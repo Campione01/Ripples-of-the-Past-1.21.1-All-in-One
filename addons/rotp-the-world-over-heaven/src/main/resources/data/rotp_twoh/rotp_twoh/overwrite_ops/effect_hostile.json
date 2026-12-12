@@ -8,7 +8,7 @@
     "living"
   ],
   "beneficial": false,
-  "base_cost": 60,
+  "base_cost": 10,
   "magnitude": {
     "min": 1,
     "max": 2,
@@ -33,39 +33,39 @@
   "params": {
     "effects": {
       "minecraft:slowness": {
-        "base_cost": 60,
+        "base_cost": 10,
         "max_level": 2
       },
       "minecraft:weakness": {
-        "base_cost": 80,
+        "base_cost": 13,
         "max_level": 2
       },
       "minecraft:blindness": {
-        "base_cost": 120,
-        "max_level": 2
-      },
-      "minecraft:mining_fatigue": {
-        "base_cost": 60,
-        "max_level": 2
-      },
-      "minecraft:poison": {
-        "base_cost": 250,
-        "max_level": 2
-      },
-      "minecraft:wither": {
-        "base_cost": 300,
-        "max_level": 2
-      },
-      "minecraft:levitation": {
-        "base_cost": 200,
-        "max_level": 2
-      },
-      "minecraft:glowing": {
         "base_cost": 20,
         "max_level": 2
       },
+      "minecraft:mining_fatigue": {
+        "base_cost": 10,
+        "max_level": 2
+      },
+      "minecraft:poison": {
+        "base_cost": 42,
+        "max_level": 2
+      },
+      "minecraft:wither": {
+        "base_cost": 50,
+        "max_level": 2
+      },
+      "minecraft:levitation": {
+        "base_cost": 33,
+        "max_level": 2
+      },
+      "minecraft:glowing": {
+        "base_cost": 3,
+        "max_level": 2
+      },
       "minecraft:hunger": {
-        "base_cost": 60,
+        "base_cost": 10,
         "max_level": 2
       }
     }

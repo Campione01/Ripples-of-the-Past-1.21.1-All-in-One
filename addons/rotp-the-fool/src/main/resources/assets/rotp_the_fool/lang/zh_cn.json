@@ -15,8 +15,8 @@
   "action.rotp_the_fool.sand_prison": "沙之牢笼",
   "action.rotp_the_fool.sand_spike": "沙刺",
   "action.rotp_the_fool.sand_spike_field": "沙刺阵",
-  "action.rotp_the_fool.sand_clone_animal": "沙之分身（任意生物）（诱饵）",
-  "action.rotp_the_fool.sand_clone_animal_attack": "沙之分身（任意生物）（攻击）",
+  "action.rotp_the_fool.sand_clone_animal": "生物沙之分身（诱饵）",
+  "action.rotp_the_fool.sand_clone_animal_attack": "生物沙之分身（攻击）",
   "action.rotp_the_fool.sand_clone_player": "玩家沙之分身（诱饵）",
   "action.rotp_the_fool.sand_clone_player_attack": "玩家沙之分身（攻击）",
   "action.rotp_the_fool.sand_glide": "沙之滑翔",
@@ -33,8 +33,8 @@
   "rotp_the_fool.ability.sand_prison": "沙之牢笼",
   "rotp_the_fool.ability.sand_spike": "沙刺",
   "rotp_the_fool.ability.sand_spike_field": "沙刺阵",
-  "rotp_the_fool.ability.sand_clone_animal": "沙之分身（任意生物）（诱饵）",
-  "rotp_the_fool.ability.sand_clone_animal_attack": "沙之分身（任意生物）（攻击）",
+  "rotp_the_fool.ability.sand_clone_animal": "生物沙之分身（诱饵）",
+  "rotp_the_fool.ability.sand_clone_animal_attack": "生物沙之分身（攻击）",
   "rotp_the_fool.ability.sand_clone_player": "玩家沙之分身（诱饵）",
   "rotp_the_fool.ability.sand_clone_player_attack": "玩家沙之分身（攻击）",
   "rotp_the_fool.ability.sand_glide": "沙之滑翔",
@@ -45,7 +45,7 @@
   "rotp_the_fool.message.clone_bad_target": "请瞄准一个生物（不能是替身或沙之分身）",
   "rotp_the_fool.message.glide_needs_air": "必须在空中才能滑翔",
   "rotp_the_fool.hud.sand": "沙子：%s / %s",
-  "rotp_the_fool.hud.sources": "背包：%s 块，附近：%s 块",
+  "rotp_the_fool.hud.sources": "持有 %s，附近 %s",
   "rotp_the_fool.hud.gliding": "沙之滑翔",
   "rotp_the_fool.hud.armor": "沙之铠甲：%s 秒",
   "rotp_the_fool.configuration.sand": "沙子",
@@ -164,5 +164,6 @@
   "rotp_the_fool.configuration.glideSpeed.tooltip": "滑翔时的水平速度（格/刻）。",
   "rotp_the_fool.configuration.glideSpeedImproved": "强化滑翔速度",
   "rotp_the_fool.configuration.glideSpeedImproved.tooltip": "强化后的滑翔水平速度。",
-  "rotp_the_fool.configuration.glideSpeedImproved.hover": "单位：格/刻。"
+  "rotp_the_fool.configuration.glideSpeedImproved.hover": "单位：格/刻。",
+  "rotp_the_fool.message.not_enough_sand_for": "沙子不足（需要 %s）"
 }

@@ -3,6 +3,7 @@ package rotp.addons.scarymonsters.gametest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 import net.minecraft.core.BlockPos;
@@ -27,6 +28,7 @@ import net.minecraft.world.entity.projectile.Arrow;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.scarymonsters.ScaryInfections;
@@ -40,6 +42,7 @@ import rotp.addons.scarymonsters.kind.DinosaurKind.KindList;
 import rotp.addons.scarymonsters.kind.DinosaurKinds;
 import rotp.addons.scarymonsters.kind.DinosaurSources;
 import rotp.addons.scarymonsters.state.ScaryInfectionData;
+import rotp.core.api.stand.StandEffectResistanceEvent;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.powersystem.PowerClass;
@@ -248,6 +251,62 @@ public final class ScaryInfectionGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = TIMEOUT)
+    public static void halfRateInfectionKeepsFractionalProgressAcrossSaveAndSwitches(GameTestHelper helper) {
+        start(helper, "ScaryHalfRate", f -> {
+            OnlinePlayer target = f.victim(2);
+            var resisted = new AtomicBoolean(true);
+            Consumer<StandEffectResistanceEvent> listener = event -> {
+                if (event.target() == target && resisted.get()) event.multiply(0.5D);
+            };
+            helper.testInfo.addListener(new GameTestListener() {
+                @Override public void testStructureLoaded(GameTestInfo info) {}
+                @Override public void testPassed(GameTestInfo info, GameTestRunner runner) {
+                    NeoForge.EVENT_BUS.unregister(listener);
+                }
+                @Override public void testFailed(GameTestInfo info, GameTestRunner runner) {
+                    NeoForge.EVENT_BUS.unregister(listener);
+                }
+                @Override public void testAddedForRerun(GameTestInfo oldTest, GameTestInfo newTest, GameTestRunner runner) {}
+            });
+            NeoForge.EVENT_BUS.addListener(StandEffectResistanceEvent.class, listener);
+
+            var targetId = target.getUUID();
+            var data = ScaryInfectionData.get(f.level);
+            data.infect(targetId, f.owner.getUUID(), 6);
+            f.after(3, () -> {
+                var registries = f.level.registryAccess();
+                var saved = ScaryInfectionData.load(data.save(new CompoundTag(), registries), registries).get(targetId);
+                helper.assertTrue(saved != null && saved.elapsed() == 1.5D && saved.duration() == 6
+                                && saved.owner().equals(f.owner.getUUID()),
+                        "Three resisted ticks did not save one and a half ticks of infection with the same duration and owner: " + saved);
+                var countdown = infection(target);
+                helper.assertTrue(countdown != null && countdown.isVisible()
+                                && countdown.getDuration() >= 8 && countdown.getDuration() <= 9,
+                        "The countdown did not show the remaining time at half speed");
+                data.updateElapsed(targetId, saved.owner(), saved.elapsed(), saved.duration());
+                resisted.set(false);
+            });
+            f.after(4, () -> {
+                var resumed = data.get(targetId);
+                var countdown = infection(target);
+                helper.assertTrue(resumed != null && resumed.elapsed() == 2.5D,
+                        "Returning to full speed discarded fractional infection progress");
+                helper.assertTrue(countdown != null && countdown.getDuration() >= 3 && countdown.getDuration() <= 4,
+                        "The countdown did not return to full-speed timing");
+                resisted.set(true);
+            });
+            f.after(10, () -> helper.assertTrue(!target.isSpectator() && data.get(targetId) != null,
+                    "The player converted before six ticks of accumulated infection"));
+            f.after(11, () -> {
+                helper.assertTrue(target.isSpectator() && target.getVehicle() instanceof ScaryDinosaurEntity
+                                && data.get(targetId) == null && infection(target) == null,
+                        "The infected player did not convert after six ticks of accumulated infection");
+                helper.succeed();
+            });
+        });
+    }
+
+    @GameTest(template = "empty", timeoutTicks = TIMEOUT)
     public static void corpsePartsExtendPlayerTimerByTwoMinutesEach(GameTestHelper helper) {
         start(helper, "ScaryCorpse", f -> {
             OnlinePlayer target = f.victim(2);
@@ -320,8 +379,12 @@ public final class ScaryInfectionGameTests {
             BuiltInRegistries.ITEM.getOptional(replica).ifPresent(itemReplica ->
                     target.getInventory().setItem(2, itemReplica.getDefaultInstance()));
             f.standHit(target);
-            helper.assertTrue(infection(target) != null && infection(target).getDuration() == duration,
-                    "The player duration did not reflect its Saint Corpse inventory");
+            var saved = ScaryInfectionData.get(f.level).get(target.getUUID());
+            helper.assertTrue(saved != null && saved.duration() == duration,
+                    "The infection's base duration did not reflect the player's Saint Corpse inventory");
+            int countdown = complete.isPresent() ? duration * 2 : duration;
+            helper.assertTrue(infection(target) != null && infection(target).getDuration() == countdown,
+                    "The countdown did not reflect the base duration and the complete Corpse's left eye");
             helper.succeed();
         });
     }

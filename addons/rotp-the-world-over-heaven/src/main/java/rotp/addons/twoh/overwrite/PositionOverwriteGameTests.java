@@ -65,8 +65,8 @@ public final class PositionOverwriteGameTests {
             var coordinates = new PositionInput.Coordinates(scene.level.dimension().location(), far);
 
             var base = check(author, "pos_banish", false, coordinates, first);
-            helper.assertTrue(base.status() == Status.OK && base.plan().charges().getFirst().baseCost() == 40,
-                    "BASE_FAR_BANISH: coordinates beyond 32 blocks must be legal at base cost 40");
+            helper.assertTrue(base.status() == Status.OK && base.plan().charges().getFirst().baseCost() == 7,
+                    "BASE_FAR_BANISH: coordinates beyond 32 blocks must be legal at base cost 7");
             var baseResult = OverwritePosition.apply(base.plan(), 40);
             helper.assertTrue(baseResult.changed() && near(first.position(), far),
                     "BASE_EXACT_BANISH: the cast must use the selected fractional coordinates");
@@ -99,7 +99,7 @@ public final class PositionOverwriteGameTests {
             var enhanced = check(author, "pos_banish", true, cross, first, second);
             expect(helper, Status.OK, enhanced, "LEGS_CROSS_DIMENSION_MIDAIR_MULTI_ALLOWED");
             var charges = enhanced.plan().charges();
-            helper.assertTrue(charges.size() == 2 && charges.stream().allMatch(charge -> charge.baseCost() == 40)
+            helper.assertTrue(charges.size() == 2 && charges.stream().allMatch(charge -> charge.baseCost() == 7)
                             && Math.abs(charges.getFirst().factor() - Math.min(8, 1 + origin.distanceTo(NETHER_POINT) / 256)
                             * 2 * 1.25 * 1.5) < 1.0E-12,
                     "BANISH_PRICE: apply distance, dimension, midair and return factors per target");
@@ -326,7 +326,7 @@ public final class PositionOverwriteGameTests {
             subject.fallDistance = 9;
             var stop = check(author, "pos_momentum", false, DEFAULT, subject);
             expect(helper, Status.OK, stop, "BASE_MOMENTUM_STOP");
-            helper.assertTrue(stop.plan().charges().getFirst().baseCost() == 10, "MOMENTUM_STOP_COST must use B=10");
+            helper.assertTrue(stop.plan().charges().getFirst().baseCost() == 2, "MOMENTUM_STOP_COST must use B=2");
             apply(helper, stop);
             helper.assertTrue(subject.getDeltaMovement().equals(Vec3.ZERO) && subject.fallDistance == 0,
                     "MOMENTUM_STOP clears velocity and fall distance");

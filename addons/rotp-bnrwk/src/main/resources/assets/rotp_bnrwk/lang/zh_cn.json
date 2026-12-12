@@ -42,5 +42,9 @@
   "rotp_bnrwk.ability.bnrwk_entity_bomb": "实体炸弹",
   "rotp_bnrwk.ability.bnrwk_entity_bomb.desc": "在3.5格内你所注视的生物、玩家或物品上钉上一枚时钟图钉。墙壁会阻挡瞄准。",
   "rotp_bnrwk.ability.manual_control": "手动操控",
-  "death.attack.bnrwk_bomb.player.item": "%1$s被%2$s用%3$s引爆的时钟图钉炸飞了"
+  "death.attack.bnrwk_bomb.player.item": "%1$s被%2$s用%3$s引爆的时钟图钉炸飞了",
+  "hud.rotp_bnrwk.fuse_hint": "身上有时钟图钉：双手空着按住 %s 可暂停引信",
+  "hud.rotp_bnrwk.fuse_held": "引信已暂停",
+  "action.rotp_bnrwk.bnrwk_plant_bomb.pin_cap": "时钟图钉已达上限。",
+  "action.rotp_bnrwk.bnrwk_item_bomb.no_item": "请手持可装上时钟图钉的物品。"
 }

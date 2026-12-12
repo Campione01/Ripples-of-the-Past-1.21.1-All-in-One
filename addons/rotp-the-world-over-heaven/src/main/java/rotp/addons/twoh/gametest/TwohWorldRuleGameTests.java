@@ -343,17 +343,17 @@ public final class TwohWorldRuleGameTests {
             var held = scoped("no_explosion_grief", Scope.UNIVERSE, Form.HELD);
             var rule = WorldRuleCatalog.get(request.rule());
             var settings = Settings.DEFAULT;
-            test.assertTrue(TwohWorldRules.price(rule, request, 3, settings).openingSouls() == 1_080_000
-                            && TwohWorldRules.price(rule, request, 4, settings).openingSouls() == 1_440_000
-                            && TwohWorldRules.price(rule, request, 5, settings).openingSouls() == 1_800_000,
+            test.assertTrue(TwohWorldRules.price(rule, request, 3, settings).openingSouls() == 180_000
+                            && TwohWorldRules.price(rule, request, 4, settings).openingSouls() == 240_000
+                            && TwohWorldRules.price(rule, request, 5, settings).openingSouls() == 300_000,
                     "MO56/MO57: universe cost multiplies the dimension cost by unrounded N divided by two");
             var heldPrice = TwohWorldRules.price(rule, held, 4, settings);
             test.assertTrue(heldPrice.openingSouls() == 4_800 && heldPrice.soulsPerSecond() == 40,
                     "O24b: universe held pricing applies the same unrounded multiplier to opening and rate");
-            test.assertTrue(TwohWorldRules.price(withBaseCost(rule, 7), request, 5, settings).openingSouls() == 42_000
+            test.assertTrue(TwohWorldRules.price(withBaseCost(rule, 7), request, 5, settings).openingSouls() == 7_000
                             && TwohWorldRules.price(withBaseCost(rule, 1), held, 3, settings).openingSouls() == 12,
                     "O24b: only the final opening cost is rounded for odd level counts and small base prices");
-            long used = 360_000L * f.level.getServer().levelKeys().size();
+            long used = 60_000L * f.level.getServer().levelKeys().size();
             var zone = f.cast(f.owner, request);
             test.assertTrue(zone.soulsPaid() == used && TwohSoulEnergy.get(f.owner) == SOULS - used,
                     "O24b: a live release charges once using the registered level count");
@@ -366,20 +366,19 @@ public final class TwohWorldRuleGameTests {
             test.assertTrue(zone.covers(lateDimension, f.center) && TwohSoulEnergy.get(f.owner) == SOULS - used,
                     "MO58: a universe zone's coverage is independent of the dimensions present at release");
             var authorAway = f.player(otherDimension(f.level), f.owner.getGameProfile(), 0, false, true);
-            long restore = used / 4;
             test.assertTrue(TwohWorldRules.restore(authorAway, zone.id(), f.center) == Code.OK
-                            && TwohSoulEnergy.get(authorAway) == SOULS - restore && !f.has(zone.id()),
+                            && TwohSoulEnergy.get(authorAway) == SOULS && !f.has(zone.id()),
                     "O24b: the owner can restore a universe rule using a block in a different dimension");
         }
         test.succeed();
     }
 
     @GameTest(template = "empty", batch = BATCH)
-    public static void worldRulesPersistOnlyInscriptionsAcrossReloadAndRestoreAtQuarterCost(GameTestHelper test) {
+    public static void worldRulesPersistOnlyInscriptionsAcrossReloadAndRestoreForFree(GameTestHelper test) {
         try (Fixture f = new Fixture(test)) {
             var written = f.cast(f.owner, area("no_explosion_grief", Form.INSCRIBED, 32));
             var held = f.cast(f.owner, area("no_teleport", Form.HELD, 16));
-            test.assertTrue(written.soulsPaid() == 18_000, "O25: r32 inscription costs exactly 18000 souls");
+            test.assertTrue(written.soulsPaid() == 3_000, "O25: a 32-block inscription costs 3000 souls");
             test.assertTrue(!TwohWorldRules.stop(f.owner, written.id()) && !TwohWorldRules.stop(f.guest, held.id()),
                     "O25: an inscription and another actor's maintained zone cannot be stopped");
 
@@ -414,8 +413,8 @@ public final class TwohWorldRuleGameTests {
                             && TwohSoulEnergy.get(f.owner) == balance && f.has(written.id()),
                     "O25: restoring requires the author and an in-bounds block and refusals are free");
             test.assertTrue(TwohWorldRules.restore(f.owner, written.id(), f.center) == Code.OK
-                            && TwohSoulEnergy.get(f.owner) == balance - 4500 && !f.has(written.id()),
-                    "O25: restoring an 18000-soul inscription costs its author exactly 4500");
+                            && TwohSoulEnergy.get(f.owner) == balance && !f.has(written.id()),
+                    "O25: the author restores the inscription for free");
         }
         test.succeed();
     }
@@ -478,7 +477,7 @@ public final class TwohWorldRuleGameTests {
                 var quote = TwohWorldRules.quote(f.owner, realm);
                 test.assertTrue(quote.openingSouls() == 35 && quote.soulsPerSecond() == 0
                                 && TwohWorldRules.quote(f.owner, area("no_projectile_damage", Form.INSCRIBED, 16))
-                                        .openingSouls() == 5250,
+                                        .openingSouls() == 875,
                         "MO35: the one-time realm factor applies once and only to a realm-scope rule");
                 var bound = f.cast(f.owner, realm);
                 test.assertTrue(session.equals(bound.realm()) && f.has(bound.id()),
@@ -694,7 +693,7 @@ public final class TwohWorldRuleGameTests {
             NeoForge.EVENT_BUS.addListener(WorldRuleEvent.Pre.class, refuse);
             try {
                 var quote = TwohWorldRules.quote(f.owner, request);
-                test.assertTrue(quote.status() == Code.OK && quote.openingSouls() == 4500 && quote.ritualTicks() == 261
+                test.assertTrue(quote.status() == Code.OK && quote.openingSouls() == 750 && quote.ritualTicks() == 142
                                 && calls.get() == 0 && TwohSoulEnergy.get(f.owner) == SOULS,
                         "O26: quoting computes ritual and price without posting a cast event or charging souls");
                 var result = TwohWorldRules.cast(f.owner, request);
@@ -704,10 +703,10 @@ public final class TwohWorldRuleGameTests {
             } finally {
                 NeoForge.EVENT_BUS.unregister(refuse);
             }
-            TwohSoulEnergy.set(f.owner, 4499);
+            TwohSoulEnergy.set(f.owner, 749);
             var unpaid = TwohWorldRules.cast(f.owner, request);
             test.assertTrue(unpaid.failure() == Failure.NO_SOULS && unpaid.zone() == null
-                            && TwohSoulEnergy.get(f.owner) == 4499,
+                            && TwohSoulEnergy.get(f.owner) == 749,
                     "O26: an unaffordable inscription leaves the entire balance and zone list untouched");
             TwohSoulEnergy.set(f.owner, SOULS);
 
@@ -1284,7 +1283,7 @@ public final class TwohWorldRuleGameTests {
                     var restore = TwohWorldRules.quoteRestoreForView(owner, day.id());
                     var activeRow = assertHeavenPage(test, owner, newPosition, day.id(), true);
                     long balance = TwohSoulEnergy.get(owner);
-                    test.assertTrue(restore.status() == Code.OK && restore.openingSouls() > 0
+                    test.assertTrue(restore.status() == Code.OK && restore.openingSouls() == 0
                                     && restore.openingSouls() == dormantRow.price() && restore.openingSouls() == activeRow.price()
                                     && TwohWorldRules.restoreCast(owner, day.id(), neighborPosition).code() == Code.TARGET_LOST
                                     && TwohSoulEnergy.get(owner) == balance,
@@ -1292,7 +1291,7 @@ public final class TwohWorldRuleGameTests {
                     test.assertTrue(TwohWorldRules.restoreCast(owner, day.id(), newPosition).success()
                                     && TwohSoulEnergy.get(owner) == balance - restore.openingSouls()
                                     && TwohWorldRules.ownRealmInscriptions(owner).stream().noneMatch(zone -> zone.id() == day.id()),
-                            "A59_HEAVEN_RESTORE: paid restore removes both the live time rule and its saved inscription");
+                            "A59_HEAVEN_RESTORE: restoring removes the live time rule and its saved inscription");
                     assertHeavenNight(test, zombie, "A59_HEAVEN_RESTORE");
                     test.assertTrue(WorldRuleEnvironment.weather(heaven, newPosition, zombie) == Weather.SNOW
                                     && zombie.getGravity() == normalGravity * 0.5,
@@ -1352,13 +1351,13 @@ public final class TwohWorldRuleGameTests {
 
             var restore = TwohWorldRules.quoteRestoreForView(realm.owner, written.id());
             long balance = TwohSoulEnergy.get(realm.owner);
-            test.assertTrue(restore.status() == Code.OK && restore.openingSouls() > 0
+            test.assertTrue(restore.status() == Code.OK && restore.openingSouls() == 0
                             && TwohWorldRules.restoreCast(realm.owner, written.id(), newPosition).success()
                             && TwohSoulEnergy.get(realm.owner) == balance - restore.openingSouls()
                             && TwohWorldRules.ownRealmInscriptions(realm.owner).isEmpty()
                             && WorldRuleEnvironment.payload(realm.owner).zones().stream()
                                     .noneMatch(zone -> zone.id() == written.id()),
-                    "G6_D15_SET_RESTORE: paid restore clears the saved inscription and its live time row");
+                    "G6_D15_SET_RESTORE: restoring clears the saved inscription and its live time row");
             realm.assertDefault(newPosition, "G6_D15_SET_RESTORE");
         }
         test.succeed();
@@ -1574,7 +1573,7 @@ public final class TwohWorldRuleGameTests {
         var restores = page.restores().stream().filter(row -> row.zoneId() == id).toList();
         test.assertTrue(page.ownRules() == 3 && page.zones().stream().filter(row -> row.id() == id).count() == 1
                         && restores.size() == 1 && restores.getFirst().active() == active
-                        && restores.getFirst().price() > 0 && restores.getFirst().status() == Code.OK,
+                        && restores.getFirst().price() == 0 && restores.getFirst().status() == Code.OK,
                 "A59_HEAVEN_PAGE: the personal inscription has one correctly marked restore row and counts once");
         return restores.getFirst();
     }
@@ -1603,15 +1602,15 @@ public final class TwohWorldRuleGameTests {
                                 Scope.DIMENSION, Scope.UNIVERSE)) && rule.forms().equals(Set.of(Form.HELD, Form.INSCRIBED)),
                         "A52 catalog: " + key + " supports both forms in all four environment scopes");
             }
-            assertEnvironmentPrice(test, weather, "rain", Scope.AREA, Form.INSCRIBED, 1_800, 0);
-            assertEnvironmentPrice(test, time, "noon", Scope.AREA, Form.INSCRIBED, 2_400, 0);
-            assertEnvironmentPrice(test, gravity, "heavy_1_5", Scope.AREA, Form.INSCRIBED, 3_750, 0);
-            assertEnvironmentPrice(test, gravity, "heavy_2", Scope.AREA, Form.INSCRIBED, 5_625, 0);
-            assertEnvironmentPrice(test, gravity, "zero", Scope.AREA, Form.INSCRIBED, 5_625, 0);
+            assertEnvironmentPrice(test, weather, "rain", Scope.AREA, Form.INSCRIBED, 300, 0);
+            assertEnvironmentPrice(test, time, "noon", Scope.AREA, Form.INSCRIBED, 400, 0);
+            assertEnvironmentPrice(test, gravity, "heavy_1_5", Scope.AREA, Form.INSCRIBED, 625, 0);
+            assertEnvironmentPrice(test, gravity, "heavy_2", Scope.AREA, Form.INSCRIBED, 938, 0);
+            assertEnvironmentPrice(test, gravity, "zero", Scope.AREA, Form.INSCRIBED, 938, 0);
             assertEnvironmentPrice(test, gravity, "heavy_4", Scope.REALM, Form.HELD, 38, 0);
-            assertEnvironmentPrice(test, weather, "snow", Scope.DIMENSION, Form.INSCRIBED, 19_200, 0);
-            assertEnvironmentPrice(test, time, "freeze", Scope.DIMENSION, Form.INSCRIBED, 24_000, 0);
-            assertEnvironmentPrice(test, gravity, "heavy_4", Scope.DIMENSION, Form.INSCRIBED, 28_800, 0);
+            assertEnvironmentPrice(test, weather, "snow", Scope.DIMENSION, Form.INSCRIBED, 3_200, 0);
+            assertEnvironmentPrice(test, time, "freeze", Scope.DIMENSION, Form.INSCRIBED, 4_000, 0);
+            assertEnvironmentPrice(test, gravity, "heavy_4", Scope.DIMENSION, Form.INSCRIBED, 4_800, 0);
             assertEnvironmentPrice(test, gravity, "zero", Scope.UNIVERSE, Form.HELD, 144, 1.2);
 
             var initial = new Limits(rule -> true, Set.of(Form.HELD), Set.of(Scope.AREA), 16, 2, 0.5, 2);
@@ -1651,20 +1650,20 @@ public final class TwohWorldRuleGameTests {
                         "A52 gravity: expanded limits allow zero through x4 and inscriptions up to radius 64");
 
                 var strong = new Request(id(gravity), "heavy_2", Scope.AREA, Form.INSCRIBED, 16);
-                TwohSoulEnergy.set(f.owner, 5_624);
+                TwohSoulEnergy.set(f.owner, 937);
                 var refused = TwohWorldRules.cast(f.owner, strong);
                 if (refused.zone() != null) f.zones.add(refused.zone().id());
                 test.assertTrue(refused.failure() == Failure.NO_SOULS && refused.zone() == null
-                                && TwohSoulEnergy.get(f.owner) == 5_624
+                                && TwohSoulEnergy.get(f.owner) == 937
                                 && WorldRuleEnvironment.gravityMultiplier(f.guest) == 1,
                         "A52 gravity: insufficient opening souls leave the balance and native gravity intact");
 
                 nativeProbes.forEach(entity -> entity.setPos(f.center.getCenter()));
                 var baseGravity = nativeProbes.stream().mapToDouble(Entity::getGravity).toArray();
                 double playerGravity = f.guest.getGravity();
-                TwohSoulEnergy.set(f.owner, 5_625);
+                TwohSoulEnergy.set(f.owner, 938);
                 var inscribed = f.cast(f.owner, strong);
-                test.assertTrue(inscribed.soulsPaid() == 5_625 && TwohSoulEnergy.get(f.owner) == 0,
+                test.assertTrue(inscribed.soulsPaid() == 938 && TwohSoulEnergy.get(f.owner) == 0,
                         "A52 gravity: a successful x2 inscription charges its exact opening price once");
                 assertNativeEnvironmentGravity(test, nativeProbes, baseGravity, 2);
                 test.assertTrue(playerGravity > 0 && Math.abs(f.guest.getGravity() - playerGravity * 2) < 1e-9
@@ -2003,6 +2002,7 @@ public final class TwohWorldRuleGameTests {
 
         private RulePlayer player(ServerLevel at, GameProfile profile, int permission, boolean creative, boolean twoh) {
             var player = new RulePlayer(at, profile, permission, creative);
+            TwohMockPlayer.connect(test, player);
             if (!liveCorpseLimits) useUnrestrictedProgress(player);
             players.add(player);
             move(player, center);

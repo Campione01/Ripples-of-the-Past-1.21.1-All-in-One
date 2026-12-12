@@ -2,8 +2,16 @@ package rotp.addons.scarymonsters.client;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Function;
 
+import javax.annotation.Nullable;
+
+import rotp.addons.scarymonsters.network.DinosaurToolsPayload;
 import rotp.core.client.ui.utils.SearchQuery;
 
 /**
@@ -46,6 +54,54 @@ public final class DinosaurPanelRules {
     public static double maxScroll(int content, int viewport) {
         return Math.max(0, content - viewport);
     }
+
+    /**
+     * Choose Dinosaur's Done: the slots the player changed on this page whose choice (null for Random) differs from what
+     * the server holds now. A slot he did not touch is never sent, so a page opened before the server's last answer
+     * cannot send that answer's slots back as changes.
+     */
+    public static <K, V> Map<K, V> changedSlots(Map<K, V> staged, Set<K> touched, Function<K, V> held) {
+        Map<K, V> send = new LinkedHashMap<>();
+        for (K slot : touched) {
+            V choice = staged.get(slot);
+            if (!Objects.equals(choice, held.apply(slot))) send.put(slot, choice);
+        }
+        return send;
+    }
+
+    /** The family tab's name: under Objects, the swimming sources are boats. */
+    public static String familyKey(boolean objects, String family) {
+        return "scary_monsters.choose_dinosaur.family." + family + (objects && "aquatic".equals(family) ? ".object" : "");
+    }
+
+    /** A family tab is marked while any size of the shown list has a kind chosen for that family (not Random). */
+    public static <F> boolean familyHasChoice(Collection<? extends Map<F, ?>> sizes, F family) {
+        for (Map<F, ?> bySize : sizes) {
+            if (bySize.get(family) != null) return true;
+        }
+        return false;
+    }
+
+    /** Dinosaur Orders: the last {@link #PAGE_ARROW} pixels of a row open that dinosaur's own page; the rest ticks it. */
+    public static final int PAGE_ARROW = 14;
+
+    public static boolean opensPage(double mouseX, int rowRight) {
+        return mouseX >= rowRight - PAGE_ARROW && mouseX < rowRight;
+    }
+
+    /** The panel's title names the open tab. */
+    public static String titleKey(boolean toolsTab) {
+        return toolsTab ? "scary_monsters.dinosaurize_tool.page.tab.tools" : "scary_monsters.ability.dinosaur_orders";
+    }
+
+    /** The line a Tools button's answer shows on the tab, or null for a plain refresh of the list. */
+    @Nullable
+    public static String toolReply(DinosaurToolsPayload.Result result) {
+        return result == null ? null : result.translationKey();
+    }
+
+    /** How long such an answer stays on the tab. */
+    public static final long REPLY_MILLIS = 4000L;
 
     /**
      * The order buttons' hover box (R773 text rules, as the core's follower panel): what an order does shows once the

@@ -79,6 +79,9 @@
   "rotp_mih.config.client.skipUniverseCinematic.tooltip": "Do not show the universe's end and birth. The server's reset runs the same either way.",
   "rotp_mih.config.client.universeCinematicPlates": "Universe Cinematic Plates",
   "rotp_mih.config.client.universeCinematicPlates.tooltip": "Break the ground into plates that fall into the black hole and form the new world. Off: only the sky, the light and the void, which costs far less.",
+  "rotp_mih.config.client.flightChunkSkip": "Skip Chunk Loading in Flight",
+  "rotp_mih.config.client.flightChunkSkip.tooltip": "During high-speed Made in Heaven flights above the build limit, load chunks at the landing point.",
+  "rotp_mih.key.flightChunkSkip": "Toggle Flight Skip",
   "rotp_mih.config.server.fate": "Visions of Fate",
   "rotp_mih.config.server.fate.tooltip": "In the new universe its survivors see gold phantoms of what is about to happen to them, and their bodies then live it. Only King Crimson's Time Erase and Gold Experience Requiem's Return to Zero change it. Needs King Crimson.",
   "rotp_mih.config.server.fateEnabled": "Show Visions of Fate",
@@ -98,5 +101,6 @@
   "rotp_mih.config.server.inventoryReset": "Others' Belongings",
   "rotp_mih.config.server.inventoryReset.tooltip": "What the universe's reset does to the belongings of players other than Made in Heaven's user.",
   "rotp_mih.config.server.resetOtherPlayersInventory": "Reset Other Players' Items",
-  "rotp_mih.config.server.resetOtherPlayersInventory.tooltip": "When the cosmic background appears, every player except the user loses all items and equipment: inventory, armour, offhand and Curios slots. Ender chests, experience and Stands are kept. Players the reset cannot touch keep theirs; players offline at the time are reset when they next log in."
+  "rotp_mih.config.server.resetOtherPlayersInventory.tooltip": "Affected players lose carried items at the crossing. Stand-proof items are kept. Creative and Spectator players keep their inventory.",
+  "rotp_mih.inventory_reset.notice": "Unprotected belongings remain in the old universe."
 }

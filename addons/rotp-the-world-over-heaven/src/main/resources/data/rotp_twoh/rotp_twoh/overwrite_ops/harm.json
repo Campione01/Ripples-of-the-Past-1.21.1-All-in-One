@@ -9,7 +9,7 @@
     "living"
   ],
   "beneficial": false,
-  "base_cost": 1,
+  "base_cost": 0.2,
   "magnitude": {
     "min": 4,
     "max": 40,

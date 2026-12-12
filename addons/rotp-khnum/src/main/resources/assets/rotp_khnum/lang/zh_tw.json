@@ -24,5 +24,6 @@
   "rotp_khnum.configuration.maximumEntityWidth.tooltip": "寬度超過此格數的實體不能被選為實體偽裝的目標。",
   "rotp_khnum.configuration.entityBlacklist": "實體偽裝黑名單",
   "rotp_khnum.configuration.entityBlacklist.tooltip": "永遠不能被選為實體偽裝目標的實體 ID。",
-  "rotp_khnum.configuration.entityBlacklist.hover": "例如 minecraft:arrow。"
+  "rotp_khnum.configuration.entityBlacklist.hover": "例如 minecraft:arrow。",
+  "rotp_khnum.disguise.search.tip": "名稱，或 mod:<模組>"
 }

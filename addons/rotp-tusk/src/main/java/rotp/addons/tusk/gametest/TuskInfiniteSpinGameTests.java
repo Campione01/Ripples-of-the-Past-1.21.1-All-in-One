@@ -233,7 +233,8 @@ public final class TuskInfiniteSpinGameTests {
                 helper.assertTrue(nail.isInfiniteNail() && fixture.stand().carriesNail(nail),
                         "Setup: the ACT4 shot did not produce a ridden infinite nail");
                 helper.succeedWhen(() -> {
-                    TuskSpinApi.reportGoldenSpin(fixture.owner, true, 1.0F);
+                    helper.assertTrue(!TuskAddon.state(fixture.owner).isInfiniteSpinning(),
+                            "The nail test needs an already spent gauge at impact");
                     helper.assertTrue(victim.getHealth() < health, "The infinite nail did not hurt the zombie");
                     assertSpinning(helper, victim);
                     helper.assertTrue(TuskSpinApi.infiniteSpinAppliedWithPerfectGoldenSpin(victim),
@@ -330,7 +331,6 @@ public final class TuskInfiniteSpinGameTests {
         TuskAct4NailGameTests.fire(helper, shooter, 35, true, nail -> {
             helper.assertTrue(nail.isInfiniteNail(), "Setup: the golden shot is not an infinite nail");
             helper.startSequence().thenWaitUntil(() -> {
-                TuskSpinApi.reportGoldenSpin(shooter.owner, true, 1.0F);
                 helper.assertTrue(InfiniteSpinEffect.appliedBy(victim, shooter.owner.getUUID()),
                         "Waiting for the golden nail's rotation on the target player");
             }).thenExecute(() -> {

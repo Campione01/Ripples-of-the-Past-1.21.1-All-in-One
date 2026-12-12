@@ -291,5 +291,8 @@
     "rotp_kingcrimson.configuration.timeSkipDuration.tooltip":  "На скільки тіків одне Вирізання Часу просуває світ уперед (великі значення спричиняють підгальмовування).",
     "rotp_kingcrimson.configuration.timeSkipDuration.hover":  "",
     "rotp_kingcrimson.configuration.timeSkipCooldown":  "Перезарядка Вирізання Часу",
-    "rotp_kingcrimson.configuration.timeSkipCooldown.tooltip":  "Перезарядка Вирізання Часу в тіках."
+    "rotp_kingcrimson.configuration.timeSkipCooldown.tooltip":  "Перезарядка Вирізання Часу в тіках.",
+    "rotp_kingcrimson.message.stand_arrow_not_throwable":  "Стрілу Станду кинути не можна",
+    "rotp_kingcrimson.configuration.King Crimson Epitaph Config.advanced":  "Додатково",
+    "rotp_kingcrimson.configuration.King Crimson Epitaph Config.advanced.tooltip":  "Тонке налаштування та налагодження; зазвичай змінювати не треба."
 }

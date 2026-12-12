@@ -22,9 +22,10 @@ import net.neoforged.neoforge.client.extensions.common.IClientMobEffectExtension
 /**
  * The overtime lines as vanilla boss bars (owner, 2026-11-26: progress and channel bars in the vanilla way, the
  * coordinator adopted the boss bar's slot): one bar per running kind, dearer first, under any real boss bar, with the
- * title in the game's font and its shadow. A doubling kind (time-stop or realm overtime) empties toward the next
- * doubling; a flat one (the black hole) toward its cap. Nothing of ours covers the core's time-stop timer, and the
- * bars step under the status effect icons when those reach into their span (final acceptance G6-D10).
+ * title in the game's font and its shadow. A stepped kind (time-stop or realm overtime, whose price rises by one step
+ * at a time) empties toward its next step with no segments; a flat one (the black hole) toward its cap. Nothing of
+ * ours covers the core's time-stop timer, and the bars step under the status effect icons when those reach into their
+ * span (final acceptance G6-D10).
  */
 public final class OwBossBars {
     private static final int TIME_STOP_PERIOD = 5;
@@ -82,8 +83,9 @@ public final class OwBossBars {
             if (line.doublingPeriod() > 0) {
                 int left = BossBarMath.remaining(line.secondsToDoubling(), elapsed);
                 progress = BossBarMath.doublingProgress(left, line.doublingPeriod());
-                notches = BossBarMath.notches(line.doublingPeriod());
-                tail = Component.translatable("hud.rotp_twoh.overtime.doubles_in", left);
+                // the rate per second alone (P-17); the price rises in steps, so the bar has no segments to double by
+                notches = 0;
+                tail = null;
             }
             else {
                 int left = BossBarMath.remaining(line.secondsLeft(), elapsed);

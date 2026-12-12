@@ -4,6 +4,7 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import com.mojang.authlib.GameProfile;
 
@@ -15,18 +16,26 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestInfo;
 import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.Event;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
+import net.neoforged.neoforge.event.entity.EntityMobGriefingEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.thefool.FoolSandAbility.Move;
@@ -61,21 +70,22 @@ public final class TheFoolGameTests {
     // The sand HUD hung 48 pixels above the bottom edge, which put its sources line under the hotbar at GUI 3. It now
     // hangs from the hotbar's top above the experience bar and the health, armor and food rows, at every scaled height.
     @GameTest(template = "empty", templateNamespace = TheFoolAddon.MOD_ID, timeoutTicks = 20)
-    public static void sandHudStaysAboveTheHotbarAndItsStatusRowsAtEveryGuiHeight(GameTestHelper helper) {
-        for (int height = 240; height <= 400; height++) {
-            SandHudLayout layout = SandHudLayout.of(height);
-            int hotbarTop = height - 22;
-            int statusTop = hotbarTop - 37;
-            helper.assertTrue(layout.bottom() <= statusTop - SandHudLayout.GAP,
-                    "At scaled height " + height + " the sand HUD ends at " + layout.bottom()
-                            + ", over the status rows that start at " + statusTop + " (hotbar top " + hotbarTop + ")");
-            helper.assertTrue(layout.top() >= 0, "At scaled height " + height + " the sand HUD starts above the screen: "
-                    + layout.top());
-            helper.assertTrue(layout.armorY() + SandHudLayout.LINE_HEIGHT <= layout.glideY()
-                            && layout.glideY() + SandHudLayout.LINE_HEIGHT <= layout.sandY()
-                            && layout.sandY() + SandHudLayout.LINE_HEIGHT <= layout.barTop()
-                            && layout.barTop() + 6 <= layout.sourcesY(),
-                    "At scaled height " + height + " the sand HUD's lines overlap each other: " + layout);
+    public static void sandHudStaysUnderTheChatAndBesideTheHotbar(GameTestHelper helper) {
+        // R774 P-FOOL-03: under the chat's newest line and left of the off-hand slot, so neither chat nor the hotbar's
+        // rows are covered
+        for (int width = 320; width <= 960; width += 3) {
+            for (int height = 240; height <= 540; height += 3) {
+                SandHudLayout layout = SandHudLayout.of(width, height);
+                String at = "At scaled " + width + "x" + height + " ";
+                helper.assertTrue(layout.top() >= height - SandHudLayout.CHAT_BOTTOM && layout.bottom() <= height,
+                        at + "the sand HUD spans " + layout.top() + " to " + layout.bottom() + ", into the chat");
+                helper.assertTrue(layout.x() + layout.width() <= width / 2 - 91 - 29,
+                        at + "the sand HUD reaches the off-hand slot or the hotbar: " + layout);
+                helper.assertTrue(layout.statusY() + SandHudLayout.LINE_HEIGHT <= layout.sandY()
+                                && layout.sandY() + SandHudLayout.LINE_HEIGHT <= layout.barTop()
+                                && layout.barTop() + SandHudLayout.BAR_HEIGHT <= layout.sourcesY(),
+                        at + "the sand HUD's lines overlap each other: " + layout);
+            }
         }
         helper.succeed();
     }
@@ -96,6 +106,11 @@ public final class TheFoolGameTests {
                 "Construct hardness");
         helper.assertTrue(TheFoolConfig.COMMON.costSummon.get() == 50 && TheFoolConfig.COMMON.reservoirMax.get() == 100
                 && TheFoolConfig.COMMON.spikeDamage.get() == 8.0, "Donor config defaults");
+        var warning = scene.power.getAbility("sand_armor").checkSpecificConditions(scene.power).getWarning();
+        scene.check(warning != null && warning.getContents() instanceof TranslatableContents text
+                && text.getKey().equals("rotp_the_fool.message.not_enough_sand_for")
+                && List.of(text.getArgs()).equals(List.of(TheFoolConfig.COMMON.costArmorTick.get() * 10)),
+                "Ability shortage must use its own translation key and name the sand requirement");
         helper.succeed();
     }
 
@@ -117,6 +132,21 @@ public final class TheFoolGameTests {
         SandData.setReservoir(scene.user, 10);
         scene.press("punch");
         scene.check(SandData.getReservoir(scene.user) == 8, "Punch cost: " + SandData.getReservoir(scene.user));
+        var glide = scene.power.getAbility("sand_glide");
+        int reserve = 10 * TheFoolConfig.COMMON.costGlideTick.get();
+        SandData.setReservoir(scene.user, reserve - 1);
+        scene.check(!glide.checkSpecificConditions(scene.power).isPositive(), "Glide dropped its ten-tick sand reserve");
+        SandData.setReservoir(scene.user, reserve);
+        float beforeGlide = scene.power.getStamina();
+        scene.press("sand_glide");
+        scene.check(SandData.isGliding(scene.user), "Glide did not activate at its ten-tick reserve");
+        scene.near(beforeGlide - 10, scene.power.getStamina(), "Glide activation stamina");
+        SandData.setReservoir(scene.user, 0);
+        scene.power.setStamina(5);
+        scene.power.restoreAbilityCooldown("sand_glide", 0);
+        scene.press("sand_glide");
+        scene.check(!SandData.isGliding(scene.user) && SandData.getReservoir(scene.user) == 0, "Glide could not stop with no sand");
+        scene.near(5, scene.power.getStamina(), "Stopping Glide spent stamina");
         helper.succeed();
     }
 
@@ -126,6 +156,14 @@ public final class TheFoolGameTests {
         SandData.setReservoir(scene.user, 30);
         float stamina = scene.power.getStamina();
         scene.press(Move.SAND_BULLET.id);
+        Scene barrage = new Scene(helper, 160, true);
+        SandData.setReservoir(barrage.user, 20);
+        barrage.listen(EntityJoinLevelEvent.class, event -> {
+            if (event.getEntity() instanceof SandBulletEntity bullet && bullet.getOwner() == barrage.user) {
+                barrage.spawned.add(bullet);
+            }
+        });
+        barrage.press(Move.SAND_BULLET_BARRAGE.id);
         helper.runAfterDelay(2, () -> {
             List<SandBulletEntity> bullets = scene.level.getEntitiesOfClass(SandBulletEntity.class,
                     new AABB(scene.origin, scene.origin).inflate(8), b -> b.getOwner() == scene.user);
@@ -134,6 +172,10 @@ public final class TheFoolGameTests {
             scene.check(SandData.getReservoir(scene.user) == 20, "Bullet sand: " + SandData.getReservoir(scene.user));
             scene.near(stamina - 25, scene.power.getStamina(), "Bullet stamina");
             bullets.forEach(Entity::discard);
+        });
+        helper.runAfterDelay(6, () -> {
+            barrage.check(barrage.spawned.size() == 2 && SandData.getReservoir(barrage.user) == 0,
+                    "The barrage must admit a partial volley and charge each of its two shots");
             helper.succeed();
         });
     }
@@ -143,7 +185,17 @@ public final class TheFoolGameTests {
         Scene scene = new Scene(helper, 76, true);
         SandData.setReservoir(scene.user, 100);
         scene.user.getInventory().setItem(0, new ItemStack(Items.SAND, 3));
+        float beforeWall = scene.power.getStamina();
         scene.press(Move.SAND_WALL.id);
+        Scene blocked = new Scene(helper, 172, true);
+        SandData.setReservoir(blocked.user, 100);
+        blocked.user.getInventory().setItem(0, new ItemStack(Items.SAND, 3));
+        BlockPos blockedBase = blocked.user.blockPosition().relative(Direction.SOUTH, 3);
+        for (BlockPos pos : BlockPos.betweenClosed(blockedBase.west(2), blockedBase.east(2).above(2))) {
+            blocked.putBlock(pos.immutable(), Blocks.STONE);
+        }
+        float beforeBlockedWall = blocked.power.getStamina();
+        blocked.press(Move.SAND_WALL.id);
         helper.runAfterDelay(2, () -> {
             BlockPos base = scene.user.blockPosition().relative(Direction.SOUTH, 3);
             int sand = 0;
@@ -160,6 +212,10 @@ public final class TheFoolGameTests {
             scene.check(SandData.getReservoir(scene.user) == 0 && SandManager.countInventoryBlocks(scene.user) == 2,
                     "Wall paid 200 from the reservoir and one block: reservoir " + SandData.getReservoir(scene.user)
                             + ", blocks " + SandManager.countInventoryBlocks(scene.user));
+            scene.near(beforeWall - Move.SAND_WALL.stamina, scene.power.getStamina(), "Built Wall stamina");
+            blocked.check(SandData.getReservoir(blocked.user) == 100 && SandManager.countInventoryBlocks(blocked.user) == 3,
+                    "A fully blocked Wall spent sand");
+            blocked.near(beforeBlockedWall, blocked.power.getStamina(), "A fully blocked Wall spent stamina");
             helper.succeed();
         });
     }
@@ -169,6 +225,10 @@ public final class TheFoolGameTests {
         Scene scene = new Scene(helper, 88, true);
         SandData.setReservoir(scene.user, 100);
         scene.user.getInventory().setItem(0, new ItemStack(Items.SAND, 2));
+        scene.inLava = true;
+        scene.check(!scene.power.getAbility("sand_glide").checkSpecificConditions(scene.power).isPositive(),
+                "Glide admitted an airborne user in lava");
+        scene.inLava = false;
         BlockPos ground = BlockPos.containing(scene.origin.add(0, -1, 4));
         scene.level.setBlock(ground, Blocks.STONE.defaultBlockState(), 3);
         scene.placed.add(ground);
@@ -190,19 +250,47 @@ public final class TheFoolGameTests {
         SandData.setReservoir(scene.user, 100);
         scene.user.getInventory().setItem(0, new ItemStack(Items.SAND, 4));
         Cow cow = scene.cow(scene.origin.add(0, 0, 5));
-        SandPrisons prisons = SandPrisons.get(scene.level);
-        scene.check(prisons.imprison(scene.level, scene.user, cow, 100), "Could not build the prison");
-        UUID group = prisons.groupOf(cow.getUUID());
-        scene.placed.addAll(SandConstructs.get(scene.level).groupPositions(group));
-        TheFoolAddon.STAND.get().onUserSummonCommand(scene.user, scene.power);
-        helper.runAfterDelay(30, () -> {
-            scene.check(!scene.power.isSummoned(), "The summon key did not recall The Fool");
-            scene.check(prisons.isImprisoned(cow.getUUID()), "An ordinary recall released the prison");
-            scene.check(!SandConstructs.get(scene.level).groupPositions(group).isEmpty(), "An ordinary recall removed the shell");
-            TheFoolAddon.STAND.get().forceUnsummon(scene.user, scene.power);
-            scene.check(!prisons.isImprisoned(cow.getUUID()), "A forced unsummon kept the prison");
-            helper.succeed();
+        scene.user.lookAt(EntityAnchorArgument.Anchor.EYES, cow.getBoundingBox().getCenter());
+        float beforePrison = scene.power.getStamina();
+        scene.press(Move.SAND_PRISON.id);
+
+        Scene denied = new Scene(helper, 184, true);
+        SandData.setReservoir(denied.user, 80);
+        denied.user.getInventory().setItem(0, new ItemStack(Items.SAND, 4));
+        Cow protectedCow = denied.cow(denied.origin.add(0, 0, 5));
+        denied.user.lookAt(EntityAnchorArgument.Anchor.EYES, protectedCow.getBoundingBox().getCenter());
+        denied.listen(EntityMobGriefingEvent.class, event -> {
+            if (event.getEntity() == denied.user) {
+                event.setCanGrief(false);
+            }
         });
+        float beforeDeniedPrison = denied.power.getStamina();
+        denied.press(Move.SAND_PRISON.id);
+
+        // A press schedules the action. The Stand builds the prison on its first PERFORM tick.
+        Runnable checkCastAndRecall = () -> {
+            SandPrisons prisons = SandPrisons.get(scene.level);
+            scene.check(prisons.isImprisoned(cow.getUUID()), "The registered cast did not build the prison");
+            UUID group = prisons.groupOf(cow.getUUID());
+            scene.placed.addAll(SandConstructs.get(scene.level).groupPositions(group));
+            scene.check(SandData.getReservoir(scene.user) == 0 && SandManager.countInventoryBlocks(scene.user) == 2,
+                    "A successful Prison must charge 300 sand units");
+            scene.near(beforePrison - Move.SAND_PRISON.stamina, scene.power.getStamina(), "Built Prison stamina");
+            TheFoolAddon.STAND.get().onUserSummonCommand(scene.user, scene.power);
+            helper.runAfterDelay(30, () -> {
+                scene.check(!scene.power.isSummoned(), "The summon key did not recall The Fool");
+                scene.check(prisons.isImprisoned(cow.getUUID()), "An ordinary recall released the prison");
+                scene.check(!SandConstructs.get(scene.level).groupPositions(group).isEmpty(), "An ordinary recall removed the shell");
+                TheFoolAddon.STAND.get().forceUnsummon(scene.user, scene.power);
+                scene.check(!prisons.isImprisoned(cow.getUUID()), "A forced unsummon kept the prison");
+                denied.check(!prisons.isImprisoned(protectedCow.getUUID()), "A fully refused Prison captured its target");
+                denied.check(SandData.getReservoir(denied.user) == 80 && SandManager.countInventoryBlocks(denied.user) == 4,
+                        "A fully refused Prison lost part of its sand refund");
+                denied.near(beforeDeniedPrison, denied.power.getStamina(), "A fully refused Prison spent stamina");
+                helper.succeed();
+            });
+        };
+        helper.runAfterDelay(2, checkCastAndRecall);
     }
 
     @GameTest(template = "empty", templateNamespace = TheFoolAddon.MOD_ID, timeoutTicks = 30)
@@ -267,6 +355,36 @@ public final class TheFoolGameTests {
             scene.check(wall.stream().allMatch(scene.level::isEmptyBlock), "Range left blocks from the registered foreign wall");
             scene.check(constructs.isConstruct(oldWall) && constructs.isConstruct(ownWall),
                     "Range removed an ownerless old wall or the caster's wall");
+            rejectedCloneKeepsItsPayment(helper);
+        });
+    }
+
+    private static void rejectedCloneKeepsItsPayment(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 196, true);
+        float stamina = scene.power.getStamina();
+        SandData.setReservoir(scene.user, 40);
+        scene.user.getInventory().setItem(Inventory.SLOT_OFFHAND, new ItemStack(Items.RED_SAND));
+        BlockPos sand = scene.user.blockPosition().west(2);
+        BlockPos redSand = sand.west();
+        scene.putBlock(sand.below(), Blocks.STONE);
+        scene.putBlock(redSand.below(), Blocks.STONE);
+        scene.putBlock(sand, Blocks.SAND);
+        scene.putBlock(redSand, Blocks.RED_SAND);
+        List<SandCloneEntity> refused = new ArrayList<>();
+        scene.listen(EntityJoinLevelEvent.class, event -> {
+            if (event.getEntity() instanceof SandCloneEntity clone && scene.user.getUUID().equals(clone.getOwnerId())) {
+                refused.add(clone);
+                event.setCanceled(true);
+            }
+        });
+        scene.press(Move.SAND_CLONE_PLAYER.id);
+        helper.runAfterDelay(2, () -> {
+            scene.check(refused.size() == 1 && FoolSandAbility.countClones(scene.user) == 0,
+                    "The Clone cast did not reach spawn rejection");
+            scene.check(SandData.getReservoir(scene.user) == 40 && scene.user.getOffhandItem().is(Items.RED_SAND)
+                    && scene.level.getBlockState(sand).is(Blocks.SAND) && scene.level.getBlockState(redSand).is(Blocks.RED_SAND),
+                    "A rejected Clone lost reservoir, offhand or world sand");
+            scene.near(stamina, scene.power.getStamina(), "A rejected Clone spent stamina");
             helper.succeed();
         });
     }
@@ -304,6 +422,11 @@ public final class TheFoolGameTests {
         scene.check(prisons.isOwnedBy(casterOwned.getUUID(), scene.user.getUUID()), "Contact released the caster's prisoner");
         scene.check(selectedClone.isRemoved() && bystander.isAlive(), "Contact did not distinguish a selected clone from a bystander");
         scene.check(SandData.isGliding(scene.user) && SandData.isArmorActive(scene.user), "Contact canceled the caster's personal sand states");
+        SandData.setReservoir(scene.user, 0);
+        scene.power.setStamina(15);
+        scene.press("sand_armor");
+        scene.check(!SandData.isArmorActive(scene.user) && SandData.getReservoir(scene.user) == 0, "Armor could not stop with no sand");
+        scene.near(15, scene.power.getStamina(), "Stopping Armor spent stamina");
         helper.succeed();
     }
 
@@ -317,6 +440,8 @@ public final class TheFoolGameTests {
         final List<BlockPos> placed = new ArrayList<>();
         final List<UUID> prisoners = new ArrayList<>();
         final List<UUID> constructGroups = new ArrayList<>();
+        final List<Object> listeners = new ArrayList<>();
+        boolean inLava;
         boolean closed;
 
         Scene(GameTestHelper helper, int height, boolean summon) {
@@ -328,6 +453,7 @@ public final class TheFoolGameTests {
             user = new Player(level, BlockPos.ZERO, 0, new GameProfile(UUID.randomUUID(), "FoolTest")) {
                 @Override public boolean isCreative() { return false; }
                 @Override public boolean isSpectator() { return false; }
+                @Override public boolean isInLava() { return inLava || super.isInLava(); }
             };
             user.setNoGravity(true);
             user.moveTo(origin.x, origin.y, origin.z, 0, 0);
@@ -361,6 +487,16 @@ public final class TheFoolGameTests {
             cow.setNoAi(true);
             cow.setNoGravity(true);
             return spawn(cow, at);
+        }
+
+        void putBlock(BlockPos pos, Block block) {
+            check(level.setBlockAndUpdate(pos, block.defaultBlockState()), "Could not place fixture block " + pos);
+            placed.add(pos);
+        }
+
+        <T extends Event> void listen(Class<T> type, Consumer<T> listener) {
+            NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, type, listener);
+            listeners.add(listener);
         }
 
         private <T extends Entity> T spawn(T entity, Vec3 at) {
@@ -420,6 +556,7 @@ public final class TheFoolGameTests {
         private void close() {
             if (closed) return;
             closed = true;
+            listeners.forEach(NeoForge.EVENT_BUS::unregister);
             if (power != null && power.isSummoned()) {
                 TheFoolAddon.STAND.get().forceUnsummon(user, power);
             }

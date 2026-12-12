@@ -36,9 +36,6 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
-import rotp.addons.twoh.net.OverwriteArmedPayload;
-import rotp.addons.twoh.net.OverwriteChargeV2Payload;
-import rotp.addons.twoh.net.OverwriteClientPayloads.Arm;
 import rotp.addons.twoh.net.OverwritePagePayload;
 import rotp.addons.twoh.net.OverwriteQuotes;
 import rotp.addons.twoh.net.OverwriteWire.*;
@@ -68,7 +65,7 @@ public final class TwohBlockCreatureFormGameTests {
 
     private TwohBlockCreatureFormGameTests() {}
 
-    @GameTest(template = "empty", batch = "twoh_block_creature_form", timeoutTicks = 400)
+    @GameTest(template = "empty", batch = "twoh_block_creature_form")
     public static void h1d23TruthPageChangesLockedGrassBlockIntoOneLivingPig(GameTestHelper helper) {
         var scene = new Scene(helper);
         var payloads = new ArrayList<CustomPacketPayload>();
@@ -117,97 +114,81 @@ public final class TwohBlockCreatureFormGameTests {
         helper.assertTrue(fullQuote.status() == Code.OK && fullQuote.souls() > 0,
                 "H1-D23 a reachable grass block must quote a positive cost for a living pig at full power: " + fullQuote);
 
-        helper.assertValueEqual(fullQuote.souls(), 15L, "H1-D23 default MATTER to LIFE price for one pig");
         var front = new OverwriteQuotes.Selection(new TargetRef(TargetKind.CROSSHAIR_FRONT, -1),
                 new Operation(formIndex, TargetMode.CROSSHAIR_FRONT, 0, -1, -1, false, result, -1));
         helper.assertValueEqual(quote(helper, player, payloads, page.nonce(), front, 2).status(),
                 Code.FORM_FORBIDDEN, "H1-D23 an unlocked but unsupported empty-to-creature form");
         checkDroppedSource(helper, scene, player, Code.FORM_FORBIDDEN);
-        var inscription = new Arm(page.nonce(), CROSSHAIR, operation, -1);
+        var lock = OverwriteTargetLock.capture(scene.level, player, stand);
+        helper.assertTrue(lock != null && scene.target.equals(lock.selection().position()), "Could not lock the grass block");
+        var bound = TwohOverwriteRuntime.Bound.object(TargetKind.CROSSHAIR, lock);
+        var order = TwohOverwriteOrder.fromWire(operation, null);
         if (restricted) {
-            publishAbsorbedParts(helper, player, PARTIAL_PARTS, 40);
-            var partialQuote = quote(helper, player, payloads, page.nonce(), selection, 3);
-            helper.assertValueEqual(partialQuote.status(), Code.CORPSE_ALL_NINE_REQUIRED,
-                    "H1-D23 the living form quote with spine and three parts");
-            dispatch(player, inscription);
-            var denied = last(payloads, OverwriteArmedPayload.class);
-            helper.assertTrue(denied != null && denied.assignments().isEmpty()
-                            && denied.skipped().equals(List.of(new ArmSkip(CROSSHAIR, Code.CORPSE_ALL_NINE_REQUIRED))),
-                    "H1-D23 the living form arm must require all ten with only spine and three parts: " + denied);
-            helper.assertValueEqual(quote(helper, player, payloads, page.nonce(), front, 4).status(),
+            publishAbsorbedParts(helper, player, Set.of(), 40);
+            helper.assertValueEqual(quote(helper, player, payloads, page.nonce(), selection, 3).status(),
+                    Code.CORPSE_SPINE_AND_THREE_REQUIRED, "A starter cannot turn a block into a creature");
+            helper.assertValueEqual(TwohOverwriteRuntime.write(player, bound, CROSSHAIR, order).code(),
+                    ResultCode.CORPSE_SPINE_AND_THREE_REQUIRED, "The same corpse gate must also refuse a direct write");
+            checkDroppedSource(helper, scene, player, Code.CORPSE_SPINE_AND_THREE_REQUIRED);
+            publishAbsorbedParts(helper, player, PARTIAL_PARTS, 60);
+            var partialQuote = quote(helper, player, payloads, page.nonce(), selection, 4);
+            helper.assertTrue(partialQuote.status() == Code.OK && partialQuote.souls() == fullQuote.souls(),
+                    "Spine and three parts must quote the normal price for a block-to-creature form: " + partialQuote);
+            helper.assertValueEqual(quote(helper, player, payloads, page.nonce(), front, 5).status(),
                     Code.CORPSE_ALL_NINE_REQUIRED, "H1-D23 an empty-to-creature form below ten");
-            checkDroppedSource(helper, scene, player, Code.CORPSE_ALL_NINE_REQUIRED);
-            publishAbsorbedParts(helper, player, ALL_PARTS, 60);
+            checkDroppedSource(helper, scene, player, Code.FORM_FORBIDDEN);
         }
-        scene.assertUnchanged(player, "Quote and rejected arm");
+        scene.assertUnchanged(player, "quotes and rejected write");
 
-        long price = fullQuote.souls();
-        int ticks = armAndStartCharge(helper, runtime, scene, player, payloads, inscription, result, price);
-        helper.runAfterDelay(ticks + 1, () -> {
-            aim(stand, scene.target);
-            helper.assertTrue(runtime.tickCharge(player), "H1-D23 the charge ended before the spawn veto");
-            var vetoed = new ArrayList<Entity>();
-            Consumer<EntityJoinLevelEvent> veto = event -> {
-                if (event.getLevel() == scene.level && event.getEntity().getType() == EntityType.PIG
-                        && scene.bounds.contains(event.getEntity().position())) {
-                    vetoed.add(event.getEntity());
-                    event.setCanceled(true);
-                }
-            };
-            NeoForge.EVENT_BUS.addListener(veto);
-            try {
-                runtime.releaseCharge(player, true);
-            } finally {
-                NeoForge.EVENT_BUS.unregister(veto);
+        var vetoed = new ArrayList<Entity>();
+        Consumer<EntityJoinLevelEvent> veto = event -> {
+            if (event.getLevel() == scene.level && event.getEntity().getType() == EntityType.PIG
+                    && scene.bounds.contains(event.getEntity().position())) {
+                vetoed.add(event.getEntity());
+                event.setCanceled(true);
             }
-            helper.assertValueEqual(vetoed.size(), 1, "H1-D23 native pig spawn attempts before veto");
-            assertResult(helper, payloads, scene.target, ResultCode.REFUSED);
-            scene.assertUnchanged(player, "Vetoed pig spawn");
+        };
+        NeoForge.EVENT_BUS.addListener(veto);
+        try {
+            helper.assertValueEqual(TwohOverwriteRuntime.write(player, bound, CROSSHAIR, order).code(),
+                    ResultCode.REFUSED, "The native spawn listener must veto the block-to-creature write");
+        } finally {
+            NeoForge.EVENT_BUS.unregister(veto);
+        }
+        helper.assertValueEqual(vetoed.size(), 1, "H1-D23 native pig spawn attempts before veto");
+        scene.assertUnchanged(player, "vetoed pig spawn");
 
-            int retryTicks = armAndStartCharge(helper, runtime, scene, player, payloads, inscription, result, price);
-            helper.runAfterDelay(retryTicks + 1, () -> {
-                aim(stand, scene.target);
-                helper.assertTrue(runtime.tickCharge(player), "H1-D23 the retry ended before release");
-                runtime.releaseCharge(player, true);
-                assertResult(helper, payloads, scene.target, ResultCode.SUCCESS);
-                runtime.releaseCharge(player, true);
-
-                var output = scene.outputs();
-                helper.assertTrue(scene.level.isEmptyBlock(scene.target) && output.size() == 1
-                                && output.getFirst() instanceof Pig pig && pig.isAlive()
-                                && pig.getHealth() > 0 && pig.getHealth() == pig.getMaxHealth()
-                                && pig.position().distanceToSqr(Vec3.atBottomCenterOf(scene.target)) < 1.0E-8,
-                        "H1-D23 one living, full-health pig must replace the grass block at its bottom center: " + output);
-                helper.assertValueEqual(TwohSoulEnergy.get(player), SOULS - price,
-                        "H1-D23 the quoted cost is paid exactly once");
-                var pig = output.getFirst();
-                helper.assertValueEqual(TwohSoulEnergy.createdBy(pig).orElse(null), player.getUUID(),
-                        "H1-D23 the pig counts as this user's created creature");
-                var savedLimit = TwohConfig.value(TwohConfig.MAX_CREATED_ENTITIES_PER_AUTHOR);
-                TwohConfig.MAX_CREATED_ENTITIES_PER_AUTHOR.set(1);
-                try {
-                    scene.level.setBlockAndUpdate(scene.target, scene.grass);
-                    helper.assertValueEqual(quote(helper, player, payloads, page.nonce(), selection, 5).status(),
-                            Code.LIMIT_REACHED, "H1-D23 a live created pig occupies the only slot");
-                    pig.discard();
-                    helper.assertValueEqual(quote(helper, player, payloads, page.nonce(), selection, 6).status(),
-                            Code.OK, "H1-D23 removing the created pig frees the slot");
-                } finally {
-                    TwohConfig.MAX_CREATED_ENTITIES_PER_AUTHOR.set(savedLimit);
-                }
-                helper.succeed();
-            });
-        });
+        var write = TwohOverwriteRuntime.write(player, bound, CROSSHAIR, order);
+        helper.assertTrue(write.code() == ResultCode.SUCCESS && scene.target.equals(write.target().position()),
+                "The immediate write must apply to the quoted block: " + write);
+        var output = scene.outputs();
+        helper.assertTrue(scene.level.isEmptyBlock(scene.target) && output.size() == 1
+                        && output.getFirst() instanceof Pig pig && pig.isAlive()
+                        && pig.getHealth() > 0 && pig.getHealth() == pig.getMaxHealth()
+                        && pig.position().distanceToSqr(Vec3.atBottomCenterOf(scene.target)) < 1.0E-8,
+                "H1-D23 one living, full-health pig must replace the grass block at its bottom center: " + output);
+        helper.assertValueEqual(TwohSoulEnergy.get(player), SOULS - fullQuote.souls(), "The quoted cost must be paid once");
+        var pig = output.getFirst();
+        helper.assertValueEqual(TwohSoulEnergy.createdBy(pig).orElse(null), player.getUUID(),
+                "H1-D23 the pig counts as this user's created creature");
+        var savedLimit = TwohConfig.value(TwohConfig.MAX_CREATED_ENTITIES_PER_AUTHOR);
+        TwohConfig.MAX_CREATED_ENTITIES_PER_AUTHOR.set(1);
+        try {
+            scene.level.setBlockAndUpdate(scene.target, scene.grass);
+            helper.assertValueEqual(quote(helper, player, payloads, page.nonce(), selection, 6).status(),
+                    Code.LIMIT_REACHED, "H1-D23 a live created pig occupies the only slot");
+            pig.discard();
+            helper.assertValueEqual(quote(helper, player, payloads, page.nonce(), selection, 7).status(),
+                    Code.OK, "H1-D23 removing the created pig frees the slot");
+        } finally {
+            TwohConfig.MAX_CREATED_ENTITIES_PER_AUTHOR.set(savedLimit);
+        }
+        helper.succeed();
     }
 
     @GameTest(template = "empty", batch = "twoh_realm_block_creature")
     public static void realmBlockFormBindsTemporaryCreatureAndLeavesPermanentFree(GameTestHelper helper) throws IOException {
-        var payloads = new ArrayList<CustomPacketPayload>();
-        var player = new TwohMockPlayer(helper, packet -> {
-            if (packet instanceof ClientboundCustomPayloadPacket custom) {
-                payloads.add(custom.payload());
-            }
-        });
+        var player = new TwohMockPlayer(helper);
         NetworkRegistry.configureMockConnection(player.connection.getConnection());
         TwohRealmGameTests.heavenLevel(helper.getLevel());
         player.setPos(helper.absoluteVec(new Vec3(0.5, 6, 0.5)));
@@ -229,8 +210,11 @@ public final class TwohBlockCreatureFormGameTests {
             }
             TwohSoulEnergy.set(player, SOULS);
             var origin = player.blockPosition();
-            temporary = castRealmBlockForm(helper, player, stand, payloads, origin.offset(5, 1, 0), false);
-            permanent = castRealmBlockForm(helper, player, stand, payloads, origin.offset(5, 1, 5), true);
+            temporary = castRealmBlockForm(helper, player, stand, origin.offset(5, 1, 0), false);
+            long remaining = TwohSoulEnergy.get(player);
+            permanent = castRealmBlockForm(helper, player, stand, origin.offset(5, 1, 5), true);
+            helper.assertValueEqual(remaining - TwohSoulEnergy.get(player), SOULS - remaining,
+                    "Temporary and permanent block forms in the realm must use the same price");
             helper.assertTrue(TwohSoulEnergy.realmBinding(temporary).filter(realm::equals).isPresent(),
                     "The block FORM did not bind the temporary creature to the active arena");
             helper.assertTrue(TwohSoulEnergy.realmBinding(permanent).isEmpty(),
@@ -254,7 +238,7 @@ public final class TwohBlockCreatureFormGameTests {
     }
 
     private static Pig castRealmBlockForm(GameTestHelper helper, TwohMockPlayer player, StandEntity stand,
-            List<CustomPacketPayload> payloads, BlockPos target, boolean permanent) {
+            BlockPos target, boolean permanent) {
         var level = player.serverLevel();
         var prior = level.getBlockState(target);
         level.setBlockAndUpdate(target, Blocks.GRASS_BLOCK.defaultBlockState());
@@ -268,17 +252,8 @@ public final class TwohBlockCreatureFormGameTests {
             var order = new TwohOverwriteOrder(TheWorldOverHeavenAddon.id("form"), TargetMode.CROSSHAIR,
                     0, "", "", permanent, null, result);
             var quote = TwohOverwriteRuntime.check(player, bound, order);
-            helper.assertTrue(quote.code() == Code.OK && quote.cost() == 15L,
-                    "The realm block conversion must keep the normal block price: " + quote);
-            var runtime = new TwohOverwriteRuntime();
-            var assignments = TwohOverwriteRuntime.state(player).assignments;
-            assignments.clear();
-            assignments.put(bound, order);
-            helper.assertTrue(runtime.startCharge(player), "Could not charge the block FORM in the realm");
-            var start = last(payloads, OverwriteChargeV2Payload.class);
-            helper.assertTrue(start != null && start.phase() == ChargePhase.START, "Missing block FORM charge");
-            var clock = player.server.getWorldData().overworldData();
-            long now = clock.getGameTime();
+            helper.assertTrue(quote.code() == Code.OK && quote.cost() > 0, "Missing realm block form quote: " + quote);
+            long before = TwohSoulEnergy.get(player);
             var pigs = new ArrayList<Pig>();
             Consumer<EntityJoinLevelEvent> observe = event -> {
                 if (event.getLevel() == level && event.getEntity() instanceof Pig pig && target.equals(pig.blockPosition())) {
@@ -287,14 +262,14 @@ public final class TwohBlockCreatureFormGameTests {
             };
             NeoForge.EVENT_BUS.addListener(observe);
             try {
-                clock.setGameTime(now + start.requiredTicks());
-                runtime.releaseCharge(player, true);
+                var write = TwohOverwriteRuntime.write(player, bound, CROSSHAIR, order);
+                helper.assertTrue(write.code() == ResultCode.SUCCESS && target.equals(write.target().position()),
+                        "The realm block FORM did not write immediately: " + write);
             } finally {
                 NeoForge.EVENT_BUS.unregister(observe);
-                clock.setGameTime(now);
             }
-            assertResult(helper, payloads, target, ResultCode.SUCCESS);
-            helper.assertTrue(level.isEmptyBlock(target) && pigs.size() == 1, "Block FORM did not place exactly one pig");
+            helper.assertTrue(level.isEmptyBlock(target) && pigs.size() == 1 && TwohSoulEnergy.get(player) == before - quote.cost(),
+                    "Block FORM must place one pig and charge the quoted price");
             Pig pig = pigs.getFirst();
             helper.assertTrue(VesselLocations.entityAt(level, VesselLocations.entity(pig)) == pig,
                     "The spawned pig was missing from the native entity section");
@@ -344,37 +319,6 @@ public final class TwohBlockCreatureFormGameTests {
                         && reply.quotes().size() == 1 && reply.quotes().getFirst().selection().equals(selection),
                 "H1-D23 the server did not answer the matching FORM quote request: " + reply);
         return reply.quotes().getFirst();
-    }
-
-    private static int armAndStartCharge(GameTestHelper helper, TwohOverwriteRuntime runtime, Scene scene,
-            TwohMockPlayer player, List<CustomPacketPayload> payloads, Arm inscription, ResultRef result, long price) {
-        dispatch(player, inscription);
-        var armed = last(payloads, OverwriteArmedPayload.class);
-        helper.assertTrue(armed != null && armed.skipped().isEmpty() && armed.assignments().size() == 1
-                        && isLockedBlock(armed.assignments().getFirst().target(), scene.target)
-                        && result.equals(armed.assignments().getFirst().operation().result()),
-                "H1-D23 the pig inscription did not arm the locked grass block: " + armed);
-
-        helper.assertTrue(runtime.startCharge(player), "H1-D23 the pig inscription could not begin charging");
-        var start = last(payloads, OverwriteChargeV2Payload.class);
-        helper.assertTrue(start != null && start.phase() == ChargePhase.START && start.entries().size() == 1
-                        && isLockedBlock(start.entries().getFirst().target(), scene.target)
-                        && start.cost() == price && start.requiredTicks() > 0,
-                "H1-D23 the charge must carry the matching block and quoted cost: " + start);
-        return start.requiredTicks();
-    }
-
-    private static void assertResult(GameTestHelper helper, List<CustomPacketPayload> payloads,
-            BlockPos target, ResultCode expected) {
-        var end = last(payloads, OverwriteChargeV2Payload.class);
-        helper.assertTrue(end != null && end.phase() == ChargePhase.END && end.results().size() == 1
-                        && isLockedBlock(end.results().getFirst().target(), target)
-                        && end.results().getFirst().code() == expected,
-                "H1-D23 expected " + expected + " on release: " + end);
-    }
-
-    private static boolean isLockedBlock(TargetDescriptor descriptor, BlockPos target) {
-        return CROSSHAIR.equals(descriptor.target()) && target.equals(descriptor.position());
     }
 
     private static void aim(StandEntity stand, BlockPos target) {

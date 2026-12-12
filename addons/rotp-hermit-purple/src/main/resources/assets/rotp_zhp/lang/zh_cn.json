@@ -98,5 +98,6 @@
   "rotp_zhp.configuration.strengthThreshold": "所需波纹力量等级",
   "rotp_zhp.configuration.strengthThreshold.tooltip": "波纹使用者觉醒紫色隐者所需的波纹力量等级。",
   "rotp_zhp.configuration.breathingThreshold": "所需波纹呼吸等级",
-  "rotp_zhp.configuration.breathingThreshold.tooltip": "波纹使用者觉醒紫色隐者所需的波纹呼吸等级。"
+  "rotp_zhp.configuration.breathingThreshold.tooltip": "波纹使用者觉醒紫色隐者所需的波纹呼吸等级。",
+  "rotp_zhp.target.page": "第 %s / %s 页"
 }

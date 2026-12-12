@@ -144,7 +144,8 @@ public final class BubbleLadders {
         }
 
         public BlockPos position(int index) {
-            return BlockPos.containing(origin.add(step.scale(index + 1)));
+            int distance = step.y > 0 ? index : index + 1;
+            return BlockPos.containing(origin.add(step.scale(distance)));
         }
     }
 

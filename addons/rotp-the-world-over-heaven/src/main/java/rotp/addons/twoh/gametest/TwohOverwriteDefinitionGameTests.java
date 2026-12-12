@@ -24,6 +24,8 @@ import rotp.addons.twoh.overwrite.OverwriteAvailability;
 import rotp.addons.twoh.overwrite.OverwriteAvailability.Code;
 import rotp.addons.twoh.overwrite.OverwriteAvailability.Facts;
 import rotp.addons.twoh.overwrite.OverwriteAvailability.Rules;
+import rotp.addons.twoh.overwrite.OverwriteCost;
+import rotp.addons.twoh.overwrite.OverwriteCost.LivingKind;
 import rotp.addons.twoh.overwrite.OverwriteDefinitions;
 import rotp.addons.twoh.overwrite.OverwriteOperationDefinition;
 import rotp.addons.twoh.overwrite.OverwriteOperationDefinition.Category;
@@ -83,6 +85,8 @@ public final class TwohOverwriteDefinitionGameTests {
     private static Set<String> waveTwo() {
         var names = new HashSet<>(LIMITS_WAVE_TWO);
         if (IndividualTimeOverwrite.available()) names.add("individual_time");
+        names.addAll(Set.of("corpse_visibility", "corpse_resonance_pull", "corpse_rearrangement",
+                "corpse_erosion_handover", "corpse_passive_suppression", "corpse_force_unslot"));
         return names;
     }
 
@@ -106,14 +110,14 @@ public final class TwohOverwriteDefinitionGameTests {
                 "Unexpected active wave-four definitions: " + fourthWave);
         var eraseStand = operation("stand_erase");
         helper.assertTrue(eraseStand.handler() == Handler.STAND_ERASE && eraseStand.targets().equals(List.of(Target.STAND))
-                        && eraseStand.magnitude() == null && eraseStand.baseCost() == 800 && eraseStand.realmPrice() == RealmPrice.NONE,
-                "Stand erasure should have an 800 base cost, no magnitude and no realm discount");
+                        && eraseStand.magnitude() == null && eraseStand.baseCost() == 120 && eraseStand.realmPrice() == RealmPrice.NONE,
+                "Stand erasure should have a 120 base cost, no magnitude and no realm discount");
         var awakening = operation("stand_awakening");
         helper.assertTrue(awakening.handler() == Handler.STAND_AWAKENING && awakening.targets().equals(List.of(Target.STAND))
-                        && awakening.baseCost() == 400 && awakening.realmPrice() == RealmPrice.BOUND
-                        && awakening.acceptsParameters(6, "", "") && awakening.acceptsParameters(Integer.MAX_VALUE, "", "")
+                        && awakening.baseCost() == 60 && awakening.realmPrice() == RealmPrice.BOUND
+                        && awakening.acceptsParameters(6, "", "") && !awakening.acceptsParameters(101, "", "")
                         && !awakening.acceptsParameters(1 + 1e-10, "", "") && !awakening.acceptsParameters(-1, "", ""),
-                "The awakening descriptor should allow nonnegative integer levels and use the Stand row for the gameplay cap");
+                "The awakening definition should allow integer levels from 0 to 100");
         helper.assertTrue(TwohConfig.ALLOW_STAND_OVERWRITE.getDefault(), "Stand overwrites should be enabled by default");
         verifyWorldEffectDefinitions(helper);
         helper.assertTrue(loaded.tuning().equals(OverwriteTuning.DEFAULT), "Built-in tuning and shipped tuning differ");
@@ -124,6 +128,8 @@ public final class TwohOverwriteDefinitionGameTests {
             String previewOption = switch (definition.handler()) {
                 case SEAL_ABILITY -> "rotp_twoh:test/ability";
                 case ITEM_ENCHANT -> "minecraft:sharpness";
+                // the slot is chosen at runtime from Curios' own slot types
+                case CURIOS_SLOTS -> "ring";
                 default -> definition.defaultOption();
             };
             helper.assertTrue(definition.acceptsParameters(definition.defaultMagnitude(), previewOption, ""),
@@ -147,14 +153,42 @@ public final class TwohOverwriteDefinitionGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "empty")
+    public static void shippedAmountRangesUsePlayableLimits(GameTestHelper helper) {
+        assertRange(helper, "set_fire", 0, 60, 1, 5);
+        assertRange(helper, "set_freeze", 0, 60, 1, 5);
+        assertRange(helper, "set_health", 0, 1_000_000, 0.5, 20);
+        assertRange(helper, "set_absorption", 0, 20, 1, 4);
+        assertRange(helper, "set_air", 0, 300, 20, 300);
+        assertRange(helper, "set_xp", -30, 30, 1, 1);
+        assertRange(helper, "attr_set", -1024, 1024, 0.1, 20);
+        assertRange(helper, "stand_awakening", 0, 100, 1, 0);
+        assertRange(helper, "item_durability", 0, 1000, 1, 0);
+        var fire = operation("set_fire");
+        var cost = new OverwriteCost(OverwriteDefinitions.current().tuning());
+        double mass = cost.livingFactor(LivingKind.OTHER, 100, false);
+        helper.assertValueEqual(cost.price(fire.baseCost(), 5, mass, 1, false, 1, 1).souls(), 4L,
+                "Five seconds of fire on an iron golem");
+        helper.assertValueEqual(operation("block_lock").baseCost(), 80.0, "Block locking base price");
+        helper.assertValueEqual(TwohConfig.OVERWRITE_OBJECT_REACH.getDefault(), 4.5, "Default overwrite object reach");
+        helper.succeed();
+    }
+
+    private static void assertRange(GameTestHelper helper, String id, double min, double max, double step, double initial) {
+        var magnitude = operation(id).magnitude();
+        helper.assertTrue(magnitude != null && magnitude.min() == min && magnitude.max() == max
+                        && magnitude.step() == step && magnitude.defaultValue() == initial,
+                "Unexpected amount range for " + id + ": " + magnitude);
+    }
+
     private static void verifyWorldEffectDefinitions(GameTestHelper helper) {
         var cancel = operation("world_effect_cancel");
         var alter = operation("world_effect_alter");
-        helper.assertTrue(cancel.handler() == Handler.WORLD_EFFECT_CANCEL && cancel.baseCost() == 600
+        helper.assertTrue(cancel.handler() == Handler.WORLD_EFFECT_CANCEL && cancel.baseCost() == 100
                         && cancel.acceptsParameters(0, "", "") && !cancel.acceptsParameters(1, "", "")
                         && !cancel.acceptsParameters(-1, "", ""),
                 "World effect cancellation should accept only zero and carry the non-time base cost");
-        helper.assertTrue(alter.handler() == Handler.WORLD_EFFECT_ALTER && alter.baseCost() == 300
+        helper.assertTrue(alter.handler() == Handler.WORLD_EFFECT_ALTER && alter.baseCost() == 50
                         && alter.acceptsParameters(-1.25, "", "") && alter.acceptsParameters(1.25, "", "")
                         && !alter.acceptsParameters(Double.NaN, "", "")
                         && !alter.acceptsParameters(Double.POSITIVE_INFINITY, "", ""),

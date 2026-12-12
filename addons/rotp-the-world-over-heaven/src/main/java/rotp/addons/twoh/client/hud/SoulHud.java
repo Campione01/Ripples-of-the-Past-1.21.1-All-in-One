@@ -8,11 +8,12 @@ import rotp.addons.twoh.client.TwohClientState;
 import rotp.addons.twoh.client.TwohStands;
 import rotp.addons.twoh.client.overwrite.OwBossBars;
 import rotp.addons.twoh.client.overwrite.MarkToggle;
-import rotp.addons.twoh.client.overwrite.OwInput;
 import rotp.addons.twoh.client.overwrite.OwModel.Armed;
 import rotp.addons.twoh.client.overwrite.OwModel.OpDef;
 import rotp.addons.twoh.client.overwrite.OwState;
 import rotp.addons.twoh.client.overwrite.OwText;
+import rotp.addons.twoh.client.overwrite.WorldModel;
+import rotp.addons.twoh.client.overwrite.WorldPick;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.ClientPowerCache;
 import rotp.core.client.ui.hud_power.HudElement;
@@ -40,7 +41,7 @@ import net.minecraft.world.item.Item;
  * The soul row of a The World Over Heaven user, as an element of the core's ability HUD (so it is dragged and saved
  * with the rest), on the row where the core draws a power's energy; when such a bar is shown it moves below it
  * ({@link SoulRowLayout}). In the vanilla way (owner, 2026-11-26): the glyph, the count in the game's font with its own
- * shadow, a gain rising in gold or a spend in red, then the armed overwrite or the waiting ones as plain text. No box,
+ * shadow, a gain rising in gold or a spend in red, then the selected quick-write and its price as plain text. No box,
  * no chip, no gradient. The overtime readouts are boss bars now ({@link OwBossBars}); while one drains, the count
  * pulses red. With the host's switch off only the count shows, in grey. After the count, the Saint's Corpse as ten
  * pips, one per part, grouped as a body is ({@link CorpsePower}); hovering them (with the chat open) names the parts he
@@ -55,7 +56,6 @@ public final class SoulHud extends HudElement {
     private static final ResourceLocation SOUL = sprite("hud/soul");
     private static final ResourceLocation SOUL_GAIN = sprite("hud/soul_gain");
     private static final ResourceLocation SOUL_SHORT = sprite("hud/soul_short");
-    private static final ResourceLocation INSCRIBE = sprite("overwrite/action/inscribe");
     private static final ResourceLocation REACH_OUT = sprite("overwrite/hud/reach_out");
     private static final ResourceLocation MARKS_OFF = sprite("overwrite/hud/marks_off");
     // ChatFormatting's own colours: white, grey, gold, yellow, red
@@ -65,6 +65,8 @@ public final class SoulHud extends HudElement {
     private static final int YELLOW = 0xFFFFFF55;
     private static final int RED = 0xFFFF5555;
     private static final int HEIGHT = SoulRowMeasure.HEIGHT;
+    /** Spin's label reads "current / max" (SpinClient.EnergyHud); this is as wide as it gets in practice. */
+    private static final String SPIN_LABEL_SAMPLE = "9999 / 9999";
     private static final TagKey<Item> CORPSE_PARTS = TagKey.create(Registries.ITEM,
             ResourceLocation.fromNamespaceAndPath("rotp_d4c", "saint_corpse_parts"));
     private static final ResourceLocation COMPLETE_CORPSE =
@@ -103,7 +105,7 @@ public final class SoulHud extends HudElement {
     public boolean shouldRender() {
         Minecraft minecraft = Minecraft.getInstance();
         show = SoulRowVisibility.of(hud.forContainerMenu.isTrue(), TwohStands.isTwoh(minecraft.player),
-                TwohClientState.soulsKnown(), standOut(), !OwState.twohDisabled() && TimeImmunityHud.anyShown());
+                TwohClientState.soulsKnown(), standOut());
         return show != SoulRowVisibility.Show.NONE;
     }
 
@@ -117,13 +119,6 @@ public final class SoulHud extends HudElement {
     public void renderElement(GuiGraphics g, DeltaTracker deltaTracker) {
         Minecraft minecraft = Minecraft.getInstance();
         Font font = minecraft.font;
-        if (show == SoulRowVisibility.Show.IMMUNITY_ONLY) {
-            drawn = null;
-            int w = TimeImmunityHud.width(font);
-            setSize(w, HEIGHT);
-            TimeImmunityHud.render(g, font, getX(), rowY(w));
-            return;
-        }
         long ticks = minecraft.level != null ? minecraft.level.getGameTime() : 0;
         boolean disabled = OwState.twohDisabled();
         boolean draining = !disabled && !OwBossBars.lines(ticks).isEmpty();
@@ -158,10 +153,6 @@ public final class SoulHud extends HudElement {
             ax = p.draw(g, font, ax, y);
         }
         drawn = place;
-        // the batch-4 lane's readout of other users' time powers he is immune to (workspace, 2026-11-27)
-        if (!disabled) {
-            TimeImmunityHud.render(g, font, ax + 2, y);
-        }
     }
 
     /** Ten squares in groups of four, three and three, each part's lit when he has it, each with vanilla's shadow under it. */
@@ -183,11 +174,6 @@ public final class SoulHud extends HudElement {
                 || BuiltInRegistries.ITEM.containsKey(COMPLETE_CORPSE);
     }
 
-    /** The row's top this frame: its own place, or below an energy bar of the core's that is shown there. */
-    private int rowY(int width) {
-        return SoulRowLayout.rowY(new SoulRowLayout.Box(getX(), getY(), width, HEIGHT), coreElements());
-    }
-
     /** The core's other elements as drawn this frame. */
     private List<SoulRowLayout.Element> coreElements() {
         List<SoulRowLayout.Element> core = new ArrayList<>();
@@ -204,8 +190,12 @@ public final class SoulHud extends HudElement {
                 core.addAll(SoulRowLayout.skillBar(controls.shouldRender(), rows));
                 continue;
             }
-            core.add(new SoulRowLayout.Element(e.name,
-                    new SoulRowLayout.Box(e.getX(), e.getY(), e.getWidth(), e.getHeight()), e.shouldRender()));
+            SoulRowLayout.Box box = new SoulRowLayout.Box(e.getX(), e.getY(), e.getWidth(), e.getHeight());
+            if (SoulRowLayout.isSpinEnergy(e.name)) {
+                // the label's text is Spin's own; its widest likely form stands for it
+                box = SoulRowLayout.spinExtent(box, Minecraft.getInstance().font.width(SPIN_LABEL_SAMPLE));
+            }
+            core.add(new SoulRowLayout.Element(e.name, box, e.shouldRender()));
         }
         return core;
     }
@@ -220,23 +210,15 @@ public final class SoulHud extends HudElement {
         if (spendAge >= 0) {
             parts.add(Part.change("hud.rotp_twoh.souls.spend", TwohClientState.spend(), spendAge, RED));
         }
+        WorldPick pick = OwState.worldPick();
+        if (pick != null && worldPick(parts, pick)) {
+            return parts;
+        }
         Armed armed = OwState.armed();
         if (armed == null) {
             return parts;
         }
-        if (armed.waiting() > 0) {
-            parts.add(Part.icon(INSCRIBE, 7));
-            parts.add(Part.text(Component.translatable("hud.rotp_twoh.souls.waiting", armed.waiting()), WHITE));
-            parts.add(Part.text(Component.literal(OwText.souls(armed.waitingTotal())),
-                    armed.waitingAffordable() ? YELLOW : RED));
-            if (armed.crosshairOutOfReach()) {
-                parts.add(Part.icon(REACH_OUT, 9));
-            }
-            if (OwInput.overwriteSlotSelected()) {
-                parts.add(Part.text(Component.translatable("hud.rotp_twoh.souls.hold_to_fire"), GREY));
-            }
-            return parts;
-        }
+        // the selected quick-write, which Overwrite Touch's strike writes: its name and its price on the crosshair
         OpDef op = OwState.defs().op(armed.opIndex()).orElse(null);
         if (op == null) {
             return parts;
@@ -251,6 +233,24 @@ public final class SoulHud extends HudElement {
             parts.add(Part.icon(REACH_OUT, 9));
         }
         return parts;
+    }
+
+    /** The chosen world rule or time flow (owner decision 10): its name, its price, and that a hold casts it. */
+    private static boolean worldPick(List<Part> parts, WorldPick pick) {
+        WorldModel.RuleDef rule = pick.rule() != null ? WorldModel.def(pick.rule().ruleIndex()) : null;
+        OpDef op = rule == null ? OwState.defs().op(pick.opIndex()).orElse(null) : null;
+        if (rule == null && op == null) {
+            return false;
+        }
+        parts.add(Part.icon(rule != null ? rule.icon() : op.icon(), 9));
+        parts.add(Part.text(rule != null ? rule.nameWith(pick.rule())
+                : Component.translatableWithFallback(op.key() + ".short", op.name().getString()), WHITE));
+        if (pick.cost() > 0) {
+            parts.add(Part.text(Component.literal(OwText.souls(pick.cost())),
+                    pick.cost() > TwohClientState.souls() ? RED : YELLOW));
+        }
+        parts.add(Part.text(Component.translatable("hud.rotp_twoh.world_pick.hold"), GREY));
+        return true;
     }
 
     /** One piece of the row: a sprite, or a text with its colour (and, for a change, its rise and fade). */

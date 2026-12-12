@@ -27,15 +27,22 @@ public final class CyanBarSprites {
             ResourceLocation.withDefaultNamespace("textures/gui/sprites/hud/jump_bar_background.png");
     private static final ResourceLocation PROGRESS_SOURCE =
             ResourceLocation.withDefaultNamespace("textures/gui/sprites/hud/jump_bar_progress.png");
+    private static final ResourceLocation COOLDOWN_SOURCE =
+            ResourceLocation.withDefaultNamespace("textures/gui/sprites/hud/jump_bar_cooldown.png");
     private static final ResourceLocation VANILLA_BACKGROUND = ResourceLocation.withDefaultNamespace("hud/jump_bar_background");
+    private static final ResourceLocation VANILLA_COOLDOWN = ResourceLocation.withDefaultNamespace("hud/jump_bar_cooldown");
     private static final ResourceLocation VANILLA_PROGRESS = ResourceLocation.withDefaultNamespace("hud/jump_bar_progress");
     private static final ResourceLocation BACKGROUND = ScaryMonstersAddon.id("dynamic/hud/channel_bar_background");
     private static final ResourceLocation PROGRESS = ScaryMonstersAddon.id("dynamic/hud/channel_bar_progress");
+    private static final ResourceLocation COOLDOWN = ScaryMonstersAddon.id("dynamic/hud/channel_bar_cooldown");
+    // a spent flyer's bar: the jump bar's cooldown look, in the theme cyan dulled further than the background
+    private static final float COOLDOWN_SATURATION = 0.35F;
     // the duller background, as on the passed mockup (local mockup)
     private static final float BACKGROUND_SATURATION = 0.7F;
 
     private static Picture background;
     private static Picture progress;
+    private static Picture cooldown;
 
     private CyanBarSprites() {}
 
@@ -45,6 +52,7 @@ public final class CyanBarSprites {
     public static void reload(ResourceManager manager) {
         background = recolour(manager, BACKGROUND_SOURCE, BACKGROUND, BACKGROUND_SATURATION);
         progress = recolour(manager, PROGRESS_SOURCE, PROGRESS, 1.0F);
+        cooldown = recolour(manager, COOLDOWN_SOURCE, COOLDOWN, COOLDOWN_SATURATION);
     }
 
     private static Picture recolour(ResourceManager manager, ResourceLocation source, ResourceLocation target,
@@ -76,6 +84,18 @@ public final class CyanBarSprites {
         }
         graphics.blit(background.id(), x, y, width, height, 0.0F, 0.0F, background.width(), background.height(),
                 background.width(), background.height());
+    }
+
+    /** A spent flyer's whole bar, in place of the fill. */
+    static void cooldown(GuiGraphics graphics, int x, int y) {
+        int width = ScaryMonstersOverlay.BAR_WIDTH;
+        int height = ScaryMonstersOverlay.BAR_HEIGHT;
+        if (cooldown == null) {
+            graphics.blitSprite(VANILLA_COOLDOWN, x, y, width, height);
+            return;
+        }
+        graphics.blit(cooldown.id(), x, y, width, height, 0.0F, 0.0F, cooldown.width(), cooldown.height(),
+                cooldown.width(), cooldown.height());
     }
 
     /** The bar's fill, the given GUI pixels wide from the left. */

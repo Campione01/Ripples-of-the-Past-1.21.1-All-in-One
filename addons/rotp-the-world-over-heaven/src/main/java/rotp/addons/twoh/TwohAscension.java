@@ -1,5 +1,8 @@
 package rotp.addons.twoh;
 
+import java.util.Map;
+import java.util.WeakHashMap;
+
 import rotp.addons.twoh.item.DioDiaryItem;
 import rotp.addons.twoh.item.DioDiaryItem.DiaryOwner;
 import rotp.core.api.sinner.SinnerQuotas;
@@ -10,14 +13,12 @@ import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.StandPowerTransitions.TransitionContext;
 import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.init.power.ModStands;
-import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandTypePersistentData;
 import rotp.core.subsystems.timestop.TimeStopLearning;
 
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
@@ -33,9 +34,8 @@ import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 
 @EventBusSubscriber(modid = TheWorldOverHeavenAddon.MOD_ID)
 public final class TwohAscension {
-    public static final ResourceLocation REGRESSION_SOURCE = TheWorldOverHeavenAddon.id("regression");
     private static final ResourceLocation ASCENSION_SOURCE = TheWorldOverHeavenAddon.id("dio_diary");
-    private static final String PENDING_REGRESSION = REGRESSION_SOURCE.toString();
+    private static final Map<LivingDeathEvent, ServerPlayer> LEGACY_STAND_KILLS = new WeakHashMap<>();
 
     private TwohAscension() {}
 
@@ -170,20 +170,30 @@ public final class TwohAscension {
         }
     }
 
+    @SubscribeEvent(priority = EventPriority.HIGH)
+    public static void beforeDeathAdvancement(LivingDeathEvent event) {
+        var victim = event.getEntity();
+        if (!victim.level().isClientSide()) {
+            var candidate = TwohAscensionRequirements.legacyStandKillCandidate(victim, event.getSource());
+            if (candidate != null) {
+                LEGACY_STAND_KILLS.put(event, candidate);
+            }
+        }
+    }
+
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onLivingDeath(LivingDeathEvent event) {
-        if (!(event.getEntity() instanceof ServerPlayer player)) {
-            return;
-        }
-        TwohAscensionRite.cancelled(player);
-        if (!TwohConfig.regressOnDeath() || !TheWorldOverHeavenAddon.isTwoh(player)) {
-            return;
-        }
-        Player killer = SinnerVessels.responsiblePlayer(event.getSource());
-        if (killer != null && !killer.getUUID().equals(player.getUUID())) {
-            CompoundTag persisted = player.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
-            persisted.putBoolean(PENDING_REGRESSION, true);
-            player.getPersistentData().put(Player.PERSISTED_NBT_TAG, persisted);
+        var victim = event.getEntity();
+        if (!victim.level().isClientSide()) {
+            if (victim instanceof ServerPlayer player) {
+                TwohAscensionRite.cancelled(player);
+            }
+            var winner = TwohAscensionRequirements.recordStandVictory(victim, event.getSource());
+            var legacyKiller = LEGACY_STAND_KILLS.remove(event);
+            if (legacyKiller != null && legacyKiller != winner) {
+                // The core advancement also credits direct player attacks and kills of their followers.
+                TwohAscensionRequirements.recordIneligibleStandKill(legacyKiller);
+            }
         }
     }
 
@@ -192,43 +202,5 @@ public final class TwohAscension {
         if (event.getEntity() instanceof ServerPlayer player) {
             TwohAscensionRite.loggedOut(player);
         }
-    }
-
-    @SubscribeEvent
-    public static void onRespawn(PlayerEvent.PlayerRespawnEvent event) {
-        if (event.isEndConquered() || !(event.getEntity() instanceof ServerPlayer player)) {
-            return;
-        }
-        CompoundTag persisted = player.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
-        if (persisted.getBoolean(PENDING_REGRESSION)) {
-            persisted.remove(PENDING_REGRESSION);
-            if (regress(player, true)) {
-                player.displayClientMessage(Component.translatable("message.rotp_twoh.regress"), true);
-            }
-        }
-    }
-
-    public static boolean regress(ServerPlayer player) {
-        return regress(player, false);
-    }
-
-    private static boolean regress(ServerPlayer player, boolean respawning) {
-        StandPower power = PowerClass.STAND.attachGet(player);
-        StandInstance world = new StandInstance(ModStands.THE_WORLD.get());
-        TransitionContext context = new TransitionContext(REGRESSION_SOURCE, player);
-        StandPowerTransitions.Result result;
-        if (TheWorldOverHeavenAddon.isTwoh(player)) {
-            result = StandPowerTransitions.replace(power, TheWorldOverHeavenAddon.STAND_ID, world, context);
-        } else if (respawning && !power.hasPower()) {
-            // The core may discard the player's current Stand on death before the respawn event.
-            result = StandPowerTransitions.insert(power, world, context);
-        } else {
-            return false;
-        }
-        if (!result.applied() || power.getPowerType() != ModStands.THE_WORLD.get()) {
-            return false;
-        }
-        TwohSoulEnergy.set(player, 0);
-        return true;
     }
 }

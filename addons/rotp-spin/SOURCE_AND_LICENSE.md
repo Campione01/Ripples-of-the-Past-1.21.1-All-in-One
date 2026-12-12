@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-spin`, mod id `rotp_spin`, version `1.0-port.2`.
+- Module: `rotp-spin`, mod id `rotp_spin`, version `1.0-port.5`.
 - Original 1.16.5 add-on: `RotP-Spin-1.0.jar` (RotP Spin Addon, mod id `rotp_spin`), by Loischsiy; declared license: GNU GPL v3.0; SHA-256 `2F6139AD48B5890D2E81EC5C1A2D162CB3D073F163CFE2579EE3948ED6323E35`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-11-06 to 2026-12-05); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-11-06 to 2026-12-12); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -34,3 +34,20 @@ perfect Golden Spin is the horseback full-gallop Super Spin or a perfect steel b
 last steel ball and Tusk ACT4, SBR ch. 86). Ball Breaker therefore manifests from either half. With rotp_t, the blows
 of the Tusk ACT4 Stand and its Infinite Rotation cross the Love Train while their user holds the horseback Super Spin;
 that rotation then stays on the Love Train user. Neither D4C nor Tusk is compiled against.
+
+### Steel Ball Run Spin techniques (R774)
+
+The skill and technique logic adapts GPL v3 program mechanics from
+`ROTP-SteelBallRun-NeoForge` (`ripples_balls`) 0.1.2, archive ID `F13wrEII`.
+Copyright belongs to its authors. The archive credits Weever (Weever1337),
+TiltoZavrium (HK47Bit), MakutaZeml, DikiyTechies, and StandoByte. The lesson
+placements, mastery curve, migration, and Golden Rectangle references follow
+the R774 Steel Ball Run design guidance, sections A1–A3.
+
+The new actions use the existing RotP Spin icons, Minecraft particles and sounds,
+and Minecraft player skins for the lens decoy. The stone sphere uses a Minecraft
+stone texture. English text was written for the ROTP port.
+
+The Right Eye Scan follows Steel Ball Run chapters 31, 34–35, and 40 and
+the coordinator's R1 decision. The ball's eye uses an original procedural
+texture on the existing sphere mesh.

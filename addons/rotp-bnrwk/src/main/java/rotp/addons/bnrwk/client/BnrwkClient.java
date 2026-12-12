@@ -2,6 +2,7 @@ package rotp.addons.bnrwk.client;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.chat.Component;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -31,22 +32,36 @@ public final class BnrwkClient {
 
     @EventBusSubscriber(modid = BnrwkAddon.MOD_ID, value = Dist.CLIENT)
     public static final class GameBus {
+        private static ClientPacketListener connection;
         private static boolean lastSent;
 
         private GameBus() {}
 
-        // 1.16 UseKeyClient: the rebindable vanilla use key, sent only on a change and only with no screen open
+        @SubscribeEvent
+        public static void onBeforeClientTick(ClientTickEvent.Pre event) {
+            // A vanilla interaction can consume the armed item or open a screen in this tick.
+            updateUseKey();
+        }
+
         @SubscribeEvent
         public static void onClientTick(ClientTickEvent.Post event) {
+            updateUseKey();
+        }
+
+        private static void updateUseKey() {
             Minecraft mc = Minecraft.getInstance();
-            if (mc.getConnection() == null) {
+            if (connection != mc.getConnection()) {
+                connection = mc.getConnection();
                 lastSent = false;
+            }
+            if (connection == null) {
                 return;
             }
-            boolean down = mc.player != null && mc.screen == null && mc.options.keyUse.isDown();
+            boolean down = mc.player != null && mc.screen == null && mc.options.keyUse.isDown()
+                    && UseKeyPayload.hasContext(mc.player);
             if (down != lastSent) {
-                lastSent = down;
                 PacketDistributor.sendToServer(new UseKeyPayload(down));
+                lastSent = down;
             }
         }
 

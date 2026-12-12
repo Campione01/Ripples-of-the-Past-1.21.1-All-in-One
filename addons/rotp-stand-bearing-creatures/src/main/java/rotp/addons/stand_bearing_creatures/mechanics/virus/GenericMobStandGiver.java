@@ -1,10 +1,16 @@
 package rotp.addons.stand_bearing_creatures.mechanics.virus;
 
+import rotp.core.api.entity.BossLikeEntities;
 import rotp.core.api.stand.StandUniquenessApi.MobStandSource;
 import rotp.core.api.stand.StandVirusMobGiver;
 import rotp.core.api.stand.StandVirusMobGiverContext;
 
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.OwnableEntity;
 import rotp.addons.stand_bearing_creatures.config.MobPowerConfig;
 import rotp.addons.stand_bearing_creatures.util.MobPowerUtil;
 
@@ -20,14 +26,19 @@ public final class GenericMobStandGiver
     @Override
     public float survivalChance(
             StandVirusMobGiverContext context) {
-        float configuredChance = MobPowerConfig
-                .PERCENTAGE_CHANCE_TO_GETTING_A_STAND_FOR_MOB
-                .get()
-                / 100.0F;
-        return Math.max(
-                0.0F,
-                configuredChance
-                        - 0.15F * context.amplifier());
+        LivingEntity target = context.target();
+        int bonus = BossLikeEntities.is(target) ? 20
+                : MobPowerUtil.isElite(target) ? 10
+                : MobPowerUtil.isRare(target) ? 5 : 0;
+        float base = Math.max(0.0F, MobPowerConfig.arrowAwakeningChance() - 15.0F * context.amplifier());
+        return Math.min(100.0F, base + bonus) / 100.0F;
+    }
+
+    private static boolean ownerShootingMaid(StandVirusMobGiverContext context) {
+        return context.arrowShooter() instanceof ServerPlayer player
+                && context.target() instanceof OwnableEntity pet
+                && player.getUUID().equals(pet.getOwnerUUID())
+                && "touhou_little_maid:maid".equals(EntityType.getKey(context.target().getType()).toString());
     }
 
     @Override
@@ -45,10 +56,13 @@ public final class GenericMobStandGiver
         if (MobPowerUtil.convertBabyVillager(mob) != null) {
             return true;
         }
-        return MobPowerUtil.grantStand(
-                mob,
-                MobPowerUtil.randomStand(mob, MobStandSource.ARROW),
-                false);
+        var stand = MobPowerUtil.randomStand(mob, MobStandSource.ARROW);
+        boolean granted = MobPowerUtil.grantStand(mob, stand, false);
+        if (!granted && ownerShootingMaid(context) && context.arrowShooter() instanceof ServerPlayer owner) {
+            owner.displayClientMessage(Component.translatable(stand == null
+                    ? "rotp_mwp.maid_arrow.no_stand" : "rotp_mwp.maid_arrow.refused"), true);
+        }
+        return granted;
     }
 
     @Override

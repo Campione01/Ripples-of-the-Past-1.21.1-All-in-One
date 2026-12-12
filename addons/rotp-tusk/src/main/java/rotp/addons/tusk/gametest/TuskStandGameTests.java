@@ -5,8 +5,10 @@ import java.util.List;
 import net.minecraft.core.Holder;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.handling.ServerPayloadContext;
@@ -14,7 +16,9 @@ import rotp.addons.tusk.TuskAddon;
 import rotp.addons.tusk.network.TuskOpenActScreenPayload;
 import rotp.addons.tusk.network.TuskSelectActPayload;
 import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModEntityAttributes;
+import rotp.core.init.power.ModStands;
 import rotp.core.init.ModSpecialActions;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.StandInstance;
@@ -31,10 +35,34 @@ public final class TuskStandGameTests {
         {3, 3, 2, 2, 12, 3},
         {5, 5, 5, 7, 10, 8},
         {7, 7, 5, 7, 7, 10},
-        {16, 14, 8, 11, 16, 13}
+        {18, 14, 8, 11, 16, 13}
     };
 
     private TuskStandGameTests() {}
+
+    @GameTest(template = "empty", batch = "tusk_power_order")
+    public static void registeredAct4PowerRanksBetweenDiegoAndTheWorld(GameTestHelper helper) {
+        double tusk = TuskAddon.TUSK.get().getStandStats().getBasePower();
+        double world = ModStands.THE_WORLD.get().getStandStats().getBasePower();
+        double platinum = ModStands.STAR_PLATINUM.get().getStandStats().getBasePower();
+        helper.assertTrue(tusk == 18 && world == 19 && platinum == 20 && tusk < world && world < platinum,
+                "Expected ACT4 < The World < Star Platinum, got " + tusk + ", " + world + ", " + platinum);
+        if (ModList.get().isLoaded("rotp_theworld") || Boolean.getBoolean("tusk.requireDiego")) {
+            var diego = JojoRegistries.DEFAULT_STANDS_REG.get(ResourceLocation.parse("rotp_theworld:the_world"));
+            helper.assertTrue(diego != null, "Diego's The World is missing from the Stand registry");
+            double power = diego.getStandStats().getBasePower();
+            helper.assertTrue(power == 16 && power < tusk, "Expected Diego's The World at 16 below ACT4, got " + power);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "tusk_projection_name")
+    public static void holeBodyUsesTheTranslatedStandName(GameTestHelper helper) {
+        var projection = TuskAddon.HOLE_BODY_ENTITY.get().create(helper.getLevel());
+        helper.assertTrue(projection != null && projection.getName().equals(TuskAddon.TUSK_ENTITY.get().getDescription()),
+                "The ACT3 projection must use the localized Tusk name");
+        helper.succeed();
+    }
 
     @GameTest(template = "empty", batch = "tusk_b1_s1", timeoutTicks = TuskFixture.TIMEOUT_TICKS)
     public static void everyActSummonsTheOneTypeAtItsSize(GameTestHelper helper) {
@@ -172,8 +200,13 @@ public final class TuskStandGameTests {
                     helper.assertTrue(state.selectAct(act), "Could not select ACT index " + act);
                     var abilities = fixture.power().updateAvailableMoves();
                     abilities.update(fixture.power(), fixture.power().getMoveset());
+                    helper.assertTrue((abilities.getContextVariation("tusk_hole_recall") != null) == (act == TuskAddon.ACT_3),
+                            "Recall must appear only on ACT3");
                     if (act < 3) {
-                        for (String name : List.of("tusk_heavy_punch", "tusk_uppercut", "guard", "grab", "heavy_charged")) {
+                        helper.assertTrue(abilities.getContextVariation("tusk_heavy_punch") == fixture.power().getAbility("tusk_nail_air_slash_charge")
+                                        && abilities.getContextVariation("guard") == fixture.power().getAbility("tusk_nail_air_slash"),
+                                "Right click and hold must map to scatter and stream below ACT4");
+                        for (String name : List.of("tusk_uppercut", "grab", "heavy_charged", "tusk_nail_mode")) {
                             helper.assertTrue(!abilities.inMovesetAndCanBeUsed.containsKey(name),
                                     name + " is usable at ACT index " + act);
                             helper.assertTrue(abilities.getContextVariationContainer(name) == null,
@@ -204,7 +237,7 @@ public final class TuskStandGameTests {
             var target = fixture.spawnStillZombie(fixture.feet.add(0, 0, 2));
             float before = target.getHealth();
             helper.runAfterDelay(2, () -> {
-                assertNear(helper, 16, stand.getAttribute(Attributes.ATTACK_DAMAGE).getBaseValue(), "ACT4 strength");
+                assertNear(helper, 18, stand.getAttribute(Attributes.ATTACK_DAMAGE).getBaseValue(), "ACT4 strength");
                 var aim = new ActionTarget(target);
                 LivingComponentAction.getComponent(fixture.owner).entityAim.setTarget(aim);
                 LivingComponentAction.getComponent(stand).entityAim.setTarget(aim);

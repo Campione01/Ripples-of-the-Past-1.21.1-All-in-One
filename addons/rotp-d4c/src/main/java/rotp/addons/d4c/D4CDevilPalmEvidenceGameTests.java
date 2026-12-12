@@ -26,27 +26,27 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * Evidence runs for the natural Devil's Palms (R773 corpse B), only when the environment variable
- * {@code ROTP_D4C_PALM_EVIDENCE} is {@code true}; otherwise they pass at once. They log the vanilla Overworld's desert
- * spans, the Palms per 10000 x 10000 blocks for several settings and seeds (also on stretched biomes) and through the real
- * structure stage per seed, and an A/B timing of the vanilla structure stage with and without the Palm set.
+ * Evidence runs for the natural Devil's Palms (R773 corpse B). They log the vanilla Overworld's desert spans, the Palms
+ * per 10000 x 10000 blocks for several settings and seeds (also on stretched biomes) and through the real structure
+ * stage per seed, and an A/B timing of the vanilla structure stage with and without the Palm set.
+ *
+ * <p>The seeded runs take about 10 seconds together (measured 2026-12-12) and run in every build, so the evidence code
+ * keeps working. The timing runs only when the environment variable {@code ROTP_D4C_PALM_EVIDENCE} is {@code true}, and
+ * passes at once otherwise: it takes about 36 seconds, and its wall times mean something only on an otherwise idle
+ * machine, not beside a parallel build. The Palms' rules are checked in {@link D4CDevilPalmGameTests}.
  */
 @GameTestHolder(D4CAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class D4CDevilPalmEvidenceGameTests {
     private D4CDevilPalmEvidenceGameTests() {}
 
-    private static boolean wanted() {
+    private static boolean timed() {
         return "true".equals(System.getenv("ROTP_D4C_PALM_EVIDENCE"));
     }
 
     // desert regions of the vanilla Overworld on a 64-block grid over 40000 x 40000 blocks, as 4-connected components
-    @GameTest(template = "empty", timeoutTicks = 12000, batch = "d4c_palm_evidence_spans", required = false)
+    @GameTest(template = "empty", timeoutTicks = 12000, batch = "d4c_palm_evidence_spans")
     public static void vanillaDesertSpans(GameTestHelper helper) {
-        if (!wanted()) {
-            helper.succeed();
-            return;
-        }
         ServerLevel level = helper.getLevel();
         World world = World.palms(level, D4CDevilPalmGameTests.SEED);
         Structure palm = D4CDevilPalmGameTests.palm(level);
@@ -117,7 +117,7 @@ public final class D4CDevilPalmEvidenceGameTests {
     // interleaved; per chunk the minimum of the rounds
     @GameTest(template = "empty", timeoutTicks = 24000, batch = "d4c_palm_evidence_timing", required = false)
     public static void structureStageTimingWithAndWithoutPalms(GameTestHelper helper) {
-        if (!wanted()) {
+        if (!timed()) {
             helper.succeed();
             return;
         }
@@ -244,12 +244,8 @@ public final class D4CDevilPalmEvidenceGameTests {
 
     // the Palm rule run directly on the vanilla Overworld's biome source (or a stretched copy) for several settings and
     // seeds, over about 90000 x 90000 blocks each: Palms per 10000 x 10000 blocks and the closest two (Chebyshev, blocks)
-    @GameTest(template = "empty", timeoutTicks = 24000, batch = "d4c_palm_evidence_tune", required = false)
+    @GameTest(template = "empty", timeoutTicks = 24000, batch = "d4c_palm_evidence_tune")
     public static void palmDensityBySettings(GameTestHelper helper) {
-        if (!wanted()) {
-            helper.succeed();
-            return;
-        }
         ServerLevel level = helper.getLevel();
         Structure palm = D4CDevilPalmGameTests.palm(level);
         int salt = D4CDevilPalmGameTests.placement(level).palmSalt();
@@ -306,12 +302,8 @@ public final class D4CDevilPalmEvidenceGameTests {
     }
 
     // the real structure stage with the configured Palm set over about 90000 x 90000 blocks per seed
-    @GameTest(template = "empty", timeoutTicks = 24000, batch = "d4c_palm_evidence_count", required = false)
+    @GameTest(template = "empty", timeoutTicks = 24000, batch = "d4c_palm_evidence_count")
     public static void palmCountPerSeed(GameTestHelper helper) {
-        if (!wanted()) {
-            helper.succeed();
-            return;
-        }
         ServerLevel level = helper.getLevel();
         DevilPalmPlacement placement = D4CDevilPalmGameTests.placement(level);
         int cells = 90_000 / (placement.spacing() * 16);

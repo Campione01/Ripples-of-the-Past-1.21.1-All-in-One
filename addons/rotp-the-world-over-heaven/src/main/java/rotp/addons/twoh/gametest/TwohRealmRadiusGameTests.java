@@ -43,6 +43,7 @@ import rotp.addons.twoh.net.RealmFxPayload.CopyPhase;
 import rotp.addons.twoh.net.RealmFxPayload.Phase;
 import rotp.addons.twoh.net.RealmRadiusPayload;
 import rotp.addons.twoh.net.RealmRadiusPayload.SetPreference;
+import rotp.addons.twoh.realm.RealmArrivalFixtures;
 import rotp.addons.twoh.realm.RealmEvolution;
 import rotp.addons.twoh.realm.RealmRadius;
 import rotp.addons.twoh.realm.RealmRecovery;
@@ -258,6 +259,7 @@ public final class TwohRealmRadiusGameTests {
         var outside = scene.pig(scene.origin.add(0, 66.25, 0));
 
         TwohSoulEnergy.set(caster, 250);
+        RealmArrivalFixtures.warmNextCast(caster);
         helper.assertTrue(RealmService.toggle(caster), "A60_ORDINARY_CAST_NOT_STARTED");
         helper.assertValueEqual(TwohSoulEnergy.get(caster), 150L, "A60_ORDINARY_CAST_COST");
         var cast = scene.cue(Phase.CAST);

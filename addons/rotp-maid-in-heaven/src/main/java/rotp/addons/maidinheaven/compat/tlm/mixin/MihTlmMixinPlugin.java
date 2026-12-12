@@ -12,6 +12,10 @@ import rotp.addons.maidinheaven.compat.tlm.hooks.TlmHooks;
 public final class MihTlmMixinPlugin implements IMixinConfigPlugin {
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        if (mixinClassName.endsWith(".MihArrowHitMixin") || mixinClassName.endsWith(".MihArrowItemMixin")
+                || mixinClassName.endsWith(".MihOwnerArrowMixin")) {
+            return true;
+        }
         if (mixinClassName.endsWith(".MihTaskNameMixin")) {
             return TlmHooks.mayApplyClientMixin(TlmHooks.TASK_NAME);
         }

@@ -6,7 +6,7 @@ import java.util.List;
 import rotp.addons.d4c.D4CAddon;
 import rotp.addons.d4c.D4CPhase2BService;
 import rotp.addons.d4c.D4CSaintCorpse;
-import rotp.addons.d4c.network.SaintCorpseXrayGlowPayload;
+import rotp.addons.d4c.network.AbsorbedCorpsePartsPayload;
 import rotp.core.client.ui.utils.CjkText;
 import rotp.core.config.client.screen.PaperKit;
 
@@ -41,7 +41,7 @@ public final class D4CCorpseInfoBlock {
     public boolean visible() {
         Minecraft mc = Minecraft.getInstance();
         ClientPacketListener connection = mc.getConnection();
-        return mc.player != null && connection != null && connection.hasChannel(SaintCorpseXrayGlowPayload.TYPE);
+        return mc.player != null && connection != null && connection.hasChannel(AbsorbedCorpsePartsPayload.TYPE);
     }
 
     public int height(int width) {

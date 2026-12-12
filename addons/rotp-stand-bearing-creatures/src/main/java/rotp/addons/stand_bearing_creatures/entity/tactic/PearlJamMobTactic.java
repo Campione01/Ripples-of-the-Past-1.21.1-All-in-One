@@ -8,7 +8,9 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import rotp.addons.stand_bearing_creatures.api.MobStandTactic;
 import rotp.addons.stand_bearing_creatures.api.MobStandTacticContext;
+import rotp.addons.stand_bearing_creatures.entity.goal.StandPowerMobGoal;
 import rotp.core.init.ModParticles;
+import rotp.core.powersystem.standpower.StandPower;
 
 /**
  * Pearl Jam on a creature (Tonio, a cook whose food heals): a support Stand that never attacks. Out of combat at every
@@ -20,8 +22,10 @@ public final class PearlJamMobTactic implements MobStandTactic {
     static final String COMBAT_THINKS = "rotp_mwp:pearl_jam_thinks";
     static final int COOLDOWN_TICKS = 15 * 20;
     static final float HEAL = 4.0F;
+    private static final float STAMINA_COST = 140.0F;
     private static final double SERVE_RANGE = 6.0D;
     private static final int MAX_GUESTS = 3;
+    private static final int MEAL_DISPLAY_TICKS = 20;
 
     @Override
     public boolean think(MobStandTacticContext context) {
@@ -37,25 +41,46 @@ public final class PearlJamMobTactic implements MobStandTactic {
             return false;
         }
         List<Mob> guests = mob.level().getEntitiesOfClass(Mob.class, mob.getBoundingBox().inflate(SERVE_RANGE),
-                other -> other != mob && other.getType() == mob.getType() && other.isAlive()
-                        && other.getHealth() < other.getMaxHealth());
-        boolean served = serve(mob);
-        for (int index = 0; index < guests.size() && index < MAX_GUESTS; index++) {
-            served |= serve(guests.get(index));
+                other -> other != mob && other.getType() == mob.getType() && needsMeal(other));
+        if (!StandPowerMobGoal.beginTactic(mob, context.power(), STAMINA_COST,
+                () -> needsMeal(mob) || guests.stream().anyMatch(guest -> canServe(mob, guest)))) {
+            return false;
         }
-        if (served) {
-            TacticCooldowns.start(mob, COOLDOWN, COOLDOWN_TICKS);
+        if (needsMeal(mob)) {
+            serve(mob);
         }
+        int served = 0;
+        for (Mob guest : guests) {
+            if (canServe(mob, guest)) {
+                serve(guest);
+                if (++served == MAX_GUESTS) {
+                    break;
+                }
+            }
+        }
+        TacticCooldowns.start(mob, COOLDOWN, COOLDOWN_TICKS);
         return false;
     }
 
-    private static boolean serve(Mob eater) {
-        if (eater.getHealth() >= eater.getMaxHealth()) {
-            return false;
-        }
+    /** Give the idle Stand time to appear and serve before the goal starts retracting it. */
+    public static boolean showingMeal(Mob mob, StandPower power) {
+        return mob.isAlive() && power.getPowerType() != null
+                && MobStandAdapters.PEARL_JAM.equals(power.getPowerType().getId())
+                && mob.level().getGameTime() < mob.getPersistentData().getLong(COOLDOWN)
+                        - COOLDOWN_TICKS + MEAL_DISPLAY_TICKS;
+    }
+
+    private static boolean needsMeal(Mob eater) {
+        return eater.isAlive() && eater.getHealth() < eater.getMaxHealth();
+    }
+
+    private static boolean canServe(Mob chef, Mob guest) {
+        return needsMeal(guest) && StandPowerMobGoal.canReachTacticTarget(chef, guest, SERVE_RANGE);
+    }
+
+    private static void serve(Mob eater) {
         eater.heal(HEAL);
         mealEffects(eater);
-        return true;
     }
 
     static void mealEffects(LivingEntity eater) {

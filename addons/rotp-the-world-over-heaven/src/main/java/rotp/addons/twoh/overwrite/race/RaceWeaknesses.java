@@ -142,11 +142,6 @@ public final class RaceWeaknesses {
     private static Plan reject(Code code) { return new Plan(new Quote(code, 0, 0, null, null), null); }
     private static OverwriteCost costs() { return new OverwriteCost(OverwriteDefinitions.current().tuning()); }
 
-    public static long restorePrice(ServerPlayer author, LivingEntity target, ResourceLocation weakness) {
-        return WeaknessWrites.get(author.server).find(target.getUUID(), weakness).filter(row -> row.author().equals(author.getUUID()))
-                .map(row -> costs().restoreTruth(row.paid()).souls()).orElse(0L);
-    }
-
     public static Code restore(ServerPlayer author, LivingEntity target, ResourceLocation weakness) {
         var restore = TheWorldOverHeavenAddon.id("restore_truth");
         Code access = RaceOverwrites.validateTarget(author, target, restore, false);
@@ -154,22 +149,12 @@ public final class RaceWeaknesses {
         var writes = WeaknessWrites.get(author.server);
         var row = writes.find(target.getUUID(), weakness);
         if (row.isEmpty() || !row.get().author().equals(author.getUUID())) return Code.OWNED_RECORD;
-        long price = costs().restoreTruth(row.get().paid()).souls();
-        if (NeoForge.EVENT_BUS.post(new RealityOverwriteEvent.Pre(author, restore, target, price)).isCanceled()) return Code.PROTECTED;
+        if (NeoForge.EVENT_BUS.post(new RealityOverwriteEvent.Pre(author, restore, target, 0)).isCanceled()) return Code.PROTECTED;
         var query = new Query(target, author, PowerClass.STAND, restore, Kind.RESTORE, Intent.NEUTRAL, false, null);
         if (PowerEffectImmunity.resolve(query) != Verdict.PASS) return Code.IMMUNE;
         if (!writes.find(target.getUUID(), weakness).equals(row) || !currentMatches(target, weakness, row.get())) return Code.QUOTE_CHANGED;
-        if (!TwohSoulEnergy.trySpend(author, price)) return Code.NOT_ENOUGH_SOULS;
-        try {
-            if (!restoreOne(writes, target, weakness, row.get())) {
-                TwohSoulEnergy.add(author, price);
-                return Code.WRONG_POWER;
-            }
-        } catch (RuntimeException failure) {
-            TwohSoulEnergy.add(author, price);
-            throw failure;
-        }
-        NeoForge.EVENT_BUS.post(new RealityOverwriteEvent.Post(author, restore, target, price));
+        if (!restoreOne(writes, target, weakness, row.get())) return Code.WRONG_POWER;
+        NeoForge.EVENT_BUS.post(new RealityOverwriteEvent.Post(author, restore, target, 0));
         return Code.OK;
     }
 

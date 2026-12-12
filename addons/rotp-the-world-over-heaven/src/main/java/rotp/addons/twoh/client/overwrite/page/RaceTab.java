@@ -808,8 +808,6 @@ final class RaceTab {
                                 "gui.rotp_twoh.page.price_short", OwText.price(q.souls()),
                                 OwText.souls(Math.max(0, q.souls() - souls)));
                 PageDraw.fitText(g, line, x, y, w, q.affordable() ? INK : ERROR);
-                PageDraw.text(g, Component.translatable("gui.rotp_twoh.page.charge", OwText.oneDecimal(
-                        q.ticks() / 20.0)), x, y + 11, INK_SOFT);
             }
             y += 21;
         }

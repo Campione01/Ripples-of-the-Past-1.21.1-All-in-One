@@ -59,6 +59,9 @@ public final class TuskAct4NailGameTests {
             fire(helper, fixture, 35, true, nail -> {
                 helper.assertTrue(nail.isInfiniteNail() && stand.getNailPhase() == 2 && stand.carriesNail(nail),
                         "A full Golden Spin shot did not put ACT4 in phase 2 on its infinite nail");
+                assertGoldenView(helper, fixture, 400, false);
+                helper.assertTrue(nail.carrierGolden() && stand.hasGoldenAssault(),
+                        "Spending the gauge stripped the shot or its rider of Golden Spin");
                 helper.assertTrue(TuskAddon.state(fixture.owner).isStandInNail(),
                         "The user state did not report ACT4 riding the nail");
                 helper.succeed();
@@ -70,9 +73,11 @@ public final class TuskAct4NailGameTests {
     public static void withoutTheGoldenSpinTheChargedShotIsOrdinary(GameTestHelper helper) {
         TuskFixture.whenTicking(helper, () -> {
             var fixture = act4(helper, "TuskAct4Plain");
-            fire(helper, fixture, 35, false, nail -> {
-                helper.assertTrue(!nail.isInfiniteNail() && nail.getHomingTargetId() == -1,
-                        "Charging without a Golden Spin report produced an infinite or homing nail");
+            fire(helper, fixture, 35, 0.5F, nail -> {
+                assertGoldenView(helper, fixture, 400, false);
+                helper.assertTrue(nail.isGolden() && !nail.isInfiniteNail() && !nail.carrierGolden()
+                                && nail.getHomingTargetId() == -1,
+                        "A half gauge must fire an ordinary full-charge nail without homing");
                 helper.assertTrue(fixture.stand().getNailPhase() == 0 && !TuskAddon.state(fixture.owner).isStandInNail(),
                         "An ordinary charged shot put ACT4 into its nail ride");
                 helper.succeed();
@@ -141,6 +146,8 @@ public final class TuskAct4NailGameTests {
             TuskSpinApi.reportGoldenSpin(fixture.owner, false, 0.5F);
             assertGoldenView(helper, fixture, 400, false);
             TuskSpinApi.reportGoldenSpin(fixture.owner, true, 0.1F);
+            assertGoldenView(helper, fixture, 80, false);
+            TuskSpinApi.reportGoldenSpin(fixture.owner, true, 1.0F);
             assertGoldenView(helper, fixture, 800, true);
             helper.runAfterDelay(3, () -> {
                 fixture.tickPlayer();
@@ -174,9 +181,12 @@ public final class TuskAct4NailGameTests {
 
     static void fire(GameTestHelper helper, TuskFixture fixture, int ticks, boolean golden,
                      Consumer<NailEntity> afterRelease) {
-        if (golden) {
-            TuskSpinApi.reportGoldenSpin(fixture.owner, true, 1.0F);
-        }
+        fire(helper, fixture, ticks, golden ? 1.0F : 0.0F, afterRelease);
+    }
+
+    private static void fire(GameTestHelper helper, TuskFixture fixture, int ticks, float gauge,
+                             Consumer<NailEntity> afterRelease) {
+        TuskSpinApi.reportGoldenSpin(fixture.owner, gauge == 1.0F, gauge);
         var checked = TuskNailGameTests.resolved(fixture, NAIL_SHOT);
         helper.assertTrue(checked != null && AbilityInput.withConditionCheck(checked, fixture.owner, InputMethod.HOLD),
                 "The ACT4 nail shot refused normal HOLD input");
@@ -190,9 +200,7 @@ public final class TuskAct4NailGameTests {
         var action = AbilityInput.getHeldAction(fixture.owner, PowerClass.STAND);
         helper.assertTrue(action != null && action.ability == checked.ability, "The ACT4 nail shot did not start");
         helper.startSequence().thenWaitUntil(() -> {
-            if (golden) {
-                TuskSpinApi.reportGoldenSpin(fixture.owner, true, 1.0F);
-            }
+            TuskSpinApi.reportGoldenSpin(fixture.owner, gauge == 1.0F, gauge);
             helper.assertTrue(AbilityInput.getHeldAction(fixture.owner, PowerClass.STAND) == action,
                     "The ACT4 nail shot stopped before release");
             float actual = action.getPhaseTick();
@@ -201,9 +209,7 @@ public final class TuskAct4NailGameTests {
             }
             helper.assertTrue(actual == ticks, "Waiting for " + ticks + " live held ticks, observed " + actual);
         }).thenExecute(() -> {
-            if (golden) {
-                TuskSpinApi.reportGoldenSpin(fixture.owner, true, 1.0F);
-            }
+            TuskSpinApi.reportGoldenSpin(fixture.owner, gauge == 1.0F, gauge);
             AbilityInput.keyRelease(INPUT_KEY, fixture.owner);
             var nails = fixture.level.getEntities(TuskAddon.NAIL_ENTITY.get(), nail -> nail.getOwner() == fixture.owner);
             onFinish(helper, () -> nails.forEach(NailEntity::discard));

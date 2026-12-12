@@ -36,6 +36,7 @@ import rotp.addons.tusk.ability.TuskMountedHeavyAbility;
 import rotp.addons.tusk.compat.TuskGoldenSpin;
 import rotp.addons.tusk.compat.TuskSpinApi;
 import rotp.addons.tusk.effect.InfiniteSpinEffect;
+import rotp.addons.tusk.entity.NailEntity;
 import rotp.addons.tusk.entity.TuskEntity;
 import rotp.core.JojoModConfig;
 import rotp.core.api.stand.StandNullificationEvent;
@@ -72,7 +73,11 @@ public final class TuskAssaultGameTests {
             var target = sturdyZombie(fixture, fixture.feet.add(0, 0, 2.5));
             var trace = new AssaultTrace(helper, stand, target);
             float health = target.getHealth();
-            fixture.click(ADVANCE);
+            TuskSpinApi.reportGoldenSpin(fixture.owner, false, 0.75F);
+            TuskNailGameTests.click(fixture, ADVANCE);
+            helper.assertTrue(stand.isNailAssaultBusy() && !stand.isAdvanceGolden()
+                            && TuskAddon.state(fixture.owner).getCavalrySpin() == 600,
+                    "An ordinary Advance took partial Spin or started golden");
             long deadline = helper.getTick() + 15;
             helper.startSequence().thenWaitUntil(() -> {
                 helper.assertTrue(helper.getTick() <= deadline, "Advance missed the 15-tick grab window");
@@ -83,6 +88,7 @@ public final class TuskAssaultGameTests {
             }).thenExecute(() -> {
                 helper.assertTrue(target.getHealth() < health && stand.getNailPhase() == ADVANCE_GRAB,
                         "Advance Barrage did not reduce the grabbed target's health");
+                helper.assertTrue(!InfiniteSpinEffect.active(target), "Partial Spin gave Advance an infinite rotation");
                 assertGrabSlow(helper, target);
                 assertBarrage(helper, stand, trace.hits);
                 assertNoStandHitInterval(helper, target, trace.hits);
@@ -124,15 +130,22 @@ public final class TuskAssaultGameTests {
             TuskAct4NailGameTests.onFinish(helper, () -> InfiniteSpinEffect.clear(target));
             TuskSpinApi.reportGoldenSpin(fixture.owner, true, 1.0F);
             helper.assertTrue(TuskGoldenSpin.active(fixture.owner), "Setup: the start of Advance was not golden");
-            fixture.click(ADVANCE);
+            TuskNailGameTests.click(fixture, ADVANCE);
+            helper.assertTrue(stand.isAdvanceGolden() && !TuskGoldenSpin.active(fixture.owner)
+                            && TuskAddon.state(fixture.owner).getCavalrySpin() == 400,
+                    "Golden Advance must spend exactly half the gauge as it starts");
             helper.startSequence().thenWaitUntil(() -> {
                 helper.assertTrue(!trace.hits.isEmpty(), "Waiting for the first golden Advance Barrage hit");
             }).thenExecute(() -> {
                 helper.assertTrue(trace.hits.size() == 1, "The first Advance Barrage hit was not observed alone");
                 helper.assertTrue(!TuskGoldenSpin.active(fixture.owner) && InfiniteSpinEffect.active(target)
+                                && InfiniteSpinEffect.isGolden(target)
                                 && InfiniteSpinEffect.appliedBy(target, fixture.owner.getUUID())
                                 && target.hasEffect(TuskAddon.INFINITE_SPIN),
                         "The first Advance hit did not apply Infinite Spin from the start-of-Advance snapshot");
+                TuskSpinApi.reportGoldenSpin(fixture.owner, true, 1.0F);
+                helper.assertTrue(!stand.beginAdvance() && TuskAddon.state(fixture.owner).getCavalrySpin() == 800,
+                        "A rejected Advance during the barrage spent the new gauge");
             }).thenSucceed();
         });
     }
@@ -219,6 +232,7 @@ public final class TuskAssaultGameTests {
         TuskFixture.whenTicking(helper, () -> {
             var fixture = TuskAct4NailGameTests.act4(helper, "TuskNoMountNail");
             mount(helper, fixture);
+            TuskSpinApi.reportGoldenSpin(fixture.owner, true, 1.0F);
             var state = TuskAddon.state(fixture.owner);
             var available = TuskNailGameTests.resolved(fixture, MOUNTED);
             helper.assertTrue(available != null && AbilityInput.withConditionCheck(available, fixture.owner, InputMethod.CLICK),
@@ -233,6 +247,8 @@ public final class TuskAssaultGameTests {
             var stand = fixture.stand();
             helper.assertTrue(!stand.beginMountedAssault() && stand.getNailPhase() == IDLE && state.getNailCount() == 0,
                     "The controller began Mounted Assault or changed nail availability with no nail ready");
+            helper.assertTrue(state.getCavalrySpin() == 800 && state.isInfiniteSpinning(),
+                    "Mounted Assault spent Spin without a nail");
             helper.succeed();
         });
     }
@@ -250,13 +266,14 @@ public final class TuskAssaultGameTests {
             var trace = new AssaultTrace(helper, stand, target, flank);
             assertMountedPartsHaveNoKey(helper, fixture);
             boolean[] ran = new boolean[2];
-            fixture.click(MOUNTED);
+            TuskSpinApi.reportGoldenSpin(fixture.owner, false, 0.75F);
+            TuskNailGameTests.click(fixture, MOUNTED);
+            helper.assertTrue(stand.getNailPhase() == MOUNTED_INTRO && !stand.isMountedGolden()
+                            && TuskAddon.state(fixture.owner).getCavalrySpin() == 600,
+                    "An ordinary Mounted Assault took partial Spin or started golden");
+            helper.assertTrue(TuskAddon.state(fixture.owner).getNailCount() == 9,
+                    "Starting Mounted Assault should spend one nail");
             helper.startSequence().thenWaitUntil(() -> {
-                helper.assertTrue(stand.getNailPhase() == MOUNTED_INTRO, "Mounted Assault did not start on the horse");
-            }).thenExecute(() -> {
-                helper.assertTrue(TuskAddon.state(fixture.owner).getNailCount() == 9,
-                        "Starting Mounted Assault should spend one nail");
-            }).thenWaitUntil(() -> {
                 ran[0] |= stand.getCurStandAction() instanceof TuskMountedBarrageAbility.MountedBarrageAction;
                 ran[1] |= stand.getCurStandAction() instanceof TuskMountedHeavyAbility.MountedHeavyAction;
                 helper.assertTrue(stand.getNailPhase() == IDLE, "Mounted Assault has not finished");
@@ -450,7 +467,10 @@ public final class TuskAssaultGameTests {
             var trace = new AssaultTrace(helper, stand, target);
             TuskAct4NailGameTests.onFinish(helper, () -> InfiniteSpinEffect.clear(target));
             TuskSpinApi.reportGoldenSpin(fixture.owner, true, 1.0F);
-            fixture.click(ADVANCE);
+            // With Spin loaded its own end-of-tick report (an empty gauge here) replaces this one, so the Advance must
+            // start in this tick.
+            TuskNailGameTests.click(fixture, ADVANCE);
+            helper.assertTrue(stand.isAdvanceGolden(), "Setup: the Advance did not start golden");
             int[] step = new int[1];
             float[] health = new float[1];
             helper.startSequence().thenWaitUntil(() -> {
@@ -485,25 +505,27 @@ public final class TuskAssaultGameTests {
             var trace = new AssaultTrace(helper, stand, target);
             TuskAct4NailGameTests.onFinish(helper, () -> InfiniteSpinEffect.clear(target));
             int[] firstHits = new int[1];
-            // Spin reports the full-gallop Super Spin every server tick while the user rides.
-            Runnable gallop = () -> {
-                TuskSpinApi.reportGoldenSpin(fixture.owner, true, 1.0F);
-                target.setHealth(target.getMaxHealth());
-            };
+            Runnable heal = () -> target.setHealth(target.getMaxHealth());
             Runnable goldenAssault = () -> {
                 target.moveTo(spot.x, spot.y, spot.z, 0.0F, 0.0F);
                 target.setDeltaMovement(Vec3.ZERO);
-                gallop.run();
-                fixture.click(MOUNTED);
+                heal.run();
+                TuskSpinApi.reportGoldenSpin(fixture.owner, true, 1.0F);
+                TuskNailGameTests.click(fixture, MOUNTED);
+                helper.assertTrue(stand.getNailPhase() == MOUNTED_INTRO && stand.isMountedGolden()
+                                && !TuskGoldenSpin.active(fixture.owner)
+                                && TuskAddon.state(fixture.owner).getCavalrySpin() == 400,
+                        "Golden Mounted Assault must spend half at the start, even in Creative");
             };
-            Runnable startedGolden = () -> {
-                gallop.run();
-                helper.assertTrue(stand.getNailPhase() == MOUNTED_INTRO, "Waiting for Mounted Assault to start");
-                helper.assertTrue(stand.isMountedGolden(), "Setup: the Mounted Assault did not start golden");
+            Runnable goldenConduit = () -> {
+                heal.run();
+                helper.assertTrue(fixture.level.getEntity(stand.getNailEntityId()) instanceof NailEntity nail
+                                && nail.isMountedConduit() && nail.isInfiniteNail() && nail.carrierGolden(),
+                        "Waiting for the mounted nail to carry the golden snapshot after payment");
             };
             goldenAssault.run();
-            helper.startSequence().thenWaitUntil(startedGolden).thenWaitUntil(() -> {
-                gallop.run();
+            helper.startSequence().thenWaitUntil(goldenConduit).thenWaitUntil(() -> {
+                heal.run();
                 helper.assertTrue(stand.getNailPhase() == IDLE, "The first golden Mounted Assault has not finished");
             }).thenExecute(() -> {
                 firstHits[0] = trace.atPhase(MOUNTED_SECTOR).size();
@@ -512,13 +534,13 @@ public final class TuskAssaultGameTests {
                         "Setup: the first golden Mounted Assault left no golden Infinite Spin, sector hits "
                                 + firstHits[0]);
             }).thenWaitUntil(() -> {
-                gallop.run();
+                heal.run();
                 var checked = TuskNailGameTests.resolved(fixture, MOUNTED);
                 helper.assertTrue(!stand.isNailAssaultBusy() && checked != null
                                 && AbilityInput.withConditionCheck(checked, fixture.owner, InputMethod.CLICK),
                         "Waiting for Mounted Assault to be available again");
-            }).thenExecute(goldenAssault).thenWaitUntil(startedGolden).thenWaitUntil(() -> {
-                gallop.run();
+            }).thenExecute(goldenAssault).thenWaitUntil(goldenConduit).thenWaitUntil(() -> {
+                heal.run();
                 helper.assertTrue(stand.getNailPhase() == IDLE, "The second golden Mounted Assault has not finished");
             }).thenExecute(() -> {
                 int secondHits = trace.atPhase(MOUNTED_SECTOR).size() - firstHits[0];

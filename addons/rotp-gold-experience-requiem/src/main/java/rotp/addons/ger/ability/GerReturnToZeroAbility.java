@@ -1,5 +1,6 @@
 package rotp.addons.ger.ability;
 
+import rotp.core.api.power.AbilityRefusals;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -23,6 +24,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 
 public final class GerReturnToZeroAbility
@@ -45,6 +47,24 @@ public final class GerReturnToZeroAbility
     }
 
     @Override
+    public ConditionCheck checkConditions(Power<?> context) {
+        // These presses end an existing effect without scheduling a rewind action.
+        if (context instanceof StandPower power && power.getUser() instanceof Player player
+                && player.isAlive() && power.canUsePower(this) && canInterrupt(player)) {
+            ConditionCheck refusal = AbilityRefusals.refusal(this, context);
+            return refusal == null ? ConditionCheck.POSITIVE : refusal;
+        }
+        return super.checkConditions(context);
+    }
+
+    private static boolean canInterrupt(Player player) {
+        boolean hasPresentation = player instanceof ServerPlayer serverPlayer
+                ? GerRtzRewindService.hasActivePresentation(serverPlayer)
+                : GoldExperienceRequiemAddon.playerState(player).returnToZeroPresentationActive();
+        return hasPresentation || GerRtzRewindService.canBreakEpitaphPrediction(player);
+    }
+
+    @Override
     public ConditionCheck checkSpecificConditions(
             Power<?> context) {
         ConditionCheck base = super.checkSpecificConditions(context);
@@ -53,20 +73,14 @@ public final class GerReturnToZeroAbility
             return base;
         }
         LivingEntity user = power.getUser();
-        if (!(user instanceof net.minecraft.world.entity.player.Player player)) {
+        if (!(user instanceof Player player)) {
             return ConditionCheck.createNegative(
                     "ger_rtz_no_mark");
         }
         boolean hasMark = GoldExperienceRequiemAddon
                 .playerState(player)
                 .returnToZeroMarkAvailable();
-        boolean canForceClose = GoldExperienceRequiemAddon
-                .playerState(player)
-                .returnToZeroPresentationActive()
-                || player instanceof ServerPlayer serverPlayer
-                        && GerRtzRewindService
-                                .hasActivePresentation(serverPlayer);
-        if (!hasMark && !canForceClose) {
+        if (!hasMark) {
             return ConditionCheck.createNegative(
                     "ger_rtz_no_mark");
         }
@@ -95,6 +109,21 @@ public final class GerReturnToZeroAbility
             InputMethod inputMethod,
             float clickHoldResolveTime,
             BufferingState bufferingState) {
+        if (user instanceof ServerPlayer player && canInterrupt(player)) {
+            StandPower power = StandPower.get(player);
+            if (power == null || !player.isAlive() || !power.canUsePower(this)
+                    || AbilityRefusals.refusal(this, power) != null) {
+                return null;
+            }
+            // A press which breaks Epitaph does nothing else, even during a presentation.
+            if (GerRtzRewindService.breaksEpitaphPrediction(player)
+                    || GerRtzRewindService.forceClosePresentation(player)) {
+                return null;
+            }
+            if (!super.checkConditions(power).isPositive()) {
+                return null;
+            }
+        }
         HeldInput initiated = super.onKeyPress(
                 level,
                 user,

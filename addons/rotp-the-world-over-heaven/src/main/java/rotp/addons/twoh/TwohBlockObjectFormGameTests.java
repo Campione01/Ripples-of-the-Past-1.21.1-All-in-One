@@ -30,7 +30,6 @@ import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
-import rotp.addons.twoh.net.OverwriteArmedPayload;
 import rotp.addons.twoh.net.OverwriteChargeV2Payload;
 import rotp.addons.twoh.net.OverwriteClientPayloads;
 import rotp.addons.twoh.net.OverwritePagePayload;
@@ -52,7 +51,7 @@ public final class TwohBlockObjectFormGameTests {
 
     private TwohBlockObjectFormGameTests() {}
 
-    @GameTest(template = "empty", batch = "twoh_block_object_form", timeoutTicks = 400)
+    @GameTest(template = "empty", batch = "twoh_block_object_form")
     public static void h1d10TruthPageChangesLockedBlockIntoOneMinecart(GameTestHelper helper) {
         var scene = new Scene(helper);
         var payloads = new ArrayList<CustomPacketPayload>();
@@ -77,16 +76,12 @@ public final class TwohBlockObjectFormGameTests {
         boolean restricted = TwohCorpseLimits.restrictionsEnabled();
         var formId = TheWorldOverHeavenAddon.id("form");
         var parts = Set.of(TwohCorpseLimits.part("spine"), TwohCorpseLimits.part("heart"), TwohCorpseLimits.part("left_arm"));
-        if (restricted) {
-            TwohMaterialAreaRuntimeGameTests.giveSpineAndThree(player);
-            helper.assertValueEqual(CorpsePower.partIds(player), parts, "H1-D10 published D4C parts");
-        } else {
+        if (!restricted) {
             var gates = TwohCorpseLimits.forParts(formId, parts).gates();
             var object = TwohCorpseLimits.formParams(FormTarget.BLOCK, FormTarget.OBJECT, false, 0, 1);
             var living = TwohCorpseLimits.formParams(FormTarget.BLOCK, FormTarget.ENTITY, false, 0, 1);
-            helper.assertTrue(gates.get(object.variant()).available() && !gates.get(living.variant()).available()
-                            && gates.get(living.variant()).requirement().allNine(),
-                    "H1-D10 spine plus three must allow a block to become an object and require all ten for a living form");
+            helper.assertTrue(!gates.containsKey(object.variant()) && gates.get(living.variant()).available(),
+                    "The spine and three parts unlock living results from blocks");
         }
 
         TwohSoulEnergy.set(player, SOULS);
@@ -105,85 +100,56 @@ public final class TwohBlockObjectFormGameTests {
         var chestMinecart = new OverwriteQuotes.Selection(CROSSHAIR, form(operation, EntityType.CHEST_MINECART));
         var wolf = new OverwriteQuotes.Selection(CROSSHAIR, form(operation, EntityType.WOLF));
         var selections = List.of(minecart, chestMinecart, wolf);
-        dispatch(player, new OverwriteQuotes.Request(page.nonce(), 1, selections));
-        var reply = last(payloads, OverwriteQuotes.Reply.class);
-        helper.assertTrue(reply != null && reply.nonce().equals(page.nonce()) && reply.requestId() == 1
-                        && reply.quotes().stream().map(OverwriteQuotes.Quote::selection).toList().equals(selections),
-                "H1-D10 the server did not answer the matching FORM quote request: " + reply);
-        var cartQuote = reply.quotes().getFirst();
+        if (restricted) {
+            var starter = quote(helper, player, payloads, page.nonce(), selections, 1);
+            helper.assertTrue(starter.getFirst().status() == Code.NOT_OWNED && starter.get(1).status() == Code.NOT_OWNED
+                            && starter.getLast().status() == Code.CORPSE_SPINE_AND_THREE_REQUIRED,
+                    "The starter material form cannot produce a free-standing entity: " + starter);
+            dispatch(player, new OverwriteClientPayloads.Arm(page.nonce(), CROSSHAIR, minecart.operation(), -1));
+            assertResult(helper, payloads, ResultCode.NOT_OWNED);
+            scene.assertUnchanged(player, "starter object form refusal");
+            TwohMaterialAreaRuntimeGameTests.giveSpineAndThree(player);
+            helper.assertValueEqual(CorpsePower.partIds(player), parts, "H1-D10 published D4C parts");
+        }
+        var quotes = quote(helper, player, payloads, page.nonce(), selections, 2);
+        var cartQuote = quotes.getFirst();
         helper.assertTrue(cartQuote.status() == Code.OK && cartQuote.souls() > 0,
                 "H1-D10 a reachable stone block must quote a positive cost for a minecart: " + cartQuote);
-        helper.assertTrue(reply.quotes().get(1).status() == Code.OK && reply.quotes().get(1).souls() > 0,
-                "H1-D10 a reachable stone block must also quote a chest minecart: " + reply.quotes().get(1));
-        if (restricted) {
-            helper.assertTrue(reply.quotes().getLast().status() == Code.CORPSE_ALL_NINE_REQUIRED,
-                    "H1-D10 a wolf stays locked at spine plus three: " + reply.quotes().getLast());
-            dispatch(player, new OverwriteClientPayloads.Arm(page.nonce(), CROSSHAIR, wolf.operation(), -1));
-            var denied = last(payloads, OverwriteArmedPayload.class);
-            helper.assertTrue(denied != null && denied.assignments().isEmpty()
-                            && denied.skipped().equals(List.of(new ArmSkip(CROSSHAIR, Code.CORPSE_ALL_NINE_REQUIRED))),
-                    "H1-D10 the server accepted an inscription that bypassed the ten-part gate: " + denied);
-        }
+        helper.assertTrue(quotes.get(1).status() == Code.OK && quotes.get(1).souls() > 0,
+                "H1-D10 a reachable stone block must also quote a chest minecart: " + quotes.get(1));
+        helper.assertValueEqual(quotes.getLast().status(), Code.OK, "Spine and three parts unlocked the block-to-wolf quote");
 
         dispatch(player, new OverwriteClientPayloads.Arm(SessionNonce.from(UUID.randomUUID()), CROSSHAIR, minecart.operation(), -1));
-        helper.assertTrue(!runtime.startCharge(player), "H1-D10 a forged nonce installed an assignment");
-        runtime.releaseCharge(player, true);
-        scene.assertUnchanged(player, "Quote and refused inscription");
+        scene.assertUnchanged(player, "quote and forged nonce");
 
         var inscription = new OverwriteClientPayloads.Arm(page.nonce(), CROSSHAIR, minecart.operation(), -1);
-        dispatch(player, inscription);
-        var armed = last(payloads, OverwriteArmedPayload.class);
-        helper.assertTrue(armed != null && armed.assignments().size() == 1
-                        && armed.assignments().getFirst().target().target().equals(CROSSHAIR)
-                        && minecart.operation().result().equals(armed.assignments().getFirst().operation().result()),
-                "H1-D10 the minecart inscription did not arm the locked block: " + armed);
-
-        long price = cartQuote.souls();
-        beginCharge(helper, runtime, player, payloads, price);
-        runtime.releaseCharge(player, true);
-        assertResult(helper, payloads, ResultCode.CANCELLED);
-        scene.assertUnchanged(player, "Premature release");
-
-        int ticks = beginCharge(helper, runtime, player, payloads, price);
-        helper.runAfterDelay(ticks + 1, () -> {
-            aim(stand, scene.target);
-            helper.assertTrue(runtime.tickCharge(player), "H1-D10 the charge ended before the spawn veto");
-            int[] joins = {0};
-            Consumer<EntityJoinLevelEvent> veto = event -> {
-                if (event.getLevel() == scene.level && event.getEntity().getType() == EntityType.MINECART
-                        && scene.bounds.contains(event.getEntity().position())) {
-                    joins[0]++;
-                    event.setCanceled(true);
-                }
-            };
-            NeoForge.EVENT_BUS.addListener(veto);
-            try {
-                runtime.releaseCharge(player, true);
-                helper.assertValueEqual(joins[0], 1, "H1-D10 native minecart spawn attempts");
-                assertResult(helper, payloads, ResultCode.REFUSED);
-                scene.assertUnchanged(player, "Vetoed spawn");
-            } finally {
-                NeoForge.EVENT_BUS.unregister(veto);
+        int[] joins = {0};
+        Consumer<EntityJoinLevelEvent> veto = event -> {
+            if (event.getLevel() == scene.level && event.getEntity().getType() == EntityType.MINECART
+                    && scene.bounds.contains(event.getEntity().position())) {
+                joins[0]++;
+                event.setCanceled(true);
             }
-
+        };
+        NeoForge.EVENT_BUS.addListener(veto);
+        try {
             dispatch(player, inscription);
-            int retryTicks = beginCharge(helper, runtime, player, payloads, price);
-            helper.runAfterDelay(retryTicks + 1, () -> {
-                aim(stand, scene.target);
-                helper.assertTrue(runtime.tickCharge(player), "H1-D10 the retry ended before release");
-                runtime.releaseCharge(player, true);
-                assertResult(helper, payloads, ResultCode.SUCCESS);
-                runtime.releaseCharge(player, true);
+            helper.assertValueEqual(joins[0], 1, "H1-D10 native minecart spawn attempts");
+            assertResult(helper, payloads, ResultCode.REFUSED);
+            scene.assertUnchanged(player, "vetoed spawn");
+        } finally {
+            NeoForge.EVENT_BUS.unregister(veto);
+        }
 
-                var output = scene.outputs();
-                helper.assertTrue(scene.level.isEmptyBlock(scene.target) && output.size() == 1
-                                && output.getFirst().getType() == EntityType.MINECART
-                                && output.getFirst().position().distanceToSqr(Vec3.atBottomCenterOf(scene.target)) < 1.0E-8,
-                        "H1-D10 one minecart must replace the original block at its bottom center: " + output);
-                helper.assertValueEqual(TwohSoulEnergy.get(player), SOULS - price, "H1-D10 the quoted cost is paid exactly once");
-                helper.succeed();
-            });
-        });
+        dispatch(player, inscription);
+        assertResult(helper, payloads, ResultCode.SUCCESS);
+        var output = scene.outputs();
+        helper.assertTrue(scene.level.isEmptyBlock(scene.target) && output.size() == 1
+                        && output.getFirst().getType() == EntityType.MINECART
+                        && output.getFirst().position().distanceToSqr(Vec3.atBottomCenterOf(scene.target)) < 1.0E-8,
+                "H1-D10 one minecart must replace the original block at its bottom center: " + output);
+        helper.assertValueEqual(TwohSoulEnergy.get(player), SOULS - cartQuote.souls(), "H1-D10 the quoted cost is paid once");
+        helper.succeed();
     }
 
     private static Operation form(int operation, EntityType<?> entity) {
@@ -207,23 +173,22 @@ public final class TwohBlockObjectFormGameTests {
         return payloads.reversed().stream().filter(type::isInstance).map(type::cast).findFirst().orElse(null);
     }
 
-    private static int beginCharge(GameTestHelper helper, TwohOverwriteRuntime runtime, TwohMockPlayer player,
-            List<CustomPacketPayload> payloads, long price) {
-        helper.assertTrue(runtime.startCharge(player), "H1-D10 the minecart inscription could not begin charging");
-        var start = last(payloads, OverwriteChargeV2Payload.class);
-        helper.assertTrue(start != null && start.phase() == ChargePhase.START && start.entries().size() == 1
-                        && start.entries().getFirst().target().target().equals(CROSSHAIR)
-                        && start.cost() == price && start.requiredTicks() > 0,
-                "H1-D10 the charge must carry the matching crosshair quote: " + start);
-        return start.requiredTicks();
+    private static List<OverwriteQuotes.Quote> quote(GameTestHelper helper, TwohMockPlayer player,
+            List<CustomPacketPayload> payloads, SessionNonce nonce, List<OverwriteQuotes.Selection> selections, int request) {
+        dispatch(player, new OverwriteQuotes.Request(nonce, request, selections));
+        var reply = last(payloads, OverwriteQuotes.Reply.class);
+        helper.assertTrue(reply != null && reply.nonce().equals(nonce) && reply.requestId() == request
+                        && reply.quotes().stream().map(OverwriteQuotes.Quote::selection).toList().equals(selections),
+                "H1-D10 the server did not answer the matching FORM quote request: " + reply);
+        return reply.quotes();
     }
 
     private static void assertResult(GameTestHelper helper, List<CustomPacketPayload> payloads, ResultCode expected) {
         var end = last(payloads, OverwriteChargeV2Payload.class);
-        helper.assertTrue(end != null && end.phase() == ChargePhase.END && end.results().size() == 1
+        helper.assertTrue(end != null && end.phase() == ChargePhase.END && end.requiredTicks() == 0 && end.results().size() == 1
                         && end.results().getFirst().target().target().equals(CROSSHAIR)
                         && end.results().getFirst().code() == expected,
-                "H1-D10 expected " + expected + " on release: " + end);
+                "H1-D10 expected an immediate " + expected + " result: " + end);
     }
 
     private static final class Scene implements GameTestListener {

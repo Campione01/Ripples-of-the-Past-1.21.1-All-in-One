@@ -76,6 +76,7 @@ public final class TwohRealmEvolutionGameTests {
         helper.assertTrue(!caster.hasData(absorbed) && RealmEvolution.absorbedParts(caster) == 0,
                 "A59_CARRIED_PART_MUST_NOT_EVOLVE_HEAVEN");
 
+        RealmArrivalFixtures.warmNextCast(caster);
         scene.pressVariation();
         helper.assertTrue(TwohRealm.realityCopyProgress(caster).isEmpty(), "A59_N0_STARTED_COPY");
         helper.assertValueEqual(scene.overlays, List.of(COPY_REFUSAL), "A59_N0_VARIATION_ACTION_BAR");

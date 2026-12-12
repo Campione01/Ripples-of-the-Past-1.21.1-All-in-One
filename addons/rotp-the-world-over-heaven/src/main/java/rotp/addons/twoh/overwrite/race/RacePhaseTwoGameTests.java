@@ -101,7 +101,13 @@ public final class RacePhaseTwoGameTests {
                         "A57_RACE_BLOCKER: a new temporary conversion owner changed the slot, archive or budget");
             }
             helper.assertTrue(RaceChange.release(actor, actor, order, quote) == Code.OK, "Fixture could not exchange the unblocked slot");
-            helper.assertTrue(RaceChange.restore(actor, actor) == Code.OK && RaceChange.current(actor) == null
+            TwohSoulEnergy.set(actor, 0);
+            var restore = new RaceJobs.RestoreRace();
+            var undo = RaceJobs.preview(actor, actor, restore);
+            helper.assertTrue(undo.code() == Code.OK && undo.souls() == 0 && undo.ticks() == 0
+                            && RaceJobs.view(actor, actor).restores().contains(restore)
+                            && RaceJobs.release(actor, actor, restore, undo) == Code.OK && RaceChange.current(actor) == null
+                            && TwohSoulEnergy.get(actor) == 0
                             && RaceArchives.get(actor.server).view(actor.getUUID()).archived().containsKey(vampireId()),
                     "A57_RACE_HUMAN: native restore did not recover the original empty slot and archive the outgoing power");
         }
@@ -125,7 +131,7 @@ public final class RacePhaseTwoGameTests {
             server.setPvpAllowed(true);
             var quote = RaceChange.preview(author, target, order);
             helper.assertTrue(RaceChange.release(author, target, order, quote) == Code.OK
-                            && RaceChange.restorePrice(target, target) == 0,
+                            && !RaceJobs.view(target, target).restores().contains(new RaceJobs.RestoreRace()),
                     "A57_RACE_AUTHOR: marked target was asked to consent or could revoke the author's race change");
             target.body().setPowerType(ModPlayerPowers.PILLAR_MAN.get());
             var view = RaceArchives.get(server).view(target.getUUID());
@@ -167,7 +173,8 @@ public final class RacePhaseTwoGameTests {
                             && TwohSoulEnergy.get(actor) == funds, "A57_C13_EXTERNAL: Restore Truth cleared or charged another source's grade");
             EntityWeaknesses.setSuppression(target, RaceWeaknesses.HAMON, RaceWeaknesses.FULL);
             helper.assertTrue(RaceWeaknesses.restore(actor, target, RaceWeaknesses.HAMON) == Code.OK
-                            && !EntityWeaknesses.recorded(target).containsKey(RaceWeaknesses.HAMON),
+                            && !EntityWeaknesses.recorded(target).containsKey(RaceWeaknesses.HAMON)
+                            && TwohSoulEnergy.get(actor) == funds,
                     "A57_C13_RESTORE: the writer did not clear its unchanged suppression");
         }
         helper.succeed();
@@ -200,7 +207,8 @@ public final class RacePhaseTwoGameTests {
             RaceTraits.sunlightTick(new EntityTickEvent.Pre(actor));
             helper.assertTrue(RaceWeaknesses.HALF.equals(EntityWeaknesses.activeGrade(actor, RaceWeaknesses.HAMON))
                             && !RaceRecords.active(actor, Operation.HAMON_HALF)
-                            && RaceWeaknesses.restorePrice(actor, actor, RaceWeaknesses.HAMON) > 0
+                            && WeaknessWrites.get(actor.server).find(actor.getUUID(), RaceWeaknesses.HAMON)
+                                    .filter(row -> row.author().equals(actor.getUUID()) && row.paid() > 0).isPresent()
                             && TwohSoulEnergy.get(actor) == funds,
                     "A57_C13_LEGACY: migration lost the grade, author or cost, or left a second reduction row");
         }

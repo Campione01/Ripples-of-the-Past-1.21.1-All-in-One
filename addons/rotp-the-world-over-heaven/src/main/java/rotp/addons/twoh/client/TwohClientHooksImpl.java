@@ -42,6 +42,7 @@ import rotp.addons.twoh.client.overwrite.OwCodes.ResultCode;
 import rotp.addons.twoh.client.overwrite.OwCodes.StateCode;
 import rotp.addons.twoh.client.overwrite.OwCodes.TargetKind;
 import rotp.addons.twoh.client.overwrite.OwHud;
+import rotp.addons.twoh.client.overwrite.OwPrefs;
 import rotp.addons.twoh.client.overwrite.OwInput;
 import rotp.addons.twoh.client.overwrite.OwItems;
 import rotp.addons.twoh.client.overwrite.BodySize;
@@ -52,6 +53,7 @@ import rotp.addons.twoh.client.overwrite.OwRequests;
 import rotp.addons.twoh.client.overwrite.OwRows;
 import rotp.addons.twoh.client.overwrite.OwState;
 import rotp.addons.twoh.client.overwrite.RacePageState;
+import rotp.addons.twoh.client.overwrite.WriteReceipts;
 import rotp.addons.twoh.client.overwrite.RealmSize;
 import rotp.addons.twoh.client.overwrite.StartRefusal;
 import rotp.addons.twoh.client.overwrite.WorldModel;
@@ -641,6 +643,11 @@ final class TwohClientHooksImpl implements TwohClientHooks {
      * (growth's adult and baby), else its key under overwrite.rotp_twoh.option.
      */
     private static Component optionName(ResourceLocation op, String option) {
+        String part = rotp.addons.twoh.client.overwrite.CorpseOps.part(option);
+        if (part != null) {
+            // a Saint's Corpse part by its own name, whether or not the corpse's add-on is loaded
+            return Component.translatableWithFallback("gui.rotp_twoh.corpse.part." + part, option);
+        }
         ResourceLocation id = option.indexOf(':') > 0 ? ResourceLocation.tryParse(option) : null;
         MobEffect effect = id != null ? BuiltInRegistries.MOB_EFFECT.get(id) : null;
         if (effect != null) {
@@ -978,7 +985,7 @@ final class TwohClientHooksImpl implements TwohClientHooks {
         List<OwModel.LedgerEntry> out = new ArrayList<>();
         for (OverwriteWire.AuthoredState a : wire) {
             BlockPos pos = a.target().position();
-            out.add(new OwModel.LedgerEntry(opIndex(a.operation()), a.target().name(),
+            out.add(new OwModel.LedgerEntry(a.id(), opIndex(a.operation()), a.target().name(),
                     pos != null ? Component.literal(pos.getX() + ", " + pos.getY() + ", " + pos.getZ()) : null,
                     false));
         }
@@ -1209,6 +1216,8 @@ final class TwohClientHooksImpl implements TwohClientHooks {
                 OwState.acceptPage(rebuilt, false);
                 OwState.acceptPresets(rebuilt.presets(), latestDead(rebuilt));
             }
+            OwState.acceptWorldPick(rotp.addons.twoh.client.overwrite.WorldPick.of(p.presetSlot(), p.total(),
+                    OwState.presets(), mapped));
             long now = now();
             for (OverwriteWire.ArmSkip skip : p.skipped()) {
                 StateCode code = state(skip.code(), kind(skip.target().kind()), -1);
@@ -1235,7 +1244,7 @@ final class TwohClientHooksImpl implements TwohClientHooks {
                             ? targetName(first.target()) : null, group, now(), false));
                 }
                 case END -> {
-                    List<OwModel.Result> results = new ArrayList<>();
+                    List<WriteReceipts.Line> results = new ArrayList<>();
                     for (OverwriteWire.ChargeResult r : p.results()) {
                         int op = -1;
                         for (OverwriteWire.ChargeEntry e : p.entries()) {
@@ -1258,10 +1267,12 @@ final class TwohClientHooksImpl implements TwohClientHooks {
                                 : code == ResultCode.CLAMPED && op >= 0
                                 ? OwState.defs().op(op).map(def -> CorpseCaps.raise(CorpseCaps.of(def.id()),
                                         CorpsePower.mask())).orElse(null) : null;
-                        results.add(new OwModel.Result(code != null ? code : ResultCode.REFUSED, reason, op,
-                                targetName(r.target()), r.number() != null ? r.number() : 0, group(op), 0, need));
+                        results.add(new WriteReceipts.Line(kind(r.target().target().kind()), row(r.target().target()),
+                                new OwModel.Result(code != null ? code : ResultCode.REFUSED, reason, op,
+                                        targetName(r.target()), r.number() != null ? r.number() : 0, group(op), 0,
+                                        need)));
                     }
-                    OwState.chargeEnded(results);
+                    OwState.chargeEnded(results, p.batch(), p.requiredTicks());
                 }
             }
         });
@@ -1650,6 +1661,23 @@ final class TwohClientHooksImpl implements TwohClientHooks {
                     realmPermanent, MarkToggle.enabled()));
         }
 
+        /** The marks switch rides on Prefs with the other three as they are now. */
+        @Override
+        public void marks(boolean enabled) {
+            OwPrefs.Values now = OwPrefs.values();
+            PacketDistributor.sendToServer(new OverwriteClientPayloads.Prefs(now.autoOvertime(),
+                    now.autoRealmOvertime(), now.realmPermanent(), enabled));
+        }
+
+        /**
+         * His own written state, restored free and at once. Rides on EndProcess with the authored state's id until a
+         * payload of its own exists: the server tries the id as his authored state after its processes.
+         */
+        @Override
+        public void restoreOwn(long id) {
+            PacketDistributor.sendToServer(new OverwriteClientPayloads.EndProcess(id));
+        }
+
         /** A world rule: as an assignment on WORLD, or pinned to a quick-wheel slot with no target. */
         @Override
         public void armWorld(SessionNonce nonce, WorldModel.Order order, int presetSlot) {
@@ -1852,6 +1880,13 @@ final class TwohClientHooksImpl implements TwohClientHooks {
         @Override
         public int chargeTicks(long total) {
             return cost.requiredTicks(total);
+        }
+
+        @Override
+        public boolean switchedOff(int opIndex) {
+            return opIndex >= 0 && opIndex < definitions.size() && OverwriteAvailability.checkEnabled(
+                    definitions.get(opIndex), rules, definitions.get(opIndex).defaultMagnitude())
+                    == OverwriteAvailability.Code.DISABLED;
         }
 
         @Override

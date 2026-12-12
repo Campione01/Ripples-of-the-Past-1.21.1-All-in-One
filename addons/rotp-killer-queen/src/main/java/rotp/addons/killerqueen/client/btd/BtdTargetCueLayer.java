@@ -1,6 +1,7 @@
 package rotp.addons.killerqueen.client.btd;
 
 import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.LayeredDraw;
 import net.neoforged.api.distmarker.Dist;
@@ -8,12 +9,15 @@ import net.neoforged.api.distmarker.OnlyIn;
 
 /**
  * The target's own screen in the 40 ticks before the blast (DESIGN-btd.md 4.3): the donor's eye mark swells as a
- * vignette over a faint violet edge. The donor's countdown overlay keeps drawing beside it.
+ * vignette over a faint violet edge. The donor's countdown overlay keeps drawing beside it. F1 hides it; its time runs on.
  */
 @OnlyIn(Dist.CLIENT)
 public final class BtdTargetCueLayer implements LayeredDraw.Layer {
     @Override
     public void render(GuiGraphics graphics, DeltaTracker deltaTracker) {
+        if (Minecraft.getInstance().options.hideGui) {
+            return;
+        }
         float progress = BtdLook.targetCueProgress(deltaTracker.getGameTimeDeltaPartialTick(true));
         if (progress < 0.0F) {
             return;

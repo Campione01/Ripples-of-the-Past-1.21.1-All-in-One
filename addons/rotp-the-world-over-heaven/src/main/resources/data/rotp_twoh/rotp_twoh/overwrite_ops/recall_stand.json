@@ -9,7 +9,7 @@
     "stand_user"
   ],
   "beneficial": false,
-  "base_cost": 15,
+  "base_cost": 3,
   "options": [],
   "shapes": [],
   "params": {},

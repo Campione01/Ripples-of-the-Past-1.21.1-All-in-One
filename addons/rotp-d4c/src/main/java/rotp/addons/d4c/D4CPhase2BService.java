@@ -32,6 +32,7 @@ import rotp.addons.d4c.entity.D4CMinionEntity;
 import rotp.addons.d4c.entity.D4CSummonKickEntity;
 import rotp.addons.d4c.network.AnnihilationMarkPayload;
 import rotp.addons.d4c.network.D4CLoveTrainSync;
+import rotp.addons.d4c.network.D4CPayloads;
 import rotp.addons.d4c.network.OpenMinionAiSelectorPayload;
 import rotp.addons.d4c.travel.D4CPullTravel;
 import net.minecraft.core.BlockPos;
@@ -107,7 +108,9 @@ public final class D4CPhase2BService {
         }
         if (mode == Mode.LOVE_TRAIN && D4CLoveTrainManga.active()
                 && !user.hasEffect(D4CAddon.LOVE_TRAIN)) {
-            return D4CLoveTrainManga.MSG_NEEDS_VESSEL;
+            return user instanceof ServerPlayer player
+                    ? D4CLoveTrainManga.refusalKey(player)
+                    : D4CLoveTrainManga.MSG_NEEDS_VESSEL;
         }
         boolean server = user instanceof ServerPlayer;
         return switch (mode) {
@@ -319,9 +322,7 @@ public final class D4CPhase2BService {
     // user's client (ak/aa/aa/ai.java); the choice comes back as
     // SelectMinionAiModePayload
     private static boolean openMinionAiSelector(ServerPlayer owner) {
-        if (owner.connection == null
-                || !owner.connection.hasChannel(
-                        OpenMinionAiSelectorPayload.TYPE)) {
+        if (!D4CPayloads.canReceive(owner, OpenMinionAiSelectorPayload.TYPE)) {
             return false;
         }
         PacketDistributor.sendToPlayer(
@@ -964,7 +965,9 @@ public final class D4CPhase2BService {
         ItemStack corpse =
                 new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get());
         if (enforced && !registry.loveTrainReturned(player, previousHolder, false, corpse)) return;
-        if (!player.getInventory().add(corpse)) {
+        if (player.isDeadOrDying()) {
+            D4CCorpseEvents.keepUntilInventorySpace(player, corpse);
+        } else if (!player.getInventory().add(corpse)) {
             player.drop(corpse, false);
         }
     }
@@ -974,9 +977,12 @@ public final class D4CPhase2BService {
     }
 
     public static boolean hasCorpseItem(LivingEntity entity, net.minecraft.world.item.Item item) {
-        if (entity instanceof net.minecraft.world.entity.player.Player player
-                && player.getInventory().contains(stack -> stack.is(item) && countsAsRealCorpse(entity, stack))) {
-            return true;
+        if (entity instanceof net.minecraft.world.entity.player.Player player) {
+            ItemStack slotted = D4CCorpseSlots.stack(player, item);
+            ItemStack cursor = player.containerMenu.getCarried();
+            if (player.getInventory().contains(stack -> stack.is(item) && countsAsRealCorpse(entity, stack))
+                    || slotted.is(item) && countsAsRealCorpse(entity, slotted)
+                    || D4CSaintCorpse.isPart(item) && cursor.is(item) && countsAsRealCorpse(entity, cursor)) return true;
         }
         return CuriosApi.getCuriosInventory(entity)
                 .flatMap(handler -> handler.findFirstCurio(stack -> stack.is(item) && countsAsRealCorpse(entity, stack)))
@@ -1286,7 +1292,7 @@ public final class D4CPhase2BService {
         int id = marked != null ? marked.getId() : AnnihilationMarkPayload.NONE;
         Integer sent = SENT_MARKS.get(owner.getUUID());
         if ((sent == null ? AnnihilationMarkPayload.NONE : sent) == id
-                || owner.connection == null) {
+                || !D4CPayloads.canReceive(owner, AnnihilationMarkPayload.TYPE)) {
             return;
         }
         SENT_MARKS.put(owner.getUUID(), id);

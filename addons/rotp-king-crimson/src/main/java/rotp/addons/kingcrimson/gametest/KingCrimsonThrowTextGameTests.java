@@ -35,8 +35,8 @@ public final class KingCrimsonThrowTextGameTests {
         }
         record Case(String id, ItemStack main, ItemStack off, String key, String text) {}
         for (Case value : new Case[] {
-                new Case("stand-arrow", new ItemStack(ModItems.STAND_ARROW.get()), ItemStack.EMPTY, "stand_arrow_not_throwable", " "),
-                new Case("beetle-arrow", new ItemStack(ModItems.STAND_ARROW_BEETLE.get()), ItemStack.EMPTY, "stand_arrow_not_throwable", " "),
+                new Case("stand-arrow", new ItemStack(ModItems.STAND_ARROW.get()), ItemStack.EMPTY, "stand_arrow_not_throwable", "You can't throw a Stand Arrow"),
+                new Case("beetle-arrow", new ItemStack(ModItems.STAND_ARROW_BEETLE.get()), ItemStack.EMPTY, "stand_arrow_not_throwable", "You can't throw a Stand Arrow"),
                 new Case("empty-hand", ItemStack.EMPTY, ItemStack.EMPTY, "no_throwable_item_in_mainhand", "You don't have any items to throw"),
                 new Case("dirt", new ItemStack(Items.DIRT), ItemStack.EMPTY, "not_throwable", "You can't throw that item"),
                 new Case("molotov", new ItemStack(ModItems.MOLOTOV.get()), ItemStack.EMPTY, "molotov_flint_and_steel",

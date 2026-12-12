@@ -80,13 +80,13 @@ public final class TwohFistErasureGameTests {
         });
         TwohSoulEnergy.set(player, 1000);
         start(helper, player);
-        helper.assertTrue(snapshots.getLast().drainPerSecond() == 20 && snapshots.getLast().ticksToDoubling() == -1,
-                "A flat fist should contribute 20 souls per second without doubling");
+        helper.assertTrue(snapshots.getLast().drainPerSecond() == 3 && snapshots.getLast().ticksToDoubling() == -1,
+                "A flat fist should contribute three souls per second");
         helper.assertTrue(BlackHoleRuntime.open(player, stand, new BlackHoleAim.Target(centre, false, 2), 0) == null,
                 "Could not open the second paid process");
-        helper.assertTrue(snapshots.getLast().drainPerSecond() == 80 && snapshots.getLast().ticksToDoubling() == -1,
+        helper.assertTrue(snapshots.getLast().drainPerSecond() == 13 && snapshots.getLast().ticksToDoubling() == -1,
                 "The soul HUD did not sum the active black-hole and fist drains");
-        helper.assertTrue(BlackHoleRuntime.collapse(player) && snapshots.getLast().drainPerSecond() == 20,
+        helper.assertTrue(BlackHoleRuntime.collapse(player) && snapshots.getLast().drainPerSecond() == 3,
                 "Collapse did not immediately remove only the black-hole drain");
         end(player);
         helper.assertTrue(snapshots.getLast().drainPerSecond() == 0,
@@ -146,22 +146,22 @@ public final class TwohFistErasureGameTests {
         TwohSoulEnergy.set(other, 2000);
         start(helper, overworld);
         start(helper, other);
-        helper.assertValueEqual(TwohSoulEnergy.get(overworld), 1900L, "O67 opening must pay 100 souls for the first second");
+        helper.assertValueEqual(TwohSoulEnergy.get(overworld), 1983L, "O67 opening pays 17 souls for the first second");
         helper.assertTrue(TwohFistErasure.start(overworld) == TwohFistErasure.Start.ALREADY_RUNNING
-                        && TwohSoulEnergy.get(overworld) == 1900,
+                        && TwohSoulEnergy.get(overworld) == 1983,
                 "O67 a duplicate open must not charge");
         helper.assertTrue(!TwohFistErasure.end(overworld, TwohFistErasure.processId(other))
                         && TwohFistErasure.pageProcess(overworld).id() == TwohFistErasure.processId(overworld),
                 "O67 a different holder's process id must not end the fist");
         end(other);
-        assertHud(helper, overworldHud.getLast(), true, 20, false);
+        assertHud(helper, overworldHud.getLast(), true, 3, false);
 
-        helper.runAfterDelay(600, () -> helper.assertValueEqual(TwohSoulEnergy.get(overworld), 1320L,
-                "O67 thirty paid seconds must cost 680 souls"));
+        helper.runAfterDelay(600, () -> helper.assertValueEqual(TwohSoulEnergy.get(overworld), 1896L,
+                "O67 thirty paid seconds must cost 104 souls"));
         helper.runAfterDelay(1202, () -> {
             helper.assertTrue(TwohFistErasure.processId(overworld) == -1
-                            && TwohFistErasure.pageProcess(overworld) == null && TwohSoulEnergy.get(overworld) == 720,
-                    "O67 the sixty-second cap must stop at 1280 souls");
+                            && TwohFistErasure.pageProcess(overworld) == null && TwohSoulEnergy.get(overworld) == 1806,
+                    "O67 the sixty-second cap must stop at 194 souls");
             assertHud(helper, overworldHud.getLast(), false, 0, false);
             helper.assertTrue(overworldHud.getLast().secondsInOvertime() == 60,
                     "O67 the final HUD payload must report the elapsed sixty seconds");
@@ -196,18 +196,18 @@ public final class TwohFistErasureGameTests {
         TwohSoulEnergy.set(inside, 200);
         start(helper, outside);
         start(helper, inside);
-        helper.assertValueEqual(TwohSoulEnergy.get(outside), 100L, "C5 opening outside Heaven costs 100 souls");
-        helper.assertValueEqual(TwohSoulEnergy.get(inside), 190L, "C5 opening in own Heaven costs 10 souls");
-        assertHud(helper, outsideHud.getLast(), true, 20, false);
-        assertHud(helper, insideHud.getLast(), true, 2, true);
+        helper.assertValueEqual(TwohSoulEnergy.get(outside), 183L, "C5 opening outside Heaven costs 17 souls");
+        helper.assertValueEqual(TwohSoulEnergy.get(inside), 199L, "C5 opening in own Heaven debits one soul");
+        assertHud(helper, outsideHud.getLast(), true, 3, false);
+        assertHud(helper, insideHud.getLast(), true, 1, true);
 
         helper.runAfterDelay(22, () -> {
-            helper.assertValueEqual(TwohSoulEnergy.get(outside), 80L, "C5 renewal outside Heaven costs 20 souls");
-            helper.assertValueEqual(TwohSoulEnergy.get(inside), 188L, "C5 renewal in own Heaven costs 2 souls");
+            helper.assertValueEqual(TwohSoulEnergy.get(outside), 180L, "C5 renewal outside Heaven costs three souls");
+            helper.assertValueEqual(TwohSoulEnergy.get(inside), 198L, "C5 renewal in own Heaven debits its carried soul");
             helper.assertTrue(outsideHud.size() == 2 && insideHud.size() == 2,
                     "C5 first renewal must publish an updated overtime payload in both places");
-            assertHud(helper, outsideHud.getLast(), true, 20, false);
-            assertHud(helper, insideHud.getLast(), true, 2, true);
+            assertHud(helper, outsideHud.getLast(), true, 3, false);
+            assertHud(helper, insideHud.getLast(), true, 0, true);
             end(outside);
             end(inside);
             helper.assertTrue(RealmService.back(inside), "C5 fixture could not return from Heaven");
@@ -272,7 +272,7 @@ public final class TwohFistErasureGameTests {
                 protectedDrop.discard();
             }
         });
-        helper.assertTrue(TwohSoulEnergy.get(owner) == 200, "O67 erasure must not give souls");
+        helper.assertTrue(TwohSoulEnergy.get(owner) == 283, "O67 erasure must not give souls");
         helper.succeed();
     }
 
@@ -343,10 +343,10 @@ public final class TwohFistErasureGameTests {
         BlockPos last = ordinary.getLast();
         helper.assertTrue(TwohFistErasure.blockHit(stand, last) && level.getBlockState(last).is(Blocks.OBSIDIAN),
                 "O67 the seventeenth block was erased or fell through to an ordinary stand break");
-        helper.assertTrue(TwohSoulEnergy.get(owner) == 400, "O67 block erasure must not change souls");
+        helper.assertTrue(TwohSoulEnergy.get(owner) == 483, "O67 block erasure must not change souls");
         helper.runAfterDelay(21, () -> {
             helper.assertTrue(TwohFistErasure.blockHit(stand, last) && level.getBlockState(last).isAir()
-                            && TwohSoulEnergy.get(owner) == 380,
+                            && TwohSoulEnergy.get(owner) == 480,
                     "O67 next paid second must permit eligible blocks again");
             helper.succeed();
         });
@@ -431,11 +431,11 @@ public final class TwohFistErasureGameTests {
             end(owner);
             end(unpaid);
         });
-        TwohSoulEnergy.set(unpaid, 99);
+        TwohSoulEnergy.set(unpaid, 16);
         helper.assertTrue(TwohFistErasure.start(unpaid) == TwohFistErasure.Start.NO_SOULS
-                        && TwohSoulEnergy.get(unpaid) == 99 && unpaidHud.isEmpty(),
+                        && TwohSoulEnergy.get(unpaid) == 16 && unpaidHud.isEmpty(),
                 "O67 an unpaid opening must not start or publish a HUD");
-        TwohSoulEnergy.set(unpaid, 100);
+        TwohSoulEnergy.set(unpaid, 17);
         start(helper, unpaid);
         TwohSoulEnergy.set(owner, 400);
         start(helper, owner);

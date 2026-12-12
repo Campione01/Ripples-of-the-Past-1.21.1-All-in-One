@@ -14,6 +14,7 @@ import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import rotp.addons.twoh.net.OverwriteArmedPayload;
 import rotp.addons.twoh.net.OverwriteChargeV2Payload;
 import rotp.addons.twoh.net.OverwriteClientPayloads.Arm;
+import rotp.addons.twoh.net.OverwriteWire.ChargePhase;
 import rotp.addons.twoh.net.OverwriteWire.ChargeResult;
 import rotp.addons.twoh.net.OverwriteWire.Operation;
 import rotp.addons.twoh.net.OverwriteWire.ResultCode;
@@ -49,8 +50,7 @@ import rotp.core.powersystem.entityaction.EntityActionInputState.HeldInputEntry;
  * its limit ends as CLAMPED with the value written, a full write as SUCCESS with no number; H1-D9, the quick-wheel input
  * pressed on the server only takes the input (no held action, nothing sent to a client), the wheel being the client's;
  * H1-D16, the page opened in his own Heaven says so (the World tab's "my Heaven" scope) and that scope has the realm
- * price, a tenth of the base, once; H1-D14, a waiting world rule names its rule on the wire, and a second one replaces
- * it (one assignment per target, server brief 6).
+ * price, a tenth of the base, once; H1-D14, a pinned world rule names its rule on the wire, and a second one replaces it.
  */
 @GameTestHolder(TheWorldOverHeavenAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -108,21 +108,13 @@ public final class TwohH1FixGameTests {
         var state = TwohOverwriteRuntime.state(player);
         var nonce = state.session.open(player, state).nonce();
         var operation = new Operation(index, TargetMode.SELF, magnitude, -1, -1, false, null, -1);
+        int sent = charges.size();
         TwohOverwriteRuntime.arm(player, new Arm(nonce, new TargetRef(TargetKind.SELF, -1), operation, -1, List.of(),
                 null, null));
-        helper.assertTrue(state.assignments.size() == 1, "H1-D7 the self write was not armed: " + op);
-        helper.assertTrue(runtime.startCharge(player), "H1-D7 could not charge " + op);
-        var start = charges.getLast();
-        var clock = helper.getLevel().getServer().getWorldData().overworldData();
-        long tick = clock.getGameTime();
-        try {
-            clock.setGameTime(tick + start.requiredTicks());
-            runtime.releaseCharge(player, true);
-        } finally {
-            clock.setGameTime(tick);
-        }
+        helper.assertTrue(charges.size() == sent + 1, "H1-D7 the page must send one result at once: " + op);
         var end = charges.getLast();
-        helper.assertTrue(end.results().size() == 1, "H1-D7 the charge did not end with one result: " + end.results());
+        helper.assertTrue(end.phase() == ChargePhase.END && end.requiredTicks() == 0 && end.results().size() == 1,
+                "H1-D7 the page did not return one immediate result: " + end);
         return end.results().getFirst();
     }
 

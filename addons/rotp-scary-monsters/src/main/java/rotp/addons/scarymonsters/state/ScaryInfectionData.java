@@ -52,7 +52,7 @@ public final class ScaryInfectionData extends SavedData {
         updateElapsed(target, owner, 0, duration);
     }
 
-    public void updateElapsed(UUID target, UUID owner, int elapsed, int duration) {
+    public void updateElapsed(UUID target, UUID owner, double elapsed, int duration) {
         infections.put(target, new Infection(owner, elapsed, duration));
         setDirty();
     }
@@ -77,8 +77,8 @@ public final class ScaryInfectionData extends SavedData {
         ListTag entries = tag.getList("Infections", Tag.TAG_COMPOUND);
         for (int i = 0; i < entries.size(); i++) {
             CompoundTag entry = entries.getCompound(i);
-            int elapsed = entry.getInt("Elapsed");
-            if (entry.hasUUID("Target") && entry.hasUUID("Owner") && elapsed >= 0) {
+            double elapsed = entry.getDouble("Elapsed");
+            if (entry.hasUUID("Target") && entry.hasUUID("Owner") && Double.isFinite(elapsed) && elapsed >= 0) {
                 data.infections.put(entry.getUUID("Target"), new Infection(entry.getUUID("Owner"), elapsed, entry.getInt("Duration")));
             }
         }
@@ -98,7 +98,7 @@ public final class ScaryInfectionData extends SavedData {
             CompoundTag entry = new CompoundTag();
             entry.putUUID("Target", target);
             entry.putUUID("Owner", infection.owner());
-            entry.putInt("Elapsed", infection.elapsed());
+            entry.putDouble("Elapsed", infection.elapsed());
             entry.putInt("Duration", infection.duration());
             entries.add(entry);
         });
@@ -109,5 +109,5 @@ public final class ScaryInfectionData extends SavedData {
         return tag;
     }
 
-    public record Infection(UUID owner, int elapsed, int duration) {}
+    public record Infection(UUID owner, double elapsed, int duration) {}
 }

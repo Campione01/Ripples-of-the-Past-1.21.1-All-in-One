@@ -6,6 +6,8 @@ import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.world.entity.Entity;
@@ -22,6 +24,7 @@ import rotp.addons.ger.gametest.GerMeleeGameTestScene.Actor;
 import rotp.addons.ger.gametest.GerMeleeGameTestScene.Sequence;
 import rotp.addons.ger.state.GerRtzRewindService;
 import rotp.core.gametest.NoGameTestChunkMargin;
+import rotp.core.powersystem.ability.controls.InputMethod;
 
 /**
  * Why a test's mark keeps to the scene's own chunks (GerMeleeGameTestScene.MARK_CHUNK_RADIUS). A mark holds every
@@ -40,6 +43,34 @@ public final class GerRtzMarkReachGameTests {
     private static final int STEP_LIMIT_TICKS = 6000;
 
     private GerRtzMarkReachGameTests() {}
+
+    @GameTest(template = "empty", batch = "ger_rtz_mark_feedback", timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS)
+    public static void settingTheMarkAcknowledgesSuccessInTheActionBar(GameTestHelper helper) {
+        new Sequence(helper, "rtz/mark-feedback", 50) {
+            private Actor owner;
+
+            @Override
+            boolean step() {
+                if (owner == null) {
+                    owner = scene.actor();
+                    String name = GoldExperienceRequiemAddon.GER_RETURN_TO_ZERO_MARK_NAME;
+                    scene.press(owner, null, name, name, InputMethod.CLICK, GerMeleeGameTestScene.SPECIAL);
+                    return false;
+                }
+                if (!GerRtzRewindService.hasMark(owner.user())) {
+                    return false;
+                }
+                long acknowledgments = owner.received().stream()
+                        .filter(packet -> packet instanceof ClientboundSystemChatPacket chat && chat.overlay()
+                                && chat.content().getContents() instanceof TranslatableContents message
+                                && message.getKey().equals("geraddon.return_to_zero.marked"))
+                        .count();
+                helper.assertTrue(acknowledgments == 1,
+                        "Setting the Return to Zero mark sent " + acknowledgments + " action-bar confirmations");
+                return true;
+            }
+        }.start();
+    }
 
     // Every step waits for a chunk or its entities to come or go, which takes a few ticks on an idle machine and many
     // on a busy one (the server ticks without pause): the limit is wide and never reached in passing.

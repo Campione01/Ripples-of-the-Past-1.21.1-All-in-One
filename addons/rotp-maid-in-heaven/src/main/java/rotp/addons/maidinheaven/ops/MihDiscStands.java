@@ -61,6 +61,8 @@ public final class MihDiscStands {
     // ... and its show plays for these
     private static final Set<UUID> SHOWING = new HashSet<>();
 
+    private record SelectedDisc(UUID id, StandInstance stand) {}
+
     private MihDiscStands() {}
 
     /** The core keeps Stand slots and per-Stand progression (both needed). */
@@ -143,8 +145,22 @@ public final class MihDiscStands {
      * before, up to the cap less her own Stand. None while the setting is off or she has no job Stand.
      */
     public static List<StandInstance> frontStands(Mob maid) {
-        List<StandInstance> wanted = new ArrayList<>();
-        int extra = extraSlotsWanted(maid);
+        return frontDiscs(maid, extraSlotsWanted(maid)).stream().map(SelectedDisc::stand).toList();
+    }
+
+    /** Entries she will take up when the page closes. A protected vessel Stand is already held. */
+    public static Set<UUID> equippedOnClose(Mob maid) {
+        Set<UUID> ids = new HashSet<>();
+        if (available()) {
+            for (SelectedDisc disc : slotDiscs(maid, MihVessel.protectedSlot(maid), extraSlotsWanted(maid))) {
+                ids.add(disc.id());
+            }
+        }
+        return ids;
+    }
+
+    private static List<SelectedDisc> frontDiscs(Mob maid, int extra) {
+        List<SelectedDisc> wanted = new ArrayList<>();
         if (extra == 0) {
             return wanted;
         }
@@ -156,7 +172,7 @@ public final class MihDiscStands {
                     || StandUtil.isStandBanned(stand.getStandType(), false) || sameAsAny(stand, own, wanted)) {
                 continue;
             }
-            wanted.add(stand);
+            wanted.add(new SelectedDisc(entry.id(), stand));
             if (wanted.size() == extra) {
                 break;
             }
@@ -322,21 +338,29 @@ public final class MihDiscStands {
     }
 
     private static List<StandInstance> slotLayout(Mob maid, int protectedSlot) {
-        List<StandInstance> wanted = frontStands(maid);
-        if (protectedSlot == 0) {
-            return wanted;
-        }
         int capacity = extraSlotsWanted(maid);
+        List<SelectedDisc> wanted = slotDiscs(maid, protectedSlot, capacity);
+        if (protectedSlot == 0) {
+            return wanted.stream().map(SelectedDisc::stand).toList();
+        }
         List<StandInstance> layout = new ArrayList<>(Collections.nCopies(Math.max(capacity, protectedSlot), null));
         layout.set(protectedSlot - 1, StandSlots.power(maid, protectedSlot).getStandInstance().orElseThrow());
-        var others = wanted.stream().filter(stand -> !MihVessel.isTicket(stand)).iterator();
-        for (int slot = 1, filled = 1; slot <= layout.size() && filled < capacity && others.hasNext(); slot++) {
+        var others = wanted.iterator();
+        for (int slot = 1; slot <= layout.size() && others.hasNext(); slot++) {
             if (slot != protectedSlot) {
-                layout.set(slot - 1, others.next());
-                filled++;
+                layout.set(slot - 1, others.next().stand());
             }
         }
         return layout;
+    }
+
+    private static List<SelectedDisc> slotDiscs(Mob maid, int protectedSlot, int capacity) {
+        List<SelectedDisc> front = frontDiscs(maid, capacity);
+        if (protectedSlot == 0) {
+            return front;
+        }
+        return front.stream().filter(disc -> !MihVessel.isTicket(disc.stand()))
+                .limit(Math.max(0, capacity - 1)).toList();
     }
 
     private static boolean needsTakeUp(Mob maid, List<StandInstance> wanted) {
@@ -353,12 +377,12 @@ public final class MihDiscStands {
         return power != null && power.getStandInstance().map(StandInstance::getStandId).filter(id::equals).isPresent();
     }
 
-    private static boolean sameAsAny(StandInstance stand, @Nullable ResourceLocation own, List<StandInstance> taken) {
+    private static boolean sameAsAny(StandInstance stand, @Nullable ResourceLocation own, List<SelectedDisc> taken) {
         if (own != null && StandUniquenessApi.isSameStand(own, stand.getStandId())) {
             return true;
         }
-        for (StandInstance other : taken) {
-            if (StandUniquenessApi.isSameStand(other.getStandId(), stand.getStandId())) {
+        for (SelectedDisc other : taken) {
+            if (StandUniquenessApi.isSameStand(other.stand().getStandId(), stand.getStandId())) {
                 return true;
             }
         }

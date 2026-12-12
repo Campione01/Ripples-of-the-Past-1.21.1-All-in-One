@@ -10,9 +10,11 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.client.overwrite.OwCodes.Kind;
 import rotp.addons.twoh.client.overwrite.OwModel.EffectView;
+import rotp.addons.twoh.client.overwrite.Portraits;
 import rotp.core.client.ui.screen_jojomenu.IJojoMenuScreen;
 import rotp.core.client.ui.screen_jojomenu.PaperButton;
 import rotp.core.config.client.screen.PaperKit;
+import rotp.core.impl.stands.goldexperience.client.LifeformPortrait;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -34,6 +36,8 @@ import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -475,14 +479,12 @@ final class PageDraw {
     }
 
     // ---------------------------------------------------------------------------------------------- lists
-    /** PaperList's bar: a 4 px PANEL track, the LINE thumb, INK_SOFT under the mouse or while dragged. */
+    /** The core's paper bar (the Stand skills page's strip over a light gutter), greyed under the mouse or dragged. */
     static void scrollbar(GuiGraphics g, PaperScroll s, int x, int top, int bottom, boolean hot) {
         if (!s.scrolls()) {
             return;
         }
-        g.fill(x, top, x + PaperScroll.BAR_W, bottom, PANEL);
-        int ty = s.thumbTop();
-        g.fill(x, ty, x + PaperScroll.BAR_W, ty + s.thumbHeight(), hot || s.dragging() ? INK_SOFT : LINE);
+        PaperKit.scrollBar(g, x, top, bottom - top, s.thumbTop(), s.thumbHeight(), hot || s.dragging());
     }
 
     /** The core's empty_scroll shadows where a list goes on past its top or its bottom. */
@@ -539,39 +541,49 @@ final class PageDraw {
     }
 
     /**
-     * A creature's icon, 16 x 16: a player's face (the tracked player's skin, else the default one), else the type's
-     * spawn egg, else the item that stands for it (a minecart, a boat: pass H1-D10), else a plain glyph. A faded icon
-     * (the dead) is washed with paper.
+     * A creature's icon, 16 x 16: a player's face (the tracked player's skin, else the default one), else the creature
+     * itself ({@link Portraits}), else the item that stands for it (a minecart, a boat: pass H1-D10), else a plain
+     * glyph. A faded icon (the dead) is washed with paper.
      */
     static void typeIcon(GuiGraphics g, ResourceLocation type, int entityId, int x, int y, boolean faded) {
+        typeIcon(g, type, entityId, x, y, faded, 16);
+    }
+
+    /**
+     * As {@link #typeIcon(GuiGraphics, ResourceLocation, int, int, int, boolean)} at {@code size}: a creature is drawn
+     * itself, as the core's Gold Experience lifeform page draws it (the marked one as this client sees it), with or
+     * without a spawn egg.
+     */
+    static void typeIcon(GuiGraphics g, ResourceLocation type, int entityId, int x, int y, boolean faded, int size) {
         Minecraft minecraft = Minecraft.getInstance();
         EntityType<?> entityType = BuiltInRegistries.ENTITY_TYPE.getOptional(type).orElse(null);
+        Entity live = minecraft.level != null && entityId >= 0 ? minecraft.level.getEntity(entityId) : null;
         if (entityType == EntityType.PLAYER) {
-            Entity entity = minecraft.level != null && entityId >= 0 ? minecraft.level.getEntity(entityId) : null;
-            if (entity instanceof AbstractClientPlayer player) {
-                PlayerFaceRenderer.draw(g, player.getSkin(), x, y, 16);
-            }
-            else {
-                PlayerFaceRenderer.draw(g, DefaultPlayerSkin.get(new UUID(0L, 0L)), x, y, 16);
-            }
+            PlayerFaceRenderer.draw(g, live instanceof AbstractClientPlayer player ? player.getSkin()
+                    : DefaultPlayerSkin.get(new UUID(0L, 0L)), x, y, size);
+        }
+        else if (entityType != null && Portraits.drawn(live instanceof LivingEntity && live.getType() == entityType,
+                SpawnEggItem.byId(entityType) != null, entityType.getCategory() != MobCategory.MISC)) {
+            LifeformPortrait.render(g, live != null && live.getType() == entityType ? live : null, type, x, y, size,
+                    false, 1.0F);
         }
         else {
-            SpawnEggItem egg = entityType != null ? SpawnEggItem.byId(entityType) : null;
-            Item stand = egg == null ? iconItem(type) : null;
-            if (egg != null) {
-                g.renderItem(new ItemStack(egg), x, y);
-            }
-            else if (stand != null) {
-                g.renderItem(new ItemStack(stand), x, y);
+            Item stand = iconItem(type);
+            g.pose().pushPose();
+            g.pose().translate(x, y, 0);
+            g.pose().scale(size / 16F, size / 16F, 1F);
+            if (stand != null) {
+                g.renderItem(new ItemStack(stand), 0, 0);
             }
             else {
-                g.blitSprite(OTHER, x + 4, y + 4, 7, 7);
+                g.blitSprite(OTHER, 4, 4, 7, 7);
             }
+            g.pose().popPose();
         }
         if (faded) {
             g.pose().pushPose();
-            g.pose().translate(0, 0, 200);
-            g.fill(x, y, x + 16, y + 16, 0xA0EEF0F2);
+            g.pose().translate(0, 0, 300);
+            g.fill(x, y, x + size, y + size, 0xA0EEF0F2);
             g.pose().popPose();
         }
     }

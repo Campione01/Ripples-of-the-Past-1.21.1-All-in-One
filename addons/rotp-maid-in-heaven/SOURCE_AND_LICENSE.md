@@ -2,8 +2,8 @@
 
 ## Public release
 
-- Module: `rotp-maid-in-heaven`, mod id `rotp_maid_in_heaven`, version `1.0.0`.
-- Origin: this project's own add-on, written by Campione01 for NeoForge 1.21.1 (work dated 2026-11-25 to 2026-12-10); it is not a port of a 1.16.5 add-on.
+- Module: `rotp-maid-in-heaven`, mod id `rotp_maid_in_heaven`, version `1.0.1`.
+- Origin: this project's own add-on, written by Campione01 for NeoForge 1.21.1 (work dated 2026-11-25 to 2026-12-12); it is not a port of a 1.16.5 add-on.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - Shipped as its own jar; not in the add-on bundle or the all-in-one of this repository.
 - The record below is the one kept with the module; local file-system paths in it were reduced to file names, and links into the private workspace to their titles.

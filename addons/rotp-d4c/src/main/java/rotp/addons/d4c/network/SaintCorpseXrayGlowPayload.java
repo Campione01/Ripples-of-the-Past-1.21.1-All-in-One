@@ -7,10 +7,7 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 
-/**
- * Server → user: living entities that the Saint Corpse eyes X-ray should outline (or stop outlining).
- * Mirrors the donor's {@code com.mrlang.rotp_d4c.ak.aa.aa.ac} entity-id list + glowing flag.
- */
+/** Wire format kept so the optional packets sent by older servers can be discarded. */
 public record SaintCorpseXrayGlowPayload(
         List<Integer> entityIds,
         boolean glowing) implements CustomPacketPayload {

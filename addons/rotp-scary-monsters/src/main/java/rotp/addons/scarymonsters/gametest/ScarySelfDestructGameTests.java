@@ -1,6 +1,8 @@
 package rotp.addons.scarymonsters.gametest;
 
 import java.util.Set;
+import java.util.List;
+import java.util.UUID;
 import java.util.function.Consumer;
 
 import com.google.gson.JsonParser;
@@ -32,6 +34,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.scarymonsters.ScaryMonstersAddon;
 import rotp.addons.scarymonsters.ScaryMonstersConfig;
 import rotp.addons.scarymonsters.ScaryMonstersService;
+import rotp.addons.scarymonsters.command.DinosaurCommand;
 import rotp.addons.scarymonsters.entity.ScaryDinosaurEntity;
 import rotp.addons.scarymonsters.entity.ScaryDinosaurType;
 import rotp.addons.scarymonsters.gametest.ScaryKindGameTests.Fixture;
@@ -45,6 +48,7 @@ import rotp.core.api.creature.CreatureBackpacks;
 import rotp.core.api.creature.CreatureOrders;
 import rotp.core.api.creature.CreatureOrderType;
 import rotp.core.api.creature.OrderParam;
+import rotp.core.api.creature.OrderResult;
 
 @GameTestHolder("scary_monsters_part_two")
 @PrefixGameTestTemplate(false)
@@ -115,12 +119,33 @@ public final class ScarySelfDestructGameTests {
     }
 
     @GameTest(template = "empty", batch = "scary_p_refuse", timeoutTicks = TIMEOUT)
-    public static void aBossIsRefusedAsTheTarget(GameTestHelper helper) {
+    public static void theTargetRefusalDistinguishesBossesRaresFriendsAndMissingTargets(GameTestHelper helper) {
         run(helper, "Boss", f -> {
             var dino = dinosaur(f, f.at(2, 0, 0), true);
             var foe = f.mob(EntityType.WARDEN, f.at(5, 0, 0));
-            f.helper.assertTrue(CreatureOrders.refusal(f.owner, dino, type(f), OrderParam.entity(foe)) != null,
-                    "Self-destruct accepted a boss target");
+            var rare = ScaryInstinctGameTests.made(f, EntityType.CHICKEN, "skull_raptor", f.at(4, 0, 2));
+            rare.setOwnerUuid(UUID.randomUUID());
+            try {
+                String tooStrong = "jojo_ripples.order.refused.self_destruct_too_strong";
+                f.helper.assertTrue(tooStrong.equals(CreatureOrders.refusal(f.owner, dino, type(f), OrderParam.entity(foe))),
+                        "Self-Destruct did not identify a boss target as too strong");
+                f.helper.assertTrue(tooStrong.equals(CreatureOrders.refusal(f.owner, dino, type(f), OrderParam.entity(rare))),
+                        "Self-Destruct did not identify a rare target as too strong");
+                var friendly = OrderResult.REFUSAL_PREFIX + CreatureOrders.REFUSED_FRIENDLY_TARGET;
+                f.helper.assertTrue(friendly.equals(CreatureOrders.refusal(f.owner, dino, type(f), OrderParam.entity(f.owner))),
+                        "Self-Destruct did not retain the friendly-target refusal");
+                OrderParam missing = OrderParam.entity(foe);
+                foe.discard();
+                var invalid = OrderResult.REFUSAL_PREFIX + CreatureOrders.REFUSED_NO_TARGET;
+                f.helper.assertTrue(invalid.equals(CreatureOrders.refusal(f.owner, dino, type(f), missing)),
+                        "Self-Destruct did not identify the invalid target");
+                f.owner.setXRot(-90.0F);
+                String noTarget = "jojo_ripples.order.refused.self_destruct_no_target";
+                f.helper.assertTrue(noTarget.equals(DinosaurCommand.order(f.owner, List.of(dino.getId()),
+                        type(f).id(), "").refusalKey()), "The dinosaur page did not explain the missing target");
+            } finally {
+                rare.discard();
+            }
             f.helper.succeed();
         });
     }

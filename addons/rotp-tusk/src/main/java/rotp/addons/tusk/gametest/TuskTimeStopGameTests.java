@@ -12,6 +12,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.horse.Horse;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -19,8 +20,13 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 import rotp.addons.tusk.TuskAddon;
+import rotp.addons.tusk.ability.Act2Nails;
+import rotp.addons.tusk.compat.TuskGoldenSpin;
 import rotp.addons.tusk.compat.TuskSpinApi;
+import rotp.addons.tusk.entity.NailEntity;
+import rotp.addons.tusk.entity.NailHoleEntity;
 import rotp.addons.tusk.network.TuskFrozenLookPayload;
+import rotp.addons.tusk.time.TuskTimeStop;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.power.ModStands;
@@ -93,6 +99,55 @@ public final class TuskTimeStopGameTests {
                 helper.assertTrue(movements > 0, "Powered ACT4 never moved across 12 stopped-time ticks");
                 helper.assertTrue(powered.owner.position().distanceToSqr(bodyStart) < 1.0E-10,
                         "The powered stand user's body moved in foreign stopped time");
+            });
+        });
+    }
+
+    @GameTest(template = "empty", batch = "tusk_spent_shot_stop", timeoutTicks = TuskFixture.TIMEOUT_TICKS)
+    public static void spentGoldenShotCarriesAct4ThroughAForeignStop(GameTestHelper helper) {
+        TuskFixture.whenTicking(helper, () -> {
+            var fixture = TuskAct4NailGameTests.act4(helper, "TuskSpentShot");
+            var user = fixture.owner;
+            var stand = fixture.stand();
+            var wall = user.blockPosition().above().south(9);
+            var previous = fixture.level.getBlockState(wall);
+            TuskAct4NailGameTests.onFinish(helper, () -> fixture.level.setBlockAndUpdate(wall, previous));
+            fixture.level.setBlockAndUpdate(wall, Blocks.STONE.defaultBlockState());
+            TuskSpinApi.reportGoldenSpin(user, true, 1.0F);
+            helper.assertTrue(stand.beginNailShot(Act2Nails.FULL_CHARGE, 0)
+                            && !TuskGoldenSpin.active(user) && TuskGoldenSpin.amount(user) == 400,
+                    "The golden shot must spend half the gauge before the foreign stop");
+            var nail = (NailEntity) fixture.level.getEntity(stand.getNailEntityId());
+            helper.assertTrue(nail != null && nail.isInfiniteNail() && nail.carrierGolden() && stand.carriesNail(nail),
+                    "ACT4 did not launch on its golden nail");
+            var start = nail.position();
+            var stop = beginForeignStop(helper, fixture).state();
+            helper.assertTrue(stop.shouldFreezePlayerView(user) && !TuskTimeStop.powered(user)
+                            && !stop.shouldFreeze(nail) && !stop.shouldFreeze(stand),
+                    "Only the paid shot and its Stand should resist the foreign stop");
+
+            // The wall is three flight steps away. Five stopped ticks allow only one or two steps.
+            helper.runAfterDelay(5, () -> helper.assertTrue(!nail.isRemoved() && nail.getZ() > start.z,
+                    "The golden nail froze or flew at full speed after paying for the shot"));
+            helper.startSequence().thenIdle(15).thenExecute(() -> {
+                if (!(fixture.level.getEntity(stand.getNailEntityId()) instanceof NailHoleEntity hole)) {
+                    helper.fail("The stopped-time nail never reached the wall and left a hole");
+                    return;
+                }
+                helper.assertTrue(nail.isRemoved() && hole.isInfiniteHole() && hole.carrierGolden()
+                                && stand.carriesNail(hole) && !stop.shouldFreeze(hole) && !stop.shouldFreeze(stand),
+                        "ACT4 and its wall hole lost the nail's golden movement");
+                int holeAge = hole.tickCount;
+                int standAge = stand.getNailTicks();
+                helper.runAfterDelay(12, () -> {
+                    helper.assertTrue(!hole.isRemoved() && hole.tickCount == holeAge + 3
+                                    && stand.carriesNail(hole) && stand.getNailTicks() == standAge + 2,
+                            "The hole and ACT4 must advance every fourth and sixth stopped tick respectively");
+                    stand.cancelNailAssault();
+                    helper.assertTrue(stop.shouldFreeze(user) && stop.shouldFreeze(stand),
+                            "The paid shot granted movement after the assault ended");
+                    helper.succeed();
+                });
             });
         });
     }

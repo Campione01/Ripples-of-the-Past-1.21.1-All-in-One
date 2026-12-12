@@ -101,23 +101,20 @@ public final class TwohRuleGameTests {
     }
 
     @GameTest(template = "empty")
-    public static void diaryCarriedInInventoryAndMobHands(GameTestHelper helper) {
+    public static void diaryCarriedInInventoryAndOffhand(GameTestHelper helper) {
         var player = testPlayer(helper);
-        var mob = EntityType.ZOMBIE.create(helper.getLevel());
         var diary = new ItemStack(TwohItems.DIO_DIARY.get());
         try {
-            helper.assertTrue(!TwohAwakening.carriesDiary(player) && !TwohAwakening.carriesDiary(mob), "Empty inventories triggered diary");
+            helper.assertTrue(!TwohAwakening.carriesDiary(player), "An empty inventory triggered the diary");
             player.getInventory().setItem(22, diary.copy());
             helper.assertTrue(TwohAwakening.carriesDiary(player), "Backpack slot was missed");
             player.getInventory().setItem(22, ItemStack.EMPTY);
             player.setItemInHand(net.minecraft.world.InteractionHand.OFF_HAND, diary.copy());
-            mob.setItemInHand(net.minecraft.world.InteractionHand.OFF_HAND, diary.copy());
-            helper.assertTrue(TwohAwakening.carriesDiary(player) && TwohAwakening.carriesDiary(mob), "Offhand diary was missed");
+            helper.assertTrue(TwohAwakening.carriesDiary(player), "Offhand diary was missed");
             helper.succeed();
         }
         finally {
             player.discard();
-            mob.discard();
         }
     }
 
@@ -171,8 +168,9 @@ public final class TwohRuleGameTests {
         var source = server.createCommandSourceStack();
         helper.assertTrue(root != null && !root.canUse(source.withPermission(0)) && root.canUse(source.withPermission(2)),
                 "TWOH command permission gate");
+        helper.assertTrue(root.getChild("regress") == null, "The removed regression command is still registered");
         for (String suffix : new String[]{"soul get @s", "soul set @s 1", "soul add @s 1",
-                "ascend @s", "regress @s", "diary @s robber 1", "realm send @s", "realm send @s 30", "realm back @s"}) {
+                "ascend @s", "diary @s robber 1", "realm send @s", "realm send @s 30", "realm back @s"}) {
             var denied = dispatcher.parse("twoh " + suffix, source.withPermission(0));
             var allowed = dispatcher.parse("twoh " + suffix, source.withPermission(2));
             helper.assertTrue(denied.getContext().getNodes().isEmpty() && !allowed.getReader().canRead()
@@ -274,9 +272,10 @@ public final class TwohRuleGameTests {
                     mob.setItemInHand(net.minecraft.world.InteractionHand.OFF_HAND, diary.copy());
                     var found = rotp.core.api.stand.StandVirusMobGivers.find(mob).orElseThrow();
                     var context = new rotp.core.api.stand.StandVirusMobGiverContext(found.owner(), mob, ItemStack.EMPTY, null, 0, 0);
-                    helper.assertTrue(found.giver().giveStand(context)
-                            && rotp.core.powersystem.standpower.StandPower.get(mob).getPowerType() == shadow,
-                            "The actual mob provider bypassed the diary selector");
+                    // Only a player awakens through the diary: a mob carrying it keeps its own roll.
+                    found.giver().giveStand(context);
+                    var stand = rotp.core.powersystem.standpower.StandPower.get(mob).getPowerType();
+                    helper.assertTrue(stand != shadow, "A mob carrying the diary awakened " + stand);
                 }
                 finally {
                     mobUniqueness.set(previousUniqueness);

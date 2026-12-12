@@ -1,5 +1,6 @@
 package rotp.addons.thefool;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -146,11 +147,15 @@ public final class FoolSandAbility extends StandEntityAbility {
         if (!sand.isPositive()) {
             return sand;
         }
-        if (move.entityTargetRange() > 0 && !user.level().isClientSide()) {
+        boolean needsTarget = move.entityTargetRange() > 0 || move.playerClone() && !(user instanceof Player);
+        if (needsTarget && user.level() instanceof ServerLevel level) {
             Entity target = pickTarget(user);
             if (target == null || !validTarget(user, target)) {
                 return move.isClone() ? ConditionCheck.createNegative(Component.translatable("rotp_the_fool.message.clone_bad_target"))
                         : ConditionCheck.NEGATIVE;
+            }
+            if (move == Move.SAND_PRISON && SandPrisons.get(level).isImprisoned(target.getUUID())) {
+                return ConditionCheck.NEGATIVE;
             }
         }
         return ConditionCheck.POSITIVE;
@@ -160,6 +165,9 @@ public final class FoolSandAbility extends StandEntityAbility {
         if (move == Move.SAND_PRISON) {
             return target instanceof LivingEntity && target != user
                     && !(target instanceof Player player && (player.isCreative() || player.isSpectator()));
+        }
+        if (move.playerClone()) {
+            return target instanceof Player || user instanceof Player;
         }
         return canCopy(target);
     }
@@ -243,10 +251,10 @@ public final class FoolSandAbility extends StandEntityAbility {
             if (user == null || power == null) {
                 return;
             }
-            StandAbilityStamina.consume(ability, power, sandAbility.move.stamina, false);
             Level level = stand.level();
             switch (sandAbility.move) {
                 case SAND_BULLET -> {
+                    payStamina(power);
                     if (SandManager.consume(user, sandAbility.sandCost())) {
                         SandBulletEntity bullet = new SandBulletEntity(user, level);
                         bullet.setShootingPosOf(stand);
@@ -255,13 +263,27 @@ public final class FoolSandAbility extends StandEntityAbility {
                     }
                 }
                 case SAND_BULLET_BARRAGE -> {
+                    payStamina(power);
                     performTicks = 0;
                     fired = 0;
                 }
-                case SAND_WALL -> wall((ServerLevel) level, user);
-                case SAND_PRISON -> prison((ServerLevel) level, user);
-                case SAND_SPIKE, SAND_SPIKE_FIELD -> spikes(level, user);
-                default -> clone((ServerLevel) level, user);
+                case SAND_WALL -> payStaminaIf(power, wall((ServerLevel) level, user));
+                case SAND_PRISON -> payStaminaIf(power, prison((ServerLevel) level, user));
+                case SAND_SPIKE, SAND_SPIKE_FIELD -> {
+                    payStamina(power);
+                    spikes(level, user);
+                }
+                default -> payStaminaIf(power, clone((ServerLevel) level, user));
+            }
+        }
+
+        private void payStamina(StandPower power) {
+            StandAbilityStamina.consume(ability, power, sandAbility.move.stamina, false);
+        }
+
+        private void payStaminaIf(StandPower power, boolean succeeded) {
+            if (succeeded) {
+                payStamina(power);
             }
         }
 
@@ -294,58 +316,58 @@ public final class FoolSandAbility extends StandEntityAbility {
             }
         }
 
-        private void wall(ServerLevel level, LivingEntity user) {
+        private boolean wall(ServerLevel level, LivingEntity user) {
             TheFoolConfig cfg = TheFoolConfig.COMMON;
+            SandConstructs constructs = SandConstructs.get(level);
+            if (constructs.size() >= cfg.maxConstructBlocksPerWorld.get()) {
+                return false;
+            }
             Direction facing = user.getDirection();
             Direction side = facing.getClockWise();
             int width = cfg.wallWidth.get();
             int height = cfg.wallHeight.get();
             BlockPos base = user.blockPosition().relative(facing, 3);
-            List<BlockPos> targets = new java.util.ArrayList<>();
+            List<BlockPos> targets = new ArrayList<>();
             for (int w = 0; w < width; w++) {
                 int off = w - width / 2;
                 for (int h = 0; h < height; h++) {
                     BlockPos pos = base.relative(side, off).above(h);
-                    if (level.isEmptyBlock(pos) && !level.isOutsideBuildHeight(pos) && SandUtil.mayBuild(user, pos)) {
+                    if (pos.getY() > level.getMinBuildHeight() && pos.getY() < level.getMaxBuildHeight() - 1
+                            && level.isLoaded(pos) && level.isEmptyBlock(pos) && SandUtil.mayBuild(user, pos)) {
                         targets.add(pos);
                     }
                 }
             }
-            int cost = sandAbility.sandCost();
-            if (targets.isEmpty() || !SandManager.consume(user, cost)) {
-                return;
+            if (targets.isEmpty()) {
+                return false;
             }
-            SandConstructs constructs = SandConstructs.get(level);
             UUID group = UUID.randomUUID();
             int duration = cfg.wallDurationTicks.get();
-            int placed = 0;
-            for (BlockPos pos : targets) {
-                if (constructs.placeWall(level, pos, duration, group, user.getUUID())) {
-                    placed++;
+            boolean built = SandManager.consumeIf(user, sandAbility.sandCost(), () -> {
+                boolean placed = false;
+                for (BlockPos pos : targets) {
+                    placed |= constructs.placeWall(level, pos, duration, group, user.getUUID());
                 }
+                return placed;
+            });
+            if (built) {
+                SandUtil.crumbleSound(level, base.getX() + 0.5, base.getY(), base.getZ() + 0.5);
             }
-            // Local correction: the donor kept the sand of a wall the construct cap refused whole.
-            if (placed == 0) {
-                SandManager.refund(user, cost);
-                return;
-            }
-            SandUtil.crumbleSound(level, base.getX() + 0.5, base.getY(), base.getZ() + 0.5);
+            return built;
         }
 
-        private void prison(ServerLevel level, LivingEntity user) {
+        private boolean prison(ServerLevel level, LivingEntity user) {
             Entity e = pressTarget;
-            if (!(e instanceof LivingEntity target) || !e.isAlive() || e == user || e.level() != level) {
-                return;
+            if (!(e instanceof LivingEntity target) || !e.isAlive() || e.level() != level || !sandAbility.validTarget(user, e)) {
+                return false;
             }
             SandPrisons prisons = SandPrisons.get(level);
-            if (prisons.isImprisoned(e.getUUID())) {
-                return;
+            TheFoolConfig cfg = TheFoolConfig.COMMON;
+            if (prisons.isImprisoned(e.getUUID()) || SandConstructs.get(level).size() >= cfg.maxConstructBlocksPerWorld.get()) {
+                return false;
             }
-            int cost = sandAbility.sandCost();
-            if (SandManager.consume(user, cost)
-                    && !prisons.imprison(level, user, target, TheFoolConfig.COMMON.prisonDurationTicks.get())) {
-                SandManager.refund(user, cost);
-            }
+            return SandManager.consumeIf(user, sandAbility.sandCost(),
+                    () -> prisons.imprison(level, user, target, cfg.prisonDurationTicks.get()));
         }
 
         private void spikes(Level level, LivingEntity user) {
@@ -394,47 +416,32 @@ public final class FoolSandAbility extends StandEntityAbility {
             }
         }
 
-        private void clone(ServerLevel level, LivingEntity user) {
+        private boolean clone(ServerLevel level, LivingEntity user) {
             Move move = sandAbility.move;
             if (countClones(user) >= TheFoolConfig.COMMON.cloneMax.get()) {
-                return;
+                return false;
             }
-            UUID skinOwner = null;
-            String skinName = "";
             Entity target = pressTarget != null && pressTarget.isAlive() && pressTarget.level() == level ? pressTarget : null;
-            String type;
-            if (move.playerClone()) {
-                Player source = target instanceof Player p ? p : user instanceof Player p ? p : null;
-                if (source == null) {
-                    return;
+            Player skinSource = target instanceof Player player ? player
+                    : move.playerClone() && user instanceof Player player ? player : null;
+            if (skinSource == null && (move.playerClone() || !canCopy(target))) {
+                return false;
+            }
+            String type = skinSource != null ? SandCloneEntity.PLAYER_TYPE : BuiltInRegistries.ENTITY_TYPE.getKey(target.getType()).toString();
+            UUID skinOwner = skinSource != null ? skinSource.getUUID() : null;
+            String skinName = skinSource != null ? skinSource.getGameProfile().getName() : "";
+            return SandManager.consumeIf(user, sandAbility.sandCost(), () -> {
+                SandCloneEntity clone = SandCloneEntity.create(level, user, type, skinOwner, skinName, move.cloneMode());
+                double angle = Math.toRadians(user.getYRot() + 90.0F + level.random.nextInt(120) - 60.0F);
+                clone.moveTo(user.getX() + Math.cos(angle) * 1.8, user.getY(), user.getZ() + Math.sin(angle) * 1.8,
+                        user.getYRot(), 0.0F);
+                if (!level.addFreshEntity(clone)) {
+                    return false;
                 }
-                type = SandCloneEntity.PLAYER_TYPE;
-                skinOwner = source.getUUID();
-                skinName = source.getGameProfile().getName();
-            }
-            else if (target instanceof Player p) {
-                type = SandCloneEntity.PLAYER_TYPE;
-                skinOwner = p.getUUID();
-                skinName = p.getGameProfile().getName();
-            }
-            else {
-                if (!canCopy(target)) {
-                    return;
-                }
-                type = BuiltInRegistries.ENTITY_TYPE.getKey(target.getType()).toString();
-            }
-            if (!SandManager.consume(user, sandAbility.sandCost())) {
-                return;
-            }
-            SandCloneEntity clone = SandCloneEntity.create(level, user, type, skinOwner, skinName, move.cloneMode());
-            double angle = Math.toRadians(user.getYRot() + 90.0F + level.random.nextInt(120) - 60.0F);
-            clone.moveTo(user.getX() + Math.cos(angle) * 1.8, user.getY(), user.getZ() + Math.sin(angle) * 1.8, user.getYRot(), 0.0F);
-            if (!level.addFreshEntity(clone)) {
-                SandManager.refund(user, sandAbility.sandCost());
-                return;
-            }
-            SandUtil.sandBurst(level, clone.getX(), clone.getY() + 0.9, clone.getZ(), 25, 0.35, 0.05);
-            SandUtil.crumbleSound(level, clone.getX(), clone.getY(), clone.getZ());
+                SandUtil.sandBurst(level, clone.getX(), clone.getY() + 0.9, clone.getZ(), 25, 0.35, 0.05);
+                SandUtil.crumbleSound(level, clone.getX(), clone.getY(), clone.getZ());
+                return true;
+            });
         }
     }
 }

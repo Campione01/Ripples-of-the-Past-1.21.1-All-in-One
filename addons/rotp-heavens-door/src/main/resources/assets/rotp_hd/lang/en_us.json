@@ -61,7 +61,7 @@
   "gui.rotp_hd.book.stand": "Stand: %s",
   "gui.rotp_hd.book.player_power": "Power: %s",
   "gui.rotp_hd.book.pages": "Pages: %s",
-  "gui.rotp_hd.book.remaining": "Remaining: %s ticks",
+  "gui.rotp_hd.book.remaining": "Time left: %s s",
   "gui.rotp_hd.book.none": "None",
   "gui.rotp_hd.book.owner.none": "Owner: none",
   "gui.rotp_hd.book.master": "User: %s",
@@ -95,5 +95,6 @@
   "rotp_hd.ability.heavy_punch": "Heavy Punch",
   "rotp_hd.ability.manual_control": "Manual control",
   "rotp_hd.ability.punch": "Punch",
-  "rotp_hd.ability.finisher_punch": "Finisher Punch"
+  "rotp_hd.ability.finisher_punch": "Finisher Punch",
+  "gui.rotp_hd.player_selection.page": "Page %s / %s"
 }

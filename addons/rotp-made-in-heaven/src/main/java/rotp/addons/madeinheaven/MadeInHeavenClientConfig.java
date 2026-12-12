@@ -8,6 +8,7 @@ public final class MadeInHeavenClientConfig {
             ENABLE_NEW_TIME_SYSTEM_ICONS;
     public static final ModConfigSpec.BooleanValue SKIP_UNIVERSE_CINEMATIC;
     public static final ModConfigSpec.BooleanValue UNIVERSE_CINEMATIC_PLATES;
+    public static final ModConfigSpec.BooleanValue FLIGHT_CHUNK_SKIP;
 
     static {
         ModConfigSpec.Builder builder =
@@ -29,6 +30,10 @@ public final class MadeInHeavenClientConfig {
                 .comment("Break the ground into plates that fall into the black hole and form the new world. "
                         + "Off: only the sky, the light and the void, which costs far less.")
                 .define("universeCinematicPlates", true);
+        FLIGHT_CHUNK_SKIP = builder
+                .translation("rotp_mih.config.client.flightChunkSkip")
+                .comment("Skip loading chunks along high-speed Made in Heaven flights above the build limit.")
+                .define("flightChunkSkip", false);
         builder.pop();
         SPEC = builder.build();
     }

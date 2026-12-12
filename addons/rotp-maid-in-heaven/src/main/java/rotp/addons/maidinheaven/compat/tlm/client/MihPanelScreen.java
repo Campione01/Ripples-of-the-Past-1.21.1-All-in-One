@@ -22,7 +22,9 @@ import net.minecraft.world.entity.player.Inventory;
 /**
  * The job's page in TLM's task tab, laid out as TLM's own config page: a khaki title bar, her Stand and her owner's as
  * TLM's task rows with the Stands' heads, the switches as TLM setting rows, and the three actions as grey buttons along
- * the bottom (clicks go to the server as menu buttons). Nothing moves when the vessel row is not offered.
+ * the bottom (clicks go to the server as menu buttons). Nothing moves when the vessel row is not offered. Once Extract
+ * or Return starts her Whitesnake's show the server closes the page so the show is seen; its refusal shows above the
+ * buttons.
  */
 public final class MihPanelScreen extends MaidTaskConfigGui<MihPanelMenu> {
     private static final String KEY = MaidInHeavenAddon.MOD_ID + ".panel.";
@@ -44,6 +46,8 @@ public final class MihPanelScreen extends MaidTaskConfigGui<MihPanelMenu> {
     static final int SIDE_BUTTON = 44;
     static final int MIDDLE_BUTTON = 68;
     static final int GAP = 4;
+    static final int NOTICE_Y = BUTTON_Y - 12;
+    static final int NOTICE_HEIGHT = 11;
 
     private MihButton extract;
     private MihButton backpack;
@@ -59,6 +63,8 @@ public final class MihPanelScreen extends MaidTaskConfigGui<MihPanelMenu> {
     @Override
     protected void initAdditionWidgets() {
         super.initAdditionWidgets();
+        MihUi.listenForNotices();
+        MihUi.clearNotice();
         int x = leftPos + INNER_X;
         fight = addRenderableWidget(new MihToggleRow(x, topPos + FIGHT_Y, INNER_WIDTH,
                 Component.translatable(KEY + "fight"), menu::fight, () -> click(MihPanelMenu.TOGGLE_FIGHT)));
@@ -66,7 +72,7 @@ public final class MihPanelScreen extends MaidTaskConfigGui<MihPanelMenu> {
                 Component.translatable(KEY + "vessel"), menu::vesselAllowed, () -> click(MihPanelMenu.TOGGLE_VESSEL)));
         int y = topPos + BUTTON_Y;
         extract = addRenderableWidget(new MihButton(x, y, SIDE_BUTTON, BUTTON_HEIGHT,
-                Component.translatable(KEY + "extract"), pressed -> click(MihPanelMenu.EXTRACT)));
+                Component.translatable(KEY + "extract"), pressed -> ask(MihPanelMenu.EXTRACT)));
         backpack = addRenderableWidget(new MihButton(x + SIDE_BUTTON + GAP, y, MIDDLE_BUTTON, BUTTON_HEIGHT,
                 backpackLabel(), pressed -> click(MihPanelMenu.OPEN_BACKPACK)));
         returnStand = addRenderableWidget(new MihButton(x + INNER_WIDTH - SIDE_BUTTON, y, SIDE_BUTTON,
@@ -74,7 +80,7 @@ public final class MihPanelScreen extends MaidTaskConfigGui<MihPanelMenu> {
                     long now = Util.getMillis();
                     if (now < confirmUntil) {
                         confirmUntil = 0L;
-                        click(MihPanelMenu.RETURN_STAND);
+                        ask(MihPanelMenu.RETURN_STAND);
                     }
                     else {
                         confirmUntil = now + CONFIRM_MS;
@@ -87,6 +93,12 @@ public final class MihPanelScreen extends MaidTaskConfigGui<MihPanelMenu> {
     protected void containerTick() {
         super.containerTick();
         updateWidgets();
+    }
+
+    /** An action that plays out in the world: the server closes the page as her show starts, or says why not. */
+    private void ask(int button) {
+        MihUi.clearNotice();
+        click(button);
     }
 
     private void updateWidgets() {
@@ -107,7 +119,7 @@ public final class MihPanelScreen extends MaidTaskConfigGui<MihPanelMenu> {
         returnStand.setMessage(Component.translatable(KEY + (confirming ? "return_whitesnake.confirm" : "return_whitesnake")));
         returnStand.setTooltip(Tooltip.create(Component.translatable(busy ? MaidInHeavenAddon.MOD_ID + ".refuse.busy"
                 : herStand ? KEY + "return_whitesnake.tooltip" : MaidInHeavenAddon.MOD_ID + ".refuse.maid_no_stand")));
-        fight.active = TlmHooks.ready("maid-combat-target");
+        fight.active = MihPageRules.fightUsable(TlmHooks.ready("maid-combat-target"), menu.mwpPresent());
         fight.setTooltip(menu.mwpPresent() ? null : Tooltip.create(Component.translatable(KEY + "fight.needs_mwp")));
         boolean offered = menu.vesselAvailable();
         vessel.visible = offered;
@@ -158,11 +170,16 @@ public final class MihPanelScreen extends MaidTaskConfigGui<MihPanelMenu> {
         Optional<StandInstance> yours = MihMaids.standOf(minecraft.player);
         standRow(graphics, 0, Component.translatable(KEY + "her_stand"), hers.orElse(null), mouseX, mouseY);
         standRow(graphics, 1, Component.translatable(KEY + "your_stand"), yours.orElse(null), mouseX, mouseY);
+        Component notice = MihPageRules.panelNotice(menu.refusal(), MihUi.notice());
+        if (notice != null) {
+            MihUi.line(graphics, font, notice, x, topPos + NOTICE_Y, x + INNER_WIDTH, topPos + NOTICE_Y + NOTICE_HEIGHT,
+                    MihUi.TEXT_REFUSAL, false, true);
+        }
     }
 
     /**
-     * One Stand as a TLM task row: its head in the icon cell, whose it is at the left of the row and its name, in its
-     * skin's colour, at the right; the full name under the mouse when the row cuts it.
+     * One Stand as a TLM task row: its head in the icon cell, whose it is at the left of the row and its name, plain
+     * white (a skin's colour may not read on khaki), at the right; the full name under the mouse when the row cuts it.
      */
     private void standRow(GuiGraphics graphics, int row, Component caption, StandInstance stand, int mouseX, int mouseY) {
         int x = leftPos + INNER_X;
@@ -171,10 +188,7 @@ public final class MihPanelScreen extends MaidTaskConfigGui<MihPanelMenu> {
         int textY = y + (STAND_ROW - 9) / 2 + 1;
         int captionX = x + STAND_ROW + 5;
         graphics.drawString(font, caption, captionX, textY, MihUi.TEXT_ROW, false);
-        Component name = stand != null ? stand.getStandName(true) : null;
-        if (name == null) {
-            name = Component.translatable(KEY + "none");
-        }
+        Component name = MihUi.standName(stand, Component.translatable(KEY + "none"));
         int right = x + INNER_WIDTH - 5;
         int room = right - (captionX + font.width(caption) + 8);
         FormattedCharSequence shown = MihUi.clip(font, name, room);

@@ -173,12 +173,7 @@ public final class StandOverwrites {
         };
     }
 
-    public static Price restorePrice(OverwriteCost cost, Row row, double realmFactor, double multiplier) {
-        return cost.restoreTruth(row.paidSouls(), TwohConfig.value(TwohConfig.RESTORE_OWN_FACTOR),
-                row.operation() == Operation.STAND_ERASE ? 1 : realmFactor, multiplier);
-    }
-
-    /** Apply only after the normal runtime has validated the charged target and checked payment. */
+    /** Apply only after the normal runtime has validated the target and checked payment. */
     public static boolean apply(ServerPlayer author, Target target, Operation operation, double value, long paid,
             Optional<UUID> realmBinding) {
         return apply(author, target, operation, value, paid, realmBinding,
@@ -197,8 +192,12 @@ public final class StandOverwrites {
         } else if (realmBinding.isPresent() && !TwohRealm.isInSession(target.user(), realmBinding.get())) {
             return false;
         }
-        long expires = operation == Operation.SEAL_ALL && !limits.enabled("permanent")
-                ? now + (long) limits.number("max_ticks", 0) : 0;
+        long duration = operation == Operation.SEAL_ALL && !limits.enabled("permanent")
+                ? (long) limits.number("max_ticks", 0) : 0;
+        boolean resisted = operation == Operation.SEAL_ALL
+                && rotp.addons.twoh.overwrite.CorpseMiracles.resists(author, target.user());
+        if (resisted) duration = rotp.addons.twoh.overwrite.CorpseMiracles.resistedDuration(duration);
+        long expires = duration > 0 ? now + duration : 0;
         Row row = new Row(UUID.randomUUID(), author.getUUID(), author.getGameProfile().getName(), target.key(), operation,
                 target.user().level().dimension().location(), target.user().getDisplayName(), now, paid,
                 expires, realmBinding);
@@ -217,6 +216,7 @@ public final class StandOverwrites {
         if (previous != null && covered.isEmpty()) {
             notifyAuthor(author.server, previous.row(), row.author());
         }
+        if (resisted) rotp.addons.twoh.overwrite.CorpseMiracles.showResistance(author, target.user());
         return true;
     }
 

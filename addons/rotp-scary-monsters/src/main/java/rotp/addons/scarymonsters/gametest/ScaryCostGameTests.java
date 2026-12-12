@@ -8,11 +8,13 @@ import org.slf4j.Logger;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.level.GameType;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.scarymonsters.ScaryMonstersService;
@@ -31,6 +33,8 @@ import rotp.addons.scarymonsters.skill.CostClass;
 import rotp.addons.scarymonsters.skill.MakeDinosaurChannel;
 import rotp.addons.scarymonsters.skill.MakeDinosaurChannel.Progress;
 import rotp.addons.scarymonsters.skill.MakeDinosaurCosts;
+import rotp.addons.scarymonsters.skill.MakeTarget;
+import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.standpower.StandPower;
 
 /**
@@ -224,6 +228,86 @@ public final class ScaryCostGameTests {
                 if (power != null) power.setResolveLevel(resolve);
                 MakeDinosaurChannel.forget(f.owner);
                 f.close();
+            }
+            h.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", batch = "scary_make_stamina", timeoutTicks = OWN_TICKS + GameTestChunkTickets.WAIT_TICKS)
+    public static void conversionRequiresEnoughStaminaToStart(GameTestHelper helper) {
+        GameTestChunkTickets.aroundOrigin(helper).whenTicking(() -> {}, h -> {
+            try (Fixture f = new Fixture(h, "MakeStart")) {
+                var cow = f.mob(EntityType.COW, f.at(2.0D, 0.0D, 0.0D));
+                maxHealth(cow, 20.0F);
+                cow.setHealth(5.0F);
+                ScaryMakeDinosaurGameTests.aim(f, cow.getBoundingBox().getCenter());
+                float shortOfCost = f.power.getStaminaCostShare(30.0F) * 0.5F;
+                f.power.setStamina(shortOfCost);
+                try {
+                    h.assertTrue(!f.power.isStaminaInfinite(), "The survival fixture has infinite stamina");
+                    h.assertTrue(!MakeDinosaurChannel.start(f.owner) && MakeDinosaurChannel.active(f.owner) == null
+                                    && cow.isAlive() && f.power.getStamina() == shortOfCost,
+                            "The channel started without the scaled stamina cost");
+
+                    f.owner.setGameMode(GameType.CREATIVE);
+                    h.assertTrue(MakeDinosaurChannel.start(f.owner), "Infinite stamina did not permit conversion");
+                    MakeDinosaurChannel.forget(f.owner);
+                    f.owner.setGameMode(GameType.SURVIVAL);
+                    f.power.setStamina(shortOfCost);
+                    f.owner.addEffect(new MobEffectInstance(ModStatusEffects.RESOLVE, 100));
+                    h.assertTrue(MakeDinosaurChannel.start(f.owner), "Active Resolve did not permit conversion");
+                } finally {
+                    MakeDinosaurChannel.forget(f.owner);
+                }
+            }
+            h.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", batch = "scary_make_stamina", timeoutTicks = OWN_TICKS + GameTestChunkTickets.WAIT_TICKS)
+    public static void conversionRechecksStaminaJustBeforeItChangesTheSource(GameTestHelper helper) {
+        GameTestChunkTickets.aroundOrigin(helper).whenTicking(() -> {}, h -> {
+            try (Fixture f = new Fixture(h, "MakeFinish")) {
+                var cow = f.mob(EntityType.COW, f.at(2.0D, 0.0D, 0.0D));
+                maxHealth(cow, 20.0F);
+                cow.setHealth(5.0F);
+                ScaryMakeDinosaurGameTests.aim(f, cow.getBoundingBox().getCenter());
+                f.power.setStamina(f.power.getMaxStamina());
+                try {
+                    h.assertTrue(MakeDinosaurChannel.start(f.owner), "The fixture channel did not start");
+                    int duration = MakeDinosaurChannel.active(f.owner).total();
+                    for (int tick = 1; tick < duration; tick++) {
+                        h.assertTrue(MakeDinosaurChannel.tick(f.owner) == Progress.RUNNING, "The fixture ended early");
+                    }
+                    float remaining = f.power.getStaminaCostShare(30.0F) * 0.5F;
+                    f.power.setStamina(remaining);
+                    h.assertTrue(MakeDinosaurChannel.tick(f.owner) == Progress.BROKEN
+                                    && cow.isAlive() && f.dinosaurs().isEmpty() && f.power.getStamina() == remaining,
+                            "A channel committed or charged stamina after its stamina fell short");
+                } finally {
+                    MakeDinosaurChannel.forget(f.owner);
+                }
+            }
+            h.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", batch = "scary_make_targets", timeoutTicks = OWN_TICKS + GameTestChunkTickets.WAIT_TICKS)
+    public static void aDinosaurAndABossHaveTheirOwnConversionRefusals(GameTestHelper helper) {
+        GameTestChunkTickets.aroundOrigin(helper).whenTicking(() -> {}, h -> {
+            try (Fixture f = new Fixture(h, "MakeRefusal")) {
+                var dinosaur = ScaryInstinctGameTests.made(f, EntityType.CHICKEN, "compsognathus", f.at(2, 0, 0));
+                ScaryMakeDinosaurGameTests.aim(f, dinosaur.getBoundingBox().getCenter());
+                h.assertTrue(ScaryMonstersService.aim(f.owner, 3) instanceof MakeTarget.Refused refused
+                                && "ALREADY_DINOSAUR".equals(refused.made().name()),
+                        "Make Dinosaur did not distinguish an existing dinosaur from a boss");
+
+                var boss = f.mob(EntityType.WARDEN, f.at(-2, 0, 0));
+                ScaryMakeDinosaurGameTests.aim(f, boss.getBoundingBox().getCenter());
+                h.assertTrue(ScaryMonstersService.aim(f.owner, 3) instanceof MakeTarget.Refused refused
+                                && refused.refusal() != null
+                                && "scary_monsters.make_dinosaur.refused.boss".equals(refused.refusal().translationKey()),
+                        "Make Dinosaur lost the boss-specific refusal");
             }
             h.succeed();
         });

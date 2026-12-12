@@ -25,9 +25,18 @@ final class TuskNailAssaultController {
     private MobEffectInstance previousSlow;
     private int elapsed;
     private boolean spinAppliedEarly;
+    private boolean carrierGolden;
 
     TuskNailAssaultController(TuskEntity stand) {
         this.stand = stand;
+    }
+
+    void snapshot(boolean golden) {
+        carrierGolden = golden;
+    }
+
+    boolean carrierGolden() {
+        return carrierGolden;
     }
 
     boolean begin(Entity carrier, LivingEntity target, Entity hit, boolean spinAppliedEarly) {
@@ -72,7 +81,7 @@ final class TuskNailAssaultController {
     void stoppedBarrageHit(LivingEntity target) {
         if (!spinAppliedEarly && target.getUUID().equals(targetId) && TuskTimeStop.slow(stand)) {
             spinAppliedEarly = true;
-            InfiniteSpinEffect.apply(target, stand.getUser());
+            InfiniteSpinEffect.apply(target, stand.getUser(), carrierGolden);
         }
     }
 
@@ -107,6 +116,7 @@ final class TuskNailAssaultController {
         previousSlow = null;
         elapsed = 0;
         spinAppliedEarly = false;
+        carrierGolden = false;
     }
 
     private LivingEntity target() {

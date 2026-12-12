@@ -202,34 +202,18 @@ public final class RaceChange {
 
     private static Plan rejected(Code code) { return new Plan(new Quote(code, 0, 0, false, 0), null, null, null); }
 
-    public static long restorePrice(ServerPlayer author, LivingEntity target) {
-        var archives = RaceArchives.get(author.server);
-        return archives.view(target.getUUID()).rewrite().filter(row -> row.author().equals(author.getUUID()))
-                .map(row -> new OverwriteCost(OverwriteDefinitions.current().tuning()).restoreTruth(row.paid()).souls()).orElse(0L);
-    }
-
     public static Code restore(ServerPlayer author, LivingEntity target) {
         Code access = RaceOverwrites.validateTarget(author, target, RESTORE, false);
         if (access != Code.OK) return access;
         var archives = RaceArchives.get(author.server);
         var plan = archives.planAuthorRestore(target.getUUID(), author.getUUID(), current(target));
         if (plan.isEmpty()) return Code.OWNED_RECORD;
-        long price = restorePrice(author, target);
-        if (NeoForge.EVENT_BUS.post(new RealityOverwriteEvent.Pre(author, RESTORE, target, price)).isCanceled()) return Code.PROTECTED;
+        if (NeoForge.EVENT_BUS.post(new RealityOverwriteEvent.Pre(author, RESTORE, target, 0)).isCanceled()) return Code.PROTECTED;
         if (!archives.isCurrent(plan.get()) || !Objects.equals(current(target), plan.get().expectedCurrent())) return Code.QUOTE_CHANGED;
         var query = new Query(target, author, PowerClass.STAND, RESTORE, Kind.RESTORE, Intent.NEUTRAL, false, null);
         if (PowerEffectImmunity.resolve(query) != Verdict.PASS) return Code.IMMUNE;
-        if (!TwohSoulEnergy.trySpend(author, price)) return Code.NOT_ENOUGH_SOULS;
-        try {
-            if (!restoreNative(archives, target, plan.get())) {
-                TwohSoulEnergy.add(author, price);
-                return Code.WRONG_POWER;
-            }
-        } catch (RuntimeException failure) {
-            TwohSoulEnergy.add(author, price);
-            throw failure;
-        }
-        NeoForge.EVENT_BUS.post(new RealityOverwriteEvent.Post(author, RESTORE, target, price));
+        if (!restoreNative(archives, target, plan.get())) return Code.WRONG_POWER;
+        NeoForge.EVENT_BUS.post(new RealityOverwriteEvent.Post(author, RESTORE, target, 0));
         return Code.OK;
     }
 

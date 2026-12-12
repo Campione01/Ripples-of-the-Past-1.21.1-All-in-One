@@ -4,12 +4,13 @@ import java.util.List;
 
 /**
  * One scrolled list of the Truth Page (owner, 2026-11-26: every list that can overflow has a draggable bar and fast
- * paging): its offset into the content, the core's paper bar (PaperList: 4 pixels wide, a thumb at least 18 tall), and
+ * paging): its offset into the content, the core's paper bar (PaperKit: 5 pixels wide, a thumb at least 18 tall), and
  * the ways to move it: the wheel, dragging the thumb, a click on the track (a page toward the click), Page Up and Page
  * Down, Home and End. Pure: the screen tells it the area and the content's height each frame.
  */
 public final class PaperScroll {
-    public static final int BAR_W = 4;
+    /** The core's paper bar width (PaperKit.SCROLL_BAR_WIDTH). */
+    public static final int BAR_W = 5;
     public static final int MIN_THUMB = 18;
 
     private int top;
@@ -163,5 +164,24 @@ public final class PaperScroll {
 
     public boolean cutBelow() {
         return offset < maxOffset();
+    }
+
+    /**
+     * The row top nearest to {@code offset} for rows of these heights, no further than {@code max}; the end of the list
+     * ({@code max}) stays where it is, so the last row can always be read whole.
+     */
+    public static int rowTop(int[] heights, int offset, int max) {
+        if (offset >= max) {
+            return max;
+        }
+        int top = 0;
+        for (int h : heights) {
+            if (offset < top + h) {
+                int next = top + h;
+                return offset - top <= next - offset || next > max ? top : next;
+            }
+            top += h;
+        }
+        return offset;
     }
 }

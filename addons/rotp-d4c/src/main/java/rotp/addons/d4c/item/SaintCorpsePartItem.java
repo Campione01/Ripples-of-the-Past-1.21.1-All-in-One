@@ -53,8 +53,6 @@ public final class SaintCorpsePartItem extends SaintCorpseItem {
     public static void appendCorpseTooltip(
             String itemKey, List<Component> tooltip) {
         boolean complete = itemKey.endsWith(".complete_saint_corpse");
-        boolean xray = complete || itemKey.endsWith(".saint_corpse_right_eye")
-                || itemKey.endsWith(".saint_corpse_eye_bundle");
         String prefix = itemKey + ".tooltip.";
         tooltip.add(Component.empty());
         addRows(tooltip, CURIOS_HINT, ChatFormatting.AQUA);
@@ -67,10 +65,6 @@ public final class SaintCorpsePartItem extends SaintCorpseItem {
             addRows(tooltip, prefix + "line4", ChatFormatting.AQUA);
         }
         addRows(tooltip, prefix + "effect", ChatFormatting.GREEN);
-        if (xray) {
-            addRows(tooltip, itemKey + ".tooltip2",
-                    ChatFormatting.GRAY, ChatFormatting.ITALIC);
-        }
         tooltip.add(Component.empty());
         addRows(tooltip, GENERAL,
                 ChatFormatting.DARK_PURPLE, ChatFormatting.ITALIC);

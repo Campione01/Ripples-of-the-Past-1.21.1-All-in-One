@@ -118,7 +118,7 @@ public final class MadeInHeavenServerConfig {
                 .push("inventoryReset");
         RESET_OTHER_PLAYERS_INVENTORY = builder
                 .translation("rotp_mih.config.server.resetOtherPlayersInventory")
-                .comment("Clear the inventories and equipment of affected players when COSMIC begins.")
+                .comment("Clear affected players' items at the crossing. Stand-proof items and Creative and Spectator inventories are kept.")
                 .define("resetOtherPlayersInventory", true);
         builder.pop();
 

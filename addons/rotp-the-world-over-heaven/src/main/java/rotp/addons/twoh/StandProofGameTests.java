@@ -176,8 +176,9 @@ public final class StandProofGameTests {
         helper.assertTrue(runtime.openPage(player), "Cannot open the actual overwrite page");
         var state = TwohOverwriteRuntime.state(player);
         var page = state.session.open(player, state);
+        TwohSoulEnergy.set(player, 5_000);
         TwohOverwriteRuntime.arm(player, new OverwriteClientPayloads.Arm(page.nonce(), target, operation, -1));
-        helper.assertTrue(state.assignments.isEmpty(), "A protected request wrote an assignment");
+        helper.assertTrue(TwohSoulEnergy.get(player) == 5_000, "A protected request spent souls");
     }
 
     private static void assertSpecial(GameTestHelper helper, List<OverwriteArmedPayload> messages, TargetRef target) {

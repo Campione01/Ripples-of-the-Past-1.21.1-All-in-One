@@ -1,11 +1,11 @@
 package rotp.addons.twoh;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 
 import net.minecraft.core.BlockPos;
@@ -31,8 +31,10 @@ import rotp.addons.twoh.blackhole.BlackHoleRuntime;
 import rotp.addons.twoh.net.OverwriteWire.*;
 import rotp.addons.twoh.overwrite.*;
 import rotp.addons.twoh.overwrite.OverwriteAvailability.Code;
+import rotp.addons.twoh.overwrite.OverwriteOperationDefinition.Handler;
 import rotp.addons.twoh.overwrite.OverwriteOperationDefinition.Target;
 import rotp.addons.twoh.overwrite.OverwriteTargetLock.Resolution;
+import rotp.addons.twoh.overwrite.block.BlockOverwrites;
 import rotp.addons.twoh.overwrite.conversion.ConversionService;
 import rotp.addons.twoh.overwrite.conversion.ConversionService.RecordView;
 import rotp.addons.twoh.overwrite.individualtime.IndividualTimePolicy;
@@ -49,11 +51,18 @@ final class TwohOverwriteView {
     private static final TagKey<net.minecraft.world.entity.EntityType<?>> IMMUNE =
             TagKey.create(Registries.ENTITY_TYPE, TheWorldOverHeavenAddon.id("overwrite/immune"));
     private static final ResourceLocation CONVERSION_OPERATION = TheWorldOverHeavenAddon.id("form");
+    static final long AUTHORED_STATE_ID_MIN = 1L << 62;
 
     private TwohOverwriteView() {}
 
     static OverwriteAvailability.Rules rules() {
-        return new OverwriteAvailability.Rules(TwohConfig.enabled(), Set.copyOf(TwohConfig.value(TwohConfig.DISABLED_OPERATIONS)),
+        var disabled = new HashSet<String>(TwohConfig.value(TwohConfig.DISABLED_OPERATIONS));
+        for (var definition : OverwriteDefinitions.current().operations()) {
+            if (definition.handler() == Handler.CORPSE_INTERVENTION && !CorpseInterventions.supported(definition.id())) {
+                disabled.add(definition.id().toString());
+            }
+        }
+        return new OverwriteAvailability.Rules(TwohConfig.enabled(), disabled,
                 TwohConfig.disabledOperationsOnPlayers(), TwohConfig.overwriteHostileOnPlayers(), TwohConfig.allowPlayerErase(),
                 TwohConfig.allowBossErase(), TwohConfig.allowBossWill(), TwohConfig.allowBossRevive(),
                 TwohConfig.value(TwohConfig.ALLOW_BLOCK_OVERWRITE), TwohConfig.value(TwohConfig.ALLOW_ITEM_OVERWRITE),
@@ -146,29 +155,15 @@ final class TwohOverwriteView {
             case NEGATE_SELF -> formula.negateSelf(realmFactor, multiplier()).souls();
             case RESTORE_TRUTH -> {
                 var state = order.record() == null ? null : OverwriteStates.find(target, order.record());
-                yield state == null ? 0 : restorePrice(state.soulsPaid(), realmFactor);
+                if (state == null || state.author().equals(player.getUUID())) yield 0;
+                double restoreFactor = TwohConfig.value(TwohConfig.RESTORE_OWN_FACTOR);
+                yield formula.price(Math.max(5, state.soulsPaid() * restoreFactor),
+                        1, 1, 1, false, realmFactor, multiplier()).souls();
             }
             default -> formula.price(base, magnitude == null ? 1.0
                     : OverwriteCost.magnitudeFactor(order.magnitude(), magnitude.reference(), magnitude.exponent()),
                     factor, 1, false, realmFactor, multiplier()).souls();
         };
-    }
-
-    private static long restorePrice(OverwriteStates.StateRecord state) {
-        return restorePrice(state.soulsPaid(), 1.0);
-    }
-
-    static long conversionRestoreCost(RecordView record) {
-        return restorePrice(record.paidSouls(), 1.0);
-    }
-
-    private static long restorePrice(long paidSouls) {
-        return restorePrice(paidSouls, 1.0);
-    }
-
-    static long restorePrice(long paidSouls, double realmFactor) {
-        double factor = TwohConfig.value(TwohConfig.RESTORE_OWN_FACTOR);
-        return cost().restoreTruth(paidSouls, factor, realmFactor, multiplier()).souls();
     }
 
     static double blockMultiplier() {
@@ -223,19 +218,13 @@ final class TwohOverwriteView {
         var facts = objectFacts(hit.kind() == CrosshairKind.ENTITY ? objectType(target) : Target.BLOCK, code);
         var snapshot = objectSnapshot(player, page, lock, target);
         return new CrosshairRow(hit.kind(), objectName(lock, TargetKind.CROSSHAIR, target), hit.position(),
-                renewal ? target.distance() : hit.distance(), reach, target.present(), facts, snapshot, crosshairPending(state, lock));
+                renewal ? target.distance() : hit.distance(), reach, target.present(), facts, snapshot, null);
     }
 
     static CrosshairStatus crosshairStatus(ServerPlayer player, UserState state, OverwriteTargetLock lock) {
         var target = lock.revalidate(player.serverLevel(), TwohOverwriteRuntime.standFor(player),
                 TargetKind.CROSSHAIR, TwohOverwriteRuntime.objectReach());
-        return target.status(crosshairPending(state, lock));
-    }
-
-    private static @Nullable Operation crosshairPending(UserState state, OverwriteTargetLock lock) {
-        var operation = pending(state, Bound.object(TargetKind.CROSSHAIR, lock));
-        return operation == null && lock.front() != null
-                ? pending(state, Bound.object(TargetKind.CROSSHAIR_FRONT, lock)) : operation;
+        return target.status(null);
     }
 
     private static ObjectSnapshot objectSnapshot(ServerPlayer player, TwohOverwritePage page,
@@ -248,11 +237,10 @@ final class TwohOverwriteView {
             double resistance = hit.kind() == CrosshairKind.FLUID ? state.getFluidState().getExplosionResistance()
                     : state.getBlock().getExplosionResistance();
             var states = new ArrayList<StateRow>();
-            for (var write : rotp.addons.twoh.overwrite.block.BlockOverwrites.restorable(player, pos)) {
+            for (var write : BlockOverwrites.restorable(player, pos)) {
                 int index = states.size();
                 states.add(new StateRow(index, write.operation(), restoreObjectOrder(write.operation(), index),
-                        player.getGameProfile().getName(),
-                        rotp.addons.twoh.overwrite.block.BlockOverwrites.restorePrice(write, blockMultiplier()), false, 0));
+                        player.getGameProfile().getName(), 0, false, 0));
             }
             return new ObjectSnapshot(hit.type(), state.getDestroySpeed(player.serverLevel(), pos), resistance,
                     scarcity, state.hasBlockEntity(), states, null);
@@ -369,7 +357,7 @@ final class TwohOverwriteView {
         return new StandRow(row, manifestation == null ? -1 : manifestation.getId(), target.key().standId(),
                 standName(target), target.user().getDisplayName(),
                 Math.max(0, target.power().getResolveLevel()), Math.max(0, target.power().getMaxResolveLevel()),
-                manifestation != null, pending(state, Bound.stand(target.key())), states);
+                manifestation != null, null, states);
     }
 
     static StandRow erasedStand(ServerPlayer player, UserState state, int row, StandOverwrites.Row record,
@@ -378,7 +366,7 @@ final class TwohOverwriteView {
         int index = page.standRestoreRows(key, List.of(record.id())).get(record.id());
         return new StandRow(row, -1, key.standId(), Component.literal(key.standId().toString()),
                 record.targetName(),
-                0, 0, false, pending(state, Bound.stand(key)), List.of(standState(player, record, index)));
+                0, 0, false, null, List.of(standState(player, record, index)));
     }
 
     private static StateRow standState(ServerPlayer player, StandOverwrites.Row record, int index) {
@@ -405,7 +393,7 @@ final class TwohOverwriteView {
             @Nullable TwohOverwritePage page, @Nullable RecordView conversion) {
         var offset = target.position().subtract(player.position());
         return new MarkRow(row, target.getId(), offset.length(), offset.normalize(), facts(player, TargetKind.MARK, target),
-                snapshot(player, target, page, conversion), pending(state, new Bound(TargetKind.MARK, target.getUUID(), false)),
+                snapshot(player, target, page, conversion), null,
                 TwohOvertimePreferences.get(player).favorites().contains(target.getUUID()));
     }
 
@@ -423,14 +411,13 @@ final class TwohOverwriteView {
         var price = summon == null ? null : TwohOverwriteRuntime.check(player, binding, summon);
         var details = new LivingSnapshot(trace.name(), trace.type(), 0, 0, 0, 0, 0, List.of(), null, null, List.of(), 0);
         return new MarkRow(row, -1, 0, net.minecraft.world.phys.Vec3.ZERO,
-                new TargetFacts(traceFacts, trace.player(), false, false, 1, false), details, pending(state, binding),
+                new TargetFacts(traceFacts, trace.player(), false, false, 1, false), details, null,
                 TwohOvertimePreferences.get(player).favorites().contains(identity), Optional.of(trace.dimension()),
                 Math.toIntExact(Math.ceilDiv(trace.expiresAt() - player.server.overworld().getGameTime(), 20)), price != null && price.code() == Code.OK ? price.cost() : -1);
     }
 
     static SelfRow self(ServerPlayer player, UserState state, TwohOverwritePage page, @Nullable RecordView conversion) {
-        return new SelfRow(facts(player, TargetKind.SELF, player), snapshot(player, player, page, conversion),
-                pending(state, new Bound(TargetKind.SELF, null, false)));
+        return new SelfRow(facts(player, TargetKind.SELF, player), snapshot(player, player, page, conversion), null);
     }
 
     static @Nullable DeadRow dead(ServerPlayer player, UserState state, int index, ReviveRecords.DeadRecord row) {
@@ -452,11 +439,10 @@ final class TwohOverwriteView {
         String owner = tag.hasUUID("Owner") ? player.server.getProfileCache().get(tag.getUUID("Owner"))
                 .map(com.mojang.authlib.GameProfile::getName).orElse(null) : null;
         var summary = new DeadSnapshot(snapshot.health(), snapshot.maxHealth(), effects, owner, null);
-        var bound = new Bound(TargetKind.DEAD, row.id(), false);
         return new DeadRow(index, snapshot.name(), snapshot.type(), DeadCategory.valueOf(snapshot.category().name()),
                 Math.max(0, (System.currentTimeMillis() - details.wallTime()) / 1000), details.gameTime(),
                 details.dimension().location(), BlockPos.containing(details.position()), summary, revivePrice(player, row),
-                deadFacts(player, row).status(), pending(state, bound));
+                deadFacts(player, row).status(), null);
     }
 
     static DeadRow erased(ServerPlayer player, UserState state, int index, DisplacedPlayers.Row row) {
@@ -464,12 +450,7 @@ final class TwohOverwriteView {
         return new DeadRow(index, Component.literal(row.targetName()), ResourceLocation.withDefaultNamespace("player"),
                 DeadCategory.ERASED, Math.max(0, (player.server.overworld().getGameTime() - row.createdGameTime()) / 20),
                 row.createdGameTime(), row.dimension(), BlockPos.containing(row.position()),
-                new DeadSnapshot(0, 0, List.of(), null, null), erasedPrice(row), status,
-                pending(state, new Bound(TargetKind.DEAD, row.id(), false)));
-    }
-
-    static long erasedPrice(DisplacedPlayers.Row row) {
-        return restorePrice(row.paidSouls());
+                new DeadSnapshot(0, 0, List.of(), null, null), 0, status, null);
     }
 
     static boolean conversionMatchesLiving(LivingEntity target, RecordView row) {
@@ -513,7 +494,7 @@ final class TwohOverwriteView {
         // The shared ERASED row uses the current vessel site and neutral time fields for conversions.
         return new DeadRow(index, conversionName(record), type, DeadCategory.ERASED, 0, 0,
                 site.dimension().location(), BlockPos.containing(site.position()), new DeadSnapshot(0, 0, List.of(), null, null),
-                conversionRestoreCost(record), status, pending(state, new Bound(TargetKind.DEAD, record.id(), false)));
+                0, status, null);
     }
 
     static @Nullable ItemSnapshot item(ServerPlayer player, boolean offhand) {
@@ -559,8 +540,13 @@ final class TwohOverwriteView {
     static List<AuthoredState> authored(ServerPlayer author) {
         return OverwriteStates.authored(author).stream().map(record -> {
             var target = new TargetDescriptor(TargetRef.NONE, -1, record.description(), null);
-            return new AuthoredState(record.id().getMostSignificantBits(), record.operation(), target);
+            return new AuthoredState(authoredStateId(record.id()), record.operation(), target);
         }).toList();
+    }
+
+    /** The ledger and process stop buttons share the same nonnegative wire field. */
+    static long authoredStateId(UUID id) {
+        return AUTHORED_STATE_ID_MIN | (id.getLeastSignificantBits() & (AUTHORED_STATE_ID_MIN - 1));
     }
 
     static List<OverwriteStates.StateRecord> restorableRecords(ServerPlayer author, LivingEntity target) {
@@ -585,7 +571,8 @@ final class TwohOverwriteView {
                 .unwrapKey().stream().map(key -> new Effect(key.location(), effect.getAmplifier()))).toList();
         List<StateRow> states = new ArrayList<>();
         var records = restorableRecords(viewer, target);
-        boolean showConversion = conversion != null && conversionMatchesLiving(target, conversion);
+        boolean showConversion = conversion != null && conversion.author().equals(viewer.getUUID())
+                && conversionMatchesLiving(target, conversion);
         Map<UUID, Integer> indexes = null;
         if (page != null) {
             var identities = new ArrayList<UUID>(records.size() + 1);
@@ -598,12 +585,12 @@ final class TwohOverwriteView {
                     record.option(), false, null);
             int index = indexes == null ? states.size() : indexes.get(record.id());
             states.add(new StateRow(index, record.operation(), order.wire(index), record.authorName(),
-                    restorePrice(record), record.realm() != null, record.expiresGameTime()));
+                    0, record.realm() != null, record.expiresGameTime()));
         }
         if (showConversion) {
             int index = indexes == null ? states.size() : indexes.get(conversion.id());
             states.add(new StateRow(index, CONVERSION_OPERATION, restoreObjectOrder(CONVERSION_OPERATION, index), "",
-                    conversionRestoreCost(conversion), conversion.realm() != null, 0));
+                    0, conversion.realm() != null, 0));
         }
         return new LivingSnapshot(target.getDisplayName(), BuiltInRegistries.ENTITY_TYPE.getKey(target.getType()),
                 target.getHealth(), target.getMaxHealth(), target.getArmorValue(),
@@ -611,10 +598,5 @@ final class TwohOverwriteView {
                 target.getAttributeValue(Attributes.MOVEMENT_SPEED), effects, standName,
                 owner == null ? null : owner.getGameProfile().getName(), states, TwohSoulEnergy.killValue(target, false),
                 standTypeId, LivingOverwriteHandlers.sealableAbilities(target).stream().toList());
-    }
-
-    private static @Nullable Operation pending(UserState state, Bound bound) {
-        var order = state.assignments.get(bound);
-        return order == null ? null : order.wire(-1);
     }
 }

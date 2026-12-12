@@ -7,42 +7,47 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.PacketDistributor;
 import rotp.addons.scarymonsters.ScaryMonstersAddon;
 import rotp.addons.scarymonsters.network.DinosaurToolActionPayload.Action;
 import rotp.addons.scarymonsters.network.DinosaurToolsPayload;
+import rotp.addons.scarymonsters.network.DinosaurToolsPayload.Result;
 import rotp.addons.scarymonsters.state.DinosaurToolData;
 import rotp.addons.scarymonsters.state.DinosaurToolData.Entry;
 
 public final class DinosaurToolManagement {
     private static final long REPLY_INTERVAL = 10;
     private static final Map<UUID, Long> LAST_REPLY = new HashMap<>();
-    private static final Map<UUID, Long> PENDING_REPLY = new HashMap<>();
+    private static final Map<UUID, Result> PENDING_REPLY = new HashMap<>();
 
     private DinosaurToolManagement() {}
 
     public static void request(ServerPlayer player) {
-        if (ScaryMonstersAddon.isUser(player) && canReply(player)) send(player);
+        if (ScaryMonstersAddon.isUser(player)) sendOrQueue(player, Result.NONE);
     }
 
     public static void action(ServerPlayer player, UUID id, Action action) {
         if (!ScaryMonstersAddon.isUser(player)) return;
         boolean applied = action == Action.REMOVE ? DinosaurTools.removeFromInventory(player, id)
                 : DinosaurTools.revoke(player, id);
-        String message = applied ? (action == Action.REMOVE ? "removed" : "revoked")
-                : (action == Action.REMOVE ? "not_carried" : "missing");
-        player.displayClientMessage(Component.translatable("scary_monsters.dinosaurize_tool.manage." + message), true);
+        Result result = action == Action.REMOVE
+                ? (applied ? Result.REMOVED : Result.NOT_CARRIED)
+                : (applied ? Result.REVOKED : Result.MISSING);
+        sendOrQueue(player, result);
+    }
+
+    private static void sendOrQueue(ServerPlayer player, Result result) {
+        // A refresh may share an action's reply but must not erase its result.
+        PENDING_REPLY.merge(player.getUUID(), result, (pending, update) -> update == Result.NONE ? pending : update);
         if (canReply(player)) send(player);
-        else PENDING_REPLY.put(player.getUUID(), LAST_REPLY.get(player.getUUID()) + REPLY_INTERVAL);
     }
 
     static void tick(ServerPlayer player) {
-        Long due = PENDING_REPLY.get(player.getUUID());
-        if (due == null || player.serverLevel().getGameTime() < due) return;
-        PENDING_REPLY.remove(player.getUUID());
+        UUID owner = player.getUUID();
+        if (!PENDING_REPLY.containsKey(owner) || !canReply(player)) return;
         if (ScaryMonstersAddon.isUser(player)) send(player);
+        else PENDING_REPLY.remove(owner);
     }
 
     static void forget(ServerPlayer player) {
@@ -56,12 +61,16 @@ public final class DinosaurToolManagement {
     }
 
     private static void send(ServerPlayer player) {
-        PENDING_REPLY.remove(player.getUUID());
+        Result result = PENDING_REPLY.remove(player.getUUID());
         LAST_REPLY.put(player.getUUID(), player.serverLevel().getGameTime());
-        PacketDistributor.sendToPlayer(player, snapshot(player));
+        PacketDistributor.sendToPlayer(player, snapshot(player, result));
     }
 
     public static DinosaurToolsPayload snapshot(ServerPlayer player) {
+        return snapshot(player, Result.NONE);
+    }
+
+    private static DinosaurToolsPayload snapshot(ServerPlayer player, Result result) {
         var found = DinosaurToolTracking.find(player);
         var level = player.serverLevel();
         var data = DinosaurToolData.get(level);
@@ -74,7 +83,7 @@ public final class DinosaurToolManagement {
                 .map(row -> row(row.getKey(), row.getValue(), found.get(row.getKey()), level.getGameTime()))
                 .toList();
         return new DinosaurToolsPayload(data.used(player.getUUID()), DinosaurToolRules.cap(resolve, DinosaurTools.serverTuning()),
-                DinosaurTools.nextRise(resolve), rows);
+                DinosaurTools.nextRise(resolve), rows, result);
     }
 
     private static long createdAt(Entry entry) {

@@ -16,6 +16,7 @@ import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.network.Connection;
 import net.minecraft.network.PacketSendListener;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.server.MinecraftServer;
@@ -51,6 +52,7 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -160,6 +162,22 @@ public final class LonesomeMeGameTests {
         helper.runAfterDelay(7, () -> {
             var rope = scene.anchor();
             Vec3 start = scene.user.position();
+            scene.user.fallDistance = 7.0F;
+            scene.press("body_travel", true);
+            CompoundTag inFlight = scene.power.userStandEffects.serializeNBT(scene.level.registryAccess());
+            BodyTravelEffect.end(scene.user);
+            scene.check(scene.user.fallDistance == 7.0F && !scene.user.noPhysics,
+                    "Cancelled Body Travel did not restore the original fall distance and collision");
+
+            scene.user.noPhysics = true;
+            scene.user.resetFallDistance();
+            scene.power.userStandEffects.deserializeNBT(scene.level.registryAccess(), inFlight);
+            scene.power.userStandEffects.tick();
+            scene.check(!BodyTravelEffect.isTravelling(scene.user) && scene.user.position().equals(start)
+                            && scene.user.fallDistance == 7.0F && !scene.user.noPhysics,
+                    "Body Travel save recovery replayed the trip or failed to restore the original physics");
+
+            scene.power.setAbilityCooldown("lonesome_me_body_travel", 0);
             scene.press("body_travel", true);
             BodyTravelEffect effect = BodyTravelEffect.current(scene.user);
             scene.check(effect != null && scene.user.position().equals(start), "Body Travel did not start or snapped early");
@@ -176,6 +194,8 @@ public final class LonesomeMeGameTests {
                 scene.check(scene.user.isNoGravity() && !scene.user.noPhysics
                                 && LonesomeRopeEntity.getRopeOf(scene.user) == rope && rope.isAttached(),
                         "Body Travel leaked physics or recalled the original rope");
+                scene.check(scene.user.fallDistance == 0.0F,
+                        "Successful Body Travel restored the pre-travel fall distance: " + scene.user.fallDistance);
                 helper.succeed();
             });
         });
@@ -183,7 +203,8 @@ public final class LonesomeMeGameTests {
 
     @GameTest(template = "empty", templateNamespace = LonesomeMeAddon.MOD_ID, timeoutTicks = 55)
     public static void occupiedTravelEndpointDoesNotChargeOrMove(GameTestHelper helper) {
-        Scene scene = new Scene(helper, 65, false);
+        RecordingPlayer player = new RecordingPlayer(helper.getLevel());
+        Scene scene = new Scene(helper, 65, player);
         scene.wall();
         scene.press("throw_rope", true);
         helper.runAfterDelay(7, () -> {
@@ -194,12 +215,17 @@ public final class LonesomeMeGameTests {
                 scene.putStone(anchor.relative(Direction.NORTH).above(y));
             }
             Vec3 start = scene.user.position();
+            scene.check(!scene.power.isStaminaInfinite(), "Blocked travel fixture cannot spend stamina");
             float stamina = scene.power.getStamina();
+            player.actionBar.clear();
             scene.press("body_travel", false);
             scene.check(scene.user.position().equals(start) && !BodyTravelEffect.isTravelling(scene.user)
                             && scene.power.getStamina() == stamina
                             && scene.power.getAbilityCooldown("lonesome_me_body_travel") == 0,
                     "Occupied endpoint admitted travel or charged for a denied route");
+            scene.check(player.actionBar.equals(List.of(Component.translatable(
+                            "jojo.message.action_condition.lonesome_me_destination_blocked"))),
+                    "Occupied endpoint did not send one localized action-bar refusal: " + player.actionBar);
             helper.succeed();
         });
     }
@@ -569,6 +595,20 @@ public final class LonesomeMeGameTests {
                 "Nullification left the traveller without landing protection");
     }
 
+    private static final class RecordingPlayer extends FakePlayer {
+        final List<Component> actionBar = new ArrayList<>();
+
+        RecordingPlayer(ServerLevel level) {
+            super(level, new GameProfile(UUID.randomUUID(), "LonesomeTravelFixture"));
+            setGameMode(GameType.SURVIVAL);
+        }
+
+        @Override
+        public void displayClientMessage(Component message, boolean actionBar) {
+            if (actionBar) this.actionBar.add(message);
+        }
+    }
+
     private static final class Scene implements GameTestListener {
         final GameTestHelper helper;
         final ServerLevel level;
@@ -580,14 +620,22 @@ public final class LonesomeMeGameTests {
         boolean closed;
 
         Scene(GameTestHelper helper, int height, boolean serverPlayer) {
+            this(helper, height, serverPlayer ? armFixturePlayer(helper.getLevel()) : null);
+        }
+
+        private static ServerPlayer armFixturePlayer(ServerLevel level) {
+            ServerPlayer player = FakePlayerFactory.get(level, new GameProfile(UUID.randomUUID(), "LonesomeArmFixture"));
+            player.setGameMode(GameType.CREATIVE);
+            return player;
+        }
+
+        Scene(GameTestHelper helper, int height, @Nullable ServerPlayer player) {
             this.helper = helper;
             level = helper.getLevel();
             BlockPos base = helper.absolutePos(BlockPos.ZERO);
             ChunkPos chunk = new ChunkPos(base);
             origin = new Vec3(chunk.getMiddleBlockX() + 0.5, base.getY() + height, chunk.getMiddleBlockZ() + 0.5);
-            if (serverPlayer) {
-                ServerPlayer player = FakePlayerFactory.get(level, new GameProfile(UUID.randomUUID(), "LonesomeArmFixture"));
-                player.setGameMode(GameType.CREATIVE);
+            if (player != null) {
                 user = player;
             }
             else {

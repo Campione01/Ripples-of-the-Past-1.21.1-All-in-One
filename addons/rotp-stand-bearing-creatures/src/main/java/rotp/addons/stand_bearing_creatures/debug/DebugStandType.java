@@ -16,12 +16,13 @@ public final class DebugStandType extends NoSummonStandType {
             MovesetBuilder moveset,
             ResourceLocation id) {
         super(stats, moveset, id);
-        name = Lazy.of(() ->
-                RainbowTextUtil.rainbow("Debug Stand", true));
+        name = Lazy.of(() -> RainbowTextUtil.rainbow(
+                Component.translatable("rotp_mwp.debug_stand"), true));
     }
 
     @Override
     public Component getName(Power<?> power) {
-        return RainbowTextUtil.rainbow("Debug Stand", true);
+        return RainbowTextUtil.rainbow(
+                Component.translatable("rotp_mwp.debug_stand"), true);
     }
 }

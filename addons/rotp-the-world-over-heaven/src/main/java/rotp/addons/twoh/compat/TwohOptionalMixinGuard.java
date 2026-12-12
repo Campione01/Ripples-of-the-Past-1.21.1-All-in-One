@@ -17,14 +17,6 @@ import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 import org.spongepowered.asm.service.MixinService;
 
 public final class TwohOptionalMixinGuard implements IMixinConfigPlugin {
-    public static final String MOB_ROLL_CLASS = "rotp.addons.stand_bearing_creatures.api.MobStandRollAdjusters";
-    private static final String MOB_ROLL = "rotp/addons/stand_bearing_creatures/api/MobStandRollAdjusters";
-    private static final String MOB_SOURCE = "Lrotp/core/api/stand/StandUniquenessApi$MobStandSource;";
-    private static final String STAND = "Lrotp/core/powersystem/standpower/type/StandType;";
-    private static final String ADJUST = "(Lnet/minecraft/world/entity/LivingEntity;" + STAND + MOB_SOURCE + ")" + STAND;
-    private static final String ALLOWED = "(Lnet/minecraft/server/MinecraftServer;" + STAND + MOB_SOURCE + ")Z";
-    public static final String ADJUST_TARGET = "adjust" + ADJUST;
-
     private final Map<Branch, Boolean> availability = new HashMap<>();
     private String mixinPackagePrefix;
 
@@ -50,7 +42,6 @@ public final class TwohOptionalMixinGuard implements IMixinConfigPlugin {
         return switch (mixinClassName.substring(mixinPackagePrefix.length())) {
             case "HeavenIrisKeepMixin" -> Branch.RETAIN;
             case "HeavenIrisAliasMixin" -> Branch.ALIAS;
-            case "MobStandRollMixin" -> Branch.DIARY;
             default -> null;
         };
     }
@@ -58,15 +49,9 @@ public final class TwohOptionalMixinGuard implements IMixinConfigPlugin {
     static Problem inspect(Branch branch, ClassBytes classes) {
         var target = read(classes, branch.owner);
         if (target == null) return branch.problem("class " + branch.owner);
-        boolean staticTarget = branch == Branch.DIARY;
-        MethodNode method = method(target, branch.method, branch.descriptor, staticTarget, false);
+        MethodNode method = method(target, branch.method, branch.descriptor, false, false);
         if (method == null || (method.access & (Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE)) != 0) {
             return branch.problem("missing executable method " + branch.method + branch.descriptor);
-        }
-
-        if (branch == Branch.DIARY) {
-            return method(target, "allowed", ALLOWED, true, true) == null
-                    ? branch.problem("missing public static member allowed" + ALLOWED) : null;
         }
         if (branch == Branch.RETAIN) {
             boolean mutableCounter = target.fields.stream().anyMatch(field -> field.name.equals(TwohIrisHooks.RELOAD_COUNTER)
@@ -121,8 +106,7 @@ public final class TwohOptionalMixinGuard implements IMixinConfigPlugin {
         RETAIN("iris", TwohIrisHooks.RETAIN_BRANCH, TwohIrisHooks.PIPELINE,
                 TwohIrisHooks.DESTROY, TwohIrisHooks.DESTROY_DESC),
         ALIAS("iris", TwohIrisHooks.ALIAS_BRANCH, TwohIrisHooks.PIPELINE,
-                TwohIrisHooks.PREPARE, TwohIrisHooks.PREPARE_DESC),
-        DIARY("rotp_mwp", "mob-diary-awakening", MOB_ROLL, "adjust", ADJUST);
+                TwohIrisHooks.PREPARE, TwohIrisHooks.PREPARE_DESC);
 
         private final String host;
         private final String label;

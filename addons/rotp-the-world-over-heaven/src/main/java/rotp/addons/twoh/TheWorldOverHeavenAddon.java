@@ -18,6 +18,7 @@ import rotp.core.api.stand.StandOxygenTanks;
 import rotp.core.api.time.TimeImmunities;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModSoundEvents;
+import rotp.core.init.ModItems;
 import rotp.core.init.power.ModStandAbilities;
 import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.ability.controls.InputKey;
@@ -31,13 +32,22 @@ import rotp.core.powersystem.standpower.entity.StandEntityAbility.AutoSummonMode
 import rotp.core.powersystem.standpower.type.StandType;
 
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.PackType;
+import net.minecraft.server.packs.repository.Pack;
+import net.minecraft.server.packs.repository.PackSource;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.CreativeModeTab;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
+import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.event.AddPackFindersEvent;
+import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
@@ -67,6 +77,19 @@ public final class TheWorldOverHeavenAddon {
         SOUNDS.register(modBus);
         TwohConfig.register(container);
         TwohItems.register(modBus);
+        modBus.addListener((AddPackFindersEvent event) -> {
+            if (ModList.get().isLoaded("rotp_shadowtheworld")) {
+                event.addPackFinders(id("packs/shadow_diary_page"), PackType.SERVER_DATA,
+                        Component.literal("Shadow The World diary page"), PackSource.BUILT_IN, true, Pack.Position.TOP);
+            }
+        });
+        modBus.addListener(EventPriority.LOWEST, (BuildCreativeModeTabContentsEvent event) -> {
+            if (ModList.get().isLoaded("rotp_shadowtheworld")) {
+                event.remove(TwohItems.DIARY_PAGE.toStack(), CreativeModeTab.TabVisibility.PARENT_AND_SEARCH_TABS);
+            } else if (ModItems.MAIN_TAB.getKey().equals(event.getTabKey())) {
+                event.accept(TwohItems.DIARY_PAGE);
+            }
+        });
         TwohOwnedItems.register(modBus);
         rotp.addons.twoh.overwrite.NeverConsumed.register(modBus);
         rotp.addons.twoh.overwrite.ItemGrantComponents.register(modBus);
@@ -186,16 +209,14 @@ public final class TheWorldOverHeavenAddon {
 
     private static EntityStandType createStand(ResourceLocation id) {
         return new EntityStandType(
-                new StandStats.Builder().power(22, 35).speed(19, 24).range(6, 12)
+                new StandStats.Builder().power(22, 35).speed(18, 23).range(6, 12)
                         .durability(17, 21).precision(20).randomWeight(0).build(),
                 new MovesetBuilder()
                         .addHumanoidStandStuff()
                         .addAbility("punch", TwohFistPunches.LIGHT, punch -> {
                             punch.standAutoSummonMode(AutoSummonMode.DISABLED);
-                            punch.punchImpactSound(ModSoundEvents.THE_WORLD_PUNCH_LIGHT).standCrySound(ModSoundEvents.DIO_MUDA);
-                        })
-                        .addAbility("punch2", TwohFistPunches.LIGHT, punch -> {
-                            punch.standAutoSummonMode(AutoSummonMode.DISABLED);
+                            punch.detachedLightCounterKnockback();
+                            punch.laterPhaseEntryTiming();
                             punch.punchImpactSound(ModSoundEvents.THE_WORLD_PUNCH_LIGHT).standCrySound(ModSoundEvents.DIO_MUDA);
                         })
                         .addAbility("barrage", TwohUtilityAbilities.BARRAGE, barrage -> {
@@ -204,8 +225,11 @@ public final class TheWorldOverHeavenAddon {
                             barrage.barrageHitSound(ModSoundEvents.THE_WORLD_PUNCH_BARRAGE)
                                     .barrageCrySound(ModSoundEvents.THE_WORLD_MUDA_MUDA_MUDA);
                         })
-                        .addAbility("heavy_punch", TwohFistPunches.HEAVY,
-                                punch -> punch.standAutoSummonMode(AutoSummonMode.DISABLED))
+                        .addAbility("heavy_punch", TwohFistPunches.HEAVY, punch -> {
+                            punch.standAutoSummonMode(AutoSummonMode.DISABLED);
+                            punch.detachedPunchKnockback();
+                            punch.recoveryPhaseEntryTiming();
+                        })
                         // verifyStandCrossCuttingRules follows a bare holder name to its registration.
                         .addAbility("heavy_charged", CHARGED)
                         .addAbility("guard", ModStandAbilities.GUARD,
@@ -247,7 +271,6 @@ public final class TheWorldOverHeavenAddon {
                         .addAbility("reality_overwrite", TwohOverwriteInputs.CHARGE)
                         .addAbility("overwrite_page", TwohOverwriteInputs.PAGE)
                         .addAbility("overwrite_quick", TwohOverwriteInputs.QUICK)
-                        .addAbility("mark_toggle", TwohOverwriteInputs.MARK_TOGGLE)
                         .addAbility("over_heaven", TwohOverwriteInputs.ULTIMATE)
                         .addAbility("ascension", TwohUtilityAbilities.ASCENSION)
                         .addAbility(TwohRealm.ABILITY_NAME, TwohRealm.ABILITY)
@@ -270,10 +293,10 @@ public final class TheWorldOverHeavenAddon {
                         .addHotbarSlotVariation("knife_volley", "knife_attack", VARIATION, InputMethod.CLICK)
                         .addToHotbar("dark_energy", 0, InputMethod.CLICK)
                         .addHotbarSlotVariation("dark_tornado", "dark_energy", VARIATION, InputMethod.CLICK)
-                        .addHotbarSlotVariation("black_hole", "dark_energy", VARIATION, InputMethod.HOLD)
                         .addToHotbar("lightning_strike", 0, InputMethod.CLICK)
                         .addHotbarSlotVariation("whirlwind", "lightning_strike", VARIATION, InputMethod.CLICK)
                         .addToHotbar("heaven_peerless", 0, InputMethod.CLICK)
+                        .addHotbarSlotVariation("black_hole", "heaven_peerless", VARIATION, InputMethod.HOLD)
                         .addToHotbar("overwrite_touch", 0, InputMethod.CLICK)
                         .addHotbarSlotVariation("reality_overwrite", "overwrite_touch", null, InputMethod.HOLD)
                         .addHotbarSlotVariation("overwrite_page", "overwrite_touch", VARIATION, InputMethod.CLICK)
@@ -281,8 +304,6 @@ public final class TheWorldOverHeavenAddon {
                         .addToHotbar("over_heaven", 0, InputMethod.HOLD)
                         .addToHotbar(TwohRealm.ABILITY_NAME, 0, InputMethod.CLICK)
                         .addHotbarSlotVariation(TwohRealm.COPY_ABILITY_NAME, TwohRealm.ABILITY_NAME, VARIATION, InputMethod.CLICK)
-                        // a display preference, switched rarely: the 11th slot, past the number keys (G7-D3)
-                        .addToHotbar("mark_toggle", 0, InputMethod.CLICK)
                         .finalizeControlScheme()
 
                         .makeControlScheme("keybinds")
@@ -301,24 +322,30 @@ public final class TheWorldOverHeavenAddon {
                         .addSkill(StandUnlockableSkill.startingAbility("heavy_punch"))
                         .addSkill(StandUnlockableSkill.startingAbility("heavy_charged").prerequisiteSkill("heavy_punch"))
                         .addSkill(StandUnlockableSkill.startingAbility("grab"))
-                        .addSkill(StandUnlockableSkill.unlockableAbility("grab_throw", 100)
+                        .addSkill(StandUnlockableSkill.startingAbility("grab_throw")
                                 .withAbility("grab_punch", "grab_barrage", "grab_heavy_punch").prerequisiteSkill("grab"))
                         .addSkill(StandUnlockableSkill.startingAbility("takedown").prerequisiteSkill("heavy_punch"))
-                        .addSkill(StandUnlockableSkill.startingAbility("time_stop"))
+                        .addSkill(StandUnlockableSkill.startingAbility("time_stop").withAbility("time_stop_blink"))
                         .addSkill(StandUnlockableSkill.startingAbility("ts_punch").prerequisiteSkill("time_stop"))
                         .addSkill(StandUnlockableSkill.startingAbility("rush_attack"))
-                        .addSkill(StandUnlockableSkill.startingAbility("knife_attack"))
-                        .addSkill(StandUnlockableSkill.startingAbility("dark_energy"))
+                        .addSkill(StandUnlockableSkill.startingAbility("knife_attack").withAbility("knife_volley"))
+                        .addSkill(StandUnlockableSkill.startingAbility("dark_energy").withAbility("dark_tornado"))
                         .addSkill(StandUnlockableSkill.startingAbility("black_hole"))
                         .addSkill(StandUnlockableSkill.startingAbility("lightning_strike"))
                         .addSkill(StandUnlockableSkill.startingAbility("heaven_peerless"))
                         .addSkill(StandUnlockableSkill.startingAbility("whirlwind"))
                         .addSkill(StandUnlockableSkill.startingAbility("reality_overwrite")
                                 .withAbility("overwrite_touch", "overwrite_page", "overwrite_quick"))
+                        .addSkill(StandUnlockableSkill.startingAbility("over_heaven"))
                         .addSkill(StandUnlockableSkill.startingAbility(TwohRealm.ABILITY_NAME))
                         .addSkill(StandUnlockableSkill.startingAbility(TwohRealm.COPY_ABILITY_NAME))
                         .addHumanoidStandSkills(),
-                id, StandControlType.CLOSE_RANGE_DIRECT, 6, 12, true, true)
+                id, StandControlType.CLOSE_RANGE_DIRECT, 6, 12, true, true) {
+                    @Override
+                    public boolean keepOnDeath(StandPower standPower) {
+                        return true;
+                    }
+                }
                 .summonShout(() -> sound("the_world_shout"))
                 .summonSound(() -> ModSoundEvents.THE_WORLD_SUMMON)
                 .unsummonSound(() -> ModSoundEvents.THE_WORLD_UNSUMMON);

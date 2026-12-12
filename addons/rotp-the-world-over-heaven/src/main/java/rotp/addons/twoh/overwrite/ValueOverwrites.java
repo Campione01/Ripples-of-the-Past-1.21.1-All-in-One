@@ -135,7 +135,7 @@ public final class ValueOverwrites {
             }
             case SET_FIRE, SET_FREEZE -> {
                 if (magnitude == 0) {
-                    base = 10;
+                    base = 2;
                     factor = 1;
                     units = 1;
                 }

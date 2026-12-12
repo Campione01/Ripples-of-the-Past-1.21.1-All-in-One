@@ -56,9 +56,10 @@ public final class TuskRewindGameTests {
                         "The mark must have two running nail cooldowns");
                 helper.assertTrue(!state.evolution().hasUnlock(TuskAddon.ACT_4), "ACT4 must unlock after the mark");
                 fixture.power().setResolveLevel(3);
+                fixture.restoreUnlocksThrough(TuskAddon.ACT_4);
                 helper.assertTrue(state.selectAct(TuskAddon.ACT_4) && state.getAct() == TuskAddon.ACT_4,
                         "Could not change to ACT4 after the mark");
-                helper.assertTrue(fixture.owner.getAttributeValue(ModEntityAttributes.STAND_STRENGTH) == 16.0,
+                helper.assertTrue(fixture.owner.getAttributeValue(ModEntityAttributes.STAND_STRENGTH) == 18.0,
                         "Changing to ACT4 must also change stand strength");
                 state.clearNailCooldowns();
                 state.setNailCooldown(4, 80);
@@ -166,8 +167,8 @@ public final class TuskRewindGameTests {
     private static void assertAct2Strength(GameTestHelper helper, ServerPlayer player) {
         var attribute = player.getAttribute(ModEntityAttributes.STAND_STRENGTH);
         var modifier = attribute.getModifier(TuskAddon.id("act_stats"));
-        helper.assertTrue(modifier != null && modifier.amount() == -11.0 && attribute.getValue() == 5.0,
-                "ACT2 must have its -11 stand strength modifier and an effective value of 5");
+        helper.assertTrue(modifier != null && modifier.amount() == -13.0 && attribute.getValue() == 5.0,
+                "ACT2 must have its -13 stand strength modifier and an effective value of 5");
     }
 
     private static void assertSpin(GameTestHelper helper, MinecraftServer server, Zombie victim, boolean expected) {

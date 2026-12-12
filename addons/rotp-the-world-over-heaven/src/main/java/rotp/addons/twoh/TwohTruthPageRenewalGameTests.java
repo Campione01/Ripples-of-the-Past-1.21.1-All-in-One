@@ -55,7 +55,7 @@ public final class TwohTruthPageRenewalGameTests {
         var otherBlock = origin.offset(6, 12, 4);
         var oldFirstBlock = level.getBlockState(firstBlock);
         var oldOtherBlock = level.getBlockState(otherBlock);
-        var assignedCow = helper.spawn(EntityType.COW, new BlockPos(2, 1, 2));
+        var firstCow = helper.spawn(EntityType.COW, new BlockPos(2, 1, 2));
         var newerCow = helper.spawn(EntityType.COW, new BlockPos(3, 1, 2));
         try {
             var stand = summonStand(helper, player);
@@ -63,7 +63,7 @@ public final class TwohTruthPageRenewalGameTests {
             level.setBlockAndUpdate(firstBlock, Blocks.STONE.defaultBlockState());
             level.setBlockAndUpdate(otherBlock, Blocks.STONE.defaultBlockState());
             aimAtBlock(stand, firstBlock);
-            helper.assertTrue(OverwriteMarks.contact(player, assignedCow), "Could not create the first mark");
+            helper.assertTrue(OverwriteMarks.contact(player, firstCow), "Could not create the first mark");
             var nonce = openPage(helper, player).nonce();
             helper.assertTrue(pages.size() == 1 && !pages.getFirst().renewal() && pages.getFirst().nonce().equals(nonce),
                     "An ordinary open must send one initial page carrying the active nonce");
@@ -71,22 +71,22 @@ public final class TwohTruthPageRenewalGameTests {
             helper.assertTrue(initial.crosshair() != null
                     && firstBlock.equals(initial.crosshair().position()),
                     "The initial page must lock the first block");
-            var marked = markRow(helper, initial, assignedCow.getId());
+            var marked = markRow(helper, initial, firstCow.getId());
             var mark = new TargetRef(TargetKind.MARK, marked.row());
             int harm = OverwriteDefinitions.current().indexOf(TheWorldOverHeavenAddon.id("harm"));
             var operation = new Operation(harm, TargetMode.CROSSHAIR, 4, -1, -1, false, null, -1);
-            dispatch(player, new OverwriteClientPayloads.Arm(nonce, mark, operation, -1));
+            TwohSoulEnergy.set(player, 5_000);
             var data = TwohOverwriteRuntime.state(player);
             var originalBinding = data.session.resolve(mark);
-            var originalOrder = data.assignments.get(originalBinding);
-            helper.assertTrue(originalOrder != null, "The mark must have a waiting assignment before renewal");
+            helper.assertTrue(originalBinding != null && firstCow.getUUID().equals(originalBinding.identity()),
+                    "The original row must identify the first cow");
 
             clock.setGameTime(openedAt + 200);
             helper.assertTrue(OverwriteMarks.contact(player, newerCow), "Could not add the newer mark");
             keepAlive(helper, clock, player, nonce, openedAt, 5_200);
             var newerBinding = new TwohOverwriteRuntime.Bound(TargetKind.MARK, newerCow.getUUID(), false);
             var newerRow = data.session.ref(newerBinding);
-            helper.assertTrue(newerRow.row() > mark.row(), "The newer mark must have been issued after the assigned row");
+            helper.assertTrue(newerRow.row() > mark.row(), "The newer mark must have been issued after the first row");
 
             aimAtBlock(stand, otherBlock);
             var currentAim = OverwriteTargetLock.capture(level, player, stand);
@@ -104,13 +104,18 @@ public final class TwohTruthPageRenewalGameTests {
             helper.assertTrue(renewed.crosshair() != null && renewed.crosshair().present()
                     && initial.crosshair().position().equals(renewed.crosshair().position()),
                     "Renewal must retain the original block lock after the player looks away");
-            var restoredMark = markRow(helper, renewed, assignedCow.getId());
-            helper.assertTrue(restoredMark.row() == mark.row() && restoredMark.pending() != null
-                    && restoredMark.pending().operationIndex() == harm
+            var restoredMark = markRow(helper, renewed, firstCow.getId());
+            helper.assertTrue(restoredMark.row() == mark.row()
                     && markRow(helper, renewed, newerCow.getId()).row() == newerRow.row()
-                    && originalBinding.equals(data.session.resolve(mark))
-                    && originalOrder.equals(data.assignments.get(originalBinding)),
-                    "Renewal must preserve both issued mark indices and the waiting assignment");
+                    && originalBinding.equals(data.session.resolve(mark)),
+                    "Renewal must preserve both issued mark indices and their target identity");
+
+            float health = firstCow.getHealth();
+            dispatch(player, new OverwriteClientPayloads.Arm(nonce, mark, operation, -1));
+            helper.assertTrue(firstCow.getHealth() == health, "A write carrying the retired nonce reached the old mark");
+            dispatch(player, new OverwriteClientPayloads.Arm(renewed.nonce(), mark, operation, -1));
+            helper.assertTrue(firstCow.getHealth() < health && newerCow.getHealth() == newerCow.getMaxHealth(),
+                    "The renewed nonce must write at once to the original mark only");
 
             dispatch(player, new OverwriteClientPayloads.PageClose(nonce));
             helper.assertTrue(data.session != null && data.session.matches(player, renewed.nonce()),
@@ -121,8 +126,8 @@ public final class TwohTruthPageRenewalGameTests {
             clock.setGameTime(renewedAt + 5_400);
             dispatch(player, new OverwriteClientPayloads.PageRenew(renewed.nonce()));
             helper.assertTrue(pages.size() == 3 && pages.getLast().renewal() && pages.getLast().crosshair() == null
-                    && originalOrder.equals(data.assignments.get(originalBinding)),
-                    "Renewal must drop a lost block lock without recapturing the current aim or clearing assignments");
+                    && originalBinding.equals(data.session.resolve(mark)),
+                    "Renewal must drop a lost block lock while keeping the original mark and ignoring the new aim");
             dispatch(player, new OverwriteClientPayloads.PageClose(pages.getLast().nonce()));
             helper.assertTrue(data.session == null, "A close carrying the active nonce must still work");
         } finally {

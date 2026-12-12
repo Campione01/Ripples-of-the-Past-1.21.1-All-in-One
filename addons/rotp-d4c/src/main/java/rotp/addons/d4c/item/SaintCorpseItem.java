@@ -19,7 +19,7 @@ import net.neoforged.neoforge.server.ServerLifecycleHooks;
 /** Ground-item behavior shared by the parts, eye bundle and complete corpse. */
 public abstract class SaintCorpseItem extends Item {
     protected SaintCorpseItem(Properties properties) {
-        super(properties);
+        super(properties.fireResistant());
     }
 
     @Override

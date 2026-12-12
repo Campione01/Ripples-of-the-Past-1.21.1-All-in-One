@@ -119,18 +119,19 @@ public final class MihMwpGameTests {
         try {
             EntityMaid maid = maid(helper, owner, MAID_AT, true);
             give(owner, THE_WORLD);
-            StandType starPlatinum = stand(STAR_PLATINUM);
+            // The mob pool discards Star Platinum before asking any adjuster.
+            StandType rolled = stand(CRAZY_DIAMOND);
             MihConfig.THE_WORLD_AWAKENS_WHITESNAKE.set(0.0D);
             for (int i = 0; i < 16; i++) {
                 for (MobStandSource source : MobStandSource.values()) {
-                    StandType got = MobStandRollAdjusters.adjust(maid, starPlatinum, source);
-                    helper.assertTrue(got == starPlatinum, "At 0 her " + source + " roll became " + idOf(got));
+                    StandType got = MobStandRollAdjusters.adjust(maid, rolled, source);
+                    helper.assertTrue(got == rolled, "At 0 her " + source + " roll became " + idOf(got));
                 }
             }
             MihConfig.THE_WORLD_AWAKENS_WHITESNAKE.set(1.0D);
             for (int i = 0; i < 16; i++) {
                 for (MobStandSource source : MobStandSource.values()) {
-                    StandType got = MobStandRollAdjusters.adjust(maid, starPlatinum, source);
+                    StandType got = MobStandRollAdjusters.adjust(maid, rolled, source);
                     helper.assertTrue(got != null && WHITESNAKE.equals(got.getId()),
                             "At 1 her " + source + " roll stayed " + idOf(got));
                 }
@@ -142,10 +143,10 @@ public final class MihMwpGameTests {
             }
             MihConfig.THE_WORLD_AWAKENS_WHITESNAKE.set(draw(seed) + 0.01D);
             StandType under = MihMwpCompat.adjust(
-                    new MobStandRollQuery(maid, starPlatinum, MobStandSource.ARROW, RandomSource.create(seed)));
+                    new MobStandRollQuery(maid, rolled, MobStandSource.ARROW, RandomSource.create(seed)));
             MihConfig.THE_WORLD_AWAKENS_WHITESNAKE.set(draw(seed) - 0.01D);
             StandType over = MihMwpCompat.adjust(
-                    new MobStandRollQuery(maid, starPlatinum, MobStandSource.ARROW, RandomSource.create(seed)));
+                    new MobStandRollQuery(maid, rolled, MobStandSource.ARROW, RandomSource.create(seed)));
             helper.assertTrue(under != null && WHITESNAKE.equals(under.getId()) && over == null,
                     "A draw of " + draw(seed) + " gave " + idOf(under) + " under the chance and " + idOf(over)
                             + " over it");
@@ -185,11 +186,11 @@ public final class MihMwpGameTests {
             give(owner, THE_WORLD);
             seen[4] = roll(maid);
             String whitesnake = WHITESNAKE.toString();
-            String starPlatinum = STAR_PLATINUM.toString();
+            String original = CRAZY_DIAMOND.toString();
             helper.assertTrue(seen[0].equals(whitesnake), "With his The World she rolled " + seen[0]);
-            helper.assertTrue(seen[1].equals(starPlatinum), "With his The World on a disc she rolled " + seen[1]);
-            helper.assertTrue(seen[2].equals(starPlatinum), "With his Star Platinum she rolled " + seen[2]);
-            helper.assertTrue(seen[3].equals(starPlatinum),
+            helper.assertTrue(seen[1].equals(original), "With his The World on a disc she rolled " + seen[1]);
+            helper.assertTrue(seen[2].equals(original), "With his Star Platinum she rolled " + seen[2]);
+            helper.assertTrue(seen[3].equals(original),
                     "Her owner offline, a stranger's The World gave her " + seen[3]);
             helper.assertTrue(seen[4].equals(whitesnake), "With The World again she rolled " + seen[4]);
             helper.succeed();
@@ -248,7 +249,7 @@ public final class MihMwpGameTests {
     public static void withoutMihsAdjusterTheRollIsLeftAlone(GameTestHelper helper) {
         Recorder owner = recorder(helper, "mih-mwp-absent-owner", OWNER_AT);
         double chanceBefore = MihConfig.THE_WORLD_AWAKENS_WHITESNAKE.get();
-        StandType starPlatinum = stand(STAR_PLATINUM);
+        StandType rolled = stand(CRAZY_DIAMOND);
         boolean removed = MobStandRollAdjusters.unregister(MihMwpCompat.ADJUSTER);
         try {
             MihConfig.THE_WORLD_AWAKENS_WHITESNAKE.set(1.0D);
@@ -256,11 +257,11 @@ public final class MihMwpGameTests {
             give(owner, THE_WORLD);
             helper.assertTrue(removed, "MiH's adjuster was not registered with rotp_mwp loaded");
             for (MobStandSource source : MobStandSource.values()) {
-                StandType got = MobStandRollAdjusters.adjust(maid, starPlatinum, source);
-                helper.assertTrue(got == starPlatinum, "Without MiH her " + source + " roll became " + idOf(got));
+                StandType got = MobStandRollAdjusters.adjust(maid, rolled, source);
+                helper.assertTrue(got == rolled, "Without MiH her " + source + " roll became " + idOf(got));
             }
             MihMwpCompat.register();
-            helper.assertTrue(idOf(MobStandRollAdjusters.adjust(maid, starPlatinum, MobStandSource.ARROW))
+            helper.assertTrue(idOf(MobStandRollAdjusters.adjust(maid, rolled, MobStandSource.ARROW))
                     .equals(WHITESNAKE.toString()), "Control: with MiH again she did not roll Whitesnake");
             helper.succeed();
         }
@@ -272,7 +273,7 @@ public final class MihMwpGameTests {
     }
 
     private static String roll(LivingEntity maid) {
-        return idOf(MobStandRollAdjusters.adjust(maid, stand(STAR_PLATINUM), MobStandSource.ARROW));
+        return idOf(MobStandRollAdjusters.adjust(maid, stand(CRAZY_DIAMOND), MobStandSource.ARROW));
     }
 
     private static double draw(long seed) {

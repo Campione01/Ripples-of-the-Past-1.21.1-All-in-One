@@ -5,9 +5,9 @@ import java.util.List;
 import com.mojang.blaze3d.systems.RenderSystem;
 
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
-import rotp.addons.twoh.client.TwohClientState;
 import rotp.addons.twoh.client.TwohStands;
 import rotp.addons.twoh.client.hud.Armament;
+import rotp.addons.twoh.client.hud.TimeImmunityHud;
 import rotp.addons.twoh.client.overwrite.OwModel.Charge;
 import rotp.addons.twoh.client.overwrite.OwModel.OpDef;
 import rotp.addons.twoh.client.overwrite.OwModel.StateOnMe;
@@ -23,23 +23,22 @@ import net.minecraft.client.gui.screens.inventory.EffectRenderingInventoryScreen
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.phys.Vec3;
 
 /**
  * Reality Overwrite's HUD in the vanilla way (owner, 2026-11-26; frontend brief 7, as the coordinator adopted it):
  * <ul>
- * <li>the charge: vanilla's crosshair attack indicator in the Stand's colour (red when the souls do not cover it, the
- * full sprite when it is ready), and its name, target and price on the action bar;</li>
- * <li>a success: the full sprite flashes once in the operation group's colour; every other end is an action-bar line
- * ({@link OwFeedback});</li>
+ * <li>a write, from the page or a quick-write's strike, is real at once (owner, 2026-12-11): a success flashes vanilla's
+ * full attack indicator once in the operation group's colour; every other end, a shortfall of souls included, is an
+ * action-bar line ({@link OwFeedback});</li>
+ * <li>what still charges (Over Heaven's hold): vanilla's crosshair attack indicator filling in the Stand's colour (red
+ * when the souls do not cover it), and how many, how much and "ready" on the action bar;</li>
  * <li>the overtime lines: vanilla boss bars ({@link OwBossBars});</li>
  * <li>the states written on this player and the time effects he is immune to: icons in vanilla's effect frames after
  * vanilla's own, with an action-bar line when one appears;</li>
  * <li>Heaven Armament (ADDENDUM-50): the first of ours on the beneficial row, its seconds left where vanilla draws a
  * stack's count, the infinity sign in the ambient frame while he is in his own Heaven;</li>
- * <li>the targeted warning: an action-bar line with vanilla's subtitle arrows toward the caster.</li>
+ * <li>a time power of another user he shrugs off, once, above the action bar ({@link TimeImmunityHud}).</li>
  * </ul>
  * No boxes, no rings, no gradients: vanilla's sprites, font and shadow.
  */
@@ -55,10 +54,10 @@ public final class OwHud {
             ResourceLocation.withDefaultNamespace("hud/effect_background_ambient");
     private static final ResourceLocation STATE_ON_ME = sprite("overwrite/effect/state_on_me");
     private static final ResourceLocation ARMAMENT = sprite("hud/heaven_armament");
+    private static final int REVIVE = 0xF0C860;
     /** The default skin's colour (build_front.py SKINS), when no skin is known. */
     private static final int THEME = 0xF3DB35;
     private static final int SHORT = 0xFF5555;
-    private static final int REVIVE = 0xF0C860;
 
     private OwHud() {}
 
@@ -91,11 +90,12 @@ public final class OwHud {
                     }
                 }
             }
+            TimeImmunityHud.renderNotice(g, minecraft.font);
         }
         effects(g, minecraft);
     }
 
-    /** Each client tick: the lines the action bar carries (the charge, the targeted warning, a new state on me). */
+    /** Each client tick: the lines the action bar carries (a charge, a state newly written on me). */
     public static void tick() {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player == null || minecraft.level == null) {
@@ -107,13 +107,6 @@ public final class OwHud {
             Component line = chargeLine(charge, now);
             if (OwHudState.shouldSend(line.getString(), now)) {
                 say(line, false);
-            }
-        }
-        Vec3 from = OwState.targetedFrom();
-        if (from != null) {
-            Component line = targetedLine(minecraft, from);
-            if (OwHudState.shouldSend(line.getString(), now)) {
-                say(line, true);
             }
         }
         StateOnMe s = OwHudState.byOthers(OwHudState.newStatesOnMe(OwState.statesOnMe()),
@@ -161,25 +154,15 @@ public final class OwHud {
         RenderSystem.disableBlend();
     }
 
-    /** The action-bar line during a charge: what, at whom, how much; the shortfall in red; "ready" when it is. */
+    /** The action-bar line during a charge: how many and how much; what is short in red; "ready" when it is. */
     static Component chargeLine(Charge charge, long now) {
         String total = OwText.souls(charge.total());
-        MutableComponent line;
-        if (charge.blackHole()) {
-            line = Component.translatable("hud.rotp_twoh.charge.black_hole", total);
-        }
-        else if (charge.batch()) {
-            line = Component.translatable("hud.rotp_twoh.charge.batch", charge.count(), total);
-        }
-        else if (charge.targetName() != null) {
-            line = Component.translatable("hud.rotp_twoh.charge.quick", charge.targetName(), total);
-        }
-        else {
-            line = Component.literal(total);
-        }
+        MutableComponent line = charge.batch()
+                ? Component.translatable("hud.rotp_twoh.charge.over_heaven", charge.count(), total)
+                : charge.targetName() != null ? Component.translatable("hud.rotp_twoh.charge.named",
+                        charge.targetName(), total) : Component.literal(total);
         if (!charge.affordable()) {
-            long missing = Math.max(0, charge.total() - TwohClientState.souls());
-            line.append(" · ").append(Component.translatable("hud.rotp_twoh.overwrite.short", OwText.souls(missing)));
+            line.append(" · ").append(Component.translatable(OwCodes.ResultCode.NO_SOULS.key(), total));
             return line.withStyle(ChatFormatting.RED);
         }
         if (charge.progress(now, 0F) >= 1F) {
@@ -210,20 +193,6 @@ public final class OwHud {
 
     private static void tint(GuiGraphics g, int rgb, float alpha) {
         g.setColor(((rgb >> 16) & 0xFF) / 255F, ((rgb >> 8) & 0xFF) / 255F, (rgb & 0xFF) / 255F, alpha);
-    }
-
-    // ---------------------------------------------------------------------------------------------- warnings
-    /** "Someone is charging an overwrite at you", with « or » toward the caster as vanilla's subtitles point. */
-    static Component targetedLine(Minecraft minecraft, Vec3 from) {
-        Vec3 eye = minecraft.player.getEyePosition();
-        float toCaster = (float) Math.toDegrees(Math.atan2(-(from.x - eye.x), from.z - eye.z));
-        int side = HudPlacement.side(Mth.wrapDegrees(toCaster - minecraft.player.getYRot()));
-        Component text = Component.translatable("hud.rotp_twoh.targeted");
-        return switch (side) {
-            case HudPlacement.LEFT -> Component.literal("« ").append(text);
-            case HudPlacement.RIGHT -> Component.empty().append(text).append(" »");
-            default -> text;
-        };
     }
 
     // ---------------------------------------------------------------------------------------------- effect icons

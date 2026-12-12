@@ -28,6 +28,7 @@ import net.neoforged.neoforge.client.event.RegisterShadersEvent;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.client.event.RenderLivingEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.client.canonfx.armament.ArmamentFx;
 import rotp.addons.twoh.client.canonfx.armament.ArmamentTrails;
@@ -254,6 +255,14 @@ public final class CanonFxClient {
         @SubscribeEvent
         public static void clone(ClientPlayerNetworkEvent.Clone event) {
             if (event.getOldPlayer().level().dimension() != event.getNewPlayer().level().dimension()) {
+                clearWorld();
+            }
+        }
+
+        /** The client's level is replaced (a dimension change, death's respawn elsewhere, logout): drop all it held. */
+        @SubscribeEvent
+        public static void levelUnload(LevelEvent.Unload event) {
+            if (event.getLevel() instanceof ClientLevel) {
                 clearWorld();
             }
         }

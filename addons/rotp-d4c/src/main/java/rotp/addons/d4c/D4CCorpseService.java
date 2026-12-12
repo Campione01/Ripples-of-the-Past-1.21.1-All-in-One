@@ -10,6 +10,7 @@ import rotp.core.api.stand.StandStaminaModifiers;
 import rotp.core.powersystem.standpower.StandDamageContext;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.nullification.StandStatusOrigins;
 
 import rotp.addons.d4c.entity.D4CMinionEntity;
 import net.minecraft.core.BlockPos;
@@ -61,7 +62,7 @@ public final class D4CCorpseService {
         // check keeps it through the expiry tick until the corpse returns
         boolean loveTrainSight = player.hasEffect(D4CAddon.LOVE_TRAIN)
                 || D4CPhase2BService.ownsLoveTrainCorpse(player);
-        if (complete || loveTrainSight || D4CSaintCorpse.hasPart(player, D4CAddon.SAINT_CORPSE_LEFT_EYE.getId())) {
+        if (loveTrainSight) {
             refreshNightVision(player);
         } else {
             clearNightVision(player);
@@ -367,8 +368,8 @@ public final class D4CCorpseService {
                         living.getY(),
                         living.getZ() + normalZ * displacement);
                 living.push(normalX * 2.0D, 0.2D, normalZ * 2.0D);
-                living.addEffect(new MobEffectInstance(
-                        MobEffects.MOVEMENT_SLOWDOWN, 10, 2));
+                StandStatusOrigins.apply(living, new MobEffectInstance(
+                        MobEffects.MOVEMENT_SLOWDOWN, 10, 2), player);
                 living.hurtMarked = true;
             }
         }
@@ -685,7 +686,7 @@ public final class D4CCorpseService {
         player.getPersistentData().putBoolean(EYES_NIGHT_VISION, true);
     }
 
-    // part lost: drop only our ambient instance, like 1.16's tracked removal
+    // Love Train ended or a save still has the old eye effect. Only clear the corpse's ambient instance.
     private static void clearNightVision(ServerPlayer player) {
         if (!player.getPersistentData().getBoolean(EYES_NIGHT_VISION)) {
             return;
@@ -695,6 +696,8 @@ public final class D4CCorpseService {
                 player.getEffect(MobEffects.NIGHT_VISION);
         if (current != null
                 && current.isAmbient()
+                && !current.isVisible()
+                && !current.showIcon()
                 && !current.isInfiniteDuration()
                 && current.getDuration()
                         <= D4CPhase2BSpec.NIGHT_VISION_REFRESH_TICKS) {

@@ -11,26 +11,29 @@ import rotp.addons.heavensdoor.state.BookStateRules;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
+import org.lwjgl.glfw.GLFW;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 public final class HeavensDoorPlayerSelectionScreen extends Screen {
-    private static final int PAGE_SIZE = 7;
-
     private final OpenBookSnapshotPayload snapshot;
+    private final Screen book;
     private final List<Button> optionButtons = new ArrayList<>();
     private Button previous;
     private Button next;
     private int page;
+    private int maxPage;
     private boolean intentSent;
 
+    /** @param book the open book, which Escape returns to with its session still open */
     public HeavensDoorPlayerSelectionScreen(
-            OpenBookSnapshotPayload snapshot) {
+            OpenBookSnapshotPayload snapshot, Screen book) {
         super(Component.translatable(
                 "gui.rotp_hd.player_selection.title"));
         this.snapshot = snapshot;
+        this.book = book;
     }
 
     @Override
@@ -74,7 +77,7 @@ public final class HeavensDoorPlayerSelectionScreen extends Screen {
                 target != null && target.isAlive(),
                 target != null ? minecraft.player.distanceToSqr(target) : Double.POSITIVE_INFINITY,
                 BookStateRules.ACTION_RANGE)) {
-            onClose();
+            closeSession();
         }
     }
 
@@ -96,6 +99,34 @@ public final class HeavensDoorPlayerSelectionScreen extends Screen {
                     48,
                     0xA0A0A0);
         }
+        graphics.drawCenteredString(
+                font,
+                Component.translatable("gui.rotp_hd.player_selection.page", page + 1, maxPage + 1),
+                width / 2,
+                height - 26,
+                0xE0E0E0);
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        return turnTo(page + (scrollY > 0.0D ? -1 : scrollY < 0.0D ? 1 : 0))
+                || super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+    }
+
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        int to = keyCode == GLFW.GLFW_KEY_PAGE_UP ? page - 1 : keyCode == GLFW.GLFW_KEY_PAGE_DOWN ? page + 1 : page;
+        return turnTo(to) || super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    private boolean turnTo(int to) {
+        int turned = Math.max(0, Math.min(maxPage, to));
+        if (turned == page) {
+            return false;
+        }
+        page = turned;
+        rebuildOptions();
+        return true;
     }
 
     @Override
@@ -103,8 +134,17 @@ public final class HeavensDoorPlayerSelectionScreen extends Screen {
         return false;
     }
 
+    /** Escape goes back to the book, whose session stays open; the book itself ends it. */
     @Override
     public void onClose() {
+        if (minecraft != null && !intentSent) {
+            minecraft.setScreen(book);
+            return;
+        }
+        super.onClose();
+    }
+
+    private void closeSession() {
         if (!intentSent) {
             intentSent = true;
             PacketDistributor.sendToServer(
@@ -118,20 +158,18 @@ public final class HeavensDoorPlayerSelectionScreen extends Screen {
     private void rebuildOptions() {
         optionButtons.forEach(this::removeWidget);
         optionButtons.clear();
-        int maxPage = Math.max(
-                0,
-                (snapshot.playerOptions().size() - 1)
-                        / PAGE_SIZE);
+        int rows = HeavensDoorPickerMath.rowsPerPage(height);
+        maxPage = HeavensDoorPickerMath.maxPage(snapshot.playerOptions().size(), rows);
         page = Math.min(page, maxPage);
-        int from = page * PAGE_SIZE;
+        int from = page * rows;
         int to = Math.min(
-                from + PAGE_SIZE,
+                from + rows,
                 snapshot.playerOptions().size());
         int buttonWidth = Math.min(300, width - 40);
         for (int index = from; index < to; index++) {
             BookPlayerOption option =
                     snapshot.playerOptions().get(index);
-            int y = 42 + (index - from) * 24;
+            int y = HeavensDoorPickerMath.FIRST_ROW_Y + (index - from) * HeavensDoorPickerMath.ROW_STEP;
             Button button = Button.builder(
                             Component.literal(
                                     option.displayName()),
@@ -140,7 +178,7 @@ public final class HeavensDoorPlayerSelectionScreen extends Screen {
                             (width - buttonWidth) / 2,
                             y,
                             buttonWidth,
-                            20)
+                            HeavensDoorPickerMath.ROW_HEIGHT)
                     .build();
             optionButtons.add(addRenderableWidget(button));
         }

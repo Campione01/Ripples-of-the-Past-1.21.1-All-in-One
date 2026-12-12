@@ -199,6 +199,7 @@ public final class D4CCorpsePublicationGameTests {
                         Item carried = D4CAddon.SAINT_CORPSE_HEART.get();
                         Item absorbed = D4CAddon.SAINT_CORPSE_THORAX.get();
                         prepareHolder(holder, carried, absorbed);
+                        UUID token = registry.body(absorbed, holder.getUUID()).token();
                         long now = holder.serverLevel().getGameTime();
                         if (invalid.equals("expired")) {
                             writeClaim(holder, receiver.getUUID(), now - 1);
@@ -210,19 +211,21 @@ public final class D4CCorpsePublicationGameTests {
                             die(holder);
                             helper.assertTrue(receiver.getInventory().isEmpty() && partsNear(receiver).isEmpty(),
                                     "DC3: " + invalid + " claim moved the victim's parts");
-                            var remains = remainsNear(holder);
-                            helper.assertTrue(remains.size() == 1 && remains.getFirst().parts().equals(
-                                                    List.of(D4CSaintCorpse.id(absorbed))),
-                                    "DC3: " + invalid + " claim changed the absorbed remains marker");
+                            helper.assertTrue(remainsNear(holder).isEmpty(),
+                                    "DC3: Death created an extra remains marker");
                             var drops = helper.getLevel().getEntitiesOfClass(ItemEntity.class,
                                     holder.getBoundingBox().inflate(2));
+                            var bodyDrops = drops.stream().filter(drop -> drop.getItem().is(absorbed)).toList();
+                            helper.assertTrue(bodyDrops.size() == 1
+                                            && token.equals(bodyDrops.getFirst().getItem().get(D4CSaintCorpse.TOKEN.get())),
+                                    "DC3: Death did not drop the absorbed UUID exactly once");
                             helper.assertTrue(drops.stream().anyMatch(drop -> drop.getItem().is(carried)),
                                     "DC3: " + invalid + " claim suppressed the normal carried-part drop, drops="
                                             + drops.stream().map(ItemEntity::getItem).toList());
                             ServerPlayer respawned = D4CCorpseTestPlayers.silent(helper, "Dc3Respawn", HOLDER_POS);
                             respawned.restoreFrom(holder, false);
-                            helper.assertTrue(D4CSaintCorpse.hasAbsorbed(respawned, absorbed),
-                                    "DC3: Absorbed part must survive a normal death and respawn");
+                            helper.assertTrue(!D4CSaintCorpse.hasAbsorbed(respawned, absorbed),
+                                    "DC3: A dropped part reappeared after respawn");
                             respawned.discard();
                         }
                         finally {

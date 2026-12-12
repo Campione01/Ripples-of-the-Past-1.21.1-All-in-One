@@ -31,7 +31,18 @@ public final class MagnitudeText {
         };
     }
 
-    private static String whole(double value) {
+    /** As the slider shows it: an amount kept in ticks reads in seconds (the unit's name says seconds). */
+    public static String slider(Magnitude magnitude, double value) {
+        return "ticks".equals(magnitude.unit()) ? whole(value / 20.0) : format(magnitude, value);
+    }
+
+    static String whole(double value) {
+        if (!Double.isFinite(value)) {
+            return Double.isNaN(value) ? "?" : value > 0 ? "∞" : "-∞";
+        }
+        if (Math.abs(value) >= 1.0E15) {
+            return String.format(Locale.ROOT, "%.3g", value);
+        }
         return value == Math.rint(value) ? Long.toString((long) value) : String.format(Locale.ROOT, "%.1f", value);
     }
 }

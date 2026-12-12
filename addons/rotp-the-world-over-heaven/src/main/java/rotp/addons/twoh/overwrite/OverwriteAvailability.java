@@ -167,7 +167,7 @@ public final class OverwriteAvailability {
             operation = ResourceLocation.fromNamespaceAndPath("rotp_twoh", "attr_set");
         }
         if (handler != Handler.ATTR_SET && handler != Handler.EFFECT && handler != Handler.SEAL_ABILITY
-                && handler != Handler.CURIOS_SLOTS) {
+                && handler != Handler.CURIOS_SLOTS && handler != Handler.CORPSE_INTERVENTION) {
             return operation;
         }
         var attribute = option == null ? null : ResourceLocation.tryParse(option);
@@ -206,6 +206,7 @@ public final class OverwriteAvailability {
     private static boolean optionFitsTarget(OverwriteOperationDefinition definition, Facts facts, String option) {
         Target target = facts.target();
         return switch (definition.handler()) {
+            case CORPSE_INTERVENTION -> target != Target.PLAYER;
             case WILL_ALLY, WILL_ENRAGE, WILL_STOP -> target == Target.MOB;
             case WILL_PACIFY -> target == Target.MOB || target == Target.PLAYER;
             case WILL_FORBID -> (target == Target.PLAYER || target == Target.SELF

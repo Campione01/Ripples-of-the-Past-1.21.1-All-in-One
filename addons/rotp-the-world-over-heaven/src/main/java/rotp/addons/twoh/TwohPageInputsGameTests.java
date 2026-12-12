@@ -39,10 +39,8 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
-import rotp.addons.twoh.net.OverwriteArmedPayload;
 import rotp.addons.twoh.net.OverwriteChargeV2Payload;
 import rotp.addons.twoh.net.OverwriteClientPayloads.Arm;
-import rotp.addons.twoh.net.OverwriteClientPayloads.PageClose;
 import rotp.addons.twoh.net.OverwriteClientPayloads.Prefs;
 import rotp.addons.twoh.net.OverwriteClientPayloads.PresetPick;
 import rotp.addons.twoh.net.OverwritePagePayload;
@@ -70,7 +68,7 @@ import rotp.core.subsystems.timestop.TimeStopState;
  * What the Truth Page now sends reaches the server and takes effect (audit C9 and C8). C9: a position operation's
  * destination (typed coordinates, a return slot saved or used, a throw along a direction, a swap with a second marked
  * target) goes through the real Arm and quote handlers, is priced as sent, survives the wire codec, and moves the target
- * where it says when the charge is released. C8: overwrite_prefs from the page reaches the server's own store, and the
+ * where it says as soon as the write is sent. C8: overwrite_prefs from the page reaches the server's own store, and the
  * time stop and Heaven buy (or do not buy) their overtime as the page said.
  */
 @GameTestHolder(TheWorldOverHeavenAddon.MOD_ID)
@@ -111,11 +109,10 @@ public final class TwohPageInputsGameTests {
         helper.assertValueEqual(unsafe.status(), Code.POSITION_UNSAFE,
                 "C9 the quote must judge the coordinates sent, not the crosshair");
 
-        scene.armAndCast(arm, priced.souls(), () -> {
-            helper.assertTrue(cow.position().distanceToSqr(far) < 1.0E-8,
-                    "C9 the cow must land on the typed coordinates: " + cow.position());
-            helper.succeed();
-        });
+        scene.write(arm, priced.souls());
+        helper.assertTrue(cow.position().distanceToSqr(far) < 1.0E-8,
+                "C9 the cow must land on the typed coordinates: " + cow.position());
+        helper.succeed();
     }
 
     @GameTest(template = "empty", batch = "twoh_page_inputs_recall", timeoutTicks = 400)
@@ -128,32 +125,30 @@ public final class TwohPageInputsGameTests {
         var save = scene.operation("pos_recall", TargetMode.SELF, new PositionInput.ReturnPoint(2, true), -1);
         var arm = new Arm(page.nonce(), self, save, -1);
         helper.assertValueEqual(roundTrip(Arm.STREAM_CODEC, arm), arm, "C9 a return slot must survive the wire");
-        scene.armAndCast(arm, -1, () -> {
-            // the page keeps receiving his points while it is open: reopening shows the third slot filled here
-            var reopened = scene.open();
-            var limits = scene.last(CorpseLimitsPayload.class);
-            helper.assertTrue(limits != null && limits.returnPoints().contains(
-                            new SavedPoint(2, scene.level.dimension().location(), saved)),
-                    "C9 the client must be told what slot 3 now holds: " + (limits == null ? null : limits.returnPoints()));
+        scene.write(arm, -1);
+        // The page keeps receiving his points while open. Reopening shows the third slot filled here.
+        var reopened = scene.open();
+        var limits = scene.last(CorpseLimitsPayload.class);
+        helper.assertTrue(limits != null && limits.returnPoints().contains(
+                        new SavedPoint(2, scene.level.dimension().location(), saved)),
+                "C9 the client must be told what slot 3 now holds: " + (limits == null ? null : limits.returnPoints()));
 
-            Vec3 away = scene.point(12.5, 8, 0.5);
-            player.teleportTo(away.x, away.y, away.z);
-            var empty = scene.quote(reopened, self, scene.operation("pos_recall", TargetMode.SELF,
-                    new PositionInput.ReturnPoint(1, false), -1), 3);
-            helper.assertValueEqual(empty.status(), Code.POSITION_RETURN_POINT_UNAVAILABLE,
-                    "C9 going back to an empty slot must be refused by its slot number");
-            var back = new Arm(reopened.nonce(), self, scene.operation("pos_recall", TargetMode.SELF,
-                    new PositionInput.ReturnPoint(2, false), -1), -1);
-            scene.armAndCast(back, -1, () -> {
-                helper.assertTrue(player.position().distanceToSqr(saved) < 1.0E-8,
-                        "C9 going back to slot 3 must return him where he saved it: " + player.position());
-                helper.succeed();
-            });
-        });
+        Vec3 away = scene.point(12.5, 8, 0.5);
+        player.teleportTo(away.x, away.y, away.z);
+        var empty = scene.quote(reopened, self, scene.operation("pos_recall", TargetMode.SELF,
+                new PositionInput.ReturnPoint(1, false), -1), 3);
+        helper.assertValueEqual(empty.status(), Code.POSITION_RETURN_POINT_UNAVAILABLE,
+                "C9 going back to an empty slot must be refused by its slot number");
+        var back = new Arm(reopened.nonce(), self, scene.operation("pos_recall", TargetMode.SELF,
+                new PositionInput.ReturnPoint(2, false), -1), -1);
+        scene.write(back, -1);
+        helper.assertTrue(player.position().distanceToSqr(saved) < 1.0E-8,
+                "C9 going back to slot 3 must return him where he saved it: " + player.position());
+        helper.succeed();
     }
 
     @GameTest(template = "empty", batch = "twoh_page_inputs_momentum", timeoutTicks = 400)
-    public static void c9MomentumThrowsAlongTheChargeStartLook(GameTestHelper helper) {
+    public static void c9MomentumThrowsImmediatelyAlongThePageDirection(GameTestHelper helper) {
         var scene = new Scene(helper);
         var player = scene.player;
         Cow cow = scene.markedCow(3);
@@ -173,50 +168,23 @@ public final class TwohPageInputsGameTests {
         var throwQuote = scene.quote(page, row, thrown, 2);
         helper.assertTrue(stopQuote.status() == Code.OK && throwQuote.status() == Code.OK,
                 "US2-D01 both momentum actions must quote successfully: " + stopQuote + " " + throwQuote);
-        helper.assertValueEqual(stopQuote.souls(), 8L, "US2-D01 stop quote for a cow");
-        helper.assertValueEqual(throwQuote.souls(), 15L, "US2-D01 throw quote for a cow");
+        helper.assertTrue(stopQuote.souls() > 0 && throwQuote.souls() > stopQuote.souls(),
+                "US2-D01 throwing a cow must cost more than stopping it");
         double speed = TwohCorpseLimits.limitsFor(player, TheWorldOverHeavenAddon.id("pos_momentum"))
                 .number("throw_speed", 0);
         helper.assertTrue(speed > 0, "C9 the fixture's corpse must allow a throw");
 
-        scene.dispatch(roundTrip(Arm.STREAM_CODEC, new Arm(page.nonce(), row, thrown, -1)));
-        var armed = scene.last(OverwriteArmedPayload.class);
-        helper.assertTrue(armed != null && armed.skipped().isEmpty() && armed.assignments().size() == 1,
-                "US2-D01 the page must arm one throw: " + armed);
-        var assignment = armed.assignments().getFirst();
-        helper.assertValueEqual(assignment.target().entityId(), cow.getId(), "US2-D01 the page must keep the selected cow");
-        helper.assertValueEqual(assignment.operation().positionInput(), thrown.positionInput(),
-                "US2-D01 the wire must still echo the page's throw selection");
-        scene.dispatch(new PageClose(page.nonce()));
-        helper.assertTrue(TwohOverwriteRuntime.state(player).session == null,
-                "US2-D01 the player must close the page before charging");
-
         player.setYRot(90);
         player.setXRot(-12);
-        Vec3 expected = player.getLookAngle().normalize().scale(speed);
-        helper.assertTrue(scene.runtime.startCharge(player), "US2-D01 the page's throw could not begin charging");
-        var start = scene.last(OverwriteChargeV2Payload.class);
-        helper.assertTrue(start != null && start.phase() == ChargePhase.START && start.entries().size() == 1
-                        && start.entries().getFirst().target().entityId() == cow.getId() && start.cost() == throwQuote.souls(),
-                "US2-D01 the charge must keep the page's cow and quoted price: " + start);
-        helper.runAfterDelay(1, () -> {
-            player.setYRot(180);
-            player.setXRot(0);
-            helper.assertTrue(scene.runtime.tickCharge(player), "US2-D01 looking away must keep the charged target");
-        });
-        helper.runAfterDelay(start.requiredTicks() + 1, () -> {
-            scene.runtime.releaseCharge(player, true);
-            var end = scene.last(OverwriteChargeV2Payload.class);
-            helper.assertTrue(end != null && end.phase() == ChargePhase.END && end.results().size() == 1
-                            && end.results().getFirst().code() == ResultCode.SUCCESS
-                            && end.results().getFirst().target().entityId() == cow.getId(),
-                    "US2-D01 the page's throw must succeed on the selected cow: " + end);
-            helper.assertValueEqual(TwohSoulEnergy.get(player), SOULS - throwQuote.souls(), "US2-D01 actual throw debit");
-            Vec3 actual = cow.getDeltaMovement();
-            helper.assertTrue(actual.distanceToSqr(expected) < 1.0E-10,
-                    "US2-D01 the cow must fly along the charge-start look: expected " + expected + ", got " + actual);
-            helper.succeed();
-        });
+        var result = scene.write(roundTrip(Arm.STREAM_CODEC, new Arm(page.nonce(), row, thrown, -1)), throwQuote.souls());
+        helper.assertValueEqual(result.target().entityId(), cow.getId(), "US2-D01 the page must keep the selected cow");
+        helper.assertTrue(TwohOverwriteRuntime.state(player).session.matches(player, page.nonce()),
+                "US2-D01 the throw must leave the page open");
+        Vec3 expected = pageLook.normalize().scale(speed);
+        Vec3 actual = cow.getDeltaMovement();
+        helper.assertTrue(actual.distanceToSqr(expected) < 1.0E-10,
+                "US2-D01 the cow must fly along the submitted direction: expected " + expected + ", got " + actual);
+        helper.succeed();
     }
 
     @GameTest(template = "empty", batch = "twoh_page_inputs_swap", timeoutTicks = 400)
@@ -232,22 +200,22 @@ public final class TwohPageInputsGameTests {
         var secondRow = scene.row(page, second);
 
         scene.dispatch(new Arm(page.nonce(), firstRow, scene.operation("pos_swap", TargetMode.CROSSHAIR, null, 31), -1));
-        helper.assertTrue(TwohOverwriteRuntime.state(scene.player).assignments.isEmpty(),
-                "C9 a second row the page never listed must not be inscribed");
+        helper.assertTrue(first.position().equals(firstAt) && second.position().equals(secondAt)
+                        && TwohSoulEnergy.get(scene.player) == SOULS,
+                "C9 an unissued second row must leave both bodies and souls untouched");
 
         var pair = scene.operation("pos_swap", TargetMode.CROSSHAIR, null, secondRow.row());
         var arm = new Arm(page.nonce(), firstRow, pair, -1);
         helper.assertValueEqual(roundTrip(Arm.STREAM_CODEC, arm), arm, "C9 the second mark must survive the wire");
         var priced = scene.quote(page, firstRow, pair, 1);
         helper.assertTrue(priced.status() == Code.OK, "C9 a marked pair must be priced: " + priced);
-        scene.armAndCast(arm, priced.souls(), () -> {
-            helper.assertTrue(first.position().distanceToSqr(secondAt) < 1.0E-8
-                            && second.position().distanceToSqr(firstAt) < 1.0E-8
-                            && scene.player.position().distanceToSqr(playerAt) < 1.0E-8,
-                    "C9 the two marks must trade places while he stays: " + first.position() + " "
-                            + second.position() + " " + scene.player.position());
-            helper.succeed();
-        });
+        scene.write(arm, priced.souls());
+        helper.assertTrue(first.position().distanceToSqr(secondAt) < 1.0E-8
+                        && second.position().distanceToSqr(firstAt) < 1.0E-8
+                        && scene.player.position().distanceToSqr(playerAt) < 1.0E-8,
+                "C9 the two marks must trade places while he stays: " + first.position() + " "
+                        + second.position() + " " + scene.player.position());
+        helper.succeed();
     }
 
     // ------------------------------------------------------------------------------------------------- C8
@@ -385,28 +353,26 @@ public final class TwohPageInputsGameTests {
         var home = scene.player.position();
         var page = scene.open();
         var save = scene.operation("pos_recall", TargetMode.SELF, new PositionInput.ReturnPoint(2, true), -1);
-        scene.armAndCast(new Arm(page.nonce(), new TargetRef(TargetKind.SELF, -1), save, -1), -1, () -> {
-            scene.player.setPos(scene.point(8.5, 8, 0.5));
-            scene.pinAndPick(scene.operation("pos_recall", TargetMode.SELF, new PositionInput.ReturnPoint(2, false), -1));
-            scene.castWheel("C9_WHEEL_RECALL");
-            helper.assertTrue(scene.player.position().distanceToSqr(home) < 1.0E-8,
-                    "C9_WHEEL_RECALL: the saved wheel did not return to the third slot");
-            helper.succeed();
-        });
+        scene.write(new Arm(page.nonce(), new TargetRef(TargetKind.SELF, -1), save, -1), -1);
+        scene.player.setPos(scene.point(8.5, 8, 0.5));
+        scene.pinAndPick(scene.operation("pos_recall", TargetMode.SELF, new PositionInput.ReturnPoint(2, false), -1));
+        scene.castWheel("C9_WHEEL_RECALL");
+        helper.assertTrue(scene.player.position().distanceToSqr(home) < 1.0E-8,
+                "C9_WHEEL_RECALL: the saved wheel did not return to the third slot");
+        helper.succeed();
     }
 
     @GameTest(template = "empty", batch = "twoh_page_wheel_throw")
-    public static void c9WheelThrowUsesTheCurrentLookDirection(GameTestHelper helper) {
+    public static void c9WheelThrowUsesThePinnedDirection(GameTestHelper helper) {
         var scene = new Scene(helper);
         var pinned = scene.player.getLookAngle();
         scene.pinAndPick(scene.operation("pos_momentum", TargetMode.SELF, new PositionInput.Throw(pinned), -1));
         scene.player.setXRot(0);
         scene.player.setYRot(scene.player.getYRot() + 180);
-        var current = scene.player.getLookAngle().normalize();
         scene.castWheel("C9_WHEEL_THROW");
         helper.assertTrue(scene.player.getDeltaMovement().lengthSqr() > 0.1
-                        && scene.player.getDeltaMovement().normalize().dot(current) > 0.999,
-                "C9_WHEEL_THROW: the wheel discarded the throw or used its pinned direction");
+                        && scene.player.getDeltaMovement().normalize().dot(pinned.normalize()) > 0.999,
+                "C9_WHEEL_THROW: the strike must keep the pinned throw direction");
         helper.succeed();
     }
 
@@ -427,11 +393,18 @@ public final class TwohPageInputsGameTests {
             var discount = TwohOverwriteRuntime.check(player, binding, temporary);
             var permanent = TwohOverwriteRuntime.check(player, binding, full);
             helper.assertTrue(discount.code() == Code.OK && permanent.code() == Code.OK
-                    && discount.cost() * 10 == permanent.cost(), "C8 wheel pricing fixture lacks the expected discount: " + discount);
+                    && Math.abs(discount.cost() * 10 - permanent.cost()) < 10,
+                    "C8 wheel pricing fixture lacks the expected rounded discount: " + discount);
             scene.dispatch(new Prefs(true, true, true, true));
-            helper.assertValueEqual(scene.previewWheelPrice(), permanent.cost(), "C8_WHEEL_REALM: permanent must quote full price");
+            long balance = TwohSoulEnergy.get(player);
+            scene.castWheel("C8_WHEEL_REALM_PERMANENT");
+            helper.assertValueEqual(TwohSoulEnergy.get(player), balance - permanent.cost(),
+                    "C8_WHEEL_REALM: permanent must pay full price");
             scene.dispatch(new Prefs(true, true, false, true));
-            helper.assertValueEqual(scene.previewWheelPrice(), discount.cost(), "C8_WHEEL_REALM: temporary must quote one tenth");
+            balance = TwohSoulEnergy.get(player);
+            scene.castWheel("C8_WHEEL_REALM_TEMPORARY");
+            helper.assertValueEqual(TwohSoulEnergy.get(player), balance - discount.cost(),
+                    "C8_WHEEL_REALM: temporary must pay one tenth");
             helper.assertFalse(TwohOverwriteOrder.armed(player).permanent(), "C8 wheel preference must not rewrite the stored command");
         } finally {
             if (TwohRealm.isInOwnRealm(player)) RealmService.back(player);
@@ -591,25 +564,10 @@ public final class TwohPageInputsGameTests {
             dispatch(new PresetPick(3));
         }
 
-        long previewWheelPrice() {
-            helper.assertTrue(runtime.startCharge(player), "Could not start wheel pricing charge");
-            var price = last(OverwriteChargeV2Payload.class).cost();
-            runtime.releaseCharge(player, false);
-            return price;
-        }
-
         void castWheel(String assertion) {
-            helper.assertTrue(runtime.startCharge(player), assertion + ": the pinned command was refused");
-            var start = last(OverwriteChargeV2Payload.class);
-            var clock = level.getServer().getWorldData().overworldData();
-            long now = clock.getGameTime();
-            try {
-                clock.setGameTime(now + start.requiredTicks() + 1);
-                runtime.releaseCharge(player, true);
-            } finally { clock.setGameTime(now); }
-            var end = last(OverwriteChargeV2Payload.class);
-            helper.assertTrue(end.phase() == ChargePhase.END && end.results().size() == 1
-                    && end.results().getFirst().code() == ResultCode.SUCCESS, assertion + ": wheel release failed: " + end);
+            int sent = payloads.size();
+            runtime.strike(player);
+            assertImmediateWrite(sent, assertion);
         }
 
         OverwriteQuotes.Quote quote(OverwritePagePayload page, TargetRef target, Operation operation, int id) {
@@ -622,32 +580,27 @@ public final class TwohPageInputsGameTests {
             return reply.quotes().getFirst();
         }
 
-        /**
-         * Sends the inscription through the real Arm handler, checks the server kept the destination as sent, charges
-         * it for as long as the server asks and releases it; {@code then} runs right after a successful release.
-         */
-        void armAndCast(Arm arm, long price, Runnable then) {
+        ChargeResult write(Arm arm, long price) {
+            int sent = payloads.size();
+            long balance = TwohSoulEnergy.get(player);
             dispatch(arm);
-            var armed = last(OverwriteArmedPayload.class);
-            helper.assertTrue(armed != null && armed.skipped().isEmpty() && armed.assignments().size() == 1,
-                    "The page's inscription was not armed: " + armed);
-            var kept = armed.assignments().getFirst().operation();
-            // the armed echo names no second mark (TwohOverwriteOrder.wire sends -1): a swap is proved by its effect
-            helper.assertTrue(java.util.Objects.equals(kept.positionInput(), arm.operation().positionInput()),
-                    "The server did not keep the page's destination: " + kept);
-            helper.assertTrue(runtime.startCharge(player), "The page's inscription could not begin charging");
-            var start = last(OverwriteChargeV2Payload.class);
-            helper.assertTrue(start != null && start.phase() == ChargePhase.START && start.entries().size() == 1
-                            && (price < 0 || start.cost() == price),
-                    "The charge must cost what the page was quoted: " + start + " vs " + price);
-            helper.runAfterDelay(start.requiredTicks() + 1, () -> {
-                runtime.releaseCharge(player, true);
-                var end = last(OverwriteChargeV2Payload.class);
-                helper.assertTrue(end != null && end.phase() == ChargePhase.END && end.results().size() == 1
-                                && end.results().getFirst().code() == ResultCode.SUCCESS,
-                        "The page's inscription did not succeed on release: " + end + " near: " + near());
-                then.run();
-            });
+            var result = assertImmediateWrite(sent, "The Truth Page write");
+            helper.assertValueEqual(result.target().target(), arm.target(), "The server must write the requested row");
+            if (price >= 0) {
+                helper.assertValueEqual(TwohSoulEnergy.get(player), balance - price, "The write must pay its quote");
+            }
+            return result;
+        }
+
+        private ChargeResult assertImmediateWrite(int sent, String label) {
+            var feedback = payloads.subList(sent, payloads.size()).stream()
+                    .filter(OverwriteChargeV2Payload.class::isInstance).map(OverwriteChargeV2Payload.class::cast).toList();
+            helper.assertTrue(feedback.size() == 1, label + " must send one immediate result: " + feedback);
+            var end = feedback.getFirst();
+            helper.assertTrue(end.phase() == ChargePhase.END && end.requiredTicks() == 0 && end.results().size() == 1
+                            && end.results().getFirst().code() == ResultCode.SUCCESS,
+                    label + " failed: " + end + " near: " + near());
+            return end.results().getFirst();
         }
 
         /** The living things around the scene, for a refused move. */

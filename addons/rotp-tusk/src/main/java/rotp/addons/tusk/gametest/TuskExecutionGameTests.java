@@ -5,6 +5,9 @@ import java.util.List;
 import java.util.function.Consumer;
 
 import com.mojang.authlib.GameProfile;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelOutboundHandlerAdapter;
+import io.netty.channel.ChannelPromise;
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
@@ -13,8 +16,10 @@ import net.minecraft.gametest.framework.GameTestSequence;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.InteractionHand;
@@ -35,6 +40,7 @@ import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.living.LivingKnockBackEvent;
 import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
+import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
@@ -75,14 +81,13 @@ public final class TuskExecutionGameTests {
         TuskFixture.whenTicking(helper, () -> {
             var fixture = TuskAct4NailGameTests.act4(helper, "TuskExecReqs");
             var stand = fixture.stand();
+            assertRefusal(helper, fixture, "rotp_t.execution.needs_mount", 0);
             TuskSpinApi.reportGoldenSpin(fixture.owner, true, 1.0F);
-            helper.assertTrue(TuskGoldenSpin.active(fixture.owner) && !canClick(fixture),
-                    "A golden ACT4 user on foot could start Execution");
+            assertRefusal(helper, fixture, "rotp_t.execution.needs_mount", 800);
 
             mount(helper, fixture, fixture.feet);
             TuskSpinApi.reportGoldenSpin(fixture.owner, false, 0.5F);
-            helper.assertTrue(TuskGoldenSpin.amount(fixture.owner) == 400 && !canClick(fixture),
-                    "Partial spin while mounted was enough to start Execution");
+            assertRefusal(helper, fixture, "rotp_t.execution.needs_full_spin", 400);
             TuskSpinApi.reportGoldenSpin(fixture.owner, true, 1.0F);
             helper.assertTrue(canClick(fixture), "A mounted ACT4 user with perfect Golden Spin could not start Execution");
             ModConfigSpec.IntValue cooldown = TuskConfig.SPEC.getValues().get(List.of("act4", "executionCooldownTicks"));
@@ -92,9 +97,63 @@ public final class TuskExecutionGameTests {
             TuskNailGameTests.click(fixture, EXECUTION);
             helper.assertTrue(stand.isExecuting() && stand.executionSpinEligible(),
                     "Normal CLICK did not start the mounted Execution and snapshot Golden Spin");
+            helper.assertTrue(TuskAddon.state(fixture.owner).getCavalrySpin() == 0 && !TuskGoldenSpin.active(fixture.owner),
+                    "Execution must spend the entire gauge on CLICK before the horse rears");
             helper.assertTrue(fixture.power().getAbilityCooldown(EXECUTION) == 40,
                     "Execution did not begin its configured 40-tick cooldown at CLICK");
             helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", batch = "tusk_execution_busy", timeoutTicks = TIMEOUT_TICKS)
+    public static void ridingANailExplainsExecutionRefusal(GameTestHelper helper) {
+        TuskFixture.whenTicking(helper, () -> {
+            var fixture = TuskAct4NailGameTests.act4(helper, "TuskBusy");
+            mount(helper, fixture, fixture.feet);
+            var nail = new NailEntity(fixture.owner, fixture.level);
+            nail.setInfiniteNail(true, true);
+            nail.setExecutionNail(true, true);
+            fixture.stand().attachNailCarrier(nail);
+            TuskAct4NailGameTests.onFinish(helper, nail::discard);
+            TuskSpinApi.reportGoldenSpin(fixture.owner, true, 1.0F);
+            assertRefusal(helper, fixture, "rotp_t.execution.assault_busy", 800);
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", batch = "tusk_execution_timeout", timeoutTicks = TIMEOUT_TICKS)
+    public static void serverRecallsExecutionWithoutNailOrStandTicks(GameTestHelper helper) {
+        TuskFixture.whenTicking(helper, () -> {
+            var fixture = TuskAct4NailGameTests.act4(helper, "TuskTimeout");
+            var stand = fixture.stand();
+            mount(helper, fixture, fixture.feet);
+            TuskSpinApi.reportGoldenSpin(fixture.owner, true, 1.0F);
+            helper.assertTrue(stand.beginExecution(), "Could not start Execution");
+            var nail = new NailEntity(fixture.owner, fixture.level);
+            nail.setInfiniteNail(true, true);
+            nail.setExecutionNail(true, true);
+            nail.setPos(fixture.feet.add(0, 2, 8));
+            nail.tickCount = nail.ticksLifespan() - 2;
+            helper.assertTrue(fixture.level.addFreshEntity(nail), "Could not spawn the late-flight nail");
+            TuskAct4NailGameTests.onFinish(helper, nail::discard);
+            stand.attachNailCarrier(nail);
+            stand.setPos(nail.position());
+            Consumer<EntityTickEvent.Pre> pause = event -> {
+                if (event.getEntity() == stand || event.getEntity() == nail) {
+                    event.setCanceled(true);
+                }
+            };
+            NeoForge.EVENT_BUS.addListener(pause);
+            TuskAct4NailGameTests.onFinish(helper, () -> NeoForge.EVENT_BUS.unregister(pause));
+            helper.runAfterDelay(1, () -> helper.assertTrue(stand.carriesNail(nail), "The flight ended early"));
+            helper.runAfterDelay(3, () -> {
+                helper.assertTrue(nail.isRemoved() && !stand.isNailAssaultBusy() && stand.isCloseToUser()
+                                && !stand.isBeingRetracted() && !TuskAddon.state(fixture.owner).isStandInNail(),
+                        "Server time did not release the stalled projectile and return ACT4");
+                TuskSpinApi.reportGoldenSpin(fixture.owner, true, 1.0F);
+                helper.assertTrue(canClick(fixture), "Execution stayed blocked after the server recalled ACT4");
+                helper.succeed();
+            });
         });
     }
 
@@ -207,12 +266,46 @@ public final class TuskExecutionGameTests {
             }).thenExecute(() -> {
                 helper.assertTrue(stand.getExecutionCombatStage() == BARRAGE && voices.size() == 2,
                         "The second voice must be sent at the start of the barrage");
-                assertVoice(helper, voices.get(1), stand, "johnny_lesson5_ora", 241);
+                assertVoice(helper, voices.get(1), fixture.owner, "johnny_lesson5_ora", 241);
                 helper.assertTrue(!voices.getFirst().playback().equals(voices.get(1).playback()),
                         "The two cues reused a playback identifier");
             }).thenIdle(6).thenExecute(() -> {
                 collectVoices(fixture, voices);
                 helper.assertTrue(voices.size() == 2, "The channel received duplicate Execution cues");
+            }).thenSucceed();
+        });
+    }
+
+    @GameTest(template = "empty", batch = "tusk_execution_late_voice", timeoutTicks = TIMEOUT_TICKS)
+    public static void executionBarrageReachesALateListenerAtTheCurrentTick(GameTestHelper helper) {
+        TuskFixture.whenTicking(helper, () -> {
+            var rider = TuskAct4NailGameTests.act4(helper, "TuskCueRider");
+            var listener = new TuskFixture(helper, "TuskCueLate");
+            var stand = rider.stand();
+            listener.owner.setPos(rider.feet.add(0, 96, 0));
+            var local = traceVoices(rider);
+            var remote = traceVoices(listener);
+            startExecution(helper, rider, executionZombie(rider, 100)).thenWaitUntil(() -> {
+                helper.assertTrue(stand.getExecutionCombatStage() == BARRAGE, "Waiting for the mounted shot's barrage");
+            }).thenExecute(() -> {
+                helper.assertTrue(local.size() == 2, "The rider did not receive the intro and barrage");
+                assertVoice(helper, local.get(1).voice(), rider.owner, "johnny_lesson5_ora", 241);
+            }).thenIdle(25).thenExecute(() -> {
+                // The intro has expired. Only the barrage should still be audible on approach.
+                helper.assertTrue(remote.isEmpty(), "The listener received a cue outside hearing range");
+                listener.owner.setPos(stand.position().add(0, 16, 0));
+            }).thenIdle(11).thenExecute(() -> {
+                helper.assertTrue(remote.size() == 1 && local.size() == 2,
+                        "Expected exactly one late delivery across repeated range checks, got " + remote);
+                var start = local.get(1);
+                var delivery = remote.getFirst();
+                var voice = delivery.voice();
+                long elapsed = delivery.tick() - start.tick();
+                helper.assertTrue(voice.playback().equals(start.voice().playback())
+                                && voice.sound().equals(start.voice().sound()) && voice.duration() == start.voice().duration()
+                                && voice.entityId() == stand.getId() && voice.speaker().equals(stand.getUUID())
+                                && elapsed > 0 && elapsed < voice.duration() && voice.elapsed() == elapsed,
+                        "Expected the active ACT4 barrage at tick " + elapsed + ", got " + voice);
             }).thenSucceed();
         });
     }
@@ -330,8 +423,7 @@ public final class TuskExecutionGameTests {
         });
     }
 
-    // The Execution rears the horse, which breaks the gallop and with it the live Golden Spin before the shot (R773
-    // live run G9): the shot still homes with the Golden Spin the Execution started with.
+    // The shot still homes with the Golden Spin spent at the start of the windup.
     @GameTest(template = "empty", batch = "tusk_b6_e7", timeoutTicks = TIMEOUT_TICKS)
     public static void executionNailHomesWithTheGoldenSpinItStartedWith(GameTestHelper helper) {
         TuskFixture.whenTicking(helper, () -> {
@@ -444,6 +536,24 @@ public final class TuskExecutionGameTests {
         return resolved != null && AbilityInput.withConditionCheck(resolved, fixture.owner, InputMethod.CLICK);
     }
 
+    private static void assertRefusal(GameTestHelper helper, TuskFixture fixture, String key, int amount) {
+        helper.assertTrue(!canClick(fixture) && !fixture.stand().beginExecution(),
+                "Execution ignored a missing requirement: " + key);
+        helper.assertTrue(TuskAddon.state(fixture.owner).getCavalrySpin() == amount
+                        && fixture.power().getAbilityCooldown(EXECUTION) == 0,
+                "Refused Execution changed the gauge or took a cooldown");
+        List<String> warnings = new ArrayList<>();
+        fixture.channel.flushOutbound();
+        for (Object message = fixture.channel.readOutbound(); message != null; message = fixture.channel.readOutbound()) {
+            if (message instanceof ClientboundSystemChatPacket packet && packet.overlay()
+                    && packet.content().getContents() instanceof TranslatableContents text
+                    && text.getKey().startsWith("rotp_t.execution.")) {
+                warnings.add(text.getKey());
+            }
+        }
+        helper.assertTrue(warnings.equals(List.of(key)), "Expected one action bar warning " + key + ", got " + warnings);
+    }
+
     private static Zombie executionZombie(TuskFixture fixture, float health) {
         var zombie = fixture.spawnStillZombie(fixture.feet.add(0, 0, TARGET_OFFSET));
         zombie.getAttribute(Attributes.MAX_HEALTH).setBaseValue(health);
@@ -490,6 +600,24 @@ public final class TuskExecutionGameTests {
         // and 0.65 blocks ahead. Aim down from there at the target standing ten blocks ahead.
         Vec3 aim = target.getBoundingBox().getCenter().subtract(fixture.owner.getEyePosition().add(0, 1.46, 0.65));
         fixture.owner.setXRot((float) Math.toDegrees(-Math.atan2(aim.y, aim.horizontalDistance())));
+    }
+
+    private record VoiceDelivery(long tick, TuskExecutionVoicePayload voice) {}
+
+    private static List<VoiceDelivery> traceVoices(TuskFixture fixture) {
+        var deliveries = new ArrayList<VoiceDelivery>();
+        // Timestamp the actual writes. The next GameTest tick may see a different game time.
+        fixture.channel.pipeline().addFirst(new ChannelOutboundHandlerAdapter() {
+            @Override
+            public void write(ChannelHandlerContext context, Object message, ChannelPromise promise) throws Exception {
+                if (message instanceof ClientboundCustomPayloadPacket packet
+                        && packet.payload() instanceof TuskExecutionVoicePayload voice) {
+                    deliveries.add(new VoiceDelivery(fixture.level.getGameTime(), voice));
+                }
+                super.write(context, message, promise);
+            }
+        });
+        return deliveries;
     }
 
     private static void collectVoices(TuskFixture fixture, List<TuskExecutionVoicePayload> voices) {

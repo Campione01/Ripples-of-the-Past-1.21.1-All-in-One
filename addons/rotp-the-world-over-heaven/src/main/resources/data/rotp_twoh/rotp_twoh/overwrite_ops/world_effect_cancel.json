@@ -8,7 +8,7 @@
     "world_effect"
   ],
   "beneficial": false,
-  "base_cost": 600,
+  "base_cost": 100,
   "voice": "negate",
   "category": "world",
   "realm_price": "none"

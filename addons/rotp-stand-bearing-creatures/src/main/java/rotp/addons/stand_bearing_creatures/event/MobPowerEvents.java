@@ -264,15 +264,11 @@ public final class MobPowerEvents {
             return;
         }
 
-        boolean baby = owner.isBaby()
-                || owner.getBbHeight() < 1.5F;
-        if (!baby) {
+        double factor = 1.0D - owner.getBbHeight() / 1.5D;
+        if (factor <= 0.0D) {
             removeBabyModifiers(stand);
             return;
         }
-        double factor = Math.max(
-                0.1D,
-                owner.getBbHeight() / 1.5D);
         updateModifier(
                 stand.getAttribute(Attributes.ATTACK_DAMAGE),
                 BABY_DAMAGE_ID,
@@ -292,7 +288,11 @@ public final class MobPowerEvents {
             AttributeInstance attribute,
             ResourceLocation id,
             double amount) {
-        if (attribute != null) {
+        if (attribute == null) {
+            return;
+        }
+        AttributeModifier current = attribute.getModifier(id);
+        if (current == null || current.amount() != amount) {
             attribute.addOrUpdateTransientModifier(
                     new AttributeModifier(
                             id,
@@ -317,7 +317,7 @@ public final class MobPowerEvents {
     private static void removeModifier(
             AttributeInstance attribute,
             ResourceLocation id) {
-        if (attribute != null) {
+        if (attribute != null && attribute.hasModifier(id)) {
             attribute.removeModifier(id);
         }
     }

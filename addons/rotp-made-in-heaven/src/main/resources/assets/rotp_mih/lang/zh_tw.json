@@ -58,6 +58,9 @@
   "rotp_mih.config.client.skipUniverseCinematic.tooltip": "不顯示宇宙的終結與誕生。伺服器上的宇宙重置照常進行。",
   "rotp_mih.config.client.universeCinematicPlates": "宇宙演出的地塊",
   "rotp_mih.config.client.universeCinematicPlates.tooltip": "將地面碎裂成地塊，墜入黑洞後再組成新世界。關閉時只顯示天空、光芒與虛空，負擔小得多。",
+  "rotp_mih.config.client.flightChunkSkip": "飛行時跳過區塊載入",
+  "rotp_mih.config.client.flightChunkSkip.tooltip": "天堂製造的使用者在建築高度上限以上高速飛行時，會在落點載入區塊。",
+  "rotp_mih.key.flightChunkSkip": "切換天堂製造飛行時跳過區塊載入",
   "entity.rotp_mih.madeinheaven": "天堂製造",
   "stand.rotp_mih.madeinheaven": "『天堂製造』",
   "action.rotp_mih.mih_punch": "輕擊",
@@ -98,5 +101,6 @@
   "rotp_mih.config.server.inventoryReset": "其他玩家的物品",
   "rotp_mih.config.server.inventoryReset.tooltip": "宇宙重啟時，如何處理天堂製造使用者以外玩家的物品。",
   "rotp_mih.config.server.resetOtherPlayersInventory": "重置其他玩家的物品",
-  "rotp_mih.config.server.resetOtherPlayersInventory.tooltip": "進入宇宙背景時，除了使用者以外的所有玩家會失去全部物品和裝備：背包、盔甲、副手和飾品欄。終界箱、經驗值和替身保留。不受重啟影響的玩家不會被重置；當時離線的玩家會在下次登入時重置。"
+  "rotp_mih.config.server.resetOtherPlayersInventory.tooltip": "跨越臨界點時，受影響的玩家會失去隨身物品。免受替身影響的物品會保留，創造和旁觀模式的玩家也會保留物品欄。",
+  "rotp_mih.inventory_reset.notice": "未受保護的物品留在了舊宇宙。"
 }

@@ -22,7 +22,7 @@ public final class D4CCorpsePassiveGameTests {
     private D4CCorpsePassiveGameTests() {}
 
     @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_corpse_eye_sight")
-    public static void theEyesGrantDifferentSightInInventoryAndCurios(GameTestHelper helper) {
+    public static void theEyesDoNotGrantNightVisionInInventoryCuriosOrAbsorbed(GameTestHelper helper) {
         D4CCorpseUniquenessGameTests.enforced(helper, registry -> {
             ServerPlayer player = D4CCorpseTestPlayers.silent(helper, "d4c-eye-sight", new Vec3(1.5D, 2.0D, 1.5D));
             ItemStack left = new ItemStack(D4CAddon.SAINT_CORPSE_LEFT_EYE.get());
@@ -31,18 +31,15 @@ public final class D4CCorpsePassiveGameTests {
                     "D4C_EYES_SIGHT_ISSUE_CONTROL");
             player.getInventory().setItem(0, left);
             D4CCorpseService.tickPlayer(player);
-            helper.assertTrue(player.hasEffect(MobEffects.NIGHT_VISION) && !D4CSaintCorpseXrayService.canUse(player),
-                    "D4C_EYES_LEFT_NIGHT_VISION_ONLY");
+            helper.assertTrue(!player.hasEffect(MobEffects.NIGHT_VISION), "D4C_EYES_CARRIED_LEFT_NO_NIGHT_VISION");
             player.getInventory().setItem(0, ItemStack.EMPTY);
             var curios = CuriosApi.getCuriosInventory(player).orElseThrow();
             curios.setEquippedCurio(D4CCuriosAdapter.SAINT_CORPSE_SLOT, 0, right);
             D4CCorpseService.tickPlayer(player);
-            helper.assertTrue(!player.hasEffect(MobEffects.NIGHT_VISION) && D4CSaintCorpseXrayService.canUse(player),
-                    "D4C_EYES_RIGHT_XRAY_ONLY_IN_CURIOS");
+            helper.assertTrue(!player.hasEffect(MobEffects.NIGHT_VISION), "D4C_EYES_WORN_RIGHT_NO_NIGHT_VISION");
             helper.assertTrue(D4CCorpseEvents.absorb(player, left).isEmpty(), "D4C_EYES_LEFT_ABSORB_CONTROL");
             D4CCorpseService.tickPlayer(player);
-            helper.assertTrue(player.hasEffect(MobEffects.NIGHT_VISION) && D4CSaintCorpseXrayService.canUse(player),
-                    "D4C_EYES_ABSORBED_LEFT_AND_WORN_RIGHT_GRANT_BOTH");
+            helper.assertTrue(!player.hasEffect(MobEffects.NIGHT_VISION), "D4C_EYES_ABSORBED_LEFT_NO_NIGHT_VISION");
         });
         helper.succeed();
     }

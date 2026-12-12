@@ -27,6 +27,8 @@ import rotp.addons.stand_bearing_creatures.entity.goal.ManualHeldInput;
 import rotp.addons.stand_bearing_creatures.util.MobPowerUtil;
 
 public final class MobPowerCommands {
+    private static final String MESSAGE_PREFIX = "rotp_mwp.command.";
+
     public static void register(RegisterCommandsEvent event) {
         CommandDispatcher<CommandSourceStack> dispatcher =
                 event.getDispatcher();
@@ -107,12 +109,8 @@ public final class MobPowerCommands {
         }
         int result = changed;
         context.getSource().sendSuccess(
-                () -> Component.literal(
-                        "rotp_mwp "
-                                + operation
-                                + ": "
-                                + result
-                                + " eligible mob(s)"),
+                () -> Component.translatable(
+                        MESSAGE_PREFIX + "result." + operation, result),
                 true);
         return changed;
     }
@@ -218,31 +216,34 @@ public final class MobPowerCommands {
                     .CommandSyntaxException {
         Entity source = EntityArgument.getEntity(context, "source");
         Entity target = EntityArgument.getEntity(context, "target");
-        if (!(source instanceof Mob mob)
-                || !(target instanceof LivingEntity living)
-                || !MobPowerUtil.isEligibleMob(mob)) {
+        CommandSourceStack sender = context.getSource();
+        if (!(source instanceof Mob mob) || !MobPowerUtil.isEligibleMob(mob) || !(target instanceof LivingEntity living)) {
+            sender.sendFailure(Component.translatable(MESSAGE_PREFIX + "aggro.failed"));
             return 0;
         }
         mob.setTarget(living);
+        if (mob.getTarget() != living) {
+            sender.sendFailure(Component.translatable(MESSAGE_PREFIX + "aggro.rejected",
+                    mob.getName(), living.getName()));
+            return 0;
+        }
+        sender.sendSuccess(() -> Component.translatable(MESSAGE_PREFIX + "aggro",
+                mob.getName(), living.getName()), false);
         return 1;
     }
 
     private static Component describe(Mob mob) {
         StandPower stand = StandPower.get(mob);
         PlayerPower playerPower = PlayerPower.get(mob);
-        String standId = stand != null && stand.hasPower()
+        Component none = Component.translatable(MESSAGE_PREFIX + "none");
+        Object standId = stand != null && stand.hasPower()
                 ? stand.getPowerType().getId().toString()
-                : "none";
-        String playerPowerId =
+                : none;
+        Object playerPowerId =
                 playerPower != null && playerPower.hasPower()
                         ? playerPower.getPowerType().getId().toString()
-                        : "none";
-        return Component.literal(
-                mob.getName().getString()
-                        + " stand="
-                        + standId
-                        + " player_power="
-                        + playerPowerId);
+                        : none;
+        return Component.translatable(MESSAGE_PREFIX + "query.line", mob.getName(), standId, playerPowerId);
     }
 
     private MobPowerCommands() {}

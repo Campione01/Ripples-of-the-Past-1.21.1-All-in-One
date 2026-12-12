@@ -32,6 +32,7 @@ import rotp.addons.twoh.net.OverwriteClientPayloads;
 import rotp.addons.twoh.net.OverwritePagePayload;
 import rotp.addons.twoh.net.OverwritePageUpdatePayload;
 import rotp.addons.twoh.net.OverwriteQuotes;
+import rotp.addons.twoh.net.OverwriteWire.ArmSkip;
 import rotp.addons.twoh.net.OverwriteWire.ChargePhase;
 import rotp.addons.twoh.net.OverwriteWire.Operation;
 import rotp.addons.twoh.net.OverwriteWire.ResultCode;
@@ -118,7 +119,7 @@ public final class TwohWorldEffectRuntimeGameTests {
     }
 
     @GameTest(template = "empty", batch = BATCH)
-    public static void worldEffectCancellationUsesPageRowAndFixedCharge(GameTestHelper helper) {
+    public static void worldEffectCancellationUsesPageRowAndFixedCost(GameTestHelper helper) {
         try (var scene = new Scene(helper)) {
             var calls = new AtomicInteger();
             scene.effects = List.of(
@@ -132,24 +133,13 @@ public final class TwohWorldEffectRuntimeGameTests {
                             && page.world().effectNames().get(ref.row()).equals(Component.literal("Fixture foreign")),
                     "R8_WORLD_PAGE_NAME_AND_OWNER");
             var cancel = operation("world_effect_cancel", 0);
-            scene.assertQuote(page, ref, cancel, Code.OK, 600, "R8_WORLD_CANCEL_FLAT_OTHER_PRICE");
+            scene.assertQuote(page, ref, cancel, Code.OK, 100, "R8_WORLD_CANCEL_FLAT_OTHER_PRICE");
             scene.assertQuote(page, new TargetRef(TargetKind.WORLD, page.world().effects().size()),
                     cancel, Code.TARGET_LOST, -1, "R8_WORLD_UNISSUED_ROW");
             scene.arm(page, ref, cancel);
-            var pending = scene.last(OverwriteArmedPayload.class);
-            helper.assertTrue(pending.assignments().size() == 1
-                            && pending.assignments().getFirst().target().target().equals(ref) && pending.total() == 600,
-                    "R8_WORLD_PENDING_TARGET");
-            scene.start(ref, 600);
-            scene.release(39);
-            scene.assertEnd(ref, ResultCode.CANCELLED);
-            helper.assertTrue(calls.get() == 0 && TwohSoulEnergy.get(scene.author) == SOULS,
-                    "R8_WORLD_EARLY_RELEASE_NO_PAYMENT");
-            scene.start(ref, 600);
-            scene.release(40);
             scene.assertEnd(ref, ResultCode.SUCCESS);
-            helper.assertTrue(calls.get() == 1 && scene.effects.isEmpty() && TwohSoulEnergy.get(scene.author) == SOULS - 600,
-                    "R8_WORLD_EXACTLY_ONE_PAYMENT");
+            helper.assertTrue(calls.get() == 1 && scene.effects.isEmpty() && TwohSoulEnergy.get(scene.author) == SOULS - 100,
+                    "R8_WORLD_IMMEDIATE_CANCELLATION_AND_ONE_PAYMENT");
         }
         helper.succeed();
     }
@@ -163,38 +153,33 @@ public final class TwohWorldEffectRuntimeGameTests {
                     (by, value) -> { actual.set(value); return allows.get(); }));
             var page = scene.open();
             var ref = ref(page.world(), "time");
-            scene.assertQuote(page, ref, operation("world_effect_cancel", 0), Code.OK, 1_200,
+            scene.assertQuote(page, ref, operation("world_effect_cancel", 0), Code.OK, 200,
                     "R8_WORLD_CANCEL_FLAT_TIME_PRICE");
             scene.assertQuote(page, ref, operation("world_effect_alter", 6), Code.NO_PERMISSION, -1,
                     "R8_WORLD_ALTER_NATIVE_BOUNDS");
             var alteration = operation("world_effect_alter", 2.5);
-            scene.assertQuote(page, ref, alteration, Code.OK, 600, "R8_WORLD_ALTER_FLAT_TIME_PRICE");
+            scene.assertQuote(page, ref, alteration, Code.OK, 100, "R8_WORLD_ALTER_FLAT_TIME_PRICE");
             scene.arm(page, ref, alteration);
-            scene.start(ref, 600);
-            scene.release(40);
             scene.assertEnd(ref, ResultCode.REFUSED);
             helper.assertTrue(actual.get() == 2.5 && TwohSoulEnergy.get(scene.author) == SOULS,
                     "R8_WORLD_PROVIDER_REFUSAL_REFUNDED");
             allows.set(true);
-            scene.start(ref, 600);
-            scene.release(40);
+            scene.arm(page, ref, alteration);
             scene.assertEnd(ref, ResultCode.SUCCESS);
-            helper.assertTrue(actual.get() == 2.5 && TwohSoulEnergy.get(scene.author) == SOULS - 600,
+            helper.assertTrue(actual.get() == 2.5 && TwohSoulEnergy.get(scene.author) == SOULS - 100,
                     "R8_WORLD_ALTER_APPLIED_REQUESTED_VALUE");
         }
         helper.succeed();
     }
 
     @GameTest(template = "empty", batch = BATCH)
-    public static void worldEffectAReleasedChargeKeepsItsOriginalOccurrence(GameTestHelper helper) {
+    public static void worldEffectWriteRejectsAReusedRowForAnotherOccurrence(GameTestHelper helper) {
         try (var scene = new Scene(helper)) {
             var replacementCalls = new AtomicInteger();
             scene.effects = List.of(effect("first", scene.other, WorldEffects.Type.WEATHER, by -> true, null));
             var page = scene.open();
             var ref = ref(page.world(), "first");
             var cancel = operation("world_effect_cancel", 0);
-            scene.arm(page, ref, cancel);
-            scene.start(ref, 600);
 
             scene.effects = List.of(effect("second", scene.other, WorldEffects.Type.WEATHER,
                     by -> { replacementCalls.incrementAndGet(); return true; }, null));
@@ -202,11 +187,10 @@ public final class TwohWorldEffectRuntimeGameTests {
                     TwohOverwriteRuntime.state(scene.author));
             helper.assertTrue(ref(update.world(), "second").equals(ref), "R8_WORLD_FIXTURE_REUSED_INDEX");
             scene.assertQuote(page, ref, cancel, Code.TARGET_LOST, -1, "R8_WORLD_STALE_ROW_CANNOT_RETARGET");
-            scene.release(40);
-            scene.assertEnd(ref, ResultCode.TARGET_LOST);
-            helper.assertTrue(replacementCalls.get() == 0 && TwohSoulEnergy.get(scene.author) == SOULS
-                            && TwohOverwriteRuntime.state(scene.author).assignments.isEmpty(),
-                    "R8_WORLD_LOST_LOCK_NO_DEBIT_OR_PENDING");
+            scene.arm(page, ref, cancel);
+            helper.assertTrue(scene.last(OverwriteArmedPayload.class).skipped().contains(new ArmSkip(ref, Code.TARGET_LOST))
+                            && replacementCalls.get() == 0 && TwohSoulEnergy.get(scene.author) == SOULS,
+                    "R8_WORLD_LOST_LOCK_NO_RETARGET_OR_DEBIT");
         }
         helper.succeed();
     }
@@ -307,28 +291,9 @@ public final class TwohWorldEffectRuntimeGameTests {
             TwohOverwriteRuntime.arm(author, new OverwriteClientPayloads.Arm(page.nonce(), ref, operation, -1));
         }
 
-        void start(TargetRef ref, long cost) {
-            helper.assertTrue(runtime.startCharge(author), "R8_WORLD_CAN_START_CHARGE");
-            var charge = last(OverwriteChargeV2Payload.class);
-            helper.assertTrue(charge.phase() == ChargePhase.START && charge.cost() == cost && charge.requiredTicks() == 40
-                            && charge.entries().size() == 1 && charge.entries().getFirst().target().target().equals(ref),
-                    "R8_WORLD_FIXED_40_TICKS: " + charge);
-        }
-
-        void release(int ticks) {
-            var clock = level.getServer().getWorldData().overworldData();
-            long now = clock.getGameTime();
-            try {
-                clock.setGameTime(now + ticks);
-                runtime.releaseCharge(author, true);
-            } finally {
-                clock.setGameTime(now);
-            }
-        }
-
         void assertEnd(TargetRef ref, ResultCode code) {
             var end = last(OverwriteChargeV2Payload.class);
-            helper.assertTrue(end.phase() == ChargePhase.END && end.results().size() == 1
+            helper.assertTrue(end.phase() == ChargePhase.END && end.requiredTicks() == 0 && end.results().size() == 1
                             && end.results().getFirst().target().target().equals(ref)
                             && end.results().getFirst().code() == code,
                     "R8_WORLD_SHARED_END_RESULT: " + end);

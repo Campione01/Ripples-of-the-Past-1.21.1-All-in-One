@@ -57,7 +57,7 @@ public final class TwohOverwriteRewindGameTests {
         helper.runAfterDelay(1, () -> {
             helper.assertTrue(scene.history.state() == HistorySession.State.OPEN
                             && scene.level.getGameTime() > scene.history.markGameTime(),
-                    "A48 fixture must take the history mark before charging");
+                    "A48 fixture must take the history mark before writing");
             helper.assertTrue(OverwriteMarks.contact(player, scene.overwritten), "A48 fixture could not mark the cow");
             var runtime = new TwohOverwriteRuntime();
             var data = TwohOverwriteRuntime.state(player);
@@ -69,16 +69,10 @@ public final class TwohOverwriteRewindGameTests {
             var order = new TwohOverwriteOrder(TheWorldOverHeavenAddon.id("heal"), TargetMode.CROSSHAIR,
                     HEALED_HEALTH - MARK_HEALTH, "", "normal", false, null);
             TwohOverwriteRuntime.arm(player, new OverwriteClientPayloads.Arm(page.nonce(), row, order.wire(-1), -1));
-            helper.assertTrue(data.assignments.size() == 1 && runtime.startCharge(player),
-                    "A48 fixture could not charge the armed heal");
-
-            helper.runAfterDelay(55, () -> {
-                runtime.releaseCharge(player, true);
-                helper.assertTrue(scene.overwritten.getHealth() == HEALED_HEALTH && TwohSoulEnergy.get(player) < 100
-                                && data.assignments.isEmpty(), "A48 fixture did not complete a paid overwrite");
-                scene.control.setHealth(HEALED_HEALTH);
-                rewind(helper, scene);
-            });
+            helper.assertTrue(scene.overwritten.getHealth() == HEALED_HEALTH && TwohSoulEnergy.get(player) < 100,
+                    "A48 fixture did not complete an immediate paid overwrite");
+            scene.control.setHealth(HEALED_HEALTH);
+            rewind(helper, scene);
         });
     }
 

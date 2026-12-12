@@ -291,5 +291,8 @@
     "rotp_kingcrimson.configuration.timeSkipDuration.tooltip":  "На сколько тиков одно Вырезание Времени продвигает мир вперёд (большие значения вызывают подтормаживания).",
     "rotp_kingcrimson.configuration.timeSkipDuration.hover":  "",
     "rotp_kingcrimson.configuration.timeSkipCooldown":  "Перезарядка",
-    "rotp_kingcrimson.configuration.timeSkipCooldown.tooltip":  "Перезарядка Вырезания Времени в тиках."
+    "rotp_kingcrimson.configuration.timeSkipCooldown.tooltip":  "Перезарядка Вырезания Времени в тиках.",
+    "rotp_kingcrimson.message.stand_arrow_not_throwable":  "Стрелу из метеорита бросить нельзя",
+    "rotp_kingcrimson.configuration.King Crimson Epitaph Config.advanced":  "Дополнительно",
+    "rotp_kingcrimson.configuration.King Crimson Epitaph Config.advanced.tooltip":  "Тонкая настройка и отладка; обычно менять не нужно."
 }

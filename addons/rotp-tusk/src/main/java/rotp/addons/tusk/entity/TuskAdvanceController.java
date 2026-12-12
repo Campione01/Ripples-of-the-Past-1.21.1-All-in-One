@@ -54,6 +54,9 @@ final class TuskAdvanceController {
         stand.stopRetraction();
         stand.summonLockTicks = 0;
         stand.setAdvanceGolden(TuskGoldenSpin.active(user));
+        if (stand.isAdvanceGolden()) {
+            TuskGoldenSpin.spend(user, 0.5F);
+        }
         stand.setNailPhase(APPROACH);
         anchor = user.position().add(user.getLookAngle().scale(1.1)).add(0.0, 0.25, 0.0);
         stand.setPos(anchor);

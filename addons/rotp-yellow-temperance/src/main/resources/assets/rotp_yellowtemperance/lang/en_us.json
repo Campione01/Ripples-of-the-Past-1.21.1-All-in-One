@@ -94,5 +94,6 @@
   "rotp_yellowtemperance.configuration.standBlacklist.tooltip": "Stand ids Stand disguise never offers.",
   "rotp_yellowtemperance.configuration.standBlacklist.hover": "For example jojo_ripples:the_world, rotp_kingcrimson:kingcrimson.",
   "rotp_yellowtemperance.configuration.standTransitionTicks": "Stand Transition Ticks",
-  "rotp_yellowtemperance.configuration.standTransitionTicks.tooltip": "Ticks for the disguise model to grow to full size."
+  "rotp_yellowtemperance.configuration.standTransitionTicks.tooltip": "Ticks for the disguise model to grow to full size.",
+  "rotp_yellowtemperance.disguise.search.tip": "Name or mod:<mod>"
 }

@@ -61,6 +61,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.slf4j.Logger;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.TwohConfig;
+import rotp.addons.twoh.TwohMockPlayer;
 import rotp.addons.twoh.TwohOvertimePreferences;
 import rotp.addons.twoh.net.TouchMarksV2Payload;
 import rotp.addons.twoh.overwrite.revive.ReviveRecords;
@@ -313,17 +314,22 @@ public final class OverwriteMarksGameTests {
             BlockPos block = helper.absolutePos(new BlockPos(2, 2, 1));
             var previousBlock = scene.level.getBlockState(block);
             try {
+                // owner decisions 5 and 6: the touch is a fist strike that swings at whatever it meets (a block takes a
+                // selected quick-write), but only a living target is marked
                 scene.level.setBlockAndUpdate(block, Blocks.STONE.defaultBlockState());
                 aim(author, stand, block.getCenter(), new ActionTarget(block, Direction.SOUTH));
-                helper.assertTrue(!pressTouch(author) && OverwriteMarks.marks(author).isEmpty(),
-                        "Using the touch action on a block started a contact");
+                helper.assertTrue(pressTouch(author), "The touch did not swing at a block");
+                swingOut(stand);
+                helper.assertTrue(OverwriteMarks.marks(author).isEmpty(), "Using the touch action on a block left a mark");
                 aim(author, stand, author.getEyePosition().add(6, 0, 0), ActionTarget.EMPTY);
-                helper.assertTrue(!pressTouch(author) && OverwriteMarks.marks(author).isEmpty(),
-                        "Using the touch action on empty space started a contact");
+                helper.assertTrue(pressTouch(author), "The touch did not swing at empty space");
+                swingOut(stand);
+                helper.assertTrue(OverwriteMarks.marks(author).isEmpty(), "Using the touch action on empty space left a mark");
             } finally {
                 scene.level.setBlockAndUpdate(block, previousBlock);
             }
 
+            stand.setPos(author.position().add(0, 0, 0.5));
             aim(author, stand, target.getBoundingBox().getCenter(), new ActionTarget(target));
             float health = target.getHealth();
             Vec3 movement = target.getDeltaMovement();
@@ -343,6 +349,15 @@ public final class OverwriteMarksGameTests {
         stand.lookAt(Anchor.EYES, point);
         LivingComponentAction.getComponent(author).entityAim.setTarget(target);
         LivingComponentAction.getComponent(stand).entityAim.setTarget(target);
+    }
+
+    /** Runs the touch's swing to its end and frees the Stand's action slot, so the next press is not buffered. */
+    private static void swingOut(StandEntity stand) {
+        EntityActionInstance swing = stand.getCurStandAction();
+        for (int tick = 0; swing != null && !swing.isOver() && tick < 40; tick++) {
+            swing._tickAction();
+        }
+        LivingComponentAction.getComponent(stand, PowerClass.STAND).setAction(null, SyncType.NO_SYNC);
     }
 
     private static boolean pressTouch(ServerPlayer author) {
@@ -612,31 +627,24 @@ public final class OverwriteMarksGameTests {
     }
 
     @GameTest(template = "empty")
-    public static void o64MarkToggleSpriteFollowsOwnerPreference(GameTestHelper helper) {
+    public static void o64MarksSwitchIsAPreferenceNotASkill(GameTestHelper helper) {
+        // owner decision 10: the marks switch left the skill bar for the quick-write preferences
         try (var scene = new Scene(helper)) {
             ServerPlayer author = scene.player();
             var power = PowerClass.STAND.attachGet(author);
             power.setStandInstance(Optional.of(new StandInstance(TheWorldOverHeavenAddon.TWOH.get())));
-            var toggle = power.getAbility("mark_toggle");
-            helper.assertTrue(toggle != null, "The mark toggle is missing from the TWOH moveset");
-            helper.assertTrue("mark_toggle".equals(toggle.getSpriteName(power)), "Marks should start with the on sprite");
+            helper.assertTrue(power.getAbility("mark_toggle") == null, "The marks switch is still a TWOH skill");
+            helper.assertTrue(TwohOvertimePreferences.get(author).marksEnabled(), "Marks should start switched on");
 
-            helper.assertTrue(pressClick(author, toggle) && !TwohOvertimePreferences.get(author).marksEnabled(),
-                    "The mark toggle did not disable marks");
-            helper.assertTrue("mark_toggle_off".equals(toggle.getSpriteName(power)),
-                    "Disabled marks did not select the off sprite");
-
-            var otherPower = PowerClass.STAND.attachGet(scene.player());
-            otherPower.setStandInstance(Optional.of(new StandInstance(TheWorldOverHeavenAddon.TWOH.get())));
-            helper.assertTrue("mark_toggle".equals(toggle.getSpriteName(otherPower)),
-                    "Disabling one player's marks changed the other player's sprite");
-            helper.assertTrue("mark_toggle".equals(toggle.getSpriteName(null))
-                            && "mark_toggle".equals(toggle.getSpriteName(PowerClass.STAND.attachGet(scene.mob()))),
-                    "The mark toggle should use the on sprite without a server player");
-
-            helper.assertTrue(pressClick(author, toggle) && TwohOvertimePreferences.get(author).marksEnabled(),
-                    "The mark toggle did not re-enable marks");
-            helper.assertTrue("mark_toggle".equals(toggle.getSpriteName(power)), "Re-enabled marks did not restore the on sprite");
+            ServerPlayer other = scene.player();
+            PowerClass.STAND.attachGet(other).setStandInstance(
+                    Optional.of(new StandInstance(TheWorldOverHeavenAddon.TWOH.get())));
+            TwohOvertimePreferences.setMarksEnabled(author, false);
+            helper.assertTrue(!TwohOvertimePreferences.get(author).marksEnabled(), "The preference did not switch marks off");
+            helper.assertTrue(TwohOvertimePreferences.get(other).marksEnabled(),
+                    "Switching one player's marks off changed another player's");
+            TwohOvertimePreferences.setMarksEnabled(author, true);
+            helper.assertTrue(TwohOvertimePreferences.get(author).marksEnabled(), "The preference did not switch marks on again");
         }
         helper.succeed();
     }
@@ -796,7 +804,9 @@ public final class OverwriteMarksGameTests {
         }
 
         private ServerPlayer player() {
-            return add(FakePlayerFactory.get(level, new GameProfile(UUID.randomUUID(), "TwohMarkTest")));
+            var player = FakePlayerFactory.get(level, new GameProfile(UUID.randomUUID(), "TwohMarkTest"));
+            TwohMockPlayer.connect(helper, player);
+            return add(player);
         }
 
         private LivingEntity mob() {

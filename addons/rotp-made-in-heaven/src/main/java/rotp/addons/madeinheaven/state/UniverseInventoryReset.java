@@ -7,10 +7,13 @@ import java.util.UUID;
 
 import com.mojang.logging.LogUtils;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.fml.ModList;
@@ -31,6 +34,7 @@ final class UniverseInventoryReset {
             return;
         }
         MinecraftServer server = owner.getServer();
+        server.getPlayerList().broadcastSystemMessage(Component.translatable("rotp_mih.inventory_reset.notice"), false);
         ServerLevel overworld = server.overworld();
         long rewindPoint = overworld.getGameTime();
         // Merged crossings leave the legacy rewind epoch alone and count this reset at the end of WHITE.
@@ -83,6 +87,9 @@ final class UniverseInventoryReset {
     }
 
     private static void clearOnce(ServerPlayer player, int generation) {
+        if (player.isCreative() || player.isSpectator()) {
+            return;
+        }
         CompoundTag persistent = player.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
         if (persistent.getInt(APPLIED_GENERATION) >= generation) {
             return;
@@ -90,24 +97,37 @@ final class UniverseInventoryReset {
         // Saved with the inventory. A stale world record must not erase items obtained after this reset.
         persistent.putInt(APPLIED_GENERATION, generation);
         player.getPersistentData().put(Player.PERSISTED_NBT_TAG, persistent);
-        player.getInventory().clearContent();
-        player.getInventory().setChanged();
+        Inventory inventory = player.getInventory();
+        for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+            if (!inventory.getItem(slot).is(MadeInHeavenAddon.STAND_PROOF)) {
+                inventory.setItem(slot, ItemStack.EMPTY);
+            }
+        }
+        inventory.setChanged();
 
         InventoryMenu inventoryMenu = player.inventoryMenu;
         for (int slot = InventoryMenu.CRAFT_SLOT_START; slot < InventoryMenu.CRAFT_SLOT_END; slot++) {
-            inventoryMenu.getSlot(slot).set(ItemStack.EMPTY);
+            var input = inventoryMenu.getSlot(slot);
+            if (!input.getItem().is(MadeInHeavenAddon.STAND_PROOF)) {
+                input.set(ItemStack.EMPTY);
+            }
         }
         inventoryMenu.getSlot(InventoryMenu.RESULT_SLOT).set(ItemStack.EMPTY);
-        inventoryMenu.setCarried(ItemStack.EMPTY);
+        clearCarried(inventoryMenu);
         if (player.containerMenu != inventoryMenu) {
-            player.containerMenu.setCarried(ItemStack.EMPTY);
-            player.containerMenu.broadcastChanges();
+            clearCarried(player.containerMenu);
         }
-        inventoryMenu.broadcastChanges();
 
         if (ModList.get().isLoaded("curios")) {
             CuriosInventoryReset.clear(player);
         }
+    }
+
+    private static void clearCarried(AbstractContainerMenu menu) {
+        if (!menu.getCarried().is(MadeInHeavenAddon.STAND_PROOF)) {
+            menu.setCarried(ItemStack.EMPTY);
+        }
+        menu.broadcastChanges();
     }
 
     private static void logFailure(UUID player, int generation, Throwable error) {

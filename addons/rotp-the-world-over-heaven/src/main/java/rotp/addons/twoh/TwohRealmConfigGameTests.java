@@ -63,7 +63,7 @@ public final class TwohRealmConfigGameTests {
             settings.check("realmSeconds", 45, 57, TwohRealm.Settings::seconds);
             settings.check("realmCastSouls", 100, 37, TwohRealm.Settings::castSouls);
             settings.check("realmOvertimeBase", 1, 7, TwohRealm.Settings::overtimeBase);
-            settings.check("realmOvertimeDoublingSeconds", 10, 3, TwohRealm.Settings::overtimeDoublingSeconds);
+            settings.check("realmOvertimeDoublingSeconds", 5, 3, TwohRealm.Settings::overtimeDoublingSeconds);
             settings.check("realmOvertimeMaxSeconds", 300, 19, TwohRealm.Settings::overtimeMaxSeconds);
             settings.check("realmHomeField", true, false, TwohRealm.Settings::homeField);
             settings.check("realmSoulRegenFactor", 3.0, 5.5, TwohRealm.Settings::soulRegenFactor);
@@ -144,12 +144,13 @@ public final class TwohRealmConfigGameTests {
                 var order = new TwohOverwriteOrder(operation, TargetMode.CROSSHAIR, 1, "", "minecraft:blindness", false, null);
                 var originalQuote = TwohOverwriteRuntime.check(caster, binding, order);
                 helper.assertValueEqual(originalQuote.code(), Code.OK, "C4_DEFAULT_OVERWRITE_QUOTE_AVAILABLE");
-                helper.assertValueEqual(originalQuote.cost(), 48L, "C4_DEFAULT_OVERWRITE_PRICE");
+                // blindness 20 (decision 2) x player 4 x realm 0.1
+                helper.assertValueEqual(originalQuote.cost(), 8L, "C4_DEFAULT_OVERWRITE_PRICE");
 
                 settings.set("realmSoulCostFactor", 0.5);
                 var updatedQuote = TwohOverwriteRuntime.check(caster, binding, order);
                 helper.assertValueEqual(updatedQuote.code(), Code.OK, "C4_UPDATED_OVERWRITE_QUOTE_AVAILABLE");
-                helper.assertValueEqual(updatedQuote.cost(), 240L, "C4_UPDATED_OVERWRITE_PRICE");
+                helper.assertValueEqual(updatedQuote.cost(), 40L, "C4_UPDATED_OVERWRITE_PRICE");
                 assertTimeStopPayment(helper, caster, power);
             } finally {
                 try {

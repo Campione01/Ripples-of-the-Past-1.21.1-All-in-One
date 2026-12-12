@@ -37,8 +37,12 @@ public final class OwState {
     @Nullable
     private static Armed armed;
     @Nullable
+    private static WorldPick worldPick;
+    @Nullable
     private static Charge charge;
     private static final Deque<ResultFlash> RESULTS = new ArrayDeque<>();
+    @Nullable
+    private static WriteReceipts.Receipt receipt;
     private static final List<Overtime> OVERTIME = new ArrayList<>();
     private static final List<StateOnMe> STATES_ON_ME = new ArrayList<>();
     private static long processPerSecond;
@@ -169,6 +173,16 @@ public final class OwState {
         armed = newArmed;
     }
 
+    /** The world write a hold of X casts now, for the HUD; null when none is chosen. */
+    @Nullable
+    public static WorldPick worldPick() {
+        return worldPick;
+    }
+
+    public static void acceptWorldPick(@Nullable WorldPick pick) {
+        worldPick = pick;
+    }
+
     @Nullable
     public static Charge charge() {
         return charge;
@@ -187,20 +201,32 @@ public final class OwState {
         OwFeedback.announce(results);
     }
 
-    /** An END with no START before it is dropped quietly (brief 11). */
-    public static void chargeEnded(List<Result> results) {
-        if (charge == null) {
+    /**
+     * A write's answer: a write is real at once and its END comes with no START; a charged END whose charge is already
+     * gone is dropped quietly (brief 11, {@link WriteReceipts#shown}).
+     */
+    public static void chargeEnded(List<WriteReceipts.Line> lines, boolean batch, int requiredTicks) {
+        if (!WriteReceipts.shown(charge != null, requiredTicks)) {
             return;
         }
         charge = null;
         long at = now();
-        for (Result r : results) {
-            RESULTS.add(new ResultFlash(r, at));
+        List<Result> results = new ArrayList<>();
+        for (WriteReceipts.Line line : lines) {
+            results.add(line.result());
+            RESULTS.add(new ResultFlash(line.result(), at));
         }
         while (RESULTS.size() > 8) {
             RESULTS.poll();
         }
+        receipt = new WriteReceipts.Receipt(lines, batch, at, receipt != null ? receipt.seq() + 1 : 1);
         OwFeedback.announce(results);
+    }
+
+    /** The last answer to a write, for the page to tell on its row or its batch. */
+    @Nullable
+    public static WriteReceipts.Receipt receipt() {
+        return receipt;
     }
 
     /** The flashes still showing, oldest first. */
@@ -248,6 +274,7 @@ public final class OwState {
         if (disabled) {
             TruthPageScreen.closeIfOpen();
             armed = null;
+            worldPick = null;
             charge = null;
         }
     }
@@ -270,8 +297,10 @@ public final class OwState {
         excludedEntityKinds = Set.of();
         page = null;
         armed = null;
+        worldPick = null;
         charge = null;
         RESULTS.clear();
+        receipt = null;
         OVERTIME.clear();
         STATES_ON_ME.clear();
         processPerSecond = 0;
@@ -288,8 +317,10 @@ public final class OwState {
     public static void changedDimension() {
         page = null;
         armed = null;
+        worldPick = null;
         charge = null;
         RESULTS.clear();
+        receipt = null;
         selectedMarkEntity = -1;
         TruthPageScreen.closeIfOpen();
     }

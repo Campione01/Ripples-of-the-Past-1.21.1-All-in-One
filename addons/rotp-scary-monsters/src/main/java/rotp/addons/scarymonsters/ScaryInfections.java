@@ -37,6 +37,7 @@ import rotp.addons.scarymonsters.kind.DinosaurRelations;
 import rotp.addons.scarymonsters.kind.DinosaurSources;
 import rotp.addons.scarymonsters.state.ScaryInfectionData;
 import rotp.addons.scarymonsters.state.ScaryInfectionData.Infection;
+import rotp.core.api.stand.StandEffectResistanceEvent;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.powersystem.standpower.StandPower;
 
@@ -115,7 +116,7 @@ public final class ScaryInfections {
         if (!target.isAlive() && !(target instanceof ServerPlayer && target.isDeadOrDying() && !target.isRemoved())) return;
         int duration = duration(target);
         ScaryInfectionData.get(level).infect(target.getUUID(), owner.getUUID(), duration);
-        if (target.isAlive()) showCountdown(target, duration);
+        if (target.isAlive()) showCountdown(target, duration, StandEffectResistanceEvent.multiplier(target));
     }
 
     /**
@@ -150,7 +151,7 @@ public final class ScaryInfections {
         if (dinosaur.getRandom().nextDouble() * 100.0D >= biteChance(dinosaur.getKind(), dinosaur.getDinosaurType())) return;
         int duration = duration(target);
         data.infect(target.getUUID(), owner, duration);
-        showCountdown(target, duration);
+        showCountdown(target, duration, StandEffectResistanceEvent.multiplier(target));
     }
 
     /** A dinosaur's bite chance in percent: its kind's own, else by its size plus its rarity's bonus; under the cap. */
@@ -284,30 +285,33 @@ public final class ScaryInfections {
             cancelTarget(target);
             return;
         }
-        int elapsed = infection.elapsed() + 1;
+        double rate = StandEffectResistanceEvent.multiplier(target);
+        double elapsed = infection.elapsed() + rate;
         int duration = target instanceof ServerPlayer && infection.duration() > 0
                 ? infection.duration() : duration(target);
-        int remaining = duration - elapsed;
+        double remaining = duration - elapsed;
         if (remaining <= 0) {
             cancelTarget(target);
             ScaryMonstersService.convert(infection.owner(), target);
         }
         else {
             data.updateElapsed(target.getUUID(), infection.owner(), elapsed, duration);
-            showCountdown(target, remaining);
+            showCountdown(target, remaining, rate);
         }
     }
 
-    private static void showCountdown(LivingEntity target, int remaining) {
+    private static void showCountdown(LivingEntity target, double remaining, double rate) {
+        int ticks = (int) Math.ceil(remaining / rate);
         var effect = ScaryMonstersAddon.DINOSAUR_INFECTION;
         MobEffectInstance current = target.getEffect(effect);
-        if (current == null || current.getDuration() != remaining) {
-            target.forceAddEffect(new MobEffectInstance(effect, remaining, 0, false, true,
+        if (current == null || current.getDuration() != ticks) {
+            target.forceAddEffect(new MobEffectInstance(effect, ticks, 0, false, true,
                     target instanceof ServerPlayer), null);
         }
     }
 
-    static void cancelTarget(LivingEntity target) {
+    /** Clears a pending dinosaur infection on the server, including its countdown effect. */
+    public static void cancelTarget(LivingEntity target) {
         if (target.level() instanceof ServerLevel level) {
             ScaryInfectionData.get(level).remove(target.getUUID());
             target.removeEffect(ScaryMonstersAddon.DINOSAUR_INFECTION);

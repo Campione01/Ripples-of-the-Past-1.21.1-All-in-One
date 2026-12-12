@@ -15,8 +15,8 @@
   "action.rotp_the_fool.sand_prison": "Sand Prison",
   "action.rotp_the_fool.sand_spike": "Sand Spike",
   "action.rotp_the_fool.sand_spike_field": "Sand Spike Field",
-  "action.rotp_the_fool.sand_clone_animal": "Sand Clone (any entity) (decoy)",
-  "action.rotp_the_fool.sand_clone_animal_attack": "Sand Clone (any entity) (attack)",
+  "action.rotp_the_fool.sand_clone_animal": "Creature Sand Clone (decoy)",
+  "action.rotp_the_fool.sand_clone_animal_attack": "Creature Sand Clone (attack)",
   "action.rotp_the_fool.sand_clone_player": "Player Sand Clone (decoy)",
   "action.rotp_the_fool.sand_clone_player_attack": "Player Sand Clone (attack)",
   "action.rotp_the_fool.sand_glide": "Sand Gliding",
@@ -33,8 +33,8 @@
   "rotp_the_fool.ability.sand_prison": "Sand Prison",
   "rotp_the_fool.ability.sand_spike": "Sand Spike",
   "rotp_the_fool.ability.sand_spike_field": "Sand Spike Field",
-  "rotp_the_fool.ability.sand_clone_animal": "Sand Clone (any entity) (decoy)",
-  "rotp_the_fool.ability.sand_clone_animal_attack": "Sand Clone (any entity) (attack)",
+  "rotp_the_fool.ability.sand_clone_animal": "Creature Sand Clone (decoy)",
+  "rotp_the_fool.ability.sand_clone_animal_attack": "Creature Sand Clone (attack)",
   "rotp_the_fool.ability.sand_clone_player": "Player Sand Clone (decoy)",
   "rotp_the_fool.ability.sand_clone_player_attack": "Player Sand Clone (attack)",
   "rotp_the_fool.ability.sand_glide": "Sand Gliding",
@@ -45,7 +45,7 @@
   "rotp_the_fool.message.clone_bad_target": "Target a living entity (not a Stand or a sand clone)",
   "rotp_the_fool.message.glide_needs_air": "You must be in the air to glide",
   "rotp_the_fool.hud.sand": "Sand: %s / %s",
-  "rotp_the_fool.hud.sources": "Inventory: %s blocks, nearby: %s blocks",
+  "rotp_the_fool.hud.sources": "Held %s, nearby %s",
   "rotp_the_fool.hud.gliding": "Sand Gliding",
   "rotp_the_fool.hud.armor": "Sand Armor: %ss",
   "rotp_the_fool.configuration.sand": "Sand",
@@ -164,5 +164,6 @@
   "rotp_the_fool.configuration.glideSpeed.tooltip": "Horizontal gliding speed, in blocks per tick.",
   "rotp_the_fool.configuration.glideSpeedImproved": "Improved glide speed",
   "rotp_the_fool.configuration.glideSpeedImproved.tooltip": "Horizontal speed of the improved glide.",
-  "rotp_the_fool.configuration.glideSpeedImproved.hover": "Blocks per tick."
+  "rotp_the_fool.configuration.glideSpeedImproved.hover": "Blocks per tick.",
+  "rotp_the_fool.message.not_enough_sand_for": "Not enough sand (needs %s)"
 }

@@ -10,6 +10,7 @@ import org.slf4j.Logger;
 import rotp.addons.madeinheaven.network.CriticalPointPayload;
 import rotp.addons.madeinheaven.network.CriticalPointPayload.Phase;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
@@ -66,6 +67,9 @@ public final class CriticalPointService {
             syncAll(server, data);
         }
         if (elapsed >= END_TICK) {
+            ServerLevel overworld = server.overworld();
+            overworld.setDayTime(0L);
+            overworld.setWeatherParameters(ServerLevel.RAIN_DELAY.sample(overworld.getRandom()), 0, false, false);
             data.queueCriticalArrivals();
             for (ServerPlayer player : online) {
                 arrive(player, data);
@@ -84,10 +88,21 @@ public final class CriticalPointService {
         }
     }
 
-    public static boolean protects(ServerPlayer player) {
+    private static boolean isOnlinePlayer(ServerPlayer player) {
         MinecraftServer server = player.serverLevel().getServer();
-        return server.getPlayerList().getPlayer(player.getUUID()) == player
-                && UniverseSavedData.get(server).criticalInProgress();
+        return server.getPlayerList().getPlayer(player.getUUID()) == player;
+    }
+
+    public static boolean protects(ServerPlayer player) {
+        return isOnlinePlayer(player) && UniverseSavedData.get(player.serverLevel().getServer()).criticalInProgress();
+    }
+
+    public static boolean protectsDuringWhite(ServerPlayer player) {
+        if (!isOnlinePlayer(player)) {
+            return false;
+        }
+        UniverseSavedData data = UniverseSavedData.get(player.serverLevel().getServer());
+        return data.criticalInProgress() && data.criticalElapsed >= COSMIC_TICKS;
     }
 
     public static boolean shieldsFromEnvironment(ServerPlayer player, DamageSource source) {

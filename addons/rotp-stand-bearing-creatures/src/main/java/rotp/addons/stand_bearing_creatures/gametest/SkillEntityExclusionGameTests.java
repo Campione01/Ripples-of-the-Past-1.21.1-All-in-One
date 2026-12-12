@@ -31,6 +31,7 @@ public final class SkillEntityExclusionGameTests {
     public static void emptyLootLifeformsSkipRandomPowerAssignment(GameTestHelper helper) {
         Mob canonical = EntityType.PUFFERFISH.create(helper.getLevel());
         Mob legacy = EntityType.PUFFERFISH.create(helper.getLevel());
+        Mob stamped = EntityType.PUFFERFISH.create(helper.getLevel());
         Mob ordinary = EntityType.PUFFERFISH.create(helper.getLevel());
         int chance = MobPowerConfig.PERCENTAGE_CHANCE_TO_GETTING_A_STAND_FOR_MOB.get();
         boolean requireAdvancement =
@@ -40,7 +41,7 @@ public final class SkillEntityExclusionGameTests {
         List<? extends String> entityList = MobPowerConfig.ENTITY_LIST.get();
         List<? extends String> blockedStands = MobPowerConfig.BLOCKED_STANDS_FOR_MOBS.get();
         try {
-            helper.assertTrue(canonical != null && legacy != null && ordinary != null,
+            helper.assertTrue(canonical != null && legacy != null && stamped != null && ordinary != null,
                     "Missing pufferfish join fixtures");
             MobPowerConfig.PERCENTAGE_CHANCE_TO_GETTING_A_STAND_FOR_MOB.set(100);
             MobPowerConfig.REQUIRE_STAND_ADVANCEMENT_TO_SPAWN_MOBS_WITH_POWERS.set(false);
@@ -52,6 +53,7 @@ public final class SkillEntityExclusionGameTests {
             // Created lifeforms load an explicit loot override before their production join.
             loadEmptyLoot(canonical, BuiltInLootTables.EMPTY.location().toString());
             loadEmptyLoot(legacy, "empty");
+            stamped.getPersistentData().putLong("jojo_ripples:ge_lifeform_born", helper.getLevel().getGameTime());
             helper.assertTrue(canonical.getLootTable().equals(BuiltInLootTables.EMPTY)
                             && legacy.getLootTable().equals(BuiltInLootTables.EMPTY),
                     "Canonical or legacy empty-loot fixture did not load");
@@ -63,12 +65,14 @@ public final class SkillEntityExclusionGameTests {
             canonical.setPos(origin);
             legacy.setPos(origin.add(2, 0, 0));
             ordinary.setPos(origin.add(4, 0, 0));
+            stamped.setPos(origin.add(6, 0, 0));
             helper.assertTrue(helper.getLevel().addFreshEntity(canonical),
                     "Canonical-empty lifeform join failed");
             helper.assertTrue(helper.getLevel().addFreshEntity(legacy),
                     "Legacy-empty lifeform join failed");
             helper.assertTrue(helper.getLevel().addFreshEntity(ordinary),
                     "Ordinary pufferfish join failed");
+            helper.assertTrue(helper.getLevel().addFreshEntity(stamped), "Stamped lifeform join failed");
             helper.assertTrue(!MobPowerUtil.hasStand(canonical)
                             && !MobPowerUtil.hasPlayerPower(canonical)
                             && !canonical.getPersistentData().contains(MobPowerUtil.PROCESSED_TAG),
@@ -80,6 +84,8 @@ public final class SkillEntityExclusionGameTests {
             helper.assertTrue(ordinary.getPersistentData().getBoolean(MobPowerUtil.PROCESSED_TAG)
                             && MobPowerUtil.hasStand(ordinary),
                     "The deterministic ordinary pufferfish control was not processed and granted a Stand");
+            helper.assertFalse(MobPowerUtil.hasStand(stamped),
+                    "The stamped lifeform with its own loot table rolled a natural Stand");
             LogUtils.getLogger().info("R539 empty-loot production joins: canonicalExcluded=true, "
                     + "legacyExcluded=true, ordinaryProcessed=true, ordinaryStand=true");
             helper.succeed();
@@ -87,6 +93,7 @@ public final class SkillEntityExclusionGameTests {
             try {
                 if (canonical != null) canonical.discard();
                 if (legacy != null) legacy.discard();
+                if (stamped != null) stamped.discard();
                 if (ordinary != null) ordinary.discard();
             } finally {
                 MobPowerConfig.PERCENTAGE_CHANCE_TO_GETTING_A_STAND_FOR_MOB.set(chance);

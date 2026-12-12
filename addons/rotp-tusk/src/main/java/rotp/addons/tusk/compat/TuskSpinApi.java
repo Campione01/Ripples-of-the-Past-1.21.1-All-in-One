@@ -1,5 +1,7 @@
 package rotp.addons.tusk.compat;
 
+import java.util.function.BiConsumer;
+
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -9,7 +11,19 @@ import rotp.addons.tusk.entity.NailEntity;
 import rotp.addons.tusk.entity.TuskEntity;
 
 public final class TuskSpinApi {
+    private static BiConsumer<LivingEntity, Float> gallopConsumer;
+
     private TuskSpinApi() {}
+
+    public static void registerGallopConsumer(BiConsumer<LivingEntity, Float> consumer) {
+        gallopConsumer = consumer;
+    }
+
+    static void consumeGallop(LivingEntity user, float fraction) {
+        if (gallopConsumer != null) {
+            gallopConsumer.accept(user, fraction);
+        }
+    }
 
     public static boolean isTuskUser(LivingEntity user) {
         return TuskAddon.isTuskUser(user);

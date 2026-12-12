@@ -15,14 +15,14 @@ import net.minecraft.network.chat.Component;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 public final class HermitTargetSelectionScreen extends Screen {
-    private static final int PAGE_SIZE = 8;
-
     private final List<HermitTargetEntry> entries;
     private final List<Button> entryButtons = new ArrayList<>();
     private EditBox search;
     private Button previous;
     private Button next;
     private int page;
+    private int maxPage;
+    private String searchText = "";
 
     public HermitTargetSelectionScreen(
             OpenHermitTargetPayload payload) {
@@ -39,7 +39,9 @@ public final class HermitTargetSelectionScreen extends Screen {
                 220,
                 20,
                 Component.translatable("gui.search"));
+        search.setValue(searchText);
         search.setResponder(value -> {
+            searchText = value;
             page = 0;
             rebuildEntries();
         });
@@ -68,19 +70,18 @@ public final class HermitTargetSelectionScreen extends Screen {
         entryButtons.forEach(this::removeWidget);
         entryButtons.clear();
         List<HermitTargetEntry> filtered = filtered();
-        int maxPage = Math.max(
-                0,
-                (filtered.size() - 1) / PAGE_SIZE);
+        int rows = HermitTargetPaging.rowsPerPage(height);
+        maxPage = HermitTargetPaging.maxPage(filtered.size(), rows);
         page = Math.min(page, maxPage);
-        int from = page * PAGE_SIZE;
-        int to = Math.min(from + PAGE_SIZE, filtered.size());
+        int from = page * rows;
+        int to = Math.min(from + rows, filtered.size());
         for (int index = from; index < to; index++) {
             HermitTargetEntry entry = filtered.get(index);
-            int y = 62 + (index - from) * 22;
+            int y = HermitTargetPaging.FIRST_ROW_Y + (index - from) * HermitTargetPaging.ROW_STEP;
             Button button = Button.builder(
                             Component.literal(entry.label()),
                             ignored -> select(entry))
-                    .bounds(width / 2 - 150, y, 300, 20)
+                    .bounds(width / 2 - 150, y, 300, HermitTargetPaging.ROW_HEIGHT)
                     .build();
             entryButtons.add(addRenderableWidget(button));
         }
@@ -123,6 +124,36 @@ public final class HermitTargetSelectionScreen extends Screen {
         // after super.render, whose background pass would otherwise blur the title
         graphics.drawCenteredString(
                 font, title, width / 2, 16, 0xFFFFFF);
+        graphics.drawCenteredString(
+                font,
+                Component.translatable("rotp_zhp.target.page", page + 1, maxPage + 1),
+                width / 2,
+                height - 28,
+                0xE0E0E0);
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        int turned = Math.max(0, Math.min(maxPage, page + (scrollY > 0.0D ? -1 : scrollY < 0.0D ? 1 : 0)));
+        if (turned != page) {
+            page = turned;
+            rebuildEntries();
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+    }
+
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        int turned = keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_PAGE_UP ? page - 1
+                : keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_PAGE_DOWN ? page + 1 : page;
+        turned = Math.max(0, Math.min(maxPage, turned));
+        if (turned != page) {
+            page = turned;
+            rebuildEntries();
+            return true;
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
     @Override

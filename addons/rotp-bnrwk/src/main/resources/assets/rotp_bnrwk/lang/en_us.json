@@ -42,5 +42,9 @@
   "rotp_bnrwk.ability.bnrwk_entity_bomb": "Entity Bomb",
   "rotp_bnrwk.ability.bnrwk_entity_bomb.desc": "Plant a clock pin on the mob, player or item you are looking at, up to 3.5 blocks away. Walls block the aim.",
   "rotp_bnrwk.ability.manual_control": "Manual control",
-  "death.attack.bnrwk_bomb.player.item": "%1$s was blown up by %2$s's clock pin using %3$s"
+  "death.attack.bnrwk_bomb.player.item": "%1$s was blown up by %2$s's clock pin using %3$s",
+  "hud.rotp_bnrwk.fuse_hint": "Clock pin on you: empty both hands and hold %s to stop its fuse",
+  "hud.rotp_bnrwk.fuse_held": "Fuse held",
+  "action.rotp_bnrwk.bnrwk_plant_bomb.pin_cap": "Too many active clock pins.",
+  "action.rotp_bnrwk.bnrwk_item_bomb.no_item": "Hold an item that can be armed."
 }

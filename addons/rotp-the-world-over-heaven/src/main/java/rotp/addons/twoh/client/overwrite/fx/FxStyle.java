@@ -37,7 +37,7 @@ public enum FxStyle {
             }
         }
         return switch (group) {
-            case VITAL -> GOLD_LIGHT;
+            case VITAL, CORPSE -> GOLD_LIGHT;
             case ATTRIBUTES -> raise > 0 ? GLYPH_UP : raise < 0 ? GLYPH_DOWN : GLYPH_STILL;
             case WILL -> WILL;
             case POSITION -> POSITION;

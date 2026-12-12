@@ -2,6 +2,7 @@ package rotp.addons.scarymonsters.gametest;
 
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
 
@@ -16,6 +17,7 @@ import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.ItemStack;
@@ -23,7 +25,10 @@ import net.minecraft.world.item.Items;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
+import rotp.addons.scarymonsters.ScaryInfections;
 import rotp.addons.scarymonsters.ScaryMonstersAddon;
+import rotp.addons.scarymonsters.ScaryMonstersConfig;
+import rotp.addons.scarymonsters.ScaryMonstersService;
 import rotp.addons.scarymonsters.command.DinosaurCommand.Row;
 import rotp.addons.scarymonsters.entity.ScaryDinosaurType;
 import rotp.addons.scarymonsters.gametest.ScaryKindGameTests.Fixture;
@@ -40,6 +45,8 @@ import rotp.addons.scarymonsters.network.DinosaurToolActionPayload;
 import rotp.addons.scarymonsters.network.DinosaurToolActionPayload.Action;
 import rotp.addons.scarymonsters.network.DinosaurToolsPayload;
 import rotp.addons.scarymonsters.network.DinosaurToolsRequestPayload;
+import rotp.addons.scarymonsters.network.MakeDinosaurCostsPayload;
+import rotp.addons.scarymonsters.network.ScaryMonstersStatePayload;
 import rotp.addons.scarymonsters.state.DinosaurChoices;
 import rotp.addons.scarymonsters.state.DinosaurToolData;
 import rotp.addons.scarymonsters.tool.DinosaurTools;
@@ -121,6 +128,8 @@ public final class ScaryManagementInputGameTests {
             var before = toolReply(f, packets, 1);
             h.assertTrue(before.used() == 2 && before.rows().size() == 2,
                     "The refused tool action did not return the two unchanged rows");
+            h.assertTrue((TOOL_NOTICE + "not_carried").equals(toolResult(h, before)),
+                    "The tool refusal did not reach the panel with its rows");
 
             toolAction(f, context, carried, Action.REMOVE);
             h.assertTrue(!DinosaurTools.isDinosaurized(sword) && DinosaurTools.used(f.owner) == 1,
@@ -129,23 +138,73 @@ public final class ScaryManagementInputGameTests {
             h.assertTrue(!DinosaurTools.isDinosaurized(pickaxe) && DinosaurTools.used(f.owner) == 0,
                     "The REVOKE payload did not restore the loaned pickaxe and free its slot");
 
-            List<String> notices = packets.stream()
+            boolean actionBarNotice = packets.stream()
                     .filter(ClientboundSystemChatPacket.class::isInstance).map(ClientboundSystemChatPacket.class::cast)
                     .filter(ClientboundSystemChatPacket::overlay).map(packet -> packet.content().getContents())
                     .filter(TranslatableContents.class::isInstance).map(TranslatableContents.class::cast)
-                    .map(TranslatableContents::getKey).filter(key -> key.startsWith(TOOL_NOTICE)).toList();
-            h.assertTrue(notices.equals(List.of(TOOL_NOTICE + "not_carried", TOOL_NOTICE + "removed", TOOL_NOTICE + "revoked")),
-                    "The tool actions did not send the corresponding action-bar notices: " + notices);
+                    .map(TranslatableContents::getKey).anyMatch(key -> key.startsWith(TOOL_NOTICE));
+            h.assertTrue(!actionBarNotice, "The tool result was still sent to the action bar behind the panel");
             h.assertTrue(payloads(packets, DinosaurToolsPayload.class).size() == 1,
                     "The tool actions bypassed the panel's refresh throttle");
+            requestTools(f, context);
             // The embedded connection does not participate in the server's connection tick.
             for (int tick = 1; tick <= 11; tick++) h.runAfterDelay(tick, f.owner::doTick);
             h.runAfterDelay(12, () -> {
                 var after = toolReply(f, packets, 2);
                 h.assertTrue(after.used() == 0 && after.rows().isEmpty(),
                         "The deferred tool reply retained removed or revoked rows");
+                h.assertTrue((TOOL_NOTICE + "revoked").equals(toolResult(h, after)),
+                        "A refresh discarded the pending tool action result");
                 h.succeed();
             });
+        });
+    }
+
+    @GameTest(template = "empty", batch = "scary_tool_panel_request", timeoutTicks = TIMEOUT)
+    public static void throttledToolRefreshStillReturnsOneSnapshot(GameTestHelper helper) {
+        GameTestChunkTickets.aroundOrigin(helper).whenTicking(() -> {}, h -> {
+            Fixture f = new Fixture(h, "ToolRefresh");
+            var packets = observe(f.owner);
+            var context = context(f.owner);
+            requestTools(f, context);
+            requestTools(f, context);
+            requestTools(f, context);
+            toolReply(f, packets, 1);
+
+            for (int tick = 1; tick <= 11; tick++) h.runAfterDelay(tick, f.owner::doTick);
+            h.runAfterDelay(12, () -> {
+                toolReply(f, packets, 2);
+                h.succeed();
+            });
+        });
+    }
+
+    @GameTest(template = "empty", batch = "scary_choose_panel_input", timeoutTicks = TIMEOUT)
+    public static void chooseAbilityOpensWithTheServerSnapshot(GameTestHelper helper) {
+        GameTestChunkTickets.aroundOrigin(helper).whenTicking(() -> {}, h -> {
+            try (Fixture f = new Fixture(h, "ChooseOpen")) {
+                var packets = observe(f.owner);
+                var list = KindList.LIVING;
+                var size = ScaryDinosaurType.SMALL;
+                var family = Body.FLYING;
+                var kind = DinosaurKinds.id("compsognathus");
+                f.owner.getData(ScaryMonstersAddon.CHOICES).set(list, size, family, kind);
+
+                f.power.getAbility("choose_dinosaur").onClick(f.level, f.owner, null);
+                var opening = reply(f, packets, DinosaurChoicesPayload.class, DinosaurChoicesPayload.STREAM_CODEC, 1);
+                h.assertTrue(Boolean.TRUE.equals(accessor(h, opening, "opensPicker")),
+                        "The ability sent a background sync instead of opening the picker with the snapshot");
+                h.assertTrue(kind.equals(choiceReply(f, packets, 1).get(list, size, family)),
+                        "The picker opened without the saved server choice");
+                h.assertTrue(payloads(packets, MakeDinosaurCostsPayload.class).size() == 1,
+                        "The picker opened without its stamina costs and caps");
+
+                choose(f, context(f.owner), new ChooseDinosaurPayload(list, size, family, null));
+                var followUp = reply(f, packets, DinosaurChoicesPayload.class, DinosaurChoicesPayload.STREAM_CODEC, 2);
+                h.assertTrue(Boolean.FALSE.equals(accessor(h, followUp, "opensPicker")),
+                        "The response to a saved choice tried to reopen the picker");
+            }
+            h.succeed();
         });
     }
 
@@ -218,6 +277,85 @@ public final class ScaryManagementInputGameTests {
             }
             h.succeed();
         });
+    }
+
+    @GameTest(template = "empty", batch = "scary_order_panel_input", timeoutTicks = TIMEOUT)
+    public static void rosterIncludesOwnDinosaursPastTheFirstPacket(GameTestHelper helper) {
+        GameTestChunkTickets.aroundOrigin(helper).whenTicking(() -> {}, h -> {
+            try (Fixture f = new Fixture(h, "OrderPages")) {
+                var expected = new HashSet<UUID>();
+                for (int i = 0; i < 33; i++) {
+                    var dinosaur = ScaryInstinctGameTests.made(f, EntityType.CHICKEN, "compsognathus",
+                            f.at(2.0D + i % 6 * 0.3D, 0.0D, i / 6 * 0.4D));
+                    expected.add(dinosaur.getUUID());
+                }
+                var packets = observe(f.owner);
+                var context = context(f.owner);
+                DinosaurRosterRequestPayload.handle(DinosaurRosterRequestPayload.INSTANCE, context);
+                var pages = payloads(packets, DinosaurRosterPayload.class);
+                h.assertTrue(pages.size() == 2 && pages.stream().mapToInt(page -> page.rows().size()).sum() == expected.size(),
+                        "The order list lost nearby dinosaurs beyond the first 32");
+                int received = DinosaurRosterPayload.received();
+                DinosaurRosterPayload.handle(roundTrip(f, DinosaurRosterPayload.STREAM_CODEC, pages.getFirst()), context);
+                h.assertTrue(DinosaurRosterPayload.received() == received, "The panel saw an incomplete order list");
+                DinosaurRosterPayload.handle(roundTrip(f, DinosaurRosterPayload.STREAM_CODEC, pages.getLast()), context);
+                var orderable = new HashSet<>();
+                for (Row row : DinosaurRosterPayload.latest()) orderable.add(accessor(h, row, "uuid"));
+                h.assertTrue(DinosaurRosterPayload.received() == received + 1 && orderable.equals(expected),
+                        "The complete roster omitted the UUIDs used to open each dinosaur's own page");
+            }
+            h.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", batch = "scary_armed_virus_sync", timeoutTicks = TIMEOUT)
+    public static void armedWindowIsSentOnlyToTheOwnerAndCleared(GameTestHelper helper) {
+        GameTestChunkTickets.aroundOrigin(helper).whenTicking(() -> {}, h -> {
+            try (Fixture f = new Fixture(h, "ArmedWindow")) {
+                var watcher = f.player("WindowWatcher", f.at(2, 0, 0));
+                f.power.setResolveLevel(2);
+                var ownerPackets = observe(f.owner);
+                var watcherPackets = observe(watcher);
+                long duration = ScaryMonstersConfig.ARMED_WINDOW_TICKS.get()
+                        + 2L * ScaryMonstersConfig.RESOLVE_WINDOW_TICKS.get();
+                long expiresAt = f.level.getGameTime() + duration;
+                f.arm();
+                ScaryMonstersService.sync(f.owner);
+                var privatePackets = privateWindows(ownerPackets);
+                h.assertTrue(privatePackets.size() == 1, "Arming must send one private countdown");
+                var armed = roundTrip(f, ScaryMonstersStatePayload.STREAM_CODEC, privatePackets.getFirst()).armedVirus();
+                h.assertTrue(armed.expiresAt() == expiresAt && armed.durationTicks() == duration,
+                        "The owner packet did not carry the exact armed deadline and duration");
+                h.assertTrue(privateWindows(watcherPackets).isEmpty()
+                                && ScaryMonstersStatePayload.from(f.owner).armedVirus() == null,
+                        "The private armed window reached an observer");
+
+                ScaryInfections.cancelOwner(f.owner);
+                ScaryMonstersService.sync(f.owner);
+                privatePackets = privateWindows(ownerPackets);
+                h.assertTrue(privatePackets.size() == 2 && privatePackets.getLast().armedVirus().durationTicks() == 0,
+                        "The clear packet left the owner's armed countdown active");
+            }
+            h.succeed();
+        });
+    }
+
+    private static List<ScaryMonstersStatePayload> privateWindows(List<Packet<?>> packets) {
+        return payloads(packets, ScaryMonstersStatePayload.class).stream()
+                .filter(payload -> payload.armedVirus() != null).toList();
+    }
+
+    private static String toolResult(GameTestHelper helper, DinosaurToolsPayload reply) {
+        return (String) accessor(helper, accessor(helper, reply, "result"), "translationKey");
+    }
+
+    private static Object accessor(GameTestHelper helper, Object value, String name) {
+        try {
+            return value.getClass().getMethod(name).invoke(value);
+        } catch (ReflectiveOperationException exception) {
+            helper.fail("The payload is missing " + name + ": " + exception);
+            return null;
+        }
     }
 
     private static void requestTools(Fixture f, IPayloadContext context) {

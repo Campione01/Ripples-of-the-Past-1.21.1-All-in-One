@@ -18,6 +18,7 @@ import rotp.addons.d4c.D4CPhase2ASpec;
 import rotp.addons.d4c.D4CPhase2BSpec;
 import rotp.addons.d4c.D4CRuntimeRules;
 import rotp.addons.d4c.block.D4CPortalBlockEntity;
+import rotp.addons.d4c.network.D4CPayloads;
 import rotp.addons.d4c.network.OpenDimensionSelectorPayload;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -76,9 +77,7 @@ public final class D4CDimensionTravelService {
                     true);
             return false;
         }
-        if (player.connection == null
-                || !player.connection.hasChannel(
-                        OpenDimensionSelectorPayload.TYPE)) {
+        if (!D4CPayloads.canReceive(player, OpenDimensionSelectorPayload.TYPE)) {
             return false;
         }
 

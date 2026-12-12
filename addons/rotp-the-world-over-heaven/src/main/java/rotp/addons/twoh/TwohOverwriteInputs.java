@@ -40,17 +40,14 @@ public final class TwohOverwriteInputs {
             DeferredRegister.create(JojoRegistries.ABILITY_TYPES_REG, TheWorldOverHeavenAddon.MOD_ID);
     static final DeferredHolder<AbilityType<?>, AbilityType<TouchAbility>> TOUCH =
             ABILITIES.register("overwrite_touch", key -> new AbilityType<>(key, TouchAbility::new));
-    static final DeferredHolder<AbilityType<?>, AbilityType<ChargeAbility>> CHARGE =
-            ABILITIES.register("reality_overwrite", key -> new AbilityType<>(key, ChargeAbility::new));
+    static final DeferredHolder<AbilityType<?>, AbilityType<WorldHoldAbility>> CHARGE =
+            ABILITIES.register("reality_overwrite", key -> new AbilityType<>(key, WorldHoldAbility::new));
     static final DeferredHolder<AbilityType<?>, AbilityType<OverHeavenAbility>> ULTIMATE =
             ABILITIES.register("over_heaven", key -> new AbilityType<>(key, OverHeavenAbility::new));
     static final DeferredHolder<AbilityType<?>, AbilityType<PageAbility>> PAGE =
             ABILITIES.register("overwrite_page", key -> new AbilityType<>(key, PageAbility::new));
     static final DeferredHolder<AbilityType<?>, AbilityType<QuickAbility>> QUICK =
             ABILITIES.register("overwrite_quick", key -> new AbilityType<>(key, QuickAbility::new));
-
-    static final DeferredHolder<AbilityType<?>, AbilityType<MarkToggleAbility>> MARK_TOGGLE =
-            ABILITIES.register("mark_toggle", key -> new AbilityType<>(key, MarkToggleAbility::new));
 
     @Nullable private static Handler handler;
 
@@ -70,15 +67,22 @@ public final class TwohOverwriteInputs {
     }
 
     public interface Handler {
-        @Nullable LivingEntity touchTarget(ServerPlayer player);
+        ActionTarget strikeTarget(ServerPlayer player);
 
-        boolean touch(ServerPlayer player, LivingEntity target);
+        void strike(ServerPlayer player);
+
+        default boolean writeWithoutContact(ServerPlayer player) {
+            return false;
+        }
 
         boolean openPage(ServerPlayer player);
 
-        boolean startCharge(ServerPlayer player);
-
         boolean startOverHeaven(ServerPlayer player);
+
+        /** Owner decision 10: the selected world rule, time flow or area write is cast by holding X. */
+        default boolean startWorldHold(ServerPlayer player) {
+            return false;
+        }
 
         boolean tickCharge(ServerPlayer player);
 
@@ -129,7 +133,6 @@ public final class TwohOverwriteInputs {
         TouchAbility(AbilityType<?> type, AbilityId id) {
             super(type, id, TouchAction::new);
             setDefaultPhaseLength(ActionPhase.PERFORM, 10);
-            cooldown(20, 0);
         }
 
         @Override
@@ -146,34 +149,37 @@ public final class TwohOverwriteInputs {
             if (!(user instanceof ServerPlayer player) || current == null || summonedWithArms(player) != performer) {
                 return null;
             }
-            LivingEntity target = current.touchTarget(player);
-            if (target == null) {
-                return null;
-            }
             TouchAction action = (TouchAction) super.initActionOnAbilityUse(level, user, performer, input);
-            action.standRotationTarget = new ActionTarget(target);
+            action.standRotationTarget = current.strikeTarget(player);
             return action;
         }
 
         @Override
         protected boolean keepsTaskTargetType(StandEntity stand, ActionTarget target) {
-            return target.getType() == ActionTarget.TargetType.ENTITY;
+            return target.getType() != ActionTarget.TargetType.EMPTY;
         }
 
         @Override
         protected boolean keepsTaskTargetEntity(StandEntity stand, Entity target) {
-            return target instanceof LivingEntity living && living.isAlive() && !(living instanceof StandEntity);
+            return target.isAlive();
         }
     }
 
     private static final class TouchAction extends EntityActionInstance {
+        private boolean wroteWithoutContact;
+
         TouchAction(EntityActionType ability) {
             super(ability);
         }
 
         @Override
         public void onActionSet(@Nullable EntityActionInstance previous) {
-            if (getPerformer() instanceof StandEntity stand && !stand.level().isClientSide()) {
+            Handler current = handler;
+            if (current != null && getPowerUser() instanceof ServerPlayer player && !isRestoringInputLifecycle()) {
+                wroteWithoutContact = current.writeWithoutContact(player);
+            }
+            if (getPerformer() instanceof StandEntity stand && !stand.level().isClientSide()
+                    && !standRotationTarget.isEmpty(stand.level())) {
                 setStandFrontOffsetFromTarget(stand, standRotationTarget, 0, stand.getMaxRange());
             }
         }
@@ -181,28 +187,49 @@ public final class TwohOverwriteInputs {
         @Override
         public void actionPerformStart() {
             Handler current = handler;
-            if (current != null && getPowerUser() instanceof ServerPlayer player
-                    && getTaskTarget(player.level()).getEntity() instanceof LivingEntity target
+            if (!wroteWithoutContact && current != null && getPowerUser() instanceof ServerPlayer player
                     && summonedWithArms(player) == getPerformer()) {
-                current.touch(player, target);
+                current.strike(player);
             }
         }
     }
 
-    static class ChargeAbility extends OverwriteStandAbility {
-        /** The clip of the hold and of the release: its PERFORM section loops while held, its RECOVERY is the strike. */
-        static final ActionAnimIdentifier CAST_ANIM = ActionAnimIdentifier.getOrCreate("overwrite_cast", false);
-        /** A release that wrote something: the strike's ticks, on the tick the runtime applied it. */
-        static final int RELEASE_TICKS = 8;
+    /** The world hold: the cast clip's PERFORM loops while held, its RECOVERY is the release. */
+    static final class WorldHoldAbility extends OverHeavenAbility {
+        static final ActionAnimIdentifier WORLD_ANIM = ActionAnimIdentifier.getOrCreate("overwrite_cast", false);
+        static final int WORLD_RELEASE_TICKS = 8;
 
-        ChargeAbility(AbilityType<?> type, AbilityId id) {
+        WorldHoldAbility(AbilityType<?> type, AbilityId id) {
+            super(type, id, WORLD_RELEASE_TICKS);
+        }
+
+        @Override
+        public ActionAnimIdentifier getEntityAnim(EntityActionInstance action) {
+            return WORLD_ANIM;
+        }
+
+        @Override
+        boolean start(Handler current, ServerPlayer player) {
+            return current.startWorldHold(player);
+        }
+    }
+
+    static class OverHeavenAbility extends OverwriteStandAbility {
+        static final ActionAnimIdentifier CAST_ANIM = ActionAnimIdentifier.getOrCreate("over_heaven_cast", false);
+        static final int RELEASE_TICKS = 14;
+
+        OverHeavenAbility(AbilityType<?> type, AbilityId id) {
             this(type, id, RELEASE_TICKS);
         }
 
-        ChargeAbility(AbilityType<?> type, AbilityId id, int releaseTicks) {
-            super(type, id, ChargeAction::new);
+        OverHeavenAbility(AbilityType<?> type, AbilityId id, int releaseTicks) {
+            super(type, id, OverHeavenAction::new);
             setButtonHoldPhase(ActionPhase.PERFORM);
             setDefaultPhaseLength(ActionPhase.RECOVERY, releaseTicks);
+        }
+
+        boolean start(Handler current, ServerPlayer player) {
+            return current.startOverHeaven(player);
         }
 
         @Override
@@ -228,7 +255,7 @@ public final class TwohOverwriteInputs {
                 return null;
             }
             HeldInput started = super.onKeyPress(level, user, input, method, clickHoldResolveTime, buffering);
-            if (started instanceof ChargeAction charge && charge.activeHandler == null) {
+            if (started instanceof OverHeavenAction charge && charge.activeHandler == null) {
                 buffering.isActionSuccess = false;
                 return null;
             }
@@ -242,31 +269,17 @@ public final class TwohOverwriteInputs {
 
         @Override
         public void stopHeldActionOnFailedCheck(EntityActionInstance action) {
-            if (action instanceof ChargeAction charge && action.getPowerUser() instanceof ServerPlayer player) {
+            if (action instanceof OverHeavenAction charge && action.getPowerUser() instanceof ServerPlayer player) {
                 charge.finish(player, false);
             }
         }
     }
 
-    static final class OverHeavenAbility extends ChargeAbility {
-        static final ActionAnimIdentifier CAST_ANIM = ActionAnimIdentifier.getOrCreate("over_heaven_cast", false);
-        static final int RELEASE_TICKS = 14;
-
-        OverHeavenAbility(AbilityType<?> type, AbilityId id) {
-            super(type, id, RELEASE_TICKS);
-        }
-
-        @Override
-        public ActionAnimIdentifier getEntityAnim(EntityActionInstance action) {
-            return CAST_ANIM;
-        }
-    }
-
-    private static final class ChargeAction extends EntityActionInstance {
+    private static final class OverHeavenAction extends EntityActionInstance {
         @Nullable private Handler activeHandler;
         @Nullable private StandEntity chargingStand;
 
-        ChargeAction(EntityActionType ability) {
+        OverHeavenAction(EntityActionType ability) {
             super(ability);
         }
 
@@ -282,8 +295,7 @@ public final class TwohOverwriteInputs {
             }
             Handler current = handler;
             chargingStand = summonedWithArms(player);
-            if (current == null || chargingStand == null || !(ability instanceof OverHeavenAbility
-                    ? current.startOverHeaven(player) : current.startCharge(player))) {
+            if (current == null || chargingStand == null || !((OverHeavenAbility) ability).start(current, player)) {
                 forceStop();
                 return;
             }
@@ -302,7 +314,7 @@ public final class TwohOverwriteInputs {
         public void onButtonStopHold() {
             if (getPowerUser() instanceof ServerPlayer player) {
                 finish(player, summonedWithArms(player) == chargingStand
-                        && ((ChargeAbility) ability).canFireReleasedHold(this));
+                        && ((OverHeavenAbility) ability).canFireReleasedHold(this));
             }
         }
 
@@ -359,35 +371,6 @@ public final class TwohOverwriteInputs {
             Handler current = handler;
             if (method == InputMethod.CLICK && user instanceof ServerPlayer player && current != null
                     && summonedWithArms(player) != null && current.openPage(player)) {
-                buffering.setActionSuccess();
-            }
-            return null;
-        }
-    }
-
-    static final class MarkToggleAbility extends Ability {
-        MarkToggleAbility(AbilityType<?> type, AbilityId id) {
-            super(type, id);
-        }
-
-        @Override
-        public String getSpriteName(@Nullable Power<?> context) {
-            LivingEntity user = context != null ? context.getUser() : null;
-            boolean enabled = true;
-            if (user instanceof ServerPlayer player) {
-                enabled = TwohOvertimePreferences.get(player).marksEnabled();
-            }
-            else if (user != null && user.level().isClientSide()) {
-                enabled = TwohClientHooks.get().marksEnabled();
-            }
-            return super.getSpriteName(context) + (enabled ? "" : "_off");
-        }
-
-        @Override
-        public HeldInput onKeyPress(Level level, LivingEntity user, FriendlyByteBuf input, InputMethod method,
-                float clickHoldResolveTime, BufferingState buffering) {
-            if (method == InputMethod.CLICK && user instanceof ServerPlayer player && TwohOverwriteRuntime.available(player)) {
-                TwohOverwriteRuntime.setMarksEnabled(player, !TwohOvertimePreferences.get(player).marksEnabled());
                 buffering.setActionSuccess();
             }
             return null;

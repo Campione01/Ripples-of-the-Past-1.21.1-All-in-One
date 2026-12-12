@@ -28,10 +28,8 @@ import rotp.addons.twoh.client.overwrite.OwText;
 import rotp.addons.twoh.client.overwrite.edit.ItemEditModel;
 import rotp.addons.twoh.client.overwrite.edit.ItemEditModel.Mode;
 import rotp.addons.twoh.net.OverwriteWire.SessionNonce;
-import rotp.core.client.ui.utils.tooltip.TooltipParams;
 import rotp.core.config.client.screen.PaperKit;
 
-import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
@@ -43,7 +41,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvents;
-import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.item.ItemStack;
@@ -52,12 +49,11 @@ import net.minecraft.world.item.ItemStack;
  * The effect editor (canon brief 9): opened from the Truth Page on a held stack, in the core's paper style. Left: the
  * mode (while held, when eaten), up to the server's cap of effects with a level stepper and each one's share, one time
  * for all of them or permanent. Right: the stack, its durability (extra durability, unbreakable), never consumed, the
- * total with its breakdown on hover, and the buttons. Every control is reached with Tab and worked with Enter, Space and
+ * total alone (P-12), and the buttons. Every control is reached with Tab and worked with Enter, Space and
  * the arrow keys. Confirm arms the entry and goes back to the page; nothing is priced here but by the shared code.
  */
 public final class ItemEditorScreen extends Screen {
     private static final int ROW_H = 21;
-    static final int TIP_WIDTH = 270;
     private static final ResourceLocation ADD = PageDraw.sprite("overwrite/action/inscribe");
 
     /** A control: where it is, what Enter does, what the arrow keys do. */
@@ -90,8 +86,6 @@ public final class ItemEditorScreen extends Screen {
     private int mouseY;
     private final List<Control> controls = new ArrayList<>();
     private int focus = -1;
-    @Nullable
-    private List<FormattedCharSequence> tooltip;
     private final PageHover hover = new PageHover();
 
     public ItemEditorScreen(Screen parent, SessionNonce nonce, boolean offHand, OwItems.Held held) {
@@ -213,16 +207,6 @@ public final class ItemEditorScreen extends Screen {
         }
     }
 
-    /** A paper tooltip 270 wide, so each line of the price's breakdown stays one line in all three languages. */
-    private void tip(List<Component> lines) {
-        List<FormattedCharSequence> out = new ArrayList<>();
-        for (int i = 0; i < lines.size(); i++) {
-            out.addAll(font.split(lines.get(i).copy().withStyle(i == 0 ? ChatFormatting.BLACK : ChatFormatting.DARK_GRAY),
-                    TIP_WIDTH));
-        }
-        tooltip = out;
-    }
-
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         renderBackground(g, mouseX, mouseY, partialTick);
@@ -231,7 +215,6 @@ public final class ItemEditorScreen extends Screen {
         this.mouseY = mouseY;
         int keep = focus;
         controls.clear();
-        tooltip = null;
         hover.begin(mouseX, mouseY);
         PageDraw.window(g, layout);
         OwItems.Held held = model.held();
@@ -247,11 +230,6 @@ public final class ItemEditorScreen extends Screen {
             pickSearch.visible = picking >= 0;
         }
         focus = keep < controls.size() ? keep : -1;
-        if (tooltip != null) {
-            // the core's paper tooltip, fully opaque: the price's breakdown is dense, nothing may show through it
-            TooltipParams.set(TooltipParams.paperStyle(1F));
-            g.renderTooltip(font, tooltip, mouseX, mouseY);
-        }
         hover.end(g, width, height);
     }
 
@@ -300,16 +278,14 @@ public final class ItemEditorScreen extends Screen {
             }
             else {
                 PageDraw.button(g, label, x, y, bw, 16, false, false, null);
+                // the stack-of-one rule waits in the greyed choice's hover hint (P-12)
+                hover.zone(g, x, y, bw, 16, Component.translatable("gui.rotp_twoh.item_edit.mode.held.single",
+                        model.held().count()));
             }
             ring(g, c);
             x += bw + 2;
         }
-        y += 19;
-        if (!model.heldAllowed()) {
-            y += PageDraw.wrap(g, Component.translatable("gui.rotp_twoh.item_edit.mode.held.single",
-                    model.held().count()), lx, y, lw, ERROR, y + 20);
-        }
-        y += 4;
+        y += 23;
         Component header = Component.translatable("gui.rotp_twoh.item_edit.effects").append(Component.literal(
                 " " + model.rows().size() + " / " + OwItems.rules().maxPerItem()).withColor(INK_SOFT & 0xFFFFFF));
         PageDraw.fold(g, lx, y, lw, header, -1, true);
@@ -470,14 +446,6 @@ public final class ItemEditorScreen extends Screen {
         PageDraw.bold(g, held.name(), rx + 38, y + 6, rw - 40, INK);
         PageDraw.text(g, Component.translatable("gui.rotp_twoh.form.count").append(" " + held.count()), rx + 38, y + 18,
                 INK_SOFT);
-        OwItems.Held live = OwItems.held(offHand);
-        OwModel.Pending waiting = live != null ? live.pending() : null;
-        if (waiting != null) {
-            int wy = y + 28;
-            OwState.defs().op(waiting.opIndex()).ifPresent(op -> PageDraw.fitText(g, Component.translatable(
-                    "gui.rotp_twoh.page.pending", op.name(), OwText.price(waiting.cost())), rx + 38, wy, rw - 40,
-                    PENDING));
-        }
         y += 38;
         OwItems.Props p = held.props();
         if (model.damageable()) {
@@ -570,25 +538,8 @@ public final class ItemEditorScreen extends Screen {
                 : short_ ? Component.translatable("gui.rotp_twoh.item_edit.total_short", OwText.souls(total),
                         OwText.souls(total - souls))
                 : Component.translatable("gui.rotp_twoh.item_edit.total", OwText.souls(total), OwText.souls(souls));
-        PageDraw.fitText(g, line, rx, fy - 24, rw, short_ ? ERROR : INK);
-        if (hover(rx, fy - 25, rw, 11)) {
-            List<Component> lines = new ArrayList<>();
-            lines.add(Component.translatable("gui.rotp_twoh.item_edit.breakdown"));
-            for (ItemEditModel.Line l : model.breakdown()) {
-                Object[] args = l.args().clone();
-                if (args.length > 1 && args[0] instanceof ResourceLocation id) {
-                    args[0] = effectName(id);
-                    args[1] = roman((Integer) args[1]);
-                }
-                lines.add(Component.translatable(l.key(), args));
-            }
-            tip(lines);
-        }
-        int ticks = known ? rotp.addons.twoh.client.overwrite.OwPricing.chargeTicks(total) : 0;
-        if (ticks > 0) {
-            PageDraw.text(g, Component.translatable("gui.rotp_twoh.page.charge", OwText.oneDecimal(ticks / 20.0)), rx,
-                    fy - 13, INK_SOFT);
-        }
+        // the total only (P-12): no breakdown of how the price is made, and nothing charges
+        PageDraw.fitText(g, line, rx, fy - 13, rw, short_ ? ERROR : INK);
         boolean can = model.changed() && (!known || total <= souls);
         Component confirm = Component.translatable(model.hasGrant() ? "gui.rotp_twoh.item_edit.replace"
                 : "gui.rotp_twoh.item_edit.confirm");

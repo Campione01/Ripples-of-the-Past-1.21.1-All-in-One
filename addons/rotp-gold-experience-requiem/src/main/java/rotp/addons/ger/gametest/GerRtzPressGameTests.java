@@ -30,6 +30,7 @@ import rotp.addons.ger.gametest.GerMeleeGameTestScene.Actor;
 import rotp.addons.ger.gametest.GerMeleeGameTestScene.Client;
 import rotp.addons.ger.gametest.GerMeleeGameTestScene.ObservedCow;
 import rotp.addons.ger.gametest.GerMeleeGameTestScene.Sequence;
+import rotp.addons.ger.network.GerRtzPayloads.StopPayload;
 import rotp.addons.ger.state.GerHitAnswerService;
 import rotp.addons.ger.state.GerLivingState;
 import rotp.addons.ger.state.GerRtzRewindService;
@@ -41,6 +42,7 @@ import rotp.core.gametest.GameTestTimeStops;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModStands;
+import rotp.core.powersystem.ability.controls.InputMethod;
 
 /**
  * The owner, 2026-11-08, on the press: "歸零時玩家自身和友方生物不改變位置，
@@ -101,6 +103,69 @@ public final class GerRtzPressGameTests {
             this(entity.getHealth(), entity.hasEffect(MobEffects.POISON), entity.hasEffect(MobEffects.WEAKNESS),
                     entity.getRemainingFireTicks(), entity.position());
         }
+    }
+
+    @GameTest(template = "empty",
+            timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 100, batch = "ger_rtz_close_press")
+    public static void aRewindPressClosesItsPresentationOnCooldownWithNoStamina(GameTestHelper helper) {
+        new Sequence(helper, "rtz/close-press", 50) {
+            private Actor owner;
+
+            @Override
+            boolean step() {
+                String name = GoldExperienceRequiemAddon.GER_RETURN_TO_ZERO_NAME;
+                if (owner == null) {
+                    owner = scene.actor();
+                    scene.premise(GerRtzRewindService.setMark(scene.level, owner.user(), MARK_CHUNK_RADIUS)
+                                    == GerRtzRewindService.Result.SUCCESS,
+                            "the mark is set");
+                    scene.press(owner, null, name, name, InputMethod.CLICK, GerMeleeGameTestScene.SPECIAL);
+                    return false;
+                }
+                if (!GerRtzRewindService.hasActivePresentation(owner.user())) {
+                    return false;
+                }
+                owner.power().setStamina(0);
+                int cooldown = owner.power().getAbilityCooldown(name);
+                scene.premise(cooldown > 0 && !GerRtzRewindService.hasMark(owner.user()),
+                        "the rewind spent its mark and started its cooldown");
+
+                boolean accepted = GerRtzTimeStatesGameTests.pressReturnToZero(scene, owner);
+                boolean stopSent = owner.received().stream().anyMatch(packet -> packet instanceof StopPayload stop
+                        && stop.owner().equals(owner.user().getUUID()));
+                helper.assertTrue(accepted && stopSent && !GerRtzRewindService.hasActivePresentation(owner.user()),
+                        "Return to Zero should close its active presentation even with no stamina during cooldown");
+                helper.assertTrue(owner.power().getStamina() == 0 && owner.power().getAbilityCooldown(name) == cooldown,
+                        "Closing the presentation should leave stamina and the original cooldown as they were");
+                return true;
+            }
+        }.start();
+    }
+
+    @GameTest(template = "empty",
+            timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 100, batch = "ger_rtz_payment_refusal")
+    public static void aRewindPaymentRefusalReturnsTheLocalizedStaminaKey(GameTestHelper helper) {
+        new Sequence(helper, "rtz/payment-refusal", 20) {
+            @Override
+            boolean step() {
+                Actor owner = scene.actor();
+                scene.premise(GerRtzRewindService.setMark(scene.level, owner.user(), MARK_CHUNK_RADIUS)
+                                == GerRtzRewindService.Result.SUCCESS,
+                        "the mark is set");
+                owner.power().setStamina(75);
+                float stamina = owner.power().getStamina();
+                GerRtzRewindService.Result result = GerRtzRewindService.rewind(
+                        scene.level, owner.user(), owner.stand(), owner.power(), STAMINA_COST);
+                scene.premise(result == GerRtzRewindService.Result.NOT_ENOUGH_STAMINA,
+                        "the staged rewind refuses payment: " + GerRtzRewindService.lastRefusalForTests());
+                helper.assertTrue("jojo.message.action_condition.not_enough_stamina".equals(result.translationKey()),
+                        "The rewind payment refusal returned " + result.translationKey());
+                helper.assertTrue(GerRtzRewindService.hasMark(owner.user()) && owner.power().getStamina() == stamina
+                                && !GerRtzRewindService.hasActivePresentation(owner.user()),
+                        "Refused payment should leave the holder's existing mark, stamina and presentation state intact");
+                return true;
+            }
+        }.start();
     }
 
     @GameTest(template = "empty",

@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-lonesome-me`, mod id `rotp_lonesomeme`, version `1.0-port.1`.
+- Module: `rotp-lonesome-me`, mod id `rotp_lonesomeme`, version `1.0-port.2`.
 - Original 1.16.5 add-on: `RotP-OhLonesomeMe-1.0.jar` (Oh! Lonesome Me (RotP addon), mod id `rotp_lonesomeme`); author not stated in the original release; declared license: GNU GPL v3.0; SHA-256 `728105BC8A45EF02718FD0B082B6BC545438E2BA466AAF0710A4C9D04A0BB31F`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-11-19 to 2026-12-05); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-11-19 to 2026-12-12); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 

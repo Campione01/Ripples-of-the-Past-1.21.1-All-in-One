@@ -1,6 +1,7 @@
 package rotp.addons.ger.creature;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
@@ -25,12 +26,14 @@ import net.minecraft.world.entity.Mob;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 
 /**
  * 歸零護衛 (Zero Guard): the creature keeps within {@link #KEEP} blocks of its ward (its issuer, or a friend of his
- * given) and takes the hits meant for him from an attacker within {@link #REACH} blocks of it: the hit lands on the
- * creature instead, whose Requiem reflection answers it. A ward gone, dead or elsewhere ends it.
+ * given) and takes hits for its ward within {@link #REACH} blocks. The creature's Requiem reflection can then answer
+ * the hit. A ward gone, dead or elsewhere ends the order.
  */
 @EventBusSubscriber(modid = GoldExperienceRequiemAddon.MOD_ID)
 public final class ZeroGuardOrder implements OrderBehaviour {
@@ -41,35 +44,58 @@ public final class ZeroGuardOrder implements OrderBehaviour {
     public static final double REACH = 3.0D;
     private static final double SPEED = 1.3D;
     private static final int CHECK_INTERVAL = 10;
-    // each ward's guards, while their orders run (server thread)
-    private static final Map<UUID, Set<UUID>> GUARDS = new HashMap<>();
+    // Each ward's guards, while their orders run in that level.
+    private static final Map<ServerLevel, Map<UUID, Set<UUID>>> GUARDS = new HashMap<>();
+    private static final ThreadLocal<Set<LivingEntity>> REDIRECT_WARDS = ThreadLocal.withInitial(HashSet::new);
 
     @Override
     public void start(OrderContext order, boolean resumed) {
-        Entity ward = ward(order);
-        if (ward != null) {
-            GUARDS.computeIfAbsent(ward.getUUID(), id -> new LinkedHashSet<>()).add(order.creature().getUUID());
-            order.request(MoveDirective.follow(ward, SPEED, 1.0D, KEEP));
-        }
+        registerGuard(order);
     }
 
     @Override
     @Nullable
     public OrderEndReason tick(OrderContext order) {
-        if (order.creature().tickCount % CHECK_INTERVAL == 0) {
-            Entity ward = ward(order);
-            if (ward == null || !ward.isAlive() || ward.level() != order.creature().level()) {
-                return OrderEndReason.TARGET_LOST;
-            }
+        return order.creature().tickCount % CHECK_INTERVAL == 0 && !registerGuard(order)
+                ? OrderEndReason.TARGET_LOST : null;
+    }
+
+    private static boolean registerGuard(OrderContext order) {
+        Mob creature = order.creature();
+        Entity ward = ward(order);
+        if (!(creature.level() instanceof ServerLevel level)
+                || !(ward instanceof LivingEntity) || !ward.isAlive() || ward.level() != level) {
+            return false;
         }
-        return null;
+        Set<UUID> guards = GUARDS.computeIfAbsent(level, ignored -> new HashMap<>())
+                .computeIfAbsent(ward.getUUID(), ignored -> new LinkedHashSet<>());
+        if (guards.add(creature.getUUID())) {
+            order.request(MoveDirective.follow(ward, SPEED, 1.0D, KEEP));
+        }
+        return true;
     }
 
     @Override
     public void stop(OrderContext order, OrderEndReason reason) {
-        UUID creature = order.creature().getUUID();
-        GUARDS.values().forEach(guards -> guards.remove(creature));
-        GUARDS.values().removeIf(Set::isEmpty);
+        suspend(order);
+    }
+
+    @Override
+    public void suspend(OrderContext order) {
+        Mob creature = order.creature();
+        if (creature.level() instanceof ServerLevel level) {
+            Map<UUID, Set<UUID>> wards = GUARDS.get(level);
+            if (wards != null) {
+                UUID ward = order.param().shape() == OrderParam.Shape.ENTITY ? order.param().entityId() : order.issuer();
+                wards.computeIfPresent(ward, (id, guards) -> {
+                    guards.remove(creature.getUUID());
+                    return guards.isEmpty() ? null : guards;
+                });
+                if (wards.isEmpty()) {
+                    GUARDS.remove(level);
+                }
+            }
+        }
     }
 
     // its issuer, or a friend of his (a player of his team, his own creature)
@@ -91,24 +117,63 @@ public final class ZeroGuardOrder implements OrderBehaviour {
 
     /** Whether the creature guards this ward now. */
     public static boolean guards(Mob creature, Entity ward) {
-        Set<UUID> guards = GUARDS.get(ward.getUUID());
-        return guards != null && guards.contains(creature.getUUID());
+        return creature.level() == ward.level()
+                && GUARDS.getOrDefault(ward.level(), Map.of())
+                        .getOrDefault(ward.getUUID(), Set.of()).contains(creature.getUUID());
+    }
+
+    @SubscribeEvent
+    public static void onEntityLeaveLevel(EntityLeaveLevelEvent event) {
+        Entity entity = event.getEntity();
+        if (entity instanceof LivingEntity && event.getLevel() instanceof ServerLevel level) {
+            Map<UUID, Set<UUID>> wards = GUARDS.get(level);
+            if (wards != null) {
+                UUID id = entity.getUUID();
+                wards.remove(id);
+                if (entity instanceof Mob) {
+                    wards.values().removeIf(guards -> guards.remove(id) && guards.isEmpty());
+                }
+                if (wards.isEmpty()) {
+                    GUARDS.remove(level);
+                }
+            }
+        }
+    }
+
+    @SubscribeEvent
+    public static void onServerStopped(ServerStoppedEvent event) {
+        GUARDS.keySet().removeIf(level -> level.getServer() == event.getServer());
     }
 
     @SubscribeEvent(priority = EventPriority.HIGH)
     public static void onWardHurt(LivingIncomingDamageEvent event) {
         LivingEntity ward = event.getEntity();
-        Set<UUID> guards = GUARDS.get(ward.getUUID());
-        if (guards == null || !(ward.level() instanceof ServerLevel level)
+        if (!(ward.level() instanceof ServerLevel level)
                 || !(event.getSource().getEntity() instanceof LivingEntity attacker) || attacker == ward) {
             return;
         }
-        for (UUID id : guards) {
-            if (level.getEntity(id) instanceof Mob guard && guard.isAlive() && guard != attacker
-                    && guard.distanceTo(attacker) <= REACH) {
-                event.setCanceled(true);
-                guard.hurt(event.getSource(), event.getAmount());
-                return;
+        Set<UUID> guards = GUARDS.getOrDefault(level, Map.of()).get(ward.getUUID());
+        if (guards == null) {
+            return;
+        }
+        Set<LivingEntity> visited = REDIRECT_WARDS.get();
+        if (!visited.add(ward)) {
+            return;
+        }
+        try {
+            for (UUID id : guards) {
+                if (level.getEntity(id) instanceof Mob guard && guard.isAlive() && guard != attacker
+                        && !visited.contains(guard) && guard.distanceToSqr(ward) <= REACH * REACH) {
+                    event.setCanceled(true);
+                    guard.hurt(event.getSource(), event.getAmount());
+                    return;
+                }
+            }
+        }
+        finally {
+            visited.remove(ward);
+            if (visited.isEmpty()) {
+                REDIRECT_WARDS.remove();
             }
         }
     }

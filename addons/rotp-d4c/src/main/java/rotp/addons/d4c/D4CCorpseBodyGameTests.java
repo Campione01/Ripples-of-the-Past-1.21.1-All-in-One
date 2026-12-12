@@ -246,8 +246,7 @@ public final class D4CCorpseBodyGameTests {
                         && D4CSaintCorpseAwakeningService.receivedBefore(player, "complete_saint_corpse"),
                 "the parts taken from a chest were not recorded");
         helper.assertTrue(D4CCorpseFinderService.hasObtainedThroughFinder(player, D4CAddon.SAINT_CORPSE_HEART.get())
-                        && !D4CSaintCorpseXrayService.flag(player.getInventory().getItem(0),
-                                D4CCorpseFinderService.FROM_FINDER_SYSTEM),
+                        && !D4CCorpseFinderService.isFinderStack(player.getInventory().getItem(0)),
                 "the finder's heart taken from its chest was not recorded for the finder");
         helper.assertTrue(power != null && power.hasPower(), "the first complete corpse awakened no Stand");
         ServerPlayer creative = D4CCorpseTestPlayers.silent(helper, "d4c-receipt-creative", new Vec3(3.5D, 2.0D, 1.5D));

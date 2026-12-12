@@ -100,6 +100,10 @@ public final class ScaryMonstersService {
     private static final String FACET_DINOSAUR = "dinosaur_form";
     private static final String FACET_POSSESSION = ScaryPossessions.FACET;
     private static final String OWNER_EPOCH = "ScaryOwnerEpoch";
+    // The saved window written by ScaryInfections. Keep its clock and expiry authoritative.
+    private static final String DINOSAURIFY_WINDOW = "ScaryMonstersDinosaurify";
+    private static final String DINOSAURIFY_CLOSES = "ClosesAt";
+    private static final String DINOSAURIFY_DURATION = "ArmedDuration";
     private static final ResourceLocation DRAGON_HEALTH =
             ScaryMonstersAddon.id("dragon_health");
     private static final ResourceLocation DINOSAUR_HEALTH =
@@ -547,6 +551,11 @@ public final class ScaryMonstersService {
     public static void armDinosaurify(ServerPlayer owner) {
         ScaryMonstersStandEntity stand = activeStand(owner);
         if (stand == null || !ScaryInfections.arm(owner)) return;
+        CompoundTag window = owner.getPersistentData().getCompound(DINOSAURIFY_WINDOW);
+        long closesAt = window.getLong(DINOSAURIFY_CLOSES);
+        long duration = closesAt - owner.serverLevel().getServer().overworld().getGameTime();
+        window.putLong(DINOSAURIFY_DURATION, duration);
+        ScaryMonstersStatePayload.syncArmedVirus(owner, closesAt, duration);
         StandUtil.playStandEntitySound(stand, ScaryMonstersAddon.DINOSAURIFY_VOICE, 1.0F, 1.0F);
     }
 
@@ -816,7 +825,7 @@ public final class ScaryMonstersService {
     }
 
     /** What Make Dinosaur did, for the message its user sees. */
-    public enum Made { CREATURE, OBJECT, NOTHING, GATE, CAP, PLAYER, REFUSED }
+    public enum Made { CREATURE, OBJECT, NOTHING, GATE, CAP, PLAYER, ALREADY_DINOSAUR, REFUSED }
 
     /**
      * Make Dinosaur (製造恐龍, owner 2026-11-25) at once, without its channel (MakeDinosaurChannel): what the user aims at
@@ -849,7 +858,13 @@ public final class ScaryMonstersService {
             Entity entity = entityHit.getEntity();
             if (entity instanceof LivingEntity living && !(entity instanceof ArmorStand)) {
                 if (living instanceof Player) return new MakeTarget.Refused(Made.PLAYER, null);
-                if (!canConvert(user.getUUID(), living)) return new MakeTarget.Refused(Made.REFUSED, ObjectRules.Refusal.BOSS);
+                if (living instanceof ScaryDinosaurEntity) {
+                    return new MakeTarget.Refused(Made.ALREADY_DINOSAUR, null);
+                }
+                if (!canConvert(user.getUUID(), living)) {
+                    return new MakeTarget.Refused(Made.REFUSED,
+                            ScaryBosses.isBoss(living) ? ObjectRules.Refusal.BOSS : null);
+                }
                 return new MakeTarget.Creature(living);
             }
             ObjectRules.Refusal refusal = ObjectRules.entity(entity);
@@ -1207,6 +1222,20 @@ public final class ScaryMonstersService {
     public static void sync(ServerPlayer player) {
         PacketDistributor.sendToPlayersTrackingEntityAndSelf(
                 player, ScaryMonstersStatePayload.from(player));
+        syncDinosaurify(player);
+    }
+
+    private static void syncDinosaurify(ServerPlayer player) {
+        if (!ScaryMonstersAddon.isUser(player) || !ScaryInfections.isArmed(player)) {
+            ScaryMonstersStatePayload.syncArmedVirus(player, 0, 0);
+            return;
+        }
+        CompoundTag window = player.getPersistentData().getCompound(DINOSAURIFY_WINDOW);
+        long duration = window.contains(DINOSAURIFY_DURATION, Tag.TAG_LONG)
+                ? window.getLong(DINOSAURIFY_DURATION)
+                : ScaryMonstersConfig.ARMED_WINDOW_TICKS.get() + (long) StandPower.get(player).getResolveLevel()
+                        * ScaryMonstersConfig.RESOLVE_WINDOW_TICKS.get();
+        ScaryMonstersStatePayload.syncArmedVirus(player, window.getLong(DINOSAURIFY_CLOSES), duration);
     }
 
     // 1.16: every living thing but the user within range of the Stand

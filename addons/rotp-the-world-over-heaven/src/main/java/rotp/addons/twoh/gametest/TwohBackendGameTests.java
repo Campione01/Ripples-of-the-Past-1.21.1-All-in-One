@@ -38,7 +38,7 @@ public final class TwohBackendGameTests {
         helper.assertTrue(stand.getId().equals(TheWorldOverHeavenAddon.STAND_ID), "Wrong TWOH stand id");
         helper.assertTrue(StandUtil.standsForPlayerArrow().noneMatch(type -> type == stand), "TWOH entered the arrow pool");
         var stats = stand.getStandStats();
-        helper.assertTrue(stats.power() == 22 && stats.power(1) == 35 && stats.speed() == 19 && stats.speed(1) == 24
+        helper.assertTrue(stats.power() == 22 && stats.power(1) == 35 && stats.speed() == 18 && stats.speed(1) == 23
                 && stats.rangeEffective() == 6 && stats.rangeMax() == 12 && stats.durability() == 17
                 && stats.durability(1) == 21 && stats.precision() == 20 && stats.randomWeight() == 0, "TWOH stats");
         var policy = TwohTimeStop.progression();
@@ -51,10 +51,10 @@ public final class TwohBackendGameTests {
     }
 
     @GameTest(template = "empty")
-    public static void o23OvertimeUsesExponentialPricesAndCarriesRealmFractions(GameTestHelper helper) {
-        int[] seconds = {5, 10, 20, 30, 40};
-        long[] totals = {13, 40, 201, 847, 3430};
-        long[] realmTotals = {1, 4, 20, 84, 343};
+    public static void o23OvertimeUsesLinearStepsAndCarriesRealmFractions(GameTestHelper helper) {
+        int[] seconds = {5, 10, 20, 30, 40, 60};
+        long[] totals = {10, 30, 100, 210, 360, 780};
+        long[] realmTotals = {1, 3, 10, 21, 36, 78};
         int checkpoint = 0;
         long total = 0L;
         long realmTotal = 0L;
@@ -71,8 +71,14 @@ public final class TwohBackendGameTests {
                 checkpoint++;
             }
         }
-        helper.assertTrue(TwohTimeStop.overtimeCost(2, 1, 62) == Long.MAX_VALUE
-                && TwohTimeStop.overtimeCost(1, 1, 63) == Long.MAX_VALUE, "Overtime cost wrapped at saturation");
+        helper.assertValueEqual(TwohTimeStop.overtimeCost(2, 5, 4), 2L, "Base rate before the first step");
+        helper.assertValueEqual(TwohTimeStop.overtimeCost(2, 5, 5), 4L, "First price step");
+        helper.assertValueEqual(TwohTimeStop.overtimeCost(2, 5, 10), 6L, "Second price step");
+        long largeBase = Long.MAX_VALUE / 2;
+        helper.assertValueEqual(TwohTimeStop.overtimeCost(largeBase, 1, 1), Long.MAX_VALUE - 1,
+                "Largest tested in-range product");
+        helper.assertValueEqual(TwohTimeStop.overtimeCost(largeBase, 1, 2), Long.MAX_VALUE,
+                "The price must saturate at long maximum");
         helper.succeed();
     }
 

@@ -1,5 +1,7 @@
 package rotp.addons.bnrwk;
 
+import javax.annotation.Nullable;
+
 import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
@@ -8,6 +10,7 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.AreaEffectCloud;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
@@ -18,8 +21,11 @@ import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
+import rotp.core.powersystem.ability.condition.ConditionCheck;
+import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
+import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
@@ -66,6 +72,13 @@ public final class BnrwkAbility extends StandEntityAbility {
     public static final float ENTITY_RADIUS = 2.2F;
     public static final double ENTITY_RANGE = 3.5;
 
+    private static final ConditionCheck PIN_CAP = ConditionCheck.createNegative(
+            Component.translatable("action.rotp_bnrwk.bnrwk_plant_bomb.pin_cap"));
+    private static final ConditionCheck NO_ITEM = ConditionCheck.createNegative(
+            Component.translatable("action.rotp_bnrwk.bnrwk_item_bomb.no_item"));
+    private static final ConditionCheck NO_ENTITY_TARGET = ConditionCheck.createNegative(
+            Component.translatable("action.rotp_bnrwk.bnrwk_entity_bomb.no_target"));
+
     private final Move move;
 
     public BnrwkAbility(AbilityType<?> type, AbilityId id, Move move) {
@@ -85,6 +98,44 @@ public final class BnrwkAbility extends StandEntityAbility {
         return move.stamina;
     }
 
+    @Override
+    public ConditionCheck checkSpecificConditions(Power<?> context) {
+        if (!chargesAtPlacement()) {
+            return super.checkSpecificConditions(context);
+        }
+        LivingEntity user = context.getUser();
+        if (user == null) {
+            return ConditionCheck.NEGATIVE;
+        }
+        if (move == Move.ITEM_BOMB && itemToArm(user) == null) {
+            return NO_ITEM;
+        }
+        if (usesPinCap(move) && atPinCap(user)) {
+            return PIN_CAP;
+        }
+        if (move == Move.ENTITY_BOMB && !hasEntityTarget(user)) {
+            return NO_ENTITY_TARGET;
+        }
+        return super.checkSpecificConditions(context);
+    }
+
+    @Override
+    public boolean shouldSetCooldownOnKeyPress(InputMethod inputMethod) {
+        return !chargesAtPlacement();
+    }
+
+    private boolean chargesAtPlacement() {
+        return usesPinCap(move) || move == Move.ITEM_BOMB;
+    }
+
+    private static boolean usesPinCap(Move move) {
+        return move == Move.PLANT_BOMB || move == Move.ENTITY_BOMB;
+    }
+
+    private static boolean atPinCap(LivingEntity user) {
+        return BombUtil.countPlanted(user.level(), user) >= BombUtil.MAX_PLANTED_BOMBS;
+    }
+
     private static final class Action extends EntityActionInstance {
         private final BnrwkAbility moveAbility;
 
@@ -102,34 +153,45 @@ public final class BnrwkAbility extends StandEntityAbility {
             if (user == null) {
                 return;
             }
-            perform(moveAbility.move, level, stand, user);
-            StandAbilityStamina.consume(ability, StandPower.get(user), moveAbility.move.stamina, false);
+            StandPower power = StandPower.get(user);
+            if (perform(moveAbility.move, level, stand, user)) {
+                StandAbilityStamina.consume(ability, power, moveAbility.move.stamina, false);
+                if (moveAbility.chargesAtPlacement()) {
+                    moveAbility.setCooldownOnUse(power);
+                }
+            }
         }
     }
 
-    static void perform(Move move, ServerLevel level, StandEntity stand, LivingEntity user) {
-        switch (move) {
+    static boolean perform(Move move, ServerLevel level, StandEntity stand, LivingEntity user) {
+        if (usesPinCap(move) && atPinCap(user)) {
+            fail(stand);
+            return false;
+        }
+        return switch (move) {
             case PLANT_BOMB -> plantBomb(level, stand, user);
-            case BOMB_THROW -> bombThrow(level, stand, user);
-            case SMOKE_BOMB -> smokeBomb(level, stand, user);
+            case BOMB_THROW -> {
+                bombThrow(level, stand, user);
+                yield true;
+            }
+            case SMOKE_BOMB -> {
+                smokeBomb(level, stand, user);
+                yield true;
+            }
             case ITEM_BOMB -> itemBomb(level, stand, user);
             case ENTITY_BOMB -> entityBomb(level, stand, user);
-        }
+        };
     }
 
     private static void fail(StandEntity stand) {
         stand.playSound(SoundEvents.DISPENSER_FAIL, 0.8F, 1.2F);
     }
 
-    private static void plantBomb(ServerLevel level, StandEntity stand, LivingEntity user) {
-        if (BombUtil.countPlanted(level, user) >= BombUtil.MAX_PLANTED_BOMBS) {
-            fail(stand);
-            return;
-        }
+    private static boolean plantBomb(ServerLevel level, StandEntity stand, LivingEntity user) {
         Vec3 eye = stand.getEyePosition(1.0F);
         BombUtil.Touch touch = BombUtil.touch(level, user, eye, BombUtil.aimFromStand(level, user, eye, PLANT_REACH), PLANT_REACH);
         if (touch == null || BombUtil.isProtectedCarrier(touch.entity())) {
-            return;
+            return false;
         }
         ClockBombEntity bomb = new ClockBombEntity(level);
         bomb.setOwner(user);
@@ -140,8 +202,11 @@ public final class BnrwkAbility extends StandEntityAbility {
         else {
             bomb.stickAt(touch.pos(), touch.face());
         }
-        level.addFreshEntity(bomb);
+        if (!level.addFreshEntity(bomb)) {
+            return false;
+        }
         stand.playSound(BnrwkAddon.PLANT.get(), 1.0F, 1.0F);
+        return true;
     }
 
     private static void bombThrow(ServerLevel level, StandEntity stand, LivingEntity user) {
@@ -187,12 +252,18 @@ public final class BnrwkAbility extends StandEntityAbility {
         stand.playSound(BnrwkAddon.SMOKE.get(), 1.0F, 1.0F);
     }
 
-    private static void itemBomb(ServerLevel level, StandEntity stand, LivingEntity user) {
+    @Nullable
+    private static ItemStack itemToArm(LivingEntity user) {
         InteractionHand hand = !user.getMainHandItem().isEmpty() ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
         ItemStack held = user.getItemInHand(hand);
-        if (held.isEmpty() || BombUtil.isProtected(held)) {
+        return held.isEmpty() || BombUtil.isProtected(held) ? null : held;
+    }
+
+    private static boolean itemBomb(ServerLevel level, StandEntity stand, LivingEntity user) {
+        ItemStack held = itemToArm(user);
+        if (held == null) {
             fail(stand);
-            return;
+            return false;
         }
         ItemStack single = held.copyWithCount(1);
         Vec3 start = stand.getEyePosition(1.0F);
@@ -200,41 +271,59 @@ public final class BnrwkAbility extends StandEntityAbility {
         ItemEntity item = new ItemEntity(level, start.x, start.y - 0.2, start.z, single);
         item.setDeltaMovement(look.scale(0.9).add(0, 0.12, 0));
         item.setPickUpDelay(15);
-        // the donor took the item before spawning; a refused spawn keeps it in the hand
         if (!level.addFreshEntity(item)) {
             fail(stand);
-            return;
-        }
-        if (!(user instanceof Player player && player.getAbilities().instabuild)) {
-            held.shrink(1);
+            return false;
         }
         ClockBombEntity bomb = new ClockBombEntity(level);
         bomb.setOwner(user);
         bomb.configure(ITEM_DAMAGE, ITEM_RADIUS, FUSE_TICKS, false);
         bomb.attachTo(item, item.position().add(0, item.getBbHeight() * 0.5, 0), Direction.UP);
-        level.addFreshEntity(bomb);
+        // A refused pin must leave neither an unarmed drop nor a missing inventory item.
+        if (!level.addFreshEntity(bomb)) {
+            item.discard();
+            fail(stand);
+            return false;
+        }
+        if (!(user instanceof Player player && player.getAbilities().instabuild)) {
+            held.shrink(1);
+        }
         stand.playSound(BnrwkAddon.PLANT.get(), 1.0F, 1.1F);
+        return true;
     }
 
-    private static void entityBomb(ServerLevel level, StandEntity stand, LivingEntity user) {
-        if (BombUtil.countPlanted(level, user) >= BombUtil.MAX_PLANTED_BOMBS) {
+    @Nullable
+    private static BombUtil.Touch entityTarget(LivingEntity user) {
+        BombUtil.Touch touch = BombUtil.touchEntity(user.level(), user, user.getEyePosition(1.0F),
+                user.getViewVector(1.0F), ENTITY_RANGE);
+        return touch != null && !BombUtil.isProtectedCarrier(touch.entity()) ? touch : null;
+    }
+
+    private static boolean hasEntityTarget(LivingEntity user) {
+        if (entityTarget(user) != null) {
+            return true;
+        }
+        // A press can deliver its aim before the user's new rotation. The perform still checks the actual eye ray.
+        Entity aimed = LivingComponentAction.getAimTarget(user).getEntity();
+        return aimed != null && aimed.isAlive() && !aimed.isSpectator() && !BombUtil.isProtectedCarrier(aimed)
+                && aimed.getBoundingBox().inflate(0.35).distanceToSqr(user.getEyePosition(1.0F)) <= ENTITY_RANGE * ENTITY_RANGE;
+    }
+
+    private static boolean entityBomb(ServerLevel level, StandEntity stand, LivingEntity user) {
+        BombUtil.Touch touch = entityTarget(user);
+        if (touch == null) {
             fail(stand);
-            return;
+            ConditionCheck.sendActionFailedMessage(null, NO_ENTITY_TARGET, user);
+            return false;
         }
-        BombUtil.Touch touch = BombUtil.touchEntity(level, user, user.getEyePosition(1.0F), user.getViewVector(1.0F), ENTITY_RANGE);
-        if (touch != null && touch.entity() != null && !BombUtil.isProtectedCarrier(touch.entity())) {
-            ClockBombEntity bomb = new ClockBombEntity(level);
-            bomb.setOwner(user);
-            bomb.configure(ENTITY_DAMAGE, ENTITY_RADIUS, FUSE_TICKS, false);
-            bomb.attachTo(touch.entity(), touch.pos(), touch.face());
-            level.addFreshEntity(bomb);
-            stand.playSound(BnrwkAddon.PLANT.get(), 1.0F, 1.0F);
+        ClockBombEntity bomb = new ClockBombEntity(level);
+        bomb.setOwner(user);
+        bomb.configure(ENTITY_DAMAGE, ENTITY_RADIUS, FUSE_TICKS, false);
+        bomb.attachTo(touch.entity(), touch.pos(), touch.face());
+        if (!level.addFreshEntity(bomb)) {
+            return false;
         }
-        else {
-            fail(stand);
-            if (user instanceof Player player) {
-                player.displayClientMessage(Component.translatable("action.rotp_bnrwk.bnrwk_entity_bomb.no_target"), true);
-            }
-        }
+        stand.playSound(BnrwkAddon.PLANT.get(), 1.0F, 1.0F);
+        return true;
     }
 }

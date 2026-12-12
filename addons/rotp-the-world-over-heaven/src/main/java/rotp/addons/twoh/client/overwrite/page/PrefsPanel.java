@@ -6,16 +6,19 @@ import static rotp.addons.twoh.client.overwrite.page.PageDraw.INK_FAINT;
 import java.nio.file.Path;
 import java.util.Locale;
 
+import rotp.addons.twoh.client.overwrite.MarkToggle;
 import rotp.addons.twoh.client.overwrite.OwPrefs;
 import rotp.addons.twoh.client.overwrite.OwPrefs.Pref;
+import rotp.addons.twoh.client.overwrite.OwRequests;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 
 /**
- * His own choices on the Quick Write tab (audit C8): time stop and Heaven running on into overtime by themselves, and
- * Heaven's laws written as permanent by the quick wheel and Over Heaven. A tick sends all three at once (OwPrefs).
+ * His own choices on the Quick Write tab (audit C8): time stop and Heaven running on into overtime by themselves,
+ * Heaven's laws written as permanent by the quick wheel and Over Heaven, and whether his fists leave marks. A tick
+ * sends all four at once (OwPrefs, MarkToggle).
  */
 public final class PrefsPanel {
     private static final int ROW_H = 16;
@@ -26,7 +29,7 @@ public final class PrefsPanel {
     private PrefsPanel() {}
 
     static int height() {
-        return FOLD_H + Pref.values().length * ROW_H + NOTE_H;
+        return FOLD_H + (Pref.values().length + 1) * ROW_H + NOTE_H;
     }
 
     /** Draws the panel with its top at {@code y}; returns its height. */
@@ -48,6 +51,16 @@ public final class PrefsPanel {
             });
             at += ROW_H;
         }
+        // the fourth box (decision 10): the marks switch, which was a skill-bar slot; the server keeps it
+        boolean marks = MarkToggle.enabled();
+        PageDraw.tickBox(g, x, at + 2, marks, ui.hover(x, at, w, ROW_H - 1));
+        PageDraw.fitText(g, Component.translatable("gui.rotp_twoh.prefs.marks_enabled"), x + 16, at + 4, w - 16, INK);
+        ui.note(g, x, at, w, ROW_H - 1, Component.translatable("gui.rotp_twoh.prefs.marks_enabled.desc"));
+        ui.hit(x, at, w, ROW_H - 1, () -> {
+            OwRequests.marks(!marks);
+            ui.sound();
+        });
+        at += ROW_H;
         if (!OwPrefs.confirmed()) {
             PageDraw.fitText(g, Component.translatable("gui.rotp_twoh.prefs.unconfirmed"), x, at + 1, w, INK_FAINT);
         }

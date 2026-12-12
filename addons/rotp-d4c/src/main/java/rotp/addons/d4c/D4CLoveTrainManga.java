@@ -9,6 +9,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 import javax.annotation.Nullable;
 
@@ -19,6 +20,7 @@ import rotp.addons.d4c.api.D4CLoveTrainVessel.Check;
 import rotp.addons.d4c.api.D4CLoveTrainVessel.CorpseSource;
 import rotp.addons.d4c.api.D4CLoveTrainVessel.Reason;
 import rotp.addons.d4c.client.D4CMummificationClient;
+import rotp.addons.d4c.network.D4CPayloads;
 import rotp.addons.d4c.network.MummificationStagePayload;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.PowerClass;
@@ -56,7 +58,6 @@ import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
-import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -83,6 +84,13 @@ public final class D4CLoveTrainManga {
             TagKey.create(Registries.ENTITY_TYPE, D4CAddon.id("love_train_vessel_requires_allow"));
 
     public static final String MSG_NEEDS_VESSEL = "message.rotp_d4c.love_train_manga.needs_vessel";
+    public static final String MSG_VESSEL_NOT_ALLOWED = "message.rotp_d4c.love_train_manga.vessel_not_allowed";
+    public static final String MSG_VESSEL_OWNED_BY_ANOTHER =
+            "message.rotp_d4c.love_train_manga.vessel_owned_by_another";
+    public static final String MSG_VESSEL_ALREADY_SERVING =
+            "message.rotp_d4c.love_train_manga.vessel_already_serving";
+    public static final String MSG_VESSEL_TOO_FAR = "message.rotp_d4c.love_train_manga.vessel_too_far";
+    public static final String MSG_VESSEL_NO_CORPSE = "message.rotp_d4c.love_train_manga.vessel_no_corpse";
     public static final String MSG_VESSEL_BOUND = "message.rotp_d4c.love_train_manga.vessel_bound";
     public static final String MSG_BECAME_VESSEL = "message.rotp_d4c.love_train_manga.became_vessel";
     public static final String MSG_RELEASED = "message.rotp_d4c.love_train_manga.released";
@@ -103,10 +111,12 @@ public final class D4CLoveTrainManga {
     static final String ALLOWED = "rotp_d4c.love_train.vessel_allowed";
     static final String EXPOSURE = "rotp_d4c.mummification";
     private static final String SENT_STAGE = "rotp_d4c.mummification_stage_sent";
+    private static final String DARKNESS_RECOVERY_UNTIL = "rotp_d4c.love_train.darkness_recovery_until";
 
     static final int USER_CHECK_TICKS = 10;
     static final int UPDATE_TICKS = 20;
     static final int EFFECT_TICKS = 40;
+    private static final int DARKNESS_RECOVERY_TICKS = 15 * 20;
     private static final String SLOT_PLAYER = "player";
     private static final String SLOT_CURIO = "curio:";
     private static final String SLOT_SOURCE = "source:";
@@ -253,13 +263,39 @@ public final class D4CLoveTrainManga {
     /** The nearest entity that can be this user's vessel now, or null. */
     @Nullable
     public static LivingEntity findVessel(ServerPlayer user) {
-        double radius = D4CConfig.loveTrainVesselRadius();
-        return user.level().getEntitiesOfClass(LivingEntity.class, user.getBoundingBox().inflate(radius),
-                        entity -> entity != user && entity.isAlive()).stream()
-                .sorted(Comparator.comparingDouble(entity -> entity.distanceToSqr(user)))
+        return searched(user)
                 .filter(entity -> canServe(entity, user).ok())
                 .findFirst()
                 .orElse(null);
+    }
+
+    /**
+     * The line Love Train is refused with when {@link #findVessel} finds none: why the nearest Ticket to Ride user it
+     * looked at cannot serve, or {@link #MSG_NEEDS_VESSEL} when it saw none (FB-13: a maid never allowed was
+     * refused as if no one stood there).
+     */
+    static String refusalKey(ServerPlayer user) {
+        Reason reason = searched(user)
+                .map(entity -> canServe(entity, user).reason())
+                .filter(found -> found != Reason.NO_TICKET_TO_RIDE)
+                .findFirst()
+                .orElse(Reason.NO_TICKET_TO_RIDE);
+        return switch (reason) {
+            case NOT_ALLOWED -> MSG_VESSEL_NOT_ALLOWED;
+            case OWNED_BY_ANOTHER -> MSG_VESSEL_OWNED_BY_ANOTHER;
+            case ALREADY_SERVING -> MSG_VESSEL_ALREADY_SERVING;
+            case OUT_OF_RANGE -> MSG_VESSEL_TOO_FAR;
+            case NO_COMPLETE_CORPSE -> MSG_VESSEL_NO_CORPSE;
+            default -> MSG_NEEDS_VESSEL;
+        };
+    }
+
+    // the living entities the vessel search looks at, nearest first
+    private static Stream<LivingEntity> searched(ServerPlayer user) {
+        double radius = D4CConfig.loveTrainVesselRadius();
+        return user.level().getEntitiesOfClass(LivingEntity.class, user.getBoundingBox().inflate(radius),
+                        entity -> entity != user && entity.isAlive()).stream()
+                .sorted(Comparator.comparingDouble(entity -> entity.distanceToSqr(user)));
     }
 
     // ------------------------------------------------------------------ the corpse
@@ -620,7 +656,30 @@ public final class D4CLoveTrainManga {
         }
         int stage = stageOf(exposure, stages);
         applyStage(entity, stage);
+        if (entity instanceof Player player) {
+            updateDarkness(player, data, stage, carrying);
+        }
         syncChangedStage(entity, stage);
+    }
+
+    private static void updateDarkness(Player player, CompoundTag data, int stage, boolean carrying) {
+        if (stage < 2) {
+            data.remove(DARKNESS_RECOVERY_UNTIL);
+            return;
+        }
+        long now = player.level().getGameTime();
+        if (carrying) {
+            // Retain a short recovery window from the last active update, including across relogging.
+            data.putLong(DARKNESS_RECOVERY_UNTIL, now + DARKNESS_RECOVERY_TICKS);
+        }
+        long remaining = data.getLong(DARKNESS_RECOVERY_UNTIL) - now;
+        if (remaining <= 0) {
+            data.remove(DARKNESS_RECOVERY_UNTIL);
+            return;
+        }
+        // Let vanilla merge and expire Darkness so an effect from another source can outlast the vessel's.
+        int duration = (int) Math.min(EFFECT_TICKS, remaining);
+        player.addEffect(new MobEffectInstance(MobEffects.DARKNESS, duration, 0, true, false, true));
     }
 
     private static void syncChangedStage(LivingEntity entity, int stage) {
@@ -658,7 +717,7 @@ public final class D4CLoveTrainManga {
     }
 
     private static void sendStage(ServerPlayer player, MummificationStagePayload payload) {
-        if (player.connection != null && player.connection.hasChannel(MummificationStagePayload.TYPE)) {
+        if (D4CPayloads.canReceive(player, MummificationStagePayload.TYPE)) {
             PacketDistributor.sendToPlayer(player, payload);
         }
     }
@@ -672,9 +731,6 @@ public final class D4CLoveTrainManga {
         set(entity, MobEffects.MOVEMENT_SLOWDOWN, stage - 1);
         if (entity instanceof Player) {
             set(entity, MobEffects.DIG_SLOWDOWN, stage - 1);
-            if (stage >= 2) {
-                set(entity, MobEffects.DARKNESS, 0);
-            }
         }
         if (stage >= 4) {
             // unconscious: the core's stun stops moving, clicks, abilities and a mob's AI; never any damage
@@ -739,19 +795,14 @@ public final class D4CLoveTrainManga {
         }
     }
 
-    // LOW: before the remains of a dying body that absorbed the corpse are made (LOWEST)
-    @SubscribeEvent(priority = EventPriority.LOW)
-    public static void onDeath(LivingDeathEvent event) {
-        LivingEntity dying = event.getEntity();
-        if (dying.level().isClientSide() || event.isCanceled()) {
-            return;
-        }
+    static void endVesselDeath(LivingEntity dying) {
         ServerPlayer user = runningUser(dying);
         if (user != null) {
             D4CPhase2BService.endMangaLoveTrain(user, MSG_END_VESSEL_LOST);
         }
         dying.getPersistentData().remove(EXPOSURE);
         dying.getPersistentData().remove(SERVING);
+        dying.getPersistentData().remove(DARKNESS_RECOVERY_UNTIL);
         TRACKED.remove(dying.getUUID());
         syncChangedStage(dying, 0);
     }

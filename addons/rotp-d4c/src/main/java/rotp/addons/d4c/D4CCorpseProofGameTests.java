@@ -24,6 +24,8 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -211,7 +213,7 @@ public final class D4CCorpseProofGameTests {
     }
 
     @GameTest(template = "empty", batch = "d4c_corpse_proof_disabled")
-    public static void corpseBehavesNormallyWithUniquenessDisabled(GameTestHelper helper) {
+    public static void corpseDropsStayProtectedWithUniquenessDisabled(GameTestHelper helper) {
         D4CCorpseUniquenessGameTests.enforced(helper, registry -> {
             boolean original = D4CConfig.corpseUniqueness();
             ItemEntity damaged = null;
@@ -219,20 +221,22 @@ public final class D4CCorpseProofGameTests {
             ItemEntity lost = null;
             try {
                 expired = drop(helper, D4CAddon.SAINT_CORPSE_RIGHT_EYE.get());
-                ((ItemEntityAgeAccess) expired).d4c$setAge(5999);
-                expired.tick();
-                helper.assertTrue(!expired.isRemoved(), "setup: the old drop expired with uniqueness enabled");
+                helper.assertTrue(expired.getAge() == Short.MIN_VALUE,
+                        "setup: the original drop must have unlimited life");
 
                 D4CConfig.CORPSE_UNIQUENESS.set(false);
                 damaged = drop(helper, D4CAddon.SAINT_CORPSE_HEART.get());
-                helper.assertTrue(damaged.hurt(damaged.damageSources().lava(), 100.0F) && damaged.isRemoved(),
-                        "a normal drop did not take lava damage with uniqueness disabled");
+                helper.assertTrue(!damaged.getItem().has(D4CSaintCorpse.TOKEN.get())
+                                && !damaged.hurt(damaged.damageSources().lava(), 100.0F) && !damaged.isRemoved(),
+                        "disabling uniqueness must leave ordinary corpse drops untracked and fireproof");
                 expired.tick();
-                helper.assertTrue(expired.isRemoved(), "an existing drop did not expire with uniqueness disabled");
+                helper.assertTrue(!expired.isRemoved() && expired.getAge() == Short.MIN_VALUE,
+                        "an existing drop must retain its unlimited life when uniqueness is disabled");
                 lost = drop(helper, D4CAddon.SAINT_CORPSE_SPINE.get());
                 lost.setPos(lost.getX(), helper.getLevel().getMinBuildHeight() - 100.0D, lost.getZ());
-                lost.tick();
-                helper.assertTrue(lost.isRemoved(), "a normal drop was rescued from the void with uniqueness disabled");
+                NeoForge.EVENT_BUS.post(new EntityTickEvent.Pre(lost));
+                helper.assertTrue(!lost.isRemoved() && lost.getY() == helper.getLevel().getMinBuildHeight() + 4.0D,
+                        "void rescue must keep working with uniqueness disabled");
             }
             finally {
                 D4CConfig.CORPSE_UNIQUENESS.set(original);

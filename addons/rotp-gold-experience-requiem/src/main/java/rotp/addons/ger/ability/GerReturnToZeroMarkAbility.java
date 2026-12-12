@@ -44,12 +44,12 @@ public final class GerReturnToZeroMarkAbility
                             serverLevel,
                             player,
                             MARK_CHUNK_RADIUS);
-            if (result != GerRtzRewindService.Result.SUCCESS) {
-                player.displayClientMessage(
-                        Component.translatable(
-                                result.translationKey()),
-                        true);
-            }
+            player.displayClientMessage(
+                    Component.translatable(
+                            result == GerRtzRewindService.Result.SUCCESS
+                                    ? "geraddon.return_to_zero.marked"
+                                    : result.translationKey()),
+                    true);
         }
     }
 }

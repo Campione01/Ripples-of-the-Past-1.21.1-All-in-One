@@ -226,6 +226,21 @@ public final class TwohVoice {
         say(player, cue, target);
     }
 
+    enum WriteSound {
+        OFFENSE("overwrite_offense"), SUPPORT("overwrite_support"), NEGATE("overwrite_negate");
+
+        final String event;
+
+        WriteSound(String event) {
+            this.event = event;
+        }
+    }
+
+    static void overwriteSound(ServerLevel level, Vec3 position, WriteSound sound) {
+        level.playSound(null, position.x, position.y, position.z,
+                TheWorldOverHeavenAddon.sound(sound.event).get(), SoundSource.PLAYERS, 1, 1);
+    }
+
     static void recordsZeroed(ServerPlayer player, LivingEntity zeroer) {
         say(player, Cue.COUNTERED, zeroer);
     }

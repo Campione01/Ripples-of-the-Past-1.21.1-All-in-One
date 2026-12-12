@@ -1,16 +1,16 @@
 {
   "jojo_ripples.skill.highway_star_room": "幻象房間",
   "jojo_ripples.skill.highway_star_room_remove": "解除房間",
-  "jojo_ripples.skill.highway_star_room.desc": "在32格內的牆面設定幻象。取得首個進入者的氣味，隨後釋放八隻腳掌。消耗300體力，冷卻30秒。",
+  "jojo_ripples.skill.highway_star_room.desc": "在32格內的牆面設定幻象。取得首個進入者的氣味，隨後釋放八隻腳掌。",
   "jojo_ripples.skill.highway_star_room.controls": "瞄準牆面設定；按住%s並點擊房間技能，可解除自己的房間。",
   "entity.highwaystar.highway_star_room": "幻象房間",
   "action.highwaystar.highway_star_room": "幻象房間",
   "action.highwaystar.highway_star_room_remove": "解除房間",
   "highwaystar.ability.highway_star_room": "幻象房間",
   "highwaystar.ability.highway_star_room_remove": "解除房間",
-  "action.highwaystar.highway_star_room.desc": "在32格內的牆面設定幻象。取得首個進入者的氣味，隨後釋放八隻腳掌。消耗300體力，冷卻30秒。",
+  "action.highwaystar.highway_star_room.desc": "在32格內的牆面設定幻象。取得首個進入者的氣味，隨後釋放八隻腳掌。",
   "action.highwaystar.highway_star_room.controls": "瞄準牆面設定；按住%s可解除自己的房間。",
-  "highwaystar.ability.highway_star_room.desc": "在32格內的牆面設定幻象。取得首個進入者的氣味，隨後釋放八隻腳掌。消耗300體力，冷卻30秒。",
+  "highwaystar.ability.highway_star_room.desc": "在32格內的牆面設定幻象。取得首個進入者的氣味，隨後釋放八隻腳掌。",
   "highwaystar.ability.highway_star_room.controls": "瞄準牆面設定；按住%s可解除自己的房間。",
   "action.highwaystar.condition.room_player_only": "僅玩家可以設定幻象房間",
   "action.highwaystar.condition.room_needs_wall": "請瞄準前方有兩格空位的牆面",
@@ -48,7 +48,7 @@
   "message.highwaystar.drain_mode.leave_one_hp": "吸取模式: 留其一命",
   "message.highwaystar.drain_mode.no_damage": "吸取模式: 只追蹤，不傷害",
   "gui.highwaystar.tracking": "選擇追蹤目標",
-  "gui.highwaystar.tracking.search": "搜尋名稱...",
+  "gui.highwaystar.tracking.search": "搜尋",
   "gui.highwaystar.filter.all": "全部",
   "gui.highwaystar.filter.player": "玩家",
   "gui.highwaystar.filter.animal": "動物",
@@ -85,5 +85,7 @@
   "highwaystar.configuration.highwaystar": "公路之星",
   "highwaystar.configuration.highwaystar.tooltip": "替身『公路之星』的設定",
   "entity.highwaystar.highway_star": "公路之星",
-  "entity.highwaystar.highway_star_sole": "公路之星足"
+  "entity.highwaystar.highway_star_sole": "公路之星足",
+  "gui.highwaystar.tracking.search.tip": "名稱，或 mod:<模組>",
+  "gui.highwaystar.tracking.none": "附近沒有氣味"
 }

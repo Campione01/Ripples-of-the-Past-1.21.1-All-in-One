@@ -1,0 +1,19 @@
+{
+  "replace": false,
+  "values": [
+    "#minecraft:leaves",
+    "#minecraft:flowers",
+    "#minecraft:saplings",
+    "#minecraft:crops",
+    "#minecraft:corals",
+    "#minecraft:coral_plants",
+    "minecraft:sunflower",
+    "minecraft:bamboo",
+    "minecraft:moss_block",
+    "minecraft:vine",
+    "minecraft:lily_pad",
+    "minecraft:pumpkin",
+    "minecraft:melon",
+    "minecraft:cactus"
+  ]
+}

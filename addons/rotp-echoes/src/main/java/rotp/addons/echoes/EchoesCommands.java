@@ -6,6 +6,7 @@ import static net.minecraft.commands.Commands.literal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 import com.mojang.brigadier.arguments.StringArgumentType;
 
@@ -23,6 +24,8 @@ import net.neoforged.neoforge.event.RegisterCommandsEvent;
 public final class EchoesCommands {
     // 092 ChatCommand: "/echo \u6e05\u9664\u51bb\u7ed3" releases stuck freezes
     public static final String CLEAR_FREEZE = "\u6e05\u9664\u51bb\u7ed3";
+    private static final Set<String> CLEAR_FREEZE_ALIASES =
+            Set.of(CLEAR_FREEZE, "clear_freeze", "\u6e05\u9664\u51cd\u7d50");
     // 092 cleared every freeze for anyone; clearing others' needs op 2
     public static final int CLEAR_ALL_PERMISSION = 2;
 
@@ -48,9 +51,8 @@ public final class EchoesCommands {
                                                     context,
                                                     "message");
                                     // 092 checked this before the Stand
-                                    if (message.trim()
-                                            .toLowerCase(Locale.ROOT)
-                                            .equals(CLEAR_FREEZE)) {
+                                    if (CLEAR_FREEZE_ALIASES.contains(
+                                            message.trim().toLowerCase(Locale.ROOT))) {
                                         boolean all = context.getSource()
                                                 .hasPermission(
                                                         CLEAR_ALL_PERMISSION);

@@ -16,9 +16,11 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import rotp.addons.twoh.net.OverwriteClientPayloads;
+import rotp.addons.twoh.net.OverwriteChargeV2Payload;
 import rotp.addons.twoh.net.OverwritePagePayload;
 import rotp.addons.twoh.net.OverwriteQuotes;
 import rotp.addons.twoh.net.OverwriteWire.Operation;
+import rotp.addons.twoh.net.OverwriteWire.ResultCode;
 import rotp.addons.twoh.net.OverwriteWire.TargetKind;
 import rotp.addons.twoh.net.OverwriteWire.TargetMode;
 import rotp.addons.twoh.net.OverwriteWire.TargetRef;
@@ -26,6 +28,7 @@ import rotp.addons.twoh.overwrite.OverwriteAvailability;
 import rotp.addons.twoh.overwrite.OverwriteAvailability.Code;
 import rotp.addons.twoh.overwrite.OverwriteDefinitions;
 import rotp.addons.twoh.overwrite.OverwriteMarks;
+import rotp.addons.twoh.overwrite.OverwriteStates;
 import rotp.addons.twoh.overwrite.StandMoveNames;
 import rotp.core.core.JojoRegistries;
 import rotp.core.powersystem.PowerClass;
@@ -34,7 +37,7 @@ import rotp.core.powersystem.PowerClass;
  * UC-D34 (TW-BT4-2): a single-skill seal on a Gold Experience Requiem user can name Return to Zero. The server lists
  * the user's moves on his mark row; the page's reading of that row must name Return to Zero by its own name (as the
  * page's StandMoveNames reads it) and accept it by the row's facts (the shared OverwriteAvailability), as the server's
- * quote and arming do. What the page's own row tables and cycler make of the list is the client-side contract's.
+ * quote and immediate write do. The page's own row tables and cycler are covered by the client-side contract.
  */
 @GameTestHolder(TheWorldOverHeavenAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -108,9 +111,13 @@ public final class TwohSealMovePickerGameTests {
             var quote = last(payloads, OverwriteQuotes.Reply.class).quotes().getFirst();
             helper.assertValueEqual(quote.status(), Code.OK, "UC-D34 the server's quote for sealing Return to Zero");
             TwohOverwriteRuntime.arm(author, new OverwriteClientPayloads.Arm(page.nonce(), ref, operation, -1));
-            var orders = List.copyOf(TwohOverwriteRuntime.state(author).assignments.values());
-            helper.assertTrue(orders.size() == 1 && ZEROING.toString().equals(orders.getFirst().option()),
-                    "UC-D34 the armed seal does not name Return to Zero: " + orders);
+            var result = last(payloads, OverwriteChargeV2Payload.class).results().getFirst();
+            helper.assertValueEqual(result.code(), ResultCode.SUCCESS, "UC-D34 the seal must write immediately");
+            var records = OverwriteStates.records(target).stream()
+                    .filter(record -> record.author().equals(author.getUUID()) && record.operation().equals(definition.id()))
+                    .toList();
+            helper.assertTrue(records.size() == 1 && ZEROING.toString().equals(records.getFirst().option()),
+                    "UC-D34 the written seal does not name Return to Zero: " + records);
         } finally {
             server.setPvpAllowed(pvp);
             TwohConfig.OVERWRITE_HOSTILE_ON_PLAYERS.set(hostility);

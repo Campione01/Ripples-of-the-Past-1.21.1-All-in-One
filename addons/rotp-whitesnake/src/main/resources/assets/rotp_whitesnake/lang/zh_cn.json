@@ -36,6 +36,7 @@
     "jojo.message.action_condition.whitesnake_stand_disc_stale":  "该光盘已不再匹配目标被取出的替身。",
     "jojo.message.action_condition.whitesnake_stand_disc_target":  "该替身光盘属于其他目标。",
     "jojo.message.action_condition.whitesnake_stand_held":  "该光盘上的替身已被其他玩家持有。",
+    "jojo.message.action_condition.whitesnake_protected_disc":  "你无法取走这个目标的替身。",
     "rotp_whitesnake.stand_disc.owner":  "替身持有者：%s",
     "rotp_whitesnake.stand_disc.bound_hint":  "已取出的光盘已绑定；请使用白蛇恢复。",
     "rotp_whitesnake.stand_disc.bound_use":  "该已取出的光盘必须由白蛇恢复。",
@@ -96,5 +97,6 @@
     "tooltip.rotp_whitesnake.disc.shift_hint":  "按住 %1$s 或 %2$s 查看全部效果",
     "message.rotp_whitesnake.random_disc":  "光碟获得了随机效果: %s",
     "message.rotp_whitesnake.no_buff_to_extract":  "没有可以抽出的增益。",
-    "message.rotp_whitesnake.extracted_buff":  "已将 %s 抽成光碟。"
+    "message.rotp_whitesnake.extracted_buff":  "已将 %s 抽成光碟。",
+    "rotp_whitesnake.disguise.search.tip":  "名称，或 mod:<模组>"
 }

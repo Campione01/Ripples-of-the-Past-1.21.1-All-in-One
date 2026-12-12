@@ -21,6 +21,7 @@ import rotp.core.impl.stands._entitybase.StandEntityPunchAbility;
 import rotp.core.impl.stands.crazydiamond.CrazyDAngeloRockPunchInput;
 import rotp.core.impl.stands.crazydiamond.CrazyDLeaveObjectPunchInput;
 import rotp.core.impl.stands.crazydiamond.CrazyDMisshapingPunchInput;
+import rotp.core.impl.stands.goldexperience.GECreatedLifeformEffect;
 import rotp.core.impl.stands.goldexperience.GoldExperienceEntityLifeshotAbility;
 import rotp.core.impl.stands.goldexperience.GoldExperienceToothLifeformAbility;
 import rotp.core.impl.stands.theworld.TimeStopAbility;
@@ -75,6 +76,21 @@ public final class MobPowerUtil {
             TagKey.create(
                     Registries.ENTITY_TYPE,
                     MobsWithPowersAddon.id("power_ai_excluded"));
+    private static final TagKey<EntityType<?>> RARE_MOBS =
+            TagKey.create(Registries.ENTITY_TYPE, MobsWithPowersAddon.id("rare_mobs"));
+    private static final TagKey<EntityType<?>> ELITE_MOBS =
+            TagKey.create(Registries.ENTITY_TYPE, MobsWithPowersAddon.id("elite_mobs"));
+    private static final Set<String> DISRUPTIVE_STANDS = Set.of(
+            "jojo_ripples:star_platinum",
+            "jojo_ripples:the_world",
+            "rotp_theworld:the_world",
+            "rotp_ova_addon:the_world_ova",
+            "rotp_shadowtheworld:shadowtheworld",
+            "rotp_mandom:mandom",
+            "rotp_twoh:the_world_over_heaven",
+            "rotp_mih:made_in_heaven",
+            "geraddon:ger_stand",
+            "rotp_ctr:catch_the_rainbow");
     public static final String PROCESSED_TAG = "rotp_mwp:processed";
     public static final String STAND_HELD_KEY_TAG =
             "rotp_mwp:stand_held_key";
@@ -169,11 +185,20 @@ public final class MobPowerUtil {
     }
 
     public static boolean isGoldExperienceCreated(Mob mob) {
-        CompoundTag serialized = new CompoundTag();
-        mob.saveWithoutId(serialized);
-        ResourceLocation lootTable = ResourceLocation.tryParse(
-                serialized.getString("DeathLootTable"));
-        return BuiltInLootTables.EMPTY.location().equals(lootTable);
+        return GECreatedLifeformEffect.hasBirthStamp(mob)
+                || BuiltInLootTables.EMPTY.equals(mob.getLootTable());
+    }
+
+    public static boolean isElite(LivingEntity mob) {
+        return mob.getType().is(ELITE_MOBS) || mob.getTags().contains("rotp_mwp.elite");
+    }
+
+    public static boolean isRare(LivingEntity mob) {
+        return mob.getType().is(RARE_MOBS) || mob.getTags().contains("rotp_mwp.rare");
+    }
+
+    public static boolean isDisruptiveStand(StandType stand) {
+        return DISRUPTIVE_STANDS.contains(stand.getId().toString());
     }
 
     public static boolean advancementGateOpen(MinecraftServer server) {
@@ -201,7 +226,7 @@ public final class MobPowerUtil {
     /**
      * The Stands a creature's roll draws from, in the order of the draw (R773 STANDPOOL): every enabled Stand the core
      * does not ban and the Arrow does not exclude (an evolution-only form), add-on Stands only with useAddonStands, minus
-     * blockedStandsForMobs, and minus the Stands whose mob tier is OUT (MobStandTiers). It does not read the Arrow's
+     * blockedStandsForMobs, disruptive Stands, and Stands whose tier is OUT (MobStandTiers). It does not read the Arrow's
      * Stand tag: the tier table decides. King Crimson is VERY RARE there (the owner, 2026-11-12: "開放，但機率偏低";
      * 2026-11-25: its chance goes down as the pool grows).
      */
@@ -221,7 +246,7 @@ public final class MobPowerUtil {
 
     /** What a Stand weighs in that draw: its mob tier's weight (MobStandTiers), 0 when OUT. */
     public static double randomStandWeight(StandType stand) {
-        return MobStandTiers.weight(stand);
+        return isDisruptiveStand(stand) ? 0.0D : MobStandTiers.weight(stand);
     }
 
     /**

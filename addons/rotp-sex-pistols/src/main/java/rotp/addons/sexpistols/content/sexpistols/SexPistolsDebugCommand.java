@@ -67,13 +67,11 @@ public final class SexPistolsDebugCommand {
                 .loadedMembers(player.serverLevel())
                 .size();
         source.sendSuccess(
-                () -> Component.literal(
-                        "Sex Pistols debug: shared hungry="
-                                + hungry
-                                + ", active pistols="
-                                + members
-                                + ", hungerTicks="
-                                + coordinator.hungerTicks()),
+                () -> Component.translatable(
+                        "commands.rotp_sex_pistols.spdebug.hungry",
+                        onOff(hungry),
+                        members,
+                        coordinator.hungerTicks()),
                 true);
         return members;
     }
@@ -94,9 +92,9 @@ public final class SexPistolsDebugCommand {
                 false,
                 true));
         source.sendSuccess(
-                () -> Component.literal(
-                        "Sex Pistols debug: applied Joyful level "
-                                + level),
+                () -> Component.translatable(
+                        "commands.rotp_sex_pistols.spdebug.joyful",
+                        level),
                 true);
         return level;
     }
@@ -108,8 +106,8 @@ public final class SexPistolsDebugCommand {
         ServerPlayer player = source.getPlayerOrException();
         player.removeEffect(SexPistolsEffects.JOYFUL);
         source.sendSuccess(
-                () -> Component.literal(
-                        "Sex Pistols debug: cleared Joyful"),
+                () -> Component.translatable(
+                        "commands.rotp_sex_pistols.spdebug.clear_joyful"),
                 true);
         return 1;
     }
@@ -128,17 +126,13 @@ public final class SexPistolsDebugCommand {
                 .filter(member -> member.getEatingTicks() > 0)
                 .count();
         source.sendSuccess(
-                () -> Component.literal(
-                        "Sex Pistols debug: sharedHungry="
-                                + coordinator.isHungry()
-                                + ", sharedHungerTicks="
-                                + coordinator.hungerTicks()
-                                + ", pistols="
-                                + members.size()
-                                + ", eating="
-                                + eating
-                                + ", selected="
-                                + coordinator.selectedNumber()),
+                () -> Component.translatable(
+                        "commands.rotp_sex_pistols.spdebug.status",
+                        onOff(coordinator.isHungry()),
+                        coordinator.hungerTicks(),
+                        members.size(),
+                        eating,
+                        coordinator.selectedNumber()),
                 false);
         return members.size();
     }
@@ -158,8 +152,14 @@ public final class SexPistolsDebugCommand {
     }
 
     private static int noStand(CommandSourceStack source) {
-        source.sendFailure(Component.literal(
-                "Sex Pistols debug: player has no Sex Pistols stand"));
+        source.sendFailure(Component.translatable(
+                "commands.rotp_sex_pistols.spdebug.no_stand"));
         return 0;
+    }
+
+    private static Component onOff(boolean value) {
+        return Component.translatable(value
+                ? "commands.rotp_sex_pistols.spdebug.on"
+                : "commands.rotp_sex_pistols.spdebug.off");
     }
 }

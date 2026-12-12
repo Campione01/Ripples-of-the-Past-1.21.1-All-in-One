@@ -19,7 +19,7 @@ import rotp.core.powersystem.standpower.StandPower;
 
 /**
  * Sand Gliding and Sand Armor: clicks in the user's own Stand slot that switch a personal state on and off (donor StandAction
- * with autoSummonStand). Switching off never needs sand. The upkeep is paid per tick in TheFoolEvents.
+ * with autoSummonStand). Switching off costs no sand or stamina. The upkeep is paid per tick in TheFoolEvents.
  */
 public final class FoolToggleAbility extends Ability {
     public enum Kind {
@@ -56,7 +56,8 @@ public final class FoolToggleAbility extends Ability {
 
     @Override
     public float getStaminaCost(Power<?> context) {
-        return kind.stamina;
+        LivingEntity user = context != null ? context.getUser() : null;
+        return user != null && isActive(user) ? 0 : kind.stamina;
     }
 
     private boolean isActive(LivingEntity user) {
@@ -64,6 +65,10 @@ public final class FoolToggleAbility extends Ability {
             return kind == Kind.GLIDE ? ClientSandState.gliding : ClientSandState.armorActive;
         }
         return kind == Kind.GLIDE ? SandData.isGliding(user) : SandData.isArmorActive(user);
+    }
+
+    private static boolean canGlide(LivingEntity user) {
+        return !user.onGround() && !user.isInWater() && !user.isInLava() && !user.isPassenger();
     }
 
     @Override
@@ -78,7 +83,7 @@ public final class FoolToggleAbility extends Ability {
         }
         TheFoolConfig cfg = TheFoolConfig.COMMON;
         if (kind == Kind.GLIDE) {
-            if (user.onGround() || user.isInWater() || user.isPassenger()) {
+            if (!canGlide(user)) {
                 return ConditionCheck.createNegative(Component.translatable("rotp_the_fool.message.glide_needs_air"));
             }
             return SandUtil.requireBoth(user, power, cfg.costGlideTick.get() * 10, kind.stamina);
@@ -95,6 +100,18 @@ public final class FoolToggleAbility extends Ability {
         if (power == null) {
             return;
         }
+        if (isActive(user)) {
+            if (kind == Kind.GLIDE) {
+                SandData.setGlideTicks(user, 0);
+            }
+            else {
+                SandData.setArmorTicks(user, 0);
+            }
+            return;
+        }
+        if (kind == Kind.GLIDE && !canGlide(user)) {
+            return;
+        }
         if (!power.isSummoned() && power.getPowerType() != null) {
             power.getPowerType().summon(user, power);
         }
@@ -102,21 +119,17 @@ public final class FoolToggleAbility extends Ability {
             return;
         }
         TheFoolConfig cfg = TheFoolConfig.COMMON;
+        int upkeep = kind == Kind.GLIDE ? cfg.costGlideTick.get() : cfg.costArmorTick.get();
+        if (!SandManager.canAfford(user, upkeep)) {
+            return;
+        }
         if (kind == Kind.GLIDE) {
-            if (SandData.isGliding(user)) {
-                SandData.setGlideTicks(user, 0);
-            }
-            else if (SandManager.canAfford(user, cfg.costGlideTick.get())) {
-                SandData.setGlideTicks(user, 1);
-                SandData.setGlideImproved(user, power.getResolveLevel() >= 3);
-                SandData.setLastGlideTime(user, level.getGameTime());
-                user.fallDistance = 0.0F;
-            }
+            SandData.setGlideTicks(user, 1);
+            SandData.setGlideImproved(user, power.getResolveLevel() >= 3);
+            SandData.setLastGlideTime(user, level.getGameTime());
+            user.fallDistance = 0.0F;
         }
-        else if (SandData.isArmorActive(user)) {
-            SandData.setArmorTicks(user, 0);
-        }
-        else if (SandManager.canAfford(user, cfg.costArmorTick.get())) {
+        else {
             SandData.setArmorTicks(user, cfg.armorMaxTicks.get());
             SandData.setArmorImproved(user, power.getResolveLevel() >= 3);
         }

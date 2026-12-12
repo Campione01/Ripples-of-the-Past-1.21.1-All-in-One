@@ -7,15 +7,19 @@ import java.util.UUID;
 
 import com.mojang.authlib.GameProfile;
 
+import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestInfo;
 import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.network.Connection;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
@@ -23,8 +27,12 @@ import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -34,6 +42,8 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import rotp.addons.bnrwk.BnrwkAbility.Move;
 import rotp.addons.bnrwk.entity.ClockBombEntity;
+import rotp.addons.bnrwk.network.UseKeyPayload;
+import rotp.addons.bnrwk.network.UseKeyTracker;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.network.c2s.ClAbilityInputPacket;
@@ -64,6 +74,7 @@ public final class BnrwkInputPacketGameTests {
         ServerPlayer user = mockPlayer(helper, "BnrwkPacket");
         user.setNoGravity(true);
         user.teleportTo(level, origin.x, origin.y, origin.z, 0.0F, 0.0F);
+        checkUseKeyContexts(helper, user);
         StandPower power = PowerClass.STAND.attachGet(user);
         helper.assertTrue(StandPowerTransitions.insert(power, new StandInstance(BnrwkAddon.STAND.get())).applied(),
                 "Could not grant the Stand");
@@ -103,6 +114,86 @@ public final class BnrwkInputPacketGameTests {
         });
     }
 
+    private static void checkUseKeyContexts(GameTestHelper helper, ServerPlayer user) {
+        useKey(user, true);
+        helper.assertTrue(!UseKeyTracker.isDown(user), "Unrelated use-key press reached the pin tracker");
+        ClockBombEntity pin = new ClockBombEntity(helper.getLevel());
+        pin.stickAt(user.position().add(0, 1, 2), Direction.UP);
+        helper.assertTrue(helper.getLevel().addFreshEntity(pin), "Could not add the use-key fixture pin");
+        try {
+            useKey(user, true);
+            helper.assertTrue(UseKeyTracker.isDown(user), "A first press near the pin was rejected before interaction");
+            pin.interact(user, InteractionHand.MAIN_HAND);
+            pin.stickAt(user.position().add(0, 1, 8), Direction.UP);
+            useKey(user, true);
+            helper.assertTrue(UseKeyTracker.isDown(user), "The holder lost use-key tracking beyond interaction reach");
+        }
+        finally {
+            pin.discard();
+            useKey(user, false);
+        }
+        helper.assertTrue(!UseKeyTracker.isDown(user), "Use-key release was ignored after the pin disappeared");
+
+        ClockBombEntity attached = new ClockBombEntity(helper.getLevel());
+        attached.attachTo(user, user.getBoundingBox().getCenter(), Direction.UP);
+        helper.assertTrue(helper.getLevel().addFreshEntity(attached), "Could not add the carrier fixture pin");
+        try {
+            user.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.STICK));
+            useKey(user, true);
+            helper.assertTrue(UseKeyTracker.isDown(user), "An attached pin could not track a held use key");
+            attached.tick();
+            helper.assertTrue(!attached.isHeld(), "An occupied offhand paused an attached pin");
+            user.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+            attached.tick();
+            helper.assertTrue(attached.isHeld(), "Emptying both hands did not pause an attached pin during the hold");
+            user.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STICK));
+            attached.tick();
+            helper.assertTrue(!attached.isHeld(), "An occupied main hand did not resume the attached fuse");
+        }
+        finally {
+            attached.discard();
+            user.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+            user.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+            useKey(user, false);
+        }
+
+        ItemStack armed = new ItemStack(Items.STICK);
+        ListTag pins = new ListTag();
+        CompoundTag record = new CompoundTag();
+        record.putLong("Detonate", helper.getLevel().getGameTime() + 100);
+        pins.add(record);
+        ArmedItems.setPins(armed, pins);
+        int nextSlot = (user.getInventory().selected + 1) % Inventory.getSelectionSize();
+        try {
+            user.getInventory().setItem(nextSlot, armed);
+            useKey(user, true);
+            helper.assertTrue(UseKeyTracker.isDown(user), "Use-key press was lost ahead of the carried-slot packet");
+            user.getInventory().setItem(nextSlot, ItemStack.EMPTY);
+            user.setItemInHand(InteractionHand.OFF_HAND, armed);
+            useKey(user, true);
+            helper.assertTrue(UseKeyTracker.isDown(user), "Armed offhand use-key press was rejected");
+            user.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+            useKey(user, false);
+            helper.assertTrue(!UseKeyTracker.isDown(user), "Release after the last armed stack was removed was ignored");
+        }
+        finally {
+            user.getInventory().setItem(nextSlot, ItemStack.EMPTY);
+            user.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+            useKey(user, false);
+        }
+    }
+
+    private static void useKey(ServerPlayer player, boolean down) {
+        ByteBuf buffer = Unpooled.buffer();
+        try {
+            UseKeyPayload.STREAM_CODEC.encode(buffer, new UseKeyPayload(down));
+            UseKeyPayload.handle(UseKeyPayload.STREAM_CODEC.decode(buffer), payloadContext(player));
+        }
+        finally {
+            buffer.release();
+        }
+    }
+
     private static AbilityConditionCheck resolve(StandPower power, Ability ability) {
         try {
             Field cached = Power.class.getDeclaredField("cachedMovesThisTick");
@@ -117,13 +208,6 @@ public final class BnrwkInputPacketGameTests {
 
     // the press through the packet's codec and the server's handler, as lane BTD's BitesTheDustSafetyGameTests does
     private static void handle(GameTestHelper helper, ServerPlayer player, ClAbilityInputPacket sent) {
-        IPayloadContext context = (IPayloadContext) Proxy.newProxyInstance(IPayloadContext.class.getClassLoader(),
-                new Class<?>[] { IPayloadContext.class }, (proxy, method, args) -> {
-                    if (method.getName().equals("player")) {
-                        return player;
-                    }
-                    throw new UnsupportedOperationException("fixture: the handler asked for " + method.getName());
-                });
         Field typeField;
         Object registeredType;
         try {
@@ -138,7 +222,7 @@ public final class BnrwkInputPacketGameTests {
         try {
             ClAbilityInputPacket.Handler handler = new ClAbilityInputPacket.Handler(JojoMod.resLoc("clkey"));
             handler.encode(sent, buf);
-            handler.handle(handler.decode(buf), context);
+            handler.handle(handler.decode(buf), payloadContext(player));
         }
         finally {
             buf.release();
@@ -149,6 +233,16 @@ public final class BnrwkInputPacketGameTests {
                 throw new IllegalStateException("fixture: cannot restore the packet type", e);
             }
         }
+    }
+
+    private static IPayloadContext payloadContext(ServerPlayer player) {
+        return (IPayloadContext) Proxy.newProxyInstance(IPayloadContext.class.getClassLoader(),
+                new Class<?>[] { IPayloadContext.class }, (proxy, method, args) -> {
+                    if (method.getName().equals("player")) {
+                        return player;
+                    }
+                    throw new UnsupportedOperationException("fixture: the handler asked for " + method.getName());
+                });
     }
 
     private static ServerPlayer mockPlayer(GameTestHelper helper, String name) {

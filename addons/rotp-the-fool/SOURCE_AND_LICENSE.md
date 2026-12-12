@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-the-fool`, mod id `rotp_the_fool`, version `1.0.0-port.1`.
+- Module: `rotp-the-fool`, mod id `rotp_the_fool`, version `1.0.0-port.2`.
 - Original 1.16.5 add-on: `RotP-TheFool-1.0.0.jar` (The Fool (RotP Stand Addon), mod id `rotp_the_fool`), by Gocimenya, Inkegg; declared license: GNU GPL v3.0; SHA-256 `4AD64AC8933CF2606894F68AB9041FDB657C4F368505469D6C4EF00D92D33FD1`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-11-19 to 2026-12-05); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-11-19 to 2026-12-12); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 

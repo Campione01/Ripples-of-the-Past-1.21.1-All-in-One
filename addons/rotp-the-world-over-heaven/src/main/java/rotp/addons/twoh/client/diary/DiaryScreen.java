@@ -25,6 +25,7 @@ import rotp.addons.twoh.client.diary.ProseLayout.Piece;
 import rotp.addons.twoh.client.overwrite.DimensionNames;
 import rotp.core.api.sinner.SinnerQuotas;
 import rotp.core.api.sinner.SinnerSoulLedger;
+import rotp.core.config.client.screen.PaperKit;
 
 import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
@@ -43,9 +44,10 @@ import net.minecraft.world.level.Level;
  * v5): each page a list ({@link DiaryProse}), one record a paragraph ("Label: value."), a record met in dark ink and
  * one unmet in faint ink that still reads as a hint; the manga's notes as they are. The mouse over a record that has a
  * voice line darkens it a little; a right click plays the line.
- * The pages turn by a click on a page's outer edge (a folded corner shows where there is more), the arrow keys or the
- * wheel. The nether star placed in the diary sits in the binding. Over Heaven reads the server's snapshot
- * ({@link DiaryState}); Whitesnake reads Way to Heaven's own state. Read-only: it sends nothing to the server.
+ * The pages turn by a click on a page's outer edge (an arrow and a folded corner show where there is more; each page
+ * carries its number), the arrow keys or the wheel. The nether star placed in the diary sits in the binding. Over
+ * Heaven reads the server's snapshot ({@link DiaryState}); Whitesnake reads Way to Heaven's own state. Read-only: it
+ * sends nothing to the server.
  * <p>
  * The book is laid out in its own units and drawn at a whole number of screen pixels per unit, the largest that fits
  * the window and is no larger than the GUI scale, so the font and the paper stay crisp at every size.
@@ -77,6 +79,11 @@ public class DiaryScreen extends Screen {
     static final int RIM = 0xFF967446;
     static final int EAR_BACK = 0xFFCFB584;
     static final int EAR_BACK_HOVER = 0xFFBA9A66;
+    /** The phrase-done mark in the lang text, drawn as the paper glyph in its place. */
+    private static final String DONE_MARK = "✓";
+    /** The core's paper glyph sheet (PaperUi.GLYPHS: 72 x 72, cells of 9; ARROW at column 7 of row 0). */
+    private static final ResourceLocation PAPER_GLYPHS =
+            ResourceLocation.fromNamespaceAndPath("jojo_ripples", "textures/gui/settings/glyphs.png");
     /** The Whitesnake line's Stands as their own add-ons name them, with the English name when one is absent. */
     private static final String[] STAGE_FALLBACK = {"Whitesnake", "C-Moon", "Made in Heaven"};
 
@@ -292,9 +299,16 @@ public class DiaryScreen extends Screen {
         }
         if (spread > 0) {
             ear(g, LEFT_X, false, onEdge(mouseBx, mouseBy, false));
+            arrow(g, false, onEdge(mouseBx, mouseBy, false));
         }
         if (spread < SPREADS - 1) {
             ear(g, RIGHT_X, true, onEdge(mouseBx, mouseBy, true));
+            arrow(g, true, onEdge(mouseBx, mouseBy, true));
+        }
+        for (int side = 0; side < 2; side++) {
+            String number = (2 * spread + 1 + side) + " / " + DiaryProse.PAGES;
+            int px = side == 0 ? LEFT_X : RIGHT_X;
+            g.drawString(font, number, px + (PAGE_W - font.width(number)) / 2, PAGE_Y + PAGE_H - 11, FAINT, false);
         }
         ItemStack star = DiaryBackend.star(diary);
         boolean starShown = spread == 0 && !star.isEmpty() && !whitesnake();
@@ -343,7 +357,19 @@ public class DiaryScreen extends Screen {
                 }
                 continue;
             }
-            g.drawString(font, p.text(), x, y, colour, false);
+            int mark = p.text().indexOf(DONE_MARK);
+            if (mark >= 0) {
+                // the done mark is the paper style's own check, not the font's (a pack without Unifont boxes it)
+                String before = p.text().substring(0, mark);
+                g.drawString(font, before, x, y, colour, false);
+                int gx = x + font.width(before);
+                PaperKit.glyph(g, PaperKit.Glyph.CHECK, gx, y - 1, colour);
+                g.drawString(font, p.text().substring(mark + DONE_MARK.length()), gx + font.width(DONE_MARK), y,
+                        colour, false);
+            }
+            else {
+                g.drawString(font, p.text(), x, y, colour, false);
+            }
             if (p.ink() == Ink.STRUCK) {
                 strike(g, x - 1, x + p.w() + 1, y + 4, hot ? DARK_HOVER : DARK);
             }
@@ -373,6 +399,21 @@ public class DiaryScreen extends Screen {
         for (int k = 0; k < EAR; k++) {
             px(g, x0 + (right ? EAR - 1 - k : k), y0 + k, RIM);
         }
+    }
+
+    /**
+     * The way to turn, beside the folded corner: the core paper style's arrow (its glyph sheet's ARROW cell, as
+     * PaperKit.glyph draws it), mirrored on the left page; darker while the click strip is under the mouse.
+     */
+    private static void arrow(GuiGraphics g, boolean forward, boolean hot) {
+        int x = forward ? RIGHT_X + PAGE_W - EAR - 14 : LEFT_X + EAR + 5;
+        int y = PAGE_Y + PAGE_H - 11;
+        int colour = hot ? DARK : FAINT;
+        RenderSystem.enableBlend();
+        g.setColor((colour >> 16 & 0xFF) / 255F, (colour >> 8 & 0xFF) / 255F, (colour & 0xFF) / 255F, 1F);
+        g.blit(PAPER_GLYPHS, x, y, 9, 9, forward ? 63 : 72, 0, forward ? 9 : -9, 9, 72, 72);
+        g.setColor(1F, 1F, 1F, 1F);
+        RenderSystem.disableBlend();
     }
 
     // ---------------------------------------------------------------------------------------------- the reader
@@ -455,15 +496,13 @@ public class DiaryScreen extends Screen {
         return partial;
     }
 
-    /** How an advancement is had: the diary's own words for it, else the server's hint, else nothing. */
+    /** How an advancement is had: the server's hint (it follows the rules in force), else the diary's own words. */
     @Nullable
     private static String how(DiaryState.Row row) {
         String key = DiaryProse.V4 + "how." + row.advancement().getNamespace() + "."
                 + row.advancement().getPath().replace('/', '.');
-        if (I18n.exists(key)) {
-            return I18n.get(key);
-        }
-        return row.hint() != null ? row.hint().getString() : null;
+        return DiaryProse.how(row.hint() != null ? row.hint().getString() : null,
+                I18n.exists(key) ? I18n.get(key) : null);
     }
 
     /** The notes' marks read the same facts as the pages. */

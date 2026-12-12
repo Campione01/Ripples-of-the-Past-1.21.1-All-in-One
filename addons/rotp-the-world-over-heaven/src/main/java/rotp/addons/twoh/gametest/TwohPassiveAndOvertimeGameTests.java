@@ -49,32 +49,32 @@ public final class TwohPassiveAndOvertimeGameTests {
     public static void overtimePaymentsDrawActualSoulBalance(GameTestHelper helper) {
         try (var player = new RecordingPlayer(helper)) {
             int normalTicks = player.start(helper, false);
-            TwohSoulEnergy.set(player, 16);
+            TwohSoulEnergy.set(player, 13);
             player.advance(normalTicks - 1);
-            helper.assertTrue(player.souls.equals(List.of(new SoulEnergyPayload(16, 16, 0, -1))) && player.overtime.isEmpty(),
+            helper.assertTrue(player.souls.equals(List.of(new SoulEnergyPayload(13, 13, 0, -1))) && player.overtime.isEmpty(),
                     "The ordinary stop advertised a drain");
 
             player.advance(1);
-            player.expect(helper, 2, new SoulEnergyPayload(14, -2, 2, 100));
+            player.expect(helper, 2, new SoulEnergyPayload(11, -2, 2, 100));
             player.expectOvertime(helper, 1, new TwohOvertimePayload(TwohOvertimePayload.Kind.TIME_STOP, true,
-                    1, 2, 5, 5, false, 14, 0));
+                    1, 2, 5, 5, false, 11, 0));
             player.advance(7);
             TwohSoulEnergy.add(player, 1);
-            player.expect(helper, 3, new SoulEnergyPayload(15, 1, 2, 93));
+            player.expect(helper, 3, new SoulEnergyPayload(12, 1, 2, 93));
             player.advance(12);
             helper.assertTrue(player.souls.size() == 3, "An extra packet appeared before the next paid second");
             player.advance(1);
-            player.expect(helper, 4, new SoulEnergyPayload(13, -2, 2, 80));
+            player.expect(helper, 4, new SoulEnergyPayload(10, -2, 2, 80));
 
             for (int i = 0; i < 3; i++) {
                 player.advance(TimeStopOvertimePolicy.EXTENSION_TICKS);
-                player.expect(helper, 5 + i, new SoulEnergyPayload(10 - 3 * i, -3, 3, 60 - 20 * i));
+                player.expect(helper, 5 + i, new SoulEnergyPayload(8 - 2 * i, -2, 2, 60 - 20 * i));
             }
             player.advance(TimeStopOvertimePolicy.EXTENSION_TICKS);
             player.expect(helper, 8, new SoulEnergyPayload(0, -4, 4, 100));
             player.expectOvertime(helper, 6, new TwohOvertimePayload(TwohOvertimePayload.Kind.TIME_STOP, true,
                     6, 4, 5, 5, false, 0, 0));
-            helper.assertValueEqual(TwohSoulEnergy.get(player), 0L, "The doubled rate actually debited four souls");
+            helper.assertValueEqual(TwohSoulEnergy.get(player), 0L, "The first price step debits four souls");
             player.advance(TimeStopOvertimePolicy.EXTENSION_TICKS);
             player.expect(helper, 9, new SoulEnergyPayload(0, 0, 0, -1));
             player.expectOvertime(helper, 7, new TwohOvertimePayload(TwohOvertimePayload.Kind.TIME_STOP, false,
@@ -147,7 +147,7 @@ public final class TwohPassiveAndOvertimeGameTests {
                     1, 0, 5, 5, true, 10, 0));
             player.advance(4 * TimeStopOvertimePolicy.EXTENSION_TICKS);
             player.expectOvertime(helper, 5, new TwohOvertimePayload(TwohOvertimePayload.Kind.TIME_STOP, true,
-                    5, 0, 5, 1, true, 9, 0));
+                    5, 1, 5, 1, true, 9, 0));
             helper.assertValueEqual(TwohSoulEnergy.get(player), 9L, "The discounted fractions added to one paid soul");
         }
         finally {

@@ -17,8 +17,11 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
+import rotp.addons.twoh.TwohMaterialAreaRuntimeGameTests;
 import rotp.addons.twoh.TwohMockPlayer;
+import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits;
 import rotp.core.api.time.TimeFlowFields;
+import rotp.core.powersystem.PowerClass;
 
 /** End-to-end tests of the overwrite ledger with the core personal tick and interaction hooks. */
 @GameTestHolder(TheWorldOverHeavenAddon.MOD_ID)
@@ -29,7 +32,7 @@ public final class IndividualTimeClockGameTests {
     @GameTest(template = "empty", batch = "twohIndividualTimeClock")
     public static void individualTimeFrozenMobCannotTradeButDiesNormally(GameTestHelper helper) {
         if (!usesCoreClock(helper)) return;
-        var author = new TwohMockPlayer(helper);
+        var author = author(helper);
         var villager = helper.spawn(EntityType.VILLAGER, new BlockPos(2, 2, 1));
         villager.setVillagerData(villager.getVillagerData().setProfession(VillagerProfession.FARMER));
         villager.getOffers();
@@ -53,7 +56,7 @@ public final class IndividualTimeClockGameTests {
     @GameTest(template = "empty", batch = "twohIndividualTimeClock")
     public static void individualTimeFrozenItemAndProjectileStayInPlace(GameTestHelper helper) {
         if (!usesCoreClock(helper)) return;
-        var author = new TwohMockPlayer(helper);
+        var author = author(helper);
         var level = helper.getLevel();
         Vec3 start = helper.absoluteVec(new Vec3(1.5, 7.5, 1.5));
         var item = new ItemEntity(level, start.x, start.y, start.z, new ItemStack(Items.STICK));
@@ -80,7 +83,7 @@ public final class IndividualTimeClockGameTests {
     @GameTest(template = "empty", batch = "twohIndividualTimeClock")
     public static void individualTimeCountsFasterAndSlowerTicks(GameTestHelper helper) {
         if (!usesCoreClock(helper)) return;
-        var author = new TwohMockPlayer(helper);
+        var author = author(helper);
         var slow = helper.spawnWithNoFreeWill(EntityType.PIG, new BlockPos(1, 4, 1));
         var fast = helper.spawnWithNoFreeWill(EntityType.PIG, new BlockPos(3, 4, 1));
         write(helper, author, slow, 0.5);
@@ -97,7 +100,7 @@ public final class IndividualTimeClockGameTests {
     @GameTest(template = "empty", batch = "twohIndividualTimeClock")
     public static void individualTimeMultipliesTheRegionalClock(GameTestHelper helper) {
         if (!usesCoreClock(helper)) return;
-        var author = new TwohMockPlayer(helper);
+        var author = author(helper);
         var target = helper.spawnWithNoFreeWill(EntityType.PIG, new BlockPos(1, 4, 1));
         target.setNoGravity(true);
         write(helper, author, target, 4);
@@ -116,7 +119,7 @@ public final class IndividualTimeClockGameTests {
     @GameTest(template = "empty", batch = "twohIndividualTimeClock")
     public static void individualTimeRestoreAppliesDeferredKnockback(GameTestHelper helper) {
         if (!usesCoreClock(helper)) return;
-        var author = new TwohMockPlayer(helper);
+        var author = author(helper);
         var target = helper.spawnWithNoFreeWill(EntityType.PIG, new BlockPos(2, 8, 1));
         target.setNoGravity(true);
         write(helper, author, target, 0);
@@ -131,6 +134,16 @@ public final class IndividualTimeClockGameTests {
                 helper.succeed();
             });
         });
+    }
+
+    /** These tests stop and quadruple clocks, which D4C's Saint's Corpse leaves to a TWOH user holding the whole corpse. */
+    private static TwohMockPlayer author(GameTestHelper helper) {
+        var author = new TwohMockPlayer(helper);
+        if (TwohCorpseLimits.restrictionsEnabled()) {
+            PowerClass.STAND.attachGet(author).setStand(TheWorldOverHeavenAddon.TWOH.get());
+            TwohMaterialAreaRuntimeGameTests.giveFullCorpse(author);
+        }
+        return author;
     }
 
     private static boolean usesCoreClock(GameTestHelper helper) {

@@ -39,6 +39,6 @@ public class GhostComputerItem extends GhostItem {
     @Override
     @Nullable
     protected Component getUsageHint() {
-        return Component.translatable("tooltip.burningdownthehouse.computer_hint").withStyle(ChatFormatting.DARK_GRAY);
+        return Component.translatable("tooltip.burningdownthehouse.computer_hint").withStyle(ChatFormatting.GRAY);
     }
 }

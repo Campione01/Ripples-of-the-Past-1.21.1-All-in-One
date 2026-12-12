@@ -1,6 +1,9 @@
 package rotp.addons.softandwet.ability;
 
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
@@ -18,6 +21,7 @@ import rotp.addons.softandwet.ladder.BubbleLadders;
 import rotp.addons.softandwet.plunder.PlunderKind;
 import rotp.addons.softandwet.shooting.Shooting;
 import rotp.core.api.perception.PerceptionBlockers;
+import rotp.core.client.ui.hud_power.PowerHudControlsElement;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.Ability;
@@ -77,9 +81,18 @@ public final class BubbleActionAbility extends StandEntityAbility {
     }
 
     @Override
-    public net.minecraft.network.chat.Component getName(Power<?> context) {
+    public void renderAbilityIcon(Power<?> context, GuiGraphics graphics, TextureAtlasSprite sprite, float x, float y, int color) {
+        super.renderAbilityIcon(context, graphics, sprite, x, y, color);
+        if (move == Move.PLUNDER_SPREAD && context instanceof StandPower power) {
+            PowerHudControlsElement.renderCooldownFill(graphics, x - 3, y - 3,
+                    power.getAbilityCooldownRatio(BubbleVolleyAbility.SPREAD_RECHARGE, 0));
+        }
+    }
+
+    @Override
+    public Component getName(Power<?> context) {
         return move == Move.PLUNDER && context != null && context.getUser() != null
-                ? net.minecraft.network.chat.Component.translatable(
+                ? Component.translatable(
                         "rotp_sw.plunder." + SoftAndWetSelection.selectedKind(context.getUser()).name().toLowerCase(java.util.Locale.ROOT))
                 : super.getName(context);
     }
@@ -108,23 +121,39 @@ public final class BubbleActionAbility extends StandEntityAbility {
         if (move == Move.PLUNDER_SPREAD && BubbleVolleyAbility.hasSpread(power.getUser())) {
             return ConditionCheck.POSITIVE;
         }
-        if (!ready(power.getUser())) {
-            return ConditionCheck.NEGATIVE;
-        }
-        return StandAbilityStamina.check(power, move.cost);
+        ConditionCheck ready = readiness(power.getUser());
+        return ready.isPositive() ? StandAbilityStamina.check(power, move.cost) : ready;
     }
 
-    private boolean ready(LivingEntity user) {
+    private ConditionCheck readiness(LivingEntity user) {
         return switch (move) {
-            case PLUNDER_SPREAD -> BubbleVolleyAbility.spreadReady(user);
-            case EXPLOSIVE_BUBBLE, RAPID_FIRE -> Shooting.canShoot(user);
-            case CHARGED_BOMB -> Shooting.canShoot(user);
-            case ITEM_BUBBLE -> Shooting.canItemBubble(user);
-            case GO_BEYOND -> Shooting.canGoBeyond(user);
-            case WATER_SHIELD -> Shooting.waterShieldCooldown(user) > 0;
-            case ENCASE_FLOAT -> Encasement.isEncased(user);
-            default -> true;
+            case PLUNDER_SPREAD -> ConditionCheck.noMessage(BubbleVolleyAbility.spreadReady(user));
+            case EXPLOSIVE_BUBBLE, RAPID_FIRE, CHARGED_BOMB -> shootingReadiness(user);
+            case ITEM_BUBBLE -> {
+                ConditionCheck shooting = shootingReadiness(user);
+                yield !shooting.isPositive() || Shooting.canItemBubble(user) ? shooting : refusal("no_item");
+            }
+            case GO_BEYOND -> Shooting.canGoBeyond(user) ? ConditionCheck.POSITIVE
+                    : refusal(Shooting.hasExplosiveSpin(user) ? "no_target" : "no_spin");
+            case WATER_SHIELD -> Shooting.waterShieldCooldown(user) > 0 ? ConditionCheck.POSITIVE : refusal("no_water");
+            case ENCASE_FLOAT -> Encasement.isEncased(user) ? ConditionCheck.POSITIVE : refusal("not_encased");
+            default -> ConditionCheck.POSITIVE;
         };
+    }
+
+    private static ConditionCheck shootingReadiness(LivingEntity user) {
+        if (Shooting.canShoot(user)) {
+            return ConditionCheck.POSITIVE;
+        }
+        if (!Shooting.isOn(user)) {
+            return refusal("shooting_off");
+        }
+        Shooting.State state = Shooting.state(user);
+        return state != null && state.overheated() ? refusal("overheated") : ConditionCheck.NEGATIVE;
+    }
+
+    private static ConditionCheck refusal(String key) {
+        return ConditionCheck.createNegative("soft_and_wet_" + key);
     }
 
     @Override
@@ -234,7 +263,8 @@ public final class BubbleActionAbility extends StandEntityAbility {
             }
             if (!started) {
                 started = true;
-                if (!ability.ready(user) || !StandAbilityStamina.canPay(power, move.cost)) {
+                boolean ready = move == Move.GO_BEYOND || ability.readiness(user).isPositive();
+                if (!ready || !StandAbilityStamina.canPay(power, move.cost)) {
                     startRecovery();
                     return;
                 }
@@ -302,7 +332,7 @@ public final class BubbleActionAbility extends StandEntityAbility {
         }
 
         private void tickHeld(ServerLevel level, LivingEntity user, StandPower power, BubbleActionAbility ability) {
-            if (!ability.ready(user) || !StandAbilityStamina.canPay(power, ability.move.cost)) {
+            if (!ability.readiness(user).isPositive() || !StandAbilityStamina.canPay(power, ability.move.cost)) {
                 startRecovery();
                 return;
             }

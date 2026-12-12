@@ -85,9 +85,12 @@ public final class RaceStageOneGameTests {
                     "A57_HAMON: release did not apply the three native values and charge once");
             helper.assertTrue(hamon.getEnergy() == energy, "A57_RESOURCE: the training write also modified the Hamon energy pool");
             hamon.setHamonStatPoints(HamonStat.STRENGTH, hamon.getStatPoints(HamonStat.STRENGTH) + 25, true, true);
-            helper.assertTrue(RaceOverwrites.restore(actor, actor, Operation.HAMON) == Code.OK
+            var restore = new RaceJobs.RestoreTraining(Operation.HAMON);
+            helper.assertTrue(RaceJobs.view(actor, actor).restores().contains(restore)
+                    && RaceOverwrites.restore(actor, actor, Operation.HAMON) == Code.OK
                     && hamon.getStatPoints(HamonStat.STRENGTH) == 25 && hamon.getStatPoints(HamonStat.CONTROL) == 0
-                    && hamon.getBreathingLevel() == 0, "A57_HAMON_RESTORE: undo ate later native practice or left a written bonus");
+                    && hamon.getBreathingLevel() == 0 && TwohSoulEnergy.get(actor) == 20_000 - 1640,
+                    "A57_HAMON_RESTORE: undo charged souls, ate later native practice or left a written bonus");
         }
         helper.succeed();
     }
@@ -162,7 +165,7 @@ public final class RaceStageOneGameTests {
             helper.assertTrue(RaceOverwrites.release(actor, target, resolve) == Code.OK
                             && power.resolveCounter.getResolveValue() == power.resolveCounter.getMaxResolveValue(power) / 2,
                     "A57_STAND_RESOLVE: native resolve was not raised to half its bar");
-            helper.assertTrue(RaceOverwrites.restorePrice(actor, target, Operation.STAND_XP) == 0,
+            helper.assertTrue(RaceOverwrites.authoredRecord(actor, target, Operation.STAND_XP).isEmpty(),
                     "A57_STAND_EVENT: spent experience would be restorable");
         }
         helper.succeed();
@@ -225,7 +228,7 @@ public final class RaceStageOneGameTests {
                         "A57_PROTECTED: release ignored the protected area hook or charged souls");
             } finally { NeoForge.EVENT_BUS.unregister(deny); }
             helper.assertTrue(RaceOverwrites.release(actor, target, decrease) == Code.OK
-                            && RaceOverwrites.restorePrice(target, target, Operation.HAMON) == 0,
+                            && RaceOverwrites.authoredRecord(target, target, Operation.HAMON).isEmpty(),
                     "A57_FORCE: legal hostile write still asked for consent or exposed self-withdrawal");
             PowerEffectImmunity.protect(target);
             try (var ignored = PowerEffectImmunity.register(TheWorldOverHeavenAddon.id("race_test_immunity"), 1_000,

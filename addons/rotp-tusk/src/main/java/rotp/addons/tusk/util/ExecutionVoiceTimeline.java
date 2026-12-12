@@ -209,16 +209,24 @@ public final class ExecutionVoiceTimeline {
             if (player.level() != speaker.level()) {
                 return;
             }
-            double distanceSquared = player.distanceToSqr(speaker);
+            // Johnny's own line stays with the rider even when ACT4 leaves tracking range.
+            // Everybody else hears it at the fight, following the original speaker.
+            LivingEntity origin = controller != null && controller.getUser() == player ? player : speaker;
+            double distanceSquared = player.distanceToSqr(origin);
             if (player.hasData(TuskAddon.TUSK_STATE)) {
                 HoleControl holes = player.getData(TuskAddon.TUSK_STATE).holes();
                 if (holes.active()) {
-                    distanceSquared = Math.min(distanceSquared, holes.eye().distanceToSqr(speaker.position()));
+                    distanceSquared = Math.min(distanceSquared, holes.eye().distanceToSqr(origin.position()));
                 }
             }
-            if (distanceSquared <= DELIVERY_RANGE * DELIVERY_RANGE && sent.putIfAbsent(player.getUUID(), player) == null) {
+            // The client accepts a playback id only once. Keep an inaudible observer eligible
+            // for the elapsed cue on approach instead of spending that id outside attenuation.
+            boolean inRange = controller == null ? distanceSquared <= DELIVERY_RANGE * DELIVERY_RANGE
+                    : distanceSquared < AUDIBLE_RANGE * AUDIBLE_RANGE;
+            if (inRange && sent.putIfAbsent(player.getUUID(), player) == null) {
+                SoundSource channel = source == speaker.getSoundSource() ? origin.getSoundSource() : source;
                 PacketDistributor.sendToPlayer(player, new TuskExecutionVoicePayload(
-                        playback, speaker.getId(), speaker.getUUID(), sound, source, speaker.position(),
+                        playback, origin.getId(), origin.getUUID(), sound, channel, origin.position(),
                         Math.max(0, age()), duration, volume, pitch));
             }
         }

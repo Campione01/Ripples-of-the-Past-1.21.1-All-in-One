@@ -21,7 +21,7 @@ public final class TuskHoleRecallAbility extends EntityActionAbility {
 
     @Override
     public boolean isAbilityAvailable(Power<?> power) {
-        return TuskAddon.act(power.getUser()) > TuskAddon.ACT_1 && super.isAbilityAvailable(power);
+        return TuskAddon.act(power.getUser()) == TuskAddon.ACT_3 && super.isAbilityAvailable(power);
     }
 
     @Override

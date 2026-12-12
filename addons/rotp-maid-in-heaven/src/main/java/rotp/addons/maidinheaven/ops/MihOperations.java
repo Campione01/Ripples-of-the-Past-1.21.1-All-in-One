@@ -1,9 +1,11 @@
 package rotp.addons.maidinheaven.ops;
 
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import javax.annotation.Nullable;
 
@@ -11,6 +13,7 @@ import rotp.addons.maidinheaven.MaidInHeavenAddon;
 import rotp.addons.maidinheaven.backpack.DiscBackpack;
 import rotp.addons.maidinheaven.backpack.DiscBackpack.Entry;
 import rotp.addons.maidinheaven.compat.tlm.MihMaidFight;
+import rotp.addons.maidinheaven.compat.tlm.MihTask;
 import rotp.addons.maidinheaven.compat.tlm.hooks.TlmHooks;
 import rotp.addons.maidinheaven.config.MihConfig;
 import rotp.addons.maidinheaven.monologue.MihMonologue;
@@ -43,7 +46,7 @@ import net.minecraft.world.item.ItemStack;
  * The owner's actions on his maid's disc backpack and Stands, on the server thread. Every Whitesnake operation is shown
  * by her own summoned Stand with Whitesnake's action (WhitesnakeDiscShows); the data moves through the core's
  * transitions with plain discs at the show's perform tick, after every check is made again. A refused action changes
- * nothing and tells the player why on his action bar.
+ * nothing and reports the reason through the menu or on the player's action bar.
  */
 public final class MihOperations {
     /** Her Stand MiH summoned for a show goes this long after the show's perform. */
@@ -51,6 +54,26 @@ public final class MihOperations {
     private static final Set<UUID> BUSY = new HashSet<>();
     private static final int CLICK_GUARD_TICKS = 10;
     private static final java.util.Map<UUID, Long> LAST_CLICK = new java.util.HashMap<>();
+
+    public enum Refusal {
+        NOT_OWNER, BUSY, NO_STAND, LOAN, NOT_WHITESNAKE, NOT_JOB, EXTRACT_FIRST, MISSING,
+        BOUND_OTHER, DISABLED, HELD, MAID_NO_STAND, CANCELLED, TOO_FAR, VETOED, FAILED, GIFT_BOUND;
+
+        private static final Refusal[] VALUES = values();
+
+        public int menuCode() {
+            return ordinal() + 1;
+        }
+
+        public Component message() {
+            return refusalMessage(name().toLowerCase(Locale.ROOT));
+        }
+
+        @Nullable
+        public static Component menuMessage(int code) {
+            return code > 0 && code <= VALUES.length ? VALUES[code - 1].message() : null;
+        }
+    }
 
     private MihOperations() {}
 
@@ -62,38 +85,42 @@ public final class MihOperations {
 
     /** The owner's current Stand goes onto a disc at the end of her backpack, through her Whitesnake. */
     public static boolean extract(ServerPlayer owner, Mob maid) {
-        if (!checkOwnerAndIdle(owner, maid)) {
+        return extract(owner, maid, actionBar(owner));
+    }
+
+    public static boolean extract(ServerPlayer owner, Mob maid, Consumer<Refusal> report) {
+        if (!checkOwnerAndIdle(owner, maid, report)) {
             return false;
         }
         StandPower ownerPower = StandPower.get(owner);
         Optional<StandInstance> stand = ownerPower != null ? ownerPower.getStandInstance() : Optional.empty();
         if (stand.isEmpty()) {
-            return refuse(owner, "no_stand");
+            return refuse(report, Refusal.NO_STAND);
         }
         if (ownerPower.temporaryLoanId() != null) {
-            return refuse(owner, "loan");
+            return refuse(report, Refusal.LOAN);
         }
         if (!MihMaids.hasJobStand(maid)) {
-            return refuse(owner, "not_whitesnake");
+            return refuse(report, Refusal.NOT_WHITESNAKE);
         }
         ResourceLocation standId = stand.get().getStandId();
-        return perform(owner, maid, owner, Kind.TAKE, () -> extractNow(owner, maid, standId));
+        return perform(maid, owner, Kind.TAKE, () -> extractNow(owner, maid, standId, report), report);
     }
 
-    static void extractNow(ServerPlayer owner, Mob maid, ResourceLocation expected) {
+    private static void extractNow(ServerPlayer owner, Mob maid, ResourceLocation expected, Consumer<Refusal> report) {
         if (!stillOwned(owner, maid)) {
-            refuse(owner, "not_owner");
+            report.accept(Refusal.NOT_OWNER);
             return;
         }
         StandPower ownerPower = StandPower.get(owner);
         if (ownerPower == null || ownerPower.getStandInstance().map(StandInstance::getStandId)
                 .filter(expected::equals).isEmpty()) {
-            refuse(owner, "no_stand");
+            report.accept(Refusal.NO_STAND);
             return;
         }
         StandPowerTransitions.Result result = StandPowerTransitions.extract(ownerPower, expected, context("extract", owner));
         if (!result.applied() || result.previous().isEmpty()) {
-            refuse(owner, reason(result.status()));
+            report.accept(reason(result.status()));
             return;
         }
         StandInstance previous = result.previous().get();
@@ -108,50 +135,73 @@ public final class MihOperations {
 
     // ---- swap (換碟) ----
 
+    /** The job and her current Stand must both allow use of a stored disc. */
+    @Nullable
+    public static Refusal useRefusal(Mob maid) {
+        ResourceLocation stand = MihMaids.standIdOf(maid);
+        if (stand == null) {
+            return Refusal.MAID_NO_STAND;
+        }
+        if (!MihConfig.isJobStand(stand)) {
+            return Refusal.NOT_WHITESNAKE;
+        }
+        return TlmHooks.ready("maid-task") && MihTask.isMihJob(maid) ? null : Refusal.NOT_JOB;
+    }
+
     /** The disc at this backpack index goes into the owner, who must have no Stand ("Extract first" otherwise). */
     public static boolean swapIn(ServerPlayer owner, Mob maid, int index) {
-        if (!checkOwnerAndIdle(owner, maid)) {
+        Consumer<Refusal> report = actionBar(owner);
+        if (!checkOwnerAndIdle(owner, maid, report)) {
             return false;
         }
         Optional<Entry> entry = DiscBackpack.get(maid, index);
         if (entry.isPresent() && MihVessel.blocksMove(owner, maid, entry.get())) {
             return false;
         }
+        Refusal problem = useRefusal(maid);
+        if (problem != null) {
+            return refuse(report, problem);
+        }
         if (MihMaids.hasStand(owner)) {
-            return refuse(owner, "extract_first");
+            return refuse(report, Refusal.EXTRACT_FIRST);
         }
         if (entry.isEmpty()) {
-            return refuse(owner, "missing");
+            return refuse(report, Refusal.MISSING);
         }
-        String problem = swapProblem(owner, entry.get().disc());
+        problem = swapProblem(owner, entry.get().disc());
         if (problem != null) {
-            return refuse(owner, problem);
+            return refuse(report, problem);
         }
         UUID entryId = entry.get().id();
-        return perform(owner, maid, owner, Kind.GIVE, () -> swapNow(owner, maid, entryId));
+        return perform(maid, owner, Kind.GIVE, () -> swapNow(owner, maid, entryId, report), report);
     }
 
-    static void swapNow(ServerPlayer owner, Mob maid, UUID entryId) {
+    private static void swapNow(ServerPlayer owner, Mob maid, UUID entryId, Consumer<Refusal> report) {
         if (!stillOwned(owner, maid)) {
-            refuse(owner, "not_owner");
+            report.accept(Refusal.NOT_OWNER);
             return;
         }
         Optional<Entry> entry = DiscBackpack.find(maid, entryId);
         if (entry.isPresent() && MihVessel.blocksMove(owner, maid, entry.get())) {
             return;
         }
+        Refusal problem = useRefusal(maid);
+        if (problem != null) {
+            report.accept(problem);
+            return;
+        }
         if (MihMaids.hasStand(owner)) {
-            refuse(owner, "extract_first");
+            report.accept(Refusal.EXTRACT_FIRST);
             return;
         }
         if (entry.isEmpty()) {
-            refuse(owner, "missing");
+            report.accept(Refusal.MISSING);
             return;
         }
         ItemStack disc = entry.get().disc();
-        String problem = swapProblem(owner, disc);
+        problem = swapProblem(owner, disc);
         if (problem != null) {
-            refuse(owner, problem);
+            report.accept(problem);
             return;
         }
         StandInstance stand = DiscBackpack.standOf(disc);
@@ -159,7 +209,7 @@ public final class MihOperations {
             // Whitesnake's own bound disc of his: its own restore brings his progression snapshot back
             StandDiscService.Result restored = StandDiscService.restore(disc, owner);
             if (!restored.applied()) {
-                refuse(owner, "vetoed");
+                report.accept(Refusal.VETOED);
                 return;
             }
         }
@@ -167,12 +217,12 @@ public final class MihOperations {
             PowerClass.STAND.attachPower(owner);
             StandPower power = PowerClass.STAND.get(owner);
             if (power == null) {
-                refuse(owner, "failed");
+                report.accept(Refusal.FAILED);
                 return;
             }
             StandPowerTransitions.Result result = StandPowerTransitions.insert(power, stand, context("swap", owner));
             if (!result.applied()) {
-                refuse(owner, reason(result.status()));
+                report.accept(reason(result.status()));
                 return;
             }
             StandDiscItem.takePutOut(owner, disc);
@@ -182,29 +232,60 @@ public final class MihOperations {
     }
 
     @Nullable
-    private static String swapProblem(ServerPlayer owner, ItemStack disc) {
+    private static Refusal swapProblem(ServerPlayer owner, ItemStack disc) {
         StandInstance stand = DiscBackpack.standOf(disc);
         if (stand == null || !stand.standExists()) {
-            return "missing";
+            return Refusal.MISSING;
         }
         Optional<StandDiscAuthorityData> bound = StandDiscAuthorityData.get(disc);
         if (bound.isPresent() && !bound.get().ownerId().equals(owner.getUUID())) {
-            return "bound_other";
+            return Refusal.BOUND_OTHER;
         }
         if (StandUtil.isStandBanned(stand.getStandType(), false)) {
-            return "disabled";
+            return Refusal.DISABLED;
         }
         if (!StandUniquenessApi.canPlayerGain(owner, stand.getStandId())) {
-            return "held";
+            return Refusal.HELD;
         }
         return null;
     }
 
     // ---- data-only actions ----
 
+    public static boolean canPrioritizeDisc(Mob maid, int index, UUID id, ItemStack disc, @Nullable UUID backing) {
+        if (index <= 0 || id.equals(backing)) {
+            return false;
+        }
+        if (backing == null) {
+            return true;
+        }
+        // Keep the same backing disc as the first usable Ticket within the vessel's scan.
+        StandInstance stand = DiscBackpack.standOf(disc);
+        if (stand != null && MihVessel.isTicket(stand) && !StandDiscService.isAuthoritative(disc)) {
+            return false;
+        }
+        return index < MihDiscStands.FRONT_SCAN || DiscBackpack.get(maid, MihDiscStands.FRONT_SCAN - 1)
+                .filter(entry -> entry.id().equals(backing)).isEmpty();
+    }
+
+    public static boolean prioritizeDisc(ServerPlayer owner, Mob maid, int index) {
+        if (!stillOwned(owner, maid)) {
+            return refuse(owner, "not_owner");
+        }
+        Optional<Entry> entry = DiscBackpack.get(maid, index);
+        if (entry.isEmpty() || index == 0) {
+            return false;
+        }
+        Entry disc = entry.get();
+        if (!canPrioritizeDisc(maid, index, disc.id(), disc.disc(), MihVessel.backingDisc(maid))) {
+            return refuse(owner, "vessel_disc");
+        }
+        return DiscBackpack.moveToFront(maid, index);
+    }
+
     /** The disc at this index goes to the owner's inventory, or to his feet when it is full. */
     public static boolean takeOut(ServerPlayer owner, Mob maid, int index) {
-        if (!checkOwnerAndIdle(owner, maid)) {
+        if (!checkOwnerAndIdle(owner, maid, actionBar(owner))) {
             return false;
         }
         Optional<Entry> entry = DiscBackpack.get(maid, index);
@@ -232,7 +313,8 @@ public final class MihOperations {
     }
 
     public static boolean toggleFight(ServerPlayer owner, Mob maid) {
-        if (MaidInHeavenAddon.isActive() && !TlmHooks.ready("maid-combat-target")) {
+        if (!MaidInHeavenAddon.isMwpLoaded()
+                || (MaidInHeavenAddon.isActive() && !TlmHooks.ready("maid-combat-target"))) {
             return false;
         }
         if (!MihMaids.isOwner(maid, owner)) {
@@ -251,29 +333,33 @@ public final class MihOperations {
 
     /** Her own Stand goes onto a disc into the owner's inventory, through her Whitesnake facing herself. */
     public static boolean returnStand(ServerPlayer owner, Mob maid) {
-        if (!checkOwnerAndIdle(owner, maid)) {
+        return returnStand(owner, maid, actionBar(owner));
+    }
+
+    public static boolean returnStand(ServerPlayer owner, Mob maid, Consumer<Refusal> report) {
+        if (!checkOwnerAndIdle(owner, maid, report)) {
             return false;
         }
         ResourceLocation standId = MihMaids.standIdOf(maid);
         if (standId == null) {
-            return refuse(owner, "maid_no_stand");
+            return refuse(report, Refusal.MAID_NO_STAND);
         }
-        return perform(owner, maid, maid, Kind.TAKE, () -> returnNow(owner, maid, standId));
+        return perform(maid, maid, Kind.TAKE, () -> returnNow(owner, maid, standId, report), report);
     }
 
-    static void returnNow(ServerPlayer owner, Mob maid, ResourceLocation expected) {
+    private static void returnNow(ServerPlayer owner, Mob maid, ResourceLocation expected, Consumer<Refusal> report) {
         if (!stillOwned(owner, maid)) {
-            refuse(owner, "not_owner");
+            report.accept(Refusal.NOT_OWNER);
             return;
         }
         StandPower power = StandPower.get(maid);
         if (power == null) {
-            refuse(owner, "maid_no_stand");
+            report.accept(Refusal.MAID_NO_STAND);
             return;
         }
         StandPowerTransitions.Result result = StandPowerTransitions.extract(power, expected, context("return", owner));
         if (!result.applied() || result.previous().isEmpty()) {
-            refuse(owner, reason(result.status()));
+            report.accept(reason(result.status()));
             return;
         }
         ItemStack disc = StandDiscItem.withStand(result.previous().get());
@@ -292,13 +378,22 @@ public final class MihOperations {
      */
     @Nullable
     public static StandInstance giftable(Player owner, Mob maid, ItemStack disc) {
+        return StandDiscService.isAuthoritative(disc) ? null : giftCandidate(owner, maid, disc);
+    }
+
+    public static boolean isGiftAttempt(Player owner, Mob maid, ItemStack disc) {
+        return giftCandidate(owner, maid, disc) != null;
+    }
+
+    @Nullable
+    private static StandInstance giftCandidate(Player owner, Mob maid, ItemStack disc) {
         if (!MihConfig.ownerGift() || !MihMaids.isOwner(maid, owner) || !maid.isAlive()
                 || !DiscBackpack.isStandDisc(disc) || MihMaids.hasStand(maid)) {
             return null;
         }
         StandInstance stand = DiscBackpack.standOf(disc);
         if (stand == null || !stand.standExists() || !MihConfig.isJobStand(stand.getStandId())
-                || StandDiscService.isAuthoritative(disc) || StandUtil.isStandBanned(stand.getStandType(), false)) {
+                || StandUtil.isStandBanned(stand.getStandType(), false)) {
             return null;
         }
         return stand;
@@ -306,15 +401,18 @@ public final class MihOperations {
 
     /** A Stand disc of a job Stand into his own Stand-less maid. True when the disc was taken. */
     public static boolean gift(ServerPlayer owner, Mob maid, ItemStack disc) {
-        StandInstance stand = giftable(owner, maid, disc);
+        StandInstance stand = giftCandidate(owner, maid, disc);
         if (stand == null) {
             return false;
+        }
+        Consumer<Refusal> report = actionBar(owner);
+        if (StandDiscService.isAuthoritative(disc)) {
+            return refuse(report, Refusal.GIFT_BOUND);
         }
         StandPower power = PowerClass.STAND.attachGet(maid);
         StandPowerTransitions.Result result = StandPowerTransitions.insert(power, stand, context("owner_gift", owner));
         if (!result.applied()) {
-            refuse(owner, reason(result.status()));
-            return false;
+            return refuse(report, reason(result.status()));
         }
         // a mob holder keeps the Stand counted as taken, as the core does
         StandDiscItem.takePutOut(maid, disc);
@@ -332,10 +430,10 @@ public final class MihOperations {
      * perform tick. A Stand of the job's family without Whitesnake's disc action (C-Moon, Made in Heaven) moves the data
      * at once, without a show.
      */
-    private static boolean perform(ServerPlayer owner, Mob maid, LivingEntity target, Kind kind, Runnable move) {
+    private static boolean perform(Mob maid, LivingEntity target, Kind kind, Runnable move, Consumer<Refusal> report) {
         StandPower power = StandPower.get(maid);
         if (power == null || !power.hasPower()) {
-            return refuse(owner, "maid_no_stand");
+            return refuse(report, Refusal.MAID_NO_STAND);
         }
         StandEntity stand = power.getSummonedStandEntity();
         boolean summoned = false;
@@ -346,7 +444,7 @@ public final class MihOperations {
             stand = power.getSummonedStandEntity();
         }
         if (stand != null && WhitesnakeDiscShows.isPlaying(stand)) {
-            return refuse(owner, "busy");
+            return refuse(report, Refusal.BUSY);
         }
         if (stand != null && WhitesnakeDiscShows.canPlay(stand)) {
             UUID maidId = maid.getUUID();
@@ -359,7 +457,7 @@ public final class MihOperations {
                             move.run();
                         }
                         else {
-                            refuse(owner, "cancelled");
+                            report.accept(Refusal.CANCELLED);
                         }
                         if (putAway) {
                             MihScheduler.later(PUT_AWAY_TICKS, () -> putAway(maid));
@@ -372,7 +470,7 @@ public final class MihOperations {
             if (summoned) {
                 putAway(maid);
             }
-            return refuse(owner, "too_far");
+            return refuse(report, Refusal.TOO_FAR);
         }
         move.run();
         if (summoned) {
@@ -397,17 +495,17 @@ public final class MihOperations {
 
     // ---- checks and messages ----
 
-    private static boolean checkOwnerAndIdle(ServerPlayer owner, Mob maid) {
+    private static boolean checkOwnerAndIdle(ServerPlayer owner, Mob maid, Consumer<Refusal> report) {
         if (!MihMaids.isOwner(maid, owner) || !maid.isAlive()) {
-            return refuse(owner, "not_owner");
+            return refuse(report, Refusal.NOT_OWNER);
         }
         if (BUSY.contains(maid.getUUID())) {
-            return refuse(owner, "busy");
+            return refuse(report, Refusal.BUSY);
         }
         long now = maid.level().getGameTime();
         Long last = LAST_CLICK.get(maid.getUUID());
         if (last != null && now - last >= 0 && now - last < CLICK_GUARD_TICKS) {
-            return refuse(owner, "busy");
+            return refuse(report, Refusal.BUSY);
         }
         LAST_CLICK.put(maid.getUUID(), now);
         return true;
@@ -421,12 +519,12 @@ public final class MihOperations {
         return new TransitionContext(MaidInHeavenAddon.id(action), actor);
     }
 
-    private static String reason(StandPowerTransitions.Status status) {
+    private static Refusal reason(StandPowerTransitions.Status status) {
         return switch (status) {
-            case NO_STAND -> "no_stand";
-            case STAND_ALREADY_PRESENT -> "extract_first";
-            case VETOED, PREFLIGHT_FAILED -> "vetoed";
-            default -> "failed";
+            case NO_STAND -> Refusal.NO_STAND;
+            case STAND_ALREADY_PRESENT -> Refusal.EXTRACT_FIRST;
+            case VETOED, PREFLIGHT_FAILED -> Refusal.VETOED;
+            default -> Refusal.FAILED;
         };
     }
 
@@ -436,7 +534,20 @@ public final class MihOperations {
     }
 
     static boolean refuse(Player player, String key) {
-        player.displayClientMessage(Component.translatable(MaidInHeavenAddon.MOD_ID + ".refuse." + key), true);
+        player.displayClientMessage(refusalMessage(key), true);
+        return false;
+    }
+
+    private static Component refusalMessage(String key) {
+        return Component.translatable(MaidInHeavenAddon.MOD_ID + ".refuse." + key);
+    }
+
+    private static Consumer<Refusal> actionBar(Player player) {
+        return reason -> player.displayClientMessage(reason.message(), true);
+    }
+
+    private static boolean refuse(Consumer<Refusal> report, Refusal refusal) {
+        report.accept(refusal);
         return false;
     }
 

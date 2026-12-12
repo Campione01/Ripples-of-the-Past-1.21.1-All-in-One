@@ -40,8 +40,8 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class TwohOvertimeForecastGameTests {
     private static final String BATCH = "twoh_overtime_forecast";
-    /** What the second after n bought ones costs at a base of 2 and a doubling every 5 seconds, by n. */
-    private static final long[] RATE = {2, 2, 3, 3, 3, 4, 5, 5, 6, 7, 8};
+    /** What the second after n bought ones costs at a base of 2 that grows by one base every 5 seconds, by n. */
+    private static final long[] RATE = {2, 2, 2, 2, 2, 4, 4, 4, 4, 4, 6};
 
     private TwohOvertimeForecastGameTests() {}
 
@@ -171,23 +171,24 @@ public final class TwohOvertimeForecastGameTests {
             TwohTimeStop.setOwnRealmSessionCheck(player -> player == owner);
             int duration = owner.start(helper);
             TwohSoulEnergy.set(owner, 10);
-            owner.advance(duration + 2 * TimeStopOvertimePolicy.EXTENSION_TICKS);
+            // 0.2 souls a second in the realm: four seconds carry 0.8, and the fifth makes the whole soul
+            owner.advance(duration + 3 * TimeStopOvertimePolicy.EXTENSION_TICKS);
             var segment = owner.segment();
-            helper.assertTrue(TwohSoulEnergy.get(owner) == 10 && TwohTimeStop.processElapsedSeconds(owner) == 2,
-                    "TWOH-2_PREMISE: three seconds at a tenth of the price were not bought for nothing");
+            helper.assertTrue(TwohSoulEnergy.get(owner) == 10 && TwohTimeStop.processElapsedSeconds(owner) == 3,
+                    "TWOH-2_PREMISE: four seconds at a tenth of the price were not bought for nothing");
             TwohSoulEnergy.set(owner, 0);
-            helper.assertTrue(!TwohTimeStop.canAffordExtension(owner, segment, 3),
-                    "TWOH-2 the fourth second, which the carry of the three before it makes a whole soul, was forecast to be paid for with none");
+            helper.assertTrue(!TwohTimeStop.canAffordExtension(owner, segment, 4),
+                    "TWOH-2 the fifth second, which the carry of the four before it makes a whole soul, was forecast to be paid for with none");
             var foreign = TimeStopState.Instance.of(owner.getId() + 1000, 20, 20, owner.chunkPosition(), 1, owner, "the_world_time_stop");
-            helper.assertTrue(TwohTimeStop.canAffordExtension(owner, foreign, 3),
+            helper.assertTrue(TwohTimeStop.canAffordExtension(owner, foreign, 4),
                     "TWOH-2 the carry of the seconds bought in one stop was charged to the forecast of another");
-            helper.assertTrue(!TwohTimeStop.payForOvertime(owner, segment, 3) && TwohSoulEnergy.get(owner) == 0
-                            && TwohTimeStop.processElapsedSeconds(owner) == 2,
+            helper.assertTrue(!TwohTimeStop.payForOvertime(owner, segment, 4) && TwohSoulEnergy.get(owner) == 0
+                            && TwohTimeStop.processElapsedSeconds(owner) == 3,
                     "TWOH-2 the purchase the forecast refused was made, or changed the ledger");
             TwohSoulEnergy.set(owner, 1);
-            helper.assertTrue(TwohTimeStop.canAffordExtension(owner, segment, 3),
-                    "TWOH-2 the fourth second was forecast not to be paid for with the soul it costs");
-            helper.assertTrue(TwohTimeStop.payForOvertime(owner, segment, 3) && TwohSoulEnergy.get(owner) == 0,
+            helper.assertTrue(TwohTimeStop.canAffordExtension(owner, segment, 4),
+                    "TWOH-2 the fifth second was forecast not to be paid for with the soul it costs");
+            helper.assertTrue(TwohTimeStop.payForOvertime(owner, segment, 4) && TwohSoulEnergy.get(owner) == 0,
                     "TWOH-2 the purchase the forecast allowed was not made for the one soul the forecast asked for");
         }
         finally {

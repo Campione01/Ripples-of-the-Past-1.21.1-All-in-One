@@ -86,20 +86,15 @@ public final class VanillaBlockUnpackingGameTests {
 
         long first = price(player, Items.NETHERITE_BLOCK, 1);
         long looseFirst = price(player, Items.NETHERITE_INGOT, 9);
-        ItemCreation.recordCreation(player, Items.NETHERITE_BLOCK, 1);
-        long looseNext = price(player, Items.NETHERITE_INGOT, 9);
-        long next = price(player, Items.NETHERITE_BLOCK, 1);
         long iron = price(player, Items.IRON_BLOCK, 1);
         long nuggets = price(player, Items.IRON_NUGGET, 81);
 
         LogUtils.getLogger().info("TWOH unpacking contract: {} recipes, {} inputs, {} underpriced blocks; "
-                        + "netherite block/ingots first={}/{}, next={}/{}; iron block/81 nuggets={}/{}",
-                unpacking, cases, failures.size(), first, looseFirst, next, looseNext, iron, nuggets);
+                        + "netherite block/ingots={}/{}; iron block/81 nuggets={}/{}",
+                unpacking, cases, failures.size(), first, looseFirst, iron, nuggets);
         helper.assertTrue(unpacking == 141 && cases == 172,
                 "Original 1.21.1 block unpacking coverage: recipes=" + unpacking + " ingredient alternatives=" + cases);
         helper.assertTrue(first >= looseFirst, "PACK_NETHERITE_FLOOR: netherite block " + first + " < nine ingots " + looseFirst);
-        helper.assertTrue(looseNext > looseFirst && next >= looseNext,
-                "PACK_REPEAT_WINDOW: the next block and loose ingots must share the paid nine units");
         helper.assertTrue(iron >= nuggets, "PACK_TRANSITIVE: iron block " + iron + " < 81 nuggets " + nuggets);
         helper.assertTrue(failures.isEmpty(), "PACK_VANILLA_FLOOR: " + List.copyOf(failures.values()).subList(0,
                 Math.min(12, failures.size())));

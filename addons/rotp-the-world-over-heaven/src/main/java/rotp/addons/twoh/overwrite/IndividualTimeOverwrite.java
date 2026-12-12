@@ -137,7 +137,12 @@ public final class IndividualTimeOverwrite {
         if (check(author, target, rate) != Code.OK) return false;
         long duration = IndividualTimePolicy.durationTicks(IndividualTimePolicy.limits(author),
                 parameters(author, target, rate));
-        return writeState(author, target, rate, paid, duration, realm);
+        boolean resisted = target instanceof LivingEntity living
+                && rate < currentRate(target) && CorpseMiracles.resists(author, living);
+        boolean written = writeState(author, target, rate, paid,
+                resisted ? CorpseMiracles.resistedDuration(duration) : duration, realm);
+        if (written && resisted) CorpseMiracles.showResistance(author, (LivingEntity) target);
+        return written;
     }
 
     static boolean writeState(ServerPlayer author, Entity target, double rate, long paid, long duration, @Nullable UUID realm) {

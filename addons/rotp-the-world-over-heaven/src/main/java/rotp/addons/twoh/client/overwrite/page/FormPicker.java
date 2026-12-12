@@ -4,7 +4,6 @@ import static rotp.addons.twoh.client.overwrite.page.PageDraw.ERROR;
 import static rotp.addons.twoh.client.overwrite.page.PageDraw.INK;
 import static rotp.addons.twoh.client.overwrite.page.PageDraw.INK_FAINT;
 import static rotp.addons.twoh.client.overwrite.page.PageDraw.INK_SOFT;
-import static rotp.addons.twoh.client.overwrite.page.PageDraw.PENDING;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -14,6 +13,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
@@ -28,7 +28,6 @@ import rotp.addons.twoh.client.overwrite.OwCodes.FormKind;
 import rotp.addons.twoh.client.overwrite.OwCodes.TargetKind;
 import rotp.addons.twoh.client.overwrite.OwItems;
 import rotp.addons.twoh.client.overwrite.OwModel.OpDef;
-import rotp.addons.twoh.client.overwrite.OwPricing;
 import rotp.addons.twoh.client.overwrite.OwQuotes;
 import rotp.addons.twoh.client.overwrite.OwState;
 import rotp.addons.twoh.client.overwrite.OwText;
@@ -60,9 +59,9 @@ import net.neoforged.fml.ModList;
  * source into. Items and blocks only as the server lists them for this player (ordinary items he has held, never
  * enchanted ones; a block through its item); blocks without an item (fluids, fire), creatures and objects from the
  * registries. A search over name, id and mod; seven filters; recent and pinned at hand; for an item a count from 1 to
- * its stack size, its price for that count from the shared price code and, when the 20-minute window raises it, how
- * many were made in it. What the Saint's Corpse does not allow yet from this source is greyed with a lock and says what
- * it takes ({@link FormVariants}); an item made from empty space keeps to the left arm's count, scarcity and rarity.
+ * its stack size and its price for that count from the shared price code, the same however many he made (P-12). What
+ * the Saint's Corpse does not allow yet from this source is greyed with a lock and says what it takes
+ * ({@link FormVariants}); an item made from empty space keeps to the left arm's count, scarcity and rarity.
  */
 final class FormPicker {
     static final int ALL = 0, BLOCKS = 1, FLUIDS = 2, ITEMS = 3, CREATURES = 4, OBJECTS = 5, PINNED = 6;
@@ -274,8 +273,9 @@ final class FormPicker {
 
     /**
      * Why this entry cannot be made from {@code source} now, or null: a threshold of the change's variants that the
-     * parts in {@code mask} do not meet, else, for an item from empty space, a scarcity or rarity past the values now
-     * (with the part that lifts it). Pure.
+     * parts in {@code mask} do not meet, else a scarcity or rarity past the values now (with the part that lifts it):
+     * for an item from empty space, for a creature a change ends in, and for a block or item while a change is held to
+     * what one could own. Pure.
      */
     @Nullable
     static Component lockReason(@Nullable FormVariants.Source source, Entry e, CorpseCaps.Entry corpse, int mask,
@@ -288,9 +288,17 @@ final class FormPicker {
         if (gate != null) {
             return gate.needs();
         }
+        Predicate<Map<String, Double>> allows = null;
         if (variants.contains(FormVariants.ITEM_CREATION)) {
-            CorpseLimitText.Unlock u = CorpseLimitText.unlock(limits,
-                    v -> FormVariants.creationAllows(v, e.scarcity(), e.rarity()));
+            allows = v -> FormVariants.creationAllows(v, e.scarcity(), e.rarity());
+        }
+        else if (variants.contains(FormVariants.CHANGE)) {
+            allows = living(e) ? v -> FormVariants.creatureChangeAllows(v, e.scarcity())
+                    : e.kind() != FormKind.ENTITY ? v -> FormVariants.ownChangeAllows(v, e.scarcity(), e.rarity())
+                    : null;
+        }
+        if (allows != null) {
+            CorpseLimitText.Unlock u = CorpseLimitText.unlock(limits, allows);
             if (!u.allowed()) {
                 return u.reason();
             }
@@ -492,7 +500,7 @@ final class FormPicker {
         y += 21;
         List<Entry> list = shown(entries, filter, SearchQuery.parse(query), PINNED_SET, RECENT_SET);
         int fy = l.bottom() - 18;
-        // the chosen tile's note (its lock, the server's refusal or the 20-minute window), measured before the grid
+        // the chosen tile's note (its lock or the server's refusal), measured before the grid
         Entry sel = chosen;
         Component chosenLock = sel != null ? lockReason(sel) : null;
         if (sel != null && chosenLock == null && shapesOffered(sel)) {
@@ -500,12 +508,8 @@ final class FormPicker {
         }
         OwQuotes.Answer refused = sel != null ? quote(sel) : null;
         boolean serverRefused = refused != null && !refused.priced();
-        Component window = sel != null && sel.itemRaw() >= 0 && OwItems.createdInWindow(sel.itemRaw()) > 0
-                ? Component.translatable("gui.rotp_twoh.form.window", OwItems.windowMinutes(),
-                        OwItems.createdInWindow(sel.itemRaw())) : null;
         int noteH = chosenLock != null ? PageDraw.bandHeight(chosenLock, rw)
-                : serverRefused ? PageDraw.bandHeight(refused.state().label(), rw)
-                : window != null ? PageDraw.wrapHeight(window, rw) + 2 : 0;
+                : serverRefused ? PageDraw.bandHeight(refused.state().label(), rw) : 0;
         gridX = rx;
         gridTop = y;
         int rows = gridRows(y, fy, noteH);
@@ -618,9 +622,6 @@ final class FormPicker {
                 // the server's refusal of this very inscription (its quote), e.g. stand_proof or what cannot be made
                 PageDraw.band(g, rx, y, rw, refused.state().label(), PaperKit.Glyph.WARNING, ERROR, null);
             }
-            else if (window != null) {
-                PageDraw.wrap(g, window, rx, y, rw, PENDING, fy - 26);
-            }
             long price = price(e);
             long souls = host.souls();
             boolean short_ = price > souls;
@@ -628,12 +629,7 @@ final class FormPicker {
                     : short_ ? Component.translatable("gui.rotp_twoh.form.price_short", OwText.souls(price),
                             OwText.souls(price - souls))
                     : Component.translatable("gui.rotp_twoh.form.price", OwText.souls(price), OwText.souls(souls));
-            PageDraw.fitText(g, line, rx, fy - 24, rw, short_ ? ERROR : INK);
-            int ticks = price > 0 ? OwPricing.chargeTicks(price) : 0;
-            if (ticks > 0) {
-                PageDraw.text(g, Component.translatable("gui.rotp_twoh.page.charge", OwText.oneDecimal(ticks / 20.0)), rx,
-                        fy - 13, INK_SOFT);
-            }
+            PageDraw.fitText(g, line, rx, fy - 13, rw, short_ ? ERROR : INK);
         }
         Component inscribe = Component.translatable("gui.rotp_twoh.page.inscribe");
         int bw = Math.max(44, PageDraw.buttonWidth(inscribe, false));

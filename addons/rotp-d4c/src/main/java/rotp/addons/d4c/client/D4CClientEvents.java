@@ -3,14 +3,18 @@ package rotp.addons.d4c.client;
 import java.util.OptionalInt;
 
 import rotp.core.api.client.render.AbilitySelectionVisualPolicies;
+import rotp.core.client.input.InputHandler;
+import rotp.core.client.input.controlscheme.VariationKey;
 
 import rotp.addons.d4c.D4CAddon;
 import rotp.addons.d4c.D4CParallelItemService;
 import rotp.addons.d4c.D4CPhase2BSpec;
 import rotp.addons.d4c.D4CSelectionPredicates;
+import rotp.addons.d4c.D4CSaintCorpse;
 import rotp.addons.d4c.entity.D4CMinionEntity;
 import rotp.addons.d4c.item.D4CColtItem;
 import rotp.addons.d4c.item.SaintCorpseReplicaItem;
+import rotp.addons.d4c.network.CorpseLightUsePayload;
 import rotp.addons.d4c.network.D4CPayloads;
 import rotp.addons.d4c.travel.D4CParallelLevels;
 import net.minecraft.ChatFormatting;
@@ -20,6 +24,7 @@ import net.minecraft.client.renderer.ItemBlockRenderTypes;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.item.ItemProperties;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -29,9 +34,11 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 import net.neoforged.neoforge.client.event.RegisterParticleProvidersEvent;
 import net.neoforged.neoforge.client.event.ViewportEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 @EventBusSubscriber(modid = D4CAddon.MOD_ID, value = Dist.CLIENT)
 public final class D4CClientEvents {
@@ -126,8 +133,6 @@ public final class D4CClientEvents {
         D4CPayloads.installClientChargeSnapshotHandler(D4CLoveTrainClientPresentation::acceptChargeSnapshot);
         D4CPayloads.installClientLoveTrainHandler(
                 D4CLoveTrainClientPresentation::accept);
-        D4CPayloads.installClientXrayGlowHandler(
-                D4CSaintCorpseClient::acceptXrayGlow);
         D4CPayloads.installClientDevilPalmMarkerHandler(
                 D4CSaintCorpseClient::acceptDevilPalmMarker);
     }
@@ -168,6 +173,32 @@ public final class D4CClientEvents {
         event.registerAboveAll(
                 D4CAddon.id("sandstorm"),
                 new D4CSandstormOverlay());
+    }
+
+    @SubscribeEvent
+    public static void useCorpseLight(PlayerInteractEvent.RightClickEmpty event) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (event.getEntity() == minecraft.player && event.getHand() == InteractionHand.MAIN_HAND
+                && event.getEntity().getMainHandItem().isEmpty() && event.getEntity().getOffhandItem().isEmpty()
+                && corpseLightAvailable(minecraft)
+                && InputHandler.getInstance().isVariationKeyHeld()) {
+            PacketDistributor.sendToServer(CorpseLightUsePayload.INSTANCE);
+        }
+    }
+
+    @SubscribeEvent
+    public static void showCorpseLightControl(ItemTooltipEvent event) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (D4CSaintCorpse.isCorpse(event.getItemStack()) && corpseLightAvailable(minecraft)) {
+            event.getToolTip().add(Component.translatable("item.rotp_d4c.saint_corpse.light_hint",
+                    VariationKey.displayName(), minecraft.options.keyUse.getTranslatedKeyMessage())
+                    .withStyle(ChatFormatting.GRAY));
+        }
+    }
+
+    private static boolean corpseLightAvailable(Minecraft minecraft) {
+        var connection = minecraft.getConnection();
+        return connection != null && connection.hasChannel(CorpseLightUsePayload.TYPE);
     }
 
     @SubscribeEvent

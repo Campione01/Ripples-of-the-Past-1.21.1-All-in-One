@@ -34,6 +34,7 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.TwohConfig;
+import rotp.addons.twoh.TwohMockPlayer;
 import rotp.addons.twoh.overwrite.revive.ReviveRecords;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
@@ -167,6 +168,7 @@ public final class MarkRelogGameTests {
 
         private FakePlayer join(@Nullable CompoundTag data) {
             var player = new FakePlayer(level, profile);
+            TwohMockPlayer.connect(helper, player);
             if (data != null) {
                 player.load(data);
             }

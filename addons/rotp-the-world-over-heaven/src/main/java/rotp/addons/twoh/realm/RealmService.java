@@ -58,6 +58,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.TwohConfig;
 import rotp.addons.twoh.TwohCorpsePower;
+import rotp.addons.twoh.TwohOvertimePricing;
 import rotp.addons.twoh.TwohOvertimePreferences;
 import rotp.addons.twoh.TwohRealm;
 import rotp.addons.twoh.TwohRealm.Settings;
@@ -581,8 +582,8 @@ public final class RealmService {
         return Optional.ofNullable(firstCaster);
     }
 
-    public static long overtimeCost(int second, int base, int doublingSeconds) {
-        return Math.round(base * Math.pow(2.0, second / (double) doublingSeconds));
+    public static long overtimeCost(int second, int base, int stepSeconds) {
+        return TwohOvertimePricing.rate(base, stepSeconds, second);
     }
 
 
@@ -1683,10 +1684,10 @@ public final class RealmService {
         session.lastRefund = refund;
         ServerPlayer caster = session.cast.caster;
         if (caster.connection != null && caster.connection.hasChannel(TwohOvertimePayload.TYPE)) {
-            int doubling = session.cast.settings.overtimeDoublingSeconds();
+            int stepSeconds = session.cast.settings.overtimeDoublingSeconds();
             PacketDistributor.sendToPlayer(caster, new TwohOvertimePayload(TwohOvertimePayload.Kind.REALM,
-                    active, active ? session.paidSeconds : 0, paid, doubling,
-                    active ? doubling - (session.paidSeconds - 1) % doubling : 0,
+                    active, active ? session.paidSeconds : 0, paid, stepSeconds,
+                    active ? stepSeconds - (session.paidSeconds - 1) % stepSeconds : 0,
                     false, TwohSoulEnergy.get(caster), refund));
         }
     }

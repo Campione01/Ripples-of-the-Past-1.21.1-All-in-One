@@ -91,6 +91,9 @@
   "rotp_mih.config.client.skipUniverseCinematic.tooltip": "不显示宇宙的终结与诞生。服务器上的宇宙重置照常进行。",
   "rotp_mih.config.client.universeCinematicPlates": "宇宙演出的地块",
   "rotp_mih.config.client.universeCinematicPlates.tooltip": "将地面碎裂成地块，坠入黑洞后再组成新世界。关闭时只显示天空、光芒与虚空，开销小得多。",
+  "rotp_mih.config.client.flightChunkSkip": "飞行时跳过区块加载",
+  "rotp_mih.config.client.flightChunkSkip.tooltip": "天堂制造的使用者在建筑高度上限以上高速飞行时，会在落点加载区块。",
+  "rotp_mih.key.flightChunkSkip": "切换天堂制造飞行时跳过区块加载",
   "rotp_mih.config.server.fate": "命运的预见",
   "rotp_mih.config.server.fate.tooltip": "新宇宙的幸存者会看到即将发生在自己身上之事的金色虚影，随后身体便照此经历。只有绯红之王的时间删除与黄金体验镇魂曲的归零能改变它。需要安装绯红之王。",
   "rotp_mih.config.server.fateEnabled": "显示命运的预见",
@@ -110,5 +113,6 @@
   "rotp_mih.config.server.inventoryReset": "其他玩家的物品",
   "rotp_mih.config.server.inventoryReset.tooltip": "宇宙重启时，如何处理天堂制造使用者以外玩家的物品。",
   "rotp_mih.config.server.resetOtherPlayersInventory": "重置其他玩家的物品",
-  "rotp_mih.config.server.resetOtherPlayersInventory.tooltip": "进入宇宙背景时，除使用者外的所有玩家失去全部物品与装备：背包、盔甲、副手和饰品栏。末影箱、经验和替身保留。不受重启影响的玩家不会被重置；当时离线的玩家在下次登录时重置。"
+  "rotp_mih.config.server.resetOtherPlayersInventory.tooltip": "跨越临界点时，受影响的玩家会失去随身物品。免受替身影响的物品会保留，创造和旁观模式的玩家也会保留物品栏。",
+  "rotp_mih.inventory_reset.notice": "未受保护的物品留在了旧宇宙。"
 }

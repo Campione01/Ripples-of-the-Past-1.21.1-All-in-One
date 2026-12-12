@@ -552,15 +552,15 @@ public final class TwohRealmGameTests {
         long realm = 0;
         long timeStop = 0;
         for (int second = 0; second < 120; second++) {
-            realm += RealmService.overtimeCost(second, 1, 10);
+            realm += RealmService.overtimeCost(second, 1, 5);
             timeStop += TwohTimeStop.overtimeCost(2, 5, second);
             int elapsed = second + 1;
             long expected = switch (elapsed) {
-                case 10 -> 14;
-                case 20 -> 41;
-                case 30 -> 96;
-                case 45 -> 300;
-                case 60 -> 877;
+                case 10 -> 15;
+                case 20 -> 50;
+                case 30 -> 105;
+                case 45 -> 225;
+                case 60 -> 390;
                 default -> -1;
             };
             if (expected >= 0) {

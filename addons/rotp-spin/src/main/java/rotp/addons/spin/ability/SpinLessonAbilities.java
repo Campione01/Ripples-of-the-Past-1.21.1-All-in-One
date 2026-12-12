@@ -32,6 +32,7 @@ import net.minecraft.world.level.block.Blocks;
 import rotp.addons.spin.config.SpinConfig;
 import rotp.addons.spin.power.SpinBrace;
 import rotp.addons.spin.power.SpinData;
+import rotp.addons.spin.power.SpinGoldenReferences;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
@@ -209,6 +210,9 @@ public final class SpinLessonAbilities {
                     patient.removeEffect(MobEffects.WITHER);
                     patient.removeEffect(ModStatusEffects.BLEEDING);
                 }
+                else {
+                    SpinTechniques.removeBleeding(user, patient);
+                }
                 server.sendParticles(ParticleTypes.HAPPY_VILLAGER, patient.getX(), patient.getY(0.5D), patient.getZ(), 6,
                         patient.getBbWidth() * 0.4D, patient.getBbHeight() * 0.3D, patient.getBbWidth() * 0.4D, 0);
             }
@@ -268,12 +272,15 @@ public final class SpinLessonAbilities {
         public ConditionCheck checkSpecificConditions(Power<?> context) {
             ConditionCheck check = super.checkSpecificConditions(context);
             if (!check.isPositive()) return check;
-            ConditionCheck hands = hands(context.getUser());
-            return hands.isPositive() ? energyCheck(context.getUser(), SpinConfig.HAND_FRAME_ENERGY_PER_TICK.get()) : hands;
+            LivingEntity user = context.getUser();
+            if (SpinGoldenReferences.observe(user)) return energyCheck(user, SpinGoldenReferences.COST);
+            ConditionCheck hands = hands(user);
+            return hands.isPositive() ? energyCheck(user, SpinConfig.HAND_FRAME_ENERGY_PER_TICK.get()) : hands;
         }
 
         @Override
         protected ConditionCheck checkHeldSpecificConditions(EntityActionInstance action, Power<?> context) {
+            if (SpinGoldenReferences.observe(context.getUser())) return ConditionCheck.POSITIVE;
             return hands(context.getUser());
         }
 
@@ -291,6 +298,13 @@ public final class SpinLessonAbilities {
             public void actionTick() {
                 if (!(level() instanceof ServerLevel server) || getPhase() != ActionPhase.PERFORM || completed) return;
                 LivingEntity user = getPowerUser();
+                if (held == 0 && user instanceof ServerPlayer player && ability instanceof GoldenFrame frame
+                        && SpinGoldenReferences.tryCalibrate(player)) {
+                    frame.beginCooldown(player, SpinGoldenReferences.COOLDOWN_TICKS);
+                    signal(server, player, SpinGoldenReferences.DURATION_TICKS);
+                    stop();
+                    return;
+                }
                 if (user == null || !hands(user).isPositive() || !spend(user, SpinConfig.HAND_FRAME_ENERGY_PER_TICK.get())) {
                     stop();
                     return;
@@ -300,6 +314,10 @@ public final class SpinLessonAbilities {
                 var data = data(user);
                 int duration = SpinConfig.HAND_FRAME_DURATION_TICKS.get();
                 if (data != null) data.frameGoldenRectangle(server.getGameTime(), duration);
+                signal(server, user, duration);
+            }
+
+            private static void signal(ServerLevel server, LivingEntity user, int duration) {
                 server.sendParticles(ParticleTypes.END_ROD, user.getX(), user.getEyeY() - 0.2D, user.getZ(),
                         8, 0.25D, 0.15D, 0.25D, 0.01D);
                 if (user instanceof Player player) player.displayClientMessage(

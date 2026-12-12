@@ -189,14 +189,12 @@ public final class TuskNailGameTests {
         TuskFixture.whenTicking(helper, () -> {
             var tap = summon(helper, "TuskLmbTap", 0, 3);
             var hold = summon(helper, "TuskLmbHold", 0, 3);
-            stoneFloor(tap, -1, 1, -1, 1);
-            tap.owner.setOnGround(true);
-
-            assertResolved(helper, tap, "tusk_punch", NAIL_SCRATCH);
+            assertResolved(helper, tap, "tusk_punch", "tusk_quick_nail");
             assertResolved(helper, hold, "tusk_barrage", NAIL_SHOT);
             click(tap, "tusk_punch");
-            helper.assertTrue(TuskAddon.state(tap.owner).getShockTicks() == 0,
-                    "The LMB click through the punch slot did not start the scratch");
+            helper.assertTrue(nails(tap).size() == 1 && nails(tap).getFirst().isPointShot(),
+                    "A tap must fire a single point shot without waiting for a held tick");
+            nails(tap).forEach(NailEntity::discard);
             var action = pressHold(helper, hold, "tusk_barrage");
             tickUserAction(hold);
             helper.assertTrue(action.ability == hold.power().getAbility(NAIL_SHOT)
@@ -235,6 +233,98 @@ public final class TuskNailGameTests {
         });
     }
 
+    @GameTest(template = "empty", batch = "tusk_mode_slot", timeoutTicks = TuskFixture.TIMEOUT_TICKS)
+    public static void nailShotOnlyAppearsAsAnAct4ModeVariation(GameTestHelper helper) {
+        TuskFixture.whenTicking(helper, () -> {
+            var fixture = summon(helper, "TuskModeSlot", TuskAddon.ACT_1, 3);
+            var power = fixture.power();
+            var scheme = power.getPowerType().makeDefaultControlSchemeTemplate();
+            var tap = scheme.defaultGroup.separateBinds.get("tusk_punch");
+            var hold = scheme.defaultGroup.separateBinds.get("tusk_barrage");
+            helper.assertTrue(tap != null && tap.getFirst() == InputMethod.CLICK && tap.getSecond() == InputKey.LMB
+                            && hold != null && hold.getFirst() == InputMethod.HOLD && hold.getSecond() == InputKey.LMB,
+                    "Tusk must keep both LMB bindings");
+            // A variation can take over a missing base, so include every binding even if its base is hidden.
+            var bindings = scheme.groups.values().stream().flatMap(group -> group.hotbars.stream())
+                    .flatMap(bar -> bar.slots.stream()).flatMap(slot -> slot.values().stream())
+                    .flatMap(inputs -> inputs.values().stream()).toList();
+            var shot = power.getAbility(NAIL_SHOT);
+            helper.assertTrue(shot != null, "Missing Nail Shot");
+            for (int act = TuskAddon.ACT_1; act <= TuskAddon.ACT_4; act++) {
+                helper.assertTrue(TuskAddon.state(fixture.owner).selectAct(act), "Could not select ACT index " + act);
+                var moves = power.recomputeAvailableMoves();
+                boolean melee = act == TuskAddon.ACT_4;
+                var routes = bindings.stream().filter(name -> moves.getContextVariation(name) == shot).toList();
+                helper.assertTrue(routes.size() == (melee ? 1 : 0),
+                        "Unexpected Nail Shot hotbar bindings at ACT index " + act + ": " + routes);
+                assertResolved(helper, fixture, "tusk_punch", melee ? "tusk_punch" : "tusk_quick_nail");
+                assertResolved(helper, fixture, "tusk_barrage", melee ? "tusk_barrage" : NAIL_SHOT);
+            }
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", batch = "tusk_mode", timeoutTicks = TuskFixture.TIMEOUT_TICKS)
+    public static void nailModeSwitchesMouseActionsAndResetsOnRecall(GameTestHelper helper) {
+        TuskFixture.whenTicking(helper, () -> {
+            var fixture = summon(helper, "TuskMode", TuskAddon.ACT_4, 3);
+            var state = TuskAddon.state(fixture.owner);
+            var bar = fixture.power().getPowerType().makeDefaultControlSchemeTemplate().groups.values().stream()
+                    .flatMap(group -> group.hotbars.stream()).findFirst().orElseThrow();
+            var first = bar.slots.stream().filter(slot -> {
+                String name = slot.getOrDefault(null, Map.of()).get(InputMethod.CLICK);
+                return name != null && resolved(fixture, name) != null;
+            }).findFirst().orElseThrow();
+            helper.assertTrue("tusk_nail_mode".equals(first.get(null).get(InputMethod.CLICK))
+                            && NAIL_SHOT.equals(first.get(InputKey.Modifier.SHIFT).get(InputMethod.HOLD)),
+                    "The first ACT4 slot must toggle on click and charge on Variation + hold");
+            assertResolved(helper, fixture, "tusk_punch", "tusk_punch");
+            var shortcut = summon(helper, "TuskModeVar", TuskAddon.ACT_4, 3);
+            StandManualInput.setServerVariationKey(shortcut.owner, true);
+            try {
+                var shot = first.get(InputKey.Modifier.SHIFT).get(InputMethod.HOLD);
+                pressHold(helper, shortcut, shot);
+                for (int tick = 0; tick < 35; tick++) {
+                    tickUserAction(shortcut);
+                }
+                AbilityInput.keyRelease(INPUT_KEY, shortcut.owner);
+                helper.assertTrue(!TuskAddon.state(shortcut.owner).isNailMode()
+                                && nails(shortcut).size() == 1 && nails(shortcut).getFirst().isGolden(),
+                        "Variation + use must fire the charged nail without leaving melee mode");
+                nails(shortcut).forEach(NailEntity::discard);
+            } finally {
+                StandManualInput.setServerVariationKey(shortcut.owner, false);
+            }
+            click(fixture, "tusk_nail_mode");
+            helper.assertTrue(state.isNailMode() && state.toSyncNBT().getBoolean("NailMode"),
+                    "ACT4 did not sync Nail Mode");
+            assertResolved(helper, fixture, "tusk_punch", "tusk_quick_nail");
+            assertResolved(helper, fixture, "tusk_barrage", NAIL_SHOT);
+            assertResolved(helper, fixture, "tusk_heavy_punch", "tusk_hole_mark");
+            assertResolved(helper, fixture, "guard", "guard");
+            TuskAddon.TUSK.get().forceUnsummon(fixture.owner, fixture.power());
+            state.tick();
+            helper.assertTrue(!state.isNailMode(), "Nail Mode leaked across summons");
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", batch = "tusk_blades", timeoutTicks = TuskFixture.TIMEOUT_TICKS)
+    public static void rightHoldReleasesTheAirBladeStream(GameTestHelper helper) {
+        TuskFixture.whenTicking(helper, () -> {
+            var fixture = summon(helper, "TuskStream", TuskAddon.ACT_1, 0);
+            assertResolved(helper, fixture, "tusk_heavy_punch", "tusk_nail_air_slash_charge");
+            var action = pressHold(helper, fixture, "guard");
+            tickUserAction(fixture);
+            helper.assertTrue(action.ability == fixture.power().getAbility("tusk_nail_air_slash")
+                            && !action.isOver(), "Right hold did not start the stream");
+            AbilityInput.keyRelease(INPUT_KEY, fixture.owner);
+            tickUserAction(fixture);
+            helper.assertTrue(action.isOver(), "Releasing right click did not stop the stream");
+            helper.succeed();
+        });
+    }
+
     static TuskFixture summon(GameTestHelper helper, String name, int act, int resolve) {
         var fixture = new TuskFixture(helper, name);
         fixture.giveTusk(resolve);
@@ -267,7 +357,7 @@ public final class TuskNailGameTests {
     }
 
     private static void fire(GameTestHelper helper, TuskFixture fixture, int ticks) {
-        var action = pressHold(helper, fixture, NAIL_SHOT);
+        var action = pressHold(helper, fixture, "tusk_barrage");
         for (int tick = 0; tick < ticks; tick++) {
             helper.assertTrue(AbilityInput.getHeldAction(fixture.owner, PowerClass.STAND) == action,
                     "The nail shot stopped before held tick " + (tick + 1));

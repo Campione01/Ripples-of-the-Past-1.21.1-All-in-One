@@ -4,7 +4,7 @@ import com.mojang.brigadier.arguments.FloatArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 
 import rotp.addons.ger.evolution.GerEvolutionTimeline;
-import net.minecraft.ChatFormatting;
+import rotp.addons.ger.client.GerClientText;
 import net.minecraft.client.Minecraft;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
@@ -37,21 +37,20 @@ public final class GerEvolutionPreviewCommand {
     private static int preview(int fromTick, float speed) {
         String refusal = GerEvolutionClient.startPreview(fromTick, speed);
         if (refusal != null) {
-            message("Cannot preview: " + refusal, ChatFormatting.RED);
+            message(GerClientText.previewRefused(refusal));
             return 0;
         }
-        message("Previewing from tick " + fromTick + " at speed " + speed, ChatFormatting.GRAY);
+        message(GerClientText.previewStarted(fromTick, speed));
         return 1;
     }
 
     private static int stop() {
         boolean stopped = GerEvolutionClient.stopPreview();
-        message(stopped ? "Preview stopped" : "No preview is running", ChatFormatting.GRAY);
+        message(GerClientText.previewStopped(stopped));
         return stopped ? 1 : 0;
     }
 
-    private static void message(String text, ChatFormatting color) {
-        Minecraft.getInstance().gui.getChat().addMessage(
-                Component.literal("[GER evolution] " + text).withStyle(color));
+    private static void message(Component text) {
+        Minecraft.getInstance().gui.getChat().addMessage(text);
     }
 }

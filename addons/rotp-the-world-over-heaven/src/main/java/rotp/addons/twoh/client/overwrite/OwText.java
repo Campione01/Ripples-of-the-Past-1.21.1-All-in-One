@@ -44,7 +44,14 @@ public final class OwText {
             Map.entry("attr_percent", "attr_percent"), Map.entry("attr_toggle", "attr_toggle"),
             Map.entry("curios_slots", "curios_slots"), Map.entry("growth", "growth"),
             // the individual time speed (round 38)
-            Map.entry("individual_time", "individual_time"));
+            Map.entry("individual_time", "individual_time"),
+            // the Saint's Corpse's writes
+            Map.entry("corpse_erosion_handover", "corpse_erosion_handover"),
+            Map.entry("corpse_force_unslot", "corpse_force_unslot"),
+            Map.entry("corpse_passive_suppression", "corpse_passive_suppression"),
+            Map.entry("corpse_rearrangement", "corpse_rearrangement"),
+            Map.entry("corpse_resonance_pull", "corpse_resonance_pull"),
+            Map.entry("corpse_visibility", "corpse_visibility"));
 
     public static ResourceLocation opIcon(OpDef op) {
         String own = TheWorldOverHeavenAddon.MOD_ID.equals(op.id().getNamespace()) ? OP_ICONS.get(op.id().getPath())

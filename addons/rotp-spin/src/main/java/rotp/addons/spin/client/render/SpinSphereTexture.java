@@ -58,6 +58,29 @@ public final class SpinSphereTexture {
         return image;
     }
 
+    public static NativeImage scanEye() {
+        NativeImage image = new NativeImage(WIDTH, HEIGHT, false);
+        for (int y = 0; y < HEIGHT; y++) {
+            double v = (y + 0.5) / HEIGHT;
+            for (int x = 0; x < WIDTH; x++) {
+                double u = (x + 0.5) / WIDTH;
+                // The iris faces the camera along the mesh's negative Z axis.
+                double irisX = (u - 0.75) / 0.125;
+                double irisY = (v - 0.5) / 0.23;
+                double iris = irisX * irisX + irisY * irisY;
+                boolean glint = irisX > -0.5 && irisX < -0.15 && irisY > -0.45 && irisY < -0.15;
+                int pixel;
+                if (glint) pixel = rgba(255, 255, 249, 224);
+                else if (iris < 0.22) pixel = rgba(255, 24, 15, 20);
+                else if (iris < 0.76) pixel = rgba(255, 237, 156, 64);
+                else if (iris < 1) pixel = rgba(255, 127, 60, 51);
+                else pixel = rgba(255, 244, 231, 212);
+                image.setPixelRGBA(x, y, pixel);
+            }
+        }
+        return image;
+    }
+
     private static double shade(double v) {
         return 0.45 + 0.55 * Math.sin(Math.PI * v);
     }

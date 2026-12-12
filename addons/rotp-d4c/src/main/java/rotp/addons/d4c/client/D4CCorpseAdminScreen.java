@@ -2,6 +2,7 @@ package rotp.addons.d4c.client;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 import javax.annotation.Nullable;
@@ -31,6 +32,7 @@ import rotp.core.client.ui.screen_jojomenu.IJojoMenuScreen;
 import rotp.core.client.ui.screen_jojomenu.JojoMenuTabs;
 import rotp.core.client.ui.screen_jojomenu.Tab;
 import rotp.core.client.ui.screen_jojomenu.TabCategory;
+import rotp.core.client.ui.utils.ScrollPaging;
 import rotp.core.config.client.screen.PaperKit;
 
 /**
@@ -61,8 +63,11 @@ public final class D4CCorpseAdminScreen extends Screen implements IJojoMenuScree
     private int rowsScroll;
     private PaperKit.Action refresh;
     private PaperKit.Action apply;
+    private PaperKit.Action done;
     private PaperKit.Action previous;
     private PaperKit.Action next;
+    @Nullable
+    private ScrollDrag scrollDrag;
     @Nullable
     private List<Component> tooltip;
 
@@ -134,6 +139,10 @@ public final class D4CCorpseAdminScreen extends Screen implements IJojoMenuScree
         return listBottom() - PAGER;
     }
 
+    private int partsRight() {
+        return left() + 8 + partsWidth();
+    }
+
     @Override
     protected void init() {
         // the same window as the core's settings pages, so the tabs stay where they were
@@ -146,7 +155,7 @@ public final class D4CCorpseAdminScreen extends Screen implements IJojoMenuScree
         refresh = addRenderableWidget(new PaperKit.Action(x + 9, buttonY, Math.max(50, font.width(refreshText) + 16), h,
                 refreshText, view::refresh));
         int doneWidth = Math.max(50, font.width(CommonComponents.GUI_DONE) + 16);
-        addRenderableWidget(new PaperKit.Action(x + windowWidth - 9 - doneWidth, buttonY, doneWidth, h,
+        done = addRenderableWidget(new PaperKit.Action(x + windowWidth - 9 - doneWidth, buttonY, doneWidth, h,
                 CommonComponents.GUI_DONE, this::onClose));
         Component applyText = Component.translatable(KEY + "apply");
         int applyWidth = Math.max(50, font.width(applyText) + 16);
@@ -156,11 +165,13 @@ public final class D4CCorpseAdminScreen extends Screen implements IJojoMenuScree
         Component previousText = Component.translatable(KEY + "previous_page");
         Component nextText = Component.translatable(KEY + "next_page");
         previous = addRenderableWidget(new PaperKit.Action(rowsLeft(), pagerY, Math.max(40, font.width(previousText) + 12),
-                h, previousText, () -> view.page(page() - 1)));
+                h, previousText, () -> turnPage(-1)));
         int nextWidth = Math.max(40, font.width(nextText) + 12);
         next = addRenderableWidget(new PaperKit.Action(rowsRight() - nextWidth, pagerY, nextWidth, h, nextText,
-                () -> view.page(page() + 1)));
+                () -> turnPage(1)));
+        scrollDrag = null;
         view.open();
+        updateControls();
     }
 
     private int page() {
@@ -170,6 +181,10 @@ public final class D4CCorpseAdminScreen extends Screen implements IJojoMenuScree
 
     @Override
     public void tick() {
+        updateControls();
+    }
+
+    private void updateControls() {
         Snapshot s = view.snapshot();
         apply.visible = view.mayEdit();
         apply.active = view.canApply() && !view.waiting();
@@ -191,7 +206,6 @@ public final class D4CCorpseAdminScreen extends Screen implements IJojoMenuScree
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        tick();
         tooltip = null;
         pointerX = mouseX;
         pointerY = mouseY;
@@ -233,7 +247,7 @@ public final class D4CCorpseAdminScreen extends Screen implements IJojoMenuScree
         int headY = y + HEADER + 2;
         PaperKit.text(graphics, font, Component.translatable(KEY + "part"), x + 10, headY, PaperKit.INK_SOFT);
         Component cap = Component.translatable(KEY + "ordinary_cap");
-        PaperKit.text(graphics, font, cap, x + 8 + partsWidth() - 4 - font.width(cap), headY, PaperKit.INK_SOFT);
+        PaperKit.text(graphics, font, cap, partsTrack().contentRight() - 4 - font.width(cap), headY, PaperKit.INK_SOFT);
         PaperKit.text(graphics, font, Component.translatable(KEY + "instance"), rowsLeft() + 2, headY,
                 PaperKit.INK_SOFT);
         graphics.fill(x + 8 + partsWidth() + 2, y + HEADER + 1, x + 8 + partsWidth() + 3, listBottom(),
@@ -263,14 +277,15 @@ public final class D4CCorpseAdminScreen extends Screen implements IJojoMenuScree
 
     private void renderParts(GuiGraphics graphics, int mx, int my) {
         int x = left() + 8;
-        int w = partsWidth();
-        partsScroll = Mth.clamp(partsScroll, 0, Math.max(0, partCount() - partsVisible()));
+        ScrollTrack track = partsTrack();
+        int w = track.contentRight() - x;
+        partsScroll = track.first();
         graphics.enableScissor(x, listTop(), x + w, listBottom());
         int y = listTop();
         for (int i = partsScroll; i < partCount() && y < listBottom(); i++, y += PART_ROW) {
             Summary s = i == 0 ? null : partRows().get(i - 1);
             ResourceLocation id = s != null ? s.partId() : null;
-            boolean chosen = view.snapshot() != null && java.util.Objects.equals(view.selected(), id);
+            boolean chosen = view.snapshot() != null && Objects.equals(view.selected(), id);
             boolean hot = within(x, y, w, PART_ROW);
             if (chosen) {
                 graphics.fill(x, y, x + w, y + PART_ROW, PaperKit.PANEL);
@@ -297,10 +312,7 @@ public final class D4CCorpseAdminScreen extends Screen implements IJojoMenuScree
             }
         }
         graphics.disableScissor();
-        if (partCount() > partsVisible()) {
-            scrollBar(graphics, x + w - PaperKit.SCROLL_BAR_WIDTH + 2, listTop(), listBottom() - listTop(), partsScroll,
-                    partsVisible(), partCount());
-        }
+        renderScrollBar(graphics, track, true, mx, my);
     }
 
     /** The limit: a box with − and + for an operator; the bare number, or "no limit of its own", for anyone else. */
@@ -421,12 +433,13 @@ public final class D4CCorpseAdminScreen extends Screen implements IJojoMenuScree
     private void renderRows(GuiGraphics graphics, int mx, int my) {
         Snapshot s = view.snapshot();
         int x = rowsLeft();
-        int w = rowsRight() - x;
-        if (s == null) {
+        if (s == null || !view.showingSelectedPart()) {
             return;
         }
         List<Row> rows = s.rows();
-        rowsScroll = Mth.clamp(rowsScroll, 0, Math.max(0, rows.size() - rowsVisible()));
+        ScrollTrack track = rowsTrack();
+        int w = track.contentRight() - x;
+        rowsScroll = track.first();
         graphics.enableScissor(x, listTop(), x + w, rowsBottom());
         int y = listTop();
         for (int i = rowsScroll; i < rows.size() && y < rowsBottom(); i++, y += INSTANCE_ROW) {
@@ -436,19 +449,20 @@ public final class D4CCorpseAdminScreen extends Screen implements IJojoMenuScree
                 graphics.fill(x, y, x + w, y + INSTANCE_ROW, PaperKit.HOVER);
                 tooltip = rowTooltip(row);
             }
-            Component marks = marks(row);
-            int marksW = font.width(marks);
+            String flags = PaperKit.oneLine(font, marks(row).getString(), w / 2);
+            String location = PaperKit.oneLine(font, evidence(row).getString(), w / 2);
+            int marksW = font.width(flags);
+            int locationW = font.width(location);
             Component first = partName(row.partId()).copy().append(" · ")
                     .append(Component.translatable("command.rotp_d4c.corpseadmin.state." + row.state()));
             Component second = holder(row).copy().append(" · ").append(place(row));
-            int textW = w - 6 - Math.max(marksW, font.width(evidence(row))) - 6;
+            int textW = w - Math.max(marksW, locationW) - 12;
             PaperKit.text(graphics, font, Component.literal(PaperKit.oneLine(font, first.getString(), textW)), x + 2,
                     y + 2, PaperKit.INK);
             PaperKit.text(graphics, font, Component.literal(PaperKit.oneLine(font, second.getString(), textW)), x + 2,
                     y + 13, PaperKit.INK_SOFT);
-            Component ev = evidence(row);
-            PaperKit.text(graphics, font, ev, x + w - 4 - font.width(ev), y + 13, PaperKit.INK_SOFT);
-            PaperKit.text(graphics, font, marks, x + w - 4 - marksW, y + 2,
+            PaperKit.text(graphics, font, Component.literal(location), x + w - 4 - locationW, y + 13, PaperKit.INK_SOFT);
+            PaperKit.text(graphics, font, Component.literal(flags), x + w - 4 - marksW, y + 2,
                     row.temporary() ? PaperKit.ACCENT : PaperKit.ON);
         }
         graphics.disableScissor();
@@ -457,10 +471,7 @@ public final class D4CCorpseAdminScreen extends Screen implements IJojoMenuScree
                     listTop() + (rowsBottom() - listTop()) / 2 - 4, PaperKit.INK_FAINT);
             return;
         }
-        if (rows.size() > rowsVisible()) {
-            scrollBar(graphics, rowsRight() - PaperKit.SCROLL_BAR_WIDTH, listTop(), rowsBottom() - listTop(),
-                    rowsScroll, rowsVisible(), rows.size());
-        }
+        renderScrollBar(graphics, track, false, mx, my);
     }
 
     /** The flags of a row: temporary, waiting to be confirmed, replaceable if forgotten. */
@@ -489,10 +500,24 @@ public final class D4CCorpseAdminScreen extends Screen implements IJojoMenuScree
         return Component.translatable(row.evidence().messageKey());
     }
 
-    private static Component holder(Row row) {
+    private Component holder(Row row) {
         Component kind = Component.translatable(KEY + "holder." + row.holderKind());
         UUID who = row.holderId() != null ? row.holderId() : row.storageId();
-        return who == null ? kind : kind.copy().append(" " + shortId(who));
+        if (who == null) {
+            return kind;
+        }
+        if (row.holderId() != null && switch (row.holderKind()) {
+            case "player", "ender_chest", "claim_drop" -> true;
+            default -> false;
+        }) {
+            var connection = minecraft.getConnection();
+            var info = connection != null ? connection.getPlayerInfo(who) : null;
+            if (info != null) {
+                Component name = Component.literal(info.getProfile().getName());
+                return row.holderKind().equals("player") ? name : kind.copy().append(" · ").append(name);
+            }
+        }
+        return kind.copy().append(" " + shortId(who));
     }
 
     private static Component place(Row row) {
@@ -516,25 +541,33 @@ public final class D4CCorpseAdminScreen extends Screen implements IJojoMenuScree
         return value == null ? Component.translatable(KEY + "unknown") : Component.literal(String.valueOf(value));
     }
 
-    private static List<Component> rowTooltip(Row row) {
+    private List<Component> rowTooltip(Row row) {
         List<Component> lines = new ArrayList<>();
         lines.add(partName(row.partId()).copy().withStyle(ChatFormatting.BOLD));
         lines.add(line("instance", orUnknown(row.instanceId())));
         lines.add(line("state", Component.translatable("command.rotp_d4c.corpseadmin.state." + row.state())));
-        lines.add(line("holder_kind", Component.translatable(KEY + "holder." + row.holderKind())));
-        lines.add(line("holder", orUnknown(row.holderId())));
+        lines.add(line("holder", holder(row)));
         lines.add(line("storage", orUnknown(row.storageId())));
         lines.add(line("dimension", orUnknown(row.dimension())));
         BlockPos p = row.position();
         lines.add(line("position", p == null ? Component.translatable(KEY + "unknown")
                 : Component.literal(p.getX() + ", " + p.getY() + ", " + p.getZ())));
-        lines.add(line("last_verified", row.lastVerified() < 0 ? Component.translatable(KEY + "unknown")
-                : Component.literal(Long.toString(row.lastVerified()))));
+        lines.add(line("last_verified", lastSeen(row)));
         lines.add(line("proof", evidence(row)));
         lines.add(line("forget_protection", yesNo(row.forgottenEligible())));
         lines.add(line("temporary", yesNo(row.temporary())));
         lines.add(line("pending_confirmation", yesNo(row.pendingConfirmation())));
         return lines;
+    }
+
+    private Component lastSeen(Row row) {
+        if (row.lastVerified() < 0 || minecraft.level == null) {
+            return Component.translatable(KEY + "unknown");
+        }
+        long seconds = Math.max(0, minecraft.level.getGameTime() - row.lastVerified()) / 20;
+        return seconds >= 60
+                ? Component.translatable(KEY + "seen_minutes_ago", seconds / 60)
+                : Component.translatable(KEY + "seen_seconds_ago", seconds);
     }
 
     private static Component line(String key, Component value) {
@@ -544,7 +577,7 @@ public final class D4CCorpseAdminScreen extends Screen implements IJojoMenuScree
 
     private void renderPager(GuiGraphics graphics) {
         Snapshot s = view.snapshot();
-        if (s == null) {
+        if (s == null || !view.showingSelectedPart()) {
             return;
         }
         Component text = Component.translatable(KEY + "page", s.page(), s.totalPages());
@@ -554,20 +587,48 @@ public final class D4CCorpseAdminScreen extends Screen implements IJojoMenuScree
 
     private void renderStatus(GuiGraphics graphics) {
         Result result = view.lastResult();
-        Component text = view.waiting() ? Component.literal("…") : result == null ? null
-                : Component.translatable(result.messageKey());
+        Component text = footerText(result);
         if (text == null) {
             return;
         }
         int from = refresh.getRight() + 6;
-        int to = (apply.visible ? apply.getX() : left() + windowWidth - 9 - 50) - 6;
-        String shown = PaperKit.oneLine(font, text.getString(), Math.max(10, to - from));
-        int colour = view.waiting() ? PaperKit.INK_FAINT : colour(result);
-        PaperKit.text(graphics, font, Component.literal(shown), from + (to - from - font.width(shown)) / 2,
-                top() + windowHeight - FOOTER + 10, colour);
-        if (!shown.equals(text.getString()) && within(from, top() + windowHeight - FOOTER + 6, to - from, 14)) {
+        int to = (apply.visible ? apply.getX() : done.getX()) - 6;
+        if (from >= to) {
+            return;
+        }
+        String shown = PaperKit.oneLine(font, text.getString(), to - from);
+        int ink = view.waiting() || result == null ? PaperKit.INK_FAINT : colour(result);
+        int y = top() + windowHeight - FOOTER;
+        graphics.enableScissor(from, y, to, y + FOOTER);
+        PaperKit.text(graphics, font, Component.literal(shown), from + (to - from - font.width(shown)) / 2, y + 10, ink);
+        graphics.disableScissor();
+        if (!shown.equals(text.getString()) && within(from, y + 6, to - from, 14)) {
             tooltip = List.of(text);
         }
+    }
+
+    @Nullable
+    private Component footerText(@Nullable Result result) {
+        int drafts = view.pendingLimits();
+        if (view.waiting()) {
+            return Component.translatable(KEY + "waiting");
+        }
+        if (result != null && colour(result) != PaperKit.ON) {
+            return Component.translatable(result.messageKey());
+        }
+        if (view.canApply()) {
+            Component part = partName(view.selected());
+            if (within(apply.getX(), apply.getY(), apply.getWidth(), apply.getHeight())) {
+                tooltip = List.of(Component.translatable(KEY + "apply_one", part));
+            }
+            Component draft = Component.translatable(KEY + "apply_part", part);
+            return drafts == 1 ? draft : draft.copy().append(" · ")
+                    .append(Component.translatable(KEY + "other_drafts", drafts - 1));
+        }
+        if (drafts > 0) {
+            return Component.translatable(KEY + "draft_count", drafts);
+        }
+        return result == null ? null : Component.translatable(result.messageKey());
     }
 
     static int colour(Result result) {
@@ -578,10 +639,82 @@ public final class D4CCorpseAdminScreen extends Screen implements IJojoMenuScree
         };
     }
 
-    private void scrollBar(GuiGraphics graphics, int x, int top, int track, int first, int visible, int total) {
-        int thumb = Math.max(8, track * visible / total);
-        int thumbY = top + (track - thumb) * first / Math.max(1, total - visible);
-        PaperKit.scrollBar(graphics, x, top, track, thumbY, thumb, false);
+    private record ScrollTrack(int right, int top, int height, int offset, int visible, int total) {
+        int max() {
+            return Math.max(0, total - visible);
+        }
+
+        int first() {
+            return Mth.clamp(offset, 0, max());
+        }
+
+        int x() {
+            return right - PaperKit.SCROLL_BAR_WIDTH;
+        }
+
+        int contentRight() {
+            return max() > 0 ? x() - 2 : right;
+        }
+
+        int thumb() {
+            return ScrollPaging.thumb(height, visible, total, 8);
+        }
+
+        int thumbOffset() {
+            return (height - thumb()) * first() / Math.max(1, max());
+        }
+
+        boolean contains(double x, double y) {
+            return max() > 0 && x >= x() && x < right && y >= top && y < top + height;
+        }
+    }
+
+    private record ScrollDrag(boolean parts, double mouseY, int first) {}
+
+    private ScrollTrack partsTrack() {
+        return new ScrollTrack(partsRight(), listTop(), listBottom() - listTop(), partsScroll, partsVisible(), partCount());
+    }
+
+    private ScrollTrack rowsTrack() {
+        Snapshot snapshot = view.snapshot();
+        int count = snapshot != null && view.showingSelectedPart() ? snapshot.rows().size() : 0;
+        return new ScrollTrack(rowsRight(), listTop(), rowsBottom() - listTop(), rowsScroll, rowsVisible(), count);
+    }
+
+    private void renderScrollBar(GuiGraphics graphics, ScrollTrack track, boolean parts, int mx, int my) {
+        if (track.max() > 0) {
+            PaperKit.scrollBar(graphics, track.x(), track.top(), track.height(), track.top() + track.thumbOffset(),
+                    track.thumb(), track.contains(mx, my) || scrollDrag != null && scrollDrag.parts() == parts);
+        }
+    }
+
+    private void setScroll(boolean parts, ScrollTrack track, double first) {
+        int clamped = Mth.clamp((int) Math.round(first), 0, track.max());
+        if (parts) {
+            partsScroll = clamped;
+        } else {
+            rowsScroll = clamped;
+        }
+    }
+
+    private boolean clickScrollBar(ScrollTrack track, boolean parts, double mx, double my) {
+        if (!track.contains(mx, my)) {
+            return false;
+        }
+        double next = ScrollPaging.trackClick(my - track.top(), track.thumbOffset(), track.thumb(),
+                track.first(), track.max(), track.visible());
+        if (Double.isNaN(next)) {
+            scrollDrag = new ScrollDrag(parts, my, track.first());
+        } else {
+            setScroll(parts, track, next);
+        }
+        return true;
+    }
+
+    private void turnPage(int direction) {
+        rowsScroll = 0;
+        view.page(page() + direction);
+        updateControls();
     }
 
     // ---------------------------------------------------------------------------------------------- input
@@ -593,20 +726,27 @@ public final class D4CCorpseAdminScreen extends Screen implements IJojoMenuScree
         if (super.mouseClicked(mx, my, button)) {
             return true;
         }
-        if (button != InputConstants.MOUSE_BUTTON_LEFT || view.snapshot() == null || view.waiting()) {
+        if (button != InputConstants.MOUSE_BUTTON_LEFT || view.snapshot() == null) {
+            return false;
+        }
+        ScrollTrack parts = partsTrack();
+        if (clickScrollBar(parts, true, mx, my) || clickScrollBar(rowsTrack(), false, mx, my)) {
+            return true;
+        }
+        if (view.waiting()) {
             return false;
         }
         int x = left() + 8;
-        int w = partsWidth();
+        int w = parts.contentRight() - x;
         if (mx < x || mx >= x + w || my < listTop() || my >= listBottom()) {
             return false;
         }
-        int index = partsScroll + (int) ((my - listTop()) / PART_ROW);
+        int index = parts.first() + (int) ((my - listTop()) / PART_ROW);
         if (index >= partCount()) {
             return false;
         }
         Summary s = index == 0 ? null : partRows().get(index - 1);
-        int y = listTop() + (index - partsScroll) * PART_ROW;
+        int y = listTop() + (index - parts.first()) * PART_ROW;
         if (s != null && view.mayEdit() && D4CCorpseAdminView.editable(s)) {
             int right = x + w - 2;
             int plusX = right - STEP;
@@ -614,43 +754,75 @@ public final class D4CCorpseAdminScreen extends Screen implements IJojoMenuScree
             int by = y + (PART_ROW - STEP) / 2;
             boolean step = my >= by && my < by + STEP;
             if (step && mx >= plusX && mx < plusX + STEP) {
-                return view.adjust(s, hasShiftDown() ? 10 : 1);
+                return adjust(s, hasShiftDown() ? 10 : 1);
             }
             if (step && mx >= minusX && mx < minusX + STEP) {
-                return view.adjust(s, hasShiftDown() ? -10 : -1);
+                return adjust(s, hasShiftDown() ? -10 : -1);
             }
             if (mx >= minusX) {
                 return true;
             }
         }
         ResourceLocation id = s != null ? s.partId() : null;
-        if (!java.util.Objects.equals(id, view.selected())) {
+        if (!Objects.equals(id, view.selected())) {
             rowsScroll = 0;
             view.select(id);
+            updateControls();
         }
         return true;
     }
 
+    private boolean adjust(Summary summary, int delta) {
+        if (!summary.partId().equals(view.selected())) {
+            rowsScroll = 0;
+        }
+        boolean adjusted = view.adjust(summary, delta);
+        updateControls();
+        return adjusted;
+    }
+
+    @Override
+    public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+        if (scrollDrag != null && button == InputConstants.MOUSE_BUTTON_LEFT) {
+            boolean parts = scrollDrag.parts();
+            ScrollTrack track = parts ? partsTrack() : rowsTrack();
+            setScroll(parts, track, ScrollPaging.drag(scrollDrag.first(), my - scrollDrag.mouseY(),
+                    track.height(), track.thumb(), track.max()));
+            return true;
+        }
+        return super.mouseDragged(mx, my, button, dx, dy);
+    }
+
+    @Override
+    public boolean mouseReleased(double mx, double my, int button) {
+        if (scrollDrag != null && button == InputConstants.MOUSE_BUTTON_LEFT) {
+            scrollDrag = null;
+            return true;
+        }
+        return super.mouseReleased(mx, my, button);
+    }
+
     @Override
     public boolean mouseScrolled(double mx, double my, double scrollX, double scrollY) {
-        int step = scrollY > 0 ? -1 : 1;
-        if (mx < rowsLeft()) {
-            partsScroll += step;
+        if (scrollY == 0 || mx < left() + 8 || mx >= rowsRight() || my < listTop() || my >= listBottom()) {
+            return super.mouseScrolled(mx, my, scrollX, scrollY);
         }
-        else {
-            rowsScroll += step;
-        }
+        boolean parts = mx < rowsLeft();
+        ScrollTrack track = parts ? partsTrack() : rowsTrack();
+        setScroll(parts, track, track.first() + (scrollY > 0 ? -1 : 1));
         return true;
     }
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (keyCode == InputConstants.KEY_PAGEUP) {
-            view.page(page() - 1);
-            return true;
-        }
-        if (keyCode == InputConstants.KEY_PAGEDOWN) {
-            view.page(page() + 1);
+        if (keyCode == InputConstants.KEY_PAGEUP || keyCode == InputConstants.KEY_PAGEDOWN) {
+            int direction = keyCode == InputConstants.KEY_PAGEUP ? -1 : 1;
+            if (within(left() + 8, listTop(), partsWidth(), listBottom() - listTop())) {
+                ScrollTrack track = partsTrack();
+                setScroll(true, track, track.first() + direction * track.visible());
+            } else {
+                turnPage(direction);
+            }
             return true;
         }
         if (keyCode == InputConstants.KEY_F5) {

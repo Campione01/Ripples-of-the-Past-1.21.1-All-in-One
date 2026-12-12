@@ -22,6 +22,7 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_puppetcontrol.EntityComponentController;
 import rotp.core.subsystems.timestop.TimeStopState;
 
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -161,7 +162,7 @@ public final class GerInvasion {
         session.triggered.addAll(arrivals);
         session.triggered.retainAll(state.erases.keySet());
         if (heldNow || !arrivals.isEmpty()) {
-            bring(session, level, user);
+            bring(session, level, user, heldNow);
         }
 
         GerStandEntity controlled = controlled(user);
@@ -181,7 +182,7 @@ public final class GerInvasion {
         switchOverlay(server, state, session, recipients);
     }
 
-    private static void bring(Session session, ServerLevel level, ServerPlayer user) {
+    private static void bring(Session session, ServerLevel level, ServerPlayer user, boolean stopped) {
         StandPower power = StandPower.get(user);
         if (power == null
                 || !power.hasPower()
@@ -201,6 +202,9 @@ public final class GerInvasion {
         StandEntityManualControlToggle.on(level, stand);
         if (EntityComponentController.getControlTarget(user) == stand) {
             session.gaveControl = true;
+            // the camera jumps to the Stand with no input of his own, so he is told why
+            user.displayClientMessage(Component.translatable(stopped
+                    ? "geraddon.invasion.taken.stop" : "geraddon.invasion.taken.erase"), true);
         }
     }
 

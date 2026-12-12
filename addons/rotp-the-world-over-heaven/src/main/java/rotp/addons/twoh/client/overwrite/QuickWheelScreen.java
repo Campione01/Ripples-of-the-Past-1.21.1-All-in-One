@@ -18,7 +18,6 @@ import rotp.addons.twoh.client.overwrite.OwModel.OpDef;
 import rotp.addons.twoh.client.overwrite.OwModel.Page;
 import rotp.addons.twoh.client.overwrite.OwModel.Preset;
 import rotp.addons.twoh.client.overwrite.OwState.LatestDead;
-import rotp.addons.twoh.client.overwrite.page.PageHover;
 import rotp.core.client.input.controlscheme.ClientKey;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
@@ -41,11 +40,12 @@ import net.minecraft.world.phys.EntityHitResult;
  * The quick wheel (frontend brief 6), drawn as the core's ability selection wheel draws itself (AbilitySelectionWheel):
  * its texture in eight sectors counted from the top counter-clockwise, white at a quarter (half, and 1.1 times, under
  * the pointer), the presets' icons at 75 from the centre, the digits at 90 in the Stand skin's colour, and the hovered
- * slot's name, target, price and the waiting reminder in the core's paper tooltip. An empty slot keeps its sector and
- * draws no icon (coordinator, 2026-11-26). A preset the Saint's Corpse holds back (a threshold he does not meet) is
- * drawn dimmed with the lock, and its tooltip says what it takes; the limits the parts set, and what relaxes them
- * ({@link CorpseCaps}), wait in the hover window. Letting go of the key that opened it picks the sector under the pointer;
- * over the hub nothing; a number key picks that slot; Escape closes. The pick goes to the server as a slot number only.
+ * slot's name, target, price and limits in one paper tooltip. An empty slot keeps its sector and draws no icon
+ * (coordinator, 2026-11-26). A preset the Saint's Corpse holds back (a threshold he does not meet) is drawn dimmed with
+ * the lock, and its tooltip says what it takes and what relaxes the limits ({@link CorpseCaps}). Letting go of the key
+ * that opened it picks the sector under the pointer; over the hub marks only ({@link QuickPick}); a number key picks
+ * that slot; Escape closes.
+ * The pick goes to the server as a slot number only; the picked quick-write is then written by Overwrite Touch's strike.
  */
 public final class QuickWheelScreen extends Screen implements ScreenLetsUseWASD {
     private static final ResourceLocation CORE_WHEEL =
@@ -61,8 +61,7 @@ public final class QuickWheelScreen extends Screen implements ScreenLetsUseWASD 
     private ResourceLocation texture = CORE_WHEEL;
     private int textColour = 0xFFF3DB35;
     private int hovered = -1;
-    /** The slot's limits wait in the page's hover window, left of the pointer. */
-    private final PageHover hover = new PageHover();
+    private boolean overHub;
 
     private QuickWheelScreen(@Nullable ClientKey openedBy) {
         super(Component.translatable("gui.rotp_twoh.wheel.title"));
@@ -80,21 +79,11 @@ public final class QuickWheelScreen extends Screen implements ScreenLetsUseWASD 
 
     @Override
     protected void init() {
-        hover.reset();
         StandSkin skin = StandSkinsLoader.getCurSkin();
         if (skin != null) {
             texture = skin.getTexture(CORE_WHEEL);
             textColour = skin.getColor();
         }
-        int waiting = waiting();
-        if (waiting > 0) {
-            OwHud.say(Component.translatable("gui.rotp_twoh.wheel.waiting", waiting), false);
-        }
-    }
-
-    private static int waiting() {
-        Page page = OwState.page();
-        return OwState.armed() != null ? OwState.armed().waiting() : page != null ? page.assignments().size() : 0;
     }
 
     @Override
@@ -116,6 +105,7 @@ public final class QuickWheelScreen extends Screen implements ScreenLetsUseWASD 
         int cx = width / 2;
         int cy = height / 2;
         hovered = OwText.wheelSector(mouseX - cx, mouseY - cy, HUB, SIZE, SLOTS);
+        overHub = (mouseX - cx) * (mouseX - cx) + (mouseY - cy) * (mouseY - cy) < HUB * HUB;
         List<Preset> presets = OwState.presets();
         PoseStack pose = g.pose();
         RenderSystem.enableBlend();
@@ -169,18 +159,25 @@ public final class QuickWheelScreen extends Screen implements ScreenLetsUseWASD 
                     cy + (int) Math.round(digitAt[1]) - font.lineHeight / 2, textColour);
         }
         RenderSystem.disableBlend();
-        hover.begin(mouseX, mouseY);
         if (hovered >= 0) {
             Preset preset = hovered < presets.size() ? presets.get(hovered) : null;
             List<FormattedCharSequence> lines = tooltip(preset);
             TooltipParams.set(TooltipParams.paperStyle());
             g.renderTooltip(font, lines, mouseX, mouseY);
-            hover.here("slot " + hovered, limits(preset));
         }
-        hover.end(g, width, height, true);
+        else if (overHub) {
+            TooltipParams.set(TooltipParams.paperStyle());
+            g.renderTooltip(font, List.of(Component.translatable("gui.rotp_twoh.quick.none")
+                    .withStyle(ChatFormatting.BLACK).getVisualOrderText()), mouseX, mouseY);
+        }
     }
 
-    /** The slot's limits from the Saint's Corpse with all their steps, for the hover window. */
+    /** What letting go here asks for: the sector, marks only over the hub, nothing off the wheel. */
+    private int released() {
+        return hovered >= 0 ? hovered : overHub ? QuickPick.MARKS_ONLY : Integer.MIN_VALUE;
+    }
+
+    /** The slot's limits from the Saint's Corpse with all their steps, at the end of its tooltip. */
     private static List<Component> limits(@Nullable Preset preset) {
         List<Component> out = new ArrayList<>();
         OpDef op = preset != null && !preset.empty() ? OwState.defs().op(preset.opIndex()).orElse(null) : null;
@@ -193,7 +190,7 @@ public final class QuickWheelScreen extends Screen implements ScreenLetsUseWASD 
         return out;
     }
 
-    /** The hovered slot in the core's paper tooltip: its name in black, then target and price, then the reminder. */
+    /** The hovered slot in the core's paper tooltip: its name in black, then target and price, then its limits. */
     private List<FormattedCharSequence> tooltip(@Nullable Preset preset) {
         List<Component> lines = new ArrayList<>();
         OpDef op = preset != null && !preset.empty() ? OwState.defs().op(preset.opIndex()).orElse(null) : null;
@@ -237,9 +234,9 @@ public final class QuickWheelScreen extends Screen implements ScreenLetsUseWASD 
                 }
             }
         }
-        int waiting = waiting();
-        if (waiting > 0) {
-            lines.add(Component.translatable("gui.rotp_twoh.wheel.waiting", waiting).withStyle(ChatFormatting.DARK_GRAY));
+        // the limits close the one tooltip (a second window beside it was the double tooltip of the audit)
+        for (Component limit : limits(preset)) {
+            lines.add(limit.copy().withStyle(ChatFormatting.DARK_GRAY));
         }
         List<FormattedCharSequence> out = new ArrayList<>();
         for (Component line : lines) {
@@ -288,10 +285,7 @@ public final class QuickWheelScreen extends Screen implements ScreenLetsUseWASD 
 
     // ---------------------------------------------------------------------------------------------- input
     private void pick(int slot) {
-        List<Preset> presets = OwState.presets();
-        if (slot >= 0 && slot < presets.size() && !presets.get(slot).empty()) {
-            OwRequests.presetPick(slot);
-        }
+        QuickPick.wheel(slot, OwState.presets()).ifPresent(OwRequests::presetPick);
         onClose();
     }
 
@@ -315,7 +309,7 @@ public final class QuickWheelScreen extends Screen implements ScreenLetsUseWASD 
     @Override
     public boolean keyReleased(int key, int scan, int modifiers) {
         if (releases(InputConstants.Type.KEYSYM, key)) {
-            pick(hovered);
+            pick(released());
             return true;
         }
         return super.keyReleased(key, scan, modifiers);
@@ -324,7 +318,7 @@ public final class QuickWheelScreen extends Screen implements ScreenLetsUseWASD 
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
         if (releases(InputConstants.Type.MOUSE, button)) {
-            pick(hovered);
+            pick(released());
             return true;
         }
         return super.mouseReleased(mouseX, mouseY, button);

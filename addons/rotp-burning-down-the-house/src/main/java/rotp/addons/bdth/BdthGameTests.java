@@ -2,6 +2,7 @@ package rotp.addons.bdth;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -21,12 +22,17 @@ import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.Connection;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ChunkLevel;
 import net.minecraft.server.level.DistanceManager;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.Ticket;
+import net.minecraft.server.level.TicketType;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -38,6 +44,13 @@ import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.ImposterProtoChunk;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.levelgen.structure.BuiltinStructures;
+import net.minecraft.world.level.levelgen.structure.Structure;
+import net.minecraft.world.level.levelgen.structure.StructureStart;
+import net.minecraft.world.level.levelgen.structure.placement.RandomSpreadStructurePlacement;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -52,6 +65,7 @@ import rotp.addons.bdth.ghost.GhostObjectType;
 import rotp.addons.bdth.item.GhostFoodItem;
 import rotp.addons.bdth.item.GhostItem;
 import rotp.addons.bdth.menu.GhostPocketMenu;
+import rotp.addons.bdth.network.BdthPayloads;
 import rotp.addons.bdth.room.GhostRoomBuilder;
 import rotp.addons.bdth.room.GhostRoomService;
 import rotp.addons.bdth.room.GhostRoomWorldData;
@@ -105,6 +119,7 @@ public final class BdthGameTests {
                 "Ghost items wrong");
         try {
             checkGhostItemVariation(helper, owner);
+            checkGhostScanCoordinates(helper, owner);
         }
         finally {
             scene.close();
@@ -137,8 +152,43 @@ public final class BdthGameTests {
         check(helper, scene.press(owner, BdthAddon.CLOSE_CRACK), "Close Crack input refused");
         check(helper, scene.cracks(owner).isEmpty() && GhostUserData.get(owner).getCrack() == null
                 && rooms.getActiveCrack(owner.getUUID()) == null, "Close Crack left an endpoint or a record");
-        scene.close();
+
+        try {
+            GhostCrackEntity supported = GhostCracks.open(owner, wall, Direction.NORTH);
+            check(helper, supported != null, "Could not open the supported exterior crack");
+            checkCrackSupport(supported);
+            check(helper, !supported.isRemoved(), "An exterior crack on a valid wall closed");
+
+            ServerLevel level = owner.serverLevel();
+            level.setBlockAndUpdate(wall.above(), Blocks.AIR.defaultBlockState());
+            checkCrackSupport(supported);
+            boolean removedAfterUpperBreak = supported.isRemoved();
+
+            level.setBlockAndUpdate(wall.above(), Blocks.STONE.defaultBlockState());
+            GhostCrackEntity lowerSlab = GhostCracks.open(owner, wall, Direction.NORTH);
+            check(helper, lowerSlab != null, "Could not open the crack for the lower slab fixture");
+            level.setBlockAndUpdate(wall, Blocks.STONE_SLAB.defaultBlockState());
+            checkCrackSupport(lowerSlab);
+            boolean removedAfterLowerSlab = lowerSlab.isRemoved();
+
+            level.setBlockAndUpdate(wall, Blocks.STONE.defaultBlockState());
+            GhostCrackEntity blockedFront = GhostCracks.open(owner, wall, Direction.NORTH);
+            check(helper, blockedFront != null, "Could not open the crack for the blocked fixture");
+            level.setBlockAndUpdate(wall.above().north(), Blocks.STONE.defaultBlockState());
+            checkCrackSupport(blockedFront);
+            check(helper, removedAfterUpperBreak && removedAfterLowerSlab && blockedFront.isRemoved(),
+                    "P-BDTH-03 crack stayed after invalid upper support, lower support, or front space");
+        }
+        finally {
+            GhostCracks.close(owner);
+            scene.close();
+        }
         helper.succeed();
+    }
+
+    private static void checkCrackSupport(GhostCrackEntity crack) {
+        crack.tickCount = 20;
+        crack.tick();
     }
 
     @GameTest(template = "empty", templateNamespace = BdthAddon.MOD_ID, batch = "bdth_range_nullification",
@@ -287,17 +337,106 @@ public final class BdthGameTests {
                 && owner.getCooldowns().isOnCooldown(chocolate.getItem()), "Ghost food fed, was used up or set no cooldown");
         check(helper, GhostFoodItem.RE_EAT_COOLDOWN == 40, "Re-eat cooldown");
 
-        check(helper, !GhostComputerService.handleQuery(owner, "players"), "A query without a computer session was answered");
-        owner.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(BdthAddon.ghostItem(GhostObjectType.COMPUTER)));
-        owner.getItemInHand(InteractionHand.MAIN_HAND).use(owner.level(), owner, InteractionHand.MAIN_HAND);
-        check(helper, GhostComputerService.handleQuery(owner, "time"), "The open computer did not answer");
-        check(helper, GhostComputerService.answer(owner, "help").size() == 1, "help answer");
-        owner.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
-        helper.runAfterDelay(6, () -> {
-            check(helper, !GhostComputerService.handleQuery(owner, "players"), "A query was answered after the computer was put away");
+        boolean repliedToRapidQuery;
+        try {
+            check(helper, !GhostComputerService.handleQuery(owner, "players") && readComputerLines(owner).isEmpty(),
+                    "A query without a computer session was answered");
+            owner.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(BdthAddon.ghostItem(GhostObjectType.COMPUTER)));
+            owner.getItemInHand(InteractionHand.MAIN_HAND).use(owner.level(), owner, InteractionHand.MAIN_HAND);
+            check(helper, GhostComputerService.handleQuery(owner, "time")
+                    && matchesComputerLine(readComputerLines(owner), "time"), "The open computer did not answer");
+            GhostComputerService.handleQuery(owner, "help");
+            repliedToRapidQuery = matchesComputerLine(readComputerLines(owner), "too_fast");
+        }
+        catch (RuntimeException failure) {
             scene.close();
-            helper.succeed();
-        });
+            throw failure;
+        }
+        ComputerStructureFixture village = seedComputerStructure(helper, owner);
+        helper.testInfo.addListener(new SceneCleanup(scene, village::close));
+        boolean[] acknowledgedSearch = {false};
+        List<Component> result = new ArrayList<>();
+        helper.startSequence()
+                .thenIdle((int) GhostComputerService.QUERY_INTERVAL_TICKS)
+                .thenExecute(() -> {
+                    check(helper, GhostComputerService.handleQuery(owner, "structure village"), "The query interval did not recover");
+                    List<Component> lines = readComputerLines(owner);
+                    acknowledgedSearch[0] = matchesComputerLine(lines, "structure_searching");
+                    if (!acknowledgedSearch[0]) {
+                        result.addAll(lines);
+                    }
+                })
+                .thenWaitUntil(() -> {
+                    result.addAll(readComputerLines(owner));
+                    check(helper, matchesComputerLine(result, "structure_found"), "The exterior lookup did not locate the village fixture");
+                    Object[] args = ((TranslatableContents) result.getFirst().getContents()).getArgs();
+                    check(helper, args[1].equals(village.locatePos().getX()) && args[2].equals(village.locatePos().getZ()),
+                            "The exterior lookup returned the wrong coordinates");
+                })
+                .thenIdle((int) GhostComputerService.QUERY_INTERVAL_TICKS)
+                .thenExecute(() -> {
+                    check(helper, GhostComputerService.handleQuery(owner, "structure village"), "Structure cooldown query was not answered");
+                    boolean reportedCooldown = matchesComputerLine(readComputerLines(owner), "busy");
+                    owner.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                    check(helper, !GhostComputerService.handleQuery(owner, "players") && readComputerLines(owner).isEmpty(),
+                            "A query was answered after the computer was put away");
+                    check(helper, acknowledgedSearch[0] && reportedCooldown && repliedToRapidQuery,
+                            "P-BDTH-01 pending reply=" + acknowledgedSearch[0] + ", cooldown reply=" + reportedCooldown
+                                    + ", P-BDTH-03 rate-limit reply=" + repliedToRapidQuery);
+                })
+                .thenSucceed();
+    }
+
+    private static ComputerStructureFixture seedComputerStructure(GameTestHelper helper, ServerPlayer owner) {
+        ServerLevel level = owner.serverLevel();
+        var chunks = level.getChunkSource();
+        var generator = chunks.getGenerator();
+        var state = chunks.getGeneratorState();
+        var village = level.registryAccess().registryOrThrow(Registries.STRUCTURE).getHolderOrThrow(BuiltinStructures.VILLAGE_PLAINS);
+        var placement = (RandomSpreadStructurePlacement) state.getPlacementsForStructure(village).getFirst();
+        ChunkPos center = owner.chunkPosition();
+        ChunkPos candidate = placement.getPotentialStructureChunk(state.getLevelSeed(), center.x, center.z);
+        StructureStart start = village.value().generate(level.registryAccess(), generator, generator.getBiomeSource(),
+                chunks.randomState(), level.getStructureManager(), state.getLevelSeed(), candidate,
+                0, level, village.value().biomes()::contains);
+        check(helper, start.isValid(), "Could not create a village start for the exterior lookup fixture");
+        ChunkAccess chunk = level.getChunk(candidate.x, candidate.z, ChunkStatus.STRUCTURE_STARTS);
+        if (chunk instanceof ImposterProtoChunk wrapper) {
+            chunk = wrapper.getWrapped();
+        }
+        Map<Structure, StructureStart> previous = Map.copyOf(chunk.getAllStarts());
+        TicketType<ChunkPos> ticket = TicketType.create("bdth_gametest_structure", Comparator.comparingLong(ChunkPos::toLong));
+        int distance = ChunkLevel.byStatus(ChunkStatus.FULL) - ChunkLevel.byStatus(ChunkStatus.STRUCTURE_STARTS);
+        chunks.addRegionTicket(ticket, candidate, distance, candidate);
+        chunk.setStartForStructure(village.value(), start);
+        level.onStructureStartsAvailable(chunk);
+        return new ComputerStructureFixture(level, chunk, previous, ticket, distance, placement.getLocatePos(candidate));
+    }
+
+    private record ComputerStructureFixture(ServerLevel level, ChunkAccess chunk, Map<Structure, StructureStart> previous,
+            TicketType<ChunkPos> ticket, int distance, BlockPos locatePos) {
+        void close() {
+            chunk.setAllStarts(previous);
+            level.onStructureStartsAvailable(chunk);
+            level.getChunkSource().removeRegionTicket(ticket, chunk.getPos(), distance, chunk.getPos());
+        }
+    }
+
+    private static List<Component> readComputerLines(ServerPlayer player) {
+        EmbeddedChannel channel = (EmbeddedChannel) player.connection.getConnection().channel();
+        channel.flushOutbound();
+        List<Component> lines = new ArrayList<>();
+        for (Object sent = channel.readOutbound(); sent != null; sent = channel.readOutbound()) {
+            if (sent instanceof ClientboundCustomPayloadPacket packet && packet.payload() instanceof BdthPayloads.ComputerResult result) {
+                lines.addAll(result.lines());
+            }
+        }
+        return lines;
+    }
+
+    private static boolean matchesComputerLine(List<Component> lines, String key) {
+        return lines.size() == 1 && lines.getFirst().getContents() instanceof TranslatableContents text
+                && text.getKey().equals("computer.burningdownthehouse." + key);
     }
 
     // King Crimson's Epitaph room ticks copies (EntitySimulations), loaded from their entity's saved data under a UUID of
@@ -356,7 +495,7 @@ public final class BdthGameTests {
         var blockedChunks = roomChunks(blocked.getOrigin());
         var arrivalChunks = roomChunks(destination.getOrigin());
         Runnable releaseEntityData = delayEntityLoad(ghost, farCorner);
-        helper.testInfo.addListener(new ColdRoomCleanup(scene, releaseEntityData));
+        helper.testInfo.addListener(new SceneCleanup(scene, releaseEntityData));
 
         check(helper, blockedChunks.stream().noneMatch(chunk -> full(ghost, chunk)), "The blocked room is already warm");
         openAndEnter(helper, scene, waiting, 1);
@@ -402,7 +541,27 @@ public final class BdthGameTests {
                             "Entry did not build the far corner, furniture and exit");
                     check(helper, roomTickets(ghost).isEmpty(), "Successful entry leaked room tickets");
                 })
+                .thenExecute(() -> checkGhostRoomComputer(helper, arriving, waiting))
                 .thenSucceed();
+    }
+
+    private static void checkGhostRoomComputer(GameTestHelper helper, ServerPlayer inside, ServerPlayer outside) {
+        check(helper, matchesComputerLine(GhostComputerService.answer(inside, "help"), "help"), "Ghost Room help did not answer");
+        check(helper, GhostComputerService.answer(inside, "players").stream().anyMatch(line ->
+                line.getString().equals(outside.getGameProfile().getName() + " - " + outside.level().dimension().location())),
+                "Ghost Room player list excluded the exterior dimension");
+        check(helper, matchesComputerLine(GhostComputerService.answer(inside, "stand " + inside.getGameProfile().getName()), "stand")
+                && matchesComputerLine(GhostComputerService.answer(inside, "stand " + outside.getGameProfile().getName()), "no_player"),
+                "Ghost Room Stand scans changed dimension scope");
+        var ghosts = GhostComputerService.answer(inside, "ghosts");
+        check(helper, !ghosts.isEmpty() && !matchesComputerLine(ghosts, "no_ghosts"),
+                "Ghost Room furnishings were not visible to ghost scans");
+        var time = GhostComputerService.answer(inside, "time");
+        check(helper, matchesComputerLine(time, "time")
+                && ((TranslatableContents) time.getFirst().getContents()).getArgs()[0].equals(inside.level().getDayTime() % 24000L),
+                "Ghost Room time did not report its day counter");
+        check(helper, matchesComputerLine(GhostComputerService.answer(inside, "structure endcity"), "structure_ghost_room"),
+                "P-BDTH-01 Ghost Room structure query did not explain that the room has no structures");
     }
 
     private static void openAndEnter(GameTestHelper helper, Scene scene, ServerPlayer player, int x) {
@@ -480,7 +639,7 @@ public final class BdthGameTests {
         }
     }
 
-    private record ColdRoomCleanup(Scene scene, Runnable releaseEntityData) implements GameTestListener {
+    private record SceneCleanup(Scene scene, Runnable releaseFixture) implements GameTestListener {
         @Override
         public void testStructureLoaded(GameTestInfo test) {}
 
@@ -500,7 +659,7 @@ public final class BdthGameTests {
         }
 
         private void close() {
-            releaseEntityData.run();
+            releaseFixture.run();
             scene.players.forEach(GhostCracks::close);
             scene.close();
         }
@@ -549,6 +708,27 @@ public final class BdthGameTests {
             piano.discard();
             level.getEntitiesOfClass(GhostObjectEntity.class, new AABB(block).inflate(1),
                     ghost -> ghost.getGhostType() == GhostObjectType.COMPUTER).forEach(GhostObjectEntity::discard);
+        }
+    }
+
+    private static void checkGhostScanCoordinates(GameTestHelper helper, ServerPlayer owner) {
+        ServerLevel level = helper.getLevel();
+        Vec3 previousPosition = owner.position();
+        Vec3 ghostPosition = new Vec3(previousPosition.x, level.getMinBuildHeight() + 0.75, previousPosition.z);
+        GhostObjectEntity ghost = GhostObjectEntity.spawn(level, new ItemStack(BdthAddon.ghostItem(GhostObjectType.PIANO)),
+                ghostPosition, 0.0F);
+        check(helper, ghost != null && ghostPosition.y < 0.0, "Could not put a ghost at a negative fractional coordinate");
+        try {
+            owner.setPos(ghostPosition);
+            List<Component> answers = GhostComputerService.answer(owner, "ghosts");
+            check(helper, !answers.isEmpty() && answers.getFirst().getContents() instanceof TranslatableContents text
+                    && text.getKey().equals("computer.burningdownthehouse.ghost_entry")
+                    && text.getArgs()[2].equals(BlockPos.containing(ghostPosition).getY()),
+                    "P-BDTH-03 ghost scan did not floor the negative Y coordinate");
+        }
+        finally {
+            ghost.discard();
+            owner.setPos(previousPosition);
         }
     }
 

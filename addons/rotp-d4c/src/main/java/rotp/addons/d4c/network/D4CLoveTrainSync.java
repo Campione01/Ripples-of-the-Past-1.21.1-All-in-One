@@ -35,8 +35,8 @@ public final class D4CLoveTrainSync {
     @SubscribeEvent
     public static void onStartTracking(PlayerEvent.StartTracking event) {
         if (event.getEntity() instanceof ServerPlayer viewer && event.getTarget() instanceof ServerPlayer owner
-                && viewer.level() == owner.level() && viewer.connection != null
-                && viewer.connection.hasChannel(LoveTrainChargeSnapshotPayload.TYPE)) {
+                && viewer.level() == owner.level()
+                && D4CPayloads.canReceive(viewer, LoveTrainChargeSnapshotPayload.TYPE)) {
             int elapsed = D4CPhase2BAbility.heldLoveTrainChargeTick(owner);
             if (elapsed >= 0 && elapsed < D4CLoveTrainPresentationSpec.COMMIT_TICK) {
                 PacketDistributor.sendToPlayer(viewer, new LoveTrainChargeSnapshotPayload(owner.getUUID(), elapsed));
@@ -73,9 +73,7 @@ public final class D4CLoveTrainSync {
             boolean ownerSelf = owner == observer;
             double deltaX = observer.getX() - owner.getX();
             double deltaZ = observer.getZ() - owner.getZ();
-            boolean hasChannel = observer.connection != null
-                    && observer.connection.hasChannel(
-                            LoveTrainPresentationPayload.TYPE);
+            boolean hasChannel = D4CPayloads.canReceive(observer, LoveTrainPresentationPayload.TYPE);
             if (D4CLoveTrainRecipientPolicy.shouldSend(
                     observer.level() == level,
                     ownerSelf,

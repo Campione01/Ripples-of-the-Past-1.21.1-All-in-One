@@ -110,9 +110,7 @@ public final class TimeSystemAbility
         }
         LivingEntity user = context.getUser();
         if (clear) {
-            return TimeAccelerationService.isSessionOwner(user)
-                    ? checkStamina(context)
-                    : ConditionCheck.NEGATIVE;
+            return ConditionCheck.noMessage(TimeAccelerationService.isSessionOwner(user));
         }
         if (!(user instanceof ServerPlayer)
                 && !user.level().isClientSide()) {
@@ -141,19 +139,13 @@ public final class TimeSystemAbility
                 || user.level().dimension() == Level.OVERWORLD && !universe.blocksClimb();
     }
 
-    // 1.16 TimeSystem.checkConditions, for starting and clearing alike:
-    // below 300 stamina a plain NEGATIVE, so no message. 1.16 asked it
-    // again on every tick of the 25-tick hold.
+    // Starting still requires 300 stamina throughout the windup.
     private static ConditionCheck checkStamina(Power<?> context) {
         return ConditionCheck.noMessage(
                 context instanceof StandPower power
                         && power.getStamina() >= REQUIRED_STAMINA);
     }
 
-    // 1.16 asked all of TimeSystem.checkConditions on every held tick:
-    // TimeUtil.checkConditions (the Overworld, the daylight cycle, and no
-    // time manipulation but the user's own) with its message, then the
-    // stamina without one.
     @Override
     protected ConditionCheck checkHeldSpecificConditions(
             EntityActionInstance action, Power<?> context) {
@@ -173,7 +165,7 @@ public final class TimeSystemAbility
             return ConditionCheck.createNegative(
                     "already_time_manipulation");
         }
-        return checkStamina(context);
+        return clear ? ConditionCheck.POSITIVE : checkStamina(context);
     }
 
     private static final class TimeSystemAction

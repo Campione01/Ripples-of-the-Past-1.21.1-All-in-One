@@ -9,10 +9,10 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 public final class MihConfig {
     public static final List<String> DEFAULT_JOB_STANDS = List.of(
             "rotp_whitesnake:whitesnake", "rotp_cm:cmoon", "cmoon_rm:cmoon", "rotp_mih:made_in_heaven");
-    /** The core's The World family (core, OVA, Shadow) and Diego's THE WORLD, its own id and family. */
+    /** The World variants shared by the Arrow user's guarantee and the maid owner's random awakening. */
     public static final List<String> DEFAULT_THE_WORLD_STANDS = List.of(
             "jojo_ripples:the_world", "rotp_ova_addon:the_world_ova", "rotp_shadowtheworld:shadowtheworld",
-            "rotp_theworld:the_world");
+            "rotp_theworld:the_world", "rotp_twoh:the_world_over_heaven");
 
     public enum Audience {
         OWNER,
@@ -22,6 +22,8 @@ public final class MihConfig {
     public static final ModConfigSpec SPEC;
     public static final ModConfigSpec.ConfigValue<List<? extends String>> JOB_STANDS;
     public static final ModConfigSpec.BooleanValue OWNER_GIFT;
+    /** Replaces the ordinary mob survival roll only for an owner's Stand Arrow hitting their own maid. */
+    public static final ModConfigSpec.DoubleValue OWNER_ARROW_AWAKEN_CHANCE;
     public static final ModConfigSpec.ConfigValue<List<? extends String>> THE_WORLD_STANDS;
     public static final ModConfigSpec.DoubleValue THE_WORLD_AWAKENS_WHITESNAKE;
     public static final ModConfigSpec.BooleanValue ALLOW_DISC_STANDS_FOR_MAID;
@@ -45,13 +47,20 @@ public final class MihConfig {
                 .comment("The owner may give his own Stand-less maid a disc of one of these Stands (sneak + use).")
                 .translation("rotp_maid_in_heaven.configuration.ownerGift")
                 .define("ownerGift", true);
+        OWNER_ARROW_AWAKEN_CHANCE = builder
+                .comment("Chance (0 to 1) for your own maid to awaken from your Stand Arrow. Default 0.15.",
+                        "The guaranteed Whitesnake awakening takes priority. Virus damage is unchanged.")
+                .translation("rotp_maid_in_heaven.configuration.ownerArrowAwakenChance")
+                .defineInRange("ownerArrowAwakenChance", 0.15D, 0.0D, 1.0D);
         THE_WORLD_STANDS = builder
-                .comment("Stands of an owner whose maid awakens as Whitesnake (Arrow, virus or any random roll).")
+                .comment("An Arrow user with one of these Stands awakens any Stand-less maid as Whitesnake",
+                        "without damage when Whitesnake is available and unheld. Also used for the owner's random rolls.")
                 .translation("rotp_maid_in_heaven.configuration.theWorldStands")
                 .defineListAllowEmpty("theWorldStands", DEFAULT_THE_WORLD_STANDS, () -> "jojo_ripples:the_world",
                         value -> value instanceof String text && ResourceLocation.tryParse(text) != null);
         THE_WORLD_AWAKENS_WHITESNAKE = builder
-                .comment("The chance (0 to 1) that such a maid's random awakening gives Whitesnake.")
+                .comment("Chance (0 to 1) of Whitesnake on a random awakening if the maid's owner has The World.",
+                        "Does not affect the guaranteed awakening from a The World user's Arrow.")
                 .translation("rotp_maid_in_heaven.configuration.theWorldAwakensWhitesnake")
                 .defineInRange("theWorldAwakensWhitesnake", 1.0D, 0.0D, 1.0D);
         builder.pop();

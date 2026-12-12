@@ -132,6 +132,9 @@ public final class MobStandRollAdjusterGameTests {
             MobPowerConfig.BLOCKED_STANDS_FOR_MOBS.set(List.of(goldExperience.getId().toString()));
             helper.assertTrue(MobStandRollAdjusters.adjust(mob, crazyDiamond, MobStandSource.ARROW) == crazyDiamond,
                     "An answer in blockedStandsForMobs replaced the roll");
+            MobStandRollAdjusters.register(A, query -> ModStands.STAR_PLATINUM.get());
+            helper.assertTrue(MobStandRollAdjusters.adjust(mob, crazyDiamond, MobStandSource.ARROW) == crazyDiamond,
+                    "A disruptive Stand replaced an ordinary Arrow roll");
         }
         finally {
             unregisterAll();

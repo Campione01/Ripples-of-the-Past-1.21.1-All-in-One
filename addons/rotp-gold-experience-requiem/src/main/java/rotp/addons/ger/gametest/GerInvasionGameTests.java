@@ -6,6 +6,8 @@ import java.util.UUID;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -117,6 +119,18 @@ public final class GerInvasionGameTests {
         return last;
     }
 
+    /** The key of the last action-bar line this player was sent, or null. */
+    static String notice(List<Object> received) {
+        String last = null;
+        for (Object packet : List.copyOf(received)) {
+            if (packet instanceof ClientboundSystemChatPacket chat && chat.overlay()
+                    && chat.content().getContents() instanceof TranslatableContents contents) {
+                last = contents.getKey();
+            }
+        }
+        return last;
+    }
+
     private static AbilityConditionCheck freshKey(GerMeleeGameTestScene scene, StandPower power, String name) {
         Ability base = power.getAbility(name);
         scene.premise(base != null, "the moveset has " + name);
@@ -188,6 +202,9 @@ public final class GerInvasionGameTests {
                                         && GerInvasion.holdsGivenControl(server, user.getUUID()),
                                 scene.id + ": a stop on the holder took his Requiem to him and gave it his control: "
                                         + where(user));
+                        helper.assertTrue("geraddon.invasion.taken.stop".equals(notice(holder.received())),
+                                scene.id + ": the holder was not told why the stop moved him into his Requiem: "
+                                        + notice(holder.received()));
                         helper.assertTrue(stops(scene).shouldFreeze(user) && !stops(scene).shouldFreeze(stand),
                                 scene.id + ": the holder is held " + stops(scene).shouldFreeze(user)
                                         + " and his Requiem moves " + !stops(scene).shouldFreeze(stand));
@@ -489,6 +506,9 @@ public final class GerInvasionGameTests {
                                         && GerInvasion.holdsGivenControl(server, user.getUUID()),
                                 scene.id + ": an eraser who came within four chunks did not take Requiem to the holder "
                                         + "and give it his control: " + where(user));
+                        helper.assertTrue("geraddon.invasion.taken.erase".equals(notice(holder.received())),
+                                scene.id + ": the holder was not told why the erase moved him into his Requiem: "
+                                        + notice(holder.received()));
                         helper.assertTrue(GerInvasion.invadesErase(user, near.player()) && witnesses(user, near.player())
                                         && !GerInvasion.invadesErase(user, far.player())
                                         && !witnesses(user, far.player()),

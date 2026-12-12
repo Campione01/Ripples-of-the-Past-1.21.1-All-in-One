@@ -2,6 +2,7 @@ package rotp.addons.spin.compat.tusk;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.util.function.BiConsumer;
 import javax.annotation.Nullable;
 
 import com.mojang.logging.LogUtils;
@@ -73,7 +74,7 @@ public final class SpinTuskCompat {
         if (bridge == null || event.loadedFromDisk() || event.getLevel().isClientSide()
                 || !SpinConfig.COMPAT_TUSK_ENABLED.get() || !bridge.nailType().isInstance(event.getEntity())
                 || !(event.getEntity() instanceof Projectile nail) || !(nail.getOwner() instanceof LivingEntity owner)) return;
-        int lesson = SpinData.lessonOf(owner);
+        int lesson = SpinData.effectiveLessonOf(owner);
         if (lesson < 4 || SpinData.goldenMultiplier(event.getLevel(), owner, false) <= 1) return;
         int charge = (lesson >= 5 ? SpinConfig.COMPAT_TUSK_CHARGE_5 : SpinConfig.COMPAT_TUSK_CHARGE_4).get();
         if (charge <= 0) return;
@@ -149,7 +150,7 @@ public final class SpinTuskCompat {
         if (bridge == null || !(victim.level() instanceof ServerLevel level) || !SpinConfig.COMPAT_TUSK_ENABLED.get()) return;
         try {
             if (!TuskInfiniteRules.counterRotates(SpinConfig.COMPAT_TUSK_COUNTER_ENABLED.get(),
-                    (boolean) bridge.isInfiniteSpinning().invoke(null, victim), chipped, SpinData.lessonOf(owner),
+                    (boolean) bridge.isInfiniteSpinning().invoke(null, victim), chipped, SpinData.effectiveLessonOf(owner),
                     SpinConfig.COMPAT_TUSK_INFINITE_LESSON.get(), SpinConfig.COMPAT_TUSK_COUNTER_NEEDS_SUPER_SPIN.get(),
                     hasSuperSpin(owner))) return;
             if (!(boolean) bridge.clearInfiniteSpin().invoke(null, victim)) return;
@@ -184,13 +185,20 @@ public final class SpinTuskCompat {
         }
     }
 
-    /** Every blow of the ACT4 Stand itself (punch, barrage, heavy, grab and charged variants) while its user has it. */
+    /** Assaults carry the charge they started with. Ordinary strikes use the current gallop. */
     public static boolean act4StrikeCarriesPerfectGoldenSpin(DamageSource source) {
         Api bridge = api;
-        return bridge != null && source.is(ModDamageTypes.STAND_ATTACK)
-                && bridge.standType().isInstance(source.getDirectEntity())
-                && source.getDirectEntity() instanceof StandEntity stand
-                && carriesPerfectGoldenSpin(stand.getUser());
+        if (bridge == null || !SpinConfig.COMPAT_TUSK_ENABLED.get() || !source.is(ModDamageTypes.STAND_ATTACK)
+                || !(source.getDirectEntity() instanceof StandEntity stand) || !bridge.standType().isInstance(stand)
+                || stand.level().isClientSide()) return false;
+        try {
+            return (boolean) bridge.isNailAssaultBusy().invoke(stand)
+                    ? (boolean) bridge.hasGoldenAssault().invoke(stand)
+                    : carriesPerfectGoldenSpin(stand.getUser());
+        } catch (ReflectiveOperationException error) {
+            disable(bridge, error);
+            return false;
+        }
     }
 
     public static boolean isInfiniteRotation(@Nullable MobEffectInstance effect) {
@@ -221,7 +229,8 @@ public final class SpinTuskCompat {
 
     private record Api(Class<?> nailType, Class<?> standType, Method isTuskUser, Method isAct4User,
             Method addNailSpinCharge, Method regrowOneNail, Method reportGoldenSpin, Method isInfiniteSpinning,
-            Method infiniteSpinAppliedWithPerfectGoldenSpin, Method clearInfiniteSpin) {
+            Method infiniteSpinAppliedWithPerfectGoldenSpin, Method clearInfiniteSpin,
+            Method isNailAssaultBusy, Method hasGoldenAssault) {
         static Api resolve() throws ReflectiveOperationException {
             Class<?> type = Class.forName("rotp.addons.tusk.compat.TuskSpinApi", false, SpinTuskCompat.class.getClassLoader());
             Class<?> nail = (Class<?>) requireMethod(type, "nailEntityClass", Class.class).invoke(null);
@@ -230,7 +239,7 @@ public final class SpinTuskCompat {
                     || !StandEntity.class.isAssignableFrom(stand)) {
                 throw new ReflectiveOperationException("Unsupported Tusk entity classes");
             }
-            return new Api(nail, stand,
+            Api bridge = new Api(nail, stand,
                     requireMethod(type, "isTuskUser", boolean.class, LivingEntity.class),
                     requireMethod(type, "isAct4User", boolean.class, LivingEntity.class),
                     requireMethod(type, "addNailSpinCharge", void.class, Entity.class, int.class),
@@ -238,7 +247,20 @@ public final class SpinTuskCompat {
                     requireMethod(type, "reportGoldenSpin", void.class, LivingEntity.class, boolean.class, float.class),
                     requireMethod(type, "isInfiniteSpinning", boolean.class, LivingEntity.class),
                     requireMethod(type, "infiniteSpinAppliedWithPerfectGoldenSpin", boolean.class, LivingEntity.class),
-                    requireMethod(type, "clearInfiniteSpin", boolean.class, LivingEntity.class));
+                    requireMethod(type, "clearInfiniteSpin", boolean.class, LivingEntity.class),
+                    requireStandFlag(stand, "isNailAssaultBusy"),
+                    requireStandFlag(stand, "hasGoldenAssault"));
+            BiConsumer<LivingEntity, Float> consumer = SpinData::consumeGallop;
+            requireMethod(type, "registerGallopConsumer", void.class, BiConsumer.class).invoke(null, consumer);
+            return bridge;
+        }
+
+        private static Method requireStandFlag(Class<?> stand, String name) throws NoSuchMethodException {
+            Method method = stand.getMethod(name);
+            if (Modifier.isStatic(method.getModifiers()) || method.getReturnType() != boolean.class) {
+                throw new NoSuchMethodException(stand.getName() + "." + name);
+            }
+            return method;
         }
 
         private static Method requireMethod(Class<?> type, String name, Class<?> returnType, Class<?>... parameters)

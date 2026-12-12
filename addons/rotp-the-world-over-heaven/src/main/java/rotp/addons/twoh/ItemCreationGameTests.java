@@ -24,20 +24,16 @@ import rotp.addons.twoh.overwrite.OverwriteCost.LivingKind;
 @GameTestHolder(TheWorldOverHeavenAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class ItemCreationGameTests {
-    private static final int WINDOW_MINUTES = ItemCreation.DEFAULT_WINDOW_MINUTES;
-    private static final long WINDOW_TICKS = 20L * 60 * WINDOW_MINUTES;
-
     private ItemCreationGameTests() {}
 
     @GameTest(template = "empty", batch = "twohItemCreation")
     public static void a49ProtectedOwnedItemExcludedFromPicker(GameTestHelper helper) {
         var player = new TwohMockPlayer(helper);
-        var window = new ItemCreation.Window();
         TwohOwnedItems.add(player, Items.STICK);
         StandProofGameTests.withProtectedItem(item -> {
             helper.assertTrue(TwohOwnedItems.add(player, item) && item.getDefaultInstance().getComponentsPatch().isEmpty(),
                     "The protected fixture must be a default item recorded as owned");
-            var picker = ItemCreation.picker(player, window, 0, WINDOW_MINUTES);
+            var picker = ItemCreation.picker(player);
             helper.assertTrue(!contains(picker, item), "The picker included a protected owned item");
             helper.assertTrue(contains(picker, Items.STICK), "The picker hid an ordinary owned item: " + picker.items()
                     + ", tracked=" + TwohOwnedItems.ownedIds(player) + ", refusal=" + ItemCreation.refusal(player, Items.STICK));
@@ -62,15 +58,14 @@ public final class ItemCreationGameTests {
     @GameTest(template = "empty", batch = "twohItemCreation")
     public static void a49BlockItemProtectionRecheckedAtRelease(GameTestHelper helper) {
         var player = new TwohMockPlayer(helper);
-        var window = new ItemCreation.Window();
         TwohOwnedItems.add(player, Items.DIAMOND_BLOCK);
-        helper.assertTrue(contains(ItemCreation.picker(player, window, 0, WINDOW_MINUTES), Items.DIAMOND_BLOCK)
+        helper.assertTrue(contains(ItemCreation.picker(player), Items.DIAMOND_BLOCK)
                 && ItemCreation.blockRefusal(player, Blocks.DIAMOND_BLOCK) == null,
                 "An ordinary owned diamond block was unavailable before the tag changed");
         withItemTag(StandProof.ITEMS, Items.DIAMOND_BLOCK, () -> {
             helper.assertTrue(ItemCreation.blockRefusal(player, Blocks.DIAMOND_BLOCK) == Refusal.SPECIAL,
                     "The block route ignored its protected item at release");
-            helper.assertTrue(!contains(ItemCreation.picker(player, window, 0, WINDOW_MINUTES), Items.DIAMOND_BLOCK)
+            helper.assertTrue(!contains(ItemCreation.picker(player), Items.DIAMOND_BLOCK)
                     && ItemCreation.releaseRefusal(player, Items.DIAMOND_BLOCK, 1) == Refusal.SPECIAL,
                     "The item and block routes disagreed after the tag changed");
         });
@@ -127,37 +122,6 @@ public final class ItemCreationGameTests {
     }
 
     @GameTest(template = "empty", batch = "twohItemCreation")
-    public static void b37ItemAndBlockShareTwentyMinuteWindow(GameTestHelper helper) {
-        var player = new TwohMockPlayer(helper);
-        var window = new ItemCreation.Window();
-        long now = 100;
-        Item blockItem = ItemCreation.blockItem(Blocks.DIAMOND_BLOCK);
-        helper.assertTrue(blockItem == Items.DIAMOND_BLOCK, "The two routes use different item keys");
-        TwohOwnedItems.add(player, blockItem);
-        helper.assertTrue(ItemCreation.blockRefusal(player, Blocks.DIAMOND_BLOCK) == null,
-                "An owned ordinary block item was refused");
-
-        quote(helper, 360, "COMMON", window.createdInWindow(blockItem, now, WINDOW_MINUTES), 1, 18);
-        window.record(blockItem, 1, now, WINDOW_MINUTES);
-        quote(helper, 360, "COMMON", window.createdInWindow(Items.DIAMOND_BLOCK, now + 1, WINDOW_MINUTES), 1, 19);
-        window.record(Items.DIAMOND_BLOCK, 1, now + 1, WINDOW_MINUTES);
-        var picker = ItemCreation.picker(player, window, now + WINDOW_TICKS - 1, WINDOW_MINUTES);
-        int rawId = BuiltInRegistries.ITEM.getId(blockItem);
-        helper.assertTrue(picker.items().contains(new OverwriteCreatablePayload.Entry(rawId, 2)),
-                "The picker omitted previous creation from the two routes");
-        helper.assertTrue(window.createdInWindow(blockItem, now + WINDOW_TICKS, WINDOW_MINUTES) == 1
-                && window.createdInWindow(blockItem, now + WINDOW_TICKS + 1, WINDOW_MINUTES) == 0,
-                "Creation counts did not expire individually at twenty minutes");
-
-        window.record(Items.DIAMOND, 64, now + WINDOW_TICKS, WINDOW_MINUTES);
-        quote(helper, 40, "COMMON", window.createdInWindow(Items.DIAMOND, now + WINDOW_TICKS, WINDOW_MINUTES), 64, 510);
-        helper.assertTrue(window.createdInWindow(Items.DIAMOND_BLOCK, now + WINDOW_TICKS + 1, WINDOW_MINUTES) == 0
-                && new ItemCreation.Window().createdInWindow(Items.DIAMOND, now + WINDOW_TICKS, WINDOW_MINUTES) == 0,
-                "Creation counts leaked between items or players");
-        helper.succeed();
-    }
-
-    @GameTest(template = "empty", batch = "twohItemCreation")
     public static void b37CreationPricesRoundHalfUp(GameTestHelper helper) {
         quote(helper, 1, "COMMON", 0, 64, 6);
         quote(helper, 8, "COMMON", 0, 1, 1);
@@ -180,8 +144,8 @@ public final class ItemCreationGameTests {
         var cost = OverwriteCost.DEFAULT;
         long zombie = cost.eraseLiving(LivingKind.MONSTER, 20, 20, 1).souls();
         long player = cost.eraseLiving(LivingKind.PLAYER, 20, 20, 1).souls();
-        helper.assertTrue(zombie + OverwriteCost.itemCreationPrice(360, "COMMON", 0, 1) == 78
-                && player + OverwriteCost.itemCreationPrice(1, "COMMON", 0, 1) == 1601,
+        helper.assertTrue(zombie + OverwriteCost.itemCreationPrice(360, "COMMON", 0, 1) == 30
+                && player + OverwriteCost.itemCreationPrice(1, "COMMON", 0, 1) == 241,
                 "A living source's erase price was not additive");
         helper.succeed();
     }
@@ -189,7 +153,7 @@ public final class ItemCreationGameTests {
     @GameTest(template = "empty", batch = "twohItemCreation")
     public static void b37CreationPickerPayloadRoundTrip(GameTestHelper helper) {
         var expected = new OverwriteCreatablePayload(List.of(
-                new OverwriteCreatablePayload.Entry(2, 0), new OverwriteCreatablePayload.Entry(1_000, 125)), WINDOW_MINUTES);
+                new OverwriteCreatablePayload.Entry(2, 0), new OverwriteCreatablePayload.Entry(1_000, 125)), 20);
         var buffer = new FriendlyByteBuf(Unpooled.buffer());
         try {
             OverwriteCreatablePayload.STREAM_CODEC.encode(buffer, expected);

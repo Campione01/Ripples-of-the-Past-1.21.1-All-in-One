@@ -99,6 +99,21 @@ public final class FormVariants {
         return scarcity <= max && (!commonOnly || "COMMON".equals(rarity));
     }
 
+    /** Whether the values let a change end in a creature this scarce (the starter's cap, lifted by spine and three). */
+    public static boolean creatureChangeAllows(Map<String, Double> values, double scarcity) {
+        return scarcity <= values.getOrDefault("max_creature_scarcity", Double.POSITIVE_INFINITY);
+    }
+
+    /**
+     * Whether the values let a block or an item change end in this one: below the 3 x 3 x 3 tier only what one could
+     * own (TwohItemForms.ownMaterialsOnly), held to creation's own scarcity and rarity.
+     */
+    public static boolean ownChangeAllows(Map<String, Double> values, double scarcity, String rarity) {
+        boolean ownOnly = values.getOrDefault("previously_owned", 0.0) != 0
+                && values.getOrDefault("max_side", 7.0) < 3;
+        return !ownOnly || creationAllows(values, scarcity, rarity);
+    }
+
     /** How many items one creation may make: the stack size, held to the values' cap. */
     public static int maxCount(Map<String, Double> values, int stack) {
         double cap = values.getOrDefault("max_count", Double.POSITIVE_INFINITY);

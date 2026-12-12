@@ -1,6 +1,8 @@
 package rotp.addons.killerqueen.client;
 
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
@@ -52,6 +54,17 @@ public final class BubbleBombClientVisibility {
 
     private record ParticleView(ParticleEngine engine, Collection<Queue<Particle>> queues, Map<Particle, UUID> sources) {}
 
+    private static final class ParticleReveal {
+        private final BubbleBombEntity bubble;
+        private final Vec3 centre;
+        private boolean revealed;
+
+        private ParticleReveal(BubbleBombEntity bubble, Vec3 centre) {
+            this.bubble = bubble;
+            this.centre = centre;
+        }
+    }
+
     static void playPathBreak(BubbleBombPathBreakPayload payload) {
         ClientLevel level = Minecraft.getInstance().level;
         if (level == null) {
@@ -86,23 +99,34 @@ public final class BubbleBombClientVisibility {
         }
         boolean checkEnvironment = ClientGlobals.canSeeStands && !BubbleBombSettings.visibleToOthers();
         double radius = BubbleBombSettings.revealParticleRadius();
-        double radiusSquared = radius * radius;
+        List<ParticleReveal> pending = new ArrayList<>();
         for (Entity entity : level.entitiesForRendering()) {
-            if (entity instanceof BubbleBombEntity bubble) {
-                boolean reveal = checkEnvironment && !bubble.isOwnedBy(minecraft.player.getUUID())
-                        && bubble.shouldRender(camera.getX(), camera.getY(), camera.getZ())
-                        && revealedInEnvironment(level, bubble, particles, radiusSquared);
-                bubble.setClientRevealed(reveal);
+            if (!(entity instanceof BubbleBombEntity bubble)) {
+                continue;
+            }
+            if (!checkEnvironment || bubble.isOwnedBy(minecraft.player.getUUID())
+                    || !bubble.shouldRender(camera.getX(), camera.getY(), camera.getZ())) {
+                bubble.setClientRevealed(false);
+                continue;
+            }
+            AABB bounds = bubble.getBoundingBox();
+            Vec3 centre = bounds.getCenter();
+            if (intersectsFluid(level, bounds) || insideCloud(level, bounds, centre)) {
+                bubble.setClientRevealed(true);
+            }
+            else if (particles != null) {
+                pending.add(new ParticleReveal(bubble, centre));
+            }
+            else {
+                bubble.setClientRevealed(false);
             }
         }
-    }
-
-    private static boolean revealedInEnvironment(ClientLevel level, BubbleBombEntity bubble,
-            @Nullable ParticleView particles, double radiusSquared) {
-        AABB bounds = bubble.getBoundingBox();
-        Vec3 centre = bounds.getCenter();
-        return BubbleBombVisibility.revealed(intersectsFluid(level, bounds), insideCloud(level, bounds, centre),
-                () -> hasParticle(particles, bubble.getUUID(), centre, radiusSquared));
+        if (particles != null && !pending.isEmpty()) {
+            scanParticles(particles, pending, radius);
+            for (ParticleReveal reveal : pending) {
+                reveal.bubble.setClientRevealed(reveal.revealed);
+            }
+        }
     }
 
     private static boolean intersectsFluid(ClientLevel level, AABB bounds) {
@@ -132,26 +156,50 @@ public final class BubbleBombClientVisibility {
         return false;
     }
 
-    private static boolean hasParticle(@Nullable ParticleView view, UUID bubble, Vec3 centre,
-            double radiusSquared) {
-        if (view == null) {
-            return false;
+    private static void scanParticles(ParticleView view, List<ParticleReveal> pending, double radius) {
+        double radiusSquared = radius * radius;
+        // Cells wider than the radius keep all matches in the same or an adjoining cell, including rounded boundaries.
+        double cellSize = 2.0D * Math.max(1.0D, Math.abs(radius));
+        Map<BlockPos, List<ParticleReveal>> cells = new HashMap<>();
+        for (ParticleReveal reveal : pending) {
+            BlockPos cell = particleCell(reveal.centre, cellSize);
+            for (BlockPos neighbor : BlockPos.betweenClosed(cell.offset(-1, -1, -1), cell.offset(1, 1, 1))) {
+                cells.computeIfAbsent(neighbor.immutable(), ignored -> new ArrayList<>()).add(reveal);
+            }
         }
+
+        int remaining = pending.size();
         try {
             for (Queue<Particle> queue : view.queues()) {
                 for (Particle particle : queue) {
-                    if (BubbleBombVisibility.particleReveals(particle.isAlive(),
-                            bubble.equals(view.sources().get(particle)),
-                            particle.getPos().distanceToSqr(centre), radiusSquared)) {
-                        return true;
+                    if (!particle.isAlive()) {
+                        continue;
+                    }
+                    Vec3 pos = particle.getPos();
+                    List<ParticleReveal> nearby = cells.get(particleCell(pos, cellSize));
+                    if (nearby == null) {
+                        continue;
+                    }
+                    UUID source = view.sources().get(particle);
+                    for (ParticleReveal reveal : nearby) {
+                        if (!reveal.revealed && BubbleBombVisibility.particleReveals(true,
+                                reveal.bubble.getUUID().equals(source), pos.distanceToSqr(reveal.centre),
+                                radiusSquared)) {
+                            reveal.revealed = true;
+                            if (--remaining == 0) {
+                                return;
+                            }
+                        }
                     }
                 }
             }
         }
         catch (RuntimeException | LinkageError unavailable) {
             // A replacement particle engine can leave its queues unreadable.
-            return false;
         }
-        return false;
+    }
+
+    private static BlockPos particleCell(Vec3 pos, double size) {
+        return BlockPos.containing(pos.x / size, pos.y / size, pos.z / size);
     }
 }

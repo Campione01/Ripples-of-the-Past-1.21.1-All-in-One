@@ -53,7 +53,7 @@ final class TwohAuraArmor {
         if (stand == null || !stand.isAlive() || target != user && stand != target) {
             return;
         }
-        if (user instanceof net.minecraft.server.level.ServerPlayer player && (TwohOverwriteRuntime.charging(player) || BlackHoleAbility.charging(player))) {
+        if (user instanceof net.minecraft.server.level.ServerPlayer player && BlackHoleAbility.charging(player)) {
             return;
         }
         var action = stand.getCurStandAction();

@@ -63,20 +63,22 @@ public final class TwohSoulEnergyGameTests {
 
     @GameTest(template = "empty")
     public static void o42SoulIncomeUsesLiveAttributesAndFirstMatchingKind(GameTestHelper helper) {
+        // the run keeps its server config file between runs, so the live value alone cannot show a shipped default
+        helper.assertValueEqual(TwohConfig.SOUL_FLOOR_MONSTER.getDefault(), 12, "Default monster soul floor");
         workedValue(helper, EntityType.COW, 10, 0, 0, 1);
         workedValue(helper, EntityType.CHICKEN, 4, 0, 0, 1);
         workedValue(helper, EntityType.COD, 3, 0, 0, 1);
-        workedValue(helper, EntityType.CREEPER, 20, 0, 0, 3);
-        workedValue(helper, EntityType.ZOMBIE, 20, 2, 3, 3);
-        workedValue(helper, EntityType.ZOMBIE, 40, 0, 7, 5);
-        workedValue(helper, EntityType.ZOMBIE, 100, 0, 12, 9);
-        workedValue(helper, EntityType.ZOMBIE, 400, 10, 20, 25);
-        workedValue(helper, EntityType.VILLAGER, 20, 0, 0, 8);
-        workedValue(helper, EntityType.PIGLIN_BRUTE, 40, 0, 0, 11);
-        workedValue(helper, EntityType.PILLAGER, 24, 0, 0, 13);
-        workedValue(helper, EntityType.WITCH, 26, 0, 0, 14);
-        workedValue(helper, EntityType.EVOKER, 24, 0, 5, 15);
-        workedValue(helper, EntityType.ILLUSIONER, 24, 0, 13, 17);
+        workedValue(helper, EntityType.CREEPER, 20, 0, 0, 12);
+        workedValue(helper, EntityType.ZOMBIE, 20, 2, 3, 14);
+        workedValue(helper, EntityType.ZOMBIE, 40, 0, 7, 20);
+        workedValue(helper, EntityType.ZOMBIE, 100, 0, 12, 35);
+        workedValue(helper, EntityType.ZOMBIE, 400, 10, 20, 101);
+        workedValue(helper, EntityType.VILLAGER, 20, 0, 0, 16);
+        workedValue(helper, EntityType.PIGLIN_BRUTE, 40, 0, 0, 23);
+        workedValue(helper, EntityType.PILLAGER, 24, 0, 0, 26);
+        workedValue(helper, EntityType.WITCH, 26, 0, 0, 27);
+        workedValue(helper, EntityType.EVOKER, 24, 0, 5, 30);
+        workedValue(helper, EntityType.ILLUSIONER, 24, 0, 13, 35);
         workedValue(helper, EntityType.WITHER, 10, 0, 0, 500);
         workedValue(helper, EntityType.WITHER, 500, 0, 30, 4375);
         workedValue(helper, EntityType.ENDER_DRAGON, 200, 0, 0, 1581);
@@ -190,18 +192,19 @@ public final class TwohSoulEnergyGameTests {
 
         var playerVictim = EntityType.CREEPER.create(level);
         playerVictim.die(playerVictim.damageSources().playerAttack(owner));
-        helper.assertValueEqual(TwohSoulEnergy.get(owner), 3L, "ordinary lethal player hit");
+        // A creeper is the 12-soul monster floor scaled by its strength (attack 2: x1.05), rounded: 13.
+        helper.assertValueEqual(TwohSoulEnergy.get(owner), 13L, "ordinary lethal player hit");
 
         EntityStandType type = (EntityStandType) StandType.fromId(TheWorldOverHeavenAddon.STAND_ID);
         StandEntity stand = (StandEntity) type.getEntityType().create(level);
         stand.setUserAndPower(owner, StandPower.get(owner));
         reportDeath(EntityType.CREEPER.create(level), creeper.damageSources().mobAttack(stand));
-        helper.assertValueEqual(TwohSoulEnergy.get(owner), 6L, "Stand melee belongs to the user");
+        helper.assertValueEqual(TwohSoulEnergy.get(owner), 26L, "Stand melee belongs to the user");
 
         Arrow arrow = new Arrow(EntityType.ARROW, level);
         arrow.setOwner(stand);
         reportDeath(EntityType.CREEPER.create(level), creeper.damageSources().arrow(arrow, stand));
-        helper.assertValueEqual(TwohSoulEnergy.get(owner), 9L, "Stand projectile belongs to the user");
+        helper.assertValueEqual(TwohSoulEnergy.get(owner), 39L, "Stand projectile belongs to the user");
 
         // The damage type is recognized by its key even when the source was built elsewhere.
         var damageTypes = new MappedRegistry<DamageType>(Registries.DAMAGE_TYPE, Lifecycle.stable());
@@ -209,7 +212,7 @@ public final class TwohSoulEnergyGameTests {
                 new DamageType("test_overwrite", 0.0F), RegistrationInfo.BUILT_IN);
         damageTypes.freeze();
         reportDeath(EntityType.CREEPER.create(level), new DamageSource(overwrite, owner));
-        helper.assertValueEqual(TwohSoulEnergy.get(owner), 14L, "Overwrite applies the rounded 1.5× bonus");
+        helper.assertValueEqual(TwohSoulEnergy.get(owner), 59L, "Overwrite pays 1.5 times the ordinary income");
         helper.succeed();
     }
 
@@ -228,32 +231,32 @@ public final class TwohSoulEnergyGameTests {
                 MobSpawnType.SPAWNER, null, spawner.getSpawner(), false);
         helper.assertTrue(spawnerMob.getSpawnType() == null, "custom-NBT spawner skipped vanilla finalization");
         reportDeath(spawnerMob, spawnerMob.damageSources().playerAttack(owner));
-        helper.assertValueEqual(TwohSoulEnergy.get(owner), 3L, "MB12: spawner yield floors 15/4");
+        helper.assertValueEqual(TwohSoulEnergy.get(owner), 7L, "MB12: spawner yield floors 30/4");
 
         Villager eggMob = EntityType.VILLAGER.spawn(level, pos, MobSpawnType.SPAWN_EGG);
         helper.assertTrue(eggMob != null, "ordinary spawn egg produced a villager");
         Villager offspring = null;
         try {
             reportDeath(eggMob, eggMob.damageSources().playerAttack(owner));
-            helper.assertValueEqual(TwohSoulEnergy.get(owner), 5L, "ordinary spawn egg floors 8/4");
+            helper.assertValueEqual(TwohSoulEnergy.get(owner), 11L, "ordinary spawn egg pays 16/4");
 
             var bred = eggMob.getBreedOffspring(level, eggMob);
             helper.assertValueEqual(bred.getSpawnType(), MobSpawnType.BREEDING, "villager breeding spawn reason");
-            helper.assertValueEqual(TwohSoulEnergy.killValue(bred, false), 8L, "ordinary breeding gives full yield");
+            helper.assertValueEqual(TwohSoulEnergy.killValue(bred, false), 16L, "ordinary breeding gives full yield");
 
             var egg = (SpawnEggItem) Items.VILLAGER_SPAWN_EGG;
             offspring = (Villager) egg.spawnOffspringFromSpawnEgg(owner, eggMob, EntityType.VILLAGER, level,
                     Vec3.atBottomCenterOf(pos), egg.getDefaultInstance()).orElseThrow();
             helper.assertValueEqual(offspring.getSpawnType(), MobSpawnType.BREEDING,
                     "villager offspring produced with an egg retains the vanilla breeding spawn reason");
-            helper.assertValueEqual(TwohSoulEnergy.killValue(offspring, false), 2L,
+            helper.assertValueEqual(TwohSoulEnergy.killValue(offspring, false), 4L,
                     "the egg-use hook discounts the offspring with the same breeding spawn reason");
             var restored = EntityType.VILLAGER.create(level);
             restored.load(offspring.saveWithoutId(new CompoundTag()));
             helper.assertValueEqual(restored.getSpawnType(), MobSpawnType.BREEDING,
                     "reload retains the vanilla breeding spawn reason alongside the addon discount");
             reportDeath(restored, restored.damageSources().playerAttack(owner));
-            helper.assertValueEqual(TwohSoulEnergy.get(owner), 7L, "egg offspring retains its discount after reload");
+            helper.assertValueEqual(TwohSoulEnergy.get(owner), 15L, "egg offspring retains its discount after reload");
         } finally {
             if (offspring != null) {
                 offspring.discard();
@@ -265,20 +268,20 @@ public final class TwohSoulEnergyGameTests {
         setAttributes(helper, revived, 24, 0, 5);
         TwohSoulEnergy.markRevived(revived);
         reportDeath(revived, revived.damageSources().playerAttack(owner));
-        helper.assertValueEqual(TwohSoulEnergy.get(owner), 10L, "revived victim floors 15/4");
+        helper.assertValueEqual(TwohSoulEnergy.get(owner), 22L, "revived victim floors 30/4");
         var revivedCow = EntityType.COW.create(level);
         TwohSoulEnergy.markRevived(revivedCow);
         reportDeath(revivedCow, revivedCow.damageSources().playerAttack(owner));
-        helper.assertValueEqual(TwohSoulEnergy.get(owner), 10L, "discount can round a positive base yield to zero");
+        helper.assertValueEqual(TwohSoulEnergy.get(owner), 22L, "discount can round a positive base yield to zero");
 
         var created = EntityType.PILLAGER.create(level);
         setAttributes(helper, created, 24, 0, 5);
         TwohSoulEnergy.markCreated(created, owner.getUUID());
         reportDeath(created, created.damageSources().playerAttack(owner));
-        helper.assertValueEqual(TwohSoulEnergy.get(owner), 13L, "Created victim has the same quarter yield");
+        helper.assertValueEqual(TwohSoulEnergy.get(owner), 29L, "Created victim has the same quarter yield");
         TwohSoulEnergy.markRealmBound(created, UUID.randomUUID());
         reportDeath(created, created.damageSources().playerAttack(owner));
-        helper.assertValueEqual(TwohSoulEnergy.get(owner), 13L, "Realm-bound victim yields no souls");
+        helper.assertValueEqual(TwohSoulEnergy.get(owner), 29L, "Realm-bound victim yields no souls");
         helper.succeed();
     }
 
@@ -313,6 +316,8 @@ public final class TwohSoulEnergyGameTests {
 
     @GameTest(template = "empty")
     public static void b3SoulPassiveSaturationAndDeathCopy(GameTestHelper helper) {
+        helper.assertValueEqual(TwohConfig.SOUL_PASSIVE_INTERVAL_SECONDS.getDefault(), 10,
+                "Default seconds between passive soul gains");
         ServerLevel level = helper.getLevel();
         ServerPlayer owner = new ServerPlayer(level.getServer(), level, mockProfile(), ClientInformation.createDefault());
         Connection connection = new Connection(PacketFlow.SERVERBOUND);

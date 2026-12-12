@@ -112,7 +112,7 @@ public class GhostCrackEntity extends Entity {
             Direction normal = getNormal();
             BlockPos wall = BlockPos.containing(getX() - normal.getStepX() * 0.52, getY() + 0.5,
                     getZ() - normal.getStepZ() * 0.52);
-            if (level().getBlockState(wall).isAir()) {
+            if (!GhostCracks.canHoldCrack(level(), wall, normal)) {
                 discard();
             }
         }

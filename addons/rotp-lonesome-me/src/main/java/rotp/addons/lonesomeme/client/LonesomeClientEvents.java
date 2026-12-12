@@ -137,11 +137,13 @@ public final class LonesomeClientEvents {
         }
     }
 
-    // After the core's own LMB/RMB hotbar handling, which cancels the click itself when it performs an ability.
+    // After the core's own LMB/RMB hotbar handling, which cancels the click itself when it performs an ability. The arm
+    // takes attack and use only; pick-block stays the body's.
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void clickInput(InputEvent.InteractionKeyMappingTriggered event) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player != null && (LonesomeEvents.cannotMove(mc.player) || RopeArmEntity.getArmOf(mc.player) != null)) {
+        if (mc.player != null && LonesomeHudRules.cancelsClick(LonesomeEvents.cannotMove(mc.player),
+                RopeArmEntity.getArmOf(mc.player) != null, event.isPickBlock())) {
             event.setCanceled(true);
             event.setSwingHand(false);
         }
@@ -175,5 +177,6 @@ public final class LonesomeClientEvents {
                 PacketDistributor.sendToServer(new ArmInputPayload(armId, attack, use));
             }
         }
+        ArmViewHint.tick();
     }
 }

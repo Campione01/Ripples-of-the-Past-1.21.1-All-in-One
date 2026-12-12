@@ -3,6 +3,7 @@ package rotp.addons.stand_bearing_creatures.entity.goal;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import com.mojang.authlib.GameProfile;
 
@@ -16,6 +17,8 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandType;
 
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
@@ -27,8 +30,13 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.WrappedGoal;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.FakePlayer;
+import net.neoforged.neoforge.event.PlayLevelSoundEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.stand_bearing_creatures.MobsWithPowersAddon;
@@ -47,6 +55,7 @@ import rotp.addons.stand_bearing_creatures.util.MobPowerUtil;
 @PrefixGameTestTemplate(false)
 public final class MobTimeEraseGameTests {
     private static final String ERASE = "kingcrimson_timeerase";
+    private static final ResourceLocation ERASE_SOUND = ResourceLocation.fromNamespaceAndPath("rotp_kingcrimson", ERASE);
 
     private MobTimeEraseGameTests() {}
 
@@ -56,6 +65,7 @@ public final class MobTimeEraseGameTests {
         ResourceLocation owner = ResourceLocation.fromNamespaceAndPath(MobsWithPowersAddon.MOD_ID, "time_erase_test");
         scene.guarded(() -> {
             try {
+                scene.watchEraseSound();
                 MobStandAI.setCombat(scene.mob, owner, MobStandAI.Combat.STAND_ONLY);
                 for (int tick = 0; tick <= 60; tick++) {
                     scene.nextRollFails();
@@ -64,13 +74,21 @@ public final class MobTimeEraseGameTests {
                 helper.assertTrue(scene.goal.timeErase.pressedInThisFight() == 1, "The fixture did not press Time Erase");
                 helper.assertTrue(!scene.mob.getLookControl().isLookingAtTarget(),
                         "Time Erase turned its Stand-only mob");
+                helper.assertTrue(scene.standAction() != null && !scene.erased(), "Setup: the native action was not pending");
+                scene.blockSight();
+                helper.assertFalse(scene.mob.hasLineOfSight(scene.player), "Setup: the new wall did not hide the player");
             }
             finally {
                 MobStandAI.clear(scene.mob, owner);
-                scene.close();
             }
-            helper.succeed();
         });
+        helper.runAfterDelay(4, () -> scene.guarded(() -> {
+            helper.assertTrue(!scene.erased() && scene.eraseSounds == 0 && !scene.power.isAbilityOnCooldown(ERASE)
+                            && scene.power.getStamina() == scene.power.getMaxStamina(),
+                    "Time Erase committed, spent stamina, started cooldown or played its cue after sight was lost");
+            scene.close();
+            helper.succeed();
+        }));
     }
 
     // UF4-CG-D08: a King Crimson mob that cannot use its Stand now (its summon refused, as D4C refuses an unconscious
@@ -90,6 +108,14 @@ public final class MobTimeEraseGameTests {
                         "A King Crimson mob that cannot use its Stand asked itself " + tactic.askedNear()
                                 + " times for its first erase and pressed it " + tactic.pressedInThisFight() + " times");
                 MobCreatureAIGameTests.refuseSummons(scene.mob, false, false);
+                scene.blockSight();
+                for (int tick = 0; tick <= 60; tick++) {
+                    scene.nextRollFails();
+                    tactic.tick(scene.power);
+                }
+                helper.assertTrue(tactic.pressedInThisFight() == 0 && !tactic.holdsBackPicks(),
+                        "King Crimson pressed Time Erase or held back picks for an obstructed target");
+                scene.unblockSight();
                 for (int tick = 0; tick <= 60; tick++) {
                     scene.nextRollFails();
                     scene.goal.tick();
@@ -146,6 +172,7 @@ public final class MobTimeEraseGameTests {
     public static void aKingCrimsonMobAnswersAHitOfThePlayerItFightsWithItsEraseAtOnce(GameTestHelper helper) {
         // Out where it asks itself only once a second, at 0.25: its first asking is 20 ticks into the fight.
         Scene scene = new Scene(helper, 14.0D, true);
+        scene.watchEraseSound();
         int[] tick = new int[1];
         helper.onEachTick(() -> scene.guarded(() -> {
             tick[0]++;
@@ -156,6 +183,11 @@ public final class MobTimeEraseGameTests {
             } else if (tick[0] == 12) {
                 helper.assertTrue(scene.erased(), "Six ticks after the player it fights hit it, a King Crimson mob with"
                         + " its erase ready has not erased time.");
+                StandEntity stand = scene.power.getSummonedStandEntity();
+                helper.assertTrue(stand != null && stand.isAddedToLevel() && !stand.isInvisible() && scene.eraseSounds == 1,
+                        "The committed reactive erase did not have a visible Stand and exactly one cast sound");
+                helper.assertTrue(scene.power.getStamina() < scene.power.getMaxStamina(),
+                        "The committed reactive erase did not pay its native stamina cost");
                 scene.close();
                 helper.succeed();
             }
@@ -292,6 +324,9 @@ public final class MobTimeEraseGameTests {
         private final Vec3 at;
         private boolean closed;
         private boolean erased;
+        private BlockState previousWallBlock;
+        private Consumer<PlayLevelSoundEvent.AtPosition> eraseSoundProbe;
+        private int eraseSounds;
 
         private Scene(GameTestHelper helper, double blocks, boolean thinks) {
             this.thinks = thinks;
@@ -343,6 +378,30 @@ public final class MobTimeEraseGameTests {
             mob.hurt(mob.damageSources().playerAttack(player), 1.0F);
         }
 
+        private void blockSight() {
+            BlockPos wall = BlockPos.containing(at.add(2, 1, 0));
+            previousWallBlock = mob.level().getBlockState(wall);
+            mob.level().setBlockAndUpdate(wall, Blocks.STONE.defaultBlockState());
+        }
+
+        private void unblockSight() {
+            if (previousWallBlock != null) {
+                mob.level().setBlockAndUpdate(BlockPos.containing(at.add(2, 1, 0)), previousWallBlock);
+                previousWallBlock = null;
+            }
+        }
+
+        private void watchEraseSound() {
+            eraseSoundProbe = event -> {
+                if (event.getLevel() == mob.level() && event.getPosition().distanceToSqr(mob.position()) < 9.0D
+                        && event.getSound() != null
+                        && ERASE_SOUND.equals(BuiltInRegistries.SOUND_EVENT.getKey(event.getSound().value()))) {
+                    eraseSounds++;
+                }
+            };
+            NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, PlayLevelSoundEvent.AtPosition.class, eraseSoundProbe);
+        }
+
         // The next roll of the husk fails whatever its chance below 1 is: its random starts where its first float is high.
         private void nextRollFails() {
             RandomSource random = mob.getRandom();
@@ -387,6 +446,10 @@ public final class MobTimeEraseGameTests {
 
         private void close() {
             closed = true;
+            unblockSight();
+            if (eraseSoundProbe != null) {
+                NeoForge.EVENT_BUS.unregister(eraseSoundProbe);
+            }
             if (!thinks) {
                 goal.stop();
             }

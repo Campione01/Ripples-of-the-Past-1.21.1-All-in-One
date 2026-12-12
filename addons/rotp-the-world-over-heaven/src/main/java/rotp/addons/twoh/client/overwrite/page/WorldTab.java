@@ -73,10 +73,6 @@ final class WorldTab {
 
         boolean insideOwnRealm();
 
-        /** The world rule waiting to be cast, if any (one at a time). */
-        @Nullable
-        Order pendingWorld();
-
         @Nullable
         String playerName();
 
@@ -825,10 +821,6 @@ final class WorldTab {
         h += chipsHeight(formChips(def, o, view, corpse), x, w, headW) + 3;
         h += 11;
         h += WorldChoices.notes(def, o).size() * 10;
-        Component waiting = WorldChoices.pendingNote(host.pendingWorld());
-        if (waiting != null) {
-            h += PageDraw.wrapHeight(waiting, w) + 1;
-        }
         Component why = WorldChoices.reason(def, o, view, corpse);
         if (why != null) {
             h += PageDraw.bandHeight(why, w) + 2;
@@ -867,10 +859,6 @@ final class WorldTab {
         for (Component note : WorldChoices.notes(def, o)) {
             PageDraw.fitText(g, note, x, y, w, ERROR);
             y += 10;
-        }
-        Component waiting = WorldChoices.pendingNote(host.pendingWorld());
-        if (waiting != null) {
-            y += PageDraw.wrap(g, waiting, x, y, w, INK_SOFT, Integer.MAX_VALUE) + 1;
         }
         Component why = WorldChoices.reason(def, o, view, corpse);
         if (why != null) {
@@ -1046,9 +1034,6 @@ final class WorldTab {
                 OwText.souls(price - souls)) : Component.translatable("gui.rotp_twoh.page.price", OwText.price(price),
                         OwText.souls(souls));
         PageDraw.fitText(g, line, x, y, w, short_ ? ERROR : INK);
-        y += 10;
-        PageDraw.text(g, Component.translatable("gui.rotp_twoh.page.charge", OwText.oneDecimal(2.0)), x, y,
-                INK_SOFT);
         y += 14;
         CorpseCaps.Need lock = CorpseCaps.lock(CorpseCaps.of(chosen.id()), CorpsePower.mask(), List.of());
         StateCode state = OwPricing.availability(q);

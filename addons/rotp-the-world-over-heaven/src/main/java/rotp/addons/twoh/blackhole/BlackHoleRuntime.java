@@ -321,8 +321,9 @@ public final class BlackHoleRuntime {
                 }
                 continue;
             }
-            int age = hole.age();
-            if (age > 0 && age % TICKS_PER_SECOND == 0) {
+            int age = hole.age() + 1;
+            hole.setAge(age);
+            if (age % TICKS_PER_SECOND == 0) {
                 var payment = state.nextPayment();
                 if (!TwohSoulEnergy.trySpend(state.owner, payment.souls())) {
                     finish(state, EndKind.FIZZLE, BlackHoleFxPayload.UNPAID);
@@ -331,7 +332,6 @@ public final class BlackHoleRuntime {
                 state.carry = payment.carry();
                 state.hud(true);
             }
-            hole.setAge(age + 1);
             if (hole.age() % DAMAGE_INTERVAL == 0) {
                 state.pulseTick = now + 1;
             }

@@ -19,7 +19,6 @@ import org.lwjgl.glfw.GLFW;
 
 import rotp.addons.twoh.client.hud.CorpsePower;
 import rotp.addons.twoh.client.hud.SoulHud;
-import rotp.addons.twoh.client.overwrite.OwCodes;
 import rotp.addons.twoh.client.overwrite.OwModel;
 import rotp.addons.twoh.client.overwrite.OwState;
 import rotp.addons.twoh.client.overwrite.OwText;
@@ -47,8 +46,8 @@ import net.minecraft.util.Mth;
  * top (speeding up spares players, slowing down spares the caster) and a tick per row; each table holds up to 64
  * choices. Right: the scope (limited by what the server allows him), the radius in chunks for an area, the rate (fixed
  * stops and a fine step, as ×N and how much faster or slower), the thought toggle above 1x, his flows in force with a
- * Stop on each, and at the foot the server's quote and Arm. Controls stay local until Arm or Stop; previews are asked
- * of the server as the edits rest (TimeFlowSession).
+ * Stop on each, and at the foot the server's quote and Write, which selects the flow for X to apply at once. Controls
+ * stay local until Write or Stop; previews are asked of the server as the edits rest (TimeFlowSession).
  */
 public final class TimeFlowTab {
     /** The tab's icon in the page's tab column. */
@@ -608,7 +607,8 @@ public final class TimeFlowTab {
         int sw = x + w - sx;
         int max = d.maxRadius();
         double frac = max > 1 ? (d.radius() - 1) / (double) (max - 1) : 1;
-        String label = Component.translatable("gui.rotp_twoh.timeflow.radius.value", d.radius()).getString();
+        // the field is laid out in chunks; the page speaks in blocks
+        String label = Component.translatable("gui.rotp_twoh.timeflow.radius.value", d.radius() * 16).getString();
         boolean hot = hover(sx, y, sw, 16) || radiusDrag;
         TimeFlowDraw.slider(g, sx, y, sw, 16, frac, label, hot);
         radiusSlider = new int[] {sx, y, sw};
@@ -618,7 +618,7 @@ public final class TimeFlowTab {
         });
         y += 18;
         int side = TimeFlowText.side(d.radius());
-        Component line = Component.translatable("gui.rotp_twoh.timeflow.radius.area", side, side, max);
+        Component line = Component.translatable("gui.rotp_twoh.timeflow.radius.area", side * 16, side * 16, max * 16);
         if (CorpsePower.parts() < CorpsePower.PARTS && SoulHud.corpseOnServer()) {
             line = line.copy().append(Component.translatable("gui.rotp_twoh.timeflow.radius.grows", CorpsePower.parts(),
                     CorpsePower.PARTS));
@@ -781,8 +781,8 @@ public final class TimeFlowTab {
     private static Component where(TwohTimeFlow.ActiveRow row) {
         Component dimension = rotp.addons.twoh.client.overwrite.DimensionNames.of(row.dimension());
         return switch (row.spec().scope()) {
-            case AREA -> Component.translatable("gui.rotp_twoh.timeflow.field.at_chunk", dimension, row.chunkX(),
-                    row.chunkZ());
+            case AREA -> Component.translatable("gui.rotp_twoh.timeflow.field.at_chunk", dimension,
+                    row.chunkX() * 16 + 8, row.chunkZ() * 16 + 8);
             case DIMENSION -> dimension;
             case UNIVERSE -> Component.translatable("gui.rotp_twoh.timeflow.field.everywhere");
             case REALM -> Component.translatable("gui.rotp_twoh.timeflow.field.realm");
@@ -826,17 +826,13 @@ public final class TimeFlowTab {
             lines.add(Component.translatable(realm ? "gui.rotp_twoh.timeflow.price.realm" : "gui.rotp_twoh.timeflow.price",
                     OwText.souls(q.souls()), OwText.souls(souls)));
             colours.add(short_ ? ERROR : INK);
-            if (q.ritualTicks() > 0) {
-                lines.add(Component.translatable("gui.rotp_twoh.page.charge", TimeFlowText.seconds(q.ritualTicks())));
-                colours.add(INK_SOFT);
-            }
         }
         Code refusal = s.refusal();
         if (refusal != null && band == null && refusal != Code.OK) {
             band = Component.translatableWithFallback(TimeFlowText.codeKey(refusal, d.multiplier(), d.radius(), d.scope(),
                     d.limits()), refusal.name());
         }
-        // the arming's own line
+        // the selection's own line: Write selects the flow, X applies it at once (no hold, owner 2026-12-11)
         Component status = null;
         int statusColour = INK;
         PaperKit.Glyph glyph = null;
@@ -863,10 +859,6 @@ public final class TimeFlowTab {
         }
         if (status == null && s.carried()) {
             status = Component.translatable("gui.rotp_twoh.timeflow.carried");
-            statusColour = INK_SOFT;
-        }
-        if (status == null && held == null && replacesWorldRule()) {
-            status = Component.translatable("gui.rotp_twoh.timeflow.replaces_rule");
             statusColour = INK_SOFT;
         }
         int y = by - 3;
@@ -915,19 +907,6 @@ public final class TimeFlowTab {
         return y;
     }
 
-    /** A world rule of the World tab waits on the same world slot: arming the flow replaces it (the server's rule). */
-    private static boolean replacesWorldRule() {
-        OwModel.Page page = OwState.page();
-        if (page == null) {
-            return false;
-        }
-        for (OwModel.Assignment a : page.assignments()) {
-            if (a.target() == OwCodes.TargetKind.WORLD) {
-                return true;
-            }
-        }
-        return false;
-    }
 
     private void arm() {
         TimeFlowSession s = TimeFlowClient.session();

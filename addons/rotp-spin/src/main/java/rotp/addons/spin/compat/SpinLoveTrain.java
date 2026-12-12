@@ -19,7 +19,6 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.neoforged.fml.ModList;
 import rotp.addons.spin.SpinAddon;
-import rotp.addons.spin.breaker.BallBreakerAddon;
 import rotp.addons.spin.breaker.BallBreakerEntity;
 import rotp.addons.spin.breaker.BallBreakerSenescence;
 import rotp.addons.spin.compat.tusk.SpinTuskCompat;
@@ -40,7 +39,7 @@ public final class SpinLoveTrain {
 
     public static boolean qualifiedBallHit(SteelBallEntity ball, LivingEntity owner, LivingEntity target,
             BooleanSupplier hit) {
-        if (!supported() || !BallBreakerAddon.carriesPayload(ball, owner)) {
+        if (!supported() || !ball.isLoveTrainQualified()) {
             return hit.getAsBoolean();
         }
         return withDamagePermit(target, source -> source.is(DamageTypes.ARROW)
@@ -195,10 +194,10 @@ public final class SpinLoveTrain {
         return D4C_LOADED && SpinConfig.COMPAT_D4C_ENABLED.get();
     }
 
-    /** D4C destroys foreign projectiles near a Love Train user before they can hit; a ball that carries the payload goes on. */
+    /** A throw that qualified for Love Train at launch passes D4C's projectile interception. */
     public static boolean passesInterception(Projectile projectile) {
         return supported() && projectile instanceof SteelBallEntity ball && ball.isSpinning()
-                && ball.getOwner() instanceof LivingEntity owner && BallBreakerAddon.carriesPayload(ball, owner);
+                && ball.getOwner() instanceof LivingEntity && ball.isLoveTrainQualified();
     }
 
     private static boolean isBallBreakerEffect(MobEffectInstance effect) {

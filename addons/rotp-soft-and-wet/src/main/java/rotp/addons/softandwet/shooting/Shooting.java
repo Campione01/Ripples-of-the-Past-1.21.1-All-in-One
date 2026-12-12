@@ -192,8 +192,12 @@ public final class Shooting {
     }
 
     public static boolean canGoBeyond(LivingEntity user) {
+        return hasExplosiveSpin(user) && hasActiveStand(user) && goBeyondTarget(user) != null;
+    }
+
+    public static boolean hasExplosiveSpin(LivingEntity user) {
         State state = state(user);
-        return state != null && state.spinTicks > 0 && hasActiveStand(user) && goBeyondTarget(user) != null;
+        return state != null && state.spinTicks > 0;
     }
 
     @Nullable
@@ -216,6 +220,7 @@ public final class Shooting {
         }
         LivingEntity target = goBeyondTarget(user);
         if (target == null) {
+            showStatus(user, "jojo.message.action_condition.soft_and_wet_target_lost");
             return false;
         }
         List<GoBeyondEntity> previous = goBeyondEntities(level, user.getUUID());

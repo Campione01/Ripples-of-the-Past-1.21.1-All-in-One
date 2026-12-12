@@ -226,7 +226,7 @@ public final class TwohRealm {
             boolean allowPlayers, boolean homeField, double soulRegenFactor, int cooldownFactor,
             double remoteSpeedFactor, boolean infiniteStamina, boolean unboundRange, boolean instantStep,
             double soulCostFactor, double auraReduction, boolean auraBlocksStandDamage) {
-        public static final Settings DEFAULT = new Settings(42, 45, 45, 100, 1, 10, 300, 64, true, true, 3,
+        public static final Settings DEFAULT = new Settings(42, 45, 45, 100, 1, 5, 300, 64, true, true, 3,
                 2, 2, true, true, true, 0.1, 0.35, true);
 
         public Settings withRadius(int radius) {

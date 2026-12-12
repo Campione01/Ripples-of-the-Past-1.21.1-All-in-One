@@ -63,6 +63,8 @@ public class SpinConfig {
     public static final IntValue BLOCK_SPIN_COOLDOWN_TICKS;
     public static final DoubleValue BLOCK_SPIN_REACH;
     public static final BooleanValue LESSONS_ENABLED;
+    public static final BooleanValue AUTO_CLAIM_MIGRATED_SKILLS;
+    public static final BooleanValue CANON_SCAN_REQUIRES_RIGHT_EYE;
     public static final IntValue LESSON2_BALL_HITS;
     public static final IntValue LESSON3_HIJACKS;
     public static final IntValue LESSON4_GOLDEN_HITS;
@@ -220,8 +222,12 @@ public class SpinConfig {
         b.push("spin_leap");
         LEAP_STRENGTH = b.comment("Lesson 1 \"If there is a will, do it\": strength of the Spin leap (Sneak + Jump on the ground). RotP's Hamon leap is 1.4.")
             .defineInRange("strength", 1.3, 0.0, 10.0);
-        LEAP_COOLDOWN_TICKS = b.comment("Cooldown between Spin leaps, in ticks.").defineInRange("cooldownTicks", 30, 0, 1200);
-        LEAP_ENERGY_COST = b.comment("Spin energy consumed by a leap.").defineInRange("energyCost", 25.0, 0.0, 10000.0);
+        LEAP_COOLDOWN_TICKS = b.comment("Cooldown between Spin leaps, in ticks.")
+            .translation("rotp_spin.configuration.spin_leap.cooldownTicks")
+            .defineInRange("cooldownTicks", 30, 0, 1200);
+        LEAP_ENERGY_COST = b.comment("Spin energy consumed by a leap.")
+            .translation("rotp_spin.configuration.spin_leap.energyCost")
+            .defineInRange("energyCost", 25.0, 0.0, 10000.0);
         LEAP_IGNORE_SLOWNESS = b.comment("The leap is driven by will, not by the legs: slowness does not weaken it (speed boosts still help).")
             .define("ignoreSlowness", true);
         LEAP_FALL_REDUCTION = b.comment(
@@ -234,7 +240,9 @@ public class SpinConfig {
                 "Ability \"Spin Body Brace\" (hold, lesson 1): ticks of holding before the spinning body becomes rigid (Gyro withstood a bullet and a bomb blast, SBR ch. 22, 25, 54)."
             )
             .defineInRange("windupTicks", 5, 0, 200);
-        BRACE_ENERGY_PER_TICK = b.comment("Spin energy consumed per tick while holding the stance.").defineInRange("energyPerTick", 0.4, 0.0, 1000.0);
+        BRACE_ENERGY_PER_TICK = b.comment("Spin energy consumed per tick while holding the stance.")
+            .translation("rotp_spin.configuration.body_brace.energyPerTick")
+            .defineInRange("energyPerTick", 0.4, 0.0, 1000.0);
         BRACE_DAMAGE_REDUCTION = b.comment(
                 "Share of a kinetic blow (projectile, explosion, melee) the rigid body passes on. Capped at 0.95 in code: temporary toughness, not invulnerability."
             )
@@ -247,11 +255,16 @@ public class SpinConfig {
             .defineInRange("attackerKnockback", 1.0, 0.0, 5.0);
         BRACE_NO_KNOCKBACK = b.comment("The rigid body is not knocked back while the stance is held (Gyro stood his ground against a bullet and a blast).")
             .define("noOwnKnockback", true);
-        BRACE_SLOWNESS_AMPLIFIER = b.comment("Slowness amplifier while the body is rigid (-1 disables).").defineInRange("slownessAmplifier", 1, -1, 5);
-        BRACE_COOLDOWN_TICKS = b.comment("Cooldown after releasing a completed stance, in ticks.").defineInRange("cooldownTicks", 40, 0, 1200);
+        BRACE_SLOWNESS_AMPLIFIER = b.comment("Slowness amplifier while the body is rigid (-1 disables).")
+            .translation("rotp_spin.configuration.body_brace.slownessAmplifier")
+            .defineInRange("slownessAmplifier", 1, -1, 5);
+        BRACE_COOLDOWN_TICKS = b.comment("Cooldown after releasing a completed stance, in ticks.")
+            .translation("rotp_spin.configuration.body_brace.cooldownTicks")
+            .defineInRange("cooldownTicks", 40, 0, 1200);
         b.pop();
         b.push("ball_steer");
         STEER_ENERGY_PER_TICK = b.comment("Ability \"Steel Ball Control\" (hold): Spin energy consumed per tick while steering a ball in flight.")
+            .translation("rotp_spin.configuration.ball_steer.energyPerTick")
             .defineInRange("energyPerTick", 0.5, 0.0, 1000.0);
         STEER_TURN_RATE = b.comment("How sharply the ball turns towards the aim point each tick (0 = no turn, 1 = instant).")
             .defineInRange("turnRate", 0.25, 0.0, 1.0);
@@ -263,10 +276,15 @@ public class SpinConfig {
         b.pop();
         b.push("muscle_hijack");
         HIJACK_ENERGY_COST = b.comment("Lesson 2 \"Use your muscles\": Spin energy consumed by sending rotation into a touched body.")
+            .translation("rotp_spin.configuration.muscle_hijack.energyCost")
             .defineInRange("energyCost", 30.0, 0.0, 10000.0);
-        HIJACK_REACH = b.comment("Maximum distance to the target (blocks): the technique needs a touch.").defineInRange("reach", 3.0, 0.5, 16.0);
+        HIJACK_REACH = b.comment("Maximum distance to the target (blocks): the technique needs a touch.")
+            .translation("rotp_spin.configuration.muscle_hijack.reach")
+            .defineInRange("reach", 3.0, 0.5, 16.0);
         HIJACK_STUN_TICKS = b.comment("How long the target's muscles stay seized (RotP stun), in ticks.").defineInRange("stunTicks", 60, 1, 1200);
-        HIJACK_COOLDOWN_TICKS = b.comment("Cooldown of the technique, in ticks.").defineInRange("cooldownTicks", 100, 0, 6000);
+        HIJACK_COOLDOWN_TICKS = b.comment("Cooldown of the technique, in ticks.")
+            .translation("rotp_spin.configuration.muscle_hijack.cooldownTicks")
+            .defineInRange("cooldownTicks", 100, 0, 6000);
         HIJACK_FORCED_ACTION = b.comment(
                 "Before the muscles seize, the hijacked mob makes one forced move: a ranged mob shoots, a melee mob strikes the nearest other creature (never the Spin user)."
             )
@@ -279,15 +297,22 @@ public class SpinConfig {
         STRIKE_ENERGY_COST = b.comment(
                 "Lesson 1: Spin energy consumed by striking a target point-blank with the spinning steel ball held in the hand (the ball stays in the hand)."
             )
+            .translation("rotp_spin.configuration.ball_strike.energyCost")
             .defineInRange("energyCost", 20.0, 0.0, 10000.0);
-        STRIKE_REACH = b.comment("Maximum distance to the target (blocks): the rotation is passed on by a touch.").defineInRange("reach", 3.0, 0.5, 16.0);
-        STRIKE_DAMAGE = b.comment("Damage of the strike.").defineInRange("damage", 4.0, 0.0, 1000.0);
+        STRIKE_REACH = b.comment("Maximum distance to the target (blocks): the rotation is passed on by a touch.")
+            .translation("rotp_spin.configuration.ball_strike.reach")
+            .defineInRange("reach", 3.0, 0.5, 16.0);
+        STRIKE_DAMAGE = b.comment("Damage of the strike.")
+            .translation("rotp_spin.configuration.ball_strike.damage")
+            .defineInRange("damage", 4.0, 0.0, 1000.0);
         STRIKE_KNOCKBACK = b.comment(
                 "Knockback strength: the rotation's energy throws the touched body away from the user (vanilla knockback units, a sword hit is 0.4)."
             )
             .defineInRange("knockback", 2.0, 0.0, 20.0);
         STRIKE_LIFT = b.comment("The target is lifted to at least this vertical speed (blocks per tick); 0 = no lift.").defineInRange("lift", 0.35, 0.0, 5.0);
-        STRIKE_COOLDOWN_TICKS = b.comment("Cooldown of the strike, in ticks.").defineInRange("cooldownTicks", 30, 0, 6000);
+        STRIKE_COOLDOWN_TICKS = b.comment("Cooldown of the strike, in ticks.")
+            .translation("rotp_spin.configuration.ball_strike.cooldownTicks")
+            .defineInRange("cooldownTicks", 30, 0, 6000);
         STRIKE_CHIPPED_MULTIPLIER = b.comment("A chipped (imperfect) ball gives only this share of damage, knockback and lift.")
             .defineInRange("chippedMultiplier", 0.5, 0.0, 1.0);
         b.pop();
@@ -295,6 +320,7 @@ public class SpinConfig {
         CHARGE_ENABLED = b.comment(
                 "Ability \"Spin Charge\" (hold, lesson 1): wind up the rotation of an ordinary steel ball in the hand, the ball is thrown on release (Spin raises a projectile's destructive power, SBR ch. 9). The Wrecking Ball cannot be charged."
             )
+            .translation("rotp_spin.configuration.ball_charge.enabled")
             .define("enabled", true);
         CHARGE_MAX_TICKS = b.comment("Ticks of holding to reach the full charge.").defineInRange("maxChargeTicks", 40, 0, 1200);
         CHARGE_MAX_VELOCITY_MULTIPLIER = b.comment("Throw speed multiplier at full charge (spinning throw only; grows linearly with the charge).")
@@ -304,34 +330,56 @@ public class SpinConfig {
         CHARGE_ENERGY_PER_TICK = b.comment(
                 "Spin energy consumed per tick of charging. The throw cost (steel_ball spin cost) stays reserved: the charge stops growing instead of using it."
             )
+            .translation("rotp_spin.configuration.ball_charge.energyPerTick")
             .defineInRange("energyPerTick", 1.0, 0.0, 1000.0);
         CHARGE_SLOWNESS_AMPLIFIER = b.comment("Slowness amplifier while charging: the user concentrates on the rotation (-1 disables).")
+            .translation("rotp_spin.configuration.ball_charge.slownessAmplifier")
             .defineInRange("slownessAmplifier", 2, -1, 5);
         CHARGE_CHIPPED_MAX = b.comment("Highest charge share a chipped (imperfect) ball can take: it fails the higher rotation (SBR ch. 84).")
             .defineInRange("chippedMaxCharge", 0.5, 0.0, 1.0);
         CHARGE_COOLDOWN_TICKS = b.comment(
                 "Cooldown after a fully charged throw, in ticks; a shorter charge gives a proportionally shorter cooldown. The steel ball's own throw cooldown applies as usual."
             )
+            .translation("rotp_spin.configuration.ball_charge.cooldownTicks")
             .defineInRange("cooldownTicks", 20, 0, 6000);
         b.pop();
         b.push("item_spin");
         ITEM_SPIN_ENERGY_COST = b.comment("Lesson 3 \"Believe in the rotation\": Spin energy consumed by throwing a held item (not a steel ball) with rotation.")
+            .translation("rotp_spin.configuration.item_spin.energyCost")
             .defineInRange("energyCost", 15.0, 0.0, 10000.0);
-        ITEM_SPIN_DAMAGE = b.comment("Base damage of a spinning item (multiplied by its velocity, like an arrow).").defineInRange("damage", 3.0, 0.0, 1000.0);
-        ITEM_SPIN_VELOCITY = b.comment("Launch velocity of a spinning item (blocks per tick).").defineInRange("velocity", 1.4, 0.1, 10.0);
-        ITEM_SPIN_COOLDOWN_TICKS = b.comment("Cooldown of the technique, in ticks.").defineInRange("cooldownTicks", 20, 0, 1200);
+        ITEM_SPIN_DAMAGE = b.comment("Base damage of a spinning item (multiplied by its velocity, like an arrow).")
+            .translation("rotp_spin.configuration.item_spin.damage")
+            .defineInRange("damage", 3.0, 0.0, 1000.0);
+        ITEM_SPIN_VELOCITY = b.comment("Launch velocity of a spinning item (blocks per tick).")
+            .translation("rotp_spin.configuration.item_spin.velocity")
+            .defineInRange("velocity", 1.4, 0.1, 10.0);
+        ITEM_SPIN_COOLDOWN_TICKS = b.comment("Cooldown of the technique, in ticks.")
+            .translation("rotp_spin.configuration.item_spin.cooldownTicks")
+            .defineInRange("cooldownTicks", 20, 0, 1200);
         b.pop();
         b.push("block_spin");
         BLOCK_SPIN_ENERGY_COST = b.comment("Lesson 3 \"Believe in the rotation\" for blocks: Spin energy consumed by ripping out and throwing the aimed block.")
+            .translation("rotp_spin.configuration.block_spin.energyCost")
             .defineInRange("energyCost", 15.0, 0.0, 10000.0);
         BLOCK_SPIN_DAMAGE = b.comment("Base damage of a spinning block (multiplied by its velocity, like an arrow). Crude matter gets no Golden bonus.")
+            .translation("rotp_spin.configuration.block_spin.damage")
             .defineInRange("damage", 3.0, 0.0, 1000.0);
-        BLOCK_SPIN_VELOCITY = b.comment("Launch velocity of a spinning block (blocks per tick).").defineInRange("velocity", 1.4, 0.1, 10.0);
-        BLOCK_SPIN_COOLDOWN_TICKS = b.comment("Cooldown of the technique, in ticks.").defineInRange("cooldownTicks", 20, 0, 1200);
-        BLOCK_SPIN_REACH = b.comment("How far (blocks) the aimed block may be to be ripped out.").defineInRange("reach", 6.0, 1.0, 32.0);
+        BLOCK_SPIN_VELOCITY = b.comment("Launch velocity of a spinning block (blocks per tick).")
+            .translation("rotp_spin.configuration.block_spin.velocity")
+            .defineInRange("velocity", 1.4, 0.1, 10.0);
+        BLOCK_SPIN_COOLDOWN_TICKS = b.comment("Cooldown of the technique, in ticks.")
+            .translation("rotp_spin.configuration.block_spin.cooldownTicks")
+            .defineInRange("cooldownTicks", 20, 0, 1200);
+        BLOCK_SPIN_REACH = b.comment("How far (blocks) the aimed block may be to be ripped out.")
+            .translation("rotp_spin.configuration.block_spin.reach")
+            .defineInRange("reach", 6.0, 1.0, 32.0);
         b.pop();
         b.push("lessons");
-        LESSONS_ENABLED = b.comment("Gyro's lessons unlock the techniques step by step. false = everything is available at once.").define("enabled", true);
+        LESSONS_ENABLED = b.comment("Gyro's lessons unlock the techniques step by step. false = everything is available at once.")
+            .translation("rotp_spin.configuration.lessons.enabled")
+            .define("enabled", true);
+        AUTO_CLAIM_MIGRATED_SKILLS = b.comment("Learn eligible techniques on login after migrating a save from before Spin Mastery.")
+            .define("autoClaimMigratedSkills", false);
         LESSON2_BALL_HITS = b.comment("Lesson 2 \"Use your muscles\" is learned after this many hits on creatures with a spinning steel ball.")
             .defineInRange("lesson2BallHits", 10, 0, 10000);
         LESSON3_HIJACKS = b.comment("Lesson 3 \"Believe in the rotation\" is learned after this many successful Muscle Hijacks.")
@@ -345,6 +393,10 @@ public class SpinConfig {
             )
             .defineInRange("lesson5GoldenHits", 30, 0, 10000);
         b.pop();
+        b.push("scan");
+        CANON_SCAN_REQUIRES_RIGHT_EYE = b.comment("With D4C installed, reserve sensing for Spin users carrying, wearing, or having absorbed the Right Eye. Disable to also allow training Vibration Sense.")
+            .define("canonScanRequiresRightEye", true);
+        b.pop();
         b.push("golden_spin");
         GOLDEN_MULT_4 = b.comment(
                 "Lesson 4 Golden Spin: damage multiplier of a spinning steel ball while calibrated (living biome, falling snow or calibration buckle in the inventory)."
@@ -355,6 +407,7 @@ public class SpinConfig {
         GOLDEN_CHIPPED_RETENTION = b.comment(
                 "A chipped (imperfect) ball keeps only this share of the Golden bonus above x1 (Ball Breaker was incomplete with a damaged ball)."
             )
+            .translation("rotp_spin.configuration.golden_spin.chippedRetention")
             .defineInRange("chippedRetention", 0.5, 0.0, 1.0);
         GOLDEN_HORSE_GALLOP_SPEED = b.comment(
                 "Lesson 5 \"The shortest route is the detour\": a ridden horse moving at least this fast (blocks per tick, horizontal, smoothed over a few ticks) gives Super Spin without calibration, from lesson 4."
@@ -375,8 +428,12 @@ public class SpinConfig {
             .defineInRange("holdTicks", 30, 1, 1200);
         HAND_FRAME_DURATION_TICKS = b.comment("How long the framed rectangle calibrates Golden Spin, in ticks (anywhere, including dead biomes).")
             .defineInRange("durationTicks", 600, 1, 72000);
-        HAND_FRAME_ENERGY_PER_TICK = b.comment("Spin energy consumed per tick while framing.").defineInRange("energyPerTick", 0.5, 0.0, 1000.0);
-        HAND_FRAME_COOLDOWN_TICKS = b.comment("Cooldown after a completed framing, in ticks.").defineInRange("cooldownTicks", 400, 0, 72000);
+        HAND_FRAME_ENERGY_PER_TICK = b.comment("Spin energy consumed per tick while framing.")
+            .translation("rotp_spin.configuration.golden_spin.hand_frame.energyPerTick")
+            .defineInRange("energyPerTick", 0.5, 0.0, 1000.0);
+        HAND_FRAME_COOLDOWN_TICKS = b.comment("Cooldown after a completed framing, in ticks.")
+            .translation("rotp_spin.configuration.golden_spin.hand_frame.cooldownTicks")
+            .defineInRange("cooldownTicks", 400, 0, 72000);
         b.pop();
         b.push("super_spin");
         SUPER_SPIN_MULT = b.comment(
@@ -409,6 +466,7 @@ public class SpinConfig {
         b.pop();
         b.push("zeppeli_healing");
         HEALING_ENERGY_PER_TICK = b.comment("Ability \"Zeppeli Medicine\" (hold): Spin energy consumed per tick of treatment.")
+            .translation("rotp_spin.configuration.zeppeli_healing.energyPerTick")
             .defineInRange("energyPerTick", 0.4, 0.0, 1000.0);
         HEALING_INTERVAL_TICKS = b.comment("Health is restored once per this many ticks of holding.").defineInRange("intervalTicks", 20, 1, 1200);
         HEALING_AMOUNT = b.comment("Health restored per interval (2 = one heart).").defineInRange("amount", 1.0, 0.0, 100.0);
@@ -430,7 +488,9 @@ public class SpinConfig {
         BALL_SPIN_VELOCITY = b.comment("Launch velocity of a spinning ball (blocks per tick).").defineInRange("spinVelocity", 1.6, 0.1, 10.0);
         BALL_PLAIN_VELOCITY = b.comment("Launch velocity of a ball thrown without Spin.").defineInRange("plainVelocity", 1.0, 0.1, 10.0);
         BALL_INACCURACY = b.comment("Throw inaccuracy (vanilla arrow semantics).").defineInRange("inaccuracy", 0.5, 0.0, 10.0);
-        BALL_COOLDOWN_TICKS = b.comment("Item cooldown after a throw, in ticks.").defineInRange("cooldownTicks", 10, 0, 1200);
+        BALL_COOLDOWN_TICKS = b.comment("Item cooldown after a throw, in ticks.")
+            .translation("rotp_spin.configuration.steel_ball.cooldownTicks")
+            .defineInRange("cooldownTicks", 10, 0, 1200);
         BALL_RETURN_AFTER_TICKS = b.comment("A spinning ball starts returning to the thrower after this many ticks of flight (or earlier, on hit).")
             .defineInRange("returnAfterTicks", 20, 1, 1200);
         BALL_MAX_RETURN_TICKS = b.comment("If the ball has not reached the thrower within this many ticks of returning, it loses its rotation and drops.")
@@ -471,6 +531,7 @@ public class SpinConfig {
         b.pop();
         b.push("rope");
         ROPE_ENABLED = b.comment("Hold the Skill variation key and throw a spinning ball: it weaves a rope (SBR ch. 55), anchors in the first block it hits and pulls the thrower to it.")
+            .translation("rotp_spin.configuration.steel_ball.rope.enabled")
             .define("enabled", true);
         ROPE_MAX_TICKS = b.comment("Longest pull in ticks, then the rope lets go and the ball returns.").defineInRange("maxTicks", 60, 1, 1200);
         ROPE_PULL_STRENGTH = b.comment("Velocity added to the thrower towards the anchor each tick (blocks per tick).")
@@ -501,6 +562,7 @@ public class SpinConfig {
         BALL_BREAKER_CHIPPED_RETENTION = b.comment(
                 "Imperfect sphere (SBR ch. 84): with a chipped steel ball in the master's hand, Senescence Touch keeps this share of its damage and aging duration."
             )
+            .translation("rotp_spin.configuration.ball_breaker.chippedRetention")
             .defineInRange("chippedRetention", 0.5, 0.0, 1.0);
         b.push("aging");
         BALL_BREAKER_MAX_STACKS = b.comment(
@@ -522,8 +584,11 @@ public class SpinConfig {
         BALL_BREAKER_MANIFEST_ENABLED = b.comment(
                 "Ball Breaker manifests (it never comes from a Stand Arrow) when a master throws with the perfect Golden Spin: Super Spin from a galloping horse (SBR ch. 83) or a perfect, unchipped steel ball, either one alone (the gallop counts with any ball). Users who already have a Stand are not affected."
             )
+            .translation("rotp_spin.configuration.ball_breaker.manifestation.enabled")
             .define("enabled", true);
-        BALL_BREAKER_MANIFEST_MIN_LESSON = b.comment("Lesson the master must have reached for the manifestation.").defineInRange("minLesson", 5, 1, 5);
+        BALL_BREAKER_MANIFEST_MIN_LESSON = b.comment("Lesson the master must have reached for the manifestation.")
+            .translation("rotp_spin.configuration.ball_breaker.manifestation.minLesson")
+            .defineInRange("minLesson", 5, 1, 5);
         BALL_BREAKER_MANIFEST_SUMMON = b.comment("The Stand appears at once with the throw that manifested it, as in the manga.")
             .define("summonOnManifest", true);
         b.pop();
@@ -531,9 +596,12 @@ public class SpinConfig {
         BALL_BREAKER_AURA_ENABLED = b.comment(
                 "Cloud of Spin energy resembling electrostatic discharges around the summoned Stand (SBR ch. 83). Visual only, seen by those who can see Stands."
             )
+            .translation("rotp_spin.configuration.ball_breaker.aura.enabled")
             .define("enabled", true);
         BALL_BREAKER_AURA_SPARKS = b.comment("Energy specks around the body per tick (scaled by the summon fade-in).").defineInRange("sparksPerTick", 6, 0, 64);
-        BALL_BREAKER_AURA_RADIUS = b.comment("Horizontal radius of the cloud around the body, blocks.").defineInRange("radius", 0.6, 0.1, 4.0);
+        BALL_BREAKER_AURA_RADIUS = b.comment("Horizontal radius of the cloud around the body, blocks.")
+            .translation("rotp_spin.configuration.ball_breaker.aura.radius")
+            .defineInRange("radius", 0.6, 0.1, 4.0);
         BALL_BREAKER_AURA_ARC_CHANCE = b.comment("Chance (0..1) per tick of a discharge arc across the cloud.").defineInRange("arcChance", 0.25, 0.0, 1.0);
         BALL_BREAKER_AURA_ARC_SEGMENTS = b.comment("Joints of one discharge arc.").defineInRange("arcSegments", 5, 1, 16);
         BALL_BREAKER_AURA_ARC_JITTER = b.comment("How far (blocks) an arc joint may zigzag off the straight line.").defineInRange("arcJitter", 0.12, 0.0, 1.0);
@@ -575,8 +643,11 @@ public class SpinConfig {
         SQUEEZE_ENABLED = b.comment(
                 "A hit with a spinning steel ball squeezes the target (SBR ch. 2/20: it flattens limbs and wrings water out of the body). Legs: Slowness, body and arms: Weakness, head: no limb effect. Every squeezed target also gets Desiccation."
             )
+            .translation("rotp_spin.configuration.squeeze.enabled")
             .define("enabled", true);
-        SQUEEZE_MIN_LESSON = b.comment("Lowest Spin lesson of the thrower for the squeeze to work (0 = any Spin user).").defineInRange("minLesson", 0, 0, 5);
+        SQUEEZE_MIN_LESSON = b.comment("Lowest Spin lesson of the thrower for the squeeze to work (0 = any Spin user).")
+            .translation("rotp_spin.configuration.squeeze.minLesson")
+            .defineInRange("minLesson", 0, 0, 5);
         SQUEEZE_LEG_HEIGHT = b.comment("A hit below this share of the target's height lands on the legs.").defineInRange("legHeight", 0.5, 0.0, 1.0);
         SQUEEZE_HEAD_HEIGHT = b.comment("A hit at or above this share of the target's height lands on the head (between legHeight and this: body and arms).")
             .defineInRange("headHeight", 0.85, 0.0, 1.0);
@@ -600,10 +671,12 @@ public class SpinConfig {
         RESONANCE_ENABLED = b.comment(
                 "Spin resonance (SBR ch. 23): spinning projectiles near the thrower amplify a new spinning steel ball throw and extend its range."
             )
+            .translation("rotp_spin.configuration.resonance.enabled")
             .define("enabled", true);
         RESONANCE_RADIUS = b.comment(
                 "Spinning projectiles (steel balls, spun items and blocks, any owner; satellites excluded) within this distance of the thrower count as sources."
             )
+            .translation("rotp_spin.configuration.resonance.radius")
             .defineInRange("radius", 8.0, 0.0, 64.0);
         RESONANCE_DAMAGE_PER_SOURCE = b.comment("Damage bonus per source: multiplier = 1 + sources * this.").defineInRange("damagePerSource", 0.15, 0.0, 10.0);
         RESONANCE_MAX_MULTIPLIER = b.comment("Upper limit of the resonance damage multiplier.").defineInRange("maxMultiplier", 1.5, 1.0, 100.0);
@@ -615,6 +688,7 @@ public class SpinConfig {
         SAIL_ENABLED = b.comment(
                 "A Spin user falling with a steel ball in hand holds a cloak as a sail (SBR ch. 11): slow descent, a glide forward, no fall damage. The cloak is any item in tag rotp_spin:spin_sails (default: rotp_spin:gyros_cloak and elytra) in the chest slot or, with Curios, in any curio slot."
             )
+            .translation("rotp_spin.configuration.cloak_sail.enabled")
             .define("enabled", true);
         SAIL_MIN_FALL_DISTANCE = b.comment("Blocks of free fall before the sail opens (an ordinary jump costs nothing).")
             .defineInRange("minFallDistance", 1.5, 0.0, 64.0);
@@ -667,12 +741,14 @@ public class SpinConfig {
         COMPAT_CURIOS_ENABLED = b.comment(
                 "If Curios is installed, a holster worn in the belt slot is used first and a cloak (tag rotp_spin:spin_sails) in any curio slot works as a sail. No effect without Curios."
             )
+            .translation("rotp_spin.configuration.compat.curios.enabled")
             .define("enabled", true);
         b.pop();
         b.push("tusk");
         COMPAT_TUSK_ENABLED = b.comment(
                 "If the Tusk stand addon (rotp_t) is installed, a calibrated Golden Spin charges the nails with rotation. No effect without rotp_t."
             )
+            .translation("rotp_spin.configuration.compat.tusk.enabled")
             .define("enabled", true);
         COMPAT_TUSK_CHARGE_4 = b.comment("Lesson 4 Golden Spin: spin charge added to Tusk nails (+damage, opens Tusk's own wormhole on break).")
             .defineInRange("charge4", 2, 0, 20);
@@ -704,6 +780,7 @@ public class SpinConfig {
         COMPAT_D4C_ENABLED = b.comment(
                 "If the D4C stand addon (rotp_d4c) is installed, Ball Breaker (Golden throw under the summoned Stand, the senescence touch and its aging) pierces Love Train (SBR ch. 83-84). No effect without rotp_d4c."
             )
+            .translation("rotp_spin.configuration.compat.d4c.enabled")
             .define("enabled", true);
         b.pop();
         b.pop();

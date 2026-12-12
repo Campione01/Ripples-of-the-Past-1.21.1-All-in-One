@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.texture.OverlayTexture;
@@ -17,6 +18,7 @@ import rotp.addons.spin.entity.SpunItemEntity;
 
 public final class SpunBlockRenderer extends EntityRenderer<SpunBlockEntity> {
     private static final float DEGREES_PER_TICK = 40;
+    private static final SpinSphere SHARD = SpinSphere.build(0.125F, 12, 8);
 
     public SpunBlockRenderer(EntityRendererProvider.Context context) {
         super(context);
@@ -28,9 +30,20 @@ public final class SpunBlockRenderer extends EntityRenderer<SpunBlockEntity> {
         BlockState state = entity.getBlockState();
         if (!state.isAir()) {
             poses.pushPose();
-            poses.translate(-0.5, 0, -0.5);
-            poses.mulPose(Axis.YP.rotationDegrees((entity.tickCount + partialTick) * DEGREES_PER_TICK));
-            Minecraft.getInstance().getBlockRenderer().renderSingleBlock(state, poses, buffers, light, OverlayTexture.NO_OVERLAY);
+            var renderer = Minecraft.getInstance().getBlockRenderer();
+            float rotation = (entity.tickCount + partialTick) * DEGREES_PER_TICK;
+            if (entity.isFragment()) {
+                poses.translate(0, 0.125F, 0);
+                poses.mulPose(Axis.YP.rotationDegrees(rotation));
+                var sprite = renderer.getBlockModel(state).getParticleIcon();
+                var vertices = sprite.wrap(buffers.getBuffer(RenderType.entityCutoutNoCull(InventoryMenu.BLOCK_ATLAS)));
+                SteelBallRenderer.drawSphere(poses, vertices, SHARD, light, -1);
+            }
+            else {
+                poses.translate(-0.5, 0, -0.5);
+                poses.mulPose(Axis.YP.rotationDegrees(rotation));
+                renderer.renderSingleBlock(state, poses, buffers, light, OverlayTexture.NO_OVERLAY);
+            }
             poses.popPose();
         }
         super.render(entity, yaw, partialTick, poses, buffers, light);

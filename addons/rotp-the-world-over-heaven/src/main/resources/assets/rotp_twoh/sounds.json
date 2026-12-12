@@ -40,7 +40,13 @@
   },
   "twoh.overwrite_negate": {
     "subtitle": "rotp_twoh.subtitle.overwrite_negate",
-    "sounds": []
+    "sounds": [
+      {
+        "name": "minecraft:block.beacon.deactivate",
+        "type": "event",
+        "volume": 0.7
+      }
+    ]
   },
   "twoh.realm_gather": {
     "subtitle": "rotp_twoh.subtitle.realm_gather",
@@ -124,11 +130,23 @@
   },
   "twoh.overwrite_offense": {
     "subtitle": "rotp_twoh.subtitle.overwrite_offense",
-    "sounds": []
+    "sounds": [
+      {
+        "name": "minecraft:block.respawn_anchor.deplete",
+        "type": "event",
+        "volume": 0.7
+      }
+    ]
   },
   "twoh.overwrite_support": {
     "subtitle": "rotp_twoh.subtitle.overwrite_support",
-    "sounds": []
+    "sounds": [
+      {
+        "name": "minecraft:block.beacon.power_select",
+        "type": "event",
+        "volume": 0.7
+      }
+    ]
   },
   "twoh.summon": {
     "subtitle": "rotp_twoh.subtitle.summon",
@@ -534,7 +552,7 @@
       "rotp_twoh:voice/52_heaven_stand"
     ]
   },
-  "twoh.voice.heaven_peerless": {"subtitle": "subtitles.rotp_twoh.voice.heaven_peerless", "sounds": ["rotp_twoh:voice/23_tamashii_saidaigen"]},
+  "twoh.voice.heaven_peerless": {"subtitle": "rotp_twoh.subtitle.voice.heaven_peerless", "sounds": ["rotp_twoh:voice/23_tamashii_saidaigen"]},
   "twoh.voice.ascension_phrases": {
     "subtitle": "rotp_twoh.subtitle.voice.ascension_phrases",
     "sounds": [

@@ -8,8 +8,10 @@ public final class TwohOvertimePricing {
 
     private TwohOvertimePricing() {}
 
-    static long rate(long base, int doublingSeconds, int paidSeconds) {
-        return Math.round(base * Math.pow(2.0, paidSeconds / (double) doublingSeconds));
+    /** Adds one base payment to the per-second price after each completed interval. */
+    public static long rate(long base, int stepSeconds, int paidSeconds) {
+        long steps = 1L + paidSeconds / stepSeconds;
+        return base > Long.MAX_VALUE / steps ? Long.MAX_VALUE : base * steps;
     }
 
     public static Payment quote(long rate, double multiplier, double realmFactor, BigDecimal carry) {

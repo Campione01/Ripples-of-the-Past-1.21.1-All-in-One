@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "addon": "rotp_twoh",
-  "addonVersion": "1.0.0",
+  "addonVersion": "1.0.1",
   "hosts": [
     {
       "modId": "eclipticseasons",
@@ -1125,47 +1125,6 @@
               "access": [
                 "public",
                 "!static"
-              ]
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "modId": "rotp_mwp",
-      "verified": [
-        {
-          "version": "1.1.2-port.16",
-          "jar": "rotp-stand-bearing-creatures-1.1.2-port.16.jar",
-          "sha256": "e367f21429bb34510543e3bc4ff6d9ed62d862908aa9b9000c15020ace77a7e5",
-          "date": "2026-12-04"
-        }
-      ],
-      "hooks": [
-        {
-          "branch": "mob-diary-awakening",
-          "kind": "mixin",
-          "class": "rotp/addons/stand_bearing_creatures/api/MobStandRollAdjusters",
-          "method": "adjust",
-          "desc": "(Lnet/minecraft/world/entity/LivingEntity;Lrotp/core/powersystem/standpower/type/StandType;Lrotp/core/api/stand/StandUniquenessApi$MobStandSource;)Lrotp/core/powersystem/standpower/type/StandType;",
-          "members": [
-            {
-              "kind": "method",
-              "owner": "rotp/addons/stand_bearing_creatures/api/MobStandRollAdjusters",
-              "name": "adjust",
-              "desc": "(Lnet/minecraft/world/entity/LivingEntity;Lrotp/core/powersystem/standpower/type/StandType;Lrotp/core/api/stand/StandUniquenessApi$MobStandSource;)Lrotp/core/powersystem/standpower/type/StandType;",
-              "access": [
-                "static"
-              ]
-            },
-            {
-              "kind": "method",
-              "owner": "rotp/addons/stand_bearing_creatures/api/MobStandRollAdjusters",
-              "name": "allowed",
-              "desc": "(Lnet/minecraft/server/MinecraftServer;Lrotp/core/powersystem/standpower/type/StandType;Lrotp/core/api/stand/StandUniquenessApi$MobStandSource;)Z",
-              "access": [
-                "public",
-                "static"
               ]
             }
           ]

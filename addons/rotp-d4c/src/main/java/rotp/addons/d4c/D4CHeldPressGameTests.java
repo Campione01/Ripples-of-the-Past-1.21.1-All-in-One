@@ -4,14 +4,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 import io.netty.buffer.Unpooled;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -25,10 +23,8 @@ import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.subsystems.target.ActionTarget;
 
 /**
- * 1.16 bound the Saint Corpse X-ray and the Corpse Finder to keys of their own (ad/ab.java :50-54, U and R) whose
- * packets toggled the X-ray and asked for guidance without an Action: PowerBaseImpl.onClickAction never ran for them,
- * so a held barrage went on and did not refuse them. summon_kick (aa/aa/ae.java) was a StandAction: once it went off,
- * onClickAction's stopHeldAction(false) ended the held barrage.
+ * 1.16's Corpse Finder key (ad/ab.java :50-54) asked for guidance without an Action, so it left a held barrage alone.
+ * Summon Kick (aa/aa/ae.java) was a StandAction and ended the barrage when it went off.
  */
 @GameTestHolder(D4CAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -37,12 +33,12 @@ public final class D4CHeldPressGameTests {
 
     @GameTest(template = "empty", batch = "d4cCorpseKeysDuringABarrage",
             timeoutTicks = 80 + GameTestChunkTickets.WAIT_TICKS)
-    public static void corpseKeysLeaveAHeldBarrageAloneAsIn116(GameTestHelper helper) {
+    public static void corpseFinderLeavesAHeldBarrageAloneAsIn116(GameTestHelper helper) {
         GameTestChunkTickets.aroundOrigin(helper)
-                .whenTicking(() -> {}, h -> corpseKeysLeaveAHeldBarrageAloneAsIn116Body(h));
+                .whenTicking(() -> {}, D4CHeldPressGameTests::checkCorpseFinderDuringHeldBarrage);
     }
 
-    private static void corpseKeysLeaveAHeldBarrageAloneAsIn116Body(GameTestHelper helper) {
+    private static void checkCorpseFinderDuringHeldBarrage(GameTestHelper helper) {
         List<String> wrong = new ArrayList<>();
         try (D4CGameTestScene scene = new D4CGameTestScene(helper, "d4c-corpse-keys")) {
             Cow cow = scene.cow(new Vec3(0.0D, 0.0D, 6.0D));
@@ -50,22 +46,16 @@ public final class D4CHeldPressGameTests {
             scene.owner.getInventory().setItem(0, new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get()));
             EntityActionInstance barrage = scene.pressAndHold("d4c_barrage", (short) 231);
             helper.assertTrue(barrage != null, "fixture: " + scene.fixtureFailure);
-            short key = 232;
-            for (String name : List.of(D4CAddon.SAINT_CORPSE_XRAY_NAME, D4CAddon.CORPSE_FINDER_NAME)) {
-                if (!press(scene, name, key++)) {
-                    wrong.add(name + " was refused during the held barrage");
-                }
-                scene.tick();
-                if (!scene.held(barrage)) {
-                    wrong.add(name + " ended the held barrage (phase " + barrage.getPhase() + ")");
-                }
+            if (!press(scene, D4CAddon.CORPSE_FINDER_NAME, (short) 232)) {
+                wrong.add("Corpse Finder was refused during the held barrage");
             }
-            if (!xrayEnabled(scene)) {
-                wrong.add("the X-ray key did not toggle the X-ray on");
+            scene.tick();
+            if (!scene.held(barrage)) {
+                wrong.add("Corpse Finder ended the held barrage (phase " + barrage.getPhase() + ")");
             }
             // the cow under the crosshair, as the user's client sends its pick
             LivingComponentAction.getComponent(scene.owner).entityAim.setTarget(new ActionTarget(cow));
-            if (!press(scene, "summon_kick", key)) {
+            if (!press(scene, "summon_kick", (short) 233)) {
                 wrong.add("fixture: summon_kick was refused during the held barrage");
             }
             scene.tick();
@@ -75,7 +65,7 @@ public final class D4CHeldPressGameTests {
             scene.around(D4CSummonKickEntity.class).forEach(Entity::discard);
         }
         helper.assertTrue(wrong.isEmpty(),
-                "1.16's X-ray and Corpse Finder keys were no Actions and left a held barrage alone: " + wrong);
+                "1.16's Corpse Finder key left a held barrage alone: " + wrong);
         helper.succeed();
     }
 
@@ -91,13 +81,6 @@ public final class D4CHeldPressGameTests {
                 0, press, ability.getAbilityId());
         AbilityInput.keyRelease(keyId, scene.owner);
         return press.isActionSuccess;
-    }
-
-    private static boolean xrayEnabled(D4CGameTestScene scene) {
-        return scene.owner.getInventory().getItem(0)
-                .getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY)
-                .copyTag()
-                .getBoolean("xray_enabled");
     }
 
     private static void lookAt(D4CGameTestScene scene, Entity target) {

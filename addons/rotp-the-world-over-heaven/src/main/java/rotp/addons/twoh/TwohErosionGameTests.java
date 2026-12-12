@@ -400,6 +400,8 @@ public final class TwohErosionGameTests {
     private static Mob lethalZombie(GameTestHelper helper) {
         var victim = witness(helper, EntityType.ZOMBIE, 2);
         victim.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.LEATHER_HELMET));
+        // the helmet's armor counts toward the kill value from now, not from the zombie's next tick
+        victim.detectEquipmentUpdates();
         victim.setHealth(0.5F);
         return victim;
     }

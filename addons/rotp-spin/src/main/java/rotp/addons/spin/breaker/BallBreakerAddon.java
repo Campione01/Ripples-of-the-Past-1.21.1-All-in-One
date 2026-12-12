@@ -17,6 +17,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.entity.animal.horse.AbstractHorse;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.bus.api.IEventBus;
@@ -29,6 +30,8 @@ import rotp.addons.spin.config.SpinConfig;
 import rotp.addons.spin.entity.SteelBallEntity;
 import rotp.addons.spin.item.SteelBallItem;
 import rotp.addons.spin.power.SpinData;
+import rotp.addons.spin.power.SpinLessons;
+import rotp.addons.spin.power.SpinSkill;
 import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.power.ModStandAbilities;
@@ -83,6 +86,12 @@ public final class BallBreakerAddon {
         }
 
         @Override
+        public boolean qualifiesForLoveTrain(LivingEntity owner, ItemStack ball) {
+            boolean perfectBall = SpinData.effectiveLessonOf(owner) >= SpinLessons.MAX && isIntactSteelBall(ball);
+            return isPerfectGoldenSpin(hasFullGallop(owner), perfectBall);
+        }
+
+        @Override
         public boolean hurtLiving(SteelBallEntity ball, LivingEntity owner, LivingEntity target,
                 boolean chipped, BooleanSupplier hit) {
             return SpinLoveTrain.qualifiedBallHit(ball, owner, target, hit);
@@ -90,14 +99,14 @@ public final class BallBreakerAddon {
 
         @Override
         public void afterLivingHit(SteelBallEntity ball, LivingEntity owner, LivingEntity target, boolean chipped) {
-            if (carriesPayload(ball, owner)) {
+            if (ball.hasBreakerPayload() || hasGoldenBallBreaker(owner)) {
                 BallBreakerAging.apply(target, BallBreakerAging.senescenceScale(chipped));
             }
         }
 
         @Override
         public boolean takesPayload(LivingEntity owner) {
-            return canPierceOnHit(owner);
+            return hasGoldenBallBreaker(owner);
         }
     };
 
@@ -151,13 +160,17 @@ public final class BallBreakerAddon {
                 .isPresent();
     }
 
-    public static boolean canPierceOnHit(LivingEntity owner) {
+    private static boolean hasGoldenBallBreaker(LivingEntity owner) {
         return hasBallBreakerOut(owner) && SpinData.goldenMultiplier(owner.level(), owner, false) > 1;
     }
 
-    /** Recall does not cancel what is already thrown, so the state at the throw counts as well as the donor's check at the hit. */
-    public static boolean carriesPayload(SteelBallEntity ball, LivingEntity owner) {
-        return ball.hasBreakerPayload() || canPierceOnHit(owner);
+    private static boolean hasFullGallop(LivingEntity owner) {
+        return owner.getVehicle() instanceof AbstractHorse
+                && SpinData.of(owner).map(SpinData::hasGallopSuperSpin).orElse(false);
+    }
+
+    private static boolean isIntactSteelBall(ItemStack ball) {
+        return ball.is(SpinAddon.STEEL_BALL.get()) && !SteelBallItem.isChipped(ball);
     }
 
     /**
@@ -178,10 +191,10 @@ public final class BallBreakerAddon {
             return false;
         }
         StandPower power = PowerClass.STAND.attachGet(user);
-        boolean perfect = ball.is(SpinAddon.STEEL_BALL.get()) && !SteelBallItem.isChipped(ball);
-        if (!canManifest(SpinConfig.BALL_BREAKER_MANIFEST_ENABLED.get(), SpinData.lessonOf(user),
-                SpinConfig.BALL_BREAKER_MANIFEST_MIN_LESSON.get(),
-                SpinData.of(user).map(SpinData::hasGallopSuperSpin).orElse(false), perfect, power.hasPower())) {
+        if (SpinData.of(user).map(data -> data.isSealed(user, SpinSkill.BALL_BREAKER)).orElse(false)) return false;
+        if (!canManifest(SpinConfig.BALL_BREAKER_MANIFEST_ENABLED.get(), SpinData.effectiveLessonOf(user),
+                SpinConfig.BALL_BREAKER_MANIFEST_MIN_LESSON.get(), hasFullGallop(user), isIntactSteelBall(ball),
+                power.hasPower())) {
             return false;
         }
 

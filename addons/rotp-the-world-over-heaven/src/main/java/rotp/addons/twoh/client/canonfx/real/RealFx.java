@@ -388,11 +388,17 @@ public final class RealFx {
         }
     }
 
-    /** The world was left (logout, another dimension). */
+    /**
+     * The world was left (logout, another dimension): the effects, and the frame and camera that still name the old
+     * level and its player, so nothing drawn after the change can reach them.
+     */
     public static void clear() {
         for (RealFxItem item : ITEMS) {
             item.clear();
         }
+        FRAME.release();
+        frameView = null;
+        wanted = false;
     }
 
     /** Logout: the targets, the effects' GL objects and the budget go; the programs and tables stay with the client. */

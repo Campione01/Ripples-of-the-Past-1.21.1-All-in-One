@@ -57,10 +57,12 @@ public final class OwCodes {
     /**
      * The design's section-5 groups; a group with nothing that fits the target is not shown. TIME (ADDENDUM-62 A, the
      * time flow) is written on the page's Time Flow tab; its colour is the hourglass's sand, for the charge and release.
+     * CORPSE is the Saint's Corpse's own writes (owner decision 4), in the relic's old gold.
      */
     public enum Group {
         VITAL(0xFFD04A4A), ATTRIBUTES(0xFF3FA34D), WILL(0xFF8E5BD0), POSITION(0xFF2F9FBF), EXISTENCE(0xFF2B2B3A),
-        BLOCK(0xFF8A6A3A), ITEM(0xFFB08A2E), PROJECTILE(0xFF6A7A8A), NEGATION(0xFF8EB4E8), TIME(0xFFE2A03A);
+        BLOCK(0xFF8A6A3A), ITEM(0xFFB08A2E), PROJECTILE(0xFF6A7A8A), NEGATION(0xFF8EB4E8), TIME(0xFFE2A03A),
+        CORPSE(0xFFD9B44A);
 
         public final int colour;
 

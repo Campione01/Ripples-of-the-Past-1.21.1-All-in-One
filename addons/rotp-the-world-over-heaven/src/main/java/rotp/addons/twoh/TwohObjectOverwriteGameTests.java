@@ -3,8 +3,8 @@ package rotp.addons.twoh;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
-import java.util.function.Consumer;
 
 import com.mojang.authlib.GameProfile;
 import io.netty.channel.embedded.EmbeddedChannel;
@@ -40,7 +40,9 @@ import rotp.addons.twoh.net.OverwriteChargeV2Payload;
 import rotp.addons.twoh.net.OverwriteClientPayloads;
 import rotp.addons.twoh.net.OverwriteCreatablePayload;
 import rotp.addons.twoh.net.OverwritePagePayload;
+import rotp.addons.twoh.net.OverwriteQuotes;
 import rotp.addons.twoh.net.OverwriteWire.*;
+import rotp.addons.twoh.overwrite.OverwriteAvailability.Code;
 import rotp.addons.twoh.overwrite.OverwriteDefinitions;
 import rotp.core.api.time.TimeImmunities;
 import rotp.core.powersystem.PowerClass;
@@ -55,8 +57,8 @@ public final class TwohObjectOverwriteGameTests {
 
     private TwohObjectOverwriteGameTests() {}
 
-    @GameTest(template = "empty", batch = "twoh_object_overwrite", timeoutTicks = 350)
-    public static void b37BlockToOwnedItemDebitsAndRecordsTheCreationWindow(GameTestHelper helper) {
+    @GameTest(template = "empty", batch = "twoh_object_overwrite")
+    public static void b37BlockToOwnedItemDebitsWithoutIncreasingLaterPrices(GameTestHelper helper) {
         var level = helper.getLevel();
         BlockPos target = helper.absolutePos(BlockPos.ZERO).offset(7, 12, 0);
         var original = level.getBlockState(target);
@@ -77,39 +79,37 @@ public final class TwohObjectOverwriteGameTests {
         Vec3 near = blockEye(stand, target);
         placeEye(stand, near, -90);
         int itemId = BuiltInRegistries.ITEM.getId(Items.DIAMOND);
-        arm(helper, runtime, player, CrosshairKind.BLOCK, target, "form", new ResultRef(FormKind.ITEM, itemId, 1));
+        var write = openWrite(helper, runtime, player, CrosshairKind.BLOCK, target,
+                "form", new ResultRef(FormKind.ITEM, itemId, 1));
         var before = player.last(OverwriteCreatablePayload.class);
         helper.assertTrue(before != null && before.items().contains(new OverwriteCreatablePayload.Entry(itemId, 0)),
-                "B37 page did not send the unspent creation window: " + before);
-
-        afterReady(helper, runtime, player, () -> placeEye(stand, near, -90), charge -> {
-            helper.assertTrue(charge.cost() == 2, "B37 expected the shipped single-diamond preview to cost two souls");
-            runtime.releaseCharge(player, true);
-            result(helper, player, ResultCode.SUCCESS);
-            var output = level.getEntitiesOfClass(ItemEntity.class, new AABB(target).inflate(0.5),
-                    candidate -> candidate.getItem().is(Items.DIAMOND));
-            if (!output.isEmpty()) {
-                drop.set(output.getFirst());
-            }
-            helper.assertTrue(level.isEmptyBlock(target) && output.size() == 1
-                            && output.getFirst().getItem().getCount() == 1
-                            && output.getFirst().getItem().getComponentsPatch().isEmpty(),
-                    "B37 expected a single unmodified item and a consumed source");
-            helper.assertTrue(TwohSoulEnergy.get(player) == SOULS - 2,
-                    "B37 settlement did not debit the quoted cost once");
-            var picker = player.last(OverwriteCreatablePayload.class);
-            helper.assertTrue(ItemCreation.picker(player).items().contains(new OverwriteCreatablePayload.Entry(itemId, 1)),
-                    "B37 successful settlement did not advance the server window");
-            helper.assertTrue(picker != null && picker != before
-                            && picker.items().contains(new OverwriteCreatablePayload.Entry(itemId, 1)),
-                    "B37 success did not advance the server creation window: " + picker);
-            assertCleared(helper, player);
-            helper.succeed();
-        });
+                "B37 page did not send the owned item with a flat creation price: " + before);
+        long cost = quote(helper, player, write);
+        player.sendToServer(write);
+        var output = level.getEntitiesOfClass(ItemEntity.class, new AABB(target).inflate(0.5),
+                candidate -> candidate.getItem().is(Items.DIAMOND));
+        if (!output.isEmpty()) {
+            drop.set(output.getFirst());
+        }
+        result(helper, player, ResultCode.SUCCESS);
+        helper.assertTrue(level.isEmptyBlock(target) && output.size() == 1
+                        && output.getFirst().getItem().getCount() == 1
+                        && output.getFirst().getItem().getComponentsPatch().isEmpty(),
+                "B37 expected one unmodified item and a consumed source on the write press");
+        helper.assertTrue(TwohSoulEnergy.get(player) == SOULS - cost,
+                "B37 settlement did not debit the quoted cost once");
+        var picker = player.last(OverwriteCreatablePayload.class);
+        helper.assertTrue(ItemCreation.picker(player).items().contains(new OverwriteCreatablePayload.Entry(itemId, 0)),
+                "B37 successful settlement raised the next creation's price");
+        helper.assertTrue(picker != null && picker != before
+                        && picker.items().contains(new OverwriteCreatablePayload.Entry(itemId, 0)),
+                "B37 success did not preserve the client creation price: " + picker);
+        assertNoPending(helper, player);
+        helper.succeed();
     }
 
-    @GameTest(template = "empty", batch = "twoh_object_overwrite", timeoutTicks = 350)
-    public static void o43ReleaseOutOfReachKeepsAssignmentAndReturnPaysOnce(GameTestHelper helper) {
+    @GameTest(template = "empty", batch = "twoh_object_overwrite")
+    public static void o43OutOfReachPressDoesNotQueueAndRetryPaysOnce(GameTestHelper helper) {
         var level = helper.getLevel();
         BlockPos target = helper.absolutePos(BlockPos.ZERO).offset(7, 12, 0);
         var original = level.getBlockState(target);
@@ -119,48 +119,42 @@ public final class TwohObjectOverwriteGameTests {
         level.setBlockAndUpdate(target, Blocks.STONE.defaultBlockState());
         Vec3 near = blockEye(stand, target);
         placeEye(stand, near, -90);
-        arm(helper, runtime, player, CrosshairKind.BLOCK, target);
-        long rewindPoint = level.getGameTime();
+        var write = openWrite(helper, runtime, player, CrosshairKind.BLOCK, target, "erase", null);
+        long cost = quote(helper, player, write);
+        long rewindPoint = level.getGameTime() - 1;
 
-        afterReady(helper, runtime, player, () -> placeEye(stand, near, -90), charge -> {
-            placeEye(stand, near.add(-10, 0, 0), 90);
-            double distance = target.getX() - stand.getBoundingBox().maxX;
-            helper.assertTrue(distance > 10, "Fixture failed to move the Stand away from the locked block");
-            runtime.releaseCharge(player, true);
-            var missed = result(helper, player, ResultCode.OUT_OF_REACH);
-            helper.assertTrue(missed.number() != null && Math.abs(missed.number() - distance) < 0.0001,
-                    "OUT_OF_REACH did not carry the release-time distance from the Stand's box: " + missed);
-            helper.assertTrue(level.getBlockState(target).is(Blocks.STONE) && TwohSoulEnergy.get(player) == SOULS,
-                    "An out-of-reach release erased the block or spent souls");
-            helper.assertFalse(TimeImmunities.exemptFromRewind(level, target, rewindPoint),
-                    "An out-of-reach overwrite wrote a block journal entry");
-            assertPending(helper, player);
-            helper.assertTrue(TwohOverwriteRuntime.state(player).assignments.size() == 1,
-                    "An out-of-reach release discarded the pending assignment");
+        placeEye(stand, near.add(-10, 0, 0), 90);
+        double distance = target.getX() - stand.getBoundingBox().maxX;
+        helper.assertTrue(distance > 10, "Fixture failed to move the Stand away from the selected block");
+        player.sendToServer(write);
+        var missed = result(helper, player, ResultCode.OUT_OF_REACH);
+        helper.assertTrue(missed.number() != null && Math.abs(missed.number() - distance) < 0.0001,
+                "OUT_OF_REACH must report the distance at the write press: " + missed);
+        assertSkipped(helper, player, Code.OUT_OF_REACH);
+        helper.assertTrue(level.getBlockState(target).is(Blocks.STONE) && TwohSoulEnergy.get(player) == SOULS,
+                "An out-of-reach press erased the block or spent souls");
+        helper.assertFalse(TimeImmunities.exemptFromRewind(level, target, rewindPoint),
+                "An out-of-reach overwrite wrote a block journal entry");
+        assertNoPending(helper, player);
 
-            // Return facing away from the block. The same assignment must still target the saved block.
-            placeEye(stand, near, 90);
-            afterReady(helper, runtime, player, () -> placeEye(stand, near, 90), retry -> {
-                helper.assertTrue(retry.cost() == charge.cost() && retry.cost() > 0,
-                        "The retained assignment did not preserve the original positive quote");
-                runtime.releaseCharge(player, true);
-                result(helper, player, ResultCode.SUCCESS);
-                helper.assertTrue(level.isEmptyBlock(target), "The retained assignment did not erase the locked block");
-                helper.assertTrue(TimeImmunities.exemptFromRewind(level, target, rewindPoint),
-                        "A successful block overwrite did not reach the core rewind journal");
-                helper.assertTrue(TwohSoulEnergy.get(player) == SOULS - retry.cost(),
-                        "The successful release did not charge exactly the quoted cost once");
-                assertCleared(helper, player);
-                runtime.releaseCharge(player, true);
-                helper.assertTrue(TwohSoulEnergy.get(player) == SOULS - retry.cost(),
-                        "A duplicate release charged for the same assignment again");
-                helper.succeed();
-            });
-        });
+        // The book still refers to the selected block even when the Stand returns facing away from it.
+        placeEye(stand, near, 90);
+        player.sendToServer(write);
+        result(helper, player, ResultCode.SUCCESS);
+        helper.assertTrue(level.isEmptyBlock(target), "A fresh in-range press did not erase the selected block");
+        helper.assertTrue(TimeImmunities.exemptFromRewind(level, target, rewindPoint),
+                "A successful block overwrite did not reach the core rewind journal");
+        helper.assertTrue(TwohSoulEnergy.get(player) == SOULS - cost,
+                "The successful press did not charge exactly the quoted cost once");
+        assertNoPending(helper, player);
+        player.sendToServer(write);
+        helper.assertTrue(TwohSoulEnergy.get(player) == SOULS - cost,
+                "Repeating the write after erasure charged for the missing block");
+        helper.succeed();
     }
 
-    @GameTest(template = "empty", batch = "twoh_object_overwrite", timeoutTicks = 180)
-    public static void o43ReplacedBlockClearsAssignmentWithoutErasingReplacement(GameTestHelper helper) {
+    @GameTest(template = "empty", batch = "twoh_object_overwrite")
+    public static void o43ReplacedBlockIsRejectedAtPress(GameTestHelper helper) {
         var level = helper.getLevel();
         BlockPos target = helper.absolutePos(BlockPos.ZERO).offset(7, 12, 0);
         var original = level.getBlockState(target);
@@ -170,22 +164,19 @@ public final class TwohObjectOverwriteGameTests {
         level.setBlockAndUpdate(target, Blocks.STONE.defaultBlockState());
         Vec3 near = blockEye(stand, target);
         placeEye(stand, near, -90);
-        arm(helper, runtime, player, CrosshairKind.BLOCK, target);
-
-        afterReady(helper, runtime, player, () -> placeEye(stand, near, -90), charge -> {
-            level.setBlockAndUpdate(target, Blocks.GOLD_BLOCK.defaultBlockState());
-            runtime.releaseCharge(player, true);
-            result(helper, player, ResultCode.TARGET_LOST);
-            helper.assertTrue(level.getBlockState(target).is(Blocks.GOLD_BLOCK)
-                    && TwohSoulEnergy.get(player) == SOULS,
-                    "Replacing the locked block still allowed an erase or debit");
-            assertCleared(helper, player);
-            helper.succeed();
-        });
+        var write = openWrite(helper, runtime, player, CrosshairKind.BLOCK, target, "erase", null);
+        level.setBlockAndUpdate(target, Blocks.GOLD_BLOCK.defaultBlockState());
+        player.sendToServer(write);
+        result(helper, player, ResultCode.TARGET_LOST);
+        assertSkipped(helper, player, Code.TARGET_LOST);
+        helper.assertTrue(level.getBlockState(target).is(Blocks.GOLD_BLOCK) && TwohSoulEnergy.get(player) == SOULS,
+                "Replacing the selected block still allowed an erase or debit");
+        assertNoPending(helper, player);
+        helper.succeed();
     }
 
-    @GameTest(template = "empty", batch = "twoh_object_overwrite", timeoutTicks = 180)
-    public static void o43LostObjectIdentityClearsAssignmentWithoutRetargeting(GameTestHelper helper) {
+    @GameTest(template = "empty", batch = "twoh_object_overwrite")
+    public static void o43RemovedObjectIsRejectedWithoutRetargeting(GameTestHelper helper) {
         var level = helper.getLevel();
         var original = Objects.requireNonNull(EntityType.ARMOR_STAND.create(level));
         var replacement = Objects.requireNonNull(EntityType.ARMOR_STAND.create(level));
@@ -201,20 +192,18 @@ public final class TwohObjectOverwriteGameTests {
         original.setNoGravity(true);
         helper.assertTrue(level.addFreshEntity(original), "The original object did not spawn");
         placeEye(stand, eye, -90);
-        arm(helper, runtime, player, CrosshairKind.ENTITY, null);
-
-        afterReady(helper, runtime, player, () -> placeEye(stand, eye, -90), charge -> {
-            original.discard();
-            replacement.setPos(target);
-            replacement.setNoGravity(true);
-            helper.assertTrue(level.addFreshEntity(replacement), "The replacement object did not spawn");
-            runtime.releaseCharge(player, true);
-            result(helper, player, ResultCode.TARGET_LOST);
-            helper.assertTrue(replacement.isAlive() && TwohSoulEnergy.get(player) == SOULS,
-                    "Losing a locked UUID still allowed an erase or debit");
-            assertCleared(helper, player);
-            helper.succeed();
-        });
+        var write = openWrite(helper, runtime, player, CrosshairKind.ENTITY, null, "erase", null);
+        original.discard();
+        replacement.setPos(target);
+        replacement.setNoGravity(true);
+        helper.assertTrue(level.addFreshEntity(replacement), "The replacement object did not spawn");
+        player.sendToServer(write);
+        result(helper, player, ResultCode.TARGET_LOST);
+        assertSkipped(helper, player, Code.TARGET_LOST);
+        helper.assertTrue(replacement.isAlive() && TwohSoulEnergy.get(player) == SOULS,
+                "Losing the selected entity still allowed an erase or debit");
+        assertNoPending(helper, player);
+        helper.succeed();
     }
 
     private static StandEntity summon(GameTestHelper helper, RecordingPlayer player) {
@@ -240,60 +229,48 @@ public final class TwohObjectOverwriteGameTests {
         stand.setYHeadRot(yaw);
     }
 
-    private static void arm(GameTestHelper helper, TwohOverwriteRuntime runtime, RecordingPlayer player,
-            CrosshairKind kind, BlockPos position) {
-        arm(helper, runtime, player, kind, position, "erase", null);
-    }
-
-    private static void arm(GameTestHelper helper, TwohOverwriteRuntime runtime, RecordingPlayer player,
+    private static OverwriteClientPayloads.Arm openWrite(GameTestHelper helper, TwohOverwriteRuntime runtime, RecordingPlayer player,
             CrosshairKind kind, BlockPos position, String name, ResultRef form) {
         helper.assertTrue(runtime.openPage(player), "The overwrite page did not open");
         var page = player.last(OverwritePagePayload.class);
         helper.assertTrue(page != null && page.crosshair() != null && page.crosshair().present()
                         && page.crosshair().kind() == kind && Objects.equals(page.crosshair().position(), position),
-                "The real page did not expose the expected locked crosshair row: " + page);
+                "The real page did not expose the expected crosshair row: " + page);
         int operation = OverwriteDefinitions.current().indexOf(TheWorldOverHeavenAddon.id(name));
         helper.assertTrue(operation >= 0, name + " is missing from the live catalogue");
         var choice = new Operation(operation, TargetMode.CROSSHAIR, 0, -1, -1, false, form, -1);
-        var request = new OverwriteClientPayloads.Arm(page.nonce(), CROSSHAIR, choice, -1);
-        NetworkRegistry.handleModdedPayload(player.connection, new ServerboundCustomPayloadPacket(request));
-        assertPending(helper, player);
+        return new OverwriteClientPayloads.Arm(page.nonce(), CROSSHAIR, choice, -1);
     }
 
-    private static void afterReady(GameTestHelper helper, TwohOverwriteRuntime runtime, RecordingPlayer player,
-            Runnable placeInReach, Consumer<OverwriteChargeV2Payload> ready) {
-        helper.assertTrue(runtime.startCharge(player), "The armed crosshair row did not start a charge");
-        var start = player.last(OverwriteChargeV2Payload.class);
-        helper.assertTrue(start != null && start.phase() == ChargePhase.START && start.entries().size() == 1
-                && start.entries().getFirst().target().target().equals(CROSSHAIR) && start.cost() > 0
-                && start.requiredTicks() > 0, "START did not quote exactly the armed object: " + start);
-        helper.runAfterDelay(start.requiredTicks() + 1, () -> {
-            placeInReach.run();
-            helper.assertTrue(runtime.tickCharge(player), "The in-range assignment was cancelled during charge");
-            ready.accept(start);
-        });
+    private static long quote(GameTestHelper helper, RecordingPlayer player, OverwriteClientPayloads.Arm write) {
+        var selection = new OverwriteQuotes.Selection(write.target(), write.operation());
+        player.sendToServer(new OverwriteQuotes.Request(write.nonce(), 1, List.of(selection)));
+        var reply = player.last(OverwriteQuotes.Reply.class);
+        helper.assertTrue(reply != null && reply.quotes().size() == 1, "The crosshair preview did not reply: " + reply);
+        var quote = reply.quotes().getFirst();
+        helper.assertTrue(quote.selection().equals(selection) && quote.status() == Code.OK && quote.souls() > 0,
+                "The crosshair preview must quote a positive soul cost for the selected row: " + quote);
+        return quote.souls();
     }
 
-    private static void assertPending(GameTestHelper helper, RecordingPlayer player) {
+    private static void assertSkipped(GameTestHelper helper, RecordingPlayer player, Code code) {
         var armed = player.last(OverwriteArmedPayload.class);
-        helper.assertTrue(armed != null && armed.assignments().size() == 1
-                        && armed.assignments().getFirst().target().target().equals(CROSSHAIR),
-                "The server did not report the crosshair row as pending: " + armed);
+        helper.assertTrue(armed != null && armed.skipped().equals(List.of(new ArmSkip(CROSSHAIR, code))),
+                "Expected " + code + " feedback for the skipped row: " + armed);
     }
 
-    private static void assertCleared(GameTestHelper helper, RecordingPlayer player) {
+    private static void assertNoPending(GameTestHelper helper, RecordingPlayer player) {
         var armed = player.last(OverwriteArmedPayload.class);
-        helper.assertTrue(armed != null && armed.assignments().isEmpty()
-                        && TwohOverwriteRuntime.state(player).assignments.isEmpty(),
-                "The completed or permanently lost assignment stayed pending: " + armed);
+        helper.assertTrue(armed == null || armed.assignments().isEmpty(),
+                "The crosshair write left a pending assignment: " + armed);
     }
 
     private static ChargeResult result(GameTestHelper helper, RecordingPlayer player, ResultCode code) {
         var end = player.last(OverwriteChargeV2Payload.class);
-        helper.assertTrue(end != null && end.phase() == ChargePhase.END && end.results().size() == 1
+        helper.assertTrue(end != null && end.phase() == ChargePhase.END && end.requiredTicks() == 0 && end.results().size() == 1
                         && end.results().getFirst().code() == code
                         && end.results().getFirst().target().target().equals(CROSSHAIR),
-                "Expected one " + code + " result for the locked crosshair row: " + end);
+                "Expected one immediate " + code + " result for the selected crosshair row: " + end);
         return end.results().getFirst();
     }
 
@@ -316,18 +293,24 @@ public final class TwohObjectOverwriteGameTests {
                             && (custom.payload() instanceof OverwritePagePayload
                             || custom.payload() instanceof OverwriteArmedPayload
                             || custom.payload() instanceof OverwriteChargeV2Payload
-                            || custom.payload() instanceof OverwriteCreatablePayload)) {
+                            || custom.payload() instanceof OverwriteCreatablePayload
+                            || custom.payload() instanceof OverwriteQuotes.Reply)) {
                         payloads.add(custom.payload());
                     }
                 }
             };
             NetworkRegistry.configureMockConnection(transport);
+            NetworkRegistry.onMinecraftRegister(transport, Set.of(OverwriteQuotes.Request.TYPE.id(), OverwriteQuotes.Reply.TYPE.id()));
             setPos(helper.absoluteVec(new Vec3(2.5, 11, 2.5)));
             helper.testInfo.addListener(this);
         }
 
         <T extends CustomPacketPayload> T last(Class<T> type) {
             return payloads.reversed().stream().filter(type::isInstance).map(type::cast).findFirst().orElse(null);
+        }
+
+        void sendToServer(CustomPacketPayload payload) {
+            NetworkRegistry.handleModdedPayload(connection, new ServerboundCustomPayloadPacket(payload));
         }
 
         private void close() {

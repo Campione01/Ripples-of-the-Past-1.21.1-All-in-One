@@ -16,27 +16,25 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
+import rotp.addons.twoh.client.hud.TimeImmunityNotice.Line;
 import rotp.addons.twoh.net.TimeImmunityPayload.Effect;
 import rotp.addons.twoh.net.TimeImmunityPayload.Kind;
 
 /**
- * Other users' time powers the holder is immune to (batch 4, c7c8\twoh-batch4-port\HANDOFF-CLIENT.md), read out on the
- * soul row after its other parts: one entry per effect, its glyph, what it is in words and whose it is; only an
- * acceleration shows the rate he shares. The server's snapshot replaces the entries; an empty one clears them, and they
- * belong to the level they came in (another dimension shows nothing until the server speaks again). At most three
- * entries are drawn, then "+N".
+ * Other users' time powers the holder is immune to (batch 4, c7c8\twoh-batch4-port\HANDOFF-CLIENT.md). They no longer
+ * sit on the soul row (P-17): when a snapshot brings one that was not there, one line in the action bar's place says
+ * whose power he shrugged off, for 1.5 s ({@link TimeImmunityNotice}). The server's snapshot replaces the entries; an
+ * empty one clears them, and they belong to the level they came in.
  */
 @EventBusSubscriber(modid = TheWorldOverHeavenAddon.MOD_ID, value = Dist.CLIENT)
 public final class TimeImmunityHud {
-    private static final int COLOUR = 0xFF6FF2E6;
-    static final int MAX_SHOWN = 3;
     /** The level the entries came in (a ClientLevel; any object in the checks). */
     @Nullable
     private static Object level;
     private static List<Line> lines = List.of();
-
-    /** One entry: its glyph, its words' key, the shared rate (acceleration only, else null) and the owner's name. */
-    record Line(String glyph, String key, @Nullable String rate, String owner) {}
+    @Nullable
+    private static Component notice;
+    private static long noticeAt;
 
     private TimeImmunityHud() {}
 
@@ -45,21 +43,21 @@ public final class TimeImmunityHud {
             reset();
             return;
         }
-        accept(effects, Minecraft.getInstance().level);
-    }
-
-    static void accept(List<Effect> effects, @Nullable Object currentLevel) {
-        if (effects.isEmpty() || currentLevel == null) {
+        Object current = Minecraft.getInstance().level;
+        if (current == null) {
             reset();
             return;
         }
-        level = currentLevel;
+        List<Line> before = level == current ? lines : List.of();
+        level = current;
         lines = lines(effects);
-    }
-
-    /** What would be drawn in {@code currentLevel}: the entries of that level only. */
-    static List<Line> shownIn(@Nullable Object currentLevel) {
-        return level != null && level == currentLevel ? lines : List.of();
+        List<Line> fresh = TimeImmunityNotice.fresh(before, lines);
+        if (!fresh.isEmpty()) {
+            Component first = text(fresh.get(0));
+            notice = fresh.size() == 1 ? first
+                    : Component.translatable("hud.rotp_twoh.time_immunity.more", first, fresh.size() - 1);
+            noticeAt = System.currentTimeMillis();
+        }
     }
 
     /** The entries of a snapshot, in its order. */
@@ -92,40 +90,24 @@ public final class TimeImmunityHud {
     static Component text(Line line) {
         Component what = line.rate() != null ? Component.translatable(line.key(), line.rate())
                 : Component.translatable(line.key());
-        return Component.translatable("hud.rotp_twoh.time_immunity.entry", line.glyph(), what, line.owner());
+        return Component.translatable("hud.rotp_twoh.time_immunity.shrugged", line.owner(), what);
     }
 
-    /** Whether some entry shows in the level this client is in. */
-    static boolean anyShown() {
-        return !shownIn(Minecraft.getInstance().level).isEmpty();
-    }
-
-    /** The width {@link #render} takes for the entries shown now. */
-    static int width(Font font) {
-        List<Line> shown = shownIn(Minecraft.getInstance().level);
-        int w = 0;
-        for (int i = 0; i < shown.size(); i++) {
-            if (i == MAX_SHOWN) {
-                return w + font.width("+" + (shown.size() - MAX_SHOWN)) + 5;
-            }
-            w += font.width(text(shown.get(i))) + 6;
+    /**
+     * The notice, centred one line above the vanilla action bar (Gui.renderOverlayMessage's place) so the two never
+     * cover each other; white with the game's shadow, no box.
+     */
+    public static void renderNotice(GuiGraphics g, Font font) {
+        if (notice == null) {
+            return;
         }
-        return w;
-    }
-
-    static int render(GuiGraphics graphics, Font font, int x, int y) {
-        List<Line> shown = shownIn(Minecraft.getInstance().level);
-        for (int i = 0; i < shown.size(); i++) {
-            if (i == MAX_SHOWN) {
-                String more = "+" + (shown.size() - MAX_SHOWN);
-                graphics.drawString(font, more, x, y + 1, COLOUR, true);
-                return x + font.width(more) + 5;
-            }
-            Component label = text(shown.get(i));
-            graphics.drawString(font, label, x, y + 1, COLOUR, true);
-            x += font.width(label) + 6;
+        int alpha = TimeImmunityNotice.alpha(System.currentTimeMillis() - noticeAt);
+        if (alpha == 0) {
+            notice = null;
+            return;
         }
-        return x;
+        int y = g.guiHeight() - 68 - 4 - font.lineHeight - 3;
+        g.drawString(font, notice, (g.guiWidth() - font.width(notice)) / 2, y, (alpha << 24) | 0xFFFFFF, true);
     }
 
     @SubscribeEvent
@@ -143,5 +125,6 @@ public final class TimeImmunityHud {
     private static void reset() {
         level = null;
         lines = List.of();
+        notice = null;
     }
 }

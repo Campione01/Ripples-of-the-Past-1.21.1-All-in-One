@@ -300,8 +300,10 @@ public final class TwohCombat {
         if (poison == null || (!poison.isInfiniteDuration() && poison.getDuration() <= duration)) {
             target.addEffect(new MobEffectInstance(MobEffects.POISON, duration, amplifier), stand);
         }
-        if (corpse.fullPower()) {
-            target.addEffect(new MobEffectInstance(HAZE, corpse.hazeTicks(), 0, false, false, true), stand);
+        var writer = stand.getUser();
+        if (corpse.fullPower() && writer != null
+                && target.addEffect(new MobEffectInstance(HAZE, corpse.hazeTicks(), 0, false, false, true), stand)) {
+            rotp.addons.twoh.overwrite.CorpseMiracles.recordWithering(writer, target, HAZE.getId());
         }
     }
 

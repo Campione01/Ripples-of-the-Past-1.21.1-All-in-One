@@ -1,7 +1,10 @@
 package rotp.addons.maidinheaven.compat.tlm.gametest;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -28,6 +31,8 @@ import rotp.addons.maidinheaven.network.MihMonologuePayload;
 import rotp.addons.maidinheaven.ops.MihDiscStands;
 import rotp.addons.maidinheaven.ops.MihMaids;
 import rotp.addons.maidinheaven.ops.MihOperations;
+import rotp.addons.whitesnake.WhitesnakeAddon;
+import rotp.addons.whitesnake.disc.StandDiscAuthorityData;
 import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.StandPowerTransitions.TransitionContext;
@@ -43,6 +48,7 @@ import rotp.core.powersystem.standpower.type.StandTypePersistentData;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
@@ -72,6 +78,7 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
+import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -171,6 +178,35 @@ public final class MihGameTests {
         }
     }
 
+    @GameTest(template = "empty", templateNamespace = TEMPLATES, batch = "mih_missing_mwp", timeoutTicks = 40)
+    public static void theFightSwitchDoesNotWriteWithoutStandBearingCreatures(GameTestHelper helper)
+            throws ReflectiveOperationException {
+        Recorder owner = recorder(helper, "mih-no-mwp", OWNER_AT);
+        ModList mods = ModList.get();
+        Field indexedMods = ModList.class.getDeclaredField("indexedMods");
+        indexedMods.setAccessible(true);
+        Map<?, ?> loaded = (Map<?, ?>) indexedMods.get(mods);
+        Map<?, ?> withoutMwp = new HashMap<>(loaded);
+        withoutMwp.remove(MaidInHeavenAddon.MWP_ID);
+        try {
+            EntityMaid maid = maid(helper, owner, MAID_AT, true);
+            give(maid, WHITESNAKE);
+            maid.setTask(MihTask.INSTANCE);
+            MihPanelMenu panel = new MihPanelMenu(7, owner.getInventory(), maid.getId());
+            indexedMods.set(mods, withoutMwp);
+            helper.assertFalse(panel.mwpPresent(), "The fixture did not hide Stand-bearing Creatures");
+            panel.clickMenuButton(owner, MihPanelMenu.TOGGLE_FIGHT);
+            helper.assertFalse(DiscBackpack.fight(maid), "The panel wrote Fight without Stand-bearing Creatures");
+            helper.assertFalse(MihOperations.toggleFight(owner, maid) || DiscBackpack.fight(maid),
+                    "The authoritative operation wrote Fight without Stand-bearing Creatures");
+            helper.succeed();
+        }
+        finally {
+            indexedMods.set(mods, loaded);
+            disconnect(owner);
+        }
+    }
+
     // ---- extract and swap ----
 
     @GameTest(template = "empty", templateNamespace = TEMPLATES, timeoutTicks = 200)
@@ -206,6 +242,7 @@ public final class MihGameTests {
         Recorder owner = recorder(helper, "mih-swap-owner", OWNER_AT);
         EntityMaid maid = maid(helper, owner, MAID_AT, true);
         give(maid, WHITESNAKE);
+        maid.setTask(MihTask.INSTANCE);
         give(owner, STAR_PLATINUM);
         DiscBackpack.add(maid, StandDiscItem.withStand(new StandInstance(stand(MAGICIANS_RED))), null);
         helper.assertTrue(!MihOperations.swapIn(owner, maid, 0)
@@ -227,6 +264,7 @@ public final class MihGameTests {
         Recorder owner = recorder(helper, "mih-round-owner", OWNER_AT);
         EntityMaid maid = maid(helper, owner, MAID_AT, true);
         give(maid, WHITESNAKE);
+        maid.setTask(MihTask.INSTANCE);
         StandPower power = give(owner, STAR_PLATINUM);
         ((StandTypePersistentData) power.getCurTypeData()).setExp(37.0F, power);
         helper.assertTrue(MihOperations.extract(owner, maid), "The extraction did not start");
@@ -250,6 +288,56 @@ public final class MihGameTests {
             }
             disconnect(owner);
         });
+    }
+
+    @GameTest(template = "empty", templateNamespace = TEMPLATES, timeoutTicks = 40)
+    public static void usingAStoredDiscRequiresTheJobAndItsStand(GameTestHelper helper) {
+        Recorder owner = recorder(helper, "mih-use-gate", OWNER_AT);
+        EntityMaid maid = maid(helper, owner, MAID_AT, true);
+        give(maid, MAGICIANS_RED);
+        DiscBackpack.add(maid, StandDiscItem.withStand(new StandInstance(stand(STAR_PLATINUM))), null);
+        MihBackpackMenu page = new MihBackpackMenu(7, owner.getInventory(), maid.getId());
+        try {
+            page.clickMenuButton(owner, MihBackpackMenu.SWAP);
+            helper.assertTrue(!MihMaids.hasStand(owner) && DiscBackpack.size(maid) == 1,
+                    "Use bypassed the job Stand requirement through the backpack");
+            helper.assertTrue(menuMessage(page, "useRefusal").equals(TEMPLATES + ".refuse.not_whitesnake"),
+                    "The backpack did not explain the incompatible Stand");
+            clearStand(maid);
+            helper.assertTrue(menuMessage(page, "useRefusal").equals(TEMPLATES + ".refuse.maid_no_stand"),
+                    "The backpack did not explain the missing Stand");
+            give(maid, WHITESNAKE);
+            MihOperations.clearClickGuard(maid);
+            helper.assertFalse(MihOperations.swapIn(owner, maid, 0), "Use began with the maid on the idle job");
+            helper.assertTrue(menuMessage(page, "useRefusal").equals(TEMPLATES + ".refuse.not_job"),
+                    "The backpack did not explain the inactive job");
+            MihOperations.clearClickGuard(maid);
+            helper.assertTrue(MihOperations.takeOut(owner, maid, 0) && countDiscs(owner, STAR_PLATINUM) == 1,
+                    "The job requirement blocked disc storage");
+            helper.succeed();
+        }
+        finally {
+            page.removed(owner);
+            disconnect(owner);
+        }
+    }
+
+    @GameTest(template = "empty", templateNamespace = TEMPLATES, timeoutTicks = 100)
+    public static void usingAStoredDiscRechecksTheJobAtPerform(GameTestHelper helper) {
+        Recorder owner = recorder(helper, "mih-use-race", OWNER_AT);
+        EntityMaid maid = maid(helper, owner, MAID_AT, true);
+        give(maid, WHITESNAKE);
+        maid.setTask(MihTask.INSTANCE);
+        DiscBackpack.add(maid, StandDiscItem.withStand(new StandInstance(stand(STAR_PLATINUM))), null);
+        helper.assertTrue(MihOperations.swapIn(owner, maid, 0) && MihOperations.isBusy(maid),
+                "The eligible Use show did not start");
+        maid.setTask(TaskManager.getIdleTask());
+        checkFrom(helper, AFTER_SHOW, () -> {
+            helper.assertTrue(!MihMaids.hasStand(owner) && DiscBackpack.size(maid) == 1,
+                    "Use moved the disc after the maid left the job");
+            helper.assertTrue(owner.actionBar.contains(TEMPLATES + ".refuse.not_job"),
+                    "Use did not report that the job changed");
+        }, () -> disconnect(owner));
     }
 
     @GameTest(template = "empty", templateNamespace = TEMPLATES, timeoutTicks = 100)
@@ -319,6 +407,51 @@ public final class MihGameTests {
             panel.removed(owner);
             disconnect(owner);
         });
+    }
+
+    @GameTest(template = "empty", templateNamespace = TEMPLATES, timeoutTicks = 40)
+    public static void aRefusedExtractionReportsInsideTheOpenPanel(GameTestHelper helper) {
+        Recorder owner = recorder(helper, "mih-panel-refused", OWNER_AT);
+        try {
+            EntityMaid maid = maid(helper, owner, MAID_AT, true);
+            give(maid, WHITESNAKE);
+            maid.setTask(MihTask.INSTANCE);
+            MihPanelMenu panel = new MihPanelMenu(7, owner.getInventory(), maid.getId());
+            owner.containerMenu = panel;
+            owner.connection.handleContainerButtonClick(
+                    new ServerboundContainerButtonClickPacket(panel.containerId, MihPanelMenu.EXTRACT));
+            helper.assertTrue(owner.containerMenu == panel
+                            && menuMessage(panel, "refusal").equals(TEMPLATES + ".refuse.no_stand")
+                            && !owner.actionBar.contains(TEMPLATES + ".refuse.no_stand"),
+                    "A refused extraction did not explain the missing Stand in the open panel");
+            helper.succeed();
+        }
+        finally {
+            owner.closeContainer();
+            disconnect(owner);
+        }
+    }
+
+    @GameTest(template = "empty", templateNamespace = TEMPLATES, timeoutTicks = 100)
+    public static void anAcceptedExtractionClosesThePanelDuringTheShow(GameTestHelper helper) {
+        Recorder owner = recorder(helper, "mih-panel-show", OWNER_AT);
+        EntityMaid maid = maid(helper, owner, MAID_AT, true);
+        give(maid, WHITESNAKE);
+        maid.setTask(MihTask.INSTANCE);
+        give(owner, STAR_PLATINUM);
+        MihPanelMenu panel = new MihPanelMenu(7, owner.getInventory(), maid.getId());
+        owner.containerMenu = panel;
+        owner.connection.handleContainerButtonClick(
+                new ServerboundContainerButtonClickPacket(panel.containerId, MihPanelMenu.EXTRACT));
+        helper.assertTrue(MihOperations.isBusy(maid), "The panel did not start a Whitesnake show");
+        boolean[] closedDuringShow = {false};
+        helper.startSequence().thenIdle(5).thenExecute(() -> closedDuringShow[0] = MihOperations.isBusy(maid)
+                && owner.containerMenu == owner.inventoryMenu);
+        checkFrom(helper, AFTER_SHOW, () -> {
+            helper.assertTrue(closedDuringShow[0], "The panel obscured the accepted extraction animation");
+            helper.assertTrue(!MihMaids.hasStand(owner) && DiscBackpack.size(maid) == 1,
+                    "The extraction did not complete after the panel closed");
+        }, () -> disconnect(owner));
     }
 
     /** Her panel and her disc page answer the owner within 4 blocks of her; a click sent from farther does nothing. */
@@ -483,6 +616,30 @@ public final class MihGameTests {
         }
     }
 
+    @GameTest(template = "empty", templateNamespace = TEMPLATES, timeoutTicks = 40)
+    public static void aBoundGiftReportsRefusalWithoutConsumingTheDisc(GameTestHelper helper) {
+        Recorder owner = recorder(helper, "mih-gift-bound", OWNER_AT);
+        try {
+            EntityMaid maid = maid(helper, owner, MAID_AT, true);
+            ItemStack bound = StandDiscItem.withStand(new StandInstance(stand(WHITESNAKE)));
+            bound.set(WhitesnakeAddon.STAND_DISC_AUTHORITY.get(),
+                    new StandDiscAuthorityData(UUID.randomUUID(), owner.getUUID(), WHITESNAKE, "owner"));
+            ItemStack before = bound.copy();
+            owner.setShiftKeyDown(true);
+            owner.setItemInHand(InteractionHand.MAIN_HAND, bound);
+            owner.interactOn(maid, InteractionHand.MAIN_HAND);
+            helper.assertTrue(owner.actionBar.contains(TEMPLATES + ".refuse.gift_bound"),
+                    "The bound gift did not tell its owner why it was refused");
+            helper.assertTrue(!MihMaids.hasStand(maid) && ItemStack.matches(before, owner.getMainHandItem())
+                            && owner.containerMenu == owner.inventoryMenu,
+                    "The refused gift changed the Stand or disc, or opened the normal menu");
+            helper.succeed();
+        }
+        finally {
+            disconnect(owner);
+        }
+    }
+
     // ---- death, film, photo ----
 
     @GameTest(template = "empty", templateNamespace = TEMPLATES, batch = "mih_death_tombstone", timeoutTicks = 60)
@@ -527,6 +684,44 @@ public final class MihGameTests {
                     "Her switch was lost or a disc came back twice");
             back.discard();
             tombstones.get(0).discard();
+            helper.succeed();
+        }
+        finally {
+            disconnect(owner);
+        }
+    }
+
+    @GameTest(template = "empty", templateNamespace = TEMPLATES, batch = "mih_overflow", timeoutTicks = 60)
+    public static void onlyDiscsThatOverflowTheTombstoneDropAtDeath(GameTestHelper helper) {
+        Recorder owner = recorder(helper, "mih-overflow", OWNER_AT);
+        try {
+            EntityMaid maid = maid(helper, owner, MAID_AT, true);
+            int supplied = 257;
+            for (int i = 0; i < supplied; i++) {
+                ItemStack disc = StandDiscItem.withStand(new StandInstance(stand(STAR_PLATINUM)));
+                disc.set(DataComponents.CUSTOM_NAME, Component.literal("Disc " + i));
+                DiscBackpack.add(maid, disc, null);
+            }
+            Vec3 where = maid.position();
+            AABB deathSite = new AABB(where, where).inflate(2.5D);
+            maid.kill();
+            List<EntityTombstone> tombstones = helper.getLevel().getEntitiesOfClass(EntityTombstone.class, deathSite);
+            helper.assertTrue(tombstones.size() == 1, "Fixture did not produce one tombstone");
+            ItemStackHandler items = tombstones.getFirst().getItems();
+            int stored = 0;
+            for (int slot = 0; slot < items.getSlots(); slot++) {
+                if (DiscBackpack.isStandDisc(items.getStackInSlot(slot))) {
+                    stored++;
+                }
+            }
+            List<ItemEntity> drops = helper.getLevel().getEntitiesOfClass(ItemEntity.class, deathSite,
+                    drop -> DiscBackpack.isStandDisc(drop.getItem()));
+            helper.assertTrue(stored > 0 && drops.size() == supplied - stored,
+                    "Tombstone overflow lost discs: " + stored + " stored, " + drops.size() + " dropped");
+            helper.assertTrue(drops.stream().allMatch(drop -> drop.position().equals(where.add(0.0D, 0.5D, 0.0D))),
+                    "The overflow discs did not drop at the maid's death site");
+            drops.forEach(ItemEntity::discard);
+            tombstones.getFirst().discard();
             helper.succeed();
         }
         finally {
@@ -732,6 +927,22 @@ public final class MihGameTests {
     }
 
     // ---- fixtures ----
+
+    private static String menuMessage(Object menu, String method) {
+        try {
+            Object value = menu.getClass().getMethod(method).invoke(menu);
+            if (value instanceof Component component && component.getContents() instanceof TranslatableContents text) {
+                return text.getKey();
+            }
+            return "";
+        }
+        catch (NoSuchMethodException absentOnBaseline) {
+            return "";
+        }
+        catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException("Could not read the menu's message", failure);
+        }
+    }
 
     @SuppressWarnings("unchecked")
     public static EntityType<EntityMaid> maidType() {

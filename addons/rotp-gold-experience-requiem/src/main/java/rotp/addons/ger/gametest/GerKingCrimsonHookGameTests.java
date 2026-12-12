@@ -19,6 +19,7 @@ import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.ger.GoldExperienceRequiemAddon;
+import rotp.addons.ger.ability.GerReturnToZeroAbility;
 import rotp.addons.ger.damage.GerDamageTypes;
 import rotp.addons.ger.gametest.GerMeleeGameTestScene.Actor;
 import rotp.addons.ger.gametest.GerMeleeGameTestScene.Sequence;
@@ -123,6 +124,11 @@ public final class GerKingCrimsonHookGameTests {
             scene.premise(GerRtzRewindService.setMark(scene.level, user, MARK_CHUNK_RADIUS)
                             == GerRtzRewindService.Result.SUCCESS,
                     "the mark is set");
+            return predict(scene, holder, foreseer);
+        }
+
+        static EpitaphSession predict(GerMeleeGameTestScene scene, Actor holder, Actor foreseer) {
+            ServerPlayer user = holder.user();
             EpitaphSession session = EpitaphSessions.predict(foreseer.user(), List.of(user), user);
             scene.helper.assertTrue(session != null && session.exempts(user)
                             && EpitaphPredictions.isPredictedPlayer(user)
@@ -263,6 +269,44 @@ public final class GerKingCrimsonHookGameTests {
                     default -> throw new IllegalStateException();
                 }
                 return false;
+            }
+        }.start();
+    }
+
+    @GameTest(template = "empty",
+            timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 100, batch = "ger_kc_epitaph_break_without_rewind")
+    public static void aHolderCanBreakEpitaphWithoutAMarkOrStaminaOnCooldown(GameTestHelper helper) {
+        new Sequence(helper, "kc/epitaph-break-without-rewind", 50) {
+            private Actor holder;
+            private Actor foreseer;
+
+            @Override
+            boolean step() {
+                if (holder == null) {
+                    quietEpitaph(scene);
+                    holder = scene.actor();
+                    foreseer = scene.standUser(scene.origin.add(0, 0, -3), 0,
+                            KingCrimsonAddon.KING_CRIMSON.get(), true);
+                    scene.onClose(() -> AbilityInput.keyRelease(RTZ_KEY, holder.user()));
+                    return false;
+                }
+                EpitaphSession session = Predictions.predict(scene, holder, foreseer);
+                String name = GoldExperienceRequiemAddon.GER_RETURN_TO_ZERO_NAME;
+                holder.power().setStamina(0);
+                holder.power().setAbilityCooldown(name, GerReturnToZeroAbility.COOLDOWN_TICKS);
+                int cooldown = holder.power().getAbilityCooldown(name);
+                scene.premise(cooldown > 0 && !GerRtzRewindService.hasMark(holder.user()),
+                        "the holder is on cooldown and has no rewind mark");
+
+                pressReturnToZero(scene, holder);
+
+                helper.assertTrue(!EpitaphPredictions.isPredictedPlayer(holder.user())
+                                && !session.ended() && EpitaphSessions.of(foreseer.user()) == session,
+                        "Return to Zero should free the unmarked holder without ending the foreseer's prediction");
+                helper.assertTrue(holder.power().getStamina() == 0 && holder.power().getAbilityCooldown(name) == cooldown
+                                && !GerRtzRewindService.hasActivePresentation(holder.user()) && pressOver(holder),
+                        "Breaking Epitaph should leave stamina and the existing cooldown as they were");
+                return true;
             }
         }.start();
     }

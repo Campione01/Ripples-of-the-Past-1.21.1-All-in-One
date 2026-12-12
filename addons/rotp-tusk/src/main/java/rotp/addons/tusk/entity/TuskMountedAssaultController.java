@@ -98,6 +98,9 @@ final class TuskMountedAssaultController {
         }
         stand.summonLockTicks = 0;
         stand.mountedSnapshot(TuskGoldenSpin.active(user), yaw);
+        if (stand.isMountedGolden()) {
+            TuskGoldenSpin.spend(user, 0.5F);
+        }
         stand.mountedTracked(vehicle == null ? -1 : vehicle.getId());
         stand.setNailPhase(INTRO);
         face(yaw, 0);
@@ -213,7 +216,7 @@ final class TuskMountedAssaultController {
         NailEntity conduit = new NailEntity(user, stand.level());
         conduit.setPointShot(true);
         conduit.setChargeTicks(Act2Nails.FULL_CHARGE);
-        conduit.setInfiniteNail(stand.isMountedGolden());
+        conduit.setInfiniteNail(stand.isMountedGolden(), stand.isMountedGolden());
         conduit.setMountedConduit(true);
         TuskState state = TuskAddon.state(user);
         if (state != null) {

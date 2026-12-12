@@ -25,7 +25,7 @@ public final class TwohOverwriteInputGameTests {
     private TwohOverwriteInputGameTests() {}
 
     @GameTest(template = "empty", batch = "twohOverwriteInputs")
-    public static void o50OverwriteWheelUsesFourInputsInEachScheme(GameTestHelper helper) {
+    public static void o50OverwriteUsesTouchHoldBookAndWheelOnOneSlot(GameTestHelper helper) {
         var stand = TheWorldOverHeavenAddon.TWOH.get();
         var schemes = stand.getDefaultMoveset().controlSchemes;
         helper.assertTrue(schemes.keySet().equals(Set.of("hotbar", "keybinds")),
@@ -51,7 +51,7 @@ public final class TwohOverwriteInputGameTests {
             var slot = slots.getFirst();
             helper.assertTrue(slot.size() == 2, name + " must have exactly two overwrite modifier states");
             helper.assertTrue(Map.of(InputMethod.CLICK, "overwrite_touch", InputMethod.HOLD, "reality_overwrite")
-                    .equals(slot.get(null)), name + " plain click and hold overwrite inputs did not match");
+                    .equals(slot.get(null)), name + " must tap to touch and hold to cast a world write (decision 10)");
             helper.assertTrue(Map.of(InputMethod.CLICK, "overwrite_page", InputMethod.HOLD, "overwrite_quick")
                     .equals(slot.get(InputKey.Modifier.SHIFT)), name + " Variation click and hold did not match");
         });
@@ -62,12 +62,30 @@ public final class TwohOverwriteInputGameTests {
             helper.assertTrue(ability != null && ability.isPartRequired(StandPart.ARMS),
                     id + " must be a registered moveset ability requiring arms");
         }
-        helper.assertTrue(moveset.getAbility("reality_overwrite") instanceof StandEntityAbility charge
-                && charge.isHoldAction() && !charge.shouldSetCooldownOnKeyPress(InputMethod.HOLD),
-                "The charge must be held till release and leave its cooldown to the result");
         helper.assertTrue(moveset.getAbility("overwrite_touch") instanceof StandEntityAbility touch
-                && !touch.isHoldAction() && touch.getCooldownTechnical(null) == 20,
-                "Touch must be a click with a 20-tick cooldown");
+                && !touch.isHoldAction() && touch.getCooldownTechnical(null) == 0,
+                "Touch must be a click with no overwrite cooldown");
+        helper.assertTrue(moveset.getAbility("reality_overwrite") instanceof StandEntityAbility hold
+                && hold.isHoldAction() && !hold.shouldSetCooldownOnKeyPress(InputMethod.HOLD),
+                "The world write must be held till release and leave its cooldown to the result");
+        helper.assertTrue(moveset.getAbility("over_heaven") instanceof StandEntityAbility overHeaven && overHeaven.isHoldAction(),
+                "Over Heaven must keep its held action");
+        var skills = stand.getUnlockableSkills();
+        helper.assertTrue(skills.containsKey("over_heaven")
+                        && skills.containsKey("grab_throw") && skills.get("grab_throw").expToUnlock == 0
+                        && skills.containsKey("time_stop") && skills.get("time_stop").unlocksAbilities.contains("time_stop_blink")
+                        && skills.containsKey("knife_attack") && skills.get("knife_attack").unlocksAbilities.contains("knife_volley")
+                        && skills.containsKey("dark_energy") && skills.get("dark_energy").unlocksAbilities.contains("dark_tornado"),
+                "The missing combat abilities must have reachable skill cards: " + skills.keySet());
+        var slots = merged.groups.values().stream().flatMap(group -> group.hotbars.stream())
+                .flatMap(hotbar -> hotbar.slots.stream()).toList();
+        helper.assertValueEqual(slots.size(), 10, "The marks preference has no skill-bar slot");
+        var armament = slots.stream().filter(slot -> Map.of(InputMethod.CLICK, "heaven_peerless").equals(slot.get(null)))
+                .findFirst().orElse(null);
+        helper.assertTrue(armament != null, "Heaven's Armament must keep its own skill-bar slot");
+        var armamentVariation = armament.get(InputKey.Modifier.SHIFT);
+        helper.assertTrue(armamentVariation != null && "black_hole".equals(armamentVariation.get(InputMethod.HOLD)),
+                "Black Hole must use the Heaven's Armament variation hold: " + armament);
         helper.succeed();
     }
 }

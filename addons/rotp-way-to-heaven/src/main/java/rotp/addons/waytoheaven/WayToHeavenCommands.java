@@ -72,6 +72,7 @@ public final class WayToHeavenCommands {
                         .then(Commands.argument(
                                         "targets",
                                         EntityArgument.players())
+                                .requires(source -> source.hasPermission(2))
                                 .executes(context ->
                                         sendHeavenInfo(
                                                 EntityArgument

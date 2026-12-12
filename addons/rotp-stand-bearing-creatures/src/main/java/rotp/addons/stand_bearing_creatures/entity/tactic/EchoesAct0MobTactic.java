@@ -3,16 +3,21 @@ package rotp.addons.stand_bearing_creatures.entity.tactic;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandType;
 
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Player;
 import rotp.addons.stand_bearing_creatures.api.MobStandTactic;
 import rotp.addons.stand_bearing_creatures.api.MobStandTacticContext;
+import rotp.addons.stand_bearing_creatures.entity.goal.StandPowerMobGoal;
 import rotp.addons.stand_bearing_creatures.util.MobPowerUtil;
 
 /**
@@ -71,7 +76,8 @@ public final class EchoesAct0MobTactic implements MobStandTactic {
 
     private boolean hatch(Mob mob, StandPower power) {
         StandType next = MobPowerUtil.findStand(hatched.toString());
-        if (next == null || !StandPowerTransitions.replace(power, egg, new StandInstance(next)).applied()) {
+        if (next == null || !(mob.level() instanceof ServerLevel level)
+                || !StandPowerTransitions.replace(power, egg, new StandInstance(next)).applied()) {
             return false;
         }
         if (power.getResolveLevel() < 1) {
@@ -79,6 +85,13 @@ public final class EchoesAct0MobTactic implements MobStandTactic {
         }
         mob.getPersistentData().remove(SINCE);
         mob.getPersistentData().remove(FAILS);
+        StandEntity stand = StandPowerMobGoal.summonTacticStand(mob, power) ? power.getSummonedStandEntity() : null;
+        LivingEntity hatch = stand != null ? stand : mob;
+        level.sendParticles(ParticleTypes.FLASH, hatch.getX(), hatch.getY(0.5D), hatch.getZ(), 1, 0, 0, 0, 0);
+        level.sendParticles(ParticleTypes.END_ROD, hatch.getX(), hatch.getY(0.5D), hatch.getZ(),
+                24, 0.4D, 0.5D, 0.4D, 0.06D);
+        level.playSound(null, hatch.getX(), hatch.getY(), hatch.getZ(), SoundEvents.TURTLE_EGG_CRACK,
+                mob.getSoundSource(), 1.0F, 1.0F);
         return true;
     }
 

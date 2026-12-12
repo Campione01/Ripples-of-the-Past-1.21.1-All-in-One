@@ -94,5 +94,6 @@
   "rotp_yellowtemperance.configuration.standBlacklist.tooltip": "永远不能被选为替身伪装目标的替身 ID。",
   "rotp_yellowtemperance.configuration.standBlacklist.hover": "例如 jojo_ripples:the_world、rotp_kingcrimson:kingcrimson。",
   "rotp_yellowtemperance.configuration.standTransitionTicks": "替身伪装过渡时间",
-  "rotp_yellowtemperance.configuration.standTransitionTicks.tooltip": "伪装模型从无到完整大小所需的刻数。"
+  "rotp_yellowtemperance.configuration.standTransitionTicks.tooltip": "伪装模型从无到完整大小所需的刻数。",
+  "rotp_yellowtemperance.disguise.search.tip": "名称，或 mod:<模组>"
 }

@@ -261,20 +261,6 @@ public final class WorldChoices {
         return why != null ? why : server(view, def, scope, form);
     }
 
-    /**
-     * The line while a world rule waits (H1-D14): one world rule waits at a time (server brief 6: one assignment per
-     * target, and WORLD is one target), so writing another replaces it; it names the one waiting. Null when none waits.
-     */
-    @Nullable
-    public static Component pendingNote(@Nullable Order pending) {
-        if (pending == null) {
-            return null;
-        }
-        RuleDef def = WorldModel.def(pending.ruleIndex());
-        return Component.translatable("gui.rotp_twoh.world.replaces", def != null ? def.nameWith(pending)
-                : Component.literal("?"));
-    }
-
     /** How many rules he may hold at once: one more than he holds must fit the limit. */
     @Nullable
     public static Component countReason(View view, @Nullable Limits corpse) {

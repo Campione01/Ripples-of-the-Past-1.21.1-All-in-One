@@ -150,8 +150,8 @@ public final class TwohTimeStop {
                 TimeStopCooldowns.TIME_STOP_COOLDOWN_PER_TICK);
     }
 
-    public static long overtimeCost(long base, int doublingSeconds, int paidSeconds) {
-        return TwohOvertimePricing.rate(base, doublingSeconds, paidSeconds);
+    public static long overtimeCost(long base, int stepSeconds, int paidSeconds) {
+        return TwohOvertimePricing.rate(base, stepSeconds, paidSeconds);
     }
 
     public static Predicate<ServerPlayer> ownRealmSessionCheck() {
@@ -184,7 +184,7 @@ public final class TwohTimeStop {
         var drains = player.serverLevel().getData(OVERTIME);
         var quote = overtimeQuote(player, expiring.id(), priorExtensions, drains);
         var payment = quote.payment();
-        var overtime = new PaidOvertime(expiring.id(), payment.souls(), priorExtensions + 1, quote.doublingSeconds(),
+        var overtime = new PaidOvertime(expiring.id(), payment.souls(), priorExtensions + 1, quote.stepSeconds(),
                 quote.realmFactor() < 1.0, payment.carry());
         // The core installs the new segment after this callback returns. Report the whole prepaid second with its debit.
         if (!TwohSoulEnergy.trySpend(player, payment.souls(), overtime.drain(TimeStopOvertimePolicy.EXTENSION_TICKS))) {
@@ -198,12 +198,12 @@ public final class TwohTimeStop {
     /** The price of the next second, for the purchase and for its forecast alike; it reads and writes nothing. */
     private static OvertimeQuote overtimeQuote(ServerPlayer player, int segmentId, int priorExtensions,
             Map<ServerPlayer, PaidOvertime> drains) {
-        int doublingSeconds = TwohConfig.TIME_STOP_OVERTIME_DOUBLING_SECONDS.get();
-        long rate = overtimeCost(TwohConfig.TIME_STOP_OVERTIME_BASE.get(), doublingSeconds, priorExtensions);
+        int stepSeconds = TwohConfig.TIME_STOP_OVERTIME_DOUBLING_SECONDS.get();
+        long rate = overtimeCost(TwohConfig.TIME_STOP_OVERTIME_BASE.get(), stepSeconds, priorExtensions);
         var previous = drains.get(player);
         BigDecimal carry = previous != null && previous.id == segmentId ? previous.carry : BigDecimal.ZERO;
         double realmFactor = ownRealmSession.test(player) ? TwohConfig.REALM_SOUL_COST_FACTOR.get() : 1.0;
-        return new OvertimeQuote(doublingSeconds, realmFactor,
+        return new OvertimeQuote(stepSeconds, realmFactor,
                 TwohOvertimePricing.quote(rate, TwohConfig.SOUL_COST_MULTIPLIER.get(), realmFactor, carry));
     }
 
@@ -260,7 +260,7 @@ public final class TwohTimeStop {
                 && TheWorldOverHeavenAddon.isTwoh(owner);
     }
 
-    /** Stops an already paid extension before reverting the player's Stand. */
+    /** Ends the owner's already paid extension. */
     public static void endOvertime(ServerPlayer owner) {
         ServerLevel level = owner.serverLevel();
         var drains = level.getExistingData(OVERTIME).orElseGet(Map::of);
@@ -352,10 +352,10 @@ public final class TwohTimeStop {
     }
 
     private static void publish(ServerPlayer owner, PaidOvertime overtime, boolean active, int ticksLeft) {
-        int remaining = active ? (int) Math.ceilDiv(overtime.ticksToDoubling(ticksLeft),
+        int remaining = active ? (int) Math.ceilDiv(overtime.ticksToNextStep(ticksLeft),
                 TimeStopOvertimePolicy.EXTENSION_TICKS) : 0;
         TwohPayloads.sendOvertime(owner, new TwohOvertimePayload(TwohOvertimePayload.Kind.TIME_STOP, active,
-                overtime.seconds, active ? overtime.cost : 0, overtime.doublingSeconds, remaining,
+                overtime.seconds, active ? overtime.cost : 0, overtime.stepSeconds, remaining,
                 active && overtime.realmPrice, TwohSoulEnergy.get(owner), 0));
     }
 
@@ -363,7 +363,7 @@ public final class TwohTimeStop {
         private static final Drain IDLE = new Drain(0, -1);
     }
 
-    private record OvertimeQuote(int doublingSeconds, double realmFactor, TwohOvertimePricing.Payment payment) {}
+    private record OvertimeQuote(int stepSeconds, double realmFactor, TwohOvertimePricing.Payment payment) {}
 
     /**
      * What the core asks of an overtime policy from 6820779d on, as a type of this module: the core this builds against has
@@ -377,26 +377,26 @@ public final class TwohTimeStop {
         private final int id;
         private final long cost;
         private final int seconds;
-        private final int doublingSeconds;
+        private final int stepSeconds;
         private final boolean realmPrice;
         private final BigDecimal carry;
         private boolean suspended;
 
-        private PaidOvertime(int id, long cost, int seconds, int doublingSeconds, boolean realmPrice, BigDecimal carry) {
+        private PaidOvertime(int id, long cost, int seconds, int stepSeconds, boolean realmPrice, BigDecimal carry) {
             this.id = id;
             this.cost = cost;
             this.seconds = seconds;
-            this.doublingSeconds = doublingSeconds;
+            this.stepSeconds = stepSeconds;
             this.realmPrice = realmPrice;
             this.carry = carry;
         }
 
         private Drain drain(int ticksLeft) {
-            return cost > 0 ? new Drain(cost, (int) Math.min(Integer.MAX_VALUE, ticksToDoubling(ticksLeft))) : Drain.IDLE;
+            return cost > 0 ? new Drain(cost, (int) Math.min(Integer.MAX_VALUE, ticksToNextStep(ticksLeft))) : Drain.IDLE;
         }
 
-        private long ticksToDoubling(int ticksLeft) {
-            long fullSeconds = doublingSeconds - 1L - (seconds - 1) % doublingSeconds;
+        private long ticksToNextStep(int ticksLeft) {
+            long fullSeconds = stepSeconds - 1L - (seconds - 1) % stepSeconds;
             return fullSeconds * TimeStopOvertimePolicy.EXTENSION_TICKS + ticksLeft;
         }
     }

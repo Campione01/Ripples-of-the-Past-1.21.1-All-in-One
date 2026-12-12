@@ -114,8 +114,8 @@ public final class WorldEffectOverwriteGameTests {
             var lock = new Lock(holder.serverLevel().dimension(), row.key());
             var alter = WorldEffectOverwrites.quote(holder, lock, ALTER, 80);
             var cancel = WorldEffectOverwrites.quote(holder, lock, CANCEL, 0);
-            helper.assertTrue(alter.equals(new Quote(Code.OK, 600)) && cancel.equals(new Quote(Code.OK, 1200)),
-                    "O58: time effect flat prices are 600 to alter and 1200 to cancel");
+            helper.assertTrue(alter.equals(new Quote(Code.OK, 100)) && cancel.equals(new Quote(Code.OK, 200)),
+                    "O58: time effect flat prices are 100 to alter and 200 to cancel");
             helper.assertTrue(WorldEffectOverwrites.chargeTicks(false, 80) == 40
                             && WorldEffectOverwrites.chargeTicks(true, 18) == 40
                             && WorldEffectOverwrites.chargeTicks(true, 80) == 80,
@@ -126,17 +126,17 @@ public final class WorldEffectOverwriteGameTests {
                             "Fixture ordinary stop did not survive until release");
                     helper.assertTrue(WorldEffectOverwrites.apply(holder, lock, ALTER, 80, ALTER_ID, alter.cost())
                                     == ResultCode.SUCCESS && state.getInstance(owner.getId()).orElseThrow().ticksLeft() == 80
-                                    && TwohSoulEnergy.get(holder) == STARTING_SOULS - 600,
-                            "O58: altering the live stop must set native remaining ticks and charge 600 once");
+                                    && TwohSoulEnergy.get(holder) == STARTING_SOULS - 100,
+                            "O58: altering the live stop must set native remaining ticks and charge 100 once");
                     ownerPower.setStamina(100);
                     helper.assertTrue(WorldEffectOverwrites.apply(holder, lock, CANCEL, 0, CANCEL_ID, cancel.cost())
                                     == ResultCode.SUCCESS && state.getInstance(owner.getId()).isEmpty()
                                     && removal.get() == TimeStopLifecycleEvent.RemovalReason.INTERRUPTED
                                     && ownerPower.getAbilityCooldown(TimeStopLearning.TIME_STOP) > 0
-                                    && ownerPower.getStamina() == 100 && TwohSoulEnergy.get(holder) == STARTING_SOULS - 1800,
-                            "O58: cancellation must interrupt the same stop, keep cooldown, grant no refund and cost 1200");
+                                    && ownerPower.getStamina() == 100 && TwohSoulEnergy.get(holder) == STARTING_SOULS - 300,
+                            "O58: cancellation must interrupt the same stop, keep cooldown, grant no refund and cost 200");
                     helper.assertTrue(WorldEffectOverwrites.apply(holder, lock, CANCEL, 0, CANCEL_ID, cancel.cost())
-                                    == ResultCode.TARGET_LOST && TwohSoulEnergy.get(holder) == STARTING_SOULS - 1800,
+                                    == ResultCode.TARGET_LOST && TwohSoulEnergy.get(holder) == STARTING_SOULS - 300,
                             "O58: an ended stop cannot be charged again");
                 } finally {
                     cleanup.run();
@@ -184,16 +184,16 @@ public final class WorldEffectOverwriteGameTests {
                             == Code.TARGET_LOST, "O58: a forged binding to the holder's own effect must fail");
             var alter = WorldEffectOverwrites.quote(holder, lock, ALTER, -1.25);
             var cancel = WorldEffectOverwrites.quote(holder, lock, CANCEL, 0);
-            helper.assertTrue(alter.equals(new Quote(Code.OK, 300)) && cancel.equals(new Quote(Code.OK, 600)),
-                    "O58: non-time effect flat prices are 300 to alter and 600 to cancel");
+            helper.assertTrue(alter.equals(new Quote(Code.OK, 50)) && cancel.equals(new Quote(Code.OK, 100)),
+                    "O58: non-time effect flat prices are 50 to alter and 100 to cancel");
             helper.assertTrue(WorldEffectOverwrites.apply(holder, lock, ALTER, -1.25, ALTER_ID, alter.cost())
                             == ResultCode.SUCCESS && magnitude.get() == -1.25
-                            && TwohSoulEnergy.get(holder) == STARTING_SOULS - 300,
+                            && TwohSoulEnergy.get(holder) == STARTING_SOULS - 50,
                     "O58: the live provider's signed fractional range must be honored at the flat price");
             helper.assertTrue(WorldEffectOverwrites.apply(holder, lock, CANCEL, 0, CANCEL_ID, cancel.cost())
                             == ResultCode.SUCCESS && !active.get()
-                            && TwohSoulEnergy.get(holder) == STARTING_SOULS - 900,
-                    "O58: non-time cancellation must remove the occurrence and charge exactly 600");
+                            && TwohSoulEnergy.get(holder) == STARTING_SOULS - 150,
+                    "O58: non-time cancellation must remove the occurrence and charge exactly 100");
         }
         helper.succeed();
     }
@@ -211,7 +211,7 @@ public final class WorldEffectOverwriteGameTests {
                 null, (by, value) -> { calls.incrementAndGet(); return true; })))) {
             var lock = fixture.lock("bounds");
             var quoted = WorldEffectOverwrites.quote(holder, lock, ALTER, 8);
-            helper.assertTrue(quoted.equals(new Quote(Code.OK, 600)), "Fixture: the initial inclusive bound is 8");
+            helper.assertTrue(quoted.equals(new Quote(Code.OK, 100)), "Fixture: the initial inclusive bound is 8");
             maximum.set(4);
             helper.assertTrue(WorldEffectOverwrites.quote(holder, lock, ALTER, 8).equals(new Quote(Code.NO_PERMISSION, 0)),
                     "MO163: an out-of-bounds alteration must be refused by TWOH before reaching the C8 provider");
@@ -236,7 +236,7 @@ public final class WorldEffectOverwriteGameTests {
                 null, null, by -> { calls.incrementAndGet(); return false; }, null)))) {
             var first = fixture.lock("first");
             var quoted = WorldEffectOverwrites.quote(holder, first, CANCEL, 0);
-            helper.assertTrue(quoted.equals(new Quote(Code.OK, 600)), "Fixture: selected weather can be cancelled");
+            helper.assertTrue(quoted.equals(new Quote(Code.OK, 100)), "Fixture: selected weather can be cancelled");
             occurrence.set("second");
             helper.assertTrue(WorldEffectOverwrites.apply(holder, first, CANCEL, 0, CANCEL_ID, quoted.cost())
                             == ResultCode.TARGET_LOST && calls.get() == 0
@@ -267,7 +267,7 @@ public final class WorldEffectOverwriteGameTests {
                 null, null, by -> { calls.incrementAndGet(); return true; }, null)))) {
             var first = fixture.lock("first");
             var quoted = WorldEffectOverwrites.quote(holder, first, CANCEL, 0);
-            helper.assertTrue(quoted.equals(new Quote(Code.OK, 600)), "Fixture: ordinary effect quoted 600");
+            helper.assertTrue(quoted.equals(new Quote(Code.OK, 100)), "Fixture: ordinary effect quoted 100");
             helper.assertTrue(WorldEffectOverwrites.apply(holder, first, CANCEL, 0, ALTER_ID, quoted.cost())
                             == ResultCode.REFUSED && calls.get() == 0
                             && TwohSoulEnergy.get(holder) == STARTING_SOULS,
@@ -314,7 +314,7 @@ public final class WorldEffectOverwriteGameTests {
             var lock = fixture.lock("range");
             var ownerless = fixture.lock("ambient");
             var quoted = WorldEffectOverwrites.quote(holder, lock, CANCEL, 0);
-            helper.assertTrue(quoted.equals(new Quote(Code.OK, 600)), "A53: the base radius includes exactly 32 blocks");
+            helper.assertTrue(quoted.equals(new Quote(Code.OK, 100)), "A53: the base radius includes exactly 32 blocks");
             foreign.setPos(holder.position().add(32, 1, 0));
             var far = WorldEffectOverwrites.quote(holder, lock, CANCEL, 0);
             if (TwohCorpseLimits.restrictionsEnabled()) {
@@ -341,7 +341,7 @@ public final class WorldEffectOverwriteGameTests {
                                 == Code.CORPSE_ALL_NINE_REQUIRED, "A53: the left eye alone cannot alter a world effect");
                 grantComplete(helper, holder, 60);
                 var alter = WorldEffectOverwrites.quote(holder, lock, ALTER, 2);
-                helper.assertTrue(alter.equals(new Quote(Code.OK, 300)), "A53: all ten parts unlock dimension-wide alteration");
+                helper.assertTrue(alter.equals(new Quote(Code.OK, 50)), "A53: all ten parts unlock dimension-wide alteration");
                 holder.getInventory().clearContent();
                 scan(holder, 80);
                 helper.assertTrue(WorldEffectOverwrites.apply(holder, lock, ALTER, 2, ALTER_ID, alter.cost())
@@ -349,7 +349,7 @@ public final class WorldEffectOverwriteGameTests {
                         "A53: loss of the complete corpse before release must block alteration with zero fee");
             } else {
                 helper.assertTrue(far.equals(quoted) && WorldEffectOverwrites.quote(holder, ownerless, CANCEL, 0).equals(quoted)
-                                && WorldEffectOverwrites.quote(holder, lock, ALTER, 2).equals(new Quote(Code.OK, 300)),
+                                && WorldEffectOverwrites.quote(holder, lock, ALTER, 2).equals(new Quote(Code.OK, 50)),
                         "A53: missing D4C or disabled restrictions enables both full overwrite tiers");
             }
             var otherDimension = lock.dimension().equals(Level.NETHER) ? Level.END : Level.NETHER;
@@ -370,7 +370,7 @@ public final class WorldEffectOverwriteGameTests {
                 null, null, by -> { calls.incrementAndGet(); return true; }, null)))) {
             var lock = fixture.lock("switch");
             var quoted = WorldEffectOverwrites.quote(holder, lock, CANCEL, 0);
-            helper.assertTrue(quoted.equals(new Quote(Code.OK, 600)), "Fixture: overwrite available with the switch on");
+            helper.assertTrue(quoted.equals(new Quote(Code.OK, 100)), "Fixture: overwrite available with the switch on");
             var previous = WorldEffectOverwrites.configure(() -> false);
             try {
                 helper.assertTrue(WorldEffectOverwrites.list(holder).isEmpty()

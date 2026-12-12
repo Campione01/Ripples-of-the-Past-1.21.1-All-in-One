@@ -5,6 +5,7 @@ import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 
 import javax.annotation.Nullable;
 
@@ -27,18 +28,17 @@ import rotp.core.api.creature.OrderResult;
 import rotp.core.api.creature.OrderView;
 
 /**
- * Scary Monsters' own order panel, until the core's shared roster and order screen (CREATURE-AI P1): the user's
- * dinosaurs within the core's order reach, nearest first, and an order for those he picks. What an order needs comes
- * from the panel (a stance) or from where he aims as he opened it (a target, a point, a hiding place).
+ * Scary Monsters' own order panel: the user's nearby dinosaurs, nearest first, and an order for those he picks.
+ * What an order needs comes from the panel (a stance) or from where he aims as he opened it (a target, a point,
+ * a hiding place).
  */
 public final class DinosaurCommand {
-    public static final int MAX_ROWS = 32;
     /** The refusal of an order that needs a target or a place when the user aims at none. */
     public static final String NO_AIM = "scary_monsters.orders.no_aim";
 
     /** One dinosaur in the panel. */
-    public record Row(int entityId, ResourceLocation kind, String size, float health, float maxHealth, boolean hidden,
-            List<Active> orders) {}
+    public record Row(int entityId, UUID uuid, ResourceLocation kind, String size, float health, float maxHealth,
+            boolean hidden, List<Active> orders) {}
 
     /** One of its live orders; {@code mode} is the stance's, empty for any other order; an unlimited one has no countdown. */
     public record Active(ResourceLocation id, int ticksLeft, String mode, boolean unlimited) {}
@@ -49,15 +49,16 @@ public final class DinosaurCommand {
         List<ScaryDinosaurEntity> own = new ArrayList<>(player.serverLevel().getEntitiesOfClass(ScaryDinosaurEntity.class,
                 player.getBoundingBox().inflate(CreatureOrders.MAX_PARAM_DISTANCE),
                 dinosaur -> dinosaur.isAlive() && DinosaurOrders.mayOrder(player, dinosaur)));
-        own.sort(Comparator.comparingDouble(player::distanceToSqr));
-        List<Row> rows = new ArrayList<>();
-        for (ScaryDinosaurEntity dinosaur : own.subList(0, Math.min(MAX_ROWS, own.size()))) {
+        own.sort(Comparator.<ScaryDinosaurEntity>comparingDouble(player::distanceToSqr)
+                .thenComparingInt(Entity::getId));
+        List<Row> rows = new ArrayList<>(own.size());
+        for (ScaryDinosaurEntity dinosaur : own) {
             List<Active> orders = new ArrayList<>();
             for (OrderView order : CreatureOrders.active(dinosaur)) {
                 orders.add(new Active(order.id(), order.ticksLeft(),
                         order.param().shape() == OrderParam.Shape.MODE ? order.param().mode() : "", order.isUnlimited()));
             }
-            rows.add(new Row(dinosaur.getId(), dinosaur.getKind().id(), dinosaur.getDinosaurType().id(),
+            rows.add(new Row(dinosaur.getId(), dinosaur.getUUID(), dinosaur.getKind().id(), dinosaur.getDinosaurType().id(),
                     dinosaur.getHealth(), dinosaur.getMaxHealth(), CreatureDisguise.isDisguised(dinosaur),
                     List.copyOf(orders)));
         }
@@ -81,8 +82,11 @@ public final class DinosaurCommand {
         }
         if (dinosaurs.isEmpty()) return OrderResult.refused(CreatureOrders.REFUSED_NO_CREATURE);
         OrderParam param = param(player, type.param(), mode);
-        if (param == null) return OrderResult.refused(NO_AIM);
-        return CreatureOrders.issue(player, dinosaurs, type, param);
+        boolean selfDestruct = orderId.equals(DinosaurOrders.SELF_DESTRUCT.getId());
+        if (param == null) return OrderResult.refused(selfDestruct ? SelfDestructOrder.NO_TARGET : NO_AIM);
+        OrderResult result = CreatureOrders.issue(player, dinosaurs, type, param);
+        return selfDestruct && (OrderResult.REFUSAL_PREFIX + CreatureOrders.REFUSED_NO_TARGET).equals(result.refusalKey())
+                ? OrderResult.refused(SelfDestructOrder.NO_TARGET) : result;
     }
 
     @Nullable

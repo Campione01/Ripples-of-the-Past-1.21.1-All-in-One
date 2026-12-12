@@ -1,5 +1,13 @@
 package rotp.addons.madeinheaven;
 
+import rotp.addons.madeinheaven.flight.FlightChunkSkip;
+import rotp.addons.madeinheaven.network.FlightChunkSkipPayloads;
+import rotp.core.api.control.PlayerFlightTransit;
+import rotp.core.api.control.PlayerOperationDecision;
+import rotp.core.api.control.PlayerOperationPolicies;
+import rotp.core.api.power.AbilityRefusals;
+import rotp.core.powersystem.ability.condition.ConditionCheck;
+
 import static rotp.core.init.power.ModStands.SWITCH_SPECIAL;
 import static rotp.core.init.power.ModStands.USE_SPECIAL;
 
@@ -267,6 +275,14 @@ public final class MadeInHeavenAddon {
         TimeAccelerationRates.register();
         MadeInHeavenWorldEffects.register();
         AccelerationHistory.register();
+        PlayerFlightTransit.register(FlightChunkSkip.INSTANCE);
+        PlayerOperationPolicies.register(id("flight_chunk_skip"), query -> PlayerFlightTransit.holdsBody(query.player())
+                ? PlayerOperationDecision.deny() : PlayerOperationDecision.pass());
+        AbilityRefusals.register(id("flight_chunk_skip"), (ability, power, user) -> {
+            String name = ability.getAbilityId().nameInMoveset();
+            return PlayerFlightTransit.holdsBody(user) && !TIME_SYSTEM_PAUSE_NAME.equals(name)
+                    && !TIME_SYSTEM_CLEAR_NAME.equals(name) ? ConditionCheck.NEGATIVE : null;
+        }, true);
     }
 
     public static ResourceLocation id(String path) {
@@ -314,6 +330,7 @@ public final class MadeInHeavenAddon {
                         CriticalPointPayload.TYPE,
                         CriticalPointPayload.STREAM_CODEC,
                         CriticalPointPayload::handle);
+        FlightChunkSkipPayloads.register(event.registrar("6"));
     }
 
     private static DeferredHolder<SoundEvent, SoundEvent> sound(
@@ -347,7 +364,8 @@ public final class MadeInHeavenAddon {
                 || !RotpAddonApi.supportsFeature(
                         RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)
                 || !RotpAddonApi.supportsFeature(
-                        RotpAddonApi.FEATURE_FATE_LEDGER_V1)) {
+                        RotpAddonApi.FEATURE_FATE_LEDGER_V1)
+                || !RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_PLAYER_FLIGHT_TRANSIT_V1)) {
             throw new IllegalStateException(
                     "RotP Made in Heaven requires ROTP addon ABI 1 "
                             + "with namespaced ability resources, "
@@ -355,7 +373,7 @@ public final class MadeInHeavenAddon {
                             + "transitions, time-stop lifecycle "
                             + "events, living swing-duration "
                             + "modifiers, world history, the fate ledger and Stand "
-                            + "nullification.");
+                            + "nullification, and anchored player flight transit.");
         }
     }
 

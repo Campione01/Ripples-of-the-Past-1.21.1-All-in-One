@@ -32,16 +32,19 @@ public final class MihClientConfig {
                 .translation("rotp_maid_in_heaven.configuration.segmentLines")
                 .defineEnum("segmentLines", SegmentLines.ALL);
         READING_MS_PER_UNIT = builder
-                .comment("Reading pace: milliseconds per character unit (a CJK character is 1, others 0.5).")
+                .comment("Untimed lines: milliseconds per character unit (a CJK character is 1, others 0.5).")
                 .translation("rotp_maid_in_heaven.configuration.readingMsPerUnit")
                 .defineInRange("readingMsPerUnit", 220, 50, 1000);
         MIN_LINE_MS = builder
+                .comment("Untimed lines: the least time a line stays, in milliseconds.")
                 .translation("rotp_maid_in_heaven.configuration.minLineMs")
                 .defineInRange("minLineMs", 1200, 100, 20000);
         MAX_LINE_MS = builder
+                .comment("Untimed lines: the most time a line stays, in milliseconds.")
                 .translation("rotp_maid_in_heaven.configuration.maxLineMs")
                 .defineInRange("maxLineMs", 8000, 500, 60000);
         PAUSE_MS = builder
+                .comment("The wait at a pause mark of a script before the next line, in milliseconds.")
                 .translation("rotp_maid_in_heaven.configuration.pauseMs")
                 .defineInRange("pauseMs", 1000, 0, 20000);
         builder.pop();

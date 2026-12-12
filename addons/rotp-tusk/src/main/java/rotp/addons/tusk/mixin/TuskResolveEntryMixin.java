@@ -22,10 +22,10 @@ abstract class TuskResolveEntryMixin {
             Operation<Void> original) {
         TuskEvolution evolution = entity instanceof ServerPlayer player && TuskAddon.isTuskUser(player)
                 ? TuskAddon.state(player).evolution() : null;
-        boolean qualified = evolution != null && evolution.onResolveEntering();
+        int qualifiedAct = evolution != null ? evolution.onResolveEntering() : -1;
         original.call(entity, effect, source);
-        if (qualified) {
-            evolution.onResolveEntered();
+        if (qualifiedAct >= 0) {
+            evolution.onResolveEntered(qualifiedAct);
         }
     }
 }

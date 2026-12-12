@@ -451,7 +451,7 @@ public final class D4CGameTests {
         CustomData.update(
                 DataComponents.CUSTOM_DATA,
                 corpse,
-                tag -> tag.putBoolean("xray_enabled", true));
+                tag -> tag.putBoolean(D4CSaintCorpseXrayService.XRAY_ENABLED, true));
         player.getInventory().setItem(0, corpse);
         helper.assertTrue(
                 D4CPhase2BService.hasCorpseItem(

@@ -39,8 +39,8 @@ public final class WorldEffectOverwrites {
     }
 
     public enum Action {
-        CANCEL("world_effect_cancel", 1200, 600),
-        ALTER("world_effect_alter", 600, 300);
+        CANCEL("world_effect_cancel", 200, 100),
+        ALTER("world_effect_alter", 100, 50);
 
         private final ResourceLocation operationId;
         private final long timeCost;

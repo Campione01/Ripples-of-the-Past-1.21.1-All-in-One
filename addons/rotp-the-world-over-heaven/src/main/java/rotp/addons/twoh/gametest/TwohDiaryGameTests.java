@@ -3,7 +3,9 @@ package rotp.addons.twoh.gametest;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import com.google.gson.JsonParser;
@@ -29,6 +31,7 @@ import rotp.addons.twoh.item.DioDiaryItem.DiaryOwner;
 import rotp.addons.twoh.item.DioDiaryItem.DiaryStar;
 import rotp.addons.twoh.net.AscensionFxPayload;
 import rotp.core.JojoModConfig;
+import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.sinner.SinnerQuotas;
 import rotp.core.api.sinner.SinnerSoulLedger;
 import rotp.core.api.sinner.SinnerVessels;
@@ -40,8 +43,10 @@ import rotp.core.api.stand.StandUniquenessApi.Identity;
 import rotp.core.api.stand.StandUniquenessApi.MultiplayerMode;
 import rotp.core.init.power.ModStands;
 import rotp.core.init.ModEntityTypes;
+import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.network.s2c.PlayVoiceLinePacket;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.standpower.StandDamageContext;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.ServerDuplicateCounter.StandHolders;
@@ -79,7 +84,9 @@ import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.SlotAccess;
+import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.animal.Wolf;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Arrow;
 import net.minecraft.world.inventory.ClickAction;
 import net.minecraft.world.inventory.Slot;
@@ -90,6 +97,7 @@ import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.loot.BuiltInLootTables;
 import net.minecraft.world.level.storage.loot.LootParams;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
@@ -101,11 +109,11 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.conditions.ICondition;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.connection.ConnectionType;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
-import net.neoforged.neoforge.network.connection.ConnectionType;
 
 @GameTestHolder(TheWorldOverHeavenAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -113,6 +121,9 @@ public final class TwohDiaryGameTests {
     private static final InteractionHand DIARY_HAND = InteractionHand.OFF_HAND;
     private static final TagKey<Item> DIARY_PAGES = TagKey.create(Registries.ITEM, TheWorldOverHeavenAddon.id("diary_pages"));
     private static final int FALLBACK_SLOT = 6;
+    private static final ResourceLocation PHRASE_10 = ResourceLocation.parse("jojo_ripples:jojo/stand_kill_stand");
+    private static final ResourceLocation PHRASE_14 = ResourceLocation.parse("jojo_ripples:jojo/soul");
+    private static final ResourceLocation STAND_MAX = ResourceLocation.parse("jojo_ripples:jojo/stand_max");
     private static boolean testVesselRegistered;
 
     private TwohDiaryGameTests() {}
@@ -217,7 +228,9 @@ public final class TwohDiaryGameTests {
     }
 
     @GameTest(template = "empty")
-    public static void b10DiaryHoldRequiresAllConditionsAnd396Ticks(GameTestHelper helper) {
+    public static void b10DiaryHoldRequiresAllConditionsAnd100Ticks(GameTestHelper helper) {
+        // the run keeps its server config file between runs, so the live value alone cannot show a shipped default
+        helper.assertValueEqual(TwohConfig.ASCENSION_HOLD_TICKS.getDefault(), 100, "Default ascension hold ticks");
         try (var player = new TestPlayer(helper, "TwohDiaryAscend"); var uniqueness = new AscensionUniquenessFixture(helper);
                 var conditions = new AscensionConditions(helper.getLevel())) {
             conditions.disablePlaceAndMoon();
@@ -277,12 +290,12 @@ public final class TwohDiaryGameTests {
             long previousSouls = TwohSoulEnergy.set(player, 10);
 
             item.use(helper.getLevel(), player, DIARY_HAND);
-            player.tickHeldItem(395);
+            player.tickHeldItem(99);
             helper.assertTrue(player.isUsingItem() && power.getPowerType() == world && !diary.isEmpty(),
-                    "A56_TICKS: the ritual completed before its 396th use tick");
+                    "A56_TICKS: the ritual completed before its 100th use tick");
             player.tickHeldItem(1);
             helper.assertTrue(TheWorldOverHeavenAddon.isTwoh(player) && power.isSummoned(),
-                    "A56_TICKS: the 396th use tick did not switch and summon TWOH");
+                    "A56_TICKS: the 100th use tick did not switch and summon TWOH");
             var evolved = uniqueness.registry.holding(player.getUUID());
             helper.assertTrue(evolved != null && TheWorldOverHeavenAddon.STAND_ID.equals(evolved.equipped()),
                     "The owner's evolution did not update the core registry");
@@ -461,6 +474,47 @@ public final class TwohDiaryGameTests {
     }
 
     @GameTest(template = "empty")
+    public static void heavenSiteGetsOneWaterAndAirFoothold(GameTestHelper helper) {
+        var level = helper.getLevel();
+        BlockPos center = helper.absolutePos(BlockPos.ZERO).atY(level.getSeaLevel());
+        BlockPos from = center.offset(-4, 0, -4);
+        BlockPos to = center.offset(4, 0, 4);
+        BlockPos kept = center.offset(2, 0, 1);
+        BlockPos outside = center.offset(5, 0, 0);
+        Map<BlockPos, BlockState> original = new LinkedHashMap<>();
+        try (var player = new TestPlayer(helper); var conditions = new AscensionConditions(level)) {
+            conditions.configure(center);
+            for (BlockPos pos : BlockPos.betweenClosed(from, to)) {
+                original.put(pos.immutable(), level.getBlockState(pos));
+                level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
+            }
+            original.put(outside, level.getBlockState(outside));
+            level.setBlockAndUpdate(outside, Blocks.AIR.defaultBlockState());
+            level.setBlockAndUpdate(center, Blocks.WATER.defaultBlockState());
+            level.setBlockAndUpdate(kept, Blocks.OBSIDIAN.defaultBlockState());
+
+            player.setPos(Vec3.atCenterOf(center).add(129, 0, 0));
+            NeoForge.EVENT_BUS.post(new PlayerTickEvent.Post(player));
+            helper.assertTrue(level.getBlockState(center).is(Blocks.WATER), "The foothold appeared before the first approach");
+
+            player.setPos(Vec3.atCenterOf(center).add(128, 0, 0));
+            NeoForge.EVENT_BUS.post(new PlayerTickEvent.Post(player));
+            for (BlockPos pos : BlockPos.betweenClosed(from, to)) {
+                helper.assertTrue(level.getBlockState(pos).is(pos.equals(kept) ? Blocks.OBSIDIAN : Blocks.STONE_BRICKS),
+                        "The foothold did not preserve the block or fill its 9-by-9 footprint at " + pos);
+            }
+            helper.assertTrue(level.getBlockState(outside).isAir(), "The foothold extended past 9-by-9");
+
+            level.setBlockAndUpdate(center, Blocks.AIR.defaultBlockState());
+            NeoForge.EVENT_BUS.post(new PlayerTickEvent.Post(player));
+            helper.assertTrue(level.getBlockState(center).isAir(), "A removed foothold block was built a second time");
+        } finally {
+            original.forEach(level::setBlockAndUpdate);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
     public static void a56FriendMustBeAliveOwnedAndWithin32Blocks(GameTestHelper helper) {
         var level = helper.getLevel();
         try (var player = new TestPlayer(helper); var conditions = new AscensionConditions(level)) {
@@ -489,12 +543,39 @@ public final class TwohDiaryGameTests {
             follower.setPos(at.add(0, 0, 2));
             level.addFreshEntity(follower);
             try {
-                helper.assertTrue(TwohAscensionRequirements.friend(player).orElse(null) == follower
+                helper.assertTrue(CreatureBonds.isBondedTo(follower, player.getUUID())
+                                && TwohAscensionRequirements.friend(player).orElse(null) == follower
                                 && HeavenPlace.firstMissing(player, diary) == Missing.NONE,
                         "A56_FRIEND_FOLLOWER: the core-owned follower was missed");
+                PowerClass.STAND.attachGet(follower).setStand(ModStands.STAR_PLATINUM.get());
+                helper.assertTrue(StandPower.get(follower).hasPower()
+                                && TwohAscensionRequirements.friend(player).orElse(null) == follower
+                                && HeavenPlace.firstMissing(player, diary) == Missing.NONE,
+                        "A56_FRIEND_FOLLOWER_STAND: a bonded follower with a Stand was missed");
             } finally {
                 follower.discard();
             }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void tamedMaidCanBeTheDiaryFriend(GameTestHelper helper) {
+        if (!ModList.get().isLoaded("touhou_little_maid")) {
+            helper.succeed();
+            return;
+        }
+        var level = helper.getLevel();
+        var maidType = BuiltInRegistries.ENTITY_TYPE.getOptional(ResourceLocation.parse("touhou_little_maid:maid")).orElseThrow();
+        var maid = (TamableAnimal) maidType.create(level);
+        try (var player = new TestPlayer(helper)) {
+            maid.tame(player);
+            maid.setPos(player.position().add(0, 0, 2));
+            level.addFreshEntity(maid);
+            helper.assertTrue(TwohAscensionRequirements.friend(player).orElse(null) == maid,
+                    "The player's tamed maid could not qualify as the trusted friend");
+        } finally {
+            maid.discard();
         }
         helper.succeed();
     }
@@ -525,7 +606,7 @@ public final class TwohDiaryGameTests {
 
             var replacement = settings.advancements().getLast();
             var restore = TwohAscensionRequirements.installSettings(() ->
-                    new TwohAscensionRequirements.Settings(32, 396, List.of(replacement)));
+                    new TwohAscensionRequirements.Settings(32, 100, List.of(replacement)));
             try {
                 var original = settings.advancements().getFirst();
                 setAdvancement(player, original, false);
@@ -565,7 +646,7 @@ public final class TwohDiaryGameTests {
             helper.assertTrue(!power.isSummoned(), "A56_SUMMON_LOCK: a summon command bypassed the rite");
             var refusal = AbilityRefusals.refusal(power.getAbility("time_stop"), power);
             helper.assertTrue(refusal != null && !refusal.isPositive(), "A56_ABILITY_LOCK: an action bypassed the rite");
-            player.tickHeldItem(100);
+            player.tickHeldItem(99);
             player.releaseUsingItem();
             helper.assertTrue(power.isSummoned() && power.getStandInstance().orElseThrow() == original
                             && !TwohAscensionRite.isReciting(player), "A56_RESTORE: release did not restore the original Stand");
@@ -621,13 +702,13 @@ public final class TwohDiaryGameTests {
             var power = player.grantStand(ModStands.THE_WORLD.get());
             ItemStack diary = prepareAscension(helper, player, power);
             startAscensionHold(helper, player, diary);
-            player.tickHeldItem(100);
+            player.tickHeldItem(25);
             float health = player.getHealth();
             var attacker = EntityType.ZOMBIE.create(level);
             try {
                 helper.assertTrue(player.hurt(level.damageSources().mobAttack(attacker), 2.0F) && player.getHealth() < health,
                         "A56_HURT_PREMISE: the normal damage path did not hurt the player");
-                player.tickHeldItem(295);
+                player.tickHeldItem(74);
                 helper.assertTrue(player.isUsingItem() && !power.isSummoned(),
                         "A56_HURT: taking damage interrupted the ritual or returned The World");
                 player.tickHeldItem(1);
@@ -637,6 +718,90 @@ public final class TwohDiaryGameTests {
             }
         }
         helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void fullResolveVampireCompletesSoulPasswordWithoutTheSoulAdvancement(GameTestHelper helper) {
+        try (var player = new TestPlayer(helper); var conditions = new AscensionConditions(helper.getLevel())) {
+            conditions.disablePlaceAndMoon();
+            ItemStack diary = prepareAscension(helper, player, player.grantStand(ModStands.THE_WORLD.get()));
+            setAdvancement(player, PHRASE_14, false);
+            setAdvancement(player, STAND_MAX, false);
+            var race = PowerClass.PLAYER_POWER.attachGet(player);
+            race.setPowerType(ModPlayerPowers.VAMPIRISM.get());
+            assertPassword(helper, player, diary, PHRASE_14, false, Missing.PASSWORDS);
+
+            race.setPowerType(null);
+            setAdvancement(player, STAND_MAX, true);
+            boolean hardcore = player.serverLevel().getLevelData().isHardcore();
+            assertPassword(helper, player, diary, PHRASE_14, hardcore, hardcore ? Missing.NONE : Missing.PASSWORDS);
+
+            race.setPowerType(ModPlayerPowers.VAMPIRISM.get());
+            assertPassword(helper, player, diary, PHRASE_14, true, Missing.NONE);
+            startAscensionHold(helper, player, diary);
+            player.releaseUsingItem();
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void standVictoryPasswordExcludesFollowersAndCountsPowerUsersAndBosses(GameTestHelper helper) {
+        var level = helper.getLevel();
+        try (var player = new TestPlayer(helper); var bossKiller = new TestPlayer(helper);
+                var conditions = new AscensionConditions(level)) {
+            conditions.disablePlaceAndMoon();
+            var power = player.grantStand(ModStands.THE_WORLD.get());
+            ItemStack diary = prepareAscension(helper, player, power);
+            var legacy = player.server.getAdvancements().get(PHRASE_10);
+            for (String criterion : legacy.value().criteria().keySet()) {
+                player.getAdvancements().revoke(legacy, criterion);
+            }
+            var stand = power.getSummonedStandEntity();
+            var hamon = EntityType.VILLAGER.create(level);
+            var plain = EntityType.ZOMBIE.create(level);
+            try {
+                PowerClass.PLAYER_POWER.attachGet(hamon).setPowerType(ModPlayerPowers.HAMON.get());
+                PowerClass.STAND.attachGet(player.friend).setStand(ModStands.STAR_PLATINUM.get());
+                DamageSource standHit = level.damageSources().mobAttack(stand);
+                CommonHooks.onLivingDeath(player.friend, standHit);
+                helper.assertTrue(player.getAdvancements().getOrStartProgress(legacy).isDone(),
+                        "The core kill advancement did not award the legacy result exercised by this fixture");
+                assertPassword(helper, player, diary, PHRASE_10, false, Missing.PASSWORDS);
+                CommonHooks.onLivingDeath(stand, standHit);
+                CommonHooks.onLivingDeath(plain, standHit);
+                CommonHooks.onLivingDeath(hamon, level.damageSources().playerAttack(player));
+                assertPassword(helper, player, diary, PHRASE_10, false, Missing.PASSWORDS);
+
+                CommonHooks.onLivingDeath(hamon, standHit);
+                assertPassword(helper, player, diary, PHRASE_10, true, Missing.NONE);
+            } finally {
+                hamon.discard();
+                plain.discard();
+            }
+
+            StandPower bossKillerPower = bossKiller.grantStand(ModStands.THE_WORLD.get());
+            ItemStack bossDiary = prepareAscension(helper, bossKiller, bossKillerPower);
+            setAdvancement(bossKiller, PHRASE_10, false);
+            var boss = EntityType.WARDEN.create(level);
+            var arrow = new Arrow(level, bossKiller, new ItemStack(Items.ARROW), null);
+            try {
+                StandDamageContext.claim(arrow, bossKillerPower);
+                CommonHooks.onLivingDeath(boss, level.damageSources().arrow(arrow, bossKiller));
+                assertPassword(helper, bossKiller, bossDiary, PHRASE_10, true, Missing.NONE);
+            } finally {
+                boss.discard();
+                arrow.discard();
+            }
+        }
+        helper.succeed();
+    }
+
+    private static void assertPassword(GameTestHelper helper, TestPlayer player, ItemStack diary, ResourceLocation id,
+            boolean complete, Missing missing) {
+        var row = TwohAscensionRequirements.diaryData(player, diary).phrases().stream()
+                .filter(phrase -> phrase.advancement().equals(id)).findFirst().orElseThrow();
+        helper.assertTrue(row.complete() == complete && HeavenPlace.firstMissing(player, diary) == missing,
+                "The diary and the rite did not agree on " + id + " being " + (complete ? "complete" : "missing"));
     }
 
     private static void setAdvancement(ServerPlayer player, ResourceLocation id, boolean complete) {
@@ -728,30 +893,50 @@ public final class TwohDiaryGameTests {
     }
 
     @GameTest(template = "empty")
-    public static void b11RegressionUsesPlayerStandAndProjectileAttribution(GameTestHelper helper) {
-        helper.assertFalse(TwohConfig.REGRESS_ON_DEATH.getDefault(), "Regression must default to off");
+    public static void twohSurvivesDeathAndIgnoresOldRegressionFlag(GameTestHelper helper) {
         var level = helper.getLevel();
-        var zombie = EntityType.ZOMBIE.create(level);
-        boolean previousConfig = TwohConfig.REGRESS_ON_DEATH.get();
-        try (var killer = new TestPlayer(helper)) {
-            StandPower power = killer.grantStand(ModStands.THE_WORLD.get());
-            helper.assertTrue(power.getPowerType().summon(killer, power), "Could not summon the killer's Stand");
-            var stand = power.getSummonedStandEntity();
-            var arrow = new Arrow(level, killer, new ItemStack(Items.ARROW), null);
-            DamageSource direct = level.damageSources().playerAttack(killer);
-            TwohConfig.REGRESS_ON_DEATH.set(false);
-            checkRegression(helper, direct, false);
-            TwohConfig.REGRESS_ON_DEATH.set(true);
-            checkRegression(helper, direct, true);
-            checkRegression(helper, level.damageSources().mobAttack(stand), true);
-            checkRegression(helper, level.damageSources().arrow(arrow, killer), true);
-            arrow.setOwner(stand);
-            checkRegression(helper, level.damageSources().arrow(arrow, stand), true);
-            checkRegression(helper, level.damageSources().mobAttack(zombie), false);
+        var keepStand = keepPowersSetting("keepStandOnDeath");
+        var dropDisc = keepPowersSetting("dropStandDisc");
+        boolean previousKeep = keepStand.get();
+        boolean previousDrop = dropDisc.get();
+        try (var killer = new TestPlayer(helper); var victim = new TestPlayer(helper);
+                var respawned = new TestPlayer(helper, victim.getGameProfile())) {
+            keepStand.set(false);
+            dropDisc.set(false);
+            helper.assertFalse(JojoModConfig.getCommonConfigInstance(false).keepStandOnDeath.get(),
+                    "The fixture could not make the core take Stands at death");
+            victim.grantStand(ModStands.THE_WORLD.get());
+            helper.assertTrue(TwohAscension.ascend(victim) && TheWorldOverHeavenAddon.isTwoh(victim),
+                    "The operator ascension did not evolve The World");
+            TwohSoulEnergy.set(victim, 99);
+            StandPower power = StandPower.get(victim);
+            helper.assertTrue(power.getPowerType().keepOnDeath(power),
+                    "TWOH must stay through death even where the core takes Stands at death");
+            try (var clone = new TestPlayer(helper)) {
+                power.onPlayerClone(clone, true);
+                helper.assertTrue(TheWorldOverHeavenAddon.isTwoh(clone), "The core's death clone did not carry TWOH");
+            }
+
+            var persisted = victim.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
+            persisted.putBoolean("rotp_twoh:regression", true);
+            victim.getPersistentData().put(Player.PERSISTED_NBT_TAG, persisted);
+            victim.setHealth(0);
+            CommonHooks.onLivingDeath(victim, level.damageSources().playerAttack(killer));
+            respawned.restoreFrom(victim, false);
+            NeoForge.EVENT_BUS.post(new PlayerEvent.PlayerRespawnEvent(respawned, false));
+            helper.assertTrue(TheWorldOverHeavenAddon.isTwoh(respawned) && TwohSoulEnergy.get(respawned) == 99,
+                    "TWOH or the soul balance was lost when the player died with an old regression flag");
+            helper.assertFalse(TwohAscension.ascend(respawned), "An ascended player was able to ascend again");
         } finally {
-            TwohConfig.REGRESS_ON_DEATH.set(previousConfig);
+            keepStand.set(previousKeep);
+            dropDisc.set(previousDrop);
         }
         helper.succeed();
+    }
+
+    /** The core's ConfigValue.set does not reach a value read from the config file; its spec entry does. */
+    private static ModConfigSpec.ConfigValue<Boolean> keepPowersSetting(String name) {
+        return JojoModConfig.COMMON_SPEC.getValues().get(List.of("Keep Powers After Death", name));
     }
 
     @GameTest(template = "empty")
@@ -929,25 +1114,6 @@ public final class TwohDiaryGameTests {
             throw new UncheckedIOException(failure);
         } finally {
             TwohConfig.CRAFTABLE_DIARY.set(configured);
-        }
-    }
-
-    private static void checkRegression(GameTestHelper helper, DamageSource source, boolean expected) {
-        try (var victim = new TestPlayer(helper); var respawned = new TestPlayer(helper, victim.getGameProfile())) {
-            victim.grantStand(TheWorldOverHeavenAddon.TWOH.get());
-            TwohSoulEnergy.set(victim, 99);
-            CommonHooks.onLivingDeath(victim, source);
-            helper.assertTrue(TheWorldOverHeavenAddon.isTwoh(victim), "The Stand regressed before respawn");
-            respawned.restoreFrom(victim, false);
-            NeoForge.EVENT_BUS.post(new PlayerEvent.PlayerRespawnEvent(respawned, false));
-            if (expected) {
-                helper.assertTrue(StandPower.get(respawned).getPowerType() == ModStands.THE_WORLD.get()
-                        && TwohSoulEnergy.get(respawned) == 0 && !respawned.getInventory().contains(
-                                stack -> stack.is(TwohItems.DIO_DIARY.get())), "PvP regression failed after respawn");
-            } else {
-                helper.assertTrue(TheWorldOverHeavenAddon.isTwoh(respawned) && TwohSoulEnergy.get(respawned) == 99,
-                        "Regression ran with the setting off or when killed by a mob");
-            }
         }
     }
 

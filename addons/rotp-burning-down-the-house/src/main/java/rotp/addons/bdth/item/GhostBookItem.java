@@ -35,6 +35,6 @@ public class GhostBookItem extends GhostItem {
     @Override
     @Nullable
     protected Component getUsageHint() {
-        return Component.translatable("tooltip.burningdownthehouse.book_hint").withStyle(ChatFormatting.DARK_GRAY);
+        return Component.translatable("tooltip.burningdownthehouse.book_hint").withStyle(ChatFormatting.GRAY);
     }
 }

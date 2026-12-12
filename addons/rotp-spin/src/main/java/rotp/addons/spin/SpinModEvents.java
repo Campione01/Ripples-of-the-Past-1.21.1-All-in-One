@@ -1,5 +1,6 @@
 package rotp.addons.spin;
 
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.SpawnPlacementTypes;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
@@ -16,6 +17,7 @@ public final class SpinModEvents {
 
     public static void registerAttributes(EntityAttributeCreationEvent event) {
         event.put(SpinAddon.GYRO_TEACHER.get(), GyroTeacherEntity.createAttributes().build());
+        event.put(SpinAddon.ILLUSION.get(), Mob.createMobAttributes().build());
         LifeformKindRules.register(SpinAddon.GYRO_TEACHER.get(), new LifeformKindRule() {
             @Override
             public boolean bornWithAbility() {

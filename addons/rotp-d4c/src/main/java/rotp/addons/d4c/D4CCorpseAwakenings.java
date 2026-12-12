@@ -28,7 +28,6 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -136,9 +135,8 @@ public final class D4CCorpseAwakenings {
 
     // ------------------------------------------------------------------ the eyes
 
-    /** A Stand user's death: the Stand goes into one of his empty eyes, or a nearby carrier's for creatures. */
-    @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void onDeath(LivingDeathEvent event) {
+    /** Seals before death custody moves the left eye into another inventory or into the world. */
+    static void onDeath(LivingDeathEvent event) {
         LivingEntity dead = event.getEntity();
         if (event.isCanceled() || !(dead.level() instanceof ServerLevel level)) {
             return;
@@ -157,7 +155,7 @@ public final class D4CCorpseAwakenings {
     static boolean seal(StandPower power, LivingEntity from, ItemStack eyes) {
         ResourceLocation standId = power.getStandInstance().map(StandInstance::getStandId).orElse(null);
         if (standId == null || !(from.level() instanceof ServerLevel level)
-                || eyes.getCount() != 1 || !D4CSaintCorpse.isEye(eyes.getItem())
+                || eyes.getCount() != 1 || !eyes.is(D4CAddon.SAINT_CORPSE_LEFT_EYE.get())
                 || eyes.has(D4CSaintCorpse.SEALED_STAND.get())) {
             return false;
         }
@@ -193,7 +191,7 @@ public final class D4CCorpseAwakenings {
     }
 
     private static boolean usableEmptyEyes(ServerPlayer player, ItemStack stack) {
-        if (stack.getCount() != 1 || !D4CSaintCorpse.isEye(stack.getItem())
+        if (stack.getCount() != 1 || !stack.is(D4CAddon.SAINT_CORPSE_LEFT_EYE.get())
                 || stack.has(D4CSaintCorpse.SEALED_STAND.get())) {
             return false;
         }
@@ -201,7 +199,7 @@ public final class D4CCorpseAwakenings {
         return registry.canSeal(stack, player.serverLevel()) && registry.mayUseStack(player, stack);
     }
 
-    /** An empty, verified eye, ordered by side and instance token within a carrier. */
+    /** An empty, verified left eye. Any seal on a right eye predates left-only sealing. */
     static ItemStack emptyCarriedEyes(ServerPlayer player) {
         var inventory = player.getInventory();
         Stream<ItemStack> carried = IntStream.range(0, inventory.getContainerSize())
@@ -209,10 +207,11 @@ public final class D4CCorpseAwakenings {
         Stream<ItemStack> worn = CuriosApi.getCuriosInventory(player)
                 .stream().flatMap(handler -> handler.findCurios(stack -> usableEmptyEyes(player, stack)).stream())
                 .map(curio -> curio.stack());
-        return Stream.concat(carried, worn)
-                .min(Comparator.comparing((ItemStack stack) -> D4CSaintCorpse.id(stack.getItem()))
-                        .thenComparing(stack -> stack.get(D4CSaintCorpse.TOKEN.get()),
-                                Comparator.nullsLast(Comparator.naturalOrder())))
+        Stream<ItemStack> nearbyInventory = Stream.of(D4CCorpseSlots.stack(player, D4CAddon.SAINT_CORPSE_LEFT_EYE.get()),
+                player.containerMenu.getCarried()).filter(stack -> usableEmptyEyes(player, stack));
+        return Stream.concat(Stream.concat(carried, worn), nearbyInventory)
+                .min(Comparator.comparing(stack -> stack.get(D4CSaintCorpse.TOKEN.get()),
+                        Comparator.nullsLast(Comparator.naturalOrder())))
                 .orElse(ItemStack.EMPTY);
     }
 

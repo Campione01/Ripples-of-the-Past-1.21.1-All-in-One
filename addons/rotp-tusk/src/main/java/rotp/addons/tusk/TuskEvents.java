@@ -9,6 +9,7 @@ import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import rotp.addons.tusk.ability.Act4Nails;
 import rotp.addons.tusk.compat.TuskGoldenSpin;
 import rotp.addons.tusk.stand.TuskActStats;
 import rotp.addons.tusk.stand.TuskLegacyMigration;
@@ -40,9 +41,16 @@ public final class TuskEvents {
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void expireFrozenGoldenSpin(ServerTickEvent.Post event) {
+    public static void tickServerSpin(ServerTickEvent.Post event) {
         for (ServerPlayer player : event.getServer().getPlayerList().getPlayers()) {
-            if (player.hasData(TuskAddon.TUSK_STATE) && TimeStopState.shouldFreezeOnServer(player)) {
+            if (!player.hasData(TuskAddon.TUSK_STATE)) {
+                continue;
+            }
+            var stand = Act4Nails.stand(player);
+            if (stand != null) {
+                stand.expireNailRide(player);
+            }
+            if (TimeStopState.shouldFreezeOnServer(player)) {
                 TuskGoldenSpin.tick(player);
             }
         }

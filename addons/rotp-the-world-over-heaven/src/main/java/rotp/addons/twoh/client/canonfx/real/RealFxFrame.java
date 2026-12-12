@@ -36,6 +36,14 @@ public final class RealFxFrame {
         this.underPack = underPack;
     }
 
+    /** Logout or a change of level: the frame is static, so the old level must not stay reachable. */
+    void release() {
+        level = null;
+        batch = null;
+        budget = null;
+        camera = Vec3.ZERO;
+    }
+
     public ClientLevel level() {
         return level;
     }

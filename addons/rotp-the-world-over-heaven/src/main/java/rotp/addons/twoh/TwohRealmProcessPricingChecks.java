@@ -32,22 +32,22 @@ final class TwohRealmProcessPricingChecks {
         var initial = TwohSoulEnergy.get(owner);
         try {
             var shield = prepare("negate_attacks", owner, stand, owner, false);
-            assertQuote(helper, shield, 3, "O48 realm inviolability opening quote");
+            assertQuote(helper, shield, 0, "O48 realm inviolability opening quote");
             startInviolability(helper, owner, shield);
-            advanceInviolability(owner, 4);
+            advanceInviolability(owner, 5);
             helper.assertTrue(TwohInviolability.process(owner) != null, "O48 realm inviolability stopped unexpectedly");
-            helper.assertValueEqual(TwohSoulEnergy.get(owner), 96L,
-                    "O48 realm inviolability carries four fractional upkeep payments");
+            helper.assertValueEqual(TwohSoulEnergy.get(owner), 99L,
+                    "O48 realm inviolability carries the opening fraction and five upkeep payments");
             TwohInviolability.clear(owner);
 
             var arrow = arrow(helper, owner, stand);
             try {
                 assertQuote(helper, prepare("proj_redirect", owner, stand, arrow, false), 1,
                         "O48 realm projectile redirect quote");
-                assertQuote(helper, prepare("proj_stasis", owner, stand, arrow, true), 20,
+                assertQuote(helper, prepare("proj_stasis", owner, stand, arrow, true), 3,
                         "O48 permanent projectile stasis quote");
                 freezeInRealm(helper, owner, stand, arrow);
-                helper.assertValueEqual(TwohSoulEnergy.get(owner), 98L, "O48 realm projectile stasis debit");
+                helper.assertValueEqual(TwohSoulEnergy.get(owner), 99L, "O48 realm projectile stasis debit");
                 var arena = TwohRealm.geometry(owner.server, session).orElseThrow();
                 helper.assertTrue(NeoForge.EVENT_BUS.post(new EntityTickEvent.Pre(arrow)).isCanceled(),
                         "O48 projectile stasis did not hold its target inside the realm");
@@ -108,12 +108,12 @@ final class TwohRealmProcessPricingChecks {
 
     private static void freezeInRealm(GameTestHelper helper, TwohMockPlayer owner, StandEntity stand, Arrow arrow) {
         var plan = prepare("proj_stasis", owner, stand, arrow, false);
-        assertQuote(helper, plan, 2, "O48 realm projectile stasis quote");
+        assertQuote(helper, plan, 1, "O48 realm projectile stasis quote");
         TwohSoulEnergy.set(owner, 100);
         helper.assertTrue(TwohSoulEnergy.trySpend(owner, plan.cost()) && TwohProjectileOverwrites.apply(owner, plan),
                 "O48 realm projectile stasis could not commit");
         var state = TwohProjectileStasis.state(arrow);
-        helper.assertTrue(state != null && state.realm().equals(TwohRealm.ownSessionId(owner)) && state.soulsPaid() == 2,
+        helper.assertTrue(state != null && state.realm().equals(TwohRealm.ownSessionId(owner)) && state.soulsPaid() == 1,
                 "O48 projectile stasis did not bind the paid state to the live session");
     }
 

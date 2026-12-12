@@ -1,7 +1,6 @@
 package rotp.addons.d4c;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -9,14 +8,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.WeakHashMap;
 
 import javax.annotation.Nullable;
 
 import rotp.addons.d4c.D4CCorpseRegistry.HolderKind;
 import rotp.addons.d4c.D4CCorpseRegistry.State;
 import rotp.addons.d4c.D4CCorpseRegistry.Verdict;
-import rotp.addons.d4c.entity.D4CCorpseRemainsEntity;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.component.DataComponents;
@@ -35,16 +32,20 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.npc.InventoryCarrier;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.GameRules;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import top.theillusivec4.curios.api.CuriosApi;
 import top.theillusivec4.curios.api.type.inventory.ICurioStacksHandler;
 
@@ -56,7 +57,6 @@ import top.theillusivec4.curios.api.type.inventory.ICurioStacksHandler;
 @EventBusSubscriber(modid = D4CAddon.MOD_ID)
 public final class D4CCorpseEvents {
     static final int SCAN_INTERVAL_TICKS = 20;
-    private static final Set<LivingDeathEvent> LOVE_TRAIN_DEATHS = Collections.newSetFromMap(new WeakHashMap<>());
 
     private D4CCorpseEvents() {}
 
@@ -74,6 +74,7 @@ public final class D4CCorpseEvents {
     }
 
     private static void scan(ServerPlayer player, boolean notifyAbsorbedChanges) {
+        if (player.isAlive()) deliverCorpseReturns(player);
         D4CCorpseRegistry registry = D4CCorpseRegistry.get(player.server);
         applyPendingRemovals(player, registry, notifyAbsorbedChanges);
         boolean enforced = D4CCorpseRegistry.enforced(player.server);
@@ -90,6 +91,20 @@ public final class D4CCorpseEvents {
         Set<UUID> seen = new HashSet<>();
         List<ItemStack> carried = scanInventory(player, registry, enforced, seen);
         List<ItemStack> received = new ArrayList<>(carried);
+        if (enforced) {
+            corpseReturns(player).stream().map(stack -> stack.get(D4CSaintCorpse.TOKEN.get())).forEach(seen::add);
+        }
+        for (Item part : D4CSaintCorpse.parts()) {
+            ItemStack stack = D4CCorpseSlots.stack(player, part);
+            if (stack.isEmpty()) continue;
+            ItemStack kept = look(player, registry, enforced, stack, seen);
+            if (kept != stack) {
+                D4CCorpseSlots.set(player, part, ItemStack.EMPTY);
+                give(player, kept);
+            } else {
+                received.add(stack);
+            }
+        }
         CuriosApi.getCuriosInventory(player).ifPresent(handler -> {
             ICurioStacksHandler curios = handler.getCurios().get(D4CCuriosAdapter.SAINT_CORPSE_SLOT);
             if (curios == null) return;
@@ -168,6 +183,12 @@ public final class D4CCorpseEvents {
         if (registry.activeStack(cursor)) {
             inventory.put(cursor.get(D4CSaintCorpse.TOKEN.get()), () -> cursor.setCount(0));
         }
+        D4CCorpseSlots.contents(player).forEach((id, stack) -> {
+            if (registry.activeStack(stack)) {
+                inventory.put(stack.get(D4CSaintCorpse.TOKEN.get()),
+                        () -> D4CCorpseSlots.set(player, stack.getItem(), ItemStack.EMPTY));
+            }
+        });
         CuriosApi.getCuriosInventory(player).ifPresent(handler -> handler.findCurios(registry::activeStack).forEach(curio -> {
             ItemStack stack = curio.stack();
             equipped.put(stack.get(D4CSaintCorpse.TOKEN.get()), () -> {
@@ -194,6 +215,17 @@ public final class D4CCorpseEvents {
         return received;
     }
 
+    static void refreshHeld(ServerPlayer player) {
+        var registry = D4CCorpseRegistry.get(player.server);
+        boolean enforced = D4CCorpseRegistry.enforced(player.server);
+        List<ItemStack> carried = new ArrayList<>();
+        for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+            ItemStack stack = player.getInventory().getItem(i);
+            if (D4CSaintCorpse.isCorpse(stack) && (!enforced || registry.activeStack(stack))) carried.add(stack);
+        }
+        publishHeld(player, carried);
+    }
+
     private static void publishHeld(ServerPlayer player, List<ItemStack> carried) {
         Set<ResourceLocation> held = new LinkedHashSet<>();
         for (ResourceLocation id : D4CSaintCorpse.absorbed(player)) {
@@ -202,9 +234,16 @@ public final class D4CCorpseEvents {
             }
         }
         carried.forEach(stack -> includeHeld(held, stack));
-        // Use the same active Curios slots as hasPart.
         var registry = D4CCorpseRegistry.get(player.server);
         boolean enforced = D4CCorpseRegistry.enforced(player.server);
+        D4CCorpseSlots.contents(player).values().stream()
+                .filter(stack -> D4CSaintCorpse.isCorpse(stack) && (!enforced || registry.activeStack(stack)))
+                .forEach(stack -> includeHeld(held, stack));
+        ItemStack cursor = player.containerMenu.getCarried();
+        if (D4CSaintCorpse.isPart(cursor.getItem()) && (!enforced || registry.activeStack(cursor))) {
+            includeHeld(held, cursor);
+        }
+        // Use the same active Curios slots as hasPart.
         CuriosApi.getCuriosInventory(player).ifPresent(handler -> handler.findCurios(D4CSaintCorpse::isCorpse)
                 .stream().filter(curio -> !enforced || registry.activeStack(curio.stack()))
                 .forEach(curio -> includeHeld(held, curio.stack())));
@@ -308,6 +347,8 @@ public final class D4CCorpseEvents {
             if (holds.test(player.getInventory().getItem(slot))) return true;
         }
         if (holds.test(player.containerMenu.getCarried()) || holds.test(player.inventoryMenu.getCarried())) return true;
+        if (D4CCorpseSlots.contents(player).values().stream().anyMatch(holds)) return true;
+        if (corpseReturns(player).stream().anyMatch(holds)) return true;
         for (var slot : player.containerMenu.slots) {
             if (slot.container instanceof net.minecraft.world.inventory.CraftingContainer && holds.test(slot.getItem())) {
                 return true;
@@ -323,8 +364,7 @@ public final class D4CCorpseEvents {
     public static void onItemJoin(EntityJoinLevelEvent event) {
         if (!(event.getLevel() instanceof ServerLevel level)
                 || !(event.getEntity() instanceof ItemEntity item)
-                || !D4CSaintCorpse.isCorpse(item.getItem())
-                || !D4CCorpseRegistry.enforced(level.getServer())) {
+                || !D4CSaintCorpse.isCorpse(item.getItem())) {
             return;
         }
         ItemStack stack = item.getItem();
@@ -332,7 +372,31 @@ public final class D4CCorpseEvents {
                 .sight(stack, HolderKind.ITEM_ENTITY, item.getUUID(), level, item.blockPosition());
         if (verdict == Verdict.REPLICA) {
             item.setItem(replicaOf(stack));
+        } else {
+            item.setUnlimitedLifetime();
+            item.setInvulnerable(true);
         }
+    }
+
+    @SubscribeEvent
+    public static void rescueCorpseDrop(EntityTickEvent.Pre event) {
+        if (event.getEntity() instanceof ItemEntity drop && drop.level() instanceof ServerLevel level
+                && drop.isInvulnerable() && D4CSaintCorpse.isCorpse(drop.getItem())
+                && drop.getY() < level.getMinBuildHeight()) {
+            drop.setPos(drop.getX(), level.getMinBuildHeight() + 4.0D, drop.getZ());
+            drop.setDeltaMovement(0.0D, 0.0D, 0.0D);
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onDeathDrops(LivingDropsEvent event) {
+        event.getDrops().stream().filter(drop -> D4CSaintCorpse.isCorpse(drop.getItem()))
+                .forEach(D4CCorpseEvents::scatterDeathDrop);
+    }
+
+    static void scatterDeathDrop(ItemEntity drop) {
+        double angle = drop.level().getRandom().nextDouble() * Math.TAU;
+        drop.setDeltaMovement(Math.cos(angle) * 0.15D, 0.22D, Math.sin(angle) * 0.15D);
     }
 
     // /kill uses KILLED. Pickup, hoppers, chunk unload and dimension travel do not release a part.
@@ -355,13 +419,49 @@ public final class D4CCorpseEvents {
     public static void onLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             if (D4CCorpseRegistry.enforced(player.server)) scan(player, false);
+            else if (player.isAlive()) deliverCorpseReturns(player);
             D4CSaintCorpse.syncAbsorbedParts(player);
         }
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onRespawn(PlayerEvent.PlayerRespawnEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) D4CSaintCorpse.syncAbsorbedParts(player);
+        if (event.getEntity() instanceof ServerPlayer player) {
+            deliverCorpseReturns(player);
+            D4CSaintCorpse.syncAbsorbedParts(player);
+        }
+    }
+
+    static void keepUntilInventorySpace(ServerPlayer player, ItemStack stack) {
+        List<ItemStack> outgoing = new ArrayList<>(corpseReturns(player));
+        outgoing.add(stack);
+        player.setData(D4CSaintCorpse.CORPSE_RETURNS, List.copyOf(outgoing));
+    }
+
+    private static List<ItemStack> corpseReturns(ServerPlayer player) {
+        var stacks = player.getExistingDataOrNull(D4CSaintCorpse.CORPSE_RETURNS);
+        return stacks == null ? List.of() : stacks;
+    }
+
+    private static void deliverCorpseReturns(ServerPlayer player) {
+        moveCorpseReturns(player, corpseReturns(player), stack -> {
+            int slot = player.getInventory().getFreeSlot();
+            if (slot < 0) return false;
+            player.getInventory().setItem(slot, stack);
+            return true;
+        });
+    }
+
+    private static void moveCorpseReturns(ServerPlayer player, List<ItemStack> eligible,
+            java.util.function.Predicate<ItemStack> move) {
+        if (eligible.isEmpty()) return;
+        var original = corpseReturns(player);
+        var remaining = original.stream().filter(stack -> !eligible.contains(stack) || !move.test(stack)).toList();
+        if (remaining.isEmpty()) {
+            player.removeData(D4CSaintCorpse.CORPSE_RETURNS);
+        } else if (remaining.size() < original.size()) {
+            player.setData(D4CSaintCorpse.CORPSE_RETURNS, remaining);
+        }
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -382,39 +482,45 @@ public final class D4CCorpseEvents {
         D4CCorpseGuidance.clear();
     }
 
-    // Remember the protection before death listeners end Love Train and return its corpse.
-    @SubscribeEvent
-    public static void rememberLoveTrainDeath(LivingDeathEvent event) {
-        LivingEntity dying = event.getEntity();
-        if (dying.level() instanceof ServerLevel && !event.isCanceled()
-                && (dying.hasEffect(D4CAddon.LOVE_TRAIN) || D4CLoveTrainManga.isCarrying(dying)
-                    || dying instanceof ServerPlayer player && D4CPhase2BService.ownsLoveTrainCorpse(player))) {
-            LOVE_TRAIN_DEATHS.add(event);
-        }
-    }
-
-    // LOWEST: claims are resolved only after higher-priority death listeners have run.
+    // Resolve corpse custody after higher-priority death listeners.
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onDeath(LivingDeathEvent event) {
         LivingEntity dying = event.getEntity();
-        boolean protectedByLoveTrain = LOVE_TRAIN_DEATHS.remove(event);
         if (!(dying.level() instanceof ServerLevel level) || event.isCanceled()) {
             return;
         }
-        ServerPlayer claimant = protectedByLoveTrain ? null : claimant(dying, level);
+        Set<ResourceLocation> originalBody = D4CSaintCorpse.absorbed(dying);
+        List<ItemStack> originalReturns = dying instanceof ServerPlayer player ? corpseReturns(player) : List.of();
+        boolean protectedByLoveTrain = dying.hasEffect(D4CAddon.LOVE_TRAIN) || D4CLoveTrainManga.isCarrying(dying)
+                || dying instanceof ServerPlayer player && D4CPhase2BService.ownsLoveTrainCorpse(player);
+        D4CLoveTrainManga.endVesselDeath(dying);
+        if (protectedByLoveTrain && dying instanceof ServerPlayer player) {
+            D4CPhase2BService.endMangaLoveTrain(player, null);
+        }
+        D4CCorpseAwakenings.onDeath(event);
+        boolean keepInventory = dying instanceof ServerPlayer
+                && level.getGameRules().getBoolean(GameRules.RULE_KEEPINVENTORY);
+        D4CCorpseRegistry registry = D4CCorpseRegistry.get(level.getServer());
+        if (dying instanceof ServerPlayer) registry.dropReservations(dying.getUUID());
+        ServerPlayer claimant = protectedByLoveTrain || keepInventory && !D4CConfig.erosionOverridesKeepInventory()
+                ? null : claimant(dying, level);
         if (dying instanceof ServerPlayer player) {
-            D4CCorpseRegistry registry = D4CCorpseRegistry.get(player.server);
-            registry.dropReservations(player.getUUID());
             if (claimant != null) {
                 claimPlayerParts(player, claimant, registry);
+                moveCorpseReturns(player, originalReturns, stack -> registry.claimCarried(player, stack, claimant));
             }
-            Set<ResourceLocation> absorbed = D4CSaintCorpse.absorbed(player);
-            if (!absorbed.isEmpty()) {
-                D4CCorpseRemainsEntity.spawn(player, absorbed);
+            if (player.isDeadOrDying()) {
+                if (!keepInventory) {
+                    dropAttachedParts(player, originalBody, registry);
+                    moveCorpseReturns(player, originalReturns, stack -> registry.dropCarriedOnDeath(player, stack));
+                }
+                resolveDeathCursor(player, player.containerMenu, keepInventory, registry);
+                if (player.inventoryMenu != player.containerMenu) {
+                    resolveDeathCursor(player, player.inventoryMenu, keepInventory, registry);
+                }
             }
         }
         else if (claimant != null) {
-            D4CCorpseRegistry registry = D4CCorpseRegistry.get(level.getServer());
             for (EquipmentSlot slot : EquipmentSlot.values()) {
                 if (registry.claimCarried(dying, dying.getItemBySlot(slot), claimant)) {
                     dying.setItemSlot(slot, ItemStack.EMPTY);
@@ -422,6 +528,25 @@ public final class D4CCorpseEvents {
             }
             if (dying instanceof InventoryCarrier carrier) {
                 claimContainer(dying, carrier.getInventory(), claimant, registry);
+            }
+            claimCurios(dying, claimant, registry);
+        }
+    }
+
+    private static void dropAttachedParts(ServerPlayer player, Set<ResourceLocation> originalBody,
+            D4CCorpseRegistry registry) {
+        Set<ResourceLocation> remaining = new LinkedHashSet<>(D4CSaintCorpse.absorbed(player));
+        for (ResourceLocation id : originalBody) {
+            Item part = D4CSaintCorpse.part(id);
+            if (part != null && remaining.contains(id) && registry.dropAbsorbedOnDeath(player, part)) {
+                remaining.remove(id);
+            }
+        }
+        D4CSaintCorpse.setAbsorbed(player, remaining);
+        for (Item part : D4CSaintCorpse.parts()) {
+            ItemStack slotted = D4CCorpseSlots.stack(player, part);
+            if (!slotted.isEmpty() && registry.dropCarriedOnDeath(player, slotted)) {
+                D4CCorpseSlots.set(player, part, ItemStack.EMPTY);
             }
         }
     }
@@ -434,19 +559,19 @@ public final class D4CCorpseEvents {
             return null;
         }
         ServerPlayer recipient = level.getServer().getPlayerList().getPlayer(claim.getUUID("claimant"));
-        return recipient != dying && recipient != null && !recipient.isRemoved() ? recipient : null;
+        return recipient != dying && recipient != null && recipient.isAlive() ? recipient : null;
     }
 
     private static void claimPlayerParts(ServerPlayer player, ServerPlayer claimant, D4CCorpseRegistry registry) {
         claimContainer(player, player.getInventory(), claimant, registry);
-        CuriosApi.getCuriosInventory(player).ifPresent(handler -> {
-            for (var curio : handler.findCurios(D4CSaintCorpse::isCorpse)) {
-                if (registry.claimCarried(player, curio.stack(), claimant)) {
-                    var slot = curio.slotContext();
-                    handler.setEquippedCurio(slot.identifier(), slot.index(), ItemStack.EMPTY);
-                }
+        claimCurios(player, claimant, registry);
+        claimCursor(player, player.containerMenu, claimant, registry);
+        if (player.inventoryMenu != player.containerMenu) claimCursor(player, player.inventoryMenu, claimant, registry);
+        for (Item part : D4CSaintCorpse.parts()) {
+            if (registry.claimCarried(player, D4CCorpseSlots.stack(player, part), claimant)) {
+                D4CCorpseSlots.set(player, part, ItemStack.EMPTY);
             }
-        });
+        }
         applyPendingRemovals(player, registry, true);
         Set<ResourceLocation> absorbed = D4CSaintCorpse.absorbed(player);
         Set<ResourceLocation> remaining = new LinkedHashSet<>(absorbed);
@@ -459,6 +584,33 @@ public final class D4CCorpseEvents {
         if (remaining.size() != absorbed.size()) {
             D4CSaintCorpse.setAbsorbed(player, remaining);
         }
+    }
+
+    private static void claimCursor(ServerPlayer player, AbstractContainerMenu menu, ServerPlayer recipient,
+            D4CCorpseRegistry registry) {
+        if (registry.claimCarried(player, menu.getCarried(), recipient)) menu.setCarried(ItemStack.EMPTY);
+    }
+
+    // Vanilla's inventory and respawn copying do not include menu cursors.
+    private static void resolveDeathCursor(ServerPlayer player, AbstractContainerMenu menu, boolean keepInventory,
+            D4CCorpseRegistry registry) {
+        ItemStack stack = menu.getCarried();
+        if (!D4CSaintCorpse.isCorpse(stack)) return;
+        if (keepInventory || !registry.dropCarriedOnDeath(player, stack)) {
+            if (!corpseReturns(player).contains(stack)) keepUntilInventorySpace(player, stack);
+        }
+        menu.setCarried(ItemStack.EMPTY);
+    }
+
+    private static void claimCurios(LivingEntity holder, ServerPlayer claimant, D4CCorpseRegistry registry) {
+        CuriosApi.getCuriosInventory(holder).ifPresent(handler -> {
+            for (var curio : handler.findCurios(D4CSaintCorpse::isCorpse)) {
+                if (registry.claimCarried(holder, curio.stack(), claimant)) {
+                    var slot = curio.slotContext();
+                    handler.setEquippedCurio(slot.identifier(), slot.index(), ItemStack.EMPTY);
+                }
+            }
+        });
     }
 
     private static void claimContainer(LivingEntity holder, Container inventory, ServerPlayer claimant,
@@ -538,6 +690,7 @@ public final class D4CCorpseEvents {
             absorbed.add(D4CSaintCorpse.id(part));
         }
         D4CSaintCorpse.setAbsorbed(player, absorbed);
+        D4CCorpseEyes.onAbsorbed(player, into);
         List<ItemStack> received = List.of(stack.copy());
         player.serverLevel().playSound(null, player.getX(), player.getY(), player.getZ(),
                 SoundEvents.BEACON_POWER_SELECT, SoundSource.PLAYERS, 0.6F, 1.6F);

@@ -1,8 +1,9 @@
 {
   "gui.rotp_t.act_wheel.requires_resolve": "Требуется уровень решимости %s",
   "gui.rotp_t.act_wheel.requires_act2": "Требуется урок Спина 4",
-  "gui.rotp_t.act_wheel.requires_act3": "После ACT 2 войдите в Решимость, имея при себе левую руку, правую руку и позвоночник Останков Святого",
-  "gui.rotp_t.act_wheel.requires_act4": "Требуется урок Спина 5",
+  "gui.rotp_t.act_wheel.requires_act3": "После ACT 2 войдите в Решимость, имея при себе ноги и позвоночник Останков Святого или полный Святой труп",
+  "gui.rotp_t.act_wheel.requires_act4": "После ACT 3 и урока Спина 5 войдите в Решимость со Стальным шаром в руке, верхом или в пределах 10 блоков от прирученной лошади",
+  "gui.rotp_t.act_wheel.requires_act4_no_spin": "После ACT 3 войдите в Решимость верхом или в пределах 10 блоков от прирученной лошади",
   "gui.rotp_t.act_wheel.unlocked": "Tusk: ACT %s открыт",
   "gui.rotp_t.act_wheel.locked": "ACT %s · закрыт",
   "stand.rotp_t.tusk": "Tusk",

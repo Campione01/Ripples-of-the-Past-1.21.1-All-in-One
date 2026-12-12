@@ -1,5 +1,7 @@
 package rotp.addons.tusk.client;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.BooleanSupplier;
 
 import javax.annotation.Nullable;
@@ -10,9 +12,12 @@ import com.mojang.blaze3d.systems.RenderSystem;
 
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.inventory.tooltip.TooltipRenderUtil;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.FormattedCharSequence;
+import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.network.PacketDistributor;
 import rotp.addons.tusk.TuskAddon;
 import rotp.addons.tusk.network.TuskSelectActPayload;
@@ -33,6 +38,9 @@ public final class ChangeActScreen extends Screen implements ScreenLetsUseWASD {
     };
     private static final String[] ACT_NAMES = { "gui.rotp_t.first", "gui.rotp_t.second", "gui.rotp_t.third", "gui.rotp_t.fourth" };
     private static final int[][] OFFSETS = { { 0, -31 }, { 31, 0 }, { -31, 0 }, { 0, 31 } };
+    // the banner's inner width, inside its 125 px frame
+    private static final int TITLE_WIDTH = 115;
+    private static final float MIN_TITLE_SCALE = 0.6F;
 
     @Nullable private final BooleanSupplier held;
     private final Component triggerLabel;
@@ -164,7 +172,7 @@ public final class ChangeActScreen extends Screen implements ScreenLetsUseWASD {
         boolean locked = hovered != current && !evolution.canChooseAct(hovered);
         Component label = locked ? Component.translatable("gui.rotp_t.act_wheel.locked", hovered + 1)
                 : Component.translatable(ACT_NAMES[hovered]);
-        gui.drawCenteredString(font, label, cx, cy - 63, locked ? ActLockReasons.TITLE_COLOR : 0xFFFFFF);
+        drawTitle(gui, label, cx, cy - 63, locked ? ActLockReasons.TITLE_COLOR : 0xFFFFFF);
         for (int act = 0; act < ICONS.length; act++) {
             slot(gui, cx + OFFSETS[act][0] - 13, cy + OFFSETS[act][1] - 13, act, evolution.canChooseAct(act));
         }
@@ -177,15 +185,58 @@ public final class ChangeActScreen extends Screen implements ScreenLetsUseWASD {
         RenderSystem.disableBlend();
     }
 
+    // shrunk to the banner, and cut with dots if even that is too wide
+    private void drawTitle(GuiGraphics gui, Component label, int cx, int y, int color) {
+        int textWidth = font.width(label);
+        if (textWidth <= TITLE_WIDTH) {
+            gui.drawCenteredString(font, label, cx, y, color);
+            return;
+        }
+        float scale = Math.max(MIN_TITLE_SCALE, TITLE_WIDTH / (float) textWidth);
+        String text = label.getString();
+        int room = (int) (TITLE_WIDTH / scale);
+        if (font.width(text) > room) {
+            text = font.plainSubstrByWidth(text, room - font.width("...")) + "...";
+        }
+        gui.pose().pushPose();
+        gui.pose().translate(cx, y + (1.0F - scale) * font.lineHeight / 2.0F, 0.0F);
+        gui.pose().scale(scale, scale, 1.0F);
+        gui.drawCenteredString(font, text, 0, 0, color);
+        gui.pose().popPose();
+    }
+
+    // on the vanilla tooltip's dark frame, so the red lines read over any world behind the wheel
     private void renderLockReasons(GuiGraphics gui, TuskEvolution evolution, int cx, int y) {
         int wrap = ActLockReasons.wrapWidth(width);
-        for (var reason : ActLockReasons.of(hovered, evolution.meetsResolve(hovered), evolution.isGateLocked(hovered))) {
+        List<FormattedCharSequence> lines = new ArrayList<>();
+        List<Integer> gaps = new ArrayList<>();
+        int widest = 0;
+        for (var reason : ActLockReasons.of(hovered, evolution.meetsResolve(hovered), evolution.isGateLocked(hovered),
+                ModList.get().isLoaded("rotp_spin"))) {
             for (var line : font.split(Component.translatable(reason.key(), reason.args().toArray()), wrap)) {
-                gui.drawCenteredString(font, line, cx, y, ActLockReasons.REASON_COLOR);
-                y += font.lineHeight;
+                lines.add(line);
+                gaps.add(0);
+                widest = Math.max(widest, font.width(line));
             }
-            y += ActLockReasons.REASON_GAP;
+            if (!gaps.isEmpty()) {
+                gaps.set(gaps.size() - 1, ActLockReasons.REASON_GAP);
+            }
         }
+        if (lines.isEmpty()) {
+            return;
+        }
+        int height = lines.size() * font.lineHeight;
+        for (int i = 0; i < gaps.size() - 1; i++) {
+            height += gaps.get(i);
+        }
+        TooltipRenderUtil.renderTooltipBackground(gui, cx - widest / 2, y, widest, height - 1, 0);
+        gui.pose().pushPose();
+        gui.pose().translate(0.0F, 0.0F, 1.0F);
+        for (int i = 0; i < lines.size(); i++) {
+            gui.drawCenteredString(font, lines.get(i), cx, y, ActLockReasons.REASON_COLOR);
+            y += font.lineHeight + gaps.get(i);
+        }
+        gui.pose().popPose();
     }
 
     private void slot(GuiGraphics gui, int x, int y, int act, boolean enabled) {

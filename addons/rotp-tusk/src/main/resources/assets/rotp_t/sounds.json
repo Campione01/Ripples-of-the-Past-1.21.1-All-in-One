@@ -184,7 +184,8 @@
   "act2_shoot": {
     "sounds": [
       "rotp_t:reference/act2_shoot"
-    ]
+    ],
+    "subtitle": "rotp_t.act2_shoot"
   },
   "hole_move": {
     "sounds": [

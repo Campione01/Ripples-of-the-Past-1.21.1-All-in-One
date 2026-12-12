@@ -238,8 +238,6 @@ public final class StandOverwriteGameTests {
             helper.assertTrue(StandUniquenessApi.isCountedPlayer(victim)
                     && StandUniquenessApi.isHeldByAPlayer(scene.level.getServer(), ModStands.THE_WORLD.getId()),
                     "The erased Stand was not reserved in the native player registry");
-            helper.assertTrue(StandOverwrites.restorePrice(cost, row, 0.1, 1).souls() == 1200,
-                    "Stand erasure restore cost was not 25 percent of the price paid");
             helper.assertTrue(StandOverwrites.canRestore(nonAuthor, row.id()) == Code.NO_PERMISSION
                     && !StandOverwrites.restore(nonAuthor, row.id()), "A non-author could restore an erased Stand");
 

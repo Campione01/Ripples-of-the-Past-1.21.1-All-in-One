@@ -13,8 +13,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
-import rotp.addons.twoh.overwrite.OverwriteCost;
-import rotp.addons.twoh.overwrite.OverwriteDefinitions;
 import rotp.addons.twoh.overwrite.race.RaceOrder.Field;
 import rotp.addons.twoh.overwrite.race.RaceOrder.Operation;
 import rotp.addons.twoh.overwrite.race.RaceOverwrites.Code;
@@ -82,33 +80,27 @@ public final class RaceJobs {
                 var quote = RaceWeaknesses.preview(author, target, action.order());
                 yield new Quote(quote.code(), quote.souls(), quote.chargeTicks(), false, true, Map.of(), quote);
             }
-            case RestoreTraining action -> {
-                var row = RaceRecords.find(target, action.operation())
-                        .filter(record -> author.getUUID().equals(record.getUUID("Author")));
-                yield restoreQuote(author, target, RaceOverwrites.restorePrice(author, target, action.operation()),
-                        row.orElse(null));
-            }
+            case RestoreTraining action -> restoreQuote(author, target,
+                    RaceOverwrites.authoredRecord(author, target, action.operation()).orElse(null));
             case RestoreRace ignored -> {
                 var store = RaceArchives.get(author.server);
                 var ticket = store.planAuthorRestore(target.getUUID(), author.getUUID(), RaceChange.current(target));
-                yield restoreQuote(author, target, RaceChange.restorePrice(author, target), ticket.orElse(null));
+                yield restoreQuote(author, target, ticket.orElse(null));
             }
             case RestoreWeakness action -> {
                 var row = WeaknessWrites.get(author.server).find(target.getUUID(), action.weakness())
                         .filter(record -> author.getUUID().equals(record.author())
                                 && record.applied().equals(EntityWeaknesses.recorded(target).get(action.weakness())));
-                yield restoreQuote(author, target, RaceWeaknesses.restorePrice(author, target, action.weakness()),
-                        row.orElse(null));
+                yield restoreQuote(author, target, row.orElse(null));
             }
         };
     }
 
-    private static Quote restoreQuote(ServerPlayer author, LivingEntity target, long price, @Nullable Object stamp) {
+    private static Quote restoreQuote(ServerPlayer author, LivingEntity target, @Nullable Object stamp) {
         Code access = RaceOverwrites.validateTarget(author, target, RESTORE_ID, false);
         if (access != Code.OK) return Quote.rejected(access);
         if (stamp == null) return Quote.rejected(Code.OWNED_RECORD);
-        int ticks = new OverwriteCost(OverwriteDefinitions.current().tuning()).requiredTicks(price);
-        return new Quote(Code.OK, price, ticks, false, false, Map.of(), stamp);
+        return new Quote(Code.OK, 0, 0, false, false, Map.of(), stamp);
     }
 
     /** The Stand's resolve gauge a quote of this edit was made at, for the one edit that prices against it; else null. */
@@ -169,12 +161,15 @@ public final class RaceJobs {
     }
 
     public static TargetData view(ServerPlayer author, LivingEntity target) {
-        var archive = RaceArchives.get(author.server).view(target.getUUID());
+        var store = RaceArchives.get(author.server);
+        var archive = store.view(target.getUUID());
         var rests = new ArrayList<Edit>();
         for (Operation op : Operation.values()) {
-            if (RaceOverwrites.restorePrice(author, target, op) > 0) rests.add(new RestoreTraining(op));
+            if (RaceOverwrites.authoredRecord(author, target, op).isPresent()) rests.add(new RestoreTraining(op));
         }
-        if (RaceChange.restorePrice(author, target) > 0) rests.add(new RestoreRace());
+        if (store.planAuthorRestore(target.getUUID(), author.getUUID(), RaceChange.current(target)).isPresent()) {
+            rests.add(new RestoreRace());
+        }
         WeaknessWrites.get(author.server).forTarget(target.getUUID()).entrySet().stream()
                 .filter(row -> row.getValue().author().equals(author.getUUID()))
                 .map(Map.Entry::getKey).sorted().map(RestoreWeakness::new).forEach(rests::add);

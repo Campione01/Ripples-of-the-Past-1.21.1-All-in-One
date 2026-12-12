@@ -9,6 +9,7 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 
 import net.minecraft.ChatFormatting;
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -58,6 +59,10 @@ final class DinosaurToolsTab {
     private int perPage;
     private int buttonWidth;
     private int statsWidth;
+    // the server's answer to a button comes with the list that follows it; the panel covers the action bar
+    @Nullable private DinosaurToolsPayload answered;
+    @Nullable private Component reply;
+    private long replyUntil;
     private int ticks;
 
     /** A new panel shows no list from an earlier one until the server answers. */
@@ -100,14 +105,25 @@ final class DinosaurToolsTab {
         }
         ticks = 0;
         request();
+        answered = DinosaurToolsPayload.latest();
         view.update(DinosaurToolsPayload.latest());
         showRows();
     }
 
     void tick() {
         ticks++;
+        takeReply(DinosaurToolsPayload.latest());
         if (view.update(DinosaurToolsPayload.latest())) showRows();
         if (DinosaurToolPage.requestDue(ticks)) request();
+    }
+
+    private void takeReply(@Nullable DinosaurToolsPayload latest) {
+        if (latest == null || latest == answered) return;
+        answered = latest;
+        String key = DinosaurPanelRules.toolReply(latest.result());
+        if (key == null) return;
+        reply = Component.translatable(key);
+        replyUntil = Util.getMillis() + DinosaurPanelRules.REPLY_MILLIS;
     }
 
     private void request() {
@@ -168,9 +184,13 @@ final class DinosaurToolsTab {
         if (empty != null) {
             PaperKit.text(graphics, font, Component.translatable(TEXT + empty), left + 14, listTop + 4, PaperKit.INK_SOFT);
         }
-        List<FormattedCharSequence> note = PaperKit.fit(font, Component.translatable(TEXT + "note").getString(), width - 24, 2);
+        // the server's answer to a button, which the action bar behind the panel would hide, in place of the note
+        Component reply = Util.getMillis() < replyUntil ? this.reply : null;
+        List<FormattedCharSequence> note = PaperKit.fit(font,
+                (reply != null ? reply : Component.translatable(TEXT + "note")).getString(), width - 24, 2);
         for (int line = 0; line < note.size(); line++) {
-            PaperKit.text(graphics, font, note.get(line), left + 12, listBottom + 7 + 10 * line, PaperKit.INK_FAINT);
+            PaperKit.text(graphics, font, note.get(line), left + 12, listBottom + 7 + 10 * line,
+                    reply != null ? PaperKit.INK : PaperKit.INK_FAINT);
         }
         ToolRow under = list.rowAt(mouseX, mouseY);
         Component seen = under == null ? null : DinosaurToolPage.lastSeen(under);

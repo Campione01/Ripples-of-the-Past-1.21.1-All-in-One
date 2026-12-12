@@ -28,6 +28,7 @@ import net.neoforged.neoforge.client.event.RenderHighlightEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.client.event.ViewportEvent;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.client.canonfx.FxDraw;
 import rotp.addons.twoh.client.canonfx.real.RealFx;
@@ -226,6 +227,21 @@ public final class HeavenRealmClient {
             if (event.getEntity() instanceof rotp.core.powersystem.standpower.entity.StandEntity stand
                     && stand.level().isClientSide()) {
                 HeavenBlinkHold.afterTick(stand);
+            }
+        }
+
+        /**
+         * The client's level is replaced: what was drawn from its entities and blocks goes with it (the realm's state
+         * itself notices the change at the next frame, and its return reveal still needs the session).
+         */
+        @SubscribeEvent
+        public static void levelUnload(LevelEvent.Unload event) {
+            if (event.getLevel() instanceof ClientLevel) {
+                HeavenFloorMarks.clear();
+                HeavenMotes.clear();
+                HeavenBlinkFx.clear();
+                HeavenBlinkHold.clear();
+                HeavenCopyFx.clear();
             }
         }
 

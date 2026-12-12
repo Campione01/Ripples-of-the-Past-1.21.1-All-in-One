@@ -47,15 +47,15 @@ public final class KillerQueenConfig {
                 .defineInRange("blastMaxHealthFraction",
                         DEFAULT_BLAST_MAX_HEALTH_FRACTION, 0.0D, 100.0D);
         MARK_LIFETIME_TICKS = builder
-                .comment("How long a time mark lasts, in ticks, counted from the mark.")
+                .comment("How long a time point lasts from its mark, in ticks (20 ticks = 1 second; 24000 = one in-game day).")
                 .defineInRange("markLifetimeTicks",
                         DEFAULT_MARK_LIFETIME_TICKS, 1_200, 72_000);
         BLAST_RANGE = builder
-                .comment("Blocks around the user that method 2's press reaches. The lodge's blast takes its trigger "
-                        + "alone, and attacks on the host count from any distance.")
+                .comment("Blocks around the user that a manual activation blasts. A hosted blast hits only the one "
+                        + "who set it off, and attacks on the host count from any distance.")
                 .defineInRange("blastRange", DEFAULT_BLAST_RANGE, 1.0D, 32.0D);
         MAX_TARGETS = builder
-                .comment("The most creatures and players method 2's press takes, nearest first.")
+                .comment("The most creatures and players a manual activation blasts, nearest first.")
                 .defineInRange("maxTargets", DEFAULT_MAX_TARGETS, 1, 512);
         CREATURE_TRIGGER_SHARE = builder
                 .comment("For a creature host: the damage other creatures' attacks on the host or Killer Queen must "

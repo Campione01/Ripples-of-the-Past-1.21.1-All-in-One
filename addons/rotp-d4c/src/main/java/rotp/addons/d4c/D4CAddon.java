@@ -145,6 +145,7 @@ public final class D4CAddon {
                     DIMENSION_SELECTOR_NAME,
                     key -> new AbilityType<>(
                             key, D4CDimensionSelectorAbility::new));
+    // Retain the registered type for legacy configurations.
     public static final DeferredHolder<
             AbilityType<?>, AbilityType<D4CSaintCorpseXrayAbility>>
             SAINT_CORPSE_XRAY = ABILITY_TYPES.register(
@@ -896,7 +897,6 @@ public final class D4CAddon {
                         PULL_IN_PARALLEL_WORLD_TRAVEL)
                 .addAbility("summon_kick", SUMMON_KICK)
                 .addAbility("d4c_item_throw", D4C_ITEM_THROW)
-                .addAbility(SAINT_CORPSE_XRAY_NAME, SAINT_CORPSE_XRAY)
                 .addAbility(CORPSE_FINDER_NAME, CORPSE_FINDER)
                 .addAbility(CORPSE_EXTRACT_NAME, CORPSE_EXTRACT)
                 .makeControlScheme("hotbar")
@@ -983,10 +983,6 @@ public final class D4CAddon {
                     .addToHotbar("summon_kick", 0, InputMethod.CLICK)
                     .addToHotbar("d4c_item_throw", 0, InputMethod.CLICK)
                     .addToHotbar(
-                            SAINT_CORPSE_XRAY_NAME,
-                            0,
-                            InputMethod.CLICK)
-                    .addToHotbar(
                             CORPSE_FINDER_NAME,
                             0,
                             InputMethod.CLICK)
@@ -1062,7 +1058,6 @@ public final class D4CAddon {
                 "pullin_parallel_world_travel",
                 "summon_kick",
                 "d4c_item_throw",
-                SAINT_CORPSE_XRAY_NAME,
                 CORPSE_FINDER_NAME,
                 CORPSE_EXTRACT_NAME}) {
             moveset.addSkill(

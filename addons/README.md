@@ -122,12 +122,12 @@ individual add-on jar needs only the ones listed for it:
 
 Then take one of these three choices:
 
-1. The simplest: the all-in-one, `rotp-all-in-one-open-2026.12.10.jar`, and the four
+1. The simplest: the all-in-one, `rotp-all-in-one-open-2026.12.12.jar`, and the four
    libraries. It holds the ROTP core (`RipplesOfThePast-Unofficial-NeoForge-1.21.1-0.2.2.2.jar`) and
    89 add-ons, all but RotP Maid in Heaven; NeoForge loads each nested jar as its own mod, with its own
    mod id, configs and screens.
 2. The ROTP core, `RipplesOfThePast-Unofficial-NeoForge-1.21.1-0.2.2.2.jar`, and the bundle,
-   `rotp-addon-bundle-open-2026.12.10.jar`, which holds 89 add-ons, all but RotP Maid in Heaven, and the four
+   `rotp-addon-bundle-open-2026.12.12.jar`, which holds 89 add-ons, all but RotP Maid in Heaven, and the four
    libraries.
 3. The ROTP core and the individual add-on jars of the GitHub release
    (`<module>-<version>.jar`), only the ones you want, and the libraries they
@@ -213,8 +213,8 @@ chmod +x gradlew
 On Windows use `gradlew.bat` instead of `./gradlew`. The first command builds
 the core (`build/libs/`); the second builds the core again as an included
 build, then every add-on (`addons/<module>/build/libs/<module>-<version>.jar`),
-the bundle (`addons/bundle/build/libs/rotp-addon-bundle-open-2026.12.10.jar`) and the
-all-in-one (`addons/all-in-one/build/libs/rotp-all-in-one-open-2026.12.10.jar`), which nests the
+the bundle (`addons/bundle/build/libs/rotp-addon-bundle-open-2026.12.12.jar`) and the
+all-in-one (`addons/all-in-one/build/libs/rotp-all-in-one-open-2026.12.12.jar`), which nests the
 core jar of the same build. The version of the bundle and of the all-in-one is
 `bundle_version` in `addons/gradle.properties`. Libraries are downloaded from
 their public Maven repositories.

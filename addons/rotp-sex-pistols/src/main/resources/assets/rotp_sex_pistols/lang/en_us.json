@@ -167,5 +167,12 @@
   "rotp_sex_pistols.stand_skins.sex_pistols": "Sex Pistols",
   "rotp_sex_pistols.stand_skins.manga": "Sex Pistols (Manga)",
   "rotp_sex_pistols.stand_skins.pale": "Sex Pistols (Pale)",
-  "rotp_sex_pistols.stand_skins.mista_hat": "Sex Pistols (Mista Hat)"
+  "rotp_sex_pistols.stand_skins.mista_hat": "Sex Pistols (Mista Hat)",
+  "commands.rotp_sex_pistols.spdebug.hungry": "Sex Pistols: hunger %s, %s pistols, %s hunger ticks",
+  "commands.rotp_sex_pistols.spdebug.joyful": "Sex Pistols: Joyful %s applied",
+  "commands.rotp_sex_pistols.spdebug.clear_joyful": "Sex Pistols: Joyful cleared",
+  "commands.rotp_sex_pistols.spdebug.status": "Sex Pistols: hunger %s, %s hunger ticks, %s pistols, %s eating, No. %s selected",
+  "commands.rotp_sex_pistols.spdebug.no_stand": "No Sex Pistols Stand",
+  "commands.rotp_sex_pistols.spdebug.on": "on",
+  "commands.rotp_sex_pistols.spdebug.off": "off"
 }

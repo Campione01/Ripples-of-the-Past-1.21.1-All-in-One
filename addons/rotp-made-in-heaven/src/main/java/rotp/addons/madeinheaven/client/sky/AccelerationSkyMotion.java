@@ -10,6 +10,8 @@ import rotp.addons.madeinheaven.MadeInHeavenAddon;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.common.NeoForge;
 
 /**
  * The accelerating sky's motion (DESIGN B.1 S0) on the core's sky motion: the clouds race up to forty times vanilla's
@@ -30,6 +32,7 @@ public final class AccelerationSkyMotion {
     public static void register() {
         ClientSkyMotions.register(MadeInHeavenAddon.id("acceleration_sky"), AccelerationSky.PRIORITY,
                 query -> motion(query.level()));
+        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> level = null);
     }
 
     @Nullable

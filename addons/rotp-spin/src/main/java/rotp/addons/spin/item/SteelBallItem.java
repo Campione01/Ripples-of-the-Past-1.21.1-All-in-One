@@ -9,15 +9,21 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.stats.Stats;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.InteractionResultHolder;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.component.CustomData;
+import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
+import net.neoforged.neoforge.common.ItemAbility;
 import rotp.addons.spin.SpinAddon;
+import rotp.addons.spin.ability.SpinTechniques;
+import rotp.addons.spin.ability.SpinTechniques.BallTechnique;
 import rotp.addons.spin.config.SpinConfig;
 import rotp.addons.spin.entity.SteelBallEntity;
 import rotp.addons.spin.power.SpinCharge;
@@ -35,6 +41,7 @@ public class SteelBallItem extends Item {
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
+        if (SpinTechniques.prefersOffhandShield(player, hand)) return InteractionResultHolder.pass(stack);
         if (player.getCooldowns().isOnCooldown(stack.getItem())) {
             return InteractionResultHolder.fail(stack);
         }
@@ -42,6 +49,21 @@ public class SteelBallItem extends Item {
             return InteractionResultHolder.fail(stack);
         }
         return InteractionResultHolder.sidedSuccess(stack, level.isClientSide());
+    }
+
+    @Override
+    public InteractionResult useOn(UseOnContext context) {
+        return SpinTechniques.useBallOnBlock(context);
+    }
+
+    @Override
+    public InteractionResult interactLivingEntity(ItemStack stack, Player player, LivingEntity target, InteractionHand hand) {
+        return SpinTechniques.shearWithBall(stack, player, target);
+    }
+
+    @Override
+    public boolean canPerformAction(ItemStack stack, ItemAbility action) {
+        return SpinTechniques.isBallToolAction(action) || super.canPerformAction(stack, action);
     }
 
     @Nullable
@@ -56,11 +78,16 @@ public class SteelBallItem extends Item {
     }
 
     public static boolean throwFromHand(ServerLevel level, Player player, InteractionHand hand, double charge) {
+        return throwFromHand(level, player, hand, charge, BallTechnique.NONE);
+    }
+
+    public static boolean throwFromHand(ServerLevel level, Player player, InteractionHand hand, double charge,
+            BallTechnique technique) {
         ItemStack held = player.getItemInHand(hand);
         if (!(held.getItem() instanceof SteelBallItem) || held.isEmpty()) {
             return false;
         }
-        if (!throwBall(level, player, held.copyWithCount(1), false, charge)) {
+        if (!throwBall(level, player, held.copyWithCount(1), false, charge, technique)) {
             return false;
         }
         held.consume(1, player);
@@ -69,24 +96,34 @@ public class SteelBallItem extends Item {
 
     /** Spawns a copy; the caller owns the single inventory or holster debit. */
     public static boolean throwBall(ServerLevel level, Player player, ItemStack stack, boolean fromHolster, double charge) {
+        return throwBall(level, player, stack, fromHolster, charge, BallTechnique.NONE);
+    }
+
+    private static boolean throwBall(ServerLevel level, Player player, ItemStack stack, boolean fromHolster, double charge,
+            BallTechnique technique) {
         if (!player.isAlive() || player.isSpectator() || player.level() != level
                 || stack.isEmpty() || !(stack.getItem() instanceof SteelBallItem)
-                || player.getCooldowns().isOnCooldown(stack.getItem())) {
+                || player.getCooldowns().isOnCooldown(stack.getItem()) || !technique.isAvailable(player)) {
             return false;
         }
-        float cost = SpinConfig.BALL_SPIN_COST.get().floatValue();
+        float cost = (float) (SpinConfig.BALL_SPIN_COST.get() * technique.energyMultiplier());
         boolean hasSpin = SpinData.of(player).isPresent();
         boolean spinning = hasSpin && (player.hasInfiniteMaterials() || SpinData.hasEnergy(player, cost));
+        if (!spinning && technique != BallTechnique.NONE) return false;
         SteelBallEntity ball = new SteelBallEntity(level, player, stack.copyWithCount(1), spinning);
         ball.setFromHolster(fromHolster);
+        ball.setTechnique(technique);
+        ball.setBaseDamage(ball.getBaseDamage() * technique.damageMultiplier());
         if (player.hasInfiniteMaterials()) {
             ball.pickup = AbstractArrow.Pickup.CREATIVE_ONLY;
         }
-        if (spinning && StandManualInput.isShiftHeld(player) && SpinConfig.ROPE_ENABLED.get()) {
+        if (spinning && technique == BallTechnique.NONE && !ball.isStoneSphere()
+                && StandManualInput.isShiftHeld(player) && SpinConfig.ROPE_ENABLED.get()) {
             ball.makeRope();
         }
         float speed = (spinning ? SpinConfig.BALL_SPIN_VELOCITY.get() : SpinConfig.BALL_PLAIN_VELOCITY.get()).floatValue();
         if (spinning && charge > 0) {
+            ball.markChargedThrow();
             speed *= (float) SpinCharge.multiplier(charge, SpinConfig.CHARGE_MAX_VELOCITY_MULTIPLIER.get());
             ball.setBaseDamage(ball.getBaseDamage() * SpinCharge.multiplier(charge, SpinConfig.CHARGE_MAX_DAMAGE_MULTIPLIER.get()));
         }

@@ -3,6 +3,7 @@ package rotp.addons.spin.equipment;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
@@ -16,6 +17,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.component.ItemContainerContents;
 import net.minecraft.world.level.Level;
+import net.neoforged.fml.loading.FMLEnvironment;
 import rotp.addons.spin.config.SpinConfig;
 import rotp.addons.spin.item.SteelBallItem;
 import rotp.core.client.input.controlscheme.VariationKeyName;
@@ -103,9 +105,20 @@ public final class GyrosHolsterItem extends Item {
     @Override
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flags) {
         tooltip.add(ballCountText(stack).copy().withStyle(ChatFormatting.GRAY));
-        tooltip.add(Component.translatable("item.rotp_spin.gyros_holster.throw_hint", Component.keybind(THROW_KEY))
-                .withStyle(ChatFormatting.GRAY));
         tooltip.add(Component.translatable("item.rotp_spin.gyros_holster.usage",
-                Component.keybind("key.use"), VariationKeyName.get()).withStyle(ChatFormatting.DARK_GRAY));
+                Component.keybind("key.use"), VariationKeyName.get()).withStyle(ChatFormatting.GRAY));
+        if (FMLEnvironment.dist.isClient()) ClientTooltip.appendThrowHint(tooltip);
+    }
+
+    private static final class ClientTooltip {
+        private static void appendThrowHint(List<Component> tooltip) {
+            for (var key : Minecraft.getInstance().options.keyMappings) {
+                if (THROW_KEY.equals(key.getName()) && !key.isUnbound()) {
+                    tooltip.add(Component.translatable("item.rotp_spin.gyros_holster.throw_hint", key.getTranslatedKeyMessage())
+                            .withStyle(ChatFormatting.GRAY));
+                    return;
+                }
+            }
+        }
     }
 }

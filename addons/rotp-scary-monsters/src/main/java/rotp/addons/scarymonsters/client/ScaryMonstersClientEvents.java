@@ -16,6 +16,7 @@ import net.minecraft.client.model.geom.EntityModelSet;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.entity.ThrownItemRenderer;
 import net.minecraft.client.renderer.entity.player.PlayerRenderer;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.PlayerSkin;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -44,6 +45,7 @@ import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 public final class ScaryMonstersClientEvents {
     private static final ResourceLocation INFECTION_ICON =
             ScaryMonstersAddon.id("textures/mob_effect/dinosaur_infection.png");
+    private static volatile boolean infectionIconAvailable;
 
     private ScaryMonstersClientEvents() {}
 
@@ -71,12 +73,14 @@ public final class ScaryMonstersClientEvents {
             }
 
             private void drawIcon(GuiGraphics graphics, int x, int y) {
-                Minecraft minecraft = Minecraft.getInstance();
-                var effect = minecraft.getResourceManager().getResource(INFECTION_ICON).isPresent()
-                        ? ScaryMonstersAddon.DINOSAUR_INFECTION : MobEffects.POISON;
-                graphics.blit(x, y, 0, 18, 18, minecraft.getMobEffectTextures().get(effect));
+                graphics.blit(x, y, 0, 18, 18, infectionIcon());
             }
         }, ScaryMonstersAddon.DINOSAUR_INFECTION);
+    }
+
+    public static TextureAtlasSprite infectionIcon() {
+        var effect = infectionIconAvailable ? ScaryMonstersAddon.DINOSAUR_INFECTION : MobEffects.POISON;
+        return Minecraft.getInstance().getMobEffectTextures().get(effect);
     }
 
     public static void registerConfigScreen(ModContainer modContainer) {
@@ -113,6 +117,8 @@ public final class ScaryMonstersClientEvents {
         event.registerReloadListener((ResourceManagerReloadListener) ScaryDinosaurRenderer::reloadTypeModels);
         event.registerReloadListener((ResourceManagerReloadListener) CyanBarSprites::reload);
         event.registerReloadListener((ResourceManagerReloadListener) TeethOverlays::reload);
+        event.registerReloadListener((ResourceManagerReloadListener) resources ->
+                infectionIconAvailable = resources.getResource(INFECTION_ICON).isPresent());
     }
 
     @SubscribeEvent

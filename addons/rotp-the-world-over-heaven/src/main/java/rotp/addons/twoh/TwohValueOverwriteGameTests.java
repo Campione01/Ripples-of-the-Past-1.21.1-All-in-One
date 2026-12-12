@@ -105,11 +105,11 @@ public final class TwohValueOverwriteGameTests {
             giveHeart(holder);
             var wither = Objects.requireNonNull(EntityType.WITHER.create(helper.getLevel()));
             var zombie = helper.spawn(EntityType.ZOMBIE, new BlockPos(2, 1, 2));
-            helper.assertValueEqual(price(holder, player, "set_health", "", 1), 76L, "player health 20 to 1");
-            helper.assertValueEqual(price(holder, wither, "set_health", "", 1), 4784L, "wither health 300 to 1");
-            helper.assertValueEqual(price(holder, zombie, "set_health", "", 0), 30L, "zombie health 20 to 0");
+            helper.assertValueEqual(price(holder, player, "set_health", "", 1), 16L, "player health 20 to 1");
+            helper.assertValueEqual(price(holder, wither, "set_health", "", 1), 957L, "wither health 300 to 1");
+            helper.assertValueEqual(price(holder, zombie, "set_health", "", 0), 6L, "zombie health 20 to 0");
             holder.setHealth(8);
-            helper.assertValueEqual(price(holder, holder, "set_health", "", 20), 12L, "holder health 8 to 20");
+            helper.assertValueEqual(price(holder, holder, "set_health", "", 20), 3L, "holder health 8 to 20");
             write(helper, holder, wither, "set_health", "", 1);
             helper.assertValueEqual(wither.getHealth(), 1F, "wither health with the full uncapped difference");
 
@@ -168,11 +168,12 @@ public final class TwohValueOverwriteGameTests {
             NeoForge.EVENT_BUS.addListener(LivingDeathEvent.class, death);
             try {
                 long before = TwohSoulEnergy.get(holder);
-                helper.assertValueEqual(TwohSoulEnergy.killValue(zombie, false), 3L, "ordinary zombie kill award");
+                // The 12-soul monster floor scaled by a zombie's armor 2 and attack 3: 12 x 1.05 x 1.075 -> 14.
+                helper.assertValueEqual(TwohSoulEnergy.killValue(zombie, false), 14L, "ordinary zombie kill award");
                 write(helper, holder, zombie, "set_health", "", 0);
                 helper.assertValueEqual(deaths.get(), 1, "zero health must fire the ordinary death event");
                 helper.assertTrue(zombie.isDeadOrDying() && zombie.getKillCredit() == holder, "missing native kill credit");
-                helper.assertValueEqual(TwohSoulEnergy.get(holder) - before, 5L, "rounded overwrite award at 1.5x");
+                helper.assertValueEqual(TwohSoulEnergy.get(holder) - before, 21L, "rounded overwrite award at 1.5x");
 
                 write(helper, holder, totem, "set_health", "", 0);
                 helper.assertTrue(totem.isAlive() && totem.getHealth() == 1 && totem.getOffhandItem().isEmpty()
@@ -266,18 +267,23 @@ public final class TwohValueOverwriteGameTests {
         instance.addTransientModifier(new AttributeModifier(id("test_value_scaled"), 0.5, Operation.ADD_MULTIPLIED_BASE));
         instance.addTransientModifier(new AttributeModifier(id("test_value_total"), 0.5, Operation.ADD_MULTIPLIED_TOTAL));
         try (var holder = new FixturePlayer(helper)) {
+            // The writes below reach a third under and over the native value: a TWOH user with three parts.
+            if (TwohCorpseLimits.restrictionsEnabled()) {
+                PowerClass.STAND.attachGet(holder).setStand(TheWorldOverHeavenAddon.TWOH.get());
+                TwohMaterialAreaRuntimeGameTests.giveSpineAndThree(holder);
+            }
             var attrSet = definition("attr_set");
             var source = new TwohOverwriteOrder(attrSet.id(), TargetMode.CROSSHAIR, 9, "",
                     TEST_ATTRIBUTE.toString(), false, null);
             var decoded = TwohOverwriteOrder.fromWire(source.wire(-1), null);
             helper.assertTrue(attrSet.options().getFirst().equals(MAX_HEALTH) && source.equals(decoded),
                     "The synced option indices cannot select the registered fixture attribute");
-            helper.assertValueEqual(price(holder, cow, "attr_set", MAX_HEALTH, 15), 198L,
+            helper.assertValueEqual(price(holder, cow, "attr_set", MAX_HEALTH, 15), 36L,
                     "increasing max health by 50 percent applies beneficial mass");
             write(helper, holder, cow, "attr_set", MAX_HEALTH, 7.5);
             write(helper, holder, cow, "attr_set", decoded.option(), decoded.magnitude());
             helper.assertValueEqual(instance.getValue(), 9.0, "absolute attribute with additive and multiplicative modifiers");
-            write(helper, holder, cow, "attr_set", TEST_ATTRIBUTE.toString(), 10_000);
+            write(helper, holder, cow, "attr_set", TEST_ATTRIBUTE.toString(), 1024);
             helper.assertValueEqual(instance.getValue(), 18.0, "the test attribute's own upper range");
             helper.assertTrue(instance.getModifiers().size() == 4 && instance.hasModifier(ValueOverwrites.modifierId(TEST_ATTRIBUTE))
                     && OverwriteStates.records(cow).size() == 2 && cow.getMaxHealth() == 7.5,
@@ -317,27 +323,27 @@ public final class TwohValueOverwriteGameTests {
             giveHeart(holder);
             var food = player.getFoodData();
             food.setFoodLevel(8);
-            pricedWrite(helper, holder, player, "set_food", 14, 6);
+            pricedWrite(helper, holder, player, "set_food", 14, 2);
             helper.assertValueEqual(food.getFoodLevel(), 14, "food setter");
-            pricedWrite(helper, holder, player, "set_food", 9, 40);
+            pricedWrite(helper, holder, player, "set_food", 9, 8);
             helper.assertValueEqual(food.getFoodLevel(), 9, "food setter decreasing");
             food.setSaturation(3.5F);
-            pricedWrite(helper, holder, player, "set_saturation", 10, 7);
+            pricedWrite(helper, holder, player, "set_saturation", 10, 2);
             helper.assertValueEqual(food.getSaturationLevel(), 10F, "saturation setter");
-            pricedWrite(helper, holder, player, "set_saturation", 5.5, 36);
+            pricedWrite(helper, holder, player, "set_saturation", 5.5, 8);
             helper.assertValueEqual(food.getSaturationLevel(), 5.5F, "fractional saturation setter");
 
             player.setAirSupply(5);
-            pricedWrite(helper, holder, player, "set_air", player.getMaxAirSupply() + 50, 10);
+            pricedWrite(helper, holder, player, "set_air", player.getMaxAirSupply(), 2);
             helper.assertValueEqual(player.getAirSupply(), player.getMaxAirSupply(), "air at the target's maximum");
-            pricedWrite(helper, holder, player, "set_air", 0, 40);
+            pricedWrite(helper, holder, player, "set_air", 0, 8);
             helper.assertValueEqual(player.getAirSupply(), 0, "air setter");
 
             Objects.requireNonNull(holder.getAttribute(Attributes.MAX_ABSORPTION)).setBaseValue(6);
             write(helper, holder, holder, "attr_set", MAX_ABSORPTION, 10);
-            pricedWrite(helper, holder, holder, "set_absorption", 36, 20);
+            pricedWrite(helper, holder, holder, "set_absorption", 20, 4);
             helper.assertValueEqual(holder.getAbsorptionAmount(), 10F, "absorption clamped at its native attribute");
-            pricedWrite(helper, holder, holder, "set_absorption", 0, 20);
+            pricedWrite(helper, holder, holder, "set_absorption", 0, 4);
             helper.assertValueEqual(holder.getAbsorptionAmount(), 0F, "absorption setter");
             helper.assertTrue(OverwriteStates.restore(holder, OverwriteStates.records(holder).getFirst().id()),
                     "Could not restore the max absorption state");
@@ -351,9 +357,9 @@ public final class TwohValueOverwriteGameTests {
             };
             NeoForge.EVENT_BUS.addListener(PlayerXpEvent.LevelChange.class, xp);
             try {
-                pricedWrite(helper, holder, player, "set_xp", 17, 614);
+                pricedWrite(helper, holder, player, "set_xp", 17, 123);
                 helper.assertValueEqual(player.experienceLevel, 31, "experience level gain");
-                pricedWrite(helper, holder, player, "set_xp", -17, 1227);
+                pricedWrite(helper, holder, player, "set_xp", -17, 246);
                 helper.assertValueEqual(player.experienceLevel, 14, "experience level removal");
                 helper.assertValueEqual(xpChanges.get(), 2, "both directions called the native level-change event");
             }
@@ -362,13 +368,13 @@ public final class TwohValueOverwriteGameTests {
             }
 
             var zombie = helper.spawn(EntityType.ZOMBIE, new BlockPos(2, 1, 2));
-            pricedWrite(helper, holder, zombie, "set_fire", 2.5, 8);
+            pricedWrite(helper, holder, zombie, "set_fire", 2.5, 2);
             helper.assertValueEqual(zombie.getRemainingFireTicks(), 50, "remaining fire ticks");
-            pricedWrite(helper, holder, zombie, "set_fire", 0, 10);
+            pricedWrite(helper, holder, zombie, "set_fire", 0, 2);
             helper.assertValueEqual(zombie.getRemainingFireTicks(), 0, "clear fire");
-            pricedWrite(helper, holder, zombie, "set_freeze", 2.5, 8);
+            pricedWrite(helper, holder, zombie, "set_freeze", 2.5, 2);
             helper.assertValueEqual(zombie.getTicksFrozen(), 50, "freeze setter");
-            pricedWrite(helper, holder, zombie, "set_freeze", 0, 10);
+            pricedWrite(helper, holder, zombie, "set_freeze", 0, 2);
             helper.assertValueEqual(zombie.getTicksFrozen(), 0, "clear freezing");
         }
         finally {

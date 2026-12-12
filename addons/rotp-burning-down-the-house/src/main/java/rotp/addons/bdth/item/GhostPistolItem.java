@@ -43,6 +43,6 @@ public class GhostPistolItem extends GhostItem {
     @Override
     @Nullable
     protected Component getUsageHint() {
-        return Component.translatable("tooltip.burningdownthehouse.pistol_hint").withStyle(ChatFormatting.DARK_GRAY);
+        return Component.translatable("tooltip.burningdownthehouse.pistol_hint").withStyle(ChatFormatting.GRAY);
     }
 }

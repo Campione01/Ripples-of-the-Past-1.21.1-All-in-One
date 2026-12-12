@@ -1,5 +1,8 @@
 package rotp.addons.madeinheaven.state;
 
+import rotp.addons.madeinheaven.flight.FlightChunkSkip;
+import rotp.core.api.control.PlayerFlightTransit;
+
 import rotp.core.customobjects.AfterimageEntity;
 import rotp.core.api.time.TimeFlowFields;
 import rotp.core.impl.stands.theworld.TimeStopAbility;
@@ -143,6 +146,7 @@ public final class TimeAccelerationService {
         MinecraftServer server = level.getServer();
         if (state.active()) {
             state.pause(server.getTickCount());
+            FlightChunkSkip.INSTANCE.interrupt(owner);
             stopLoopSounds(server);
             ClimbTimeFlow.remove(server, state);
             TimeLagService.endAll(server);
@@ -239,8 +243,9 @@ public final class TimeAccelerationService {
     // the stamina his movement costs, his afterimages and the run on liquids.
     static void ownerTick(ServerPlayer owner, int phase) {
         StandPower power = StandPower.get(owner);
+        Vec3 transit = PlayerFlightTransit.displacement(owner);
         if (power != null
-                && !owner.getDeltaMovement().equals(Vec3.ZERO)) {
+                && !(transit == null ? owner.getDeltaMovement() : transit).equals(Vec3.ZERO)) {
             power.consumeStamina(owner.getSpeed() * 5.0F);
         }
         showOwnerSpeed(owner, power, phase);
@@ -504,6 +509,12 @@ public final class TimeAccelerationService {
                 && state.ownsSession(candidate.getUUID());
     }
 
+    /** The active climb field of this player, excluding catch-up and paused sessions. */
+    public static boolean hasActiveFlightClimb(ServerPlayer player) {
+        TimeAccelerationState state = MadeInHeavenAddon.accelerationState(player.level());
+        return state.flowField != null && state.isMergedClimb() && isActiveOwner(player) && stillOwnsStandPower(player);
+    }
+
     /** The session's phase where its time runs, 0 elsewhere. */
     public static int phase(Level level) {
         TimeAccelerationState state =
@@ -574,6 +585,7 @@ public final class TimeAccelerationService {
             return;
         }
         MinecraftServer server = level.getServer();
+        FlightChunkSkip.INSTANCE.interruptOwner(level, state.ownerUuid());
         stopLoopSounds(server);
         ClimbTimeFlow.remove(server, state);
         state.clear();

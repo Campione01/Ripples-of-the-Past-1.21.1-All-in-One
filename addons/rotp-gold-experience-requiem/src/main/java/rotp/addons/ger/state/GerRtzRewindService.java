@@ -46,7 +46,13 @@ import rotp.addons.ger.state.GerRtzTimeStopPolicy.GenerationTracker;
 import rotp.addons.ger.state.GerRtzTimeStopPolicy.InstanceKey;
 import rotp.addons.ger.state.GerRtzTimeStopPolicy.InstanceRegion;
 import javax.annotation.Nullable;
+import rotp.addons.kingcrimson.client.epitaph.EpitaphClientSession;
+import rotp.addons.kingcrimson.epitaph.EpitaphMode;
+import rotp.addons.kingcrimson.epitaph.EpitaphSession;
+import rotp.addons.kingcrimson.epitaph.EpitaphSessions;
 import rotp.addons.kingcrimson.epitaph.api.EpitaphPredictions;
+import rotp.addons.kingcrimson.epitaph.clip.EpitaphClipFates;
+import rotp.addons.kingcrimson.epitaph.human.ForcedWalk;
 import rotp.addons.kingcrimson.state.KingCrimsonTemporalStateService;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
@@ -139,7 +145,7 @@ public final class GerRtzRewindService {
         WRONG_DIMENSION(
                 "geraddon.return_to_zero.wrong_dimension"),
         NO_MARK("geraddon.return_to_zero.no_mark"),
-        NOT_ENOUGH_STAMINA("not_enough_stamina"),
+        NOT_ENOUGH_STAMINA("jojo.message.action_condition.not_enough_stamina"),
         UNLOADED_TARGET(
                 "geraddon.return_to_zero.unloaded_target"),
         UNSAFE_HISTORY(
@@ -306,6 +312,10 @@ public final class GerRtzRewindService {
                 .containsKey(owner.getUUID());
     }
 
+    public static boolean forceClosePresentation(ServerPlayer owner) {
+        return closePresentation(owner.server, history(owner.server), owner.getUUID(), true);
+    }
+
     /**
      * Owner Q3 (row T3-29): a summoned Requiem keeps Bites the Dust from
      * detonating on its user, mark or no mark.
@@ -368,9 +378,7 @@ public final class GerRtzRewindService {
             float staminaCost) {
         ServerHistory history = history(level.getServer());
         lastRefusal = "";
-        if (history.presentations.containsKey(owner.getUUID())) {
-            closePresentation(
-                    level.getServer(), history, owner.getUUID(), true);
+        if (forceClosePresentation(owner)) {
             lastRefusal = "a rewind of his was still being shown";
             return Result.FORCE_CLOSED;
         }
@@ -1578,7 +1586,7 @@ public final class GerRtzRewindService {
         return List.copyOf(trails);
     }
 
-    private static void closePresentation(
+    private static boolean closePresentation(
             MinecraftServer server,
             ServerHistory history,
             UUID owner,
@@ -1586,7 +1594,7 @@ public final class GerRtzRewindService {
         Presentation presentation =
                 history.presentations.remove(owner);
         if (presentation == null) {
-            return;
+            return false;
         }
         ServerPlayer presentationOwner =
                 server.getPlayerList()
@@ -1599,7 +1607,7 @@ public final class GerRtzRewindService {
         ServerLevel level =
                 server.getLevel(presentation.dimension());
         if (level == null) {
-            return;
+            return true;
         }
         for (UUID uuid : presentation.disabledLiving()) {
             Entity entity = level.getEntity(uuid);
@@ -1612,6 +1620,7 @@ public final class GerRtzRewindService {
         if (broadcastStop) {
             broadcast(level, new StopPayload(owner));
         }
+        return true;
     }
 
     private static int presentationTicks(StartPayload payload) {
@@ -1894,6 +1903,23 @@ public final class GerRtzRewindService {
         }
     }
 
+    /** Whether the holder can break a prediction with this press, before checking rewind conditions. */
+    public static boolean canBreakEpitaphPrediction(Player player) {
+        if (!ModList.get().isLoaded(KING_CRIMSON_MOD_ID)) {
+            return false;
+        }
+        try {
+            return player instanceof ServerPlayer serverPlayer
+                    ? KingCrimsonBridge.canBreakPrediction(serverPlayer)
+                    : player.level().isClientSide() && player.isLocalPlayer()
+                            && KingCrimsonClientBridge.canBreakPrediction();
+        }
+        catch (LinkageError exception) {
+            // The optional add-on may predate the state used to admit a dedicated interrupt.
+            return false;
+        }
+    }
+
     /**
      * EPITAPH-ARCH 3.7: whether this press of Return to Zero broke a
      * prediction aimed at its user; such a press does nothing else.
@@ -1913,10 +1939,7 @@ public final class GerRtzRewindService {
         }
     }
 
-    // The presentation's time-erase mode needs to know whether an erase runs
-    // (1.16 CheckTools.isKingCrimsonTimeEraseActive), which no core event
-    // tells; ending the erases is RewindAppliedEvent's. Every class of King
-    // Crimson is named here only, behind ModList.
+    // Keep references to optional King Crimson classes behind the loaded-mod check.
     private static final class KingCrimsonBridge {
         private KingCrimsonBridge() {}
 
@@ -1924,6 +1947,14 @@ public final class GerRtzRewindService {
             EpitaphPredictions.registerExemption(
                     GoldExperienceRequiemAddon.id("requiem_holder"),
                     GoldExperienceRequiemAddon::isGerUser);
+        }
+
+        private static boolean canBreakPrediction(ServerPlayer owner) {
+            EpitaphSession own = EpitaphSessions.of(owner);
+            return EpitaphSessions.telling(owner) != null
+                    || EpitaphSessions.fateWalking(owner) != null
+                    || EpitaphClipFates.plays(owner)
+                    || own != null && own.mode() == EpitaphMode.MANGA_CLIP;
         }
 
         private static boolean breakPrediction(ServerPlayer owner) {
@@ -1954,6 +1985,19 @@ public final class GerRtzRewindService {
                 }
             }
             return false;
+        }
+    }
+
+    private static final class KingCrimsonClientBridge {
+        private KingCrimsonClientBridge() {}
+
+        private static boolean canBreakPrediction() {
+            if (EpitaphClientSession.current() == null) {
+                return false;
+            }
+            return EpitaphClientSession.runsEpitaph()
+                    ? !EpitaphClientSession.isOwn()
+                    : ForcedWalk.localPlayerWalked;
         }
     }
 

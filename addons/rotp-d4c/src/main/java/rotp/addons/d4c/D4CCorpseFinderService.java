@@ -9,6 +9,7 @@ import java.util.Optional;
 
 import javax.annotation.Nullable;
 
+import rotp.addons.d4c.network.D4CPayloads;
 import rotp.addons.d4c.network.DevilPalmMarkerPayload;
 
 import net.minecraft.core.BlockPos;
@@ -567,6 +568,30 @@ public final class D4CCorpseFinderService {
         return stack;
     }
 
+    static boolean isFinderStack(ItemStack stack) {
+        return stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY)
+                .copyTag().getBoolean(FROM_FINDER_SYSTEM);
+    }
+
+    static boolean consumeFinderMark(ItemStack stack) {
+        CustomData data = stack.get(DataComponents.CUSTOM_DATA);
+        if (data == null) {
+            return false;
+        }
+        CompoundTag tag = data.copyTag();
+        if (!tag.getBoolean(FROM_FINDER_SYSTEM)) {
+            return false;
+        }
+        tag.remove(FROM_FINDER_SYSTEM);
+        if (tag.isEmpty()) {
+            stack.remove(DataComponents.CUSTOM_DATA);
+        }
+        else {
+            stack.set(DataComponents.CUSTOM_DATA, CustomData.of(tag));
+        }
+        return true;
+    }
+
     /** Donor {@code al.ab.aa(ServerWorld, BlockPos, Item)}: first trapped chest in x → y → z scan order. */
     @Nullable
     private static BlockPos fillTrappedChest(ServerLevel level, BlockPos center, ItemStack part) {
@@ -635,8 +660,7 @@ public final class D4CCorpseFinderService {
         for (ServerPlayer player : level.players()) {
             if (player.distanceToSqr(pos.getX(), pos.getY(), pos.getZ())
                     < MARKER_BROADCAST_DISTANCE_SQR
-                    && player.connection != null
-                    && player.connection.hasChannel(DevilPalmMarkerPayload.TYPE)) {
+                    && D4CPayloads.canReceive(player, DevilPalmMarkerPayload.TYPE)) {
                 PacketDistributor.sendToPlayer(player, payload);
             }
         }

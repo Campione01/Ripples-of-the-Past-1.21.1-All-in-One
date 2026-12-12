@@ -9,6 +9,8 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
 
+import javax.annotation.Nullable;
+
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 
 import net.minecraft.gametest.framework.GameTest;
@@ -27,6 +29,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import rotp.addons.d4c.D4CAddon;
 import rotp.addons.d4c.D4CConfig;
+import rotp.addons.d4c.D4CLoveTrainManga;
 import rotp.addons.d4c.D4CPhase2BService;
 import rotp.addons.d4c.D4CSaintCorpse;
 import rotp.addons.d4c.ability.D4CPhase2BAbility.Mode;
@@ -45,6 +48,8 @@ import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.StandSlots;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.mechanics.standdisc.StandDiscItem;
+import rotp.core.powersystem.ability.Ability;
+import rotp.core.powersystem.ability.input.AbilityInput;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 
@@ -69,6 +74,12 @@ public final class MihVesselGameTests {
     private static final String EXPOSURE = "rotp_d4c.mummification";
     // past D4C's next two 20-tick updates, which give stage IV and its stun
     private static final int UNCONSCIOUS_HIT_TICK = 45;
+    private static final String REFUSAL_BATCH = "mih_vessel_refusal";
+    // FB-13's steps, one a tick: presses while she is not allowed, the allow and the start, Love Train on her, the end
+    private static final int REFUSED_STEPS = 40;
+    private static final int PRESS_EVERY = 5;
+    private static final int CARRIED_STEPS = 40;
+    private static final int LAST_STEP = REFUSED_STEPS + 1 + CARRIED_STEPS + 1;
 
     private MihVesselGameTests() {}
 
@@ -89,6 +100,12 @@ public final class MihVesselGameTests {
             helper.assertTrue(!StandSlots.power(scene.maid, 1).hasPower(), "The page kept an unrelated Stand active");
             helper.assertTrue(state.get(LOCK_MASK) == 2 && !page.shown(1).isEmpty(),
                     "The menu did not sync just the backing row as read-only");
+            var backing = MihVessel.backingDisc(scene.maid);
+            // The move-to-front requests for the backing disc and its unbound duplicate.
+            page.clickMenuButton(scene.owner, 301);
+            page.clickMenuButton(scene.owner, 302);
+            helper.assertTrue(backing != null && backing.equals(MihVessel.backingDisc(scene.maid)) && page.rowLocked(1),
+                    "A prioritization request displaced the vessel's protected backing disc");
             scene.end();
             page.broadcastChanges();
             helper.assertTrue(state.get(LOCK_MASK) == 0, "The open page did not unlock after D4C dismissed Love Train");
@@ -286,6 +303,115 @@ public final class MihVesselGameTests {
         }
     }
 
+    // FB-13 as it was played: her owner, a D4C user, presses Love Train beside her while she holds Ticket to Ride but
+    // was never allowed vessel duty. Each press is refused for that reason, not as if no Ticket to Ride user stood
+    // there, while the server ticks on; once he allows her on her panel the press goes ahead, and Love Train runs on
+    // her until he ends it.
+    @GameTest(template = "empty", templateNamespace = MOD, batch = REFUSAL_BATCH, timeoutTicks = 200)
+    public static void loveTrainBesideHerBeforeSheIsAllowedSaysWhy(GameTestHelper helper) {
+        if (!loveTrainInstalled()) {
+            vesselStaysOff(helper);
+            return;
+        }
+        boolean previous = D4CConfig.LOVE_TRAIN_MANGA_MODE.get();
+        D4CConfig.LOVE_TRAIN_MANGA_MODE.set(true);
+        Scene scene = new Scene(helper, true);
+        boolean[] closed = {false};
+        Runnable close = () -> {
+            if (!closed[0]) {
+                closed[0] = true;
+                try {
+                    scene.close();
+                }
+                finally {
+                    D4CConfig.LOVE_TRAIN_MANGA_MODE.set(previous);
+                }
+            }
+        };
+        boolean scheduled = false;
+        try {
+            Ability loveTrain = StandPower.get(scene.owner).getAbility("love_train");
+            helper.assertTrue(loveTrain != null, "Fixture: the owner's D4C has no Love Train");
+            helper.assertTrue(!scene.pressLoveTrain(loveTrain) && scene.refusedAsNotAllowed(),
+                    "The first press beside her, never allowed, showed " + scene.owner.actionBar
+                            + " (she is refused for " + D4CLoveTrainVessel.canServe(scene.maid, scene.owner).reason()
+                            + ")");
+            List<String> wrong = new ArrayList<>();
+            int[] step = {0};
+            // a scheduled task never throws (checkFrom)
+            helper.onEachTick(() -> {
+                if (closed[0]) {
+                    return;
+                }
+                step[0]++;
+                String problem;
+                try {
+                    scene.owner.doTick();
+                    problem = refusalStep(scene, loveTrain, step[0]);
+                }
+                catch (RuntimeException failure) {
+                    problem = String.valueOf(failure);
+                }
+                if (problem != null) {
+                    wrong.add("step " + step[0] + ": " + problem);
+                }
+                if (problem != null || step[0] >= LAST_STEP) {
+                    try {
+                        close.run();
+                    }
+                    catch (RuntimeException failure) {
+                        wrong.add("close: " + failure);
+                    }
+                }
+            });
+            helper.startSequence()
+                    .thenWaitUntil(() -> helper.assertTrue(closed[0], "Love Train beside her is still at step "
+                            + step[0]))
+                    .thenExecute(() -> helper.assertTrue(wrong.isEmpty(), "Love Train beside her: " + wrong))
+                    .thenSucceed();
+            scheduled = true;
+        }
+        finally {
+            if (!scheduled) {
+                close.run();
+            }
+        }
+    }
+
+    @Nullable
+    private static String refusalStep(Scene scene, Ability loveTrain, int step) {
+        if (step <= REFUSED_STEPS) {
+            if (step % PRESS_EVERY == 0 && (scene.pressLoveTrain(loveTrain) || !scene.refusedAsNotAllowed())) {
+                return "a press beside her, never allowed, showed " + scene.owner.actionBar;
+            }
+            return scene.owner.hasEffect(D4CAddon.LOVE_TRAIN) || D4CLoveTrainVessel.isCarrying(scene.maid)
+                    || !scene.ownerHoldsCorpse() ? "Love Train ran on her before she was allowed" : null;
+        }
+        if (step == REFUSED_STEPS + 1) {
+            MihPanelMenu panel = new MihPanelMenu(22, scene.owner.getInventory(), scene.maid.getId());
+            try {
+                if (!panel.clickMenuButton(scene.owner, VESSEL_BUTTON) || !D4CLoveTrainVessel.isAllowed(scene.maid)) {
+                    return "her panel did not allow vessel duty";
+                }
+            }
+            finally {
+                panel.removed(scene.owner);
+            }
+            if (!scene.pressLoveTrain(loveTrain)) {
+                return "the press beside her, allowed, showed " + scene.owner.actionBar;
+            }
+            Reason reason = D4CLoveTrainVessel.canServe(scene.maid, scene.owner).reason();
+            return scene.execute(Mode.LOVE_TRAIN) && D4CLoveTrainVessel.isCarrying(scene.maid)
+                    && !scene.ownerHoldsCorpse() ? null : "Love Train did not start on her once allowed: " + reason;
+        }
+        if (step < LAST_STEP) {
+            return scene.owner.hasEffect(D4CAddon.LOVE_TRAIN) && D4CLoveTrainVessel.isCarrying(scene.maid) ? null
+                    : "Love Train on her ended by itself";
+        }
+        return scene.execute(Mode.LOVE_TRAIN_DEACTIVATE) && !D4CLoveTrainVessel.isCarrying(scene.maid)
+                && scene.ownerHoldsCorpse() ? null : "Love Train on her did not end and give the corpse back";
+    }
+
     private static boolean observe(StandPowerTransitions.TransitionQuery query) {
         if (query.target() != null && PUT_DOWN.equals(query.context().source())) {
             List<Entity> actors = ACTORS.get(query.target().getUUID());
@@ -442,6 +568,22 @@ public final class MihVesselGameTests {
         void assertLockedDisc() {
             helper.assertTrue(owner.actionBar.contains(LOCKED_DISC),
                     "The owner was not told the disc stays until Love Train ends: " + owner.actionBar);
+        }
+
+        /** His press of D4C's Love Train as the server's press handler checks it: whether it goes ahead. */
+        boolean pressLoveTrain(Ability loveTrain) {
+            owner.actionBar.clear();
+            StandPower.get(owner).recomputeAvailableMoves();
+            return AbilityInput.withConditionCheck(loveTrain, owner);
+        }
+
+        boolean refusedAsNotAllowed() {
+            return owner.actionBar.contains(D4CLoveTrainManga.MSG_VESSEL_NOT_ALLOWED)
+                    && !owner.actionBar.contains(D4CLoveTrainManga.MSG_NEEDS_VESSEL);
+        }
+
+        boolean ownerHoldsCorpse() {
+            return owner.getInventory().contains(stack -> stack.is(D4CAddon.COMPLETE_SAINT_CORPSE.get()));
         }
 
         MihBackpackMenu openPage() {

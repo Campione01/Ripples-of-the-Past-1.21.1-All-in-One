@@ -4,11 +4,17 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.addons.maidinheaven.MaidInHeavenAddon;
 import rotp.addons.maidinheaven.compat.tlm.hooks.TlmHooks;
 
 import rotp.addons.maidinheaven.config.MihConfig;
 import rotp.addons.maidinheaven.ops.MihMaids;
 import rotp.core.api.stand.StandUniquenessApi;
+import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.mechanics.standarrow.StandArrowItem;
+import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.standpower.StandInstance;
+import rotp.core.subsystems.uniqueness.PlayerStandRegistry;
 import rotp.core.api.stand.StandUniquenessApi.MobStandSource;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.type.StandType;
@@ -17,6 +23,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.OwnableEntity;
 
@@ -31,6 +38,37 @@ public final class MihAwakening {
             ResourceLocation.fromNamespaceAndPath("rotp_whitesnake", "whitesnake");
 
     private MihAwakening() {}
+
+    /** Resolve before impact damage or virus application. The Arrow user need not own the maid. */
+    public static boolean tryArrow(Entity shooter, Entity target) {
+        if (!(shooter instanceof ServerPlayer player) || !(target instanceof LivingEntity maid)
+                || !TlmHooks.isMaid(maid) || !MaidInHeavenAddon.isActive()
+                || !maid.isAlive() || StandUtil.isEntityStandUser(maid)
+                || !MihConfig.isTheWorld(MihMaids.standIdOf(player))) {
+            return false;
+        }
+        StandType snake = StandType.getAllEnabledStands().filter(type -> WHITESNAKE.equals(type.getId()))
+                .findFirst().orElse(null);
+        if (snake == null || StandUtil.isStandBanned(snake, false) || held(player.serverLevel().getServer())) {
+            return false;
+        }
+        if (!StandPowerTransitions.insert(PowerClass.STAND.attachGet(maid), new StandInstance(snake)).applied()) {
+            return false;
+        }
+        StandArrowItem.triggerArrowHitCriteria(java.util.Optional.of(player), maid, true);
+        return true;
+    }
+
+    private static boolean held(MinecraftServer server) {
+        var players = server.getPlayerList();
+        if (players.getPlayers().stream().anyMatch(player -> WHITESNAKE.equals(MihMaids.standIdOf(player)))) {
+            return true;
+        }
+        // Read exact ids, not the whole evolution family. Live equipment supersedes its saved copy.
+        return PlayerStandRegistry.get(server).snapshot().holdings().entrySet().stream()
+                .anyMatch(entry -> players.getPlayer(entry.getKey()) == null
+                        && WHITESNAKE.equals(entry.getValue().equipped()));
+    }
 
     /** The Stand she gets: Whitesnake when the rule holds, else {@code rolled}. */
     @Nullable

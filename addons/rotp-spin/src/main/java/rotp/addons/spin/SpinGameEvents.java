@@ -2,6 +2,7 @@ package rotp.addons.spin;
 
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.bus.api.EventPriority;
@@ -10,10 +11,12 @@ import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
 import net.neoforged.neoforge.event.entity.living.LivingFallEvent;
 import net.neoforged.neoforge.event.entity.living.LivingKnockBackEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import rotp.addons.spin.command.SpinCommands;
 import rotp.addons.spin.ability.SpinLessonAbilities;
+import rotp.addons.spin.ability.SpinOpticalIllusion;
 import rotp.addons.spin.config.SpinConfig;
 import rotp.addons.spin.effect.HemispatialNeglectEffect;
 import rotp.addons.spin.power.SpinData;
@@ -44,12 +47,18 @@ public final class SpinGameEvents {
     }
 
     @SubscribeEvent
+    public static void onLogin(PlayerEvent.PlayerLoggedInEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) SpinData.onLogin(player);
+    }
+
+    @SubscribeEvent
     public static void changeTarget(LivingChangeTargetEvent event) {
-        if (SpinConfig.WRECKING_NEGLECT_BLOCKS_RETARGET.get() && event.getEntity() instanceof Mob mob
-                && !mob.level().isClientSide() && mob.hasEffect(SpinAddon.NEGLECT)
-                && event.getNewAboutToBeSetTarget() != null
-                && HemispatialNeglectEffect.onLeft(mob, event.getNewAboutToBeSetTarget())) {
-            event.setNewAboutToBeSetTarget(null);
+        if (event.getEntity() instanceof Mob mob && !mob.level().isClientSide()
+                && event.getNewAboutToBeSetTarget() != null) {
+            LivingEntity target = SpinOpticalIllusion.substitute(mob, event.getNewAboutToBeSetTarget());
+            if (SpinConfig.WRECKING_NEGLECT_BLOCKS_RETARGET.get() && mob.hasEffect(SpinAddon.NEGLECT)
+                    && HemispatialNeglectEffect.onLeft(mob, target)) target = null;
+            event.setNewAboutToBeSetTarget(target);
         }
     }
 

@@ -86,7 +86,7 @@ public final class BlackHoleRuntimeGameTests {
         var owner = new RecordingPlayer(helper);
         var centre = helper.absoluteVec(new Vec3(1.5, 5, 1.5));
         var hole = open(helper, owner, centre, 2_000);
-        helper.assertValueEqual(TwohSoulEnergy.get(owner), 1_200L, "Opening debit exactly once");
+        helper.assertValueEqual(TwohSoulEnergy.get(owner), 1_870L, "Opening debit exactly once");
         helper.assertTrue(owner.phase("OPEN").payload().clamped() && hole.position().equals(centre),
                 "OPEN lost the server placement or clamp flag");
         helper.assertTrue(BlackHoleRuntime.processId(owner) > Integer.MAX_VALUE,
@@ -201,14 +201,16 @@ public final class BlackHoleRuntimeGameTests {
 
     @GameTest(template = "empty", batch = "twohBlackHoleEconomy")
     public static void vetoAndUnpaidUpkeepEndWithoutChargingOrBursting(GameTestHelper helper) {
+        // the run keeps its server config file between runs, so the live value alone cannot show a shipped default
+        helper.assertValueEqual(TwohConfig.BLACK_HOLE_OPEN_SOULS.getDefault(), 130, "Default Black Hole opening souls");
         var owner = new RecordingPlayer(helper);
         var stand = summon(helper, owner);
         Vec3 centre = helper.absoluteVec(new Vec3(1.5, 5, 1.5));
         var target = new BlackHoleAim.Target(centre, false, 5);
-        TwohSoulEnergy.set(owner, 799);
+        TwohSoulEnergy.set(owner, 129);
         helper.assertValueEqual(BlackHoleRuntime.preview(owner, target), new BlackHoleRuntime.Refusal("NO_SOULS", 1),
                 "Placement preview must give the missing opening souls");
-        TwohSoulEnergy.set(owner, 800);
+        TwohSoulEnergy.set(owner, 130);
         List<Boolean> placementChecks = new ArrayList<>();
         Consumer<BlackHoleEvent.Pre> veto = event -> {
             if (event.getOwner() == owner) {
@@ -221,7 +223,7 @@ public final class BlackHoleRuntimeGameTests {
             helper.assertValueEqual(BlackHoleRuntime.preview(owner, target).code(), "PROTECTED", "Aim veto");
             helper.assertValueEqual(BlackHoleRuntime.open(owner, stand, target, 0).code(), "PROTECTED", "Open veto");
             helper.assertValueEqual(placementChecks, List.of(true, false), "Preview and commit protection hooks");
-            helper.assertValueEqual(TwohSoulEnergy.get(owner), 800L, "Veto changed the soul balance");
+            helper.assertValueEqual(TwohSoulEnergy.get(owner), 130L, "Veto changed the soul balance");
             helper.assertTrue(owner.packets.isEmpty(), "A vetoed placement produced a hole cue");
         }
         finally {
@@ -262,7 +264,7 @@ public final class BlackHoleRuntimeGameTests {
                 "Unpaid upkeep did not publish END")).thenExecute(() -> {
             var end = owner.phase("END");
             helper.assertValueEqual(hole.age(), 20, "First unpaid upkeep age");
-            helper.assertValueEqual(end.tick(), opened.tick() + 21, "First unpaid upkeep tick");
+            helper.assertValueEqual(end.tick(), opened.tick() + 20, "First elapsed second bills upkeep");
             helper.assertValueEqual(end.payload().endKind(), "FIZZLE", "Unpaid upkeep end reason");
             helper.assertValueEqual(end.payload().holeId(), holeId, "End packet entity ID");
             helper.assertTrue(hole.isRemoved() && level.getEntity(holeId) == null && BlackHoleRuntime.processId(owner) < 0,
@@ -359,14 +361,14 @@ public final class BlackHoleRuntimeGameTests {
             helper.assertTrue(held.isActive() && held.ticksLeft() < 60 && time.isTimeStopped(hole),
                     "The core stop must still hold while its own timer advances");
             helper.assertValueEqual(hole.age(), 0, "The hole aged in stopped time");
-            helper.assertValueEqual(TwohSoulEnergy.get(owner), 1_200L, "The hole charged upkeep in stopped time");
+            helper.assertValueEqual(TwohSoulEnergy.get(owner), 1_870L, "The hole charged upkeep in stopped time");
             helper.assertValueEqual(victim.position(), frozenPosition, "The hole moved its target in stopped time");
             held.release();
             helper.assertTrue(!time.isTimeStopped(hole), "The core failed to resume the hole's chunk");
         });
         helper.runAfterDelay(48, () -> {
             helper.assertTrue(hole.age() >= 21 && hole.age() <= 24, "The hole clock failed to resume from age zero");
-            helper.assertValueEqual(TwohSoulEnergy.get(owner), 1_140L, "First payable upkeep after time resumed");
+            helper.assertValueEqual(TwohSoulEnergy.get(owner), 1_860L, "First payable upkeep after time resumed");
             helper.assertTrue(victim.position().x < frozenPosition.x, "The hole failed to pull after time resumed");
             helper.succeed();
         });
@@ -383,13 +385,13 @@ public final class BlackHoleRuntimeGameTests {
         owner.atCleanup(() -> TimeFlowFields.remove(level.getServer(), id));
         helper.runAfterDelay(12, () -> {
             helper.assertTrue(hole.age() >= 22 && hole.age() <= 26, "The hole did not advance on 2x local time");
-            helper.assertValueEqual(TwohSoulEnergy.get(owner), 1_140L, "Fast field crossed exactly one upkeep boundary");
+            helper.assertValueEqual(TwohSoulEnergy.get(owner), 1_860L, "Fast field crossed exactly one upkeep boundary");
             int fastAge = hole.age();
             helper.assertTrue(TimeFlowFields.update(level.getServer(), id,
                     new TimeFlowFields.Field(source, scope, 0.5F, e -> e == hole)), "Flow fixture disappeared");
             helper.runAfterDelay(8, () -> {
                 helper.assertValueEqual(hole.age() - fastAge, 4, "The hole did not carry fractional steps on 0.5x time");
-                helper.assertValueEqual(TwohSoulEnergy.get(owner), 1_140L, "The slow field charged ahead of the next boundary");
+                helper.assertValueEqual(TwohSoulEnergy.get(owner), 1_860L, "The slow field charged ahead of the next boundary");
                 helper.succeed();
             });
         });
@@ -551,20 +553,21 @@ public final class BlackHoleRuntimeGameTests {
         enterOwnRealm(helper, owner).thenExecute(() -> {
             int holeId = openRealmHole(helper, owner);
             var floor = owner.blockPosition().below();
-            helper.assertValueEqual(TwohSoulEnergy.get(owner), 1_920L, "Realm black hole opening debit");
+            helper.assertValueEqual(TwohSoulEnergy.get(owner), 1_987L, "Realm black hole opening debit");
             var hud = owner.overtime.getLast();
-            helper.assertTrue(hud.active() && hud.realmPrice() && hud.costPerSecond() == 6,
+            helper.assertTrue(hud.active() && hud.realmPrice() && hud.costPerSecond() == 1,
                     "Black hole HUD omitted the active realm price");
-            helper.assertValueEqual(BlackHoleRuntime.drainPerSecond(owner), 6L, "Reported realm upkeep");
+            helper.assertValueEqual(BlackHoleRuntime.drainPerSecond(owner), 1L, "Reported realm upkeep");
             var balances = balancesAtHoleAges(owner, holeId);
             helper.runAfterDelay(402, () -> {
                 var fifth = balances.get(100);
                 helper.assertTrue(fifth != null && fifth.process() != null && fifth.process().elapsedSeconds() == 5
-                                && fifth.process().costPerSecond() == 6,
+                                && fifth.process().costPerSecond() == 1,
                         "Black hole process row must combine realm upkeep and elapsed seconds");
-                helper.assertValueEqual(fifth.souls(), 1_896L, "Five-second realm debit");
-                helper.assertValueEqual(balances.get(200).souls(), 1_866L, "Ten-second realm debit");
-                helper.assertValueEqual(balances.get(400).souls(), 1_806L, "Twenty-second realm debit");
+                // each second is paid on the tick it completes, so at age 100 five seconds are paid
+                helper.assertValueEqual(fifth.souls(), 1_982L, "Five-second realm debit");
+                helper.assertValueEqual(balances.get(200).souls(), 1_977L, "Ten-second realm debit");
+                helper.assertValueEqual(balances.get(400).souls(), 1_967L, "Twenty-second realm debit");
                 helper.assertTrue(TwohRealm.arenaFloor() == owner.serverLevel().getBlockState(floor),
                         "The black hole ate the realm floor within its core");
                 helper.succeed();
@@ -588,7 +591,8 @@ public final class BlackHoleRuntimeGameTests {
             helper.assertValueEqual(TwohSoulEnergy.get(owner), 1_920L, "Fractional realm opening debit");
             var balances = balancesAtHoleAges(owner, holeId);
             helper.runAfterDelay(102, () -> {
-                helper.assertValueEqual(balances.get(100).souls(), 1_895L, "Opening and upkeep fractions carry into the same debit");
+                // 80.6 opening (0.6 carried) and five seconds of 6.1: 0.6 + 30.5 = 31.1 -> 31
+                helper.assertValueEqual(balances.get(100).souls(), 1_889L, "Opening and upkeep fractions carry into the same debit");
                 helper.succeed();
             });
         });

@@ -27,12 +27,12 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.twoh.TwohOverwriteRuntime.Bound;
-import rotp.addons.twoh.net.OverwriteArmedPayload;
-import rotp.addons.twoh.net.OverwriteWire.Assignment;
+import rotp.addons.twoh.net.OverwriteChargeV2Payload;
+import rotp.addons.twoh.net.OverwriteWire.ChargePhase;
+import rotp.addons.twoh.net.OverwriteWire.ChargeResult;
 import rotp.addons.twoh.net.OverwriteWire.CrosshairKind;
-import rotp.addons.twoh.net.OverwriteWire.Operation;
+import rotp.addons.twoh.net.OverwriteWire.ResultCode;
 import rotp.addons.twoh.net.OverwriteWire.TargetKind;
-import rotp.addons.twoh.net.OverwriteWire.TargetMode;
 import rotp.addons.twoh.overwrite.OverwriteReach;
 import rotp.addons.twoh.overwrite.OverwriteTargetLock;
 import rotp.addons.twoh.overwrite.revive.ReviveRecords;
@@ -71,15 +71,15 @@ public final class TwohOverwriteViewWireGameTests {
         var fluid = TwohOverwriteView.descriptor(viewer, state,
                 Bound.object(TargetKind.CROSSHAIR, new OverwriteTargetLock(level.dimension(), fluidHit, null)));
 
-        var operation = new Operation(0, TargetMode.CROSSHAIR, 1, -1, -1, false, null, -1);
-        var assignments = List.of(ordinary, custom, literal, block, fluid).stream()
-                .map(descriptor -> new Assignment(descriptor, operation, 1)).toList();
-        var packet = new OverwriteArmedPayload(operation, -1, assignments, assignments.size());
+        var results = List.of(ordinary, custom, literal, block, fluid).stream()
+                .map(descriptor -> new ChargeResult(descriptor, ResultCode.SUCCESS, null)).toList();
+        var packet = new OverwriteChargeV2Payload(ChargePhase.END, true, List.of(), 5, 0,
+                0, true, List.of(), results);
         var buffer = new FriendlyByteBuf(Unpooled.buffer());
         try {
-            OverwriteArmedPayload.STREAM_CODEC.encode(buffer, packet);
-            var names = OverwriteArmedPayload.STREAM_CODEC.decode(buffer).assignments().stream()
-                    .map(assignment -> assignment.target().name()).toList();
+            OverwriteChargeV2Payload.STREAM_CODEC.encode(buffer, packet);
+            var names = OverwriteChargeV2Payload.STREAM_CODEC.decode(buffer).results().stream()
+                    .map(result -> result.target().name()).toList();
             helper.assertValueEqual(names.get(0), EntityType.ZOMBIE.getDescription(), "default mob translation");
             helper.assertValueEqual(names.get(1), translated, "custom translation with style, fallback and argument");
             helper.assertValueEqual(names.get(2), literalName, "literal custom name matching a translation key");

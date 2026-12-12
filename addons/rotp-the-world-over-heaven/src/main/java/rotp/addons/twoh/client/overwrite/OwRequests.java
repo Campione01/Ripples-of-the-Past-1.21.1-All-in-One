@@ -99,6 +99,12 @@ public final class OwRequests {
          */
         void race(SessionNonce nonce, TargetKind target, int row, RaceModel.Action action,
                 @Nullable RaceModel.Edit edit, @Nullable ResourceLocation archive);
+
+        /** Whether his fists leave marks (the fourth preference; it was the mark_toggle skill). */
+        default void marks(boolean enabled) {}
+
+        /** Restores one of his own written states at once and for free, by its authored-state id. */
+        default void restoreOwn(long id) {}
     }
 
     /** What the effect editor sends: the mode (HELD, EATEN), the effects, their time, and the stack's traits. */
@@ -328,6 +334,14 @@ public final class OwRequests {
 
     public static void endProcess(long id) {
         send(() -> sender.endProcess(id));
+    }
+
+    public static void marks(boolean enabled) {
+        send(() -> sender.marks(enabled));
+    }
+
+    public static void restoreOwn(long id) {
+        send(() -> sender.restoreOwn(id));
     }
 
     public static void pageClose(SessionNonce nonce) {

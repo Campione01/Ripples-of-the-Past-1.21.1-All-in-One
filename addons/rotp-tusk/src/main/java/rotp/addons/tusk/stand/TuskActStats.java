@@ -24,7 +24,7 @@ public final class TuskActStats {
         { 3, 3, 2, 2, 12, 3 },
         { 5, 5, 5, 7, 10, 8 },
         { 7, 7, 5, 7, 7, 10 },
-        { 16, 14, 8, 11, 16, 13 }
+        { 18, 14, 8, 11, 16, 13 }
     };
 
     private TuskActStats() {}

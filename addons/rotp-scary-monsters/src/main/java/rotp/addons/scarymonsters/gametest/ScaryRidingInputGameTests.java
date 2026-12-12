@@ -15,6 +15,7 @@ import net.minecraft.network.protocol.game.ServerboundPlayerInputPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
@@ -44,6 +45,10 @@ public final class ScaryRidingInputGameTests {
             f.stand.moveTo(f.at(0, 0, -3));
             var mount = spawn(f, ScaryMonstersAddon.DINOSAUR.get(), "raptor_steed",
                     ScaryDinosaurType.MEDIUM, f.at(2.5, 0, 0));
+            // Fix the effective size and yaw at the geometry where the seated guest covers the center.
+            mount.getAttribute(Attributes.SCALE).setBaseValue(0.512D / mount.getSourceScale());
+            mount.refreshDimensions();
+            mount.setYRot(6.0F);
             var guest = f.player("RideWireGuest", f.at(2.5, 0, 2.5));
             var allowGuests = ScaryMonstersConfig.OTHERS_MAY_RIDE;
             boolean previous = allowGuests.get();
@@ -58,7 +63,7 @@ public final class ScaryRidingInputGameTests {
                 h.assertTrue(guest.getVehicle() == mount && mount.getControllingPassenger() == guest,
                         "The guest's right-click packet did not mount the raptor with othersMayRide enabled");
 
-                rightClick(f, f.owner, mount);
+                rightClick(f, f.owner, mount, mount.position().add(0.0D, mount.getBbHeight() * 0.25D, 0.0D));
                 h.assertTrue(f.owner.getVehicle() == null && mount.getPassengers().size() == 1
                                 && mount.getControllingPassenger() == guest,
                         "The owner's right-click packet did not respect the occupied raptor seat");
@@ -120,7 +125,11 @@ public final class ScaryRidingInputGameTests {
     }
 
     private static void rightClick(Fixture f, ServerPlayer player, ScaryDinosaurEntity mount) {
-        player.lookAt(EntityAnchorArgument.Anchor.EYES, mount.getBoundingBox().getCenter());
+        rightClick(f, player, mount, mount.getBoundingBox().getCenter());
+    }
+
+    private static void rightClick(Fixture f, ServerPlayer player, ScaryDinosaurEntity mount, Vec3 aimPoint) {
+        player.lookAt(EntityAnchorArgument.Anchor.EYES, aimPoint);
         Vec3 eyes = player.getEyePosition(1.0F);
         double entityReach = player.entityInteractionRange();
         double reach = Math.max(entityReach, player.blockInteractionRange());

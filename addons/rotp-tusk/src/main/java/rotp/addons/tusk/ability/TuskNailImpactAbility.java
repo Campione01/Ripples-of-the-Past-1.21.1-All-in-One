@@ -86,8 +86,9 @@ public final class TuskNailImpactAbility extends StandEntityAbility {
                     TuskAddon.JOHNNY_BURST.get(), user.getSoundSource(), 1.0F, 1.0F);
         }
         groundShockwave(level, stand, victim);
-        if (!(stand instanceof TuskEntity tusk) || !tusk.nailSpinAppliedEarly(victim)) {
-            InfiniteSpinEffect.apply(victim, user);
+        TuskEntity tusk = stand instanceof TuskEntity entity ? entity : null;
+        if (tusk == null || !tusk.nailSpinAppliedEarly(victim)) {
+            InfiniteSpinEffect.apply(victim, user, tusk != null && tusk.hasGoldenAssault());
         }
         TuskParticleEmitter.sendImpact(level, impactParticle(level), stand, victim.getRandomX(1.0),
                 victim.getY() + victim.getBbHeight() * (0.65 + level.random.nextDouble() * 0.33),

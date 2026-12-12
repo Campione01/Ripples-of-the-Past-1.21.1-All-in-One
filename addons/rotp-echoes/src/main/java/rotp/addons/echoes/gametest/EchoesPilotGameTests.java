@@ -469,6 +469,20 @@ public final class EchoesPilotGameTests {
                             && resistance != null && resistance.getAmplifier() == 0,
                     "1.16 DisablerTagHandler.enable removes exactly the freeze's effects when " + mode
                             + " ends; the target kept" + activeEffects(target) + ", jump " + jumpRise(target));
+
+            String alias = handFreeze ? "\u6e05\u9664\u51cd\u7d50" : "CLEAR_FREEZE";
+            Pig otherTarget = pig(helper, target.position().add(1.0D, 0.0D, 0.0D));
+            try {
+                frozen.activate(target, user.getUUID(), 0);
+                EchoesFreezeState otherFreeze = RotpEchoes.freezeState(otherTarget);
+                otherFreeze.activate(otherTarget, UUID.randomUUID(), 0);
+                user.getServer().getCommands().performPrefixedCommand(
+                        user.createCommandSourceStack().withPermission(0), "echo " + alias);
+                helper.assertTrue(!frozen.active() && otherFreeze.active(),
+                        "The /echo " + alias + " alias must release only the ordinary caller's freeze");
+            } finally {
+                otherTarget.discard();
+            }
         } finally {
             if (target != null) {
                 target.discard();

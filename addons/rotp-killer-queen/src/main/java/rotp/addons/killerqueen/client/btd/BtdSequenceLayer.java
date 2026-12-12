@@ -13,14 +13,14 @@ import net.neoforged.api.distmarker.OnlyIn;
 
 /**
  * The rewind as the one who remembers sees it (DESIGN-btd.md 4.5), over everything else on the screen: it is the top
- * GUI layer and draws {@link BtdSequenceTimeline}'s steps at their depth within it.
+ * GUI layer and draws {@link BtdSequenceTimeline}'s steps at their depth within it. F1 hides it; its time runs on.
  */
 @OnlyIn(Dist.CLIENT)
 public final class BtdSequenceLayer implements LayeredDraw.Layer {
     @Override
     public void render(GuiGraphics graphics, DeltaTracker deltaTracker) {
         BtdLook.Sequence sequence = BtdLook.sequence();
-        if (sequence == null) {
+        if (sequence == null || Minecraft.getInstance().options.hideGui) {
             return;
         }
         float t = BtdLook.sequenceTime(sequence, deltaTracker.getGameTimeDeltaPartialTick(true));

@@ -76,20 +76,20 @@ public final class TwohProjectileLimitsGameTests {
                 projectiles.add(arrow(helper, fixture.stand().position().add(0, 1, 1), null));
             }
             TwohConfig.MAX_OVERWRITES_PER_AUTHOR.set(1);
-            applyPaid(helper, fixture, plan(fixture, projectiles.getFirst(), stasis, limits), 20);
+            applyPaid(helper, fixture, plan(fixture, projectiles.getFirst(), stasis, limits), 3);
             helper.assertValueEqual(plan(fixture, projectiles.get(1), stasis, limits).code(), Code.LIMIT_REACHED,
                     "The finite author quota must count a written stasis");
             TwohConfig.MAX_OVERWRITES_PER_AUTHOR.set(TwohConfig.UNLIMITED);
             for (int index = 1; index < 8; index++) {
-                applyPaid(helper, fixture, plan(fixture, projectiles.get(index), stasis, limits), 20);
+                applyPaid(helper, fixture, plan(fixture, projectiles.get(index), stasis, limits), 3);
             }
             helper.assertValueEqual(plan(fixture, projectiles.get(8), stasis, limits).code(), Code.LIMIT_REACHED,
                     "An arm-free caster must be stopped at eight existing stases");
-            helper.assertValueEqual(TwohSoulEnergy.get(fixture.player()), 1840L, "Refusal cannot debit the ninth target");
+            helper.assertValueEqual(TwohSoulEnergy.get(fixture.player()), 1976L, "Refusal cannot debit the ninth target");
 
             liveParts.set(RIGHT_ARM);
             for (int index = 8; index < 64; index++) {
-                applyPaid(helper, fixture, plan(fixture, projectiles.get(index), stasis, limits), 20);
+                applyPaid(helper, fixture, plan(fixture, projectiles.get(index), stasis, limits), 3);
             }
             helper.assertValueEqual(plan(fixture, projectiles.get(64), stasis, limits).code(), Code.LIMIT_REACHED,
                     "The right arm must allow sixty-four stases and refuse the sixty-fifth");
@@ -134,7 +134,7 @@ public final class TwohProjectileLimitsGameTests {
             helper.assertTrue(aimed == central, "The live ray must select the aimed vanilla arrow in contact range");
             var single = plan(fixture, aimed, reverse, limits);
             helper.assertValueEqual(single.targets().size(), 1, "Only the aimed projectile is selected without the arm");
-            applyPaid(helper, fixture, single, 10);
+            applyPaid(helper, fixture, single, 2);
             helper.assertTrue(central.getOwner() == fixture.player() && rotpProjectile.getOwner() == previousOwner
                     && outside.getOwner() == previousOwner, "The reverse must change ownership of only the aimed arrow");
             assertAimedAt(helper, central, previousOwner);
@@ -145,7 +145,7 @@ public final class TwohProjectileLimitsGameTests {
             helper.assertTrue(area.targets().containsAll(List.of(central, rotpProjectile, ownerless))
                     && area.targets().size() == 3 && !area.targets().contains(outside),
                     "The right arm must select only projectiles inside four blocks even without a crosshair target");
-            applyPaid(helper, fixture, area, 30);
+            applyPaid(helper, fixture, area, 6);
             helper.assertTrue(central.getOwner() == fixture.player() && rotpProjectile.getOwner() == fixture.player()
                     && ownerless.getOwner() == fixture.player() && outside.getOwner() == previousOwner,
                     "The area reverse must use the author and must leave the out-of-range projectile alone");
@@ -175,7 +175,7 @@ public final class TwohProjectileLimitsGameTests {
         helper.assertTrue(helper.getLevel().addFreshEntity(boat), "Unable to add the object target");
         var copy = EntityType.BOAT.create(helper.getLevel());
         try {
-            applyPaid(helper, fixture, plan(fixture, boat, stasis, limits), 20);
+            applyPaid(helper, fixture, plan(fixture, boat, stasis, limits), 3);
             var state = TwohProjectileStasis.restorable(fixture.player(), boat);
             helper.assertTrue(state != null && boat.getDeltaMovement().equals(Vec3.ZERO) && boat.isNoGravity(),
                     "Stasis must write a record and immediately freeze an object");
@@ -201,7 +201,7 @@ public final class TwohProjectileLimitsGameTests {
 
             var restore = TwohProjectileOverwrites.prepareRestore(fixture.player(), fixture.stand(), copy,
                     definition("restore_truth"), loaded.id(), false);
-            applyPaid(helper, fixture, restore, 5);
+            applyPaid(helper, fixture, restore, 0);
             helper.assertTrue(!copy.isNoGravity() && copy.getDeltaMovement().equals(MOTION)
                     && TwohProjectileStasis.restorable(fixture.player(), copy) == null
                     && !NeoForge.EVENT_BUS.post(new EntityTickEvent.Pre(copy)).isCanceled(),
@@ -229,12 +229,12 @@ public final class TwohProjectileLimitsGameTests {
         var limits = limits(inviolability, liveParts);
         try {
             TwohSoulEnergy.set(player, 100);
-            applyPaid(helper, fixture, plan(fixture, player, inviolability, limits), 30);
+            applyPaid(helper, fixture, plan(fixture, player, inviolability, limits), 5);
             long baseline = TwohInviolability.process(player).id();
             var melee = incoming(player, player.damageSources().playerAttack(plainAttacker), 4);
-            helper.assertTrue(!melee.isCanceled() && melee.getAmount() == 4 && TwohSoulEnergy.get(player) == 70,
+            helper.assertTrue(!melee.isCanceled() && melee.getAmount() == 4 && TwohSoulEnergy.get(player) == 95,
                     "Without the right arm, a melee attack passes unmodified and passive armour stays off");
-            helper.assertTrue(incoming(player, projectileHit, 4).isCanceled() && TwohSoulEnergy.get(player) == 52,
+            helper.assertTrue(incoming(player, projectileHit, 4).isCanceled() && TwohSoulEnergy.get(player) == 77,
                     "Projectile negation must cost ten plus twice the damage");
 
             TwohSoulEnergy.set(player, 17);
@@ -245,18 +245,18 @@ public final class TwohProjectileLimitsGameTests {
 
             liveParts.set(RIGHT_ARM);
             TwohSoulEnergy.set(player, 150);
-            applyPaid(helper, fixture, plan(fixture, player, inviolability, limits), 30);
+            applyPaid(helper, fixture, plan(fixture, player, inviolability, limits), 5);
             helper.assertTrue(!TwohInviolability.end(player, baseline), "A stale process id must not stop a new process");
             var standDamage = fixture.stand().damageSources().playerAttack(standUser);
-            helper.assertTrue(incoming(fixture.stand(), standDamage, 6).isCanceled() && TwohSoulEnergy.get(player) == 87,
+            helper.assertTrue(incoming(fixture.stand(), standDamage, 6).isCanceled() && TwohSoulEnergy.get(player) == 112,
                     "The right arm must cover an attack on the Stand and charge 1.5 times against a Stand user");
             var environmental = incoming(player, player.damageSources().fall(), 4);
-            helper.assertTrue(!environmental.isCanceled() && environmental.getAmount() == 4 && TwohSoulEnergy.get(player) == 87,
+            helper.assertTrue(!environmental.isCanceled() && environmental.getAmount() == 4 && TwohSoulEnergy.get(player) == 112,
                     "Environmental damage must not be billed as an attack");
 
             liveParts.set(Set.of());
             TwohInviolability.tick(player);
-            helper.assertTrue(TwohInviolability.process(player) == null && TwohSoulEnergy.get(player) == 87,
+            helper.assertTrue(TwohInviolability.process(player) == null && TwohSoulEnergy.get(player) == 112,
                     "Losing the right arm must end the enhanced process without another debit");
             helper.assertTrue(incoming(player, player.damageSources().generic(), 4).isCanceled(),
                     "Passive Aura Armor must resume once the process stops");
@@ -273,18 +273,18 @@ public final class TwohProjectileLimitsGameTests {
         Fixture fixture = fixture(helper);
         var player = fixture.player();
         var inviolability = definition("negate_attacks");
-        TwohSoulEnergy.set(player, 35);
+        TwohSoulEnergy.set(player, 6);
         applyPaid(helper, fixture, plan(fixture, player, inviolability, limits(inviolability,
-                new AtomicReference<>(Set.of()))), 30);
+                new AtomicReference<>(Set.of()))), 5);
         helper.runAfterDelay(20, () -> {
             TwohInviolability.tick(player);
-            helper.assertTrue(TwohInviolability.process(player) != null && TwohSoulEnergy.get(player) == 2,
-                    "The first full second must cost three souls");
+            helper.assertTrue(TwohInviolability.process(player) != null && TwohSoulEnergy.get(player) == 0,
+                    "The first full second must cost one soul");
         });
         helper.runAfterDelay(40, () -> {
             TwohInviolability.tick(player);
-            helper.assertTrue(TwohInviolability.process(player) == null && TwohSoulEnergy.get(player) == 2,
-                    "The unaffordable second must end the process without taking the remaining souls");
+            helper.assertTrue(TwohInviolability.process(player) == null && TwohSoulEnergy.get(player) == 0,
+                    "The unaffordable second must end the process without creating debt");
             helper.succeed();
         });
     }

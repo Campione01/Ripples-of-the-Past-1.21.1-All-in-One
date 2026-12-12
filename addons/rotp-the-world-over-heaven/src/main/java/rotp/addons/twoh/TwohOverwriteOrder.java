@@ -35,8 +35,7 @@ record TwohOverwriteOrder(ResourceLocation id, TargetMode mode, double magnitude
                           boolean permanent, @Nullable UUID record, @Nullable ResultSelection result,
                           @Nullable PositionInput positionInput, @Nullable UUID secondMark,
                           @Nullable TwohItemWriteTarget itemTarget, @Nullable GrantChoice grant,
-                          @Nullable TwohWorldRuleOrder worldRule, @Nullable TwohTimeFlow.Selection timeFlow,
-                          boolean useChargeStartLook) {
+                          @Nullable TwohWorldRuleOrder worldRule, @Nullable TwohTimeFlow.Selection timeFlow) {
     private static final ResourceLocation WORLD_RULE = TheWorldOverHeavenAddon.id("world_rule");
 
     TwohOverwriteOrder(ResourceLocation id, TargetMode mode, double magnitude, String shape, String option,
@@ -44,17 +43,17 @@ record TwohOverwriteOrder(ResourceLocation id, TargetMode mode, double magnitude
             @Nullable PositionInput positionInput, @Nullable UUID secondMark,
             @Nullable TwohItemWriteTarget itemTarget, @Nullable GrantChoice grant) {
         this(id, mode, magnitude, shape, option, permanent, record, result, positionInput,
-                secondMark, itemTarget, grant, null, null, false);
+                secondMark, itemTarget, grant, null, null);
     }
 
     static TwohOverwriteOrder worldRule(TwohWorldRuleOrder order) {
         return new TwohOverwriteOrder(WORLD_RULE, TargetMode.WORLD, 0, "", "", false,
-                null, null, null, null, null, null, order, null, false);
+                null, null, null, null, null, null, order, null);
     }
 
     static TwohOverwriteOrder timeFlow(TwohTimeFlow.Selection selection) {
         return new TwohOverwriteOrder(TwohTimeFlow.ID, TargetMode.WORLD, selection.spec().multiplier(), "", "",
-                false, null, null, null, null, null, null, null, selection, false);
+                false, null, null, null, null, null, null, null, selection);
     }
 
     TwohOverwriteOrder(ResourceLocation id, TargetMode mode, double magnitude, String shape, String option,
@@ -74,40 +73,23 @@ record TwohOverwriteOrder(ResourceLocation id, TargetMode mode, double magnitude
 
     TwohOverwriteOrder withItemTarget(@Nullable TwohItemWriteTarget target) {
         return new TwohOverwriteOrder(id, mode, magnitude, shape, option, permanent, record, result,
-                positionInput, secondMark, target, grant, null, null, useChargeStartLook);
+                positionInput, secondMark, target, grant, worldRule, timeFlow);
     }
 
     TwohOverwriteOrder withMagnitude(double value) {
         return new TwohOverwriteOrder(id, mode, value, shape, option, permanent, record, result,
-                positionInput, secondMark, itemTarget, grant, null, null, useChargeStartLook);
+                positionInput, secondMark, itemTarget, grant, worldRule, timeFlow);
     }
 
     TwohOverwriteOrder withPermanent(boolean permanent) {
         return new TwohOverwriteOrder(id, mode, magnitude, shape, option, permanent, record, result,
-                positionInput, secondMark, itemTarget, grant, worldRule, timeFlow, useChargeStartLook);
+                positionInput, secondMark, itemTarget, grant, worldRule, timeFlow);
     }
 
     TwohOverwriteOrder withGrant(ItemEdit edit) {
         var choice = new GrantChoice(edit.effects(), edit.permanent() ? -1 : edit.ticks(), edit.removeGrant());
         return new TwohOverwriteOrder(id, mode, magnitude, shape, option, permanent, record, result,
-                positionInput, secondMark, itemTarget, choice, null, null, useChargeStartLook);
-    }
-
-    /** Keep the page input for validation and its wire echo and sample the throw direction when charging. */
-    TwohOverwriteOrder asPageAssignment() {
-        if (!(positionInput instanceof PositionInput.Throw)) {
-            return this;
-        }
-        return new TwohOverwriteOrder(id, mode, magnitude, shape, option, permanent, record, result,
-                positionInput, secondMark, itemTarget, grant, worldRule, timeFlow, true);
-    }
-
-    TwohOverwriteOrder lockThrowDirection(Vec3 look) {
-        if (!useChargeStartLook) {
-            return this;
-        }
-        return new TwohOverwriteOrder(id, mode, magnitude, shape, option, permanent, record, result,
-                new PositionInput.Throw(look), secondMark, itemTarget, grant, worldRule, timeFlow, false);
+                positionInput, secondMark, itemTarget, choice, worldRule, timeFlow);
     }
 
     record GrantChoice(List<EffectChoice> effects, int ticks, boolean remove) {
@@ -213,9 +195,10 @@ record TwohOverwriteOrder(ResourceLocation id, TargetMode mode, double magnitude
             return result.wire() == null ? null : result;
         }
     }
-    private static final String[] DEFAULT_IDS = {"harm", "erase", "heal", "will_ally", "recall_stand", "revive"};
+    private static final String[] DEFAULT_IDS = {"harm", "erase", "heal", "will_ally", "recall_stand", "revive",
+            "cleanse", "fist_erase"};
     private static final TargetMode[] DEFAULT_MODES = {TargetMode.CROSSHAIR, TargetMode.CROSSHAIR, TargetMode.SELF,
-            TargetMode.CROSSHAIR, TargetMode.CROSSHAIR, TargetMode.LATEST_DEAD};
+            TargetMode.CROSSHAIR, TargetMode.CROSSHAIR, TargetMode.LATEST_DEAD, TargetMode.SELF, TargetMode.SELF};
 
     static @Nullable TwohOverwriteOrder fromWire(Operation input, @Nullable UUID record) {
         return fromWire(null, input, record, List.of(), null);
@@ -331,6 +314,7 @@ record TwohOverwriteOrder(ResourceLocation id, TargetMode mode, double magnitude
         if (record != null) {
             saved.putUUID("record", record);
         }
+        if (secondMark != null) saved.putUUID("second_mark", secondMark);
         if (result != null) {
             result.save(saved);
         }
@@ -359,7 +343,12 @@ record TwohOverwriteOrder(ResourceLocation id, TargetMode mode, double magnitude
                 tag.putInt("slot", point.slot());
                 tag.putBoolean("save", point.save());
             }
-            case PositionInput.Throw ignored -> tag.putString("kind", "throw");
+            case PositionInput.Throw thrust -> {
+                tag.putString("kind", "throw");
+                tag.putDouble("x", thrust.direction().x);
+                tag.putDouble("y", thrust.direction().y);
+                tag.putDouble("z", thrust.direction().z);
+            }
             case PositionInput.Default ignored -> throw new IllegalArgumentException("Default position is omitted");
         }
         return tag;
@@ -383,7 +372,8 @@ record TwohOverwriteOrder(ResourceLocation id, TargetMode mode, double magnitude
                 }
                 yield new PositionInput.ReturnPoint(tag.getInt("slot"), tag.getBoolean("save"));
             }
-            case "throw" -> new PositionInput.Throw(player.getLookAngle());
+            case "throw" -> new PositionInput.Throw(tag.contains("x", Tag.TAG_ANY_NUMERIC)
+                    ? new Vec3(tag.getDouble("x"), tag.getDouble("y"), tag.getDouble("z")) : player.getLookAngle());
             default -> throw new IllegalArgumentException("Invalid wheel position");
         };
     }
@@ -395,9 +385,21 @@ record TwohOverwriteOrder(ResourceLocation id, TargetMode mode, double magnitude
             return order == null ? null : worldRule(order);
         }
         var definition = id == null ? null : OverwriteDefinitions.current().operation(id);
-        if (definition == null || definition.handler() == OverwriteOperationDefinition.Handler.TIME_FLOW
-                || !definition.acceptsParameters(tag.getDouble("magnitude"),
-                tag.getString("option"), tag.getString("shape"))) {
+        if (definition == null || definition.handler() == OverwriteOperationDefinition.Handler.TIME_FLOW) {
+            return null;
+        }
+        double magnitude = tag.getDouble("magnitude");
+        boolean itemDurability = definition.handler() == OverwriteOperationDefinition.Handler.ITEM_DURABILITY;
+        String option = tag.getString("option");
+        String shape = tag.getString("shape");
+        var range = definition.magnitude();
+        if (!itemDurability && range != null && Double.isFinite(magnitude)) {
+            magnitude = Math.clamp(magnitude, range.min(), range.max());
+            if (!definition.acceptsParameters(magnitude, option, shape)) {
+                magnitude = range.min() + Math.floor((magnitude - range.min()) / range.step()) * range.step();
+            }
+        }
+        if (!Double.isFinite(magnitude) || !definition.acceptsParameters(itemDurability ? 0 : magnitude, option, shape)) {
             return null;
         }
         try {
@@ -408,9 +410,10 @@ record TwohOverwriteOrder(ResourceLocation id, TargetMode mode, double magnitude
             if (tag.contains("position") && (!tag.contains("position", Tag.TAG_COMPOUND)
                     || definition.handler() != OverwriteOperationDefinition.Handler.POSITION)) return null;
             var position = tag.contains("position") ? loadPosition(player, tag.getCompound("position")) : null;
-            return new TwohOverwriteOrder(id, TargetMode.valueOf(tag.getString("mode")), tag.getDouble("magnitude"),
-                    tag.getString("shape"), tag.getString("option"), tag.getBoolean("permanent"),
-                    tag.hasUUID("record") ? tag.getUUID("record") : null, result, position, null, null, grant);
+            return new TwohOverwriteOrder(id, TargetMode.valueOf(tag.getString("mode")), magnitude,
+                    shape, option, tag.getBoolean("permanent"),
+                    tag.hasUUID("record") ? tag.getUUID("record") : null, result, position,
+                    tag.hasUUID("second_mark") ? tag.getUUID("second_mark") : null, null, grant);
         }
         catch (IllegalArgumentException badMode) {
             return null;
@@ -447,7 +450,7 @@ record TwohOverwriteOrder(ResourceLocation id, TargetMode mode, double magnitude
 
     static @Nullable TwohOverwriteOrder armed(ServerPlayer player) {
         CompoundTag loadout = TwohOvertimePreferences.get(player).loadout();
-        return loadout.contains("armed") ? load(player, loadout.getCompound("armed")) : defaultPreset(0);
+        return loadout.contains("armed") ? load(player, loadout.getCompound("armed")) : null;
     }
 
     static @Nullable TwohOverwriteOrder preset(ServerPlayer player, int slot) {
@@ -471,6 +474,25 @@ record TwohOverwriteOrder(ResourceLocation id, TargetMode mode, double magnitude
         var loadout = TwohOvertimePreferences.get(player).loadout();
         // An absent slot still supplies its shipped default for older saves.
         loadout.put("slot" + slot, new CompoundTag());
+        TwohOvertimePreferences.setLoadout(player, loadout);
+    }
+
+    static int selectedSlot(ServerPlayer player) {
+        var loadout = TwohOvertimePreferences.get(player).loadout();
+        return loadout.contains("selected_slot", Tag.TAG_INT) ? loadout.getInt("selected_slot") : -1;
+    }
+
+    static void select(ServerPlayer player, TwohOverwriteOrder order, int slot) {
+        var loadout = TwohOvertimePreferences.get(player).loadout();
+        loadout.put("armed", order.save());
+        loadout.putInt("selected_slot", slot);
+        TwohOvertimePreferences.setLoadout(player, loadout);
+    }
+
+    static void clearSelection(ServerPlayer player) {
+        var loadout = TwohOvertimePreferences.get(player).loadout();
+        loadout.put("armed", new CompoundTag());
+        loadout.putInt("selected_slot", -1);
         TwohOvertimePreferences.setLoadout(player, loadout);
     }
 

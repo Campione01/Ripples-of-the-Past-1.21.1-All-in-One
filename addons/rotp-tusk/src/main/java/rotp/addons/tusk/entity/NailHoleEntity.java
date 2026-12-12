@@ -78,6 +78,7 @@ public class NailHoleEntity extends Entity {
     private float previousWidth = 1.0F;
     private boolean golden;
     private boolean executionSpinEligible;
+    private boolean carrierGolden;
     private Vec3 clientTrailPoint;
     private Direction clientTrailNormal;
     private Direction clientSurfaceNormal;
@@ -151,8 +152,13 @@ public class NailHoleEntity extends Entity {
         createdAt = level().getGameTime();
     }
 
-    void inheritHomingTarget(UUID target) {
+    void inheritShot(UUID target, boolean carrierGolden) {
         homingTarget = target;
+        this.carrierGolden = carrierGolden;
+    }
+
+    public boolean carrierGolden() {
+        return carrierGolden;
     }
 
     public int getAct() {
@@ -889,6 +895,7 @@ public class NailHoleEntity extends Entity {
         tag.putFloat("NailDamage", inheritedDamage);
         if (isInfiniteHole()) {
             tag.putBoolean("Infinite", true);
+            tag.putBoolean("CarrierGolden", carrierGolden);
             tag.putBoolean("ExecutionNail", isExecutionNail());
             tag.putBoolean("ExecutionSpinEligible", executionSpinEligible);
             if (homingTarget != null) {
@@ -917,6 +924,7 @@ public class NailHoleEntity extends Entity {
         entityData.set(ACT, Mth.clamp(tag.getInt("Act"), TuskAddon.ACT_2, TuskAddon.ACT_4));
         entityData.set(INFINITE, getAct() == TuskAddon.ACT_4 && tag.getBoolean("Infinite"));
         setExecutionNail(isInfiniteHole() && tag.getBoolean("ExecutionNail"), tag.getBoolean("ExecutionSpinEligible"));
+        carrierGolden = isInfiniteHole() && tag.getBoolean("CarrierGolden");
         golden = tag.getBoolean("Golden");
         homingTarget = isInfiniteHole() && tag.hasUUID("HomingTarget") ? tag.getUUID("HomingTarget") : null;
         entityData.set(OWNER, tag.hasUUID("Owner") ? Optional.of(tag.getUUID("Owner")) : Optional.empty());

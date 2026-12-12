@@ -1,0 +1,24 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:painting",
+    "minecraft:horse",
+    "minecraft:donkey",
+    "minecraft:mule",
+    "minecraft:camel",
+    "minecraft:wolf",
+    "minecraft:cat",
+    "minecraft:bee",
+    "minecraft:squid",
+    "minecraft:glow_squid",
+    "minecraft:dolphin",
+    "minecraft:turtle",
+    "minecraft:parrot",
+    "minecraft:fox",
+    "minecraft:rabbit",
+    "minecraft:sheep",
+    "minecraft:cow",
+    "minecraft:pig",
+    "minecraft:chicken"
+  ]
+}

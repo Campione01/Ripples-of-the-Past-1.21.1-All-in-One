@@ -164,7 +164,8 @@ public final class TwohInfusionGameTests {
             helper.assertTrue(source.is(TwohSoulEnergy.OVERWRITE_DAMAGE) && source.getEntity() == author,
                     "MB55: infusion death did not use the writer's overwrite damage source");
             helper.assertTrue(OverwriteStates.records(target).isEmpty(), "death ends the infusion state");
-            helper.assertValueEqual(awards, List.of(6L), "MB55: overwrite award is 1.5x");
+            // 12-soul monster floor x 1.125 (diamond helmet, armor 5) x 1.075 (attack 3) = 14.5 -> 15; x 1.5 -> 23
+            helper.assertValueEqual(awards, List.of(23L), "MB55: overwrite award is 1.5x");
             helper.assertItemEntityPresent(Items.BLAZE_ROD, pos, 2);
             helper.assertTrue(!level.getEntitiesOfClass(ExperienceOrb.class, target.getBoundingBox().inflate(2)).isEmpty(),
                     "ordinary death produces experience orbs");
@@ -175,7 +176,7 @@ public final class TwohInfusionGameTests {
             long beforeOrdinary = TwohSoulEnergy.get(author);
             helper.assertTrue(ordinary.hurt(level.damageSources().playerAttack(author), 100F),
                     "could not kill the comparison zombie");
-            helper.assertValueEqual(TwohSoulEnergy.get(author) - beforeOrdinary, 4L, "ordinary armored zombie kill award");
+            helper.assertValueEqual(TwohSoulEnergy.get(author) - beforeOrdinary, 15L, "ordinary armored zombie kill award");
             helper.succeed();
         });
     }

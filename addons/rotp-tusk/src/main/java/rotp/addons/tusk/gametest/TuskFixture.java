@@ -84,6 +84,11 @@ final class TuskFixture implements AutoCloseable, GameTestListener {
     }
 
     void giveTusk(int resolve) {
+        giveUnevolvedTusk(resolve);
+        restoreUnlocksThrough(Math.min(resolve, TuskAddon.ACT_4));
+    }
+
+    void giveUnevolvedTusk(int resolve) {
         StandPower power = power();
         StandPowerTransitions.Result result =
                 StandPowerTransitions.insert(power, new StandInstance(TuskAddon.TUSK.get()));
@@ -94,14 +99,23 @@ final class TuskFixture implements AutoCloseable, GameTestListener {
         helper.assertTrue(power.getResolveLevel() == resolve, "Could not set Resolve to " + resolve);
     }
 
-    // Ability tests start with the player having already earned ACT3.
     void restoreAct3Unlock() {
+        restoreUnlocksThrough(TuskAddon.ACT_3);
+    }
+
+    // Combat fixtures start with earned acts. Evolution tests grant a fresh Stand instead.
+    void restoreUnlocksThrough(int act) {
         var state = TuskAddon.state(owner);
-        if (state.evolution().isGateLocked(TuskAddon.ACT_3)) {
-            var saved = state.toNBT();
-            saved.putInt("UnlockedActs", saved.getInt("UnlockedActs") | (1 << TuskAddon.ACT_3));
-            state.fromNBT(saved);
+        if (act < TuskAddon.ACT_2 || state.evolution().hasUnlock(act)) {
+            return;
         }
+        var saved = state.toNBT();
+        int earned = saved.getInt("UnlockedActs");
+        for (int step = TuskAddon.ACT_2; step <= act; step++) {
+            earned |= 1 << step;
+        }
+        saved.putInt("UnlockedActs", earned);
+        state.fromNBT(saved);
     }
 
     TuskEntity summon() {

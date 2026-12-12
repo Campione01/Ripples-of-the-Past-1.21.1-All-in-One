@@ -422,7 +422,8 @@ public final class Act3HoleClient {
             return;
         }
         PowerHud.AbilityHud hud = PowerHud.abilityHUDInstance;
-        if (event.isAttack() && hud.isAbilitySelected("tusk_nail_shot")) {
+        // a tap fires the quick nail, a hold charges the nail shot: both go on to the core's click input
+        if (event.isAttack() && (hud.isAbilitySelected("tusk_quick_nail") || hud.isAbilitySelected("tusk_nail_shot"))) {
             return;
         }
         if (event.isUseItem() && (hud.isAbilitySelected("tusk_hole_control") || hud.isAbilitySelected("tusk_hole_enter")
@@ -431,6 +432,15 @@ public final class Act3HoleClient {
         }
         event.setCanceled(true);
         event.setSwingHand(false);
+    }
+
+    // a left click the Stand did not take must not reach vanilla: no swing or mining while looking out of a hole
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void unclaimedClick(InputEvent.InteractionKeyMappingTriggered event) {
+        if (event.isAttack() && controlling(Minecraft.getInstance().player)) {
+            event.setCanceled(true);
+            event.setSwingHand(false);
+        }
     }
 
     @SubscribeEvent

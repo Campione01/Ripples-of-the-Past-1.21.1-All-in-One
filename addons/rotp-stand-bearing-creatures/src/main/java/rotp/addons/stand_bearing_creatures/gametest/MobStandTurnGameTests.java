@@ -12,9 +12,11 @@ import rotp.core.subsystems.target.ActionTarget;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.phys.Vec3;
@@ -38,6 +40,47 @@ import rotp.addons.stand_bearing_creatures.util.MobPowerUtil;
 @PrefixGameTestTemplate(false)
 public final class MobStandTurnGameTests {
     private MobStandTurnGameTests() {}
+
+    @GameTest(template = "empty", timeoutTicks = 20)
+    public static void smallerOwnersHaveTheLargerStandPenalty(GameTestHelper helper) {
+        var level = helper.getLevel();
+        Mob smaller = EntityType.CHICKEN.create(level);
+        Mob larger = EntityType.PIG.create(level);
+        helper.assertTrue(smaller != null && larger != null, "Missing short mob fixtures");
+        try {
+            Vec3 pos = helper.absoluteVec(new Vec3(1.0D, 2.0D, 1.0D));
+            smaller.setPos(pos);
+            larger.setPos(pos.add(2.0D, 0, 0));
+            double smallerPenalty = standDamageModifier(helper, smaller);
+            double largerPenalty = standDamageModifier(helper, larger);
+            helper.assertTrue(smallerPenalty < largerPenalty && largerPenalty < 0.0D,
+                    "The smaller mob had a weaker Stand penalty: " + smallerPenalty + " vs " + largerPenalty);
+        }
+        finally {
+            MobPowerUtil.cleanup(smaller);
+            MobPowerUtil.cleanup(larger);
+            smaller.discard();
+            larger.discard();
+        }
+        helper.succeed();
+    }
+
+    private static double standDamageModifier(GameTestHelper helper, Mob owner) {
+        helper.getLevel().addFreshEntity(owner);
+        helper.assertTrue(MobPowerUtil.grantStand(owner, ModStands.CRAZY_DIAMOND.get(), true),
+                "The short-mob fixture could not receive Crazy Diamond");
+        StandPower power = StandPower.get(owner);
+        helper.assertTrue(power.getPowerType().summon(owner, power), "The short-mob fixture could not summon");
+        StandEntity stand = power.getSummonedStandEntity();
+        var damage = stand.getAttribute(Attributes.ATTACK_DAMAGE);
+        ResourceLocation id = MobsWithPowersAddon.id("baby_stand_damage");
+        MobPowerEvents.onEntityTickPost(new EntityTickEvent.Post(stand));
+        var modifier = damage.getModifier(id);
+        helper.assertTrue(modifier != null, "The short-mob fixture did not receive a Stand penalty");
+        MobPowerEvents.onEntityTickPost(new EntityTickEvent.Post(stand));
+        helper.assertTrue(modifier == damage.getModifier(id), "An unchanged Stand penalty was replaced");
+        return modifier.amount();
+    }
 
     @GameTest(template = "empty", timeoutTicks = 20)
     public static void aMobsStandTurnsToItsTaskTargetBeforeTheMobsTargetAsIn116(

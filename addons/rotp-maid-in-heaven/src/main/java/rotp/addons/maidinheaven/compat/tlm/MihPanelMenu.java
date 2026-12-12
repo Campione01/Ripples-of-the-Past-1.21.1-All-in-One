@@ -1,5 +1,9 @@
 package rotp.addons.maidinheaven.compat.tlm;
 
+import java.util.function.Consumer;
+
+import javax.annotation.Nullable;
+
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.inventory.container.task.TaskConfigContainer;
 
@@ -8,9 +12,11 @@ import rotp.addons.maidinheaven.backpack.DiscBackpack;
 import rotp.addons.maidinheaven.compat.tlm.hooks.TlmHooks;
 import rotp.addons.maidinheaven.ops.MihDiscStands;
 import rotp.addons.maidinheaven.ops.MihOperations;
+import rotp.addons.maidinheaven.ops.MihOperations.Refusal;
 import rotp.addons.maidinheaven.ops.MihScheduler;
 import rotp.addons.maidinheaven.ops.MihVessel;
 
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -38,14 +44,16 @@ public final class MihPanelMenu extends TaskConfigContainer {
     public static final int DATA_VESSEL_AVAILABLE = 4;
     public static final int DATA_VESSEL_ALLOWED = 5;
     public static final int DATA_VESSEL_STAGE = 6;
-    public static final int DATA_COUNT = 7;
+    public static final int DATA_REFUSAL = 7;
+    public static final int DATA_COUNT = 8;
 
     private final ContainerData data;
+    private int refusal;
 
     public MihPanelMenu(int id, Inventory inventory, int entityId) {
         super(MihMenuTypes.panel(), id, inventory, entityId);
         this.data = inventory.player.level().isClientSide() || maid == null
-                ? new SimpleContainerData(DATA_COUNT) : new State(maid);
+                ? new SimpleContainerData(DATA_COUNT) : new State();
         addDataSlots(data);
     }
 
@@ -85,6 +93,11 @@ public final class MihPanelMenu extends TaskConfigContainer {
         return data.get(DATA_VESSEL_STAGE);
     }
 
+    @Nullable
+    public Component refusal() {
+        return Refusal.menuMessage(data.get(DATA_REFUSAL));
+    }
+
     @Override
     public boolean stillValid(Player player) {
         return super.stillValid(player) && maid != null && TlmCompat.inMenuRange(player, maid);
@@ -96,30 +109,49 @@ public final class MihPanelMenu extends TaskConfigContainer {
             return false;
         }
         switch (id) {
-            case EXTRACT -> {
-                if (isMihJob()) {
-                    MihOperations.extract(owner, maid);
-                }
-            }
+            case EXTRACT, RETURN_STAND -> startDiscOperation(owner, id);
             case OPEN_BACKPACK -> {
                 EntityMaid target = maid;
                 // after the click is handled: the click's own sync still goes to this menu
                 MihScheduler.later(0, () -> TlmCompat.openBackpack(owner, target.getId()));
             }
-            case TOGGLE_FIGHT -> MihOperations.toggleFight(owner, maid);
+            case TOGGLE_FIGHT -> {
+                return mwpPresent() && MihOperations.toggleFight(owner, maid);
+            }
             case TOGGLE_VESSEL -> {
                 return isMihJob() && MihVessel.toggle(owner, maid);
-            }
-            case RETURN_STAND -> {
-                if (isMihJob()) {
-                    MihOperations.returnStand(owner, maid);
-                }
             }
             default -> {
                 return false;
             }
         }
         return true;
+    }
+
+    private void startDiscOperation(ServerPlayer owner, int id) {
+        refusal = 0;
+        Consumer<Refusal> report = reason -> {
+            if (owner.containerMenu == this) {
+                refusal = reason.menuCode();
+            }
+            else {
+                owner.displayClientMessage(reason.message(), true);
+            }
+        };
+        if (!isMihJob()) {
+            report.accept(Refusal.NOT_JOB);
+            return;
+        }
+        boolean accepted = id == EXTRACT ? MihOperations.extract(owner, maid, report)
+                : MihOperations.returnStand(owner, maid, report);
+        if (accepted && MihOperations.isBusy(maid)) {
+            // The click's vanilla slot sync finishes before the exact panel that started the show closes.
+            MihScheduler.later(0, () -> {
+                if (owner.containerMenu == this) {
+                    owner.closeContainer();
+                }
+            });
+        }
     }
 
     @Override
@@ -131,7 +163,7 @@ public final class MihPanelMenu extends TaskConfigContainer {
     }
 
     /** The server's view: read when the menu syncs (each tick while it is open), from her data. */
-    private record State(EntityMaid maid) implements ContainerData {
+    private final class State implements ContainerData {
         @Override
         public int get(int index) {
             return switch (index) {
@@ -142,6 +174,7 @@ public final class MihPanelMenu extends TaskConfigContainer {
                 case DATA_VESSEL_AVAILABLE -> MihVessel.canToggle() ? 1 : 0;
                 case DATA_VESSEL_ALLOWED -> MihVessel.isAllowed(maid) ? 1 : 0;
                 case DATA_VESSEL_STAGE -> MihVessel.stage(maid);
+                case DATA_REFUSAL -> refusal;
                 default -> 0;
             };
         }

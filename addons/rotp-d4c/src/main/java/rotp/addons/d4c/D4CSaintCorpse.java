@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -13,6 +14,7 @@ import javax.annotation.Nullable;
 import com.mojang.serialization.Codec;
 
 import rotp.addons.d4c.network.AbsorbedCorpsePartsPayload;
+import rotp.addons.d4c.network.D4CPayloads;
 import rotp.core.mechanics.standdisc.StandWrittenOnDisc;
 
 import net.minecraft.core.UUIDUtil;
@@ -39,15 +41,15 @@ import net.neoforged.neoforge.registries.NeoForgeRegistries;
  * <li>Item tag {@code rotp_d4c:saint_corpse_parts}: the ten parts, eye bundle and complete corpse. A replica is another item
  * ({@code rotp_d4c:saint_corpse_replica}) and is never in it.</li>
  * <li>Player attachment {@code rotp_d4c:absorbed_saint_corpse}: the absorbed parts as an unmodifiable
- * {@code Set<ResourceLocation>} of part item ids, kept through death. Read it without a compile dependency:
+ * {@code Set<ResourceLocation>} of part item ids, retained on death according to the corpse rules. Read it without a compile dependency:
  * {@code NeoForgeRegistries.ATTACHMENT_TYPES.get(id)}, then {@code player.getExistingDataOrNull(type) instanceof Set<?> s
  * && s.contains(partId)}. All ten absorbed count as the complete corpse.</li>
  * <li>Player attachment {@code rotp_d4c:held_saint_corpse}: the unmodifiable set of all carried, worn and absorbed
  * part ids, read the same way. The complete corpse contributes all ten ids and the bundle contributes both eyes.
  * Updated by the server's 20-tick scan, absent when empty and never serialized.</li>
  * <li>Entity persistent data {@code rotp_d4c:corpse_claim}: a compound containing {@code claimant} (UUID) and
- * {@code until} (long game time, inclusive). On death an active claim hands the parts to that online player unless
- * the holder was in Love Train.</li>
+ * {@code until} (long game time, inclusive). An active claim can transfer parts after Love Train and keepInventory
+ * have been resolved.</li>
  * <li>{@link #hasPart(LivingEntity, ResourceLocation)}: carried, worn or absorbed, with a composite counting as its own
  * parts. Tusk reads it through reflection.</li>
  * </ul>
@@ -71,9 +73,18 @@ public final class D4CSaintCorpse {
                     .build());
     public static final Supplier<AttachmentType<Set<ResourceLocation>>> HELD = ATTACHMENT_TYPES.register(
             HELD_ID.getPath(), () -> AttachmentType.<Set<ResourceLocation>>builder(() -> Set.of()).build());
-    static final Supplier<AttachmentType<ItemStack>> XRAY_SOURCE = ATTACHMENT_TYPES.register(
-            "saint_corpse_xray_source", () -> AttachmentType.builder(() -> ItemStack.EMPTY).build());
-
+    static final Supplier<AttachmentType<Map<ResourceLocation, ItemStack>>> SLOTS =
+            ATTACHMENT_TYPES.register("saint_corpse_slots",
+                    () -> AttachmentType.<Map<ResourceLocation, ItemStack>>builder(Map::of)
+                            .serialize(Codec.unboundedMap(ResourceLocation.CODEC, ItemStack.CODEC),
+                                    slots -> !slots.isEmpty())
+                            .copyOnDeath()
+                            .build());
+    static final Supplier<AttachmentType<List<ItemStack>>> CORPSE_RETURNS = ATTACHMENT_TYPES.register(
+            "saint_corpse_returns", () -> AttachmentType.<List<ItemStack>>builder(() -> List.of())
+                    .serialize(ItemStack.CODEC.listOf(), stacks -> !stacks.isEmpty())
+                    .copyOnDeath()
+                    .build());
     public static final DeferredRegister.DataComponents COMPONENTS =
             DeferredRegister.createDataComponents(Registries.DATA_COMPONENT_TYPE, D4CAddon.MOD_ID);
     /** The registry's token of a real part or complete corpse (D4CCorpseRegistry). */
@@ -190,7 +201,7 @@ public final class D4CSaintCorpse {
     }
 
     static void syncAbsorbedParts(ServerPlayer holder) {
-        if (holder.connection == null || !holder.connection.hasChannel(AbsorbedCorpsePartsPayload.TYPE)) {
+        if (!D4CPayloads.canReceive(holder, AbsorbedCorpsePartsPayload.TYPE)) {
             return;
         }
         List<Item> ordered = parts();

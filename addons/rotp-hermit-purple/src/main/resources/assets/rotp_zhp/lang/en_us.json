@@ -98,5 +98,6 @@
   "rotp_zhp.configuration.strengthThreshold": "Required Hamon strength",
   "rotp_zhp.configuration.strengthThreshold.tooltip": "Hamon strength level needed to awaken it.",
   "rotp_zhp.configuration.breathingThreshold": "Required Hamon breathing",
-  "rotp_zhp.configuration.breathingThreshold.tooltip": "Hamon breathing level needed to awaken it."
+  "rotp_zhp.configuration.breathingThreshold.tooltip": "Hamon breathing level needed to awaken it.",
+  "rotp_zhp.target.page": "Page %s / %s"
 }

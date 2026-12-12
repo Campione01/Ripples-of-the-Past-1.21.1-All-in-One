@@ -93,7 +93,7 @@ public final class BlackHoleAbilityGameTests {
                     && TwohSoulEnergy.get(player) == 1000, "Hole opened before the fourth release tick");
             advance(release, 1);
             helper.assertTrue(release.getPhase() == ActionPhase.PERFORM && player.packets("OPEN").size() == 1
-                    && TwohSoulEnergy.get(player) == 200, "Fourth release tick did not open one paid hole");
+                    && TwohSoulEnergy.get(player) == 870, "Fourth release tick did not open one paid hole");
 
             var shout = player.getData(ModDataAttachmentTypes.PLAYER_VOICE_LINES.get()).getLastSaid();
             helper.assertTrue(shout != null && shout.sound() != null && !shout.interrupt()
@@ -172,11 +172,11 @@ public final class BlackHoleAbilityGameTests {
             var expected = BlackHoleAim.compute(helper.getLevel(), player, player.stand, 1);
             helper.assertTrue(aim.aim().distanceToSqr(expected.centre()) < 1.0E-6
                     && aim.clamped() == expected.clamped() && aim.aimedDistance() == expected.aimedDistance()
-                    && "NO_SOULS".equals(aim.code()) && aim.number() == 800, "AIM lost placement or refusal data");
+                    && "NO_SOULS".equals(aim.code()) && aim.number() == 130, "AIM lost placement or refusal data");
             advance(charge, 35);
             player.release();
             var refusal = player.packets("REFUSED").getFirst();
-            helper.assertTrue(charge.isOver() && "NO_SOULS".equals(refusal.code()) && refusal.number() == 800,
+            helper.assertTrue(charge.isOver() && "NO_SOULS".equals(refusal.code()) && refusal.number() == 130,
                     "Release did not end charge with the exact NO_SOULS refusal");
             helper.assertTrue(player.packets("CANCEL").size() == 1 && player.packets("OPEN").isEmpty()
                             && player.formSounds == 0,
@@ -190,7 +190,7 @@ public final class BlackHoleAbilityGameTests {
     }
 
     @GameTest(template = "empty", batch = "twohBlackHoleCast")
-    public static void o50BlackHoleUsesDarkEnergyVariationHoldInBothSchemes(GameTestHelper helper) {
+    public static void o50BlackHoleUsesHeavenPeerlessVariationHoldInBothSchemes(GameTestHelper helper) {
         var type = TheWorldOverHeavenAddon.TWOH.get();
         var schemes = type.getDefaultMoveset().controlSchemes;
         helper.assertTrue(schemes.size() == 2, "Expected both control schemes");
@@ -198,15 +198,24 @@ public final class BlackHoleAbilityGameTests {
         helper.assertTrue(schemes.get("keybinds").groups.values().stream().allMatch(group -> group.hotbars.isEmpty()),
                 "The keybinds scheme must hold no hotbar");
         var merged = type.makeDefaultControlSchemeTemplate();
+        // owner decision 10: Black Hole left Dark Energy's Variation + hold (Dark Tornado's long press) for Heaven Peerless
         java.util.Map.of("hotbar", schemes.get("hotbar"), "merged", merged).forEach((name, scheme) -> {
             var slots = scheme.groups.values().stream().flatMap(group -> group.hotbars.stream())
-                    .flatMap(hotbar -> hotbar.slots.stream())
+                    .flatMap(hotbar -> hotbar.slots.stream()).toList();
+            var darkEnergy = slots.stream()
                     .filter(slot -> slot.get(null) != null && "dark_energy".equals(slot.get(null).get(InputMethod.CLICK)))
                     .toList();
-            helper.assertTrue(slots.size() == 1, "Wrong number of dark energy slots in " + name);
-            var variation = slots.getFirst().get(InputKey.Modifier.SHIFT);
-            helper.assertTrue("black_hole".equals(variation.get(InputMethod.HOLD))
-                    && "dark_tornado".equals(variation.get(InputMethod.CLICK)), "Wrong dark energy variation in " + name);
+            helper.assertTrue(darkEnergy.size() == 1, "Wrong number of dark energy slots in " + name);
+            var variation = darkEnergy.getFirst().get(InputKey.Modifier.SHIFT);
+            helper.assertTrue(variation != null && variation.get(InputMethod.HOLD) == null
+                    && "dark_tornado".equals(variation.get(InputMethod.CLICK)),
+                    "Wrong dark energy variation in " + name + ": " + darkEnergy.getFirst());
+            var peerless = slots.stream()
+                    .filter(slot -> slot.get(null) != null && "heaven_peerless".equals(slot.get(null).get(InputMethod.CLICK)))
+                    .toList();
+            var peerlessVariation = peerless.size() == 1 ? peerless.getFirst().get(InputKey.Modifier.SHIFT) : null;
+            helper.assertTrue(peerlessVariation != null && "black_hole".equals(peerlessVariation.get(InputMethod.HOLD)),
+                    "Black Hole is not Heaven Peerless's Variation + hold in " + name + ": " + peerless);
         });
         helper.succeed();
     }

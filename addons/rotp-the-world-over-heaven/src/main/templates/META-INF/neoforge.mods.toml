@@ -17,9 +17,6 @@ config="rotp_twoh.soul.mixins.json"
 config="rotp_twoh.protected_ammo.mixins.json"
 
 [[mixins]]
-config="rotp_twoh.awakening.mixins.json"
-
-[[mixins]]
 config="rotp_twoh.realm_copy.mixins.json"
 
 [[mixins]]

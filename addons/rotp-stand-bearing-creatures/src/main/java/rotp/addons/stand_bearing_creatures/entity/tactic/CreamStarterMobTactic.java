@@ -11,6 +11,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import rotp.addons.stand_bearing_creatures.api.MobStandTactic;
 import rotp.addons.stand_bearing_creatures.api.MobStandTacticContext;
+import rotp.addons.stand_bearing_creatures.entity.goal.StandPowerMobGoal;
 
 /**
  * Cream Starter on a creature (Hot Pants' flesh spray, which closes wounds or chokes and blinds): in combat, a hurt user
@@ -21,6 +22,7 @@ public final class CreamStarterMobTactic implements MobStandTactic {
     static final String COOLDOWN = "rotp_mwp:cream_starter_spray";
     static final int COOLDOWN_TICKS = 12 * 20;
     static final float SELF_HEAL = 6.0F;
+    private static final float STAMINA_COST = 90.0F;
     private static final double SPRAY_RANGE = 6.0D;
     private static final ResourceLocation MEAT_PARTICLE =
             MobStandAdapters.CREAM_STARTER.withPath("meat_particle");
@@ -43,22 +45,30 @@ public final class CreamStarterMobTactic implements MobStandTactic {
     public boolean think(MobStandTacticContext context) {
         Mob mob = context.mob();
         LivingEntity target = context.target();
-        if (!context.inCombat() || target == null || !TacticCooldowns.ready(mob, COOLDOWN)) {
+        if (!context.inCombat() || target == null || !(mob.level() instanceof ServerLevel level)
+                || !TacticCooldowns.ready(mob, COOLDOWN)) {
             return false;
         }
-        if (mob.getHealth() < mob.getMaxHealth() * 0.6F) {
+        boolean heal = needsSelfHeal(mob);
+        if (!StandPowerMobGoal.beginTactic(mob, context.power(), STAMINA_COST,
+                () -> heal ? needsSelfHeal(mob) : StandPowerMobGoal.canReachTacticTarget(mob, target, SPRAY_RANGE))) {
+            return false;
+        }
+        if (heal) {
             // the flesh closes the wound itself: a heal, not regeneration, which undead creatures ignore
             mob.heal(SELF_HEAL);
         }
-        else if (mob.distanceToSqr(target) <= SPRAY_RANGE * SPRAY_RANGE) {
+        else {
             target.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 60, 0), mob);
             target.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 60, 1), mob);
             target.hurt(mob.damageSources().mobAttack(mob), 1.0F);
         }
-        else {
-            return false;
-        }
+        sprayEffects(level, mob, heal ? mob : target);
         TacticCooldowns.start(mob, COOLDOWN, COOLDOWN_TICKS);
         return true;
+    }
+
+    private static boolean needsSelfHeal(Mob mob) {
+        return mob.isAlive() && mob.getHealth() < mob.getMaxHealth() * 0.6F;
     }
 }

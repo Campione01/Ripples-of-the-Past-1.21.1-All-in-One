@@ -6,11 +6,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BooleanSupplier;
+
+import javax.annotation.Nullable;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -160,16 +164,37 @@ public final class SandManager {
     }
 
     public static boolean consume(LivingEntity entity, int units) {
+        return consume(entity, units, null);
+    }
+
+    /** Reserve the payment for a cast and return its actual sources if the effect cannot be applied. */
+    public static boolean consumeIf(LivingEntity entity, int units, BooleanSupplier cast) {
+        return consume(entity, units, cast);
+    }
+
+    private static boolean consume(LivingEntity entity, int units, @Nullable BooleanSupplier cast) {
         if (entity.level().isClientSide()) {
             return false;
         }
         if (units <= 0 || isFree(entity)) {
-            return true;
+            return cast == null || cast.getAsBoolean();
         }
         int reservoir = SandData.getReservoir(entity);
         if (reservoir >= units) {
             SandData.setReservoir(entity, reservoir - units);
-            return true;
+            if (cast == null) {
+                return true;
+            }
+            boolean committed = false;
+            try {
+                committed = cast.getAsBoolean();
+                return committed;
+            }
+            finally {
+                if (!committed) {
+                    SandData.setReservoir(entity, SandData.getReservoir(entity) + units);
+                }
+            }
         }
         int per = cfg().unitsPerBlock.get();
         int blocksNeeded = ceilDiv(units - reservoir, per);
@@ -189,34 +214,53 @@ public final class SandManager {
                 return false;
             }
         }
-        // Local correction: the donor counted a world block as paid whatever destroyBlock returned. Only a block that is
-        // still sand and really goes pays; what was taken before a failure is kept in the reservoir, never lost or minted.
-        int taken = 0;
+        // Only a block that is still sand and really goes pays. Keep the actual blocks until the debit succeeds.
+        Level level = entity.level();
+        List<WorldSand> taken = new ArrayList<>(worldBlocks.size());
         for (BlockPos pos : worldBlocks) {
-            if (isSandBlock(entity.level().getBlockState(pos)) && entity.level().destroyBlock(pos, false)) {
-                taken++;
+            BlockState state = level.getBlockState(pos);
+            if (isSandBlock(state) && level.destroyBlock(pos, false)) {
+                taken.add(new WorldSand(pos, state));
             }
         }
         WORLD_SCAN_CACHE.remove(entity.getUUID());
-        int max = cfg().reservoirMax.get();
-        if (taken < fromWorld) {
-            SandData.setReservoir(entity, Math.min(reservoir + taken * per, max));
+        if (taken.size() < fromWorld || fromWorld > 0 && countInventoryBlocks(entity) < fromInventory) {
+            restoreWorldSand(entity, taken);
             return false;
         }
+        List<InventorySand> spent = cast != null && fromInventory > 0 ? new ArrayList<>() : null;
         if (fromInventory > 0) {
-            removeFromInventory(entity, fromInventory);
+            removeFromInventory((Player) entity, fromInventory, spent);
         }
         int newReservoir = reservoir + blocksNeeded * per - units;
-        SandData.setReservoir(entity, Math.min(newReservoir, max));
-        return true;
-    }
-
-    public static void refund(LivingEntity entity, int units) {
-        if (!entity.level().isClientSide() && units > 0 && !isFree(entity)) {
-            int max = cfg().reservoirMax.get();
-            SandData.setReservoir(entity, Math.min(SandData.getReservoir(entity) + units, max));
+        if (cast == null) {
+            SandData.setReservoir(entity, Math.min(newReservoir, cfg().reservoirMax.get()));
+            return true;
+        }
+        SandData.setReservoir(entity, 0);
+        boolean committed = false;
+        try {
+            committed = cast.getAsBoolean();
+            return committed;
+        }
+        finally {
+            int retained = SandData.getReservoir(entity);
+            if (committed) {
+                SandData.setReservoir(entity, Math.min(retained + newReservoir, cfg().reservoirMax.get()));
+            }
+            else {
+                SandData.setReservoir(entity, retained + reservoir);
+                if (spent != null) {
+                    restoreInventorySand((Player) entity, spent);
+                }
+                restoreWorldSand(entity, taken);
+            }
         }
     }
+
+    private record WorldSand(BlockPos pos, BlockState state) {}
+
+    private record InventorySand(int slot, ItemStack stack) {}
 
     private static boolean mayTakeSand(LivingEntity entity, BlockPos pos) {
         Level level = entity.level();
@@ -234,23 +278,67 @@ public final class SandManager {
         return level instanceof ServerLevel serverLevel && EventHooks.canEntityGrief(serverLevel, entity);
     }
 
-    private static void removeFromInventory(LivingEntity entity, int blocks) {
-        Player player = (Player) entity;
+    private static void removeFromInventory(Player player, int blocks, @Nullable List<InventorySand> spent) {
+        Inventory inventory = player.getInventory();
         int left = blocks;
         for (int i = 0; i < 36 && left > 0; i++) {
-            ItemStack stack = player.getInventory().getItem(i);
-            if (isSandItem(stack)) {
-                int take = Math.min(stack.getCount(), left);
-                stack.shrink(take);
-                left -= take;
+            left -= takeFromSlot(inventory, i, left, spent);
+        }
+        if (left > 0) {
+            takeFromSlot(inventory, Inventory.SLOT_OFFHAND, left, spent);
+        }
+        inventory.setChanged();
+    }
+
+    private static int takeFromSlot(Inventory inventory, int slot, int blocks, @Nullable List<InventorySand> spent) {
+        ItemStack stack = inventory.getItem(slot);
+        if (!isSandItem(stack)) {
+            return 0;
+        }
+        int count = Math.min(blocks, stack.getCount());
+        if (spent != null) {
+            spent.add(new InventorySand(slot, stack.split(count)));
+        }
+        else {
+            stack.shrink(count);
+        }
+        return count;
+    }
+
+    private static void restoreInventorySand(Player player, List<InventorySand> spent) {
+        Inventory inventory = player.getInventory();
+        for (InventorySand sand : spent) {
+            ItemStack inSlot = inventory.getItem(sand.slot());
+            if (inSlot.isEmpty()) {
+                inventory.setItem(sand.slot(), sand.stack());
+            }
+            else if (ItemStack.isSameItemSameComponents(inSlot, sand.stack())
+                    && inSlot.getCount() + sand.stack().getCount() <= inSlot.getMaxStackSize()) {
+                inSlot.grow(sand.stack().getCount());
+            }
+            else {
+                player.getInventory().placeItemBackInInventory(sand.stack());
             }
         }
-        ItemStack off = player.getOffhandItem();
-        if (left > 0 && isSandItem(off)) {
-            int take = Math.min(off.getCount(), left);
-            off.shrink(take);
+        inventory.setChanged();
+    }
+
+    private static void restoreWorldSand(LivingEntity entity, List<WorldSand> spent) {
+        Level level = entity.level();
+        for (WorldSand sand : spent) {
+            if (!level.isEmptyBlock(sand.pos()) || !level.setBlockAndUpdate(sand.pos(), sand.state())) {
+                ItemStack stack = new ItemStack(sand.state().getBlock());
+                if (entity instanceof Player player) {
+                    player.getInventory().placeItemBackInInventory(stack);
+                }
+                else {
+                    entity.spawnAtLocation(stack);
+                }
+            }
         }
-        player.getInventory().setChanged();
+        if (!spent.isEmpty()) {
+            WORLD_SCAN_CACHE.remove(entity.getUUID());
+        }
     }
 
     private static int ceilDiv(int a, int b) {

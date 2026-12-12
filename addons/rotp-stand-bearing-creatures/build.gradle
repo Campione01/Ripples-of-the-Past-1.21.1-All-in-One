@@ -12,5 +12,8 @@ ext.gameTestStructures = [
 apply from: rootProject.file('gradle/addon-module.gradle')
 
 dependencies {
+    compileOnly project(':rotp-frost-traveler')
+    compileOnly project(':rotp-killer-queen-lion')
     compileOnly project(':rotp-king-crimson')
+    compileOnly project(':rotp-pearl-jam')
 }

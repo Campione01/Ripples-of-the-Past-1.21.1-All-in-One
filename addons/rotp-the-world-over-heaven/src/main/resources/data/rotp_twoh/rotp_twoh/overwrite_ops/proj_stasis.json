@@ -4,7 +4,7 @@
   "kind": "state",
   "wave": 2,
   "targets": ["projectile", "object", "item_entity"],
-  "base_cost": 20,
+  "base_cost": 3,
   "options": ["stasis"],
   "voice": "release",
   "category": "living"

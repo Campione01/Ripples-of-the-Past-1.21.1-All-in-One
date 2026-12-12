@@ -12,6 +12,7 @@ ext.gameTestStructures = [
 apply from: rootProject.file('gradle/addon-module.gradle')
 
 dependencies {
+    compileOnly project(':rotp-scary-monsters')
     compileOnly('top.theillusivec4.curios:curios-neoforge:9.5.1+1.21.1:api') {
         transitive = false
     }

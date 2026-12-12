@@ -77,32 +77,23 @@ public final class RaceOverwrites {
                 Float.isNaN(clock) ? 1 : clock);
     }
 
-    public static long restorePrice(ServerPlayer author, LivingEntity target, Operation operation) {
-        return RaceRecords.find(target, operation).filter(row -> row.getUUID("Author").equals(author.getUUID()))
-                .map(row -> new OverwriteCost(OverwriteDefinitions.current().tuning()).restoreTruth(row.getLong("Paid")).souls())
-                .orElse(0L);
+    static Optional<CompoundTag> authoredRecord(ServerPlayer author, LivingEntity target, Operation operation) {
+        return RaceRecords.find(target, operation).filter(row -> author.getUUID().equals(row.getUUID("Author")));
     }
 
     /** Other targets have no self-withdrawal route. The original author uses Restore Truth. */
     public static Code restore(ServerPlayer author, LivingEntity target, Operation operation) {
         Code targetRule = validateTarget(author, target, operation);
         if (targetRule != Code.OK) return targetRule;
-        var row = RaceRecords.find(target, operation);
-        if (row.isEmpty() || !row.get().getUUID("Author").equals(author.getUUID())) return Code.OWNED_RECORD;
+        var row = authoredRecord(author, target, operation);
+        if (row.isEmpty()) return Code.OWNED_RECORD;
         var id = TheWorldOverHeavenAddon.id("restore_truth");
         var query = new Query(target, author, PowerClass.STAND, id, Kind.RESTORE, Intent.NEUTRAL, false, null);
         if (PowerEffectImmunity.resolve(query) != Verdict.PASS) return Code.IMMUNE;
-        long price = restorePrice(author, target, operation);
-        if (NeoForge.EVENT_BUS.post(new RealityOverwriteEvent.Pre(author, id, target, price)).isCanceled()) return Code.PROTECTED;
+        if (NeoForge.EVENT_BUS.post(new RealityOverwriteEvent.Pre(author, id, target, 0)).isCanceled()) return Code.PROTECTED;
         if (!RaceRecords.find(target, operation).equals(row)) return Code.TARGET_LOST;
-        if (!TwohSoulEnergy.trySpend(author, price)) return Code.NOT_ENOUGH_SOULS;
-        try {
-            endRecord(target, operation, row.get());
-        } catch (RuntimeException failure) {
-            TwohSoulEnergy.add(author, price);
-            throw failure;
-        }
-        NeoForge.EVENT_BUS.post(new RealityOverwriteEvent.Post(author, id, target, price));
+        endRecord(target, operation, row.get());
+        NeoForge.EVENT_BUS.post(new RealityOverwriteEvent.Post(author, id, target, 0));
         return Code.OK;
     }
 

@@ -34,6 +34,7 @@ public final class HeavensDoorBookScreen extends Screen {
 
     private final OpenBookSnapshotPayload snapshot;
     private boolean intentSent;
+    private long openedAt = -1L;
 
     public HeavensDoorBookScreen(
             OpenBookSnapshotPayload snapshot) {
@@ -44,6 +45,9 @@ public final class HeavensDoorBookScreen extends Screen {
     @Override
     protected void init() {
         super.init();
+        if (openedAt < 0L && minecraft != null && minecraft.level != null) {
+            openedAt = minecraft.level.getGameTime();
+        }
         addCommandButton(
                 BookCommand.FLY_BACK,
                 "gui.rotp_hd.command.fly_backwards",
@@ -209,7 +213,8 @@ public final class HeavensDoorBookScreen extends Screen {
                 drawState,
                 HeavensDoorBookLayout.RIGHT_FIELDS.get(3),
                 "remaining",
-                Long.toString(snapshot.remainingTicks()));
+                Long.toString(HeavensDoorPickerMath.remainingSeconds(snapshot.remainingTicks(), openedAt,
+                        minecraft != null && minecraft.level != null ? minecraft.level.getGameTime() : openedAt)));
         for (Renderable renderable : renderables) {
             renderable.render(
                     graphics, mouseX, mouseY, partialTick);
@@ -288,7 +293,7 @@ public final class HeavensDoorBookScreen extends Screen {
             return;
         }
         minecraft.setScreen(
-                new HeavensDoorPlayerSelectionScreen(snapshot));
+                new HeavensDoorPlayerSelectionScreen(snapshot, this));
     }
 
     private void submit(BookCommand command) {

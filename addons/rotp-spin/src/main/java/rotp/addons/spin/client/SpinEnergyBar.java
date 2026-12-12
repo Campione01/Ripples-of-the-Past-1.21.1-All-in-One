@@ -13,6 +13,8 @@ public final class SpinEnergyBar {
     public static final int TEXTURE_HEIGHT = 2 * HEIGHT;
     public static final int V_EMPTY = 0;
     public static final int V_FILL = HEIGHT;
+    public static final int LABEL_GAP = 4;
+    public static final int PROGRESS_GAP = 18;
 
     private SpinEnergyBar() {}
 
@@ -22,5 +24,9 @@ public final class SpinEnergyBar {
             return 0;
         }
         return (int) Math.floor((WIDTH - 2) * Math.max(0.0F, Math.min(1.0F, current / max)));
+    }
+
+    public static int progressFillWidth(int width, float fraction) {
+        return (int) Math.floor(width * Math.max(0.0F, Math.min(1.0F, fraction)));
     }
 }

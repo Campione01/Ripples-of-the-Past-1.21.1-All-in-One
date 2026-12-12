@@ -41,6 +41,15 @@ public final class TuskGoldenSpin {
         return view.perfect(user) ? FULL_AMOUNT : view.progressAmount;
     }
 
+    // Called once at launch, after the move has captured its full-gallop state.
+    public static void spend(LivingEntity user, float fraction) {
+        TuskSpinApi.consumeGallop(user, fraction);
+        View view = VIEWS.get(user);
+        view.gallopSuperSpin = false;
+        view.progressAmount = Math.round(FULL_AMOUNT * (1.0F - fraction));
+        update(user, (ServerLevel) user.level(), view);
+    }
+
     static void report(LivingEntity user, boolean gallopSuperSpin, float gallopProgress) {
         if (user == null || !(user.level() instanceof ServerLevel level)
                 || !user.isAlive() || !TuskAddon.isTuskUser(user)) {
@@ -48,9 +57,9 @@ public final class TuskGoldenSpin {
         }
         View view = VIEWS.computeIfAbsent(user, ignored -> new View());
         view.reportTick = level.getGameTime();
-        view.gallopSuperSpin = gallopSuperSpin;
         float progress = Float.isFinite(gallopProgress) ? Math.clamp(gallopProgress, 0.0F, 1.0F) : 0.0F;
-        view.progressAmount = Math.round(FULL_AMOUNT * progress);
+        view.gallopSuperSpin = gallopSuperSpin && progress == 1.0F;
+        view.progressAmount = (int) (FULL_AMOUNT * progress);
         view.observeMount(user, view.reportTick);
         update(user, level, view);
     }

@@ -498,22 +498,14 @@ public final class MobPressConditionGameTests {
                     // the Stand stands between the husk and the player, as the finisher's front offset puts it
                     StandEntity stand = power.getSummonedStandEntity();
                     stand.setPos(mob.getX(), stand.getY(), mob.getZ() + 1.0D);
-                    boolean pressed = new StandPowerMobGoal(mob).performNamed(
-                            power, pool, "disfiguring_punch", null, player);
-                    ActionTarget aim = LivingComponentAction.getAimTarget(mob);
-                    helper.assertTrue(pressed && aim.getEntity() == stand && power.userStandEffects.getEffectOfType(
-                                    ModStandAbilities.EFFECT_CD_PUNCH_MISSHAPING.get()).isEmpty(),
-                            "1.16 AddonUtil.getActionTarget met the husk's own Stand before the player, which"
-                                    + " CrazyDiamondMisshapeBodyPart refused (it is the husk's own Stand); the press"
-                                    + " aimed at " + describe(aim) + ".");
-                    // and off the look line
-                    stand.setPos(mob.getX() + 1.5D, stand.getY(), mob.getZ() + 1.0D);
+                    // The Stand skill ray skips the user's own Stand even in the finisher's front offset.
                     StandPowerMobGoal goal = new StandPowerMobGoal(mob);
-                    pressed = goal.performNamed(power, pool, "disfiguring_punch", null, player);
-                    helper.assertTrue(pressed && power.userStandEffects.getEffectOfType(
+                    boolean pressed = goal.performNamed(power, pool, "disfiguring_punch", null, player);
+                    ActionTarget aim = LivingComponentAction.getAimTarget(mob);
+                    helper.assertTrue(pressed && aim.getEntity() == player && power.userStandEffects.getEffectOfType(
                                     ModStandAbilities.EFFECT_CD_PUNCH_MISSHAPING.get()).isPresent(),
-                            "1.16 StandAI clicked the misshape modifier on the running finisher at the player its look"
-                                    + " met; pressed " + pressed + ".");
+                            "Expected the finisher to mark the player beyond the husk's own Stand, aimed at "
+                                    + describe(aim) + ", pressed " + pressed + ".");
                     helper.assertFalse(goal.performNamed(power, pool, "disfiguring_punch", null, player),
                             "1.16 StandAI.performAction set the cooldown of the clicked modifier; the husk may press it"
                                     + " again.");

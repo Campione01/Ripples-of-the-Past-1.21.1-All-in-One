@@ -74,8 +74,10 @@ import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.input.AbilityInput;
 import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
+import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.subsystems.target.ActionTarget;
 
 @GameTestHolder(BnrwkAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -104,6 +106,11 @@ public final class BnrwkGameTests {
         Scene scene = new Scene(helper, 30);
         scene.check(scene.power.getAbility(Move.PLANT_BOMB.id) != null && scene.power.getAbility(BnrwkAddon.PUNCH) != null
                 && scene.power.getAbility(BnrwkAddon.BLOCK) != null, "Registered moveset lacks the donor's abilities");
+        for (int i = 0; i < BombUtil.MAX_PLANTED_BOMBS; i++) {
+            scene.pin(scene.origin.add(-4, 1, i), 1, 1, 100);
+        }
+        scene.refuse(Move.PLANT_BOMB, "Plant Bomb at the pin cap");
+        scene.pins().forEach(Entity::discard);
         Cow cow = scene.cow(0, 0, 2);
         // the donor touches from the Stand's eye along the user's look: aim that ray at the cow
         scene.user.lookAt(EntityAnchorArgument.Anchor.EYES, cow.getBoundingBox().getCenter()
@@ -171,16 +178,21 @@ public final class BnrwkGameTests {
     @GameTest(template = "empty", templateNamespace = BnrwkAddon.MOD_ID, timeoutTicks = 40)
     public static void itemBombThrowsOneArmedItem(GameTestHelper helper) {
         Scene scene = new Scene(helper, 66);
-        scene.user.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIRT, 3));
+        scene.refuse(Move.ITEM_BOMB, "Empty-handed Item Bomb");
+        scene.user.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.DIRT, 3));
+        float stamina = scene.power.getStamina();
         scene.press(Move.ITEM_BOMB);
         helper.runAfterDelay(2, () -> {
-            scene.check(scene.user.getMainHandItem().getCount() == 2, "Item Bomb must take exactly one item");
+            scene.check(scene.user.getMainHandItem().isEmpty() && scene.user.getOffhandItem().getCount() == 2,
+                    "Item Bomb must take exactly one offhand item when the main hand is empty");
             List<ItemEntity> items = scene.level.getEntitiesOfClass(ItemEntity.class, scene.area());
             scene.check(items.size() == 1 && items.get(0).getItem().is(Items.DIRT) && items.get(0).getItem().getCount() == 1,
                     "Item Bomb drop");
             List<ClockBombEntity> pins = scene.pins();
             scene.check(pins.size() == 1 && pins.get(0).isAttachedTo(items.get(0))
                     && pins.get(0).getDamage() == BnrwkAbility.ITEM_DAMAGE, "Item Bomb pin on the drop");
+            scene.check(scene.power.getAbilityCooldown(Move.ITEM_BOMB.id) > 55, "Item Bomb cooldown 60");
+            scene.near(stamina - Move.ITEM_BOMB.stamina, scene.power.getStamina(), "Item Bomb stamina");
             items.forEach(Entity::discard);
             helper.succeed();
         });
@@ -345,12 +357,23 @@ public final class BnrwkGameTests {
         finally {
             restoreTags.run();
         }
-        helper.succeed();
+        scene.user.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIRT));
+        float stamina = scene.power.getStamina();
+        scene.press(Move.ITEM_BOMB);
+        scene.user.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+        helper.runAfterDelay(2, () -> {
+            scene.check(scene.pins().isEmpty(), "Item Bomb armed a vanished item");
+            scene.near(stamina, scene.power.getStamina(), "Item Bomb that lost its held item still took stamina");
+            scene.check(scene.power.getAbilityCooldown(Move.ITEM_BOMB.id) == 0,
+                    "Item Bomb that lost its held item still took cooldown");
+            helper.succeed();
+        });
     }
 
     @GameTest(template = "empty", templateNamespace = BnrwkAddon.MOD_ID, batch = "bnrwk_stand_proof")
     public static void targetedBombsCannotAttachToAProtectedDrop(GameTestHelper helper) {
         Scene scene = new Scene(helper, 114);
+        scene.refuse(Move.ENTITY_BOMB, "Entity Bomb aimed at air");
         ItemStack part = protectedFixture(helper);
         Runnable restoreTags = bindFixtureTag(part.getItem());
         try {
@@ -377,11 +400,25 @@ public final class BnrwkGameTests {
                     && ItemStack.matches(expected, protectedDrop.getItem()),
                     "Targeted bomb armed a stand-proof drop (Plant Bomb refused: " + plantRefused
                             + ", Entity Bomb refused: " + scene.pins().isEmpty() + ")");
+            protectedDrop.discard();
         }
         finally {
             restoreTags.run();
         }
-        helper.succeed();
+        Cow cow = scene.cow(0, 0, 2);
+        scene.user.lookAt(EntityAnchorArgument.Anchor.EYES, scene.user.getEyePosition().add(0, 0, -1));
+        LivingComponentAction.getComponent(scene.user).entityAim.setTarget(new ActionTarget(cow), false);
+        float stamina = scene.power.getStamina();
+        scene.press(Move.ENTITY_BOMB);
+        // The press aim can arrive before the new look rotation.
+        scene.user.lookAt(EntityAnchorArgument.Anchor.EYES, cow.getBoundingBox().getCenter());
+        helper.runAfterDelay(2, () -> {
+            List<ClockBombEntity> pins = scene.pins();
+            scene.check(pins.size() == 1 && pins.get(0).isAttachedTo(cow), "Entity Bomb lost a valid pressed target");
+            scene.check(scene.power.getAbilityCooldown(Move.ENTITY_BOMB.id) > 55, "Entity Bomb cooldown 60");
+            scene.near(stamina - Move.ENTITY_BOMB.stamina, scene.power.getStamina(), "Entity Bomb stamina");
+            helper.succeed();
+        });
     }
 
     @GameTest(template = "empty", templateNamespace = BnrwkAddon.MOD_ID, batch = "bnrwk_stand_proof")
@@ -721,6 +758,20 @@ public final class BnrwkGameTests {
             EntityActionInstance action = stand.getCurStandAction();
             check(state.isActionSuccess && action != null && action.ability == selected.ability,
                     "Registered input did not install its real action: " + move.id);
+        }
+
+        void refuse(Move move, String detail) {
+            var selected = resolve(move);
+            check(selected != null, "Missing registered input: " + move.id);
+            float stamina = power.getStamina();
+            if (AbilityInput.withConditionCheck(selected, user, InputMethod.CLICK)) {
+                AbilityInput.keyPress(KEY, selected.ability, user, null, InputMethod.CLICK, 0, BufferingState.clickOnly(),
+                        power.getAbility(move.id).getAbilityId());
+                check(false, detail + " reached the action slot with cooldown " + power.getAbilityCooldown(move.id));
+            }
+            check(stand.getCurStandAction() == null && power.getAbilityCooldown(move.id) == 0,
+                    detail + " still started an action or a cooldown");
+            near(stamina, power.getStamina(), detail + " still took stamina");
         }
 
         private AbilityConditionCheck resolve(Move move) {

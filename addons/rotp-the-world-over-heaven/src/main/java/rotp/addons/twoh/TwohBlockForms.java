@@ -108,7 +108,11 @@ final class TwohBlockForms {
         if (result.is(FORM_FORBIDDEN)) {
             return Code.FORM_FORBIDDEN;
         }
-        var refusal = ItemCreation.blockRefusal(actor, output);
+        var item = ItemCreation.blockItem(output);
+        if (item == null && TwohItemForms.ownMaterialsOnly(actor)) {
+            return Code.NOT_OWNED;
+        }
+        var refusal = item == null ? null : TwohItemForms.changeRefusal(actor, item, 1);
         if (refusal != null) {
             return switch (refusal) {
                 case SPECIAL -> Code.SPECIAL;

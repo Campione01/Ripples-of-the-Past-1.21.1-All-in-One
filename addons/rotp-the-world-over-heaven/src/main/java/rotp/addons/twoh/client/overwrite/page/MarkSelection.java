@@ -51,6 +51,10 @@ public final class MarkSelection {
         }
     }
 
+    public void untick(int row) {
+        ticked.remove(row);
+    }
+
     public void clear() {
         ticked.clear();
     }

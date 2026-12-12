@@ -38,13 +38,9 @@ public record PageLayout(int x, int y, int w, int h, int lineY, int top, int bot
 
     public record DetailTitle(int iconOffset, int labelGap) {}
 
-    /** Widen a crowded heading using the measured width of the text drawn on the page. */
-    public static DetailTitle detailTitle(int rowWidth, int plainTitleWidth, int fittedTitleWidth) {
-        int preferredIcon = Math.min(rowWidth / 2, plainTitleWidth + 8) + DETAIL_TITLE_GAP;
-        int minimumIcon = fittedTitleWidth + DETAIL_TITLE_GAP;
-        return preferredIcon >= minimumIcon
-                ? new DetailTitle(preferredIcon, KIND_LABEL_GAP)
-                : new DetailTitle(minimumIcon, DETAIL_TITLE_GAP);
+    /** Place four pixels between the fitted title, kind icon and kind label. */
+    public static DetailTitle detailTitle(int fittedTitleWidth) {
+        return new DetailTitle(fittedTitleWidth + DETAIL_TITLE_GAP, DETAIL_TITLE_GAP);
     }
 
     /** The tab column's left edge (IJojoMenuScreen: the window's right edge less 4). */

@@ -338,6 +338,96 @@ public final class MadeInHeavenUniverseGameTests {
         return climb;
     }
 
+    @GameTest(template = "empty", templateNamespace = NS, batch = "mihInventoryResetProtection", timeoutTicks = 40)
+    public static void cosmicEntryProtectsStandProofItemsAndGameModes(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper); StandProofFixture proof = new StandProofFixture(helper, true)) {
+            ServerPlayer owner = scene.madeInHeaven("reset-protect-owner");
+            ServerPlayer target = scene.player("reset-survival", new Vec3(3.5, 2, 1.5), true);
+            ServerPlayer creative = scene.player("reset-creative", new Vec3(4.5, 2, 1.5), true);
+            ServerPlayer spectator = scene.player("reset-spectator", new Vec3(5.5, 2, 1.5), true);
+            creative.setGameMode(GameType.CREATIVE);
+            spectator.setGameMode(GameType.SPECTATOR);
+            giveResetItems(creative);
+            giveResetItems(spectator);
+            giveResetItems(target);
+            ItemStack keepsake = proof.stack(3, "Keepsake");
+            target.getInventory().setItem(0, keepsake.copy());
+            target.setItemSlot(EquipmentSlot.OFFHAND, keepsake.copy());
+            target.inventoryMenu.getSlot(1).set(keepsake.copy());
+            ChestMenu chest = ChestMenu.oneRow(1, target.getInventory());
+            chest.setCarried(keepsake.copy());
+            target.containerMenu = chest;
+
+            TimeAccelerationState climb = startInventoryCrossing(scene, owner);
+            helper.assertTrue(ItemStack.matches(keepsake, target.getInventory().getItem(0))
+                            && ItemStack.matches(keepsake, target.getOffhandItem())
+                            && ItemStack.matches(keepsake, target.inventoryMenu.getSlot(1).getItem())
+                            && ItemStack.matches(keepsake, chest.getCarried()),
+                    "The merged crossing removed a Stand-proof item");
+            helper.assertTrue(target.getInventory().getItem(9).isEmpty()
+                            && target.getItemBySlot(EquipmentSlot.HEAD).isEmpty()
+                            && target.inventoryMenu.getCarried().isEmpty(),
+                    "keepInventory spared ordinary carried items at the crossing");
+            helper.assertTrue(hasResetItems(creative) && hasResetItems(spectator),
+                    "The merged crossing cleared a Creative or Spectator player's inventory");
+            CriticalPointService.begin(owner, scene.data, climb.occurrenceId());
+            for (ServerPlayer player : List.of(owner, target, creative, spectator)) {
+                helper.assertTrue(scene.listener(player).messages.stream()
+                                .filter("rotp_mih.inventory_reset.notice"::equals).count() == 1,
+                        "Each online player must receive one inventory reset announcement");
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = NS, batch = "mihCriticalWhiteDamage", timeoutTicks = 40)
+    public static void criticalWhiteKeepsPlayersAlive(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper)) {
+            ServerPlayer owner = scene.madeInHeaven("white-owner");
+            ServerPlayer cosmic = scene.player("cosmic-target", new Vec3(3.5, 2, 1.5), true);
+            ServerPlayer white = scene.player("white-target", new Vec3(4.5, 2, 1.5), true);
+            startInventoryCrossing(scene, owner);
+            cosmic.hurt(cosmic.damageSources().genericKill(), Float.MAX_VALUE);
+            helper.assertTrue(!cosmic.isAlive(), "COSMIC must allow lethal damage outside its environmental shield");
+
+            scene.data.criticalElapsed = CriticalPointService.COSMIC_TICKS - 1;
+            scene.data.criticalLastTick = scene.server.getTickCount() - 1;
+            CriticalPointService.tick(scene.server, scene.data);
+            float health = white.getHealth();
+            white.hurt(white.damageSources().genericKill(), 2.0F);
+            helper.assertTrue(white.getHealth() == health - 2.0F, "WHITE must still apply a nonlethal hit");
+            white.invulnerableTime = 0;
+            white.hurt(white.damageSources().genericKill(), Float.MAX_VALUE);
+            helper.assertTrue(white.isAlive() && white.getHealth() == 1.0F,
+                    "A lethal hit killed the player during WHITE");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = NS, batch = "mihCriticalWorldReset", timeoutTicks = 40)
+    public static void criticalWhiteCompletionResetsDayAndWeather(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper)) {
+            ServerPlayer owner = scene.madeInHeaven("dawn-owner");
+            startInventoryCrossing(scene, owner);
+            long oldDay = 88_000L;
+            scene.level.setDayTime(oldDay);
+            scene.level.setWeatherParameters(0, 6000, true, true);
+            ServerLevelData weather = scene.server.getWorldData().overworldData();
+            scene.data.criticalElapsed = CriticalPointService.END_TICK - 2;
+            scene.data.criticalLastTick = scene.server.getTickCount() - 1;
+            CriticalPointService.tick(scene.server, scene.data);
+            helper.assertTrue(scene.level.getDayTime() == oldDay && weather.isRaining() && weather.isThundering(),
+                    "The world reset began before WHITE ended");
+            scene.data.criticalLastTick = scene.server.getTickCount() - 1;
+            CriticalPointService.tick(scene.server, scene.data);
+            helper.assertTrue(!scene.data.criticalInProgress() && scene.data.resetCount() == 1
+                            && scene.level.getDayTime() == 0 && !weather.isRaining() && !weather.isThundering()
+                            && weather.getClearWeatherTime() > 0,
+                    "The merged reset did not set Overworld time to dawn and clear the storm");
+        }
+        helper.succeed();
+    }
+
     private static void giveResetItems(ServerPlayer player) {
         player.getInventory().setItem(0, new ItemStack(Items.COBBLESTONE));
         player.getInventory().setItem(9, new ItemStack(Items.DIRT));

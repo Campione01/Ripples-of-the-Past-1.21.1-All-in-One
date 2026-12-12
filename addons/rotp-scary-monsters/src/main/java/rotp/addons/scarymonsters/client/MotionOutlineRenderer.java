@@ -72,6 +72,7 @@ public final class MotionOutlineRenderer {
     private static final Matrix4f VIEW = new Matrix4f();
     private static final Matrix4f PROJECTION = new Matrix4f();
     private static final Map<RenderType, RenderType> REDIRECTS = new IdentityHashMap<>();
+    private static ByteBufferBuilder silhouetteStorage;
     @Nullable
     private static ShaderInstance shader;
     @Nullable
@@ -170,9 +171,17 @@ public final class MotionOutlineRenderer {
     }
 
     private static void release() {
+        closeSilhouetteStorage();
         if (silhouettes != null) {
             silhouettes.destroyBuffers();
             silhouettes = null;
+        }
+    }
+
+    private static void closeSilhouetteStorage() {
+        if (silhouetteStorage != null) {
+            silhouetteStorage.close();
+            silhouetteStorage = null;
         }
     }
 
@@ -186,8 +195,9 @@ public final class MotionOutlineRenderer {
         RenderSystem.setProjectionMatrix(PROJECTION, VertexSorting.DISTANCE_TO_ORIGIN);
         ScreenRect rect = new ScreenRect();
         PoseStack pose = new PoseStack();
-        try (ByteBufferBuilder storage = new ByteBufferBuilder(BUFFER_BYTES)) {
-            MultiBufferSource.BufferSource buffers = MultiBufferSource.immediate(storage);
+        if (silhouetteStorage == null) silhouetteStorage = new ByteBufferBuilder(BUFFER_BYTES);
+        try {
+            MultiBufferSource.BufferSource buffers = MultiBufferSource.immediate(silhouetteStorage);
             MultiBufferSource silhouette = type -> silhouetteBuffer(buffers, type);
             for (LivingEntity entity : outlined) {
                 if (entity.isRemoved() || entity.level() != minecraft.level) continue;
@@ -212,6 +222,10 @@ public final class MotionOutlineRenderer {
                 rect.include(box, camera, VIEW, PROJECTION);
             }
             buffers.endBatch();
+        }
+        catch (RuntimeException exception) {
+            closeSilhouetteStorage();
+            throw exception;
         }
         return rect;
     }

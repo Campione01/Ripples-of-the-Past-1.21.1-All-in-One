@@ -192,12 +192,6 @@ public final class KingCrimsonConfig {
         EPITAPH_CLIP_HORIZON_SECONDS = builder.defineInRange("epitaphClipHorizonSeconds", 10, 5, 15);
         EPITAPH_CLIP_SLOW_TIME = builder.define("epitaphClipSlowTime", true);
         EPITAPH_CLIP_SLOW_FACTOR = builder.defineInRange("epitaphClipSlowFactor", 0.5D, 0.1D, 1.0D);
-        EPITAPH_CLIP_SLOW_TICKS = builder.defineInRange("epitaphClipSlowTicks", 0, 0, 200);
-        EPITAPH_CLIP_RADIUS = builder.defineInRange("epitaphClipRadius", (int) KingCrimsonEpitaphForesightSpec.CLIP_RADIUS, 16, 128);
-        EPITAPH_CLIP_MAX_TARGETS = builder.defineInRange("epitaphClipMaxTargets", KingCrimsonEpitaphForesightSpec.CLIP_MAX_TARGETS, 1, 32);
-        EPITAPH_CLIP_SIGHT_RANGE = builder.defineInRange("epitaphClipSightRange", KingCrimsonEpitaphForesightSpec.CLIP_SIGHT_RANGE, 8, 64);
-        EPITAPH_CLIP_VIEW_HALF_ANGLE = builder.defineInRange("epitaphClipViewHalfAngle",
-                KingCrimsonEpitaphForesightSpec.CLIP_VIEW_HALF_ANGLE, 30, 90);
         EPITAPH_MAX_FORESIGHT_SECONDS = builder
                 .comment("The longest foresight in seconds, reached at Resolve 4. Resolve 0 and 1 see 10% of it, "
                         + "Resolve 2 sees 30%, Resolve 3 sees 60%.")
@@ -205,11 +199,6 @@ public final class KingCrimsonConfig {
         EPITAPH_RADIUS = builder
                 .comment("Blocks around the user within which creatures hunting him are foreseen; the crosshair reaches as far.")
                 .defineInRange("epitaphRadius", (int) KingCrimsonEpitaphForesightSpec.TARGET_RADIUS, 8, 128);
-        EPITAPH_MULTIPLAYER_PHASE_SCALE = builder
-                .comment("With several players online nobody slows and the phantoms run ahead instead: they live the whole "
-                        + "foresight in this share of the single player phantom phase. 0.25 is four times as fast; 1.0 is "
-                        + "the single player phase as it is.")
-                .defineInRange("epitaphMultiplayerPhaseScale", KingCrimsonEpitaphForesightSpec.MULTIPLAYER_PHASE_SCALE, 0.05D, 1.0D);
         EPITAPH_PHANTOM_SOUNDS = builder
                 .comment("Whether the one who foresees also hears what the phantoms would sound like. Off, the foreseen "
                         + "future is silent.")
@@ -239,6 +228,21 @@ public final class KingCrimsonConfig {
                         + "keeps items in a place of its own; each pull-back is written to the server log. Off, that "
                         + "player is walked from the press and nothing is undone.")
                 .define("epitaphPullBack", false);
+        // tuning and troubleshooting, apart so the screen's Epitaph page shows the settings a server decides on
+        builder.comment("Epitaph's tuning and troubleshooting; most servers leave these alone.")
+                .translation("rotp_kingcrimson.configuration.King Crimson Epitaph Config.advanced")
+                .push("advanced");
+        EPITAPH_CLIP_SLOW_TICKS = builder.defineInRange("epitaphClipSlowTicks", 0, 0, 200);
+        EPITAPH_CLIP_RADIUS = builder.defineInRange("epitaphClipRadius", (int) KingCrimsonEpitaphForesightSpec.CLIP_RADIUS, 16, 128);
+        EPITAPH_CLIP_MAX_TARGETS = builder.defineInRange("epitaphClipMaxTargets", KingCrimsonEpitaphForesightSpec.CLIP_MAX_TARGETS, 1, 32);
+        EPITAPH_CLIP_SIGHT_RANGE = builder.defineInRange("epitaphClipSightRange", KingCrimsonEpitaphForesightSpec.CLIP_SIGHT_RANGE, 8, 64);
+        EPITAPH_CLIP_VIEW_HALF_ANGLE = builder.defineInRange("epitaphClipViewHalfAngle",
+                KingCrimsonEpitaphForesightSpec.CLIP_VIEW_HALF_ANGLE, 30, 90);
+        EPITAPH_MULTIPLAYER_PHASE_SCALE = builder
+                .comment("With several players online nobody slows and the phantoms run ahead instead: they live the whole "
+                        + "foresight in this share of the single player phantom phase. 0.25 is four times as fast; 1.0 is "
+                        + "the single player phase as it is.")
+                .defineInRange("epitaphMultiplayerPhaseScale", KingCrimsonEpitaphForesightSpec.MULTIPLAYER_PHASE_SCALE, 0.05D, 1.0D);
         EPITAPH_SIM_BUDGET_MILLIS = builder
                 .comment("Milliseconds of a server tick a prediction may spend running ahead. Past it the phantoms run "
                         + "slower instead of the server.")
@@ -272,6 +276,7 @@ public final class KingCrimsonConfig {
         EPITAPH_CHASE_MAX_OFFSET = builder
                 .comment("Blocks off its track past which a foreseen creature appears back on it at once.")
                 .defineInRange("epitaphChaseMaxOffset", KingCrimsonEpitaphForesightSpec.CHASE_MAX_OFFSET, 1.0D, 32.0D);
+        builder.pop();
         builder.pop();
 
         builder.push("King Crimson Time Erase Config");

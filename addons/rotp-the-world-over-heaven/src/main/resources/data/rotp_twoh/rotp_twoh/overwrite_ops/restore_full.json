@@ -10,7 +10,7 @@
     "living"
   ],
   "beneficial": true,
-  "base_cost": 1,
+  "base_cost": 0.2,
   "options": [
     "full"
   ],

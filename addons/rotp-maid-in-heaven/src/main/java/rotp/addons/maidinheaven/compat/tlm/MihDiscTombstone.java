@@ -16,6 +16,7 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.items.ItemHandlerHelper;
 
 import rotp.addons.maidinheaven.backpack.DiscBackpack;
 import rotp.addons.maidinheaven.ops.MihScheduler;
@@ -57,8 +58,12 @@ final class MihDiscTombstone {
             drop(stash);
             return;
         }
+        var items = event.getTombstone().getItems();
         for (ItemStack disc : stash.discs()) {
-            event.getTombstone().insertItem(disc);
+            ItemStack remainder = ItemHandlerHelper.insertItemStacked(items, disc, false);
+            if (!remainder.isEmpty()) {
+                drop(stash, remainder);
+            }
         }
     }
 
@@ -67,10 +72,14 @@ final class MihDiscTombstone {
             return;
         }
         for (ItemStack disc : stash.discs()) {
-            ItemEntity item = new ItemEntity(stash.level(), stash.where().x, stash.where().y + 0.5D, stash.where().z, disc);
-            item.setDefaultPickUpDelay();
-            stash.level().addFreshEntity(item);
+            drop(stash, disc);
         }
+    }
+
+    private static void drop(Stash stash, ItemStack disc) {
+        ItemEntity item = new ItemEntity(stash.level(), stash.where().x, stash.where().y + 0.5D, stash.where().z, disc);
+        item.setDefaultPickUpDelay();
+        stash.level().addFreshEntity(item);
     }
 
     private static void onServerStopped(ServerStoppedEvent event) {

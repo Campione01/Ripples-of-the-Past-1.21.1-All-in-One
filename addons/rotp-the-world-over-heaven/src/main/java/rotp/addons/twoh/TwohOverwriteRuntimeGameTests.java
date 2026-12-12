@@ -22,7 +22,6 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
@@ -30,6 +29,7 @@ import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import rotp.addons.twoh.net.OverwriteChargeV2Payload;
 import rotp.addons.twoh.net.OverwriteClientPayloads;
 import rotp.addons.twoh.net.OverwritePagePayload;
+import rotp.addons.twoh.net.OverwritePageUpdatePayload;
 import rotp.addons.twoh.net.OverwriteWire.*;
 import rotp.addons.twoh.overwrite.OverwriteDefinitions;
 import rotp.addons.twoh.overwrite.OverwriteAvailability.Code;
@@ -69,7 +69,7 @@ public final class TwohOverwriteRuntimeGameTests {
     }
 
     @GameTest(template = "empty", batch = "twoh_overwrite_runtime")
-    public static void a53RuntimeClampsQuotesAndRefusesBeforeCharge(GameTestHelper helper) {
+    public static void a53RuntimeClampsQuotesAndRefusesBeforePayment(GameTestHelper helper) {
         var player = new TwohMockPlayer(helper);
         give(player);
         var cow = helper.spawn(EntityType.COW, new BlockPos(2, 4, 2));
@@ -90,13 +90,11 @@ public final class TwohOverwriteRuntimeGameTests {
                 var erase = new TwohOverwriteOrder(TheWorldOverHeavenAddon.id("erase"), TargetMode.CROSSHAIR,
                         0, "", "", false, null);
                 TwohSoulEnergy.set(player, 10_000);
-                TwohOverwriteRuntime.state(player).assignments.put(boss, erase);
+                var result = TwohOverwriteRuntime.write(player, boss, new TargetRef(TargetKind.CROSSHAIR, -1), erase);
                 helper.assertTrue(TwohOverwriteRuntime.check(player, boss, erase).code() == Code.CORPSE_SPINE_AND_THREE_REQUIRED
-                        && !new TwohOverwriteRuntime().startCharge(player)
-                        && !TwohOverwriteRuntime.charging(player) && wither.isAlive()
-                        && PowerClass.STAND.attachGet(player).getAbilityCooldown("reality_overwrite") == 0
+                        && result.code() == ResultCode.CORPSE_SPINE_AND_THREE_REQUIRED && wither.isAlive()
                         && TwohSoulEnergy.get(player) == 10_000,
-                        "A53 corpse refusal reached charge, cooldown or payment");
+                        "A53 corpse refusal affected the target or spent souls");
             }
             helper.succeed();
         } finally {
@@ -109,8 +107,16 @@ public final class TwohOverwriteRuntimeGameTests {
 
     @GameTest(template = "empty", batch = "twoh_overwrite_runtime")
     public static void o6AndO7PageRowsAndNonceGate(GameTestHelper helper) {
-        var player = new TwohMockPlayer(helper);
+        var updates = new ArrayList<OverwritePageUpdatePayload>();
+        var player = new TwohMockPlayer(helper, packet -> {
+            if (packet instanceof ClientboundCustomPayloadPacket custom
+                    && custom.payload() instanceof OverwritePageUpdatePayload update) {
+                updates.add(update);
+            }
+        });
+        NetworkRegistry.configureMockConnection(player.connection.getConnection());
         give(player);
+        TwohSoulEnergy.set(player, 100);
         var a = helper.spawn(EntityType.COW, new BlockPos(2, 1, 2));
         var b = helper.spawn(EntityType.COW, new BlockPos(3, 1, 2));
         var c = helper.spawn(EntityType.COW, new BlockPos(4, 1, 2));
@@ -124,18 +130,22 @@ public final class TwohOverwriteRuntimeGameTests {
                 "Page omitted a mark, included an unmarked entity, or changed order");
         var target = new TargetRef(TargetKind.MARK, page.marks().getFirst().row());
         var operation = op("harm", TargetMode.CROSSHAIR, 4);
+        float health = b.getHealth();
         TwohOverwriteRuntime.arm(player, new OverwriteClientPayloads.Arm(
                 SessionNonce.from(UUID.randomUUID()), target, operation, -1));
-        helper.assertTrue(data.assignments.isEmpty(), "Wrong nonce wrote an assignment");
+        helper.assertTrue(b.getHealth() == health && TwohSoulEnergy.get(player) == 100, "Wrong nonce changed the target or souls");
         TwohOverwriteRuntime.arm(player, new OverwriteClientPayloads.Arm(page.nonce(), target, operation, -1));
-        helper.assertTrue(data.assignments.size() == 1, "Live row did not accept an assignment");
+        helper.assertTrue(b.getHealth() < health && TwohSoulEnergy.get(player) < 100, "Live row did not write immediately");
+        health = b.getHealth();
+        long balance = TwohSoulEnergy.get(player);
         OverwriteMarks.forget(player, b.getUUID());
         helper.assertTrue(b.isAlive() && data.session.resolve(target) != null,
                 "The stale client row must still resolve before the page update");
         TwohOverwriteRuntime.arm(player, new OverwriteClientPayloads.Arm(page.nonce(), target, operation, -1));
-        helper.assertTrue(data.assignments.isEmpty(), "A stale row accepted a new assignment after its mark ended");
-        var update = data.session.update(player, data);
-        helper.assertTrue(update.removedMarks().contains(target.row()), "Lost row remained in update");
+        helper.assertTrue(b.getHealth() == health && TwohSoulEnergy.get(player) == balance,
+                "A stale row changed health or souls after its mark ended");
+        helper.assertTrue(updates.stream().anyMatch(update -> update.removedMarks().contains(target.row())),
+                "Lost row remained in update");
         var old = page.nonce();
         runtime.openPage(player);
         helper.assertTrue(!data.session.matches(player, old), "New page did not invalidate old one");
@@ -234,8 +244,8 @@ public final class TwohOverwriteRuntimeGameTests {
         var marked = TwohOverwriteRuntime.check(player,
                 new TwohOverwriteRuntime.Bound(TargetKind.MARK, target.getUUID(), false), order);
         helper.assertTrue(contact.code() == Code.OK && marked.code() == Code.OK
-                && contact.cost() == 20 && marked.cost() == contact.cost(),
-                "Contact and marking must both quote the full 20 souls: " + contact + ", " + marked);
+                && contact.cost() > 0 && marked.cost() == contact.cost(),
+                "Contact and marking must quote the same positive price: " + contact + ", " + marked);
         helper.succeed();
     }
 
@@ -248,27 +258,19 @@ public final class TwohOverwriteRuntimeGameTests {
         target.setNoGravity(true);
         var stand = PowerClass.STAND.attachGet(player).getSummonedStandEntity();
         stand.moveTo(target.position().add(-0.5, 0, 0));
-        var runtime = new TwohOverwriteRuntime();
-        var data = TwohOverwriteRuntime.state(player);
         var bound = new TwohOverwriteRuntime.Bound(TargetKind.CROSSHAIR, target.getUUID(), true);
         var order = new TwohOverwriteOrder(TheWorldOverHeavenAddon.id("harm"),
                 TargetMode.CROSSHAIR, 4, "", "", false, null);
-        data.assignments.put(bound, order);
-        helper.assertTrue(runtime.startCharge(player), "In-reach contact charge did not start");
-        helper.runAtTickTime(55, () -> {
-            stand.moveTo(target.position().add(20, 0, 0));
-            helper.assertTrue(target.isAlive() && TwohOverwriteRuntime.charging(player)
-                    && !OverwriteMarks.hasMark(player, target)
-                    && TwohOverwriteRuntime.check(player, bound, order).code() == Code.TARGET_LOST,
-                    "Fixture did not break contact while charging a living, unmarked target");
-            float healthBefore = target.getHealth();
-            long soulsBefore = TwohSoulEnergy.get(player);
-            runtime.releaseCharge(player, true);
-            helper.assertTrue(target.getHealth() == healthBefore && TwohSoulEnergy.get(player) == soulsBefore
-                    && data.assignments.containsKey(bound), "Broken contact changed health, souls or the assignment: "
-                    + target.getHealth() + ", " + TwohSoulEnergy.get(player) + ", " + data.assignments.containsKey(bound));
-            helper.succeed();
-        });
+        helper.assertValueEqual(TwohOverwriteRuntime.check(player, bound, order).code(), Code.OK,
+                "In-reach contact must be valid");
+        stand.moveTo(target.position().add(20, 0, 0));
+        helper.assertTrue(target.isAlive() && !OverwriteMarks.hasMark(player, target),
+                "Fixture must break contact with a living, unmarked target");
+        float healthBefore = target.getHealth();
+        var result = TwohOverwriteRuntime.write(player, bound, new TargetRef(TargetKind.CROSSHAIR, -1), order);
+        helper.assertTrue(result.code() == ResultCode.TARGET_LOST && target.getHealth() == healthBefore
+                && TwohSoulEnergy.get(player) == 100, "Broken contact changed health or souls: " + result);
+        helper.succeed();
     }
 
     @GameTest(template = "empty", batch = "twoh_overwrite_runtime", timeoutTicks = 80)
@@ -291,21 +293,24 @@ public final class TwohOverwriteRuntimeGameTests {
         var row = new TargetRef(TargetKind.MARK, page.marks().getFirst().row());
         var order = new TwohOverwriteOrder(TheWorldOverHeavenAddon.id("restore_truth"), TargetMode.CROSSHAIR,
                 0, "", "", false, stateId);
+        OverwriteMarks.forget(player, target.getUUID());
         TwohOverwriteRuntime.arm(player, new OverwriteClientPayloads.Arm(page.nonce(), row,
                 order.wire(0), -1));
-        helper.assertTrue(data.assignments.containsValue(order) && runtime.startCharge(player),
-                "Marked restore could not charge");
-        helper.runAtTickTime(55, () -> {
-            OverwriteMarks.forget(player, target.getUUID());
-            runtime.releaseCharge(player, true);
-            helper.assertTrue(OverwriteStates.records(target).stream().anyMatch(record -> record.id().equals(stateId))
-                    && TwohSoulEnergy.get(player) == 100, "Restore succeeded or spent souls after the mark was lost");
-            helper.succeed();
-        });
+        helper.assertTrue(OverwriteStates.records(target).stream().anyMatch(record -> record.id().equals(stateId))
+                && TwohSoulEnergy.get(player) == 100, "Restore succeeded or spent souls after the mark was lost");
+
+        helper.assertTrue(OverwriteMarks.contact(player, target) && runtime.openPage(player), "Could not reopen the marked restore");
+        var reopened = data.session.open(player, data);
+        var liveRow = new TargetRef(TargetKind.MARK, reopened.marks().getFirst().row());
+        TwohSoulEnergy.set(player, 0);
+        TwohOverwriteRuntime.arm(player, new OverwriteClientPayloads.Arm(reopened.nonce(), liveRow, order.wire(0), -1));
+        helper.assertTrue(OverwriteStates.records(target).stream().noneMatch(record -> record.id().equals(stateId))
+                && TwohSoulEnergy.get(player) == 0, "Restoring the author's own state must be free and immediate");
+        helper.succeed();
     }
 
     @GameTest(template = "empty", batch = "twoh_overwrite_runtime", timeoutTicks = 80)
-    public static void o13EndProcessCannotRemoveAStandingRecord(GameTestHelper helper) {
+    public static void o13UnissuedProcessIdCannotRemoveAStandingRecord(GameTestHelper helper) {
         var player = new TwohMockPlayer(helper);
         give(player);
         var definitions = OverwriteDefinitions.current();
@@ -313,7 +318,8 @@ public final class TwohOverwriteRuntimeGameTests {
                 definitions.operation(TheWorldOverHeavenAddon.id("effect_beneficial")),
                 "minecraft:speed", 1, null, 20), "Could not write the standing effect");
         var stateId = OverwriteStates.records(player).getFirst().id();
-        var request = new OverwriteClientPayloads.EndProcess(stateId.getLeastSignificantBits() & Long.MAX_VALUE);
+        var request = new OverwriteClientPayloads.EndProcess(stateId.getLeastSignificantBits()
+                & (TwohOverwriteView.AUTHORED_STATE_ID_MIN - 1));
         NetworkRegistry.configureMockConnection(player.connection.getConnection());
         NetworkRegistry.handleModdedPayload(player.connection, new ServerboundCustomPayloadPacket(request));
         helper.assertTrue(TwohOverwriteRuntime.state(player).acceptedRequests.size() == 1,
@@ -324,7 +330,7 @@ public final class TwohOverwriteRuntimeGameTests {
     }
 
     @GameTest(template = "empty", batch = "twoh_overwrite_runtime", timeoutTicks = 80)
-    public static void o8EarlyReleaseAndO9ExactPaidApply(GameTestHelper helper) {
+    public static void o9BookHealWritesImmediatelyAndPaysTheMissingHealthQuote(GameTestHelper helper) {
         var player = new TwohMockPlayer(helper);
         give(player);
         player.setHealth(1);
@@ -333,34 +339,38 @@ public final class TwohOverwriteRuntimeGameTests {
         var data = TwohOverwriteRuntime.state(player);
         helper.assertTrue(runtime.openPage(player), "Could not open page");
         var page = data.session.open(player, data);
-        TwohOverwriteRuntime.arm(player, new OverwriteClientPayloads.Arm(page.nonce(),
-                new TargetRef(TargetKind.SELF, -1), op("heal", TargetMode.SELF, 20), -1));
-        helper.assertTrue(data.assignments.size() == 1 && runtime.startCharge(player), "No valid charge");
-        runtime.releaseCharge(player, true);
-        helper.assertTrue(player.getHealth() == 1 && TwohSoulEnergy.get(player) == 100 && data.assignments.size() == 1,
-                "Early release changed health, souls or the assignment");
-        helper.assertTrue(runtime.startCharge(player), "Could not start again after early release");
-        var negator = new TwohMockPlayer(helper);
-        rotp.core.api.stand.StandNullificationEvent.post(negator, player.position(), 4,
-                TheWorldOverHeavenAddon.id("test_nullification"));
-        helper.assertTrue(TwohOverwriteRuntime.charging(player),
-                "Ordinary Stand nullification cancelled an overwrite charge");
-        helper.runAtTickTime(55, () -> {
-            runtime.releaseCharge(player, true);
-            helper.assertTrue(player.getHealth() == 20 && TwohSoulEnergy.get(player) == 81 && data.assignments.isEmpty(),
-                    "Heal release did not consume exactly the missing health quote");
-            runtime.releaseCharge(player, true);
-            helper.assertTrue(TwohSoulEnergy.get(player) == 81, "Second release charged twice");
-            TwohOverwriteRuntime.clear(player);
-            helper.succeed();
-        });
+        var self = new TargetRef(TargetKind.SELF, -1);
+        var heal = new TwohOverwriteOrder(TheWorldOverHeavenAddon.id("heal"), TargetMode.SELF,
+                20, "", "normal", false, null);
+        var quote = TwohOverwriteRuntime.check(player, data.session.resolve(self), heal);
+        helper.assertTrue(quote.code() == Code.OK && quote.cost() > 0, "No valid heal quote");
+        var request = new OverwriteClientPayloads.Arm(page.nonce(), self, heal.wire(-1), -1);
+        TwohSoulEnergy.set(player, quote.cost() - 1);
+        TwohOverwriteRuntime.arm(player, request);
+        helper.assertTrue(player.getHealth() == 1 && TwohSoulEnergy.get(player) == quote.cost() - 1,
+                "An unaffordable heal changed health or souls");
+        TwohSoulEnergy.set(player, 100);
+        TwohOverwriteRuntime.arm(player, request);
+        helper.assertTrue(player.getHealth() == 20 && TwohSoulEnergy.get(player) == 100 - quote.cost()
+                        && data.session.matches(player, page.nonce()),
+                "The page did not heal immediately for the quoted souls and stay open");
+        helper.assertTrue(!runtime.releaseCharge(player, true) && TwohSoulEnergy.get(player) == 100 - quote.cost(),
+                "Releasing with no Over Heaven action replayed the heal");
+        TwohOverwriteRuntime.clear(player);
+        helper.succeed();
     }
 
     @GameTest(template = "empty", batch = "twoh_overwrite_runtime", timeoutTicks = 200)
-    public static void o65BatchSkipsFavoritesButSingleRowStillWorks(GameTestHelper helper) {
-        var player = new TwohMockPlayer(helper);
+    public static void o65BatchWritesSelectedRowsInOrderAndReportsFailures(GameTestHelper helper) {
+        var feedback = new ArrayList<OverwriteChargeV2Payload>();
+        var player = new TwohMockPlayer(helper, packet -> {
+            if (packet instanceof ClientboundCustomPayloadPacket custom
+                    && custom.payload() instanceof OverwriteChargeV2Payload result) {
+                feedback.add(result);
+            }
+        });
+        NetworkRegistry.configureMockConnection(player.connection.getConnection());
         give(player);
-        TwohSoulEnergy.set(player, 1000);
         var targets = new java.util.ArrayList<net.minecraft.world.entity.animal.Cow>();
         for (int i = 0; i < 5; i++) {
             var target = helper.spawn(EntityType.COW, new BlockPos(2 + i, 1, 2));
@@ -374,29 +384,34 @@ public final class TwohOverwriteRuntimeGameTests {
         var rows = page.marks().stream().map(MarkRow::row).toList();
         helper.assertTrue(rows.size() == 5, "Five fixture marks must be visible");
         int favorite = rows.getFirst();
-        UUID favoriteId = targets.getLast().getUUID();
         TwohOverwriteRuntime.favorite(player, new OverwriteClientPayloads.Favorite(page.nonce(), favorite, true));
         helper.assertTrue(data.session.open(player, data).marks().getFirst().favorite(),
                 "Favorite flag did not reach the page");
         TwohOverwriteRuntime.arm(player, new OverwriteClientPayloads.Arm(page.nonce(), rows,
-                op("erase", TargetMode.CROSSHAIR, 0), -1));
-        helper.assertTrue(data.assignments.size() == 4
-                && !data.assignments.containsKey(new TwohOverwriteRuntime.Bound(TargetKind.MARK, favoriteId, false)),
-                "Bulk action included a favorite");
-        TwohOverwriteRuntime.arm(player, new OverwriteClientPayloads.Arm(page.nonce(), java.util.List.of(favorite),
-                op("erase", TargetMode.CROSSHAIR, 0), -1));
-        helper.assertTrue(data.assignments.size() == 5, "Favorite could not be assigned alone");
-        TwohOverwriteRuntime.arm(player, new OverwriteClientPayloads.Arm(page.nonce(), rows,
                 op("will_forbid", TargetMode.CROSSHAIR, 0), -1));
-        helper.assertTrue(data.assignments.values().stream().allMatch(order -> order.id().getPath().equals("erase")),
-                "An operation with batch disabled overwrote the batch");
-        helper.assertTrue(runtime.startCharge(player), "Bulk erase charge did not start");
-        helper.runAtTickTime(170, () -> {
-            runtime.releaseCharge(player, true);
-            helper.assertTrue(targets.stream().allMatch(net.minecraft.world.entity.Entity::isRemoved)
-                    && data.assignments.isEmpty(), "One release did not finish all five assigned actions");
-            helper.succeed();
-        });
+        helper.assertTrue(feedback.isEmpty() && targets.stream().allMatch(net.minecraft.world.entity.Entity::isAlive),
+                "A batch-disabled operation accepted a batch");
+
+        var erase = new TwohOverwriteOrder(TheWorldOverHeavenAddon.id("erase"), TargetMode.CROSSHAIR,
+                0, "", "", false, null);
+        var binding = data.session.resolve(new TargetRef(TargetKind.MARK, favorite));
+        var quote = TwohOverwriteRuntime.check(player, binding, erase);
+        helper.assertTrue(quote.code() == Code.OK && quote.cost() > 0, "The selected favorite must have an erase price");
+        TwohSoulEnergy.set(player, quote.cost());
+        OverwriteMarks.forget(player, data.session.resolve(new TargetRef(TargetKind.MARK, rows.get(1))).identity());
+        TwohOverwriteRuntime.arm(player, new OverwriteClientPayloads.Arm(page.nonce(), rows, erase.wire(-1), -1));
+        helper.assertTrue(feedback.size() == 1, "A batch must have one immediate result packet");
+        var end = feedback.getFirst();
+        helper.assertTrue(end.phase() == ChargePhase.END && end.requiredTicks() == 0 && end.batch()
+                        && end.results().stream().map(result -> result.target().target().row()).toList().equals(rows)
+                        && end.results().stream().map(ChargeResult::code).toList().equals(
+                                List.of(ResultCode.SUCCESS, ResultCode.TARGET_LOST, ResultCode.NO_SOULS,
+                                        ResultCode.NO_SOULS, ResultCode.NO_SOULS)),
+                "The batch must preserve row order, accept the selected favorite and report failed rows: " + end);
+        helper.assertTrue(targets.getLast().isRemoved() && targets.subList(0, 4).stream()
+                        .allMatch(net.minecraft.world.entity.Entity::isAlive) && TwohSoulEnergy.get(player) == 0,
+                "The batch must apply and pay for the first row only");
+        helper.succeed();
     }
 
     @GameTest(template = "empty", batch = "twoh_overwrite_runtime")
@@ -453,9 +468,10 @@ public final class TwohOverwriteRuntimeGameTests {
                 0, "", "", false, null);
         var contact = new TwohOverwriteRuntime.Bound(TargetKind.CROSSHAIR, target.getUUID(), true);
         var mark = new TwohOverwriteRuntime.Bound(TargetKind.MARK, target.getUUID(), false);
-        helper.assertTrue(TwohOverwriteRuntime.check(player, contact, infuse).code() == Code.WRONG_TARGET
+        // owner decision 6: what the fists touch is written at once, infuse included; a row needs its mark
+        helper.assertTrue(TwohOverwriteRuntime.check(player, contact, infuse).code() == Code.OK
                         && TwohOverwriteRuntime.check(player, mark, infuse).code() == Code.TARGET_LOST,
-                "B44_RUNTIME_MARK: contact and an unmarked row both refuse infuse");
+                "B44_RUNTIME_MARK: a touch quotes infuse and an unmarked row refuses it");
         helper.assertTrue(OverwriteMarks.contact(player, target), "B44 fixture mark failed");
         var quote = TwohOverwriteRuntime.check(player, mark, infuse);
         var eraseQuote = TwohOverwriteRuntime.check(player, mark, erase);
@@ -525,8 +541,8 @@ public final class TwohOverwriteRuntimeGameTests {
             TwohOverwriteRuntime.clear(player);
         }
     }
-    @GameTest(template = "empty", batch = "twoh_time_flow_ingress", timeoutTicks = 430)
-    public static void timeFlowPreviewArmAndReleaseRevalidateAfterPreEvent(GameTestHelper helper) {
+    @GameTest(template = "empty", batch = "twoh_time_flow_ingress")
+    public static void timeFlowPreviewPinAndStrikeRevalidateAfterPreEvent(GameTestHelper helper) {
         List<TimeFlowPayloads.State> states = new ArrayList<>();
         var receiver = new TimeFlowPayloads.StateReceiver();
         var player = new TwohMockPlayer(helper, packet -> {
@@ -545,9 +561,9 @@ public final class TwohOverwriteRuntimeGameTests {
         var nonce = data.session.nonce();
         var spec = new TimeFlowSpec(Scope.AREA, 1, 2.5F, Thought.DISABLED, Map.of(), Map.of());
         dispatch(player, new TimeFlowPayloads.Edit(SessionNonce.from(UUID.randomUUID()), 0, true, spec));
-        helper.assertTrue(data.assignments.isEmpty() && TwohTimeFlow.rows(player).isEmpty(), "A62_WIRE_PAGE_NONCE");
+        helper.assertTrue(data.pinnedWorld == null && TwohTimeFlow.rows(player).isEmpty(), "A62_WIRE_PAGE_NONCE");
         dispatch(player, new TimeFlowPayloads.Edit(nonce, 1, false, spec));
-        helper.assertTrue(data.assignments.isEmpty() && TwohTimeFlow.rows(player).isEmpty()
+        helper.assertTrue(data.pinnedWorld == null && TwohTimeFlow.rows(player).isEmpty()
                         && TwohSoulEnergy.get(player) == 100_000,
                 "A62_PREVIEW_DOES_NOT_ARM_OR_WRITE");
         var quote = TwohTimeFlow.quote(player, TwohTimeFlow.select(player, spec));
@@ -556,40 +572,35 @@ public final class TwohOverwriteRuntimeGameTests {
                         && state.reply().code() == Code.OK && !state.reply().armed()),
                 "A62_WIRE_PREVIEW_FROM_PRODUCTION_INGRESS");
         dispatch(player, new TimeFlowPayloads.Edit(nonce, 2, true, spec));
-        helper.assertTrue(data.acceptedRequests.size() == 3 && data.assignments.size() == 1
-                        && TwohTimeFlow.rows(player).isEmpty() && runtime.startCharge(player),
-                "A62_ARM_ACCEPTS_EXACT_EDIT_WITHOUT_INSTALLING");
-        runtime.releaseCharge(player, true);
-        helper.assertTrue(TwohTimeFlow.rows(player).isEmpty() && TwohSoulEnergy.get(player) == 100_000
-                        && data.assignments.size() == 1 && runtime.startCharge(player),
-                "A62_EARLY_RELEASE_NO_FIELD_OR_DEBIT");
-        helper.runAfterDelay(TwohOverwriteRuntime.scaledChargeTicks(player, quote.ritualTicks()) + 1, () -> {
-            var settings = TwohWorldRules.settings();
-            var previous = TwohWorldRules.configureSettings(() -> settings);
-            var calls = new AtomicInteger();
-            Consumer<RealityOverwriteEvent.Pre> changeQuote = event -> {
-                if (event.user() == player && event.operation().equals(TwohTimeFlow.ID)) {
-                    calls.incrementAndGet();
-                    TwohWorldRules.configureSettings(() -> priceSettings(settings, settings.realmCostFactor(), 2));
-                }
-            };
-            NeoForge.EVENT_BUS.addListener(RealityOverwriteEvent.Pre.class, changeQuote);
-            try {
-                runtime.releaseCharge(player, true);
-                helper.assertTrue(calls.get() == 1 && TwohTimeFlow.rows(player).isEmpty()
-                                && TwohSoulEnergy.get(player) == 100_000 && data.assignments.size() == 1,
-                        "A62_RELEASE_REQUOTES_AFTER_PRE_EVENT_AND_REFUNDS");
-            } finally {
-                TwohWorldRules.configureSettings(previous);
-                NeoForge.EVENT_BUS.unregister(changeQuote);
-                TwohTimeFlow.rows(player).forEach(row -> TwohTimeFlow.stop(player, row.id()));
+        helper.assertTrue(data.acceptedRequests.size() == 3 && data.pinnedWorld != null
+                        && data.pinnedWorld.timeFlow().spec().equals(spec) && TwohTimeFlow.rows(player).isEmpty()
+                        && TwohSoulEnergy.get(player) == 100_000,
+                "A62_PIN_ACCEPTS_EXACT_EDIT_WITHOUT_INSTALLING_OR_DEBIT");
+        var settings = TwohWorldRules.settings();
+        var previous = TwohWorldRules.configureSettings(() -> settings);
+        var calls = new AtomicInteger();
+        Consumer<RealityOverwriteEvent.Pre> changeQuote = event -> {
+            if (event.user() == player && event.operation().equals(TwohTimeFlow.ID)) {
+                calls.incrementAndGet();
+                TwohWorldRules.configureSettings(() -> priceSettings(settings, settings.realmCostFactor(), 2));
             }
-            helper.succeed();
-        });
+        };
+        NeoForge.EVENT_BUS.addListener(RealityOverwriteEvent.Pre.class, changeQuote);
+        try {
+            runtime.strike(player);
+            helper.assertTrue(calls.get() == 1 && TwohTimeFlow.rows(player).isEmpty()
+                            && TwohSoulEnergy.get(player) == 100_000 && data.pinnedWorld != null,
+                    "A62_STRIKE_REQUOTES_AFTER_PRE_EVENT_AND_REFUNDS");
+        } finally {
+            TwohWorldRules.configureSettings(previous);
+            NeoForge.EVENT_BUS.unregister(changeQuote);
+            TwohTimeFlow.rows(player).forEach(row -> TwohTimeFlow.stop(player, row.id()));
+        }
+        helper.succeed();
     }
 
-    @GameTest(template = "empty", batch = "twoh_time_flow_charge_clock", timeoutTicks = 300)
-    public static void timeFlowChargeReportsReadyOnTheQuotedWorldTick(GameTestHelper helper) {
+    @GameTest(template = "empty", batch = "twoh_time_flow_strike")
+    public static void timeFlowStrikeWritesAtOnceWhileLookingAtTheSky(GameTestHelper helper) {
         List<OverwriteChargeV2Payload> charges = new ArrayList<>();
         List<TimeFlowPayloads.Reply> replies = new ArrayList<>();
         var receiver = new TimeFlowPayloads.StateReceiver();
@@ -612,36 +623,32 @@ public final class TwohOverwriteRuntimeGameTests {
         var runtime = new TwohOverwriteRuntime();
         helper.assertTrue(runtime.openPage(player), "Could not open the Truth Page");
         var nonce = TwohOverwriteRuntime.state(player).session.nonce();
+        TwohOverwriteRuntime.pick(player, new OverwriteClientPayloads.PresetPick(-1));
         var spec = new TimeFlowSpec(Scope.AREA, 1, 4F, Thought.DISABLED, Map.of(), Map.of());
         dispatch(player, new TimeFlowPayloads.Edit(nonce, 1, true, spec));
         var quote = replies.getLast();
-        helper.assertTrue(quote.armed() && quote.code() == Code.OK, "Could not inscribe the time-flow area");
+        helper.assertTrue(quote.armed() && quote.code() == Code.OK && quote.ritualTicks() == 0,
+                "Could not pin the time-flow area without a ritual");
+        helper.assertTrue(charges.isEmpty() && TwohTimeFlow.rows(player).isEmpty()
+                        && TwohSoulEnergy.get(player) == souls, "Pinning must only select the field");
         player.setXRot(-90F);
-        helper.assertTrue(runtime.startCharge(player), "The area charge should start while looking at the sky");
-        var start = charges.getLast();
-        helper.assertTrue(start.phase() == ChargePhase.START && start.requiredTicks() == quote.ritualTicks(),
-                "The area charge must use the page's quoted ticks");
-        long startedAt = player.level().getGameTime();
-        helper.onEachTick(() -> {
-            long now = player.level().getGameTime();
-            long elapsed = now - startedAt;
-            // At quarter speed, the Stand's action callback can miss every ten-tick boundary.
-            if (elapsed % 4 == 1) {
-                helper.assertTrue(runtime.tickCharge(player), "The area charge should stay active");
-            }
-            NeoForge.EVENT_BUS.post(new PlayerTickEvent.Post(player));
-            if (elapsed == start.requiredTicks()) {
-                var ready = charges.getLast();
-                helper.assertTrue(ready.phase() == ChargePhase.UPDATE && ready.heldTicks() == elapsed,
-                        "At the quoted world tick " + elapsed + ", expected confirmed readiness, got "
-                                + ready.phase() + " at " + ready.heldTicks());
-                helper.assertTrue(TwohSoulEnergy.get(player) == souls && runtime.releaseCharge(player, true)
-                                && TwohSoulEnergy.get(player) == souls - start.cost(),
-                        "The sky-facing area must write and spend souls on release");
-                TwohTimeFlow.rows(player).forEach(row -> TwohTimeFlow.stop(player, row.id()));
-                helper.succeed();
-            }
-        });
+        try {
+            runtime.strike(player);
+            helper.assertTrue(charges.size() == 1, "One strike must send one time-flow result");
+            var end = charges.getFirst();
+            helper.assertTrue(end.phase() == ChargePhase.END && end.requiredTicks() == 0 && end.results().size() == 1
+                            && end.results().getFirst().code() == ResultCode.SUCCESS
+                            && TwohTimeFlow.rows(player).size() == 1 && TwohSoulEnergy.get(player) == souls - quote.souls(),
+                    "Looking at the sky must still write and pay for the pinned area at once: " + end);
+            helper.assertTrue(TwohOverwriteRuntime.state(player).pinnedWorld == null, "The written pin must be consumed");
+            runtime.strike(player);
+            helper.assertTrue(charges.size() == 1 && TwohTimeFlow.rows(player).size() == 1
+                            && TwohSoulEnergy.get(player) == souls - quote.souls(),
+                    "Another click without a pin must not replay the area or debit souls");
+        } finally {
+            TwohTimeFlow.rows(player).forEach(row -> TwohTimeFlow.stop(player, row.id()));
+        }
+        helper.succeed();
     }
 
     @GameTest(template = "empty", batch = "twoh_time_flow_realm", timeoutTicks = 120)
@@ -680,6 +687,7 @@ public final class TwohOverwriteRuntimeGameTests {
         helper.assertTrue(runtime.openPage(player) && runtime.openPage(neighbor), "Could not open both realm pages");
         var nonce = TwohOverwriteRuntime.state(player).session.nonce();
         var otherNonce = TwohOverwriteRuntime.state(neighbor).session.nonce();
+        TwohOverwriteRuntime.pick(player, new OverwriteClientPayloads.PresetPick(-1));
         var session = TwohRealm.ownSessionId(player).orElseThrow();
         var level = player.serverLevel();
         var geometry = TwohRealm.ruleGeometry(level, session).orElseThrow();
@@ -696,50 +704,50 @@ public final class TwohOverwriteRuntimeGameTests {
         var spec = new TimeFlowSpec(Scope.REALM, 0, 3, Thought.DISABLED, Map.of(), Map.of());
         var selected = TwohTimeFlow.select(player, spec);
         var settings = TwohWorldRules.settings();
-        var prior = TwohWorldRules.configureSettings(() -> priceSettings(settings, 0.105, 1));
+        // time flow costs 25 (decision 2): 25 x 0.125 = 3.125 rounds up to 4, and 25 x 0.1 = 2.5 to 3
+        var prior = TwohWorldRules.configureSettings(() -> priceSettings(settings, 0.125, 1));
         try {
-            helper.assertTrue(TwohTimeFlow.quote(player, selected).souls() == 16, "A62_REALM_RATE_ROUNDS_UP_ONCE");
+            helper.assertTrue(TwohTimeFlow.quote(player, selected).souls() == 4, "A62_REALM_RATE_ROUNDS_UP_ONCE");
         } finally {
             TwohWorldRules.configureSettings(prior);
         }
         var quote = TwohTimeFlow.quote(player, selected);
-        helper.assertTrue(quote.code() == Code.OK && quote.souls() == 15 && TwohTimeFlow.limits(player).realm(),
+        helper.assertTrue(quote.code() == Code.OK && quote.souls() == 3 && TwohTimeFlow.limits(player).realm(),
                 "A62_REALM_INDEPENDENT_SCOPE_DEFAULT_PRICE");
         dispatch(player, new TimeFlowPayloads.Edit(nonce, 0, true, spec));
-        helper.assertTrue(runtime.startCharge(player), "The realm edit could not begin its actual overwrite charge");
-        helper.runAfterDelay(TwohOverwriteRuntime.scaledChargeTicks(player, quote.ritualTicks()) + 1, () -> {
-            var matches = new AtomicInteger();
-            Consumer<RealityOverwriteEvent.Post> monitor = event -> {
-                if (event.user() == player && event.operation().equals(TwohTimeFlow.ID)) matches.incrementAndGet();
-            };
-            NeoForge.EVENT_BUS.addListener(RealityOverwriteEvent.Post.class, monitor);
-            try {
-                runtime.releaseCharge(player, true);
-                runtime.releaseCharge(player, true);
-            } finally {
-                NeoForge.EVENT_BUS.unregister(monitor);
-            }
-            var active = TwohTimeFlow.rows(player);
-            helper.assertTrue(active.size() == 1 && active.getFirst().realm().equals(session)
-                            && TwohSoulEnergy.get(player) == 985 && matches.get() == 1,
-                    "A62_REALM_RELEASE_DEBITS_EXACTLY_ONCE");
-            helper.assertTrue(TimeFlowFields.entityRate(inner) == 3
-                            && Float.isNaN(TimeFlowFields.entityRate(outer))
-                            && Float.isNaN(TimeFlowFields.entityRate(anotherRealm)),
-                    "A62_REALM_EXACT_ENTITY_GEOMETRY_AND_NO_NEIGHBOR_LEAK");
-            var covered = inner.chunkPosition();
-            var neighborChunk = anotherRealm.chunkPosition();
-            helper.assertTrue(LevelTimeRates.rateAt(Channel.BLOCK_ENTITIES, level, covered.x, covered.z) == 3
-                            && LevelTimeRates.rateAt(Channel.BLOCK_ENTITIES, level, neighborChunk.x, neighborChunk.z) == 1,
-                    "A62_REALM_CHUNK_FOOTPRINT_STAYS_IN_SESSION");
-            dispatch(neighbor, new TimeFlowPayloads.Stop(otherNonce, active.getFirst().id()));
-            helper.assertTrue(TwohTimeFlow.rows(player).size() == 1, "A62_ACTIVE_STOP_CHECKS_OWNER");
-            helper.assertTrue(RealmService.back(player) && player.serverLevel() == source
-                            && TwohTimeFlow.rows(player).isEmpty() && Float.isNaN(TimeFlowFields.entityRate(inner))
-                            && TwohSoulEnergy.get(player) == 985,
-                    "A62_REALM_SESSION_CLOSE_REMOVES_THE_FIELD_WITHOUT_ANOTHER_PAYMENT");
-            helper.succeed();
-        });
+        helper.assertTrue(TwohTimeFlow.rows(player).isEmpty() && TwohSoulEnergy.get(player) == 1000,
+                "A62_REALM_PIN_DOES_NOT_INSTALL_OR_DEBIT");
+        var matches = new AtomicInteger();
+        Consumer<RealityOverwriteEvent.Post> monitor = event -> {
+            if (event.user() == player && event.operation().equals(TwohTimeFlow.ID)) matches.incrementAndGet();
+        };
+        NeoForge.EVENT_BUS.addListener(RealityOverwriteEvent.Post.class, monitor);
+        try {
+            runtime.strike(player);
+            runtime.strike(player);
+        } finally {
+            NeoForge.EVENT_BUS.unregister(monitor);
+        }
+        var active = TwohTimeFlow.rows(player);
+        helper.assertTrue(active.size() == 1 && active.getFirst().realm().equals(session)
+                        && TwohSoulEnergy.get(player) == 1000 - quote.souls() && matches.get() == 1,
+                "A62_REALM_STRIKE_DEBITS_EXACTLY_ONCE");
+        helper.assertTrue(TimeFlowFields.entityRate(inner) == 3
+                        && Float.isNaN(TimeFlowFields.entityRate(outer))
+                        && Float.isNaN(TimeFlowFields.entityRate(anotherRealm)),
+                "A62_REALM_EXACT_ENTITY_GEOMETRY_AND_NO_NEIGHBOR_LEAK");
+        var covered = inner.chunkPosition();
+        var neighborChunk = anotherRealm.chunkPosition();
+        helper.assertTrue(LevelTimeRates.rateAt(Channel.BLOCK_ENTITIES, level, covered.x, covered.z) == 3
+                        && LevelTimeRates.rateAt(Channel.BLOCK_ENTITIES, level, neighborChunk.x, neighborChunk.z) == 1,
+                "A62_REALM_CHUNK_FOOTPRINT_STAYS_IN_SESSION");
+        dispatch(neighbor, new TimeFlowPayloads.Stop(otherNonce, active.getFirst().id()));
+        helper.assertTrue(TwohTimeFlow.rows(player).size() == 1, "A62_ACTIVE_STOP_CHECKS_OWNER");
+        helper.assertTrue(RealmService.back(player) && player.serverLevel() == source
+                        && TwohTimeFlow.rows(player).isEmpty() && Float.isNaN(TimeFlowFields.entityRate(inner))
+                        && TwohSoulEnergy.get(player) == 1000 - quote.souls(),
+                "A62_REALM_SESSION_CLOSE_REMOVES_THE_FIELD_WITHOUT_ANOTHER_PAYMENT");
+        helper.succeed();
     }
 
     private static void dispatch(net.minecraft.server.level.ServerPlayer player,

@@ -1,22 +1,29 @@
 package rotp.addons.twoh;
 
+import java.util.ArrayList;
 import java.util.UUID;
 
 import io.netty.buffer.Unpooled;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
+import rotp.addons.twoh.net.OverwritePageUpdatePayload;
 import rotp.addons.twoh.net.OverwriteWire.SessionNonce;
 import rotp.addons.twoh.net.OverwriteWire.TargetKind;
 import rotp.addons.twoh.net.OverwriteWire.TargetRef;
 import rotp.addons.twoh.net.RaceOverwritePayloads.Action;
+import rotp.addons.twoh.net.RaceOverwritePayloads.Details;
+import rotp.addons.twoh.net.RaceOverwritePayloads.Phase;
 import rotp.addons.twoh.net.RaceOverwritePayloads.Request;
+import rotp.addons.twoh.net.RaceOverwritePayloads.Status;
 import rotp.addons.twoh.overwrite.race.RaceChange;
 import rotp.addons.twoh.overwrite.race.RaceJobs;
+import rotp.addons.twoh.overwrite.race.RaceOverwrites.Code;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.PowerClass;
@@ -28,8 +35,17 @@ public final class TwohRaceRuntimeGameTests {
     private TwohRaceRuntimeGameTests() {}
 
     @GameTest(template = "empty", batch = "twoh_race_input", timeoutTicks = 200)
-    public static void a57RacePacketAndNormalHoldChargeOnce(GameTestHelper helper) {
-        var player = new TwohMockPlayer(helper);
+    public static void a57RacePacketWritesOnceAndRestoresWithNoSouls(GameTestHelper helper) {
+        var statuses = new ArrayList<Status>();
+        var details = new ArrayList<Details>();
+        var updates = new ArrayList<OverwritePageUpdatePayload>();
+        var player = new TwohMockPlayer(helper, packet -> {
+            if (packet instanceof ClientboundCustomPayloadPacket custom) {
+                if (custom.payload() instanceof Status status) statuses.add(status);
+                if (custom.payload() instanceof Details detail) details.add(detail);
+                if (custom.payload() instanceof OverwritePageUpdatePayload update) updates.add(update);
+            }
+        });
         var power = PowerClass.STAND.attachGet(player);
         var stand = TheWorldOverHeavenAddon.TWOH.get();
         helper.assertTrue(StandPowerTransitions.insert(power, new StandInstance(stand)).applied()
@@ -42,10 +58,20 @@ public final class TwohRaceRuntimeGameTests {
         var row = new TargetRef(TargetKind.SELF, -1);
         var type = ModPlayerPowers.VAMPIRISM.get().getId();
         var order = new RaceJobs.Swap(new RaceChange.Order(RaceChange.HUMAN, type));
+        var body = PowerClass.PLAYER_POWER.attachGet(player);
         NetworkRegistry.configureMockConnection(player.connection.getConnection());
         NetworkRegistry.handleModdedPayload(player.connection,
                 new ServerboundCustomPayloadPacket(new Request(SessionNonce.from(UUID.randomUUID()), row, Action.ARM, order, null)));
-        helper.assertFalse(state.race.armed(), "A57_RACE_WIRE_NONCE: stale page armed a race write");
+        helper.assertTrue(statuses.isEmpty() && body.getPowerType() == null && TwohSoulEnergy.get(player) == 10_000,
+                "A57_RACE_WIRE_NONCE: stale page wrote, debited or returned a race status");
+
+        NetworkRegistry.handleModdedPayload(player.connection,
+                new ServerboundCustomPayloadPacket(new Request(nonce, row, Action.PREVIEW, order, null)));
+        var preview = statuses.getLast();
+        helper.assertTrue(preview.phase() == Phase.QUOTE && preview.code() == Code.OK && preview.souls() > 0
+                        && preview.ticks() == 0 && preview.held() == 0 && body.getPowerType() == null
+                        && TwohSoulEnergy.get(player) == 10_000,
+                "A57_RACE_WIRE_QUOTE: preview wrote, debited or quoted a charge");
         var request = new Request(nonce, row, Action.ARM, order, null);
         var bytes = new FriendlyByteBuf(Unpooled.buffer());
         try {
@@ -56,20 +82,26 @@ public final class TwohRaceRuntimeGameTests {
         } finally {
             bytes.release();
         }
-        helper.assertTrue(state.race.armed() && runtime.startCharge(player) && TwohOverwriteRuntime.charging(player),
-                "A57_RACE_RUNTIME_ARM: valid page request did not enter the normal charge input");
-        runtime.releaseCharge(player, true);
-        var body = PowerClass.PLAYER_POWER.attachGet(player);
-        helper.assertTrue(body.getPowerType() == null && TwohSoulEnergy.get(player) == 10_000,
-                "A57_RACE_RUNTIME_EARLY: early release charged or changed the slot");
-        helper.assertTrue(runtime.startCharge(player), "Cancelled charge could not restart");
-        long quote = RaceJobs.preview(player, player, order).souls();
-        helper.runAtTickTime(161, () -> {
-            runtime.releaseCharge(player, true);
-            helper.assertTrue(body.getPowerType() == ModPlayerPowers.VAMPIRISM.get()
-                            && TwohSoulEnergy.get(player) == 10_000 - quote && !state.race.armed(),
-                    "A57_RACE_RUNTIME_RELEASE: completed charge did not write and debit once");
-            helper.succeed();
-        });
+        var end = statuses.getLast();
+        helper.assertTrue(statuses.size() == 2 && end.phase() == Phase.END && end.code() == Code.OK
+                        && end.ticks() == 0 && end.held() == 0 && body.getPowerType() == ModPlayerPowers.VAMPIRISM.get()
+                        && TwohSoulEnergy.get(player) == 10_000 - preview.souls()
+                        && TwohOverwriteRuntime.state(player).charge == null,
+                "A57_RACE_RUNTIME_WRITE: valid request did not immediately write and debit once");
+        var restore = new RaceJobs.RestoreRace();
+        helper.assertTrue(details.getLast().data().current().equals(type)
+                        && details.getLast().data().restores().contains(restore)
+                        && updates.stream().anyMatch(update -> update.nonce().equals(nonce)),
+                "A57_RACE_RUNTIME_SYNC: successful write did not refresh the race and the page");
+        TwohSoulEnergy.set(player, 0);
+        NetworkRegistry.handleModdedPayload(player.connection,
+                new ServerboundCustomPayloadPacket(new Request(nonce, row, Action.ARM, restore, null)));
+        var restored = statuses.getLast();
+        helper.assertTrue(restored.phase() == Phase.END && restored.code() == Code.OK && restored.souls() == 0
+                        && restored.ticks() == 0 && restored.held() == 0 && restored.affordable()
+                        && body.getPowerType() == null && TwohSoulEnergy.get(player) == 0
+                        && !details.getLast().data().restores().contains(restore),
+                "A57_RACE_RUNTIME_RESTORE: owner could not restore for free in the same tick");
+        helper.succeed();
     }
 }

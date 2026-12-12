@@ -136,7 +136,7 @@ public final class OverwriteClientPayloads {
                 INT, PresetPick::slot, PresetPick::new);
 
         public PresetPick {
-            if (slot < 0 || slot >= PRESET_SLOTS) {
+            if (slot < -1 || slot >= PRESET_SLOTS) {
                 throw new IllegalArgumentException("Invalid overwrite preset slot");
             }
         }

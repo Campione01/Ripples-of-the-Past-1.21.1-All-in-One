@@ -144,7 +144,7 @@ public final class TwohSoulEnergy {
         return add(holder, Math.round(Math.max(0L, amount) * multiplier));
     }
 
-    /** Called after a successful ascension. Regression, respawn and repeated calls keep the grant claimed. */
+    /** Called after a successful ascension. Respawn and repeated calls keep the grant claimed. */
     public static boolean grantAscension(LivingEntity holder) {
         if (holder.level().isClientSide() || !TwohConfig.enabled() || !TheWorldOverHeavenAddon.isTwoh(holder)
                 || holder.getExistingData(ASCENSION_GRANTED).orElse(false)) {

@@ -112,6 +112,20 @@ public final class DiscBackpack {
         return Optional.empty();
     }
 
+    /** Makes an existing entry first, keeping its original id, item and provenance. */
+    public static boolean moveToFront(Entity maid, int index) {
+        CompoundTag data = existing(maid);
+        if (data == null || index <= 0) {
+            return false;
+        }
+        ListTag discs = data.getList(DISCS, Tag.TAG_COMPOUND);
+        if (index >= discs.size()) {
+            return false;
+        }
+        discs.add(0, discs.remove(index));
+        return true;
+    }
+
     /** The entries of one page (0-based), front first. */
     public static List<Entry> page(Entity maid, int page) {
         List<Entry> entries = new ArrayList<>();

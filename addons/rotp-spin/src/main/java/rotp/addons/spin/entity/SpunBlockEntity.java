@@ -9,8 +9,10 @@ import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -25,6 +27,9 @@ import rotp.addons.spin.power.SpinData;
 public final class SpunBlockEntity extends SpunProjectileEntity {
     private static final EntityDataAccessor<BlockState> BLOCK =
             SynchedEntityData.defineId(SpunBlockEntity.class, EntityDataSerializers.BLOCK_STATE);
+    private static final EntityDataAccessor<Boolean> FRAGMENT =
+            SynchedEntityData.defineId(SpunBlockEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDimensions FRAGMENT_SIZE = EntityDimensions.fixed(0.25F, 0.25F);
     private boolean payloadCommitted;
     private boolean canDropLoot;
 
@@ -45,9 +50,19 @@ public final class SpunBlockEntity extends SpunProjectileEntity {
         return projectile;
     }
 
+    public static SpunBlockEntity shard(ServerLevel level, LivingEntity owner, Entity origin, BlockState state) {
+        SpunBlockEntity projectile = new SpunBlockEntity(level, owner, state);
+        projectile.entityData.set(FRAGMENT, true);
+        projectile.setBaseDamage(2);
+        var eye = origin.getEyePosition();
+        projectile.setPos(eye.x, eye.y, eye.z);
+        projectile.shootFromRotation(origin, origin.getXRot(), origin.getYRot(), 0, 1.0F, 10.0F);
+        return projectile;
+    }
+
     /** The source is no longer available to be thrown a second time. */
     public void commitPayload(boolean spentSource) {
-        if (level().isClientSide() || payloadCommitted || isRemoved()) {
+        if (level().isClientSide() || isFragment() || payloadCommitted || isRemoved()) {
             return;
         }
         payloadCommitted = true;
@@ -60,7 +75,27 @@ public final class SpunBlockEntity extends SpunProjectileEntity {
     @Override
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
         super.defineSynchedData(builder);
-        builder.define(BLOCK, Blocks.AIR.defaultBlockState());
+        builder.define(BLOCK, Blocks.AIR.defaultBlockState()).define(FRAGMENT, false);
+    }
+
+    @Override
+    public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
+        super.onSyncedDataUpdated(key);
+        if (FRAGMENT.equals(key)) refreshDimensions();
+    }
+
+    public boolean isFragment() {
+        return entityData.get(FRAGMENT);
+    }
+
+    @Override
+    public EntityDimensions getDimensions(Pose pose) {
+        return isFragment() ? FRAGMENT_SIZE : super.getDimensions(pose);
+    }
+
+    @Override
+    protected double getDefaultGravity() {
+        return isFragment() ? 0.015D : super.getDefaultGravity();
     }
 
     public BlockState getBlockState() {
@@ -99,6 +134,7 @@ public final class SpunBlockEntity extends SpunProjectileEntity {
         tag.put("Block", NbtUtils.writeBlockState(getBlockState()));
         tag.putBoolean("PayloadCommitted", payloadCommitted);
         tag.putBoolean("CanDropLoot", canDropLoot);
+        tag.putBoolean("Fragment", isFragment());
     }
 
     @Override
@@ -107,7 +143,8 @@ public final class SpunBlockEntity extends SpunProjectileEntity {
         if (tag.contains("Block", CompoundTag.TAG_COMPOUND)) {
             entityData.set(BLOCK, NbtUtils.readBlockState(level().holderLookup(Registries.BLOCK), tag.getCompound("Block")));
         }
-        payloadCommitted = tag.getBoolean("PayloadCommitted");
+        entityData.set(FRAGMENT, tag.getBoolean("Fragment"));
+        payloadCommitted = !isFragment() && tag.getBoolean("PayloadCommitted");
         canDropLoot = payloadCommitted && tag.getBoolean("CanDropLoot");
         if (!canDropLoot) {
             pickup = Pickup.DISALLOWED;

@@ -119,8 +119,13 @@ public final class StandOverwriteMarks {
                 || source.is(DamageTypeTags.IS_EXPLOSION)) {
             return false;
         }
+        return contact(author, manifestation);
+    }
+
+    /** Records direct contact from the non-damaging overwrite fist. */
+    public static boolean contact(ServerPlayer author, StandEntity manifestation) {
         LivingEntity user = manifestation.getUser();
-        if (user == null || !OverwriteMarks.canContact(author, user)) {
+        if (!eligible(author) || user == null || !OverwriteMarks.canContact(author, user)) {
             return false;
         }
         Key key = new Key(user.getUUID(), manifestation.getStandType());

@@ -54,14 +54,17 @@ public final class ActSelectionKeys {
         return false;
     }
 
-    /** The wheel is for a living Tusk user who can use his power and has ACT2 or more unlocked. */
+    /**
+     * The wheel is for a living Tusk user who can use his power. At Resolve 0 it opens too, to show what unlocks each
+     * ACT; choosing stays gated by the evolution.
+     */
     public static boolean available() {
         LocalPlayer player = Minecraft.getInstance().player;
         if (player == null || !player.isAlive() || player.isSpectator() || !TuskAddon.isTuskUser(player)) {
             return false;
         }
         StandPower power = StandPower.get(player);
-        return power != null && power.canUsePower() && power.getResolveLevel() >= 1;
+        return power != null && power.canUsePower();
     }
 
     /** The key that used Select Act and is still held: this key, the special-ability use key, or the use button. */

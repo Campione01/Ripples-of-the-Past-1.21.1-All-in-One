@@ -2,6 +2,7 @@ package rotp.addons.madeinheaven.state;
 
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
+import rotp.addons.madeinheaven.MadeInHeavenAddon;
 import top.theillusivec4.curios.api.CuriosApi;
 import top.theillusivec4.curios.api.type.inventory.IDynamicStackHandler;
 
@@ -20,7 +21,9 @@ final class CuriosInventoryReset {
 
     private static void clearStacks(IDynamicStackHandler handler) {
         for (int slot = 0; slot < handler.getSlots(); slot++) {
-            handler.setStackInSlot(slot, ItemStack.EMPTY);
+            if (!handler.getStackInSlot(slot).is(MadeInHeavenAddon.STAND_PROOF)) {
+                handler.setStackInSlot(slot, ItemStack.EMPTY);
+            }
         }
     }
 }

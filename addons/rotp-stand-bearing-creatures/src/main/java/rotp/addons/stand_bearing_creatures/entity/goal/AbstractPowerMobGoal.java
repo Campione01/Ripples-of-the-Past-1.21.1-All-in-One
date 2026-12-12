@@ -7,6 +7,7 @@ import java.util.Map;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandSkillWalls;
 import rotp.core.impl.powers.hamon.abilities.HamonSendoOverdriveAbility;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
@@ -32,6 +33,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.WrappedGoal;
+import net.minecraft.world.level.ClipContext;
 import rotp.addons.stand_bearing_creatures.config.MobPowerConfig;
 import rotp.addons.stand_bearing_creatures.mechanics.combo.ComboStep;
 import rotp.addons.stand_bearing_creatures.mechanics.combo.PowerComboData;
@@ -510,7 +512,7 @@ abstract class AbstractPowerMobGoal<P extends Power<P>> extends Goal {
         if (turnsToTarget()) {
             mob.getLookControl().setLookAt(target, 30.0F, 30.0F);
             // 1.16 050 performAction used the current look for every press.
-            lookTarget = aimAlong(mob, lookTarget(mob));
+            lookTarget = aimAlong(mob, lookTarget(power, ability));
         }
         else {
             lookTarget = aimAlong(mob, new ActionTarget(target));
@@ -568,7 +570,7 @@ abstract class AbstractPowerMobGoal<P extends Power<P>> extends Goal {
 
     private void aimAt(LivingEntity target) {
         ActionTarget kept = keptAim();
-        aimAlong(mob, kept != null ? kept : lookTarget(mob));
+        aimAlong(mob, kept != null ? kept : lookTarget());
         mob.getLookControl().setLookAt(target, 30.0F, 30.0F);
     }
 
@@ -626,7 +628,18 @@ abstract class AbstractPowerMobGoal<P extends Power<P>> extends Goal {
     }
 
     ActionTarget lookTarget() {
-        return lookTarget(mob);
+        return lookTarget(power(), null);
+    }
+
+    private ActionTarget lookTarget(@Nullable P power, @Nullable Ability ability) {
+        if (!(power instanceof StandPower standPower)) {
+            return lookTarget(mob);
+        }
+        double range = maximumTargetRange(power);
+        StandEntity stand = standPower.getSummonedStandEntity();
+        return HitResultUtil.clip(mob.getEyePosition(), mob.getLookAngle(), range, range, mob.level(),
+                entity -> entity.isPickable() && entity != stand, mob, 0.0D,
+                StandSkillWalls.wallsHideEntities(mob.level(), ability), 0.0D, ClipContext.Block.OUTLINE);
     }
 
     static ActionTarget aimAlong(LivingEntity user, ActionTarget aim) {

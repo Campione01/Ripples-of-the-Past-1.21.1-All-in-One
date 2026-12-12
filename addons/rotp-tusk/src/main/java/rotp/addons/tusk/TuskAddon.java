@@ -36,6 +36,7 @@ import rotp.addons.tusk.ability.TuskExecutionAttackAbility;
 import rotp.addons.tusk.ability.TuskMountedAssaultAbility;
 import rotp.addons.tusk.ability.TuskAdvanceBarrageAbility;
 import rotp.addons.tusk.ability.TuskNailImpactAbility;
+import rotp.addons.tusk.ability.TuskNailModeAbility;
 import rotp.addons.tusk.ability.TuskNailBarrageAbility;
 import rotp.addons.tusk.ability.TuskMountedBarrageAbility;
 import rotp.addons.tusk.ability.TuskMountedHeavyAbility;
@@ -117,6 +118,8 @@ public final class TuskAddon {
     private static final String SELECT_ACT_NAME = "tusk_select_act";
     private static final String NAIL_SCRATCH_NAME = "tusk_nail_scratch";
     private static final String NAIL_LEAP_NAME = "tusk_nail_leap";
+    private static final String NAIL_MODE_NAME = "tusk_nail_mode";
+    private static final String QUICK_NAIL_NAME = "tusk_quick_nail";
     private static final String NAIL_SHOT_NAME = "tusk_nail_shot";
     private static final String NAIL_AIR_SLASH_NAME = "tusk_nail_air_slash";
     private static final String NAIL_AIR_SLASH_CHARGE_NAME = "tusk_nail_air_slash_charge";
@@ -232,6 +235,11 @@ public final class TuskAddon {
             ABILITY_TYPES.register(NAIL_SCRATCH_NAME, key -> new AbilityType<>(key, TuskNailScratchAbility::new));
     private static final DeferredHolder<AbilityType<?>, AbilityType<TuskNailScratchAbility>> NAIL_LEAP =
             ABILITY_TYPES.register(NAIL_LEAP_NAME, key -> new AbilityType<>(key, (type, abilityId) -> new TuskNailScratchAbility(type, abilityId, true)));
+    private static final DeferredHolder<AbilityType<?>, AbilityType<TuskNailModeAbility>> NAIL_MODE =
+            ABILITY_TYPES.register(NAIL_MODE_NAME, key -> new AbilityType<>(key, TuskNailModeAbility::new));
+    private static final DeferredHolder<AbilityType<?>, AbilityType<TuskNailShotAbility>> QUICK_NAIL =
+            ABILITY_TYPES.register(QUICK_NAIL_NAME, key -> new AbilityType<>(key,
+                    (type, abilityId) -> new TuskNailShotAbility(type, abilityId, true)));
     private static final DeferredHolder<AbilityType<?>, AbilityType<TuskNailShotAbility>> NAIL_SHOT_ABILITY =
             ABILITY_TYPES.register(NAIL_SHOT_NAME, key -> new AbilityType<>(key, TuskNailShotAbility::new));
     private static final DeferredHolder<AbilityType<?>, AbilityType<TuskNailAirSlashAbility>> NAIL_AIR_SLASH =
@@ -422,7 +430,7 @@ public final class TuskAddon {
 
     private static TuskStandType createStand(ResourceLocation id) {
         StandStats stats = new StandStats.Builder()
-                .power(16).speed(14).range(8, 11).durability(16).precision(13).build();
+                .power(18.0).speed(14).range(8, 11).durability(16).precision(13).build();
         MovesetBuilder moveset = new MovesetBuilder();
         moveset.addHumanoidStandStuff()
                 .addAbility(TUSK_PUNCH_NAME, PUNCH, ability -> ability.punchImpactSound(TUSK_PUNCH_LIGHT))
@@ -451,6 +459,8 @@ public final class TuskAddon {
                 .addAbility(SELECT_ACT_NAME, SELECT_ACT)
                 .addAbility(NAIL_SCRATCH_NAME, NAIL_SCRATCH)
                 .addAbility(NAIL_LEAP_NAME, NAIL_LEAP)
+                .addAbility(NAIL_MODE_NAME, NAIL_MODE)
+                .addAbility(QUICK_NAIL_NAME, QUICK_NAIL)
                 .addAbility(NAIL_SHOT_NAME, NAIL_SHOT_ABILITY)
                 .addAbility(NAIL_AIR_SLASH_NAME, NAIL_AIR_SLASH)
                 .addAbility(NAIL_AIR_SLASH_CHARGE_NAME, NAIL_AIR_SLASH_CHARGE)
@@ -479,17 +489,16 @@ public final class TuskAddon {
                 .makeHotbar(0, USE_SPECIAL, SWITCH_SPECIAL)
                 .addToHotbar(NAIL_SCRATCH_NAME, 0, InputMethod.CLICK)
                 .addHotbarSlotVariation(NAIL_LEAP_NAME, NAIL_SCRATCH_NAME, InputKey.Modifier.SHIFT, InputMethod.CLICK)
-                .addToHotbar(NAIL_SHOT_NAME, 0, InputMethod.HOLD)
-                .addToHotbar(NAIL_AIR_SLASH_NAME, 0, InputMethod.CLICK)
-                .addHotbarSlotVariation(NAIL_AIR_SLASH_CHARGE_NAME, NAIL_AIR_SLASH_NAME, InputKey.Modifier.SHIFT, InputMethod.CLICK)
+                .addToHotbar(NAIL_MODE_NAME, 0, InputMethod.CLICK)
+                .addHotbarSlotVariation(NAIL_SHOT_NAME, NAIL_MODE_NAME, InputKey.Modifier.SHIFT, InputMethod.HOLD)
                 .addToHotbar(ADVANCE_NAME, 0, InputMethod.CLICK)
                 .addToHotbar(MOUNTED_ASSAULT_NAME, 0, InputMethod.CLICK)
                 .addToHotbar(EXECUTION_NAME, 0, InputMethod.CLICK)
                 .addToHotbar(HOLE_CONTROL_NAME, 0, InputMethod.CLICK)
                 .addHotbarSlotVariation(HOLE_ENTER_NAME, HOLE_CONTROL_NAME, InputKey.Modifier.SHIFT, InputMethod.CLICK)
-                .addToHotbar(SELECT_ACT_NAME, 0, InputMethod.CLICK)
                 .addToHotbar(HOLE_RECALL_NAME, 0, InputMethod.CLICK)
                 .addToHotbar(HOLE_MARK_NAME, 0, InputMethod.CLICK)
+                .addToHotbar(SELECT_ACT_NAME, 0, InputMethod.CLICK)
                 .finalizeControlScheme();
 
         moveset.makeControlScheme("keybinds")
@@ -511,6 +520,8 @@ public final class TuskAddon {
                 .addSkill(StandUnlockableSkill.startingAbility(SELECT_ACT_NAME))
                 .addSkill(StandUnlockableSkill.startingAbility(NAIL_SCRATCH_NAME))
                 .addSkill(StandUnlockableSkill.startingAbility(NAIL_LEAP_NAME))
+                .addSkill(StandUnlockableSkill.startingAbility(NAIL_MODE_NAME))
+                .addSkill(StandUnlockableSkill.startingAbility(QUICK_NAIL_NAME))
                 .addSkill(StandUnlockableSkill.startingAbility(NAIL_SHOT_NAME))
                 .addSkill(StandUnlockableSkill.startingAbility(NAIL_AIR_SLASH_NAME))
                 .addSkill(StandUnlockableSkill.startingAbility(NAIL_AIR_SLASH_CHARGE_NAME))

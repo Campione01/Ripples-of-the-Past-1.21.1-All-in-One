@@ -66,12 +66,12 @@ public final class TwohBlockOverwriteGameTests {
 
         stoneCube(level, small, 3);
         stoneCube(level, large, 3);
-        Plan limited = accepted(helper, quote(author, small, definition, "cube3", 512, base), 27, 591);
-        Plan largePlan = accepted(helper, quote(expandedAuthor, large, definition, "cube3", 512, ears), 343, 7504);
-        accepted(helper, quote(expandedAuthor, large, definition, "cube3", 75, ears), 75, 1641);
-        accepted(helper, quote(author, small, definition, "single", 512, base), 1, 18);
-        accepted(helper, quote(author, small, definition, "vein", 512, base), 1, 18);
-        accepted(helper, quote(expandedAuthor, large, definition, "vein", 512, ears), 64, 1400);
+        Plan limited = accepted(helper, quote(author, small, definition, "cube3", 512, base), 27, 89);
+        Plan largePlan = accepted(helper, quote(expandedAuthor, large, definition, "cube3", 512, ears), 343, 1126);
+        accepted(helper, quote(expandedAuthor, large, definition, "cube3", 75, ears), 75, 247);
+        accepted(helper, quote(author, small, definition, "single", 512, base), 1, 3);
+        accepted(helper, quote(author, small, definition, "vein", 512, base), 1, 3);
+        accepted(helper, quote(expandedAuthor, large, definition, "vein", 512, ears), 64, 210);
 
         helper.assertTrue(!BlockOverwrites.applyAt(expandedAuthor, largePlan, base), "A stale ears plan survived the base cap");
         helper.assertTrue(BlockOverwrites.applyAt(author, limited, base), "Base cube write failed");
@@ -92,7 +92,7 @@ public final class TwohBlockOverwriteGameTests {
             stoneCube(level, center, 1);
             var quote = quote(author, center, definition, "cube1", 512, base);
             int count = i == 9 ? 13 : 27;
-            int price = i == 9 ? 285 : 591;
+            int price = i == 9 ? 43 : 89;
             Plan next = accepted(helper, quote, count, price);
             helper.assertTrue(BlockOverwrites.applyAt(author, next, base), "Cumulative base write failed");
         }
@@ -106,7 +106,7 @@ public final class TwohBlockOverwriteGameTests {
             stoneCube(level, center, 3);
             var quote = quote(expandedAuthor, center, definition, "cube3", 512, ears);
             int count = i == 11 ? 323 : 343;
-            int price = i == 11 ? 7066 : 7504;
+            int price = i == 11 ? 1060 : 1126;
             Plan next = accepted(helper, quote, count, price);
             helper.assertTrue(BlockOverwrites.applyAt(expandedAuthor, next, ears), "Cumulative ears write failed");
         }
@@ -139,7 +139,7 @@ public final class TwohBlockOverwriteGameTests {
                 break;
             }
             var selected = i >= 4 ? ears : base;
-            write(helper, author, pos, definition, selected, 800);
+            write(helper, author, pos, definition, selected, 90);
         }
 
         var container = (BaseContainerBlockEntity) level.getBlockEntity(start);
@@ -171,11 +171,10 @@ public final class TwohBlockOverwriteGameTests {
         for (String op : new String[] {"block_harden", "block_fireproof", "block_no_fall", "block_stasis"}) {
             var definition = operation(op);
             switch (op) {
-                case "block_harden" -> write(helper, author, stone, definition, limits(definition, false), 18);
-                // White wool hardness 0.8f widens to a double that puts the raw price just above 7.
-                case "block_fireproof" -> write(helper, author, wool, definition, limits(definition, false), 8);
-                case "block_no_fall" -> write(helper, author, sand, definition, limits(definition, false), 7);
-                case "block_stasis" -> write(helper, author, lever, definition, limits(definition, false), 13);
+                case "block_harden" -> write(helper, author, stone, definition, limits(definition, false), 3);
+                case "block_fireproof" -> write(helper, author, wool, definition, limits(definition, false), 2);
+                case "block_no_fall" -> write(helper, author, sand, definition, limits(definition, false), 2);
+                case "block_stasis" -> write(helper, author, lever, definition, limits(definition, false), 2);
                 default -> throw new IllegalArgumentException(op);
             }
         }
@@ -227,7 +226,7 @@ public final class TwohBlockOverwriteGameTests {
         };
         NeoForge.EVENT_BUS.addListener(protect);
         try {
-            Plan selected = accepted(helper, quote(author, center, definition, "cube1", 512, limits), 1, 18);
+            Plan selected = accepted(helper, quote(author, center, definition, "cube1", 512, limits), 1, 3);
             helper.assertTrue(BlockOverwrites.applyAt(author, selected, limits), "Authorized block did not get a write");
             helper.assertTrue(BlockOverwrites.unbreakable(level, center) && !BlockOverwrites.unbreakable(level, denied),
                     "A protected block was included in enforcement");
@@ -251,7 +250,7 @@ public final class TwohBlockOverwriteGameTests {
         var remoteData = BlockPropertyData.get(nether);
         var remote = commandFixtureWrite(author, pos);
         level.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState());
-        write(helper, author, pos, definition, limits(definition, false), 18);
+        write(helper, author, pos, definition, limits(definition, false), 3);
         UUID id = BlockOverwrites.restorable(author, pos).getFirst().id();
 
         try {

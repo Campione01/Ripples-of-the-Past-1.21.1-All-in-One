@@ -1,13 +1,15 @@
 package rotp.addons.ger.client;
 
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 /**
  * Stands in for the death screen during an Undie loop death. Like the death
  * screen it holds back the keybinds and the Stand keys, but it shows nothing,
- * so the dying camera stays in view, and only the revive closes it.
+ * so the dying camera stays in view, and only the revive closes it. Escape
+ * opens the pause menu (GerUndieInput).
  */
 public final class GerUndieScreen extends Screen {
     public GerUndieScreen() {
@@ -20,6 +22,15 @@ public final class GerUndieScreen extends Screen {
             int mouseX,
             int mouseY,
             float partialTick) {
+    }
+
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (GerUndieInput.opensPauseMenu(keyCode)) {
+            minecraft.setScreen(new PauseScreen(true));
+            return true;
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
     @Override

@@ -38,6 +38,14 @@ public final class ConversionCarrierView {
         }
     }
 
+    /** A respawn or a change of dimension makes a new local player: the old one must not stay held here. */
+    @SubscribeEvent
+    public static void onClone(ClientPlayerNetworkEvent.Clone event) {
+        if (subject != null && subject == event.getOldPlayer()) {
+            subject = event.getNewPlayer();
+        }
+    }
+
     @SubscribeEvent
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
         subject = null;

@@ -42,5 +42,9 @@
   "rotp_bnrwk.ability.bnrwk_entity_bomb": "Бомба на сущность",
   "rotp_bnrwk.ability.bnrwk_entity_bomb.desc": "Втыкает часовую булавку в существо, игрока или предмет, на которые вы смотрите, на расстоянии до 3,5 блоков. Стены блокируют прицел.",
   "rotp_bnrwk.ability.manual_control": "Ручное управление",
-  "death.attack.bnrwk_bomb.player.item": "%1$s подорвался на часовой булавке игрока %2$s, использовавшего %3$s"
+  "death.attack.bnrwk_bomb.player.item": "%1$s подорвался на часовой булавке игрока %2$s, использовавшего %3$s",
+  "hud.rotp_bnrwk.fuse_hint": "На вас часовая булавка: освободите обе руки и удерживайте %s, чтобы остановить таймер",
+  "hud.rotp_bnrwk.fuse_held": "Таймер остановлен",
+  "action.rotp_bnrwk.bnrwk_plant_bomb.pin_cap": "Слишком много активных часовых булавок.",
+  "action.rotp_bnrwk.bnrwk_item_bomb.no_item": "Возьмите в руку предмет, на который можно поставить булавку."
 }

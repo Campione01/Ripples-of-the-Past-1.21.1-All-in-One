@@ -19,6 +19,7 @@ import rotp.core.powersystem.standpower.StandPower;
 public final class SandUtil {
     public static final String MSG_NO_SAND = "rotp_the_fool.message.not_enough_sand";
     public static final String MSG_NO_STAMINA = "rotp_the_fool.message.not_enough_stamina";
+    private static final String MSG_NO_ABILITY_SAND = "rotp_the_fool.message.not_enough_sand_for";
 
     private SandUtil() {}
 
@@ -35,7 +36,7 @@ public final class SandUtil {
         else {
             enough = SandManager.canAfford(user, units);
         }
-        return enough ? ConditionCheck.POSITIVE : ConditionCheck.createNegative(Component.translatable(MSG_NO_SAND));
+        return enough ? ConditionCheck.POSITIVE : ConditionCheck.createNegative(Component.translatable(MSG_NO_ABILITY_SAND, units));
     }
 
     public static ConditionCheck requireStamina(StandPower power, float stamina) {

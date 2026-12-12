@@ -17,6 +17,7 @@ import static rotp.addons.maidinheaven.compat.tlm.gametest.MihGameTests.stand;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
@@ -104,6 +105,38 @@ public final class MihDiscStandsGameTests {
             helper.assertTrue(!StandPower.get(maid).isSummoned() && !anySlotSummoned(maid),
                     "A Stand stayed out after the take-up");
         }, () -> disconnect(owner));
+    }
+
+    @GameTest(template = "empty", templateNamespace = TEMPLATES, timeoutTicks = 100)
+    public static void prioritizingAFilteredDiscChangesItsPreviewAndTakeUp(GameTestHelper helper)
+            throws ReflectiveOperationException {
+        Recorder owner = recorder(helper, "mih-priority", OWNER_AT);
+        EntityMaid maid = maid(helper, owner, MAID_AT, true);
+        give(maid, WHITESNAKE);
+        discs(maid, STAR_PLATINUM, STAR_PLATINUM, MAGICIANS_RED, SILVER_CHARIOT);
+        DiscBackpack.Entry selected = DiscBackpack.get(maid, 3).orElseThrow();
+        MihBackpackMenu page = new MihBackpackMenu(21, owner.getInventory(), maid.getId());
+        page.setFilter(Set.of(SILVER_CHARIOT));
+        var canPrioritize = MihBackpackMenu.class.getMethod("rowCanPrioritize", int.class);
+        helper.assertTrue((boolean) canPrioritize.invoke(page, 0) && !(boolean) canPrioritize.invoke(page, 1),
+                "Priority availability did not follow the filtered row");
+        // The button id for moving the first visible row to the front.
+        page.clickMenuButton(owner, 300);
+        DiscBackpack.Entry front = DiscBackpack.get(maid, 0).orElseThrow();
+        helper.assertTrue(front.id().equals(selected.id()) && front.time() == selected.time()
+                        && ItemStack.matches(front.disc(), selected.disc()),
+                "Prioritizing a filtered row did not move its original disc to the front");
+        var preview = MihBackpackMenu.class.getMethod("rowWillEquip", int.class);
+        helper.assertTrue((boolean) preview.invoke(page, 0) && !(boolean) canPrioritize.invoke(page, 0),
+                "The prioritized row did not preview its take-up or still offered Move to front");
+        page.setFilter(null);
+        helper.assertTrue((boolean) preview.invoke(page, 1) && !(boolean) preview.invoke(page, 2)
+                        && !(boolean) preview.invoke(page, 3),
+                "The preview included a duplicate or exceeded the available Stand slots");
+        page.removed(owner);
+        checkFrom(helper, AFTER_SHOW, () -> helper.assertTrue(
+                describe(maid).equals(held(2, SILVER_CHARIOT, STAR_PLATINUM)) && DiscBackpack.size(maid) == 4,
+                "The take-up did not follow the priority: " + describe(maid)), () -> disconnect(owner));
     }
 
     @GameTest(template = "empty", templateNamespace = TEMPLATES, timeoutTicks = 200)

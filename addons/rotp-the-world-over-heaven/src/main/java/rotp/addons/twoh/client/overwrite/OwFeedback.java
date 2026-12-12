@@ -35,7 +35,7 @@ public final class OwFeedback {
     }
 
     @Nullable
-    static Component line(List<Result> results) {
+    public static Component line(List<Result> results) {
         Result shortage = null;
         Result first = null;
         int others = 0;
@@ -107,10 +107,10 @@ public final class OwFeedback {
                 r.need().who()) : Component.translatable(ResultCode.CLAMPED.key(), value);
     }
 
-    /** The reach the crosshair row named, else the default of two blocks. */
+    /** The reach the crosshair row named, else the server's default object reach. */
     private static double reach() {
         Page page = OwState.page();
         CrosshairRow row = page != null ? page.crosshair() : null;
-        return row != null && row.reach() > 0 ? row.reach() : 2.0;
+        return row != null && row.reach() > 0 ? row.reach() : 4.5;
     }
 }

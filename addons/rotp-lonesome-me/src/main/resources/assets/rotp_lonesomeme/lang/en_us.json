@@ -48,5 +48,9 @@
   "rotp_lonesomeme.configuration.bindDuration.tooltip": "How long the bind lasts, in ticks (20 = 1 s).",
   "rotp_lonesomeme.configuration.ropeArm": "Rope Arm",
   "rotp_lonesomeme.configuration.armReach": "Detached arm reach",
-  "rotp_lonesomeme.configuration.armReach.tooltip": "Reach of the detached arm past the rope's end."
+  "rotp_lonesomeme.configuration.armReach.tooltip": "Reach of the detached arm past the rope's end.",
+  "rotp_lonesomeme.hud.arm_view.return_key": "Arm View: press %s to return to your body",
+  "rotp_lonesomeme.hud.arm_view.return_bar": "Arm View: pick Arm View on the skill bar and press %s to return",
+  "rotp_lonesomeme.hud.arm_view.return": "Arm View: use Arm View again to return to your body",
+  "jojo.message.action_condition.lonesome_me_destination_blocked": "No room for you at the rope's end"
 }

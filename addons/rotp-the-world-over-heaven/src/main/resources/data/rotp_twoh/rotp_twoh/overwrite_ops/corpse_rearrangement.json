@@ -1,0 +1,27 @@
+{
+  "enabled": true,
+  "group": "corpse",
+  "handler": "corpse_intervention",
+  "kind": "state",
+  "wave": 2,
+  "targets": ["self"],
+  "beneficial": true,
+  "base_cost": 50,
+  "options": [
+    "rotp_d4c:saint_corpse_ears",
+    "rotp_d4c:saint_corpse_left_eye",
+    "rotp_d4c:saint_corpse_right_eye",
+    "rotp_d4c:saint_corpse_head",
+    "rotp_d4c:saint_corpse_heart",
+    "rotp_d4c:saint_corpse_left_arm",
+    "rotp_d4c:saint_corpse_right_arm",
+    "rotp_d4c:saint_corpse_legs",
+    "rotp_d4c:saint_corpse_thorax",
+    "rotp_d4c:saint_corpse_spine"
+  ],
+  "shapes": [],
+  "params": {},
+  "voice": "release",
+  "category": "living",
+  "realm_price": "none"
+}

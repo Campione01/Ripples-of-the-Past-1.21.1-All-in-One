@@ -206,6 +206,7 @@ public final class LivingOverwriteHandlers {
                 || target instanceof StandEntity || !definition.enabled()
                 || (definition.wave() != 1 && handler != Handler.ERASE && handler != Handler.SEAL_ABILITY
                         && handler != Handler.POSITION && handler != Handler.INDIVIDUAL_TIME)
+                || handler.will() && CorpseMiracles.protectsWill(target)
                 || !definition.acceptsParameters(magnitude, selected, null)
                 || !acceptsTarget(author, target, definition)) {
             return false;
@@ -373,6 +374,7 @@ public final class LivingOverwriteHandlers {
         if (handler == Handler.INDIVIDUAL_TIME) {
             return IndividualTimeOverwrite.write(author, target, magnitude, soulsPaid, realm);
         }
+        boolean hostile = !beneficial(target, definition, chosen, magnitude);
         if (definition.kind() == Kind.STATE) {
             double effectValue = switch (handler) {
                 case UNDYING -> limits.number("recovery_fraction", 0.5);
@@ -388,9 +390,22 @@ public final class LivingOverwriteHandlers {
             var writtenModifiers = handler == Handler.ATTR_SET
                     ? ValueOverwrites.modifiers(target, definition, chosen, magnitude) : modifiers(definition, magnitude);
             if (handler == Handler.ATTR_SET && writtenModifiers.isEmpty()) return false;
-            return OverwriteStates.write(author, target, definition.id(), handler, chosen, magnitude, soulsPaid,
-                    !beneficial(target, definition, chosen, magnitude), writtenModifiers,
-                    duration, effectValue, realm);
+            boolean resisted = hostile && CorpseMiracles.resists(author, target);
+            boolean written = OverwriteStates.write(author, target, definition.id(), handler, chosen, magnitude, soulsPaid,
+                    hostile, writtenModifiers, resisted ? CorpseMiracles.resistedDuration(duration) : duration,
+                    effectValue, realm);
+            if (written && resisted) CorpseMiracles.showResistance(author, target);
+            return written;
+        }
+        if (handler == Handler.SET_FIRE || handler == Handler.SET_FREEZE) {
+            boolean fire = handler == Handler.SET_FIRE;
+            int before = fire ? target.getRemainingFireTicks() : target.getTicksFrozen();
+            boolean resisted = hostile && CorpseMiracles.resists(author, target);
+            if (!ValueOverwrites.apply(author, target, definition, chosen, resisted ? magnitude / 2 : magnitude)) return false;
+            CorpseMiracles.recordTimer(author, target, definition.id(), before,
+                    fire ? target.getRemainingFireTicks() : target.getTicksFrozen());
+            if (resisted) CorpseMiracles.showResistance(author, target);
+            return true;
         }
         return switch (handler) {
             case GROWTH -> {

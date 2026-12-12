@@ -41,6 +41,7 @@ import rotp.addons.tusk.compat.TuskGoldenSpin;
 import rotp.addons.tusk.time.TuskTimeStop;
 import rotp.addons.tusk.util.Act4AutoTargets;
 import rotp.addons.tusk.util.ExecutionDeathLock;
+import rotp.addons.tusk.util.ExecutionShot;
 import rotp.addons.tusk.util.TuskMultipartTargets;
 import rotp.addons.tusk.util.TuskParticleEmitter;
 import rotp.core.customobjects.DamageSourceModified;
@@ -73,7 +74,6 @@ public final class NailEntity extends ModdedProjectileEntity {
     private static final EntityDataAccessor<Boolean> EXECUTION_NAIL =
             SynchedEntityData.defineId(NailEntity.class, EntityDataSerializers.BOOLEAN);
     private static final double HIT_PADDING = 0.45;
-    private static final double HOMING_RAY_RANGE = 64.0;
     private static final double HOMING_SEARCH_RANGE = 32.0;
     private static final double HOMING_SEARCH_COS = Math.cos(Math.toRadians(30.0));
     private static final double HOMING_TURN_COS = Math.cos(Math.toRadians(15.0));
@@ -84,6 +84,8 @@ public final class NailEntity extends ModdedProjectileEntity {
     private final Set<UUID> piercedTargets = new HashSet<>();
     private UUID homingTarget;
     private boolean executionSpinEligible;
+    // A fully charged ordinary nail also has GOLDEN, but carries no mounted Spin.
+    private boolean carrierGolden;
 
     public NailEntity(EntityType<? extends NailEntity> type, Level level) {
         super(type, level);
@@ -162,6 +164,10 @@ public final class NailEntity extends ModdedProjectileEntity {
         return entityData.get(INFINITE);
     }
 
+    public boolean carrierGolden() {
+        return carrierGolden;
+    }
+
     public void setInfiniteNail(boolean active) {
         LivingEntity owner = getOwner();
         setInfiniteNail(active, owner != null && TuskGoldenSpin.active(owner));
@@ -172,15 +178,31 @@ public final class NailEntity extends ModdedProjectileEntity {
         setInfiniteNail(active, golden, null);
     }
 
-    /** {@code eye}: where the shooter aims from (the Execution's raised camera); null for the shooter's eyes. */
+    /** {@code eye}: where the shooter aims from, or null for the shooter's eyes. */
     public void setInfiniteNail(boolean active, boolean golden, Vec3 eye) {
+        setInfiniteNail(active, golden, eye, null);
+    }
+
+    public void prepareExecution(boolean spinEligible, ExecutionShot.Aim aim) {
+        setExecutionNail(true, spinEligible);
+        setInfiniteNail(true, spinEligible, aim.eye(), aim);
+    }
+
+    private void setInfiniteNail(boolean active, boolean golden, Vec3 eye, ExecutionShot.Aim execution) {
         if (active == isInfiniteNail()) {
             return;
         }
         entityData.set(INFINITE, active);
+        carrierGolden = active && golden;
         if (level() instanceof ServerLevel) {
             LivingEntity owner = getOwner();
-            setHomingTarget(active && golden && owner != null ? findHomingTarget(owner, eye != null ? eye : owner.getEyePosition()) : null);
+            if (carrierGolden && owner != null) {
+                ExecutionShot.Aim aim = execution != null ? execution
+                        : ExecutionShot.directAim(owner, eye != null ? eye : owner.getEyePosition());
+                setHomingTarget(aim.target() != null ? aim.target() : nearestHomingTarget(owner, aim.eye()));
+            } else {
+                setHomingTarget(null);
+            }
         }
     }
 
@@ -197,28 +219,10 @@ public final class NailEntity extends ModdedProjectileEntity {
         entityData.set(HOMING_TARGET, target != null ? target.getId() : -1);
     }
 
-    private LivingEntity findHomingTarget(LivingEntity owner, Vec3 eye) {
+    private LivingEntity nearestHomingTarget(LivingEntity owner, Vec3 eye) {
         Vec3 look = owner.getLookAngle().normalize();
-        Vec3 end = eye.add(look.scale(HOMING_RAY_RANGE));
-        BlockHitResult block = level().clip(new ClipContext(eye, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, owner));
-        Vec3 limit = block.getType() == HitResult.Type.BLOCK ? block.getLocation() : end;
-        LivingEntity aimedTarget = null;
-        double closest = eye.distanceToSqr(limit);
-        for (LivingEntity candidate : level().getEntitiesOfClass(LivingEntity.class, new AABB(eye, limit).inflate(1.0),
-                target -> validHomingTarget(owner, target) && target.isPickable() && !Act4AutoTargets.friendly(owner, target))) {
-            AABB box = candidate.getBoundingBox();
-            Vec3 hit = box.contains(eye) ? eye : box.clip(eye, limit).orElse(null);
-            if (hit != null && eye.distanceToSqr(hit) < closest) {
-                aimedTarget = candidate;
-                closest = eye.distanceToSqr(hit);
-            }
-        }
-        if (aimedTarget != null) {
-            return aimedTarget;
-        }
-
         LivingEntity nearest = null;
-        closest = HOMING_SEARCH_RANGE * HOMING_SEARCH_RANGE;
+        double closest = HOMING_SEARCH_RANGE * HOMING_SEARCH_RANGE;
         for (LivingEntity candidate : level().getEntitiesOfClass(LivingEntity.class,
                 new AABB(eye, eye).inflate(HOMING_SEARCH_RANGE), target -> validHomingTarget(owner, target))) {
             Vec3 center = candidate.getBoundingBox().getCenter();
@@ -492,7 +496,7 @@ public final class NailEntity extends ModdedProjectileEntity {
             NailHoleEntity hole = new NailHoleEntity(owner, hit, isGolden(), getDamageAmount());
             if (act == TuskAddon.ACT_4) {
                 hole.setAct4(isInfiniteNail());
-                hole.inheritHomingTarget(homingTarget);
+                hole.inheritShot(homingTarget, carrierGolden);
                 hole.setExecutionNail(isExecutionNail(), executionSpinEligible);
             } else if (act == TuskAddon.ACT_3) {
                 hole.setAct3();
@@ -620,6 +624,7 @@ public final class NailEntity extends ModdedProjectileEntity {
         tag.putInt("SpinCharge", getSpinCharge());
         if (isInfiniteNail()) {
             tag.putBoolean("InfiniteNail", true);
+            tag.putBoolean("CarrierGolden", carrierGolden);
             tag.putBoolean("ExecutionNail", isExecutionNail());
             tag.putBoolean("ExecutionSpinEligible", executionSpinEligible);
             tag.putInt("FlightTicks", tickCount);
@@ -643,6 +648,7 @@ public final class NailEntity extends ModdedProjectileEntity {
         setPointShot(tag.getBoolean("PointShot"));
         setSpinCharge(tag.getInt("SpinCharge"));
         entityData.set(INFINITE, getAct() == TuskAddon.ACT_4 && tag.getBoolean("InfiniteNail"));
+        carrierGolden = isInfiniteNail() && tag.getBoolean("CarrierGolden");
         setExecutionNail(isInfiniteNail() && tag.getBoolean("ExecutionNail"), tag.getBoolean("ExecutionSpinEligible"));
         homingTarget = isInfiniteNail() && tag.hasUUID("HomingTarget") ? tag.getUUID("HomingTarget") : null;
         entityData.set(HOMING_TARGET, -1);

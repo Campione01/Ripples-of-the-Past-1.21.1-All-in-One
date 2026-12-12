@@ -46,6 +46,26 @@ public final class TwohMockPlayer extends ServerPlayer implements GameTestListen
         helper.testInfo.addListener(this);
     }
 
+    /**
+     * Gives a fake player a connection on a channel, released when the test ends. A FakePlayer's own handler has no
+     * channel, and a login or a dimension change reaches mods that ask the connection for theirs (D4C's corpse sync).
+     */
+    public static void connect(GameTestHelper helper, ServerPlayer player) {
+        var transport = new Connection(PacketFlow.SERVERBOUND);
+        var channel = new EmbeddedChannel(transport);
+        player.connection = new ServerGamePacketListenerImpl(player.server, transport, player,
+                CommonListenerCookie.createInitial(player.getGameProfile(), false)) {
+            @Override
+            public void send(Packet<?> packet, PacketSendListener listener) {}
+        };
+        helper.testInfo.addListener(new GameTestListener() {
+            @Override public void testStructureLoaded(GameTestInfo test) {}
+            @Override public void testPassed(GameTestInfo test, GameTestRunner runner) { channel.finishAndReleaseAll(); }
+            @Override public void testFailed(GameTestInfo test, GameTestRunner runner) { channel.finishAndReleaseAll(); }
+            @Override public void testAddedForRerun(GameTestInfo test, GameTestInfo rerun, GameTestRunner runner) {}
+        });
+    }
+
     private void close() {
         TwohOverwriteRuntime.clear(this);
         var power = StandPower.get(this);

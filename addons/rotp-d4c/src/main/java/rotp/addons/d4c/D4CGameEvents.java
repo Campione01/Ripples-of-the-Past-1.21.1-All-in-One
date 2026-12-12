@@ -86,7 +86,6 @@ public final class D4CGameEvents {
         if (event.getEntity() instanceof ServerPlayer player) {
             D4CCorpseService.tickPlayer(player);
             D4CParallelItemService.tickPlayer(player);
-            D4CSaintCorpseXrayService.tickPlayer(player);
             D4CCorpseFinderService.tickPlayer(player);
             D4CPhase2BService.syncMarkToClient(player);
         }
@@ -311,9 +310,5 @@ public final class D4CGameEvents {
     public static void onDeath(LivingDeathEvent event) {
         D4CParallelItemService.recordRelevantDeath(
                 event.getEntity());
-        if (event.getEntity() instanceof ServerPlayer player
-                && D4CPhase2BService.ownsLoveTrainCorpse(player)) {
-            D4CPhase2BService.returnLoveTrainCorpse(player);
-        }
     }
 }

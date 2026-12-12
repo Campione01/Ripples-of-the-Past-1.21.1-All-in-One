@@ -23,8 +23,8 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * Stands awakened by the Saint's Corpse (R773, owner 2026-11-25), only for Standless players: the absorbed heart at half
- * health gives D4C; the eyeballs seal the Stand of a Stand user dying near their carrier, or of their dying carrier, and
- * give it to a Standless player who absorbs them. The left arm with Spin is tested where Spin and Tusk load (Spin's
+ * health gives D4C; the left eye seals the Stand of a Stand user dying near its carrier, or of its dying carrier, and
+ * gives it to a Standless player who absorbs it. The left arm with Spin is tested where Spin and Tusk load (Spin's
  * compat suite).
  */
 @GameTestHolder(D4CAddon.MOD_ID)
@@ -93,7 +93,7 @@ public final class D4CCorpseAwakeningGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_corpse_awaken_seal_creature")
-    public static void theEyesSealTheStandOfACreatureDyingNearby(GameTestHelper helper) {
+    public static void theLeftEyeSealsTheStandOfACreatureDyingNearby(GameTestHelper helper) {
         ServerPlayer carrier = D4CCorpseTestPlayers.silent(helper, "d4c-seal-carrier", new Vec3(1.5D, 2.0D, 1.5D));
         try {
             ItemStack left = new ItemStack(D4CAddon.SAINT_CORPSE_LEFT_EYE.get());
@@ -106,32 +106,29 @@ public final class D4CCorpseAwakeningGameTests {
                     "a creature dying beyond the reach was sealed");
             Zombie near = standZombie(helper, carrier, 3.0D);
             near.kill();
-            helper.assertTrue(left.has(D4CSaintCorpse.SEALED_STAND.get()) != right.has(D4CSaintCorpse.SEALED_STAND.get()),
-                    "D4C_EYES_ONE_SEAL_PER_DEATH");
-            ItemStack firstEye = left.has(D4CSaintCorpse.SEALED_STAND.get()) ? left : right;
-            ItemStack secondEye = firstEye == left ? right : left;
-            StandWrittenOnDisc sealed = firstEye.get(D4CSaintCorpse.SEALED_STAND.get());
+            helper.assertTrue(left.has(D4CSaintCorpse.SEALED_STAND.get()) && !right.has(D4CSaintCorpse.SEALED_STAND.get()),
+                    "Only the left eye must seal the Stand");
+            StandWrittenOnDisc sealed = left.get(D4CSaintCorpse.SEALED_STAND.get());
             helper.assertTrue(sealed != null && D4CAddon.D4C.getId().equals(sealed.getInstance().getStandId()),
                     "the near creature's Stand was not sealed in an eye: " + sealed);
             Zombie second = standZombie(helper, carrier, 3.0D, STAR_PLATINUM);
             second.kill();
-            StandWrittenOnDisc secondSeal = secondEye.get(D4CSaintCorpse.SEALED_STAND.get());
-            helper.assertTrue(sealed.equals(firstEye.get(D4CSaintCorpse.SEALED_STAND.get())) && secondSeal != null
-                            && STAR_PLATINUM.equals(secondSeal.getInstance().getStandId()),
-                    "D4C_EYES_SECOND_DEATH_SEALS_OTHER_SIDE");
+            helper.assertTrue(sealed.equals(left.get(D4CSaintCorpse.SEALED_STAND.get()))
+                            && !right.has(D4CSaintCorpse.SEALED_STAND.get()),
+                    "The right eye must remain empty when the left eye already holds a Stand");
             // A Standless player can recover the Stand held by the first eye.
             ServerPlayer owner = D4CCorpseTestPlayers.silent(helper, "d4c-seal-owner", new Vec3(3.5D, 2.0D, 1.5D));
             ServerPlayer taker = D4CCorpseTestPlayers.silent(helper, "d4c-seal-taker", new Vec3(5.5D, 2.0D, 1.5D));
             try {
                 give(owner, D4CAddon.D4C.getId());
-                ItemStack sealedEye = firstEye.copy();
+                ItemStack sealedEye = left.copy();
                 ItemStack refused = D4CCorpseEvents.absorb(owner, sealedEye);
                 helper.assertTrue(refused.getCount() == 1 && D4CSaintCorpse.absorbed(owner).isEmpty(),
                         "a Stand user absorbed sealed eyes");
                 ItemStack taken = D4CCorpseEvents.absorb(taker, sealedEye);
                 helper.assertTrue(taken.isEmpty() && D4CAddon.D4C.getId().equals(stand(taker))
                                 && D4CSaintCorpse.absorbed(taker).contains(
-                                        D4CSaintCorpse.id(firstEye.getItem())),
+                                        D4CSaintCorpse.id(left.getItem())),
                         "absorbing the sealed eyes did not give their Stand: " + stand(taker));
             }
             finally {
@@ -146,16 +143,16 @@ public final class D4CCorpseAwakeningGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_corpse_awaken_seal_player")
-    public static void aDyingCarrierLosesHisStandIntoTheEyes(GameTestHelper helper) {
+    public static void aDyingCarrierLosesHisStandIntoTheLeftEye(GameTestHelper helper) {
         ServerPlayer carrier = D4CCorpseTestPlayers.silent(helper, "d4c-seal-dying", new Vec3(1.5D, 2.0D, 1.5D));
         give(carrier, D4CAddon.D4C.getId());
-        var right = D4CAddon.SAINT_CORPSE_RIGHT_EYE.get();
-        carrier.getInventory().setItem(0, new ItemStack(right));
+        var left = D4CAddon.SAINT_CORPSE_LEFT_EYE.get();
+        carrier.getInventory().setItem(0, new ItemStack(left));
         carrier.hurt(carrier.damageSources().genericKill(), 1000.0F);
         helper.assertTrue(!carrier.isAlive(), "Setup: the carrier did not die");
         helper.assertTrue(stand(carrier) == null, "the dying carrier kept his Stand: " + stand(carrier));
         ItemStack eyes = helper.getLevel().getEntitiesOfClass(ItemEntity.class,
-                        carrier.getBoundingBox().inflate(4.0D), item -> item.getItem().is(right))
+                        carrier.getBoundingBox().inflate(4.0D), item -> item.getItem().is(left))
                 .stream().map(ItemEntity::getItem).findFirst().orElse(carrier.getInventory().getItem(0));
         StandWrittenOnDisc sealed = eyes.get(D4CSaintCorpse.SEALED_STAND.get());
         carrier.discard();

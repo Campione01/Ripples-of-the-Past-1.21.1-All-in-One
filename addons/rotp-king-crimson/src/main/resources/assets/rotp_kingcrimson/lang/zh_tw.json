@@ -17,7 +17,7 @@
     "rotp_kingcrimson.ability.manual_control":  "手動控制",
     "rotp_kingcrimson.message.player_only":  "只有玩家才能投擲手持物品。",
     "rotp_kingcrimson.message.no_throwable_item_in_mainhand":  "主手沒有可投擲的物品",
-    "rotp_kingcrimson.message.stand_arrow_not_throwable":  " ",
+    "rotp_kingcrimson.message.stand_arrow_not_throwable":  "無法投擲『箭』",
     "rotp_kingcrimson.message.molotov_flint_and_steel":  "副手必須拿著打火石",
     "rotp_kingcrimson.message.not_throwable":  "這個物品無法投擲",
     "jojo_ripples.skill.heavy_charged":  "蓄力重拳",
@@ -61,7 +61,7 @@
     "rotp_kingcrimson.ability.kingcrimson_timeerase_end":  "結束時間刪除",
     "rotp_kingcrimson.ability.kingcrimson_timeerase_temporary_cancel":  "臨時取消時間刪除",
     "rotp_kingcrimson.ability.kingcrimson_timeerase_swift":  "迅捷時間刪除",
-    "rotp_kingcrimson.ability.kingcrimson_timeerase.desc":  "長按蓄力，蓄力越久，時刪越長；在蓄力條的標記之前放開不會發動。只有較大幅度的擊退或暈眩會打斷蓄力，一般傷害不會；標記之前被打斷就不發動，過了標記才被打斷，會照當下的蓄力立刻發動。情況緊急時快速連按兩次，可立刻發動短暫的緊急時刪；兩下之間被打斷就放不出來。\n完整時刪期間，直接按技能鍵即可終止。開場結束後，按住 %1$s 再按技能鍵可暫時取消；暫停期間，直接按技能鍵發動迅捷時刪，按住 %1$s 再按則徹底終止。",
+    "rotp_kingcrimson.ability.kingcrimson_timeerase.desc":  "長按蓄力，蓄力越久，時刪越長；未到蓄力條標記就放開則不發動。只有強力擊退或暈眩會打斷蓄力，過了標記才被打斷會立刻發動。快速連按兩次可發動短暫的緊急時刪。\n完整時刪期間按技能鍵結束。開場後按住 %1$s 再按可臨時取消；臨時取消期間直接按發動迅捷時刪，按住 %1$s 再按則徹底結束。",
     "rotp_kingcrimson.ability.kingcrimson_bloodthrow":  "以血蒙眼",
     "rotp_kingcrimson.ability.kingcrimson_bloodthrow.desc":  "按住 %1$s，再按「時刪快速移動」的技能鍵即可甩出鮮血。自己的時間刪除未生效時，將準心直接對準目標，即可短暫蒙住對方雙眼並移動到其身後。若在自己的時間刪除期間使用，鮮血會在時間恢復時命中。",
     "rotp_kingcrimson.ability.kingcrimson_timeerase_step":  "時刪快速移動",
@@ -135,7 +135,7 @@
     "rotp_kingcrimson.configuration.epitaphStamina":  "墓誌銘耐力消耗",
     "rotp_kingcrimson.configuration.epitaphStamina.tooltip":  "發動一次墓誌銘消耗的耐力，按下時扣除。",
     "rotp_kingcrimson.configuration.epitaphPlayerStamina":  "對玩家的墓誌銘耐力消耗",
-    "rotp_kingcrimson.configuration.epitaphPlayerStamina.tooltip":  "對玩家發動墓誌銘的體力消耗。",
+    "rotp_kingcrimson.configuration.epitaphPlayerStamina.tooltip":  "對玩家發動墓誌銘的耐力消耗。",
     "rotp_kingcrimson.configuration.epitaphPlayerStamina.hover":  "準星對準玩家時，按下即扣除。騎乘者與坐騎只算一次。\n預知中的行動另行扣除。",
     "rotp_kingcrimson.configuration.epitaphPlayerCooldownSeconds":  "對玩家的墓誌銘冷卻時間",
     "rotp_kingcrimson.configuration.epitaphPlayerCooldownSeconds.tooltip":  "對玩家發動墓誌銘後的冷卻時間（秒）。",
@@ -342,5 +342,7 @@
     "rotp_kingcrimson.configuration.timeSkipDuration.tooltip":  "一次時間跳躍讓世界前進的刻數。",
     "rotp_kingcrimson.configuration.timeSkipDuration.hover":  "數值過高會導致遊戲卡頓。",
     "rotp_kingcrimson.configuration.timeSkipCooldown":  "時間跳躍冷卻時間",
-    "rotp_kingcrimson.configuration.timeSkipCooldown.tooltip":  "時間跳躍的冷卻時間（刻）。"
+    "rotp_kingcrimson.configuration.timeSkipCooldown.tooltip":  "時間跳躍的冷卻時間（刻）。",
+    "rotp_kingcrimson.configuration.King Crimson Epitaph Config.advanced":  "進階",
+    "rotp_kingcrimson.configuration.King Crimson Epitaph Config.advanced.tooltip":  "細部調整與疑難排解，通常不需更動。"
 }

@@ -13,7 +13,11 @@ public record PowerComboData(
 
     public List<String> availableCombos(int resolveLevel) {
         if (!combosByResolve.isEmpty()) {
-            return combosByResolve.getOrDefault(resolveLevel, List.of());
+            return combosByResolve.entrySet().stream()
+                    .filter(entry -> entry.getKey() <= resolveLevel)
+                    .max(Map.Entry.comparingByKey())
+                    .map(Map.Entry::getValue)
+                    .orElseGet(List::of);
         }
         return combos.keySet().stream().sorted().toList();
     }

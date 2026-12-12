@@ -27,9 +27,14 @@ public final class TuskBarrageAbility extends StandEntityBarrageAbility {
 
     @Override
     public Ability replaceWithSubAbility(Power<?> power, AvailableAbilities abilities) {
-        if (TuskAddon.isTuskUser(power.getUser()) && TuskAddon.act(power.getUser()) < TuskAddon.ACT_4) {
-            Ability replacement = abilities.getContextVariation("tusk_nail_shot");
-            return replacement != null ? replacement : this;
+        if (name().equals("tusk_barrage") && TuskNailModeAbility.usesNails(power)) {
+            Ability shot = abilities.getContextVariationOrDisable(name(), "tusk_nail_shot");
+            if (TuskAddon.act(power.getUser()) < TuskAddon.ACT_4) {
+                // Keep the resolved shot on LMB. Otherwise the hotbar promotes this variation
+                // into the empty Nail Mode slot while its ACT4 base is hidden.
+                abilities._inMoveset.remove("tusk_nail_shot");
+            }
+            return shot;
         }
         return super.replaceWithSubAbility(power, abilities);
     }

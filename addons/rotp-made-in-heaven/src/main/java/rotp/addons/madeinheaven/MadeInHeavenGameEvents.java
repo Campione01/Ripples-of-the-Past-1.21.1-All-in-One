@@ -1,17 +1,23 @@
 package rotp.addons.madeinheaven;
 
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.api.control.PlayerFlightTransit;
+import rotp.addons.madeinheaven.flight.FlightChunkSkip;
 
 import rotp.addons.madeinheaven.state.TimeAccelerationService;
 import rotp.addons.madeinheaven.state.TimeLagService;
 import rotp.addons.madeinheaven.state.UniverseResetService;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
+import net.neoforged.neoforge.event.entity.EntityMountEvent;
+import net.neoforged.neoforge.event.entity.EntityTravelToDimensionEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingEntityUseItemEvent;
 import net.neoforged.neoforge.event.entity.living.LivingKnockBackEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
@@ -42,12 +48,14 @@ public final class MadeInHeavenGameEvents {
         }
         TimeAccelerationService.tick(event.getServer());
         UniverseResetService.tick(event.getServer());
+        FlightChunkSkip.INSTANCE.tickEnd(event.getServer());
     }
 
     // Rule G3: a rewind between two ticks does not set the day time back.
     @SubscribeEvent
     public static void onServerTickStart(
             ServerTickEvent.Pre event) {
+        FlightChunkSkip.INSTANCE.tickStart(event.getServer());
         TimeAccelerationService.reassertDayTime(event.getServer());
     }
 
@@ -69,6 +77,7 @@ public final class MadeInHeavenGameEvents {
             LivingDeathEvent event) {
         if (event.getEntity()
                 instanceof ServerPlayer player) {
+            FlightChunkSkip.INSTANCE.leaveBody(player);
             UniverseResetService.onPlayerDeath(player);
             TimeAccelerationService.clearIfOwner(
                     player,
@@ -82,6 +91,7 @@ public final class MadeInHeavenGameEvents {
             PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity()
                 instanceof ServerPlayer player) {
+            FlightChunkSkip.INSTANCE.logout(player);
             TimeAccelerationService.clearIfOwner(
                     player,
                     TimeAccelerationService
@@ -95,6 +105,7 @@ public final class MadeInHeavenGameEvents {
             PlayerEvent.PlayerChangedDimensionEvent event) {
         if (event.getEntity()
                 instanceof ServerPlayer player) {
+            FlightChunkSkip.INSTANCE.leaveBody(player);
             TimeAccelerationService.clearIfOwner(
                     player,
                     TimeAccelerationService
@@ -112,6 +123,39 @@ public final class MadeInHeavenGameEvents {
                 instanceof ServerPlayer player) {
             TimeAccelerationService.syncTo(player);
             UniverseResetService.onPlayerRespawn(player);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onPlayerClone(PlayerEvent.Clone event) {
+        if (event.getOriginal() instanceof ServerPlayer oldPlayer && event.getEntity() instanceof ServerPlayer player) {
+            FlightChunkSkip.INSTANCE.copyPreference(oldPlayer, player);
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onTravel(EntityTravelToDimensionEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player && event.getDimension() != player.level().dimension()) {
+            FlightChunkSkip.INSTANCE.leaveBody(player);
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onMount(EntityMountEvent event) {
+        if (event.isMounting()) {
+            if (event.getEntityMounting() instanceof ServerPlayer player) {
+                FlightChunkSkip.INSTANCE.leaveBody(player);
+            }
+            if (event.getEntityBeingMounted() instanceof ServerPlayer player) {
+                FlightChunkSkip.INSTANCE.leaveBody(player);
+            }
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onFlightDamage(LivingIncomingDamageEvent event) {
+        if (PlayerFlightTransit.holdsBody(event.getEntity())) {
+            event.setCanceled(true);
         }
     }
 
@@ -144,18 +188,27 @@ public final class MadeInHeavenGameEvents {
     @SubscribeEvent(priority = EventPriority.HIGH)
     public static void onKnockBack(
             LivingKnockBackEvent event) {
-        TimeLagService.onKnockBack(event);
+        if (PlayerFlightTransit.holdsBody(event.getEntity())) {
+            event.setCanceled(true);
+        } else {
+            TimeLagService.onKnockBack(event);
+        }
     }
 
     @SubscribeEvent
     public static void onExplosionKnockback(
             ExplosionKnockbackEvent event) {
-        TimeLagService.onExplosionKnockback(event);
+        if (PlayerFlightTransit.holdsBody(event.getAffectedEntity())) {
+            event.setKnockbackVelocity(Vec3.ZERO);
+        } else {
+            TimeLagService.onExplosionKnockback(event);
+        }
     }
 
     @SubscribeEvent
     public static void onServerStopping(
             ServerStoppingEvent event) {
+        FlightChunkSkip.INSTANCE.stop(event.getServer());
         TimeAccelerationService.clear(
                 event.getServer().overworld(),
                 TimeAccelerationService

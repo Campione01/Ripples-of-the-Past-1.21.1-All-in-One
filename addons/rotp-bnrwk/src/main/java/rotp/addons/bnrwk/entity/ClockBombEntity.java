@@ -56,6 +56,8 @@ public class ClockBombEntity extends Entity implements IEntityWithComplexSpawn {
             SynchedEntityData.defineId(ClockBombEntity.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Boolean> HELD =
             SynchedEntityData.defineId(ClockBombEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Integer> HOLDER_ID =
+            SynchedEntityData.defineId(ClockBombEntity.class, EntityDataSerializers.INT);
 
     @Nullable private UUID ownerUUID;
     @Nullable private UUID targetUUID;
@@ -82,6 +84,7 @@ public class ClockBombEntity extends Entity implements IEntityWithComplexSpawn {
         builder.define(FACING, Direction.UP);
         builder.define(SMALL, false);
         builder.define(HELD, false);
+        builder.define(HOLDER_ID, -1);
     }
 
     public void setOwner(@Nullable LivingEntity owner) {
@@ -168,6 +171,22 @@ public class ClockBombEntity extends Entity implements IEntityWithComplexSpawn {
 
     public boolean isHeld() {
         return entityData.get(HELD);
+    }
+
+    public static boolean hasUseKeyContext(Player player) {
+        double searchRange = Math.max(HOLD_RANGE, player.entityInteractionRange() + 1.0);
+        return !player.level().getEntitiesOfClass(ClockBombEntity.class, player.getBoundingBox().inflate(searchRange),
+                pin -> pin.isAlive() && pin.canUseKey(player)).isEmpty();
+    }
+
+    private boolean canUseKey(Player player) {
+        return isAttachedTo(player)
+                || entityData.get(HOLDER_ID) == player.getId() && isWithinHoldRange(player)
+                || isPickable() && player.canInteractWithEntity(this, 1.0);
+    }
+
+    private boolean isWithinHoldRange(Player player) {
+        return player.distanceToSqr(this) <= HOLD_RANGE * HOLD_RANGE;
     }
 
     public float getDamage() {
@@ -325,7 +344,7 @@ public class ClockBombEntity extends Entity implements IEntityWithComplexSpawn {
                 holdGrace--;
             }
             boolean valid = holder != null && holder.isAlive() && !holder.isSpectator()
-                    && holder.distanceToSqr(this) <= HOLD_RANGE * HOLD_RANGE;
+                    && isWithinHoldRange(holder);
             if (valid && (holdGrace > 0 || UseKeyTracker.isDown(holder))) {
                 entityData.set(FUSE_TOTAL, entityData.get(FUSE_TOTAL) + 1);
                 entityData.set(HELD, true);
@@ -339,6 +358,7 @@ public class ClockBombEntity extends Entity implements IEntityWithComplexSpawn {
     private void setHolder(@Nullable Player player) {
         holderUUID = player == null ? null : player.getUUID();
         holdGrace = player == null ? 0 : HOLD_GRACE_TICKS;
+        entityData.set(HOLDER_ID, player == null ? -1 : player.getId());
         entityData.set(HELD, player != null);
     }
 

@@ -5,7 +5,6 @@ import java.util.Arrays;
 import com.mojang.brigadier.arguments.StringArgumentType;
 
 import rotp.addons.ger.client.GerRtzVfxSettings.Mode;
-import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
@@ -29,6 +28,14 @@ public final class GerRtzVfxClientCommand {
                                                                         context,
                                                                         "mode")))))
                         .then(Commands.literal("timeerase")
+                                .then(modeArgument()
+                                        .executes(context ->
+                                                setTimeErase(
+                                                        StringArgumentType
+                                                                .getString(
+                                                                        context,
+                                                                        "mode")))))
+                        .then(Commands.literal("time_erase")
                                 .then(modeArgument()
                                         .executes(context ->
                                                 setTimeErase(
@@ -77,29 +84,18 @@ public final class GerRtzVfxClientCommand {
     }
 
     private static int status() {
-        message(
-                "normal="
-                        + GerRtzVfxSettings.normalMode().id()
-                        + ", timeerase="
-                        + GerRtzVfxSettings
-                                .timeEraseMode()
-                                .id(),
-                ChatFormatting.GRAY);
+        message(GerClientText.vfxStatus(
+                GerRtzVfxSettings.normalMode(),
+                GerRtzVfxSettings.timeEraseMode()));
         return 1;
     }
 
     private static int error(String value) {
-        message(
-                "Unknown mode " + value
-                        + "; use normal, time_erase, or off",
-                ChatFormatting.RED);
+        message(GerClientText.vfxUnknown(value));
         return 0;
     }
 
-    private static void message(
-            String text, ChatFormatting color) {
-        Minecraft.getInstance().gui.getChat().addMessage(
-                Component.literal("[GER RTZ] " + text)
-                        .withStyle(color));
+    private static void message(Component text) {
+        Minecraft.getInstance().gui.getChat().addMessage(text);
     }
 }

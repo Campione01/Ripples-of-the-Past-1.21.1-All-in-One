@@ -59,6 +59,7 @@ public final class TwohSwitchGameTests {
         var player = new ServerPlayer(server, level, profile, clientInfo);
         var timeStops = level.getData(ModDataAttachmentTypes.TIME_STOP.get());
         var resumed = new FakePlayer(level, profile);
+        TwohMockPlayer.connect(helper, resumed);
         var transport = new Connection(PacketFlow.SERVERBOUND);
         var channel = new EmbeddedChannel(transport);
         try {

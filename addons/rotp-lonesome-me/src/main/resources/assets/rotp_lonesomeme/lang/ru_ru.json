@@ -30,5 +30,9 @@
   "rotp_lonesomeme.ability.lonesome_me_reel_in": "Сматывание верёвки",
   "rotp_lonesomeme.ability.lonesome_me_reel_in.desc": "Сматывает верёвку: конец возвращается к тебе, вся верёвка снова на катушке. Освобождает связанную цель.",
   "rotp_lonesomeme.ability.lonesome_me_arm_view": "Взгляд из руки",
-  "rotp_lonesomeme.ability.lonesome_me_arm_view.desc": "Смотри глазами отделённой руки и управляй ей оттуда. Повторное нажатие возвращает к телу."
+  "rotp_lonesomeme.ability.lonesome_me_arm_view.desc": "Смотри глазами отделённой руки и управляй ей оттуда. Повторное нажатие возвращает к телу.",
+  "rotp_lonesomeme.hud.arm_view.return_key": "Взгляд из руки: нажмите %s, чтобы вернуться в тело",
+  "rotp_lonesomeme.hud.arm_view.return_bar": "Взгляд из руки: выберите его на панели навыков и нажмите %s, чтобы вернуться",
+  "rotp_lonesomeme.hud.arm_view.return": "Взгляд из руки: используйте его ещё раз, чтобы вернуться в тело",
+  "jojo.message.action_condition.lonesome_me_destination_blocked": "У конца верёвки нет места для вас"
 }

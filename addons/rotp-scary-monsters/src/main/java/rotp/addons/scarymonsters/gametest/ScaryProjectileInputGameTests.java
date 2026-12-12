@@ -475,6 +475,14 @@ public final class ScaryProjectileInputGameTests {
             // he stands still as played (a test player never spends a bite's knockback, which a shot adds)
             int[] clock = {0, -1, 0};
             h.onEachTick(() -> {
+                // Keep both ends of the 6.5-block lane fixed through the windup and chase. The raptor
+                // check uses the owner's live X, but the shooter returns to a world-space stance.
+                if (pace == 0) {
+                    f.owner.setDeltaMovement(Vec3.ZERO);
+                    f.owner.moveTo(f.origin);
+                    front.setDeltaMovement(Vec3.ZERO);
+                    front.moveTo(stance);
+                }
                 int now = ++clock[0], next = clock[2];
                 if (next >= VOLLEY || now < letGo + 4) return;
                 int since = now - clock[1];

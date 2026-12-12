@@ -1,0 +1,18 @@
+{
+  "operations": [
+    "rotp_twoh:will_ally",
+    "rotp_twoh:will_pacify",
+    "rotp_twoh:will_enrage",
+    "rotp_twoh:will_stop",
+    "rotp_twoh:will_forbid",
+    "rotp_twoh:effect_hostile",
+    "rotp_twoh:infuse",
+    "rotp_twoh:set_fire",
+    "rotp_twoh:set_freeze"
+  ],
+  "effects": [
+    "rotp_twoh:eroded",
+    "rotp_twoh:dark_fog",
+    "rotp_twoh:haze"
+  ]
+}

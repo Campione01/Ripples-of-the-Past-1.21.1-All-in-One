@@ -33,7 +33,7 @@ public final class SpinPowerType extends PlayerPowerType<SpinData> {
 
     @Override
     public boolean isLeapUnlocked(PlayerPower power) {
-        return true;
+        return power.getCurTypeData() instanceof SpinData data && data.hasSkill(power.getUser(), SpinSkill.SPIN_LEAP);
     }
 
     @Override

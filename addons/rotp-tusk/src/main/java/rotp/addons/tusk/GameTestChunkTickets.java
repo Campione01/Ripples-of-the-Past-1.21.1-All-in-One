@@ -108,7 +108,7 @@ public final class GameTestChunkTickets {
     }
 
     /** Every chunk within MARGIN_BLOCKS of the box between the two corners. */
-    GameTestChunkTickets coverBox(double minX, double minZ, double maxX, double maxZ) {
+    public GameTestChunkTickets coverBox(double minX, double minZ, double maxX, double maxZ) {
         int fromX = Mth.floor(Math.min(minX, maxX) - MARGIN_BLOCKS) >> 4;
         int toX = Mth.floor(Math.max(minX, maxX) + MARGIN_BLOCKS) >> 4;
         int fromZ = Mth.floor(Math.min(minZ, maxZ) - MARGIN_BLOCKS) >> 4;

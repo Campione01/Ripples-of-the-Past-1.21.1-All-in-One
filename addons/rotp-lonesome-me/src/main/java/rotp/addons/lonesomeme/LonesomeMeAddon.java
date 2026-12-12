@@ -265,15 +265,20 @@ public final class LonesomeMeAddon {
                 var tip = rope.getEndPos(1);
                 var target = rope.getEntityAttachedTo();
                 var block = rope.getBlockPosAttachedTo();
-                boolean started = target != null
-                        ? BodyTravelEffect.begin(user, hand, tip, target, bodyTravelSpeed())
-                        : block.isPresent() && rope.getAttachFace() != null
-                                && BodyTravelEffect.begin(user, hand, tip, block.get(), rope.getAttachFace(), bodyTravelSpeed());
-                if (started) {
-                    var arm = RopeArmEntity.getArmOf(user);
-                    if (arm != null) arm.beginReturn();
+                var face = rope.getAttachFace();
+                ConditionCheck admission;
+                if (target != null) admission = BodyTravelEffect.begin(user, hand, tip, target, bodyTravelSpeed());
+                else if (block.isPresent() && face != null) {
+                    admission = BodyTravelEffect.begin(user, hand, tip, block.get(), face, bodyTravelSpeed());
                 }
-                yield started;
+                else yield false;
+                if (!admission.isPositive()) {
+                    ConditionCheck.sendActionFailedMessage(null, admission, user);
+                    yield false;
+                }
+                var arm = RopeArmEntity.getArmOf(user);
+                if (arm != null) arm.beginReturn();
+                yield true;
             }
             case ROPE_ARM -> {
                 boolean spawning = RopeArmEntity.getArmOf(user) == null;

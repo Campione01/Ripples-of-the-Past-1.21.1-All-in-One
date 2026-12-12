@@ -2,11 +2,14 @@ package rotp.addons.stand_bearing_creatures.entity.goal;
 
 import java.util.List;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 
 import javax.annotation.Nullable;
 
 import rotp.core.api.creature.MobStandAI;
 import rotp.core.api.stand.StandSlots;
+import rotp.core.impl.stands._entitybase.StandAbilityStamina;
+import rotp.core.init.ModSpecialActions;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
@@ -21,6 +24,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import rotp.addons.stand_bearing_creatures.api.MobStandTactics;
 import rotp.addons.stand_bearing_creatures.entity.tactic.FriendlyStandSupport;
+import rotp.addons.stand_bearing_creatures.entity.tactic.PearlJamMobTactic;
 import rotp.addons.stand_bearing_creatures.mechanics.combo.ComboManager;
 import rotp.addons.stand_bearing_creatures.mechanics.combo.PowerComboData;
 import rotp.addons.stand_bearing_creatures.util.MobPowerUtil;
@@ -38,6 +42,37 @@ public final class StandPowerMobGoal
         super(mob, MobPowerUtil.STAND_HELD_KEY_TAG);
         timeErase = new TimeEraseTactic(mob);
         friendlySupport = new FriendlyStandSupport(mob);
+    }
+
+    /** Checks the live ray rather than the mob's per-tick sensing cache. */
+    public static boolean canReachTacticTarget(Mob mob, @Nullable LivingEntity target, double range) {
+        return target != null && target != mob && target.isAlive() && target.level() == mob.level()
+                && mob.distanceToSqr(target) <= range * range && mob.hasLineOfSight(target);
+    }
+
+    public static boolean summonTacticStand(Mob mob, StandPower power) {
+        if (power.getUser() != mob || MobStandAI.use(mob) == MobStandAI.Use.DENY || !MobStandAI.maySummon(mob, power)) {
+            return false;
+        }
+        if (!power.isSummoned() && !power.getPowerType().summon(mob, power)) {
+            return false;
+        }
+        return hasVisibleStand(power.getSummonedStandEntity());
+    }
+
+    static boolean hasVisibleStand(@Nullable StandEntity stand) {
+        if (stand == null || !stand.isAlive() || !stand.isAddedToLevel() || stand.isInvisible()) {
+            return false;
+        }
+        EntityActionInstance action = stand.getCurStandAction();
+        return action == null || action.ability != ModSpecialActions.STAND_UNSUMMON.get();
+    }
+
+    /** Only charge a usable cast. Summoning can run listeners that change the live target or stamina. */
+    public static boolean beginTactic(Mob mob, StandPower power, float cost, BooleanSupplier canCommit) {
+        return StandAbilityStamina.canPay(power, cost) && canCommit.getAsBoolean()
+                && summonTacticStand(mob, power) && canCommit.getAsBoolean() && StandAbilityStamina.canPay(power, cost)
+                && StandAbilityStamina.consume((Ability) null, power, cost, false);
     }
 
     // King Crimson's Time Erase is pressed by its own rule (the owner, 2026-11-11), before the goal picks a move.
@@ -246,7 +281,8 @@ public final class StandPowerMobGoal
     // its tick stopped the unsummon task every tick (060 PurpleHazeEntity).
     @Override
     protected void onTargetLost(StandPower power) {
-        if (!power.isSummoned() || friendlySupport.keepsSummoned(power) && MobStandAI.use(mob) != MobStandAI.Use.DENY) {
+        if (!power.isSummoned() || MobStandAI.use(mob) != MobStandAI.Use.DENY
+                && (friendlySupport.keepsSummoned(power) || PearlJamMobTactic.showingMeal(mob, power))) {
             return;
         }
         StandEntity stand = power.getSummonedStandEntity();

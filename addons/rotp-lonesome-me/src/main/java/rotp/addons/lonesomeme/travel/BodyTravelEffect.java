@@ -22,6 +22,7 @@ import net.minecraft.world.phys.Vec3;
 import rotp.addons.lonesomeme.LonesomeMeAddon;
 import rotp.core.entityattachment.custom_effect.EntityCustomEffectType;
 import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.effect.StandEffectInstance;
 
@@ -46,6 +47,7 @@ public final class BodyTravelEffect extends StandEffectInstance {
 	private int travelTicks = 4;
 	private boolean configured;
 	private boolean recovering;
+	private boolean completed;
 	private boolean captured;
 	private boolean restored;
 	private boolean previousNoGravity;
@@ -59,8 +61,10 @@ public final class BodyTravelEffect extends StandEffectInstance {
 	}
 
 	/** The caller has already resolved the caster's exact attached rope and verified its block anchor. */
-	public static boolean begin(LivingEntity user, Vec3 hand, Vec3 tip, BlockPos anchor, Direction face, double speed) {
-		if (!(user.level() instanceof ServerLevel level) || !loadedChunk(level, anchor.getX(), anchor.getZ())) return false;
+	public static ConditionCheck begin(LivingEntity user, Vec3 hand, Vec3 tip, BlockPos anchor, Direction face, double speed) {
+		if (!(user.level() instanceof ServerLevel level) || !loadedChunk(level, anchor.getX(), anchor.getZ())) {
+			return ConditionCheck.NEGATIVE;
+		}
 		double y = switch (face) {
 			case UP -> anchor.getY() + 1.0;
 			case DOWN -> anchor.getY() - user.getBbHeight();
@@ -72,8 +76,10 @@ public final class BodyTravelEffect extends StandEffectInstance {
 	}
 
 	/** The caller has already resolved the caster's exact attached rope and verified its living anchor. */
-	public static boolean begin(LivingEntity user, Vec3 hand, Vec3 tip, LivingEntity anchor, double speed) {
-		if (!(user.level() instanceof ServerLevel level) || anchor == user || anchor.level() != level || !anchor.isAlive()) return false;
+	public static ConditionCheck begin(LivingEntity user, Vec3 hand, Vec3 tip, LivingEntity anchor, double speed) {
+		if (!(user.level() instanceof ServerLevel level) || anchor == user || anchor.level() != level || !anchor.isAlive()) {
+			return ConditionCheck.NEGATIVE;
+		}
 		Vec3 towardUser = new Vec3(user.getX() - anchor.getX(), 0.0, user.getZ() - anchor.getZ());
 		towardUser = towardUser.lengthSqr() > 1.0E-4 ? towardUser.normalize() : new Vec3(0.0, 0.0, 1.0);
 		Vec3 proposed = anchor.position().add(towardUser.scale(anchor.getBbWidth() * 0.5 + 0.8));
@@ -84,18 +90,20 @@ public final class BodyTravelEffect extends StandEffectInstance {
 		if (!(user.level() instanceof ServerLevel level)) return false;
 		Vec3 direction = tip.subtract(hand).multiply(1.0D, 0.0D, 1.0D).normalize();
 		return direction.lengthSqr() > 0.0D && beginAt(user, level, hand, tip,
-				user.position().add(direction.scale(2.0D)), LonesomeMeAddon.bodyTravelSpeed());
+				user.position().add(direction.scale(2.0D)), LonesomeMeAddon.bodyTravelSpeed()).isPositive();
 	}
 
-	private static boolean beginAt(LivingEntity user, ServerLevel level, Vec3 hand, Vec3 tip, Vec3 proposed, double speed) {
+	private static ConditionCheck beginAt(LivingEntity user, ServerLevel level, Vec3 hand, Vec3 tip, Vec3 proposed, double speed) {
 		if (!canMoveAlone(user) || !finite(hand) || !finite(tip) || !finite(proposed) || !Double.isFinite(speed)
-				|| speed < MIN_SPEED || speed > MAX_SPEED || hand.distanceToSqr(tip) < MIN_ROPE_DISTANCE * MIN_ROPE_DISTANCE) return false;
+				|| speed < MIN_SPEED || speed > MAX_SPEED || hand.distanceToSqr(tip) < MIN_ROPE_DISTANCE * MIN_ROPE_DISTANCE) {
+			return ConditionCheck.NEGATIVE;
+		}
 		StandPower power = StandPower.get(user);
-		if (!ownsStand(power) || current(user) != null || !safeAt(user, level, user.position())) return false;
+		if (!ownsStand(power) || current(user) != null || !safeAt(user, level, user.position())) return ConditionCheck.NEGATIVE;
 		Vec3 destination = findDestination(user, level, proposed);
-		if (destination == null) return false;
+		if (destination == null) return ConditionCheck.createNegative("lonesome_me_destination_blocked");
 		double frames = Math.ceil(user.position().distanceTo(destination) / speed);
-		if (frames > MAX_TRAVEL_TICKS || !Float.isFinite(user.getYRot())) return false;
+		if (frames > MAX_TRAVEL_TICKS || !Float.isFinite(user.getYRot())) return ConditionCheck.NEGATIVE;
 		BodyTravelEffect effect = LonesomeMeAddon.BODY_TRAVEL.get().create(level);
 		effect.feetStart = user.position();
 		effect.feetEnd = destination;
@@ -104,7 +112,7 @@ public final class BodyTravelEffect extends StandEffectInstance {
 		effect.travelTicks = Math.max(4, (int) frames);
 		effect.configured = true;
 		power.userStandEffects.addEffect(effect);
-		return !effect.isStopped();
+		return ConditionCheck.noMessage(!effect.isStopped());
 	}
 
 	/** Query for scoped action, damage, fall, jump, and interaction suppression. */
@@ -267,7 +275,10 @@ public final class BodyTravelEffect extends StandEffectInstance {
 		if (tickCount % 2 == 0) {
 			level.sendParticles(ParticleTypes.POOF, next.x, next.y + 1.0, next.z, 1, 0.2, 0.3, 0.2, 0.01);
 		}
-		if (tickCount >= getTotalTicks()) remove();
+		if (tickCount >= getTotalTicks()) {
+			completed = true;
+			remove();
+		}
 	}
 
 	@Override
@@ -306,7 +317,8 @@ public final class BodyTravelEffect extends StandEffectInstance {
 		user.setNoGravity(previousNoGravity);
 		user.noPhysics = previousNoPhysics;
 		user.setDeltaMovement(Vec3.ZERO);
-		user.fallDistance = previousFallDistance;
+		if (completed) user.resetFallDistance();
+		else user.fallDistance = previousFallDistance;
 	}
 
 	private static void move(LivingEntity user, Vec3 pos) {

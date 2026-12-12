@@ -9,12 +9,12 @@
     "living"
   ],
   "beneficial": "by_sign",
-  "base_cost": 2,
+  "base_cost": 0.4,
   "magnitude": {
     "min": 0,
-    "max": 107374182.35,
-    "step": 0.05,
-    "default": 0,
+    "max": 60,
+    "step": 1,
+    "default": 5,
     "reference": 1,
     "exponent": 1,
     "unit": "seconds"

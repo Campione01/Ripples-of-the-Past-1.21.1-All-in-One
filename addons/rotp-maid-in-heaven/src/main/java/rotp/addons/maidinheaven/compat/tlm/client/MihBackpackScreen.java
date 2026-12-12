@@ -10,6 +10,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import rotp.addons.maidinheaven.MaidInHeavenAddon;
 import rotp.addons.maidinheaven.backpack.DiscBackpack;
 import rotp.addons.maidinheaven.compat.tlm.MihBackpackMenu;
+import rotp.addons.maidinheaven.config.MihConfig;
 import rotp.addons.maidinheaven.network.MihBackpackFilterPayload;
 import rotp.addons.maidinheaven.ops.MihMaids;
 import rotp.addons.whitesnake.disc.StandDiscAuthorityData;
@@ -25,7 +26,9 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -36,6 +39,9 @@ import net.neoforged.neoforge.network.PacketDistributor;
  * in its own cell, Swap (換碟) and Take out; a brown track with a grey thumb at the side scrolls them (drag, click the
  * track, the wheel, Page Up / Page Down / Home / End). While she carries Love Train, the row of the disc her Ticket to
  * Ride stands on is read-only: darkened as TLM darkens a task she cannot take, with a padlock in place of the buttons.
+ * Use is off, with the reason under the mouse, where the server would refuse it (MihPageRules); a refusal the server
+ * sends shows over the last row for a moment. A row the server lets move up has a small Move to front button before
+ * Swap, and a disc whose Stand she takes up when the page closes has a green mark after its name.
  */
 public final class MihBackpackScreen extends AbstractMaidContainerGui<MihBackpackMenu> {
     private static final String KEY = MaidInHeavenAddon.MOD_ID + ".backpack.";
@@ -45,33 +51,34 @@ public final class MihBackpackScreen extends AbstractMaidContainerGui<MihBackpac
     static final int DEPOSIT_Y = MihBackpackMenu.DEPOSIT_Y - 1;
     static final int SEARCH_X = CARD_X + 28;
     static final int SEARCH_Y = DEPOSIT_Y;
-    static final int SEARCH_WIDTH = 142;
+    static final int SEARCH_WIDTH = MihPageRules.SEARCH_WIDTH;
     static final int SEARCH_HEIGHT = 18;
-    /** The typed text; the count takes the right end of the field. */
-    static final int SEARCH_FIELD_WIDTH = 70;
     static final int LIST_X = CARD_X + 6;
     static final int LIST_Y = MihBackpackMenu.ROW_Y - 1;
-    static final int ROW_WIDTH = 155;
+    static final int ROW_WIDTH = MihPageRules.ROW_WIDTH;
     static final int ROW_HEIGHT = MihBackpackMenu.ROW_HEIGHT;
     static final int ICON_CELL = ROW_HEIGHT;
     static final int TRACK_X = LIST_X + ROW_WIDTH + 1;
     static final int TRACK_WIDTH = 8;
     static final int LIST_HEIGHT = MihBackpackMenu.ROWS * ROW_HEIGHT;
-    static final int BUTTON_WIDTH = 26;
+    static final int BUTTON_WIDTH = MihPageRules.BUTTON_WIDTH;
     static final int BUTTON_HEIGHT = 14;
-    static final int TAKE_X = ROW_WIDTH - 3 - BUTTON_WIDTH;
-    static final int SWAP_X = TAKE_X - 2 - BUTTON_WIDTH;
+    static final int TAKE_X = MihPageRules.TAKE_X;
+    static final int SWAP_X = MihPageRules.SWAP_X;
     static final int NAME_X = ICON_CELL + 4;
-    static final int NAME_WIDTH = SWAP_X - 3 - NAME_X;
     static final int MIN_THUMB = 10;
     /** Darker as TLM's task list shows a task she cannot take (TaskButton). */
     static final int LOCKED_SHADE = 0x80000000;
     static final int EMPTY_TEXT = 0xFFE0CA9F;
+    /** The equip mark: TLM's green for a task she can take, dark enough for the khaki row. */
+    static final int EQUIP_MARK = 0xFF2E7D32;
+    static final String EQUIP_GLYPH = "✔";
     /** How long an asked row waits for the server's answer before the screen shows the server's row again. */
     static final int ANSWER_TICKS = 10;
 
     private final List<MihButton> swaps = new ArrayList<>();
     private final List<MihButton> takes = new ArrayList<>();
+    private final List<MihButton> fronts = new ArrayList<>();
     private final ScrollGrip grip = new ScrollGrip(new ListScroll(), MIN_THUMB);
     private EditBox search;
     private String searchText = "";
@@ -86,9 +93,13 @@ public final class MihBackpackScreen extends AbstractMaidContainerGui<MihBackpac
     @Override
     protected void initAdditionWidgets() {
         super.initAdditionWidgets();
+        MihUi.listenForNotices();
+        MihUi.clearNotice();
         swaps.clear();
         takes.clear();
-        search = new EditBox(font, leftPos + SEARCH_X + 15, topPos + SEARCH_Y + 5, SEARCH_FIELD_WIDTH, 9,
+        fronts.clear();
+        search = new EditBox(font, leftPos + SEARCH_X + MihPageRules.SEARCH_TEXT_X, topPos + SEARCH_Y + 5,
+                MihPageRules.searchFieldWidth(font.width(count())), 9,
                 Component.translatable(KEY + "search"));
         search.setBordered(false);
         search.setMaxLength(64);
@@ -101,6 +112,9 @@ public final class MihBackpackScreen extends AbstractMaidContainerGui<MihBackpac
             int rowY = topPos + LIST_Y + row * ROW_HEIGHT + (ROW_HEIGHT - BUTTON_HEIGHT) / 2;
             int swapId = MihBackpackMenu.SWAP + row;
             int takeId = MihBackpackMenu.TAKE_OUT + row;
+            int frontId = MihBackpackMenu.PRIORITIZE + row;
+            fronts.add(addRenderableWidget(new MihButton(leftPos + LIST_X + MihPageRules.FRONT_X, rowY,
+                    MihPageRules.FRONT_WIDTH, BUTTON_HEIGHT, Component.literal("▲"), pressed -> click(frontId))));
             swaps.add(addRenderableWidget(new MihButton(leftPos + LIST_X + SWAP_X, rowY, BUTTON_WIDTH, BUTTON_HEIGHT,
                     Component.translatable(KEY + "swap"), pressed -> click(swapId))));
             takes.add(addRenderableWidget(new MihButton(leftPos + LIST_X + TAKE_X, rowY, BUTTON_WIDTH, BUTTON_HEIGHT,
@@ -124,7 +138,11 @@ public final class MihBackpackScreen extends AbstractMaidContainerGui<MihBackpac
         if (requested >= 0 && !grip.held() && (requested == menu.first() || --requestTicks <= 0)) {
             requested = -1;
         }
+        search.setWidth(MihPageRules.searchFieldWidth(font.width(count())));
         boolean ownerHasStand = MihMaids.hasStand(minecraft.player);
+        Component maidRefusal = menu.useRefusal();
+        String maidRefusalKey = maidRefusal != null && maidRefusal.getContents() instanceof TranslatableContents contents
+                ? contents.getKey() : null;
         for (int row = 0; row < MihBackpackMenu.ROWS; row++) {
             ItemStack disc = menu.shown(row);
             boolean present = !disc.isEmpty();
@@ -133,13 +151,17 @@ public final class MihBackpackScreen extends AbstractMaidContainerGui<MihBackpac
             boolean boundElsewhere = bound.isPresent() && !bound.get().ownerId().equals(minecraft.player.getUUID());
             MihButton swap = swaps.get(row);
             swap.visible = present && !locked;
-            swap.active = swap.visible && !ownerHasStand && !boundElsewhere;
-            swap.setTooltip(Tooltip.create(Component.translatable(ownerHasStand ? KEY + "swap.extract_first"
-                    : boundElsewhere ? KEY + "bound" : KEY + "swap.tooltip")));
+            String refusal = MihPageRules.useRefusal(maidRefusalKey, ownerHasStand, boundElsewhere);
+            swap.active = swap.visible && refusal == null;
+            swap.setTooltip(Tooltip.create(Component.translatable(refusal != null ? refusal : KEY + "swap.tooltip")));
             MihButton take = takes.get(row);
             take.visible = present && !locked;
             take.active = take.visible;
             take.setTooltip(Tooltip.create(Component.translatable(KEY + "take_out.tooltip")));
+            MihButton front = fronts.get(row);
+            front.visible = present && !locked && menu.rowCanPrioritize(row);
+            front.active = front.visible;
+            front.setTooltip(Tooltip.create(Component.translatable(KEY + "prioritize")));
         }
     }
 
@@ -212,6 +234,13 @@ public final class MihBackpackScreen extends AbstractMaidContainerGui<MihBackpac
             search.setFocused(false);
         }
         if (ScrollGrip.clicked(mouseX, mouseY, button, grip)) {
+            return true;
+        }
+        if (search != null && button == 0 && !search.isMouseOver(mouseX, mouseY)
+                && over(mouseX, mouseY, leftPos + SEARCH_X, topPos + SEARCH_Y, SEARCH_WIDTH, SEARCH_HEIGHT)) {
+            // the magnifier and the count are the field's too: a click there starts typing
+            setFocused(search);
+            search.setFocused(true);
             return true;
         }
         return super.mouseClicked(mouseX, mouseY, button);
@@ -298,21 +327,41 @@ public final class MihBackpackScreen extends AbstractMaidContainerGui<MihBackpac
                     topPos + LIST_Y + ROW_HEIGHT * 2, EMPTY_TEXT, false, true);
         }
         renderThumb(graphics, mouseX, mouseY);
+        Component notice = MihUi.notice();
+        if (notice != null) {
+            int y = topPos + LIST_Y + (MihBackpackMenu.ROWS - 1) * ROW_HEIGHT;
+            MihUi.sprite(graphics, MihUi.ROW, x, y, ROW_WIDTH, ROW_HEIGHT);
+            MihUi.line(graphics, font, notice, x + 4, y, x + ROW_WIDTH - 4, y + ROW_HEIGHT, MihUi.TEXT_REFUSAL, false,
+                    true);
+        }
         if (menu.getCarried().isEmpty() && depositEmpty() && over(mouseX, mouseY, leftPos + DEPOSIT_X,
                 topPos + DEPOSIT_Y, MihUi.SLOT_SIZE, MihUi.SLOT_SIZE)) {
-            setTooltipForNextRenderPass(Component.translatable(KEY + "deposit"));
+            setTooltipForNextRenderPass(depositTooltip());
         }
+    }
+
+    /** What the slot takes, and for a Stand-less maid how she gets a Stand of her own. */
+    private Component depositTooltip() {
+        Component deposit = Component.translatable(KEY + "deposit");
+        if (MihMaids.hasStand(getMaid()) || !MihConfig.ownerGift()) {
+            return deposit;
+        }
+        return deposit.copy().append("\n").append(Component.translatable(KEY + "gift_hint").withStyle(ChatFormatting.GRAY));
     }
 
     private boolean depositEmpty() {
         return menu.slots.get(menu.slots.size() - 1).getItem().isEmpty();
     }
 
-    private void renderCount(GuiGraphics graphics) {
-        Component count = menu.viewSize() == menu.total()
+    private Component count() {
+        return menu.viewSize() == menu.total()
                 ? Component.translatable(KEY + "count", menu.total())
                 : Component.translatable(KEY + "count.filtered", menu.viewSize(), menu.total());
-        int right = leftPos + SEARCH_X + SEARCH_WIDTH - 4;
+    }
+
+    private void renderCount(GuiGraphics graphics) {
+        Component count = count();
+        int right = leftPos + SEARCH_X + SEARCH_WIDTH - MihPageRules.SEARCH_COUNT_GAP;
         graphics.drawString(font, count, right - font.width(count), topPos + SEARCH_Y + 5, MihUi.TEXT_HINT, false);
     }
 
@@ -330,11 +379,22 @@ public final class MihBackpackScreen extends AbstractMaidContainerGui<MihBackpac
         }
         boolean locked = menu.rowLocked(row);
         boolean hovered = !locked && overRowName(row, mouseX, mouseY);
-        graphics.drawString(font, MihUi.clip(font, name, locked ? ROW_WIDTH - NAME_X - 4 : NAME_WIDTH), x + NAME_X,
-                y + (ROW_HEIGHT - 9) / 2 + 1, hovered ? MihUi.TEXT_LIGHT : MihUi.TEXT_ROW, hovered);
+        boolean equips = menu.rowWillEquip(row);
+        int nameWidth = locked ? MihPageRules.lockedNameWidth(NAME_X) - (equips ? MihPageRules.MARK_WIDTH + 2 : 0)
+                : MihPageRules.nameWidth(NAME_X, menu.rowCanPrioritize(row), equips);
+        FormattedCharSequence shownName = MihUi.clip(font, name, nameWidth);
+        int textY = y + (ROW_HEIGHT - 9) / 2 + 1;
+        graphics.drawString(font, shownName, x + NAME_X, textY, hovered ? MihUi.TEXT_LIGHT : MihUi.TEXT_ROW, hovered);
+        if (equips) {
+            int markX = x + NAME_X + font.width(shownName) + 2;
+            graphics.drawString(font, EQUIP_GLYPH, markX, textY, EQUIP_MARK, false);
+            if (over(mouseX, mouseY, markX - 1, y, MihPageRules.MARK_WIDTH + 2, ROW_HEIGHT)) {
+                setTooltipForNextRenderPass(Component.translatable(KEY + "will_equip"));
+            }
+        }
         if (locked) {
             graphics.fill(x + ICON_CELL, y, x + ROW_WIDTH, y + ROW_HEIGHT, LOCKED_SHADE);
-            int lockX = x + SWAP_X + (TAKE_X + BUTTON_WIDTH - SWAP_X - MihUi.LOCK_SIZE) / 2;
+            int lockX = x + MihPageRules.LOCK_X;
             MihUi.sprite(graphics, MihUi.LOCK, lockX, y + (ROW_HEIGHT - MihUi.LOCK_SIZE) / 2, MihUi.LOCK_SIZE,
                     MihUi.LOCK_SIZE);
             if (over(mouseX, mouseY, x + ICON_CELL, y, ROW_WIDTH - ICON_CELL, ROW_HEIGHT)) {

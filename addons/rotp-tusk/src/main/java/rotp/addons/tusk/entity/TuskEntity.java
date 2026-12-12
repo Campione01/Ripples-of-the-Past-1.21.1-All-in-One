@@ -87,6 +87,7 @@ public final class TuskEntity extends StandEntity {
     private final TuskExecutionCombat executionCombat = new TuskExecutionCombat(this);
     private final ExecutionAnimationClock executionClock = new ExecutionAnimationClock();
     private Entity nailCarrier;
+    private long nailRideDeadline;
     private Vec3 executionOrigin = Vec3.ZERO;
     private HorseRearing executionHorse;
     private boolean executionSpinEligible;
@@ -352,6 +353,7 @@ public final class TuskEntity extends StandEntity {
         }
         LivingEntity user = getUser();
         executionSpinEligible = true;
+        TuskGoldenSpin.spend(user, 1.0F);
         ExecutionVoiceTimeline.stopFor(this);
         executionOrigin = position().subtract(user.position());
         stopRetraction();
@@ -547,10 +549,43 @@ public final class TuskEntity extends StandEntity {
             return;
         }
         nailCarrier = carrier;
+        if (carrier instanceof NailEntity nail) {
+            nailRideDeadline = level().getGameTime() + nail.ticksLifespan() - nail.tickCount;
+        }
+        nailAssault.snapshot(Act4Nails.carrierGolden(carrier));
         entityData.set(NAIL_ENTITY, carrier.getId());
         entityData.set(NAIL_TICKS, 0);
         entityData.set(NAIL_RETURNING, false);
         setNailPhase(NAIL_RIDING);
+    }
+
+    // Neither the nail nor its rider ticks outside simulation distance. Execution keeps
+    // the original flight deadline when its nail turns into a moving surface hole.
+    public void expireNailRide(Player user) {
+        if (getNailPhase() != NAIL_RIDING || level().getGameTime() < nailRideDeadline) {
+            return;
+        }
+        if (nailCarrier instanceof NailHoleEntity hole && !hole.isExecutionNail()) {
+            // Ordinary cavalry holes have their own configurable lifetime, including unlimited.
+            return;
+        }
+        cancelNailAssault();
+        // A normal retract needs another Stand tick to move. Return to the ticking owner now.
+        var chunks = ((ServerLevel) level()).getChunkSource();
+        var tracker = chunks.chunkMap.entityMap.get(getId());
+        stopRetraction();
+        entityData.set(NAIL_RETURNING, false);
+        setDeltaMovement(Vec3.ZERO);
+        setPos(user.position());
+        setOldPosAndRot();
+
+        // ChunkMap pairs before sending movement. An existing tracker would spawn ACT4 at
+        // its last flight position, where the client cannot tick the teleport interpolation.
+        // Moving out of a hidden section already creates a fresh tracker.
+        if (tracker != null && tracker == chunks.chunkMap.entityMap.get(getId())) {
+            chunks.removeEntity(this);
+            chunks.addEntity(this);
+        }
     }
 
     public boolean carriesNail(Entity carrier) {
@@ -578,6 +613,11 @@ public final class TuskEntity extends StandEntity {
             power.consumeStamina(power.getStamina() / 3.0F);
         }
         return true;
+    }
+
+    public boolean hasGoldenAssault() {
+        return isExecuting() && executionSpinEligible || nailAssault.carrierGolden()
+                || isAdvanceGolden() || isMountedGolden();
     }
 
     public boolean nailSpinAppliedEarly(LivingEntity victim) {

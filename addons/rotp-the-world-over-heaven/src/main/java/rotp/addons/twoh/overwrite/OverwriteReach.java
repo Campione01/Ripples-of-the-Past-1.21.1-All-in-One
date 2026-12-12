@@ -40,6 +40,16 @@ public final class OverwriteReach {
 
     /** Includes hits past the reach limit so the preview can show their distance. */
     public static @Nullable Target pick(Level level, Entity caster, @Nullable StandEntity stand, float partialTick) {
+        return pick(level, caster, stand, partialTick, false);
+    }
+
+    /** A fist meets the nearest body or object on the same ray. */
+    public static @Nullable Target contact(Level level, Entity caster, StandEntity stand) {
+        return pick(level, caster, stand, 1, true);
+    }
+
+    private static @Nullable Target pick(Level level, Entity caster, @Nullable StandEntity stand, float partialTick,
+            boolean contact) {
         if (stand == null || stand.isRemoved() || stand.level() != level) {
             return null;
         }
@@ -50,12 +60,12 @@ public final class OverwriteReach {
         var hit = terrain.clip(new ClipContext(from, to, ClipContext.Block.OUTLINE, ClipContext.Fluid.ANY, eye));
         boolean terrainHit = hit.getType() == HitResult.Type.BLOCK;
         var entityHit = TwohRaycast.clipEntities(level, eye, from, to,
-                candidate -> rayCandidate(candidate, caster), ENTITY_INFLATION);
+                candidate -> candidate != stand && rayCandidate(candidate, caster, contact), contact ? 0 : ENTITY_INFLATION);
         AABB reach = stand.getBoundingBox();
         if (entityHit != null && (!terrainHit
                 || from.distanceTo(entityHit.getLocation()) <= from.distanceTo(hit.getLocation()) + ENTITY_TIE)) {
             Entity target = entityHit.getEntity();
-            if (!isObject(target)) {
+            if (!contact && !isObject(target)) {
                 return null;
             }
             Vec3 point = entityHit.getLocation();
@@ -77,8 +87,8 @@ public final class OverwriteReach {
                 null, hit.getLocation(), distance(reach, hit.getLocation()));
     }
 
-    private static boolean rayCandidate(Entity target, Entity caster) {
-        return target != caster && !(target instanceof StandEntity) && !target.isSpectator()
+    private static boolean rayCandidate(Entity target, Entity caster, boolean contact) {
+        return target != caster && (contact ? target.isAlive() : !(target instanceof StandEntity)) && !target.isSpectator()
                 && !target.getType().is(IMMUNE) && !BLACK_HOLE.equals(BuiltInRegistries.ENTITY_TYPE.getKey(target.getType()));
     }
 

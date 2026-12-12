@@ -19,8 +19,8 @@
     "multi_block_factor": 1.25
   },
   "erase": {
-    "living_base": 400,
-    "ordinary_living_base": 40,
+    "living_base": 60,
+    "ordinary_living_base": 8,
     "health_base": 0.25,
     "health_scale": 0.75,
     "block_base": 4,
@@ -41,38 +41,32 @@
     "uncommon": 1.5,
     "rare": 2.5,
     "epic": 4,
-    "repair_base": 30,
+    "repair_base": 5,
     "repair_per_durability": 0.05,
-    "unbreakable": 600,
-    "uncurse": 120,
-    "enchant_base": 40,
+    "unbreakable": 100,
+    "uncurse": 20,
+    "enchant_base": 8,
     "enchant_remove": 20,
     "enchant_exponent": 2
   },
   "vital": {
-    "restore_full_extra": 30,
-    "revive_base": 300
+    "restore_full_extra": 5,
+    "revive_base": 50
   },
   "restore": {
-    "own_factor": 0.25,
-    "own_minimum": 5
+    "own_factor": 0,
+    "own_minimum": 0
   },
   "negation": {
-    "self": 60,
-    "field_base": 300,
+    "self": 10,
+    "field_base": 50,
     "field_radius_reference": 8,
     "field_exponent": 2,
-    "attacks_opening": 30,
-    "attacks_per_second": 3,
+    "attacks_opening": 5,
+    "attacks_per_second": 1,
     "attack_base": 10,
     "attack_per_damage": 2,
     "stand_attacker_factor": 1.5
-  },
-  "charge": {
-    "base_ticks": 20,
-    "sqrt_factor": 3,
-    "min_ticks": 20,
-    "max_ticks": 160
   },
   "world_charge": {
     "base_ticks": 60,
@@ -87,7 +81,7 @@
     "radius128": 16,
     "dimension": 40,
     "universe_divisor": 2,
-    "inscribed": 60,
+    "inscribed": 10,
     "opening": 0.2,
     "seconds_divisor": 600,
     "realm_charge_ticks": 60
@@ -121,8 +115,8 @@
   },
   "income": {
     "other_floor": 1,
-    "humanoid_floor": 8,
-    "sinner_floor": 12,
+    "humanoid_floor": 16,
+    "sinner_floor": 24,
     "construct_floor": 0,
     "health_reference": 20,
     "armor_divisor": 40,

@@ -20,15 +20,16 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 public record OverwriteTargetLock(ResourceKey<Level> dimension, OverwriteReach.Target selection,
                                   @Nullable BlockPos front) {
 
-    /** Capture once at page opening or quick-charge start. The page can display a hit outside reach. */
+    /** Capture once at page opening. The page can display a hit outside reach. */
     public static @Nullable OverwriteTargetLock capture(ServerLevel level, Entity caster, @Nullable StandEntity stand) {
         if (caster.level() != level) {
             return null;
         }
         var selection = OverwriteReach.pick(level, caster, stand, 1.0F);
-        if (selection == null) {
-            return null;
-        }
+        return selection == null ? null : fromHit(level, selection);
+    }
+
+    public static OverwriteTargetLock fromHit(ServerLevel level, OverwriteReach.Target selection) {
         BlockPos front = null;
         if (selection.position() != null && selection.face() != null) {
             BlockPos adjacent = selection.position().relative(selection.face());
@@ -44,7 +45,7 @@ public record OverwriteTargetLock(ResourceKey<Level> dimension, OverwriteReach.T
         return selection.distance() <= reachLimit;
     }
 
-    /** Resolve remembered identity at batch start, release, or page update, using no new ray. */
+    /** Resolve the selected identity against the current Stand reach. */
     public Resolution revalidate(ServerLevel level, @Nullable StandEntity stand, TargetKind kind, double reachLimit) {
         if (kind != TargetKind.CROSSHAIR && kind != TargetKind.CROSSHAIR_FRONT) {
             throw new IllegalArgumentException("Expected a crosshair target kind");

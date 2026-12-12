@@ -1,7 +1,7 @@
 {
     "schema":  1,
     "addon":  "rotp_maid_in_heaven",
-    "addonVersion":  "1.0.0",
+    "addonVersion":  "1.0.1",
     "hosts":  [
                   {
                       "modId":  "touhou_little_maid",

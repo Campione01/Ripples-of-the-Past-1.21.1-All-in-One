@@ -20,6 +20,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.target.ActionTarget;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
@@ -28,6 +29,7 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.animal.horse.Horse;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -247,6 +249,30 @@ public final class MobCreatureAIGameTests {
         }
         finally {
             MobStandAI.clear(fight.mob(), SETTER);
+            end(fight);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+    public static void aNormalStandMobAimsPastThreeBlocksUntilAWall(GameTestHelper helper) {
+        Fight fight = fight(helper);
+        Vec3 eyes = fight.mob().getEyePosition();
+        BlockPos wall = BlockPos.containing(eyes.add(3.5D, 0, 0));
+        var level = helper.getLevel();
+        var oldBlock = level.getBlockState(wall);
+        try {
+            fight.mob().setYRot(-90.0F);
+            fight.mob().setXRot(0.0F);
+            fight.cow().setPos(eyes.add(6.0D, -fight.cow().getBbHeight() / 2.0D, 0));
+            helper.assertTrue(fight.goal().lookTarget().getMainEntity() == fight.cow(),
+                    "The automatic Stand goal cannot aim at a visible target six blocks away");
+            level.setBlockAndUpdate(wall, Blocks.STONE.defaultBlockState());
+            helper.assertTrue(wall.equals(fight.goal().lookTarget().getBlockPos()),
+                    "A wall must stop an ordinary Stand skill's aim");
+        }
+        finally {
+            level.setBlockAndUpdate(wall, oldBlock);
             end(fight);
         }
         helper.succeed();

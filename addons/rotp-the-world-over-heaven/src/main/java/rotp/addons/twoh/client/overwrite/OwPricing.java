@@ -40,6 +40,11 @@ public final class OwPricing {
 
         /** Whether the operation can be used on the target now, and if not, why. */
         StateCode availability(Query query);
+
+        /** Whether the server has switched the operation off altogether (its config, or no support yet). */
+        default boolean switchedOff(int opIndex) {
+            return false;
+        }
     }
 
     private static Pricer pricer;
@@ -60,5 +65,9 @@ public final class OwPricing {
 
     public static StateCode availability(Query query) {
         return pricer != null ? pricer.availability(query) : StateCode.OK;
+    }
+
+    public static boolean switchedOff(int opIndex) {
+        return pricer != null && pricer.switchedOff(opIndex);
     }
 }

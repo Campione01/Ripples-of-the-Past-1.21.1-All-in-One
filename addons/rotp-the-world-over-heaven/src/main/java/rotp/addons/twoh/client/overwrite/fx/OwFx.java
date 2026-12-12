@@ -36,15 +36,15 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.client.event.RenderLivingEvent;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
 
 /**
- * The overwrite's four world effects of wave 1 (frontend brief 8; gate passed 2026-11-26): the charge links, the
- * release of each operation group, the revive and the Aura Armor flash. The payload adapter turns rotp_twoh:overwrite_fx
- * and rotp_twoh:aura_armor into {@link Event} and {@link #auraArmor}; everything past that lives here.
- * Until the payload names each target's operation, its hold time and the drops of a revive, the effects fall back as
- * the coordinator accepted: the life group shows the gold light, attributes keep their group's icon still, an observer's
- * link grows over two seconds and never shows ready, a revive draws no drop trails, and a blocked hit's ripple faces
- * the viewer.
+ * The overwrite's world effects of wave 1 (frontend brief 8; gate passed 2026-11-26): the release of each operation
+ * group, the revive and the Aura Armor flash; the charge links stay for what still charges (Over Heaven). The payload
+ * adapter turns rotp_twoh:overwrite_fx and rotp_twoh:aura_armor into {@link Event} and {@link #auraArmor}; everything
+ * past that lives here. Until the payload names each target's operation and the drops of a revive, the effects fall
+ * back as the coordinator accepted: the life group shows the gold light, attributes keep their group's icon still, a
+ * revive draws no drop trails, and a blocked hit's ripple faces the viewer.
  */
 @EventBusSubscriber(modid = TheWorldOverHeavenAddon.MOD_ID, value = Dist.CLIENT)
 public final class OwFx {
@@ -84,6 +84,7 @@ public final class OwFx {
         if (mc.level == null) {
             return;
         }
+        // a write is real at once (owner, 2026-12-11); only Over Heaven still charges, and its links show the hold
         long now = now();
         Group group = OwCodes.parse(Group.class, event.group(), Group.VITAL);
         switch (event.phase()) {
@@ -99,7 +100,7 @@ public final class OwFx {
                 LINKS.start(event.casterId(), targets, event.requiredTicks(), event.heldTicks(), now);
             }
             case CHARGE_END -> LINKS.ended(event.casterId(), now);
-            case INTERRUPTED, COUNTERED -> LINKS.broken(event.casterId(), now, mc.getTimer()
+            case INTERRUPTED, COUNTERED -> LINKS.broken(event.casterId(), now, Minecraft.getInstance().getTimer()
                     .getGameTimeDeltaPartialTick(false));
             case SUCCESS -> {
                 LINKS.released(event.casterId());
@@ -282,6 +283,14 @@ public final class OwFx {
     @SubscribeEvent
     public static void onPlayerClone(ClientPlayerNetworkEvent.Clone event) {
         if (event.getOldPlayer().level().dimension() != event.getNewPlayer().level().dimension()) {
+            reset();
+        }
+    }
+
+    /** The client's level is replaced: the bodies kept for a last frame belong to it. */
+    @SubscribeEvent
+    public static void onLevelUnload(LevelEvent.Unload event) {
+        if (event.getLevel() instanceof ClientLevel) {
             reset();
         }
     }

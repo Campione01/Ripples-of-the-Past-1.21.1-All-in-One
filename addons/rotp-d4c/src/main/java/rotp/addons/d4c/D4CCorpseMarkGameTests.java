@@ -35,8 +35,8 @@ public final class D4CCorpseMarkGameTests {
         helper.assertTrue(regeneration != null && regeneration.getAmplifier() == 2
                 && D4CCorpseService.partEffect(regeneration) && strength != null && strength.getAmplifier() == 1,
                 "the parts' effects changed with their icon: " + regeneration + ", " + strength);
-        helper.assertTrue(player.getActiveEffects().size() >= 12,
-                "the complete corpse's eleven effects and its icon: " + player.getActiveEffects());
+        helper.assertTrue(player.getActiveEffects().size() >= 11 && !player.hasEffect(MobEffects.NIGHT_VISION),
+                "the complete corpse's ten effects and its icon: " + player.getActiveEffects());
         player.getInventory().clearContent();
         helper.runAfterDelay(1, () -> {
             player.doTick();

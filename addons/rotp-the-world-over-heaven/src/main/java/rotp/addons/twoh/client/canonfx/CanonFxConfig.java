@@ -8,9 +8,8 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 /**
  * The client's own choices for the canon FX (CANON-FX.md 6, 12.2): how strong the Haze film is (an accessibility cap; it
  * never blinds), whether the rifts of Heaven are drawn at all, and whether the skill effects are drawn the realistic
- * way (on by default; read every frame, so it takes effect at once). The new key carries no translation of its own:
- * the configuration screen derives rotp_twoh.configuration.realisticSkillEffects from it. The server's {@code realmRifts} decides whether rift
- * messages are sent; this one only hides them here.
+ * way (on by default; read every frame, so it takes effect at once). The server's {@code realmRifts} decides whether
+ * rift messages are sent; the client setting only hides them here.
  */
 @OnlyIn(Dist.CLIENT)
 public final class CanonFxConfig {
@@ -32,6 +31,7 @@ public final class CanonFxConfig {
         REALISTIC_SKILL_EFFECTS = b.comment("Draw the skill effects (lightning, whirlwind, wind pressure, the Haze film, "
                 + "dark fog, erosion, rifts, infuse) with realistic shaders. Off: the pixel-art version. The black hole is "
                 + "not affected.")
+                .translation("rotp_twoh.configuration.realisticSkillEffects")
                 .define("realisticSkillEffects", true);
         SPEC = b.build();
     }

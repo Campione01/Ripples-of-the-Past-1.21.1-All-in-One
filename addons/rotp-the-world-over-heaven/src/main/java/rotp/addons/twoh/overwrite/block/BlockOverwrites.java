@@ -260,11 +260,6 @@ public final class BlockOverwrites {
                 .map(BlockOverwrites::describe).toList();
     }
 
-    public static long restorePrice(ActiveWrite write, double multiplier) {
-        return new OverwriteCost(OverwriteDefinitions.current().tuning())
-                .restoreTruth(write.originalSouls(), 1, multiplier).souls();
-    }
-
     /** The caller must have verified reach for the selected position before restoring. */
     public static boolean restore(ServerPlayer author, BlockPos pos, UUID id) {
         var level = author.serverLevel();

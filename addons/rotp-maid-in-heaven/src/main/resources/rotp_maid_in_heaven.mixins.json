@@ -5,7 +5,10 @@
   "compatibilityLevel": "JAVA_21",
   "plugin": "rotp.addons.maidinheaven.compat.tlm.mixin.MihTlmMixinPlugin",
   "mixins": [
-    "MihTaskManagerMixin"
+    "MihTaskManagerMixin",
+    "MihArrowHitMixin",
+    "MihArrowItemMixin",
+    "MihOwnerArrowMixin"
   ],
   "client": [
     "MihTaskNameMixin"

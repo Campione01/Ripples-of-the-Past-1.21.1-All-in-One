@@ -1,16 +1,16 @@
 {
   "jojo_ripples.skill.highway_star_room": "Illusory Room",
   "jojo_ripples.skill.highway_star_room_remove": "Dismiss Room",
-  "jojo_ripples.skill.highway_star_room.desc": "Place an illusion on a wall within 32 blocks. It takes the first entrant's scent, then releases eight soles. Costs 300 stamina; 30-second cooldown.",
+  "jojo_ripples.skill.highway_star_room.desc": "Place an illusion on a wall within 32 blocks. It takes the first entrant's scent, then releases eight soles.",
   "jojo_ripples.skill.highway_star_room.controls": "Aim at a wall to place. Hold %s and click the room slot to dismiss it.",
   "entity.highwaystar.highway_star_room": "Illusory Room",
   "action.highwaystar.highway_star_room": "Illusory Room",
   "action.highwaystar.highway_star_room_remove": "Dismiss Room",
   "highwaystar.ability.highway_star_room": "Illusory Room",
   "highwaystar.ability.highway_star_room_remove": "Dismiss Room",
-  "action.highwaystar.highway_star_room.desc": "Place an illusion on a wall within 32 blocks. It takes the first entrant's scent, then releases eight soles. Costs 300 stamina; 30-second cooldown.",
+  "action.highwaystar.highway_star_room.desc": "Place an illusion on a wall within 32 blocks. It takes the first entrant's scent, then releases eight soles.",
   "action.highwaystar.highway_star_room.controls": "Aim at a wall to place. Hold %s to dismiss your room.",
-  "highwaystar.ability.highway_star_room.desc": "Place an illusion on a wall within 32 blocks. It takes the first entrant's scent, then releases eight soles. Costs 300 stamina; 30-second cooldown.",
+  "highwaystar.ability.highway_star_room.desc": "Place an illusion on a wall within 32 blocks. It takes the first entrant's scent, then releases eight soles.",
   "highwaystar.ability.highway_star_room.controls": "Aim at a wall to place. Hold %s to dismiss your room.",
   "action.highwaystar.condition.room_player_only": "Only players can place this room",
   "action.highwaystar.condition.room_needs_wall": "Aim at a wall with two clear blocks in front",
@@ -50,7 +50,7 @@
   "message.highwaystar.drain_mode.leave_one_hp": "Drain Mode: Leave 1 HP",
   "message.highwaystar.drain_mode.no_damage": "Drain Mode: Track Only",
   "gui.highwaystar.tracking": "Select a target",
-  "gui.highwaystar.tracking.search": "Search name...",
+  "gui.highwaystar.tracking.search": "Search",
   "gui.highwaystar.filter.all": "All",
   "gui.highwaystar.filter.player": "Player",
   "gui.highwaystar.filter.animal": "Animal",
@@ -85,5 +85,7 @@
   "highwaystar.configuration.section.highwaystar.common.toml": "Highway Star Common Settings",
   "highwaystar.configuration.section.highwaystar.common.toml.title": "Highway Star Settings",
   "highwaystar.configuration.highwaystar": "Highway Star",
-  "highwaystar.configuration.highwaystar.tooltip": "Highway Star Stand Settings"
+  "highwaystar.configuration.highwaystar.tooltip": "Highway Star Stand Settings",
+  "gui.highwaystar.tracking.search.tip": "Name or mod:<mod>",
+  "gui.highwaystar.tracking.none": "No scent here"
 }

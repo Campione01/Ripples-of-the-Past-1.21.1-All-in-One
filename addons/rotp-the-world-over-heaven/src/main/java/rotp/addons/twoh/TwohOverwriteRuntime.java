@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.WeakHashMap;
@@ -21,9 +22,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import org.jetbrains.annotations.Nullable;
@@ -65,10 +64,15 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.target.StandPrecisionRay;
 import rotp.core.subsystems.target.ActionTarget;
 
-final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
+import static rotp.addons.twoh.net.OverwriteWire.MAX_BATCH_MARKS;
+import static rotp.addons.twoh.net.OverwriteWire.MAX_MARKS;
+
+public final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
     private static final Map<ServerPlayer, UserState> USERS = new WeakHashMap<>();
     private static final int SYNC_TICKS = 10;
-    private static final String CHARGE_ABILITY = "reality_overwrite";
+    /** The shortest hold of a world write, so a tap never casts one. */
+    static final int WORLD_HOLD_MIN_TICKS = 10;
+    private static final Bound WORLD = new Bound(TargetKind.WORLD, null, false);
 
     record Bound(TargetKind kind, @Nullable UUID identity, boolean inContact, @Nullable OverwriteTargetLock object,
                  boolean areaOrigin, @Nullable TwohOverwritePage.WorldRestore worldRestore, @Nullable Key standKey,
@@ -131,18 +135,18 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
         }
     }
 
-    private record Charge(List<Entry> entries, long total, int required, long startedAt, boolean batch, boolean ultimate) {}
+    /** A held charge: Over Heaven's, or a world write's ({@code world} is then its order; owner decision 10). */
+    private record Charge(List<Entry> entries, long total, int required, long startedAt,
+            @Nullable TwohOverwriteOrder world) {}
 
     static final class UserState {
-        final TwohRaceRuntime race = new TwohRaceRuntime();
-        final Map<Bound, TwohOverwriteOrder> assignments = new LinkedHashMap<>();
         final Map<UUID, TouchMarksV2Payload.Mark> sentMarks = new LinkedHashMap<>();
         @Nullable TwohOverwritePage session;
+        @Nullable TwohOverwriteOrder pinnedWorld;
         @Nullable Charge charge;
         @Nullable CorpseLimitsPayload lastCorpseLimits;
         @Nullable TimeFlowPayloads.State lastTimeFlow;
         final TimeFlowPayloads.EditReceiver timeFlowEdits = new TimeFlowPayloads.EditReceiver();
-        boolean readyCue;
         int lastChargeUpdate;
         final ArrayDeque<Long> acceptedRequests = new ArrayDeque<>(10);
         long lastBadPacket = Long.MIN_VALUE / 2;
@@ -151,33 +155,59 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
     static void register() {
         TwohOverwriteInputs.setHandler(new TwohOverwriteRuntime());
         OverwriteMarks.setSync(TwohOverwriteRuntime::syncMarks);
-        DisplacedPlayers.setSync(player -> {
-            var data = USERS.get(player);
-            if (data == null) return;
-            data.assignments.keySet().removeIf(bound -> bound.kind() == TargetKind.DEAD
-                    && dead(player, bound) == null && displaced(player, bound) == null && conversionVessel(player, bound) == null);
-            syncArmed(player);
-        });
+        DisplacedPlayers.setSync(TwohOverwriteRuntime::worldCatalogueChanged);
         var bus = NeoForge.EVENT_BUS;
+        CorpseInterventions.register(bus);
+        CorpseMiracles.register(bus);
         bus.addListener(PlayerTickEvent.Post.class, TwohOverwriteRuntime::tickPlayer);
         bus.addListener(PlayerEvent.PlayerLoggedOutEvent.class, e -> clear(e.getEntity()));
         bus.addListener(PlayerEvent.PlayerChangedDimensionEvent.class, e -> {
             clear(e.getEntity());
             if (e.getEntity() instanceof ServerPlayer player && available(player)) {
                 resetMarks(player);
+                syncArmed(player);
             }
         });
         bus.addListener(PlayerEvent.PlayerLoggedInEvent.class, e -> {
             if (e.getEntity() instanceof ServerPlayer player && available(player)) {
                 resetMarks(player);
+                syncArmed(player);
                 if (!TwohTimeFlow.rows(player).isEmpty()) syncTimeFlow(player);
             }
         });
-        bus.addListener(EventPriority.LOWEST, LivingDamageEvent.Post.class, TwohOverwriteRuntime::interruptOnDamage);
     }
 
     static UserState state(ServerPlayer player) {
         return USERS.computeIfAbsent(player, key -> new UserState());
+    }
+
+    /** Optional D4C hook. The trigger owns its cooldown and calls this once per nearby ally. */
+    public static boolean clearCorpseLight(LivingEntity holder, LivingEntity target) {
+        return CorpseMiracles.clear(holder, target, TwohOverwriteRuntime::syncRecords);
+    }
+
+    static void restoreOwn(ServerPlayer author, long id) {
+        if (id < TwohOverwriteView.AUTHORED_STATE_ID_MIN) return;
+        var record = OverwriteStates.authored(author).stream()
+                .filter(row -> TwohOverwriteView.authoredStateId(row.id()) == id).findFirst().orElse(null);
+        if (record == null) return;
+        var target = OverwriteStates.loadedEntityTarget(author.server, record);
+        var active = target == null ? null : OverwriteStates.find(target, record.id());
+        if (active == null || !active.author().equals(author.getUUID())
+                || !OverwriteStates.restore(target, record.id())) return;
+        if (target.level() instanceof ServerLevel level) {
+            TwohVoice.overwriteSound(level, target.position(), TwohVoice.WriteSound.NEGATE);
+        }
+        syncRecords(author);
+        if (target instanceof ServerPlayer player && player != author) syncRecords(player);
+    }
+
+    private static void syncRecords(ServerPlayer player) {
+        TwohPayloads.syncOverwrites(player);
+        var data = USERS.get(player);
+        if (data != null && data.session != null && data.session.alive(player)) {
+            TwohPayloads.send(player, data.session.update(player, data));
+        }
     }
 
     static boolean available(ServerPlayer player) {
@@ -198,20 +228,152 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
     }
 
     @Override
-    public @Nullable LivingEntity touchTarget(ServerPlayer player) {
+    public ActionTarget strikeTarget(ServerPlayer player) {
         var stand = standFor(player);
-        return stand == null ? null : aimedLiving(player, stand, false);
+        var order = selectedOrder(player);
+        if (stand == null || order != null && order.mode() != TargetMode.CROSSHAIR
+                && order.mode() != TargetMode.CROSSHAIR_FRONT) return ActionTarget.EMPTY;
+        var hit = OverwriteReach.contact(player.serverLevel(), player, stand);
+        if (hit == null || !withinFistReach(player, stand, hit)) return ActionTarget.EMPTY;
+        if (hit.entity() != null) {
+            var target = player.serverLevel().getEntity(hit.entity());
+            return target == null ? ActionTarget.EMPTY : new ActionTarget(target).withClipPos(Optional.of(hit.hit()));
+        }
+        return new ActionTarget(hit.position(), hit.face()).withClipPos(Optional.of(hit.hit()));
     }
 
     @Override
-    public boolean touch(ServerPlayer player, LivingEntity target) {
+    public void strike(ServerPlayer player) {
         var stand = standFor(player);
-        if (stand == null || !inReach(player, stand, target)) {
+        if (stand == null) return;
+        var data = state(player);
+        var order = selectedOrder(player);
+        Bound binding;
+        if (order == null || order.mode() == TargetMode.CROSSHAIR || order.mode() == TargetMode.CROSSHAIR_FRONT) {
+            var hit = OverwriteReach.contact(player.serverLevel(), player, stand);
+            if (hit == null || !withinFistReach(player, stand, hit)) return;
+            binding = fistContact(player, order, hit);
+        } else {
+            binding = quickTarget(player, order);
+            if (binding == null && order.mode() == TargetMode.LATEST_DEAD) {
+                player.displayClientMessage(Component.translatable("message.rotp_twoh.overwrite.no_dead_record"), true);
+            }
+        }
+        if (binding == null || order == null) return;
+        var ref = TwohOverwriteView.descriptor(player, data, binding).target();
+        var result = writeOrders(player, List.of(new WriteRequest(binding, ref, order)), true).getFirst();
+        if (order == data.pinnedWorld && written(result)) {
+            data.pinnedWorld = null;
+            syncTimeFlow(player, data, null);
+            syncArmed(player);
+        }
+    }
+
+    @Override
+    public boolean writeWithoutContact(ServerPlayer player) {
+        var order = selectedOrder(player);
+        if (order == null || order.mode() == TargetMode.CROSSHAIR || order.mode() == TargetMode.CROSSHAIR_FRONT) return false;
+        if (order.mode() == TargetMode.WORLD) {
+            // owner decision 10: a world rule, a time flow or an area write is cast by holding, never by a tap
+            player.displayClientMessage(Component.translatable("message.rotp_twoh.overwrite.hold_to_cast"), true);
+            return true;
+        }
+        strike(player);
+        return true;
+    }
+
+    /** The world hold's length: the ritual's own, else the charge its price asks, never shorter than a tap. */
+    static int worldHoldTicks(int ritualTicks, int priceTicks) {
+        return Math.max(WORLD_HOLD_MIN_TICKS, ritualTicks > 0 ? ritualTicks : priceTicks);
+    }
+
+    @Override
+    public boolean startWorldHold(ServerPlayer player) {
+        var data = state(player);
+        var order = selectedOrder(player);
+        if (standFor(player) == null || data.charge != null || order == null || order.mode() != TargetMode.WORLD) {
             return false;
         }
-        var aim = aimedContact(player, stand, StandMeleeReach.baseReach(stand, player));
-        return OverwriteMarks.contact(player, target, aim.getMainEntity() == target
-                ? aim.getClipPos().orElseGet(stand::getEyePosition) : stand.getEyePosition());
+        var ref = TwohOverwriteView.descriptor(player, data, WORLD).target();
+        var entries = new ArrayList<Entry>();
+        var skipped = new ArrayList<ChargeSkip>();
+        collect(player, data, WORLD, ref, order, entries, skipped);
+        if (entries.isEmpty()) {
+            var results = skipped.stream().map(skip -> new ChargeResult(skip.target(), refusedWrite(skip.code()),
+                    skip.number())).toList();
+            TwohPayloads.send(player, new OverwriteChargeV2Payload(ChargePhase.END, false, List.of(), 0, 0, 0,
+                    false, List.of(), results));
+            return false;
+        }
+        int ritual = 0;
+        for (Entry entry : entries) {
+            ritual = Math.max(ritual, entry.timeFlowQuote() != null ? entry.timeFlowQuote().ritualTicks() : entry.ritualTicks());
+        }
+        long total = sum(entries);
+        int priceTicks = scaledChargeTicks(player, new OverwriteCost(OverwriteDefinitions.current().tuning()).requiredTicks(total));
+        Charge charge = new Charge(List.copyOf(entries), total, worldHoldTicks(ritual, priceTicks),
+                player.level().getGameTime(), order);
+        data.charge = charge;
+        data.lastChargeUpdate = 0;
+        syncCharge(player, charge, ChargePhase.START, List.of(), List.of());
+        broadcast(player, charge, FxKind.CHARGE_START);
+        if (order.worldRule() != null) TwohVoice.startWorldRitual(player);
+        return true;
+    }
+
+    /** The world hold let go in time: its order is written as a strike would, and a pinned one is used up. */
+    private static boolean releaseWorld(ServerPlayer player, UserState data, Charge charge) {
+        var order = charge.world();
+        var ref = TwohOverwriteView.descriptor(player, data, WORLD).target();
+        var results = writeOrders(player, List.of(new WriteRequest(WORLD, ref, order)), true);
+        boolean wrote = results.stream().anyMatch(TwohOverwriteRuntime::written);
+        if (!wrote) {
+            if (order.worldRule() != null) TwohVoice.stopWorldRitual(player);
+            broadcast(player, charge, FxKind.CHARGE_END);
+        } else if (order == data.pinnedWorld) {
+            data.pinnedWorld = null;
+            syncTimeFlow(player, data, null);
+            syncArmed(player);
+        }
+        return wrote;
+    }
+
+    private static @Nullable TwohOverwriteOrder selectedOrder(ServerPlayer player) {
+        var selected = state(player).pinnedWorld;
+        if (selected != null) return selected;
+        var order = TwohOverwriteOrder.armed(player);
+        return order != null && TwohRealm.isInOwnRealm(player)
+                ? order.withPermanent(TwohOvertimePreferences.get(player).realmPermanent()) : order;
+    }
+
+    private static boolean withinFistReach(ServerPlayer player, StandEntity stand, OverwriteReach.Target hit) {
+        if (hit.entity() != null && player.serverLevel().getEntity(hit.entity()) instanceof LivingEntity body) {
+            return inReach(player, stand, body);
+        }
+        return hit.distance() <= Math.min(objectReach(), StandMeleeReach.baseReach(stand, player));
+    }
+
+    private static @Nullable Bound fistContact(ServerPlayer player, @Nullable TwohOverwriteOrder order,
+            OverwriteReach.Target hit) {
+        Entity entity = hit.entity() == null ? null : player.serverLevel().getEntity(hit.entity());
+        LivingEntity owner = entity instanceof StandEntity stand ? stand.getUser()
+                : entity instanceof LivingEntity living ? living : null;
+        if (owner != null) {
+            if (!OverwriteMarks.canContact(player, owner)) return null;
+            // the marks preference is for ordinary hits: the touch always marks (decision 6)
+            OverwriteMarks.contact(player, owner, hit.hit());
+            if (entity instanceof StandEntity manifestation) StandOverwriteMarks.contact(player, manifestation);
+            var definition = order == null ? null : order.definition();
+            if (definition != null && standOperation(definition.handler()) != null
+                    && entity instanceof StandEntity manifestation) {
+                return new Bound(TargetKind.STAND, owner.getUUID(), true, null, false, null,
+                        new Key(owner.getUUID(), manifestation.getStandType()), null);
+            }
+            return new Bound(TargetKind.CROSSHAIR, owner.getUUID(), true);
+        }
+        if (order == null) return null;
+        return Bound.object(order.mode() == TargetMode.CROSSHAIR_FRONT ? TargetKind.CROSSHAIR_FRONT : TargetKind.CROSSHAIR,
+                OverwriteTargetLock.fromHit(player.serverLevel(), hit));
     }
 
     private static @Nullable LivingEntity aimedLiving(ServerPlayer player, StandEntity stand, boolean markDistance) {
@@ -247,7 +409,6 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
         UserState data = state(player);
         var object = OverwriteTargetLock.capture(player.serverLevel(), player, stand);
         LivingEntity aimed = object == null ? aimedLiving(player, stand, true) : null;
-        data.assignments.keySet().removeIf(binding -> binding.object() != null && !binding.object().equals(object));
         data.session = new TwohOverwritePage(player, aimed, object);
         sendOpenPage(player, data);
         return true;
@@ -334,17 +495,12 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
         var code = quote.code();
         boolean armed = false;
         if (request.arm() && code == Code.OK) {
-            if (charging(player)) code = Code.NO_PERMISSION;
-            else {
-                data.assignments.put(new Bound(TargetKind.WORLD, null, false), TwohOverwriteOrder.timeFlow(selection));
-                data.race.unarm(player);
-                syncArmed(player);
-                armed = true;
-            }
+            data.pinnedWorld = TwohOverwriteOrder.timeFlow(selection);
+            syncArmed(player);
+            armed = true;
         }
         syncTimeFlow(player, data, new TimeFlowPayloads.Reply(request.revision(), armed, request.spec(), code,
-                code == Code.OK ? quote.souls() : 0,
-                code == Code.OK ? scaledChargeTicks(player, quote.ritualTicks()) : 0));
+                code == Code.OK ? quote.souls() : 0, 0));
     }
 
     static boolean stopTimeFlow(ServerPlayer player, TimeFlowPayloads.Stop request) {
@@ -361,7 +517,7 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
 
     private static void syncTimeFlow(ServerPlayer player, UserState data, @Nullable TimeFlowPayloads.Reply reply) {
         var page = data.session;
-        var order = data.assignments.get(new Bound(TargetKind.WORLD, null, false));
+        var order = data.pinnedWorld;
         var armed = order == null || order.timeFlow() == null ? null : order.timeFlow().spec();
         var nonce = page == null || !page.alive(player) ? null : page.nonce();
         data.timeFlowEdits.retain(nonce, player.serverLevel().getGameTime());
@@ -455,28 +611,25 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
             return;
         }
         if (!request.markRows().isEmpty()) {
-            armBatch(player, data, page, request);
+            armBatch(player, page, request);
             return;
         }
         TargetRef reference = request.target();
         if (reference.kind() == TargetKind.WORLD && request.operation().recordIndex() >= 0) {
-            armWorldRestore(player, data, page, request);
+            armWorldRestore(player, page, request);
             return;
         }
         Bound bound = page.resolve(reference);
         if (reference.kind() != TargetKind.NONE && bound == null) {
-            if (reference.kind() == TargetKind.WORLD && reference.row() >= 0) {
-                syncArmed(player, List.of(new ArmSkip(reference, Code.TARGET_LOST)));
-            } else {
-                badRequest(player);
-            }
+            syncArmed(player, List.of(new ArmSkip(reference, Code.TARGET_LOST)));
             return;
         }
         if (request.operation().operationIndex() == -1 && bound != null) {
-            var removed = data.assignments.remove(bound);
-            if (removed != null && removed.timeFlow() != null) syncTimeFlow(player, data, null);
-            syncArmed(player);
-            syncMarks(player);
+            if (bound.equals(WORLD)) {
+                data.pinnedWorld = null;
+                syncTimeFlow(player, data, null);
+                syncArmed(player);
+            }
             return;
         }
         if (bound != null && protectedHeldItem(player, bound.kind())) {
@@ -506,17 +659,6 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
                 default -> order;
             };
         }
-        if (order != null && bound != null) {
-            order = captureItemTarget(player, bound, order);
-        }
-        if (bound != null && bound.object() != null && order != null) {
-            var refusal = bound.object().initialHitInReach(objectReach())
-                    ? check(player, bound, order).code() : Code.OUT_OF_REACH;
-            if (refusal != Code.OK) {
-                syncArmed(player, List.of(new ArmSkip(reference, refusal)));
-                return;
-            }
-        }
         if (order == null || order.definition() == null
                 || bound == null && (worldEffectAction(order.definition().handler()) != null || !modeFits(order))
                 || OverwriteAvailability.checkEnabled(order.definition(), TwohOverwriteView.rules(), order.magnitude()) != Code.OK) {
@@ -524,30 +666,25 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
             return;
         }
         if (bound != null) {
-            if (bound.object() == null) {
-                Code refusal = check(player, bound, order).code();
-                if (refusal != Code.OK) {
-                    syncArmed(player, List.of(new ArmSkip(reference, refusal)));
-                    return;
-                }
-            }
             if (request.presetSlot() >= 0) {
                 badRequest(player);
                 return;
             }
-            data.assignments.put(bound, order.asPageAssignment());
+            write(player, bound, reference, order);
         }
         else {
+            if (request.presetSlot() < 0) {
+                badRequest(player);
+                return;
+            }
             TwohOverwriteOrder.store(player, order, request.presetSlot());
-            if (request.presetSlot() >= 0) TwohPayloads.send(player, page.update(player, data));
+            TwohPayloads.send(player, page.update(player, data));
+            syncArmed(player);
         }
-        if (!data.race.charging()) data.race.unarm(player);
-        syncArmed(player);
-        syncMarks(player);
     }
 
 
-    private static void armWorldRestore(ServerPlayer player, UserState data, TwohOverwritePage page,
+    private static void armWorldRestore(ServerPlayer player, TwohOverwritePage page,
             OverwriteClientPayloads.Arm request) {
         var input = request.operation();
         var operation = OverwriteDefinitions.current().operation(input.operationIndex());
@@ -564,14 +701,7 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
         }
         var bound = Bound.worldRestore(selected);
         var order = new TwohOverwriteOrder(operation.id(), TargetMode.WORLD, 0, "", "", false, null);
-        var status = check(player, bound, order).code();
-        if (status != Code.OK) {
-            syncArmed(player, List.of(new ArmSkip(request.target(), status)));
-            return;
-        }
-        data.assignments.put(bound, order);
-        if (!data.race.charging()) data.race.unarm(player);
-        syncArmed(player);
+        write(player, bound, request.target(), order);
     }
 
     private static void armWorldRule(ServerPlayer player, UserState data, TwohOverwritePage page,
@@ -588,9 +718,8 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
             syncArmed(player, List.of(new ArmSkip(reference, Code.WRONG_TARGET)));
             return;
         }
-        var bound = new Bound(TargetKind.WORLD, null, false);
         var order = TwohOverwriteOrder.worldRule(choice);
-        var verdict = check(player, bound, order);
+        var verdict = check(player, WORLD, order);
         if (verdict.code() != Code.OK) {
             syncArmed(player, List.of(new ArmSkip(reference, verdict.code())));
             return;
@@ -599,48 +728,25 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
             TwohOverwriteOrder.store(player, order, request.presetSlot());
             TwohPayloads.send(player, page.update(player, data));
         } else {
-            data.assignments.put(bound, order);
+            data.pinnedWorld = order;
         }
-        if (!data.race.charging()) data.race.unarm(player);
+        syncTimeFlow(player, data, null);
         syncArmed(player);
     }
 
-    private static void armBatch(ServerPlayer player, UserState data, TwohOverwritePage page,
+    private static void armBatch(ServerPlayer player, TwohOverwritePage page,
             OverwriteClientPayloads.Arm request) {
         var order = TwohOverwriteOrder.fromWire(request.operation(), null);
-        boolean clear = request.operation().operationIndex() == -1;
-        if (request.presetSlot() >= 0 || (!clear && (order == null || order.definition() == null
-                || !order.definition().batch()))) {
+        if (request.presetSlot() >= 0 || order == null || order.definition() == null || !order.definition().batch()) {
             badRequest(player);
             return;
         }
-        var skipped = new ArrayList<ArmSkip>();
-        var favorites = TwohOvertimePreferences.get(player).favorites();
+        var writes = new ArrayList<WriteRequest>();
         for (int row : request.markRows()) {
             var ref = new TargetRef(TargetKind.MARK, row);
-            var bound = page.resolve(ref);
-            if (bound == null) {
-                skipped.add(new ArmSkip(ref, Code.TARGET_LOST));
-                continue;
-            }
-            if (request.markRows().size() > 1 && favorites.contains(bound.identity())) {
-                skipped.add(new ArmSkip(ref, Code.NO_PERMISSION));
-                continue;
-            }
-            if (clear) {
-                data.assignments.remove(bound);
-                continue;
-            }
-            var verdict = check(player, bound, order);
-            if (verdict.code() == Code.OK) {
-                data.assignments.put(bound, order.asPageAssignment());
-            }
-            else {
-                skipped.add(new ArmSkip(ref, verdict.code()));
-            }
+            writes.add(new WriteRequest(page.resolve(ref), ref, order));
         }
-        syncArmed(player, skipped);
-        syncMarks(player);
+        writeOrders(player, writes, false);
     }
 
     static boolean stopWorldRule(ServerPlayer player, OverwriteZoneStopPayload request) {
@@ -679,11 +785,10 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
             case LATEST_DEAD -> targets.contains(OverwriteOperationDefinition.Target.DEAD);
             case HELD_MAIN, HELD_OFF -> targets.contains(OverwriteOperationDefinition.Target.HELD_ITEM);
             case CROSSHAIR -> targets.stream().anyMatch(target -> switch (target) {
-                case MOB, PLAYER, LIVING, STAND_USER, ITEM_ENTITY -> true;
-                case PROJECTILE, OBJECT -> order.definition().handler() == Handler.INDIVIDUAL_TIME;
+                case MOB, PLAYER, LIVING, STAND_USER, STAND, BLOCK, ITEM_ENTITY, PROJECTILE, OBJECT -> true;
                 default -> false;
             });
-            default -> false;
+            case CROSSHAIR_FRONT -> targets.contains(OverwriteOperationDefinition.Target.EMPTY);
         };
     }
 
@@ -728,20 +833,33 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
                 records.forget(bound.identity());
             }
         }
-        data.assignments.remove(bound);
         syncArmed(player);
     }
 
     static void pick(ServerPlayer player, OverwriteClientPayloads.PresetPick request) {
+        var data = state(player);
+        if (request.slot() == -1) {
+            TwohOverwriteOrder.clearSelection(player);
+            data.pinnedWorld = null;
+            syncTimeFlow(player, data, null);
+            syncArmed(player);
+            return;
+        }
         var preset = TwohOverwriteOrder.preset(player, request.slot());
-        if (preset == null || (preset.worldRule() != null
-                ? check(player, new Bound(TargetKind.WORLD, null, false), preset).code() != Code.OK
+        if (preset == null) {
+            player.displayClientMessage(Component.translatable("message.rotp_twoh.quick.empty"), true);
+            return;
+        }
+        if (preset.worldRule() != null
+                ? check(player, WORLD, preset).code() != Code.OK
                 : preset.definition() == null || OverwriteAvailability.checkEnabled(
-                        preset.definition(), TwohOverwriteView.rules(), preset.magnitude()) != Code.OK)) {
+                        preset.definition(), TwohOverwriteView.rules(), preset.magnitude()) != Code.OK) {
             badRequest(player);
             return;
         }
-        TwohOverwriteOrder.store(player, preset, -1);
+        data.pinnedWorld = null;
+        TwohOverwriteOrder.select(player, preset, request.slot());
+        syncTimeFlow(player, data, null);
         syncArmed(player);
     }
 
@@ -834,7 +952,7 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
         if (code == Code.OK) {
             code = TwohLivingForms.code(ConversionService.restoreRefusal(player, record.id(), () -> true));
         }
-        return new Check(code, code == Code.OK ? TwohOverwriteView.conversionRestoreCost(record) : 0);
+        return new Check(code, 0);
     }
 
     private static boolean protectedFormResult(@Nullable ResultRef result) {
@@ -903,7 +1021,7 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
                 && !OverwriteAvailability.tracePull(definition)) {
             return new Check(Code.WRONG_TARGET, 0);
         }
-        if (definition.handler() == Handler.INFUSION && binding.kind() != TargetKind.MARK) {
+        if (definition.handler() == Handler.INFUSION && binding.kind() != TargetKind.MARK && !binding.inContact()) {
             return new Check(Code.WRONG_TARGET, 0);
         }
         var direct = directPlan(player, stand, binding, definition, order);
@@ -963,8 +1081,7 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
                 var allowed = OverwriteAvailability.checkEnabled(definition, TwohOverwriteView.rules(), order.magnitude());
                 if (allowed != Code.OK) return new Check(allowed, 0);
                 boolean restorable = DisplacedPlayers.canRestore(player, erased.id());
-                return new Check(restorable ? Code.OK : Code.NO_PERMISSION,
-                        restorable ? TwohOverwriteView.erasedPrice(erased) : 0);
+                return new Check(restorable ? Code.OK : Code.NO_PERMISSION, 0);
             }
             var death = dead(player, binding);
             if (death == null) {
@@ -1062,6 +1179,20 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
             return directItemPlan(player, stand, binding, definition, order);
         }
         var handler = definition.handler();
+        if (handler == Handler.CORPSE_INTERVENTION) {
+            var target = living(player, binding);
+            if (target == null) return new DirectPlan(Code.TARGET_LOST);
+            if (target instanceof ServerPlayer && target != player) return new DirectPlan(Code.WRONG_TARGET);
+            if (target != player && CorpseMiracles.repels(target)) return new DirectPlan(Code.PROTECTED);
+            var facts = TwohOverwriteView.facts(player, binding.kind(), target).availability();
+            var allowed = OverwriteAvailability.check(definition, facts, TwohOverwriteView.rules(),
+                    order.magnitude(), order.option(), order.shape());
+            if (allowed != Code.OK) return new DirectPlan(allowed);
+            var option = definition.resolvedOption(order.option());
+            var quote = CorpseInterventions.quote(player, target, definition.id(), option);
+            return DirectPlan.fullPayment(new Check(quote.code(), quote.cost()), target,
+                    () -> CorpseInterventions.apply(player, target, definition.id(), option, quote.cost()));
+        }
         if (handler == Handler.FORM && binding.object() != null
                 && order.result() != null && order.result().kind() == FormKind.ENTITY) {
             return blockEntityFormPlan(player, stand, binding, definition, order);
@@ -1151,13 +1282,13 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
         if (!restore && key.userId().equals(player.getUUID()) && operation != StandOverwrites.Operation.STAND_AWAKENING) {
             return new DirectPlan(Code.WRONG_TARGET);
         }
-        var target = resolveStand(player, key);
+        var target = resolveStand(player, bound);
         if (restore && target == null) return restoreErasedStand(player, bound, definition, order);
 
         var quote = checkStandWrite(player, target, definition, order, operation);
         if (quote.code() != Code.OK) return new DirectPlan(quote.code());
         return DirectPlan.fullPayment(quote, target.user(), () -> {
-            var current = resolveStand(player, key);
+            var current = resolveStand(player, bound);
             // Protection listeners can invalidate the lock between the release quote and the write.
             if (current == null || !quote.equals(checkStandWrite(player, current, definition, order, operation))) return false;
             return restore ? StandOverwrites.restore(player, order.record())
@@ -1171,6 +1302,15 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
             return StandOverwrites.target(player, key.standId());
         }
         return StandOverwriteMarks.resolve(player, key);
+    }
+
+    private static @Nullable StandOverwrites.Target resolveStand(ServerPlayer player, Bound bound) {
+        var key = java.util.Objects.requireNonNull(bound.standKey());
+        if (!bound.inContact()) return resolveStand(player, key);
+        if (!(player.serverLevel().getEntity(key.userId()) instanceof LivingEntity owner)
+                || !OverwriteMarks.canContact(player, owner)) return null;
+        var target = StandOverwrites.target(owner, key.standId());
+        return target != null && target.power().getSummonedStandEntity() != null ? target : null;
     }
 
     private static @Nullable StandOverwrites.Row erasedStandRecord(ServerPlayer player, Bound bound, @Nullable UUID id) {
@@ -1192,8 +1332,7 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
         }
         status = standOwnerStatus(player, owner, definition, order);
         if (status != Code.OK) return new DirectPlan(status);
-        long price = StandOverwrites.restorePrice(TwohOverwriteView.cost(), row, 1, TwohOverwriteView.multiplier()).souls();
-        return DirectPlan.fullPayment(new Check(Code.OK, price), owner,
+        return DirectPlan.fullPayment(new Check(Code.OK, 0), owner,
                 () -> standOwnerStatus(player, owner, definition, order) == Code.OK && StandOverwrites.restore(player, row.id()));
     }
 
@@ -1219,9 +1358,7 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
                     .findFirst().orElse(null);
             if (row == null) return new Check(Code.TARGET_LOST, 0);
             code = StandOverwrites.canRestore(player, row.id());
-            long price = code == Code.OK ? StandOverwrites.restorePrice(
-                    TwohOverwriteView.cost(), row, realm.factor(), TwohOverwriteView.multiplier()).souls() : 0;
-            return new Check(code, price, 0, realm);
+            return new Check(code, 0, 0, realm);
         }
         code = StandOverwrites.check(player, target, operation, order.magnitude());
         long price = code == Code.OK ? StandOverwrites.price(TwohOverwriteView.cost(), definition.baseCost(),
@@ -1240,7 +1377,8 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
 
     private static DirectPlan directItemPlan(ServerPlayer player, StandEntity stand, Bound bound,
             OverwriteOperationDefinition definition, TwohOverwriteOrder order) {
-        if (!definition.acceptsParameters(order.magnitude(), order.option(), order.shape())) {
+        double amount = definition.handler() == Handler.ITEM_DURABILITY ? 0 : order.magnitude();
+        if (!definition.acceptsParameters(amount, order.option(), order.shape())) {
             return new DirectPlan(Code.WRONG_TARGET);
         }
         var object = bound.object() == null ? null : objectTarget(player, stand, bound);
@@ -1323,7 +1461,7 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
         if (record == null || !record.id().equals(recordId) || !record.author().equals(player.getUUID())
                 || !OverwriteStates.active(target, record)) return new Check(Code.NO_PERMISSION, 0);
         var realm = RealmPricing.quote(player, target, definition.realmPrice(), permanent);
-        return new Check(Code.OK, TwohOverwriteView.restorePrice(record.soulsPaid(), realm.factor()), 0, realm);
+        return new Check(Code.OK, 0, 0, realm);
     }
 
     private static void recordObjectTimeChange(ServerPlayer player, Entity target) {
@@ -1376,8 +1514,7 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
         if (row == null) {
             return new DirectPlan(Code.NO_PERMISSION);
         }
-        long price = BlockOverwrites.restorePrice(row, TwohOverwriteView.blockMultiplier());
-        return DirectPlan.fullPayment(new Check(Code.OK, price), null,
+        return DirectPlan.fullPayment(new Check(Code.OK, 0), null,
                 () -> BlockOverwrites.restore(player, target.pos(), row.id()));
     }
 
@@ -1523,100 +1660,100 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
                 order.permanent(), order.record(), order.result());
     }
 
-    @Override
-    public boolean startCharge(ServerPlayer player) {
-        UserState data = state(player);
-        if (standFor(player) == null || data.charge != null) {
-            return false;
-        }
-        if (data.race.armed()) return data.race.start(player);
-        var entries = new ArrayList<Entry>();
-        var skipped = new ArrayList<ChargeSkip>();
-        boolean batch = !data.assignments.isEmpty();
-        if (batch) {
-            Vec3 look = player.getLookAngle();
-            boolean lost = false;
-            var assignments = data.assignments.entrySet().iterator();
-            while (assignments.hasNext()) {
-                var selected = assignments.next();
-                var order = selected.getValue().lockThrowDirection(look);
-                if (queue(player, data, selected.getKey(), order, entries, skipped) == Code.TARGET_LOST
-                        && (selected.getKey().object() != null || selected.getKey().standKey() != null
-                                || selected.getKey().worldEffect() != null)) {
-                    assignments.remove();
-                    lost = true;
-                }
-            }
-            if (lost) {
-                syncArmed(player);
-            }
-        }
-        else {
-            var order = TwohOverwriteOrder.armed(player);
-            if (order != null && TwohRealm.isInOwnRealm(player)) {
-                order = order.withPermanent(TwohOvertimePreferences.get(player).realmPermanent());
-            }
-            Bound binding = order == null ? null : quickTarget(player, order);
-            if (binding != null) {
-                queue(player, data, binding, order, entries, skipped);
-            }
-            else {
-                String key = order != null && order.mode() == TargetMode.LATEST_DEAD ? "no_dead_record" : "no_touched_target";
-                player.displayClientMessage(Component.translatable("message.rotp_twoh.overwrite." + key), true);
-            }
-        }
-        if (entries.isEmpty()) {
-            if (!batch && skipped.stream().anyMatch(skip -> skip.code() == Code.OUT_OF_REACH)) {
-                player.displayClientMessage(Component.translatable("message.rotp_twoh.overwrite.no_target_in_reach"), true);
-            }
-            if (!skipped.isEmpty()) {
-                TwohPayloads.send(player, new OverwriteChargeV2Payload(ChargePhase.START, batch, List.of(),
-                        0, 0, 0, false, skipped, List.of()));
-            }
-            return false;
-        }
-        long total = sum(entries);
-        var otherEntries = entries.stream().filter(entry -> entry.bound().worldEffect() == null).toList();
-        int normalTicks = otherEntries.isEmpty() ? 0 : normalChargeTicks(player, otherEntries);
-        int required = otherEntries.size() == entries.size() ? normalTicks
-                : WorldEffectOverwrites.chargeTicks(!otherEntries.isEmpty(), normalTicks);
-        boolean onlyWorldRule = entries.size() == 1 && entries.getFirst().order().worldRule() != null;
-        Charge charge = new Charge(List.copyOf(entries), total, required, player.level().getGameTime(), batch, false);
-        data.charge = charge;
-        data.readyCue = false;
-        data.lastChargeUpdate = 0;
-        syncCharge(player, charge, ChargePhase.START, skipped, List.of());
-        broadcast(player, charge, FxKind.CHARGE_START);
-        if (hasWorldRitual(charge)) {
-            TwohVoice.startWorldRitual(player);
-        } else if (!onlyWorldRule) {
-            TwohVoice.overwriteChargeStarted(player, charge.entries().stream()
-                    .anyMatch(entry -> entry.order().definition() != null
-                            && entry.order().definition().handler() == Handler.ERASE), charge.required());
-        }
-        return true;
+    private record WriteRequest(@Nullable Bound bound, TargetRef ref, TwohOverwriteOrder order) {}
+
+    static ChargeResult write(ServerPlayer player, Bound bound, TargetRef ref, TwohOverwriteOrder order) {
+        return writeOrders(player, List.of(new WriteRequest(bound, ref, order)), false).getFirst();
     }
 
-    private static int normalChargeTicks(ServerPlayer player, List<Entry> entries) {
-        long total = sum(entries);
-        var cost = new OverwriteCost(OverwriteDefinitions.current().tuning());
-        int baseTicks = cost.requiredTicks(total);
-        var timeFlow = entries.stream().map(Entry::timeFlowQuote).filter(java.util.Objects::nonNull)
-                .findFirst().orElse(null);
-        if (timeFlow != null) {
-            baseTicks = entries.size() == 1 ? timeFlow.ritualTicks()
-                    : Math.max(cost.requiredTicks(total - timeFlow.souls()), timeFlow.ritualTicks());
+    private static List<ChargeResult> writeOrders(ServerPlayer player, List<WriteRequest> writes, boolean quick) {
+        var data = state(player);
+        var results = new ArrayList<ChargeResult>();
+        var quotes = new ArrayList<ChargeEntry>();
+        var refusals = new ArrayList<ArmSkip>();
+        for (var write : writes) {
+            var entries = new ArrayList<Entry>();
+            var skipped = new ArrayList<ChargeSkip>();
+            if (write.bound() == null) {
+                skipped.add(new ChargeSkip(new TargetDescriptor(write.ref(), -1, Component.empty(), null), Code.TARGET_LOST, null));
+            } else {
+                collect(player, data, write.bound(), write.ref(), write.order(), entries, skipped);
+            }
+            for (var skip : skipped) {
+                results.add(new ChargeResult(skip.target(), refusedWrite(skip.code()), skip.number()));
+                refusals.add(new ArmSkip(skip.target().target(), skip.code()));
+            }
+            for (var entry : entries) {
+                quotes.add(new ChargeEntry(entry.order().wire(-1).operationIndex(), entry.cost(), entry.descriptor()));
+                results.add(commitWrite(player, entry, quick));
+            }
         }
-        int ritual = entries.stream().mapToInt(Entry::ritualTicks).max().orElse(0);
-        return entries.size() == 1 && entries.getFirst().order().worldRule() != null
-                ? ritual : Math.max(ritual, scaledChargeTicks(player, baseTicks));
+        if (!refusals.isEmpty() && !quick) {
+            syncArmed(player, refusals.stream().limit(MAX_BATCH_MARKS).toList());
+        }
+        long total = quotes.stream().mapToLong(ChargeEntry::cost).reduce(0L, (a, b) -> a + Math.min(Long.MAX_VALUE - a, b));
+        boolean batch = writes.size() > 1 || results.size() > 1;
+        TwohPayloads.send(player, new OverwriteChargeV2Payload(ChargePhase.END, batch, quotes, total,
+                0, 0, results.stream().noneMatch(result -> result.code() == ResultCode.NO_SOULS), List.of(), results));
+        if (data.session != null && data.session.alive(player)) {
+            TwohPayloads.send(player, data.session.update(player, data));
+        }
+        return results;
+    }
+
+    private static ChargeResult commitWrite(ServerPlayer player, Entry entry, boolean quick) {
+        var operations = new ArrayList<OverwriteFxPayload.OperationFx>();
+        var viewers = new LinkedHashSet<ServerPlayer>();
+        addTargetFxPlayers(player.serverLevel(), entry.descriptor(), viewers);
+        var clamp = new ClampNote();
+        ResultCode result = apply(player, entry, 0, operations, clamp);
+        Double detail = null;
+        if (result == ResultCode.SUCCESS) {
+            addTargetFxPlayers(player.serverLevel(), entry.descriptor(), viewers);
+            broadcast(player, List.of(entry), FxKind.SUCCESS, operations, viewers, 0, 0);
+            if (quick) {
+                var target = entry.descriptor().name();
+                var definition = entry.order().definition();
+                player.displayClientMessage(entry.bound().kind() == TargetKind.WORLD || target.getString().isEmpty()
+                        ? Component.translatable("message.rotp_twoh.quick.applied", entry.cost())
+                        : Component.translatable("message.rotp_twoh.quick.written",
+                                definition == null ? target : Component.translatable(definition.nameKey()), target, entry.cost()), true);
+            }
+            if (clamp.clampedTo != null) {
+                result = ResultCode.CLAMPED;
+                detail = clamp.clampedTo;
+            }
+        } else if (result == ResultCode.NO_SOULS) {
+            TwohVoice.noSouls(player);
+            detail = (double) entry.cost();
+            if (quick) {
+                player.displayClientMessage(Component.translatable("message.rotp_twoh.quick.no_souls", entry.cost()), true);
+            }
+        } else if (result == ResultCode.OUT_OF_REACH && entry.bound().object() != null) {
+            detail = objectTarget(player, standFor(player), entry.bound()).distance();
+        }
+        return new ChargeResult(entry.descriptor(), result, detail);
+    }
+
+    private static boolean written(ChargeResult result) {
+        return result.code() == ResultCode.SUCCESS || result.code() == ResultCode.CLAMPED;
+    }
+
+    private static ResultCode refusedWrite(Code code) {
+        return switch (code) {
+            case TARGET_LOST -> ResultCode.TARGET_LOST;
+            case OUT_OF_REACH -> ResultCode.OUT_OF_REACH;
+            case OFFLINE -> ResultCode.OFFLINE;
+            case ALREADY_EXISTS -> ResultCode.ALREADY_EXISTS;
+            case IMMUNE, PROTECTED, PVP_OFF -> ResultCode.REFUSED_PROTECTED;
+            default -> itemFormResult(code);
+        };
     }
 
     @Override
     public boolean startOverHeaven(ServerPlayer player) {
         var stand = standFor(player);
         var data = state(player);
-        if (data.race.charging()) return false;
         if (stand == null || data.charge != null) {
             return false;
         }
@@ -1651,10 +1788,8 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
         }
         var cost = new OverwriteCost(OverwriteDefinitions.current().tuning());
         int required = scaledChargeTicks(player, cost.overHeavenRequiredTicks());
-        Charge charge = new Charge(List.copyOf(entries), sum(entries), required,
-                player.level().getGameTime(), true, true);
+        Charge charge = new Charge(List.copyOf(entries), sum(entries), required, player.level().getGameTime(), null);
         data.charge = charge;
-        data.readyCue = true;
         data.lastChargeUpdate = 0;
         syncCharge(player, charge, ChargePhase.START, List.of(), List.of());
         broadcast(player, charge, FxKind.CHARGE_START);
@@ -1662,34 +1797,36 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
         return true;
     }
 
-    private static Code queue(ServerPlayer player, UserState state, Bound binding, TwohOverwriteOrder order,
+    private static void collect(ServerPlayer player, UserState state, Bound binding, TargetRef ref, TwohOverwriteOrder order,
             List<Entry> entries, List<ChargeSkip> skipped) {
         order = captureItemTarget(player, binding, order);
         var definition = order.definition();
         if (binding.kind() == TargetKind.WORLD && definition != null
                 && (definition.handler() == Handler.WILL_ENRAGE || definition.handler() == Handler.WILL_STOP)) {
-            int before = entries.size();
             for (var target : LivingOverwriteHandlers.areaTargets(player, definition)) {
-                if (entries.size() >= rotp.addons.twoh.net.OverwriteWire.MAX_MARKS) break;
-                queue(player, state, new Bound(TargetKind.CROSSHAIR, target.getUUID(), false, true), order, entries, skipped);
+                if (entries.size() + skipped.size() >= MAX_MARKS) break;
+                collect(player, state, new Bound(TargetKind.CROSSHAIR, target.getUUID(), false, true),
+                        new TargetRef(TargetKind.CROSSHAIR, -1), order, entries, skipped);
             }
-            return entries.size() > before ? Code.OK : Code.NO_PERMISSION;
+            if (entries.isEmpty() && skipped.isEmpty()) {
+                skipped.add(new ChargeSkip(TwohOverwriteView.descriptor(player, state, binding), Code.NO_PERMISSION, null));
+            }
+            return;
         }
         var timeFlow = definition != null && definition.handler() == Handler.TIME_FLOW
                 && binding.kind() == TargetKind.WORLD && binding.worldRestore() == null && order.timeFlow() != null
                 ? TwohTimeFlow.quote(player, order.timeFlow()) : null;
-        Check check = timeFlow == null ? check(player, binding, order) : new Check(timeFlow.code(), timeFlow.souls());
-        var descriptor = order.worldRule() == null ? TwohOverwriteView.descriptor(player, state, binding)
-                : new TargetDescriptor(new TargetRef(TargetKind.WORLD, -1), -1,
-                        Component.literal(order.worldRule().id().toString()), player.blockPosition());
+        Check check = check(player, binding, order);
+        var world = order.worldRule() == null ? null
+                : rotp.addons.twoh.worldrules.WorldRuleViews.definition(order.worldRule().id());
+        var descriptor = world == null ? TwohOverwriteView.descriptor(player, state, binding)
+                : new TargetDescriptor(ref, -1, Component.translatable(world.nameKey()), player.blockPosition());
+        descriptor = new TargetDescriptor(ref, descriptor.entityId(), descriptor.name(), descriptor.position());
         Code code = check.code();
         Double distance = null;
         if (binding.object() != null) {
             var target = objectTarget(player, standFor(player), binding);
-            if (!binding.object().initialHitInReach(objectReach())) {
-                code = Code.OUT_OF_REACH;
-                distance = binding.object().selection().distance();
-            } else if (code == Code.OUT_OF_REACH) {
+            if (code == Code.OUT_OF_REACH) {
                 distance = target.distance();
             } else if (code == Code.OK && definition != null && definition.handler() == Handler.FORM
                     && order.result() != null && order.result().kind() == FormKind.BLOCK) {
@@ -1710,12 +1847,14 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
             }
         }
         if (code != Code.OK) {
+            if (code == Code.PROTECTED && definition != null && definition.handler() == Handler.CORPSE_INTERVENTION) {
+                player.displayClientMessage(Component.translatable("message.rotp_twoh.corpse.repels"), true);
+            }
             skipped.add(new ChargeSkip(descriptor, code, distance));
         } else {
             entries.add(new Entry(binding, descriptor.target(), order, descriptor, check.cost(), check.ritualTicks(),
                     timeFlow, check.realmQuote()));
         }
-        return code;
     }
 
     static int scaledChargeTicks(ServerPlayer player, int base) {
@@ -1732,59 +1871,26 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
     }
 
     private static @Nullable Bound quickTarget(ServerPlayer player, TwohOverwriteOrder order) {
-        var stand = standFor(player);
-        if (stand == null) {
-            return null;
-        }
         return switch (order.mode()) {
             case SELF -> new Bound(TargetKind.SELF, null, false);
             case HELD_MAIN -> new Bound(TargetKind.HELD_MAIN, null, false);
             case HELD_OFF -> new Bound(TargetKind.HELD_OFF, null, false);
-            case WORLD -> new Bound(TargetKind.WORLD, null, false);
+            case WORLD -> WORLD;
             case LATEST_DEAD -> ReviveRecords.get(player.server).deadFor(player.getUUID()).stream()
                     .filter(death -> ReviveService.check(player, death) == ReviveService.Check.OK)
                     .findFirst().map(death -> new Bound(TargetKind.DEAD, death.id(), false)).orElse(null);
-            case CROSSHAIR -> {
-                var definition = order.definition();
-                if (definition != null && definition.handler() == Handler.PROJECTILE) {
-                    if (TwohProjectileOverwrites.areaReverse(player, definition)) {
-                        yield new Bound(TargetKind.CROSSHAIR, null, false);
-                    }
-                    var projectile = TwohProjectileOverwrites.aimTarget(player, stand, definition);
-                    yield projectile == null ? null : new Bound(TargetKind.CROSSHAIR, projectile.getUUID(), false);
-                }
-                if (definition != null && (definition.handler() == Handler.ERASE || definition.handler() == Handler.FORM
-                        || definition.handler() == Handler.BLOCK_PROPERTY || definition.handler() == Handler.POSITION
-                        || definition.handler() == Handler.INDIVIDUAL_TIME || TwohItemOverwrite.kind(definition) != null)) {
-                    var object = OverwriteTargetLock.capture(player.serverLevel(), player, stand);
-                    if (object != null) {
-                        yield Bound.object(TargetKind.CROSSHAIR, object);
-                    }
-                }
-                var target = aimedLiving(player, stand, true);
-                if (target == null) {
-                    yield null;
-                }
-                if (OverwriteMarks.hasMark(player, target)) {
-                    yield new Bound(TargetKind.MARK, target.getUUID(), false);
-                }
-                yield inReach(player, stand, target) ? new Bound(TargetKind.CROSSHAIR, target.getUUID(), true) : null;
-            }
             default -> null;
         };
     }
 
     @Override
     public boolean tickCharge(ServerPlayer player) {
-        var race = state(player).race;
-        if (race.charging()) return race.tick(player);
         var charge = state(player).charge;
         if (charge == null) {
             return false;
         }
         if (standFor(player) == null || charge.entries().stream()
-                .noneMatch(entry -> entry.bound().object() != null
-                        || check(player, entry.bound(), entry.order()).code() == Code.OK)) {
+                .noneMatch(entry -> check(player, entry.bound(), entry.order()).code() == Code.OK)) {
             cancel(player, ResultCode.TARGET_LOST);
             return false;
         }
@@ -1794,11 +1900,6 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
     private static void updateCharge(ServerPlayer player, UserState data, Charge charge) {
         int elapsed = held(player, charge);
         boolean full = elapsed >= charge.required();
-        if (!data.readyCue && charge.required() >= 40 && full
-                && TwohSoulEnergy.get(player) >= charge.total()) {
-            data.readyCue = true;
-            TwohVoice.overwriteReady(player);
-        }
         boolean reachedRequiredTicks = full && data.lastChargeUpdate < charge.required();
         if (elapsed - data.lastChargeUpdate >= SYNC_TICKS || reachedRequiredTicks) {
             data.lastChargeUpdate = elapsed;
@@ -1808,87 +1909,38 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
 
     @Override
     public boolean releaseCharge(ServerPlayer player, boolean fire) {
-        UserState state = state(player);
-        if (state.race.charging()) {
-            return state.race.release(player, fire);
-        }
-        Charge charge = state.charge;
-        if (charge == null) {
-            return false;
-        }
+        var data = state(player);
+        var charge = data.charge;
+        if (charge == null) return false;
         if (!fire || held(player, charge) < charge.required()) {
             cancel(player, ResultCode.CANCELLED);
             return false;
         }
-        state.charge = null;
-        List<ChargeResult> results = new ArrayList<>(charge.entries().size());
-        boolean insufficient = false;
-        boolean success = false;
-        boolean worldSucceeded = false;
+        data.charge = null;
+        if (charge.world() != null) {
+            return releaseWorld(player, data, charge);
+        }
+        var results = new ArrayList<ChargeResult>();
         var operations = new ArrayList<OverwriteFxPayload.OperationFx>();
         var viewers = new LinkedHashSet<ServerPlayer>();
+        boolean insufficient = false;
         for (int i = 0; i < charge.entries().size(); i++) {
             var entry = charge.entries().get(i);
-            var targetViewers = new LinkedHashSet<ServerPlayer>();
-            if (!insufficient) {
-                // An erase can remove the entity from the chunk tracker during apply.
-                addTargetFxPlayers(player.serverLevel(), entry.descriptor(), targetViewers);
-            }
+            addTargetFxPlayers(player.serverLevel(), entry.descriptor(), viewers);
             var clamp = new ClampNote();
-            ResultCode code = insufficient ? ResultCode.NO_SOULS
-                    : apply(player, entry, held(player, charge), i, operations, clamp);
-            if (code == ResultCode.SUCCESS) {
-                worldSucceeded |= entry.order().worldRule() != null || entry.bound().worldRestore() != null;
-                viewers.addAll(targetViewers);
-                addTargetFxPlayers(player.serverLevel(), entry.descriptor(), viewers);
-                if (entry.timeFlowQuote() != null) {
-                    state.assignments.remove(entry.bound(), entry.order());
-                    syncTimeFlow(player, state, null);
-                } else {
-                    state.assignments.remove(entry.bound().areaOrigin()
-                            ? new Bound(TargetKind.WORLD, null, false) : entry.bound());
-                }
-
-                success = true;
-            }
-            insufficient |= code == ResultCode.NO_SOULS;
-            if (code == ResultCode.TARGET_LOST && (entry.bound().object() != null || entry.bound().standKey() != null
-                    || entry.bound().worldEffect() != null)) {
-                state.assignments.remove(entry.bound());
-            }
-            Double distance = code == ResultCode.OUT_OF_REACH && entry.bound().object() != null
-                    ? objectTarget(player, standFor(player), entry.bound()).distance() : null;
-            if (code == ResultCode.SUCCESS && clamp.clampedTo != null) {
-                results.add(new ChargeResult(entry.descriptor(), ResultCode.CLAMPED, clamp.clampedTo));
-            } else {
-                results.add(new ChargeResult(entry.descriptor(), code, distance));
-            }
+            var result = insufficient ? ResultCode.NO_SOULS : apply(player, entry, i, operations, clamp);
+            insufficient |= result == ResultCode.NO_SOULS;
+            Double detail = result == ResultCode.NO_SOULS ? Double.valueOf(entry.cost()) : clamp.clampedTo;
+            results.add(new ChargeResult(entry.descriptor(), result == ResultCode.SUCCESS && detail != null
+                    ? ResultCode.CLAMPED : result, detail));
         }
-        if (hasWorldRitual(charge) && !worldSucceeded) {
-            TwohVoice.stopWorldRitual(player);
+        if (!operations.isEmpty()) {
+            broadcast(player, charge.entries(), FxKind.SUCCESS, operations, viewers, 0, 0);
+            TwohVoice.overHeaven(player, true);
         }
-        if (success) {
-            cooldown(player, 60);
-            broadcast(player, charge, FxKind.SUCCESS, operations, viewers);
-            if (charge.ultimate()) {
-                TwohVoice.overHeaven(player, true);
-            }
-        }
-        if (insufficient) {
-            if (!success) {
-                cooldown(player, 20);
-            }
-            TwohVoice.noSouls(player);
-        }
+        if (insufficient) TwohVoice.noSouls(player);
         syncCharge(player, charge, ChargePhase.END, List.of(), results);
-        boolean standRowsChanged = charge.entries().stream().anyMatch(entry -> entry.bound().standKey() != null);
-        boolean effectRowsChanged = charge.entries().stream().anyMatch(entry -> entry.bound().worldEffect() != null);
-        if ((worldSucceeded || standRowsChanged || effectRowsChanged) && state.session != null && state.session.alive(player)) {
-            TwohPayloads.send(player, state.session.update(player, state));
-        }
-        syncArmed(player);
-        syncMarks(player);
-        return success;
+        return !operations.isEmpty();
     }
 
     /** The value the Saint's Corpse held a write to (ADDENDUM-53), when apply wrote less than was asked. */
@@ -1901,7 +1953,35 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
         return Double.isFinite(asked) && Double.isFinite(written) && Math.abs(asked - written) > 1e-9;
     }
 
-    private static ResultCode apply(ServerPlayer player, Entry entry, int heldTicks, int targetIndex,
+    private static ResultCode apply(ServerPlayer player, Entry entry, int targetIndex,
+            List<OverwriteFxPayload.OperationFx> operations, ClampNote clamp) {
+        var level = player.serverLevel();
+        var target = entry.descriptor().entityId() < 0 ? null : level.getEntity(entry.descriptor().entityId());
+        var block = entry.descriptor().position();
+        Vec3 point = target != null ? target.position() : block != null ? Vec3.atCenterOf(block) : player.position();
+        var cue = writeSound(player, entry.order(), entry.bound());
+        var result = applyWrite(player, entry, targetIndex, operations, clamp);
+        if (result == ResultCode.SUCCESS) TwohVoice.overwriteSound(level, point, cue);
+        return result;
+    }
+
+    private static TwohVoice.WriteSound writeSound(ServerPlayer player, TwohOverwriteOrder order, Bound bound) {
+        var definition = order.definition();
+        if (definition == null || definition.handler() == Handler.TIME_FLOW || definition.handler() == Handler.REVIVE) {
+            return TwohVoice.WriteSound.SUPPORT;
+        }
+        if (definition.voice() == OverwriteOperationDefinition.Voice.NEGATE
+                || definition.handler() == Handler.NEGATE_ATTACKS
+                || (definition.handler() == Handler.PROJECTILE && order.option().equals("stasis"))) {
+            return TwohVoice.WriteSound.NEGATE;
+        }
+        var selected = living(player, bound);
+        boolean supports = selected == null ? definition.isBeneficial(order.magnitude(), order.option())
+                : LivingOverwriteHandlers.beneficial(selected, definition, order.option(), order.magnitude());
+        return supports ? TwohVoice.WriteSound.SUPPORT : TwohVoice.WriteSound.OFFENSE;
+    }
+
+    private static ResultCode applyWrite(ServerPlayer player, Entry entry, int targetIndex,
                                     List<OverwriteFxPayload.OperationFx> operations, ClampNote clamp) {
         TwohOverwriteOrder order = entry.order();
         Bound bound = entry.bound();
@@ -1921,7 +2001,6 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
             };
         }
         if (bound.worldEffect() != null) {
-            if (heldTicks < WorldEffectOverwrites.CHARGE_TICKS) return ResultCode.CANCELLED;
             var result = WorldEffectOverwrites.apply(player, bound.worldEffect(),
                     worldEffectAction(order.definition().handler()), order.magnitude(), order.id(), entry.cost());
             if (result == ResultCode.SUCCESS) {
@@ -1932,7 +2011,7 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
             return result;
         }
         if (order.worldRule() != null) {
-            return castWorldRule(player, order.worldRule(), heldTicks, targetIndex, operations, clamp);
+            return castWorldRule(player, order.worldRule(), targetIndex, operations, clamp);
         }
         if (bound.worldRestore() != null) {
             var selected = bound.worldRestore();
@@ -2035,7 +2114,6 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
             return outcome == null ? ResultCode.REFUSED : outcome.code();
         }
         if (form != null && form.createdItem() != null) {
-            ItemCreation.recordCreation(player, form.createdItem(), 1);
             TwohPayloads.send(player, ItemCreation.picker(player));
         }
         int journalLimit = TwohConfig.value(TwohConfig.REWIND_JOURNAL_MAX_ENTRIES);
@@ -2069,9 +2147,6 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
                 TwohRewindJournal.recordEntity(restored.serverLevel(), restored.getUUID(), journalLimit);
             }
         }
-        if (bound.inContact() && target != null && target.isAlive()) {
-            OverwriteMarks.contact(player, target);
-        }
         NeoForge.EVENT_BUS.post(new RealityOverwriteEvent.Post(player, definition.id(), target, check.cost()));
         operations.add(new OverwriteFxPayload.OperationFx(targetIndex, definition.id(), direction, returning));
         TwohVoice.overwrite(player, definition.voice(), target);
@@ -2087,11 +2162,10 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
         return ResultCode.SUCCESS;
     }
 
-    private static ResultCode castWorldRule(ServerPlayer player, TwohWorldRuleOrder order, int heldTicks,
+    private static ResultCode castWorldRule(ServerPlayer player, TwohWorldRuleOrder order,
             int targetIndex, List<OverwriteFxPayload.OperationFx> operations, ClampNote clamp) {
         var quote = order.quote(player);
         if (quote.status() != Code.OK) return ResultCode.REFUSED_PROTECTED;
-        if (heldTicks < quote.ritualTicks()) return ResultCode.CANCELLED;
         var cast = order.cast(player);
         if (!cast.success()) return worldResult(cast);
         operations.add(new OverwriteFxPayload.OperationFx(targetIndex, order.id(),
@@ -2177,6 +2251,9 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
         if (sourceKind != FormTarget.BLOCK && !(sourceKind == FormTarget.FLUID && !livingResult)) {
             return new DirectPlan(Code.FORM_FORBIDDEN);
         }
+        Code creatureStatus = livingResult ? TwohLivingForms.creatureStatus(player, definition, type)
+                : TwohItemForms.ownMaterialsOnly(player) ? Code.NOT_OWNED : Code.OK;
+        if (creatureStatus != Code.OK) return new DirectPlan(creatureStatus);
 
         var sourceStatus = ObjectErasure.quote(player, source).code();
         if (sourceStatus != Code.OK) return new DirectPlan(sourceStatus);
@@ -2188,6 +2265,8 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
             var entity = plan.commit(player, () -> {
                 if (player.serverLevel() != level || standFor(player) != stand
                         || TwohCorpseLimits.check(player, definition, params).status() == TwohCorpseLimits.Status.DENY
+                        || (livingResult ? TwohLivingForms.creatureStatus(player, definition, type) != Code.OK
+                                : TwohItemForms.ownMaterialsOnly(player))
                         || livingResult && TwohCreatedCreatures.atLimit(player)
                         || blockEntityFormPrice(player, result, type, livingResult) != cost) {
                     return new OverwriteTargetLock.Resolution(Code.TARGET_LOST, 0, null, null, null);
@@ -2240,6 +2319,7 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
             if (front || droppedItem) return new BlockForm(new Check(Code.WRONG_TARGET, 0), null);
             var grade = TwohCorpseLimits.limitsFor(player, order.definition());
             int side = Math.clamp((int) grade.number("max_side", 7), 1, 7);
+            if (side == 1) return new BlockForm(new Check(Code.CORPSE_SPINE_AND_THREE_REQUIRED, 0), null);
             var group = TwohBlockFormArea.prepare(player, source, output, order.shape(), (side - 1) / 2, face);
             var area = group.plan();
             long price = area == null ? 0 : area.price(player, area.cells().size());
@@ -2286,9 +2366,6 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
             TwohSoulEnergy.add(player, cost);
             return itemFormResult(result);
         }
-        if (plan.item() != null) {
-            ItemCreation.recordCreation(player, plan.item(), 1);
-        }
         TwohRewindJournal.recordBlock(player.serverLevel(), plan.position(),
                 TwohConfig.value(TwohConfig.REWIND_JOURNAL_MAX_ENTRIES));
         NeoForge.EVENT_BUS.post(new RealityOverwriteEvent.Post(player, order.id(), null, cost));
@@ -2320,8 +2397,6 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
         long actual = Math.min(cost, plan.price(player, changed));
         if (actual < cost) TwohSoulEnergy.add(player, cost - actual);
         if (changed == 0) return ResultCode.REFUSED_PROTECTED;
-        var item = plan.item();
-        if (item != null) ItemCreation.recordCreation(player, item, changed);
         NeoForge.EVENT_BUS.post(new RealityOverwriteEvent.Post(player, order.id(), null, actual));
         operations.add(new OverwriteFxPayload.OperationFx(targetIndex, order.id(),
                 OverwriteFxPayload.AttributeDelta.NONE, List.of()));
@@ -2410,7 +2485,6 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
             TwohSoulEnergy.add(player, cost);
             return itemFormResult(outcome.itemRefusal() == null ? outcome.code() : itemFormRefusal(outcome.itemRefusal()));
         }
-        ItemCreation.recordCreation(player, plan.item(), plan.count());
         int limit = TwohConfig.value(TwohConfig.REWIND_JOURNAL_MAX_ENTRIES);
         if (source.position() != null && !plan.createsItem()) {
             TwohRewindJournal.recordBlock(player.serverLevel(), source.position(), limit);
@@ -2446,50 +2520,15 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
                 : change < 0 ? OverwriteFxPayload.AttributeDelta.DECREASE : OverwriteFxPayload.AttributeDelta.NONE;
     }
 
-    static boolean charging(ServerPlayer player) {
-        var data = USERS.get(player);
-        if (data != null && data.race.charging()) return true;
-        return data != null && data.charge != null;
-    }
-
     private static void cancel(ServerPlayer player, ResultCode code) {
         var data = USERS.get(player);
-        if (data != null && data.race.charging()) data.race.cancel(player, code);
-        if (data == null || data.charge == null) {
-            return;
-        }
+        if (data == null || data.charge == null) return;
         var charge = data.charge;
         data.charge = null;
-        if (hasWorldRitual(charge)) TwohVoice.stopWorldRitual(player);
+        if (charge.world() != null && charge.world().worldRule() != null) TwohVoice.stopWorldRitual(player);
         var rows = charge.entries().stream().map(entry -> new ChargeResult(entry.descriptor(), code, null)).toList();
         syncCharge(player, charge, ChargePhase.END, List.of(), rows);
-        broadcast(player, charge, code == ResultCode.INTERRUPTED ? FxKind.INTERRUPTED : FxKind.CHARGE_END);
-    }
-
-    private static boolean hasWorldRitual(Charge charge) {
-        return charge.entries().stream().anyMatch(entry ->
-                entry.order().worldRule() != null && entry.order().worldRule().global());
-    }
-
-    private static void interruptOnDamage(LivingDamageEvent.Post event) {
-        if (event.getEntity() instanceof ServerPlayer player && event.getNewDamage() > 4 && charging(player)) {
-            cancel(player, ResultCode.INTERRUPTED);
-            cooldown(player, 100);
-            player.addEffect(new net.minecraft.world.effect.MobEffectInstance(
-                    rotp.core.init.ModStatusEffects.STUN, 20), null);
-            TwohVoice.overwriteInterrupted(player);
-        }
-    }
-
-    static void raceCooldown(ServerPlayer player, int ticks) {
-        cooldown(player, ticks);
-    }
-
-    private static void cooldown(ServerPlayer player, int ticks) {
-        var power = StandPower.get(player);
-        if (power != null) {
-            power.setAbilityCooldown(CHARGE_ABILITY, TwohCorpsePower.of(player).cooldownTicks(ticks));
-        }
+        broadcast(player, charge, FxKind.CHARGE_END);
     }
 
     private static int held(ServerPlayer player, Charge charge) {
@@ -2500,7 +2539,7 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
             List<ChargeResult> results) {
         var entries = charge.entries().stream().map(entry -> new ChargeEntry(entry.order().wire(-1).operationIndex(),
                 entry.cost(), entry.descriptor())).toList();
-        TwohPayloads.send(player, new OverwriteChargeV2Payload(phase, charge.batch(), entries, charge.total(),
+        TwohPayloads.send(player, new OverwriteChargeV2Payload(phase, charge.world() == null, entries, charge.total(),
                 charge.required(), held(player, charge), TwohSoulEnergy.get(player) >= charge.total(), skipped, results));
     }
 
@@ -2509,7 +2548,9 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
         for (Entry entry : charge.entries()) {
             addTargetFxPlayers(player.serverLevel(), entry.descriptor(), viewers);
         }
-        broadcast(player, charge, kind, List.of(), viewers);
+        broadcast(player, charge.entries(), kind, List.of(), viewers,
+                kind == FxKind.CHARGE_START ? charge.required() : 0,
+                kind == FxKind.CHARGE_START ? charge.startedAt() : 0);
     }
 
     private static void addTargetFxPlayers(ServerLevel level, TargetDescriptor descriptor, Set<ServerPlayer> viewers) {
@@ -2523,29 +2564,22 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
         }
     }
 
-    private static void broadcast(ServerPlayer player, Charge charge, FxKind kind,
-                                  List<OverwriteFxPayload.OperationFx> operations, Set<ServerPlayer> viewers) {
-        var targets = charge.entries().stream().map(Entry::descriptor).toList();
-        var definition = charge.entries().getFirst().order().definition();
+    private static void broadcast(ServerPlayer player, List<Entry> entries, FxKind kind,
+            List<OverwriteFxPayload.OperationFx> operations, Set<ServerPlayer> viewers, int ticks, long startedAt) {
+        var targets = entries.stream().map(Entry::descriptor).toList();
+        var definition = entries.getFirst().order().definition();
         var level = player.serverLevel();
         TwohPayloads.addTrackingPlayers(level, player, viewers);
         TwohPayloads.addNearbyFxPlayers(level, player.position(), viewers);
         var payload = new OverwriteFxPayload(kind, definition == null ? "life" : definition.group(),
                 player.getId(), targets, 1.0, null, false, Vec3.ZERO, operations,
-                kind == FxKind.CHARGE_START ? charge.required() : 0,
-                kind == FxKind.CHARGE_START ? charge.startedAt() : 0);
+                ticks, startedAt);
         viewers.forEach(viewer -> TwohPayloads.send(viewer, payload));
     }
 
     static void syncStandRows(ServerPlayer player) {
         var state = USERS.get(player);
         if (state == null) return;
-        boolean removed = state.assignments.entrySet().removeIf(entry -> {
-            var bound = entry.getKey();
-            return bound.standKey() != null && resolveStand(player, bound.standKey()) == null
-                    && erasedStandRecord(player, bound, entry.getValue().record()) == null;
-        });
-        if (removed) syncArmed(player);
         if (state.session != null && state.session.alive(player)) {
             TwohPayloads.send(player, state.session.update(player, state));
         }
@@ -2557,17 +2591,16 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
 
     private static void syncArmed(ServerPlayer player, List<ArmSkip> skipped) {
         var data = state(player);
-        var armed = TwohOverwriteOrder.armed(player);
-        var assignments = new ArrayList<Assignment>();
-        long sum = 0;
-        for (var entry : data.assignments.entrySet()) {
-            Check check = check(player, entry.getKey(), entry.getValue());
-            var world = entry.getValue().worldRule();
-            assignments.add(new Assignment(TwohOverwriteView.descriptor(player, data, entry.getKey()),
-                    entry.getValue().wire(-1), check.cost(), world == null ? null : world.wire()));
-            sum += Math.min(Long.MAX_VALUE - sum, check.cost());
-        }
-        TwohPayloads.send(player, new OverwriteArmedPayload(armed == null ? null : armed.wire(-1), -1, assignments, sum, skipped));
+        var armed = selectedOrder(player);
+        var world = armed == null ? null : armed.worldRule();
+        var selected = data.pinnedWorld;
+        var quote = armed == null || armed.mode() != TargetMode.WORLD ? null : check(player, WORLD, armed);
+        var preview = selected == null ? List.<Assignment>of() : List.of(new Assignment(
+                TwohOverwriteView.descriptor(player, data, WORLD), selected.wire(-1),
+                quote == null ? 0 : quote.cost(), world == null ? null : world.wire()));
+        TwohPayloads.send(player, new OverwriteArmedPayload(armed == null ? null : armed.wire(-1),
+                selected == null ? TwohOverwriteOrder.selectedSlot(player) : -1, preview,
+                quote == null ? 0 : quote.cost(), skipped));
     }
 
 
@@ -2588,9 +2621,7 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
             if (old != null) {
                 removed.add(old.entityId());
             }
-            data.assignments.remove(new Bound(TargetKind.MARK, identity, false));
         }
-        boolean assignmentsChanged = !change.removed().isEmpty();
         for (var mark : change.added()) {
             var target = OverwriteMarks.resolve(player, mark);
             if (target != null) {
@@ -2598,17 +2629,9 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
             } else if (OverwriteMarks.isTrace(player, mark.targetId())) {
                 var previous = data.sentMarks.remove(mark.targetId());
                 if (previous != null) removed.add(previous.entityId());
-                var binding = new Bound(TargetKind.MARK, mark.targetId(), false);
-                var assignment = data.assignments.get(binding);
-                if (assignment != null && (assignment.definition() == null
-                        || !OverwriteAvailability.tracePull(assignment.definition()))) {
-                    data.assignments.remove(binding);
-                    assignmentsChanged = true;
-                }
             }
         }
         sendMarkChange(player, updates, removed);
-        if (assignmentsChanged) syncArmed(player);
     }
 
     private static void syncMarks(ServerPlayer player) {
@@ -2626,8 +2649,7 @@ final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
 
     private static void updateMark(UserState data, UUID target, int entityId,
             List<TouchMarksV2Payload.Mark> updates, List<Integer> removals) {
-        var payload = new TouchMarksV2Payload.Mark(entityId,
-                data.assignments.containsKey(new Bound(TargetKind.MARK, target, false)), false);
+        var payload = new TouchMarksV2Payload.Mark(entityId, false, false);
         var old = data.sentMarks.put(target, payload);
         if (!payload.equals(old)) {
             updates.add(payload);

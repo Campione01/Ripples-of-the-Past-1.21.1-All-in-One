@@ -7,12 +7,14 @@ import javax.annotation.Nullable;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 
+import rotp.addons.twoh.client.overwrite.Portraits;
 import rotp.addons.twoh.client.overwrite.page.FitAudit;
 import rotp.addons.twoh.client.overwrite.page.PageText;
 import rotp.addons.twoh.client.overwrite.page.PaperScroll;
 import rotp.addons.twoh.client.overwrite.page.StandIcons;
 import rotp.core.client.ui.screen_jojomenu.PaperButton;
 import rotp.core.config.client.screen.PaperKit;
+import rotp.core.impl.stands.goldexperience.client.LifeformPortrait;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -29,7 +31,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.item.SpawnEggItem;
 
 /**
@@ -335,16 +337,16 @@ final class TimeFlowDraw {
     }
 
     // ---------------------------------------------------------------------------------------------- icons
-    /** A kind's icon, 16 x 16: a player's face, else the kind's spawn egg, else the page's plain glyph. */
+    /** A kind's icon, 16 x 16: a player's face, else the creature itself ({@link Portraits}), else the page's glyph. */
     static void kindIcon(GuiGraphics g, ResourceLocation type, int x, int y) {
         EntityType<?> entityType = BuiltInRegistries.ENTITY_TYPE.getOptional(type).orElse(null);
         if (entityType == EntityType.PLAYER) {
             PlayerFaceRenderer.draw(g, DefaultPlayerSkin.get(new UUID(0L, 0L)), x, y, 16);
             return;
         }
-        SpawnEggItem egg = entityType != null ? SpawnEggItem.byId(entityType) : null;
-        if (egg != null) {
-            g.renderItem(new ItemStack(egg), x, y);
+        if (entityType != null && Portraits.drawn(false, SpawnEggItem.byId(entityType) != null,
+                entityType.getCategory() != MobCategory.MISC)) {
+            LifeformPortrait.render(g, null, type, x, y, 16, false, 1.0F);
         }
         else {
             RenderSystem.enableBlend();

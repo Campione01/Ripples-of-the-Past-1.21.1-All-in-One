@@ -9,7 +9,7 @@
     "living"
   ],
   "beneficial": false,
-  "base_cost": 30,
+  "base_cost": 5,
   "options": [
     "rewind"
   ],

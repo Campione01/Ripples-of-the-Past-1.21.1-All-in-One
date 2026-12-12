@@ -392,12 +392,14 @@ public final class OverwritePosition {
         double radius = limits.number("radius", 6);
         boolean strict = limits.enabled("deny_teleports");
         return approve(List.of(charge(op, target, 1)), paid -> {
+            boolean resisted = CorpseMiracles.resists(author, target);
             if (!OverwriteStates.write(author, target, op.id(), Handler.POSITION, "anchor", radius, paid, true,
-                    List.of())) {
+                    List.of(), resisted ? CorpseMiracles.resistedDuration(0) : 0, 0)) {
                 return Applied.REFUSED;
             }
             var written = OverwriteStates.records(target).getLast();
             PositionRestrictions.anchor(target, written.id(), target.position(), radius, strict);
+            if (resisted) CorpseMiracles.showResistance(author, target);
             return new Applied(true, List.of(target));
         });
     }

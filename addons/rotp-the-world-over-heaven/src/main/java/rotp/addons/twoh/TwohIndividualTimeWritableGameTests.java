@@ -26,6 +26,7 @@ import rotp.addons.twoh.overwrite.OverwriteDefinitions;
 import rotp.addons.twoh.overwrite.OverwriteOperationDefinition;
 import rotp.addons.twoh.overwrite.OverwriteStates;
 import rotp.addons.twoh.overwrite.individualtime.IndividualTimePolicy;
+import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits;
 import rotp.addons.twoh.overwrite.revive.ReviveSnapshot;
 import rotp.core.powersystem.PowerClass;
 
@@ -34,8 +35,8 @@ import rotp.core.powersystem.PowerClass;
  * quotes it through the runtime's living path, and what that path accepts is written. The quote went through the
  * living handlers' gate, which let only the first wave's operations by, so every rate of every living target, himself
  * included, ended as "no permission"; and a user who carried a protected stack, the Saint's Corpse's parts that give him
- * the wide rates, was refused himself as "special". Rates here lie inside the narrowest tier, so the tests hold with
- * or without the Saint's Corpse.
+ * the wide rates, was refused himself as "special". Where D4C enforces the Saint's Corpse the author holds the spine
+ * and two more parts, the tier whose x1/4 to x4 the rates here lie in.
  * On another player the write is hostile when it takes his clock below the rate he has now, and then it needs players
  * that can be harmed; raising it, or asking for the rate he has, is not (a friend slowed to x1/4 can be given x1 back).
  */
@@ -427,6 +428,9 @@ public final class TwohIndividualTimeWritableGameTests {
         power.setStand(type);
         helper.assertTrue(type.summon(player, power), "Could not summon TWOH");
         NetworkRegistry.configureMockConnection(player.connection.getConnection());
+        if (TwohCorpseLimits.restrictionsEnabled()) {
+            TwohMaterialAreaRuntimeGameTests.giveSpineAndThree(player);
+        }
         return player;
     }
 

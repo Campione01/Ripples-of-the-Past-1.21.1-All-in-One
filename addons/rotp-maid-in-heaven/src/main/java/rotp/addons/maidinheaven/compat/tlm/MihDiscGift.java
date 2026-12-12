@@ -19,7 +19,7 @@ final class MihDiscGift {
     private static void onInteract(InteractMaidEvent event) {
         EntityMaid maid = event.getMaid();
         ItemStack stack = event.getStack();
-        if (!event.getPlayer().isShiftKeyDown() || MihOperations.giftable(event.getPlayer(), maid, stack) == null) {
+        if (!event.getPlayer().isShiftKeyDown() || !MihOperations.isGiftAttempt(event.getPlayer(), maid, stack)) {
             return;
         }
         if (event.getPlayer() instanceof ServerPlayer owner) {

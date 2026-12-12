@@ -207,6 +207,10 @@ public final class ProtectionGameTests {
                 int count = countScaffolds(helper.getLevel(), trail);
                 if (count != previous) {
                     helper.assertTrue(count == previous + 1, "Multiple ladder blocks appeared on one tick");
+                    if (previous == 0) {
+                        helper.assertTrue(isScaffold(helper.getLevel(), user.blockPosition()),
+                                "Upward Bubble Ladder left the user's feet without a scaffold");
+                    }
                     helper.assertTrue(isScaffold(helper.getLevel(), trail.position(previous)),
                             "Ladder did not place its next block along the initial aim");
                     placementTicks.add(tick);

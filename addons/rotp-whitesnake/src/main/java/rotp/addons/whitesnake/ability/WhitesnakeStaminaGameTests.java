@@ -1342,8 +1342,8 @@ public final class WhitesnakeStaminaGameTests {
     }
 
     // 1.16 StandEntityAction.checkStandTarget (StandEntity.canAttack) dropped a target the Stand may not attack, a
-    // player of the user's team without friendly fire: both disc removals were refused without a message on the press
-    // and stopped on the held tick the crosshair met it.
+    // player of the user's team without friendly fire. Keep that refusal on press and hold. The Stand disc
+    // deliberately adds a protected-target message; the memory disc keeps the silent 1.16 refusal.
     @GameTest(template = "empty", templateNamespace = "rotp_ws_memory", batch = "ws_far_discRemovalsRefuseWhatTheStandMayNotAttackAsIn116", timeoutTicks = 40)
     public static void discRemovalsRefuseWhatTheStandMayNotAttackAsIn116(GameTestHelper helper) {
         Recorder caster = player(helper, "ws-ally");
@@ -1365,11 +1365,13 @@ public final class WhitesnakeStaminaGameTests {
                 EntityActionInstance hold = startPlacementAction(ability, stand, caster);
                 board.addPlayerToTeam(caster.getScoreboardName(), team);
                 board.addPlayerToTeam(target.getScoreboardName(), team);
-                assertCheck(helper, ((EntityActionAbility) ability).checkHeldActionConditions(hold, power), "",
+                String refusal = name.equals("whitesnake_remove_stand_disc")
+                        ? "jojo.message.action_condition.whitesnake_protected_disc" : "";
+                assertCheck(helper, ((EntityActionAbility) ability).checkHeldActionConditions(hold, power), refusal,
                         "the held " + name + " once its target is a teammate without friendly fire");
                 stopPlacementAction(stand, caster);
                 aimAt(caster, target);
-                assertDiscCheck(helper, ability, power, "", "a teammate without friendly fire");
+                assertDiscCheck(helper, ability, power, refusal, "a teammate without friendly fire");
                 board.removePlayerFromTeam(caster.getScoreboardName(), team);
                 board.removePlayerFromTeam(target.getScoreboardName(), team);
             }
@@ -1386,6 +1388,7 @@ public final class WhitesnakeStaminaGameTests {
     // the user's own tamed animal, not an animal riding the user's vehicle, not a teammate without friendly fire.
     // The press summoned the Stand first, so with it away the same rules hold for its user. The tamed wolf and the
     // wild one go through both presses; the shared ride and the team through the rule itself, which both call.
+    // The Stand disc deliberately explains the same 1.16 refusal. Memory removal stays silent.
     @GameTest(template = "empty", templateNamespace = "rotp_ws_memory", batch = "ws_far_discRemovalsRefuseOwnPetsAndSharedRidesWithOrWithoutTheStandAsIn116", timeoutTicks = 40)
     public static void discRemovalsRefuseOwnPetsAndSharedRidesWithOrWithoutTheStandAsIn116(GameTestHelper helper) {
         Recorder caster = player(helper, "ws-pets");
@@ -1433,7 +1436,9 @@ public final class WhitesnakeStaminaGameTests {
                     wild.setPos(origin.add(0.0D, 40.0D, 0.0D));
                     tamed.setPos(origin.add(0.0D, 0.0D, 4.0D));
                     aimAt(caster, tamed);
-                    assertDiscCheck(helper, ability, power, "", "the user's own tamed wolf" + when);
+                    assertDiscCheck(helper, ability, power,
+                            memory ? "" : "jojo.message.action_condition.whitesnake_protected_disc",
+                            "the user's own tamed wolf" + when);
                     tamed.setPos(origin.add(0.0D, 40.0D, 0.0D));
                 }
                 helper.assertTrue(WhitesnakeRemoveMemoryDiscAbility.standMayTarget(caster, cow),

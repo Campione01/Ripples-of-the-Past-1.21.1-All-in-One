@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "addon": "rotp_kingcrimson",
-  "addonVersion": "1.0.3-port.33",
+  "addonVersion": "1.0.3-port.34",
   "hosts": [
     {
       "modId": "iris",

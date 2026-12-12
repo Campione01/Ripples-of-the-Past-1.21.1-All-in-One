@@ -61,7 +61,7 @@ public final class D4CSaintCorpseAwakeningService {
             if (D4CSaintCorpse.isPart(item)) {
                 String id = BuiltInRegistries.ITEM.getKey(item).toString();
                 // A part the Corpse Finder put into a Devil's Palm chest counts as obtained through the finder.
-                if (D4CSaintCorpseXrayService.removeFlag(stack, D4CCorpseFinderService.FROM_FINDER_SYSTEM)) {
+                if (D4CCorpseFinderService.consumeFinderMark(stack)) {
                     D4CCorpseFinderService.recordObtainedThroughFinder(player, id);
                 }
                 receive(player, id, false);

@@ -29,6 +29,7 @@ import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
+import rotp.addons.twoh.TwohConfig;
 import rotp.addons.twoh.TwohMockPlayer;
 import rotp.addons.twoh.TwohSoulEnergy;
 import rotp.addons.twoh.net.BlackHoleFxPayload;
@@ -158,7 +159,8 @@ public final class BlackHoleZeroingGameTests {
     @GameTest(template = "empty", batch = "twohBlackHoleZeroingUnpaid")
     public static void onlyAnUnpaidSecondEndsTheHoleWithTheUnpaidCause(GameTestHelper helper) {
         var scene = new Scene(helper);
-        var hole = scene.open(centre(helper), 800);
+        // exactly the opening price: the first second finds nothing left to pay with
+        var hole = scene.open(centre(helper), TwohConfig.value(TwohConfig.BLACK_HOLE_OPEN_SOULS));
         helper.startSequence()
                 .thenWaitUntil(() -> helper.assertTrue(!scene.endKinds().isEmpty(), "Unpaid upkeep did not end the hole"))
                 .thenExecute(() -> {

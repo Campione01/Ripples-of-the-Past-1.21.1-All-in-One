@@ -33,7 +33,6 @@ public final class TwohConfig {
     public static final ModConfigSpec SERVER;
 
     public static final ModConfigSpec.BooleanValue CRAFTABLE_DIARY;
-    public static final ModConfigSpec.BooleanValue REGRESS_ON_DEATH;
     public static final ModConfigSpec.BooleanValue ANNOUNCE_ASCENSION;
     public static final ModConfigSpec.BooleanValue ALLOW_PLAYER_ERASE;
     public static final ModConfigSpec.BooleanValue THE_WORLD_ONLY_THROUGH_SHADOW;
@@ -93,7 +92,6 @@ public final class TwohConfig {
     public static final ModConfigSpec.IntValue FIST_ERASE_MAX_SECONDS;
     public static final ModConfigSpec.BooleanValue ALLOW_FORM_CHANGE;
     public static final ModConfigSpec.DoubleValue ITEM_CREATION_UNIT;
-    public static final ModConfigSpec.IntValue ITEM_CREATION_WINDOW_MINUTES;
     public static final ModConfigSpec.BooleanValue ALLOW_ITEM_OVERWRITE;
     public static final ModConfigSpec.BooleanValue ALLOW_ENCHANT_OVERWRITE;
     public static final ModConfigSpec.IntValue ENCHANT_OVERWRITE_MAX_LEVEL;
@@ -211,16 +209,16 @@ public final class TwohConfig {
         COMMON = common.build();
 
         var server = new ModConfigSpec.Builder();
-        REGRESS_ON_DEATH = server.define("regressOnDeath", false);
         ANNOUNCE_ASCENSION = server.define("announceAscension", false);
         ALLOW_PLAYER_ERASE = server.define("allowPlayerErase", true);
         THE_WORLD_ONLY_THROUGH_SHADOW = server.define("theWorldOnlyThroughShadow", true);
-        SOUL_PASSIVE_INTERVAL_SECONDS = server.defineInRange("soulPassiveIntervalSeconds", 120, 1, Integer.MAX_VALUE);
+        SOUL_PASSIVE_INTERVAL_SECONDS = server.defineInRange("soulPassiveIntervalSeconds", 10, 1, Integer.MAX_VALUE);
         SOUL_GAIN_MULTIPLIER = server.defineInRange("soulGainMultiplier", 1.0, 0.0, Double.MAX_VALUE);
         SOUL_COST_MULTIPLIER = server.defineInRange("soulCostMultiplier", 1.0, 0.0, Double.MAX_VALUE);
         FALL_RESCUE = server.define("fallRescue", true);
         TIME_STOP_OVERTIME_BASE = server.defineInRange("timeStopOvertimeBase", 2, 1, Integer.MAX_VALUE);
-        TIME_STOP_OVERTIME_DOUBLING_SECONDS = server.defineInRange("timeStopOvertimeDoublingSeconds", 5, 1, Integer.MAX_VALUE);
+        TIME_STOP_OVERTIME_DOUBLING_SECONDS = server.comment("Seconds before adding one base price to the overtime rate.")
+                .defineInRange("timeStopOvertimeDoublingSeconds", 5, 1, Integer.MAX_VALUE);
         ENABLE_THE_WORLD_OVER_HEAVEN = server.define("enableTheWorldOverHeaven", true);
         DISABLED_KEEPS_ENFORCING = server.define("disabledKeepsEnforcing", true);
         PLAYER_FISTS_MARK = server.define("playerFistsMark", true);
@@ -247,17 +245,17 @@ public final class TwohConfig {
         HEAVEN_PLACE_DIMENSION = server.define("heavenPlaceDimension", "minecraft:overworld",
                 value -> value instanceof String id && ResourceLocation.tryParse(id) != null);
         ASCENSION_NEEDS_NEW_MOON = server.define("ascensionNeedsNewMoon", true);
-        SOUL_FLOOR_MONSTER = server.defineInRange("soulFloorMonster", 3, 0, Integer.MAX_VALUE);
+        SOUL_FLOOR_MONSTER = server.defineInRange("soulFloorMonster", 12, 0, Integer.MAX_VALUE);
         SOUL_FLOOR_PLAYER = server.defineInRange("soulFloorPlayer", 30, 0, Integer.MAX_VALUE);
         SOUL_FLOOR_STAND_USER = server.defineInRange("soulFloorStandUser", 200, 0, Integer.MAX_VALUE);
         SOUL_FLOOR_BOSS = server.defineInRange("soulFloorBoss", 500, 0, Integer.MAX_VALUE);
         MAX_ENTITY_MARKS = listLimit(server, "maxEntityMarks");
         REWIND_JOURNAL_MAX_ENTRIES = server.defineInRange("rewindJournalMaxEntries",
                 TwohRewindJournal.DEFAULT_MAX_ENTRIES, 1, Integer.MAX_VALUE);
-        OVERWRITE_OBJECT_REACH = server.defineInRange("overwriteObjectReach", 2.0, 0.0, 32.0);
+        OVERWRITE_OBJECT_REACH = server.defineInRange("overwriteObjectReach", 4.5, 0.0, 32.0);
         ALLOW_BLACK_HOLE = server.define("allowBlackHole", true);
-        BLACK_HOLE_OPEN_SOULS = server.defineInRange("blackHoleOpenSouls", 800, 0, Integer.MAX_VALUE);
-        BLACK_HOLE_SOULS_PER_SECOND = server.defineInRange("blackHoleSoulsPerSecond", 60, 0, Integer.MAX_VALUE);
+        BLACK_HOLE_OPEN_SOULS = server.defineInRange("blackHoleOpenSouls", 130, 0, Integer.MAX_VALUE);
+        BLACK_HOLE_SOULS_PER_SECOND = server.defineInRange("blackHoleSoulsPerSecond", 10, 0, Integer.MAX_VALUE);
         BLACK_HOLE_MAX_SECONDS = server.defineInRange("blackHoleMaxSeconds", 20, 1, Integer.MAX_VALUE / 20);
         BLACK_HOLE_RANGE = server.defineInRange("blackHoleRange", 24.0, 1.0, 24.0);
         BLACK_HOLE_PULL_RADIUS = server.defineInRange("blackHolePullRadius", 16.0, 1.0, 64.0);
@@ -275,7 +273,6 @@ public final class TwohConfig {
         FIST_ERASE_MAX_SECONDS = server.defineInRange("fistEraseMaxSeconds", 60, 1, 60);
         ALLOW_FORM_CHANGE = server.define("allowFormChange", true);
         ITEM_CREATION_UNIT = server.defineInRange("itemCreationUnit", 0.05, 0.0, Double.MAX_VALUE);
-        ITEM_CREATION_WINDOW_MINUTES = server.defineInRange("itemCreationWindowMinutes", 20, 1, Integer.MAX_VALUE);
         ALLOW_ITEM_OVERWRITE = server.define("allowItemOverwrite", true);
         ALLOW_ENCHANT_OVERWRITE = server.define("allowEnchantOverwrite", true);
         ENCHANT_OVERWRITE_MAX_LEVEL = server.defineInRange("enchantOverwriteMaxLevel", 0, 0,
@@ -320,8 +317,8 @@ public final class TwohConfig {
         REALM_SECONDS = server.defineInRange("realmSeconds", realm.seconds(), 1, 3600);
         REALM_CAST_SOULS = server.defineInRange("realmCastSouls", realm.castSouls(), 0, Integer.MAX_VALUE);
         REALM_OVERTIME_BASE = server.defineInRange("realmOvertimeBase", realm.overtimeBase(), 0, Integer.MAX_VALUE);
-        REALM_OVERTIME_DOUBLING_SECONDS = server.defineInRange("realmOvertimeDoublingSeconds",
-                realm.overtimeDoublingSeconds(), 1, Integer.MAX_VALUE);
+        REALM_OVERTIME_DOUBLING_SECONDS = server.comment("Seconds before adding one base price to the overtime rate.")
+                .defineInRange("realmOvertimeDoublingSeconds", realm.overtimeDoublingSeconds(), 1, Integer.MAX_VALUE);
         REALM_OVERTIME_MAX_SECONDS = server.defineInRange("realmOvertimeMaxSeconds", realm.overtimeMaxSeconds(), 0, 3600);
         REALM_MAX_PULLED = server.defineInRange("realmMaxPulled", realm.maxPulled(), 0, 512);
         REALM_ALLOW_PLAYERS = server.define("realmAllowPlayers", realm.allowPlayers());
@@ -449,10 +446,6 @@ public final class TwohConfig {
 
     public static boolean limitReached(long size, int limit) {
         return limit >= 0 && size >= limit;
-    }
-
-    public static boolean regressOnDeath() {
-        return SERVER.isLoaded() && REGRESS_ON_DEATH.get();
     }
 
     public static boolean announceAscension() {

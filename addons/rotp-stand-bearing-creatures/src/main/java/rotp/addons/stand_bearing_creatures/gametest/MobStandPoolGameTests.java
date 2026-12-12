@@ -95,7 +95,7 @@ public final class MobStandPoolGameTests {
         try (PoolConfig config = new PoolConfig()) {
             List<String> pool = ids(MobPowerUtil.randomStandPool());
             List<String> broken = new ArrayList<>();
-            for (String in : List.of("jojo_ripples:star_platinum", "jojo_ripples:crazy_diamond",
+            for (String in : List.of("jojo_ripples:crazy_diamond",
                     "jojo_ripples:hierophant_green", "jojo_ripples:magicians_red", "jojo_ripples:silver_chariot",
                     "jojo_ripples:gold_experience", KING_CRIMSON)) {
                 if (!pool.contains(in)) {
@@ -103,13 +103,31 @@ public final class MobStandPoolGameTests {
                 }
             }
             for (String out : List.of("jojo_ripples:mr_president", "jojo_ripples:boy_ii_man", "jojo_ripples:the_world",
-                    DEBUG_STAND)) {
+                    "jojo_ripples:star_platinum", "rotp_theworld:the_world",
+                    "rotp_ova_addon:the_world_ova", "rotp_shadowtheworld:shadowtheworld", "rotp_mandom:mandom",
+                    "rotp_twoh:the_world_over_heaven", "rotp_mih:made_in_heaven", "geraddon:ger_stand",
+                    "rotp_ctr:catch_the_rainbow", DEBUG_STAND)) {
                 if (pool.contains(out)) {
                     broken.add("OUT but drawn " + out);
                 }
             }
             helper.assertTrue(broken.isEmpty(), "The default creature pool: " + broken + " in " + pool);
         }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 20, batch = "mwp_stand_roll")
+    public static void defaultRestrictionsMatchTheMobPool(GameTestHelper helper) {
+        List<? extends String> blocked = MobPowerConfig.BLOCKED_STANDS_FOR_MOBS.getDefault();
+        helper.assertTrue(blocked.containsAll(List.of("rotp_ctr:catch_the_rainbow", "rotp_wr:weather_report",
+                        "rotp_lovers:lovers"))
+                        && !blocked.contains("rotp_harvest:harvest_stand") && !blocked.contains("rotp_zbc:bad_company")
+                        && !blocked.contains("rotp_metallica:metallica") && !blocked.contains("rotp_zwa:white_album")
+                        && !blocked.contains("rotp_wou:wonder_of_you") && !blocked.contains("rotp_wonderofu:wonderofu"),
+                "Obsolete default bans still override the mob Stand pool");
+        helper.assertTrue(java.util.Collections.frequency(MobPowerConfig.BLOCKED_STAND_ACTIONS_FOR_MOBS.getDefault(),
+                        "forget_target") == 1,
+                "The default action bans list forget_target twice");
         helper.succeed();
     }
 
@@ -153,6 +171,9 @@ public final class MobStandPoolGameTests {
             MobPowerConfig.BLOCKED_STANDS_FOR_MOBS.set(List.of(KING_CRIMSON));
             helper.assertFalse(ids(MobPowerUtil.randomStandPool()).contains(KING_CRIMSON),
                     "listed in blockedStandsForMobs, King Crimson is still drawn");
+            MobPowerConfig.STAND_TIER_OVERRIDES.set(List.of("jojo_ripples:star_platinum=common"));
+            helper.assertFalse(MobPowerUtil.randomStandPool().contains(ModStands.STAR_PLATINUM.get()),
+                    "A tier override put a disruptive Stand back in the ordinary pool");
         }
         helper.succeed();
     }
@@ -182,7 +203,7 @@ public final class MobStandPoolGameTests {
     public static void theShippedTableTiersEveryKnownStand(GameTestHelper helper) {
         Map<ResourceLocation, Entry> table = MobStandTiers.table();
         Map<String, Tier> expected = new LinkedHashMap<>();
-        expected.put("jojo_ripples:star_platinum", Tier.VERY_RARE);
+        expected.put("jojo_ripples:star_platinum", Tier.OUT);
         expected.put("jojo_ripples:crazy_diamond", Tier.RARE);
         expected.put("jojo_ripples:hierophant_green", Tier.RARE);
         expected.put("jojo_ripples:magicians_red", Tier.RARE);
@@ -212,7 +233,7 @@ public final class MobStandPoolGameTests {
                 broken.add(id + " is " + (entry == null ? "missing" : entry.tier()) + ", not " + tier);
             }
         });
-        helper.assertTrue(table.size() == 85, "the shipped table lists " + table.size() + " Stands, not 85");
+        helper.assertTrue(table.size() == 86, "the shipped table lists " + table.size() + " Stands, not 86");
         helper.assertTrue(broken.isEmpty(), "The shipped mob Stand table: " + broken);
         // the owner's numbers, 2026-11-25: 「10/5/2/0.5（稍平均）」; add-on Stands on by default; unlisted = uncommon
         helper.assertTrue(MobPowerConfig.COMMON_STAND_WEIGHT.getDefault() == 10.0D

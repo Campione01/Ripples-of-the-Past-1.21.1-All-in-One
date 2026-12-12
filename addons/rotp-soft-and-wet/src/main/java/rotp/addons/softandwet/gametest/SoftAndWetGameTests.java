@@ -1,5 +1,6 @@
 package rotp.addons.softandwet.gametest;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import com.mojang.authlib.GameProfile;
@@ -12,9 +13,12 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
 import net.minecraft.network.PacketSendListener;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
@@ -41,6 +45,7 @@ import rotp.addons.softandwet.SoftAndWetPayloads;
 import rotp.addons.softandwet.SoftAndWetPopTargeting;
 import rotp.addons.softandwet.SoftAndWetSelection;
 import rotp.addons.softandwet.SoftAndWetTargets;
+import rotp.addons.softandwet.SoftAndWetTuning;
 import rotp.addons.softandwet.ability.BubbleVolleyAbility;
 import rotp.addons.softandwet.encasement.Encasement;
 import rotp.addons.softandwet.entity.PlunderBubbleEntity;
@@ -51,14 +56,18 @@ import rotp.addons.softandwet.shooting.Shooting;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.ability.condition.AvailableAbilities;
 import rotp.core.powersystem.ability.controls.InputKey;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.input.AbilityInput;
 import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
+import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInputState.HeldInputEntry;
+import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.powersystem.standpower.packet.TrStandAbilityCooldownPacket;
 
 @GameTestHolder(SoftAndWetAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -142,12 +151,95 @@ public final class SoftAndWetGameTests {
                 user.bubbles().stream().filter(PlunderBubbleEntity::isSpread).count() == 12, "T13: spread count"));
         test.runAfterDelay(49, () -> {
             try (user) {
+                List<TrStandAbilityCooldownPacket> packets = user.spreadCooldowns;
+                test.assertTrue(packets.size() == 1
+                        && packets.getFirst().cooldown() == SoftAndWetTuning.PLUNDER_SPREAD_COOLDOWN
+                        && packets.getFirst().totalCooldown() == SoftAndWetTuning.PLUNDER_SPREAD_COOLDOWN,
+                        "Bubble Spread did not publish its 160-tick skill-bar cooldown: " + packets);
                 var other = user.bubble(6, 4, 0, PlunderKind.SOUND);
+                test.assertTrue(user.admits("plunder_spread", InputMethod.CLICK),
+                        "Spread cooldown blocked the second press before it could pop the bubbles");
                 user.press("plunder_spread", InputMethod.CLICK);
                 test.assertTrue(user.bubbles().size() == 1 && !other.isRemoved(), "T13: pop just the spread batch");
+                test.assertTrue(packets.size() == 1 && !user.admits("plunder_spread", InputMethod.CLICK),
+                        "Popping reset the recharge or allowed a new spread before it recharged");
             }
             test.succeed();
         });
+    }
+
+    @GameTest(template = "empty")
+    public static void softAndWetRefusalsGiveActionableFeedback(GameTestHelper test) {
+        try (User user = new User(test)) {
+            test.assertTrue(!user.admits("water_shield", InputMethod.CLICK), "Water Shield worked with the Stand recalled");
+            user.summon(test);
+            test.assertTrue(!user.admits("water_shield", InputMethod.CLICK), "Water Shield worked without a water source");
+            test.assertTrue(!user.admits("encase_float", InputMethod.HOLD), "Float worked without an encasement");
+            test.assertTrue(!user.admits("charged_bomb", InputMethod.CLICK), "Charged Bomb worked outside shooting mode");
+            test.assertTrue(!user.admits("go_beyond", InputMethod.CLICK), "Go Beyond worked without Explosive Spin");
+            test.assertTrue(Shooting.toggle(user.player), "Fixture could not enable shooting mode");
+            test.assertTrue(!user.admits("item_bubble", InputMethod.CLICK), "Item Bubble worked with empty hands");
+            Vec3 origin = user.player.getEyePosition();
+            test.assertTrue(Shooting.chargedBomb(user.player, origin) && Shooting.chargedBomb(user.player, origin),
+                    "Fixture could not overheat in shooting mode");
+            test.assertTrue(!user.admits("charged_bomb", InputMethod.CLICK), "Charged Bomb worked while overheated");
+            for (int hit = 0; hit < 25; hit++) {
+                Shooting.hit(user.player);
+            }
+            user.aim(new Vec3(0, 1, 0));
+            test.assertTrue(!user.admits("go_beyond", InputMethod.CLICK), "Go Beyond worked with no target in aim");
+            test.assertTrue(user.actionBar.equals(List.of("jojo.message.action_condition.soft_and_wet_no_water",
+                    "jojo.message.action_condition.soft_and_wet_not_encased", "jojo.message.action_condition.soft_and_wet_shooting_off",
+                    "jojo.message.action_condition.soft_and_wet_no_spin", "jojo.message.action_condition.soft_and_wet_no_item",
+                    "rotp_sw.shooting.overheat", "jojo.message.action_condition.soft_and_wet_overheated",
+                    "rotp_sw.shooting.explosive_spin", "jojo.message.action_condition.soft_and_wet_no_target")),
+                    "Soft & Wet refusal action bars were missing or wrong: " + user.actionBar);
+        }
+        test.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void goBeyondReportsATargetLostDuringWindup(GameTestHelper test) {
+        try (User user = new User(test)) {
+            StandEntity stand = user.summon(test);
+            user.power.setStamina(user.power.getMaxStamina());
+            test.assertTrue(Shooting.toggle(user.player), "Fixture could not enable shooting mode");
+            for (int hit = 0; hit < 25; hit++) {
+                Shooting.hit(user.player);
+            }
+            user.actionBar.clear();
+            var target = EntityType.PIG.create(user.level);
+            target.setPos(user.player.position().add(0, 0, 4));
+            target.setNoAi(true);
+            target.setNoGravity(true);
+            test.assertTrue(user.level.addFreshEntity(target), "Fixture could not add the Go Beyond target");
+            try {
+                user.aim(target.getEyePosition().subtract(user.player.getEyePosition()));
+                test.assertTrue(Shooting.goBeyondTarget(user.player) == target && user.admits("go_beyond", InputMethod.CLICK),
+                        "Fixture could not target the pig with Go Beyond");
+                float stamina = user.power.getStamina();
+                int spin = Shooting.state(user.player).spinTicks();
+                user.press("go_beyond", InputMethod.CLICK);
+                var action = LivingComponentAction.getComponent(stand);
+                var goBeyond = LivingComponentAction.getCurEntityAction(stand);
+                test.assertTrue(goBeyond != null && goBeyond.getPhase() == ActionPhase.WINDUP,
+                        "Fixture did not start the Go Beyond windup");
+                user.aim(new Vec3(0, 1, 0));
+                test.assertTrue(Shooting.goBeyondTarget(user.player) == null, "Fixture did not lose the Go Beyond target");
+                for (int tick = 0; tick < SoftAndWetTuning.GO_BEYOND_WINDUP + 4; tick++) {
+                    action.tick();
+                }
+                test.assertTrue(Shooting.goBeyondEntities(user.player).isEmpty() && user.power.getStamina() == stamina
+                        && Shooting.state(user.player).spinTicks() == spin && user.power.getAbilityCooldown("go_beyond") == 0,
+                        "Go Beyond launched or consumed a resource after its target was lost");
+                test.assertTrue(user.actionBar.equals(List.of("jojo.message.action_condition.soft_and_wet_target_lost")),
+                        "Target lost during Go Beyond windup did not produce exactly one action bar: " + user.actionBar);
+            }
+            finally {
+                target.discard();
+            }
+        }
+        test.succeed();
     }
 
     @GameTest(template = "empty", timeoutTicks = 60)
@@ -381,6 +473,8 @@ public final class SoftAndWetGameTests {
         final ServerLevel level;
         final ServerPlayer player;
         final StandPower power;
+        final List<String> actionBar = new ArrayList<>();
+        final List<TrStandAbilityCooldownPacket> spreadCooldowns = new ArrayList<>();
         private final EmbeddedChannel channel;
 
         User(GameTestHelper test) {
@@ -391,10 +485,18 @@ public final class SoftAndWetGameTests {
             level = test.getLevel();
             UUID identity = UUID.randomUUID();
             GameProfile profile = new GameProfile(identity, "sw_" + identity.toString().substring(0, 8));
-            player = new ServerPlayer(level.getServer(), level, profile, ClientInformation.createDefault());
+            player = new ServerPlayer(level.getServer(), level, profile, ClientInformation.createDefault()) {
+                @Override
+                public void displayClientMessage(Component message, boolean overlay) {
+                    if (overlay) {
+                        actionBar.add(message.getContents() instanceof TranslatableContents contents
+                                ? contents.getKey() : message.getString());
+                    }
+                }
+            };
             Connection connection = new Connection(PacketFlow.SERVERBOUND);
             channel = new EmbeddedChannel(connection);
-            new SilentListener(level.getServer(), connection, player, CommonListenerCookie.createInitial(profile, false));
+            new SilentListener(level.getServer(), connection, player, CommonListenerCookie.createInitial(profile, false), spreadCooldowns);
             player.moveTo(Vec3.atBottomCenterOf(test.absolutePos(new BlockPos(0, 5, 0))));
             player.setNoGravity(true);
             level.addNewPlayer(player);
@@ -416,6 +518,12 @@ public final class SoftAndWetGameTests {
         HeldInputEntry press(String name, InputMethod method) {
             var ability = power.getAbility(name);
             return AbilityInput.keyPress(KEY, ability, player, null, method, 0, BufferingState.clickOnly(), ability.abilityId);
+        }
+
+        boolean admits(String name, InputMethod method) {
+            AvailableAbilities abilities = new AvailableAbilities();
+            abilities.update(power, power.getMoveset());
+            return AbilityInput.withConditionCheck(abilities.getContextVariationContainer(name), player, method);
         }
 
         void aim(Vec3 direction) {
@@ -450,11 +558,23 @@ public final class SoftAndWetGameTests {
     }
 
     private static final class SilentListener extends ServerGamePacketListenerImpl {
-        private SilentListener(MinecraftServer server, Connection connection, ServerPlayer player, CommonListenerCookie cookie) {
+        private final List<TrStandAbilityCooldownPacket> spreadCooldowns;
+
+        private SilentListener(MinecraftServer server, Connection connection, ServerPlayer player, CommonListenerCookie cookie,
+                List<TrStandAbilityCooldownPacket> spreadCooldowns) {
             super(server, connection, player, cookie);
+            this.spreadCooldowns = spreadCooldowns;
         }
 
-        @Override public void send(Packet<?> packet) {}
-        @Override public void send(Packet<?> packet, PacketSendListener listener) {}
+        @Override public void send(Packet<?> packet) { recordCooldown(packet); }
+        @Override public void send(Packet<?> packet, PacketSendListener listener) { recordCooldown(packet); }
+
+        private void recordCooldown(Packet<?> packet) {
+            if (packet instanceof ClientboundCustomPayloadPacket custom
+                    && custom.payload() instanceof TrStandAbilityCooldownPacket cooldown
+                    && cooldown.abilityName().equals("rotp_sw:plunder_spread")) {
+                spreadCooldowns.add(cooldown);
+            }
+        }
     }
 }

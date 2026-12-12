@@ -2,10 +2,12 @@ package rotp.addons.scarymonsters.client;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
+import java.util.Set;
 
 import javax.annotation.Nullable;
 
@@ -42,7 +44,9 @@ import rotp.core.config.client.screen.PaperKit;
  * Choose Dinosaur (owner: 轉化種類可在同體型中選擇): for creatures and for objects, and for walking, flying and swimming
  * sources apart, one kind per size class that Make Dinosaur turns a source into - any kind of that size, of any family -
  * or Random, a kind of the source's own family, which every slot starts on. On paper like Gold Experience's Choose
- * Lifeform, with its search (mod: words) and the paper bar to drag and page; a choice is sent only with Done.
+ * Lifeform, with its search (mod: words) and the paper bar to drag and page. Done sends only the slots changed here
+ * (DinosaurPanelRules.changedSlots); the others follow the server's answers while the page is open. A family tab with a
+ * kind chosen carries a dot; under Objects the swimming sources are boats.
  */
 public final class ChooseDinosaurScreen extends Screen {
     private static final String TEXT = "scary_monsters.choose_dinosaur.";
@@ -59,6 +63,8 @@ public final class ChooseDinosaurScreen extends Screen {
     private static String searchText = "";
 
     private final Map<KindList, Map<ScaryDinosaurType, Map<Body, ResourceLocation>>> picked = new EnumMap<>(KindList.class);
+    private final Set<Slot> touched = new LinkedHashSet<>();
+    private int buttonsLeft;
     private final List<Cell> cells = new ArrayList<>();
     private final Map<ScaryDinosaurType, Integer> sectionY = new EnumMap<>(ScaryDinosaurType.class);
     private final ScrollGrip grip = new ScrollGrip(new ScrollGrip.Target() {
@@ -159,7 +165,8 @@ public final class ChooseDinosaurScreen extends Screen {
         int buttonWidth = Math.max(60, font.width(CommonComponents.GUI_DONE) + 16);
         addRenderableWidget(new PaperKit.Action(left + windowWidth - 12 - buttonWidth, buttonsY, buttonWidth,
                 PaperKit.CONTROL_HEIGHT, CommonComponents.GUI_DONE, this::done));
-        addRenderableWidget(new PaperKit.Action(left + windowWidth - 12 - 2 * buttonWidth - GAP, buttonsY, buttonWidth,
+        buttonsLeft = left + windowWidth - 12 - 2 * buttonWidth - GAP;
+        addRenderableWidget(new PaperKit.Action(buttonsLeft, buttonsY, buttonWidth,
                 PaperKit.CONTROL_HEIGHT, CommonComponents.GUI_CANCEL, this::onClose));
         layoutCells();
     }
@@ -214,20 +221,42 @@ public final class ChooseDinosaurScreen extends Screen {
         return picked.get(list).get(size);
     }
 
+    /** A slot of the choices: the list, the size class and the family of the sources. */
+    private record Slot(KindList list, ScaryDinosaurType size, Body family) {}
+
+    private Map<Slot, ResourceLocation> changes() {
+        DinosaurChoices choices = choices();
+        Map<Slot, ResourceLocation> staged = new HashMap<>();
+        for (Slot slot : touched) staged.put(slot, slot(slot.list(), slot.size()).get(slot.family()));
+        return DinosaurPanelRules.changedSlots(staged, touched,
+                slot -> choices == null ? null : choices.get(slot.list(), slot.size(), slot.family()));
+    }
+
     private void done() {
         DinosaurChoices choices = choices();
+        changes().forEach((slot, kind) -> {
+            PacketDistributor.sendToServer(new ChooseDinosaurPayload(slot.list(), slot.size(), slot.family(), kind));
+            if (choices != null) choices.set(slot.list(), slot.size(), slot.family(), kind);
+        });
+        onClose();
+    }
+
+    /** The slots not changed here show what the server holds now, a late answer to an earlier page too. */
+    @Override
+    public void tick() {
+        super.tick();
+        DinosaurChoices choices = choices();
+        if (choices == null) return;
         for (KindList list : KindList.values()) {
             for (ScaryDinosaurType size : ScaryDinosaurType.values()) {
                 for (Body family : Body.values()) {
-                    ResourceLocation kind = slot(list, size).get(family);
-                    if (choices == null || !Objects.equals(kind, choices.get(list, size, family))) {
-                        PacketDistributor.sendToServer(new ChooseDinosaurPayload(list, size, family, kind));
-                        if (choices != null) choices.set(list, size, family, kind);
-                    }
+                    if (touched.contains(new Slot(list, size, family))) continue;
+                    ResourceLocation held = choices.get(list, size, family);
+                    if (held != null) slot(list, size).put(family, held);
+                    else slot(list, size).remove(family);
                 }
             }
         }
-        onClose();
     }
 
     @Override
@@ -272,6 +301,11 @@ public final class ChooseDinosaurScreen extends Screen {
         grip.bar(barX(), listTop, PaperKit.SCROLL_BAR_WIDTH, listBottom - listTop)
                 .area(left + 8, listTop, barX(), listBottom)
                 .renderPaper(graphics, mouseX, mouseY);
+        if (!changes().isEmpty()) {
+            String pending = PaperKit.oneLine(font, Component.translatable(TEXT + "pending").getString(), buttonsLeft - left - 20);
+            PaperKit.text(graphics, font, Component.literal(pending), left + 12,
+                    top + windowHeight - PaperKit.CONTROL_HEIGHT - 8 + (PaperKit.CONTROL_HEIGHT - 8) / 2, PaperKit.INK_SOFT);
+        }
         if (hovered != null) graphics.renderTooltip(font, hovered.tooltip(), mouseX, mouseY);
     }
 
@@ -288,6 +322,7 @@ public final class ChooseDinosaurScreen extends Screen {
                     Map<Body, ResourceLocation> slot = slot(shownList, cell.size);
                     if (cell.kind == null) slot.remove(shownFamily);
                     else slot.put(shownFamily, cell.kind.id());
+                    touched.add(new Slot(shownList, cell.size, shownFamily));
                     return true;
                 }
             }
@@ -451,11 +486,17 @@ public final class ChooseDinosaurScreen extends Screen {
 
         @Override
         public void onPress() {
-            shownFamily = family;
+            if (shownFamily != family) {
+                shownFamily = family;
+                scroll = 0.0D;
+            }
         }
 
         @Override
         protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+            Component name = Component.translatable(DinosaurPanelRules.familyKey(shownList == KindList.OBJECT, lower(family)));
+            setMessage(DinosaurPanelRules.familyHasChoice(picked.get(shownList).values(), family)
+                    ? Component.translatable(TEXT + "family.marked", name) : name);
             tab(graphics, this, shownFamily == family);
         }
 

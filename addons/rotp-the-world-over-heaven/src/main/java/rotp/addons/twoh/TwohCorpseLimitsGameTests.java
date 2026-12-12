@@ -63,9 +63,8 @@ public final class TwohCorpseLimitsGameTests {
             var restricted = TwohCorpseLimits.check(player, ERASE, PLAYER_ERASE);
             helper.assertTrue(restricted.status() == Status.DENY, "D4C present requires genuine corpse parts");
             var form = TwohCorpseLimits.check(player, FORM, new Params(0, "", 1));
-            helper.assertTrue(form.status() == Status.DENY
-                            && form.requirement().rejection() == Rejection.CORPSE_SPINE_AND_THREE_REQUIRED,
-                    "Existence form requires spine and three");
+            helper.assertTrue(form.status() == Status.ALLOW && TwohCorpseLimits.limitsFor(player, FORM).number("max_side", 7) == 0,
+                    "Starter form must allow single-target changes before collecting corpse parts");
         } else {
             helper.assertTrue(TwohCorpseLimits.check(player, ERASE, PLAYER_ERASE).status() == Status.ALLOW
                             && TwohCorpseLimits.limitsFor(player, FORM).number("max_side", 0) == 7,
@@ -81,7 +80,7 @@ public final class TwohCorpseLimitsGameTests {
         var erase = payload.operations().get(ERASE);
         var form = payload.operations().get(FORM);
         var forbid = payload.operations().get(TheWorldOverHeavenAddon.id("will_forbid"));
-        helper.assertTrue(form.gates().keySet().equals(Set.of("change", "creation", "cross_category", "player"))
+        helper.assertTrue(form.gates().keySet().equals(Set.of("creation", "cross_category", "player"))
                         && form.values().containsKey("max_count") && forbid.values().containsKey("stand_duration_seconds"),
                 "Sync carries form-specific gates, item creation counts and the independent Stand prohibition");
         helper.assertTrue(erase != null && erase.gates().get("player").requirement().allNine()
@@ -128,11 +127,23 @@ public final class TwohCorpseLimitsGameTests {
 
         var three = Set.of(TwohCorpseLimits.part("spine"), TwohCorpseLimits.part("heart"), TwohCorpseLimits.part("ears"));
         var withSpine = TwohCorpseLimits.forParts(FORM, three);
-        helper.assertTrue(!base.gates().get(ordinary.variant()).available()
-                        && withSpine.gates().get(ordinary.variant()).available()
+        var withoutSpine = TwohCorpseLimits.forParts(FORM,
+                Set.of(TwohCorpseLimits.part("heart"), TwohCorpseLimits.part("ears"), TwohCorpseLimits.part("head")));
+        var six = TwohCorpseLimits.forParts(FORM, Set.of(TwohCorpseLimits.part("spine"), TwohCorpseLimits.part("heart"),
+                TwohCorpseLimits.part("ears"), TwohCorpseLimits.part("head"), CorpsePower.LEFT_EYE, CorpsePower.RIGHT_EYE));
+        var full = TwohCorpseLimits.forParts(FORM, CorpsePower.allPartIds());
+        helper.assertTrue(!base.gates().containsKey(ordinary.variant())
+                        && !base.gates().get("cross_category").available()
+                        && !withoutSpine.gates().get("cross_category").available()
+                        && withSpine.gates().get("cross_category").available()
                         && !withSpine.gates().get(peak.variant()).available()
-                        && withSpine.gates().get(peak.variant()).requirement().allNine(),
-                "Ordinary forms use spine plus three, peak forms require the complete corpse");
+                        && !six.gates().get("player").available() && full.gates().get("player").available()
+                        && full.gates().get(peak.variant()).available(),
+                "Cross-kind forms need spine and three parts, peak forms need the complete corpse");
+        helper.assertTrue(base.number("max_side", 7) == 0 && !base.enabled("boss") && base.number("max_creature_scarcity", 0) == 40
+                        && arm.number("max_creature_scarcity", 0) == 40 && withSpine.enabled("boss")
+                        && withSpine.number("max_side", 0) == 3 && six.number("max_side", 0) == 5 && full.number("max_side", 0) == 7,
+                "Form limits must retain one, three, five and seven block sides and unlock bosses at three parts");
         var live = TwohCorpseLimits.check(user(helper), FORM, creation);
         helper.assertTrue(live.status() == Status.CLAMP
                         && live.params().targetCount() == (TwohCorpseLimits.restrictionsEnabled() ? 16 : 64),

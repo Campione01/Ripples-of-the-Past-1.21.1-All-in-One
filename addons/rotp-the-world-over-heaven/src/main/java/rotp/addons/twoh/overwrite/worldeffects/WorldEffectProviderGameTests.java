@@ -244,7 +244,7 @@ public final class WorldEffectProviderGameTests {
                     "C8 list or find did not exclude the owner: " + mod);
             long balance = TwohSoulEnergy.get(holder);
             if (magnitude != null) {
-                long cost = type.isTimeEffect() ? 600 : 300;
+                long cost = type.isTimeEffect() ? 100 : 50;
                 test.assertTrue(WorldEffectOverwrites.quote(holder, lock, ALTER, magnitude).equals(new Quote(Code.OK, cost))
                                 && WorldEffectOverwrites.apply(holder, lock, ALTER, magnitude, ALTER.id(), cost) == ResultCode.SUCCESS,
                         "C8 alteration failed for " + mod);
@@ -254,7 +254,7 @@ public final class WorldEffectProviderGameTests {
                         "C8 alteration did not update the native occurrence and charge once: " + mod);
                 balance -= cost;
             }
-            long cancel = type.isTimeEffect() ? 1200 : 600;
+            long cancel = type.isTimeEffect() ? 200 : 100;
             test.assertTrue(WorldEffectOverwrites.quote(holder, lock, CANCEL, 0).equals(new Quote(Code.OK, cancel))
                             && WorldEffectOverwrites.apply(holder, lock, CANCEL, 0, CANCEL.id(), cancel) == ResultCode.SUCCESS,
                     "C8 cancellation failed for " + mod);

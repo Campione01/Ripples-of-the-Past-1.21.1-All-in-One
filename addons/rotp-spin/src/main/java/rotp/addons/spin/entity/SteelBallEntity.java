@@ -1,12 +1,15 @@
 package rotp.addons.spin.entity;
 
 import java.util.Comparator;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.DustParticleOptions;
+import net.minecraft.core.particles.ItemParticleOption;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -48,7 +51,11 @@ import net.neoforged.neoforge.common.CommonHooks;
 import it.unimi.dsi.fastutil.doubles.DoubleDoubleImmutablePair;
 import org.joml.Vector3f;
 import rotp.addons.spin.SpinAddon;
+import rotp.addons.spin.ability.SpinScan;
+import rotp.addons.spin.ability.SpinTechniques;
+import rotp.addons.spin.ability.SpinTechniques.BallTechnique;
 import rotp.addons.spin.config.SpinConfig;
+import rotp.addons.spin.item.SteelBallDyeRecipe;
 import rotp.addons.spin.item.SteelBallItem;
 import rotp.addons.spin.item.WreckingBallItem;
 import rotp.addons.spin.power.SpinData;
@@ -66,6 +73,11 @@ public final class SteelBallEntity extends AbstractArrow {
     private static final EntityDataAccessor<Boolean> SATELLITES_RELEASED = flag();
     private static final EntityDataAccessor<Boolean> WRECKING = flag();
     private static final EntityDataAccessor<Boolean> SATELLITE = flag();
+    private static final EntityDataAccessor<Boolean> STONE = flag();
+    private static final EntityDataAccessor<Boolean> SENSING = flag();
+    private static final EntityDataAccessor<Boolean> SCAN_EYE = flag();
+    private static final EntityDataAccessor<Boolean> SHARD_DROP = flag();
+    private static final EntityDataAccessor<Integer> DYE = SynchedEntityData.defineId(SteelBallEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Byte> ROPE = SynchedEntityData.defineId(SteelBallEntity.class, EntityDataSerializers.BYTE);
     private static final byte ROPE_NONE = 0, ROPE_FLYING = 1, ROPE_ANCHORED = 2;
     private static final DustParticleOptions ROPE_DUST = new DustParticleOptions(new Vector3f(0.76F, 0.64F, 0.43F), 0.6F);
@@ -91,6 +103,11 @@ public final class SteelBallEntity extends AbstractArrow {
     private boolean shockwaveDone;
     private boolean bulletsCut;
     private boolean breakerPayload;
+    private boolean loveTrainQualified;
+    private boolean chargedOrGolden;
+    private BallTechnique technique = BallTechnique.NONE;
+    private final Set<UUID> scanContacts = new HashSet<>();
+    private int shardDropTicks;
 
     public SteelBallEntity(EntityType<? extends SteelBallEntity> type, Level level) {
         super(type, level);
@@ -103,11 +120,15 @@ public final class SteelBallEntity extends AbstractArrow {
         if (chipped) {
             damage *= SpinConfig.BALL_DAMAGED_MULTIPLIER.get();
         }
-        if (spinning) {
+        if (isStoneSphere()) {
+            damage *= 0.6;
+        }
+        else if (spinning) {
             double golden = SpinData.goldenMultiplier(level, owner, chipped);
             if (chipped) {
                 golden = SpinGolden.applyChipped(golden, SpinConfig.GOLDEN_CHIPPED_RETENTION.get());
             }
+            chargedOrGolden = golden > 1;
             damage *= impactHooks.damageMultiplier(owner, golden);
             if (level instanceof ServerLevel && SpinConfig.RESONANCE_ENABLED.get()) {
                 int sources = countResonanceSources(owner);
@@ -126,6 +147,7 @@ public final class SteelBallEntity extends AbstractArrow {
         entityData.set(SPINNING, spinning);
         entityData.set(WRECKING, stack.getItem() instanceof WreckingBallItem);
         entityData.set(SATELLITE, satellite);
+        updateAppearance(stack);
         if (satellite) {
             pickup = Pickup.DISALLOWED;
             setBaseDamage(SpinConfig.WRECKING_SATELLITE_DAMAGE.get());
@@ -140,7 +162,8 @@ public final class SteelBallEntity extends AbstractArrow {
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
         super.defineSynchedData(builder);
         builder.define(SPINNING, false).define(RETURNING, false).define(SATELLITES_RELEASED, false)
-                .define(WRECKING, false).define(SATELLITE, false).define(ROPE, ROPE_NONE);
+                .define(WRECKING, false).define(SATELLITE, false).define(ROPE, ROPE_NONE)
+                .define(STONE, false).define(SENSING, false).define(SCAN_EYE, false).define(SHARD_DROP, false).define(DYE, -1);
     }
 
     @Override
@@ -155,6 +178,31 @@ public final class SteelBallEntity extends AbstractArrow {
     public boolean areSatellitesReleased() { return entityData.get(SATELLITES_RELEASED); }
     public boolean isInGround() { return inGround; }
     public void setFromHolster(boolean value) { fromHolster = value; }
+    public boolean isStoneSphere() { return entityData.get(STONE); }
+    public int getBallDyeColor() { return entityData.get(DYE); }
+    public boolean isSensing() { return entityData.get(SENSING); }
+    public boolean hasScanEye() { return entityData.get(SCAN_EYE); }
+
+    public void setTechnique(BallTechnique technique) {
+        this.technique = technique;
+        entityData.set(SENSING, technique.isSensing());
+        entityData.set(SCAN_EYE, technique == BallTechnique.SCAN);
+    }
+
+    public void markChargedThrow() {
+        chargedOrGolden = true;
+    }
+
+    private void updateAppearance(ItemStack stack) {
+        entityData.set(STONE, stack.is(SpinAddon.STONE_SPHERE.get()));
+        entityData.set(DYE, SteelBallDyeRecipe.color(stack));
+    }
+
+    public void startShardDrop() {
+        setDeltaMovement(Vec3.ZERO);
+        entityData.set(SHARD_DROP, true);
+        if (getOwner() instanceof Player player && player.hasInfiniteMaterials()) pickup = Pickup.CREATIVE_ONLY;
+    }
 
     public void makeRope() {
         if (!level().isClientSide()) {
@@ -164,6 +212,13 @@ public final class SteelBallEntity extends AbstractArrow {
 
     @Override
     public void tick() {
+        if (entityData.get(SHARD_DROP)) {
+            if (!(level() instanceof ServerLevel server)) return;
+            if (getOwner() instanceof ServerPlayer owner && acceptableReturnOwner(owner)
+                    && SpinShardShooting.tick(server, this, owner, ++shardDropTicks)) return;
+            entityData.set(SHARD_DROP, false);
+            startReturning();
+        }
         if (isSatellite() && (inGround || tickCount > SpinConfig.WRECKING_SATELLITE_LIFETIME.get())) {
             if (!level().isClientSide()) {
                 discard();
@@ -200,7 +255,20 @@ public final class SteelBallEntity extends AbstractArrow {
                         .add(toOwner.normalize().scale(SpinConfig.BALL_RETURN_ACCELERATION.get())));
             }
         }
+        ServerPlayer scanner = null;
+        Vec3 scanFrom = position();
+        if (!level().isClientSide() && hasScanEye() && !isReturning()) {
+            if (getOwner() instanceof ServerPlayer viewer && acceptableReturnOwner(viewer)
+                    && BallTechnique.SCAN.isAvailable(viewer)) {
+                scanner = viewer;
+            } else {
+                startReturning();
+            }
+        }
         super.tick();
+        if (scanner != null && isAlive() && hasScanEye()) {
+            SpinScan.sweep(scanner, scanFrom, position(), scanContacts);
+        }
     }
 
     private boolean acceptableReturnOwner(@Nullable Entity owner) {
@@ -208,6 +276,7 @@ public final class SteelBallEntity extends AbstractArrow {
     }
 
     private void startReturning() {
+        if (isSensing()) setTechnique(BallTechnique.NONE);
         inGround = false;
         returnTicks = 0;
         setNoPhysics(true);
@@ -217,6 +286,8 @@ public final class SteelBallEntity extends AbstractArrow {
     }
 
     private void loseSpin() {
+        if (isSensing()) setTechnique(BallTechnique.NONE);
+        entityData.set(SHARD_DROP, false);
         entityData.set(ROPE, ROPE_NONE);
         entityData.set(RETURNING, false);
         entityData.set(SPINNING, false);
@@ -225,7 +296,7 @@ public final class SteelBallEntity extends AbstractArrow {
     }
 
     public boolean canBeSteered() {
-        return isAlive() && isSpinning() && !isReturning() && !inGround && !isSatellite();
+        return isAlive() && isSpinning() && !isReturning() && !inGround && !isSatellite() && !entityData.get(SHARD_DROP);
     }
 
     public boolean canBeRecalled() {
@@ -286,8 +357,9 @@ public final class SteelBallEntity extends AbstractArrow {
 
     @Override
     protected void onHit(HitResult hit) {
+        boolean mayChip = !isStoneSphere() && !isSensing();
         super.onHit(hit);
-        if (!level().isClientSide() && hit.getType() == HitResult.Type.BLOCK
+        if (mayChip && !level().isClientSide() && hit.getType() == HitResult.Type.BLOCK
                 && random.nextDouble() < SpinConfig.BALL_DAMAGED_CHANCE_ON_BLOCK_HIT.get()) {
             SteelBallItem.setChipped(getPickupItemStackOrigin(), true);
         }
@@ -295,6 +367,14 @@ public final class SteelBallEntity extends AbstractArrow {
 
     @Override
     protected void onHitBlock(BlockHitResult hit) {
+        if (isStoneSphere()) {
+            if (level() instanceof ServerLevel server) shatter(server, hit.getLocation());
+            return;
+        }
+        if (isSensing()) {
+            if (level() instanceof ServerLevel) landSensingThrow(hit.getLocation());
+            return;
+        }
         if (entityData.get(ROPE) == ROPE_FLYING && isSpinning() && !isReturning()) {
             if (level() instanceof ServerLevel) {
                 Entity owner = getOwner();
@@ -382,6 +462,10 @@ public final class SteelBallEntity extends AbstractArrow {
         if (!(level() instanceof ServerLevel server)) {
             return;
         }
+        if (isSensing()) {
+            landSensingThrow(hit.getLocation());
+            return;
+        }
         Entity target = hit.getEntity();
         Entity owner = getOwner();
         if (owner instanceof LivingEntity living) {
@@ -402,19 +486,28 @@ public final class SteelBallEntity extends AbstractArrow {
         float damage = (float) (getDeltaMovement().length() * getBaseDamage());
         boolean hurt;
         if (isSpinning() && !isSatellite() && owner instanceof LivingEntity living) {
+            boolean steel = !isStoneSphere();
             boolean chipped = SteelBallItem.isChipped(getPickupItemStackOrigin());
-            if (target instanceof AbstractHorse horse && SpinData.tryDetour(living, horse, chipped)) {
+            if (steel && target instanceof AbstractHorse horse && SpinData.tryDetour(living, horse, chipped)) {
                 hurt = true;
             }
             else if (target instanceof LivingEntity victim) {
-                SpinTuskCompat.beforeSpinningHit(victim, living, chipped);
-                impactHooks.beforeLivingHit(this, living, victim, chipped);
-                hurt = impactHooks.hurtLiving(this, living, victim, chipped, () -> target.hurt(source, damage));
+                if (steel) {
+                    SpinTuskCompat.beforeSpinningHit(victim, living, chipped);
+                    impactHooks.beforeLivingHit(this, living, victim, chipped);
+                    hurt = impactHooks.hurtLiving(this, living, victim, chipped,
+                            () -> hurtSteelBall(owner, victim, source, damage));
+                }
+                else {
+                    hurt = target.hurt(source, damage);
+                }
                 if (hurt) {
-                    SpinData.practiceHit(living, victim);
-                    impactHooks.afterLivingHit(this, living, victim, chipped);
-                    if (victim.isAlive()) {
-                        squeeze(server, living, victim, chipped, source);
+                    boolean techniqueHit = SpinTechniques.onBallHit(technique, living, victim);
+                    setTechnique(BallTechnique.NONE);
+                    SpinData.practiceHit(living, victim, techniqueHit ? 12 : chargedOrGolden ? 15 : 8);
+                    if (steel) {
+                        impactHooks.afterLivingHit(this, living, victim, chipped);
+                        if (victim.isAlive()) squeeze(server, living, victim, chipped, source);
                     }
                 }
             }
@@ -422,10 +515,17 @@ public final class SteelBallEntity extends AbstractArrow {
                 hurt = target.hurt(source, damage);
             }
         }
+        else if (!isStoneSphere() && !isSatellite() && target instanceof LivingEntity victim) {
+            hurt = hurtSteelBall(owner, victim, source, damage);
+        }
         else {
             hurt = target.hurt(source, damage);
         }
-        if (hurt) {
+        if (isStoneSphere()) {
+            if (!hurt) target.setRemainingFireTicks(previousFireTicks);
+            shatter(server, hit.getLocation());
+        }
+        else if (hurt) {
             if (enderman) {
                 return;
             }
@@ -444,6 +544,29 @@ public final class SteelBallEntity extends AbstractArrow {
                 changeMovementAfterHit(server);
             }
         }
+    }
+
+    private void landSensingThrow(Vec3 hit) {
+        if (!isReturning() && isSpinning()) {
+            if (getOwner() instanceof ServerPlayer viewer && viewer.level() == level()) {
+                SpinScan.impact(viewer, technique, position(), hit, scanContacts);
+            }
+            startReturning();
+        }
+    }
+
+    private static boolean hurtSteelBall(@Nullable Entity owner, LivingEntity victim, DamageSource source, float damage) {
+        if (owner instanceof ServerPlayer player) {
+            return SpinScan.hitWithWeakPoint(player, victim, damage, adjusted -> victim.hurt(source, (float) adjusted));
+        }
+        return victim.hurt(source, damage);
+    }
+
+    private void shatter(ServerLevel server, Vec3 at) {
+        server.sendParticles(new ItemParticleOption(ParticleTypes.ITEM, getPickupItemStackOrigin()),
+                at.x, at.y, at.z, 10, 0.14, 0.14, 0.14, 0.07);
+        playSound(SoundEvents.STONE_BREAK, 0.65F, 1.2F);
+        discard();
     }
 
     @Override
@@ -469,7 +592,8 @@ public final class SteelBallEntity extends AbstractArrow {
     }
 
     private void squeeze(ServerLevel server, LivingEntity owner, LivingEntity target, boolean chipped, DamageSource source) {
-        if (!SpinSqueeze.applies(SpinConfig.SQUEEZE_ENABLED.get(), SpinData.lessonOf(owner), SpinConfig.SQUEEZE_MIN_LESSON.get())) {
+        if (!SpinSqueeze.applies(SpinConfig.SQUEEZE_ENABLED.get(), SpinData.effectiveLessonOf(owner),
+                SpinConfig.SQUEEZE_MIN_LESSON.get())) {
             return;
         }
         double damagedMult = SpinConfig.BALL_DAMAGED_MULTIPLIER.get();
@@ -525,7 +649,7 @@ public final class SteelBallEntity extends AbstractArrow {
 
     @Override
     public void playerTouch(Player player) {
-        if (level().isClientSide() || !isAlive() || isSatellite()) {
+        if (level().isClientSide() || !isAlive() || isSatellite() || entityData.get(SHARD_DROP)) {
             return;
         }
         Entity owner = getOwner();
@@ -700,6 +824,10 @@ public final class SteelBallEntity extends AbstractArrow {
         nbt.putBoolean("FromHolster", fromHolster);
         nbt.putInt("ResonanceTicks", resonanceTicks);
         nbt.putBoolean("BreakerPayload", breakerPayload);
+        nbt.putBoolean("LoveTrainQualified", loveTrainQualified);
+        nbt.putBoolean("ChargedOrGolden", chargedOrGolden);
+        nbt.putString("Technique", technique.name());
+        if (entityData.get(SHARD_DROP)) nbt.putInt("ShardDropTicks", shardDropTicks);
     }
 
     @Override
@@ -721,6 +849,21 @@ public final class SteelBallEntity extends AbstractArrow {
         fromHolster = nbt.getBoolean("FromHolster");
         resonanceTicks = nbt.getInt("ResonanceTicks");
         breakerPayload = nbt.getBoolean("BreakerPayload");
+        loveTrainQualified = nbt.getBoolean("LoveTrainQualified");
+        chargedOrGolden = nbt.getBoolean("ChargedOrGolden");
+        updateAppearance(getPickupItemStackOrigin());
+        setTechnique(BallTechnique.NONE);
+        String savedTechnique = nbt.getString("Technique");
+        for (BallTechnique value : BallTechnique.values()) {
+            if (value.name().equals(savedTechnique)) {
+                setTechnique(value);
+                break;
+            }
+        }
+        if (nbt.contains("ShardDropTicks")) {
+            startShardDrop();
+            shardDropTicks = nbt.getInt("ShardDropTicks");
+        }
         setNoPhysics(isReturning());
         if (isSatellite()) {
             pickup = Pickup.DISALLOWED;
@@ -739,6 +882,7 @@ public final class SteelBallEntity extends AbstractArrow {
     public interface ImpactHooks {
         default double damageMultiplier(LivingEntity owner, double golden) { return golden; }
         default void onSpinThrow(Player owner, ItemStack ball) {}
+        default boolean qualifiesForLoveTrain(LivingEntity owner, ItemStack ball) { return false; }
         default void beforeLivingHit(SteelBallEntity ball, LivingEntity owner, LivingEntity target, boolean chipped) {}
         default boolean hurtLiving(SteelBallEntity ball, LivingEntity owner, LivingEntity target, boolean chipped, BooleanSupplier hurt) {
             return hurt.getAsBoolean();
@@ -752,11 +896,18 @@ public final class SteelBallEntity extends AbstractArrow {
     }
 
     public void onSpinThrow(Player owner) {
-        impactHooks.onSpinThrow(owner, getPickupItem());
+        if (!isSpinning() || isStoneSphere() || isSensing() || isSatellite()) return;
+        ItemStack ball = getPickupItem();
+        loveTrainQualified = impactHooks.qualifiesForLoveTrain(owner, ball);
+        impactHooks.onSpinThrow(owner, ball);
         breakerPayload = impactHooks.takesPayload(owner);
     }
 
     public boolean hasBreakerPayload() {
         return breakerPayload;
+    }
+
+    public boolean isLoveTrainQualified() {
+        return loveTrainQualified;
     }
 }

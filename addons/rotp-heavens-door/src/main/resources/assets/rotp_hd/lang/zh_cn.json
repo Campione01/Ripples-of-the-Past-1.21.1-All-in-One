@@ -61,7 +61,7 @@
   "gui.rotp_hd.book.stand": "替身：%s",
   "gui.rotp_hd.book.player_power": "能力：%s",
   "gui.rotp_hd.book.pages": "缺失书页：%s",
-  "gui.rotp_hd.book.remaining": "剩余：%s 刻",
+  "gui.rotp_hd.book.remaining": "剩余：%s 秒",
   "gui.rotp_hd.book.none": "无",
   "gui.rotp_hd.book.owner.none": "主人：无",
   "gui.rotp_hd.book.master": "替身使者：%s",
@@ -95,5 +95,6 @@
   "message.rotp_hd.forgot_swim": "你已经忘却了如何游泳",
   "message.rotp_hd.forgot_stand": "你已经忘却了如何去使用替身",
   "message.rotp_hd.forgot_craft": "你已经忘却了如何去制造",
-  "message.rotp_hd.forgot_use_containers": "你已经忘却了如何使用容器"
+  "message.rotp_hd.forgot_use_containers": "你已经忘却了如何使用容器",
+  "gui.rotp_hd.player_selection.page": "第 %s / %s 页"
 }

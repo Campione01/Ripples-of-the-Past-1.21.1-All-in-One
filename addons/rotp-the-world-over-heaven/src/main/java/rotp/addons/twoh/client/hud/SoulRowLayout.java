@@ -5,7 +5,7 @@ import java.util.List;
 
 /**
  * Where the soul row is drawn (owner via the coordinator, 2026-11-26): at its own place, unless the core shows a power's
- * energy bar there (Hamon, vampire, zombie, pillar man: the row the soul counter shares with them). Then it moves down
+ * energy bar there (Hamon, vampire, zombie, pillar man, and Spin's own: the row the soul counter shares with them). Then it moves down
  * below the bar, and below whatever else of the core's HUD would cover it there (the Stand toggles, the skill bar), so
  * both are seen whole. Without an energy bar in its way it never moves. Pure: the HUD passes the core elements' boxes.
  */
@@ -48,6 +48,25 @@ public final class SoulRowLayout {
         return name.startsWith("energy_");
     }
 
+    /** Spin's energy bar, a core HudElement of the Spin add-on at the same place as the energy bars (81, 28). */
+    static final String SPIN_ENERGY = "rotp_spin_energy";
+    /** Spin draws its "current / max" label this far right of the bar (SpinEnergyBar.LABEL_GAP). */
+    static final int SPIN_LABEL_GAP = 4;
+
+    static boolean isSpinEnergy(String name) {
+        return SPIN_ENERGY.equals(name);
+    }
+
+    /** The bars the row moves below: the core's energy bars and Spin's. */
+    static boolean blocksRow(String name) {
+        return isEnergy(name) || isSpinEnergy(name);
+    }
+
+    /** Spin's drawn extent: its bar and the label to the bar's right, {@code labelWidth} pixels wide. */
+    public static Box spinExtent(Box bar, int labelWidth) {
+        return new Box(bar.x(), bar.y(), bar.w() + SPIN_LABEL_GAP + labelWidth, bar.h());
+    }
+
     static boolean isBar(String name) {
         return isEnergy(name) || "stamina_bar".equals(name);
     }
@@ -73,7 +92,7 @@ public final class SoulRowLayout {
     public static int rowY(Box row, List<Element> core) {
         boolean energyInWay = false;
         for (Element e : core) {
-            if (e.shown() && isEnergy(e.name()) && row.overlaps(covered(e))) {
+            if (e.shown() && blocksRow(e.name()) && row.overlaps(covered(e))) {
                 energyInWay = true;
                 break;
             }
@@ -86,7 +105,7 @@ public final class SoulRowLayout {
             Box at = new Box(row.x(), y, row.w(), row.h());
             int below = Integer.MIN_VALUE;
             for (Element e : core) {
-                if (!e.shown() || !(isEnergy(e.name()) || isBelowBars(e.name()))) {
+                if (!e.shown() || !(blocksRow(e.name()) || isBelowBars(e.name()))) {
                     continue;
                 }
                 Box c = covered(e);

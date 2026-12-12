@@ -67,6 +67,7 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
     private boolean infiniteSpinning;
     private boolean standInNail;
     private boolean executionCharging;
+    private boolean nailMode;
     private boolean charging;
     private boolean fired;
     private int chargeTicks;
@@ -280,6 +281,25 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
             Arrays.fill(sharedCooldownLengths, 0);
             sync();
         }
+    }
+
+    public boolean isNailMode() {
+        return nailMode;
+    }
+
+    public void toggleNailMode() {
+        nailMode = !nailMode;
+        sync();
+    }
+
+    public void fireQuickNail() {
+        if (act == TuskAddon.ACT_1) {
+            fireBurst(1);
+        } else if (canFireAct2()) {
+            fireAct2(0);
+        }
+        resetCharge();
+        sync();
     }
 
     public boolean isCharging() {
@@ -583,6 +603,7 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
             return true;
         }
         cancelTransient();
+        nailMode = false;
         previousAct = act;
         act = next;
         if (act == TuskAddon.ACT_1) {
@@ -769,6 +790,10 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
             }
             return;
         }
+        if (nailMode && act4Stand() == null) {
+            nailMode = false;
+            sync();
+        }
         tickActChange();
         TuskGoldenSpin.tick(owner);
         if (nailReady || hasCooldown && owner.tickCount % 20 == 0) {
@@ -828,6 +853,7 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
         tag.putInt("AirThrowTicks", airThrowTicks);
         tag.putInt("AirThrowMask", airThrowMask);
         tag.putBoolean("AirThrowLeft", airThrowArm == HumanoidArm.LEFT);
+        tag.putBoolean("NailMode", nailMode);
         tag.putBoolean("Charging", charging);
         tag.putBoolean("Fired", fired);
         tag.putInt("ChargeTicks", chargeTicks);
@@ -866,6 +892,7 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
         airThrowTicks = Mth.clamp(tag.getInt("AirThrowTicks"), 0, AIR_THROW_DURATION);
         airThrowMask = tag.getInt("AirThrowMask") & ((1 << NAILS_PER_HAND) - 1);
         airThrowArm = tag.getBoolean("AirThrowLeft") ? HumanoidArm.LEFT : HumanoidArm.RIGHT;
+        nailMode = tag.getBoolean("NailMode");
         charging = tag.getBoolean("Charging");
         fired = tag.getBoolean("Fired");
         chargeTicks = Mth.clamp(tag.getInt("ChargeTicks"), 0, fullChargeTicks());
@@ -904,6 +931,7 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
         shotSlot = 0;
         act2FireDelay = 0;
         stateSynced = false;
+        nailMode = false;
         cavalrySpin = 0;
         infiniteSpinning = false;
         standInNail = false;

@@ -22,6 +22,7 @@ import rotp.addons.twoh.overwrite.OverwriteAvailability.Code;
 import rotp.addons.twoh.overwrite.OverwriteTargetLock.Resolution;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits.FormTarget;
+import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits.Limits;
 import rotp.core.api.history.SilentBlocks;
 
 /** Single-source FORM operations with an item result. The caller owns charging and accounting. */
@@ -41,7 +42,7 @@ final class TwohItemForms {
         ItemEntity sourceItem = target.entity() instanceof ItemEntity item ? item : null;
         int count = sourceItem == null ? 1
                 : Math.min(sourceItem.getItem().getCount(), output.getDefaultInstance().getMaxStackSize());
-        Refusal refusal = ItemCreation.releaseRefusal(actor, output, count);
+        Refusal refusal = changeRefusal(actor, output, count);
         if (refusal != null) {
             return new Preparation(refusalCode(refusal), refusal, null);
         }
@@ -73,7 +74,25 @@ final class TwohItemForms {
         if (refusal != null) {
             return refusal;
         }
+        return rarityRefusal(actor, item, TwohCorpseLimits.limitsFor(actor, FORM));
+    }
+
+    static @Nullable Refusal changeRefusal(ServerPlayer actor, Item item, int count) {
+        Refusal refusal = ItemCreation.releaseRefusal(actor, item, count);
+        if (refusal != null) return refusal;
         var limits = TwohCorpseLimits.limitsFor(actor, FORM);
+        return ownMaterialsOnly(limits) ? rarityRefusal(actor, item, limits) : null;
+    }
+
+    static boolean ownMaterialsOnly(ServerPlayer actor) {
+        return ownMaterialsOnly(TwohCorpseLimits.limitsFor(actor, FORM));
+    }
+
+    private static boolean ownMaterialsOnly(Limits limits) {
+        return limits.enabled("previously_owned") && limits.number("max_side", 7) < 3;
+    }
+
+    private static @Nullable Refusal rarityRefusal(ServerPlayer actor, Item item, Limits limits) {
         boolean eligible = TwohCorpseLimits.formItemEligible(limits, true, true,
                 item.getDefaultInstance().getRarity() == Rarity.COMMON, TwohItemScarcity.value(actor.server, item));
         return eligible ? null : Refusal.TOO_RARE;
@@ -192,7 +211,7 @@ final class TwohItemForms {
             if (!sameSource) {
                 return rejected(Code.TARGET_LOST);
             }
-            Refusal refusal = creation ? creationRefusal(actor, item, count) : ItemCreation.releaseRefusal(actor, item, count);
+            Refusal refusal = creation ? creationRefusal(actor, item, count) : changeRefusal(actor, item, count);
             if (creation && refusal == null && creationCount(actor, item, count) != count) {
                 refusal = Refusal.INVALID_COUNT;
             }

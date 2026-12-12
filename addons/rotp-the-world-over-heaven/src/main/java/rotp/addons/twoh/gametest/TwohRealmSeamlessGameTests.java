@@ -427,7 +427,7 @@ public final class TwohRealmSeamlessGameTests {
         wire.atCleanup(() -> unblock.complete(null));
 
         helper.startSequence().thenExecute(() -> openArrival(helper, wire))
-                .thenWaitUntil(() -> wire.awaitTransfer(heaven)).thenExecute(() -> {
+                .thenWaitUntil(() -> RealmArrivalFixtures.awaitPaced(heaven, () -> wire.awaitTransfer(heaven))).thenExecute(() -> {
                     wire.verifyTransfer(heaven, true, Vec3.ZERO);
                     wire.resetTrace();
                     for (var holder : origin.getChunkSource().chunkMap.getChunks()) {
@@ -462,7 +462,7 @@ public final class TwohRealmSeamlessGameTests {
         NeoForge.EVENT_BUS.addListener(watch);
         wire.atCleanup(() -> NeoForge.EVENT_BUS.unregister(watch));
         helper.startSequence().thenExecute(() -> openArrival(helper, wire))
-                .thenWaitUntil(() -> wire.awaitTransfer(heaven)).thenExecute(() -> {
+                .thenWaitUntil(() -> RealmArrivalFixtures.awaitPaced(heaven, () -> wire.awaitTransfer(heaven))).thenExecute(() -> {
                     helper.assertTrue(dropped[0], "A63_PROBE_PENDING_CENTER_WAS_NOT_DROPPED");
                     wire.verifyTransfer(heaven, true, Vec3.ZERO);
                 }).thenSucceed();
@@ -597,7 +597,7 @@ public final class TwohRealmSeamlessGameTests {
                     player.setXRot(-23);
                     player.setDeltaMovement(ENTRY_MOTION);
                     helper.assertTrue(RealmArrivalFixtures.sendPrepared(List.of(player), 30), "A63_WIRE_COULD_NOT_OPEN_REALM");
-                }).thenWaitUntil(() -> wire.awaitTransfer(heaven))
+                }).thenWaitUntil(() -> RealmArrivalFixtures.awaitPaced(heaven, () -> wire.awaitTransfer(heaven)))
                 .thenExecute(() -> {
                     helper.assertTrue(player.level() == heaven, "A63_WIRE_ENTRY_WRONG_LEVEL");
                     if (negotiated) {

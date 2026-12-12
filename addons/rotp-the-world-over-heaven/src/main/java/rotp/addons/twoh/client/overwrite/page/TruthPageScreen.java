@@ -22,6 +22,7 @@ import rotp.addons.twoh.client.TwohStands;
 import rotp.addons.twoh.client.hud.CorpsePower;
 import rotp.addons.twoh.client.overwrite.BodySize;
 import rotp.addons.twoh.client.overwrite.CorpseCaps;
+import rotp.addons.twoh.client.overwrite.CorpseOps;
 import rotp.addons.twoh.client.overwrite.AttrCatalogue;
 import rotp.addons.twoh.client.overwrite.AttrText;
 import rotp.addons.twoh.client.overwrite.AttrUi;
@@ -30,19 +31,18 @@ import rotp.addons.twoh.client.overwrite.FormVariants;
 import rotp.addons.twoh.client.overwrite.IndividualTime;
 import rotp.addons.twoh.client.overwrite.IndividualTimeStates;
 import rotp.addons.twoh.client.overwrite.OwCodes;
+import rotp.addons.twoh.client.overwrite.OwFeedback;
 import rotp.addons.twoh.client.overwrite.OwCodes.DeadCategory;
 import rotp.addons.twoh.client.overwrite.OwCodes.Group;
 import rotp.addons.twoh.client.overwrite.OwCodes.StateCode;
 import rotp.addons.twoh.client.overwrite.OwCodes.TargetKind;
 import rotp.addons.twoh.client.overwrite.OwModel;
-import rotp.addons.twoh.client.overwrite.OwModel.Assignment;
 import rotp.addons.twoh.client.overwrite.OwModel.CrosshairRow;
 import rotp.addons.twoh.client.overwrite.OwModel.DeadRow;
 import rotp.addons.twoh.client.overwrite.OwModel.LedgerEntry;
 import rotp.addons.twoh.client.overwrite.OwModel.MarkRow;
 import rotp.addons.twoh.client.overwrite.OwModel.OpDef;
 import rotp.addons.twoh.client.overwrite.OwModel.Page;
-import rotp.addons.twoh.client.overwrite.OwModel.Pending;
 import rotp.addons.twoh.client.overwrite.OwModel.Preset;
 import rotp.addons.twoh.client.overwrite.OwModel.ProcessEntry;
 import rotp.addons.twoh.client.overwrite.OwModel.StandRow;
@@ -58,6 +58,7 @@ import rotp.addons.twoh.client.overwrite.OwState;
 import rotp.addons.twoh.client.overwrite.OwText;
 import rotp.addons.twoh.client.overwrite.OwItems;
 import rotp.addons.twoh.client.overwrite.WorldModel;
+import rotp.addons.twoh.client.overwrite.WriteReceipts;
 import rotp.addons.twoh.client.overwrite.edit.ItemTooltipLines;
 import rotp.addons.twoh.client.overwrite.fx.IndividualTimeFx;
 import rotp.addons.twoh.client.overwrite.timeflow.TimeFlowTab;
@@ -89,12 +90,11 @@ import net.neoforged.fml.ModList;
  * The Truth Page (frontend brief 5), in the core's paper style (owner, 2026-11-26): the JoJo menu's paper window with
  * the page's tabs on its right, the settings screen's header, two columns. A view of the server's snapshot that never
  * invents state. Tabs: Marks (search, tick boxes, favourites, the crosshair target, the marked, the marked Stands when
- * there are any, the dead; the batch
- * bar at the foot; on the right what waits, or a batch's detail), Target, Self, Held item, World ({@link WorldTab}),
- * Time Flow ({@link TimeFlowTab}), My Overwrites and Presets. Every list that can overflow has the paper list's bar:
- * the wheel, dragging, a click on the track (a page), Page Up and Page Down, Home and End. Controls stay local until
- * Inscribe, Remove or Pin;
- * the game does not pause; closing is instant and tells the server.
+ * there are any, the dead; the batch bar at the foot; on the right a batch's detail), Target, Self, Held item, World
+ * ({@link WorldTab}), Time Flow ({@link TimeFlowTab}), My Overwrites and Presets. Every list that can overflow has the
+ * paper list's bar: the wheel, dragging, a click on the track (a page), Page Up and Page Down, Home and End. Controls
+ * stay local until Inscribe or Pin, and an inscription is real at once (owner, 2026-12-11: no channel, no waiting
+ * list); the game does not pause; closing is instant and tells the server.
  */
 public final class TruthPageScreen extends Screen {
     private enum Tab {
@@ -130,12 +130,18 @@ public final class TruthPageScreen extends Screen {
         }
     }
 
+    /** An amount slider this frame, for the wheel over it. */
+    private record SliderArea(int x, int y, int w, int h, boolean batch, OwModel.Magnitude mag) {
+        boolean contains(double mx, double my) {
+            return mx >= x && my >= y && mx < x + w && my < y + h;
+        }
+    }
+
     private static final int FOLD_H = 13;
     private static final int CROSS_H = 26;
     private static final int MARK_H = 22;
     private static final int DEAD_H = 32;
     private static final int STAND_H = 22;
-    private static final int QUEUE_H = 24;
     private static final int OP_H = 22;
     /** An operation row whose line under the name takes two lines (no ellipsis at 640 x 400: 16:4x review). */
     private static final int OP_H2 = OP_H + 10;
@@ -168,6 +174,10 @@ public final class TruthPageScreen extends Screen {
     private final MarkSelection ticked = new MarkSelection();
     private int batchOp = -1;
     private double batchMagnitude;
+    /** The last answer this page has taken in, and what a batch's answer left unwritten (one line, or null). */
+    private long receiptSeen = OwState.receipt() != null ? OwState.receipt().seq() : 0;
+    @Nullable
+    private Component batchFailures;
     private boolean crossOpen = true;
     /** The Held item tab shows the off hand. */
     private boolean heldOff;
@@ -283,17 +293,6 @@ public final class TruthPageScreen extends Screen {
 
         @Override
         @Nullable
-        public WorldModel.Order pendingWorld() {
-            for (Assignment a : page.assignments()) {
-                if (a.world() != null) {
-                    return a.world();
-                }
-            }
-            return null;
-        }
-
-        @Override
-        @Nullable
         public String playerName() {
             return minecraft != null && minecraft.player != null ? minecraft.player.getGameProfile().getName() : null;
         }
@@ -388,7 +387,6 @@ public final class TruthPageScreen extends Screen {
     private StandRow lastStand;
 
     private final PaperScroll marksScroll = new PaperScroll();
-    private final PaperScroll queueScroll = new PaperScroll();
     private final PaperScroll batchScroll = new PaperScroll();
     private final PaperScroll truthScroll = new PaperScroll();
     private final PaperScroll opsScroll = new PaperScroll();
@@ -409,6 +407,7 @@ public final class TruthPageScreen extends Screen {
     private int mouseY;
     private final List<Hit> hits = new ArrayList<>();
     private final List<Region> regions = new ArrayList<>();
+    private final List<SliderArea> sliders = new ArrayList<>();
     @Nullable
     private List<FormattedCharSequence> tooltip;
     /** The rows the number keys select on the Target and Self tabs, top to bottom. */
@@ -602,10 +601,33 @@ public final class TruthPageScreen extends Screen {
         if (tab == Tab.TIME_FLOW) {
             timeFlow.tick();
         }
+        WriteReceipts.Receipt receipt = OwState.receipt();
+        if (receipt != null && receipt.seq() != receiptSeen) {
+            receiptSeen = receipt.seq();
+            if (receipt.batch()) {
+                // the rows written leave the batch; those refused stay ticked and are named under the total
+                WriteReceipts.writtenMarks(receipt.lines()).forEach(ticked::untick);
+                batchFailures = WriteReceipts.batchFailures(receipt.lines());
+            }
+        }
         ticked.keepListed(page.marks());
         if (ticked.isEmpty()) {
             batchOp = -1;
+            batchFailures = null;
         }
+    }
+
+    /** How long a single write's answer stays on its row's detail: ten seconds, or until another row is chosen. */
+    private static final int RECEIPT_TICKS = 200;
+
+    @Nullable
+    private WriteReceipts.Line receiptFor(TargetKind kind, int row, OpDef op) {
+        WriteReceipts.Receipt receipt = OwState.receipt();
+        long now = minecraft.level != null ? minecraft.level.getGameTime() : 0;
+        if (receipt == null || now - receipt.at() > RECEIPT_TICKS || now < receipt.at()) {
+            return null;
+        }
+        return WriteReceipts.lineFor(receipt, kind, row, op.index());
     }
 
     private boolean hover(int x, int y, int w, int h) {
@@ -632,6 +654,7 @@ public final class TruthPageScreen extends Screen {
         layout = PageLayout.of(width, height);
         hits.clear();
         regions.clear();
+        sliders.clear();
         tooltip = null;
         shownOps.clear();
         this.mouseX = mouseX;
@@ -649,7 +672,7 @@ public final class TruthPageScreen extends Screen {
                     batchColumn(g);
                 }
                 else {
-                    queueColumn(g);
+                    batchHint(g);
                 }
             }
             case TARGET -> {
@@ -735,9 +758,8 @@ public final class TruthPageScreen extends Screen {
                         PlayerFaceRenderer.draw(g, minecraft.player.getSkin(), ix, iy, 16);
                     }
                 }
-                case HELD -> g.renderItem(minecraft.player != null && !minecraft.player.getMainHandItem().isEmpty()
-                        ? minecraft.player.getMainHandItem() : new ItemStack(Items.IRON_SWORD), ix, iy);
-                case WORLD -> g.renderItem(new ItemStack(Items.CLOCK), ix, iy);
+                case HELD -> g.renderItem(new ItemStack(Items.IRON_SWORD), ix, iy);
+                case WORLD -> g.renderItem(new ItemStack(Items.GRASS_BLOCK), ix, iy);
                 case TIME_FLOW -> g.blitSprite(TimeFlowTab.TAB_ICON, ix, iy, 16, 16);
                 case LEDGER -> g.renderItem(new ItemStack(Items.WRITABLE_BOOK), ix, iy);
                 case PRESETS -> g.blitSprite(TAB_PRESETS, ix, iy, 16, 16);
@@ -996,23 +1018,7 @@ public final class TruthPageScreen extends Screen {
             double frac = row.reach() > 0 ? Math.min(1, row.distance() / row.reach()) : 1;
             g.fill(bx, y + 14, bx + (int) (30 * frac), y + 17, in ? INK_SOFT : ERROR);
         }
-        pendingTag(g, row.pending(), x + w, y + 2, true);
         hit(x, y, w, CROSS_H - 2, top, bottom, () -> select(TargetKind.CROSSHAIR, -1));
-    }
-
-    /** The operation waiting on a row: the quill, its name and price, in the core's waiting colour. */
-    private void pendingTag(GuiGraphics g, @Nullable Pending pending, int at, int y, boolean rightAligned) {
-        if (pending == null) {
-            return;
-        }
-        OwState.defs().op(pending.opIndex()).ifPresent(op -> {
-            Component label = Component.translatable("gui.rotp_twoh.page.pending", op.name(),
-                    OwText.price(pending.cost()));
-            int w = PageDraw.width(label);
-            int x = rightAligned ? at - w : at + 9;
-            g.blitSprite(PageDraw.INSCRIBE, x - 9, y + 1, 7, 7);
-            PageDraw.text(g, label, x, y, PENDING);
-        });
     }
 
     private void markRow(GuiGraphics g, MarkRow row, int x, int y, int w, int top, int bottom) {
@@ -1049,7 +1055,6 @@ public final class TruthPageScreen extends Screen {
         PageDraw.cross(g, x + w - 9, y + 2, crossHover);
         hit(x + w - 10, y + 1, 10, 10, top, bottom, () -> OwRequests.forget(page.nonce(), TargetKind.MARK, row.row()));
         PageDraw.health(g, tx, y + 14, 36, row.truth().health(), row.truth().maxHealth());
-        pendingTag(g, row.pending(), tx + 42, y + 12, false);
         hit(x + 13, y, w - 13 - 22, MARK_H, top, bottom, () -> select(TargetKind.MARK, row.row()));
     }
 
@@ -1072,12 +1077,7 @@ public final class TruthPageScreen extends Screen {
         hit(x + w - 10, y + 1, 10, 10, top, bottom, () -> OwRequests.forget(page.nonce(), TargetKind.MARK, row.row()));
         Component line = Component.translatable("gui.rotp_twoh.page.trace.line", dimensionName(row.trace().dimension()),
                 TraceRows.clock(TraceRows.secondsLeft(row.trace(), gameTime())));
-        int lineW = w - 34;
-        if (row.pending() != null) {
-            pendingTag(g, row.pending(), x + w, y + 12, true);
-            lineW = w - 34 - 70;
-        }
-        PageDraw.fitText(g, line, tx, y + 12, lineW, INK_SOFT);
+        PageDraw.fitText(g, line, tx, y + 12, w - 34, INK_SOFT);
         hit(x, y, w - 22, MARK_H, top, bottom, () -> select(TargetKind.MARK, row.row()));
     }
 
@@ -1123,23 +1123,8 @@ public final class TruthPageScreen extends Screen {
             OwRequests.forget(page.nonce(), TargetKind.STAND, row.row());
             playSound(false);
         });
-        int lineW = w - 34;
-        if (row.pending() != null) {
-            int tagW = pendingWidth(row.pending());
-            pendingTag(g, row.pending(), x + w, y + 12, true);
-            lineW -= tagW + 6;
-        }
-        PageDraw.fitText(g, standLine(row), tx, y + 12, lineW, INK_SOFT);
+        PageDraw.fitText(g, standLine(row), tx, y + 12, w - 34, INK_SOFT);
         hit(x, y, w - 12, STAND_H, top, bottom, () -> select(TargetKind.STAND, row.row()));
-    }
-
-    /** The width {@link #pendingTag} takes with its quill, or 0 when nothing waits. */
-    private int pendingWidth(@Nullable Pending pending) {
-        if (pending == null) {
-            return 0;
-        }
-        return OwState.defs().op(pending.opIndex()).map(op -> PageDraw.width(Component.translatable(
-                "gui.rotp_twoh.page.pending", op.name(), OwText.price(pending.cost()))) + 9).orElse(0);
     }
 
     private long gameTime() {
@@ -1170,14 +1155,9 @@ public final class TruthPageScreen extends Screen {
         boolean blocked = row.state() != StateCode.OK;
         // an erased player (the v2 wire's ERASED row): his price restores his truth, and the times are his erasure's
         boolean erased = row.category() == DeadCategory.ERASED;
-        if (row.pending() != null) {
-            pendingTag(g, row.pending(), x + w, y + 2, true);
-        }
-        else {
-            Component price = Component.translatable(erased ? "gui.rotp_twoh.page.restore_price"
-                    : "gui.rotp_twoh.page.revive_price", OwText.price(row.price()));
-            PageDraw.textRight(g, price, x + w, y + 2, blocked ? INK_FAINT : row.price() > page.souls() ? ERROR : INK);
-        }
+        Component price = Component.translatable(erased ? "gui.rotp_twoh.page.restore_price"
+                : "gui.rotp_twoh.page.revive_price", OwText.price(row.price()));
+        PageDraw.textRight(g, price, x + w, y + 2, blocked ? INK_FAINT : row.price() > page.souls() ? ERROR : INK);
         long now = minecraft.level != null ? minecraft.level.getGameTime() : 0;
         Object[] ago = OwText.ago(OwText.secondsAgo(row.secondsAgo(), row.receivedAt(), now));
         Component when = Component.translatable("gui.rotp_twoh.page.ago." + ago[0], ago[1]);
@@ -1270,22 +1250,6 @@ public final class TruthPageScreen extends Screen {
             batchOp = -1;
             playSound(false);
         });
-        bx += bw + 3;
-        List<Integer> waiting = new ArrayList<>();
-        for (MarkRow r : tickedRows()) {
-            if (r.pending() != null) {
-                waiting.add(r.row());
-            }
-        }
-        Component clear = Component.translatable("gui.rotp_twoh.page.batch.clear_pending");
-        bw = PageDraw.buttonWidth(clear, false);
-        PageDraw.button(g, clear, bx, by, bw, 16, !waiting.isEmpty(), !waiting.isEmpty() && hover(bx, by, bw, 16), null);
-        if (!waiting.isEmpty()) {
-            hit(bx, by, bw, 16, () -> {
-                OwRequests.clearRows(page.nonce(), waiting);
-                playSound(false);
-            });
-        }
         int ix = x;
         for (OpDef op : batchOps()) {
             boolean on = op.index() == batchOp;
@@ -1296,7 +1260,8 @@ public final class TruthPageScreen extends Screen {
             hover.zone(g, ix, y + 35, 19, 19, opNote(op, true));
             hit(ix, y + 35, 19, 19, () -> {
                 batchOp = on ? -1 : op.index();
-                batchMagnitude = initial(op);
+                OwModel.Magnitude range = batchRange(op);
+                batchMagnitude = range != null ? range.initial() : initial(op);
                 batchScroll.home();
                 playSound(false);
             });
@@ -1316,7 +1281,7 @@ public final class TruthPageScreen extends Screen {
         OpDef op = OwState.defs().op(batchOp).orElse(null);
         if (op == null) {
             batchOp = -1;
-            queueColumn(g);
+            batchHint(g);
             return;
         }
         int x = layout.rightX();
@@ -1328,8 +1293,9 @@ public final class TruthPageScreen extends Screen {
         y += 20;
         List<MarkRow> rows = tickedRows();
         boolean several = rows.size() > 1;
-        if (op.magnitude() != null) {
-            OwModel.Magnitude mag = op.magnitude();
+        OwModel.Magnitude mag = batchRange(op);
+        if (mag != null) {
+            batchMagnitude = mag.clamp(batchMagnitude);
             Component unit = Component.translatable("overwrite.rotp_twoh.unit." + mag.unit());
             PageDraw.text(g, unit, x, y + 5, INK_SOFT);
             int sx = x + Math.max(28, PageDraw.width(unit) + 6);
@@ -1375,23 +1341,21 @@ public final class TruthPageScreen extends Screen {
         y += 4;
         PageDraw.fitText(g, Component.translatable("gui.rotp_twoh.page.batch.total", count, OwText.souls(total),
                 OwText.souls(page.souls())), x, y, w, total > page.souls() ? ERROR : INK);
-        y += 10;
-        int ticks = BatchTotals.chargeTicks(OwPricing.chargeTicks(total));
-        if (ticks > 0) {
-            PageDraw.fitText(g, Component.translatable("gui.rotp_twoh.page.charge",
-                    OwText.oneDecimal(ticks / 20.0)), x, y, w, INK_SOFT);
+        if (batchFailures != null) {
+            PageDraw.fitText(g, batchFailures, x, y + 11, w, ERROR);
         }
         int by = layout.bottom() - 18;
         Component write = Component.translatable("gui.rotp_twoh.page.batch.write", count);
         int bw = Math.max(64, PageDraw.buttonWidth(write, false));
-        boolean can = count > 0;
+        boolean can = count > 0 && total <= page.souls();
         PageDraw.button(g, write, x, by, bw, 18, can, can && hover(x, by, bw, 18), null);
         if (can) {
-            double mag = batchMagnitude;
+            double amount = batchMagnitude;
             int opIndex = op.index();
+            // written at once; the batch stays open so a row the server refused still shows why
             hit(x, by, bw, 18, () -> {
-                OwRequests.inscribeRows(page.nonce(), send, opIndex, mag, 0, false);
-                batchOp = -1;
+                batchFailures = null;
+                OwRequests.inscribeRows(page.nonce(), send, opIndex, amount, 0, false);
                 playSound(false);
             });
         }
@@ -1400,128 +1364,16 @@ public final class TruthPageScreen extends Screen {
         PageDraw.button(g, cancel, x + bw + 3, by, cw, 18, true, hover(x + bw + 3, by, cw, 18), null);
         hit(x + bw + 3, by, cw, 18, () -> {
             batchOp = -1;
+            batchFailures = null;
             playSound(false);
         });
     }
 
-    // ---------------------------------------------------------------------------------------------- Waiting
-    private void queueColumn(GuiGraphics g) {
-        int x = layout.rightX();
-        int w = layout.rightW();
-        List<Assignment> queue = page.assignments();
-        int y = layout.top();
-        PageDraw.bold(g, Component.translatable("gui.rotp_twoh.page.waiting", queue.size()), x, y + 2, w, INK);
-        y += 15;
-        int footer = 34;
-        int listTop = y;
-        int listBottom = layout.bottom() - footer;
-        int rowW = w - PaperScroll.BAR_W - 3;
-        g.enableScissor(x - PageDraw.POINTER_ROOM, listTop, x + w, listBottom);
-        int at = listTop - queueScroll.offset();
-        if (queue.isEmpty()) {
-            PageDraw.wrap(g, Component.translatable("gui.rotp_twoh.page.waiting.none"), x, at, rowW, INK_SOFT,
-                    Integer.MAX_VALUE);
-        }
-        for (int i = 0; i < queue.size(); i++) {
-            if (at + QUEUE_H > listTop && at < listBottom) {
-                queueRow(g, queue.get(i), i, x, at, rowW, listTop, listBottom);
-            }
-            at += QUEUE_H;
-        }
-        g.disableScissor();
-        list(g, queueScroll, x - 2, listTop, x + w - PaperScroll.BAR_W, listBottom, Math.max(1, queue.size()) * QUEUE_H,
-                QUEUE_H);
-        y = listBottom + 4;
-        long total = page.waitingTotal();
-        PageDraw.fitText(g, Component.translatable("gui.rotp_twoh.page.total", OwText.souls(total),
-                OwText.souls(page.souls())), x, y, w, total > page.souls() ? ERROR : INK);
-        int ticks = OwPricing.chargeTicks(total);
-        if (!queue.isEmpty() && ticks > 0) {
-            PageDraw.text(g, Component.translatable("gui.rotp_twoh.page.charge", OwText.oneDecimal(ticks / 20.0)), x,
-                    y + 11, INK_SOFT);
-        }
-        Component clear = Component.translatable("gui.rotp_twoh.page.clear_all");
-        int bw = PageDraw.buttonWidth(clear, false);
-        boolean can = !queue.isEmpty();
-        PageDraw.button(g, clear, x + w - bw, y + 4, bw, 16, can, can && hover(x + w - bw, y + 4, bw, 16), null);
-        if (can) {
-            hit(x + w - bw, y + 4, bw, 16, this::clearAll);
-        }
-    }
-
-    private void queueRow(GuiGraphics g, Assignment a, int i, int x, int y, int w, int top, int bottom) {
-        PageDraw.rowBack(g, x - 2, y, w + 2, QUEUE_H - 2, false, hover(x, y, w, QUEUE_H - 2));
-        PageDraw.text(g, (i + 1) + ".", x, y + 6, INK_SOFT);
-        int entity = a.target() == TargetKind.MARK ? page.mark(a.row()).map(MarkRow::entityId).orElse(-1) : -1;
-        if (a.target() == TargetKind.MARK) {
-            page.mark(a.row()).ifPresent(m -> PageDraw.typeIcon(g, m.type(), entity, x + 12, y + 2, false));
-        }
-        else if (a.target() == TargetKind.DEAD) {
-            page.deadRow(a.row()).ifPresent(d -> PageDraw.typeIcon(g, d.type(), -1, x + 12, y + 2, true));
-        }
-        else if (a.target() == TargetKind.STAND && page.stand(a.row()).isPresent()) {
-            StandRow s = page.stand(a.row()).get();
-            StandIcons.draw(g, s.standId(), x + 12, y + 2, 16, s.out() ? 0xFFFFFFFF : RECALLED_TINT);
-        }
-        else if (worldRule(a) != null) {
-            g.blitSprite(worldRule(a).icon(), x + 12, y + 2, 16, 16);
-        }
-        else {
-            g.blitSprite(PageDraw.INSCRIBE, x + 16, y + 6, 7, 7);
-        }
-        WorldModel.RuleDef rule = worldRule(a);
-        if (rule != null) {
-            // H1-D14: a world rule waits under its own name, where and how, as the World tab's zone rows read
-            WorldModel.Order o = a.world();
-            PageDraw.fitText(g, rule.nameWith(o), x + 32, y + 1, w - 32 - 34, INK);
-            PageDraw.fitText(g, Component.translatable("gui.rotp_twoh.world.zone_line",
-                    Component.translatable("gui.rotp_twoh.world.owner.you"),
-                    WorldModel.scopeLabel(o.scope(), o.radius(), null, true), o.form().label()), x + 32, y + 11,
-                    w - 32 - 34, INK_SOFT);
-        }
-        else {
-            PageDraw.fitText(g, queueName(a), x + 32, y + 1, w - 32 - 34, INK);
-            OwState.defs().op(a.opIndex()).ifPresent(op -> {
-                int nw = Math.min(70, PageDraw.width(op.name()));
-                PageDraw.fitText(g, op.name(), x + 32, y + 11, 70, INK_SOFT);
-                g.blitSprite(op.kind().sprite(), x + 32 + nw + 4, y + 12, 7, 7);
-            });
-        }
-        PageDraw.textRight(g, Component.literal(OwText.price(a.cost())), x + w, y + 6, INK);
-        hit(x, y, w, QUEUE_H - 2, top, bottom, () -> select(a.target(), a.row()));
-    }
-
-    /** The world rule a waiting assignment writes, as the catalogue knows it; null for any other. */
-    @Nullable
-    private static WorldModel.RuleDef worldRule(Assignment a) {
-        return a.world() != null ? WorldModel.def(a.world().ruleIndex()) : null;
-    }
-
-    /**
-     * A waiting assignment's target name; a restore of a zone, which the server sends nameless, takes the zone's rule
-     * (H1-D14).
-     */
-    private static Component queueName(Assignment a) {
-        if (a.target() == TargetKind.WORLD && a.row() >= 0 && Component.empty().equals(a.targetName())
-                && OwState.defs().op(a.opIndex()).map(op -> "restore_truth".equals(op.id().getPath())).orElse(false)) {
-            List<WorldModel.Zone> zones = WorldModel.view().zones();
-            if (a.row() < zones.size()) {
-                WorldModel.Zone zone = zones.get(a.row());
-                WorldModel.RuleDef def = WorldModel.def(zone.ruleIndex());
-                if (def != null) {
-                    return def.nameWith(zone.optionIndex(), zone.integerValue());
-                }
-            }
-        }
-        return a.targetName();
-    }
-
-    /** One clear per assignment; the request limit paces them. */
-    private void clearAll() {
-        for (Assignment a : page.assignments()) {
-            OwRequests.clear(page.nonce(), a.target(), a.row());
-        }
-        playSound(false);
+    // ---------------------------------------------------------------------------------------------- no batch
+    /** With nothing ticked the right page only says how a batch starts: every write is real at once, none waits. */
+    private void batchHint(GuiGraphics g) {
+        PageDraw.wrap(g, Component.translatable("gui.rotp_twoh.page.batch.hint"), layout.rightX(), layout.top() + 4,
+                layout.rightW(), INK_SOFT, layout.bottom());
     }
 
     // ---------------------------------------------------------------------------------------------- Target: truth
@@ -1633,11 +1485,7 @@ public final class TruthPageScreen extends Screen {
     private void head(GuiGraphics g, ResourceLocation type, int entityId, boolean faded, @Nullable ResourceLocation stand,
             Component name, Component kindLine, int x, int y, int w) {
         if (stand == null || !StandIcons.draw(g, stand, x, y, 32)) {
-            g.pose().pushPose();
-            g.pose().translate(x, y, 0);
-            g.pose().scale(2F, 2F, 1F);
-            PageDraw.typeIcon(g, type, entityId, 0, 0, faded);
-            g.pose().popPose();
+            PageDraw.typeIcon(g, type, entityId, x, y, faded, 32);
         }
         PageDraw.bold(g, name, x + 38, y + 6, w - 38, INK);
         PageDraw.fitText(g, kindLine, x + 38, y + 18, w - 38, INK_SOFT);
@@ -1658,7 +1506,7 @@ public final class TruthPageScreen extends Screen {
             PageDraw.text(g, Component.translatable("gui.rotp_twoh.page.dist", Math.round(distance)), x + 58, y, INK);
             y += 11;
         }
-        if (t.soulValue() >= 0) {
+        if (t.soulValue() > 0) {
             PageDraw.text(g, Component.translatable("gui.rotp_twoh.page.stat.soul"), x, y, INK_SOFT);
             PageDraw.text(g, OwText.souls(t.soulValue()), x + 58, y, INK);
             y += 11;
@@ -1727,6 +1575,9 @@ public final class TruthPageScreen extends Screen {
      */
     private int writtenStates(GuiGraphics g, List<StateRecord> states, TargetKind kind, int row, int x, int y, int w,
             String headingKey) {
+        if (states.isEmpty()) {
+            return y;
+        }
         PageDraw.fold(g, x, y, w, Component.translatable(headingKey), states.size(), true);
         y += 14;
         OpDef restore = restoreOp();
@@ -1737,8 +1588,9 @@ public final class TruthPageScreen extends Screen {
             if (op != null) {
                 g.blitSprite(op.icon(), x, y + 1, 16, 16);
             }
-            Component tag = Component.translatable("gui.rotp_twoh.page.restore_price",
-                    OwText.price(record.restorePrice()));
+            // restoring his own write is free (owner, 2026-12-11): no price on the button then
+            Component tag = record.restorePrice() == 0 ? Component.translatable("gui.rotp_twoh.page.restore")
+                    : Component.translatable("gui.rotp_twoh.page.restore_price", OwText.price(record.restorePrice()));
             int bw = PageDraw.buttonWidth(tag, false);
             int labelW = w - 24 - bw;
             if (record.realmBound()) {
@@ -1895,12 +1747,7 @@ public final class TruthPageScreen extends Screen {
             });
             bx += bw + 2;
         }
-        y += 18;
-        if (row.frontPending() != null) {
-            pendingTag(g, row.frontPending(), x, y, false);
-            y += 11;
-        }
-        return y;
+        return y + 18;
     }
 
     // ---------------------------------------------------------------------------------------------- Self
@@ -2080,6 +1927,9 @@ public final class TruthPageScreen extends Screen {
      * the crosshair takes the form change too: an item or a block made there from nothing (Arm v5, CROSSHAIR_FRONT).
      */
     private boolean offered(OpDef op, int bits, TargetKind kind, int row) {
+        if (!CorpseOps.listed(op.group(), OwPricing.switchedOff(op.index()), bits)) {
+            return false;
+        }
         if (kind == TargetKind.CROSSHAIR_FRONT && isForm(op)) {
             return bits != 0;
         }
@@ -2104,12 +1954,25 @@ public final class TruthPageScreen extends Screen {
                     IndividualTime.snap(r, 1), "multiplier");
         }
         if (AttrUi.family(op)) {
-            OwModel.Magnitude own = AttrUi.range(op, option, attrCatalogue(kind, row));
-            if (own != null) {
-                return own;
-            }
+            // an attribute's bounds come with the target's catalogue; the file's own range is no usable slider
+            return AttrUi.range(op, option, attrCatalogue(kind, row));
         }
-        return StandOps.range(op, kind == TargetKind.STAND ? page.stand(row).orElse(null) : null);
+        return SliderRange.narrow(StandOps.range(op, kind == TargetKind.STAND ? page.stand(row).orElse(null) : null),
+                CorpseLimitText.values(op.id()), targetMaxHealth(kind, row));
+    }
+
+    /** The batch's amount: the same for every ticked mark, so the corpse's limits only. */
+    @Nullable
+    private static OwModel.Magnitude batchRange(OpDef op) {
+        return SliderRange.narrow(op.magnitude(), CorpseLimitText.values(op.id()), Double.NaN);
+    }
+
+    private double targetMaxHealth(TargetKind kind, int row) {
+        return switch (kind) {
+            case MARK -> page.mark(row).map(m -> (double) m.truth().maxHealth()).orElse(Double.NaN);
+            case SELF -> page.self().maxHealth();
+            default -> Double.NaN;
+        };
     }
 
     /** What a form change on this target starts from; null for a target it cannot change. */
@@ -2145,21 +2008,6 @@ public final class TruthPageScreen extends Screen {
             case HELD -> OwItems.held(row == 1) != null;
             case STAND -> page.stand(row).isPresent();
             default -> false;
-        };
-    }
-
-    @Nullable
-    private Pending pendingOn(TargetKind kind, int row) {
-        return switch (kind) {
-            case MARK -> page.mark(row).map(MarkRow::pending).orElse(null);
-            case DEAD -> page.deadRow(row).map(DeadRow::pending).orElse(null);
-            case CROSSHAIR -> page.crosshair() != null ? page.crosshair().pending() : null;
-            case CROSSHAIR_FRONT -> page.crosshair() != null ? page.crosshair().frontPending() : null;
-            case HELD -> OwItems.held(row == 1) != null ? OwItems.held(row == 1).pending() : null;
-            case STAND -> page.stand(row).map(StandRow::pending).orElse(null);
-            case SELF -> page.assignments().stream().filter(a -> a.target() == TargetKind.SELF).findFirst()
-                    .map(a -> new Pending(a.opIndex(), a.cost())).orElse(null);
-            default -> null;
         };
     }
 
@@ -2231,42 +2079,51 @@ public final class TruthPageScreen extends Screen {
             group = groups.get(0);
         }
         int y = layout.top();
-        int gx = x;
-        for (Group each : groups) {
+        // eleven icons do not fit one row of a narrow page: closer together first, then a second row
+        int icons = groups.size() + (raceOffered ? 1 : 0);
+        int pitch = icons * 20 <= w + 2 ? 20 : 18;
+        int perRow = Math.max(1, (w + 2) / pitch);
+        int rows = (icons + perRow - 1) / perRow;
+        for (int i = 0; i < groups.size(); i++) {
+            Group each = groups.get(i);
+            int gx = x + (i % perRow) * pitch;
+            int gy = y + (i / perRow) * 20;
             boolean on = !raceShown && each == group;
-            boolean over = hover(gx, y, 18, 18);
-            PageDraw.iconFilter(g, each.sprite(), 9, gx, y, 18, on, over);
+            boolean over = hover(gx, gy, 18, 18);
+            PageDraw.iconFilter(g, each.sprite(), 9, gx, gy, 18, on, over);
             if (over) {
                 tip(each.label());
             }
-            Group target = each;
-            hit(gx, y, 18, 18, () -> {
-                group = target;
+            hit(gx, gy, 18, 18, () -> {
+                group = each;
                 raceGroup = false;
                 selOp = -1;
                 opsScroll.home();
                 pinning = false;
                 playSound(false);
             });
-            gx += 20;
         }
         if (raceOffered) {
-            boolean over = hover(gx, y, 18, 18);
-            PageDraw.iconFilter(g, RACE_GROUP, 9, gx, y, 18, raceShown, over);
+            int i = groups.size();
+            int gx = x + (i % perRow) * pitch;
+            int gy = y + (i / perRow) * 20;
+            boolean over = hover(gx, gy, 18, 18);
+            PageDraw.iconFilter(g, RACE_GROUP, 9, gx, gy, 18, raceShown, over);
             if (over) {
                 tip(Component.translatable("overwrite.rotp_twoh.group.race"));
             }
-            hit(gx, y, 18, 18, () -> {
+            hit(gx, gy, 18, 18, () -> {
                 raceGroup = true;
                 selOp = -1;
                 pinning = false;
                 playSound(false);
             });
-            gx += 20;
         }
+        y += rows * 20;
+        // the group's name on its own line under the icons: beside nine icons it was cut to one character
         PageDraw.fitText(g, raceShown ? Component.translatable("overwrite.rotp_twoh.group.race") : group.label(),
-                gx + 4, y + 5, x + w - gx - 4, INK);
-        y += 22;
+                x, y + 1, w, INK);
+        y += 11;
         if (raceShown) {
             List<FormattedCharSequence> raceTip = race.render(g, x, y, w, layout.bottom(), mouseX, mouseY);
             if (raceTip != null) {
@@ -2284,7 +2141,8 @@ public final class TruthPageScreen extends Screen {
         int detailTop = selected != null ? Math.max(y + 2 * OP_H, layout.bottom() - detailHeight(selected, w)) : 0;
         int listTop = y;
         int listBottom = selected != null ? detailTop - 4 : layout.bottom();
-        int rowW = w - PaperScroll.BAR_W - 3;
+        // 8 px between the prices and the bar, so a price never touches the track
+        int rowW = w - PaperScroll.BAR_W - 8;
         int[] heights = new int[ops.size()];
         int total = 0;
         int chosenTop = -1;
@@ -2300,6 +2158,10 @@ public final class TruthPageScreen extends Screen {
         // the chosen row whole in view, also when its detail grows and the list's room shrinks under it
         opsScroll.layout(listTop, listBottom - listTop, total);
         opsScroll.keepInView(selected != null ? selected.index() : null, chosenTop, chosenH);
+        if (!opsScroll.dragging()) {
+            // the top row is never cut in half: the offset rests on a row's top
+            opsScroll.setOffset(PaperScroll.rowTop(heights, opsScroll.offset(), opsScroll.maxOffset()));
+        }
         g.enableScissor(x - PageDraw.POINTER_ROOM, listTop, x + w, listBottom);
         int at = listTop - opsScroll.offset();
         for (int i = 0; i < ops.size(); i++) {
@@ -2448,12 +2310,11 @@ public final class TruthPageScreen extends Screen {
     }
 
     /**
-     * The detail's height: the name (13), the target (11), the price (10) and charge (12) lines, room for a two-line
-     * reason band (26) and the buttons (4 + 18); the amount slider (22), the option row (20) and the slot picker (30)
-     * when there.
+     * The detail's height: the name (13), the target (11), the price line (12), room for a two-line reason band (26)
+     * and the buttons (4 + 18); the amount slider (22), the option row (20) and the slot picker (30) when there.
      */
     private int detailHeight(OpDef op, int w) {
-        int h = 13 + 11 + 10 + 12 + 26 + 4 + 18;
+        int h = 13 + 11 + 12 + 26 + 4 + 18;
         if (op.magnitude() != null) {
             h += 22;
         }
@@ -2478,11 +2339,12 @@ public final class TruthPageScreen extends Screen {
 
     private void detail(GuiGraphics g, OpDef op, TargetKind kind, int row, int x, int top, int w) {
         int y = top;
-        Component title = op.name();
-        FormattedCharSequence shownTitle = PageDraw.fit(title.copy().withStyle(ChatFormatting.BOLD), w / 2);
-        var heading = PageLayout.detailTitle(w, PageDraw.width(title), PageDraw.font().width(shownTitle));
+        FormattedCharSequence shownTitle = PageDraw.fit(op.name().copy().withStyle(ChatFormatting.BOLD), w / 2);
+        var heading = PageLayout.detailTitle(PageDraw.font().width(shownTitle));
         PageDraw.text(g, shownTitle, x, y, INK);
-        PageDraw.kind(g, op.kind(), x + heading.iconOffset(), y, kindNote(op), heading.labelGap());
+        int kindW = PageDraw.kind(g, op.kind(), x + heading.iconOffset(), y, null, heading.labelGap());
+        // once, upkeep or lasting: said only when the kind is hovered
+        hover.zone(g, x + heading.iconOffset(), y, kindW, 9, kindNote(op));
         y += 13;
         Component attrBlock = null;
         if (AttrUi.family(op)) {
@@ -2490,6 +2352,10 @@ public final class TruthPageScreen extends Screen {
             attrBlock = attrBlock(op, kind, row);
         }
         OwModel.Magnitude mag = range(op, kind, row);
+        if (mag == null && op.magnitude() != null && attrBlock == null) {
+            // no usable range yet (an attribute before its catalogue): nothing may be written
+            attrBlock = Component.translatable("gui.rotp_twoh.attr.wait");
+        }
         IndividualTime.Range time = IndividualTime.is(op) ? timeRange(kind, row) : null;
         if (IndividualTime.is(op) && time == null) {
             // nothing may be chosen before the server's limits have come
@@ -2563,7 +2429,7 @@ public final class TruthPageScreen extends Screen {
         Component positionLock = positions.blocked(op, kind, row, page);
         boolean corpseLocked = lock != null || shapeLock != null || positionLock != null || attrBlock != null;
         // the limits wait over the name, as over the row
-        hover.zone(g, x, top, w, 11, opNote(op, lock != null || OwPricing.availability(
+        hover.zone(g, x, top, heading.iconOffset(), 11, opNote(op, lock != null || OwPricing.availability(
                 query(op, kind, row, initial(op), 0)) != StateCode.OK));
         long price = price(q);
         boolean short_ = price > page.souls();
@@ -2571,12 +2437,6 @@ public final class TruthPageScreen extends Screen {
                 OwText.souls(price - page.souls())) : Component.translatable("gui.rotp_twoh.page.price",
                         OwText.price(price), OwText.souls(page.souls()));
         PageDraw.fitText(g, priceLine, x, y, w, short_ ? ERROR : INK);
-        y += 10;
-        int ticks = OwPricing.chargeTicks(price);
-        if (ticks > 0) {
-            PageDraw.text(g, Component.translatable("gui.rotp_twoh.page.charge", OwText.oneDecimal(ticks / 20.0)), x, y,
-                    INK_SOFT);
-        }
         y += 12;
         if (corpseLocked) {
             PageDraw.band(g, x, y, w, lock != null ? lock.needs() : shapeLock != null ? shapeLock
@@ -2586,6 +2446,20 @@ public final class TruthPageScreen extends Screen {
             Component why = BodySize.is(op) && state == StateCode.POSITION_UNSAFE
                     ? Component.translatable("gui.rotp_twoh.page.size.no_room") : state.label();
             PageDraw.band(g, x, y, w, why, PaperKit.Glyph.LOCK, INK_SOFT, null);
+        }
+        else {
+            // the server's answer to the last write on this row: written, or why not
+            WriteReceipts.Line told = receiptFor(kind, row, op);
+            if (told != null && told.result().succeeded()) {
+                PageDraw.band(g, x, y, w, Component.translatable("gui.rotp_twoh.page.written"), PaperKit.Glyph.CHECK,
+                        INK, null);
+            }
+            else if (told != null) {
+                Component why = OwFeedback.line(List.of(told.result()));
+                if (why != null) {
+                    PageDraw.band(g, x, y, w, why, PaperKit.Glyph.WARNING, ERROR, null);
+                }
+            }
         }
         int by = layout.bottom() - 18;
         if (pinning) {
@@ -2604,24 +2478,14 @@ public final class TruthPageScreen extends Screen {
             return;
         }
         Component inscribe = Component.translatable("gui.rotp_twoh.page.inscribe");
-        Component remove = Component.translatable("gui.rotp_twoh.page.remove");
         Component pin = Component.translatable("gui.rotp_twoh.page.pin");
-        boolean canInscribe = state == StateCode.OK && !corpseLocked;
-        boolean canRemove = pendingOn(kind, row) != null;
+        // the write is real the moment it is pressed: no list waits for a charge
+        boolean canInscribe = state == StateCode.OK && !corpseLocked && !short_;
         int bx = x;
         int bw = Math.max(44, PageDraw.buttonWidth(inscribe, false));
         PageDraw.button(g, inscribe, bx, by, bw, 18, canInscribe, canInscribe && hover(bx, by, bw, 18), null);
         if (canInscribe) {
             hit(bx, by, bw, 18, () -> inscribe(op, kind, row));
-        }
-        bx += bw + 3;
-        bw = PageDraw.buttonWidth(remove, false);
-        PageDraw.button(g, remove, bx, by, bw, 18, canRemove, canRemove && hover(bx, by, bw, 18), null);
-        if (canRemove) {
-            hit(bx, by, bw, 18, () -> {
-                OwRequests.clear(page.nonce(), kind, row);
-                playSound(false);
-            });
         }
         bx += bw + 3;
         bw = Math.min(x + w - bx, PageDraw.buttonWidth(pin, true));
@@ -3059,15 +2923,28 @@ public final class TruthPageScreen extends Screen {
     }
 
     /** The core's slider for a stepped amount: a click or a drag sets it; the value shows in its middle. */
-    private void magnitudeSlider(GuiGraphics g, OwModel.Magnitude mag, int x, int y, int w, double value,
+    private void magnitudeSlider(GuiGraphics g, OwModel.Magnitude mag, int x0, int y, int w0, double value,
             boolean batch) {
+        sliders.add(new SliderArea(x0, y, w0, 16, batch, mag));
+        int x = x0;
+        int w = w0;
+        if (w0 >= 3 * 16 + 24) {
+            // one step at each end, as the option row's arrows
+            PageDraw.button(g, Component.literal("<"), x0, y, 16, 16, true, hover(x0, y, 16, 16), null);
+            hit(x0, y, 16, 16, () -> nudge(batch, mag, -1));
+            int rx = x0 + w0 - 16;
+            PageDraw.button(g, Component.literal(">"), rx, y, 16, 16, true, hover(rx, y, 16, 16), null);
+            hit(rx, y, 16, 16, () -> nudge(batch, mag, 1));
+            x = x0 + 18;
+            w = w0 - 36;
+        }
         IndividualTime.Range time = timeSlider(batch);
         double frac = time != null ? IndividualTime.frac(time, value)
                 : BodySize.UNIT.equals(mag.unit()) ? BodySize.frac(mag, value)
                 : mag.max() > mag.min() ? (value - mag.min()) / (mag.max() - mag.min()) : 1;
         boolean hot = hover(x, y, w, 16) || sliderDrag && sliderBatch == batch;
         PageDraw.slider(g, x, y, w, 16, frac, time != null ? IndividualTime.rate(value).getString()
-                : !batch && sliderWords != null ? sliderWords.apply(value) : MagnitudeText.format(mag, value), hot);
+                : !batch && sliderWords != null ? sliderWords.apply(value) : MagnitudeText.slider(mag, value), hot);
         if (time != null) {
             // the time-flow page's stops as marks along the frame's top, above the value; x1 longer, in the middle
             for (double mark : IndividualTime.marks(time)) {
@@ -3076,13 +2953,26 @@ public final class TruthPageScreen extends Screen {
                 g.fill(mx, y + 1, mx + 1, y + (one ? 4 : 3), one ? INK_SOFT : LINE);
             }
         }
+        int bodyX = x;
+        int bodyW = w;
         hit(x, y, w, 16, () -> {
-            sliderX = x;
-            sliderW = w;
+            sliderX = bodyX;
+            sliderW = bodyW;
             sliderBatch = batch;
             sliderDrag = true;
             slideTo(mouseX);
         });
+    }
+
+    /** The buttons and the wheel: one step (ten with Shift), held to the slider's range. */
+    private void nudge(boolean batch, OwModel.Magnitude mag, int steps) {
+        if (batch) {
+            batchMagnitude = SliderRange.nudge(mag, batchMagnitude, steps);
+        }
+        else {
+            magnitude = SliderRange.nudge(mag, magnitude, steps);
+        }
+        playSound(false);
     }
 
     private void slideTo(double mx) {
@@ -3090,7 +2980,10 @@ public final class TruthPageScreen extends Screen {
         if (op == null || op.magnitude() == null) {
             return;
         }
-        OwModel.Magnitude mag = sliderBatch ? op.magnitude() : range(op, currentKind(), currentRow());
+        OwModel.Magnitude mag = sliderBatch ? batchRange(op) : range(op, currentKind(), currentRow());
+        if (mag == null) {
+            return;
+        }
         double frac = Mth.clamp((mx - sliderX - 1) / Math.max(1, sliderW - 4), 0, 1);
         IndividualTime.Range time = timeSlider(sliderBatch);
         double v = time != null ? IndividualTime.at(time, frac)
@@ -3132,15 +3025,26 @@ public final class TruthPageScreen extends Screen {
         if (ledger.isEmpty()) {
             PageDraw.text(g, Component.translatable("gui.rotp_twoh.page.ledger.none"), x, at + 2, INK_SOFT);
         }
+        Component restore = Component.translatable("gui.rotp_twoh.page.restore");
+        int bw = PageDraw.buttonWidth(restore, false);
         for (LedgerEntry e : ledger) {
             if (at + LEDGER_H > listTop && at < listBottom) {
                 int iy = at;
                 OwState.defs().op(e.opIndex()).ifPresent(op -> g.blitSprite(op.icon(), x, iy + 2, 16, 16));
                 Component name = OwState.defs().op(e.opIndex()).map(OpDef::name).orElse(Component.literal("?"));
-                PageDraw.fitText(g, name, x + 20, at + 1, rowW - 20, INK);
+                PageDraw.fitText(g, name, x + 20, at + 1, rowW - 20 - bw - 4, INK);
                 Component target = e.where() != null
                         ? Component.translatable("gui.rotp_twoh.page.ledger.at", e.target(), e.where()) : e.target();
-                PageDraw.fitText(g, target, x + 20, at + 11, rowW - 20, INK_SOFT);
+                PageDraw.fitText(g, target, x + 20, at + 11, rowW - 20 - bw - 4, INK_SOFT);
+                // his own write goes back at once and for free, as a process stops (owner, 2026-12-11)
+                int bx = x + rowW - bw;
+                boolean over = hover(bx, at + 2, bw, 16) && at + 2 >= listTop && at + 18 <= listBottom;
+                PageDraw.button(g, restore, bx, at + 2, bw, 16, true, over, null);
+                long id = e.id();
+                hit(bx, at + 2, bw, 16, listTop, listBottom, () -> {
+                    OwRequests.restoreOwn(id);
+                    playSound(false);
+                });
             }
             at += LEDGER_H;
         }
@@ -3410,6 +3314,12 @@ public final class TruthPageScreen extends Screen {
         if (raceOn() && race.scroll(mouseX, mouseY, scrollY)) {
             return true;
         }
+        for (SliderArea s : sliders) {
+            if (s.contains(mouseX, mouseY)) {
+                nudge(s.batch(), s.mag(), (scrollY > 0 ? 1 : -1) * (hasShiftDown() ? 10 : 1));
+                return true;
+            }
+        }
         Region region = regionAt(mouseX, mouseY);
         if (region != null) {
             region.scroll().wheel(scrollY, region.rowH());
@@ -3543,7 +3453,7 @@ public final class TruthPageScreen extends Screen {
                 else if (EDITOR_OPS.contains(path) && kind == TargetKind.HELD) {
                     openEditor(row == 1);
                 }
-                else {
+                else if (price(query(op, kind, row, magnitude, option, sh)) <= page.souls()) {
                     inscribe(op, kind, row);
                 }
             });

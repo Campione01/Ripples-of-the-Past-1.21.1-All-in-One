@@ -494,7 +494,7 @@ public record OverwriteOperationDefinition(
         PROJECTILE, NEGATE_ATTACKS, SET_HEALTH, ATTR_SET, SET_ABSORPTION, SET_FOOD, SET_SATURATION,
         SET_AIR, SET_XP, SET_FIRE, SET_FREEZE, FIST_ERASE, INFUSION, NEGATE_TARGET,
         ITEM_DURABILITY, ITEM_AURA, ITEM_MEAL, ITEM_NEVER_CONSUMED, TIME_FLOW, SEAL_ALL, STAND_ERASE, STAND_AWAKENING,
-        WORLD_EFFECT_CANCEL, WORLD_EFFECT_ALTER, CURIOS_SLOTS, GROWTH, INDIVIDUAL_TIME;
+        WORLD_EFFECT_CANCEL, WORLD_EFFECT_ALTER, CURIOS_SLOTS, GROWTH, INDIVIDUAL_TIME, CORPSE_INTERVENTION;
 
         public int firstWave() {
             return switch (this) {
@@ -549,7 +549,7 @@ public record OverwriteOperationDefinition(
                 case SEAL_ABILITY, SEAL_ALL, STAND_ERASE, STAND_AWAKENING -> kind == Kind.STATE && options.isEmpty();
                 case ITEM_ENCHANT -> kind == Kind.EVENT && options.isEmpty();
                 case ATTR_SET -> kind == Kind.STATE && !options.isEmpty();
-                case CURIOS_SLOTS, INDIVIDUAL_TIME -> kind == Kind.STATE;
+                case CURIOS_SLOTS, INDIVIDUAL_TIME, CORPSE_INTERVENTION -> kind == Kind.STATE;
                 case GROWTH -> kind == Kind.EVENT && options.equals(List.of("adult", "baby"));
                 case UNDYING, ATTRIBUTE, WILL_ALLY, WILL_PACIFY, WILL_ENRAGE, WILL_STOP, INFUSION ->
                         kind == Kind.STATE && options.isEmpty();

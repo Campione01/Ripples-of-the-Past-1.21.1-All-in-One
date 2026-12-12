@@ -43,8 +43,8 @@ final class TwohFistErasure {
     private static final int TICKS_PER_SECOND = 20;
     private static final int BLOCKS_PER_SECOND = 16;
     private static final double MAX_HARDNESS = 50;
-    private static final long OPENING_COST = 100;
-    private static final long SECOND_COST = 20;
+    private static final long OPENING_COST = 17;
+    private static final long SECOND_COST = 3;
     private static final TagKey<Block> IMMUNE_BLOCK = TagKey.create(
             Registries.BLOCK, TheWorldOverHeavenAddon.id("overwrite/immune"));
     private static final TagKey<EntityType<?>> IMMUNE_ENTITY = TagKey.create(

@@ -15,15 +15,12 @@ import net.minecraft.network.chat.Component;
 
 /**
  * A switch as one of TLM's setting rows (its maid config page): a khaki row with the setting's name and a value cell
- * at the right end, which turns teal with its two arrows while the mouse is on the row. As in TLM's MaidConfigButton,
- * only the two arrows take a click (10 px each at the same places of its 164 px row); the label is text.
+ * at the right end, which turns teal with its two arrows while the mouse is on the row. The whole value cell takes a
+ * click, its two arrows (where TLM's MaidConfigButton takes it) and the value between them; the label is text.
  */
 public final class MihToggleRow extends AbstractButton {
     public static final int HEIGHT = 13;
-    public static final int VALUE_WIDTH = 45;
-    // TLM's hit areas, from the row's right end: the left arrow 44..34 px in, the right arrow the last 10 px
-    private static final int ARROW_ZONE = 10;
-    private static final int ARROW_ZONE_LEFT = 44;
+    public static final int VALUE_WIDTH = MihPageRules.VALUE_WIDTH;
     private static final String VALUE = MaidInHeavenAddon.MOD_ID + ".panel.value.";
 
     private final BooleanSupplier state;
@@ -45,9 +42,7 @@ public final class MihToggleRow extends AbstractButton {
         if (!active || !visible || mouseY < getY() || mouseY > getY() + getHeight()) {
             return false;
         }
-        int right = getX() + getWidth();
-        return mouseX >= right - ARROW_ZONE_LEFT && mouseX <= right - ARROW_ZONE_LEFT + ARROW_ZONE
-                || mouseX >= right - ARROW_ZONE && mouseX <= right;
+        return MihPageRules.toggleTakesClick(mouseX, getX() + getWidth());
     }
 
     @Override

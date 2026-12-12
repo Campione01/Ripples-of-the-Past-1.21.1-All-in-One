@@ -3,6 +3,11 @@ package rotp.addons.d4c;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+
+import javax.annotation.Nullable;
+
+import io.netty.buffer.Unpooled;
 
 import rotp.addons.d4c.ability.D4CPhase2BAbility.Mode;
 import rotp.addons.d4c.api.D4CLoveTrainVessel;
@@ -18,14 +23,25 @@ import rotp.core.init.ModSpecialActions;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.mechanics.standdisc.StandDiscItem;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.ability.Ability;
+import rotp.core.powersystem.ability.controls.InputMethod;
+import rotp.core.powersystem.ability.input.AbilityInput;
+import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
+import rotp.core.powersystem.entityaction.ActionPhase;
+import rotp.core.powersystem.entityaction.EntityActionInstance;
+import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.AfterBatch;
 import net.minecraft.gametest.framework.BeforeBatch;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -68,6 +84,11 @@ public final class D4CLoveTrainMangaGameTests {
     private static final int STILL_TICKS = 120;
     private static final int LONG_STUN = 200;
     private static final int LONG_WATCH = 100;
+    private static final short LOVE_TRAIN_KEY = 77;
+    private static final int REFUSED_TICKS = 40;
+    private static final int PRESS_EVERY = 5;
+    private static final int HELD_TICKS = 20;
+    private static final int CARRIED_TICKS = 40;
 
     private D4CLoveTrainMangaGameTests() {}
 
@@ -87,6 +108,12 @@ public final class D4CLoveTrainMangaGameTests {
     // ------------------------------------------------------------------ fixtures
 
     private static void run(GameTestHelper helper, Runnable body) {
+        GameTestChunkTickets.forTest(helper).coverAround(helper.absolutePos(BlockPos.ZERO), REACH)
+                .whenTicking(() -> {}, body);
+    }
+
+    // as run, but the body gets the helper to use: after a wait for the chunks, its per-tick tasks start next tick
+    private static void runWithHelper(GameTestHelper helper, Consumer<GameTestHelper> body) {
         GameTestChunkTickets.forTest(helper).coverAround(helper.absolutePos(BlockPos.ZERO), REACH)
                 .whenTicking(() -> {}, body);
     }
@@ -150,6 +177,47 @@ public final class D4CLoveTrainMangaGameTests {
         java.util.Set<ResourceLocation> parts = new java.util.LinkedHashSet<>();
         D4CSaintCorpse.parts().forEach(part -> parts.add(D4CSaintCorpse.id(part)));
         D4CSaintCorpse.setAbsorbed(player, parts);
+    }
+
+    // a tamed mob with the stand-in Ticket to Ride: an owned vessel, as a maid is
+    private static Wolf tamedStandIn(GameTestHelper helper, ServerPlayer owner, ServerPlayer near, double distance) {
+        Wolf wolf = EntityType.WOLF.create(helper.getLevel());
+        helper.assertTrue(wolf != null, "Setup: no wolf");
+        wolf.moveTo(near.getX() + distance, near.getY(), near.getZ(), 0.0F, 0.0F);
+        wolf.setNoAi(true);
+        helper.getLevel().addFreshEntity(wolf);
+        PowerClass.STAND.attachPower(wolf);
+        helper.assertTrue(StandDiscItem.giveStandFromDisc(wolf,
+                StandDiscItem.withStand(StandInstance.fromExistingStandId(STAND_IN))), "Setup: the wolf got no Stand");
+        wolf.tame(owner);
+        return wolf;
+    }
+
+    /**
+     * What a press of the ability shows on its user's action bar: the warning of the condition check that the server's
+     * press handler reads (AbilityInput.withConditionCheck), or null when the press goes ahead.
+     */
+    @Nullable
+    private static String pressRefusal(StandPower power, Ability ability) {
+        var container = power.recomputeAvailableMoves().getContextVariationContainer(ability);
+        if (container == null) {
+            return "no such ability in the moveset";
+        }
+        if (container.conditionCheck.isPositive()) {
+            return null;
+        }
+        Component warning = container.conditionCheck.getWarning();
+        if (warning == null) {
+            return "a refusal without a message";
+        }
+        return warning.getContents() instanceof TranslatableContents translated ? translated.getKey()
+                : warning.getString();
+    }
+
+    private static void assertRefusal(GameTestHelper helper, ServerPlayer user, String expected, String where) {
+        helper.assertTrue(!D4CPhase2BService.canExecute(Mode.LOVE_TRAIN, user), "Love Train may start " + where);
+        String said = D4CPhase2BService.refusalKey(Mode.LOVE_TRAIN, user);
+        helper.assertTrue(expected.equals(said), "the refusal " + where + " says " + said + ", not " + expected);
     }
 
     // ------------------------------------------------------------------ the vessel rule
@@ -270,6 +338,240 @@ public final class D4CLoveTrainMangaGameTests {
             wolf.discard();
             helper.succeed();
         });
+    }
+
+    // ------------------------------------------------------------------ the refusal's reason (FB-13)
+
+    @BeforeBatch(batch = "d4c_lt_manga_refusal")
+    public static void refusalOn(ServerLevel level) {
+        mangaOn();
+    }
+
+    @AfterBatch(batch = "d4c_lt_manga_refusal")
+    public static void refusalOff(ServerLevel level) {
+        mangaOff();
+    }
+
+    // FB-13: Love Train pressed beside a maid with Ticket to Ride whose owner never allowed vessel duty is refused for
+    // that reason, not as if no Ticket to Ride user stood there; pressed again and again it starts nothing while the
+    // server ticks on; once she is allowed the press charges, and Love Train runs on her until its user ends it
+    @GameTest(template = "empty", timeoutTicks = TIMEOUT, batch = "d4c_lt_manga_refusal")
+    public static void loveTrainBesideAMaidNeverAllowedSaysWhyAndRunsOnceAllowed(GameTestHelper helper) {
+        runWithHelper(helper, test -> {
+            BesideTheMaid scene = new BesideTheMaid(test);
+            String said = scene.press();
+            if (!D4CLoveTrainManga.MSG_VESSEL_NOT_ALLOWED.equals(said)) {
+                Reason reason = scene.maidsReason();
+                scene.finish();
+                test.fail("the press beside a maid never allowed says " + said + " (she is refused for " + reason
+                        + ")");
+            }
+            test.onEachTick(scene::tick);
+            test.startSequence()
+                    .thenWaitUntil(() -> test.assertTrue(scene.done, "Love Train beside the maid is still at step "
+                            + scene.elapsed))
+                    .thenExecute(() -> test.assertTrue(scene.wrong.isEmpty(), "Love Train beside the maid: "
+                            + scene.wrong))
+                    .thenSucceed();
+        });
+    }
+
+    @BeforeBatch(batch = "d4c_lt_manga_refusal_reasons")
+    public static void refusalReasonsOn(ServerLevel level) {
+        mangaOn();
+    }
+
+    @AfterBatch(batch = "d4c_lt_manga_refusal_reasons")
+    public static void refusalReasonsOff(ServerLevel level) {
+        mangaOff();
+    }
+
+    // the refusal names why the nearest Ticket to Ride user cannot serve, never a mob without it; with no Ticket to
+    // Ride user in the search it still asks for a vessel
+    @GameTest(template = "empty", timeoutTicks = TIMEOUT, batch = "d4c_lt_manga_refusal_reasons")
+    public static void theRefusalNamesWhyTheNearestTicketToRideUserCannotServe(GameTestHelper helper) {
+        run(helper, () -> {
+            ServerPlayer user = d4cUser(helper, "lt-why-user");
+            user.getInventory().setItem(0, corpse());
+            assertRefusal(helper, user, D4CLoveTrainManga.MSG_NEEDS_VESSEL, "with no one near");
+            Husk plain = husk(helper, user, 2.0D, false, null);
+            assertRefusal(helper, user, D4CLoveTrainManga.MSG_NEEDS_VESSEL, "beside a mob without Ticket to Ride");
+            ServerPlayer other = D4CCorpseTestPlayers.silent(helper, "lt-why-other", spot(helper));
+            Wolf owned = tamedStandIn(helper, other, user, 3.0D);
+            assertRefusal(helper, user, D4CLoveTrainManga.MSG_VESSEL_OWNED_BY_ANOTHER, "beside another's tamed one");
+            Husk maid = husk(helper, user, 5.0D, false, STAND_IN);
+            maid.addTag(TEST_MAID);
+            assertRefusal(helper, user, D4CLoveTrainManga.MSG_VESSEL_OWNED_BY_ANOTHER,
+                    "with another's tamed one nearer than a maid never allowed");
+            owned.discard();
+            assertRefusal(helper, user, D4CLoveTrainManga.MSG_VESSEL_NOT_ALLOWED, "beside a maid never allowed");
+            maid.discard();
+            ServerPlayer rival = d4cUser(helper, "lt-why-rival");
+            rival.getInventory().setItem(0, corpse());
+            Husk serving = husk(helper, user, 3.0D, false, STAND_IN);
+            helper.assertTrue(start(helper, rival) && D4CLoveTrainVessel.isCarrying(serving),
+                    "Setup: the other D4C user's Love Train did not start");
+            assertRefusal(helper, user, D4CLoveTrainManga.MSG_VESSEL_ALREADY_SERVING, "beside another's vessel");
+            stop(helper, rival);
+            serving.discard();
+            // in the search box's corner, so beyond the radius
+            double corner = D4CConfig.loveTrainVesselRadius() * 0.85D;
+            Husk far = husk(helper, user, corner, false, STAND_IN);
+            far.teleportTo(user.getX() + corner, user.getY(), user.getZ() + corner);
+            assertRefusal(helper, user, D4CLoveTrainManga.MSG_VESSEL_TOO_FAR, "with the only one beyond the radius");
+            far.discard();
+            user.getInventory().clearContent();
+            Husk bare = husk(helper, user, 3.0D, false, STAND_IN);
+            assertRefusal(helper, user, D4CLoveTrainManga.MSG_VESSEL_NO_CORPSE, "with the corpse held by neither");
+            bare.discard();
+            plain.discard();
+            helper.succeed();
+        });
+    }
+
+    /** FB-13's scene: Love Train pressed beside a maid never allowed; then allowed, it charges, runs and ends. */
+    private static final class BesideTheMaid {
+        private final GameTestHelper helper;
+        private final ServerPlayer user;
+        private final Husk plain;
+        private final Wolf maid;
+        private final StandPower power;
+        private final StandEntity stand;
+        private final Ability loveTrain;
+        private final List<String> wrong = new ArrayList<>();
+        private int elapsed;
+        private boolean done;
+        @Nullable
+        private EntityActionInstance charge;
+
+        private BesideTheMaid(GameTestHelper helper) {
+            this.helper = helper;
+            user = d4cUser(helper, "lt-refusal-user");
+            user.getInventory().setItem(0, corpse());
+            power = PowerClass.STAND.get(user);
+            power.skipProgression();
+            helper.assertTrue(D4CAddon.D4C.get().summon(user, power), "Setup: D4C could not be summoned");
+            stand = power.getSummonedStandEntity();
+            helper.assertTrue(stand != null, "Setup: no summoned D4C");
+            stand.summonLockTicks = 0;
+            power.tick();
+            loveTrain = power.getAbility("love_train");
+            helper.assertTrue(loveTrain != null, "Setup: D4C has no Love Train");
+            // nearer than the maid: a mob without Ticket to Ride must not hide her reason
+            plain = husk(helper, user, 2.0D, false, null);
+            maid = tamedStandIn(helper, user, user, 3.0D);
+            maid.addTag(TEST_MAID);
+        }
+
+        @Nullable
+        private String press() {
+            return pressRefusal(power, loveTrain);
+        }
+
+        private Reason maidsReason() {
+            return D4CLoveTrainVessel.canServe(maid, user).reason();
+        }
+
+        // a scheduled task: it must never throw (MiH's checkFrom: a throw there crashed the test server)
+        private void tick() {
+            if (done) {
+                return;
+            }
+            elapsed++;
+            String problem;
+            try {
+                user.doTick();
+                problem = step();
+            }
+            catch (RuntimeException failure) {
+                problem = String.valueOf(failure);
+            }
+            if (problem != null) {
+                wrong.add("step " + elapsed + ": " + problem);
+                try {
+                    finish();
+                }
+                catch (RuntimeException failure) {
+                    wrong.add("cleanup: " + failure);
+                }
+            }
+        }
+
+        @Nullable
+        private String step() {
+            if (elapsed <= REFUSED_TICKS) {
+                if (elapsed % PRESS_EVERY == 0) {
+                    String said = press();
+                    if (!D4CLoveTrainManga.MSG_VESSEL_NOT_ALLOWED.equals(said)
+                            || AbilityInput.withConditionCheck(loveTrain, user)) {
+                        return "a press beside the maid never allowed says " + said;
+                    }
+                }
+                if (user.hasEffect(D4CAddon.LOVE_TRAIN) || !carries(user) || D4CLoveTrainVessel.isCarrying(maid)) {
+                    return "Love Train ran beside the maid never allowed";
+                }
+                return elapsed == REFUSED_TICKS ? allowAndPress() : null;
+            }
+            if (elapsed <= REFUSED_TICKS + HELD_TICKS) {
+                if (charge.isOver() || LivingComponentAction.getCurEntityAction(stand) != charge) {
+                    return "the charge beside the allowed maid dropped";
+                }
+                if (elapsed == REFUSED_TICKS + HELD_TICKS) {
+                    AbilityInput.keyRelease(LOVE_TRAIN_KEY, user);
+                }
+                return null;
+            }
+            if (elapsed == REFUSED_TICKS + HELD_TICKS + 1) {
+                boolean charging = !charge.isOver() && LivingComponentAction.getCurEntityAction(stand) == charge;
+                if (charging || user.hasEffect(D4CAddon.LOVE_TRAIN) || !carries(user)) {
+                    return "the released charge did not end without Love Train";
+                }
+                Reason reason = maidsReason();
+                return start(helper, user) && D4CLoveTrainVessel.isCarrying(maid) && !carries(user) ? null
+                        : "Love Train did not start on the allowed maid: " + reason;
+            }
+            if (elapsed <= REFUSED_TICKS + HELD_TICKS + 1 + CARRIED_TICKS) {
+                return user.hasEffect(D4CAddon.LOVE_TRAIN) && D4CLoveTrainVessel.isCarrying(maid) ? null
+                        : "Love Train on the allowed maid ended by itself";
+            }
+            boolean ended = stop(helper, user) && !D4CLoveTrainVessel.isCarrying(maid) && carries(user);
+            finish();
+            return ended ? null : "Love Train on the maid did not end and give the corpse back";
+        }
+
+        @Nullable
+        private String allowAndPress() {
+            D4CLoveTrainVessel.setAllowed(maid, true);
+            String said = press();
+            if (said != null || !AbilityInput.withConditionCheck(loveTrain, user)) {
+                return "the press beside the allowed maid says " + said;
+            }
+            AbilityInput.keyPress(LOVE_TRAIN_KEY, loveTrain, user, new FriendlyByteBuf(Unpooled.buffer()),
+                    InputMethod.HOLD, 0.0F, BufferingState.clickCanBuffer(), loveTrain.abilityId);
+            charge = LivingComponentAction.getCurEntityAction(stand);
+            return charge != null && charge.ability == loveTrain && charge.getPhase() == ActionPhase.BUTTON_CHARGE
+                    ? null : "the press beside the allowed maid did not start the charge";
+        }
+
+        private void finish() {
+            if (done) {
+                return;
+            }
+            done = true;
+            try {
+                AbilityInput.keyRelease(LOVE_TRAIN_KEY, user);
+                if (user.hasEffect(D4CAddon.LOVE_TRAIN)) {
+                    stop(helper, user);
+                }
+                if (power.isSummoned()) {
+                    power.getPowerType().forceUnsummon(user, power);
+                }
+            }
+            finally {
+                maid.discard();
+                plain.discard();
+            }
+        }
     }
 
     // ------------------------------------------------------------------ the corpse
@@ -926,6 +1228,54 @@ public final class D4CLoveTrainMangaGameTests {
         });
     }
 
+    @BeforeBatch(batch = "d4c_wave_blackout")
+    public static void blackoutOn(ServerLevel level) {
+        mangaOn();
+    }
+
+    @AfterBatch(batch = "d4c_wave_blackout")
+    public static void blackoutOff(ServerLevel level) {
+        mangaOff();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = TIMEOUT + 240, batch = "d4c_wave_blackout")
+    public static void releasedVesselRecoversFromDarknessBeforeMummification(GameTestHelper helper) {
+        run(helper, () -> {
+            ServerPlayer user = d4cUser(helper, "lt-blackout-user");
+            user.getInventory().setItem(0, corpse());
+            ServerPlayer vessel = playerVessel(helper, "lt-blackout-vessel", user, 3.0D);
+            vessel.setNoGravity(true);
+            helper.assertTrue(start(helper, user), "Setup: Love Train did not start");
+            vessel.getPersistentData().putInt(D4CLoveTrainManga.EXPOSURE, D4CConfig.mummificationStageTicks()[3] - 20);
+            D4CLoveTrainManga.update(vessel);
+            helper.assertTrue(D4CLoveTrainVessel.isCarrying(vessel)
+                            && D4CLoveTrainVessel.mummificationStage(vessel) == 4
+                            && vessel.hasEffect(MobEffects.DARKNESS),
+                    "Setup: the active stage 4 vessel has no Darkness");
+            helper.assertTrue(stop(helper, user) && !D4CLoveTrainVessel.isCarrying(vessel),
+                    "Setup: Love Train did not release the vessel");
+
+            helper.onEachTick(() -> D4CCorpseTestPlayers.ticks(vessel, 1));
+            helper.runAfterDelay(20 * 10, () -> helper.assertTrue(vessel.hasEffect(MobEffects.DARKNESS),
+                    "Vessel Darkness wore off in less than 10 seconds"));
+            helper.runAfterDelay(20 * 20, () -> {
+                helper.assertTrue(!vessel.hasEffect(MobEffects.DARKNESS),
+                        "Vessel Darkness still lingers 20 seconds after Love Train released the vessel");
+                helper.assertTrue(D4CLoveTrainVessel.mummificationStage(vessel) == 3
+                                && amplifier(vessel, D4CAddon.MUMMIFICATION) == 2
+                                && amplifier(vessel, MobEffects.MOVEMENT_SLOWDOWN) == 2
+                                && amplifier(vessel, MobEffects.DIG_SLOWDOWN) == 2,
+                        "The other stage 3 effects did not survive the blackout recovery");
+                vessel.addEffect(new MobEffectInstance(MobEffects.DARKNESS, 35, 1));
+                helper.runAfterDelay(20, () -> {
+                    helper.assertTrue(amplifier(vessel, MobEffects.DARKNESS) == 1,
+                            "Mummification recovery removed Darkness from another source");
+                    helper.succeed();
+                });
+            });
+        });
+    }
+
     // stage 4 is unconsciousness: the vessel's Stand key neither calls its Stand nor puts it away; stage 3 still does
     @GameTest(template = "empty", timeoutTicks = TIMEOUT, batch = "d4c_lt_manga_mummy")
     public static void anUnconsciousVesselCannotCallItsStand(GameTestHelper helper) {
@@ -947,15 +1297,24 @@ public final class D4CLoveTrainMangaGameTests {
                 vessel.getPersistentData().putInt(D4CLoveTrainManga.EXPOSURE, stages[2] - 20);
                 D4CLoveTrainManga.update(vessel);
                 power.getPowerType().onUserSummonCommand(vessel, power);
-                helper.assertTrue(D4CLoveTrainManga.mummificationStage(vessel) == 3 && power.isSummoned(),
+                var summoned = power.getSummonedStandEntity();
+                helper.assertTrue(D4CLoveTrainManga.mummificationStage(vessel) == 3 && summoned != null,
                         "A stage 3 vessel could not call its Stand");
+                // Reproduce pairing before the stand key is pressed, independently of chunk send timing.
+                if (!summoned.isBeingRetracted()) {
+                    summoned.startSeenByPlayer(vessel);
+                }
+                helper.assertTrue(summoned.isBeingRetracted(), "Setup: pairing did not start the Stand's return");
                 vessel.getPersistentData().putInt(D4CLoveTrainManga.EXPOSURE, stages[3] - 20);
                 D4CLoveTrainManga.update(vessel);
+                helper.assertTrue(D4CLoveTrainManga.mummificationStage(vessel) == 4
+                                && vessel.hasEffect(ModStatusEffects.STUN),
+                        "Setup: the vessel did not return to unconscious stage 4");
+
                 power.getPowerType().onUserSummonCommand(vessel, power);
                 var stand = power.getSummonedStandEntity();
                 var action = stand != null ? stand.getCurStandAction() : null;
-                helper.assertTrue(D4CLoveTrainManga.mummificationStage(vessel) == 4 && stand != null
-                                && !stand.isBeingRetracted()
+                helper.assertTrue(stand == summoned && stand.isBeingRetracted()
                                 && (action == null || action.ability != ModSpecialActions.STAND_UNSUMMON.get()),
                         "An unconscious stage 4 vessel put its Stand away");
             }

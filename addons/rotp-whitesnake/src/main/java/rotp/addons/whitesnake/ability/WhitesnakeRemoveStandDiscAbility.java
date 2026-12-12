@@ -37,7 +37,10 @@ import rotp.addons.whitesnake.disc.DiscPayload;
 import rotp.addons.whitesnake.standdisc.StandDiscService;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.level.Level;
 
 public final class WhitesnakeRemoveStandDiscAbility
@@ -164,15 +167,24 @@ public final class WhitesnakeRemoveStandDiscAbility
         if (!isInStandRange(user, aimed)) {
             return ConditionCheck.createNegative("target_too_far");
         }
-        // then StandEntityAction.checkStandTarget, without a message
-        if (!WhitesnakeRemoveMemoryDiscAbility.standMayTarget(
-                user, aimed.getEntity())) {
-            return ConditionCheck.NEGATIVE;
+        if (!isInsertion(user, target) && !mayExtract(user, target, aimed.getEntity())) {
+            return ConditionCheck.createNegative("whitesnake_protected_disc");
         }
 
         // 1.16 asked for no disc: a Stand-less target with none in hand
         // charged, moved nothing and set both timers (the perform says so)
         return ConditionCheck.POSITIVE;
+    }
+
+    private static boolean mayExtract(LivingEntity user, LivingEntity target, Entity aimed) {
+        if (target instanceof Mob && target instanceof OwnableEntity pet && pet.getOwnerUUID() != null) {
+            if (user.getUUID().equals(pet.getOwnerUUID())
+                    || "touhou_little_maid:maid".equals(EntityType.getKey(target.getType()).toString())) {
+                return false;
+            }
+        }
+        return WhitesnakeRemoveMemoryDiscAbility.standMayTarget(user, aimed)
+                && (target == aimed || WhitesnakeRemoveMemoryDiscAbility.standMayTarget(user, target));
     }
 
     @Override
@@ -193,17 +205,18 @@ public final class WhitesnakeRemoveStandDiscAbility
 
     private boolean isInsertionContext(Power<?> context) {
         LivingEntity user = context != null ? context.getUser() : null;
-        if (user == null
-                || DiscPayload.captureStandDisc(user).isEmpty()) {
+        if (user == null) {
             return false;
         }
         LivingEntity target = normalizeTarget(
                 findCurrentTarget(user, user.level()), user);
-        if (target == null) {
-            return false;
-        }
+        return target != null && isInsertion(user, target);
+    }
+
+    private static boolean isInsertion(LivingEntity user, LivingEntity target) {
         StandPower targetPower = StandPower.get(target);
-        return targetPower == null || !targetPower.hasPower();
+        return (targetPower == null || !targetPower.hasPower())
+                && DiscPayload.captureStandDisc(user).isPresent();
     }
 
     @Override
@@ -417,6 +430,10 @@ public final class WhitesnakeRemoveStandDiscAbility
 
             StandPower targetPower = StandPower.get(targetUser);
             if (targetPower != null && targetPower.hasPower()) {
+                if (!mayExtract(user, targetUser, currentTarget.getEntity())) {
+                    fail(user, "whitesnake_protected_disc");
+                    return;
+                }
                 extract(user, userPower, targetPower);
             }
             else {

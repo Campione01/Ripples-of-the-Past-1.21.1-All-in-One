@@ -1,0 +1,16 @@
+{
+  "enabled": true,
+  "group": "corpse",
+  "handler": "corpse_intervention",
+  "kind": "state",
+  "wave": 2,
+  "targets": ["mob"],
+  "beneficial": false,
+  "base_cost": 80,
+  "options": [],
+  "shapes": [],
+  "params": {},
+  "voice": "release",
+  "category": "living",
+  "realm_price": "none"
+}

@@ -25,9 +25,8 @@ public final class TuskPunchAbility extends StandEntityPunchAbility {
 
     @Override
     public Ability replaceWithSubAbility(Power<?> power, AvailableAbilities abilities) {
-        if (TuskAddon.isTuskUser(power.getUser()) && TuskAddon.act(power.getUser()) < TuskAddon.ACT_4) {
-            Ability replacement = abilities.getContextVariation("tusk_nail_scratch");
-            return replacement != null ? replacement : this;
+        if (name().equals("tusk_punch") && TuskNailModeAbility.usesNails(power)) {
+            return abilities.getContextVariationOrDisable(name(), "tusk_quick_nail");
         }
         return super.replaceWithSubAbility(power, abilities);
     }

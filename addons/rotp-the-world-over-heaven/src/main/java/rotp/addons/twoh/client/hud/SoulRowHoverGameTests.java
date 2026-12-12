@@ -238,6 +238,56 @@ public final class SoulRowHoverGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "empty", batch = "twoh_soul_row_hover")
+    public static void spinsEnergyBarMovesTheRowBelowItsBarAndLabel(GameTestHelper helper) {
+        String problem = spinRowProblem();
+        helper.assertTrue(problem == null, problem);
+        helper.succeed();
+    }
+
+    /**
+     * The live check of R774: with Spin's power the row (souls, price, "hold to cast") was drawn over its energy bar and
+     * its "100 / 100". Spin's element is rotp_spin_energy at (81, 28, 92 x 10) with the label to its right. The 640 x 400
+     * window at GUI scale 5 is the last case: the stamina bar, an energy bar, Spin, the toggles and a hotbar line shown.
+     * Null when every row stands where it should and clear of everything shown.
+     */
+    static String spinRowProblem() {
+        SoulRowLayout.Box bar = new SoulRowLayout.Box(81, 28, 92, 10);
+        SoulRowLayout.Box spinBox = SoulRowLayout.spinExtent(bar, 45);
+        if (spinBox.x() != 81 || spinBox.y() != 28 || spinBox.w() != 92 + 4 + 45 || spinBox.h() != 10) {
+            return "Spin's drawn extent is not its bar and its label: " + spinBox;
+        }
+        SoulRowLayout.Element spin = shown("rotp_spin_energy", spinBox);
+        SoulRowLayout.Element hiddenSpin = new SoulRowLayout.Element("rotp_spin_energy", spinBox, false);
+        List<SoulRowLayout.Element> blood = List.of(shown("stamina_bar", STAMINA), shown("energy_vampire", ENERGY));
+        SoulRowMeasure row = SoulRowMeasure.of(countWidth("1,250"), true, true, 61);
+        Object[][] cases = {
+                {"Spin alone", List.of(spin), 39},
+                {"Spin and the toggles", List.of(spin, shown("stand_toggles", TOGGLES)), BELOW_TOGGLES},
+                {"Spin that is not shown", List.of(hiddenSpin), Y},
+                {"Spin and an energy bar", plus(blood, List.of(spin)), BELOW_ENERGY},
+                {"Spin, an energy bar and the toggles", plus(plus(blood, List.of(spin)),
+                        List.of(shown("stand_toggles", TOGGLES))), BELOW_TOGGLES},
+                {"Spin, an energy bar, the toggles and a hotbar line of five", plus(plus(plus(blood, List.of(spin)),
+                        List.of(shown("stand_toggles", TOGGLES))), skillBar(true, hotbarLine(8, 10, 5, false))),
+                        BELOW_FIRST_LINE}};
+        for (Object[] c : cases) {
+            @SuppressWarnings("unchecked")
+            List<SoulRowLayout.Element> core = (List<SoulRowLayout.Element>) c[1];
+            int y = SoulRowPlace.of(X, Y, row, core).y();
+            if (y != (int) c[2]) {
+                return c[0] + ": the row's top is " + y + ", not " + c[2];
+            }
+            SoulRowLayout.Box at = new SoulRowLayout.Box(X, y, row.width(), H);
+            for (SoulRowLayout.Element e : core) {
+                if (e.shown() && at.overlaps(SoulRowLayout.covered(e))) {
+                    return c[0] + ": the row at y " + y + " is over " + e.name() + " " + SoulRowLayout.covered(e);
+                }
+            }
+        }
+        return null;
+    }
+
     private static void check(GameTestHelper helper, String label, int countWidth, int partsWidth) {
         SoulRowMeasure row = SoulRowMeasure.of(countWidth, true, true, partsWidth);
         Rect element = new Rect(X, Y, row.width(), H);

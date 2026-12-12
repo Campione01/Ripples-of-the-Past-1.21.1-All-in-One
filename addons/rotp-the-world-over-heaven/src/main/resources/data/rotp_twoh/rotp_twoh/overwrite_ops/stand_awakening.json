@@ -6,10 +6,10 @@
   "wave": 4,
   "targets": ["stand"],
   "beneficial": false,
-  "base_cost": 400,
+  "base_cost": 60,
   "magnitude": {
     "min": 0,
-    "max": 2147483647,
+    "max": 100,
     "step": 1,
     "default": 0,
     "reference": 1,

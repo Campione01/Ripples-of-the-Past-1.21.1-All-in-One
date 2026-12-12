@@ -20,6 +20,7 @@ import rotp.addons.scarymonsters.entity.ScaryDinosaurType;
 import rotp.addons.scarymonsters.kind.DinosaurKind.KindList;
 import rotp.addons.scarymonsters.network.ChannelPayload;
 import rotp.addons.scarymonsters.skill.ChannelRules.Form;
+import rotp.core.mechanics.resolve.ResolveModeEffect;
 import rotp.core.powersystem.standpower.StandPower;
 
 /**
@@ -31,13 +32,15 @@ import rotp.core.powersystem.standpower.StandPower;
  */
 public final class MakeDinosaurChannel {
     public static final String ABILITY = "make_dinosaur";
+    private static final String NOT_ENOUGH_STAMINA = "jojo.message.action_condition.not_enough_stamina";
 
     public enum Progress { NONE, RUNNING, DONE, BROKEN }
 
     public enum Broken {
-        RELEASED, MOVED, LOST_SIGHT, TOO_FAR, LEFT_HAND, TARGET_GONE, RECOVERED, STAND;
+        RELEASED, MOVED, LOST_SIGHT, TOO_FAR, LEFT_HAND, TARGET_GONE, RECOVERED, STAND, STAMINA;
 
         public String translationKey() {
+            if (this == STAMINA) return NOT_ENOUGH_STAMINA;
             return "scary_monsters.make_dinosaur.broken." + name().toLowerCase(Locale.ROOT);
         }
     }
@@ -73,6 +76,10 @@ public final class MakeDinosaurChannel {
         ItemStack carried = target instanceof MakeTarget.Carried held ? held.held().copy() : ItemStack.EMPTY;
         Set<CostClass> classes = ScaryMonstersService.costClasses(user, target);
         float cost = MakeDinosaurCosts.stamina(classes, form != Form.CREATURE && ScaryMonstersService.uncommon(target));
+        if (!canAfford(user, StandPower.get(user), cost)) {
+            user.displayClientMessage(Component.translatable(NOT_ENOUGH_STAMINA), true);
+            return false;
+        }
         ACTIVE.put(user.getUUID(), new Channel(target, form, size, ChannelRules.ticks(form, size, health), 0,
                 user.position(), carried, classes, cost));
         ChannelPayload.send(user, status(user));
@@ -93,6 +100,11 @@ public final class MakeDinosaurChannel {
             ACTIVE.put(user.getUUID(), next);
             return Progress.RUNNING;
         }
+        StandPower power = StandPower.get(user);
+        if (!canAfford(user, power, channel.cost())) {
+            stop(user, Broken.STAMINA);
+            return Progress.BROKEN;
+        }
         ACTIVE.remove(user.getUUID());
         ChannelPayload.send(user, ChannelPayload.ENDED);
         // another conversion may have filled a class while this one ran
@@ -103,10 +115,14 @@ public final class MakeDinosaurChannel {
         }
         Made made = ScaryMonstersService.make(user, channel.target(), channel.classes());
         if (made == Made.CREATURE || made == Made.OBJECT) {
-            StandPower power = StandPower.get(user);
-            if (power != null) power.consumeStamina(channel.cost());
+            power.consumeStamina(channel.cost());
         }
         return Progress.DONE;
+    }
+
+    private static boolean canAfford(ServerPlayer user, @Nullable StandPower power, float cost) {
+        return power != null && (power.isStaminaInfinite() || power.getStamina() >= power.getStaminaCostShare(cost)
+                || ResolveModeEffect.getResolveEffectLvl(user) >= 0);
     }
 
     /** Ends the user's channel for this reason, with its message and the short cooldown; nothing is paid. */

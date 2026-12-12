@@ -2,10 +2,10 @@
 
 ## Public release
 
-- Module: `rotp-echoes`, mod id `rotp_echoes`, version `1.0.0-act1-3-port.19`.
+- Module: `rotp-echoes`, mod id `rotp_echoes`, version `1.0.0-act1-3-port.20`.
 - Original 1.16.5 add-on: `RotP-EchoesACT1-3Addon-1.0.jar` (Rotp-Echoes, mod id `myrotpaddon`), by Grasshopper,Day_GeE; declared license: GNU GPL v3.0; SHA-256 `C746A7304AF1515F2BD3DC3FFBBFEC6AC73D7EADEE64408EC29F255DBC1D170F`.
 - Original 1.16.5 add-on: `RotP-EchoesAddon-5.0.jar` (Rotp-Echoes, mod id `myrotpaddon`), by 蚂蚱; declared license: GNU GPL v3.0; SHA-256 `5C8FB69533BE218859FBF0A30E7D642D0C13D4E45DD60475E946D94F0C267B40`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-12-05); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-12-12); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 

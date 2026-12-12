@@ -13,6 +13,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.living.LivingBreatheEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDrownEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
@@ -62,6 +63,14 @@ public final class UniverseGameEvents {
                 && (UniverseResetService.shieldsFromDamage(player)
                         || CriticalPointService.shieldsFromEnvironment(player, event.getSource()))) {
             event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onDamageApplied(LivingDamageEvent.Pre event) {
+        if (event.getEntity() instanceof ServerPlayer player && event.getNewDamage() >= player.getHealth()
+                && CriticalPointService.protectsDuringWhite(player)) {
+            event.setNewDamage(Math.max(0.0F, player.getHealth() - 1.0F));
         }
     }
 

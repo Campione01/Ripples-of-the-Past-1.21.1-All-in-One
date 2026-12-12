@@ -48,5 +48,9 @@
   "rotp_lonesomeme.configuration.bindDuration.tooltip": "束縛效果持續的刻數，20 刻 = 1 秒。",
   "rotp_lonesomeme.configuration.ropeArm": "繩索手臂",
   "rotp_lonesomeme.configuration.armReach": "分離手臂的觸及距離",
-  "rotp_lonesomeme.configuration.armReach.tooltip": "分離的手臂從繩索末端能夠觸及的距離（格）。"
+  "rotp_lonesomeme.configuration.armReach.tooltip": "分離的手臂從繩索末端能夠觸及的距離（格）。",
+  "rotp_lonesomeme.hud.arm_view.return_key": "手臂視角：按 %s 回到身體",
+  "rotp_lonesomeme.hud.arm_view.return_bar": "手臂視角：在技能列選中手臂視角後按 %s 回到身體",
+  "rotp_lonesomeme.hud.arm_view.return": "手臂視角：再次使用手臂視角即可回到身體",
+  "jojo.message.action_condition.lonesome_me_destination_blocked": "繩索末端沒有容身的空間"
 }

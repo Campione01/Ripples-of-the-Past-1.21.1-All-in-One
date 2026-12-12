@@ -4,6 +4,7 @@ import java.util.List;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
@@ -56,6 +57,11 @@ public final class HoleBodyEntity extends LivingEntity {
         builder.define(NORMAL, Direction.UP);
         builder.define(LOOK, new Vector3f(0.0F, 0.0F, 1.0F));
         builder.define(FORWARD, new Vector3f(0.0F, 0.0F, 1.0F));
+    }
+
+    @Override
+    protected Component getTypeName() {
+        return TuskAddon.TUSK_ENTITY.get().getDescription();
     }
 
     public void bind(LivingEntity user) {

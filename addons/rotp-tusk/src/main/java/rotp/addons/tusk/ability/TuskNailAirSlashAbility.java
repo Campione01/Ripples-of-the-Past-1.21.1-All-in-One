@@ -12,9 +12,11 @@ import rotp.addons.tusk.state.TuskState;
 import rotp.addons.tusk.time.TuskTimeStop;
 import rotp.addons.tusk.util.NailAirSlashMotion;
 import rotp.core.powersystem.Power;
+import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.EntityActionAbility;
+import rotp.core.powersystem.ability.condition.AvailableAbilities;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.entityaction.ActionAnimIdentifier;
 import rotp.core.powersystem.entityaction.ActionPhase;
@@ -29,13 +31,25 @@ public final class TuskNailAirSlashAbility extends EntityActionAbility {
     private static final ActionAnimIdentifier LEFT = ActionAnimIdentifier.getOrCreate("tusk_air_slash_left", false);
     private static final ActionAnimIdentifier RIGHT = ActionAnimIdentifier.getOrCreate("tusk_air_slash_right", false);
 
+    private final boolean scatter;
+
     public TuskNailAirSlashAbility(AbilityType<?> type, AbilityId id) {
         this(type, id, false);
     }
 
     public TuskNailAirSlashAbility(AbilityType<?> type, AbilityId id, boolean charged) {
         super(type, id, ability -> new SlashAction(ability, charged));
-        setDefaultPhaseLength(ActionPhase.PERFORM, charged ? CHARGE_TICKS : SLASH_TICKS);
+        scatter = charged;
+        if (!scatter) {
+            setButtonHoldPhase(ActionPhase.PERFORM);
+        }
+        setDefaultPhaseLength(ActionPhase.PERFORM, scatter ? CHARGE_TICKS : SLASH_TICKS);
+    }
+
+    @Override
+    public Ability replaceWithSubAbility(Power<?> power, AvailableAbilities abilities) {
+        abilities.replaceOtherAbilityWith(power, scatter ? "tusk_heavy_punch" : "guard", this);
+        return null;
     }
 
     @Override
@@ -108,6 +122,13 @@ public final class TuskNailAirSlashAbility extends EntityActionAbility {
                 Vec3 direction = NailAirSlashMotion.direction(user, user.getRandom().nextDouble(), user.getRandom().nextDouble());
                 blade.shoot(direction.x, direction.y, direction.z, 0.4F, 0);
                 user.level().addFreshEntity(blade);
+            }
+        }
+
+        @Override
+        public void onButtonStopHold() {
+            if (!charged) {
+                startRecovery();
             }
         }
 

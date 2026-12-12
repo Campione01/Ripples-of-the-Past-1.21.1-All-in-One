@@ -1,19 +1,18 @@
 package rotp.addons.twoh;
 
-import java.util.ArrayList;
 import java.util.List;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.Tag;
-import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.world.effect.MobEffects;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
-import rotp.addons.twoh.net.OverwriteChargeV2Payload;
+import rotp.addons.twoh.net.OverwriteWire.ResultCode;
 import rotp.addons.twoh.net.OverwriteWire.TargetKind;
 import rotp.addons.twoh.net.OverwriteWire.TargetMode;
+import rotp.addons.twoh.net.OverwriteWire.TargetRef;
 import rotp.addons.twoh.overwrite.OverwriteAvailability.Code;
 import rotp.addons.twoh.overwrite.OverwriteStates;
 import rotp.addons.twoh.overwrite.revive.ReviveSnapshot;
@@ -28,13 +27,7 @@ public final class TwohRealmPricingRuntimeGameTests {
 
     @GameTest(template = "empty", batch = "twoh_realm_overwrite_pricing")
     public static void realmPriceChargesForBlindnessAndTheBoundEffectLeavesWithTheSession(GameTestHelper helper) {
-        var charges = new ArrayList<OverwriteChargeV2Payload>();
-        var owner = new TwohMockPlayer(helper, packet -> {
-            if (packet instanceof ClientboundCustomPayloadPacket custom
-                    && custom.payload() instanceof OverwriteChargeV2Payload charge) {
-                charges.add(charge);
-            }
-        });
+        var owner = new TwohMockPlayer(helper);
         var target = new TwohMockPlayer(helper);
         NetworkRegistry.configureMockConnection(owner.connection.getConnection());
         NetworkRegistry.configureMockConnection(target.connection.getConnection());
@@ -62,21 +55,12 @@ public final class TwohRealmPricingRuntimeGameTests {
             var full = TwohOverwriteRuntime.check(owner, binding, permanent);
             helper.assertTrue(priced.code() == Code.OK && full.code() == Code.OK,
                     "The pricing fixture refused a blindness quote: " + priced + " / " + full);
-            helper.assertTrue(priced.cost() == 48 && full.cost() == 480,
-                    "The charged blindness did not quote 48 temporary and 480 permanent: " + priced + " / " + full);
-            var runtime = new TwohOverwriteRuntime();
-            TwohOverwriteRuntime.state(owner).assignments.put(binding, temporary);
-            helper.assertTrue(runtime.startCharge(owner), "The realm blindness write did not start");
-            var clock = owner.server.getWorldData().overworldData();
-            long now = clock.getGameTime();
-            try {
-                clock.setGameTime(now + charges.getLast().requiredTicks());
-                runtime.releaseCharge(owner, true);
-            } finally {
-                clock.setGameTime(now);
-            }
+            helper.assertTrue(priced.cost() == 8 && full.cost() == 80,
+                    "Blindness did not quote 8 temporary and 80 permanent: " + priced + " / " + full);
+            var result = TwohOverwriteRuntime.write(owner, binding, new TargetRef(TargetKind.CROSSHAIR, -1), temporary);
+            helper.assertValueEqual(result.code(), ResultCode.SUCCESS, "The immediate realm blindness write");
             var state = OverwriteStates.records(target).stream().filter(record -> record.operation().equals(id)).findFirst();
-            helper.assertTrue(TwohSoulEnergy.get(owner) == startSouls - 48 && target.hasEffect(MobEffects.BLINDNESS)
+            helper.assertTrue(TwohSoulEnergy.get(owner) == startSouls - priced.cost() && target.hasEffect(MobEffects.BLINDNESS)
                             && state.isPresent() && state.get().realm() != null && session.equals(state.get().realm().session()),
                     "The realm debit, effect, and stored session did not agree");
             var snapshot = ReviveSnapshot.capture(owner.getUUID(), target, ReviveSnapshot.Rules.DEFAULT,

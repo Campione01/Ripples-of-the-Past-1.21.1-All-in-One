@@ -12,6 +12,9 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.OwnableEntity;
+import net.minecraft.world.entity.PlayerRideable;
+import net.minecraft.world.entity.animal.horse.AbstractHorse;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.fml.ModList;
 import rotp.addons.tusk.TuskAddon;
@@ -27,11 +30,13 @@ public final class TuskEvolution {
     private static final String UNLOCKS = "UnlockedActs";
     private static final String LEGACY_PENDING = "LegacyEvolutionPending";
     private static final String GATES = "EvolutionGates";
-    private static final int SPIN_GATES = (1 << ACT_2) | (1 << ACT_4);
+    private static final int LESSON_GATE = 1 << ACT_2;
     private static final int CORPSE_GATE = 1 << ACT_3;
-    private static final int ALL_GATES = SPIN_GATES | CORPSE_GATE;
-    private static final ResourceLocation LEFT_ARM = corpseId("left_arm");
-    private static final ResourceLocation RIGHT_ARM = corpseId("right_arm");
+    private static final int MOUNT_GATE = 1 << ACT_4;
+    private static final int ALL_GATES = LESSON_GATE | CORPSE_GATE | MOUNT_GATE;
+    private static final int MOUNT_RANGE = 10;
+    private static final ResourceLocation STEEL_BALL = ResourceLocation.fromNamespaceAndPath("rotp_spin", "steel_ball");
+    private static final ResourceLocation LEGS = corpseId("legs");
     private static final ResourceLocation SPINE = corpseId("spine");
     private static final ResourceLocation COMPLETE = ResourceLocation.fromNamespaceAndPath("rotp_d4c",
             "complete_saint_corpse");
@@ -54,7 +59,8 @@ public final class TuskEvolution {
 
     public boolean isGateLocked(int act) {
         int gates = owner.level().isClientSide() ? clientGates : serverGates();
-        return (gates & ~unlockedActs & (1 << act)) != 0;
+        // Older saves can have ACT4 recorded without ACT3. Keep the unlock, but require ACT3 to use it.
+        return (gates & (1 << act)) != 0 && (!hasUnlock(act) || act == ACT_4 && !hasUnlock(ACT_3));
     }
 
     public boolean canChooseAct(int act) {
@@ -95,15 +101,8 @@ public final class TuskEvolution {
             legacyPending = false;
         }
         int earned = eligible & ~unlockedActs & ~gates;
-        int spinNeeded = eligible & ~unlockedActs & gates & SPIN_GATES;
-        if (spinNeeded != 0) {
-            int lesson = SpinLesson.of(owner);
-            if (lesson >= 4) {
-                earned |= spinNeeded & (1 << ACT_2);
-            }
-            if (lesson >= 5) {
-                earned |= spinNeeded & (1 << ACT_4);
-            }
+        if ((eligible & ~unlockedActs & gates & LESSON_GATE) != 0 && SpinLesson.of(owner) >= 4) {
+            earned |= LESSON_GATE;
         }
         unlockedActs |= earned;
         rememberUnlocks(player);
@@ -120,17 +119,51 @@ public final class TuskEvolution {
         }
     }
 
-    public boolean onResolveEntering() {
+    // Snapshot one step before the core raises Resolve. A single entry cannot grant both ACT3 and ACT4.
+    public int onResolveEntering() {
         refresh();
-        return (serverGates() & CORPSE_GATE) != 0 && !hasUnlock(ACT_3) && hasUnlock(ACT_2)
-                && carries(LEFT_ARM) && carries(RIGHT_ARM) && carries(SPINE);
+        int gates = serverGates();
+        if ((gates & CORPSE_GATE) != 0 && !hasUnlock(ACT_3) && hasUnlock(ACT_2)
+                && carries(LEGS) && carries(SPINE)) {
+            return ACT_3;
+        }
+        if ((gates & MOUNT_GATE) != 0 && !hasUnlock(ACT_4) && hasUnlock(ACT_3)
+                && meetsSpinRequirements() && hasMount()) {
+            return ACT_4;
+        }
+        return -1;
     }
 
-    public void onResolveEntered() {
-        if (owner instanceof ServerPlayer player && meetsResolve(ACT_3) && !hasUnlock(ACT_3)) {
-            unlockedActs |= CORPSE_GATE;
+    private boolean meetsSpinRequirements() {
+        return !ModList.get().isLoaded("rotp_spin") || SpinLesson.of(owner) >= 5
+                && owner.isHolding(stack -> STEEL_BALL.equals(BuiltInRegistries.ITEM.getKey(stack.getItem())));
+    }
+
+    private boolean hasMount() {
+        if (owner.getVehicle() instanceof LivingEntity mount && mount.isAlive()) {
+            return true;
+        }
+        return !owner.level().getEntitiesOfClass(LivingEntity.class, owner.getBoundingBox().inflate(MOUNT_RANGE),
+                this::isNearbyMount).isEmpty();
+    }
+
+    private boolean isNearbyMount(LivingEntity entity) {
+        if (!entity.isAlive() || owner.distanceToSqr(entity) > MOUNT_RANGE * MOUNT_RANGE) {
+            return false;
+        }
+        if (entity instanceof AbstractHorse horse) {
+            return horse.isTamed();
+        }
+        return entity instanceof PlayerRideable && entity instanceof OwnableEntity owned
+                && owner.getUUID().equals(owned.getOwnerUUID());
+    }
+
+    public void onResolveEntered(int act) {
+        if (owner instanceof ServerPlayer player && (act == ACT_3 || act == ACT_4)
+                && meetsResolve(act) && !hasUnlock(act)) {
+            unlockedActs |= 1 << act;
             rememberUnlocks(player);
-            announce(player, ACT_3);
+            announce(player, act);
             TuskStateSync.send(player);
         }
     }
@@ -173,7 +206,7 @@ public final class TuskEvolution {
         if (!isManga()) {
             return 0;
         }
-        return (ModList.get().isLoaded("rotp_spin") ? SPIN_GATES : 0)
+        return MOUNT_GATE | (ModList.get().isLoaded("rotp_spin") ? LESSON_GATE : 0)
                 | (ModList.get().isLoaded("rotp_d4c") ? CORPSE_GATE : 0);
     }
 

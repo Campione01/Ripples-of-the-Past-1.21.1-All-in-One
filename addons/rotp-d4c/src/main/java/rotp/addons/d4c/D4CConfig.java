@@ -28,6 +28,7 @@ public final class D4CConfig {
     public static final ModConfigSpec.DoubleValue CORPSE_ATTRACTION_BONUS_PER_PART;
     public static final ModConfigSpec.DoubleValue CORPSE_ATTRACTION_MAX_MULTIPLIER;
     public static final ModConfigSpec.IntValue CORPSE_ABSORB_TICKS;
+    public static final ModConfigSpec.BooleanValue EROSION_OVERRIDES_KEEP_INVENTORY;
     public static final ModConfigSpec.IntValue CORPSE_EXTRACT_HOLD_TICKS;
     public static final ModConfigSpec.DoubleValue CORPSE_EXTRACT_RANGE;
     public static final ModConfigSpec.DoubleValue CORPSE_EXTRACT_DAMAGE;
@@ -41,6 +42,9 @@ public final class D4CConfig {
     public static final ModConfigSpec.DoubleValue CORPSE_PART_AWAKEN_CHANCE;
     public static final ModConfigSpec.DoubleValue CORPSE_AWAKEN_HEALTH_FRACTION;
     public static final ModConfigSpec.DoubleValue CORPSE_SEAL_RADIUS;
+    public static final ModConfigSpec.DoubleValue SUS_BLOCK_LEFT_ARM_CHANCE;
+    public static final ModConfigSpec.DoubleValue DEVIL_PALM_LEFT_ARM_CHANCE;
+    public static final ModConfigSpec.BooleanValue DEVIL_PALM_LEFT_ARM_PITY;
     public static final ModConfigSpec.IntValue PALM_SPACING_CHUNKS;
     public static final ModConfigSpec.IntValue PALM_SEPARATION_CHUNKS;
     public static final ModConfigSpec.IntValue PALM_FOOTPRINT_RADIUS;
@@ -94,7 +98,10 @@ public final class D4CConfig {
         CORPSE_ABSORB_TICKS = builder
                 .comment("Ticks of sneak + held use that absorb a part into the body.")
                 .translation("rotp_d4c.configuration.saintCorpseAbsorbTicks")
-                .defineInRange("absorbTicks", 40, 1, 1200);
+                .defineInRange("absorbTicks", 20, 1, 1200);
+        EROSION_OVERRIDES_KEEP_INVENTORY = builder
+                .comment("Allow a valid erosion claim to take corpse parts when keepInventory is enabled.")
+                .define("erosionOverridesKeepInventory", false);
         CORPSE_EXTRACT_HOLD_TICKS = builder
                 .comment("D4C's corpse_extract: ticks the button is held before one part is pulled out.")
                 .translation("rotp_d4c.configuration.saintCorpseExtractHoldTicks")
@@ -149,6 +156,15 @@ public final class D4CConfig {
                 .comment("A Stand user dying within this many blocks of the eyeballs' carrier is sealed into them.")
                 .translation("rotp_d4c.configuration.saintCorpseSealRadius")
                 .defineInRange("sealRadius", 16.0D, 1.0D, 128.0D);
+        SUS_BLOCK_LEFT_ARM_CHANCE = builder
+                .comment("Chance to find the unissued Left Arm outside a Devil's Palm after a Stand Arrow roll misses.")
+                .defineInRange("susBlockLeftArmChance", 0.20D, 0.0D, 1.0D);
+        DEVIL_PALM_LEFT_ARM_CHANCE = builder
+                .comment("Chance to find the unissued Left Arm in Devil's Palm archaeology before the Stand Arrow roll.")
+                .defineInRange("devilPalmLeftArmChance", 0.35D, 0.0D, 1.0D);
+        DEVIL_PALM_LEFT_ARM_PITY = builder
+                .comment("Guarantee the unissued Left Arm on the last unbrushed suspicious block of a Devil's Palm.")
+                .define("devilPalmLeftArmPity", true);
         builder.pop();
         builder.comment("Natural Devil's Palms: about one per 10000 x 10000 blocks of vanilla terrain (1.03 measured "
                 + "over four seeds with these defaults), never two within 2048 blocks. Candidates sit one per cell; a "
@@ -263,7 +279,11 @@ public final class D4CConfig {
     }
 
     public static int absorbTicks() {
-        return get(CORPSE_ABSORB_TICKS, 40);
+        return get(CORPSE_ABSORB_TICKS, 20);
+    }
+
+    static boolean erosionOverridesKeepInventory() {
+        return get(EROSION_OVERRIDES_KEEP_INVENTORY, false);
     }
 
     public static int extractHoldTicks() {

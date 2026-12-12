@@ -29,7 +29,6 @@ import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
-import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -48,13 +47,13 @@ import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.target.ActionTarget;
 
 /**
  * The casts' clips (lane TWOH-ANIMS, owner 2026-12-03 「超越天堂釋放包括黑洞在內的各種技能時應該要有合適的對應動作」): every cast
- * asks for a clip the default skin ships (an id with no clip drew the Stand's idle: the overwrite holds, Over Heaven and
- * both realm casts did), Heaven Peerless's flare is in the add-on's own clip file, and a Reality Overwrite or Over
- * Heaven release that wrote something plays its strike as a recovery that any other move takes over at once, while a
- * release that wrote nothing ends the action as before.
+ * asks for a clip the default skin ships and Heaven Peerless's flare is in the add-on's own clip file.
+ * Reality Overwrite uses a strike on click. An Over Heaven release that wrote something plays a recovery that any
+ * other move can take over at once.
  */
 @GameTestHolder(TheWorldOverHeavenAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -69,16 +68,47 @@ public final class TwohCastPoseGameTests {
     private TwohCastPoseGameTests() {}
 
     static Set<String> clipNames(String resource) {
+        JsonObject clips = clips(resource);
+        return clips == null ? Set.of() : Set.copyOf(clips.keySet());
+    }
+
+    @Nullable
+    static JsonObject clips(String resource) {
         try (InputStream in = TwohCastPoseGameTests.class.getResourceAsStream(resource)) {
             if (in == null) {
-                return Set.of();
+                return null;
             }
             JsonObject root = JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject();
-            return Set.copyOf(root.getAsJsonObject("animations").keySet());
+            return root.getAsJsonObject("animations");
         }
         catch (IOException e) {
             throw new IllegalStateException(resource, e);
         }
+    }
+
+    private static JsonObject channel(JsonObject clips, String clip, String bone) {
+        return clips.getAsJsonObject(clip).getAsJsonObject("bones").getAsJsonObject(bone).getAsJsonObject("rotation");
+    }
+
+    /**
+     * The touch strikes on its first PERFORM tick, so its reach is the clip's first frame; the world hold's loop
+     * (0.6 to 1.6) meets itself with no jump of the head.
+     */
+    @GameTest(template = "empty", batch = "twohCastClips")
+    public static void touchReachesOnItsFirstFrameAndTheWorldHoldLoopsClean(GameTestHelper helper) {
+        JsonObject clips = clips(SKIN_CLIPS);
+        helper.assertTrue(clips != null, "The default skin's clip file is missing");
+        float reach = channel(clips, "overwrite_touch", "right_arm").getAsJsonObject("0.0").getAsJsonArray("vector")
+                .get(0).getAsFloat();
+        helper.assertTrue(reach < -60F, "The touch's arm must be out on its first frame, when it lands: " + reach);
+        JsonObject head = channel(clips, "overwrite_cast", "head");
+        var from = head.getAsJsonObject("0.6").getAsJsonArray("vector");
+        var to = head.getAsJsonObject("1.6").getAsJsonArray("vector");
+        for (int i = 0; i < 3; i++) {
+            helper.assertTrue(Math.abs(from.get(i).getAsFloat() - to.get(i).getAsFloat()) < 0.01F,
+                    "The world hold's head jumps at its loop: " + from + " / " + to);
+        }
+        helper.succeed();
     }
 
     @GameTest(template = "empty", batch = "twohCastClips")
@@ -117,8 +147,7 @@ public final class TwohCastPoseGameTests {
         helper.succeed();
     }
 
-    // G7-D3: the number keys reach the bar's first ten slots; the realm is the tenth, the mark toggle (a display
-    // preference) the eleventh, reached from the wheel; the slots before keep their keys
+    // G7-D3: the realm takes the tenth slot. The mark preference is in the quick-write tab.
     @GameTest(template = "empty", batch = "twohCastClips")
     public static void realmTakesTheTenthNumberKey(GameTestHelper helper) {
         var scheme = TheWorldOverHeavenAddon.TWOH.get().getDefaultMoveset().controlSchemes.get("hotbar");
@@ -128,8 +157,7 @@ public final class TwohCastPoseGameTests {
                 .findFirst().orElse(null);
         helper.assertTrue(bar != null, "No TWOH skill bar");
         List<String> order = List.of("time_stop", "ts_punch", "rush_attack", "knife_attack", "dark_energy",
-                "lightning_strike", "heaven_peerless", "overwrite_touch", "over_heaven", TwohRealm.ABILITY_NAME,
-                "mark_toggle");
+                "lightning_strike", "heaven_peerless", "overwrite_touch", "over_heaven", TwohRealm.ABILITY_NAME);
         helper.assertTrue(bar.slots.size() == order.size(), "The bar has " + bar.slots.size() + " slots");
         for (int i = 0; i < order.size(); i++) {
             var base = bar.slots.get(i).get(null);
@@ -141,38 +169,52 @@ public final class TwohCastPoseGameTests {
 
     // its own batch: it swaps the global overwrite input handler for the test's
     @GameTest(template = "empty", batch = "twohCastRelease")
-    public static void overwriteReleasePlaysItsStrikeOnlyWhenItWrites(GameTestHelper helper) {
+    public static void overHeavenReleasePlaysItsStrikeOnlyWhenItWrites(GameTestHelper helper) {
         var caster = new Caster(helper);
         helper.runAtTickTime(READY, () -> {
-            for (String name : List.of("reality_overwrite", "over_heaven")) {
-                int strike = "over_heaven".equals(name) ? 14 : 8;
-                String clip = "over_heaven".equals(name) ? "over_heaven_cast" : "overwrite_cast";
+            caster.writes = true;
+            var held = caster.press("over_heaven");
+            helper.assertTrue(held.getPhase() == ActionPhase.PERFORM && "over_heaven_cast".equals(held.getEntityAnim().name()),
+                    "Over Heaven must play its cast clip while held");
+            caster.advance(held, 30);
+            helper.assertTrue(held.getPhase() == ActionPhase.PERFORM, "Over Heaven hold ended on its own");
+            caster.release();
+            helper.assertTrue(!held.isOver() && held.getPhase() == ActionPhase.RECOVERY
+                    && held.getCurPhaseLength() == 14 && "over_heaven_cast".equals(held.getEntityAnim().name()),
+                    "The successful release must start the 14-tick Over Heaven strike");
+            helper.assertTrue(held.canBeCancelledInto((EntityActionType) caster.power.getAbility("punch"))
+                    && !held.canBeCancelledInto(held.ability), "Over Heaven strike must give way to any other move");
+            caster.advance(held, 13);
+            helper.assertTrue(!held.isOver(), "Over Heaven strike ended early");
+            caster.advance(held, 1);
+            helper.assertTrue(held.isOver(), "Over Heaven strike outlasted its 14 ticks");
+            caster.clearSlot();
 
-                caster.writes = true;
-                var held = caster.press(name);
-                helper.assertTrue(held.getPhase() == ActionPhase.PERFORM && clip.equals(held.getEntityAnim().name()),
-                        name + " hold is not a PERFORM asking for " + clip);
-                caster.advance(held, 30);
-                helper.assertTrue(held.getPhase() == ActionPhase.PERFORM, name + " hold ended on its own");
-                caster.release();
-                helper.assertTrue(!held.isOver() && held.getPhase() == ActionPhase.RECOVERY
-                        && held.getCurPhaseLength() == strike && clip.equals(held.getEntityAnim().name()),
-                        name + " release that wrote did not start its " + strike + "-tick strike");
-                helper.assertTrue(held.canBeCancelledInto((EntityActionType) caster.power.getAbility("punch"))
-                        && !held.canBeCancelledInto(held.ability), name + " strike must give way to any other move");
-                caster.advance(held, strike - 1);
-                helper.assertTrue(!held.isOver(), name + " strike ended early");
-                caster.advance(held, 1);
-                helper.assertTrue(held.isOver(), name + " strike outlasted its " + strike + " ticks");
-                caster.clearSlot();
+            caster.writes = false;
+            var missed = caster.press("over_heaven");
+            caster.advance(missed, 5);
+            caster.release();
+            helper.assertTrue(missed.isOver(), "An Over Heaven release that wrote nothing must end the action");
+            caster.clearSlot();
+            helper.succeed();
+        });
+    }
 
-                caster.writes = false;
-                var missed = caster.press(name);
-                caster.advance(missed, 5);
-                caster.release();
-                helper.assertTrue(missed.isOver(), name + " release that wrote nothing must end the action");
-                caster.clearSlot();
-            }
+    @GameTest(template = "empty", batch = "twohCastClick")
+    public static void overwriteClickStartsOneStrike(GameTestHelper helper) {
+        var caster = new Caster(helper);
+        helper.runAtTickTime(READY, () -> {
+            var ability = caster.power.getAbility("overwrite_touch");
+            var buffered = BufferingState.clickOnly();
+            AbilityInput.keyPress(USE_KEY, ability, caster, null, InputMethod.CLICK, 0, buffered, ability.getAbilityId());
+            var action = LivingComponentAction.getCurEntityAction(caster.stand);
+            helper.assertTrue(buffered.isActionSuccess && action != null && action.ability == ability
+                            && !((EntityActionAbility) ability).isActionHeld(action),
+                    "The overwrite click must start a Stand strike without a hold phase");
+            caster.advance(action, 1);
+            helper.assertTrue(caster.strikes == 1, "The strike must reach the runtime on the first action tick");
+            caster.advance(action, 10);
+            helper.assertTrue(caster.strikes == 1 && action.isOver(), "The strike must fire once and finish on its own");
             helper.succeed();
         });
     }
@@ -184,6 +226,7 @@ public final class TwohCastPoseGameTests {
         private final StandEntity stand;
         @Nullable private final TwohOverwriteInputs.Handler previous;
         boolean writes;
+        int strikes;
 
         Caster(GameTestHelper helper) {
             super(helper.getLevel().getServer(), helper.getLevel(), new GameProfile(UUID.randomUUID(), "CastPoseTest"),
@@ -237,10 +280,9 @@ public final class TwohCastPoseGameTests {
             LivingComponentAction.getComponent(this, PowerClass.STAND).setAction(null, SyncType.NO_SYNC);
         }
 
-        @Override public @Nullable LivingEntity touchTarget(ServerPlayer player) { return null; }
-        @Override public boolean touch(ServerPlayer player, LivingEntity target) { return false; }
+        @Override public ActionTarget strikeTarget(ServerPlayer player) { return ActionTarget.EMPTY; }
+        @Override public void strike(ServerPlayer player) { if (player == this) strikes++; }
         @Override public boolean openPage(ServerPlayer player) { return false; }
-        @Override public boolean startCharge(ServerPlayer player) { return player == this; }
         @Override public boolean startOverHeaven(ServerPlayer player) { return player == this; }
         @Override public boolean tickCharge(ServerPlayer player) { return player == this; }
         @Override public boolean releaseCharge(ServerPlayer player, boolean fire) { return fire && writes; }

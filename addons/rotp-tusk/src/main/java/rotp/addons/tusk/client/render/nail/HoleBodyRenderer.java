@@ -16,8 +16,8 @@ import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.resources.DefaultPlayerSkin;
 import net.minecraft.client.resources.PlayerSkin;
+import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.player.PlayerModelPart;
 import net.minecraft.world.phys.Vec3;
@@ -30,7 +30,7 @@ import rotp.addons.tusk.client.act1.SpinningNailModel;
 import rotp.addons.tusk.client.hole.Act3HoleClient;
 import rotp.addons.tusk.entity.HoleBodyEntity;
 import rotp.addons.tusk.entity.NailHoleEntity;
-import rotp.addons.tusk.entity.SurfacePath;
+import rotp.addons.tusk.state.HoleControl;
 import rotp.addons.tusk.state.TuskState;
 import rotp.addons.tusk.util.HoleSurfaceFrame;
 
@@ -40,6 +40,7 @@ public final class HoleBodyRenderer extends EntityRenderer<HoleBodyEntity> {
     private final PlayerModel<AbstractClientPlayer> slim;
     private final SpinningNailModel nails = new SpinningNailModel();
     private final Act2DrillAura aura = new Act2DrillAura();
+    private final HoleBodyPose poses = new HoleBodyPose();
 
     public HoleBodyRenderer(EntityRendererProvider.Context context) {
         super(context);
@@ -85,7 +86,8 @@ public final class HoleBodyRenderer extends EntityRenderer<HoleBodyEntity> {
             part.resetPose();
             part.visible = true;
         }
-        float pitch = (float) -Math.asin(Mth.clamp(body.look().dot(SurfacePath.normal(body.normal())), -1.0, 1.0));
+        HoleBodyPose.Pose pose = pose(body, player, state, partial);
+        float pitch = pose.pitch();
         float emergence = Act3HoleClient.upperEmergence(player, partial);
         boolean upper = body.stage() == 2 && emergence > 0.0F;
         boolean local = player == Minecraft.getInstance().player && Act3HoleClient.controlling(player)
@@ -116,7 +118,7 @@ public final class HoleBodyRenderer extends EntityRenderer<HoleBodyEntity> {
 
         stack.pushPose();
         Vec3 root = new Vec3(0.0, upper ? 0.75 : 0.15, 0.0);
-        Quaternionf renderFrame = new Quaternionf(body.frame());
+        Quaternionf renderFrame = pose.frame();
         if (local && !upper) {
             Camera camera = Minecraft.getInstance().gameRenderer.getMainCamera();
             NailHoleEntity hole = body.hole();
@@ -125,7 +127,7 @@ public final class HoleBodyRenderer extends EntityRenderer<HoleBodyEntity> {
                     .add(new Vec3(camera.getLookVector()).scale(0.3))
                     .add(new Vec3(camera.getLeftVector()).scale(-0.3))
                     .add(new Vec3(camera.getUpVector()).scale(-0.32));
-            renderFrame.set(camera.rotation());
+            renderFrame = HoleBodyPose.cameraFrame(camera.rotation());
             m.rightArm.xRot -= pitch;
             m.rightSleeve.copyFrom(m.rightArm);
             root = HoleSurfaceFrame.rotate(new Quaternionf(renderFrame).conjugate(), tip.subtract(origin));
@@ -173,6 +175,18 @@ public final class HoleBodyRenderer extends EntityRenderer<HoleBodyEntity> {
             stack.popPose();
         }
         stack.popPose();
+    }
+
+    /** The pilot draws its own body from this frame's look; another player's body eases between synced ticks. */
+    private HoleBodyPose.Pose pose(HoleBodyEntity body, AbstractClientPlayer player, TuskState state, float partial) {
+        if (player == Minecraft.getInstance().player) {
+            HoleControl control = state.holes();
+            NailHoleEntity hole = control.hole();
+            Direction normal = hole != null ? hole.getSurfaceNormal() : body.normal();
+            return HoleBodyPose.pilot(normal, control.look(), control.forward(), body.frame());
+        }
+        return poses.eased(body.getId(), body.tickCount, body.level().getGameTime(), body.frame(),
+                HoleBodyPose.pitch(body.look(), body.normal()), partial);
     }
 
     private void finger(PoseStack stack, MultiBufferSource buffers, float ticks, int finger, int slot,

@@ -28,6 +28,10 @@ public final class TuskTimeStop {
     }
 
     public static boolean powered(LivingEntity user) {
+        return powered(user, false);
+    }
+
+    private static boolean powered(LivingEntity user, boolean committedGolden) {
         if (user == null || !user.isAlive() || user.isRemoved() || !TuskConfig.timeStopResistanceEnabled()
                 || !TuskAddon.isAct4User(user) || !StandPower.get(user).isSummoned()) {
             return false;
@@ -36,7 +40,7 @@ public final class TuskTimeStop {
             TuskState state = TuskAddon.state(user);
             return state != null && state.isInfiniteSpinning() && state.getCavalrySpin() > 0;
         }
-        return TuskGoldenSpin.active(user) && TuskGoldenSpin.amount(user) > 0;
+        return committedGolden || TuskGoldenSpin.active(user) && TuskGoldenSpin.amount(user) > 0;
     }
 
     public static boolean frozen(LivingEntity user) {
@@ -92,7 +96,13 @@ public final class TuskTimeStop {
             return false;
         }
         TimeStopState timeStop = level.getData(attachment);
-        return timeStop.isTimeStopped(entity) && foreignStop(user, timeStop) && powered(user);
+        // Spending the gauge preserves the attack's movement, never the user's sight or inputs.
+        return timeStop.isTimeStopped(entity) && foreignStop(user, timeStop) && powered(user, switch (entity) {
+            case TuskEntity stand -> stand.hasGoldenAssault();
+            case NailEntity nail -> nail.carrierGolden();
+            case NailHoleEntity hole -> hole.carrierGolden();
+            default -> false;
+        });
     }
 
     public static void trackSlowFlag(Entity entity, Consumer<Boolean> setSlow) {

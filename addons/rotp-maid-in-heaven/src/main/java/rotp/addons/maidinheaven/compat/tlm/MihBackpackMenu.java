@@ -18,6 +18,7 @@ import rotp.addons.maidinheaven.network.MihBackpackFilterPayload;
 import rotp.addons.maidinheaven.ops.MihDiscStands;
 import rotp.addons.maidinheaven.ops.MihMaids;
 import rotp.addons.maidinheaven.ops.MihOperations;
+import rotp.addons.maidinheaven.ops.MihOperations.Refusal;
 import rotp.addons.maidinheaven.ops.MihVessel;
 import rotp.core.powersystem.standpower.StandInstance;
 
@@ -42,12 +43,13 @@ import net.minecraft.world.item.ItemStack;
  * it or only the discs of the Stands the owner searched for, from a first row the owner scrolls to. The shown discs sit
  * in read-only slots that vanilla menu sync sends only while the page is open (the screen draws them itself); a disc goes
  * in through the deposit slot or by shift-clicking it in the player's inventory; row buttons swap a disc into the owner
- * (換碟) or take it out, each only if the row still shows the disc the owner saw.
+ * (換碟), take it out or move it to the front, each only if the row still shows the disc the owner saw.
  */
 public final class MihBackpackMenu extends AbstractMaidContainer {
     public static final int ROWS = 6;
     public static final int SWAP = 100;
     public static final int TAKE_OUT = 200;
+    public static final int PRIORITIZE = 300;
     /** A click on {@code SCROLL_TO + n} shows the view from its n-th disc on (clamped to the view). */
     public static final int SCROLL_TO = 1_000_000;
 
@@ -55,7 +57,10 @@ public final class MihBackpackMenu extends AbstractMaidContainer {
     public static final int DATA_VIEW = 1;
     public static final int DATA_TOTAL = 2;
     public static final int DATA_ROW_LOCKS = 3;
-    public static final int DATA_COUNT = 4;
+    public static final int DATA_USE_REFUSAL = 4;
+    public static final int DATA_ROW_EQUIP = 5;
+    public static final int DATA_ROW_PRIORITY = 6;
+    public static final int DATA_COUNT = 7;
 
     /** Slot geometry inside TLM's content card (leftPos + 80, topPos + 28). */
     public static final int CONTENT_X = 80;
@@ -78,8 +83,9 @@ public final class MihBackpackMenu extends AbstractMaidContainer {
     private Set<ResourceLocation> filter;
     private int first;
     private int shownSize = -1;
-    private boolean shownCarrying;
     private int rowLocks;
+    private int rowEquip;
+    private int rowPriority;
 
     public MihBackpackMenu(int id, Inventory inventory, int entityId) {
         super(MihMenuTypes.backpack(), id, inventory, entityId);
@@ -144,6 +150,19 @@ public final class MihBackpackMenu extends AbstractMaidContainer {
         return row >= 0 && row < ROWS && (data.get(DATA_ROW_LOCKS) & (1 << row)) != 0;
     }
 
+    @Nullable
+    public Component useRefusal() {
+        return Refusal.menuMessage(data.get(DATA_USE_REFUSAL));
+    }
+
+    public boolean rowWillEquip(int row) {
+        return row >= 0 && row < ROWS && (data.get(DATA_ROW_EQUIP) & (1 << row)) != 0;
+    }
+
+    public boolean rowCanPrioritize(int row) {
+        return row >= 0 && row < ROWS && (data.get(DATA_ROW_PRIORITY) & (1 << row)) != 0;
+    }
+
     /** Server: keep only the discs of these Stands in the view (null: all of them), from its top. */
     public void setFilter(@Nullable Collection<ResourceLocation> standIds) {
         filter = standIds != null ? Set.copyOf(standIds) : null;
@@ -155,16 +174,19 @@ public final class MihBackpackMenu extends AbstractMaidContainer {
 
     @Override
     public void broadcastChanges() {
-        if (maid != null && !maid.level().isClientSide()
-                && (DiscBackpack.size(maid) != shownSize || MihVessel.isCarrying(maid) != shownCarrying)) {
-            refresh();
+        if (maid != null && !maid.level().isClientSide()) {
+            if (DiscBackpack.size(maid) != shownSize) {
+                refresh();
+            }
+            else {
+                refreshRowRules();
+            }
         }
         super.broadcastChanges();
     }
 
     private void refresh() {
         shownSize = DiscBackpack.size(maid);
-        shownCarrying = MihVessel.isCarrying(maid);
         view.clear();
         for (int index = 0; index < shownSize; index++) {
             if (filter == null) {
@@ -178,8 +200,6 @@ public final class MihBackpackMenu extends AbstractMaidContainer {
             }
         }
         first = Math.max(0, Math.min(first, view.size() - ROWS));
-        UUID backing = shownCarrying ? MihVessel.backingDisc(maid) : null;
-        rowLocks = 0;
         for (int row = 0; row < ROWS; row++) {
             int at = first + row;
             Optional<DiscBackpack.Entry> entry = at < view.size()
@@ -187,8 +207,29 @@ public final class MihBackpackMenu extends AbstractMaidContainer {
             page.setItem(row, entry.map(shown -> shown.disc().copy()).orElse(ItemStack.EMPTY));
             rowIds[row] = entry.map(DiscBackpack.Entry::id).orElse(null);
             rowIndexes[row] = entry.isPresent() ? view.get(at) : -1;
-            if (entry.isPresent() && entry.get().id().equals(backing)) {
+        }
+        refreshRowRules();
+    }
+
+    private void refreshRowRules() {
+        UUID backing = MihVessel.backingDisc(maid);
+        Set<UUID> equipped = MihDiscStands.equippedOnClose(maid);
+        rowLocks = 0;
+        rowEquip = 0;
+        rowPriority = 0;
+        for (int row = 0; row < ROWS; row++) {
+            UUID id = rowIds[row];
+            if (id == null) {
+                continue;
+            }
+            if (id.equals(backing)) {
                 rowLocks |= 1 << row;
+            }
+            if (equipped.contains(id)) {
+                rowEquip |= 1 << row;
+            }
+            if (MihOperations.canPrioritizeDisc(maid, rowIndexes[row], id, shown(row), backing)) {
+                rowPriority |= 1 << row;
             }
         }
     }
@@ -221,12 +262,23 @@ public final class MihBackpackMenu extends AbstractMaidContainer {
         }
         else if (id >= SWAP && id < SWAP + ROWS) {
             if (rowCurrent(id - SWAP)) {
-                MihOperations.swapIn(owner, maid, rowIndexes[id - SWAP]);
+                Component refusal = useRefusal();
+                if (refusal == null) {
+                    MihOperations.swapIn(owner, maid, rowIndexes[id - SWAP]);
+                }
+                else {
+                    owner.displayClientMessage(refusal, true);
+                }
             }
         }
         else if (id >= TAKE_OUT && id < TAKE_OUT + ROWS) {
             if (rowCurrent(id - TAKE_OUT)) {
                 MihOperations.takeOut(owner, maid, rowIndexes[id - TAKE_OUT]);
+            }
+        }
+        else if (id >= PRIORITIZE && id < PRIORITIZE + ROWS) {
+            if (rowCurrent(id - PRIORITIZE)) {
+                MihOperations.prioritizeDisc(owner, maid, rowIndexes[id - PRIORITIZE]);
             }
         }
         else {
@@ -272,6 +324,12 @@ public final class MihBackpackMenu extends AbstractMaidContainer {
                 case DATA_VIEW -> Math.min(Short.MAX_VALUE, view.size());
                 case DATA_TOTAL -> Math.min(Short.MAX_VALUE, DiscBackpack.size(maid));
                 case DATA_ROW_LOCKS -> rowLocks;
+                case DATA_USE_REFUSAL -> {
+                    Refusal refusal = MihOperations.useRefusal(maid);
+                    yield refusal == null ? 0 : refusal.menuCode();
+                }
+                case DATA_ROW_EQUIP -> rowEquip;
+                case DATA_ROW_PRIORITY -> rowPriority;
                 default -> 0;
             };
         }

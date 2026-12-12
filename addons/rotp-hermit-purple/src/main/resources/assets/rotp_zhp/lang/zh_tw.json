@@ -98,5 +98,6 @@
   "rotp_zhp.configuration.strengthThreshold": "所需波紋力量等級",
   "rotp_zhp.configuration.strengthThreshold.tooltip": "波紋使用者覺醒『隱者之紫』所需的波紋力量等級。",
   "rotp_zhp.configuration.breathingThreshold": "所需波紋呼吸等級",
-  "rotp_zhp.configuration.breathingThreshold.tooltip": "波紋使用者覺醒『隱者之紫』所需的波紋呼吸等級。"
+  "rotp_zhp.configuration.breathingThreshold.tooltip": "波紋使用者覺醒『隱者之紫』所需的波紋呼吸等級。",
+  "rotp_zhp.target.page": "第 %s / %s 頁"
 }

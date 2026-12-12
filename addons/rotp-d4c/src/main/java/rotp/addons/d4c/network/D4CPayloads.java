@@ -3,11 +3,15 @@ package rotp.addons.d4c.network;
 import java.util.Objects;
 import java.util.function.Consumer;
 
+import javax.annotation.Nullable;
+
 import rotp.addons.d4c.D4CAddon;
+import rotp.addons.d4c.D4CCorpseLight;
 import rotp.addons.d4c.D4CPhase2BService;
 import rotp.addons.d4c.client.D4CCorpsePartsClient;
 import rotp.addons.d4c.client.D4CMummificationClient;
 import rotp.addons.d4c.travel.D4CDimensionTravelService;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
@@ -21,14 +25,21 @@ public final class D4CPayloads {
     private static Consumer<LoveTrainChargeSnapshotPayload> clientChargeSnapshotHandler = payload -> {};
     private static Consumer<LoveTrainPresentationPayload>
             clientLoveTrainHandler = payload -> {};
-    private static Consumer<SaintCorpseXrayGlowPayload>
-            clientXrayGlowHandler = payload -> {};
     private static Consumer<DevilPalmMarkerPayload>
             clientDevilPalmMarkerHandler = payload -> {};
     private static Consumer<OpenMinionAiSelectorPayload>
             clientMinionAiSelectorHandler = payload -> {};
 
     private D4CPayloads() {}
+
+    /**
+     * Whether this player's client takes the payload. Another mod's fake player may hold a listener whose connection
+     * never opened a network channel, and NeoForge's hasChannel reads that channel, so a missing one means no.
+     */
+    public static boolean canReceive(@Nullable ServerPlayer player, CustomPacketPayload.Type<?> type) {
+        return player != null && player.connection != null && player.connection.getConnection().channel() != null
+                && player.connection.hasChannel(type);
+    }
 
     public static ResourceLocation id(String path) {
         return D4CAddon.id(path);
@@ -52,10 +63,11 @@ public final class D4CPayloads {
                 SelectDimensionPayload.TYPE,
                 SelectDimensionPayload.STREAM_CODEC,
                 D4CPayloads::handleSelection);
+        // Older servers may still send this optional packet.
         registrar.playToClient(
                 SaintCorpseXrayGlowPayload.TYPE,
                 SaintCorpseXrayGlowPayload.STREAM_CODEC,
-                (payload, context) -> clientXrayGlowHandler.accept(payload));
+                (payload, context) -> {});
         registrar.playToClient(
                 DevilPalmMarkerPayload.TYPE,
                 DevilPalmMarkerPayload.STREAM_CODEC,
@@ -87,6 +99,11 @@ public final class D4CPayloads {
                 AbsorbedCorpsePartsPayload.TYPE,
                 AbsorbedCorpsePartsPayload.STREAM_CODEC,
                 D4CPayloads::handleAbsorbedCorpseParts);
+        if (D4CCorpseLight.available()) {
+            registrar.playToServer(CorpseLightUsePayload.TYPE, CorpseLightUsePayload.STREAM_CODEC, (payload, context) -> {
+                if (context.player() instanceof ServerPlayer player) D4CCorpseLight.trigger(player);
+            });
+        }
     }
 
     private static void handleAbsorbedCorpseParts(AbsorbedCorpsePartsPayload payload, IPayloadContext context) {
@@ -106,11 +123,6 @@ public final class D4CPayloads {
         if (context.player() instanceof ServerPlayer player) {
             D4CPhase2BService.selectMinionAiMode(player, payload.mode());
         }
-    }
-
-    public static void installClientXrayGlowHandler(
-            Consumer<SaintCorpseXrayGlowPayload> handler) {
-        clientXrayGlowHandler = Objects.requireNonNull(handler);
     }
 
     public static void installClientDevilPalmMarkerHandler(

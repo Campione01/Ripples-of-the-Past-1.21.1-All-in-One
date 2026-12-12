@@ -5,9 +5,9 @@
   "wave": 2,
   "targets": ["self"],
   "beneficial": true,
-  "base_cost": 30,
-  "opening_cost": 30,
-  "cost_per_second": 3,
+  "base_cost": 5,
+  "opening_cost": 5,
+  "cost_per_second": 1,
   "voice": "release",
   "category": "living"
 }

@@ -41,6 +41,7 @@ import rotp.core.client.ui.utils.ScrollGrip;
 import rotp.core.client.ui.utils.SearchQuery;
 import rotp.core.client.ui.utils.tooltip.TooltipParams;
 import rotp.core.config.client.screen.PaperKit;
+import rotp.core.network.c2s.ClFollowerPanelPacket;
 
 /**
  * Dinosaur Orders (Scary's panel until the core's shared order screen), with the core JoJo menu's right-side tabs
@@ -48,8 +49,9 @@ import rotp.core.config.client.screen.PaperKit;
  * Dinosaurs: the user's dinosaurs within the core's order reach with their live orders, and the core's orders for those
  * he picks. An order that needs a target, a point or a hiding place takes what he aimed at as he opened the panel; a
  * Stance order takes the stance shown. The list has the Gold Experience picker's search (mod: words) and the paper bar
- * to drag and page; an order goes to the ticked dinosaurs the search shows. The game goes on behind it, and the roster
- * is asked for again every second.
+ * to drag and page; an order goes to the ticked dinosaurs the search shows. A row's arrow opens that dinosaur's own page
+ * (the core's creature panel), where the orders of its kind, size and source are. The game goes on behind it, and the
+ * roster is asked for again every second. The Tools tab shows the server's answers to its buttons on the tab.
  */
 public final class DinosaurOrderScreen extends Screen {
     private static final String TEXT = "scary_monsters.orders.";
@@ -293,7 +295,7 @@ public final class DinosaurOrderScreen extends Screen {
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         super.render(graphics, mouseX, mouseY, partialTick);
-        Component name = title.copy().withStyle(ChatFormatting.BOLD);
+        Component name = Component.translatable(DinosaurPanelRules.titleKey(tab == TOOLS)).withStyle(ChatFormatting.BOLD);
         PaperKit.text(graphics, font, name, left + (windowWidth - font.width(name)) / 2, top + 9, PaperKit.INK);
         if (tab == TOOLS) tools.render(graphics, mouseX, mouseY);
         else renderDinosaurs(graphics, mouseX, mouseY);
@@ -339,8 +341,19 @@ public final class DinosaurOrderScreen extends Screen {
                 && mouseY >= listTop && mouseY < listBottom && !grip.held();
         if (over) graphics.fill(left + 8, y, barX() - 2, y + ROW_HEIGHT, PaperKit.HOVER);
         PaperKit.tickBox(graphics, x, y + 1, picked.contains(row.entityId()), true, over);
-        PaperKit.text(graphics, font, Component.literal(PaperKit.oneLine(font, line(row).getString(), windowWidth - 46)),
-                x + 15, y + 3, PaperKit.INK);
+        PaperKit.text(graphics, font, Component.literal(PaperKit.oneLine(font, line(row).getString(),
+                windowWidth - 46 - DinosaurPanelRules.PAGE_ARROW)), x + 15, y + 3, PaperKit.INK);
+        int arrowRight = barX() - 2;
+        boolean onArrow = over && DinosaurPanelRules.opensPage(mouseX, arrowRight);
+        Component arrow = Component.literal("›").withStyle(ChatFormatting.BOLD);
+        PaperKit.text(graphics, font, arrow, arrowRight - (DinosaurPanelRules.PAGE_ARROW + font.width(arrow)) / 2, y + 3,
+                onArrow ? PaperKit.INK : PaperKit.INK_FAINT);
+        if (onArrow) setTooltipForNextRenderPass(Component.translatable(TEXT + "open_page"));
+    }
+
+    /** That dinosaur's own page, the core's creature panel; the server checks it as for a right-click, near or far. */
+    private void openPage(Row row) {
+        PacketDistributor.sendToServer(ClFollowerPanelPacket.open(row.uuid()));
     }
 
     /** A dinosaur's row: kind, size, health, hidden, live orders. */
@@ -382,6 +395,10 @@ public final class DinosaurOrderScreen extends Screen {
         if (button == 0 && mouseY >= listTop && mouseY < listBottom && mouseX >= left + 8 && mouseX < barX() - 2) {
             int index = (int) ((mouseY - listTop + scroll) / ROW_HEIGHT);
             if (index >= 0 && index < shown.size()) {
+                if (DinosaurPanelRules.opensPage(mouseX, barX() - 2)) {
+                    openPage(shown.get(index));
+                    return true;
+                }
                 int id = shown.get(index).entityId();
                 if (!picked.remove(id)) picked.add(id);
                 status = null;

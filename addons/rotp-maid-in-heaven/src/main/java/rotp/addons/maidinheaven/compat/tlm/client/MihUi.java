@@ -10,15 +10,20 @@ import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.powersystem.standpower.StandInstance;
 
 import net.minecraft.Util;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
+import net.neoforged.neoforge.client.event.ClientChatReceivedEvent;
+import net.neoforged.neoforge.common.NeoForge;
 
 /**
  * MiH's pieces of Touhou Little Maid's GUI look, drawn from MiH's own sprites (assets/rotp_maid_in_heaven/textures/gui/
@@ -36,6 +41,8 @@ public final class MihUi {
     public static final int TEXT_HINT = 0xFF8B8B8B;
     /** TLM's green for a setting's value (MaidConfigButton). */
     public static final int TEXT_VALUE = 0xFF55FF55;
+    /** A refusal on the page: dark red, which reads on TLM's grey card and on khaki. */
+    public static final int TEXT_REFUSAL = 0xFF9E1B1B;
 
     public static final ResourceLocation BUTTON = sprite("button");
     public static final ResourceLocation BUTTON_HOVER = sprite("button_hover");
@@ -63,7 +70,41 @@ public final class MihUi {
     public static final int TAB_HEIGHT = 26;
     public static final int HEAD = 16;
 
+    @Nullable
+    private static Component notice;
+    private static long noticeUntil;
+    private static boolean listening;
+
     private MihUi() {}
+
+    /** From the first of her pages on, the server's refusals in the action bar, which her pages cover, are kept for them. */
+    static void listenForNotices() {
+        if (!listening) {
+            listening = true;
+            NeoForge.EVENT_BUS.addListener(MihUi::onSystemChat);
+        }
+    }
+
+    private static void onSystemChat(ClientChatReceivedEvent.System event) {
+        Screen screen = Minecraft.getInstance().screen;
+        if (event.isOverlay() && (screen instanceof MihPanelScreen || screen instanceof MihBackpackScreen)
+                && event.getMessage().getContents() instanceof TranslatableContents contents
+                && MihPageRules.showsOnPage(contents.getKey())) {
+            notice = event.getMessage();
+            noticeUntil = Util.getMillis() + MihPageRules.NOTICE_MS;
+        }
+    }
+
+    /** The refusal her open page shows now, or null. */
+    @Nullable
+    static Component notice() {
+        return Util.getMillis() < noticeUntil ? notice : null;
+    }
+
+    static void clearNotice() {
+        notice = null;
+        noticeUntil = 0L;
+    }
 
     private static ResourceLocation sprite(String name) {
         return ResourceLocation.fromNamespaceAndPath(MaidInHeavenAddon.MOD_ID, "tlm/" + name);

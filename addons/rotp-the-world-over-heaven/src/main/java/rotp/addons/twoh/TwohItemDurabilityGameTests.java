@@ -112,7 +112,7 @@ public final class TwohItemDurabilityGameTests {
         pickaxe.setDamageValue(37);
 
         int[] extras = {250, 1250, 2500, 250, 0};
-        long[] prices = {48, 240, 480, 48, 1};
+        long[] prices = {8, 40, 80, 8, 1};
         for (int i = 0; i < extras.length; i++) {
             int extra = extras[i];
             ItemStack before = pickaxe.copy();
@@ -148,7 +148,7 @@ public final class TwohItemDurabilityGameTests {
                         OverwriteCost.DEFAULT, 1).code() == Code.WRONG_TARGET,
                 "The cap must use the configured factor even after a previous bonus");
         helper.assertTrue(TwohItemDurability.quote(pickaxe, Operation.DURABILITY, 250, 1,
-                        OverwriteCost.DEFAULT, 1).price().souls() == 480,
+                        OverwriteCost.DEFAULT, 1).price().souls() == 80,
                 "The price must use the same configured factor as the cap");
         ItemStack stick = Items.STICK.getDefaultInstance();
         helper.assertTrue(quote(stick, Operation.DURABILITY, 1).code() == Code.WRONG_TARGET,
@@ -163,7 +163,7 @@ public final class TwohItemDurabilityGameTests {
         helper.assertTrue(quote(pickaxe, Operation.DURABILITY, 2500).apply(pickaxe) == Code.OK,
                 "Could not establish the durability control");
         Quote on = quote(pickaxe, Operation.UNBREAKABLE, 1);
-        helper.assertTrue(on.code() == Code.OK && on.price().souls() == 600
+        helper.assertTrue(on.code() == Code.OK && on.price().souls() == 100
                         && on.apply(pickaxe) == Code.OK && pickaxe.has(DataComponents.UNBREAKABLE),
                 "Unbreakable must put the vanilla component on the tool for the unchanged table price");
         Quote off = quote(pickaxe, Operation.UNBREAKABLE, 0);
@@ -181,7 +181,7 @@ public final class TwohItemDurabilityGameTests {
         pickaxe.setDamageValue(1000);
         pickaxe.set(DataComponents.REPAIR_COST, 9);
         Quote repair = quote(pickaxe, Operation.REPAIR, 0);
-        helper.assertTrue(repair.code() == Code.OK && repair.price().souls() == 80
+        helper.assertTrue(repair.code() == Code.OK && repair.price().souls() == 55
                         && repair.apply(pickaxe) == Code.OK && pickaxe.getDamageValue() == 0
                         && pickaxe.getOrDefault(DataComponents.REPAIR_COST, 0) == 9,
                 "Repair should charge for missing durability and leave the anvil penalty alone");

@@ -47,6 +47,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 public final class OverwriteStates {
@@ -85,7 +86,7 @@ public final class OverwriteStates {
     public record StateRecord(UUID id, UUID author, String authorName, ResourceLocation operation, Handler handler,
                               String option, double magnitude, UUID target, long createdGameTime, long soulsPaid,
                               boolean hostile, List<ModifierSpec> modifiers, long expiresGameTime, double effectValue,
-                              @Nullable RealmBinding realm) {
+                              @Nullable RealmBinding realm, @Nullable CompoundTag corpseData) {
         private static final Codec<Handler> HANDLER_CODEC = Codec.STRING.xmap(
                 value -> Handler.valueOf(value.toUpperCase(Locale.ROOT)), OverwriteOperationDefinition::key);
         private static final MapCodec<StateRecord> BASE_CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
@@ -112,8 +113,9 @@ public final class OverwriteStates {
 
         static final Codec<StateRecord> CODEC = RecordCodecBuilder.create(instance -> instance.group(
                 BASE_CODEC.forGetter(record -> record),
-                BINDING_CODEC.optionalFieldOf("realm_binding").forGetter(record -> Optional.ofNullable(record.realm()))
-        ).apply(instance, (base, realm) -> base.withRealm(realm.orElse(null))));
+                BINDING_CODEC.optionalFieldOf("realm_binding").forGetter(record -> Optional.ofNullable(record.realm())),
+                CompoundTag.CODEC.optionalFieldOf("corpse_data").forGetter(record -> Optional.ofNullable(record.corpseData()))
+        ).apply(instance, (base, realm, corpse) -> base.withData(realm.orElse(null), corpse.orElse(null))));
 
         public StateRecord {
             modifiers = List.copyOf(modifiers);
@@ -121,9 +123,17 @@ public final class OverwriteStates {
 
         public StateRecord(UUID id, UUID author, String authorName, ResourceLocation operation, Handler handler,
                            String option, double magnitude, UUID target, long createdGameTime, long soulsPaid,
+                           boolean hostile, List<ModifierSpec> modifiers, long expiresGameTime, double effectValue,
+                           @Nullable RealmBinding realm) {
+            this(id, author, authorName, operation, handler, option, magnitude, target, createdGameTime, soulsPaid,
+                    hostile, modifiers, expiresGameTime, effectValue, realm, null);
+        }
+
+        public StateRecord(UUID id, UUID author, String authorName, ResourceLocation operation, Handler handler,
+                           String option, double magnitude, UUID target, long createdGameTime, long soulsPaid,
                            boolean hostile, List<ModifierSpec> modifiers, long expiresGameTime, double effectValue) {
             this(id, author, authorName, operation, handler, option, magnitude, target, createdGameTime, soulsPaid,
-                    hostile, modifiers, expiresGameTime, effectValue, null);
+                    hostile, modifiers, expiresGameTime, effectValue, null, null);
         }
 
         public StateRecord(UUID id, UUID author, String authorName, ResourceLocation operation, Handler handler,
@@ -133,9 +143,9 @@ public final class OverwriteStates {
                     hostile, modifiers, 0, 0);
         }
 
-        private StateRecord withRealm(@Nullable RealmBinding binding) {
+        private StateRecord withData(@Nullable RealmBinding binding, @Nullable CompoundTag corpse) {
             return new StateRecord(id, author, authorName, operation, handler, option, magnitude, target, createdGameTime,
-                    soulsPaid, hostile, modifiers, expiresGameTime, effectValue, binding);
+                    soulsPaid, hostile, modifiers, expiresGameTime, effectValue, binding, corpse);
         }
     }
 
@@ -284,7 +294,22 @@ public final class OverwriteStates {
     static boolean writeEntity(ServerPlayer author, Entity target, ResourceLocation operation, Handler handler,
             String option, double magnitude, long soulsPaid, boolean hostile, List<ModifierSpec> modifiers,
             long durationTicks, double effectValue, @Nullable UUID session) {
+        return writeEntity(author, target, operation, handler, option, magnitude, soulsPaid, hostile, modifiers,
+                durationTicks, effectValue, session, null);
+    }
+
+    static boolean writeCorpse(ServerPlayer author, ResourceLocation operation, String option, long soulsPaid,
+            long durationTicks, Function<UUID, CompoundTag> apply) {
+        return writeEntity(author, author, operation, Handler.CORPSE_INTERVENTION, option, 0, soulsPaid, false,
+                List.of(), durationTicks, 0, null, apply);
+    }
+
+    private static boolean writeEntity(ServerPlayer author, Entity target, ResourceLocation operation, Handler handler,
+            String option, double magnitude, long soulsPaid, boolean hostile, List<ModifierSpec> modifiers,
+            long durationTicks, double effectValue, @Nullable UUID session,
+            @Nullable Function<UUID, CompoundTag> corpseChange) {
         if (!(target.level() instanceof ServerLevel level) || !target.isAlive() || soulsPaid < 0
+                || (handler == Handler.CORPSE_INTERVENTION) != (corpseChange != null)
                 || !(target instanceof LivingEntity) && handler != Handler.INDIVIDUAL_TIME) {
             return false;
         }
@@ -298,11 +323,16 @@ public final class OverwriteStates {
         long now = gameTime(level);
         StateRecord next = new StateRecord(UUID.randomUUID(), author.getUUID(), author.getGameProfile().getName(),
                 operation, handler, option, magnitude, target.getUUID(), now, soulsPaid, hostile, modifiers,
-                durationTicks == 0 ? 0 : now + durationTicks, effectValue, binding);
+                durationTicks == 0 ? 0 : now + durationTicks, effectValue, binding, null);
+        if (corpseChange != null) {
+            CompoundTag custody = corpseChange.apply(next.id());
+            if (custody == null) return false;
+            next = next.withData(binding, custody);
+        }
         List<StateRecord> updated = new ArrayList<>(current);
         updated.remove(previous);
         updated.add(next);
-        if (target instanceof LivingEntity living && handler != Handler.INDIVIDUAL_TIME) {
+        if (target instanceof LivingEntity living && handler != Handler.INDIVIDUAL_TIME && corpseChange == null) {
             if (!BodyScaleOverwrite.prepareWrite(living, next) || !LivingOverwriteHandlers.prepareLease(living, next, author)) {
                 return false;
             }
@@ -316,14 +346,16 @@ public final class OverwriteStates {
         setRecords(target, updated);
         if (previous != null) {
             ledger.remove(previous.id());
-            if (target instanceof LivingEntity living && previous.handler() != Handler.INDIVIDUAL_TIME) {
+            if (previous.handler() == Handler.CORPSE_INTERVENTION && target instanceof ServerPlayer owner) {
+                CorpseInterventions.forget(owner, previous);
+            } else if (target instanceof LivingEntity living && previous.handler() != Handler.INDIVIDUAL_TIME) {
                 LivingOverwriteHandlers.detach(living, previous);
             }
         }
         ledger.put(at(next, target));
         if (handler == Handler.INDIVIDUAL_TIME) {
             IndividualTimeOverwrite.changed(target);
-        } else if (target instanceof LivingEntity living) {
+        } else if (target instanceof LivingEntity living && corpseChange == null) {
             LivingOverwriteHandlers.attach(living, next);
             if (handler != Handler.ATTR_SET) LivingOverwriteHandlers.clampHealth(living);
         }
@@ -343,6 +375,10 @@ public final class OverwriteStates {
         if (old == null) {
             return false;
         }
+        boolean corpse = old.handler() == Handler.CORPSE_INTERVENTION;
+        if (corpse && (!(target instanceof ServerPlayer owner) || !CorpseInterventions.revert(owner, old))) {
+            return false;
+        }
         List<StateRecord> updated = new ArrayList<>(current);
         updated.remove(old);
         StateRecord previous = old.realm() == null ? null : old.realm().previous();
@@ -351,7 +387,7 @@ public final class OverwriteStates {
         } else {
             previous = null;
         }
-        if (target instanceof LivingEntity living && old.handler() != Handler.INDIVIDUAL_TIME
+        if (!corpse && target instanceof LivingEntity living && old.handler() != Handler.INDIVIDUAL_TIME
                 && !LivingOverwriteHandlers.changeEffects(living, current, updated, null)) {
             return false;
         }
@@ -363,7 +399,7 @@ public final class OverwriteStates {
         }
         if (old.handler() == Handler.INDIVIDUAL_TIME) {
             IndividualTimeOverwrite.changed(target);
-        } else if (target instanceof LivingEntity living) {
+        } else if (!corpse && target instanceof LivingEntity living) {
             LivingOverwriteHandlers.detach(living, old);
             if (previous != null) LivingOverwriteHandlers.attach(living, previous);
             if (old.handler() != Handler.ATTR_SET) LivingOverwriteHandlers.clampHealth(living);
@@ -535,7 +571,10 @@ public final class OverwriteStates {
         if (TwohConfig.overwriteEndsOnDeath()) {
             setRecords(player, List.of());
             Ledger ledger = Ledger.get(player.serverLevel());
-            old.forEach(record -> ledger.remove(record.id()));
+            for (var record : old) {
+                ledger.remove(record.id());
+                if (record.handler() == Handler.CORPSE_INTERVENTION) CorpseInterventions.forget(player, record);
+            }
         }
         else {
             List<StateRecord> kept = new ArrayList<>(old.size());

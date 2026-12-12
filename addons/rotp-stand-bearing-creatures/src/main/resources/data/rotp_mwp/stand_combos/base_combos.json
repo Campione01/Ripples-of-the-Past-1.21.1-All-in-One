@@ -94,6 +94,9 @@
       { "action": "sweeping_attack", "distance": "<4", "requiredStamina": 200 },
       { "action": "dash_attack", "distance": "<8" }
     ],
+    "rapier_shot_combo": [
+      { "action": "rapier_launch", "distance": ">5" }
+    ],
     "no_armor_combo": [
       { "action": "take_off_armor", "requiredStamina": 500 },
       { "action": "light_attack", "distance": "<2" },

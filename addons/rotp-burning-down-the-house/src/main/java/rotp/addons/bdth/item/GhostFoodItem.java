@@ -58,6 +58,6 @@ public class GhostFoodItem extends GhostItem {
     @Override
     @Nullable
     protected Component getUsageHint() {
-        return Component.translatable("tooltip.burningdownthehouse.food_hint").withStyle(ChatFormatting.DARK_GRAY);
+        return Component.translatable("tooltip.burningdownthehouse.food_hint").withStyle(ChatFormatting.GRAY);
     }
 }

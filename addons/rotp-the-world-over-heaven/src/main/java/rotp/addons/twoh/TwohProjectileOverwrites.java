@@ -204,11 +204,7 @@ public final class TwohProjectileOverwrites {
         if (state == null || !state.id().equals(record)) {
             return Plan.refuse(Code.NO_PERMISSION);
         }
-        double realm = realmPricing.quote(player, target, definition.realmPrice(), permanent).factor();
-        var formula = new OverwriteCost(OverwriteDefinitions.current().tuning());
-        long cost = formula.restoreTruth(state.soulsPaid(), TwohConfig.value(TwohConfig.RESTORE_OWN_FACTOR),
-                realm, multiplier()).souls();
-        return Plan.ready(player, cost, List.of(target),
+        return Plan.ready(player, 0, List.of(target),
                 () -> inContact(player, stand, target) && TwohProjectileStasis.restore(target, state.id()));
     }
 

@@ -54,9 +54,6 @@ public final class ItemEditModel {
     public record Request(Mode mode, List<Effect> effects, int ticks, boolean permanent, boolean removeGrant,
             int extraDurability, boolean unbreakable, boolean neverConsumed) {}
 
-    /** One line of the price's breakdown: a key and its arguments, as numbers the shared code used. */
-    public record Line(String key, Object... args) {}
-
     private final OwItems.Held held;
     private final Rules rules;
     private final Prices prices;
@@ -409,52 +406,6 @@ public final class ItemEditModel {
     public Request removal() {
         Props p = held.props();
         return new Request(mode, List.of(), 0, false, true, p.extraDurability(), p.unbreakable(), p.neverConsumed());
-    }
-
-    /** The lines of the price's breakdown, in the order the shared code adds them. */
-    public List<Line> breakdown() {
-        List<Line> out = new ArrayList<>();
-        if (effectsChanged() && !rows.isEmpty()) {
-            boolean asPermanent = permanent || eatenAsPermanent();
-            double minutes = asPermanent ? rules.maxSeconds() / 60.0 * rules.permanentFactor()
-                    : Math.max(0.25, seconds / 60.0);
-            for (Row r : rows) {
-                Rule rule = rule(r.effect);
-                double weight = rule != null ? rule.weight() : 12;
-                // the level once: the line writes it twice (level x level), the game font's superscript is tiny
-                out.add(new Line("gui.rotp_twoh.item_edit.breakdown.effect", r.effect, r.level, trim(weight), r.level,
-                        trim(minutes), trim(weight * r.level * r.level * minutes)));
-            }
-            if (rows.size() > 1) {
-                out.add(new Line("gui.rotp_twoh.item_edit.breakdown.factor", rows.size(),
-                        trim(1 + 0.25 * (rows.size() - 1))));
-            }
-            if (count() > 1) {
-                out.add(new Line("gui.rotp_twoh.item_edit.breakdown.count", count(), count()));
-            }
-            if (asPermanent) {
-                out.add(new Line("gui.rotp_twoh.item_edit.breakdown.permanent", trim(minutes)));
-            }
-        }
-        if (durabilityPrice() > 0) {
-            out.add(new Line("gui.rotp_twoh.item_edit.breakdown.durability", durabilityPrice()));
-        }
-        if (unbreakablePrice() > 0) {
-            out.add(new Line("gui.rotp_twoh.item_edit.breakdown.unbreakable", unbreakablePrice()));
-        }
-        if (neverPrice() > 0) {
-            out.add(new Line("gui.rotp_twoh.item_edit.breakdown.never", neverPrice()));
-        }
-        return out;
-    }
-
-    /** "10", "0.5", "1.25": no trailing zeros. */
-    static String trim(double v) {
-        if (v == Math.rint(v)) {
-            return Long.toString((long) v);
-        }
-        String s = String.format(java.util.Locale.ROOT, "%.2f", v);
-        return s.replaceAll("0+$", "");
     }
 
     public OwItems.Held held() {

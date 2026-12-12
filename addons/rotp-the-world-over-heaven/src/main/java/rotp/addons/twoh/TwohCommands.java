@@ -84,15 +84,6 @@ public final class TwohCommands {
             context.getSource().sendSuccess(() -> message("ascend.success", player.getName()), true);
             return 1;
         })));
-        root.then(literal("regress").then(argument("player", EntityArgument.player()).executes(context -> {
-            var player = EntityArgument.getPlayer(context, "player");
-            if (!TwohAscension.regress(player)) {
-                context.getSource().sendFailure(message("regress.failed", player.getName()));
-                return 0;
-            }
-            context.getSource().sendSuccess(() -> message("regress.success", player.getName()), true);
-            return 1;
-        })));
         root.then(literal("diary").then(argument("player", EntityArgument.player())
                 .then(argument("kind", StringArgumentType.word())
                         .then(argument("count", IntegerArgumentType.integer(0)).executes(TwohCommands::setDiary)))));

@@ -31,6 +31,7 @@ import net.neoforged.neoforge.network.registration.HandlerThread;
 import rotp.addons.d4c.D4CCorpseRegistry.Entry;
 import rotp.addons.d4c.D4CCorpseRegistry.HolderKind;
 import rotp.addons.d4c.D4CCorpseRegistry.State;
+import rotp.addons.d4c.network.D4CPayloads;
 
 /** Server-owned, read-only registry pages and a revision-checked cap edit. */
 @EventBusSubscriber(modid = D4CAddon.MOD_ID, bus = EventBusSubscriber.Bus.MOD)
@@ -150,7 +151,7 @@ public final class D4CCorpseAdminPayloads {
     }
 
     private static boolean canReply(ServerPlayer player) {
-        return player.connection != null && player.connection.hasChannel(Reply.TYPE);
+        return D4CPayloads.canReceive(player, Reply.TYPE);
     }
 
     private static void handleQuery(Query query, IPayloadContext context) {

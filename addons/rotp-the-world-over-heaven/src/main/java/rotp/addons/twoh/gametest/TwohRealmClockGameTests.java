@@ -37,7 +37,7 @@ public final class TwohRealmClockGameTests {
     private static final Set<ResourceLocation> NINE_PARTS = List.of(
             "ears", "left_eye", "head", "heart", "left_arm", "right_arm", "legs", "thorax", "spine")
             .stream().map(TwohRealmClockGameTests::part).collect(Collectors.toUnmodifiableSet());
-    private static final List<Integer> OVERTIME_COSTS = List.of(1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2);
+    private static final List<Integer> OVERTIME_COSTS = List.of(1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3);
 
     private TwohRealmClockGameTests() {}
 
@@ -149,7 +149,7 @@ public final class TwohRealmClockGameTests {
 
         void awaitPayments() {
             helper.assertTrue(payments.size() >= OVERTIME_COSTS.size(),
-                    "G6-D9 waiting for first payment and doubling boundary, held parts=" + heldParts);
+                    "G6-D9 waiting for the first payment and price steps, held parts=" + heldParts);
         }
 
         void verify() {
@@ -162,8 +162,8 @@ public final class TwohRealmClockGameTests {
                 helper.assertValueEqual(bill.payload().secondsInOvertime(), second + 1, "G6-D9 paid second");
                 helper.assertValueEqual(bill.payload().costPerSecond(),
                         TwohSoulEnergy.scaledCost(OVERTIME_COSTS.get(second)), "G6-D9 overtime fee " + second);
-                helper.assertValueEqual(bill.payload().secondsToDoubling(), 10 - second % 10,
-                        "G6-D9 displayed renewal doubling");
+                helper.assertValueEqual(bill.payload().secondsToDoubling(), 5 - second % 5,
+                        "G6-D9 seconds until the next price step");
             }
             LogUtils.getLogger().info("G6-D9 held_parts={} free_ticks={} first_charge_tick={} next_charge_tick={}",
                     heldParts, firstBill - openedAt, payments.get(0).tick(), payments.get(1).tick());

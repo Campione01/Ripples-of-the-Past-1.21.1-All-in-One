@@ -78,8 +78,9 @@ public final class MobConfigScreenGameTests {
             collect(spec, spec.getValues(), spec.getSpec(),
                     List.of(), keys);
         }
-        helper.assertTrue(keys.size() == 31,
-                "the Stand-Bearing Creatures config screen shows 31 named texts, found "
+        int expected = keys.contains(NAMESPACE + ".configuration.arrowAwakeningChance") ? 33 : 31;
+        helper.assertTrue(keys.size() == expected,
+                "the Stand-Bearing Creatures config screen shows " + expected + " named texts, found "
                         + keys);
         return keys;
     }

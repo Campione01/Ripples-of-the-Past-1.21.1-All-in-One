@@ -951,10 +951,11 @@ public final class LightSpeedDashGameTests {
                             "The universe reset is never pressed: a plain NEGATIVE" + mode + ", got "
                                     + describe(resetShort));
                     accelerate(fixture);
+                    power.setStamina(0.0F);
                     ConditionCheck clearShort = clear.checkConditions(power);
-                    helper.assertTrue(!clearShort.isPositive() && key(clearShort) == null,
-                            "1.16 used the same TimeSystem condition to clear the acceleration, so clearing below 300"
-                                    + " stamina is a plain NEGATIVE" + mode + ", got " + describe(clearShort));
+                    helper.assertTrue(clearShort.isPositive(),
+                            "The owner must be able to clear the acceleration at zero stamina" + mode
+                                    + ", got " + describe(clearShort));
 
                     power.setStamina(300.0F);
                     ConditionCheck clearFull = clear.checkConditions(power);
@@ -1826,10 +1827,11 @@ public final class LightSpeedDashGameTests {
         }
 
         private void holdTimeSystem(Fixture fixture, String name, boolean finishing) {
-            fixture.power().setStamina(300.0F);
+            float stamina = finishing ? 0.0F : TimeSystemAbility.REQUIRED_STAMINA;
+            fixture.power().setStamina(stamina);
             Ability ability = fixture.power().getAbility(name);
             helper.assertTrue(tryAbility(fixture, ability, SYSTEM_KEY, InputMethod.HOLD),
-                    "The real Time System hold was refused at 300 stamina: " + name);
+                    "The real Time System hold was refused at " + stamina + " stamina: " + name);
             EntityActionInstance action = LivingComponentAction.getCurEntityAction(fixture.stand());
             helper.assertTrue(action != null && action.ability == ability && action.getPhase() == ActionPhase.WINDUP,
                     "The real Time System input did not install the 25-tick windup: " + name);

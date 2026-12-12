@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-burning-down-the-house`, mod id `burningdownthehouse`, version `1.0-port.1`.
+- Module: `rotp-burning-down-the-house`, mod id `burningdownthehouse`, version `1.0-port.2`.
 - Original 1.16.5 add-on: `RotP-BurningDownTheHouse-1.0.jar` (RotP: Burning Down the House, mod id `burningdownthehouse`), by Gocimenya, inkegg; declared license: GNU GPL v3.0; SHA-256 `3D5D8C4C99BD53F6FA7397DC2976082C605DC779818182D9A13E7D9A802046D3`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-11-19 to 2026-12-05); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-11-19 to 2026-12-12); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 

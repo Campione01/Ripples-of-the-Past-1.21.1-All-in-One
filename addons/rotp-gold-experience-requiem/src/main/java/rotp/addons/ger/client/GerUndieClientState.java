@@ -7,6 +7,7 @@ import rotp.addons.ger.GoldExperienceRequiemAddon;
 import rotp.addons.ger.network.GerUndiePayloads;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.DeathScreen;
+import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -46,7 +47,9 @@ public final class GerUndieClientState {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player != null
                 && minecraft.player.getId() == entityId
-                && !(minecraft.screen instanceof GerUndieScreen)) {
+                && GerUndieInput.coversScreen(
+                        minecraft.screen instanceof GerUndieScreen,
+                        minecraft.screen instanceof PauseScreen)) {
             minecraft.setScreen(new GerUndieScreen());
         }
     }

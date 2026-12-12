@@ -203,7 +203,7 @@ public final class OwModel {
         }
     }
 
-    public record LedgerEntry(int opIndex, Component target, @Nullable Component where, boolean realmBound) {}
+    public record LedgerEntry(long id, int opIndex, Component target, @Nullable Component where, boolean realmBound) {}
 
     /**
      * A process he keeps running: {@code perSecond} is the next second's upkeep (the black hole's grows; the realm's

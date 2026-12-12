@@ -26,8 +26,14 @@ public final class TuskNailShotAbility extends EntityActionAbility {
     private static final ActionAnimIdentifier SHOT_RIGHT = ActionAnimIdentifier.getOrCreate("tusk_nail_shot_right", false);
 
     public TuskNailShotAbility(AbilityType<?> type, AbilityId id) {
-        super(type, id, NailShotAction::new);
-        setButtonHoldPhase(ActionPhase.PERFORM);
+        this(type, id, false);
+    }
+
+    public TuskNailShotAbility(AbilityType<?> type, AbilityId id, boolean quick) {
+        super(type, id, quick ? QuickShot::new : NailShotAction::new);
+        if (!quick) {
+            setButtonHoldPhase(ActionPhase.PERFORM);
+        }
         setDefaultPhaseLength(ActionPhase.RECOVERY, 4);
     }
 
@@ -68,6 +74,19 @@ public final class TuskNailShotAbility extends EntityActionAbility {
     public ActionAnimIdentifier getEntityAnim(EntityActionInstance action) {
         TuskState state = TuskAddon.state(action.getPerformer());
         return state != null && state.getFiringArm() == HumanoidArm.LEFT ? SHOT_LEFT : SHOT_RIGHT;
+    }
+
+    private static final class QuickShot extends EntityActionInstance {
+        private QuickShot(EntityActionType ability) {
+            super(ability);
+        }
+
+        @Override
+        public void actionPerformStart() {
+            if (!getPerformer().level().isClientSide()) {
+                TuskAddon.state(getPerformer()).fireQuickNail();
+            }
+        }
     }
 
     private static final class NailShotAction extends EntityActionInstance {

@@ -27,16 +27,21 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.fml.event.lifecycle.FMLLoadCompleteEvent;
 import rotp.addons.stand_bearing_creatures.MobsWithPowersAddon;
 import rotp.addons.stand_bearing_creatures.entity.goal.ManualHeldInput;
 import rotp.addons.stand_bearing_creatures.util.MobPowerUtil;
 import rotp.addons.stand_bearing_creatures.util.RainbowTextUtil;
 
+@EventBusSubscriber(modid = MobsWithPowersAddon.MOD_ID)
 public final class DebugStandAbilities {
     private static final ResourceLocation STAND_ICON =
             ResourceLocation.fromNamespaceAndPath(
@@ -54,6 +59,17 @@ public final class DebugStandAbilities {
             ResourceLocation.fromNamespaceAndPath(
                     "jojo_ripples",
                     "punch");
+    private static volatile List<Ability> randomSpriteChoices = List.of();
+
+    @SubscribeEvent
+    public static void cacheRandomSpriteChoices(FMLLoadCompleteEvent event) {
+        event.enqueueWork(() -> {
+            randomSpriteChoices = JojoRegistries.ABILITY_TYPES_REG.stream()
+                    .map(type -> type._defaultAbilityInstance)
+                    .filter(ability -> ability != null && !(ability instanceof UseRandomAction))
+                    .toList();
+        });
+    }
 
     private abstract static class DebugAbility extends Ability {
         protected DebugAbility(
@@ -63,7 +79,9 @@ public final class DebugStandAbilities {
             noResolveUnlock();
         }
 
-        protected abstract String label(Power<?> context);
+        protected MutableComponent label(Power<?> context) {
+            return Component.translatable(getTranslationKey());
+        }
 
         protected abstract boolean accepts(
                 @Nullable LivingEntity target,
@@ -80,6 +98,12 @@ public final class DebugStandAbilities {
         @Override
         public Component getName(Power<?> context) {
             return RainbowTextUtil.rainbow(label(context), false);
+        }
+
+        @Override
+        public String getTranslationKey(String suffix) {
+            String path = abilityType.registryKey.getPath();
+            return getResourceNamespace() + ".debug." + (path.equals("aggro_one_to_two") ? "aggro" : path) + suffix;
         }
 
         @Override
@@ -116,7 +140,7 @@ public final class DebugStandAbilities {
         }
 
         @Override
-        protected String label(Power<?> context) {
+        protected MutableComponent label(Power<?> context) {
             LivingEntity user =
                     context != null ? context.getUser() : null;
             StandInstance fromDisc = heldDiscStand(user);
@@ -126,8 +150,8 @@ public final class DebugStandAbilities {
                                     && user.level().isClientSide())
                     : null;
             return name != null
-                    ? "Give [" + name.getString() + "] Stand"
-                    : "Give Random Stand";
+                    ? Component.translatable("rotp_mwp.debug.give_stand", name)
+                    : super.label(context);
         }
 
         @Override
@@ -179,11 +203,6 @@ public final class DebugStandAbilities {
         }
 
         @Override
-        protected String label(Power<?> context) {
-            return "Give Random Power";
-        }
-
-        @Override
         protected boolean accepts(
                 @Nullable LivingEntity target,
                 Power<?> context) {
@@ -218,11 +237,6 @@ public final class DebugStandAbilities {
     public static final class RemoveStand extends DebugAbility {
         public RemoveStand(AbilityType<?> type, AbilityId id) {
             super(type, id);
-        }
-
-        @Override
-        protected String label(Power<?> context) {
-            return "Remove Stand";
         }
 
         @Override
@@ -262,11 +276,6 @@ public final class DebugStandAbilities {
         }
 
         @Override
-        protected String label(Power<?> context) {
-            return "Remove Power";
-        }
-
-        @Override
         protected boolean accepts(
                 @Nullable LivingEntity target,
                 Power<?> context) {
@@ -297,11 +306,6 @@ public final class DebugStandAbilities {
         }
 
         @Override
-        protected String label(Power<?> context) {
-            return "No Ai";
-        }
-
-        @Override
         protected boolean accepts(
                 @Nullable LivingEntity target,
                 Power<?> context) {
@@ -327,11 +331,6 @@ public final class DebugStandAbilities {
     public static final class UseRandomAction extends DebugAbility {
         public UseRandomAction(AbilityType<?> type, AbilityId id) {
             super(type, id);
-        }
-
-        @Override
-        protected String label(Power<?> context) {
-            return "Use Random Action";
         }
 
         @Override
@@ -375,11 +374,7 @@ public final class DebugStandAbilities {
 
         @Override
         public ResourceLocation getSpriteId(Power<?> context) {
-            List<Ability> abilities = JojoRegistries.ABILITY_TYPES_REG
-                    .stream()
-                    .map(type -> type._defaultAbilityInstance)
-                    .filter(ability -> ability != this)
-                    .toList();
+            List<Ability> abilities = randomSpriteChoices;
             if (!abilities.isEmpty()) {
                 int index = (int) ((System.currentTimeMillis() / 1000L)
                         % abilities.size());
@@ -401,11 +396,6 @@ public final class DebugStandAbilities {
     public static final class ToggleSummon extends DebugAbility {
         public ToggleSummon(AbilityType<?> type, AbilityId id) {
             super(type, id);
-        }
-
-        @Override
-        protected String label(Power<?> context) {
-            return "Toggle Summon";
         }
 
         @Override
@@ -475,14 +465,13 @@ public final class DebugStandAbilities {
         }
 
         @Override
-        protected String label(Power<?> context) {
+        protected MutableComponent label(Power<?> context) {
             LivingEntity user =
                     context != null ? context.getUser() : null;
             Mob first = MobPowerUtil.getDebugAggroFirst(user);
             return first != null
-                    ? "Aggro [" + first.getName().getString()
-                            + "] To Two Entity"
-                    : "Aggro One To Two Entity";
+                    ? Component.translatable("rotp_mwp.debug.aggro_from", first.getName())
+                    : super.label(context);
         }
 
         @Override

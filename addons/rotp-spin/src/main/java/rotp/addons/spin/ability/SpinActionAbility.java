@@ -3,7 +3,9 @@ package rotp.addons.spin.ability;
 import java.util.function.Function;
 
 import net.minecraft.world.entity.LivingEntity;
+import rotp.addons.spin.SpinAddon;
 import rotp.addons.spin.power.SpinData;
+import rotp.addons.spin.power.SpinSkill;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -14,12 +16,24 @@ import rotp.core.powersystem.entityaction.type.EntityActionType;
 
 public class SpinActionAbility extends EntityActionAbility {
     private final int requiredLesson;
+    private final SpinSkill skill;
 
     protected SpinActionAbility(AbilityType<?> type, AbilityId id, int requiredLesson,
             Function<EntityActionType, ? extends EntityActionInstance> factory) {
         super(type, id, factory);
         this.requiredLesson = requiredLesson;
-        spriteName = id.nameInMoveset();
+        String action = id.nameInMoveset();
+        skill = SpinSkill.byId(action);
+        spriteName = switch (action) {
+            case SpinAddon.BODY_CHARGE_NAME, SpinAddon.CREATION_NAME -> SpinAddon.BALL_CHARGE_NAME;
+            case SpinAddon.PUSH_NAME -> SpinAddon.BALL_STRIKE_NAME;
+            case SpinAddon.TIGHTEN_SKIN_NAME, SpinAddon.MOUNT_DASH_NAME -> SpinAddon.BRACE_NAME;
+            case SpinAddon.DISARM_NAME, SpinAddon.REDIRECT_NAME -> SpinAddon.BALL_THROW_NAME;
+            case SpinAddon.SCAN_NAME, SpinAddon.VIBRATION_NAME -> SpinAddon.BALL_STEER_NAME;
+            case SpinAddon.BARRAGE_NAME, SpinAddon.SHARD_DROP_NAME -> SpinAddon.BLOCK_THROW_NAME;
+            case SpinAddon.ILLUSION_NAME -> SpinAddon.FRAME_NAME;
+            default -> action;
+        };
     }
 
     @Override
@@ -34,6 +48,7 @@ public class SpinActionAbility extends EntityActionAbility {
         if (!check.isPositive()) return check;
         return context.getCurTypeData() instanceof SpinData data
                 && data.effectiveLesson(context.getUser()) >= requiredLesson
+                && (skill == null || data.hasSkill(context.getUser(), skill))
                 ? ConditionCheck.POSITIVE : ConditionCheck.createNegative("not_unlocked");
     }
 

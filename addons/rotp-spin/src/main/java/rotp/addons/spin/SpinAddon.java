@@ -13,6 +13,8 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.SpawnEggItem;
+import net.minecraft.world.item.crafting.RecipeSerializer;
+import net.minecraft.world.item.crafting.SimpleCraftingRecipeSerializer;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
@@ -24,13 +26,20 @@ import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import rotp.addons.spin.ability.SpinBallChargeAbility;
+import rotp.addons.spin.ability.SpinBallCreation;
 import rotp.addons.spin.ability.SpinBallSteerAbility;
 import rotp.addons.spin.ability.SpinBallStrikeAbility;
 import rotp.addons.spin.ability.SpinBallThrowAbility;
 import rotp.addons.spin.ability.SpinBlockHandThrowAbility;
 import rotp.addons.spin.ability.SpinBlockThrowAbility;
+import rotp.addons.spin.ability.SpinBodyCharge;
 import rotp.addons.spin.ability.SpinItemThrowAbility;
 import rotp.addons.spin.ability.SpinLessonAbilities;
+import rotp.addons.spin.ability.SpinMountDash;
+import rotp.addons.spin.ability.SpinOpticalIllusion;
+import rotp.addons.spin.ability.SpinScan;
+import rotp.addons.spin.ability.SpinTechniques;
+import rotp.addons.spin.ability.SpinTechniques.BallTechnique;
 import rotp.addons.spin.breaker.BallBreakerAddon;
 import rotp.addons.spin.client.SpinClient;
 import rotp.addons.spin.compat.tusk.SpinTuskCompat;
@@ -39,13 +48,16 @@ import rotp.addons.spin.effect.DesiccationEffect;
 import rotp.addons.spin.effect.HemispatialNeglectEffect;
 import rotp.addons.spin.effect.SenescenceEffect;
 import rotp.addons.spin.entity.GyroTeacherEntity;
+import rotp.addons.spin.entity.SpinIllusionEntity;
 import rotp.addons.spin.entity.SpunBlockEntity;
 import rotp.addons.spin.entity.SpunItemEntity;
 import rotp.addons.spin.entity.SteelBallEntity;
 import rotp.addons.spin.equipment.GyrosCloakItem;
 import rotp.addons.spin.equipment.GyrosHolsterItem;
 import rotp.addons.spin.equipment.SpinEquipment;
+import rotp.addons.spin.item.SteelBallDyeRecipe;
 import rotp.addons.spin.item.SteelBallItem;
+import rotp.addons.spin.item.StoneSphereItem;
 import rotp.addons.spin.item.WreckingBallItem;
 import rotp.addons.spin.power.SpinEnergy;
 import rotp.addons.spin.power.SpinPowerType;
@@ -76,6 +88,18 @@ public final class SpinAddon {
     public static final String ITEM_THROW_NAME = "spin_item_throw";
     public static final String BLOCK_THROW_NAME = "spin_block_throw";
     public static final String HAND_BLOCK_THROW_NAME = "spin_block_hand_throw";
+    public static final String BODY_CHARGE_NAME = "body_spin_charge";
+    public static final String PUSH_NAME = "spin_push";
+    public static final String TIGHTEN_SKIN_NAME = "tighten_skin";
+    public static final String DISARM_NAME = "throw_disarming_ball";
+    public static final String REDIRECT_NAME = "throw_redirecting_ball";
+    public static final String SCAN_NAME = "throw_scanning_ball";
+    public static final String VIBRATION_NAME = "vibration_sense";
+    public static final String CREATION_NAME = "ball_creation";
+    public static final String BARRAGE_NAME = "ball_barrage";
+    public static final String SHARD_DROP_NAME = "drop_shard_shooting_ball";
+    public static final String ILLUSION_NAME = "optical_illusions";
+    public static final String MOUNT_DASH_NAME = "mount_dash";
 
     public static final DeferredRegister<AbilityType<?>> ABILITIES =
             DeferredRegister.create(JojoRegistries.ABILITY_TYPES_REG, MOD_ID);
@@ -86,6 +110,8 @@ public final class SpinAddon {
     public static final DeferredRegister<EntityType<?>> ENTITIES = DeferredRegister.create(Registries.ENTITY_TYPE, MOD_ID);
     public static final DeferredRegister<Item> ITEMS = DeferredRegister.create(Registries.ITEM, MOD_ID);
     public static final DeferredRegister<MobEffect> EFFECTS = DeferredRegister.create(Registries.MOB_EFFECT, MOD_ID);
+    private static final DeferredRegister<RecipeSerializer<?>> RECIPES =
+            DeferredRegister.create(Registries.RECIPE_SERIALIZER, MOD_ID);
     public static final DeferredRegister<MapCodec<? extends BiomeModifier>> BIOME_MODIFIERS =
             DeferredRegister.create(NeoForgeRegistries.Keys.BIOME_MODIFIER_SERIALIZERS, MOD_ID);
     public static final DeferredHolder<MapCodec<? extends BiomeModifier>, MapCodec<GyroSpawns.Natural>> GYRO_SPAWNS =
@@ -99,6 +125,10 @@ public final class SpinAddon {
             EFFECTS.register("hemispatial_neglect", HemispatialNeglectEffect::new);
     public static final DeferredHolder<MobEffect, DesiccationEffect> DESICCATION =
             EFFECTS.register("desiccation", DesiccationEffect::new);
+    public static final DeferredHolder<MobEffect, SpinMountDash.Burst> MOUNT_DASH_BURST =
+            EFFECTS.register("mount_dash", SpinMountDash.Burst::new);
+    public static final DeferredHolder<RecipeSerializer<?>, SimpleCraftingRecipeSerializer<SteelBallDyeRecipe>> STEEL_BALL_DYE =
+            RECIPES.register("steel_ball_dye", () -> new SimpleCraftingRecipeSerializer<>(SteelBallDyeRecipe::new));
 
     public static final DeferredHolder<AbilityType<?>, AbilityType<SpinBallThrowAbility>> BALL_THROW =
             ability(BALL_THROW_NAME, SpinBallThrowAbility::new);
@@ -122,6 +152,30 @@ public final class SpinAddon {
             ability(BLOCK_THROW_NAME, SpinBlockThrowAbility::new);
     public static final DeferredHolder<AbilityType<?>, AbilityType<SpinBlockHandThrowAbility>> HAND_BLOCK_THROW =
             ability(HAND_BLOCK_THROW_NAME, SpinBlockHandThrowAbility::new);
+    public static final DeferredHolder<AbilityType<?>, AbilityType<SpinBodyCharge>> BODY_CHARGE =
+            ability(BODY_CHARGE_NAME, SpinBodyCharge::new);
+    public static final DeferredHolder<AbilityType<?>, AbilityType<SpinTechniques.Push>> PUSH =
+            ability(PUSH_NAME, SpinTechniques.Push::new);
+    public static final DeferredHolder<AbilityType<?>, AbilityType<SpinTechniques.TightenSkin>> TIGHTEN_SKIN =
+            ability(TIGHTEN_SKIN_NAME, SpinTechniques.TightenSkin::new);
+    public static final DeferredHolder<AbilityType<?>, AbilityType<SpinTechniques.SpecialThrow>> DISARM =
+            specialThrow(DISARM_NAME, BallTechnique.DISARM);
+    public static final DeferredHolder<AbilityType<?>, AbilityType<SpinTechniques.SpecialThrow>> REDIRECT =
+            specialThrow(REDIRECT_NAME, BallTechnique.REDIRECT);
+    public static final DeferredHolder<AbilityType<?>, AbilityType<SpinTechniques.SpecialThrow>> SCAN =
+            specialThrow(SCAN_NAME, BallTechnique.SCAN);
+    public static final DeferredHolder<AbilityType<?>, AbilityType<SpinTechniques.SpecialThrow>> VIBRATION =
+            specialThrow(VIBRATION_NAME, BallTechnique.VIBRATION);
+    public static final DeferredHolder<AbilityType<?>, AbilityType<SpinBallCreation>> CREATION =
+            ability(CREATION_NAME, SpinBallCreation::new);
+    public static final DeferredHolder<AbilityType<?>, AbilityType<SpinBallCreation.BallBarrage>> BARRAGE =
+            ability(BARRAGE_NAME, SpinBallCreation.BallBarrage::new);
+    public static final DeferredHolder<AbilityType<?>, AbilityType<SpinBallCreation.DropShardShooting>> SHARD_DROP =
+            ability(SHARD_DROP_NAME, SpinBallCreation.DropShardShooting::new);
+    public static final DeferredHolder<AbilityType<?>, AbilityType<SpinOpticalIllusion>> OPTICAL_ILLUSION =
+            ability(ILLUSION_NAME, SpinOpticalIllusion::new);
+    public static final DeferredHolder<AbilityType<?>, AbilityType<SpinMountDash>> MOUNT_DASH =
+            ability(MOUNT_DASH_NAME, SpinMountDash::new);
     public static final DeferredHolder<PlayerPowerType<?>, SpinPowerType> SPIN =
             POWERS.register("spin", key -> new SpinPowerType(key, moveset()));
 
@@ -138,10 +192,16 @@ public final class SpinAddon {
             ENTITIES.register("spun_block", key -> EntityType.Builder.<SpunBlockEntity>of(SpunBlockEntity::new, MobCategory.MISC)
                     .sized(0.98F, 0.98F).clientTrackingRange(4).updateInterval(20).build(key.toString()));
 
+    public static final DeferredHolder<EntityType<?>, EntityType<SpinIllusionEntity>> ILLUSION =
+            ENTITIES.register("spin_illusion", key -> EntityType.Builder.<SpinIllusionEntity>of(SpinIllusionEntity::new, MobCategory.MISC)
+                    .sized(0.6F, 1.8F).noSave().noSummon().clientTrackingRange(8).build(key.toString()));
+
     public static final DeferredHolder<Item, SteelBallItem> STEEL_BALL =
             ITEMS.register("steel_ball", () -> new SteelBallItem(new Item.Properties().stacksTo(1)));
     public static final DeferredHolder<Item, WreckingBallItem> WRECKING_BALL =
             ITEMS.register("wrecking_ball", () -> new WreckingBallItem(new Item.Properties().stacksTo(1)));
+    public static final DeferredHolder<Item, StoneSphereItem> STONE_SPHERE =
+            ITEMS.register("stone_sphere", () -> new StoneSphereItem(new Item.Properties().stacksTo(16)));
     public static final DeferredHolder<Item, Item> CALIBRATION_BUCKLE =
             ITEMS.register("calibration_buckle", () -> new Item(new Item.Properties().stacksTo(1)));
     public static final DeferredHolder<Item, GyrosHolsterItem> GYROS_HOLSTER =
@@ -165,9 +225,11 @@ public final class SpinAddon {
         ENTITIES.register(bus);
         ITEMS.register(bus);
         EFFECTS.register(bus);
+        RECIPES.register(bus);
         BIOME_MODIFIERS.register(bus);
         BallBreakerAddon.register(bus);
         SpinEquipment.register(bus);
+        SpinScan.register(bus);
         SpinTuskCompat.register(bus);
         SteelBallEntity.setImpactHooks(BallBreakerAddon.impactHooks());
         bus.addListener(SpinModEvents::registerAttributes);
@@ -193,10 +255,24 @@ public final class SpinAddon {
                 .addAbility(BALL_CHARGE_NAME, BALL_CHARGE)
                 .addAbility(ITEM_THROW_NAME, ITEM_THROW)
                 .addAbility(BLOCK_THROW_NAME, BLOCK_THROW)
-                .addAbility(HAND_BLOCK_THROW_NAME, HAND_BLOCK_THROW);
+                .addAbility(HAND_BLOCK_THROW_NAME, HAND_BLOCK_THROW)
+                .addAbility(BODY_CHARGE_NAME, BODY_CHARGE)
+                .addAbility(PUSH_NAME, PUSH)
+                .addAbility(TIGHTEN_SKIN_NAME, TIGHTEN_SKIN)
+                .addAbility(DISARM_NAME, DISARM)
+                .addAbility(REDIRECT_NAME, REDIRECT)
+                .addAbility(SCAN_NAME, SCAN)
+                .addAbility(VIBRATION_NAME, VIBRATION)
+                .addAbility(CREATION_NAME, CREATION)
+                .addAbility(BARRAGE_NAME, BARRAGE)
+                .addAbility(SHARD_DROP_NAME, SHARD_DROP)
+                .addAbility(ILLUSION_NAME, OPTICAL_ILLUSION)
+                .addAbility(MOUNT_DASH_NAME, MOUNT_DASH);
         for (String action : new String[]{BALL_THROW_NAME, BALL_STRIKE_NAME, HIJACK_NAME, BALL_STEER_NAME,
                 MEDICINE_NAME, FRAME_NAME, BRACE_NAME, BALL_CHARGE_NAME,
-                ITEM_THROW_NAME, BLOCK_THROW_NAME, HAND_BLOCK_THROW_NAME}) {
+                ITEM_THROW_NAME, BLOCK_THROW_NAME, HAND_BLOCK_THROW_NAME, BODY_CHARGE_NAME, PUSH_NAME,
+                TIGHTEN_SKIN_NAME, DISARM_NAME, REDIRECT_NAME, SCAN_NAME, VIBRATION_NAME, CREATION_NAME,
+                BARRAGE_NAME, SHARD_DROP_NAME, ILLUSION_NAME, MOUNT_DASH_NAME}) {
             moves.addSkill(new SpinSkill(action).setIsStartingSkill().withAbility(action).setHidden());
         }
         return moves.makeControlScheme("default")
@@ -213,13 +289,31 @@ public final class SpinAddon {
                 .addToHotbar(BALL_CHARGE_NAME, 0, InputMethod.HOLD)
                 .addToHotbar(ITEM_THROW_NAME, 0, InputMethod.CLICK)
                 .addToHotbar(BLOCK_THROW_NAME, 0, InputMethod.CLICK)
+                .addToHotbar(BODY_CHARGE_NAME, 0, InputMethod.HOLD)
+                .addToHotbar(SCAN_NAME, 0, InputMethod.CLICK)
+                .addToHotbar(VIBRATION_NAME, 0, InputMethod.CLICK)
+                .addToHotbar(SHARD_DROP_NAME, 0, InputMethod.CLICK)
+                // Modifier.SHIFT is resolved through the core's rebindable Variation key.
                 .addHotbarSlotVariation(HAND_BLOCK_THROW_NAME, BLOCK_THROW_NAME, InputKey.Modifier.SHIFT, InputMethod.CLICK)
+                .addHotbarSlotVariation(DISARM_NAME, BALL_THROW_NAME, InputKey.Modifier.SHIFT, InputMethod.CLICK)
+                .addHotbarSlotVariation(PUSH_NAME, BALL_STRIKE_NAME, InputKey.Modifier.SHIFT, InputMethod.CLICK)
+                .addHotbarSlotVariation(REDIRECT_NAME, HIJACK_NAME, InputKey.Modifier.SHIFT, InputMethod.CLICK)
+                .addHotbarSlotVariation(ILLUSION_NAME, FRAME_NAME, InputKey.Modifier.SHIFT, InputMethod.CLICK)
+                .addHotbarSlotVariation(TIGHTEN_SKIN_NAME, BRACE_NAME, InputKey.Modifier.SHIFT, InputMethod.HOLD)
+                .addHotbarSlotVariation(BARRAGE_NAME, BALL_CHARGE_NAME, InputKey.Modifier.SHIFT, InputMethod.HOLD)
+                .addHotbarSlotVariation(CREATION_NAME, ITEM_THROW_NAME, InputKey.Modifier.SHIFT, InputMethod.HOLD)
+                .addHotbarSlotVariation(MOUNT_DASH_NAME, BODY_CHARGE_NAME, InputKey.Modifier.SHIFT, InputMethod.CLICK)
                 .finalizeControlScheme();
     }
 
     private static <T extends Ability> DeferredHolder<AbilityType<?>, AbilityType<T>> ability(
             String name, BiFunction<AbilityType<T>, AbilityId, T> factory) {
         return ABILITIES.register(name, key -> new AbilityType<>(key, factory));
+    }
+
+    private static DeferredHolder<AbilityType<?>, AbilityType<SpinTechniques.SpecialThrow>> specialThrow(
+            String name, BallTechnique technique) {
+        return ability(name, (type, id) -> new SpinTechniques.SpecialThrow(type, id, technique));
     }
 
     private static final class SpinSkill extends UnlockableSkill {

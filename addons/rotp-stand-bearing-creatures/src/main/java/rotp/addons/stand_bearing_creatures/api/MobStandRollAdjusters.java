@@ -23,13 +23,14 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.LivingEntity;
 import org.slf4j.Logger;
 import rotp.addons.stand_bearing_creatures.config.MobPowerConfig;
+import rotp.addons.stand_bearing_creatures.util.MobPowerUtil;
 
 /**
  * Lets an add-on replace the Stand a creature rolled (spawn, Arrow, random command, Debug Stand), once per roll at the end
  * of MobPowerUtil.randomStand. Adjusters are asked in ascending order of their owner id, mod load order being no
  * contract; the first non-null answer is the answer. The answer still has to be enabled, not banned by the core's
- * bannedStands nor by blockedStandsForMobs, and free of the player-held rule for that roll's source; otherwise the normal
- * roll stands. useAddonStands and the tier table are not asked: an adjuster may give a Stand outside the random pool on
+ * bannedStands nor by blockedStandsForMobs, outside the disruptive list, and free of the player-held rule for that
+ * roll's source; otherwise the normal roll stands. An adjuster may give a Stand outside the tier table's pool on
  * purpose (Maid in Heaven's Whitesnake). With no adjuster a roll is what it was.
  */
 public final class MobStandRollAdjusters {
@@ -71,6 +72,9 @@ public final class MobStandRollAdjusters {
     /** The rolled Stand after the adjusters. */
     @Nullable
     public static StandType adjust(LivingEntity mob, @Nullable StandType rolled, MobStandSource source) {
+        if (rolled != null && MobPowerUtil.isDisruptiveStand(rolled)) {
+            rolled = null;
+        }
         List<Map.Entry<ResourceLocation, MobStandRollAdjuster>> adjusters = ordered;
         if (adjusters.isEmpty()) {
             return rolled;
@@ -103,6 +107,7 @@ public final class MobStandRollAdjusters {
     public static boolean allowed(@Nullable MinecraftServer server, StandType stand, MobStandSource source) {
         return stand.isEnabled()
                 && !StandUtil.isStandBanned(stand, false)
+                && !MobPowerUtil.isDisruptiveStand(stand)
                 && !MobPowerConfig.BLOCKED_STANDS_FOR_MOBS.get().contains(stand.getId().toString())
                 && (server == null || StandUniquenessApi.canMobGain(server, stand.getId(), source));
     }

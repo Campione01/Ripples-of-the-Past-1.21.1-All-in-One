@@ -51,7 +51,7 @@ public final class TwohTargetNegationGameTests {
 
     private TwohTargetNegationGameTests() {}
 
-    @GameTest(template = "empty", batch = "twoh_target_negation", timeoutTicks = 500)
+    @GameTest(template = "empty", batch = "twoh_target_negation")
     public static void negateTargetRechecksTheExact32BlockBoundary(GameTestHelper helper) {
         var author = author(helper);
         var target = cow(helper);
@@ -59,47 +59,35 @@ public final class TwohTargetNegationGameTests {
         target.setHealth(300);
         place(author, target, 32);
         var runtime = new TwohOverwriteRuntime();
-        var binding = armMarked(helper, runtime, author, target);
+        var request = markedWrite(helper, runtime, author, target);
+        var binding = TwohOverwriteRuntime.state(author).session.resolve(request.target());
         var atBoundary = TwohOverwriteRuntime.check(author, binding, ORDER);
         helper.assertTrue(atBoundary.code() == Code.OK && atBoundary.cost() == expectedPrice()
                         && TwohOverwriteRuntime.standFor(author) != null && !CorpsePower.partIds(author).contains(LEFT_EYE),
-                "A living mark at exactly 32 blocks must cost base 75 with T=1, even with 300 max health");
+                "A live mark at exactly 32 blocks must quote the base price with T=1 even at 300 max health");
 
         place(author, target, 32.01);
         helper.assertTrue(TwohOverwriteRuntime.check(author, binding, ORDER).code() == Code.OUT_OF_REACH,
                 "A mark just beyond 32 blocks was allowed without the left eye");
-        place(author, target, 40);
-        helper.assertTrue(!runtime.startCharge(author) && TwohSoulEnergy.get(author) == STARTING_SOULS,
-                "Starting at 40 blocks without the left eye charged or spent souls");
-
-        place(author, target, 32);
-        helper.assertTrue(runtime.startCharge(author), "Exactly 32 blocks should start a charge without the left eye");
-        helper.runAfterDelay(holdTicks(author), () -> {
+        var calls = new AtomicInteger();
+        Consumer<StandNullificationEvent.Others> witness = event -> {
+            if (event.getSource().equals(OPERATION) && event.getCaster() == author) calls.incrementAndGet();
+        };
+        NeoForge.EVENT_BUS.addListener(StandNullificationEvent.Others.class, witness);
+        try {
             place(author, target, 40);
-            helper.assertTrue(TwohOverwriteRuntime.charging(author),
-                    "The charge must still exist when release rechecks the target");
-            var calls = new AtomicInteger();
-            Consumer<StandNullificationEvent.Others> witness = event -> {
-                if (event.getSource().equals(OPERATION) && event.getCaster() == author) calls.incrementAndGet();
-            };
-            NeoForge.EVENT_BUS.addListener(StandNullificationEvent.Others.class, witness);
-            try {
-                runtime.releaseCharge(author, true);
-                helper.assertTrue(calls.get() == 0 && TwohSoulEnergy.get(author) == STARTING_SOULS,
-                        "Releasing at 40 blocks without the left eye dispatched negation or spent souls");
-            } finally {
-                NeoForge.EVENT_BUS.unregister(witness);
-            }
+            TwohOverwriteRuntime.arm(author, request);
+            helper.assertTrue(calls.get() == 0 && TwohSoulEnergy.get(author) == STARTING_SOULS,
+                    "Writing at 40 blocks without the left eye dispatched negation or spent souls");
 
             place(author, target, 32);
-            helper.assertTrue(runtime.startCharge(author), "Boundary charge did not restart after the refused release");
-            helper.runAfterDelay(holdTicks(author), () -> {
-                runtime.releaseCharge(author, true);
-                helper.assertTrue(TwohSoulEnergy.get(author) == STARTING_SOULS - expectedPrice(),
-                        "The 32-block charge missed or paid a different price");
-                helper.succeed();
-            });
-        });
+            TwohOverwriteRuntime.arm(author, request);
+            helper.assertTrue(calls.get() == 1 && TwohSoulEnergy.get(author) == STARTING_SOULS - expectedPrice(),
+                    "The 32-block write must dispatch negation and pay the quoted price immediately");
+        } finally {
+            NeoForge.EVENT_BUS.unregister(witness);
+        }
+        helper.succeed();
     }
 
     @GameTest(template = "empty", batch = "twoh_target_negation", timeoutTicks = 500)
@@ -125,59 +113,47 @@ public final class TwohTargetNegationGameTests {
         var runtime = new TwohOverwriteRuntime();
         var server = helper.getLevel().getServer();
         var wasPvp = server.isPvpAllowed();
+        var calls = new AtomicInteger();
+        var strayPhases = new AtomicInteger();
+        Consumer<StandNullificationEvent.Others> witness = event -> {
+            if (!event.getSource().equals(OPERATION) || event.getCaster() != author) return;
+            calls.incrementAndGet();
+            helper.assertTrue(event.isContact() && event.isTargetMode() && event.getTarget() == target
+                            && event.getContactBodies().equals(List.of(target))
+                            && event.isProtectedOwner(author.getUUID()) && event.isProtectedOwner(target.getUUID())
+                            && event.isInRange(target) && !event.isInRange(author) && !event.isInRange(bystander)
+                            && !event.isProtectedOwner(bystander.getUUID()),
+                    "Target negation was dispatched outside its selected body or missed protected ownership");
+        };
+        Consumer<StandNullificationEvent.Time> time = event -> {
+            if (event.getSource().equals(OPERATION) && event.getCaster() == author) strayPhases.incrementAndGet();
+        };
+        Consumer<StandNullificationEvent.PlayerPowers> powers = event -> {
+            if (event.getSource().equals(OPERATION) && event.getCaster() == author) strayPhases.incrementAndGet();
+        };
+        NeoForge.EVENT_BUS.addListener(StandNullificationEvent.Others.class, witness);
+        NeoForge.EVENT_BUS.addListener(StandNullificationEvent.Time.class, time);
+        NeoForge.EVENT_BUS.addListener(StandNullificationEvent.PlayerPowers.class, powers);
         try {
             server.setPvpAllowed(false);
-            var binding = armMarked(helper, runtime, author, target);
-            helper.assertTrue(TwohOverwriteRuntime.check(author, binding, ORDER).cost() == expectedPrice()
-                            && runtime.startCharge(author),
-                    "With the left eye and PvP off, a valid 40-block player mark should begin charging at T=1");
+            var request = markedWrite(helper, runtime, author, target);
+            var binding = TwohOverwriteRuntime.state(author).session.resolve(request.target());
+            helper.assertTrue(TwohOverwriteRuntime.check(author, binding, ORDER).cost() == expectedPrice(),
+                    "With the left eye and PvP off, the 40-block player mark must quote T=1");
+            TwohOverwriteRuntime.arm(author, request);
+            helper.assertTrue(calls.get() == 1 && strayPhases.get() == 0
+                            && TwohSoulEnergy.get(author) == STARTING_SOULS - expectedPrice(),
+                    "The marked player must receive one Others callback and exactly one debit with PvP off");
+            helper.assertTrue(target.hasEffect(MobEffects.POISON) && target.hasEffect(MobEffects.MOVEMENT_SPEED)
+                            && !OverwriteStates.records(target).isEmpty(),
+                    "Target negation removed a plain potion or a standing TWOH overwrite");
         } finally {
             server.setPvpAllowed(wasPvp);
+            NeoForge.EVENT_BUS.unregister(witness);
+            NeoForge.EVENT_BUS.unregister(time);
+            NeoForge.EVENT_BUS.unregister(powers);
         }
-
-        helper.runAfterDelay(holdTicks(author), () -> {
-            place(author, target, 40);
-            place(author, bystander, 40.1);
-            var calls = new AtomicInteger();
-            var strayPhases = new AtomicInteger();
-            Consumer<StandNullificationEvent.Others> witness = event -> {
-                if (!event.getSource().equals(OPERATION) || event.getCaster() != author) return;
-                calls.incrementAndGet();
-                helper.assertTrue(event.isContact() && event.isTargetMode() && event.getTarget() == target
-                                && event.getContactBodies().equals(List.of(target))
-                                && event.isProtectedOwner(author.getUUID()) && event.isProtectedOwner(target.getUUID())
-                                && event.isInRange(target) && !event.isInRange(author) && !event.isInRange(bystander)
-                                && !event.isProtectedOwner(bystander.getUUID()),
-                        "Target negation was dispatched outside its selected body or missed protected ownership");
-            };
-            Consumer<StandNullificationEvent.Time> time = event -> {
-                if (event.getSource().equals(OPERATION) && event.getCaster() == author) strayPhases.incrementAndGet();
-            };
-            Consumer<StandNullificationEvent.PlayerPowers> powers = event -> {
-                if (event.getSource().equals(OPERATION) && event.getCaster() == author) strayPhases.incrementAndGet();
-            };
-            NeoForge.EVENT_BUS.addListener(StandNullificationEvent.Others.class, witness);
-            NeoForge.EVENT_BUS.addListener(StandNullificationEvent.Time.class, time);
-            NeoForge.EVENT_BUS.addListener(StandNullificationEvent.PlayerPowers.class, powers);
-            try {
-                server.setPvpAllowed(false);
-                helper.assertTrue(TwohOverwriteRuntime.charging(author), "The eye-enabled charge was lost before release");
-                runtime.releaseCharge(author, true);
-                runtime.releaseCharge(author, true);
-                helper.assertTrue(calls.get() == 1 && strayPhases.get() == 0
-                                && TwohSoulEnergy.get(author) == STARTING_SOULS - expectedPrice(),
-                        "The marked player must receive one Others callback and exactly one soul charge with PvP off");
-                helper.assertTrue(target.hasEffect(MobEffects.POISON) && target.hasEffect(MobEffects.MOVEMENT_SPEED)
-                                && !OverwriteStates.records(target).isEmpty(),
-                        "Target negation removed a plain potion or a standing TWOH overwrite");
-            } finally {
-                server.setPvpAllowed(wasPvp);
-                NeoForge.EVENT_BUS.unregister(witness);
-                NeoForge.EVENT_BUS.unregister(time);
-                NeoForge.EVENT_BUS.unregister(powers);
-            }
-            helper.succeed();
-        });
+        helper.succeed();
     }
 
     @GameTest(template = "empty", batch = "twoh_target_negation")
@@ -227,60 +203,56 @@ public final class TwohTargetNegationGameTests {
         boolean wasPvp = server.isPvpAllowed();
         try {
             server.setPvpAllowed(false);
-            var binding = armMarked(helper, runtime, author, target);
-            helper.assertTrue(TwohOverwriteRuntime.check(author, binding, ORDER).cost() == 75
-                            && runtime.startCharge(author),
-                    "The 40-block teammate rescue did not start with PvP off and a 75-soul quote");
-        } finally {
-            server.setPvpAllowed(wasPvp);
-        }
-
-        helper.runAfterDelay(holdTicks(author), () -> {
-            place(author, target, 40);
+            var request = markedWrite(helper, runtime, author, target);
+            var binding = TwohOverwriteRuntime.state(author).session.resolve(request.target());
+            helper.assertTrue(TwohOverwriteRuntime.check(author, binding, ORDER).cost() == expectedPrice(),
+                    "The 40-block teammate rescue must quote the base price with PvP off");
             place(author, nearby, 40.1);
             target.addEffect(new MobEffectInstance(MobEffects.POISON, 200));
             target.addEffect(new MobEffectInstance(ModStatusEffects.HAMON_SHOCK, 200));
+            var spin = Class.forName("rotp.addons.tusk.effect.InfiniteSpinEffect");
+            var apply = spin.getMethod("applyAtMaximum", LivingEntity.class, LivingEntity.class);
+            var active = spin.getMethod("active", LivingEntity.class);
+            var saved = spin.getMethod("hasSavedState", MinecraftServer.class, UUID.class);
+            var clear = spin.getMethod("clear", LivingEntity.class);
+            var victims = List.of(author, target, nearby);
             try {
-                server.setPvpAllowed(false);
-                var spin = Class.forName("rotp.addons.tusk.effect.InfiniteSpinEffect");
-                var apply = spin.getMethod("applyAtMaximum", LivingEntity.class, LivingEntity.class);
-                var active = spin.getMethod("active", LivingEntity.class);
-                var saved = spin.getMethod("hasSavedState", MinecraftServer.class, UUID.class);
-                var clear = spin.getMethod("clear", LivingEntity.class);
-                try {
-                    // Apply immediately before release so the maximum spin cannot kill or move the witnesses first.
-                    for (var victim : List.of(author, target, nearby)) {
-                        apply.invoke(null, victim, spinOwner);
-                        helper.assertTrue(Boolean.TRUE.equals(active.invoke(null, victim))
-                                        && Boolean.TRUE.equals(saved.invoke(null, server, victim.getUUID())),
-                                "The maximum Infinite Spin fixture did not create live and saved state");
-                    }
-                    helper.assertTrue(target.hasEffect(MobEffects.POISON) && target.hasEffect(ModStatusEffects.HAMON_SHOCK),
-                            "The potion or Hamon shock witness was missing before release");
-                    runtime.releaseCharge(author, true);
-                    helper.assertTrue(Boolean.FALSE.equals(active.invoke(null, target))
-                                    && Boolean.FALSE.equals(saved.invoke(null, server, target.getUUID())),
-                            "TWOH did not clear the marked player's live and saved Infinite Spin");
-                    for (var other : List.of(author, nearby)) {
-                        helper.assertTrue(Boolean.TRUE.equals(active.invoke(null, other))
-                                        && Boolean.TRUE.equals(saved.invoke(null, server, other.getUUID())),
-                                "TWOH cleared the caster or nearby bystander's Infinite Spin");
-                    }
-                    helper.assertTrue(target.hasEffect(MobEffects.POISON) && target.hasEffect(ModStatusEffects.HAMON_SHOCK)
-                                    && hamon.getPowerType() == ModPlayerPowers.HAMON.get(),
-                            "TWOH changed the marked player's potion or Hamon");
-                    helper.assertTrue(TwohSoulEnergy.get(author) == STARTING_SOULS - 75,
-                            "The rescue did not spend exactly 75 souls");
-                } finally {
-                    for (var victim : List.of(author, target, nearby)) clear.invoke(null, victim);
+                // The caster's own Stand-effect immunity and contact negation end a foreign spin at once, so the
+                // caster is no witness that the write spares the unmarked.
+                apply.invoke(null, author, spinOwner);
+                helper.assertTrue(Boolean.FALSE.equals(active.invoke(null, author))
+                                && Boolean.FALSE.equals(saved.invoke(null, server, author.getUUID())),
+                        "The TWOH caster kept a foreign Infinite Spin");
+                // Write in the same tick so the maximum spin cannot kill or move the witnesses first.
+                for (var victim : List.of(target, nearby)) {
+                    apply.invoke(null, victim, spinOwner);
+                    helper.assertTrue(Boolean.TRUE.equals(active.invoke(null, victim))
+                                    && Boolean.TRUE.equals(saved.invoke(null, server, victim.getUUID())),
+                            "The maximum Infinite Spin fixture did not create live and saved state on " + victim);
                 }
-            } catch (ReflectiveOperationException e) {
-                throw new AssertionError("Could not exercise the installed Tusk Infinite Spin implementation", e);
+                helper.assertTrue(target.hasEffect(MobEffects.POISON) && target.hasEffect(ModStatusEffects.HAMON_SHOCK),
+                        "The potion or Hamon shock witness was missing before the write");
+                TwohOverwriteRuntime.arm(author, request);
+                helper.assertTrue(Boolean.FALSE.equals(active.invoke(null, target))
+                                && Boolean.FALSE.equals(saved.invoke(null, server, target.getUUID())),
+                        "TWOH did not immediately clear the marked player's live and saved Infinite Spin");
+                helper.assertTrue(Boolean.TRUE.equals(active.invoke(null, nearby))
+                                && Boolean.TRUE.equals(saved.invoke(null, server, nearby.getUUID())),
+                        "TWOH cleared the nearby bystander's Infinite Spin");
+                helper.assertTrue(target.hasEffect(MobEffects.POISON) && target.hasEffect(ModStatusEffects.HAMON_SHOCK)
+                                && hamon.getPowerType() == ModPlayerPowers.HAMON.get(),
+                        "TWOH changed the marked player's potion or Hamon");
+                helper.assertTrue(TwohSoulEnergy.get(author) == STARTING_SOULS - expectedPrice(),
+                        "The rescue did not spend the quoted price");
             } finally {
-                server.setPvpAllowed(wasPvp);
+                for (var victim : victims) clear.invoke(null, victim);
             }
-            helper.succeed();
-        });
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError("Could not exercise the installed Tusk Infinite Spin implementation", e);
+        } finally {
+            server.setPvpAllowed(wasPvp);
+        }
+        helper.succeed();
     }
 
     private static ServerPlayer author(GameTestHelper helper) {
@@ -306,7 +278,7 @@ public final class TwohTargetNegationGameTests {
         target.moveTo(x, author.getY(), author.getZ());
     }
 
-    private static Bound armMarked(GameTestHelper helper, TwohOverwriteRuntime runtime,
+    private static OverwriteClientPayloads.Arm markedWrite(GameTestHelper helper, TwohOverwriteRuntime runtime,
                                     ServerPlayer author, LivingEntity target) {
         helper.assertTrue(OverwriteMarks.contact(author, target) && runtime.openPage(author),
                 "Could not record the contact and open the overwrite page");
@@ -314,20 +286,13 @@ public final class TwohTargetNegationGameTests {
         var page = state.session.open(author, state);
         var row = page.marks().stream().filter(mark -> mark.entityId() == target.getId()).findFirst().orElseThrow();
         var ref = new TargetRef(TargetKind.MARK, row.row());
-        TwohOverwriteRuntime.arm(author, new OverwriteClientPayloads.Arm(page.nonce(), ref, ORDER.wire(-1), -1));
-        var bound = state.session.resolve(ref);
-        helper.assertTrue(ORDER.equals(state.assignments.get(bound)), "The mark row could not arm Negate Target");
-        return bound;
+        return new OverwriteClientPayloads.Arm(page.nonce(), ref, ORDER.wire(-1), -1);
     }
 
     private static long expectedPrice() {
         double multiplier = TwohConfig.value(TwohConfig.SOUL_COST_MULTIPLIER) * TwohConfig.value(TwohConfig.COST_MULTIPLIER_LIVING);
-        return new OverwriteCost(OverwriteDefinitions.current().tuning()).price(75, 1, 1, 1, false, 1, multiplier).souls();
-    }
-
-    private static int holdTicks(ServerPlayer author) {
-        int ticks = new OverwriteCost(OverwriteDefinitions.current().tuning()).requiredTicks(expectedPrice());
-        return TwohOverwriteRuntime.scaledChargeTicks(author, ticks) + 1;
+        return new OverwriteCost(OverwriteDefinitions.current().tuning())
+                .price(ORDER.definition().baseCost(), 1, 1, 1, false, 1, multiplier).souls();
     }
 
     private static void publishLeftEye(GameTestHelper helper, ServerPlayer author) {

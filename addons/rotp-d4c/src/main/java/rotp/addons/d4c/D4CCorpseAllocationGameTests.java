@@ -191,7 +191,7 @@ public final class D4CCorpseAllocationGameTests {
             helper.assertTrue(loadedStack.is(old) && !loadedStack.is(D4CSaintCorpse.PARTS_TAG)
                             && D4CSaintCorpse.part(oldId) == null && !D4CSaintCorpse.hasPart(holder, oldId)
                             && !holder.getData(D4CSaintCorpse.HELD).contains(oldId)
-                            && !D4CSaintCorpseXrayService.canUse(holder) && !holder.hasEffect(MobEffects.NIGHT_VISION)
+                            && !holder.hasEffect(MobEffects.NIGHT_VISION)
                             && ItemStack.matches(D4CCorpseEvents.absorb(holder, loadedStack), loadedStack)
                             && !D4CCorpseAwakenings.hasStand(holder), "D4C_EYES_LEGACY_ALIAS_INERT");
 
@@ -747,17 +747,17 @@ public final class D4CCorpseAllocationGameTests {
             table.getSlot(2).set(ItemStack.EMPTY);
             holder.closeContainer();
             holder.getInventory().setItem(1, freeRight);
-            helper.assertTrue(D4CCorpseAwakenings.seal(power, donor, freeRight) && !power.hasPower()
-                            && freeRight.has(D4CSaintCorpse.SEALED_STAND.get())
+            helper.assertTrue(!D4CCorpseAwakenings.seal(power, donor, freeRight) && power.hasPower()
+                            && !freeRight.has(D4CSaintCorpse.SEALED_STAND.get())
                             && !temporary.has(D4CSaintCorpse.SEALED_STAND.get())
                             && !fromChest.has(D4CSaintCorpse.SEALED_STAND.get()),
-                    "D4C_EYES_LEFT_PAIR_DOES_NOT_BLOCK_RIGHT_SEAL");
+                    "D4C_EYES_RIGHT_CANNOT_SEAL_WHILE_LEFT_IS_PAIRED");
             holder.getInventory().setItem(2, chest.removeItem(0, 1));
             D4CCorpseEvents.scan(holder);
             helper.assertTrue(holder.getInventory().countItem(left) == 1 && registry.instances(left).size() == 1
                             && seenOnly(registry, right, token(freeRight)) && registry.activeStack(freeRight)
-                            && freeRight.has(D4CSaintCorpse.SEALED_STAND.get()),
-                    "D4C_EYES_LEFT_MERGE_PRESERVES_RIGHT_SEAL");
+                            && !freeRight.has(D4CSaintCorpse.SEALED_STAND.get()),
+                    "D4C_EYES_LEFT_MERGE_PRESERVES_RIGHT_TOKEN");
         });
         helper.succeed();
     }

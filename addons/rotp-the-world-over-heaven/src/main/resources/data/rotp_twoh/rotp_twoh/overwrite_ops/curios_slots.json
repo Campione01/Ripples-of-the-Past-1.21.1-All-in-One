@@ -6,7 +6,7 @@
   "wave": 1,
   "targets": ["self", "living"],
   "beneficial": "by_sign",
-  "base_cost": 140,
+  "base_cost": 23,
   "magnitude": {
     "min": -8,
     "max": 8,

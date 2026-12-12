@@ -24,7 +24,7 @@
     "category":  "item",
     "magnitude":  {
                       "min":  0,
-                      "max":  2147483647,
+                      "max":  1000,
                       "step":  1,
                       "default":  0,
                       "reference":  1,

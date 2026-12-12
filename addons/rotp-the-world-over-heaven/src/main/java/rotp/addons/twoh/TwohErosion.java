@@ -145,7 +145,9 @@ public final class TwohErosion {
         int ticks = tuning.darkFogEffectSeconds() * 20;
         addEffect(victim, new MobEffectInstance(MobEffects.DARKNESS, ticks, amplifier, false, false, true), stand);
         addEffect(victim, new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, ticks, amplifier, false, false, true), stand);
-        addEffect(victim, new MobEffectInstance(IN_DARK_FOG, FOG_MARKER_TICKS, amplifier, false, false, false), stand);
+        if (addEffect(victim, new MobEffectInstance(IN_DARK_FOG, FOG_MARKER_TICKS, amplifier, false, false, false), stand)) {
+            rotp.addons.twoh.overwrite.CorpseMiracles.recordWithering(eroder, victim, IN_DARK_FOG.getId());
+        }
     }
 
     private static boolean addEffect(LivingEntity victim, MobEffectInstance effect, @Nullable Entity source) {
@@ -183,6 +185,7 @@ public final class TwohErosion {
             until = Math.max(until, previous.until());
         }
         victim.setData(LINK, Optional.of(new Link(id, eroder.getScoreboardName(), until, nextDamageAt, parts, false)));
+        rotp.addons.twoh.overwrite.CorpseMiracles.recordWithering(eroder, victim, ERODED.getId());
         if (claimsCorpse) {
             writeCorpseClaim(victim, id, until);
         }

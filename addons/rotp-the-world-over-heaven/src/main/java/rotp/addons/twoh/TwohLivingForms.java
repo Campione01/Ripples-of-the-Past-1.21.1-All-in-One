@@ -3,7 +3,6 @@ package rotp.addons.twoh;
 import java.util.List;
 import java.util.UUID;
 
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.EntityType;
@@ -24,6 +23,7 @@ import rotp.addons.twoh.overwrite.conversion.ConversionResult;
 import rotp.addons.twoh.overwrite.conversion.ConversionService;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits.FormTarget;
+import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits.Limits;
 import rotp.addons.twoh.overwrite.revive.ReviveSnapshot;
 import rotp.addons.twoh.realm.RealmPricing;
 import rotp.core.api.entity.BossLikeEntities;
@@ -98,6 +98,15 @@ final class TwohLivingForms {
             };
         }
         if (decision.params().targetCount() < 1) return Code.NO_PERMISSION;
+        var limits = TwohCorpseLimits.limitsFor(caster, definition);
+        if (!(target instanceof ServerPlayer)) {
+            var source = creatureStatus(caster, limits, target.getType());
+            if (source != Code.OK) return source;
+        }
+        if (result.kind() == ConversionResult.Kind.CREATURE) {
+            var type = result.entityType().orElse(null);
+            return type == null ? Code.FORM_FORBIDDEN : creatureStatus(caster, limits, type);
+        }
         Item item = createdItem(result);
         var refused = item == null ? null : ItemCreation.releaseRefusal(caster, item, 1);
         if (refused == null) return Code.OK;
@@ -108,6 +117,18 @@ final class TwohLivingForms {
             case FORM_FORBIDDEN -> Code.FORM_FORBIDDEN;
             case INVALID_COUNT -> Code.WRONG_TARGET;
         };
+    }
+
+    static Code creatureStatus(ServerPlayer caster, OverwriteOperationDefinition definition, EntityType<?> type) {
+        return creatureStatus(caster, TwohCorpseLimits.limitsFor(caster, definition), type);
+    }
+
+    private static Code creatureStatus(ServerPlayer caster, Limits limits, EntityType<?> type) {
+        if (BossLikeEntities.is(type)) {
+            return limits.number("boss", 1) == 0 ? Code.CORPSE_SPINE_AND_THREE_REQUIRED : Code.OK;
+        }
+        double scarcity = TwohItemScarcity.entityValue(caster.server, EntityType.getKey(type));
+        return scarcity <= limits.number("max_creature_scarcity", Double.MAX_VALUE) ? Code.OK : Code.TOO_RARE;
     }
 
     static Code code(ResultCode result) {

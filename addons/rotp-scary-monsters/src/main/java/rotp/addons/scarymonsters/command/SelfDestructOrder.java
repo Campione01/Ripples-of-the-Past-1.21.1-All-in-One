@@ -28,6 +28,8 @@ public final class SelfDestructOrder implements OrderBehaviour {
     private static final int MAX_RUN_TICKS = 400;
     private static final double STRIKE_RANGE = 1.5D;
     private static final String RUN_TICKS = "RunTicks";
+    private static final String TOO_STRONG = "jojo_ripples.order.refused.self_destruct_too_strong";
+    static final String NO_TARGET = "jojo_ripples.order.refused.self_destruct_no_target";
 
     public static boolean supports(ScaryDinosaurEntity dinosaur) {
         return dinosaur.isAlive() && !dinosaur.isPlayerControlled()
@@ -35,12 +37,23 @@ public final class SelfDestructOrder implements OrderBehaviour {
     }
 
     public static boolean mayTarget(ServerPlayer issuer, LivingEntity target) {
-        if (target == issuer || target.isSpectator() || !target.isAlive() || ScaryBosses.isBoss(target)
-                || target instanceof ScaryDinosaurEntity dinosaur && dinosaur.getKind().profile().rarity() == Rarity.RARE
-                || issuer.isAlliedTo(target)) return false;
+        return targetRefusal(issuer, target) == null;
+    }
+
+    @Nullable
+    private static String targetRefusal(ServerPlayer issuer, LivingEntity target) {
+        if (!target.isAlive() || target.isSpectator()) return NO_TARGET;
+        if (ScaryBosses.isBoss(target)
+                || target instanceof ScaryDinosaurEntity dinosaur && dinosaur.getKind().profile().rarity() == Rarity.RARE) {
+            return TOO_STRONG;
+        }
         ItemStack pick = target.getPickResult();
-        return (pick == null || pick.isEmpty() || !ObjectRules.rare(pick))
-                && (!(target instanceof Player player) || issuer.canHarmPlayer(player));
+        if (pick != null && !pick.isEmpty() && ObjectRules.rare(pick)) return TOO_STRONG;
+        if (target == issuer || issuer.isAlliedTo(target)
+                || target instanceof Player player && !issuer.canHarmPlayer(player)) {
+            return CreatureOrders.REFUSED_FRIENDLY_TARGET;
+        }
+        return null;
     }
 
     @Override
@@ -50,10 +63,11 @@ public final class SelfDestructOrder implements OrderBehaviour {
             return CreatureOrders.REFUSED_NOT_FOR_KIND;
         }
         if (!(param.resolveEntity(issuer.serverLevel()) instanceof LivingEntity target) || target == creature) {
-            return CreatureOrders.REFUSED_NO_TARGET;
+            return NO_TARGET;
         }
-        return mayTarget(issuer, target) && !CreatureBonds.relation(dinosaur, target).isFriendly()
-                ? null : CreatureOrders.REFUSED_FRIENDLY_TARGET;
+        String refusal = targetRefusal(issuer, target);
+        if (refusal != null) return refusal;
+        return CreatureBonds.relation(dinosaur, target).isFriendly() ? CreatureOrders.REFUSED_FRIENDLY_TARGET : null;
     }
 
     @Override

@@ -167,5 +167,12 @@
   "rotp_sex_pistols.ability.sex_pistols_move_selected.give":  "让 %s 把 %s 给你",
   "rotp_sex_pistols.ability.sex_pistols_move_selected.drop":  "让 %s 放下 %s",
   "rotp_sex_pistols.ability.sex_pistols_forced_target":  "设置/取消强制目标 (%s / %s)",
-  "rotp_sex_pistols.ability.sex_pistols_forced_target.clear":  "清除全部强制目标"
+  "rotp_sex_pistols.ability.sex_pistols_forced_target.clear":  "清除全部强制目标",
+  "commands.rotp_sex_pistols.spdebug.hungry":  "性感手枪：饥饿 %s，手枪 %s 只，饥饿刻数 %s",
+  "commands.rotp_sex_pistols.spdebug.joyful":  "性感手枪：已施加欢乐 %s 级",
+  "commands.rotp_sex_pistols.spdebug.clear_joyful":  "性感手枪：已清除欢乐",
+  "commands.rotp_sex_pistols.spdebug.status":  "性感手枪：饥饿 %s，饥饿刻数 %s，手枪 %s 只，进食中 %s 只，选中 No. %s",
+  "commands.rotp_sex_pistols.spdebug.no_stand":  "没有性感手枪替身",
+  "commands.rotp_sex_pistols.spdebug.on":  "开",
+  "commands.rotp_sex_pistols.spdebug.off":  "关"
 }

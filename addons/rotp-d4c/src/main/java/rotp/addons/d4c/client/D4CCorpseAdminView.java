@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 import javax.annotation.Nullable;
@@ -42,7 +43,8 @@ public final class D4CCorpseAdminView {
     @Nullable
     private Result lastResult;
     private final Map<ResourceLocation, Integer> typed = new HashMap<>();
-    private boolean waiting;
+    @Nullable
+    private Request awaiting;
     @Nullable
     private Request next;
 
@@ -62,7 +64,7 @@ public final class D4CCorpseAdminView {
     }
 
     public boolean waiting() {
-        return waiting;
+        return awaiting != null;
     }
 
     public boolean mayEdit() {
@@ -71,7 +73,17 @@ public final class D4CCorpseAdminView {
 
     @Nullable
     public ResourceLocation selected() {
+        if (next instanceof QueryRequest query) {
+            return query.partId();
+        }
+        if (awaiting instanceof QueryRequest query) {
+            return query.partId();
+        }
         return snapshot != null ? snapshot.selectedPart() : null;
+    }
+
+    public boolean showingSelectedPart() {
+        return snapshot != null && Objects.equals(snapshot.selectedPart(), selected());
     }
 
     /** The part rows in the server's order: every ordinary part, then the complete corpse. */
@@ -98,6 +110,7 @@ public final class D4CCorpseAdminView {
         if (!mayEdit() || !editable(summary)) {
             return false;
         }
+        lastResult = null;
         int value = Math.clamp((long) shownLimit(summary) + delta, 0, D4CCorpseAdminPayloads.MAX_LIMIT);
         if (value == summary.limit()) {
             typed.remove(summary.partId());
@@ -105,13 +118,20 @@ public final class D4CCorpseAdminView {
         else {
             typed.put(summary.partId(), value);
         }
+        if (!summary.partId().equals(selected())) {
+            select(summary.partId());
+        }
         return true;
     }
 
     /** Whether the selected part has a typed limit to send. */
     public boolean canApply() {
         ResourceLocation part = selected();
-        return mayEdit() && part != null && typed.containsKey(part);
+        return mayEdit() && showingSelectedPart() && part != null && typed.containsKey(part);
+    }
+
+    public int pendingLimits() {
+        return typed.size();
     }
 
     /** Opening the screen: the first page of every part, or of the part shown last. */
@@ -142,14 +162,14 @@ public final class D4CCorpseAdminView {
     }
 
     private void send(Request request) {
-        if (waiting) {
+        if (waiting()) {
             next = request;
             return;
         }
         if (request instanceof LimitRequest edit && snapshot == null) {
             return;
         }
-        waiting = true;
+        awaiting = request;
         if (request instanceof QueryRequest q) {
             if (snapshot == null) {
                 wire.query(null, null, 1, D4CCorpseAdminPayloads.DEFAULT_PAGE_SIZE,
@@ -166,7 +186,7 @@ public final class D4CCorpseAdminView {
     }
 
     public void accept(Result result, @Nullable Snapshot answer) {
-        waiting = false;
+        awaiting = null;
         lastResult = result;
         switch (result) {
             case DENIED, WRONG_WORLD -> clear();
@@ -207,7 +227,7 @@ public final class D4CCorpseAdminView {
     /** Forgets the answer awaited too (a new connection). */
     public void reset() {
         clear();
-        waiting = false;
+        awaiting = null;
         next = null;
         lastResult = null;
     }

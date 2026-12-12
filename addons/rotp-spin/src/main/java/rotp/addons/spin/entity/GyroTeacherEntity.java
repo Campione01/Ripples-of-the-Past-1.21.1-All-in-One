@@ -3,6 +3,7 @@ package rotp.addons.spin.entity;
 import javax.annotation.Nullable;
 
 import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
@@ -24,7 +25,10 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.ServerLevelAccessor;
 import rotp.addons.spin.SpinAddon;
+import rotp.addons.spin.command.SpinCommands;
 import rotp.addons.spin.power.SpinData;
+import rotp.addons.spin.power.SpinPage;
+import rotp.addons.spin.power.SpinTeachers;
 import rotp.addons.spin.world.GyroSpawns;
 import rotp.core.powersystem.playerpower.PlayerPower;
 
@@ -57,9 +61,16 @@ public final class GyroTeacherEntity extends PathfinderMob {
     private void teach(ServerPlayer player) {
         var data = SpinData.of(player).orElse(null);
         if (data != null) {
-            player.sendSystemMessage(Component.translatable("rotp_spin.message.gyro_status", data.lesson(),
+            var status = Component.translatable("rotp_spin.message.gyro_status", data.lesson(),
                     Component.translatable("rotp_spin.lesson." + data.lesson()), data.ballHits(), data.hijacks(),
-                    data.goldenHits()).withStyle(ChatFormatting.YELLOW));
+                    data.goldenHits()).withStyle(ChatFormatting.YELLOW);
+            if (SpinTeachers.canTeach(this, player) && data.page(player).skills().stream()
+                    .anyMatch(row -> row.status() == SpinPage.SkillStatus.READY)) {
+                status.append(" ").append(Component.translatable("rotp_spin.message.gyro_learn_all")
+                        .withStyle(style -> style.withColor(ChatFormatting.GREEN).withUnderlined(true)
+                                .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, SpinCommands.LEARN_ALL_COMMAND))));
+            }
+            player.sendSystemMessage(status);
             return;
         }
         PlayerPower power = PlayerPower.get(player);

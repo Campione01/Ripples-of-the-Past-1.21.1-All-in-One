@@ -24,5 +24,6 @@
   "rotp_khnum.configuration.maximumEntityWidth.tooltip": "Entities wider than this cannot be chosen.",
   "rotp_khnum.configuration.entityBlacklist": "Entity Blacklist",
   "rotp_khnum.configuration.entityBlacklist.tooltip": "Entity ids Entity Disguise never offers.",
-  "rotp_khnum.configuration.entityBlacklist.hover": "For example minecraft:arrow."
+  "rotp_khnum.configuration.entityBlacklist.hover": "For example minecraft:arrow.",
+  "rotp_khnum.disguise.search.tip": "Name or mod:<mod>"
 }

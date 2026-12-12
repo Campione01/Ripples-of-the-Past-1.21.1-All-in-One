@@ -27,7 +27,7 @@
     "effect.rotp_kingcrimson.mangled_body":  "Mangled Body",
     "rotp_kingcrimson.message.player_only":  "Only a player can throw a held item.",
     "rotp_kingcrimson.message.no_throwable_item_in_mainhand":  "You don't have any items to throw",
-    "rotp_kingcrimson.message.stand_arrow_not_throwable":  " ",
+    "rotp_kingcrimson.message.stand_arrow_not_throwable":  "You can't throw a Stand Arrow",
     "rotp_kingcrimson.message.molotov_flint_and_steel":  "You must hold Flint and Steel in your offhand",
     "rotp_kingcrimson.message.not_throwable":  "You can't throw that item",
     "jojo_ripples.skill.heavy_charged":  "Charged Heavy Punch",
@@ -63,7 +63,7 @@
     "rotp_kingcrimson.ability.kingcrimson_timeerase_end":  "End Time Erase",
     "rotp_kingcrimson.ability.kingcrimson_timeerase_temporary_cancel":  "Temporarily Cancel Time Erase",
     "rotp_kingcrimson.ability.kingcrimson_timeerase_swift":  "Swift Time Erase",
-    "rotp_kingcrimson.ability.kingcrimson_timeerase.desc":  "Hold to charge: the longer the charge, the longer the erase. Let go before the mark on the charge bar and nothing happens. Only a strong knockback or a stun breaks the charge; ordinary damage does not. Broken before the mark, nothing happens; broken after it, the erase starts at once with the charge so far. In an emergency, press twice quickly for a short emergency erase; an interruption between the two presses stops it.\nPress normally during a full erase to end it. After the opening, hold %1$s and press to suspend. While suspended, press normally for Swift Time Erase, or hold %1$s and press to end the erase for good.",
+    "rotp_kingcrimson.ability.kingcrimson_timeerase.desc":  "Hold to charge; a longer charge erases longer. Let go before the mark on the bar and nothing happens. Only a strong knockback or a stun breaks the charge; past the mark, the erase starts at once. Press twice quickly for a short emergency erase.\nDuring a full erase, press to end it. After the opening, hold %1$s and press to suspend. While suspended, press for Swift Time Erase, or hold %1$s and press to end it for good.",
     "rotp_kingcrimson.ability.kingcrimson_bloodthrow":  "Blood Throw",
     "rotp_kingcrimson.ability.kingcrimson_bloodthrow.desc":  "Hold %1$s and press Time Erase Step to throw blood. Outside your own active Time Erase, aim directly at a target to briefly blind it and move behind it. During your Time Erase, the blood hits when time resumes.",
     "rotp_kingcrimson.ability.kingcrimson_timeerase_step":  "Time Erase Step",
@@ -342,5 +342,7 @@
     "rotp_kingcrimson.configuration.timeSkipDuration.tooltip":  "Ticks one Time Skip moves the world ahead.",
     "rotp_kingcrimson.configuration.timeSkipDuration.hover":  "High values stutter the game.",
     "rotp_kingcrimson.configuration.timeSkipCooldown":  "Time Skip Cooldown",
-    "rotp_kingcrimson.configuration.timeSkipCooldown.tooltip":  "Time Skip cooldown in ticks."
+    "rotp_kingcrimson.configuration.timeSkipCooldown.tooltip":  "Time Skip cooldown in ticks.",
+    "rotp_kingcrimson.configuration.King Crimson Epitaph Config.advanced":  "Advanced",
+    "rotp_kingcrimson.configuration.King Crimson Epitaph Config.advanced.tooltip":  "Tuning and troubleshooting. Most servers leave these alone."
 }

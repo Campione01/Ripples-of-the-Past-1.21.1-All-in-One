@@ -49,6 +49,7 @@ import rotp.core.api.stand.StandSlots;
 import rotp.core.api.stand.StandStaminaModifiers;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModSpecialActions;
+import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.StandInstance;
@@ -391,7 +392,10 @@ public final class FriendlySupportPatrolGameTests {
 
         private void fullHealth() {
             for (LivingEntity patient : new LivingEntity[] {owner, ally, wolf}) {
-                patient.removeAllEffects();
+                // Star Platinum moves its wolf through its own time stop by the uncurable TIME_STOP effect;
+                // without it the wolf would freeze in its own stop, which nothing in play does.
+                patient.getActiveEffectsMap().keySet().stream().filter(effect -> !effect.is(ModStatusEffects.TIME_STOP))
+                        .toList().forEach(patient::removeEffect);
                 patient.setHealth(patient.getMaxHealth());
             }
         }

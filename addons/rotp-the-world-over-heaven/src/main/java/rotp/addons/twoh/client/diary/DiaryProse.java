@@ -11,10 +11,10 @@ import rotp.addons.twoh.client.diary.ProseLayout.Run;
 /**
  * The diary's eight pages as plain records (owner, 2026-12-03, diary v5): one record a paragraph, a label and its value
  * ("Souls: 12."), what the reader has done in dark ink, what he has not in faint ink; the manga's notes as they are.
- * Over Heaven: 1 the way, 2 the sinners, 3 the phrases and their advancements, 4 how each is had, 5 the souls needed and
- * the one fact the second page lacks, 6 the owner, 7 and 8 the ten notes. Whitesnake: 1 the path, 2 the bone's sinners,
- * 3 the three steps, 4 the words, then 5 to 8 as above. A record that has a voice line carries its note. Pure: the
- * {@link Reading} holds every fact already in words, and {@link Lang} turns a key into text.
+ * Over Heaven: 1 the way, 2 the sinners, 3 and 4 the phrases, each with how it is had while not done, 5 the souls
+ * needed and the one fact the second page lacks, 6 the owner, 7 and 8 the ten notes. Whitesnake: 1 the path, 2 the
+ * bone's sinners, 3 the three steps, 4 the words, then 5 to 8 as above. A record that has a voice line carries its note.
+ * Pure: the {@link Reading} holds every fact already in words, and {@link Lang} turns a key into text.
  */
 final class DiaryProse {
     static final String V4 = "gui.rotp_twoh.diary.v4.";
@@ -58,14 +58,20 @@ final class DiaryProse {
 
     private DiaryProse() {}
 
+    /** An advancement's hint: the server's own words win; the diary's older line stands in when it sends none. */
+    @Nullable
+    static String how(@Nullable String serverHint, @Nullable String diaryWords) {
+        return serverHint != null && !serverHint.isBlank() ? serverHint : diaryWords;
+    }
+
     /** Page {@code page} (1 to 8) of the reader's path, as paragraphs of runs. */
     static List<List<Run>> page(int page, Reading r, Lang l) {
         boolean ws = r.path() == DiaryPath.WHITESNAKE;
         return switch (page) {
             case 1 -> ws ? wsWay(r, l) : ohWay(r, l);
             case 2 -> kinds(r, l, ws);
-            case 3 -> ws ? wsSteps(r, l) : phrases(r, l);
-            case 4 -> ws ? wsWords(r, l) : hows(r);
+            case 3 -> ws ? wsSteps(r, l) : phrases(r, l, true);
+            case 4 -> ws ? wsWords(r, l) : phrases(r, l, false);
             case 5 -> lore(r, l);
             case 6 -> owner(r, l, ws);
             case 7 -> notes(r, l, 1);
@@ -159,7 +165,7 @@ final class DiaryProse {
     private static List<List<Run>> kinds(Reading r, Lang l, boolean ws) {
         List<List<Run>> out = new ArrayList<>();
         if (ws && !r.wayToHeaven()) {
-            out.add(para(ink(l.t(k("ws.no_way")), false, 0)));
+            // without Way to Heaven the page says nothing of it (P-15): no word about what a server has installed
             return out;
         }
         if (ws && !r.hasBone()) {
@@ -180,23 +186,22 @@ final class DiaryProse {
         return out;
     }
 
-    /** The phrases, each with its advancement's name: one record each after the lead, the done ones dark. */
-    private static List<List<Run>> phrases(Reading r, Lang l) {
+    /**
+     * The phrases over pages 3 and 4 (P-15), the first half on 3 after the lead: one line each, its number, its words
+     * and a mark once done; under a phrase not yet done, how it is had. No page of hints apart.
+     */
+    private static List<List<Run>> phrases(Reading r, Lang l, boolean first) {
         List<List<Run>> out = new ArrayList<>();
-        out.add(para(ink(l.t(k("phrases.lead"), r.phrases().size()), true, 0)));
-        for (Phrase ph : r.phrases()) {
-            String row = l.t(k("phrases.row"), ph.words(), ph.title());
-            out.add(para(ink(endsSentence(ph.title()) ? row : row + l.t(k("phrases.end")), ph.done(), 0)));
+        List<Phrase> all = r.phrases();
+        int split = (all.size() + 1) / 2;
+        if (first) {
+            out.add(para(ink(l.t(k("phrases.lead"), all.size()), true, 0)));
         }
-        return out;
-    }
-
-    /** How each advancement is had, in the phrases' order; one the diary has no words for is left out. */
-    private static List<List<Run>> hows(Reading r) {
-        List<List<Run>> out = new ArrayList<>();
-        for (Phrase ph : r.phrases()) {
-            if (ph.how() != null && !ph.how().isEmpty()) {
-                out.add(para(ink(ph.how(), ph.done(), 0)));
+        for (Phrase ph : first ? all.subList(0, split) : all.subList(split, all.size())) {
+            String line = l.t(k("phrases.line"), ph.number(), ph.words());
+            out.add(para(ink(ph.done() ? line + l.t(k("phrases.done")) : line, ph.done(), 0)));
+            if (!ph.done() && ph.how() != null && !ph.how().isEmpty()) {
+                out.add(para(ink(ph.how(), false, 0)));
             }
         }
         return out;
@@ -229,9 +234,6 @@ final class DiaryProse {
         out.add(para(ink(r.owner() != null ? l.t(k("owner"), r.owner()) : l.t(k("owner.none")), true, 0)));
         if (ws) {
             out.add(para(ink(l.t(k("rule.ws"), r.stands().get(0)), true, 0)));
-        }
-        else if (r.wayToHeaven()) {
-            out.add(para(ink(l.t(k("rule.oh")), true, 0)));
         }
         return out;
     }
@@ -266,7 +268,6 @@ final class DiaryProse {
         List<List<Run>> out = new ArrayList<>();
         List<String> s = r.stands();
         if (!r.wayToHeaven()) {
-            out.add(para(ink(l.t(k("ws.no_way")), false, 0)));
             return out;
         }
         out.add(para(ink(l.t(k("ws.way"), s.get(0), s.get(1), s.get(2)), true, 2)));

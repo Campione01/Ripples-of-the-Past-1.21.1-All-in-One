@@ -12,6 +12,7 @@ import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.client.canonfx.FxDraw;
 import rotp.addons.twoh.client.canonfx.real.RealFx;
@@ -88,6 +89,14 @@ public final class EnvClientEvents {
     @SubscribeEvent
     public static void clone(ClientPlayerNetworkEvent.Clone event) {
         if (event.getOldPlayer().level().dimension() != event.getNewPlayer().level().dimension()) {
+            EnvClient.reset();
+        }
+    }
+
+    /** The client's level is replaced: its tracked zones and blends belong to it. */
+    @SubscribeEvent
+    public static void levelUnload(LevelEvent.Unload event) {
+        if (event.getLevel() instanceof ClientLevel) {
             EnvClient.reset();
         }
     }

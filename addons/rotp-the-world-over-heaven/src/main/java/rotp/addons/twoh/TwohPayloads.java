@@ -232,8 +232,9 @@ public final class TwohPayloads {
                         } else if (payload.processId() == BlackHoleRuntime.processId(player)) {
                             BlackHoleRuntime.collapse(player);
                         } else {
-                            if (!TwohInviolability.end(player, payload.processId())) {
-                                TwohFistErasure.end(player, payload.processId());
+                            if (!TwohInviolability.end(player, payload.processId())
+                                    && !TwohFistErasure.end(player, payload.processId())) {
+                                TwohOverwriteRuntime.restoreOwn(player, payload.processId());
                             }
                         }
                     }

@@ -9,7 +9,7 @@
     "living"
   ],
   "beneficial": "by_sign",
-  "base_cost": 140,
+  "base_cost": 25,
   "magnitude": {
     "min": 0,
     "max": 3,

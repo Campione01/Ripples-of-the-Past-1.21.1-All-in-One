@@ -1,47 +1,77 @@
 package rotp.addons.khnum.client;
 
 import java.util.ArrayList;
-import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 import rotp.addons.khnum.KhnumAddon;
 import rotp.addons.khnum.disguise.DisguiseMode;
 import rotp.addons.khnum.disguise.DisguisePolicy;
 import rotp.addons.khnum.entity.KhnumControllerEntity;
 import rotp.addons.khnum.network.DisguiseSelectionPayload;
+import rotp.core.client.ui.utils.ScrollGrip;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.PlayerFaceRenderer;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.SpawnEggItem;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 public final class DisguiseSelectionScreen extends Screen {
     private static final int BUTTON_HEIGHT = 22;
     private static final int BUTTON_GAP = 4;
     private static final int MAX_COLUMNS = 4;
+    private static final int ICON_COLUMN = 22;
+    private static final int BAR_WIDTH = 4;
 
     private final DisguiseMode mode;
-    private final List<Choice> allChoices = new ArrayList<>();
-    private final List<Choice> filteredChoices = new ArrayList<>();
-    private final List<Button> choiceButtons = new ArrayList<>();
-    private final List<Integer> choiceIndexes = new ArrayList<>();
+    private final DisguisePicker picker = new DisguisePicker();
+    private final List<ChoiceButton> choiceButtons = new ArrayList<>();
+    private final Map<String, EntityType<?>> entityIcons = new HashMap<>();
+    private final Map<String, PlayerInfo> playerIcons = new HashMap<>();
     private EditBox searchBox;
     private int columns;
     private int rows;
-    private int scrollRow;
     private int gridLeft;
     private int gridTop;
     private int gridWidth;
     private int buttonWidth;
-    private long localExpiry;
+    private long localExpiry = -1L;
+    private final ScrollGrip grip = new ScrollGrip(new ScrollGrip.Target() {
+        @Override
+        public double amount() {
+            return picker.scrollRow();
+        }
+
+        @Override
+        public double max() {
+            return picker.maxScrollRow(columns, rows);
+        }
+
+        @Override
+        public double viewport() {
+            return rows;
+        }
+
+        @Override
+        public void scrollTo(double amount) {
+            picker.scrollTo((int) Math.round(amount), columns, rows);
+            updateButtons();
+        }
+    }, 8);
 
     private DisguiseSelectionScreen(DisguiseMode mode) {
         super(Component.translatable(
@@ -65,25 +95,36 @@ public final class DisguiseSelectionScreen extends Screen {
             onClose();
             return;
         }
-        localExpiry = minecraft.level.getGameTime()
-                + KhnumControllerEntity.SELECTION_WINDOW_TICKS;
-        loadChoices();
+        // the selection window runs from the opening, not from the last resize
+        if (localExpiry < 0L) {
+            localExpiry = minecraft.level.getGameTime()
+                    + KhnumControllerEntity.SELECTION_WINDOW_TICKS;
+        }
+        choiceButtons.clear();
+        picker.load(loadChoices());
 
         int searchWidth = Math.min(
                 260, Math.max(120, width - 40));
-        searchBox = addRenderableWidget(new EditBox(
+        searchBox = new EditBox(
                 font,
                 (width - searchWidth) / 2,
                 28,
                 searchWidth,
                 18,
                 Component.translatable(
-                        "rotp_khnum.disguise.search")));
+                        "rotp_khnum.disguise.search"));
         searchBox.setMaxLength(80);
+        searchBox.setValue(picker.searchText());
+        searchBox.setHint(Component.translatable("rotp_khnum.disguise.search")
+                .withStyle(ChatFormatting.DARK_GRAY));
+        searchBox.setTooltip(net.minecraft.client.gui.components.Tooltip.create(
+                Component.translatable("rotp_khnum.disguise.search.tip")));
         searchBox.setResponder(value -> {
-            scrollRow = 0;
-            refilter(value);
+            picker.search(value);
+            updateButtons();
         });
+        addRenderableWidget(searchBox);
+        setInitialFocus(searchBox);
 
         gridTop = 54;
         gridWidth = Math.min(
@@ -101,31 +142,21 @@ public final class DisguiseSelectionScreen extends Screen {
 
         int visibleSlots = columns * rows;
         for (int slot = 0; slot < visibleSlots; slot++) {
-            final int buttonSlot = slot;
             int column = slot % columns;
             int row = slot / columns;
-            Button button = addRenderableWidget(
-                    Button.builder(
-                                    Component.empty(),
-                                    ignored -> select(buttonSlot))
-                            .pos(
-                                    gridLeft
-                                            + column
-                                                    * (buttonWidth
-                                                            + BUTTON_GAP),
-                                    gridTop
-                                            + row
-                                                    * (BUTTON_HEIGHT
-                                                            + BUTTON_GAP))
-                            .size(buttonWidth, BUTTON_HEIGHT)
-                            .build());
-            choiceButtons.add(button);
-            choiceIndexes.add(-1);
+            choiceButtons.add(addRenderableWidget(new ChoiceButton(
+                    gridLeft + column * (buttonWidth + BUTTON_GAP),
+                    gridTop + row * (BUTTON_HEIGHT + BUTTON_GAP),
+                    slot)));
         }
-        refilter("");
+        picker.scrollTo(picker.scrollRow(), columns, rows);
+        updateButtons();
     }
 
-    private void loadChoices() {
+    private List<DisguisePicker.Choice> loadChoices() {
+        List<DisguisePicker.Choice> choices = new ArrayList<>();
+        entityIcons.clear();
+        playerIcons.clear();
         switch (mode) {
             case ENTITY -> {
                 for (EntityType<?> type :
@@ -133,86 +164,45 @@ public final class DisguiseSelectionScreen extends Screen {
                     if (DisguisePolicy.isAllowedEntity(
                             type, minecraft.level)) {
                         ResourceLocation id = EntityType.getKey(type);
-                        allChoices.add(new Choice(
+                        choices.add(new DisguisePicker.Choice(
                                 type.getDescription().getString(),
-                                id.toString()));
+                                id.toString(), id.toString()));
+                        entityIcons.put(id.toString(), type);
                     }
                 }
             }
             case PLAYER -> {
                 var connection = minecraft.getConnection();
                 if (connection != null) {
-                    connection.getOnlinePlayers().forEach(info ->
-                            allChoices.add(new Choice(
-                                    info.getProfile().getName(),
-                                    info.getProfile().getId()
-                                            .toString())));
+                    connection.getOnlinePlayers().forEach(info -> {
+                        String value = info.getProfile().getId().toString();
+                        choices.add(new DisguisePicker.Choice(
+                                info.getProfile().getName(), value, null));
+                        playerIcons.put(value, info);
+                    });
                 }
             }
             case NONE -> {
             }
         }
-        allChoices.sort(Comparator
-                .comparing(
-                        (Choice choice) ->
-                                choice.label()
-                                        .toLowerCase(Locale.ROOT))
-                .thenComparing(Choice::value));
-    }
-
-    private void refilter(String query) {
-        String normalized = query == null
-                ? ""
-                : query.strip().toLowerCase(Locale.ROOT);
-        filteredChoices.clear();
-        for (Choice choice : allChoices) {
-            if (normalized.isEmpty()
-                    || choice.label()
-                            .toLowerCase(Locale.ROOT)
-                            .contains(normalized)
-                    || choice.value().contains(normalized)) {
-                filteredChoices.add(choice);
-            }
-        }
-        scrollRow = Mth.clamp(scrollRow, 0, maxScrollRow());
-        updateButtons();
+        return choices;
     }
 
     private void updateButtons() {
-        int firstChoice = scrollRow * columns;
-        for (int slot = 0;
-                slot < choiceButtons.size();
-                slot++) {
-            Button button = choiceButtons.get(slot);
-            int choiceIndex = firstChoice + slot;
-            if (choiceIndex >= filteredChoices.size()) {
-                choiceIndexes.set(slot, -1);
-                button.visible = false;
-                button.active = false;
-                button.setMessage(Component.empty());
-                continue;
-            }
-            Choice choice = filteredChoices.get(choiceIndex);
-            choiceIndexes.set(slot, choiceIndex);
-            button.visible = true;
-            button.active = true;
-            button.setMessage(Component.literal(
-                    font.plainSubstrByWidth(
-                            choice.label(),
-                            Math.max(8, buttonWidth - 10))));
+        List<DisguisePicker.Choice> shown = picker.shown();
+        int firstChoice = picker.scrollRow() * columns;
+        for (ChoiceButton button : choiceButtons) {
+            int choiceIndex = firstChoice + button.slot;
+            button.choice = choiceIndex < shown.size() ? shown.get(choiceIndex) : null;
+            button.visible = button.choice != null;
+            button.active = button.choice != null;
+            button.setMessage(button.choice != null
+                    ? Component.literal(button.choice.name())
+                    : Component.empty());
         }
     }
 
-    private void select(int slot) {
-        if (slot < 0 || slot >= choiceIndexes.size()) {
-            return;
-        }
-        int choiceIndex = choiceIndexes.get(slot);
-        if (choiceIndex < 0
-                || choiceIndex >= filteredChoices.size()) {
-            return;
-        }
-        Choice choice = filteredChoices.get(choiceIndex);
+    private void select(DisguisePicker.Choice choice) {
         PacketDistributor.sendToServer(
                 new DisguiseSelectionPayload(
                         mode.id(), choice.value()));
@@ -242,19 +232,39 @@ public final class DisguiseSelectionScreen extends Screen {
             double scrollX,
             double scrollY) {
         if (scrollY != 0.0D) {
-            int direction = scrollY > 0.0D ? -1 : 1;
-            int next = Mth.clamp(
-                    scrollRow + direction,
-                    0,
-                    maxScrollRow());
-            if (next != scrollRow) {
-                scrollRow = next;
+            int before = picker.scrollRow();
+            picker.scrollTo(before + (scrollY > 0.0D ? -1 : 1), columns, rows);
+            if (picker.scrollRow() != before) {
                 updateButtons();
                 return true;
             }
         }
         return super.mouseScrolled(
                 mouseX, mouseY, scrollX, scrollY);
+    }
+
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        return grip.mouseClicked(mouseX, mouseY, button) || super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        return grip.mouseDragged(mouseY, button) || super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        boolean released = grip.mouseReleased(button);
+        return super.mouseReleased(mouseX, mouseY, button) || released;
+    }
+
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (grip.pageKey(keyCode, searchBox == null || !searchBox.isFocused())) {
+            return true;
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
     @Override
@@ -268,8 +278,12 @@ public final class DisguiseSelectionScreen extends Screen {
         // after super.render, whose background pass would otherwise blur the title
         graphics.drawCenteredString(
                 font, title, width / 2, 10, 0xFFFFFF);
-        renderScrollbar(graphics);
-        if (filteredChoices.isEmpty()) {
+        int trackHeight = rows * (BUTTON_HEIGHT + BUTTON_GAP) - BUTTON_GAP;
+        int trackX = Math.min(width - BAR_WIDTH - 1, gridLeft + gridWidth + 4);
+        grip.bar(trackX, gridTop, BAR_WIDTH, trackHeight)
+                .area(gridLeft, gridTop, trackX + BAR_WIDTH, gridTop + trackHeight)
+                .renderThin(graphics, 0x80606060, grip.held() ? 0xFFFFFFFF : 0xFFC0C0C0);
+        if (picker.shown().isEmpty()) {
             graphics.drawCenteredString(
                     font,
                     Component.translatable(
@@ -278,66 +292,18 @@ public final class DisguiseSelectionScreen extends Screen {
                     gridTop + 8,
                     0xA0A0A0);
         }
-        for (int slot = 0;
-                slot < choiceButtons.size();
-                slot++) {
-            int choiceIndex = choiceIndexes.get(slot);
-            if (choiceIndex >= 0
-                    && choiceIndex < filteredChoices.size()
-                    && choiceButtons.get(slot).isHovered()) {
-                Choice choice = filteredChoices.get(choiceIndex);
-                graphics.renderTooltip(
-                        font,
-                        Component.literal(
-                                        choice.label()
-                                                + " ["
-                                                + choice.value()
-                                                + "]")
-                                .withStyle(ChatFormatting.GRAY),
-                        mouseX,
-                        mouseY);
+        for (ChoiceButton button : choiceButtons) {
+            if (button.choice != null && button.isHovered()) {
+                List<String> lines = DisguisePicker.tooltip(button.choice);
+                List<Component> tooltip = new ArrayList<>(lines.size());
+                for (int i = 0; i < lines.size(); i++) {
+                    tooltip.add(i == 0 ? Component.literal(lines.get(i))
+                            : Component.literal(lines.get(i)).withStyle(ChatFormatting.GRAY));
+                }
+                graphics.renderComponentTooltip(font, tooltip, mouseX, mouseY);
                 break;
             }
         }
-    }
-
-    private void renderScrollbar(GuiGraphics graphics) {
-        int totalRows = (filteredChoices.size()
-                + columns - 1) / columns;
-        if (totalRows <= rows) {
-            return;
-        }
-        int trackHeight = rows
-                * (BUTTON_HEIGHT + BUTTON_GAP)
-                - BUTTON_GAP;
-        int trackX = Math.min(
-                width - 5, gridLeft + gridWidth + 4);
-        int thumbHeight = Math.max(
-                8, trackHeight * rows / totalRows);
-        int thumbY = gridTop
-                + (trackHeight - thumbHeight)
-                        * scrollRow / maxScrollRow();
-        graphics.fill(
-                trackX,
-                gridTop,
-                trackX + 2,
-                gridTop + trackHeight,
-                0x80606060);
-        graphics.fill(
-                trackX,
-                thumbY,
-                trackX + 2,
-                thumbY + thumbHeight,
-                0xFFE0E0E0);
-    }
-
-    private int maxScrollRow() {
-        if (columns <= 0 || rows <= 0) {
-            return 0;
-        }
-        int totalRows = (filteredChoices.size()
-                + columns - 1) / columns;
-        return Math.max(0, totalRows - rows);
     }
 
     @Override
@@ -345,5 +311,51 @@ public final class DisguiseSelectionScreen extends Screen {
         return false;
     }
 
-    private record Choice(String label, String value) {}
+    /** A choice's button: its icon in a column of its own, the name after it. */
+    private final class ChoiceButton extends Button {
+        private final int slot;
+        private DisguisePicker.Choice choice;
+
+        private ChoiceButton(int x, int y, int slot) {
+            super(x, y, buttonWidth, BUTTON_HEIGHT, Component.empty(), ignored -> {}, DEFAULT_NARRATION);
+            this.slot = slot;
+        }
+
+        @Override
+        public void onPress() {
+            if (choice != null) {
+                select(choice);
+            }
+        }
+
+        @Override
+        protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+            super.renderWidget(graphics, mouseX, mouseY, partialTick);
+            if (choice == null) {
+                return;
+            }
+            int x = getX() + 3;
+            int y = getY() + (getHeight() - 16) / 2;
+            PlayerInfo info = playerIcons.get(choice.value());
+            EntityType<?> type = entityIcons.get(choice.value());
+            SpawnEggItem egg = type != null ? SpawnEggItem.byId(type) : null;
+            if (info != null) {
+                PlayerFaceRenderer.draw(graphics, info.getSkin().texture(), x, y, 16);
+            }
+            else if (egg != null) {
+                graphics.renderItem(new ItemStack(egg), x, y);
+            }
+            else {
+                String initial = choice.name().isEmpty() ? "?"
+                        : choice.name().substring(0, 1).toUpperCase(Locale.ROOT);
+                graphics.drawCenteredString(font, initial, x + 8, y + 4, 0xFFFFFF);
+            }
+        }
+
+        @Override
+        public void renderString(GuiGraphics graphics, Font font, int color) {
+            renderScrollingString(graphics, font, getMessage(), getX() + ICON_COLUMN, getY(),
+                    getX() + getWidth() - 3, getY() + getHeight(), color);
+        }
+    }
 }
