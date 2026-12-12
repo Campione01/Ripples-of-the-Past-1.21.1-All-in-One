@@ -5,6 +5,7 @@ import java.util.List;
 import javax.annotation.Nullable;
 
 import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.init.ModItemDataComponents;
@@ -139,16 +140,27 @@ public class StandDiscItem extends Item {
 		ItemStack discItem = player.getItemInHand(hand);
 		if (!level.isClientSide()) {
 			StandWrittenOnDisc discStand = discItem.get(ModItemDataComponents.DISC_STAND.get());
-			if (discStand == null || !discStand.isValid()) return InteractionResultHolder.fail(discItem);
+			if (discStand == null || !discStand.isValid()) {
+				return refuse(player, discItem, Component.translatable("jojo.disc.empty"));
+			}
+			StandInstance replacement = discStand.copyStandInstance();
 			// 1.16: a banned Stand's disc can't be used
-			if (StandUtil.isStandBanned(discStand.getInstance().getStandType(), false)) {
-				return InteractionResultHolder.fail(discItem);
+			if (StandUtil.isStandBanned(replacement.getStandType(), false)) {
+				return refuse(player, discItem,
+						Component.translatable("jojo.disc.banned", replacement.getStandName(false)));
 			}
 
 			PowerClass.STAND.attachPower(player);
 			StandPower stand = PowerClass.STAND.get(player);
 			if (stand != null) {
-				StandInstance replacement = discStand.copyStandInstance();
+				// Ask before the mutation veto, which would send the same holder notice itself.
+				if (player instanceof ServerPlayer serverPlayer
+						&& stand.temporaryLoanId() == null && replacement.standExists()) {
+					var held = StandUniquenessApi.refusal(serverPlayer, replacement.getStandId());
+					if (held.isPresent()) {
+						return refuse(player, discItem, held.get());
+					}
+				}
 				StandPowerTransitions.TransitionContext context =
 						new StandPowerTransitions.TransitionContext(
 								ModItems.STAND_DISC.getId(),
@@ -162,7 +174,15 @@ public class StandDiscItem extends Item {
 						.orElseGet(() -> StandPowerTransitions.insert(
 								stand, replacement, context));
 				if (!transition.applied()) {
-					return InteractionResultHolder.fail(discItem);
+					String reason = switch (transition.status()) {
+						case INVALID_REPLACEMENT -> replacement.standExists()
+								? "jojo.disc.duplicate" : "jojo.disc.unavailable";
+						case VETOED -> stand.temporaryLoanId() != null ? "jojo.disc.loan"
+								: stand.hasPower() ? "jojo.disc.protected" : "jojo.disc.unavailable";
+						case STAND_ALREADY_PRESENT, NO_STAND, SOURCE_MISMATCH -> "jojo.disc.changed";
+						default -> "jojo.disc.cannot_use";
+					};
+					return refuse(player, discItem, Component.translatable(reason));
 				}
 				// Creative keeps the disc and makes none: the old Stand is uncounted, as 1.16 clear()
 				if (!player.getAbilities().instabuild) {
@@ -180,13 +200,17 @@ public class StandDiscItem extends Item {
 				}
 			}
 			else {
-				return InteractionResultHolder.fail(discItem);
+				return refuse(player, discItem, Component.translatable("jojo.disc.cannot_use"));
 			}
 			return InteractionResultHolder.success(discItem);
 		}
 		return InteractionResultHolder.consume(discItem);
 	}
 
+	private static InteractionResultHolder<ItemStack> refuse(Player player, ItemStack disc, Component reason) {
+		player.displayClientMessage(reason, true);
+		return InteractionResultHolder.fail(disc);
+	}
 
 	@Nullable
 	public static StandInstance getStandInstance(ItemStack discItem) {
