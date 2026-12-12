@@ -170,6 +170,12 @@ public final class StandDamageContext {
 		return entity == null || isOwnUser(owner, entity) || owner.equals(Remembered.owner(MADE.get(entity)));
 	}
 
+	/** True for a Stand source, or for an application made within that Stand's execution scope. */
+	public static boolean attributesEffectToStand(@Nullable Entity source) {
+		Owner owner = running();
+		return madeBy(source) != null || owner != null && isOwn(source, owner);
+	}
+
 	@Nullable
 	private static Owner ownerOf(@Nullable StandPower power) {
 		if (power == null || !power.hasPower() || power.getUser() == null || power.getUser().level().isClientSide()) {

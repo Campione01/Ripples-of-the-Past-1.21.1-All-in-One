@@ -5,6 +5,7 @@ import javax.annotation.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
@@ -31,6 +32,13 @@ public abstract class MobEffectLivingEntityMixin extends Entity {
 
 	public MobEffectLivingEntityMixin(EntityType<?> entityType, Level level) {
 		super(entityType, level);
+	}
+
+	@ModifyVariable(method = "addEffect(Lnet/minecraft/world/effect/MobEffectInstance;Lnet/minecraft/world/entity/Entity;)Z",
+			at = @At("HEAD"), argsOnly = true, ordinal = 0)
+	private MobEffectInstance jojo_ripples$resistStandEffect(MobEffectInstance incoming, MobEffectInstance original,
+			@Nullable Entity source) {
+		return StandStatusOrigins.resistApplication((LivingEntity) (Object) this, incoming, source);
 	}
 
 	@Inject(method = "addEffect(Lnet/minecraft/world/effect/MobEffectInstance;Lnet/minecraft/world/entity/Entity;)Z",
