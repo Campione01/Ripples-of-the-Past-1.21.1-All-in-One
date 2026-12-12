@@ -5,6 +5,8 @@ import javax.annotation.Nullable;
 import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.creature.LifeformReflection;
 import rotp.core.api.damage.DefencePiercing;
+import rotp.core.api.entity.LivingRevivalBlockers;
+import rotp.core.api.entity.LivingRevivalKind;
 import rotp.core.api.fate.FateLedger;
 import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.JojoModConfig;
@@ -128,6 +130,7 @@ import net.neoforged.neoforge.event.entity.item.ItemTossEvent;
 import net.neoforged.neoforge.event.entity.living.FinalizeSpawnEvent;
 import net.neoforged.neoforge.event.entity.living.LivingConversionEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.entity.living.LivingUseTotemEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingFallEvent;
 import net.neoforged.neoforge.event.entity.living.LivingHealEvent;
@@ -203,6 +206,13 @@ public class EventHandler {
 	}
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
+	public static void onLivingUseTotem(LivingUseTotemEvent event) {
+		if (LivingRevivalBlockers.isBlocked(event.getEntity(), LivingRevivalKind.LETHAL_DAMAGE_RESCUE)) {
+			event.setCanceled(true);
+		}
+	}
+
+	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public static void onLivingDeath(LivingDeathEvent event) {
 		LivingEntity dead = event.getEntity();
 		if (dead.level().isClientSide()) {
@@ -214,7 +224,8 @@ public class EventHandler {
 		boolean angeloRockPending = UserStandEffects.getEffectsTargetedBy(dead,
 				ModStandAbilities.EFFECT_CD_PUNCH_ANGELO_ROCK.get())
 				.anyMatch(CrazyDAngeloRockPunchEffect::preventTargetDeath);
-		if (angeloRockPending || AngeloRockEntity.preventTargetDeath(dead)) {
+		if ((angeloRockPending || AngeloRockEntity.preventTargetDeath(dead))
+				&& !LivingRevivalBlockers.isBlocked(dead, LivingRevivalKind.LETHAL_DAMAGE_RESCUE)) {
 			event.setCanceled(true);
 			dead.setHealth(0.0001F);
 			JojoModUtil.onLivingResurrect(dead);
@@ -261,7 +272,8 @@ public class EventHandler {
 	}
 
 	private static boolean handleCheatDeath(LivingDeathEvent event, LivingEntity dead) {
-		if (FateLedger.isFate(event.getSource()) || !dead.hasEffect(ModStatusEffects.CHEAT_DEATH)) {
+		if (FateLedger.isFate(event.getSource()) || !dead.hasEffect(ModStatusEffects.CHEAT_DEATH)
+				|| LivingRevivalBlockers.isBlocked(dead, LivingRevivalKind.HAMON_CHEAT_DEATH)) {
 			return false;
 		}
 		event.setCanceled(true);
