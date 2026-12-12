@@ -5,6 +5,8 @@ import javax.annotation.Nullable;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import rotp.core.client.input.controlscheme.VariationKey.HeldModifiers;
+import rotp.core.client.input.controlscheme.VariationKey.InputModifier;
 import rotp.core.powersystem.ability.controls.InputBindTemplate;
 import rotp.core.powersystem.ability.controls.InputKey;
 import rotp.core.powersystem.ability.controls.InputUseVanillaMapping;
@@ -45,7 +47,7 @@ public class ClientInputBind {
 		if (commonInput == null) return null;
 		return switch (commonInput) {
 			case InputKey hardcodedKey -> {
-				ClientInputBind bind = new ClientInputBind(toClientKey(hardcodedKey), toClientModifier(hardcodedKey.modifier));
+				ClientInputBind bind = new ClientInputBind(toClientKey(hardcodedKey));
 				bind.declaredModifier = hardcodedKey.modifier;
 				yield bind;
 			}
@@ -64,18 +66,27 @@ public class ClientInputBind {
     	};
     }
     
-    /**
-     * A declared SHIFT is the variation key. A declared CONTROL is Ctrl, except while the variation key is Ctrl:
-     * it falls to Shift, so that the two never share a key.
-     */
-    public static KeyModifier toClientModifier(InputKey.Modifier commonModifier) {
-    	if (commonModifier == null) return KeyModifier.NONE;
-    	KeyModifier variation = VariationKey.modifier();
-    	return switch (commonModifier) {
-    		case SHIFT -> variation;
-    		case CONTROL -> variation == KeyModifier.CONTROL ? KeyModifier.SHIFT : KeyModifier.CONTROL;
-    	};
-    }
+	/** Compatibility projection for callers that still accept only NeoForge's modifier enum. */
+	public static KeyModifier toClientModifier(InputKey.Modifier commonModifier) {
+		if (commonModifier == null) return KeyModifier.NONE;
+		return switch (commonModifier) {
+			case SHIFT -> VariationKey.modifier();
+			case CONTROL -> VariationKey.declaredControlModifier();
+		};
+	}
+
+	@ApiStatus.Internal
+	public InputModifier getInputModifier() {
+		return declaredModifier != null ? toInputModifier(declaredModifier) : InputModifier.of(getKeyModifier());
+	}
+
+	static InputModifier toInputModifier(@Nullable InputKey.Modifier modifier) {
+		if (modifier == null) return InputModifier.NONE;
+		return switch (modifier) {
+			case SHIFT -> InputModifier.VARIATION;
+			case CONTROL -> InputModifier.of(VariationKey.declaredControlModifier());
+		};
+	}
     
 	
 	@Nullable
@@ -126,6 +137,13 @@ public class ClientInputBind {
 			return keyModifier == KeyModifier.NONE || keyModifier == curModifier;
 		}
 		return false;
+	}
+
+	@ApiStatus.Internal
+	public boolean keyMatches(ClientKey key, HeldModifiers held) {
+		InputModifier modifier = getInputModifier();
+		return key.equals(getKey()) && (modifier == InputModifier.NONE
+				|| (modifier == InputModifier.VARIATION ? held.variationHeld() : modifier.physical() == held.physical()));
 	}
 
 	public boolean usesVanillaMapping(KeyMapping keyMapping) {

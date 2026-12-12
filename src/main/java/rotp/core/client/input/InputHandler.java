@@ -39,6 +39,8 @@ import rotp.core.client.input.controlscheme.ClientInputBind;
 import rotp.core.client.input.controlscheme.HotbarSelectionRules;
 import rotp.core.client.input.controlscheme.ScreenHeldAbilities;
 import rotp.core.client.input.controlscheme.VariationKey;
+import rotp.core.client.input.controlscheme.VariationKey.HeldModifiers;
+import rotp.core.client.input.controlscheme.VariationKey.InputModifier;
 import rotp.core.client.input.controlscheme.ClientKey;
 import rotp.core.client.ui.AbilitySelectionWheel;
 import rotp.core.client.ui.hud_power.PowerHud;
@@ -171,10 +173,10 @@ public class InputHandler {
 		screenHeldAbilities = held;
 	}
 
-	private boolean keyReachesAbilities(ClientKey key, KeyModifier keyModifier) {
+	private boolean keyReachesAbilities(ClientKey key, HeldModifiers heldModifiers) {
 		ClientInputBind wheelUseKey = mc.screen instanceof AbilitySelectionWheel wheel ? wheel.abilities.useAbilityKey : null;
 		return HotbarSelectionRules.keyReachesAbilities(mc.screen instanceof AbilitySelectionWheel,
-				wheelUseKey != null && wheelUseKey.keyMatches(key, keyModifier));
+				wheelUseKey != null && wheelUseKey.keyMatches(key, heldModifiers));
 	}
 
 
@@ -238,7 +240,8 @@ public class InputHandler {
 		if (slot == null || slot.selectableAbility() == null) {
 			return false;
 		}
-		List<AbilityControlsEntry> clickBound = slot.getBinds().getAll(getCurModifier(), InputMethod.CLICK);
+		var binds = slot.getBinds();
+		List<AbilityControlsEntry> clickBound = binds.getAll(binds.resolveModifier(getHeldModifiers()), InputMethod.CLICK);
 		if (clickBound.isEmpty()) {
 			return false;
 		}
@@ -574,20 +577,20 @@ public class InputHandler {
 		}
 	}
 
-	private ClientControlScheme getActiveControlSchemeForInput(ClientKey key, KeyModifier keyModifier) {
+	private ClientControlScheme getActiveControlSchemeForInput(ClientKey key, HeldModifiers heldModifiers) {
 		if (ZeroingSpectatorAccess.isRestricted(mc.player)) {
 			ClientControlScheme controls = getActiveControlScheme();
 			if (controls == null || inputsDisabled) return null;
 			Hotbar hotbar = controls.getCurGroup().hotbars.getFirst();
-			if (hotbar.useAbilityKey.keyMatches(key, keyModifier)) {
+			if (hotbar.useAbilityKey.keyMatches(key, heldModifiers)) {
 				// The variation gesture must not fall back from an excluded move to zeroing.
-				return keyModifier != VariationKey.modifier() || keyModifier == hotbar.useAbilityKey.getKeyModifier()
+				return heldModifiers.primary() != InputModifier.VARIATION || hotbar.useAbilityKey.getKeyModifier() != KeyModifier.NONE
 						? controls : null;
 			}
-			return hotbar.switchAbilityKey != null && hotbar.switchAbilityKey.keyMatches(key, keyModifier)
+			return hotbar.switchAbilityKey != null && hotbar.switchAbilityKey.keyMatches(key, heldModifiers)
 					|| isSelectingAbility(hotbar) && hotbarNumberKey(key) >= 0 ? controls : null;
 		}
-		ClientControlScheme controlScheme = findControlSchemeForInput(key, keyModifier);
+		ClientControlScheme controlScheme = findControlSchemeForInput(key, heldModifiers);
 		return controlScheme != null && StandAwayMouseButtons.staysVanilla(isMouseButton(key),
 				controlScheme.powerClassCosmetic == PowerClass.STAND, isOwnStandOutForMouseButtons()) ? null : controlScheme;
 	}
@@ -609,8 +612,9 @@ public class InputHandler {
 				ClientGlobals.isPlayerStandFullBodyUnsummoning());
 	}
 
-	private ClientControlScheme findControlSchemeForInput(ClientKey key, KeyModifier keyModifier) {
+	private ClientControlScheme findControlSchemeForInput(ClientKey key, HeldModifiers heldModifiers) {
 		ClientControlScheme activeControlScheme = getActiveControlScheme();
+		KeyModifier keyModifier = heldModifiers.physical();
 		boolean vanillaUseTrigger =
 				key.equals(ClientKey.fromVanillaKeybind(mc.options.keyUse));
 		if (shouldPreserveStandDiscUse(vanillaUseTrigger)) {
@@ -640,7 +644,7 @@ public class InputHandler {
 		if (activeControlScheme != null) {
 			return activeControlScheme;
 		}
-		if (curPowerClassToggle != null || !shouldAllowUnsummonedStandHotbarInput(key, keyModifier)) {
+		if (curPowerClassToggle != null || !shouldAllowUnsummonedStandHotbarInput(key, heldModifiers)) {
 			return null;
 		}
 		StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
@@ -651,11 +655,12 @@ public class InputHandler {
 	}
 
 	boolean shouldPreserveSemanticVanillaUsePress() {
+		KeyModifier physical = getHeldModifiers().physical();
 		return shouldPreserveStandDiscUse(true)
 				|| shouldPreserveStoneMaskKnifeUse(true)
 				|| shouldPreserveUnsummonedStandVanillaUsePress(
-				getActiveControlScheme(), true, getCurModifier())
-				|| shouldPreserveStandOutItemUse(getActiveControlScheme(), true, getCurModifier());
+				getActiveControlScheme(), true, physical)
+				|| shouldPreserveStandOutItemUse(getActiveControlScheme(), true, physical);
 	}
 
 	// G6-D4: an item tagged jojo_ripples:usable_with_stand_out keeps a bare right click while the Stand's controls are up
@@ -685,6 +690,10 @@ public class InputHandler {
 	}
 
 	boolean usesModifiedGrabBinding(ClientKey key, KeyModifier modifier) {
+		// A legacy caller can still pass the projected modifier. Grab is a physical key mapping.
+		if (VariationKey.isBorrowing() && (modifier == KeyModifier.ALT || modifier == KeyModifier.NONE)) {
+			modifier = getHeldModifiers().physical();
+		}
 		return vanillaKeybinds != null && modifier != KeyModifier.NONE
 				&& modifier == vanillaKeybinds.grabChargedHeavy.getKeyModifier()
 				&& new ClientInputBind(vanillaKeybinds.grabChargedHeavy).keyMatches(key, modifier);
@@ -724,12 +733,12 @@ public class InputHandler {
 		for (Hotbar hotbar : controls.hotbars) {
 			HotbarSlot selected = hotbar.getSelected();
 			if (hotbar.useAbilityKey != null && selected != null
-					&& !selected.binds.movesByModifier.isEmpty()
+					&& selected.binds.hasMoves()
 					&& hotbar.useAbilityKey.usesVanillaMapping(keyMapping)) {
 				return true;
 			}
 			if (hotbar.switchAbilityKey != null && hotbar.switchAbilityKey.usesVanillaMapping(keyMapping)
-					&& hotbar.slots.stream().anyMatch(slot -> !slot.binds.movesByModifier.isEmpty())) {
+					&& hotbar.slots.stream().anyMatch(slot -> slot.binds.hasMoves())) {
 				return true;
 			}
 		}
@@ -845,13 +854,13 @@ public class InputHandler {
 				&& _heldKeys.containsKey(ClientKey.fromVanillaKeybind(vanillaKeybinds.hamonBreath));
 	}
 
-	private boolean shouldAllowUnsummonedStandHotbarInput(ClientKey key, KeyModifier keyModifier) {
+	private boolean shouldAllowUnsummonedStandHotbarInput(ClientKey key, HeldModifiers heldModifiers) {
 		if (vanillaKeybinds == null) {
 			return false;
 		}
 		if (
-				new ClientInputBind(vanillaKeybinds.useAbility).keyMatches(key, keyModifier)
-				|| new ClientInputBind(vanillaKeybinds.switchSpecial).keyMatches(key, keyModifier)
+				new ClientInputBind(vanillaKeybinds.useAbility).keyMatches(key, heldModifiers)
+				|| new ClientInputBind(vanillaKeybinds.switchSpecial).keyMatches(key, heldModifiers)
 				|| !hotbarsSelection.isEmpty() && hotbarNumberKey(key) >= 0) {
 			return true;
 		}
@@ -864,10 +873,10 @@ public class InputHandler {
 			return false;
 		}
 		for (Hotbar hotbar : controlScheme.getCurGroup().hotbars) {
-			if (hotbar.useAbilityKey != null && hotbar.useAbilityKey.keyMatches(key, keyModifier)) {
+			if (hotbar.useAbilityKey != null && hotbar.useAbilityKey.keyMatches(key, heldModifiers)) {
 				return true;
 			}
-			if (hotbar.switchAbilityKey != null && hotbar.switchAbilityKey.keyMatches(key, keyModifier)) {
+			if (hotbar.switchAbilityKey != null && hotbar.switchAbilityKey.keyMatches(key, heldModifiers)) {
 				return true;
 			}
 		}
@@ -913,14 +922,15 @@ public class InputHandler {
 
 		switch (inputType) {
 			case InputConstants.PRESS -> {
-				KeyModifier keyModifier = getCurModifier();
+				HeldModifiers heldModifiers = getHeldModifiers();
+				KeyModifier keyModifier = heldModifiers.physical();
 				// an add-on's row on the bar's keys takes its own presses first (SkillBarExtraRows)
 				ExtraRowControls.Press extraRowPress = ExtraRowControls.onPress(this, key, keyModifier);
 				if (extraRowPress != ExtraRowControls.Press.PASS) {
 					keysPressedWithAbility.add(key);
 					return extraRowPress == ExtraRowControls.Press.CANCEL;
 				}
-				ClientControlScheme controlScheme = getActiveControlSchemeForInput(key, keyModifier);
+				ClientControlScheme controlScheme = getActiveControlSchemeForInput(key, heldModifiers);
 				if (controlScheme == null) {
 					keysPressedWithAbility.remove(key);
 					return false;
@@ -939,7 +949,7 @@ public class InputHandler {
 				
 				cancelVanilla |= hotbarPickSlot(key);
 				
-				CurInput input = getInputAbilitiesOnClick(controlScheme, key, keyModifier);
+				CurInput input = getInputAbilitiesOnClick(controlScheme, key, heldModifiers);
 				if (input.bound) {
 					keysPressedWithAbility.add(key);
 				}
@@ -1252,13 +1262,13 @@ public class InputHandler {
 	}
 	
 	
-	// Key modifiers (Ctrl/Shift/Alt)
+	// Physical key modifiers and the configurable Variation key.
 	
 	private List<Key> modifiersQueue = new ArrayList<>();
 	private boolean variationKeySent;
 
 	private void addKeyModifier(Key key) {
-		if (VariationKey.heldAs(key) != KeyModifier.NONE && !modifiersQueue.contains(key)) {
+		if ((VariationKey.matches(key) || KeyModifier.isKeyCodeModifier(key)) && !modifiersQueue.contains(key)) {
 			modifiersQueue.add(key);
 		}
 		syncVariationKey(false);
@@ -1280,14 +1290,38 @@ public class InputHandler {
 		return KeyModifier.NONE;
 	}
 
+	@ApiStatus.Internal
+	public HeldModifiers getHeldModifiers() {
+		return getHeldModifiers(modifiersQueue);
+	}
+
+	static HeldModifiers getHeldModifiers(List<Key> modifiersQueue) {
+		KeyModifier physical = KeyModifier.NONE;
+		boolean variationHeld = false;
+		boolean variationLast = false;
+		for (int i = modifiersQueue.size() - 1; i >= 0; i--) {
+			Key key = modifiersQueue.get(i);
+			if (!variationHeld && VariationKey.matches(key)) {
+				variationHeld = true;
+				variationLast = physical == KeyModifier.NONE;
+			}
+			if (physical == KeyModifier.NONE) {
+				physical = KeyModifier.getKeyModifier(key);
+			}
+			if (variationHeld && physical != KeyModifier.NONE) {
+				break;
+			}
+		}
+		return new HeldModifiers(physical, variationHeld, variationLast);
+	}
+
 	public boolean isVariationKeyHeld() {
 		return isVariationKeyHeld(modifiersQueue);
 	}
 
 	static boolean isVariationKeyHeld(List<Key> modifiersQueue) {
-		KeyModifier variation = VariationKey.modifier();
 		for (Key key : modifiersQueue) {
-			if (VariationKey.heldAs(key) == variation) {
+			if (VariationKey.matches(key)) {
 				return true;
 			}
 		}
@@ -1313,21 +1347,23 @@ public class InputHandler {
 	
 	// The function that figures out what ability has the player inputed.
 	
-	private CurInput getInputAbilitiesOnClick(ClientControlScheme controlScheme, ClientKey key, KeyModifier keyModifier) {
+	private CurInput getInputAbilitiesOnClick(ClientControlScheme controlScheme, ClientKey key, HeldModifiers heldModifiers) {
 		CurInput input = CurInput.instance;
 		input.reset();
 		
 		if (controlScheme != null) {
-			PressBindings bindings = controlScheme.getPressBindings(key, keyModifier);
-			List<AbilityControlsEntry> heldBound = getDirectHamonBreathHoldInput(key, keyModifier);
+			PressBindings bindings = controlScheme.getPressBindings(key, heldModifiers);
+			var binds = bindings.binds();
+			InputModifier modifier = binds == null ? InputModifier.NONE : binds.resolveModifier(heldModifiers);
+			List<AbilityControlsEntry> heldBound = getDirectHamonBreathHoldInput(key, heldModifiers.physical());
 			if (heldBound.isEmpty()) {
-				heldBound = bindings.forMethod(keyModifier, InputMethod.HOLD);
+				heldBound = bindings.forMethod(modifier, InputMethod.HOLD);
 			}
-			List<AbilityControlsEntry> clickBound = bindings.forMethod(keyModifier, InputMethod.CLICK);
-			boolean reachesAbilities = keyReachesAbilities(key, keyModifier);
+			List<AbilityControlsEntry> clickBound = bindings.forMethod(modifier, InputMethod.CLICK);
+			boolean reachesAbilities = keyReachesAbilities(key, heldModifiers);
 			boolean inContainer = PowerHud.isInContainerScreen();
-			if (!bindings.selectsSlot() && reachesAbilities && !ZeroingSpectatorAccess.isRestricted(mc.player)) {
-				var temporal = TemporalSuspensionClientState.resolveSlot(bindings.binds(), keyModifier, isVariationKeyHeld());
+			if (binds != null && !bindings.selectsSlot() && reachesAbilities && !ZeroingSpectatorAccess.isRestricted(mc.player)) {
+				var temporal = binds.resolveTemporal(modifier);
 				if (temporal != null && temporal.ability() != null && AbilityInputState.isInputActive(
 						AbilityInputState.withValue(temporal.ability().clientInputState), inContainer)) {
 					input.temporal = temporal;
@@ -1411,7 +1447,7 @@ public class InputHandler {
 			Hotbar wheelHotbar = null;
 			ClientControlScheme.MoveGroup curControls = controlScheme.getCurGroup();
 			for (Hotbar abilityHotbar : curControls.hotbars) {
-				if (abilityHotbar.switchAbilityKey != null && abilityHotbar.switchAbilityKey.keyMatches(pressedKey, getCurModifier())
+				if (abilityHotbar.switchAbilityKey != null && abilityHotbar.switchAbilityKey.keyMatches(pressedKey, getHeldModifiers())
 						&& abilityHotbar.hasSelectableSlot()) {
 					boolean selected = isHotbarToggleEnabled(abilityHotbar)
 							? switchToggledHotbarControls(abilityHotbar)
@@ -1569,7 +1605,7 @@ public class InputHandler {
 			}
 		}
 		boolean tenthKey = vanillaKeybinds != null
-				&& new ClientInputBind(vanillaKeybinds.hotbarSlot10).keyMatches(key, getCurModifier());
+				&& new ClientInputBind(vanillaKeybinds.hotbarSlot10).keyMatches(key, getHeldModifiers());
 		return HotbarSelectionRules.numberKeyOfInput(vanillaSlot, tenthKey);
 	}
 

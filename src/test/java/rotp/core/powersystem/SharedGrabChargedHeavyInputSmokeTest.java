@@ -276,7 +276,7 @@ public final class SharedGrabChargedHeavyInputSmokeTest {
 		int releaseCase = inputHandler.indexOf("case InputConstants.RELEASE -> {");
 		int repeatCase = inputHandler.indexOf("case InputConstants.REPEAT -> {");
 		int pressSelector = inputHandler.indexOf(
-				"getActiveControlSchemeForInput(key, keyModifier)", pressCase);
+				"getActiveControlSchemeForInput(key, heldModifiers)", pressCase);
 		check(pressCase >= 0 && pressSelector > pressCase
 				&& releaseCase > pressSelector,
 				"unsummoned Stand ownership guard must only admit new presses");

@@ -19,6 +19,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.phys.BlockHitResult;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 /**
@@ -29,19 +30,25 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
  * way of asking and answers with TrFollowerRosterPacket.
  */
 public record ClFollowerPanelPacket(Action action, List<UUID> creatures, @Nullable Boolean follow,
-        @Nullable FollowerMode mode, @Nullable ResourceLocation order, OrderParam param, int aimedEntityId)
+        @Nullable FollowerMode mode, @Nullable ResourceLocation order, OrderParam param, int aimedEntityId,
+        @Nullable BlockHitResult aimedBlock)
         implements CustomPacketPayload {
     public static final int NO_AIM = 0;
     private static CustomPacketPayload.Type<ClFollowerPanelPacket> type;
 
     public enum Action {
-        LIST, ROWS, OPEN, SETTINGS, ORDER, CANCEL, FORGET
+        LIST, ROWS, OPEN, SETTINGS, ORDER, CANCEL, FORGET, PICK_ORDER, CLEAR_SQUAD
     }
 
     public ClFollowerPanelPacket {
         creatures = List.copyOf(creatures);
         NetworkPayloadValidation.requireOutboundCollectionSize(creatures.size(), CreatureOrders.MAX_CREATURES_PER_ORDER,
                 "follower panel creatures");
+    }
+
+    public ClFollowerPanelPacket(Action action, List<UUID> creatures, @Nullable Boolean follow,
+            @Nullable FollowerMode mode, @Nullable ResourceLocation order, OrderParam param, int aimedEntityId) {
+        this(action, creatures, follow, mode, order, param, aimedEntityId, null);
     }
 
     public ClFollowerPanelPacket(Action action, List<UUID> creatures, @Nullable Boolean follow,
@@ -61,6 +68,13 @@ public record ClFollowerPanelPacket(Action action, List<UUID> creatures, @Nullab
         return new ClFollowerPanelPacket(Action.ROWS, creatures, null, null, null, OrderParam.NONE);
     }
 
+    /** Refresh rows and the choices of the current order in one request. */
+    public static ClFollowerPanelPacket browse(boolean full, List<UUID> creatures, @Nullable ResourceLocation order,
+            int aimedEntityId, @Nullable BlockHitResult aimedBlock) {
+        return new ClFollowerPanelPacket(full ? Action.LIST : Action.ROWS, creatures, null, null, order, OrderParam.NONE,
+                aimedEntityId, aimedBlock);
+    }
+
     public static ClFollowerPanelPacket open(UUID creature) {
         return new ClFollowerPanelPacket(Action.OPEN, List.of(creature), null, null, null, OrderParam.NONE);
     }
@@ -71,6 +85,16 @@ public record ClFollowerPanelPacket(Action action, List<UUID> creatures, @Nullab
 
     public static ClFollowerPanelPacket order(List<UUID> creatures, ResourceLocation order, OrderParam param) {
         return new ClFollowerPanelPacket(Action.ORDER, creatures, null, null, order, param);
+    }
+
+    /** Give a choice from the panel. NONE means Here for a position order, or its existing default otherwise. */
+    public static ClFollowerPanelPacket pickOrder(List<UUID> creatures, ResourceLocation order, OrderParam param,
+            @Nullable BlockHitResult aimedBlock) {
+        return new ClFollowerPanelPacket(Action.PICK_ORDER, creatures, null, null, order, param, NO_AIM, aimedBlock);
+    }
+
+    public static ClFollowerPanelPacket clearSquad() {
+        return new ClFollowerPanelPacket(Action.CLEAR_SQUAD, List.of(), null, null, null, OrderParam.NONE);
     }
 
     public static ClFollowerPanelPacket cancel(List<UUID> creatures, @Nullable ResourceLocation order) {
@@ -110,21 +134,25 @@ public record ClFollowerPanelPacket(Action action, List<UUID> creatures, @Nullab
     /** The server's side, for the player who sent it. */
     public void handle(ServerPlayer player) {
         switch (action) {
-            case LIST -> FollowerPanelRequests.list(player, aimedEntityId);
-            case ROWS -> FollowerPanelRequests.rows(player, creatures);
+            case LIST, ROWS -> FollowerPanelRequests.browse(player, action == Action.LIST, creatures, order, aimedEntityId,
+                    aimedBlock);
             case OPEN -> FollowerPanelRequests.open(player, creatures);
             case SETTINGS -> FollowerPanelRequests.settings(player, creatures, follow, mode);
-            case ORDER -> {
+            case ORDER, PICK_ORDER -> {
                 CreatureOrderType orderType = order != null ? CreatureOrders.type(order) : null;
                 if (orderType == null) {
                     FollowerPanelRequests.refuse(player, CreatureOrders.REFUSED_BAD_PARAM);
                 }
-                else {
+                else if (action == Action.ORDER) {
                     FollowerPanelRequests.order(player, creatures, orderType, param);
+                }
+                else {
+                    FollowerPanelRequests.pickOrder(player, creatures, orderType, param, aimedBlock);
                 }
             }
             case CANCEL -> FollowerPanelRequests.cancel(player, creatures, order);
             case FORGET -> FollowerPanelRequests.forget(player, creatures);
+            case CLEAR_SQUAD -> FollowerPanelRequests.clearSquad(player);
         }
     }
 
@@ -133,7 +161,18 @@ public record ClFollowerPanelPacket(Action action, List<UUID> creatures, @Nullab
                 NetworkUtil.readCollection(buf, in -> in.readUUID(), CreatureOrders.MAX_CREATURES_PER_ORDER),
                 NetworkUtil.readOptional(buf, in -> in.readBoolean()).orElse(null),
                 NetworkUtil.readOptional(buf, in -> in.readEnum(FollowerMode.class)).orElse(null),
-                NetworkUtil.readOptional(buf, in -> in.readResourceLocation()).orElse(null), readParam(buf), buf.readVarInt());
+                NetworkUtil.readOptional(buf, in -> in.readResourceLocation()).orElse(null), readParam(buf),
+                buf.readVarInt(), readAimedBlock(buf));
+    }
+
+    @Nullable
+    private static BlockHitResult readAimedBlock(RegistryFriendlyByteBuf buf) {
+        if (!buf.isReadable()) {
+            return null;
+        }
+        BlockHitResult hit = buf.readBlockHitResult();
+        NetworkPayloadValidation.requireFinite(hit.getLocation(), "follower panel aimed block");
+        return hit;
     }
 
     private static OrderParam readParam(RegistryFriendlyByteBuf buf) {
@@ -152,6 +191,9 @@ public record ClFollowerPanelPacket(Action action, List<UUID> creatures, @Nullab
         NetworkUtil.writeOptionally(order, buf, (out, value) -> out.writeResourceLocation(value));
         param.write(buf);
         buf.writeVarInt(aimedEntityId);
+        if (aimedBlock != null) {
+            buf.writeBlockHitResult(aimedBlock);
+        }
     }
 
     @Override

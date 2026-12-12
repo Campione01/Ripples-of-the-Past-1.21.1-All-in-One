@@ -56,7 +56,7 @@ public final class RefusedClickVanillaInputSmokeTest {
 		String inputHandler = read(root.resolve(
 				"src/main/java/rotp/core/client/input/InputHandler.java"));
 		int inputMethod = inputHandler.indexOf("public boolean input(ClientKey key, int inputType, int modifiers)");
-		int resolved = inputHandler.indexOf("getInputAbilitiesOnClick(controlScheme, key, keyModifier)", inputMethod);
+		int resolved = inputHandler.indexOf("getInputAbilitiesOnClick(controlScheme, key, heldModifiers)", inputMethod);
 		int decision = inputHandler.indexOf("cancelVanilla |= shouldCancelVanillaForAbilityPress(", resolved);
 		int hold = inputHandler.indexOf(
 				"heldAbility != null ? heldAbility.curActiveAbility.conditionCheck : null,", decision);

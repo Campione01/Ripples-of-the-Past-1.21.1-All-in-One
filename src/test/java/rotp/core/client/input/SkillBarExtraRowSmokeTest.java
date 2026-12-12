@@ -75,7 +75,7 @@ public final class SkillBarExtraRowSmokeTest {
 		require(press.contains("ExtraRowControls.PressextraRowPress=ExtraRowControls.onPress(this,key,keyModifier);")
 				&& press.contains("if(extraRowPress!=ExtraRowControls.Press.PASS){keysPressedWithAbility.add(key);returnextraRowPress==ExtraRowControls.Press.CANCEL;}"),
 				"a press reaches the row first, and a press the row took goes no further");
-		require(press.indexOf("ExtraRowControls.onPress(") < press.indexOf("getActiveControlSchemeForInput(key,keyModifier)"),
+		require(press.indexOf("ExtraRowControls.onPress(") < press.indexOf("getActiveControlSchemeForInput(key,heldModifiers)"),
 				"the row sees a press before the HUD's own keys, so it works with no power HUD at all");
 		require(between(input, "caseInputConstants.RELEASE->{", "checkStopHotbarSelection(key);").contains("ExtraRowControls.onRelease(key);"),
 				"the row's own selection ends with its switch key");

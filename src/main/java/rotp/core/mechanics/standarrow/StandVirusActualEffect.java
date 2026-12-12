@@ -5,6 +5,7 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 
 import rotp.core.JojoModConfig;
+import rotp.core.api.entity.BossLikeEntities;
 import rotp.core.api.stand.StandVirusMobGiver;
 import rotp.core.api.stand.StandVirusMobGiverContext;
 import rotp.core.api.stand.StandVirusMobGivers;
@@ -299,7 +300,7 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 			else if (entity.getHealth() <= damage) {
 				cocoRefused = refuseCocoVirusIfHeld(entity);
 				stopEffectOnGaveStand = !cocoRefused && giveStandToMobFromVirus(entity, amplifier);
-				if (cocoRefused || stopEffectOnGaveStand) {
+				if (cocoRefused || stopEffectOnGaveStand || BossLikeEntities.is(entity)) {
 					damage = 0;
 				}
 				// resolved here, stop() must not roll again
@@ -307,9 +308,7 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 				stopEffect = true;
 			}
 
-			if (damage > 0) {
-				DamageUtil.hurtThroughInvulTicks(entity, DamageUtil.make(level, ModDamageTypes.STAND_ARROW_VIRUS), damage);
-			}
+			hurtWithVirus(entity, damage);
 			if (mobGiverResolutionHandled && !cocoRefused) {
 				tellCocoVirusResult(entity, stopEffectOnGaveStand);
 			}
@@ -322,6 +321,15 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 
 	protected float damageAmount(int amplifier) {
 		return baseDamage(amplifier);
+	}
+
+	private void hurtWithVirus(LivingEntity target, float damage) {
+		if (BossLikeEntities.is(target)) {
+			damage = Math.min(damage, target.getHealth() - 1.0F);
+		}
+		if (damage > 0.0F) {
+			DamageUtil.hurtThroughInvulTicks(target, DamageUtil.make(level, ModDamageTypes.STAND_ARROW_VIRUS), damage);
+		}
 	}
 
 	// 1.16 MobStandGiver.giveStandFromVirus: survive roll before the grant
@@ -346,12 +354,7 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 		boolean stopEffect = false;
 
 		if (entity.getHealth() > baseDamage) {
-			DamageUtil.hurtThroughInvulTicks(
-					entity,
-					DamageUtil.make(
-							level,
-							ModDamageTypes.STAND_ARROW_VIRUS),
-					baseDamage);
+			hurtWithVirus(entity, baseDamage);
 		}
 		else {
 			resolveMobGiver(entity, match, amplifier, baseDamage);
@@ -374,16 +377,7 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 				stopEffect = true;
 			}
 			else {
-				float extraDamage = safeExtraDamage(match, context);
-				if (extraDamage > 0.0F) {
-					DamageUtil.hurtThroughInvulTicks(
-							entity,
-							DamageUtil.make(
-									level,
-									ModDamageTypes
-											.STAND_ARROW_VIRUS),
-							extraDamage);
-				}
+				hurtWithVirus(entity, safeExtraDamage(match, context));
 			}
 		}
 
@@ -431,13 +425,8 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 				int amplifier = Math.max(0, mobGiverAmplifier);
 				// 1.16: a failed survive roll deals the base damage instead
 			boolean gaveStand = giveStandToMobFromVirus(livingEntity, amplifier);
-			if (!gaveStand) {
-					DamageUtil.hurtThroughInvulTicks(
-							livingEntity,
-							DamageUtil.make(
-									level,
-									ModDamageTypes.STAND_ARROW_VIRUS),
-							baseDamage(amplifier));
+			if (!gaveStand && !BossLikeEntities.is(livingEntity)) {
+				hurtWithVirus(livingEntity, baseDamage(amplifier));
 				}
 				tellCocoVirusResult(livingEntity, gaveStand);
 			}
@@ -542,13 +531,8 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 		if (gaveStand) {
 			triggerArrowCriterion(target);
 		}
-		else if (target.isAlive() && baseDamage > 0.0F) {
-			DamageUtil.hurtThroughInvulTicks(
-					target,
-					DamageUtil.make(
-							level,
-							ModDamageTypes.STAND_ARROW_VIRUS),
-					baseDamage);
+		else if (target.isAlive() && !BossLikeEntities.is(target)) {
+			hurtWithVirus(target, baseDamage);
 		}
 		return gaveStand;
 	}

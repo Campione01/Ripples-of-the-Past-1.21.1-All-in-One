@@ -5,6 +5,8 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 
+import javax.annotation.Nullable;
+
 import rotp.core.core.JojoMod;
 import rotp.core.powersystem.standpower.StandOxygenTank;
 import rotp.core.powersystem.standpower.StandPower;
@@ -16,7 +18,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.minecraft.tags.FluidTags;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -30,7 +35,7 @@ public final class StandOxygenTankHud {
 	private static final ResourceLocation AIR = ResourceLocation.withDefaultNamespace("textures/gui/sprites/hud/air.png");
 	private static final ResourceLocation AIR_BURSTING = ResourceLocation.withDefaultNamespace("textures/gui/sprites/hud/air_bursting.png");
 	// by colour: the full and the bursting bubble, made from the vanilla bubbles of the resource packs in use
-	private static final Map<Integer, ResourceLocation[]> TEXTURES = new HashMap<>();
+	private static final Map<Integer, BubbleTexture[]> TEXTURES = new HashMap<>();
 
 	private StandOxygenTankHud() {}
 
@@ -52,11 +57,11 @@ public final class StandOxygenTankHud {
 			return;
 		}
 		GuiGraphics guiGraphics = event.getGuiGraphics();
-		ResourceLocation[] textures = textures(mc, tank.color());
+		BubbleTexture[] textures = textures(mc, tank.color());
 		RenderSystem.enableBlend();
 		for (StandOxygenTankHudLayout.Bubble bubble : StandOxygenTankHudLayout.bubbles(guiGraphics.guiWidth(),
 				guiGraphics.guiHeight(), mc.gui.rightHeight, tank.air(), tank.max())) {
-			guiGraphics.blit(textures[bubble.bursting() ? 1 : 0], bubble.x(), bubble.y(), 0.0F, 0.0F,
+			guiGraphics.blit(textures[bubble.bursting() ? 1 : 0].id(), bubble.x(), bubble.y(), 0.0F, 0.0F,
 					StandOxygenTankHudLayout.SIZE, StandOxygenTankHudLayout.SIZE,
 					StandOxygenTankHudLayout.SIZE, StandOxygenTankHudLayout.SIZE);
 		}
@@ -64,12 +69,12 @@ public final class StandOxygenTankHud {
 		mc.gui.rightHeight += StandOxygenTankHudLayout.ROW_HEIGHT;
 	}
 
-	private static ResourceLocation[] textures(Minecraft mc, int color) {
-		return TEXTURES.computeIfAbsent(color & 0xFFFFFF, rgb -> new ResourceLocation[] {
+	private static BubbleTexture[] textures(Minecraft mc, int color) {
+		return TEXTURES.computeIfAbsent(color & 0xFFFFFF, rgb -> new BubbleTexture[] {
 				recolored(mc, AIR, rgb, "full"), recolored(mc, AIR_BURSTING, rgb, "bursting") });
 	}
 
-	private static ResourceLocation recolored(Minecraft mc, ResourceLocation source, int rgb, String name) {
+	private static BubbleTexture recolored(Minecraft mc, ResourceLocation source, int rgb, String name) {
 		ResourceLocation id = JojoMod.resLoc("dynamic/stand_oxygen_tank/" + String.format(Locale.ROOT, "%06x_", rgb) + name);
 		try (InputStream stream = mc.getResourceManager().open(source)) {
 			NativeImage image = NativeImage.read(stream);
@@ -81,12 +86,34 @@ public final class StandOxygenTankHud {
 					image.setPixelRGBA(x, y, out & 0xFF00FF00 | (out & 0xFF) << 16 | (out >> 16) & 0xFF);
 				}
 			}
-			mc.getTextureManager().register(id, new DynamicTexture(image));
-			return id;
+			DynamicTexture texture = new DynamicTexture(image);
+			mc.getTextureManager().register(id, texture);
+			return new BubbleTexture(id, texture);
 		}
 		catch (Exception e) {
 			JojoMod.getLogger().error("Could not make the oxygen reserve bubble {} from {}", id, source, e);
-			return source;
+			return new BubbleTexture(source, null);
+		}
+	}
+
+	private record BubbleTexture(ResourceLocation id, @Nullable DynamicTexture ownedTexture) {
+		private void release(TextureManager manager) {
+			if (ownedTexture != null && manager.getTexture(id, null) == ownedTexture) {
+				manager.release(id);
+			}
+		}
+	}
+
+	public static final class ReloadListener implements ResourceManagerReloadListener {
+		@Override
+		public void onResourceManagerReload(ResourceManager resources) {
+			TextureManager manager = Minecraft.getInstance().getTextureManager();
+			for (BubbleTexture[] textures : TEXTURES.values()) {
+				for (BubbleTexture texture : textures) {
+					texture.release(manager);
+				}
+			}
+			TEXTURES.clear();
 		}
 	}
 }

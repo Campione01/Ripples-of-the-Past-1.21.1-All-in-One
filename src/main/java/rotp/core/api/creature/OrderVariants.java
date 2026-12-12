@@ -9,6 +9,8 @@ import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
+import org.jetbrains.annotations.ApiStatus;
+
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 
@@ -95,11 +97,16 @@ public final class OrderVariants {
 	 * stance or a named mode, or a time when the panel knows the order's longest ({@code maxTicks} above 0).
 	 */
 	public static boolean panelCanFill(CreatureOrderType type, int maxTicks) {
+		return panelCanFill(type, maxTicks, false);
+	}
+
+	@ApiStatus.Internal
+	public static boolean panelCanFill(CreatureOrderType type, int maxTicks, boolean offersAimedPlaces) {
 		return switch (type.param()) {
 			case NONE, OPTIONAL_ENTITY, OPTIONAL_POSITION, ENTITY, POSITION -> true;
 			case MODE -> type.id().equals(CoreOrders.STANCE.getId()) || !type.modes().isEmpty();
 			case TICKS -> maxTicks > 0;
-			case HIDING_PLACE -> false;
+			case HIDING_PLACE -> offersAimedPlaces;
 		};
 	}
 

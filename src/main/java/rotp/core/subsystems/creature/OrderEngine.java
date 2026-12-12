@@ -107,6 +107,17 @@ public final class OrderEngine {
 	@Nullable
 	public static String refusal(ServerPlayer issuer, Mob creature, CreatureOrderType type, OrderParam param,
 			@Nullable CommanderProfile[] out, long now) {
+		return refusal(issuer, creature, type, param, out, now, true);
+	}
+
+	/** Choices use the same eligibility as issuance, independently of the order's cooldown. */
+	static boolean offersChoice(ServerPlayer issuer, Mob creature, CreatureOrderType type, OrderParam param) {
+		return refusal(issuer, creature, type, param, null, 0L, false) == null;
+	}
+
+	@Nullable
+	private static String refusal(ServerPlayer issuer, Mob creature, CreatureOrderType type, OrderParam param,
+			@Nullable CommanderProfile[] out, long now, boolean checkCooldown) {
 		if (!(creature.level() instanceof ServerLevel level) || !creature.isAlive()) {
 			return CreatureOrders.REFUSED_NO_CREATURE;
 		}
@@ -145,7 +156,7 @@ public final class OrderEngine {
 		if (behaviourRefusal != null) {
 			return behaviourRefusal;
 		}
-		if (CommanderState.get(issuer).cooldownLeft(type.id(), now) > 0L) {
+		if (checkCooldown && CommanderState.get(issuer).cooldownLeft(type.id(), now) > 0L) {
 			return CreatureOrders.REFUSED_COOLDOWN;
 		}
 		if (out != null && out.length > 0) {

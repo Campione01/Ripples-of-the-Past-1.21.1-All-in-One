@@ -46,7 +46,7 @@ import net.neoforged.neoforge.client.settings.KeyModifier;
 public class AllControlSchemes {
 	public static Map<ResourceLocation, ClientControlScheme> controls = new HashMap<>();
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-	private static KeyModifier variationKeyFollowed = VariationKey.DEFAULT_MODIFIER;
+	private static KeyModifier declaredControlFollowed = VariationKey.declaredControlModifier();
 
 	public static ClientControlScheme getForPowerType(PowerType powerType) {
 		return controls.get(powerType.getId());
@@ -54,7 +54,7 @@ public class AllControlSchemes {
 
 	@SubscribeEvent(priority = EventPriority.LOW)
 	public static void createPowerControlSchemes(FMLClientSetupEvent event) {
-		variationKeyFollowed = VariationKey.modifier();
+		declaredControlFollowed = VariationKey.declaredControlModifier();
 		for (var playerPowerEntry : JojoRegistries.PLAYER_POWER_TYPES_REG.entrySet()) {
 			add(playerPowerEntry.getValue());
 		}
@@ -67,9 +67,9 @@ public class AllControlSchemes {
 
 	/** The key binds screen changes the key at any time, a saved one is read after the schemes exist: no restart needed. */
 	public static void followVariationKey() {
-		KeyModifier modifier = VariationKey.modifier();
-		if (modifier != variationKeyFollowed) {
-			variationKeyFollowed = modifier;
+		KeyModifier modifier = VariationKey.declaredControlModifier();
+		if (modifier != declaredControlFollowed) {
+			declaredControlFollowed = modifier;
 			controls.values().forEach(AllControlSchemes::applyVariationKey);
 		}
 	}
@@ -251,7 +251,9 @@ public class AllControlSchemes {
 	private static InputMethod templateInputMethod(MoveGroup group, String abilityName) {
 		for (Hotbar hotbar : group.hotbars) {
 			for (HotbarSlot slot : hotbar.layout) {
-				for (var byModifier : slot.binds.movesByModifier.values()) {
+				for (KeyModifier modifier : KeyModifier.values()) {
+					var byModifier = slot.binds.layoutMoves(modifier);
+					if (byModifier == null) continue;
 					for (var byInputMethod : byModifier.entrySet()) {
 						for (AbilityControlsEntry entry : byInputMethod.getValue()) {
 							if (entry.abilityName().equals(abilityName)) return byInputMethod.getKey();
