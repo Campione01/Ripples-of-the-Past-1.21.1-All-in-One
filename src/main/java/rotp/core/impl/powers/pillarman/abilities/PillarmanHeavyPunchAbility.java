@@ -107,7 +107,7 @@ public class PillarmanHeavyPunchAbility extends PillarmanActionAbility {
 			DamageSource damageSource = user instanceof Player player
 					? level.damageSources().playerAttack(player)
 					: level.damageSources().mobAttack(user);
-			float damage = (float) user.getAttributeValue(Attributes.ATTACK_DAMAGE) + 4.0F;
+			float damage = meleeDamage(user, 4.0F);
 			if (target.hurt(damageSource, damage)) {
 				level.playSound(null, target, ModSoundEvents.PILLAR_MAN_PUNCH.get(), target.getSoundSource(), 1.2F, 0.8F);
 				target.knockback(2.0F, user.getX() - target.getX(), user.getZ() - target.getZ());

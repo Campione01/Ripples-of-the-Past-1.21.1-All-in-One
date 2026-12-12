@@ -6,6 +6,7 @@ import javax.annotation.Nullable;
 
 import rotp.core.api.gravity.DirectionalGravityApi;
 import rotp.core.api.gravity.DirectionalGravityTransforms;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.config.client.PlayerClientBroadcastedSettings;
 import rotp.core.network.s2c.TrSyncStandOffsetPacket;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
@@ -17,7 +18,6 @@ import rotp.core.util.functions.MathUtil;
 import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
@@ -151,36 +151,74 @@ public class StandOffsetFromUser {
 	
 	public Vec3 getPosition(LivingEntity userEntity) {
 		Vec3 offset = getAbsoluteOffset(userEntity, standEntity.level().isClientSide());
-		// 1.16 StandRelativeOffset.getAbsoluteVec: arms-only Stands sink with a crouching, swimming or lying user
-		if (standEntity.isArmsOnlyMode() && userEntity.getPose() != Pose.STANDING) {
-			offset = offset.add(0, (userEntity.getDimensions(userEntity.getPose()).height()
-					- userEntity.getDimensions(Pose.STANDING).height()) * 0.85F, 0);
-		}
-		EntityDimensions defaultSize = userEntity.getType().getDimensions();
-		offset = scaleOffsetForUser(offset, userEntity.getBbWidth(), userEntity.getBbHeight(),
-				defaultSize.width(), defaultSize.height());
+		boolean armsOnly = standEntity.isArmsOnlyMode();
+		boolean fullIdle = !armsOnly && isIdle() && LivingComponentGrab.getEntityGrabbedBy(standEntity) == null;
+		return positionFromOffset(userEntity, scaleForPose(userEntity, offset, armsOnly, fullIdle));
+	}
+
+	/** Distance to the full Stand's idle place, independent of any action, grab or interpolation in progress. */
+	public double idleDistance(LivingEntity user) {
+		return idleDisplacement(user).length();
+	}
+
+	Vec3 idlePosition(LivingEntity user) {
+		return positionFromOffset(user, idleDisplacement(user));
+	}
+
+	private Vec3 idleDisplacement(LivingEntity user) {
+		Vec3 offset = relativeToAbsolute(inFormation(idleOffset), idleRotations, user, standEntity.getUserBroadcastedSettings());
+		return scaleForPose(user, offset, false, true);
+	}
+
+	private Vec3 positionFromOffset(LivingEntity userEntity, Vec3 offset) {
 		// the Stand keeps its place beside a user whose floor is a wall or a ceiling
 		Direction gravity = DirectionalGravityApi.getEffectiveDirection(userEntity);
 		if (gravity != Direction.DOWN) {
 			offset = DirectionalGravityTransforms.toWorld(gravity, offset);
 		}
 
-		// 1.16 StandEntity.updatePosition measured every offset from the user's feet and did not shorten one longer than
-		// the max range: only StandEntity.move held the Stand within it
+		// Only StandEntity.move holds a Stand within its range. Offsets are measured from the user's feet.
 		return AlignBy.BOTTOM.align(userEntity, standEntity, offset);
 	}
 
-	/*
-	 * 1.16 StandRelativeOffset.getAbsoluteVec: an offset follows its user's bounding box, which a pose, a baby's age
-	 * and a size mod all change, across by its width and up by its height
-	 */
-	static Vec3 scaleOffsetForUser(Vec3 offset, float width, float height, float defaultWidth, float defaultHeight) {
-		if (width == defaultWidth && height == defaultHeight) {
-			return offset;
+	/** The world distance covered by a block of horizontal offset, also used to place a strike at its target. */
+	public double horizontalScale(LivingEntity user) {
+		float visual = standEntity.userVisualScale();
+		if (user.getPose() == Pose.STANDING) {
+			return visual;
 		}
-		double widthRatio = sizeRatio(width, defaultWidth);
-		double heightRatio = sizeRatio(height, defaultHeight);
-		return new Vec3(offset.x * widthRatio, offset.y * heightRatio, offset.z * widthRatio);
+		double ratio = sizeRatio(user.getDimensions(user.getPose()).width(), user.getDimensions(Pose.STANDING).width());
+		return ratio > 0 ? visual * ratio : visual;
+	}
+
+	private Vec3 scaleForPose(LivingEntity user, Vec3 offset, boolean armsOnly, boolean fullIdle) {
+		// The synced visual multiplier already includes species, juvenile stage and direct resizing.
+		// Use the user's dimensions only for the change of pose, including the 1.16 arms-only drop.
+		float visual = standEntity.userVisualScale();
+		double heightRatio = user.getPose() == Pose.STANDING ? 1.0D
+				: sizeRatio(user.getDimensions(user.getPose()).height(), user.getDimensions(Pose.STANDING).height());
+		if (armsOnly && heightRatio != 1.0D) {
+			offset = offset.add(0, (heightRatio - 1.0D) * StandUserSize.HUMAN_REF_HEIGHT * 0.85F, 0);
+		}
+		offset = scaleOffsetForUser(offset, horizontalScale(user), heightRatio * visual);
+		if (fullIdle && visual > 1.0F && user.getBbWidth() > StandUserSize.HUMAN_REF_WIDTH) {
+			// Keep the boxes apart on at least one horizontal axis, even when the Stand's size has hit its cap.
+			double separation = Math.max(Math.abs(offset.x), Math.abs(offset.z));
+			double clearance = (user.getBbWidth() + standEntity.getBbWidth()) * 0.5D + StandUserSize.giantClearance();
+			if (separation > 0 && separation < clearance) {
+				double factor = clearance / separation;
+				offset = offset.multiply(factor, 1, factor);
+			}
+		}
+		return offset;
+	}
+
+	static Vec3 scaleOffsetForUser(Vec3 offset, float width, float height, float defaultWidth, float defaultHeight) {
+		return scaleOffsetForUser(offset, sizeRatio(width, defaultWidth), sizeRatio(height, defaultHeight));
+	}
+
+	private static Vec3 scaleOffsetForUser(Vec3 offset, double widthRatio, double heightRatio) {
+		return widthRatio == 1 && heightRatio == 1 ? offset : offset.multiply(widthRatio, heightRatio, widthRatio);
 	}
 	
 	// a broken size keeps the offset rather than sending the Stand to NaN or infinity
@@ -243,11 +281,7 @@ public class StandOffsetFromUser {
 	 * yRotForOffset (a BODY offset by the body yaw) and the user's pitch. A client turns by the target the server sent.
 	 */
 	private Vec3 turnForAction(Vec3 relativeVec, Rotations rotations, LivingEntity userEntity) {
-		// a Stand of an extra slot stands in its lane of its user's formation, in the same turned frame (StandFormation)
-		Vec3 lane = standEntity.getFormationShift();
-		if (lane != Vec3.ZERO) {
-			relativeVec = relativeVec.add(lane);
-		}
+		relativeVec = inFormation(relativeVec);
 		float yRot = rotations == Rotations.BODY ? userEntity.yBodyRot : userEntity.getYRot();
 		float xRot = userEntity.getXRot();
 		EntityActionInstance action = standEntity.getCurStandAction();
@@ -271,6 +305,12 @@ public class StandOffsetFromUser {
 			}
 		}
 		return relativeToAbsolute(relativeVec, rotations, yRot, xRot, standEntity.getUserBroadcastedSettings(), canInvertSide);
+	}
+
+	private Vec3 inFormation(Vec3 offset) {
+		// The formation already measures the widest summoned Stand in world blocks.
+		Vec3 lane = standEntity.getFormationShift();
+		return lane == Vec3.ZERO ? offset : offset.add(lane.scale(1.0D / standEntity.userVisualScale()));
 	}
 
 	// 1.16 ActionTarget.getTargetPos(true): an entity's eyes, whatever entity it is, a block's centre

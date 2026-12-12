@@ -86,7 +86,8 @@ public class HamonOverdriveAbility extends HamonActionRuntimeAbility {
 				|| livingTarget == user) {
 			return ConditionCheck.NEGATIVE;
 		}
-		return ActionTargetRange.isEntityWithinRange(user, target.getEntity(), MAX_RANGE_SQ_ENTITY_TARGET)
+		return ActionTargetRange.isEntityWithinRange(user, target.getEntity(),
+				ActionTargetRange.scaledRangeSq(user, MAX_RANGE_SQ_ENTITY_TARGET))
 				? ConditionCheck.POSITIVE : ConditionCheck.createNegative("target_too_far");
 	}
 

@@ -24,9 +24,16 @@ public class ThrownBlockRenderer extends EntityRenderer<ThrownBlockEntity> {
 	}
 
 	@Override
+	protected float getShadowRadius(ThrownBlockEntity entity) {
+		return super.getShadowRadius(entity) * entity.getSizeScale();
+	}
+
+	@Override
 	public void render(ThrownBlockEntity entity, float yRotation, float partialTick,
 			PoseStack poseStack, MultiBufferSource buffer, int packedLight) {
 		poseStack.pushPose();
+		float size = entity.getSizeScale();
+		poseStack.scale(size, size, size);
 		poseStack.translate(-0.5D, 0.0D, -0.5D);
 		Minecraft.getInstance().getBlockRenderer().renderSingleBlock(entity.getBlock(), poseStack, buffer, packedLight, OverlayTexture.NO_OVERLAY);
 		poseStack.popPose();

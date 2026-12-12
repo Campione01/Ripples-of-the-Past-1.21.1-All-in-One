@@ -1,5 +1,6 @@
 package rotp.core.impl.powers.vampirism.abilities;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.customobjects.explosion.CustomExplosion;
 import rotp.core.init.ModSoundEvents;
@@ -144,12 +145,13 @@ public class VampirismHamonSuicideAbility extends VampirismActionAbility {
 			}
 			VampirismData data = getVampirismData(user, this);
 			float hamonStrength = data != null ? data.getHamonStrengthLevel() : 0.0F;
+			StandUserSize.Snapshot size = StandUserSize.power(user);
 			HamonAbilityHelpers.hamonHurt(user, 200.0F, user, user);
 			if (hamonStrength > 0) {
 				Vec3 center = user.getBoundingBox().getCenter();
 				HamonBlastExplosion explosion = new HamonBlastExplosion(level, user,
 						HamonAbilityHelpers.hamonDamageSource(level, user, user),
-						center.x, center.y, center.z, 6.0F);
+						center.x, center.y, center.z, 6.0F, size);
 				explosion.setHamonDamage(hamonStrength * 0.1F);
 				CustomExplosion.explode(explosion);
 			}

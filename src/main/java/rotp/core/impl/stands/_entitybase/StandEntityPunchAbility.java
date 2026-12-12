@@ -11,6 +11,7 @@ import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.api.perception.PerceptionBlockers;
 import rotp.core.api.stand.StandSkillWalls;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientGlobals;
 import rotp.core.config.client.PlayerClientBroadcastedSettings;
 import rotp.core.client.sound.ClientsideSoundsHelper;
@@ -796,7 +797,7 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 	 * 1.16 StandEntityTask.keepTarget, checked by the server on every tick of the task: an attack keeps the target it was
 	 * pressed at while its class keeps that kind of target ({@link CrosshairRule#keeps}), it is kept as an entity
 	 * ({@link #keepsEntity}: the Stand can attack it, a dying one too) and it stays within the action's range of the Stand
-	 * (Action.checkRangeAndTarget: 8 blocks to an entity, 4 when the Stand cannot see it, 10 to a block). The Stand's
+	 * (at normal size, 8 blocks to an entity, 4 when the Stand cannot see it, 10 to a block). The Stand's
 	 * reach is checked only at the strike (StandEntity.aimWithThisOrUser).
 	 */
 	public static boolean keepsTargetInRange(StandEntity stand, ActionTarget target, CrosshairRule rule) {
@@ -808,7 +809,10 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 		if (kept.getType() == TargetType.ENTITY && !keepsEntity(stand, kept.getEntity())) {
 			return false;
 		}
-		boolean keptBy116Range = ActionTargetRange.isTargetWithinRange(stand, kept, level);
+		double reachScale = StandUserSize.of(stand).reachScale();
+		double scaleSq = reachScale * reachScale;
+		boolean keptBy116Range = ActionTargetRange.isTargetWithinRange(stand, kept, level,
+				ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ * scaleSq, ActionTargetRange.DEFAULT_BLOCK_RANGE_SQ * scaleSq);
 		return kept.getType() == TargetType.ENTITY ? StandMeleeReach.keepsEntity(stand, kept.getEntity(), keptBy116Range)
 				: keptBy116Range;
 	}
@@ -1482,24 +1486,31 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 	}
 
 	/**
-	 * Keep 1.16's five-block aim. Melee follows the greater live bonus to the holder's block or entity reach,
+	 * Keep 1.16's five-block aim at normal size. Melee follows the greater live bonus to the holder's block or entity reach,
 	 * without either of vanilla's Creative modifiers. Other Stands retain the original block-reach calculation.
 	 */
 	public static double userAimReach(LivingEntity user, StandEntity stand) {
+		return userAimReach(user, stand, stand != null ? StandUserSize.of(stand).reachScale() : 1.0D);
+	}
+
+	static double userAimReach(LivingEntity user, StandEntity stand, double reachScale) {
 		AttributeInstance reach = user.getAttribute(Attributes.BLOCK_INTERACTION_RANGE);
 		if (user instanceof Player && stand != null && StandMeleeReach.usesMeleeReach(stand)) {
 			AttributeInstance entityReach = user.getAttribute(Attributes.ENTITY_INTERACTION_RANGE);
 			double blockBonus = reach == null ? 0 : reachWithoutCreative(reach, CREATIVE_BLOCK_RANGE) - 4.5D;
 			double entityBonus = entityReach == null ? 0 : reachWithoutCreative(entityReach, CREATIVE_ENTITY_RANGE) - 3.0D;
-			return 5.0D + Math.max(0.0D, Math.max(blockBonus, entityBonus));
+			return (5.0D + Math.max(0.0D, Math.max(blockBonus, entityBonus))) * reachScale;
 		}
 		if (reach == null) {
+			// A mob without a reach attribute borrows the Stand's already scaled reach.
 			return stand.getAttributeValue(Attributes.BLOCK_INTERACTION_RANGE);
 		}
 		AttributeModifier creative = reach.getModifier(CREATIVE_BLOCK_RANGE);
 		double creativeBonus = creative != null && creative.operation() == AttributeModifier.Operation.ADD_VALUE
 				? creative.amount() : 0;
-		return reach.getValue() - creativeBonus + 0.5D;
+		double holderReach = reach.getValue() - creativeBonus;
+		// A different Stand serving as the camera already has its own scaled interaction range.
+		return user instanceof StandEntity ? holderReach + 0.5D * reachScale : (holderReach + 0.5D) * reachScale;
 	}
 
 	private static double reachWithoutCreative(AttributeInstance reach, ResourceLocation creativeId) {

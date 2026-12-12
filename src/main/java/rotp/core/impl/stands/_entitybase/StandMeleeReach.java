@@ -4,6 +4,7 @@ import java.util.Set;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.ability.AbilityUsageGroup;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
@@ -15,6 +16,7 @@ import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.target.HitResultUtil;
 
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -27,12 +29,12 @@ import net.minecraft.world.phys.Vec3;
  * The reach of a melee Stand's attacks (owner, 2026-10-30 and 2026-11-01). Its punches, heavy punches (the
  * charged one too), barrages and the add-on melee specials that opt in (EntityActionType#isReachingMeleeAttack) strike an
  * entity as far as its base reach, the larger of its user's reach (1.16 StandEntity.getAimDistance)
- * and its max range (The World 10, Star Platinum its user's 5), plus a margin past it, a quarter of the base reach and
- * at least a block (StandStatFormulas#meleeReachMargin): an entity the Stand cannot reach from where it stands, which is
+ * and its max range (at normal size, The World 10, Star Platinum its user's 5), plus a margin past it, a quarter of
+ * the base reach and at least one scaled block. An entity the Stand cannot reach from where it stands must be
  * on its user's look and in its user's sight ({@link #reachable}). The Stand flies out to it ({@link #flyOutOffset}) at
  * its own speed ({@link #flightSpeed}). Full strength up to the base reach; through the margin the damage and knockback
  * fall to a quarter ({@link #strikeFactor}). Under remote control the Stand goes as far as its base reach plus half of it
- * (two blocks at least) and weakens through that margin (StandEntity#updateStrengthMultipliers). A Stand away from its
+ * (two scaled blocks at least) and weakens through that margin (StandEntity#updateStrengthMultipliers). A Stand away from its
  * user to strike cannot guard ({@link #isAwayToStrike}). What its Stand reaches from where it is stays as in 1.16.
  */
 public final class StandMeleeReach {
@@ -73,7 +75,7 @@ public final class StandMeleeReach {
 			return false;
 		}
 		return id != null && STAND_MAX_REACH.contains(id)
-				|| stand.getMaxRange() <= CLOSE_RANGE_MAX && hasCloseRangeControl(id);
+				|| stand.getUnscaledMaxRange() <= CLOSE_RANGE_MAX && hasCloseRangeControl(id);
 	}
 
 	public static boolean usesMeleeReach(StandEntity stand) {
@@ -95,13 +97,22 @@ public final class StandMeleeReach {
 	}
 
 	public static double baseReach(StandEntity stand, LivingEntity user) {
-		double holder = StandEntityPunchAbility.userAimReach(user, stand);
-		return holderReachOnly(stand) ? holder : Math.max(holder, stand.getMaxRange());
+		return baseReach(stand, user, StandUserSize.of(stand).reachScale());
+	}
+
+	private static double baseReach(StandEntity stand, LivingEntity user, double reachScale) {
+		double holder = StandEntityPunchAbility.userAimReach(user, stand, reachScale);
+		// Scale both candidates by melee reach, keeping the separate long-range modifier out of the comparison.
+		return holderReachOnly(stand) ? holder : Math.max(holder, stand.getUnscaledMaxRange() * reachScale);
 	}
 
 	public static double maxReach(StandEntity stand, LivingEntity user, boolean remoteControl) {
-		double base = baseReach(stand, user);
-		return base + StandStatFormulas.meleeReachMargin(base, remoteControl);
+		return maxReach(stand, user, remoteControl, StandUserSize.of(stand).reachScale());
+	}
+
+	private static double maxReach(StandEntity stand, LivingEntity user, boolean remoteControl, double reachScale) {
+		double base = baseReach(stand, user, reachScale);
+		return base + StandStatFormulas.meleeReachMargin(base, remoteControl, reachScale);
 	}
 
 	/**
@@ -172,8 +183,11 @@ public final class StandMeleeReach {
 	 */
 	public static boolean reachable(StandEntity stand, Entity entity) {
 		LivingEntity user = stand.getUser();
-		return user != null && reachesOut(stand) && userDistance(user, entity) <= maxReach(stand, user, false)
-				&& onUserLook(stand, user, entity) && userSees(user, entity);
+		return user != null && reachesOut(stand) && inSightAndReach(stand, user, entity, maxReach(stand, user, false));
+	}
+
+	private static boolean inSightAndReach(StandEntity stand, LivingEntity user, Entity entity, double maxReach) {
+		return userDistance(user, entity) <= maxReach && onUserLook(stand, user, entity) && userSees(user, entity);
 	}
 
 	/** Whether a strike reaches the entity: the Stand reaches it from where it is (1.16), or reaches out to it. */
@@ -201,22 +215,44 @@ public final class StandMeleeReach {
 		if (user == null || !reachesOut(stand)) {
 			return 1F;
 		}
-		double base = baseReach(stand, user);
-		return StandStatFormulas.meleeReachStrengthFactor(userDistance(user, target), base,
-				StandStatFormulas.meleeReachMargin(base, false));
+		return strengthFactor(stand, user, userDistance(user, target), false);
+	}
+
+	private static float strengthFactor(StandEntity stand, LivingEntity user, double distance, boolean remoteControl) {
+		double reachScale = StandUserSize.of(stand).reachScale();
+		double base = baseReach(stand, user, reachScale);
+		return StandStatFormulas.meleeReachStrengthFactor(distance, base,
+				StandStatFormulas.meleeReachMargin(base, remoteControl, reachScale));
 	}
 
 	/**
 	 * The forward offset of a reaching attack's Stand for its target entity: as 1.16's offsetToTarget measured, in front
 	 * of the entity, when the action reaches out to it and from the attack's own offset the Stand would stop more than
-	 * its reach less a block short of that place; the attack's own offset otherwise.
+	 * its reach less a block short of that place at normal size. Otherwise the attack keeps its own offset.
+	 * @deprecated Use the overload with the attack's minimum and maximum offsets to clamp in relative units.
 	 */
+	@Deprecated
 	public static double flyOutOffset(StandEntity stand, Entity target, double offsetToTarget, double frontOffset) {
+		return flyOutOffset(stand, target, offsetToTarget, frontOffset, frontOffset);
+	}
+
+	/** The input is the world distance to the target's near edge less the original one-block gap. */
+	public static double flyOutOffset(StandEntity stand, Entity target, double offsetToTarget, double minOffset, double maxOffset) {
+		if (!reachesOut(stand)) {
+			return Mth.clamp(offsetToTarget, minOffset, maxOffset);
+		}
+		LivingEntity user = stand.getUser();
+		double reachScale = StandUserSize.of(stand).reachScale();
+		// The synced offset is relative. StandOffsetFromUser applies the horizontal scale when placing the Stand.
+		double horizontalScale = stand.offsetFromUser.horizontalScale(user);
+		double worldOffset = offsetToTarget + (1.0D - reachScale);
+		double frontOffset = Mth.clamp(worldOffset / horizontalScale, minOffset, maxOffset);
 		double reach = stand.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE);
-		if (offsetToTarget - frontOffset <= reach - 1 || !reachable(stand, target)) {
+		if (worldOffset - frontOffset * horizontalScale <= reach - reachScale) {
 			return frontOffset;
 		}
-		return Math.min(offsetToTarget, maxReach(stand, stand.getUser(), false));
+		double maxReach = maxReach(stand, user, false, reachScale);
+		return inSightAndReach(stand, user, target, maxReach) ? Math.min(worldOffset, maxReach) / horizontalScale : frontOffset;
 	}
 
 	/** Whether a reaching attack whose Stand would stand at the forward offset flies out to the entity instead. */
@@ -227,7 +263,7 @@ public final class StandMeleeReach {
 		}
 		double offsetToTarget = new Vec3(target.getX() - user.getX(), 0, target.getZ() - user.getZ()).length()
 				- (1.0 + target.getBoundingBox().getXsize() / 2.0);
-		return flyOutOffset(stand, target, offsetToTarget, frontOffset) > frontOffset;
+		return flyOutOffset(stand, target, offsetToTarget, frontOffset, frontOffset) > frontOffset;
 	}
 
 	/** The blocks a Stand flies in a tick to strike and back: ten times its movement speed, 1 + speed / 2 (The World 9). */
@@ -237,7 +273,10 @@ public final class StandMeleeReach {
 
 	/** How far from its user a Stand that reaches out counts as away: past its offsets of 1.16 and its idle place. */
 	public static double awayDistance(StandEntity stand) {
-		return Math.max(AWAY_DISTANCE, stand.offsetFromUser.idleOffset.length() + 1);
+		LivingEntity user = stand.getUser();
+		double reachScale = StandUserSize.of(stand).reachScale();
+		double idle = user != null ? stand.offsetFromUser.idleDistance(user) : stand.offsetFromUser.idleOffset.length();
+		return Math.max(AWAY_DISTANCE * reachScale, idle + reachScale);
 	}
 
 	/** Whether a Stand that reaches out and follows its user is away from it to strike, or not back yet. */
@@ -252,8 +291,6 @@ public final class StandMeleeReach {
 
 	/** The share of its strength a Stand under remote control has at its distance from its user. */
 	public static float remoteStrengthFactor(StandEntity stand, LivingEntity user) {
-		double base = baseReach(stand, user);
-		return StandStatFormulas.meleeReachStrengthFactor(stand.distanceTo(user), base,
-				StandStatFormulas.meleeReachMargin(base, true));
+		return strengthFactor(stand, user, stand.distanceTo(user), true);
 	}
 }

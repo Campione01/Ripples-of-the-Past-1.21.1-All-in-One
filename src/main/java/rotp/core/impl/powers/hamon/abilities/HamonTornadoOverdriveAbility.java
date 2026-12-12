@@ -2,6 +2,7 @@ package rotp.core.impl.powers.hamon.abilities;
 
 import java.util.List;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -13,7 +14,6 @@ import rotp.core.impl.powers.hamon.HamonUtil;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
@@ -32,7 +32,7 @@ public class HamonTornadoOverdriveAbility extends HamonActionRuntimeAbility {
 		user.fallDistance = 0.0F;
 		Vec3 movement = user.getDeltaMovement();
 		if (!user.level().isClientSide()) {
-			AABB area = user.getBoundingBox().expandTowards(movement).inflate(1.0D);
+			AABB area = user.getBoundingBox().expandTowards(movement).inflate(StandUserSize.power(user).moveSizeScale());
 			float damage = BASE_DAMAGE;
 			double gravity = user.getAttributeValue(Attributes.GRAVITY);
 			if (gravity > 0.0D && movement.y < -gravity) {
@@ -53,7 +53,7 @@ public class HamonTornadoOverdriveAbility extends HamonActionRuntimeAbility {
 		if (user.isShiftKeyDown()) {
 			user.setDeltaMovement(0.0D, movement.y < 0.0D ? movement.y * 1.05D : 0.0D, 0.0D);
 		}
-		HamonUtil.emitHamonSparkParticles(user.level(), user instanceof Player player ? player : null, user.position(),
+		HamonUtil.emitHamonSparkParticles(user, user.position(),
 				hamon.getHamonDamageMultiplier() / HamonData.MAX_HAMON_STRENGTH_MULTIPLIER * 0.25F);
 	}
 

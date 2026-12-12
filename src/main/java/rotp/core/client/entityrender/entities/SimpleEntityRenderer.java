@@ -12,6 +12,7 @@ import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.customobjects.EntityWithStandSkin;
+import rotp.core.customobjects.entity_projectile.DamagingEntity;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 
@@ -110,6 +111,10 @@ public class SimpleEntityRenderer<T extends Entity, M extends EntityModel<T>> ex
 			float xRotation = Mth.lerp(partialTick, entity.xRotO, entity.getXRot());
 			if (offsetModelByEntityHeight) {
 				offsetFromDimensions(entity, model, partialTick, poseStack, buffer, packedLight);
+			}
+			if (entity instanceof DamagingEntity projectile) {
+				float size = projectile.getSizeScale();
+				poseStack.scale(size, size, size);
 			}
 			rotateModel(model, entity, partialTick, yRotation, xRotation, poseStack);
 			doRender(entity, model, partialTick, poseStack, buffer, packedLight);

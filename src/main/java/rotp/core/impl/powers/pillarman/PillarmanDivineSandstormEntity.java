@@ -84,13 +84,15 @@ public class PillarmanDivineSandstormEntity extends ModdedProjectileEntity {
 		if (level().isClientSide()) {
 			Vec3 center = getBoundingBox().getCenter();
 			int count = Math.max((int) (this.particlesCount * damageWearOffMultiplier()), 1);
+			// Both stationary particle factories read their X argument as a size reduction of X / 2.
+			double sizeReduction = 2.0D * (1.0D - getFxScale());
 			for (int i = 0; i < count; i++) {
 				Vec3 particleVec = center.add(new Vec3(
 						random.nextDouble() - 1.0,
 						random.nextDouble() - 1.0,
 						random.nextDouble() - 1.0)
 						.normalize().scale(random.nextDouble() * radius));
-				level().addParticle(setParticle(), false, particleVec.x, particleVec.y, particleVec.z, 0, 0, 0);
+				level().addParticle(setParticle(), false, particleVec.x, particleVec.y, particleVec.z, sizeReduction, 0, 0);
 			}
 		}
 	}

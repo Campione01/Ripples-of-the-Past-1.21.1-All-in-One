@@ -79,7 +79,7 @@ public class HamonCutterAbility extends HamonActionRuntimeAbility {
 				level.addFreshEntity(cutter);
 			}
 			if (shootingPos != null) {
-				HamonUtil.emitHamonSparkParticles(level, user instanceof Player player ? player : null, shootingPos, 0.75F);
+				HamonUtil.emitHamonSparkParticles(user, shootingPos, 0.75F);
 			}
 			if (!(user instanceof Player player) || !player.getAbilities().instabuild) {
 				sourceItem.shrink(1);

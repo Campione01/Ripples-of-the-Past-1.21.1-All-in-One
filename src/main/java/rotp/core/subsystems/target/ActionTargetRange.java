@@ -1,5 +1,6 @@
 package rotp.core.subsystems.target;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
@@ -21,6 +22,16 @@ public final class ActionTargetRange {
 	public static final double DEFAULT_BLOCK_RANGE_SQ = 100.0D;
 
 	private ActionTargetRange() {}
+
+	public static double scaledRangeSq(LivingEntity user, double baseSq) {
+		double scale = StandUserSize.power(user).reachScale();
+		return baseSq * scale * scale;
+	}
+
+	public static double scaledLongRangeSq(LivingEntity user, double baseSq) {
+		double scale = StandUserSize.power(user).rangeScale();
+		return baseSq * scale * scale;
+	}
 
 	/** 1.16 StandAction.getPerformer: the Stand while it is out, its user otherwise. */
 	public static LivingEntity standPerformer(LivingEntity user) {

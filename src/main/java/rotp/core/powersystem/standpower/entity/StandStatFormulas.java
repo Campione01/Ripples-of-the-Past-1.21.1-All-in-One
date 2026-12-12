@@ -5,6 +5,7 @@ import java.util.Random;
 import javax.annotation.Nullable;
 
 import rotp.core.JojoModConfig;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.StandPower;
 
 import net.minecraft.core.BlockPos;
@@ -36,12 +37,30 @@ public class StandStatFormulas {
 		return 0.5F + (float) ordinaryPower(strength) / 16 * finisherMeter;
 	}
 
+	/** @deprecated Use {@link #getHeavyPunchBlastRadius(StandEntity)} for a live Stand. */
+	@Deprecated
 	public static float getHeavyPunchBlastRadius(double strength) {
 		return Math.min((float) ordinaryPower(strength) * 0.175f, 10);
 	}
 
+	/** The blast uses the move's scale once, independently of the damage multiplier. */
+	public static float getHeavyPunchBlastRadius(StandEntity stand) {
+		return getHeavyPunchBlastRadius(stand.getUnscaledAttackDamage()) * StandUserSize.of(stand).moveSizeScale();
+	}
+
+	/** A wall impact loses half a block at normal size, in the same units as the punch's scaled blast. */
+	public static float getHeavyImpactBlastRadius(StandEntity stand, float blastRadius) {
+		return Math.max(blastRadius - 0.5F * StandUserSize.of(stand).moveSizeScale(), 0F);
+	}
+
+	/** @deprecated Use {@link #getChargedHeavyBlastRadius(StandEntity)} for a live Stand. */
+	@Deprecated
 	public static float getChargedHeavyBlastRadius(double strength) {
 		return Math.min((float) ordinaryPower(strength) * 0.25F, 10);
+	}
+
+	public static float getChargedHeavyBlastRadius(StandEntity stand) {
+		return getChargedHeavyBlastRadius(stand.getUnscaledAttackDamage()) * StandUserSize.of(stand).moveSizeScale();
 	}
 
 	public static float getBlockShardVelocity(double strength) {
@@ -294,10 +313,17 @@ public class StandStatFormulas {
 	/**
 	 * The owner's reach rule for close-range Stands (2026-10-30): past the base reach, the larger of the user's reach and
 	 * the Stand's max range, a margin of a quarter of it, at least a block, or of half of it under remote control, at least
-	 * two blocks.
+	 * two blocks at normal size.
+	 * @deprecated Use {@link #meleeReachMargin(double, boolean, double)} with the Stand's reach scale.
 	 */
+	@Deprecated
 	public static double meleeReachMargin(double baseReach, boolean remoteControl) {
-		return remoteControl ? Math.max(baseReach * 0.5, 2) : Math.max(baseReach * 0.25, 1);
+		return meleeReachMargin(baseReach, remoteControl, 1.0D);
+	}
+
+	/** The base reach already includes size. Only the minimum margin still needs scaling. */
+	public static double meleeReachMargin(double baseReach, boolean remoteControl, double reachScale) {
+		return remoteControl ? Math.max(baseReach * 0.5, 2 * reachScale) : Math.max(baseReach * 0.25, reachScale);
 	}
 
 	/** Full strength up to the base reach, then down in a line to a quarter at the end of the margin. */

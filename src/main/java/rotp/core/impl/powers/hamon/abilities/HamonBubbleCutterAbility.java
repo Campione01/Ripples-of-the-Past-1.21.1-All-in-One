@@ -10,7 +10,6 @@ import rotp.core.impl.powers.hamon.entity.HamonBubbleCutterEntity;
 
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
@@ -74,7 +73,7 @@ public class HamonBubbleCutterAbility extends HamonActionRuntimeAbility {
 				level.addFreshEntity(cutter);
 			}
 			if (shootingPos != null) {
-				HamonUtil.emitHamonSparkParticles(level, user instanceof Player player ? player : null, shootingPos, 0.75F);
+				HamonUtil.emitHamonSparkParticles(user, shootingPos, 0.75F);
 			}
 		}
 	}

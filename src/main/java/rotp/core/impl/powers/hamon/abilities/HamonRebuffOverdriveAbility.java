@@ -2,6 +2,7 @@ package rotp.core.impl.powers.hamon.abilities;
 
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.sound.ClientVoiceLineManager;
 import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.client.sound.HamonSparksLoopSound;
@@ -405,7 +406,7 @@ public class HamonRebuffOverdriveAbility extends HamonActionRuntimeAbility {
 								() -> target.addEffect(new MobEffectInstance(ModStatusEffects.HAMON_SHOCK, 50, 0, false, false, true)));
 					}
 				}
-				target.knockback(properCounter ? COUNTER_KNOCKBACK : NORMAL_KNOCKBACK,
+				target.knockback((properCounter ? COUNTER_KNOCKBACK : NORMAL_KNOCKBACK) * StandUserSize.power(user).statScale(),
 						user.getX() - target.getX(), user.getZ() - target.getZ());
 			}
 			// 1.16 doMeleeAttack: a player's own fist/weapon hit lands too, Hamon or not

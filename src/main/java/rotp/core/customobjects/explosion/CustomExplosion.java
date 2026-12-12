@@ -65,6 +65,8 @@ import net.neoforged.neoforge.network.PacketDistributor;
 public abstract class CustomExplosion extends Explosion {
 	private static final int MAX_NETWORK_BLOCKS = 32_768;
 	protected Vec3 whyTheFuckDidTheyDeleteThis;
+	private record SkillDamage(float baseRadius, float multiplier) {}
+	@Nullable private SkillDamage skillDamage;
 
 	public CustomExplosion(Level level, @Nullable Entity source, @Nullable DamageSource damageSource, 
 			double x, double y, double z, 
@@ -89,6 +91,14 @@ public abstract class CustomExplosion extends Explosion {
 				x, y, z, 
 				radius, fire, blockInteraction, 
 				smallParticles, largeParticles, sound);
+	}
+
+	// Only the effect radius determines reach and falloff. The original radius still sets damage at a given impact.
+	protected CustomExplosion(Level level, @Nullable Entity source, @Nullable DamageSource damageSource,
+			double x, double y, double z, float baseRadius, boolean fire, BlockInteraction blockInteraction,
+			float radiusScale, float damageScale) {
+		this(level, source, damageSource, x, y, z, baseRadius * radiusScale, fire, blockInteraction);
+		this.skillDamage = new SkillDamage(baseRadius, damageScale);
 	}
 
 	/** Client-side cpnstructor that can be used as a CustomExplosionSupplier. 
@@ -378,8 +388,9 @@ public abstract class CustomExplosion extends Explosion {
 	}
 
 	public float getEntityDamageAmount(Entity entity, double impact) {
-		double diameter = radius() * 2;
-		return (float)((impact * impact + impact) / 2.0 * 7.0 * diameter + 1.0);
+		double diameter = (skillDamage == null ? radius() : skillDamage.baseRadius()) * 2;
+		float damage = (float)((impact * impact + impact) / 2.0 * 7.0 * diameter + 1.0);
+		return skillDamage == null ? damage : damage * skillDamage.multiplier();
 	}
 
 	public float getKnockbackMultiplier(Entity entity) {

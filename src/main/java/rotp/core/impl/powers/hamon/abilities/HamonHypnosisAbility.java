@@ -4,6 +4,7 @@ import java.util.Optional;
 
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.input.ClientsideAim;
 import rotp.core.client.particle.CustomParticlesHelper;
 import rotp.core.client.sound.HamonSparksLoopSound;
@@ -128,7 +129,8 @@ public class HamonHypnosisAbility extends HamonActionRuntimeAbility {
 			return ConditionCheck.NEGATIVE;
 		}
 		// 1.16 Action.checkRangeAndTarget, before HamonHypnosis.checkTarget
-		if (!ActionTargetRange.isEntityWithinRange(user, target.getMainEntity(), ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ)) {
+		if (!ActionTargetRange.isEntityWithinRange(user, target.getMainEntity(),
+				ActionTargetRange.scaledRangeSq(user, ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ))) {
 			return ConditionCheck.createNegative("target_too_far");
 		}
 		if (!(target.getMainEntity() instanceof LivingEntity livingTarget)) {
@@ -147,7 +149,7 @@ public class HamonHypnosisAbility extends HamonActionRuntimeAbility {
 		Vec3 targetPos = userPos.add(user.getLookAngle().scale(distanceToTarget));
 		Vec3 particlesPos = userPos.add(targetPos.subtract(userPos).scale(0.5D));
 		HamonSparksLoopSound.playSparkSound(user, particlesPos, 1.0F, true);
-		CustomParticlesHelper.createHamonSparkParticles(null, particlesPos, 1);
+		CustomParticlesHelper.createHamonSparkParticles(null, particlesPos, 1, StandUserSize.power(user).fxScale());
 	}
 
 	// 1.16 JojoModUtil.getDistance: from the eyes to where a line towards the box's eye-level centre enters it.

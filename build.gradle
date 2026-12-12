@@ -38,6 +38,10 @@ group = mod_group_id
 
 repositories {
     mavenLocal()
+    maven {
+        url = uri(providers.gradleProperty('pehkuiMaven').getOrElse('.bootstrap/pehkui-maven'))
+        content { includeModule('virtuoel', 'Pehkui') }
+    }
     mavenCentral()
 }
 
@@ -87,7 +91,13 @@ neoForge {
         gameTestServer_ROTP {
             type = "gameTestServer"
             gameDirectory = project.layout.buildDirectory.dir("run-gametest-core")
-            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+            systemProperty 'neoforge.enabledGameTestNamespaces', "${project.mod_id},rotp_body_scale"
+        }
+
+        bodyScaleGameTestServer {
+            type = 'gameTestServer'
+            gameDirectory = project.layout.buildDirectory.dir('run-gametest-body-scale')
+            systemProperty 'neoforge.enabledGameTestNamespaces', 'rotp_body_scale'
         }
 
         goldExperiencePackedExclusionsGameTestServer {
@@ -129,12 +139,21 @@ neoForge {
 tasks.named('processBackendConfigTestResources', ProcessResources) {
     from('src/main/resources') {
         include 'data/jojo_ripples/structure/empty.nbt'
+        eachFile { it.path = 'data/rotp_body_scale/structure/empty.nbt' }
+        includeEmptyDirs = false
+    }
+    from('src/main/resources') {
+        include 'data/jojo_ripples/structure/empty.nbt'
         eachFile { it.path = 'data/rotp_backend_config/structure/empty.nbt' }
         includeEmptyDirs = false
     }
 }
 
 tasks.named('runBackendConfigGameTestServer') {
+    dependsOn(tasks.named('backendConfigTestClasses'))
+}
+
+tasks.named('runBodyScaleGameTestServer') {
     dependsOn(tasks.named('backendConfigTestClasses'))
 }
 
@@ -151,6 +170,7 @@ configurations {
 }
 
 dependencies {
+    compileOnly 'virtuoel:Pehkui:3.8.3+1.21-neoforge'
     implementation "net.neoforged:neoforge:${neo_version}"
     jarJar(implementation('team.unnamed:mocha')) {
     	version {
@@ -889,6 +909,17 @@ def bootstrapSmoke = { JavaExec task ->
     task.workingDir = dir
     task.systemProperty 'java.io.tmpdir', dir.path
     task.doFirst { dir.mkdirs() }
+}
+
+tasks.register('standUserSizeMathTest', JavaExec) {
+    group = 'verification'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.api.stand.StandUserSizeMathTest'
+}
+
+tasks.named('check') {
+    dependsOn tasks.named('standUserSizeMathTest')
 }
 
 tasks.register('standHudMountSmokeTest', JavaExec) {

@@ -39,6 +39,9 @@ public class JojoModLivingVariables implements INBTSerializable<CompoundTag>, Ti
 			JojoMod.resLoc("dying_body_swimming_speed"), -0.5, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
 	
 	public boolean isDyingBody = false;
+	// Body modifiers are transient. Save the fraction so a reload cannot apply the same health change twice.
+	public float bodyScaleMaximum;
+	public float loadedBodyHealthFraction = -1;
 	private int dyingBodyTimer = -1;
 	private int dyingBodyDuration = 1;
 	public Vec3 bleedingParticlesPos = null;
@@ -190,6 +193,7 @@ public class JojoModLivingVariables implements INBTSerializable<CompoundTag>, Ti
 		nbt.putBoolean("FoundArrow", foundAnArrow);
 		nbt.putInt("FindMoreArrowsTimer", findMoreArrowsTimer);
 		nbt.putInt("ArrowsInStreak", arrowsInStreak);
+		if (bodyScaleMaximum > 0) nbt.putFloat("BodyHealthFraction", entity.getHealth() / bodyScaleMaximum);
 		return nbt;
 	}
 
@@ -201,6 +205,7 @@ public class JojoModLivingVariables implements INBTSerializable<CompoundTag>, Ti
 		foundAnArrow = nbt.getBoolean("FoundArrow");
 		findMoreArrowsTimer = nbt.getInt("FindMoreArrowsTimer");
 		arrowsInStreak = nbt.getInt("ArrowsInStreak");
+		loadedBodyHealthFraction = nbt.contains("BodyHealthFraction") ? nbt.getFloat("BodyHealthFraction") : -1;
 	}
 	
 	

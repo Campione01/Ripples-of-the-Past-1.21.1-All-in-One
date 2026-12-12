@@ -14,6 +14,7 @@ import rotp.core.client.entityanim.pose.AnimFramePose;
 import rotp.core.client.entityanim.pose.AnimatedEntity;
 import rotp.core.client.entityanim.pose.AnimFramePose.ModelPartFrame;
 import rotp.core.client.entityrender.stand.StandEntityRenderer;
+import rotp.core.client.standskin.StandSkin;
 import rotp.core.mechanics.clothes.mannequin.MannequinEntity;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.compat.v1_21_4.missingmethods._PartPose;
@@ -64,18 +65,30 @@ public class ModelUtil {
 	}
 
 	@Nullable
-	public static Vec3 getModelPartPos(Entity entity, AnimFramePose clientSavedPose, 
+	@SuppressWarnings("unchecked")
+	public static Vec3 getModelPartPos(Entity entity, AnimFramePose clientSavedPose,
 			String modelPartName, Vec3 modelPartOffset) {
 		EntityModel<?> model = getEntityModel(entity);
-		return model != null ? getModelPartPos(
-				model, clientSavedPose, 
+		Vec3 pos = model != null ? getModelPartPos(model, clientSavedPose,
 				modelPartName, modelPartOffset) : null;
+		if (pos == null || !(entity instanceof LivingEntity living)) {
+			return pos;
+		}
+		// Match LivingEntityRenderer and StandEntityRenderer around the model's origin at the feet.
+		float scale = living.getScale();
+		if (living instanceof StandEntity stand && getEntityRenderer(stand) instanceof StandEntityRenderer renderer) {
+			StandSkin skin = renderer.getStandSkin(stand);
+			if (skin != null && skin.hasModelScale()) {
+				float[] skinScale = skin.getModelScale();
+				return pos.multiply(scale * skinScale[0], scale * skinScale[1], scale * skinScale[0]);
+			}
+		}
+		return pos.scale(scale);
 	}
 	
 	// NOT-common code friendly method
 	@Nullable
 	// FIXME !!! IT'S NOT SAVING THE HEAD ROTATION WHAT THE FUCKKKKKKK
-	// FIXME consider the entity scaling done in the renderer
 	static Vector3f offset = new Vector3f();
 	static Matrix4f pose = new Matrix4f();
 	public static Vec3 getModelPartPos(Model model, AnimFramePose savedPose, 

@@ -116,6 +116,8 @@ public class MRRedBindRenderer extends EntityRenderer<MRRedBindEntity> {
 
 		poseStack.pushPose();
 		MRRedBindFrame.apply(poseStack, extentVec);
+		float size = entity.getSizeScale();
+		poseStack.scale(size, size, 1.0F);
 		RenderType renderType = alpha > 0.0F
 				? ModRenderTypes.standTranslucent(InventoryMenu.BLOCK_ATLAS)
 				: buffer instanceof OutlineBufferSource ? RenderType.outline(InventoryMenu.BLOCK_ATLAS) : null;
@@ -144,7 +146,8 @@ public class MRRedBindRenderer extends EntityRenderer<MRRedBindEntity> {
 					foreArm = rotateVec(foreArm, getPartRotation(ModelPart.BODY, phase, anim), true);
 					foreArm = rotateVec(foreArm, getPartRotation(ModelPart.LEFT_ARM, phase, anim), true);
 					foreArm = rotateVec(foreArm, getPartRotation(ModelPart.LEFT_FOREARM, phase, anim), true);
-					originPos = originPos.add(posArmLeft.add(shoulder).add(foreArm).yRot(yRot * MathUtil.DEG_TO_RAD));
+					originPos = originPos.add(posArmLeft.add(shoulder).add(foreArm)
+							.scale(entity.getOwnerVisualScale()).yRot(yRot * MathUtil.DEG_TO_RAD));
 				}
 				else {
 					Vec3 posArmRight = new Vec3(0.3515625, -0.1171875, 0);
@@ -154,7 +157,8 @@ public class MRRedBindRenderer extends EntityRenderer<MRRedBindEntity> {
 					foreArm = rotateVec(foreArm, getPartRotation(ModelPart.BODY, phase, anim), false);
 					foreArm = rotateVec(foreArm, getPartRotation(ModelPart.RIGHT_ARM, phase, anim), false);
 					foreArm = rotateVec(foreArm, getPartRotation(ModelPart.RIGHT_FOREARM, phase, anim), false);
-					originPos = originPos.add(posArmRight.add(shoulder).add(foreArm).yRot(yRot * MathUtil.DEG_TO_RAD));
+					originPos = originPos.add(posArmRight.add(shoulder).add(foreArm)
+							.scale(entity.getOwnerVisualScale()).yRot(yRot * MathUtil.DEG_TO_RAD));
 				}
 			}
 		}

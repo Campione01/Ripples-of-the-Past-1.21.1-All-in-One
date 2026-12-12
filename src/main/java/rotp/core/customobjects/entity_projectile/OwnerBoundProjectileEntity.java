@@ -58,7 +58,10 @@ public abstract class OwnerBoundProjectileEntity extends ModdedProjectileEntity 
 	public void tick() {
 		ownerTimeStep = nextOwnerTimeStep();
 		ownerTicks += ownerTimeStep;
-		Entity owner = getOwner();
+		LivingEntity owner = getOwner();
+		if (!level().isClientSide() && owner != null && owner.isAlive() && followsOwnerSize()) {
+			updateOwnerSize(owner);
+		}
 		if (owner != null && shouldFollowOwner()) {
 			Vec3 offset = ownerOffset();
 			setPos(owner.getX() + offset.x, owner.getY() + offset.y, owner.getZ() + offset.z);
@@ -182,6 +185,11 @@ public abstract class OwnerBoundProjectileEntity extends ModdedProjectileEntity 
 	 * @return true when the projectile should track the owner's position each tick.
 	 */
 	protected abstract boolean shouldFollowOwner();
+
+	/** Attached limbs and strings follow the owner even while their tip moves independently. */
+	protected boolean followsOwnerSize() {
+		return true;
+	}
 
 	/**
 	 * @return offset from the owner's position. Default zero (sticks to owner exactly).

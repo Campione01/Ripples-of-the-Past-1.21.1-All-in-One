@@ -99,7 +99,7 @@ public class StandEntityHeavyPunchChargedAbility extends StandEntityAbility {
 	}
 
 	public static float calcExplosionRadius(StandEntity stand) {
-		return StandStatFormulas.getChargedHeavyBlastRadius(stand.getAttackDamage());
+		return StandStatFormulas.getChargedHeavyBlastRadius(stand);
 	}
 
 	public static class StandEntityChargedHeavy extends EntityActionInstance implements SyncedDataHolderExtended {

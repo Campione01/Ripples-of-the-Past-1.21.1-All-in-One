@@ -2,6 +2,7 @@ package rotp.core.impl.powers.hamon.abilities;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.Power;
@@ -31,8 +32,9 @@ public class HamonProjectileShieldAbility extends HamonActionRuntimeAbility {
 		if (level.isClientSide()) {
 			return;
 		}
+		float scale = StandUserSize.power(user).moveSizeScale();
 		HamonProjectileShieldEntity shield = level.getEntitiesOfClass(HamonProjectileShieldEntity.class,
-				user.getBoundingBox().inflate(6.0D), entity -> entity.getOwnerEntity() == user)
+				user.getBoundingBox().inflate(6.0D * scale), entity -> entity.getOwnerEntity() == user)
 				.stream()
 				.findFirst()
 				.orElse(null);
@@ -44,11 +46,11 @@ public class HamonProjectileShieldAbility extends HamonActionRuntimeAbility {
 				}
 				shieldAction.shieldSpawned = true;
 			}
-			shield = new HamonProjectileShieldEntity(level, user, SHIELD_WIDTH, SHIELD_HEIGHT);
+			shield = new HamonProjectileShieldEntity(level, user, SHIELD_WIDTH * scale, SHIELD_HEIGHT * scale);
 			level.addFreshEntity(shield);
 		}
 		else {
-			shield.refresh(user, SHIELD_WIDTH, SHIELD_HEIGHT);
+			shield.refresh(user, SHIELD_WIDTH * scale, SHIELD_HEIGHT * scale);
 		}
 	}
 

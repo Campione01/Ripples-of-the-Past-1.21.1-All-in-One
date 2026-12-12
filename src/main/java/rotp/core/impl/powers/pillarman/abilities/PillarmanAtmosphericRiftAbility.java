@@ -1,5 +1,6 @@
 package rotp.core.impl.powers.pillarman.abilities;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModParticles;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.Power;
@@ -104,11 +105,12 @@ public class PillarmanAtmosphericRiftAbility extends PillarmanActionAbility {
 		private void addBloodParticles(LivingEntity user) {
 			Level level = level();
 			RandomSource random = user.getRandom();
+			double spread = user.getBbWidth() + 0.5D * StandUserSize.power(user).fxScale();
 			for (int i = 0; i < 3; i++) {
 				Vec3 particlePos = user.position().add(
-						(random.nextDouble() - 0.5D) * (user.getBbWidth() + 0.5D),
+						(random.nextDouble() - 0.5D) * spread,
 						random.nextDouble() * user.getBbHeight(),
-						(random.nextDouble() - 0.5D) * (user.getBbWidth() + 0.5D));
+						(random.nextDouble() - 0.5D) * spread);
 				level.addParticle(ModParticles.BLOOD.get(), particlePos.x, particlePos.y, particlePos.z,
 						(random.nextDouble() - 0.5D) / 2.0D,
 						(random.nextDouble() - 0.5D) / 2.0D,
@@ -130,10 +132,11 @@ public class PillarmanAtmosphericRiftAbility extends PillarmanActionAbility {
 			int ticksHeld = HOLD_TO_FIRE_TICKS + performTicks;
 			if (ticksHeld >= HOLD_TO_FIRE_TICKS && ticksHeld % 2 == 0) {
 				Level level = level();
+				var size = StandUserSize.power(user);
 				PillarmanDivineSandstormEntity sandstormWave = new PillarmanDivineSandstormEntity(level, user, 0)
 						.setAtmospheric(true)
-						.setRadius(0.5F)
-						.setDamage(2.0F)
+						.setRadius(0.5F * size.moveSizeScale())
+						.setDamage(2.0F * size.statScale())
 						.setDuration(60);
 				sandstormWave.shootFromRotation(user, 1.75F, 1.0F);
 				level.addFreshEntity(sandstormWave);

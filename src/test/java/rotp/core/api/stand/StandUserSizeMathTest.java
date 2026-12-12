@@ -1,0 +1,97 @@
+package rotp.core.api.stand;
+
+import java.util.List;
+import java.util.Map;
+
+import net.minecraft.SharedConstants;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.neoforged.fml.loading.LoadingModList;
+import rotp.core.subsystems.scale.BodyScaleMath;
+import rotp.core.subsystems.scale.MaidMarriageStageDetector;
+
+public final class StandUserSizeMathTest {
+	private StandUserSizeMathTest() {}
+
+	public static void main(String[] args) {
+		growthAndShrink();
+		juvenileAndSpecies();
+		incomingDamage();
+		equipment();
+		System.out.println("StandUserSizeMathTest passed");
+	}
+
+	private static void growthAndShrink() {
+		for (double size : new double[] {0.0625, 0.15, 0.20, 0.5, 0.8, 1, 1.1, 1.5, 1.6}) {
+			near(stats(size, 1), Math.max(0.2, size));
+		}
+		for (double size : new double[] {1.87, 2, 3, 4, 16}) {
+			near(stats(size, 1), 2 - 0.4 * Math.exp(-2.5 * (size - 1.6)));
+		}
+		double h = 1E-7;
+		near((BodyScaleMath.growth(1.6 + h, 1.6, 0.4) - BodyScaleMath.growth(1.6 - h, 1.6, 0.4)) / (2 * h), 1);
+		near(BodyScaleMath.growth(2, 1.6, 0), 1.6);
+		near(BodyScaleMath.towardOne(0.999F, 0.005F), 1);
+		near(BodyScaleMath.towardOne(1.3F, 0.005F), 1.295);
+	}
+
+	private static void juvenileAndSpecies() {
+		double[] stages = {0.25, 0.4, 0.65};
+		for (String name : List.of("INFANT", "JUVENILE", "MIDDLE", "CHILD", "ADULT")) {
+			int index = MaidMarriageStageDetector.index(name);
+			near(stats(1, index < 0 ? 1 : stages[index]), switch (name) {
+				case "INFANT" -> 0.25;
+				case "JUVENILE" -> 0.4;
+				case "ADULT" -> 1;
+				default -> 0.65;
+			});
+		}
+		near(stats(1, 0.35), 0.35);
+		near(stats(0.5, 0.35), 0.20);
+		near(BodyScaleMath.largeSpecies(1.49, 1.5), 1);
+		near(BodyScaleMath.largeSpecies(1.5, 1.5), 1.5);
+		near(BodyScaleMath.stats(0.5, 1.55, 1, 1, 0.2, 1.6, 0.4), 0.775);
+	}
+
+	private static double stats(double size, double juvenile) {
+		return BodyScaleMath.stats(size, 1, juvenile, 1, 0.2, 1.6, 0.4);
+	}
+
+	private static void incomingDamage() {
+		near(BodyScaleMath.incoming(0.1, false, false, false, 5, 2), 5);
+		near(BodyScaleMath.incoming(0.5, false, false, false, 5, 2), 2);
+		near(BodyScaleMath.incoming(0.5, true, false, false, 5, 2), 0.5);
+		near(BodyScaleMath.incoming(0.5, true, true, false, 5, 2), 1);
+		near(BodyScaleMath.incoming(1.6, false, false, false, 5, 2), 1);
+		near(BodyScaleMath.incoming(1.6, false, false, true, 5, 2), 0.625);
+		near(BodyScaleMath.incoming(2.2, true, false, false, 5, 2), 2);
+	}
+
+	private static void equipment() {
+		LoadingModList.of(List.of(), List.of(), List.of(), List.of(), Map.of());
+		SharedConstants.tryDetectVersion();
+		Bootstrap.bootStrap();
+		AttributeInstance hp = new AttributeInstance(Attributes.MAX_HEALTH, ignored -> {});
+		hp.setBaseValue(20);
+		add(hp, "body", BodyScaleMath.baseDelta(hp.getBaseValue(), 0.5), Operation.ADD_VALUE);
+		add(hp, "ring", 10, Operation.ADD_VALUE);
+		near(hp.getValue(), 20);
+		add(hp, "charm", 0.2, Operation.ADD_MULTIPLIED_BASE);
+		near(hp.getValue(), 24);
+		add(hp, "relic", 0.5, Operation.ADD_MULTIPLIED_TOTAL);
+		near(hp.getValue(), 36);
+		near(hp.getBaseValue(), 20);
+	}
+
+	private static void add(AttributeInstance hp, String name, double bonus, Operation operation) {
+		hp.addTransientModifier(new AttributeModifier(ResourceLocation.fromNamespaceAndPath("jojo_ripples", name), bonus, operation));
+	}
+
+	private static void near(double actual, double expected) {
+		if (!(Math.abs(actual - expected) < 1E-6)) throw new AssertionError("Expected " + expected + ", got " + actual);
+	}
+}

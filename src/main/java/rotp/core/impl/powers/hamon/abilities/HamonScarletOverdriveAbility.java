@@ -1,5 +1,6 @@
 package rotp.core.impl.powers.hamon.abilities;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModParticles;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.mechanics.KnockbackCollisionImpact;
@@ -59,7 +60,7 @@ public class HamonScarletOverdriveAbility extends HamonSunlightYellowOverdriveAb
 						target.getSoundSource(), energySpentRatio, 1.0F);
 				userHamon.hamonPointsFromAction(HamonData.HamonStat.STRENGTH,
 						getActualMaxEnergy(userHamon) * energySpentRatio * efficiency);
-				DamageUtil.knockback3d(target, 2.0F, -5.0F, user.getYRot());
+				DamageUtil.knockback3d(target, 2.0F * StandUserSize.power(user).statScale(), -5.0F, user.getYRot());
 				if (userHamon.isSkillLearned(ModHamonSkills.HAMON_SPREAD.get())) {
 					KnockbackCollisionImpact.getHandler(target)
 							.onPunchSetKnockbackImpact(target.getDeltaMovement(), user)

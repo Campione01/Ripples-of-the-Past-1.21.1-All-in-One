@@ -5,6 +5,7 @@ import java.util.List;
 import javax.annotation.Nullable;
 
 import rotp.core.JojoModConfig;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModCriteriaTriggers;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.init.ModItems;
@@ -22,6 +23,7 @@ import rotp.core.util.functions.DamageUtil;
 import rotp.core.impl.powers.hamon.EntityHamonChargeState;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.hamon.ModHamonSkills;
+import rotp.core.impl.powers.hamon.entity.CrimsonBubbleEntity;
 import rotp.core.impl.powers.pillarman.PillarmanData;
 
 import net.minecraft.core.particles.ParticleOptions;
@@ -69,6 +71,7 @@ public final class HamonAbilityHelpers {
 
 	@Nullable
 	public static LivingEntity findFrontConeTarget(LivingEntity user, Level level, double reach, double minCos) {
+		reach *= StandUserSize.power(user).reachScale();
 		Vec3 lookXZ = user.getLookAngle().multiply(1.0, 0.0, 1.0).normalize();
 		AABB cone = user.getBoundingBox().inflate(reach, 0.5, reach).expandTowards(lookXZ.scale(reach));
 		List<LivingEntity> candidates = level.getEntitiesOfClass(LivingEntity.class, cone,
@@ -91,6 +94,7 @@ public final class HamonAbilityHelpers {
 	}
 
 	public static List<LivingEntity> findFrontConeTargets(LivingEntity user, Level level, double reach, double minCos) {
+		reach *= StandUserSize.power(user).reachScale();
 		Vec3 lookXZ = user.getLookAngle().multiply(1.0, 0.0, 1.0).normalize();
 		AABB cone = user.getBoundingBox().inflate(reach, 0.5, reach).expandTowards(lookXZ.scale(reach));
 		Vec3 origin = user.position();
@@ -166,8 +170,10 @@ public final class HamonAbilityHelpers {
 		if (targetHasHamonDamageImmunity(target)) {
 			return false;
 		}
+		StandUserSize.Snapshot size = source.getEntity() instanceof LivingEntity attacker
+				? StandUserSize.power(attacker) : StandUserSize.IDENTITY;
 		float dealtDamage = hamonDamageAfterSuppression(target,
-				damage * (sourceEntityHamonMultiplier(source) * configHamonDamageMultiplier()));
+				damage * (sourceEntityHamonMultiplier(source) * size.statScale() * configHamonDamageMultiplier()));
 		int invulTicks = target.invulnerableTime;
 		float lastHurt = target.lastHurt;
 		target.invulnerableTime = 0;
@@ -176,7 +182,8 @@ public final class HamonAbilityHelpers {
 		target.lastHurt = lastHurt;
 		if (hurt) {
 			target.hurtMarked = true;
-			sendHamonSparkEmitter(target, dealtDamage, sparkParticle);
+			float fxScale = source.getEntity() instanceof CrimsonBubbleEntity bubble ? bubble.getFxScale() : size.fxScale();
+			sendHamonSparkEmitter(target, dealtDamage, sparkParticle, fxScale);
 			applyHamonSpread(target, damage, source);
 			if (target instanceof ServerPlayer player
 					&& target.getItemBySlot(EquipmentSlot.HEAD).is(ModItems.SATIPOROJA_SCARF.get())
@@ -208,7 +215,8 @@ public final class HamonAbilityHelpers {
 		target.lastHurt = lastHurt;
 		if (hurt) {
 			target.hurtMarked = true;
-			sendHamonSparkEmitter(target, dealtDamage, null);
+			sendHamonSparkEmitter(target, dealtDamage, null, source.getEntity() instanceof LivingEntity attacker
+					? StandUserSize.power(attacker).fxScale() : 1.0F);
 			if (target instanceof ServerPlayer player
 					&& target.getItemBySlot(EquipmentSlot.HEAD).is(ModItems.SATIPOROJA_SCARF.get())
 					&& JojoDefinitions.isAffectedByHamon(target)) {
@@ -296,12 +304,13 @@ public final class HamonAbilityHelpers {
 	}
 
 	// 1.16 DamageUtil.dealHamonDamage: every landed Hamon hit sparks on the target, scaled by the dealt damage
-	private static void sendHamonSparkEmitter(LivingEntity target, float dealtDamage, @Nullable ParticleOptions sparkParticle) {
+	private static void sendHamonSparkEmitter(LivingEntity target, float dealtDamage, @Nullable ParticleOptions sparkParticle,
+			float fxScale) {
 		if (target.level().isClientSide()) {
 			return;
 		}
 		TrHamonParticlesPacket packet = TrHamonParticlesPacket.emitter(target,
-				dealtDamage / (HamonData.MAX_HAMON_STRENGTH_MULTIPLIER * 5.0F), 1.0F, sparkParticle);
+				dealtDamage / (HamonData.MAX_HAMON_STRENGTH_MULTIPLIER * 5.0F), 1.0F, sparkParticle, fxScale);
 		if (packet != null) {
 			lastSparkEmitter = packet;
 			TrHamonParticlesPacket.send(target, packet);

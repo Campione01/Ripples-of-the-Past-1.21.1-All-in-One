@@ -143,7 +143,7 @@ public class StandEntityGrabThrowAbility extends StandEntityAbility {
 				if (standGrab != null && standGrab.getGrabbedEntity() != null) {
 					Vec3 throwVec = performer.getLookAngle().scale(2);
 					StandEntity stand = (StandEntity) performer;
-					float explRadius = StandStatFormulas.getHeavyPunchBlastRadius(stand.getAttackDamage());
+					float explRadius = StandStatFormulas.getHeavyPunchBlastRadius(stand);
 					standGrab.throwGrabbedTarget(target -> applyThrow(target, stand, throwVec, explRadius));
 				}
 				StandPower standPower = StandPower.get(getPowerUser());
@@ -160,7 +160,7 @@ public class StandEntityGrabThrowAbility extends StandEntityAbility {
 			KnockbackCollisionImpact kbImpact = KnockbackCollisionImpact.getHandler(target);
 			if (kbImpact != null) {
 				kbImpact.onPunchSetKnockbackImpact(throwVec, stand)
-						.withImpactExplosion(Math.max(explRadius - 0.5F, 0), null, 0);
+						.withImpactExplosion(StandStatFormulas.getHeavyImpactBlastRadius(stand, explRadius), null, 0);
 			}
 		}
 

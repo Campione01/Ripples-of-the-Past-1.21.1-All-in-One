@@ -9,6 +9,7 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 
 import rotp.core.JojoModLivingVariables;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.client.ClientProxy;
 import rotp.core.client.particle.CustomParticlesHelper;
@@ -55,6 +56,8 @@ public class HamonSendoOverdriveEntity extends Entity implements IEntityWithComp
 	private float points;
 	@Nullable private Direction.Axis axis;
 	public float radius;
+	private float moveScale = 1.0F;
+	private float fxScale = 1.0F;
 	public float sparksAngle = (float) Math.PI * 2.0F;
 	private int wavesToAdd;
 	private int addedWaves;
@@ -83,6 +86,12 @@ public class HamonSendoOverdriveEntity extends Entity implements IEntityWithComp
 	public HamonSendoOverdriveEntity setRadius(float radius) {
 		this.radius = Math.max(radius, 0.0F);
 		return this;
+	}
+
+	public HamonSendoOverdriveEntity setRadius(float baseRadius, StandUserSize.Snapshot size) {
+		moveScale = size.moveSizeScale();
+		fxScale = size.fxScale();
+		return setRadius(baseRadius * moveScale);
 	}
 
 	public HamonSendoOverdriveEntity setWaveDamage(float damage) {
@@ -209,7 +218,7 @@ public class HamonSendoOverdriveEntity extends Entity implements IEntityWithComp
 			};
 			Vec3 motion = particleVec.scale(radius / WAVE_TICK_LENGTH);
 			CustomParticlesHelper.addSendoHamonOverdriveParticle(level(), ModParticles.HAMON_SPARK.get(), axis,
-					center.x, center.y, center.z, motion.x, motion.y, motion.z, WAVE_TICK_LENGTH);
+					center.x, center.y, center.z, motion.x, motion.y, motion.z, WAVE_TICK_LENGTH, fxScale);
 		}
 	}
 
@@ -221,10 +230,11 @@ public class HamonSendoOverdriveEntity extends Entity implements IEntityWithComp
 		Vec3 center = getBoundingBox().getCenter();
 		AABB hitBox = new AABB(center, center);
 		if (axis != null) {
+			double halfWidth = WIDTH * 0.5D * moveScale;
 			hitBox = switch (axis) {
-			case X -> hitBox.inflate(WIDTH * 0.5D, radius, radius);
-			case Y -> hitBox.inflate(radius, WIDTH * 0.5D, radius);
-			case Z -> hitBox.inflate(radius, radius, WIDTH * 0.5D);
+			case X -> hitBox.inflate(halfWidth, radius, radius);
+			case Y -> hitBox.inflate(radius, halfWidth, radius);
+			case Z -> hitBox.inflate(radius, radius, halfWidth);
 			};
 		}
 		return hitBox;
@@ -320,6 +330,8 @@ public class HamonSendoOverdriveEntity extends Entity implements IEntityWithComp
 		points = nbt.getFloat("Points");
 		axis = readEnumOrdinal(nbt, "Axis", Direction.Axis.class);
 		radius = nbt.getFloat("Radius");
+		moveScale = nbt.contains("MoveScale") ? nbt.getFloat("MoveScale") : 1.0F;
+		fxScale = nbt.contains("FxScale") ? nbt.getFloat("FxScale") : 1.0F;
 		wavesToAdd = nbt.getInt("WavesToAdd");
 		addedWaves = nbt.getInt("WavesAdded");
 		waves.clear();
@@ -346,6 +358,8 @@ public class HamonSendoOverdriveEntity extends Entity implements IEntityWithComp
 		nbt.putFloat("Points", points);
 		writeEnumOrdinal(nbt, "Axis", axis);
 		nbt.putFloat("Radius", radius);
+		nbt.putFloat("MoveScale", moveScale);
+		nbt.putFloat("FxScale", fxScale);
 		nbt.putInt("WavesToAdd", wavesToAdd);
 		nbt.putInt("WavesAdded", addedWaves);
 		nbt.putIntArray("Waves", waves.stream().mapToInt(wave -> wave.tick).toArray());
@@ -364,6 +378,8 @@ public class HamonSendoOverdriveEntity extends Entity implements IEntityWithComp
 		buffer.writeVarInt(userNetworkId);
 		writeOptionalEnum(buffer, axis);
 		buffer.writeFloat(radius);
+		buffer.writeFloat(moveScale);
+		buffer.writeFloat(fxScale);
 		buffer.writeVarInt(wavesToAdd);
 		buffer.writeVarInt(addedWaves);
 		buffer.writeFloat(sparksAngle);
@@ -381,6 +397,8 @@ public class HamonSendoOverdriveEntity extends Entity implements IEntityWithComp
 		userNetworkId = additionalData.readVarInt();
 		axis = readOptionalEnum(additionalData, Direction.Axis.class);
 		radius = additionalData.readFloat();
+		moveScale = additionalData.readFloat();
+		fxScale = additionalData.readFloat();
 		wavesToAdd = additionalData.readVarInt();
 		addedWaves = additionalData.readVarInt();
 		sparksAngle = additionalData.readFloat();

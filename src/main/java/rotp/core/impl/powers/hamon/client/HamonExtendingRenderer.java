@@ -43,6 +43,8 @@ public class HamonExtendingRenderer<T extends PillarmanExtendingBodyPartEntity, 
                 }
                 poseStack.pushPose();
                 HamonExtendingFrame.apply(poseStack, extentVec);
+                float size = entity.getSizeScale();
+                poseStack.scale(size, size, 1.0F);
                 model.setup(length);
                 VertexConsumer vertexBuilder = buffer.getBuffer(RenderType.entityTranslucent(getTextureLocation(entity)));
                 model.renderToBuffer(poseStack, vertexBuilder, packedLight, 0xFFFFFFFF);

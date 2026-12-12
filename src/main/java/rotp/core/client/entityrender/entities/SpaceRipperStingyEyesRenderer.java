@@ -41,7 +41,8 @@ public class SpaceRipperStingyEyesRenderer<T extends SpaceRipperStingyEyesEntity
 		float xRot = MathUtil.xRotDegFromVec(beamVec);
 		poseStack.mulPose(Axis.YP.rotationDegrees(-90.0F - yRot));
 		poseStack.mulPose(Axis.ZP.rotationDegrees(-xRot));
-		poseStack.scale(1.0F, 0.15F, 0.15F);
+		float width = 0.15F * entity.getSizeScale();
+		poseStack.scale(1.0F, width, width);
 
 		Matrix3f lighting = poseStack.last().normal();
 		lighting.identity();

@@ -38,6 +38,7 @@ import rotp.core.powersystem.standpower.effect.UserStandEffects;
 import rotp.core.powersystem.standpower.entity.StandUserGuard;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.timestop.TimeStopState;
+import rotp.core.subsystems.scale.EntityBodyScaleApplier;
 import rotp.core.subsystems.timestop.TimeStopTravel;
 import rotp.core.util.functions.JojoModUtil;
 import rotp.core.impl.powers.hamon.HamonData;
@@ -456,6 +457,16 @@ public class EventHandler {
 	@SubscribeEvent(priority = EventPriority.LOWEST)
 	public static void breakChargesOnPush(LivingKnockBackEvent event) {
 		EntityActionAbility.onUserPushedInWindup(event);
+	}
+
+	@SubscribeEvent(priority = EventPriority.HIGH)
+	public static void scaleMeleeKnockback(LivingKnockBackEvent event) {
+		EntityBodyScaleApplier.knockback(event);
+	}
+
+	@SubscribeEvent(priority = EventPriority.LOW)
+	public static void scaleIncomingDamage(LivingIncomingDamageEvent event) {
+		EntityBodyScaleApplier.incomingDamage(event);
 	}
 
 	@SubscribeEvent(priority = EventPriority.LOWEST)
@@ -988,6 +999,7 @@ public class EventHandler {
 	@SubscribeEvent
 	public static void onEntityTick(EntityTickEvent.Post event) {
 		onEntityTicked(event.getEntity());
+		if (event.getEntity() instanceof LivingEntity living) EntityBodyScaleApplier.tickLiving(living);
 		InPlaceRevival.afterTick(event.getEntity());
 	}
 

@@ -570,11 +570,10 @@ public class EntityActionInstance implements HeldInput {
 				backAway = 1.0 + targetEntity.getBoundingBox().getXsize() / 2.0;
 			}
 			double offsetToTarget = targetPos.subtract(user.position()).multiply(1, 0, 1).length() - backAway;
-			frontOffset = Mth.clamp(offsetToTarget, minOffset, maxOffset);
 			// a close-range Stand's attack flies out to an entity past its user's reach
-			if (targetEntity != null) {
-				frontOffset = StandMeleeReach.flyOutOffset(standEntity, targetEntity, offsetToTarget, frontOffset);
-			}
+			frontOffset = targetEntity != null
+					? StandMeleeReach.flyOutOffset(standEntity, targetEntity, offsetToTarget, minOffset, maxOffset)
+					: Mth.clamp(offsetToTarget, minOffset, maxOffset);
 		}
 		_setStandOffset(standEntity, new Vec3(0, 0, frontOffset), StandOffsetFromUser.Rotations.HEAD_XY, false);
 		return true;

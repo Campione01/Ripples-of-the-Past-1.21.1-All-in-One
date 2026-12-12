@@ -1,5 +1,6 @@
 package rotp.core.impl.powers.hamon.abilities;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
@@ -183,7 +184,7 @@ public class HamonSendoOverdriveAbility extends HamonActionRuntimeAbility {
 					/ (float) HOLD_TO_FIRE_TICKS, 0.0F, 1.0F);
 
 			HamonSendoOverdriveEntity sendoOverdrive = new HamonSendoOverdriveEntity(level, user, face.getAxis())
-					.setRadius((2.0F + controlRatio * 3.0F) * efficiency)
+					.setRadius((2.0F + controlRatio * 3.0F) * efficiency, StandUserSize.power(user))
 					.setWaveDamage(0.75F * efficiency)
 					.setWavesCount(2 + (int) ((2.0F + Math.min(controlRatio * 3.0F, 2.0F)) * efficiency))
 					.setStatPoints(baseUsageStatPoints);

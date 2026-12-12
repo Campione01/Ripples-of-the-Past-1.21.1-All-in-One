@@ -225,6 +225,11 @@ public class HGBarrierEntity extends OwnerBoundProjectileEntity {
 	}
 
 	@Override
+	protected boolean followsOwnerSize() {
+		return !isAttachedToBlock();
+	}
+
+	@Override
 	public boolean canTickInStoppedTime() {
 		return true;
 	}
@@ -233,7 +238,7 @@ public class HGBarrierEntity extends OwnerBoundProjectileEntity {
 	protected Vec3 ownerOffset() {
 		LivingEntity owner = getOwner();
 		double eyeYOffset = owner != null ? owner.getEyeHeight() : 0.0D;
-		return OWNER_RELATIVE_OFFSET.add(0.0D, eyeYOffset, 0.0D);
+		return OWNER_RELATIVE_OFFSET.scale(getOwnerVisualScale()).add(0.0D, eyeYOffset, 0.0D);
 	}
 
 	@Override

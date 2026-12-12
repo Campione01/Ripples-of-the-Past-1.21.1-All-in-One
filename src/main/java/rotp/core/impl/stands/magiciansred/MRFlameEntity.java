@@ -20,7 +20,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BaseFireBlock;
@@ -107,7 +106,7 @@ public class MRFlameEntity extends ModdedProjectileEntity {
 
 	@Override
 	protected HitResult[] rayTrace() {
-		return new HitResult[] { ProjectileUtil.getHitResultOnMoveVector(this, this::canHitEntity, ClipContext.Block.OUTLINE) };
+		return rayTrace(ClipContext.Block.OUTLINE);
 	}
 
 	@Override
