@@ -22,6 +22,8 @@ import rotp.core.impl.stands.goldexperience.GoldExperienceOrders;
 import rotp.core.network.c2s.ClBirthPresetPacket;
 import rotp.core.powersystem.standpower.StandPower;
 
+import org.lwjgl.glfw.GLFW;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
@@ -30,10 +32,12 @@ import net.minecraft.util.Mth;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
- * Choose Lifeform's birth order slot (創生後指令): the order the next lifeform is born with. A click takes the next one,
- * a right click the one before, the wheel changes a timed one's time in 5-second steps; the server keeps the choice. An
- * order and its variants are one stop (OrderVariants: Timed return), and a chevron beside the slot picks the variant
- * among those a lifeform may be born with.
+ * Choose Lifeform's birth order slot (創生後指令): the order the next lifeform is born with. A click opens its choices to
+ * pick one directly (BirthOrderMenu), a right click takes the one before, the wheel or the arrow keys change a timed one's
+ * time in 5-second steps. The choice is
+ * staged with the rest of the window and goes to the server on Done ({@link #save}). An order and its variants are one
+ * stop (OrderVariants: Timed return), and a chevron beside the slot picks the variant among those a lifeform may be born
+ * with.
  */
 final class BirthOrderSlot extends PaperKit.Action {
     static final String TEXT = "jojo_ripples.birth_orders.";
@@ -47,22 +51,25 @@ final class BirthOrderSlot extends PaperKit.Action {
     private final VariantButton variants;
     // "Birth:" before the order only when alone in its row; two half slots say it in their hover box
     private final boolean saysBirth;
+    private final Runnable onChange;
+    private final BirthOrderMenu menu;
     private int index;
     private List<Component> hoverLines = List.of();
 
     BirthOrderSlot(int x, int y, int width, int height, CommanderProfile profile, @Nullable StandPower power,
-            List<BirthOrderSlot> slots) {
+            List<BirthOrderSlot> slots, List<BirthOrder> saved, BirthOrderMenu menu, Runnable onChange) {
         super(x, y, width, height, Component.empty(), () -> {});
         this.profile = profile;
         this.slots = slots;
         this.power = power;
+        this.onChange = onChange;
+        this.menu = menu;
         this.fullWidth = width;
         this.saysBirth = GoldExperienceChooseLifeformLayout.slotSaysBirth(profile.birthOrderSlots());
         this.entries = OrderVariants.atBirth(profile.orderIds());
         this.variants = new VariantButton(this, x + width - height, y, height);
         options.add(null);
         options.addAll(choices());
-        List<BirthOrder> saved = ClientBirthPresets.get(profile.id());
         BirthOrder current = slots.size() < saved.size() ? saved.get(slots.size()) : null;
         index = 0;
         for (int i = 1; current != null && i < options.size(); i++) {
@@ -90,7 +97,40 @@ final class BirthOrderSlot extends PaperKit.Action {
 
     @Override
     public void onPress() {
-        step(1);
+        List<BirthOrderMenu.Item> items = new ArrayList<>();
+        for (int i = 0; i < options.size(); i++) {
+            int at = i;
+            BirthOrder option = options.get(i);
+            items.add(new BirthOrderMenu.Item(label(option, false), i == index, !inAnotherSlot(option), () -> {
+                index = at;
+                changed();
+            }));
+        }
+        openMenu(items, getX(), fullWidth);
+    }
+
+    private void openMenu(List<BirthOrderMenu.Item> items, int left, int minWidth) {
+        Minecraft minecraft = Minecraft.getInstance();
+        menu.open(minecraft.font, items, left, minWidth, getY(), getY() + getHeight(),
+                minecraft.getWindow().getGuiScaledWidth(), minecraft.getWindow().getGuiScaledHeight());
+    }
+
+    // the chevron's choices: the variants of the chosen stop, by their short names
+    private void openVariants() {
+        BirthOrder chosen = options.get(index);
+        OrderVariants.Entry entry = chosen != null ? entryOf(chosen) : null;
+        if (entry == null || !entry.grouped()) {
+            return;
+        }
+        List<BirthOrderMenu.Item> items = new ArrayList<>();
+        for (ResourceLocation member : entry.members()) {
+            CreatureOrderType type = CreatureOrders.type(member);
+            if (type != null) {
+                items.add(new BirthOrderMenu.Item(variantName(type), member.equals(chosen.orderId()), true,
+                        () -> setVariant(member)));
+            }
+        }
+        openMenu(items, getX(), fullWidth);
     }
 
     @Override
@@ -105,15 +145,32 @@ final class BirthOrderSlot extends PaperKit.Action {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        return scrollY != 0 && stepTime(scrollY > 0 ? 1 : -1);
+    }
+
+    // the time of a timed order from the keyboard too, as the wheel changes it
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (isFocused() && (keyCode == GLFW.GLFW_KEY_RIGHT || keyCode == GLFW.GLFW_KEY_LEFT)) {
+            return stepTime(keyCode == GLFW.GLFW_KEY_RIGHT ? 1 : -1);
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    private boolean stepTime(int by) {
         BirthOrder chosen = options.get(index);
-        if (chosen == null || chosen.param().shape() != OrderParam.Shape.TICKS || scrollY == 0) {
+        if (chosen == null || chosen.param().shape() != OrderParam.Shape.TICKS) {
             return false;
         }
         int max = maxTicks(chosen.orderId());
-        int ticks = Mth.clamp(chosen.param().ticks() + (scrollY > 0 ? STEP_TICKS : -STEP_TICKS), Math.min(STEP_TICKS, max), max);
-        options.set(index, new BirthOrder(chosen.orderId(), OrderParam.ticks(ticks)));
+        options.set(index, new BirthOrder(chosen.orderId(), OrderParam.ticks(steppedTicks(chosen.param().ticks(), by, max))));
         changed();
         return true;
+    }
+
+    /** A timed order's time one step on or back, within one step and the longest time. */
+    static int steppedTicks(int ticks, int by, int max) {
+        return Mth.clamp(ticks + by * STEP_TICKS, Math.min(STEP_TICKS, max), max);
     }
 
     private void step(int by) {
@@ -131,7 +188,14 @@ final class BirthOrderSlot extends PaperKit.Action {
             return;
         }
         List<ResourceLocation> members = entry.members();
-        ResourceLocation next = members.get(Math.floorMod(members.indexOf(chosen.orderId()) + by, members.size()));
+        setVariant(members.get(Math.floorMod(members.indexOf(chosen.orderId()) + by, members.size())));
+    }
+
+    private void setVariant(ResourceLocation next) {
+        BirthOrder chosen = options.get(index);
+        if (chosen == null || next.equals(chosen.orderId())) {
+            return;
+        }
         BirthOrder order = defaultOrder(next);
         if (order != null && order.param().shape() == OrderParam.Shape.TICKS && chosen.param().shape() == OrderParam.Shape.TICKS) {
             order = new BirthOrder(next, OrderParam.ticks(Math.min(chosen.param().ticks(), maxTicks(next))));
@@ -152,11 +216,23 @@ final class BirthOrderSlot extends PaperKit.Action {
     }
 
     private void changed() {
-        List<BirthOrder> orders = slots.stream().map(slot -> slot.options.get(slot.index))
-                .filter(Objects::nonNull).toList();
-        ClientBirthPresets.set(profile.id(), orders);
-        PacketDistributor.sendToServer(new ClBirthPresetPacket(profile.id(), orders));
         refresh();
+        onChange.run();
+    }
+
+    /** The orders the slots show now, in slot order, the empty ones left out. */
+    static List<BirthOrder> orders(List<BirthOrderSlot> slots) {
+        return slots.stream().map(slot -> slot.options.get(slot.index)).filter(Objects::nonNull).toList();
+    }
+
+    /** Done: the staged orders become the profile's birth orders, on the server too; nothing when they did not change. */
+    static boolean save(ResourceLocation profileId, List<BirthOrder> orders) {
+        if (orders.equals(ClientBirthPresets.get(profileId))) {
+            return false;
+        }
+        ClientBirthPresets.set(profileId, orders);
+        PacketDistributor.sendToServer(new ClBirthPresetPacket(profileId, orders));
+        return true;
     }
 
     private void refresh() {
@@ -184,6 +260,9 @@ final class BirthOrderSlot extends PaperKit.Action {
 
     /** The slot and its chevron are their own items: what the order does and how to change it, in the hover box. */
     void offerHoverTips(HoverTip tip, int mouseX, int mouseY) {
+        if (menu.isOpen()) {
+            return;
+        }
         if (visible) {
             tip.offer(this, mouseX, mouseY, () -> hoverLines);
         }
@@ -298,13 +377,13 @@ final class BirthOrderSlot extends PaperKit.Action {
         return a.shape() != OrderParam.Shape.MODE || a.equals(b);
     }
 
-    /** The slot's variant chevron: a click takes the next variant, a right click the one before. */
+    /** The slot's variant chevron: a click opens the variants to pick one, a right click takes the one before. */
     private static final class VariantButton extends PaperKit.Action {
         private final BirthOrderSlot slot;
         private List<Component> hoverLines = List.of();
 
         VariantButton(BirthOrderSlot slot, int x, int y, int size) {
-            super(x, y, size, size, Component.empty(), () -> slot.stepVariant(1));
+            super(x, y, size, size, Component.empty(), slot::openVariants);
             this.slot = slot;
         }
 

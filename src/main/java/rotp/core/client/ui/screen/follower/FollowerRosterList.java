@@ -40,7 +40,7 @@ import net.minecraft.world.phys.Vec3;
  * picks it; a follower with a page of its own has a button that opens it. A permanent lifeform's row is view only: its
  * one button takes it off the panel.
  */
-final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRosterList.Entry> {
+public final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRosterList.Entry> {
 	static final int ROW_HEIGHT = 30;
 	// the 1.16 lifeform frame, its well holding the portrait
 	static final int FRAME = 26;
@@ -116,11 +116,11 @@ final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRosterList
 	}
 
 	/** Who a row is: its name, then its kind's name (lighter) when that says something more. */
-	record Title(Component name, @Nullable Component kind) {
+	public record Title(Component name, @Nullable Component kind) {
 		static final String GAP = "  ";
 
 		/** As one line, for the tooltip and narration: the kind's name in {@code kindColor}. */
-		Component line(int kindColor) {
+		public Component line(int kindColor) {
 			return kind == null ? name
 					: Component.empty().append(name).append(GAP).append(kind.copy().withColor(kindColor & 0xFFFFFF));
 		}
@@ -130,7 +130,7 @@ final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRosterList
 	 * Its own name and its kind's, or one of them when they are the same name: a gene copy carries its kind's name as
 	 * its own, and its row read "狼  狼" (R773 G5-D10). A blank name is no name. The copy's marks stay on the second line.
 	 */
-	static Title title(@Nullable Component name, Supplier<Component> kindName) {
+	public static Title title(@Nullable Component name, Supplier<Component> kindName) {
 		Component kind = kindName.get();
 		if (name == null || isBlank(name)) {
 			return new Title(kind, null);

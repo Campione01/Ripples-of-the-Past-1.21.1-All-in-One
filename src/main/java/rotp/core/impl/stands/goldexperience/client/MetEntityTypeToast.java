@@ -7,6 +7,7 @@ import rotp.core.client.ClientPowerCache;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.client.ui.utils.GuiIcon;
+import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformRoster;
 import rotp.core.init.power.ModStands;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
@@ -79,6 +80,7 @@ public class MetEntityTypeToast implements Toast {
         poseStack.popPose();
     }
 
+    // the Stand the user creates lifeforms with (Gold Experience, Requiem's add-on), in its active skin
     private static StandSkin getGoldExperienceSkin() {
         StandSkinsLoader loader = StandSkinsLoader.getInstance();
         if (loader == null) {
@@ -86,7 +88,7 @@ public class MetEntityTypeToast implements Toast {
         }
 
         StandPower power = ClientPowerCache.getPower(PowerClass.STAND);
-        if (power != null && power.hasPower() && power.getPowerType() == ModStands.GOLD_EXPERIENCE.get()) {
+        if (power != null && power.hasPower() && GoldExperienceLifeformRoster.revertAbility(power) != null) {
             StandSkin skin = loader.getSkin(power);
             if (skin != null) {
                 return skin;

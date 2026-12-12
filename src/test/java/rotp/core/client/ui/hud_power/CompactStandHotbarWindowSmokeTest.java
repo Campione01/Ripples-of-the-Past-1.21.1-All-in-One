@@ -43,8 +43,31 @@ public final class CompactStandHotbarWindowSmokeTest {
 					check(range.startInclusive() == 0, "missing selection must show the first window");
 				}
 				checkRange(count, selected, false, 0, count);
+				var shown = CompactStandHotbarWindow.visibleRange(count, selected, true);
+				check(shown.hiddenBefore() == (shown.startInclusive() > 0), "no left arrow over hidden slots");
+				check(shown.hiddenAfter() == (shown.endExclusive() < count), "no right arrow over hidden slots");
+				var full = CompactStandHotbarWindow.visibleRange(count, selected, false);
+				check(!full.hiddenBefore() && !full.hiddenAfter(), "the full bar shows an overflow arrow");
 			}
 		}
+		var middle = CompactStandHotbarWindow.visibleRange(20, 10, true);
+		check(middle.hiddenBefore() && middle.hiddenAfter(), "a bar scrolled to its middle lacks an arrow on a side");
+
+		for (boolean left : new boolean[] { true, false }) {
+			int[][] pixels = CompactStandHotbarWindow.markerPixels(left);
+			check(pixels.length == 3, "the arrow is not three columns");
+			for (int[] px : pixels) {
+				check(px[0] >= 0 && px[0] + px[2] <= 3 && px[1] >= 0 && px[1] + px[3] <= CompactStandHotbarWindow.MARKER_HEIGHT,
+						"an arrow pixel leaves its 3x" + CompactStandHotbarWindow.MARKER_HEIGHT + " box");
+			}
+			int tipColumn = left ? 0 : 2;
+			for (int[] px : pixels) {
+				if (px[0] == tipColumn) {
+					check(px[3] == 1, "the arrow does not point " + (left ? "left" : "right"));
+				}
+			}
+		}
+		check(CompactStandHotbarWindow.MARKER_WIDTH > 3, "the arrow has no gap from the bar");
 	}
 
 	private static void checkRange(int count, int selected, boolean compact, int start, int end) {

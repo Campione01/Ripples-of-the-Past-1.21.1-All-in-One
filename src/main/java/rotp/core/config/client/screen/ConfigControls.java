@@ -587,6 +587,7 @@ final class ConfigControls {
 	static class PaperAction extends PaperButton {
 		private final Consumer<PaperAction> press;
 		private boolean pressed;
+		private int leadingRoom;
 
 		PaperAction(int x, int y, int width, int height, Component message, Consumer<PaperAction> press) {
 			super(x, y, width, height, message, button -> {});
@@ -602,6 +603,11 @@ final class ConfigControls {
 			return pressed;
 		}
 
+		/** Room kept free at the left for a mark drawn over the button (a preset's check). */
+		public void setLeadingRoom(int room) {
+			leadingRoom = room;
+		}
+
 		@Override
 		public void onPress() {
 			press.accept(this);
@@ -613,7 +619,7 @@ final class ConfigControls {
 
 		// a text too long for the button scrolls inside it, and never under its chevron
 		private void renderText(GuiGraphics graphics, Font font, int color) {
-			int left = getX() + 2;
+			int left = getX() + 2 + leadingRoom;
 			int right = getRight() - (showsChevron() ? 12 : 2);
 			PaperButton.renderScrollingString(graphics, font, getMessage(), (left + right) / 2, left, getY(), right, getBottom(), color, false);
 		}

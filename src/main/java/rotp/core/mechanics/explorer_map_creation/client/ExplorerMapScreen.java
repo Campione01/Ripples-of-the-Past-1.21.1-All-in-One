@@ -3,7 +3,11 @@ package rotp.core.mechanics.explorer_map_creation.client;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Locale;
 import java.util.function.IntConsumer;
+import java.util.function.IntSupplier;
+
+import javax.annotation.Nullable;
 
 import org.lwjgl.glfw.GLFW;
 
@@ -21,6 +25,7 @@ import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.level.border.WorldBorder;
 import net.minecraft.world.level.saveddata.maps.MapDecoration;
 import net.minecraft.world.level.saveddata.maps.MapDecorationType;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -43,8 +48,11 @@ public class ExplorerMapScreen extends AbstractContainerScreen<ExplorerMapMenu> 
 	private static final int BAR_X = 122;
 	private static final int BAR_WIDTH = 6;
 
+	private static final int BACK_WIDTH = 30;
+
 	private final List<IconChoice> choices = new ArrayList<>();
 	private IconChoice chosenButton;
+	private Button backButton;
 	private EditBox nameField;
 	private EditBox xField;
 	private EditBox zField;
@@ -89,13 +97,15 @@ public class ExplorerMapScreen extends AbstractContainerScreen<ExplorerMapMenu> 
 				.forEach(holder -> choices.add(addRenderableWidget(new IconChoice(holder, button -> choose(holder)))));
 		chosenButton = addRenderableWidget(new IconChoice(menu.icon, button -> choosing = !choosing));
 		chosenButton.setPosition(leftPos + 27, topPos + 41);
+		backButton = addRenderableWidget(Button.builder(Component.translatable("jojo_ripples.explorer_map.back"), button -> choosing = false)
+				.bounds(leftPos + 7, topPos + 41, BACK_WIDTH, ICON).build());
 
-		xField = numberField(leftPos + 57, topPos + 34, "X", menu.posX, value -> {
+		xField = numberField(leftPos + 57, topPos + 34, "X", () -> menu.posX, value -> {
 			if (menu.setTargetPosX(ExplorerMapRules.clampToBorder(value, minecraft.level.getWorldBorder(), true))) {
 				PacketDistributor.sendToServer(ClExplorerMapDataPacket.posX(menu.posX));
 			}
 		});
-		zField = numberField(leftPos + 57, topPos + 50, "Z", menu.posZ, value -> {
+		zField = numberField(leftPos + 57, topPos + 50, "Z", () -> menu.posZ, value -> {
 			if (menu.setTargetPosZ(ExplorerMapRules.clampToBorder(value, minecraft.level.getWorldBorder(), false))) {
 				PacketDistributor.sendToServer(ClExplorerMapDataPacket.posZ(menu.posZ));
 			}
@@ -114,10 +124,20 @@ public class ExplorerMapScreen extends AbstractContainerScreen<ExplorerMapMenu> 
 		addRenderableWidget(nameField);
 	}
 
-	private EditBox numberField(int x, int y, String name, int value, IntConsumer onValue) {
-		EditBox field = new EditBox(font, x, y, 70, 14, Component.literal(name));
+	/** A coordinate field; on leaving it, it shows the value the map really uses (inside the world border). */
+	private EditBox numberField(int x, int y, String name, IntSupplier current, IntConsumer onValue) {
+		EditBox field = new EditBox(font, x, y, 70, 14, Component.literal(name)) {
+			@Override
+			public void setFocused(boolean focused) {
+				super.setFocused(focused);
+				String effective = String.valueOf(current.getAsInt());
+				if (!focused && !getValue().equals(effective)) {
+					setValue(effective);
+				}
+			}
+		};
 		field.setFilter(text -> text.matches("-?\\d{0,8}"));
-		field.setValue(String.valueOf(value));
+		field.setValue(String.valueOf(current.getAsInt()));
 		field.setResponder(text -> {
 			try {
 				onValue.accept(Integer.parseInt(text));
@@ -131,7 +151,7 @@ public class ExplorerMapScreen extends AbstractContainerScreen<ExplorerMapMenu> 
 
 	private void choose(Holder<MapDecorationType> icon) {
 		if (menu.setTargetIcon(icon)) {
-			chosenButton.icon = icon;
+			chosenButton.setIcon(icon);
 			PacketDistributor.sendToServer(ClExplorerMapDataPacket.icon(icon));
 		}
 		choosing = false;
@@ -140,6 +160,7 @@ public class ExplorerMapScreen extends AbstractContainerScreen<ExplorerMapMenu> 
 	@Override
 	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
 		chosenButton.visible = !choosing;
+		backButton.visible = choosing;
 		xField.visible = !choosing;
 		zField.visible = !choosing;
 		nameField.visible = !choosing;
@@ -163,6 +184,43 @@ public class ExplorerMapScreen extends AbstractContainerScreen<ExplorerMapMenu> 
 			graphics.blitSprite(SCROLLER, leftPos + BAR_X, grip.thumbY(), BAR_WIDTH, grip.thumb());
 		}
 		renderTooltip(graphics, mouseX, mouseY);
+		renderCoordinateTip(graphics, xField, menu.posX, true, mouseX, mouseY);
+		renderCoordinateTip(graphics, zField, menu.posZ, false, mouseX, mouseY);
+	}
+
+	/** Over a coordinate field: the range the world border allows, and where the map points when the typed value is outside it. */
+	private void renderCoordinateTip(GuiGraphics graphics, EditBox field, int effective, boolean xAxis, int mouseX, int mouseY) {
+		if (!field.visible || !field.isMouseOver(mouseX, mouseY)) {
+			return;
+		}
+		WorldBorder border = minecraft.level.getWorldBorder();
+		int min = ExplorerMapRules.clampToBorder(Integer.MIN_VALUE, border, xAxis);
+		int max = ExplorerMapRules.clampToBorder(Integer.MAX_VALUE, border, xAxis);
+		List<Component> lines = new ArrayList<>();
+		lines.add(Component.translatable("jojo_ripples.explorer_map.range", field.getMessage(), min, max));
+		Integer shown = differingEffective(field.getValue(), effective);
+		if (shown != null) {
+			lines.add(Component.translatable("jojo_ripples.explorer_map.effective", shown));
+		}
+		graphics.renderComponentTooltip(font, lines, mouseX, mouseY);
+	}
+
+	/** The value the map uses when the field shows something else (a number outside the border), else null. */
+	@Nullable
+	static Integer differingEffective(String typed, int effective) {
+		try {
+			return Integer.parseInt(typed) == effective ? null : effective;
+		}
+		catch (NumberFormatException notANumber) {
+			return effective;
+		}
+	}
+
+	/** An icon's shown name: its translation, or its id's path in words when no language names it. */
+	static Component iconName(ResourceLocation id) {
+		String words = id.getPath().replace('_', ' ');
+		String readable = words.isEmpty() ? id.toString() : words.substring(0, 1).toUpperCase(Locale.ROOT) + words.substring(1);
+		return Component.translatableWithFallback("jojo_ripples.map_icon." + id.getNamespace() + "." + id.getPath(), readable);
 	}
 
 	private int iconRows() {
@@ -214,7 +272,12 @@ public class ExplorerMapScreen extends AbstractContainerScreen<ExplorerMapMenu> 
 	@Override
 	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
 		if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
-			minecraft.player.closeContainer();
+			if (choosing) {
+				choosing = false;
+			}
+			else {
+				minecraft.player.closeContainer();
+			}
 			return true;
 		}
 		if (choosing && grip.pageKey(keyCode, true)) {
@@ -235,8 +298,12 @@ public class ExplorerMapScreen extends AbstractContainerScreen<ExplorerMapMenu> 
 
 		IconChoice(Holder<MapDecorationType> icon, Button.OnPress onPress) {
 			super(0, 0, ICON, ICON, CommonComponents.EMPTY, onPress, Button.DEFAULT_NARRATION);
+			setIcon(icon);
+		}
+
+		void setIcon(Holder<MapDecorationType> icon) {
 			this.icon = icon;
-			icon.unwrapKey().ifPresent(key -> setTooltip(Tooltip.create(Component.literal(key.location().toString()))));
+			icon.unwrapKey().ifPresent(key -> setTooltip(Tooltip.create(iconName(key.location()))));
 		}
 
 		@Override

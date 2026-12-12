@@ -427,7 +427,7 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 				graphics.fill(left - 2, rowTop, rowRight + 2, rowBottom, alpha << 24 | (PaperUi.ERROR & 0xFFFFFF));
 			}
 			if (modified) {
-				graphics.fill(left - 2, top + 2, left, top + PaperUi.CONTROL_HEIGHT - 2, editable || host.editable() ? PaperUi.ACCENT : PaperUi.INK_FAINT);
+				graphics.fill(left - 2, top + 2, left, top + PaperUi.CONTROL_HEIGHT - 2, editable ? PaperUi.ACCENT : PaperUi.INK_FAINT);
 			}
 
 			int resetX = rowRight - 14;
@@ -478,8 +478,9 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 				smallCut = !shown.equals(small);
 				PaperUi.text(graphics, font, Component.literal(shown), textX, top + SMALL_TEXT_Y,
 						enabled ? PaperUi.INK_SOFT : PaperUi.INK_FAINT);
-				hoverY = top + SMALL_TEXT_Y - 1;
-				hoverHeight = 10;
+				// the name and the small text under it, so a cut name has its box too
+				hoverY = top - 1;
+				hoverHeight = SMALL_TEXT_Y + 10;
 			}
 			if (reset.isHovered() && reset.visible) {
 				host.showTooltip(List.of(reset.getMessage(), Component.translatable("jojo_ripples.config.screen.default",
@@ -809,21 +810,64 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 		@Override
 		public void render(GuiGraphics graphics, int index, int top, int left, int width, int height,
 				int mouseX, int mouseY, boolean hovering, float partialTick) {
-			int usable = width - 4 - 2;
-			int each = (usable - GAP * (buttons.size() - 1)) / buttons.size();
-			int x = left;
 			List<ConfigEntry> entries = host.store().entries();
+			// a preset that only sets the defaults is the Defaults button: it is not shown twice
+			int shown = 0;
+			for (int i = 0; i < buttons.size(); i++) {
+				buttons.get(i).visible = i >= presets.size() || !sameAsDefaults(presets.get(i).values(), entries);
+				shown += buttons.get(i).visible ? 1 : 0;
+			}
+			int usable = width - 4 - 2;
+			int each = (usable - GAP * (shown - 1)) / Math.max(1, shown);
+			int x = left;
 			for (int i = 0; i < buttons.size(); i++) {
 				PaperAction button = buttons.get(i);
+				if (!button.visible) {
+					continue;
+				}
 				button.active = host.editable();
 				button.setPosition(x, top);
 				button.setWidth(each);
+				boolean current = i < presets.size() ? ConfigWidgetRules.holdsValues(presets.get(i).values(), entries)
+						: holdsDefaults(entries);
+				// the check takes its own room before the label
+				button.setLeadingRoom(current ? CHECK_ROOM : 0);
 				button.render(graphics, mouseX, mouseY, partialTick);
-				if (i < presets.size() && ConfigWidgetRules.holdsValues(presets.get(i).values(), entries)) {
+				if (current) {
 					PaperUi.glyph(graphics, Glyph.CHECK, x + 3, top + 4, button.active ? PaperUi.ON : PaperUi.INK_FAINT);
 				}
 				x += each + GAP;
 			}
+		}
+
+		private static final int CHECK_ROOM = 11;
+
+		/** Every value the presets set is at its default: the Defaults button is the current one. */
+		private boolean holdsDefaults(List<ConfigEntry> entries) {
+			java.util.Map<String, JsonElement> defaults = new java.util.HashMap<>();
+			for (CoreConfigPresets.Preset preset : presets) {
+				for (String key : preset.values().keySet()) {
+					ConfigEntry entry = entries.stream().filter(candidate -> candidate.key().equals(key)).findFirst().orElse(null);
+					if (entry == null) {
+						return false;
+					}
+					defaults.put(key, entry.defaultValue());
+				}
+			}
+			return ConfigWidgetRules.holdsValues(defaults, entries);
+		}
+
+		static boolean sameAsDefaults(java.util.Map<String, JsonElement> values, List<ConfigEntry> entries) {
+			if (values.isEmpty()) {
+				return false;
+			}
+			for (var value : values.entrySet()) {
+				ConfigEntry entry = entries.stream().filter(candidate -> candidate.key().equals(value.getKey())).findFirst().orElse(null);
+				if (entry == null || !entry.defaultValue().equals(value.getValue())) {
+					return false;
+				}
+			}
+			return true;
 		}
 
 		@Override
@@ -842,7 +886,7 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 			for (int i = 0; i < buttons.size(); i++) {
 				int index = i;
 				PaperAction button = buttons.get(i);
-				if (button.getY() >= listTop && button.getBottom() <= listBottom) {
+				if (button.visible && button.getY() >= listTop && button.getBottom() <= listBottom) {
 					tip.offer(button, mouseX, mouseY, () -> lines(index, false));
 				}
 			}

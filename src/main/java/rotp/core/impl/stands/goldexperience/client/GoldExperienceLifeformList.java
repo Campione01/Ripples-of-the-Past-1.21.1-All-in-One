@@ -11,6 +11,7 @@ import javax.annotation.Nullable;
 
 import org.joml.Matrix4f;
 
+import rotp.core.client.ui.screen.follower.FollowerRosterList;
 import rotp.core.config.client.screen.PaperKit;
 import rotp.core.impl.stands.goldexperience.GECreatedLifeformEffect;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformRoster.Row;
@@ -43,6 +44,7 @@ final class GoldExperienceLifeformList extends PaperKit.PaperListBase<GoldExperi
     private static final String TEXT = GoldExperienceLifeformText.TEXT;
     // narrower than this, a row drops the words around its numbers
     private static final int ROOMY_WIDTH = 236;
+    private static final int ACTION_HEIGHT = 16;
 
     private final GoldExperienceLifeformsScreen screen;
 
@@ -118,9 +120,23 @@ final class GoldExperienceLifeformList extends PaperKit.PaperListBase<GoldExperi
         return getRowTop(children().indexOf(entry));
     }
 
+    /** The row's own button: Revert while the lifeform can be turned back, Forget once it is permanent, else none. */
+    enum RowAction {
+        NONE, REVERT, FORGET;
+
+        static RowAction of(boolean revertible, boolean permanent) {
+            return revertible ? REVERT : permanent ? FORGET : NONE;
+        }
+
+        String key() {
+            return this == REVERT ? TEXT + "action.revert" : TEXT + "action.forget";
+        }
+    }
+
     final class Entry extends ContainerObjectSelectionList.Entry<Entry> {
         private Row row;
         private final RowButton button = new RowButton();
+        private final PaperKit.Action action = new PaperKit.Action(0, 0, 0, ACTION_HEIGHT, Component.empty(), this::act);
 
         private Entry(Row row) {
             this.row = row;
@@ -149,10 +165,22 @@ final class GoldExperienceLifeformList extends PaperKit.PaperListBase<GoldExperi
             return kind.getString().isEmpty() ? Component.translatable(TEXT + "unknown_kind") : kind;
         }
 
+        private RowAction rowAction() {
+            return RowAction.of(revertible(), permanent());
+        }
+
+        private void act() {
+            switch (rowAction()) {
+                case REVERT -> screen.requestRevert(row);
+                case FORGET -> screen.requestForget(row);
+                case NONE -> {}
+            }
+        }
+
+        // the Followers rows' rule: a name that is the kind's own shows once
         Component title() {
-            return row.name() != null
-                    ? Component.empty().append(row.name()).append("  ").append(kind())
-                    : kind();
+            FollowerRosterList.Title title = FollowerRosterList.title(row.name(), this::kind);
+            return title.kind() != null ? Component.empty().append(title.name()).append("  ").append(title.kind()) : title.name();
         }
 
         @Override
@@ -161,11 +189,18 @@ final class GoldExperienceLifeformList extends PaperKit.PaperListBase<GoldExperi
             Font font = screen.font();
             boolean revertible = revertible();
             boolean pending = screen.isPending(row.id());
+            RowAction rowAction = rowAction();
             int rowRight = left + width;
-            button.active = revertible || permanent();
             button.setRectangle(width + 4, ROW_HEIGHT - 2, left - 2, top - 2);
-            if (hovering && revertible) {
-                graphics.fill(left - 2, top - 2, rowRight + 2, top + ROW_HEIGHT - 4, PaperKit.HOVER);
+            // the Revert or Forget button at the row's right; the row's words end before it
+            action.visible = rowAction != RowAction.NONE;
+            if (action.visible) {
+                Component label = Component.translatable(rowAction.key());
+                action.setMessage(label);
+                action.setWidth(font.width(label) + 10);
+                action.setPosition(rowRight - action.getWidth(), top + (ROW_HEIGHT - 2 - ACTION_HEIGHT) / 2 - 1);
+                action.render(graphics, mouseX, mouseY, partialTick);
+                rowRight = action.getX() - 4;
             }
 
             // the portrait in ROTP's slot frame; one that cannot be reverted from where the user is sinks into the slot
@@ -249,16 +284,15 @@ final class GoldExperienceLifeformList extends PaperKit.PaperListBase<GoldExperi
 
         // the name, then the kind if there is room; where the text ends
         private int drawTitle(GuiGraphics graphics, Font font, int x, int y, int room, int strong, int soft) {
-            if (row.name() == null) {
-                String kind = PaperKit.oneLine(font, kind().getString(), room);
-                PaperKit.text(graphics, font, Component.literal(kind), x, y, strong);
-                return x + font.width(kind);
-            }
-            String name = PaperKit.oneLine(font, row.name().getString(), room);
+            FollowerRosterList.Title title = FollowerRosterList.title(row.name(), this::kind);
+            String name = PaperKit.oneLine(font, title.name().getString(), room);
             PaperKit.text(graphics, font, Component.literal(name), x, y, strong);
+            if (title.kind() == null) {
+                return x + font.width(name);
+            }
             int kindX = x + font.width(name) + 6;
             if (room - (kindX - x) > 20) {
-                String kind = PaperKit.oneLine(font, kind().getString(), room - (kindX - x));
+                String kind = PaperKit.oneLine(font, title.kind().getString(), room - (kindX - x));
                 PaperKit.text(graphics, font, Component.literal(kind), kindX, y, soft);
                 return kindX + font.width(kind);
             }
@@ -294,23 +328,21 @@ final class GoldExperienceLifeformList extends PaperKit.PaperListBase<GoldExperi
             });
             lines.add(GoldExperienceLifeformsScreen.holdsLine(screen.copyTicksLeft(row), screen.liveCounts(row),
                     GECreatedLifeformEffect.COUNTED_TICKS - screen.liveAge(row), row.lifeformPoints()));
-            if (revertible()) {
-                lines.add(Component.translatable(TEXT + "tooltip.revert"));
-            }
-            else if (permanent()) {
-                lines.add(GoldExperienceLifeformsScreen.forgetHint());
+            if (permanent()) {
+                lines.add(Component.translatable(TEXT + "tooltip.permanent"));
             }
             return lines;
         }
 
+        // the action first: a click on it is its own, never the row's
         @Override
         public List<? extends GuiEventListener> children() {
-            return List.of(button);
+            return action.visible ? List.of(action, button) : List.of(button);
         }
 
         @Override
         public List<? extends NarratableEntry> narratables() {
-            return List.of(button);
+            return action.visible ? List.of(button, action) : List.of(button);
         }
 
         private final class RowButton extends AbstractButton {
@@ -323,18 +355,12 @@ final class GoldExperienceLifeformList extends PaperKit.PaperListBase<GoldExperi
                 return title();
             }
 
+            // picking a row only selects it: reverting and forgetting are the row's own buttons
             @Override
             public void onPress() {
-                if (revertible()) {
-                    screen.requestRevert(row);
-                }
-                // the core's variation key, not a fixed Shift: the controls rule keeps every modifier rebindable
-                else if (permanent() && screen.variationHeld()) {
-                    screen.requestForget(row);
-                }
             }
 
-            // the row draws itself; the button only takes the click, the keys and the focus
+            // the row draws itself; the button only takes the focus and the keys
             @Override
             protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
             }

@@ -58,6 +58,9 @@ public final class ChooseLifeformSmokeTest {
 		CHECKS.put("verifyUndeadSetting", ChooseLifeformSmokeTest::verifyUndeadSetting);
 		CHECKS.put("verifyUndeadWording", ChooseLifeformSmokeTest::verifyUndeadWording);
 		CHECKS.put("verifyHiddenGenes", ChooseLifeformSmokeTest::verifyHiddenGenes);
+		CHECKS.put("verifyStagedUntilDone", ChooseLifeformSmokeTest::verifyStagedUntilDone);
+		CHECKS.put("verifyReturnWords", ChooseLifeformSmokeTest::verifyReturnWords);
+		CHECKS.put("verifyBirthMenu", ChooseLifeformSmokeTest::verifyBirthMenu);
 	}
 
 	private ChooseLifeformSmokeTest() {}
@@ -624,6 +627,80 @@ public final class ChooseLifeformSmokeTest {
 		}
 		catch (java.io.IOException exception) {
 			throw new java.io.UncheckedIOException(exception);
+		}
+	}
+
+	// P-GE-01: Done saves and Cancel drops all of the window, the birth orders too; a choice Done would save says so; New
+	// stays until Clear New. The time of a birth order steps from the keyboard as from the wheel.
+	private static void verifyStagedUntilDone() {
+		String slot = compact(source("client/ui/screen_jojomenu/BirthOrderSlot.java"));
+		check(slot.contains("privatevoidchanged(){refresh();onChange.run();}"), "a birth slot sends its order before Done");
+		check(between(slot, "staticbooleansave(", "returntrue;").contains("PacketDistributor.sendToServer(newClBirthPresetPacket(profileId,orders));"),
+				"Done does not send the birth orders");
+		String screen = compact(source("client/ui/screen_jojomenu/GoldExperienceChooseLifeformScreen.java"));
+		check(between(screen, "privatevoiddone(){", "onClose();").contains("BirthOrderSlot.save(birthProfileId,stagedBirth);"),
+				"Done leaves the birth orders unsaved");
+		check(!screen.contains("publicvoidonClose(){") && screen.contains("PacketDistributor.sendToServer(ClGELifeformUiPacket.clearUnseen());")
+				&& screen.split(java.util.regex.Pattern.quote("ClGELifeformUiPacket.clearUnseen()"), -1).length == 2,
+				"closing clears New, or Clear New no longer does");
+		check(GoldExperienceChooseLifeformScreen.selectedKey(true).equals("jojo_ripples.lifeform.selected.pending")
+				&& GoldExperienceChooseLifeformScreen.selectedKey(false).equals("jojo_ripples.lifeform.selected"),
+				"a choice Done would save looks like a saved one");
+		check(screen.contains("PaperKit.text(graphics,font,selected,x,y,pending?PaperKit.PENDING:PaperKit.INK_SOFT);"),
+				"the unsaved choice is not marked");
+		check(BirthOrderSlot.steppedTicks(600, 1, 1200) == 700 && BirthOrderSlot.steppedTicks(600, -1, 1200) == 500
+				&& BirthOrderSlot.steppedTicks(1200, 1, 1200) == 1200 && BirthOrderSlot.steppedTicks(100, -1, 1200) == 100,
+				"a birth order's time steps out of its range");
+		check(slot.contains("if(isFocused()&&(keyCode==GLFW.GLFW_KEY_RIGHT||keyCode==GLFW.GLFW_KEY_LEFT)){returnstepTime("),
+				"the time has no keyboard control");
+		for (String locale : List.of("en_us", "zh_tw", "zh_cn")) {
+			com.google.gson.JsonObject lang = langFile(locale);
+			check(lang.has("jojo_ripples.lifeform.selected.pending"), locale + " misses the not-saved words");
+		}
+		// P-GE-03: rows and tooltips name the kind's mod, never its registry id
+		String list = compact(source("client/ui/screen_jojomenu/GoldExperienceChooseLifeformList.java"));
+		check(!list.contains("PaperKit.oneLine(font,cell.id,room)") && list.contains("SearchQuery.modName(SearchQuery.namespace(cell.id))"),
+				"a list row shows the registry id");
+		check(!between(screen, "privateList<Component>kindTooltip(", "returnlines;").contains("Component.literal(cell.id)"),
+				"the tooltip shows the registry id");
+		com.google.gson.JsonObject tw = langFile("zh_tw");
+		for (String key : tw.keySet()) {
+			check(!tw.get(key).getAsString().contains("黃鎮"), "zh_tw shorthand for Requiem in " + key);
+		}
+	}
+
+	// P-GE-03: a click on a birth slot or its chevron opens their choices to pick one directly; the menu takes the window's
+	// clicks, keys and wheel while open and goes away on a rebuild
+	private static void verifyBirthMenu() {
+		check(BirthOrderMenu.nextAvailable(List.of(true, false, true), 0, 1) == 2
+				&& BirthOrderMenu.nextAvailable(List.of(true, false, true), 0, -1) == 2
+				&& BirthOrderMenu.nextAvailable(List.of(false, true, false), 1, 1) == 1,
+				"the menu's cursor lands on a choice another slot holds");
+		check(BirthOrderMenu.rowsFitting(10 + 3 * BirthOrderMenu.ROW) == 3 && BirthOrderMenu.rowsFitting(5) == 0,
+				"the menu's rows do not fit the room");
+		String slot = compact(source("client/ui/screen_jojomenu/BirthOrderSlot.java"));
+		check(between(slot, "publicvoidonPress(){", "openMenu(items,getX(),fullWidth);").contains(
+				"items.add(newBirthOrderMenu.Item(label(option,false),i==index,!inAnotherSlot(option),()->{index=at;changed();}));"),
+				"a click on a birth slot does not list its choices");
+		check(slot.contains("super(x,y,size,size,Component.empty(),slot::openVariants);") && !slot.contains("stepVariant(1)"),
+				"a click on the chevron does not list the variants");
+		String screen = compact(source("client/ui/screen_jojomenu/GoldExperienceChooseLifeformScreen.java"));
+		check(screen.contains("if(birthMenu.mouseClicked(mouseX,mouseY,button)){returntrue;}")
+				&& screen.contains("if(birthMenu.keyPressed(keyCode)){returntrue;}")
+				&& screen.contains("returnbirthMenu.mouseScrolled(scrollY)||super.mouseScrolled(")
+				&& screen.contains("birthMenu.render(gui,font,mouseX,mouseY);")
+				&& screen.contains("birthSlots.clear();birthMenu.close();"),
+				"the birth menu is not wired into Choose Lifeform");
+	}
+
+	// P-GE-04: the Revert skill says a manual revert uses no item; the targeted touch returns warn of the ender pearl
+	private static void verifyReturnWords() {
+		for (String locale : List.of("en_us", "zh_tw", "zh_cn")) {
+			com.google.gson.JsonObject lang = langFile(locale);
+			for (String key : List.of("jojo_ripples.skill.revert_lifeform.desc", "jojo_ripples.order.touch_return_target.desc",
+					"jojo_ripples.order.touch_return_entity.desc")) {
+				check(lang.get(key).getAsString().split("\n").length == 2, locale + " " + key + " lacks its second line");
+			}
 		}
 	}
 

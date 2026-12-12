@@ -6,7 +6,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
@@ -15,8 +14,6 @@ import org.lwjgl.glfw.GLFW;
 import rotp.core.api.creature.LifeformBudget;
 import rotp.core.client.input.InputHandler;
 import rotp.core.client.input.controlscheme.ClientKey;
-import rotp.core.client.input.controlscheme.VariationKey;
-import rotp.core.client.input.controlscheme.VariationKeyName;
 import rotp.core.client.ui.screen.follower.RowHoverClock;
 import rotp.core.client.ui.screen_jojomenu.IJojoMenuScreen;
 import rotp.core.client.ui.screen_jojomenu.JojoMenuTabs;
@@ -40,7 +37,6 @@ import com.mojang.blaze3d.platform.InputConstants;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
-import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -56,7 +52,6 @@ import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.client.settings.KeyModifier;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
@@ -75,9 +70,6 @@ public class GoldExperienceLifeformsScreen extends Screen implements IJojoMenuSc
     private static final int HEADER = SEARCH_Y + PaperKit.CONTROL_HEIGHT + 6;
     private static final int MARGIN = 9;
     // the modifier keys of both sides: one of them may be the variation key's other side (left or right Ctrl)
-    private static final int[] MODIFIER_KEYS = {GLFW.GLFW_KEY_LEFT_CONTROL, GLFW.GLFW_KEY_RIGHT_CONTROL, GLFW.GLFW_KEY_LEFT_SHIFT,
-            GLFW.GLFW_KEY_RIGHT_SHIFT, GLFW.GLFW_KEY_LEFT_ALT, GLFW.GLFW_KEY_RIGHT_ALT, GLFW.GLFW_KEY_LEFT_SUPER,
-            GLFW.GLFW_KEY_RIGHT_SUPER};
     private static String savedSearch = "";
     private static final int FOOTER = 26;
     private static final int REFRESH_TICKS = 10;
@@ -232,7 +224,7 @@ public class GoldExperienceLifeformsScreen extends Screen implements IJojoMenuSc
         }
     }
 
-    // a permanent lifeform's row: a click with the variation key held takes it off the panel
+    // a permanent lifeform's row: its Forget button takes it off the panel; the creature stays
     void requestForget(Row row) {
         long now = Util.getMillis();
         if (now - lastRevertAsked >= REVERT_SPACING_MILLIS && pending.add(row.id())) {
@@ -450,41 +442,6 @@ public class GoldExperienceLifeformsScreen extends Screen implements IJojoMenuSc
             case KEYSYM -> GLFW.glfwGetKey(window, vanillaKey.getValue()) == GLFW.GLFW_PRESS;
             case SCANCODE -> false;
         };
-    }
-
-    /** Whether the player holds the core's variation key (rebindable, Ctrl by default), counted as the HUD counts it. */
-    boolean variationHeld() {
-        InputHandler input = InputHandler.getInstance();
-        KeyMapping mapping = input != null && input.vanillaKeybinds != null ? input.vanillaKeybinds.variationKey : null;
-        InputConstants.Key key = mapping != null ? mapping.getKey()
-                : InputConstants.Type.KEYSYM.getOrCreate(GLFW.GLFW_KEY_LEFT_CONTROL);
-        return variationHeld(key, held -> isDown(ClientKey.make(held.getType(), held.getValue())));
-    }
-
-    /**
-     * Whether the variation key {@code variationKey} counts as held, {@code down} telling which keys are: the key itself,
-     * or for a modifier key its other side too ({@link VariationKey#heldAs}); an unbound key never.
-     */
-    public static boolean variationHeld(InputConstants.Key variationKey, Predicate<InputConstants.Key> down) {
-        if (variationKey.getType() == InputConstants.Type.KEYSYM && variationKey.getValue() == GLFW.GLFW_KEY_UNKNOWN) {
-            return false;
-        }
-        if (down.test(variationKey)) {
-            return true;
-        }
-        KeyModifier wanted = VariationKey.modifierOf(variationKey);
-        for (int code : MODIFIER_KEYS) {
-            InputConstants.Key key = InputConstants.Type.KEYSYM.getOrCreate(code);
-            if (down.test(key) && VariationKey.heldAs(key, variationKey) == wanted) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /** A permanent row's last tooltip line: hold the variation key, named as it is bound now, and click to take it off. */
-    public static Component forgetHint() {
-        return Component.translatable(TEXT + "tooltip.permanent.forget", VariationKeyName.get());
     }
 
     private boolean isOpeningKey(ClientKey pressed) {

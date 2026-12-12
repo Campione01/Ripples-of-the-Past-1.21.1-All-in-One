@@ -7,6 +7,7 @@ import java.util.Map;
 
 import javax.annotation.Nullable;
 
+import rotp.core.client.ui.utils.SearchQuery;
 import rotp.core.config.client.screen.PaperKit;
 import rotp.core.impl.stands.goldexperience.client.LifeformBudgetData;
 import rotp.core.impl.stands.goldexperience.client.LifeformFrame;
@@ -314,8 +315,9 @@ final class GoldExperienceChooseLifeformList extends PaperKit.PaperListBase<Gold
                 renderGeneLine(graphics, font, cell.gene, textX, top + 12, room);
             }
             else {
-                String id = PaperKit.oneLine(font, cell.id, room);
-                PaperKit.text(graphics, font, Component.literal(id), textX, top + 12, PaperKit.INK_FAINT);
+                // the kind's mod by its name; the id stays searchable but is not shown
+                String mod = PaperKit.oneLine(font, SearchQuery.modName(SearchQuery.namespace(cell.id)), room);
+                PaperKit.text(graphics, font, Component.literal(mod), textX, top + 12, PaperKit.INK_FAINT);
             }
             if (cell.isFocused()) {
                 graphics.renderOutline(left - 2, rowTop, width + 4, rowBottom - rowTop, PaperKit.INK);

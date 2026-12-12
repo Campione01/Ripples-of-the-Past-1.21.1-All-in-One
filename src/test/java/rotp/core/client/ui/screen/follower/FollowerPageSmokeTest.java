@@ -48,6 +48,9 @@ public final class FollowerPageSmokeTest {
 		CHECKS.put("verifyPaperOnScreen", FollowerPageSmokeTest::verifyPaperOnScreen);
 		CHECKS.put("verifyRowTitle", FollowerPageSmokeTest::verifyRowTitle);
 		CHECKS.put("verifyRosterOrderStable", FollowerPageSmokeTest::verifyRosterOrderStable);
+		CHECKS.put("verifyVariantsAndStances", FollowerPageSmokeTest::verifyVariantsAndStances);
+		CHECKS.put("verifyShortLayouts", FollowerPageSmokeTest::verifyShortLayouts);
+		CHECKS.put("verifyServerChoices", FollowerPageSmokeTest::verifyServerChoices);
 	}
 
 	private FollowerPageSmokeTest() {}
@@ -225,7 +228,7 @@ public final class FollowerPageSmokeTest {
 
 	private static void verifyOrderChipRefresh() {
 		UUID creature = new UUID(5, 6);
-		FollowerControls controls = new FollowerControls(() -> {});
+		FollowerControls controls = new FollowerControls(() -> {}, () -> {});
 		try {
 			ClientFollowerRoster.receive(false, List.of(poseRow(creature, "on_approach")), null, false);
 			String displayedKey = controls.key(List.of(ClientFollowerRoster.row(creature)));
@@ -461,6 +464,126 @@ public final class FollowerPageSmokeTest {
 		}
 		check("可覺醒的替身：%s 種".equals(tw.get("jojo.arrow.stand_pool_count").getAsString()),
 				"the Arrow's count in Taiwan wording: " + tw.get("jojo.arrow.stand_pool_count"));
+	}
+
+	// P-FOL-05: the variant in force and the stance in force are the pressed-in choice, and an entry whose parent the
+	// panel does not offer says it is set before birth
+	private static void verifyVariantsAndStances() {
+		ResourceLocation parent = ResourceLocation.fromNamespaceAndPath("jojo_ripples", "timed_return");
+		ResourceLocation touch = ResourceLocation.fromNamespaceAndPath("jojo_ripples", "touch_return");
+		ResourceLocation other = ResourceLocation.fromNamespaceAndPath("jojo_ripples", "touch_return_far");
+		check(FollowerControls.parentAtBirth(new rotp.core.api.creature.OrderVariants.Entry(parent, List.of(touch, other))),
+				"an entry offering only the touch variants does not say its parent is set before birth");
+		check(!FollowerControls.parentAtBirth(new rotp.core.api.creature.OrderVariants.Entry(parent, List.of(parent, touch))),
+				"an entry that offers its parent says it is set before birth");
+		check(!FollowerControls.parentAtBirth(new rotp.core.api.creature.OrderVariants.Entry(parent, List.of(parent))),
+				"a single order says it is set before birth");
+		String source = followerSource("src/main/java/rotp/core/client/ui/screen/follower/FollowerControls.java").replaceAll("\\s+", "");
+		check(source.contains("AbstractWidgetchoice=choice(font,variantName(variant),variant==type,")
+				&& !source.contains("ChatFormatting.UNDERLINE"), "the variant in force is underlined, not pressed in");
+		check(source.contains("widgets.add(choice(font,Component.translatable(stance.translationKey()),"
+				+ "chosen(picked,row->stance.id().equals(modeOf(row,typeId))),"), "the stance in force is not pressed in");
+		for (String locale : List.of("en_us", "zh_tw", "zh_cn")) {
+			com.google.gson.JsonObject lang = langFile(locale);
+			check(lang.has("jojo_ripples.followers.variants.parent_at_birth")
+					&& placeholders(lang.get("jojo_ripples.followers.variants.parent_at_birth").getAsString()) == 1,
+					locale + " misses the before-birth line");
+			check(lang.get("jojo_ripples.order.ordered").getAsString().matches(".*%s\\s*(followers|個隨從|个随从).*"),
+					locale + " says what the order went to: " + lang.get("jojo_ripples.order.ordered"));
+		}
+	}
+
+	// P-FOL-04: a short roster keeps rows for its list and scrolls the orders; a narrow page drops the preview and narrows,
+	// a tall one stops at the screen's foot and scrolls; a timed order's cancel counts down in place
+	private static void verifyShortLayouts() {
+		int control = rotp.core.config.client.screen.PaperKit.CONTROL_HEIGHT;
+		int keep = FollowerRosterScreen.MIN_LIST_ROWS * FollowerRosterList.ROW_HEIGHT;
+		check(FollowerRosterScreen.ordersRoom(50, 300, 40) == 40, "orders that fit get all they need");
+		check(FollowerRosterScreen.ordersRoom(50, 300, 0) == 0, "no orders, no room");
+		int room = FollowerRosterScreen.ordersRoom(50, 200, 400);
+		check(room < 400 && 200 - 3 - room - 4 - 50 >= keep, "many orders squeeze the list under its least: " + room);
+		check(FollowerRosterScreen.ordersRoom(50, 120, 400) == control, "a tiny window still shows one row of orders");
+		check(FollowerScrollArea.maxScroll(400, room) == 400 - room && FollowerScrollArea.maxScroll(40, 60) == 0,
+				"the orders scroll by what does not fit");
+		check(FollowerScrollArea.inside(10, control, 10, 10 + control) && !FollowerScrollArea.inside(9, control, 10, 40)
+				&& !FollowerScrollArea.inside(30, control, 10, 40), "a button half out of the window is shown");
+		int[] wide = FollowerPanelScreen.across(500, 176);
+		check(wide[0] == 1 && wide[1] == 156, "a wide screen shows the whole page");
+		int[] mid = FollowerPanelScreen.across(320, 176);
+		check(mid[0] == 0 && 176 + 4 + mid[1] <= 312, "a narrow screen drops the preview and fits the right page: " + mid[1]);
+		int[] tight = FollowerPanelScreen.across(200, 176);
+		check(tight[0] == 0 && tight[1] >= 100, "the right page narrows past its least");
+		check(FollowerPanelScreen.sideRoom(240, 20, 150) == 216 && FollowerPanelScreen.sideRoom(100, 20, 150) == 150,
+				"the right page grows past the screen's foot");
+		String panel = followerSource("src/main/java/rotp/core/client/ui/screen/follower/FollowerPanelScreen.java").replaceAll("\\s+", "");
+		check(!panel.contains("orderText(order,0)") && panel.contains("refreshTimedCancels();}")
+				&& panel.contains("button.setMessage(cancelText(order,ticks-rowTicks));"),
+				"a timed order's cancel keeps the seconds it was built with");
+		String roster = followerSource("src/main/java/rotp/core/client/ui/screen/follower/FollowerRosterScreen.java").replaceAll("\\s+", "");
+		check(roster.contains("intordersRoom=ordersRoom(listY,footerY,ordersHeight);")
+				&& roster.contains("ordersArea.place(left,ordersY,ordersRight,ordersY+ordersRoom,ordersHeight);"),
+				"the roster's orders take what they need, over the list");
+	}
+
+	// P-FOL-01..03: targets and places come from the server for the picked and the aim each panel opened with (no list of
+	// every player online, no player's feet taken for Go to); Here and the aimed block are choices; Disguise is offered;
+	// the roster empties the world squad
+	private static void verifyServerChoices() {
+		for (rotp.core.api.creature.OrderParamKind kind : rotp.core.api.creature.OrderParamKind.values()) {
+			boolean offered = switch (kind) {
+				case ENTITY, OPTIONAL_ENTITY, POSITION, OPTIONAL_POSITION, HIDING_PLACE -> true;
+				default -> false;
+			};
+			check(FollowerControls.needsChoices(kind) == offered, kind + " takes its choices from the wrong place");
+		}
+		check("without_target".equals(FollowerControls.defaultKey(rotp.core.api.creature.OrderParamKind.OPTIONAL_ENTITY))
+				&& "here".equals(FollowerControls.defaultKey(rotp.core.api.creature.OrderParamKind.POSITION)),
+				"the default choice's words");
+		ResourceLocation guard = ResourceLocation.fromNamespaceAndPath("jojo_ripples", "guard");
+		UUID one = new UUID(1, 1);
+		UUID two = new UUID(2, 2);
+		rotp.core.network.s2c.TrFollowerRosterPacket.Choices choices = new rotp.core.network.s2c.TrFollowerRosterPacket.Choices(
+				guard, List.of(one, two), List.of(), null, true);
+		check(FollowerControls.matches(choices, guard, List.of(two, one)), "the choices of the picked, in another order");
+		check(!FollowerControls.matches(choices, guard, List.of(one)), "choices for other followers are used");
+		check(!FollowerControls.matches(choices, ResourceLocation.fromNamespaceAndPath("jojo_ripples", "attack"), List.of(one, two)),
+				"choices for another order are used");
+		check(!FollowerControls.matches(null, guard, List.of(one)), "no choices yet");
+		String controls = followerSource("src/main/java/rotp/core/client/ui/screen/follower/FollowerControls.java").replaceAll("\\s+", "");
+		check(!controls.contains("getOnlinePlayers()") && !controls.contains("player.position()"),
+				"the panel still offers every player online or the player's feet");
+		check(controls.contains("send(ClFollowerPanelPacket.pickOrder(ids,type.id(),param,aimedBlock));")
+				&& controls.contains("OrderVariants.panelCanFill(type,maxTicks(type,minecraft),true)"),
+				"a choice is not sent for the server to check, or Disguise is not offered");
+		String roster = followerSource("src/main/java/rotp/core/client/ui/screen/follower/FollowerRosterScreen.java").replaceAll("\\s+", "");
+		String panel = followerSource("src/main/java/rotp/core/client/ui/screen/follower/FollowerPanelScreen.java").replaceAll("\\s+", "");
+		check(roster.contains("controls.browse(true,FollowerControls.ids(pickedRows()))")
+				&& panel.contains("controls.browse(false,List.of(menu.creatureUuid()))"), "a panel's poll asks for no choices");
+		check(roster.contains("controls.open(minecraft.player);") && panel.contains("controls.open(minecraft.player);")
+				&& roster.contains("controls.close();") && panel.contains("controls.close();"),
+				"a panel does not keep its own aim, or keeps another panel's choices");
+		check(roster.contains("PacketDistributor.sendToServer(ClFollowerPanelPacket.clearSquad())")
+				&& roster.contains("squadShown=!ClientCreatureSquad.isEmpty();"), "the roster cannot empty the squad");
+		for (String locale : List.of("en_us", "zh_tw", "zh_cn")) {
+			com.google.gson.JsonObject lang = langFile(locale);
+			for (String key : List.of("checking", "no_place", "no_targets", "no_hiding_place", "here", "clear_squad",
+					"without_target", "aimed")) {
+				check(lang.has("jojo_ripples.followers." + key), locale + " misses " + key);
+			}
+			check(placeholders(lang.get("jojo_ripples.followers.aimed_destination").getAsString()) == 3,
+					locale + " aimed_destination");
+			check(lang.get("jojo_ripples.skill.command_lifeform.desc").getAsString().split("\n").length == 2,
+					locale + " Order does not say Sneak + Order opens the panel");
+		}
+	}
+
+	private static String followerSource(String path) {
+		try {
+			return java.nio.file.Files.readString(java.nio.file.Path.of(System.getProperty("rotp.follower.root", "."), path));
+		}
+		catch (java.io.IOException e) {
+			throw new AssertionError(e);
+		}
 	}
 
 	private static int placeholders(String text) {

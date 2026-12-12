@@ -346,7 +346,6 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 		float x = (this.width - width) / 2f + centreX - this.width / 2;
 		float y = (this.height - height) / 2f + centreY - this.height / 2;
 		PoseStack pose = guiGraphics.pose();
-		ResourceLocation texture = DEFAULT_TEXTURE;
 		RenderSystem.enableBlend();
 		RenderSystem.defaultBlendFunc();
 		int textColor = standSkin != null ? standSkin.getColor() : 0xFFFFFFFF;
@@ -568,6 +567,15 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 				RenderSystem.defaultBlendFunc();
 			}
 		}
+		int cueColour = ARGB32.color(0x80, ARGB32.red(textColor), ARGB32.green(textColor), ARGB32.blue(textColor));
+		pose.pushPose();
+		pose.translate(0, 0, WheelExtraRowRules.iconDepth());
+		for (int[] dot : WheelReachCue.dots(centreX, centreY, wheelScale, slots)) {
+			guiGraphics.fill(dot[0], dot[1], dot[0] + 1, dot[1] + 1, cueColour);
+		}
+		pose.popPose();
+		RenderSystem.enableBlend();
+		RenderSystem.defaultBlendFunc();
 		FormattedCharSequence title = PowerHudControlsElement.fitted(minecraft.font, row.title(),
 				PowerHudControlsElement.EXTRA_ROW_TITLE_WIDTH);
 		int titleY = WheelPlacementRules.extraTitleY(centreY, wheelScale, digits, minecraft.font.lineHeight, EXTRA_ROW_HIGHLIGHT_SCALE);

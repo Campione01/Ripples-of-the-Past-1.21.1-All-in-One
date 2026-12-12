@@ -957,6 +957,15 @@ tasks.register('hoverTipSmokeTest', JavaExec) {
     workingDir projectDir
 }
 
+tasks.register('playerAuditUiSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Verifies the R774 player audit screens and texts: wheel reach, tutorial toast, canon rank, rock-paper-scissors, poses, explorer map.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ui.PlayerAuditUiSmokeTest'
+    workingDir projectDir
+}
+
 tasks.register('choiceIconFallbackSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies that an offered item, Stand or creature with no icon shows the question mark, and that it can be seen.'
@@ -1133,6 +1142,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('hudBarsSmokeTest')
     dependsOn tasks.named('choiceIconFallbackSmokeTest')
     dependsOn tasks.named('hoverTipSmokeTest')
+    dependsOn tasks.named('playerAuditUiSmokeTest')
     dependsOn tasks.named('skillBarExtraRowSmokeTest')
     dependsOn tasks.named('timeFlowClientLogicSmokeTest')
     dependsOn tasks.named('playerFormNameTagSmokeTest')

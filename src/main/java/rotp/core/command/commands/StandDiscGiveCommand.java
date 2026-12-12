@@ -71,9 +71,13 @@ public class StandDiscGiveCommand {
 			
 			giveDiscToPlayer(player, StandDiscItem.withStand(new StandInstance(standForPlayer)));
 			successful++;
+			if (random) {
+				Component standName = standForPlayer.name.get();
+				source.sendSuccess(() -> randomGrantMessage(player.getDisplayName(), standName), true);
+			}
 		}
 		
-		if (successful > 0) {
+		if (successful > 0 && !random) {
 			sendSuccess(source, targets, successful);
 		}
 		return successful;
@@ -100,6 +104,11 @@ public class StandDiscGiveCommand {
 				itemEntity.setTarget(player.getUUID());
 			}
 		}
+	}
+	
+	/** A random Disc's grant names the Stand that was rolled for that player. */
+	static Component randomGrantMessage(Component player, Component standName) {
+		return Component.translatable("commands.jojo_ripples.stand_disc.random.success", player, standName);
 	}
 	
 	private static void sendSuccess(CommandSourceStack source, Collection<ServerPlayer> targets, int successful) {

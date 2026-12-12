@@ -115,10 +115,14 @@ public class PillarmanModeCommand {
 		return Component.translatable("commands.pillarman.mode.success.multiple", modeArg(mode), count);
 	}
 
-	// 1.16 printed the Mode enum by its name. A 1.21 translation argument must be a Component, Number, Boolean
-	// or String: the enum itself threw IllegalArgumentException after the mode was already set.
-	static String modeArg(PillarmanMode mode) {
-		return mode.name();
+	// A 1.21 translation argument must be a Component, Number, Boolean or String: the enum itself threw
+	// IllegalArgumentException after the mode was already set. The mode is shown by its translated name.
+	static Component modeArg(PillarmanMode mode) {
+		return Component.translatable(modeKey(mode));
+	}
+
+	static String modeKey(PillarmanMode mode) {
+		return "commands.pillarman.mode." + mode.name().toLowerCase(java.util.Locale.ROOT);
 	}
 
 	private static CommandSyntaxException failed(Collection<ServerPlayer> targets) {

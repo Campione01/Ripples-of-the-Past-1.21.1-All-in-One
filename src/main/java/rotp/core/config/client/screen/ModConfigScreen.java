@@ -257,7 +257,7 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		ConfigControls.PaperField field = new ConfigControls.PaperField(font, Component.translatable(TEXT + "search.settings"), ConfigEntry.Kind.STRING);
 		field.setHint(Component.translatable(TEXT + "search.hint"));
 		field.setValue(PAGE_SEARCH.getOrDefault(page, ""));
-		field.place(x + 9, y + 2, windowWidth - 18, PaperUi.CONTROL_HEIGHT);
+		field.place(x + 9, y + 2, windowWidth - 18 - CLEAR_WIDTH - 3, PaperUi.CONTROL_HEIGHT);
 		field.setResponder(text -> {
 			if (!text.equals(PAGE_SEARCH.getOrDefault(page, ""))) {
 				PAGE_SEARCH.put(page, text);
@@ -268,6 +268,23 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 			}
 		});
 		searchBox = addRenderableWidget(field);
+		addClearButton(field, x + windowWidth - 9 - CLEAR_WIDTH, y + 2);
+	}
+
+	private static final int CLEAR_WIDTH = 14;
+
+	/** The small button at a search field's end that empties it; only an outline while there is nothing to clear. */
+	private void addClearButton(ConfigControls.PaperField field, int x, int y) {
+		addRenderableWidget(new PaperAction(x, y, CLEAR_WIDTH, PaperUi.CONTROL_HEIGHT, Component.literal("×"), button -> {
+			field.setValue("");
+			setFocused(field);
+		}) {
+			@Override
+			public void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+				active = !field.getValue().isEmpty();
+				super.renderWidget(graphics, mouseX, mouseY, partialTick);
+			}
+		});
 	}
 
 	@Override
@@ -282,7 +299,7 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		// a part's name with its icon, "Stardust Crusaders" the longest, fits beside its chevron
 		int filterWidth = Math.max(64, Math.min(150, windowWidth * 2 / 5));
 		int fieldX = x + 9;
-		int fieldWidth = windowWidth - 18 - filterWidth - 4;
+		int fieldWidth = windowWidth - 18 - filterWidth - 4 - CLEAR_WIDTH - 3;
 		ConfigControls.PaperField field = new ConfigControls.PaperField(font, Component.translatable(TEXT + "search"), ConfigEntry.Kind.STRING);
 		field.setHint(Component.translatable(TEXT + "search.hint"));
 		field.setValue(standSearch);
@@ -297,6 +314,7 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 			}
 		});
 		searchBox = addRenderableWidget(field);
+		addClearButton(field, fieldX + fieldWidth + 3, y + 2);
 		partButton = addRenderableWidget(new PaperAction(x + windowWidth - 9 - filterWidth, y + 2, filterWidth, PaperUi.CONTROL_HEIGHT,
 				partName(standPart), button -> cyclePart(1)) {
 			@Override
@@ -319,12 +337,13 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 				return true;
 			}
 
-			// a part shown by its number has its whole name in the page's own tooltip
+			// a part shown by its number has its whole name in the page's own tooltip, and the right button goes back
 			@Override
 			public void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
 				super.renderWidget(graphics, mouseX, mouseY, partialTick);
-				if (isHovered() && partFullName != null) {
-					showTooltip(List.of(partFullName));
+				if (isHovered()) {
+					showTooltip(partFullName != null ? List.of(partFullName, Component.translatable(TEXT + "cycle_back"))
+							: List.of(Component.translatable(TEXT + "cycle_back")));
 				}
 			}
 		});
@@ -688,6 +707,9 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		renderTabs(graphics, this);
 		renderTooltips();
 		renderTabTooltip(graphics, this, mouseX, mouseY);
+		if (searchBox != null && searchBox.visible) {
+			hoverTip.offer(searchBox, mouseX, mouseY, () -> List.of(Component.translatable(TEXT + "search.mod_hint")));
+		}
 		hoverTip.render(graphics, font, mouseX, mouseY);
 	}
 

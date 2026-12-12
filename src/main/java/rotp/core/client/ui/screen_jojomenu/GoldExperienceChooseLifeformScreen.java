@@ -10,9 +10,11 @@ import javax.annotation.Nullable;
 
 import org.lwjgl.glfw.GLFW;
 
+import rotp.core.api.creature.BirthOrder;
 import rotp.core.api.creature.CommanderProfile;
 import rotp.core.api.creature.CreatureOrders;
 import rotp.core.client.ClientProxy;
+import rotp.core.client.creature.ClientBirthPresets;
 import rotp.core.client.input.InputHandler;
 import rotp.core.client.input.controlscheme.ClientKey;
 import rotp.core.client.textsymbols.IconSymbols;
@@ -85,6 +87,12 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
     private boolean holdMode;
     private boolean selectionDirty;
     private boolean geneSelectionDirty;
+    // what the server had when the window opened: a choice that differs is shown as not saved until Done
+    @Nullable private String savedLifeformId;
+    @Nullable private String savedGeneId;
+    // the birth slots' orders while changed and not yet saved by Done; kept across a rebuild
+    @Nullable private List<BirthOrder> stagedBirth;
+    @Nullable private ResourceLocation birthProfileId;
     private int rosterRevision = -1;
     private boolean revealChosen = true;
     private boolean genesButton;
@@ -107,6 +115,7 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
     private long hoverSince;
     private final HoverTip hoverTip = HoverTip.onPaper();
     private final List<BirthOrderSlot> birthSlots = new ArrayList<>();
+    private final BirthOrderMenu birthMenu = new BirthOrderMenu();
 
     enum FilterMode {
         ALL("jojo.ui.lifeform_ui_mode.all"),
@@ -201,13 +210,16 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         if (!selectionDirty) {
             selectedLifeformId = state != null && Minecraft.getInstance().level != null
                     ? state.selectedOrFirstMetId(Minecraft.getInstance().level) : null;
+            savedLifeformId = selectedLifeformId;
         }
         if (!geneSelectionDirty) {
             selectedGeneId = data.chosenGene();
+            savedGeneId = selectedGeneId;
         }
         filterButtons.clear();
         viewButtons.clear();
         birthSlots.clear();
+        birthMenu.close();
 
         addSearchRow(profile, power);
         if (layout.birthRow()) {
@@ -261,12 +273,17 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
 
     private void addBirthSlots(CommanderProfile profile, @Nullable StandPower power, int x, int y, int width) {
         List<BirthOrderSlot> slots = new ArrayList<>();
+        if (!profile.id().equals(birthProfileId)) {
+            birthProfileId = profile.id();
+            stagedBirth = null;
+        }
+        List<BirthOrder> saved = stagedBirth != null ? stagedBirth : ClientBirthPresets.get(profile.id());
         int count = profile.birthOrderSlots();
         int gap = GoldExperienceChooseLifeformLayout.GAP;
         int each = (width - (count - 1) * gap) / count;
         for (int i = 0; i < count; i++) {
             BirthOrderSlot slot = new BirthOrderSlot(x + i * (each + gap), y, each, PaperKit.CONTROL_HEIGHT,
-                    profile, power, slots);
+                    profile, power, slots, saved, birthMenu, () -> stagedBirth = BirthOrderSlot.orders(birthSlots));
             slots.add(addRenderableWidget(slot));
             birthSlots.add(slot);
             // its variant chevron, shown at its right end while the order picked has variants
@@ -352,7 +369,23 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         boolean geneListed = selectedGeneId != null && data.genes().stream().anyMatch(gene -> gene.id().equals(selectedGeneId));
         GoldExperienceLifeformSelection.done(genesTab(), selectedLifeformId, listed(selectedLifeformId), selectedGeneId,
                 geneListed, playerState(), PacketDistributor::sendToServer);
+        if (stagedBirth != null && birthProfileId != null) {
+            BirthOrderSlot.save(birthProfileId, stagedBirth);
+        }
         onClose();
+    }
+
+    /** Whether the window holds a choice Done would save: a kind or gene other than the server's, or changed birth orders. */
+    private boolean pending() {
+        boolean choice = genesTab() ? geneSelectionDirty && !Objects.equals(selectedGeneId, savedGeneId)
+                : selectionDirty && !Objects.equals(selectedLifeformId, savedLifeformId);
+        return choice || stagedBirth != null && birthProfileId != null
+                && !stagedBirth.equals(ClientBirthPresets.get(birthProfileId));
+    }
+
+    /** The header's "Selected:" words, or "Not saved:" while Done would still save the choice. */
+    static String selectedKey(boolean pending) {
+        return pending ? "jojo_ripples.lifeform.selected.pending" : "jojo_ripples.lifeform.selected";
     }
 
     @Override
@@ -666,6 +699,7 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
             slot.offerHoverTips(hoverTip, mouseX, mouseY);
         }
         hoverTip.render(gui, font, mouseX, mouseY);
+        birthMenu.render(gui, font, mouseX, mouseY);
         if (!holdsButton && holdMode) {
             onClose();
         }
@@ -759,7 +793,7 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         Component status = statusWords(data.budget(), chosen.fit());
         boolean lock = status != null && (chosen.fit() == Fit.TOO_BIG || chosen.fit() == Fit.HUMANOID);
         int statusWidth = status == null ? 0 : 4 + (lock ? 10 : 0) + font.width(status);
-        return new SelectedParts(points, status, lock, font.width(Component.translatable("jojo_ripples.lifeform.selected", "")),
+        return new SelectedParts(points, status, lock, font.width(Component.translatable(selectedKey(pending()), "")),
                 font.width(chosen.name()), font.width(points), statusWidth);
     }
 
@@ -783,8 +817,9 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         GoldExperienceChooseLifeformLayout.Summary fit = GoldExperienceChooseLifeformLayout.summary(right - x, parts.prefix(),
                 parts.name(), parts.pointsWidth(), parts.statusWidth());
         String name = PaperKit.oneLine(font, chosen.name().getString(), Math.max(8, fit.nameWidth()));
-        Component selected = Component.translatable("jojo_ripples.lifeform.selected", name);
-        PaperKit.text(graphics, font, selected, x, y, PaperKit.INK_SOFT);
+        boolean pending = pending();
+        Component selected = Component.translatable(selectedKey(pending), name);
+        PaperKit.text(graphics, font, selected, x, y, pending ? PaperKit.PENDING : PaperKit.INK_SOFT);
         int at = x + font.width(selected);
         if (fit.points()) {
             PaperKit.text(graphics, font, points, at, y, PaperKit.INK_SOFT);
@@ -948,15 +983,11 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         return cell.gene != null ? geneTooltip(cell.gene) : kindTooltip(cell);
     }
 
-    // name, id, mod; points, size, health and attack; humanoid; how it stands; the hint
+    // name, mod; points, size, health and attack; humanoid; how it stands; the hint
     private List<Component> kindTooltip(GoldExperienceChooseLifeformList.Cell cell) {
         List<Component> lines = new ArrayList<>();
         lines.add(LifeformTooltip.ink(cell.name()).withStyle(ChatFormatting.BOLD));
-        lines.add(LifeformTooltip.line(Component.literal(cell.id), PaperKit.INK_FAINT));
-        String namespace = SearchQuery.namespace(cell.id);
-        if (!"minecraft".equals(namespace)) {
-            lines.add(LifeformTooltip.line(Component.literal(SearchQuery.modName(namespace)), PaperKit.INK_FAINT));
-        }
+        lines.add(LifeformTooltip.line(Component.literal(SearchQuery.modName(SearchQuery.namespace(cell.id))), PaperKit.INK_FAINT));
         int points = data.points(cell.id);
         if (points > 0) {
             lines.add(LifeformTooltip.line(Component.translatable(POINTS + "kind.points", points), PaperKit.INK_SOFT));
@@ -1071,6 +1102,9 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (birthMenu.mouseClicked(mouseX, mouseY, button)) {
+            return true;
+        }
         if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT && list != null) {
             GoldExperienceChooseLifeformList.Cell cell = list.cellAt(mouseX, mouseY);
             if (cell != null && cell.gene == null) {
@@ -1089,13 +1123,24 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
         hoverTip.cancel();
-        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+        return birthMenu.mouseScrolled(scrollY) || super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
     }
 
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
         hoverTip.cancel();
-        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+        return birthMenu.mouseDragged(mouseY, button) || super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        return birthMenu.mouseReleased(button) || super.mouseReleased(mouseX, mouseY, button);
+    }
+
+    // the open birth menu keeps the keys from the search
+    @Override
+    public boolean charTyped(char codePoint, int modifiers) {
+        return birthMenu.isOpen() || super.charTyped(codePoint, modifiers);
     }
 
     private void toggleFavorite(String lifeformId) {
@@ -1116,6 +1161,9 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (birthMenu.keyPressed(keyCode)) {
+            return true;
+        }
         // a letter typed into the search is not the key that opened the window
         if (!(getFocused() instanceof EditBox) && closeOnSecondClick(ClientKey.make(keyCode == GLFW.GLFW_KEY_UNKNOWN
                 ? InputConstants.Type.SCANCODE
@@ -1135,16 +1183,6 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
             return true;
         }
         return false;
-    }
-
-    @Override
-    public void onClose() {
-        GoldExperienceLifeformState state = playerState();
-        if (state != null && state.hasAnyNewUnseenLifeforms()) {
-            PacketDistributor.sendToServer(ClGELifeformUiPacket.clearUnseen());
-            state.clearNewUnseenLifeformsFromSync();
-        }
-        super.onClose();
     }
 
     /** One of the All / Favourites / New / Genes filters: the one in force is the paper's sunken button. */

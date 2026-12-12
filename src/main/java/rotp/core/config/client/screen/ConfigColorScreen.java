@@ -35,6 +35,9 @@ final class ConfigColorScreen extends PaperDialog {
 	private boolean waitingForReply;
 	private boolean askingToDiscard;
 	private @Nullable PaperField hex;
+	private @Nullable PaperAction saveButton;
+	/** The typed code is a whole #RRGGBB: Done saves only then. */
+	private boolean hexValid = true;
 	private int previewY;
 
 	ConfigColorScreen(ModConfigScreen parent, ConfigStore store, ConfigEntry entry) {
@@ -56,6 +59,7 @@ final class ConfigColorScreen extends PaperDialog {
 	@Override
 	protected void init() {
 		super.init();
+		saveButton = null;
 		// heading, preview, two rows of dyes, the code box, a message line and the buttons
 		placeCard(Math.max(220, Math.min(300, width - 40)), 170);
 		previewY = cardY + 22;
@@ -73,15 +77,20 @@ final class ConfigColorScreen extends PaperDialog {
 		field.setFilter(text -> text.matches("#?[0-9a-fA-F]{0,6}"));
 		field.setMaxLength(7);
 		field.setValue(hexOf(draft));
+		hexValid = true;
 		field.place(cardX + (cardWidth - 90) / 2, fieldY, 90, PaperUi.CONTROL_HEIGHT);
 		field.setEditable(canEdit() && !waitingForReply);
 		field.showEditable(canEdit() && !waitingForReply);
 		field.setResponder(text -> {
 			JsonElement parsed = ConfigWidgetRules.parseColor(text);
 			field.showValid(parsed != null || text.isEmpty());
+			hexValid = parsed != null;
 			if (parsed != null) {
 				draft = parsed.getAsInt();
 				failure = null;
+			}
+			if (saveButton != null) {
+				saveButton.active = !waitingForReply && hexValid;
 			}
 		});
 		hex = addRenderableWidget(field);
@@ -110,7 +119,8 @@ final class ConfigColorScreen extends PaperDialog {
 		reset.active = !waitingForReply;
 		PaperAction save = addRenderableWidget(new PaperAction(cardX + 10 + third + gap, footerY, third, PaperUi.CONTROL_HEIGHT,
 				CommonComponents.GUI_DONE, button -> save()));
-		save.active = !waitingForReply;
+		save.active = !waitingForReply && hexValid;
+		saveButton = save;
 		addRenderableWidget(new PaperAction(cardX + 10 + (third + gap) * 2, footerY, third, PaperUi.CONTROL_HEIGHT,
 				CommonComponents.GUI_CANCEL, button -> onClose()));
 	}
@@ -129,9 +139,13 @@ final class ConfigColorScreen extends PaperDialog {
 			hex.setValue(hexOf(draft));
 			hex.showValid(true);
 		}
+		hexValid = true;
 	}
 
 	private void save() {
+		if (!hexValid) {
+			return;
+		}
 		if (!isDirty()) {
 			super.onClose();
 			return;
@@ -202,6 +216,9 @@ final class ConfigColorScreen extends PaperDialog {
 		}
 		else if (failure != null) {
 			centered(graphics, failure.getString(), messageY, PaperUi.ERROR);
+		}
+		else if (!hexValid) {
+			centered(graphics, Component.translatable(TEXT + "color.hex_format").getString(), messageY, PaperUi.ERROR);
 		}
 		else if (waitingForReply) {
 			centered(graphics, Component.translatable(TEXT + "status.waiting").getString(), messageY, PaperUi.PENDING);

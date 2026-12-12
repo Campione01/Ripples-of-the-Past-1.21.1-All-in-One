@@ -84,8 +84,8 @@ public final class ResetConfirmationSmokeTest {
 		check(button >= 0 && reset > button && source.indexOf(".resetParameters()", reset + 1) < 0,
 				"the Aura FX Reset button resets once, after its label");
 		String between = source.substring(button, reset);
-		check(between.contains("ResetConfirmation.ask(") && between.contains("new ResetConfirmScreen("),
-				"the Aura FX button asks through the confirm screen before it resets");
+		check(between.contains("ResetConfirmation.ask(") && between.contains("new PaperConfirmScreen("),
+				"the Aura FX button asks through the paper confirm card before it resets");
 		check(between.contains("aura_reset.title") && between.contains("aura_reset.confirm"),
 				"the Aura FX question says what is reset and what happens");
 	}

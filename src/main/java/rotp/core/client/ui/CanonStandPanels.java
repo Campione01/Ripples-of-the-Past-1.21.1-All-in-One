@@ -16,7 +16,11 @@ import com.google.gson.JsonParseException;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
 
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.FormattedCharSequence;
 import rotp.core.client.ui.StandStatsRenderer.CosmeticStandStats;
 import rotp.core.client.ui.StandStatsRenderer.HexagonStandStat;
 import rotp.core.powersystem.standpower.StandPower;
@@ -24,6 +28,8 @@ import rotp.core.powersystem.standpower.StandStats;
 
 final class CanonStandPanels {
 	private static final String RESOURCE = "/assets/jojo_ripples/stand_panel_ranks.json";
+	/** The line under a rank's tooltip that says the panel shows the original's rank, not the live stats. */
+	static final String CANON_RANK_KEY = "jojo_ripples.stand_stat.canon_rank";
 
 	private CanonStandPanels() {}
 
@@ -109,6 +115,13 @@ final class CanonStandPanels {
 		@Override
 		public String statRankLetter(HexagonStandStat stat, StandPower power, double convertedValue) {
 			return ranks.get(stat.ordinal()).symbol;
+		}
+
+		@Override
+		public List<FormattedCharSequence> statTooltip(HexagonStandStat stat, Minecraft mc, StandPower power) {
+			List<FormattedCharSequence> lines = new ArrayList<>(super.statTooltip(stat, mc, power));
+			lines.add(Component.translatable(CANON_RANK_KEY).withStyle(ChatFormatting.DARK_GRAY).getVisualOrderText());
+			return lines;
 		}
 	}
 

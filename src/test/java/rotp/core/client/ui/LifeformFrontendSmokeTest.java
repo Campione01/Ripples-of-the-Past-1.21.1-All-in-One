@@ -26,10 +26,6 @@ import rotp.core.impl.stands.goldexperience.client.LifeformPointsMeter;
 import rotp.core.impl.stands.goldexperience.client.LifeformPortrait;
 import rotp.core.subsystems.creature.CreatureMark;
 
-import org.lwjgl.glfw.GLFW;
-
-import com.mojang.blaze3d.platform.InputConstants;
-
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
@@ -57,6 +53,7 @@ public final class LifeformFrontendSmokeTest {
 		CHECKS.put("verifyLifeformMenu", LifeformFrontendSmokeTest::verifyLifeformMenu);
 		CHECKS.put("verifyMenuBudget", LifeformFrontendSmokeTest::verifyMenuBudget);
 		CHECKS.put("verifyGeneIcon", LifeformFrontendSmokeTest::verifyGeneIcon);
+		CHECKS.put("verifyNameOnceAndOwnStandIcon", LifeformFrontendSmokeTest::verifyNameOnceAndOwnStandIcon);
 	}
 
 	private LifeformFrontendSmokeTest() {}
@@ -539,44 +536,40 @@ public final class LifeformFrontendSmokeTest {
 		check(list.contains("PaperKit.slotFrame(graphics,left,frameY);") && !list.contains("PaperKit.ACCENT_FILL")
 				&& !list.contains("TILE"), "rows in ROTP's slot frame, no flat tag or tile");
 
-		// a permanent row leaves the panel by a click with the core's variation key (rebindable), never a fixed Shift
-		check(list.contains("elseif(permanent()&&screen.variationHeld()){screen.requestForget(row);}")
-				&& !list.contains("hasShiftDown") && !screen.contains("hasShiftDown"), "forget by the variation key, not Shift");
-		check(list.contains("lines.add(GoldExperienceLifeformsScreen.forgetHint());"), "the row's tooltip names the bound key");
-		InputConstants.Key leftCtrl = InputConstants.Type.KEYSYM.getOrCreate(GLFW.GLFW_KEY_LEFT_CONTROL);
-		InputConstants.Key rightCtrl = InputConstants.Type.KEYSYM.getOrCreate(GLFW.GLFW_KEY_RIGHT_CONTROL);
-		InputConstants.Key leftShift = InputConstants.Type.KEYSYM.getOrCreate(GLFW.GLFW_KEY_LEFT_SHIFT);
-		InputConstants.Key leftAlt = InputConstants.Type.KEYSYM.getOrCreate(GLFW.GLFW_KEY_LEFT_ALT);
-		InputConstants.Key v = InputConstants.Type.KEYSYM.getOrCreate(GLFW.GLFW_KEY_V);
-		check(GoldExperienceLifeformsScreen.variationHeld(leftCtrl, leftCtrl::equals), "Ctrl held as bound");
-		check(GoldExperienceLifeformsScreen.variationHeld(leftCtrl, rightCtrl::equals),
-				"the other Ctrl counts too, as the HUD counts it");
-		check(!GoldExperienceLifeformsScreen.variationHeld(leftCtrl, leftShift::equals)
-				&& !GoldExperienceLifeformsScreen.variationHeld(leftCtrl, key -> false), "Shift, or nothing, is not the variation key");
-		check(GoldExperienceLifeformsScreen.variationHeld(v, v::equals)
-				&& !GoldExperienceLifeformsScreen.variationHeld(v, leftAlt::equals),
-				"rebound to V: V counts, Alt (which V borrows for the HUD's binds) does not");
-		check(GoldExperienceLifeformsScreen.variationHeld(leftAlt, InputConstants.Type.KEYSYM.getOrCreate(GLFW.GLFW_KEY_RIGHT_ALT)::equals),
-				"rebound to Alt: either Alt counts");
-		InputConstants.Key unbound = InputConstants.Type.KEYSYM.getOrCreate(GLFW.GLFW_KEY_UNKNOWN);
-		check(!GoldExperienceLifeformsScreen.variationHeld(unbound, key -> true), "an unbound key is never held");
-		Component forget = GoldExperienceLifeformsScreen.forgetHint();
-		check(forget.getContents() instanceof TranslatableContents contents
-				&& contents.getKey().equals("jojo_ripples.lifeforms.tooltip.permanent.forget") && contents.getArgs().length == 1
-				&& contents.getArgs()[0] instanceof Component key
-				&& key.equals(rotp.core.client.input.controlscheme.VariationKeyName.get()),
-				"the hint names the variation key as it is bound now");
+		// P-GE-02: picking a row never reverts or forgets it; a revertible row has its own Revert button, a permanent row
+		// its own Remove button, which only takes it off the panel
+		check(list.contains("publicvoidonPress(){}") && !list.contains("screen.variationHeld()")
+				&& !screen.contains("variationHeld(") && !list.contains("hasShiftDown") && !screen.contains("hasShiftDown"),
+				"a pick on the row still reverts or forgets it");
+		check(list.contains("caseREVERT->screen.requestRevert(row);") && list.contains("caseFORGET->screen.requestForget(row);")
+				&& list.contains("returnrevertible?REVERT:permanent?FORGET:NONE;"), "the row's own button does not revert or remove");
+		check(list.contains("returnaction.visible?List.of(action,button):List.of(button);"),
+				"a click on the row's button is taken by the row first");
 		for (String locale : List.of("en_us", "zh_tw", "zh_cn")) {
 			com.google.gson.JsonObject lang = langFile(locale);
 			for (String key : List.of("menu.counting", "menu.copy", "menu.permanent")) {
 				check(lang.has(LifeformPointsMeter.TEXT + key), locale + " misses " + key);
 			}
-			String forgetKey = "jojo_ripples.lifeforms.tooltip.permanent.forget";
-			check(lang.has(forgetKey) && lang.get(forgetKey).getAsString().split("%s", -1).length == 2
-					&& !lang.get(forgetKey).getAsString().contains("Shift"), locale + " names the variation key once, no Shift");
+			for (String key : List.of("action.revert", "action.forget", "tooltip.permanent")) {
+				check(lang.has("jojo_ripples.lifeforms." + key), locale + " misses " + key);
+			}
+			check(!lang.has("jojo_ripples.lifeforms.tooltip.revert") && !lang.has("jojo_ripples.lifeforms.tooltip.permanent.forget"),
+					locale + " still tells to click the row or hold a key");
 			check(lang.get(LifeformPointsMeter.TEXT + "menu.counting").getAsString().contains("%s")
 					&& lang.get(LifeformPointsMeter.TEXT + "menu.copy").getAsString().contains("%s"), locale + " takes the time");
 		}
+	}
+
+	// P-GE-05: a lifeform named as its kind reads its name once, as on the Followers rows; the discovery toast wears the
+	// user's own lifeform Stand (Requiem's too) in its active skin
+	private static void verifyNameOnceAndOwnStandIcon() {
+		String list = source("impl/stands/goldexperience/client/GoldExperienceLifeformList.java");
+		check(list.split(java.util.regex.Pattern.quote("FollowerRosterList.title(row.name(),this::kind)"), -1).length == 3
+				&& !list.contains(".append(row.name()).append(\"\").append(kind())"), "the row and its narration repeat a name");
+		String toast = source("impl/stands/goldexperience/client/MetEntityTypeToast.java");
+		check(toast.contains("power.hasPower()&&GoldExperienceLifeformRoster.revertAbility(power)!=null")
+				&& !toast.contains("power.getPowerType()==ModStands.GOLD_EXPERIENCE.get()"),
+				"the discovery toast shows Gold Experience whatever lifeform Stand the user has");
 	}
 
 	// The lifeform menu's meter from the roster packet: its budget, and as records the rows still holding points (a

@@ -123,10 +123,13 @@ public final class ListPagingSmokeTest {
 			}
 			require(seen >= 27, "the controls editor has its lines: " + seen);
 		}
-		require("搜尋（可用 mod:）".equals(lang("zh_tw").get("jojo_ripples.config.screen.search.hint"))
-				&& "搜索（可用 mod:）".equals(lang("zh_cn").get("jojo_ripples.config.screen.search.hint"))
-				&& "Search (mod: works)".equals(en.get("jojo_ripples.config.screen.search.hint")),
-				"the search hint says mod: works");
+		require("搜尋……".equals(lang("zh_tw").get("jojo_ripples.config.screen.search.hint"))
+				&& "搜索……".equals(lang("zh_cn").get("jojo_ripples.config.screen.search.hint"))
+				&& "Search...".equals(en.get("jojo_ripples.config.screen.search.hint"))
+				&& lang("zh_tw").get("jojo_ripples.config.screen.search.mod_hint").contains("mod:rotp")
+				&& lang("zh_cn").get("jojo_ripples.config.screen.search.mod_hint").contains("mod:rotp")
+				&& en.get("jojo_ripples.config.screen.search.mod_hint").contains("mod:rotp"),
+				"the search hint is short and its hover gives a mod: example");
 	}
 
 	private static java.util.Map<String, String> lang(String locale) {

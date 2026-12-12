@@ -11,6 +11,7 @@ import rotp.core.mechanics.jojopose.JojoPoseAction;
 import rotp.core.mechanics.jojopose.JojoPoseSets.PoseRef;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.Screen;
@@ -33,6 +34,8 @@ public final class JojoPoseChatUI {
 	// the chat's input box along the bottom
 	private static final int CHAT_INPUT_HEIGHT = 16;
 	private static final Map<Screen, Column> COLUMNS = new WeakHashMap<>();
+	private static final String UP = "\u25B2";
+	private static final String DOWN = "\u25BC";
 
 	private JojoPoseChatUI() {}
 
@@ -76,6 +79,34 @@ public final class JojoPoseChatUI {
 			column.scroll(event.getScrollDeltaY());
 			event.setCanceled(true);
 		}
+	}
+
+	/** The cue that the column scrolls: vanilla arrows with shadow at its top and bottom, only on the side with more poses. */
+	@SubscribeEvent
+	public static void drawScrollCue(ScreenEvent.Render.Post event) {
+		Column column = COLUMNS.get(event.getScreen());
+		if (column == null) {
+			return;
+		}
+		boolean[] cues = scrollCues(column.first, column.shown, column.widgets.size());
+		GuiGraphics graphics = event.getGuiGraphics();
+		var font = Minecraft.getInstance().font;
+		int right = column.x() + JojoPoseWidget.SIZE - 2;
+		graphics.pose().pushPose();
+		graphics.pose().translate(0, 0, 200);
+		if (cues[0]) {
+			graphics.drawString(font, UP, right - font.width(UP), column.top() + 2, 0xFFFFFF, true);
+		}
+		if (cues[1]) {
+			graphics.drawString(font, DOWN, right - font.width(DOWN), column.top() + column.shown * (JojoPoseWidget.SIZE + GAP) - GAP - 10,
+					0xFFFFFF, true);
+		}
+		graphics.pose().popPose();
+	}
+
+	/** Whether poses are hidden above and below the shown ones: {above, below}. */
+	static boolean[] scrollCues(int first, int shown, int total) {
+		return new boolean[] { first > 0, first + shown < total };
 	}
 
 	@SubscribeEvent
