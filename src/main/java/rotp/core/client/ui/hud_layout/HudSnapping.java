@@ -21,7 +21,7 @@ public final class HudSnapping {
 
 	private HudSnapping() {}
 
-	/** ceil(12 screen px / G) GUI px, at least 2: 2 at G 5 and 6, 6 at G 2. */
+	/** ceil(12 screen px / G) GUI px, at least 2: 2 at G 6, 3 at G 5, 6 at G 2. */
 	public static int threshold(int guiScale) {
 		int g = Math.max(1, guiScale);
 		return Math.max(2, (REACH + g - 1) / g);

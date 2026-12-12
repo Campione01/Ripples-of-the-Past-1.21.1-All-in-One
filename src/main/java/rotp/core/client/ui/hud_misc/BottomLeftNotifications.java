@@ -85,8 +85,9 @@ public class BottomLeftNotifications {
 	}
 
 	private static final List<NotificationLine> PREVIEW = List.of(
-			new NotificationLine(Component.translatable("jojo_ripples.hud_layout.preview.notification"), new ElementTransparency(100, 25)),
-			new NotificationLine(Component.translatable("jojo_ripples.hud_layout.preview.notification"), new ElementTransparency(100, 25)));
+			new NotificationLine(Component.translatable("jojo_ripples.notification.stand_skill"), new ElementTransparency(100, 25)),
+			new NotificationLine(Component.translatable("jojo_ripples.list.entry.no_newline",
+					Component.translatable("jojo_ripples.skill.barrage")), new ElementTransparency(100, 25)));
 
 	public static HudBox previewBox(HudFrame frame) {
 		return box(frame, PREVIEW);

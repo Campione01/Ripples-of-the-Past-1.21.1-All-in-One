@@ -5,6 +5,7 @@ import javax.annotation.Nullable;
 import rotp.core.client.ClientPowerCache;
 import rotp.core.client.ui.hud_layout.CoreHudLayout;
 import rotp.core.client.ui.hud_layout.HudLayout;
+import rotp.core.client.ui.hud_layout.HudSpec;
 import rotp.core.client.ui.hud_misc.BottomLeftNotifications;
 import rotp.core.client.ui.hud_misc.StandExpBar;
 import rotp.core.client.ui.hud_misc.StandOxygenTankHud;
@@ -69,6 +70,16 @@ public final class CoreHudSpecs {
 		return energyPower() == CoreHudLayout.Energy.HAMON;
 	}
 
+	/** The Stand Arrow's levels by the experience bar, a claimant of the XP slot. */
+	public static HudSpec standVirusXp() {
+		return CoreHudLayout.template(CoreHudLayout.STAND_VIRUS_XP)
+				.box(CoreHudLayout::standVirusXp)
+				.visible(StandVirusClientHud::isShown)
+				.relevant(StandVirusClientHud::isShown)
+				.preview((graphics, frame, box) -> StandVirusClientHud.renderPreview(graphics))
+				.build();
+	}
+
 	public static void register() {
 		HudLayout.register(CoreHudLayout.template(CoreHudLayout.WINDUP)
 				.box(CoreHudLayout::windup)
@@ -112,12 +123,7 @@ public final class CoreHudSpecs {
 				.relevant(ControllerSoul::showsSoulTimer)
 				.preview((graphics, frame, box) -> ControllerSoul.renderSoulBar(graphics, 0.7F))
 				.build());
-		HudLayout.register(CoreHudLayout.template(CoreHudLayout.STAND_VIRUS_XP)
-				.box(CoreHudLayout::standVirusXp)
-				.visible(StandVirusClientHud::isShown)
-				.relevant(StandVirusClientHud::isShown)
-				.preview((graphics, frame, box) -> StandVirusClientHud.renderPreview(graphics))
-				.build());
+		HudLayout.register(standVirusXp());
 		HudLayout.register(CoreHudLayout.template(CoreHudLayout.SUNSET_CLOCK)
 				.box(SunsetClockHud::previewBox)
 				.visible(() -> SunsetClockHud.text() != null)

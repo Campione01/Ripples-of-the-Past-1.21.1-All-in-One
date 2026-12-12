@@ -6,6 +6,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.StandardCopyOption;
+import java.util.Collection;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.TreeMap;
@@ -157,6 +158,17 @@ public class ClientModSettings {
 				}
 			}
 			elements = kept;
+		}
+
+		/** An element back at its default place: no entry under its id, nor under an id it was saved under before. */
+		public static void reset(Map<String, HudPlacement> elements, String id, Collection<String> aliases) {
+			elements.remove(id);
+			aliases.forEach(elements::remove);
+		}
+
+		/** Every element back at its default place, those of modules not loaded now too. */
+		public void resetAll() {
+			elements.clear();
 		}
 
 		/** A deep copy, for an editor's draft. */

@@ -17,7 +17,8 @@ import net.minecraft.client.AttackIndicatorStatus;
 
 /**
  * The default layout of one pass: each stack's members placed in order, each kept at its default box unless it comes
- * too close to one placed before it or to the stack's vanilla boxes, and the XP slot given to one claimant.
+ * too close to one placed before it or covers one of the stack's vanilla boxes or a box an earlier stack placed, and the
+ * XP slot given to one claimant.
  */
 public final class HudPacker {
 	/** Stand-ins for vanilla's own occupants of the XP slot. */
@@ -28,10 +29,34 @@ public final class HudPacker {
 	/** A member that still collides after this many moves stays where the last move put it. */
 	static final int MAX_MOVES = 8;
 
-	/** Members in placing order: tier, the core before add-ons, then by id. */
-	public static final Comparator<HudSpec> ORDER = Comparator.comparing(HudSpec::tier)
-			.thenComparing(spec -> !spec.isCore())
-			.thenComparing(HudSpec::id);
+	/**
+	 * The order stacks pack in. A later stack keeps off the boxes the earlier ones placed, where it really covers one: the
+	 * bottom-left corner moves up from the hotbar's side slots on a narrow screen, and the lines over the action bar from it.
+	 */
+	static final List<HudStack> PACK_ORDER = List.of(HudStack.HOTBAR_RIGHT, HudStack.HOTBAR_LEFT, HudStack.CROSSHAIR_RIGHT,
+			HudStack.CROSSHAIR_LEFT, HudStack.CROSSHAIR_BELOW, HudStack.TOP_LEFT, HudStack.TOP_RIGHT, HudStack.TOP_CENTRE,
+			HudStack.BOTTOM_LEFT, HudStack.MESSAGES);
+
+	/**
+	 * Members in placing order: tier, the core before add-ons, the one whose default box the stack reaches first (the upper
+	 * one in a stack that goes down), then by id. {@code starts}: each member's reserved box at its default place.
+	 */
+	static Comparator<HudSpec> order(HudStack stack, Map<String, HudBox> starts) {
+		return Comparator.comparing(HudSpec::tier)
+				.thenComparing(spec -> !spec.isCore())
+				.thenComparingInt(spec -> lead(starts.get(spec.id()), stack))
+				.thenComparing(HudSpec::id);
+	}
+
+	/** Where a box starts along the stack's direction. */
+	static int lead(HudBox box, HudStack stack) {
+		return switch (stack.direction()) {
+			case DOWN -> box.y();
+			case UP -> -box.bottom();
+			case RIGHT -> box.x();
+			case LEFT -> -box.right();
+		};
+	}
 
 	private HudPacker() {}
 
@@ -84,18 +109,29 @@ public final class HudPacker {
 
 		Map<String, HudBox> packed = new HashMap<>();
 		Map<String, HudBox> defaults = new HashMap<>();
-		for (Map.Entry<HudStack, List<HudSpec>> stack : members.entrySet()) {
-			List<HudSpec> inOrder = new ArrayList<>(stack.getValue());
-			inOrder.sort(ORDER);
-			List<HudBox> obstacles = obstacles(stack.getKey(), frame);
+		List<HudBox> earlier = new ArrayList<>();
+		for (HudStack stack : PACK_ORDER) {
+			List<HudSpec> stackMembers = members.get(stack);
+			if (stackMembers == null) {
+				continue;
+			}
+			Map<String, HudBox> starts = new HashMap<>();
+			for (HudSpec spec : stackMembers) {
+				starts.put(spec.id(), spec.reserved(frame));
+			}
+			List<HudSpec> inOrder = new ArrayList<>(stackMembers);
+			inOrder.sort(order(stack, starts));
+			List<HudBox> obstacles = obstacles(stack, frame);
+			obstacles.addAll(earlier);
 			List<HudBox> placed = new ArrayList<>();
 			for (HudSpec spec : inOrder) {
-				HudBox start = spec.reserved(frame);
-				HudBox box = place(start, obstacles, placed, stack.getKey());
+				HudBox start = starts.get(spec.id());
+				HudBox box = place(start, obstacles, placed, stack, reach(stack, frame));
 				defaults.put(spec.id(), start);
 				packed.put(spec.id(), box);
 				placed.add(box);
 			}
+			earlier.addAll(placed);
 		}
 
 		claimants.sort(Comparator.comparingInt(HudSpec::xpSlot).thenComparing(HudSpec::id));
@@ -115,12 +151,36 @@ public final class HudPacker {
 		return new Result(packed, defaults, losers, winner, hidesExperience, hidesJump);
 	}
 
+	static HudBox place(HudBox start, List<HudBox> obstacles, List<HudBox> placed, HudStack stack) {
+		return place(start, obstacles, placed, stack, NO_REACH);
+	}
+
+	/** No limit to how far a member may be moved. */
+	static final int NO_REACH = Integer.MIN_VALUE;
+
+	/**
+	 * How far along its direction a member of the stack may be moved, as the farthest top (or left) of its box: the lines
+	 * over the action bar stay under the crosshair and its attack indicator, where a raised action bar or a tall bottom-left
+	 * corner leaves them no room below it.
+	 */
+	static int reach(HudStack stack, HudFrame frame) {
+		if (stack != HudStack.MESSAGES) {
+			return NO_REACH;
+		}
+		int foot = frame.ref(HudRef.CROSSHAIR).bottom();
+		if (frame.attackIndicator() == AttackIndicatorStatus.CROSSHAIR) {
+			foot = Math.max(foot, HudRefs.crosshairIndicator(frame).bottom());
+		}
+		return foot;
+	}
+
 	/**
 	 * The box moved along the stack's direction, at most {@link #MAX_MOVES} times, until it lies on no vanilla box and
 	 * nothing placed before it is within the gap. A vanilla box only counts where it is really covered: vanilla's own
-	 * offhand frame touches the hotbar, and a member at that place must stay there.
+	 * offhand frame touches the hotbar, and a member at that place must stay there. A move past {@code reach} is not made:
+	 * the member stays where it was.
 	 */
-	static HudBox place(HudBox start, List<HudBox> obstacles, List<HudBox> placed, HudStack stack) {
+	static HudBox place(HudBox start, List<HudBox> obstacles, List<HudBox> placed, HudStack stack, int reach) {
 		HudBox box = start;
 		for (int move = 0; move < MAX_MOVES && !box.isEmpty(); move++) {
 			Integer to = null;
@@ -137,12 +197,22 @@ public final class HudPacker {
 			if (to == null) {
 				break;
 			}
+			if (reach != NO_REACH && beyond(to, reach, stack)) {
+				break;
+			}
 			box = switch (stack.direction()) {
 				case DOWN, UP -> box.at(box.x(), to);
 				case RIGHT, LEFT -> box.at(to, box.y());
 			};
 		}
 		return box;
+	}
+
+	private static boolean beyond(int to, int reach, HudStack stack) {
+		return switch (stack.direction()) {
+			case DOWN, RIGHT -> to > reach;
+			case UP, LEFT -> to < reach;
+		};
 	}
 
 	private static int farther(@Nullable Integer to, int past, HudStack stack) {
@@ -197,7 +267,7 @@ public final class HudPacker {
 	public static List<HudBox> obstacles(HudStack stack, HudFrame frame) {
 		List<HudBox> boxes = new ArrayList<>();
 		switch (stack) {
-			case TOP_RIGHT -> boxes.add(frame.ref(HudRef.EFFECTS));
+			case TOP_LEFT, TOP_RIGHT -> boxes.add(frame.ref(HudRef.EFFECTS));
 			case TOP_CENTRE -> boxes.add(frame.ref(HudRef.BOSS_BARS));
 			case MESSAGES -> boxes.add(frame.ref(HudRef.ACTION_BAR));
 			case HOTBAR_RIGHT, HOTBAR_LEFT -> {

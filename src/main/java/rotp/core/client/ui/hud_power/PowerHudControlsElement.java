@@ -253,19 +253,25 @@ public class PowerHudControlsElement extends HudElement {
 	private ClientTooltipPositioner offTheWarnings(ScreenRectangle slot) {
 		ScreenRectangle onScreen = placement().toScreen(slot);
 		HudTooltipRules.Rect at = new HudTooltipRules.Rect(onScreen.left(), onScreen.top(), onScreen.width(), onScreen.height());
-		List<HudTooltipRules.Rect> avoid = new ArrayList<>();
-		for (HudTooltipRules.Rect warnings : warningBounds()) {
-			HudBox box = placement().toScreen(new HudBox(warnings.x(), warnings.y(), warnings.width(), warnings.height()));
-			avoid.add(new HudTooltipRules.Rect(box.x(), box.y(), box.w(), box.h()));
-		}
+		List<HudTooltipRules.Rect> avoid = warningBounds();
 		return (screenWidth, screenHeight, mouseX, mouseY, width, height) -> {
 			int[] place = HudTooltipRules.place(screenWidth, screenHeight, at, width, height, avoid);
 			return new Vector2i(place[0], place[1]);
 		};
 	}
 
-	/** Where renderWarnings draws the lines under the bar: an icon and the longest line, 16 high each. */
+	/** Where the lines under the bar are on the screen. */
 	private List<HudTooltipRules.Rect> warningBounds() {
+		List<HudTooltipRules.Rect> onScreen = new ArrayList<>();
+		for (HudTooltipRules.Rect warnings : localWarningBounds()) {
+			HudBox box = placement().toScreen(new HudBox(warnings.x(), warnings.y(), warnings.width(), warnings.height()));
+			onScreen.add(new HudTooltipRules.Rect(box.x(), box.y(), box.w(), box.h()));
+		}
+		return onScreen;
+	}
+
+	/** Where renderWarnings draws the lines under the bar at its default place: an icon and the longest line, 16 high each. */
+	private List<HudTooltipRules.Rect> localWarningBounds() {
 		if (warningLines.isEmpty()) {
 			return List.of();
 		}
@@ -321,7 +327,7 @@ public class PowerHudControlsElement extends HudElement {
 		for (ScreenRectangle row : rowBounds(lineHeight)) {
 			box = box.union(new HudBox(row.left(), row.top(), row.width(), row.height()));
 		}
-		for (HudTooltipRules.Rect warnings : warningBounds()) {
+		for (HudTooltipRules.Rect warnings : localWarningBounds()) {
 			box = box.union(new HudBox(warnings.x(), warnings.y(), warnings.width(), warnings.height()));
 		}
 		return box;

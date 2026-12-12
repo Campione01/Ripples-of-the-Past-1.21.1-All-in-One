@@ -39,6 +39,7 @@ import rotp.core.client.ui.hud_layout.HudSpec;
 import rotp.core.client.ui.hud_layout.Placement;
 import rotp.core.client.ui.utils.HoverTip;
 import rotp.core.config.client.ClientModSettings;
+import rotp.core.config.client.ClientModSettings.HudLayoutSettings;
 import rotp.core.config.client.ClientModSettings.HudPlacement;
 import rotp.core.config.client.screen.ConfigControls.PaperAction;
 
@@ -638,8 +639,7 @@ public final class HudLayoutEditScreen extends Screen {
 			return;
 		}
 		recordUndo(null);
-		draft.remove(spec.id());
-		spec.aliases().forEach(draft::remove);
+		HudLayoutSettings.reset(draft, spec.id(), spec.aliases());
 		HudLayout.draftChanged();
 	}
 

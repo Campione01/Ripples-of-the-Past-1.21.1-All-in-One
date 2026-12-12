@@ -6,6 +6,7 @@ package rotp.core.client.ui.hud_layout;
  * direction until it is clear by the gap. A member the player moved leaves its region.
  */
 public enum HudStack {
+	/** Under vanilla's effect rows where a narrow screen brings them over the column. */
 	TOP_LEFT(Direction.DOWN, 1),
 	/** Under vanilla's effect rows. */
 	TOP_RIGHT(Direction.DOWN, 1),

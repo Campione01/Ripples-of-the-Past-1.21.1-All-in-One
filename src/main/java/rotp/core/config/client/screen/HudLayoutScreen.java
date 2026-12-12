@@ -27,6 +27,7 @@ import rotp.core.client.ui.utils.CjkText;
 import rotp.core.client.ui.utils.HoverTip;
 import rotp.core.client.ui.utils.tooltip.TooltipParams;
 import rotp.core.config.client.ClientModSettings;
+import rotp.core.config.client.ClientModSettings.HudLayoutSettings;
 import rotp.core.config.client.ClientModSettings.HudPlacement;
 import rotp.core.config.client.screen.ConfigControls.PaperAction;
 import rotp.core.config.client.screen.PaperUi.Glyph;
@@ -176,7 +177,7 @@ public final class HudLayoutScreen extends Screen implements IJojoMenuScreen {
 		// the confirm card's own buttons: drawn and pressed only while it is up, over everything else
 		confirmReset = new PaperAction(0, 0, Math.max(60, font.width(resetText) + 16), PaperUi.CONTROL_HEIGHT, resetText, button -> {
 			confirming = false;
-			ClientModSettings.edit(settings -> settings.hudLayout.elements.clear(), false);
+			ClientModSettings.edit(settings -> settings.hudLayout.resetAll(), false);
 		});
 		confirmCancel = new PaperAction(0, 0, Math.max(60, font.width(CommonComponents.GUI_CANCEL) + 16), PaperUi.CONTROL_HEIGHT,
 				CommonComponents.GUI_CANCEL, button -> confirming = false);
@@ -218,13 +219,8 @@ public final class HudLayoutScreen extends Screen implements IJojoMenuScreen {
 
 	void resetOne(String id) {
 		HudSpec spec = HudLayout.spec(id);
-		ClientModSettings.edit(settings -> {
-			settings.hudLayout.elements.remove(id);
-			if (spec != null) {
-				settings.hudLayout.elements.remove(spec.id());
-				spec.aliases().forEach(settings.hudLayout.elements::remove);
-			}
-		}, false);
+		ClientModSettings.edit(settings -> HudLayoutSettings.reset(settings.hudLayout.elements, id,
+				spec != null ? spec.aliases() : List.of()), false);
 	}
 
 	void showTooltip(List<Component> lines) {

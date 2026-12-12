@@ -275,8 +275,8 @@ public final class HamonTrainingHudFeedback {
 	}
 
 	private static final List<Component> PREVIEW_DONE = List.of(
-			Component.translatable("jojo_ripples.hud_layout.preview.exercise_done"),
-			Component.translatable("jojo_ripples.hud_layout.preview.exercise_reward"));
+			Component.translatable("hamon.exercise.all.count.message", 3, HamonData.MAX_EXERCISES_NEEDED),
+			Component.translatable("hamon.exercise.all.count.message2.3", 1));
 
 	public static HudBox centerOverlayPreviewBox(HudFrame frame) {
 		return centerOverlayBox(frame, PREVIEW_DONE);
