@@ -867,6 +867,56 @@ tasks.register('standOxygenTankHudSmokeTest', JavaExec) {
     mainClass = 'rotp.core.client.ui.hud_misc.StandOxygenTankHudSmokeTest'
 }
 
+// These smoke tests run Bootstrap.bootStrap(), which reads the vanilla language file from the client resources jar,
+// and NativeImage, which loads the LWJGL natives; each writes logs/latest.log in its working directory, so parallel
+// runs get one directory each.
+configurations {
+    bootstrapSmokeNatives {
+        canBeConsumed = false
+        canBeResolved = true
+    }
+}
+dependencies {
+    def os = System.getProperty('os.name').toLowerCase()
+    def natives = os.contains('win') ? 'natives-windows' : os.contains('mac') ? 'natives-macos' : 'natives-linux'
+    bootstrapSmokeNatives "org.lwjgl:lwjgl:3.3.3:${natives}"
+    bootstrapSmokeNatives "org.lwjgl:lwjgl-stb:3.3.3:${natives}"
+}
+def bootstrapSmoke = { JavaExec task ->
+    task.classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath + configurations.bootstrapSmokeNatives + files(
+            layout.buildDirectory.file("moddev/artifacts/neoforge-${neo_version}-client-extra-aka-minecraft-resources.jar"))
+    def dir = layout.buildDirectory.dir("bootstrap-smoke/${task.name}").get().asFile
+    task.workingDir = dir
+    task.systemProperty 'java.io.tmpdir', dir.path
+    task.doFirst { dir.mkdirs() }
+}
+
+tasks.register('standHudMountSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Verifies that the Stand Virus XP row leaves the experience bar to a jumpable mount.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.client.ui.hud_misc.StandHudRegressionSmokeTest'
+    args 'mount'
+}
+
+tasks.register('standHudOxygenSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Verifies that the Stand oxygen overlays drop their cached art when a resource pack reload brings new bubbles.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.client.ui.hud_misc.StandHudRegressionSmokeTest'
+    args 'oxygen'
+}
+
+tasks.register('jojoConfigAssignmentFeedbackSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Verifies that a dedicated console is told the world-relative assignment file after /jojoconfig changes it.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.command.commands.JojoConfigAssignmentFeedbackSmokeTest'
+}
+
 tasks.register('sewingScreenFitSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies sewing viewport bounds, inverse mouse coordinates, preview anchors and unscaled parity.'
@@ -1125,6 +1175,9 @@ tasks.named('check').configure {
     dependsOn tasks.named('runBackendConfigGameTestServer')
     dependsOn tasks.named('screenSplashSmokeTest')
     dependsOn tasks.named('standOxygenTankHudSmokeTest')
+    dependsOn tasks.named('standHudMountSmokeTest')
+    dependsOn tasks.named('standHudOxygenSmokeTest')
+    dependsOn tasks.named('jojoConfigAssignmentFeedbackSmokeTest')
     dependsOn tasks.named('sewingScreenFitSmokeTest')
     dependsOn tasks.named('clothesModelLoaderSmokeTest')
     dependsOn tasks.named('firstPersonExtraArmContractSmokeTest')
