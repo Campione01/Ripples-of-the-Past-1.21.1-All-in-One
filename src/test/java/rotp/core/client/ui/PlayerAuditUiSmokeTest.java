@@ -15,11 +15,9 @@ import java.util.Map;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.mojang.blaze3d.platform.InputConstants;
 
 import rotp.core.client.input.controlscheme.WheelExtraRowRules;
 
-import net.minecraft.client.KeyMapping;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
@@ -110,15 +108,15 @@ public final class PlayerAuditUiSmokeTest {
 
 	// P-CORE-22: the pose key closes the pose screen (an unbound one never does); the pose chat list shows its arrows
 	private static void verifyPoses() {
-		KeyMapping pose = new KeyMapping("test.audit.pose", InputConstants.Type.KEYSYM, 80, "test.audit");
-		KeyMapping none = new KeyMapping("test.audit.none", InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(),
-				"test.audit");
-		String screen = "rotp.core.mechanics.jojopose.client.JojoPoseScreen";
-		Class<?>[] args = { KeyMapping.class, int.class, int.class };
-		check((Boolean) call(screen, "isPoseKey", args, pose, 80, 0), "the pose key does not close the pose screen");
-		check(!(Boolean) call(screen, "isPoseKey", args, pose, 81, 0), "another key closes the pose screen");
-		check(!(Boolean) call(screen, "isPoseKey", args, none, InputConstants.UNKNOWN.getValue(), 0),
-				"an unbound pose key closes the pose screen");
+		// a KeyMapping loads GLFW, which this JavaExec has no natives for: the key rule is read from the source
+		String screen = squash(source("mechanics/jojopose/client/JojoPoseScreen.java"));
+		check(screen.contains(squash("static boolean isPoseKey(KeyMapping key, int keyCode, int scanCode) {"
+				+ " return !key.isUnbound() && key.matches(keyCode, scanCode); }")),
+				"only a bound pose key that matches the press closes the pose screen");
+		String press = screen.substring(screen.indexOf(squash("public boolean keyPressed(int keyCode, int scanCode, int modifiers) {")));
+		check(press.startsWith(squash("public boolean keyPressed(int keyCode, int scanCode, int modifiers) {"
+				+ " if (isPoseKey(JojoPoseKey.KEY, keyCode, scanCode)) { onClose(); return true; }")),
+				"the pose key does not close the pose screen before anything else takes it");
 		String chat = "rotp.core.mechanics.jojopose.client.JojoPoseChatUI";
 		Class<?>[] cue = { int.class, int.class, int.class };
 		boolean[] top = (boolean[]) call(chat, "scrollCues", cue, 0, 5, 8);

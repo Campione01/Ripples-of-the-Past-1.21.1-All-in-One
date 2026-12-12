@@ -269,7 +269,7 @@ public final class HoverTipSmokeTest {
 	private static void verifyFollowerButtons() {
 		String controls = compact(source("client/ui/screen/follower/FollowerControls.java"));
 		String orders = between(controls, "List<AbstractWidget>orders(", "privatestaticStringmodeOf(");
-		require(!orders.contains("setTooltip(") && count(orders, "hover(") == 5 && orders.startsWith("List<AbstractWidget>orders(Fontfont,Minecraftminecraft,List<FollowerRow>picked){hovers.clear();"),
+		require(!orders.contains("setTooltip(") && count(orders, "hover(") == 6 && orders.startsWith("List<AbstractWidget>orders(Fontfont,Minecraftminecraft,List<FollowerRow>picked){hovers.clear();"),
 				"what an order does is in its hover box, for the buttons of this build only");
 		require(controls.contains("if(shown.contains(widget)){tip.offer(widget,mouseX,mouseY,()->List.of(text));}"),
 				"only a button the screen shows offers its box");
