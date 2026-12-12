@@ -8,7 +8,8 @@ package rotp.core.client.ui.hud_layout;
  * <li>{@link #STATUS_LEFT}, {@link #STATUS_RIGHT}, {@link #STATUS_TOP}: the top line of the left and right status
  * columns (hearts, food...) and of both, from the last frame's {@code leftHeight} and {@code rightHeight}.</li>
  * <li>{@link #ACTION_BAR}: the action bar's box, reserved whether or not a message shows.</li>
- * <li>{@link #EFFECTS}: vanilla's effect rows; {@link #BOSS_BARS}: the boss bars of the last frame.</li>
+ * <li>{@link #EFFECTS}: vanilla's effect rows; {@link #BOSS_BARS}: the boss bars of the last frame, where vanilla places
+ * them. They may be drawn further right ({@link HudLayout#bossBars}), never lower.</li>
  * </ul>
  */
 public enum HudRef {

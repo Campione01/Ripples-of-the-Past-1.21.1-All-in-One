@@ -25,6 +25,7 @@ public final class HudStackSmokeTest {
 		obstaclesAreKeptClear();
 		laterStacksKeepOffEarlierOnes();
 		messagesStayUnderTheCrosshair();
+		bossBarsMoveRightOffTheColumn();
 		xpSlotGoesToTheHighestPriority();
 		statusRowsReserveOnlyWhileUnmoved();
 		System.out.println("HUD stack smoke test passed (" + checks + " checks).");
@@ -259,6 +260,83 @@ public final class HudStackSmokeTest {
 		HudSpec lines = member("jojo_ripples:hamon_exercise_done", HudStack.MESSAGES, HudTier.TRANSIENT, low);
 		HudPacker.Result stacked = pack(roomy, List.of(clock, lines));
 		check(at(stacked, lines.id()).bottom() == low.y() - 2, "with room under the crosshair the lines still go up by the gap");
+	}
+
+	// the boss-bar stack moves right, never down, just clear of the top-left column where it reaches into the bars' rows
+	private static void bossBarsMoveRightOffTheColumn() {
+		HudBox oneBar = HudBox.ofEdges(229, 3, 411, 17);
+		HudBox toggles = CoreHudLayout.standToggles(3);
+		HudBox stamina = CoreHudLayout.stamina(false);
+		check(HudPacker.bossBarShift(oneBar, List.of(stamina, toggles), List.of(), 640) == 303 + 4 - 229,
+				"640 wide: past the toggles' right end (303) by 4");
+		check(HudPacker.bossBarShift(oneBar, List.of(stamina), List.of(), 640) == 241 + 4 - 229, "past the stamina bar's end (241) by 4");
+		check(HudPacker.bossBarShift(oneBar, List.of(toggles.at(251, 38)), List.of(), 640) == 0, "a column box under the bars' rows: 0");
+		check(HudPacker.bossBarShift(oneBar, List.of(new HudBox(20, 3, 205, 14)), List.of(), 640) == 0
+				&& HudPacker.bossBarShift(oneBar, List.of(new HudBox(20, 3, 206, 14)), List.of(), 640) == 1,
+				"clear by 4 already: 0; one pixel closer: 1");
+		HudBox narrowBar = HudBox.ofEdges(149, 3, 331, 17);
+		check(HudPacker.bossBarShift(narrowBar, List.of(toggles), List.of(), 480) == 480 - 331,
+				"480 wide: the toggles want 158, the screen's edge allows 149");
+		HudBox effects = HudRefs.effects(640, 3, 2, false);
+		HudBox range = CoreHudLayout.standRange(132, true);
+		check(HudPacker.bossBarShift(oneBar, List.of(range), List.of(), 640) == 383 + 4 - 229, "the range's strength line: 158");
+		check(HudPacker.bossBarShift(oneBar, List.of(range), List.of(effects), 640) == 565 - 4 - 411,
+				"three effect icons stop it 4 short of them: 150");
+		check(HudPacker.bossBarShift(oneBar, List.of(range), List.of(HudRefs.effects(640, 10, 0, false)), 640) == 0,
+				"effect icons that already reach the bars keep them where they are");
+		check(HudPacker.bossBarShift(oneBar, List.of(range), List.of(HudRefs.effects(640, 0, 8, false)), 640) == 158,
+				"effect icons off the bars' rows do not count");
+		HudBox tinyBar = HudBox.ofEdges(69, 3, 251, 17);
+		check(HudPacker.bossBarShift(tinyBar, List.of(stamina, toggles), List.of(), 320) == 0,
+				"320 wide: the toggles start past the bars' right end, so moving right would cover them");
+		check(HudPacker.bossBarShift(new HudBox(229, 3, 182, 0), List.of(toggles), List.of(), 640) == 0, "no boss bars: 0");
+
+		HudFrameState frame = frame(640, 400).withBossBars(oneBar);
+		HudSpec togglesSpec = member("jojo_ripples:stand_toggles", HudStack.TOP_LEFT, HudTier.TRANSIENT, toggles);
+		HudSpec staminaSpec = member("jojo_ripples:stamina", HudStack.TOP_LEFT, HudTier.PERSISTENT, stamina);
+		HudSpec notice = member("addon:notice", HudStack.TOP_CENTRE, HudTier.TRANSIENT, new HudBox(330, 5, 60, 9));
+		HudPacker.Result packed = pack(frame, List.of(togglesSpec, staminaSpec, notice));
+		check(packed.bossBarShift() == 78 && packed.bossBars().equals(oneBar.moved(78, 0)), "packed: 78 right, not down");
+		check(at(packed, togglesSpec.id()).equals(toggles) && at(packed, staminaSpec.id()).equals(stamina), "the column stays");
+		check(at(packed, notice.id()).equals(new HudBox(330, 17 + 4, 60, 9)), "the stack's other members go under the moved bars");
+		HudSpec leftColumn = member("addon:column", HudStack.TOP_LEFT, HudTier.PERSISTENT, new HudBox(100, 5, 150, 10));
+		HudSpec uncovered = member("addon:eye", HudStack.TOP_CENTRE, HudTier.PERSISTENT, new HudBox(250, 4, 4, 8));
+		HudPacker.Result lifted = pack(frame, List.of(leftColumn, uncovered));
+		check(lifted.bossBarShift() == 250 + 4 - 229 && at(lifted, uncovered.id()).y() == 17 + 4,
+				"a member the move uncovers still goes under vanilla's bottom, so a move never lifts it");
+		HudPacker.Result quiet = pack(frame, List.of(member("jojo_ripples:stamina", HudStack.TOP_LEFT, HudTier.PERSISTENT,
+				stamina.at(82, 40))));
+		check(quiet.bossBarShift() == 0 && quiet.bossBars().equals(oneBar), "nothing of the column in the bars' rows: they stay");
+		check(pack(frame(640, 400), List.of(togglesSpec)).bossBarShift() == 0, "no boss bars: no shift");
+
+		// an add-on's boss bars with no vanilla bar: the owner's overtime bars in normal play
+		HudBox twoRows = new HudBox(229, 3, 182, 2 * 19 - 5);
+		HudSpec rows = HudSpec.builder("addon:overtime_bars", "addon").stack(HudStack.TOP_CENTRE, HudTier.INLINE).bossBarRows()
+				.box(f -> twoRows).visible(() -> true).build();
+		HudSpec under = member("addon:notice", HudStack.TOP_CENTRE, HudTier.TRANSIENT, new HudBox(290, 5, 60, 9));
+		HudPacker.Result own = pack(frame(640, 400), List.of(togglesSpec, staminaSpec, rows, under));
+		check(own.bossBarShift() == 78 && at(own, rows.id()).equals(twoRows.moved(78, 0)), "the rows move with the stack");
+		check(HudResolver.resolve(rows, twoRows, null, own, frame(640, 400)).screenBox().equals(twoRows.moved(78, 0)),
+				"and are drawn there through their placement");
+		check(at(own, under.id()).y() == twoRows.bottom() + 4, "the other members go under the rows");
+		HudSpec continued = HudSpec.builder("addon:overtime_bars", "addon").stack(HudStack.TOP_CENTRE, HudTier.INLINE).bossBarRows()
+				.box(f -> new HudBox(229, 22, 182, 14)).visible(() -> true).build();
+		HudSpec energy = member("jojo_ripples:power_energy", HudStack.TOP_LEFT, HudTier.PERSISTENT,
+				CoreHudLayout.energy(CoreHudLayout.Energy.HAMON));
+		HudPacker.Result below = pack(frame, List.of(energy, continued));
+		check(below.bossBarShift() == 241 + 4 - 229 && below.bossBars().equals(HudBox.ofEdges(245, 3, 427, 36)),
+				"rows under vanilla's widen the stack's rows: the energy bar at 27 now counts");
+		HudSpec stale = HudSpec.builder("addon:overtime_bars", "addon").stack(HudStack.TOP_CENTRE, HudTier.INLINE).bossBarRows()
+				.box(f -> new HudBox(229, 3, 182, 14)).visible(() -> true).build();
+		check(at(pack(frame, List.of(stale)), stale.id()).y() == 17 + 4, "rows that start on vanilla's bars go under them");
+		boolean refused = false;
+		try {
+			HudSpec.builder("addon:rows", "addon").stack(HudStack.TOP_LEFT, HudTier.INLINE).bossBarRows().build();
+		}
+		catch (IllegalArgumentException expected) {
+			refused = true;
+		}
+		check(refused, "boss bar rows outside TOP_CENTRE are refused");
 	}
 
 	// (7)

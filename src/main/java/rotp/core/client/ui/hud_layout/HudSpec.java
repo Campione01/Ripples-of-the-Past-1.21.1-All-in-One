@@ -37,6 +37,7 @@ public final class HudSpec {
 	private final Set<String> tags;
 	@Nullable private final HudPreview preview;
 	private final boolean scalable;
+	private final boolean bossBarRows;
 	private final List<String> aliases;
 
 	private HudSpec(Builder builder) {
@@ -56,6 +57,7 @@ public final class HudSpec {
 		this.tags = Set.copyOf(builder.tags);
 		this.preview = builder.preview;
 		this.scalable = builder.scalable;
+		this.bossBarRows = builder.bossBarRows;
 		this.aliases = List.copyOf(builder.aliases);
 	}
 
@@ -80,6 +82,7 @@ public final class HudSpec {
 		builder.tags.addAll(tags);
 		builder.preview = preview;
 		builder.scalable = scalable;
+		builder.bossBarRows = bossBarRows;
 		builder.aliases.addAll(aliases);
 		return builder;
 	}
@@ -182,6 +185,11 @@ public final class HudSpec {
 		return scalable;
 	}
 
+	/** Whether it draws boss bars that continue vanilla's ({@link Builder#bossBarRows}). */
+	public boolean bossBarRows() {
+		return bossBarRows;
+	}
+
 	/** Ids an entry may have been saved under before this one (an add-on's element before it was migrated). */
 	public List<String> aliases() {
 		return aliases;
@@ -209,6 +217,7 @@ public final class HudSpec {
 		private final Set<String> tags = new LinkedHashSet<>();
 		@Nullable private HudPreview preview;
 		private boolean scalable = true;
+		private boolean bossBarRows;
 		private final List<String> aliases = new ArrayList<>();
 
 		private Builder(String id, String module) {
@@ -292,6 +301,16 @@ public final class HudSpec {
 			return this;
 		}
 
+		/**
+		 * A {@link HudStack#TOP_CENTRE} member that draws boss bars under vanilla's: its rows join the boss-bar stack,
+		 * which moves right as one to clear the top-left column ({@link HudLayout#bossBarShift}), and the stack's other
+		 * members pack under them.
+		 */
+		public Builder bossBarRows() {
+			this.bossBarRows = true;
+			return this;
+		}
+
 		public Builder aliases(String... ids) {
 			for (String alias : ids) {
 				if (isValidId(alias)) {
@@ -302,6 +321,9 @@ public final class HudSpec {
 		}
 
 		public HudSpec build() {
+			if (bossBarRows && stack != HudStack.TOP_CENTRE) {
+				throw new IllegalArgumentException("Boss bar rows are a TOP_CENTRE member: " + id);
+			}
 			return new HudSpec(this);
 		}
 	}

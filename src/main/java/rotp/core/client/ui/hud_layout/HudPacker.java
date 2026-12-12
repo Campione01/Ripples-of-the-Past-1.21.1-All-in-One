@@ -17,8 +17,8 @@ import net.minecraft.client.AttackIndicatorStatus;
 
 /**
  * The default layout of one pass: each stack's members placed in order, each kept at its default box unless it comes
- * too close to one placed before it or covers one of the stack's vanilla boxes or a box an earlier stack placed, and the
- * XP slot given to one claimant.
+ * too close to one placed before it or covers one of the stack's vanilla boxes or a box an earlier stack placed; the boss
+ * bars moved right, never down, off the top-left column; and the XP slot given to one claimant.
  */
 public final class HudPacker {
 	/** Stand-ins for vanilla's own occupants of the XP slot. */
@@ -28,6 +28,8 @@ public final class HudPacker {
 	public static final int VANILLA_EXPERIENCE_PRIORITY = 9;
 	/** A member that still collides after this many moves stays where the last move put it. */
 	static final int MAX_MOVES = 8;
+	/** What the boss-bar stack keeps between itself and the column it clears, and what stops it on the right. */
+	static final int BOSS_BAR_CLEARANCE = 4;
 
 	/**
 	 * The order stacks pack in. A later stack keeps off the boxes the earlier ones placed, where it really covers one: the
@@ -60,8 +62,12 @@ public final class HudPacker {
 
 	private HudPacker() {}
 
+	/**
+	 * {@code bossBarShift}: how far right the boss-bar stack is drawn ({@link #bossBarShift(HudBox, List, List, int)});
+	 * {@code bossBars}: its box there, vanilla's bars and the members' boss-bar rows.
+	 */
 	public record Result(Map<String, HudBox> packed, Map<String, HudBox> defaults, Set<String> slotLosers,
-			String slotWinner, boolean hidesVanillaExperience, boolean hidesJumpMeter) {
+			String slotWinner, boolean hidesVanillaExperience, boolean hidesJumpMeter, int bossBarShift, HudBox bossBars) {
 		/** How far packing moved this member's box: 0, 0 for one it left alone or never saw. */
 		public int[] shift(String id) {
 			HudBox at = packed.get(id);
@@ -109,21 +115,57 @@ public final class HudPacker {
 
 		Map<String, HudBox> packed = new HashMap<>();
 		Map<String, HudBox> defaults = new HashMap<>();
+		Map<HudStack, List<HudBox>> placedIn = new EnumMap<>(HudStack.class);
 		List<HudBox> earlier = new ArrayList<>();
+		int bossShift = 0;
+		HudBox bossBars = HudBox.EMPTY;
 		for (HudStack stack : PACK_ORDER) {
-			List<HudSpec> stackMembers = members.get(stack);
-			if (stackMembers == null) {
+			List<HudSpec> inOrder = new ArrayList<>(members.getOrDefault(stack, List.of()));
+			if (inOrder.isEmpty() && stack != HudStack.TOP_CENTRE) {
 				continue;
 			}
 			Map<String, HudBox> starts = new HashMap<>();
-			for (HudSpec spec : stackMembers) {
+			for (HudSpec spec : inOrder) {
 				starts.put(spec.id(), spec.reserved(frame));
 			}
-			List<HudSpec> inOrder = new ArrayList<>(stackMembers);
 			inOrder.sort(order(stack, starts));
-			List<HudBox> obstacles = obstacles(stack, frame);
-			obstacles.addAll(earlier);
+			List<HudBox> obstacles;
 			List<HudBox> placed = new ArrayList<>();
+			if (stack == HudStack.TOP_CENTRE) {
+				// vanilla's bars and the boss-bar rows under them move right as one, then the other members pack under them
+				HudBox vanilla = frame.ref(HudRef.BOSS_BARS);
+				List<HudSpec> rowSpecs = new ArrayList<>();
+				List<HudBox> rows = new ArrayList<>();
+				HudBox stackBox = vanilla;
+				for (HudSpec spec : inOrder) {
+					if (spec.bossBarRows()) {
+						HudBox row = place(starts.get(spec.id()), List.of(vanilla), rows, stack);
+						rowSpecs.add(spec);
+						rows.add(row);
+						stackBox = stackBox.union(row);
+					}
+				}
+				List<HudBox> ahead = new ArrayList<>(placedIn.getOrDefault(HudStack.TOP_RIGHT, List.of()));
+				ahead.add(frame.ref(HudRef.EFFECTS));
+				bossShift = bossBarShift(stackBox, placedIn.getOrDefault(HudStack.TOP_LEFT, List.of()), ahead, frame.width());
+				bossBars = stackBox.moved(bossShift, 0);
+				// the other members go under the rows both where vanilla puts them and where they are drawn: a move never lifts one
+				obstacles = new ArrayList<>();
+				obstacles.add(vanilla.union(vanilla.moved(bossShift, 0)));
+				for (int i = 0; i < rowSpecs.size(); i++) {
+					String id = rowSpecs.get(i).id();
+					HudBox row = rows.get(i).moved(bossShift, 0);
+					defaults.put(id, starts.get(id));
+					packed.put(id, row);
+					placed.add(row);
+					obstacles.add(rows.get(i).union(row));
+				}
+				inOrder.removeAll(rowSpecs);
+			}
+			else {
+				obstacles = obstacles(stack, frame);
+			}
+			obstacles.addAll(earlier);
 			for (HudSpec spec : inOrder) {
 				HudBox start = starts.get(spec.id());
 				HudBox box = place(start, obstacles, placed, stack, reach(stack, frame));
@@ -131,6 +173,7 @@ public final class HudPacker {
 				packed.put(spec.id(), box);
 				placed.add(box);
 			}
+			placedIn.put(stack, placed);
 			earlier.addAll(placed);
 		}
 
@@ -148,7 +191,42 @@ public final class HudPacker {
 		boolean hidesExperience = modWins || !movedShownClaimants.isEmpty();
 		int hidingPriority = Math.min(modWins ? best.xpSlot() : Integer.MAX_VALUE, movedBest);
 		boolean hidesJump = frame.jumpableVehicle() && hidingPriority < JUMP_METER_PRIORITY;
-		return new Result(packed, defaults, losers, winner, hidesExperience, hidesJump);
+		return new Result(packed, defaults, losers, winner, hidesExperience, hidesJump, bossShift, bossBars);
+	}
+
+	/**
+	 * How far right the boss-bar stack moves this pass ({@code stack}: its box where vanilla draws it, its rows under it
+	 * included): just far enough to clear by {@link #BOSS_BAR_CLEARANCE} each top-left {@code column} box that reaches into
+	 * its rows, and no farther than the screen's edge and, on its rows, what lies ahead of it allow: the {@code ahead}
+	 * boxes (vanilla's effect icons, the top-right stack) and a column box that starts past its right end. Never left and
+	 * never down: 0 when no column box is in its way, or when something ahead already touches it.
+	 */
+	static int bossBarShift(HudBox stack, List<HudBox> column, List<HudBox> ahead, int screenWidth) {
+		if (stack.isEmpty()) {
+			return 0;
+		}
+		int wanted = 0;
+		int room = screenWidth - stack.right();
+		for (HudBox box : column) {
+			if (box.isEmpty() || !crossesY(box, stack)) {
+				continue;
+			}
+			if (box.x() < stack.right()) {
+				wanted = Math.max(wanted, box.right() + BOSS_BAR_CLEARANCE - stack.x());
+			}
+			else {
+				room = Math.min(room, box.x() - BOSS_BAR_CLEARANCE - stack.right());
+			}
+		}
+		if (wanted == 0) {
+			return 0;
+		}
+		for (HudBox box : ahead) {
+			if (!box.isEmpty() && crossesY(box, stack)) {
+				room = Math.min(room, box.x() - BOSS_BAR_CLEARANCE - stack.right());
+			}
+		}
+		return Math.max(0, Math.min(wanted, room));
 	}
 
 	static HudBox place(HudBox start, List<HudBox> obstacles, List<HudBox> placed, HudStack stack) {
@@ -263,12 +341,14 @@ public final class HudPacker {
 		return moved ? 0 : rowHeight;
 	}
 
-	/** The vanilla boxes a stack keeps clear of this frame. */
+	/**
+	 * The vanilla boxes a stack keeps clear of this frame. {@link HudStack#TOP_CENTRE}'s are the boss bars where the pass
+	 * draws them ({@link Result#bossBars}), so {@link #pack} gives them.
+	 */
 	public static List<HudBox> obstacles(HudStack stack, HudFrame frame) {
 		List<HudBox> boxes = new ArrayList<>();
 		switch (stack) {
 			case TOP_LEFT, TOP_RIGHT -> boxes.add(frame.ref(HudRef.EFFECTS));
-			case TOP_CENTRE -> boxes.add(frame.ref(HudRef.BOSS_BARS));
 			case MESSAGES -> boxes.add(frame.ref(HudRef.ACTION_BAR));
 			case HOTBAR_RIGHT, HOTBAR_LEFT -> {
 				boxes.add(frame.ref(HudRef.HOTBAR));

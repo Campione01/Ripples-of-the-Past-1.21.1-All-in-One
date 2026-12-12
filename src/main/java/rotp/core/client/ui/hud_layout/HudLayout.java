@@ -231,6 +231,20 @@ public final class HudLayout {
 		return frame().ref(ref);
 	}
 
+	/**
+	 * How far right the boss bars are drawn this pass, to clear the top-left column where it reaches into their rows; 0
+	 * when they stay. Vanilla's move by it ({@link HudLayoutClient}), and so do the rows of a member with
+	 * {@link HudSpec.Builder#bossBarRows} through its placement; a boss-bar stack of an add-on's own adds it to its x.
+	 */
+	public static int bossBarShift() {
+		return packed().bossBarShift();
+	}
+
+	/** The boss-bar stack's box this pass where it is drawn: vanilla's bars and the members' boss-bar rows, moved. */
+	public static HudBox bossBars() {
+		return packed().bossBars();
+	}
+
 	/** Where packing put a stacked element's default box this pass (its shift), 0, 0 when it stayed. */
 	public static int[] packedShift(String id) {
 		HudSpec spec = spec(id);

@@ -24,8 +24,9 @@ import rotp.core.config.client.StandToggle;
  * six sizes of the design's call 7, over every power, Stand, Resolve layout, attack indicator, arm, effect and boss bar
  * count, offhand, status column height, air and XP slot holder. No two shown elements share a pixel, none covers a vanilla
  * box, none leaves the screen, except the pairs allowed below with their reason and case. Also: each default box is clear of the
- * vanilla boxes on a quiet screen, an element that comes and goes in seconds never moves one that stays, and the Resolve
- * box holds what the bar draws. Writes build/reports/hud-layout/defaults.tsv for review.
+ * vanilla boxes on a quiet screen, an element that comes and goes in seconds never moves one that stays, the boss bars move
+ * only right and only as far as they may, and the Resolve box holds what the bar draws. Writes
+ * build/reports/hud-layout/defaults.tsv for review.
  */
 public final class HudLayoutContractSmokeTest {
 	enum Power { NONE, HAMON, VAMPIRE, ZOMBIE, PILLAR_MAN }
@@ -71,7 +72,7 @@ public final class HudLayoutContractSmokeTest {
 	}
 
 	private static final int[][] EFFECTS = {{0, 0}, {3, 2}, {8, 0}};
-	private static final int[] BOSS_BARS = {0, 1, 3};
+	private static final int[] BOSS_BARS = {0, 1, 2, 3};
 	private static final int SKILL_BAR_WIDTH = 201;
 	private static final int SKILL_BAR_HEIGHT = 3 * 22 + 11;
 	private static final int NOTICE_LINES = 4;
@@ -90,6 +91,11 @@ public final class HudLayoutContractSmokeTest {
 	private static final Set<String> TRANSIENT = Set.of(CoreHudLayout.STAND_TOGGLES, CoreHudLayout.NOTIFICATIONS,
 			CoreHudLayout.HAMON_TRAINING, CoreHudLayout.HAMON_EXERCISE_DONE);
 	private static final Set<String> MESSAGE_LINES = Set.of(CoreHudLayout.SUNSET_CLOCK, CoreHudLayout.HAMON_EXERCISE_DONE);
+	/** TWOH's overtime bars as the migration registers them: boss-bar rows under vanilla's. */
+	private static final String OVERTIME_BARS = "rotp_twoh:overtime_bars";
+	private static final Set<String> BOSS_ROWS = Set.of(BOSS_BAR_ROWS, OVERTIME_BARS);
+	private static final List<String> COLUMN = List.of(CoreHudLayout.STAMINA, CoreHudLayout.POWER_ENERGY, CoreHudLayout.STAND_RANGE,
+			CoreHudLayout.STAND_TOGGLES, CoreHudLayout.SKILL_BAR);
 
 	/** An overlap allowed where {@code when} accepts it, for {@code reason}. */
 	private record Allowance(String reason, When when) {}
@@ -101,6 +107,8 @@ public final class HudLayoutContractSmokeTest {
 
 	private static final Map<String, Allowance> ALLOWED = new HashMap<>();
 	private static Scenario now;
+	private static boolean rangeShown = true;
+	private static int overtimeRows;
 	private static int rangeWidth;
 	private static int sunsetWidth;
 	private static int noticeWidth;
@@ -117,6 +125,7 @@ public final class HudLayoutContractSmokeTest {
 		allow();
 		List<HudSpec> specs = coreSpecs();
 		resolveBoxHoldsWhatItDraws();
+		bossBarsClearTheColumn(specs);
 		List<String> report = new ArrayList<>();
 		report.add("width\theight\tarm\tpower\tstand\tcase\tid\tdefault\tplaced\tshown");
 		for (int[] size : HudLayoutMathSmokeTest.SIZES) {
@@ -228,7 +237,7 @@ public final class HudLayoutContractSmokeTest {
 		specs.add(spec(CoreHudLayout.RESOLVE, frame -> CoreHudLayout.resolve(now.pips()), stand));
 		specs.add(spec(CoreHudLayout.STAMINA, frame -> CoreHudLayout.stamina(false), stand));
 		specs.add(spec(CoreHudLayout.POWER_ENERGY, frame -> CoreHudLayout.energy(energy(now.power())), () -> now.power() != Power.NONE));
-		specs.add(spec(CoreHudLayout.STAND_RANGE, frame -> CoreHudLayout.standRange(rangeWidth, true), stand));
+		specs.add(spec(CoreHudLayout.STAND_RANGE, frame -> CoreHudLayout.standRange(rangeWidth, true), () -> now.stand() && rangeShown));
 		specs.add(spec(CoreHudLayout.STAND_TOGGLES, frame -> CoreHudLayout.standToggles(toggles), stand));
 		specs.add(spec(CoreHudLayout.STAND_FINISHER, CoreHudLayout::finisher, stand));
 		specs.add(spec(CoreHudLayout.WINDUP, CoreHudLayout::windup, anyPower));
@@ -292,11 +301,12 @@ public final class HudLayoutContractSmokeTest {
 						+ "the box spans the bar's width");
 			}
 		}
-		for (String member : List.of(CoreHudLayout.STAMINA, CoreHudLayout.POWER_ENERGY, CoreHudLayout.STAND_RANGE,
-				CoreHudLayout.STAND_TOGGLES, CoreHudLayout.SKILL_BAR)) {
-			allow(member, BOSS_BAR_ROWS, "open question: below 664 px the bars' right end, up to 960 px the column at x 251, and "
-					+ "at 480 px with three bars the skill bar's right end lie under the boss bars; the top-left column does not move "
-					+ "for a boss fight");
+		for (String member : COLUMN) {
+			for (String rows : BOSS_ROWS) {
+				allow(member, rows, "the boss bars went right as far as they may, to the screen's edge or 4 short of the effect "
+						+ "icons on their rows, and the column still reaches them; neither moves down (ruling R775-4)",
+						HudLayoutContractSmokeTest::barsAtTheirLimit);
+			}
 		}
 		for (String line : MESSAGE_LINES) {
 			for (String other : List.of(CROSSHAIR, CROSSHAIR_INDICATOR, CoreHudLayout.STAND_SPEED, CoreHudLayout.OUT_OF_BREATH,
@@ -314,6 +324,17 @@ public final class HudLayoutContractSmokeTest {
 		Drawn other = line == a ? b : a;
 		int reach = HudPacker.reach(HudStack.MESSAGES, frame(scenario));
 		return other.box().y() - HudStack.MESSAGES.gap() - line.box().h() < reach;
+	}
+
+	/** The boss-bar stack's right end is at the screen's edge, or the clearance short of the effect icons on its rows. */
+	private static boolean barsAtTheirLimit(Scenario scenario, Drawn a, Drawn b) {
+		HudBox bars = (BOSS_ROWS.contains(a.id()) ? a : b).box();
+		HudBox effects = frame(scenario).ref(HudRef.EFFECTS);
+		int limit = scenario.width();
+		if (!effects.isEmpty() && effects.y() < bars.bottom() && bars.y() < effects.bottom()) {
+			limit = Math.min(limit, effects.x() - HudPacker.BOSS_BAR_CLEARANCE);
+		}
+		return bars.right() >= limit;
 	}
 
 	private static void allow(String a, String b, String reason) {
@@ -356,9 +377,19 @@ public final class HudLayoutContractSmokeTest {
 				overlap(a, b, scenario);
 			}
 		}
+		if (scenario.bossBars() > 0) {
+			HudBox where = frame.ref(HudRef.BOSS_BARS);
+			HudBox drawn = packed.bossBars();
+			expect(drawn.equals(where.moved(drawn.x() - where.x(), 0)) && drawn.x() >= where.x(), "the boss bars move other than right",
+					scenario);
+			expect(drawn.right() <= w, "the boss bars leave the screen", scenario);
+			HudBox effects = frame.ref(HudRef.EFFECTS);
+			expect(!drawn.overlaps(effects) || where.overlaps(effects), "the boss bars move onto the effect icons", scenario);
+		}
+		// the boss-bar stack follows the toggles: only while they would collide does it stand aside (ruling R775-4)
 		HudPacker.Result steady = HudPacker.pack(frame, specs, spec -> spec.visible() && !TRANSIENT.contains(spec.id()), id -> false);
 		Map<String, HudBox> withoutTransient = placed(specs, frame, steady);
-		withoutTransient.forEach((id, box) -> expect(TRANSIENT.contains(id) || box.equals(shown.get(id)),
+		withoutTransient.forEach((id, box) -> expect(TRANSIENT.contains(id) || BOSS_ROWS.contains(id) || box.equals(shown.get(id)),
 				id + " moves when an element that comes and goes in seconds shows", scenario));
 	}
 
@@ -403,7 +434,7 @@ public final class HudLayoutContractSmokeTest {
 		}
 		boxes.add(new Drawn(EFFECTS_ROWS, frame.ref(HudRef.EFFECTS)));
 		if (scenario.bossBars() > 0) {
-			boxes.add(new Drawn(BOSS_BAR_ROWS, frame.ref(HudRef.BOSS_BARS)));
+			boxes.add(new Drawn(BOSS_BAR_ROWS, packed.bossBars()));
 		}
 		boxes.add(new Drawn(ACTION_BAR, frame.ref(HudRef.ACTION_BAR)));
 		int left = scenario.status().left;
@@ -414,6 +445,61 @@ public final class HudLayoutContractSmokeTest {
 			boxes.add(new Drawn(XP_BAR, new HudBox(centre - 91, h - 29, 182, 5)));
 		}
 		return boxes;
+	}
+
+	// the owner's case: the Stand's toggles (or its range) and an energy bar under 1 to 3 boss bars, vanilla's or TWOH's
+
+	private static void bossBarsClearTheColumn(List<HudSpec> specs) {
+		List<HudSpec> withOvertime = new ArrayList<>(specs);
+		withOvertime.add(HudSpec.builder(OVERTIME_BARS, "rotp_twoh").anchor(HudAnchor.TOP_CENTRE)
+				.stack(HudStack.TOP_CENTRE, HudTier.INLINE).bossBarRows()
+				.box(frame -> new HudBox(frame.width() / 2 - 91, 3, 182, overtimeRows * 19 - 5)).visible(() -> overtimeRows > 0).build());
+		int togglesRight = CoreHudLayout.standToggles(StandToggle.values().length).right();
+		int rangeRight = CoreHudLayout.standRange(rangeWidth, true).right();
+		List<String> seen = new ArrayList<>();
+		for (int[] size : new int[][] {{640, 400}, {480, 270}}) {
+			for (boolean range : new boolean[] {false, true}) {
+				rangeShown = range;
+				for (int bars = 1; bars <= 3; bars++) {
+					for (boolean twoh : new boolean[] {false, true}) {
+						overtimeRows = twoh ? bars : 0;
+						Scenario scenario = new Scenario(size[0], size[1], Power.HAMON, true, true, AttackIndicatorStatus.CROSSHAIR, true,
+								0, 0, twoh ? 0 : bars, false, Status.DEFAULT, false, Xp.NONE);
+						now = scenario;
+						run(withOvertime, scenario);
+						HudFrameState frame = frame(scenario);
+						HudPacker.Result packed = HudPacker.pack(frame, withOvertime, HudSpec::visible, id -> false);
+						Map<String, HudBox> shown = placed(withOvertime, frame, packed);
+						check(shown.containsKey(CoreHudLayout.STAND_TOGGLES) && shown.containsKey(CoreHudLayout.POWER_ENERGY)
+								&& shown.containsKey(CoreHudLayout.STAND_RANGE) == range, "the toggles and the energy bar shown");
+						HudBox stack = twoh ? shown.get(OVERTIME_BARS) : packed.bossBars();
+						check(stack.equals(packed.bossBars()), "the overtime bars are the boss-bar stack: " + stack);
+						int columnRight = range ? Math.max(rangeRight, togglesRight) : togglesRight;
+						int barsLeft = size[0] / 2 - 91;
+						int edge = size[0] - (barsLeft + 182);
+						int wide = Math.min(edge, columnRight + HudPacker.BOSS_BAR_CLEARANCE - barsLeft);
+						check(packed.bossBarShift() == wide, scenario + ": the boss bars move " + packed.bossBarShift() + ", not " + wide);
+						int under = 0;
+						for (String id : COLUMN) {
+							HudBox member = shown.get(id);
+							if (member != null && member.overlaps(stack)) {
+								under = Math.max(under, member.right() - stack.x());
+							}
+						}
+						int expected = size[0] == 640 ? 0 : columnRight - (size[0] - 182);
+						check(under == expected, scenario + ": " + under + " px of the column under the boss bars, not " + expected);
+						String line = size[0] + "x" + size[1] + (range ? " range" : " toggles") + " " + packed.bossBarShift() + " px"
+								+ (under > 0 ? ", " + under + " px of the column under them" : "");
+						if (!seen.contains(line)) {
+							seen.add(line);
+						}
+					}
+				}
+			}
+		}
+		rangeShown = true;
+		overtimeRows = 0;
+		System.out.println("Boss bars moved right (1 to 3 bars, vanilla's or TWOH's, no effects): " + String.join("; ", seen));
 	}
 
 	// a quiet screen: each default box alone is clear of the vanilla boxes, so packing moves nothing there
@@ -480,6 +566,11 @@ public final class HudLayoutContractSmokeTest {
 			report.add(scenario.width() + "\t" + scenario.height() + "\t" + (scenario.rightArm() ? "right" : "left") + "\t"
 					+ scenario.power() + "\t" + scenario.stand() + "\t" + label + "\t" + spec.id() + "\t" + text(box) + "\t"
 					+ text(placement.screenBox()) + "\t" + placement.shown());
+		}
+		if (scenario.bossBars() > 0) {
+			report.add(scenario.width() + "\t" + scenario.height() + "\t" + (scenario.rightArm() ? "right" : "left") + "\t"
+					+ scenario.power() + "\t" + scenario.stand() + "\t" + label + "\t" + BOSS_BAR_ROWS + "\t"
+					+ text(frame.ref(HudRef.BOSS_BARS)) + "\t" + text(packed.bossBars()) + "\ttrue");
 		}
 	}
 
