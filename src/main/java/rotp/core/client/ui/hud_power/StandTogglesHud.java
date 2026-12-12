@@ -8,6 +8,8 @@ import java.util.Map;
 import rotp.core.client.ClientPowerCache;
 import rotp.core.client.input.InputHandler;
 import rotp.core.client.input.controlscheme.ClientControlScheme;
+import rotp.core.client.ui.hud_layout.HudBox;
+import rotp.core.client.ui.hud_layout.HudSpec;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.ui.utils.ElementTransparency;
 import rotp.core.client.util.functions.ClientUtil;
@@ -76,6 +78,38 @@ public class StandTogglesHud extends HudElement {
 			}
 		}
 		return false;
+	}
+
+	// as wide as the icons it shows now
+	@Override
+	public HudBox occupiedBox() {
+		int shownIcons = 0;
+		for (StandToggle toggle : StandToggle.values()) {
+			ElementTransparency fade = shown.get(toggle);
+			if (fade != null && fade.shouldRender() || isAlwaysShown(toggle)) {
+				shownIcons++;
+			}
+		}
+		return new HudBox(getX(), getY(), Math.max(1, shownIcons) * ICON_STEP - 2, StandToggle.ICON_SIZE);
+	}
+
+	@Override
+	protected void layoutSpec(HudSpec.Builder spec) {
+		spec.relevant(CoreHudSpecs::hasStand);
+	}
+
+	@Override
+	public void renderPreview(GuiGraphics guiGraphics, DeltaTracker deltaTracker) {
+		Minecraft mc = Minecraft.getInstance();
+		int x = getX();
+		for (StandToggle toggle : StandToggle.values()) {
+			boolean on = toggle.isOn(ClientModSettings.getSettingsReadOnly().broadcasted);
+			BlitFloat.blit(guiGraphics.pose(), mc, TEXTURE,
+					x, getY(), StandToggle.ICON_SIZE, StandToggle.ICON_SIZE, 0,
+					toggle.iconU(), toggle.iconV(on), StandToggle.ICON_SIZE, StandToggle.ICON_SIZE, TEXTURE_WIDTH, TEXTURE_HEIGHT,
+					BlitFloat.NO_TINT);
+			x += ICON_STEP;
+		}
 	}
 
 	@Override

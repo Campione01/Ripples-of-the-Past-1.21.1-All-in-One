@@ -1,5 +1,8 @@
 package rotp.core.mechanics.standarrow.client;
 
+import rotp.core.client.ui.hud_layout.CoreHudLayout;
+import rotp.core.client.ui.hud_layout.HudLayout;
+import rotp.core.client.ui.hud_layout.Placement;
 import rotp.core.client.ui.hud_misc.VanillaHudSprites;
 import rotp.core.core.JojoMod;
 import rotp.core.mechanics.standarrow.StandVirusActualEffect;
@@ -28,33 +31,68 @@ public class StandVirusClientHud {
 	private static final int XP_GREEN = 0x80FF20;
 	private static final int ARROW_XP_GOLD = 0xFFD820;
 
-	@SubscribeEvent(priority = EventPriority.HIGH)
-	public static void renderStandVirusXp(RenderGuiLayerEvent.Pre event) {
+	/** The experience levels the Stand Arrow took, while they show by the experience bar; else 0. */
+	private static int arrowLevelsShown() {
 		Minecraft mc = Minecraft.getInstance();
 		LocalPlayer player = mc.player;
 		if (player == null || player.isSpectator() || mc.options.hideGui || mc.gameMode == null
 				|| !mc.gameMode.hasExperience() || player.jumpableVehicle() != null) {
-			return;
+			return 0;
 		}
-
 		StandVirusActualEffect effect = StandVirusEffect.getActualVirusEffect(player, false);
-		if (effect == null) {
-			return;
-		}
-		int standArrowLevels = effect.getXpLevelsTakenByArrow();
-		if (standArrowLevels <= 0) {
-			return;
-		}
+		return effect != null ? Math.max(effect.getXpLevelsTakenByArrow(), 0) : 0;
+	}
 
+	public static boolean isShown() {
+		return arrowLevelsShown() > 0;
+	}
+
+	// in the experience bar's place when the HUD layout gives it the slot; moved, it draws even where another mod took the layer
+	@SubscribeEvent(priority = EventPriority.HIGH, receiveCanceled = true)
+	public static void renderStandVirusXp(RenderGuiLayerEvent.Pre event) {
 		ResourceLocation layerName = event.getName();
-		if (layerName.equals(VanillaGuiLayers.EXPERIENCE_BAR)) {
-			event.setCanceled(true);
-			renderExperienceBar(event.getGuiGraphics(), player, mc);
+		boolean bar = layerName.equals(VanillaGuiLayers.EXPERIENCE_BAR);
+		if (!bar && !layerName.equals(VanillaGuiLayers.EXPERIENCE_LEVEL)) {
+			return;
 		}
-		else if (layerName.equals(VanillaGuiLayers.EXPERIENCE_LEVEL)) {
-			event.setCanceled(true);
-			renderExperienceLevel(event.getGuiGraphics(), player, mc.font, standArrowLevels);
+		int standArrowLevels = arrowLevelsShown();
+		if (standArrowLevels <= 0 || !HudLayout.shown(CoreHudLayout.STAND_VIRUS_XP)
+				|| event.isCanceled() && !HudLayout.moved(CoreHudLayout.STAND_VIRUS_XP)) {
+			return;
 		}
+		Minecraft mc = Minecraft.getInstance();
+		event.setCanceled(true);
+		GuiGraphics guiGraphics = event.getGuiGraphics();
+		try (Placement placement = HudLayout.place(guiGraphics, CoreHudLayout.STAND_VIRUS_XP,
+				CoreHudLayout.standVirusXp(HudLayout.frame()))) {
+			if (!placement.shown()) {
+				return;
+			}
+			if (bar) {
+				renderExperienceBar(guiGraphics, mc.player, mc);
+			}
+			else {
+				renderExperienceLevel(guiGraphics, mc.player, mc.font, standArrowLevels);
+			}
+		}
+	}
+
+	/** The experience bar and a level with the arrow's levels beside it, for the layout editor. */
+	public static void renderPreview(GuiGraphics guiGraphics) {
+		Minecraft mc = Minecraft.getInstance();
+		VanillaHudSprites.cacheSpritePaths((GuiAccessor) mc.gui);
+		int xPos = guiGraphics.guiWidth() / 2 - 91;
+		int yPos = guiGraphics.guiHeight() - 32 + 3;
+		guiGraphics.blitSprite(VanillaHudSprites.EXPERIENCE_BAR_BACKGROUND_SPRITE, xPos, yPos, XP_BAR_WIDTH, XP_BAR_HEIGHT);
+		guiGraphics.blitSprite(VanillaHudSprites.EXPERIENCE_BAR_PROGRESS_SPRITE, XP_BAR_WIDTH, XP_BAR_HEIGHT, 0, 0,
+				xPos, yPos, XP_BAR_WIDTH / 3, XP_BAR_HEIGHT);
+		Font font = mc.font;
+		String levels = "12 ";
+		String arrow = "(3)";
+		int x = (guiGraphics.guiWidth() - font.width(levels + arrow)) / 2;
+		int y = guiGraphics.guiHeight() - 31 - 4;
+		drawOutlinedString(guiGraphics, font, levels, x, y, XP_GREEN);
+		drawOutlinedString(guiGraphics, font, arrow, x + font.width(levels), y, ARROW_XP_GOLD);
 	}
 
 	private static void renderExperienceBar(GuiGraphics guiGraphics, Player player, Minecraft mc) {

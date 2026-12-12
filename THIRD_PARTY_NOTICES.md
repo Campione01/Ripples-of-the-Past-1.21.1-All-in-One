@@ -114,6 +114,14 @@ For this combined work the GPL version 3 option is used; its text is in
   reserve (`StandOxygenTanks`, `StandOxygenTank`, 2026-11-26). Design reference to Roundabout (Hydraheads/RoundaboutMod,
   Roundabout License v1.2); the code is written for this project, and no Roundabout code, text or asset is used.
 
+## Design reference: RuOK
+
+- Project: RuOK Mod 1.7.4 by MCTeamPotato and Awei (GPL version 3)
+- Local use: the interaction of its HUD position editor (the live world behind a transparent screen, dragging a
+  stand-in for each HUD item, and keeping items on the screen both while dragging and when drawing) informed the HUD
+  layout editor (`HudLayoutScreen`, `HudLayoutEditScreen`, 2026-12-12). Design only: no RuOK code, text or asset is
+  used; the code and text are this project's own.
+
 ## Independently rewritten prior-art path
 
 The Crazy Diamond translucent block-preview renderer was rewritten on
