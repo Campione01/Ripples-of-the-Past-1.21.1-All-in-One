@@ -8,6 +8,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.Event;
 import net.neoforged.bus.api.ICancellableEvent;
 import net.neoforged.neoforge.common.NeoForge;
+import rotp.core.api.control.PlayerFlightTransit;
 
 /**
  * Posted on the game bus by a time erase (King Crimson) on the server just before it starts, so that other time
@@ -86,6 +87,9 @@ public class TimeEraseStartEvent extends Event implements ICancellableEvent {
 		TimeEraseStartEvent event = NeoForge.EVENT_BUS.post(new TimeEraseStartEvent(eraser, level, eraser.position(),
 				level.getGameTime(), durationTicks, kind, swiftReentry));
 		if (!event.isCanceled()) {
+			if (kind == Kind.ERASE) {
+				PlayerFlightTransit.timeEraseTakesOver(level);
+			}
 			return StartResult.ALLOWED;
 		}
 		return event.isHostileVeto() ? StartResult.HOSTILE_VETO : StartResult.RETRYABLE_VETO;

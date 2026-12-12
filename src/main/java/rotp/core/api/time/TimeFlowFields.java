@@ -10,6 +10,7 @@ import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.control.PlayerFlightTransit;
 import rotp.core.core.JojoMod;
 import rotp.core.subsystems.movement_input_sync.PlayerMovementInputData;
 import rotp.core.subsystems.time.TimeFlowPlayerActions;
@@ -23,6 +24,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
@@ -346,7 +348,8 @@ public final class TimeFlowFields {
 		private void sample() {
 			double dx = player.getX() - x;
 			double dz = player.getZ() - z;
-			double distance = dx * dx + dz * dz;
+			Vec3 transit = PlayerFlightTransit.displacement(player);
+			double distance = transit != null ? transit.horizontalDistanceSqr() : dx * dx + dz * dz;
 			x = player.getX();
 			z = player.getZ();
 			PlayerMovementInputData input = PlayerMovementInputData.get(player);
