@@ -145,34 +145,96 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 		if (texture == null) {
 			texture = DEFAULT_TEXTURE;
 		}
-		placeCentre();
+		boolean firstOpen = !opened;
+		opened = true;
+		placeCentre(firstOpen);
 	}
 
-	/** Where the ring is drawn and read from: the screen's middle, or clear of a long skill bar (WheelPlacementRules). */
+	/** Where and at what scale the ring is drawn and read from (WheelPlacementRules). */
 	protected int centreX;
 	protected int centreY;
+	protected float wheelScale = 1.0F;
+	private WheelPlacementRules.Placement currentPlacement;
+	private boolean opened;
+	private boolean relayoutIgnorePending;
+	private int placedWidth = -1;
+	private int placedHeight = -1;
+	private List<ScreenRectangle> cachedHudBars = List.of();
+	private List<WheelPlacementRules.Box> cachedRing = List.of();
+	private List<WheelPlacementRules.Box> cachedExtraRow = List.of();
 
-	private void placeCentre() {
-		centreX = this.width / 2;
-		centreY = this.height / 2;
+	private void placeCentre(boolean firstOpen) {
 		if (abilities == null || PowerHud.abilityHUDInstance == null) {
+			centreX = this.width / 2;
+			centreY = this.height / 2;
+			wheelScale = 1.0F;
+			currentPlacement = new WheelPlacementRules.Placement(
+					centreX, centreY, 1.0F, new WheelPlacementRules.Box(centreX, centreY, 0, 0), true);
+			placedWidth = this.width;
+			placedHeight = this.height;
+			cachedHudBars = List.of();
+			cachedRing = List.of();
+			cachedExtraRow = List.of();
 			return;
 		}
-		List<WheelPlacementRules.Box> bars = new ArrayList<>();
-		for (ScreenRectangle bar : PowerHud.abilityHUDInstance.controls.barBounds(minecraft.font.lineHeight)) {
+		boolean changed = refreshPlacement();
+		if (currentPlacement != null
+				&& WheelPlacementRules.shouldMoveCursorToCentre(firstOpen, currentPlacement, this.width, this.height)) {
+			// the pointer is at the screen's middle when the screen opens (or where R773 placed it on resize): take it to the new centre, ignored until it moves
+			Window window = minecraft.getWindow();
+			ClientCursorUtil.moveCursor(minecraft, centreX / (double) window.getGuiScaledWidth() * window.getScreenWidth(),
+					centreY / (double) window.getGuiScaledHeight() * window.getScreenHeight());
+			mouseIgnorePos = new int[] { ClientUtil.getScreenMouseX(), ClientUtil.getScreenMouseY() };
+			relayoutIgnorePending = false;
+		}
+		else if (!firstOpen && changed) {
+			relayoutIgnorePending = true;
+		}
+	}
+
+	private boolean refreshPlacement() {
+		int prevX = centreX;
+		int prevY = centreY;
+		float prevScale = wheelScale;
+		if (abilities == null || PowerHud.abilityHUDInstance == null) {
+			centreX = this.width / 2;
+			centreY = this.height / 2;
+			wheelScale = 1.0F;
+			currentPlacement = new WheelPlacementRules.Placement(
+					centreX, centreY, 1.0F, new WheelPlacementRules.Box(centreX, centreY, 0, 0), true);
+			placedWidth = this.width;
+			placedHeight = this.height;
+			cachedHudBars = List.of();
+			cachedRing = List.of();
+			cachedExtraRow = List.of();
+			return centreX != prevX || centreY != prevY || wheelScale != prevScale;
+		}
+		List<ScreenRectangle> hudBars = PowerHud.abilityHUDInstance.controls.barBounds(minecraft.font.lineHeight);
+		List<WheelPlacementRules.Box> ring = ringBoxes();
+		List<WheelPlacementRules.Box> extra = extraRowBoxes();
+		if (currentPlacement != null
+				&& this.width == placedWidth
+				&& this.height == placedHeight
+				&& hudBars.equals(cachedHudBars)
+				&& ring.equals(cachedRing)
+				&& extra.equals(cachedExtraRow)) {
+			return false;
+		}
+		placedWidth = this.width;
+		placedHeight = this.height;
+		cachedHudBars = List.copyOf(hudBars);
+		cachedRing = List.copyOf(ring);
+		cachedExtraRow = List.copyOf(extra);
+		List<WheelPlacementRules.Box> bars = new ArrayList<>(hudBars.size());
+		for (ScreenRectangle bar : hudBars) {
 			bars.add(new WheelPlacementRules.Box(bar.left(), bar.top(), bar.width(), bar.height()));
 		}
-		int[] centre = WheelPlacementRules.centre(this.width, this.height, bars, ringBoxes(), extraRowBoxes());
-		if (centre[0] == centreX && centre[1] == centreY) {
-			return;
-		}
-		centreX = centre[0];
-		centreY = centre[1];
-		// the pointer is at the screen's middle when the screen opens: take it to the new centre, ignored until it moves
-		Window window = minecraft.getWindow();
-		ClientCursorUtil.moveCursor(minecraft, centreX / (double) window.getGuiScaledWidth() * window.getScreenWidth(),
-				centreY / (double) window.getGuiScaledHeight() * window.getScreenHeight());
-		mouseIgnorePos = new int[] { ClientUtil.getScreenMouseX(), ClientUtil.getScreenMouseY() };
+		WheelPlacementRules.Placement placement = WheelPlacementRules.place(this.width, this.height, bars, ring, extra);
+		currentPlacement = placement;
+		centreX = placement.centreX();
+		centreY = placement.centreY();
+		wheelScale = placement.scale();
+		return centreX != prevX || centreY != prevY || wheelScale != prevScale;
 	}
 
 	private List<WheelPlacementRules.Box> ringBoxes() {
@@ -231,20 +293,16 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 			return;
 		}
 		Window window = minecraft.getWindow();
-		double[] at = WheelExtraRowRules.slotPoint(extraSlot, row.row().slots().size(), WheelExtraRowRules.ICON_RADIUS);
+		int[] pos = WheelPlacementRules.extraSlotPos(centreX, centreY, wheelScale, extraSlot, row.row().slots().size(), WheelExtraRowRules.ICON_RADIUS);
 		double guiWidth = window.getGuiScaledWidth();
 		double guiHeight = window.getGuiScaledHeight();
-		ClientCursorUtil.moveCursor(minecraft, (guiWidth / 2 + centreX - this.width / 2 + at[0]) / guiWidth * window.getScreenWidth(),
-				(guiHeight / 2 + centreY - this.height / 2 + at[1]) / guiHeight * window.getScreenHeight());
+		ClientCursorUtil.moveCursor(minecraft, pos[0] / guiWidth * window.getScreenWidth(),
+				pos[1] / guiHeight * window.getScreenHeight());
 		mouseIgnorePos = new int[] { ClientUtil.getScreenMouseX(), ClientUtil.getScreenMouseY() };
 	}
 
 	protected int[] posAtSector(int index, int count, double distFromCenter) {
-		Window window = minecraft.getWindow();
-		double[] offset = WheelPlacementRules.sectorOffset(index, count, distFromCenter, COUNTER_CLOCKWISE);
-		double xpos = window.getGuiScaledWidth() / 2.0 + centreX - this.width / 2 + offset[0];
-		double ypos = window.getGuiScaledHeight() / 2.0 + centreY - this.height / 2 + offset[1];
-		return new int[] { (int) xpos, (int) ypos };
+		return WheelPlacementRules.sectorPos(centreX, centreY, wheelScale, index, count, distFromCenter, COUNTER_CLOCKWISE);
 	}
 	
 	public boolean checkIsIgnoringMouse(int mouseX, int mouseY) {
@@ -278,32 +336,37 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 			return;
 		}
 		super.render(guiGraphics, mouseX, mouseY, partialTick);
+		if (refreshPlacement() || relayoutIgnorePending) {
+			relayoutIgnorePending = false;
+			mouseIgnorePos = new int[] { mouseX, mouseY };
+		}
 
-		float width = 256;
-		float height = 256;
+		float width = WheelPlacementRules.scaledSize(256, wheelScale);
+		float height = WheelPlacementRules.scaledSize(256, wheelScale);
 		float x = (this.width - width) / 2f + centreX - this.width / 2;
 		float y = (this.height - height) / 2f + centreY - this.height / 2;
 		PoseStack pose = guiGraphics.pose();
-		ResourceLocation texture = DEFAULT_TEXTURE;
 		RenderSystem.enableBlend();
 		RenderSystem.defaultBlendFunc();
 		int textColor = standSkin != null ? standSkin.getColor() : 0xFFFFFFFF;
 		
 		boolean ignoreMouse = checkIsIgnoringMouse(mouseX, mouseY);
-		hoveredSlotIndex = ignoreMouse ? abilities.slotIndex : getSlotIndexAt(mouseX, mouseY);
+		boolean[] selectable = abilities.selectableSlots();
 		SkillBarExtraRows.Active extraRow = ExtraRowControls.rowBeside(InputHandler.getInstance(), abilities);
-		hoveredExtraSlot = -1;
-		if (extraRow != null) {
-			hoveredExtraSlot = ignoreMouse
-					? ExtraRowControls.isFocused(abilities) ? ExtraRowControls.selectedSlot() : -1
-					: extraSlotAt(mouseX, mouseY, extraRow);
-			if (hoveredExtraSlot >= 0) {
-				hoveredSlotIndex = -1;
-			}
-		}
+		int extraSlots = extraRow != null ? extraRow.row().slots().size() : 0;
+		WheelPlacementRules.Target target = WheelPlacementRules.resolveTarget(
+				ignoreMouse,
+				abilities.slotIndex,
+				selectable,
+				extraSlots,
+				extraRow != null && ExtraRowControls.isFocused(abilities),
+				ExtraRowControls.selectedSlot(),
+				ignoreMouse || extraRow == null ? -1 : extraSlotAt(mouseX, mouseY, extraRow),
+				ignoreMouse ? -1 : getSlotIndexAt(mouseX, mouseY));
+		hoveredSlotIndex = target.slotIndex();
+		hoveredExtraSlot = target.extraSlot();
 
 		int n = sectors.size();
-		boolean[] selectable = abilities.selectableSlots();
 		float angle0 = 0;
 		float fill = 1f / n;
 		float angleStep = 2 * (float) Math.PI * fill;
@@ -313,7 +376,7 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 		}
 		
 		AbilityIconSprites abilityIconSprites = StandSkinsLoader.getInstance().abilityIcons;
-		List<ScreenRectangle> tooltipObstacles = new ArrayList<>();
+		List<ScreenRectangle> tooltipObstacles = new ArrayList<>(cachedHudBars);
 		for (int i = 0; i < n; i++) {
 			HotbarSlot slot = sectors.get(i);
 			AbilityConditionCheck ability = slot.showAbility();
@@ -354,14 +417,14 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 				float iconWidth = 16;
 				float iconHeight = 16;
 				int iconColor = PowerHudControlsElement.abilityColor(BlitFloat.NO_TINT, ability);
+				pushScaleAt(pose, iconPos[0], iconPos[1]);
 				ability.ability.renderAbilityIcon(abilityCtx, guiGraphics, abilitySprite,
 						iconPos[0] - iconWidth / 2, iconPos[1] - iconHeight / 2, iconColor);
+				popScale(pose);
 				// an icon drawn from an item ends with blending off, as on the HUD
 				RenderSystem.enableBlend();
 				RenderSystem.defaultBlendFunc();
-				tooltipObstacles.add(new ScreenRectangle(
-						iconPos[0] - (int) iconWidth / 2, iconPos[1] - (int) iconHeight / 2,
-						(int) iconWidth, (int) iconHeight));
+				tooltipObstacles.add(toRect(WheelPlacementRules.sectorIconBox(centreX, centreY, wheelScale, i, n, COUNTER_CLOCKWISE)));
 			}
 			
 
@@ -370,11 +433,12 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 				if (digit != null) {
 					int[] digitPos = posAtSector(i, n, WheelPlacementRules.DIGIT_RADIUS);
 					int digitWidth = minecraft.font.width(digit);
-					tooltipObstacles.add(new ScreenRectangle(
-							digitPos[0] - digitWidth / 2, digitPos[1] - minecraft.font.lineHeight / 2,
-							digitWidth + 1, minecraft.font.lineHeight + 1));
+					tooltipObstacles.add(toRect(WheelPlacementRules.sectorLabelBox(
+							centreX, centreY, wheelScale, i, n, digitWidth, minecraft.font.lineHeight, COUNTER_CLOCKWISE)));
+					pushScaleAt(pose, digitPos[0], digitPos[1]);
 					guiGraphics.drawCenteredString(minecraft.font, digit,
 							digitPos[0], digitPos[1] - minecraft.font.lineHeight / 2, textColor);
+					popScale(pose);
 					RenderSystem.enableBlend();
 					RenderSystem.defaultBlendFunc();
 				}
@@ -443,7 +507,7 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 	private void renderExtraRow(GuiGraphics guiGraphics, SkillBarExtraRow row, int textColor, List<ScreenRectangle> obstacles) {
 		PoseStack pose = guiGraphics.pose();
 		int slots = row.slots().size();
-		float size = 256;
+		float size = WheelPlacementRules.scaledSize(256, wheelScale);
 		float x = (this.width - size) / 2f + this.centreX - this.width / 2;
 		float y = (this.height - size) / 2f + this.centreY - this.height / 2;
 		int centreX = this.centreX;
@@ -468,48 +532,88 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 				pose.popPose();
 			}
 
-			double[] icon = WheelExtraRowRules.slotPoint(i, slots, WheelExtraRowRules.ICON_RADIUS);
-			int iconX = centreX + Mth.floor(icon[0]) - 8;
-			int iconY = centreY + Mth.floor(icon[1]) - 8;
+			int[] iconPos = WheelPlacementRules.extraSlotPos(centreX, centreY, wheelScale, i, slots, WheelExtraRowRules.ICON_RADIUS);
+			int iconX = iconPos[0] - 8;
+			int iconY = iconPos[1] - 8;
 			RenderSystem.enableBlend();
 			RenderSystem.defaultBlendFunc();
 			pose.pushPose();
 			pose.translate(0, 0, WheelExtraRowRules.iconDepth());
+			if (wheelScale != 1.0F) {
+				pose.translate(iconPos[0], iconPos[1], 0);
+				pose.scale(wheelScale, wheelScale, 1.0F);
+				pose.translate(-iconPos[0], -iconPos[1], 0);
+			}
 			BlitFloat.blit(pose, minecraft, slot.icon(), iconX, iconY, 16, 16, 0,
 					slot.usable() ? BlitFloat.NO_TINT : ARGB32.multiply(BlitFloat.NO_TINT, PowerHudControlsElement.UNUSABLE_ICON_TINT));
 			PowerHudControlsElement.renderCooldownFill(guiGraphics, iconX - 3, iconY - 3, slot.cooldown());
 			pose.popPose();
 			RenderSystem.enableBlend();
 			RenderSystem.defaultBlendFunc();
-			obstacles.add(new ScreenRectangle(iconX, iconY, 16, 16));
+			obstacles.add(toRect(WheelPlacementRules.scaledAnchorBox(iconPos[0], iconPos[1], -8, -8, 16, 16, wheelScale)));
 
 			String digit = InputHandler.getInstance().hotbarNumberKeyLabel(ExtraRowRules.numberKeyOfSlot(i, powerSelectable));
 			if (digit != null) {
 				digits = true;
-				double[] at = WheelExtraRowRules.slotPoint(i, slots, WheelExtraRowRules.OUTER_RADIUS + 12);
-				int digitX = centreX + Mth.floor(at[0]);
-				int digitY = centreY + Mth.floor(at[1]) - minecraft.font.lineHeight / 2;
+				int[] digitPos = WheelPlacementRules.extraSlotPos(centreX, centreY, wheelScale, i, slots, WheelExtraRowRules.OUTER_RADIUS + 12);
 				int digitWidth = minecraft.font.width(digit);
-				obstacles.add(new ScreenRectangle(digitX - digitWidth / 2, digitY, digitWidth + 1, minecraft.font.lineHeight + 1));
-				guiGraphics.drawCenteredString(minecraft.font, digit, digitX, digitY, textColor);
+				obstacles.add(toRect(WheelPlacementRules.scaledAnchorBox(
+						digitPos[0], digitPos[1], -digitWidth / 2, -minecraft.font.lineHeight / 2,
+						digitWidth + 1, minecraft.font.lineHeight + 1, wheelScale)));
+				pushScaleAt(pose, digitPos[0], digitPos[1]);
+				guiGraphics.drawCenteredString(minecraft.font, digit, digitPos[0], digitPos[1] - minecraft.font.lineHeight / 2, textColor);
+				popScale(pose);
 				RenderSystem.enableBlend();
 				RenderSystem.defaultBlendFunc();
 			}
 		}
+		int cueColour = ARGB32.color(0x80, ARGB32.red(textColor), ARGB32.green(textColor), ARGB32.blue(textColor));
+		pose.pushPose();
+		pose.translate(0, 0, WheelExtraRowRules.iconDepth());
+		for (int[] dot : WheelReachCue.dots(centreX, centreY, wheelScale, slots)) {
+			guiGraphics.fill(dot[0], dot[1], dot[0] + 1, dot[1] + 1, cueColour);
+		}
+		pose.popPose();
+		RenderSystem.enableBlend();
+		RenderSystem.defaultBlendFunc();
 		FormattedCharSequence title = PowerHudControlsElement.fitted(minecraft.font, row.title(),
 				PowerHudControlsElement.EXTRA_ROW_TITLE_WIDTH);
-		int titleY = centreY + (int) Math.ceil(WheelExtraRowRules.OUTER_RADIUS * EXTRA_ROW_HIGHLIGHT_SCALE)
-				+ (digits ? minecraft.font.lineHeight + 4 : 3);
+		int titleY = WheelPlacementRules.extraTitleY(centreY, wheelScale, digits, minecraft.font.lineHeight, EXTRA_ROW_HIGHLIGHT_SCALE);
 		int titleWidth = minecraft.font.width(title);
-		obstacles.add(new ScreenRectangle(centreX - titleWidth / 2, titleY, titleWidth + 1, minecraft.font.lineHeight + 1));
+		obstacles.add(toRect(WheelPlacementRules.scaledAnchorBox(
+				centreX, titleY, -titleWidth / 2, 0, titleWidth + 1, minecraft.font.lineHeight + 1, wheelScale)));
+		pushScaleAt(pose, centreX, titleY);
 		guiGraphics.drawCenteredString(minecraft.font, title, centreX, titleY, textColor);
+		popScale(pose);
 		RenderSystem.enableBlend();
 		RenderSystem.defaultBlendFunc();
 	}
 
+	private void pushScaleAt(PoseStack pose, int anchorX, int anchorY) {
+		if (wheelScale != 1.0F) {
+			pose.pushPose();
+			pose.translate(anchorX, anchorY, 0);
+			pose.scale(wheelScale, wheelScale, 1.0F);
+			pose.translate(-anchorX, -anchorY, 0);
+		}
+	}
+
+	private void popScale(PoseStack pose) {
+		if (wheelScale != 1.0F) {
+			pose.popPose();
+		}
+	}
+
+	private static ScreenRectangle toRect(WheelPlacementRules.Box box) {
+		return new ScreenRectangle(box.x(), box.y(), box.width(), box.height());
+	}
+
 	/** The slot of the add-on's row at the pointer, or -1 for the ring's (WheelExtraRowRules). */
 	protected int extraSlotAt(int mouseX, int mouseY, SkillBarExtraRows.Active row) {
-		return WheelExtraRowRules.slotAt(mouseX - centreX, mouseY - centreY, row.row().slots().size());
+		double scale = wheelScale;
+		return scale == 1.0
+				? WheelExtraRowRules.slotAt(mouseX - centreX, mouseY - centreY, row.row().slots().size())
+				: WheelExtraRowRules.slotAt((mouseX - centreX) / scale, (mouseY - centreY) / scale, row.row().slots().size());
 	}
 
 	public int getSlotIndexAt(int mouseX, int mouseY) {
@@ -534,21 +638,36 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 	}
 
 	protected boolean pickAbilityAt(int mouseX, int mouseY) {
-		SkillBarExtraRows.Active extraRow = abilities != null ? ExtraRowControls.rowBeside(InputHandler.getInstance(), abilities) : null;
-		int extraSlot = extraRow != null ? extraSlotAt(mouseX, mouseY, extraRow) : -1;
-		if (extraSlot >= 0) {
-			ExtraRowControls.pickFromWheel(extraSlot);
-			hoveredExtraSlot = extraSlot;
+		if (abilities == null) {
+			return false;
+		}
+		if (refreshPlacement() || relayoutIgnorePending) {
+			relayoutIgnorePending = false;
+			mouseIgnorePos = new int[] { mouseX, mouseY };
+		}
+		boolean ignoreMouse = checkIsIgnoringMouse(mouseX, mouseY);
+		SkillBarExtraRows.Active extraRow = ExtraRowControls.rowBeside(InputHandler.getInstance(), abilities);
+		int extraSlots = extraRow != null ? extraRow.row().slots().size() : 0;
+		WheelPlacementRules.Target target = WheelPlacementRules.resolveTarget(
+				ignoreMouse,
+				abilities.slotIndex,
+				abilities.selectableSlots(),
+				extraSlots,
+				extraRow != null && ExtraRowControls.isFocused(abilities),
+				ExtraRowControls.selectedSlot(),
+				ignoreMouse || extraRow == null ? -1 : extraSlotAt(mouseX, mouseY, extraRow),
+				ignoreMouse ? -1 : getSlotIndexAt(mouseX, mouseY));
+		if (target.extraSlot() >= 0) {
+			ExtraRowControls.pickFromWheel(target.extraSlot());
+			hoveredExtraSlot = target.extraSlot();
 			hoveredSlotIndex = -1;
 			return true;
 		}
-		if (abilities != null) {
-			int clickedIndex = getSlotIndexAt(mouseX, mouseY);
-			if (clickedIndex >= 0 && clickedIndex < abilities.slots.size()
-					&& abilities.slots.get(clickedIndex).selectableAbility() != null) {
-				abilities.pickSlot(clickedIndex);
-				return true;
-			}
+		if (target.slotIndex() >= 0) {
+			abilities.pickSlot(target.slotIndex());
+			hoveredSlotIndex = target.slotIndex();
+			hoveredExtraSlot = -1;
+			return true;
 		}
 		return false;
 	}

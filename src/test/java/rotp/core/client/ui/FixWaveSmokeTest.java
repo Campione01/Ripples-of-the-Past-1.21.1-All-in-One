@@ -78,8 +78,34 @@ public final class FixWaveSmokeTest {
 		require(none[0] == 240 && none[1] == 135, "with no bar the wheel is not at the middle");
 		int[] odd = WheelPlacementRules.centre(427, 241, List.of(), ring, List.of());
 		require(odd[0] == 213 && odd[1] == 120, "the middle of an odd screen is not width/2, height/2");
-		// where nothing holds the ring clear the middle stays, as it did
-		int[] small = WheelPlacementRules.centre(320, 180, List.of(new Box(4, 90, 400, 22)), ring, List.of());
+		// normal 640x360 with GER's 11 slots keeps the exact legacy centre (337,186) at full scale, including resize cursor positioning
+		List<Box> gerBars = List.of(new Box(4, 44, 59, 22), new Box(4, 66, 59, 22), new Box(4, 88, 59, 22), new Box(4, 118, 241, 33));
+		WheelPlacementRules.Placement normal640 = WheelPlacementRules.place(640, 360, gerBars, ring, List.of());
+		require(normal640.centreX() == 337 && normal640.centreY() == 186 && normal640.scale() == 1.0F && normal640.keepsOriginal(),
+				"normal 640x360 GER centre moved from (337,186): " + normal640);
+		require(WheelPlacementRules.shouldMoveCursorToCentre(false, normal640, 640, 360),
+				"resize to 640x360 GER did not keep R773 cursor positioning");
+		// extra-row arc band clears a tall 6-row + 10-slot skill bar on 384x240 instead of stopping at (258,91) over pixel (214,203)
+		List<Box> sixRowBars = List.of(
+				new Box(4, 44, 59, 22), new Box(4, 66, 59, 22), new Box(4, 88, 59, 22),
+				new Box(4, 110, 59, 22), new Box(4, 132, 59, 22), new Box(4, 154, 59, 22),
+				new Box(4, 184, 221, 33), new Box(4, 225, 61, 33));
+		int[] tenLabels = { 5, 5, 5, 5, 5, 5, 5, 5, 5, 5 };
+		List<Box> tenRing = WheelPlacementRules.ring(10, tenLabels, 9, true);
+		List<Box> twoExtra = WheelPlacementRules.extraRow(2, new int[] { -1, -1 }, 68, 9, 1.05);
+		WheelPlacementRules.Placement clearArc = WheelPlacementRules.place(384, 240, sixRowBars, tenRing, twoExtra);
+		require(clearArc.centreX() > 270 && WheelPlacementRules.clear(clearArc.centreX(), clearArc.centreY(), sixRowBars,
+				WheelPlacementRules.radius(tenRing), twoExtra), "extra-row arc band still overlaps the 10-slot bar: " + clearArc);
+		// a click while mouseIgnorePos holds after re-layout commits the kept shown selection instead of sampling under the still pointer
+		boolean[] tenSelectable = { true, true, true, true, true, true, true, true, true, true };
+		WheelPlacementRules.Target stillClick = WheelPlacementRules.resolveTarget(true, 6, tenSelectable, 2, false, 0, 0, 5);
+		require(stillClick.slotIndex() == 6 && stillClick.extraSlot() == -1, "still-pointer click switched off the kept main slot: " + stillClick);
+		// cramped viewports shrink and shift the wheel clear of the bar; only a full-screen obstacle stays centered
+		WheelPlacementRules.Placement cramped = WheelPlacementRules.place(384, 240, List.of(new Box(4, 44, 241, 107)), ring, List.of());
+		require(cramped.scale() < 1.0F && !cramped.bounds().overlaps(new Box(4, 44, 241, 107), WheelPlacementRules.MARGIN)
+				&& !WheelPlacementRules.shouldMoveCursorToCentre(false, cramped, 384, 240),
+				"the wheel on 384x240 did not shrink clear of the skill bar: " + cramped);
+		int[] small = WheelPlacementRules.centre(320, 180, List.of(new Box(0, 0, 320, 180)), ring, List.of());
 		require(small[0] == 160 && small[1] == 90, "with no clear place the wheel left the middle: " + small[0] + "," + small[1]);
 		// the pointer's direction is read from the same centre: a sector point at the new centre is its own sector's
 		double[] third = WheelPlacementRules.sectorOffset(2, 11, 50, true);
@@ -98,7 +124,7 @@ public final class FixWaveSmokeTest {
 
 	private static void verifyWheelWiring(Path sourceRoot) {
 		String wheel = compact(source(sourceRoot, "client/ui/AbilitySelectionWheel.java"));
-		require(wheel.contains("WheelPlacementRules.centre(this.width,this.height,bars,ringBoxes(),extraRowBoxes())"), "the wheel does not place its centre");
+		require(wheel.contains("WheelPlacementRules.place(this.width,this.height,bars,ring,extra)"), "the wheel does not place its centre");
 		require(wheel.contains("PowerHud.abilityHUDInstance.controls.barBounds(minecraft.font.lineHeight)"),
 				"the wheel does not read the bar the HUD shows");
 		require(wheel.contains("intxCenter=centreX;intyCenter=centreY;") && wheel.contains("mouseX-centreX,mouseY-centreY"),

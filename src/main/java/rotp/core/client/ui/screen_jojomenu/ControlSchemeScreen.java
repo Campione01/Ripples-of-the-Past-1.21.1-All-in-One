@@ -364,7 +364,7 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 			label = Component.translatable("key.keyboard.unknown");
 		}
 		else {
-			label = PowerHudControlsElement.getKeyName(key, key.keyName(), bind.input.getKeyModifier()).copy();
+			label = PowerHudControlsElement.getKeyName(key, key.keyName(), bind.input.getInputModifier()).copy();
 		}
 		if (capturingBind == bind) {
 			return Component.literal("> ").append(label.withStyle(ChatFormatting.WHITE, ChatFormatting.UNDERLINE)).append(" <")

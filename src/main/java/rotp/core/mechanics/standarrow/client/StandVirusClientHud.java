@@ -10,6 +10,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
@@ -30,8 +31,9 @@ public class StandVirusClientHud {
 	@SubscribeEvent(priority = EventPriority.HIGH)
 	public static void renderStandVirusXp(RenderGuiLayerEvent.Pre event) {
 		Minecraft mc = Minecraft.getInstance();
-		Player player = mc.player;
-		if (player == null || player.isSpectator() || mc.options.hideGui || mc.gameMode == null || !mc.gameMode.hasExperience()) {
+		LocalPlayer player = mc.player;
+		if (player == null || player.isSpectator() || mc.options.hideGui || mc.gameMode == null
+				|| !mc.gameMode.hasExperience() || player.jumpableVehicle() != null) {
 			return;
 		}
 

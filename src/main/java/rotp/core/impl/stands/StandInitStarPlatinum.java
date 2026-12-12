@@ -11,7 +11,6 @@ import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.impl.stands.theworld.TimeStopAbility;
 import rotp.core.powersystem.ability.controls.InputKey;
 import rotp.core.powersystem.ability.controls.InputMethod;
-import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.standpower.StandStats;
 import rotp.core.powersystem.standpower.StandUnlockableSkill;
 import rotp.core.powersystem.standpower.entity.StandControlType;
@@ -56,7 +55,6 @@ public class StandInitStarPlatinum {
 					punch.detachedLightCounterKnockback();
 					punch.laterPhaseEntryTiming();
 					punch.punchImpactSound(ModSoundEvents.STAR_PLATINUM_PUNCH_LIGHT).standCrySound(ModSoundEvents.STAR_PLATINUM_ORA);
-					punch.setDefaultPhaseLength(ActionPhase.WINDUP, 5);
 				})
 
 				.addAbility("barrage", ModStandAbilities.BARRAGE, barrage -> {

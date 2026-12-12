@@ -202,7 +202,9 @@ public final class RebuffLifecycleSmokeTest {
 				}
 				"""), "floattailElapsed=rebuffTail!=null?rebuffTail.elapsedTicks(living.tickCount,rebuffPartialTick):0;",
 				"if(rebuffTail!=null){timeSeconds+=anim.clock.elapsed(tailElapsed);}",
-				"pose=anim.calcAnimPose(molangVariables,performPose==null&&actionComponent!=null?actionComponent.clPrevPunchPose:null,timeSeconds,1);",
+				"AnimFramePosepreviousPunch=performPose==null&&actionComponent!=null?actionComponent.clPrevPunchPose:null;",
+				"AnimFramePosewindupPose=zeroWindup?null:previousPunch;",
+				"pose=anim.calcAnimPose(molangVariables,windupPose,timeSeconds,1);",
 				"if(rebuffTail!=null)pose.blendWeight=rebuffTail.blendWeight(tailElapsed);",
 				"elseif(rebuffTail!=null){actionComponent.clearClientRebuffTail();}");
 	}

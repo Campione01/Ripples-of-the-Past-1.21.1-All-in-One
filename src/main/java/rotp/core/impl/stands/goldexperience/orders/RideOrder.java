@@ -17,9 +17,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 /**
- * 騎乘: a horse and its kin (a camel too) is tame and saddled for the order's time, so that its owner can mount and
- * steer it; when the order ends it is as it was, the saddle it was lent gone with it (it never drops: GoldExperienceOrderEvents).
- * A pig or a strider is steered with its own item and is not lent a saddle.
+ * Prepares a horse or camel for riding by temporarily taming it and lending it a saddle. The order only
+ * takes back what it granted. Vanilla handles mounting, steering, and dismounting.
  */
 public final class RideOrder implements OrderBehaviour {
     /** The horse inventory's saddle slot (AbstractHorse#getSlot). */
@@ -29,7 +28,7 @@ public final class RideOrder implements OrderBehaviour {
 
     @Override
     public void start(OrderContext order, boolean resumed) {
-        if (resumed || !(order.creature() instanceof AbstractHorse horse)) {
+        if (resumed || !(order.creature() instanceof AbstractHorse horse) || !canPrepare(horse)) {
             return;
         }
         order.data().putBoolean(WAS_TAME, horse.isTamed());
@@ -44,13 +43,12 @@ public final class RideOrder implements OrderBehaviour {
 
     @Override
     public void stop(OrderContext order, OrderEndReason reason) {
-        if (order.creature() instanceof AbstractHorse horse) {
+        if (order.creature() instanceof AbstractHorse horse && order.data().contains(WAS_TAME)) {
             takeBackSaddle(horse, order);
             if (!order.data().getBoolean(WAS_TAME)) {
                 horse.setTamed(false);
             }
         }
-        order.creature().ejectPassengers();
     }
 
     static void takeBackSaddle(AbstractHorse horse, OrderContext order) {
@@ -63,9 +61,14 @@ public final class RideOrder implements OrderBehaviour {
     @Override
     @Nullable
     public String refusal(ServerPlayer issuer, Mob creature, OrderParam param) {
-        if (creature.isBaby() || creature instanceof Llama) {
-            return CreatureOrders.REFUSED_NOT_FOR_KIND;
+        return creature instanceof AbstractHorse horse && canPrepare(horse)
+                ? null : CreatureOrders.REFUSED_NOT_FOR_KIND;
+    }
+
+    private static boolean canPrepare(AbstractHorse horse) {
+        if (horse.isBaby() || horse instanceof Llama) {
+            return false;
         }
-        return null;
+        return horse.isSaddled() ? !horse.isTamed() : horse.getSlot(SADDLE_SLOT) != SlotAccess.NULL;
     }
 }

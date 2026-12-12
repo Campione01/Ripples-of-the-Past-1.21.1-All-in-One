@@ -147,9 +147,10 @@ public final class PunchComboGameTests {
 			helper.assertTrue(member.getSpriteId(null).equals(punch.getSpriteId(null)), member.name() + " has another icon: " + member.getSpriteId(null));
 			helper.assertTrue(clipOf(helper, member, user).equals("x_punch" + (i - 1)), member.name() + " asks for the clip " + clipOf(helper, member, user));
 		}
-		helper.assertTrue(defaultWindup(helper, moveset.getAbility("x_punch3"), user) == 4 && defaultWindup(helper, moveset.getAbility("x_punch4"), user) == 5,
-				"The fourth punch's longer windup, as the core declares it: third " + defaultWindup(helper, moveset.getAbility("x_punch3"), user)
-						+ ", fourth " + defaultWindup(helper, moveset.getAbility("x_punch4"), user));
+		float thirdWindup = defaultWindup(helper, moveset.getAbility("x_punch3"), user);
+		float fourthWindup = defaultWindup(helper, moveset.getAbility("x_punch4"), user);
+		helper.assertTrue(thirdWindup == 4 && fourthWindup == thirdWindup,
+				"The last two punches share the same default windup: third " + thirdWindup + ", fourth " + fourthWindup);
 		helper.assertTrue(type.getUnlockableSkills().keySet().stream().noneMatch(skill -> skill.startsWith("x_punch")),
 				"A combo punch brought a row on the skills screen: " + type.getUnlockableSkills().keySet());
 		ControlSchemeTemplate scheme = type.makeDefaultControlSchemeTemplate();
@@ -338,7 +339,7 @@ public final class PunchComboGameTests {
 
 	/*
 	 * The real presses of a player: damage, stamina, the phases and the order, on a Stand whose moveset declares one punch and on one that
-	 * declares two. The fourth punch's longer windup is the ability's default, and initActionFromConfig replaces it on a Stand as on the others.
+	 * declares two. Each follow-up reads its actual windup from the same continuation formula in initActionFromConfig.
 	 */
 	@GameTest(template = "empty", timeoutTicks = 400)
 	public static void everyPunchStrikesAsTheSinglePunchMagiciansRed(GameTestHelper helper) {

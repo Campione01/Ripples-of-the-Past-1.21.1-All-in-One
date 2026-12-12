@@ -22,7 +22,6 @@ import rotp.core.powersystem.ability.controls.InputBindTemplate;
 import rotp.core.powersystem.ability.controls.InputKey;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.controls.InputUseVanillaMapping;
-import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.standpower.StandUnlockableSkill;
 import rotp.core.powersystem.unlockableskill.UnlockableSkill;
 import rotp.core.subsystems.entity_useitem.StandItemUse;
@@ -44,7 +43,6 @@ public class MovesetBuilder {
 	public static final InputBindTemplate DEFAULT_GRAB_RELEASE_INPUT = new InputUseVanillaMapping(GRAB_RELEASE_KEY_MAPPING_NAME);
 	private static final String BLOCK_TOSS = "block_toss";
 	private static final int PUNCH_COMBO_LENGTH = 4;
-	private static final int LAST_COMBO_PUNCH_WINDUP = 5;
 
 	public final Map<String, ConfigAbilityFactory<?>> abilities = new LinkedHashMap<>();
 	public final Map<String, UnlockableSkill> unlockableSkills = new LinkedHashMap<>();
@@ -474,12 +472,7 @@ public class MovesetBuilder {
 
 	private static <A extends Ability> ConfigAbilityFactory<A> comboMember(ConfigAbilityFactory<A> punch, String punchName, int number) {
 		ConfigAbilityFactory<A> member = punch.copy();
-		member.addInitBehavior(ability -> {
-			((StandEntityPunchAbility) ability).initIsComboMemberOf(punchName, number - 1);
-			if (number == PUNCH_COMBO_LENGTH) {
-				((StandEntityPunchAbility) ability).setDefaultPhaseLength(ActionPhase.WINDUP, LAST_COMBO_PUNCH_WINDUP);
-			}
-		});
+		member.addInitBehavior(ability -> ((StandEntityPunchAbility) ability).initIsComboMemberOf(punchName, number - 1));
 		return member;
 	}
 

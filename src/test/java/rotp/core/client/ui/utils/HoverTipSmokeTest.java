@@ -51,7 +51,8 @@ public final class HoverTipSmokeTest {
 		require(between(tip, "publicstaticComponentsmallTextAndHover(StringlabelKey){", "publicvoidoffer(")
 				.contains("returnhover.isBlank()?text:text.append(\"\\n\").append(hover);"), "the hover text follows the small text when there is one");
 		require(compact(source("powersystem/standpower/client_screens/StandTogglesScreen.java"))
-				.contains(".tooltip(Tooltip.create(HoverTip.smallTextAndHover(toggle.langKey())))"), "each Stand toggle's button says both");
+				.contains("hoverTip.offer(button,mouseX,mouseY,()->lines(HoverTip.smallTextAndHover(toggle.langKey()))))"),
+				"each Stand toggle's button says both, in the paper hover box");
 		String display = compact(source("powersystem/standpower/client_screens/StandDisplaySettingsScreen.java"));
 		require(display.contains("HoverTip.smallTextAndHover(\"jojo_ripples.stand_display.attack_target_lock\")")
 				&& display.contains("HoverTip.smallTextAndHover(\"jojo_ripples.stand_display.aim_assist\")"), "the barrage lock and aim assist buttons say both");
@@ -253,8 +254,8 @@ public final class HoverTipSmokeTest {
 				&& row.contains("Stringshown=PaperUi.oneLine(font,small,labelRight-textX);")
 				&& row.contains("PaperUi.text(graphics,font,Component.literal(shown),textX,top+SMALL_TEXT_Y,"),
 				"a setting shows its name and its small text, one line each");
-		require(row.contains("hoverY=top+SMALL_TEXT_Y-1;") && row.contains("tip.offer(this,hoverX,top,hoverWidth,bottom-top,mouseX,mouseY,")
-				&& row.contains("ConfigTooltips.forHover(entry,host.store(),name,small)"), "the box is offered on the small text's line");
+		require(row.contains("hoverY=top-1;hoverHeight=SMALL_TEXT_Y+10;") && row.contains("tip.offer(this,hoverX,top,hoverWidth,bottom-top,mouseX,mouseY,")
+				&& row.contains("ConfigTooltips.forHover(entry,host.store(),name,small)"), "the box is offered on the name and the small text under it");
 		String tooltips = compact(source("config/client/screen/ConfigTooltips.java"));
 		String hover = between(tooltips, "staticList<Component>forHover(", "privatestaticvoidaddDetails(");
 		require(hover.contains("if(nameCut){lines.add(PaperUi.label(entry));}") && hover.contains("if(smallTextCut&&!description.isBlank())")
@@ -268,7 +269,7 @@ public final class HoverTipSmokeTest {
 	private static void verifyFollowerButtons() {
 		String controls = compact(source("client/ui/screen/follower/FollowerControls.java"));
 		String orders = between(controls, "List<AbstractWidget>orders(", "privatestaticStringmodeOf(");
-		require(!orders.contains("setTooltip(") && count(orders, "hover(") == 5 && orders.startsWith("List<AbstractWidget>orders(Fontfont,Minecraftminecraft,List<FollowerRow>picked){hovers.clear();"),
+		require(!orders.contains("setTooltip(") && count(orders, "hover(") == 6 && orders.startsWith("List<AbstractWidget>orders(Fontfont,Minecraftminecraft,List<FollowerRow>picked){hovers.clear();"),
 				"what an order does is in its hover box, for the buttons of this build only");
 		require(controls.contains("if(shown.contains(widget)){tip.offer(widget,mouseX,mouseY,()->List.of(text));}"),
 				"only a button the screen shows offers its box");

@@ -11,6 +11,8 @@ import org.lwjgl.glfw.GLFW;
 
 import rotp.core.api.rps.RpsCheatRegistrations;
 import rotp.core.client.ClientProxy;
+import rotp.core.client.ui.utils.HoverTip;
+import rotp.core.config.client.screen.PaperKit;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.network.c2s.ClRPSGameInputPacket;
 import rotp.core.network.c2s.ClRPSPickThoughtsPacket;
@@ -19,6 +21,7 @@ import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.impl.npc.rps.RockPaperScissorsGame.Pick;
 
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -26,13 +29,34 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.neoforged.neoforge.network.PacketDistributor;
 
+/**
+ * The match on a paper card: the title, the round and score, the decided rounds (at most five, first to three wins), the
+ * picks of this round, the mind-read lines, the three picks, then the cheat. Each has its own band, so nothing overlaps.
+ */
 public class RockPaperScissorsScreen extends Screen {
     private static final ClientGameState STATE = new ClientGameState();
     private static boolean closingFromServer = false;
 
+    static final int CARD_WIDTH = 248;
+    static final int CARD_HEIGHT = 190;
+    static final int LINE = 11;
+    static final int TITLE_Y = 8;
+    static final int SCORE_Y = 20;
+    static final int HISTORY_Y = 34;
+    static final int HISTORY_ROWS = 5;
+    static final int SEPARATOR_Y = HISTORY_Y + HISTORY_ROWS * LINE + 3;
+    static final int CURRENT_Y = SEPARATOR_Y + 6;
+    static final int THOUGHTS_Y = CURRENT_Y + 12;
+    static final int PICKS_Y = THOUGHTS_Y + 2 * LINE + 6;
+    static final int CHEAT_Y = PICKS_Y + PaperKit.CONTROL_HEIGHT + 6;
+    static final int PICK_GAP = 6;
+
     private final List<Button> pickButtons = new ArrayList<>();
     private final Map<Pick, Button> pickButtonsByPick = new EnumMap<>(Pick.class);
     @Nullable private Button cheatButton;
+    private final HoverTip hoverTip = HoverTip.onPaper();
+    private int cardX;
+    private int cardY;
 
     public RockPaperScissorsScreen() {
         super(Component.translatable("jojo.rps.title"));
@@ -103,20 +127,48 @@ public class RockPaperScissorsScreen extends Screen {
         super.init();
         pickButtons.clear();
         pickButtonsByPick.clear();
+        int cardWidth = Math.min(CARD_WIDTH, width - 16);
+        cardX = (width - cardWidth) / 2;
+        cardY = Math.max(4, (height - CARD_HEIGHT) / 2);
         int centerX = width / 2;
-        int y = height / 2 + 28;
-        addPickButton(Pick.ROCK, centerX - 108, y, 64);
-        addPickButton(Pick.PAPER, centerX - 32, y, 64);
-        addPickButton(Pick.SCISSORS, centerX + 44, y, 76);
-        cheatButton = Button.builder(Component.translatable("jojo.rps.cheat_button"), b -> sendCheat())
-                .pos(centerX - 42, y + 28)
-                .size(84, 20)
-                .build();
+        Pick[] picks = Pick.values();
+        int[] widths = new int[picks.length];
+        for (int i = 0; i < picks.length; i++) {
+            widths[i] = Math.max(56, font.width(pickName(picks[i])) + 12);
+        }
+        int[] xs = pickRowXs(centerX, widths, PICK_GAP);
+        for (int i = 0; i < picks.length; i++) {
+            addPickButton(picks[i], xs[i], cardY + PICKS_Y, widths[i]);
+        }
+        Component cheat = Component.translatable("jojo.rps.cheat_button");
+        int cheatWidth = Math.max(84, font.width(cheat) + 12);
+        cheatButton = new PaperKit.Action(centerX - cheatWidth / 2, cardY + CHEAT_Y, cheatWidth, PaperKit.CONTROL_HEIGHT,
+                cheat, this::sendCheat);
         addRenderableWidget(cheatButton);
     }
 
+    /** The left edges of a row of buttons of these widths with this gap, the row centred on centerX by its whole width. */
+    static int[] pickRowXs(int centerX, int[] widths, int gap) {
+        int total = gap * Math.max(0, widths.length - 1);
+        for (int width : widths) {
+            total += width;
+        }
+        int[] xs = new int[widths.length];
+        int x = centerX - total / 2;
+        for (int i = 0; i < widths.length; i++) {
+            xs[i] = x;
+            x += widths[i] + gap;
+        }
+        return xs;
+    }
+
+    /** The decided rounds shown: the last {@link #HISTORY_ROWS}, as the first index into the list. */
+    static int firstShownRound(int rows) {
+        return Math.max(0, rows - HISTORY_ROWS);
+    }
+
     private void addPickButton(Pick pick, int x, int y, int width) {
-        Button button = Button.builder(pickName(pick), b -> sendPick(pick)).pos(x, y).size(width, 20).build();
+        Button button = new PaperKit.Action(x, y, width, PaperKit.CONTROL_HEIGHT, pickName(pick), () -> sendPick(pick));
         pickButtons.add(button);
         pickButtonsByPick.put(pick, button);
         addRenderableWidget(button);
@@ -139,45 +191,81 @@ public class RockPaperScissorsScreen extends Screen {
     }
 
     @Override
+    public void renderBackground(GuiGraphics gui, int mouseX, int mouseY, float partialTick) {
+        super.renderBackground(gui, mouseX, mouseY, partialTick);
+        gui.blitSprite(PaperKit.WINDOW, cardX, cardY, Math.min(CARD_WIDTH, width - 16), CARD_HEIGHT);
+    }
+
+    @Override
     public void render(GuiGraphics gui, int mouseX, int mouseY, float partialTick) {
         updateButtonState();
         sendThoughtsIfNeeded(mouseX, mouseY);
         super.render(gui, mouseX, mouseY, partialTick);
 
         int centerX = width / 2;
-        int y = height / 2 - 74;
-        gui.drawCenteredString(font, title, centerX, y, 0xFFFFFF);
-        gui.drawCenteredString(font, Component.translatable("jojo.rps.round", Math.max(1, STATE.round)), centerX, y + 16, 0xE0E0E0);
-        gui.drawCenteredString(font, Component.literal(scoreText()), centerX, y + 30, 0xFFE0A0);
+        int cardWidth = Math.min(CARD_WIDTH, width - 16);
+        centered(gui, title.copy().withStyle(ChatFormatting.BOLD), centerX, cardY + TITLE_Y, PaperKit.INK);
+        centered(gui, Component.translatable("jojo.rps.round", Math.max(1, STATE.round)).append("   " + scoreText()),
+                centerX, cardY + SCORE_Y, PaperKit.INK_SOFT);
 
-        int historyY = y + 48;
         int rows = Math.min(STATE.playerPicks.size(), STATE.opponentPicks.size());
         if (rows == 0) {
-            gui.drawCenteredString(font, Component.translatable("jojo.rps.no_resolved_rounds"), centerX, historyY, 0x909090);
+            centered(gui, Component.translatable("jojo.rps.no_resolved_rounds"), centerX,
+                    cardY + HISTORY_Y + (HISTORY_ROWS * LINE - 8) / 2, PaperKit.INK_FAINT);
         }
-        for (int i = 0; i < rows; i++) {
+        int first = firstShownRound(rows);
+        for (int i = first; i < rows; i++) {
             Pick playerPick = STATE.playerPicks.get(i);
             Pick opponentPick = STATE.opponentPicks.get(i);
-            String marker = playerPick.beats(opponentPick) ? ">" : opponentPick.beats(playerPick) ? "<" : "=";
-            gui.drawCenteredString(font,
-                    Component.literal((i + 1) + ". ").append(Component.translatable("jojo.rps.history",
-                            pickName(playerPick), Component.literal(marker), pickName(opponentPick))),
-                    centerX, historyY + i * 12, 0xD8D8D8);
+            Component result = playerPick.beats(opponentPick)
+                    ? Component.translatable("jojo.rps.result.win").withStyle(ChatFormatting.DARK_GREEN)
+                    : opponentPick.beats(playerPick)
+                            ? Component.translatable("jojo.rps.result.lose").withStyle(ChatFormatting.DARK_RED)
+                            : Component.translatable("jojo.rps.result.draw").withStyle(ChatFormatting.DARK_GRAY);
+            centered(gui, Component.translatable("jojo.rps.history_row", i + 1, pickName(playerPick), pickName(opponentPick), result),
+                    centerX, cardY + HISTORY_Y + (i - first) * LINE, PaperKit.INK);
         }
+        gui.fill(cardX + 10, cardY + SEPARATOR_Y, cardX + cardWidth - 10, cardY + SEPARATOR_Y + 1, PaperKit.LINE_SOFT);
 
-        int currentY = height / 2 + 4;
-        gui.drawCenteredString(font,
-                Component.translatable("jojo.rps.current_picks", pickName(STATE.playerPick), pickName(currentOpponentPick())),
-                centerX, currentY, 0xFFFFFF);
+        centered(gui, Component.translatable("jojo.rps.current_picks", pickName(STATE.playerPick), pickName(currentOpponentPick())),
+                centerX, cardY + CURRENT_Y, PaperKit.INK);
         if (STATE.opponentThoughtsVisible && STATE.opponentThoughtsPick != null) {
-            gui.drawCenteredString(font,
-                    Component.translatable("jojo.rps.opponent_leaning", pickName(STATE.opponentThoughtsPick)),
-                    centerX, currentY + 14, 0xFFFFAA00);
-            gui.drawCenteredString(font, Component.translatable("jojo.rps.mind_read_available"), centerX, currentY + 26, 0xFFFFAA00);
+            centered(gui, Component.translatable("jojo.rps.opponent_leaning", pickName(STATE.opponentThoughtsPick)),
+                    centerX, cardY + THOUGHTS_Y, PaperKit.PENDING);
+            centered(gui, Component.translatable("jojo.rps.mind_read_available"), centerX, cardY + THOUGHTS_Y + LINE, PaperKit.PENDING);
         }
         else if (STATE.opponentCanReadThoughts) {
-            gui.drawCenteredString(font, Component.translatable("jojo.rps.your_thoughts_visible"), centerX, currentY + 14, 0xFFFFAA00);
+            centered(gui, Component.translatable("jojo.rps.your_thoughts_visible"), centerX, cardY + THOUGHTS_Y, PaperKit.PENDING);
         }
+        if (cheatButton != null && cheatButton.visible) {
+            hoverTip.offer(cheatButton, mouseX, mouseY, () -> List.of(Component.translatable(cheatHoverKey())));
+        }
+        hoverTip.render(gui, font, mouseX, mouseY);
+    }
+
+    private void centered(GuiGraphics gui, Component text, int centerX, int y, int color) {
+        int room = Math.min(CARD_WIDTH, width - 16) - 16;
+        String shown = PaperKit.oneLine(font, text.getString(), room);
+        Component line = shown.equals(text.getString()) ? text : Component.literal(shown);
+        PaperKit.text(gui, font, line, centerX - font.width(line) / 2, y, color);
+    }
+
+    /** What the cheat of the player's power does: a Vampire's makes the opponent play Rock, every other reads them. */
+    private String cheatHoverKey() {
+        if (minecraft != null && minecraft.player != null && currentCheatPower() == PowerClass.PLAYER_POWER) {
+            PlayerPower power = PlayerPower.get(minecraft.player);
+            if (power != null && RpsCheatRegistrations.findPlayerPower(power).isEmpty()
+                    && power.getPowerType() == ModPlayerPowers.VAMPIRISM.get()) {
+                return "jojo.rps.cheat_button.force_rock";
+            }
+        }
+        return "jojo.rps.cheat_button.mind_read";
+    }
+
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        hoverTip.cancel();
+        return super.mouseClicked(mouseX, mouseY, button);
     }
 
     private void updateButtonState() {

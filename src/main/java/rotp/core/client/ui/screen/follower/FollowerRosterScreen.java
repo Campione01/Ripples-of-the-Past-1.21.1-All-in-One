@@ -2,6 +2,7 @@ package rotp.core.client.ui.screen.follower;
 
 import rotp.core.client.ui.utils.CjkText;
 import rotp.core.client.ui.utils.HoverTip;
+import rotp.core.client.ui.utils.ScrollGrip;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -10,10 +11,10 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
-import rotp.core.api.creature.CreatureAim;
 import rotp.core.api.creature.CreatureOrders;
 import rotp.core.api.creature.CreaturePanels;
 import rotp.core.api.creature.FollowerRow;
+import rotp.core.client.creature.ClientCreatureSquad;
 import rotp.core.client.creature.ClientFollowerRoster;
 import rotp.core.client.ui.screen_jojomenu.IJojoMenuScreen;
 import rotp.core.client.ui.screen_jojomenu.JojoMenuTabs;
@@ -43,7 +44,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
 
@@ -63,6 +63,8 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 	private static final int SIDE_TABS = 60;
 	private static final int TALL_HEADER_FROM = 170;
 	private static final int FOOTER = 26;
+	// rows the list keeps however many orders the picked have; the orders scroll instead
+	static final int MIN_LIST_ROWS = 2;
 	private static final int ASK_TICKS = 20;
 	private static final long NOTICE_MILLIS = 4000;
 	// the rows close up after one is taken off: a double click would land on the next one
@@ -74,7 +76,7 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 	private static String savedSearch = "";
 
 	private final Tab tab;
-	private final FollowerControls controls = new FollowerControls(this::rebuildWidgets);
+	private final FollowerControls controls = new FollowerControls(this::rebuildWidgets, this::ask);
 	private final HoverTip hoverTip = HoverTip.onPaper();
 	private final Set<UUID> picked = new LinkedHashSet<>();
 	private int windowWidth = DEFAULT_WIDTH;
@@ -86,13 +88,15 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 	private int seenNotice;
 	private long noticeUntil;
 	private int ticks;
-	private int aimedEntityId = ClFollowerPanelPacket.NO_AIM;
+	// whether the Clear squad button was laid out: the squad emptying or filling lays the row out again
+	private boolean squadShown;
 	private boolean answered;
 	private long forgetAskedAt;
 	private SearchQuery query = SearchQuery.parse(savedSearch);
 	@Nullable private PaperKit.Field searchBox;
 	@Nullable private LifeformClearButton clearSearchButton;
 	private final RowHoverClock rowHover = new RowHoverClock();
+	private final FollowerScrollArea ordersArea = new FollowerScrollArea();
 
 	public FollowerRosterScreen(Tab tab) {
 		super(Component.translatable(TEXT + "title"));
@@ -174,8 +178,17 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 		none.setPosition(left + all.getWidth() + 3, topY);
 		addRenderableWidget(all);
 		addRenderableWidget(none);
+		AbstractWidget last = none;
+		squadShown = !ClientCreatureSquad.isEmpty();
+		if (squadShown) {
+			// the world squad Order gathers: emptied here, as a click on each of its creatures would
+			last = FollowerControls.button(font, Component.translatable(TEXT + "clear_squad"),
+					() -> PacketDistributor.sendToServer(ClFollowerPanelPacket.clearSquad()));
+			last.setPosition(none.getRight() + 3, topY);
+			addRenderableWidget(last);
+		}
 		int clearX = right - PaperKit.CONTROL_HEIGHT;
-		int searchX = none.getRight() + 6;
+		int searchX = last.getRight() + 6;
 		int searchY = topY;
 		if (clearX - 4 - searchX < MIN_SEARCH_WIDTH) {
 			searchX = left;
@@ -188,11 +201,21 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 		// under it: the orders of the picked
 		List<AbstractWidget> orders = controls.orders(font, minecraft, pickedRows);
 		int footerY = y + windowHeight - FOOTER;
-		int ordersHeight = FollowerControls.flow(orders, left, 0, right, false, widget -> {});
-		int ordersY = footerY - 3 - ordersHeight;
-		FollowerControls.flow(orders, left, ordersY, right, true, this::addRenderableWidget);
 		int listY = (settingsHeight > 0 ? settingsY + settingsHeight : searchY + PaperKit.CONTROL_HEIGHT) + 4;
-		int listBottom = ordersHeight > 0 ? ordersY - 4 : footerY - 2;
+		int ordersHeight = FollowerControls.flow(orders, left, 0, right, false, widget -> {});
+		int ordersRoom = ordersRoom(listY, footerY, ordersHeight);
+		int ordersRight = ordersRoom < ordersHeight ? right - FollowerScrollArea.BAR_ROOM : right;
+		if (ordersRight != right) {
+			ordersHeight = FollowerControls.flow(orders, left, 0, ordersRight, false, widget -> {});
+		}
+		int ordersY = footerY - 3 - ordersRoom;
+		ordersArea.clear();
+		FollowerControls.flow(orders, left, ordersY, ordersRight, true, widget -> {
+			addRenderableWidget(widget);
+			ordersArea.add(widget);
+		});
+		ordersArea.place(left, ordersY, ordersRight, ordersY + ordersRoom, ordersHeight);
+		int listBottom = ordersRoom > 0 ? ordersY - 4 : footerY - 2;
 		list = addRenderableWidget(new FollowerRosterList(minecraft, this, x + 2, listY, windowWidth - 4,
 				Math.max(FollowerRosterList.ROW_HEIGHT, listBottom - listY)));
 		list.show(shownRows());
@@ -204,15 +227,25 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 			ClientFollowerRoster.clear();
 			seenVersion = ClientFollowerRoster.version();
 			seenNotice = ClientFollowerRoster.noticeVersion();
-			if (minecraft.player != null && CreatureAim.aim(minecraft.player) instanceof EntityHitResult hit) {
-				aimedEntityId = hit.getEntity().getId();
-			}
+			controls.open(minecraft.player);
 			ask();
 		}
 	}
 
+	/**
+	 * The height the orders get above the footer: all they need, but never so much that the list keeps less than
+	 * {@link #MIN_LIST_ROWS} rows; what does not fit scrolls. 0 for no orders.
+	 */
+	static int ordersRoom(int listY, int footerY, int ordersHeight) {
+		if (ordersHeight <= 0) {
+			return 0;
+		}
+		int most = footerY - 3 - 4 - listY - MIN_LIST_ROWS * FollowerRosterList.ROW_HEIGHT;
+		return Mth.clamp(ordersHeight, Math.min(ordersHeight, PaperKit.CONTROL_HEIGHT), Math.max(PaperKit.CONTROL_HEIGHT, most));
+	}
+
 	private void ask() {
-		PacketDistributor.sendToServer(ClFollowerPanelPacket.list(aimedEntityId));
+		PacketDistributor.sendToServer(controls.browse(true, FollowerControls.ids(pickedRows())));
 	}
 
 	// the lifeform menu's search: the paper field, its hint (mod: works) and the red cross that clears it
@@ -356,6 +389,9 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 			}
 			rebuildIfChanged();
 		}
+		if (squadShown == ClientCreatureSquad.isEmpty()) {
+			rebuildWidgets();
+		}
 		if (seenNotice != ClientFollowerRoster.noticeVersion()) {
 			seenNotice = ClientFollowerRoster.noticeVersion();
 			noticeUntil = Util.getMillis() + NOTICE_MILLIS;
@@ -367,6 +403,7 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 
 	@Override
 	public void removed() {
+		controls.close();
 		ClientFollowerRoster.clear();
 		super.removed();
 	}
@@ -377,6 +414,9 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 			return true;
 		}
 		hoverTip.cancel();
+		if (ordersArea.mouseClicked(mouseX, mouseY, button)) {
+			return true;
+		}
 		// the follower under the pointer before the click, which may rebuild the list
 		UUID clickedFollower = hoveredFollower(mouseX, mouseY);
 		if (super.mouseClicked(mouseX, mouseY, button)) {
@@ -390,7 +430,7 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 	@Override
 	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
 		// Page Up / Page Down turn the list's pages even from the search; Home and End stay the field's while it has the keys
-		if (list != null && list.pageKey(keyCode, getFocused())) {
+		if (ScrollGrip.keyPressed(keyCode, null, ordersArea.grip()) || list != null && list.pageKey(keyCode, getFocused())) {
 			return true;
 		}
 		return super.keyPressed(keyCode, scanCode, modifiers);
@@ -417,6 +457,7 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 	@Override
 	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
 		super.render(graphics, mouseX, mouseY, partialTick);
+		ordersArea.render(graphics, mouseX, mouseY);
 		int x = getWindowX(this);
 		int y = getWindowY(this);
 		Component name = title.copy().withStyle(ChatFormatting.BOLD);
@@ -448,13 +489,19 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
 		hoverTip.cancel();
-		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+		return ordersArea.mouseScrolled(mouseX, mouseY, scrollY) || super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
 	}
 
 	@Override
 	public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
 		hoverTip.cancel();
-		return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+		return ordersArea.mouseDragged(mouseY, button) || super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+	}
+
+	@Override
+	public boolean mouseReleased(double mouseX, double mouseY, int button) {
+		boolean released = ordersArea.mouseReleased(button);
+		return super.mouseReleased(mouseX, mouseY, button) || released;
 	}
 
 	@Nullable

@@ -17,6 +17,7 @@ import java.util.stream.Stream;
 
 import javax.annotation.Nullable;
 
+import com.mojang.authlib.GameProfile;
 import com.mojang.datafixers.util.Either;
 
 import rotp.core.JojoModConfig;
@@ -42,17 +43,21 @@ import rotp.core.subsystems.uniqueness.PlayerStandRegistry.Reservation;
 import rotp.core.subsystems.uniqueness.PlayerStandRegistry.Snapshot;
 
 import net.minecraft.Util;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.storage.LevelResource;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -376,7 +381,7 @@ public final class StandUniqueness {
 	public static void syncOffline(MinecraftServer server, UUID player, CompoundTag saved) {
 		ResourceLocation attachment = NeoForgeRegistries.ATTACHMENT_TYPES.getKey(ModDataAttachmentTypes.STAND_POWER.get());
 		if (!HistoryPreservation.isPlayerAttachmentKept(String.valueOf(attachment))) {
-			rederive(PlayerStandRegistry.get(server), player, saved, System.currentTimeMillis());
+			rederive(server, PlayerStandRegistry.get(server), player, saved, System.currentTimeMillis());
 		}
 	}
 
@@ -412,7 +417,7 @@ public final class StandUniqueness {
 					}
 					try {
 						CompoundTag saved = NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap());
-						rederive(registry, player, saved, Files.getLastModifiedTime(file).toMillis());
+						rederive(server, registry, player, saved, Files.getLastModifiedTime(file).toMillis());
 					}
 					catch (IOException | RuntimeException e) {
 						JojoMod.getLogger().warn("Stand uniqueness: could not read the player file {}", file, e);
@@ -440,19 +445,42 @@ public final class StandUniqueness {
 	}
 
 	/** The Stands a saved player file holds, as sync reads them from a live power. */
-	static void rederive(PlayerStandRegistry registry, UUID player, CompoundTag saved, long fileTime) {
+	private static void rederive(MinecraftServer server, PlayerStandRegistry registry, UUID player, CompoundTag saved, long fileTime) {
 		ResourceLocation attachment = NeoForgeRegistries.ATTACHMENT_TYPES.getKey(ModDataAttachmentTypes.STAND_POWER.get());
 		CompoundTag power = saved.getCompound(AttachmentHolder.ATTACHMENTS_NBT_KEY).getCompound(String.valueOf(attachment));
 		ResourceLocation equipped = standId(power.getCompound("StandInstance"));
 		ResourceLocation loanReserved = standId(power.getCompound("TemporaryStandLoan").getCompound("OriginalStand"));
 		// saved on the death screen with a Stand that does not stay: it is gone at the respawn
-		if (equipped != null && saved.getFloat("Health") <= 0.0F && saved.contains("Health", Tag.TAG_ANY_NUMERIC)) {
-			StandType type = StandType.fromId(equipped);
-			if (type == null || !config().keepStandOnDeath.get()) {
-				equipped = null;
-			}
+		if (equipped != null && saved.getFloat("Health") <= 0.0F && saved.contains("Health", Tag.TAG_ANY_NUMERIC)
+				&& !keepsStandFromOfflineDeath(server, player, saved, registry.holding(player))) {
+			equipped = null;
 		}
 		registry.rederive(player, fileTime, equipped, loanReserved, StandFamilies::identityOf);
+	}
+
+	private static boolean keepsStandFromOfflineDeath(MinecraftServer server, UUID player, CompoundTag saved,
+			@Nullable Holding previous) {
+		ResourceLocation dimensionId = ResourceLocation.tryParse(saved.getString("Dimension"));
+		ServerLevel savedLevel = dimensionId != null ? server.getLevel(ResourceKey.create(Registries.DIMENSION, dimensionId)) : null;
+		ServerLevel level = savedLevel != null ? savedLevel : server.overworld();
+		GameType mode = GameType.byId(saved.getInt("playerGameType"));
+		String name = previous != null && !previous.name().isEmpty() ? previous.name() : "OfflinePlayer";
+		// Load the original player data without connecting a player or creating server stats and advancement entries.
+		Player owner = new Player(level, level.getSharedSpawnPos(), level.getSharedSpawnAngle(), new GameProfile(player, name)) {
+			@Override
+			public boolean isSpectator() {
+				return mode == GameType.SPECTATOR;
+			}
+
+			@Override
+			public boolean isCreative() {
+				return mode.isCreative();
+			}
+		};
+		owner.load(saved);
+		StandPower power = StandPower.get(owner);
+		StandType type = power != null ? power.getPowerType() : null;
+		return type != null && type.keepOnDeath(power);
 	}
 
 	@Nullable

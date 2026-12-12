@@ -486,6 +486,9 @@ public final class RotpAddonApi {
 	public static final String FEATURE_FATE_LEDGER_V1 =
 			"fate_ledger_v1";
 
+	/** Anchored player flight, its client hand-off and declared landing chunk demand. */
+	public static final String FEATURE_PLAYER_FLIGHT_TRANSIT_V1 = "player_flight_transit_v1";
+
 	/**
 	 * Shared sinner quotas, item progress and kill dispatch in {@link rotp.core.api.sinner.SinnerQuotas},
 	 * {@link rotp.core.api.sinner.SinnerSoulLedger} and {@link rotp.core.api.sinner.SinnerVessels}.
@@ -717,6 +720,7 @@ public final class RotpAddonApi {
 			FEATURE_PHANTOM_MOMENTS_V1,
 			FEATURE_HISTORY_CHAIN_V1,
 			FEATURE_FATE_LEDGER_V1,
+			FEATURE_PLAYER_FLIGHT_TRANSIT_V1,
 			FEATURE_CREATURE_BONDS_V1,
 			FEATURE_SINNER_SOULS_V1,
 			FEATURE_CREATURE_ORDERS_V1,

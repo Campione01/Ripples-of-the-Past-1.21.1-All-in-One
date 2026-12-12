@@ -8,6 +8,7 @@ import javax.annotation.Nullable;
 
 import rotp.core.PacketsRegister;
 import rotp.core.api.creature.FollowerMode;
+import rotp.core.api.creature.CreatureOrders;
 import rotp.core.api.creature.FollowerRow;
 import rotp.core.api.creature.FollowerRules;
 import rotp.core.api.creature.OrderGroup;
@@ -34,9 +35,10 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
  * something.
  */
 public record TrFollowerRosterPacket(boolean full, List<FollowerRow> rows, @Nullable Component notice, boolean refused,
-        @Nullable Aimed aimed)
+        @Nullable Aimed aimed, @Nullable Choices choices)
         implements CustomPacketPayload {
     private static CustomPacketPayload.Type<TrFollowerRosterPacket> type;
+    private static final int MAX_TARGETS = FollowerRosters.MAX_ROWS;
 
     public TrFollowerRosterPacket {
         rows = List.copyOf(rows);
@@ -47,9 +49,28 @@ public record TrFollowerRosterPacket(boolean full, List<FollowerRow> rows, @Null
         this(full, rows, notice, refused, null);
     }
 
+    public TrFollowerRosterPacket(boolean full, List<FollowerRow> rows, @Nullable Component notice, boolean refused,
+            @Nullable Aimed aimed) {
+        this(full, rows, notice, refused, aimed, null);
+    }
+
     public record Aimed(UUID id, int entityId, ResourceLocation type, Component name) {}
 
+    /** Parameters the current selection can use. The captured entity, when accepted, comes first. */
+    public record Choices(ResourceLocation order, List<UUID> creatures, List<Aimed> targets, @Nullable OrderParam aimedPlace,
+            boolean defaultAvailable) {
+        public Choices {
+            creatures = List.copyOf(creatures);
+            targets = List.copyOf(targets);
+            NetworkPayloadValidation.requireOutboundCollectionSize(creatures.size(), CreatureOrders.MAX_CREATURES_PER_ORDER,
+                    "follower choice creatures");
+            NetworkPayloadValidation.requireOutboundCollectionSize(targets.size(), MAX_TARGETS, "follower order targets");
+        }
+    }
+
     public static class Handler implements PacketsRegister.PacketCodecHandler<TrFollowerRosterPacket> {
+        @Nullable private static Choices panelChoices;
+
         public Handler(ResourceLocation packetId) {
             type = new CustomPacketPayload.Type<>(packetId);
         }
@@ -69,14 +90,27 @@ public record TrFollowerRosterPacket(boolean full, List<FollowerRow> rows, @Null
 
         @Override
         public void handle(TrFollowerRosterPacket payload, IPayloadContext context) {
+            if (payload.full || payload.choices != null) {
+                panelChoices = payload.choices;
+            }
             ClientFollowerRoster.receive(payload.full, payload.rows, payload.notice, payload.refused, payload.aimed);
+        }
+
+        @Nullable
+        public static Choices panelChoices() {
+            return panelChoices;
+        }
+
+        public static void clearChoices() {
+            panelChoices = null;
         }
     }
 
     public TrFollowerRosterPacket(RegistryFriendlyByteBuf buf) {
         this(buf.readBoolean(), NetworkUtil.readCollection(buf, TrFollowerRosterPacket::readRow, FollowerRosters.MAX_ROWS),
                 ComponentSerialization.TRUSTED_OPTIONAL_STREAM_CODEC.decode(buf).orElse(null), buf.readBoolean(),
-                NetworkUtil.readOptional(buf, TrFollowerRosterPacket::readAim).orElse(null));
+                NetworkUtil.readOptional(buf, TrFollowerRosterPacket::readAim).orElse(null),
+                buf.isReadable() ? readChoices(buf) : null);
     }
 
     public void write(RegistryFriendlyByteBuf buf) {
@@ -85,6 +119,29 @@ public record TrFollowerRosterPacket(boolean full, List<FollowerRow> rows, @Null
         ComponentSerialization.TRUSTED_OPTIONAL_STREAM_CODEC.encode(buf, Optional.ofNullable(notice));
         buf.writeBoolean(refused);
         NetworkUtil.writeOptionally(aimed, buf, TrFollowerRosterPacket::writeAim);
+        if (choices != null) {
+            writeChoices(buf, choices);
+        }
+    }
+
+    private static Choices readChoices(RegistryFriendlyByteBuf buf) {
+        ResourceLocation order = buf.readResourceLocation();
+        List<UUID> creatures = NetworkUtil.readCollection(buf, in -> in.readUUID(), CreatureOrders.MAX_CREATURES_PER_ORDER);
+        List<Aimed> targets = NetworkUtil.readCollection(buf, TrFollowerRosterPacket::readAim, MAX_TARGETS);
+        OrderParam aimedPlace = NetworkUtil.readOptional(buf, OrderParam::read).orElse(null);
+        if (aimedPlace != null && aimedPlace.position() != null) {
+            NetworkPayloadValidation.requireFinite(aimedPlace.position(), "follower aimed destination");
+        }
+        return new Choices(order, creatures, targets, aimedPlace, buf.readBoolean());
+    }
+
+    private static void writeChoices(RegistryFriendlyByteBuf buf, Choices choices) {
+        buf.writeResourceLocation(choices.order());
+        NetworkUtil.writeCollection(buf, choices.creatures(), (out, id) -> out.writeUUID(id),
+                CreatureOrders.MAX_CREATURES_PER_ORDER);
+        NetworkUtil.writeCollection(buf, choices.targets(), TrFollowerRosterPacket::writeAim, MAX_TARGETS);
+        NetworkUtil.writeOptionally(choices.aimedPlace(), buf, (out, place) -> place.write(out));
+        buf.writeBoolean(choices.defaultAvailable());
     }
 
     private static Aimed readAim(RegistryFriendlyByteBuf buf) {

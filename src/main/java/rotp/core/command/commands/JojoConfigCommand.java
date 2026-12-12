@@ -1,5 +1,6 @@
 package rotp.core.command.commands;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -171,22 +172,27 @@ public final class JojoConfigCommand {
 		}
 	}
 
-	// gray message that opens the assignment file's folder, as in 1.16
 	private static MutableComponent assignMessage(
 			CommandSourceStack source, MutableComponent message) {
 		message.withStyle(ChatFormatting.GRAY);
-		if (!source.getServer().isDedicatedServer()) {
-			Path folder = PlayerStandAssignmentConfig.filePath(packRoot(source.getServer())).getParent();
-			message.withStyle(style -> style
-					.withClickEvent(new ClickEvent(
-							ClickEvent.Action.OPEN_FILE, folder.toString()))
-					.withHoverEvent(new HoverEvent(
+		MinecraftServer server = source.getServer();
+		Path file = PlayerStandAssignmentConfig.filePath(packRoot(server));
+		if (server.isDedicatedServer()) {
+			Path world = server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize();
+			String relativePath = world.relativize(file).toString().replace(File.separatorChar, '/');
+			return message.append(Component.translatableWithFallback(
+					"commands.jojoconfigpack.stand_assign.saved_path", " (Saved to %s)",
+					Component.literal(relativePath).withStyle(ChatFormatting.AQUA)));
+		}
+		// Keep the integrated server's link to the file's folder.
+		return message.withStyle(style -> style
+				.withClickEvent(new ClickEvent(
+						ClickEvent.Action.OPEN_FILE, file.getParent().toString()))
+				.withHoverEvent(new HoverEvent(
 							HoverEvent.Action.SHOW_TEXT,
 							Component.translatable(
-									"commands.jojoconfigpack.stand_assign.folder_link",
-									Component.literal("datapacks").withStyle(ChatFormatting.ITALIC)))));
-		}
-		return message;
+								"commands.jojoconfigpack.stand_assign.folder_link",
+								Component.literal("datapacks").withStyle(ChatFormatting.ITALIC)))));
 	}
 
 	private static int generateAll(CommandSourceStack source, boolean force)

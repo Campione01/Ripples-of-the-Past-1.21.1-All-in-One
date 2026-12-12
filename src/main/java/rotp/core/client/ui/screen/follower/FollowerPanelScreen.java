@@ -1,7 +1,9 @@
 package rotp.core.client.ui.screen.follower;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 
 import javax.annotation.Nullable;
 
@@ -11,6 +13,7 @@ import rotp.core.client.creature.ClientFollowerRoster;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.client.ui.utils.HoverTip;
+import rotp.core.client.ui.utils.ScrollGrip;
 import rotp.core.config.client.screen.PaperKit;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
@@ -28,6 +31,7 @@ import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipPositioner;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Inventory;
@@ -45,13 +49,14 @@ public class FollowerPanelScreen extends AbstractContainerScreen<FollowerMenu> {
 	/** The skill hotbar's slot, cut for paper. */
 	public static final ResourceLocation SLOT = JojoMod.resLoc("jojo_ripples/paper_style/slot");
 	private static final int SIDE = 156;
+	private static final int MIN_SIDE = 110;
 	private static final int PREVIEW = 56;
 	private static final int GAP = 4;
 	// the Stand row: its head (16) beside two lines, and the gap to the buttons
 	private static final int STAND_ROW = 22;
 	private static final int ASK_TICKS = 20;
 	private static final long NOTICE_MILLIS = 4000;
-	private final FollowerControls controls = new FollowerControls(this::rebuildWidgets);
+	private final FollowerControls controls = new FollowerControls(this::rebuildWidgets, this::ask);
 	private final HoverTip hoverTip = HoverTip.onPaper();
 	private final List<AbstractWidget> pageWidgets = new ArrayList<>();
 	@Nullable private FollowerRow row;
@@ -64,6 +69,11 @@ public class FollowerPanelScreen extends AbstractContainerScreen<FollowerMenu> {
 	private int rowTicks;
 	private boolean standRow;
 	private int sideHeight;
+	private boolean previewShown = true;
+	private int side = SIDE;
+	private final FollowerScrollArea sideArea = new FollowerScrollArea();
+	// the cancel buttons of orders with a time, by the order they cancel: their seconds count down in place
+	private final Map<AbstractWidget, ResourceLocation> timedCancels = new IdentityHashMap<>();
 
 	public FollowerPanelScreen(FollowerMenu menu, Inventory inventory, Component title) {
 		super(menu, inventory, title);
@@ -75,12 +85,16 @@ public class FollowerPanelScreen extends AbstractContainerScreen<FollowerMenu> {
 	@Override
 	protected void init() {
 		super.init();
-		int total = PREVIEW + GAP + imageWidth + GAP + SIDE;
-		leftPos = (width - total) / 2 + PREVIEW + GAP;
+		int[] across = across(width, imageWidth);
+		previewShown = across[0] == 1;
+		side = across[1];
+		int lead = previewShown ? PREVIEW + GAP : 0;
+		leftPos = Math.max(0, (width - lead - imageWidth - GAP - side) / 2) + lead;
 		if (seenVersion < 0) {
 			ClientFollowerRoster.clear();
 			seenVersion = ClientFollowerRoster.version();
 			seenNotice = ClientFollowerRoster.noticeVersion();
+			controls.open(minecraft.player);
 			ask();
 		}
 		buildPage();
@@ -92,48 +106,89 @@ public class FollowerPanelScreen extends AbstractContainerScreen<FollowerMenu> {
 	}
 
 	private void ask() {
-		PacketDistributor.sendToServer(ClFollowerPanelPacket.rows(List.of(menu.creatureUuid())));
+		PacketDistributor.sendToServer(controls.browse(false, List.of(menu.creatureUuid())));
 	}
 
 	private int sideX() {
 		return leftPos + imageWidth + GAP;
 	}
 
+	/**
+	 * The page across a screen this wide: {1 with the creature's preview / 0 without, the right page's width}. On a narrow
+	 * screen the preview goes first, then the right page narrows down to its least.
+	 */
+	static int[] across(int screenWidth, int imageWidth) {
+		int room = screenWidth - 8;
+		if (PREVIEW + GAP + imageWidth + GAP + SIDE <= room) {
+			return new int[] { 1, SIDE };
+		}
+		return new int[] { 0, Mth.clamp(room - imageWidth - GAP, MIN_SIDE, SIDE) };
+	}
+
+	/** How tall the right page may grow: to the screen's foot, never shorter than the container. */
+	static int sideRoom(int screenHeight, int topPos, int imageHeight) {
+		return Math.max(imageHeight, screenHeight - topPos - 4);
+	}
+
 	// the right-hand page: built again whenever what its buttons depend on changes
 	private void buildPage() {
 		pageWidgets.clear();
+		timedCancels.clear();
+		sideArea.clear();
 		sideHeight = imageHeight;
 		List<FollowerRow> rows = row != null && row.loaded() ? List.of(row) : List.of();
 		controlsKey = controls.key(rows);
 		standRow = hasStandRow();
 		if (rows.isEmpty()) {
+			sideArea.place(sideX(), topPos, sideX(), topPos, 0);
 			return;
 		}
 		int x = sideX() + 7;
-		int right = sideX() + SIDE - 7;
-		int y = topPos + 18;
-		if (standRow) {
-			y += STAND_ROW;
-		}
+		int right = sideX() + side - 7 - FollowerScrollArea.BAR_ROOM;
+		int top = topPos + 18 + (standRow ? STAND_ROW : 0);
+		int y = top;
 		y += place(controls.settings(font, rows), x, y, right);
 		List<AbstractWidget> cancels = new ArrayList<>();
 		for (OrderView order : row.orders()) {
-			Component text = Component.empty().append(FollowerControls.orderText(order, 0)).append(" ×");
-			cancels.add(FollowerControls.button(font, text,
-					() -> FollowerControls.send(ClFollowerPanelPacket.cancel(List.of(row.id()), order.id()))));
+			AbstractWidget cancel = FollowerControls.button(font, cancelText(order, 0),
+					() -> FollowerControls.send(ClFollowerPanelPacket.cancel(List.of(row.id()), order.id())));
+			if (!order.isUnlimited()) {
+				timedCancels.put(cancel, order.id());
+			}
+			cancels.add(cancel);
 		}
 		y += place(cancels, x, y, right);
 		y += place(controls.orders(font, minecraft, rows), x, y, right);
-		// room under the buttons for the answer
-		sideHeight = Math.max(imageHeight, y - topPos + 16);
+		// room under the buttons for the answer; past the screen's foot the buttons scroll
+		sideHeight = Mth.clamp(y - topPos + 16, imageHeight, sideRoom(height, topPos, imageHeight));
+		sideArea.place(x, top, right, topPos + sideHeight - 16, y - top);
+	}
+
+	private static Component cancelText(OrderView order, long elapsedTicks) {
+		return Component.empty().append(FollowerControls.orderText(order, elapsedTicks)).append(" ×");
 	}
 
 	private int place(List<AbstractWidget> widgets, int x, int y, int right) {
 		int height = FollowerControls.flow(widgets, x, y, right, true, widget -> {
 			addRenderableWidget(widget);
 			pageWidgets.add(widget);
+			sideArea.add(widget);
 		});
 		return height > 0 ? height + 5 : 0;
+	}
+
+	// the seconds of each timed order's cancel, from the row the server last sent
+	private void refreshTimedCancels() {
+		if (row == null || timedCancels.isEmpty()) {
+			return;
+		}
+		timedCancels.forEach((button, orderId) -> {
+			for (OrderView order : row.orders()) {
+				if (order.id().equals(orderId)) {
+					button.setMessage(cancelText(order, ticks - rowTicks));
+				}
+			}
+		});
 	}
 
 	@Override
@@ -156,6 +211,7 @@ public class FollowerPanelScreen extends AbstractContainerScreen<FollowerMenu> {
 			seenNotice = ClientFollowerRoster.noticeVersion();
 			noticeUntil = Util.getMillis() + NOTICE_MILLIS;
 		}
+		refreshTimedCancels();
 	}
 
 	private boolean hasStandRow() {
@@ -164,6 +220,7 @@ public class FollowerPanelScreen extends AbstractContainerScreen<FollowerMenu> {
 
 	@Override
 	public void removed() {
+		controls.close();
 		ClientFollowerRoster.clear();
 		super.removed();
 	}
@@ -171,6 +228,7 @@ public class FollowerPanelScreen extends AbstractContainerScreen<FollowerMenu> {
 	@Override
 	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
 		super.render(graphics, mouseX, mouseY, partialTick);
+		sideArea.render(graphics, mouseX, mouseY);
 		renderTooltip(graphics, mouseX, mouseY);
 		controls.offerHoverTips(hoverTip, children(), mouseX, mouseY);
 		hoverTip.render(graphics, font, mouseX, mouseY);
@@ -179,19 +237,30 @@ public class FollowerPanelScreen extends AbstractContainerScreen<FollowerMenu> {
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
 		hoverTip.cancel();
-		return super.mouseClicked(mouseX, mouseY, button);
+		return sideArea.mouseClicked(mouseX, mouseY, button) || super.mouseClicked(mouseX, mouseY, button);
 	}
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
 		hoverTip.cancel();
-		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+		return sideArea.mouseScrolled(mouseX, mouseY, scrollY) || super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
 	}
 
 	@Override
 	public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
 		hoverTip.cancel();
-		return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+		return sideArea.mouseDragged(mouseY, button) || super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+	}
+
+	@Override
+	public boolean mouseReleased(double mouseX, double mouseY, int button) {
+		boolean released = sideArea.mouseReleased(button);
+		return super.mouseReleased(mouseX, mouseY, button) || released;
+	}
+
+	@Override
+	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+		return ScrollGrip.keyPressed(keyCode, null, sideArea.grip()) || super.keyPressed(keyCode, scanCode, modifiers);
 	}
 
 	// the buttons' tooltips on paper, as on the overall panel (their words are in ink: FollowerControls#tip)
@@ -204,14 +273,16 @@ public class FollowerPanelScreen extends AbstractContainerScreen<FollowerMenu> {
 	@Override
 	protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
 		int previewX = leftPos - GAP - PREVIEW;
-		graphics.blitSprite(PaperKit.WINDOW, previewX, topPos, PREVIEW, imageHeight);
+		if (previewShown) {
+			graphics.blitSprite(PaperKit.WINDOW, previewX, topPos, PREVIEW, imageHeight);
+		}
 		graphics.blitSprite(PaperKit.WINDOW, leftPos, topPos, imageWidth, imageHeight);
-		graphics.blitSprite(PaperKit.WINDOW, sideX(), topPos, SIDE, sideHeight);
+		graphics.blitSprite(PaperKit.WINDOW, sideX(), topPos, side, sideHeight);
 		RenderSystem.enableBlend();
 		for (Slot slot : menu.slots) {
 			graphics.blitSprite(SLOT, leftPos + slot.x - 1, topPos + slot.y - 1, 18, 18);
 		}
-		if (creature() instanceof LivingEntity living) {
+		if (previewShown && creature() instanceof LivingEntity living) {
 			int scale = (int) Math.max(8, Math.min(30, 36 / Math.max(0.5F, Math.max(living.getBbWidth(), living.getBbHeight()))));
 			InventoryScreen.renderEntityInInventoryFollowsMouse(graphics, previewX + 4, topPos + 8, previewX + PREVIEW - 4,
 					topPos + 8 + PREVIEW + 24, scale, 0.0625F, mouseX, mouseY, living);
@@ -241,7 +312,7 @@ public class FollowerPanelScreen extends AbstractContainerScreen<FollowerMenu> {
 		}
 		Component notice = ClientFollowerRoster.notice();
 		if (notice != null && Util.getMillis() < noticeUntil) {
-			String shown = PaperKit.oneLine(font, notice.getString(), SIDE - 14);
+			String shown = PaperKit.oneLine(font, notice.getString(), side - 14);
 			PaperKit.text(graphics, font, Component.literal(shown), sideX, sideHeight - 14,
 					ClientFollowerRoster.noticeRefused() ? PaperKit.ERROR : PaperKit.ON);
 		}
@@ -260,7 +331,7 @@ public class FollowerPanelScreen extends AbstractContainerScreen<FollowerMenu> {
 		}
 		StandType type = JojoRegistries.DEFAULT_STANDS_REG.get(stand.standId());
 		String name = type != null ? type.name.get().getString() : stand.standId().toString();
-		int width = SIDE - 14 - 20;
+		int width = side - 14 - 20;
 		PaperKit.text(graphics, font, Component.literal(PaperKit.oneLine(font, name, width)), x + 20, y, PaperKit.INK);
 		PaperKit.text(graphics, font, Component.literal(PaperKit.oneLine(font, stand.detail().getString(), width)), x + 20,
 				y + 9, PaperKit.INK_SOFT);

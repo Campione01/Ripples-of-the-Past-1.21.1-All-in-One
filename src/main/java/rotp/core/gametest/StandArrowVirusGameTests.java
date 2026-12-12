@@ -6,6 +6,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 import rotp.core.JojoModConfig;
+import rotp.core.api.stand.StandVirusMobGiver;
+import rotp.core.api.stand.StandVirusMobGiverContext;
+import rotp.core.api.stand.StandVirusMobGivers;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModEntityTypes;
@@ -26,10 +29,12 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -51,6 +56,40 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 public final class StandArrowVirusGameTests {
 	private static final float EPS = 1.0E-3F;
 	private static final int TURTLES = 24;
+	private static final String BOSS_GIVER_TAG = "rotp_boss_arrow_virus_gametest";
+	private static final String ROLL_COUNT = "BossArrowVirusGameTestRolls";
+	private static final ResourceLocation BOSS_GIVER_OWNER = JojoMod.resLoc("boss_arrow_virus_gametest");
+
+	static {
+		StandVirusMobGivers.register(BOSS_GIVER_OWNER, new StandVirusMobGiver() {
+			@Override
+			public boolean matches(LivingEntity target) {
+				return target.getTags().contains(BOSS_GIVER_TAG);
+			}
+
+			@Override
+			public float survivalChance(StandVirusMobGiverContext context) {
+				var data = context.target().getPersistentData();
+				data.putInt(ROLL_COUNT, data.getInt(ROLL_COUNT) + 1);
+				return 0.0F;
+			}
+
+			@Override
+			public boolean giveStand(StandVirusMobGiverContext context) {
+				return false;
+			}
+
+			@Override
+			public float stopHealth(StandVirusMobGiverContext context) {
+				return 2.5F;
+			}
+
+			@Override
+			public float extraDamage(StandVirusMobGiverContext context) {
+				return 10.0F;
+			}
+		});
+	}
 
 	private StandArrowVirusGameTests() {}
 
@@ -82,6 +121,76 @@ public final class StandArrowVirusGameTests {
 		}
 		finally {
 			player.discard();
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void bossArrowVirusBaseDamageStopsAtOneHealth(GameTestHelper helper) {
+		LivingEntity boss = createGiverMob(helper, EntityType.WARDEN, 8.0F);
+		LivingEntity cow = createGiverMob(helper, EntityType.COW, 3.0F);
+		try {
+			pierceGiverMob(helper, cow);
+			tick(cow, 10);
+			helper.assertTrue(cow.isDeadOrDying(), "A failed Arrow virus roll still kills an ordinary mob");
+			assertFailedGiverResolution(helper, cow);
+
+			pierceGiverMob(helper, boss);
+			tick(boss, 20);
+			helper.assertTrue(Math.abs(boss.getHealth() - 1.0F) < EPS,
+					"Base Arrow virus damage and failed resolution must leave the boss at 1 HP, got " + boss.getHealth());
+			assertFailedGiverResolution(helper, boss);
+		}
+		finally {
+			boss.discard();
+			cow.discard();
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void bossArrowVirusExtraDamageStopsAtOneHealth(GameTestHelper helper) {
+		LivingEntity boss = createGiverMob(helper, EntityType.WARDEN, 12.0F);
+		try {
+			pierceGiverMob(helper, boss);
+			tick(boss, 10);
+			helper.assertTrue(Math.abs(boss.getHealth() - 1.0F) < EPS,
+					"Extra Arrow virus damage must leave the boss at 1 HP, got " + boss.getHealth());
+			helper.assertTrue(boss.hasEffect(ModStatusEffects.STAND_VIRUS) && boss.getPersistentData().getInt(ROLL_COUNT) == 0,
+					"The extra damage must reach the threshold before the next scheduled virus check resolves it");
+
+			tick(boss, 20);
+			helper.assertTrue(Math.abs(boss.getHealth() - 1.0F) < EPS, "The failed roll hurt the boss again");
+			assertFailedGiverResolution(helper, boss);
+		}
+		finally {
+			boss.discard();
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void bossArrowVirusExpiryResolvesWithoutLethalDamage(GameTestHelper helper) {
+		LivingEntity boss = createGiverMob(helper, EntityType.WARDEN, 4.0F);
+		try {
+			pierceGiverMob(helper, boss);
+			MobEffectInstance virus = boss.getEffect(ModStatusEffects.STAND_VIRUS);
+			int duration = virus.getDuration();
+			for (int elapsed = 0; elapsed < duration; elapsed++) {
+				if (!virus.tick(boss, () -> {})) {
+					boss.removeEffect(ModStatusEffects.STAND_VIRUS);
+					break;
+				}
+			}
+			helper.assertTrue(!boss.hasEffect(ModStatusEffects.STAND_VIRUS), "The visible Arrow virus must expire");
+
+			tick(boss, 20);
+			helper.assertTrue(Math.abs(boss.getHealth() - 4.0F) < EPS,
+					"A failed Arrow virus roll at expiry must not damage the boss, got " + boss.getHealth());
+			assertFailedGiverResolution(helper, boss);
+		}
+		finally {
+			boss.discard();
 		}
 		helper.succeed();
 	}
@@ -199,6 +308,27 @@ public final class StandArrowVirusGameTests {
 		for (int i = 0; i < ticks; i++) {
 			entity.getData(ModDataAttachmentTypes.DATA_EVENT_HELPER.get()).onTick();
 		}
+	}
+
+	private static LivingEntity createGiverMob(GameTestHelper helper, EntityType<? extends LivingEntity> type, float health) {
+		LivingEntity mob = type.create(helper.getLevel());
+		helper.assertTrue(mob != null, "Could not create " + type);
+		mob.moveTo(helper.absoluteVec(new Vec3(1.5, 2.0, 1.5)));
+		mob.addTag(BOSS_GIVER_TAG);
+		mob.setHealth(health);
+		return mob;
+	}
+
+	private static void pierceGiverMob(GameTestHelper helper, LivingEntity target) {
+		helper.assertTrue(StandArrowItem.onPiercedByArrow(target, new ItemStack(ModItems.STAND_ARROW.get()),
+				helper.getLevel(), Optional.empty()), "The Arrow did not infect " + target.getType());
+	}
+
+	private static void assertFailedGiverResolution(GameTestHelper helper, LivingEntity target) {
+		helper.assertTrue(target.getPersistentData().getInt(ROLL_COUNT) == 1, "The Arrow virus must roll exactly once");
+		helper.assertTrue(!target.hasEffect(ModStatusEffects.STAND_VIRUS), "The resolved virus effect did not end");
+		StandPower power = StandPower.get(target);
+		helper.assertTrue(power == null || !power.hasPower(), "A failed Arrow virus roll granted a Stand");
 	}
 
 	private static ModConfigSpec.ConfigValue<List<? extends String>> bannedStandsConfig() {

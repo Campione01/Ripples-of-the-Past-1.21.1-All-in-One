@@ -79,8 +79,8 @@ public final class PlayerActionVanillaClickSmokeTest {
 				"the player action click listener must feed the click key's last press and the local player's player"
 						+ " action to the cancel rule");
 
-		String schemeLookup = "ClientControlScheme controlScheme = getActiveControlSchemeForInput(key, keyModifier);\n\t\t\t\t";
-		String abilityLookup = "CurInput input = getInputAbilitiesOnClick(controlScheme, key, keyModifier);\n\t\t\t\t";
+		String schemeLookup = "ClientControlScheme controlScheme = getActiveControlSchemeForInput(key, heldModifiers);\n\t\t\t\t";
+		String abilityLookup = "CurInput input = getInputAbilitiesOnClick(controlScheme, key, heldModifiers);\n\t\t\t\t";
 		int input = inputHandler.indexOf("public boolean input(ClientKey key, int inputType, int modifiers)");
 		int scheme = inputHandler.indexOf(schemeLookup, input);
 		int noScheme = inputHandler.indexOf("if (controlScheme == null) {\n\t\t\t\t\tkeysPressedWithAbility.remove(key);\n"

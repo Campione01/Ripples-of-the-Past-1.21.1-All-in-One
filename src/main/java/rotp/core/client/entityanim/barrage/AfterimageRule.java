@@ -23,6 +23,10 @@ public final class AfterimageRule {
 
 	private AfterimageRule() {}
 
+	public static int visualSwingsPerSecond(int hitsPerSecond) {
+		return Math.min(hitsPerSecond, 120);
+	}
+
 	/** A clip that says "barrage = null" for a section means it; one that never says keeps the barrage's afterimages. */
 	@Nullable
 	public static String swingName(@Nullable String clipValue, boolean clipHasSwingKey, boolean meleeBarrage) {

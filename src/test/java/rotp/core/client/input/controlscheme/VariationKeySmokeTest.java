@@ -427,8 +427,10 @@ public final class VariationKeySmokeTest {
 				"a rebound item swap must not ask for Ctrl");
 
 		String input = squash(read(root.resolve(java + "client/input/InputHandler.java")));
-		check(input.contains(squash("private List<Key> modifiersQueue")) && input.contains(squash("VariationKey.heldAs(modifiersQueue.get(i))")),
-				"the current modifier is read through the setting at every look");
+		check(input.contains(squash("private List<Key> modifiersQueue"))
+						&& input.contains(squash("if (!variationHeld && VariationKey.matches(key))"))
+						&& input.contains(squash("physical = KeyModifier.getKeyModifier(key);")),
+				"the live held state reads the current Variation setting and the physical modifier independently");
 		check(input.contains(squash("!vanillaKeybinds.disableHUDControls.getKey().equals(vanillaKeybinds.variationKey.getKey())")),
 				"a variation key on Alt must not turn off the controls it is held for");
 		String syncCall = squash("syncVariationKey(false);");
@@ -445,10 +447,17 @@ public final class VariationKeySmokeTest {
 				"every scheme must follow a changed key");
 
 		String hud = squash(read(root.resolve(java + "client/ui/hud_power/PowerHudControlsElement.java")));
-		check(hud.contains(squash("standHotbar && modifier != VariationKey.modifier() ? KeyModifier.NONE : modifier")),
-				"the HUD shows the variation under the key that is set");
-		check(hud.contains(squash("modifier == KeyModifier.ALT && VariationKey.modifier() != KeyModifier.ALT")),
-				"the HUD must not drop a variation key on Alt");
+		if (hud.contains("getHeldModifiers()")) {
+			check(hud.contains("InputModifier.VARIATION") && hud.contains("VariationKey.displayName()")
+							&& !hud.contains(squash("modifier == KeyModifier.ALT && VariationKey.modifier() != KeyModifier.ALT")),
+					"the HUD names the configured Variation route and retains physical Alt");
+		}
+		else {
+			check(hud.contains(squash("standHotbar && modifier != VariationKey.modifier() ? KeyModifier.NONE : modifier")),
+					"the HUD shows the variation under the key that is set");
+			check(hud.contains(squash("modifier == KeyModifier.ALT && VariationKey.modifier() != KeyModifier.ALT")),
+					"the HUD must not drop a variation key on Alt");
+		}
 
 		String text = squash(read(root.resolve(java + "client/ui/text/StandSkillText.java")));
 		check(text.contains(squash("\".controls\", VariationKeyName.get()")) && text.contains(squash("\".desc\", VariationKeyName.get()")),

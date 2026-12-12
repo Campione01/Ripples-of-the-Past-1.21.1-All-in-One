@@ -3,14 +3,18 @@ package rotp.core.mechanics.jojopose.client;
 import java.util.ArrayList;
 import java.util.List;
 
+import rotp.core.client.ui.utils.CjkText;
 import rotp.core.client.ui.utils.ScrollGrip;
+import rotp.core.config.client.screen.PaperKit;
 import rotp.core.core.JojoMod;
 import rotp.core.mechanics.jojopose.JojoPoseSets.PoseRef;
 
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 
 /**
@@ -27,6 +31,7 @@ public class JojoPoseScreen extends Screen {
 	private static final ResourceLocation SCROLLER = ResourceLocation.withDefaultNamespace("widget/scroller");
 	private static final ResourceLocation SCROLLER_BACKGROUND = ResourceLocation.withDefaultNamespace("widget/scroller_background");
 	private static final int BAR_WIDTH = 6;
+	private static final int EMPTY_CARD_WIDTH = 200;
 	private int barX;
 	private final ScrollGrip grip = new ScrollGrip(new ScrollGrip.Target() {
 		@Override
@@ -127,7 +132,16 @@ public class JojoPoseScreen extends Screen {
 
 	@Override
 	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+		if (isPoseKey(JojoPoseKey.KEY, keyCode, scanCode)) {
+			onClose();
+			return true;
+		}
 		return grip.pageKey(keyCode, true) || super.keyPressed(keyCode, scanCode, modifiers);
+	}
+
+	/** The key that opened the screen closes it; its in-game conflict context is not active while a screen is open. */
+	static boolean isPoseKey(KeyMapping key, int keyCode, int scanCode) {
+		return !key.isUnbound() && key.matches(keyCode, scanCode);
 	}
 
 	@Override
@@ -139,8 +153,22 @@ public class JojoPoseScreen extends Screen {
 			guiGraphics.blitSprite(SCROLLER, barX, grip.thumbY(), BAR_WIDTH, grip.thumb());
 		}
 		if (widgets.isEmpty()) {
-			guiGraphics.drawCenteredString(font, Component.translatable(JojoMod.MOD_ID + ".screen.jojo_poses.none"),
-					width / 2, height / 2, 0xA0A0A0);
+			renderEmptyCard(guiGraphics);
+		}
+	}
+
+	private void renderEmptyCard(GuiGraphics guiGraphics) {
+		int cardWidth = Math.min(EMPTY_CARD_WIDTH, width - 16);
+		List<FormattedCharSequence> lines = CjkText.split(font,
+				Component.translatable(JojoMod.MOD_ID + ".screen.jojo_poses.none"), cardWidth - 20);
+		int cardHeight = 20 + lines.size() * 10 - 2;
+		int cardX = (width - cardWidth) / 2;
+		int cardY = (height - cardHeight) / 2;
+		guiGraphics.blitSprite(PaperKit.WINDOW, cardX, cardY, cardWidth, cardHeight);
+		int y = cardY + 10;
+		for (FormattedCharSequence line : lines) {
+			PaperKit.text(guiGraphics, font, line, cardX + (cardWidth - font.width(line)) / 2, y, PaperKit.INK);
+			y += 10;
 		}
 	}
 

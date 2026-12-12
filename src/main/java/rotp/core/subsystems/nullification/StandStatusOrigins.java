@@ -13,8 +13,10 @@ import javax.annotation.Nullable;
 
 import com.google.common.collect.MapMaker;
 
+import rotp.core.api.stand.StandEffectResistanceEvent;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.mixin.statuseffect.LivingEntityMobEffectStuffAccessor;
+import rotp.core.powersystem.standpower.StandDamageContext;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 import net.minecraft.core.Holder;
@@ -22,7 +24,9 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectCategory;
 import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 
 /** Separates overlapping Stand grants from other applications of the same effect. */
@@ -198,6 +202,34 @@ public final class StandStatusOrigins {
 	private static Origin originOf(LivingEntity target, MobEffectInstance effect) {
 		Pending pending = PENDING.get();
 		return pending != null && pending.target() == target && pending.effect() == effect ? pending.origin() : UNTRACKED;
+	}
+
+	/** Scales only the incoming application, leaving existing layers and mirrored grants intact. */
+	public static MobEffectInstance resistApplication(LivingEntity target, MobEffectInstance effect,
+			@Nullable Entity source) {
+		if (target.level().isClientSide() || effect.getDuration() <= 0
+				|| effect.getEffect().value().getCategory() != MobEffectCategory.HARMFUL) {
+			return effect;
+		}
+		Origin origin = originOf(target, effect);
+		if (origin.mirroredUser() != null
+				|| !origin.isTracked() && !StandDamageContext.attributesEffectToStand(source)) {
+			return effect;
+		}
+		double multiplier = StandEffectResistanceEvent.multiplier(target);
+		if (multiplier == 1.0D) {
+			return effect;
+		}
+		MobEffectInstance resisted = Layers.copyChain(effect);
+		for (MobEffectInstance layer = resisted; layer != null; layer = layer.hiddenEffect) {
+			if (layer.duration > 0) {
+				layer.duration = Math.max(1, (int) Math.ceil(layer.duration * multiplier));
+			}
+		}
+		if (origin.isTracked()) {
+			PENDING.set(new Pending(target, resisted, origin));
+		}
+		return resisted;
 	}
 
 	/** Called after applicability and Added listeners, immediately before vanilla installs or merges the application. */

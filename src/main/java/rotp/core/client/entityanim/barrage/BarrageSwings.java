@@ -64,7 +64,7 @@ public class BarrageSwings {
 		this.lastTicks = ticks;
 		
 		if (entity instanceof StandEntity stand) {
-			barrageSwingsPerSecond = StandStatFormulas.getBarrageHitsPerSecond(stand.getAttackSpeed());
+			barrageSwingsPerSecond = AfterimageRule.visualSwingsPerSecond(StandStatFormulas.getBarrageHitsPerSecond(stand.getAttackSpeed()));
 			barragePrecision = (float) stand.getPrecision();
 		}
 		frameUpdateSwings(mc);

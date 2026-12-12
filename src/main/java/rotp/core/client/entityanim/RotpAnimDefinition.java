@@ -13,6 +13,7 @@ import javax.annotation.Nullable;
 import org.joml.Vector3f;
 
 import rotp.core.client.entityanim.PreFrameEntityAnimCalc.LivingAnimState;
+import rotp.core.client.entityanim.action.ActionAnimationTiming;
 import rotp.core.client.entityanim.action.AnimActionPhase;
 import rotp.core.client.entityanim.action.AnimInstructionTimelines;
 import rotp.core.client.entityanim.action.AnimObjTimeline;
@@ -222,6 +223,7 @@ public class RotpAnimDefinition {
 	 */
 	public float getAnimTime(LivingAnimState entityAction) {
 		float animSeconds = 0;
+		entityAction.recoveryIdleBlend = 0;
 
 		boolean appliedPhaseAnim = false;
 		boolean usePhaseTime = entityAction.actionPhase != null && this.instructionTimelines.phases != null;
@@ -255,7 +257,12 @@ public class RotpAnimDefinition {
 					float nextPhaseTime = nextPhase != null ? nextPhase.getFloatKey() : this.lengthInSeconds;
 					switch (curPhase.getValue().timeAnimMode) {
 						case FIT_PHASE_LENGTH -> {
-							animSeconds = Mth.lerp(entityAction.phaseCompletion, curPhaseTime, nextPhaseTime);
+							animSeconds = ActionAnimationTiming.fitPhase(entityAction.actionPhase, curPhaseTime, nextPhaseTime,
+									entityAction.phaseLength, entityAction.phaseCompletion);
+							if (entityAction.actionPhase == ActionPhase.RECOVERY) {
+								entityAction.recoveryIdleBlend = ActionAnimationTiming.recoveryIdleBlend(nextPhaseTime - curPhaseTime,
+										entityAction.phaseLength, entityAction.phaseCompletion);
+							}
 							appliedPhaseAnim = true;
 						}
 						case CONSTANT_LENGTH -> {
@@ -267,17 +274,11 @@ public class RotpAnimDefinition {
 							appliedPhaseAnim = true;
 						}
 						case LOOP_BACK -> {
-							float loopLen = nextPhaseTime - curPhase.getValue().loopBackTo;
-							float phaseSecs = clock.elapsed(entityAction.phaseTime);
-							if (curPhase.getValue().loopBackTo <= curPhaseTime) {
-								animSeconds = curPhaseTime + phaseSecs % loopLen;
-							}
-							else if (phaseSecs < nextPhaseTime - curPhaseTime) {
-								animSeconds = curPhaseTime + phaseSecs;
-							}
-							else {
-								animSeconds = curPhase.getValue().loopBackTo + (phaseSecs - (curPhase.getValue().loopBackTo - curPhaseTime)) % loopLen;
-							}
+							// A clip may play its windup at the start of the real PERFORM phase. Afterimages sample the loop directly.
+							boolean visualWindup = taskPhase == ActionPhase.PERFORM && entityAction.phaseLength > 0
+									&& instructionTimelines.getNumericTimelineVal("visual_windup", 0) > 0;
+							animSeconds = ActionAnimationTiming.loopPhase(entityAction.phaseTime, clock.speed, curPhaseTime,
+									nextPhaseTime, curPhase.getValue().loopBackTo, visualWindup);
 							appliedPhaseAnim = true;
 						}
 					}

@@ -187,7 +187,15 @@ public final class HotbarSelectionRulesSmokeTest {
 		check(shown.contains("slot.showAbility() != null"), "the wheel must give a sector only to a slot that draws something");
 		check(wheel.contains("int n = sectors.size();") && !wheel.contains("int n = abilities.slots.size();"),
 				"the wheel must divide itself among those slots");
-		check(squash(wheel).contains(squash("abilities.slots.get(clickedIndex).selectableAbility() != null")),
+		// the click goes through the wheel's own target rule with the bar's selectable slots, which refuses a locked sector
+		String pick = squash(between(wheel, "protected boolean pickAbilityAt(int mouseX, int mouseY)", "public void commitHoveredSelection()"));
+		check(pick.contains(squash("WheelPlacementRules.Target target = WheelPlacementRules.resolveTarget("))
+						&& pick.contains(squash("abilities.selectableSlots(),"))
+						&& pick.contains(squash("if (target.slotIndex() >= 0) { abilities.pickSlot(target.slotIndex());")),
+				"a click on the wheel must pick through its target rule");
+		boolean[] firstLocked = { false, true, true };
+		check(WheelPlacementRules.resolveTarget(false, 1, firstLocked, 0, false, -1, -1, 0).slotIndex() == -1
+						&& WheelPlacementRules.resolveTarget(false, 1, firstLocked, 0, false, -1, -1, 2).slotIndex() == 2,
 				"a click on a locked sector must not select it");
 
 		verifyTenthKeyWiring(root, hud, input, squash(wheel));
@@ -198,7 +206,7 @@ public final class HotbarSelectionRulesSmokeTest {
 		check(keybinds.contains(squash("JojoMod.MOD_ID + \".key.hotbar_slot_10\", WHILE_SELECTING_A_HOTBAR, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_0, MAIN_CATEGORY)")),
 				"the tenth key must be a key mapping of the core's category, 0 by default, active only while a bar is selecting");
 		check(input.contains(squash("HotbarSelectionRules.numberKeyOfInput(vanillaSlot, tenthKey)"))
-						&& input.contains(squash("new ClientInputBind(vanillaKeybinds.hotbarSlot10).keyMatches(key, getCurModifier())")),
+						&& input.contains(squash("new ClientInputBind(vanillaKeybinds.hotbarSlot10).keyMatches(key, getHeldModifiers())")),
 				"a press of the tenth key must count as the tenth number key");
 		check(input.contains(squash("int numberKey = hotbarNumberKey(digitKey);"))
 						&& input.contains(squash("!hotbarsSelection.isEmpty() && hotbarNumberKey(key) >= 0")),

@@ -10,6 +10,7 @@ import rotp.core.client.resources.ModSplashes;
 import rotp.core.client.shader.ModShaders;
 import rotp.core.client.sound.ClientVoiceLinePacksLoader; // OFFVOICE
 import rotp.core.client.standskin.StandSkinsLoader;
+import rotp.core.client.ui.hud_misc.StandOxygenTankHud;
 import rotp.core.core.JojoMod;
 import rotp.core.mechanics.clothes.client.layer.ClothesModelLoader;
 
@@ -32,6 +33,7 @@ public class ModClientResources {
 	public static void registerResourceLoaders(/*AddClientReloadListenersEvent*/RegisterClientReloadListenersEvent event) {
 //		event.addListener(JojoMod.resLoc("resource_check"), new ResourcePathChecker.ResourceReloadNotifier());
 		event.registerReloadListener(new ResourcePathChecker.ResourceReloadNotifier());
+		event.registerReloadListener(new StandOxygenTankHud.ReloadListener());
 		RotpGeckoModelLoader.init(event);
 		StandSkinsLoader.init(event);
 		AnimationLoader.init(event);

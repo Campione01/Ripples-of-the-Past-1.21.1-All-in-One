@@ -31,6 +31,8 @@ import rotp.core.client.input.controlscheme.ClientControlScheme.AbilityControlsE
 import rotp.core.client.input.controlscheme.ClientControlScheme.Hotbar;
 import rotp.core.client.input.controlscheme.ClientControlScheme.HotbarSlot;
 import rotp.core.client.input.controlscheme.ClientControlScheme.InputsByKeyModifier;
+import rotp.core.client.input.controlscheme.VariationKey.HeldModifiers;
+import rotp.core.client.input.controlscheme.VariationKey.InputModifier;
 import rotp.core.client.input.controlscheme.ClientInputBind;
 import rotp.core.client.input.controlscheme.ClientKey;
 import rotp.core.client.input.controlscheme.ExtraRowRules;
@@ -285,8 +287,26 @@ public class PowerHudControlsElement extends HudElement {
 		}
 		ExtraRowUI row = this.extraRow;
 		if (row != null) {
-			bounds.add(new ScreenRectangle(getX(), getY() + row.y,
-					row.keybindWidth + row.active.row().slots().size() * SLOT_WIDTH + 4, SLOT_HEIGHT + 2 + lineHeight + 2));
+			int rowWidth = row.keybindWidth + row.active.row().slots().size() * SLOT_WIDTH + 4;
+			Minecraft mc = Minecraft.getInstance();
+			Font font = mc != null ? mc.font : null;
+			if (row.selecting) {
+				InputHandler input = InputHandler.getInstance();
+				if (font != null && input != null) {
+					int labelX = 18;
+					for (int numberKey : row.numberKeys) {
+						String label = input.hotbarNumberKeyLabel(numberKey);
+						if (label != null) {
+							rowWidth = Math.max(rowWidth, labelX + font.width(label));
+						}
+						labelX += SLOT_WIDTH;
+					}
+				}
+			}
+			else if (font != null) {
+				rowWidth = Math.max(rowWidth, font.width(fitted(font, row.active.row().title(), EXTRA_ROW_TITLE_WIDTH)));
+			}
+			bounds.add(new ScreenRectangle(getX(), getY() + row.y, rowWidth, SLOT_HEIGHT + 2 + lineHeight + 2));
 		}
 		return bounds;
 	}
@@ -365,6 +385,14 @@ public class PowerHudControlsElement extends HudElement {
 		@Nullable public Hotbar source;
 		/** The use key acts on an add-on's row picked after this one: no key beside it, its selection dimmed. */
 		public boolean yieldsUseKey;
+		/** The compact bar hides slots on this side, marked by an arrow beside it (CompactStandHotbarWindow). */
+		public boolean hiddenBefore;
+		public boolean hiddenAfter;
+
+		/** Where the first slot starts, after the key and the arrow for slots hidden before it. */
+		public int slotsX() {
+			return keybindWidth + (hiddenBefore ? CompactStandHotbarWindow.MARKER_WIDTH : 0);
+		}
 	}
 
 	/** An add-on's row of the bar (SkillBarExtraRows), laid out as a hotbar line under the HUD's own. */
@@ -418,10 +446,11 @@ public class PowerHudControlsElement extends HudElement {
 			@Nonnull KeyModifier modifier, @Nullable StandSkin standSkin) {
 		if (controlScheme == null) return;
 		ClientControlScheme.MoveGroup curGroup = controlScheme.getCurGroup();
-		if (modifier == KeyModifier.ALT && VariationKey.modifier() != KeyModifier.ALT) modifier = KeyModifier.NONE;
 		AbilityIconSprites abilityIconSprites = StandSkinsLoader.getInstance().abilityIcons;
 		
 		InputHandler modInput = InputHandler.getInstance();
+		// each key and slot shows the route its press takes (InputsByKeyModifier#resolveModifier): Variation or a chord
+		HeldModifiers held = modInput.getHeldModifiers();
 
 		// separate keybinds
 		Map<ClientKey, InputsByKeyModifier> binds = curGroup.getBinds();
@@ -434,10 +463,11 @@ public class PowerHudControlsElement extends HudElement {
 			}
 			BindUI bindUI = new BindUI();
 			InputsByKeyModifier bindsForInputMethod = bindEntry.getValue();
+			InputModifier route = bindsForInputMethod.resolveModifier(held);
 			
 			for (InputMethod inputMethod : InputMethod.values()) {
 				AbilityBindUI abilityBindUI = makeBindUI(inputMethod, bindsForInputMethod, 
-						modifier, key, false, 
+						route, key, 
 						abilityIconSprites, standSkin, 
 						font, hud.forContainerMenu);
 				if (abilityBindUI != null) {
@@ -446,7 +476,7 @@ public class PowerHudControlsElement extends HudElement {
 				}
 			}
 			
-			applyTemporal(bindsForInputMethod, modifier, key, bindUI.abilities, abilityIconSprites, standSkin, font,
+			applyTemporal(bindsForInputMethod, route, key, bindUI.abilities, abilityIconSprites, standSkin, font,
 					hud.forContainerMenu);
 			// G6-D4: with a tagged item in the hand vanilla tries first, the bare press of the use key is the item's
 			if (modInput.standOutItemTakesPress(controlScheme, modInput.isVanillaUseKey(key), modifier, modInput.isVariationKeyHeld())) {
@@ -479,7 +509,6 @@ public class PowerHudControlsElement extends HudElement {
 				&& hud.forContainerMenu == TriState.DEFAULT
 				&& (Minecraft.getInstance().screen == null
 						|| Minecraft.getInstance().screen instanceof AbilitySelectionWheel);
-		KeyModifier hotbarDisplayModifier = hotbarDisplayModifier(standHotbarDisplay, modifier);
 		for (Hotbar hotbar : curGroup.hotbars) {
 			if (!hotbar.slots.isEmpty()) {
 				HotbarUILine hotbarUI = new HotbarUILine();
@@ -498,13 +527,14 @@ public class PowerHudControlsElement extends HudElement {
 					ClientKey key = input.getKey();
 					slotUI.bind = new BindUI();
 					slotUI.bind.mainKey = getKeyName(key);
-					KeyModifier slotModifier = hotbarDisplayModifier != KeyModifier.NONE ? hotbarDisplayModifier : input.getKeyModifier();
+					InputModifier slotRoute = hotbarDisplayModifier(standHotbarDisplay, slot.getBinds().resolveModifier(held));
+					InputModifier slotModifier = slotRoute != InputModifier.NONE ? slotRoute : input.getInputModifier();
 					slotUI.bind.modifierKey = getModifierName(slotModifier);
 					slotUI.bind.fullKeybind = getKeyName(key, slotUI.bind.mainKey, slotModifier, true);
 					slotUI.numberKey = HotbarSelectionRules.numberKeyOfSlot(slot.index, selectable);
 
 					for (InputMethod inputMethod : InputMethod.values()) {
-						AbilityControlsEntry abilityEntry = slot.getBinds().getFirst(hotbarDisplayModifier, inputMethod);
+						AbilityControlsEntry abilityEntry = slot.getBinds().getFirst(slotRoute, inputMethod);
 						if (abilityEntry != null) {
 							AbilityConditionCheck ability = abilityEntry.getAbility();
 							AbilityBindUI bind = makeAbilityBindUI(key, null, 
@@ -513,7 +543,7 @@ public class PowerHudControlsElement extends HudElement {
 									font, hud.forContainerMenu);
 							if (bind != null) {
 								if (slotUI.sprite == null || inputMethod == InputMethod.HOLD 
-										&& InputHandler.getInstance().isHeld(key, standHotbarDisplay ? null : hotbarDisplayModifier)) {
+										&& InputHandler.getInstance().isHeld(key, standHotbarDisplay ? null : modifier)) {
 									slotUI.sprite = bind;
 								}
 								slotUI.abilities.put(inputMethod, bind);
@@ -521,7 +551,7 @@ public class PowerHudControlsElement extends HudElement {
 							}
 						}
 					}
-					AbilityBindUI temporalBind = applyTemporal(slot.getBinds(), hotbarDisplayModifier, key, slotUI.abilities,
+					AbilityBindUI temporalBind = applyTemporal(slot.getBinds(), slotRoute, key, slotUI.abilities,
 							abilityIconSprites, standSkin, font, hud.forContainerMenu);
 					if (temporalBind != null) {
 						slotUI.sprite = temporalBind;
@@ -542,6 +572,8 @@ public class PowerHudControlsElement extends HudElement {
 				CompactStandHotbarWindow.Range visibleRange = CompactStandHotbarWindow.visibleRange(
 						hotbarUI.slots.size(), hotbarUI.slots.indexOf(hotbarUI.selected), compactHotbarDisplay);
 				hotbarUI.slots = new ArrayList<>(hotbarUI.slots.subList(visibleRange.startInclusive(), visibleRange.endExclusive()));
+				hotbarUI.hiddenBefore = visibleRange.hiddenBefore();
+				hotbarUI.hiddenAfter = visibleRange.hiddenAfter();
 				// nothing unlocked yet: no key, no hint and no room for them
 				if (hotbarUI.slots.isEmpty()) {
 					continue;
@@ -556,7 +588,7 @@ public class PowerHudControlsElement extends HudElement {
 						ClientModSettings.Settings settings = ClientModSettings.getSettingsReadOnly();
 						hotbarUI.switchHint = Component.translatable(HotbarSelectionRules.switchHintKey(
 								settings.abilitySelectionWheel, settings.abilitySelectionScroll),
-								getKeyName(boundKey, hotbar.switchAbilityKey.getKeyModifier()));
+								getKeyName(boundKey, hotbar.switchAbilityKey.getInputModifier()));
 					}
 				}
 				applyTemporalHint(hotbarUI, rowTemporal, hotbarKey);
@@ -577,8 +609,19 @@ public class PowerHudControlsElement extends HudElement {
 		int maxHotbarKeybindWidth = this.hotbars.stream().mapToInt(hotbar -> hotbar.keybindWidth).max().orElse(0);
 		for (var hotbarUI : this.hotbars) {
 			hotbarUI.keybindWidth = maxHotbarKeybindWidth;
-			hotbarUI.width = hotbarUI.keybindWidth + hotbarUI.slots.size() * SLOT_WIDTH + 4;
-			if (hotbarUI.switchHint != null) {
+			hotbarUI.width = hotbarUI.slotsX() + hotbarUI.slots.size() * SLOT_WIDTH
+					+ (hotbarUI.hiddenAfter ? CompactStandHotbarWindow.MARKER_WIDTH : 4);
+			if (hotbarUI.isSelectingAbility) {
+				int labelX = 18 + hotbarUI.slotsX() - hotbarUI.keybindWidth;
+				for (HotbarSlotUI slot : hotbarUI.slots) {
+					String numberKeyLabel = modInput.hotbarNumberKeyLabel(slot.numberKey);
+					if (numberKeyLabel != null) {
+						hotbarUI.width = Math.max(hotbarUI.width, labelX + font.width(numberKeyLabel));
+					}
+					labelX += SLOT_WIDTH;
+				}
+			}
+			else if (hotbarUI.switchHint != null) {
 				hotbarUI.width = Math.max(font.width(hotbarUI.switchHint), hotbarUI.width);
 			}
 		}
@@ -595,7 +638,7 @@ public class PowerHudControlsElement extends HudElement {
 		for (HotbarUILine hotbar : this.hotbars) {
 			y += 8;
 			hotbar.y = y;
-			int x = hotbar.keybindWidth;
+			int x = hotbar.slotsX();
 			for (HotbarSlotUI slot : hotbar.slots) {
 				if (slot.bind != null) {
 					hoverableAbilities.add(Pair.of(slot.bind, new ScreenRectangle(
@@ -657,10 +700,11 @@ public class PowerHudControlsElement extends HudElement {
 
 	/**
 	 * 1.16 ActionsOverlayGui.resolveVisibleActionInSlot: with the variation key held a slot shows its variation (the base
-	 * one while that is locked), Stand hotbars included. Other modifiers still leave a Stand hotbar on its base.
+	 * one while that is locked), Stand hotbars included. Other modifiers, a physical chord on the Variation's key too,
+	 * still leave a Stand hotbar on its base.
 	 */
-	static KeyModifier hotbarDisplayModifier(boolean standHotbar, KeyModifier modifier) {
-		return standHotbar && modifier != VariationKey.modifier() ? KeyModifier.NONE : modifier;
+	static InputModifier hotbarDisplayModifier(boolean standHotbar, InputModifier route) {
+		return standHotbar && route != InputModifier.VARIATION ? InputModifier.NONE : route;
 	}
 
 	private void updateWarnings(@Nullable Player player) {
@@ -710,15 +754,13 @@ public class PowerHudControlsElement extends HudElement {
 	 * the variation key turning it into the original Cancel, the slot shows that, not the variation's own move.
 	 */
 	@Nullable
-	private static AbilityBindUI applyTemporal(@Nullable InputsByKeyModifier binds, KeyModifier modifier, ClientKey key,
+	private static AbilityBindUI applyTemporal(@Nullable InputsByKeyModifier binds, InputModifier route, ClientKey key,
 			Map<InputMethod, AbilityBindUI> abilities, AbilityIconSprites abilitySprites, @Nullable StandSkin standSkin,
 			Font font, TriState forContainerMenu) {
-		InputHandler input = InputHandler.getInstance();
-		if (binds == null || input == null) {
+		if (binds == null) {
 			return null;
 		}
-		TemporalSuspensionClientState.Slot temporal = TemporalSuspensionClientState.resolveSlot(binds, modifier,
-				input.isVariationKeyHeld());
+		TemporalSuspensionClientState.Slot temporal = binds.resolveTemporal(route);
 		if (temporal == null) {
 			return null;
 		}
@@ -743,8 +785,8 @@ public class PowerHudControlsElement extends HudElement {
 			abilities.put(inputMethod, shown);
 		}
 		shown.temporal = temporal;
-		KeyModifier shownModifier = temporal.action() == temporal.snapshot().normalAction()
-				? KeyModifier.NONE : VariationKey.modifier();
+		InputModifier shownModifier = temporal.action() == temporal.snapshot().normalAction()
+				? InputModifier.NONE : InputModifier.VARIATION;
 		shown.keybindName = getKeyName(key, shownModifier);
 		shown.keybindAbilityName = Component.translatable("ripples_hud.key_ability", shown.keybindName,
 				temporalActionName(temporal, temporal.action()));
@@ -769,7 +811,7 @@ public class PowerHudControlsElement extends HudElement {
 			return;
 		}
 		boolean stored = hint.kind() == TemporalSlotHint.Kind.STORED;
-		Component keyName = getKeyName(hotbarKey, stored ? KeyModifier.NONE : VariationKey.modifier());
+		Component keyName = getKeyName(hotbarKey, stored ? InputModifier.NONE : InputModifier.VARIATION);
 		Component action = temporalActionName(temporal,
 				stored ? TemporalSuspension.Action.SWIFT : TemporalSuspension.Action.TEMP_CANCEL);
 		hotbarUI.switchHint = Component.translatable(hint.translationKey(), keyName, action, hint.value());
@@ -808,22 +850,22 @@ public class PowerHudControlsElement extends HudElement {
 
 	@Nullable
 	private static AbilityBindUI makeBindUI(InputMethod inputMethod, InputsByKeyModifier binds, 
-			@Nonnull KeyModifier modifier, ClientKey key, boolean withModifierName, 
+			InputModifier route, ClientKey key, 
 			AbilityIconSprites abilitySprites, @Nullable StandSkin standSkin, 
 			Font font, TriState forContainerMenu) {
-		List<AbilityControlsEntry> boundAbilities = binds.getAll(modifier, inputMethod);
+		List<AbilityControlsEntry> boundAbilities = binds.getAll(route, inputMethod);
 		if (boundAbilities.isEmpty()) {
 			return null;
 		}
 		AbilityConditionCheck ability = ClientControlScheme.prioritizedAbility(boundAbilities,
 				state -> AbilityInputState.showAbilityInHUD(state, forContainerMenu));
-		AbilityBindUI bindUI = makeAbilityBindUI(key, withModifierName ? modifier : KeyModifier.NONE,
+		AbilityBindUI bindUI = makeAbilityBindUI(key, KeyModifier.NONE,
 				inputMethod, ability,
 				abilitySprites, standSkin,
 				font, forContainerMenu);
 		// a slot's variant (Shift, Ctrl) with no icon of its own shows the slot's base ability's icon, not the missing one
-		if (bindUI != null && modifier != KeyModifier.NONE && abilitySprites.isMissing(bindUI.sprite)) {
-			List<AbilityControlsEntry> baseAbilities = binds.getAll(KeyModifier.NONE, inputMethod);
+		if (bindUI != null && route != InputModifier.NONE && abilitySprites.isMissing(bindUI.sprite)) {
+			List<AbilityControlsEntry> baseAbilities = binds.getAll(InputModifier.NONE, inputMethod);
 			AbilityConditionCheck base = baseAbilities.isEmpty() ? null : ClientControlScheme.prioritizedAbility(baseAbilities,
 					state -> AbilityInputState.showAbilityInHUD(state, forContainerMenu));
 			if (base != null && base.ability != null) {
@@ -978,11 +1020,12 @@ public class PowerHudControlsElement extends HudElement {
 							x + centered, y + (SLOT_HEIGHT - font.lineHeight) / 2, 
 							textColor);
 				}
-				x += hotbar.keybindWidth;
+				x += hotbar.slotsX();
 
 				RenderSystem.enableBlend();
 				RenderSystem.defaultBlendFunc();
 				hotbarSprite.render(guiGraphics.pose(), x - 14, y - 14, alpha);
+				renderOverflowMarkers(guiGraphics, hotbar, x, y, textColor);
 
 				for (HotbarSlotUI slot : hotbar.slots) {
 					boolean heldReadyToFire = slot.sprite != null
@@ -1037,7 +1080,7 @@ public class PowerHudControlsElement extends HudElement {
 				x = x0;
 				y += SLOT_HEIGHT + 4;
 				if (hotbar.isSelectingAbility) {
-					x += 18;
+					x += 18 + hotbar.slotsX() - hotbar.keybindWidth;
 					for (HotbarSlotUI slot : hotbar.slots) {
 						String numberKeyLabel = modInput.hotbarNumberKeyLabel(slot.numberKey);
 						if (numberKeyLabel != null) {
@@ -1059,6 +1102,25 @@ public class PowerHudControlsElement extends HudElement {
 
 		renderExtraRow(x, y, mc, guiGraphics, font, textColor, alpha, controlsEnabled);
 		RenderSystem.disableBlend();
+	}
+
+	/** Arrows beside a compact bar where it hides slots; slotsX is where its first slot starts. */
+	private static void renderOverflowMarkers(GuiGraphics guiGraphics, HotbarUILine hotbar, int slotsX, int y, int colour) {
+		int markerY = y + (SLOT_HEIGHT - CompactStandHotbarWindow.MARKER_HEIGHT) / 2;
+		if (hotbar.hiddenBefore) {
+			fillMarker(guiGraphics, slotsX - CompactStandHotbarWindow.MARKER_WIDTH, markerY, true, colour);
+		}
+		if (hotbar.hiddenAfter) {
+			fillMarker(guiGraphics, slotsX + hotbar.slots.size() * SLOT_WIDTH + 3, markerY, false, colour);
+		}
+		RenderSystem.enableBlend();
+		RenderSystem.defaultBlendFunc();
+	}
+
+	private static void fillMarker(GuiGraphics guiGraphics, int x, int y, boolean pointsLeft, int colour) {
+		for (int[] px : CompactStandHotbarWindow.markerPixels(pointsLeft)) {
+			guiGraphics.fill(x + px[0], y + px[1], x + px[0] + px[2], y + px[1] + px[3], colour);
+		}
 	}
 
 	/** The selection of a bar that gave the use key to an add-on's row, dimmed. */
@@ -1348,6 +1410,36 @@ public class PowerHudControlsElement extends HudElement {
 		return getKeyName(key, getKeyName(key), modifier, true);
 	}
 
+	/** A route's key: Variation by its own key's name, a physical chord by its modifier's, also when Variation borrows it. */
+	public static Component getKeyName(@Nullable ClientKey key, Component keyName, InputModifier modifier) {
+		return getKeyName(key, keyName, modifier, false);
+	}
+
+	public static Component getKeyName(@Nullable ClientKey key, InputModifier modifier) {
+		return getKeyName(key, getKeyName(key), modifier, true);
+	}
+
+	private static Component getKeyName(@Nullable ClientKey key, Component keyName, InputModifier modifier,
+			boolean shortenVariationName) {
+		if (key == null) {
+			return NOT_BOUND;
+		}
+		if (modifier == InputModifier.VARIATION) {
+			Component variationName = shortenVariationName ? getModifierName(modifier) : VariationKey.displayName();
+			return Component.empty().append(variationName).append(" + ").append(keyName);
+		}
+		return modifier.physical().getCombinedName(key.getVanillaKey(), () -> keyName);
+	}
+
+	@Nullable
+	public static Component getModifierName(InputModifier modifier) {
+		if (modifier == InputModifier.VARIATION) {
+			return VariationKey.isBorrowing() ? ShortenText.shortenIfAble(VariationKey.displayName())
+					: physicalModifierName(VariationKey.modifier());
+		}
+		return physicalModifierName(modifier.physical());
+	}
+
 	public static Component getKeyName(ClientKey key) {
 		if (key == InputHandler.LMB) {
 			return Component.literal(Character.toString(IconSymbols.LMB_CLICK_LARGE));
@@ -1372,6 +1464,11 @@ public class PowerHudControlsElement extends HudElement {
 	public static Component getModifierName(KeyModifier modifier) {
 		if (modifier == null) return null;
 		if (modifier == VariationKey.modifier() && VariationKey.isBorrowing()) return ShortenText.shortenIfAble(VariationKey.displayName());
+		return physicalModifierName(modifier);
+	}
+
+	@Nullable
+	private static Component physicalModifierName(KeyModifier modifier) {
 		return switch (modifier) {
 			case CONTROL -> Minecraft.ON_OSX ? CONTROL_MAC : CONTROL;
 			case SHIFT -> SHIFT;

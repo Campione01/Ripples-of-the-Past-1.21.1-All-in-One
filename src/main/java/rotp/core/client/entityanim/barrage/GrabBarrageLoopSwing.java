@@ -88,10 +88,9 @@ public class GrabBarrageLoopSwing extends BarrageSwing {
 		poseStack.translate(offsetRot.x, offsetRot.y, -offsetRot.z);
 
 		LivingAnimState animState = LivingAnimState.reusedInstance;
+		animState.reset();
 		animState.actionPhase = ActionPhase.PERFORM;
 		animState.phaseTime = ticks + animTimeOffset;
-		animState.time = -1;
-		animState.phaseCompletion = -1;
 		AnimMolangVariables molangVariables = AnimMolangVariables.set(xRot, 0, 0);
 
 		float seconds = barrageAnim.getAnimTime(animState);

@@ -24,6 +24,9 @@ import rotp.core.client.input.AbilityInputState;
 import rotp.core.client.input.ExtraRowControls;
 import rotp.core.client.input.InputHandler;
 import rotp.core.client.input.InputHandler.BaseAndActiveAbility;
+import rotp.core.client.input.TemporalSuspensionClientState;
+import rotp.core.client.input.controlscheme.VariationKey.HeldModifiers;
+import rotp.core.client.input.controlscheme.VariationKey.InputModifier;
 import rotp.core.client.ui.hud_power.PowerHud;
 import rotp.core.config.client.ClientModSettings;
 import rotp.core.powersystem.MovesetBuilder;
@@ -149,15 +152,14 @@ public class ClientControlScheme {
 		private void addToMap(Bind bind) {
 			ClientKey key = bind.input.getKey();
 			if (key != null) {
-				KeyModifier keyModifier = bind.input.getKeyModifier();
+				InputModifier modifier = bind.input.getInputModifier();
 				String abilityName = bind.ability.abilityName;
 				InputMethod inputMethod = bind.inputMethod;
 				PowerClass<?> powerClass = bind.ability.powerClass;
 
 				InputsByKeyModifier keyAllBinds = bindsMap.computeIfAbsent(key,
 						__ -> new InputsByKeyModifier());
-				Map<InputMethod, List<AbilityControlsEntry>> modifierKeyBinds = keyAllBinds.movesByModifier.computeIfAbsent(keyModifier,
-						__ -> new EnumMap<>(InputMethod.class));
+				Map<InputMethod, List<AbilityControlsEntry>> modifierKeyBinds = keyAllBinds.editMoves(modifier);
 				List<AbilityControlsEntry> byInputMethod = modifierKeyBinds.computeIfAbsent(inputMethod,
 						__ -> new ArrayList<>());
 				byInputMethod.add(new AbilityControlsEntry(powerClass, abilityName));
@@ -337,11 +339,13 @@ public class ClientControlScheme {
 		@Nullable
 		public String layoutKey() {
 			AbilityControlsEntry first = null;
-			for (var byModifier : binds.movesByModifier.entrySet()) {
+			for (KeyModifier modifier : KeyModifier.values()) {
+				var moves = binds.layoutMoves(modifier);
+				if (moves == null) continue;
 				for (InputMethod inputMethod : InputMethod.values()) {
-					List<AbilityControlsEntry> entries = byModifier.getValue().get(inputMethod);
+					List<AbilityControlsEntry> entries = moves.get(inputMethod);
 					if (entries != null && !entries.isEmpty()) {
-						if (byModifier.getKey() == KeyModifier.NONE) return entries.get(0).abilityName();
+						if (modifier == KeyModifier.NONE) return entries.get(0).abilityName();
 						if (first == null) first = entries.get(0);
 					}
 				}
@@ -350,14 +354,7 @@ public class ClientControlScheme {
 		}
 
 		public boolean hasAbility(String abilityName) {
-			for (var byModifier : binds.movesByModifier.values()) {
-				for (List<AbilityControlsEntry> entries : byModifier.values()) {
-					for (AbilityControlsEntry entry : entries) {
-						if (entry.abilityName().equals(abilityName)) return true;
-					}
-				}
-			}
-			return false;
+			return binds.boundAbilities().anyMatch(entry -> entry.abilityName().equals(abilityName));
 		}
 
 		public InputsByKeyModifier getBinds() {
@@ -403,11 +400,7 @@ public class ClientControlScheme {
 
 		@Nullable
 		private AbilityConditionCheck independentVariation(TriState forContainerMenu) {
-			var variations = binds.movesByModifier.get(VariationKey.modifier());
-			if (variations == null) {
-				return null;
-			}
-			for (var entries : variations.values()) {
+			for (var entries : binds.variationMoves.values()) {
 				for (AbilityControlsEntry entry : entries) {
 					AbilityConditionCheck checked = entry.isAvailable() ? entry.getAbility() : null;
 					if (checked != null && checked.ability.canSelectHotbarSlotAsVariation()
@@ -422,6 +415,8 @@ public class ClientControlScheme {
 	
 	public static class InputsByKeyModifier {
 		public final Map<KeyModifier, Map<InputMethod, List<AbilityControlsEntry>>> movesByModifier = new EnumMap<>(KeyModifier.class);
+		private final Map<InputMethod, List<AbilityControlsEntry>> variationMoves = new EnumMap<>(InputMethod.class);
+		@Nullable private InputsByKeyModifier temporalVariationView;
 		private final boolean lockedShiftUsesBase;
 		private final Set<InputMethod> lockedShiftUsesBaseFor = EnumSet.noneOf(InputMethod.class);
 		private final List<DeclaredMove> declaredMoves = new ArrayList<>();
@@ -456,13 +451,87 @@ public class ClientControlScheme {
 			declaredMoves.add(new DeclaredMove(modifier, inputMethod, entry));
 		}
 
-		/** Declared SHIFT and CONTROL never land on one modifier (ClientInputBind#toClientModifier), so the order does not matter. */
+		/** Reapply the declared moves when the physical key for declared CONTROL changes. */
 		public void applyDeclaredMoves() {
 			movesByModifier.clear();
+			variationMoves.clear();
 			for (DeclaredMove move : declaredMoves) {
-				movesByModifier.computeIfAbsent(ClientInputBind.toClientModifier(move.modifier()), __ -> new EnumMap<>(InputMethod.class))
+				editMoves(ClientInputBind.toInputModifier(move.modifier()))
 						.put(move.inputMethod(), Collections.singletonList(move.entry()));
 			}
+		}
+
+		private Map<InputMethod, List<AbilityControlsEntry>> editMoves(InputModifier modifier) {
+			return modifier == InputModifier.VARIATION ? variationMoves
+					: movesByModifier.computeIfAbsent(modifier.physical(), __ -> new EnumMap<>(InputMethod.class));
+		}
+
+		@Nullable
+		private Map<InputMethod, List<AbilityControlsEntry>> moves(InputModifier modifier, boolean legacyProjection) {
+			if (modifier == InputModifier.VARIATION) {
+				return legacyProjection && variationMoves.isEmpty() ? movesByModifier.get(VariationKey.modifier()) : variationMoves;
+			}
+			return movesByModifier.get(modifier.physical());
+		}
+
+		/** Keep the modifier order used by layouts saved before Variation had its own routing identity. */
+		@Nullable
+		Map<InputMethod, List<AbilityControlsEntry>> layoutMoves(KeyModifier modifier) {
+			return modifier == VariationKey.modifier() && !variationMoves.isEmpty() ? variationMoves : movesByModifier.get(modifier);
+		}
+
+		@ApiStatus.Internal
+		public boolean hasMoves() {
+			return !variationMoves.isEmpty() || !movesByModifier.isEmpty();
+		}
+
+		private Stream<AbilityControlsEntry> boundAbilities() {
+			return Stream.concat(movesByModifier.values().stream(), Stream.of(variationMoves))
+					.flatMap(moves -> moves.values().stream().flatMap(List::stream));
+		}
+
+		@ApiStatus.Internal
+		public InputModifier resolveModifier(HeldModifiers held) {
+			InputModifier primary = held.primary();
+			if (!held.variationHeld() || hasMoves(primary)) {
+				return primary;
+			}
+			InputModifier secondary = held.secondary();
+			return hasMoves(secondary) ? secondary : InputModifier.VARIATION;
+		}
+
+		private boolean hasMoves(InputModifier modifier) {
+			Map<InputMethod, List<AbilityControlsEntry>> moves = moves(modifier, false);
+			return modifier != InputModifier.NONE && moves != null && !moves.isEmpty();
+		}
+
+		@ApiStatus.Internal
+		public boolean hasMoves(InputModifier modifier, InputMethod method) {
+			Map<InputMethod, List<AbilityControlsEntry>> moves = moves(modifier, false);
+			return moves != null && moves.containsKey(method);
+		}
+
+		@ApiStatus.Internal
+		@Nullable
+		public TemporalSuspensionClientState.Slot resolveTemporal(InputModifier modifier) {
+			boolean variation = modifier == InputModifier.VARIATION;
+			if (!variation || variationMoves.isEmpty()) {
+				return TemporalSuspensionClientState.resolveSlot(this, modifier.physical(), variation);
+			}
+
+			// The existing temporal resolver accepts a KeyModifier. Give it a view of the selected route and the base.
+			if (temporalVariationView == null) {
+				temporalVariationView = new InputsByKeyModifier();
+			}
+			var projected = temporalVariationView.movesByModifier;
+			projected.clear();
+			var base = movesByModifier.get(KeyModifier.NONE);
+			if (base != null) {
+				projected.put(KeyModifier.NONE, base);
+			}
+			KeyModifier projection = VariationKey.modifier();
+			projected.put(projection, variationMoves);
+			return TemporalSuspensionClientState.resolveSlot(temporalVariationView, projection, true);
 		}
 
 		public List<AbilityControlsEntry> getAll(@Nonnull KeyModifier curModifier, InputMethod inputMethod) {
@@ -471,23 +540,33 @@ public class ClientControlScheme {
 		
 		List<AbilityControlsEntry> getAll(@Nonnull KeyModifier curModifier, InputMethod inputMethod,
 				Predicate<AbilityControlsEntry> isAvailable) {
-			KeyModifier variation = VariationKey.modifier();
+			InputModifier projection = curModifier == VariationKey.modifier() ? InputModifier.VARIATION : InputModifier.of(curModifier);
+			return getAll(projection, inputMethod, isAvailable, true);
+		}
+
+		@ApiStatus.Internal
+		public List<AbilityControlsEntry> getAll(InputModifier curModifier, InputMethod inputMethod) {
+			return getAll(curModifier, inputMethod, AbilityControlsEntry::isAvailable, false);
+		}
+
+		private List<AbilityControlsEntry> getAll(InputModifier curModifier, InputMethod inputMethod,
+				Predicate<AbilityControlsEntry> isAvailable, boolean legacyProjection) {
 			List<AbilityControlsEntry> list = null;
-			Map<InputMethod, List<AbilityControlsEntry>> modifiedBinds = movesByModifier.get(curModifier);
+			Map<InputMethod, List<AbilityControlsEntry>> modifiedBinds = moves(curModifier, legacyProjection);
 			if (modifiedBinds != null) {
 				list = modifiedBinds.get(inputMethod);
 			}
-			if (curModifier == KeyModifier.NONE && baseGaveWayToShift(isAvailable)) {
-				list = movesByModifier.get(variation).get(inputMethod);
+			if (curModifier == InputModifier.NONE && baseGaveWayToShift(isAvailable, legacyProjection)) {
+				list = moves(InputModifier.VARIATION, legacyProjection).get(inputMethod);
 			}
-			else if ((list == null || list.isEmpty()) && curModifier != KeyModifier.NONE) {
+			else if ((list == null || list.isEmpty()) && curModifier != InputModifier.NONE) {
 				// 1.16 swapped the whole hotbar slot to its shift variation: a variation bound only as a click
 				// (or only as a hold) must not borrow the base ability for the other input method.
-				if (!(lockedShiftUsesBase && modifierOwnsSlot(curModifier, isAvailable))) {
-					list = getAll(KeyModifier.NONE, inputMethod, isAvailable);
+				if (!(lockedShiftUsesBase && modifierOwnsSlot(curModifier, isAvailable, legacyProjection))) {
+					list = getAll(InputModifier.NONE, inputMethod, isAvailable, legacyProjection);
 				}
 			}
-			else if ((lockedShiftUsesBase || lockedShiftUsesBaseFor.contains(inputMethod)) && curModifier == variation
+			else if ((lockedShiftUsesBase || lockedShiftUsesBaseFor.contains(inputMethod)) && curModifier == InputModifier.VARIATION
 					&& list.stream().noneMatch(isAvailable)) {
 				Map<InputMethod, List<AbilityControlsEntry>> baseBinds = movesByModifier.get(KeyModifier.NONE);
 				List<AbilityControlsEntry> baseList = baseBinds != null ? baseBinds.get(inputMethod) : null;
@@ -503,7 +582,7 @@ public class ClientControlScheme {
 		 * recall left): the slot shows the variation and the plain key uses it, as a slot of its own did, so the bar never
 		 * loses what can be used.
 		 */
-		private boolean baseGaveWayToShift(Predicate<AbilityControlsEntry> isAvailable) {
+		private boolean baseGaveWayToShift(Predicate<AbilityControlsEntry> isAvailable, boolean legacyProjection) {
 			if (!lockedShiftUsesBase) {
 				return false;
 			}
@@ -516,16 +595,16 @@ public class ClientControlScheme {
 					return false;
 				}
 			}
-			return modifierOwnsSlot(VariationKey.modifier(), isAvailable);
+			return modifierOwnsSlot(InputModifier.VARIATION, isAvailable, legacyProjection);
 		}
 
 		/** The modifier has its own variation on this slot (the variation key's: one that is available) under any input method. */
-		private boolean modifierOwnsSlot(KeyModifier modifier, Predicate<AbilityControlsEntry> isAvailable) {
-			Map<InputMethod, List<AbilityControlsEntry>> binds = movesByModifier.get(modifier);
+		private boolean modifierOwnsSlot(InputModifier modifier, Predicate<AbilityControlsEntry> isAvailable, boolean legacyProjection) {
+			Map<InputMethod, List<AbilityControlsEntry>> binds = moves(modifier, legacyProjection);
 			if (binds != null) {
 				for (List<AbilityControlsEntry> entries : binds.values()) {
 					if (entries != null && !entries.isEmpty()
-							&& (modifier != VariationKey.modifier() || entries.stream().anyMatch(isAvailable))) {
+							&& (modifier != InputModifier.VARIATION || entries.stream().anyMatch(isAvailable))) {
 						return true;
 					}
 				}
@@ -535,6 +614,13 @@ public class ClientControlScheme {
 		
 		@Nullable
 		public AbilityControlsEntry getFirst(@Nonnull KeyModifier curModifier, InputMethod inputMethod) {
+			List<AbilityControlsEntry> list = getAll(curModifier, inputMethod);
+			return !list.isEmpty() ? list.get(0) : null;
+		}
+
+		@ApiStatus.Internal
+		@Nullable
+		public AbilityControlsEntry getFirst(InputModifier curModifier, InputMethod inputMethod) {
 			List<AbilityControlsEntry> list = getAll(curModifier, inputMethod);
 			return !list.isEmpty() ? list.get(0) : null;
 		}
@@ -551,14 +637,8 @@ public class ClientControlScheme {
 		
 		for (var hotbar : moves.hotbars) {
 			for (var hotbarSlot : hotbar.slots) {
-				for (var byModifier : hotbarSlot.binds.movesByModifier.entrySet()) {
-					for (var byInputMethod : byModifier.getValue().entrySet()) {
-						for (var ability : byInputMethod.getValue()) {
-							if (condition.test(ability)) { // looks cursed, I know
-								return true;
-							}
-						}
-					}
+				if (hotbarSlot.binds.boundAbilities().anyMatch(condition)) {
+					return true;
 				}
 			}
 		}
@@ -664,7 +744,7 @@ public class ClientControlScheme {
 		if (keyInputMethod == InputMethod.CLICK && selectByCustomKey(key, currentModifier, hudActive)) {
 			return Collections.emptyList();
 		}
-		InputsByKeyModifier binds = getKeyBindings(key, currentModifier, hudActive);
+		InputsByKeyModifier binds = getKeyBindings(key, legacyHeldModifiers(currentModifier), hudActive);
 		return binds != null ? binds.getAll(currentModifier, keyInputMethod) : Collections.emptyList();
 	}
 
@@ -673,24 +753,40 @@ public class ClientControlScheme {
 			return binds == null || selectsSlot && inputMethod == InputMethod.CLICK
 					? Collections.emptyList() : binds.getAll(modifier, inputMethod);
 		}
+
+		@ApiStatus.Internal
+		public List<AbilityControlsEntry> forMethod(InputModifier modifier, InputMethod inputMethod) {
+			return binds == null || selectsSlot && inputMethod == InputMethod.CLICK
+					? Collections.emptyList() : binds.getAll(modifier, inputMethod);
+		}
 	}
 
 	public PressBindings getPressBindings(ClientKey key, KeyModifier currentModifier) {
+		return getPressBindings(key, legacyHeldModifiers(currentModifier));
+	}
+
+	private static HeldModifiers legacyHeldModifiers(KeyModifier modifier) {
+		boolean variation = modifier == VariationKey.modifier();
+		return new HeldModifiers(modifier, variation, variation);
+	}
+
+	@ApiStatus.Internal
+	public PressBindings getPressBindings(ClientKey key, HeldModifiers heldModifiers) {
 		boolean hudActive = isHudActive();
-		InputsByKeyModifier binds = getKeyBindings(key, currentModifier, hudActive);
-		return new PressBindings(binds, selectByCustomKey(key, currentModifier, hudActive));
+		InputsByKeyModifier binds = getKeyBindings(key, heldModifiers, hudActive);
+		return new PressBindings(binds, selectByCustomKey(key, heldModifiers.physical(), hudActive));
 	}
 
 	@Nullable
-	private InputsByKeyModifier getKeyBindings(ClientKey key, KeyModifier currentModifier, boolean hudActive) {
+	private InputsByKeyModifier getKeyBindings(ClientKey key, HeldModifiers heldModifiers, boolean hudActive) {
 		MoveGroup controls = getCurGroup();
-		if (!hudActive && hasCustomBindFor(key, currentModifier, false)) {
+		if (!hudActive && hasCustomBindFor(key, heldModifiers.physical(), false)) {
 			// reached through a custom key of a closed HUD: that key's binds only, not this power's hotbars
 			return controls.getBinds(false).get(key);
 		}
 
 		for (Hotbar hotbar : controls.hotbars) {
-			if (hotbarUseKeyMatches(hotbar, key, currentModifier)) {
+			if (hotbar.useAbilityKey != null && hotbar.useAbilityKey.keyMatches(key, heldModifiers)) {
 				HotbarSlot slot = hotbar.getSelected();
 				return slot != null ? slot.getBinds() : null;
 			}
@@ -699,11 +795,6 @@ public class ClientControlScheme {
 		return controls.getBinds(hudActive).get(key);
 	}
 
-	private boolean hotbarUseKeyMatches(Hotbar hotbar, ClientKey key, KeyModifier currentModifier) {
-		ClientInputBind hotbarKey = hotbar.useAbilityKey;
-		return hotbarKey != null && hotbarKey.keyMatches(key, currentModifier);
-	}
-	
 	public static void setPrioritizedAbility(BaseAndActiveAbility dest, 
 			List<AbilityControlsEntry> abilityNames, @Nullable Predicate<AbilityInputState> filter) {
 		dest.reset();

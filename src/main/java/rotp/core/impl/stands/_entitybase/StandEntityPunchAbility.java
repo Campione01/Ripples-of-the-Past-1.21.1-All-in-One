@@ -301,7 +301,7 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 			return phase != null && phase != newPhase
 					&& (newPhase == ActionPhase.PERFORM || newPhase == ActionPhase.RECOVERY)
 					&& performer instanceof StandEntity && !performer.level().isClientSide()
-					&& getClass() == StandEntityPunch.class && !isGrabVariation()
+					&& this instanceof StandEntityPunch && !isGrabVariation()
 					&& ability instanceof StandEntityPunchAbility punch && punch.laterPhaseEntryTiming;
 		}
 

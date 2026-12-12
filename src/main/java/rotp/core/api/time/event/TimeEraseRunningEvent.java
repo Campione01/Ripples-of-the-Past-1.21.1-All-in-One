@@ -11,6 +11,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.Event;
 import net.neoforged.bus.api.ICancellableEvent;
 import net.neoforged.neoforge.common.NeoForge;
+import rotp.core.api.control.PlayerFlightTransit;
 
 /**
  * Posted on the game bus by a time erase (King Crimson) on the server in each server tick of a running erase (the key,
@@ -45,7 +46,11 @@ public class TimeEraseRunningEvent extends Event implements ICancellableEvent {
 		if (!(eraser.level() instanceof ServerLevel level)) {
 			throw new IllegalArgumentException("A time erase runs on the server: " + eraser);
 		}
-		return NeoForge.EVENT_BUS.post(new TimeEraseRunningEvent(eraser, level, eraser.position(), ticksElapsed));
+		TimeEraseRunningEvent event = NeoForge.EVENT_BUS.post(new TimeEraseRunningEvent(eraser, level, eraser.position(), ticksElapsed));
+		if (!event.isCanceled()) {
+			PlayerFlightTransit.timeEraseTakesOver(level);
+		}
+		return event;
 	}
 
 	/**

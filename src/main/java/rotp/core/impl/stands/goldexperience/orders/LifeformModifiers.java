@@ -1,5 +1,7 @@
 package rotp.core.impl.stands.goldexperience.orders;
 
+import java.util.UUID;
+
 import javax.annotation.Nullable;
 
 import rotp.core.api.creature.CreatureOrders;
@@ -8,7 +10,9 @@ import rotp.core.api.creature.OrderBehaviour;
 import rotp.core.api.creature.OrderContext;
 import rotp.core.api.creature.OrderEndReason;
 import rotp.core.api.creature.OrderParam;
+import rotp.core.subsystems.nullification.StandStatusOrigins;
 
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -64,19 +68,32 @@ public final class LifeformModifiers {
 
     /** 狂暴: Strength I (stronger by its creator's tier) and Speed I for the order's time. */
     public static final class Frenzy implements OrderBehaviour {
+        private static final String GRANT = "FrenzyGrant";
+
         @Override
         public void start(OrderContext order, boolean resumed) {
+            CompoundTag data = order.data();
+            if (!resumed) {
+                data.putUUID(GRANT, UUID.randomUUID());
+            }
+            if (!data.hasUUID(GRANT)) {
+                // Legacy saves cannot identify which part of a shared effect came from Frenzy.
+                return;
+            }
+            UUID grant = data.getUUID(GRANT);
             Mob creature = order.creature();
             int ticks = Math.max(order.ticksLeft(), 1);
-            creature.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, ticks, LifeformTier.ofLifeform(creature).effectBoost()));
-            creature.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, ticks, 0));
+            StandStatusOrigins.apply(creature,
+                    new MobEffectInstance(MobEffects.DAMAGE_BOOST, ticks, LifeformTier.ofLifeform(creature).effectBoost()),
+                    null, grant);
+            StandStatusOrigins.apply(creature, new MobEffectInstance(MobEffects.MOVEMENT_SPEED, ticks, 0), null, grant);
         }
 
         @Override
         public void stop(OrderContext order, OrderEndReason reason) {
-            Mob creature = order.creature();
-            creature.removeEffect(MobEffects.DAMAGE_BOOST);
-            creature.removeEffect(MobEffects.MOVEMENT_SPEED);
+            if (order.data().hasUUID(GRANT)) {
+                StandStatusOrigins.clearGrant(order.creature(), order.data().getUUID(GRANT));
+            }
         }
     }
 }

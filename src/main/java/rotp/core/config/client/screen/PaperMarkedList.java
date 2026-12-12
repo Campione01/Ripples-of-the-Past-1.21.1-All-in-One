@@ -12,6 +12,7 @@ import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.ContainerObjectSelectionList;
 import net.minecraft.client.gui.components.Tooltip;
+import rotp.core.client.ui.utils.tooltip.TooltipParams;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.narration.NarratableEntry;
 import net.minecraft.client.gui.narration.NarratedElementType;
@@ -191,6 +192,10 @@ final class PaperMarkedList extends PaperList<PaperMarkedList.Row> {
 			active = marks.editable() && allowed() && !chosen;
 			PaperUi.Press press = chosen ? PaperUi.Press.SUNKEN : active ? PaperUi.Press.RAISED : PaperUi.Press.OUTLINE;
 			PaperUi.pressable(graphics, getX(), getY(), width, height, press, isHovered() && active);
+			if (isHovered() && getTooltip() != null) {
+				// the reason a mark is not allowed, on the card's paper
+				TooltipParams.set(TooltipParams.paperStyle(1));
+			}
 			Font font = Minecraft.getInstance().font;
 			int color = chosen ? PaperUi.INK : active ? PaperUi.INK : PaperUi.INK_FAINT;
 			String label = PaperUi.oneLine(font, getMessage().getString(), width - 4);

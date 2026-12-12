@@ -2,6 +2,8 @@ package rotp.core.api.creature;
 
 import javax.annotation.Nullable;
 
+import org.jetbrains.annotations.ApiStatus;
+
 import rotp.core.core.JojoMod;
 
 import net.minecraft.core.BlockPos;
@@ -81,9 +83,35 @@ public final class CreatureAim {
 
     /** Whether the panel may offer this entity on the server. */
     public static boolean isPanelTarget(LivingEntity user, @Nullable Entity target) {
+        return isNearbyTarget(user, target) && user.hasLineOfSight(target);
+    }
+
+    @ApiStatus.Internal
+    public static boolean isNearbyTarget(LivingEntity user, @Nullable Entity target) {
         return target != null && target != user && target.isAlive() && !target.isSpectator()
-                && target.level() == user.level() && withinReach(target, user.getEyePosition(1.0F))
-                && user.hasLineOfSight(target);
+                && target.level() == user.level() && withinReach(target, user.getEyePosition(1.0F));
+    }
+
+    /** Recheck the surface captured when the panel opened, even if the player has since turned. */
+    @ApiStatus.Internal
+    @Nullable
+    public static BlockHitResult panelBlock(LivingEntity user, @Nullable BlockHitResult claimed) {
+        if (claimed == null || claimed.getType() != HitResult.Type.BLOCK) {
+            return null;
+        }
+        BlockPos pos = claimed.getBlockPos();
+        Vec3 eye = user.getEyePosition(1.0F);
+        Vec3 sight = claimed.getLocation().subtract(eye);
+        if (!(sight.lengthSqr() <= CHECK_REACH * CHECK_REACH) || !user.level().isLoaded(pos)
+                || !user.level().getWorldBorder().isWithinBounds(pos)) {
+            return null;
+        }
+        // Trace slightly past the reported surface so a hit at a block boundary is included.
+        Vec3 end = claimed.getLocation().add(sight.normalize().scale(0.001D));
+        BlockHitResult actual = user.level().clip(
+                new ClipContext(eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, user));
+        return actual.getType() == HitResult.Type.BLOCK && pos.equals(actual.getBlockPos())
+                && claimed.getDirection() == actual.getDirection() ? actual : null;
     }
 
     private static boolean withinReach(Entity entity, Vec3 eye) {

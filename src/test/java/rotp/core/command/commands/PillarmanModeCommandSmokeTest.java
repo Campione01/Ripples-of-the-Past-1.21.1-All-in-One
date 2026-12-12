@@ -16,6 +16,7 @@ import net.minecraft.network.chat.contents.TranslatableContents;
  */
 public final class PillarmanModeCommandSmokeTest {
 	private static final String COMMAND = "src/main/java/rotp/core/command/commands/PillarmanModeCommand.java";
+	private static final String LANG = "src/main/resources/assets/jojo_ripples/lang/";
 
 	private PillarmanModeCommandSmokeTest() {}
 
@@ -27,8 +28,12 @@ public final class PillarmanModeCommandSmokeTest {
 		for (PillarmanMode mode : PillarmanMode.values()) {
 			Component single = PillarmanModeCommand.modeSuccessSingle(mode, Component.literal("Probe"));
 			Component multiple = PillarmanModeCommand.modeSuccessMultiple(mode, 3);
-			check(args(single)[0].equals(mode.name()) && args(multiple)[0].equals(mode.name()),
-					"the mode message must print the mode by name, as 1.16 did: " + mode);
+			check(isModeName(args(single)[0], mode) && isModeName(args(multiple)[0], mode),
+					"the mode message must show the mode's translated name, not its id: " + mode);
+			for (String locale : new String[] { "en_us", "zh_tw", "zh_cn" }) {
+				check(source(LANG + locale + ".json").contains("\"" + PillarmanModeCommand.modeKey(mode) + "\":"),
+						locale + " has no name for the mode " + mode);
+			}
 			check(args(multiple)[1].equals(3), "the multiple-target message lost its player count");
 		}
 
@@ -38,6 +43,11 @@ public final class PillarmanModeCommandSmokeTest {
 				&& setMode.contains("source.sendSuccess(()->modeSuccessMultiple(selectedMode,successCount),true);"),
 				"/pillarman set mode must build its message through the checked helpers");
 		check(!setMode.contains("Component.translatable("), "/pillarman set mode builds a raw message again");
+	}
+
+	private static boolean isModeName(Object arg, PillarmanMode mode) {
+		return arg instanceof Component name && name.getContents() instanceof TranslatableContents key
+				&& key.getKey().equals(PillarmanModeCommand.modeKey(mode));
 	}
 
 	private static Object[] args(Component message) {
