@@ -215,7 +215,9 @@ public final class StandUserSize {
 		if (PehkuiScaleBridge.step(user, maxStep)) return true;
 		AttributeInstance scale = user.getAttribute(Attributes.SCALE);
 		if (scale == null || scale.getBaseValue() == 1) return false;
-		scale.setBaseValue(BodyScaleMath.towardOne((float) scale.getBaseValue(), maxStep));
+		double next = BodyScaleMath.towardOne(scale.getBaseValue(), maxStep);
+		if (next == scale.getBaseValue()) return false;
+		scale.setBaseValue(next);
 		return true;
 	}
 }

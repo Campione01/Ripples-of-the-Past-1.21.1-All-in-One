@@ -19,6 +19,7 @@ public final class StandUserSizeMathTest {
 
 	public static void main(String[] args) {
 		growthAndShrink();
+		recoveryEndsOnTheLastPaidStep();
 		juvenileAndSpecies();
 		incomingDamage();
 		equipment();
@@ -55,6 +56,22 @@ public final class StandUserSizeMathTest {
 		near(BodyScaleMath.largeSpecies(1.49, 1.5), 1);
 		near(BodyScaleMath.largeSpecies(1.5, 1.5), 1.5);
 		near(BodyScaleMath.stats(0.5, 1.55, 1, 1, 0.2, 1.6, 0.4), 0.775);
+	}
+
+	private static void recoveryEndsOnTheLastPaidStep() {
+		float shrunk = 0.15F;
+		double enlarged = 1.85;
+		for (int step = 1; step <= 170; step++) {
+			shrunk = BodyScaleMath.towardOne(shrunk, 0.005F);
+			enlarged = BodyScaleMath.towardOne(enlarged, 0.005F);
+			if (step == 169) {
+				near(shrunk, 0.995);
+				near(enlarged, 1.005);
+			}
+		}
+		if (shrunk != 1 || enlarged != 1) {
+			throw new AssertionError("Recovery would charge another step at " + shrunk + " or " + enlarged);
+		}
 	}
 
 	private static double stats(double size, double juvenile) {
