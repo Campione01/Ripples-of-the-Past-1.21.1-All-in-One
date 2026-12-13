@@ -76,6 +76,9 @@ public final class CoreFrontendTextSmokeTest {
 				"the locked hand message says what is held");
 		require(!text(cn, "coco_jumbo.arrow.inhibited").contains("『"), "an enchantment is no named move: no 『』");
 		require(text(tw, "hamonSkill.liquid_walking.desc").contains("%s 可停用"), "a key name keeps its spaces in Chinese");
+		// player feedback, R775 PFB-2: the published Part 7 titles, not the near-homophone 彪马
+		require("飙马野郎".equals(text(cn, "jojo_ripples.story_part.p7")) && "飆馬野郎".equals(text(tw, "jojo_ripples.story_part.p7")),
+				"Part 7 reads 飙马野郎 (zh_cn) and 飆馬野郎 (zh_tw)");
 	}
 
 	private static JsonObject lang(String locale) {
