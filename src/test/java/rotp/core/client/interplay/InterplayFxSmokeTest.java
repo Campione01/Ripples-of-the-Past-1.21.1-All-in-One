@@ -7,14 +7,12 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 
 import rotp.core.api.client.interplay.InterplayCueLooks;
 import rotp.core.api.interplay.Element;
@@ -34,7 +32,7 @@ import net.neoforged.fml.loading.LoadingModList;
  * The visible side of interplay (cohesion review A.5): every element's cue has its own particles and sound, a cue whose
  * rule names an element plays that element and an add-on can name its own, the first time brings a plain short notice in
  * the three languages, and Silver Chariot's burning rapier (RapierFireChecks) catches fire, burns and goes out as one
- * event per change, with real flames where they can be drawn and the sprites under a shader pack.
+ * event per change, in Magician's Red's own fire.
  */
 public final class InterplayFxSmokeTest {
 	private static final List<String> LANGUAGES = List.of("en_us", "zh_cn", "zh_tw");
@@ -54,7 +52,6 @@ public final class InterplayFxSmokeTest {
 		verifyPlacement();
 		verifyTexts(root);
 		verifySounds(root);
-		verifyShader(root);
 		verifyWiring(root);
 		int rapier = RapierFireChecks.runChecks(root);
 		System.out.println("Interplay FX checks passed: " + checks + " cue checks, " + rapier + " rapier checks");
@@ -181,7 +178,7 @@ public final class InterplayFxSmokeTest {
 		List<String> keys = List.of(InterplayCueRenderer.NOTICE, InterplayCueRenderer.FOUND,
 				JojoMod.resLoc("flame_rapier").toLanguageKey("interplay", "notice"),
 				JojoMod.resLoc("rapier_extinguish").toLanguageKey("interplay", "notice"),
-				"jojo_ripples.subtitle.silver_chariot_rapier_ignite", "jojo_ripples.subtitle.silver_chariot_rapier_hiss");
+				"jojo_ripples.subtitle.silver_chariot_rapier_hiss");
 		for (String language : LANGUAGES) {
 			JsonObject lang = json(root.resolve("src/main/resources/assets/jojo_ripples/lang/" + language + ".json"));
 			for (String key : keys) {
@@ -200,7 +197,8 @@ public final class InterplayFxSmokeTest {
 
 	private static void verifySounds(Path root) throws IOException {
 		JsonObject sounds = json(root.resolve("src/main/resources/assets/jojo_ripples/sounds.json"));
-		for (String event : List.of("silver_chariot_rapier_ignite", "silver_chariot_rapier_hiss")) {
+		check(!sounds.has("silver_chariot_rapier_ignite"), "the blade catches fire with Magician's Red's sound, not one of its own");
+		for (String event : List.of("silver_chariot_rapier_hiss")) {
 			check(sounds.has(event), "sounds.json plays " + event);
 			JsonObject entry = sounds.getAsJsonObject(event);
 			String subtitle = entry.get("subtitle").getAsString();
@@ -216,40 +214,8 @@ public final class InterplayFxSmokeTest {
 			}
 		}
 		String fire = Files.readString(root.resolve("src/main/java/rotp/core/client/entityrender/stand/RapierFire.java"));
-		check(fire.contains("JojoMod.resLoc(\"silver_chariot_rapier_ignite\")") && fire.contains("JojoMod.resLoc(\"silver_chariot_rapier_hiss\")"),
-				"the blade plays the sounds sounds.json defines");
-	}
-
-	private static void verifyShader(Path root) throws IOException {
-		Path core = root.resolve("src/main/resources/assets/jojo_ripples/shaders/core");
-		JsonObject program = json(core.resolve("rapier_flame.json"));
-		check(program.get("vertex").getAsString().equals("jojo_ripples:rapier_flame")
-				&& program.get("fragment").getAsString().equals("jojo_ripples:rapier_flame"), "the flame program names its stages");
-		check(program.getAsJsonArray("samplers").isEmpty(), "the flames need no texture");
-		Set<String> declared = new HashSet<>();
-		for (JsonElement uniform : program.getAsJsonArray("uniforms")) {
-			declared.add(uniform.getAsJsonObject().get("name").getAsString());
-		}
-		String vertex = Files.readString(core.resolve("rapier_flame.vsh"));
-		String fragment = Files.readString(core.resolve("rapier_flame.fsh"));
-		Matcher uniforms = Pattern.compile("uniform\\s+\\w+\\s+(\\w+)\\s*;").matcher(vertex + fragment);
-		int used = 0;
-		while (uniforms.find()) {
-			used++;
-			check(declared.contains(uniforms.group(1)), "the program declares the uniform " + uniforms.group(1));
-		}
-		check(used >= 7 && declared.contains("GameTime"), "the flames move with the game's time");
-		Matcher inputs = Pattern.compile("(?m)^in\\s+\\w+\\s+(\\w+)\\s*;").matcher(vertex);
-		List<String> format = DefaultVertexFormat.POSITION_TEX_COLOR.getElementAttributeNames();
-		int read = 0;
-		while (inputs.find()) {
-			read++;
-			check(format.contains(inputs.group(1)), "the vertex stage reads the flame mesh's own attribute " + inputs.group(1));
-		}
-		check(read == format.size(), "the vertex stage reads all of the flame mesh");
-		String flames = Files.readString(root.resolve("src/main/java/rotp/core/client/entityrender/stand/RapierFlames.java"));
-		check(count(flames, "DefaultVertexFormat.POSITION_TEX_COLOR") == 4 && !flames.contains("DefaultVertexFormat.NEW_ENTITY"),
-				"the shader, the meshes and the render types share one format");
+		check(fire.contains("JojoMod.resLoc(\"silver_chariot_rapier_hiss\")") && !fire.contains("silver_chariot_rapier_ignite"),
+				"the blade plays the sound sounds.json defines");
 	}
 
 	private static void verifyWiring(Path root) throws IOException {
@@ -261,27 +227,20 @@ public final class InterplayFxSmokeTest {
 		check(renderer.indexOf("RapierFire.onCue(") < renderer.indexOf("show(level, CueLook.of("),
 				"the rapier's cues play as the blade, the rest as their element");
 
-		String flames = Files.readString(root.resolve("src/main/java/rotp/core/client/entityrender/stand/RapierFlames.java"));
-		String sky = section(flames, "if (stage == RenderLevelStageEvent.Stage.AFTER_SKY) {", "}");
-		check(sky.contains("blades = 0;") && sky.contains("levelPass = true;"),
-				"each frame starts with no blades, in the world pass");
-		String particles = section(flames, "else if (stage == RenderLevelStageEvent.Stage.AFTER_PARTICLES) {", "\n\t\t}\n\t}");
-		check(particles.contains("levelPass = false;") && particles.contains("draw(event.getCamera());")
-				&& particles.contains("finally {\n\t\t\t\tblades = 0;"),
-				"the blades are drawn with the particles and then let go, even if drawing fails");
-		check(flames.contains("public static void onRegisterShaders(RegisterShadersEvent event) {\n\t\t\tshader = null;"),
-				"a reload drops the old shader before the new one loads");
+		String fire = Files.readString(root.resolve("src/main/java/rotp/core/client/entityrender/stand/RapierFire.java"));
+		check(section(fire, "if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_SKY) {", "}").contains("levelPass = true;")
+				&& section(fire, "else if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_PARTICLES) {", "}")
+						.contains("levelPass = false;"),
+				"the blade's smoke comes from its place in the world only while the world is drawn");
 
 		String layer = Files.readString(root.resolve("src/main/java/rotp/core/client/entityrender/stand/SilverChariotRapierFlameLayer.java"));
-		check(layer.contains("boolean realistic = !RapierFire.shaderPack() && RapierFlames.loaded();"),
-				"under a shader pack, or without the shader, the blade keeps the fire sprites");
-		check(layer.contains("else if (!capture) {"), "mask captures and shadow passes draw no real flames");
-		check(layer.contains("sprites = !inWorld || !RapierFlames.add("),
-				"a blade drawn outside the world pass, or past a full frame, keeps the sprites");
-		check(layer.contains("if (itself) {\n\t\t\temit(entity, poseStack, inWorld, sprites);"),
-				"smoke and bursts come from the Stand itself, not its afterimages");
-		check(layer.contains("boolean itself = !capture && (standRenderer == null || !standRenderer.rendersAfterimage());"),
+		check(layer.contains("if (itself) {\n\t\t\temit(entity, poseStack);"),
+				"smoke and flashes come from the Stand itself, not its afterimages");
+		check(layer.contains("boolean itself = !capture && (standRenderer == null || !standRenderer.rendersAfterimage());")
+				&& layer.contains("boolean capture = EntityMaskPostEffect.isCapturePass() || ClientRenderCompatibility.isIrisShadowPass();"),
 				"an afterimage, a mask capture or a shadow pass is not the Stand itself");
+		check(layer.contains("if (strength > 0.0F) {\n\t\t\trenderRapierFlames(poseStack, buffer.getBuffer(ModRenderTypes.standTranslucent("),
+				"the fire is drawn whenever the blade burns, with or without a shader pack");
 		String stand = Files.readString(root.resolve("src/main/java/rotp/core/client/entityrender/stand/StandEntityRenderer.java"));
 		check(stand.contains("boolean rendersAfterimage() {\n\t\treturn surfaceDiagnosticAfterimageDepth > 0;"),
 				"the renderer tells an afterimage from the Stand");
@@ -294,14 +253,6 @@ public final class InterplayFxSmokeTest {
 		check(from >= 0, "found: " + start);
 		int to = text.indexOf(end, from + start.length());
 		return text.substring(from, to < 0 ? text.length() : to);
-	}
-
-	private static int count(String text, String part) {
-		int count = 0;
-		for (int at = text.indexOf(part); at >= 0; at = text.indexOf(part, at + 1)) {
-			count++;
-		}
-		return count;
 	}
 
 	private static JsonObject json(Path file) throws IOException {

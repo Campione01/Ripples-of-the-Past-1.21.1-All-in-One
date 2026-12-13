@@ -3,17 +3,28 @@ package rotp.core.client.entityrender.stand;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Arrays;
-import java.util.Random;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.joml.Matrix4f;
 
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
+
+import rotp.core.client.util.functions.ClientUtil;
+
 /**
  * Silver Chariot's burning rapier on the client: when the blade catches fire and goes out as the cue and the flag tell it
- * (one event each, whichever comes first), how strongly it burns over time, where its flames stand and face, and what is
- * cleared when the player leaves the world.
+ * (one event each, whichever comes first), how strongly it burns over time, that it burns with Magician's Red's own fire
+ * (its sprites, quads, light, sound and flame particle, sized as Red Bind's rope flames), and what is cleared when the
+ * player leaves the world.
  */
 public final class RapierFireChecks {
+	private static final String STAND = "src/main/java/rotp/core/client/entityrender/stand/";
+	private static final String MR = "src/main/java/rotp/core/impl/stands/magiciansred/client/";
 	private static int checks;
 
 	private RapierFireChecks() {}
@@ -27,10 +38,9 @@ public final class RapierFireChecks {
 		verifyForget();
 		verifyCueIds(root);
 		verifyBladePoints();
-		verifyAxes();
-		verifyCorners();
-		verifySort();
-		verifyCapacity();
+		verifyMagiciansRedLook(root);
+		verifyFlameMesh();
+		verifyMagiciansRedSoundAndParticle(root);
 		return checks;
 	}
 
@@ -90,20 +100,21 @@ public final class RapierFireChecks {
 	private static void verifyStrength() {
 		RapierFire.State state = new RapierFire.State();
 		check(state.strength(0.0F) == 0.0F, "a blade never lit shows no flame");
+		check(!state.flashing(0), "a blade never lit shows no flash");
 		state.observe(true, false, 10);
 		check(state.strength(10.0F) == 0.0F, "the flame starts from nothing as the blade catches");
 		check(near(state.strength(10.0F + RapierFire.RAMP_TICKS * 0.5F), 0.5F), "the flame grows over its first ticks");
 		check(state.strength(10.0F + RapierFire.RAMP_TICKS) == 1.0F, "then burns fully");
 		check(state.strength(200.0F) == 1.0F, "and keeps burning fully");
-		check(near(state.flare(10.0F), 1.0F + RapierFire.FLARE), "the flames leap as the blade catches");
-		check(state.flare(10.0F + RapierFire.FLARE_TICKS * 0.5F) > 1.0F, "the leap settles over a few ticks");
-		check(state.flare(10.0F + RapierFire.FLARE_TICKS) == 1.0F, "then the flames keep their height");
+		check(state.flashing(10) && state.flashing(10 + RapierFire.FLASH_TICKS - 1),
+				"Magician's Red's flames flash round the blade as it catches");
+		check(!state.flashing(10 + RapierFire.FLASH_TICKS), "for a moment only");
 
 		state.observe(false, false, 300);
 		check(state.strength(300.0F) == 1.0F, "a burn-out starts from the full flame");
 		check(near(state.strength(300.0F + RapierFire.DIE_DOWN_TICKS * 0.5F), 0.5F), "and dies down");
 		check(state.strength(300.0F + RapierFire.DIE_DOWN_TICKS) == 0.0F, "until it is gone");
-		check(state.flare(300.0F) == 1.0F, "an unlit blade does not leap");
+		check(!state.flashing(301), "an unlit blade does not flash");
 
 		RapierFire.State doused = new RapierFire.State();
 		doused.observe(true, false, 10);
@@ -112,8 +123,7 @@ public final class RapierFireChecks {
 
 		RapierFire.State seen = new RapierFire.State();
 		seen.lit = true;
-		check(seen.strength(5.0F) == 1.0F && seen.flare(5.0F) == 1.0F,
-				"a blade that came into view burning burns fully, with no leap");
+		check(seen.strength(5.0F) == 1.0F && !seen.flashing(5), "a blade that came into view burning burns fully, no flash");
 
 		check(!state.finished(305), "a dying flame is kept while it fades");
 		state.smoke = false;
@@ -144,149 +154,255 @@ public final class RapierFireChecks {
 		check(stand.contains("JojoMod.resLoc(\"" + RapierFire.RAPIER_EXTINGUISH.getPath() + "\")")
 				&& RapierFire.RAPIER_EXTINGUISH.getNamespace().equals("jojo_ripples"),
 				"the extinguish cue the client plays is the one StandEntity sends");
-		String fire = Files.readString(root.resolve("src/main/java/rotp/core/client/entityrender/stand/RapierFire.java"));
+		String fire = Files.readString(root.resolve(STAND + "RapierFire.java"));
 		check(fire.contains("onLevelUnload(LevelEvent.Unload event)") && fire.contains("onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event)")
 				&& count(fire, "forget();") == 2 && fire.contains("onLeave(EntityLeaveLevelEvent event)")
 				&& fire.contains("STATES.remove(event.getEntity().getId())"),
 				"the blades are forgotten on unload, on logging out and when a Stand leaves");
-		check(count(fire, "irisShaderPackInUse()") == 1 && fire.contains("public static void onClientTick(ClientTickEvent.Post event)"),
-				"the shader pack is read once a tick, not every frame");
 	}
 
 	private static void verifyBladePoints() {
-		float[] points = new float[RapierFlames.POINTS * 3];
-		float scale = RapierFlames.bladePoints(new Matrix4f(), points, 0);
+		float[] points = new float[RapierFire.POINTS * 3];
+		float scale = RapierFire.bladePoints(new Matrix4f(), points, 0);
 		check(near(scale, 1.0F), "an unscaled blade has scale one: " + scale);
-		check(near(points[2], RapierFlames.BLADE_FROM / 16.0F) && near(points[points.length - 1], RapierFlames.BLADE_TO / 16.0F),
-				"the flames run from past the guard to the tip along the blade");
-		for (int i = 0; i < RapierFlames.POINTS; i++) {
-			check(points[i * 3] == 0.0F && points[i * 3 + 1] == 0.0F, "the flames stand on the blade's line");
+		check(near(points[2], RapierFire.BLADE_FROM / 16.0F) && near(points[points.length - 1], RapierFire.BLADE_TO / 16.0F),
+				"smoke and flashes come from past the guard to the tip along the blade");
+		for (int i = 0; i < RapierFire.POINTS; i++) {
+			check(points[i * 3] == 0.0F && points[i * 3 + 1] == 0.0F, "the points lie on the blade's line");
 		}
-		float[] big = new float[RapierFlames.POINTS * 3 + 6];
-		float bigScale = RapierFlames.bladePoints(new Matrix4f().translate(1.0F, 2.0F, 3.0F).scale(2.0F), big, 6);
+		float[] big = new float[RapierFire.POINTS * 3 + 6];
+		float bigScale = RapierFire.bladePoints(new Matrix4f().translate(1.0F, 2.0F, 3.0F).scale(2.0F), big, 6);
 		check(near(bigScale, 2.0F), "a Stand drawn twice as large has twice the blade: " + bigScale);
 		check(near(big[6], 1.0F) && near(big[7], 2.0F), "the pose places the points, written from the offset");
 		check(big[0] == 0.0F, "nothing is written before the offset");
-		check(RapierFlames.flameHeight(1.0F, 0, 1.0F, 1.0F) > RapierFlames.flameHeight(1.0F, RapierFlames.POINTS - 1, 1.0F, 1.0F),
-				"the flame at the tip is shorter than the one by the guard");
-		check(RapierFlames.flameHeight(1.0F, 0, 0.2F, 1.0F) < RapierFlames.flameHeight(1.0F, 0, 1.0F, 1.0F),
-				"a dying flame is shorter");
-		check(near(RapierFlames.flameHeight(2.0F, 0, 1.0F, 1.5F), RapierFlames.FLAME_HEIGHT * 2.0F * 1.5F),
-				"the flame grows with the blade and its leap");
-		check(RapierFlames.flameWidth(1.0F, 0.0F) < RapierFlames.flameWidth(1.0F, 1.0F), "a dying flame is narrower");
 	}
 
-	private static void verifyAxes() {
-		float[] axes = new float[6];
-		RapierFlames.axes(0.0F, 0.0F, -5.0F, 0.0F, 1.0F, 0.0F, axes);
-		checkFrame(axes, 0.0F, 0.0F, -5.0F);
-		check(near(axes[4], 1.0F), "a flame straight ahead rises straight up");
-		check(near(axes[1], 0.0F), "and its width lies level");
+	/**
+	 * Magician's Red draws all its fire (its body flames, Red Bind, Crossfire Hurricane) with the same quads; the rapier,
+	 * in Silver Chariot's hand or thrown, draws the same ones with the same sprites, render type and light.
+	 */
+	private static void verifyMagiciansRedLook(Path root) throws IOException {
+		String layer = plain(Files.readString(root.resolve(STAND + "SilverChariotRapierFlameLayer.java")));
+		String thrown = plain(Files.readString(root.resolve("src/main/java/rotp/core/impl/stands/silverchariot/client/SCRapierRenderer.java")));
+		String body = plain(Files.readString(root.resolve(STAND + "MagiciansRedFlameLayer.java")));
+		String bind = plain(Files.readString(root.resolve(MR + "MRRedBindRenderer.java")));
+		String hurricane = plain(Files.readString(root.resolve(MR + "MRCrossfireHurricaneRenderer.java")));
+		List<String> quads = List.of(
+				"for (int yRot = 0; yRot < 4; yRot++) {",
+				"float flameScale = width * 1.4F;",
+				"poseStack.scale(flameScale, flameScale, flameScale);",
+				"float xHalfWidth = 0.5F;",
+				"float heightLeft = height / flameScale;",
+				"poseStack.mulPose(Axis.YP.rotation(yRot * Mth.HALF_PI));",
+				"poseStack.translate(0.0D, 0.0D, -0.4F + (int) heightLeft * 0.02F);",
+				"for (int i = 0; heightLeft > 0.0F; i++) {",
+				"if (i / 2 % 2 == 0) {",
+				"xHalfWidth - xOffset, xOffset - yOffset, zOffset, texU1, texV1",
+				"-xHalfWidth - xOffset, xOffset - yOffset, zOffset, texU0, texV1",
+				"-xHalfWidth - xOffset, 1.4F - yOffset, zOffset, texU0, texV0",
+				"xHalfWidth - xOffset, 1.4F - yOffset, zOffset, texU1, texV0",
+				"heightLeft -= 0.45F;",
+				"yOffset -= 0.45F;",
+				"xHalfWidth *= 0.9F;",
+				"zOffset += 0.03F;");
+		for (String line : quads) {
+			check(body.contains(line) && bind.contains(line) && hurricane.contains(line),
+					"Magician's Red draws its fire with: " + line);
+			check(layer.contains(line), "the rapier in Silver Chariot's hand burns with Magician's Red's quads: " + line);
+			check(thrown.contains(line), "a thrown rapier burns with Magician's Red's quads: " + line);
+		}
+		for (String sprite : List.of("JojoMod.resLoc(\"block/mr_fire_0\")", "JojoMod.resLoc(\"block/mr_fire_1\")")) {
+			check(body.contains(sprite) && bind.contains(sprite), "Magician's Red's fire is " + sprite);
+			check(layer.contains(sprite) && thrown.contains(sprite), "the burning rapier shows " + sprite);
+		}
+		check(SilverChariotRapierFlameLayer.MR_FIRE_0.toString().equals("jojo_ripples:block/mr_fire_0")
+				&& SilverChariotRapierFlameLayer.MR_FIRE_1.toString().equals("jojo_ripples:block/mr_fire_1"),
+				"the layer names Magician's Red's two fire sprites");
+		for (String text : List.of(layer, thrown)) {
+			check(!text.contains("withDefaultNamespace(\"block/fire"), "the rapier no longer burns with Minecraft's fire");
+		}
+		String type = "ModRenderTypes.standTranslucent(InventoryMenu.BLOCK_ATLAS)";
+		check(body.contains(type) && bind.contains(type) && layer.contains(type) && thrown.contains(type),
+				"the rapier's fire blends as Magician's Red's does");
+		check(body.contains("poseStack.mulPose(Axis.XP.rotationDegrees(180));") && body.contains(".setNormal(pose, 0, 1, 0);")
+				&& layer.contains(".setNormal(0.0F, 1.0F, 0.0F);") && thrown.contains(".setNormal(0.0F, 1.0F, 0.0F);"),
+				"Magician's Red's body flames rise and face up; the rapier's face up as they do");
+		check(body.contains(".setLight(ClientUtil.MAX_LIGHT)") && bind.contains("int flameLight = ClientUtil.MAX_LIGHT;")
+				&& layer.contains(".setLight(ClientUtil.MAX_LIGHT)") && thrown.contains(".setLight(ClientUtil.MAX_LIGHT)"),
+				"Magician's Red's fire and the rapier's glow at full light, day or night");
+		check(layer.contains("FastColor.ARGB32.color(FastColor.as8BitChannel(alpha), 0xFFFFFFFF)")
+				&& body.contains("FastColor.ARGB32.color(FastColor.as8BitChannel(renderState.alpha), 0xFFFFFFFF)"),
+				"untinted, its sprites' own colours, fading only with the Stand");
+		check(layer.contains("RenderType.outline(InventoryMenu.BLOCK_ATLAS)") && body.contains("RenderType.outline(InventoryMenu.BLOCK_ATLAS)"),
+				"the fire keeps its outline under glowing");
 
-		RapierFlames.axes(3.0F, 1.5F, -4.0F, 0.0F, 1.0F, 0.0F, axes);
-		checkFrame(axes, 3.0F, 1.5F, -4.0F);
-		check(axes[4] > 0.9F, "a flame above and aside still rises up: " + axes[4]);
+		// Red Bind's rope flame: its width and length, one every REPEATING_PART_LENGTH along the rope
+		Matcher flame = Pattern.compile("addFlame\\(0, 1\\.0F, 0, ([0-9.]+)F, ([0-9.]+)F, Direction\\.NORTH\\);").matcher(bind);
+		check(flame.find(), "Red Bind's rope flame is found");
+		float width = Float.parseFloat(flame.group(1));
+		float height = Float.parseFloat(flame.group(2));
+		check(SilverChariotRapierFlameLayer.FLAME_WIDTH == width && SilverChariotRapierFlameLayer.FLAME_HEIGHT == height,
+				"the rapier's flames are Red Bind's size: " + width + " by " + height);
+		Matcher repeat = Pattern.compile("REPEATING_PART_LENGTH = ([0-9.]+)F / 16F;").matcher(bind);
+		check(repeat.find(), "Red Bind's flame spacing is found");
+		float spacing = Float.parseFloat(repeat.group(1));
+		float[] starts = SilverChariotRapierFlameLayer.FLAME_STARTS;
+		for (int i = 1; i < starts.length; i++) {
+			float step = starts[i - 1] - starts[i];
+			check(step > 0.0F && step <= spacing, "the flames follow one another down the blade as along Red Bind: " + step);
+		}
+		check(count(thrown, ", " + (int) width + ", " + (int) height + ", Direction.NORTH)") == starts.length,
+				"a thrown rapier has as many flames of the same size");
+	}
 
-		// Looking down on the Stand from above, the flames keep pointing the same way as it passes beneath.
-		float[] previous = null;
-		float worst = 0.0F;
-		for (int i = -40; i <= 40; i++) {
-			float x = i * 0.01F;
-			RapierFlames.axes(x, -5.0F, 0.02F, 0.0F, 0.0F, -1.0F, axes);
-			checkFrame(axes, x, -5.0F, 0.02F);
-			if (previous != null) {
-				float dot = axes[3] * previous[3] + axes[4] * previous[4] + axes[5] * previous[5];
-				worst = Math.max(worst, (float) Math.toDegrees(Math.acos(Math.min(1.0F, dot))));
+	/** The flames' actual quads, drawn into a recorder: where they stand on the blade, their light, colour and sprites. */
+	private static void verifyFlameMesh() {
+		float[] uv = {0.0F, 0.0F, 0.25F, 0.5F, 0.5F, 0.5F, 0.75F, 1.0F};
+		int color = 0x80FFFFFF;
+		Recorder recorder = new Recorder();
+		SilverChariotRapierFlameLayer.renderRapierFlames(new PoseStack(), recorder, uv, color);
+		List<Recorder.Vertex> vertices = recorder.vertices;
+		float[] starts = SilverChariotRapierFlameLayer.FLAME_STARTS;
+		int perFlame = vertices.size() / starts.length;
+		check(vertices.size() == starts.length * 4 * 3 * 4,
+				"each flame is Red Bind's: four sides of three stacked quads: " + vertices.size());
+		float tip = Float.MAX_VALUE;
+		boolean first = false;
+		boolean second = false;
+		for (int k = 0; k < starts.length; k++) {
+			float near = -Float.MAX_VALUE;
+			float far = Float.MAX_VALUE;
+			for (int v = k * perFlame; v < (k + 1) * perFlame; v++) {
+				Recorder.Vertex vertex = vertices.get(v);
+				float x = vertex.x * 16.0F;
+				float y = vertex.y * 16.0F;
+				float z = vertex.z * 16.0F;
+				near = Math.max(near, z);
+				far = Math.min(far, z);
+				check(Math.sqrt(x * x + y * y) <= 2.0, "the fire wraps the blade closely: " + x + ", " + y);
+				check(vertex.color == color, "the flame is drawn in its colour");
+				check(vertex.light == ClientUtil.MAX_LIGHT, "at full light");
+				boolean inFirst = corner(vertex.u, uv[0], uv[2]) && corner(vertex.v, uv[1], uv[3]);
+				boolean inSecond = corner(vertex.u, uv[4], uv[6]) && corner(vertex.v, uv[5], uv[7]);
+				check(inFirst || inSecond, "every quad shows one of the two fire sprites whole");
+				first |= inFirst;
+				second |= inSecond;
 			}
-			previous = axes.clone();
+			check(Math.abs(near - starts[k]) < 1.0E-3F, "flame " + k + " rises from its place on the blade: " + near);
+			check(near - far > 6.0F && near - far < 7.0F, "flame " + k + " is as long as Red Bind's: " + (near - far));
+			tip = Math.min(tip, far);
 		}
-		check(worst < 20.0F, "a flame passing beneath the camera turns smoothly, at most " + worst + " degrees a step");
+		check(first && second, "both of Magician's Red's fire sprites burn on the blade");
+		check(starts[0] >= -2.5F, "the fire starts at the guard: " + starts[0]);
+		check(tip <= -19.0F && tip >= -20.0F, "the fire reaches the tip and licks just past it: " + tip);
 
-		float[] sweep = null;
-		float sweepWorst = 0.0F;
-		for (int degrees = 0; degrees <= 90; degrees++) {
-			// the camera looks down at the flame, lower and lower until straight down
-			double angle = Math.toRadians(degrees);
-			float y = (float) -Math.sin(angle) * 5.0F;
-			float z = (float) -Math.cos(angle) * 5.0F;
-			RapierFlames.axes(0.3F, y, z, 0.0F, (float) Math.cos(angle), (float) -Math.sin(angle), axes);
-			checkFrame(axes, 0.3F, y, z);
-			if (sweep != null) {
-				float dot = axes[3] * sweep[3] + axes[4] * sweep[4] + axes[5] * sweep[5];
-				sweepWorst = Math.max(sweepWorst, (float) Math.toDegrees(Math.acos(Math.min(1.0F, dot))));
-			}
-			sweep = axes.clone();
+		// held level, raised or pointing away, the blade's fire is lit from above as Magician's Red's rising body flames
+		Recorder tilted = new Recorder();
+		PoseStack held = new PoseStack();
+		held.mulPose(Axis.YP.rotationDegrees(70.0F));
+		held.mulPose(Axis.XP.rotationDegrees(-30.0F));
+		SilverChariotRapierFlameLayer.renderRapierFlames(held, tilted, uv, color);
+		boolean up = tilted.vertices.size() == vertices.size();
+		for (Recorder.Vertex vertex : tilted.vertices) {
+			up &= near(vertex.normalX, 0.0F) && near(vertex.normalY, 1.0F) && near(vertex.normalZ, 0.0F);
 		}
-		check(sweepWorst < 20.0F, "a camera turning from level to straight down turns the flames smoothly: " + sweepWorst);
-
-		RapierFlames.axes(0.0F, -5.0F, 0.0F, 0.0F, -1.0F, 0.0F, axes);
-		checkFrame(axes, 0.0F, -5.0F, 0.0F);
+		check(up, "the flames face up whichever way the blade points, lit as Magician's Red's body flames");
 	}
 
-	private static void checkFrame(float[] axes, float x, float y, float z) {
-		float length = (float) Math.sqrt(x * x + y * y + z * z);
-		float right = (float) Math.sqrt(axes[0] * axes[0] + axes[1] * axes[1] + axes[2] * axes[2]);
-		float up = (float) Math.sqrt(axes[3] * axes[3] + axes[4] * axes[4] + axes[5] * axes[5]);
-		check(near(right, 1.0F) && near(up, 1.0F), "right and up are unit length: " + Arrays.toString(axes));
-		check(Math.abs(axes[0] * axes[3] + axes[1] * axes[4] + axes[2] * axes[5]) < 1.0E-3F, "right and up are square");
-		check(Math.abs((axes[0] * x + axes[1] * y + axes[2] * z) / length) < 1.0E-3F
-				&& Math.abs((axes[3] * x + axes[4] * y + axes[5] * z) / length) < 1.0E-3F,
-				"the quad faces the camera: " + Arrays.toString(axes));
+	private static void verifyMagiciansRedSoundAndParticle(Path root) throws IOException {
+		String fire = Files.readString(root.resolve(STAND + "RapierFire.java"));
+		String burst = Files.readString(root.resolve("src/main/java/rotp/core/impl/stands/magiciansred/MagiciansRedFlameBurstAbility.java"));
+		check(burst.contains("ModSoundEvents.MAGICIANS_RED_FIRE_BLAST.get()"), "Magician's Red's fire sounds with its fire blast");
+		String ignite = section(fire, "case IGNITE -> {", "}");
+		check(ignite.contains("sound = ModSoundEvents.MAGICIANS_RED_FIRE_BLAST.get();"),
+				"the blade catches fire with Magician's Red's fire sound");
+		check(section(fire, "case DOUSE -> {", "}").contains("sound = HISS;"), "and hisses when water puts it out");
+		String streams = Files.readString(root.resolve("src/main/java/rotp/core/client/entityrender/entities/FlameRenderer.java"));
+		check(streams.contains("ModParticles.FLAME_ONE_TICK.get()"), "Magician's Red's flame streams are its one-tick flame");
+		String emit = section(fire, "static void emit(StandEntity stand, float[] points, int count, float scale) {", "\n\t}\n");
+		check(emit.contains("level.addParticle(ModParticles.FLAME_ONE_TICK.get(),")
+				&& emit.contains("if (state.burst || state.flashing(tick)) {"),
+				"the blade flashes with that flame as it catches");
+		check(!emit.contains("ParticleTypes.FLAME") && !emit.contains("ParticleTypes.SMALL_FLAME") && !emit.contains("ParticleTypes.LAVA"),
+				"and no Minecraft flame or lava of another look");
+		check(fire.contains("SoundEvents.FIRE_AMBIENT"), "it crackles as Magician's Red's fire does");
 	}
 
-	private static void verifyCorners() {
-		float[] axes = {1.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F};
-		float[] corners = new float[12];
-		RapierFlames.flameCorners(2.0F, 3.0F, -4.0F, 0.4F, 1.0F, axes, corners);
-		check(near(corners[1], 3.0F - RapierFlames.FOOT) && near(corners[4], 3.0F - RapierFlames.FOOT),
-				"the flame's foot lies below the blade, so the fire wraps it");
-		check(near(corners[7], 4.0F - RapierFlames.FOOT) && near(corners[10], 4.0F - RapierFlames.FOOT),
-				"its tip lies above by the rest of its height");
-		check(near(corners[3] - corners[0], 0.4F) && near(corners[6] - corners[9], 0.4F), "it is as wide as asked, foot and tip");
-		check(near((corners[0] + corners[3]) * 0.5F, 2.0F) && corners[2] == -4.0F && corners[11] == -4.0F,
-				"it stands centred on the point, in the camera-facing plane");
+	private static boolean corner(float value, float from, float to) {
+		return value == from || value == to;
 	}
 
-	private static void verifySort() {
-		Random random = new Random(7);
-		int count = 40;
-		float[] points = new float[count * 3];
-		for (int i = 0; i < points.length; i++) {
-			points[i] = random.nextFloat() * 20.0F - 10.0F;
-		}
-		int[] order = new int[count];
-		float[] distance = new float[count];
-		RapierFlames.sortFarToNear(points, count, order, distance);
-		boolean[] seen = new boolean[count];
-		float last = Float.MAX_VALUE;
-		boolean farFirst = true;
-		for (int i = 0; i < count; i++) {
-			seen[order[i]] = true;
-			int at = order[i] * 3;
-			float d = points[at] * points[at] + points[at + 1] * points[at + 1] + points[at + 2] * points[at + 2];
-			farFirst &= d <= last;
-			last = d;
-		}
-		boolean all = true;
-		for (boolean flame : seen) {
-			all &= flame;
-		}
-		check(all, "every flame is drawn once");
-		check(farFirst, "the flames are drawn farthest first, each blending over those behind it");
+	/** One source's fire code as the checks read it: Magician's Red's {@code flame.} fields as the layer's plain names. */
+	private static String plain(String source) {
+		return source.replace("flame.width", "width").replace("flame.height", "height");
 	}
 
-	private static void verifyCapacity() {
-		RapierFlames.clearForTest();
-		Matrix4f pose = new Matrix4f().translate(0.0F, 0.0F, -3.0F);
-		for (int i = 0; i < RapierFlames.MAX_BLADES; i++) {
-			check(RapierFlames.add(pose, i, 1.0F, 1.0F), "a frame takes blades up to its room");
+	private static String section(String text, String start, String end) {
+		int from = text.indexOf(start);
+		check(from >= 0, "found: " + start);
+		int to = text.indexOf(end, from + start.length());
+		return text.substring(from, to < 0 ? text.length() : to);
+	}
+
+	/** Position, colour, uv and light of each vertex. */
+	private static final class Recorder implements VertexConsumer {
+		static final class Vertex {
+			float x;
+			float y;
+			float z;
+			int color;
+			float u;
+			float v;
+			int light;
+			float normalX;
+			float normalY;
+			float normalZ;
 		}
-		check(!RapierFlames.add(pose, 99, 1.0F, 1.0F), "a full frame refuses a blade, which keeps its sprites");
-		check(RapierFlames.bladesForTest() == RapierFlames.MAX_BLADES, "the frame holds no more than its room");
-		RapierFlames.clearForTest();
-		check(RapierFlames.add(pose, 1, 0.0F, 1.0F) && RapierFlames.bladesForTest() == 0,
-				"a blade with no flame takes no room");
-		RapierFlames.clearForTest();
+
+		final List<Vertex> vertices = new ArrayList<>();
+		private Vertex current;
+
+		@Override
+		public VertexConsumer addVertex(float x, float y, float z) {
+			current = new Vertex();
+			current.x = x;
+			current.y = y;
+			current.z = z;
+			vertices.add(current);
+			return this;
+		}
+
+		@Override
+		public VertexConsumer setColor(int red, int green, int blue, int alpha) {
+			current.color = alpha << 24 | red << 16 | green << 8 | blue;
+			return this;
+		}
+
+		@Override
+		public VertexConsumer setUv(float u, float v) {
+			current.u = u;
+			current.v = v;
+			return this;
+		}
+
+		@Override
+		public VertexConsumer setUv1(int u, int v) {
+			return this;
+		}
+
+		@Override
+		public VertexConsumer setUv2(int u, int v) {
+			current.light = v << 16 | u;
+			return this;
+		}
+
+		@Override
+		public VertexConsumer setNormal(float x, float y, float z) {
+			current.normalX = x;
+			current.normalY = y;
+			current.normalZ = z;
+			return this;
+		}
 	}
 
 	private static int count(String text, String part) {

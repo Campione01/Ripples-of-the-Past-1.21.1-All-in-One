@@ -1,11 +1,15 @@
 package rotp.core.client.entityrender.stand;
 
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
+
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 
-import rotp.core.api.client.render.ClientRenderCompatibility;
 import rotp.core.api.interplay.Element;
 import rotp.core.api.interplay.Interplay;
 import rotp.core.core.JojoMod;
+import rotp.core.init.ModParticles;
+import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.util.functions.JojoModUtil;
 
@@ -28,41 +32,47 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 
 /**
  * Silver Chariot's burning rapier on this client (the flag StandEntity keeps for its 300 ticks): when it catches fire
- * (a whoosh and a burst of flame), while it burns (crackle, smoke, embers), and when it goes out, hissing in steam when
- * water or rain puts it out or dying down in smoke when it burns out. Every client that sees the Stand plays this from the
- * flag; the players in the interplay get its cue first ({@code flame_rapier}, {@code rapier_extinguish}), which plays it
- * at once, and the flag's change that follows is the same event, not a second one.
+ * (Magician's Red's fire sound and a flash of its flames), while it burns (crackle, smoke), and when it goes out, hissing
+ * in steam when water or rain puts it out or dying down in smoke when it burns out. Every client that sees the Stand
+ * plays this from the flag; the players in the interplay get its cue first ({@code flame_rapier},
+ * {@code rapier_extinguish}), which plays it at once, and the flag's change that follows is the same event, not a second
+ * one.
  */
 @OnlyIn(Dist.CLIENT)
 @EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
 public final class RapierFire {
 	public static final ResourceLocation FLAME_RAPIER = JojoMod.resLoc("flame_rapier");
 	public static final ResourceLocation RAPIER_EXTINGUISH = JojoMod.resLoc("rapier_extinguish");
-	static final ResourceLocation IGNITE_SOUND = JojoMod.resLoc("silver_chariot_rapier_ignite");
 	static final ResourceLocation HISS_SOUND = JojoMod.resLoc("silver_chariot_rapier_hiss");
 	/** A cue and the flag's change this close together are one event: the flag reaches the client right after the cue. */
 	static final int SAME_EVENT_TICKS = 10;
 	static final int RAMP_TICKS = 2;
-	static final int FLARE_TICKS = 6;
-	/** How much taller the flames leap as the blade catches. */
-	static final float FLARE = 0.6F;
+	/** How long Magician's Red's flames flash round the blade as it catches. */
+	static final int FLASH_TICKS = 6;
+	static final int FLASH_FLAMES = 5;
 	static final int DIE_DOWN_TICKS = 12;
 	static final int CRACKLE_ONE_IN = 18;
 	/** A state no draw has collected from for this long is dropped, bursts and all. */
 	static final int FORGET_TICKS = 40;
 	static final int NEVER = Integer.MIN_VALUE / 2;
+	/** Where smoke and flashes come from: points along the blade, in the rapier's pixels, from the guard to the tip. */
+	static final int POINTS = 7;
+	static final float BLADE_FROM = -2.5F;
+	static final float BLADE_TO = -18.5F;
+	static final float BLADE_BLOCKS = (BLADE_FROM - BLADE_TO) / 16.0F;
 
 	private static final Int2ObjectOpenHashMap<State> STATES = new Int2ObjectOpenHashMap<>();
-	private static final SoundEvent IGNITE = SoundEvent.createVariableRangeEvent(IGNITE_SOUND);
 	private static final SoundEvent HISS = SoundEvent.createVariableRangeEvent(HISS_SOUND);
+	private static final Vector3f SCRATCH = new Vector3f();
 	private static int tick;
-	private static boolean shaderPack;
+	private static boolean levelPass;
 
 	private RapierFire() {}
 
@@ -149,10 +159,8 @@ public final class RapierFire {
 			return Mth.clamp(1.0F - (time - outAt) / DIE_DOWN_TICKS, 0.0F, 1.0F);
 		}
 
-		/** The flames' height over their steady height: a leap as the blade catches. */
-		float flare(float time) {
-			float since = time - litAt;
-			return lit && since >= 0.0F && since < FLARE_TICKS ? 1.0F + FLARE * (1.0F - since / FLARE_TICKS) : 1.0F;
+		boolean flashing(int now) {
+			return lit && now - litAt < FLASH_TICKS;
 		}
 
 		boolean pending() {
@@ -169,7 +177,40 @@ public final class RapierFire {
 		if (!Minecraft.getInstance().isPaused()) {
 			tick++;
 		}
-		shaderPack = ClientRenderCompatibility.snapshot().irisShaderPackInUse();
+	}
+
+	@SubscribeEvent
+	public static void onRenderStage(RenderLevelStageEvent event) {
+		if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_SKY) {
+			levelPass = true;
+		}
+		else if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_PARTICLES) {
+			levelPass = false;
+		}
+	}
+
+	/** True while the world is drawn: a pose then has the camera at the origin, axes as the world's. */
+	static boolean inWorldPass() {
+		return levelPass;
+	}
+
+	/**
+	 * The points along the blade into {@code out} from {@code offset}, as the pose places them. Returns the blade's scale,
+	 * its length over the model's.
+	 */
+	static float bladePoints(Matrix4f pose, float[] out, int offset) {
+		for (int i = 0; i < POINTS; i++) {
+			float z = Mth.lerp(i / (float) (POINTS - 1), BLADE_FROM, BLADE_TO) / 16.0F;
+			pose.transformPosition(0.0F, 0.0F, z, SCRATCH);
+			out[offset + i * 3] = SCRATCH.x;
+			out[offset + i * 3 + 1] = SCRATCH.y;
+			out[offset + i * 3 + 2] = SCRATCH.z;
+		}
+		int last = offset + (POINTS - 1) * 3;
+		float dx = out[last] - out[offset];
+		float dy = out[last + 1] - out[offset + 1];
+		float dz = out[last + 2] - out[offset + 2];
+		return Mth.sqrt(dx * dx + dy * dy + dz * dz) / BLADE_BLOCKS;
 	}
 
 	@SubscribeEvent
@@ -232,7 +273,7 @@ public final class RapierFire {
 		float pitch;
 		switch (happened) {
 		case IGNITE -> {
-			sound = IGNITE;
+			sound = ModSoundEvents.MAGICIANS_RED_FIRE_BLAST.get();
 			volume = 0.8F;
 			pitch = 1.0F;
 		}
@@ -265,15 +306,10 @@ public final class RapierFire {
 	static float strength(StandEntity stand, boolean onFire, float partialTick) {
 		State state = STATES.get(stand.getId());
 		if (state == null) {
-			// lit since the last tick: its start (and its leap) is the next tick's; one that came into view lit burns
+			// lit since the last tick: its start is the next tick's; one that came into view lit burns
 			return onFire && stand.tickCount <= 1 ? 1.0F : 0.0F;
 		}
 		return state.strength(tick + partialTick);
-	}
-
-	static float flare(StandEntity stand, float partialTick) {
-		State state = STATES.get(stand.getId());
-		return state != null ? state.flare(tick + partialTick) : 1.0F;
 	}
 
 	static boolean pending(StandEntity stand) {
@@ -281,16 +317,12 @@ public final class RapierFire {
 		return state != null && state.pending();
 	}
 
-	/** Under an Iris shader pack the flames are Minecraft's fire sprites; read once a tick. */
-	static boolean shaderPack() {
-		return shaderPack;
-	}
-
 	/**
-	 * Once a tick however often the blade is drawn: the bursts waiting since the fire caught or went out, and the burning
-	 * blade's smoke and embers. {@code points} holds {@code count} points along the blade in world space.
+	 * Once a tick however often the blade is drawn: Magician's Red's flames flashing as the fire catches, the steam or
+	 * smoke as it goes out, and the burning blade's smoke. {@code points} holds {@code count} points along the blade in
+	 * world space.
 	 */
-	static void emit(StandEntity stand, float[] points, int count, float scale, boolean sprites) {
+	static void emit(StandEntity stand, float[] points, int count, float scale) {
 		State state = STATES.get(stand.getId());
 		Minecraft minecraft = Minecraft.getInstance();
 		ClientLevel level = minecraft.level;
@@ -299,10 +331,16 @@ public final class RapierFire {
 		}
 		state.emittedAt = tick;
 		RandomSource random = level.random;
-		if (state.burst) {
+		if (state.burst || state.flashing(tick)) {
 			state.burst = false;
-			spray(level, random, points, count, ParticleTypes.FLAME, 12, 0.05F * scale, 0.04F, 0.03F);
-			spray(level, random, points, count, ParticleTypes.LAVA, 2, 0.0F, 0.0F, 0.0F);
+			// MR's own one-tick flame, the particle its flame streams are drawn with
+			for (int i = 0; i < FLASH_FLAMES; i++) {
+				int at = random.nextInt(count) * 3;
+				level.addParticle(ModParticles.FLAME_ONE_TICK.get(),
+						points[at] + (random.nextFloat() - 0.5F) * 0.16F * scale,
+						points[at + 1] + (random.nextFloat() - 0.5F) * 0.16F * scale,
+						points[at + 2] + (random.nextFloat() - 0.5F) * 0.16F * scale, 0.0D, 0.0D, 0.0D);
+			}
 		}
 		if (state.steam) {
 			state.steam = false;
@@ -313,16 +351,8 @@ public final class RapierFire {
 			state.smoke = false;
 			spray(level, random, points, count, ParticleTypes.SMOKE, 8, 0.05F * scale, 0.01F, 0.03F);
 		}
-		if (state.lit) {
-			if (random.nextFloat() < 0.35F) {
-				spray(level, random, points, count, ParticleTypes.SMOKE, 1, 0.25F * scale, 0.005F, 0.03F);
-			}
-			if (random.nextFloat() < 0.2F) {
-				spray(level, random, points, count, ParticleTypes.SMALL_FLAME, 1, 0.12F * scale, 0.01F, 0.04F);
-			}
-			if (sprites && random.nextFloat() < 0.6F) {
-				spray(level, random, points, count, ParticleTypes.FLAME, 1, 0.03F * scale, 0.005F, 0.015F);
-			}
+		if (state.lit && random.nextFloat() < 0.35F) {
+			spray(level, random, points, count, ParticleTypes.SMOKE, 1, 0.25F * scale, 0.005F, 0.03F);
 		}
 	}
 
