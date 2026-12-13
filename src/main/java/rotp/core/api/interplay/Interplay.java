@@ -1,20 +1,20 @@
 package rotp.core.api.interplay;
 
-import java.util.EnumSet;
 import java.util.EnumMap;
-import rotp.core.powersystem.standpower.entity.StandEntity;
+import java.util.EnumSet;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.level.Level;
-import net.minecraft.world.phys.Vec3;
-import rotp.core.init.ModDataAttachmentTypes;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.phys.Vec3;
 import rotp.core.customobjects.entity_projectile.DamagingEntity;
+import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 
 public final class Interplay {
     private static final Element[] ELEMENTS = Element.values();

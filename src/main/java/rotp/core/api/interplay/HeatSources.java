@@ -14,11 +14,12 @@ final class HeatSources {
 	private HeatSources() {}
 
 	static int heatOf(Entity entity) {
-		int charge = Interplay.strength(entity, Element.FIRE);
+		int charge = Interplay.chargeOf(entity, Element.FIRE).map(ElementCharge::strength).orElse(0);
 		int heat = charge > 0 ? charge + 1 : 0;
 		if (entity instanceof Blaze || entity instanceof MagmaCube || entity.getType().is(ElementTags.entity(Element.FIRE))) {
 			heat = Math.max(heat, 3);
 		}
+		if (!entity.isOnFire() && heat == 0 && Interplay.elementsOf(entity).contains(Element.FIRE)) return 2;
 		return entity.isOnFire() ? Math.max(heat, 1) : heat;
 	}
 
