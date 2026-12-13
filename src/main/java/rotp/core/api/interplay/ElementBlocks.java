@@ -57,12 +57,18 @@ public final class ElementBlocks {
 		}
 	}
 
+	/** Apply liquid water to one block. Pass the responsible user, Stand, projectile or other source entity. */
+	public static boolean applyWater(Level level, BlockPos pos, Entity source) {
+		return apply(level, pos, Element.WATER, source, 0) != 0;
+	}
+
 	/** Radius zero contacts just the supplied position. Larger spheres visit the center first. */
 	public static int apply(Level level, BlockPos pos, Element element, Entity source, int radius) {
 		if (!(level instanceof ServerLevel server) || radius < 0 || source == null || source.level() != server
 				|| element != Element.FIRE && element != Element.COLD && element != Element.WATER) return 0;
 		Entity owner = source instanceof Projectile projectile ? projectile.getOwner() : source;
-		if (!(owner instanceof LivingEntity actor) || actor.level() != server) return 0;
+		LivingEntity actor = owner instanceof LivingEntity living ? living : null;
+		if (actor != null && actor.level() != server) return 0;
 		return apply(server, pos, element, source, actor, radius);
 	}
 
@@ -97,12 +103,11 @@ public final class ElementBlocks {
 		if (!budget.available(tick) || source != null && !EventHooks.canEntityGrief(level, source)) return 0;
 		if (radius == 0) return contact(level, center, element, actor, budget) ? 1 : 0;
 
-		// Guard the iterator arithmetic against extreme radii. Its first 4096 visits fit inside this cube.
-		int r = Math.min(radius, 24);
+		int r = radius;
 		int changed = 0;
 		for (BlockPos pos : BlockPos.withinManhattan(center, r, r, r)) {
 			if (!budget.available(tick)) break;
-			if (pos.distSqr(center) <= r * r && contact(level, pos, element, actor, budget)) changed++;
+			if (pos.distSqr(center) <= (double) r * r && contact(level, pos, element, actor, budget)) changed++;
 		}
 		return changed;
 	}
@@ -134,7 +139,7 @@ public final class ElementBlocks {
 		if (!level.setBlockAndUpdate(pos, after)) return false;
 		CrazyDRestoreTerrainAbility.rememberElementChange(level, pos, before, after);
 		if (freezing) {
-			level.scheduleTick(pos, Blocks.FROSTED_ICE, Mth.nextInt(actor.getRandom(), 20, 40));
+			level.scheduleTick(pos, Blocks.FROSTED_ICE, Mth.nextInt(actor != null ? actor.getRandom() : level.random, 20, 40));
 		}
 		else if (after.is(Blocks.WATER)) {
 			level.neighborChanged(pos, Blocks.WATER, pos);

@@ -155,7 +155,7 @@ public final class ElementBlocksGameTests {
 			ElementBlocks.apply(level, pos, Element.WATER, actor, 0);
 		}
 		level.setBlockAndUpdate(pos, Blocks.SPONGE.defaultBlockState());
-		helper.assertTrue(ElementBlocks.apply(level, pos, Element.WATER, actor, 0) == 0 && level.getBlockState(pos).is(Blocks.SPONGE),
+		helper.assertTrue(!ElementBlocks.applyWater(level, pos, actor) && level.getBlockState(pos).is(Blocks.SPONGE),
 				"An extra contact escaped the per-tick scan budget");
 		helper.runAfterDelay(1, () -> {
 			try {
