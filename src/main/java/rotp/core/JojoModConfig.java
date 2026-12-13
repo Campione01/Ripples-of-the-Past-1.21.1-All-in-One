@@ -143,6 +143,8 @@ public class JojoModConfig {
 		public final ConfigValue<Double> growthSoftCap;
 		public final ConfigValue<Double> growthSoftOverflow;
 		public final ConfigValue<Double> attackSpeedFloor;
+		public final ConfigValue<Boolean> smallBodyBlockBreaking;
+		public final ConfigValue<Double> smallBodyMinBreakFactor;
 		public final ConfigValue<Double> momentumDamageMaxMultiplier;
 		public final ConfigValue<Double> meleeImpulse;
 		public final ConfigValue<Double> standScaleMin;
@@ -190,6 +192,8 @@ public class JojoModConfig {
 			growthSoftCap = number(builder, "growthSoftCap", 1.6D, 1D, 4D);
 			growthSoftOverflow = number(builder, "growthSoftOverflow", 0.4D, 0D, 2D);
 			attackSpeedFloor = number(builder, "attackSpeedFloor", 0.5D, 0.05D, 1D);
+			smallBodyBlockBreaking = flag(builder, "smallBodyBlockBreaking", true);
+			smallBodyMinBreakFactor = number(builder, "smallBodyMinBreakFactor", 0.05D, 0D, 1D);
 			momentumDamageMaxMultiplier = number(builder, "momentumDamageMaxMultiplier", 2D, 1D, 6D);
 			meleeImpulse = number(builder, "meleeImpulse", 0.4D, 0D, 1D);
 			standScaleMin = number(builder, "standScaleMin", 0.15D, 0.0625D, 1D);

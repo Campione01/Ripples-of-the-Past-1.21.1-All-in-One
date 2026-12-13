@@ -121,6 +121,7 @@ public final class ConfigWidgetRules {
 					"speciesScalesStandStats", "largeSpeciesThreshold", "vanillaBabyStatScale", "vanillaBabyVisualScale",
 					"maidMarriageStageStatScales", "maidMarriageStageVisualScales", "statShrinkFloor", "growthSoftCap",
 					"growthSoftOverflow", "incomingDamageMaxMultiplier", "momentumDamageMaxMultiplier", "attackSpeedFloor",
+					"smallBodyBlockBreaking", "smallBodyMinBreakFactor",
 					"meleeImpulse", "standScaleMin", "standScaleMax", "reachAndMoveScaleMin", "reachAndMoveScaleMax",
 					"reachAndMoveExponent", "projectileScaleMin", "projectileScaleMax", "projectileExponent", "fxScaleMin",
 					"fxScaleMax", "rangeScaleMin", "rangeScaleMax", "rangeExponent", "standSpeedScaleMin", "standSpeedScaleMax",
@@ -145,6 +146,7 @@ public final class ConfigWidgetRules {
 			BODY_SCALE + "incomingDamageMaxMultiplier", BODY_SCALE + "scaleIncomingDamage",
 			BODY_SCALE + "momentumDamageMaxMultiplier", BODY_SCALE + "scaleIncomingDamage",
 			BODY_SCALE + "attackSpeedFloor", BODY_SCALE + "scaleBodyBaseAttributes",
+			BODY_SCALE + "smallBodyMinBreakFactor", BODY_SCALE + "smallBodyBlockBreaking",
 			BODY_SCALE + "meleeImpulse", BODY_SCALE + "scaleBodyBaseAttributes",
 			BODY_SCALE + "scaleNonStandSkillDamage", BODY_SCALE + "scaleNonStandPowers");
 

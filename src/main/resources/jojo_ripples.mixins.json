@@ -223,6 +223,7 @@
 	"fate.ProjectileOwnerFateAccessor",
 	"fate.EvokerFangsOwnerFateAccessor",
 	"fate.AreaEffectCloudOwnerFateAccessor",
+	"StandBlockExplosionMixin",
 	"fate.ExplosionFateMixin",
 	"fate.ThrownPotionFateMixin",
 	"fate.LivingEntityTotemFateMixin",

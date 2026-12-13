@@ -10,6 +10,7 @@ import javax.annotation.Nullable;
 import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.api.perception.PerceptionBlockers;
+import rotp.core.api.stand.StandBlockBreaking;
 import rotp.core.api.stand.StandSkillWalls;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientGlobals;
@@ -596,16 +597,16 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 		}
 
 		/**
-		 * 1.16 StandEntity.breakBlock: a protected block gets nothing; a block within the Stand's strength rule breaks
-		 * at once, after the user's playerWillDestroy (piglin anger, Creative shulker box contents); any other block
-		 * only plays its hit sound. Returns whether the block broke.
+		 * A protected block gets nothing. Only the final hit calls playerWillDestroy (piglin anger,
+		 * Creative shulker box contents). A partial or too weak hit plays the block's hit sound.
 		 */
 		public static boolean breakStandBlock(Level level, BlockPos blockPos, StandEntity stand, boolean dropBlock) {
 			BlockState blockState = level.getBlockState(blockPos);
 			if (!canStandBreakBlock(level, blockPos, blockState, stand)) {
 				return false;
 			}
-			if (!canStandBreakBlockByStrength(stand, blockState, level, blockPos)) {
+			if (!canStandBreakBlockByStrength(stand, blockState, level, blockPos)
+					|| !StandBlockBreaking.hit(level, blockPos, stand)) {
 				playBlockHitSound(level, blockPos, blockState, stand);
 				return false;
 			}
@@ -626,8 +627,10 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 			if (stand.getBlockHardnessForStandBreak(blockState, level, blockPos) < 0) {
 				return false;
 			}
-			return stand.replacesStandBreakStrengthRule(blockState, level, blockPos)
-					|| isBlockBreakableByStrength(stand.getAttackDamage(), StandTuning.of(stand.getUserPower()), blockState, level, blockPos);
+			if (stand.replacesStandBreakStrengthRule(blockState, level, blockPos)) return true;
+			// Shrinking changes the number of hits, not which tools the Stand can replace.
+			double strength = StandBlockBreaking.usesPhysicalSize(stand) ? stand.getUnscaledAttackDamage() : stand.getAttackDamage();
+			return isBlockBreakableByStrength(strength, StandTuning.of(stand.getUserPower()), blockState, level, blockPos);
 		}
 
 		/**

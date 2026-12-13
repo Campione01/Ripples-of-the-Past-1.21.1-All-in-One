@@ -113,10 +113,19 @@ public final class StandUserSize {
 		return measure(user, true);
 	}
 
+	private static float directScale(LivingEntity user) {
+		return user.getScale() * PehkuiScaleBridge.baseScale(user);
+	}
+
+	/** Physical size before stat floors, species bonuses and ability-specific stat exemptions. */
+	public static float physicalScale(LivingEntity user, Snapshot body) {
+		return directScale(user) * body.juvenileVisualScale();
+	}
+
 	private static Snapshot measure(LivingEntity user, boolean bodyOnly) {
 		BodyScale config = settings(user);
 		if (!config.enableBodyScale.get()) return IDENTITY;
-		float direct = user.getScale() * PehkuiScaleBridge.baseScale(user);
+		float direct = directScale(user);
 		if (bodyOnly && direct == 1 && CONTRIBUTORS.isEmpty() && !powered(user)) return IDENTITY;
 		Builder context = context(user, config);
 		double floor = config.statShrinkFloor.get();
@@ -126,7 +135,7 @@ public final class StandUserSize {
 		float health = context.health == context.body ? body
 				: BodyScaleMath.stats(direct / context.health, 1, context.juvenileStat, 1, floor, knee, overflow);
 		if (bodyOnly) {
-			if (body == 1 && health == 1) return IDENTITY;
+			if (body == 1 && health == 1 && !context.juvenile) return IDENTITY;
 			return new Snapshot(1, 1, 1, 1, 1, 1, 1, 1, body, health, context.juvenileVisual, context.juvenile);
 		}
 		EntityDimensions dimensions = ((LivingEntityAccessor) user).jojo_ripples$defaultDimensions(Pose.STANDING);

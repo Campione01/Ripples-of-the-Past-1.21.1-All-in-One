@@ -1,12 +1,15 @@
 package rotp.core.impl.stands.magiciansred;
 
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandBlockBreaking;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 import rotp.core.customobjects.explosion.CustomExplosion;
 import rotp.core.init.ModBlocks;
@@ -50,6 +53,7 @@ public class MRCrossfireHurricaneEntity extends ModdedProjectileEntity {
 	private boolean special;
 	private float scale = 1F;
 	private Vec3 targetPos;
+	private final Set<BlockPos> partialBurns = new HashSet<>();
 
 	public MRCrossfireHurricaneEntity(boolean special, LivingEntity shooter, Level level) {
 		super(special ? ModEntityTypes.MR_CROSSFIRE_HURRICANE_SPECIAL.get() : ModEntityTypes.MR_CROSSFIRE_HURRICANE.get(), shooter, level);
@@ -154,6 +158,7 @@ public class MRCrossfireHurricaneEntity extends ModdedProjectileEntity {
 		else {
 			burnBlocksTick();
 			super.tick();
+			partialBurns.clear();
 		}
 	}
 
@@ -207,6 +212,10 @@ public class MRCrossfireHurricaneEntity extends ModdedProjectileEntity {
 					if (JojoModUtil.canEntityDestroy(world, blockPos, blockState, owner)
 							&& !MRFlameEntity.meltIceAndSnow(level, blockState, blockPos)
 							&& blockState.isFlammable(level, blockPos, Direction.UP)) {
+						if (!StandBlockBreaking.hit(level, blockPos, owner)) {
+							partialBurns.add(blockPos);
+							continue;
+						}
 						blockState.onCaughtFire(level, blockPos, Direction.UP, getOwner());
 						CrazyDRestoreTerrainAbility.rememberBrokenBlock(level, blockPos, blockState,
 								Optional.ofNullable(level.getBlockEntity(blockPos)), Collections.emptyList());
@@ -243,6 +252,12 @@ public class MRCrossfireHurricaneEntity extends ModdedProjectileEntity {
 				}
 			}
 		}
+	}
+
+	@Override
+	protected boolean destroyBlock(BlockHitResult hit) {
+		// The contact ray can hit a block the flame already damaged this tick.
+		return !partialBurns.contains(hit.getBlockPos()) && super.destroyBlock(hit);
 	}
 
 	@Override

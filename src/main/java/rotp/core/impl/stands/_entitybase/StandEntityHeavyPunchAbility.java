@@ -10,6 +10,7 @@ import java.util.Optional;
 import javax.annotation.Nullable;
 
 import rotp.core.JojoModConfig;
+import rotp.core.api.stand.StandBlockBreaking;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.client.sound.sounds.EntityLingeringSoundInstance;
@@ -702,6 +703,7 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 					JojoModUtil.breakingBlocksEnabled(level, stand) ? Explosion.BlockInteraction.DESTROY : Explosion.BlockInteraction.KEEP)
 					.aoeDamage(aoeDmg)
 					.createBlockShards(stand.getAttackDamage(), stand.getPrecision());
+			explosion.directHit = blockPos;
 			CustomExplosion.explode(explosion);
 		}
 
@@ -834,6 +836,7 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 		protected LivingEntity attacker;
 		@Nullable protected StandEntity attackerAsStand;
 		protected ActionTarget hitBlock;
+		@Nullable private BlockPos directHit;
 		protected Vec3 explosionDirection;
 		protected float aoeDamage;
 		public boolean dropBlocks;
@@ -909,6 +912,8 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 			if (level instanceof ServerLevel world) {
 				List<BlockPos> toBlow = getToBlow();
 				LivingEntity standUser = StandUtil.getStandUser(attacker);
+				boolean scaled = attackerAsStand != null && StandBlockBreaking.factor(attacker) < 1;
+				if (scaled && directHit != null) toBlow.removeIf(directHit::equals);
 
 				Map<BlockPos, BlockShardEntity[]> blockShardEntities = new HashMap<>();
 				if (createBlockShards) {
@@ -946,6 +951,7 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 
 				dropBlocks = JojoModUtil.dropBrokenBlock(standUser);
 				JojoModUtil.destroyBlocksInBulk(toBlow, world, attacker, dropBlocks);
+				if (scaled) blockShardEntities.keySet().retainAll(toBlow);
 
 				if (!blockShardEntities.isEmpty()) {
 					for (Map.Entry<BlockPos, BlockShardEntity[]> blockShards : blockShardEntities.entrySet()) {

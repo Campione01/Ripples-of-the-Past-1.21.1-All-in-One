@@ -20,6 +20,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -27,12 +28,18 @@ import net.neoforged.neoforge.event.tick.LevelTickEvent;
 
 @EventBusSubscriber(modid = JojoMod.MOD_ID)
 public class ServerBlockDestroyTracker {
+	// A second use of a Stand move can be more than 20 seconds away. Refresh before the client forgets the crack.
+	private static final int STAND_HIT_TICKS = 30 * 20;
 	public final ServerLevel level;
 	protected static AtomicInteger counter = new AtomicInteger();
 	public Map<BlockPos, BlockDestroy> blockDestroy = new HashMap<>();
 
 	public ServerBlockDestroyTracker(ServerLevel level) {
 		this.level = level;
+	}
+
+	public static boolean addStandHit(ServerLevel level, Entity actor, BlockPos pos, BlockState state, float damage) {
+		return addProgress(level, actor, pos, state, damage, true, STAND_HIT_TICKS).progressNew >= 1;
 	}
 
 	public static BlockBreakResult addBlockDestroyProgress(ServerLevel level, @Nullable Entity entity, 
@@ -42,6 +49,11 @@ public class ServerBlockDestroyTracker {
 
 	public static BlockBreakResult addBlockDestroyProgress(ServerLevel level, @Nullable Entity entity, 
 			BlockPos blockPos, BlockState blockState, float progress/*, int ticksBeforeRevert*/, boolean removeOnFull) {
+		return addProgress(level, entity, blockPos, blockState, progress, removeOnFull, 40);
+	}
+
+	private static BlockBreakResult addProgress(ServerLevel level, @Nullable Entity entity, BlockPos blockPos,
+			BlockState blockState, float progress, boolean removeOnFull, int ticksBeforeRevert) {
 		BlockBreakResult res = BlockBreakResult.instance;
 		res.progressNew = 0;
 		res.progressAdded = 0;
@@ -61,8 +73,11 @@ public class ServerBlockDestroyTracker {
 		
 		BlockDestroy blockProgress = tracker.blockDestroy.computeIfAbsent(blockPos, 
 				pos -> new BlockDestroy(counter.getAndIncrement() % 16383 /* 2 bytes of varint */));
-//		blockProgress.ticksBeforeRevert = ticksBeforeRevert;
-		blockProgress.ticksBeforeRevert = 40;
+		if (blockProgress.standTarget != null && blockProgress.standTarget != blockState.getBlock()) {
+			blockProgress.setAndSyncProgress(0, blockPos, level);
+		}
+		blockProgress.standTarget = ticksBeforeRevert == STAND_HIT_TICKS ? blockState.getBlock() : null;
+		blockProgress.ticksBeforeRevert = ticksBeforeRevert;
 		
 		float prevDestroy = blockProgress.getProgress();
 		float newDestroy = blockProgress.curProgress + progress;
@@ -92,7 +107,7 @@ public class ServerBlockDestroyTracker {
 			BlockPos blockPos = blockEntry.getKey();
 			BlockDestroy progress = blockEntry.getValue();
 			BlockState blockState = level.getBlockState(blockPos);
-			if (blockState.isAir()) {
+			if (blockState.isAir() || progress.standTarget != null && !blockState.is(progress.standTarget)) {
 				progress.curProgress = 0;
 				sync(blockPos, progress, level);
 				iter.remove();
@@ -100,6 +115,9 @@ public class ServerBlockDestroyTracker {
 			else {
 				if (progress.ticksBeforeRevert > 0) {
 					--progress.ticksBeforeRevert;
+					if (progress.standTarget != null && progress.ticksBeforeRevert == STAND_HIT_TICKS / 2) {
+						sync(blockPos, progress, level);
+					}
 				}
 				else {
 					float reductionPerTick = 1;//0.01f;
@@ -118,6 +136,7 @@ public class ServerBlockDestroyTracker {
 		public final int id;
 		public float curProgress;
 		public int ticksBeforeRevert;
+		@Nullable private Block standTarget;
 
 		protected BlockDestroy(int id) {
 			this.id = id;
