@@ -79,6 +79,10 @@ public final class ModDataAttachmentTypes {
 	
 	// Entity
 
+	public static final Supplier<AttachmentType<CompoundTag>> INTERPLAY_SEEN =
+			ATTACHMENT_TYPES.register("interplay_seen",
+					() -> AttachmentType.builder(() -> new CompoundTag()).serialize(CompoundTag.CODEC).copyOnDeath().build());
+
 	@ApiStatus.Internal
 	public static final Supplier<AttachmentType<DataEventListeners>> DATA_EVENT_HELPER = ATTACHMENT_TYPES.register("event_listener", 
 			() -> AttachmentType.builder(DataEventListeners::new).build());

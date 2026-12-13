@@ -39,6 +39,10 @@ public class TagHelper<T> {
 		else			tag.optionalValues.add(externalDamageType);
 	}
 
+	public void include(TagKey<T> key, TagKey<T> alias) {
+		mapByTag.computeIfAbsent(key, __ -> new TagDefinition<>()).includes.add(alias);
+	}
+
 	public TagsProvider<T> makeTagsDatagenProvider(GatherDataEvent event) {
 		TagsProvider<T> tagsProvider = new TagsProvider<T>(
 				event.getGenerator().getPackOutput(), 
@@ -55,6 +59,7 @@ public class TagHelper<T> {
 
 					TagsProvider.TagAppender<T> builder = tag(tagKey).replace(false);
 					builder.addAll(tag.values);
+					tag.includes.forEach(builder::addTag);
 					for (ResourceLocation value : tag.optionalValues) {
 						builder.addOptional(value);
 					}
@@ -65,6 +70,7 @@ public class TagHelper<T> {
 	}
 
 	public static class TagDefinition<T> {
+		public List<TagKey<T>> includes = new ArrayList<>();
 		public List<ResourceKey<T>> values = new ArrayList<>();
 		public List<ResourceLocation> optionalValues = new ArrayList<>();
 	}

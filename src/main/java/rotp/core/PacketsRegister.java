@@ -147,6 +147,7 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+import rotp.core.api.interplay.InterplayCuePayload;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 import net.neoforged.neoforge.network.handling.IPayloadHandler;
 import net.neoforged.neoforge.network.registration.HandlerThread;
@@ -178,12 +179,14 @@ public class PacketsRegister {
 	// scaled projectiles and Stands sync their sizes, and two projectiles spawn with their scales.
 	// 32: clientbound time_fields and time_phases carry scoped field geometry and executed extras.
 	// 33: R775 small-body block breaking: the synced common config carries the block Power rank settings.
+	// 34: clientbound interplay cues and elemental state.
 	// NetworkProtocolFingerprintSmokeTest pins this version to the fingerprint of the wire code.
-	public static final String NETWORK_PROTOCOL_VERSION = "33";
+	public static final String NETWORK_PROTOCOL_VERSION = "34";
 
 	public static void register(RegisterPayloadHandlersEvent event) {
 		PayloadRegistrar registrar = event.registrar(NETWORK_PROTOCOL_VERSION);
 		ConfigEditorPackets.register(registrar);
+		registrar.playToClient(InterplayCuePayload.TYPE, InterplayCuePayload.STREAM_CODEC, InterplayCuePayload::handle);
 		registrar.playToClient(rotp.core.network.s2c.TrTimeFieldsPacket.TYPE,
 				rotp.core.network.s2c.TrTimeFieldsPacket.STREAM_CODEC, rotp.core.network.s2c.TrTimeFieldsPacket::handle);
 		registrar.playToClient(rotp.core.network.s2c.TrTimePhasesPacket.TYPE,

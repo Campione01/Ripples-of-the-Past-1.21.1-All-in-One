@@ -1,6 +1,8 @@
 package rotp.core.init;
 
 import rotp.core.core.JojoMod;
+import rotp.core.api.interplay.Element;
+import rotp.core.api.interplay.ElementTags;
 
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
@@ -274,6 +276,12 @@ public class ModDamageTypes {
 			DamageTypeTags.NO_KNOCKBACK);
 
 	static {
+		DAMAGE_TYPES.include(ElementTags.damage(Element.FIRE), DamageTypeTags.IS_FIRE);
+		DAMAGE_TYPES.include(ElementTags.damage(Element.COLD), DamageTypeTags.IS_FREEZING);
+		DAMAGE_TYPES.include(ElementTags.damage(Element.ELECTRIC), DamageTypeTags.IS_LIGHTNING);
+		DAMAGE_TYPES.include(ElementTags.damage(Element.WATER), DamageTypeTags.IS_DROWNING);
+		DAMAGE_TYPES.include(ElementTags.damage(Element.EXPLOSION), DamageTypeTags.IS_EXPLOSION);
+		DAMAGE_TYPES.addToTag(ElementTags.damage(Element.HAMON), HAMON.location(), true);
 		DAMAGE_TYPES.addToTag(CAN_HURT_STANDS, ResourceLocation.fromNamespaceAndPath("jojowor", "stand"), false);
 	}
 
