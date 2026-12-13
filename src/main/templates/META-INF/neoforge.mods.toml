@@ -57,3 +57,7 @@ file="META-INF/accesstransformer.cfg"
 # stop your mod loading on the server for example.
 #[features.${mod_id}]
 #openGLVersion="[3.2,)"
+
+[modproperties.${mod_id}]
+"standAuthor_jojo_ripples:boy_ii_man"="Gocimenya, inkegg"
+"standAuthor_jojo_ripples:mr_president"="Gocimenya, inkegg"

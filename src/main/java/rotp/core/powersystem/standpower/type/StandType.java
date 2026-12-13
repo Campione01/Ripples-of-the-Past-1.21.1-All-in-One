@@ -64,7 +64,6 @@ import net.minecraft.world.entity.LivingEntity;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.common.util.Lazy;
 import net.neoforged.neoforge.network.PacketDistributor;
-import net.neoforged.neoforgespi.language.IConfigurable;
 
 public class StandType extends PowerType {
 	static {
@@ -268,19 +267,15 @@ public class StandType extends PowerType {
 
 	public void addAddonCredits() {
 		if (createdIn == StandCreationSource.REGISTRY) {
-			String modId = standTypeId.getNamespace();
-			if (!modId.equals(JojoMod.MOD_ID)) {
-				ModList.get().getModContainerById(modId)
-				.map(mod -> mod.getModInfo())
-				.flatMap(modInfo -> modInfo instanceof IConfigurable ? ((IConfigurable) modInfo).getConfigElement("authors") : Optional.empty())
-				.map(authorsString -> authorsString instanceof String ? (String) authorsString : null)
-				.ifPresent(authors -> {
-					authors = authors.replace(", StandoByte", "").replace("StandoByte, ", "");
-					discExtraTooltip.add(
+			var mods = ModList.get();
+			String namespace = standTypeId.getNamespace();
+			DiscAuthors.resolve(standTypeId.toString(),
+					mods.getMods().stream().map(mod -> mod.getModProperties()),
+					() -> mods.getModContainerById(namespace)
+							.flatMap(mod -> mod.getModInfo().getConfig().<String>getConfigElement("authors")))
+					.ifPresent(authors -> discExtraTooltip.add(
 							Component.translatable("item.jojo_ripples.stand_disc.addon_author", authors)
-							.withStyle(ChatFormatting.ITALIC).withColor(0x00b0b0));
-				});
-			}
+							.withStyle(ChatFormatting.ITALIC).withColor(0x00b0b0)));
 		}
 	}
 	
