@@ -2,6 +2,8 @@ package rotp.core.impl.powers.hamon.entity;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.hamon.HamonBlockContactEvent;
+import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
 import rotp.core.client.particle.CustomParticlesHelper;
@@ -221,6 +223,20 @@ public class HamonZoomPunchEntity extends OwnerBoundProjectileEntity {
 	protected void breakProjectile(TargetType targetType, HitResult hitTarget) {
 		// Owner-bound punches persist through the generic projectile break hook.
 		// Retraction is decided by the damage/block outcomes below, as in 1.16.5.
+	}
+
+	@Override
+	protected void onHitBlock(BlockHitResult hit) {
+		if (!level().isClientSide() && HamonBlockContactEvent.hasRegistrations() && isAlive()
+				&& !isRetracting() && hamonDamage > 0.0F && !EntitySimulations.isSimulated(this)) {
+			LivingEntity owner = getOwner();
+			if (owner != null && PlayerPower.getPowerData(owner, ModPlayerPowers.HAMON)
+					.filter(hamon -> (hamon.getEnergy() > 0.0F || spendHamonStability) && hamon.hasEnergy(hamonDamageCost, owner))
+					.isPresent()) {
+				HamonBlockContactEvent.post(level(), hit.getBlockPos(), owner, HamonBlockContactEvent.Kind.PUNCH);
+			}
+		}
+		super.onHitBlock(hit);
 	}
 
 	@Override

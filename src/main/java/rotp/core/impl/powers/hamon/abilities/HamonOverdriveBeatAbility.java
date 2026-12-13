@@ -1,5 +1,6 @@
 package rotp.core.impl.powers.hamon.abilities;
 
+import rotp.core.api.hamon.HamonBlockContactEvent;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.Power;
@@ -116,6 +117,10 @@ public class HamonOverdriveBeatAbility extends HamonActionRuntimeAbility {
 			Level level = level();
 			captureActionTargetFromAim(user);
 			ActionTarget target = getActionTargetSnapshot(level);
+			if (target.getType() == TargetType.BLOCK && UtilFunctions.isHandFree(user, InteractionHand.OFF_HAND)
+					&& hamon.hasEnergy(ENERGY_COST, user)) {
+				HamonBlockContactEvent.post(level, target.getBlockPos(), user, HamonBlockContactEvent.Kind.PUNCH);
+			}
 			if (target.getType() != TargetType.ENTITY || !(target.getMainEntity() instanceof LivingEntity livingTarget)) {
 				return;
 			}

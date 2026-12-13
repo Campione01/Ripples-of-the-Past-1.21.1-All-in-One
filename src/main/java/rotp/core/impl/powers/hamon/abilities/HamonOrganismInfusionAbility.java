@@ -1,5 +1,6 @@
 package rotp.core.impl.powers.hamon.abilities;
 
+import rotp.core.api.hamon.HamonBlockContactEvent;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
@@ -103,7 +104,7 @@ public class HamonOrganismInfusionAbility extends HamonActionRuntimeAbility {
 		if (block instanceof TurtleEggBlock) {
 			return ConditionCheck.createNegative("living_plant");
 		}
-		boolean livingBlock = HamonUtil.isBlockLiving(blockState);
+		boolean livingBlock = HamonUtil.isBlockLiving(blockState) || HamonBlockContactEvent.isLivingPlant(block);
 		if (!livingBlock && block instanceof FlowerPotBlock && !blockState.is(Blocks.FLOWER_POT)) {
 			livingBlock = true;
 		}
@@ -149,7 +150,9 @@ public class HamonOrganismInfusionAbility extends HamonActionRuntimeAbility {
 				.forEach(Entity::discard);
 		HamonBlockChargeEntity charge = new HamonBlockChargeEntity(level, blockPos);
 		charge.setCharge(chargeDamage(user, hamon, efficiency), chargeTicks(hamon, efficiency), user, energySpent);
-		level.addFreshEntity(charge);
+		if (level.addFreshEntity(charge)) {
+			HamonBlockContactEvent.post(level, blockPos, user, HamonBlockContactEvent.Kind.INFUSION);
+		}
 	}
 
 	public static class OrganismInfusionInstance extends EntityActionInstance {
