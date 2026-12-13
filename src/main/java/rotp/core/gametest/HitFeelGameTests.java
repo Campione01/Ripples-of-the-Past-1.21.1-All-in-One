@@ -70,10 +70,16 @@ public final class HitFeelGameTests {
 	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH)
 	public static void landedStandPunchesReachAttackerAndTargetAsHitFeel(GameTestHelper helper) {
 		try (Scene scene = new Scene(helper)) {
-			List<DamageSource> heavy = scene.strike("heavy_punch");
-			scene.checkHits(heavy, Kind.HEAVY, true);
-			List<DamageSource> light = scene.strike("punch");
-			scene.checkHits(light, Kind.LIGHT, false);
+			scene.checkHits(scene.strike("heavy_punch"), Kind.HEAVY, true);
+		}
+		helper.succeed();
+	}
+
+	// a scene of its own: right after a heavy punch the target's Stand-hit invulnerability (applyStandInvulDamage) takes a light one
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH)
+	public static void landedLightStandPunchStopsThePictureWithoutShaking(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper)) {
+			scene.checkHits(scene.strike("punch"), Kind.LIGHT, false);
 		}
 		helper.succeed();
 	}
