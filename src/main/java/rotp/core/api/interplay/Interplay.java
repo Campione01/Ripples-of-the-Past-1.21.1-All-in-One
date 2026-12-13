@@ -20,6 +20,8 @@ public final class Interplay {
     private static final Element[] ELEMENTS = Element.values();
     private Interplay() {}
 
+    public static int heatOf(Entity entity) { return HeatSources.heatOf(entity); }
+
     /** Publish or renew the source's spherical field. Durations are in server game ticks. */
     public static void field(Entity source, Vec3 center, double radius, Element element, int ttl) {
         field(source, center, radius, element, ttl, 0);
