@@ -239,4 +239,13 @@ concept sheet the owner approved; no other mod's pixels were copied:
 
 The kit also draws Minecraft's own `widget/scroller` sprite, which this mod
 does not ship.
+
+## Rock-Paper-Scissors window (R775)
+
+The Rock-Paper-Scissors match is drawn in its 1.16.5 window again, from the
+1.16.5 core file, unchanged:
+
+| Path under `src/main/resources/assets/jojo_ripples/` | Source |
+| --- | --- |
+| `textures/gui/rock_paper_scissors.png` | 1.16.5 core `assets/jojo/textures/gui/rock_paper_scissors.png`, unchanged (256 x 256, SHA-256 80da8e85...62619d1) |
 <!-- end lane HUD-EDITOR -->
