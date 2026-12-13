@@ -9,8 +9,8 @@ config="rotp_hd.mixins.json"
 modId="${mod_id}"
 version="${mod_version}"
 displayName="${mod_name}"
-authors="YarickTT, TheDoGGyS, HK47bot; 1.21.1 migration by Campione01"
-credits="StandoByte and the original Ripples of the Past contributors"
+authors="YarickTT, TheDoGGyS, HK47bot"
+credits="StandoByte and the original Ripples of the Past contributors; 1.21.1 migration by Campione01"
 description='''${mod_description}
 
 This migration reuses canonical GPL-v3 assets from RotP-天堂之门-1.2.jar.

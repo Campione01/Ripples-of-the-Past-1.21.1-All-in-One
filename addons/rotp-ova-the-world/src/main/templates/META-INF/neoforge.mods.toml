@@ -6,8 +6,8 @@ license="GPL-3.0-only"
 modId="${mod_id}"
 version="${mod_version}"
 displayName="${mod_name}"
-authors="Pr1tcha, August.dr, StandoByte"
-credits="Bounded 1.21.1 OVA The World port from the locked 1.16.5 addon"
+authors="Pr1tcha, August_dr"
+credits="Bounded 1.21.1 OVA The World port from the locked 1.16.5 addon; StandoByte; Pr1tcha feat. August.dr"
 description='''${mod_description}'''
 
 [[dependencies.${mod_id}]]

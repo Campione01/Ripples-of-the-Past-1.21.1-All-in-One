@@ -7,8 +7,8 @@ modId="${mod_id}"
 version="${mod_version}"
 displayName="${mod_name}"
 logoFile="logo.png"
-authors="Makuta Zeml, StandoByte"
-credits="Full reachable NeoForge 1.21.1 migration"
+authors="Makuta Zeml"
+credits="Full reachable NeoForge 1.21.1 migration; StandoByte"
 description='''${mod_description}'''
 
 [[dependencies.${mod_id}]]

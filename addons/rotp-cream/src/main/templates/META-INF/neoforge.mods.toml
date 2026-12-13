@@ -6,8 +6,8 @@ license="GPL-3.0-only"
 modId="${mod_id}"
 version="${mod_version}"
 displayName="${mod_name}"
-authors="Hello There; NeoForge port by Campione01"
-credits="StandoByte"
+authors="HelloThere"
+credits="StandoByte; 1.21.1 migration by Campione01"
 description='''${mod_description}'''
 
 [[dependencies.${mod_id}]]

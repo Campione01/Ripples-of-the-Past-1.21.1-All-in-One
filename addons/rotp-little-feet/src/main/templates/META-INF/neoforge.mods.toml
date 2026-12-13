@@ -6,8 +6,8 @@ license="GPL-3.0-only"
 modId="${mod_id}"
 version="${mod_version}"
 displayName="${mod_name}"
-authors="hello_there"
-credits="Ported from the canonical RotP Little Feet 1.0-1 artifact"
+authors="HelloThere, August_Deadge"
+credits="Ported from the canonical RotP Little Feet 1.0-1 artifact; Model by August_Deadge"
 description='''${mod_description}'''
 
 [[dependencies.${mod_id}]]

@@ -38,3 +38,6 @@ versionRange="[0.1.11]"
 reason="The legacy mixed Next Album 0.1.11 mod owns the same rotp_nextalbum registry ids."
 ordering="NONE"
 side="BOTH"
+
+[modproperties.${mod_id}]
+"standAuthor_rotp_nextalbum:the_grateful_dead"="Babelmoth"

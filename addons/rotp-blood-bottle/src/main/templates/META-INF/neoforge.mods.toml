@@ -8,7 +8,7 @@ version="${mod_version}"
 displayName="${mod_name}"
 displayURL="https://www.curseforge.com/minecraft/mc-mods/blood-bottle-ripples-of-the-past-addon"
 logoFile="logo.png"
-authors="dikiytechies"
+authors="DikiyTechies"
 credits="StandoByte"
 description='''${mod_description}'''
 
