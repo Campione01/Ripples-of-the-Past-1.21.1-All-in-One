@@ -258,11 +258,16 @@ public abstract class DamagingEntity extends Projectile implements IEntityWithCo
 	protected void checkHit() {
 		HitResult[] rayTrace = rayTrace();
 		for (HitResult result : rayTrace) {
-			if (result.getType() != HitResult.Type.MISS && !EventHooks.onProjectileImpact(this, result)) {
+			if (result.getType() == HitResult.Type.MISS) {
+				onFlightMiss(result);
+			}
+			else if (!EventHooks.onProjectileImpact(this, result)) {
 				onHit(result);
 			}
 		}
 	}
+
+	protected void onFlightMiss(HitResult miss) {}
 
 	protected HitResult[] rayTrace() {
 		return rayTrace(ClipContext.Block.COLLIDER);
