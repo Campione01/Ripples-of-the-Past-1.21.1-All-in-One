@@ -7,6 +7,13 @@ import org.jetbrains.annotations.ApiStatus;
 import rotp.core.client.ClientPowerCache;
 import rotp.core.client.input.InputHandler;
 import rotp.core.client.input.controlscheme.ClientControlScheme;
+import rotp.core.client.ui.hud_layout.CoreHudLayout;
+import rotp.core.client.ui.hud_layout.HudAnchor;
+import rotp.core.client.ui.hud_layout.HudBox;
+import rotp.core.client.ui.hud_layout.HudLayout;
+import rotp.core.client.ui.hud_layout.HudLayoutPreviews;
+import rotp.core.client.ui.hud_layout.HudSpec;
+import rotp.core.client.ui.hud_layout.Placement;
 import rotp.core.client.ui.hud_power.PowerHud.AbilityHud;
 import rotp.core.client.ui.utils.tooltip.MultiLineScreenTooltip;
 import rotp.core.client.ui.utils.tooltip.PowerHudHintTooltipHolder;
@@ -102,28 +109,104 @@ public abstract class HudElement implements GuiEventListener {
 	
 	public abstract boolean shouldRender();
 	public abstract void renderElement(GuiGraphics guiGraphics, DeltaTracker deltaTracker);
-	
+
+	@Nullable private Placement drawing;
+	private Placement lastPlacement = Placement.IDENTITY;
+
+	/**
+	 * Draws the element where the HUD layout puts it (HudLayout.place): its own code keeps drawing at its default
+	 * coordinates, and the hover test and {@link #checkTooltip} get the mouse in those coordinates too.
+	 */
 	public void render(GuiGraphics guiGraphics, DeltaTracker deltaTracker, double mouseX, double mouseY) {
 		updateRectangle();
-		isHovered = guiGraphics.containsPointInScissor((int) mouseX, (int) mouseY)
-				&& mouseX >= this.getX()
-				&& mouseY >= this.getY()
-				&& mouseX < this.getX() + this.getWidth()
-				&& mouseY < this.getY() + this.getHeight();
-		renderElement(guiGraphics, deltaTracker);
-		checkTooltip(mouseX, mouseY, deltaTracker);
+		try (Placement placement = HudLayout.place(guiGraphics, layoutId(), occupiedBox())) {
+			if (!placement.shown()) {
+				return;
+			}
+			drawing = placement;
+			lastPlacement = placement;
+			double localX = placement.localX(mouseX);
+			double localY = placement.localY(mouseY);
+			isHovered = guiGraphics.containsPointInScissor((int) mouseX, (int) mouseY)
+					&& localX >= this.getX()
+					&& localY >= this.getY()
+					&& localX < this.getX() + this.getWidth()
+					&& localY < this.getY() + this.getHeight();
+			renderElement(guiGraphics, deltaTracker);
+			checkTooltip(localX, localY, deltaTracker);
+		}
+		finally {
+			drawing = null;
+		}
 	}
-	
+
 	public void render(GuiGraphics guiGraphics, DeltaTracker deltaTracker) {
 		updateRectangle();
-		renderElement(guiGraphics, deltaTracker);
+		try (Placement placement = HudLayout.place(guiGraphics, layoutId(), occupiedBox())) {
+			if (!placement.shown()) {
+				return;
+			}
+			drawing = placement;
+			lastPlacement = placement;
+			renderElement(guiGraphics, deltaTracker);
+		}
+		finally {
+			drawing = null;
+		}
 	}
-	
+
+	/** {@code mouseX} and {@code mouseY} are in the element's own coordinates; tooltips go where the element is shown. */
 	protected void checkTooltip(double mouseX, double mouseY, DeltaTracker deltaTracker) {
-		tooltip.refreshTooltipForNextRenderPass(isHovered, this.isFocused(), this.getRectangle());
+		tooltip.refreshTooltipForNextRenderPass(isHovered, this.isFocused(), placement().toScreen(this.getRectangle()));
 		if (tooltip.wasDisplayed) {
 			TooltipParams.set(TooltipParams.paperStyle());
 		}
+	}
+
+	// the HUD layout
+
+	/** The id the HUD layout and the player's saved layout know the element by. */
+	public String layoutId() {
+		return HudElementIds.idOf(this);
+	}
+
+	/** What the element covers at its default place this frame, at scale 1: its frame in the layout editor. */
+	public HudBox occupiedBox() {
+		ScreenRectangle rectangle = getRectangle();
+		return new HudBox(rectangle.left(), rectangle.top(), rectangle.width(), rectangle.height());
+	}
+
+	/** What packing keeps free for it: more than {@link #occupiedBox} when a part comes and goes. */
+	public HudBox reservedBox() {
+		return occupiedBox();
+	}
+
+	/** Where it hangs and packs: an add-on's element sits in no stack until the add-on says so here. */
+	protected void layoutSpec(HudSpec.Builder spec) {
+	}
+
+	/** The element with sample values, for the layout editor while it is not shown; by default its name in its box. */
+	public void renderPreview(GuiGraphics guiGraphics, DeltaTracker deltaTracker) {
+		HudLayoutPreviews.namedBox(guiGraphics, occupiedBox(), Component.translatable(HudSpec.defaultNameKey(layoutId())));
+	}
+
+	/** The placement it is drawn in (the last one outside a draw): to map its own rectangles onto the screen. */
+	protected Placement placement() {
+		return drawing != null ? drawing : lastPlacement;
+	}
+
+	/** The spec the HUD layout registers for this element when the ability HUD adds it. */
+	public HudSpec buildLayoutSpec() {
+		String id = layoutId();
+		String module = HudElementIds.moduleOf(this);
+		HudSpec.Builder spec = HudSpec.CORE.equals(module) && CoreHudLayout.hasTemplate(id) ? CoreHudLayout.template(id)
+				: HudSpec.builder(id, module).anchor(HudAnchor.TOP_LEFT);
+		spec.box(frame -> occupiedBox())
+				.reserved(frame -> reservedBox())
+				.visible(() -> hud != null && hud.isElementShown(this))
+				.preview((graphics, frame, box) -> renderPreview(graphics, Minecraft.getInstance().getTimer()));
+		layoutSpec(spec);
+		return spec.build();
 	}
 	
 	

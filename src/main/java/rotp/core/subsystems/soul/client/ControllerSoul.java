@@ -6,6 +6,9 @@ import javax.annotation.Nullable;
 
 import rotp.core.client.ClientPowerCache;
 import rotp.core.client.ClientProxy;
+import rotp.core.client.ui.hud_layout.CoreHudLayout;
+import rotp.core.client.ui.hud_layout.HudLayout;
+import rotp.core.client.ui.hud_layout.Placement;
 import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.core.JojoMod;
 import rotp.core.network.c2s.ClRemovePlayerSoulEntityPacket;
@@ -149,12 +152,14 @@ public final class ControllerSoul {
 		}
 	}
 
-	@SubscribeEvent(priority = EventPriority.HIGHEST)
+	// in the experience bar's place when the HUD layout gives it the slot; moved, it draws even where another mod took the layer
+	@SubscribeEvent(priority = EventPriority.HIGHEST, receiveCanceled = true)
 	public static void renderSoulTimer(RenderGuiLayerEvent.Pre event) {
 		Minecraft mc = Minecraft.getInstance();
 		SoulEntity soulOnCamera = ownSoulOnCamera(mc);
 		// the layer events come with the HUD hidden too; 1.16's experience bar event did not
-		if (soulOnCamera == null || mc.options.hideGui) {
+		if (soulOnCamera == null || mc.options.hideGui || !HudLayout.shown(CoreHudLayout.SOUL_TIMER)
+				|| event.isCanceled() && !HudLayout.moved(CoreHudLayout.SOUL_TIMER)) {
 			return;
 		}
 		ResourceLocation layerName = event.getName();
@@ -165,13 +170,29 @@ public final class ControllerSoul {
 		if (layerName.equals(VanillaGuiLayers.EXPERIENCE_BAR)) {
 			event.setCanceled(true);
 			GuiGraphics guiGraphics = event.getGuiGraphics();
-			int xPos = guiGraphics.guiWidth() / 2 - SOUL_BAR_WIDTH / 2;
-			int yPos = guiGraphics.guiHeight() - 32 + 3;
-			int fill = Mth.clamp((int) ((float) soulOnCamera.getLifeSpan() / (float) soulOnCamera.getInitialLifeSpan() * (SOUL_BAR_WIDTH + 1)), 0, SOUL_BAR_WIDTH);
-			guiGraphics.blit(SOUL_BAR_BACKGROUND, xPos, yPos, 0, 0, SOUL_BAR_WIDTH, SOUL_BAR_HEIGHT, SOUL_BAR_WIDTH, SOUL_BAR_HEIGHT);
-			if (fill > 0) {
-				guiGraphics.blit(SOUL_BAR_PROGRESS, xPos, yPos, 0, 0, fill, SOUL_BAR_HEIGHT, SOUL_BAR_WIDTH, SOUL_BAR_HEIGHT);
+			try (Placement placement = HudLayout.place(guiGraphics, CoreHudLayout.SOUL_TIMER,
+					CoreHudLayout.soulTimer(HudLayout.frame()))) {
+				if (placement.shown()) {
+					renderSoulBar(guiGraphics, (float) soulOnCamera.getLifeSpan() / (float) soulOnCamera.getInitialLifeSpan());
+				}
 			}
+		}
+	}
+
+	/** Whether the soul's time left shows: the camera is on the player's soul. */
+	public static boolean showsSoulTimer() {
+		Minecraft mc = Minecraft.getInstance();
+		return ownSoulOnCamera(mc) != null && !mc.options.hideGui;
+	}
+
+	/** The bar in the experience bar's place, {@code left} of the soul's life span left. */
+	public static void renderSoulBar(GuiGraphics guiGraphics, float left) {
+		int xPos = guiGraphics.guiWidth() / 2 - SOUL_BAR_WIDTH / 2;
+		int yPos = guiGraphics.guiHeight() - 32 + 3;
+		int fill = Mth.clamp((int) (left * (SOUL_BAR_WIDTH + 1)), 0, SOUL_BAR_WIDTH);
+		guiGraphics.blit(SOUL_BAR_BACKGROUND, xPos, yPos, 0, 0, SOUL_BAR_WIDTH, SOUL_BAR_HEIGHT, SOUL_BAR_WIDTH, SOUL_BAR_HEIGHT);
+		if (fill > 0) {
+			guiGraphics.blit(SOUL_BAR_PROGRESS, xPos, yPos, 0, 0, fill, SOUL_BAR_HEIGHT, SOUL_BAR_WIDTH, SOUL_BAR_HEIGHT);
 		}
 	}
 

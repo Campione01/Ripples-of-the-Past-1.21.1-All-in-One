@@ -5,6 +5,7 @@ import java.io.File;
 import rotp.core.client.input.InputHandler;
 import rotp.core.client.itemrender.ModItemModelOverrides;
 import rotp.core.client.entityrender.stand.aura.StandAuraFxClient;
+import rotp.core.client.ui.hud_power.CoreHudSpecs;
 import rotp.core.client.ui.screen_jojomenu.JojoMenuTabs;
 import rotp.core.config.client.ClientModSettings;
 import rotp.core.config.client.screen.ModConfigScreen;
@@ -50,6 +51,7 @@ public class ClientSetup {
 		Minecraft mc = Minecraft.getInstance();
 		ModMarkers.registerMarkers(mc);
 		StandHudElements.init();
+		CoreHudSpecs.register();
 		FirstPersonHamonAura.init();
 		ModList.get().getModContainerById(JojoMod.MOD_ID).ifPresent(container -> container.registerExtensionPoint(
 				IConfigScreenFactory.class,

@@ -43,6 +43,10 @@ import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.client.standskin.sprites.AbilityIconSprites;
 import rotp.core.client.textsymbols.IconSymbols;
 import rotp.core.client.ui.AbilitySelectionWheel;
+import rotp.core.client.ui.hud_layout.CoreHudLayout;
+import rotp.core.client.ui.hud_layout.HudBox;
+import rotp.core.client.ui.hud_layout.HudSpec;
+import rotp.core.client.ui.hud_layout.Placement;
 import rotp.core.client.ui.hud_power.PowerHud.AbilityHud;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.ui.utils.GuiIcon;
@@ -182,6 +186,7 @@ public class PowerHudControlsElement extends HudElement {
 		drawnAtNanos = System.nanoTime();
 		int alpha = InputHandler.inputsDisabled ? 0x40FFFFFF : BlitFloat.NO_TINT;
 		this.renderWarnings(this.getX(), this.getY() + controlsHeight + 6, guiGraphics, font, alpha);
+		drawnBox = drawnBox(font.lineHeight);
 		if (!shown.hudOpen()) {
 			// 1.16 getSelectedEnabledActions: no HUD open, nothing selected (AbilityHud#isAbilitySelected reads these)
 			binds.clear();
@@ -246,7 +251,8 @@ public class PowerHudControlsElement extends HudElement {
 
 	/** A slot's tooltip below it as vanilla puts it, else beside it where it does not lie on the warnings drawn under the bar. */
 	private ClientTooltipPositioner offTheWarnings(ScreenRectangle slot) {
-		HudTooltipRules.Rect at = new HudTooltipRules.Rect(slot.left(), slot.top(), slot.width(), slot.height());
+		ScreenRectangle onScreen = placement().toScreen(slot);
+		HudTooltipRules.Rect at = new HudTooltipRules.Rect(onScreen.left(), onScreen.top(), onScreen.width(), onScreen.height());
 		List<HudTooltipRules.Rect> avoid = warningBounds();
 		return (screenWidth, screenHeight, mouseX, mouseY, width, height) -> {
 			int[] place = HudTooltipRules.place(screenWidth, screenHeight, at, width, height, avoid);
@@ -254,8 +260,18 @@ public class PowerHudControlsElement extends HudElement {
 		};
 	}
 
-	/** Where renderWarnings draws the lines under the bar: an icon and the longest line, 16 high each. */
+	/** Where the lines under the bar are on the screen. */
 	private List<HudTooltipRules.Rect> warningBounds() {
+		List<HudTooltipRules.Rect> onScreen = new ArrayList<>();
+		for (HudTooltipRules.Rect warnings : localWarningBounds()) {
+			HudBox box = placement().toScreen(new HudBox(warnings.x(), warnings.y(), warnings.width(), warnings.height()));
+			onScreen.add(new HudTooltipRules.Rect(box.x(), box.y(), box.w(), box.h()));
+		}
+		return onScreen;
+	}
+
+	/** Where renderWarnings draws the lines under the bar at its default place: an icon and the longest line, 16 high each. */
+	private List<HudTooltipRules.Rect> localWarningBounds() {
 		if (warningLines.isEmpty()) {
 			return List.of();
 		}
@@ -267,6 +283,56 @@ public class PowerHudControlsElement extends HudElement {
 		return List.of(new HudTooltipRules.Rect(getX(), getY() + controlsHeight + 4, 18 + widest, warningLines.size() * 16));
 	}
 
+	/** Before the bar ever drew: room for one row, so that it does not jump the frame it first shows. */
+	private static final HudBox FIRST_BOX = CoreHudLayout.skillBar(PowerHudControlsElement.SLOT_WIDTH * 4 + 21,
+			PowerHudControlsElement.SLOT_HEIGHT + 2);
+	@Nullable private HudBox drawnBox;
+
+	/** What the bar covered when it last drew: its rows and the warnings under them, at its default place. */
+	@Override
+	public HudBox occupiedBox() {
+		return drawnBox != null && !drawnBox.isEmpty() ? drawnBox : FIRST_BOX;
+	}
+
+	// the bars above it in its column move it down: it packs as wide as they are
+	@Override
+	public HudBox reservedBox() {
+		return CoreHudLayout.skillBarReserved(occupiedBox().h());
+	}
+
+	@Override
+	protected void layoutSpec(HudSpec.Builder spec) {
+		spec.relevant(() -> CoreHudSpecs.hasAnyPower() || ExtraRowControls.row() != null);
+	}
+
+	// a key's row of four empty slots
+	@Override
+	public void renderPreview(GuiGraphics guiGraphics, DeltaTracker deltaTracker) {
+		int x = getX();
+		int y = getY();
+		Font font = Minecraft.getInstance().font;
+		Component key = Component.literal("LMB");
+		guiGraphics.drawString(font, key, x + (17 - font.width(key)) / 2, y + (SLOT_HEIGHT - font.lineHeight) / 2 + 2, 0xFFFFFFFF);
+		GuiIcon sprite = getHotbarSprite(4);
+		if (sprite != null) {
+			RenderSystem.enableBlend();
+			RenderSystem.defaultBlendFunc();
+			sprite.render(guiGraphics.pose(), x + 17 - 14, y - 14, BlitFloat.NO_TINT);
+			RenderSystem.disableBlend();
+		}
+	}
+
+	private HudBox drawnBox(int lineHeight) {
+		HudBox box = HudBox.EMPTY;
+		for (ScreenRectangle row : rowBounds(lineHeight)) {
+			box = box.union(new HudBox(row.left(), row.top(), row.width(), row.height()));
+		}
+		for (HudTooltipRules.Rect warnings : localWarningBounds()) {
+			box = box.union(new HudBox(warnings.x(), warnings.y(), warnings.width(), warnings.height()));
+		}
+		return box;
+	}
+
 	/**
 	 * What the shown skill bar covers on the screen, a rectangle per row with its keys, for the selection wheel to keep its
 	 * ring off (WheelPlacementRules); empty when the HUD has not drawn it lately.
@@ -276,6 +342,16 @@ public class PowerHudControlsElement extends HudElement {
 		if (System.nanoTime() - drawnAtNanos > DRAWN_RECENTLY_NANOS) {
 			return bounds;
 		}
+		Placement placement = placement();
+		for (ScreenRectangle row : rowBounds(lineHeight)) {
+			bounds.add(placement.toScreen(row));
+		}
+		return bounds;
+	}
+
+	/** The rows' rectangles at the bar's default place. */
+	private List<ScreenRectangle> rowBounds(int lineHeight) {
+		List<ScreenRectangle> bounds = new ArrayList<>();
 		for (BindUI bind : binds) {
 			bounds.add(new ScreenRectangle(getX(), getY() + bind.y, bind.keybindWidth + bind.slotCount() * SLOT_WIDTH + 2,
 					SLOT_HEIGHT + 2));

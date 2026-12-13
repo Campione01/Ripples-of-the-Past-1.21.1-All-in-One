@@ -989,6 +989,61 @@ tasks.register('hudBarsSmokeTest', JavaExec) {
     workingDir projectDir
 }
 
+// R775 HUD layout (owner: movable HUD elements)
+tasks.register('hudLayoutMathSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks the HUD layout anchors, stored offsets, whole-pixel scale steps, clamping, the arm side and corner and wheel scaling.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ui.hud_layout.HudLayoutMathSmokeTest'
+    workingDir projectDir
+}
+
+tasks.register('hudStackSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks the HUD layout packing: gaps and directions, order, moved members, the skill bar band, obstacles, stack order and the XP slot.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ui.hud_layout.HudStackSmokeTest'
+    workingDir projectDir
+}
+
+tasks.register('hudLayoutContractSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks the core default HUD layout at 640x400 and six more sizes over every power and HUD state for overlaps; writes build/reports/hud-layout/defaults.tsv.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ui.hud_layout.HudLayoutContractSmokeTest'
+    workingDir projectDir
+}
+
+tasks.register('hudBarIconInkSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Pins the HUD bar boxes to the ink of the stamina and energy icons.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ui.hud_layout.HudBarIconInkSmokeTest'
+    workingDir projectDir
+}
+
+tasks.register('hudLayoutEditorSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks the HUD layout editor snapping and undo history.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ui.hud_layout.HudLayoutEditorSmokeTest'
+    workingDir projectDir
+}
+
+tasks.register('hudLayoutSettingsSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks the HUD layout in client_settings.json: round trip, unknown ids, broken entries, clamping, reset, version and a failed save.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.config.client.HudLayoutSettingsSmokeTest'
+    workingDir projectDir
+}
+
 tasks.register('skillBarExtraRowSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies the skill bar row of an add-on: one selection across both rows, the use key, no key of its own, the HUD.'
@@ -1193,6 +1248,12 @@ tasks.named('check').configure {
     dependsOn tasks.named('standSurfaceDiagnosticSmokeTest')
     dependsOn tasks.named('listPagingSmokeTest')
     dependsOn tasks.named('hudBarsSmokeTest')
+    dependsOn tasks.named('hudLayoutMathSmokeTest')
+    dependsOn tasks.named('hudStackSmokeTest')
+    dependsOn tasks.named('hudLayoutContractSmokeTest')
+    dependsOn tasks.named('hudBarIconInkSmokeTest')
+    dependsOn tasks.named('hudLayoutEditorSmokeTest')
+    dependsOn tasks.named('hudLayoutSettingsSmokeTest')
     dependsOn tasks.named('choiceIconFallbackSmokeTest')
     dependsOn tasks.named('hoverTipSmokeTest')
     dependsOn tasks.named('playerAuditUiSmokeTest')

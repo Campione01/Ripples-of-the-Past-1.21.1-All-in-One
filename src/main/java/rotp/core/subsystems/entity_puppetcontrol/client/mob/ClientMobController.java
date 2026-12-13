@@ -2,6 +2,9 @@ package rotp.core.subsystems.entity_puppetcontrol.client.mob;
 
 import javax.annotation.Nullable;
 
+import rotp.core.client.ui.hud_layout.CoreHudLayout;
+import rotp.core.client.ui.hud_layout.HudLayout;
+import rotp.core.client.ui.hud_layout.Placement;
 import rotp.core.client.ui.hud_misc.VanillaGuiHelper;
 import rotp.core.client.ui.hud_misc.VanillaHudSprites;
 import rotp.core.client.ui.utils.BlitFloat;
@@ -189,6 +192,12 @@ public class ClientMobController extends ClientEntityController {
 	
 	protected HealthHudTracker healthHudTracker = new HealthHudTracker();
 	protected WitchStuff witchHotbar;
+
+	/** Whether the user controls a witch, whose potions take the hotbar's place. */
+	public static boolean showsWitchHotbar() {
+		return getInstance() instanceof ClientMobController controller && controller.witchHotbar != null
+				&& !Minecraft.getInstance().options.hideGui;
+	}
 	
 	@SubscribeEvent(priority = EventPriority.LOW)
 	public void renderHudElements(RenderGuiLayerEvent.Pre event) {
@@ -218,7 +227,12 @@ public class ClientMobController extends ClientEntityController {
 		else if (layerName.equals(VanillaGuiLayers.HOTBAR)) {
 			int center = guiGraphics.guiWidth() / 2;
 			if (witchHotbar != null) {
-				witchHotbar.renderHotbar(entityAsLiving, guiGraphics, deltaTracker, gui, mc, center);
+				try (Placement placement = HudLayout.place(guiGraphics, CoreHudLayout.WITCH_HOTBAR,
+						CoreHudLayout.witchHotbar(HudLayout.frame()))) {
+					if (placement.shown()) {
+						witchHotbar.renderHotbar(entityAsLiving, guiGraphics, deltaTracker, gui, mc, center);
+					}
+				}
 			}
 			else {
 				int xLeft = center;
@@ -345,13 +359,33 @@ public class ClientMobController extends ClientEntityController {
 		public void renderHotbarText(LivingEntity witch, GuiGraphics guiGraphics, DeltaTracker deltaTracker, GuiAccessor gui, Minecraft mc) {
 			itemName.renderSelectedItemName(guiGraphics, mc);
 			
-			int modeSwitcherX = guiGraphics.guiWidth() / 2 - 109;
-			int modeSwitcherY = guiGraphics.guiHeight() - 33;
 			InputConstants.Key key = mc.options.keySwapOffhand.getKey();
 			if (key != null && !key.equals(InputConstants.UNKNOWN)) {
-				Component keyName = key.getDisplayName();
-				guiGraphics.drawCenteredString(mc.font, keyName, modeSwitcherX, modeSwitcherY, BlitFloat.NO_TINT);
+				try (Placement placement = HudLayout.place(guiGraphics, CoreHudLayout.WITCH_HOTBAR,
+						CoreHudLayout.witchHotbar(HudLayout.frame()))) {
+					if (placement.shown()) {
+						renderModeKey(guiGraphics, mc, key.getDisplayName());
+					}
+				}
 			}
+		}
+
+		private static void renderModeKey(GuiGraphics guiGraphics, Minecraft mc, Component keyName) {
+			int modeSwitcherX = guiGraphics.guiWidth() / 2 - 109;
+			int modeSwitcherY = guiGraphics.guiHeight() - 33;
+			guiGraphics.drawCenteredString(mc.font, keyName, modeSwitcherX, modeSwitcherY, BlitFloat.NO_TINT);
+		}
+
+		/** The bar, empty, with its offhand frame and the mode key's label, for the layout editor. */
+		public static void renderPreview(GuiGraphics guiGraphics, Minecraft mc) {
+			VanillaHudSprites.cacheSpritePaths((GuiAccessor) mc.gui);
+			int center = guiGraphics.guiWidth() / 2;
+			RenderSystem.enableBlend();
+			guiGraphics.blitSprite(VanillaHudSprites.HOTBAR_SPRITE, center - 91, guiGraphics.guiHeight() - 22, 182, 22);
+			guiGraphics.blitSprite(VanillaHudSprites.HOTBAR_OFFHAND_LEFT_SPRITE, center - 91 - 29, guiGraphics.guiHeight() - 23, 29, 24);
+			MODE_DRINK.render(guiGraphics.pose(), center - 91 - 26, guiGraphics.guiHeight() - 16 - 3);
+			RenderSystem.disableBlend();
+			renderModeKey(guiGraphics, mc, mc.options.keySwapOffhand.getTranslatedKeyMessage());
 		}
 
 		public void setInitialHotbarSlot(LivingEntity witch) {

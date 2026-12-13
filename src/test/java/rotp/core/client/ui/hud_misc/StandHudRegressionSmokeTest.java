@@ -45,6 +45,9 @@ import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 import rotp.core.client.ModClientResources;
 import rotp.core.client.shader.ModShaders;
 import rotp.core.client.standskin.StandSkinsLoader;
+import rotp.core.client.ui.hud_layout.HudFrameState;
+import rotp.core.client.ui.hud_layout.HudLayout;
+import rotp.core.client.ui.hud_power.CoreHudSpecs;
 import rotp.core.entityattachment.custom_effect.EntityCustomEffect;
 import rotp.core.entityattachment.custom_effect.EntityCustomEffectType;
 import rotp.core.entityattachment.custom_effect.EntityCustomEffectsClass;
@@ -100,6 +103,9 @@ public final class StandHudRegressionSmokeTest {
 		mc.player = player;
 		mc.gameMode = new MultiPlayerGameMode(mc, null);
 		setField(Minecraft.class, mc, "options", allocate(Options.class));
+		// the bar draws where the HUD layout gives it the experience bar's place
+		HudLayout.register(CoreHudSpecs.standVirusXp());
+		HudLayout.beginFrame(HudFrameState.plain(640, 400, 6, text -> 0));
 
 		for (ResourceLocation layer : List.of(VanillaGuiLayers.EXPERIENCE_BAR, VanillaGuiLayers.EXPERIENCE_LEVEL)) {
 			player.vehicle = null;
