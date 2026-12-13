@@ -1364,7 +1364,6 @@
   "jojo_ripples.lifeform.variant.woods": "Woods",
   "jojo_ripples.lifeform.variant.yellow_blue": "Yellow and Blue",
   "jojo_ripples.lifeform.selected": "Selected: %s",
-  "jojo_ripples.lifeform.selected.pending": "Not saved: %s",
   "jojo_ripples.lifeform.none": "No known lifeforms",
   "jojo_ripples.lifeform.met": "Discovered lifeform: %s",
   "ge_new_lifeform.toast.title": "New lifeform unlocked!",

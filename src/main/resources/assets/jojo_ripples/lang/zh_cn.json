@@ -1343,7 +1343,6 @@
   "jojo_ripples.skill.choose_lifeform.controls": "C 或特殊能力",
   "jojo_ripples.ability.choose_lifeform": "选择生命体",
   "jojo_ripples.lifeform.selected": "已选择：%s",
-  "jojo_ripples.lifeform.selected.pending": "未保存：%s",
   "jojo_ripples.lifeform.none": "尚未发现生命体",
   "jojo_ripples.lifeform.met": "已发现生命体：%s",
   "ge_new_lifeform.toast.title": "解锁了新的生命体",
