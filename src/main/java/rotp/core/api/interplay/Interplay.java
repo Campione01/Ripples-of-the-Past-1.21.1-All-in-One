@@ -93,8 +93,16 @@ public final class Interplay {
     }
 
     public static int strength(Entity entity, Element element) {
-        return chargeOf(entity, element).map(ElementCharge::strength)
-                .orElseGet(() -> elementsOf(entity).contains(element) ? 1 : 0);
+        var charge = chargeOf(entity, element);
+        if (charge.isPresent()) return charge.get().strength();
+        if (element == Element.SPIN && legacySpin(entity) == 2) return 2;
+        return elementsOf(entity).contains(element) ? 1 : 0;
+    }
+
+    // Compatibility for projectiles launched by pre-element add-ons, for one release.
+    private static int legacySpin(Entity entity) {
+        if (entity.getTags().contains("rotp_golden_spin")) return 2;
+        return entity.getTags().contains("rotp_spin_nail") ? 1 : 0;
     }
 
     public static EnumSet<Element> elementsOf(Entity entity) {
@@ -112,6 +120,7 @@ public final class Interplay {
         if (entity.isOnFire() || entity instanceof DamagingEntity projectile && projectile.isFiery()) result.add(Element.FIRE);
         if (entity.getTicksFrozen() > 0) result.add(Element.COLD);
         if (entity instanceof StandEntity stand && stand.isSilverChariotRapierOnFire()) result.add(Element.FIRE);
+        if (legacySpin(entity) != 0) result.add(Element.SPIN);
         var charges = ModDataAttachmentTypes.ELEMENT_CHARGES.get();
         if (entity.hasData(charges)) {
             for (ElementCharge charge : entity.getData(charges).values()) {
