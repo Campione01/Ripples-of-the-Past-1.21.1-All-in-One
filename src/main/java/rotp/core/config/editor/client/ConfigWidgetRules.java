@@ -72,10 +72,13 @@ public final class ConfigWidgetRules {
 	public static final String SECTION_TEXT = "jojo_ripples.config.section.";
 	public static final String OPTION_TEXT = "jojo_ripples.config.option.";
 	public static final String CLIENT_TEXT = "jojo_ripples.config.client.";
+	// JojoModConfig.BodyScale's section of the COMMON file
+	private static final String BODY_SCALE = "standBodyScale.";
 
 	// A switch that does nothing would lie to the player. This one belongs to the unfinished test key: LmbRmbKeyMapping.setKey
-	// writes it from the key binds screen, and all it gates is a test sound (InputHandler.doTheThing).
-	private static final Set<String> HIDDEN = Set.of("poseOnLmbRmb");
+	// writes it from the key binds screen, and all it gates is a test sound (InputHandler.doTheThing). The HUD layout's
+	// version is the file format's, not a setting: the layout itself is edited on its own screen.
+	private static final Set<String> HIDDEN = Set.of("poseOnLmbRmb", "hudLayout.version");
 
 	private static final List<SectionRule> CLIENT_SECTIONS = List.of(
 			section("effects", "characterVoiceLines", "menacingParticles", "ownAfkMenacingFirstPerson", "screenSplash", "phantomMomentLeadTicks",
@@ -113,6 +116,16 @@ public final class ConfigWidgetRules {
 					"techniqueSkillRequirements"),
 			section("vampirism", "maxBloodMultiplier", "bloodDrainMultiplier", "bloodTickDown", "bloodHealCost",
 					"vampiresAggroMobs", "undeadMobsSunDamage", "vampirismCuringDuration"),
+			new SectionRule("body_scale", List.of("enableBodyScale", "scaleBodyBaseAttributes", "scaleIncomingDamage",
+					"enlargementSymmetricDamageTaken", "scaleNonStandPowers", "scaleNonStandSkillDamage", "speciesScalesStandSize",
+					"speciesScalesStandStats", "largeSpeciesThreshold", "vanillaBabyStatScale", "vanillaBabyVisualScale",
+					"maidMarriageStageStatScales", "maidMarriageStageVisualScales", "statShrinkFloor", "growthSoftCap",
+					"growthSoftOverflow", "incomingDamageMaxMultiplier", "momentumDamageMaxMultiplier", "attackSpeedFloor",
+					"meleeImpulse", "standScaleMin", "standScaleMax", "reachAndMoveScaleMin", "reachAndMoveScaleMax",
+					"reachAndMoveExponent", "projectileScaleMin", "projectileScaleMax", "projectileExponent", "fxScaleMin",
+					"fxScaleMax", "rangeScaleMin", "rangeScaleMax", "rangeExponent", "standSpeedScaleMin", "standSpeedScaleMax",
+					"standSpeedExponent", "giantClearance", "approachDistanceMin", "approachDistanceMax", "mobTargetScaleMin",
+					"mobTargetScaleMax", "comboScaleMin", "comboScaleMax", "bodyScaleExemptStands"), BODY_SCALE),
 			new SectionRule("lifeform_return", List.of(), LifeformReturnConfig.SECTION + "."),
 			section("world", "hamonTempleSpawn", "meteoriteSpawn", "pillarManTempleSpawn", "spawnCocoJumboTurtle",
 					"goldExperienceLifeformExceptions", "lifeClassifierExceptions",
@@ -125,8 +138,15 @@ public final class ConfigWidgetRules {
 	private static final List<String> DIFFICULTY_LABELS = List.of("options.difficulty.peaceful", "options.difficulty.easy",
 			"options.difficulty.normal", "options.difficulty.hard");
 
-	// the Outline setting only draws with the classic obstruction on: StandDisplaySettingsScreen.updateControls
-	private static final Map<String, String> ENABLED_BY = Map.of("standOutline", "classicStandObstruction");
+	// the Outline setting only draws with the classic obstruction on: StandDisplaySettingsScreen.updateControls. These body
+	// size rows do nothing with the switch above them off: EntityBodyScaleApplier, StandUserSize.power.
+	private static final Map<String, String> ENABLED_BY = Map.of("standOutline", "classicStandObstruction",
+			BODY_SCALE + "enlargementSymmetricDamageTaken", BODY_SCALE + "scaleIncomingDamage",
+			BODY_SCALE + "incomingDamageMaxMultiplier", BODY_SCALE + "scaleIncomingDamage",
+			BODY_SCALE + "momentumDamageMaxMultiplier", BODY_SCALE + "scaleIncomingDamage",
+			BODY_SCALE + "attackSpeedFloor", BODY_SCALE + "scaleBodyBaseAttributes",
+			BODY_SCALE + "meleeImpulse", BODY_SCALE + "scaleBodyBaseAttributes",
+			BODY_SCALE + "scaleNonStandSkillDamage", BODY_SCALE + "scaleNonStandPowers");
 
 	private static final Map<String, String> ICONS = Map.of("abilitySelectionWheel", "ability_selection_wheel",
 			"standAimMarker", "stand_aim_marker");

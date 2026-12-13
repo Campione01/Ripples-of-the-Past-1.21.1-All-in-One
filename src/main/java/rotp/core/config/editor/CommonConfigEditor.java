@@ -39,6 +39,8 @@ public final class CommonConfigEditor {
 			"bloodDrainMultiplier", "bloodTickDown", "vampirismCuringDuration", "standStamina", "soulAscension",
 			"saveDestroyedBlocks", "endermenBeyondTimeSpace", "bannedStands", "standArrowMode", "arrowDurability",
 			"arrowDurabilityBeetle");
+	// SyncedValues sends this section whole (JojoModConfig.BodyScale.write)
+	private static final String SYNCED_SECTION = "standBodyScale.";
 	private static final Map<String, SpecValues.Target> VALUES = catalog();
 
 	private CommonConfigEditor() {}
@@ -197,7 +199,8 @@ public final class CommonConfigEditor {
 
 	private static ConfigEntry describe(String key, ModConfigSpec.ConfigValue<?> value, boolean loaded) {
 		String leaf = value.getPath().getLast();
-		return SpecValues.describe(key, value, loaded, Side.SERVER, SYNCED.contains(leaf), element -> listBounds(leaf, element),
+		boolean synced = SYNCED.contains(leaf) || key.startsWith(SYNCED_SECTION);
+		return SpecValues.describe(key, value, loaded, Side.SERVER, synced, element -> listBounds(leaf, element),
 				"standBodyThroughWalls".equals(leaf) ? List.of(JojoModConfig.BODY_MODE_STANDARD, JojoModConfig.BODY_MODE_PHASING) : List.of(),
 				value.getSpec().getTranslationKey());
 	}

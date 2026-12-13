@@ -128,6 +128,28 @@ public final class ConfigScreenGameTests {
 		helper.succeed();
 	}
 
+	// a row greyed out under a switch (the Outline, six body size rows) names a switch shown on its own page
+	@GameTest(template = "empty", timeoutTicks = 20)
+	public static void everyRowThatNeedsASwitchNamesARealOne(GameTestHelper helper) {
+		List<ConfigEntry> entries = shownEntries();
+		List<String> problems = new ArrayList<>();
+		int needing = 0;
+		for (ConfigEntry entry : entries) {
+			String needs = ConfigWidgetRules.enabledBy(entry.key());
+			if (needs == null) {
+				continue;
+			}
+			needing++;
+			ConfigEntry needed = entries.stream().filter(candidate -> candidate.key().equals(needs)).findFirst().orElse(null);
+			if (needed == null || needed.kind() != ConfigEntry.Kind.BOOLEAN || needed.side() != entry.side()) {
+				problems.add(entry.key() + " needs " + needs);
+			}
+		}
+		helper.assertTrue(needing >= 7, "the Outline and six body size rows have a switch: " + needing);
+		helper.assertTrue(problems.isEmpty(), "a row needs a switch that is not there: " + problems);
+		helper.succeed();
+	}
+
 	@GameTest(template = "empty", timeoutTicks = 20)
 	public static void presetsNameOnlyRealSettingsAndHaveTheirText(GameTestHelper helper) {
 		List<String> keys = CommonConfigEditor.entries().stream().map(ConfigEntry::key).toList();
