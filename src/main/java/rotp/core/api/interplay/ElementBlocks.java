@@ -101,23 +101,28 @@ public final class ElementBlocks {
 		Budget budget = BUDGETS.computeIfAbsent(level, ignored -> new Budget());
 		long tick = level.getGameTime();
 		if (!budget.available(tick) || source != null && !EventHooks.canEntityGrief(level, source)) return 0;
-		if (radius == 0) return contact(level, center, element, actor, budget) ? 1 : 0;
+		if (radius == 0) return contact(level, center, element, actor, source, budget) ? 1 : 0;
 
 		int r = radius;
 		int changed = 0;
 		for (BlockPos pos : BlockPos.withinManhattan(center, r, r, r)) {
 			if (!budget.available(tick)) break;
-			if (pos.distSqr(center) <= (double) r * r && contact(level, pos, element, actor, budget)) changed++;
+			if (pos.distSqr(center) <= (double) r * r && contact(level, pos, element, actor, source, budget)) changed++;
 		}
 		return changed;
 	}
 
 	private static boolean contact(ServerLevel level, BlockPos cursor, Element element,
-			@Nullable LivingEntity actor, Budget budget) {
+			@Nullable LivingEntity actor, @Nullable Entity source, Budget budget) {
 		budget.visits++;
 		if (level.isOutsideBuildHeight(cursor) || !level.hasChunkAt(cursor)) return false;
 		BlockState before = level.getBlockState(cursor);
 		if (before.isAir()) return false;
+		if (source != null) {
+			Projectile shot = source instanceof Projectile projectile ? projectile : null;
+			ElementContactEvent.post(level, cursor, before, actor != null ? actor : source, element,
+					shot == null ? ElementContactEvent.Kind.WAVE : ElementContactEvent.Kind.PROJECTILE, shot);
+		}
 		boolean prime = element == Element.FIRE && before.is(Blocks.TNT);
 		BlockState after = result(level, cursor, before, element);
 		if (after == null || after == before || before.hasBlockEntity() && before.getBlock() != after.getBlock()) return false;

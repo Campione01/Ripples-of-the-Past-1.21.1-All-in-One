@@ -36,6 +36,10 @@ public final class InterplayConfig {
     private InterplayConfig() {}
 
     public static ModConfigSpec.BooleanValue switchFor(String feature) { return FEATURES.get(feature); }
+    public static boolean enabled(net.minecraft.resources.ResourceLocation id) {
+        return !DISABLED_RULES.get().contains(id.toString()) && enabled(id.getPath());
+    }
+
     public static boolean enabled(String feature) {
         var setting = FEATURES.get(feature);
         return setting == null ? !DISABLED_RULES.get().contains(feature) : setting.get();

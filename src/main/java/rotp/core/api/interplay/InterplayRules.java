@@ -24,7 +24,9 @@ public final class InterplayRules {
 		public String hintKey() { return id.toLanguageKey("interplay", "hint"); }
 	}
 
-	private static volatile Map<ResourceLocation, Entry> entries = Map.of();
+	private record Snapshot(Map<ResourceLocation, Entry> entries, InterplayDataRules.Contacts contacts) {}
+
+	private static volatile Snapshot registry = new Snapshot(Map.of(), new InterplayDataRules.Contacts(Map.of()));
 
 	static {
 		ResourceLocation red = JojoMod.resLoc("magicians_red");
@@ -32,6 +34,10 @@ public final class InterplayRules {
 		for (String path : List.of("rapier_deflect", "rapier_hit", "rapier_projectile", "rapier_block")) {
 			register(JojoMod.resLoc(path), InterplayRule.of(Element.FIRE, "silver_chariot", red, chariot));
 		}
+		register(JojoMod.resLoc("sheer_heart_heat"), InterplayRule.of(Element.FIRE, "sheer_heart_attack", red));
+		register(JojoMod.resLoc("barrage_creeper_daze"), InterplayRule.of(null, "creeper"));
+		register(JojoMod.resLoc("wall_slam"), InterplayRule.of(null, "block"));
+		register(JojoMod.resLoc("fire_stand_furnace"), InterplayRule.of(Element.FIRE, "furnace", red));
 	}
 
 	private InterplayRules() {}
@@ -39,9 +45,20 @@ public final class InterplayRules {
 	public static synchronized void register(ResourceLocation id, InterplayRule rule) {
 		Objects.requireNonNull(id, "id");
 		Objects.requireNonNull(rule, "rule");
-		Map<ResourceLocation, Entry> next = new LinkedHashMap<>(entries);
+		Map<ResourceLocation, Entry> next = new LinkedHashMap<>(registry.entries());
 		add(next, id, rule);
-		entries = Collections.unmodifiableMap(next);
+		registry = new Snapshot(Collections.unmodifiableMap(next), registry.contacts());
+	}
+
+	static InterplayDataRules.Contacts contacts() {
+		return registry.contacts();
+	}
+
+	static synchronized void replaceContacts(InterplayDataRules.Contacts contacts) {
+		Map<ResourceLocation, Entry> next = new LinkedHashMap<>(registry.entries());
+		contacts().rules.keySet().forEach(next::remove);
+		contacts.rules.forEach((id, rule) -> add(next, id, rule.metadata()));
+		registry = new Snapshot(Collections.unmodifiableMap(next), contacts);
 	}
 
 	private static void add(Map<ResourceLocation, Entry> next, ResourceLocation id, InterplayRule rule) {
@@ -51,7 +68,7 @@ public final class InterplayRules {
 	}
 
 	public static Collection<Entry> entries() {
-		return entries.values();
+		return registry.entries().values();
 	}
 
 	public static List<Entry> lookup(@Nullable Element element, String targetKind) {
@@ -62,9 +79,9 @@ public final class InterplayRules {
 	/** Runs a new interaction only. Existing charges and fields expire independently. */
 	public static boolean trigger(ResourceLocation id, @Nullable Element element, Entity source, @Nullable Entity target,
 			@Nullable BlockPos pos, Runnable action) {
-		Entry entry = entries.get(id);
+		Entry entry = registry.entries().get(id);
 		if (entry == null || entry.rule().trigger() != element || !(source.level() instanceof ServerLevel)
-				|| !InterplayConfig.enabled(id.getPath())) {
+				|| !InterplayConfig.enabled(id)) {
 			return false;
 		}
 		InterplayEvent.Pre pre = new InterplayEvent.Pre(entry, source, target, pos);
