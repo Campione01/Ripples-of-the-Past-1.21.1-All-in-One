@@ -39,7 +39,12 @@ group = mod_group_id
 repositories {
     mavenLocal()
     maven {
-        url = uri(providers.gradleProperty('pehkuiMaven').getOrElse('.bootstrap/pehkui-maven'))
+        // Without -PpehkuiMaven: the add-on workspace's mirror, which the chain's core build reaches through
+        // -ProtpAddonsDir and the workspace bootstrap through -Drotp.addon.workspace.
+        url = uri(providers.gradleProperty('pehkuiMaven')
+                .orElse(providers.gradleProperty('rotpAddonsDir').map { "${it}/../.bootstrap/pehkui-maven" })
+                .orElse(providers.systemProperty('rotp.addon.workspace').map { "${it}/.bootstrap/pehkui-maven" })
+                .getOrElse('.bootstrap/pehkui-maven'))
         content { includeModule('virtuoel', 'Pehkui') }
     }
     mavenCentral()
