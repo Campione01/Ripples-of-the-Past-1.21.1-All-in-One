@@ -459,6 +459,14 @@ tasks.register('animationLoaderForeignFilesSmokeTest', JavaExec) {
     mainClass = 'rotp.core.client.entityanim.AnimationLoaderForeignFilesSmokeTest'
 }
 
+tasks.register('animationScalarScaleSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that a bone scale given as one number or Molang string reads as that scale on all three axes, in every keyframe form.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.entityanim.AnimationScalarScaleSmokeTest'
+}
+
 tasks.register('clientCursorIsolationSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Checks virtual cursor routing for isolated Bridge clients.'
@@ -1288,6 +1296,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('entityOutlineColourSmokeTest')
     dependsOn tasks.named('entityMaskPostEffectSmokeTest')
     dependsOn tasks.named('animationLoaderForeignFilesSmokeTest')
+    dependsOn tasks.named('animationScalarScaleSmokeTest')
     dependsOn tasks.named('molangUnaryNegationSmokeTest')
     dependsOn tasks.named('offThreadListenerRulesSmokeTest')
     dependsOn tasks.named('misshapenControlsSmokeTest') // lane MISHEAL (R772.1)
