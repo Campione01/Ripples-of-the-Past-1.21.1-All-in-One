@@ -80,6 +80,7 @@ public class StandSkillsScreen extends Screen implements IJojoMenuScreen {
 	protected List<Ability> passives = List.of();
 	@Nullable protected Ability selectedPassive;
 	@Nullable private String passiveStateShown;
+	@Nullable private String passiveDescShown;
 	
 	protected Scrolling skillListScrolling;
 	protected ScrollingText skillDescription;
@@ -307,6 +308,7 @@ public class StandSkillsScreen extends Screen implements IJojoMenuScreen {
 			skillControls.drawSmallScrollBar(guiGraphics);
 		}
 		else if (selectedPassive != null) {
+			updatePassiveDesc();
 			updatePassiveState(p_283123_);
 			Component name = selectedPassive.getName(standPower);
 			int titleRight = x + getWindowWidth() - TITLE_RIGHT_MARGIN;
@@ -526,8 +528,20 @@ public class StandSkillsScreen extends Screen implements IJojoMenuScreen {
 		setSelectedSkill(null);
 		selectedPassive = passive;
 		passiveStateShown = null;
-		setFittedText(skillDescription, StandSkillText.passiveDesc(standPower, standSkin, passive), DESC_TEXT_WIDTH);
+		passiveDescShown = null;
+		updatePassiveDesc();
 		updatePassiveState(0);
+	}
+
+	// the passive's description, with its stats while Shift is held; set again only when what it reads changes
+	private void updatePassiveDesc() {
+		Component desc = StandSkillText.withStats(StandSkillText.passiveDesc(standPower, standSkin, selectedPassive),
+				StandSkillText.passiveStats(standPower, standSkin, selectedPassive), hasShiftDown(), StandSkillText.statsHint());
+		String shown = desc.getString();
+		if (!shown.equals(passiveDescShown)) {
+			passiveDescShown = shown;
+			setFittedText(skillDescription, desc, DESC_TEXT_WIDTH);
+		}
 	}
 	protected Component skinSkillName(UnlockableSkill skill) {
 		return StandSkillText.name(standPower, standSkin, skill);
@@ -578,7 +592,8 @@ public class StandSkillsScreen extends Screen implements IJojoMenuScreen {
 		if (selectedSkill == null) {
 			return;
 		}
-		Component desc = skinSkillDesc(selectedSkill);
+		Component desc = StandSkillText.withStats(skinSkillDesc(selectedSkill),
+				StandSkillText.stats(standPower, standSkin, selectedSkill), hasShiftDown(), StandSkillText.statsHint());
 		if (trainable != null && levelingData.isSkillUnlocked(selectedSkill.skillName)) {
 			desc = desc.copy().append("\n\n").append(trainingProgressText(trainable));
 		}

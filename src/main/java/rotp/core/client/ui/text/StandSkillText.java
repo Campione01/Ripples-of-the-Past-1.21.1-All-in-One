@@ -1,5 +1,7 @@
 package rotp.core.client.ui.text;
 
+import java.util.function.Predicate;
+
 import javax.annotation.Nullable;
 
 import rotp.core.client.input.InputHandler;
@@ -15,11 +17,15 @@ import rotp.core.powersystem.unlockableskill.UnlockableSkill;
 import rotp.core.subsystems.entity_useitem.StandItemUse;
 import rotp.core.core.JojoMod;
 
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
 
 public final class StandSkillText {
+	public static final String STATS = ".stats";
+	public static final String STATS_HINT = "jojo_ripples.stand_skills.stats_hint";
+
 	private StandSkillText() {}
 
 	public static Component name(@Nullable StandPower standPower, UnlockableSkill skill) {
@@ -47,7 +53,72 @@ public final class StandSkillText {
 	
 	// a passive skill's description: its ability's ".desc" key, the skin's first; nothing when neither has it
 	public static Component passiveDesc(@Nullable StandPower standPower, @Nullable StandSkin standSkin, Ability passive) {
-		String key = passive.getTranslationKey(".desc");
+		return skinFirst(standSkin, passive.getTranslationKey(".desc"));
+	}
+
+	/**
+	 * A skill's numbers and fine print, shown under its description while Shift is held: the ".stats" key beside the
+	 * description that is shown (the skin's, the Stand's own or the shared one), so a Stand never shows another's numbers.
+	 * Empty when that description has none.
+	 */
+	public static Component stats(@Nullable StandPower standPower, @Nullable StandSkin standSkin, UnlockableSkill skill) {
+		StatsKey key = statsKey(standSkin != null ? standSkin::hasTranslation : NOWHERE, Language.getInstance()::has,
+				standSkillKey(standPower, skill, ".desc"), baseKey(skill, ".desc"));
+		return statsText(standSkin, key, VariationKeyName.get());
+	}
+
+	public static Component passiveStats(@Nullable StandPower standPower, @Nullable StandSkin standSkin, Ability passive) {
+		StatsKey key = statsKey(standSkin != null ? standSkin::hasTranslation : NOWHERE, Language.getInstance()::has,
+				null, passive.getTranslationKey(".desc"));
+		return statsText(standSkin, key);
+	}
+
+	/** Where a skill's stats are read: the key, and whether the skin holds it. */
+	public record StatsKey(String key, boolean inSkin) {}
+
+	private static final Predicate<String> NOWHERE = key -> false;
+
+	/**
+	 * The ".stats" key beside the description that is shown: the skin's when the skin has the description, else the
+	 * Stand's own when the language has its description, else the shared one; null when that description has no stats.
+	 */
+	@Nullable
+	public static StatsKey statsKey(Predicate<String> inSkin, Predicate<String> inLanguage, @Nullable String standDesc, String baseDesc) {
+		String baseStats = statsOf(baseDesc);
+		if (inSkin.test(baseDesc)) {
+			return inSkin.test(baseStats) ? new StatsKey(baseStats, true) : null;
+		}
+		if (standDesc != null && inLanguage.test(standDesc)) {
+			String standStats = statsOf(standDesc);
+			return inLanguage.test(standStats) ? new StatsKey(standStats, false) : null;
+		}
+		return inLanguage.test(baseStats) ? new StatsKey(baseStats, false) : null;
+	}
+
+	private static String statsOf(String descKey) {
+		return descKey.substring(0, descKey.length() - ".desc".length()) + STATS;
+	}
+
+	private static Component statsText(@Nullable StandSkin standSkin, @Nullable StatsKey key, Object... args) {
+		if (key == null) {
+			return Component.empty();
+		}
+		return key.inSkin() && standSkin != null ? standSkin.translatable(key.key(), args) : Component.translatable(key.key(), args);
+	}
+
+	public static Component statsHint() {
+		return Component.translatable(STATS_HINT).withStyle(ChatFormatting.DARK_GRAY, ChatFormatting.ITALIC);
+	}
+
+	/** The description with its stats while Shift is held; without Shift, the hint that there are stats to see. */
+	public static Component withStats(Component desc, Component stats, boolean shiftDown, Component hint) {
+		if (stats.getString().isEmpty()) {
+			return desc;
+		}
+		return desc.copy().append("\n\n").append(shiftDown ? stats : hint);
+	}
+
+	private static Component skinFirst(@Nullable StandSkin standSkin, String key) {
 		if (standSkin != null && standSkin.hasTranslation(key)) {
 			return standSkin.translatable(key);
 		}

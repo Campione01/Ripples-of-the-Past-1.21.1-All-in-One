@@ -4,9 +4,16 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Predicate;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+
+import rotp.core.client.ui.text.StandSkillText;
+
+import net.minecraft.network.chat.Component;
 
 /**
  * R773 FE redo of the core's earlier draft text: the Chinese key-and-skill separator, the Time Stop names agreed with the
@@ -54,8 +61,9 @@ public final class CoreFrontendTextSmokeTest {
 				require(description.split("\n").length == 3 && description.contains("%s"),
 						stand + ": charge, interruptions and Temporary Cancel, naming the variation key: " + description);
 			}
-			require(text(lang, "jojo_ripples.skill.the_world.time_stop.desc").contains("10%"),
-					"The World's description names the 10% hit that breaks its charge");
+			// WP-T1: the number sits in the stats line the skills screen shows on Shift
+			require(text(lang, "jojo_ripples.skill.the_world.time_stop.stats").contains("10%"),
+					"The World's stats name the 10% hit that breaks its charge");
 			// the owner, 2026-11-26: a stun breaks every time stop charge
 			String stun = lang == en ? "stun" : lang == tw ? "暈眩" : "晕眩";
 			for (String key : List.of("time_stop", "star_platinum.time_stop", "the_world.time_stop")) {
@@ -79,6 +87,49 @@ public final class CoreFrontendTextSmokeTest {
 		// player feedback, R775 PFB-2: the published Part 7 titles, not the near-homophone 彪马
 		require("飙马野郎".equals(text(cn, "jojo_ripples.story_part.p7")) && "飆馬野郎".equals(text(tw, "jojo_ripples.story_part.p7")),
 				"Part 7 reads 飙马野郎 (zh_cn) and 飆馬野郎 (zh_tw)");
+		for (JsonObject lang : List.of(en, tw, cn)) {
+			require(!text(lang, StandSkillText.STATS_HINT).isBlank(), "the skills screen's Shift hint has its text");
+		}
+		skillStats();
+	}
+
+	// WP-T1: a skill's numbers live in ".stats"; the description shows them only while Shift is held, else a hint
+	private static void skillStats() {
+		Map<String, String> words = Map.of(
+				"jojo_ripples.skill.knife.desc", "Throws a knife.",
+				"jojo_ripples.skill.knife.stats", "Range 12 blocks.",
+				"jojo_ripples.skill.wave.desc", "Waves.",
+				"jojo_ripples.skill.time_stop.desc", "Stops time.",
+				"jojo_ripples.skill.time_stop.stats", "Up to 9 s.",
+				"jojo_ripples.skill.the_world.time_stop.desc", "The World stops time.");
+		Predicate<String> language = words::containsKey;
+		Predicate<String> noSkin = key -> false;
+
+		StandSkillText.StatsKey knife = StandSkillText.statsKey(noSkin, language, null, "jojo_ripples.skill.knife.desc");
+		require(knife != null && "jojo_ripples.skill.knife.stats".equals(knife.key()) && !knife.inSkin(),
+				"a skill's stats are its .stats key: " + knife);
+		Component stats = Component.literal(words.get(knife.key()));
+		require(StandSkillText.statsKey(noSkin, language, null, "jojo_ripples.skill.wave.desc") == null,
+				"a skill without a .stats key has no stats");
+		require(StandSkillText.statsKey(noSkin, language, "jojo_ripples.skill.the_world.time_stop.desc",
+				"jojo_ripples.skill.time_stop.desc") == null, "a Stand's own description does not borrow the shared stats");
+		require(StandSkillText.statsKey(Set.of("jojo_ripples.skill.time_stop.desc")::contains, language, null,
+				"jojo_ripples.skill.time_stop.desc") == null, "a skin's own description does not borrow the language's stats");
+		StandSkillText.StatsKey skin = StandSkillText.statsKey(
+				Set.of("jojo_ripples.skill.time_stop.desc", "jojo_ripples.skill.time_stop.stats")::contains, language, null,
+				"jojo_ripples.skill.time_stop.desc");
+		require(skin != null && skin.inSkin(), "a skin's stats come from the skin: " + skin);
+
+		Component desc = Component.literal("Throws a knife.");
+		Component hint = Component.literal("Hold Shift for details.");
+		String shiftUp = StandSkillText.withStats(desc, stats, false, hint).getString();
+		require(shiftUp.startsWith("Throws a knife.") && !shiftUp.contains("Range 12") && shiftUp.endsWith("Hold Shift for details."),
+				"with Shift up the stats stay hidden behind the hint: " + shiftUp);
+		String shiftDown = StandSkillText.withStats(desc, stats, true, hint).getString();
+		require(shiftDown.startsWith("Throws a knife.") && shiftDown.endsWith("Range 12 blocks.") && !shiftDown.contains("Hold Shift"),
+				"with Shift down the stats follow the description: " + shiftDown);
+		require("Throws a knife.".equals(StandSkillText.withStats(desc, Component.empty(), false, hint).getString()),
+				"a skill without stats shows no hint");
 	}
 
 	private static JsonObject lang(String locale) {
