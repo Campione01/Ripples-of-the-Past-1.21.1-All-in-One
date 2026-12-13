@@ -10,6 +10,7 @@ import java.util.function.Function;
 import javax.annotation.Nullable;
 
 import net.minecraft.core.Holder;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.client.sound.barrage.StandCrySoundHandler;
@@ -548,6 +549,26 @@ public class StandEntityBarrageAbility extends StandEntityAbility {
 				return true;
 			}
 			return false;
+		}
+
+		@Override
+		public boolean setStandFrontOffsetFromTarget(StandEntity stand, @Nullable ActionTarget target,
+				double minOffset, double maxOffset) {
+			// A Stand-only mob cannot step closer. If its smaller Stand falls short, let it take the same
+			// position as a punch toward the AI's target. Each hit still has to find and reach its own target.
+			if (!stand.level().isClientSide() && stand.isAimedByMobAI() && isDirectionalBarrage(stand, this)
+					&& (target == null || target.isEmpty(stand.level()))) {
+				Entity aimed = stand.getMobAITarget();
+				LivingEntity user = stand.getUser();
+				if (aimed != null && StandUserSize.of(stand).reachScale() < 1
+						&& StandMeleeReach.userDistance(user, aimed) > maxOffset * stand.offsetFromUser.horizontalScale(user)
+								+ stand.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE)
+						&& StandEntityPunchAbility.canStandHit(stand, aimed) && StandMeleeReach.userSees(user, aimed)) {
+					target = new ActionTarget(aimed);
+					maxOffset = StandEntityPunchAbility.maxPunchOffset(stand);
+				}
+			}
+			return super.setStandFrontOffsetFromTarget(stand, target, minOffset, maxOffset);
 		}
 
 		private boolean canRefreshFrontOffset(StandEntity stand) {

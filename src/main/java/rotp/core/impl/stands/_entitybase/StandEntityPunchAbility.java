@@ -349,7 +349,7 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 					stand.setArmsOnlyMode(true, true);
 				}
 				double minOffset = Math.min(0.5, stand.getEffectiveRange());
-				double maxOffset = Math.min(2, stand.getMaxRange());
+				double maxOffset = maxPunchOffset(stand);
 				ActionTarget target = setActionTargetSnapshot(takeOverIfPressedAtNothing(stand,
 						pressTarget(stand, getActionTargetSnapshot(stand.level()), punchRule(ability), ability),
 						isRestoringInputLifecycle() ? null : prevAction, punchRule(ability)));
@@ -428,7 +428,7 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 		public void updateStandOffset(StandEntity stand) {
 			if (!takesTargetsFromServer() && !isGrabVariation()) {
 				StandEntityBarrageAbility.refreshFrontOffset(this, stand, getTaskTarget(stand.level()),
-						Math.min(0.5, stand.getEffectiveRange()), Math.min(2, stand.getMaxRange()));
+						Math.min(0.5, stand.getEffectiveRange()), maxPunchOffset(stand));
 			}
 		}
 
@@ -763,6 +763,10 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 	}
 	
 	
+	static double maxPunchOffset(StandEntity stand) {
+		return Math.min(2, stand.getMaxRange());
+	}
+
 	public static ActionTarget aimAtPunchTarget(StandEntity stand) {
 		return HitResultUtil.clipEntityLook(stand, entity -> StandEntityPunchAbility.canStandHit(stand, entity), 0);
 	}

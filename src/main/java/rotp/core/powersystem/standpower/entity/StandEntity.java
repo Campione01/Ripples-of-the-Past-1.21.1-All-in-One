@@ -479,7 +479,13 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 			syncMobAIAim(user);
 		}
 		
-		updateStandStatsFromUser(user);
+		// A fresh summon uses its type's base stats until this first tick. Only size is synced before placement.
+		if (standSlot > 0) {
+			updateSlotStandStatAttributes();
+		}
+		else {
+			updateStandStatAttributes(this, user);
+		}
 		if (!level.isClientSide()) {
 			syncUserSize();
 		}
@@ -2144,15 +2150,6 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		getAttribute(ModEntityAttributes.STAND_PRECISION).setBaseValue(stats.precision());
 	}
 	
-	private void updateStandStatsFromUser(@Nullable LivingEntity user) {
-		if (standSlot > 0) {
-			updateSlotStandStatAttributes();
-		}
-		else {
-			updateStandStatAttributes(this, user);
-		}
-	}
-
 	/*
 	 * The Stand of an extra slot takes its stats from its own Stand and development: the user's STAND_* attributes are its
 	 * ordinary Stand's. Server; the values reach the clients as the attributes do.
@@ -2457,8 +2454,6 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	}
 
 	void prepareFreshSummonState(LivingEntity user) {
-		// An action can use the Stand before its first tick. Scale the same developed stats it will have then.
-		updateStandStatsFromUser(user);
 		// in its summon pose a Stand's body takes its yaw (1.16 StandEntity.tickHeadTurn), from its spawn on
 		yBodyRot = getYRot();
 		yBodyRotO = yBodyRot;
