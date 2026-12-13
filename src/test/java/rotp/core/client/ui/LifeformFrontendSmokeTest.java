@@ -157,10 +157,10 @@ public final class LifeformFrontendSmokeTest {
 		String frame = source("impl/stands/goldexperience/client/LifeformFrame.java");
 		check(frame.split("translate\\(0,0,OVERLAY_Z\\)", -1).length - 1 == 3 && !frame.contains("translate(0,0,4"),
 				"the count, the lock and the star are drawn at OVERLAY_Z");
-		String list = source("client/ui/screen_jojomenu/GoldExperienceChooseLifeformList.java");
-		check(between(list, "privatevoidhumanoidWords(", "privatevoidrenderRow(").contains("translate(0,0,LifeformFrame.OVERLAY_Z)"),
-				"a humanoid's words are drawn at OVERLAY_Z");
-		check(!list.matches("(?s).*translate\\(0,0,[4-9]\\d\\d\\).*"), "nothing in the list reaches the tooltip's plane");
+		String picker = source("client/ui/screen_jojomenu/GoldExperienceChooseLifeformScreen.java");
+		check(picker.contains("privatestaticfinalfloatMARKS_Z=300F;") && picker.contains("graphics.pose().translate(0,0,MARKS_Z);"),
+				"Choose Lifeform's marks and Stand heads go over the models at 300");
+		check(!picker.matches("(?s).*translate\\(0,0,[4-9]\\d\\d.*"), "nothing in Choose Lifeform reaches the tooltip's plane");
 	}
 
 	// G5-D7 (design 7.12): while a creating skill is the selected slot of a bar, the warning row beside the bar says what

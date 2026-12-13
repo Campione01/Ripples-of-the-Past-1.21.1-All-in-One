@@ -4,6 +4,9 @@ import java.util.List;
 
 import org.lwjgl.glfw.GLFW;
 
+import rotp.core.client.ui.hamonkit.HamonLayout;
+import rotp.core.client.ui.hamonkit.HamonTheme;
+import rotp.core.client.ui.hamonkit.HamonWindow;
 import rotp.core.client.ui.utils.ScrollGrip;
 import rotp.core.config.client.screen.PaperKit;
 
@@ -14,13 +17,14 @@ import net.minecraft.util.Mth;
 
 /**
  * The choices of a birth slot or of its variant chevron, opened by a click under it (above it near the screen's foot):
- * each one picked directly. The one in force has a tick; one another slot holds is faded. The wheel, the paper bar and
- * the arrow keys move through a long list; Enter picks, Esc or a click elsewhere closes.
+ * each one picked directly, on the Hamon window's inside. The one in force has a tick; one another slot holds is faded.
+ * The wheel, the bar and the arrow keys move through a long list; Enter picks, Esc or a click elsewhere closes.
  */
 final class BirthOrderMenu {
 	static final int ROW = 12;
 	private static final int PAD = 5;
 	private static final int TICK = 11;
+	private static final int BAR = HamonLayout.SCROLL_BAR_WIDTH;
 
 	record Item(Component label, boolean chosen, boolean available, Runnable pick) {}
 
@@ -77,7 +81,7 @@ final class BirthOrderMenu {
 			widest = Math.max(widest, font.width(item.label()));
 		}
 		boolean bar = shown < items.size();
-		width = Math.max(minWidth, PAD * 2 + TICK + widest + (bar ? PaperKit.SCROLL_BAR_WIDTH + 2 : 0));
+		width = Math.max(minWidth, PAD * 2 + TICK + widest + (bar ? BAR + 2 : 0));
 		width = Math.min(width, screenWidth - 4);
 		x = Mth.clamp(left, 2, Math.max(2, screenWidth - 2 - width));
 		int height = shown * ROW + PAD * 2;
@@ -89,8 +93,8 @@ final class BirthOrderMenu {
 			}
 		}
 		first = Mth.clamp(cursor - shown / 2, 0, items.size() - shown);
-		int barX = x + width - PAD - PaperKit.SCROLL_BAR_WIDTH;
-		grip.bar(barX, y + PAD, PaperKit.SCROLL_BAR_WIDTH, shown * ROW).area(x, y, x + width, y + height);
+		int barX = x + width - PAD - BAR;
+		grip.bar(barX, y + PAD, BAR, shown * ROW).area(x, y, x + width, y + height);
 		open = true;
 	}
 
@@ -108,39 +112,39 @@ final class BirthOrderMenu {
 	}
 
 	private int rowAt(double mouseX, double mouseY) {
-		int textRight = x + width - PAD - (shown < items.size() ? PaperKit.SCROLL_BAR_WIDTH + 2 : 0);
+		int textRight = x + width - PAD - (shown < items.size() ? BAR + 2 : 0);
 		if (mouseX < x + PAD || mouseX >= textRight || mouseY < y + PAD || mouseY >= y + PAD + shown * ROW) {
 			return -1;
 		}
 		return first + (int) ((mouseY - y - PAD) / ROW);
 	}
 
-	void render(GuiGraphics graphics, Font font, int mouseX, int mouseY) {
+	void render(GuiGraphics graphics, Font font, HamonTheme theme, int mouseX, int mouseY) {
 		if (!open) {
 			return;
 		}
 		graphics.pose().pushPose();
 		graphics.pose().translate(0, 0, 400);
-		graphics.blitSprite(PaperKit.WINDOW, x, y, width, height());
+		HamonWindow.inside(graphics, theme, new HamonLayout.Box(x, y, width, height()));
+		graphics.renderOutline(x, y, width, height(), 0xFF000000);
+		graphics.renderOutline(x + 1, y + 1, width - 2, height() - 2, 0xFF000000 | theme.frame());
 		int hovered = rowAt(mouseX, mouseY);
 		boolean bar = shown < items.size();
-		int room = width - PAD * 2 - TICK - (bar ? PaperKit.SCROLL_BAR_WIDTH + 2 : 0);
+		int room = width - PAD * 2 - TICK - (bar ? BAR + 2 : 0);
 		for (int i = 0; i < shown; i++) {
 			int index = first + i;
 			Item item = items.get(index);
 			int rowY = y + PAD + i * ROW;
 			if (item.chosen()) {
-				PaperKit.glyph(graphics, PaperKit.Glyph.CHECK, x + PAD, rowY + 1, PaperKit.INK);
+				PaperKit.glyph(graphics, PaperKit.Glyph.CHECK, x + PAD, rowY + 1, 0xFF000000 | theme.heading);
 			}
-			int color = !item.available() ? PaperKit.INK_FAINT : index == hovered || index == cursor && hovered < 0
-					? PaperKit.ACCENT : PaperKit.INK;
+			int color = !item.available() ? theme.soft : index == hovered || index == cursor && hovered < 0
+					? theme.heading : theme.text;
 			String label = PaperKit.oneLine(font, item.label().getString(), room);
-			PaperKit.text(graphics, font, Component.literal(label), x + PAD + TICK, rowY + 2, color);
+			HamonWindow.text(graphics, font, theme, Component.literal(label), x + PAD + TICK, rowY + 2, color);
 		}
 		if (bar) {
-			PaperKit.scrollShadows(graphics, x + PAD, y + PAD, x + width - PAD, y + PAD + shown * ROW, first > 0,
-					first + shown < items.size());
-			grip.renderPaper(graphics, mouseX, mouseY);
+			grip.renderHamon(graphics, theme);
 		}
 		graphics.pose().popPose();
 	}

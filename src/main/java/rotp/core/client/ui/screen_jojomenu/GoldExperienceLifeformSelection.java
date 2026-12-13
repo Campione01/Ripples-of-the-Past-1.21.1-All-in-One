@@ -14,8 +14,9 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 
 /**
  * What Choose Lifeform tells the server of the choice, in the order the server reads it: OPEN as the window opens (the
- * roster, the gene library and the point details come while it is open), the choice on Done, CLOSE as it goes. Switching
- * tabs, looking around or cancelling sends no choice: the server keeps its own.
+ * roster, the gene library and the point details come while it is open), the choice as a click makes it (a kind, one of
+ * its forms, or a gene), CLOSE as it goes. Switching tabs, looking around or closing without a click sends no choice:
+ * the server keeps its own.
  */
 final class GoldExperienceLifeformSelection {
     private GoldExperienceLifeformSelection() {}
@@ -25,7 +26,7 @@ final class GoldExperienceLifeformSelection {
     }
 
     /**
-     * Done, before the window closes. In the Genes tab: the gene chosen, by its UUID. Else the kind chosen, also when it is
+     * The click's choice, before the window closes. In the Genes tab: the gene chosen, by its UUID. Else the kind chosen, also when it is
      * the kind chosen before: the server's taking it clears a gene chosen before (a gene packet always names a gene, so
      * there is no gene packet for "none"); the user's {@code state} takes the kind at once, so a Create pressed before the
      * server answers makes it. Nothing when the choice is not one the window lists.
@@ -49,6 +50,22 @@ final class GoldExperienceLifeformSelection {
         if (state != null) {
             state.setSelectedFromSync(kindId);
         }
+        return true;
+    }
+
+    /**
+     * A form's choice from a kind's strip, before the window closes: the kind with its appearance ({@code null}: the
+     * kind's own) and its age. The state keeps them for the next Create and sends the kind, as {@link #done} does.
+     * Nothing when the kind is not one the window lists.
+     *
+     * @return whether a choice went
+     */
+    static boolean form(String kindId, boolean kindListed, @Nullable String appearanceId, boolean baby,
+            @Nullable GoldExperienceLifeformState state, Consumer<CustomPacketPayload> sender) {
+        if (!kindListed || state == null) {
+            return false;
+        }
+        sender.accept(state.selectionRequest(kindId, appearanceId, baby));
         return true;
     }
 

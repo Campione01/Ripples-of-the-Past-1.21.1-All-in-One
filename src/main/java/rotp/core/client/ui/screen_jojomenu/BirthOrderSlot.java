@@ -24,8 +24,11 @@ import rotp.core.powersystem.standpower.StandPower;
 
 import org.lwjgl.glfw.GLFW;
 
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.AbstractButton;
+import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
@@ -34,12 +37,11 @@ import net.neoforged.neoforge.network.PacketDistributor;
 /**
  * Choose Lifeform's birth order slot (創生後指令): the order the next lifeform is born with. A click opens its choices to
  * pick one directly (BirthOrderMenu), a right click takes the one before, the wheel or the arrow keys change a timed one's
- * time in 5-second steps. The choice is
- * staged with the rest of the window and goes to the server on Done ({@link #save}). An order and its variants are one
+ * time in 5-second steps. Each change goes to the server at once ({@link #save}). An order and its variants are one
  * stop (OrderVariants: Timed return), and a chevron beside the slot picks the variant among those a lifeform may be born
- * with.
+ * with. Both are vanilla buttons, as the Hamon window's.
  */
-final class BirthOrderSlot extends PaperKit.Action {
+final class BirthOrderSlot extends AbstractButton {
     static final String TEXT = "jojo_ripples.birth_orders.";
     private static final int STEP_TICKS = OrderVariants.TICKS_STEP;
     private final CommanderProfile profile;
@@ -58,7 +60,7 @@ final class BirthOrderSlot extends PaperKit.Action {
 
     BirthOrderSlot(int x, int y, int width, int height, CommanderProfile profile, @Nullable StandPower power,
             List<BirthOrderSlot> slots, List<BirthOrder> saved, BirthOrderMenu menu, Runnable onChange) {
-        super(x, y, width, height, Component.empty(), () -> {});
+        super(x, y, width, height, Component.empty());
         this.profile = profile;
         this.slots = slots;
         this.power = power;
@@ -86,7 +88,7 @@ final class BirthOrderSlot extends PaperKit.Action {
     }
 
     /** The chevron that picks the variant, added to the screen beside the slot. */
-    PaperKit.Action variantButton() {
+    AbstractButton variantButton() {
         return variants;
     }
 
@@ -225,7 +227,7 @@ final class BirthOrderSlot extends PaperKit.Action {
         return slots.stream().map(slot -> slot.options.get(slot.index)).filter(Objects::nonNull).toList();
     }
 
-    /** Done: the staged orders become the profile's birth orders, on the server too; nothing when they did not change. */
+    /** The orders become the profile's birth orders, on the server too; nothing when they did not change. */
     static boolean save(ResourceLocation profileId, List<BirthOrder> orders) {
         if (orders.equals(ClientBirthPresets.get(profileId))) {
             return false;
@@ -245,7 +247,7 @@ final class BirthOrderSlot extends PaperKit.Action {
             lines.add(Component.translatable(TEXT + "slot_title"));
         }
         lines.add(what);
-        lines.add(Component.translatable(TEXT + "hint").withColor(PaperKit.INK_SOFT & 0xFFFFFF));
+        lines.add(Component.translatable(TEXT + "hint").withStyle(ChatFormatting.GRAY));
         hoverLines = List.copyOf(lines);
         // the chevron shows only for a stop with variants, and the slot gives it its room
         boolean grouped = chosen != null && grouped(chosen);
@@ -254,7 +256,7 @@ final class BirthOrderSlot extends PaperKit.Action {
         variants.setX(getX() + fullWidth - getHeight());
         variants.setY(getY());
         variants.hoverLines = grouped ? List.of(Component.translatable(TEXT + "variant_now", variantName(typeOf(chosen))),
-                typeOf(chosen).description(), Component.translatable(TEXT + "variant_hint").withColor(PaperKit.INK_SOFT & 0xFFFFFF))
+                typeOf(chosen).description(), Component.translatable(TEXT + "variant_hint").withStyle(ChatFormatting.GRAY))
                 : List.of();
     }
 
@@ -269,6 +271,11 @@ final class BirthOrderSlot extends PaperKit.Action {
         if (variants.visible) {
             tip.offer(variants, mouseX, mouseY, () -> variants.hoverLines);
         }
+    }
+
+    @Override
+    protected void updateWidgetNarration(NarrationElementOutput output) {
+        defaultButtonNarrationText(output);
     }
 
     private static Component label(@Nullable BirthOrder order, boolean saysBirth) {
@@ -378,13 +385,23 @@ final class BirthOrderSlot extends PaperKit.Action {
     }
 
     /** The slot's variant chevron: a click opens the variants to pick one, a right click takes the one before. */
-    private static final class VariantButton extends PaperKit.Action {
+    private static final class VariantButton extends AbstractButton {
         private final BirthOrderSlot slot;
         private List<Component> hoverLines = List.of();
 
         VariantButton(BirthOrderSlot slot, int x, int y, int size) {
-            super(x, y, size, size, Component.empty(), slot::openVariants);
+            super(x, y, size, size, Component.empty());
             this.slot = slot;
+        }
+
+        @Override
+        public void onPress() {
+            slot.openVariants();
+        }
+
+        @Override
+        protected void updateWidgetNarration(NarrationElementOutput output) {
+            defaultButtonNarrationText(output);
         }
 
         @Override
@@ -401,7 +418,7 @@ final class BirthOrderSlot extends PaperKit.Action {
         public void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
             super.renderWidget(graphics, mouseX, mouseY, partialTick);
             PaperKit.glyph(graphics, PaperKit.Glyph.CHEVRON_DOWN, getX() + (width - 9) / 2, getY() + (height - 9) / 2,
-                    active ? PaperKit.INK_SOFT : PaperKit.INK_FAINT);
+                    active ? 0xFFFFFFFF : 0xFFA0A0A0);
         }
     }
 }

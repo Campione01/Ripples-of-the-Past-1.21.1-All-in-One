@@ -1149,6 +1149,15 @@ tasks.register('hoverTipSmokeTest', JavaExec) {
     workingDir projectDir
 }
 
+tasks.register('hamonKitSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Verifies the Hamon window kit without a game: the frame grain, the themes made from skin colours and override files, the text that reads on light and dark insides, the baked frame and tabs, the window size, the long bar, slot grids with an open strip and their arrow keys, and groups by mod.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ui.hamonkit.HamonKitSmokeTest'
+    workingDir projectDir
+}
+
 tasks.register('playerAuditUiSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies the R774 player audit screens and texts: wheel reach, tutorial toast, canon rank, rock-paper-scissors, poses, explorer map.'
@@ -1358,6 +1367,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('hudLayoutSettingsSmokeTest')
     dependsOn tasks.named('choiceIconFallbackSmokeTest')
     dependsOn tasks.named('hoverTipSmokeTest')
+    dependsOn tasks.named('hamonKitSmokeTest')
     dependsOn tasks.named('playerAuditUiSmokeTest')
     dependsOn tasks.named('skillBarExtraRowSmokeTest')
     dependsOn tasks.named('timeFlowClientLogicSmokeTest')

@@ -73,6 +73,16 @@ public record LifeformBudgetView(int used, int cap, List<Held> held, long heardA
             };
         }
 
+        /** The same in a vanilla tooltip, as 1.16's: green, gold, red, light purple. */
+        public int tooltipColor() {
+            return switch (this) {
+                case FITS -> 0x55FF55;
+                case WAITS -> 0xFFAA00;
+                case TOO_BIG, OVER -> 0xFF5555;
+                case HUMANOID -> 0xFF55FF;
+            };
+        }
+
         /** Out of reach whatever is freed: the portrait fades and a lock is drawn. */
         public boolean outOfReach() {
             return this == TOO_BIG || this == HUMANOID;

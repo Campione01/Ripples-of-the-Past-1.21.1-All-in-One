@@ -111,62 +111,22 @@ public final class GoldExperienceLifeformOrderingSmokeTest {
                 "squid icon must follow the 1.21.1 squid texture path");
     }
 
-    // Choose Lifeform's paper window: every part inside the window and the screen and none over another, at any size
+    // Choose Lifeform's Hamon window: the owner's 330 x 290 with ten columns at 4K, 1.16's height on the smallest screen
+    // the game makes, and room for the strip's toggle and a form at any size
     private static void verifyPickerLayout() {
-        int control = GoldExperienceChooseLifeformLayout.CONTROL;
-        int gap = GoldExperienceChooseLifeformLayout.GAP;
-        for (int width : new int[] {200, 320, 427, 640, 960}) {
-            for (int height : new int[] {180, 240, 270, 360, 480}) {
-                GoldExperienceChooseLifeformLayout layout = GoldExperienceChooseLifeformLayout.forScreen(width, height);
-                String size = " at " + width + "x" + height;
-                check(layout.x() >= 4 && layout.x() + layout.width() <= width - 4 && layout.y() >= 4
-                        && layout.y() + layout.height() <= height - 4, "picker window outside the screen" + size);
-                check(layout.width() >= GoldExperienceChooseLifeformLayout.MIN_WIDTH
-                        && layout.width() <= GoldExperienceChooseLifeformLayout.MAX_WIDTH, "picker window width" + size);
-                int titleBottom = (layout.summaryLine() ? layout.summaryY() : layout.titleY()) + 9;
-                check(titleBottom <= layout.searchY(), "picker title overlaps the search" + size);
-                check(layout.searchY() + control + gap <= layout.filterY(), "search overlaps the filters" + size);
-                check(layout.filterY() + control < layout.listTop(), "filters overlap the choices" + size);
-                check(layout.listBottom() - layout.listTop() >= 2 * GoldExperienceChooseLifeformLayout.LIST_ROW,
-                        "fewer than two rows of choices" + size);
-                check(layout.listBottom() < layout.footerTop() && layout.footerTop() < layout.buttonsY(),
-                        "choices overlap the footer" + size);
-                check(layout.lastButtonsY() + control <= layout.y() + layout.height() - 4, "footer buttons outside the window" + size);
-                check(layout.twoFooterRows() == layout.width() < GoldExperienceChooseLifeformLayout.ONE_FOOTER_ROW_FROM,
-                        "footer rows" + size);
-                check(!layout.twoFooterRows() || layout.buttonsY() + control + gap <= layout.lastButtonsY(),
-                        "footer rows overlap" + size);
-                check(GoldExperienceChooseLifeformLayout.columns(layout.width() - 16) >= 3, "grid narrower than three tiles" + size);
-                check(!layout.birthRow(), "a picker without birth orders has a birth row" + size);
-                // with birth orders: their row between the search and the filters, or the search row when it would cost
-                // the second row of choices
-                GoldExperienceChooseLifeformLayout birth = GoldExperienceChooseLifeformLayout.forScreen(width, height, true);
-                if (birth.birthRow()) {
-                    check(birth.birthY() >= birth.searchY() + control + gap && birth.birthY() + control + gap <= birth.filterY(),
-                            "the birth row overlaps the search or the filters" + size);
-                    check(birth.filterY() + control < birth.listTop(), "filters under the birth row overlap the choices" + size);
-                    check(birth.listBottom() - birth.listTop() >= 2 * GoldExperienceChooseLifeformLayout.LIST_ROW,
-                            "the birth row leaves fewer than two rows of choices" + size);
-                }
-                else {
-                    check(birth.equals(layout), "a picker too short for the birth row is not the plain layout" + size);
-                }
+        GoldExperienceChooseLifeformLayout owner = GoldExperienceChooseLifeformLayout.forScreen(768, 480, 1);
+        check(owner.window().width() == 330 && owner.window().height() == 290 && owner.columns() == 10,
+                "the picker at 4K, scale 5: " + owner.window() + ", " + owner.columns() + " columns");
+        GoldExperienceChooseLifeformLayout small = GoldExperienceChooseLifeformLayout.forScreen(320, 240, 2);
+        check(small.window().height() == 227 && small.columns() == 7 && small.searchWidth() >= 54,
+                "the picker on the smallest screen: " + small.window() + ", " + small.columns() + " columns");
+        for (int width = 320; width <= 960; width += 10) {
+            for (int height = 240; height <= 540; height += 10) {
+                GoldExperienceChooseLifeformLayout layout = GoldExperienceChooseLifeformLayout.forScreen(width, height, 1);
+                check(layout.columns() >= GoldExperienceChooseLifeformLayout.TOGGLE_CELLS + 1,
+                        "a strip's toggle and a form fit at " + width + "x" + height);
             }
         }
-        check(GoldExperienceChooseLifeformLayout.forScreen(640, 360, true).birthRow()
-                && GoldExperienceChooseLifeformLayout.forScreen(320, 180, true).birthRow(),
-                "the birth orders lost their row on a screen with room for it");
-        check(!GoldExperienceChooseLifeformLayout.forScreen(200, 180, true).birthRow(),
-                "a narrow, short picker keeps the birth row and drops its second row of choices");
-        // a slot alone in its row says "Birth:"; Requiem's two half slots show the order alone (their tooltip says it)
-        check(GoldExperienceChooseLifeformLayout.slotSaysBirth(1) && !GoldExperienceChooseLifeformLayout.slotSaysBirth(2),
-                "the birth slots' label prefix: alone with it, two half slots without");
-        GoldExperienceChooseLifeformLayout normal = GoldExperienceChooseLifeformLayout.forScreen(640, 360);
-        check(normal.width() == 340 && normal.height() == 300 && normal.summaryLine() && !normal.twoFooterRows()
-                && GoldExperienceChooseLifeformLayout.columns(normal.width() - 16) == 6, "normal-size picker layout changed");
-        GoldExperienceChooseLifeformLayout narrow = GoldExperienceChooseLifeformLayout.forScreen(200, 180);
-        check(narrow.width() == 184 && narrow.twoFooterRows() && !narrow.summaryLine(),
-                "a narrow, short picker must say the choice beside its title and give its footer two rows");
     }
 
     private static void verifyPriorityAndTieBreaker() {

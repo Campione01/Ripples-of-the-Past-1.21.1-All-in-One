@@ -10,6 +10,7 @@ import rotp.core.client.resources.ModSplashes;
 import rotp.core.client.shader.ModShaders;
 import rotp.core.client.sound.ClientVoiceLinePacksLoader; // OFFVOICE
 import rotp.core.client.standskin.StandSkinsLoader;
+import rotp.core.client.ui.hamonkit.HamonThemes;
 import rotp.core.client.ui.hud_misc.StandOxygenTankHud;
 import rotp.core.core.JojoMod;
 import rotp.core.mechanics.clothes.client.layer.ClothesModelLoader;
@@ -40,6 +41,7 @@ public class ModClientResources {
 		ClothesModelLoader.init(event);
 		ModShaders.init(event);
 		event.registerReloadListener(MOD_SPLASHES);
+		event.registerReloadListener(HamonThemes.RELOAD);
 		// OFFVOICE
 		ClientVoiceLinePacksLoader.init(event);
 		// OFFVOICE end
