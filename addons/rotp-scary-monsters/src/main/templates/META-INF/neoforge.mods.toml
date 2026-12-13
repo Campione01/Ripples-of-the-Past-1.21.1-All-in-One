@@ -7,7 +7,7 @@ config="rotp_scary_monsters.mixins.json"
 modId="${mod_id}"
 version="${mod_version}"
 displayName="${mod_name}"
-authors="Original Scary Monsters addon contributors"
+authors="jiutoh"
 description='''${mod_description}'''
 [[dependencies.${mod_id}]]
 modId="neoforge"

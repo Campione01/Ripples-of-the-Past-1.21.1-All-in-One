@@ -6,8 +6,8 @@ license="GPL-3.0-only"
 modId="${mod_id}"
 version="${mod_version}"
 displayName="${mod_name}"
-authors="FilipeGamer12BR, Hoo"
-credits="Bounded 1.21.1 port; original Wonder of U model by Blonde"
+authors="FilipeGamer12BR, Hoo, Blonde"
+credits="Bounded 1.21.1 port; original Wonder of U model by Blonde; Co-creator: Hoo"
 description='''${mod_description}'''
 
 [[dependencies.${mod_id}]]

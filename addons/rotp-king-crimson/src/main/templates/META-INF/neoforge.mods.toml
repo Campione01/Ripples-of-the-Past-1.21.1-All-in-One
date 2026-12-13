@@ -6,8 +6,8 @@ license="GPL-3.0-only"
 modId="${mod_id}"
 version="${mod_version}"
 displayName="${mod_name}"
-authors="HelloThere, DeezQuartz, StandoByte"
-credits="Bounded 1.21.1 port against the public Ripples of the Past addon contract"
+authors="HelloThere, DeezQuartz"
+credits="Bounded 1.21.1 port against the public Ripples of the Past addon contract; StandoByte"
 description='''${mod_description}'''
 
 [[mixins]]

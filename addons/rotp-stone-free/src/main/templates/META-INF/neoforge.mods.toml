@@ -6,8 +6,8 @@ license="GPL-3.0-only"
 modId="${mod_id}"
 version="${mod_version}"
 displayName="${mod_name}"
-authors="DanielGamer321, StandoByte"
-credits="Stone Free-owned 1.21.1 split and full reachable migration from RotP Extra Stands"
+authors="DanielGamer321"
+credits="Stone Free-owned 1.21.1 split and full reachable migration from RotP Extra Stands; StandoByte"
 description='''${mod_description}'''
 
 [[dependencies.${mod_id}]]

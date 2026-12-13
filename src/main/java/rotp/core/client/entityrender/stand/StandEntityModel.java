@@ -130,8 +130,8 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 			if (renderState.action.barrageSwings != null && renderState.action.barrageSwings.isBarragingAnim) {
 				AfterimageArm left = afterimageArm(HumanoidArm.LEFT);
 				AfterimageArm right = afterimageArm(HumanoidArm.RIGHT);
-				if (left != null) left.alignBarragePitch();
-				if (right != null) right.alignBarragePitch();
+				if (left != null) left.alignBarragePitch(renderState.xRot);
+				if (right != null) right.alignBarragePitch(renderState.xRot);
 			}
 		}
 		else if (head != null) {

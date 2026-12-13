@@ -6,7 +6,7 @@ license="GNU GPL v3.0"
 modId="${mod_id}"
 version="${mod_version}"
 displayName="${mod_name}"
-authors="TheDoGGy"
+authors="TheDoGGyS"
 credits="StandoByte and the original Ripples of the Past contributors"
 description='''${mod_description}
 

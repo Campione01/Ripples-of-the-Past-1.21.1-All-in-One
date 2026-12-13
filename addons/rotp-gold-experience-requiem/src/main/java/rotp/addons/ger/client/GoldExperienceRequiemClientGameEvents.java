@@ -93,6 +93,9 @@ public final class GoldExperienceRequiemClientGameEvents {
     @SubscribeEvent
     public static void registerClientCommands(
             RegisterClientCommandsEvent event) {
+        if (!Boolean.getBoolean("rotp.ger.previewCommands")) {
+            return;
+        }
         GerRtzVfxClientCommand.register(event);
     }
 }

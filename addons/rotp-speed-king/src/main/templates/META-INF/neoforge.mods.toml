@@ -6,7 +6,7 @@ license="GPL-3.0-only"
 modId="${mod_id}"
 version="${mod_version}"
 displayName="${mod_name}"
-authors="1adolf1"
+authors="1adolf1(B站超级气球真理部_official)"
 credits="StandoByte and the original Speed King addon contributors"
 description='''${mod_description}'''
 

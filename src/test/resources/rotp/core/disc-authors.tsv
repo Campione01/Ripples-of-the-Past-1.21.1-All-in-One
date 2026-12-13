@@ -1,0 +1,10 @@
+module	stand	old line	new line	evidence
+core	jojo_ripples:star_platinum			core/init/power/ModStands.java native core Stand (no add-on)
+core	jojo_ripples:crazy_diamond			core/init/power/ModStands.java native core Stand (no add-on)
+core	jojo_ripples:hierophant_green			core/init/power/ModStands.java native core Stand (no add-on)
+core	jojo_ripples:magicians_red			core/init/power/ModStands.java native core Stand (no add-on)
+core	jojo_ripples:silver_chariot			core/init/power/ModStands.java native core Stand (no add-on)
+core	jojo_ripples:the_world			core/init/power/ModStands.java native core Stand (no add-on)
+core	jojo_ripples:gold_experience			core/init/power/ModStands.java native core Stand (no add-on)
+core	jojo_ripples:boy_ii_man		Gocimenya, inkegg	core/ASSET_SOURCES.md + StandInitBoyIIMan.java
+core	jojo_ripples:mr_president		Gocimenya, inkegg	core/ASSET_SOURCES.md + StandInitMrPresident.java

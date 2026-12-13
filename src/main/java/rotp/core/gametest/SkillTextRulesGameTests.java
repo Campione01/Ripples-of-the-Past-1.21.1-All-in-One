@@ -67,7 +67,8 @@ public final class SkillTextRulesGameTests {
 	/*
 	 * Traditional Chinese in Taiwan writing: no value of zh_tw holds a character that exists only in Simplified Chinese, and
 	 * none is left as en_us's English. Left alone: the lifeform lane's keys, scaffold keys no screen shows (Java names under
-	 * "hamon.", "{...}" keys, "_comment" keys, keys ending in "_") and "PvP".
+	 * "hamon.", "{...}" keys, "_comment" keys, keys ending in "_"), "PvP", and the titles of Parts 8 and 9, which the
+	 * Taiwan edition (Tong Li) prints in Latin letters, "JoJolion" and "The JOJOLands".
 	 */
 	@GameTest(template = "empty", timeoutTicks = 20)
 	public static void zhTwIsTraditionalChineseThroughout(GameTestHelper helper) {
@@ -78,7 +79,8 @@ public final class SkillTextRulesGameTests {
 		for (String key : tw.keySet()) {
 			String value = tw.get(key).getAsString();
 			if (key.contains("lifeform") || key.startsWith("jojo_ripples.skill.lifeshot")
-					|| isScaffoldKey(key, value) || key.equals("jojo_ripples.config.preset.pvp")) {
+					|| isScaffoldKey(key, value) || key.equals("jojo_ripples.config.preset.pvp")
+					|| key.equals("jojo_ripples.story_part.p8") || key.equals("jojo_ripples.story_part.p9")) {
 				continue;
 			}
 			if (value.codePoints().anyMatch(c -> SIMPLIFIED_ONLY.indexOf(c) >= 0)) {
