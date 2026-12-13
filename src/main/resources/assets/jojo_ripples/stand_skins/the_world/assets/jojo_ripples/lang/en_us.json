@@ -1,6 +1,7 @@
 {
   "jojo_ripples.skill.time_stop": "\"Time, Stop!\"",
-  "jojo_ripples.skill.time_stop.desc": "The World stops the flow of time for a brief moment, allowing only you to act freely while time is frozen.\nHold to charge: the longer the charge, the longer the stop. Let go before half the charge and nothing happens. A hit of at least 10% of your max health, knockback your resistance can't cancel, or a stun breaks the charge. In an emergency, press twice quickly to stop time at once, for only a moment; the same interruptions between the two presses stop it too.\nA full charge unlocks Temporary Cancel after the opening: hold %s and press the skill to pause the stop and keep the rest.",
+  "jojo_ripples.skill.time_stop.desc": "The World stops time, and only you can act in it.\nHold to charge: a longer charge stops longer. A stun, a heavy hit or knockback you can't resist breaks it. Press twice fast for an emergency stop.\nA full charge unlocks Temporary Cancel: hold %s and press to pause.",
+  "jojo_ripples.skill.time_stop.stats": "A heavy hit takes at least 10% of your max health. Letting go before half the charge does nothing. The same breaks between the two presses of an emergency stop cancel it too. Temporary Cancel comes after the opening and keeps the rest of the stop.",
   "jojo_ripples.ability.time_stop": "\"Time, Stop!\" (%ss)",
   "jojo_ripples.ability.time_resume": "Resume time",
   "jojo_ripples.ability.time_stop_blink": "Quick move"
