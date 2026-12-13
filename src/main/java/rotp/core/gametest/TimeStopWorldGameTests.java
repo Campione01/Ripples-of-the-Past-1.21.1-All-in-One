@@ -69,6 +69,9 @@ import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.ticks.LevelChunkTicks;
+import net.minecraft.world.ticks.ScheduledTick;
+import net.minecraft.world.ticks.TickPriority;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.event.PlayLevelSoundEvent;
@@ -78,7 +81,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * What the owner's "連拉桿紅石也等時間恢復" asks of stopped time, through real level calls: random ticks stop, block events
- * wait, and neighbour updates to redstone wait for the level's last stop to end while building goes on as it did.
+ * wait, and neighbour updates to redstone wait for the last covering stop to end while building goes on as it did.
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -682,8 +685,95 @@ public final class TimeStopWorldGameTests {
 		helper.succeed();
 	}
 
+	@GameTest(template = "empty", batch = GameTestBatches.WORLD_QUEUE + "_disjoint")
+	public static void aDistantStopDoesNotHoldTheReleasedCircuit(GameTestHelper helper) {
+		Scene s = start(helper);
+		s.floor();
+		BlockPos lever = s.abs(1, 2, 2);
+		BlockPos lamp = s.abs(2, 2, 2);
+		s.lever(lever);
+		s.level.setBlock(lamp, Blocks.REDSTONE_LAMP.defaultBlockState(), 3);
+		int local = s.stop(200);
+		int overlapping = s.stop(200, 1);
+		int distant = nextStopId--;
+		s.stops.add(distant);
+		ChunkPos far = new ChunkPos(lamp.offset(160, 0, 0));
+		helper.assertTrue(s.state.tryPutInstanceHeldWithoutUser(new TimeStopState.Instance(distant, 200, 200,
+				far, 1, -1, "distant_stop_test")), "Could not start the distant stop");
+		s.pull(lever);
+		s.state.removeInstance(local);
+		s.state.tickOnLevelTick();
+		helper.assertTrue(!s.level.getBlockState(lamp).getValue(RedstoneLampBlock.LIT), "Overlap released early");
+		s.state.removeInstance(overlapping);
+		s.state.tickOnLevelTick();
+		helper.assertTrue(s.state.isTimeStopped(far) && !s.state.isTimeStopped(new ChunkPos(lamp)), "Wrong coverage");
+		helper.assertTrue(s.level.getBlockState(lamp).getValue(RedstoneLampBlock.LIT),
+				"The distant stop kept the released lamp dark");
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = GameTestBatches.WORLD_QUEUE + "_order")
+	public static void scheduledTicksKeepTheirOrderAcrossAStop(GameTestHelper helper) {
+		Scene s = start(helper);
+		s.floor();
+		BlockPos button = s.abs(2, 2, 2);
+		s.button(button);
+		s.level.setBlock(button, s.level.getBlockState(button).setValue(ButtonBlock.POWERED, true), 2);
+		long due = s.level.getGameTime() + 3;
+		long order = s.level.nextSubTickCount();
+		s.level.getBlockTicks().schedule(new ScheduledTick<>(Blocks.STONE_BUTTON, button, due, TickPriority.HIGH, order));
+		s.level.getBlockTicks().schedule(new ScheduledTick<>(Blocks.OAK_BUTTON, button, due, TickPriority.LOW, order + 1));
+		int stop = s.stop(200);
+		helper.runAfterDelay(6, () -> s.guarded(() -> {
+			helper.assertTrue(s.pressed(button), "The button released during the stop");
+			s.state.removeInstance(stop);
+			s.state.tickOnLevelTick();
+			var queue = (LevelChunkTicks<Block>) s.level.getChunkAt(button).getBlockTicks();
+			var ticks = queue.getAll().filter(tick -> tick.pos().equals(button)).sorted(ScheduledTick.DRAIN_ORDER).toList();
+			helper.assertTrue(ticks.size() == 2 && ticks.getFirst().type() == Blocks.STONE_BUTTON
+					&& ticks.getFirst().priority() == TickPriority.HIGH && ticks.getFirst().subTickOrder() == order
+					&& ticks.getLast().type() == Blocks.OAK_BUTTON && ticks.getLast().priority() == TickPriority.LOW
+					&& ticks.getLast().subTickOrder() == order + 1
+					&& ticks.getFirst().triggerTick() == s.level.getGameTime() + 3,
+					"Lost a scheduled type, its delay or its simulation order on release: " + ticks);
+		}));
+		helper.runAfterDelay(11, () -> s.guarded(() -> {
+			helper.assertTrue(!s.pressed(button), "The scheduled release did not run");
+			helper.succeed();
+		}));
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 120, batch = GameTestBatches.WORLD_QUEUE + "_reload")
+	public static void aStoppedChunkKeepsItsWorkOnReload(GameTestHelper helper) {
+		Scene s = start(helper);
+		BlockPos remote = s.abs(2, 2, 2).offset(512, 0, 0);
+		var original = s.level.getChunkAt(remote);
+		int stop = s.stop(200, 0);
+		long order = s.level.nextSubTickCount();
+		s.level.getBlockTicks().schedule(new ScheduledTick<>(Blocks.STONE_BUTTON, remote,
+				s.level.getGameTime() + 12, TickPriority.HIGH, order));
+		original.setUnsaved(true);
+		helper.onEachTick(() -> {
+			if (s.level.hasChunkAt(remote) || s.level.getBlockTicks().hasScheduledTick(remote, Blocks.STONE_BUTTON)) {
+				return;
+			}
+			s.state.removeInstance(stop);
+			s.state.tickOnLevelTick();
+			var reloaded = s.level.getChunkAt(remote);
+			helper.assertTrue(reloaded != original, "Expected a fresh chunk from storage");
+			reloaded.unpackTicks(s.level.getGameTime());
+			var queue = (LevelChunkTicks<Block>) reloaded.getBlockTicks();
+			var ticks = queue.getAll().filter(tick -> tick.pos().equals(remote)).toList();
+			helper.assertTrue(ticks.size() == 1 && ticks.getFirst().type() == Blocks.STONE_BUTTON
+					&& ticks.getFirst().triggerTick() == s.level.getGameTime() + 12
+					&& ticks.getFirst().priority() == TickPriority.HIGH && ticks.getFirst().subTickOrder() == order,
+					"Reload lost the held tick or its remaining delay and order: " + ticks);
+			helper.succeed();
+		});
+	}
+
 	@GameTest(template = "empty", timeoutTicks = 20, batch = GameTestBatches.WORLD_QUEUE)
-	public static void theHeldQueueKeepsOrderDropsDuplicatesAndFlushesWhenFull(GameTestHelper helper) {
+	public static void theHeldQueueKeepsOrderAndStaysStoppedPast4096(GameTestHelper helper) {
 		Scene s = start(helper);
 		s.floor();
 		BlockPos firstLever = s.abs(1, 2, 1);
@@ -722,8 +812,6 @@ public final class TimeStopWorldGameTests {
 			NeoForge.EVENT_BUS.unregister(sound);
 		}
 
-		// flushing early is better than losing an update: past the cap all of it runs, in stopped time, and the rest of
-		// the stop stays live; the next stop holds again
 		BlockPos lever = s.abs(3, 2, 2);
 		BlockPos lamp = s.abs(4, 2, 2);
 		BlockPos liveLever = s.abs(3, 2, 3);
@@ -744,21 +832,14 @@ public final class TimeStopWorldGameTests {
 		helper.assertTrue(s.state.heldNeighborUpdates().size() == 4096, "setup: the queue holds "
 				+ s.state.heldNeighborUpdates().size());
 		s.level.neighborChanged(lamp, Blocks.LEVER, s.abs(1, 200, 0));
-		helper.assertTrue(s.state.heldNeighborUpdates().isEmpty() && s.level.getBlockState(lamp).getValue(RedstoneLampBlock.LIT)
-						&& s.power(heldDust) > 0,
-				"an overflow lost updates or kept them: " + s.state.heldNeighborUpdates().size() + " held, lamp "
-						+ s.level.getBlockState(lamp) + ", dust " + s.power(heldDust));
 		s.pull(liveLever);
-		helper.assertTrue(s.power(liveDust) > 0, "the rest of an overflowed stop did not stay live");
+		helper.assertTrue(s.state.heldNeighborUpdates().size() > 4096
+				&& !s.level.getBlockState(lamp).getValue(RedstoneLampBlock.LIT)
+				&& s.power(heldDust) == 0 && s.power(liveDust) == 0, "The 4,097th update made the circuit live early");
 		s.state.removeInstance(stop);
 		s.state.tickOnLevelTick();
-		s.pull(liveLever);
-		s.pull(liveLever);
-		int next = s.stop(200);
-		s.pull(liveLever);
-		helper.assertTrue(!s.state.heldNeighborUpdates().isEmpty(), "the next stop does not hold after an overflow");
-		s.state.removeInstance(next);
-		s.state.tickOnLevelTick();
+		helper.assertTrue(s.state.heldNeighborUpdates().isEmpty() && s.level.getBlockState(lamp).getValue(RedstoneLampBlock.LIT)
+				&& s.power(heldDust) > 0 && s.power(liveDust) > 0, "The circuit did not drain on resume");
 		helper.succeed();
 	}
 
