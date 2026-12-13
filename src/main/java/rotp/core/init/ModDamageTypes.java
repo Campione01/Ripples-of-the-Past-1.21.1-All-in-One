@@ -48,6 +48,22 @@ public class ModDamageTypes {
 			DamageTypeTags.PANIC_CAUSES,
 			Tags.DamageTypes.IS_PHYSICAL);
 
+	public static final ResourceKey<DamageType> STAND_FIRE = elemental("stand_fire", DamageTypeTags.IS_FIRE);
+	public static final ResourceKey<DamageType> STAND_COLD = elemental("stand_cold", DamageTypeTags.IS_FREEZING);
+	public static final ResourceKey<DamageType> STAND_WATER = elemental("stand_water", DamageTypeTags.IS_DROWNING);
+	public static final ResourceKey<DamageType> STAND_ELECTRIC = elemental("stand_electric", DamageTypeTags.IS_LIGHTNING);
+	public static final ResourceKey<DamageType> STAND_LIGHT = elemental("stand_light", ElementTags.damage(Element.LIGHT));
+	public static final ResourceKey<DamageType> STAND_HAMON = elemental("stand_hamon", ElementTags.damage(Element.HAMON));
+	public static final ResourceKey<DamageType> STAND_SPIN = elemental("stand_spin", ElementTags.damage(Element.SPIN));
+	public static final ResourceKey<DamageType> STAND_ELEMENT_EXPLOSION = elemental("stand_element_explosion", DamageTypeTags.IS_EXPLOSION);
+
+	private static ResourceKey<DamageType> elemental(String id, TagKey<DamageType> element) {
+		return DAMAGE_TYPES.withTags(JojoMod.resLoc(id),
+				CAN_HURT_STANDS, NO_SOURCELESS_KNOCKBACK, ARMOR_BREAK_COOLDOWN, ADDS_RESOLVE, element,
+				DamageTypeTags.BYPASSES_COOLDOWN, DamageTypeTags.BYPASSES_ENCHANTMENTS,
+				DamageTypeTags.ALWAYS_HURTS_ENDER_DRAGONS, DamageTypeTags.PANIC_CAUSES, Tags.DamageTypes.IS_PHYSICAL);
+	}
+
 	public static final ResourceKey<DamageType> STAND_PROJECTILE = DAMAGE_TYPES.withTags(JojoMod.resLoc("stand_projectile"),
 			CAN_HURT_STANDS,
 			NO_SOURCELESS_KNOCKBACK,
