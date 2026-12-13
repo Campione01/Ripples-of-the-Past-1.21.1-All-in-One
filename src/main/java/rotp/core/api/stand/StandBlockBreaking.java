@@ -108,9 +108,8 @@ public final class StandBlockBreaking {
 		BodyScale config = JojoModConfig.getCommonConfigInstance(user.level().isClientSide()).standBodyScale;
 		StandPower power = actor instanceof StandEntity stand ? stand.getUserPower() : StandPower.get(user);
 		double strength, speed;
-		float scale;
+		float scale = StandUserSize.blockBreakingStatScale(user);
 		if (power != null && power.hasPower()) {
-			scale = StandUserSize.stand(actor).statScale();
 			// The user's synced attributes hold the ordinary Stand's unscaled stats even when recalled.
 			if (power.getSlot() == 0) {
 				strength = user.getAttributeValue(ModEntityAttributes.STAND_STRENGTH);
@@ -124,7 +123,6 @@ public final class StandBlockBreaking {
 			}
 		}
 		else {
-			scale = StandUserSize.of(user).statScale();
 			strength = config.smallBodyHumanBaselinePower.get();
 			speed = config.smallBodyHumanBaselineSpeed.get();
 		}

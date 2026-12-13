@@ -105,12 +105,17 @@ public final class StandUserSize {
 	public static Snapshot of(@Nullable LivingEntity user) {
 		if (user == null) return IDENTITY;
 		if (user instanceof StandEntity stand) return of(stand);
-		return measure(user, false);
+		return measure(user, Measurement.STAND);
 	}
 
 	/** The living tick only needs the body factors, never pose dimensions or a Stand's species bonus. */
 	public static Snapshot body(LivingEntity user) {
-		return measure(user, true);
+		return measure(user, Measurement.BODY);
+	}
+
+	/** Block ranks use the complete physical shrink, even when the source preserves combat or health. */
+	static float blockBreakingStatScale(LivingEntity user) {
+		return measure(user, Measurement.BLOCK_BREAKING).statScale();
 	}
 
 	private static float directScale(LivingEntity user) {
@@ -122,9 +127,12 @@ public final class StandUserSize {
 		return directScale(user) * body.juvenileVisualScale();
 	}
 
-	private static Snapshot measure(LivingEntity user, boolean bodyOnly) {
+	private enum Measurement { BODY, STAND, BLOCK_BREAKING }
+
+	private static Snapshot measure(LivingEntity user, Measurement measurement) {
 		BodyScale config = settings(user);
 		if (!config.enableBodyScale.get()) return IDENTITY;
+		boolean bodyOnly = measurement == Measurement.BODY;
 		float direct = directScale(user);
 		if (bodyOnly && direct == 1 && CONTRIBUTORS.isEmpty() && !powered(user)) return IDENTITY;
 		Builder context = context(user, config);
@@ -146,7 +154,8 @@ public final class StandUserSize {
 		double longRange = config.speciesScalesStandSize.get() ? large : 1;
 		double raw = innate * context.juvenileVisual * direct;
 		double small = config.speciesScalesStandStats.get() ? Math.clamp(species, floor, 1) : 1;
-		float stats = BodyScaleMath.stats(direct / context.stand, large, context.juvenileStat, small, floor, knee, overflow);
+		float statSize = measurement == Measurement.BLOCK_BREAKING ? direct : direct / context.stand;
+		float stats = BodyScaleMath.stats(statSize, large, context.juvenileStat, small, floor, knee, overflow);
 		float reach = ruler(raw, config.reachAndMoveExponent.get(), config.reachAndMoveScaleMin.get(),
 				config.reachAndMoveScaleMax.get());
 		return new Snapshot((float) Math.clamp(raw, config.standScaleMin.get(), config.standScaleMax.get()),
