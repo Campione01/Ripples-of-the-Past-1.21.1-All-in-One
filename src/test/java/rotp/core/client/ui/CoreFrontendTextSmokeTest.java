@@ -90,6 +90,22 @@ public final class CoreFrontendTextSmokeTest {
 		for (JsonObject lang : List.of(en, tw, cn)) {
 			require(!text(lang, StandSkillText.STATS_HINT).isBlank(), "the skills screen's Shift hint has its text");
 		}
+		// a locale that did not take the shorter description keeps its numbers there and holds an empty stats line
+		for (String locale : LOCALES) {
+			if (List.of("en_us", "zh_cn", "zh_tw").contains(locale)) {
+				continue;
+			}
+			JsonObject lang = lang(locale);
+			for (String key : en.keySet()) {
+				if (!key.endsWith(StandSkillText.STATS)) {
+					continue;
+				}
+				String desc = key.substring(0, key.length() - StandSkillText.STATS.length()) + ".desc";
+				if (lang.has(desc)) {
+					require(lang.has(key) && lang.get(key).getAsString().isEmpty(), locale + " " + key + " is not empty");
+				}
+			}
+		}
 		skillStats();
 	}
 
@@ -130,6 +146,13 @@ public final class CoreFrontendTextSmokeTest {
 				"with Shift down the stats follow the description: " + shiftDown);
 		require("Throws a knife.".equals(StandSkillText.withStats(desc, Component.empty(), false, hint).getString()),
 				"a skill without stats shows no hint");
+		// a locale whose description keeps its numbers has an empty .stats: no English line under it, no hint either
+		for (boolean shift : new boolean[] {false, true}) {
+			for (Component empty : List.of(Component.literal(""), Component.literal(" "))) {
+				require("Throws a knife.".equals(StandSkillText.withStats(desc, empty, shift, hint).getString()),
+						"empty stats add no line and no hint, Shift " + (shift ? "down" : "up"));
+			}
+		}
 	}
 
 	private static JsonObject lang(String locale) {

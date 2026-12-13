@@ -110,9 +110,12 @@ public final class StandSkillText {
 		return Component.translatable(STATS_HINT).withStyle(ChatFormatting.DARK_GRAY, ChatFormatting.ITALIC);
 	}
 
-	/** The description with its stats while Shift is held; without Shift, the hint that there are stats to see. */
+	/**
+	 * The description with its stats while Shift is held, else the hint. A blank stats line, which a locale that keeps its
+	 * numbers in the description has, adds neither.
+	 */
 	public static Component withStats(Component desc, Component stats, boolean shiftDown, Component hint) {
-		if (stats.getString().isEmpty()) {
+		if (stats.getString().isBlank()) {
 			return desc;
 		}
 		return desc.copy().append("\n\n").append(shiftDown ? stats : hint);
