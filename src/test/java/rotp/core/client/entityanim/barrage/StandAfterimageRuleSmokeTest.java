@@ -23,6 +23,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 
 import rotp.core.client.entityanim.RotpAnimDefinition;
 import rotp.core.client.entityanim.gecko.ParseGeckoAnims;
+import rotp.core.client.entityanim.molang.AnimMolangQuery.AnimMolangVariables;
 import rotp.core.client.entityanim.molang.KeyframesMolangEngine;
 import rotp.core.client.entityrender.parsemodel.ParseModEntityModel;
 import rotp.core.client.entityrender.parsemodel.ParseModEntityModel.ModelFormat;
@@ -333,6 +334,7 @@ public final class StandAfterimageRuleSmokeTest {
 		boolean tree = addons != null && Files.isDirectory(addons);
 		int checked = 0;
 		Map<String, String> cost = new HashMap<>();
+		List<String> pitchErrors = new ArrayList<>();
 		for (Row row : SKINS) {
 			if (row.module != null && !tree) {
 				continue;
@@ -351,6 +353,13 @@ public final class StandAfterimageRuleSmokeTest {
 				afterimage.enter(pose).render(pose, drawn, 0, 0, -1);
 				pose.popPose();
 				check(!drawn.vertices.isEmpty(), row.skin + ": the " + side + " arm has no cubes to draw");
+				if (row.module == null || "rotp-king-crimson".equals(row.module)) {
+					// Compare the same stroke at two looks, retaining the clip's own twist and elbow motion.
+					float time = row.swing.equals("ONE_HANDED_MAIN") ? 0.35F : side == HumanoidArm.LEFT ? 0.3F : 0.4F;
+					Vector3f expected = armDirection(afterimage, found.clip(), time, 0).rotateX((float) Math.toRadians(-40));
+					Vector3f actual = armDirection(afterimage, found.clip(), time, -40);
+					if (expected.distance(actual) > EPS) pitchErrors.add(row.skin + " " + side + " " + expected.distance(actual));
+				}
 				if (found.bones() >= LARGE_RIG) {
 					cost.merge(row.skin, found.bones() + " bones, " + side + " arm's pose " + afterimage.partCount(), (a, b) -> a + ", " + b);
 				}
@@ -360,8 +369,19 @@ public final class StandAfterimageRuleSmokeTest {
 			checked++;
 		}
 		check(!tree || checked == SKIN_COUNT, "checked " + checked + " of " + SKIN_COUNT);
+		check(pitchErrors.isEmpty(), "Barrage arm direction drift at pitch -40: " + pitchErrors);
 		System.out.println("Skins with their own arms checked: " + checked + " of " + SKIN_COUNT + (tree ? "" : " (no add-on tree)"));
 		cost.forEach((skin, line) -> System.out.println("Large rig " + skin + ": " + line));
+	}
+
+	private static Vector3f armDirection(AfterimageArm arm, RotpAnimDefinition clip, float time, float pitch) {
+		arm.pose(clip, AnimMolangVariables.set(pitch, 0, 0), time);
+		PoseStack pose = new PoseStack();
+		ModelPart upper = arm.enter(pose);
+		upper.translateAndRotate(pose);
+		ModelPart forearm = upper.hasChild("left_arm_bend") ? upper.getChild("left_arm_bend") : upper.getChild("right_arm_bend");
+		forearm.translateAndRotate(pose);
+		return pose.last().pose().transformDirection(new Vector3f(0, 1, 0));
 	}
 
 	// the two the owner accepted must come out at the times the fixed reckoning gave them: right 0, left 2 ticks ahead

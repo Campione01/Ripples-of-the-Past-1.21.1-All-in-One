@@ -208,9 +208,14 @@ public final class StandStrikeTurnGameTests {
 		else {
 			helper.assertTrue(cow.getHealth() < cow.getMaxHealth(), "setup: " + what + " did not hit the cow");
 		}
+		// The turn at impact above still applies. The directional barrage resumes the user's aim for the visible pose.
+		if (row.equals("barrage")) {
+			yaw = user.getYRot();
+			pitch = user.getXRot();
+		}
 		helper.assertTrue(Math.abs(Mth.degreesDifference(stand.getYRot(), yaw)) < EPS && Math.abs(stand.getXRot() - pitch) < EPS
-				&& Math.abs(Mth.degreesDifference(stand.getYHeadRot(), yaw)) < EPS, "1.16 turned " + what + " toward the eyes of a cow "
-						+ (beyond ? "beyond its reach, which it missed," : "it struck") + " to yaw " + yaw + ", pitch " + pitch
+				&& Math.abs(Mth.degreesDifference(stand.getYHeadRot(), yaw)) < EPS, "Expected " + what
+						+ " after the strike at yaw " + yaw + ", pitch " + pitch
 						+ " and its head onto that yaw; it is at yaw " + stand.getYRot() + ", pitch " + stand.getXRot() + ", head "
 						+ stand.getYHeadRot());
 		LivingComponentAction.getComponent(stand).setAction(null, user, SyncType.NO_SYNC);

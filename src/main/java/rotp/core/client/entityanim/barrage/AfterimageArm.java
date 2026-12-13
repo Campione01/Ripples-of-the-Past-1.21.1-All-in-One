@@ -8,6 +8,7 @@ import java.util.Map;
 
 import javax.annotation.Nullable;
 
+import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 import rotp.core.client.entityanim.RotpAnimDefinition;
@@ -36,6 +37,8 @@ public final class AfterimageArm {
 	private final String[] names;
 	private final boolean[] hidden;
 	private final Map<RotpAnimDefinition, ClipChannels> clips = new IdentityHashMap<>();
+	private final Quaternionf parentRotation = new Quaternionf();
+	private final Quaternionf localPitch = new Quaternionf();
 
 	private AfterimageArm(ModelPart arm, List<ModelPart> toArm, List<ModelPart> parts, List<String> names,
 			@Nullable Collection<ModelPart> initiallyHidden) {
@@ -93,6 +96,26 @@ public final class AfterimageArm {
 		return arm;
 	}
 
+	/**
+	 * The clip keys the look on the shoulder under a turning torso. Pitch around the Stand's
+	 * horizontal axis, not the torso's changing local X axis. Keep the stroke and its pivot.
+	 */
+	public void alignBarragePitch() {
+		int shoulder = toArm.length - 1;
+		ModelPart look = toArm[shoulder];
+		if (!names[shoulder].endsWith("_arm_xrot") || look.xRot == 0) return;
+		Quaternionf parent = parentRotation.identity();
+		for (int i = 0; i < shoulder; i++) {
+			ModelPart part = toArm[i];
+			parent.rotateZYX(part.zRot, part.yRot, part.xRot);
+		}
+		// P * (P^-1 * pitch * P) = pitch * P. As in OfficialPlayerBones, invert XYZ
+		// to extract ModelPart's ZYX angles on JOML 1.10.5.
+		localPitch.set(parent).conjugate().rotateX(look.xRot).mul(parent)
+				.rotateZYX(look.zRot, look.yRot, 0).conjugate().getEulerAnglesXYZ(SCRATCH);
+		look.setRotation(-SCRATCH.x, -SCRATCH.y, -SCRATCH.z);
+	}
+
 	/** Bones a pose touches. */
 	public int partCount() {
 		return parts.length;
@@ -125,6 +148,7 @@ public final class AfterimageArm {
 				}
 			}
 		}
+		alignBarragePitch();
 	}
 
 	/** Moves the pose to the arm's parent. Render the arm next, inside the caller's pushed pose. */

@@ -37,6 +37,7 @@ import com.mojang.authlib.GameProfile;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
@@ -54,6 +55,37 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class DirectionalBarrageGameTests {
 	private DirectionalBarrageGameTests() {}
+
+	@GameTest(template = "empty", timeoutTicks = 80)
+	public static void performingBarragesFollowTheCurrentLook(GameTestHelper helper) {
+		List<String> errors = new ArrayList<>();
+		List<String> stands = new ArrayList<>(List.of("crazy_diamond", "star_platinum", "the_world", "gold_experience", "silver_chariot"));
+		String crimson = "rotp_kingcrimson:kingcrimson";
+		if (JojoRegistries.DEFAULT_STANDS_REG.containsKey(ResourceLocation.parse(crimson))) stands.add(crimson);
+		for (String id : stands) {
+			try (Fixture f = new Fixture(helper, "look_" + id, true, id)) {
+				f.stand.summonLockTicks = 0;
+				f.lookAt(f.user.getEyePosition().add(0, 0, 3));
+				EntityActionInstance action = f.start(id.equals("silver_chariot") ? "melee_barrage" : "barrage");
+				action.setPhaseStart(ActionPhase.PERFORM);
+				f.stand.updatePosition(f.user);
+				// Turn an already running barrage. The torso carries both fists, even on a miss.
+				f.user.setXRot(-40);
+				f.user.setYRot(30);
+				f.user.setYHeadRot(30);
+				f.stand.updatePosition(f.user);
+				action.actionTick();
+				helper.assertTrue(action.getPhase() == ActionPhase.PERFORM, id + " left PERFORM");
+				if (Math.abs(f.stand.getXRot() + 40) > 0.5F || Math.abs(f.stand.getYRot() - 30) > 0.5F
+						|| Math.abs(f.stand.yBodyRot - 30) > 0.5F || Math.abs(f.stand.getYHeadRot() - 30) > 0.5F) {
+					errors.add(id + " pitch/yaw/body/head " + f.stand.getXRot() + "/" + f.stand.getYRot()
+							+ "/" + f.stand.yBodyRot + "/" + f.stand.getYHeadRot());
+				}
+			}
+		}
+		helper.assertTrue(errors.isEmpty(), "Expected -40/30/30/30: " + errors);
+		helper.succeed();
+	}
 
 	// the owner's 2026-10-14 rule: the default barrage ends at the 1.16 hold maximum; a miss still does not end it
 	@GameTest(template = "empty", timeoutTicks = 200)
@@ -377,7 +409,8 @@ public final class DirectionalBarrageGameTests {
 			power = PowerClass.STAND.attachGet(user);
 			settings = user.getData(ModDataAttachmentTypes.PLAYER_BROADCASTED_SETTINGS.get());
 			settings.standAttackTargetLock = false;
-			standType = JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc(standId));
+			standType = JojoRegistries.DEFAULT_STANDS_REG.get(standId.contains(":")
+					? ResourceLocation.parse(standId) : JojoMod.resLoc(standId));
 			helper.assertTrue(standType != null, "Missing Stand type " + standId);
 			helper.assertTrue(StandPowerTransitions.insert(power, new StandInstance(standType)).status()
 					== StandPowerTransitions.Status.APPLIED, "Could not grant directional-barrage Stand");

@@ -127,6 +127,12 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 		
 		if (renderState.action.pose != null) {
 			RotpAnimDefinition.animate(this, renderState.action.pose);
+			if (renderState.action.barrageSwings != null && renderState.action.barrageSwings.isBarragingAnim) {
+				AfterimageArm left = afterimageArm(HumanoidArm.LEFT);
+				AfterimageArm right = afterimageArm(HumanoidArm.RIGHT);
+				if (left != null) left.alignBarragePitch();
+				if (right != null) right.alignBarragePitch();
+			}
 		}
 		else if (head != null) {
 			float[] headLookLimit = renderState.skin != null ? renderState.skin.getHeadLookLimit() : null;
