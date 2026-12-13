@@ -96,7 +96,9 @@ neoForge {
         gameTestServer_ROTP {
             type = "gameTestServer"
             gameDirectory = project.layout.buildDirectory.dir("run-gametest-core")
-            systemProperty 'neoforge.enabledGameTestNamespaces', "${project.mod_id},rotp_body_scale"
+            // Exactly the mod id: the backendConfigTest fixtures register only for this value. The body scale tests
+            // have their own server, which check runs.
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
         }
 
         bodyScaleGameTestServer {
@@ -1264,6 +1266,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('zhTwLangParitySmokeTest')
     dependsOn tasks.named('paperTooltipInkSmokeTest')
     dependsOn tasks.named('runBackendConfigGameTestServer')
+    dependsOn tasks.named('runBodyScaleGameTestServer')
     dependsOn tasks.named('screenSplashSmokeTest')
     dependsOn tasks.named('standOxygenTankHudSmokeTest')
     dependsOn tasks.named('standHudMountSmokeTest')
