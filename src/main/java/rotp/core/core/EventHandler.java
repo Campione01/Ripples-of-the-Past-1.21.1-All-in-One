@@ -8,6 +8,9 @@ import rotp.core.api.damage.DefencePiercing;
 import rotp.core.api.entity.LivingRevivalBlockers;
 import rotp.core.api.entity.LivingRevivalKind;
 import rotp.core.api.fate.FateLedger;
+import rotp.core.api.interplay.Element;
+import rotp.core.api.interplay.ElementTags;
+import rotp.core.api.interplay.InterplayRules;
 import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.JojoModConfig;
 import rotp.core.entityattachment.DataEventListeners;
@@ -789,22 +792,32 @@ public class EventHandler {
 			return;
 		}
 		StandPower standPower = StandPower.get(player);
-		if (standPower == null || !standPower.hasPower()
-				|| standPower.getPowerType() != ModStands.MAGICIANS_RED.get()) {
+		if (standPower == null || !standPower.hasPower()) {
 			return;
 		}
-		StandEntity magiciansRed = standPower.getSummonedStandEntity();
-		if (magiciansRed == null || !(level.getBlockEntity(pos) instanceof AbstractFurnaceBlockEntity furnace)) {
+		StandEntity stand = standPower.getSummonedStandEntity();
+		boolean magiciansRed = standPower.getPowerType() == ModStands.MAGICIANS_RED.get();
+		if (stand == null || (!magiciansRed && !stand.getType().is(ElementTags.entity(Element.FIRE)))
+				|| !(level.getBlockEntity(pos) instanceof AbstractFurnaceBlockEntity furnace)) {
 			return;
 		}
 		AbstractFurnaceBlockEntityLitAccessor lit = (AbstractFurnaceBlockEntityLitAccessor) furnace;
-		if (lit.jojo_ripples$getLitTime() < MAGICIANS_RED_FURNACE_LIT_TICKS) {
+		if (lit.jojo_ripples$getLitTime() >= MAGICIANS_RED_FURNACE_LIT_TICKS) return;
+		Runnable light = () -> {
 			lit.jojo_ripples$setLitTime(MAGICIANS_RED_FURNACE_LIT_TICKS);
 			lit.jojo_ripples$setLitDuration(MAGICIANS_RED_FURNACE_LIT_TICKS);
 			furnace.setChanged();
-			StandUtil.broadcastSound(level, magiciansRed.position(), ModSoundEvents.MAGICIANS_RED_FIRE_BLAST,
-					true, standPower, magiciansRed.getSoundSource(), 1.0F, 1.0F);
+			if (magiciansRed) {
+				StandUtil.broadcastSound(level, stand.position(), ModSoundEvents.MAGICIANS_RED_FIRE_BLAST,
+						true, standPower, stand.getSoundSource(), 1.0F, 1.0F);
+			}
 			level.setBlock(pos, blockState.setValue(AbstractFurnaceBlock.LIT, true), 3);
+		};
+		if (magiciansRed) {
+			light.run();
+		}
+		else if (!rotp.core.api.simulation.EntitySimulations.isSimulated(stand)) {
+			InterplayRules.trigger(JojoMod.resLoc("fire_stand_furnace"), Element.FIRE, stand, null, pos, light);
 		}
 	}
 

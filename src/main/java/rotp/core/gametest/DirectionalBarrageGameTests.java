@@ -404,6 +404,46 @@ public final class DirectionalBarrageGameTests {
 		}
 	}
 
+	@GameTest(template = "empty", timeoutTicks = 80)
+	public static void barrageInterruptsAnAlmostPrimedCreeper(GameTestHelper helper) {
+		try (Fixture f = new Fixture(helper, "fuse", true)) {
+			var creeper = helper.spawn(EntityType.CREEPER, new Vec3(2.5, 2.5, 4.5));
+			try {
+				creeper.setNoAi(true);
+				creeper.setNoGravity(true);
+				creeper.setPersistenceRequired();
+				creeper.ignite();
+				// A lit fuse keeps trying to resume, even with AI off.
+				for (int i = 0; i < 21; i++) {
+					creeper.tickCount++;
+					creeper.tick();
+				}
+				helper.assertTrue(creeper.getSwelling(1.0F) >= 20.0F / 28, "Fixture failed to prime the creeper");
+				f.settings.standAimAssist = false;
+				f.lookAt(creeper.getBoundingBox().getCenter());
+				f.start("barrage");
+				float health = creeper.getHealth();
+				for (int tick = 0; tick < 12 && creeper.getHealth() >= health; tick++) {
+					f.tick(1);
+				}
+				helper.assertTrue(creeper.getHealth() < health && creeper.isAlive(), "Barrage did not land a nonfatal hit");
+				for (int tick = 1; tick <= 20; tick++) {
+					creeper.tickCount++;
+					creeper.tick();
+					helper.assertTrue(creeper.isAlive() && creeper.getSwelling(1.0F) < 0.05F,
+							"A lit fuse advanced during barrage daze on tick " + tick);
+				}
+				creeper.tickCount++;
+				creeper.tick();
+				helper.assertTrue(creeper.getSwelling(1.0F) > 0.05F, "The creeper's lit fuse never resumed");
+			}
+			finally {
+				creeper.discard();
+			}
+		}
+		helper.succeed();
+	}
+
 	private static final class Fixture implements AutoCloseable {
 		private final GameTestHelper helper;
 		private final Player user;
