@@ -119,6 +119,13 @@ public final class NetworkProtocolNegotiationSmokeTest {
 		check(matching.isEmpty(),
 				"matching current peers must negotiate the required play payload");
 
+		var noLifeformVariants = NetworkComponentNegotiator.validateComponent(
+				requiredComponent(PacketsRegister.NETWORK_PROTOCOL_VERSION),
+				requiredComponent("34"),
+				"client");
+		check(noLifeformVariants.isPresent() && !noLifeformVariants.get().success(),
+				"a v34 server ignores the chosen appearance and age in Create Lifeform");
+
 		var noBlockRanks = NetworkComponentNegotiator.validateComponent(
 				requiredComponent(PacketsRegister.NETWORK_PROTOCOL_VERSION),
 				requiredComponent("32"),
