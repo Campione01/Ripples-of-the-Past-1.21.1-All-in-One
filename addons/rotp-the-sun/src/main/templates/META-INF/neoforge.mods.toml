@@ -38,3 +38,6 @@ versionRange="[0.1.11]"
 reason="The legacy mixed Next Album 0.1.11 mod owns the same rotp_nextalbum:the_sun registry ids. The split 0.1.11-port line is compatible."
 ordering="NONE"
 side="BOTH"
+
+[modproperties.${mod_id}]
+"standAuthor_rotp_nextalbum:the_sun"="Babelmoth"

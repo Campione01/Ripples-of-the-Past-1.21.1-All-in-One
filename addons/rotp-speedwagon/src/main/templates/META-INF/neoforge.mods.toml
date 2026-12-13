@@ -6,8 +6,8 @@ license="GPL-3.0-only"
 modId="${mod_id}"
 version="${mod_version}"
 displayName="${mod_name}"
-authors="DanielGamer321, StandoByte, and the NeoForge migration contributors"
-credits="Legacy NPC skins are credited in META-INF/SOURCE_AND_LICENSE.md"
+authors="DanielGamer321"
+credits="Legacy NPC skins are credited in META-INF/SOURCE_AND_LICENSE.md; StandoByte and the NeoForge migration contributors"
 description='''${mod_description}'''
 
 [[dependencies.${mod_id}]]

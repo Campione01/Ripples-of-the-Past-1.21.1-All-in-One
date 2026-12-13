@@ -5,14 +5,39 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import com.electronwill.nightconfig.core.Config;
 import com.electronwill.nightconfig.toml.TomlParser;
 
 public final class DiscAuthorsTest {
+	private static final String TEMPLATE = "src/main/templates/META-INF/neoforge.mods.toml";
+	private static final Pattern ROLE = Pattern.compile(
+			"(?i)[:;]|\\b(model|modeller|modeler|texture|sounds?|suggestion|author|co-creator|standskins"
+			+ "|ressupport|migration|port|ported|contributors?|maintained|feat|from|unspecified)\\b");
+
+	private static void checkNames(Path module, String names) {
+		if (names == null || names.isEmpty()) return;
+		if (ROLE.matcher(names).find()) throw new AssertionError(module + ": names only, got " + names);
+		for (String name : names.split(",\\s*")) {
+			String canonical = switch (name.toLowerCase(Locale.ROOT).replace(" ", "")) {
+				case "hellothere", "hello_there" -> "HelloThere";
+				case "makutazeml", "zeml" -> "Makuta Zeml";
+				case "dikiytechies" -> "DikiyTechies";
+				case "thedoggy", "thedoggys" -> "TheDoGGyS";
+				case "inkegg" -> "inkegg";
+				case "where" -> "Where";
+				case "august.dr", "august_dr" -> "August_dr";
+				default -> name;
+			};
+			if (!canonical.equals(name)) throw new AssertionError(module + ": expected " + canonical + ", got " + name);
+		}
+	}
+
 	public static void main(String[] args) throws Exception {
 		check("pack:a", "A", DiscAuthors.resolve("pack:a", Stream.of(Map.of("standAuthor_pack:a", "A")),
 				() -> Optional.of("B")));
@@ -29,6 +54,12 @@ public final class DiscAuthorsTest {
 		var authors = new HashMap<String, String>();
 		var properties = new ArrayList<Map<String, Object>>();
 		readMod(Path.of("."), "jojo_ripples", authors, properties);
+		// Public add-ons ship with the core but must not supply missing workspace registrations.
+		try (var modules = Files.list(Path.of("addons"))) {
+			for (Path module : modules.filter(p -> Files.isRegularFile(p.resolve(TEMPLATE))).toList()) {
+				checkedMetadata(module, "published");
+			}
+		}
 		if (workspace) {
 			try (var modules = Files.list(Path.of(args[1], "addons"))) {
 				for (Path module : modules.filter(Files::isDirectory).toList()) {
@@ -55,14 +86,29 @@ public final class DiscAuthorsTest {
 			}
 			String unknown = "rotp_lonesomeme:oh_lonesome_me";
 			check(unknown, "", lines.get(unknown));
+			if (!"".equals(authors.get("rotp_tempdisc"))) throw new AssertionError("Temporary discs have no known author");
 		}
 		System.out.println("Disc author table passed: " + lines.size() + " Stands");
 	}
 
+	private static Config checkedMetadata(Path root, String id) throws Exception {
+		String text = Files.readString(root.resolve(TEMPLATE));
+		Config file = new TomlParser().parse(text.replace("${mod_id}", id)
+				.replace("${aio_mod_id}", id).replace("${bundle_mod_id}", id));
+		List<Config> mods = file.get("mods");
+		checkNames(root, mods.getFirst().get("authors"));
+		Config props = file.get("modproperties." + id);
+		if (props != null) {
+			props.valueMap().forEach((key, value) -> {
+				if (key.startsWith("standAuthor_")) checkNames(root, (String) value);
+			});
+		}
+		return file;
+	}
+
 	private static void readMod(Path root, String id, Map<String, String> authors,
 			List<Map<String, Object>> properties) throws Exception {
-		String text = Files.readString(root.resolve("src/main/templates/META-INF/neoforge.mods.toml"));
-		Config file = new TomlParser().parse(text.replace("${mod_id}", id));
+		Config file = checkedMetadata(root, id);
 		List<Config> mods = file.get("mods");
 		authors.put(id, mods.getFirst().get("authors"));
 		Config props = file.get("modproperties." + id);

@@ -6,8 +6,8 @@ license="GNU GPL v3.0"
 modId="${mod_id}"
 version="${mod_version}"
 displayName="${mod_name}"
-authors="Solkree, August_dr feat. Pr1tcha, StandoByte"
-credits="StandoByte and the original Ripples of the Past contributors"
+authors="Solkree, August_dr, Pr1tcha"
+credits="StandoByte and the original Ripples of the Past contributors; August_dr feat. Pr1tcha"
 description='''${mod_description}
 
 This migration derives from RotP-The-World-Alternative-Universe-1.2.1.jar.

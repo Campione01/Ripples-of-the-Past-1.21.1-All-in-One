@@ -6,8 +6,8 @@ license="GPL-3.0-only"
 modId="${mod_id}"
 version="${mod_version}"
 displayName="${mod_name}"
-authors="Campione01; original Kiss addon authors"
-credits="StandoByte and the original Ripples of the Past contributors"
+authors="jiutoh, Day_GeE"
+credits="StandoByte and the original Ripples of the Past contributors; 1.21.1 migration by Campione01"
 description='''${mod_description}
 
 Canonical GPL-v3 donor assets are retained from RotP-kiss-1.0.jar.

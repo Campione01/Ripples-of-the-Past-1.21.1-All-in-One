@@ -7,7 +7,7 @@ issueTrackerURL="https://ifdian.net/a/mazaNB666"
 modId="${mod_id}"
 version="${mod_version}"
 displayName="${mod_name}"
-authors="Grasshopper"
+authors="蚂蚱 (HC_Maza)"
 credits="Grasshopper (Author) | Support: https://ifdian.net/a/mazaNB666; NeoForge 1.21.1 port by Campione01"
 description='''${mod_description}'''
 

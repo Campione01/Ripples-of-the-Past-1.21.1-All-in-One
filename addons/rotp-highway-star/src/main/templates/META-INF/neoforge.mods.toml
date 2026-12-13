@@ -9,8 +9,8 @@ version="${mod_version}"
 displayName="${mod_name}"
 logoFile="highwaystar.png"
 logoBlur=true
-authors="Grasshopper; NeoForge port by Campione01"
-credits="Grasshopper (Author) | Support: https://ifdian.net/a/mazaNB666"
+authors="蚂蚱 (HC_Maza)"
+credits="Grasshopper (Author) | Support: https://ifdian.net/a/mazaNB666; 1.21.1 migration by Campione01"
 description='''${mod_description}
 
 Highway Star - A JoJo Stand addon by Grasshopper.

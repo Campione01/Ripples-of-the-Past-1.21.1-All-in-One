@@ -6,8 +6,8 @@ license="GNU GPL v3.0"
 modId="${mod_id}"
 version="${mod_version}"
 displayName="${mod_name}"
-authors="DanielGamer321, StandoByte"
-credits="Original sound and translation contributors are listed in the canonical RotP Extra Stands metadata."
+authors="DanielGamer321"
+credits="Original sound and translation contributors are listed in the canonical RotP Extra Stands metadata. Core by StandoByte."
 description='''${mod_description}
 
 This module derives only the Aqua Necklace logical unit from

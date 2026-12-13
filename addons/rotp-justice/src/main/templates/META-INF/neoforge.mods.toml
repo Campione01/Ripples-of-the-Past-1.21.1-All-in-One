@@ -6,7 +6,7 @@ license="GNU GPL v3.0"
 modId="${mod_id}"
 version="${mod_version}"
 displayName="${mod_name}"
-authors="where"
+authors="Where"
 credits="StandoByte"
 description='''${mod_description}'''
 
