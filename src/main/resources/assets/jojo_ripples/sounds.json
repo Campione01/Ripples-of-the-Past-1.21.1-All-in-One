@@ -2121,5 +2121,20 @@
   },
   "gold_experience_ost_cassette": {
     "sounds": []
+  },
+  "silver_chariot_rapier_ignite": {
+    "subtitle": "jojo_ripples.subtitle.silver_chariot_rapier_ignite",
+    "sounds": [
+      {
+        "name": "minecraft:mob/ghast/fireball4",
+        "pitch": 1.15
+      }
+    ]
+  },
+  "silver_chariot_rapier_hiss": {
+    "subtitle": "jojo_ripples.subtitle.silver_chariot_rapier_hiss",
+    "sounds": [
+      "minecraft:random/fizz"
+    ]
   }
 }

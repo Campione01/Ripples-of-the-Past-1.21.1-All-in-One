@@ -1265,8 +1265,18 @@ tasks.register('wheelSkillBarLayoutSmokeTest', JavaExec) {
     workingDir projectDir
 }
 
+tasks.register('interplayFxSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks the interplay cue looks, the first-time notice texts and the burning rapier of Silver Chariot: its fire events, flames and fallback.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.client.interplay.InterplayFxSmokeTest'
+    systemProperty 'rotp.projectDir', projectDir.absolutePath
+}
+
 tasks.named('check').configure {
     dependsOn tasks.named('wheelSkillBarLayoutSmokeTest')
+    dependsOn tasks.named('interplayFxSmokeTest')
     dependsOn tasks.named('ironSpellReturnContractTest')
     dependsOn tasks.named('standAfterimageRuleSmokeTest')
     dependsOn tasks.named('suspiciousArrowParticleSmokeTest')

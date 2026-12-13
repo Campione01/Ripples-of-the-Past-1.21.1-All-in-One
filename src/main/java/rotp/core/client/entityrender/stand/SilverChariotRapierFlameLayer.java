@@ -1,5 +1,7 @@
 package rotp.core.client.entityrender.stand;
 
+import rotp.core.api.client.render.ClientRenderCompatibility;
+import rotp.core.api.client.render.EntityMaskPostEffect;
 import rotp.core.client.entityrender.ModelPartWithName;
 import rotp.core.client.entityrender.ModelWithExtraFeatures;
 import rotp.core.client.rendertype.ModRenderTypes;
@@ -11,6 +13,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.RenderLayerParent;
@@ -41,25 +44,84 @@ public class SilverChariotRapierFlameLayer<
 			new Flame(0, 0, -13.5F, 1, 3, Direction.NORTH)
 	};
 
+	private static final float[] WORLD_POINTS = new float[RapierFlames.POINTS * 3];
+	private final StandEntityRenderer<?, ?, ?> standRenderer;
+
 	public SilverChariotRapierFlameLayer(RenderLayerParent<T, M> renderer) {
 		super(renderer);
+		this.standRenderer = renderer instanceof StandEntityRenderer<?, ?, ?> stand ? stand : null;
 	}
 
+	/**
+	 * Real flames (RapierFlames) when they can be drawn this frame, Minecraft's fire sprites on the blade otherwise; the
+	 * smoke, embers, steam and bursts of RapierFire once a tick from the Stand itself, never from its afterimages.
+	 */
 	@Override
 	public void render(PoseStack poseStack, MultiBufferSource buffer, int packedLight, T entity,
 			float walkAnimPos, float walkAnimSpeed, float partialTick,
 			float ticks, float headYRotation, float headXRotation) {
 		StandEntityRenderState renderState = RenderStateCrutches.currentStandEntityRenderState;
-		if (renderState == null || renderState.alpha <= 0.0F
-				|| !renderState.silverChariotRapierVisible || !renderState.silverChariotRapierOnFire) {
+		if (renderState == null || renderState.alpha <= 0.0F || !renderState.silverChariotRapierVisible) {
 			return;
 		}
 		if (renderState.isInvisibleToPlayer && !renderState.visibleForSpectator) {
 			return;
 		}
-		renderRapierFlameLayer(poseStack,
-				buffer.getBuffer(ModRenderTypes.standTranslucent(InventoryMenu.BLOCK_ATLAS)),
-				renderState, flameColor(renderState));
+		boolean capture = EntityMaskPostEffect.isCapturePass() || ClientRenderCompatibility.isIrisShadowPass();
+		boolean itself = !capture && (standRenderer == null || !standRenderer.rendersAfterimage());
+		float strength = RapierFire.strength(entity, renderState.silverChariotRapierOnFire, partialTick);
+		if (strength <= 0.0F && !(itself && RapierFire.pending(entity))) {
+			return;
+		}
+		ModelPartWithName[] rapierPath = ((ModelWithExtraFeatures) getParentModel()).jojo_ripples$getPathToModelPart("rapier");
+		if (rapierPath == null || !isModelPathVisible(rapierPath)) {
+			return;
+		}
+		boolean realistic = !RapierFire.shaderPack() && RapierFlames.loaded();
+		boolean inWorld = RapierFlames.inWorldPass();
+		poseStack.pushPose();
+		for (ModelPartWithName modelPart : rapierPath) {
+			modelPart.part().translateAndRotate(poseStack);
+		}
+		boolean sprites = false;
+		if (strength > 0.0F) {
+			if (!realistic) {
+				sprites = true;
+			}
+			else if (!capture) {
+				// a frame holding as many blades as it can draws the rest as sprites
+				sprites = !inWorld || !RapierFlames.add(poseStack.last().pose(), entity.getId(),
+						strength * renderState.alpha, RapierFire.flare(entity, partialTick));
+			}
+			if (sprites) {
+				renderRapierFlames(poseStack, buffer.getBuffer(ModRenderTypes.standTranslucent(InventoryMenu.BLOCK_ATLAS)),
+						flameColor(renderState.alpha * strength));
+			}
+		}
+		if (itself) {
+			emit(entity, poseStack, inWorld, sprites);
+		}
+		poseStack.popPose();
+	}
+
+	private static void emit(StandEntity entity, PoseStack poseStack, boolean inWorld, boolean sprites) {
+		if (inWorld) {
+			float scale = RapierFlames.bladePoints(poseStack.last().pose(), WORLD_POINTS, 0);
+			Vec3 camera = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+			for (int i = 0; i < RapierFlames.POINTS; i++) {
+				WORLD_POINTS[i * 3] += (float) camera.x;
+				WORLD_POINTS[i * 3 + 1] += (float) camera.y;
+				WORLD_POINTS[i * 3 + 2] += (float) camera.z;
+			}
+			RapierFire.emit(entity, WORLD_POINTS, RapierFlames.POINTS, scale, sprites);
+			return;
+		}
+		// drawn outside the world (its arms in its own view): from in front of it at shoulder height
+		Vec3 look = entity.getLookAngle();
+		WORLD_POINTS[0] = (float) (entity.getX() + look.x * 0.8);
+		WORLD_POINTS[1] = (float) (entity.getY() + entity.getBbHeight() * 0.7 + look.y * 0.8);
+		WORLD_POINTS[2] = (float) (entity.getZ() + look.z * 0.8);
+		RapierFire.emit(entity, WORLD_POINTS, 1, 1.0F, sprites);
 	}
 
 	void renderClassicOutline(PoseStack poseStack, MultiBufferSource buffer, StandEntityRenderState renderState) {
@@ -173,8 +235,8 @@ public class SilverChariotRapierFlameLayer<
 		poseStack.popPose();
 	}
 
-	private static int flameColor(StandEntityRenderState renderState) {
-		return FastColor.ARGB32.color(FastColor.as8BitChannel(renderState.alpha), 0xFFFFFFFF);
+	private static int flameColor(float alpha) {
+		return FastColor.ARGB32.color(FastColor.as8BitChannel(alpha), 0xFFFFFFFF);
 	}
 
 	private static void vertex(PoseStack poseStack, VertexConsumer vertexBuilder, float x, float y, float z, float u, float v, int color) {
