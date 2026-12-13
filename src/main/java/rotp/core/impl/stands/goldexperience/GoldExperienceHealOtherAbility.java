@@ -4,6 +4,9 @@ import rotp.core.powersystem.standpower.StandInstance.StandPart;
 
 import rotp.core.api.healing.GoldExperienceExternalHealingTarget;
 import rotp.core.api.healing.GoldExperienceExternalHealingTargets;
+import rotp.core.api.healing.GoldExperienceHealKind;
+import rotp.core.api.healing.GoldExperienceLivingHealContext;
+import rotp.core.api.healing.GoldExperienceLivingHealExtensions;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
@@ -204,6 +207,8 @@ public class GoldExperienceHealOtherAbility extends NoPoseStandEntityAbility {
                     return;
                 }
                 GoldExperienceHealAbility.applyGoldExperienceHeal(target, standPower);
+                GoldExperienceLivingHealExtensions.afterLivingHeal(
+                        new GoldExperienceLivingHealContext(target, user, GoldExperienceHealKind.OTHER));
             }
             // 1.16 StandEntityTask paid after the heal and ignored the result: a short bar just drops to 0
             StandAbilityStamina.consume(ability, standPower, STAMINA_COST, false);

@@ -17,6 +17,7 @@ import rotp.core.client.ui.screen.follower.FollowerRosterScreen;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.ui.utils.GuiIcon;
 import rotp.core.client.util.functions.ClientUtil;
+import rotp.core.config.client.screen.HudLayoutScreen;
 import rotp.core.config.client.screen.ModConfigScreen;
 import rotp.core.core.JojoMod;
 import rotp.core.init.power.ModPlayerPowers;
@@ -487,5 +488,10 @@ public class JojoMenuTabs {
 			.withName(Component.translatable("jojo_ripples.config.screen.page.stands"))
 			.withScreen(tab -> new ModConfigScreen(null, ModConfigScreen.Page.STANDS))
 			.withIcon(new GuiIcon(JojoMod.resLoc("textures/gui/settings/stands.png"), 16, 16));
+
+	public static final Tab SETTINGS_HUD_LAYOUT = new Tab(CATEGORY_SETTINGS)
+			.withName(Component.translatable("jojo_ripples.hud_layout.title"))
+			.withScreen(tab -> new HudLayoutScreen(null))
+			.withIcon(new GuiIcon(JojoMod.resLoc("textures/gui/settings/hud_layout.png"), 16, 16));
 
 }

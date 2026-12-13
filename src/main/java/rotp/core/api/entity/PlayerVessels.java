@@ -265,7 +265,8 @@ public final class PlayerVessels {
 
     @ApiStatus.Internal
     public static boolean handleLethalHit(ServerPlayer player, DamageSource source) {
-        return lethalHitHandlers.stream().anyMatch(handler -> handler.test(player, source));
+        return !LivingRevivalBlockers.isBlocked(player, LivingRevivalKind.LETHAL_DAMAGE_RESCUE)
+                && lethalHitHandlers.stream().anyMatch(handler -> handler.test(player, source));
     }
 
     public static void recover(ServerPlayer player) {

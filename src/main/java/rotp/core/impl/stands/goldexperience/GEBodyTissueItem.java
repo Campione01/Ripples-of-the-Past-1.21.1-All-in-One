@@ -5,6 +5,9 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.healing.GoldExperienceHealKind;
+import rotp.core.api.healing.GoldExperienceLivingHealContext;
+import rotp.core.api.healing.GoldExperienceLivingHealExtensions;
 import rotp.core.init.ModItemDataComponents;
 import rotp.core.init.power.ModStands;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
@@ -32,17 +35,13 @@ public class GEBodyTissueItem extends Item {
         if (canUse.isPositive()) {
             if (!level.isClientSide()) {
                 Optional<LivingEntity> userCreator = getGEUser((ServerLevel) level, item);
-                if (userCreator == null) {
-                    healAfterDelay(player, null);
-                }
-                else {
-                    userCreator.map(StandPower::get)
-                            .filter(userPower -> userPower != null && creatorPowerHasHealingItem(userPower))
-                            .ifPresent(userPower -> healAfterDelay(player, userPower));
-                }
-
+                StandPower creatorPower = userCreator == null ? null : userCreator.map(StandPower::get)
+                        .filter(GEBodyTissueItem::creatorPowerHasHealingItem).orElse(null);
                 if (!player.getAbilities().instabuild) {
                     item.shrink(1);
+                }
+                if (userCreator == null || creatorPower != null) {
+                    healAfterDelay(player, creatorPower);
                 }
             }
             return InteractionResultHolder.consume(item);
@@ -57,6 +56,9 @@ public class GEBodyTissueItem extends Item {
 
     private static void healAfterDelay(LivingEntity player, @Nullable StandPower geUserPower) {
         GoldExperienceHealAbility.applyGoldExperienceBodyTissueHeal(player, geUserPower);
+        LivingEntity healer = geUserPower == null ? player : geUserPower.getUser();
+        GoldExperienceLivingHealExtensions.afterLivingHeal(
+                new GoldExperienceLivingHealContext(player, healer, GoldExperienceHealKind.BODY_TISSUE));
     }
 
     public static void onCreated(StandPower userPower, ItemStack item) {

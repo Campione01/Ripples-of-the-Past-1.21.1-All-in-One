@@ -6,7 +6,10 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.StandardCopyOption;
+import java.util.Collection;
+import java.util.Map;
 import java.util.Map.Entry;
+import java.util.TreeMap;
 import java.util.function.Consumer;
 
 import org.jetbrains.annotations.ApiStatus;
@@ -67,6 +70,8 @@ public class ClientModSettings {
 		public int phantomMomentLeadTicks = PhantomMoments.DEFAULT_LEAD_TICKS;
 		public boolean toggleDisableHotbars = false;
 		public boolean tutorialEnabled = true;
+		/** Where the player moved HUD elements to (the HUD layout editor); an element with no entry sits at its default. */
+		public HudLayoutSettings hudLayout = new HudLayoutSettings();
 
 		public boolean thirdPersonHamonAura = true;
 		public boolean firstPersonHamonAura = true;
@@ -94,6 +99,10 @@ public class ClientModSettings {
 			}
 			phantomMomentLeadTicks = Math.max(PhantomMoments.MIN_LEAD_TICKS,
 					Math.min(PhantomMoments.MAX_LEAD_TICKS, phantomMomentLeadTicks));
+			if (hudLayout == null) {
+				hudLayout = new HudLayoutSettings();
+			}
+			hudLayout.sanitize();
 		}
 
 		/** Turned back on, the tutorial shows all its tips again (TutorialProgress): the official version's "Reset Tutorial". */
@@ -109,6 +118,105 @@ public class ClientModSettings {
 				return DEFAULT_STAND_TRANSPARENCY;
 			}
 			return Math.max(0.0F, Math.min(100.0F, transparency));
+		}
+	}
+
+	/**
+	 * The HUD layout: per element id ({@code namespace:path}) the offset of its pivot from its anchor in GUI pixels and its
+	 * scale. Ids of modules not loaded now are kept as they are, for when the module comes back.
+	 */
+	public static class HudLayoutSettings {
+		public static final int VERSION = 1;
+		public static final float MIN_SCALE = 0.5F;
+		public static final float MAX_SCALE = 2.0F;
+		public static final int MAX_OFFSET = 4096;
+		private static final Logger LOGGER = LogUtils.getLogger();
+		private static boolean newerVersionLogged;
+
+		public int version = VERSION;
+		public Map<String, HudPlacement> elements = new TreeMap<>();
+
+		void sanitize() {
+			if (version > VERSION && !newerVersionLogged) {
+				newerVersionLogged = true;
+				LOGGER.warn("The HUD layout was saved by a newer version ({}); its entries are kept as they are", version);
+			}
+			if (version < 1) {
+				version = VERSION;
+			}
+			Map<String, HudPlacement> kept = new TreeMap<>();
+			if (elements != null) {
+				for (Map.Entry<String, HudPlacement> entry : elements.entrySet()) {
+					HudPlacement placement = entry.getValue();
+					if (isValidKey(entry.getKey()) && placement != null && Float.isFinite(placement.scale)) {
+						placement.scale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, placement.scale));
+						placement.scale = Math.round(placement.scale * 10000) / 10000.0F;
+						placement.dx = Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, placement.dx));
+						placement.dy = Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, placement.dy));
+						kept.put(entry.getKey(), placement);
+					}
+				}
+			}
+			elements = kept;
+		}
+
+		/** An element back at its default place: no entry under its id, nor under an id it was saved under before. */
+		public static void reset(Map<String, HudPlacement> elements, String id, Collection<String> aliases) {
+			elements.remove(id);
+			aliases.forEach(elements::remove);
+		}
+
+		/** Every element back at its default place, those of modules not loaded now too. */
+		public void resetAll() {
+			elements.clear();
+		}
+
+		/** A deep copy, for an editor's draft. */
+		public Map<String, HudPlacement> copyElements() {
+			Map<String, HudPlacement> copy = new TreeMap<>();
+			if (elements != null) {
+				elements.forEach((id, placement) -> copy.put(id, placement.copy()));
+			}
+			return copy;
+		}
+
+		/** Lowercase {@code namespace:path}, the characters of a resource location. */
+		public static boolean isValidKey(String key) {
+			return key != null && key.matches("[a-z0-9_.-]+:[a-z0-9_./-]+");
+		}
+	}
+
+	public static class HudPlacement {
+		public int dx;
+		public int dy;
+		public float scale = 1.0F;
+
+		public HudPlacement() {}
+
+		public HudPlacement(int dx, int dy, float scale) {
+			this.dx = dx;
+			this.dy = dy;
+			this.scale = scale;
+		}
+
+		public HudPlacement copy() {
+			return new HudPlacement(dx, dy, scale);
+		}
+
+		@Override
+		public boolean equals(Object other) {
+			return other instanceof HudPlacement placement && placement.dx == dx && placement.dy == dy
+					&& Float.compare(placement.scale, scale) == 0;
+		}
+
+		@Override
+		public int hashCode() {
+			return (dx * 31 + dy) * 31 + Float.hashCode(scale);
+		}
+
+		@Override
+		public String toString() {
+			return "HudPlacement[dx=" + dx + ", dy=" + dy + ", scale=" + scale + "]";
 		}
 	}
 
@@ -208,7 +316,64 @@ public class ClientModSettings {
 			normalizeBooleanField(settings.getAsJsonObject("broadcasted"), "standPicksUpItems");
 			normalizeBooleanField(settings.getAsJsonObject("broadcasted"), "standMovesBeyondEffectiveRange");
 		}
+		normalizeHudLayout(settings);
 		return settings;
+	}
+
+	// a broken HUD layout entry is dropped alone: it must not cost the player the rest of the file
+	private void normalizeHudLayout(JsonObject settings) {
+		JsonElement layout = settings.get("hudLayout");
+		if (layout == null) {
+			return;
+		}
+		if (!layout.isJsonObject()) {
+			settings.remove("hudLayout");
+			return;
+		}
+		JsonObject layoutObject = layout.getAsJsonObject();
+		Float version = readFiniteFloat(layoutObject.get("version"));
+		if (layoutObject.has("version") && (version == null || version != Math.rint(version))) {
+			layoutObject.remove("version");
+		}
+		JsonElement elements = layoutObject.get("elements");
+		if (elements == null) {
+			return;
+		}
+		if (!elements.isJsonObject()) {
+			layoutObject.remove("elements");
+			return;
+		}
+		JsonObject kept = new JsonObject();
+		for (Entry<String, JsonElement> entry : elements.getAsJsonObject().entrySet()) {
+			JsonObject placement = readHudPlacement(entry.getValue());
+			if (placement != null) {
+				kept.add(entry.getKey(), placement);
+			}
+		}
+		layoutObject.add("elements", kept);
+	}
+
+	/** An entry with its offsets whole and in range, or null when a value there is not a finite number. */
+	private JsonObject readHudPlacement(JsonElement value) {
+		if (value == null || !value.isJsonObject()) {
+			return null;
+		}
+		JsonObject placement = value.getAsJsonObject();
+		Float dx = placement.has("dx") ? readFiniteFloat(placement.get("dx")) : Float.valueOf(0);
+		Float dy = placement.has("dy") ? readFiniteFloat(placement.get("dy")) : Float.valueOf(0);
+		Float scale = placement.has("scale") ? readFiniteFloat(placement.get("scale")) : Float.valueOf(1);
+		if (dx == null || dy == null || scale == null) {
+			return null;
+		}
+		JsonObject normalized = new JsonObject();
+		normalized.addProperty("dx", clampHudOffset(dx));
+		normalized.addProperty("dy", clampHudOffset(dy));
+		normalized.addProperty("scale", Math.max(HudLayoutSettings.MIN_SCALE, Math.min(HudLayoutSettings.MAX_SCALE, scale)));
+		return normalized;
+	}
+
+	private static int clampHudOffset(float offset) {
+		return Math.round(Math.max(-HudLayoutSettings.MAX_OFFSET, Math.min(HudLayoutSettings.MAX_OFFSET, offset)));
 	}
 
 	private void migrateInversePercentage(JsonObject migrated, String legacyKey, String newKey) {

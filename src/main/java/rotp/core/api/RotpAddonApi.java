@@ -608,6 +608,14 @@ public final class RotpAddonApi {
 	public static final String FEATURE_WINDUP_BREAK_V1 =
 			"windup_break_v1";
 
+	/** {@link rotp.core.api.healing.GoldExperienceLivingHealExtensions} */
+	public static final String FEATURE_GOLD_EXPERIENCE_LIVING_HEAL_V1 =
+			"gold_experience_living_heal_v1";
+
+	/** {@link rotp.core.api.entity.LivingRevivalBlockers} */
+	public static final String FEATURE_LIVING_REVIVAL_BLOCKERS_V1 =
+			"living_revival_blockers_v1";
+
 	public static final Set<String> FEATURES = Set.of(
 			FEATURE_ABILITY_RESOURCE_NAMESPACE_V1,
 			FEATURE_STAND_VISUAL_CONTEXT_V1,
@@ -737,7 +745,9 @@ public final class RotpAddonApi {
 			FEATURE_BOSS_LIKE_ENTITIES_V1,
 			FEATURE_STAND_PROGRESSION_V1,
 			FEATURE_STAND_SLOTS_V1,
-			FEATURE_WINDUP_BREAK_V1);
+			FEATURE_WINDUP_BREAK_V1,
+			FEATURE_GOLD_EXPERIENCE_LIVING_HEAL_V1,
+			FEATURE_LIVING_REVIVAL_BLOCKERS_V1);
 
 	private RotpAddonApi() {}
 

@@ -2,11 +2,17 @@ package rotp.core.client.ui.hud_misc;
 
 import java.io.InputStream;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
 import javax.annotation.Nullable;
 
+import rotp.core.client.ui.hud_layout.CoreHudLayout;
+import rotp.core.client.ui.hud_layout.HudFrame;
+import rotp.core.client.ui.hud_layout.HudLayout;
+import rotp.core.client.ui.hud_layout.HudPacker;
+import rotp.core.client.ui.hud_layout.Placement;
 import rotp.core.core.JojoMod;
 import rotp.core.powersystem.standpower.StandOxygenTank;
 import rotp.core.powersystem.standpower.StandPower;
@@ -39,34 +45,76 @@ public final class StandOxygenTankHud {
 
 	private StandOxygenTankHud() {}
 
-	// after the vanilla layer, which a hidden air bar (a vampire's, a dying body's) cancels with it
+	// after the vanilla layer, which a hidden air bar (a vampire's, a dying body's) cancels with it; the row it takes in the
+	// right column is the column's only while the player has not moved it elsewhere
 	@SubscribeEvent
 	public static void renderReserve(RenderGuiLayerEvent.Post event) {
 		if (!event.getName().equals(VanillaGuiLayers.AIR_LEVEL)) {
 			return;
 		}
 		Minecraft mc = Minecraft.getInstance();
-		LocalPlayer player = mc.player;
-		if (mc.options.hideGui || player == null || mc.gameMode == null || !mc.gameMode.canHurtPlayer()) {
-			return;
-		}
-		StandPower power = StandPower.get(player);
-		StandOxygenTank tank = power != null ? power.getStandOxygenTank() : null;
-		if (tank == null || !StandOxygenTankHudLayout.shows(tank.isActive(), player.isEyeInFluid(FluidTags.WATER),
-				player.getAirSupply(), player.getMaxAirSupply(), tank.air(), tank.max())) {
+		StandOxygenTank tank = shownTank(mc);
+		if (tank == null) {
 			return;
 		}
 		GuiGraphics guiGraphics = event.getGuiGraphics();
-		BubbleTexture[] textures = textures(mc, tank.color());
+		int width = guiGraphics.guiWidth();
+		int height = guiGraphics.guiHeight();
+		int rightHeight = mc.gui.rightHeight;
+		try (Placement placement = HudLayout.place(guiGraphics, CoreHudLayout.OXYGEN_RESERVE,
+				CoreHudLayout.oxygenReserve(width, height, rightHeight))) {
+			if (placement.shown()) {
+				renderBubbles(guiGraphics, textures(mc, tank.color()),
+						StandOxygenTankHudLayout.bubbles(width, height, rightHeight, tank.air(), tank.max()));
+			}
+		}
+		mc.gui.rightHeight += HudPacker.statusRowReserve(StandOxygenTankHudLayout.ROW_HEIGHT,
+				HudLayout.moved(CoreHudLayout.OXYGEN_RESERVE));
+	}
+
+	@Nullable
+	private static StandOxygenTank shownTank(Minecraft mc) {
+		LocalPlayer player = mc.player;
+		if (mc.options.hideGui || player == null || mc.gameMode == null || !mc.gameMode.canHurtPlayer()) {
+			return null;
+		}
+		StandPower power = StandPower.get(player);
+		StandOxygenTank tank = power != null ? power.getStandOxygenTank() : null;
+		return tank != null && StandOxygenTankHudLayout.shows(tank.isActive(), player.isEyeInFluid(FluidTags.WATER),
+				player.getAirSupply(), player.getMaxAirSupply(), tank.air(), tank.max()) ? tank : null;
+	}
+
+	/** Whether the reserve's row shows this frame. */
+	public static boolean isShown() {
+		return shownTank(Minecraft.getInstance()) != null;
+	}
+
+	/** Whether the player's Stand has an oxygen reserve at all. */
+	public static boolean hasReserve() {
+		LocalPlayer player = Minecraft.getInstance().player;
+		StandPower power = player != null ? StandPower.get(player) : null;
+		return power != null && power.getStandOxygenTank() != null;
+	}
+
+	private static void renderBubbles(GuiGraphics guiGraphics, BubbleTexture[] textures, List<StandOxygenTankHudLayout.Bubble> bubbles) {
 		RenderSystem.enableBlend();
-		for (StandOxygenTankHudLayout.Bubble bubble : StandOxygenTankHudLayout.bubbles(guiGraphics.guiWidth(),
-				guiGraphics.guiHeight(), mc.gui.rightHeight, tank.air(), tank.max())) {
+		for (StandOxygenTankHudLayout.Bubble bubble : bubbles) {
 			guiGraphics.blit(textures[bubble.bursting() ? 1 : 0].id(), bubble.x(), bubble.y(), 0.0F, 0.0F,
 					StandOxygenTankHudLayout.SIZE, StandOxygenTankHudLayout.SIZE,
 					StandOxygenTankHudLayout.SIZE, StandOxygenTankHudLayout.SIZE);
 		}
 		RenderSystem.disableBlend();
-		mc.gui.rightHeight += StandOxygenTankHudLayout.ROW_HEIGHT;
+	}
+
+	/** A full row in the reserve's colour (vanilla's own bubbles for a player without a reserve), for the layout editor. */
+	public static void renderPreview(GuiGraphics guiGraphics, HudFrame frame) {
+		Minecraft mc = Minecraft.getInstance();
+		LocalPlayer player = mc.player;
+		StandPower power = player != null ? StandPower.get(player) : null;
+		StandOxygenTank tank = power != null ? power.getStandOxygenTank() : null;
+		BubbleTexture[] textures = tank != null ? textures(mc, tank.color())
+				: new BubbleTexture[] { new BubbleTexture(AIR, null), new BubbleTexture(AIR_BURSTING, null) };
+		renderBubbles(guiGraphics, textures, StandOxygenTankHudLayout.bubbles(frame.width(), frame.height(), frame.rightHeight(), 1, 1));
 	}
 
 	private static BubbleTexture[] textures(Minecraft mc, int color) {

@@ -313,6 +313,20 @@ public class VanillaGuiHelper {
 		}
 	}
 
+	/** How many effect icons {@link #renderStatusEffects} draws for the entity: beneficial, then harmful. */
+	public static int[] statusEffectIcons(LivingEntity entity, Minecraft mc) {
+		int[] icons = new int[2];
+		if (mc.screen != null && _Screen.showsActiveEffects(mc.screen)) {
+			return icons;
+		}
+		for (MobEffectInstance effect : entity.getActiveEffects()) {
+			if (effect.showIcon() && IClientMobEffectExtensions.of(effect).isVisibleInGui(effect)) {
+				icons[effect.getEffect().value().isBeneficial() ? 0 : 1]++;
+			}
+		}
+		return icons;
+	}
+
 	public static void renderStatusEffects(LivingEntity entity, GuiGraphics guiGraphics, GuiAccessor gui, Minecraft mc, int color) {
 		Collection<MobEffectInstance> effects = entity.getActiveEffects();
 		if (!effects.isEmpty() && (mc.screen == null || !_Screen.showsActiveEffects(mc.screen))) {

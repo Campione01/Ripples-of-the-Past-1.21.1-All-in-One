@@ -1,9 +1,14 @@
 package rotp.core.client.ui.hud_misc;
 
+import javax.annotation.Nullable;
+
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.ClientPowerCache;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
+import rotp.core.client.ui.hud_layout.CoreHudLayout;
+import rotp.core.client.ui.hud_layout.HudLayout;
+import rotp.core.client.ui.hud_layout.Placement;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.config.client.ClientModSettings;
 import rotp.core.core.JojoMod;
@@ -51,42 +56,77 @@ public final class StandExpBar {
 		return (int) Math.max(Math.min(developed * WIDTH / totalExp, WIDTH), 0);
 	}
 
-	@SubscribeEvent
-	public static void replaceExperienceBar(RenderGuiLayerEvent.Pre event) {
-		ResourceLocation layer = event.getName();
-		boolean bar = layer.equals(VanillaGuiLayers.EXPERIENCE_BAR);
-		if (!bar && !layer.equals(VanillaGuiLayers.EXPERIENCE_LEVEL)) {
-			return;
-		}
+	/** What the bar shows this frame: the fill, the number and the skin's colour; null while it leaves the vanilla bar. */
+	private record Shown(int filled, Component number, int color) {}
+
+	@Nullable
+	private static Shown shown() {
 		Minecraft mc = Minecraft.getInstance();
 		if (mc.player == null || mc.gameMode == null || mc.options.hideGui
 				|| !ClientModSettings.getSettingsReadOnly().standExpBar) {
-			return;
+			return null;
 		}
 		StandPower power = ClientPowerCache.getPower(PowerClass.STAND);
 		StandTypePersistentData data = power != null && power.hasPower() ? power.getCurTypeData() : null;
 		if (data == null) {
-			return;
+			return null;
 		}
 		StandExpSummary summary = data.expSummary(power);
 		int spent = summary.spent;
 		int total = summary.total;
 		boolean experienceBarVisible = mc.player.jumpableVehicle() == null && mc.gameMode.hasExperience();
 		if (!replacesVanillaBar(true, isStandOut(power), experienceBarVisible, total)) {
+			return null;
+		}
+		StandSkin skin = StandSkinsLoader.getCurSkin();
+		int color = skin != null ? skin.getColor() : BlitFloat.NO_TINT;
+		int left = total - spent;
+		Component number = data.getExp() < left ? Component.literal(String.valueOf(data.getExp()))
+				: Component.translatable("jojo_ripples.stand_exp.max");
+		return new Shown(filledPixels(spent, data.getExp(), total), number, color);
+	}
+
+	/** Whether the bar takes the experience bar's place this frame (the HUD layout's XP slot decides if it shows). */
+	public static boolean isShown() {
+		return shown() != null;
+	}
+
+	// it takes the slot when the HUD layout gives it the slot; a moved bar draws even where another mod took the layer
+	@SubscribeEvent(receiveCanceled = true)
+	public static void replaceExperienceBar(RenderGuiLayerEvent.Pre event) {
+		ResourceLocation layer = event.getName();
+		boolean bar = layer.equals(VanillaGuiLayers.EXPERIENCE_BAR);
+		if (!bar && !layer.equals(VanillaGuiLayers.EXPERIENCE_LEVEL)) {
+			return;
+		}
+		Shown shown = shown();
+		if (shown == null || !HudLayout.shown(CoreHudLayout.STAND_EXP)
+				|| event.isCanceled() && !HudLayout.moved(CoreHudLayout.STAND_EXP)) {
 			return;
 		}
 		event.setCanceled(true);
+		GuiGraphics guiGraphics = event.getGuiGraphics();
+		Minecraft mc = Minecraft.getInstance();
+		try (Placement placement = HudLayout.place(guiGraphics, CoreHudLayout.STAND_EXP, CoreHudLayout.standExp(HudLayout.frame()))) {
+			if (!placement.shown()) {
+				return;
+			}
+			if (bar) {
+				renderBar(guiGraphics, mc, shown.filled(), shown.color());
+			}
+			else {
+				renderNumber(guiGraphics, mc.font, shown.number(), shown.color());
+			}
+		}
+	}
+
+	/** The bar three fifths developed with a number over it, for the layout editor. */
+	public static void renderPreview(GuiGraphics guiGraphics) {
+		Minecraft mc = Minecraft.getInstance();
 		StandSkin skin = StandSkinsLoader.getCurSkin();
 		int color = skin != null ? skin.getColor() : BlitFloat.NO_TINT;
-		if (bar) {
-			renderBar(event.getGuiGraphics(), mc, filledPixels(spent, data.getExp(), total), color);
-		}
-		else {
-			int left = total - spent;
-			Component number = data.getExp() < left ? Component.literal(String.valueOf(data.getExp()))
-					: Component.translatable("jojo_ripples.stand_exp.max");
-			renderNumber(event.getGuiGraphics(), mc.font, number, color);
-		}
+		renderBar(guiGraphics, mc, WIDTH * 3 / 5, color);
+		renderNumber(guiGraphics, mc.font, Component.literal("3"), color);
 	}
 
 	private static boolean isStandOut(StandPower power) {

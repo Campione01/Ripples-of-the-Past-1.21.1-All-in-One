@@ -5,6 +5,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import rotp.core.client.ui.hud_layout.CoreHudLayout;
+import rotp.core.client.ui.hud_layout.HudBox;
+import rotp.core.client.ui.hud_layout.HudFrame;
+import rotp.core.client.ui.hud_layout.HudLayout;
+import rotp.core.client.ui.hud_layout.Placement;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.ui.utils.ElementTransparency;
 import rotp.core.client.ui.utils.FontUtil;
@@ -34,7 +39,7 @@ public final class HamonTrainingHudFeedback {
 	private static final int EXERCISE_BAR_WIDTH = 92;
 	private static final int EXERCISE_BAR_HEIGHT = 7;
 	private static final int EXERCISE_LINE_HEIGHT = 9;
-	private static final int CENTER_OVERLAY_Y_SHIFT = 68;
+	private static final int CENTER_LINE_STEP = 13;
 
 	private static final Map<Exercise, ElementTransparency> EXERCISE_BARS = new EnumMap<>(Exercise.class);
 	private static final Map<Stat, ElementTransparency> STAT_INCREASES = new EnumMap<>(Stat.class);
@@ -88,38 +93,27 @@ public final class HamonTrainingHudFeedback {
 		renderCenterOverlay(guiGraphics, mc, partialTick);
 	}
 
-	private static void renderBottomLeft(GuiGraphics guiGraphics, Minecraft mc, HamonData hamon, float partialTick) {
-		int y = guiGraphics.guiHeight() - BOTTOM_MARGIN;
-		for (ElementTransparency timer : EXERCISE_BARS.values()) {
-			if (timer.shouldRender()) {
-				y -= EXERCISE_LINE_HEIGHT;
-			}
-		}
+	private static int shownStats() {
+		int shown = 0;
 		for (ElementTransparency timer : STAT_INCREASES.values()) {
 			if (timer.shouldRender()) {
-				y -= STAT_LINE_HEIGHT;
+				shown++;
 			}
 		}
-
-		for (Stat stat : Stat.values()) {
-			ElementTransparency timer = STAT_INCREASES.get(stat);
-			if (timer.shouldRender()) {
-				renderStatIncrease(guiGraphics, mc.font, hamon, stat, HUD_X, y, timer.getAlpha(partialTick));
-				y += STAT_LINE_HEIGHT;
-			}
-		}
-
-		for (Exercise exercise : Exercise.values()) {
-			ElementTransparency timer = EXERCISE_BARS.get(exercise);
-			if (timer.shouldRender()) {
-				renderExerciseBar(guiGraphics, mc, hamon, exercise, HUD_X, y, timer.getAlpha(partialTick));
-				y += EXERCISE_LINE_HEIGHT;
-			}
-		}
+		return shown;
 	}
 
-	private static void renderStatIncrease(GuiGraphics guiGraphics, Font font, HamonData hamon,
-			Stat stat, int x, int y, float alpha) {
+	private static int shownExercises() {
+		int shown = 0;
+		for (ElementTransparency timer : EXERCISE_BARS.values()) {
+			if (timer.shouldRender()) {
+				shown++;
+			}
+		}
+		return shown;
+	}
+
+	private static Component statMessage(HamonData hamon, Stat stat) {
 		MutableComponent statName = Component.translatable("hamon.stat_lvl_increase." + stat.name().toLowerCase(Locale.ROOT))
 				.withStyle(Style.EMPTY.withColor(TextColor.fromRgb(statColor(stat))));
 		int value = switch (stat) {
@@ -127,8 +121,75 @@ public final class HamonTrainingHudFeedback {
 		case CONTROL -> hamon.getStatLevel(HamonData.HamonStat.CONTROL);
 		case BREATHING -> (int) hamon.getBreathingLevel();
 		};
-		Component message = Component.translatable("hamon.stat_lvl_increase", statName, value);
+		return Component.translatable("hamon.stat_lvl_increase", statName, value);
+	}
 
+	/** Whether the stat lines or exercise bars show in the bottom left corner now. */
+	public static boolean showsBottomLeft() {
+		Minecraft mc = Minecraft.getInstance();
+		return mc.player != null && !mc.options.hideGui && PlayerPower.getPowerData(mc.player, ModPlayerPowers.HAMON).isPresent()
+				&& shownStats() + shownExercises() > 0;
+	}
+
+	/** The stat lines and exercise bars shown now, above the bottom margin. */
+	public static HudBox bottomLeftBox(HudFrame frame) {
+		Minecraft mc = Minecraft.getInstance();
+		HamonData hamon = mc.player != null ? PlayerPower.getPowerData(mc.player, ModPlayerPowers.HAMON).orElse(null) : null;
+		int widest = 0;
+		if (hamon != null) {
+			for (Stat stat : Stat.values()) {
+				if (STAT_INCREASES.get(stat).shouldRender()) {
+					widest = Math.max(widest, frame.textWidth(statMessage(hamon, stat)));
+				}
+			}
+		}
+		return CoreHudLayout.hamonTraining(frame, shownStats(), shownExercises(), widest);
+	}
+
+	private static void renderBottomLeft(GuiGraphics guiGraphics, Minecraft mc, HamonData hamon, float partialTick) {
+		if (shownStats() + shownExercises() == 0) {
+			return;
+		}
+		try (Placement placement = HudLayout.place(guiGraphics, CoreHudLayout.HAMON_TRAINING, bottomLeftBox(HudLayout.frame()))) {
+			if (!placement.shown()) {
+				return;
+			}
+			int y = guiGraphics.guiHeight() - BOTTOM_MARGIN - EXERCISE_LINE_HEIGHT * shownExercises() - STAT_LINE_HEIGHT * shownStats();
+			for (Stat stat : Stat.values()) {
+				ElementTransparency timer = STAT_INCREASES.get(stat);
+				if (timer.shouldRender()) {
+					renderStatIncrease(guiGraphics, mc.font, statMessage(hamon, stat), HUD_X, y, timer.getAlpha(partialTick));
+					y += STAT_LINE_HEIGHT;
+				}
+			}
+
+			for (Exercise exercise : Exercise.values()) {
+				ElementTransparency timer = EXERCISE_BARS.get(exercise);
+				if (timer.shouldRender()) {
+					renderExerciseBar(guiGraphics, mc, hamon.getExerciseTicks(exercise), Math.max(exercise.getMaxTicks(hamon), 1),
+							exercise, HUD_X, y, timer.getAlpha(partialTick));
+					y += EXERCISE_LINE_HEIGHT;
+				}
+			}
+		}
+	}
+
+	private static final Component PREVIEW_STAT = Component.translatable("hamon.stat_lvl_increase",
+			Component.translatable("hamon.stat_lvl_increase.breathing").withStyle(Style.EMPTY.withColor(TextColor.fromRgb(0x0070D8))), 12);
+
+	public static HudBox bottomLeftPreviewBox(HudFrame frame) {
+		return CoreHudLayout.hamonTraining(frame, 1, 1, frame.textWidth(PREVIEW_STAT));
+	}
+
+	/** A stat line and a half-done exercise bar, for the layout editor. */
+	public static void renderBottomLeftPreview(GuiGraphics guiGraphics) {
+		Minecraft mc = Minecraft.getInstance();
+		int y = guiGraphics.guiHeight() - BOTTOM_MARGIN - EXERCISE_LINE_HEIGHT - STAT_LINE_HEIGHT;
+		renderStatIncrease(guiGraphics, mc.font, PREVIEW_STAT, HUD_X, y, 1);
+		renderExerciseBar(guiGraphics, mc, 1, 2, Exercise.values()[0], HUD_X, y + STAT_LINE_HEIGHT, 1);
+	}
+
+	private static void renderStatIncrease(GuiGraphics guiGraphics, Font font, Component message, int x, int y, float alpha) {
 		guiGraphics.pose().pushPose();
 		guiGraphics.pose().scale(0.5F, 0.5F, 1.0F);
 		FontUtil.drawWithBackdrop(guiGraphics, font, message, x * 2, y * 2, ARGB.white(alpha));
@@ -143,10 +204,8 @@ public final class HamonTrainingHudFeedback {
 		};
 	}
 
-	private static void renderExerciseBar(GuiGraphics guiGraphics, Minecraft mc, HamonData hamon,
+	private static void renderExerciseBar(GuiGraphics guiGraphics, Minecraft mc, int ticks, int maxTicks,
 			Exercise exercise, int x, int y, float alpha) {
-		int ticks = hamon.getExerciseTicks(exercise);
-		int maxTicks = Math.max(exercise.getMaxTicks(hamon), 1);
 		int tint = ARGB.white(alpha);
 		int fillWidth = Math.min(90, 90 * ticks / maxTicks);
 		RenderSystem.enableBlend();
@@ -171,6 +230,7 @@ public final class HamonTrainingHudFeedback {
 				u, v, uWidth, vHeight, 256, 256, tint);
 	}
 
+	// over the action bar, clear of it: the first line above the second
 	private static void renderCenterOverlay(GuiGraphics guiGraphics, Minecraft mc, float partialTick) {
 		if (!CENTER_OVERLAY.shouldRender() || centerOverlayLines.isEmpty()) {
 			return;
@@ -179,17 +239,50 @@ public final class HamonTrainingHudFeedback {
 		if (color >>> 24 <= 8) {
 			return;
 		}
-
-		Font font = mc.font;
-		guiGraphics.pose().pushPose();
-		guiGraphics.pose().translate(guiGraphics.guiWidth() / 2.0F,
-				guiGraphics.guiHeight() - CENTER_OVERLAY_Y_SHIFT, 0.0F);
-		for (int i = centerOverlayLines.size() - 1; i >= 0; i--) {
-			Component line = centerOverlayLines.get(i);
-			int width = font.width(line);
-			guiGraphics.drawStringWithBackdrop(font, line, -width / 2, -4, width, color);
-			guiGraphics.pose().translate(0.0F, -13.0F, 0.0F);
+		HudBox box = centerOverlayBox(HudLayout.frame(), centerOverlayLines);
+		try (Placement placement = HudLayout.place(guiGraphics, CoreHudLayout.HAMON_EXERCISE_DONE, box)) {
+			if (placement.shown()) {
+				renderCenterLines(guiGraphics, mc.font, centerOverlayLines, box, color);
+			}
 		}
-		guiGraphics.pose().popPose();
+	}
+
+	private static void renderCenterLines(GuiGraphics guiGraphics, Font font, List<Component> lines, HudBox box, int color) {
+		int centre = guiGraphics.guiWidth() / 2;
+		int y = box.bottom() - font.lineHeight;
+		for (int i = lines.size() - 1; i >= 0; i--) {
+			Component line = lines.get(i);
+			int width = font.width(line);
+			guiGraphics.drawStringWithBackdrop(font, line, centre - width / 2, y, width, color);
+			y -= CENTER_LINE_STEP;
+		}
+	}
+
+	private static HudBox centerOverlayBox(HudFrame frame, List<Component> lines) {
+		int widest = 0;
+		for (Component line : lines) {
+			widest = Math.max(widest, frame.textWidth(line));
+		}
+		return CoreHudLayout.hamonExerciseDone(frame, widest);
+	}
+
+	public static boolean showsCenterOverlay() {
+		return CENTER_OVERLAY.shouldRender() && !centerOverlayLines.isEmpty() && !Minecraft.getInstance().options.hideGui;
+	}
+
+	public static HudBox centerOverlayBox(HudFrame frame) {
+		return centerOverlayBox(frame, centerOverlayLines.isEmpty() ? PREVIEW_DONE : centerOverlayLines);
+	}
+
+	private static final List<Component> PREVIEW_DONE = List.of(
+			Component.translatable("hamon.exercise.all.count.message", 3, HamonData.MAX_EXERCISES_NEEDED),
+			Component.translatable("hamon.exercise.all.count.message2.3", 1));
+
+	public static HudBox centerOverlayPreviewBox(HudFrame frame) {
+		return centerOverlayBox(frame, PREVIEW_DONE);
+	}
+
+	public static void renderCenterOverlayPreview(GuiGraphics guiGraphics, HudFrame frame) {
+		renderCenterLines(guiGraphics, Minecraft.getInstance().font, PREVIEW_DONE, centerOverlayPreviewBox(frame), 0xFFFFFFFF);
 	}
 }

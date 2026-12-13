@@ -3,6 +3,11 @@ package rotp.core.impl.stands.goldexperience;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 
 import rotp.core.JojoModLivingVariables;
+import rotp.core.api.entity.LivingRevivalBlockers;
+import rotp.core.api.entity.LivingRevivalKind;
+import rotp.core.api.healing.GoldExperienceHealKind;
+import rotp.core.api.healing.GoldExperienceLivingHealContext;
+import rotp.core.api.healing.GoldExperienceLivingHealExtensions;
 import rotp.core.init.power.ModStandAbilities;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.ModStatusEffects;
@@ -138,6 +143,8 @@ public class GoldExperienceHealAbility extends NoPoseStandEntityAbility {
 					return;
 				}
 				GoldExperienceHealAbility.applyGoldExperienceHeal(target, standPower);
+				GoldExperienceLivingHealExtensions.afterLivingHeal(
+						new GoldExperienceLivingHealContext(target, user, GoldExperienceHealKind.SELF));
 			}
 			// 1.16 StandEntityTask paid after the heal and ignored the result: a short bar just drops to 0
 			StandAbilityStamina.consume(ability, standPower, STAMINA_COST, false);
@@ -197,7 +204,8 @@ public class GoldExperienceHealAbility extends NoPoseStandEntityAbility {
 			return ConditionCheck.createNegative("ge_heal_stand");
 		}
 		if (target.isDeadOrDying()) {
-			boolean canResurrect = !JojoDefinitions.isDyingBody(target) && !JojoDefinitions.isUndeadOrVampiric(target);
+			boolean canResurrect = !JojoDefinitions.isDyingBody(target) && !JojoDefinitions.isUndeadOrVampiric(target)
+					&& (target.level().isClientSide() || !LivingRevivalBlockers.isBlocked(target, LivingRevivalKind.GOLD_EXPERIENCE_SOUL));
 			return canResurrect ? ConditionCheck.POSITIVE : ConditionCheck.createNegative("resurrect_dead");
 		}
 
@@ -217,6 +225,10 @@ public class GoldExperienceHealAbility extends NoPoseStandEntityAbility {
 	}
 
 	static ConditionCheck checkCanHealTargetAfterMaterial(LivingEntity target, LivingEntity user, int effectMax) {
+		if (target.isAlive() && !JojoDefinitions.isDyingBody(target)
+				&& GoldExperienceLivingHealExtensions.hasHealableCondition(target, user)) {
+			return ConditionCheck.POSITIVE;
+		}
 		if (!target.hasEffect(ModStatusEffects.BLEEDING)) {
 			MobEffectInstance currentRegen = target.getEffect(regenEffectFor(target));
 			if (currentRegen != null && currentRegen.getAmplifier() >= effectMax) {
@@ -316,7 +328,8 @@ public class GoldExperienceHealAbility extends NoPoseStandEntityAbility {
 	}
 
 	static boolean applyGoldExperienceDeadTargetHeal(LivingEntity target, StandPower standPower) {
-		if (!target.isDeadOrDying()) {
+		if (!target.isDeadOrDying() || target.level().isClientSide()
+				|| LivingRevivalBlockers.isBlocked(target, LivingRevivalKind.GOLD_EXPERIENCE_SOUL)) {
 			return false;
 		}
 		SoulEntity soulEntity = findSoulEntity(target);
