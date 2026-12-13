@@ -1,5 +1,7 @@
 package rotp.core.subsystems.scale;
 
+import java.math.BigDecimal;
+
 /** The growth curve has unit slope at the knee. Zero overflow selects a hard cap. */
 public final class BodyScaleMath {
 	private BodyScaleMath() {}
@@ -32,6 +34,19 @@ public final class BodyScaleMath {
 	}
 
 	public static float towardOne(float scale, float amount) {
-		return scale + Math.clamp(1 - scale, -amount, amount);
+		return towardOne(new BigDecimal(Float.toString(scale)), amount).floatValue();
+	}
+
+	public static double towardOne(double scale, float amount) {
+		return towardOne(BigDecimal.valueOf(scale), amount).doubleValue();
+	}
+
+	// Size and recovery rate are decimal settings. Repeated float addition leaves 0.15 + 170 * 0.005
+	// just short of one, charging an extra step and leaving the Little Feet lease alive.
+	private static BigDecimal towardOne(BigDecimal scale, float amount) {
+		BigDecimal step = new BigDecimal(Float.toString(amount));
+		return scale.compareTo(BigDecimal.ONE) < 0
+				? scale.add(step).min(BigDecimal.ONE)
+				: scale.subtract(step).max(BigDecimal.ONE);
 	}
 }

@@ -68,8 +68,10 @@ public final class PehkuiScaleBridge {
 			ScaleData data = ScaleTypes.BASE.getScaleData(user);
 			float value = data.getBaseScale();
 			if (value == 1) return false;
-			data.setScale(BodyScaleMath.towardOne(value, maxStep));
-			return true;
+			float next = BodyScaleMath.towardOne(value, maxStep);
+			if (next == value) return false;
+			data.setScale(next);
+			return data.getBaseScale() != value;
 		}
 	}
 }
