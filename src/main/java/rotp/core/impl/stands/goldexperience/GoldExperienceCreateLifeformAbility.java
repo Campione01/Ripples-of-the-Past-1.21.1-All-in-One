@@ -19,6 +19,7 @@ import rotp.core.api.creature.LifeformSourceConversions;
 import rotp.core.api.creature.LifeformTier;
 import rotp.core.client.ClientProxy;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility;
+import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformVariants.Selection;
 import rotp.core.client.input.ClientsideAim;
 import rotp.core.customobjects.entity_projectile.KnifeEntity;
 import rotp.core.customobjects.RoadRollerEntity;
@@ -182,7 +183,8 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
 
     @Override
     public void writeExtraInput(FriendlyByteBuf serverboundBuf, LivingEntity user, boolean isClientPlayer) {
-        String selectedLifeformId = GoldExperienceLifeformState.get(user).selectedOrFirstMetId(user.level());
+        var state = GoldExperienceLifeformState.get(user);
+        String selectedLifeformId = state.selectedOrFirstMetId(user.level());
         serverboundBuf.writeBoolean(selectedLifeformId != null);
         if (selectedLifeformId != null) {
             serverboundBuf.writeUtf(selectedLifeformId, MAX_LIFEFORM_ID_LENGTH);
@@ -194,6 +196,10 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
         if (markedItem != null) {
             serverboundBuf.writeUUID(markedItem.trackerId);
         }
+        Selection variant = state.selectedVariant(selectedLifeformId);
+        serverboundBuf.writeBoolean(variant.appearanceId() != null);
+        if (variant.appearanceId() != null) serverboundBuf.writeUtf(variant.appearanceId(), MAX_LIFEFORM_ID_LENGTH);
+        serverboundBuf.writeBoolean(variant.baby());
     }
 
     @Override
@@ -208,6 +214,10 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
         }
 
         LifeformInput input = readLifeformInput(extraClientInput, user);
+        if (input == null) {
+            ConditionCheck.sendActionFailedMessage(this, ConditionCheck.createNegative("ge_lifeform_spawn"), user);
+            return;
+        }
         GoldExperienceLifeformState state = GoldExperienceLifeformState.get(user);
         LifeformGene gene = state.selectedGene();
         String selectedLifeformInput = input.selectedLifeformId();
@@ -286,7 +296,7 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
                 ConditionCheck.sendActionFailedMessage(this, condition, user);
                 return;
             }
-            createdEntity = createLifeformEntity(level, user, kind);
+            createdEntity = GoldExperienceLifeforms.createEntity(kind, level, user, input.variant());
             if (createdEntity == null && GoldExperienceLifeforms.innateAbility(kind, serverLevel) == GoldExperienceLifeforms.InnateAbility.B4) {
                 ConditionCheck.sendActionFailedMessage(this, ConditionCheck.createNegative("ge_lifeform_born_with_ability"), user);
                 return;
@@ -364,6 +374,7 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
         }
     }
 
+    @Nullable
     private static LifeformInput readLifeformInput(@Nullable FriendlyByteBuf extraClientInput, LivingEntity user) {
         if (extraClientInput == null || extraClientInput.readableBytes() <= 0) {
             return LifeformInput.EMPTY;
@@ -373,17 +384,23 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
                     ? extraClientInput.readUtf(MAX_LIFEFORM_ID_LENGTH)
                     : null;
             UUID markedItemTrackerId = extraClientInput.readBoolean() ? extraClientInput.readUUID() : null;
-            return new LifeformInput(selectedLifeformId, markedItemTrackerId);
+            Selection variant = Selection.DEFAULT;
+            if (extraClientInput.isReadable()) {
+                String appearanceId = extraClientInput.readBoolean() ? extraClientInput.readUtf(MAX_LIFEFORM_ID_LENGTH) : null;
+                variant = new Selection(appearanceId, extraClientInput.readBoolean());
+            }
+            return new LifeformInput(selectedLifeformId, markedItemTrackerId, variant);
         }
         catch (RuntimeException e) {
             JojoMod.getLogger().warn("Ignoring malformed Gold Experience create lifeform input from {}.",
                     user.getName().getString(), e);
-            return LifeformInput.EMPTY;
+            return null;
         }
     }
 
-    private static record LifeformInput(@Nullable String selectedLifeformId, @Nullable UUID markedItemTrackerId) {
-        private static final LifeformInput EMPTY = new LifeformInput(null, null);
+    private static record LifeformInput(@Nullable String selectedLifeformId, @Nullable UUID markedItemTrackerId,
+            Selection variant) {
+        private static final LifeformInput EMPTY = new LifeformInput(null, null, Selection.DEFAULT);
     }
 
     public static boolean canGiveLifeTo(ItemStack item) {

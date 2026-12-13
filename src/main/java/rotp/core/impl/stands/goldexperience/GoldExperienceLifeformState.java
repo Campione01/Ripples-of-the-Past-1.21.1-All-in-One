@@ -24,6 +24,8 @@ import rotp.core.api.entity.Humanoids;
 import rotp.core.entityattachment.SynchronizablePlayerData;
 import rotp.core.entityattachment.TickingEntityData;
 import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformVariants.Selection;
+import rotp.core.network.c2s.ClGELifeformButtonPacket;
 import rotp.core.network.s2c.TrGELifeformStatePacket;
 import rotp.core.network.s2c.TrGELifeformGenesPacket;
 import rotp.core.network.s2c.TrGELifeformPointDetailPacket;
@@ -91,6 +93,8 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
     private int lastPointQuery = -1;
     @Nullable private String selectedLifeformId;
     @Nullable private String creativeSelectedLifeformId;
+    @Nullable private String variantKind;
+    private Selection selectedVariant = Selection.DEFAULT;
     private int animalAgeCooldown;
     private int rosterRevision;
 
@@ -139,6 +143,25 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
             setSelection(normalized, creative());
             syncStateToOwner();
         }
+    }
+
+    /** Ask when a creature is expanded. No additional discovery is needed. */
+    public GoldExperienceLifeformVariants variants(String kindId) {
+        return GoldExperienceLifeforms.subtypeFromId(kindId)
+                .map(kind -> GoldExperienceLifeformVariants.of(kind, entity.level()))
+                .orElseGet(() -> new GoldExperienceLifeformVariants(false, List.of()));
+    }
+
+    public Selection selectedVariant(@Nullable String kindId) {
+        return kindId != null && kindId.equals(variantKind) ? selectedVariant : Selection.DEFAULT;
+    }
+
+    /** Done sends this packet. The next Create carries the actual appearance and age with the kind. */
+    public ClGELifeformButtonPacket selectionRequest(String kindId, @Nullable String appearanceId, boolean baby) {
+        setSelectedFromSync(kindId);
+        variantKind = kindId;
+        selectedVariant = new Selection(appearanceId, baby);
+        return new ClGELifeformButtonPacket(kindId);
     }
 
     public void setSelectedFromSync(@Nullable String lifeformId) {

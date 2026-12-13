@@ -181,8 +181,9 @@ public class PacketsRegister {
 	// 32: clientbound time_fields and time_phases carry scoped field geometry and executed extras.
 	// 33: R775 small-body block breaking: the synced common config carries the block Power rank settings.
 	// 34: clientbound interplay cues and elemental state.
+	// 35: Create Lifeform sends the chosen appearance and baby flag with its extra input.
 	// NetworkProtocolFingerprintSmokeTest pins this version to the fingerprint of the wire code.
-	public static final String NETWORK_PROTOCOL_VERSION = "34";
+	public static final String NETWORK_PROTOCOL_VERSION = "35";
 
 	public static void register(RegisterPayloadHandlersEvent event) {
 		PayloadRegistrar registrar = event.registrar(NETWORK_PROTOCOL_VERSION);
