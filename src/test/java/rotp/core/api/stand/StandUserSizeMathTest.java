@@ -19,11 +19,23 @@ public final class StandUserSizeMathTest {
 
 	public static void main(String[] args) {
 		growthAndShrink();
+		powerAndSpeedRanks();
 		recoveryEndsOnTheLastPaidStep();
 		juvenileAndSpecies();
 		incomingDamage();
 		equipment();
 		System.out.println("StandUserSizeMathTest passed");
+	}
+
+	private static void powerAndSpeedRanks() {
+		near(StandStatRank.index(0), 0);
+		near(StandStatRank.index(1), 1);
+		for (int rank = 2; rank <= 5; rank++) {
+			double full = (3 * rank - 1) * 2;
+			near(StandStatRank.index((full - 0.01) * 0.5), rank - 1);
+			near(StandStatRank.index(full * 0.5), rank);
+		}
+		near(StandStatRank.index(60), 5);
 	}
 
 	private static void growthAndShrink() {

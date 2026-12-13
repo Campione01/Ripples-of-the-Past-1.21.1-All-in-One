@@ -31,6 +31,7 @@ import rotp.core.config.client.ClientModSettings;
 import rotp.core.core.JojoMod;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.api.stand.StandStatRank;
 import rotp.core.powersystem.standpower.StandStats;
 import rotp.core.powersystem.standpower.type.StandTypePersistentData;
 import rotp.core.powersystem.standpower.type.StandTypePersistentData.StandExpSummary;
@@ -258,10 +259,7 @@ public class StandStatsRenderer {
 	public static final String REFERENCE_MARK = "\u203B";
 
 	public static String getRankFromConvertedValue(double value) {
-		int rankIndex;
-		if (value >= 2) rankIndex = Mth.floor(value);
-		else if (value > 0)  rankIndex = 1;
-		else                      rankIndex = 0;
+		int rankIndex = StandStatRank.fromConverted(value);
 		return STAT_LETTERS.get(Math.min(rankIndex, STAT_LETTERS.size() - 1));
 	}
 
@@ -270,17 +268,13 @@ public class StandStatsRenderer {
 		STRENGTH        ("jojo_ripples.stand_stat.strength",       0,  -72) {
 			@Override
 			float getValueConverted(StandPower standData, StandStats stats, float levelRatio) {
-				float value = (float) stats.power(levelRatio);
-				if (value > 0) value = (value + 1) / 3;
-				return value;
+				return (float) StandStatRank.converted(stats.power(levelRatio));
 			}
 		},
 		SPEED           ("jojo_ripples.stand_stat.speed",          58, -39) {
 			@Override
 			float getValueConverted(StandPower standData, StandStats stats, float levelRatio) {
-				float value = (float) stats.speed(levelRatio);
-				if (value > 0) value = (value + 1) / 3;
-				return value;
+				return (float) StandStatRank.converted(stats.speed(levelRatio));
 			}
 		},
 		RANGE           ("jojo_ripples.stand_stat.range",          58,  32) {

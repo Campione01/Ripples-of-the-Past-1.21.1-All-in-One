@@ -6,6 +6,7 @@ import java.util.function.Supplier;
 import javax.annotation.Nullable;
 
 import rotp.core.JojoModConfig;
+import rotp.core.api.stand.StandBlockBreaking;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.ClientProxy;
@@ -442,6 +443,7 @@ public abstract class DamagingEntity extends Projectile implements IEntityWithCo
 			return false;
 		}
 		if (brokenBlock) {
+			if (immunityPowerClass() == PowerClass.STAND && !StandBlockBreaking.hit(level, blockPos, getOwner())) return false;
 			LivingEntity ownerOrStandUser = StandUtil.getStandUser(getOwner());
 			boolean dropItem = ownerOrStandUser instanceof Player player ? !player.getAbilities().instabuild : true;
 			brokenBlock = JojoModUtil.destroyBlock(level, blockPos, dropItem, getOwner());

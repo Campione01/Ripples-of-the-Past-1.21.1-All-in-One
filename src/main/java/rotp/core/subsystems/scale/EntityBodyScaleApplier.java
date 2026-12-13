@@ -27,6 +27,7 @@ import rotp.core.powersystem.standpower.entity.StandLinkDamageSource;
 public final class EntityBodyScaleApplier {
 	private static final ResourceLocation BASE = JojoMod.resLoc("body_scale_base");
 	private static final ResourceLocation SPEED = JojoMod.resLoc("body_scale_attack_speed");
+	private static final ResourceLocation MINING = JojoMod.resLoc("body_scale_mining");
 	private static final TagKey<DamageType> MOMENTUM = TagKey.create(Registries.DAMAGE_TYPE, JojoMod.resLoc("momentum_damage"));
 
 	private EntityBodyScaleApplier() {}
@@ -34,9 +35,24 @@ public final class EntityBodyScaleApplier {
 	public static void tickLiving(LivingEntity user) {
 		if (user.level().isClientSide() || user instanceof StandEntity) return;
 		var config = JojoModConfig.getCommonConfigInstance(false).standBodyScale;
-		var size = config.scaleBodyBaseAttributes.get() ? StandUserSize.body(user) : StandUserSize.IDENTITY;
+		AttributeInstance mining = user.getAttribute(Attributes.BLOCK_BREAK_SPEED);
+		boolean scaleMining = mining != null && config.enableBodyScale.get() && config.smallBodyBlockBreaking.get();
+		var measured = config.scaleBodyBaseAttributes.get() || scaleMining ? StandUserSize.body(user) : StandUserSize.IDENTITY;
+		var size = config.scaleBodyBaseAttributes.get() ? measured : StandUserSize.IDENTITY;
 		var state = JojoModLivingVariables.getIfPresent(user);
 		boolean active = size.bodyScale() != 1 || size.bodyHealthScale() != 1;
+		if (mining != null) {
+			float physical = scaleMining ? StandUserSize.physicalScale(user, measured) : 1;
+			if (physical < 1) {
+				// The rank rule works on the final BreakSpeed event. Cancel Pehkui's independent mining factor once.
+				mining.removeModifier(BASE);
+				modifier(mining, MINING, 1.0 / PehkuiScaleBridge.mining(user) - 1, Operation.ADD_MULTIPLIED_TOTAL);
+			}
+			else {
+				mining.removeModifier(MINING);
+				base(user, Attributes.BLOCK_BREAK_SPEED, size.bodyScale(), active ? PehkuiScaleBridge.mining(user) : 1);
+			}
+		}
 		if (!active && (state == null || state.bodyScaleMaximum == 0 && state.loadedBodyHealthFraction < 0)) return;
 		if (state == null) state = JojoModLivingVariables.get(user);
 
@@ -48,7 +64,6 @@ public final class EntityBodyScaleApplier {
 		base(user, Attributes.ARMOR, body, 1);
 		base(user, Attributes.ARMOR_TOUGHNESS, body, 1);
 		base(user, Attributes.KNOCKBACK_RESISTANCE, body, 1);
-		base(user, Attributes.BLOCK_BREAK_SPEED, body, active ? PehkuiScaleBridge.mining(user) : 1);
 		AttributeInstance speed = user.getAttribute(Attributes.ATTACK_SPEED);
 		if (speed != null) {
 			modifier(speed, SPEED, Math.max(config.attackSpeedFloor.get(), body) - 1, Operation.ADD_MULTIPLIED_TOTAL);

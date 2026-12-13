@@ -121,6 +121,9 @@ public final class ConfigWidgetRules {
 					"speciesScalesStandStats", "largeSpeciesThreshold", "vanillaBabyStatScale", "vanillaBabyVisualScale",
 					"maidMarriageStageStatScales", "maidMarriageStageVisualScales", "statShrinkFloor", "growthSoftCap",
 					"growthSoftOverflow", "incomingDamageMaxMultiplier", "momentumDamageMaxMultiplier", "attackSpeedFloor",
+					"smallBodyBlockBreaking", "smallBodyFullBlockRank", "smallBodyHalfBlockRank", "smallBodyDecorationRank",
+					"smallBodyHumanBaselinePower", "smallBodyHumanBaselineSpeed", "smallBodyBreakSpeedA", "smallBodyBreakSpeedB",
+					"smallBodyBreakSpeedC", "smallBodyBreakSpeedD", "smallBodyBreakSpeedE",
 					"meleeImpulse", "standScaleMin", "standScaleMax", "reachAndMoveScaleMin", "reachAndMoveScaleMax",
 					"reachAndMoveExponent", "projectileScaleMin", "projectileScaleMax", "projectileExponent", "fxScaleMin",
 					"fxScaleMax", "rangeScaleMin", "rangeScaleMax", "rangeExponent", "standSpeedScaleMin", "standSpeedScaleMax",
@@ -598,6 +601,9 @@ public final class ConfigWidgetRules {
 	}
 
 	public static @Nullable String enabledBy(String key) {
+		if (key.startsWith(BODY_SCALE + "smallBody") && !key.equals(BODY_SCALE + "smallBodyBlockBreaking")) {
+			return BODY_SCALE + "smallBodyBlockBreaking";
+		}
 		return ENABLED_BY.get(key);
 	}
 

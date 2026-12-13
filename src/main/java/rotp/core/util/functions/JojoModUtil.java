@@ -30,6 +30,7 @@ import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
+import rotp.core.api.stand.StandBlockBreaking;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_possessionv2.LivingComponentPossession;
@@ -187,12 +188,14 @@ public class JojoModUtil {
 			}
 		}
 
+		var hits = StandBlockBreaking.areaHits(world, entity instanceof StandEntity ? entity : null);
 		Iterator<BlockPos> iter = blocks.iterator();
 		while (iter.hasNext()) {
 			BlockPos blockPos = iter.next();
 			BlockState blockState = world.getBlockState(blockPos);
 			if (world.isOutsideBuildHeight(blockPos) || blockState.isAir()
-					|| !JojoModUtil.canEntityDestroy(world, blockPos, blockState, entity)) {
+					|| !JojoModUtil.canEntityDestroy(world, blockPos, blockState, entity)
+					|| !hits.test(blockPos)) {
 				iter.remove();
 			}
 		}

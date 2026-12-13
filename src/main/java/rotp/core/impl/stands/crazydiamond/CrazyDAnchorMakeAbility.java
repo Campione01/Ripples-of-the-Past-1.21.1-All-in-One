@@ -4,6 +4,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
+import rotp.core.api.stand.StandBlockBreaking;
 import rotp.core.init.ModItemDataComponents;
 import rotp.core.init.ModItems;
 import rotp.core.init.ModSoundEvents;
@@ -246,6 +247,9 @@ public class CrazyDAnchorMakeAbility extends StandEntityAbility {
 			if (JojoModUtil.breakingBlocksEnabled(level, stand)) {
 				if (!JojoModUtil.canEntityDestroy(serverLevel, blockPos, blockState, stand)) {
 					user.sendSystemMessage(ConditionCheck.message("stand_cant_break_block"));
+					return;
+				}
+				if (!StandBlockBreaking.hit(level, blockPos, stand)) {
 					return;
 				}
 

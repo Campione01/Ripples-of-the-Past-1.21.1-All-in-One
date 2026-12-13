@@ -111,7 +111,7 @@ public final class EntityBodyScaleGameTests {
 			check(helper, user.getAttributeValue(Attributes.ARMOR_TOUGHNESS), 3.4, "Chestplate plus natural toughness");
 			check(helper, user.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE), 0.2, "Chestplate plus natural resistance");
 			check(helper, user.getAttributeValue(Attributes.ATTACK_KNOCKBACK), 0.4, "Attack knockback");
-			check(helper, user.getAttributeValue(Attributes.BLOCK_BREAK_SPEED), 0.2, "Mining speed");
+			check(helper, user.getAttributeValue(Attributes.BLOCK_BREAK_SPEED), 1, "Mining rank applies only in BreakSpeed");
 
 			resize(user, 0.75);
 			check(helper, user.getAttributeValue(Attributes.ATTACK_SPEED), 1.2, "Sword speed above the floor");
