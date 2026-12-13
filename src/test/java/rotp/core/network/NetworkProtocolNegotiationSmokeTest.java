@@ -105,6 +105,12 @@ public final class NetworkProtocolNegotiationSmokeTest {
 				"the time stop instance packet lost mayExtend; recheck the protocol version");
 		check(Integer.parseInt(PacketsRegister.NETWORK_PROTOCOL_VERSION) >= 30,
 				"the time stop instance packet's mayExtend flag needs core protocol v30 or later");
+		// a v30 peer would read trhamonparticles one float short and the synced config without the scale settings
+		check(Arrays.stream(rotp.core.network.s2c.TrHamonParticlesPacket.class.getDeclaredMethods())
+				.anyMatch(method -> method.getName().equals("fxScale") && method.getParameterCount() == 0),
+				"trhamonparticles lost its effect scale; recheck the protocol version");
+		check(Integer.parseInt(PacketsRegister.NETWORK_PROTOCOL_VERSION) >= 31,
+				"the body scale settings, effect scales and synced sizes need core protocol v31 or later");
 
 		var matching = NetworkComponentNegotiator.validateComponent(
 				requiredComponent(PacketsRegister.NETWORK_PROTOCOL_VERSION),
@@ -112,6 +118,13 @@ public final class NetworkProtocolNegotiationSmokeTest {
 				"client");
 		check(matching.isEmpty(),
 				"matching current peers must negotiate the required play payload");
+
+		var noBodyScale = NetworkComponentNegotiator.validateComponent(
+				requiredComponent(PacketsRegister.NETWORK_PROTOCOL_VERSION),
+				requiredComponent("30"),
+				"client");
+		check(noBodyScale.isPresent() && !noBodyScale.get().success(),
+				"a v30 peer must fail before it reads the scaled payloads");
 
 		var noExtendFlag = NetworkComponentNegotiator.validateComponent(
 				requiredComponent(PacketsRegister.NETWORK_PROTOCOL_VERSION),

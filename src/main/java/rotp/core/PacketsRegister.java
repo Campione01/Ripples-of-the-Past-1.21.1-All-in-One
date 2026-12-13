@@ -174,7 +174,10 @@ public class PacketsRegister {
 	// 29: clientbound timeflow_vehicle and timeflow_vehicle_pose (boats and minecarts a time-flow field moves) and
 	// timeflow_entity (the rate of an entity whose whole ticks the server runs at one).
 	// 30: the time stop instance packet says whether the stop may be extended when its time runs out.
-	public static final String NETWORK_PROTOCOL_VERSION = "30";
+	// 31: R775 body scale: the synced common config carries the scale settings, trhamonparticles its effect scale,
+	// scaled projectiles and Stands sync their sizes, and two projectiles spawn with their scales.
+	// NetworkProtocolFingerprintSmokeTest pins this version to the fingerprint of the wire code.
+	public static final String NETWORK_PROTOCOL_VERSION = "31";
 
 	public static void register(RegisterPayloadHandlersEvent event) {
 		PayloadRegistrar registrar = event.registrar(NETWORK_PROTOCOL_VERSION);
