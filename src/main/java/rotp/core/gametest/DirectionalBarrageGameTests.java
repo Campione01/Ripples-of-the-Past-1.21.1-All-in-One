@@ -30,6 +30,7 @@ import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.AimingEntity;
 import rotp.core.impl.stands._entitybase.StandEntityBarrageAbility;
 import rotp.core.impl.stands._entitybase.StandEntityBarrageAbility.StandEntityBarrage;
+import rotp.core.impl.stands._entitybase.StandEntityManualControlToggle;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility;
 import rotp.core.impl.stands.silverchariot.SilverChariotState;
 import com.mojang.authlib.GameProfile;
@@ -85,6 +86,28 @@ public final class DirectionalBarrageGameTests {
 		}
 		helper.assertTrue(errors.isEmpty(), "Expected -40/30/30/30: " + errors);
 		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 80)
+	public static void parkedBarrageKeepsItsHeadingOnAMiss(GameTestHelper helper) {
+		try (Fixture f = new Fixture(helper, "park", true, "crazy_diamond")) {
+			f.stand.summonLockTicks = 0;
+			StandEntityManualControlToggle.on(helper.getLevel(), f.stand);
+			helper.assertTrue(f.stand.isManuallyControlled(), "Expected remote control");
+			f.stand.moveTo(f.origin.x + 3, f.origin.y, f.origin.z, 0, 0);
+			StandEntityManualControlToggle.off(helper.getLevel(), f.stand, true);
+			f.lookAt(f.user.getEyePosition().add(0, 0, 3));
+			EntityActionInstance action = f.start("barrage");
+			f.tickStandAndAction(2);
+			f.lookAt(f.user.getEyePosition().add(Vec3.directionFromRotation(-40, 60)));
+			f.tickStandAndAction(2);
+			helper.assertTrue(!f.stand.followingUserIsEnabled() && !f.stand.isManuallyControlled()
+					&& action.getPhase() == ActionPhase.PERFORM && f.clip(action).isEmpty(helper.getLevel()),
+					"Expected a parked Stand barraging air");
+			helper.assertTrue(Math.abs(f.stand.getYRot()) < 0.01 && Math.abs(f.stand.getXRot()) < 0.01,
+					"Moving the user's view turned the parked Stand to " + f.stand.getYRot() + "/" + f.stand.getXRot());
+			helper.succeed();
+		}
 	}
 
 	// the owner's 2026-10-14 rule: the default barrage ends at the 1.16 hold maximum; a miss still does not end it
@@ -472,6 +495,15 @@ public final class DirectionalBarrageGameTests {
 		private void tick(int count) {
 			for (int i = 0; i < count; i++) {
 				stand.tickCount++;
+				component.tick();
+				power.tick();
+			}
+		}
+
+		private void tickStandAndAction(int count) {
+			for (int tick = 0; tick < count; tick++) {
+				stand.tickCount++;
+				stand.tick();
 				component.tick();
 				power.tick();
 			}

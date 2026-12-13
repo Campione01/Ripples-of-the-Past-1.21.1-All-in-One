@@ -349,7 +349,9 @@ tasks.register('standAfterimageRuleSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Checks that barrage afterimages draw each Stand skin\'s own arm; the add-on tree part runs where the tree is.'
     dependsOn tasks.named('testClasses')
-    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    // Posing an actual swing initializes the vanilla render state and its item registry.
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath + files(
+            layout.buildDirectory.file("moddev/artifacts/neoforge-${neo_version}-client-extra-aka-minecraft-resources.jar"))
     mainClass = 'rotp.core.client.entityanim.barrage.StandAfterimageRuleSmokeTest'
     workingDir = projectDir
     args providers.gradleProperty('rotpAddonsDir').orElse('../addons').get()

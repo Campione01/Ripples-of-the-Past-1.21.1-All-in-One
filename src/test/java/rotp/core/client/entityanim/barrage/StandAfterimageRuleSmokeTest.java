@@ -5,8 +5,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import org.joml.Vector3f;
@@ -25,16 +27,24 @@ import rotp.core.client.entityanim.RotpAnimDefinition;
 import rotp.core.client.entityanim.gecko.ParseGeckoAnims;
 import rotp.core.client.entityanim.molang.AnimMolangQuery.AnimMolangVariables;
 import rotp.core.client.entityanim.molang.KeyframesMolangEngine;
+import rotp.core.client.entityrender.NamedModelParts;
 import rotp.core.client.entityrender.parsemodel.ParseModEntityModel;
 import rotp.core.client.entityrender.parsemodel.ParseModEntityModel.ModelFormat;
+import rotp.core.client.entityrender.stand.StandEntityModel;
+import rotp.core.client.entityrender.stand.StandEntityRenderState;
+import rotp.core.compat.v1_21_4.missingmethods.Model_1_21_2plus;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 
+import net.minecraft.SharedConstants;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.geom.PartPose;
 import net.minecraft.client.model.geom.builders.CubeListBuilder;
 import net.minecraft.client.model.geom.builders.LayerDefinition;
 import net.minecraft.client.model.geom.builders.MeshDefinition;
 import net.minecraft.client.model.geom.builders.PartDefinition;
+import net.minecraft.server.Bootstrap;
 import net.minecraft.world.entity.HumanoidArm;
+import net.neoforged.fml.loading.LoadingModList;
 
 /**
  * Every melee humanoid Stand with a barrage draws afterimages of its own arm. The rigs and clips go through the production
@@ -107,6 +117,9 @@ public final class StandAfterimageRuleSmokeTest {
 	private StandAfterimageRuleSmokeTest() {}
 
 	public static void main(String[] args) throws IOException {
+		LoadingModList.of(List.of(), List.of(), List.of(), List.of(), Map.of());
+		SharedConstants.tryDetectVersion();
+		Bootstrap.bootStrap();
 		KeyframesMolangEngine.init();
 		verifyOnlyTheArmIsDrawnWhereItStands();
 		verifyAPoseTouchesTheArmsBonesAlone();
@@ -340,6 +353,9 @@ public final class StandAfterimageRuleSmokeTest {
 				continue;
 			}
 			RigAndClip found = load(row, addons, generic);
+			if ("TWO_HANDED".equals(row.swing)) {
+				verifyBarragePitch(found, row.skin, pitchErrors);
+			}
 			check(SWINGS.contains(row.swing), row.skin + ": " + row.swing + " is no swing");
 			check(row.swing.equals(found.swing()), row.skin + ": its barrage clip names " + found.swing() + ", the table says " + row.swing);
 			for (HumanoidArm side : HumanoidArm.values()) {
@@ -369,7 +385,7 @@ public final class StandAfterimageRuleSmokeTest {
 			checked++;
 		}
 		check(!tree || checked == SKIN_COUNT, "checked " + checked + " of " + SKIN_COUNT);
-		check(pitchErrors.isEmpty(), "Barrage arm direction drift at pitch -40: " + pitchErrors);
+		check(pitchErrors.isEmpty(), "Barrage arm direction or extension errors: " + pitchErrors);
 		System.out.println("Skins with their own arms checked: " + checked + " of " + SKIN_COUNT + (tree ? "" : " (no add-on tree)"));
 		cost.forEach((skin, line) -> System.out.println("Large rig " + skin + ": " + line));
 	}
@@ -394,6 +410,59 @@ public final class StandAfterimageRuleSmokeTest {
 	}
 
 	private record RigAndClip(ModelPart root, RotpAnimDefinition clip, String swing, int bones) {}
+
+	private static void verifyBarragePitch(RigAndClip rig, String skin, List<String> errors) {
+		TestModel model = new TestModel(rig.root());
+		for (HumanoidArm side : HumanoidArm.values()) {
+			float stroke = rig.clip().armStrokeSeconds(side, rig.clip().clock.elapsed(2));
+			TwoHandedBarrageLoopSwing swing = new TwoHandedBarrageLoopSwing(
+					rig.clip(), null, 2, 4, side, 0, Float.isNaN(stroke) ? 0 : stroke * 20 / rig.clip().clock.speed - 2);
+			ModelPart arm = armOf(rig.root(), side);
+			Vector3f straight = new Vector3f();
+			for (float pitch : new float[] { 0, -40, 40, -90, 90 }) {
+				swing.poseAndRender(model, new PoseStack(), new Recorder(), 0, 0, -1, pitch);
+				PoseStack pose = new PoseStack();
+				model.afterimageArm(side).enter(pose).translateAndRotate(pose);
+				Vector3f direction = pose.last().pose().transformDirection(new Vector3f(0, 1, 0));
+				if (pitch == 0) {
+					straight.set(direction);
+					if (!(Math.abs(arm.xRot + Math.PI / 2) < EPS && Math.abs(arm.yRot) < EPS)) {
+						errors.add(skin + " " + side + " extension " + arm.xRot + "/" + arm.yRot);
+					}
+					continue;
+				}
+				float drift = new Vector3f(straight).rotateX((float) Math.toRadians(pitch)).distance(direction);
+				if (!(drift < EPS)) {
+					errors.add(skin + " " + side + " pitch " + pitch + " drift " + drift);
+					break;
+				}
+			}
+		}
+	}
+
+	// The plain JVM has no Model mixins. Supply their bone lookup for the parsed Stand rig.
+	private static final class TestModel extends StandEntityModel<StandEntity, StandEntityRenderState>
+			implements Model_1_21_2plus, NamedModelParts {
+		private ModelPart root;
+		TestModel(ModelPart root) {
+			super(root);
+			// Legacy add-on models bind leftArm/rightArm in their constructors.
+			left_arm = armOf(root, HumanoidArm.LEFT);
+			right_arm = armOf(root, HumanoidArm.RIGHT);
+		}
+		public void jojo_ripples$initRoot(ModelPart root) { this.root = root; }
+		public ModelPart jojo_ripples$root() { return root; }
+		public List<ModelPart> jojo_ripples$allParts() { return root.getAllParts().toList(); }
+		public Optional<ModelPart> jojo_ripples$getAnyDescendantWithName(String name) {
+			return Optional.ofNullable(find(root, name));
+		}
+		public Iterator<Map.Entry<String, Optional<ModelPart>>> jojo_ripples$getAllNamedParts() {
+			return java.util.Collections.emptyIterator();
+		}
+		@Override public AfterimageArm afterimageArm(HumanoidArm side) {
+			return AfterimageArm.of(root, armOf(root, side), null);
+		}
+	}
 
 	private static RigAndClip load(Row row, Path addons, JsonObject generic) throws IOException {
 		Path assets = row.module == null ? CORE_ASSETS : addons.resolve(row.module).resolve("src/main/resources/assets");
