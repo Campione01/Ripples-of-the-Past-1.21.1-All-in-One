@@ -88,18 +88,25 @@ public final class PlayerAuditUiSmokeTest {
 				"the rank's tooltip does not carry the line");
 	}
 
-	// P-CORE-17..19: the picks centred as one row, the last five decided rounds, and the history's words
+	// P-CORE-17..19, R775 the 1.16 window again: a pick is the 18 pixel button under the mouse, the window keeps the
+	// decided rounds a match can have, and the history's words name its icons on hover
 	private static void verifyRockPaperScissors() {
 		String type = "rotp.core.client.ui.screen_jojomenu.RockPaperScissorsScreen";
-		int[] xs = (int[]) call(type, "pickRowXs", new Class<?>[] { int.class, int[].class, int.class }, 100,
-				new int[] { 20, 30, 20 }, 4);
-		check(xs.length == 3 && xs[0] == 61 && xs[1] == 85 && xs[2] == 119, "the picks are not one centred row");
-		check(intCall(type, "firstShownRound", 3) == 0 && intCall(type, "firstShownRound", 8) == 3,
-				"the history does not keep the last five rounds");
+		Class<?>[] at = { int.class, int.class, int.class, int.class };
+		check("ROCK".equals(String.valueOf(call(type, "pickAt", at, 10, 20, 10, 20)))
+				&& "ROCK".equals(String.valueOf(call(type, "pickAt", at, 10, 20, 27, 37)))
+				&& "PAPER".equals(String.valueOf(call(type, "pickAt", at, 10, 20, 28, 20)))
+				&& "SCISSORS".equals(String.valueOf(call(type, "pickAt", at, 10, 20, 63, 30))),
+				"a pick's button does not pick it");
+		check(call(type, "pickAt", at, 10, 20, 64, 20) == null && call(type, "pickAt", at, 10, 20, 9, 20) == null
+				&& call(type, "pickAt", at, 10, 20, 20, 38) == null && call(type, "pickAt", at, 10, 20, 20, 19) == null,
+				"the mouse beside the picks picks one");
+		check(intCall(type, "firstShownRound", 3) == 0 && intCall(type, "firstShownRound", 8) == 4,
+				"the window does not keep the last four decided rounds");
 		for (String locale : LOCALES) {
 			JsonObject lang = lang(locale);
 			for (String key : List.of("jojo.rps.history_row", "jojo.rps.cheat_button.mind_read", "jojo.rps.cheat_button.force_rock",
-					"jojo.rps.no_resolved_rounds")) {
+					"jojo.rps.round", "jojo.rps.current_picks", "jojo.rps.opponent_leaning", "jojo.rps.your_thoughts_visible")) {
 				check(lang.has(key), locale + " misses " + key);
 			}
 		}
