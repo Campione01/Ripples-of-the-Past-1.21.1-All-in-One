@@ -24,16 +24,18 @@ public final class DiscAuthorsTest {
 		check("pack:d", "", DiscAuthors.resolve("pack:d", Stream.of(Map.of("standAuthor_pack:d", "")),
 				() -> Optional.of("B")));
 		System.out.println("Disc author override, fallback and suppression passed");
-		if (args.length == 0) return;
+		boolean workspace = args.length == 2;
 
 		var authors = new HashMap<String, String>();
 		var properties = new ArrayList<Map<String, Object>>();
 		readMod(Path.of("."), "jojo_ripples", authors, properties);
-		try (var modules = Files.list(Path.of(args[1], "addons"))) {
-			for (Path module : modules.filter(Files::isDirectory).toList()) {
-				String line = Files.readAllLines(module.resolve("build.gradle")).stream()
-						.filter(l -> l.startsWith("ext.mod_id ")).findFirst().orElseThrow();
-				readMod(module, line.split("'")[1], authors, properties);
+		if (workspace) {
+			try (var modules = Files.list(Path.of(args[1], "addons"))) {
+				for (Path module : modules.filter(Files::isDirectory).toList()) {
+					String line = Files.readAllLines(module.resolve("build.gradle")).stream()
+							.filter(l -> l.startsWith("ext.mod_id ")).findFirst().orElseThrow();
+					readMod(module, line.split("'")[1], authors, properties);
+				}
 			}
 		}
 		var lines = new HashMap<String, Optional<String>>();
@@ -46,12 +48,14 @@ public final class DiscAuthorsTest {
 			if (lines.put(id, actual) != null) throw new AssertionError("Duplicate " + id);
 			check(id, fields[3], actual);
 		}
-		for (String id : List.of("rotp_twoh:the_world_over_heaven", "rotp_sugarmountain:sugar_mountain",
-				"rotp_tubularbells:tubular_bells")) {
-			check(id, "Campione01", lines.get(id));
+		if (workspace) {
+			for (String id : List.of("rotp_twoh:the_world_over_heaven", "rotp_sugarmountain:sugar_mountain",
+					"rotp_tubularbells:tubular_bells")) {
+				check(id, "Campione01", lines.get(id));
+			}
+			String unknown = "rotp_lonesomeme:oh_lonesome_me";
+			check(unknown, "", lines.get(unknown));
 		}
-		String unknown = "rotp_lonesomeme:oh_lonesome_me";
-		check(unknown, "", lines.get(unknown));
 		System.out.println("Disc author table passed: " + lines.size() + " Stands");
 	}
 
