@@ -148,6 +148,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import rotp.core.api.interplay.InterplayCuePayload;
+import rotp.core.api.interplay.MoisturePayload;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 import net.neoforged.neoforge.network.handling.IPayloadHandler;
 import net.neoforged.neoforge.network.registration.HandlerThread;
@@ -186,6 +187,7 @@ public class PacketsRegister {
 	public static void register(RegisterPayloadHandlersEvent event) {
 		PayloadRegistrar registrar = event.registrar(NETWORK_PROTOCOL_VERSION);
 		ConfigEditorPackets.register(registrar);
+		registrar.playToClient(MoisturePayload.TYPE, MoisturePayload.STREAM_CODEC, MoisturePayload::handle);
 		registrar.playToClient(InterplayCuePayload.TYPE, InterplayCuePayload.STREAM_CODEC, InterplayCuePayload::handle);
 		registrar.playToClient(rotp.core.network.s2c.TrTimeFieldsPacket.TYPE,
 				rotp.core.network.s2c.TrTimeFieldsPacket.STREAM_CODEC, rotp.core.network.s2c.TrTimeFieldsPacket::handle);

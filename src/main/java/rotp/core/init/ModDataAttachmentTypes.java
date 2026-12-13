@@ -7,6 +7,8 @@ import org.jetbrains.annotations.ApiStatus;
 import com.mojang.serialization.Codec;
 
 import rotp.core.JojoModLivingVariables;
+import rotp.core.api.interplay.ElementFields;
+import rotp.core.api.interplay.MoisturePayload;
 import rotp.core.adventure.npc.PowerUserMobEntity;
 import rotp.core.api.entity.PlayerForms;
 import rotp.core.api.entity.PlayerVessels;
@@ -77,6 +79,12 @@ public final class ModDataAttachmentTypes {
 	public static final DeferredRegister<AttachmentType<?>> ATTACHMENT_TYPES = DeferredRegister.create(NeoForgeRegistries.ATTACHMENT_TYPES, JojoMod.MOD_ID);
 	
 	
+	public static final Supplier<AttachmentType<ElementFields>> ELEMENT_FIELDS =
+			ATTACHMENT_TYPES.register("element_fields", () -> AttachmentType.builder(ElementFields::new).build());
+	public static final Supplier<AttachmentType<MoisturePayload>> LOCAL_MOISTURE =
+			ATTACHMENT_TYPES.register("local_moisture", () -> AttachmentType.builder(
+					() -> new MoisturePayload(net.minecraft.world.level.Level.OVERWORLD, java.util.List.of())).build());
+
 	// Entity
 
 	public static final Supplier<AttachmentType<CompoundTag>> INTERPLAY_SEEN =

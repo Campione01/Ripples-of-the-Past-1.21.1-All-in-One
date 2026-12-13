@@ -80,6 +80,7 @@ public class JojoMod {
 		// a possession is a live link to its target: a rewind neither puts it back nor takes it from the player
 		HistoryPreservation.keepPlayerAttachments(resLoc("possession").toString());
 		modContainer.registerConfig(ModConfig.Type.COMMON, JojoModConfig.COMMON_SPEC);
+		modContainer.registerConfig(ModConfig.Type.SERVER, rotp.core.api.interplay.InterplayConfig.SPEC, "jojo-ripples-interplay.toml");
 		modContainer.registerConfig(ModConfig.Type.COMMON, LifeformBudgetConfig.SPEC, LifeformBudgetConfig.FILE_NAME);
 		modContainer.registerConfig(ModConfig.Type.COMMON, HistorySettings.SPEC, HistorySettings.FILE_NAME);
 		modEventBus.addListener(JojoModConfig::onConfigReloading);

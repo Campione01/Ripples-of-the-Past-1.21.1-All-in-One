@@ -21,6 +21,11 @@ import rotp.core.JojoModLivingVariables;
 import rotp.core.JojoModConfig;
 import rotp.core.api.creature.MobStandAI;
 import rotp.core.api.damage.DefencePiercing;
+import rotp.core.api.interplay.Element;
+import rotp.core.api.interplay.Interplay;
+import rotp.core.api.interplay.InterplayConfig;
+import rotp.core.api.interplay.InterplayCue;
+import rotp.core.api.interplay.InterplayRules;
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.stand.StandDefaultRotationRules;
 import rotp.core.api.stand.StandSlots;
@@ -122,6 +127,7 @@ import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.stats.Stats;
 import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
@@ -203,6 +209,12 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	private static final AttributeModifier SC_NO_RAPIER_ENTITY_RANGE_DECREASE = new AttributeModifier(
 			JojoMod.resLoc("silver_chariot_no_rapier_entity_range"), -SILVER_CHARIOT_RAPIER_RANGE, AttributeModifier.Operation.ADD_VALUE);
 	private static final int SILVER_CHARIOT_RAPIER_FIRE_TICKS = 300;
+	private static final ResourceLocation RAPIER_DEFLECT = JojoMod.resLoc("rapier_deflect");
+	private static final ResourceLocation RAPIER_HIT = JojoMod.resLoc("rapier_hit");
+	private static final ResourceLocation RAPIER_PROJECTILE = JojoMod.resLoc("rapier_projectile");
+	private static final ResourceLocation RAPIER_BLOCK = JojoMod.resLoc("rapier_block");
+	private static final ResourceLocation FLAME_RAPIER = JojoMod.resLoc("flame_rapier");
+	private static final ResourceLocation RAPIER_EXTINGUISH = JojoMod.resLoc("rapier_extinguish");
 	private static final AttributeModifier ATTACK_DAMAGE_ARMS_ONLY = new AttributeModifier(
 			JojoMod.resLoc("stand_arms_only_attack_damage"), -0.25, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
 	private static final AttributeModifier DURABILITY_ARMS_ONLY = new AttributeModifier(
@@ -2360,8 +2372,14 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 					clearSilverChariotRapierFire();
 					recoverSilverChariotRapier();
 				}
-				else if (silverChariotRapierFireTicks > 0 && --silverChariotRapierFireTicks == 0) {
-					setSilverChariotRapierOnFire(false);
+				else if (silverChariotRapierFireTicks > 0) {
+					if (silverChariotRapierWet()) {
+						clearSilverChariotRapierFire();
+						InterplayCue.send(RAPIER_EXTINGUISH, this, user);
+					}
+					else if (--silverChariotRapierFireTicks == 0) {
+						setSilverChariotRapierOnFire(false);
+					}
 				}
 			}
 		}
@@ -2572,8 +2590,64 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		clearSilverChariotRapierFire();
 	}
 
+	private boolean silverChariotRapierWet() {
+		return isInWaterOrRain() || level().getFluidState(blockPosition()).is(FluidTags.WATER)
+				|| Interplay.fieldAt(level(), blockPosition(), Element.WATER);
+	}
+
+	public boolean canCatchSilverChariotFire() {
+		return !level().isClientSide() && usesSilverChariotRapierHand() && !isSilverChariotRapierOnFire()
+				&& (userPower != null ? userPower.getResolveLevel() : 0) >= InterplayConfig.rapierResolve();
+	}
+
+	/** A projectile can touch the blade without being deflected, including a teammate's flame. */
+	public boolean catchSilverChariotProjectileFire(Projectile projectile) {
+		if (!canCatchSilverChariotFire() || !projectile.isAlive() || projectile.getOwner() == this
+				|| projectile.getOwner() != null && projectile.getOwner() == getUser()
+				|| !Interplay.elementsOf(projectile).contains(Element.FIRE)) {
+			return false;
+		}
+		return igniteSilverChariotRapier(RAPIER_PROJECTILE, projectile, projectile.blockPosition());
+	}
+
+	/** Called for an exposed fire source inside the sweep's arc. */
+	public boolean catchSilverChariotBlockFire(BlockPos pos) {
+		return canCatchSilverChariotFire() && igniteSilverChariotRapier(RAPIER_BLOCK, null, pos.immutable());
+	}
+
+	private void catchSilverChariotTargetFire(Entity target) {
+		if (canCatchSilverChariotFire() && (target.isOnFire()
+				|| target instanceof StandEntity red && red.isMagiciansRedStand())) {
+			igniteSilverChariotRapier(RAPIER_HIT, target, target.blockPosition());
+		}
+	}
+
+	private boolean igniteSilverChariotRapier(ResourceLocation rule, @Nullable Entity source, BlockPos pos) {
+		if (level().isClientSide() || silverChariotRapierWet()) {
+			return false;
+		}
+		return InterplayRules.trigger(rule, Element.FIRE, this, source, pos, () -> {
+			// A second fiery deflection still refreshes the donor's timer, without a second ignition cue.
+			silverChariotRapierFireTicks = SILVER_CHARIOT_RAPIER_FIRE_TICKS;
+			if (!isSilverChariotRapierOnFire()) {
+				setSilverChariotRapierOnFire(true);
+				Entity participant = source instanceof Projectile shot ? shot.getOwner() : source;
+				LivingEntity user = getUser();
+				if (participant != null && user != null) {
+					InterplayCue.send(FLAME_RAPIER, this, user, participant);
+				}
+				else if (user != null) {
+					InterplayCue.send(FLAME_RAPIER, this, user);
+				}
+				else {
+					InterplayCue.send(FLAME_RAPIER, this);
+				}
+			}
+		});
+	}
+
 	public boolean deflectSilverChariotTargetProjectile(@Nullable Entity target) {
-		if (!canDeflectSilverChariotProjectiles() || !(target instanceof Projectile projectile)) {
+		if (!usesSilverChariotRapierHand() || !(target instanceof Projectile projectile)) {
 			return false;
 		}
 		LivingEntity user = getUser();
@@ -2581,7 +2655,11 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		if (owner != null && user != null && owner.is(user)) {
 			return false;
 		}
-		return deflectSilverChariotProjectile(projectile);
+		if (canDeflectSilverChariotProjectiles() && deflectSilverChariotProjectile(projectile)) {
+			return true;
+		}
+		catchSilverChariotProjectileFire(projectile);
+		return false;
 	}
 
 	public void deflectSilverChariotNearbyProjectiles() {
@@ -2620,9 +2698,8 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		if (projectile instanceof ModdedProjectileEntity moddedProjectile) {
 			moddedProjectile.setIsDeflected(projectile.getDeltaMovement(), deflectedPos);
 		}
-		if (projectile instanceof DamagingEntity damagingProjectile && damagingProjectile.isFiery()) {
-			setSilverChariotRapierOnFire(true);
-			silverChariotRapierFireTicks = SILVER_CHARIOT_RAPIER_FIRE_TICKS;
+		if (!level().isClientSide() && Interplay.elementsOf(projectile).contains(Element.FIRE)) {
+			igniteSilverChariotRapier(RAPIER_DEFLECT, projectile, BlockPos.containing(deflectedPos));
 		}
 		return true;
 	}
@@ -2658,6 +2735,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 			}
 			if (hurt) {
 				setStandInvulAfterHit(targetLiving, dmgSource, finalDamage);
+				catchSilverChariotTargetFire(targetLiving);
 			}
 			return hurt;
 		}
@@ -2668,7 +2746,11 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		if (isSilverChariotStand() && isSilverChariotRapierVisible() && isSilverChariotRapierOnFire()) {
 			return DamageUtil.dealDamageAndSetOnFire(target, entity -> DamageUtil.hurtThroughInvulTicks(entity, dmgSource, actualDamage), 80, true);
 		}
-		return DamageUtil.hurtThroughInvulTicks(target, dmgSource, actualDamage);
+		boolean hurt = DamageUtil.hurtThroughInvulTicks(target, dmgSource, actualDamage);
+		if (hurt && !(target instanceof Projectile)) {
+			catchSilverChariotTargetFire(target);
+		}
+		return hurt;
 	}
 
 	public float getBlockHardnessForStandBreak(BlockState blockState, Level level, BlockPos blockPos) {
