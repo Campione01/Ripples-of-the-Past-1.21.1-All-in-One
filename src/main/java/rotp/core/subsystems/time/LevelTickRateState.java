@@ -138,6 +138,7 @@ public final class LevelTickRateState {
 	}
 
 	private static float entityTickRate(Entity entity, Entity subject, float personal) {
+		if (TimeFlowFields.isStill(entity)) return 0.0F;
 		return entityTickRate(entity, subject, personal, Float.NaN, Float.NaN);
 	}
 
@@ -235,6 +236,7 @@ public final class LevelTickRateState {
 
 	/** Uses the chunk's field rate and budgets only the extra work it adds to existing providers. */
 	public static int randomTickSpeed(ServerLevel level, LevelChunk chunk, int randomTickSpeed) {
+		if (TimeFlowFields.isStill(level, chunk.getPos())) return 0;
 		int baseline = randomTickSpeed(level, randomTickSpeed);
 		if (randomTickSpeed <= 0) return baseline;
 		LevelTickRateState state = of(level);
@@ -303,6 +305,7 @@ public final class LevelTickRateState {
 	}
 
 	public static int personalPassengerSteps(ServerLevel level, Entity rider) {
+		if (TimeFlowFields.isStill(rider)) return 0;
 		return EntityTimeRates.personalRate(rider) == 1.0F ? 1
 				: stepsAt(level.getGameTime(), scheduledRate(rider), 1);
 	}

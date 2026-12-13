@@ -11,6 +11,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
@@ -37,6 +38,8 @@ import rotp.core.core.JojoMod;
 import rotp.core.gametest.TimeFlowVehicleSyncGameTests.Driver;
 import rotp.core.gametest.TimeFlowVehicleSyncGameTests.Scene;
 import rotp.core.network.s2c.TrTimeFieldsPacket;
+import rotp.core.network.s2c.TrTimeFlowEntityPacket;
+import rotp.core.subsystems.time.TimeFlowEntitySync;
 import rotp.core.network.s2c.TrTimePhasesPacket;
 import rotp.core.subsystems.time.TimeFieldMirror;
 import rotp.core.subsystems.time.TimeFieldSync;
@@ -192,6 +195,57 @@ public final class TimeFieldQueryGameTests {
 				TimeFieldSync.left(new PlayerEvent.PlayerLoggedOutEvent(viewer.player));
 				TimeFlowFields.remove(level.getServer(), custom);
 				TimeFlowFields.remove(level.getServer(), region);
+			}
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = "time_field_still_sync")
+	public static void stillFieldSynchronizesPlayerAndGeometrySeparately(GameTestHelper helper) {
+		ServerLevel level = helper.getLevel();
+		BlockPos pos = helper.absolutePos(new BlockPos(1, 3, 1));
+		Scope area = Scope.area(level.dimension(), new ChunkPos(pos), 0);
+		try {
+			new Field(SOURCE, area, TimeFlowFields.MIN_RATE / 2, e -> true);
+			helper.fail("A sub-minimum moving rate was accepted as still");
+		}
+		catch (IllegalArgumentException expected) {
+			// Only exact zero is added to the moving range.
+		}
+		try (Driver viewer = new Driver(level)) {
+			var player = viewer.player;
+			Vec3 start = Vec3.atCenterOf(pos);
+			player.moveTo(start.x, start.y, start.z, 0, 0);
+			UUID id = TimeFlowFields.add(level.getServer(), new Field(SOURCE, area, 0F, e -> e == player));
+			try {
+				TimeFieldSync.join(new PlayerEvent.PlayerLoggedInEvent(player));
+				TimeFieldMirror mirror = new TimeFieldMirror();
+				readSnapshot(level, viewer, mirror);
+				var visual = mirror.fields().stream().filter(v -> id.equals(v.fieldId())).findFirst().orElseThrow();
+				var sample = TimeFields.sample(level, pos, player, EntityTimeRates.Channel.MOTION);
+				var local = TimeFields.sample(level, pos, LevelTimeRates.Channel.BLOCK_ENTITIES);
+				helper.assertTrue(visual.still() && !visual.stop() && visual.rate() == 0 && id.equals(sample.fieldId())
+						&& sample.segmentId() == 0 && sample.effectiveRate() == 0 && sample.aware() && !sample.canMove()
+						&& sample.stop() == StopDisposition.HELD && id.equals(local.fieldId()) && local.effectiveRate() == 0
+						&& TimeFields.sample(level, pos.east(16), player, EntityTimeRates.Channel.MOTION).effectiveRate() == 1
+						&& TimeFields.sample(level, pos, LevelTimeRates.Channel.TIME).effectiveRate() == 1,
+						"Zero did not retain field identity, scope or local movement rights");
+				int age = player.tickCount;
+				level.tickNonPassenger(player);
+				player.doTick();
+				player.connection.handleMovePlayer(new ServerboundMovePlayerPacket.PosRot(start.x + 1, start.y,
+						start.z, 51, 12, false));
+				helper.assertTrue(player.position().equals(start) && player.tickCount == age && player.getYRot() == 0
+						&& last(viewer, TrTimeFlowEntityPacket.class).rate() == 0 && EntityTimeRates.personalRate(player) == 1,
+						"A player moved or aged, or the zero clock replaced the personal multiplier");
+				TimeFlowFields.remove(level.getServer(), id);
+				TimeFlowEntitySync.beforeTick(player);
+				helper.assertTrue(!last(viewer, TrTimeFlowEntityPacket.class).isPaced() && !EntityTimeRates.isPersonallyFrozen(player),
+						"The player did not receive the release");
+			}
+			finally {
+				TimeFlowFields.remove(level.getServer(), id);
+				TimeFieldSync.left(new PlayerEvent.PlayerLoggedOutEvent(player));
 			}
 		}
 		helper.succeed();

@@ -26,6 +26,7 @@ import org.jetbrains.annotations.ApiStatus;
 
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import rotp.core.JojoModConfig;
+import rotp.core.api.time.TimeFlowFields;
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.temporal.TemporalSuspension;
 import rotp.core.api.temporal.TemporalSuspension.Action;
@@ -2476,11 +2477,12 @@ public class TimeStopState {
             return false;
         }
         var attachmentType = ModDataAttachmentTypes.TIME_STOP.get();
-        if (!serverLevel.hasData(attachmentType)) {
-            return false;
-        }
+        if (!serverLevel.hasData(attachmentType) && !TimeFlowFields.hasFields(serverLevel.getServer())) return false;
+        ChunkPos chunk = new ChunkPos(pos);
+        boolean still = TimeFlowFields.isStill(serverLevel, chunk);
+        if (!still && !serverLevel.hasData(attachmentType)) return false;
         TimeStopState state = serverLevel.getData(attachmentType);
-        return !state.instances.isEmpty() && state.isTimeStopped(new ChunkPos(pos))
+        return (still || !state.instances.isEmpty() && state.isTimeStopped(chunk))
                 && state.redstoneHold.hold(receiver, pos, source, sourcePos, movedByPiston);
     }
 

@@ -248,6 +248,15 @@ public final class TimeFlowBudgetGameTests {
 		helper.assertTrue(LevelTickRateState.randomTickSpeed(level, chunk, 0) == 0
 				&& LevelTickRateState.randomPhase(level, pos.x, pos.z).owed() == 4, "Zero speed erased a pending pass");
 		helper.runAfterDelay(1, () -> {
+			UUID still = addField(level, pos, 0, List.of());
+			try {
+				helper.assertTrue(LevelTickRateState.randomTickSpeed(level, chunk, 3) == 0
+						&& LevelTickRateState.randomPhase(level, pos.x, pos.z).owed() == 4,
+						"Still time consumed a random pass");
+			}
+			finally {
+				TimeFlowFields.remove(level.getServer(), still);
+			}
 			var next = LevelTickRateState.randomPhase(level, pos.x, pos.z);
 			int applied = LevelTickRateState.randomTickSpeed(level, chunk, 3);
 			var phase = LevelTickRateState.randomPhase(level, pos.x, pos.z);

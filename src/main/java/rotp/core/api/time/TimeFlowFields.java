@@ -40,7 +40,9 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 /** Runtime time-flow fields, installed and updated by add-ons on the logical server thread. */
 @EventBusSubscriber(modid = JojoMod.MOD_ID)
 public final class TimeFlowFields {
-	/** Lowest supported active rate. Stopped time uses its own API. */
+	/** A stopped local clock, distinct from a combat time-stop segment. */
+	public static final float STILL_RATE = 0.0F;
+	/** Lowest supported moving rate. */
 	public static final float MIN_RATE = 1.0F / 40.0F;
 	public static final float MAX_RATE = EntityTimeRates.MAX_RATE;
 	public static final ResourceLocation OWNER = JojoMod.resLoc("time_flow_fields");
@@ -93,7 +95,7 @@ public final class TimeFlowFields {
 		}
 	}
 
-	/** The entity predicate selects affected entities inside the scope. False is a field-local exemption. */
+	/** Zero holds world work throughout the scope. The entity predicate applies only to subjects, including at zero. */
 	public record Field(ResourceLocation source, Scope scope, float rate, Predicate<Entity> affectsEntity,
 			@Nullable Thought thought) {
 		public Field(ResourceLocation source, Scope scope, float rate, Predicate<Entity> affectsEntity) {
@@ -104,10 +106,14 @@ public final class TimeFlowFields {
 			Objects.requireNonNull(source, "source");
 			Objects.requireNonNull(scope, "scope");
 			Objects.requireNonNull(affectsEntity, "affectsEntity");
-			if (!Float.isFinite(rate) || rate < MIN_RATE || rate > MAX_RATE) {
+			if (!validFieldRate(rate)) {
 				throw new IllegalArgumentException("Unsupported time-flow rate: " + rate);
 			}
 		}
+	}
+
+	static boolean validFieldRate(float rate) {
+		return rate == STILL_RATE || rate >= MIN_RATE && rate <= MAX_RATE;
 	}
 
 	public record ThoughtStage(float progress, float rate) {
@@ -156,7 +162,7 @@ public final class TimeFlowFields {
 		ServerFields state = SERVERS.computeIfAbsent(server, key -> new ServerFields());
 		state.fields.put(id, field);
 		state.starts.put(id, server.overworld().getGameTime());
-		TimeStopScheduledTickHold.ratesChanged(server);
+		state.changed(server);
 		return id;
 	}
 
@@ -165,7 +171,7 @@ public final class TimeFlowFields {
 		Objects.requireNonNull(field, "field");
 		ServerFields state = SERVERS.get(server);
 		if (state == null || state.fields.replace(id, field) == null) return false;
-		TimeStopScheduledTickHold.ratesChanged(server);
+		state.changed(server);
 		return true;
 	}
 
@@ -179,7 +185,7 @@ public final class TimeFlowFields {
 		if (state.fields.isEmpty()) {
 			SERVERS.remove(server);
 		}
-		TimeStopScheduledTickHold.ratesChanged(server);
+		state.changed(server);
 		return true;
 	}
 
@@ -207,6 +213,29 @@ public final class TimeFlowFields {
 	public static UUID activeThoughtTrigger(MinecraftServer server) {
 		ServerFields state = SERVERS.get(server);
 		return state == null ? null : state.activeTrigger;
+	}
+
+	/** Whether any still field holds this chunk's world work. No chunk is loaded. */
+	public static boolean isStill(ServerLevel level, ChunkPos chunk) {
+		if (SERVERS.isEmpty()) return false;
+		ServerFields state = SERVERS.get(level.getServer());
+		return state != null && state.stillAt(level, chunk, null, null);
+	}
+
+	/** Server-side still-field membership after subject selection and field-local exemptions. */
+	public static boolean isStill(Entity entity) {
+		if (SERVERS.isEmpty() || !(entity.level() instanceof ServerLevel level)) return false;
+		ServerFields state = SERVERS.get(level.getServer());
+		if (state == null || !state.hasStill) return false;
+		Entity subject = EntityTimeRates.timeSubject(entity);
+		return subject.level() instanceof ServerLevel world && state.stillAt(world, subject.chunkPosition(), subject, null);
+	}
+
+	static boolean sampleStill(Entity entity, Entity subject, TimeFields.Selection selected) {
+		ServerFields state = SERVERS.get(selected.level.getServer());
+		if (state == null || !state.hasStill) return false;
+		return subject == entity ? state.stillAt(selected.level, selected.chunk, subject, selected)
+				: subject.level() instanceof ServerLevel level && state.stillAt(level, subject.chunkPosition(), subject, selected);
 	}
 
 	/** Effective answer from fields alone, or NO_RATE when none affects this entity. */
@@ -247,6 +276,7 @@ public final class TimeFlowFields {
 	}
 
 	private static float rateFor(ServerFields state, Field field, Entity entity) {
+		if (field.rate == STILL_RATE) return field.affectsEntity.test(entity) ? STILL_RATE : EntityTimeRates.NO_RATE;
 		Thought thought = field.thought;
 		Trigger trigger = thought != null && thought.trigger.equals(state.activeTrigger)
 				? state.triggers.get(thought.trigger) : null;
@@ -323,12 +353,34 @@ public final class TimeFlowFields {
 		private final Map<UUID, Long> starts = new LinkedHashMap<>();
 		private final Map<UUID, Trigger> triggers = new LinkedHashMap<>();
 		@Nullable private UUID activeTrigger;
+		private boolean hasStill;
+
+		private void changed(MinecraftServer server) {
+			hasStill = fields.values().stream().anyMatch(field -> field.rate == STILL_RATE);
+			TimeStopScheduledTickHold.ratesChanged(server);
+		}
+
+		private boolean stillAt(ServerLevel level, ChunkPos chunk, @Nullable Entity subject,
+				@Nullable TimeFields.Selection selected) {
+			if (!hasStill) return false;
+			for (var entry : fields.entrySet()) {
+				Field field = entry.getValue();
+				if (field.rate != STILL_RATE || !field.scope.covers(level, chunk.x, chunk.z)
+						|| subject != null && !field.affectsEntity.test(subject)) continue;
+				if (selected != null) {
+					selected.source = field.source;
+					selected.fieldId = entry.getKey();
+				}
+				return true;
+			}
+			return false;
+		}
 
 		private void sample(MinecraftServer server) {
 			int tick = server.getTickCount();
 			for (Field field : fields.values()) {
 				Thought thought = field.thought;
-				if (thought == null) {
+				if (field.rate == STILL_RATE || thought == null) {
 					continue;
 				}
 				ServerPlayer player = server.getPlayerList().getPlayer(thought.trigger);
@@ -351,7 +403,7 @@ public final class TimeFlowFields {
 			UUID next = null;
 			for (Field field : fields.values()) {
 				Thought thought = field.thought;
-				if (thought == null || Float.isNaN(thought.rate())) {
+				if (field.rate == STILL_RATE || thought == null || Float.isNaN(thought.rate())) {
 					continue;
 				}
 				Trigger trigger = triggers.get(thought.trigger);

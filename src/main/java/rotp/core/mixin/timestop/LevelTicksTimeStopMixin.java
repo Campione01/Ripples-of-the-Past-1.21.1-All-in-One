@@ -9,6 +9,7 @@ import com.llamalad7.mixinextras.sugar.Local;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
+import rotp.core.api.time.TimeFlowFields;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.subsystems.time.LevelTickRateState;
 
@@ -28,8 +29,14 @@ public abstract class LevelTicksTimeStopMixin<T> {
 	private void jojo_ripples$beforeRun(BiConsumer<BlockPos, T> ticker, Object pos, Object type, Operation<Void> original,
 			@Local ScheduledTick<T> tick) {
 		ServerLevel level = ((LevelTickRateState.ScheduledTicks) this).jojo_ripples$tickLevel();
-		if (level != null && !(type instanceof CommandBlock) && level.hasData(ModDataAttachmentTypes.TIME_STOP.get())
-				&& level.getData(ModDataAttachmentTypes.TIME_STOP.get()).isTimeStopped(new ChunkPos(tick.pos()))) {
+		if (level == null) {
+			original.call(ticker, pos, type);
+			return;
+		}
+		ChunkPos chunk = new ChunkPos(tick.pos());
+		if (TimeFlowFields.isStill(level, chunk)
+				|| !(type instanceof CommandBlock) && level.hasData(ModDataAttachmentTypes.TIME_STOP.get())
+				&& level.getData(ModDataAttachmentTypes.TIME_STOP.get()).isTimeStopped(chunk)) {
 			((LevelTicks<T>) (Object) this).schedule(tick);
 			return;
 		}

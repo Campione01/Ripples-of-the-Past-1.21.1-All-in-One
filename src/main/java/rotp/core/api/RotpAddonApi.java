@@ -458,6 +458,7 @@ public final class RotpAddonApi {
 
 	/** Read-only time field queries, active boundaries and executed step counts in rotp.core.api.time.TimeFields. */
 	public static final String FEATURE_TIME_FIELDS_V1 = "time_fields_v1";
+	public static final String FEATURE_STILL_TIME_FLOW_V1 = "still_time_flow_v1";
 
 	/**
 	 * rotp.core.api.phantom: a recorded moment (PhantomMoment, its ticks written by PacketBytes) shown to one player as a
@@ -733,6 +734,7 @@ public final class RotpAddonApi {
 			FEATURE_STAND_NULLIFICATION_V1,
 			FEATURE_WORLD_HISTORY_V1,
 			FEATURE_TIME_FIELDS_V1,
+			FEATURE_STILL_TIME_FLOW_V1,
 			FEATURE_PHANTOM_MOMENTS_V1,
 			FEATURE_HISTORY_CHAIN_V1,
 			FEATURE_FATE_LEDGER_V1,

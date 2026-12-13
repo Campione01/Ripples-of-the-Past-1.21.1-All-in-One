@@ -152,9 +152,10 @@ public final class EntityTimeRates {
 		return orNormal(slowest);
 	}
 
-	/** Whether the entity's own clock currently stops its gameplay, independently of stopped time. */
+	/** A zero personal multiplier or selected still field holds the body, independently of combat stops.
+	 * The nominal personal multiplier remains available separately via personalRate. */
 	public static boolean isPersonallyFrozen(Entity entity) {
-		return entity != null && !entity.isRemoved() && personalRate(entity) == 0.0F;
+		return entity != null && !entity.isRemoved() && (personalRate(entity) == 0.0F || TimeFlowFields.isStill(entity));
 	}
 
 	/** Whether any provider is registered; every rate is 1 while none is. */
@@ -183,6 +184,8 @@ public final class EntityTimeRates {
 			return step;
 		}
 		float base = baseRateExcluding(Channel.MOTION, entity, null);
+		// Frozen bodies take no travel step. Motion conversion uses a positive divisor even at rest.
+		if (base == 0) return 1.0F;
 		float personal = personalRate(entity);
 		return entity instanceof Player && personal != 0.0F ? PersonalTime.combine(base, personal) : base;
 	}
@@ -199,6 +202,7 @@ public final class EntityTimeRates {
 		if (!hasProviders()) {
 			return 1.0F;
 		}
+		if (!TimeFlowFields.OWNER.equals(owner) && TimeFlowFields.isStill(entity)) return TimeFlowFields.STILL_RATE;
 		Entity subject = timeSubject(entity);
 		if (inheritsProjectileTicks(channel, entity, subject)) {
 			if (entity instanceof OwnerBoundProjectileEntity part && part.usesOwnerTimeSteps()) {
@@ -296,6 +300,7 @@ public final class EntityTimeRates {
 		if (!TimeFlowFields.hasAnyFields()) {
 			return NO_RATE;
 		}
+		if (TimeFlowFields.isStill(entity)) return TimeFlowFields.STILL_RATE;
 		Entity subject = timeSubject(entity);
 		if (inheritsProjectileTicks(channel, entity, subject)) {
 			if (entity instanceof OwnerBoundProjectileEntity part && part.usesOwnerTimeSteps()) {
@@ -314,6 +319,7 @@ public final class EntityTimeRates {
 		if (!hasProviders()) {
 			return null;
 		}
+		if (TimeFlowFields.isStill(entity)) return TimeFlowFields.OWNER;
 		Entity subject = timeSubject(entity);
 		boolean directPartTicks = false;
 		if (inheritsProjectileTicks(channel, entity, subject)) {
@@ -348,6 +354,7 @@ public final class EntityTimeRates {
 	static float sample(Channel channel, Entity entity, TimeFields.Selection selected) {
 		Entity subject = timeSubject(entity);
 		float personal = personalRate(entity, selected);
+		if (TimeFlowFields.sampleStill(entity, subject, selected)) return TimeFlowFields.STILL_RATE;
 		if (personal == 0) {
 			selected.source = selected.personalSource;
 			return 0;

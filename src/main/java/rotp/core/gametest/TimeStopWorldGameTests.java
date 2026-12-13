@@ -60,6 +60,9 @@ import net.minecraft.world.level.block.LeverBlock;
 import net.minecraft.world.level.block.RedStoneWireBlock;
 import net.minecraft.world.level.block.RedstoneLampBlock;
 import net.minecraft.world.level.block.entity.CommandBlockEntity;
+import net.minecraft.world.level.block.entity.FurnaceBlockEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.level.block.piston.PistonMovingBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -740,6 +743,60 @@ public final class TimeStopWorldGameTests {
 		}));
 		helper.runAfterDelay(11, () -> s.guarded(() -> {
 			helper.assertTrue(!s.pressed(button), "The scheduled release did not run");
+			helper.succeed();
+		}));
+	}
+
+	@GameTest(template = "empty", batch = GameTestBatches.WORLD_QUEUE + "_still")
+	public static void stillFieldAndCombatStopShareOneLocalDeadline(GameTestHelper helper) {
+		Scene s = start(helper);
+		s.floor();
+		BlockPos button = s.abs(2, 2, 2), lamp = s.abs(5, 2, 2), lever = s.abs(4, 2, 2);
+		BlockPos furnace = s.abs(4, 2, 4), fluid = s.abs(3, 4, 3);
+		s.button(button);
+		s.lever(lever);
+		s.level.setBlockAndUpdate(lamp, Blocks.REDSTONE_LAMP.defaultBlockState());
+		s.level.setBlockAndUpdate(furnace, Blocks.FURNACE.defaultBlockState());
+		var oven = (FurnaceBlockEntity) s.level.getBlockEntity(furnace);
+		oven.setItem(0, new ItemStack(Items.BEEF));
+		oven.setItem(1, new ItemStack(Items.COAL));
+		s.press(button);
+		var scope = TimeFlowFields.Scope.area(s.level.dimension(), new ChunkPos(button), 1);
+		var source = JojoMod.resLoc("test_still_work");
+		s.field = TimeFlowFields.add(s.level.getServer(), new TimeFlowFields.Field(source, scope, 0F, e -> false));
+		s.pull(lever);
+		s.level.scheduleTick(fluid, Fluids.WATER, 10);
+		BlockState leaves = Blocks.OAK_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, false)
+				.setValue(LeavesBlock.DISTANCE, 7);
+		for (int y = 1; y <= 16; y++) s.level.setBlock(button.above(y), leaves,
+				Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+		s.level.tickChunk(s.level.getChunkAt(button), 4096);
+		for (int y = 1; y <= 16; y++) helper.assertTrue(s.level.getBlockState(button.above(y)).is(Blocks.OAK_LEAVES),
+				"A random tick escaped the still field");
+		helper.runAfterDelay(6, () -> s.guarded(() -> {
+			helper.assertTrue(!s.level.getBlockState(lamp).getValue(RedstoneLampBlock.LIT)
+					&& !oven.isRemoved() && oven.saveWithoutMetadata(s.level.registryAccess()).getInt("CookTime") == 0,
+					"Redstone or a machine advanced at zero");
+			int stop = s.stop(200);
+			TimeFlowFields.update(s.level.getServer(), s.field, new TimeFlowFields.Field(source, scope, 2, e -> false));
+			helper.runAfterDelay(2, () -> s.guarded(() -> {
+				helper.assertTrue(!s.level.getBlockState(lamp).getValue(RedstoneLampBlock.LIT), "Released into another stop");
+				s.state.removeInstance(stop);
+				s.state.tickOnLevelTick();
+				long now = s.level.getGameTime();
+				var blocks = (LevelChunkTicks<Block>) s.level.getChunkAt(button).getBlockTicks();
+				var fluids = (LevelChunkTicks<net.minecraft.world.level.material.Fluid>) s.level.getChunkAt(fluid).getFluidTicks();
+				helper.assertTrue(blocks.getAll().anyMatch(t -> t.pos().equals(button) && t.type() == Blocks.STONE_BUTTON
+						&& t.triggerTick() == now + 10) && fluids.getAll().anyMatch(t -> t.pos().equals(fluid)
+						&& t.type() == Fluids.WATER && t.triggerTick() == now + 5),
+						"The remaining block or fluid delay was charged twice");
+				helper.assertTrue(s.level.getBlockState(lamp).getValue(RedstoneLampBlock.LIT), "Redstone did not resume");
+			}));
+		}));
+		helper.runAfterDelay(20, () -> s.guarded(() -> {
+			helper.assertTrue(!s.pressed(button) && oven.saveWithoutMetadata(s.level.registryAccess()).getInt("CookTime") > 0,
+					"Button or furnace did not resume");
+			oven.clearContent();
 			helper.succeed();
 		}));
 	}

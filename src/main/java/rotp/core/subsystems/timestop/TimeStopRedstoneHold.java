@@ -9,6 +9,7 @@ import java.util.List;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import rotp.core.api.time.TimeFlowFields;
 import rotp.core.api.time.LevelTimeRates;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModDataAttachmentTypes;
@@ -102,7 +103,8 @@ public final class TimeStopRedstoneHold {
 	private List<Map.Entry<HeldUpdate, Long>> ordered(boolean readyOnly) {
 		List<Map.Entry<HeldUpdate, Long>> result = new ArrayList<>();
 		loaded.forEach((key, pending) -> {
-			if (!readyOnly || !level.getData(ModDataAttachmentTypes.TIME_STOP.get()).isTimeStopped(new ChunkPos(key))) {
+			if (!readyOnly || !TimeFlowFields.isStill(level, new ChunkPos(key))
+					&& !level.getData(ModDataAttachmentTypes.TIME_STOP.get()).isTimeStopped(new ChunkPos(key))) {
 				result.addAll(pending.updates.entrySet());
 			}
 		});
@@ -118,7 +120,7 @@ public final class TimeStopRedstoneHold {
 			ChunkPos pos = new ChunkPos(update.pos());
 			Pending pending = loaded.get(pos.toLong());
 			// A previous receiver can start a new stop or unload another receiver.
-			if (pending == null || state.isTimeStopped(pos) || !pending.updates.remove(update, entry.getValue())) continue;
+			if (pending == null || state.isTimeStopped(pos) || TimeFlowFields.isStill(level, pos) || !pending.updates.remove(update, entry.getValue())) continue;
 			if (pending.updates.isEmpty()) loaded.remove(pos.toLong());
 			level.getChunkAt(update.pos()).setUnsaved(true);
 			level.neighborChanged(level.getBlockState(update.pos()), update.pos(), update.source(), update.sourcePos(),
@@ -161,11 +163,10 @@ public final class TimeStopRedstoneHold {
 
 	@SubscribeEvent
 	public static void unloaded(ChunkEvent.Unload event) {
-		if (!(event.getLevel() instanceof ServerLevel level) || !(event.getChunk() instanceof LevelChunk chunk)
-				|| !level.hasData(ModDataAttachmentTypes.TIME_STOP.get())) return;
-		TimeStopState state = level.getData(ModDataAttachmentTypes.TIME_STOP.get());
-		state.redstoneHold.loaded.remove(chunk.getPos().toLong());
-		if (state.isTimeStopped(chunk.getPos())) {
+		if (!(event.getLevel() instanceof ServerLevel level) || !(event.getChunk() instanceof LevelChunk chunk)) return;
+		TimeStopState state = level.getExistingDataOrNull(ModDataAttachmentTypes.TIME_STOP.get());
+		if (state != null) state.redstoneHold.loaded.remove(chunk.getPos().toLong());
+		if (TimeFlowFields.isStill(level, chunk.getPos()) || state != null && state.isTimeStopped(chunk.getPos())) {
 			var events = ((ServerLevelBlockEventsInvoker) level).jojo_ripples$blockEvents();
 			events.removeIf(blockEvent -> {
 				if (ChunkPos.asLong(blockEvent.pos()) != chunk.getPos().toLong()) return false;

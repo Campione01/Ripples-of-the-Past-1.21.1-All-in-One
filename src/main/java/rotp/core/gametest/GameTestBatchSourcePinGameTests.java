@@ -84,6 +84,7 @@ public final class GameTestBatchSourcePinGameTests {
 			Map.entry("TimeStopMovementAuthorityGameTests.returningOwnedGrantReachesEveryTracker", GameTestBatches.WORLD_MOVEMENT_GRANTS),
 			Map.entry("TimeStopWorldGameTests.aDistantStopDoesNotHoldTheReleasedCircuit", GameTestBatches.WORLD_QUEUE + "_disjoint"),
 			Map.entry("TimeStopWorldGameTests.scheduledTicksKeepTheirOrderAcrossAStop", GameTestBatches.WORLD_QUEUE + "_order"),
+			Map.entry("TimeStopWorldGameTests.stillFieldAndCombatStopShareOneLocalDeadline", GameTestBatches.WORLD_QUEUE + "_still"),
 			Map.entry("TimeStopWorldGameTests.aFluidKeepsFractionalTimeThroughOverlappingStops", GameTestBatches.WORLD_QUEUE + "_fraction"),
 			Map.entry("TimeStopWorldGameTests.aStoppedChunkKeepsItsWorkOnReload", GameTestBatches.WORLD_QUEUE + "_reload"),
 			Map.entry("TimeStopWorldGameTests.theHeldQueueKeepsOrderAndStaysStoppedPast4096",

@@ -92,9 +92,14 @@ public final class TimeFields {
 			Objects.requireNonNull(geometry);
 			if (fadeTicks < 0 || !Float.isFinite(rate) || (fieldId == null
 					? segmentId <= 0 || rate != 0
-					: segmentId != 0 || absolute || rate < TimeFlowFields.MIN_RATE || rate > TimeFlowFields.MAX_RATE)) {
+					: segmentId != 0 || absolute || !TimeFlowFields.validFieldRate(rate))) {
 				throw new IllegalArgumentException("Invalid time field visual");
 			}
+		}
+
+		/** A 0x regional field keeps its UUID and does not become a combat stop. */
+		public boolean still() {
+			return fieldId != null && rate == TimeFlowFields.STILL_RATE;
 		}
 
 		public boolean stop() {
@@ -122,7 +127,7 @@ public final class TimeFields {
 
 	/**
 	 * The winning rate source (null for normal time), field identity and covering movement segment (0 if absent).
-	 * The personal clock composes independently. Sight and movement answer only the stop question.
+	 * A still field alone reports HELD with a field ID and segment zero. Sight remains independent of movement.
 	 */
 	public record Sample(@Nullable ResourceLocation source, @Nullable UUID fieldId, long segmentId,
 			@Nullable ResourceLocation personalSource, float effectiveRate, Phase phase,
@@ -195,7 +200,8 @@ public final class TimeFields {
 		}
 		if (covering == null) {
 			return new Sample(selected.source, selected.fieldId, 0, selected.personalSource,
-					rate, phase, StopDisposition.CLEAR, true, true);
+					rate, phase, rate == 0 && selected.fieldId != null ? StopDisposition.HELD : StopDisposition.CLEAR,
+					true, rate != 0);
 		}
 		boolean held = entity == null || state.shouldFreezeAt(entity, selected.chunk);
 		boolean aware = entity instanceof ServerPlayer player ? state.canPlayerSeeAndMoveAt(player, selected.chunk).canSee() : !held;
@@ -204,7 +210,7 @@ public final class TimeFields {
 				: (held ? StopDisposition.HELD : StopDisposition.FREE);
 		return new Sample(held ? covering.standTypeId().orElse(STOP) : selected.source,
 				held ? null : selected.fieldId, state.getMovementSegmentToken(covering), selected.personalSource,
-				held ? 0 : rate, phase, disposition, aware, !held);
+				held ? 0 : rate, phase, disposition, aware, !held && rate != 0);
 	}
 
 	@Nullable
