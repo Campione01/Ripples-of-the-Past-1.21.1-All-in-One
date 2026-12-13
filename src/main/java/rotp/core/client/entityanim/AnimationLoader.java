@@ -198,10 +198,11 @@ public class AnimationLoader extends SimplePreparableReloadListener<Map<Resource
 								animName, resPath, sourcePackId, JojoMod.MOD_ID, e.toString());
 					}
 					else if (sourcePackId != null) {
-						JojoMod.getLogger().error("Failed to load animation {} from {} in pack {}", animName, resPath, sourcePackId, e);
+						JojoMod.getLogger().error("Failed to load animation {} from {} in pack {}: {}", animName, resPath, sourcePackId,
+								e.getMessage(), e);
 					}
 					else {
-						JojoMod.getLogger().error("Failed to load animation {} from {}", animName, resPath, e);
+						JojoMod.getLogger().error("Failed to load animation {} from {}: {}", animName, resPath, e.getMessage(), e);
 					}
 					continue;
 				}

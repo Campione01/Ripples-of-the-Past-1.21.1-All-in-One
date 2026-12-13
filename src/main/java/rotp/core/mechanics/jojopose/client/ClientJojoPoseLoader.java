@@ -61,7 +61,7 @@ public class ClientJojoPoseLoader extends SimplePreparableReloadListener<ClientJ
 				clips.computeIfAbsent(set, __ -> new LinkedHashMap<>()).put(pose, ParseGeckoAnims.parseAnim(clipJson));
 			}
 			catch (Exception e) {
-				JojoMod.getLogger().error("Failed to load the JoJo pose {}#{} from {}", set, pose, pack, e);
+				JojoMod.getLogger().error("Failed to load the JoJo pose {}#{} from {}: {}", set, pose, pack, e.getMessage(), e);
 			}
 		});
 		return new Loaded(sets, clips);
