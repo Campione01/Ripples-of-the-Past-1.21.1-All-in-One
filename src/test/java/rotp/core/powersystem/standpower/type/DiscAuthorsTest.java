@@ -4,7 +4,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -37,16 +36,23 @@ public final class DiscAuthorsTest {
 				readMod(module, line.split("'")[1], authors, properties);
 			}
 		}
-		var seen = new HashSet<String>();
+		var lines = new HashMap<String, Optional<String>>();
 		var rows = Files.readAllLines(Path.of(args[0]));
 		for (String row : rows.subList(1, rows.size())) {
 			String[] fields = row.split("\t", -1);
 			String id = fields[1];
-			if (!seen.add(id)) throw new AssertionError("Duplicate " + id);
-			check(id, fields[3], DiscAuthors.resolve(id, properties.stream(),
-					() -> Optional.ofNullable(authors.get(id.split(":")[0]))));
+			var actual = DiscAuthors.resolve(id, properties.stream(),
+					() -> Optional.ofNullable(authors.get(id.split(":")[0])));
+			if (lines.put(id, actual) != null) throw new AssertionError("Duplicate " + id);
+			check(id, fields[3], actual);
 		}
-		System.out.println("Disc author table passed: " + seen.size() + " Stands");
+		for (String id : List.of("rotp_twoh:the_world_over_heaven", "rotp_sugarmountain:sugar_mountain",
+				"rotp_tubularbells:tubular_bells")) {
+			check(id, "Campione01", lines.get(id));
+		}
+		String unknown = "rotp_lonesomeme:oh_lonesome_me";
+		check(unknown, "", lines.get(unknown));
+		System.out.println("Disc author table passed: " + lines.size() + " Stands");
 	}
 
 	private static void readMod(Path root, String id, Map<String, String> authors,
@@ -60,7 +66,7 @@ public final class DiscAuthorsTest {
 	}
 
 	private static void check(String id, String expected, Optional<String> actual) {
-		if (!actual.equals(Optional.of(expected).filter(s -> !s.isEmpty()))) {
+		if (!Optional.of(expected).filter(s -> !s.isEmpty()).equals(actual)) {
 			throw new AssertionError(id + ": expected [" + expected + "], got " + actual);
 		}
 	}
