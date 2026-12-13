@@ -1,5 +1,7 @@
 package rotp.core.gametest;
 
+import org.joml.Vector3f;
+
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -38,6 +40,27 @@ public final class StandActionVisualTimingGameTests {
 		near(helper, ActionAnimationTiming.fitPhase(ActionPhase.RECOVERY, 0.2333F, 0.85F, recoveryTicks, 1), 0.6833F, "2.25x recovery cap");
 		near(helper, ActionAnimationTiming.recoveryIdleBlend(0.6167F, recoveryTicks, 0.75F), 0, "recovery is still visible before the fade");
 		near(helper, ActionAnimationTiming.recoveryIdleBlend(0.6167F, recoveryTicks, 1), 1, "reach idle at the end of recovery");
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty")
+	public static void cutWindupStartsWhereThePreviousPunchLeftTheBones(GameTestHelper helper) {
+		// Star Platinum's 0.1667 s windups and its punch4's 0.2333 s, at attack speed 20 (1 windup tick) and 16 (2)
+		near(helper, ActionAnimationTiming.cutWindupShare(0.1667F, 1, 0), 1, "a cut windup's first frame carries the whole offset");
+		near(helper, ActionAnimationTiming.cutWindupShare(0.1667F, 1, 0.5F), 0.5F, "half of it halfway through the tick");
+		near(helper, ActionAnimationTiming.cutWindupShare(0.1667F, 1, 1), 0, "the impact is the clip's own");
+		near(helper, ActionAnimationTiming.cutWindupShare(0.1667F, 2, 0), 0, "two ticks show punch1-3's windups whole");
+		near(helper, ActionAnimationTiming.cutWindupShare(0.2333F, 2, 0), 1, "but cut punch4's");
+		near(helper, ActionAnimationTiming.cutWindupShare(0.1667F, 4, 0), 0, "speed 8 shows every windup whole");
+		// the first frame: the tail's first pose plus the previous pose's difference from it is the previous pose
+		Vector3f drawn = new Vector3f(0.2F, 0.5F, -3F);
+		ActionAnimationTiming.addDifference(drawn, new Vector3f(1.6F, 0.5F, 3F), new Vector3f(0.2F, 0.5F, -3F), 1, true);
+		near(helper, drawn.x, 1.6F, "the arm starts where the previous punch left it");
+		near(helper, drawn.y, 0.5F, "an axis both share stays");
+		near(helper, drawn.z, -3F + (6F - 2F * (float) Math.PI), "an angle goes the short way round");
+		Vector3f moved = new Vector3f(1F, 0, 0);
+		ActionAnimationTiming.addDifference(moved, new Vector3f(4F, 0, 0), new Vector3f(2F, 0, 0), 0.25F, false);
+		near(helper, moved.x, 1.5F, "a quarter of a position's difference is left a quarter of the way out");
 		helper.succeed();
 	}
 

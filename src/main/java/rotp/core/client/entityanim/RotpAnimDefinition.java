@@ -224,6 +224,7 @@ public class RotpAnimDefinition {
 	public float getAnimTime(LivingAnimState entityAction) {
 		float animSeconds = 0;
 		entityAction.recoveryIdleBlend = 0;
+		entityAction.cutWindupShare = 0;
 
 		boolean appliedPhaseAnim = false;
 		boolean usePhaseTime = entityAction.actionPhase != null && this.instructionTimelines.phases != null;
@@ -262,6 +263,12 @@ public class RotpAnimDefinition {
 							if (entityAction.actionPhase == ActionPhase.RECOVERY) {
 								entityAction.recoveryIdleBlend = ActionAnimationTiming.recoveryIdleBlend(nextPhaseTime - curPhaseTime,
 										entityAction.phaseLength, entityAction.phaseCompletion);
+							}
+							else if (entityAction.actionPhase == ActionPhase.WINDUP) {
+								entityAction.cutWindupShare = ActionAnimationTiming.cutWindupShare(nextPhaseTime - curPhaseTime,
+										entityAction.phaseLength, entityAction.phaseCompletion);
+								entityAction.cutWindupStart = ActionAnimationTiming.fitPhase(ActionPhase.WINDUP, curPhaseTime, nextPhaseTime,
+										entityAction.phaseLength, 0);
 							}
 							appliedPhaseAnim = true;
 						}
