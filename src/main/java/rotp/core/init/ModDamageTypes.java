@@ -304,7 +304,10 @@ public class ModDamageTypes {
 
 	@SubscribeEvent
 	public static void gatherData(GatherDataEvent event) {
-		event.getGenerator().addProvider(event.includeServer(), DAMAGE_TYPES.makeTagsDatagenProvider(event));
+		// These four tags already have entries in src/main/resources, including donor-specific exceptions.
+		event.getGenerator().addProvider(event.includeServer(), DAMAGE_TYPES.makeTagsDatagenProvider(event, java.util.Set.of(
+				DamageTypeTags.BYPASSES_ARMOR, DamageTypeTags.BYPASSES_WOLF_ARMOR,
+				DamageTypeTags.BYPASSES_COOLDOWN, DamageTypeTags.BYPASSES_INVULNERABILITY)));
 	}
 
 }
