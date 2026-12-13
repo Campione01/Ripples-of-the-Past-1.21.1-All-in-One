@@ -7,6 +7,7 @@ import java.util.function.Function;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.hamon.HamonBlockContactEvent;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.entityanim.PreFrameEntityAnimCalc.LivingAnimState;
 import rotp.core.client.sound.ClientsideSoundsHelper;
@@ -332,7 +333,10 @@ public class HamonSunlightYellowOverdriveAbility extends HamonActionRuntimeAbili
 			}
 			captureActionTargetFromAim(user);
 			ActionTarget target = getActionTargetSnapshot(level());
-			if (target.getType() == TargetType.ENTITY && target.getMainEntity() instanceof LivingEntity livingTarget) {
+			if (target.getType() == TargetType.BLOCK && energySpentRatio > 0.0F && ability.isRequiredHandFree(user)) {
+				HamonBlockContactEvent.post(level(), target.getBlockPos(), user, HamonBlockContactEvent.Kind.PUNCH);
+			}
+			else if (target.getType() == TargetType.ENTITY && target.getMainEntity() instanceof LivingEntity livingTarget) {
 				// 1.16 performPunch: a filled hand loses only the Hamon part of the punch.
 				if (ability.isRequiredHandFree(user)) {
 					doHamonAttack(user, livingTarget, ability);

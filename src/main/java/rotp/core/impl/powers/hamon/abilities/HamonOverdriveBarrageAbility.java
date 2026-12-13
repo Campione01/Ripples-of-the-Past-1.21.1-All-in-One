@@ -1,5 +1,6 @@
 package rotp.core.impl.powers.hamon.abilities;
 
+import rotp.core.api.hamon.HamonBlockContactEvent;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
@@ -82,6 +83,7 @@ public class HamonOverdriveBarrageAbility extends HamonActionRuntimeAbility {
 			return;
 		}
 		BlockState blockState = level.getBlockState(blockPos);
+		HamonBlockContactEvent.post(serverLevel, blockPos, blockState, user, HamonBlockContactEvent.Kind.PUNCH);
 		if (blockState.isAir() || !JojoModUtil.canEntityDestroy(serverLevel, blockPos, blockState, user)) {
 			return;
 		}

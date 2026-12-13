@@ -1,5 +1,6 @@
 package rotp.core.impl.powers.hamon.abilities;
 
+import rotp.core.api.hamon.HamonBlockContactEvent;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.entityanim.PreFrameEntityAnimCalc.LivingAnimState;
 import rotp.core.init.ModParticles;
@@ -250,7 +251,10 @@ public class HamonSunlightYellowOverdriveBarrageAbility extends HamonActionRunti
 
 			Level level = level();
 			ActionTarget target = HamonAbilityHelpers.getAimTarget(user, level);
-			if (target.getType() == TargetType.ENTITY && target.getMainEntity() instanceof LivingEntity livingTarget) {
+			if (target.getType() == TargetType.BLOCK) {
+				HamonBlockContactEvent.post(level, target.getBlockPos(), user, HamonBlockContactEvent.Kind.PUNCH);
+			}
+			else if (target.getType() == TargetType.ENTITY && target.getMainEntity() instanceof LivingEntity livingTarget) {
 				livingTarget.removeEffect(ModStatusEffects.IMMOBILIZE);
 				HamonData hamon = hamonAbility() != null ? hamonAbility().getHamonData(hamonAbility().getUserPower(user)) : null;
 				float efficiency = hamon != null
@@ -316,6 +320,7 @@ public class HamonSunlightYellowOverdriveBarrageAbility extends HamonActionRunti
 				return;
 			}
 			BlockState blockState = level.getBlockState(blockPos);
+			HamonBlockContactEvent.post(serverLevel, blockPos, blockState, user, HamonBlockContactEvent.Kind.PUNCH);
 			if (blockState.isAir() || !JojoModUtil.canEntityDestroy(serverLevel, blockPos, blockState, user)) {
 				return;
 			}

@@ -1,5 +1,6 @@
 package rotp.core.impl.powers.hamon.abilities;
 
+import rotp.core.api.hamon.HamonBlockContactEvent;
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
 import rotp.core.api.stand.StandUserSize;
@@ -319,6 +320,12 @@ public class HamonRebuffOverdriveAbility extends HamonActionRuntimeAbility {
 			else {
 				captureActionTargetFromAim(user);
 				target = getActionTargetSnapshot(level);
+				if (target.getType() == TargetType.BLOCK && hasFreeHands(user)) {
+					HamonData hamon = getHamonData(user);
+					if (hamon != null && hamon.hasEnergy(ENERGY_COST, user)) {
+						HamonBlockContactEvent.post(level, target.getBlockPos(), user, HamonBlockContactEvent.Kind.PUNCH);
+					}
+				}
 				if (target.getType() != TargetType.ENTITY || !(target.getMainEntity() instanceof LivingEntity)) {
 					return;
 				}

@@ -1,5 +1,6 @@
 package rotp.core.impl.powers.hamon;
 
+import rotp.core.api.hamon.HamonBlockContactEvent;
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.particle.CustomParticlesHelper;
@@ -32,6 +33,7 @@ import net.minecraft.world.entity.projectile.ThrownEgg;
 import net.minecraft.world.entity.projectile.ThrownPotion;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -142,6 +144,12 @@ public class ProjectileHamonChargeState implements TickingEntityData, Synchroniz
 		Level level = projectile.level();
 		if (!hasCharge || level.isClientSide()) {
 			return;
+		}
+
+		if (target.getType() == HitResult.Type.BLOCK && target instanceof BlockHitResult hit
+				&& level instanceof ServerLevel server && HamonBlockContactEvent.hasRegistrations()
+				&& projectile.getOwner() instanceof LivingEntity user && server.hasChunkAt(hit.getBlockPos())) {
+			HamonBlockContactEvent.postProjectile(server, hit.getBlockPos(), server.getBlockState(hit.getBlockPos()), user, projectile);
 		}
 
 		if (projectile instanceof ThrownPotion potion) {
