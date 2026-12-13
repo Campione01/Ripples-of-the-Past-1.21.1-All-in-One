@@ -1,6 +1,9 @@
 package rotp.core.impl.powers.vampirism;
 
 import rotp.core.JojoModConfig;
+import rotp.core.api.interplay.Element;
+import rotp.core.api.interplay.Interplay;
+import rotp.core.api.interplay.InterplayConfig;
 import rotp.core.block.WoodenCoffinBlock;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.init.ModStatusEffects;
@@ -63,11 +66,19 @@ public final class SunWeakness {
 		VampireSunBurnEffect.giveEffectTo(entity, duration, amplifier);
 	}
 
-	private static float getSunDamage(LivingEntity entity, Level level) {
-		if (isSunny(level) && entity.getLightLevelDependentMagicValue() > 0.5F && level.canSeeSky(sunCheckPos(entity))) {
-			return SUN_DAMAGE;
+	/** Local sunlight leaves the world's clock and the vanilla brightness test unchanged. */
+	public static boolean isSunny(Level level, LivingEntity entity) {
+		if (level.isClientSide() || entity.level() != level) {
+			return false;
 		}
-		return 0.0F;
+		BlockPos pos = sunCheckPos(entity);
+		boolean natural = isSunny(level) && entity.getLightLevelDependentMagicValue() > 0.5F;
+		return (natural || (InterplayConfig.enabled("sun_weakness")
+				&& Interplay.fieldAt(level, pos, Element.LIGHT))) && level.canSeeSky(pos);
+	}
+
+	private static float getSunDamage(LivingEntity entity, Level level) {
+		return isSunny(level, entity) ? SUN_DAMAGE : 0.0F;
 	}
 
 	private static BlockPos sunCheckPos(LivingEntity entity) {
