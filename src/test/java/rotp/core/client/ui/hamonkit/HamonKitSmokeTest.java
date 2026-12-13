@@ -221,7 +221,8 @@ public final class HamonKitSmokeTest {
 	private static void bakedFrame() {
 		BufferedImage window = image(ASSETS.resolve("textures/gui/hamon_window.png"));
 		int[] source = window.getRGB(0, 0, 256, 256, null, 0, 256);
-		int[] ge = HamonBake.window(source, 256, theme(HamonTheme.spec(0xD88F1F, gold())));
+		HamonTheme geTheme = theme(HamonTheme.spec(0xD88F1F, gold()));
+		int[] ge = HamonBake.window(source, 256, geTheme);
 		pixel(ge, 227, 2, 0xFFB5B0A7, "GE body pixel 227, 2");
 		pixel(ge, 4, 3, 0xFFB8B2A9, "GE body pixel 4, 3");
 		pixel(ge, 100, 3, 0xFFB8B2A9, "GE body pixel 100, 3");
@@ -239,13 +240,40 @@ public final class HamonKitSmokeTest {
 		pixel(twoh, 8, 17, 0xFF756022, "TWOH gold inlay, dark");
 		pixel(twoh, 221, 24, 0xFFD4AE3E, "TWOH gold inlay, light");
 		BufferedImage tabs = image(ASSETS.resolve("textures/gui/vanilla/screen_tabs.png"));
-		int[] geTabs = HamonBake.tabs(tabs.getRGB(0, 0, 256, 256, null, 0, 256), 256,
-				theme(HamonTheme.spec(0xD88F1F, gold())));
+		int[] tabSource = tabs.getRGB(0, 0, 256, 256, null, 0, 256);
+		int[] geTabs = HamonBake.tabs(tabSource, 256, geTheme);
 		pixel(geTabs, 63, 92, 0xFFB8B2A9, "GE tab body 63, 92");
 		pixel(geTabs, 63, 93, 0xFFB6B0A8, "GE tab body 63, 93");
+		grainOnBodyOnly(source, ge, HamonLayout.SOURCE_WIDTH, HamonLayout.SOURCE_HEIGHT, geTheme, "GE window");
+		grainOnBodyOnly(tabSource, geTabs, 256, 256, geTheme, "GE tabs");
 		int[] neutral = HamonBake.window(source, 256, theme(HamonTheme.NEUTRAL));
 		check(Arrays.equals(neutral, source), "the 1.16 look leaves the window as it is");
 		check(theme(HamonTheme.NEUTRAL).bakeKey().equals("ffffff_none_none"), "the 1.16 bake key");
+	}
+
+	/**
+	 * Everything but the body (the bevel's light and shade, the outline, the clear corners) is only the 1.16 pixel times
+	 * the frame, never grained; and enough of it lies where the grain is far from 1 for a grained bevel to show.
+	 */
+	private static void grainOnBodyOnly(int[] source, int[] baked, int width, int height, HamonTheme theme, String what) {
+		HamonGrain grain = theme.spec.grain();
+		int bevel = 0;
+		for (int y = 0; y < height; y++) {
+			for (int x = 0; x < width; x++) {
+				int i = y * 256 + x;
+				if (source[i] == HamonBake.BODY) {
+					continue;
+				}
+				if (baked[i] != HamonColors.multiplied(source[i], theme.frame())) {
+					check(false, String.format("%s pixel %d, %d is grained: %08X from %08X", what, x, y, baked[i],
+							source[i]));
+				}
+				if (source[i] >>> 24 == 0xFF && Math.abs(grain.at(x, y) - 1) > 0.01) {
+					bevel++;
+				}
+			}
+		}
+		check(bevel > 100, what + ": only " + bevel + " opaque pixels off the body where the grain shows");
 	}
 
 	// 330 x 290 on the owner's 768 x 480, smaller screens shrink it, never under 1.16's size
