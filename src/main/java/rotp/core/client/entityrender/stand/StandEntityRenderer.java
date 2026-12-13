@@ -481,6 +481,11 @@ public class StandEntityRenderer<
 		}
 	}
 
+	/** True while an afterimage of the Stand is drawn rather than the Stand itself. */
+	boolean rendersAfterimage() {
+		return surfaceDiagnosticAfterimageDepth > 0;
+	}
+
 	public void render(T entity, S renderState, float entityYaw, float partialTicks, PoseStack poseStack, MultiBufferSource bufferSource, int light) {
 		render(entity, renderState, entityYaw, partialTicks, poseStack, bufferSource, light, false);
 	}

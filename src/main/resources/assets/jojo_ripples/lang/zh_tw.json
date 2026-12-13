@@ -3255,5 +3255,10 @@
   "jojo_ripples.hud_layout.element.coco_jumbo_slot": "Coco Jumbo龜",
   "jojo_ripples.hud_layout.element.coco_jumbo_slot.hint": "背著 Coco Jumbo龜時顯示。",
   "jojo_ripples.hud_layout.element.witch_hotbar": "女巫藥水",
-  "jojo_ripples.hud_layout.element.witch_hotbar.hint": "操控女巫時顯示。"
+  "jojo_ripples.hud_layout.element.witch_hotbar.hint": "操控女巫時顯示。",
+  "jojo_ripples.interplay.notice": "聯動：%s",
+  "jojo_ripples.interplay.found": "發現了新的聯動",
+  "interplay.jojo_ripples.flame_rapier.notice": "火焰能點燃『銀色戰車』的劍",
+  "interplay.jojo_ripples.rapier_extinguish.notice": "水能澆熄燃燒的劍",
+  "jojo_ripples.subtitle.silver_chariot_rapier_hiss": "燃燒的劍嘶嘶作響"
 }

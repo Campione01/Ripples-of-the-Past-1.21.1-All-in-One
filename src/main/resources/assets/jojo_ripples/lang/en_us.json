@@ -3254,5 +3254,10 @@
   "jojo_ripples.hud_layout.element.coco_jumbo_slot": "Coco Jumbo",
   "jojo_ripples.hud_layout.element.coco_jumbo_slot.hint": "Shows while you carry the Coco Jumbo turtle.",
   "jojo_ripples.hud_layout.element.witch_hotbar": "Witch's potions",
-  "jojo_ripples.hud_layout.element.witch_hotbar.hint": "Shows while you control a witch."
+  "jojo_ripples.hud_layout.element.witch_hotbar.hint": "Shows while you control a witch.",
+  "jojo_ripples.interplay.notice": "Interplay: %s",
+  "jojo_ripples.interplay.found": "New interplay found",
+  "interplay.jojo_ripples.flame_rapier.notice": "Fire can light Silver Chariot's rapier",
+  "interplay.jojo_ripples.rapier_extinguish.notice": "Water puts out the burning rapier",
+  "jojo_ripples.subtitle.silver_chariot_rapier_hiss": "Burning rapier hisses"
 }
