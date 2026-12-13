@@ -105,7 +105,7 @@ public abstract class BoatTimeFlowMixin implements TimeFlowVehicles.DriverPoses 
 			deltaRotation = jojo_ripples$simulationTurnVelocity;
 		}
 		jojo_ripples$fieldTicks++;
-		int steps = TimeFlowVehicles.steps(level, rate);
+		int steps = TimeFlowVehicles.steps(level, boat, rate);
 		for (int step = 0; step < steps; step++) {
 			if (step > 0) {
 				if (!TimeFlowVehicles.takeExtraStep(level, boat, rate)) {

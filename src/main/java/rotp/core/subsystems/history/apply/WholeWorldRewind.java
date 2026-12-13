@@ -114,11 +114,11 @@ public final class WholeWorldRewind implements RewindTransaction {
 	private final int[] blockEntityCounts = new int[2];
 	private int blocksRestored;
 	private int chunkAttachmentsRestored;
-	private long epoch;
+	private final Map<PendingStore, PendingStore.Publication> pending = new IdentityHashMap<>();
 	private long applyNanos;
 	private boolean started;
 	private boolean applied;
-	private boolean rolledBack;
+	@Nullable private Status recoveryStatus;
 	private boolean committed;
 
 	private WholeWorldRewind(HistoryRuntime runtime, WholeWorldSessionImpl session, RewindRequest request,
@@ -377,12 +377,17 @@ public final class WholeWorldRewind implements RewindTransaction {
 		AtomicRollbackJournal.Outcome outcome =
 				AtomicRollbackJournal.apply(List.of(asJournalEntry("world_history.rewind")));
 		if (!outcome.applied()) {
-			LOGGER.error("World history: the rewind of session {} of {} failed and was taken back ({})", session.id(),
+			LOGGER.error("World history: the rewind of session {} of {} failed ({})", session.id(),
 					session.source(), outcome.status(), outcome.failure());
 			return false;
 		}
 		commit();
-		return true;
+		return committed;
+	}
+
+	@Override
+	public Status status() {
+		return recoveryStatus != null ? recoveryStatus : RewindTransaction.super.status();
 	}
 
 	@Override
@@ -397,6 +402,11 @@ public final class WholeWorldRewind implements RewindTransaction {
 
 	@Override
 	public RewindSummary summary() {
+		if (recoveryStatus != null) {
+			// The plan is useful before apply. After a failure none of it is a confirmed restoration.
+			return new RewindSummary(0, 0, 0, blockEntityCounts[1], 0, 0, 0, 0, entities.unchanged, entities.left,
+					0, 0, 0, worldData.skipped, stageNanos, applyNanos);
+		}
 		return new RewindSummary(
 				applied ? blocksRestored : stagedBlocks,
 				later.size(),
@@ -436,39 +446,65 @@ public final class WholeWorldRewind implements RewindTransaction {
 		runtime.beginApply();
 		session.rewinding = true;
 		try {
-			epoch = PendingStore.global(server).nextEpoch();
 			for (HistoryParticipant participant : HistoryParticipants.all()) {
-				Runnable inverse = participant.restore(server, session, session.participantData.get(participant.id()),
-						request);
-				if (inverse != null) {
-					participantInverses.add(inverse);
+				CompoundTag marked = session.participantData.get(participant.id());
+				AtomicRollbackJournal.Entry step = participant.prepareRestore(server, session,
+						marked != null ? marked.copy() : null, request);
+				if (step != null) {
+					participantInverses.add(step.inverse());
+					step.apply().run();
 				}
 			}
 			for (PlayerStep step : players) {
-				ServerPlayer player = server.getPlayerList().getPlayer(step.uuid());
-				if (player != null) {
-					player.closeContainer();
-					if (StandLinks.callBack(player)) {
-						playerStandsCalledBack.add(step.uuid());
-					}
+				ServerPlayer player = requirePlayer(step.uuid());
+				player.closeContainer();
+				if (StandLinks.isOut(player)) {
+					playerStandsCalledBack.add(step.uuid());
+					StandLinks.callBack(player);
 				}
 			}
 			applyChunks();
-			EntityWork.apply(runtime, entities, epoch);
+			PendingStore.Publication global = publication(PendingStore.global(server));
+			EntityWork.apply(runtime, entities, global.reserveEpoch());
 			for (PlayerStep step : players) {
-				ServerPlayer player = server.getPlayerList().getPlayer(step.uuid());
-				if (player != null) {
-					playersReloaded.add(step);
-					mount(PlayerWork.reload(runtime, player, step.marked(), session, request), step.marked());
-				}
+				ServerPlayer player = requirePlayer(step.uuid());
+				playersReloaded.add(step);
+				mount(PlayerWork.reload(runtime, player, step.marked(), session, request), step.marked());
 			}
 			WorldDataWork.apply(worldData);
+			preparePending(global);
 			applied = true;
 		}
 		finally {
 			session.rewinding = false;
 			runtime.endApply();
 			applyNanos = System.nanoTime() - start;
+		}
+	}
+
+	private ServerPlayer requirePlayer(UUID uuid) {
+		ServerPlayer player = runtime.server.getPlayerList().getPlayer(uuid);
+		if (player == null) {
+			throw new IllegalStateException("Missing online player in history rewind " + uuid);
+		}
+		return player;
+	}
+
+	private PendingStore.Publication publication(PendingStore store) {
+		return pending.computeIfAbsent(store, PendingStore::preparePublication);
+	}
+
+	private void preparePending(PendingStore.Publication global) {
+		for (PatchWork work : later) {
+			PendingStore.Publication store = publication(PendingStore.of(work.level()));
+			store.patch(work.pos(), ChunkPatch.of(store.reserveSequence(), session.id(),
+					work.level().getMinBuildHeight(), work.page(), work.image()));
+		}
+		for (UUID uuid : entities.tombstones) {
+			global.tombstone(uuid);
+		}
+		for (Map.Entry<UUID, EntityImage> player : offline) {
+			global.player(player.getKey(), player.getValue());
 		}
 	}
 
@@ -509,76 +545,61 @@ public final class WholeWorldRewind implements RewindTransaction {
 		}
 		Entity vehicle = player.serverLevel().getEntity(image.vehicle());
 		if (vehicle != null && vehicle != player && !vehicle.isRemoved()) {
-			player.startRiding(vehicle, true);
+			if (player.getVehicle() != vehicle && !player.startRiding(vehicle, true)) {
+				throw new IllegalStateException("Could not remount history player " + player.getUUID());
+			}
 		}
 	}
 
 	// ---- inverse
 
 	private void rollback() {
-		if (!started || committed || rolledBack) {
+		if (!started || committed || recoveryStatus != null) {
 			return;
 		}
-		rolledBack = true;
+		recoveryStatus = Status.INVERSE_FAILED;
 		applied = false;
-		MinecraftServer server = runtime.server;
-		List<RuntimeException> failures = new ArrayList<>();
+		pending.clear();
+		Recovery recovery = new Recovery();
 		runtime.beginApply();
 		session.rewinding = true;
 		try {
-			attempt(failures, () -> WorldDataWork.undo(worldData));
+			recovery.attempt(() -> WorldDataWork.undo(worldData));
 			for (int index = playersReloaded.size() - 1; index >= 0; index--) {
 				PlayerStep step = playersReloaded.get(index);
-				attempt(failures, () -> {
-					ServerPlayer player = server.getPlayerList().getPlayer(step.uuid());
-					if (player != null) {
-						mount(PlayerWork.reload(runtime, player, step.before(), null, null), step.before());
-					}
-				});
+				recovery.attempt(() -> PlayerWork.reload(runtime, requirePlayer(step.uuid()), step.before(), null, null));
+			}
+			recovery.attempt(() -> EntityWork.undo(runtime, entities));
+			// The player's former vehicle may itself just have been recreated.
+			for (PlayerStep step : playersReloaded) {
+				recovery.attempt(() -> mount(requirePlayer(step.uuid()), step.before()));
 			}
 			playersReloaded.clear();
-			attempt(failures, () -> EntityWork.undo(runtime, entities));
-			attempt(failures, () -> {
-				for (int index = attachmentUndo.size() - 1; index >= 0; index--) {
-					AttachmentUndo step = attachmentUndo.get(index);
-					restoreAttachments(step.chunk(), step.after(), step.before(),
-							step.chunk().getLevel().registryAccess());
-				}
-				attachmentUndo.clear();
-			});
-			attempt(failures, () -> BlockWork.undoBlockEntities(blockEntityUndo));
-			attempt(failures, () -> BlockWork.undo(blockUndo, session));
+			for (int index = attachmentUndo.size() - 1; index >= 0; index--) {
+				AttachmentUndo step = attachmentUndo.get(index);
+				recovery.attempt(() -> restoreAttachments(step.chunk(), step.after(), step.before(),
+						step.chunk().getLevel().registryAccess()));
+			}
+			attachmentUndo.clear();
+			recovery.attempt(() -> BlockWork.undoBlockEntities(blockEntityUndo));
+			recovery.attempt(() -> BlockWork.undo(blockUndo, session));
 		}
 		finally {
 			session.rewinding = false;
-			runtime.endApply();
+			recovery.attempt(runtime::endApply);
 		}
 		List<UUID> stands = new ArrayList<>(playerStandsCalledBack);
 		stands.addAll(entities.standsCalledBack);
 		for (UUID uuid : stands) {
-			attempt(failures, () -> callOut(uuid));
+			recovery.attempt(() -> callOut(uuid));
 		}
 		for (int index = participantInverses.size() - 1; index >= 0; index--) {
-			attempt(failures, participantInverses.get(index));
+			recovery.attempt(participantInverses.get(index));
 		}
 		participantInverses.clear();
 		restored.clear();
-		if (!failures.isEmpty()) {
-			RuntimeException first = failures.get(0);
-			for (int index = 1; index < failures.size(); index++) {
-				first.addSuppressed(failures.get(index));
-			}
-			throw first;
-		}
-	}
-
-	private static void attempt(List<RuntimeException> failures, Runnable step) {
-		try {
-			step.run();
-		}
-		catch (RuntimeException exception) {
-			failures.add(exception);
-		}
+		recovery.throwIfFailed();
+		recoveryStatus = Status.ROLLED_BACK;
 	}
 
 	private void callOut(UUID uuid) {
@@ -607,16 +628,16 @@ public final class WholeWorldRewind implements RewindTransaction {
 
 	@Override
 	public void commit() {
-		if (!applied || committed || rolledBack) {
+		if (!applied || committed || recoveryStatus != null) {
 			return;
 		}
-		committed = true;
 		MinecraftServer server = runtime.server;
-		PendingStore global = PendingStore.global(server);
+		for (PendingStore.Publication work : pending.values()) {
+			work.publish();
+		}
+		pending.clear();
+		committed = true;
 		for (PatchWork work : later) {
-			PendingStore store = PendingStore.of(work.level());
-			store.putPatch(work.pos(), ChunkPatch.of(store.nextSequence(), session.id(),
-					work.level().getMinBuildHeight(), work.page(), work.image()));
 			if (!request.respectsTimeImmunities()) {
 				session.dropPage(work.level().dimension(), work.pos());
 			}
@@ -627,12 +648,6 @@ public final class WholeWorldRewind implements RewindTransaction {
 			if (image != null && (!request.respectsTimeImmunities() || work.image() == image.chunks.get(work.pos()))) {
 				image.unloadedChanged.remove(work.pos());
 			}
-		}
-		for (UUID uuid : entities.tombstones) {
-			global.addTombstone(uuid, epoch);
-		}
-		for (Map.Entry<UUID, EntityImage> player : offline) {
-			global.putPlayer(player.getKey(), player.getValue());
 		}
 		// The positions and entities this rewind put back start again from the mark.
 		for (ChunkWork work : loaded) {

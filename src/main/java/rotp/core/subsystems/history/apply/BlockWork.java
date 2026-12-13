@@ -66,12 +66,16 @@ public final class BlockWork {
 		if (oldBlockEntity != null && !StandProofHistory.protectedStacks(oldBlockEntity, level.registryAccess()).isEmpty()) {
 			return false;
 		}
-		BlockJournal.recordSilentWrite(chunk, level, pos, old, writer);
-		if (((HistoryChunk) chunk).jojo_ripples$setBlockStateSilently(pos, target) == null) {
-			return false;
-		}
 		if (undo != null) {
 			undo.add(new Undo(level, chunk, pos, old, oldBlockEntity));
+		}
+		BlockJournal.recordSilentWrite(chunk, level, pos, old, writer);
+		if (((HistoryChunk) chunk).jojo_ripples$setBlockStateSilently(pos, target) == null
+				|| chunk.getBlockState(pos) != target) {
+			if (undo != null || !toClient) {
+				throw new IllegalStateException("History block write failed at " + pos);
+			}
+			return false;
 		}
 		level.onBlockStateChange(pos, old, target);
 		if (toClient) {
@@ -105,15 +109,22 @@ public final class BlockWork {
 
 	/** Takes block writes back, last first. */
 	public static void undo(List<Undo> undo, @Nullable BlockJournal.Source writer) {
+		Recovery recovery = new Recovery();
 		for (int index = undo.size() - 1; index >= 0; index--) {
 			Undo step = undo.get(index);
-			write(step.level(), step.chunk(), step.pos(), step.previous(), writer, null, true);
-			if (step.previousBlockEntity() != null) {
-				replaceBlockEntity(step.chunk(), step.pos(), step.previousBlockEntity(), step.level().registryAccess());
-				step.level().getChunkSource().blockChanged(step.pos());
-			}
+			recovery.attempt(() -> {
+				write(step.level(), step.chunk(), step.pos(), step.previous(), writer, null, true);
+				if (step.chunk().getBlockState(step.pos()) != step.previous()) {
+					throw new IllegalStateException("History block inverse failed at " + step.pos());
+				}
+				if (step.previousBlockEntity() != null) {
+					requireReplacement(step.chunk(), step.pos(), step.previousBlockEntity(), step.level().registryAccess());
+					step.level().getChunkSource().blockChanged(step.pos());
+				}
+			});
 		}
 		undo.clear();
+		recovery.throwIfFailed();
 	}
 
 	/**
@@ -123,6 +134,11 @@ public final class BlockWork {
 	 */
 	public static boolean replaceBlockEntity(LevelChunk chunk, BlockPos pos, CompoundTag saved,
 			HolderLookup.Provider registries) {
+		return replaceBlockEntity(chunk, pos, saved, registries, null);
+	}
+
+	private static boolean replaceBlockEntity(LevelChunk chunk, BlockPos pos, CompoundTag saved,
+			HolderLookup.Provider registries, @Nullable Runnable beforeWrite) {
 		BlockState state = chunk.getBlockState(pos);
 		if (!state.hasBlockEntity() || state.is(Sampler.EXEMPT_BLOCKS)) {
 			return false;
@@ -131,10 +147,20 @@ public final class BlockWork {
 		if (fresh == null || !fresh.getType().isValid(state)) {
 			return false;
 		}
+		if (beforeWrite != null) {
+			beforeWrite.run();
+		}
 		chunk.removeBlockEntity(pos);
 		chunk.addAndRegisterBlockEntity(fresh);
 		chunk.setUnsaved(true);
-		return true;
+		return chunk.getBlockEntity(pos) == fresh && !fresh.isRemoved();
+	}
+
+	public static void requireReplacement(LevelChunk chunk, BlockPos pos, CompoundTag saved,
+			HolderLookup.Provider registries) {
+		if (!replaceBlockEntity(chunk, pos, saved, registries)) {
+			throw new IllegalStateException("History block entity replacement failed at " + pos);
+		}
 	}
 
 	/**
@@ -153,29 +179,32 @@ public final class BlockWork {
 			if (marked.equals(now)) {
 				continue;
 			}
-			if (replaceBlockEntity(chunk, pos, marked, registries)) {
-				undo.add(new BlockEntityUndo(level, chunk, pos, now));
-				level.getChunkSource().blockChanged(pos);
-				counts[0]++;
-			}
-			else {
+			if (!replaceBlockEntity(chunk, pos, marked, registries,
+					() -> undo.add(new BlockEntityUndo(level, chunk, pos, now)))) {
 				counts[1]++;
+				throw new IllegalStateException("History block entity replacement failed at " + pos);
 			}
+			level.getChunkSource().blockChanged(pos);
+			counts[0]++;
 		}
 	}
 
 	public static void undoBlockEntities(List<BlockEntityUndo> undo) {
+		Recovery recovery = new Recovery();
 		for (int index = undo.size() - 1; index >= 0; index--) {
 			BlockEntityUndo step = undo.get(index);
-			if (step.previous() != null) {
-				replaceBlockEntity(step.chunk(), step.pos(), step.previous(), step.level().registryAccess());
-			}
-			else {
-				step.chunk().removeBlockEntity(step.pos());
-			}
-			step.level().getChunkSource().blockChanged(step.pos());
+			recovery.attempt(() -> {
+				if (step.previous() != null) {
+					requireReplacement(step.chunk(), step.pos(), step.previous(), step.level().registryAccess());
+				}
+				else {
+					step.chunk().removeBlockEntity(step.pos());
+				}
+				step.level().getChunkSource().blockChanged(step.pos());
+			});
 		}
 		undo.clear();
+		recovery.throwIfFailed();
 	}
 
 	/**

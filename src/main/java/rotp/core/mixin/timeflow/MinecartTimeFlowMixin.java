@@ -41,7 +41,7 @@ public abstract class MinecartTimeFlowMixin extends VehicleEntity {
 		float rate = TimeFlowVehicles.motionRate(cart);
 		fieldRate.set(rate);
 		TimeFlowVehicleSync.beforeMotion(cart, rate);
-		steps.set(Float.isNaN(rate) ? 1 : TimeFlowVehicles.steps((ServerLevel) cart.level(), rate));
+		steps.set(Float.isNaN(rate) ? 1 : TimeFlowVehicles.steps((ServerLevel) cart.level(), cart, rate));
 		if (steps.get() > 0) {
 			original.call(cart);
 		}

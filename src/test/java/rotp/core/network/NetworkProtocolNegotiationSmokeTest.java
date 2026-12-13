@@ -119,6 +119,13 @@ public final class NetworkProtocolNegotiationSmokeTest {
 		check(matching.isEmpty(),
 				"matching current peers must negotiate the required play payload");
 
+		var noTimeFields = NetworkComponentNegotiator.validateComponent(
+				requiredComponent(PacketsRegister.NETWORK_PROTOCOL_VERSION),
+				requiredComponent("31"),
+				"client");
+		check(noTimeFields.isPresent() && !noTimeFields.get().success(),
+				"a v31 peer cannot read the field geometry and executed phase payloads");
+
 		var noBodyScale = NetworkComponentNegotiator.validateComponent(
 				requiredComponent(PacketsRegister.NETWORK_PROTOCOL_VERSION),
 				requiredComponent("30"),

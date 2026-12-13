@@ -341,18 +341,16 @@ public final class ChainSessionImpl implements ChainSession {
 
 		@Override
 		public boolean run() {
-			if (!inner.ready()) {
+			if (!inner.run()) {
 				return false;
 			}
-			AtomicRollbackJournal.Outcome outcome =
-					AtomicRollbackJournal.apply(List.of(inner.asJournalEntry("world_history.chain_rewind")));
-			if (!outcome.applied()) {
-				LOGGER.error("World history: the rewind of the chain of {} failed and was taken back ({})",
-						request.source(), outcome.status(), outcome.failure());
-				return false;
-			}
-			commit();
+			landed(target);
 			return true;
+		}
+
+		@Override
+		public Status status() {
+			return inner.status();
 		}
 
 		@Override

@@ -162,6 +162,7 @@
 	"timestop.EntitySoftPushMixin",
 	"timestop.ServerLevelTimeStopTickMixin",
 	"timestop.LevelTicksTimeStopMixin",
+	"timestop.ChunkTickClockMixin",
 	"timestop.TimeStopBlockEntityTickMixin",
 	"timestop.ServerPlayerTimeStopTickMixin",
 	"timestop.ServerGamePacketListenerTimeStopMixin",

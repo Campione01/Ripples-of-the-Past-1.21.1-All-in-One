@@ -33,7 +33,7 @@ final class GameTestBatches {
 	/** The eye beam scenes hold their stops over their cells for several ticks, one scene at a time. */
 	static final String HELD_TIME_STOP_EYE_BEAM = "jojo_ripples_held_time_stop_eye_beam";
 
-	// What stopped time does to the world: a level's held redstone waits for its last stop, so each test runs alone.
+	// What stopped time does to the world: each cell holds its own circuit until the last covering stop ends.
 	static final String WORLD_RANDOM_TICKS = "jojo_ripples_time_stop_world_random_ticks";
 	static final String WORLD_RANGE_COST = "jojo_ripples_time_stop_range_cost";
 	static final String WORLD_DIRTY_DATA = "jojo_ripples_time_stop_dirty_data";

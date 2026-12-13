@@ -2,6 +2,8 @@ package rotp.core.api.history;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.rollback.AtomicRollbackJournal;
+
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -23,6 +25,28 @@ public interface HistoryParticipant {
 	@Nullable
 	default CompoundTag captureAtMark(MinecraftServer server, HistorySession session) {
 		return null;
+	}
+
+	/**
+	 * Prepare both directions without changing state. The inverse is registered before the apply runs, so it must
+	 * also undo an apply that threw partway through. Return null for a session this participant leaves alone.
+	 *
+	 * <p>The compatibility adapter calls {@link #restore} once. If that call throws before returning its inverse,
+	 * the core cannot prove the participant was restored and reports an inverse failure. New participants should
+	 * override this method instead.</p>
+	 */
+	@Nullable
+	default AtomicRollbackJournal.Entry prepareRestore(MinecraftServer server, HistorySession session,
+			@Nullable CompoundTag marked, RewindRequest request) {
+		Runnable[] inverse = { () -> {
+			throw new IllegalStateException("History participant " + id() + " did not return its inverse");
+		} };
+		return AtomicRollbackJournal.entry("world_history.legacy_participant",
+				() -> inverse[0] = restore(server, session, marked, request), () -> {
+					if (inverse[0] != null) {
+						inverse[0].run();
+					}
+				});
 	}
 
 	/**

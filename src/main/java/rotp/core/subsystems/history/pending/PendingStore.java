@@ -1,6 +1,5 @@
 package rotp.core.subsystems.history.pending;
 
-import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -36,7 +35,6 @@ import net.minecraft.world.level.saveddata.SavedData;
  */
 public final class PendingStore extends SavedData {
 	public static final String NAME = "rotp_history_pending";
-	private static final int MAX_TOMBSTONES = 65_536;
 	private static final SavedData.Factory<PendingStore> FACTORY = new SavedData.Factory<>(PendingStore::new, PendingStore::load);
 
 	/** Whether any level of the running server holds one. Read by the event handlers before they look a store up. */
@@ -47,9 +45,9 @@ public final class PendingStore extends SavedData {
 	/** A copy of an entity that must not load: every copy but the one stamped with this rewind. */
 	public record Tombstone(long epoch, int copies) {}
 
-	private final Long2ObjectOpenHashMap<ChunkPatch> patches = new Long2ObjectOpenHashMap<>();
-	private final Map<UUID, Tombstone> tombstones = new LinkedHashMap<>();
-	private final Map<UUID, EntityImage> players = new LinkedHashMap<>();
+	private Long2ObjectOpenHashMap<ChunkPatch> patches = new Long2ObjectOpenHashMap<>();
+	private Map<UUID, Tombstone> tombstones = new LinkedHashMap<>();
+	private Map<UUID, EntityImage> players = new LinkedHashMap<>();
 	private long nextSequence = 1L;
 	private long epoch;
 	private long patchBytes;
@@ -101,6 +99,87 @@ public final class PendingStore extends SavedData {
 		return nextSequence++;
 	}
 
+	/**
+	 * A rewind prepares the complete contents of every affected queue inside its journal entry. Copy only the
+	 * indexes that change. A new patch can absorb an old patch, never the other way around. Until publication
+	 * the store, its sequence numbers and the load hooks still see the previous queues.
+	 */
+	public final class Publication {
+		private long preparedEpoch = epoch;
+		private long sequence = nextSequence;
+		private long bytes = patchBytes;
+		@Nullable private Long2ObjectOpenHashMap<ChunkPatch> preparedPatches;
+		@Nullable private Map<UUID, Tombstone> preparedTombstones;
+		@Nullable private Map<UUID, EntityImage> preparedPlayers;
+
+		private Publication() {}
+
+		public long reserveEpoch() {
+			preparedEpoch = Math.incrementExact(preparedEpoch);
+			return preparedEpoch;
+		}
+
+		public long reserveSequence() {
+			long reserved = sequence;
+			sequence = Math.incrementExact(sequence);
+			return reserved;
+		}
+
+		public void patch(long chunk, ChunkPatch fresh) {
+			if (preparedPatches == null) {
+				preparedPatches = patches.clone();
+			}
+			ChunkPatch older = preparedPatches.put(chunk, fresh);
+			if (older != null) {
+				bytes -= older.size();
+				fresh.fillFrom(older);
+			}
+			bytes += fresh.size();
+		}
+
+		public void tombstone(UUID uuid) {
+			if (preparedTombstones == null) {
+				preparedTombstones = new LinkedHashMap<>(tombstones);
+			}
+			Tombstone prior = preparedTombstones.remove(uuid);
+			int copies = prior != null ? Math.incrementExact(prior.copies()) : 1;
+			preparedTombstones.put(uuid, new Tombstone(preparedEpoch, copies));
+		}
+
+		public void player(UUID uuid, EntityImage image) {
+			if (preparedPlayers == null) {
+				preparedPlayers = new LinkedHashMap<>(players);
+			}
+			// A corrupt image must fail here, not when the world saves a committed queue.
+			image.data().decode();
+			preparedPlayers.put(uuid, image);
+		}
+
+		/** No decoding, callbacks, merging or storage lookups during publication. */
+		public void publish() {
+			epoch = preparedEpoch;
+			if (preparedPatches != null) {
+				nextSequence = sequence;
+				patchBytes = bytes;
+				patches = preparedPatches;
+				anyPatch = true;
+			}
+			if (preparedTombstones != null) {
+				tombstones = preparedTombstones;
+				anyTombstone = true;
+			}
+			if (preparedPlayers != null) {
+				players = preparedPlayers;
+				anyPlayer = true;
+			}
+		}
+	}
+
+	public Publication preparePublication() {
+		setDirty();
+		return new Publication();
+	}
+
 	@Nullable
 	public ChunkPatch patch(long chunk) {
 		return patches.get(chunk);
@@ -150,11 +229,6 @@ public final class PendingStore extends SavedData {
 	public void addTombstone(UUID uuid, long ofEpoch) {
 		Tombstone known = tombstones.remove(uuid);
 		tombstones.put(uuid, new Tombstone(ofEpoch, known != null ? known.copies() + 1 : 1));
-		if (tombstones.size() > MAX_TOMBSTONES) {
-			Iterator<UUID> oldest = tombstones.keySet().iterator();
-			oldest.next();
-			oldest.remove();
-		}
 		anyTombstone = true;
 		setDirty();
 	}

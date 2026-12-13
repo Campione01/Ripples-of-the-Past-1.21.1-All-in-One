@@ -79,7 +79,7 @@ public final class TimeFlowFieldGameTests {
 	}
 
 	@GameTest(template = "empty", batch = BATCH)
-	public static void timeFlowChangesNewBlockAndFluidSchedulesOnlyInsideItsChunk(GameTestHelper helper) {
+	public static void timeFlowChangesBlockAndFluidSchedulesOnlyInsideItsChunk(GameTestHelper helper) {
 		ServerLevel level = helper.getLevel();
 		BlockPos inside = helper.absolutePos(new BlockPos(1, 1, 1)).atY(270);
 		BlockPos outside = inside.offset(16, 0, 0);
@@ -101,12 +101,13 @@ public final class TimeFlowFieldGameTests {
 					&& scheduledDelay(outsideBlocks, outside, now) == 40, "Block delays were not scoped");
 			helper.assertTrue(scheduledDelay(insideFluids, inside, now) == 10
 					&& scheduledDelay(outsideFluids, outside, now) == 40, "Fluid delays were not scoped");
-			helper.assertTrue(scheduledDelay(insideBlocks, alreadyQueued, now) == 40, "An already queued delay was rewritten");
+			helper.assertTrue(scheduledDelay(insideBlocks, alreadyQueued, now) == 10, "Existing work ignored field entry");
 			TimeFlowFields.update(level.getServer(), id, field(Scope.area(level.dimension(), new ChunkPos(inside), 0),
 					0.25F, entity -> true));
 			level.scheduleTick(slowed, Blocks.STONE_BUTTON, 40);
 			level.scheduleTick(slowed, Fluids.WATER, 40);
-			helper.assertTrue(scheduledDelay(insideBlocks, slowed, now) == 160
+			helper.assertTrue(scheduledDelay(insideBlocks, alreadyQueued, now) == 160
+					&& scheduledDelay(insideFluids, inside, now) == 160 && scheduledDelay(insideBlocks, slowed, now) == 160
 					&& scheduledDelay(insideFluids, slowed, now) == 160, "The slow field did not extend both delays");
 		}
 		finally {

@@ -56,6 +56,7 @@ public final class GameTestBatchSourcePinGameTests {
 	private static final String MOVES_AWAY = ".withArea(";
 	// Tests that hold a stop over their cells through later ticks, each in its exact batch.
 	private static final Map<String, String> ISOLATED = Map.ofEntries(
+			Map.entry("TimeFieldQueryGameTests.timeFieldStopRightsAndReleaseStaySeparate", "time_field_stop_baseline"),
 			Map.entry("CoreDetachedHeavyPulseGameTests.registeredRmbSeparatesNativeExtraAndAdmittedTail",
 					GameTestBatches.DETACHED_HEAVY_TIME_STOP),
 			Map.entry("TheWorldHeavyShoutAndImpactGameTests.frozenBoatHurtByHeavyPunchSoundsOnTimeResume",
@@ -81,7 +82,11 @@ public final class GameTestBatchSourcePinGameTests {
 			Map.entry("TimeStopWorldGameTests.buildingInStoppedTimeShowsAndOnlyRedstoneWaits", GameTestBatches.WORLD_BUILDING),
 			Map.entry("TimeStopWorldGameTests.everyEndOfAStopDrainsWhatItHeld", GameTestBatches.WORLD_ENDS),
 			Map.entry("TimeStopMovementAuthorityGameTests.returningOwnedGrantReachesEveryTracker", GameTestBatches.WORLD_MOVEMENT_GRANTS),
-			Map.entry("TimeStopWorldGameTests.theHeldQueueKeepsOrderDropsDuplicatesAndFlushesWhenFull",
+			Map.entry("TimeStopWorldGameTests.aDistantStopDoesNotHoldTheReleasedCircuit", GameTestBatches.WORLD_QUEUE + "_disjoint"),
+			Map.entry("TimeStopWorldGameTests.scheduledTicksKeepTheirOrderAcrossAStop", GameTestBatches.WORLD_QUEUE + "_order"),
+			Map.entry("TimeStopWorldGameTests.aFluidKeepsFractionalTimeThroughOverlappingStops", GameTestBatches.WORLD_QUEUE + "_fraction"),
+			Map.entry("TimeStopWorldGameTests.aStoppedChunkKeepsItsWorkOnReload", GameTestBatches.WORLD_QUEUE + "_reload"),
+			Map.entry("TimeStopWorldGameTests.theHeldQueueKeepsOrderAndStaysStoppedPast4096",
 					GameTestBatches.WORLD_QUEUE),
 			Map.entry("GameTestTimeStopsGameTests.aStopHeldWithNoUserLastsUntilReleased",
 					GameTestBatches.HELD_TIME_STOP_NO_USER),

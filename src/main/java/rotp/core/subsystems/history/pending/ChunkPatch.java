@@ -13,7 +13,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 
-import rotp.core.subsystems.history.image.StandProofHistory;
+import rotp.core.api.rollback.AtomicRollbackJournal;
 import rotp.core.subsystems.history.apply.AttachmentRestore;
 import rotp.core.subsystems.history.apply.BlockWork;
 import rotp.core.subsystems.history.image.ChunkImage;
@@ -143,24 +143,37 @@ public final class ChunkPatch {
 	public void apply(ServerLevel level, LevelChunk chunk, @Nullable BlockJournal.Source writer) {
 		HolderLookup.Provider registries = level.registryAccess();
 		List<BlockPos> restored = new ArrayList<>();
-		for (int index = 0; index < positions.length; index++) {
-			BlockPos pos = ChunkPage.unpack(positions[index], chunk.getPos(), minY);
-			if (!level.isOutsideBuildHeight(pos) && BlockWork.write(level, chunk, pos, states[index], writer, null, false)) {
-				restored.add(pos);
-			}
+		List<BlockWork.Undo> blocks = new ArrayList<>();
+		List<BlockWork.BlockEntityUndo> machines = new ArrayList<>();
+		CompoundTag before = attachmentsKnown ? Sampler.chunkAttachments(chunk, registries) : null;
+		ChunkImage image = new ChunkImage();
+		for (CompoundTag saved : blockEntities) {
+			image.blockEntities.put(BlockEntity.getPosFromTag(saved).asLong(), TagBytes.of(saved));
 		}
-		for (CompoundTag blockEntity : blockEntities) {
-			BlockPos pos = BlockEntity.getPosFromTag(blockEntity);
-			CompoundTag restoredEntity = blockEntity.copy();
-			CompoundTag current = chunk.getBlockEntityNbtForSaving(pos, registries);
-			StandProofHistory.restoreSlots(restoredEntity, current != null ? current : new CompoundTag(), registries);
-			if (!restoredEntity.equals(current)) {
-				BlockWork.replaceBlockEntity(chunk, pos, restoredEntity, registries);
-			}
-		}
-		if (attachmentsKnown) {
-			AttachmentRestore.restore(chunk, Sampler.chunkAttachments(chunk, registries), attachments,
-					saved -> chunk.readAttachmentsFromNBT(registries, saved), Sampler.PATCH_STAMP_ID::equals);
+		var outcome = AtomicRollbackJournal.apply(List.of(
+				AtomicRollbackJournal.entry("patch.blocks", () -> {
+					for (int index = 0; index < positions.length; index++) {
+						BlockPos pos = ChunkPage.unpack(positions[index], chunk.getPos(), minY);
+						if (!level.isOutsideBuildHeight(pos)
+								&& BlockWork.write(level, chunk, pos, states[index], writer, blocks, false)) {
+							restored.add(pos);
+						}
+					}
+				}, () -> BlockWork.undo(blocks, writer)),
+				AtomicRollbackJournal.entry("patch.machines",
+						() -> BlockWork.restoreBlockEntities(level, chunk, image, machines, new int[2]),
+						() -> BlockWork.undoBlockEntities(machines)),
+				AtomicRollbackJournal.entry("patch.attachments", () -> {
+					if (attachmentsKnown) AttachmentRestore.restore(chunk, before, attachments,
+							saved -> chunk.readAttachmentsFromNBT(registries, saved), Sampler.PATCH_STAMP_ID::equals);
+				}, () -> {
+					if (attachmentsKnown) AttachmentRestore.restore(chunk, attachments, before,
+							saved -> chunk.readAttachmentsFromNBT(registries, saved), Sampler.PATCH_STAMP_ID::equals);
+				})));
+		if (!outcome.applied()) {
+			var failure = new IllegalStateException("History patch " + sequence + " " + outcome.status(), outcome.failure());
+			outcome.inverseFailures().forEach(error -> failure.addSuppressed(error.failure()));
+			throw failure;
 		}
 		BlockWork.wakeInChunk(level, restored, chunk);
 		chunk.setUnsaved(true);

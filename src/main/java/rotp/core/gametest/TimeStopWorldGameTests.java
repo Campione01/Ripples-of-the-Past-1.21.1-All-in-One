@@ -13,6 +13,7 @@ import com.mojang.authlib.GameProfile;
 import io.netty.channel.embedded.EmbeddedChannel;
 
 import rotp.core.api.power.PowerSkillUnlocks;
+import rotp.core.api.time.TimeFlowFields;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
@@ -743,6 +744,35 @@ public final class TimeStopWorldGameTests {
 		}));
 	}
 
+	@GameTest(template = "empty", batch = GameTestBatches.WORLD_QUEUE + "_fraction")
+	public static void aFluidKeepsFractionalTimeThroughOverlappingStops(GameTestHelper helper) {
+		Scene s = start(helper);
+		BlockPos pos = s.abs(2, 2, 2);
+		var scope = TimeFlowFields.Scope.area(s.level.dimension(), new ChunkPos(pos), 0);
+		var source = JojoMod.resLoc("test_fluid_clock");
+		var server = s.level.getServer();
+		s.level.scheduleTick(pos, Fluids.WATER, 10);
+		s.field = TimeFlowFields.add(server, new TimeFlowFields.Field(source, scope, 1.5F, e -> true));
+		long start = s.level.getGameTime();
+		helper.runAfterDelay(1, () -> s.guarded(() -> {
+			int first = s.stop(200);
+			int second = s.stop(200, 1);
+			TimeFlowFields.update(server, s.field, new TimeFlowFields.Field(source, scope, 0.5F, e -> true));
+			s.state.removeInstance(first);
+			helper.runAfterDelay(2, () -> s.guarded(() -> {
+				s.state.removeInstance(second);
+				s.state.tickOnLevelTick();
+				var ticks = (LevelChunkTicks<net.minecraft.world.level.material.Fluid>) s.level.getChunkAt(pos).getFluidTicks();
+				var water = ticks.getAll().filter(tick -> tick.pos().equals(pos) && tick.type() == Fluids.WATER)
+						.findFirst().orElseThrow();
+				helper.assertTrue(s.level.getGameTime() == start + 3 && water.triggerTick() == start + 3 + 17,
+						"The remaining 8.5 local ticks at half speed must take 17 ticks after release: " + water);
+				ticks.removeIf(tick -> tick == water);
+				helper.succeed();
+			}));
+		}));
+	}
+
 	@GameTest(template = "empty", timeoutTicks = 120, batch = GameTestBatches.WORLD_QUEUE + "_reload")
 	public static void aStoppedChunkKeepsItsWorkOnReload(GameTestHelper helper) {
 		Scene s = start(helper);
@@ -857,6 +887,7 @@ public final class TimeStopWorldGameTests {
 		private final TimeStopState state;
 		private final List<Integer> stops = new ArrayList<>();
 		private FakePlayer user;
+		@Nullable private UUID field;
 		private BlockPos rowDust;
 		private boolean closed;
 
@@ -987,6 +1018,7 @@ public final class TimeStopWorldGameTests {
 				return;
 			}
 			closed = true;
+			if (field != null) TimeFlowFields.remove(level.getServer(), field);
 			for (int id : stops) {
 				state.removeInstance(id);
 			}
