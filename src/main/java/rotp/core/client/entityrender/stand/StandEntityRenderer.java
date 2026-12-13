@@ -167,6 +167,8 @@ public class StandEntityRenderer<
 		renderState.skin = skin;
 		renderState.visibleParts = HumanoidPart.ALL;
 		renderState.tint = tint;
+		// the clock of what sways with the age, the hair (StandHairSway), as in the world
+		renderState.ageInTicks = ticks;
 		renderState.visualContext = StandVisualContext.preview();
 		renderState.alpha = 1;
 		renderState.doScalingFromStandSkin = true;

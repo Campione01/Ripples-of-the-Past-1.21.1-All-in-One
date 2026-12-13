@@ -28,7 +28,10 @@ public record StandVisualContext(
 				classicEnabled && settings.standOutline);
 	}
 
+	// a menu asks for it every frame
+	private static final StandVisualContext PREVIEW = new StandVisualContext(1.0F, 1.0F, 1.0F, false, false, false);
+
 	public static StandVisualContext preview() {
-		return new StandVisualContext(1.0F, 1.0F, 1.0F, false, false, false);
+		return PREVIEW;
 	}
 }
