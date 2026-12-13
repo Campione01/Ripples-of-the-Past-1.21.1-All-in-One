@@ -72,6 +72,10 @@ public class PreFrameEntityAnimCalc {
 		public float phaseLength = -1;
 		public float phaseCompletion;
 		public float recoveryIdleBlend;
+		/** The previous punch's offset still carried through a cut windup (ActionAnimationTiming.cutWindupShare). */
+		public float cutWindupShare;
+		/** The clip time a cut windup starts to show at. */
+		public float cutWindupStart;
 		
 		public void reset() {
 			this.animSet = null;
@@ -94,6 +98,8 @@ public class PreFrameEntityAnimCalc {
 	private static final ActionAnimIdentifier GENERIC_BARRAGE_ANIM = ActionAnimIdentifier.getOrCreate("barrage", false);
 	private static final AnimFramePose RECOVERY_IDLE_POSE = new AnimFramePose();
 	private static final Vector3f RECOVERY_IDLE_TARGET = new Vector3f();
+	private static final AnimFramePose CUT_WINDUP_POSE = new AnimFramePose();
+	private static final Vector3f CUT_WINDUP_TARGET = new Vector3f();
 
 	public static void onBeforeEntitiesRender(ClientLevel level) {
 		Minecraft mc = Minecraft.getInstance();
@@ -352,6 +358,12 @@ public class PreFrameEntityAnimCalc {
 				boolean zeroWindup = previousPunch != null && action instanceof StandEntityPunch
 						&& action.phasesLength.getFloat(ActionPhase.WINDUP) == 0;
 				AnimFramePose windupPose = zeroWindup ? null : previousPunch;
+				AnimFramePose cutWindupFirst = null;
+				if (windupPose != null && animVariables.cutWindupShare > 0) {
+					// before the frame's own pose: each pose leaves the clip's queries evaluated at its time
+					cutWindupFirst = anim.calcAnimPose(molangVariables, windupPose, animVariables.cutWindupStart, 1,
+							CUT_WINDUP_POSE, CUT_WINDUP_TARGET);
+				}
 				pose = anim.calcAnimPose(molangVariables, windupPose, timeSeconds, 1);
 				if (action instanceof JojoPoseAction.PosingInstance) {
 					// pose clips are made on the official player rig; other clips may name a real part head_rot
@@ -363,6 +375,11 @@ public class PreFrameEntityAnimCalc {
 				if (zeroWindup) {
 					float blend = ActionAnimationTiming.skippedWindupBlend(animVariables.actionPhase, animVariables.phaseTime);
 					if (blend < 1F) pose.blendToward(previousPunch, 1F - blend);
+				}
+				if (cutWindupFirst != null) {
+					// A windup cut to its tail would start away from where the previous punch left the bones (a jump of up to
+					// 108 degrees at attack speed 20): the tail plays as made, offset by that difference until the impact.
+					pose.addDifference(previousPunch, cutWindupFirst, animVariables.cutWindupShare);
 				}
 				if (animVariables.recoveryIdleBlend > 0) {
 					RotpAnimDefinition idle = stand != null ? getStandAnim(standSkin, idleAnim, idleAnim, stand.isArmsOnlyMode()).anim : null;

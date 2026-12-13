@@ -5,6 +5,7 @@ import java.util.Map;
 
 import org.joml.Vector3f;
 
+import rotp.core.client.entityanim.action.ActionAnimationTiming;
 import rotp.core.compat.v1_21_4.missingmethods._PartPose;
 import rotp.core.util.functions.MathUtil;
 
@@ -75,6 +76,27 @@ public class AnimFramePose {
 					MathUtil.wrapRadians(destRot.x - from.rotationOffset.x) * weight,
 					MathUtil.wrapRadians(destRot.y - from.rotationOffset.y) * weight,
 					MathUtil.wrapRadians(destRot.z - from.rotationOffset.z) * weight);
+		}
+	}
+
+	/** Adds (to - from) * weight to the bone offsets, treating a bone absent from any of the poses as its unanimated pivot. */
+	public void addDifference(AnimFramePose to, AnimFramePose from, float weight) {
+		for (String bone : to.pose.keySet()) {
+			getForModelPart(bone);
+		}
+		for (String bone : from.pose.keySet()) {
+			getForModelPart(bone);
+		}
+		for (var entry : pose.entrySet()) {
+			ModelPartFrame frame = entry.getValue();
+			ModelPartFrame a = to.getIfPresent(entry.getKey());
+			ModelPartFrame b = from.getIfPresent(entry.getKey());
+			ActionAnimationTiming.addDifference(frame.positionOffset, a != null ? a.positionOffset : ZERO_OFFSET,
+					b != null ? b.positionOffset : ZERO_OFFSET, weight, false);
+			ActionAnimationTiming.addDifference(frame.scaleOffset, a != null ? a.scaleOffset : ZERO_OFFSET,
+					b != null ? b.scaleOffset : ZERO_OFFSET, weight, false);
+			ActionAnimationTiming.addDifference(frame.rotationOffset, a != null ? a.rotationOffset : ZERO_OFFSET,
+					b != null ? b.rotationOffset : ZERO_OFFSET, weight, true);
 		}
 	}
 	
