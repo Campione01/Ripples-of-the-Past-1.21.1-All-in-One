@@ -301,6 +301,8 @@
     "client.timestop.ClientLevelTimeStopTickMixin",
     "client.timestop.ProjectileTimeStopSpawnRotationMixin",
     "client.timestop.LevelRendererTimeStopMixin",
+	"client.hitfeel.LivingEntityHitFeelMixin",
+	"client.hitfeel.LevelRendererHitStopMixin",
     "client.timestop.MinecraftTimeStopAccessor",
     "client.timestop.ParticleEngineTimeStopMixin",
     "client.timestop.TextureManagerTimeStopMixin",

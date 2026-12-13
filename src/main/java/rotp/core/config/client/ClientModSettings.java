@@ -30,6 +30,7 @@ public class ClientModSettings {
 
 	public static class Settings {
 		private static final float DEFAULT_STAND_TRANSPARENCY = 25.0F;
+		public static final float DEFAULT_HIT_FEEL_STRENGTH = 0.5F;
 
 		public float standStatsTranslucency = 0.75F;
 		public boolean standStatsInvertBnW = false;
@@ -66,6 +67,11 @@ public class ClientModSettings {
 		public boolean ownAfkMenacingFirstPerson = true;
 		public boolean characterVoiceLines = true;
 		public boolean screenSplash = false;
+		/** Hit feel (rotp.core.client.hitfeel.HitFeel): off by default, as neither 1.16 nor the official port had it. */
+		public boolean hitStop = false;
+		public float hitStopStrength = DEFAULT_HIT_FEEL_STRENGTH;
+		public boolean cameraShake = false;
+		public float cameraShakeStrength = DEFAULT_HIT_FEEL_STRENGTH;
 		/** How many ticks before a fated moment its gold phantom appears (rotp.core.api.phantom.PhantomMoments). */
 		public int phantomMomentLeadTicks = PhantomMoments.DEFAULT_LEAD_TICKS;
 		public boolean toggleDisableHotbars = false;
@@ -84,6 +90,8 @@ public class ClientModSettings {
 		private void sanitize() {
 			standTransparency = clampTransparency(standTransparency);
 			standOthersTransparency = clampTransparency(standOthersTransparency);
+			hitStopStrength = clampUnit(hitStopStrength);
+			cameraShakeStrength = clampUnit(cameraShakeStrength);
 			if (standAura == null) {
 				standAura = new StandAuraSettings();
 			}
@@ -118,6 +126,10 @@ public class ClientModSettings {
 				return DEFAULT_STAND_TRANSPARENCY;
 			}
 			return Math.max(0.0F, Math.min(100.0F, transparency));
+		}
+
+		private static float clampUnit(float strength) {
+			return Float.isFinite(strength) ? Math.max(0.0F, Math.min(1.0F, strength)) : DEFAULT_HIT_FEEL_STRENGTH;
 		}
 	}
 

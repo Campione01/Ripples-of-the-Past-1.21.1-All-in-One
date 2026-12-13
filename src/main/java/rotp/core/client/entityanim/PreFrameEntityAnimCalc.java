@@ -17,6 +17,7 @@ import rotp.core.client.entityanim.pose.AnimatedEntity;
 import rotp.core.client.entityanim.pose.OfficialRigPose;
 import rotp.core.mechanics.jojopose.JojoPoseAction;
 import rotp.core.mechanics.jojopose.client.ClientJojoPoseLoader;
+import rotp.core.client.hitfeel.HitStop;
 import rotp.core.client.entityrender.stand.StandEntityModel;
 import rotp.core.client.entityrender.stand.StandEntityRenderer;
 import rotp.core.client.standskin.StandSkin;
@@ -99,6 +100,10 @@ public class PreFrameEntityAnimCalc {
 		DeltaTracker deltaTracker = mc.getTimer();
 		TickRateManager tickRateManager = level.tickRateManager();
 		for (Entity entity : level.entitiesForRendering()) {
+			// a hit holds the picture of this entity: it keeps the pose it has (HitFeel)
+			if (HitStop.holds(entity.getId())) {
+				continue;
+			}
 			float partialTick = deltaTracker.getGameTimeDeltaPartialTick(!tickRateManager.isEntityFrozen(entity));
 			@Nullable AnimFramePose pose = null;
 			if (entity instanceof LivingEntity living) {
