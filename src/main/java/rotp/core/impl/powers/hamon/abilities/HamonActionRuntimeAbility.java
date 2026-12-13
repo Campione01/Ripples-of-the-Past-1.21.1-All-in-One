@@ -18,6 +18,7 @@ import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
+import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.mechanics.JojoDefinitions;
 import rotp.core.util.functions.JojoModUtil;
 import rotp.core.impl.powers.hamon.HamonData;
@@ -395,6 +396,11 @@ public class HamonActionRuntimeAbility extends EntityActionAbility {
 
 		public HamonRuntimeActionInstance(EntityActionType ability) {
 			super(ability);
+		}
+
+		@Override
+		protected ActionTarget captureActionTargetFromAim(LivingEntity aimingEntity) {
+			return setActionTargetSnapshot(HamonAbilityHelpers.getAimTarget(aimingEntity, aimingEntity.level()));
 		}
 
 		// 1.16 HamonAction.afterClick: an accepted technique becomes the one the aura takes its colour from.

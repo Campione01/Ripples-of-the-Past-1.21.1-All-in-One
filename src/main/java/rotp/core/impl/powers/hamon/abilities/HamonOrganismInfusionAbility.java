@@ -161,7 +161,8 @@ public class HamonOrganismInfusionAbility extends HamonActionRuntimeAbility {
 		public void onActionSet(EntityActionInstance prevAction) {
 			LivingEntity user = getPowerUser();
 			if (user != null) {
-				setActionTargetSnapshot(organismInfusionTarget(user, user.level(), captureActionTargetFromAim(user)));
+				ActionTarget aim = HamonAbilityHelpers.getAimTarget(user, user.level());
+				setActionTargetSnapshot(organismInfusionTarget(user, user.level(), aim));
 				HamonData.setLastAuraAbility(user, this);
 			}
 		}

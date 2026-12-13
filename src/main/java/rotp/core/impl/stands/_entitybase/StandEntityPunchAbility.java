@@ -10,6 +10,7 @@ import javax.annotation.Nullable;
 import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.api.perception.PerceptionBlockers;
+import rotp.core.api.stand.StandPunchTargetRedirects;
 import rotp.core.api.stand.StandSkillWalls;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientGlobals;
@@ -772,12 +773,18 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 	}
 
 	public static ActionTarget validatePunchTarget(StandEntity stand, ActionTarget target) {
+		return validatePunchTarget(stand, target, false);
+	}
+
+	private static ActionTarget validatePunchTarget(StandEntity stand, ActionTarget target, boolean conducted) {
 		Level level = stand.level();
 		target = target != null ? target.resolveEntityId(level) : ActionTarget.EMPTY;
 		if (target.isEmpty(level)) {
 			return ActionTarget.EMPTY;
 		}
-		if (!strikeReaches(stand, target)) {
+		// A conducted punch reached the line. Its living endpoint still has to be a legal attack target.
+		if (conducted ? !(target.getEntity() instanceof LivingEntity living && living.level() == level)
+				: !strikeReaches(stand, target)) {
 			return ActionTarget.EMPTY;
 		}
 		if (target.getType() == TargetType.ENTITY) {
@@ -1006,6 +1013,10 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 	 */
 	private static ActionTarget getFreshPunchTarget(StandEntity stand, ActionTarget preferredTarget,
 			boolean retainPreferredTarget, CrosshairRule rule, boolean keptByTask) {
+		ActionTarget conducted = StandPunchTargetRedirects.find(stand, preferredTarget);
+		if (conducted != null) {
+			return validatePunchTarget(stand, conducted, true);
+		}
 		Level level = stand.level();
 		LivingEntity user = stand.getUser();
 		ActionTarget target = !retainPreferredTarget ? ActionTarget.EMPTY
@@ -1478,8 +1489,7 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 	private static ActionTarget standPrecisionRayTarget(StandEntity stand, Predicate<Entity> canTarget,
 			boolean wallsHideEntities) {
 		LivingEntity user = stand.getUser();
-		double reach = user != null && !stand.isManuallyControlled()
-				? userAimReach(user, stand) : stand.getAttributeValue(Attributes.BLOCK_INTERACTION_RANGE);
+		double reach = standAimReach(stand);
 		Predicate<Entity> filter = canTarget.and(entity -> entity != user);
 		if (!aimAssist(user)) {
 			return HitResultUtil.clip(stand.getEyePosition(), stand.getLookAngle(), reach, reach, stand.level(), filter, stand, 0,
@@ -1487,6 +1497,13 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 		}
 		return StandPrecisionRay.closestWithPriority(StandPrecisionRay.clipTargets(stand, reach,
 				filter, 0, stand.getPrecision(), wallsHideEntities));
+	}
+
+	/** 1.16 StandEntity.getAimDistance, also used by attacks that intersect a line. */
+	public static double standAimReach(StandEntity stand) {
+		LivingEntity user = stand.getUser();
+		return user != null && !stand.isManuallyControlled()
+				? userAimReach(user, stand) : stand.getAttributeValue(Attributes.BLOCK_INTERACTION_RANGE);
 	}
 
 	/**
