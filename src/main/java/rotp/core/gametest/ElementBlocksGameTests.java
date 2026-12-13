@@ -138,11 +138,18 @@ public final class ElementBlocksGameTests {
 				&& level.getBlockState(pos).is(Blocks.FROSTED_ICE)
 				&& level.getBlockTicks().hasScheduledTick(pos, Blocks.FROSTED_ICE),
 				"Did not create temporary frosted ice with a scheduled tick");
-		helper.succeedWhen(() -> {
-			helper.assertTrue(level.getBlockState(pos) == Blocks.WATER.defaultBlockState(),
-					"Scheduled frosted ice did not thaw in bright light");
-			CrazyDRestoreTerrainAbility.forgetBrokenBlocks(level, List.of(pos));
-		});
+		// A GameTest chunk need not be ticking blocks. Let its light engine settle, then execute
+		// the four scheduled vanilla age steps without depending on a player ticket.
+		helper.startSequence().thenWaitUntil(() -> helper.assertTrue(level.getMaxLocalRawBrightness(pos) > 11,
+				"Glowstone must illuminate the ice before the thaw check"))
+				.thenExecute(() -> {
+					for (int step = 0; step < 4 && level.getBlockState(pos).is(Blocks.FROSTED_ICE); step++) {
+						level.getBlockState(pos).tick(level, pos, level.random);
+					}
+					helper.assertTrue(level.getBlockState(pos) == Blocks.WATER.defaultBlockState(),
+							"Vanilla frosted ice did not thaw in bright light: " + level.getBlockState(pos));
+					CrazyDRestoreTerrainAbility.forgetBrokenBlocks(level, List.of(pos));
+				}).thenSucceed();
 	}
 
 	@GameTest(template = "empty", batch = "interplay_block_budget")
