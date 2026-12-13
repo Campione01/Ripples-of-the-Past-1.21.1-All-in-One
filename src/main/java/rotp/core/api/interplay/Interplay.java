@@ -1,6 +1,8 @@
 package rotp.core.api.interplay;
 
 import java.util.EnumSet;
+import java.util.EnumMap;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
@@ -68,6 +70,33 @@ public final class Interplay {
         return result;
     }
 
+    public static void charge(Entity entity, Element element, int strength, int ticks, UUID source) {
+        if (entity.level().isClientSide()) return;
+        long now = entity.level().getGameTime();
+        var key = ModDataAttachmentTypes.ELEMENT_CHARGES.get();
+        var next = new EnumMap<Element, ElementCharge>(Element.class);
+        if (entity.hasData(key)) {
+            for (var previous : entity.getData(key).values()) {
+                if (previous.expiresAt() > now) next.put(previous.element(), previous);
+            }
+        }
+        next.put(element, new ElementCharge(element, strength, now + ticks, source));
+        entity.setData(key, next);
+    }
+
+    public static java.util.Optional<ElementCharge> chargeOf(Entity entity, Element element) {
+        var key = ModDataAttachmentTypes.ELEMENT_CHARGES.get();
+        if (!entity.hasData(key)) return java.util.Optional.empty();
+        ElementCharge charge = entity.getData(key).get(element);
+        return charge != null && charge.expiresAt() > entity.level().getGameTime()
+                ? java.util.Optional.of(charge) : java.util.Optional.empty();
+    }
+
+    public static int strength(Entity entity, Element element) {
+        return chargeOf(entity, element).map(ElementCharge::strength)
+                .orElseGet(() -> elementsOf(entity).contains(element) ? 1 : 0);
+    }
+
     public static EnumSet<Element> elementsOf(Entity entity) {
         EnumSet<Element> result = EnumSet.noneOf(Element.class);
         for (Element element : ELEMENTS) {
@@ -82,6 +111,13 @@ public final class Interplay {
         }
         if (entity.isOnFire() || entity instanceof DamagingEntity projectile && projectile.isFiery()) result.add(Element.FIRE);
         if (entity.getTicksFrozen() > 0) result.add(Element.COLD);
+        if (entity instanceof StandEntity stand && stand.isSilverChariotRapierOnFire()) result.add(Element.FIRE);
+        var charges = ModDataAttachmentTypes.ELEMENT_CHARGES.get();
+        if (entity.hasData(charges)) {
+            for (ElementCharge charge : entity.getData(charges).values()) {
+                if (charge.expiresAt() > entity.level().getGameTime()) result.add(charge.element());
+            }
+        }
         return result;
     }
 }

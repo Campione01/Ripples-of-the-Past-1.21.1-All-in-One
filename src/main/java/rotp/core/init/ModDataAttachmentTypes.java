@@ -8,6 +8,8 @@ import com.mojang.serialization.Codec;
 
 import rotp.core.JojoModLivingVariables;
 import rotp.core.api.interplay.ElementFields;
+import rotp.core.api.interplay.Element;
+import rotp.core.api.interplay.ElementCharge;
 import rotp.core.api.interplay.MoisturePayload;
 import rotp.core.adventure.npc.PowerUserMobEntity;
 import rotp.core.api.entity.PlayerForms;
@@ -86,6 +88,10 @@ public final class ModDataAttachmentTypes {
 					() -> new MoisturePayload(net.minecraft.world.level.Level.OVERWORLD, java.util.List.of())).build());
 
 	// Entity
+
+	public static final Supplier<AttachmentType<java.util.Map<Element, ElementCharge>>> ELEMENT_CHARGES =
+			ATTACHMENT_TYPES.register("element_charges", () -> AttachmentType.builder(
+					() -> java.util.Map.<Element, ElementCharge>of()).sync(ElementCharge.SYNC).build());
 
 	public static final Supplier<AttachmentType<CompoundTag>> INTERPLAY_SEEN =
 			ATTACHMENT_TYPES.register("interplay_seen",
