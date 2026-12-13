@@ -544,6 +544,14 @@ tasks.register('directionalGravityV2SmokeTest', JavaExec) {
             'rotp.core.api.gravity.DirectionalGravityV2SmokeTest'
 }
 
+tasks.register('overwriteApiSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks overwrite provider registration, immutable values and common-side dependencies.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.api.overwrite.OverwriteApiSmokeTest'
+}
+
 tasks.register('networkPayloadSafetySmokeTest', JavaExec) {
     group = 'verification'
     description = 'Runs core network payload bounds and ownership contract tests.'
@@ -1233,6 +1241,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('temporalSuspensionSmokeTest')
     dependsOn tasks.named('abilityCooldownServerTailSmokeTest')
     dependsOn tasks.named('entitySoftLandingProvidersSmokeTest')
+    dependsOn tasks.named('overwriteApiSmokeTest')
     dependsOn tasks.named('networkPayloadSafetySmokeTest')
     dependsOn tasks.named('addonRuntimeCompatibilityGuardsSmokeTest')
     dependsOn tasks.named('stoneMaskArmorRenderContractSmokeTest')
