@@ -503,7 +503,7 @@ public final class LifeformFrontendSmokeTest {
 
 	// The lifeform menu: "[time] counts 6:41 · 2 points" in place of the flat "counted" tag (a narrow row: the time and
 	// the points); the meter keeps its label beside the whole title; the search by name, kind, mod: and a copy's Stand;
-	// the paging keys reach the list from the search, whose letters never close the menu; the slot frame.
+	// the paging keys reach the list from the search, whose letters never close the menu; the Hamon window and its slots.
 	private static void verifyLifeformMenu() {
 		Component counting = GoldExperienceLifeformsScreen.holdsText("menu.counting", "6:41", 2, true);
 		check(literal(counting).startsWith(rotp.core.client.textsymbols.IconSymbols.TIME + " "), "the time icon first");
@@ -533,8 +533,16 @@ public final class LifeformFrontendSmokeTest {
 		check(!screen.contains("maxCounted(") && screen.contains("query=SearchQuery.parse(value);"),
 				"the old counted cap is gone; the search is the shared one");
 		String list = source("impl/stands/goldexperience/client/GoldExperienceLifeformList.java");
-		check(list.contains("PaperKit.slotFrame(graphics,left,frameY);") && !list.contains("PaperKit.ACCENT_FILL")
-				&& !list.contains("TILE"), "rows in ROTP's slot frame, no flat tag or tile");
+		check(list.contains("HamonWindow.slot(graphics,theme,left,slotY,revertible?HamonWindow.Slot.OPEN:HamonWindow.Slot.CLOSED);")
+				&& list.contains("extendsHamonList<GoldExperienceLifeformList.Entry>") && !list.contains("PaperKit.slotFrame")
+				&& !list.contains("PaperKit.ACCENT_FILL") && !list.contains("TILE"),
+				"rows in Hamon slots, open while they can be reverted; no paper frame, flat tag or tile");
+		check(list.contains("Button.builder(Component.empty(),pressed->act())") && !list.contains("PaperKit.Action"),
+				"Revert and Remove are vanilla buttons that act");
+		check(screen.contains("HamonWindow.frame(graphics,theme,window);") && screen.contains("renderTabs(graphics,this,theme);")
+				&& screen.contains("renderTabTooltip(graphics,this,mouseX,mouseY,false);") && screen.contains("newHamonSearchField(")
+				&& !screen.contains("PaperKit.WINDOW") && !screen.contains("TooltipParams") && !screen.contains("LifeformClearButton"),
+				"the menu in the Hamon window: the theme's tabs, vanilla tooltips, the kit's search box");
 
 		// P-GE-02: picking a row never reverts or forgets it; a revertible row has its own Revert button, a permanent row
 		// its own Remove button, which only takes it off the panel

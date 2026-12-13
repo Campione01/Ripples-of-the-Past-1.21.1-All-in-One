@@ -1385,7 +1385,6 @@
   "jojo_ripples.choose_lifeform.adult": "Adult",
   "jojo_ripples.choose_lifeform.baby": "Baby",
   "jojo_ripples.lifeforms.title": "Lifeforms",
-  "jojo_ripples.lifeforms.hint": "Click a lifeform to revert it",
   "jojo_ripples.lifeforms.loading": "Loading your lifeforms...",
   "jojo_ripples.lifeforms.empty": "You have not created any lifeforms.",
   "jojo_ripples.lifeforms.distance": "%sm",

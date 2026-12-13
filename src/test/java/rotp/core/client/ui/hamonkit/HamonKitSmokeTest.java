@@ -23,8 +23,8 @@ import net.minecraft.resources.ResourceLocation;
 /**
  * The Hamon window kit without a game, against the concept sheet the owner approved (v2): the grain, the colours each
  * Stand's skin makes, an override file, the text rule of light and dark insides, the baked frame and tabs, the window's
- * size on small and large screens, the long bar, the files the kit draws, the slot grid and its strip, and the groups by
- * mod. Pass check names to run only those.
+ * size on small and large screens, the long bar, the files the kit draws, the slot grid and its strip, the groups by
+ * mod, and the search box and the list's bar. Pass check names to run only those.
  */
 public final class HamonKitSmokeTest {
 	private static final Path ASSETS = Path.of("src/main/resources/assets/jojo_ripples");
@@ -43,6 +43,7 @@ public final class HamonKitSmokeTest {
 		CHECKS.put("kitFiles", HamonKitSmokeTest::kitFiles);
 		CHECKS.put("slotGrid", HamonKitSmokeTest::slotGrid);
 		CHECKS.put("modGroups", HamonKitSmokeTest::modGroups);
+		CHECKS.put("searchAndList", HamonKitSmokeTest::searchAndList);
 	}
 
 	private HamonKitSmokeTest() {}
@@ -360,6 +361,27 @@ public final class HamonKitSmokeTest {
 		}
 		String resources = read(Path.of("src/main/java/rotp/core/client/ModClientResources.java"));
 		check(resources.contains("event.registerReloadListener(HamonThemes.RELOAD);"), "themes reload with the resources");
+	}
+
+	// the search box's red cross, 8 x 7 and 12 in from its right, with the text 2 short of it; the list's bar measured as
+	// the paper list measures its clicks
+	private static void searchAndList() {
+		check(HamonSearchField.onClear(10, 20, 100, 20, 98, 26) && HamonSearchField.onClear(10, 20, 100, 20, 105.9, 32.9),
+				"the cross covers 98..105 x 26..32 of a box at 10, 20, 100 x 20");
+		check(!HamonSearchField.onClear(10, 20, 100, 20, 97.9, 26) && !HamonSearchField.onClear(10, 20, 100, 20, 106, 26)
+				&& !HamonSearchField.onClear(10, 20, 100, 20, 98, 25.9) && !HamonSearchField.onClear(10, 20, 100, 20, 98, 33),
+				"the cross ends where it is drawn");
+		check(HamonSearchField.textWidth(100) == 82 && 4 + HamonSearchField.textWidth(100) + 2 == 100 - 12,
+				"the text stops 2 short of the cross");
+		check(HamonSearchField.textWidth(10) == 1, "a box too small still has a text width");
+		String list = read(Path.of("src/main/java/rotp/core/client/ui/hamonkit/HamonList.java")).replaceAll("\\s+", "");
+		String paper = read(Path.of("src/main/java/rotp/core/config/client/screen/PaperList.java")).replaceAll("\\s+", "");
+		String thumb = "Math.min(ScrollPaging.thumb(height,height,getMaxPosition(),MIN_THUMB),height-4)";
+		check(list.contains(thumb) && paper.contains(thumb) && list.contains("MIN_THUMB=18;") && paper.contains("MIN_THUMB=18;"),
+				"the Hamon bar's thumb is the one the paper list's clicks measure");
+		check(list.contains("ScrollPaging.thumbTop(height,thumb,getScrollAmount(),maxScroll)")
+				&& list.contains("HamonWindow.scrollBar(graphics,theme.get(),getScrollbarPosition(),getY(),height,thumbY,thumb);")
+				&& !list.contains("PaperUi"), "the bar is the theme's, where the paper list takes its clicks, without paper shade");
 	}
 
 	// slots under headings at 28, one strip under its owner's row pushing the rows below down, the arrow keys as 1.16's

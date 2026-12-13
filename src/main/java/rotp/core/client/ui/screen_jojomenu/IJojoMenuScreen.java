@@ -4,6 +4,8 @@ import java.util.List;
 
 import javax.annotation.Nullable;
 
+import rotp.core.client.ui.hamonkit.HamonTheme;
+import rotp.core.client.ui.hamonkit.HamonWindow;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.ui.utils.tooltip.TooltipParams;
 import rotp.core.core.JojoMod;
@@ -41,22 +43,36 @@ public interface IJojoMenuScreen {
 	default List<TabCategory> activeCategories() { return TabCategory.getActiveCategories(); }
 
 	public default void renderTabs(GuiGraphics guiGraphics, Screen screen) {
+		renderTabs(guiGraphics, screen, (tabX, tabY, texX, texY) -> BlitFloat.blit(guiGraphics.pose(), screen.getMinecraft(),
+				TABS_TEXTURE, tabX, tabY, TAB_LENGTH, TAB_WIDTH, 0, texX, texY, TAB_LENGTH, TAB_WIDTH, 256, 256,
+				BlitFloat.NO_TINT));
+	}
+
+	/** The same tabs on a Hamon window page: vanilla's tabs in the theme's frame colour (HamonWindow#tab). */
+	public default void renderTabs(GuiGraphics guiGraphics, Screen screen, HamonTheme theme) {
+		renderTabs(guiGraphics, screen, (tabX, tabY, texX, texY) -> HamonWindow.tab(guiGraphics, theme, tabX, tabY, texX, texY));
+	}
+
+	/** Draws one tab of the sheet: where, and its kind and state on the sheet. */
+	@FunctionalInterface
+	interface TabBlit {
+		void blit(int tabX, int tabY, int texX, int texY);
+	}
+
+	private void renderTabs(GuiGraphics guiGraphics, Screen screen, TabBlit blit) {
 		int x = getWindowX(screen);
 		int y = getWindowY(screen);
 		int width = getWindowWidth();
 		TabCategory curCategory = getTabCategory();
 		Tab curTab = getTab();
-		
+
 		int tabX = x - TAB_LENGTH + 4;
 		int tabY = y;
 		boolean firstTab = true;
 		for (TabCategory category : activeCategories()) {
-			float texX = firstTab ? 0 : TAB_LENGTH;
-			float texY = TAB_LENGTH * 2 + (category == curCategory ? TAB_WIDTH : 0);
-			BlitFloat.blit(guiGraphics.pose(), screen.getMinecraft(), TABS_TEXTURE, 
-					tabX, tabY, TAB_LENGTH, TAB_WIDTH, 0, 
-					texX, texY, TAB_LENGTH, TAB_WIDTH, 256, 256, 
-					BlitFloat.NO_TINT);
+			int texX = firstTab ? 0 : TAB_LENGTH;
+			int texY = TAB_LENGTH * 2 + (category == curCategory ? TAB_WIDTH : 0);
+			blit.blit(tabX, tabY, texX, texY);
 			category.renderIcon(guiGraphics, tabX + 10, tabY + 6);
 			tabY += TAB_WIDTH;
 			firstTab = false;
@@ -67,12 +83,9 @@ public interface IJojoMenuScreen {
 			tabY = y;
 			firstTab = true;
 			for (Tab tab : curCategory.getActiveTabs()) {
-				float texX = TAB_LENGTH * 3 + (firstTab ? 0 : TAB_LENGTH);
-				float texY = TAB_LENGTH * 2 + (tab == curTab ? TAB_WIDTH : 0);
-				BlitFloat.blit(guiGraphics.pose(), screen.getMinecraft(), TABS_TEXTURE, 
-						tabX, tabY, TAB_LENGTH, TAB_WIDTH, 0, 
-						texX, texY, TAB_LENGTH, TAB_WIDTH, 256, 256, 
-						BlitFloat.NO_TINT);
+				int texX = TAB_LENGTH * 3 + (firstTab ? 0 : TAB_LENGTH);
+				int texY = TAB_LENGTH * 2 + (tab == curTab ? TAB_WIDTH : 0);
+				blit.blit(tabX, tabY, texX, texY);
 				tab.renderIcon(guiGraphics, tabX + 6, tabY + 6);
 				tabY += TAB_WIDTH;
 				firstTab = false;
@@ -81,6 +94,11 @@ public interface IJojoMenuScreen {
 	}
 	
 	default void renderTabTooltip(GuiGraphics guiGraphics, Screen screen, int mouseX, int mouseY) {
+		renderTabTooltip(guiGraphics, screen, mouseX, mouseY, true);
+	}
+
+	/** The tab's name and lines; on paper, or in vanilla's dark tooltip as a Hamon window page shows it. */
+	default void renderTabTooltip(GuiGraphics guiGraphics, Screen screen, int mouseX, int mouseY, boolean paper) {
 		IJojoMenuTab tab = getTabAt(mouseX, mouseY, screen);
 		if (tab != null) {
 			Component name = tab.getName();
@@ -89,7 +107,9 @@ public interface IJojoMenuScreen {
 				Font font = screen.getMinecraft().font;
 				List<FormattedCharSequence> lines = JojoMenuTabTooltips.lines(name, tab.getTooltipExtraLines(), font::split);
 				screen.setTooltipForNextRenderPass(lines);
-				TooltipParams.set(TooltipParams.paperStyle());
+				if (paper) {
+					TooltipParams.set(TooltipParams.paperStyle());
+				}
 //				guiGraphics.renderTooltip(_Screen.getFont(screen), name, mouseX, mouseY);
 			}
 		}
