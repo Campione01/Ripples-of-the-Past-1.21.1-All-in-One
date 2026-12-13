@@ -61,6 +61,8 @@ public class StandInfoScreen extends Screen implements IJojoMenuScreen {
 	private final ScrollGrip descriptionGrip = new ScrollGrip(description.scrolling, 6);
 	private String descriptionShown;
 	private final HoverTip hoverTip = HoverTip.onPaper();
+	// the add-ons' blocks that show this frame: they place the model as well as themselves
+	private List<StandInfoBlocks.Block> shownBlocks = List.of();
 
 	public StandInfoScreen(TabCategory category, Tab tab) {
 		this(category, tab,
@@ -113,7 +115,8 @@ public class StandInfoScreen extends Screen implements IJojoMenuScreen {
 				x, y, width, height, 0, 
 				0, 0, width, height, 256, 256, 
 				BlitFloat.NO_TINT);
-		
+
+		shownBlocks = StandInfoBlocks.visible();
 		if (standData != null && standData.hasPower()) {
 			renderContents(standData, guiGraphics, mouseX, mouseY,
 					minecraft.player, true, true, true);
@@ -127,7 +130,7 @@ public class StandInfoScreen extends Screen implements IJojoMenuScreen {
 
 	// the add-ons' blocks about the player, cut at the area's edges
 	private void renderBlocks(GuiGraphics guiGraphics, int x, int y, int mouseX, int mouseY) {
-		List<StandInfoBlocks.Block> blocks = StandInfoBlocks.visible();
+		List<StandInfoBlocks.Block> blocks = shownBlocks;
 		if (blocks.isEmpty()) return;
 		int[] heights = new int[blocks.size()];
 		for (int i = 0; i < heights.length; i++) {
@@ -250,7 +253,8 @@ public class StandInfoScreen extends Screen implements IJojoMenuScreen {
 		// stand model
 		if (standRender != null) {
 			float partialTick = ClientUtil.partialTick(Minecraft.getInstance().getTimer(), true);
-			standRender.renderInStandInfo(guiGraphics, mouseX, mouseY, tickCount + partialTick, x, y, 35);
+			standRender.renderInStandInfo(guiGraphics, mouseX, mouseY, tickCount + partialTick,
+					StandInfoBlocks.modelLeft(x, width, !shownBlocks.isEmpty()), y, 35);
 		}
 		
 		

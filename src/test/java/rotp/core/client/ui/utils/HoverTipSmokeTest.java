@@ -94,6 +94,17 @@ public final class HoverTipSmokeTest {
 				"the page does not draw the blocks, or the hover box is not last");
 		require(page.contains("guiGraphics.enableScissor(left,top,left+StandInfoBlocks.WIDTH,top+StandInfoBlocks.HEIGHT);"),
 				"a block can draw outside its area");
+		// R775: with a block showing the Stand's model keeps the page's left part; with none it takes the page's middle
+		require(StandInfoBlocks.modelLeft(100, 230, true) == 100, "a block on the page moved the Stand's model");
+		require(StandInfoBlocks.modelLeft(100, 230, false) + StandInfoBlocks.MODEL_MIDDLE == 100 + 230 / 2,
+				"with no block showing, the Stand's model is off the page's middle");
+		require(page.contains("StandInfoBlocks.modelLeft(x,width,!shownBlocks.isEmpty()),y,35);")
+				&& page.contains("shownBlocks=StandInfoBlocks.visible();") && page.contains("List<StandInfoBlocks.Block>blocks=shownBlocks;"),
+				"the page does not place the model by the blocks it draws this frame");
+		String skins = compact(source("client/standskin/StandSkinsScreen.java"));
+		require(skins.contains("renderStandModel(gui,windowX+45,") && skins.contains("renderStandModel(gui,windowX+60,")
+				&& skins.contains("renderSkinIcon(gui,skin,windowX+52,"),
+				"the model's figures or its icon left the middle StandInfoBlocks.MODEL_MIDDLE names");
 		for (String handler : List.of("mouseClicked(doublemouseX,doublemouseY,intbutton){hoverTip.cancel();",
 				"mouseDragged(doublemouseX,doublemouseY,intbutton,doubledragX,doubledragY){hoverTip.cancel();",
 				"mouseScrolled(doublemouseX,doublemouseY,doublescrollX,doublescrollY){hoverTip.cancel();")) {
