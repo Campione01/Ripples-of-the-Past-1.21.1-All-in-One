@@ -121,7 +121,9 @@ public final class ConfigWidgetRules {
 					"speciesScalesStandStats", "largeSpeciesThreshold", "vanillaBabyStatScale", "vanillaBabyVisualScale",
 					"maidMarriageStageStatScales", "maidMarriageStageVisualScales", "statShrinkFloor", "growthSoftCap",
 					"growthSoftOverflow", "incomingDamageMaxMultiplier", "momentumDamageMaxMultiplier", "attackSpeedFloor",
-					"smallBodyBlockBreaking", "smallBodyMinBreakFactor",
+					"smallBodyBlockBreaking", "smallBodyFullBlockRank", "smallBodyHalfBlockRank", "smallBodyDecorationRank",
+					"smallBodyHumanBaselinePower", "smallBodyHumanBaselineSpeed", "smallBodyBreakSpeedA", "smallBodyBreakSpeedB",
+					"smallBodyBreakSpeedC", "smallBodyBreakSpeedD", "smallBodyBreakSpeedE",
 					"meleeImpulse", "standScaleMin", "standScaleMax", "reachAndMoveScaleMin", "reachAndMoveScaleMax",
 					"reachAndMoveExponent", "projectileScaleMin", "projectileScaleMax", "projectileExponent", "fxScaleMin",
 					"fxScaleMax", "rangeScaleMin", "rangeScaleMax", "rangeExponent", "standSpeedScaleMin", "standSpeedScaleMax",
@@ -146,7 +148,6 @@ public final class ConfigWidgetRules {
 			BODY_SCALE + "incomingDamageMaxMultiplier", BODY_SCALE + "scaleIncomingDamage",
 			BODY_SCALE + "momentumDamageMaxMultiplier", BODY_SCALE + "scaleIncomingDamage",
 			BODY_SCALE + "attackSpeedFloor", BODY_SCALE + "scaleBodyBaseAttributes",
-			BODY_SCALE + "smallBodyMinBreakFactor", BODY_SCALE + "smallBodyBlockBreaking",
 			BODY_SCALE + "meleeImpulse", BODY_SCALE + "scaleBodyBaseAttributes",
 			BODY_SCALE + "scaleNonStandSkillDamage", BODY_SCALE + "scaleNonStandPowers");
 
@@ -600,6 +601,9 @@ public final class ConfigWidgetRules {
 	}
 
 	public static @Nullable String enabledBy(String key) {
+		if (key.startsWith(BODY_SCALE + "smallBody") && !key.equals(BODY_SCALE + "smallBodyBlockBreaking")) {
+			return BODY_SCALE + "smallBodyBlockBreaking";
+		}
 		return ENABLED_BY.get(key);
 	}
 

@@ -17,7 +17,6 @@ import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingKnockBackEvent;
 import rotp.core.JojoModConfig;
 import rotp.core.JojoModLivingVariables;
-import rotp.core.api.stand.StandBlockBreaking;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.core.JojoMod;
 import rotp.core.customobjects.DamageSourceModified;
@@ -45,10 +44,9 @@ public final class EntityBodyScaleApplier {
 		if (mining != null) {
 			float physical = scaleMining ? StandUserSize.physicalScale(user, measured) : 1;
 			if (physical < 1) {
-				// Replace the old base adjustment. Tool and equipment bonuses scale with the whole speed.
+				// The rank rule works on the final BreakSpeed event. Cancel Pehkui's independent mining factor once.
 				mining.removeModifier(BASE);
-				double factor = StandBlockBreaking.factor(user, physical, config);
-				modifier(mining, MINING, factor / PehkuiScaleBridge.mining(user) - 1, Operation.ADD_MULTIPLIED_TOTAL);
+				modifier(mining, MINING, 1.0 / PehkuiScaleBridge.mining(user) - 1, Operation.ADD_MULTIPLIED_TOTAL);
 			}
 			else {
 				mining.removeModifier(MINING);

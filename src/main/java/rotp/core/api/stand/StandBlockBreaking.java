@@ -1,65 +1,190 @@
 package rotp.core.api.stand;
 
+import java.util.function.Predicate;
+
 import javax.annotation.Nullable;
 
+import org.jetbrains.annotations.ApiStatus;
+
+import net.minecraft.Util;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Explosion;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.event.level.ExplosionEvent;
-import org.jetbrains.annotations.ApiStatus;
 import rotp.core.JojoModConfig;
+import rotp.core.JojoModConfig.BodyScale;
+import rotp.core.JojoModLivingVariables;
 import rotp.core.core.JojoMod;
 import rotp.core.customobjects.entity_projectile.DamagingEntity;
+import rotp.core.init.ModEntityAttributes;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.ServerBlockDestroyTracker;
 
-/** Block damage follows the physical user, including a self-shrink that preserves Stand stats. */
+/** Physical size turns on the rule. The user's current Stand stats decide strength and speed. */
 @EventBusSubscriber(modid = JojoMod.MOD_ID)
 public final class StandBlockBreaking {
+	private static final TagKey<Block> FULL = blockTag("full");
+	private static final TagKey<Block> HALF = blockTag("half");
+	private static final TagKey<Block> DECORATION = blockTag("decoration");
+
 	private StandBlockBreaking() {}
 
-	/** The harvest tier stays available even when Creative or the configured floor makes hits instant. */
-	public static boolean usesPhysicalSize(StandEntity stand) {
-		LivingEntity user = stand.getUser();
-		if (user == null) return false;
+	private static TagKey<Block> blockTag(String name) {
+		return TagKey.create(Registries.BLOCK, ResourceLocation.fromNamespaceAndPath("rotp", "small_body/" + name));
+	}
+
+	private static StandStatRank required(BodyScale config, Level level, BlockPos pos, BlockState state) {
+		if (state.is(FULL)) return config.smallBodyFullBlockRank.get();
+		if (state.is(HALF)) return config.smallBodyHalfBlockRank.get();
+		if (state.is(DECORATION)) return config.smallBodyDecorationRank.get();
+		if (state.is(BlockTags.SLABS)) return config.smallBodyHalfBlockRank.get();
+		if (state.getCollisionShape(level, pos).isEmpty()) return config.smallBodyDecorationRank.get();
+
+		double volume = 0;
+		// VoxelShape splits its occupied volume into non-overlapping boxes, including each stair step.
+		for (var box : state.getShape(level, pos).toAabbs()) {
+			volume += box.getXsize() * box.getYsize() * box.getZsize();
+		}
+		if (volume <= 0.25) return config.smallBodyDecorationRank.get();
+		return volume < 0.75 ? config.smallBodyHalfBlockRank.get() : config.smallBodyFullBlockRank.get();
+	}
+
+	private static boolean applies(@Nullable LivingEntity user) {
+		if (user == null || user instanceof Player player && (player.isCreative() || player.getAbilities().instabuild)) return false;
 		var config = JojoModConfig.getCommonConfigInstance(user.level().isClientSide()).standBodyScale;
 		return config.enableBodyScale.get() && config.smallBodyBlockBreaking.get()
 				&& StandUserSize.physicalScale(user, StandUserSize.body(user)) < 1;
 	}
 
-	/** Multiply a move's existing fractional damage by this once. */
-	public static float factor(@Nullable LivingEntity actor) {
+	public static boolean usesPhysicalSize(StandEntity stand) {
+		return applies(stand.getUser());
+	}
+
+	private record Mining(LivingEntity user, BodyScale config, int power, float speed) {
+		boolean allows(Level level, BlockPos pos, BlockState state) {
+			if (power >= required(config, level, pos, state).index()) return true;
+			if (user instanceof ServerPlayer player) {
+				var data = JojoModLivingVariables.get(player);
+				long now = Util.getMillis();
+				if (now >= data.nextSmallBodyBreakHintMillis) {
+					data.nextSmallBodyBreakHintMillis = now + 3000;
+					player.displayClientMessage(Component.translatable("jojo_ripples.message.too_small_to_break"), true);
+				}
+			}
+			return false;
+		}
+
+		boolean hit(Level level, BlockPos pos, LivingEntity actor) {
+			BlockState state = level.getBlockState(pos);
+			if (state.isAir() || !allows(level, pos, state)) return false;
+			return speed >= 1 || level instanceof ServerLevel server
+					&& ServerBlockDestroyTracker.addStandHit(server, actor, pos.immutable(), state, speed);
+		}
+	}
+
+	@Nullable
+	private static Mining mining(@Nullable LivingEntity actor) {
 		LivingEntity user = actor instanceof StandEntity stand ? stand.getUser() : actor;
-		if (user == null) return 1;
-		var config = JojoModConfig.getCommonConfigInstance(user.level().isClientSide()).standBodyScale;
-		if (!config.enableBodyScale.get() || !config.smallBodyBlockBreaking.get()) return 1;
-		return factor(user, StandUserSize.physicalScale(user, StandUserSize.body(user)), config);
+		if (!applies(user)) return null;
+		BodyScale config = JojoModConfig.getCommonConfigInstance(user.level().isClientSide()).standBodyScale;
+		StandPower power = actor instanceof StandEntity stand ? stand.getUserPower() : StandPower.get(user);
+		double strength, speed;
+		float scale;
+		if (power != null && power.hasPower()) {
+			scale = StandUserSize.stand(actor).statScale();
+			// The user's synced attributes hold the ordinary Stand's unscaled stats even when recalled.
+			if (power.getSlot() == 0) {
+				strength = user.getAttributeValue(ModEntityAttributes.STAND_STRENGTH);
+				speed = user.getAttributeValue(ModEntityAttributes.STAND_SPEED);
+			}
+			else {
+				var stats = power.getPowerType().getStandStats();
+				float development = power.getStatsDevelopment();
+				strength = stats.power(development);
+				speed = stats.speed(development);
+			}
+		}
+		else {
+			scale = StandUserSize.of(user).statScale();
+			strength = config.smallBodyHumanBaselinePower.get();
+			speed = config.smallBodyHumanBaselineSpeed.get();
+		}
+		int full = StandStatRank.index(speed);
+		int current = StandStatRank.index(speed * scale);
+		float ratio = current == full ? 1 : (float) Math.min(1, config.breakSpeed(current) / config.breakSpeed(full));
+		return new Mining(user, config, StandStatRank.index(strength * scale), ratio);
 	}
 
+	/** Moves with their own progress tracker must check the block first, then weight each hit once. */
+	public static boolean canBreak(Level level, BlockPos pos, @Nullable LivingEntity actor) {
+		Mining mining = mining(actor);
+		return mining == null || mining.allows(level, pos, level.getBlockState(pos));
+	}
+
+	public static float factor(@Nullable LivingEntity actor) {
+		Mining mining = mining(actor);
+		return mining == null ? 1 : mining.speed;
+	}
+
+	/** @deprecated The current Stand stat scale determines the speed ratio. */
+	@Deprecated
 	@ApiStatus.Internal
-	public static float factor(LivingEntity user, float physical, JojoModConfig.BodyScale config) {
-		if (physical >= 1 || user instanceof Player player && (player.isCreative() || player.getAbilities().instabuild)) return 1;
-		return Math.max(physical, config.smallBodyMinBreakFactor.get().floatValue());
+	public static float factor(LivingEntity user, float physical, BodyScale config) {
+		return physical < 1 && config.smallBodyBlockBreaking.get() ? factor(user) : 1;
 	}
 
-	/** Call after the move's permission and material checks. Only a completed hit may destroy or drop the block. */
+	/** After normal permissions and material checks, only a completed hit can destroy or drop the block. */
 	public static boolean hit(Level level, BlockPos pos, @Nullable LivingEntity actor) {
-		float damage = factor(actor);
-		return damage >= 1 || level instanceof ServerLevel server && hit(server, pos, actor, damage);
+		Mining mining = mining(actor);
+		return mining == null || mining.hit(level, pos, actor);
 	}
 
-	private static boolean hit(ServerLevel level, BlockPos pos, LivingEntity actor, float damage) {
-		BlockState state = level.getBlockState(pos);
-		return !state.isAir() && ServerBlockDestroyTracker.addStandHit(level, actor, pos.immutable(), state, damage);
+	/** One set of ranks for the whole shock wave. */
+	@ApiStatus.Internal
+	public static Predicate<BlockPos> areaHits(ServerLevel level, @Nullable LivingEntity actor) {
+		Mining mining = mining(actor);
+		return mining == null ? pos -> true : pos -> mining.hit(level, pos, actor);
+	}
+
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public static void onBreakSpeed(PlayerEvent.BreakSpeed event) {
+		Player player = event.getEntity();
+		Mining mining = mining(player);
+		if (mining == null) return;
+		BlockPos pos = event.getPosition().orElse(player.blockPosition());
+		if (!mining.allows(player.level(), pos, event.getState())) {
+			event.setCanceled(true);
+			return;
+		}
+		event.setNewSpeed(event.getNewSpeed() * mining.speed);
+	}
+
+	@SubscribeEvent
+	public static void onBreak(BlockEvent.BreakEvent event) {
+		Player player = event.getPlayer();
+		Mining mining = mining(player);
+		if (mining != null && !mining.allows(player.level(), event.getPos(), event.getState())) {
+			event.setCanceled(true);
+		}
 	}
 
 	private static final ThreadLocal<Blast> NEXT_BLAST = new ThreadLocal<>();
@@ -113,10 +238,10 @@ public final class StandBlockBreaking {
 		Entity source = explosion.getDirectSourceEntity();
 		LivingEntity actor = blast != null ? blast.actor() : source instanceof StandEntity stand ? stand
 				: source instanceof DamagingEntity shot && shot.immunityPowerClass() == PowerClass.STAND ? shot.getOwner() : null;
-		float damage = factor(actor);
-		if (damage < 1) {
+		Mining mining = mining(actor);
+		if (mining != null) {
 			explosion.getToBlow().removeIf(pos -> blast != null && pos.equals(blast.alreadyHit())
-					|| !hit(level, pos, actor, damage));
+					|| !mining.hit(level, pos, actor));
 		}
 	}
 }

@@ -188,15 +188,14 @@ public class JojoModUtil {
 			}
 		}
 
-		float damage = entity instanceof StandEntity ? StandBlockBreaking.factor(entity) : 1;
+		var hits = StandBlockBreaking.areaHits(world, entity instanceof StandEntity ? entity : null);
 		Iterator<BlockPos> iter = blocks.iterator();
 		while (iter.hasNext()) {
 			BlockPos blockPos = iter.next();
 			BlockState blockState = world.getBlockState(blockPos);
 			if (world.isOutsideBuildHeight(blockPos) || blockState.isAir()
 					|| !JojoModUtil.canEntityDestroy(world, blockPos, blockState, entity)
-					|| damage < 1 && !rotp.core.subsystems.ServerBlockDestroyTracker.addStandHit(
-							world, entity, blockPos.immutable(), blockState, damage)) {
+					|| !hits.test(blockPos)) {
 				iter.remove();
 			}
 		}

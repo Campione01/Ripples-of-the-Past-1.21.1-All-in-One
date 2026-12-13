@@ -42,6 +42,7 @@ public class JojoModLivingVariables implements INBTSerializable<CompoundTag>, Ti
 	// Body modifiers are transient. Save the fraction so a reload cannot apply the same health change twice.
 	public float bodyScaleMaximum;
 	public float loadedBodyHealthFraction = -1;
+	public long nextSmallBodyBreakHintMillis;
 	private int dyingBodyTimer = -1;
 	private int dyingBodyDuration = 1;
 	public Vec3 bleedingParticlesPos = null;

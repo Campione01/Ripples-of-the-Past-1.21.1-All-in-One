@@ -628,7 +628,7 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 				return false;
 			}
 			if (stand.replacesStandBreakStrengthRule(blockState, level, blockPos)) return true;
-			// Shrinking changes the number of hits, not which tools the Stand can replace.
+			// Keep the Stand's tool tier. The separate power gate checks the scaled strength once.
 			double strength = StandBlockBreaking.usesPhysicalSize(stand) ? stand.getUnscaledAttackDamage() : stand.getAttackDamage();
 			return isBlockBreakableByStrength(strength, StandTuning.of(stand.getUserPower()), blockState, level, blockPos);
 		}

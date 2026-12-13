@@ -912,7 +912,7 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 			if (level instanceof ServerLevel world) {
 				List<BlockPos> toBlow = getToBlow();
 				LivingEntity standUser = StandUtil.getStandUser(attacker);
-				boolean scaled = attackerAsStand != null && StandBlockBreaking.factor(attacker) < 1;
+				boolean scaled = attackerAsStand != null && StandBlockBreaking.usesPhysicalSize(attackerAsStand);
 				if (scaled && directHit != null) toBlow.removeIf(directHit::equals);
 
 				Map<BlockPos, BlockShardEntity[]> blockShardEntities = new HashMap<>();

@@ -8,6 +8,7 @@ import java.util.function.Supplier;
 
 import org.apache.commons.lang3.tuple.Pair;
 
+import rotp.core.api.stand.StandStatRank;
 import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.api.temporal.TemporalSuspension;
 import rotp.core.subsystems.timestop.TimeStopVehicles;
@@ -127,6 +128,7 @@ public class JojoModConfig {
 	public static final class BodyScale {
 		private final List<ConfigValue<Boolean>> flags = new ArrayList<>();
 		private final List<ConfigValue<Double>> numbers = new ArrayList<>();
+		private final List<ConfigValue<StandStatRank>> ranks = new ArrayList<>();
 		public final ConfigValue<Boolean> enableBodyScale;
 		public final ConfigValue<Boolean> scaleBodyBaseAttributes;
 		public final ConfigValue<Boolean> scaleIncomingDamage;
@@ -144,7 +146,16 @@ public class JojoModConfig {
 		public final ConfigValue<Double> growthSoftOverflow;
 		public final ConfigValue<Double> attackSpeedFloor;
 		public final ConfigValue<Boolean> smallBodyBlockBreaking;
-		public final ConfigValue<Double> smallBodyMinBreakFactor;
+		public final ConfigValue<StandStatRank> smallBodyFullBlockRank;
+		public final ConfigValue<StandStatRank> smallBodyHalfBlockRank;
+		public final ConfigValue<StandStatRank> smallBodyDecorationRank;
+		public final ConfigValue<Double> smallBodyHumanBaselinePower;
+		public final ConfigValue<Double> smallBodyHumanBaselineSpeed;
+		public final ConfigValue<Double> smallBodyBreakSpeedA;
+		public final ConfigValue<Double> smallBodyBreakSpeedB;
+		public final ConfigValue<Double> smallBodyBreakSpeedC;
+		public final ConfigValue<Double> smallBodyBreakSpeedD;
+		public final ConfigValue<Double> smallBodyBreakSpeedE;
 		public final ConfigValue<Double> momentumDamageMaxMultiplier;
 		public final ConfigValue<Double> meleeImpulse;
 		public final ConfigValue<Double> standScaleMin;
@@ -193,7 +204,16 @@ public class JojoModConfig {
 			growthSoftOverflow = number(builder, "growthSoftOverflow", 0.4D, 0D, 2D);
 			attackSpeedFloor = number(builder, "attackSpeedFloor", 0.5D, 0.05D, 1D);
 			smallBodyBlockBreaking = flag(builder, "smallBodyBlockBreaking", true);
-			smallBodyMinBreakFactor = number(builder, "smallBodyMinBreakFactor", 0.05D, 0D, 1D);
+			smallBodyFullBlockRank = rank(builder, "smallBodyFullBlockRank", StandStatRank.B);
+			smallBodyHalfBlockRank = rank(builder, "smallBodyHalfBlockRank", StandStatRank.C);
+			smallBodyDecorationRank = rank(builder, "smallBodyDecorationRank", StandStatRank.D);
+			smallBodyHumanBaselinePower = number(builder, "smallBodyHumanBaselinePower", 11D, 0D, 1024D);
+			smallBodyHumanBaselineSpeed = number(builder, "smallBodyHumanBaselineSpeed", 11D, 0D, 1024D);
+			smallBodyBreakSpeedA = number(builder, "smallBodyBreakSpeedA", 1D, Double.MIN_NORMAL, Double.MAX_VALUE);
+			smallBodyBreakSpeedB = number(builder, "smallBodyBreakSpeedB", 0.8D, Double.MIN_NORMAL, Double.MAX_VALUE);
+			smallBodyBreakSpeedC = number(builder, "smallBodyBreakSpeedC", 0.6D, Double.MIN_NORMAL, Double.MAX_VALUE);
+			smallBodyBreakSpeedD = number(builder, "smallBodyBreakSpeedD", 0.4D, Double.MIN_NORMAL, Double.MAX_VALUE);
+			smallBodyBreakSpeedE = number(builder, "smallBodyBreakSpeedE", 0.2D, Double.MIN_NORMAL, Double.MAX_VALUE);
 			momentumDamageMaxMultiplier = number(builder, "momentumDamageMaxMultiplier", 2D, 1D, 6D);
 			meleeImpulse = number(builder, "meleeImpulse", 0.4D, 0D, 1D);
 			standScaleMin = number(builder, "standScaleMin", 0.15D, 0.0625D, 1D);
@@ -248,6 +268,23 @@ public class JojoModConfig {
 			return field;
 		}
 
+		private ConfigValue<StandStatRank> rank(ModConfigSpec.Builder builder, String key, StandStatRank value) {
+			var field = builder == null ? ConfigValue.synced(value)
+					: ConfigValue.fromSpec(builder.translation("jojo.config." + key).defineEnum(key, value), value);
+			ranks.add(field);
+			return field;
+		}
+
+		public double breakSpeed(int rank) {
+			return switch (rank) {
+				case 5 -> smallBodyBreakSpeedA.get();
+				case 4 -> smallBodyBreakSpeedB.get();
+				case 3 -> smallBodyBreakSpeedC.get();
+				case 2 -> smallBodyBreakSpeedD.get();
+				default -> smallBodyBreakSpeedE.get();
+			};
+		}
+
 		private static ConfigValue<List<? extends Number>> stages(ModConfigSpec.Builder builder, String key,
 				List<? extends Number> defaults, double min) {
 			if (builder == null) return ConfigValue.synced(defaults);
@@ -265,6 +302,7 @@ public class JojoModConfig {
 			BodyScale copy = new BodyScale(null);
 			for (int i = 0; i < flags.size(); i++) copy.flags.get(i).set(flags.get(i).get());
 			for (int i = 0; i < numbers.size(); i++) copy.numbers.get(i).set(numbers.get(i).get());
+			for (int i = 0; i < ranks.size(); i++) copy.ranks.get(i).set(ranks.get(i).get());
 			copy.maidMarriageStageStatScales.set(List.copyOf(maidMarriageStageStatScales.get()));
 			copy.maidMarriageStageVisualScales.set(List.copyOf(maidMarriageStageVisualScales.get()));
 			copy.bodyScaleExemptStands.set(List.copyOf(bodyScaleExemptStands.get()));
@@ -274,6 +312,7 @@ public class JojoModConfig {
 		private void write(RegistryFriendlyByteBuf buf) {
 			for (var field : flags) buf.writeBoolean(field.get());
 			for (var field : numbers) buf.writeDouble(field.get());
+			for (var field : ranks) buf.writeEnum(field.get());
 			for (int i = 0; i < 3; i++) {
 				buf.writeFloat(stage(maidMarriageStageStatScales, i));
 				buf.writeFloat(stage(maidMarriageStageVisualScales, i));
@@ -289,6 +328,7 @@ public class JojoModConfig {
 			BodyScale result = new BodyScale(null);
 			for (var field : result.flags) field.set(buf.readBoolean());
 			for (var field : result.numbers) field.set(buf.readDouble());
+			for (var field : result.ranks) field.set(buf.readEnum(StandStatRank.class));
 			List<Float> stats = new ArrayList<>(), visuals = new ArrayList<>();
 			for (int i = 0; i < 3; i++) {
 				stats.add(buf.readFloat());
