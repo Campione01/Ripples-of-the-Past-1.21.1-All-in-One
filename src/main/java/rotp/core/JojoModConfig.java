@@ -123,7 +123,195 @@ public class JojoModConfig {
 		COMMON_SYNCED_TO_CLIENT.resetSyncedValues();
 	}
 
+	/** The same ordered definitions drive the file, packet and client defaults. */
+	public static final class BodyScale {
+		private final List<ConfigValue<Boolean>> flags = new ArrayList<>();
+		private final List<ConfigValue<Double>> numbers = new ArrayList<>();
+		public final ConfigValue<Boolean> enableBodyScale;
+		public final ConfigValue<Boolean> scaleBodyBaseAttributes;
+		public final ConfigValue<Boolean> scaleIncomingDamage;
+		public final ConfigValue<Boolean> enlargementSymmetricDamageTaken;
+		public final ConfigValue<Boolean> scaleNonStandPowers;
+		public final ConfigValue<Boolean> scaleNonStandSkillDamage;
+		public final ConfigValue<Boolean> speciesScalesStandSize;
+		public final ConfigValue<Boolean> speciesScalesStandStats;
+		public final ConfigValue<Double> largeSpeciesThreshold;
+		public final ConfigValue<Double> vanillaBabyStatScale;
+		public final ConfigValue<Double> vanillaBabyVisualScale;
+		public final ConfigValue<Double> statShrinkFloor;
+		public final ConfigValue<Double> incomingDamageMaxMultiplier;
+		public final ConfigValue<Double> growthSoftCap;
+		public final ConfigValue<Double> growthSoftOverflow;
+		public final ConfigValue<Double> attackSpeedFloor;
+		public final ConfigValue<Double> momentumDamageMaxMultiplier;
+		public final ConfigValue<Double> meleeImpulse;
+		public final ConfigValue<Double> standScaleMin;
+		public final ConfigValue<Double> standScaleMax;
+		public final ConfigValue<Double> reachAndMoveScaleMin;
+		public final ConfigValue<Double> reachAndMoveScaleMax;
+		public final ConfigValue<Double> reachAndMoveExponent;
+		public final ConfigValue<Double> projectileScaleMin;
+		public final ConfigValue<Double> projectileScaleMax;
+		public final ConfigValue<Double> projectileExponent;
+		public final ConfigValue<Double> fxScaleMin;
+		public final ConfigValue<Double> fxScaleMax;
+		public final ConfigValue<Double> rangeScaleMin;
+		public final ConfigValue<Double> rangeScaleMax;
+		public final ConfigValue<Double> rangeExponent;
+		public final ConfigValue<Double> standSpeedScaleMin;
+		public final ConfigValue<Double> standSpeedScaleMax;
+		public final ConfigValue<Double> standSpeedExponent;
+		public final ConfigValue<Double> giantClearance;
+		public final ConfigValue<Double> approachDistanceMin;
+		public final ConfigValue<Double> approachDistanceMax;
+		public final ConfigValue<Double> mobTargetScaleMin;
+		public final ConfigValue<Double> mobTargetScaleMax;
+		public final ConfigValue<Double> comboScaleMin;
+		public final ConfigValue<Double> comboScaleMax;
+		public final ConfigValue<List<? extends String>> bodyScaleExemptStands;
+		public final ConfigValue<List<? extends Number>> maidMarriageStageStatScales;
+		public final ConfigValue<List<? extends Number>> maidMarriageStageVisualScales;
+
+		private BodyScale(@Nullable ModConfigSpec.Builder builder) {
+			if (builder != null) builder.translation("jojo.config.standBodyScale").push("standBodyScale");
+			enableBodyScale = flag(builder, "enableBodyScale", true);
+			scaleBodyBaseAttributes = flag(builder, "scaleBodyBaseAttributes", true);
+			scaleIncomingDamage = flag(builder, "scaleIncomingDamage", true);
+			enlargementSymmetricDamageTaken = flag(builder, "enlargementSymmetricDamageTaken", false);
+			scaleNonStandPowers = flag(builder, "scaleNonStandPowers", true);
+			scaleNonStandSkillDamage = flag(builder, "scaleNonStandSkillDamage", true);
+			speciesScalesStandSize = flag(builder, "speciesScalesStandSize", true);
+			speciesScalesStandStats = flag(builder, "speciesScalesStandStats", false);
+			largeSpeciesThreshold = number(builder, "largeSpeciesThreshold", 1.5D, 1.1D, 4D);
+			vanillaBabyStatScale = number(builder, "vanillaBabyStatScale", 0.35D, 0.2D, 1D);
+			vanillaBabyVisualScale = number(builder, "vanillaBabyVisualScale", 0.5D, 0.0625D, 1D);
+			statShrinkFloor = number(builder, "statShrinkFloor", 0.2D, 0.05D, 1D);
+			incomingDamageMaxMultiplier = number(builder, "incomingDamageMaxMultiplier", 5D, 1D, 20D);
+			growthSoftCap = number(builder, "growthSoftCap", 1.6D, 1D, 4D);
+			growthSoftOverflow = number(builder, "growthSoftOverflow", 0.4D, 0D, 2D);
+			attackSpeedFloor = number(builder, "attackSpeedFloor", 0.5D, 0.05D, 1D);
+			momentumDamageMaxMultiplier = number(builder, "momentumDamageMaxMultiplier", 2D, 1D, 6D);
+			meleeImpulse = number(builder, "meleeImpulse", 0.4D, 0D, 1D);
+			standScaleMin = number(builder, "standScaleMin", 0.15D, 0.0625D, 1D);
+			standScaleMax = number(builder, "standScaleMax", 4D, 1D, 16D);
+			reachAndMoveScaleMin = number(builder, "reachAndMoveScaleMin", 0.3D, 0.15D, 1D);
+			reachAndMoveScaleMax = number(builder, "reachAndMoveScaleMax", 2.5D, 1D, 4D);
+			reachAndMoveExponent = number(builder, "reachAndMoveExponent", 0.75D, 0D, 1D);
+			projectileScaleMin = number(builder, "projectileScaleMin", 0.25D, 0.0625D, 1D);
+			projectileScaleMax = number(builder, "projectileScaleMax", 2.5D, 1D, 4D);
+			projectileExponent = number(builder, "projectileExponent", 0.75D, 0D, 1D);
+			fxScaleMin = number(builder, "fxScaleMin", 0.25D, 0.0625D, 1D);
+			fxScaleMax = number(builder, "fxScaleMax", 2.5D, 1D, 4D);
+			rangeScaleMin = number(builder, "rangeScaleMin", 0.35D, 0.0625D, 1D);
+			rangeScaleMax = number(builder, "rangeScaleMax", 2D, 1D, 4D);
+			rangeExponent = number(builder, "rangeExponent", 0.5D, 0D, 1D);
+			standSpeedScaleMin = number(builder, "standSpeedScaleMin", 0.5D, 0.0625D, 1D);
+			standSpeedScaleMax = number(builder, "standSpeedScaleMax", 1.5D, 1D, 4D);
+			standSpeedExponent = number(builder, "standSpeedExponent", 0.35D, 0D, 1D);
+			giantClearance = number(builder, "giantClearance", 0.15D, 0D, 2D);
+			approachDistanceMin = number(builder, "approachDistanceMin", 0.65D, 0D, 1D);
+			approachDistanceMax = number(builder, "approachDistanceMax", 5D, 1D, 16D);
+			mobTargetScaleMin = number(builder, "mobTargetScaleMin", 0.5D, 0.0625D, 1D);
+			mobTargetScaleMax = number(builder, "mobTargetScaleMax", 1.5D, 1D, 4D);
+			comboScaleMin = number(builder, "comboScaleMin", 0.35D, 0.0625D, 1D);
+			comboScaleMax = number(builder, "comboScaleMax", 2D, 1D, 4D);
+			maidMarriageStageStatScales = stages(builder, "maidMarriageStageStatScales", List.of(0.25D, 0.40D, 0.65D), 0.20D);
+			maidMarriageStageVisualScales = stages(builder, "maidMarriageStageVisualScales", List.of(0.56D, 0.72D, 0.86D), 0.0625D);
+			if (builder != null) {
+				var ids = builder.translation("jojo.config.bodyScaleExemptStands")
+						.defineListAllowEmpty("bodyScaleExemptStands", List.<String>of(),
+								() -> JojoMod.MOD_ID + ":star_platinum", JojoModConfig::isStandIdString);
+				rotp.core.config.editor.ConfigChoices.register(ids, rotp.core.config.editor.ConfigChoices.stands());
+				bodyScaleExemptStands = ConfigValue.fromSpec(ids, List.of());
+				builder.pop();
+			}
+			else {
+				bodyScaleExemptStands = ConfigValue.synced(List.of());
+			}
+		}
+
+		private ConfigValue<Boolean> flag(ModConfigSpec.Builder builder, String key, boolean value) {
+			var field = builder == null ? ConfigValue.synced(value)
+					: ConfigValue.fromSpec(builder.translation("jojo.config." + key).define(key, value), value);
+			flags.add(field);
+			return field;
+		}
+
+		private ConfigValue<Double> number(ModConfigSpec.Builder builder, String key, double value, double min, double max) {
+			var field = builder == null ? ConfigValue.synced(value)
+					: ConfigValue.fromSpec(builder.translation("jojo.config." + key).defineInRange(key, value, min, max), value);
+			numbers.add(field);
+			return field;
+		}
+
+		private static ConfigValue<List<? extends Number>> stages(ModConfigSpec.Builder builder, String key,
+				List<? extends Number> defaults, double min) {
+			if (builder == null) return ConfigValue.synced(defaults);
+			return ConfigValue.fromSpec(builder.translation("jojo.config." + key)
+					.<Number>defineList(key, defaults, () -> 1.0D, value -> value instanceof Number stage
+							&& stage.doubleValue() >= min && stage.doubleValue() <= 1), defaults);
+		}
+
+		public float stage(ConfigValue<List<? extends Number>> field, int index) {
+			var scales = field.get();
+			return (index < scales.size() ? scales : field.defaultValue).get(index).floatValue();
+		}
+
+		private BodyScale copy() {
+			BodyScale copy = new BodyScale(null);
+			for (int i = 0; i < flags.size(); i++) copy.flags.get(i).set(flags.get(i).get());
+			for (int i = 0; i < numbers.size(); i++) copy.numbers.get(i).set(numbers.get(i).get());
+			copy.maidMarriageStageStatScales.set(List.copyOf(maidMarriageStageStatScales.get()));
+			copy.maidMarriageStageVisualScales.set(List.copyOf(maidMarriageStageVisualScales.get()));
+			copy.bodyScaleExemptStands.set(List.copyOf(bodyScaleExemptStands.get()));
+			return copy;
+		}
+
+		private void write(RegistryFriendlyByteBuf buf) {
+			for (var field : flags) buf.writeBoolean(field.get());
+			for (var field : numbers) buf.writeDouble(field.get());
+			for (int i = 0; i < 3; i++) {
+				buf.writeFloat(stage(maidMarriageStageStatScales, i));
+				buf.writeFloat(stage(maidMarriageStageVisualScales, i));
+			}
+			var ids = bodyScaleExemptStands.get();
+			NetworkPayloadValidation.requireOutboundCollectionSize(ids.size(), Common.SyncedValues.MAX_SYNCED_STAND_IDS,
+					"scale-exempt Stand");
+			buf.writeVarInt(ids.size());
+			for (String id : ids) buf.writeUtf(id, Common.SyncedValues.MAX_STAND_ID_LENGTH);
+		}
+
+		private static BodyScale read(RegistryFriendlyByteBuf buf) {
+			BodyScale result = new BodyScale(null);
+			for (var field : result.flags) field.set(buf.readBoolean());
+			for (var field : result.numbers) field.set(buf.readDouble());
+			List<Float> stats = new ArrayList<>(), visuals = new ArrayList<>();
+			for (int i = 0; i < 3; i++) {
+				stats.add(buf.readFloat());
+				visuals.add(buf.readFloat());
+			}
+			result.maidMarriageStageStatScales.set(List.copyOf(stats));
+			result.maidMarriageStageVisualScales.set(List.copyOf(visuals));
+			int count = NetworkPayloadValidation.requireCollectionSize(buf.readVarInt(),
+					Common.SyncedValues.MAX_SYNCED_STAND_IDS, "scale-exempt Stand");
+			List<String> ids = new ArrayList<>(count);
+			for (int i = 0; i < count; i++) ids.add(buf.readUtf(Common.SyncedValues.MAX_STAND_ID_LENGTH));
+			result.bodyScaleExemptStands.set(List.copyOf(ids));
+			return result;
+		}
+	}
+
+	public static boolean isBodyScaleExemptStand(ResourceLocation id) {
+		MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
+		var config = getCommonConfigInstance(server == null || !server.isSameThread()).standBodyScale;
+		for (String entry : config.bodyScaleExemptStands.get()) {
+			if (id.equals(normalizeStandId(entry))) return true;
+		}
+		return false;
+	}
+
 	public static class Common {
+		public BodyScale standBodyScale;
 		public final ConfigValue<Boolean> keepStandOnDeath;
 		public final ConfigValue<Boolean> keepVampirismOnDeath;
 		public final ConfigValue<Boolean> keepHamonOnDeath;
@@ -198,6 +386,7 @@ public class JojoModConfig {
 		public final ConfigValue<Boolean> refundArrowLevelsOnRefusal;
 
 		private Common(ModConfigSpec.Builder builder) {
+			standBodyScale = new BodyScale(builder);
 			builder.push("Keep Powers After Death");
 			keepStandOnDeath = ConfigValue.fromSpec(
 					builder.translation("jojo.config.keepStandOnDeath")
@@ -599,6 +788,7 @@ public class JojoModConfig {
 		}
 
 		private Common() {
+			standBodyScale = new BodyScale(null);
 			keepStandOnDeath = ConfigValue.synced(true);
 			keepVampirismOnDeath = ConfigValue.synced(true);
 			keepHamonOnDeath = ConfigValue.synced(true);
@@ -713,6 +903,7 @@ public class JojoModConfig {
 		}
 
 		private void apply(SyncedValues values) {
+			standBodyScale = values.standBodyScale;
 			keepStandOnDeath.set(values.keepStandOnDeath);
 			keepVampirismOnDeath.set(values.keepVampirismOnDeath);
 			keepHamonOnDeath.set(values.keepHamonOnDeath);
@@ -754,6 +945,7 @@ public class JojoModConfig {
 		}
 
 		private void resetSyncedValues() {
+			standBodyScale = new BodyScale(null);
 			keepStandOnDeath.clearCache();
 			keepVampirismOnDeath.clearCache();
 			keepHamonOnDeath.clearCache();
@@ -796,6 +988,7 @@ public class JojoModConfig {
 		}
 
 		public static class SyncedValues {
+			private final BodyScale standBodyScale;
 			private static final int MAX_SYNCED_DOUBLE_VALUES = 64;
 			private final boolean keepStandOnDeath;
 			private final boolean keepVampirismOnDeath;
@@ -842,6 +1035,7 @@ public class JojoModConfig {
 			private final int arrowDurabilityBeetle;
 
 			public SyncedValues(Common config) {
+				standBodyScale = config.standBodyScale.copy();
 				this.keepStandOnDeath = config.keepStandOnDeath.get();
 				this.keepVampirismOnDeath = config.keepVampirismOnDeath.get();
 				this.keepHamonOnDeath = config.keepHamonOnDeath.get();
@@ -952,6 +1146,7 @@ public class JojoModConfig {
 				this.arrowDurability = Math.max(1, buf.readVarInt());
 				this.arrowDurabilityBeetle = Math.max(1, buf.readVarInt());
 				this.standBodyThroughBlocks = buf.readBoolean();
+				standBodyScale = BodyScale.read(buf);
 			}
 
 			public void writeToBuf(RegistryFriendlyByteBuf buf) {
@@ -1009,6 +1204,7 @@ public class JojoModConfig {
 				buf.writeVarInt(arrowDurability);
 				buf.writeVarInt(arrowDurabilityBeetle);
 				buf.writeBoolean(standBodyThroughBlocks);
+				standBodyScale.write(buf);
 			}
 
 			private static List<Double> readDoubleList(RegistryFriendlyByteBuf buf, List<Double> defaults,

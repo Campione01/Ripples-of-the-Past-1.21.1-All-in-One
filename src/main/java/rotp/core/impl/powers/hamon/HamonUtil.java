@@ -8,6 +8,7 @@ import java.util.Set;
 import javax.annotation.Nullable;
 
 import rotp.core.api.simulation.EntitySimulations;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModCriteriaTriggers;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.init.ModEntityTypes;
@@ -306,11 +307,22 @@ public final class HamonUtil {
 	}
 
 	public static void emitHamonSparkParticles(Level level, Player player, Vec3 pos, float intensity, SoundEvent sound) {
+		emitHamonSparkParticles(level, player, pos, intensity, sound, 1.0F);
+	}
+
+	public static void emitHamonSparkParticles(LivingEntity user, Vec3 pos, float intensity) {
+		emitHamonSparkParticles(user.level(), user instanceof Player player ? player : null, pos, intensity,
+				ModSoundEvents.HAMON_SPARK.get(), StandUserSize.power(user).fxScale());
+	}
+
+	public static void emitHamonSparkParticles(Level level, @Nullable Player player, Vec3 pos, float intensity,
+			SoundEvent sound, float fxScale) {
 		if (intensity <= 0.0F || !(level instanceof ServerLevel serverLevel)) {
 			return;
 		}
 		int count = Math.max((int) (Math.min(intensity, 4.0F) * 16.5F), 1);
-		serverLevel.sendParticles(ModParticles.HAMON_SPARK.get(), pos.x, pos.y, pos.z, count, 0.05, 0.05, 0.05, 0.25);
+		double spread = 0.05D * fxScale;
+		serverLevel.sendParticles(ModParticles.HAMON_SPARK.get(), pos.x, pos.y, pos.z, count, spread, spread, spread, 0.25D * fxScale);
 		float volume = Math.min(intensity * 2.0F, 1.0F);
 		level.playSound(null, pos.x, pos.y, pos.z, sound, SoundSource.AMBIENT,
 				volume, 1.0F + (player != null ? (player.getRandom().nextFloat() - 0.5F) * 0.15F : 0.0F));
@@ -397,7 +409,7 @@ public final class HamonUtil {
 				return;
 			}
 			if (hamon.isSkillLearned(ModHamonSkills.CRIMSON_BUBBLE.get())) {
-				CrimsonBubbleEntity bubble = new CrimsonBubbleEntity(dead.level());
+				CrimsonBubbleEntity bubble = new CrimsonBubbleEntity(dead);
 				ItemStack heldItem = dead.getMainHandItem().copy();
 				if (!heldItem.isEmpty()) {
 					dead.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);

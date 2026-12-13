@@ -2,6 +2,7 @@ package rotp.core.impl.powers.pillarman.abilities;
 
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.particle.CustomParticlesHelper;
 import rotp.core.init.ModParticles;
 import rotp.core.init.ModSoundEvents;
@@ -72,11 +73,14 @@ public class PillarmanLightFlashAbility extends PillarmanActionAbility {
 			if (getPhase() == ActionPhase.BUTTON_CHARGE && level().isClientSide() && getPhaseTick() > 10) {
 				LivingEntity user = getPowerUser();
 				if (user != null) {
+					var size = StandUserSize.power(user);
+					double originY = user.getY() + 0.8D * size.visualScale();
+					double spread = size.fxScale() / 4.0D;
 					for (int i = 0; i <= 24; i++) {
-						level().addParticle(ModParticles.LIGHT_SPARK.get(), true, user.getX(), user.getY() + 0.8D, user.getZ(),
-								(user.getRandom().nextDouble() - 0.5D) / 4.0D,
-								(user.getRandom().nextDouble() - 0.5D) / 4.0D,
-								(user.getRandom().nextDouble() - 0.5D) / 4.0D);
+						level().addParticle(ModParticles.LIGHT_SPARK.get(), true, user.getX(), originY, user.getZ(),
+								(user.getRandom().nextDouble() - 0.5D) * spread,
+								(user.getRandom().nextDouble() - 0.5D) * spread,
+								(user.getRandom().nextDouble() - 0.5D) * spread);
 					}
 				}
 			}
@@ -89,6 +93,8 @@ public class PillarmanLightFlashAbility extends PillarmanActionAbility {
 			if (user == null || !(ability instanceof PillarmanLightFlashAbility flashAbility)) {
 				return;
 			}
+			float rangeScale = StandUserSize.power(user).rangeScale();
+			float range = RANGE * rangeScale;
 			if (level.isClientSide()) {
 				createFlashEmitter(user, ModParticles.LIGHT_MODE_FLASH.get());
 			}
@@ -100,7 +106,8 @@ public class PillarmanLightFlashAbility extends PillarmanActionAbility {
 					return;
 				}
 				Vec3 center = user.getBoundingBox().getCenter();
-				AABB area = new AABB(center, center).inflate(RANGE);
+				AABB area = new AABB(center, center).inflate(range);
+				double innerRangeSq = 25.0D * rangeScale * rangeScale;
 				for (LivingEntity entity : level.getEntitiesOfClass(LivingEntity.class, area,
 						entity -> entity != user && entity.isAlive() && entity.hasLineOfSight(user)
 								&& !(entity instanceof StandEntity stand && user.is(stand.getUser())))) {
@@ -108,7 +115,7 @@ public class PillarmanLightFlashAbility extends PillarmanActionAbility {
 							PillarmanPowerType.PILLAR_MAN_LIGHT_FLASH.getId(), Kind.STATE)) {
 						continue;
 					}
-					int blindnessTicks = entity.distanceToSqr(user) < 25.0D ? 200 : 80;
+					int blindnessTicks = entity.distanceToSqr(user) < innerRangeSq ? 200 : 80;
 					PowerEffectImmunity.runAfterPass(entity, Kind.STATE, () -> {
 						entity.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, blindnessTicks, 0, true, true, false));
 						if (!(entity instanceof Player) && !(entity instanceof StandEntity)) {
@@ -125,7 +132,7 @@ public class PillarmanLightFlashAbility extends PillarmanActionAbility {
 				}
 			}
 			level.playSound(null, user, ModSoundEvents.AJA_STONE_BEAM.get(), user.getSoundSource(),
-					(float) (RANGE + 16) / 16.0F, 1.0F);
+					(range + 16.0F) / 16.0F, 1.0F);
 		}
 
 		@Override

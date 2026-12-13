@@ -54,10 +54,14 @@ public class MRCrossfireHurricaneEntity extends ModdedProjectileEntity {
 	public MRCrossfireHurricaneEntity(boolean special, LivingEntity shooter, Level level) {
 		super(special ? ModEntityTypes.MR_CROSSFIRE_HURRICANE_SPECIAL.get() : ModEntityTypes.MR_CROSSFIRE_HURRICANE.get(), shooter, level);
 		this.special = special;
+		// The initial size update in the base constructor precedes this projectile's own scale initializer.
+		if (getSizeScale() != 1.0F) {
+			refreshDimensions();
+		}
 	}
 
 	public MRCrossfireHurricaneEntity(LivingEntity shooter, Level level) {
-		super(ModEntityTypes.MR_CROSSFIRE_HURRICANE.get(), shooter, level);
+		this(false, shooter, level);
 	}
 
 	public MRCrossfireHurricaneEntity(EntityType<? extends MRCrossfireHurricaneEntity> type, Level level) {

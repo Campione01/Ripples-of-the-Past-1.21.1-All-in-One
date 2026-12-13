@@ -1,5 +1,6 @@
 package rotp.core.impl.powers.hamon.abilities;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
@@ -124,7 +125,8 @@ public class HamonOverdriveBeatAbility extends HamonActionRuntimeAbility {
 				if (HamonAbilityHelpers.hamonHurt(livingTarget, user, DAMAGE * efficiency)) {
 					level.playSound(null, livingTarget, ModSoundEvents.HAMON_SYO_PUNCH.get(),
 							SoundSource.PLAYERS, 1.0F, 1.5F);
-					livingTarget.knockback(1.25F, user.getX() - livingTarget.getX(), user.getZ() - livingTarget.getZ());
+					livingTarget.knockback(1.25F * StandUserSize.power(user).statScale(),
+							user.getX() - livingTarget.getX(), user.getZ() - livingTarget.getZ());
 					float pointsEnergy = Math.min(ENERGY_COST, hamon.getEnergy());
 					hamon.consumeEnergy(ENERGY_COST, user);
 					hamon.hamonPointsFromAction(HamonData.HamonStat.STRENGTH, pointsEnergy * efficiency);

@@ -2,7 +2,9 @@ package rotp.core.impl.powers.hamon.abilities;
 
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.sound.HamonSparksLoopSound;
+import rotp.core.init.ModSoundEvents;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.mechanics.JojoDefinitions;
@@ -27,7 +29,6 @@ import rotp.core.impl.powers.hamon.ModHamonSkills;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 
 public class HamonShockAbility extends EntityActionAbility {
@@ -116,7 +117,8 @@ public class HamonShockAbility extends EntityActionAbility {
 				return;
 			}
 			if (shockedTarget != null && getPhase() == ActionPhase.PERFORM) {
-				HamonUtil.emitHamonSparkParticles(level(), null, shockedTarget.getBoundingBox().getCenter(), 1.0F);
+				HamonUtil.emitHamonSparkParticles(level(), null, shockedTarget.getBoundingBox().getCenter(), 1.0F,
+						ModSoundEvents.HAMON_SPARK.get(), StandUserSize.power(getPowerUser()).fxScale());
 			}
 		}
 
@@ -152,8 +154,7 @@ public class HamonShockAbility extends EntityActionAbility {
 			PowerEffectImmunity.runAfterPass(targetEntity, Kind.STATE,
 					() -> targetEntity.addEffect(new MobEffectInstance(ModStatusEffects.HAMON_SHOCK,
 							duration, amplifier, false, false, true)));
-			HamonUtil.emitHamonSparkParticles(level, user instanceof Player player ? player : null,
-					targetEntity.getBoundingBox().getCenter(), 1.0F);
+			HamonUtil.emitHamonSparkParticles(user, targetEntity.getBoundingBox().getCenter(), 1.0F);
 		}
 
 		@Override

@@ -11,6 +11,7 @@ import rotp.core.client.particle.type.custom.BloodFromEntityParticle;
 import rotp.core.client.particle.type.custom.EntityPosParticle;
 import rotp.core.client.particle.type.custom.MenacingParticleEmitter;
 import rotp.core.client.sound.sounds.EntityLingeringSoundInstance;
+import rotp.core.customobjects.entity_projectile.DamagingEntity;
 import rotp.core.init.ModParticles;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.util.functions.MathUtil;
@@ -19,6 +20,7 @@ import rotp.core.impl.powers.hamon.client.particle.custom.FirstPersonHamonAura;
 import rotp.core.impl.powers.hamon.client.particle.custom.HamonAura3rdPersonParticle;
 import rotp.core.impl.powers.hamon.client.particle.custom.HamonGliderChargingParticle;
 import rotp.core.impl.powers.hamon.client.particle.custom.HamonSparkEntityOffsetParticle;
+import rotp.core.impl.powers.hamon.client.particle.HamonSparkParticle;
 import rotp.core.impl.powers.hamon.client.particle.SendoHamonOverdriveParticle;
 
 import net.minecraft.client.Camera;
@@ -141,12 +143,18 @@ public abstract class CustomParticlesHelper {
 	}
 	public static void addSendoHamonOverdriveParticle(Level level, ParticleOptions pParticleData, Direction.Axis blockAxis, 
 			double pX, double pY, double pZ, double pXSpeed, double pYSpeed, double pZSpeed, int lifeTime) {
+		addSendoHamonOverdriveParticle(level, pParticleData, blockAxis, pX, pY, pZ, pXSpeed, pYSpeed, pZSpeed, lifeTime, 1.0F);
+	}
+
+	public static void addSendoHamonOverdriveParticle(Level level, ParticleOptions pParticleData, Direction.Axis blockAxis,
+			double pX, double pY, double pZ, double pXSpeed, double pYSpeed, double pZSpeed, int lifeTime, float fxScale) {
 		if (!(level instanceof ClientLevel clientLevel)) {
 			return;
 		}
 		TextureSheetParticle particle = new SendoHamonOverdriveParticle(
 				clientLevel, pX, pY, pZ, pXSpeed, pYSpeed, pZSpeed, blockAxis);
 		particle.setLifetime(lifeTime);
+		particle.scale(fxScale);
 		SpriteSet sprite = getSavedSpriteSet(pParticleData.getType());
 		if (sprite != null) {
 			particle.pickSprite(sprite);
@@ -169,14 +177,25 @@ public abstract class CustomParticlesHelper {
 		createHamonSparkParticles(entityToFollow, pos.x, pos.y, pos.z, particlesCount);
 	}
 
+	public static void createHamonSparkParticles(@Nullable Entity entityToFollow, Vec3 pos, int particlesCount, float fxScale) {
+		createHamonSparkParticles(entityToFollow, pos.x, pos.y, pos.z, particlesCount, fxScale);
+	}
+
 	private static final double SPARK_PARTICLE_DIST = 0.05;
 	private static final double SPARK_PARTICLE_SPEED = 0.25;
 	public static void createHamonSparkParticles(@Nullable Entity entityToFollow, double x, double y, double z, int particlesCount) {
+		float fxScale = entityToFollow instanceof DamagingEntity projectile ? projectile.getFxScale() : 1.0F;
+		createHamonSparkParticles(entityToFollow, x, y, z, particlesCount, fxScale);
+	}
+
+	private static void createHamonSparkParticles(@Nullable Entity entityToFollow, double x, double y, double z,
+			int particlesCount, float fxScale) {
 		Minecraft mc = Minecraft.getInstance();
 		if (mc.level == null) {
 			return;
 		}
-		ParticleOptions particleData = ModParticles.HAMON_SPARK.get();
+		ParticleOptions particleData = entityToFollow == null
+				? HamonSparkParticle.scaled(ModParticles.HAMON_SPARK.get(), fxScale) : ModParticles.HAMON_SPARK.get();
 		for (int i = 0; i < particlesCount; ++i) {
 			double xOffset = RANDOM.nextGaussian() * SPARK_PARTICLE_DIST;
 			double yOffset = RANDOM.nextGaussian() * SPARK_PARTICLE_DIST;
@@ -191,6 +210,7 @@ public abstract class CustomParticlesHelper {
 			else {
 				Particle particle = new HamonSparkEntityOffsetParticle(mc.level, entityToFollow, 
 						x, y, z, xSpeed, ySpeed, zSpeed, particleData.getType());
+				particle.scale(fxScale);
 				addParticle(particle, new Vec3(x, y, z), false, false);
 			}
 		}
@@ -233,17 +253,21 @@ public abstract class CustomParticlesHelper {
 	}
 
 	public static void addBlockShardBreakParticles(Vec3 pos, BlockState blockState) {
+		addBlockShardBreakParticles(pos, blockState, 1.0F);
+	}
+
+	public static void addBlockShardBreakParticles(Vec3 pos, BlockState blockState, float fxScale) {
 		Minecraft mc = Minecraft.getInstance();
 		ParticleEngine particleManager = mc.particleEngine;
 		ClientLevel level = mc.level;
 		BlockPos blockPos = BlockPos.containing(pos);
 		if (!blockState.isAir()) {
 			for (int i = 0; i < 4; i++) {
-				double x = (Math.random() - 0.5) * 0.2;
-				double y = (Math.random() - 0.5) * 0.2;
-				double z = (Math.random() - 0.5) * 0.2;
-				particleManager.add(new TerrainParticle(level, pos.x + x, pos.y + y, pos.z + z, 
-						x * 0.25, y * 0.25, z * 0.25, blockState).updateSprite(blockState, blockPos));
+				double x = (Math.random() - 0.5) * 0.2 * fxScale;
+				double y = (Math.random() - 0.5) * 0.2 * fxScale;
+				double z = (Math.random() - 0.5) * 0.2 * fxScale;
+				particleManager.add(new TerrainParticle(level, pos.x + x, pos.y + y, pos.z + z,
+						x * 0.25, y * 0.25, z * 0.25, blockState).updateSprite(blockState, blockPos).scale(fxScale));
 			}
 		}
 	}
@@ -254,6 +278,11 @@ public abstract class CustomParticlesHelper {
 
 	// 1.16 HamonUtil.createHamonSparkParticlesEmitter client half: staggered tracking emitters plus the long crackle
 	public static void createHamonSparkParticlesEmitter(Entity entity, float intensity, float soundVolumeMultiplier, ParticleOptions particle) {
+		createHamonSparkParticlesEmitter(entity, intensity, soundVolumeMultiplier, particle, 1.0F);
+	}
+
+	public static void createHamonSparkParticlesEmitter(Entity entity, float intensity, float soundVolumeMultiplier,
+			ParticleOptions particle, float fxScale) {
 		Minecraft mc = Minecraft.getInstance();
 		if (mc.level == null || !(intensity > 0.0F)) {
 			return;
@@ -261,8 +290,9 @@ public abstract class CustomParticlesHelper {
 		intensity = Math.min(intensity, 4.0F);
 		float volume = intensity * 2.0F * soundVolumeMultiplier;
 		int emitters = (int) (intensity * 9.5F);
+		ParticleOptions spark = HamonSparkParticle.scaled(particle, fxScale);
 		for (int i = emitters; i >= 0; i--) {
-			createParticlesEmitter(entity, particle, Math.max(1, emitters - i));
+			createParticlesEmitter(entity, spark, Math.max(1, emitters - i));
 			if (i % 2 == 0 && i < 4 && volume > 0.0F) {
 				mc.getSoundManager().play(new EntityLingeringSoundInstance(ModSoundEvents.HAMON_SPARKS_LONG.get(), SoundSource.AMBIENT,
 						Math.min(volume, 1.0F), 1.0F + (mc.level.random.nextFloat() - 0.5F) * 0.15F, entity, mc.level));

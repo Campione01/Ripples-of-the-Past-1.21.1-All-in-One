@@ -403,13 +403,14 @@ public class StandEntityRenderer<
 			if (model != null) {
 				model.setupAnim(renderState);
 				float xRotRad = renderState.xRot * MathUtil.DEG_TO_RAD;
+				float pivotZ = 0.25F * entity.getScale();
 				poseStack.mulPose(Axis.XP.rotation(xRotRad));
-				poseStack.translate(0, -entity.getBbHeight() * 0.25F, 0.25F);
+				poseStack.translate(0, -entity.getBbHeight() * 0.25F, pivotZ);
 				// 1.16 tilted by head.xRot - xRot; here the head stays on the look, so its part of that comes from the action
 				ModelPart lookPart = model.head_rot != null ? model.head_rot : model.head;
 				float headXRot = lookPart != null ? lookPart.xRot : xRotRad;
 				poseStack.mulPose(Axis.XP.rotation(headXRot - xRotRad + renderState.action.flameBurstViewTilt * MathUtil.DEG_TO_RAD));
-				poseStack.translate(0, entity.getBbHeight() * 0.25F, -0.25F);
+				poseStack.translate(0, entity.getBbHeight() * 0.25F, -pivotZ);
 				poseStack.mulPose(Axis.YP.rotationDegrees(180 + renderState.bodyRot));
 				poseStack.translate(0, -entity.getEyeHeight(), 0);
 				return;

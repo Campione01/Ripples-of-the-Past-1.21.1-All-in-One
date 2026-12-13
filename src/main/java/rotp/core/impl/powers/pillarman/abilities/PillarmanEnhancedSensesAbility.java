@@ -2,6 +2,7 @@ package rotp.core.impl.powers.pillarman.abilities;
 
 import java.util.OptionalInt;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -42,7 +43,7 @@ public class PillarmanEnhancedSensesAbility extends PillarmanActionAbility {
 			}
 			if (ticksHeld < 160 || ticksHeld % 20 == 0) {
 				Level level = user.level();
-				double radius = Math.min(ticksHeld * 0.5, MAX_RADIUS);
+				double radius = Math.min(ticksHeld * 0.5, MAX_RADIUS) * StandUserSize.power(user).rangeScale();
 				Vec3 center = user.getBoundingBox().getCenter();
 				AABB area = new AABB(center, center).inflate(radius);
 				for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, area,

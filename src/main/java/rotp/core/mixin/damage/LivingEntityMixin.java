@@ -12,6 +12,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import rotp.core.JojoModLivingVariables;
+import rotp.core.subsystems.scale.EntityBodyScaleApplier;
+import net.minecraft.core.Holder;
+import net.minecraft.world.entity.ai.attributes.Attribute;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.powersystem.standpower.entity.NoKnockbackOnBlocking;
@@ -66,6 +70,13 @@ public abstract class LivingEntityMixin extends Entity {
 	
 
 	@Shadow protected LivingEntity lastHurtByMob;
+	// Vanilla would clamp the old health to the new maximum before the post-tick ratio calculation.
+	@Inject(method = "onAttributeUpdated", at = @At("HEAD"))
+	private void jojo_ripples$beforeHealthClamp(Holder<Attribute> attribute, CallbackInfo ci) {
+		if (attribute.is(Attributes.MAX_HEALTH)) {
+			EntityBodyScaleApplier.beforeHealthClamp((LivingEntity) (Object) this);
+		}
+	}
 	@Shadow protected Player lastHurtByPlayer;
 	@Shadow public int lastHurtByPlayerTime;
 

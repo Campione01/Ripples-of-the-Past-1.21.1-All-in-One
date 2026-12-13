@@ -56,7 +56,7 @@ public class MRCrossfireHurricaneRenderer extends EntityRenderer<MRCrossfireHurr
 			float xRotation = Mth.lerp(partialTick, entity.xRotO, entity.getXRot());
 			poseStack.mulPose(Axis.YP.rotationDegrees(yRotation));
 			poseStack.mulPose(Axis.XP.rotationDegrees(xRotation));
-			float scale = entity.getScale() * (entity.isSpecial() ? 0.5F : 1.0F);
+			float scale = entity.getSizeScale() * entity.getScale() * (entity.isSpecial() ? 0.5F : 1.0F);
 			VisualPipelineDiagnostics.logOnce("mr_crossfire_render_" + entity.getType().builtInRegistryHolder().key().location(),
 					"MR Crossfire renderer reached: entityId={}, type={}, special={}, scale={}, pos={}.",
 					entity.getId(), entity.getType().builtInRegistryHolder().key().location(), entity.isSpecial(), scale, entity.position());

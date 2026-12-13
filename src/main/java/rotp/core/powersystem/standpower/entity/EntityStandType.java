@@ -430,6 +430,8 @@ public class EntityStandType extends StandType {
 		Level level = user.level();
 		if (!level.isClientSide() && !standEntity.isAddedToLevel()) {
 			if (addToWorld) {
+				// An action can keep its prepared Stand out of the level while its user changes size.
+				standEntity.syncUserSize();
 				standEntity.placeForSummonUnlessPositioned(user);
 				level.addFreshEntity(standEntity);
 				standEntity.playStandSummonSound();

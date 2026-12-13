@@ -6,6 +6,7 @@ import java.util.Map;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -46,8 +47,10 @@ public class HamonRopeTrapAbility extends Ability {
 		}
 		float efficiency = hamon.getActionEfficiency(STRING_CHARGE_COST, false, ModHamonSkills.ROPE_TRAP.get(), user);
 		int chargeTicks = 40 + (int) (160.0F * hamon.getHamonStrengthLevel() / (float) HamonData.MAX_STAT_LEVEL * efficiency);
-		float chargeDamage = 0.02F * hamon.getHamonDamageMultiplier() * efficiency;
-		createChargedCobweb(user, pos, blockState, level, 64, null, hamon, chargeTicks, chargeDamage);
+		StandUserSize.Snapshot size = StandUserSize.power(user);
+		float chargeDamage = 0.02F * hamon.getHamonDamageMultiplier() * efficiency * size.statScale();
+		int range = Math.max(1, Math.round(64 * size.rangeScale()));
+		createChargedCobweb(user, pos, blockState, level, range, null, hamon, chargeTicks, chargeDamage);
 		hamon.syncOnUpdate(user);
 		return true;
 	}

@@ -310,7 +310,7 @@ public abstract class ModdedProjectileEntity extends DamagingEntity implements I
 
 	@Override
 	public float getPickRadius() {
-		return 1.0F;
+		return getSizeScale();
 	}
 
 //	@Nullable
@@ -325,7 +325,8 @@ public abstract class ModdedProjectileEntity extends DamagingEntity implements I
 
 	@Override
 	public boolean shouldRenderAtSqrDistance(double distance) {
-		double d0 = getBoundingBox().getSize() * 4.0D;
+		// Keep the original view distance when a projectile shrinks, including long beams with tiny tips.
+		double d0 = getBoundingBox().getSize() * 4.0D / Math.min(getSizeScale(), 1.0F);
 		if (Double.isNaN(d0)) {
 			d0 = 4.0D;
 		}

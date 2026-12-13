@@ -38,7 +38,7 @@ public abstract class BeamRenderer<T extends DamagingEntity> extends EntityRende
 		float xRot = MathUtil.xRotDegFromVec(beamVec);
 		poseStack.mulPose(Axis.YP.rotationDegrees(-90.0F - yRot));
 		poseStack.mulPose(Axis.ZP.rotationDegrees(-xRot));
-		float beamWidth = getBeamWidth(entity);
+		float beamWidth = getBeamWidth(entity) * entity.getSizeScale();
 		poseStack.scale(1.0F, beamWidth, beamWidth);
 		VertexConsumer vertexBuilder = buffer.getBuffer(RenderType.entityCutout(getTextureLocation(entity)));
 

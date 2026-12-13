@@ -170,7 +170,7 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 	}
 
 	public static float calcExplosionRadius(StandEntity stand) {
-		return StandStatFormulas.getHeavyPunchBlastRadius(stand.getAttackDamage());
+		return StandStatFormulas.getHeavyPunchBlastRadius(stand);
 	}
 
 	public static float calcExplosionDamage(StandEntity stand) {
@@ -533,7 +533,7 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 				if (kbImpact != null) {
 					kbImpact
 					.onPunchSetKnockbackImpact(_knockedBack.getDeltaMovement(), stand)
-					.withImpactExplosion(Math.max(explRadius - 0.5f, 0), null, 0);
+					.withImpactExplosion(StandStatFormulas.getHeavyImpactBlastRadius(stand, explRadius), null, 0);
 				}
 			}
 		}

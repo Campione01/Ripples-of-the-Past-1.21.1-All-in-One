@@ -54,10 +54,7 @@ public class StandItemInHandLayer<
 
 		MultiBufferSource alphaBuffer = AlphaMultiBufferSource.wrap(buffer, renderState.alpha);
 		poseStack.pushPose();
-		if (getParentModel().young) {
-			poseStack.translate(0.0F, 0.75F, 0.0F);
-			poseStack.scale(0.5F, 0.5F, 0.5F);
-		}
+		// The parent already scales the whole Stand, including juvenile hands and their item anchors.
 		if (renderRight) {
 			renderArmWithItem(entity, rightItem, ItemDisplayContext.THIRD_PERSON_RIGHT_HAND,
 					HumanoidArm.RIGHT, poseStack, alphaBuffer, packedLight);

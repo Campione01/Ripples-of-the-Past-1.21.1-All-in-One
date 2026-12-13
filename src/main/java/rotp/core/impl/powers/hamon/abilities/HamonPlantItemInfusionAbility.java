@@ -46,7 +46,7 @@ public class HamonPlantItemInfusionAbility extends Ability {
 			return false;
 		}
 		EntityHamonChargeState.get(itemEntity).setHamonCharge(
-				hamon.getHamonDamageMultiplier() * efficiency,
+				HamonOrganismInfusionAbility.chargeDamage(thrower, hamon, efficiency),
 				HamonOrganismInfusionAbility.chargeTicks(hamon, efficiency),
 				thrower,
 				ENERGY_COST);

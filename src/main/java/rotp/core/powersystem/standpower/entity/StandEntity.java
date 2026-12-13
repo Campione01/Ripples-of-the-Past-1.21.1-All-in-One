@@ -24,6 +24,7 @@ import rotp.core.api.damage.DefencePiercing;
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.stand.StandDefaultRotationRules;
 import rotp.core.api.stand.StandSlots;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.api.stand.StandManualMovementObservers;
 import rotp.core.api.stand.StandManualMovementObservers.LogicalSide;
 import rotp.core.api.stand.StandManualMovementObservers.MovePath;
@@ -66,6 +67,7 @@ import rotp.core.powersystem.standpower.StandStats;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.slots.ClientStandSlots;
 import rotp.core.powersystem.standpower.slots.StandFormation;
+import rotp.core.powersystem.standpower.slots.StandSlotHolder;
 import rotp.core.powersystem.standpower.slots.StandSlotScope;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.powersystem.standpower.type.SummonedStand;
@@ -175,6 +177,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	private static final ResourceLocation SILVER_CHARIOT_ID = JojoMod.resLoc("silver_chariot");
 	private static final ResourceLocation THE_WORLD_ID = JojoMod.resLoc("the_world");
 	private static final ResourceLocation MAGICIANS_RED_ID = JojoMod.resLoc("magicians_red");
+	private static final ResourceLocation BODY_SCALE_MODIFIER = JojoMod.resLoc("stand_body_scale");
 	private static final int MAGICIANS_RED_STAND_ATTACK_FIRE_TICKS = 10 * 20;
 	private static final double SILVER_CHARIOT_ARMOR = 20.0D;
 	private static final double SILVER_CHARIOT_ARMOR_TOUGHNESS = 12.0D;
@@ -239,6 +242,9 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	// a Stand of a Stand-only mob (MobStandAI) aims on its own at the mob's Stand AI target, which clients need to place it
 	private static final EntityDataAccessor<Boolean> AIMED_BY_MOB_AI = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.BOOLEAN);
 	private static final EntityDataAccessor<Integer> MOB_AI_TARGET_ID = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.INT);
+	private static final EntityDataAccessor<Boolean> DATA_BABY_ID = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.BOOLEAN);
+	private static final EntityDataAccessor<Float> DATA_VISUAL_SCALE = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.FLOAT);
+	private static final EntityDataAccessor<Float> DATA_STAT_SCALE = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.FLOAT);
 	
 	public double Y_OFFSET = 0.2;
 	public StandOffsetFromUser offsetFromUser;
@@ -323,7 +329,22 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 
 	@Override
 	public EntityDimensions getDefaultDimensions(Pose pose) {
-		return standDimensions != null ? standDimensions.scale(this.getAgeScale()) : super.getDefaultDimensions(pose);
+		return standDimensions != null ? standDimensions : super.getDefaultDimensions(pose);
+	}
+
+	@Override
+	public boolean isBaby() {
+		return entityData.get(DATA_BABY_ID);
+	}
+
+	// The user's age is already part of SCALE, including the intermediate growth stages.
+	@Override
+	public float getAgeScale() {
+		return 1.0F;
+	}
+
+	float userVisualScale() {
+		return entityData.get(DATA_VISUAL_SCALE);
 	}
 
 	private void initSilverChariotArmorAttributes() {
@@ -378,6 +399,9 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		builder.define(OWNER_MOTION_RATE, 1.0F);
 		builder.define(AIMED_BY_MOB_AI, false);
 		builder.define(MOB_AI_TARGET_ID, -1);
+		builder.define(DATA_BABY_ID, false);
+		builder.define(DATA_VISUAL_SCALE, 1.0F);
+		builder.define(DATA_STAT_SCALE, 1.0F);
 	}
 	
 	// it joined its level once: a Stand not in it now (hidden in a section nothing loads) is still in its storage
@@ -455,11 +479,9 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 			syncMobAIAim(user);
 		}
 		
-		if (standSlot > 0) {
-			updateSlotStandStatAttributes();
-		}
-		else {
-			updateStandStatAttributes(this, user);
+		updateStandStatsFromUser(user);
+		if (!level.isClientSide()) {
+			syncUserSize();
 		}
 
 		super.tick();
@@ -716,6 +738,8 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		this.userPower = power;
 		if (!level().isClientSide()) {
 			syncOwnerTimeRates();
+			// The formation and the first placement both need the Stand's actual width before it joins the level.
+			syncUserSize();
 		}
 	}
 
@@ -788,6 +812,22 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		}
 		else if (MANUAL_MOVEMENT_LOCK.equals(dataParameter)) {
 			manualMovementLocks.onEntityDataUpdated(this);
+		}
+		else if (DATA_VISUAL_SCALE.equals(dataParameter)) {
+			// Pairing sends entity data before the attributes. Set the eye and hitbox for that first frame too.
+			setBodyScaleModifier(Attributes.SCALE, userVisualScale());
+			appliedScale = getScale();
+			refreshDimensions();
+			LivingEntity user = !level().isClientSide() ? getUser() : null;
+			if (user != null && (isAddedToLevel() || summonPlace != null)) {
+				StandSlotHolder.onSummonedStandChanged(user);
+			}
+		}
+		else if (DATA_STAT_SCALE.equals(dataParameter)) {
+			// Vanilla does not sync either of these attributes to observers.
+			float scale = entityData.get(DATA_STAT_SCALE);
+			setBodyScaleModifier(Attributes.ATTACK_DAMAGE, scale);
+			setBodyScaleModifier(Attributes.ATTACK_KNOCKBACK, scale);
 		}
 	}
 	
@@ -1805,7 +1845,29 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	
 	public boolean isCloseToUser() {
 		LivingEntity user = getUser();
-		return user != null ? distanceToSqr(user) < 4 : false;
+		if (user == null) {
+			return false;
+		}
+		if (distanceToSqr(user) < 4) {
+			return true;
+		}
+		// A giant's idle place can lie outside the usual two blocks. Finish on the last step back to it.
+		if (userVisualScale() > 1.0F) {
+			double step = getAttributeValue(Attributes.MOVEMENT_SPEED);
+			Vec3 idle = offsetFromUser.idlePosition(user);
+			if (distanceToSqr(idle) <= step * step) {
+				return true;
+			}
+			// On the way back, move() can hold the Stand short of its idle place.
+			if (isBeingRetracted()) {
+				double range = getMaxRangeForMovement(user);
+				Vec3 toIdle = idle.subtract(user.position());
+				if (toIdle.lengthSqr() > range * range) {
+					return distanceToSqr(user.position().add(toIdle.normalize().scale(range))) <= step * step;
+				}
+			}
+		}
+		return false;
 	}
 	
 	public void onUnsummonUserInput() {
@@ -2082,6 +2144,15 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		getAttribute(ModEntityAttributes.STAND_PRECISION).setBaseValue(stats.precision());
 	}
 	
+	private void updateStandStatsFromUser(@Nullable LivingEntity user) {
+		if (standSlot > 0) {
+			updateSlotStandStatAttributes();
+		}
+		else {
+			updateStandStatAttributes(this, user);
+		}
+	}
+
 	/*
 	 * The Stand of an extra slot takes its stats from its own Stand and development: the user's STAND_* attributes are its
 	 * ordinary Stand's. Server; the values reach the clients as the attributes do.
@@ -2137,6 +2208,44 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		}
 	}
 
+	/** Server. Keep the user's Stand attributes and the extra slot's own development values unmodified. */
+	void syncUserSize() {
+		StandUserSize.Snapshot size = StandUserSize.of(this);
+		entityData.set(DATA_BABY_ID, size.juvenile());
+		entityData.set(DATA_VISUAL_SCALE, size.visualScale());
+		entityData.set(DATA_STAT_SCALE, size.statScale());
+		setBodyScaleModifier(ModEntityAttributes.STAND_DURABILITY, size.statScale());
+		setBodyScaleModifier(Attributes.MOVEMENT_SPEED, size.movementSpeedScale());
+		setBodyScaleModifier(Attributes.BLOCK_INTERACTION_RANGE, size.reachScale());
+		setBodyScaleModifier(Attributes.ENTITY_INTERACTION_RANGE, size.reachScale());
+		setBodyScaleModifier(ModEntityAttributes.STAND_EFFECTIVE_RANGE, size.rangeScale());
+		setBodyScaleModifier(ModEntityAttributes.STAND_MAX_RANGE, size.rangeScale());
+	}
+
+	private void setBodyScaleModifier(Holder<Attribute> attribute, float scale) {
+		AttributeInstance instance = getAttribute(attribute);
+		if (instance == null) {
+			return;
+		}
+		if (scale == 1.0F) {
+			instance.removeModifier(BODY_SCALE_MODIFIER);
+			return;
+		}
+		AttributeModifier previous = instance.getModifier(BODY_SCALE_MODIFIER);
+		double amount = scale - 1.0D;
+		if (previous == null || previous.amount() != amount) {
+			instance.addOrUpdateTransientModifier(new AttributeModifier(BODY_SCALE_MODIFIER, amount,
+					AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
+		}
+	}
+
+	/** Power for effects whose size is scaled separately. Keep the attack's other modifiers and efficiency. */
+	public double getUnscaledAttackDamage() {
+		AttributeInstance attack = getAttribute(Attributes.ATTACK_DAMAGE);
+		return attack.hasModifier(BODY_SCALE_MODIFIER)
+				? AttributeUtil.calcValueWithoutModifiers(attack, BODY_SCALE_MODIFIER) * getStandEfficiency() : getAttackDamage();
+	}
+
 	public double getAttackDamage() {
 		double damage = getAttributeValue(Attributes.ATTACK_DAMAGE);
 		return damage * getStandEfficiency();
@@ -2184,6 +2293,13 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	
 	public double getMaxRange() {
 		return getAttributeValue(ModEntityAttributes.STAND_MAX_RANGE);
+	}
+
+	/** A change in body size must not change which Stands use the close-range rules. */
+	public double getUnscaledMaxRange() {
+		AttributeInstance range = getAttribute(ModEntityAttributes.STAND_MAX_RANGE);
+		return range.hasModifier(BODY_SCALE_MODIFIER)
+				? AttributeUtil.calcValueWithoutModifiers(range, BODY_SCALE_MODIFIER) : getMaxRange();
 	}
 	
 	public double getStandEfficiency() {
@@ -2341,6 +2457,8 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	}
 
 	void prepareFreshSummonState(LivingEntity user) {
+		// An action can use the Stand before its first tick. Scale the same developed stats it will have then.
+		updateStandStatsFromUser(user);
 		// in its summon pose a Stand's body takes its yaw (1.16 StandEntity.tickHeadTurn), from its spawn on
 		yBodyRot = getYRot();
 		yBodyRotO = yBodyRot;

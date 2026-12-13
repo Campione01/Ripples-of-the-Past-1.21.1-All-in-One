@@ -71,7 +71,7 @@ public class PillarmanVeinEntity extends PillarmanExtendingBodyPartEntity {
 					(random.nextDouble() - 0.5D),
 					(random.nextDouble() - 0.5D),
 					(random.nextDouble() - 0.5D))
-					.normalize().scale(random.nextDouble() * 2.0D));
+					.normalize().scale(random.nextDouble() * 2.0D * getFxScale()));
 			level().addParticle(ModParticles.BLOOD.get(), false,
 					sparkVec.x, sparkVec.y, sparkVec.z, 0.0D, -1.0D, 0.0D);
 		}

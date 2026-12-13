@@ -100,8 +100,10 @@ public class HamonZoomPunchRenderer extends EntityRenderer<HamonZoomPunchEntity>
 		poseStack.scale(1.0F, -1.0F, -1.0F);
 		poseStack.mulPose(Axis.YP.rotationDegrees(yRot));
 		poseStack.mulPose(Axis.XP.rotationDegrees(xRot));
-		poseStack.translate(0.0F, 0.0F, -MODEL_OFFSET);
-		poseStack.scale(1.0F, 1.0F, (length + 2.0F * MODEL_OFFSET) / MODEL_LENGTH);
+		float size = entity.getSizeScale();
+		float tipOffset = MODEL_OFFSET * size;
+		poseStack.translate(0.0F, 0.0F, -tipOffset);
+		poseStack.scale(size, size, (length + 2.0F * tipOffset) / MODEL_LENGTH);
 		poseStack.translate(0.0F, 0.0F, MODEL_OFFSET);
 		poseStack.mulPose(Axis.XP.rotationDegrees(-xRot));
 		poseStack.mulPose(Axis.YP.rotationDegrees(-yRot));

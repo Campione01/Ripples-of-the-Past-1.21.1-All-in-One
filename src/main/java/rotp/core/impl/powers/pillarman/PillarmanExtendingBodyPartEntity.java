@@ -7,6 +7,7 @@ import java.util.Optional;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.util.functions.DamageUtil;
@@ -158,8 +159,10 @@ public abstract class PillarmanExtendingBodyPartEntity extends OwnerBoundProject
 		if (isRetracting() && distance <= 0.0D) {
 			return null;
 		}
+		// Keep the synced extension in authored units so resizing cannot change the retraction clock.
 		setDistance(distance);
-		return originOffset(owner.getYRot(), owner.getXRot(), distance);
+		float reach = isBodyPart() ? StandUserSize.power(owner).reachScale() : 1.0F;
+		return originOffset(owner.getYRot(), owner.getXRot(), distance * reach);
 	}
 
 	protected float updateDistance() {
@@ -241,6 +244,13 @@ public abstract class PillarmanExtendingBodyPartEntity extends OwnerBoundProject
 
 		hits.sort(Comparator.comparingDouble(hit -> hit.getLocation().distanceToSqr(startPos)));
 		return hits.toArray(HitResult[]::new);
+	}
+
+	@Override
+	protected float getDamageAmount() {
+		float damage = super.getDamageAmount();
+		LivingEntity owner = getOwner();
+		return isBodyPart() && owner != null ? damage * StandUserSize.power(owner).statScale() : damage;
 	}
 
 	@Override

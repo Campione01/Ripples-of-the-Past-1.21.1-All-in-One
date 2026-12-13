@@ -14,8 +14,9 @@ import rotp.core.api.creature.MobStandAI;
 import rotp.core.api.creature.MoveDirective;
 import rotp.core.api.creature.StandCombatControl;
 import rotp.core.api.creature.StandCombatControl.Decision;
-import rotp.core.core.JojoMod;
 import rotp.core.api.power.PowerAbilityScope;
+import rotp.core.api.stand.StandUserSize;
+import rotp.core.core.JojoMod;
 import rotp.core.powersystem.PowerClass;
 
 import net.minecraft.resources.ResourceLocation;
@@ -69,7 +70,7 @@ public final class StandCombatEngine {
 		boolean face = !approach && longRangeStand && style != MobCombatStyle.MELEE_NATIVE;
 		if (approach) {
 			combat.approach = hold(mob, combat.approach, ControlSlot.MOVE, MoveDirective.follow(target, APPROACH_SPEED,
-					StandCombatControl.APPROACH_DISTANCE - 0.5D, StandCombatControl.APPROACH_DISTANCE));
+					StandCombatControl.approachStopDistance(mob), StandCombatControl.approachDistance(mob)));
 			combat.look = hold(mob, combat.look, ControlSlot.LOOK, LookDirective.at(target));
 			return Decision.APPROACH;
 		}
@@ -130,8 +131,9 @@ public final class StandCombatEngine {
 			combat.releaseRetreat();
 			return;
 		}
+		double reachScale = StandUserSize.stand(mob).reachScale();
 		combat.retreat = hold(mob, combat.retreat, ControlSlot.MOVE,
-				MoveDirective.follow(owner, APPROACH_SPEED, RETREAT_NEAR, RETREAT_FAR));
+				MoveDirective.follow(owner, APPROACH_SPEED, RETREAT_NEAR * reachScale, RETREAT_FAR * reachScale));
 	}
 
 	private static ControlHandle hold(Mob mob, @javax.annotation.Nullable ControlHandle handle, ControlSlot slot,

@@ -1,5 +1,6 @@
 package rotp.core.impl.powers.hamon.abilities;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.entityanim.PreFrameEntityAnimCalc.LivingAnimState;
 import rotp.core.init.ModParticles;
 import rotp.core.init.ModStatusEffects;
@@ -350,7 +351,8 @@ public class HamonSunlightYellowOverdriveBarrageAbility extends HamonActionRunti
 		}
 
 		private static void knockbackFinisher(LivingEntity user, LivingEntity target) {
-			target.knockback(2.0D, user.getX() - target.getX(), user.getZ() - target.getZ());
+			target.knockback(2.0D * StandUserSize.power(user).statScale(),
+					user.getX() - target.getX(), user.getZ() - target.getZ());
 			target.hurtMarked = true;
 		}
 

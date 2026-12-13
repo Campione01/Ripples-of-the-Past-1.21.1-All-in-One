@@ -86,12 +86,13 @@ final class BrainDirectiveAdapter {
 			holdCooldown(brain, MemoryModuleType.LONG_JUMP_COOLDOWN_TICKS);
 			holdCooldown(brain, MemoryModuleType.RAM_COOLDOWN_TICKS);
 		}
+		int closeEnough = Math.max(0, (int) Math.floor(move.near()));
 		Optional<WalkTarget> current = brain.getMemory(MemoryModuleType.WALK_TARGET);
 		if (current.isPresent() && current.get() == writes.walk
+				&& current.get().getCloseEnoughDist() == closeEnough
 				&& current.get().getTarget().currentPosition().distanceToSqr(anchor) <= 1.0D) {
 			return;
 		}
-		int closeEnough = Math.max(0, (int) Math.floor(move.near()));
 		Entity followed = move.entity();
 		WalkTarget walk = followed != null
 				? new WalkTarget(new EntityTracker(followed, false), (float) move.speed(), closeEnough)

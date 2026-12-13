@@ -117,8 +117,9 @@ public class SilverChariotDashAttackAbility extends StandEntityAbility {
 		}
 		KnockbackCollisionImpact kbImpact = KnockbackCollisionImpact.getHandler(knockedBack);
 		if (kbImpact != null) {
+			float explRadius = StandEntityHeavyPunchAbility.calcExplosionRadius(stand);
 			kbImpact.onPunchSetKnockbackImpact(knockedBack.getDeltaMovement(), stand)
-					.withImpactExplosion(Math.max(StandEntityHeavyPunchAbility.calcExplosionRadius(stand) - 0.5F, 0), null, 0);
+					.withImpactExplosion(StandStatFormulas.getHeavyImpactBlastRadius(stand, explRadius), null, 0);
 		}
 	}
 

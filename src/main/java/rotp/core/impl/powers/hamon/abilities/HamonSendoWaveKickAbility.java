@@ -4,6 +4,7 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.sound.HamonSparksLoopSound;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.Power;
@@ -230,7 +231,7 @@ public class HamonSendoWaveKickAbility extends HamonActionRuntimeAbility {
 					if (kickDamage || hamonDamage) {
 						knockbackSideways(user, target);
 						if (user instanceof Player player) {
-							HamonUtil.emitHamonSparkParticles(level, player, target.position().add(0.0D, target.getBbHeight() * 0.5D, 0.0D), 1.0F);
+							HamonUtil.emitHamonSparkParticles(player, target.position().add(0.0D, target.getBbHeight() * 0.5D, 0.0D), 1.0F);
 						}
 					}
 					if (hamonDamage) {
@@ -259,7 +260,7 @@ public class HamonSendoWaveKickAbility extends HamonActionRuntimeAbility {
 			boolean left = Mth.wrapDegrees(user.yBodyRot - MathUtil.yRotDegFromVec(vecToTarget)) < 0.0F;
 			float knockbackYRot = (60.0F + user.getRandom().nextFloat() * 30.0F) * (left ? 1.0F : -1.0F);
 			knockbackYRot += (float) -Mth.atan2(vecToTarget.x, vecToTarget.z) * MathUtil.RAD_TO_DEG;
-			target.knockback(KNOCKBACK_STRENGTH,
+			target.knockback(KNOCKBACK_STRENGTH * StandUserSize.power(user).statScale(),
 					Mth.sin(knockbackYRot * MathUtil.DEG_TO_RAD),
 					-Mth.cos(knockbackYRot * MathUtil.DEG_TO_RAD));
 		}
@@ -278,7 +279,7 @@ public class HamonSendoWaveKickAbility extends HamonActionRuntimeAbility {
 		Vec3 lookVec = new Vec3(Math.sin(xzAngle), 0.0D, Math.cos(xzAngle));
 		Vec3 hitboxXZCenter = user.position().add(lookVec.scale(user.getBbWidth() * 0.75F));
 		return new AABB(hitboxXZCenter, hitboxXZCenter)
-				.inflate(user.getBbWidth() * 1.25F, 0.125D, user.getBbWidth() * 1.25F)
+				.inflate(user.getBbWidth() * 1.25F, 0.125D * StandUserSize.power(user).moveSizeScale(), user.getBbWidth() * 1.25F)
 				.expandTowards(0.0D, user.getBbHeight() / 2.0D, 0.0D);
 	}
 }

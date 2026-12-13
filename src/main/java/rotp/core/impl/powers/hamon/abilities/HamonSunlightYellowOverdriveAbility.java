@@ -7,6 +7,7 @@ import java.util.function.Function;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.entityanim.PreFrameEntityAnimCalc.LivingAnimState;
 import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.init.ModParticles;
@@ -351,7 +352,8 @@ public class HamonSunlightYellowOverdriveAbility extends HamonActionRuntimeAbili
 						target.getSoundSource(), energySpentRatio, 1.0F);
 				userHamon.hamonPointsFromAction(HamonData.HamonStat.STRENGTH,
 						getActualMaxEnergy(userHamon) * energySpentRatio * efficiency);
-				target.knockback(2.5F, user.getX() - target.getX(), user.getZ() - target.getZ());
+				target.knockback(2.5F * StandUserSize.power(user).statScale(),
+						user.getX() - target.getX(), user.getZ() - target.getZ());
 				if (userHamon.isSkillLearned(ModHamonSkills.HAMON_SPREAD.get())) {
 					KnockbackCollisionImpact.getHandler(target)
 							.onPunchSetKnockbackImpact(target.getDeltaMovement(), user)

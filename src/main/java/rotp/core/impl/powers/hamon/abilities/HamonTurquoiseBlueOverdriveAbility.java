@@ -1,5 +1,6 @@
 package rotp.core.impl.powers.hamon.abilities;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -97,7 +98,7 @@ public class HamonTurquoiseBlueOverdriveAbility extends HamonActionRuntimeAbilit
 			float pointsEnergy = capturedPreRuntimeState ? preRuntimeEnergy : hamon.getEnergy();
 			user.swing(InteractionHand.MAIN_HAND, true);
 			HamonTurquoiseBlueOverdriveEntity overdriveWave = new HamonTurquoiseBlueOverdriveEntity(level, user)
-					.setRadius(1.0F + 2.5F * controlRatio * efficiency)
+					.setRadius((1.0F + 2.5F * controlRatio * efficiency) * StandUserSize.power(user).moveSizeScale())
 					.setDamage(1.0F * efficiency)
 					.setPoints(Math.min(ENERGY_COST, pointsEnergy) * efficiency)
 					.setDuration(30 + (int) (70.0F * controlRatio));

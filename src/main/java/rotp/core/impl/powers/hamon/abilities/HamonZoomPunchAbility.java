@@ -1,5 +1,6 @@
 package rotp.core.impl.powers.hamon.abilities;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.init.power.ModPlayerPowers;
@@ -100,7 +101,7 @@ public class HamonZoomPunchAbility extends HamonActionRuntimeAbility {
 				int duration = Math.max(hamonAbility().getCooldownTechnical(hamonAbility().getUserPower(user)), 1);
 				float projSpeed = 2.0F * zoomPunchMaxLength / duration * (0.4F + 0.6F * efficiency);
 				HamonZoomPunchEntity zoomPunch = new HamonZoomPunchEntity(user, level)
-						.setSpeed(projSpeed)
+						.setSpeed(projSpeed * StandUserSize.power(user).reachScale())
 						.setDuration(duration)
 						.setHamonDamageOnHit(HAMON_DAMAGE, HIT_COST, preRuntimeEnergy <= 0.0F)
 						.setBaseUsageStatPoints(baseUsageStatPoints);

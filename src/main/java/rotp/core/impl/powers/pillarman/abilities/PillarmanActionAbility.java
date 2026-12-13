@@ -2,6 +2,7 @@ package rotp.core.impl.powers.pillarman.abilities;
 
 import java.util.function.Function;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientProxy;
 import rotp.core.client.particle.CustomParticlesHelper;
 import rotp.core.network.s2c.TrPillarmanParticlesPacket;
@@ -24,6 +25,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
@@ -225,16 +227,21 @@ abstract class PillarmanActionAbility extends EntityActionAbility {
 	}
 
 	protected static void auraEffect(LivingEntity user, ParticleOptions particles, int intensity) {
+		auraEffect(user, particles, intensity, StandUserSize.power(user).fxScale());
+	}
+
+	protected static void auraEffect(LivingEntity user, ParticleOptions particles, int intensity, float fxScale) {
 		Level level = user.level();
 		if (!level.isClientSide()) {
 			return;
 		}
 		RandomSource random = user.getRandom();
+		double spread = user.getBbWidth() + 0.5D * fxScale;
 		for (int i = 0; i < intensity; i++) {
 			Vec3 particlePos = user.position().add(
-					(random.nextDouble() - 0.5D) * (user.getBbWidth() + 0.5D),
+					(random.nextDouble() - 0.5D) * spread,
 					random.nextDouble() * (user.getBbHeight() * 0.5D),
-					(random.nextDouble() - 0.5D) * (user.getBbWidth() + 0.5D));
+					(random.nextDouble() - 0.5D) * spread);
 			CustomParticlesHelper.createHamonAuraParticle(particles, user,
 					particlePos.x, particlePos.y, particlePos.z);
 		}
@@ -246,6 +253,11 @@ abstract class PillarmanActionAbility extends EntityActionAbility {
 
 	protected static DamageSource meleeDamageSource(Level level, LivingEntity user) {
 		return user instanceof Player player ? level.damageSources().playerAttack(player) : level.damageSources().mobAttack(user);
+	}
+
+	protected static float meleeDamage(LivingEntity user, float bonus) {
+		// The attribute already includes the scaled base and the user's equipment.
+		return (float) user.getAttributeValue(Attributes.ATTACK_DAMAGE) + bonus * StandUserSize.power(user).statScale();
 	}
 
 	protected static class PillarmanHeldActionInstance extends EntityActionInstance {

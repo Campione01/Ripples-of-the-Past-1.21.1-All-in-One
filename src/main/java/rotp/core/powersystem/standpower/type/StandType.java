@@ -183,6 +183,11 @@ public class StandType extends PowerType {
 		return checkNonEntityStandControlPolicy() ? nonEntityStandControlType : StandControlType.AUTOMATIC;
 	}
 
+	/** A colony keeps its own size and strength even when its user changes size. */
+	public boolean isExemptFromBodyScale() {
+		return getStandControlType() == StandControlType.COLONY || JojoModConfig.isBodyScaleExemptStand(getId());
+	}
+
 	public boolean canBeManuallyControlled() {
 		return checkNonEntityStandControlPolicy() && nonEntityManualControl;
 	}

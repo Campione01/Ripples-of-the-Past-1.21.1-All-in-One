@@ -2,6 +2,7 @@ package rotp.core.impl.powers.hamon.entity;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
 import rotp.core.client.particle.CustomParticlesHelper;
 import rotp.core.client.sound.HamonSparksLoopSound;
@@ -120,7 +121,8 @@ public class HamonZoomPunchEntity extends OwnerBoundProjectileEntity {
 	@Override
 	protected float getBaseDamage() {
 		LivingEntity owner = getOwner();
-		return owner != null ? (float) owner.getAttributeBaseValue(Attributes.ATTACK_DAMAGE)
+		// The raw base excludes all modifiers, including the user's body attribute adjustment.
+		return owner != null ? (float) owner.getAttributeBaseValue(Attributes.ATTACK_DAMAGE) * StandUserSize.power(owner).statScale()
 				: (float) Attributes.ATTACK_DAMAGE.value().getDefaultValue();
 	}
 
@@ -258,7 +260,8 @@ public class HamonZoomPunchEntity extends OwnerBoundProjectileEntity {
 		}
 		distance = Math.max(0.0D, nextDistance);
 		Vec3 origin = ownerPosition(1.0F, false);
-		Vec3 next = origin.add(originOffset(livingOwner.getYRot(), livingOwner.getXRot(), distance + ORIGIN_FORWARD_OFFSET));
+		Vec3 next = origin.add(originOffset(livingOwner.getYRot(), livingOwner.getXRot(),
+				distance + ORIGIN_FORWARD_OFFSET * getOwnerVisualScale()));
 		Vec3 pos = position();
 		setDeltaMovement(next.subtract(pos));
 		xo = pos.x;

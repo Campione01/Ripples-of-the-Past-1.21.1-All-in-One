@@ -2,6 +2,7 @@ package rotp.core.impl.powers.hamon.entity;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.particle.CustomParticlesHelper;
 import rotp.core.client.sound.HamonSparksLoopSound;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
@@ -99,7 +100,7 @@ public class HamonBubbleCutterEntity extends ModdedProjectileEntity {
 
 	@Override
 	protected float getBaseDamage() {
-		return 1.0F;
+		return StandUserSize.power(getOwner()).statScale();
 	}
 
 	@Override

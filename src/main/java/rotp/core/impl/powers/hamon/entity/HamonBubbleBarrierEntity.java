@@ -101,7 +101,7 @@ public class HamonBubbleBarrierEntity extends ModdedProjectileEntity {
 			// spark sound at 0.2 (HamonUtil.emitHamonSparkParticles at intensity 0.1).
 			Vec3 sparkPos = Vec3.directionFromRotation(random.nextFloat() * 360F, random.nextFloat() * 360F)
 					.scale(getBbWidth() / 2).add(getX(), getY(0.5D), getZ());
-			CustomParticlesHelper.createHamonSparkParticles(null, sparkPos, 1);
+			CustomParticlesHelper.createHamonSparkParticles(null, sparkPos, 1, getFxScale());
 			level().playLocalSound(sparkPos.x, sparkPos.y, sparkPos.z, ModSoundEvents.HAMON_SPARK.get(), SoundSource.AMBIENT,
 					0.2F, 1.0F + (level().random.nextFloat() - 0.5F) * 0.15F, false);
 		}

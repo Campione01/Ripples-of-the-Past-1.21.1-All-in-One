@@ -1,10 +1,12 @@
 package rotp.core.client.entityrender.entities;
 
 import rotp.core.client.VisualPipelineDiagnostics;
+import rotp.core.customobjects.entity_projectile.DamagingEntity;
 import rotp.core.init.ModParticles;
 import com.mojang.blaze3d.vertex.PoseStack;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.particle.Particle;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
@@ -36,9 +38,15 @@ public abstract class FlameRenderer<T extends Entity> extends EntityRenderer<T> 
 				VisualPipelineDiagnostics.logOnce("flame_entity_render_" + entity.getType().builtInRegistryHolder().key().location(),
 						"Flame entity renderer reached: entityId={}, type={}, length={}, start={}, pos={}.",
 						entity.getId(), entity.getType().builtInRegistryHolder().key().location(), length, getStartingPos(entity), entity.position());
-				Vec3 step = vec.scale(STEP_LENGTH / length);
-				for (int i = Mth.floor(length / STEP_LENGTH); i > 0; i--) {
-					entity.level().addParticle(ModParticles.FLAME_ONE_TICK.get(), true, pos.x, pos.y, pos.z, 0, 0, 0);
+				float size = entity instanceof DamagingEntity projectile ? projectile.getFxScale() : 1.0F;
+				double stepLength = STEP_LENGTH * Math.min(size, 1.0F);
+				Vec3 step = vec.scale(stepLength / length);
+				for (int i = Mth.floor(length / stepLength); i > 0; i--) {
+					Particle flame = Minecraft.getInstance().particleEngine.createParticle(
+							ModParticles.FLAME_ONE_TICK.get(), pos.x, pos.y, pos.z, 0, 0, 0);
+					if (flame != null) {
+						flame.scale(size);
+					}
 					pos = pos.add(step);
 				}
 			}
