@@ -128,7 +128,7 @@ public class TwoHandedBarrageLoopSwing extends BarrageSwing {
 				? barrageAnim.clock.afterimageSeconds(loopCompletion, side == HumanoidArm.RIGHT)
 				: barrageAnim.getAnimTime(animState);
 		if (standArm != null) {
-			standArm.pose(barrageAnim, molangVariables, seconds);
+			standArm.pose(barrageAnim, molangVariables, seconds, swingAmount);
 		}
 		else {
 			barrageAnim.animate(model, molangVariables, null, seconds, 1);
