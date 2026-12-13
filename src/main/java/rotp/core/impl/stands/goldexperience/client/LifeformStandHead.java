@@ -2,6 +2,7 @@ package rotp.core.impl.stands.goldexperience.client;
 
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
+import rotp.core.client.ui.hamonkit.ModGroups;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.core.JojoRegistries;
 import rotp.core.powersystem.standpower.type.StandType;
@@ -31,6 +32,11 @@ public final class LifeformStandHead {
 
     public static Component name(ResourceLocation standId) {
         StandType type = JojoRegistries.DEFAULT_STANDS_REG.get(standId);
-        return type != null ? type.name.get() : Component.literal(standId.toString());
+        return type != null ? type.name.get() : fallbackName(standId);
+    }
+
+    /** A Stand this game no longer has (its add-on gone): its id's words in title case, never the raw id. */
+    public static Component fallbackName(ResourceLocation standId) {
+        return Component.literal(ModGroups.title(standId.getPath()));
     }
 }

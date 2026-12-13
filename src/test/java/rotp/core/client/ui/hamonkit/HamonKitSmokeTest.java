@@ -1,0 +1,509 @@
+package rotp.core.client.ui.hamonkit;
+
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import javax.imageio.ImageIO;
+
+import rotp.core.client.ui.utils.SearchQuery;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+
+import net.minecraft.resources.ResourceLocation;
+
+/**
+ * The Hamon window kit without a game, against the concept sheet the owner approved (v2): the grain, the colours each
+ * Stand's skin makes, an override file, the text rule of light and dark insides, the baked frame and tabs, the window's
+ * size on small and large screens, the long bar, the files the kit draws, the slot grid and its strip, and the groups by
+ * mod. Pass check names to run only those.
+ */
+public final class HamonKitSmokeTest {
+	private static final Path ASSETS = Path.of("src/main/resources/assets/jojo_ripples");
+	private static final Map<String, Runnable> CHECKS = new LinkedHashMap<>();
+	private static int checks;
+
+	static {
+		CHECKS.put("grain", HamonKitSmokeTest::grain);
+		CHECKS.put("derivedThemes", HamonKitSmokeTest::derivedThemes);
+		CHECKS.put("overrideFile", HamonKitSmokeTest::overrideFile);
+		CHECKS.put("lightInside", HamonKitSmokeTest::lightInside);
+		CHECKS.put("everyHueReads", HamonKitSmokeTest::everyHueReads);
+		CHECKS.put("bakedFrame", HamonKitSmokeTest::bakedFrame);
+		CHECKS.put("windowSize", HamonKitSmokeTest::windowSize);
+		CHECKS.put("longBar", HamonKitSmokeTest::longBar);
+		CHECKS.put("kitFiles", HamonKitSmokeTest::kitFiles);
+		CHECKS.put("slotGrid", HamonKitSmokeTest::slotGrid);
+		CHECKS.put("modGroups", HamonKitSmokeTest::modGroups);
+	}
+
+	private HamonKitSmokeTest() {}
+
+	public static void main(String[] args) {
+		List<String> names = args.length > 0 ? List.of(args) : List.copyOf(CHECKS.keySet());
+		for (String name : names) {
+			Runnable check = CHECKS.get(name);
+			if (check == null) {
+				throw new IllegalArgumentException("no check " + name);
+			}
+			check.run();
+		}
+		System.out.println("HamonKitSmokeTest: " + checks + " checks passed");
+	}
+
+	// the 16 x 16 multipliers as still_themes.py drew them
+	private static void grain() {
+		close(HamonGrain.noise(3, 7, 61), 0.455939574, "noise(3, 7, 61)");
+		close(HamonGrain.mottle(5, 9, 67, 4), 0.404877165, "mottle(5, 9, 67)");
+		double[][] pins = {
+				{0.971541, 1.033248, 1.020034, 0.978159},
+				{0.932799, 1.024664, 0.988756, 0.972247},
+				{0.975086, 1.020000, 1.011293, 1.017282},
+				{0.975080, 1.019894, 1.019843, 0.977751},
+				{0.962004, 1.025547, 0.962497, 0.997506}};
+		HamonGrain[] grains = {HamonGrain.METAL, HamonGrain.STONE, HamonGrain.CLOTH, HamonGrain.SLATE, HamonGrain.LEATHER};
+		for (int i = 0; i < grains.length; i++) {
+			HamonGrain grain = grains[i];
+			double max = 0;
+			for (int y = 0; y < 16; y++) {
+				for (int x = 0; x < 16; x++) {
+					max = Math.max(max, grain.at(x, y));
+				}
+			}
+			close(grain.worst(), pins[i][0], grain + " darkest");
+			close(max, pins[i][1], grain + " lightest");
+			close(grain.at(0, 0), pins[i][2], grain + " at 0, 0");
+			close(grain.at(5, 9), pins[i][3], grain + " at 5, 9");
+			close(grain.at(5 + 16, 9 - 32), pins[i][3], grain + " repeats every 16");
+			check(HamonGrain.byKey(grain.key()) == grain, grain + " by its key");
+		}
+	}
+
+	// GE, D4C, Civil War, Highway Star and Echoes as the sheet drew them, and a grey skin keeps the 1.16 look
+	private static void derivedThemes() {
+		Object[][] rows = {
+				{0xD88F1F, "leather", HamonGrain.LEATHER, 0xEDE6DA, 0x5E5444, 0xFFB440, 0xFFC366},
+				{0x01E4F9, "cloth", HamonGrain.CLOTH, 0xD8EBED, 0x425C5E, 0x40EFFF, 0x66F2FF},
+				{0xBE0002, "stone", HamonGrain.STONE, 0xF7EBEB, 0x5E4242, 0xFF4042, 0xFF6668},
+				{0x6A5ACD, "slate", HamonGrain.SLATE, 0xE6E4F0, 0x4B485E, 0x8470FF, 0x8470FF},
+				{0xB6FFB6, "jade", HamonGrain.LEATHER, 0xE4EDE4, 0x4B5E4B, 0x8CFF8C, 0xB6FFB6}};
+		for (Object[] row : rows) {
+			int skin = (Integer) row[0];
+			JsonObject json = new JsonObject();
+			json.addProperty("pattern", (String) row[1]);
+			json.addProperty("grain", ((HamonGrain) row[2]).key());
+			HamonTheme.Spec spec = HamonTheme.spec(skin, json);
+			HamonTheme theme = theme(spec);
+			String name = String.format("skin #%06X", skin);
+			hex(theme.frame(), (Integer) row[3], name + " frame");
+			hex(spec.inside(), (Integer) row[4], name + " inside");
+			hex(spec.highlight(), (Integer) row[5], name + " highlight");
+			hex(spec.accent(), (Integer) row[6], name + " accent");
+			check(spec.grain() == row[2], name + " grain");
+			check(spec.tinted() && spec.tile().equals(HamonTheme.pattern((String) row[1])), name + " pattern");
+			check(!theme.lightInside && theme.shadow && theme.text == 0xFFFFFF, name + " white text with its shadow");
+		}
+		HamonTheme ge = theme(HamonTheme.spec(0xD88F1F, gold()));
+		hex(ge.main, 0x544B3C, "GE inside main tone");
+		hex(ge.soft, 0xCACACA, "GE soft");
+		hex(ge.heading, 0xFFC366, "GE heading");
+		hex(ge.good, 0x55FF55, "GE good");
+		hex(ge.wait, 0xFFBF40, "GE wait");
+		hex(ge.bad, 0xFFBBBB, "GE bad");
+		hex(ge.track, 0x000000, "GE track");
+		hex(ge.partFill(), HamonColors.lightened(0xFFC366, 0.45), "GE part fill");
+		check(HamonTheme.spec(0x808080, null) == HamonTheme.NEUTRAL, "a grey skin keeps the 1.16 look");
+		check(HamonTheme.spec(0xFFFFFF, null) == HamonTheme.NEUTRAL, "a skin without a colour keeps the 1.16 look");
+		HamonTheme.Spec plain = HamonTheme.spec(0xD88F1F, null);
+		check(plain.grain() == HamonTheme.DEFAULT_GRAIN && plain.tile().equals(HamonTheme.pattern("quilt")),
+				"a Stand without a file gets the quilt and the stone grain");
+		HamonTheme neutral = theme(HamonTheme.NEUTRAL);
+		check(neutral.frame() == 0xFFFFFF && !neutral.spec.tinted()
+				&& neutral.spec.tile().equals(HamonTheme.QUILT_116), "the 1.16 window and quilt");
+		hex(neutral.main, 0x4F5672, "1.16 inside main tone");
+		hex(neutral.soft, 0xCECECE, "1.16 soft");
+		hex(neutral.heading, 0xFFFFFF, "1.16 heading");
+		hex(neutral.wait, 0xFFC44C, "1.16 wait");
+		hex(neutral.bad, 0xFFBFBF, "1.16 bad");
+	}
+
+	// what a file can set and how it fails
+	private static void overrideFile() {
+		JsonObject none = new JsonObject();
+		none.addProperty("grain", "none");
+		check(HamonTheme.spec(0xD88F1F, none).grain() == null, "grain none");
+		JsonObject bad = new JsonObject();
+		bad.addProperty("grain", "velvet");
+		expectThrown(() -> HamonTheme.spec(0xD88F1F, bad), "an unknown grain");
+		JsonObject badColor = new JsonObject();
+		badColor.addProperty("accent", "#12345");
+		expectThrown(() -> HamonTheme.spec(0xD88F1F, badColor), "a colour that is not #RRGGBB");
+		JsonObject colours = new JsonObject();
+		colours.addProperty("accent", "#123456");
+		colours.addProperty("highlight", "ABCDEF");
+		HamonTheme.Spec spec = HamonTheme.spec(0xD88F1F, colours);
+		hex(spec.accent(), 0x123456, "accent from the file");
+		hex(spec.highlight(), 0xABCDEF, "highlight from the file without #");
+		hex(spec.frame(), HamonTheme.derive(0xD88F1F, HamonGrain.STONE, HamonTheme.pattern("quilt")).frame(),
+				"frame still made from the skin");
+		JsonObject path = new JsonObject();
+		path.addProperty("pattern", "rotp_test:textures/gui/weave.png");
+		check(HamonTheme.spec(0xD88F1F, path).tile().equals(ResourceLocation.parse("rotp_test:textures/gui/weave.png")),
+				"a pattern by its full path");
+		JsonObject greyInside = new JsonObject();
+		greyInside.addProperty("inside", "#203040");
+		HamonTheme.Spec grey = HamonTheme.spec(0x808080, greyInside);
+		check(grey.tinted() && grey.tile().equals(HamonTheme.pattern("quilt")) && grey.inside() == 0x203040
+				&& grey.grain() == null, "a grey skin's file with an inside colour gets the quilt in it");
+		check(HamonThemes.overridePath(ResourceLocation.parse("rotp_twoh:the_world_over_heaven"))
+				.equals(ResourceLocation.parse("rotp_twoh:ui_themes/the_world_over_heaven.json")), "where a file goes");
+	}
+
+	// The World Over Heaven's file as the sheet drew it: platinum, gold inlay, dark text without a shadow
+	private static void lightInside() {
+		HamonTheme theme = twoh();
+		hex(theme.frame(), 0xE7E4DD, "TWOH frame lifted from E0DDD4");
+		check(theme.lightInside && !theme.shadow, "TWOH inside is light: no shadow");
+		hex(theme.main, 0xC4C1B9, "TWOH main tone");
+		hex(theme.text, 0x2C200D, "TWOH text");
+		hex(theme.soft, 0x474137, "TWOH soft");
+		hex(theme.heading, 0x543D0C, "TWOH heading");
+		hex(theme.good, 0x184918, "TWOH good");
+		hex(theme.wait, 0x583800, "TWOH wait");
+		hex(theme.bad, 0x781E1E, "TWOH bad");
+		hex(theme.track, 0x585753, "TWOH track");
+		hex(theme.selectionFill, 0xACAAA3, "TWOH selection fill");
+		hex(theme.selectionOutline, theme.heading, "TWOH selection outline");
+		int[] tones = tones(heavenTile(), false, 0);
+		check(HamonColors.worstContrast(theme.text, tones) >= 7.0, "TWOH text 7:1");
+		for (int color : new int[] {theme.soft, theme.heading, theme.good, theme.wait, theme.bad}) {
+			check(HamonColors.worstContrast(color, tones) >= 4.5, String.format("TWOH #%06X 4.5:1", color));
+		}
+		check(HamonColors.contrastOnBody(HamonTheme.TITLE, theme.frame(), HamonGrain.METAL.worst()) >= 4.5,
+				"TWOH title 4.5:1 on its darkest frame pixel");
+		check(HamonColors.contrastOnBody(HamonTheme.TITLE, 0xE0DDD4, HamonGrain.METAL.worst()) < 4.5,
+				"the file's own frame was too dark for the title");
+	}
+
+	// every hue, saturation and brightness of a skin colour gives a window that reads
+	private static void everyHueReads() {
+		int[] quilt = pixels(ASSETS.resolve("textures/gui/hamon_kit/pattern/quilt.png"));
+		int[] quilt116 = pixels(ASSETS.resolve("textures/gui/advancements/jojo.png"));
+		for (int hue = 0; hue < 360; hue += 5) {
+			for (double s : new double[] {0.12, 0.3, 0.6, 1.0}) {
+				for (double v : new double[] {0.4, 0.7, 1.0}) {
+					int skin = HamonColors.hsv(hue / 360.0, s, v);
+					HamonTheme.Spec spec = HamonTheme.spec(skin, null);
+					int[] tile = spec.tinted() ? quilt : quilt116;
+					HamonTheme theme = new HamonTheme(spec, tile, 16);
+					String name = String.format("skin #%06X", skin);
+					double worst = spec.grain() != null ? spec.grain().worst() : 1.0;
+					check(HamonColors.contrastOnBody(HamonTheme.TITLE, theme.frame(), worst) >= 4.5, name + " title");
+					int[] tones = tones(tile, spec.tinted(), spec.inside());
+					check(HamonColors.worstContrast(theme.text, tones) >= (theme.lightInside ? 7.0 : 4.5), name + " text");
+					for (int color : new int[] {theme.soft, theme.heading, theme.good, theme.wait, theme.bad}) {
+						check(HamonColors.worstContrast(color, tones) >= 4.5, name + String.format(" #%06X", color));
+					}
+				}
+			}
+		}
+	}
+
+	// the frame and tabs as the sheet baked them
+	private static void bakedFrame() {
+		BufferedImage window = image(ASSETS.resolve("textures/gui/hamon_window.png"));
+		int[] source = window.getRGB(0, 0, 256, 256, null, 0, 256);
+		int[] ge = HamonBake.window(source, 256, theme(HamonTheme.spec(0xD88F1F, gold())));
+		pixel(ge, 227, 2, 0xFFB5B0A7, "GE body pixel 227, 2");
+		pixel(ge, 4, 3, 0xFFB8B2A9, "GE body pixel 4, 3");
+		pixel(ge, 100, 3, 0xFFB8B2A9, "GE body pixel 100, 3");
+		pixel(ge, 229, 100, 0xFF000000, "GE outline");
+		pixel(ge, 8, 17, 0xFF1D1C1B, "GE inner line, dark");
+		pixel(ge, 221, 24, 0xFF89857E, "GE inner line, light");
+		for (int y = HamonLayout.SOURCE_HEIGHT; y < 256; y++) {
+			for (int x = 0; x < 256; x++) {
+				check(ge[y * 256 + x] == source[y * 256 + x], "the bar parts stay as they are at " + x + ", " + y);
+			}
+		}
+		int[] twoh = HamonBake.window(source, 256, twoh());
+		pixel(twoh, 227, 2, 0xFFB7B5AF, "TWOH body pixel 227, 2");
+		pixel(twoh, 4, 3, 0xFFB2B0AA, "TWOH body pixel 4, 3");
+		pixel(twoh, 8, 17, 0xFF756022, "TWOH gold inlay, dark");
+		pixel(twoh, 221, 24, 0xFFD4AE3E, "TWOH gold inlay, light");
+		BufferedImage tabs = image(ASSETS.resolve("textures/gui/vanilla/screen_tabs.png"));
+		int[] geTabs = HamonBake.tabs(tabs.getRGB(0, 0, 256, 256, null, 0, 256), 256,
+				theme(HamonTheme.spec(0xD88F1F, gold())));
+		pixel(geTabs, 63, 92, 0xFFB8B2A9, "GE tab body 63, 92");
+		pixel(geTabs, 63, 93, 0xFFB6B0A8, "GE tab body 63, 93");
+		int[] neutral = HamonBake.window(source, 256, theme(HamonTheme.NEUTRAL));
+		check(Arrays.equals(neutral, source), "the 1.16 look leaves the window as it is");
+		check(theme(HamonTheme.NEUTRAL).bakeKey().equals("ffffff_none_none"), "the 1.16 bake key");
+	}
+
+	// 330 x 290 on the owner's 768 x 480, smaller screens shrink it, never under 1.16's size
+	private static void windowSize() {
+		HamonLayout.Box owner = HamonLayout.window(768, 480);
+		check(owner.equals(new HamonLayout.Box(219, 95, 330, 290)), "768 x 480: " + owner);
+		check(owner.inside().equals(new HamonLayout.Box(228, 113, 312, 263)), "its inside: " + owner.inside());
+		check(HamonLayout.window(960, 540).width() == 330 && HamonLayout.window(960, 540).height() == 290, "960 x 540");
+		check(HamonLayout.window(480, 270).equals(new HamonLayout.Box(75, 8, 330, 254)), "480 x 270: "
+				+ HamonLayout.window(480, 270));
+		check(HamonLayout.window(320, 240).equals(new HamonLayout.Box(32, 6, 256, 227)), "320 x 240: "
+				+ HamonLayout.window(320, 240));
+		check(HamonLayout.window(200, 150).width() == 230 && HamonLayout.window(200, 150).height() == 227,
+				"never under 230 x 227");
+		for (int w = 200; w <= 1000; w += 7) {
+			for (int h = 150; h <= 600; h += 7) {
+				HamonLayout.Box box = HamonLayout.window(w, h);
+				check(box.width() >= 230 && box.width() <= 330 && box.height() >= 227 && box.height() <= 290,
+						"size bounds at " + w + " x " + h);
+				check(box.width() == 330 || box.width() == 230 || box.x() == HamonLayout.SIDE_ROOM,
+						"a shrunk window keeps room for its tabs at " + w + " x " + h);
+				check(box.inside().width() == box.width() - 18 && box.inside().height() == box.height() - 27,
+						"inside at " + w + " x " + h);
+			}
+		}
+	}
+
+	// the 1.16 bar at any length, and its fills
+	private static void longBar() {
+		int[] lengths = {58, 103, 149, 194, 239, 285, 330};
+		for (int units = 0; units < lengths.length; units++) {
+			check(HamonLayout.barLength(units) == lengths[units], "bar of " + units + " units");
+		}
+		check(HamonLayout.barUnitsFor(296) == 5 && HamonLayout.barUnitsFor(196) == 3, "units that fit");
+		check(HamonLayout.barUnitsFor(57) == 0, "a bar too long for its room keeps no unit");
+		for (int x = 0; x < 98; x++) {
+			check(HamonLayout.fillColumn(x, 100) == x, "a short fill keeps the strip's start");
+		}
+		check(HamonLayout.fillColumn(98, 100) == 190 && HamonLayout.fillColumn(99, 100) == 191, "and its end");
+		check(HamonLayout.fillColumn(2, 300) == 2 && HamonLayout.fillColumn(3, 300) == 3
+				&& HamonLayout.fillColumn(150, 300) == 3 && HamonLayout.fillColumn(296, 300) == 3, "a long fill repeats column 3");
+		check(HamonLayout.fillColumn(297, 300) == 189 && HamonLayout.fillColumn(299, 300) == 191, "and ends as the strip");
+		check(HamonLayout.fillPixels(103, 0.5F) == 51 && HamonLayout.fillPixels(103, 2F) == 101
+				&& HamonLayout.fillPixels(103, -1F) == 0, "fill pixels stay in the bar");
+	}
+
+	// the files the kit draws and the credit
+	private static void kitFiles() {
+		for (String name : new String[] {"quilt", "spots", "stars", "stripes", "rain", "tiles", "waves", "leather", "cloth",
+				"stone", "slate", "jade"}) {
+			BufferedImage tile = image(ASSETS.resolve("textures/gui/hamon_kit/pattern/" + name + ".png"));
+			check(tile.getWidth() == 16 && tile.getHeight() == 16, name + " is 16 x 16");
+			for (int argb : tile.getRGB(0, 0, 16, 16, null, 0, 16)) {
+				check(argb >>> 24 == 255 && HamonColors.red(argb) == HamonColors.green(argb)
+						&& HamonColors.green(argb) == HamonColors.blue(argb), name + " is opaque grey");
+			}
+		}
+		BufferedImage fill = image(ASSETS.resolve("textures/gui/hamon_kit/bar_fill.png"));
+		check(fill.getWidth() == HamonLayout.FILL_WIDTH && fill.getHeight() == 2 * HamonLayout.FILL_HEIGHT, "bar fill size");
+		BufferedImage hover = image(ASSETS.resolve("textures/gui/hamon_kit/slot_hover.png"));
+		BufferedImage slots = image(ASSETS.resolve("textures/gui/hamon_window_2.png"));
+		for (int y = 0; y < 26; y++) {
+			for (int x = 0; x < 26; x++) {
+				int ring = hover.getRGB(x, y);
+				check(ring >>> 24 == slots.getRGB(26 + x, y) >>> 24, "the hover ring keeps hamon_window_2's alpha");
+				check(ring >>> 24 == 0 || (ring & 0xFFFFFF) == 0xFFFFFF, "the hover ring is white");
+			}
+		}
+		String credit = read(Path.of("ASSET_SOURCES.md"));
+		for (String token : new String[] {"textures/gui/hamon_kit/", "textures/gui/vanilla/screen_tabs.png",
+				"textures/gui/hamon_window.png", "textures/gui/hamon_window_2.png", "textures/gui/advancements/jojo.png"}) {
+			check(credit.contains(token), "ASSET_SOURCES.md credits " + token);
+		}
+		String resources = read(Path.of("src/main/java/rotp/core/client/ModClientResources.java"));
+		check(resources.contains("event.registerReloadListener(HamonThemes.RELOAD);"), "themes reload with the resources");
+	}
+
+	// slots under headings at 28, one strip under its owner's row pushing the rows below down, the arrow keys as 1.16's
+	// grid moved, the pointer's cell, and the scroll that brings a cell into view
+	private static void slotGrid() {
+		int[] groups = {12, 5};
+		HamonSlotGrid closed = HamonSlotGrid.of(groups, 12, 10, 28, 28, 26, null, 10);
+		check(closed.height() == 108 && closed.rows() == 3 && closed.items() == 17 && closed.cells() == 17
+				&& closed.headingY(1) == 68 && !closed.stripOpen() && closed.stripTop() == -1, "two groups in three rows");
+		check(closed.y(closed.cell(HamonSlotGrid.Kind.ITEM, 10)) == 40 && closed.x(closed.cell(HamonSlotGrid.Kind.ITEM, 11)) == 28
+				&& closed.y(closed.cell(HamonSlotGrid.Kind.ITEM, 12)) == 80, "row by row, the next group under its heading");
+		HamonSlotGrid cat = HamonSlotGrid.of(groups, 12, 10, 28, 28, 26, new HamonSlotGrid.Strip(3, 11, 2), 10);
+		int lead = cat.cell(HamonSlotGrid.Kind.LEAD, 0);
+		int first = cat.cell(HamonSlotGrid.Kind.STRIP, 0);
+		int eighth = cat.cell(HamonSlotGrid.Kind.STRIP, 7);
+		int ninth = cat.cell(HamonSlotGrid.Kind.STRIP, 8);
+		check(cat.stripTop() == 40 && cat.stripBottom() == 102
+				&& cat.height() == closed.height() + 2 * 28 + 2 * HamonSlotGrid.STRIP_PAD, "the band under its owner's row");
+		check(cat.x(lead) == 0 && cat.y(lead) == 43 && cat.width(lead) == 54, "the lead takes two cells first");
+		check(cat.x(first) == 56 && cat.y(first) == 43 && cat.x(eighth) == 252 && cat.x(ninth) == 0 && cat.y(ninth) == 71,
+				"the strip's slots after it, wrapping at the columns");
+		check(cat.y(cat.cell(HamonSlotGrid.Kind.ITEM, 10)) == 102 && cat.headingY(1) == 130, "the rows under it move down");
+		int owner = cat.cell(HamonSlotGrid.Kind.ITEM, 3);
+		check(cat.move(owner, HamonSlotGrid.Move.DOWN, false) == cat.cell(HamonSlotGrid.Kind.STRIP, 1), "down into the strip");
+		check(cat.move(first, HamonSlotGrid.Move.UP, false) == cat.cell(HamonSlotGrid.Kind.ITEM, 2), "up to the slot over it");
+		check(cat.move(eighth, HamonSlotGrid.Move.RIGHT, false) == lead && cat.move(lead, HamonSlotGrid.Move.LEFT, false) == eighth,
+				"left and right wrap round the row");
+		check(cat.move(owner, HamonSlotGrid.Move.LEFT, true) == cat.cell(HamonSlotGrid.Kind.ITEM, 0)
+				&& cat.move(owner, HamonSlotGrid.Move.RIGHT, true) == cat.cell(HamonSlotGrid.Kind.ITEM, 9), "Ctrl: the row's ends");
+		int last = cat.cell(HamonSlotGrid.Kind.ITEM, 16);
+		int top = cat.cell(HamonSlotGrid.Kind.ITEM, 0);
+		check(cat.move(last, HamonSlotGrid.Move.DOWN, false) == cat.cell(HamonSlotGrid.Kind.ITEM, 4)
+				&& cat.move(top, HamonSlotGrid.Move.UP, false) == cat.cell(HamonSlotGrid.Kind.ITEM, 12),
+				"up and down wrap between the first and last rows, the column kept");
+		check(cat.move(eighth, HamonSlotGrid.Move.UP, true) == cat.cell(HamonSlotGrid.Kind.ITEM, 9)
+				&& cat.move(top, HamonSlotGrid.Move.DOWN, true) == cat.cell(HamonSlotGrid.Kind.ITEM, 12), "Ctrl: the grid's top and bottom");
+		check(cat.move(-1, HamonSlotGrid.Move.RIGHT, false) == 0
+				&& HamonSlotGrid.of(new int[0], 12, 10, 28, 28, 26, null, 10).move(-1, HamonSlotGrid.Move.DOWN, false) == -1,
+				"the first key starts at the first cell; an empty grid has none");
+		check(cat.at(61, 48, 28, 28) == first && cat.at(30, 50, 28, 28) == lead && cat.at(5, 40, 28, 28) == -1,
+				"the pointer's cell; the band's room is no cell");
+		check(cat.firstRowBelow(0) == 0 && cat.firstRowBelow(39) == 1 && cat.firstRowBelow(1000) == cat.rows(),
+				"the first row in sight");
+		HamonSlotGrid frog = HamonSlotGrid.of(groups, 12, 10, 28, 28, 26, new HamonSlotGrid.Strip(3, 3, 0), 10);
+		check(frog.cell(HamonSlotGrid.Kind.LEAD, 0) == -1 && frog.x(frog.cell(HamonSlotGrid.Kind.STRIP, 0)) == 0,
+				"without a lead the slots start the strip");
+		HamonSlotGrid list = HamonSlotGrid.of(groups, 12, 1, 28, 28, 26, new HamonSlotGrid.Strip(1, 3, 2), 10);
+		check(list.stripTop() == 12 + 2 * 28 && list.x(list.cell(HamonSlotGrid.Kind.STRIP, 2)) == 4 * 28,
+				"in a list the strip opens under its row, as wide as the grid");
+		check(HamonSlotGrid.reveal(100, 126, 0, 80) == 46 && HamonSlotGrid.reveal(10, 36, 50, 80) == 10
+				&& HamonSlotGrid.reveal(10, 36, 0, 80) == 0 && HamonSlotGrid.reveal(0, 200, 30, 80) == 0,
+				"the scroll moves as little as it can");
+		expectThrown(() -> HamonSlotGrid.of(groups, 12, 0, 28, 28, 26, null, 10), "a grid of no columns");
+		expectThrown(() -> HamonSlotGrid.of(groups, 12, 10, 28, 28, 26, new HamonSlotGrid.Strip(3, 1, 10), 10),
+				"a lead as wide as the strip");
+	}
+
+	// things grouped by the mod that adds them: Minecraft first, then by name; a namespace no mod has in title case
+	private static void modGroups() {
+		List<String> ids = List.of("rotp_pf12_fixture:unclassified", "minecraft:wolf", "jojo_ripples:coco_jumbo_turtle",
+				"minecraft:cat", "alpha_mod:x", "zeta:y");
+		List<ModGroups.Group<String>> groups = ModGroups.byMod(ids, SearchQuery::namespace,
+				namespace -> namespace.equals("jojo_ripples") ? "Ripples of the Past" : ModGroups.title(namespace));
+		check(groups.stream().map(ModGroups.Group::name).toList().equals(
+				List.of("Minecraft", "Alpha Mod", "Ripples of the Past", "Rotp Pf12 Fixture", "Zeta")), "the groups' order: " + groups);
+		check(groups.get(0).items().equals(List.of("minecraft:wolf", "minecraft:cat")), "a group keeps the order given");
+		check(ModGroups.title("rotp_pf12_fixture").equals("Rotp Pf12 Fixture") && ModGroups.title("a.b-c/d").equals("A B C D")
+				&& ModGroups.title("__").equals("__"), "words in title case");
+		check(ModGroups.modName("rotp_sp").equals("Rotp Sp"), "outside a game a namespace is named in title case, never raw");
+	}
+
+	private static JsonObject gold() {
+		try (Reader reader = Files.newBufferedReader(ASSETS.resolve("ui_themes/gold_experience.json"))) {
+			return JsonParser.parseReader(reader).getAsJsonObject();
+		}
+		catch (IOException e) {
+			throw new AssertionError("ui_themes/gold_experience.json", e);
+		}
+	}
+
+	private static HamonTheme twoh() {
+		JsonObject json = JsonParser.parseString("{\"frame\": \"#E0DDD4\", \"inside\": \"#FFFFFF\", "
+				+ "\"tile\": \"rotp_test:textures/gui/heaven.png\", \"highlight\": \"#E2B93B\", \"accent\": \"#E2B93B\", "
+				+ "\"trim\": \"#D4AE3E\", \"text\": \"#34260F\", \"heading\": \"#A87A18\", \"grain\": \"metal\"}")
+				.getAsJsonObject();
+		HamonTheme.Spec spec = HamonTheme.spec(0xF3DB35, json);
+		check(!spec.tinted(), "a tile is drawn as it is");
+		return new HamonTheme(spec, heavenTile(), 16);
+	}
+
+	/** The concept's Over Heaven tile: platinum grain, two sheen streaks and two pale-gold sparkles. */
+	private static int[] heavenTile() {
+		int[] tile = new int[256];
+		for (int y = 0; y < 16; y++) {
+			for (int x = 0; x < 16; x++) {
+				int h = (x * 73 + y * 151 + x * y * 17) % 10;
+				tile[y * 16 + x] = h == 0 ? 0xB0ADA4 : h < 3 ? 0xB8B5AC : h > 6 ? 0xCFCCC4 : 0xC4C1B9;
+			}
+		}
+		for (int x = 2; x < 10; x++) {
+			tile[6 * 16 + x] = 0xD3D0C7;
+		}
+		for (int x = 3; x < 8; x++) {
+			tile[7 * 16 + x] = 0xB8B5AC;
+		}
+		for (int x = 8; x < 15; x++) {
+			tile[13 * 16 + (x + 1) % 16] = 0xD3D0C7;
+		}
+		int[][] sparkles = {{10, 3, 0xD8B858}, {9, 3, 0xD2C088}, {11, 3, 0xD2C088}, {10, 2, 0xD2C088}, {10, 4, 0xD2C088},
+				{8, 3, 0xCBC1A0}, {12, 3, 0xCBC1A0}, {10, 1, 0xCBC1A0}, {10, 5, 0xCBC1A0}, {3, 11, 0xD2C088},
+				{2, 11, 0xCBC1A0}, {4, 11, 0xCBC1A0}, {3, 10, 0xCBC1A0}, {3, 12, 0xCBC1A0}};
+		for (int[] sparkle : sparkles) {
+			tile[sparkle[1] * 16 + sparkle[0]] = sparkle[2];
+		}
+		for (int i = 0; i < tile.length; i++) {
+			tile[i] |= 0xFF000000;
+		}
+		return tile;
+	}
+
+	private static HamonTheme theme(HamonTheme.Spec spec) {
+		Path tile = ASSETS.resolve(spec.tile().getPath());
+		return new HamonTheme(spec, pixels(tile), 16);
+	}
+
+	private static int[] tones(int[] tile, boolean tinted, int inside) {
+		return Arrays.stream(tile).map(p -> (tinted ? HamonColors.multiplied(p, inside) : p) & 0xFFFFFF)
+				.distinct().toArray();
+	}
+
+	private static int[] pixels(Path path) {
+		BufferedImage image = image(path);
+		return image.getRGB(0, 0, image.getWidth(), image.getHeight(), null, 0, image.getWidth());
+	}
+
+	private static BufferedImage image(Path path) {
+		try {
+			BufferedImage image = ImageIO.read(path.toFile());
+			check(image != null, "no image at " + path);
+			return image;
+		}
+		catch (IOException e) {
+			throw new AssertionError(path.toString(), e);
+		}
+	}
+
+	private static String read(Path path) {
+		try {
+			return Files.readString(path, StandardCharsets.UTF_8);
+		}
+		catch (IOException e) {
+			throw new AssertionError(path.toString(), e);
+		}
+	}
+
+	private static void expectThrown(Runnable action, String what) {
+		try {
+			action.run();
+		}
+		catch (IllegalArgumentException e) {
+			checks++;
+			return;
+		}
+		throw new AssertionError(what + " was taken");
+	}
+
+	private static void pixel(int[] pixels, int x, int y, int expected, String what) {
+		int actual = pixels[y * 256 + x];
+		check(actual == expected, String.format("%s: %08X, expected %08X", what, actual, expected));
+	}
+
+	private static void hex(int actual, int expected, String what) {
+		check(actual == expected, String.format("%s: #%06X, expected #%06X", what, actual, expected));
+	}
+
+	private static void close(double actual, double expected, String what) {
+		check(Math.abs(actual - expected) < 1e-6, what + ": " + actual + ", expected " + expected);
+	}
+
+	private static void check(boolean condition, String message) {
+		checks++;
+		if (!condition) {
+			throw new AssertionError(message);
+		}
+	}
+}

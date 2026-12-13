@@ -46,6 +46,13 @@ public final class EntityTypeIcon {
         }
     }
 
+    /** The kind's own entity_icon texture (16 x 16), or null when its mod ships none. */
+    @Nullable
+    public static ResourceLocation icon(EntitySubtype<?> entityType) {
+        ResourceLocation icon = getIcon(entityType);
+        return icon != UNKNOWN ? icon : null;
+    }
+
     private static ResourceLocation getIcon(EntitySubtype<?> entityType) {
         return ICONS_CACHE.computeIfAbsent(entityType, EntityTypeIcon::createIconPath);
     }

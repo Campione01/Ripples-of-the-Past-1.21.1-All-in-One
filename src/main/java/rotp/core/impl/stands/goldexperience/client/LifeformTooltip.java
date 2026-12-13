@@ -77,6 +77,23 @@ public final class LifeformTooltip {
         }
     }
 
+    /** {@link #render} in vanilla's dark tooltip, as the Hamon window's screens show theirs. */
+    public static void renderVanilla(GuiGraphics graphics, Font font, List<Component> lines, int wrap,
+            ClientTooltipPositioner positioner, int mouseX, int mouseY) {
+        List<FormattedCharSequence> split = new ArrayList<>();
+        for (Component line : lines) {
+            split.addAll(CjkText.split(font, line, wrap));
+        }
+        boolean recolor = IconSymbols.canRecolor;
+        IconSymbols.canRecolor = true;
+        try {
+            graphics.renderTooltip(font, split, positioner, mouseX, mouseY);
+        }
+        finally {
+            IconSymbols.canRecolor = recolor;
+        }
+    }
+
     /** A line in a colour of the paper (ink by default). */
     public static MutableComponent line(Component text, int color) {
         return text.copy().withColor(color & 0xFFFFFF);

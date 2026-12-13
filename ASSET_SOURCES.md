@@ -212,3 +212,31 @@ and 77 up (the vertical bars), with the mini bars' colours and marks.
 | `textures/hud/stand_resolve/stand_resolve_level_strip.png` | drawn for this port: the Resolve level strip, in the red the strip had |
 | `textures/hud/soul_bar_{background,progress}.png` | drawn for this port: the soul's ascent bar, 152 x 5 in ten equal cells, in the olive yellow of the earlier files of the same names |
 <!-- end lane TUSK-ICONS -->
+
+<!-- lane HUD-EDITOR (R775) -->
+## Hamon window kit (R775)
+
+The play screens' window is the 1.16.5 Ripples of the Past Hamon window in the
+colours of the player's Stand. These 1.16.5 core files are used unchanged; the
+game tints and grains them as it draws:
+
+| Path under `src/main/resources/assets/jojo_ripples/` | Source |
+| --- | --- |
+| `textures/gui/hamon_window.png`, `textures/gui/hamon_window_2.png` | 1.16.5 core, same names, unchanged |
+| `textures/gui/vanilla/screen_tabs.png` | 1.16.5 core `textures/gui/screen_tabs.png`, unchanged |
+| `textures/gui/advancements/jojo.png` | 1.16.5 core, unchanged: the inside of the 1.16 window |
+
+Drawn for this port on 2026-12-13 by a script of lane HUD-EDITOR, after the
+concept sheet the owner approved; no other mod's pixels were copied:
+
+| Path under `src/main/resources/assets/jojo_ripples/` | Source |
+| --- | --- |
+| `textures/gui/hamon_kit/pattern/{quilt,spots,stars,stripes,rain,tiles,waves,leather,cloth,stone,slate,jade}.png` (12 files) | quilt: 1.16's `advancements/jojo.png` in grey; the others drawn for this port as grey 16 x 16 tiles |
+| `textures/gui/hamon_kit/bar_fill.png` | the full and part fills of 1.16's `hamon_window.png` long bar (at 1, 234 and 1, 239) in grey |
+| `textures/gui/hamon_kit/slot_hover.png` | the hover ring of 1.16's `hamon_window_2.png` (at 26, 0) in white, its alpha unchanged |
+| `ui_themes/gold_experience.json` | written for this port: Gold Experience's window in leather |
+| `textures/gui/hamon_kit/silhouette.png` | drawn for this port: a grey four-legged shape, Choose Lifeform's slot for a creature with no model, icon or spawn egg |
+
+The kit also draws Minecraft's own `widget/scroller` sprite, which this mod
+does not ship.
+<!-- end lane HUD-EDITOR -->
