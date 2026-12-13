@@ -177,8 +177,9 @@ public class PacketsRegister {
 	// 31: R775 body scale: the synced common config carries the scale settings, trhamonparticles its effect scale,
 	// scaled projectiles and Stands sync their sizes, and two projectiles spawn with their scales.
 	// 32: clientbound time_fields and time_phases carry scoped field geometry and executed extras.
+	// 33: R775 small-body block breaking: the synced common config carries the block Power rank settings.
 	// NetworkProtocolFingerprintSmokeTest pins this version to the fingerprint of the wire code.
-	public static final String NETWORK_PROTOCOL_VERSION = "32";
+	public static final String NETWORK_PROTOCOL_VERSION = "33";
 
 	public static void register(RegisterPayloadHandlersEvent event) {
 		PayloadRegistrar registrar = event.registrar(NETWORK_PROTOCOL_VERSION);

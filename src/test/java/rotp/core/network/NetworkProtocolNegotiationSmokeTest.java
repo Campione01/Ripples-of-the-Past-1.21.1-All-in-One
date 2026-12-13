@@ -119,6 +119,13 @@ public final class NetworkProtocolNegotiationSmokeTest {
 		check(matching.isEmpty(),
 				"matching current peers must negotiate the required play payload");
 
+		var noBlockRanks = NetworkComponentNegotiator.validateComponent(
+				requiredComponent(PacketsRegister.NETWORK_PROTOCOL_VERSION),
+				requiredComponent("32"),
+				"client");
+		check(noBlockRanks.isPresent() && !noBlockRanks.get().success(),
+				"a v32 peer cannot read the small-body block rank settings in the synced config");
+
 		var noTimeFields = NetworkComponentNegotiator.validateComponent(
 				requiredComponent(PacketsRegister.NETWORK_PROTOCOL_VERSION),
 				requiredComponent("31"),
