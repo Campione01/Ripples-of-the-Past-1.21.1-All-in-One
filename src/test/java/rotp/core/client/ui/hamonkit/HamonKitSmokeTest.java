@@ -187,6 +187,15 @@ public final class HamonKitSmokeTest {
 		for (int color : new int[] {theme.soft, theme.heading, theme.good, theme.wait, theme.bad}) {
 			check(HamonColors.worstContrast(color, tones) >= 4.5, String.format("TWOH #%06X 4.5:1", color));
 		}
+		hex(theme.readable(0xA87A18, 4.5), theme.heading, "TWOH readable() moves a colour as the heading was moved");
+		int[] own = theme.tones();
+		int[] drawn = tones.clone();
+		Arrays.sort(own);
+		Arrays.sort(drawn);
+		check(Arrays.equals(own, drawn), "TWOH tones() are the inside's tones as drawn");
+		int[] handed = theme.tones();
+		handed[0] ^= 0xFFFFFF;
+		check(theme.tones()[0] != handed[0], "tones() hands out a copy");
 		check(HamonColors.contrastOnBody(HamonTheme.TITLE, theme.frame(), HamonGrain.METAL.worst()) >= 4.5,
 				"TWOH title 4.5:1 on its darkest frame pixel");
 		check(HamonColors.contrastOnBody(HamonTheme.TITLE, 0xE0DDD4, HamonGrain.METAL.worst()) < 4.5,
@@ -212,6 +221,8 @@ public final class HamonKitSmokeTest {
 					for (int color : new int[] {theme.soft, theme.heading, theme.good, theme.wait, theme.bad}) {
 						check(HamonColors.worstContrast(color, tones) >= 4.5, name + String.format(" #%06X", color));
 					}
+					check(theme.readable(theme.lightInside ? 0xC03030 : 0xFF5555, 4.5) == theme.bad,
+							name + " readable() moves a colour as the theme's own");
 				}
 			}
 		}

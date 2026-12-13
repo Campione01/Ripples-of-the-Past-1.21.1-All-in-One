@@ -177,6 +177,7 @@ public final class HamonTheme {
 	public final int selectionFill;
 	/** The scroll bar's track. */
 	public final int track;
+	private final int[] tones;
 
 	/**
 	 * The theme of {@code spec}, whose tile is {@code tilePixels} (0xAARRGGBB, {@code tileWidth} per row): the frame
@@ -195,6 +196,7 @@ public final class HamonTheme {
 			}
 		}
 		int[] tones = counts.keySet().stream().mapToInt(Integer::intValue).toArray();
+		this.tones = tones;
 		int mainTone = tones[0];
 		for (Map.Entry<Integer, Integer> entry : counts.entrySet()) {
 			if (entry.getValue() > counts.get(mainTone)) {
@@ -232,6 +234,19 @@ public final class HamonTheme {
 
 	public int frame() {
 		return spec.frame();
+	}
+
+	/** Every tone of the inside as drawn, once each: what the text colours are made to read on. */
+	public int[] tones() {
+		return tones.clone();
+	}
+
+	/**
+	 * {@code rgb} moved as this theme moves its own text colours (darker on a light inside, toward white on a dark one)
+	 * until it has {@code need} against every tone of the inside, so an add-on's own colours read as the theme's do.
+	 */
+	public int readable(int rgb, double need) {
+		return HamonColors.reach(rgb, tones, need, lightInside);
 	}
 
 	/** The bar's lighter fill: the part a choice would add. */
