@@ -51,6 +51,8 @@ import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.core.JojoModConfig;
+import rotp.core.api.interplay.Element;
+import rotp.core.api.interplay.Interplay;
 import rotp.core.api.entity.EntityWeaknesses;
 import rotp.core.core.JojoMod;
 import rotp.core.customobjects.entity_projectile.LightBeamEntity;
@@ -147,6 +149,54 @@ public final class SunWeaknessGameTests {
                     "Environmental sunlight must retain the donor no-knockback behavior");
             fixture.close();
             helper.succeed();
+        }));
+    }
+
+    @GameTest(template = "empty", batch = "sun_weakness_local_light", skyAccess = true, timeoutTicks = 4000)
+    public static void localSunlightBurnsAnExposedVampireAtNight(GameTestHelper helper) {
+        Fixture fixture = new Fixture(helper);
+        ServerLevel level = fixture.level;
+        ServerPlayer vampire = fixture.player;
+        // As in the natural sunlight test, first let the player's spawn protection expire.
+        helper.runAfterDelay(63, () -> guarded(fixture, () -> {
+            fixture.guard();
+            level.setDayTime(18000L);
+            level.updateSkyBrightness();
+            level.setBlockAndUpdate(fixture.shade, Blocks.STONE.defaultBlockState());
+            fixture.afterLight("the roof at night", () -> {
+                Interplay.field(vampire, Vec3.atCenterOf(fixture.sunPos()), 2.0D, Element.LIGHT, 5);
+                try {
+                    helper.assertTrue(!level.canSeeSky(fixture.sunPos()) && !SunWeakness.isSunny(level, vampire),
+                            "The local sun reached a sheltered vampire");
+                }
+                finally {
+                    Interplay.clearField(vampire, Element.LIGHT);
+                }
+                level.setBlockAndUpdate(fixture.shade, fixture.oldShade);
+                fixture.afterLight("the night sky", () -> {
+                    try {
+                        helper.assertTrue(!level.isDay() && !SunWeakness.isSunny(level) && level.canSeeSky(fixture.sunPos()),
+                                "Expected nighttime and open sky");
+                        Vec3 centre = Vec3.atCenterOf(fixture.sunPos());
+                        Interplay.field(vampire, centre.add(5, 0, 0), 2.0D, Element.LIGHT, 5);
+                        vampire.removeEffect(ModStatusEffects.SUN_RESISTANCE);
+                        fixture.assertNoSunDamage("Outside the local sun at night");
+                        Interplay.field(vampire, centre, 2.0D, Element.LIGHT, 5);
+                        helper.assertTrue(SunWeakness.isSunny(level, vampire) && !SunWeakness.isSunny(level),
+                                "The Sun must change only local exposure");
+                        fixture.guard();
+                        fixture.assertNoSunDamage("Sun resistance inside the local sun");
+                        vampire.removeEffect(ModStatusEffects.SUN_RESISTANCE);
+                        assertSunHit(helper, vampire, level, "Exposed vampire under local sunlight at night");
+                    }
+                    finally {
+                        Interplay.clearField(vampire, Element.LIGHT);
+                        fixture.close();
+                        level.updateSkyBrightness();
+                    }
+                    helper.succeed();
+                });
+            });
         }));
     }
 

@@ -1,0 +1,8 @@
+{
+  "trigger": "hamon",
+  "block": "minecraft:lime_glazed_terracotta",
+  "kind": "punch",
+  "charge": "electric",
+  "strength": 2,
+  "ticks": 40
+}

@@ -7,6 +7,10 @@ import org.jetbrains.annotations.ApiStatus;
 import com.mojang.serialization.Codec;
 
 import rotp.core.JojoModLivingVariables;
+import rotp.core.api.interplay.ElementFields;
+import rotp.core.api.interplay.Element;
+import rotp.core.api.interplay.ElementCharge;
+import rotp.core.api.interplay.MoisturePayload;
 import rotp.core.adventure.npc.PowerUserMobEntity;
 import rotp.core.api.entity.PlayerForms;
 import rotp.core.api.entity.PlayerVessels;
@@ -77,7 +81,21 @@ public final class ModDataAttachmentTypes {
 	public static final DeferredRegister<AttachmentType<?>> ATTACHMENT_TYPES = DeferredRegister.create(NeoForgeRegistries.ATTACHMENT_TYPES, JojoMod.MOD_ID);
 	
 	
+	public static final Supplier<AttachmentType<ElementFields>> ELEMENT_FIELDS =
+			ATTACHMENT_TYPES.register("element_fields", () -> AttachmentType.builder(ElementFields::new).build());
+	public static final Supplier<AttachmentType<MoisturePayload>> LOCAL_MOISTURE =
+			ATTACHMENT_TYPES.register("local_moisture", () -> AttachmentType.builder(
+					() -> new MoisturePayload(net.minecraft.world.level.Level.OVERWORLD, java.util.List.of())).build());
+
 	// Entity
+
+	public static final Supplier<AttachmentType<java.util.Map<Element, ElementCharge>>> ELEMENT_CHARGES =
+			ATTACHMENT_TYPES.register("element_charges", () -> AttachmentType.builder(
+					() -> java.util.Map.<Element, ElementCharge>of()).sync(ElementCharge.SYNC).build());
+
+	public static final Supplier<AttachmentType<CompoundTag>> INTERPLAY_SEEN =
+			ATTACHMENT_TYPES.register("interplay_seen",
+					() -> AttachmentType.builder(() -> new CompoundTag()).serialize(CompoundTag.CODEC).copyOnDeath().build());
 
 	@ApiStatus.Internal
 	public static final Supplier<AttachmentType<DataEventListeners>> DATA_EVENT_HELPER = ATTACHMENT_TYPES.register("event_listener", 

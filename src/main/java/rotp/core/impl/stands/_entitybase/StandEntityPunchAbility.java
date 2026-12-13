@@ -9,6 +9,7 @@ import javax.annotation.Nullable;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import rotp.core.api.interplay.StandRedstoneUtil;
 import rotp.core.api.perception.PerceptionBlockers;
 import rotp.core.api.stand.StandBlockBreaking;
 import rotp.core.api.stand.StandPunchTargetRedirects;
@@ -594,6 +595,7 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 
 		/** 1.16 StandBlockPunch.doHit, shared by the light punch and Silver Chariot's dash. */
 		public static void hitBlockTarget(ActionTarget target, Level level, StandEntity stand, boolean dropBlock) {
+			if (level instanceof ServerLevel server && StandRedstoneUtil.punch(server, stand, target)) return;
 			breakStandBlock(level, target.getBlockPos(), stand, dropBlock);
 		}
 

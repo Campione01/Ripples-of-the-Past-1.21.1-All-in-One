@@ -6,6 +6,9 @@ import java.util.function.BooleanSupplier;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.interplay.Element;
+import rotp.core.api.interplay.ElementContactEvent;
+import rotp.core.api.interplay.InterplayDataRules;
 import rotp.core.api.simulation.EntitySimulations;
 
 import net.minecraft.core.BlockPos;
@@ -44,11 +47,11 @@ public final class HamonBlockContactEvent extends Event {
 	}
 
 	public static boolean hasRegistrations() {
-		return !BLOCKS.isEmpty();
+		return !BLOCKS.isEmpty() || InterplayDataRules.hasHamonContacts();
 	}
 
 	public static boolean isRegistered(BlockState state) {
-		return BLOCKS.containsKey(state.getBlock());
+		return BLOCKS.containsKey(state.getBlock()) || InterplayDataRules.acceptsHamon(state.getBlock());
 	}
 
 	public static void post(Level level, BlockPos pos, LivingEntity user, Kind kind) {
@@ -69,7 +72,12 @@ public final class HamonBlockContactEvent extends Event {
 	private static void post(ServerLevel level, BlockPos pos, BlockState state, LivingEntity user, Kind kind,
 			@Nullable Projectile projectile) {
 		if (isRegistered(state) && !state.isAir() && !EntitySimulations.isSimulated(user) && !EntitySimulations.isSimulated(projectile)) {
-			NeoForge.EVENT_BUS.post(new HamonBlockContactEvent(level, pos, state, user, kind, projectile));
+			// A data pack can request a new block without opting legacy listeners into it.
+			if (BLOCKS.containsKey(state.getBlock())) {
+				NeoForge.EVENT_BUS.post(new HamonBlockContactEvent(level, pos, state, user, kind, projectile));
+			}
+			ElementContactEvent.post(level, pos, state, user, Element.HAMON,
+					ElementContactEvent.Kind.valueOf(kind.name()), projectile);
 		}
 	}
 

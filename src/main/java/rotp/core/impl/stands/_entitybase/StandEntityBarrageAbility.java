@@ -10,6 +10,9 @@ import java.util.function.Function;
 import javax.annotation.Nullable;
 
 import net.minecraft.core.Holder;
+import rotp.core.api.control.CreeperFuseSuppressionProviders;
+import rotp.core.api.interplay.InterplayRules;
+import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.sound.ClientsideSoundsHelper;
@@ -60,6 +63,7 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -775,6 +779,11 @@ public class StandEntityBarrageAbility extends StandEntityAbility {
 				DamageSource dmgSource = makeBarrageDamageSource(stand, targetEntity);
 				float dmgAmount = StandStatFormulas.getBarrageHitDamage(stand.getAttackDamage(), stand.getPrecision()) * hitsThisTick;
 				boolean hurt = standEntityAttack(stand, targetEntity, dmgSource, dmgAmount);
+				if (hurt && targetEntity instanceof Creeper creeper && creeper.isAlive()
+						&& !EntitySimulations.isSimulated(stand) && !EntitySimulations.isSimulated(creeper)) {
+					InterplayRules.trigger(BARRAGE_DAZE, null, stand, creeper, creeper.blockPosition(),
+							() -> LAST_BARRAGE_HIT.put(creeper, creeper.tickCount));
+				}
 				if (hurt && resolve) {
 					pinResolveBarrageTarget(targetEntity);
 				}
@@ -859,6 +868,19 @@ public class StandEntityBarrageAbility extends StandEntityAbility {
 	public static boolean isResolveBarrage(StandEntity stand) {
 		LivingEntity user = stand.getUser();
 		return user != null && user.hasEffect(ModStatusEffects.RESOLVE);
+	}
+
+	// Design reference: Roundabout DazeCreeperIgnite. The core fuse provider owns suppression.
+	private static final ResourceLocation BARRAGE_DAZE = JojoMod.resLoc("barrage_creeper_daze");
+	private static final int DAZE_TICKS = 20;
+	// Server only. Measure each window in the target's own ticks, including a fuse tick pending on the hit tick.
+	private static final Map<Creeper, Integer> LAST_BARRAGE_HIT = new WeakHashMap<>();
+	static {
+		CreeperFuseSuppressionProviders.register(BARRAGE_DAZE, creeper -> {
+			if (creeper.level().isClientSide() || EntitySimulations.isSimulated(creeper)) return false;
+			Integer hit = LAST_BARRAGE_HIT.get(creeper);
+			return hit != null && Integer.compareUnsigned(creeper.tickCount - hit, DAZE_TICKS) <= 0;
+		});
 	}
 
 	public static final ResourceLocation RESOLVE_BARRAGE_NO_GRAVITY_ID = JojoMod.resLoc("resolve_barrage_no_gravity");

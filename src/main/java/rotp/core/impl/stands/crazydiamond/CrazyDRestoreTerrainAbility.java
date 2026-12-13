@@ -463,7 +463,7 @@ public class CrazyDRestoreTerrainAbility extends NoPoseStandEntityAbility {
 							if (restorationExclude(block, targetPos, level)) {
 								yield false;
 							}
-							if (blockCanBePlaced(level, targetPos, block.state)) {
+							if (canRestoreAt(level, targetPos, block)) {
 								yield true;
 							}
 							if (forgetFailed) {
@@ -534,8 +534,9 @@ public class CrazyDRestoreTerrainAbility extends NoPoseStandEntityAbility {
 						
 						if (placeBlockNow) {
 //							result.blocksTried.add(block.pos);
-							if (tryPlaceBlock(level, targetBlockPos, block.state, isCreative, randomizePos, 
-									block.drops, block.getDroppedXp(), playerWithXp, itemsSource)) {
+							if (block.isElementChange() ? restoreElementChange(level, targetBlockPos, block)
+									: tryPlaceBlock(level, targetBlockPos, block.state, isCreative, randomizePos,
+											block.drops, block.getDroppedXp(), playerWithXp, itemsSource)) {
 								result.blockForStaminaCost += blockToRestore;
 								result.blocksFixParticles.add(targetBlockPos);
 								result.blocksToForget.add(block.pos);
@@ -689,6 +690,28 @@ public class CrazyDRestoreTerrainAbility extends NoPoseStandEntityAbility {
 	public static boolean blockCanBePlaced(Level level, BlockPos targetPos, BlockState placedBlockState) {
 		BlockState curBlockState = level.getBlockState(targetPos);
 		return curBlockState.canBeReplaced();
+	}
+
+	/** Keep normal destruction and replacement rules for ordinary broken blocks. */
+	public static boolean canRestoreAt(Level level, BlockPos pos, PrevBlockInfo block) {
+		return block.isElementChange()
+				? pos.equals(block.pos) && block.matchesElementResult(level.getBlockState(pos))
+				: blockCanBePlaced(level, pos, block.state);
+	}
+
+	private static boolean restoreElementChange(ServerLevel level, BlockPos pos, PrevBlockInfo block) {
+		// Resolve cannot scatter an in-place reversal to a new position. Recheck after
+		// earlier placements and neighbour updates in the same restoration pass.
+		return canRestoreAt(level, pos, block) && block.state.canSurvive(level, pos)
+				&& !StandProofItems.isProtected(new ItemStack(block.state.getBlock().asItem()))
+				&& level.setBlockAndUpdate(pos, block.state);
+	}
+
+	/** Keep the pre-contact state, including fire, only while its known replacement remains. */
+	public static void rememberElementChange(ServerLevel level, BlockPos pos, BlockState before, BlockState after) {
+		if (before == after || level.getBlockState(pos) != after) return;
+		BrokenBlocksChunkData data = BrokenBlocksChunkData.getChunkData(level, pos);
+		if (data != null) data.saveBrokenBlock(PrevBlockInfo.elementChange(pos, before, after));
 	}
 
 	// methods to be called from outside

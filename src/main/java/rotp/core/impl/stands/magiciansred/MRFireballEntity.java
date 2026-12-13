@@ -4,9 +4,12 @@ import javax.annotation.Nullable;
 
 import rotp.core.client.itemrender.ItemIconModels;
 import rotp.core.core.JojoMod;
+import rotp.core.api.interplay.Element;
+import rotp.core.api.interplay.ElementBlocks;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 import rotp.core.init.ModBlocks;
 import rotp.core.init.ModEntityTypes;
+import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.util.functions.DamageUtil;
 import rotp.core.powersystem.standpower.StandSpecials;
 
@@ -77,6 +80,20 @@ public class MRFireballEntity extends ModdedProjectileEntity implements ItemSupp
 	protected boolean hurtTarget(Entity target, @Nullable LivingEntity owner) {
 		return DamageUtil.dealDamageAndSetOnFire(target,
 				entity -> super.hurtTarget(entity, owner), StandSpecials.MR_BURN_SECONDS.ticksFor(owner), true);
+	}
+
+	@Override
+	protected void onHitBlock(BlockHitResult hit) {
+		BlockPos pos = hit.getBlockPos();
+		if (!ElementBlocks.isFireTarget(level().getBlockState(pos))) {
+			super.onHitBlock(hit);
+			return;
+		}
+		// Handle the contact before vanilla ignition and ordinary projectile destruction, even on a veto.
+		if (!level().isClientSide() && isAlive()) {
+			ElementBlocks.apply(level(), pos, Element.FIRE, this, 0);
+		}
+		breakProjectile(TargetType.BLOCK, hit);
 	}
 
 	@Override

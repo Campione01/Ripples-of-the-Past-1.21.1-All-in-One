@@ -1,6 +1,8 @@
 package rotp.core.init;
 
 import rotp.core.core.JojoMod;
+import rotp.core.api.interplay.Element;
+import rotp.core.api.interplay.ElementTags;
 
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
@@ -45,6 +47,22 @@ public class ModDamageTypes {
 			DamageTypeTags.ALWAYS_HURTS_ENDER_DRAGONS,
 			DamageTypeTags.PANIC_CAUSES,
 			Tags.DamageTypes.IS_PHYSICAL);
+
+	public static final ResourceKey<DamageType> STAND_FIRE = elemental("stand_fire", DamageTypeTags.IS_FIRE);
+	public static final ResourceKey<DamageType> STAND_COLD = elemental("stand_cold", DamageTypeTags.IS_FREEZING);
+	public static final ResourceKey<DamageType> STAND_WATER = elemental("stand_water", DamageTypeTags.IS_DROWNING);
+	public static final ResourceKey<DamageType> STAND_ELECTRIC = elemental("stand_electric", DamageTypeTags.IS_LIGHTNING);
+	public static final ResourceKey<DamageType> STAND_LIGHT = elemental("stand_light", ElementTags.damage(Element.LIGHT));
+	public static final ResourceKey<DamageType> STAND_HAMON = elemental("stand_hamon", ElementTags.damage(Element.HAMON));
+	public static final ResourceKey<DamageType> STAND_SPIN = elemental("stand_spin", ElementTags.damage(Element.SPIN));
+	public static final ResourceKey<DamageType> STAND_ELEMENT_EXPLOSION = elemental("stand_element_explosion", DamageTypeTags.IS_EXPLOSION);
+
+	private static ResourceKey<DamageType> elemental(String id, TagKey<DamageType> element) {
+		return DAMAGE_TYPES.withTags(JojoMod.resLoc(id),
+				CAN_HURT_STANDS, NO_SOURCELESS_KNOCKBACK, ARMOR_BREAK_COOLDOWN, ADDS_RESOLVE, element,
+				DamageTypeTags.BYPASSES_COOLDOWN, DamageTypeTags.BYPASSES_ENCHANTMENTS,
+				DamageTypeTags.ALWAYS_HURTS_ENDER_DRAGONS, DamageTypeTags.PANIC_CAUSES, Tags.DamageTypes.IS_PHYSICAL);
+	}
 
 	public static final ResourceKey<DamageType> STAND_PROJECTILE = DAMAGE_TYPES.withTags(JojoMod.resLoc("stand_projectile"),
 			CAN_HURT_STANDS,
@@ -274,13 +292,22 @@ public class ModDamageTypes {
 			DamageTypeTags.NO_KNOCKBACK);
 
 	static {
+		DAMAGE_TYPES.include(ElementTags.damage(Element.FIRE), DamageTypeTags.IS_FIRE);
+		DAMAGE_TYPES.include(ElementTags.damage(Element.COLD), DamageTypeTags.IS_FREEZING);
+		DAMAGE_TYPES.include(ElementTags.damage(Element.ELECTRIC), DamageTypeTags.IS_LIGHTNING);
+		DAMAGE_TYPES.include(ElementTags.damage(Element.WATER), DamageTypeTags.IS_DROWNING);
+		DAMAGE_TYPES.include(ElementTags.damage(Element.EXPLOSION), DamageTypeTags.IS_EXPLOSION);
+		DAMAGE_TYPES.addToTag(ElementTags.damage(Element.HAMON), HAMON.location(), true);
 		DAMAGE_TYPES.addToTag(CAN_HURT_STANDS, ResourceLocation.fromNamespaceAndPath("jojowor", "stand"), false);
 	}
 
 
 	@SubscribeEvent
 	public static void gatherData(GatherDataEvent event) {
-		event.getGenerator().addProvider(event.includeServer(), DAMAGE_TYPES.makeTagsDatagenProvider(event));
+		// These four tags already have entries in src/main/resources, including donor-specific exceptions.
+		event.getGenerator().addProvider(event.includeServer(), DAMAGE_TYPES.makeTagsDatagenProvider(event, java.util.Set.of(
+				DamageTypeTags.BYPASSES_ARMOR, DamageTypeTags.BYPASSES_WOLF_ARMOR,
+				DamageTypeTags.BYPASSES_COOLDOWN, DamageTypeTags.BYPASSES_INVULNERABILITY)));
 	}
 
 }

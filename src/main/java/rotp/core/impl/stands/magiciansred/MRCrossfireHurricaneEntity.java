@@ -10,6 +10,9 @@ import java.util.Set;
 import javax.annotation.Nullable;
 
 import rotp.core.api.stand.StandBlockBreaking;
+import rotp.core.api.interplay.Element;
+import rotp.core.api.interplay.ElementBlocks;
+import rotp.core.api.interplay.ElementTags;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 import rotp.core.customobjects.explosion.CustomExplosion;
 import rotp.core.init.ModBlocks;
@@ -20,6 +23,7 @@ import rotp.core.mechanics.resolve.ResolveCounter;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.util.functions.DamageUtil;
 import rotp.core.util.functions.JojoModUtil;
 import rotp.core.impl.stands.crazydiamond.CrazyDRestoreTerrainAbility;
@@ -209,8 +213,13 @@ public class MRCrossfireHurricaneEntity extends ModdedProjectileEntity {
 				for (int z = pos1.getZ(); z <= pos2.getZ(); z++) {
 					BlockPos blockPos = new BlockPos(x, y, z);
 					BlockState blockState = level.getBlockState(blockPos);
+					if (ElementBlocks.isFireTarget(blockState)) {
+						// The ray and blast can meet this cell again in the same tick.
+						partialBurns.add(blockPos);
+						ElementBlocks.apply(level, blockPos, Element.FIRE, this, 0);
+						continue;
+					}
 					if (JojoModUtil.canEntityDestroy(world, blockPos, blockState, owner)
-							&& !MRFlameEntity.meltIceAndSnow(level, blockState, blockPos)
 							&& blockState.isFlammable(level, blockPos, Direction.UP)) {
 						if (!StandBlockBreaking.hit(level, blockPos, owner)) {
 							partialBurns.add(blockPos);
@@ -238,7 +247,7 @@ public class MRCrossfireHurricaneEntity extends ModdedProjectileEntity {
 			for (int y = y1; y <= y2; y++) {
 				for (int z = z1; z <= z2; z++) {
 					BlockPos blockPos = new BlockPos(x, y, z);
-					if (level().isEmptyBlock(blockPos)) {
+					if (!partialBurns.contains(blockPos) && level().isEmptyBlock(blockPos)) {
 						LivingEntity user = StandUtil.getStandUser(getOwner());
 						if (user != null && user.getBoundingBox().intersects(new AABB(blockPos))) {
 							return;
@@ -252,6 +261,24 @@ public class MRCrossfireHurricaneEntity extends ModdedProjectileEntity {
 				}
 			}
 		}
+	}
+
+	@Override
+	protected void onHitBlock(BlockHitResult hit) {
+		BlockPos pos = hit.getBlockPos();
+		BlockState state = level().getBlockState(pos);
+		if (!ElementBlocks.isFireTarget(state)) {
+			super.onHitBlock(hit);
+			return;
+		}
+		if (!level().isClientSide() && isAlive()) {
+			// The special shot has no melting pass.
+			if ((!special || !state.is(ElementTags.MELTS_BY_FIRE)) && partialBurns.add(pos)) {
+				ElementBlocks.apply(level(), pos, Element.FIRE, this, 0);
+			}
+			afterBlockHit(hit, false);
+		}
+		breakProjectile(TargetType.BLOCK, hit);
 	}
 
 	@Override
@@ -361,12 +388,15 @@ public class MRCrossfireHurricaneEntity extends ModdedProjectileEntity {
 			LivingEntity magiciansRed = sourceProjectile != null ? sourceProjectile.getOwner() : null;
 			if (magiciansRed == null || EventHooks.canEntityGrief(level, magiciansRed)) {
 				for (BlockPos pos : getToBlow()) {
+					if (sourceProjectile != null && sourceProjectile.partialBurns.contains(pos)) continue;
 					if (level.isEmptyBlock(pos)) {
 						level.setBlockAndUpdate(pos, ModBlocks.MAGICIANS_RED_FIRE.get().getStateForPlacement(level, pos));
 					}
-					else if (sourceProjectile == null || !sourceProjectile.special) {
-						BlockState blockState = level.getBlockState(pos);
-						MRFlameEntity.meltIceAndSnow(level, blockState, pos);
+					else if (sourceProjectile == null) {
+						MRFlameEntity.meltIceAndSnow(level, level.getBlockState(pos), pos);
+					}
+					else if (!sourceProjectile.special && ElementBlocks.isFireTarget(level.getBlockState(pos))) {
+						ElementBlocks.apply(level, pos, Element.FIRE, sourceProjectile, 0);
 					}
 				}
 			}

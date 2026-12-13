@@ -69,6 +69,7 @@ public final class AddonConfigCatalog {
 
 	private static Catalog discover() {
 		Catalog catalog = new Catalog(new LinkedHashMap<>(), new LinkedHashMap<>());
+		add(catalog, JojoMod.MOD_ID, ModConfig.Type.SERVER, rotp.core.api.interplay.InterplayConfig.SPEC);
 		for (var mod : ModList.get().getMods()) {
 			String modId = mod.getModId();
 			if (!modId.equals(JojoMod.MOD_ID)
