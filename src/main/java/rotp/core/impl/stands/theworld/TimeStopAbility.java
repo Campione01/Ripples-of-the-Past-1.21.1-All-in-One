@@ -391,10 +391,14 @@ public class TimeStopAbility extends StandEntityAbility implements TrainableAbil
 		return false;
 	}
 
-	// 1.16 TheWorldTimeStop.autoSummonStand: no Stand summoned from the stored Resolve level 3
+	/** 1.16 TheWorldTimeStop: its add-on variants also need no Stand from stored Resolve level 3. */
+	protected boolean skipsStandFromResolveThree(StandPower power) {
+		return power.getPowerType() == ModStands.THE_WORLD.get();
+	}
+
 	@Override
 	protected AutoSummonMode getAutoSummonMode(StandPower standPower, LivingEntity user) {
-		if (standPower.getPowerType() == ModStands.THE_WORLD.get() && standPower.getResolveLevel() >= 3) {
+		if (skipsStandFromResolveThree(standPower) && standPower.getResolveLevel() >= 3) {
 			return AutoSummonMode.DISABLED;
 		}
 		return super.getAutoSummonMode(standPower, user);
@@ -402,7 +406,7 @@ public class TimeStopAbility extends StandEntityAbility implements TrainableAbil
 
 	private boolean canStartWithoutStand(StandPower power, LivingEntity user) {
 		return power != null
-				&& power.getPowerType() == ModStands.THE_WORLD.get()
+				&& skipsStandFromResolveThree(power)
 				&& power.getResolveLevel() >= 3;
 	}
 

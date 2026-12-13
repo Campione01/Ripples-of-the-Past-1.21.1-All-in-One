@@ -482,6 +482,15 @@ public class StandEntityBarrageAbility extends StandEntityAbility {
 					TrBarrageHitSoundPacket.send(stand, playSound, getBarrageHitSound(), soundPos);
 					setPunchedTarget(target, clashOpponentAtHit);
 				}
+				// A hit turns toward the point struck for damage. The visible swings, including ticks
+				// between hits, follow the current view on both sides, unless the task holds a clash.
+				if (directional && !stand.aimsWithoutUser() && stand.getUser() instanceof Player user
+						&& heldClashOpponent(stand, this).isEmpty(level)) {
+					stand.setXRot(user.getXRot());
+					stand.setYRot(user.getYRot());
+					stand.setYHeadRot(user.getYRot());
+					stand.yBodyRot = user.getYRot();
+				}
 				if (standPower != null && (!paysAsDefault || level.isClientSide())) {
 					standPower.consumeStamina(4, true);
 				}
