@@ -398,6 +398,15 @@ tasks.register('animPoseThreadIsolationSmokeTest', JavaExec) {
     mainClass = 'rotp.core.client.entityanim.AnimPoseThreadIsolationSmokeTest'
 }
 
+tasks.register('sampledClipSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks the Stand info screen idle: the clip read once plays at its own time and a frame allocates nothing.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.entityanim.SampledClipSmokeTest'
+    workingDir projectDir
+}
+
 tasks.register('rebuffFadePoseSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Checks Rebuff pose blending, pose reuse and visual-tail timing.'
@@ -1262,6 +1271,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('standAfterimageRuleSmokeTest')
     dependsOn tasks.named('suspiciousArrowParticleSmokeTest')
     dependsOn tasks.named('rebuffFadePoseSmokeTest')
+    dependsOn tasks.named('sampledClipSmokeTest')
     dependsOn tasks.named('hierophantGreenGuardPoseSmokeTest')
     dependsOn tasks.named('rebuffDonorCurveSmokeTest')
     dependsOn tasks.named('legacyBodyClipSmokeTest')

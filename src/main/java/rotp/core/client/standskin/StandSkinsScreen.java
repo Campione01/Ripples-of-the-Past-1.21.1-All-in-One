@@ -6,6 +6,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 import javax.annotation.Nullable;
@@ -15,6 +16,9 @@ import org.joml.Quaternionf;
 import org.lwjgl.glfw.GLFW;
 
 import rotp.core.client.ClientProxy;
+import rotp.core.client.entityanim.PreFrameEntityAnimCalc;
+import rotp.core.client.entityanim.RotpAnimDefinition;
+import rotp.core.client.entityanim.SampledClip;
 import rotp.core.client.entityrender.stand.StandEntityRenderState;
 import rotp.core.client.entityrender.stand.StandEntityRenderer;
 import rotp.core.client.entityrender.stand.StandEntityRenderer.MenuType;
@@ -535,29 +539,57 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 			return false;
 		}
 		
-		// XXX set it to one of the stand summon poses
-		public void renderInStandInfo(GuiGraphics gui, int mouseX, int mouseY, float ticks, 
+		// the Stand info screen's model plays the Stand's idle as the world does: the skin's clip, else its default skin's
+		// (PreFrameEntityAnimCalc.getStandAnim), read once; a Stand with no idle keeps a pose of its clips
+		@Nullable private SampledClip infoIdle;
+		private boolean infoIdleRead;
+		private float infoTicks;
+		private final BiConsumer<StandEntityRenderer<?, StandEntityRenderState, ?>, StandEntityRenderState> infoBack =
+				(renderer, state) -> extractInfo(renderer, state);
+		private final BiConsumer<StandEntityRenderer<?, StandEntityRenderState, ?>, StandEntityRenderState> infoFront =
+				(renderer, state) -> state.tint = 0xFFFFFFFF;
+
+		private void extractInfo(StandEntityRenderer<?, StandEntityRenderState, ?> renderer, StandEntityRenderState state) {
+			renderer.extractSkinMenuRenderState(state, skin, standType.getId(), infoTicks, 0xFFB0B0B0, MenuType.STAND_INFO);
+			SampledClip idle = infoIdle();
+			if (idle != null) {
+				state.action.pose = idle.at(infoTicks);
+			}
+		}
+
+		@Nullable
+		private SampledClip infoIdle() {
+			if (!infoIdleRead) {
+				infoIdleRead = true;
+				RotpAnimDefinition idle = skin != null ? PreFrameEntityAnimCalc.getStandAnim(skin, StandEntityRenderer.IDLE_ANIM,
+						StandEntityRenderer.IDLE_ANIM).anim : null;
+				infoIdle = idle != null ? SampledClip.of(idle) : null;
+			}
+			return infoIdle;
+		}
+
+		public void renderInStandInfo(GuiGraphics gui, int mouseX, int mouseY, float ticks,
 				float windowX, float windowY, float scale) {
 			if (standType instanceof EntityStandType) {
 				PoseStack poseStack = gui.pose();
 //				float angle = (float) -Math.PI / 12;
 				float angle = 0;
-				
+
 				windowY += StandInfoScreen.spHairTmpCrutch(standType);
-				
+				infoTicks = ticks;
+
 				poseStack.pushPose();
 				poseStack.translate(0, 0, -100);
 				boolean drawn = renderStandModel(gui, windowX + 60, windowY + 150, scale, 1,
 						(float) Math.PI + angle, 0, 0, 0,
-						(EntityStandType) standType, skin,
-						(renderer, renderState) -> renderer.extractSkinMenuRenderState(renderState, skin, standType.getId(), 0, 0xFFB0B0B0, MenuType.STAND_INFO));
+						(EntityStandType) standType, skin, infoBack);
 
 				poseStack.popPose();
 				if (drawn) {
+					// the same state, pose included, in front
 					renderStandModel(gui, windowX + 45, windowY + 150, scale, 1,
 							angle, 0, 0, 0,
-							(EntityStandType) standType, skin,
-							(renderer, renderState) -> renderState.tint = 0xFFFFFFFF);
+							(EntityStandType) standType, skin, infoFront);
 				}
 				else {
 					renderSkinIcon(gui, skin, windowX + 52, windowY + 100, 48);
@@ -704,6 +736,7 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 	}
 
 	/** @return whether a Stand model was drawn */
+	@SuppressWarnings("rawtypes")
 	public static <S extends StandEntityRenderState> boolean renderStandModel(GuiGraphics gui, float posX, float posY,
 			float scale, float scaleZoom, float yRot, float xRot, float xOffsetRatio, float yOffsetRatio,
 			EntityStandType standType, StandSkin standSkin,
@@ -717,10 +750,8 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 			return false;
 		}
 
-		Quaternionf rotation = new Quaternionf()
-				.rotateX(-xRot)
-				.rotateY(-yRot);
-		
+		Quaternionf rotation = UI_ROTATION.rotationX(-xRot).rotateY(-yRot);
+
 		gui.pose().pushPose();
 		gui.pose().translate(posX, posY, 350.0);
 		gui.pose().translate(xOffsetRatio, yOffsetRatio, 0);
@@ -734,20 +765,20 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 		EntityRenderDispatcher renderManager = Minecraft.getInstance().getEntityRenderDispatcher();
 		boolean shadowDisabled = false;
 		try {
-			@SuppressWarnings("unchecked")
-			StandEntityRenderer<?, S, ?> renderer = (StandEntityRenderer<?, S, ?>) rendererRaw;
 			renderManager.setRenderShadow(false);
 			shadowDisabled = true;
 //			gui.drawSpecial(bufferSource -> renderer.renderWithRenderState(renderState -> {
 //				renderer.extractSkinMenuRenderState(renderState, standSkin, standType.getId(), ticks);
 //			}, gui.pose(), bufferSource, 0xF000F0));
-			RenderSystem.runAsFancy(() -> renderer.renderForStandSkinUI(
-					gui.pose(), Minecraft.getInstance().renderBuffers().bufferSource(), 
-					rs -> extractRenderState.accept(renderer, rs)));
-			
+			UI_DRAW.renderer = (StandEntityRenderer) rendererRaw;
+			UI_DRAW.extract = (BiConsumer) extractRenderState;
+			UI_DRAW.poseStack = gui.pose();
+			RenderSystem.runAsFancy(UI_DRAW);
+
 			gui.flush();
 		}
 		finally {
+			UI_DRAW.clear();
 			if (shadowDisabled) {
 				renderManager.setRenderShadow(true);
 			}
@@ -755,5 +786,33 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 			Lighting.setupFor3DItems();
 		}
 		return true;
+	}
+
+	// render thread only: a menu's Stand model is drawn without allocating for its rotation or its draw call
+	private static final Quaternionf UI_ROTATION = new Quaternionf();
+	private static final UiModelDraw UI_DRAW = new UiModelDraw();
+
+	/** The draw runAsFancy runs and the render state filler the renderer calls, one object for every menu model. */
+	@SuppressWarnings({ "rawtypes", "unchecked" })
+	private static final class UiModelDraw implements Runnable, Consumer<StandEntityRenderState> {
+		private StandEntityRenderer renderer;
+		private BiConsumer extract;
+		private PoseStack poseStack;
+
+		@Override
+		public void run() {
+			renderer.renderForStandSkinUI(poseStack, Minecraft.getInstance().renderBuffers().bufferSource(), this);
+		}
+
+		@Override
+		public void accept(StandEntityRenderState state) {
+			extract.accept(renderer, state);
+		}
+
+		private void clear() {
+			renderer = null;
+			extract = null;
+			poseStack = null;
+		}
 	}
 }
