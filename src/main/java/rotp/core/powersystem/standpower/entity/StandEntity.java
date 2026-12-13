@@ -1724,6 +1724,11 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		return manualMovementLocks;
 	}
 	
+	/** Remote control can move a tool or camera while its user still speaks in person. */
+	public boolean speaksForUserWhenManuallyControlled() {
+		return true;
+	}
+
 	public boolean isManuallyControlled() {
 		// makes it smoother if you move as soon as you enter manual control, otherwise there is a little stumble
 		if (level().isClientSide() && getUser() == ClientProxy.getClientPlayer()) {

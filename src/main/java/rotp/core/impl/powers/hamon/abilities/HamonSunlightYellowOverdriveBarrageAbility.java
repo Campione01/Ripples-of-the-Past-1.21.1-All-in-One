@@ -231,7 +231,7 @@ public class HamonSunlightYellowOverdriveBarrageAbility extends HamonActionRunti
 				}
 				return;
 			}
-			ActionTarget target = getAimTarget(user, level);
+			ActionTarget target = HamonAbilityHelpers.getAimTarget(user, level);
 			if (target.getType() == TargetType.BLOCK) {
 				hitBlock(level, user, target.getBlockPos());
 			}
@@ -249,7 +249,7 @@ public class HamonSunlightYellowOverdriveBarrageAbility extends HamonActionRunti
 			syncPhaseChanges();
 
 			Level level = level();
-			ActionTarget target = getAimTarget(user, level);
+			ActionTarget target = HamonAbilityHelpers.getAimTarget(user, level);
 			if (target.getType() == TargetType.ENTITY && target.getMainEntity() instanceof LivingEntity livingTarget) {
 				livingTarget.removeEffect(ModStatusEffects.IMMOBILIZE);
 				HamonData hamon = hamonAbility() != null ? hamonAbility().getHamonData(hamonAbility().getUserPower(user)) : null;
@@ -267,12 +267,6 @@ public class HamonSunlightYellowOverdriveBarrageAbility extends HamonActionRunti
 				vanillaAttackPreservingInvulnerability(user, livingTarget);
 				user.swing(InteractionHand.MAIN_HAND, true);
 			}
-		}
-
-		private static ActionTarget getAimTarget(LivingEntity user, Level level) {
-			var aim = LivingComponentAction.getAim(user);
-			ActionTarget target = aim != null ? aim.getTarget() : ActionTarget.EMPTY;
-			return target != null ? target.resolveEntityId(level) : ActionTarget.EMPTY;
 		}
 
 		private static void hitEntity(Level level, LivingEntity user, LivingEntity target) {

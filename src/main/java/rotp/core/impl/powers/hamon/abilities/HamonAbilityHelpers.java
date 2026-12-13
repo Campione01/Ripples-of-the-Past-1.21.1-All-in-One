@@ -5,6 +5,7 @@ import java.util.List;
 import javax.annotation.Nullable;
 
 import rotp.core.JojoModConfig;
+import rotp.core.api.hamon.HamonTargetRedirects;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModCriteriaTriggers;
 import rotp.core.init.ModDamageTypes;
@@ -116,19 +117,26 @@ public final class HamonAbilityHelpers {
 		return PlayerPower.getPowerData(target, ModPlayerPowers.PILLAR_MAN).isPresent() ? 0.5F : 1.0F;
 	}
 
-	public static boolean hamonHurt(LivingEntity target, LivingEntity user, float baseDamage) {
+	public static boolean hamonHurt(@Nullable LivingEntity target, LivingEntity user, float baseDamage) {
 		return hamonHurt(target, baseDamage, user, user);
 	}
 
-	public static boolean hamonHurt(LivingEntity target, float baseDamage,
+	public static boolean hamonHurt(@Nullable LivingEntity target, float baseDamage,
 			@Nullable Entity directEntity, @Nullable Entity causingEntity) {
 		return hamonHurt(target, baseDamage, directEntity, causingEntity, null);
 	}
 
+	// Only direct attacks can travel along an aimed conductor. Never retarget a projectile or a different victim.
+	@Nullable
+	private static LivingEntity damageTarget(@Nullable LivingEntity target, @Nullable Entity direct) {
+		return target == null && direct instanceof LivingEntity attacker ? HamonTargetRedirects.find(attacker, null) : target;
+	}
+
 	// sparkParticle: 1.16 HamonAttackProperties.hamonParticle, null for the default spark
-	public static boolean hamonHurt(LivingEntity target, float baseDamage,
+	public static boolean hamonHurt(@Nullable LivingEntity target, float baseDamage,
 			@Nullable Entity directEntity, @Nullable Entity causingEntity, @Nullable ParticleOptions sparkParticle) {
-		if (refusesHamonHit(target)) {
+		target = damageTarget(target, directEntity);
+		if (target == null || refusesHamonHit(target)) {
 			return false;
 		}
 		return hamonHurtWithAmountAndSparks(target, Math.max(hamonDamageAmount(target, baseDamage), 0.0F),
@@ -154,15 +162,17 @@ public final class HamonAbilityHelpers {
 		return DamageUtil.make(level, ModDamageTypes.HAMON, directEntity, causingEntity != null ? causingEntity : directEntity);
 	}
 
-	public static boolean hamonHurtWithSource(LivingEntity target, float baseDamage, DamageSource source) {
-		if (refusesHamonHit(target)) {
+	public static boolean hamonHurtWithSource(@Nullable LivingEntity target, float baseDamage, DamageSource source) {
+		target = damageTarget(target, source.getDirectEntity());
+		if (target == null || refusesHamonHit(target)) {
 			return false;
 		}
 		return hamonHurtWithAmount(target, Math.max(hamonDamageAmount(target, baseDamage), 0.0F), source);
 	}
 
-	public static boolean hamonHurtWithAmount(LivingEntity target, float damage, DamageSource source) {
-		return hamonHurtWithAmountAndSparks(target, damage, source, null);
+	public static boolean hamonHurtWithAmount(@Nullable LivingEntity target, float damage, DamageSource source) {
+		target = damageTarget(target, source.getDirectEntity());
+		return target != null && hamonHurtWithAmountAndSparks(target, damage, source, null);
 	}
 
 	private static boolean hamonHurtWithAmountAndSparks(LivingEntity target, float damage, DamageSource source,
@@ -194,12 +204,13 @@ public final class HamonAbilityHelpers {
 		return hurt;
 	}
 
-	public static boolean hamonHurtWithAmount(LivingEntity target, float damage, DamageSource source,
+	public static boolean hamonHurtWithAmount(@Nullable LivingEntity target, float damage, DamageSource source,
 			HamonAttackProperties attackProperties) {
 		if (attackProperties.sourceEntityHamonMultiplier) {
 			return hamonHurtWithAmount(target, damage, source);
 		}
-		return hamonHurtWithoutSourceEntityMultiplier(target, damage, source);
+		target = damageTarget(target, source.getDirectEntity());
+		return target != null && hamonHurtWithoutSourceEntityMultiplier(target, damage, source);
 	}
 
 	private static boolean hamonHurtWithoutSourceEntityMultiplier(LivingEntity target, float damage, DamageSource source) {
@@ -343,7 +354,7 @@ public final class HamonAbilityHelpers {
 
 	/** The user's aim, on its own client the aim it sends ({@link LivingComponentAction#getAimTarget}). */
 	public static ActionTarget getAimTarget(LivingEntity user, Level level) {
-		return LivingComponentAction.getAimTarget(user);
+		return HamonTargetRedirects.aim(user, LivingComponentAction.getAimTarget(user));
 	}
 
 	public static void doMeleeAttack(LivingEntity attacker, LivingEntity target) {

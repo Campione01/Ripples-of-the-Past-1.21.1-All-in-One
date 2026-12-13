@@ -17,7 +17,6 @@ import rotp.core.powersystem.ability.EntityActionAbility;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
-import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
@@ -57,7 +56,7 @@ public class HamonShockAbility extends EntityActionAbility {
 		if (hamon.getEnergy() <= 0.0F) {
 			return ConditionCheck.createNegative("some_energy");
 		}
-		return isValidShockTarget(getAimTarget(user, user.level())) ? ConditionCheck.POSITIVE
+		return isValidShockTarget(HamonAbilityHelpers.getAimTarget(user, user.level())) ? ConditionCheck.POSITIVE
 				: ConditionCheck.createNegative("living_mob_shock");
 	}
 
@@ -68,10 +67,6 @@ public class HamonShockAbility extends EntityActionAbility {
 		return livingTarget.isAlive()
 				&& !JojoDefinitions.isUndeadOrVampiric(livingTarget)
 				&& !ModStatusEffects.isStunned(livingTarget);
-	}
-
-	private static ActionTarget getAimTarget(LivingEntity user, Level level) {
-		return LivingComponentAction.getAimTarget(user);
 	}
 
 	private static HamonData getHamonData(Power<?> context) {
@@ -97,7 +92,7 @@ public class HamonShockAbility extends EntityActionAbility {
 		public void onActionSet(EntityActionInstance prevAction) {
 			LivingEntity user = getPowerUser();
 			if (user != null) {
-				captureActionTargetFromAim(user);
+				setActionTargetSnapshot(HamonAbilityHelpers.getAimTarget(user, user.level()));
 				HamonData.setLastAuraAbility(user, this);
 			}
 		}
