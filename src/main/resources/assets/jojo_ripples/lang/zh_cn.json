@@ -2364,7 +2364,7 @@
   "jojo.config.timeStopWindupPush.hover": "单位为格/刻，已扣除击退抗性。\n过早被打断：不发动；之后：立刻停止时间。\n重拳会打断，普通攻击不会。",
   "jojo.config.frozenPlayersCanSee": "被冻结者可看见时停",
   "jojo.config.frozenPlayersCanSee.tooltip": "被时停冻结的玩家照常看见画面。",
-  "jojo.config.frozenPlayersCanSee.hover": "关闭：只看到冻结瞬间的灰色定格。\n始终看得见：已解锁时停者、『黄金体验镇魂曲』、『C-MOON』、『天堂制造』；部分替身在最高形态且觉悟满级时。",
+  "jojo.config.frozenPlayersCanSee.hover": "关闭：只看到冻结瞬间的灰色定格。\n始终看得见：已解锁时停者、『黄金体验镇魂曲』、『新月』、『天堂制造』；部分替身在最高形态且觉悟满级时。",
   "jojo.config.timeStopMaxSuspensions": "每次满蓄力的『临时取消时停』次数",
   "jojo.config.timeStopMaxSuspensions.tooltip": "一次满蓄力时停可暂停的次数。",
   "jojo.config.timeStopMaxSuspensions.hover": "每一次都要在下方两个列表各有一个数值。\n0：停用『临时取消时停』。",
