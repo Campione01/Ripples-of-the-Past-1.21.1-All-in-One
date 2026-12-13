@@ -2,6 +2,7 @@ package rotp.core.api.hamon;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BooleanSupplier;
 
 import javax.annotation.Nullable;
 
@@ -26,19 +27,20 @@ public final class HamonBlockContactEvent extends Event {
 	public enum Kind { PUNCH, WAVE, PROJECTILE, INFUSION }
 
 	// The value records a separate opt-in to plant infusion.
-	private static final Map<Block, Boolean> BLOCKS = new ConcurrentHashMap<>();
+	private static final Map<Block, BooleanSupplier> BLOCKS = new ConcurrentHashMap<>();
 
 	public static void register(Block block) {
-		BLOCKS.putIfAbsent(block, false);
+		BLOCKS.putIfAbsent(block, () -> false);
 	}
 
 	/** Also allow the plant and organism infusion abilities to charge this block. */
-	public static void registerLivingPlant(Block block) {
-		BLOCKS.put(block, true);
+	public static void registerLivingPlant(Block block, BooleanSupplier acceptsInfusion) {
+		BLOCKS.put(block, acceptsInfusion);
 	}
 
 	public static boolean isLivingPlant(Block block) {
-		return Boolean.TRUE.equals(BLOCKS.get(block));
+		BooleanSupplier accepts = BLOCKS.get(block);
+		return accepts != null && accepts.getAsBoolean();
 	}
 
 	public static boolean hasRegistrations() {
