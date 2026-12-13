@@ -204,6 +204,12 @@ public final class ClientConfigEditor {
 				bool("ownAfkMenacingFirstPerson", EFFECTS, CLIENT_LABEL + "ownAfkMenacingFirstPerson", s -> s.ownAfkMenacingFirstPerson, (s, v) -> s.ownAfkMenacingFirstPerson = v),
 				bool("characterVoiceLines", EFFECTS, CLIENT_LABEL + "characterVoiceLines", s -> s.characterVoiceLines, (s, v) -> s.characterVoiceLines = v),
 				bool("screenSplash", EFFECTS, CLIENT_LABEL + "screenSplash", s -> s.screenSplash, (s, v) -> s.screenSplash = v),
+				bool("hitStop", EFFECTS, CLIENT_LABEL + "hitStop", s -> s.hitStop, (s, v) -> s.hitStop = v),
+				decimal("hitStopStrength", EFFECTS, CLIENT_LABEL + "hitStopStrength", 0.0, 1.0,
+						s -> s.hitStopStrength, (s, v) -> s.hitStopStrength = v),
+				bool("cameraShake", EFFECTS, CLIENT_LABEL + "cameraShake", s -> s.cameraShake, (s, v) -> s.cameraShake = v),
+				decimal("cameraShakeStrength", EFFECTS, CLIENT_LABEL + "cameraShakeStrength", 0.0, 1.0,
+						s -> s.cameraShakeStrength, (s, v) -> s.cameraShakeStrength = v),
 				integer("phantomMomentLeadTicks", EFFECTS, CLIENT_LABEL + "phantomMomentLeadTicks", PhantomMoments.MIN_LEAD_TICKS,
 						PhantomMoments.MAX_LEAD_TICKS, s -> s.phantomMomentLeadTicks, (s, v) -> s.phantomMomentLeadTicks = v),
 

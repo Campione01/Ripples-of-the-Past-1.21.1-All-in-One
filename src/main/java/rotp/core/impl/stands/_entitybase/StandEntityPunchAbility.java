@@ -946,6 +946,11 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 		return isPunchOrBarrage(ability) ? CrosshairRule.BLOCK_OR_ENTITY : CrosshairRule.NONE;
 	}
 
+	/** Whether the action strikes as a 1.16 heavy attack: the heavy punches and a punch that stands for one. */
+	public static boolean isHeavyAttack(EntityActionType ability) {
+		return crosshairRule(ability) == CrosshairRule.ENTITY;
+	}
+
 	// the rule of a punch action (StandEntityPunch), whatever ability started it
 	private static CrosshairRule punchRule(EntityActionType ability) {
 		CrosshairRule rule = crosshairRule(ability);

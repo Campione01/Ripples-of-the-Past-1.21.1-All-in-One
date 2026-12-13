@@ -81,8 +81,8 @@ public final class ConfigWidgetRules {
 	private static final Set<String> HIDDEN = Set.of("poseOnLmbRmb", "hudLayout.version");
 
 	private static final List<SectionRule> CLIENT_SECTIONS = List.of(
-			section("effects", "characterVoiceLines", "menacingParticles", "ownAfkMenacingFirstPerson", "screenSplash", "phantomMomentLeadTicks",
-					"resolveShaders", "timeStopAnimation"),
+			section("effects", "characterVoiceLines", "menacingParticles", "ownAfkMenacingFirstPerson", "screenSplash", "hitStop",
+					"hitStopStrength", "cameraShake", "cameraShakeStrength", "phantomMomentLeadTicks", "resolveShaders", "timeStopAnimation"),
 			section("hud", "showLockedSlots", "compactStandHotbar", "standExpBar", "resolveHudLayout", "leapIcon", "showBreakBlocksToggle",
 					"showPickUpItemsToggle", "showBeyondRangeToggle", "standStatsTranslucency", "standStatsInvertBnW"),
 			section("controls", "abilitySelectionWheel", "abilitySelectionScroll", "releaseToUseAbility", "toggleDisableHotbars",
@@ -142,8 +142,10 @@ public final class ConfigWidgetRules {
 			"options.difficulty.normal", "options.difficulty.hard");
 
 	// the Outline setting only draws with the classic obstruction on: StandDisplaySettingsScreen.updateControls. These body
-	// size rows do nothing with the switch above them off: EntityBodyScaleApplier, StandUserSize.power.
+	// size rows do nothing with the switch above them off: EntityBodyScaleApplier, StandUserSize.power. Nor do the hit feel
+	// strengths (HitFeel.Options).
 	private static final Map<String, String> ENABLED_BY = Map.of("standOutline", "classicStandObstruction",
+			"hitStopStrength", "hitStop", "cameraShakeStrength", "cameraShake",
 			BODY_SCALE + "enlargementSymmetricDamageTaken", BODY_SCALE + "scaleIncomingDamage",
 			BODY_SCALE + "incomingDamageMaxMultiplier", BODY_SCALE + "scaleIncomingDamage",
 			BODY_SCALE + "momentumDamageMaxMultiplier", BODY_SCALE + "scaleIncomingDamage",
