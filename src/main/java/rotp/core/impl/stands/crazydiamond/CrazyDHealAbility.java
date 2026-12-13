@@ -8,6 +8,8 @@ import rotp.core.powersystem.standpower.StandInstance.StandPart;
 
 import org.spongepowered.include.com.google.common.base.Objects;
 
+import rotp.core.api.entity.LivingRevivalBlockers;
+import rotp.core.api.entity.LivingRevivalKind;
 import rotp.core.api.healing.CrazyDiamondRestoreExtensions;
 import rotp.core.api.healing.ExternalRestoreContext;
 import rotp.core.api.healing.ExternalRestoreResult;
@@ -601,7 +603,8 @@ public class CrazyDHealAbility extends StandEntityAbility {
 					Level level = targetEntity.level();
 					LivingEntity user = getPowerUser();
 					
-					if (targetEntity == performer || targetEntity == user) {
+					if (targetEntity == performer || targetEntity == user
+							|| targetEntity instanceof LivingEntity living && revivalBlocked(living, StandUtil.getStandUser(living))) {
 						return result;
 					}
 
@@ -696,8 +699,18 @@ public class CrazyDHealAbility extends StandEntityAbility {
 			}
 		}
 
+		// Check before external restore callbacks and at the shared heal entry used directly by Revert.
+		// Health reaches zero before the first death tick, and a Stand can lead us to its dying user.
+		private static boolean revivalBlocked(LivingEntity entity, LivingEntity toHeal) {
+			return !entity.level().isClientSide() && (entity.deathTime > 0 || toHeal.isDeadOrDying())
+					&& LivingRevivalBlockers.isBlocked(toHeal, LivingRevivalKind.CRAZY_DIAMOND_RESTORE);
+		}
+
 		public HealResult healLivingEntity(Level level, LivingEntity entity, StandEntity crazyDiamond, HealResult result) {
 			LivingEntity toHeal = StandUtil.getStandUser(entity);
+			if (revivalBlocked(entity, toHeal)) {
+				return result;
+			}
 			if (entity.deathTime > 0) {
 				// boolean resolveEffect = standEntity.getUser() != null && ResolveModeEffect.isInResolveEffect(standEntity.getUser());
 				// if (!resolveEffect && entity.deathTime > 1 || entity.deathTime > 15) {

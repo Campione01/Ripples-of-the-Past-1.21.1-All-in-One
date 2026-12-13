@@ -10,6 +10,8 @@ import javax.annotation.Nullable;
 
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.api.damage.DefencePiercing;
+import rotp.core.api.entity.LivingRevivalBlockers;
+import rotp.core.api.entity.LivingRevivalKind;
 import rotp.core.client.input.controlscheme.VariationKeyName;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModCriteriaTriggers;
@@ -406,7 +408,13 @@ public class WoodenCoffinBlock extends HorizontalDirectionalBlock {
 		// 1.16 onLivingHurtStart: a sleeper in a closed coffin takes no damage from any source, /kill and the void included
 		@SubscribeEvent(priority = EventPriority.HIGHEST)
 		public static void protectClosedCoffinSleeper(LivingIncomingDamageEvent event) {
-			if (isSleepingInClosedCoffin(event.getEntity()) && !DefencePiercing.piercesInvulnerability(event.getSource())) {
+			LivingEntity sleeper = event.getEntity();
+			if (isSleepingInClosedCoffin(sleeper) && !DefencePiercing.piercesInvulnerability(event.getSource())) {
+				// Even generic_kill goes through this event. Keep the lid's protection against nonlethal hits.
+				if (event.getAmount() >= sleeper.getHealth() + sleeper.getAbsorptionAmount()
+						&& LivingRevivalBlockers.isBlocked(sleeper, LivingRevivalKind.LETHAL_DAMAGE_RESCUE)) {
+					return;
+				}
 				event.setCanceled(true);
 			}
 		}

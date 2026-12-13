@@ -1,5 +1,7 @@
 package rotp.core.impl.powers.vampirism.abilities;
 
+import rotp.core.api.entity.LivingRevivalBlockers;
+import rotp.core.api.entity.LivingRevivalKind;
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.power.PowerEffectImmunity.Intent;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
@@ -197,6 +199,11 @@ public class VampirismBloodGiftAbility extends VampirismActionAbility {
 			if (targetPower == null || targetPower.hasPower() || target.getHealth() > 6.0F || refusesGift(user, target)) {
 				return;
 			}
+			// The recipient can die during the hold. Check before converting them or hurting the donor.
+			boolean wasDead = target.getHealth() <= 0.0F;
+			if (wasDead && LivingRevivalBlockers.isBlocked(target, LivingRevivalKind.VAMPIRE_BLOOD_GIFT)) {
+				return;
+			}
 			PowerEffectImmunity.runAfterPass(target, Kind.POWER,
 					() -> targetPower.setPowerType(ModPlayerPowers.VAMPIRISM.get()));
 			VampirismData targetData = PlayerPower.getPowerData(target, ModPlayerPowers.VAMPIRISM).orElse(null);
@@ -204,10 +211,13 @@ public class VampirismBloodGiftAbility extends VampirismActionAbility {
 				targetData.setVampireFullPower(false, target);
 			}
 			user.hurt(DamageUtil.make(level, ModDamageTypes.BLOOD_GIFT), 10.0F);
-			boolean wasDead = target.getHealth() <= 0.0F;
-			target.heal(target.getMaxHealth());
 			if (wasDead) {
+				// Vanilla heal ignores a recipient at zero health.
+				target.setHealth(target.getMaxHealth());
 				JojoModUtil.onLivingResurrect(target);
+			}
+			else {
+				target.heal(target.getMaxHealth());
 			}
 			target.deathTime = 0;
 		}
