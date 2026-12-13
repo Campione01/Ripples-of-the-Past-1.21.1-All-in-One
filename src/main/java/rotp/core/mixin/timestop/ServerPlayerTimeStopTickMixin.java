@@ -5,6 +5,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import rotp.core.api.time.TimeFlowFields;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.subsystems.timestop.TimeStopTravel;
 
@@ -20,7 +21,7 @@ public abstract class ServerPlayerTimeStopTickMixin {
     @Inject(method = "doTick", at = @At("HEAD"), cancellable = true)
     private void jojo_ripples$cancelPlayerTickInTimeStop(CallbackInfo ci) {
         ServerPlayer player = (ServerPlayer) (Object) this;
-        if (!(player instanceof FakePlayer) && TimeStopState.shouldFreezeOnServer(player)) {
+        if (TimeFlowFields.isStill(player) || !(player instanceof FakePlayer) && TimeStopState.shouldFreezeOnServer(player)) {
             ci.cancel();
         }
         else if (TimeStopTravel.gravityOff(player)) {

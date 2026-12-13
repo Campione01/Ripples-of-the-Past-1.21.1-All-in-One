@@ -12,10 +12,6 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
-import org.slf4j.Logger;
-
-import com.mojang.logging.LogUtils;
-
 import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.api.history.RewindRequest;
 import rotp.core.subsystems.history.HistoryRuntime;
@@ -42,8 +38,6 @@ import net.minecraft.world.level.Level;
  * the mark is taken out; one that is gone is created.
  */
 public final class EntityWork {
-	private static final Logger LOGGER = LogUtils.getLogger();
-
 	private EntityWork() {}
 
 	/** An entity to take out, with what it is now for the inverse (null: a type the game does not save). */
@@ -68,6 +62,7 @@ public final class EntityWork {
 		public int failed;
 
 		private int discarded;
+		private final Map<UUID, UUID> transientMounts = new HashMap<>();
 		public final List<Entity> created = new ArrayList<>();
 		public final List<UUID> standsCalledBack = new ArrayList<>();
 	}
@@ -226,57 +221,63 @@ public final class EntityWork {
 
 	/** @param epoch the rewind's number, stamped on every entity it creates */
 	public static void apply(HistoryRuntime runtime, Plan plan, long epoch) {
+		Map<UUID, EntityImage> previous = new HashMap<>();
 		for (Removal removal : plan.removals) {
 			Entity entity = removal.entity();
-			if (entity instanceof LivingEntity living && StandLinks.callBack(living)) {
+			if (entity.isRemoved() || removal.before() == null && entity.getEncodeId() != null) {
+				throw new IllegalStateException("No live history inverse for " + removal.entity().getUUID());
+			}
+			if (removal.before() != null) {
+				previous.put(entity.getUUID(), removal.before());
+			}
+			else if (entity.getVehicle() != null) {
+				plan.transientMounts.put(entity.getUUID(), entity.getVehicle().getUUID());
+			}
+		}
+		for (Removal removal : plan.removals) {
+			Entity entity = removal.entity();
+			if (entity instanceof LivingEntity living && StandLinks.isOut(living)) {
 				plan.standsCalledBack.add(entity.getUUID());
+				StandLinks.callBack(living);
 			}
 		}
 		runtime.guardJoins(true);
 		try {
 			for (Removal removal : plan.removals) {
-				runtime.ownWork(removal.entity());
-				removal.entity().discard();
 				plan.discarded++;
+				discard(runtime, removal.entity());
 			}
 		}
 		finally {
 			runtime.guardJoins(false);
 		}
-		Map<UUID, EntityImage> previous = new HashMap<>();
-		for (Removal removal : plan.removals) {
-			if (removal.before() != null) {
-				previous.put(removal.entity().getUUID(), removal.before());
-			}
-		}
 		Map<UUID, Entity> made = new HashMap<>();
 		for (Creation creation : plan.creations) {
-			EntityImage current = previous.get(creation.uuid());
-			Entity fresh = add(runtime, creation.image(), epoch, current, creation.lastKeptAttachments());
-			if (fresh != null) {
-				plan.created.add(fresh);
+			try {
+				Entity fresh = add(runtime, creation.uuid(), creation.image(), epoch, previous.get(creation.uuid()),
+						creation.lastKeptAttachments(), plan.created);
 				made.put(creation.uuid(), fresh);
 			}
-			else {
-				if (current != null && !StandProofHistory.protectedStacks(current.data().decode(),
-						runtime.server.registryAccess()).isEmpty()) {
-					throw new IllegalStateException("Could not rewind a history entity carrying a protected item");
-				}
+			catch (RuntimeException failure) {
 				plan.failed++;
+				throw failure;
 			}
 		}
 		for (Creation creation : plan.creations) {
-			mount(runtime.server, made, made.get(creation.uuid()), creation.image());
+			mount(made, made.get(creation.uuid()), creation.image().vehicle());
 		}
 	}
 
 	/** Takes the apply back as far as it got: the created entities go, the removed ones return as they were. */
 	public static void undo(HistoryRuntime runtime, Plan plan) {
+		Recovery recovery = new Recovery();
 		runtime.guardJoins(true);
 		try {
 			for (int index = plan.created.size() - 1; index >= 0; index--) {
-				runtime.ownWork(plan.created.get(index));
-				plan.created.get(index).discard();
+				Entity created = plan.created.get(index);
+				if (created.isAddedToLevel() && !created.isRemoved()) {
+					recovery.attempt(() -> discard(runtime, created));
+				}
 			}
 		}
 		finally {
@@ -286,47 +287,66 @@ public final class EntityWork {
 		Map<UUID, Entity> made = new HashMap<>();
 		List<Removal> done = plan.removals.subList(0, plan.discarded);
 		for (Removal removal : done) {
-			if (removal.before() != null) {
-				Entity back = add(runtime, removal.before(), -1L, null, null);
-				if (back != null) {
-					made.put(back.getUUID(), back);
-				}
+			if (removal.entity().isRemoved()) {
+				UUID uuid = removal.entity().getUUID();
+				recovery.attempt(() -> made.put(uuid, removal.before() != null
+						? add(runtime, uuid, removal.before(), -1L, null, null, null)
+						: revive(runtime, removal.entity())));
 			}
 		}
 		for (Removal removal : done) {
-			if (removal.before() != null) {
-				mount(runtime.server, made, made.get(removal.entity().getUUID()), removal.before());
+			Entity back = made.get(removal.entity().getUUID());
+			if (back != null) {
+				UUID vehicle = removal.before() != null ? removal.before().vehicle() : plan.transientMounts.get(back.getUUID());
+				recovery.attempt(() -> mount(made, back, vehicle));
 			}
 		}
 		plan.discarded = 0;
+		recovery.throwIfFailed();
 	}
 
-	@Nullable
-	private static Entity add(HistoryRuntime runtime, EntityImage image, long epoch, @Nullable EntityImage current,
-			@Nullable TagBytes lastKeptAttachments) {
+	// A transient post-mark entity has no saved form. Its own instance is the prebuilt inverse.
+	private static Entity revive(HistoryRuntime runtime, Entity entity) {
+		entity.revive();
+		runtime.ownWork(entity);
+		if (!((ServerLevel) entity.level()).addFreshEntity(entity) || entity.isRemoved()) {
+			throw new IllegalStateException("Could not return transient history entity " + entity.getUUID());
+		}
+		return entity;
+	}
+
+	private static void discard(HistoryRuntime runtime, Entity entity) {
+		runtime.ownWork(entity);
+		entity.discard();
+		if (!entity.isRemoved()) {
+			throw new IllegalStateException("Could not remove history entity " + entity.getUUID());
+		}
+	}
+
+	private static Entity add(HistoryRuntime runtime, UUID uuid, EntityImage image, long epoch,
+			@Nullable EntityImage current, @Nullable TagBytes lastKeptAttachments, @Nullable List<Entity> undo) {
 		Entity fresh = EntityImages.create(image, runtime.server, epoch, current, lastKeptAttachments);
-		if (fresh == null) {
-			return null;
+		if (fresh == null || !uuid.equals(fresh.getUUID())) {
+			throw new IllegalStateException("Could not create history entity " + uuid);
+		}
+		if (undo != null) {
+			undo.add(fresh);
 		}
 		runtime.ownWork(fresh);
-		if (!((ServerLevel) fresh.level()).addFreshEntity(fresh)) {
-			LOGGER.warn("World history: {} could not join its level again", fresh);
-			return null;
+		if (!((ServerLevel) fresh.level()).addFreshEntity(fresh) || fresh.isRemoved()) {
+			throw new IllegalStateException("Could not add history entity " + uuid);
 		}
 		return fresh;
 	}
 
-	private static void mount(MinecraftServer server, Map<UUID, Entity> made, @Nullable Entity rider, EntityImage image) {
-		if (rider == null || image.vehicle() == null) {
-			return;
-		}
-		Entity vehicle = made.get(image.vehicle());
-		if (vehicle == null) {
-			ServerLevel level = server.getLevel(image.dimension());
-			vehicle = level != null ? level.getEntity(image.vehicle()) : null;
-		}
+	private static void mount(Map<UUID, Entity> made, Entity rider, @Nullable UUID vehicleId) {
+		if (vehicleId == null) return;
+		Entity vehicle = made.get(vehicleId);
+		if (vehicle == null) vehicle = ((ServerLevel) rider.level()).getEntity(vehicleId);
 		if (vehicle != null && vehicle != rider && !vehicle.isRemoved() && vehicle.level() == rider.level()) {
-			rider.startRiding(vehicle, true);
+			if (rider.getVehicle() != vehicle && !rider.startRiding(vehicle, true)) {
+				throw new IllegalStateException("Could not remount history entity " + rider.getUUID());
+			}
 		}
 	}
 }

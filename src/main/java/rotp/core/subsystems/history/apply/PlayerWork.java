@@ -4,10 +4,6 @@ import java.util.List;
 
 import javax.annotation.Nullable;
 
-import org.slf4j.Logger;
-
-import com.mojang.logging.LogUtils;
-
 import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.api.history.HistoryParticipant;
 import rotp.core.api.history.HistoryParticipants;
@@ -53,8 +49,6 @@ import net.neoforged.neoforge.event.entity.player.PlayerRespawnPositionEvent;
  * what the data does not name: effects, attribute modifiers, attachments added since.
  */
 public final class PlayerWork {
-	private static final Logger LOGGER = LogUtils.getLogger();
-
 	private PlayerWork() {}
 
 	/** The reload in flight, read by the two respawn listeners. */
@@ -67,6 +61,7 @@ public final class PlayerWork {
 		private final CompoundTag saved;
 		@Nullable private final HistorySession session;
 		@Nullable private final RewindRequest request;
+		private final Recovery participantCalls = new Recovery();
 		private boolean loaded;
 
 		private Reload(ServerPlayer old, ServerLevel level, Vec3 pos, float yRot, float xRot, CompoundTag saved,
@@ -85,16 +80,14 @@ public final class PlayerWork {
 	/**
 	 * @param session with its request: the rewind this belongs to, for the participants; both null when the reload
 	 *                takes a rewind back or serves a player who was offline at his rewind
-	 * @return the player's new object, or the same one if his level is gone
+	 * @return the player's new object
 	 */
 	public static ServerPlayer reload(HistoryRuntime runtime, ServerPlayer player, EntityImage image,
 			@Nullable HistorySession session, @Nullable RewindRequest request) {
 		MinecraftServer server = runtime.server;
 		ServerLevel level = server.getLevel(image.dimension());
 		if (level == null) {
-			LOGGER.warn("World history: {} is left as he is, his level {} is gone", player.getGameProfile().getName(),
-					image.dimension().location());
-			return player;
+			throw new IllegalStateException("Missing history player level " + image.dimension().location());
 		}
 		CompoundTag saved = image.data().decode();
 		CompoundTag before = EntityImages.savePlayer(player);
@@ -153,6 +146,8 @@ public final class PlayerWork {
 				}
 			}
 		}
+		// Let vanilla finish registering the replacement first so the inverse has a live player to reload.
+		reload.participantCalls.throwIfFailed();
 		fresh.inventoryMenu.broadcastFullState();
 		// Whoever watches him was sent his data when he was added, before it was the saved data. Mods send theirs when
 		// a player starts tracking an entity; that is due again, now that every respawn listener has run.
@@ -233,13 +228,8 @@ public final class PlayerWork {
 
 		if (reload.session != null && reload.request != null) {
 			for (HistoryParticipant participant : HistoryParticipants.all()) {
-				try {
-					participant.afterPlayerRestored(fresh, reload.session, reload.request);
-				}
-				catch (RuntimeException exception) {
-					LOGGER.error("World history: participant {} failed after a player was restored", participant.id(),
-							exception);
-				}
+				reload.participantCalls.attempt(() ->
+						participant.afterPlayerRestored(fresh, reload.session, reload.request));
 			}
 		}
 	}

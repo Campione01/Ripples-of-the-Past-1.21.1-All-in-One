@@ -41,7 +41,9 @@ import rotp.core.subsystems.rollback.RollbackTransactionManager;
 import rotp.core.subsystems.entity_externalcontainer.PlayerExternalContainers;
 import rotp.core.subsystems.entity_grab.LivingComponentGrab;
 import rotp.core.subsystems.movement_input_sync.PlayerMovementInputData;
+import rotp.core.subsystems.time.TimeFlowBudget;
 import rotp.core.subsystems.timestop.TimeStopState;
+import rotp.core.subsystems.timestop.TimeStopRedstoneHold;
 import rotp.core.subsystems.entity_possessionv2.LivingComponentPossession;
 import rotp.core.subsystems.entity_puppetcontrol.EntityComponentController;
 import rotp.core.impl.powers.vampirism.VampirismState;
@@ -266,6 +268,14 @@ public final class ModDataAttachmentTypes {
 	
 	// Chunk
 	
+	@ApiStatus.Internal
+	public static final Supplier<AttachmentType<TimeFlowBudget.Clock<?>>> TIME_FLOW_CLOCK = ATTACHMENT_TYPES.register("time_flow_clock",
+			TimeFlowBudget::attachment);
+
+	@ApiStatus.Internal
+	public static final Supplier<AttachmentType<TimeStopRedstoneHold.Pending>> STOPPED_UPDATES = ATTACHMENT_TYPES.register("stopped_updates",
+			() -> AttachmentType.serializable(TimeStopRedstoneHold.Pending::new).build());
+
 	public static final Supplier<AttachmentType<TimeStopState>> TIME_STOP = ATTACHMENT_TYPES.register("time_stop",
 			() -> AttachmentType.builder(obj -> obj instanceof ServerLevel level ? new TimeStopState(level) : null).build());
 

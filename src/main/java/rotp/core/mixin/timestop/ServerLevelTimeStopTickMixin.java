@@ -9,6 +9,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import rotp.core.api.time.TimeFlowFields;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.entityattachment.DataEventListeners;
@@ -58,7 +59,8 @@ public abstract class ServerLevelTimeStopTickMixin {
     @Inject(method = "tickChunk", at = @At("HEAD"), cancellable = true)
     private void jojo_ripples$cancelChunkTickInTimeStop(LevelChunk chunk, int randomTickSpeed, CallbackInfo ci) {
         TimeStopState state = jojo_ripples$getTimeStopState();
-        if (state != null && !state.getInstances().isEmpty() && state.isTimeStopped(chunk.getPos())) {
+        if (TimeFlowFields.isStill((ServerLevel) (Object) this, chunk.getPos())
+                || state != null && !state.getInstances().isEmpty() && state.isTimeStopped(chunk.getPos())) {
             ci.cancel();
         }
     }
@@ -68,7 +70,8 @@ public abstract class ServerLevelTimeStopTickMixin {
             target = "Lnet/minecraft/server/level/ServerLevel;shouldTickBlocksAt(Lnet/minecraft/core/BlockPos;)Z"))
     private boolean jojo_ripples$holdBlockEventInTimeStop(ServerLevel level, BlockPos pos, Operation<Boolean> original) {
         TimeStopState state = jojo_ripples$getTimeStopState();
-        if (state != null && !state.getInstances().isEmpty() && state.isTimeStopped(new ChunkPos(pos))) {
+        if (TimeFlowFields.isStill(level, new ChunkPos(pos))
+                || state != null && !state.getInstances().isEmpty() && state.isTimeStopped(new ChunkPos(pos))) {
             return false;
         }
         return original.call(level, pos);
@@ -79,14 +82,14 @@ public abstract class ServerLevelTimeStopTickMixin {
         TimeStopState state = jojo_ripples$getTimeStopState();
         if (state != null && !(entity instanceof ItemEntity) && state.interruptTickEarly(entity)) {
             if (EntityTimeRates.isPersonallyFrozen(entity)) TimeFlowEntitySync.beforeTick(entity);
-            jojo_ripples$tickFrozenEntityData(entity);
+            if (!TimeFlowFields.isStill(entity)) jojo_ripples$tickFrozenEntityData(entity);
             ci.cancel();
             return;
         }
         // after stopped time, which a non-living entity's own time rate never overrides
         TimeFlowEntitySync.beforeTick(entity);
         if (EntityTimeRates.isPersonallyFrozen(entity)) {
-            PersonalTime.tickDamage(entity);
+            if (!TimeFlowFields.isStill(entity)) PersonalTime.tickDamage(entity);
             for (Entity passenger : entity.getPassengers()) tickPassenger(entity, passenger);
             ci.cancel();
             return;
@@ -101,13 +104,13 @@ public abstract class ServerLevelTimeStopTickMixin {
         TimeStopState state = jojo_ripples$getTimeStopState();
         if (state != null && state.interruptTickEarly(passengerEntity)) {
             if (EntityTimeRates.isPersonallyFrozen(passengerEntity)) TimeFlowEntitySync.beforeTick(passengerEntity);
-            jojo_ripples$tickFrozenEntityData(passengerEntity);
+            if (!TimeFlowFields.isStill(passengerEntity)) jojo_ripples$tickFrozenEntityData(passengerEntity);
             ci.cancel();
             return;
         }
         TimeFlowEntitySync.beforeTick(passengerEntity);
         if (EntityTimeRates.isPersonallyFrozen(passengerEntity)) {
-            PersonalTime.tickDamage(passengerEntity);
+            if (!TimeFlowFields.isStill(passengerEntity)) PersonalTime.tickDamage(passengerEntity);
             for (Entity passenger : passengerEntity.getPassengers()) tickPassenger(passengerEntity, passenger);
             ci.cancel();
         }

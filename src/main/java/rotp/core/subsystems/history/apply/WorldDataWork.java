@@ -6,10 +6,6 @@ import java.util.Map;
 
 import javax.annotation.Nullable;
 
-import org.slf4j.Logger;
-
-import com.mojang.logging.LogUtils;
-
 import rotp.core.subsystems.history.HistorySettings;
 import rotp.core.subsystems.history.image.AttachmentHistory;
 import rotp.core.subsystems.history.image.LevelImage;
@@ -38,8 +34,6 @@ import net.neoforged.neoforge.attachment.LevelAttachmentsSavedData;
  * is still changed afterwards is given back to its storage, which takes its name out of every later rewind.</p>
  */
 public final class WorldDataWork {
-	private static final Logger LOGGER = LogUtils.getLogger();
-
 	private WorldDataWork() {}
 
 	private record Clock(ServerLevel level, ServerLevelData data, long dayBefore, long dayAfter,
@@ -164,51 +158,47 @@ public final class WorldDataWork {
 			ServerLevel level = step.level();
 			SavedData target = step.fresh();
 			if (target == null) {
-				try {
-					target = step.factory().deserializer().apply(step.marked().data().decode(), level.registryAccess());
-				}
-				catch (RuntimeException exception) {
-					LOGGER.warn("World history: saved data {} of {} could not be read back and is left as it is",
-							step.name(), level.dimension().location(), exception);
-					target = null;
-				}
+				target = step.factory().deserializer().apply(step.marked().data().decode(), level.registryAccess());
 				if (target == null) {
-					plan.skipped.add(level.dimension().location() + "/" + step.name() + ": cannot be read back");
-					continue;
+					throw new IllegalStateException("Could not load history data " + step.name());
 				}
 			}
+			plan.replaced.add(new Replaced(level, step.name(), step.previous(), target));
 			target.setDirty();
 			level.getDataStorage().set(step.name(), target);
 			if (step.previous() != null) {
 				((SavedDataJournal.Retirable) step.previous()).jojo_ripples$retire(
 						new SavedDataJournal.Retired(level.getDataStorage(), step.name()));
 			}
-			plan.replaced.add(new Replaced(level, step.name(), step.previous(), target));
 			plan.restored++;
 		}
 	}
 
 	public static void undo(Plan plan) {
+		Recovery recovery = new Recovery();
 		for (int index = plan.replaced.size() - 1; index >= 0; index--) {
 			Replaced step = plan.replaced.get(index);
-			((SavedDataJournal.Storage) step.level().getDataStorage()).jojo_ripples$historyCache()
-					.put(step.name(), step.previous());
-			if (step.previous() != null) {
-				((SavedDataJournal.Retirable) step.previous()).jojo_ripples$retire(null);
-				step.previous().setDirty();
-			}
+			recovery.attempt(() -> {
+				((SavedDataJournal.Storage) step.level().getDataStorage()).jojo_ripples$historyCache()
+						.put(step.name(), step.previous());
+				if (step.previous() != null) {
+					((SavedDataJournal.Retirable) step.previous()).jojo_ripples$retire(null);
+					step.previous().setDirty();
+				}
+			});
 		}
 		plan.replaced.clear();
 		for (int index = plan.attachmentsDone - 1; index >= 0; index--) {
 			Attachments step = plan.attachments.get(index);
-			restore(step.level(), step.after(), step.before());
+			recovery.attempt(() -> restore(step.level(), step.after(), step.before()));
 		}
 		plan.attachmentsDone = 0;
 		for (int index = plan.clocksDone - 1; index >= 0; index--) {
 			Clock clock = plan.clocks.get(index);
-			set(clock.level(), clock.data(), clock.dayBefore(), clock.weatherBefore());
+			recovery.attempt(() -> set(clock.level(), clock.data(), clock.dayBefore(), clock.weatherBefore()));
 		}
 		plan.clocksDone = 0;
+		recovery.throwIfFailed();
 	}
 
 	private static void set(ServerLevel level, ServerLevelData data, long dayTime, LevelImage.Weather weather) {

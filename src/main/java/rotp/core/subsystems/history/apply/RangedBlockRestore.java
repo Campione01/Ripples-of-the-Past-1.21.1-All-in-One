@@ -128,13 +128,15 @@ public final class RangedBlockRestore implements BlockRestore {
 		if (committed) {
 			return;
 		}
-		BlockWork.undoBlockEntities(blockEntityUndo);
-		BlockWork.undo(blockUndo, session);
+		Recovery recovery = new Recovery();
+		recovery.attempt(() -> BlockWork.undoBlockEntities(blockEntityUndo));
+		recovery.attempt(() -> BlockWork.undo(blockUndo, session));
 		restored.clear();
 		blocks = 0;
 		blockEntityCounts[0] = 0;
 		blockEntityCounts[1] = 0;
 		applied = false;
+		recovery.throwIfFailed();
 	}
 
 	@Override

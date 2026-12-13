@@ -27,6 +27,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import rotp.core.api.gravity.DirectionalGravityApi;
 import rotp.core.api.gravity.DirectionalGravityTransforms;
+import rotp.core.api.time.TimeFlowFields;
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.subsystems.timestop.TimeStopTravel;
@@ -62,8 +63,10 @@ public abstract class ServerGamePacketListenerTimeStopMixin {
             ci.cancel();
         }
         else if (EntityTimeRates.isPersonallyFrozen(player)) {
-            player.setYRot(Mth.wrapDegrees(packet.getYRot(player.getYRot())));
-            player.setXRot(Mth.wrapDegrees(packet.getXRot(player.getXRot())));
+            if (!TimeFlowFields.isStill(player)) {
+                player.setYRot(Mth.wrapDegrees(packet.getYRot(player.getYRot())));
+                player.setXRot(Mth.wrapDegrees(packet.getXRot(player.getXRot())));
+            }
             if (packet.hasPosition() && (packet.getX(player.getX()) != player.getX()
                     || packet.getY(player.getY()) != player.getY() || packet.getZ(player.getZ()) != player.getZ())) {
                 teleport(player.getX(), player.getY(), player.getZ(), player.getYRot(), player.getXRot());

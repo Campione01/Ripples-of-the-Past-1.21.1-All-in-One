@@ -77,8 +77,9 @@ public final class PendingWork {
 			patch.apply(level, chunk, patch.session != null ? writerOf.apply(patch.session) : null);
 		}
 		catch (RuntimeException exception) {
-			LOGGER.error("World history: the pending patch of chunk {} in {} failed and is dropped", chunk.getPos(),
+			LOGGER.error("World history: the pending patch of chunk {} in {} failed and remains queued", chunk.getPos(),
 					level.dimension().location(), exception);
+			return;
 		}
 		// the stamp is saved with the chunk's blocks, so the patch is never applied twice to the same saved chunk
 		chunk.setData(ModDataAttachmentTypes.HISTORY_PATCH_SEQ.get(), patch.sequence);
@@ -236,7 +237,9 @@ public final class PendingWork {
 		Files.createDirectories(directory);
 		Path temp = Files.createTempFile(directory, uuid + "-", ".dat");
 		NbtIo.writeCompressed(saved, temp);
-		Util.safeReplaceFile(file, temp, directory.resolve(uuid + ".dat_old"));
+		if (!Util.safeReplaceOrMoveFile(file, temp, directory.resolve(uuid + ".dat_old"), false)) {
+			throw new IOException("Could not publish offline history for " + uuid);
+		}
 	}
 
 	@Nullable

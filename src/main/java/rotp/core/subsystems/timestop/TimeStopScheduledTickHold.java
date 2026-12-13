@@ -1,86 +1,184 @@
 package rotp.core.subsystems.timestop;
 
-import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
+import java.util.function.Function;
+
+import org.jetbrains.annotations.ApiStatus;
+
+import rotp.core.api.time.EntityTimeRates;
+import rotp.core.api.time.LevelTimeRates;
+import rotp.core.api.time.LevelTimeRates.Channel;
+import rotp.core.init.ModDataAttachmentTypes;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.levelgen.structure.BoundingBox;
-import net.minecraft.world.level.material.Fluid;
-import net.minecraft.world.ticks.LevelTicks;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.CommandBlock;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.ticks.LevelChunkTicks;
+import net.minecraft.world.ticks.SavedTick;
+import net.minecraft.world.ticks.ScheduledTick;
 
 /**
- * Owner M0157: redstone waits for time to resume, then runs as normal. A scheduled block or fluid tick in a stopped chunk
- * keeps the delay it had left: one that comes due in the stop is still put off every tick there (so a chunk saved meanwhile
- * keeps it), and at resume it is replaced by one that delay later; one scheduled in the stop and due after it is moved by
- * the time it spent stopped. A stone button pressed in a long stop so stays pressed its full time after it, where it gave
- * a pulse. What this does not know (a tick from before the stop and due after it, or one in a chunk unloaded meanwhile)
- * runs as before.
+ * One local clock per chunk and tick kind. Vanilla still owns uniqueness, queue visibility and simulation order.
+ * A deadline in the vanilla heap is only a projection. Never reconstruct a balance from a rounded projection.
  */
-final class TimeStopScheduledTickHold {
-	private record Key(long pos, Object type, boolean fluid) {}
-	private record Scheduled(long scheduledAt, long triggerTick) {}
-
-	private final ServerLevel level;
-	private final Map<Key, Scheduled> scheduledInStop = new LinkedHashMap<>();
-	private final Map<Key, Integer> delayLeft = new LinkedHashMap<>();
-
-	TimeStopScheduledTickHold(ServerLevel level) {
-		this.level = level;
+@ApiStatus.Internal
+public final class TimeStopScheduledTickHold<T> {
+	public interface Queue<T> {
+		TimeStopScheduledTickHold<T> jojo_ripples$clock();
 	}
 
-	boolean hasWork() {
-		return !scheduledInStop.isEmpty() || !delayLeft.isEmpty();
+	public interface Index {
+		void jojo_ripples$ratesChanged(boolean coverageChanged);
 	}
 
-	void noteScheduled(BlockPos pos, Object type, boolean fluid, long triggerTick) {
-		scheduledInStop.putIfAbsent(new Key(pos.asLong(), type, fluid), new Scheduled(level.getGameTime(), triggerTick));
-	}
-
-	/** A tick come due in stopped time: the delay it had left when time stopped for it, kept from its first time due. */
-	void noteDue(BlockPos pos, Object type, boolean fluid, long stopStart) {
-		Key key = new Key(pos.asLong(), type, fluid);
-		if (delayLeft.containsKey(key)) {
-			return;
+	private record Key(BlockPos pos, Object type) {}
+	private record Balance(double delay, long at, float rate, long order) {
+		double remaining(long now) {
+			return Math.max(0, delay - (now - at) * (double) rate);
 		}
-		long now = level.getGameTime();
-		Scheduled scheduled = scheduledInStop.remove(key);
-		long from = scheduled != null ? Math.max(scheduled.scheduledAt(), stopStart) : stopStart;
-		delayLeft.put(key, (int) Math.max(now - from, 1));
+	}
+
+	private final LevelChunkTicks<T> ticks;
+	private final Map<Key, Balance> balances = new HashMap<>();
+	private boolean projecting;
+	private LevelChunk chunk;
+	private ServerLevel level;
+	private Channel channel;
+	private float speed = 1;
+	private boolean stopped;
+
+	public TimeStopScheduledTickHold(LevelChunkTicks<T> ticks) {
+		this.ticks = ticks;
 	}
 
 	@SuppressWarnings("unchecked")
-	void drain() {
-		long now = level.getGameTime();
-		Map<Key, Integer> due = new LinkedHashMap<>(delayLeft);
-		delayLeft.clear();
-		for (Map.Entry<Key, Scheduled> entry : scheduledInStop.entrySet()) {
-			Scheduled scheduled = entry.getValue();
-			if (scheduled.triggerTick() > now) {
-				due.putIfAbsent(entry.getKey(), (int) Math.max(scheduled.triggerTick() - scheduled.scheduledAt(), 1));
-			}
+	public static <T> TimeStopScheduledTickHold<T> clock(LevelChunkTicks<T> ticks) {
+		return ((Queue<T>) ticks).jojo_ripples$clock();
+	}
+
+	public static void ratesChanged(MinecraftServer server) {
+		for (ServerLevel level : server.getAllLevels()) {
+			refresh(level, true);
 		}
-		scheduledInStop.clear();
-		for (Map.Entry<Key, Integer> entry : due.entrySet()) {
+	}
+
+	static void refreshAt(ServerLevel level, BlockPos pos, boolean fluid) {
+		LevelChunk chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+		if (chunk != null) {
+			clock((LevelChunkTicks<?>) (fluid ? chunk.getFluidTicks() : chunk.getBlockTicks())).refresh(false);
+		}
+	}
+
+	static void refresh(ServerLevel level, boolean coverageChanged) {
+		((Index) level.getBlockTicks()).jojo_ripples$ratesChanged(coverageChanged);
+		((Index) level.getFluidTicks()).jojo_ripples$ratesChanged(coverageChanged);
+	}
+
+	public void bind(ServerLevel level, LevelChunk chunk, Channel channel) {
+		this.level = level;
+		this.chunk = chunk;
+		this.channel = channel;
+		refresh(false);
+	}
+
+	public void refresh(boolean unpack) {
+		if (level == null) return;
+		ChunkPos pos = chunk.getPos();
+		boolean freeze = level.hasData(ModDataAttachmentTypes.TIME_STOP.get())
+				&& level.getData(ModDataAttachmentTypes.TIME_STOP.get()).isTimeStopped(pos);
+		float rate = Math.min(EntityTimeRates.MAX_RATE, LevelTimeRates.rateAt(channel, level, pos.x, pos.z));
+		if (!unpack && freeze == stopped && rate == speed) return;
+		stopped = freeze;
+		speed = rate;
+		if (ticks.peek() == null || !freeze && rate == 1 && balances.isEmpty()) return;
+
+		long now = level.getGameTime();
+		var queued = ticks.getAll().toList();
+		projecting = true;
+		ticks.removeIf(tick -> true);
+		projecting = false;
+		for (ScheduledTick<T> tick : queued) {
+			Key key = new Key(tick.pos(), tick.type());
+			Balance previous = balances.get(key);
+			double left = previous == null ? Math.max(0, tick.triggerTick() - now) : previous.remaining(now);
+			long order = previous == null ? tick.subTickOrder() : previous.order();
+			ticks.schedule(project(tick, key, left, now, order));
+		}
+		chunk.setUnsaved(true);
+	}
+
+	public ScheduledTick<T> schedule(ScheduledTick<T> tick) {
+		if (level == null || ticks.hasScheduledTick(tick.pos(), tick.type())) return tick;
+		// Empty queues do not participate in the index walk when a field changes.
+		if (ticks.peek() == null) refresh(false);
+		Key key = new Key(tick.pos(), tick.type());
+		balances.remove(key);
+		if (!stopped && speed == 1) return tick;
+		long now = level.getGameTime();
+		chunk.setUnsaved(true);
+		return project(tick, key, Math.max(0, tick.triggerTick() - now), now, tick.subTickOrder());
+	}
+
+	private ScheduledTick<T> project(ScheduledTick<T> tick, Key key, double left, long now, long order) {
+		float rate = stopped && !(tick.type() instanceof CommandBlock) ? 0 : speed;
+		balances.put(key, new Balance(left, now, rate, order));
+		long due = rate == 0 ? Long.MAX_VALUE : now + (long) Math.ceil(left / rate);
+		return new ScheduledTick<>(tick.type(), tick.pos(), due, tick.priority(), order);
+	}
+
+	/** A vanilla area clear cancels the associated delay as well. */
+	@SuppressWarnings("unchecked")
+	public void prune() {
+		if (!projecting && !balances.isEmpty()
+				&& balances.keySet().removeIf(key -> !ticks.hasScheduledTick(key.pos(), (T) key.type()))
+				&& chunk != null) {
+			chunk.setUnsaved(true);
+		}
+	}
+
+	public void removed(ScheduledTick<T> tick) {
+		if (!balances.isEmpty() && balances.remove(new Key(tick.pos(), tick.type())) != null && chunk != null) {
+			chunk.setUnsaved(true);
+		}
+	}
+
+	/** Extend the same vanilla NBT rows. Vanilla's integer delay remains usable even without this mod. */
+	public void save(ListTag rows, long now, Function<T, String> name) {
+		if (balances.isEmpty()) return;
+		Map<Key, Balance> named = new HashMap<>();
+		for (var entry : balances.entrySet()) {
 			Key key = entry.getKey();
-			BlockPos pos = BlockPos.of(key.pos());
-			if (!level.isLoaded(pos)) {
-				continue;
-			}
-			if (key.fluid()) {
-				replace((LevelTicks<Fluid>) level.getFluidTicks(), pos, (Fluid) key.type(), fluid -> level.scheduleTick(pos, fluid, entry.getValue()));
-			}
-			else {
-				replace((LevelTicks<Block>) level.getBlockTicks(), pos, (Block) key.type(), block -> level.scheduleTick(pos, block, entry.getValue()));
+			@SuppressWarnings("unchecked") T type = (T) key.type();
+			named.put(new Key(key.pos(), name.apply(type)), entry.getValue());
+		}
+		for (int i = 0; i < rows.size(); i++) {
+			CompoundTag row = rows.getCompound(i);
+			BlockPos pos = new BlockPos(row.getInt("x"), row.getInt("y"), row.getInt("z"));
+			Balance balance = named.get(new Key(pos, row.getString("i")));
+			if (balance != null) {
+				double left = balance.remaining(now);
+				row.putInt("t", (int) Math.ceil(left));
+				row.putDouble("rotp_delay", left);
+				row.putLong("rotp_order", balance.order());
 			}
 		}
 	}
 
-	private static <T> void replace(LevelTicks<T> ticks, BlockPos pos, T type, java.util.function.Consumer<T> schedule) {
-		if (ticks.hasScheduledTick(pos, type)) {
-			ticks.clearArea(BoundingBox.fromCorners(pos, pos));
-			schedule.accept(type);
+	/** The interval between saving and unpacking belongs to no active simulation. */
+	public void load(ListTag rows, Function<String, Optional<T>> parser) {
+		for (int i = 0; i < rows.size(); i++) {
+			CompoundTag row = rows.getCompound(i);
+			if (row.contains("rotp_delay")) {
+				SavedTick.loadTick(row, parser).ifPresent(saved -> balances.put(new Key(saved.pos(), saved.type()),
+						new Balance(row.getDouble("rotp_delay"), 0, 0, row.getLong("rotp_order"))));
+			}
 		}
 	}
 }

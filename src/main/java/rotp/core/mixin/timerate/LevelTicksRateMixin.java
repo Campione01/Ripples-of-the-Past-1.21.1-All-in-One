@@ -2,33 +2,34 @@ package rotp.core.mixin.timerate;
 
 import javax.annotation.Nullable;
 
+import it.unimi.dsi.fastutil.longs.Long2LongMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
-import rotp.core.api.time.EntityTimeRates;
 import rotp.core.api.time.LevelTimeRates;
 import rotp.core.api.time.TimeFlowFields;
 import rotp.core.subsystems.time.LevelTickRateState;
+import rotp.core.subsystems.timestop.TimeStopScheduledTickHold;
 
-import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.ticks.LevelChunkTicks;
 import net.minecraft.world.ticks.LevelTicks;
 import net.minecraft.world.ticks.ScheduledTick;
 
-/**
- * A server level's scheduled fluid and block ticks: the delay of each one scheduled is divided by the level's rate of
- * its channel, the fraction carried from one to the next so that their average is exact, at least one tick (a tick
- * scheduled now cannot run in this one). Ticks scheduled before a rate changed keep their time.
- */
+/** Visit only queues with pending work and reproject only when their effective clock changes. */
 @Mixin(LevelTicks.class)
-public abstract class LevelTicksRateMixin implements LevelTickRateState.ScheduledTicks {
+public abstract class LevelTicksRateMixin<T> implements LevelTickRateState.ScheduledTicks, TimeStopScheduledTickHold.Index {
+	@Shadow @Final private Long2ObjectMap<LevelChunkTicks<T>> allContainers;
+	@Shadow @Final private Long2LongMap nextTickForContainer;
 	@Unique @Nullable private ServerLevel jojo_ripples$rateLevel;
 	@Unique @Nullable private LevelTimeRates.Channel jojo_ripples$rateChannel;
-	@Unique private long jojo_ripples$rateTick = Long.MIN_VALUE;
-	@Unique private float jojo_ripples$rate = 1.0F;
-	@Unique private double jojo_ripples$delayCarry;
+	@Unique private float jojo_ripples$rate = 1;
 
 	@Override
 	public void jojo_ripples$bindTickRate(ServerLevel level, LevelTimeRates.Channel channel) {
@@ -47,42 +48,22 @@ public abstract class LevelTicksRateMixin implements LevelTickRateState.Schedule
 		return jojo_ripples$rateChannel == LevelTimeRates.Channel.FLUID_TICKS;
 	}
 
+	@Override
+	public void jojo_ripples$ratesChanged(boolean coverageChanged) {
+		if (jojo_ripples$rateLevel == null) return;
+		float rate = LevelTimeRates.rate(jojo_ripples$rateChannel, jojo_ripples$rateLevel);
+		// An opaque scope can change its membership without replacing the Field record.
+		if (!coverageChanged && rate == jojo_ripples$rate && !TimeFlowFields.hasFields(jojo_ripples$rateLevel.getServer())) return;
+		jojo_ripples$rate = rate;
+		for (long key : nextTickForContainer.keySet().toLongArray()) {
+			LevelChunkTicks<T> ticks = allContainers.get(key);
+			if (ticks != null && ticks.peek() != null) TimeStopScheduledTickHold.clock(ticks).refresh(false);
+		}
+	}
+
 	@ModifyVariable(method = "schedule", at = @At("HEAD"), argsOnly = true, require = 1)
-	private ScheduledTick<?> jojo_ripples$scaleDelay(ScheduledTick<?> tick) {
-		ServerLevel level = jojo_ripples$rateLevel;
-		if (level == null || (!LevelTimeRates.hasProviders() && !TimeFlowFields.hasFields(level.getServer()))) {
-			return tick;
-		}
-		long now = level.getGameTime();
-		if (now != jojo_ripples$rateTick) {
-			jojo_ripples$rateTick = now;
-			jojo_ripples$rate = Math.min(LevelTimeRates.rate(jojo_ripples$rateChannel, level), EntityTimeRates.MAX_RATE);
-		}
-		long delay = tick.triggerTick() - now;
-		if (delay <= 0) {
-			return tick;
-		}
-		if (TimeFlowFields.hasFields(level.getServer())) {
-			float scoped = Math.min(EntityTimeRates.MAX_RATE, LevelTimeRates.rateAt(jojo_ripples$rateChannel, level,
-					SectionPos.blockToSectionCoord(tick.pos().getX()), SectionPos.blockToSectionCoord(tick.pos().getZ())));
-			if (scoped != jojo_ripples$rate) {
-				// Keep regional rounding independent of the dimension-wide schedule's carry.
-				long scaledDelay = Math.max(1L, Math.round(delay / (double) scoped));
-				return scaledDelay == delay ? tick : LevelTickRateState.rescheduled(tick, now + scaledDelay);
-			}
-		}
-		if (jojo_ripples$rate == 1.0F) {
-			return tick;
-		}
-		double scaled = delay / (double) jojo_ripples$rate + jojo_ripples$delayCarry;
-		long scaledDelay = (long) Math.floor(scaled);
-		if (scaledDelay < 1) {
-			scaledDelay = 1;
-			jojo_ripples$delayCarry = 0.0D;
-		}
-		else {
-			jojo_ripples$delayCarry = scaled - scaledDelay;
-		}
-		return scaledDelay == delay ? tick : LevelTickRateState.rescheduled(tick, now + scaledDelay);
+	private ScheduledTick<T> jojo_ripples$scaleDelay(ScheduledTick<T> tick) {
+		LevelChunkTicks<T> ticks = allContainers.get(ChunkPos.asLong(tick.pos()));
+		return ticks == null ? tick : TimeStopScheduledTickHold.clock(ticks).schedule(tick);
 	}
 }
