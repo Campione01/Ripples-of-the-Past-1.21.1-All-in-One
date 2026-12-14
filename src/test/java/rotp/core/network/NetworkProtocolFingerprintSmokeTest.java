@@ -22,8 +22,8 @@ import rotp.core.PacketsRegister;
  * and numbers) and codec composites whose changed part sits on a line of its own.
  */
 public final class NetworkProtocolFingerprintSmokeTest {
-	static final String PINNED_VERSION = "35";
-	static final String PINNED_FINGERPRINT = "e76fe5a2dbfb8e3184176c847efc03a55ba8af01d9b1305b7a645f935241fa5a";
+	static final String PINNED_VERSION = "36";
+	static final String PINNED_FINGERPRINT = "8369ef29584264397787d679f05567931c7f3a386062ac13a0809f4566c423d4";
 
 	private static final Path SOURCES = Path.of("src", "main", "java");
 	private static final Pattern WIRE_FILE = Pattern.compile(

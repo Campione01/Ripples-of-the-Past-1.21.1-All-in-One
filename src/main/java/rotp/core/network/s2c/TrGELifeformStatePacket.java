@@ -24,6 +24,7 @@ import rotp.core.api.creature.LifeformTier;
 import rotp.core.client.ClientProxy;
 import rotp.core.impl.stands.goldexperience.GECreatedLifeformEffect;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformState;
+import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformVariants.Selection;
 import rotp.core.network.NetworkPayloadValidation;
 import rotp.core.util.functions_network.NetworkUtil;
 
@@ -31,7 +32,7 @@ public record TrGELifeformStatePacket(int entityId, String selectedLifeformId, L
         List<String> favoriteLifeformIds, List<String> newUnseenLifeformIds,
         RosterKind rosterKind, List<KindCost> kindCosts, LifeformBudget budget, List<Held> held,
         boolean createsHumanoids, boolean rosterIncluded, @Nullable UUID selectedGeneId,
-        boolean lifeformAllowUndead) implements CustomPacketPayload {
+        boolean lifeformAllowUndead, Selection variant) implements CustomPacketPayload {
 
     public static final int MAX_LIFEFORM_IDS = 4096;
     public static final int MAX_LIFEFORM_ID_LENGTH = 256;
@@ -80,6 +81,14 @@ public record TrGELifeformStatePacket(int entityId, String selectedLifeformId, L
                 budget, held, createsHumanoids, rosterIncluded, selectedGeneId, false);
     }
 
+    public TrGELifeformStatePacket(int entityId, String selectedLifeformId, List<String> metLifeformIds,
+            List<String> favoriteLifeformIds, List<String> newUnseenLifeformIds, RosterKind rosterKind, List<KindCost> kindCosts,
+            LifeformBudget budget, List<Held> held, boolean createsHumanoids, boolean rosterIncluded, @Nullable UUID selectedGeneId,
+            boolean lifeformAllowUndead) {
+        this(entityId, selectedLifeformId, metLifeformIds, favoriteLifeformIds, newUnseenLifeformIds, rosterKind, kindCosts,
+                budget, held, createsHumanoids, rosterIncluded, selectedGeneId, lifeformAllowUndead, Selection.DEFAULT);
+    }
+
     public static class Handler implements PacketsRegister.PacketCodecHandler<TrGELifeformStatePacket> {
         public Handler(ResourceLocation packetId) {
             type = new Type<>(packetId);
@@ -103,7 +112,8 @@ public record TrGELifeformStatePacket(int entityId, String selectedLifeformId, L
         this(buf.readInt(), buf.readUtf(MAX_LIFEFORM_ID_LENGTH), readIds(buf), readIds(buf), readIds(buf),
                 buf.readEnum(RosterKind.class), NetworkUtil.readCollection(buf, in -> new KindCost(in.readVarInt(), in.readBoolean()), MAX_LIFEFORM_IDS),
                 new LifeformBudget(buf.readVarInt(), buf.readVarInt()), NetworkUtil.readCollection(buf, TrGELifeformStatePacket::readHeld, LifeformBudgets.MAX_HELD),
-                buf.readBoolean(), buf.readBoolean(), NetworkUtil.readOptional(buf, in -> in.readUUID()).orElse(null), buf.readBoolean());
+                buf.readBoolean(), buf.readBoolean(), NetworkUtil.readOptional(buf, in -> in.readUUID()).orElse(null), buf.readBoolean(),
+                Selection.STREAM_CODEC.decode(buf));
     }
 
     public void write(RegistryFriendlyByteBuf buf) {
@@ -124,6 +134,7 @@ public record TrGELifeformStatePacket(int entityId, String selectedLifeformId, L
         buf.writeBoolean(rosterIncluded);
         NetworkUtil.writeOptionally(selectedGeneId, buf, (out, id) -> out.writeUUID(id));
         buf.writeBoolean(lifeformAllowUndead);
+        Selection.STREAM_CODEC.encode(buf, variant);
     }
 
     public static Held readHeld(RegistryFriendlyByteBuf buf) {

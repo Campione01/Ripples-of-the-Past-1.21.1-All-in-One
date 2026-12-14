@@ -11,7 +11,9 @@ import javax.annotation.Nullable;
 import com.google.common.reflect.TypeToken;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.util.StringRepresentable;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.VariantHolder;
@@ -29,7 +31,14 @@ public record GoldExperienceLifeformVariants(boolean supportsBaby, List<Appearan
     public record Appearance(String id, Component displayName) {}
 
     public record Selection(@Nullable String appearanceId, boolean baby) {
-        static final Selection DEFAULT = new Selection(null, false);
+        public static final Selection DEFAULT = new Selection(null, false);
+        public static final StreamCodec<FriendlyByteBuf, Selection> STREAM_CODEC = StreamCodec.of(
+                (buf, selection) -> {
+                    buf.writeBoolean(selection.appearanceId != null);
+                    if (selection.appearanceId != null) buf.writeUtf(selection.appearanceId, 256);
+                    buf.writeBoolean(selection.baby);
+                },
+                buf -> new Selection(buf.readBoolean() ? buf.readUtf(256) : null, buf.readBoolean()));
     }
 
     static GoldExperienceLifeformVariants of(EntitySubtype<?> kind, Level level) {
