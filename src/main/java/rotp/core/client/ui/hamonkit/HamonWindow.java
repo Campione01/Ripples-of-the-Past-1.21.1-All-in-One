@@ -15,13 +15,18 @@ import rotp.core.config.client.screen.PaperKit;
  * bar and the scroll bar. A screen draws the inside first, its content, then the frame, then the tabs and the title.
  */
 public final class HamonWindow {
-	/** How a slot looks: one that can be chosen, one that cannot, and the chosen one in gold. */
+	/**
+	 * How a slot looks: one that can be chosen, one that cannot, the chosen one in gold, and a locked one (not learned yet)
+	 * with 1.16's padlock on the closed slot.
+	 */
 	public enum Slot {
-		CLOSED(0), OPEN(26), CHOSEN(52);
+		CLOSED(0, 0), OPEN(0, 26), CHOSEN(0, 52), LOCKED(52, 0);
 
+		final int u;
 		final int v;
 
-		Slot(int v) {
+		Slot(int u, int v) {
+			this.u = u;
 			this.v = v;
 		}
 	}
@@ -125,13 +130,13 @@ public final class HamonWindow {
 		return mouseX >= x && mouseX < window.x() && mouseY >= y && mouseY < y + HamonLayout.TAB_HEIGHT;
 	}
 
-	/** A slot of hamon_window_2.png: grey in the frame's colour, gold when chosen. */
+	/** A slot of hamon_window_2.png: grey in the frame's colour (a locked one too, with its padlock), gold when chosen. */
 	public static void slot(GuiGraphics graphics, HamonTheme theme, int x, int y, Slot slot) {
 		RenderSystem.enableBlend();
 		if (slot != Slot.CHOSEN) {
 			color(graphics, theme.frame());
 		}
-		graphics.blit(HamonKitTextures.SLOTS, x, y, 0, slot.v, HamonLayout.SLOT, HamonLayout.SLOT);
+		graphics.blit(HamonKitTextures.SLOTS, x, y, slot.u, slot.v, HamonLayout.SLOT, HamonLayout.SLOT);
 		white(graphics);
 		RenderSystem.disableBlend();
 	}

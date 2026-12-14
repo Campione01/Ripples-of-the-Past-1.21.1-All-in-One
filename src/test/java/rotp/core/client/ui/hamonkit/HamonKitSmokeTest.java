@@ -6,6 +6,7 @@ import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -13,18 +14,23 @@ import java.util.Map;
 
 import javax.imageio.ImageIO;
 
+import rotp.core.client.ui.screen_jojomenu.JojoMenuTabTooltips;
 import rotp.core.client.ui.utils.SearchQuery;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.TextColor;
 import net.minecraft.resources.ResourceLocation;
 
 /**
  * The Hamon window kit without a game, against the concept sheet the owner approved (v2): the grain, the colours each
  * Stand's skin makes, an override file, the text rule of light and dark insides, the baked frame and tabs, the window's
  * size on small and large screens, the long bar, the files the kit draws, the slot grid and its strip, the groups by
- * mod, and the search box and the list's bar. Pass check names to run only those.
+ * mod, the search box and the list's bar, the locked slot and a kit window's tab tooltip. Pass check names to run only
+ * those.
  */
 public final class HamonKitSmokeTest {
 	private static final Path ASSETS = Path.of("src/main/resources/assets/jojo_ripples");
@@ -44,6 +50,8 @@ public final class HamonKitSmokeTest {
 		CHECKS.put("slotGrid", HamonKitSmokeTest::slotGrid);
 		CHECKS.put("modGroups", HamonKitSmokeTest::modGroups);
 		CHECKS.put("searchAndList", HamonKitSmokeTest::searchAndList);
+		CHECKS.put("lockedSlot", HamonKitSmokeTest::lockedSlot);
+		CHECKS.put("tabTooltip", HamonKitSmokeTest::tabTooltip);
 	}
 
 	private HamonKitSmokeTest() {}
@@ -382,6 +390,64 @@ public final class HamonKitSmokeTest {
 		check(list.contains("ScrollPaging.thumbTop(height,thumb,getScrollAmount(),maxScroll)")
 				&& list.contains("HamonWindow.scrollBar(graphics,theme.get(),getScrollbarPosition(),getY(),height,thumbY,thumb);")
 				&& !list.contains("PaperUi"), "the bar is the theme's, where the paper list takes its clicks, without paper shade");
+	}
+
+	// the locked slot is 1.16's padlock on the closed slot of hamon_window_2.png, tinted as the closed one is
+	private static void lockedSlot() {
+		check(HamonWindow.Slot.CLOSED.u == 0 && HamonWindow.Slot.CLOSED.v == 0 && HamonWindow.Slot.OPEN.u == 0
+				&& HamonWindow.Slot.OPEN.v == 26 && HamonWindow.Slot.CHOSEN.u == 0 && HamonWindow.Slot.CHOSEN.v == 52,
+				"the three slots stay where they were");
+		check(HamonWindow.Slot.LOCKED.u == 52 && HamonWindow.Slot.LOCKED.v == 0, "the locked slot is at u 52, v 0");
+		BufferedImage slots = image(ASSETS.resolve("textures/gui/hamon_window_2.png"));
+		int lock = 0;
+		for (int y = 0; y < HamonLayout.SLOT; y++) {
+			for (int x = 0; x < HamonLayout.SLOT; x++) {
+				int closed = slots.getRGB(x, y);
+				int locked = slots.getRGB(52 + x, y);
+				check(closed >>> 24 == locked >>> 24, "the locked slot has the closed one's shape");
+				if (locked != closed) {
+					lock++;
+					check(HamonColors.red(locked) == HamonColors.green(locked)
+							&& HamonColors.green(locked) == HamonColors.blue(locked), "the padlock is grey, for the frame's tint");
+				}
+			}
+		}
+		check(lock >= 30, "a padlock is drawn on it: " + lock + " pixels");
+		String window = read(Path.of("src/main/java/rotp/core/client/ui/hamonkit/HamonWindow.java")).replaceAll("\\s+", "");
+		check(window.contains("if(slot!=Slot.CHOSEN){color(graphics,theme.frame());}")
+				&& window.contains("graphics.blit(HamonKitTextures.SLOTS,x,y,slot.u,slot.v,HamonLayout.SLOT,HamonLayout.SLOT);"),
+				"a slot is drawn from its own u and v; all but the gold one in the frame's colour");
+	}
+
+	// a Hamon window's tab tooltip: vanilla's dark one, the name in its white and the paper's dark inks made light
+	private static void tabTooltip() {
+		Component name = Component.literal("Techniques");
+		Component dark = Component.literal("dark").withStyle(ChatFormatting.ITALIC, ChatFormatting.DARK_GRAY);
+		Component black = Component.literal("black").withStyle(ChatFormatting.BLACK);
+		Component gold = Component.literal("gold").withStyle(ChatFormatting.GOLD);
+		List<Component> seen = new ArrayList<>();
+		List<String> calls = new ArrayList<>();
+		List<String> lines = JojoMenuTabTooltips.vanillaLines(name, List.of(dark, black, gold), (line, width) -> {
+			seen.add(line);
+			calls.add(line.getString() + "@" + width);
+			return List.of(line.getString());
+		});
+		check(lines.equals(List.of("Techniques", "dark", "black", "gold")), "the lines: " + lines);
+		check(calls.equals(List.of("Techniques@170", "dark@100", "black@100", "gold@100")), "split as the paper's: " + calls);
+		check(seen.get(0).getStyle().getColor() == null, "the name in the tooltip's own white, not the paper's black");
+		check(TextColor.fromLegacyFormat(ChatFormatting.GRAY).equals(seen.get(1).getStyle().getColor())
+				&& seen.get(1).getStyle().isItalic(), "the paper's dark grey as 1.16's italic grey");
+		check(TextColor.fromLegacyFormat(ChatFormatting.WHITE).equals(seen.get(2).getStyle().getColor()), "black as white");
+		check(seen.get(3) == gold, "any other line as it is");
+		check(TextColor.fromLegacyFormat(ChatFormatting.DARK_GRAY).equals(dark.getStyle().getColor()),
+				"the tab's own line is not restyled");
+		String screen = read(Path.of("src/main/java/rotp/core/client/ui/screen_jojomenu/IJojoMenuScreen.java")).replaceAll("\\s+", "");
+		check(screen.contains("List<FormattedCharSequence>lines=paper?JojoMenuTabTooltips.lines(name,tab.getTooltipExtraLines(),font::split)"
+				+ ":JojoMenuTabTooltips.vanillaLines(name,tab.getTooltipExtraLines(),font::split);")
+				&& screen.contains("if(paper){TooltipParams.set(TooltipParams.paperStyle());}"),
+				"off the paper the tab tooltip takes the dark tooltip's lines and no paper style");
+		check(screen.contains("defaultvoidrenderHamonTabTooltip(GuiGraphicsguiGraphics,Screenscreen,intmouseX,intmouseY){"
+				+ "renderTabTooltip(guiGraphics,screen,mouseX,mouseY,false);}"), "a kit window's tab tooltip is the dark one");
 	}
 
 	// slots under headings at 28, one strip under its owner's row pushing the rows below down, the arrow keys as 1.16's

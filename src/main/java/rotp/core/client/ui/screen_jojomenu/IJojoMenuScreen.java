@@ -97,6 +97,11 @@ public interface IJojoMenuScreen {
 		renderTabTooltip(guiGraphics, screen, mouseX, mouseY, true);
 	}
 
+	/** The tab tooltip of a Hamon window page (one drawn with the kit): vanilla's dark tooltip, as 1.16's. */
+	default void renderHamonTabTooltip(GuiGraphics guiGraphics, Screen screen, int mouseX, int mouseY) {
+		renderTabTooltip(guiGraphics, screen, mouseX, mouseY, false);
+	}
+
 	/** The tab's name and lines; on paper, or in vanilla's dark tooltip as a Hamon window page shows it. */
 	default void renderTabTooltip(GuiGraphics guiGraphics, Screen screen, int mouseX, int mouseY, boolean paper) {
 		IJojoMenuTab tab = getTabAt(mouseX, mouseY, screen);
@@ -105,7 +110,9 @@ public interface IJojoMenuScreen {
 			if (name != null) {
 				// 1.16 HamonScreen: tab name, then the tab's extra lines
 				Font font = screen.getMinecraft().font;
-				List<FormattedCharSequence> lines = JojoMenuTabTooltips.lines(name, tab.getTooltipExtraLines(), font::split);
+				List<FormattedCharSequence> lines = paper
+						? JojoMenuTabTooltips.lines(name, tab.getTooltipExtraLines(), font::split)
+						: JojoMenuTabTooltips.vanillaLines(name, tab.getTooltipExtraLines(), font::split);
 				screen.setTooltipForNextRenderPass(lines);
 				if (paper) {
 					TooltipParams.set(TooltipParams.paperStyle());

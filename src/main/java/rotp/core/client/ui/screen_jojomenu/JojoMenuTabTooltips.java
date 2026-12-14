@@ -10,6 +10,7 @@ import rotp.core.impl.powers.hamon.HamonData;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.TextColor;
 
 /**
  * Tab-name tooltip lines of the JoJo menu (1.16 HamonScreen tab tooltips).
@@ -30,6 +31,31 @@ public final class JojoMenuTabTooltips {
 			lines.addAll(split.apply(line, EXTRA_LINE_WIDTH));
 		}
 		return lines;
+	}
+
+	/**
+	 * The same lines for vanilla's dark tooltip, as a Hamon window shows them (1.16 HamonScreen): the name in the tooltip's
+	 * own white, and a line inked for the paper in the light tone of its colour.
+	 */
+	public static <T> List<T> vanillaLines(Component name, List<Component> extraLines,
+			BiFunction<Component, Integer, List<T>> split) {
+		List<T> lines = new ArrayList<>(split.apply(name, NAME_WIDTH));
+		for (Component line : extraLines) {
+			lines.addAll(split.apply(onDark(line), EXTRA_LINE_WIDTH));
+		}
+		return lines;
+	}
+
+	// the paper's inks that vanish on a dark tooltip: black as white, dark grey as 1.16's grey; any other line as it is
+	static Component onDark(Component line) {
+		TextColor color = line.getStyle().getColor();
+		if (TextColor.fromLegacyFormat(ChatFormatting.BLACK).equals(color)) {
+			return line.copy().withStyle(ChatFormatting.WHITE);
+		}
+		if (TextColor.fromLegacyFormat(ChatFormatting.DARK_GRAY).equals(color)) {
+			return line.copy().withStyle(ChatFormatting.GRAY);
+		}
+		return line;
 	}
 
 	// 1.16 HamonTechniqueManager.canLearnNewTechniqueSkill: a free slot whose level is reached
