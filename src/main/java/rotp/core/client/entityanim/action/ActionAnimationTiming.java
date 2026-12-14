@@ -1,7 +1,10 @@
 package rotp.core.client.entityanim.action;
 
+import org.joml.Vector3f;
+
 import net.minecraft.util.Mth;
 import rotp.core.powersystem.entityaction.ActionPhase;
+import rotp.core.util.functions.MathUtil;
 
 /** Samples a clip against the action's clock without changing any action phase. */
 public final class ActionAnimationTiming {
@@ -51,5 +54,30 @@ public final class ActionAnimationTiming {
 
 	public static float skippedWindupBlend(ActionPhase phase, float phaseTick) {
 		return phase == ActionPhase.PERFORM ? Mth.clamp(phaseTick / BLEND_TICKS, 0F, 1F) : 1F;
+	}
+
+	/**
+	 * How much of the previous punch's offset from a cut windup's first shown pose is still carried, at a completion of the
+	 * windup: a windup longer than its ticks can show starts at its tail (fitPhase), so after a combo hand-off the drawn pose
+	 * starts where the previous punch left the bones and the offset fades out by the impact. 0 when the windup shows whole.
+	 */
+	public static float cutWindupShare(float windupSeconds, float lengthTicks, float completion) {
+		if (lengthTicks > 0 && lengthTicks * STRIKE_CAP / 20F < windupSeconds) {
+			return 1F - Mth.clamp(completion, 0F, 1F);
+		}
+		return 0F;
+	}
+
+	/** into += (to - from) * weight; angles (radians) take the short way round. */
+	public static void addDifference(Vector3f into, Vector3f to, Vector3f from, float weight, boolean angles) {
+		float x = to.x - from.x;
+		float y = to.y - from.y;
+		float z = to.z - from.z;
+		if (angles) {
+			x = MathUtil.wrapRadians(x);
+			y = MathUtil.wrapRadians(y);
+			z = MathUtil.wrapRadians(z);
+		}
+		into.add(x * weight, y * weight, z * weight);
 	}
 }
