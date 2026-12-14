@@ -1332,8 +1332,6 @@
   "jojo_ripples.skill.choose_lifeform.desc": "Choose what your next lifeform becomes and the order it is born with.",
   "jojo_ripples.skill.choose_lifeform.controls": "C or special ability",
   "jojo_ripples.ability.choose_lifeform": "Choose Lifeform",
-  "jojo_ripples.lifeform.variant.adult": "Adult",
-  "jojo_ripples.lifeform.variant.baby": "Baby",
   "jojo_ripples.lifeform.variant.all_black": "All Black",
   "jojo_ripples.lifeform.variant.ashen": "Ashen",
   "jojo_ripples.lifeform.variant.british_shorthair": "British Shorthair",

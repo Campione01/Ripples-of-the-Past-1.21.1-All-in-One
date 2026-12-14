@@ -1686,8 +1686,6 @@
   "jojo_ripples.skill.choose_lifeform.desc": "選擇下一個生命體要變成什麼，以及它誕生時帶的指令。",
   "jojo_ripples.skill.choose_lifeform.controls": "C 或特殊能力",
   "jojo_ripples.ability.choose_lifeform": "選擇生命體",
-  "jojo_ripples.lifeform.variant.adult": "成年",
-  "jojo_ripples.lifeform.variant.baby": "幼年",
   "jojo_ripples.lifeform.variant.all_black": "黑貓",
   "jojo_ripples.lifeform.variant.ashen": "灰燼",
   "jojo_ripples.lifeform.variant.british_shorthair": "英國短毛貓",
