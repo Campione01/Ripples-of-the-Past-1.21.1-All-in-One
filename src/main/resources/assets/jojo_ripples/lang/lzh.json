@@ -866,7 +866,6 @@
   "jojo.rps.paper": "布",
   "jojo.rps.scissors": "剪刀",
   "jojo.rps.round": "第 %s 回合",
-  "jojo.rps.no_resolved_rounds": "还没有已结算回合",
   "jojo.rps.history": "%s %s %s",
   "jojo.rps.current_picks": "你：%s    对手：%s",
   "jojo.rps.opponent_leaning": "对手倾向：%s",
