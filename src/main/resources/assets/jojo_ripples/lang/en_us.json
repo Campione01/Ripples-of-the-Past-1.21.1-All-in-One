@@ -752,7 +752,6 @@
   "jojo.rps.paper": "Paper",
   "jojo.rps.scissors": "Scissors",
   "jojo.rps.round": "Round %s",
-  "jojo.rps.no_resolved_rounds": "No round decided yet",
   "jojo.rps.history": "%s %s %s",
   "jojo.rps.history_row": "%s. %s vs %s: %s",
   "jojo.rps.current_picks": "You: %s    Opponent: %s",

@@ -1106,7 +1106,6 @@
   "jojo.rps.paper": "布",
   "jojo.rps.scissors": "剪刀",
   "jojo.rps.round": "第 %s 回合",
-  "jojo.rps.no_resolved_rounds": "還沒有分出勝負的回合",
   "jojo.rps.history": "%s %s %s",
   "jojo.rps.history_row": "%s. %s 對 %s：%s",
   "jojo.rps.current_picks": "你：%s    對手：%s",
