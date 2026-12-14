@@ -1397,7 +1397,6 @@
   "jojo_ripples.choose_lifeform.clear_search": "検索をクリア",
   "jojo_ripples.choose_lifeform.hint": "クリックかEnterで選択、右クリックでお気に入りに登録",
   "jojo_ripples.lifeforms.title": "生命体",
-  "jojo_ripples.lifeforms.hint": "生命体をクリックすると元に戻せます",
   "jojo_ripples.lifeforms.loading": "サーバーに問い合わせ中…",
   "jojo_ripples.lifeforms.empty": "まだ生命体を生み出していません。",
   "jojo_ripples.lifeforms.distance": "%sm",

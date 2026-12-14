@@ -47,6 +47,11 @@ public final class HoverTip {
 		return new HoverTip(PaperKit.PAPER, PaperKit.LINE, PaperKit.INK);
 	}
 
+	/** In vanilla's tooltip colours, for the Hamon windows (as Choose Lifeform's). */
+	public static HoverTip vanilla() {
+		return new HoverTip(0x100010, 0x5000FF, 0xFFFFFF);
+	}
+
 	/**
 	 * A setting's small text with its hover text under it, for a screen that shows the setting as a button with one plain
 	 * tooltip instead of a row: {@code labelKey + ".tooltip"} and, when it is not empty, {@code labelKey + ".hover"}.

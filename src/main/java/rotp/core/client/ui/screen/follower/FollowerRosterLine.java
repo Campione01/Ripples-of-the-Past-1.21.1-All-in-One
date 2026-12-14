@@ -9,7 +9,7 @@ import rotp.core.api.creature.FollowerMode;
 import rotp.core.api.creature.FollowerRow;
 import rotp.core.api.creature.OrderView;
 import rotp.core.client.textsymbols.IconSymbols;
-import rotp.core.config.client.screen.PaperKit;
+import rotp.core.client.ui.hamonkit.HamonWindow;
 import rotp.core.impl.stands.goldexperience.client.GoldExperienceLifeformText;
 import rotp.core.impl.stands.goldexperience.client.GoldExperienceLifeformsScreen;
 import rotp.core.impl.stands.goldexperience.client.LifeformPointsMeter;
@@ -19,7 +19,7 @@ import net.minecraft.network.chat.MutableComponent;
 
 /**
  * What a row of the overall follower panel says under its name, as plain words in their colours (the time icon before a
- * time that counts down), and how its portrait's frame looks.
+ * time that counts down), and how its slot looks.
  */
 final class FollowerRosterLine {
 	private static final String TEXT = FollowerControls.TEXT;
@@ -28,21 +28,23 @@ final class FollowerRosterLine {
 
 	record Segment(Component text, int color) {}
 
-	/** The frame's white ring for a picked follower (1.16's chosen ring); a follower away from its owner sinks into its slot. */
-	record Look(boolean chosenRing, boolean faded) {}
-
 	private FollowerRosterLine() {}
 
-	static Look look(boolean picked, boolean loaded) {
-		return new Look(picked, !loaded);
+	/**
+	 * A row's Hamon slot: gold while picked, open while it takes orders, closed for one that cannot (away from its owner,
+	 * or a permanent lifeform, view only).
+	 */
+	static HamonWindow.Slot slot(boolean picked, boolean orderable) {
+		return !orderable ? HamonWindow.Slot.CLOSED : picked ? HamonWindow.Slot.CHOSEN : HamonWindow.Slot.OPEN;
 	}
 
 	/**
-	 * Its age; for a gene copy the time until it turns back into its item, else how long it still counts (purple, with the
-	 * time icon, and the life points it holds); "permanent"; a Stand-bearer's Resolve (a gene copy's is in its tooltip);
-	 * its orders (with their named mode) and countdown, that it follows, its mode; {@code elapsed} ticks after the row came.
+	 * Its age; for a gene copy the time until it turns back into its item, else how long it still counts (in
+	 * {@code accent}, with the time icon, and the life points it holds); "permanent"; a Stand-bearer's Resolve (a gene
+	 * copy's is in its tooltip); its orders (with their named mode) and countdown, that it follows, its mode;
+	 * {@code elapsed} ticks after the row came.
 	 */
-	static List<Segment> segments(FollowerRow row, long elapsed, int strong, int soft) {
+	static List<Segment> segments(FollowerRow row, long elapsed, int strong, int soft, int accent) {
 		List<Segment> segments = new ArrayList<>();
 		if (row.age() >= 0) {
 			segments.add(new Segment(Component.translatable(TEXT + "age", GoldExperienceLifeformText.age(row.age() + elapsed)),
@@ -50,10 +52,10 @@ final class FollowerRosterLine {
 		}
 		Component time = timeText(row, elapsed);
 		if (time != null) {
-			segments.add(new Segment(time, PaperKit.ACCENT));
+			segments.add(new Segment(time, accent));
 		}
 		if (row.permanent()) {
-			segments.add(new Segment(Component.translatable(TEXT + "permanent"), PaperKit.INK_FAINT));
+			segments.add(new Segment(Component.translatable(TEXT + "permanent"), soft));
 		}
 		if (row.standId() != null && row.geneCopyTicksLeft() < 0) {
 			segments.add(new Segment(Component.translatable(FollowerStandLine.TEXT + "resolve", row.standResolveLevel()), soft));

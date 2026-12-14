@@ -6,6 +6,7 @@ import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -13,18 +14,23 @@ import java.util.Map;
 
 import javax.imageio.ImageIO;
 
+import rotp.core.client.ui.screen_jojomenu.JojoMenuTabTooltips;
 import rotp.core.client.ui.utils.SearchQuery;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.TextColor;
 import net.minecraft.resources.ResourceLocation;
 
 /**
  * The Hamon window kit without a game, against the concept sheet the owner approved (v2): the grain, the colours each
  * Stand's skin makes, an override file, the text rule of light and dark insides, the baked frame and tabs, the window's
- * size on small and large screens, the long bar, the files the kit draws, the slot grid and its strip, and the groups by
- * mod. Pass check names to run only those.
+ * size on small and large screens, the long bar, the files the kit draws, the slot grid and its strip, the groups by
+ * mod, the search box and the list's bar, the locked slot and a kit window's tab tooltip. Pass check names to run only
+ * those.
  */
 public final class HamonKitSmokeTest {
 	private static final Path ASSETS = Path.of("src/main/resources/assets/jojo_ripples");
@@ -43,6 +49,9 @@ public final class HamonKitSmokeTest {
 		CHECKS.put("kitFiles", HamonKitSmokeTest::kitFiles);
 		CHECKS.put("slotGrid", HamonKitSmokeTest::slotGrid);
 		CHECKS.put("modGroups", HamonKitSmokeTest::modGroups);
+		CHECKS.put("searchAndList", HamonKitSmokeTest::searchAndList);
+		CHECKS.put("lockedSlot", HamonKitSmokeTest::lockedSlot);
+		CHECKS.put("tabTooltip", HamonKitSmokeTest::tabTooltip);
 	}
 
 	private HamonKitSmokeTest() {}
@@ -187,6 +196,15 @@ public final class HamonKitSmokeTest {
 		for (int color : new int[] {theme.soft, theme.heading, theme.good, theme.wait, theme.bad}) {
 			check(HamonColors.worstContrast(color, tones) >= 4.5, String.format("TWOH #%06X 4.5:1", color));
 		}
+		hex(theme.readable(0xA87A18, 4.5), theme.heading, "TWOH readable() moves a colour as the heading was moved");
+		int[] own = theme.tones();
+		int[] drawn = tones.clone();
+		Arrays.sort(own);
+		Arrays.sort(drawn);
+		check(Arrays.equals(own, drawn), "TWOH tones() are the inside's tones as drawn");
+		int[] handed = theme.tones();
+		handed[0] ^= 0xFFFFFF;
+		check(theme.tones()[0] != handed[0], "tones() hands out a copy");
 		check(HamonColors.contrastOnBody(HamonTheme.TITLE, theme.frame(), HamonGrain.METAL.worst()) >= 4.5,
 				"TWOH title 4.5:1 on its darkest frame pixel");
 		check(HamonColors.contrastOnBody(HamonTheme.TITLE, 0xE0DDD4, HamonGrain.METAL.worst()) < 4.5,
@@ -212,6 +230,8 @@ public final class HamonKitSmokeTest {
 					for (int color : new int[] {theme.soft, theme.heading, theme.good, theme.wait, theme.bad}) {
 						check(HamonColors.worstContrast(color, tones) >= 4.5, name + String.format(" #%06X", color));
 					}
+					check(theme.readable(theme.lightInside ? 0xC03030 : 0xFF5555, 4.5) == theme.bad,
+							name + " readable() moves a colour as the theme's own");
 				}
 			}
 		}
@@ -221,7 +241,8 @@ public final class HamonKitSmokeTest {
 	private static void bakedFrame() {
 		BufferedImage window = image(ASSETS.resolve("textures/gui/hamon_window.png"));
 		int[] source = window.getRGB(0, 0, 256, 256, null, 0, 256);
-		int[] ge = HamonBake.window(source, 256, theme(HamonTheme.spec(0xD88F1F, gold())));
+		HamonTheme geTheme = theme(HamonTheme.spec(0xD88F1F, gold()));
+		int[] ge = HamonBake.window(source, 256, geTheme);
 		pixel(ge, 227, 2, 0xFFB5B0A7, "GE body pixel 227, 2");
 		pixel(ge, 4, 3, 0xFFB8B2A9, "GE body pixel 4, 3");
 		pixel(ge, 100, 3, 0xFFB8B2A9, "GE body pixel 100, 3");
@@ -239,13 +260,40 @@ public final class HamonKitSmokeTest {
 		pixel(twoh, 8, 17, 0xFF756022, "TWOH gold inlay, dark");
 		pixel(twoh, 221, 24, 0xFFD4AE3E, "TWOH gold inlay, light");
 		BufferedImage tabs = image(ASSETS.resolve("textures/gui/vanilla/screen_tabs.png"));
-		int[] geTabs = HamonBake.tabs(tabs.getRGB(0, 0, 256, 256, null, 0, 256), 256,
-				theme(HamonTheme.spec(0xD88F1F, gold())));
+		int[] tabSource = tabs.getRGB(0, 0, 256, 256, null, 0, 256);
+		int[] geTabs = HamonBake.tabs(tabSource, 256, geTheme);
 		pixel(geTabs, 63, 92, 0xFFB8B2A9, "GE tab body 63, 92");
 		pixel(geTabs, 63, 93, 0xFFB6B0A8, "GE tab body 63, 93");
+		grainOnBodyOnly(source, ge, HamonLayout.SOURCE_WIDTH, HamonLayout.SOURCE_HEIGHT, geTheme, "GE window");
+		grainOnBodyOnly(tabSource, geTabs, 256, 256, geTheme, "GE tabs");
 		int[] neutral = HamonBake.window(source, 256, theme(HamonTheme.NEUTRAL));
 		check(Arrays.equals(neutral, source), "the 1.16 look leaves the window as it is");
 		check(theme(HamonTheme.NEUTRAL).bakeKey().equals("ffffff_none_none"), "the 1.16 bake key");
+	}
+
+	/**
+	 * Everything but the body (the bevel's light and shade, the outline, the clear corners) is only the 1.16 pixel times
+	 * the frame, never grained; and enough of it lies where the grain is far from 1 for a grained bevel to show.
+	 */
+	private static void grainOnBodyOnly(int[] source, int[] baked, int width, int height, HamonTheme theme, String what) {
+		HamonGrain grain = theme.spec.grain();
+		int bevel = 0;
+		for (int y = 0; y < height; y++) {
+			for (int x = 0; x < width; x++) {
+				int i = y * 256 + x;
+				if (source[i] == HamonBake.BODY) {
+					continue;
+				}
+				if (baked[i] != HamonColors.multiplied(source[i], theme.frame())) {
+					check(false, String.format("%s pixel %d, %d is grained: %08X from %08X", what, x, y, baked[i],
+							source[i]));
+				}
+				if (source[i] >>> 24 == 0xFF && Math.abs(grain.at(x, y) - 1) > 0.01) {
+					bevel++;
+				}
+			}
+		}
+		check(bevel > 100, what + ": only " + bevel + " opaque pixels off the body where the grain shows");
 	}
 
 	// 330 x 290 on the owner's 768 x 480, smaller screens shrink it, never under 1.16's size
@@ -321,6 +369,85 @@ public final class HamonKitSmokeTest {
 		}
 		String resources = read(Path.of("src/main/java/rotp/core/client/ModClientResources.java"));
 		check(resources.contains("event.registerReloadListener(HamonThemes.RELOAD);"), "themes reload with the resources");
+	}
+
+	// the search box's red cross, 8 x 7 and 12 in from its right, with the text 2 short of it; the list's bar measured as
+	// the paper list measures its clicks
+	private static void searchAndList() {
+		check(HamonSearchField.onClear(10, 20, 100, 20, 98, 26) && HamonSearchField.onClear(10, 20, 100, 20, 105.9, 32.9),
+				"the cross covers 98..105 x 26..32 of a box at 10, 20, 100 x 20");
+		check(!HamonSearchField.onClear(10, 20, 100, 20, 97.9, 26) && !HamonSearchField.onClear(10, 20, 100, 20, 106, 26)
+				&& !HamonSearchField.onClear(10, 20, 100, 20, 98, 25.9) && !HamonSearchField.onClear(10, 20, 100, 20, 98, 33),
+				"the cross ends where it is drawn");
+		check(HamonSearchField.textWidth(100) == 82 && 4 + HamonSearchField.textWidth(100) + 2 == 100 - 12,
+				"the text stops 2 short of the cross");
+		check(HamonSearchField.textWidth(10) == 1, "a box too small still has a text width");
+		String list = read(Path.of("src/main/java/rotp/core/client/ui/hamonkit/HamonList.java")).replaceAll("\\s+", "");
+		String paper = read(Path.of("src/main/java/rotp/core/config/client/screen/PaperList.java")).replaceAll("\\s+", "");
+		String thumb = "Math.min(ScrollPaging.thumb(height,height,getMaxPosition(),MIN_THUMB),height-4)";
+		check(list.contains(thumb) && paper.contains(thumb) && list.contains("MIN_THUMB=18;") && paper.contains("MIN_THUMB=18;"),
+				"the Hamon bar's thumb is the one the paper list's clicks measure");
+		check(list.contains("ScrollPaging.thumbTop(height,thumb,getScrollAmount(),maxScroll)")
+				&& list.contains("HamonWindow.scrollBar(graphics,theme.get(),getScrollbarPosition(),getY(),height,thumbY,thumb);")
+				&& !list.contains("PaperUi"), "the bar is the theme's, where the paper list takes its clicks, without paper shade");
+	}
+
+	// the locked slot is 1.16's padlock on the closed slot of hamon_window_2.png, tinted as the closed one is
+	private static void lockedSlot() {
+		check(HamonWindow.Slot.CLOSED.u == 0 && HamonWindow.Slot.CLOSED.v == 0 && HamonWindow.Slot.OPEN.u == 0
+				&& HamonWindow.Slot.OPEN.v == 26 && HamonWindow.Slot.CHOSEN.u == 0 && HamonWindow.Slot.CHOSEN.v == 52,
+				"the three slots stay where they were");
+		check(HamonWindow.Slot.LOCKED.u == 52 && HamonWindow.Slot.LOCKED.v == 0, "the locked slot is at u 52, v 0");
+		BufferedImage slots = image(ASSETS.resolve("textures/gui/hamon_window_2.png"));
+		int lock = 0;
+		for (int y = 0; y < HamonLayout.SLOT; y++) {
+			for (int x = 0; x < HamonLayout.SLOT; x++) {
+				int closed = slots.getRGB(x, y);
+				int locked = slots.getRGB(52 + x, y);
+				check(closed >>> 24 == locked >>> 24, "the locked slot has the closed one's shape");
+				if (locked != closed) {
+					lock++;
+					check(HamonColors.red(locked) == HamonColors.green(locked)
+							&& HamonColors.green(locked) == HamonColors.blue(locked), "the padlock is grey, for the frame's tint");
+				}
+			}
+		}
+		check(lock >= 30, "a padlock is drawn on it: " + lock + " pixels");
+		String window = read(Path.of("src/main/java/rotp/core/client/ui/hamonkit/HamonWindow.java")).replaceAll("\\s+", "");
+		check(window.contains("if(slot!=Slot.CHOSEN){color(graphics,theme.frame());}")
+				&& window.contains("graphics.blit(HamonKitTextures.SLOTS,x,y,slot.u,slot.v,HamonLayout.SLOT,HamonLayout.SLOT);"),
+				"a slot is drawn from its own u and v; all but the gold one in the frame's colour");
+	}
+
+	// a Hamon window's tab tooltip: vanilla's dark one, the name in its white and the paper's dark inks made light
+	private static void tabTooltip() {
+		Component name = Component.literal("Techniques");
+		Component dark = Component.literal("dark").withStyle(ChatFormatting.ITALIC, ChatFormatting.DARK_GRAY);
+		Component black = Component.literal("black").withStyle(ChatFormatting.BLACK);
+		Component gold = Component.literal("gold").withStyle(ChatFormatting.GOLD);
+		List<Component> seen = new ArrayList<>();
+		List<String> calls = new ArrayList<>();
+		List<String> lines = JojoMenuTabTooltips.vanillaLines(name, List.of(dark, black, gold), (line, width) -> {
+			seen.add(line);
+			calls.add(line.getString() + "@" + width);
+			return List.of(line.getString());
+		});
+		check(lines.equals(List.of("Techniques", "dark", "black", "gold")), "the lines: " + lines);
+		check(calls.equals(List.of("Techniques@170", "dark@100", "black@100", "gold@100")), "split as the paper's: " + calls);
+		check(seen.get(0).getStyle().getColor() == null, "the name in the tooltip's own white, not the paper's black");
+		check(TextColor.fromLegacyFormat(ChatFormatting.GRAY).equals(seen.get(1).getStyle().getColor())
+				&& seen.get(1).getStyle().isItalic(), "the paper's dark grey as 1.16's italic grey");
+		check(TextColor.fromLegacyFormat(ChatFormatting.WHITE).equals(seen.get(2).getStyle().getColor()), "black as white");
+		check(seen.get(3) == gold, "any other line as it is");
+		check(TextColor.fromLegacyFormat(ChatFormatting.DARK_GRAY).equals(dark.getStyle().getColor()),
+				"the tab's own line is not restyled");
+		String screen = read(Path.of("src/main/java/rotp/core/client/ui/screen_jojomenu/IJojoMenuScreen.java")).replaceAll("\\s+", "");
+		check(screen.contains("List<FormattedCharSequence>lines=paper?JojoMenuTabTooltips.lines(name,tab.getTooltipExtraLines(),font::split)"
+				+ ":JojoMenuTabTooltips.vanillaLines(name,tab.getTooltipExtraLines(),font::split);")
+				&& screen.contains("if(paper){TooltipParams.set(TooltipParams.paperStyle());}"),
+				"off the paper the tab tooltip takes the dark tooltip's lines and no paper style");
+		check(screen.contains("defaultvoidrenderHamonTabTooltip(GuiGraphicsguiGraphics,Screenscreen,intmouseX,intmouseY){"
+				+ "renderTabTooltip(guiGraphics,screen,mouseX,mouseY,false);}"), "a kit window's tab tooltip is the dark one");
 	}
 
 	// slots under headings at 28, one strip under its owner's row pushing the rows below down, the arrow keys as 1.16's

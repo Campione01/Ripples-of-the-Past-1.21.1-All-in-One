@@ -1118,7 +1118,6 @@
   "jojo_ripples.choose_lifeform.clear_search": "Scrub the search",
   "jojo_ripples.choose_lifeform.hint": "Click or press Enter t' pick; right-click t' mark it yer favorite",
   "jojo_ripples.lifeforms.title": "Yer Critters",
-  "jojo_ripples.lifeforms.hint": "Click a critter t' turn it back",
   "jojo_ripples.lifeforms.loading": "Hailin' the server...",
   "jojo_ripples.lifeforms.empty": "Ye've not made a single critter, matey.",
   "jojo_ripples.lifeforms.distance": "%sm",

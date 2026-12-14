@@ -1429,7 +1429,6 @@
   "jojo_ripples.choose_lifeform.clear_search": "Очистить поиск",
   "jojo_ripples.choose_lifeform.hint": "Щёлкните или нажмите Enter, чтобы выбрать; правый щелчок — в избранное",
   "jojo_ripples.lifeforms.title": "Формы жизни",
-  "jojo_ripples.lifeforms.hint": "Нажмите на форму жизни, чтобы обратить её",
   "jojo_ripples.lifeforms.loading": "Запрос к серверу...",
   "jojo_ripples.lifeforms.empty": "Вы ещё не создали ни одной формы жизни.",
   "jojo_ripples.lifeforms.distance": "%s м",

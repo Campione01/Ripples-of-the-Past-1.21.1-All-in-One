@@ -1394,7 +1394,6 @@
   "jojo_ripples.choose_lifeform.adult": "成年",
   "jojo_ripples.choose_lifeform.baby": "幼年",
   "jojo_ripples.lifeforms.title": "生命体",
-  "jojo_ripples.lifeforms.hint": "点击生命体即可还原",
   "jojo_ripples.lifeforms.loading": "正在读取你的生命体……",
   "jojo_ripples.lifeforms.empty": "你还没有创造任何生命体。",
   "jojo_ripples.lifeforms.distance": "%s 格",

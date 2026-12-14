@@ -63,11 +63,15 @@ public final class ListPagingSmokeTest {
 				&& vampire.contains("Bars.renderHorizontalBar(gui.pose(),windowX+BAR_X,barY,bloodRatio,Bars.BAR_HORIZONTAL_FILL,VampirismPowerType.COLOR,1.0F);")
 				&& !vampire.contains("BLOOD_BAR_FILL"), "the blood is the HUD's own bar on paper");
 		String poses = compact(source("mechanics/jojopose/client/JojoPoseScreen.java"));
-		require(poses.contains("grip.bar(barX,TOP,BAR_WIDTH,rowsShown*cell-GAP)")
-				&& poses.contains("guiGraphics.blitSprite(SCROLLER,barX,grip.thumbY(),BAR_WIDTH,grip.thumb());")
+		require(poses.contains("grip.bar(barX,top,BAR_WIDTH,rowsShown*cell-GAP)")
+				&& poses.contains("grip.renderHamon(guiGraphics,theme);")
 				&& poses.contains("returngrip.pageKey(keyCode,true)||super.keyPressed(keyCode,scanCode,modifiers);")
-				&& poses.contains("columns=Mth.clamp((width-2*GAP-BAR_WIDTH-4)/cell,"),
-				"the pose grid has the vanilla scroller beside it, and the paging keys");
+				&& poses.contains("columns=Mth.clamp((inside.width()-2*GAP-BAR_WIDTH-4)/cell,"),
+				"the pose grid has the Hamon window's scroll bar beside it, and the paging keys");
+		require(poses.contains("privatefinalHamonThemetheme=HamonThemes.neutral();")
+				&& poses.contains("HamonWindow.inside(guiGraphics,theme,window.inside());HamonWindow.frame(guiGraphics,theme,window);")
+				&& poses.contains("window=HamonLayout.window(width,height);") && !poses.contains("PaperKit"),
+				"the pose list is not in the Hamon window's neutral 1.16 look");
 		String map = compact(source("mechanics/explorer_map_creation/client/ExplorerMapScreen.java"));
 		require(map.contains("grip.bar(leftPos+BAR_X,topPos+15,BAR_WIDTH,ICON_ROWS_SHOWN*ICON)")
 				&& map.contains("graphics.blitSprite(SCROLLER,leftPos+BAR_X,grip.thumbY(),BAR_WIDTH,grip.thumb());")

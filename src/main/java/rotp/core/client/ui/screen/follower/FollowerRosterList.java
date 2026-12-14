@@ -10,17 +10,21 @@ import java.util.function.Supplier;
 import javax.annotation.Nullable;
 
 import rotp.core.api.creature.FollowerRow;
-import rotp.core.client.ui.screen_jojomenu.PaperButton;
+import rotp.core.client.ui.hamonkit.HamonLayout;
+import rotp.core.client.ui.hamonkit.HamonList;
+import rotp.core.client.ui.hamonkit.HamonTheme;
+import rotp.core.client.ui.hamonkit.HamonWindow;
 import rotp.core.config.client.screen.PaperKit;
 import rotp.core.impl.stands.goldexperience.client.GoldExperienceLifeformText;
-import rotp.core.impl.stands.goldexperience.client.LifeformFrame;
-import rotp.core.impl.stands.goldexperience.client.LifeformPortrait;
+import rotp.core.impl.stands.goldexperience.client.LifeformSlotIcon;
 import rotp.core.impl.stands.goldexperience.client.LifeformStandHead;
+import rotp.core.util.mc.entitysubtype.EntitySubtype;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.ContainerObjectSelectionList;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.narration.NarratableEntry;
@@ -35,18 +39,23 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * The rows of the overall follower panel, in the server's order (nearest first): its portrait, who it is, how far, its
- * age and how long it still counts (a lifeform turns permanent), its orders with their countdown, its settings. A click
- * picks it; a follower with a page of its own has a button that opens it. A permanent lifeform's row is view only: its
- * one button takes it off the panel.
+ * The rows of the overall follower panel, in the server's order (nearest first), as Choose Lifeform's: the creature in a
+ * Hamon slot, who it is, how far, its age and how long it still counts (a lifeform turns permanent), its orders with
+ * their countdown, its settings. A click picks it; a follower with a page of its own has a button that opens it. A
+ * permanent lifeform's row is view only: its one button takes it off the panel.
  */
-public final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRosterList.Entry> {
-	static final int ROW_HEIGHT = 30;
-	// the 1.16 lifeform frame, its well holding the portrait
-	static final int FRAME = 26;
-	static final int PORTRAIT = FRAME - 2 * LifeformFrame.RIM;
-	private static final int TEXT_X = FRAME + 5;
-	private static final int PAGE_BUTTON = 14;
+public final class FollowerRosterList extends HamonList<FollowerRosterList.Entry> {
+	static final int ROW_HEIGHT = HamonLayout.SLOT_PITCH;
+	/** A row's slot starts 1 above the row's top, which is 4 below the list's: its first slot is 3 below the list's top. */
+	static final int SLOT_TOP = 3;
+	private static final int SLOT = HamonLayout.SLOT;
+	private static final int TEXT_X = SLOT + 4;
+	// the page and remove buttons: vanilla's, as high as the lifeform menu's row buttons
+	private static final int SIDE_BUTTON = 20;
+	// the words stop this short of the scroll bar
+	private static final int BAR_GAP = 4;
+	// over the creature, which the inventory drawing puts in front of the slot
+	private static final float RING_Z = 300F;
 	// half the head's 16 pixels: whole texels at every even GUI scale (the owner's 4K is 6)
 	static final int STAND_HEAD = LifeformStandHead.LINE_SIZE;
 	static final int STAND_GAP = 6;
@@ -57,7 +66,7 @@ public final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRos
 	private final FollowerRosterScreen screen;
 
 	FollowerRosterList(Minecraft minecraft, FollowerRosterScreen screen, int x, int y, int width, int height) {
-		super(minecraft, x, y, width, height, ROW_HEIGHT);
+		super(minecraft, x, y, width, height, ROW_HEIGHT, screen::theme);
 		this.screen = screen;
 	}
 
@@ -150,6 +159,16 @@ public final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRos
 		return !(name.getContents() instanceof TranslatableContents) && name.getString().isBlank();
 	}
 
+	@Nullable
+	private static EntitySubtype<?> subtype(FollowerRow row) {
+		EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.getOptional(row.type()).orElse(null);
+		return type != null ? EntitySubtype.base(type) : null;
+	}
+
+	private static void text(GuiGraphics graphics, Font font, HamonTheme theme, String text, int x, int y, int rgb) {
+		HamonWindow.text(graphics, font, theme, Component.literal(text), x, y, rgb);
+	}
+
 	final class Entry extends ContainerObjectSelectionList.Entry<Entry> {
 		private FollowerRow row;
 		private final RowButton button = new RowButton();
@@ -185,7 +204,7 @@ public final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRos
 				place.append(FollowerRosterLine.SEPARATOR).append(Component.translatable(TEXT + "distance",
 						Math.round(Math.sqrt(pos.distanceToSqr(player.position())))));
 			}
-			return FollowerTooltips.row(row, screen.elapsedTicks(), title(row).line(PaperKit.INK_SOFT), LifeformStandHead::name,
+			return FollowerTooltips.row(row, screen.elapsedTicks(), title(row).line(FollowerTooltips.KIND), LifeformStandHead::name,
 					place, screen.isPicked(row));
 		}
 
@@ -193,39 +212,36 @@ public final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRos
 		public void render(GuiGraphics graphics, int index, int top, int left, int width, int height,
 				int mouseX, int mouseY, boolean hovering, float partialTick) {
 			Font font = screen.font();
-			boolean picked = screen.isPicked(row);
+			HamonTheme theme = screen.theme();
 			boolean hasPage = hasPage();
 			boolean side = hasPage || row.permanent();
-			int rowRight = left + width;
+			int slotY = top - 1;
+			int rowRight = left + width - BAR_GAP;
 			button.active = row.orderable();
-			button.setRectangle(width + 4, ROW_HEIGHT - 2, left - 2, top - 2);
+			button.setRectangle(width - BAR_GAP, SLOT, left, slotY);
+			int sideX = rowRight - SIDE_BUTTON;
+			int sideY = slotY + (SLOT - SIDE_BUTTON) / 2;
 			page.visible = hasPage;
-			page.setRectangle(PAGE_BUTTON, PAGE_BUTTON, rowRight - PAGE_BUTTON - 1, top + 6);
+			page.setRectangle(SIDE_BUTTON, SIDE_BUTTON, sideX, sideY);
 			forget.visible = row.permanent();
-			forget.setRectangle(PAGE_BUTTON, PAGE_BUTTON, rowRight - PAGE_BUTTON - 1, top + 6);
-			if (hovering && row.orderable()) {
-				graphics.fill(left - 2, top - 2, rowRight + 2, top + ROW_HEIGHT - 4, PaperKit.HOVER);
+			forget.setRectangle(SIDE_BUTTON, SIDE_BUTTON, sideX, sideY);
+
+			// the creature in a Hamon slot: gold while picked, closed while it takes no orders
+			HamonWindow.slot(graphics, theme, left, slotY, FollowerRosterLine.slot(screen.isPicked(row), row.orderable()));
+			LifeformSlotIcon.render(graphics, subtype(row), screen.liveEntity(row), left, slotY);
+			boolean cursorOn = hovering && row.orderable() || button.isFocused();
+			if (cursorOn) {
+				graphics.pose().pushPose();
+				graphics.pose().translate(0, 0, RING_Z);
+				HamonWindow.slotHover(graphics, theme, left, slotY);
+				graphics.pose().popPose();
 			}
-			// picked: the frame's white ring; away from its owner: sunk into its slot
-			FollowerRosterLine.Look look = FollowerRosterLine.look(picked, row.loaded());
-			int frameX = left;
-			int frameY = top - 1;
-			int portraitX = frameX + LifeformFrame.RIM;
-			int portraitY = frameY + LifeformFrame.RIM;
-			LifeformFrame.frame(graphics, frameX, frameY, FRAME, FRAME, false);
-			LifeformPortrait.render(graphics, screen.liveEntity(row), row.type(), portraitX, portraitY, PORTRAIT, false,
-					partialTick);
-			if (look.faded()) {
-				LifeformFrame.fade(graphics, frameX, frameY, FRAME, FRAME, false, portraitX, portraitY,
-						portraitX + PORTRAIT, portraitY + PORTRAIT);
-			}
-			LifeformFrame.rings(graphics, frameX, frameY, FRAME, FRAME, look.chosenRing(), false);
 			int textX = left + TEXT_X;
-			int lineOne = top + 3;
-			int lineTwo = top + 14;
-			int strong = row.loaded() ? PaperKit.INK : PaperKit.INK_SOFT;
-			int soft = row.loaded() ? PaperKit.INK_SOFT : PaperKit.INK_FAINT;
-			int right = side ? rowRight - PAGE_BUTTON - 5 : rowRight - 3;
+			int lineOne = slotY + 4;
+			int lineTwo = slotY + 15;
+			int strong = cursorOn ? theme.heading : row.orderable() ? theme.text : theme.soft;
+			int soft = theme.soft;
+			int right = side ? sideX - 6 : rowRight;
 			long elapsed = screen.elapsedTicks();
 
 			// line one: who, its Stand (its own head and its name) when there is room, and how far
@@ -236,7 +252,7 @@ public final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRos
 					? Component.translatable(TEXT + "distance", Math.round(Math.sqrt(pos.distanceToSqr(player.position()))))
 							.getString()
 					: GoldExperienceLifeformText.dimensionName(row.dimension()).getString();
-			PaperKit.text(graphics, font, Component.literal(where), oneRight - font.width(where), lineOne, soft);
+			text(graphics, font, theme, where, oneRight - font.width(where), lineOne, soft);
 			oneRight -= font.width(where) + 6;
 			Title title = title(row);
 			String titleText = title.name().getString();
@@ -250,31 +266,31 @@ public final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRos
 			int titleRoom = oneRight - textX - (standRoom > 0 ? standRoom + STAND_GAP : 0);
 			boolean kindShown = kindText != null && font.width(titleText) + kindWidth <= titleRoom;
 			String name = PaperKit.oneLine(font, titleText, titleRoom - (kindShown ? kindWidth : 0));
-			PaperKit.text(graphics, font, Component.literal(name), textX, lineOne, strong);
+			text(graphics, font, theme, name, textX, lineOne, strong);
 			int titleEnd = textX + font.width(name);
 			if (kindShown) {
-				PaperKit.text(graphics, font, Component.literal(kindText), titleEnd, lineOne, soft);
+				text(graphics, font, theme, kindText, titleEnd, lineOne, soft);
 				titleEnd += kindWidth;
 			}
 			if (standRoom > 0) {
 				int standX = titleEnd + STAND_GAP;
 				LifeformStandHead.render(graphics, stand, standX, lineOne - 1, STAND_HEAD);
 				String shownStand = PaperKit.oneLine(font, standName, standRoom - STAND_HEAD - 2);
-				PaperKit.text(graphics, font, Component.literal(shownStand), standX + STAND_HEAD + 2, lineOne, soft);
+				text(graphics, font, theme, shownStand, standX + STAND_HEAD + 2, lineOne, soft);
 			}
 
 			// line two, in plain words: its age, how long it still counts, its orders and settings
-			List<FollowerRosterLine.Segment> segments = FollowerRosterLine.segments(row, elapsed, strong, soft);
+			List<FollowerRosterLine.Segment> segments = FollowerRosterLine.segments(row, elapsed, strong, soft, theme.heading);
 			int[] widths = segments.stream().mapToInt(segment -> font.width(segment.text())).toArray();
 			int separator = font.width(FollowerRosterLine.SEPARATOR);
 			int shown = FollowerRosterLine.fitting(widths, textX, right, separator);
 			int x = textX;
 			for (int i = 0; i < shown; i++) {
 				if (i > 0) {
-					PaperKit.text(graphics, font, Component.literal(FollowerRosterLine.SEPARATOR), x, lineTwo, PaperKit.INK_FAINT);
+					text(graphics, font, theme, FollowerRosterLine.SEPARATOR, x, lineTwo, soft);
 					x += separator;
 				}
-				PaperKit.text(graphics, font, segments.get(i).text(), x, lineTwo, segments.get(i).color());
+				HamonWindow.text(graphics, font, theme, segments.get(i).text(), x, lineTwo, segments.get(i).color());
 				x += widths[i];
 			}
 			if (hasPage) {
@@ -282,9 +298,6 @@ public final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRos
 			}
 			if (row.permanent()) {
 				forget.render(graphics, mouseX, mouseY, partialTick);
-			}
-			if (button.isFocused()) {
-				graphics.renderOutline(left - 2, top - 2, width + 4, ROW_HEIGHT - 2, PaperKit.INK);
 			}
 		}
 
@@ -300,12 +313,12 @@ public final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRos
 
 		private final class RowButton extends AbstractButton {
 			private RowButton() {
-				super(0, 0, 100, ROW_HEIGHT - 2, Component.empty());
+				super(0, 0, 100, SLOT, Component.empty());
 			}
 
 			@Override
 			public Component getMessage() {
-				return title(row).line(PaperKit.INK_SOFT);
+				return title(row).line(FollowerTooltips.KIND);
 			}
 
 			@Override
@@ -325,9 +338,9 @@ public final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRos
 		}
 
 		// a permanent lifeform's one action: off the panel, the creature left as it is
-		private final class ForgetButton extends PaperButton {
+		private final class ForgetButton extends Button {
 			private ForgetButton() {
-				super(0, 0, PAGE_BUTTON, PAGE_BUTTON, Component.translatable(TEXT + "forget"), button -> {});
+				super(0, 0, SIDE_BUTTON, SIDE_BUTTON, Component.translatable(TEXT + "forget"), button -> {}, DEFAULT_NARRATION);
 			}
 
 			@Override
@@ -335,17 +348,18 @@ public final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRos
 				screen.forget(row);
 			}
 
-			// the paper button's own face; a cross instead of its long name (the tooltip says it)
+			// vanilla's button; a cross instead of its long name (the tooltip says it)
 			@Override
 			public void renderString(GuiGraphics graphics, Font font, int color) {
 				Component cross = Component.literal("×");
-				PaperKit.text(graphics, font, cross, getX() + (getWidth() - font.width(cross)) / 2 + 1, getY() + 3, PaperKit.INK);
+				graphics.drawString(font, cross, getX() + (getWidth() - font.width(cross)) / 2 + 1, getY() + (getHeight() - 8) / 2,
+						color);
 			}
 		}
 
-		private final class PageButton extends PaperButton {
+		private final class PageButton extends Button {
 			private PageButton() {
-				super(0, 0, PAGE_BUTTON, PAGE_BUTTON, Component.translatable(TEXT + "open_page"), button -> {});
+				super(0, 0, SIDE_BUTTON, SIDE_BUTTON, Component.translatable(TEXT + "open_page"), button -> {}, DEFAULT_NARRATION);
 			}
 
 			@Override
@@ -353,11 +367,13 @@ public final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRos
 				screen.openPage(row);
 			}
 
-			// the paper button's own face; the settings' chevron instead of its long name
+			// vanilla's button; the settings' chevron instead of its long name, with the shadow vanilla's words have
 			@Override
 			public void renderString(GuiGraphics graphics, Font font, int color) {
-				PaperKit.glyph(graphics, PaperKit.Glyph.CHEVRON_RIGHT, getX() + (getWidth() - 9) / 2 + 1,
-						getY() + (getHeight() - 9) / 2, PaperKit.INK);
+				int x = getX() + (getWidth() - 9) / 2 + 1;
+				int y = getY() + (getHeight() - 9) / 2;
+				PaperKit.glyph(graphics, PaperKit.Glyph.CHEVRON_RIGHT, x + 1, y + 1, color & 0xFF000000 | (color & 0xFCFCFC) >> 2);
+				PaperKit.glyph(graphics, PaperKit.Glyph.CHEVRON_RIGHT, x, y, color);
 			}
 		}
 	}

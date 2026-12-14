@@ -1397,7 +1397,6 @@
   "jojo_ripples.choose_lifeform.clear_search": "Limpar a busca",
   "jojo_ripples.choose_lifeform.hint": "Clique ou pressione Enter para escolher; clique direito para marcar como favorita",
   "jojo_ripples.lifeforms.title": "Formas de vida",
-  "jojo_ripples.lifeforms.hint": "Clique em uma forma de vida para revertê-la",
   "jojo_ripples.lifeforms.loading": "Consultando o servidor...",
   "jojo_ripples.lifeforms.empty": "Você ainda não criou nenhuma forma de vida.",
   "jojo_ripples.lifeforms.distance": "%s m",
