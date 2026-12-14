@@ -438,6 +438,9 @@ public final class MobStandAIGameTests {
 			helper.assertTrue(stand.canAttack(bitWolf), "CREATURE: with PvP on the Stand spared another player's Hungry Zombie");
 			server.setPvpAllowed(false);
 			owner.pvp = false;
+			// the Stand, aimed at it since tick 0 with PvP on, may have struck it already: its hurt cooldown would refuse
+			// the owner's blow
+			fought.invulnerableTime = 0;
 			List<Boolean> landed = List.of(wolf.hurt(scene.mobAttack(bitWolf), 1.0F),
 					owner.hurt(scene.mobAttack(bitOwner), 1.0F), cow.hurt(scene.mobAttack(bitCow), 1.0F),
 					bystander.hurt(scene.mobAttack(bitBystander), 1.0F),
