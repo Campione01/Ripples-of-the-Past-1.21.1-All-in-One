@@ -16,30 +16,33 @@ import rotp.core.api.creature.CreaturePanels;
 import rotp.core.api.creature.FollowerRow;
 import rotp.core.client.creature.ClientCreatureSquad;
 import rotp.core.client.creature.ClientFollowerRoster;
+import rotp.core.client.ui.hamonkit.HamonLayout;
+import rotp.core.client.ui.hamonkit.HamonLayout.Box;
+import rotp.core.client.ui.hamonkit.HamonSearchField;
+import rotp.core.client.ui.hamonkit.HamonTheme;
+import rotp.core.client.ui.hamonkit.HamonThemes;
+import rotp.core.client.ui.hamonkit.HamonWindow;
 import rotp.core.client.ui.screen_jojomenu.IJojoMenuScreen;
 import rotp.core.client.ui.screen_jojomenu.JojoMenuTabs;
 import rotp.core.client.ui.screen_jojomenu.Tab;
 import rotp.core.client.ui.screen_jojomenu.TabCategory;
 import rotp.core.client.ui.utils.SearchQuery;
 import rotp.core.config.client.screen.PaperKit;
-import rotp.core.impl.stands.goldexperience.client.LifeformClearButton;
 import rotp.core.impl.stands.goldexperience.client.LifeformStandHead;
+import rotp.core.impl.stands.goldexperience.client.LifeformTooltip;
 import rotp.core.network.c2s.ClFollowerPanelPacket;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
 
-import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.tooltip.BelowOrAboveWidgetTooltipPositioner;
-import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipPositioner;
-import net.minecraft.network.chat.CommonComponents;
+import net.minecraft.client.gui.screens.inventory.tooltip.DefaultTooltipPositioner;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
@@ -49,20 +52,19 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
  * The overall follower panel (總的指令面板), a page of the JoJo menu for the users of a commanding Stand
- * (CreaturePanels#registerCommandingStand): all his followers, nearest first; a click picks a row, and the picked take
- * settings and orders inline (orders to all of them at once, from any distance while they are loaded) or have theirs
- * cancelled. A follower with a page of its own (a dinosaur's) opens it from its row; a permanent lifeform is shown
- * for view only and may be taken off the panel. It asks the server for the rows only
- * while it is open; the server checks all it asks.
+ * (CreaturePanels#registerCommandingStand), in the Hamon window as Choose Lifeform's: all his followers, nearest first,
+ * each in its slot; a click picks a row, and the picked take settings and orders inline (orders to all of them at once,
+ * from any distance while they are loaded) or have theirs cancelled. A follower with a page of its own (a dinosaur's)
+ * opens it from its row; a permanent lifeform is shown for view only and may be taken off the panel. It asks the server
+ * for the rows only while it is open; the server checks all it asks.
  */
 public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 	static final String TEXT = FollowerControls.TEXT;
-	private static final int MAX_WIDTH = 340;
-	private static final int MAX_HEIGHT = 300;
-	private static final int MIN_WIDTH = 200;
-	private static final int SIDE_TABS = 60;
-	private static final int TALL_HEADER_FROM = 170;
-	private static final int FOOTER = 26;
+	// from the inside's edges: the first row of buttons, the sides, and the answer's line at the foot
+	private static final int TOP = 4;
+	private static final int MARGIN = 8;
+	private static final int FOOTER = 14;
+	private static final int GAP = 4;
 	// rows the list keeps however many orders the picked have; the orders scroll instead
 	static final int MIN_LIST_ROWS = 2;
 	private static final int ASK_TICKS = 20;
@@ -77,10 +79,10 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 
 	private final Tab tab;
 	private final FollowerControls controls = new FollowerControls(this::rebuildWidgets, this::ask);
-	private final HoverTip hoverTip = HoverTip.onPaper();
+	private final HoverTip hoverTip = HoverTip.vanilla();
 	private final Set<UUID> picked = new LinkedHashSet<>();
-	private int windowWidth = DEFAULT_WIDTH;
-	private int windowHeight = DEFAULT_HEIGHT;
+	private HamonTheme theme = HamonThemes.neutral();
+	private Box window = new Box(0, 0, HamonLayout.WIDTH, HamonLayout.HEIGHT);
 	@Nullable private FollowerRosterList list;
 	private double scroll;
 	private String controlsKey = "";
@@ -93,8 +95,7 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 	private boolean answered;
 	private long forgetAskedAt;
 	private SearchQuery query = SearchQuery.parse(savedSearch);
-	@Nullable private PaperKit.Field searchBox;
-	@Nullable private LifeformClearButton clearSearchButton;
+	@Nullable private HamonSearchField searchBox;
 	private final RowHoverClock rowHover = new RowHoverClock();
 	private final FollowerScrollArea ordersArea = new FollowerScrollArea();
 
@@ -121,24 +122,28 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 		return font;
 	}
 
+	HamonTheme theme() {
+		return theme;
+	}
+
 	@Override
 	public int getWindowX(Screen screen) {
-		return (screen.width - windowWidth) / 2;
+		return (screen.width - window.width()) / 2;
 	}
 
 	@Override
 	public int getWindowY(Screen screen) {
-		return (screen.height - windowHeight) / 2;
+		return (screen.height - window.height()) / 2;
 	}
 
 	@Override
 	public int getWindowWidth() {
-		return windowWidth;
+		return window.width();
 	}
 
 	@Override
 	public int getWindowHeight() {
-		return windowHeight;
+		return window.height();
 	}
 
 	@Override
@@ -151,18 +156,24 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 		return tab;
 	}
 
-	private int headerHeight() {
-		return windowHeight >= TALL_HEADER_FROM ? 33 : 21;
+	private int left() {
+		return window.inside().x() + MARGIN;
+	}
+
+	private int right() {
+		return window.inside().right() - MARGIN;
+	}
+
+	private int footerY() {
+		return window.inside().bottom() - FOOTER;
 	}
 
 	@Override
 	protected void init() {
-		windowWidth = Math.max(Math.min(MIN_WIDTH, width - 8), Math.min(MAX_WIDTH, width - SIDE_TABS));
-		windowHeight = Math.min(MAX_HEIGHT, height - 8);
-		int x = getWindowX(this);
-		int y = getWindowY(this);
-		int left = x + 9;
-		int right = x + windowWidth - 9;
+		theme = HamonThemes.current();
+		window = HamonLayout.window(width, height);
+		int left = left();
+		int right = right();
 		if (list != null) {
 			scroll = list.getScrollAmount();
 		}
@@ -170,7 +181,7 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 		controlsKey = controls.key(pickedRows);
 		// above the list: pick all or none, the search beside them (on a row of its own when narrow), then the settings
 		// of the picked
-		int topY = y + headerHeight() + 2;
+		int topY = window.inside().y() + TOP;
 		AbstractWidget all = FollowerControls.button(font, Component.translatable(TEXT + "pick_all"), this::pickAll);
 		AbstractWidget none = FollowerControls.button(font, Component.translatable(TEXT + "pick_none"), this::pickNone);
 		none.active = !picked.isEmpty();
@@ -187,21 +198,22 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 			last.setPosition(none.getRight() + 3, topY);
 			addRenderableWidget(last);
 		}
-		int clearX = right - PaperKit.CONTROL_HEIGHT;
 		int searchX = last.getRight() + 6;
 		int searchY = topY;
-		if (clearX - 4 - searchX < MIN_SEARCH_WIDTH) {
+		if (right - searchX < MIN_SEARCH_WIDTH) {
 			searchX = left;
-			searchY = topY + PaperKit.CONTROL_HEIGHT + 2;
+			searchY = topY + FollowerControls.HEIGHT + 2;
 		}
-		addSearch(searchX, searchY, clearX);
-		int settingsY = searchY + PaperKit.CONTROL_HEIGHT + 3;
+		addSearch(searchX, searchY, right);
+		int settingsY = searchY + FollowerControls.HEIGHT + 2;
 		int settingsHeight = FollowerControls.flow(controls.settings(font, pickedRows), left, settingsY, right, true,
 				this::addRenderableWidget);
-		// under it: the orders of the picked
+		// under it: the orders of the picked, over the answer's line
 		List<AbstractWidget> orders = controls.orders(font, minecraft, pickedRows);
-		int footerY = y + windowHeight - FOOTER;
-		int listY = (settingsHeight > 0 ? settingsY + settingsHeight : searchY + PaperKit.CONTROL_HEIGHT) + 4;
+		int footerY = footerY();
+		// the first slot GAP under the buttons, as the list draws it SLOT_TOP under its top
+		int listY = (settingsHeight > 0 ? settingsY + settingsHeight : searchY + FollowerControls.HEIGHT) + GAP
+				- FollowerRosterList.SLOT_TOP;
 		int ordersHeight = FollowerControls.flow(orders, left, 0, right, false, widget -> {});
 		int ordersRoom = ordersRoom(listY, footerY, ordersHeight);
 		int ordersRight = ordersRoom < ordersHeight ? right - FollowerScrollArea.BAR_ROOM : right;
@@ -215,14 +227,13 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 			ordersArea.add(widget);
 		});
 		ordersArea.place(left, ordersY, ordersRight, ordersY + ordersRoom, ordersHeight);
-		int listBottom = ordersRoom > 0 ? ordersY - 4 : footerY - 2;
-		list = addRenderableWidget(new FollowerRosterList(minecraft, this, x + 2, listY, windowWidth - 4,
+		// the list reaches 6 left of the slots, where its rows start, and ends with its bar at the right; its last slot
+		// ends GAP over the orders or the answer's line
+		int listBottom = (ordersRoom > 0 ? ordersY : footerY) - GAP + FollowerRosterList.SLOT_TOP;
+		list = addRenderableWidget(new FollowerRosterList(minecraft, this, left - 6, listY, right - left + 6,
 				Math.max(FollowerRosterList.ROW_HEIGHT, listBottom - listY)));
 		list.show(shownRows());
 		list.setScrollAmount(scroll);
-		int doneWidth = Math.max(50, font.width(CommonComponents.GUI_DONE) + 16);
-		addRenderableWidget(new PaperKit.Action(x + windowWidth - 9 - doneWidth, footerY + 5, doneWidth,
-				PaperKit.CONTROL_HEIGHT, CommonComponents.GUI_DONE, this::onClose));
 		if (seenVersion < 0) {
 			ClientFollowerRoster.clear();
 			seenVersion = ClientFollowerRoster.version();
@@ -241,38 +252,27 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 			return 0;
 		}
 		int most = footerY - 3 - 4 - listY - MIN_LIST_ROWS * FollowerRosterList.ROW_HEIGHT;
-		return Mth.clamp(ordersHeight, Math.min(ordersHeight, PaperKit.CONTROL_HEIGHT), Math.max(PaperKit.CONTROL_HEIGHT, most));
+		return Mth.clamp(ordersHeight, Math.min(ordersHeight, FollowerControls.HEIGHT), Math.max(FollowerControls.HEIGHT, most));
 	}
 
 	private void ask() {
 		PacketDistributor.sendToServer(controls.browse(true, FollowerControls.ids(pickedRows())));
 	}
 
-	// the lifeform menu's search: the paper field, its hint (mod: works) and the red cross that clears it
-	private void addSearch(int x, int y, int clearX) {
-		searchBox = new PaperKit.Field(font, Component.translatable(TEXT + "search"));
-		searchBox.setMaxLength(80);
-		searchBox.setHint(Component.translatable("jojo_ripples.config.screen.search.hint").withColor(PaperKit.INK_FAINT & 0xFFFFFF));
-		searchBox.place(x, y, clearX - 4 - x, PaperKit.CONTROL_HEIGHT);
+	// the lifeform menu's search: vanilla's field in its box, its hint (mod: works) and the red cross that clears it
+	private void addSearch(int x, int y, int right) {
+		searchBox = new HamonSearchField(font, Component.translatable(TEXT + "search"));
+		searchBox.setHint(Component.translatable("jojo_ripples.config.screen.search.hint"));
+		searchBox.place(x, y, right - x, HamonSearchField.HEIGHT);
 		searchBox.setValue(savedSearch);
 		searchBox.setResponder(value -> {
 			savedSearch = value;
 			query = SearchQuery.parse(value);
-			if (clearSearchButton != null) {
-				clearSearchButton.active = !value.isEmpty();
-			}
 			if (list != null) {
 				list.show(shownRows());
 			}
 		});
 		addRenderableWidget(searchBox);
-		clearSearchButton = addRenderableWidget(new LifeformClearButton(clearX, y,
-				Component.translatable("jojo_ripples.choose_lifeform.clear_search"), () -> {
-					if (searchBox != null) {
-						searchBox.setValue("");
-					}
-				}));
-		clearSearchButton.active = !savedSearch.isEmpty();
 	}
 
 	/** The rows the search keeps, in the server's order. */
@@ -436,54 +436,51 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 		return super.keyPressed(keyCode, scanCode, modifiers);
 	}
 
-	// the buttons' tooltips on paper, as the rows' and the tabs' (their words are in ink: FollowerControls#tip)
-	@Override
-	public void setTooltipForNextRenderPass(Tooltip tooltip, ClientTooltipPositioner positioner, boolean override) {
-		super.setTooltipForNextRenderPass(tooltip, positioner, override);
-		FollowerTooltips.paper();
-	}
-
 	@Override
 	public boolean isPauseScreen() {
 		return false;
 	}
 
+	// as Choose Lifeform: the inside, the answer's line, the frame, the tabs and the title on it
 	@Override
 	public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
 		super.renderBackground(graphics, mouseX, mouseY, partialTick);
-		graphics.blitSprite(PaperKit.WINDOW, getWindowX(this), getWindowY(this), windowWidth, windowHeight);
+		HamonWindow.inside(graphics, theme, window.inside());
+		renderFooter(graphics);
+		HamonWindow.frame(graphics, theme, window);
+		renderTabs(graphics, this, theme);
+		HamonWindow.title(graphics, font, title, window);
 	}
 
 	@Override
 	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
 		super.render(graphics, mouseX, mouseY, partialTick);
-		ordersArea.render(graphics, mouseX, mouseY);
-		int x = getWindowX(this);
-		int y = getWindowY(this);
-		Component name = title.copy().withStyle(ChatFormatting.BOLD);
-		PaperKit.text(graphics, font, name, x + (windowWidth - font.width(name)) / 2, y + 7, PaperKit.INK);
-		List<FollowerRow> rows = ClientFollowerRoster.rows();
-		if (windowHeight >= TALL_HEADER_FROM && !rows.isEmpty()) {
-			String summary = PaperKit.oneLine(font, Component.translatable(TEXT + "summary", rows.size(), picked.size())
-					.getString(), windowWidth - 24);
-			PaperKit.text(graphics, font, Component.literal(summary), x + (windowWidth - font.width(summary)) / 2, y + 18,
-					PaperKit.INK_SOFT);
-		}
-		graphics.fill(x + 8, y + headerHeight() - 2, x + windowWidth - 8, y + headerHeight() - 1, PaperKit.LINE_SOFT);
-		int footerY = y + windowHeight - FOOTER;
-		graphics.fill(x + 8, footerY, x + windowWidth - 8, footerY + 1, PaperKit.LINE_SOFT);
-		if (list != null && list.children().isEmpty()) {
-			Component text = Component.translatable(TEXT + (!rows.isEmpty() ? "no_match" : answered ? "empty" : "loading"));
-			String shown = PaperKit.oneLine(font, text.getString(), windowWidth - 40);
-			PaperKit.text(graphics, font, Component.literal(shown), x + (windowWidth - font.width(shown)) / 2,
-					list.getY() + list.getHeight() / 2 - 4, PaperKit.INK_SOFT);
-		}
-		renderFooter(graphics, x, footerY);
-		renderTabs(graphics, this);
+		ordersArea.render(graphics, theme);
+		renderEmptyMessage(graphics);
 		renderRowTooltip(mouseX, mouseY);
-		renderTabTooltip(graphics, this, mouseX, mouseY);
+		if (searchBox != null && searchBox.overClear(mouseX, mouseY)) {
+			LifeformTooltip.renderVanilla(graphics, font, List.of(Component.translatable("jojo_ripples.choose_lifeform.clear_search")),
+					Math.min(230, Math.max(120, width - 40)), DefaultTooltipPositioner.INSTANCE, mouseX, mouseY);
+		}
+		renderTabTooltip(graphics, this, mouseX, mouseY, false);
 		controls.offerHoverTips(hoverTip, children(), mouseX, mouseY);
 		hoverTip.render(graphics, font, mouseX, mouseY);
+	}
+
+	private void renderEmptyMessage(GuiGraphics graphics) {
+		if (list == null || !list.children().isEmpty()) {
+			return;
+		}
+		List<FollowerRow> rows = ClientFollowerRoster.rows();
+		Component text = Component.translatable(TEXT + (!rows.isEmpty() ? "no_match" : answered ? "empty" : "loading"));
+		int left = left();
+		int right = right();
+		List<FormattedCharSequence> lines = PaperKit.fit(font, text.getString(), right - left - 24, 3);
+		int y = list.getY() + list.getHeight() / 2 - lines.size() * 5;
+		for (FormattedCharSequence line : lines) {
+			HamonWindow.text(graphics, font, theme, line, left + (right - left - font.width(line)) / 2, y, theme.soft);
+			y += 10;
+		}
 	}
 
 	@Override
@@ -525,7 +522,7 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 		else if (hovered == null && minecraft.getLastInputType().isKeyboard() && getFocused() == list
 				&& list.getFocused() != null) {
 			shown = list.getFocused();
-			anchorX = getWindowX(this) + windowWidth / 2;
+			anchorX = left() + (right() - left()) / 2;
 		}
 		if (shown == null) {
 			return;
@@ -542,27 +539,34 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 		int clampedTop = Mth.clamp(top - 2, list.getY(), list.getBottom());
 		setTooltipForNextRenderPass(lines, new BelowOrAboveWidgetTooltipPositioner(
 				new ScreenRectangle(anchorX, clampedTop, 1, FollowerRosterList.ROW_HEIGHT - 2)), true);
-		FollowerTooltips.paper();
 	}
 
-	private void renderFooter(GuiGraphics graphics, int x, int footerY) {
-		int doneWidth = Math.max(50, font.width(CommonComponents.GUI_DONE) + 16);
-		int room = windowWidth - 18 - doneWidth - 6;
-		Component text;
-		int color;
+	// at the foot of the inside: an answer for a while (good or refused), else what a click does at the left and how many
+	// followers and picked at the right
+	private void renderFooter(GuiGraphics graphics) {
+		int left = left();
+		int right = right();
+		int y = footerY() + 3;
 		Component notice = ClientFollowerRoster.notice();
 		if (notice != null && Util.getMillis() < noticeUntil) {
-			text = notice;
-			color = ClientFollowerRoster.noticeRefused() ? PaperKit.ERROR : PaperKit.ON;
-		}
-		else if (!ClientFollowerRoster.rows().isEmpty()) {
-			text = Component.translatable(TEXT + (picked.isEmpty() ? "hint_pick" : "hint_order"));
-			color = PaperKit.INK_FAINT;
-		}
-		else {
+			String shown = PaperKit.oneLine(font, notice.getString(), right - left);
+			HamonWindow.text(graphics, font, theme, Component.literal(shown), left, y,
+					ClientFollowerRoster.noticeRefused() ? theme.bad : theme.good);
 			return;
 		}
-		String shown = PaperKit.oneLine(font, text.getString(), room);
-		PaperKit.text(graphics, font, Component.literal(shown), x + 9, footerY + 10, color);
+		List<FollowerRow> rows = ClientFollowerRoster.rows();
+		if (rows.isEmpty()) {
+			return;
+		}
+		String summary = Component.translatable(TEXT + "summary", rows.size(), picked.size()).getString();
+		int summaryWidth = font.width(summary);
+		int hintRight = right;
+		if (summaryWidth <= (right - left) / 2) {
+			HamonWindow.text(graphics, font, theme, Component.literal(summary), right - summaryWidth, y, theme.text);
+			hintRight -= summaryWidth + 8;
+		}
+		Component hint = Component.translatable(TEXT + (picked.isEmpty() ? "hint_pick" : "hint_order"));
+		String shown = PaperKit.oneLine(font, hint.getString(), hintRight - left);
+		HamonWindow.text(graphics, font, theme, Component.literal(shown), left, y, theme.soft);
 	}
 }
