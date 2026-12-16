@@ -239,6 +239,7 @@
   "jojo_ripples.config.screen.status.save_failed": "Не вдалося зберегти файл налаштувань. Нічого не змінилося.",
   "jojo_ripples.config.screen.unit.seconds": "%s с",
   "jojo_ripples.config.screen.unit.per_second": "%s/с",
+  "jojo_ripples.config.screen.unit.per_second_squared": "%s/с²",
   "jojo_ripples.config.screen.advanced": "Додатково",
   "jojo_ripples.config.screen.resolve_bgm.open_folder": "Відкрити теку",
   "jojo_ripples.config.screen.resolve_bgm.preview": "Прослухати",

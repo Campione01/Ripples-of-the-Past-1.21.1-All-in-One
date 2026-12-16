@@ -313,6 +313,7 @@
   "jojo_ripples.config.screen.status.save_failed": "儲存失敗，未變更任何設定。",
   "jojo_ripples.config.screen.unit.seconds": "%s 秒",
   "jojo_ripples.config.screen.unit.per_second": "%s/秒",
+  "jojo_ripples.config.screen.unit.per_second_squared": "%s/秒²",
   "jojo_ripples.config.screen.advanced": "進階",
   "jojo_ripples.config.screen.resolve_bgm.open_folder": "開啟資料夾",
   "jojo_ripples.config.screen.resolve_bgm.preview": "試聽",

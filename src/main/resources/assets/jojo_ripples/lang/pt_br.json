@@ -245,6 +245,7 @@
   "jojo_ripples.config.screen.status.save_failed": "Não foi possível salvar o arquivo de configurações. Nada mudou.",
   "jojo_ripples.config.screen.unit.seconds": "%s s",
   "jojo_ripples.config.screen.unit.per_second": "%s/s",
+  "jojo_ripples.config.screen.unit.per_second_squared": "%s/s²",
   "jojo_ripples.config.screen.advanced": "Avançado",
   "jojo_ripples.config.screen.resolve_bgm.open_folder": "Abrir pasta",
   "jojo_ripples.config.screen.resolve_bgm.preview": "Ouvir",

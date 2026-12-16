@@ -45,7 +45,7 @@ public final class ConfigScreenGameTests {
 					"preview.title", "preview.changes", "preview.none", "preview.apply", "preview.restart", "status.saved", "status.reset",
 					"status.preset_applied", "status.waiting", "status.no_answer", "status.forbidden", "status.invalid_value",
 					"status.unavailable", "status.unknown_key", "status.unknown_group", "status.unknown_preset", "status.save_failed",
-					"unit.seconds", "unit.per_second", "advanced", "resolve_bgm.open_folder", "resolve_bgm.preview", "resolve_bgm.stop",
+					"unit.seconds", "unit.per_second", "unit.per_second_squared", "advanced", "resolve_bgm.open_folder", "resolve_bgm.preview", "resolve_bgm.stop",
 					"resolve_bgm.cannot_play")
 					.map(key -> SCREEN + key),
 			Stream.of("presets", "effects", "hud", "controls", "your_stand", "stand_display", "time_stop_client", "hamon_vampire", "stand_aura",
@@ -66,7 +66,7 @@ public final class ConfigScreenGameTests {
 	// words that stay the same in that language, a name of the world's own, and the unit symbols (s, /s)
 	private static final List<String> SAME_AS_ENGLISH = List.of(
 			ConfigWidgetRules.SECTION_TEXT + "hud", ConfigWidgetRules.SECTION_TEXT + "hamon", ConfigWidgetRules.SECTION_TEXT + "stand",
-			SCREEN + "page.client", ConfigWidgetRules.OPTION_TEXT + "standBodyThroughWalls.standard", SCREEN + "unit.seconds", SCREEN + "unit.per_second",
+			SCREEN + "page.client", ConfigWidgetRules.OPTION_TEXT + "standBodyThroughWalls.standard", SCREEN + "unit.seconds", SCREEN + "unit.per_second", SCREEN + "unit.per_second_squared",
 			"jojo_ripples.config.title");
 
 	private ConfigScreenGameTests() {}

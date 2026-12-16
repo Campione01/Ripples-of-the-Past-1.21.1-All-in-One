@@ -304,6 +304,7 @@
   "jojo_ripples.config.screen.status.save_failed": "Failed to save; no changes applied.",
   "jojo_ripples.config.screen.unit.seconds": "%s s",
   "jojo_ripples.config.screen.unit.per_second": "%s/s",
+  "jojo_ripples.config.screen.unit.per_second_squared": "%s/s²",
   "jojo_ripples.config.screen.advanced": "Advanced",
   "jojo_ripples.config.screen.resolve_bgm.open_folder": "Open folder",
   "jojo_ripples.config.screen.resolve_bgm.preview": "Preview",

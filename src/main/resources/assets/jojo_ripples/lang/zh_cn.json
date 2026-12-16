@@ -305,6 +305,7 @@
   "jojo_ripples.config.screen.status.save_failed": "保存失败，未改动任何设置。",
   "jojo_ripples.config.screen.unit.seconds": "%s 秒",
   "jojo_ripples.config.screen.unit.per_second": "%s/秒",
+  "jojo_ripples.config.screen.unit.per_second_squared": "%s/秒²",
   "jojo_ripples.config.screen.advanced": "高级",
   "jojo_ripples.config.screen.resolve_bgm.open_folder": "打开文件夹",
   "jojo_ripples.config.screen.resolve_bgm.preview": "试听",
