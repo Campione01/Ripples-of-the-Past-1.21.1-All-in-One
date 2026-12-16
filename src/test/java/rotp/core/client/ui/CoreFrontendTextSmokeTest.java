@@ -12,6 +12,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 import rotp.core.client.ui.text.StandSkillText;
+import rotp.core.impl.powers.vampirism.client.VampirismStatsScreen;
 
 import net.minecraft.network.chat.Component;
 
@@ -107,6 +108,7 @@ public final class CoreFrontendTextSmokeTest {
 			}
 		}
 		skillStats();
+		vampireBackbone();
 	}
 
 	// WP-T1: a skill's numbers live in ".stats"; the description shows them only while Shift is held, else a hint
@@ -166,6 +168,20 @@ public final class CoreFrontendTextSmokeTest {
 		}
 		catch (IOException e) {
 			throw new IllegalStateException("CoreFrontendTextSmokeTest: cannot read " + path, e);
+		}
+	}
+
+	// the vampire stats page counts the backbone in game ticks, shows seconds, and says so in every language
+	private static void vampireBackbone() {
+		require("0.0".equals(VampirismStatsScreen.backboneSeconds(0)) && "1.0".equals(VampirismStatsScreen.backboneSeconds(20))
+				&& "120.0".equals(VampirismStatsScreen.backboneSeconds(2400)) && "0.5".equals(VampirismStatsScreen.backboneSeconds(10)),
+				"the backbone counter is shown in seconds");
+		for (String locale : LOCALES) {
+			JsonObject lang = lang(locale);
+			String line = text(lang, "jojo_ripples.vampirism.stats.backbone");
+			require(!line.toLowerCase().contains("tick") && !line.contains("刻") && line.contains("%s")
+					&& (locale.startsWith("zh") ? line.contains("秒") : line.endsWith(" s")), locale + ": the backbone line counts seconds");
+			require(!lang.has("jojo_ripples.hamon.stats.training"), locale + ": the unused training-ticks line is gone");
 		}
 	}
 
