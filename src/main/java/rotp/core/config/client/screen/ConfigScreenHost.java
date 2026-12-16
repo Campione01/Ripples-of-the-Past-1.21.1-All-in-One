@@ -19,6 +19,12 @@ public interface ConfigScreenHost {
 
 	Font font();
 
+	/**
+	 * The classic look (ClientModSettings.uiStyle CLASSIC): the rows where they were before the Stands' cards took theirs,
+	 * no drawers and no folding groups. Units, fixes and checks are the same in both looks.
+	 */
+	boolean classic();
+
 	boolean editable();
 
 	/** Whether this row can be changed now: a Stand card's client rows can where the server's cannot. */

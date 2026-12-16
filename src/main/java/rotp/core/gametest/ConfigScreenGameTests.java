@@ -50,7 +50,9 @@ public final class ConfigScreenGameTests {
 					"standBodyThroughWalls.standard", "standBodyThroughWalls.phasing").map(key -> ConfigWidgetRules.OPTION_TEXT + key),
 			Stream.of("standStatsTranslucency", "standStatsTranslucency.tooltip", "standStatsInvertBnW", "standStatsInvertBnW.tooltip",
 					"toggleDisableHotbars", "toggleDisableHotbars.tooltip").map(key -> ConfigWidgetRules.CLIENT_TEXT + key),
-			Stream.of("defaults", "defaults.desc", "defaults_title").map(key -> "jojo_ripples.config.preset." + key)).flatMap(s -> s).toList();
+			Stream.of("defaults", "defaults.desc", "defaults_title").map(key -> "jojo_ripples.config.preset." + key),
+			// the classic look's heading of an add-on shared by several Stands (uiStyle CLASSIC)
+			Stream.of("jojo_ripples.config.stand.group.addon_shared_classic")).flatMap(s -> s).toList();
 
 	// words that stay the same in that language, a name of the world's own, and the unit symbols (s, /s)
 	private static final List<String> SAME_AS_ENGLISH = List.of(

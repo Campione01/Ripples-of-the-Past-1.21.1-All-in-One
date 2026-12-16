@@ -33,6 +33,8 @@ import rotp.core.client.ui.screen_jojomenu.JojoMenuTabs;
 import rotp.core.client.ui.screen_jojomenu.Tab;
 import rotp.core.client.ui.screen_jojomenu.TabCategory;
 import rotp.core.client.ui.utils.tooltip.TooltipParams;
+import rotp.core.config.client.ClientModSettings;
+import rotp.core.config.client.UiStyle;
 import rotp.core.config.client.screen.ConfigControls.PaperAction;
 import rotp.core.config.client.screen.PaperUi.Glyph;
 import rotp.core.config.editor.ConfigEntry;
@@ -61,11 +63,15 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 	private static final int MAX_HEIGHT = 380;
 	private static final int SIDE_TABS = 60;
 	private static final int HEADER = 21;
+	// the classic look's header has room for the page's subtitle on a tall enough window
+	private static final int TALL_HEADER_FROM = 190;
 	private static final int FOOTER = 26;
 	private static final long OK_NOTICE_MILLIS = 2500;
 	private static final long ERROR_NOTICE_MILLIS = 7000;
-	// what is folded stays folded while the game runs: the advanced drawers (the aura's and body size's fine tuning) start folded
-	private static final Set<String> COLLAPSED = new HashSet<>(ConfigWidgetRules.drawerIds());
+	// what is folded stays folded while the game runs: the advanced drawers (the aura's and body size's fine tuning) start folded,
+	// and in the classic look the aura's whole section
+	private static final Set<String> COLLAPSED = new HashSet<>(ConfigWidgetRules.foldedAtStart(false));
+	private static final Set<String> CLASSIC_COLLAPSED = new HashSet<>(ConfigWidgetRules.foldedAtStart(true));
 	// an add-on's block is the other way round: hundreds of rows start folded, and what was opened stays open
 	private static final Set<String> OPEN_BLOCKS = new HashSet<>();
 	private static final int TOOLBAR = 22;
@@ -93,6 +99,7 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 	private @Nullable PaperAction partButton;
 	private Access builtFor;
 	private int builtEntries;
+	private boolean builtClassic;
 	private boolean focusedOnce;
 	private @Nullable Component statusText;
 	private int statusColor;
@@ -119,8 +126,9 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 
 	private StandsPageStore standsStore() {
 		if (standsStore == null) {
-			// a client row's place depends on the client's Stands alone, which do not change while the screen is open
-			StandConfigBindings.Stands cards = new StandConfigBindings.Stands(Set.of(), clientStands());
+			// a client row's place depends on the client's Stands alone, which do not change while the screen is open (a switch
+			// of the look makes the store anew)
+			StandConfigBindings.Stands cards = ConfigWidgetRules.cardStands(Set.of(), clientStands(), classic());
 			standsStore = new StandsPageStore(serverStore(), clientStore(), entry -> ConfigWidgetRules.isOnStandsPage(entry, cards));
 		}
 		return standsStore;
@@ -148,6 +156,11 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 	@Override
 	public net.minecraft.client.gui.Font font() {
 		return font;
+	}
+
+	@Override
+	public boolean classic() {
+		return ClientModSettings.getInstance() != null && ClientModSettings.getSettingsReadOnly().uiStyle == UiStyle.CLASSIC;
 	}
 
 	@Override
@@ -205,7 +218,7 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 	public StandConfigBindings.Stands stands() {
 		// the Client page asks no server: its rows are the client's alone
 		Set<ResourceLocation> server = page == Page.CLIENT ? Set.of() : ConfigWidgetRules.standIds(serverStore().entries());
-		return new StandConfigBindings.Stands(server, clientStands());
+		return ConfigWidgetRules.cardStands(server, clientStands(), classic());
 	}
 
 	/** The Stands this game has: a client row of one goes to its card, whatever the server says. */
@@ -224,7 +237,7 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 	}
 
 	private int headerHeight() {
-		return HEADER;
+		return classic() && windowHeight >= TALL_HEADER_FROM ? 33 : HEADER;
 	}
 
 	private @Nullable Component bandMessage() {
@@ -289,6 +302,7 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		list.setScrollAmount(scroll);
 		builtFor = store().access();
 		builtEntries = store().entries().size();
+		builtClassic = classic();
 	}
 
 	private void rebuildRows() {
@@ -299,8 +313,8 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 			}
 		}
 		else {
-			list.rebuild(page == Page.CLIENT ? ConfigEntry.Side.CLIENT : ConfigEntry.Side.SERVER, COLLAPSED, OPEN_BLOCKS,
-					PAGE_SEARCH.getOrDefault(page, ""), standViews);
+			list.rebuild(page == Page.CLIENT ? ConfigEntry.Side.CLIENT : ConfigEntry.Side.SERVER, classic() ? CLASSIC_COLLAPSED : COLLAPSED,
+					OPEN_BLOCKS, PAGE_SEARCH.getOrDefault(page, ""), standViews);
 		}
 	}
 
@@ -489,7 +503,12 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		if (list != null) {
 			list.tickControls(now);
 		}
-		if (builtFor != store().access() || builtEntries != store().entries().size()) {
+		if (builtClassic != classic()) {
+			// the look was switched on the Client page: the Stands page's store and every row follow it
+			standsStore = null;
+			rebuildWidgets();
+		}
+		else if (builtFor != store().access() || builtEntries != store().entries().size()) {
 			rebuildWidgets();
 		}
 		if (closing && (!store().busy() || now - closingSince > ConfigEditSession.ANSWER_TIMEOUT_MILLIS)) {
@@ -780,6 +799,11 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		int y = getWindowY(this);
 		Component name = pageName(page).copy().withStyle(net.minecraft.ChatFormatting.BOLD);
 		PaperUi.text(graphics, font, name, x + (windowWidth - font.width(name)) / 2, y + 7, PaperUi.INK);
+		if (headerHeight() > HEADER) {
+			String description = Component.translatable(TEXT + pageKey(page) + ".desc").getString();
+			String shown = PaperUi.oneLine(font, description, windowWidth - 24);
+			PaperUi.text(graphics, font, Component.literal(shown), x + (windowWidth - font.width(shown)) / 2, y + 18, PaperUi.INK_SOFT);
+		}
 		int lineY = y + headerHeight() - 2;
 		graphics.fill(x + 8, lineY, x + windowWidth - 8, lineY + 1, PaperUi.LINE_SOFT);
 		int footerY = y + windowHeight - FOOTER;

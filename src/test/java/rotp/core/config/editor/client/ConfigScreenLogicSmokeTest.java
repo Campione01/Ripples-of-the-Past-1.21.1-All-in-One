@@ -86,6 +86,7 @@ public final class ConfigScreenLogicSmokeTest {
 		aSearchFindsTheHudLayoutPage();
 		aSearchHereFindsTheRowsOnStandsCards();
 		theStandsPageSearchFindsACardsRows();
+		theClassicLookKeepsTheRowsWhereTheyWere();
 		System.out.println("Config screen logic smoke test passed");
 	}
 
@@ -118,6 +119,49 @@ public final class ConfigScreenLogicSmokeTest {
 		check(ConfigWidgetRules.sections(Side.CLIENT, List.of(row)).stream()
 						.anyMatch(section -> section.id().equals("hud") && section.entries().contains(row)),
 				"the setting's row is in the HUD section");
+	}
+
+	private static void theClassicLookKeepsTheRowsWhereTheyWere() {
+		StandConfigBindings.Stands all = allStands();
+		Map<String, List<String>> fresh = places(ConfigWidgetRules.cardStands(all.server(), all.client(), false));
+		Map<String, List<String>> classic = places(ConfigWidgetRules.cardStands(all.server(), all.client(), true));
+		check(fresh.get("phantomMomentLeadTicks").equals(List.of("rotp_zkq:killer_queen/client_display")),
+				"the new look puts Killer Queen's lead time on its card");
+		check(classic.get("phantomMomentLeadTicks").equals(List.of("CLIENT/effects")),
+				"the classic look keeps it in Effects: " + classic.get("phantomMomentLeadTicks"));
+		for (ConfigEntry entry : clientWorld()) {
+			check(classic.get(entry.key()).stream().allMatch(place -> place.startsWith("CLIENT/")),
+					"the classic look keeps every client row on the Client page: " + entry.key() + " " + classic.get(entry.key()));
+		}
+		for (ConfigEntry entry : serverWorld()) {
+			check(classic.get(entry.key()).equals(fresh.get(entry.key())),
+					"a server row is where the fixed routing puts it in both looks: " + entry.key() + " " + classic.get(entry.key()));
+		}
+		List<ConfigEntry> aura = new ArrayList<>();
+		for (String leaf : List.of("enabled", "mode", "pulseSpeed", "flameHeight")) {
+			aura.add(new ConfigEntry("standAura." + leaf, "standAura", Side.CLIENT, Kind.BOOLEAN, null, new JsonPrimitive(true),
+					new JsonPrimitive(true), null, null, List.of(), Restart.NONE, false, null));
+		}
+		ConfigWidgetRules.Drawer flat = ConfigWidgetRules.drawer("stand_aura", aura, true);
+		check(flat.main().equals(aura) && flat.advanced().isEmpty(), "the classic look has no drawer: " + flat);
+		check(!ConfigWidgetRules.drawer("stand_aura", aura, false).advanced().isEmpty(), "the new look has");
+		check(ConfigWidgetRules.foldedAtStart(true).equals(java.util.Set.of("stand_aura"))
+						&& ConfigWidgetRules.foldedAtStart(false).equals(ConfigWidgetRules.drawerIds()),
+				"the classic look starts with the aura's section folded, the new one with its drawers");
+		// the screen's part, which needs the game
+		String screen = compactSource("src/main/java/rotp/core/config/client/screen/ModConfigScreen.java");
+		check(screen.contains("returnClientModSettings.getInstance()!=null&&ClientModSettings.getSettingsReadOnly().uiStyle==UiStyle.CLASSIC;")
+						&& screen.contains("classic()?CLASSIC_COLLAPSED:COLLAPSED")
+						&& screen.contains("ConfigWidgetRules.cardStands(Set.of(),clientStands(),classic());")
+						&& screen.contains("if(builtClassic!=classic()){")
+						&& screen.contains("standsStore=null;rebuildWidgets();}elseif(builtFor!=store().access()")
+						&& screen.contains("returnclassic()&&windowHeight>=TALL_HEADER_FROM?33:HEADER;"),
+				"the screen reads the look from the client's settings, folds, places and heads its pages by it, and follows a switch");
+		String rows = compactSource("src/main/java/rotp/core/config/client/screen/ConfigRowList.java");
+		check(rows.contains("if(host.classic()){rows.add(newGroupRow(host,name));returntrue;}")
+						&& rows.contains("host.classic()?classicCardGroupName(group.path()):cardGroupName(group.path())")
+						&& rows.contains("Component.translatable(StandConfigCatalog.TEXT+\"group.addon_shared_classic\",PaperUi.blockName(block.shared().modId()),block.sharedBy())"),
+				"the classic look's groups are headings over their rows, and a card's add-on groups say the add-on");
 	}
 
 	private static void aSearchFindsTheHudLayoutPage() {
@@ -291,8 +335,8 @@ public final class ConfigScreenLogicSmokeTest {
 		check(ConfigWidgetRules.drawerIds().equals(java.util.Set.of("stand_aura_advanced", "body_scale_advanced")), "the drawers start folded");
 		String screen = compactSource("src/main/java/rotp/core/config/client/screen/ModConfigScreen.java");
 		String rows = compactSource("src/main/java/rotp/core/config/client/screen/ConfigRowList.java");
-		check(screen.contains("COLLAPSED=newHashSet<>(ConfigWidgetRules.drawerIds());")
-						&& rows.contains("ConfigWidgetRules.Drawerdrawer=ConfigWidgetRules.drawer(section.id(),found);"),
+		check(screen.contains("COLLAPSED=newHashSet<>(ConfigWidgetRules.foldedAtStart(false));")
+						&& rows.contains("ConfigWidgetRules.Drawerdrawer=ConfigWidgetRules.drawer(section.id(),found,host.classic());"),
 				"the screen folds the drawers and the rows put them under their sections");
 	}
 
@@ -1151,7 +1195,7 @@ public final class ConfigScreenLogicSmokeTest {
 	private static void theScreenGivesTheStandsPageBothStores() {
 		String screen = compactSource("src/main/java/rotp/core/config/client/screen/ModConfigScreen.java");
 		check(screen.contains("caseSTANDS->standsStore();") && screen.contains("newStandsPageStore(serverStore(),clientStore(),")
-						&& screen.contains("returnnewStandConfigBindings.Stands(server,clientStands());"),
+						&& screen.contains("returnConfigWidgetRules.cardStands(server,clientStands(),classic());"),
 				"the Stands page's store is both stores, and every page knows the client's Stands");
 		String rows = compactSource("src/main/java/rotp/core/config/client/screen/ConfigRowList.java");
 		check(rows.contains("booleancanEdit=host.editable(key);") && !rows.contains("booleaneditable=host.editable()&&enabled;"),
