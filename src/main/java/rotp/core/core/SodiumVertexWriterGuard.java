@@ -1,7 +1,9 @@
 package rotp.core.core;
 
 import java.io.IOException;
+import java.io.InputStream;
 
+import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.MethodNode;
@@ -15,38 +17,57 @@ import rotp.core.modcompat.RenderHook;
  * name, so the core needs no Sodium dependency. Only when Sodium's interface is there, extends nothing, and the class
  * already has a public method for each abstract one it declares (the guard is on members, not on Sodium's version);
  * otherwise the class stays as it is and Sodium takes its slower vanilla path, as before.
+ *
+ * <p>Runs inside the mixin plugin: it reads Sodium's interface as raw class bytes and never loads a game or Sodium class.
  */
 public final class SodiumVertexWriterGuard {
 	public static final String WRITER = "net/caffeinemc/mods/sodium/api/vertex/buffer/VertexBufferWriter";
-	private final IrisRenderMixinGuard.ClassBytes classes;
+
+	/** Opens a class file by its resource name ({@code a/b/C.class}); null when there is none. */
+	@FunctionalInterface
+	public interface ClassFiles {
+		InputStream open(String resource) throws IOException;
+	}
+
+	private final ClassFiles files;
 	private boolean looked;
 	private ClassNode writer;
 
 	SodiumVertexWriterGuard() {
-		// Raw bytes: the interface is only read here, never defined or transformed.
-		this(name -> MixinService.getService().getBytecodeProvider().getClassNode(name, false));
+		// Raw bytes through the service: ModLauncher refuses getClassNode(name, false), and nothing is defined here.
+		this(resource -> MixinService.getService().getResourceAsStream(resource));
 	}
 
-	SodiumVertexWriterGuard(IrisRenderMixinGuard.ClassBytes classes) {
-		this.classes = classes;
+	public SodiumVertexWriterGuard(ClassFiles files) {
+		this.files = files;
 	}
 
 	/** Called from the mixin plugin's postApply for the targets of {@code SodiumVertexWriterMixin}. */
-	synchronized void postApply(ClassNode target) {
+	public synchronized void postApply(ClassNode target) {
 		if (!looked) {
 			looked = true;
-			try {
-				writer = classes.read(WRITER.replace('/', '.'));
-			}
-			catch (ClassNotFoundException | IOException | RuntimeException | LinkageError absent) {
-				writer = null;
-			}
+			writer = read(WRITER);
 		}
 		if (writer != null) {
 			String problem = implement(target, writer);
 			if (problem != null) {
 				RenderHook.warnUnavailable("sodium-vertex-writer", target.name, "<interface>", WRITER, problem);
 			}
+		}
+	}
+
+	private ClassNode read(String internalName) {
+		try (InputStream in = files.open(internalName + ".class")) {
+			if (in == null) {
+				return null;
+			}
+			ClassNode node = new ClassNode();
+			new ClassReader(in).accept(node, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+			return node;
+		}
+		catch (IOException | RuntimeException | LinkageError unreadable) {
+			RenderHook.warnUnavailable("sodium-vertex-writer", internalName, "<class>", "", unreadable.toString());
+			return null;
 		}
 	}
 

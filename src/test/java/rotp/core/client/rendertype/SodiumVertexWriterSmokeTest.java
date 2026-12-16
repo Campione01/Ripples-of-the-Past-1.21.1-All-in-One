@@ -1,7 +1,11 @@
 package rotp.core.client.rendertype;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.List;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.Map;
@@ -39,6 +43,7 @@ public final class SodiumVertexWriterSmokeTest {
 	public static void run() {
 		try {
 			guard();
+			pluginPhase();
 			forwarding();
 		}
 		catch (ReflectiveOperationException | IOException failure) {
@@ -76,6 +81,81 @@ public final class SodiumVertexWriterSmokeTest {
 			sub.interfaces.add("net/caffeinemc/mods/sodium/api/vertex/buffer/VertexBufferWriterBase");
 			check(SodiumVertexWriterGuard.implement(extended, sub) != null && !extended.interfaces.contains(WRITER),
 					wrapper + " must stay as it is when the interface extends another one");
+		}
+	}
+
+	/**
+	 * The guard as the mixin plugin runs it, in a loader that records every class it asks for: it reads Sodium's interface as
+	 * class bytes only and reaches no game, Sodium, client or mixin class (a plugin that does voids other mods' mixins).
+	 */
+	private static void pluginPhase() throws ReflectiveOperationException, IOException {
+		ClassWriter bytes = new ClassWriter(0);
+		writerNode().accept(bytes);
+		byte[] writerBytes = bytes.toByteArray();
+		for (boolean present : new boolean[] {true, false}) {
+			for (boolean complete : new boolean[] {true, false}) {
+				RecordingLoader loader = new RecordingLoader();
+				Class<?> guardType = loader.loadClass(SodiumVertexWriterGuard.class.getName());
+				Class<?> filesType = loader.loadClass(SodiumVertexWriterGuard.ClassFiles.class.getName());
+				Object files = Proxy.newProxyInstance(loader, new Class<?>[] {filesType}, (proxy, method, args) ->
+						method.getName().equals("open")
+								? present && (WRITER + ".class").equals(args[0]) ? new ByteArrayInputStream(writerBytes) : null
+								: method.invoke(files(), args));
+				Object guard = guardType.getConstructor(filesType).newInstance(files);
+				ClassNode target = node(SURFACE);
+				if (!complete) {
+					target.methods.removeIf(method -> method.name.equals("sodium$push"));
+				}
+				guardType.getMethod("postApply", ClassNode.class).invoke(guard, target);
+				check(target.interfaces.contains(WRITER) == (present && complete),
+						"the plugin phase must add the interface only with Sodium present and every method there: present="
+								+ present + " complete=" + complete);
+				List<String> early = loader.requested.stream().filter(name -> name.startsWith("net.minecraft.")
+						|| name.startsWith("com.mojang.blaze3d.") || name.startsWith("net.caffeinemc.")
+						|| name.startsWith("net.neoforged.neoforge.") || name.startsWith("rotp.core.client.")
+						|| name.startsWith("rotp.core.mixin.") || name.startsWith("rotp.core.api.")).toList();
+				check(early.isEmpty(), "the plugin phase must load no game, Sodium, client or mixin class: " + early);
+			}
+		}
+	}
+
+	private static Object files() {
+		return new Object();
+	}
+
+	/** Defines the guard and the core helper it may log through itself, and records every class name asked of it. */
+	private static final class RecordingLoader extends ClassLoader {
+		private final List<String> requested = new ArrayList<>();
+
+		private RecordingLoader() {
+			super(SodiumVertexWriterSmokeTest.class.getClassLoader());
+		}
+
+		@Override
+		protected synchronized Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+			requested.add(name);
+			boolean own = name.startsWith(SodiumVertexWriterGuard.class.getName())
+					|| name.startsWith("rotp.core.modcompat.RenderHook");
+			if (!own) {
+				return super.loadClass(name, resolve);
+			}
+			Class<?> type = findLoadedClass(name);
+			if (type == null) {
+				try (InputStream in = getParent().getResourceAsStream(name.replace('.', '/') + ".class")) {
+					if (in == null) {
+						throw new ClassNotFoundException(name);
+					}
+					byte[] raw = in.readAllBytes();
+					type = defineClass(name, raw, 0, raw.length);
+				}
+				catch (IOException failure) {
+					throw new ClassNotFoundException(name, failure);
+				}
+			}
+			if (resolve) {
+				resolveClass(type);
+			}
+			return type;
 		}
 	}
 
