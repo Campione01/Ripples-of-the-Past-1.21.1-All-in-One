@@ -74,6 +74,7 @@ import rotp.core.client.entityanim.AnimPoseThreadIsolationSmokeTest;
 import rotp.core.client.entityrender.stand.HeldBlockViewClearanceSmokeTest;
 import rotp.core.client.input.KeyPairsToldApartSmokeTest;
 import rotp.core.client.input.LeapChoiceSmokeTest;
+import rotp.core.client.ui.WheelFramesSmokeTest;
 import rotp.core.api.client.input.PowerKeyConflictContextsSmokeTest;
 import rotp.core.api.client.render.HeldItemButtonClaimsSmokeTest;
 import rotp.core.client.standskin.StandSkinNamesSmokeTest;
@@ -360,6 +361,10 @@ public final class RotpAddonApiSmokeTest {
 				RotpAddonApi
 						.FEATURE_ABILITY_SELECTION_VISUAL_POLICIES_V1),
 				"ability selection visual policies feature missing");
+		check(RotpAddonApi.supportsFeature(
+				RotpAddonApi
+						.FEATURE_ABILITY_HOTBAR_VISIBILITY_V1),
+				"ability hotbar visibility feature missing");
 		check(RotpAddonApi.supportsFeature(
 				RotpAddonApi
 						.FEATURE_CREEPER_FUSE_SUPPRESSION_PROVIDERS_V1),
@@ -691,6 +696,7 @@ public final class RotpAddonApiSmokeTest {
 		PowerKeyConflictContextsSmokeTest.run();
 		KeyPairsToldApartSmokeTest.run();
 		LeapChoiceSmokeTest.run();
+		WheelFramesSmokeTest.run();
 	}
 
 	private static ResourceLocation id(String namespace, String path) {

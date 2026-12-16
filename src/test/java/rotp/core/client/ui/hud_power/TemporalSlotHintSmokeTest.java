@@ -78,10 +78,10 @@ public final class TemporalSlotHintSmokeTest {
 
 	private static void verifyHudWiring() {
 		String hud = compact(source("client/ui/hud_power/PowerHudControlsElement.java"));
-		int frame = hud.indexOf("HOTBAR_SELECTION.render(guiGraphics.pose(),x-15,y-15,selectionTint);");
+		int frame = hud.indexOf("yieldedSelectionTint(hotbar,green?alpha:selectionTint));");
 		int border = hud.indexOf("renderTemporalHoldBorder(guiGraphics,x,y,slot.sprite,partialTick,alpha);");
 		require(frame >= 0 && border > frame, "the hotbar draws the hold border after the selection frame that hid it");
-		require(hud.contains("HOTBAR_SELECTION.render(guiGraphics.pose(),x-15,y-15,frameTint);}"
+		require(hud.contains("ClassicHotbar.drawSelection(guiGraphics.pose(),green,x,y,green?alpha:frameTint);}"
 				+ "renderTemporalHoldBorder(guiGraphics,x,y,ability,partialTick,alpha);"), "so does a key's own row");
 		String renderAbility = between(hud, "publicstaticvoidrenderAbility(", "privatestaticvoidrenderAbilityCooldownOverlay(");
 		require(!renderAbility.contains("renderTemporalHoldBorder") && !between(hud, "privatestaticvoidrenderTemporalProgress(",

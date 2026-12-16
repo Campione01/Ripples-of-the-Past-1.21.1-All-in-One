@@ -140,6 +140,12 @@ public final class RotpAddonApi {
 			"soul_resolve_eligibility_providers_v1";
 	public static final String FEATURE_ABILITY_SELECTION_VISUAL_POLICIES_V1 =
 			"ability_selection_visual_policies_v1";
+	/**
+	 * The ability hotbar visibility of rotp.core.api.client.render: a client setting keeps one ability off the skill bar
+	 * and the wheel; its key still works.
+	 */
+	public static final String FEATURE_ABILITY_HOTBAR_VISIBILITY_V1 =
+			"ability_hotbar_visibility_v1";
 	public static final String FEATURE_CREEPER_FUSE_SUPPRESSION_PROVIDERS_V1 =
 			"creeper_fuse_suppression_providers_v1";
 	public static final String FEATURE_LIVING_BASE_MODEL_TINT_PROVIDERS_V1 =
@@ -684,6 +690,7 @@ public final class RotpAddonApi {
 			FEATURE_CARRIED_PASSENGER_ACTION_HOOKS_V1,
 			FEATURE_SOUL_RESOLVE_ELIGIBILITY_PROVIDERS_V1,
 			FEATURE_ABILITY_SELECTION_VISUAL_POLICIES_V1,
+			FEATURE_ABILITY_HOTBAR_VISIBILITY_V1,
 			FEATURE_CREEPER_FUSE_SUPPRESSION_PROVIDERS_V1,
 			FEATURE_LIVING_BASE_MODEL_TINT_PROVIDERS_V1,
 			FEATURE_ITEM_MATERIAL_TINT_POLICIES_V1,

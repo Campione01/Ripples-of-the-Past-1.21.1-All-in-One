@@ -157,6 +157,40 @@ assets directly:
 | `jojo_ripples.key.jojo_pose(.desc)`, `jojo_ripples.screen.jojo_poses(.none)` (en_us, zh_cn, zh_tw) | written for this port |
 <!-- end OFFPOSES -->
 
+<!-- lane HUD-V1 (R775) -->
+## Classic HUD (official 1.21.1 port at 47ca1ce1)
+
+The classic UI style shows the official Ripples of the Past for NeoForge 1.21.1
+port's HUD (owner, 2026-12-16). Taken unchanged from StandoByte's repository at
+commit `47ca1ce16aea68dff286756f6d47aba40f8235c7`, with the owner's permission to
+use official assets directly:
+
+| Path under `src/main/resources/assets/jojo_ripples/` | Source |
+| --- | --- |
+| `textures/hud/bars/bar_{horizontal,horizontal_mini,vertical,vertical_mini}_{empty,fill,stamina,scale}.png` (16 files) | official files of the same names, unchanged (202 x 8, 152 x 5, 8 x 102, 5 x 77); they replace the R773 files below |
+| `textures/gui/overlay_hotbar_green.png` | official file of that name, unchanged (512 x 512): the classic skill bar's green slots and selection |
+
+## HUD bars, ability wheel and skill frames (R775 v1, even-rim cold steel)
+
+Drawn for this port in R775 after the owner chose design v1 ("均勻冷鋼邊框"): an ink outline, steel rails and end
+caps the same on every side, a dark trench and bed, fills in four stepped tones. The pixels were set by a script of
+lane HUD-V1 from the colour table and rules of the approved v1 sheets; the powers' icons are the 1.16 files,
+unchanged, drawn in the new sockets. This look is the default; the classic look (client setting `uiStyle`) shows
+the official port's files under `textures/hud/bars/` (see "Classic HUD" above).
+
+Ability wheel and skill frames (R775) — original ROTP pixel art inspired by Iron's Spells 'n Spellbooks (no textures copied or traced)
+
+| Path under `src/main/resources/assets/jojo_ripples/` | Source |
+| --- | --- |
+| `textures/hud/v1/bars/bar_horizontal_{empty,locked}.png` | drawn for this port: the 152 x 10 bar's housing and its locked housing |
+| `textures/hud/v1/bars/bar_horizontal_states.png` | drawn for this port: the shared state rows (alert and gold rims, drain ghost, Hamon reserve, sheen, marks) |
+| `textures/hud/v1/bars/bar_horizontal_{stamina,hamon,vampire,pillarman,zombie}.png` | drawn for this port: each power's fill in its own four tones, with its leading edge, shimmer and bead rows; the stamina colours follow ROTP's file of the same name |
+| `textures/hud/v1/bars/bar_horizontal_mini_{empty,stamina,scale}.png` | drawn for this port: the 152 x 5 mini bar, its fill and its marks |
+| `textures/hud/v1/bars/bar_socket.png` | drawn for this port: the 20 x 20 icon sockets and the lock crossbars |
+| `textures/gui/frames/slot_frames.png` | drawn for this port: the 20 x 20 and 22 x 22 slot frames of the wheel and the skill bar in their states (with the lit held-ready pick ring for its beat), the 18 x 18 paper slots of the control and skill screens, the padlocks, the current-slot pip, the overflow arrows and the wheel's reach dot |
+| (no file) the ability wheel's ring and arc | painted at run time by `WheelRingArt` (code), in the same rules and colours |
+<!-- end lane HUD-V1 -->
+
 <!-- lane ICONS (R773) -->
 ## Boy II Man and Mr. President icons (R773 redraw)
 
@@ -207,10 +241,14 @@ and 77 up (the vertical bars), with the mini bars' colours and marks.
 
 | Path under `src/main/resources/assets/jojo_ripples/` | Source |
 | --- | --- |
-| `textures/hud/bars/bar_{horizontal,horizontal_mini,vertical,vertical_mini}_{empty,fill,stamina,scale}.png` (16 files) | drawn for this port; the stamina colours and the scale marks follow the earlier files of the same names |
 | `textures/hud/bars/stand_exp_bar_{background,progress}.png` | drawn for this port, 152 x 5 in ten equal cells |
 | `textures/hud/stand_resolve/stand_resolve_level_strip.png` | drawn for this port: the Resolve level strip, in the red the strip had |
 | `textures/hud/soul_bar_{background,progress}.png` | drawn for this port: the soul's ascent bar, 152 x 5 in ten equal cells, in the olive yellow of the earlier files of the same names |
+
+The 16 stamina and energy bar files of this style
+(`textures/hud/bars/bar_{horizontal,horizontal_mini,vertical,vertical_mini}_{empty,fill,stamina,scale}.png`)
+were retired on 2026-12-16: the classic UI style draws the official port's files
+of those names (see "Classic HUD" above), the R775 style its own.
 <!-- end lane TUSK-ICONS -->
 
 <!-- lane HUD-EDITOR (R775) -->

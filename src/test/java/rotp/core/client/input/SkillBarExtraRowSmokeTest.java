@@ -114,12 +114,12 @@ public final class SkillBarExtraRowSmokeTest {
 				+ "this.prepareExtraRow(shownExtraRow,input,font);"), "the row is laid out under the HUD's own rows");
 		require(hud.contains("renderExtraRow(x,y,mc,guiGraphics,font,textColor,alpha,controlsEnabled);"), "the row is drawn");
 		require(hud.contains("if(hotbar.keybind!=null&&!hotbar.yieldsUseKey){")
-				&& hud.contains("selectionTint=yieldedSelectionTint(hotbar,selectionTint);HOTBAR_SELECTION.render(")
+				&& hud.contains("ClassicHotbar.drawSelection(guiGraphics.pose(),green,x,y,yieldedSelectionTint(hotbar,green?alpha:selectionTint));")
 				&& hud.contains("returnhotbar.yieldsUseKey?ARGB32.multiply(tint,OTHER_ROW_SELECTION_TINT):tint;")
 				&& hud.contains("row.keybind=row.focused?useKey:null;"),
 				"the use key is drawn beside the one row it acts on, the other row's selection dimmed");
-		require(hud.contains("getHotbarSprite(slots.size()).render(guiGraphics.pose(),x-14,y-14,alpha);")
-				&& hud.contains("slot.usable()?alpha:ARGB32.multiply(alpha,UNUSABLE_ICON_TINT)")
+		require(hud.contains("ClassicHotbar.drawRow(guiGraphics.pose(),x,y,slots.size(),null,alpha);")
+				&& hud.contains("slot.usable()?alpha:ARGB32.multiply(alpha,unusableIconTint())")
 				&& hud.contains("renderCooldownFill(guiGraphics,x,y,slot.cooldown());"),
 				"the row's slots are the bar's own: its sprite, the dim of an unusable move, the cooldown fill");
 		require(hud.contains("row.numberKeys[i]=ExtraRowRules.numberKeyOfSlot(i,powerSelectable);"),

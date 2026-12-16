@@ -25,7 +25,8 @@ import rotp.core.config.client.StandToggle;
  * count, offhand, status column height, air and XP slot holder. No two shown elements share a pixel, none covers a vanilla
  * box, none leaves the screen, except the pairs allowed below with their reason and case. Also: each default box is clear of the
  * vanilla boxes on a quiet screen, an element that comes and goes in seconds never moves one that stays, the boss bars move
- * only right and only as far as they may, and the Resolve box holds what the bar draws. Writes
+ * only right and only as far as they may, and the Resolve box holds what the bar draws. The classic look's boxes keep the
+ * same rules over fewer cases (classicLookKeepsTheContract). Writes
  * build/reports/hud-layout/defaults.tsv for review.
  */
 public final class HudLayoutContractSmokeTest {
@@ -107,6 +108,8 @@ public final class HudLayoutContractSmokeTest {
 
 	private static final Map<String, Allowance> ALLOWED = new HashMap<>();
 	private static Scenario now;
+	/** Whether {@link #coreSpecs} builds the classic look's boxes (UiLook.CLASSIC) instead of the R775 look's. */
+	private static boolean classic;
 	private static boolean rangeShown = true;
 	private static int overtimeRows;
 	private static int rangeWidth;
@@ -163,6 +166,7 @@ public final class HudLayoutContractSmokeTest {
 			}
 			witchHotbarFits(size[0], size[1]);
 		}
+		classicLookKeepsTheContract();
 		Path out = Path.of("build", "reports", "hud-layout", "defaults.tsv");
 		Files.createDirectories(out.getParent());
 		Files.write(out, report, StandardCharsets.UTF_8);
@@ -171,6 +175,32 @@ public final class HudLayoutContractSmokeTest {
 			throw new AssertionError(failures + " layout contract failures in " + FIRST_FAILURES.size() + " kinds; see above");
 		}
 		System.out.println("HUD layout contract smoke test passed (" + checks + " checks); wrote " + out);
+	}
+
+	/**
+	 * The classic look's boxes (the official port's places) under the same rules, at every size, power, Stand, Resolve
+	 * layout and boss bar count, with no effect icons and with a full row of them, each arm, and the busiest status column.
+	 */
+	private static void classicLookKeepsTheContract() {
+		classic = true;
+		List<HudSpec> specs = coreSpecs();
+		for (int[] size : HudLayoutMathSmokeTest.SIZES) {
+			for (Power power : Power.values()) {
+				for (boolean stand : new boolean[] {false, true}) {
+					for (boolean pips : new boolean[] {false, true}) {
+						for (int[] effects : EFFECTS) {
+							for (int bossBars : BOSS_BARS) {
+								for (boolean rightArm : new boolean[] {true, false}) {
+									run(specs, new Scenario(size[0], size[1], power, stand, pips, AttackIndicatorStatus.CROSSHAIR, rightArm,
+											effects[0], effects[1], bossBars, true, Status.HEARTS_AND_ARMOUR, true, Xp.NONE));
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+		classic = false;
 	}
 
 	// sample texts: the widest of en_us and zh_cn, 6 px an ASCII glyph and 9 a CJK one
@@ -231,14 +261,19 @@ public final class HudLayoutContractSmokeTest {
 		BooleanSupplier stand = () -> now.stand();
 		BooleanSupplier hamon = () -> now.power() == Power.HAMON;
 		List<HudSpec> specs = new ArrayList<>();
-		specs.add(CoreHudLayout.template(CoreHudLayout.SKILL_BAR).box(frame -> CoreHudLayout.skillBar(SKILL_BAR_WIDTH, SKILL_BAR_HEIGHT))
-				.reserved(frame -> CoreHudLayout.skillBarReserved(SKILL_BAR_HEIGHT)).visible(anyPower).build());
+		boolean look = classic;
+		specs.add(CoreHudLayout.template(CoreHudLayout.SKILL_BAR).box(frame -> CoreHudLayout.skillBar(SKILL_BAR_WIDTH, SKILL_BAR_HEIGHT, look))
+				.reserved(frame -> CoreHudLayout.skillBarReserved(SKILL_BAR_HEIGHT, look)).visible(anyPower).build());
 		specs.add(spec(CoreHudLayout.POWER_ICON, frame -> CoreHudLayout.powerIcon(), anyPower));
 		specs.add(spec(CoreHudLayout.RESOLVE, frame -> CoreHudLayout.resolve(now.pips()), stand));
-		specs.add(spec(CoreHudLayout.STAMINA, frame -> CoreHudLayout.stamina(false), stand));
-		specs.add(spec(CoreHudLayout.POWER_ENERGY, frame -> CoreHudLayout.energy(energy(now.power())), () -> now.power() != Power.NONE));
-		specs.add(spec(CoreHudLayout.STAND_RANGE, frame -> CoreHudLayout.standRange(rangeWidth, true), () -> now.stand() && rangeShown));
-		specs.add(spec(CoreHudLayout.STAND_TOGGLES, frame -> CoreHudLayout.standToggles(toggles), stand));
+		specs.add(spec(CoreHudLayout.STAMINA, frame -> CoreHudLayout.stamina(false, look), stand));
+		// the classic energy bar takes the stamina bar's row, or the row under it while that shows (PowerHud.placeClassicRows)
+		specs.add(spec(CoreHudLayout.POWER_ENERGY, frame -> look ? CoreHudLayout.classicEnergy(energy(now.power()), now.stand())
+				: CoreHudLayout.energy(energy(now.power())), () -> now.power() != Power.NONE));
+		specs.add(spec(CoreHudLayout.STAND_RANGE, frame -> CoreHudLayout.standRange(rangeWidth, true, look), () -> now.stand() && rangeShown));
+		int skillBarBottom = CoreHudLayout.skillBar(SKILL_BAR_WIDTH, SKILL_BAR_HEIGHT, true).bottom();
+		specs.add(spec(CoreHudLayout.STAND_TOGGLES, frame -> look ? CoreHudLayout.classicStandToggles(toggles, now.anyPower() ? skillBarBottom : -1)
+				: CoreHudLayout.standToggles(toggles), stand));
 		specs.add(spec(CoreHudLayout.STAND_FINISHER, CoreHudLayout::finisher, stand));
 		specs.add(spec(CoreHudLayout.WINDUP, CoreHudLayout::windup, anyPower));
 		specs.add(spec(CoreHudLayout.OUT_OF_BREATH, CoreHudLayout::outOfBreath, hamon));
