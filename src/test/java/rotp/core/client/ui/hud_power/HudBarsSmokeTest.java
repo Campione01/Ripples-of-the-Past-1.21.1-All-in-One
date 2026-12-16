@@ -14,6 +14,7 @@ import javax.imageio.ImageIO;
 import rotp.core.client.ui.UiLook;
 import rotp.core.client.ui.hud_layout.CoreHudLayout;
 import rotp.core.client.ui.hud_layout.HudBox;
+import rotp.core.client.ui.utils.ElementTransparency;
 import rotp.core.config.client.ClientModSettings;
 import rotp.core.config.client.HudBarNumbers;
 import rotp.core.config.client.UiStyle;
@@ -23,8 +24,9 @@ import rotp.core.config.client.UiStyle;
  * cold steel style, an ink outline, steel rails and end caps the same on every side (no light top-left, dark
  * bottom-right), a dark trench and bed, fills in four stepped tones, each power in its own colours, icons kept as 1.16
  * drew them in a symmetric socket, with the motion and the number beside the bar. The classic look (Bars,
- * textures/hud/bars): ROTP's bars, textures and places as they were before R775. Checks the textures, that every bar
- * draws in both looks, and that every housing still goes through the blit add-ons hook.
+ * textures/hud/bars): the official 1.21.1 port's bars, textures and places (owner 12-16: the classic look is the
+ * official one, nothing lengthened or shortened). Checks the textures, that every bar draws in both looks, and that every
+ * housing still goes through the blit add-ons hook.
  */
 public final class HudBarsSmokeTest {
 	private static final String ASSETS = "src/main/resources/assets/jojo_ripples/textures/hud/";
@@ -32,16 +34,8 @@ public final class HudBarsSmokeTest {
 	private static final String CLASSIC = ASSETS + "bars/";
 	private static int checks;
 
-	/** One bar shape: its length along the bar, its thickness, the old scale marks, the old gradient's hues. */
-	private record Shape(String prefix, int length, int thickness, boolean vertical, int[] marks, int[] hues) {}
-
-	/** Every long bar's length since the owner's "都縮短" (12-03): the mini bar's. */
+	/** The Stand exp and soul bars' length since the owner's "都縮短" (12-03): the mini bar's. */
 	private static final int SHORT = 152;
-	private static final int SHORT_VERTICAL = 77;
-	private static final int[] MINI_MARKS = {15, 30, 45, 60, 75, 91, 106, 121, 136};
-	private static final int[] MINI_HUES = {0, 11, 25, 39, 52, 66, 79, 93, 106, 113, 113, 112, 113, 113, 113};
-	private static final int[] VERTICAL_MARKS = {15, 30, 46, 61};
-	private static final int[] VERTICAL_HUES = {2, 30, 58, 85, 112, 113, 113};
 	/** The exp and soul bars: ten equal cells of 14, a notch every 15 columns. */
 	private static final int[] EQUAL_NOTCHES = {15, 30, 45, 60, 75, 90, 105, 120, 135};
 	/** The R775 bar's ten cells of 14 around the 50 % clasp at 75..76. */
@@ -49,24 +43,27 @@ public final class HudBarsSmokeTest {
 	private static final int[] MINI_NOTCHES = {15, 30, 45, 60, 75, 76, 91, 106, 121, 136};
 	private static final String[] POWERS = {"stamina", "hamon", "vampire", "pillarman", "zombie"};
 
-	/** ROTP's bars as R773 left them (core 9bce928d's marks and hues): the classic look's, and the vertical bars'. */
-	private static final Shape[] CLASSIC_SHAPES = {
-		new Shape("bar_horizontal", SHORT, 8, false, MINI_MARKS, MINI_HUES),
-		new Shape("bar_horizontal_mini", SHORT, 5, false, MINI_MARKS, MINI_HUES),
-		new Shape("bar_vertical", SHORT_VERTICAL, 8, true, VERTICAL_MARKS, VERTICAL_HUES),
-		new Shape("bar_vertical_mini", SHORT_VERTICAL, 5, true, VERTICAL_MARKS, VERTICAL_HUES),
-	};
-
-	/** The classic textures R775 had redrawn in place, as they were before it (core b97f8320): the classic look draws them. */
-	private static final String[][] CLASSIC_SHA256 = {
-		{"bar_horizontal_empty.png", "0847b21afd1f320edc9ac8e8a3302301b85c864e11e7f43a24a35c08e4088fb4"},
-		{"bar_horizontal_fill.png", "07711059cf475fa3778e1b2bf7f756dfe852c213abe8bc72f1eed258e633b1f9"},
-		{"bar_horizontal_scale.png", "7e3a1f875af4aa38b4afdd9011898f7aa1a046cbed4a35035fd7428ae5de4338"},
-		{"bar_horizontal_stamina.png", "cf05ca1c0d9ba1d8e4d0fd102c2119943aff3fb278e35b72b04a058c31f4ee09"},
-		{"bar_horizontal_mini_empty.png", "4d7cd109e99b968b787b68b481f33615bdaa82e233acb64fd18c4f347e5f557a"},
-		{"bar_horizontal_mini_fill.png", "0f835d23487507eb3470d94df6ac9f474be91e205a87c90c18e8892a5ab17dcb"},
-		{"bar_horizontal_mini_scale.png", "c15d2bbb3e535723c1c5689a7f35452ff09294a9da4b2208a56c1e175f85ab12"},
-		{"bar_horizontal_mini_stamina.png", "8622c97626cbd9050d5cbe24c2a70eb4d774c730b92e9a541959675c5da249f9"},
+	/**
+	 * The classic look's textures: the official 1.21.1 port's (StandoByte's repository at 47ca1ce1), unchanged, in place of
+	 * the R773 bars of the same names. Each with its size: the bars 202 x 8 and 8 x 102, the mini bars 152 x 5 and 5 x 77.
+	 */
+	private static final String[][] OFFICIAL_SHA256 = {
+		{"bar_horizontal_empty.png", "f0b44ea0667170e82bfafc7b19aeb46a759c6670cb943ef88deec0d92098e60a", "202", "8"},
+		{"bar_horizontal_fill.png", "c5b364e731e558cd836c0c86ad82e8fc7f61f2477a2ba55ed1cfffa7c4792b7e", "202", "8"},
+		{"bar_horizontal_scale.png", "615f444c6be2b375c33137405e55e42a7d937ed54d09ee7009c6414bdbaea120", "202", "8"},
+		{"bar_horizontal_stamina.png", "81a3f70a50d820891271e5c7aeee648b46f3e82fb4c6e4613b195836fafb8940", "202", "8"},
+		{"bar_horizontal_mini_empty.png", "0b8d0ee8bec202e5bd46bca2c3127ebe13ad1a5c5356216021e2cee0142237a7", "152", "5"},
+		{"bar_horizontal_mini_fill.png", "b17405ec3c5dedb5d2d6f914469c0c4db4d7300f18d415ab73f618a3bcf7941d", "152", "5"},
+		{"bar_horizontal_mini_scale.png", "7b6b8d58ca08361d10be290e2525eab0648c6fdb4962181373329daf04635674", "152", "5"},
+		{"bar_horizontal_mini_stamina.png", "88977bd183149dc7fa4e3b2bde762477eadb0c90207d3a41b9454a1912340524", "152", "5"},
+		{"bar_vertical_empty.png", "d02f805afea94f313b1a37b05255f53e43e1d12e1b6aede0472886dced0f29e7", "8", "102"},
+		{"bar_vertical_fill.png", "324b6ab6e37f53f07e7c5fc97a1b79826e845c467c0b92437e1d67245bacd745", "8", "102"},
+		{"bar_vertical_scale.png", "d79592479dc16a1e1f9d4833741d04767fd004b5086a89931b583f1f9bd87fa3", "8", "102"},
+		{"bar_vertical_stamina.png", "9cdd41ac2ca80c18eb0701e0aa970a38626e411c5a2a03c42e5895411b944110", "8", "102"},
+		{"bar_vertical_mini_empty.png", "de1b7dea873f09258fa14edd2a809550aa07ac57a77f14dfa020bd47771d6ecb", "5", "77"},
+		{"bar_vertical_mini_fill.png", "82585fd75e5190e65bd800cdcc2e5301146d779e1bc5be221ea9b43cbece4ea8", "5", "77"},
+		{"bar_vertical_mini_scale.png", "f253a4586657b5b9c9d619c9b4798b27ba88e7c713766c9e7d2acc1328e75ab7", "5", "77"},
+		{"bar_vertical_mini_stamina.png", "ca1202bd5897035e6cf6d92dcf485e238171762e2884f6d2faa44ee69f17d68a", "5", "77"},
 	};
 
 	private HudBarsSmokeTest() {}
@@ -82,9 +79,6 @@ public final class HudBarsSmokeTest {
 		verifyMotion();
 		verifyReadout();
 		verifyClassicTextures();
-		for (Shape shape : CLASSIC_SHAPES) {
-			verifyShape(shape);
-		}
 		verifyExpBar();
 		verifySoulBar();
 		verifyLengths();
@@ -92,6 +86,8 @@ public final class HudBarsSmokeTest {
 		verifyBothLooksDrawn();
 		verifyLayout();
 		verifyClassicLayout();
+		verifyClassicMiniFade();
+		verifyShrinkingBar();
 		verifyResolveStrip();
 		System.out.println("HUD bars smoke test passed (" + checks + " checks)");
 	}
@@ -314,8 +310,10 @@ public final class HudBarsSmokeTest {
 				"the mini bar's fill ends between columns 1 and 151");
 		require(SteelBars.LENGTH == 152 && SteelBars.WIDTH == 10 && SteelBars.LENGTH_MINI == 152 && SteelBars.WIDTH_MINI == 5,
 				"the R775 bar is 152 x 10, its mini bar 152 x 5");
-		require(Bars.HORIZONTAL_LENGTH == 152 && Bars.HORIZONTAL_WIDTH == 8 && Bars.HORIZONTAL_WIDTH_MINI == 5
-				&& Bars.HORIZONTAL_MINI_END == 6, "the classic bar keeps ROTP's 152 x 8, its mini bar 152 x 5 with six fixed end columns");
+		require(Bars.HORIZONTAL_LENGTH == 202 && Bars.HORIZONTAL_WIDTH == 8 && Bars.HORIZONTAL_LENGTH_MINI == 152
+						&& Bars.HORIZONTAL_WIDTH_MINI == 5 && Bars.VERTICAL_HEIGHT == 102 && Bars.VERTICAL_WIDTH == 8
+						&& Bars.VERTICAL_HEIGHT_MINI == 77 && Bars.VERTICAL_WIDTH_MINI == 5 && Bars.HORIZONTAL_MINI_END == 6,
+				"the classic bars are the official port's: 202 x 8, mini 152 x 5 (six fixed end columns at any length), 8 x 102, 5 x 77");
 	}
 
 	private static void verifyMotion() {
@@ -390,10 +388,19 @@ public final class HudBarsSmokeTest {
 		require(BarReadout.value(999.7F).equals("999") && BarReadout.denominator(1000).equals("/1000"), "whole units");
 	}
 
-	/** The classic look draws ROTP's textures, which R775 leaves byte for byte as they were; its own sit in v1/bars. */
+	/** The classic look draws the official port's textures, byte for byte; the R775 look's own sit in v1/bars. */
 	private static void verifyClassicTextures() throws IOException {
-		for (String[] pinned : CLASSIC_SHA256) {
-			require(sha256(CLASSIC + pinned[0]).equals(pinned[1]), "the classic " + pinned[0] + " is ROTP's own, unchanged");
+		for (String[] pinned : OFFICIAL_SHA256) {
+			require(sha256(CLASSIC + pinned[0]).equals(pinned[1]), "the classic " + pinned[0] + " is the official port's, unchanged");
+			BufferedImage im = image(CLASSIC + pinned[0]);
+			require(im.getWidth() == Integer.parseInt(pinned[2]) && im.getHeight() == Integer.parseInt(pinned[3]),
+					pinned[0] + " is " + pinned[2] + " x " + pinned[3]);
+		}
+		String bars = compact(source("client/ui/hud_power/Bars.java"));
+		String hud = compact(source("client/ui/hud_power/PowerHud.java"));
+		for (String[] pinned : OFFICIAL_SHA256) {
+			String path = "\"textures/hud/bars/" + pinned[0] + "\"";
+			require(bars.contains(path) || hud.contains(path), "Bars or the stamina bar names " + pinned[0]);
 		}
 		for (String name : new String[] {"bar_horizontal_hamon.png", "bar_horizontal_locked.png", "bar_horizontal_states.png",
 				"bar_socket.png"}) {
@@ -403,53 +410,6 @@ public final class HudBarsSmokeTest {
 		String steel = compact(source("client/ui/hud_power/SteelBars.java"));
 		require(steel.contains("JojoMod.resLoc(\"textures/hud/v1/bars/\"+name)") && !steel.contains("textures/hud/bars/"),
 				"the R775 bars draw only their own textures");
-	}
-
-	private static void verifyShape(Shape s) throws IOException {
-		BufferedImage empty = image(CLASSIC + s.prefix + "_empty.png");
-		BufferedImage fill = image(CLASSIC + s.prefix + "_fill.png");
-		BufferedImage stamina = image(CLASSIC + s.prefix + "_stamina.png");
-		BufferedImage scale = image(CLASSIC + s.prefix + "_scale.png");
-		for (BufferedImage im : new BufferedImage[] {empty, fill, stamina, scale}) {
-			require(im.getWidth() == (s.vertical ? s.thickness : s.length) && im.getHeight() == (s.vertical ? s.length : s.thickness),
-					s.prefix + ": the bar keeps its size");
-		}
-		int last = s.thickness - 1;
-		require(along(empty, s, 0, 0) >>> 24 == 0 && along(empty, s, s.length - 1, last) >>> 24 == 0
-						&& along(empty, s, 1, 0) >>> 24 == 255 && along(empty, s, 0, 1) >>> 24 == 255,
-				s.prefix + ": the frame's corners are cut by one pixel and its edges are square");
-		int middle = s.thickness / 2;
-		for (int i = 1; i < s.length - 1; i++) {
-			int bed = along(empty, s, i, middle);
-			require(bed >>> 24 == 255 && light(bed) < 70, s.prefix + ": the empty bar is a dark bed at step " + i);
-			int f = along(fill, s, i, middle);
-			require(f >>> 24 == 0 || grey(f), s.prefix + ": the fill is grey, for the code's tint, at step " + i);
-		}
-		// the stamina gradient keeps its hues where they were along the bar
-		for (int k = 0; k < s.hues.length; k++) {
-			int step = 5 + 10 * k;
-			float hue = hue(alongNotch(stamina, s, step, middle));
-			float off = Math.abs(hue - s.hues[k]);
-			require(Math.min(off, 360 - off) <= 14,
-					s.prefix + ": the stamina colour at step " + step + " has hue " + hue + ", was " + s.hues[k]);
-		}
-		// the scale marks the old places, and the fill and the bed have their notch there
-		int[] marked = new int[s.length];
-		int n = 0;
-		for (int i = 0; i < s.length; i++) {
-			if (along(scale, s, i, middle) >>> 24 > 0) {
-				marked[n++] = i;
-			}
-		}
-		require(Arrays.equals(Arrays.copyOf(marked, n), s.marks),
-				s.prefix + ": the scale marks " + Arrays.toString(Arrays.copyOf(marked, n)) + ", expected "
-						+ Arrays.toString(s.marks));
-		for (int m : s.marks) {
-			require(light(along(stamina, s, m, middle)) < light(along(stamina, s, m - 3, middle))
-							&& light(along(stamina, s, m, middle)) < light(along(stamina, s, m + 3, middle))
-							&& light(along(empty, s, m, middle)) <= light(along(empty, s, m + 3, middle)),
-					s.prefix + ": the bar has a notch at the mark " + m);
-		}
 	}
 
 	private static void verifyExpBar() throws IOException {
@@ -487,14 +447,14 @@ public final class HudBarsSmokeTest {
 				"the soul bar is cut into equal cells: notches at " + Arrays.toString(notches(progress)));
 	}
 
-	/** The long bars at the mini length, in their constants; the exp and soul bars centred over the hotbar. */
+	/** The classic bars at the official port's lengths, in their constants; the exp and soul bars centred over the hotbar. */
 	private static void verifyLengths() {
 		String bars = compact(source("client/ui/hud_power/Bars.java"));
-		require(bars.contains("publicstaticfinalintHORIZONTAL_LENGTH=" + SHORT + ";")
-						&& bars.contains("publicstaticfinalintHORIZONTAL_LENGTH_MINI=" + SHORT + ";")
-						&& bars.contains("publicstaticfinalintVERTICAL_HEIGHT=" + SHORT_VERTICAL + ";")
-						&& bars.contains("publicstaticfinalintVERTICAL_HEIGHT_MINI=" + SHORT_VERTICAL + ";"),
-				"every long bar has the mini bar's length");
+		require(bars.contains("publicstaticfinalintHORIZONTAL_LENGTH=202;")
+						&& bars.contains("publicstaticfinalintHORIZONTAL_LENGTH_MINI=152;")
+						&& bars.contains("publicstaticfinalintVERTICAL_HEIGHT=102;")
+						&& bars.contains("publicstaticfinalintVERTICAL_HEIGHT_MINI=77;"),
+				"the classic bars are as long as the official port's");
 		String exp = compact(source("client/ui/hud_misc/StandExpBar.java"));
 		require(exp.contains("publicstaticfinalintWIDTH=" + SHORT + ";") && exp.contains("intx=guiGraphics.guiWidth()/2-WIDTH/2;"),
 				"the Stand exp bar is " + SHORT + " wide, centred over the hotbar");
@@ -564,9 +524,16 @@ public final class HudBarsSmokeTest {
 						&& classicStamina.contains("ARGB.color(highlightAlpha*alpha,0xFF0000)")
 						&& classicStamina.contains("ICON.render(guiGraphics.pose(),x-12,y-6,ARGB.white(alpha));"),
 				"the classic stamina bar is ROTP's: dimmed in resolve mode, the flash a red box, the icon over the bar");
-		require(hud.contains("Bars.renderHorizontalBarWithTranslucent(guiGraphics.pose(),x,y,energyRatio,stabilityRatio,Bars.BAR_HORIZONTAL_FILL,HAMON_COLOR,1.0F);")
+		String classicHamon = body(hud, "privatevoidrenderClassic(GuiGraphicsguiGraphics,DeltaTrackerdeltaTracker,intx,inty,floatenergy,");
+		require(classicHamon.contains("if(stability<=0.0F){return;}floatratio=Mth.clamp(energy/stability,0.0F,1.0F);")
+						&& classicHamon.contains("Bars.renderShrinkingHorizontalBar(guiGraphics.pose(),x,y,ratio,stabilityRatio,Bars.BAR_HORIZONTAL_FILL,HAMON_COLOR,1.0F);")
+						&& classicHamon.contains("ICON.render(guiGraphics.pose(),x-12,y-6,BlitFloat.NO_TINT);")
+						&& hud.contains("renderClassic(guiGraphics,deltaTracker,x,y,hamon.getEnergy(),hamon.getBreathStability(),stabilityRatio);")
 						&& hud.contains("privatestaticfinalintHAMON_COLOR=0xFFFF00;"),
-				"the classic Hamon bar shows its breath stability translucent over the energy, in Hamon yellow");
+				"the classic Hamon bar is the official one: as long as the breath's stability, filled by the energy in it, in Hamon yellow");
+		require(classicHamon.contains("floatlength=Bars.shrunkLength(stabilityRatio);")
+						&& classicHamon.contains("guiGraphics.fill(x+1,y+1,x+Math.round(length)-1,y+Bars.HORIZONTAL_WIDTH-1,ARGB.color(alpha,0xFF0000));"),
+				"the no-energy flash covers the shrunk bar only");
 		for (String power : new String[] {"VampirismPowerType", "ZombiePowerType", "PillarmanPowerType"}) {
 			require(hud.contains("renderClassicBar(guiGraphics,x,y,ratio," + power + ".COLOR,ICON);")
 					&& hud.contains("renderClassicBar(guiGraphics,x,y,0.6F," + power + ".COLOR,ICON);"),
@@ -582,15 +549,23 @@ public final class HudBarsSmokeTest {
 		require(hud.contains(".reserve(stabilityRatio)"), "Hamon's breath stability is the reserve over its energy");
 		require(hud.contains("voidprepareMainPass(){applyLook(UiLook.current());") && hud.contains("booleanclassic=look==UiLook.CLASSIC;")
 						&& hud.contains("CoreHudLayout.energyY(classic)") && hud.contains("CoreHudLayout.rightColumnX(classic)")
-						&& hud.contains("CoreHudLayout.standToggles(1,classic)") && hud.contains("CoreHudLayout.skillBarY(classic)")
+						&& hud.contains("HudBoxtoggles=CoreHudLayout.standToggles(1,classic);") && hud.contains("CoreHudLayout.skillBarY(classic)")
+						&& hud.contains("intbarWidth=CoreHudLayout.barLength(classic)+8;")
 						&& hud.contains("intbarHeight=classic?Bars.HORIZONTAL_WIDTH:SteelBars.WIDTH;"),
 				"each frame the bars, the column right of them and the skill bar go to the chosen look's places");
+		require(hud.contains("if(placedLook==UiLook.CLASSIC){placeClassicRows();}")
+						&& hud.contains("intenergyY=CoreHudLayout.classicEnergyY(gate(staminaBar)||gate(staminaMiniBar));")
+						&& hud.contains("intskillBarBottom=gate(controls)?controls.occupiedBox().bottom():-1;HudBoxtoggles=CoreHudLayout.classicStandToggles(1,skillBarBottom);"),
+				"in the classic look the energy bar takes the stamina bar's row unless that shows, the toggles go under the skill bar");
 		require(count(hud, "CoreHudLayout.barWithIcon(getX(),getY(),UiLook.classic(),CoreHudLayout.INK_") == 5,
 				"the bars pack by the chosen look's boxes");
 		String mini = compact(source("client/ui/hud_power/StaminaMiniBar.java"));
 		require(mini.contains("SteelBars.renderStyledMini(guiGraphics.pose(),getX(),getY(),staminaRatio,SteelBars.MINI_STAMINA);")
-						&& mini.contains("if(UiLook.classic()){Bars.renderHorizontalBarMini(guiGraphics.pose(),getX(),getY(),staminaRatio,PowerHud.Stamina.BAR_HORIZONTAL_MINI_FILL,BlitFloat.NO_TINT,1);return;}"),
-				"the stamina mini bar is styled, and ROTP's in the classic look");
+						&& mini.contains("floatalpha=Math.max((ResolveModeEffect.getResolveEffectLvl(Minecraft.getInstance().player)>=0?0.5F:1)*classicFade.getAlpha(partialTick),ElementTransparency.MIN_ALPHA);")
+						&& mini.contains("Bars.renderHorizontalBarMini(poseStack,x,y,staminaRatio,PowerHud.Stamina.BAR_HORIZONTAL_MINI_FILL,BlitFloat.NO_TINT,alpha);")
+						&& mini.contains("poseStack.translate(x-6,y-3,0);poseStack.scale(0.5F,0.5F,1);PowerHud.Stamina.ICON.render(poseStack,0,0,ARGB.white(alpha));")
+						&& mini.contains("returnUiLook.classic()?showsClassic(") && mini.contains(":shows("),
+				"the stamina mini bar is styled, and the official one in the classic look: its icon at half size, dimmed in resolve mode, fading out once full");
 		String controls = compact(source("client/ui/hud_power/PowerHudControlsElement.java"));
 		require(controls.contains("CoreHudLayout.skillBarReserved(occupiedBox().h(),UiLook.classic())")
 						&& controls.contains("PowerHudControlsElement.SLOT_HEIGHT+2,UiLook.classic());"),
@@ -621,26 +596,78 @@ public final class HudBarsSmokeTest {
 				"the boxes without a look are the R775 look's");
 	}
 
-	/** The classic look's places are ROTP's, as the core had them before R775 (core b97f8320). */
+	/**
+	 * The classic look's places are the official port's (PowerHud.AbilityHud, HamonEnergyBar, StandToggles at 47ca1ce1):
+	 * the bars at (81, 16) 202 long, the range at 81 + 210 + 10, the skill bar at (4, 44), the toggles under it.
+	 */
 	private static void verifyClassicLayout() {
 		require(CoreHudLayout.CLASSIC_BAR_HEIGHT == Bars.HORIZONTAL_WIDTH && CoreHudLayout.barHeight(true) == 8
-				&& CoreHudLayout.barHeight(false) == SteelBars.WIDTH, "the classic bars are ROTP's 8 px");
-		require(CoreHudLayout.energyY(true) == 28 && CoreHudLayout.energyY(false) == CoreHudLayout.ENERGY_Y,
-				"the classic energy bar at 28, 12 under the stamina bar");
-		require(CoreHudLayout.rightColumnX(true) == 251 && CoreHudLayout.rightColumnX(true) == CoreHudLayout.BAR_X + 8 + Bars.HORIZONTAL_LENGTH + 10,
-				"the classic column 10 px right of the bars, at 251");
+				&& CoreHudLayout.barHeight(false) == SteelBars.WIDTH, "the classic bars are the official 8 px");
+		require(CoreHudLayout.CLASSIC_BAR_LENGTH == Bars.HORIZONTAL_LENGTH && CoreHudLayout.barLength(true) == 202
+				&& CoreHudLayout.barLength(false) == SteelBars.LENGTH, "the classic bars are the official 202 px");
+		require(CoreHudLayout.energyY(true) == CoreHudLayout.STAMINA_Y && CoreHudLayout.energyY(false) == CoreHudLayout.ENERGY_Y
+						&& CoreHudLayout.classicEnergyY(false) == 16 && CoreHudLayout.classicEnergyY(true) == 28,
+				"the classic energy bar on the stamina bar's row (the official HamonEnergyBar's 81, 16), the row under it while both show");
+		require(CoreHudLayout.rightColumnX(true) == 301 && CoreHudLayout.rightColumnX(true) == CoreHudLayout.BAR_X + Bars.HORIZONTAL_LENGTH + 8 + 10,
+				"the classic range 10 px right of the stamina element, at 301");
 		require(CoreHudLayout.skillBarY(true) == 44 && CoreHudLayout.skillBar(101, 22, true).equals(new HudBox(4, 44, 101, 22))
-						&& CoreHudLayout.skillBarReserved(22, true).equals(new HudBox(4, 44, CoreHudLayout.SKILL_BAR_BAND, 22)),
-				"the classic skill bar at (4, 44)");
-		require(CoreHudLayout.stamina(false, true).equals(HudBox.ofEdges(82, 13, 241, 27))
-						&& CoreHudLayout.energy(CoreHudLayout.Energy.HAMON, true).equals(HudBox.ofEdges(82, 27, 241, 37))
-						&& CoreHudLayout.energy(CoreHudLayout.Energy.VAMPIRE, true).equals(HudBox.ofEdges(82, 25, 241, 39))
-						&& CoreHudLayout.energy(CoreHudLayout.Energy.PILLAR_MAN, true).equals(HudBox.ofEdges(81, 23, 241, 40)),
-				"the classic bars pack by their icons' ink, as before");
-		require(CoreHudLayout.standToggles(3, true).equals(new HudBox(251, 12, 52, 16))
-						&& CoreHudLayout.standRange(100, true, true).equals(new HudBox(251, 16, 100, 21)),
-				"the classic toggles and range at 251");
-		require(CoreHudLayout.stamina(true, true).equals(CoreHudLayout.stamina(true, false)), "the mini bar's box is the same in both looks");
+						&& CoreHudLayout.skillBarReserved(22, true).equals(new HudBox(4, 44, 237, 22)),
+				"the classic skill bar at (4, 44), packing in the R775 band: the 202 px one reaches the crosshair at 480 px");
+		require(CoreHudLayout.stamina(false, true).equals(HudBox.ofEdges(82, 13, 291, 27))
+						&& CoreHudLayout.energy(CoreHudLayout.Energy.HAMON, true).equals(HudBox.ofEdges(82, 15, 291, 25))
+						&& CoreHudLayout.energy(CoreHudLayout.Energy.VAMPIRE, true).equals(HudBox.ofEdges(82, 13, 291, 27))
+						&& CoreHudLayout.energy(CoreHudLayout.Energy.PILLAR_MAN, true).equals(HudBox.ofEdges(81, 11, 291, 28)),
+				"the classic bars pack by their icons' ink");
+		require(CoreHudLayout.classicEnergy(CoreHudLayout.Energy.HAMON, false).equals(CoreHudLayout.energy(CoreHudLayout.Energy.HAMON, true))
+						&& CoreHudLayout.classicEnergy(CoreHudLayout.Energy.PILLAR_MAN, true).equals(HudBox.ofEdges(81, 23, 291, 40)),
+				"under the stamina bar, the classic energy bar's box starts 12 lower");
+		require(CoreHudLayout.stamina(true, true).equals(HudBox.ofEdges(85, 14, 241, 22))
+						&& CoreHudLayout.stamina(true, false).equals(new HudBox(89, 16, 152, 5)),
+				"the classic mini bar with its half-size icon's ink at (83, 13); the R775 one alone");
+		require(CoreHudLayout.standToggles(3, true).equals(new HudBox(4, 4, 52, 16))
+						&& CoreHudLayout.classicStandToggles(3, 70).equals(new HudBox(4, 70, 52, 16))
+						&& CoreHudLayout.standRange(100, true, true).equals(new HudBox(301, 16, 100, 21)),
+				"the classic toggles at (4, 4), or under the skill bar; the range at 301");
+	}
+
+	/** The classic mini bar, as the official: shown while stamina fills, then 30 ticks at full and 10 fading out. */
+	private static void verifyClassicMiniFade() {
+		ElementTransparency fade = new ElementTransparency();
+		require(StaminaMiniBar.showsClassic(true, false, false, 0.5F, fade) && fade.ticks == 40, "filling: shown, the fade held");
+		for (int i = 0; i < 39; i++) {
+			fade.__tick();
+		}
+		require(StaminaMiniBar.showsClassic(true, false, false, 1F, fade) && fade.getAlpha(0) == 0.1F,
+				"full: still shown 39 ticks on, nearly faded");
+		fade.__tick();
+		require(!StaminaMiniBar.showsClassic(true, false, false, 1F, fade), "40 ticks after it filled: gone");
+		fade.__tick();
+		fade.ticks = 25;
+		require(fade.getAlpha(0) == 1F, "1.5 s at full alpha before the fade");
+		fade.ticks = 0;
+		require(!StaminaMiniBar.showsClassic(true, false, true, 0.5F, fade) && fade.ticks == 40,
+				"the full bar on screen: no mini bar, and the fade starts over for when it goes");
+		fade.ticks = 0;
+		require(!StaminaMiniBar.showsClassic(true, false, true, 1F, fade) && fade.ticks == 40,
+				"the full bar on screen at full stamina: no mini bar, the fade held for when it goes");
+		require(StaminaMiniBar.showsClassic(true, false, false, 1F, fade), "the full bar gone at full stamina: the mini bar shows, then fades");
+		require(!StaminaMiniBar.showsClassic(true, true, false, 0.5F, fade) && !StaminaMiniBar.showsClassic(false, false, false, 0.5F, fade),
+				"creative or no stamina: none");
+	}
+
+	/** The official shrinking bar: its length follows the factor, clamped to the bar. */
+	private static void verifyShrinkingBar() {
+		require(Bars.shrunkLength(1) == 202 && Bars.shrunkLength(0.5F) == 101 && Bars.shrunkLength(2) == 202 && Bars.shrunkLength(-1) == 0,
+				"the bar is 202 at full and shrinks with the factor");
+		String bars = compact(source("client/ui/hud_power/Bars.java"));
+		String shrinking = body(bars, "publicstaticvoidrenderShrinkingHorizontalBar(");
+		require(shrinking.contains("floatlengthLeft=Math.min(fullLength/2,HORIZONTAL_SHRINK_END);")
+						&& shrinking.contains("floatlengthRight=Math.min(fullLength-lengthLeft,HORIZONTAL_SHRINK_END);")
+						&& shrinking.contains("floatfillULength=(fullLength-2)*safeFill+1;")
+						&& shrinking.contains("0,0,fillULength,width,length,width,ARGB.color(alpha,fillTint));")
+						&& shrinking.contains("0,0,fullLength,width,length,width,colorMain);")
+						&& Bars.HORIZONTAL_SHRINK_END == 6,
+				"its six-pixel ends kept, its middle cut, the fill and the scale cut at its end, as the official draws it");
 	}
 
 	private static void verifyResolveStrip() throws IOException {
@@ -677,18 +704,6 @@ public final class HudBarsSmokeTest {
 			}
 		}
 		return x == SteelBars.CLASP_X || x == SteelBars.CLASP_X + 1;
-	}
-
-	/** The pixel at a step along the bar (from its left, or its bottom when vertical) and a row across it. */
-	private static int along(BufferedImage im, Shape s, int step, int across) {
-		return s.vertical ? im.getRGB(across, s.length - 1 - step) : im.getRGB(step, across);
-	}
-
-	/** Like {@link #along} but one step on when the step falls on a notch, to read the cell's own colour. */
-	private static int alongNotch(BufferedImage im, Shape s, int step, int across) {
-		int here = along(im, s, step, across);
-		int next = along(im, s, step + 1, across);
-		return light(here) < light(next) - 30 ? next : here;
 	}
 
 	private static int alpha(BufferedImage im, int x, int y) {

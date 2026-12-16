@@ -67,13 +67,24 @@ public final class CoreHudLayout {
 	public static final int SKILL_BAR_X = 4;
 	/** Three rows clear of the energy bar's socket. */
 	public static final int SKILL_BAR_Y = 50;
-	/** The skill bar packs as wide as the bars above it, so that everything over it in that band moves it down. */
+	/**
+	 * The skill bar packs as wide as the R775 bars above it, so that everything over it in that band moves it down; the
+	 * classic look's too: whatever sits over it starts inside this band, and its 202 px bars' width would reach the
+	 * crosshair's right side on a 480 px wide screen.
+	 */
 	public static final int SKILL_BAR_BAND = BAR_X + 8 + BAR_LENGTH - SKILL_BAR_X;
-	/** The bars and the column right of them as ROTP placed them, kept for the classic look (UiLook.CLASSIC). */
-	public static final int CLASSIC_ENERGY_Y = 28;
+	/**
+	 * The classic look (UiLook.CLASSIC) is the official 1.21.1 port's: its 202 x 8 bars, the energy bar on the stamina
+	 * bar's row, the Stand's range 10 px right of the bars, the skill bar at (4, 44), the toggles under it (at 4, 4
+	 * without it).
+	 */
+	public static final int CLASSIC_BAR_LENGTH = 202;
 	public static final int CLASSIC_BAR_HEIGHT = 8;
-	public static final int CLASSIC_RIGHT_COLUMN_X = BAR_X + 8 + BAR_LENGTH + 10;
+	public static final int CLASSIC_RIGHT_COLUMN_X = BAR_X + 8 + CLASSIC_BAR_LENGTH + 10;
 	public static final int CLASSIC_SKILL_BAR_Y = 44;
+	public static final int CLASSIC_TOGGLES_Y = 4;
+	/** The classic energy bar while the stamina bar shows too: the row under it, where the official port drew one over the other. */
+	public static final int CLASSIC_ENERGY_UNDER_STAMINA_Y = 28;
 	public static final int TOGGLE_STEP = 18;
 	public static final int TOGGLE_SIZE = 16;
 	public static final int ACTION_BAR_GAP = 2;
@@ -114,8 +125,17 @@ public final class CoreHudLayout {
 
 	// the places that differ between the looks ({@code classic}: UiLook.CLASSIC)
 
+	/** The energy bar's row; in the classic look the stamina bar's, the official port's place for it. */
 	public static int energyY(boolean classic) {
-		return classic ? CLASSIC_ENERGY_Y : ENERGY_Y;
+		return classic ? STAMINA_Y : ENERGY_Y;
+	}
+
+	public static int classicEnergyY(boolean staminaShown) {
+		return staminaShown ? CLASSIC_ENERGY_UNDER_STAMINA_Y : STAMINA_Y;
+	}
+
+	public static int barLength(boolean classic) {
+		return classic ? CLASSIC_BAR_LENGTH : BAR_LENGTH;
 	}
 
 	public static int barHeight(boolean classic) {
@@ -149,7 +169,15 @@ public final class CoreHudLayout {
 		int iconX = barX - 12;
 		int iconY = y - 6;
 		return HudBox.ofEdges(Math.min(iconX + ink[0], barX), Math.min(iconY + ink[1], y),
-				barX + BAR_LENGTH, Math.max(iconY + ink[3] + 1, y + CLASSIC_BAR_HEIGHT));
+				barX + CLASSIC_BAR_LENGTH, Math.max(iconY + ink[3] + 1, y + CLASSIC_BAR_HEIGHT));
+	}
+
+	/** The classic mini bar at (barX, y), and its icon at half size at (barX - 6, y - 3) where it has ink. */
+	public static HudBox classicMiniWithIcon(int barX, int y, int[] ink) {
+		int iconX = barX - 6;
+		int iconY = y - 3;
+		return HudBox.ofEdges(Math.min(iconX + ink[0] / 2, barX), Math.min(iconY + ink[1] / 2, y),
+				barX + BAR_LENGTH, Math.max(iconY + (ink[3] + 2) / 2, y + MINI_BAR_HEIGHT));
 	}
 
 	public static HudBox barWithIcon(int x, int y, boolean classic, int[] ink) {
@@ -175,8 +203,11 @@ public final class CoreHudLayout {
 	}
 
 	public static HudBox stamina(boolean mini, boolean classic) {
-		return mini ? new HudBox(BAR_X + 8, STAMINA_Y, BAR_LENGTH, MINI_BAR_HEIGHT)
-				: barWithIcon(BAR_X, STAMINA_Y, classic, INK_STAMINA);
+		if (mini) {
+			return classic ? classicMiniWithIcon(BAR_X + 8, STAMINA_Y, INK_STAMINA)
+					: new HudBox(BAR_X + 8, STAMINA_Y, BAR_LENGTH, MINI_BAR_HEIGHT);
+		}
+		return barWithIcon(BAR_X, STAMINA_Y, classic, INK_STAMINA);
 	}
 
 	/** What packing keeps free for the stamina bar: with its number beside it when {@code readoutWidth} > 0 (the R775 look only). */
@@ -193,6 +224,10 @@ public final class CoreHudLayout {
 		return barWithIcon(BAR_X, energyY(classic), classic, energy.ink());
 	}
 
+	public static HudBox classicEnergy(Energy energy, boolean staminaShown) {
+		return classicBarWithIcon(BAR_X, classicEnergyY(staminaShown), energy.ink());
+	}
+
 	public static HudBox standRange(int textWidth, boolean strengthLine) {
 		return standRange(textWidth, strengthLine, false);
 	}
@@ -205,8 +240,16 @@ public final class CoreHudLayout {
 		return standToggles(shown, false);
 	}
 
+	/** The toggles' row; in the classic look where it stands with no skill bar shown. */
 	public static HudBox standToggles(int shown, boolean classic) {
-		return new HudBox(rightColumnX(classic), 12, Math.max(1, shown) * TOGGLE_STEP - 2, TOGGLE_SIZE);
+		return classic ? classicStandToggles(shown, -1)
+				: new HudBox(RIGHT_COLUMN_X, 12, Math.max(1, shown) * TOGGLE_STEP - 2, TOGGLE_SIZE);
+	}
+
+	/** The classic toggles' row: under the skill bar ending at {@code skillBarBottom}, at (4, 4) when it is not shown (below 0). */
+	public static HudBox classicStandToggles(int shown, int skillBarBottom) {
+		return new HudBox(SKILL_BAR_X, skillBarBottom >= 0 ? skillBarBottom : CLASSIC_TOGGLES_Y,
+				Math.max(1, shown) * TOGGLE_STEP - 2, TOGGLE_SIZE);
 	}
 
 	public static HudBox skillBar(int width, int height) {
@@ -338,7 +381,8 @@ public final class CoreHudLayout {
 					builder.anchor(HudAnchor.TOP_LEFT).stack(HudStack.TOP_LEFT, HudTier.PERSISTENT).tags("stand");
 			case "power_energy" -> builder.anchor(HudAnchor.TOP_LEFT).stack(HudStack.TOP_LEFT, HudTier.PERSISTENT)
 					.tags("power:hamon", "power:vampire", "power:zombie", "power:pillarman");
-			case "stand_toggles" -> builder.anchor(HudAnchor.TOP_LEFT).stack(HudStack.TOP_LEFT, HudTier.TRANSIENT).tags("stand");
+			// placed after the skill bar: the classic look hangs them under it, and a row that comes and goes must not push it
+			case "stand_toggles" -> builder.anchor(HudAnchor.TOP_LEFT).stack(HudStack.TOP_LEFT, HudTier.LAST).tags("stand");
 			case "stand_finisher" -> builder.anchor(HudAnchor.centreOf(HudRef.CROSSHAIR)).tags("stand");
 			case "windup" -> builder.anchor(HudAnchor.centreOf(HudRef.CROSSHAIR)).tags("any");
 			case "out_of_breath" -> builder.anchor(HudAnchor.CENTRE).tags("power:hamon");

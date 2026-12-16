@@ -32,18 +32,24 @@ public final class HudBarIconInkSmokeTest {
 		check(inSocket(CoreHudLayout.stamina(false), CoreHudLayout.STAMINA_Y, CoreHudLayout.INK_STAMINA),
 				"the stamina icon keeps inside its socket");
 		check(CoreHudLayout.stamina(false).equals(HudBox.ofEdges(74, 13, 241, 29)), "stamina covers (74,13)-(241,29)");
-		// the classic look: the 20 px icon at (bar x - 12, y - 6) over ROTP's 8 px bar, packed by its ink
+		// the classic look: the 20 px icon at (bar x - 12, y - 6) over the official 202 x 8 bar, packed by its ink
 		for (CoreHudLayout.Energy energy : CoreHudLayout.Energy.values()) {
 			HudBox box = CoreHudLayout.energy(energy, true);
 			int[] ink = energy.ink();
-			check(box.x() == Math.min(77 + ink[0], 89) && box.y() == Math.min(22 + ink[1], 28)
-					&& box.right() == 241 && box.bottom() == Math.max(22 + ink[3] + 1, 36), energy + " classic box is the bar and the ink");
+			check(box.x() == Math.min(77 + ink[0], 89) && box.y() == Math.min(10 + ink[1], 16)
+					&& box.right() == 291 && box.bottom() == Math.max(10 + ink[3] + 1, 24), energy + " classic box is the bar and the ink");
+			HudBox under = CoreHudLayout.classicEnergy(energy, true);
+			check(under.equals(box.moved(0, 12)), energy + " classic box under the stamina bar is 12 lower");
 		}
-		check(CoreHudLayout.stamina(false, true).equals(HudBox.ofEdges(82, 13, 241, 27)), "classic stamina covers (82,13)-(241,27)");
-		check(CoreHudLayout.energy(CoreHudLayout.Energy.HAMON, true).equals(HudBox.ofEdges(82, 27, 241, 37)), "classic Hamon (82,27)-(241,37)");
-		check(CoreHudLayout.energy(CoreHudLayout.Energy.VAMPIRE, true).equals(HudBox.ofEdges(82, 25, 241, 39)), "classic vampire (82,25)-(241,39)");
-		check(CoreHudLayout.energy(CoreHudLayout.Energy.PILLAR_MAN, true).equals(HudBox.ofEdges(81, 23, 241, 40)),
-				"classic Pillar Man (81,23)-(241,40)");
+		check(CoreHudLayout.stamina(false, true).equals(HudBox.ofEdges(82, 13, 291, 27)), "classic stamina covers (82,13)-(291,27)");
+		check(CoreHudLayout.energy(CoreHudLayout.Energy.HAMON, true).equals(HudBox.ofEdges(82, 15, 291, 25)), "classic Hamon (82,15)-(291,25)");
+		check(CoreHudLayout.energy(CoreHudLayout.Energy.VAMPIRE, true).equals(HudBox.ofEdges(82, 13, 291, 27)), "classic vampire (82,13)-(291,27)");
+		check(CoreHudLayout.energy(CoreHudLayout.Energy.PILLAR_MAN, true).equals(HudBox.ofEdges(81, 11, 291, 28)),
+				"classic Pillar Man (81,11)-(291,28)");
+		// the classic mini bar: the icon at half size at (bar x - 6, y - 3), packed by its ink
+		int[] ink = CoreHudLayout.INK_STAMINA;
+		check(CoreHudLayout.stamina(true, true).equals(HudBox.ofEdges(83 + ink[0] / 2, 13 + ink[1] / 2, 241, 13 + (ink[3] + 2) / 2)),
+				"classic mini stamina covers (85,14)-(241,22)");
 		System.out.println("HUD bar icon ink smoke test passed (" + checks + " checks).");
 	}
 

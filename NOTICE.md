@@ -118,3 +118,14 @@ official Ripples of the Past for NeoForge 1.21.1 sources the owner received on
 bone table that puts the official rig's clips on this port's player model, and
 the pose key were written for this port.
 <!-- end OFFPOSES -->
+
+<!-- lane HUD-V1 (R775) -->
+## Classic HUD from the official 1.21.1 port
+
+The classic UI style shows the HUD of the official Ripples of the Past for
+NeoForge 1.21.1 port by StandoByte, at commit `47ca1ce1` of its repository, with
+the owner's permission to use official assets and code directly: its bar
+textures are taken unchanged, and the classic bars' sizes and places, the
+shrinking Hamon bar and the stamina mini bar's icon and fade follow its code.
+The files are listed in [ASSET_SOURCES.md](ASSET_SOURCES.md), under "Classic HUD".
+<!-- end lane HUD-V1 -->

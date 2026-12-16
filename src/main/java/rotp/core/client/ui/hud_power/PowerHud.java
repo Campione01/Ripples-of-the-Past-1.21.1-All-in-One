@@ -273,6 +273,9 @@ public class PowerHud {
 						/ (double)mc.getWindow().getScreenHeight());
 			}
 			setupRender(isContainer ? TriState.FALSE : TriState.DEFAULT, mouseX, mouseY);
+			if (placedLook == UiLook.CLASSIC) {
+				placeClassicRows();
+			}
 		}
 
 		
@@ -313,8 +316,8 @@ public class PowerHud {
 		public Finisher finisherBar = 			addElement(new Finisher("stand_finisher",
 				HudElement.SnappingH.CENTER, HudElement.SnappingV.CENTER, -16, -16, 32, 32));
 		public Leap leapIcon = 					addElement(new Leap("leap", Leap.SIZE, Leap.SIZE));
-		// right of the stamina bar (CoreHudLayout.standToggles), not under the skill bar, which drew over it
-		public StandTogglesHud standToggles = 	addElement(new StandTogglesHud("stand_toggles",
+		// R775 look: right of the stamina bar's number; classic: under the skill bar (placeClassicRows)
+		public StandTogglesHud standToggles =	addElement(new StandTogglesHud("stand_toggles",
 				CoreHudLayout.RIGHT_COLUMN_X, CoreHudLayout.standToggles(1).y()));
 
 		public AbilityHud() {
@@ -345,7 +348,7 @@ public class PowerHud {
 
 		/**
 		 * Puts the bars, the column right of them and the skill bar where the look has them, when the player switches
-		 * looks: the classic look keeps ROTP's places (CoreHudLayout's CLASSIC_* set), the R775 look its own.
+		 * looks: the classic look has the official port's places (CoreHudLayout's CLASSIC_* set), the R775 look its own.
 		 */
 		void applyLook(UiLook look) {
 			if (look == placedLook) {
@@ -353,15 +356,30 @@ public class PowerHud {
 			}
 			placedLook = look;
 			boolean classic = look == UiLook.CLASSIC;
+			int barWidth = CoreHudLayout.barLength(classic) + 8;
 			int barHeight = classic ? Bars.HORIZONTAL_WIDTH : SteelBars.WIDTH;
-			place(staminaBar, CoreHudLayout.BAR_X, CoreHudLayout.STAMINA_Y, staminaBar.getWidth(), barHeight);
+			place(staminaBar, CoreHudLayout.BAR_X, CoreHudLayout.STAMINA_Y, barWidth, barHeight);
 			for (HudElement energy : List.of(hamonEnergy, vampireEnergy, zombieEnergy, pillarmanEnergy)) {
-				place(energy, CoreHudLayout.BAR_X, CoreHudLayout.energyY(classic), energy.getWidth(), barHeight);
+				place(energy, CoreHudLayout.BAR_X, CoreHudLayout.energyY(classic), barWidth, barHeight);
 			}
-			int column = CoreHudLayout.rightColumnX(classic);
-			place(standRange, column, CoreHudLayout.STAMINA_Y, standRange.getWidth(), standRange.getHeight());
-			place(standToggles, column, CoreHudLayout.standToggles(1, classic).y(), standToggles.getWidth(), standToggles.getHeight());
+			place(standRange, CoreHudLayout.rightColumnX(classic), CoreHudLayout.STAMINA_Y, standRange.getWidth(), standRange.getHeight());
+			HudBox toggles = CoreHudLayout.standToggles(1, classic);
+			place(standToggles, toggles.x(), toggles.y(), standToggles.getWidth(), standToggles.getHeight());
 			place(controls, CoreHudLayout.SKILL_BAR_X, CoreHudLayout.skillBarY(classic), controls.getWidth(), controls.getHeight());
+		}
+
+		/**
+		 * The classic places that follow what shows this frame: the energy bar on the stamina bar's row, or under it while
+		 * that shows too; the toggles under the skill bar, or at (4, 4) without it, as the official port's.
+		 */
+		private void placeClassicRows() {
+			int energyY = CoreHudLayout.classicEnergyY(gate(staminaBar) || gate(staminaMiniBar));
+			for (HudElement energy : List.of(hamonEnergy, vampireEnergy, zombieEnergy, pillarmanEnergy)) {
+				place(energy, CoreHudLayout.BAR_X, energyY, energy.getWidth(), energy.getHeight());
+			}
+			int skillBarBottom = gate(controls) ? controls.occupiedBox().bottom() : -1;
+			HudBox toggles = CoreHudLayout.classicStandToggles(1, skillBarBottom);
+			place(standToggles, toggles.x(), toggles.y(), standToggles.getWidth(), standToggles.getHeight());
 		}
 
 		private static void place(HudElement element, int x, int y, int width, int height) {
@@ -1245,7 +1263,7 @@ public class PowerHud {
 			int x = getX() + 8;
 			int y = getY();
 			if (UiLook.classic()) {
-				Bars.renderHorizontalBarWithTranslucent(guiGraphics.pose(), x, y, 0.6F, 0.85F, Bars.BAR_HORIZONTAL_FILL, HAMON_COLOR, 1.0F);
+				Bars.renderShrinkingHorizontalBar(guiGraphics.pose(), x, y, 0.7F, 0.85F, Bars.BAR_HORIZONTAL_FILL, HAMON_COLOR, 1.0F);
 				ICON.render(guiGraphics.pose(), x - 12, y - 6, BlitFloat.NO_TINT);
 				return;
 			}
@@ -1333,7 +1351,7 @@ public class PowerHud {
 			int x = getX() + 8;
 			int y = getY();
 			if (UiLook.classic()) {
-				renderClassic(guiGraphics, deltaTracker, x, y, energyRatio, stabilityRatio);
+				renderClassic(guiGraphics, deltaTracker, x, y, hamon.getEnergy(), hamon.getBreathStability(), stabilityRatio);
 				return;
 			}
 			float alert = 0;
@@ -1351,21 +1369,30 @@ public class PowerHud {
 					ICON, SteelBars.iconTint(energyRatio, locked), locked ? SteelBars.Crossbar.RED : SteelBars.Crossbar.NONE);
 		}
 
-		// ROTP's bar: the breath stability translucent over the energy, the no-energy flash a red box under the scale
-		private void renderClassic(GuiGraphics guiGraphics, DeltaTracker deltaTracker, int x, int y, float energyRatio,
-				float stabilityRatio) {
-			Bars.renderHorizontalBarWithTranslucent(guiGraphics.pose(), x, y,
-					energyRatio, stabilityRatio, Bars.BAR_HORIZONTAL_FILL, HAMON_COLOR, 1.0F);
+		/**
+		 * The official HamonEnergyBar: the bar as long as the energy the breath holds now (its stability) against the most
+		 * it can hold, filled by the energy in it; none while the breath holds none. The no-energy flash, a red box under
+		 * the scale, as 1.16's.
+		 */
+		private void renderClassic(GuiGraphics guiGraphics, DeltaTracker deltaTracker, int x, int y, float energy,
+				float stability, float stabilityRatio) {
+			if (stability <= 0.0F) {
+				return;
+			}
+			float ratio = Mth.clamp(energy / stability, 0.0F, 1.0F);
+			Bars.renderShrinkingHorizontalBar(guiGraphics.pose(), x, y, ratio, stabilityRatio, Bars.BAR_HORIZONTAL_FILL, HAMON_COLOR, 1.0F);
 			if (noEnergyHighlightTicks > 0) {
+				float length = Bars.shrunkLength(stabilityRatio);
 				float tick = noEnergyHighlightTicks - ClientUtil.partialTick(deltaTracker, false);
 				float alpha = ClientUtil.getHighlightAlpha(tick, 10.0F, 8.0F,
 						tick > 5.0F ? 0.25F : 0.0F, 0.75F);
-				guiGraphics.fill(x + 1, y + 1, x + Bars.HORIZONTAL_LENGTH - 1,
+				guiGraphics.fill(x + 1, y + 1, x + Math.round(length) - 1,
 						y + Bars.HORIZONTAL_WIDTH - 1, ARGB.color(alpha, 0xFF0000));
 				RenderSystem.enableBlend();
 				RenderSystem.defaultBlendFunc();
 				BlitFloat.blit(guiGraphics.pose(), Minecraft.getInstance(), Bars.BAR_HORIZONTAL_SCALE,
-						x, y, Bars.HORIZONTAL_LENGTH, Bars.HORIZONTAL_WIDTH, 0.0F, BlitFloat.NO_TINT);
+						x, y, length, Bars.HORIZONTAL_WIDTH, 0.0F,
+						0, 0, length, Bars.HORIZONTAL_WIDTH, Bars.HORIZONTAL_LENGTH, Bars.HORIZONTAL_WIDTH, BlitFloat.NO_TINT);
 			}
 			ICON.render(guiGraphics.pose(), x - 12, y - 6, BlitFloat.NO_TINT);
 		}
