@@ -118,3 +118,16 @@ official Ripples of the Past for NeoForge 1.21.1 sources the owner received on
 bone table that puts the official rig's clips on this port's player model, and
 the pose key were written for this port.
 <!-- end OFFPOSES -->
+
+<!-- CLASSICUI -->
+## The classic look from the official 0.4 sources
+
+The classic look (`uiStyle` CLASSIC) follows the official Ripples of the Past
+for NeoForge 1.21.1, version 0.4 (StandoByte, commit 47ca1ce1), with the
+owner's permission to use official assets and code: where that version has the
+same screen, the classic look takes its textures, sizes, places and texts, and
+the official skin colour format with its colour for names on white. The files
+taken are listed in [ASSET_SOURCES.md](ASSET_SOURCES.md), under "Classic look
+(official 0.4)". The switch between the two looks and the behaviour fixes both
+keep were written for this port.
+<!-- end CLASSICUI -->

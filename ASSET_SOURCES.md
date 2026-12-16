@@ -249,3 +249,19 @@ The Rock-Paper-Scissors match is drawn in its 1.16.5 window again, from the
 | --- | --- |
 | `textures/gui/rock_paper_scissors.png` | 1.16.5 core `assets/jojo/textures/gui/rock_paper_scissors.png`, unchanged (256 x 256, SHA-256 80da8e85...62619d1) |
 <!-- end lane HUD-EDITOR -->
+
+<!-- lane CORE-UI classic (R775) -->
+## Classic look (official 0.4)
+
+The classic look (`uiStyle` CLASSIC) draws the screens the official Ripples of
+the Past for NeoForge 1.21.1 also has as its version 0.4 draws them (StandoByte,
+commit 47ca1ce1), with the owner's permission to use official assets directly.
+Textures it needs that differ from this port's are taken unchanged and kept
+beside this port's own:
+
+| Path under `src/main/resources/assets/jojo_ripples/` | Source |
+| --- | --- |
+| `textures/gui/classic/container/clothes/clothes_button.png` | official `textures/gui/container/clothes/clothes_button.png`, unchanged (16 x 16, SHA-256 4c52a4d2...7325ffca) |
+| `textures/gui/classic/container/clothes/clothes_button_hovered.png` | official `textures/gui/container/clothes/clothes_button_hovered.png`, unchanged (16 x 16, SHA-256 463b454a...168f047c) |
+| `stand_skins/the_world/skin.json` `color` | official `stand_skins/the_world/skin.json`: the named colours, `text_white_bg` among them |
+<!-- end lane CORE-UI classic -->

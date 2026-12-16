@@ -1,5 +1,6 @@
 package rotp.core.mechanics.clothes.client.ui;
 
+import rotp.core.client.ui.ClassicLook;
 import rotp.core.client.ui.screen_widgets.ImageButton2;
 import rotp.core.client.ui.utils.DynamicButtonVisibility;
 import rotp.core.client.ui.utils.GuiIcon;
@@ -28,17 +29,23 @@ import net.neoforged.neoforge.network.PacketDistributor;
 public class AddClothesButton {
 	public static final GuiIcon BUTTON = new GuiIcon(JojoMod.resLoc("textures/gui/container/clothes/clothes_button.png"), 16, 16);
 	public static final GuiIcon BUTTON_HOVERED = new GuiIcon(JojoMod.resLoc("textures/gui/container/clothes/clothes_button_hovered.png"), 16, 16);
+	// the official 0.4 icons, for the classic look
+	public static final GuiIcon CLASSIC_BUTTON = new GuiIcon(JojoMod.resLoc("textures/gui/classic/container/clothes/clothes_button.png"), 16, 16);
+	public static final GuiIcon CLASSIC_BUTTON_HOVERED = new GuiIcon(JojoMod.resLoc("textures/gui/classic/container/clothes/clothes_button_hovered.png"), 16, 16);
 	
 	@SubscribeEvent(priority = EventPriority.NORMAL)
 	public static void addButton(ScreenEvent.Init.Post event) {
 		Screen screen = event.getScreen();
 		if (screen instanceof EffectRenderingInventoryScreen containerScreen) {
 			Component buttonName = Component.translatable("jojo_ripples.menu.player.clothes");
+			boolean classic = ClassicLook.on();
+			GuiIcon button = classic ? CLASSIC_BUTTON : BUTTON;
+			GuiIcon hovered = classic ? CLASSIC_BUTTON_HOVERED : BUTTON_HOVERED;
 			switch (containerScreen) {
 				case InventoryScreen survivalScreen -> {
 					Button clothesButton = new ImageButton2(
 							containerScreen.getGuiLeft() + 153, containerScreen.getGuiTop() + 63, 16, 16, 
-							BUTTON, BUTTON, BUTTON_HOVERED, BUTTON_HOVERED, 
+							button, button, hovered, hovered,
 							b -> {
 								PacketDistributor.sendToServer(ClNoParamsPacket.of(PacketType.OPEN_CLOTHES));
 							},
@@ -57,7 +64,7 @@ public class AddClothesButton {
 					Component goBackName = Component.translatable("container.inventory");
 					Button goBackButton = new ImageButton2(
 							containerScreen.getGuiLeft() + 153, containerScreen.getGuiTop() + PlayerClothesMenu.TOP_MARGIN + 63, 16, 16, 
-							BUTTON, BUTTON, BUTTON_HOVERED, BUTTON_HOVERED, 
+							button, button, hovered, hovered,
 							b -> {
 								Minecraft mc = Minecraft.getInstance();
 								mc.setScreen(new InventoryScreen(mc.player));
@@ -68,7 +75,7 @@ public class AddClothesButton {
 				case CreativeModeInventoryScreen creativeScreen -> {
 					Button clothesButton = new ImageButton2(
 							containerScreen.getGuiLeft() + 154, containerScreen.getGuiTop() + 32, 16, 16, 
-							BUTTON, BUTTON, BUTTON_HOVERED, BUTTON_HOVERED, 
+							button, button, hovered, hovered,
 							b -> {
 								PacketDistributor.sendToServer(ClNoParamsPacket.of(PacketType.OPEN_CLOTHES));
 							},

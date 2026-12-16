@@ -4,6 +4,7 @@ import java.util.List;
 
 import javax.annotation.Nullable;
 
+import rotp.core.client.ui.ClassicLook;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModItemDataComponents;
 import rotp.core.mechanics.clothes.itemdata.ClothesDataComponent;
@@ -33,6 +34,7 @@ import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.enchantment.EnchantmentEffectComponents;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.level.Level;
+import net.neoforged.fml.loading.FMLEnvironment;
 
 public class ClothesItem extends Item {
 	
@@ -157,8 +159,11 @@ public class ClothesItem extends Item {
 			}
 		});
 
-		clothesSet.getAuthors().ifPresent(authors -> tooltipComponents.add(
-				Component.translatable("jojo_ripples.asset_credits", authors).withStyle(ChatFormatting.DARK_GRAY)));
+		// the classic look credits them where the official version does: over the set's button on the sewing machine
+		if (!FMLEnvironment.dist.isClient() || !ClassicLook.on()) {
+			clothesSet.getAuthors().ifPresent(authors -> tooltipComponents.add(
+					Component.translatable("jojo_ripples.asset_credits", authors).withStyle(ChatFormatting.DARK_GRAY)));
+		}
 
 		var splitPieces = clothes.splitInto(null);
 		if (splitPieces != null) {

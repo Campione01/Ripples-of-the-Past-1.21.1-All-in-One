@@ -147,7 +147,7 @@ public final class HoverTipSmokeTest {
 		require(StandInfoBlocks.modelLeft(100, 230, true) == 100, "a block on the page moved the Stand's model");
 		require(StandInfoBlocks.modelLeft(100, 230, false) + StandInfoBlocks.MODEL_MIDDLE == 100 + 230 / 2,
 				"with no block showing, the Stand's model is off the page's middle");
-		require(page.contains("StandInfoBlocks.modelLeft(x,width,!shownBlocks.isEmpty()),y,35);")
+		require(page.contains("StandInfoBlocks.modelLeft(x,width,ClassicLook.on()||!shownBlocks.isEmpty()),y,35);")
 				&& page.contains("shownBlocks=StandInfoBlocks.visible();") && page.contains("List<StandInfoBlocks.Block>blocks=shownBlocks;"),
 				"the page does not place the model by the blocks it draws this frame");
 		String skins = compact(source("client/standskin/StandSkinsScreen.java"));

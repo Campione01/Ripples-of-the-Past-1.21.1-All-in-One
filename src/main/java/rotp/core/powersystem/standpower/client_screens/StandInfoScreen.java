@@ -7,6 +7,7 @@ import rotp.core.api.client.StandInfoBlocks;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.client.standskin.StandSkinsScreen;
+import rotp.core.client.ui.ClassicLook;
 import rotp.core.client.ui.StandStatsRenderer;
 import rotp.core.client.ui.StandStatsRenderer.CosmeticStandStats;
 import rotp.core.client.ui.StandStatsRenderer.HexagonStandStat;
@@ -250,11 +251,11 @@ public class StandInfoScreen extends Screen implements IJojoMenuScreen {
 		}
 		
 		
-		// stand model
+		// stand model; the official page (the classic look) keeps it at the left, the blocks in the free part right of it
 		if (standRender != null) {
 			float partialTick = ClientUtil.partialTick(Minecraft.getInstance().getTimer(), true);
 			standRender.renderInStandInfo(guiGraphics, mouseX, mouseY, tickCount + partialTick,
-					StandInfoBlocks.modelLeft(x, width, !shownBlocks.isEmpty()), y, 35);
+					StandInfoBlocks.modelLeft(x, width, ClassicLook.on() || !shownBlocks.isEmpty()), y, 35);
 		}
 		
 		
