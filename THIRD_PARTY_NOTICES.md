@@ -39,8 +39,9 @@ The complete MIT text is in `licenses/MIT-MOCHA.txt`.
 - Version: 1.0.1, Maven `javazoom:jlayer:1.0.1`
   (jar SHA-1 `2bfef7a5a4c9af2184ff74b460b6d7d24349b98a`)
 - Source: <http://www.javazoom.net/javalayer/javalayer.html>
-- License: GNU Lesser General Public License (the release's pom names it and
-  links <http://www.gnu.org/copyleft/lesser.html>)
+- License: GNU LGPL, version 2 or later; the 2.1 text is included
+  (the release's pom names the GNU Lesser General Public License and links
+  <http://www.gnu.org/copyleft/lesser.html>)
 - Local use: decodes the player's own MP3 files for the Resolve music
   setting. The jar is shipped unmodified, as a separate library inside the mod
   jar (jar-in-jar), so it can be replaced by another build of the same
