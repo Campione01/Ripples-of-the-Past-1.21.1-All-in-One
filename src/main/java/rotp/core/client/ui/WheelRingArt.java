@@ -35,8 +35,8 @@ public final class WheelRingArt {
 	private static final int OUTSIDE = 0;
 	private static final int RING = 1;
 	private static final int ARC = 2;
-	// a pixel centre this close to a divider's line lies on it (the 45 degree lines run through pixel centres)
-	private static final double ON_LINE = 1.0E-6;
+	// a pixel centre this close to half a pixel off a divider's line lies beside it (the axes run between two pixels)
+	private static final double BESIDE_LINE = 1.0E-6;
 	private static final double DIVIDER_HALF_WIDTH = 0.5 + 1.0E-9;
 
 	private WheelRingArt() {}
@@ -103,17 +103,20 @@ public final class WheelRingArt {
 				}
 				boolean isHovered = part[i] == hovered;
 				boolean isCurrent = !isHovered && part[i] == current;
+				Divider divider = dividerAt(dividers, region[i], dx, dy);
+				boolean hoveredEdge = isHovered;
+				boolean currentEdge = isCurrent;
+				// split by side, a slanted line's pixels would outline either sector in dots, and the rim would cut it off
+				if (divider != null && divider.shared(dx, dy)) {
+					hoveredEdge = divider.borders(hovered);
+					currentEdge = divider.borders(current);
+				}
 				if (layer == 1) {
-					art[i] = isHovered ? RIM_HOVERED : isCurrent ? RIM_CURRENT : RIM;
+					art[i] = hoveredEdge ? RIM_HOVERED : currentEdge ? RIM_CURRENT : RIM;
 					continue;
 				}
-				Divider divider = dividerAt(dividers, region[i], dx, dy);
 				if (divider != null) {
-					// a pixel on the line belongs to both sides
-					boolean onLine = Math.abs(divider.offset(dx, dy)) <= ON_LINE;
-					boolean hoveredSide = onLine ? divider.borders(hovered) : isHovered;
-					boolean currentSide = onLine ? divider.borders(current) : isCurrent;
-					art[i] = hoveredSide ? RIM_HOVERED : currentSide ? RIM_CURRENT : DIVIDER;
+					art[i] = hoveredEdge ? RIM_HOVERED : currentEdge ? RIM_CURRENT : DIVIDER;
 				}
 				else if (layer == 2) {
 					art[i] = isHovered ? TRENCH_HOVERED : TRENCH;
@@ -198,6 +201,14 @@ public final class WheelRingArt {
 
 		boolean covers(double dx, double dy) {
 			return dx * sin - dy * cos > 0 && Math.abs(offset(dx, dy)) <= DIVIDER_HALF_WIDTH;
+		}
+
+		/**
+		 * Whether a pixel it covers is the line itself, an edge of both sides: any but those of a line that runs between two
+		 * pixels, as the axes through the centre's texel corner do, where each of the two keeps to its own side.
+		 */
+		boolean shared(double dx, double dy) {
+			return Math.abs(Math.abs(offset(dx, dy)) - 0.5) > BESIDE_LINE;
 		}
 
 		boolean borders(int part) {

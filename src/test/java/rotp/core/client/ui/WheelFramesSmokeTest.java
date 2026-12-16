@@ -45,6 +45,7 @@ public final class WheelFramesSmokeTest {
 		try {
 			verifyRingEdges();
 			verifyRingStates();
+			verifyOutlinesUnbroken();
 			verifyRingScale();
 			verifyFrameAtlas();
 			verifyVeil();
@@ -147,6 +148,63 @@ public final class WheelFramesSmokeTest {
 						"the painted sector is the one the pointer picks, " + n + " sectors at angle " + angle);
 			}
 		}
+	}
+
+	/**
+	 * The hovered slot is outlined in one unbroken gold line and the current one in one light line, whatever the angle of
+	 * their dividers: the owner judges the ring at 4K, where a dotted edge shows.
+	 */
+	private static void verifyOutlinesUnbroken() {
+		int side = WheelRingArt.size(1);
+		for (int n = 2; n <= 12; n++) {
+			for (int hovered = 0; hovered < n; hovered++) {
+				int[] art = WheelRingArt.paint(new WheelRingArt.Ring(n, hovered, (hovered + 1) % n, 0, -1, -1), 1)[0];
+				requireOnePiece(art, side, n + " sectors, hovered " + hovered);
+			}
+		}
+		for (int slots = 2; slots <= 5; slots++) {
+			for (int hovered = 0; hovered < slots; hovered++) {
+				int[] art = WheelRingArt.paint(new WheelRingArt.Ring(0, -1, -1, slots, hovered, (hovered + 1) % slots), 1)[0];
+				requireOnePiece(art, side, "an arc of " + slots + ", hovered " + hovered);
+			}
+		}
+	}
+
+	private static void requireOnePiece(int[] art, int side, String what) {
+		int gold = pieces(art, side, WheelRingArt.RIM_HOVERED);
+		int light = pieces(art, side, WheelRingArt.RIM_CURRENT);
+		require(gold == 1 && light == 1, what + ": the outlines are unbroken, in pieces gold " + gold + ", light " + light);
+	}
+
+	/** The 8-connected pieces of one colour. */
+	private static int pieces(int[] art, int side, int colour) {
+		boolean[] seen = new boolean[art.length];
+		int[] stack = new int[art.length];
+		int pieces = 0;
+		for (int start = 0; start < art.length; start++) {
+			if (seen[start] || art[start] != colour) {
+				continue;
+			}
+			pieces++;
+			int top = 0;
+			stack[top++] = start;
+			seen[start] = true;
+			while (top > 0) {
+				int i = stack[--top];
+				int x = i % side;
+				int y = i / side;
+				for (int ny = Math.max(0, y - 1); ny <= Math.min(side - 1, y + 1); ny++) {
+					for (int nx = Math.max(0, x - 1); nx <= Math.min(side - 1, x + 1); nx++) {
+						int j = ny * side + nx;
+						if (!seen[j] && art[j] == colour) {
+							seen[j] = true;
+							stack[top++] = j;
+						}
+					}
+				}
+			}
+		}
+		return pieces;
 	}
 
 	/** Painted at the wheel's scale, the edges stay one pixel wide. */
