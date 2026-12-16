@@ -29,6 +29,7 @@ import rotp.core.config.editor.ConfigEditResult;
 import rotp.core.config.editor.ConfigEditResult.Status;
 import rotp.core.config.editor.ConfigEntry;
 import rotp.core.config.editor.client.ClientConfigEditor;
+import rotp.core.config.editor.client.ClientConfigStore;
 
 @GameTestHolder(ClientConfigEditorGameTests.NAMESPACE)
 @PrefixGameTestTemplate(false)
@@ -45,6 +46,15 @@ public final class ClientConfigEditorGameTests {
 			  "standAura": {"enabled": false, "framebufferScale": 2.0},
 			  "broadcasted": {"standSide": "LEFT", "standAimAssist": false},
 			  "futureSetting": {"keepOnRead": true}
+			}
+			""";
+	// the skins picked ahead for Stands and the HUD layout's placements: maps kept by screens of their own
+	private static final String PICKS_JSON = """
+			{
+			  "standTransparency": 30.0,
+			  "hudLayout": {"version": 1, "elements": {"jojo_ripples:leap": {"dx": 3, "dy": 4, "scale": 1.5}}},
+			  "standSkinPresets": {"version": 1, "skins": {"jojo_ripples:star_platinum": "jojo_ripples:star_platinum_part4",
+			    "rotp_gone:stand": "rotp_gone:skin"}}
 			}
 			""";
 
@@ -75,6 +85,41 @@ public final class ClientConfigEditorGameTests {
 			assertValue(helper, entries, "broadcasted.standSide", new JsonPrimitive("LEFT"));
 			assertValue(helper, entries, "broadcasted.standAimAssist", new JsonPrimitive(false));
 			helper.assertTrue(Files.readString(file).equals(LEGACY_JSON), "Reading legacy data must not rewrite it");
+		});
+		helper.succeed();
+	}
+
+	// the picks and placements are leaves of the file outside the schema: no edit or reset of the settings screen takes them
+	@GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 30)
+	public static void pickedSkinsAndPlacementsOutliveEveryReset(GameTestHelper helper) throws Exception {
+		withSettings(helper, PICKS_JSON, file -> {
+			Map<String, ConfigEntry> entries = entriesByKey();
+			Map<String, JsonElement> defaults = flatten(GSON.toJsonTree(new ClientModSettings.Settings()).getAsJsonObject());
+			helper.assertTrue(entries.keySet().equals(defaults.keySet()), "Schema must cover exactly the persisted JSON leaves");
+			Map<String, JsonElement> picks = outsideSchema(liveLeaves(), entries);
+			helper.assertTrue(picks.keySet().equals(Set.of("standSkinPresets.skins.jojo_ripples:star_platinum",
+					"standSkinPresets.skins.rotp_gone:stand", "hudLayout.elements.jojo_ripples:leap.dx",
+					"hudLayout.elements.jojo_ripples:leap.dy", "hudLayout.elements.jojo_ripples:leap.scale")),
+					"Only the picked skins and the placements lie outside the schema: " + picks.keySet());
+
+			assertChanged(helper, ClientConfigEditor.set("standOutline", new JsonPrimitive(false)), Set.of("standOutline"));
+			helper.assertTrue(outsideSchema(readSaved(file), entries).equals(picks), "An edit must keep the picked skins and placements");
+			helper.assertTrue(new ClientConfigStore().resetAll(null), "The settings screen's reset all must succeed");
+			Map<String, JsonElement> saved = readSaved(file);
+			helper.assertTrue(saved.get("standOutline").equals(entries.get("standOutline").defaultValue())
+					&& saved.get("standTransparency").equals(entries.get("standTransparency").defaultValue()),
+					"Reset all must reset and save the settings it shows");
+			helper.assertTrue(outsideSchema(saved, entries).equals(picks) && outsideSchema(liveLeaves(), entries).equals(picks),
+					"Reset all must keep the picked skins and placements");
+
+			assertChanged(helper, ClientConfigEditor.set("standSkinPresets.version", new JsonPrimitive(2)), Set.of("standSkinPresets.version"));
+			for (String group : entries.values().stream().map(ConfigEntry::group).distinct().toList()) {
+				helper.assertTrue(ClientConfigEditor.resetGroup(group).status() == Status.OK, "Group reset failed: " + group);
+			}
+			helper.assertTrue(ClientModSettings.getSettingsReadOnly().standSkinPresets.version == 1,
+					"The presets' version row resets with its own group");
+			helper.assertTrue(outsideSchema(readSaved(file), entries).equals(picks) && outsideSchema(liveLeaves(), entries).equals(picks),
+					"No group reset may take the picked skins and placements");
 		});
 		helper.succeed();
 	}
@@ -211,6 +256,16 @@ public final class ClientConfigEditorGameTests {
 				entries.put(key, value);
 			}
 		});
+	}
+
+	private static Map<String, JsonElement> liveLeaves() {
+		return flatten(JsonParser.parseString(GSON.toJson(ClientModSettings.getSettingsReadOnly())).getAsJsonObject());
+	}
+
+	private static Map<String, JsonElement> outsideSchema(Map<String, JsonElement> leaves, Map<String, ConfigEntry> entries) {
+		Map<String, JsonElement> outside = new LinkedHashMap<>(leaves);
+		outside.keySet().removeAll(entries.keySet());
+		return outside;
 	}
 
 	private static Map<String, ConfigEntry> entriesByKey() {
