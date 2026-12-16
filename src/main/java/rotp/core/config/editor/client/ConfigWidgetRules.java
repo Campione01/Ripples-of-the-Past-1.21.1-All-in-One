@@ -83,8 +83,8 @@ public final class ConfigWidgetRules {
 	private static final List<SectionRule> CLIENT_SECTIONS = List.of(
 			section("effects", "characterVoiceLines", "menacingParticles", "ownAfkMenacingFirstPerson", "screenSplash", "hitStop",
 					"hitStopStrength", "cameraShake", "cameraShakeStrength", "phantomMomentLeadTicks", "resolveShaders", "timeStopAnimation"),
-			section("hud", "showLockedSlots", "compactStandHotbar", "standExpBar", "resolveHudLayout", "leapIcon", "showBreakBlocksToggle",
-					"showPickUpItemsToggle", "showBeyondRangeToggle", "standStatsTranslucency", "standStatsInvertBnW"),
+			section("hud", "uiStyle", "showLockedSlots", "compactStandHotbar", "standExpBar", "hudBarNumbers", "resolveHudLayout", "leapIcon",
+					"showBreakBlocksToggle", "showPickUpItemsToggle", "showBeyondRangeToggle", "standStatsTranslucency", "standStatsInvertBnW"),
 			section("controls", "abilitySelectionWheel", "abilitySelectionScroll", "releaseToUseAbility", "toggleDisableHotbars",
 					"tutorialEnabled"),
 			section("your_stand", "broadcasted.standSide", "broadcasted.noStandAbilityCooldown",

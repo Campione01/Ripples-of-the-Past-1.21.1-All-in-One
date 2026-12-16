@@ -46,6 +46,10 @@ public class ClientModSettings {
 		public boolean releaseToUseAbility = false;
 		public boolean compactStandHotbar = false;
 		public boolean standExpBar = false;
+		/** When the energy and stamina bars show their numbers (HUD-V1 reads it). */
+		public HudBarNumbers hudBarNumbers = HudBarNumbers.ON_CHANGE;
+		/** The look of the mod's screens: this version's, or the classic one of those it redesigned. */
+		public UiStyle uiStyle = UiStyle.NEW;
 		public ResolveHudLayout resolveHudLayout = ResolveHudLayout.STRIP;
 		public LeapIconMode leapIcon = LeapIconMode.WHILE_RECHARGING;
 		public boolean showBreakBlocksToggle = false;
@@ -104,6 +108,13 @@ public class ClientModSettings {
 			}
 			if (leapIcon == null) {
 				leapIcon = LeapIconMode.WHILE_RECHARGING;
+			}
+			// a name this version does not know reads as null
+			if (hudBarNumbers == null) {
+				hudBarNumbers = HudBarNumbers.ON_CHANGE;
+			}
+			if (uiStyle == null) {
+				uiStyle = UiStyle.NEW;
 			}
 			phantomMomentLeadTicks = Math.max(PhantomMoments.MIN_LEAD_TICKS,
 					Math.min(PhantomMoments.MAX_LEAD_TICKS, phantomMomentLeadTicks));
