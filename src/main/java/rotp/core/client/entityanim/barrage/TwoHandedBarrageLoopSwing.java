@@ -7,6 +7,8 @@ import rotp.core.client.entityanim.molang.AnimMolangQuery.AnimMolangVariables;
 import rotp.core.client.entityanim.playerbend.ArmsFollowPitch;
 import rotp.core.client.entityanim.playerbend.IPlayerBendModel;
 import rotp.core.client.util.functions.RGBUtil;
+import rotp.core.config.client.BarrageAfterimageStyle;
+import rotp.core.config.client.ClientModSettings;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -29,6 +31,7 @@ public class TwoHandedBarrageLoopSwing extends BarrageSwing {
 	protected float animTimeOffset;
 	protected final HumanoidArm side;
 	protected final Vec3 offset;
+	protected final float offsetRoll;
 	
 	public static float loopLen = 4;
 
@@ -44,6 +47,7 @@ public class TwoHandedBarrageLoopSwing extends BarrageSwing {
 			leftOffset *= -1;
 		}
 		offset = new Vec3(leftOffset, upOffset, frontOffset);
+		offsetRoll = AfterimageStyleMath.offsetRoll(upOffset, leftOffset, maxOffset);
 	}
 
 	public static void addSwings(BarrageSwings swings, RotpAnimDefinition barrageAnim, 
@@ -89,6 +93,13 @@ public class TwoHandedBarrageLoopSwing extends BarrageSwing {
 		return (side == HumanoidArm.LEFT ? middle : 0) + (animTimeSecs - animTimeSecs % loopLen);
 	}
 
+	/** The player's afterimage style; the default one before the settings are loaded (an offline render). */
+	private static BarrageAfterimageStyle afterimageStyle() {
+		BarrageAfterimageStyle style = ClientModSettings.getInstance() != null
+				? ClientModSettings.getSettingsReadOnly().barrageAfterimageStyle : null;
+		return style != null ? style : BarrageAfterimageStyle.DEFAULT;
+	}
+
 	private static boolean isPerformingBarrage(LivingEntity entity) {
 		return LivingComponentAction.getCurEntityAction(entity) != null
 				&& LivingComponentAction.getCurEntityAction(entity).getPhase() == ActionPhase.PERFORM;
@@ -111,7 +122,8 @@ public class TwoHandedBarrageLoopSwing extends BarrageSwing {
 			return;
 		}
 		float loopCompletion = ticks / ticksMax;
-		float swingAmount = loopCompletion < 0.5 ? loopCompletion * 2 : (1 - loopCompletion) * 2;
+		float swingAmount = AfterimageStyleMath.swingAmount(loopCompletion);
+		BarrageAfterimageStyle style = afterimageStyle();
 		double zAdditional = 0.5 * swingAmount;
 		Vec3 offsetRot = new Vec3(offset.x, -offset.y, offset.z + zAdditional).xRot(xRot * MathUtil.DEG_TO_RAD);
 		poseStack.pushPose();
@@ -128,7 +140,7 @@ public class TwoHandedBarrageLoopSwing extends BarrageSwing {
 				? barrageAnim.clock.afterimageSeconds(loopCompletion, side == HumanoidArm.RIGHT)
 				: barrageAnim.getAnimTime(animState);
 		if (standArm != null) {
-			standArm.pose(barrageAnim, molangVariables, seconds, swingAmount);
+			standArm.pose(barrageAnim, molangVariables, seconds, swingAmount, AfterimageStyleMath.coneRoll(style, offsetRoll));
 		}
 		else {
 			barrageAnim.animate(model, molangVariables, null, seconds, 1);
@@ -136,6 +148,10 @@ public class TwoHandedBarrageLoopSwing extends BarrageSwing {
 		ModelPart arm = BarrageSwings.getNoXRotArm(model, side);
 		// 1.16 KosmXPlayerBarrageAnim: afterimage arms follow the look pitch as well
 		Vector3f armAngles = new Vector3f(arm.xRot, arm.yRot, arm.zRot);
+		if (standArm == null) {
+			// a Stand's arm has closed in its own pose, before its pitch; a player's closes here, before the pitch follow
+			AfterimageStyleMath.converge(style, armAngles, swingAmount, offsetRoll);
+		}
 		ArmsFollowPitch.tiltArms(barrageAnim.instructionTimelines, xRot, armAngles, null);
 		// a Stand's clip turns the arm with the look through an xrot bone, which a suit worn on a player's model does not have
 		if (model instanceof IPlayerBendModel && barrageAnim.boneChannels(side == HumanoidArm.LEFT ? "left_arm_xrot" : "right_arm_xrot") != null) {
@@ -151,7 +167,7 @@ public class TwoHandedBarrageLoopSwing extends BarrageSwing {
 		}
 		
 		// XXX (barrage anim) some layers are not translucent (armor, clothes, mannequin model, etc.)
-		color = RGBUtil.scaleAlpha(color, 0.75F);
+		color = RGBUtil.scaleAlpha(color, AfterimageStyleMath.alpha(style, swingAmount));
 		ModelPart drawn = standArm != null ? standArm.enter(poseStack) : ((Model_1_21_2plus) model).jojo_ripples$root();
 		drawn.render(poseStack, buffer, packedLight, packedOverlay, color);
 		poseStack.popPose();

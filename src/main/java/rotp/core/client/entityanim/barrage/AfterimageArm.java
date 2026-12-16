@@ -132,6 +132,11 @@ public final class AfterimageArm {
 	}
 
 	void pose(RotpAnimDefinition clip, @Nullable AnimMolangVariables molang, float seconds, float swingAmount) {
+		pose(clip, molang, seconds, swingAmount, 0);
+	}
+
+	/** As above, the arm also rolled by {@code coneRoll} (radians) at the height of the swing. */
+	void pose(RotpAnimDefinition clip, @Nullable AnimMolangVariables molang, float seconds, float swingAmount, float coneRoll) {
 		ClipChannels channels = clips.get(clip);
 		if (channels == null) {
 			channels = new ClipChannels(clip, names);
@@ -160,6 +165,7 @@ public final class AfterimageArm {
 		// Official two-handed stroke: gather toward forward before applying the look, preserving the clip's roll.
 		arm.xRot = Mth.lerp(swingAmount, arm.xRot, -Mth.HALF_PI);
 		arm.yRot = Mth.lerp(swingAmount, arm.yRot, 0);
+		arm.zRot = Mth.lerp(swingAmount, arm.zRot, arm.zRot + coneRoll);
 		alignBarragePitch(molang != null ? molang.xRot : 0);
 	}
 
