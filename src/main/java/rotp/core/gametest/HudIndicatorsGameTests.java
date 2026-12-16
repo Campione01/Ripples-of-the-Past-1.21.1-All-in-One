@@ -194,7 +194,7 @@ public final class HudIndicatorsGameTests {
 		helper.succeed();
 	}
 
-	private static boolean calls(Set<String> refs, String prefix) {
+	static boolean calls(Set<String> refs, String prefix) {
 		for (String ref : refs) {
 			if (ref.startsWith(prefix)) {
 				return true;
@@ -214,7 +214,7 @@ public final class HudIndicatorsGameTests {
 	}
 
 	// refs in the code of every method with this name: owner.name+desc, fields owner.name:desc, ldc "text" and #int
-	private static Set<String> codeRefs(GameTestHelper helper, String className, String method) {
+	static Set<String> codeRefs(GameTestHelper helper, String className, String method) {
 		String path = className + ".class";
 		InputStream raw = HudIndicatorsGameTests.class.getResourceAsStream("/" + path);
 		if (raw == null) {

@@ -85,6 +85,7 @@ import rotp.core.impl.powers.hamon.ClHamonMeditationPacket;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.hamon.ModHamonSkills;
 import rotp.core.impl.powers.hamon.entity.LeavesGliderEntity;
+import rotp.core.customobjects.RoadRollerEntity;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.InputConstants.Key;
 
@@ -149,7 +150,8 @@ public class InputHandler {
 	public VanillaKeybinds vanillaKeybinds;
 	@Nullable public static ClientKey lastActionKey;
 	private final DoubleShiftDetector hamonDoubleShift = new DoubleShiftDetector();
-	
+	private final LeapChoice.JumpLatch leapJumpLatch = new LeapChoice.JumpLatch();
+
 	private void registerBindings(RegisterKeyMappingsEvent event) {
 		this.vanillaKeybinds = VanillaKeybinds.register(event);
 	}
@@ -283,6 +285,7 @@ public class InputHandler {
 		rawMouseClicks.clear();
 		keysPressedWithAbility.clear();
 		hamonDoubleShift.reset();
+		leapJumpLatch.reset();
 		variationKeySent = false;
 		StandManualInput.setClientVariationKey(false);
 		lastActionKey = null;
@@ -482,6 +485,34 @@ public class InputHandler {
 			return AllControlSchemes.getForPowerType(curPower.getPowerType());
 		}
 		return null;
+	}
+
+	/** The bar a leap goes by, 1.16's HUD mode: only the open bar's power leaps, none with no bar open. */
+	public LeapChoice.Bar leapBar() {
+		ClientControlScheme controlScheme = getActiveControlScheme();
+		if (controlScheme == null) {
+			return LeapChoice.Bar.NONE;
+		}
+		if (controlScheme.powerClassCosmetic == PowerClass.STAND) {
+			return LeapChoice.Bar.STAND;
+		}
+		return controlScheme.powerClassCosmetic == PowerClass.PLAYER_POWER ? LeapChoice.Bar.PLAYER_POWER : LeapChoice.Bar.NONE;
+	}
+
+	/** On the ground for a leap: the player or his vehicle, as {@link LeapChoice#onGround} rules for the vehicle. */
+	public static boolean leapOnGround(Player player) {
+		Entity vehicle = player.getVehicle();
+		boolean glider = vehicle instanceof LeavesGliderEntity;
+		return LeapChoice.onGround(player.onGround(), vehicle != null && vehicle.onGround(),
+				vehicle instanceof RoadRollerEntity, glider, glider && withinOneBlockOfGround(vehicle));
+	}
+
+	// as LeavesGliderEntity measures its gap to the ground
+	private static boolean withinOneBlockOfGround(Entity entity) {
+		Vec3 downward = new Vec3(0.0D, -1.0D, 0.0D);
+		double groundGap = -Entity.collideBoundingBox(entity, downward, entity.getBoundingBox(), entity.level(),
+				entity.level().getEntityCollisions(entity, entity.getBoundingBox().expandTowards(downward))).y;
+		return groundGap < 1.0D;
 	}
 
 	private record SpectatorZeroingControls(List<Ability> abilities, ClientControlScheme scheme, Hotbar hotbar) {}
@@ -1792,49 +1823,46 @@ public class InputHandler {
 				.orElse(false);
 	}
 
+	// 1.16: the open bar's power leaps, with jump and sneak on foot, with jump alone while riding (the mount leaps)
 	private void handleStandLeapInput(Player player, Input input, float movementMultiplier) {
 		Entity playerVehicle = player.getVehicle();
-		boolean onGround = player.onGround() || playerVehicle != null && playerVehicle.onGround();
-		if (player.isFallFlying() || movementMultiplier < 1 || !onGround) {
+		// on foot a held jump still hops on landing, as in vanilla and 1.16
+		boolean jumpHeldFromLeap = leapJumpLatch.swallow(input.jumping);
+		if (playerVehicle != null && jumpHeldFromLeap) {
+			input.jumping = false;
 			return;
 		}
-		if (!(player.isPassenger() || input.shiftKeyDown) || !input.jumping) {
+		if (player.isFallFlying() || movementMultiplier < 1 || !leapOnGround(player)) {
 			return;
 		}
-		PacketType leapPacketType = null;
-		float leapStrength = 0.0F;
-		PlayerPower playerPower = null;
+		if (!LeapChoice.triggers(player.isPassenger(), input.shiftKeyDown, input.jumping)) {
+			return;
+		}
 		StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
-		if (standPower != null && standPower.canLeap()) {
-			leapPacketType = PacketType.STAND_LEAP;
-			leapStrength = standPower.leapStrength();
-		}
-		else {
-			playerPower = ClientPowerCache.getPower(PowerClass.PLAYER_POWER);
-			if (playerPower != null && playerPower.canLeap()) {
-				leapPacketType = PacketType.PLAYER_POWER_LEAP;
-				leapStrength = playerPower.leapStrength();
-			}
-		}
-		if (leapPacketType == null || leapStrength <= 0) {
+		PlayerPower playerPower = ClientPowerCache.getPower(PowerClass.PLAYER_POWER);
+		LeapChoice.Pick pick = LeapChoice.pick(leapBar(),
+				standPower != null && standPower.canLeap(), playerPower != null && playerPower.canLeap());
+		float leapStrength = switch (pick) {
+			case STAND -> standPower.leapStrength();
+			case PLAYER_POWER -> playerPower.leapStrength();
+			case NONE -> 0.0F;
+		};
+		if (leapStrength <= 0) {
 			return;
 		}
 		if (!player.isPassenger()) {
 			input.shiftKeyDown = false;
 		}
 		input.jumping = false;
-		if (playerPower != null) {
+		if (pick == LeapChoice.Pick.PLAYER_POWER) {
 			playerPower.setLeapCooldown(playerPower.getLeapCooldownPeriod());
 		}
-		PacketDistributor.sendToServer(ClNoParamsPacket.of(leapPacketType));
+		PacketDistributor.sendToServer(ClNoParamsPacket.of(
+				pick == LeapChoice.Pick.STAND ? PacketType.STAND_LEAP : PacketType.PLAYER_POWER_LEAP));
 		PowerHud.Leap.onClientLeap();
 		IPlayerLeap.onLeapFixWrongMovement(player);
-		if (playerVehicle != null) {
-			StandUtil.leap(playerVehicle, leapStrength);
-		}
-		else {
-			StandUtil.leap(player, leapStrength);
-		}
+		StandUtil.leap(playerVehicle != null ? playerVehicle : player, leapStrength);
+		leapJumpLatch.onLeap();
 	}
 	
 	private static class DoubleShiftDetector {
