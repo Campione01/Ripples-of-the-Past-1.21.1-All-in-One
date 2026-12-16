@@ -147,12 +147,15 @@ public final class HamonWindow {
 		RenderSystem.disableBlend();
 	}
 
-	/** The ring over the slot under the mouse, in the theme's highlight. */
+	/**
+	 * The ring of the slot under the mouse, in the theme's highlight. Draw it right after the slot and before what the slot
+	 * holds: its translucent fill lights the slot behind a model, face or item and would wash one drawn under it.
+	 */
 	public static void slotHover(GuiGraphics graphics, HamonTheme theme, int x, int y) {
 		slotRing(graphics, x, y, theme.spec.highlight());
 	}
 
-	/** The same ring in another colour (a slot asking to be confirmed). */
+	/** The same ring in another colour (a slot asking to be confirmed), drawn at the same point. */
 	public static void slotRing(GuiGraphics graphics, int x, int y, int rgb) {
 		RenderSystem.enableBlend();
 		color(graphics, rgb);

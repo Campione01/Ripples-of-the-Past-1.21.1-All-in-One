@@ -57,8 +57,6 @@ final class GoldExperienceLifeformList extends HamonList<GoldExperienceLifeformL
     private static final int ACTION_HEIGHT = 20;
     // the words stop this short of the scroll bar
     private static final int BAR_GAP = 4;
-    // over the creature, which the inventory drawing puts in front of the slot
-    private static final float RING_Z = 300F;
 
     private final GoldExperienceLifeformsScreen screen;
 
@@ -227,14 +225,11 @@ final class GoldExperienceLifeformList extends HamonList<GoldExperienceLifeformL
 
             // the creature in a Hamon slot: open while it can be reverted, closed while it cannot (from here, or any more)
             HamonWindow.slot(graphics, theme, left, slotY, revertible ? HamonWindow.Slot.OPEN : HamonWindow.Slot.CLOSED);
-            LifeformSlotIcon.render(graphics, subtype(), screen.liveEntity(row), left, slotY);
             boolean cursorOn = hovering || button.isFocused();
             if (cursorOn) {
-                graphics.pose().pushPose();
-                graphics.pose().translate(0, 0, RING_Z);
                 HamonWindow.slotHover(graphics, theme, left, slotY);
-                graphics.pose().popPose();
             }
+            LifeformSlotIcon.render(graphics, subtype(), screen.liveEntity(row), left, slotY);
 
             boolean roomy = width >= ROOMY_WIDTH;
             int textX = left + TEXT_X;

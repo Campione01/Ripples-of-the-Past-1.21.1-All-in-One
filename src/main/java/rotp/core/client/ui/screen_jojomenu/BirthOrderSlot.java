@@ -240,13 +240,14 @@ final class BirthOrderSlot extends AbstractButton {
     private void refresh() {
         BirthOrder chosen = options.get(index);
         setMessage(label(chosen, saysBirth));
-        Component what = chosen != null ? typeOf(chosen).description() : Component.translatable(TEXT + "none.desc");
-        // a half slot does not say "Birth:" on its face, so its hover box does
+        // a half slot does not say "Birth:" on its face, so its hover box does; an empty slot's "none" needs no gloss
         List<Component> lines = new ArrayList<>();
         if (!saysBirth) {
             lines.add(Component.translatable(TEXT + "slot_title"));
         }
-        lines.add(what);
+        if (chosen != null) {
+            lines.add(typeOf(chosen).description());
+        }
         lines.add(Component.translatable(TEXT + "hint").withStyle(ChatFormatting.GRAY));
         hoverLines = List.copyOf(lines);
         // the chevron shows only for a stop with variants, and the slot gives it its room

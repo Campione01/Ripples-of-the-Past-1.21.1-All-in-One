@@ -570,12 +570,12 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 
 		public void renderInStandInfo(GuiGraphics gui, int mouseX, int mouseY, float ticks,
 				float windowX, float windowY, float scale) {
+			windowY += StandInfoScreen.spHairTmpCrutch(standType);
 			if (standType instanceof EntityStandType) {
 				PoseStack poseStack = gui.pose();
 //				float angle = (float) -Math.PI / 12;
 				float angle = 0;
 
-				windowY += StandInfoScreen.spHairTmpCrutch(standType);
 				infoTicks = ticks;
 
 				poseStack.pushPose();
@@ -590,11 +590,11 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 					renderStandModel(gui, windowX + 45, windowY + 150, scale, 1,
 							angle, 0, 0, 0,
 							(EntityStandType) standType, skin, infoFront);
-				}
-				else {
-					renderSkinIcon(gui, skin, windowX + 52, windowY + 100, 48);
+					return;
 				}
 			}
+			// a Stand with no entity (Hey Ya! rides on its user) or no model to show: its skin's icon in the model's place
+			renderSkinIcon(gui, skin, windowX + 52, windowY + 100, 48);
 		}
 
 		@ApiStatus.NonExtendable

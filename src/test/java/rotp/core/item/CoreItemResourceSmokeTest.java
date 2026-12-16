@@ -13,8 +13,10 @@ public final class CoreItemResourceSmokeTest {
 			"{\"parent\":\"minecraft:item/template_spawn_egg\"}",
 			"debug_item.json",
 			"{\"parent\":\"jojo_ripples:item/mod_logo\"}",
+			// L1: a clothes item without clothes data (given by command) was drawn with no texture at all
 			"clothes.json",
-			"{\"parent\":\"minecraft:item/generated\"}");
+			"{\"parent\":\"minecraft:item/generated\",\"textures\":{\"layer0\":\"minecraft:item/leather_chestplate\","
+					+ "\"layer1\":\"minecraft:item/leather_chestplate_overlay\"}}");
 
 	private static final Map<String, String> ITEM_TEXTURE_DONORS = Map.ofEntries(
 			Map.entry("block_anchor.png",

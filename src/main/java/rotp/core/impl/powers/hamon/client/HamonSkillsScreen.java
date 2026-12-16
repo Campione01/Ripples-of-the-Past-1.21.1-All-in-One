@@ -171,8 +171,7 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 						PacketDistributor.sendToServer(ClHamonResetSkillsButtonPacket.resetTab(view.resetTab));
 					}
 				}));
-		Component creativeSkillsHint = Component.translatable("jojo_ripples.note.creative_only")
-				.append("\n").append(Component.translatable("jojo_ripples.player_power.skills.creative_hint"));
+		Component creativeSkillsHint = Component.translatable("jojo_ripples.note.creative_only");
 		resetSkillsButton.setTooltip(Tooltip.create(creativeSkillsHint));
 		learnAllSkillsButton = addRenderableWidget(new PaperButton(x + 80, skillsButtonY, 60, 20,
 				Component.translatable("jojo_ripples.stand_skills.learn_all"),
@@ -205,7 +204,6 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 		gui.drawString(font, view.title(), x + 16, y + 18, TEXT_COLOR, false);
 		if (data == null || playerPower == null) {
 			setButtonsVisible(false);
-			gui.drawString(font, Component.translatable("jojo_ripples.hamon.stats.unavailable"), x + 16, y + 48, DIM_TEXT_COLOR, false);
 			return;
 		}
 
@@ -354,9 +352,10 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 			gui.renderComponentTooltip(font, List.of(nextSkillPointHint(data)), mouseX, mouseY);
 			return;
 		}
-		if (selectedSkill == null && data.getSkillPoints(view.stat) > 0
+		// with a teacher near, the lit mark says enough; without one, why the points wait
+		if (selectedSkill == null && data.getSkillPoints(view.stat) > 0 && data.getTeacherSkills() == null
 				&& mouseX >= x + 203 && mouseX < x + 215 && mouseY >= y + 17 && mouseY < y + 29) {
-			gui.renderComponentTooltip(font, List.of(unspentPointsHint(data)), mouseX, mouseY);
+			gui.renderComponentTooltip(font, List.of(Component.translatable("hamon.unspent_points_no_teacher")), mouseX, mouseY);
 		}
 	}
 
@@ -371,12 +370,6 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 				? "hamon.next_point.strength"
 				: "hamon.next_point.control";
 		return Component.translatable(key, data.nextSkillPointLvl(view.stat));
-	}
-
-	private Component unspentPointsHint(HamonData data) {
-		return Component.translatable(data.getTeacherSkills() != null
-				? "hamon.unspent_points"
-				: "hamon.unspent_points_no_teacher");
 	}
 
 	private void setButtonsVisible(boolean visible) {
@@ -396,13 +389,8 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 		boolean techniqueLocked = view == View.TECHNIQUE && HamonTechnique.techniquesLocked(data);
 		learnSkillButton.visible = !techniqueLocked && selectedSkill != null && !selectedLearned && !needsTechniquePick && !automaticPerk;
 		learnSkillButton.active = unlockable != null && (creative || canLearn.isPositive());
-		if (creative && selectedSkill != null && !selectedLearned) {
-			learnSkillButton.setTooltip(Tooltip.create(Component.translatable("jojo_ripples.player_power.skills.creative_unlock")));
-		}
-		else {
-			Component warning = canLearn.getWarning();
-			learnSkillButton.setTooltip(warning != null ? Tooltip.create(warning.plainCopy().withStyle(ChatFormatting.RED)) : null);
-		}
+		Component warning = creative ? null : canLearn.getWarning();
+		learnSkillButton.setTooltip(warning != null ? Tooltip.create(warning.plainCopy().withStyle(ChatFormatting.RED)) : null);
 
 		resetSkillsButton.visible = !techniqueLocked && selectedSkill == null && view.resetTab != null && HamonData.canResetTab(player, view.resetTab);
 		learnAllSkillsButton.visible = selectedSkill == null && creative;
@@ -415,7 +403,8 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 		}
 	}
 
-	// 1.16 HamonTechniqueTabGui pick tooltip: branch buffs, then the no-reset warning
+	// 1.16 HamonTechniqueTabGui pick tooltip: branch buffs, then the one-technique rule (once in the tab's description)
+	// and the no-reset warning
 	private Component pickTechniqueTooltip(HamonTechniqueDefinition technique) {
 		List<Component> lines = new ArrayList<>();
 		List<Map.Entry<HamonSkillBranch, Float>> buffs = sortedBranchBuffs(technique);
@@ -427,6 +416,9 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 			}
 		}
 		lines.add(Component.literal(" "));
+		if (!HamonData.mixHamonTechniques()) {
+			lines.add(Component.translatable("hamon.techniques.tab.desc.only_one").withStyle(ChatFormatting.ITALIC, ChatFormatting.GRAY));
+		}
 		lines.add(Component.translatable("hamon.technique.no_reset_warning").withStyle(ChatFormatting.ITALIC, ChatFormatting.RED));
 		lines.add(Component.translatable("hamon.technique.no_reset_warning.2_tmp").withStyle(ChatFormatting.ITALIC, ChatFormatting.RED));
 		MutableComponent tooltip = Component.empty();
@@ -745,7 +737,7 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 			if (view == View.TECHNIQUE && selectedTechnique != null) {
 				renderTechniqueDetails(gui, data, x, y, mouseX, mouseY);
 			}
-			else {
+			else if (view != View.TECHNIQUE) {
 				renderTabDescription(gui);
 			}
 			return;
@@ -820,16 +812,15 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 				.area(x, contentY, x + detailWidth, contentY + detailScrolling.uiHeight);
 	}
 
-	// 1.16 HamonTabGui: '<tab>.desc' while nothing is selected
+	// 1.16 HamonTabGui: a skill tree's '<tab>.desc' while nothing is selected; the techniques' tab stays blank
 	private void renderTabDescription(GuiGraphics gui) {
-		boolean treeView = view != View.TECHNIQUE;
-		int x = getWindowX(this) + (treeView ? 16 : DETAIL_X);
-		int top = treeView ? Math.max(getWindowY(this) + DETAIL_Y, generalHeaderBottom) : getWindowY(this) + DETAIL_Y;
-		int width = treeView ? 192 : DETAIL_WIDTH - 5;
-		detailScrolling.uiHeight = treeView ? getWindowY(this) + TREE_TEXT_BOTTOM - top : LIST_HEIGHT;
+		int x = getWindowX(this) + 16;
+		int top = Math.max(getWindowY(this) + DETAIL_Y, generalHeaderBottom);
+		int width = 192;
+		detailScrolling.uiHeight = getWindowY(this) + TREE_TEXT_BOTTOM - top;
 		detailAreaTop = top;
 		detailScrolling.pushOffsetScissor(gui, top, x, x + width);
-		int bottom = drawWrapped(gui, tabDescription(), x, top, width, TEXT_COLOR);
+		int bottom = drawWrapped(gui, Component.translatable(view.titleKey + ".desc"), x, top, width, TEXT_COLOR);
 		detailScrolling.pop(gui);
 		detailScrolling.setContentsHeight(bottom - top);
 		int[] bar = detailScrolling.getScrollBarBounds(0, 5);
@@ -839,16 +830,8 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 		detailGrip.bar(x + width + 1, top, 2, detailScrolling.uiHeight).area(x, top, x + width, top + detailScrolling.uiHeight);
 	}
 
-	private Component tabDescription() {
-		if (view == View.TECHNIQUE) {
-			Object onlyOne = HamonData.mixHamonTechniques() ? "" : Component.translatable("hamon.techniques.tab.desc.only_one");
-			return Component.translatable(view.titleKey + ".desc", onlyOne);
-		}
-		return Component.translatable(view.titleKey + ".desc");
-	}
-
 	private boolean tabDescriptionShown() {
-		return selectedSkill == null && (view != View.TECHNIQUE || selectedTechnique == null);
+		return selectedSkill == null && view != View.TECHNIQUE;
 	}
 
 	private void renderTechniqueDetails(GuiGraphics gui, HamonData data, int x, int y, int mouseX, int mouseY) {
@@ -929,9 +912,6 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 		if (hoveredState == TechniqueSlotState.LOCKED) {
 			gui.renderComponentTooltip(font, List.of(Component.translatable("hamon.technique_slot.locked",
 					HamonData.techniqueSkillRequirement(hoveredIndex))), mouseX, mouseY);
-		}
-		else if (hoveredState == TechniqueSlotState.EMPTY_NEXT) {
-			gui.renderComponentTooltip(font, List.of(Component.translatable("hamon.technique_slot.free")), mouseX, mouseY);
 		}
 		else if (hoveredState == TechniqueSlotState.HAS_SKILL && hoveredSkill != null) {
 			gui.renderComponentTooltip(font, skillTooltip(hoveredSkill), mouseX, mouseY);

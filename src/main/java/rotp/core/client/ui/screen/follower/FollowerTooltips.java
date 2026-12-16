@@ -19,7 +19,7 @@ import net.minecraft.resources.ResourceLocation;
 
 /**
  * The follower panels' row tooltips, vanilla's as the lifeform menu's: all the row cannot fit (its Stand, the points it
- * holds, its health, where it is, its orders, and what a click does).
+ * holds, its health, where it is, its orders, and what limits it).
  */
 final class FollowerTooltips {
 	private static final String TEXT = FollowerControls.TEXT;
@@ -31,11 +31,11 @@ final class FollowerTooltips {
 	/**
 	 * A row's tooltip, {@code elapsed} ticks after the row came: its title, its Stand and Resolve, the life points it holds
 	 * (a lifeform's: until it turns permanent, a gene copy's until it turns back), its health, {@code place}, its orders
-	 * one a line, that it follows and its mode, and last what a click does (pick, drop, nothing for one away) or, for a
-	 * permanent lifeform, that it is view only.
+	 * one a line, that it follows and its mode, and last what limits it: too far for orders, or, for a permanent
+	 * lifeform, that its Remove only takes it off the panel.
 	 */
 	static List<Component> row(FollowerRow row, long elapsed, Component title, Function<ResourceLocation, Component> standName,
-			Component place, boolean picked) {
+			Component place) {
 		List<Component> lines = new ArrayList<>();
 		lines.add(title);
 		ResourceLocation stand = row.standId();
@@ -60,7 +60,10 @@ final class FollowerTooltips {
 		if (settings != null) {
 			lines.add(settings);
 		}
-		lines.add(hint(row, picked));
+		Component limit = limit(row);
+		if (limit != null) {
+			lines.add(limit);
+		}
 		return lines;
 	}
 
@@ -75,15 +78,16 @@ final class FollowerTooltips {
 		return mode != null ? text.append(FollowerRosterLine.SEPARATOR).append(mode) : text;
 	}
 
-	/** What a click on the row does: pick it or drop it; nothing for one away; a permanent lifeform's is view only. */
-	static Component hint(FollowerRow row, boolean picked) {
+	/** What the row cannot do: a permanent lifeform may only be taken off the panel, one away takes no orders; else null. */
+	@Nullable
+	static Component limit(FollowerRow row) {
 		if (row.permanent()) {
 			return Component.translatable(TEXT + "forget.tooltip");
 		}
 		if (!row.loaded()) {
 			return Component.translatable(TEXT + "tooltip.away");
 		}
-		return Component.translatable(TEXT + (picked ? "tooltip.unpick" : "tooltip.pick"));
+		return null;
 	}
 
 	/** The rows' tooltips in vanilla's colours, as the lifeform menu's: the title white, the rest grey. */

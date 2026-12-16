@@ -29,7 +29,6 @@ import rotp.core.client.ui.screen_jojomenu.TabCategory;
 import rotp.core.client.ui.utils.SearchQuery;
 import rotp.core.config.client.screen.PaperKit;
 import rotp.core.impl.stands.goldexperience.client.LifeformStandHead;
-import rotp.core.impl.stands.goldexperience.client.LifeformTooltip;
 import rotp.core.network.c2s.ClFollowerPanelPacket;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
@@ -42,7 +41,6 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.tooltip.BelowOrAboveWidgetTooltipPositioner;
-import net.minecraft.client.gui.screens.inventory.tooltip.DefaultTooltipPositioner;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
@@ -458,21 +456,17 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 		ordersArea.render(graphics, theme);
 		renderEmptyMessage(graphics);
 		renderRowTooltip(mouseX, mouseY);
-		if (searchBox != null && searchBox.overClear(mouseX, mouseY)) {
-			LifeformTooltip.renderVanilla(graphics, font, List.of(Component.translatable("jojo_ripples.choose_lifeform.clear_search")),
-					Math.min(230, Math.max(120, width - 40)), DefaultTooltipPositioner.INSTANCE, mouseX, mouseY);
-		}
 		renderTabTooltip(graphics, this, mouseX, mouseY, false);
 		controls.offerHoverTips(hoverTip, children(), mouseX, mouseY);
 		hoverTip.render(graphics, font, mouseX, mouseY);
 	}
 
+	// only while the roster is asked for: an empty roster or search says nothing
 	private void renderEmptyMessage(GuiGraphics graphics) {
-		if (list == null || !list.children().isEmpty()) {
+		if (list == null || answered || !list.children().isEmpty() || !ClientFollowerRoster.rows().isEmpty()) {
 			return;
 		}
-		List<FollowerRow> rows = ClientFollowerRoster.rows();
-		Component text = Component.translatable(TEXT + (!rows.isEmpty() ? "no_match" : answered ? "empty" : "loading"));
+		Component text = Component.translatable(TEXT + "loading");
 		int left = left();
 		int right = right();
 		List<FormattedCharSequence> lines = PaperKit.fit(font, text.getString(), right - left - 24, 3);
@@ -541,8 +535,7 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 				new ScreenRectangle(anchorX, clampedTop, 1, FollowerRosterList.ROW_HEIGHT - 2)), true);
 	}
 
-	// at the foot of the inside: an answer for a while (good or refused), else what a click does at the left and how many
-	// followers and picked at the right
+	// at the foot of the inside: an answer for a while (good or refused), else how many followers and picked at the right
 	private void renderFooter(GuiGraphics graphics) {
 		int left = left();
 		int right = right();
@@ -558,15 +551,8 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 		if (rows.isEmpty()) {
 			return;
 		}
-		String summary = Component.translatable(TEXT + "summary", rows.size(), picked.size()).getString();
-		int summaryWidth = font.width(summary);
-		int hintRight = right;
-		if (summaryWidth <= (right - left) / 2) {
-			HamonWindow.text(graphics, font, theme, Component.literal(summary), right - summaryWidth, y, theme.text);
-			hintRight -= summaryWidth + 8;
-		}
-		Component hint = Component.translatable(TEXT + (picked.isEmpty() ? "hint_pick" : "hint_order"));
-		String shown = PaperKit.oneLine(font, hint.getString(), hintRight - left);
-		HamonWindow.text(graphics, font, theme, Component.literal(shown), left, y, theme.soft);
+		String summary = PaperKit.oneLine(font, Component.translatable(TEXT + "summary", rows.size(), picked.size()).getString(),
+				right - left);
+		HamonWindow.text(graphics, font, theme, Component.literal(summary), right - font.width(summary), y, theme.text);
 	}
 }

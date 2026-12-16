@@ -902,9 +902,6 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         HamonWindow.Slot look = isChosen(choice) ? HamonWindow.Slot.CHOSEN
                 : fit(choice) == Fit.FITS ? HamonWindow.Slot.OPEN : HamonWindow.Slot.CLOSED;
         HamonWindow.slot(graphics, theme, x, y, look);
-        LifeformSlotIcon.render(graphics, choice.kind(), null, x, y);
-        graphics.pose().pushPose();
-        graphics.pose().translate(0, 0, MARKS_Z);
         boolean armed = choice.gene() != null && deletePress.armed(choice.id(), Util.getMillis());
         if (armed) {
             HamonWindow.slotRing(graphics, x, y, theme.bad);
@@ -912,6 +909,9 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         else if (cursorOn || choice.id().equals(openKind)) {
             HamonWindow.slotHover(graphics, theme, x, y);
         }
+        LifeformSlotIcon.render(graphics, choice.kind(), null, x, y);
+        graphics.pose().pushPose();
+        graphics.pose().translate(0, 0, MARKS_Z);
         if (choice.gene() != null && choice.gene().standId() != null) {
             LifeformStandHead.render(graphics, choice.gene().standId(), x + SLOT - 3 - LifeformStandHead.LINE_SIZE, y + 3,
                     LifeformStandHead.LINE_SIZE);
@@ -968,41 +968,34 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         HamonWindow.Slot look = chosen != null && Objects.equals(chosen.appearanceId(), variantId) && chosen.baby() == baby
                 ? HamonWindow.Slot.CHOSEN : fit(owner) == Fit.FITS ? HamonWindow.Slot.OPEN : HamonWindow.Slot.CLOSED;
         HamonWindow.slot(graphics, theme, x, y, look);
-        LifeformSlotIcon.render(graphics, owner.kind(), variants.creature(owner.id(), variantId, baby), x, y);
         if (cursorOn) {
-            graphics.pose().pushPose();
-            graphics.pose().translate(0, 0, MARKS_Z);
             HamonWindow.slotHover(graphics, theme, x, y);
-            graphics.pose().popPose();
         }
+        LifeformSlotIcon.render(graphics, owner.kind(), variants.creature(owner.id(), variantId, baby), x, y);
     }
 
     // two slots side by side, Adult and Baby; the one in force is the gold one
     private void renderToggle(GuiGraphics graphics, int x, int y, int width, boolean cursorOn) {
         Component[] words = {Component.translatable(TEXT + "adult"), Component.translatable(TEXT + "baby")};
+        int hovered = !cursorOn ? -1 : (keysMoved ? baby : lastMouseX - x >= width / 2) ? 1 : 0;
         for (int i = 0; i < 2; i++) {
             int slotX = x + i * PITCH;
             boolean on = baby == (i == 1);
             HamonWindow.slot(graphics, theme, slotX, y, on ? HamonWindow.Slot.CHOSEN : HamonWindow.Slot.OPEN);
+            if (i == hovered) {
+                HamonWindow.slotHover(graphics, theme, slotX, y);
+            }
             String word = PaperKit.oneLine(font, words[i].getString(), SLOT - 2);
             graphics.drawString(font, word, slotX + (SLOT - font.width(word)) / 2, y + (SLOT - 8) / 2,
                     0xFF000000 | HamonTheme.TITLE, false);
         }
-        if (cursorOn) {
-            boolean babyHalf = keysMoved ? baby : lastMouseX - x >= width / 2;
-            HamonWindow.slotHover(graphics, theme, x + (babyHalf ? PITCH : 0), y);
-        }
     }
 
+    // an empty grid says nothing, but where the library keeps genes it hides
     private void renderEmptyMessage(GuiGraphics graphics) {
-        GoldExperienceLifeformState state = playerState();
-        Component text;
-        if (genesTab()) {
-            text = data.genes().isEmpty() ? emptyGenesLine(data.hiddenGenes()) : Component.translatable(TEXT + "no_match");
-        }
-        else {
-            text = state != null && state.hasAnyMetLifeforms() ? Component.translatable(TEXT + "no_match")
-                    : Component.translatable("jojo_ripples.lifeform.none");
+        Component text = genesTab() && data.genes().isEmpty() ? emptyGenesLine(data.hiddenGenes()) : null;
+        if (text == null) {
+            return;
         }
         List<FormattedCharSequence> lines = PaperKit.fit(font, text.getString(), layout.gridWidth() - 16, 3);
         int y = (layout.gridTop() + layout.gridBottom()) / 2 - lines.size() * 5;
@@ -1107,10 +1100,7 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         else if (genesTab() && data.hiddenGenes() > 0 && overGeneHeading(mouseX, mouseY)) {
             lines = List.of(Component.translatable(POINTS + "genes.hidden.tooltip", data.hiddenGenes()));
         }
-        else if (overClear(mouseX, mouseY)) {
-            lines = List.of(Component.translatable(TEXT + "clear_search"));
-        }
-        else if (searchBox != null && !searchBox.isFocused() && mouseX >= layout.barX() && mouseX < layout.barX() + layout.searchWidth()
+        else if (!overClear(mouseX, mouseY) && searchBox != null && !searchBox.isFocused() && mouseX >= layout.barX() && mouseX < layout.barX() + layout.searchWidth()
                 && mouseY >= layout.bottomY() && mouseY < layout.bottomY() + GoldExperienceChooseLifeformLayout.CONTROL) {
             lines = List.of(Component.translatable(TEXT + "search_tip"));
         }
@@ -1217,7 +1207,6 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         if (deletePress.armed(gene.id(), Util.getMillis())) {
             lines.add(Component.translatable(POINTS + "genes.delete.confirm").withStyle(ChatFormatting.RED));
         }
-        lines.add(Component.translatable(POINTS + "gene.hint").withStyle(ChatFormatting.DARK_GRAY, ChatFormatting.ITALIC));
         lines.add(Component.translatable(POINTS + "gene.delete_hint").withStyle(ChatFormatting.DARK_GRAY, ChatFormatting.ITALIC));
         return lines;
     }
@@ -1276,10 +1265,10 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
                 : Component.translatable(POINTS + "genes.count", count, cap);
     }
 
-    /** What the Genes tab says with no gene to show: how to get one, or that the library's undead genes are hidden. */
+    /** What the Genes tab says with no gene to show: that the library's undead genes are hidden, else nothing. */
+    @Nullable
     static Component emptyGenesLine(int hidden) {
-        return hidden > 0 ? Component.translatable(POINTS + "genes.empty.hidden", hidden)
-                : Component.translatable(POINTS + "genes.empty");
+        return hidden > 0 ? Component.translatable(POINTS + "genes.empty.hidden", hidden) : null;
     }
 
     // -- input

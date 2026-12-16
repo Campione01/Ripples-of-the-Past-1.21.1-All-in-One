@@ -338,9 +338,9 @@ public final class ChooseLifeformSmokeTest {
 				Component.translatable(points + "traits", "x"), Component.translatable(points + "traits.separator"),
 				Component.translatable(points + "gene.stand", "x", 0), Component.translatable(points + "gene.points", 8, 5, 3),
 				Component.translatable(points + "gene.time", 21), Component.translatable(points + "gene.weakened", "50%", "50%", "60%"),
-				Component.translatable(points + "gene.hint"), Component.translatable(points + "genes.delete"),
+				Component.translatable(points + "genes.delete"),
 				Component.translatable(points + "genes.delete.confirm"), Component.translatable(points + "genes.delete.question"),
-				Component.translatable(points + "genes.count", 8, 16), Component.translatable(points + "genes.empty"),
+				Component.translatable(points + "genes.count", 8, 16),
 				Component.translatable(points + "undead"), Component.translatable(points + "gene.delete_hint")));
 		texts.addAll(LifeformBudgetSync.traits(LifeformPoints.FLYING | LifeformPoints.RANGED | LifeformPoints.EXPLOSIVE));
 		for (String locale : List.of("en_us", "zh_tw", "zh_cn")) {
@@ -611,7 +611,7 @@ public final class ChooseLifeformSmokeTest {
 	}
 
 	// Undead genes the library keeps but hides while the server refuses undead lifeforms (they take no slot): the Genes
-	// tab's count says how many, its tooltip why, and with nothing else to show the tab says so instead of "no genes yet".
+	// tab's count says how many, its tooltip why, and with nothing else to show the tab says so; with none hidden it is blank.
 	private static void verifyHiddenGenes() {
 		Component count = GoldExperienceChooseLifeformScreen.geneCountLine(8, 16, 0);
 		check(key(count).equals("jojo_ripples.lifeform_points.genes.count") && List.of(args(count)).equals(List.of(8, 16)),
@@ -619,8 +619,7 @@ public final class ChooseLifeformSmokeTest {
 		Component hidden = GoldExperienceChooseLifeformScreen.geneCountLine(8, 16, 2);
 		check(key(hidden).equals("jojo_ripples.lifeform_points.genes.count.hidden")
 				&& List.of(args(hidden)).equals(List.of(8, 16, 2)), "two hidden: the count says so " + hidden);
-		check(key(GoldExperienceChooseLifeformScreen.emptyGenesLine(0)).equals("jojo_ripples.lifeform_points.genes.empty"),
-				"an empty library says how to get a gene");
+		check(GoldExperienceChooseLifeformScreen.emptyGenesLine(0) == null, "an empty library leaves the tab blank");
 		Component emptyHidden = GoldExperienceChooseLifeformScreen.emptyGenesLine(3);
 		check(key(emptyHidden).equals("jojo_ripples.lifeform_points.genes.empty.hidden")
 				&& List.of(args(emptyHidden)).equals(List.of(3)), "only hidden genes: the tab says they are hidden " + emptyHidden);
@@ -641,7 +640,8 @@ public final class ChooseLifeformSmokeTest {
 				.contains("text=geneCountLine(data.genes().size(),data.geneCap(),data.hiddenGenes());"),
 				"the Genes heading counts the hidden genes");
 		check(between(screen, "privatevoidrenderEmptyMessage(", "privatevoidrenderSearchField(")
-				.contains("text=data.genes().isEmpty()?emptyGenesLine(data.hiddenGenes()):"), "the empty tab tells of hidden genes");
+				.contains("Componenttext=genesTab()&&data.genes().isEmpty()?emptyGenesLine(data.hiddenGenes()):null;"),
+				"the empty tab tells of hidden genes, and only of them");
 		check(between(screen, "privatevoidrenderTooltips(", "privatebooleanoverGeneHeading(").contains(
 				"elseif(genesTab()&&data.hiddenGenes()>0&&overGeneHeading(mouseX,mouseY)){lines=List.of(Component.translatable("
 				+ "POINTS+\"genes.hidden.tooltip\",data.hiddenGenes()));}"), "the heading's tooltip says why genes are hidden");

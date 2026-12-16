@@ -7,6 +7,9 @@ import org.apache.commons.lang3.tuple.Pair;
 
 import rotp.core.init.ModEntityTypes;
 
+import com.mojang.blaze3d.vertex.VertexConsumer;
+
+import net.minecraft.client.Camera;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.Particle;
 import net.minecraft.client.particle.ParticleProvider;
@@ -15,6 +18,7 @@ import net.minecraft.client.particle.SpriteSet;
 import net.minecraft.client.particle.TextureSheetParticle;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.SimpleParticleType;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 
@@ -32,6 +36,27 @@ public class BloodParticle extends TextureSheetParticle {
 	@Override
 	public ParticleRenderType getRenderType() {
 		return ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT;
+	}
+
+	/** Under this many blocks from the eye a drop is not drawn. */
+	public static final double NEAR_EYE = 1.0;
+
+	/**
+	 * A drop this near the eye covers much of the view in a few big pixels. The bleeding user's own burst starts inside
+	 * his body and flies past his eye, and a drop that lands on the face follows it.
+	 */
+	public static boolean nearTheEye(double dx, double dy, double dz) {
+		return dx * dx + dy * dy + dz * dz < NEAR_EYE * NEAR_EYE;
+	}
+
+	@Override
+	public void render(VertexConsumer buffer, Camera camera, float partialTicks) {
+		Vec3 eye = camera.getPosition();
+		if (nearTheEye(Mth.lerp(partialTicks, xo, x) - eye.x, Mth.lerp(partialTicks, yo, y) - eye.y,
+				Mth.lerp(partialTicks, zo, z) - eye.z)) {
+			return;
+		}
+		super.render(buffer, camera, partialTicks);
 	}
 
 	@Override
