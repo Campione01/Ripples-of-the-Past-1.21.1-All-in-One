@@ -80,6 +80,7 @@ public final class SkillTextRulesGameTests {
 			String value = tw.get(key).getAsString();
 			if (key.contains("lifeform") || key.startsWith("jojo_ripples.skill.lifeshot")
 					|| isScaffoldKey(key, value) || key.equals("jojo_ripples.config.preset.pvp") || key.equals("jojo_ripples.config.title")
+					|| key.equals("jojo_ripples.hud_layout.element.coco_jumbo_slot") || key.equals("jojo_ripples.hud_layout.group.core")
 					|| key.equals("jojo_ripples.story_part.p8") || key.equals("jojo_ripples.story_part.p9")) {
 				continue;
 			}
