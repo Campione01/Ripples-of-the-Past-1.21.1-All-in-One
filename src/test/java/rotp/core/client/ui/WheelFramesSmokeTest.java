@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
@@ -51,6 +52,7 @@ public final class WheelFramesSmokeTest {
 			verifyVeil();
 			verifyHollowReadout();
 			verifyReachCue();
+			verifyArcTitle();
 			verifyRadii();
 			verifyPlacement();
 			verifyWheelDrawsBothLooks();
@@ -330,6 +332,31 @@ public final class WheelFramesSmokeTest {
 			}
 		}
 		require(WheelReachCue.dots(200, 150, 1.0F, 3).size() == 30, "the classic line keeps its 1 px dots 4 apart");
+	}
+
+	/**
+	 * The add-on row's title lies clear of the arc and of its key labels in both looks, where the wheel draws it; the
+	 * classic look's stays where ROTP put it.
+	 */
+	private static void verifyArcTitle() {
+		int line = 9;
+		for (double grown : new double[] {1.0, 1.05}) {
+			for (int slots = 1; slots <= 10; slots++) {
+				int[] widths = new int[slots];
+				Arrays.fill(widths, 6);
+				List<WheelPlacementRules.Box> boxes = WheelPlacementRules.extraRow(slots, widths, 40, line, grown);
+				WheelPlacementRules.Box title = boxes.get(boxes.size() - 1);
+				require(title.y() == WheelPlacementRules.extraTitleY(0, 1.0F, true, line, grown),
+						"the title is reserved where it is drawn, " + slots + " slots at " + grown);
+				for (WheelPlacementRules.Box box : boxes.subList(0, boxes.size() - 1)) {
+					require(title.y() >= box.bottom() || title.x() >= box.right() || box.x() >= title.right(),
+							"the title lies under the arc and its key labels, " + slots + " slots at " + grown + ": "
+									+ title + " meets " + box);
+				}
+			}
+		}
+		require(WheelPlacementRules.extraTitleY(0, 1.0F, true, line, 1.05) == 148
+				&& WheelPlacementRules.extraTitleY(0, 1.0F, false, line, 1.05) == 138, "the classic title stays where ROTP put it");
 	}
 
 	/** The R775 key labels clear the band's ink and stay inside the arc's reach; the classic places are R773's. */

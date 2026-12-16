@@ -24,6 +24,8 @@ public final class WheelPlacementRules {
 	public static final int FRAME_SIZE_R775 = 22;
 	public static final double DIGIT_RADIUS_R775 = 94;
 	public static final int DISC_RADIUS_R775 = 89;
+	/** Where the add-on row's key labels sit, past the arc's outer edge. */
+	public static final double EXTRA_LABEL_RADIUS = WheelExtraRowRules.OUTER_RADIUS + 12;
 	/** Clearance kept around the skill bar and, when scaled, inside the viewport edges. */
 	public static final int MARGIN = 2;
 	private static final int ARC_SLICES_PER_SLOT = 4;
@@ -157,9 +159,22 @@ public final class WheelPlacementRules {
 
 	/** Screen-space Y coordinate of the extra-row title at {@code scale}. */
 	public static int extraTitleY(int centreY, float scale, boolean hasDigits, int lineHeight, double highlightScale) {
-		int unscaledOffset = (int) Math.ceil(WheelExtraRowRules.OUTER_RADIUS * highlightScale)
-				+ (hasDigits ? lineHeight + 4 : 3);
-		return centreY + Math.round(unscaledOffset * scale);
+		return centreY + Math.round(extraTitleOffset(hasDigits, lineHeight, highlightScale) * scale);
+	}
+
+	/**
+	 * The extra-row title's top below the centre, unscaled: under the arc, grown by {@code highlightScale}, and under the key
+	 * labels, of which a row with an odd number of slots hangs one straight down. The classic look's grown arc puts it there
+	 * anyway; the R775 arc, which does not grow, would put it on that label.
+	 */
+	static int extraTitleOffset(boolean hasDigits, int lineHeight, double highlightScale) {
+		int underArc = (int) Math.ceil(WheelExtraRowRules.OUTER_RADIUS * highlightScale) + (hasDigits ? lineHeight + 4 : 3);
+		if (!hasDigits) {
+			return underArc;
+		}
+		// the label's box with its shadow (extraRow), then the two rows of air the classic look leaves under it
+		int underLabels = (int) Math.floor(EXTRA_LABEL_RADIUS) - lineHeight / 2 + lineHeight + 1 + 2;
+		return Math.max(underArc, underLabels);
 	}
 
 	/** Unscaled centre-relative boxes tiling the extra-row radial arc band (ability_wheel_ring.png, including hovered expansion). */
@@ -255,12 +270,12 @@ public final class WheelPlacementRules {
 					ICON_SIZE, ICON_SIZE));
 			if (labelWidths[i] >= 0) {
 				labels = true;
-				double[] at = WheelExtraRowRules.slotPoint(i, slots, WheelExtraRowRules.OUTER_RADIUS + 12);
+				double[] at = WheelExtraRowRules.slotPoint(i, slots, EXTRA_LABEL_RADIUS);
 				boxes.add(new Box((int) Math.floor(at[0]) - labelWidths[i] / 2, (int) Math.floor(at[1]) - lineHeight / 2,
 						labelWidths[i] + 1, lineHeight + 1));
 			}
 		}
-		int titleY = (int) Math.ceil(WheelExtraRowRules.OUTER_RADIUS * highlightScale) + (labels ? lineHeight + 4 : 3);
+		int titleY = extraTitleOffset(labels, lineHeight, highlightScale);
 		boxes.add(new Box(-titleWidth / 2, titleY, titleWidth + 1, lineHeight + 1));
 		return boxes;
 	}
