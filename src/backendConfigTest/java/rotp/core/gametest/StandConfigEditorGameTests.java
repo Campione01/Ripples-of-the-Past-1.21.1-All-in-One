@@ -122,11 +122,11 @@ public final class StandConfigEditorGameTests {
 			texts.add(ConfigWidgetRules.tooltipKey(row));
 			row.choices().forEach(choice -> texts.add(ConfigWidgetRules.optionKey(row, choice)));
 		}
-		for (String group : ConfigWidgetRules.STAND_GROUPS) {
+		for (String group : ConfigWidgetRules.CARD_GROUPS) {
 			texts.add(StandConfigCatalog.TEXT + "group." + group);
 		}
-		texts.addAll(List.of(StandConfigCatalog.TEXT + "group.addon", StandConfigCatalog.TEXT + "group.addon_shared",
-				StandConfigCatalog.TEXT + "no_match", "jojo_ripples.config.screen.page.stands", "jojo_ripples.config.screen.page.stands.desc",
+		texts.addAll(List.of(StandConfigCatalog.TEXT + "group.addon_shared",
+				StandConfigCatalog.TEXT + "no_match", "jojo_ripples.config.screen.page.stands",
 				"jojo_ripples.config.screen.search", "jojo_ripples.config.screen.search.hint", "jojo_ripples.config.screen.parts.all",
 				"jojo_ripples.config.screen.parts.none", "jojo_ripples.config.screen.parts.short"));
 		for (String locale : LOCALES) {

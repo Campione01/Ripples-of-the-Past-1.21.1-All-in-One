@@ -10,6 +10,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonPrimitive;
 
+import net.minecraft.resources.ResourceLocation;
 import rotp.core.config.editor.ConfigEditResult;
 import rotp.core.config.editor.ConfigEditResult.Change;
 import rotp.core.config.editor.ConfigEditResult.Status;
@@ -58,6 +59,14 @@ public final class ConfigScreenLogicSmokeTest {
 		aStandsBlockHasItsGroupsAndItsAddonsSettings();
 		aStandsShareSlidesInFivesWithItsSign();
 		resetAllResetsOnlyItsOwnPage();
+		everyRowHasOneOwner();
+		theInterplaySwitchesAreSplitNotCopied();
+		spinsRowsGoToSpinAndTheirOwnStands();
+		theGratefulDeadAndNextAlbumRowsFindTheirOwners();
+		theCoresStandRulesJoinTheirStands();
+		resetAllLeavesAnotherPagesRowsOfASharedGroup();
+		aStandCardsClientRowsAreTheClientsToEdit();
+		theScreenGivesTheStandsPageBothStores();
 		aListWithOfferedItemsIsAChecklistAndOneWithoutStaysAList();
 		aChecklistKeepsItsOrderAndFindsByNameOrId();
 		aChecklistWritesItsTicksInTheServersOrder();
@@ -67,7 +76,311 @@ public final class ConfigScreenLogicSmokeTest {
 		aVerdictSaysWhichMarksAnItemTakes();
 		aRefusedPrefixSaysWhy();
 		aColorIsAnRgbNumberNamedSoAndReadsAsHex();
+		theHudBarNumbersSettingReadsBackAndHasItsRow();
+		theUiStyleSettingReadsBackAndHasItsRow();
+		aTimeInTicksReadsAndTypesInSeconds();
+		aRatePerTickReadsPerSecond();
+		theRowsShowTheirNumbersInTheirUnit();
+		theAdvancedDrawersHoldTheFineTuning();
+		aLongListOfAnAddonsGroupsOpensWithItsFirst();
+		aSearchFindsTheHudLayoutPage();
+		aSearchHereFindsTheRowsOnStandsCards();
+		theStandsPageSearchFindsACardsRows();
+		theClassicLookKeepsTheRowsWhereTheyWere();
 		System.out.println("Config screen logic smoke test passed");
+	}
+
+	private static void theUiStyleSettingReadsBackAndHasItsRow() {
+		check(new rotp.core.config.client.ClientModSettings.Settings().uiStyle == rotp.core.config.client.UiStyle.NEW,
+				"the screens use the new look by default");
+		Map<String, rotp.core.config.client.UiStyle> files = Map.of("{\"uiStyle\": \"CLASSIC\"}", rotp.core.config.client.UiStyle.CLASSIC,
+				"{\"uiStyle\": \"NEW\"}", rotp.core.config.client.UiStyle.NEW,
+				"{\"uiStyle\": \"RETRO\"}", rotp.core.config.client.UiStyle.NEW,
+				"{\"uiStyle\": 1}", rotp.core.config.client.UiStyle.NEW,
+				"{\"standExpBar\": true}", rotp.core.config.client.UiStyle.NEW);
+		files.forEach((json, expected) -> {
+			try {
+				java.nio.file.Path file = java.nio.file.Files.createTempFile("client_settings", ".json");
+				try {
+					java.nio.file.Files.writeString(file, json);
+					rotp.core.config.client.UiStyle read = rotp.core.config.client.ClientModSettings.readDetached(file.toFile()).uiStyle;
+					check(read == expected, "a file saying " + json + " reads as " + expected + ", not " + read);
+				}
+				finally {
+					java.nio.file.Files.deleteIfExists(file);
+				}
+			}
+			catch (java.io.IOException failed) {
+				throw new AssertionError(failed);
+			}
+		});
+		ConfigEntry row = new ConfigEntry("uiStyle", "hud", Side.CLIENT, Kind.ENUM, null, new JsonPrimitive("NEW"),
+				new JsonPrimitive("NEW"), null, null, List.of("NEW", "CLASSIC"), Restart.NONE, false, null);
+		check(ConfigWidgetRules.sections(Side.CLIENT, List.of(row)).stream()
+						.anyMatch(section -> section.id().equals("hud") && section.entries().contains(row)),
+				"the setting's row is in the HUD section");
+	}
+
+	private static void theClassicLookKeepsTheRowsWhereTheyWere() {
+		StandConfigBindings.Stands all = allStands();
+		Map<String, List<String>> fresh = places(ConfigWidgetRules.cardStands(all.server(), all.client(), false));
+		Map<String, List<String>> classic = places(ConfigWidgetRules.cardStands(all.server(), all.client(), true));
+		check(fresh.get("phantomMomentLeadTicks").equals(List.of("rotp_zkq:killer_queen/client_display")),
+				"the new look puts Killer Queen's lead time on its card");
+		check(classic.get("phantomMomentLeadTicks").equals(List.of("CLIENT/effects")),
+				"the classic look keeps it in Effects: " + classic.get("phantomMomentLeadTicks"));
+		for (ConfigEntry entry : clientWorld()) {
+			check(classic.get(entry.key()).stream().allMatch(place -> place.startsWith("CLIENT/")),
+					"the classic look keeps every client row on the Client page: " + entry.key() + " " + classic.get(entry.key()));
+		}
+		for (ConfigEntry entry : serverWorld()) {
+			check(classic.get(entry.key()).equals(fresh.get(entry.key())),
+					"a server row is where the fixed routing puts it in both looks: " + entry.key() + " " + classic.get(entry.key()));
+		}
+		List<ConfigEntry> aura = new ArrayList<>();
+		for (String leaf : List.of("enabled", "mode", "pulseSpeed", "flameHeight")) {
+			aura.add(new ConfigEntry("standAura." + leaf, "standAura", Side.CLIENT, Kind.BOOLEAN, null, new JsonPrimitive(true),
+					new JsonPrimitive(true), null, null, List.of(), Restart.NONE, false, null));
+		}
+		ConfigWidgetRules.Drawer flat = ConfigWidgetRules.drawer("stand_aura", aura, true);
+		check(flat.main().equals(aura) && flat.advanced().isEmpty(), "the classic look has no drawer: " + flat);
+		check(!ConfigWidgetRules.drawer("stand_aura", aura, false).advanced().isEmpty(), "the new look has");
+		check(ConfigWidgetRules.foldedAtStart(true).equals(java.util.Set.of("stand_aura"))
+						&& ConfigWidgetRules.foldedAtStart(false).equals(ConfigWidgetRules.drawerIds()),
+				"the classic look starts with the aura's section folded, the new one with its drawers");
+		// the screen's part, which needs the game
+		String screen = compactSource("src/main/java/rotp/core/config/client/screen/ModConfigScreen.java");
+		check(screen.contains("returnClientModSettings.getInstance()!=null&&ClientModSettings.getSettingsReadOnly().uiStyle==UiStyle.CLASSIC;")
+						&& screen.contains("classic()?CLASSIC_COLLAPSED:COLLAPSED")
+						&& screen.contains("ConfigWidgetRules.cardStands(Set.of(),clientStands(),classic());")
+						&& screen.contains("if(builtClassic!=classic()){")
+						&& screen.contains("standsStore=null;rebuildWidgets();}elseif(builtFor!=store().access()")
+						&& screen.contains("returnclassic()&&windowHeight>=TALL_HEADER_FROM?33:HEADER;"),
+				"the screen reads the look from the client's settings, folds, places and heads its pages by it, and follows a switch");
+		String rows = compactSource("src/main/java/rotp/core/config/client/screen/ConfigRowList.java");
+		check(rows.contains("if(host.classic()){rows.add(newGroupRow(host,name));returntrue;}")
+						&& rows.contains("host.classic()?classicCardGroupName(group.path()):cardGroupName(group.path())")
+						&& rows.contains("Component.translatable(StandConfigCatalog.TEXT+\"group.addon_shared_classic\",PaperUi.blockName(block.shared().modId()),block.sharedBy())"),
+				"the classic look's groups are headings over their rows, and a card's add-on groups say the add-on");
+	}
+
+	private static void aSearchFindsTheHudLayoutPage() {
+		check(ConfigWidgetRules.findsHudLayout("HUD 布局", "HUD 布局") && ConfigWidgetRules.findsHudLayout("布局", "HUD 布局")
+						&& ConfigWidgetRules.findsHudLayout("hud", "HUD Layout") && ConfigWidgetRules.findsHudLayout("hud layout", "HUD 版面")
+						&& ConfigWidgetRules.findsHudLayout("版面 mod:jojo", "HUD 版面"),
+				"the HUD layout page is found by its title in the player's language, or by its English name");
+		check(!ConfigWidgetRules.findsHudLayout("", "HUD 布局") && !ConfigWidgetRules.findsHudLayout("mod:jojo", "HUD 布局")
+						&& !ConfigWidgetRules.findsHudLayout("stand", "HUD Layout") && !ConfigWidgetRules.findsHudLayout("hud mod:rotp_spin", "HUD Layout"),
+				"nor by a search for something else, or for a mod alone");
+		String rows = compactSource("src/main/java/rotp/core/config/client/screen/ConfigRowList.java");
+		check(rows.contains("if(ConfigWidgetRules.findsHudLayout(search,hudLayout.getString())){rows.add(newLinkRow(host,hudLayout,host::openHudLayout));}"),
+				"the Client and the Gameplay page show the found page as a link");
+		check(compactSource("src/main/java/rotp/core/config/client/screen/ModConfigScreen.java")
+						.contains("publicvoidopenHudLayout(){if(list!=null){list.sendUnsentEdits();}JojoMenuTabs.SETTINGS_HUD_LAYOUT.onTabClick(minecraft,this);}"),
+				"the link opens the HUD layout page as its tab does");
+	}
+
+	private static void aSearchHereFindsTheRowsOnStandsCards() {
+		StandConfigBindings.Stands stands = allStands();
+		java.util.Comparator<ResourceLocation> byId = java.util.Comparator.comparing(ResourceLocation::toString);
+		List<ConfigWidgetRules.CardFind> phantom = ConfigWidgetRules.cardFinds(clientWorld(), stands, byId,
+				entry -> entry.key().contains("phantom"), stand -> false);
+		check(phantom.size() == 1 && phantom.getFirst().standId().equals(id("rotp_zkq:killer_queen"))
+						&& phantom.getFirst().entries().stream().map(ConfigEntry::key).toList().equals(List.of("phantomMomentLeadTicks")),
+				"the Client page's search finds a client row on Killer Queen's card, under Killer Queen: " + phantom);
+		List<String> found = ConfigWidgetRules.cardFinds(clientWorld(), stands, byId, entry -> true, stand -> false).stream()
+				.flatMap(find -> find.entries().stream()).map(ConfigEntry::key).toList();
+		check(!found.contains("hitStop") && !found.contains("timeStopAnimation") && found.contains("rotp_mih/Client config.skipUniverseCinematic"),
+				"only rows that live on a card: the page's own are in its sections: " + found);
+		List<ConfigWidgetRules.CardFind> shared = ConfigWidgetRules.cardFinds(serverWorld(), stands, byId,
+				entry -> entry.key().equals("rotp_echoes/actSwitchCooldown"), stand -> false);
+		check(shared.size() == 1 && shared.getFirst().standId().equals(id("rotp_echoes:echoes_act1")),
+				"a row two Stands share is found once, under the first: " + shared);
+		List<ConfigWidgetRules.CardFind> killerQueen = ConfigWidgetRules.cardFinds(serverWorld(), stands, byId, entry -> false,
+				stand -> stand.getPath().equals("killer_queen"));
+		check(killerQueen.size() == 1 && killerQueen.getFirst().entries().stream().anyMatch(entry -> entry.key().equals("@rotp_zkq:killer_queen/obtainable")),
+				"a search for a Stand's name finds its rows on this page: " + killerQueen);
+		check(compactSource("src/main/java/rotp/core/config/client/screen/ConfigRowList.java").contains("if(searching){addCardFinds(rows,side,query,openBlocks,views);}"),
+				"the Client and the Gameplay page list what a search finds on the cards");
+	}
+
+	private static void theStandsPageSearchFindsACardsRows() {
+		ConfigEntry tier = stand("rotp_kc:king_crimson", "miningTier", Kind.STRING, new JsonPrimitive("by_strength"), null);
+		ConfigEntry power = stand("rotp_kc:king_crimson", "power", Kind.DECIMAL, new JsonPrimitive(16.0), new Bounds(0, 1000));
+		ConfigEntry erase = addon("rotp_kc/King Crimson Time Erase Config.eraseTicks", Kind.INTEGER, new JsonPrimitive(100), new Bounds(0, 1000));
+		List<ConfigWidgetRules.Group> card = List.of(new ConfigWidgetRules.Group("stats", List.of(power)),
+				new ConfigWidgetRules.Group("blocks", List.of(tier)), new ConfigWidgetRules.Group("rotp_kc/King Crimson Time Erase Config", List.of(erase)));
+		check(ConfigWidgetRules.foundGroups(card, true, entry -> false).equals(card), "a search that finds the Stand shows its whole card");
+		List<ConfigWidgetRules.Group> rows = ConfigWidgetRules.foundGroups(card, false, entry -> entry.key().endsWith("eraseTicks"));
+		check(rows.size() == 1 && rows.getFirst().path().equals("rotp_kc/King Crimson Time Erase Config") && rows.getFirst().entries().equals(List.of(erase)),
+				"one that finds some of its rows shows those, in their groups: " + rows);
+		check(ConfigWidgetRules.foundGroups(card, false, entry -> false).isEmpty(), "one that finds nothing of it leaves the card out");
+		check(compactSource("src/main/java/rotp/core/config/client/screen/ConfigRowList.java")
+						.contains("List<Group>groups=ConfigWidgetRules.foundGroups(block.groups(),standFound,rowFound);"),
+				"the Stands page shows a card for the rows its search finds");
+	}
+
+	private static ConfigEntry number(String key, Side side, Kind kind, @Nullable Kind element, JsonElement value, @Nullable Bounds bounds) {
+		return new ConfigEntry(key, rotp.core.config.editor.AddonConfigKeys.group(key), side, kind, element, value, value, bounds, null,
+				List.of(), Restart.NONE, false, null);
+	}
+
+	private static void aTimeInTicksReadsAndTypesInSeconds() {
+		ConfigEntry opener = number("Stand settings.Time Stop.tempCancelOpenerTicks", Side.SERVER, Kind.INTEGER, null, new JsonPrimitive(40),
+				new Bounds(0, Integer.MAX_VALUE));
+		ConfigEntry tank = number("Stand settings.standOxygenTankTicks", Side.SERVER, Kind.INTEGER, null, new JsonPrimitive(300), new Bounds(0, 72000));
+		// names that do not say ticks, each kept in ticks by its add-on
+		ConfigEntry voidBall = number("rotp_cream/voidBall.cooldown", Side.SERVER, Kind.INTEGER, null, new JsonPrimitive(100), new Bounds(0, 6000));
+		ConfigEntry tomb = number("rotp_tomboftheboom/cooldowns.ironSandVolley", Side.SERVER, Kind.INTEGER, null, new JsonPrimitive(60), null);
+		for (ConfigEntry entry : List.of(opener, tank, voidBall, tomb)) {
+			check(ConfigUnits.of(entry) == ConfigUnits.Unit.TICKS_AS_SECONDS, entry.key() + " is a time in ticks");
+		}
+		check(ConfigWidgetRules.fieldNumber(tank, Kind.INTEGER, tank.value()).equals("15")
+						&& ConfigWidgetRules.fieldNumber(tank, Kind.INTEGER, new JsonPrimitive(27)).equals("1.35")
+						&& ConfigWidgetRules.fieldNumber(tank, Kind.INTEGER, new JsonPrimitive(1)).equals("0.05")
+						&& ConfigWidgetRules.fieldNumber(tank, Kind.INTEGER, new JsonPrimitive(72000)).equals("3600"),
+				"ticks read as seconds: 300 is 15, 27 is 1.35, 1 is 0.05");
+		check(new JsonPrimitive(300).equals(ConfigWidgetRules.parseNumber(tank, Kind.INTEGER, "15"))
+						&& new JsonPrimitive(27).equals(ConfigWidgetRules.parseNumber(tank, Kind.INTEGER, "1.33"))
+						&& new JsonPrimitive(0).equals(ConfigWidgetRules.parseNumber(tank, Kind.INTEGER, "0")),
+				"seconds typed are kept in ticks, a part of a tick taken to the nearest");
+		check(ConfigWidgetRules.parseNumber(tank, Kind.INTEGER, "3600.5") == null && ConfigWidgetRules.parseNumber(tank, Kind.INTEGER, "-1") == null
+						&& ConfigWidgetRules.parseNumber(tank, Kind.INTEGER, "x") == null
+						&& ConfigWidgetRules.parseNumber(opener, Kind.INTEGER, "1e12") == null,
+				"a time past the setting's limits, or no number, is refused");
+		// every whole tick a player can reach reads back as itself
+		for (int ticks = 0; ticks <= 2400; ticks++) {
+			String shown = ConfigWidgetRules.fieldNumber(tank, Kind.INTEGER, new JsonPrimitive(ticks));
+			check(new JsonPrimitive(ticks).equals(ConfigWidgetRules.parseNumber(tank, Kind.INTEGER, shown)), ticks + " ticks read as " + shown + " and back");
+		}
+	}
+
+	private static void aRatePerTickReadsPerSecond() {
+		ConfigEntry drain = number("Stand settings.bloodTickDown", Side.SERVER, Kind.LIST, Kind.DECIMAL, new JsonArray(), new Bounds(0, 1000));
+		ConfigEntry speed = number("rotp_spin/steel_ball.spinVelocity", Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(0.3), new Bounds(0, 5));
+		ConfigEntry stamina = number("Stand settings.staminaPerTick", Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(0.05), new Bounds(0, 10));
+		for (ConfigEntry entry : List.of(drain, speed, stamina)) {
+			check(ConfigUnits.of(entry) == ConfigUnits.Unit.PER_TICK_AS_PER_SECOND, entry.key() + " is a rate per tick");
+		}
+		check(ConfigWidgetRules.fieldNumber(speed, Kind.DECIMAL, speed.value()).equals("6")
+						&& ConfigWidgetRules.fieldNumber(drain, Kind.DECIMAL, new JsonPrimitive(0.025)).equals("0.5"),
+				"a rate per tick reads per second: 0.3 is 6, 0.025 is 0.5");
+		check(new JsonPrimitive(0.3).equals(ConfigWidgetRules.parseNumber(speed, Kind.DECIMAL, "6"))
+						&& ConfigWidgetRules.parseNumber(speed, Kind.DECIMAL, "101") == null,
+				"a rate typed per second is kept per tick, within the setting's limits (5 per tick is 100 per second)");
+		for (double perTick : new double[] {0, 0.001, 0.05, 0.1, 0.25, 0.3, 1.2, 2.5}) {
+			String shown = ConfigWidgetRules.fieldNumber(speed, Kind.DECIMAL, new JsonPrimitive(perTick));
+			JsonElement back = ConfigWidgetRules.parseNumber(speed, Kind.DECIMAL, shown);
+			check(back != null && Math.abs(back.getAsDouble() - perTick) < 1e-12, perTick + " per tick read as " + shown + " and back as " + back);
+		}
+	}
+
+	private static void theRowsShowTheirNumbersInTheirUnit() {
+		ConfigEntry tank = number("Stand settings.standOxygenTankTicks", Side.SERVER, Kind.INTEGER, null, new JsonPrimitive(300), new Bounds(0, 72000));
+		ConfigEntry lead = integer("phantomMomentLeadTicks", 6, 0, 40);
+		check(ConfigWidgetRules.valueNumber(tank, tank.value()).equals("15") && ConfigWidgetRules.sliderText(lead, lead.value()).equals("0.3"),
+				"a row's value and a slider's number are in seconds");
+		// what keeps its own unit, or has none, reads as before
+		ConfigEntry millis = number("rotp_mih/Server config.secondBudgetMs", Side.SERVER, Kind.INTEGER, null, new JsonPrimitive(50), new Bounds(0, 1000));
+		ConfigEntry memory = number("History.maxMemoryMiB", Side.SERVER, Kind.INTEGER, null, new JsonPrimitive(512), new Bounds(16, 65536));
+		ConfigEntry toggle = new ConfigEntry("Stand settings.hamonEnergyTicksDown", "Stand settings", Side.SERVER, Kind.BOOLEAN, null,
+				new JsonPrimitive(true), new JsonPrimitive(true), null, null, List.of(), Restart.NONE, false, null);
+		ConfigEntry color = integer("rotp_time_stop_number/timestop_bar.textColorTicks", 0xFFFFFF, 0, 0xFFFFFF);
+		for (ConfigEntry entry : List.of(millis, memory, toggle, color)) {
+			check(ConfigUnits.of(entry) == ConfigUnits.Unit.NONE, entry.key() + " has no unit to convert");
+		}
+		check(ConfigWidgetRules.valueNumber(millis, millis.value()).equals("50") && ConfigWidgetRules.valueNumber(color, color.value()).equals("#FFFFFF"),
+				"a number with no unit reads as it is");
+		check(ConfigUnits.textKey(ConfigUnits.Unit.TICKS_AS_SECONDS).equals(ConfigUnits.TEXT + "seconds")
+						&& ConfigUnits.textKey(ConfigUnits.Unit.PER_TICK_AS_PER_SECOND).equals(ConfigUnits.TEXT + "per_second")
+						&& ConfigUnits.textKey(ConfigUnits.Unit.NONE) == null,
+				"each unit has its text");
+		// the screen's part, which needs the game
+		String controls = compactSource("src/main/java/rotp/core/config/client/screen/ConfigControls.java");
+		check(controls.contains("returnPaperUi.withUnit(entry,ConfigWidgetRules.sliderText(entry,shown));")
+						&& controls.contains(":ConfigWidgetRules.parseNumber(entry,entry.kind(),typed);")
+						&& controls.contains("value.getAsString():ConfigWidgetRules.fieldNumber(entry,entry.kind(),value);"),
+				"the slider and the number box read and type in the unit");
+		String tooltips = compactSource("src/main/java/rotp/core/config/client/screen/ConfigTooltips.java");
+		check(tooltips.contains("returnPaperUi.withUnit(entry,ConfigWidgetRules.fieldNumber(entry,kind,raw));")
+						&& tooltips.contains("lines.add(Component.translatable(TEXT+\"default\",PaperUi.valueText(entry,entry.defaultValue())));"),
+				"the range and default lines stay, in the unit");
+		check(compactSource("src/main/java/rotp/core/config/client/screen/PaperUi.java")
+						.contains("caseINTEGER,DECIMAL->Component.literal(withUnit(entry,ConfigWidgetRules.valueNumber(entry,value)));"),
+				"a value's text carries its unit");
+	}
+
+	private static void theAdvancedDrawersHoldTheFineTuning() {
+		List<ConfigEntry> aura = new ArrayList<>();
+		for (String leaf : List.of("enabled", "mode", "pulseSpeed", "flameHeight", "particleDensity")) {
+			aura.add(new ConfigEntry("standAura." + leaf, "standAura", Side.CLIENT, Kind.BOOLEAN, null, new JsonPrimitive(true),
+					new JsonPrimitive(true), null, null, List.of(), Restart.NONE, false, null));
+		}
+		Section section = ConfigWidgetRules.sections(Side.CLIENT, aura).stream().filter(candidate -> candidate.id().equals("stand_aura"))
+				.findFirst().orElseThrow();
+		ConfigWidgetRules.Drawer drawer = ConfigWidgetRules.drawer(section.id(), section.entries());
+		check(drawer.main().stream().map(ConfigEntry::key).toList().equals(List.of("standAura.enabled", "standAura.mode"))
+						&& drawer.advanced().stream().map(ConfigEntry::key).toList()
+								.equals(List.of("standAura.pulseSpeed", "standAura.flameHeight", "standAura.particleDensity")),
+				"the aura shows its switch and mode, its tuning waits in the drawer: " + drawer);
+		List<ConfigEntry> body = new ArrayList<>();
+		for (String leaf : List.of("enableBodyScale", "scaleIncomingDamage", "statShrinkFloor", "standScaleMax", "smallBodyBreakSpeedA")) {
+			body.add(number("standBodyScale." + leaf, Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(1.0), new Bounds(0, 10)));
+		}
+		ConfigWidgetRules.Drawer size = ConfigWidgetRules.drawer("body_scale", body);
+		check(size.main().size() == 2 && size.advanced().size() == 3, "body size shows its switches, its numbers wait in the drawer: " + size);
+		ConfigWidgetRules.Drawer found = ConfigWidgetRules.drawer("body_scale", body.subList(2, 4));
+		check(found.main().size() == 2 && found.advanced().isEmpty(), "a search that finds only fine tuning shows it with no drawer to open");
+		check(ConfigWidgetRules.drawer("hud", body).advanced().isEmpty(), "a section without a drawer shows every row");
+		check(ConfigWidgetRules.drawerIds().equals(java.util.Set.of("stand_aura_advanced", "body_scale_advanced")), "the drawers start folded");
+		String screen = compactSource("src/main/java/rotp/core/config/client/screen/ModConfigScreen.java");
+		String rows = compactSource("src/main/java/rotp/core/config/client/screen/ConfigRowList.java");
+		check(screen.contains("COLLAPSED=newHashSet<>(ConfigWidgetRules.foldedAtStart(false));")
+						&& rows.contains("ConfigWidgetRules.Drawerdrawer=ConfigWidgetRules.drawer(section.id(),found,host.classic());"),
+				"the screen folds the drawers and the rows put them under their sections");
+	}
+
+	private static void aLongListOfAnAddonsGroupsOpensWithItsFirst() {
+		int rows = ConfigWidgetRules.FOLD_GROUPS_FROM + 1;
+		check(!ConfigWidgetRules.groupStartsFolded(0, rows) && ConfigWidgetRules.groupStartsFolded(1, rows)
+						&& ConfigWidgetRules.groupStartsFolded(7, rows),
+				"a long list opens with its first group, the others are lines to open");
+		check(!ConfigWidgetRules.groupStartsFolded(3, ConfigWidgetRules.FOLD_GROUPS_FROM), "a short one shows every group");
+		String list = compactSource("src/main/java/rotp/core/config/client/screen/ConfigRowList.java");
+		check(list.contains("booleanopen=searching||ConfigWidgetRules.groupStartsFolded(headed++,found.size())==folds.contains(fold);")
+						&& list.contains("ConfigWidgetRules.groupStartsFolded(headed++,total))){continue;}"),
+				"the Gameplay sections, the add-on blocks and the cards fold their groups so");
+	}
+
+	private static void theHudBarNumbersSettingReadsBackAndHasItsRow() {
+		check(new rotp.core.config.client.ClientModSettings.Settings().hudBarNumbers == rotp.core.config.client.HudBarNumbers.ON_CHANGE,
+				"the bars' numbers show while the value changes by default");
+		Map<String, rotp.core.config.client.HudBarNumbers> files = Map.of("{\"hudBarNumbers\": \"ALWAYS\"}", rotp.core.config.client.HudBarNumbers.ALWAYS,
+				"{\"hudBarNumbers\": \"OFF\"}", rotp.core.config.client.HudBarNumbers.OFF,
+				"{\"hudBarNumbers\": \"SOMETIMES\"}", rotp.core.config.client.HudBarNumbers.ON_CHANGE,
+				"{\"hudBarNumbers\": 3}", rotp.core.config.client.HudBarNumbers.ON_CHANGE,
+				"{\"standExpBar\": true}", rotp.core.config.client.HudBarNumbers.ON_CHANGE);
+		files.forEach((json, expected) -> {
+			try {
+				java.nio.file.Path file = java.nio.file.Files.createTempFile("client_settings", ".json");
+				try {
+					java.nio.file.Files.writeString(file, json);
+					rotp.core.config.client.HudBarNumbers read = rotp.core.config.client.ClientModSettings.readDetached(file.toFile()).hudBarNumbers;
+					check(read == expected, "a file saying " + json + " reads as " + expected + ", not " + read);
+				}
+				finally {
+					java.nio.file.Files.deleteIfExists(file);
+				}
+			}
+			catch (java.io.IOException failed) {
+				throw new AssertionError(failed);
+			}
+		});
+		ConfigEntry row = new ConfigEntry("hudBarNumbers", "hud", Side.CLIENT, Kind.ENUM, null, new JsonPrimitive("ON_CHANGE"),
+				new JsonPrimitive("ON_CHANGE"), null, null, List.of("ON_CHANGE", "ALWAYS", "OFF"), Restart.NONE, false, null);
+		check(ConfigWidgetRules.sections(Side.CLIENT, List.of(row)).stream()
+						.anyMatch(section -> section.id().equals("hud") && section.entries().contains(row)),
+				"the setting's row is in the HUD section");
 	}
 
 	private static ConfigEntry integer(String key, int value, double min, double max) {
@@ -547,12 +860,14 @@ public final class ConfigScreenLogicSmokeTest {
 
 	private static void aStandsRowsAndItsAddonsGoToTheStandsPageOnly() {
 		List<ConfigEntry> entries = standsAndAddons();
-		java.util.Set<String> standMods = ConfigWidgetRules.standNamespaces(entries);
-		check(standMods.equals(java.util.Set.of("rotp_kc", "rotp_echoes", "jojo_ripples")), "the mods of the listed Stands: " + standMods);
+		java.util.Set<ResourceLocation> ids = ConfigWidgetRules.standIds(entries);
+		check(ids.equals(java.util.Set.of(id("rotp_kc:king_crimson"), id("rotp_echoes:echoes_act1"), id("rotp_echoes:echoes_act2"),
+				id("jojo_ripples:star_platinum"))), "the listed Stands: " + ids);
+		StandConfigBindings.Stands stands = new StandConfigBindings.Stands(ids, java.util.Set.of());
 		List<Section> sections = ConfigWidgetRules.sections(Side.SERVER, entries);
 		check(sections.stream().flatMap(section -> section.entries().stream()).noneMatch(ConfigWidgetRules::isStand),
 				"a Stand's row is never in a core section or in Other");
-		List<ConfigEntry> gameplay = entries.stream().filter(entry -> !ConfigWidgetRules.isOnStandsPage(entry, standMods)).toList();
+		List<ConfigEntry> gameplay = entries.stream().filter(entry -> !ConfigWidgetRules.isOnStandsPage(entry, stands)).toList();
 		List<ConfigWidgetRules.Block> blocks = ConfigWidgetRules.blocks(gameplay, mod -> mod);
 		check(blocks.size() == 2 && blocks.stream().map(ConfigWidgetRules.Block::modId).toList().containsAll(List.of("rotp_bb", "rotp_kc")),
 				"an add-on without Stands stays on Gameplay; one with Stands leaves only its client values: " + blocks);
@@ -565,16 +880,20 @@ public final class ConfigScreenLogicSmokeTest {
 	private static void aStandsBlockHasItsGroupsAndItsAddonsSettings() {
 		List<ConfigWidgetRules.StandBlock> stands = ConfigWidgetRules.standBlocks(standsAndAddons());
 		ConfigWidgetRules.StandBlock kc = stands.stream().filter(block -> block.standId().toString().equals("rotp_kc:king_crimson")).findFirst().orElseThrow();
-		check(kc.groups().stream().map(ConfigWidgetRules.Group::path).toList().equals(List.of("obtaining", "stats", "shares", "blocks")),
-				"a Stand's rows in the page's groups and order: " + kc.groups());
-		check(kc.addon() != null && kc.addon().keys().equals(List.of("rotp_kc/King Crimson Time Erase Config.eraseTicks")) && kc.addonStands() == 1,
-				"its add-on's server settings join its block, its client one does not: " + kc.addon());
-		check(kc.keys().size() == 5, "the block's reset names its own rows and its add-on's: " + kc.keys());
+		check(kc.groups().stream().map(ConfigWidgetRules.Group::path).toList().equals(List.of("obtaining", "stats", "shares", "blocks",
+						"rotp_kc/King Crimson Time Erase Config")),
+				"a Stand's rows in the page's groups and order, then its add-on's own groups: " + kc.groups());
+		check(kc.shared() == null && kc.groups().getLast().entries().stream().map(ConfigEntry::key).toList()
+						.equals(List.of("rotp_kc/King Crimson Time Erase Config.eraseTicks")),
+				"its add-on's server settings join its card, its client one does not: " + kc.groups());
+		check(kc.keys().size() == 5, "the card's reset names its own rows and its add-on's: " + kc.keys());
 		List<ConfigWidgetRules.StandBlock> echoes = stands.stream().filter(block -> block.standId().getNamespace().equals("rotp_echoes")).toList();
-		check(echoes.size() == 2 && echoes.stream().allMatch(block -> block.addon() != null && block.addonStands() == 2),
+		check(echoes.size() == 2 && echoes.stream().allMatch(block -> block.shared() != null && block.sharedBy() == 2
+						&& block.shared().keys().equals(List.of("rotp_echoes/actSwitchCooldown"))),
 				"an add-on with two Stands shows its settings in both, saying it shares them");
 		ConfigWidgetRules.StandBlock sp = stands.stream().filter(block -> block.standId().getPath().equals("star_platinum")).findFirst().orElseThrow();
-		check(sp.groups().getFirst().path().equals("special") && sp.addon() == null, "a core Stand's own values; the core is no add-on");
+		check(sp.groups().size() == 1 && sp.groups().getFirst().path().equals("special") && sp.shared() == null,
+				"a core Stand's own values; the core is no add-on");
 		check(ConfigWidgetRules.matchesSearch("crim", "King Crimson", kc.standId(), "King Crimson")
 				&& ConfigWidgetRules.matchesSearch("ROTP_KC", "Some name", kc.standId(), null)
 				&& ConfigWidgetRules.matchesSearch("spin", "Ball Breaker", kc.standId(), "Spin")
@@ -606,11 +925,366 @@ public final class ConfigScreenLogicSmokeTest {
 		ConfigEditSession session = new ConfigEditSession(server, List::of);
 		session.open(0);
 		server.answer(session, true, ConfigEditResult.ok(List.of()), entries);
-		java.util.Set<String> standMods = ConfigWidgetRules.standNamespaces(entries);
-		check(session.resetAll(entry -> ConfigWidgetRules.isOnStandsPage(entry, standMods), null), "the Stands page has a change to reset");
+		StandConfigBindings.Stands stands = new StandConfigBindings.Stands(ConfigWidgetRules.standIds(entries), java.util.Set.of());
+		check(session.resetAll(entry -> ConfigWidgetRules.isOnStandsPage(entry, stands), null), "the Stands page has a change to reset");
 		check(server.sent.size() == 2 && server.last().key().equals("@rotp_kc:king_crimson") && session.pending(RANGE) == null
 				&& session.pending("@rotp_kc:king_crimson/cooldowns") != null,
 				"Reset All on the Stands page resets the Stands' groups alone: " + server.sent);
+	}
+
+	private static ResourceLocation id(String id) {
+		return ResourceLocation.parse(id);
+	}
+
+	private static ConfigEntry flag(String key, Side side) {
+		String group = key.indexOf('/') > 0 ? rotp.core.config.editor.AddonConfigKeys.group(key)
+				: key.lastIndexOf('.') < 0 ? "" : key.substring(0, key.lastIndexOf('.'));
+		return new ConfigEntry(key, group, side, Kind.BOOLEAN, null, new JsonPrimitive(true), new JsonPrimitive(true), null, null,
+				List.of(), Restart.NONE, false, null);
+	}
+
+	private static final List<String> STANDS = List.of("jojo_ripples:star_platinum", "jojo_ripples:the_world", "jojo_ripples:silver_chariot",
+			"jojo_ripples:crazy_diamond", "jojo_ripples:gold_experience", "jojo_ripples:mr_president", "jojo_ripples:boy_ii_man",
+			"rotp_nextalbum:the_grateful_dead", "rotp_nextalbum:the_sun", "rotp_nextalbum:silver_chariot_requiem", "rotp_spin:ball_breaker",
+			"rotp_t:tusk", "rotp_d4c:d4c", "rotp_zkq:killer_queen", "rotp_rhcp:rhcp", "rotp_ph:purple_haze", "rotp_ctr:catch_the_rainbow",
+			"rotp_echoes:echoes_act1", "rotp_echoes:echoes_act2", "rotp_mih:made_in_heaven");
+	private static final List<String> INTERPLAY_OWN = List.of("rapierContactResolve", "rapier_deflect", "rapier_hit", "rapier_block",
+			"rapier_projectile", "sunRadius", "sun_light", "rhcp_water_field", "purple_haze_light", "catch_rain_field", "sheer_heart_heat");
+	// the Gameplay page's interplay section, in the order it shows them
+	private static final List<String> INTERPLAY_GENERAL = List.of("disabledRules", "fire_light", "fire_melt", "fire_prime_tnt",
+			"fire_stand_furnace", "cold_freeze", "cold_douse", "water_douse", "water_hydrate", "water_soak", "water_fill", "sun_weakness",
+			"barrage_creeper_daze", "wall_slam", "stand_redstone", "beyond_calamity");
+
+	/** The server's rows of a game with the core, Spin, D4C, Next Album and its two split add-ons, and a few more. */
+	private static List<ConfigEntry> serverWorld() {
+		List<ConfigEntry> entries = new ArrayList<>(catalog());
+		for (String key : List.of("saveDestroyedBlocks", "spawnCocoJumboTurtle", "goldExperienceLifeformExceptions",
+				"goldExperience.lifeformAllowUndead", "lifeformReturn.fluids", "lifeClassifierExceptions", "Whole-world rewind.wholeWorldEnabled",
+				"rotp_spin/steel_ball.rope.length", "rotp_spin/compat.curios.enabled", "rotp_spin/compat.tusk.enabled",
+				"rotp_spin/compat.tusk.herbDurationTicks", "rotp_spin/compat.d4c.enabled", "rotp_spin/ball_breaker.enabled",
+				"rotp_spin/ball_breaker.aging.speed", "rotp_d4c/parallelDimensions", "rotp_d4c/loveTrain.mangaMode",
+				"rotp_d4c/saintCorpse.spawnChance", "rotp_d4c/devilPalm.enabled", "rotp_nextalbum/Stand Settings.unyieldingForSoulUsers",
+				"rotp_grateful_dead/Stand Settings.agingSpeedMultiplier", "rotp_echoes/actSwitchCooldown", "rotp_mih/aging.rate",
+				"rotp_mwp/Settings.spawnBoy2Man", "rotp_mwp/Settings.mobChance", "rotp_bb/bottleSize",
+				"rejojo/Ripples of the Past Reworked.enableTSResolve")) {
+			entries.add(flag(key, Side.SERVER));
+		}
+		// the interplay file's own order mixes the two kinds
+		INTERPLAY_OWN.forEach(leaf -> entries.add(flag("jojo_ripples/interplay." + leaf, Side.SERVER)));
+		INTERPLAY_GENERAL.reversed().forEach(leaf -> entries.add(flag("jojo_ripples/interplay." + leaf, Side.SERVER)));
+		STANDS.forEach(stand -> entries.add(stand(stand, "obtainable", Kind.BOOLEAN, new JsonPrimitive(true), null)));
+		return entries;
+	}
+
+	private static List<ConfigEntry> clientWorld() {
+		List<ConfigEntry> entries = new ArrayList<>();
+		for (String key : List.of("phantomMomentLeadTicks", "timeStopAnimation", "hitStop", "rotp_grateful_dead/Stand Settings.agingAuraMistParticles",
+				"rotp_nextalbum/Stand Settings.standResolveAura", "rotp_mih/Client config.skipUniverseCinematic",
+				"rejojo/Ripples of the Past Reworked.enableNewTSIcons", "rotp_time_stop_number/timestop_bar.colorPreset", "rotp_echoes/client.voice")) {
+			entries.add(flag(key, Side.CLIENT));
+		}
+		return entries;
+	}
+
+	private static StandConfigBindings.Stands allStands() {
+		java.util.Set<ResourceLocation> ids = new java.util.LinkedHashSet<>();
+		STANDS.forEach(stand -> ids.add(id(stand)));
+		return new StandConfigBindings.Stands(ids, ids);
+	}
+
+	/** Where each row of both stores shows: a page's section or add-on block, or a Stand's card and group. */
+	private static Map<String, List<String>> places(StandConfigBindings.Stands stands) {
+		Map<String, List<String>> places = new java.util.LinkedHashMap<>();
+		java.util.function.BiConsumer<String, String> at = (key, place) -> places.computeIfAbsent(key, k -> new ArrayList<>()).add(place);
+		for (Side side : Side.values()) {
+			List<ConfigEntry> entries = side == Side.CLIENT ? clientWorld() : serverWorld();
+			for (Section section : ConfigWidgetRules.sections(side, entries, stands)) {
+				section.entries().forEach(entry -> at.accept(entry.key(), side + "/" + section.id()));
+			}
+			List<ConfigEntry> inBlocks = entries.stream().filter(entry -> ConfigWidgetRules.inAddonBlock(entry, stands)).toList();
+			for (ConfigWidgetRules.Block block : ConfigWidgetRules.blocks(inBlocks, mod -> mod)) {
+				block.keys().forEach(key -> at.accept(key, side + "/addon:" + block.modId()));
+			}
+		}
+		List<ConfigEntry> both = new ArrayList<>(serverWorld());
+		both.addAll(clientWorld());
+		for (ConfigWidgetRules.StandBlock card : ConfigWidgetRules.standBlocks(both, stands)) {
+			card.groups().forEach(group -> group.entries().forEach(entry -> at.accept(entry.key(), card.standId() + "/" + group.path())));
+			if (card.shared() != null) {
+				card.shared().keys().forEach(key -> at.accept(key, card.standId() + "/shared"));
+			}
+		}
+		return places;
+	}
+
+	private static void everyRowHasOneOwner() {
+		for (StandConfigBindings.Stands stands : List.of(allStands(), StandConfigBindings.Stands.NONE)) {
+			Map<String, List<String>> places = places(stands);
+			List<ConfigEntry> both = new ArrayList<>(serverWorld());
+			both.addAll(clientWorld());
+			for (ConfigEntry entry : both) {
+				List<String> at = places.getOrDefault(entry.key(), List.of());
+				boolean shared = !at.isEmpty() && at.stream().allMatch(place -> place.endsWith("/shared"));
+				check(at.size() == 1 || shared && at.size() == 2, "a row shows in one place, or on each Stand that shares it: " + entry.key() + " " + at);
+				check(!at.contains("SERVER/other") && !at.contains("CLIENT/other"), "no row of these is left to Other: " + entry.key());
+			}
+		}
+	}
+
+	private static void theInterplaySwitchesAreSplitNotCopied() {
+		Map<String, List<String>> places = places(allStands());
+		Map<String, String> owners = Map.ofEntries(Map.entry("rapierContactResolve", "jojo_ripples:silver_chariot"),
+				Map.entry("rapier_deflect", "jojo_ripples:silver_chariot"), Map.entry("rapier_hit", "jojo_ripples:silver_chariot"),
+				Map.entry("rapier_block", "jojo_ripples:silver_chariot"), Map.entry("rapier_projectile", "jojo_ripples:silver_chariot"),
+				Map.entry("sunRadius", "rotp_nextalbum:the_sun"), Map.entry("sun_light", "rotp_nextalbum:the_sun"),
+				Map.entry("rhcp_water_field", "rotp_rhcp:rhcp"), Map.entry("purple_haze_light", "rotp_ph:purple_haze"),
+				Map.entry("catch_rain_field", "rotp_ctr:catch_the_rainbow"), Map.entry("sheer_heart_heat", "rotp_zkq:killer_queen"));
+		owners.forEach((leaf, stand) -> check(places.get("jojo_ripples/interplay." + leaf).equals(List.of(stand + "/interplay")),
+				"a one-Stand interplay switch is on that Stand's card alone: " + leaf + " " + places.get("jojo_ripples/interplay." + leaf)));
+		Section section = ConfigWidgetRules.sections(Side.SERVER, serverWorld(), allStands()).stream()
+				.filter(candidate -> candidate.id().equals("interplay")).findFirst().orElseThrow();
+		check(section.entries().stream().map(entry -> ConfigWidgetRules.leaf(entry.key())).toList().equals(INTERPLAY_GENERAL),
+				"the sixteen general switches are the Gameplay page's interplay section, in its order: " + section.entries());
+		check(ConfigWidgetRules.standBlocks(serverWorld(), allStands()).stream()
+						.filter(card -> !List.of("jojo_ripples:silver_chariot").contains(card.standId().toString()))
+						.filter(card -> card.standId().getNamespace().equals("jojo_ripples"))
+						.allMatch(card -> card.shared() == null && card.keys().stream().noneMatch(key -> key.startsWith("jojo_ripples/"))),
+				"no core Stand's card carries the interplay file");
+		Map<String, List<String>> alone = places(StandConfigBindings.Stands.NONE);
+		check(INTERPLAY_OWN.stream().allMatch(leaf -> alone.get("jojo_ripples/interplay." + leaf).equals(List.of("SERVER/interplay"))),
+				"with its Stand not there, a one-Stand switch stays in the Gameplay page's interplay section");
+	}
+
+	private static void spinsRowsGoToSpinAndTheirOwnStands() {
+		Map<String, List<String>> places = places(allStands());
+		check(places.get("rotp_spin/steel_ball.rope.length").equals(List.of("SERVER/spin"))
+						&& places.get("rotp_spin/compat.curios.enabled").equals(List.of("SERVER/spin")),
+				"Spin's general rows are the Gameplay page's Spin section: " + places.get("rotp_spin/steel_ball.rope.length"));
+		check(places.get("rotp_spin/compat.tusk.enabled").equals(List.of("rotp_t:tusk/spin_compat"))
+						&& places.get("rotp_spin/compat.tusk.herbDurationTicks").equals(List.of("rotp_t:tusk/spin_compat"))
+						&& places.get("rotp_spin/compat.d4c.enabled").equals(List.of("rotp_d4c:d4c/spin_compat")),
+				"Spin's Tusk and D4C rows are on those Stands: " + places.get("rotp_spin/compat.tusk.enabled"));
+		check(places.get("rotp_spin/ball_breaker.enabled").equals(List.of("rotp_spin:ball_breaker/rotp_spin/ball_breaker"))
+						&& places.get("rotp_spin/ball_breaker.aging.speed").equals(List.of("rotp_spin:ball_breaker/rotp_spin/ball_breaker.aging")),
+				"Ball Breaker keeps its own groups: " + places.get("rotp_spin/ball_breaker.aging.speed"));
+		ConfigWidgetRules.StandBlock ballBreaker = ConfigWidgetRules.standBlocks(serverWorld(), allStands()).stream()
+				.filter(card -> card.standId().equals(id("rotp_spin:ball_breaker"))).findFirst().orElseThrow();
+		check(ballBreaker.keys().stream().allMatch(key -> key.startsWith("rotp_spin/ball_breaker.") || key.startsWith("@")),
+				"Ball Breaker's card holds only Ball Breaker's rows: " + ballBreaker.keys());
+		check(places.get("rotp_d4c/saintCorpse.spawnChance").equals(List.of("SERVER/sbr_world"))
+						&& places.get("rotp_d4c/devilPalm.enabled").equals(List.of("SERVER/sbr_world"))
+						&& places.get("rotp_d4c/loveTrain.mangaMode").equals(List.of("rotp_d4c:d4c/rotp_d4c/loveTrain"))
+						&& places.get("rotp_d4c/parallelDimensions").equals(List.of("rotp_d4c:d4c/special")),
+				"the Saint's Corpse and the Devil's Palm are the world's; D4C keeps its own: " + places.get("rotp_d4c/loveTrain.mangaMode"));
+		Map<String, List<String>> alone = places(StandConfigBindings.Stands.NONE);
+		check(alone.get("rotp_spin/compat.tusk.enabled").equals(List.of("SERVER/spin")) && alone.get("rotp_spin/ball_breaker.enabled").equals(List.of("SERVER/spin")),
+				"without its Stands every Spin row is in the Spin section");
+	}
+
+	private static void theGratefulDeadAndNextAlbumRowsFindTheirOwners() {
+		Map<String, List<String>> places = places(allStands());
+		check(places.get("rotp_grateful_dead/Stand Settings.agingSpeedMultiplier").equals(List.of("rotp_nextalbum:the_grateful_dead/special")),
+				"The Grateful Dead's rule is on its card, though its Stand keeps the Next Album id: "
+						+ places.get("rotp_grateful_dead/Stand Settings.agingSpeedMultiplier"));
+		check(places.get("rotp_grateful_dead/Stand Settings.agingAuraMistParticles").equals(List.of("rotp_nextalbum:the_grateful_dead/client_display")),
+				"and its look in the card's client display group");
+		check(places.get("rotp_nextalbum/Stand Settings.unyieldingForSoulUsers").equals(List.of("SERVER/stand")),
+				"Next Album's general rule is the Gameplay page's, not on its three Stands: " + places.get("rotp_nextalbum/Stand Settings.unyieldingForSoulUsers"));
+		check(places.get("rotp_nextalbum/Stand Settings.standResolveAura").equals(List.of("CLIENT/addon:rotp_nextalbum")),
+				"Next Album's look for every Stand stays on the Client page");
+		Map<String, List<String>> alone = places(new StandConfigBindings.Stands(allStands().server(), java.util.Set.of()));
+		check(alone.get("rotp_grateful_dead/Stand Settings.agingAuraMistParticles").equals(List.of("CLIENT/addon:rotp_grateful_dead")),
+				"a client row whose Stand the client has not got stays on the Client page");
+	}
+
+	private static void theCoresStandRulesJoinTheirStands() {
+		Map<String, List<String>> places = places(allStands());
+		Map<String, String> expected = Map.ofEntries(Map.entry("saveDestroyedBlocks", "jojo_ripples:crazy_diamond/blocks"),
+				Map.entry("spawnCocoJumboTurtle", "jojo_ripples:mr_president/obtaining"),
+				Map.entry("goldExperienceLifeformExceptions", "jojo_ripples:gold_experience/special"),
+				Map.entry("goldExperience.lifeformAllowUndead", "jojo_ripples:gold_experience/special"),
+				Map.entry("lifeformReturn.fluids", "jojo_ripples:gold_experience/lifeform_return"),
+				Map.entry("phantomMomentLeadTicks", "rotp_zkq:killer_queen/client_display"),
+				Map.entry("timeStopAnimation", "CLIENT/time_stop_client"),
+				Map.entry("rejojo/Ripples of the Past Reworked.enableNewTSIcons", "CLIENT/time_stop_client"),
+				Map.entry("rotp_time_stop_number/timestop_bar.colorPreset", "CLIENT/time_stop_client"),
+				Map.entry("rejojo/Ripples of the Past Reworked.enableTSResolve", "jojo_ripples:the_world/special"),
+				Map.entry("rotp_mwp/Settings.spawnBoy2Man", "jojo_ripples:boy_ii_man/obtaining"),
+				Map.entry("rotp_mwp/Settings.mobChance", "SERVER/addon:rotp_mwp"),
+				Map.entry("rotp_mih/aging.rate", "rotp_mih:made_in_heaven/rotp_mih/aging"),
+				Map.entry("rotp_mih/Client config.skipUniverseCinematic", "rotp_mih:made_in_heaven/client_display"),
+				Map.entry("rotp_echoes/client.voice", "CLIENT/addon:rotp_echoes"),
+				Map.entry("lifeClassifierExceptions", "SERVER/world"), Map.entry("hitStop", "CLIENT/effects"));
+		expected.forEach((key, place) -> check(places.get(key).equals(List.of(place)), key + " shows at " + places.get(key) + ", not " + place));
+		Map<String, List<String>> alone = places(StandConfigBindings.Stands.NONE);
+		for (String key : List.of("saveDestroyedBlocks", "spawnCocoJumboTurtle", "goldExperienceLifeformExceptions",
+				"goldExperience.lifeformAllowUndead", "lifeformReturn.fluids")) {
+			check(alone.get(key).equals(List.of("SERVER/world")), "without its Stand a Stand's core rule stays in World: " + key + " " + alone.get(key));
+		}
+		check(alone.get("phantomMomentLeadTicks").equals(List.of("CLIENT/effects")), "and Killer Queen's lead time in Effects");
+	}
+
+	private static void resetAllLeavesAnotherPagesRowsOfASharedGroup() {
+		List<ConfigEntry> entries = new ArrayList<>(serverWorld());
+		List<String> changed = List.of("jojo_ripples/interplay.fire_light", "jojo_ripples/interplay.rapier_deflect", "saveDestroyedBlocks",
+				"lifeClassifierExceptions", "@jojo_ripples:silver_chariot/obtainable");
+		entries.replaceAll(entry -> changed.contains(entry.key())
+				? new ConfigEntry(entry.key(), entry.group(), entry.side(), entry.kind(), entry.elementKind(), entry.defaultValue(),
+						new JsonPrimitive(false), entry.bounds(), entry.listSize(), entry.choices(), entry.restart(), entry.synced(), entry.translationKey())
+				: entry);
+		FakeServer server = new FakeServer();
+		ConfigEditSession session = new ConfigEditSession(server, List::of);
+		session.open(0);
+		server.answer(session, true, ConfigEditResult.ok(List.of()), entries);
+		StandConfigBindings.Stands stands = allStands();
+		int before = server.sent.size();
+		check(session.resetAll(entry -> !ConfigWidgetRules.isOnStandsPage(entry, stands), null), "the Gameplay page has changes to reset");
+		for (int i = 0; i < 10 && session.busy(); i++) {
+			server.answer(session, true, ConfigEditResult.ok(List.of()), List.of());
+		}
+		List<FakeServer.Sent> sent = List.copyOf(server.sent.subList(before, server.sent.size()));
+		check(sent.size() == 2 && sent.stream().allMatch(request -> request.operation() == Operation.RESET)
+						&& java.util.Set.copyOf(sent.stream().map(FakeServer.Sent::key).toList())
+								.equals(java.util.Set.of("jojo_ripples/interplay.fire_light", "lifeClassifierExceptions")),
+				"Reset All on Gameplay resets its rows of a group a Stand shares one by one: " + sent);
+		check(!server.wasSent("jojo_ripples/interplay.rapier_deflect") && !server.wasSent("saveDestroyedBlocks")
+						&& session.pending("jojo_ripples/interplay.rapier_deflect") == null && session.pending("saveDestroyedBlocks") == null,
+				"and never the rows on a Stand's card: " + sent);
+	}
+
+	private static void aStandCardsClientRowsAreTheClientsToEdit() {
+		FakeServer server = new FakeServer();
+		ConfigEditSession session = new ConfigEditSession(server, List::of);
+		session.open(0);
+		// a player who is not an operator: the server's rows are read only
+		server.answer(session, false, ConfigEditResult.ok(List.of()), serverWorld());
+		LocalStore client = new LocalStore(clientWorld());
+		StandConfigBindings.Stands stands = allStands();
+		StandConfigBindings.Stands cards = new StandConfigBindings.Stands(java.util.Set.of(), stands.client());
+		StandsPageStore page = new StandsPageStore(session, client, entry -> ConfigWidgetRules.isOnStandsPage(entry, cards));
+		List<String> keys = page.entries().stream().map(ConfigEntry::key).toList();
+		check(keys.containsAll(List.of("phantomMomentLeadTicks", "rotp_grateful_dead/Stand Settings.agingAuraMistParticles",
+						"rotp_mih/Client config.skipUniverseCinematic", "saveDestroyedBlocks"))
+						&& !keys.contains("hitStop") && !keys.contains("timeStopAnimation") && !keys.contains("rotp_echoes/client.voice"),
+				"the Stands page has the server's rows and the client's rows of a Stand's card, not the Client page's: " + keys);
+		check(page.storeFor("phantomMomentLeadTicks") == client && page.storeFor("saveDestroyedBlocks") == session,
+				"each row is read and written in its own store");
+		check(page.access() == Access.READ_ONLY && page.storeFor("phantomMomentLeadTicks").access() == Access.EDITABLE,
+				"a card's client rows stay editable where the server's are read only");
+		int sentBefore = server.sent.size();
+		check(page.set("phantomMomentLeadTicks", new JsonPrimitive(false)) && !client.entry("phantomMomentLeadTicks").value().getAsBoolean()
+						&& server.sent.size() == sentBefore, "a card's client row is saved here, and nothing goes to the server");
+		check(!page.set("saveDestroyedBlocks", new JsonPrimitive(false)), "a read-only server row takes no edit");
+		ConfigWidgetRules.StandBlock killerQueen = ConfigWidgetRules.standBlocks(page.entries(), stands).stream()
+				.filter(card -> card.standId().equals(id("rotp_zkq:killer_queen"))).findFirst().orElseThrow();
+		check(killerQueen.groups().getFirst().path().equals(StandConfigBindings.CLIENT_DISPLAY)
+						&& killerQueen.groups().getFirst().entries().stream().anyMatch(entry -> entry.key().equals("phantomMomentLeadTicks")),
+				"the card's client display group comes first: " + killerQueen.groups());
+
+		client.set("hitStop", new JsonPrimitive(false));
+		check(page.resetAll(entry -> ConfigWidgetRules.isOnStandsPage(entry, stands), null)
+						&& client.resets.equals(List.of("phantomMomentLeadTicks")) && !client.entry("hitStop").value().equals(new JsonPrimitive(true)),
+				"Reset All on the Stands page resets the cards' client rows, never the Client page's: " + client.resets);
+		client.set("phantomMomentLeadTicks", new JsonPrimitive(false));
+		client.resets.clear();
+		check(page.resetKeys(List.of("phantomMomentLeadTicks", "saveDestroyedBlocks"), null) && client.resets.equals(List.of("phantomMomentLeadTicks"))
+						&& !server.wasSent("saveDestroyedBlocks"), "a card's reset sends each row to its own store: " + client.resets);
+	}
+
+	// the screen's own part, which needs the game: the Stands page reads both stores, and the Client page knows the Stands
+	private static void theScreenGivesTheStandsPageBothStores() {
+		String screen = compactSource("src/main/java/rotp/core/config/client/screen/ModConfigScreen.java");
+		check(screen.contains("caseSTANDS->standsStore();") && screen.contains("newStandsPageStore(serverStore(),clientStore(),")
+						&& screen.contains("returnConfigWidgetRules.cardStands(server,clientStands(),classic());"),
+				"the Stands page's store is both stores, and every page knows the client's Stands");
+		String rows = compactSource("src/main/java/rotp/core/config/client/screen/ConfigRowList.java");
+		check(rows.contains("booleancanEdit=host.editable(key);") && !rows.contains("booleaneditable=host.editable()&&enabled;"),
+				"a row asks whether it can be changed itself");
+	}
+
+	private static String compactSource(String path) {
+		try {
+			return java.nio.file.Files.readString(java.nio.file.Path.of(System.getProperty("rotp.reset.root", "."), path)).replaceAll("\\s+", "");
+		}
+		catch (java.io.IOException unreadable) {
+			throw new AssertionError("cannot read " + path, unreadable);
+		}
+	}
+
+	/** The client's own store: saved at once, never pending. */
+	private static final class LocalStore implements ConfigStore {
+		private final Map<String, ConfigEntry> entries = new java.util.LinkedHashMap<>();
+		private final List<String> resets = new ArrayList<>();
+
+		LocalStore(List<ConfigEntry> entries) {
+			entries.forEach(entry -> this.entries.put(entry.key(), entry));
+		}
+
+		@Override
+		public Access access() {
+			return Access.EDITABLE;
+		}
+
+		@Override
+		public List<ConfigEntry> entries() {
+			return List.copyOf(entries.values());
+		}
+
+		@Override
+		public @Nullable ConfigEntry entry(String key) {
+			return entries.get(key);
+		}
+
+		@Override
+		public @Nullable JsonElement pending(String key) {
+			return null;
+		}
+
+		@Override
+		public boolean busy() {
+			return false;
+		}
+
+		@Override
+		public boolean set(String key, JsonElement value) {
+			ConfigEntry entry = entries.get(key);
+			if (entry == null) {
+				return false;
+			}
+			entries.put(key, new ConfigEntry(key, entry.group(), entry.side(), entry.kind(), entry.elementKind(), entry.defaultValue(), value,
+					entry.bounds(), entry.listSize(), entry.choices(), entry.restart(), entry.synced(), entry.translationKey()));
+			return true;
+		}
+
+		@Override
+		public boolean reset(String key) {
+			ConfigEntry entry = entries.get(key);
+			resets.add(key);
+			return entry != null && set(key, entry.defaultValue());
+		}
+
+		@Override
+		public boolean resetKeys(List<String> keys, @Nullable java.util.function.Consumer<ConfigEditResult> done) {
+			keys.forEach(this::reset);
+			if (done != null) {
+				done.accept(ConfigEditResult.ok(List.of()));
+			}
+			return true;
+		}
+
+		@Override
+		public boolean resetAll(java.util.function.Predicate<ConfigEntry> onPage, @Nullable java.util.function.Consumer<ConfigEditResult> done) {
+			return resetKeys(entries.values().stream().filter(entry -> onPage.test(entry) && ConfigWidgetRules.isModified(entry))
+					.map(ConfigEntry::key).toList(), done);
+		}
+
+		@Override
+		public void tick(long nowMillis) {}
+
+		@Override
+		public @Nullable Notice takeNotice() {
+			return null;
+		}
 	}
 
 	private static ConfigEntry addon(String key, Kind kind, JsonElement value, @Nullable Bounds bounds) {

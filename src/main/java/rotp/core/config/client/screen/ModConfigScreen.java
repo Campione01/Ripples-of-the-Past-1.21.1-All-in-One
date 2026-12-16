@@ -23,6 +23,7 @@ import net.minecraft.client.gui.screens.inventory.tooltip.DefaultTooltipPosition
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.FormattedCharSequence;
 import org.lwjgl.glfw.GLFW;
@@ -31,16 +32,23 @@ import rotp.core.client.ui.screen_jojomenu.IJojoMenuTab;
 import rotp.core.client.ui.screen_jojomenu.JojoMenuTabs;
 import rotp.core.client.ui.screen_jojomenu.Tab;
 import rotp.core.client.ui.screen_jojomenu.TabCategory;
+import rotp.core.client.sound.resolvebgm.ResolveBgmPreview;
 import rotp.core.client.ui.utils.tooltip.TooltipParams;
+import rotp.core.config.client.ClientModSettings;
+import rotp.core.config.client.UiStyle;
 import rotp.core.config.client.screen.ConfigControls.PaperAction;
 import rotp.core.config.client.screen.PaperUi.Glyph;
 import rotp.core.config.editor.ConfigEntry;
 import rotp.core.config.editor.CoreConfigPresets;
+import rotp.core.config.editor.StandConfigCatalog;
 import rotp.core.config.editor.client.ClientConfigStore;
 import rotp.core.config.editor.client.ConfigEditSession;
 import rotp.core.config.editor.client.ConfigStore;
 import rotp.core.config.editor.client.ConfigStore.Access;
 import rotp.core.config.editor.client.ConfigWidgetRules;
+import rotp.core.config.editor.client.StandConfigBindings;
+import rotp.core.config.editor.client.StandsPageStore;
+import rotp.core.powersystem.standpower.type.StandType;
 
 /**
  * The mod's settings: the client's own, and the server's gameplay values. A sheet of the JoJo menu's paper, wider than
@@ -48,19 +56,23 @@ import rotp.core.config.editor.client.ConfigWidgetRules;
  * edit that can be lost is one still in hand, and closing sends that first.
  */
 public final class ModConfigScreen extends Screen implements IJojoMenuScreen, ConfigScreenHost {
-	/** The Stands page is the server's store too: the Gameplay page's rows without the Stands' and their add-ons'. */
+	/** The Stands page holds the Stands' rows of both stores: the server's, and the client's own a Stand's card shows. */
 	public enum Page { CLIENT, GAMEPLAY, STANDS }
 
 	private static final String TEXT = "jojo_ripples.config.screen.";
 	private static final int MAX_WIDTH = 480;
 	private static final int MAX_HEIGHT = 380;
 	private static final int SIDE_TABS = 60;
+	private static final int HEADER = 21;
+	// the classic look's header has room for the page's subtitle on a tall enough window
 	private static final int TALL_HEADER_FROM = 190;
 	private static final int FOOTER = 26;
 	private static final long OK_NOTICE_MILLIS = 2500;
 	private static final long ERROR_NOTICE_MILLIS = 7000;
-	// what is folded stays folded while the game runs: the aura's twenty-odd tuning values start folded
-	private static final Set<String> COLLAPSED = new HashSet<>(Set.of("stand_aura"));
+	// what is folded stays folded while the game runs: the advanced drawers (the aura's and body size's fine tuning) start folded,
+	// and in the classic look the aura's whole section
+	private static final Set<String> COLLAPSED = new HashSet<>(ConfigWidgetRules.foldedAtStart(false));
+	private static final Set<String> CLASSIC_COLLAPSED = new HashSet<>(ConfigWidgetRules.foldedAtStart(true));
 	// an add-on's block is the other way round: hundreds of rows start folded, and what was opened stays open
 	private static final Set<String> OPEN_BLOCKS = new HashSet<>();
 	private static final int TOOLBAR = 22;
@@ -76,6 +88,8 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 	private Page page;
 	private @Nullable ClientConfigStore clientStore;
 	private @Nullable ConfigEditSession serverStore;
+	private @Nullable StandsPageStore standsStore;
+	private @Nullable Set<ResourceLocation> clientStands;
 	private @Nullable ConfigRowList list;
 	private PaperAction resetAll;
 	private PaperAction retry;
@@ -86,6 +100,7 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 	private @Nullable PaperAction partButton;
 	private Access builtFor;
 	private int builtEntries;
+	private boolean builtClassic;
 	private boolean focusedOnce;
 	private @Nullable Component statusText;
 	private int statusColor;
@@ -103,7 +118,26 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 
 	@Override
 	public ConfigStore store() {
-		return page == Page.CLIENT ? clientStore() : serverStore();
+		return switch (page) {
+			case CLIENT -> clientStore();
+			case GAMEPLAY -> serverStore();
+			case STANDS -> standsStore();
+		};
+	}
+
+	private StandsPageStore standsStore() {
+		if (standsStore == null) {
+			// a client row's place depends on the client's Stands alone, which do not change while the screen is open (a switch
+			// of the look makes the store anew)
+			StandConfigBindings.Stands cards = ConfigWidgetRules.cardStands(Set.of(), clientStands(), classic());
+			standsStore = new StandsPageStore(serverStore(), clientStore(), entry -> ConfigWidgetRules.isOnStandsPage(entry, cards));
+		}
+		return standsStore;
+	}
+
+	/** The store a row of this page is read from and written to. */
+	private ConfigStore storeOf(String key) {
+		return store() instanceof StandsPageStore stands ? stands.storeFor(key) : store();
 	}
 
 	private ClientConfigStore clientStore() {
@@ -126,8 +160,18 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 	}
 
 	@Override
+	public boolean classic() {
+		return ClientModSettings.getInstance() != null && ClientModSettings.getSettingsReadOnly().uiStyle == UiStyle.CLASSIC;
+	}
+
+	@Override
 	public boolean editable() {
 		return store().access() == Access.EDITABLE;
+	}
+
+	@Override
+	public boolean editable(String key) {
+		return storeOf(key).access() == Access.EDITABLE;
 	}
 
 	// the interface centres its own fixed size
@@ -171,25 +215,47 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		};
 	}
 
+	@Override
+	public StandConfigBindings.Stands stands() {
+		// the Client page asks no server: its rows are the client's alone
+		Set<ResourceLocation> server = page == Page.CLIENT ? Set.of() : ConfigWidgetRules.standIds(serverStore().entries());
+		return ConfigWidgetRules.cardStands(server, clientStands(), classic());
+	}
+
+	/** The Stands this game has: a client row of one goes to its card, whatever the server says. */
+	private Set<ResourceLocation> clientStands() {
+		if (clientStands == null) {
+			clientStands = StandConfigCatalog.stands().stream().map(StandType::getId).collect(java.util.stream.Collectors.toUnmodifiableSet());
+		}
+		return clientStands;
+	}
+
 	/** The rows this page shows: the server's store holds the Gameplay and the Stands page alike. */
 	private Predicate<ConfigEntry> onPage() {
-		if (page == Page.CLIENT) {
-			return entry -> true;
-		}
-		Set<String> standMods = ConfigWidgetRules.standNamespaces(store().entries());
-		return page == Page.STANDS ? entry -> ConfigWidgetRules.isOnStandsPage(entry, standMods)
-				: entry -> !ConfigWidgetRules.isOnStandsPage(entry, standMods);
+		StandConfigBindings.Stands stands = stands();
+		return page == Page.STANDS ? entry -> ConfigWidgetRules.isOnStandsPage(entry, stands)
+				: entry -> !ConfigWidgetRules.isOnStandsPage(entry, stands);
 	}
 
 	private int headerHeight() {
-		return windowHeight >= TALL_HEADER_FROM ? 33 : 21;
+		return classic() && windowHeight >= TALL_HEADER_FROM ? 33 : HEADER;
 	}
 
 	private @Nullable Component bandMessage() {
 		return switch (store().access()) {
 			case READ_ONLY -> Component.translatable(TEXT + "read_only.not_op");
 			case NO_WORLD -> Component.translatable(TEXT + "read_only.no_world");
+			// the Stands page can have the client's rows while the server's are not there: the band says why
+			case LOADING, UNSUPPORTED, NO_ANSWER -> store().entries().isEmpty() ? null : Component.translatable(TEXT + emptyKey());
 			default -> null;
+		};
+	}
+
+	private String emptyKey() {
+		return switch (store().access()) {
+			case LOADING -> "loading";
+			case UNSUPPORTED -> "unsupported";
+			default -> "no_answer";
 		};
 	}
 
@@ -237,6 +303,7 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		list.setScrollAmount(scroll);
 		builtFor = store().access();
 		builtEntries = store().entries().size();
+		builtClassic = classic();
 	}
 
 	private void rebuildRows() {
@@ -247,8 +314,8 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 			}
 		}
 		else {
-			list.rebuild(page == Page.CLIENT ? ConfigEntry.Side.CLIENT : ConfigEntry.Side.SERVER, COLLAPSED, OPEN_BLOCKS,
-					PAGE_SEARCH.getOrDefault(page, ""));
+			list.rebuild(page == Page.CLIENT ? ConfigEntry.Side.CLIENT : ConfigEntry.Side.SERVER, classic() ? CLASSIC_COLLAPSED : COLLAPSED,
+					OPEN_BLOCKS, PAGE_SEARCH.getOrDefault(page, ""), standViews);
 		}
 	}
 
@@ -292,6 +359,15 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		if (list != null) {
 			rebuildRows();
 		}
+	}
+
+	// a search found the HUD layout page: it opens as its tab would, with what is typed here sent first
+	@Override
+	public void openHudLayout() {
+		if (list != null) {
+			list.sendUnsentEdits();
+		}
+		JojoMenuTabs.SETTINGS_HUD_LAYOUT.onTabClick(minecraft, this);
 	}
 
 	/** Above the Stands: a search by name and a filter by part, both kept while the game runs. */
@@ -372,7 +448,7 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 	private void cyclePart(int direction) {
 		List<String> options = new ArrayList<>();
 		options.add(null);
-		List<net.minecraft.resources.ResourceLocation> stands = ConfigWidgetRules.standBlocks(store().entries()).stream()
+		List<ResourceLocation> stands = ConfigWidgetRules.standBlocks(store().entries(), stands()).stream()
 				.map(ConfigWidgetRules.StandBlock::standId).toList();
 		standViews.parts(stands).keySet().forEach(part -> options.add(part != null ? part.toString() : ""));
 		int index = options.indexOf(standPart);
@@ -390,7 +466,7 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		if (part.isEmpty()) {
 			return Component.translatable(TEXT + "parts.none");
 		}
-		List<net.minecraft.resources.ResourceLocation> stands = ConfigWidgetRules.standBlocks(store().entries()).stream()
+		List<ResourceLocation> stands = ConfigWidgetRules.standBlocks(store().entries(), stands()).stream()
 				.map(ConfigWidgetRules.StandBlock::standId).toList();
 		Component name = standViews.parts(stands).get(net.minecraft.resources.ResourceLocation.tryParse(part));
 		return name != null ? name : Component.literal(part);
@@ -428,7 +504,12 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		if (list != null) {
 			list.tickControls(now);
 		}
-		if (builtFor != store().access() || builtEntries != store().entries().size()) {
+		if (builtClassic != classic()) {
+			// the look was switched on the Client page: the Stands page's store and every row follow it
+			standsStore = null;
+			rebuildWidgets();
+		}
+		else if (builtFor != store().access() || builtEntries != store().entries().size()) {
 			rebuildWidgets();
 		}
 		if (closing && (!store().busy() || now - closingSince > ConfigEditSession.ANSWER_TIMEOUT_MILLIS)) {
@@ -488,9 +569,10 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 	@Override
 	public void openList(ConfigEntry entry) {
 		// the entry's own card: a colour's palette, a list's tick boxes, or the plain list editor
-		minecraft.setScreen(ConfigWidgetRules.isColor(entry) ? new ConfigColorScreen(this, store(), entry)
-				: ConfigWidgetRules.isChecklist(entry) ? new ConfigChecklistScreen(this, store(), entry)
-				: new ConfigListEditScreen(this, store(), entry));
+		ConfigStore owner = storeOf(entry.key());
+		minecraft.setScreen(ConfigWidgetRules.isColor(entry) ? new ConfigColorScreen(this, owner, entry)
+				: ConfigWidgetRules.isChecklist(entry) ? new ConfigChecklistScreen(this, owner, entry)
+				: new ConfigListEditScreen(this, owner, entry));
 	}
 
 	@Override
@@ -499,15 +581,15 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 			setStatus(Component.translatable(TEXT + "color.invalid"), true);
 			return;
 		}
-		setStatus(entry.bounds() != null ? ConfigTooltips.rangeOf(entry.kind(), entry.bounds())
-				: Component.translatable(TEXT + "status.invalid_value"), true);
+		Component range = ConfigTooltips.rangeOf(entry);
+		setStatus(range != null ? range : Component.translatable(TEXT + "status.invalid_value"), true);
 	}
 
 	@Override
 	public void confirmResetKeys(Component sectionTitle, List<String> keys) {
 		List<String> modified = keys.stream().filter(key -> {
 			ConfigEntry entry = store().entry(key);
-			return entry != null && ConfigWidgetRules.isShown(entry) && ConfigWidgetRules.isModified(entry);
+			return entry != null && ConfigWidgetRules.isShown(entry) && ConfigWidgetRules.isModified(entry) && editable(key);
 		}).toList();
 		ConfigStore target = store();
 		minecraft.setScreen(ConfigDiffScreen.ofChanges(this, Component.translatable(TEXT + "reset_section_title", sectionTitle),
@@ -519,7 +601,7 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		ConfigStore target = store();
 		Predicate<ConfigEntry> onPage = onPage();
 		List<String> modified = target.entries().stream()
-				.filter(entry -> onPage.test(entry) && ConfigWidgetRules.isShown(entry) && ConfigWidgetRules.isModified(entry))
+				.filter(entry -> onPage.test(entry) && ConfigWidgetRules.isShown(entry) && ConfigWidgetRules.isModified(entry) && editable(entry.key()))
 				.map(ConfigEntry::key).toList();
 		List<ConfigDiffScreen.Row> rows = page == Page.STANDS ? toStandDefaults(target, modified) : toDefaults(target, modified, true);
 		minecraft.setScreen(ConfigDiffScreen.ofChanges(this, Component.translatable(TEXT + "reset_all_title", pageName(page)),
@@ -529,7 +611,7 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 	/** Each Stand's rows, its add-on's after them, under the Stand's name: a row's own name says nothing of whose it is. */
 	private List<ConfigDiffScreen.Row> toStandDefaults(ConfigStore source, List<String> keys) {
 		Set<String> wanted = new HashSet<>(keys);
-		List<ConfigWidgetRules.StandBlock> blocks = new ArrayList<>(ConfigWidgetRules.standBlocks(source.entries()));
+		List<ConfigWidgetRules.StandBlock> blocks = new ArrayList<>(ConfigWidgetRules.standBlocks(source.entries(), stands()));
 		blocks.sort(java.util.Comparator.comparing(block -> standViews.view(block.standId()), StandViews.ORDER));
 		List<ConfigDiffScreen.Row> rows = new ArrayList<>();
 		Set<String> listed = new HashSet<>();
@@ -627,6 +709,8 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		if (list != null) {
 			list.sendUnsentEdits();
 		}
+		// a Resolve music preview is this screen's: it ends with it, and the game's music comes back
+		ResolveBgmPreview.stop();
 	}
 
 	@Override
@@ -696,8 +780,8 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		retry.visible = noAnswer;
 		resetAll.visible = !noAnswer && !store().entries().isEmpty();
 		Predicate<ConfigEntry> onPage = onPage();
-		resetAll.active = editable() && store().entries().stream()
-				.anyMatch(entry -> onPage.test(entry) && ConfigWidgetRules.isShown(entry) && ConfigWidgetRules.isModified(entry));
+		resetAll.active = store().entries().stream().anyMatch(entry -> onPage.test(entry) && ConfigWidgetRules.isShown(entry)
+				&& ConfigWidgetRules.isModified(entry) && editable(entry.key()));
 		tooltipNow = null;
 		super.render(graphics, mouseX, mouseY, partialTick);
 		renderHeader(graphics);
@@ -718,7 +802,7 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		int y = getWindowY(this);
 		Component name = pageName(page).copy().withStyle(net.minecraft.ChatFormatting.BOLD);
 		PaperUi.text(graphics, font, name, x + (windowWidth - font.width(name)) / 2, y + 7, PaperUi.INK);
-		if (windowHeight >= TALL_HEADER_FROM) {
+		if (headerHeight() > HEADER) {
 			String description = Component.translatable(TEXT + pageKey(page) + ".desc").getString();
 			String shown = PaperUi.oneLine(font, description, windowWidth - 24);
 			PaperUi.text(graphics, font, Component.literal(shown), x + (windowWidth - font.width(shown)) / 2, y + 18, PaperUi.INK_SOFT);
@@ -739,7 +823,9 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		List<FormattedCharSequence> lines = PaperUi.fit(font, band.getString(), windowWidth - 36, 2);
 		int height = bandHeight() - 1;
 		graphics.fill(x, y, x + windowWidth - 16, y + height, PaperUi.PANEL);
-		PaperUi.glyph(graphics, Glyph.LOCK, x + 4, y + (height - 9) / 2, PaperUi.INK_SOFT);
+		Access access = store().access();
+		Glyph glyph = access == Access.READ_ONLY || access == Access.NO_WORLD ? Glyph.LOCK : Glyph.SYNC;
+		PaperUi.glyph(graphics, glyph, x + 4, y + (height - 9) / 2, PaperUi.INK_SOFT);
 		int textY = y + (height - lines.size() * 10 + 2) / 2;
 		for (FormattedCharSequence line : lines) {
 			PaperUi.text(graphics, font, line, x + 16, textY, PaperUi.INK);
@@ -751,12 +837,7 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		if (!store().entries().isEmpty()) {
 			return;
 		}
-		String key = switch (store().access()) {
-			case LOADING -> "loading";
-			case UNSUPPORTED -> "unsupported";
-			default -> "no_answer";
-		};
-		List<FormattedCharSequence> lines = PaperUi.fit(font, Component.translatable(TEXT + key).getString(), windowWidth - 40, 3);
+		List<FormattedCharSequence> lines = PaperUi.fit(font, Component.translatable(TEXT + emptyKey()).getString(), windowWidth - 40, 3);
 		int y = getWindowY(this) + windowHeight / 2 - lines.size() * 5;
 		for (FormattedCharSequence line : lines) {
 			PaperUi.text(graphics, font, line, getWindowX(this) + (windowWidth - font.width(line)) / 2, y, PaperUi.INK_SOFT);

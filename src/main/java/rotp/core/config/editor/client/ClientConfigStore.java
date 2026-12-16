@@ -1,11 +1,10 @@
 package rotp.core.config.editor.client;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
@@ -19,8 +18,10 @@ import rotp.core.config.editor.ConfigEntry;
 
 /** The client's own settings: saved here and now, so there is never anything pending. */
 public final class ClientConfigStore implements ConfigStore {
+	private static final long CHOICES_CHECK_MILLIS = 1000;
 	private final Map<String, ConfigEntry> entries = new LinkedHashMap<>();
 	private @Nullable Notice notice;
+	private long choicesCheckedAt;
 
 	public ClientConfigStore() {
 		reload();
@@ -83,12 +84,24 @@ public final class ClientConfigStore implements ConfigStore {
 
 	@Override
 	public boolean resetAll(Predicate<ConfigEntry> onPage, @Nullable Consumer<ConfigEditResult> done) {
-		Set<String> groups = new LinkedHashSet<>();
+		Map<String, List<String>> groups = new LinkedHashMap<>();
 		entries.values().stream().filter(entry -> onPage.test(entry) && ConfigWidgetRules.isShown(entry) && ConfigWidgetRules.isModified(entry))
-				.forEach(entry -> groups.add(entry.group()));
+				.forEach(entry -> groups.computeIfAbsent(entry.group(), group -> new ArrayList<>()).add(entry.key()));
 		ConfigEditResult last = ConfigEditResult.ok(List.of());
-		for (String group : groups) {
-			last = finish(ClientConfigEditor.resetGroup(group), null, false);
+		for (Map.Entry<String, List<String>> group : groups.entrySet()) {
+			// a group with a row on a Stand's card resets only this page's rows of it
+			boolean whole = entries.values().stream().filter(entry -> entry.group().equals(group.getKey())).allMatch(onPage);
+			if (whole) {
+				last = finish(ClientConfigEditor.resetGroup(group.getKey()), null, false);
+			}
+			else {
+				for (String key : group.getValue()) {
+					last = finish(ClientConfigEditor.reset(key), key, false);
+					if (last.status() != Status.OK) {
+						break;
+					}
+				}
+			}
 			if (last.status() != Status.OK) {
 				break;
 			}
@@ -99,8 +112,15 @@ public final class ClientConfigStore implements ConfigStore {
 		return last.status() == Status.OK;
 	}
 
+	// a file put in the Resolve music folder while the screen is open is offered within a second
 	@Override
 	public void tick(long nowMillis) {
+		if (nowMillis - choicesCheckedAt >= CHOICES_CHECK_MILLIS) {
+			choicesCheckedAt = nowMillis;
+			if (ClientConfigEditor.choicesChanged(entries::get)) {
+				reload();
+			}
+		}
 	}
 
 	@Override

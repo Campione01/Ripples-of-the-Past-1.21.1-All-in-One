@@ -165,7 +165,7 @@ final class ConfigControls {
 		}
 
 		private String text() {
-			return ConfigWidgetRules.sliderText(entry, shown);
+			return PaperUi.withUnit(entry, ConfigWidgetRules.sliderText(entry, shown));
 		}
 
 		@Override
@@ -247,7 +247,7 @@ final class ConfigControls {
 		protected boolean valid = true;
 		protected boolean waiting;
 		protected boolean editable = true;
-		private final Font font;
+		protected final Font font;
 		private @Nullable Component hint;
 
 		PaperField(Font font, Component name, Kind kind) {
@@ -326,6 +326,8 @@ final class ConfigControls {
 		private final @Nullable Runnable openPalette;
 		private int swatchX;
 		private int swatchY;
+		// a number typed in seconds says so after its box
+		private final String unitWord;
 
 		FieldControl(ConfigEntry entry, ConfigStore store, Font font, Consumer<ConfigEntry> typedWrong) {
 			this(entry, store, font, typedWrong, null);
@@ -336,6 +338,7 @@ final class ConfigControls {
 			this.entry = entry;
 			this.store = store;
 			this.typedWrong = typedWrong;
+			this.unitWord = PaperUi.unitWord(entry);
 			this.openPalette = ConfigWidgetRules.isColor(entry) ? openPalette : null;
 			if (this.openPalette != null) {
 				setFilter(text -> text.matches("#?[0-9a-fA-F]{0,6}"));
@@ -353,20 +356,24 @@ final class ConfigControls {
 		}
 
 		private @Nullable JsonElement parse(String typed) {
-			return isColor() ? ConfigWidgetRules.parseColor(typed) : ConfigWidgetRules.parseScalar(entry.kind(), entry.bounds(), typed);
+			if (isColor()) {
+				return ConfigWidgetRules.parseColor(typed);
+			}
+			return entry.kind() == Kind.STRING ? ConfigWidgetRules.parseScalar(Kind.STRING, entry.bounds(), typed)
+					: ConfigWidgetRules.parseNumber(entry, entry.kind(), typed);
 		}
 
 		private String format(JsonElement value) {
 			if (isColor()) {
 				return ConfigWidgetRules.formatColor(value);
 			}
-			return entry.kind() == Kind.STRING ? value.getAsString() : ConfigWidgetRules.formatNumber(entry.kind(), value);
+			return entry.kind() == Kind.STRING ? value.getAsString() : ConfigWidgetRules.fieldNumber(entry, entry.kind(), value);
 		}
 
 		@Override
 		public void place(int x, int y, int width, int height) {
 			if (!isColor()) {
-				super.place(x, y, width, height);
+				super.place(x, y, unitWord.isEmpty() ? width : Math.max(30, width - font.width(unitWord) - 4), height);
 				return;
 			}
 			swatchX = x;
@@ -413,6 +420,9 @@ final class ConfigControls {
 				graphics.fill(swatchX + 3, swatchY + 3, swatchX + size - 3, swatchY + size - 3, 0xFF000000 | color);
 			}
 			super.renderWidget(graphics, mouseX, mouseY, partialTick);
+			if (!unitWord.isEmpty()) {
+				PaperUi.text(graphics, font, Component.literal(unitWord), getRight() + 4 + 4, getY(), editable ? PaperUi.INK_SOFT : PaperUi.INK_FAINT);
+			}
 		}
 
 		@Override

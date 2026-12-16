@@ -33,27 +33,34 @@ public final class ConfigScreenGameTests {
 	private static final String SCREEN = "jojo_ripples.config.screen.";
 
 	private static final List<String> NEW_TEXT = Stream.of(
-			Stream.of("title", "category", "page.client", "page.client.desc", "page.gameplay", "page.gameplay.desc", "read_only.not_op",
+			Stream.of("title", "category", "page.client", "page.gameplay", "read_only.not_op",
 					"read_only.no_world", "loading", "unsupported", "no_answer", "retry", "reset", "reset_section", "reset_section_title",
 					"reset_all", "reset_all_title", "confirm_reset", "default", "range", "range_from", "range_above_zero", "needs",
 					"flag.sent_to_server", "flag.sent_to_players", "flag.restart_world", "flag.restart_game", "list.empty", "list.values",
 					"list.add", "list.remove", "list.keep", "list.discard", "list.discard_question", "preset_shows_first", "preset_read_only",
 					"preview.title", "preview.changes", "preview.none", "preview.apply", "preview.restart", "status.saved", "status.reset",
 					"status.preset_applied", "status.waiting", "status.no_answer", "status.forbidden", "status.invalid_value",
-					"status.unavailable", "status.unknown_key", "status.unknown_group", "status.unknown_preset", "status.save_failed")
+					"status.unavailable", "status.unknown_key", "status.unknown_group", "status.unknown_preset", "status.save_failed",
+					"unit.seconds", "unit.per_second", "advanced", "resolve_bgm.open_folder", "resolve_bgm.preview", "resolve_bgm.stop",
+					"resolve_bgm.cannot_play")
 					.map(key -> SCREEN + key),
-			Stream.of("presets", "effects", "hud", "controls", "your_stand", "stand_display", "hamon_vampire", "stand_aura", "keep_on_death",
-					"stand", "arrows", "time_stop", "hamon", "vampirism", "world", "other").map(key -> ConfigWidgetRules.SECTION_TEXT + key),
+			Stream.of("presets", "effects", "hud", "controls", "your_stand", "stand_display", "time_stop_client", "hamon_vampire", "stand_aura",
+					"keep_on_death", "stand", "arrows", "time_stop", "interplay", "hamon", "vampirism", "world", "spin", "sbr_world", "other")
+					.map(key -> ConfigWidgetRules.SECTION_TEXT + key),
 			Stream.of("standArrowMode.none", "standArrowMode.least_taken", "standArrowMode.not_taken",
 					"standBodyThroughWalls.standard", "standBodyThroughWalls.phasing").map(key -> ConfigWidgetRules.OPTION_TEXT + key),
 			Stream.of("standStatsTranslucency", "standStatsTranslucency.tooltip", "standStatsInvertBnW", "standStatsInvertBnW.tooltip",
 					"toggleDisableHotbars", "toggleDisableHotbars.tooltip").map(key -> ConfigWidgetRules.CLIENT_TEXT + key),
-			Stream.of("defaults", "defaults.desc", "defaults_title").map(key -> "jojo_ripples.config.preset." + key)).flatMap(s -> s).toList();
+			Stream.of("defaults", "defaults.desc", "defaults_title").map(key -> "jojo_ripples.config.preset." + key),
+			// the classic look's heading of an add-on shared by several Stands (uiStyle CLASSIC)
+			Stream.of("jojo_ripples.config.stand.group.addon_shared_classic"),
+			// the one chat line of a Resolve music file that cannot play
+			Stream.of("jojo_ripples.resolve_bgm.cannot_play")).flatMap(s -> s).toList();
 
-	// words that stay the same in that language, and a name of the world's own
+	// words that stay the same in that language, a name of the world's own, and the unit symbols (s, /s)
 	private static final List<String> SAME_AS_ENGLISH = List.of(
 			ConfigWidgetRules.SECTION_TEXT + "hud", ConfigWidgetRules.SECTION_TEXT + "hamon", ConfigWidgetRules.SECTION_TEXT + "stand",
-			SCREEN + "page.client", ConfigWidgetRules.OPTION_TEXT + "standBodyThroughWalls.standard");
+			SCREEN + "page.client", ConfigWidgetRules.OPTION_TEXT + "standBodyThroughWalls.standard", SCREEN + "unit.seconds", SCREEN + "unit.per_second");
 
 	private ConfigScreenGameTests() {}
 

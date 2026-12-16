@@ -16,6 +16,7 @@ import org.jetbrains.annotations.ApiStatus;
 import org.slf4j.Logger;
 
 import rotp.core.api.phantom.PhantomMoments;
+import rotp.core.client.sound.resolvebgm.ResolveBgmChoice;
 import rotp.core.mechanics.clothes.ClothesArmorPriority;
 import rotp.core.util.functions.FileSystemUtil;
 import com.google.common.base.Charsets;
@@ -46,6 +47,10 @@ public class ClientModSettings {
 		public boolean releaseToUseAbility = false;
 		public boolean compactStandHotbar = false;
 		public boolean standExpBar = false;
+		/** When the energy and stamina bars show their numbers (HUD-V1 reads it). */
+		public HudBarNumbers hudBarNumbers = HudBarNumbers.ON_CHANGE;
+		/** The look of the mod's screens: this version's, or the classic one of those it redesigned. */
+		public UiStyle uiStyle = UiStyle.NEW;
 		public ResolveHudLayout resolveHudLayout = ResolveHudLayout.STRIP;
 		public LeapIconMode leapIcon = LeapIconMode.WHILE_RECHARGING;
 		public boolean showBreakBlocksToggle = false;
@@ -67,6 +72,13 @@ public class ClientModSettings {
 		public boolean menacingParticles = true;
 		public boolean ownAfkMenacingFirstPerson = true;
 		public boolean characterVoiceLines = true;
+		/**
+		 * What plays while Resolve lasts (rotp.core.client.sound.resolvebgm.ResolveBgmChoice): the Stand's own OST, none, or
+		 * the name of an audio file in the resolve_bgm folder beside this file.
+		 */
+		public String resolveBgm = ResolveBgmChoice.STAND_OST;
+		/** Its volume in percent, on top of the Records slider. */
+		public int resolveBgmVolume = ResolveBgmChoice.DEFAULT_VOLUME;
 		public boolean screenSplash = false;
 		/** Hit feel (rotp.core.client.hitfeel.HitFeel): off by default, as neither 1.16 nor the official port had it. */
 		public boolean hitStop = false;
@@ -106,6 +118,18 @@ public class ClientModSettings {
 			if (leapIcon == null) {
 				leapIcon = LeapIconMode.WHILE_RECHARGING;
 			}
+			// a name this version does not know reads as null
+			if (hudBarNumbers == null) {
+				hudBarNumbers = HudBarNumbers.ON_CHANGE;
+			}
+			if (uiStyle == null) {
+				uiStyle = UiStyle.NEW;
+			}
+			// a saved name that is not a file of the folder itself (a path, an unknown kind of file) plays the Stand's OST
+			if (!ResolveBgmChoice.isValid(resolveBgm)) {
+				resolveBgm = ResolveBgmChoice.STAND_OST;
+			}
+			resolveBgmVolume = Math.max(0, Math.min(100, resolveBgmVolume));
 			if (barrageAfterimageStyle == null) {
 				barrageAfterimageStyle = BarrageAfterimageStyle.DEFAULT;
 			}
@@ -333,7 +357,25 @@ public class ClientModSettings {
 			normalizeBooleanField(settings.getAsJsonObject("broadcasted"), "standMovesBeyondEffectiveRange");
 		}
 		normalizeHudLayout(settings);
+		normalizeResolveBgm(settings);
 		return settings;
+	}
+
+	// a Resolve music value of the wrong kind is dropped alone, as Gson would refuse the whole file over it
+	private void normalizeResolveBgm(JsonObject settings) {
+		JsonElement music = settings.get(ResolveBgmChoice.KEY);
+		if (music != null && !(music.isJsonPrimitive() && music.getAsJsonPrimitive().isString())) {
+			settings.remove(ResolveBgmChoice.KEY);
+		}
+		if (settings.has(ResolveBgmChoice.VOLUME_KEY)) {
+			Float volume = readFiniteFloat(settings.get(ResolveBgmChoice.VOLUME_KEY));
+			if (volume == null) {
+				settings.remove(ResolveBgmChoice.VOLUME_KEY);
+			}
+			else {
+				settings.addProperty(ResolveBgmChoice.VOLUME_KEY, Math.round(Math.max(0, Math.min(100, volume))));
+			}
+		}
 	}
 
 	// a broken HUD layout entry is dropped alone: it must not cost the player the rest of the file

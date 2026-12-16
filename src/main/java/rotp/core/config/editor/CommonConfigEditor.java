@@ -22,6 +22,7 @@ import rotp.core.config.editor.ConfigEntry.Bounds;
 import rotp.core.config.editor.ConfigEntry.Kind;
 import rotp.core.config.editor.ConfigEntry.Side;
 import rotp.core.core.JojoMod;
+import rotp.core.impl.stands.goldexperience.LifeformBudgetConfig;
 import rotp.core.subsystems.creature.LifeClassification;
 import rotp.core.subsystems.history.HistorySettings;
 
@@ -178,11 +179,14 @@ public final class CommonConfigEditor {
 		return own != null ? own : AddonConfigCatalog.server().get(key);
 	}
 
-	// the world history's settings are a COMMON spec of their own (a file of its own), and sit on the same screen
+	// the world history's settings are a COMMON spec of their own (a file of its own), and sit on the same screen. Of the
+	// lifeform budget's file only the undead switch does: its other values are a formula's constants, not a server's choice.
 	private static Map<String, SpecValues.Target> catalog() {
 		var values = new TreeMap<String, SpecValues.Target>();
 		collect(JojoModConfig.COMMON_SPEC, JojoModConfig.COMMON_SPEC.getValues(), values);
 		collect(HistorySettings.SPEC, HistorySettings.SPEC.getValues(), values);
+		var undead = LifeformBudgetConfig.get().lifeformAllowUndead;
+		values.put(String.join(".", undead.getPath()), new SpecValues.Target(LifeformBudgetConfig.SPEC, undead));
 		return Collections.unmodifiableMap(values);
 	}
 
