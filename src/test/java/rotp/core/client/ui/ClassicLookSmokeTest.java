@@ -126,7 +126,7 @@ public final class ClassicLookSmokeTest {
 		require(screen.contains("inty=getWindowY()+insideY();") && screen.contains("inty=mouseY-(getWindowY()+insideY());")
 				&& screen.contains("y<insideHeight();") && screen.contains("-8-insideHeight(),0);"),
 				"the skins tab draws or hit-tests the boxes off the look's inside");
-		require(screen.contains("if(classic){renderSkinNameLine(gui);}renderTabTooltip(gui,this,mouseX,mouseY);"),
+		require(screen.contains("if(classic||browsesAnother()){renderSkinNameLine(gui);}renderTabTooltip(gui,this,mouseX,mouseY);"),
 				"the classic skins tab does not name the worn skin above the boxes");
 		String nameLine = screen.substring(screen.indexOf("privatevoidrenderSkinNameLine("),
 				screen.indexOf("privatestaticList<FormattedCharSequence>classicTooltip("));

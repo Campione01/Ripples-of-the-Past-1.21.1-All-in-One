@@ -38,9 +38,7 @@ public class TabCategory implements IJojoMenuTab {
 	
 	public boolean isActive() {
 		if (powerClass != null) {
-			Power<?> power =
-					JojoMenuTabs.getPowerForMenu(powerClass);
-			return power != null && power.hasPower() && (powerType == null || power.getPowerType() == powerType.get());
+			return hasItsPower();
 		}
 		for (Tab tab : tabs) {
 			if (tab.isActive()) {
@@ -52,6 +50,16 @@ public class TabCategory implements IJojoMenuTab {
 	
 	public List<Tab> getActiveTabs() {
 		return tabs.stream().filter(Tab::isActive).toList();
+	}
+
+	/** Whether the player has this category's power; a category of no power has none. */
+	public boolean hasItsPower() {
+		if (powerClass == null) {
+			return false;
+		}
+		Power<?> power =
+				JojoMenuTabs.getPowerForMenu(powerClass);
+		return power != null && power.hasPower() && (powerType == null || power.getPowerType() == powerType.get());
 	}
 
 

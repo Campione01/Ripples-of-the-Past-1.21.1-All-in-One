@@ -33,8 +33,10 @@ import rotp.core.client.itemrender.ItemIconModels;
 import rotp.core.client.sound.resolvebgm.ResolveBgmChoice;
 import rotp.core.client.sound.resolvebgm.ResolveBgmPreview;
 import rotp.core.client.standskin.StandSkinsLoader;
+import rotp.core.client.standskin.StandSkinsScreen;
 import rotp.core.client.textsymbols.sprite.IconGlyphInfo;
 import rotp.core.client.textsymbols.sprite.IconGlyphsCache;
+import rotp.core.client.ui.screen_jojomenu.JojoMenuTabs;
 import rotp.core.client.ui.utils.GuiIcon;
 import rotp.core.client.ui.utils.ResetConfirmScreen;
 import rotp.core.client.ui.utils.ResetConfirmation;
@@ -56,6 +58,7 @@ import rotp.core.config.editor.client.ConfigUnits;
 import rotp.core.config.editor.client.ConfigWidgetRules;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandStats.StatWithValue;
 import rotp.core.powersystem.standpower.type.StandType;
 
@@ -542,6 +545,12 @@ public final class ClassicConfigScreen extends Screen implements ConfigDialogPar
 						Component.translatable("jojo_ripples.hud_layout.title"), button -> {
 							applyUnsavedChanges();
 							minecraft.setScreen(new HudLayoutScreen(ClassicConfigScreen.this));
+						}).bounds(0, 0, buttonWidth(), 20).build(), slotX(0), 2));
+				case STAND_SKIN_PRESETS -> list.addEntry(new ClassicWidgets.Row().add(Button.builder(
+						StandSkinsScreen.presetsTitle(), button -> {
+							applyUnsavedChanges();
+							minecraft.setScreen(StandSkinsScreen.browse(minecraft.player != null ? PowerClass.STAND.get(minecraft.player) : null,
+									JojoMenuTabs.SETTINGS_STAND_SKINS, ClassicConfigScreen.this));
 						}).bounds(0, 0, buttonWidth(), 20).build(), slotX(0), 2));
 			}
 		}

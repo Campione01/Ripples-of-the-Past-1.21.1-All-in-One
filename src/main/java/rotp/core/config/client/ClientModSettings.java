@@ -91,6 +91,8 @@ public class ClientModSettings {
 		public boolean tutorialEnabled = true;
 		/** Where the player moved HUD elements to (the HUD layout editor); an element with no entry sits at its default. */
 		public HudLayoutSettings hudLayout = new HudLayoutSettings();
+		/** The skin picked ahead for each Stand, put on when it is gained with none chosen (StandSkinPresets). */
+		public StandSkinPresets standSkinPresets = new StandSkinPresets();
 
 		public boolean thirdPersonHamonAura = true;
 		public boolean firstPersonHamonAura = true;
@@ -139,6 +141,10 @@ public class ClientModSettings {
 				hudLayout = new HudLayoutSettings();
 			}
 			hudLayout.sanitize();
+			if (standSkinPresets == null) {
+				standSkinPresets = new StandSkinPresets();
+			}
+			standSkinPresets.sanitize();
 		}
 
 		/** Turned back on, the tutorial shows all its tips again (TutorialProgress): the official version's "Reset Tutorial". */
@@ -358,6 +364,7 @@ public class ClientModSettings {
 		}
 		normalizeHudLayout(settings);
 		normalizeResolveBgm(settings);
+		StandSkinPresets.normalize(settings);
 		return settings;
 	}
 
