@@ -45,11 +45,14 @@ public final class ConfigUnits {
 			"rotp_lonesomeme/bind.bindDuration", "rotp_spin/wrecking_ball.satelliteLifetime", "rotp_spin/cholla_cactus.needleLifespan",
 			"rotp_spin/cholla_cactus.hand_throw.needleLifetimePerLesson", "survivor/survivor.attackCooldown", "survivor/survivor.stuckTime",
 			"survivor/survivor.wetDuration", "survivor/survivor.warmupDuration", "survivor/survivor.angerDuration",
-			"rotp_tomboftheboom/magnetism.itemHitInterval");
+			"rotp_tomboftheboom/magnetism.itemHitInterval", "rotp_yellowtemperance/erosion.resetDuration",
+			"rotp_yellowtemperance/erosion.fireResetDuration");
 	// every Tomb of the Boom cooldown is in ticks
 	private static final String TICKS_PREFIX = "rotp_tomboftheboom/cooldowns.";
-	// speeds their files keep in blocks per tick, shown in blocks per second
+	// rates their files keep per tick, shown per second: speeds in blocks per tick, and Cream's stamina per tick by Resolve
 	private static final Set<String> PER_TICK = Set.of("Stand settings.Time Stop.timeStopWindupPush", "rotp_d4c/loveTrain.tetherPull",
+			"rotp_cream/progression.resolve2", "rotp_cream/progression.resolve3", "rotp_cream/progression.resolve4",
+			"rotp_cream/progression.resolve2Vampire", "rotp_cream/progression.resolve3Vampire", "rotp_cream/progression.resolve4Vampire",
 			"rotp_lonesomeme/bodyTravel.bodyTravelSpeed", "rotp_lonesomeme/rope.reelSpeed", "rotp_lonesomeme/rope.throwVelocity",
 			"rotp_kingcrimson/King Crimson Epitaph Config.advanced.epitaphChaseReturnMin",
 			"rotp_spin/ball_steer.minSpeed", "rotp_spin/ball_strike.lift", "rotp_spin/item_spin.velocity", "rotp_spin/block_spin.velocity",

@@ -341,9 +341,18 @@ public final class ConfigScreenLogicSmokeTest {
 		// names that do not say ticks, each kept in ticks by its add-on
 		ConfigEntry voidBall = number("rotp_cream/voidBall.cooldown", Side.SERVER, Kind.INTEGER, null, new JsonPrimitive(100), new Bounds(0, 6000));
 		ConfigEntry tomb = number("rotp_tomboftheboom/cooldowns.ironSandVolley", Side.SERVER, Kind.INTEGER, null, new JsonPrimitive(60), null);
-		for (ConfigEntry entry : List.of(opener, tank, voidBall, tomb)) {
+		// Yellow Temperance's erosion comes back for this many ticks (ErosionService: the MobEffectInstance's duration)
+		ConfigEntry erosion = number("rotp_yellowtemperance/erosion.resetDuration", Side.SERVER, Kind.INTEGER, null, new JsonPrimitive(210),
+				new Bounds(1, 10000));
+		ConfigEntry burning = number("rotp_yellowtemperance/erosion.fireResetDuration", Side.SERVER, Kind.INTEGER, null, new JsonPrimitive(110),
+				new Bounds(1, 10000));
+		for (ConfigEntry entry : List.of(opener, tank, voidBall, tomb, erosion, burning)) {
 			check(ConfigUnits.of(entry) == ConfigUnits.Unit.TICKS_AS_SECONDS, entry.key() + " is a time in ticks");
 		}
+		check(ConfigWidgetRules.fieldNumber(erosion, Kind.INTEGER, erosion.value()).equals("10.5")
+						&& ConfigWidgetRules.fieldNumber(burning, Kind.INTEGER, burning.value()).equals("5.5")
+						&& new JsonPrimitive(110).equals(ConfigWidgetRules.parseNumber(burning, Kind.INTEGER, "5.5")),
+				"the erosion's reset durations read in seconds: 210 is 10.5, 110 is 5.5");
 		check(ConfigWidgetRules.fieldNumber(tank, Kind.INTEGER, tank.value()).equals("15")
 						&& ConfigWidgetRules.fieldNumber(tank, Kind.INTEGER, new JsonPrimitive(27)).equals("1.35")
 						&& ConfigWidgetRules.fieldNumber(tank, Kind.INTEGER, new JsonPrimitive(1)).equals("0.05")
@@ -371,9 +380,19 @@ public final class ConfigScreenLogicSmokeTest {
 		// a knockback speed in blocks per tick (WindupBreak), though its name does not say so
 		ConfigEntry windupPush = number("Stand settings.Time Stop.timeStopWindupPush", Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(0.6),
 				new Bounds(0, 10));
-		for (ConfigEntry entry : List.of(drain, speed, stamina, windupPush)) {
+		// Cream's stamina cost per tick of the Void by Resolve (CreamEntity.staminaCostPerTick), as voidBallStaminaPerTick
+		List<ConfigEntry> cream = new ArrayList<>();
+		for (String resolve : List.of("resolve2", "resolve3", "resolve4", "resolve2Vampire", "resolve3Vampire", "resolve4Vampire")) {
+			cream.add(number("rotp_cream/progression." + resolve, Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(7.0), new Bounds(0, 12000)));
+		}
+		List<ConfigEntry> rates = new ArrayList<>(List.of(drain, speed, stamina, windupPush));
+		rates.addAll(cream);
+		for (ConfigEntry entry : rates) {
 			check(ConfigUnits.of(entry) == ConfigUnits.Unit.PER_TICK_AS_PER_SECOND, entry.key() + " is a rate per tick");
 		}
+		check(ConfigWidgetRules.fieldNumber(cream.getFirst(), Kind.DECIMAL, cream.getFirst().value()).equals("140")
+						&& new JsonPrimitive(7.0).equals(ConfigWidgetRules.parseNumber(cream.getFirst(), Kind.DECIMAL, "140")),
+				"Cream's stamina by Resolve reads per second: 7 a tick is 140");
 		check(ConfigWidgetRules.fieldNumber(windupPush, Kind.DECIMAL, windupPush.value()).equals("12")
 						&& new JsonPrimitive(0.6).equals(ConfigWidgetRules.parseNumber(windupPush, Kind.DECIMAL, "12"))
 						&& ConfigWidgetRules.parseNumber(windupPush, Kind.DECIMAL, "201") == null,
@@ -402,7 +421,13 @@ public final class ConfigScreenLogicSmokeTest {
 		ConfigEntry toggle = new ConfigEntry("Stand settings.hamonEnergyTicksDown", "Stand settings", Side.SERVER, Kind.BOOLEAN, null,
 				new JsonPrimitive(true), new JsonPrimitive(true), null, null, List.of(), Restart.NONE, false, null);
 		ConfigEntry color = integer("rotp_time_stop_number/timestop_bar.textColorTicks", 0xFFFFFF, 0, 0xFFFFFF);
-		for (ConfigEntry entry : List.of(millis, memory, toggle, color)) {
+		// King Crimson's Epitaph: milliseconds of real time a server tick may spend, and the share of its offset a creature
+		// closes each tick (twenty ticks do not close twenty shares, so it has no rate per second)
+		ConfigEntry budget = number("rotp_kingcrimson/King Crimson Epitaph Config.advanced.epitaphSimBudgetMillis", Side.SERVER, Kind.INTEGER, null,
+				new JsonPrimitive(8), new Bounds(0, 50));
+		ConfigEntry share = number("rotp_kingcrimson/King Crimson Epitaph Config.advanced.epitaphChaseReturnShare", Side.SERVER, Kind.DECIMAL, null,
+				new JsonPrimitive(0.25), new Bounds(0, 1));
+		for (ConfigEntry entry : List.of(millis, memory, toggle, color, budget, share)) {
 			check(ConfigUnits.of(entry) == ConfigUnits.Unit.NONE, entry.key() + " has no unit to convert");
 		}
 		check(ConfigWidgetRules.valueNumber(millis, millis.value()).equals("50") && ConfigWidgetRules.valueNumber(color, color.value()).equals("#FFFFFF"),
