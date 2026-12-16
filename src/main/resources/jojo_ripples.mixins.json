@@ -265,6 +265,7 @@
 	"client.render.LivingEntityRendererFormNameTagMixin",
 	"client.render.ClientLevelSkyPresentationMixin",
 	"client.render.LevelRendererSkyPresentationMixin",
+	"client.render.SodiumVertexWriterMixin",
 	"client.render.LevelRendererStarFieldMixin",
 	"client.render.LevelRendererSkyMotionMixin",
 	"client.render.IrisCelestialSkyPresentationMixin",

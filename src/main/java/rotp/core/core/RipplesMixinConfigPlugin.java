@@ -12,6 +12,7 @@ public class RipplesMixinConfigPlugin implements IMixinConfigPlugin {
 
 	private static final int PACKAGE_NAME_LENGTH = "rotp.core.mixin.".length();
 	private final IrisRenderMixinGuard irisRender = new IrisRenderMixinGuard();
+	private final SodiumVertexWriterGuard sodiumWriter = new SodiumVertexWriterGuard();
 
 	@Override
 	public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
@@ -46,6 +47,10 @@ public class RipplesMixinConfigPlugin implements IMixinConfigPlugin {
 	public void preApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {}
 
 	@Override
-	public void postApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {}
+	public void postApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
+		if (mixinClassName.equals("rotp.core.mixin.client.render.SodiumVertexWriterMixin")) {
+			sodiumWriter.postApply(targetClass);
+		}
+	}
 
 }

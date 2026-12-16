@@ -6,9 +6,11 @@ import java.util.Objects;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
+import org.lwjgl.system.MemoryStack;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormatElement;
 
 import net.minecraft.client.renderer.block.model.BakedQuad;
@@ -161,5 +163,31 @@ public final class SurfaceVertexConsumer implements VertexConsumer {
 	@Override
 	public void applyBakedNormals(Vector3f generated, ByteBuffer data, Matrix3f normalTransform) {
 		delegate.applyBakedNormals(generated, data, normalTransform);
+	}
+
+	// Sodium's VertexBufferWriter, which the core's mixin plugin adds to this class when Sodium is present; both of its
+	// method names are here (sodium$-prefixed in newer Sodium, plain in older).
+	public boolean sodium$canUseIntrinsics() {
+		return SodiumVertexWriter.canUse(delegate);
+	}
+
+	public boolean sodium$canUseIntrinsics(VertexFormat format) {
+		return SodiumVertexWriter.canUse(delegate, format);
+	}
+
+	public void sodium$push(MemoryStack stack, long pointer, int count, VertexFormat format) {
+		SodiumVertexWriter.push(delegate, stack, pointer, count, format);
+	}
+
+	public boolean canUseIntrinsics() {
+		return SodiumVertexWriter.canUse(delegate);
+	}
+
+	public boolean canUseIntrinsics(VertexFormat format) {
+		return SodiumVertexWriter.canUse(delegate, format);
+	}
+
+	public void push(MemoryStack stack, long pointer, int count, VertexFormat format) {
+		SodiumVertexWriter.push(delegate, stack, pointer, count, format);
 	}
 }
