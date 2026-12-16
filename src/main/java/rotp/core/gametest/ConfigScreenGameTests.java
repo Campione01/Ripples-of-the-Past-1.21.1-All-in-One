@@ -40,7 +40,8 @@ public final class ConfigScreenGameTests {
 					"list.add", "list.remove", "list.keep", "list.discard", "list.discard_question", "preset_shows_first", "preset_read_only",
 					"preview.title", "preview.changes", "preview.none", "preview.apply", "preview.restart", "status.saved", "status.reset",
 					"status.preset_applied", "status.waiting", "status.no_answer", "status.forbidden", "status.invalid_value",
-					"status.unavailable", "status.unknown_key", "status.unknown_group", "status.unknown_preset", "status.save_failed")
+					"status.unavailable", "status.unknown_key", "status.unknown_group", "status.unknown_preset", "status.save_failed",
+					"unit.seconds", "unit.per_second", "advanced")
 					.map(key -> SCREEN + key),
 			Stream.of("presets", "effects", "hud", "controls", "your_stand", "stand_display", "time_stop_client", "hamon_vampire", "stand_aura",
 					"keep_on_death", "stand", "arrows", "time_stop", "interplay", "hamon", "vampirism", "world", "spin", "sbr_world", "other")
@@ -51,10 +52,10 @@ public final class ConfigScreenGameTests {
 					"toggleDisableHotbars", "toggleDisableHotbars.tooltip").map(key -> ConfigWidgetRules.CLIENT_TEXT + key),
 			Stream.of("defaults", "defaults.desc", "defaults_title").map(key -> "jojo_ripples.config.preset." + key)).flatMap(s -> s).toList();
 
-	// words that stay the same in that language, and a name of the world's own
+	// words that stay the same in that language, a name of the world's own, and the unit symbols (s, /s)
 	private static final List<String> SAME_AS_ENGLISH = List.of(
 			ConfigWidgetRules.SECTION_TEXT + "hud", ConfigWidgetRules.SECTION_TEXT + "hamon", ConfigWidgetRules.SECTION_TEXT + "stand",
-			SCREEN + "page.client", ConfigWidgetRules.OPTION_TEXT + "standBodyThroughWalls.standard");
+			SCREEN + "page.client", ConfigWidgetRules.OPTION_TEXT + "standBodyThroughWalls.standard", SCREEN + "unit.seconds", SCREEN + "unit.per_second");
 
 	private ConfigScreenGameTests() {}
 

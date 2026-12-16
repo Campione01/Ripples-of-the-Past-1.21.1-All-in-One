@@ -78,6 +78,11 @@ public final class ConfigScreenLogicSmokeTest {
 		aColorIsAnRgbNumberNamedSoAndReadsAsHex();
 		theHudBarNumbersSettingReadsBackAndHasItsRow();
 		theUiStyleSettingReadsBackAndHasItsRow();
+		aTimeInTicksReadsAndTypesInSeconds();
+		aRatePerTickReadsPerSecond();
+		theRowsShowTheirNumbersInTheirUnit();
+		theAdvancedDrawersHoldTheFineTuning();
+		aLongListOfAnAddonsGroupsOpensWithItsFirst();
 		System.out.println("Config screen logic smoke test passed");
 	}
 
@@ -110,6 +115,138 @@ public final class ConfigScreenLogicSmokeTest {
 		check(ConfigWidgetRules.sections(Side.CLIENT, List.of(row)).stream()
 						.anyMatch(section -> section.id().equals("hud") && section.entries().contains(row)),
 				"the setting's row is in the HUD section");
+	}
+
+	private static ConfigEntry number(String key, Side side, Kind kind, @Nullable Kind element, JsonElement value, @Nullable Bounds bounds) {
+		return new ConfigEntry(key, rotp.core.config.editor.AddonConfigKeys.group(key), side, kind, element, value, value, bounds, null,
+				List.of(), Restart.NONE, false, null);
+	}
+
+	private static void aTimeInTicksReadsAndTypesInSeconds() {
+		ConfigEntry opener = number("Stand settings.Time Stop.tempCancelOpenerTicks", Side.SERVER, Kind.INTEGER, null, new JsonPrimitive(40),
+				new Bounds(0, Integer.MAX_VALUE));
+		ConfigEntry tank = number("Stand settings.standOxygenTankTicks", Side.SERVER, Kind.INTEGER, null, new JsonPrimitive(300), new Bounds(0, 72000));
+		// names that do not say ticks, each kept in ticks by its add-on
+		ConfigEntry voidBall = number("rotp_cream/voidBall.cooldown", Side.SERVER, Kind.INTEGER, null, new JsonPrimitive(100), new Bounds(0, 6000));
+		ConfigEntry tomb = number("rotp_tomboftheboom/cooldowns.ironSandVolley", Side.SERVER, Kind.INTEGER, null, new JsonPrimitive(60), null);
+		for (ConfigEntry entry : List.of(opener, tank, voidBall, tomb)) {
+			check(ConfigUnits.of(entry) == ConfigUnits.Unit.TICKS_AS_SECONDS, entry.key() + " is a time in ticks");
+		}
+		check(ConfigWidgetRules.fieldNumber(tank, Kind.INTEGER, tank.value()).equals("15")
+						&& ConfigWidgetRules.fieldNumber(tank, Kind.INTEGER, new JsonPrimitive(27)).equals("1.35")
+						&& ConfigWidgetRules.fieldNumber(tank, Kind.INTEGER, new JsonPrimitive(1)).equals("0.05")
+						&& ConfigWidgetRules.fieldNumber(tank, Kind.INTEGER, new JsonPrimitive(72000)).equals("3600"),
+				"ticks read as seconds: 300 is 15, 27 is 1.35, 1 is 0.05");
+		check(new JsonPrimitive(300).equals(ConfigWidgetRules.parseNumber(tank, Kind.INTEGER, "15"))
+						&& new JsonPrimitive(27).equals(ConfigWidgetRules.parseNumber(tank, Kind.INTEGER, "1.33"))
+						&& new JsonPrimitive(0).equals(ConfigWidgetRules.parseNumber(tank, Kind.INTEGER, "0")),
+				"seconds typed are kept in ticks, a part of a tick taken to the nearest");
+		check(ConfigWidgetRules.parseNumber(tank, Kind.INTEGER, "3600.5") == null && ConfigWidgetRules.parseNumber(tank, Kind.INTEGER, "-1") == null
+						&& ConfigWidgetRules.parseNumber(tank, Kind.INTEGER, "x") == null
+						&& ConfigWidgetRules.parseNumber(opener, Kind.INTEGER, "1e12") == null,
+				"a time past the setting's limits, or no number, is refused");
+		// every whole tick a player can reach reads back as itself
+		for (int ticks = 0; ticks <= 2400; ticks++) {
+			String shown = ConfigWidgetRules.fieldNumber(tank, Kind.INTEGER, new JsonPrimitive(ticks));
+			check(new JsonPrimitive(ticks).equals(ConfigWidgetRules.parseNumber(tank, Kind.INTEGER, shown)), ticks + " ticks read as " + shown + " and back");
+		}
+	}
+
+	private static void aRatePerTickReadsPerSecond() {
+		ConfigEntry drain = number("Stand settings.bloodTickDown", Side.SERVER, Kind.LIST, Kind.DECIMAL, new JsonArray(), new Bounds(0, 1000));
+		ConfigEntry speed = number("rotp_spin/steel_ball.spinVelocity", Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(0.3), new Bounds(0, 5));
+		ConfigEntry stamina = number("Stand settings.staminaPerTick", Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(0.05), new Bounds(0, 10));
+		for (ConfigEntry entry : List.of(drain, speed, stamina)) {
+			check(ConfigUnits.of(entry) == ConfigUnits.Unit.PER_TICK_AS_PER_SECOND, entry.key() + " is a rate per tick");
+		}
+		check(ConfigWidgetRules.fieldNumber(speed, Kind.DECIMAL, speed.value()).equals("6")
+						&& ConfigWidgetRules.fieldNumber(drain, Kind.DECIMAL, new JsonPrimitive(0.025)).equals("0.5"),
+				"a rate per tick reads per second: 0.3 is 6, 0.025 is 0.5");
+		check(new JsonPrimitive(0.3).equals(ConfigWidgetRules.parseNumber(speed, Kind.DECIMAL, "6"))
+						&& ConfigWidgetRules.parseNumber(speed, Kind.DECIMAL, "101") == null,
+				"a rate typed per second is kept per tick, within the setting's limits (5 per tick is 100 per second)");
+		for (double perTick : new double[] {0, 0.001, 0.05, 0.1, 0.25, 0.3, 1.2, 2.5}) {
+			String shown = ConfigWidgetRules.fieldNumber(speed, Kind.DECIMAL, new JsonPrimitive(perTick));
+			JsonElement back = ConfigWidgetRules.parseNumber(speed, Kind.DECIMAL, shown);
+			check(back != null && Math.abs(back.getAsDouble() - perTick) < 1e-12, perTick + " per tick read as " + shown + " and back as " + back);
+		}
+	}
+
+	private static void theRowsShowTheirNumbersInTheirUnit() {
+		ConfigEntry tank = number("Stand settings.standOxygenTankTicks", Side.SERVER, Kind.INTEGER, null, new JsonPrimitive(300), new Bounds(0, 72000));
+		ConfigEntry lead = integer("phantomMomentLeadTicks", 6, 0, 40);
+		check(ConfigWidgetRules.valueNumber(tank, tank.value()).equals("15") && ConfigWidgetRules.sliderText(lead, lead.value()).equals("0.3"),
+				"a row's value and a slider's number are in seconds");
+		// what keeps its own unit, or has none, reads as before
+		ConfigEntry millis = number("rotp_mih/Server config.secondBudgetMs", Side.SERVER, Kind.INTEGER, null, new JsonPrimitive(50), new Bounds(0, 1000));
+		ConfigEntry memory = number("History.maxMemoryMiB", Side.SERVER, Kind.INTEGER, null, new JsonPrimitive(512), new Bounds(16, 65536));
+		ConfigEntry toggle = new ConfigEntry("Stand settings.hamonEnergyTicksDown", "Stand settings", Side.SERVER, Kind.BOOLEAN, null,
+				new JsonPrimitive(true), new JsonPrimitive(true), null, null, List.of(), Restart.NONE, false, null);
+		ConfigEntry color = integer("rotp_time_stop_number/timestop_bar.textColorTicks", 0xFFFFFF, 0, 0xFFFFFF);
+		for (ConfigEntry entry : List.of(millis, memory, toggle, color)) {
+			check(ConfigUnits.of(entry) == ConfigUnits.Unit.NONE, entry.key() + " has no unit to convert");
+		}
+		check(ConfigWidgetRules.valueNumber(millis, millis.value()).equals("50") && ConfigWidgetRules.valueNumber(color, color.value()).equals("#FFFFFF"),
+				"a number with no unit reads as it is");
+		check(ConfigUnits.textKey(ConfigUnits.Unit.TICKS_AS_SECONDS).equals(ConfigUnits.TEXT + "seconds")
+						&& ConfigUnits.textKey(ConfigUnits.Unit.PER_TICK_AS_PER_SECOND).equals(ConfigUnits.TEXT + "per_second")
+						&& ConfigUnits.textKey(ConfigUnits.Unit.NONE) == null,
+				"each unit has its text");
+		// the screen's part, which needs the game
+		String controls = compactSource("src/main/java/rotp/core/config/client/screen/ConfigControls.java");
+		check(controls.contains("returnPaperUi.withUnit(entry,ConfigWidgetRules.sliderText(entry,shown));")
+						&& controls.contains(":ConfigWidgetRules.parseNumber(entry,entry.kind(),typed);")
+						&& controls.contains("value.getAsString():ConfigWidgetRules.fieldNumber(entry,entry.kind(),value);"),
+				"the slider and the number box read and type in the unit");
+		String tooltips = compactSource("src/main/java/rotp/core/config/client/screen/ConfigTooltips.java");
+		check(tooltips.contains("returnPaperUi.withUnit(entry,ConfigWidgetRules.fieldNumber(entry,kind,raw));")
+						&& tooltips.contains("lines.add(Component.translatable(TEXT+\"default\",PaperUi.valueText(entry,entry.defaultValue())));"),
+				"the range and default lines stay, in the unit");
+		check(compactSource("src/main/java/rotp/core/config/client/screen/PaperUi.java")
+						.contains("caseINTEGER,DECIMAL->Component.literal(withUnit(entry,ConfigWidgetRules.valueNumber(entry,value)));"),
+				"a value's text carries its unit");
+	}
+
+	private static void theAdvancedDrawersHoldTheFineTuning() {
+		List<ConfigEntry> aura = new ArrayList<>();
+		for (String leaf : List.of("enabled", "mode", "pulseSpeed", "flameHeight", "particleDensity")) {
+			aura.add(new ConfigEntry("standAura." + leaf, "standAura", Side.CLIENT, Kind.BOOLEAN, null, new JsonPrimitive(true),
+					new JsonPrimitive(true), null, null, List.of(), Restart.NONE, false, null));
+		}
+		Section section = ConfigWidgetRules.sections(Side.CLIENT, aura).stream().filter(candidate -> candidate.id().equals("stand_aura"))
+				.findFirst().orElseThrow();
+		ConfigWidgetRules.Drawer drawer = ConfigWidgetRules.drawer(section.id(), section.entries());
+		check(drawer.main().stream().map(ConfigEntry::key).toList().equals(List.of("standAura.enabled", "standAura.mode"))
+						&& drawer.advanced().stream().map(ConfigEntry::key).toList()
+								.equals(List.of("standAura.pulseSpeed", "standAura.flameHeight", "standAura.particleDensity")),
+				"the aura shows its switch and mode, its tuning waits in the drawer: " + drawer);
+		List<ConfigEntry> body = new ArrayList<>();
+		for (String leaf : List.of("enableBodyScale", "scaleIncomingDamage", "statShrinkFloor", "standScaleMax", "smallBodyBreakSpeedA")) {
+			body.add(number("standBodyScale." + leaf, Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(1.0), new Bounds(0, 10)));
+		}
+		ConfigWidgetRules.Drawer size = ConfigWidgetRules.drawer("body_scale", body);
+		check(size.main().size() == 2 && size.advanced().size() == 3, "body size shows its switches, its numbers wait in the drawer: " + size);
+		ConfigWidgetRules.Drawer found = ConfigWidgetRules.drawer("body_scale", body.subList(2, 4));
+		check(found.main().size() == 2 && found.advanced().isEmpty(), "a search that finds only fine tuning shows it with no drawer to open");
+		check(ConfigWidgetRules.drawer("hud", body).advanced().isEmpty(), "a section without a drawer shows every row");
+		check(ConfigWidgetRules.drawerIds().equals(java.util.Set.of("stand_aura_advanced", "body_scale_advanced")), "the drawers start folded");
+		String screen = compactSource("src/main/java/rotp/core/config/client/screen/ModConfigScreen.java");
+		String rows = compactSource("src/main/java/rotp/core/config/client/screen/ConfigRowList.java");
+		check(screen.contains("COLLAPSED=newHashSet<>(ConfigWidgetRules.drawerIds());")
+						&& rows.contains("ConfigWidgetRules.Drawerdrawer=ConfigWidgetRules.drawer(section.id(),found);"),
+				"the screen folds the drawers and the rows put them under their sections");
+	}
+
+	private static void aLongListOfAnAddonsGroupsOpensWithItsFirst() {
+		int rows = ConfigWidgetRules.FOLD_GROUPS_FROM + 1;
+		check(!ConfigWidgetRules.groupStartsFolded(0, rows) && ConfigWidgetRules.groupStartsFolded(1, rows)
+						&& ConfigWidgetRules.groupStartsFolded(7, rows),
+				"a long list opens with its first group, the others are lines to open");
+		check(!ConfigWidgetRules.groupStartsFolded(3, ConfigWidgetRules.FOLD_GROUPS_FROM), "a short one shows every group");
+		String list = compactSource("src/main/java/rotp/core/config/client/screen/ConfigRowList.java");
+		check(list.contains("booleanopen=searching||ConfigWidgetRules.groupStartsFolded(headed++,found.size())==folds.contains(fold);")
+						&& list.contains("ConfigWidgetRules.groupStartsFolded(headed++,total))){continue;}"),
+				"the Gameplay sections, the add-on blocks and the cards fold their groups so");
 	}
 
 	private static void theHudBarNumbersSettingReadsBackAndHasItsRow() {

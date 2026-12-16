@@ -88,8 +88,20 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 			}
 			List<String> keys = section.entries().stream().map(ConfigEntry::key).toList();
 			rows.add(new SectionRow(host, section.id(), keys, folds));
-			if (!folds.contains(section.id())) {
-				addSectionRows(rows, found);
+			if (folds.contains(section.id())) {
+				continue;
+			}
+			ConfigWidgetRules.Drawer drawer = ConfigWidgetRules.drawer(section.id(), found);
+			String scope = side + "/" + section.id();
+			addSectionRows(rows, scope, drawer.main(), folds, searching);
+			if (!drawer.advanced().isEmpty()) {
+				String id = ConfigWidgetRules.drawerId(section.id());
+				boolean open = !folds.contains(id);
+				rows.add(new GroupRow(host, Component.translatableWithFallback(ADVANCED, "Advanced").getString(),
+						drawer.advanced().stream().map(ConfigEntry::key).toList(), open, () -> flip(folds, id)));
+				if (open) {
+					addSectionRows(rows, scope, drawer.advanced(), folds, searching);
+				}
 			}
 		}
 		// a Stand's rows are on its card on the Stands page, and rows a rule gives a section are in it
@@ -119,9 +131,17 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 						}
 					}, id));
 			if (searching || openBlocks.contains(id)) {
+				int headed = 0;
+				int total = block.keys().size();
 				for (Group group : groups) {
 					if (block.groups().size() > 1 && !group.path().isEmpty()) {
-						rows.add(new GroupRow(host, PaperUi.groupName(block.modId(), group.path())));
+						String fold = FLIP + id + "/" + group.path();
+						boolean open = searching || ConfigWidgetRules.groupStartsFolded(headed++, total) == openBlocks.contains(fold);
+						rows.add(new GroupRow(host, PaperUi.groupName(block.modId(), group.path()), keys(group), open,
+								() -> flip(openBlocks, fold)));
+						if (!open) {
+							continue;
+						}
 					}
 					group.entries().forEach(entry -> rows.add(new SettingRow(host, entry)));
 				}
@@ -134,8 +154,14 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 		setScrollAmount(scroll);
 	}
 
-	// a section made of one add-on's groups (Spin's, the Saint's Corpse's) names each group, as that add-on's block would
-	private void addSectionRows(List<Row> rows, List<ConfigEntry> found) {
+	/**
+	 * A section made of one add-on's groups (Spin's, the Saint's Corpse's) names each group, as that add-on's block would,
+	 * and folds them as it would. {@code folds} keeps, past the section's own folds, the groups turned from how they start.
+	 */
+	private void addSectionRows(List<Row> rows, String scope, List<ConfigEntry> found, Set<String> folds, boolean searching) {
+		if (found.isEmpty()) {
+			return;
+		}
 		String mod = found.stream().allMatch(ConfigWidgetRules::isAddon)
 				&& found.stream().map(entry -> AddonConfigKeys.modId(entry.key())).distinct().count() == 1
 				? AddonConfigKeys.modId(found.getFirst().key()) : null;
@@ -144,12 +170,32 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 			found.forEach(entry -> rows.add(new SettingRow(host, entry)));
 			return;
 		}
+		int headed = 0;
 		for (Group group : groups) {
 			if (!group.path().isEmpty()) {
-				rows.add(new GroupRow(host, PaperUi.groupName(mod, group.path())));
+				String fold = FLIP + scope + "/" + group.path();
+				boolean open = searching || ConfigWidgetRules.groupStartsFolded(headed++, found.size()) == folds.contains(fold);
+				rows.add(new GroupRow(host, PaperUi.groupName(mod, group.path()), keys(group), open, () -> flip(folds, fold)));
+				if (!open) {
+					continue;
+				}
 			}
 			group.entries().forEach(entry -> rows.add(new SettingRow(host, entry)));
 		}
+	}
+
+	// a fold kept as a turn from how the group starts, beside the sections' and blocks' own
+	private static final String FLIP = "flip:";
+	private static final String ADVANCED = "jojo_ripples.config.screen.advanced";
+
+	private static void flip(Set<String> folds, String id) {
+		if (!folds.remove(id)) {
+			folds.add(id);
+		}
+	}
+
+	private static List<String> keys(Group group) {
+		return group.entries().stream().map(ConfigEntry::key).toList();
 	}
 
 	/** Whether the search finds a setting: by its name, its key, or {@code mod:} its mod (the core's for a core setting). */
@@ -190,16 +236,27 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 			if (!openBlocks.contains(id)) {
 				continue;
 			}
+			// the card's own groups stay open; its add-ons' many fold past the first on a long card
+			int headed = 0;
+			int total = block.keys().size();
 			for (Group group : block.groups()) {
-				rows.add(new GroupRow(host, cardGroupName(group.path())));
+				if (ConfigWidgetRules.groupModId(group.path()) == null) {
+					rows.add(new GroupRow(host, cardGroupName(group.path())));
+				}
+				else if (!addFoldingGroup(rows, openBlocks, id + "/" + group.path(), cardGroupName(group.path()), group,
+						ConfigWidgetRules.groupStartsFolded(headed++, total))) {
+					continue;
+				}
 				group.entries().forEach(entry -> rows.add(new SettingRow(host, entry)));
 			}
 			if (block.shared() != null) {
 				String heading = Component.translatable(StandConfigCatalog.TEXT + "group.addon_shared", block.sharedBy()).getString();
 				for (Group group : block.shared().groups()) {
-					rows.add(new GroupRow(host, group.path().isEmpty() ? heading
-							: heading + " / " + PaperUi.groupName(block.shared().modId(), group.path())));
-					group.entries().forEach(entry -> rows.add(new SettingRow(host, entry)));
+					String name = group.path().isEmpty() ? heading : heading + " / " + PaperUi.groupName(block.shared().modId(), group.path());
+					if (addFoldingGroup(rows, openBlocks, id + "/shared/" + group.path(), name, group,
+							ConfigWidgetRules.groupStartsFolded(headed++, total))) {
+						group.entries().forEach(entry -> rows.add(new SettingRow(host, entry)));
+					}
 				}
 			}
 		}
@@ -208,6 +265,14 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 		}
 		replaceEntries(rows);
 		setScrollAmount(scroll);
+	}
+
+	// a card's group that folds; whether it is open
+	private boolean addFoldingGroup(List<Row> rows, Set<String> openBlocks, String id, String name, Group group, boolean startsFolded) {
+		String fold = FLIP + id;
+		boolean open = startsFolded == openBlocks.contains(fold);
+		rows.add(new GroupRow(host, name, keys(group), open, () -> flip(openBlocks, fold)));
+		return open;
 	}
 
 	// the name of the add-on a card's settings come from, which a search finds the Stand by: the Stand's own, else the first
@@ -794,20 +859,45 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 		}
 	}
 
-	/** A group inside an add-on's block: lighter than a section, and it folds nothing. */
+	/**
+	 * A group inside an add-on's block or a Stand's card: lighter than a section. One of many folds, a line to open, and so
+	 * does a section's advanced drawer.
+	 */
 	static final class GroupRow extends Row {
 		private static final int GROUP_LINE = 0xFFDDE0E6;
 		private final ConfigScreenHost host;
 		private final String name;
+		private final List<String> keys;
+		private final @Nullable FoldButton fold;
 
 		GroupRow(ConfigScreenHost host, String name) {
 			this.host = host;
 			this.name = name;
+			this.keys = List.of();
+			this.fold = null;
+		}
+
+		/** A group that folds: {@code keys} its rows, whose changes it counts while it is folded. */
+		GroupRow(ConfigScreenHost host, String name, List<String> keys, boolean open, Runnable toggle) {
+			this.host = host;
+			this.name = name;
+			this.keys = keys;
+			this.fold = new FoldButton(open, () -> {
+				toggle.run();
+				host.rowsChanged();
+			});
 		}
 
 		@Override
 		public void render(GuiGraphics graphics, int index, int top, int left, int width, int height,
 				int mouseX, int mouseY, boolean hovering, float partialTick) {
+			if (fold != null) {
+				fold.rowHovered = hovering;
+				fold.setPosition(left - 2, top - 1);
+				fold.setWidth(width);
+				fold.render(graphics, mouseX, mouseY, partialTick);
+				return;
+			}
 			Font font = host.font();
 			String shown = PaperUi.oneLine(font, name, width - 40);
 			PaperUi.text(graphics, font, Component.literal(shown), left + 3, top + 10, PaperUi.INK_SOFT);
@@ -817,17 +907,68 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 
 		@Override
 		@Nullable AbstractWidget focusedWidget() {
-			return null;
+			return fold != null && fold.isFocused() ? fold : null;
 		}
 
 		@Override
 		public List<? extends GuiEventListener> children() {
-			return List.of();
+			return fold == null ? List.of() : List.of(fold);
 		}
 
 		@Override
 		public List<? extends NarratableEntry> narratables() {
-			return List.of();
+			return fold == null ? List.of() : List.of(fold);
+		}
+
+		private final class FoldButton extends AbstractButton {
+			private final boolean open;
+			private final Runnable press;
+			private boolean rowHovered;
+
+			FoldButton(boolean open, Runnable press) {
+				super(0, 0, 100, PaperUi.ROW_HEIGHT, Component.literal(name));
+				this.open = open;
+				this.press = press;
+			}
+
+			@Override
+			public void onPress() {
+				press.run();
+			}
+
+			@Override
+			protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+				Font font = host.font();
+				int x = getX();
+				int y = getY();
+				if (isHovered() && rowHovered) {
+					graphics.fill(x, y, getRight(), getBottom(), PaperUi.HOVER);
+				}
+				if (isFocused()) {
+					graphics.renderOutline(x, y, width, height, PaperUi.INK);
+				}
+				PaperUi.glyph(graphics, open ? Glyph.CHEVRON_DOWN : Glyph.CHEVRON_RIGHT, x + 3, y + 10, PaperUi.INK_SOFT);
+				int textX = x + 14;
+				int lineEnd = x + width - 18;
+				String shown = PaperUi.oneLine(font, name, lineEnd - textX - 30);
+				PaperUi.text(graphics, font, Component.literal(shown), textX, y + 11, PaperUi.INK_SOFT);
+				int lineX = textX + font.width(shown) + 5;
+				long modified = open ? 0 : keys.stream().map(host.store()::entry)
+						.filter(entry -> entry != null && ConfigWidgetRules.isShown(entry) && ConfigWidgetRules.isModified(entry)).count();
+				if (modified > 0) {
+					String count = Long.toString(modified);
+					PaperUi.text(graphics, font, Component.literal(count), lineX, y + 11, PaperUi.ACCENT);
+					lineX += font.width(count) + 4;
+				}
+				if (lineX < lineEnd) {
+					graphics.fill(lineX, y + 15, lineEnd, y + 16, GROUP_LINE);
+				}
+			}
+
+			@Override
+			protected void updateWidgetNarration(NarrationElementOutput output) {
+				defaultButtonNarrationText(output);
+			}
 		}
 	}
 

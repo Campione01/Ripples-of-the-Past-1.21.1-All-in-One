@@ -248,8 +248,12 @@ public final class ConfigWidgetRules {
 		return entry.kind() == Kind.INTEGER ? new JsonPrimitive(snapped.intValue()) : new JsonPrimitive(snapped.doubleValue());
 	}
 
-	/** A slider's number: as fine as its steps, so a percentage reads 25 and not 25.0. */
+	/** A slider's number: as fine as its steps, so a percentage reads 25 and not 25.0; a time in ticks in seconds. */
 	public static String sliderText(ConfigEntry entry, JsonElement value) {
+		ConfigUnits.Unit unit = ConfigUnits.of(entry);
+		if (unit != ConfigUnits.Unit.NONE) {
+			return ConfigUnits.format(unit, value);
+		}
 		if (isPercent(entry)) {
 			return valueNumber(entry, value);
 		}
@@ -259,13 +263,28 @@ public final class ConfigWidgetRules {
 		return formatNumber(entry.kind(), value);
 	}
 
-	/** A number as its row shows it, a Stand's share with its percent sign, a colour as #RRGGBB. */
+	/**
+	 * A number as its row shows it, a Stand's share with its percent sign, a colour as #RRGGBB, a time in ticks in seconds
+	 * (the screen adds the unit's word).
+	 */
 	public static String valueNumber(ConfigEntry entry, JsonElement value) {
 		if (isColor(entry)) {
 			return formatColor(value);
 		}
-		String number = formatNumber(entry.kind(), value);
+		String number = fieldNumber(entry, entry.kind(), value);
 		return isPercent(entry) ? number + "%" : number;
+	}
+
+	/** A number, or a list's item of this kind, in the unit the player reads and types it in (ConfigUnits). */
+	public static String fieldNumber(ConfigEntry entry, Kind kind, JsonElement value) {
+		ConfigUnits.Unit unit = ConfigUnits.of(entry);
+		return unit == ConfigUnits.Unit.NONE ? formatNumber(kind, value) : ConfigUnits.format(unit, value);
+	}
+
+	/** The value a number typed in the shown unit stands for, or null when this setting does not take it. */
+	public static @Nullable JsonElement parseNumber(ConfigEntry entry, Kind kind, String typed) {
+		ConfigUnits.Unit unit = ConfigUnits.of(entry);
+		return unit == ConfigUnits.Unit.NONE ? parseScalar(kind, entry.bounds(), typed) : ConfigUnits.parse(unit, kind, entry.bounds(), typed);
 	}
 
 	private static final double RGB_MAX = 0xFFFFFF;
@@ -416,6 +435,44 @@ public final class ConfigWidgetRules {
 			sections.add(new Section(OTHER_SECTION, rest));
 		}
 		return List.copyOf(sections);
+	}
+
+	/** A section's rows: those it shows at once, and its fine tuning, which waits in a folded drawer at its end. */
+	public record Drawer(List<ConfigEntry> main, List<ConfigEntry> advanced) {}
+
+	/** The sections with a drawer, by the leaves of the rows they show at once. */
+	private static final Map<String, Set<String>> MAIN_ROWS = Map.of("stand_aura", Set.of("enabled", "mode"),
+			"body_scale", Set.of("enableBodyScale", "scaleBodyBaseAttributes", "scaleIncomingDamage", "enlargementSymmetricDamageTaken",
+					"scaleNonStandPowers", "scaleNonStandSkillDamage", "speciesScalesStandSize", "speciesScalesStandStats"));
+
+	public static Drawer drawer(String sectionId, List<ConfigEntry> rows) {
+		Set<String> main = MAIN_ROWS.get(sectionId);
+		if (main == null) {
+			return new Drawer(rows, List.of());
+		}
+		List<ConfigEntry> shown = rows.stream().filter(entry -> main.contains(leaf(entry.key()))).toList();
+		List<ConfigEntry> advanced = rows.stream().filter(entry -> !main.contains(leaf(entry.key()))).toList();
+		return shown.isEmpty() ? new Drawer(advanced, List.of()) : new Drawer(shown, advanced);
+	}
+
+	/** The fold of a section's drawer, kept with the sections' own folds. */
+	public static String drawerId(String sectionId) {
+		return sectionId + "_advanced";
+	}
+
+	/** The drawers, which start folded. */
+	public static Set<String> drawerIds() {
+		Set<String> ids = new LinkedHashSet<>();
+		MAIN_ROWS.keySet().forEach(id -> ids.add(drawerId(id)));
+		return ids;
+	}
+
+	/** Past this many rows, a list of an add-on's groups opens with only its first: each other is a line to open. */
+	public static final int FOLD_GROUPS_FROM = 40;
+
+	/** Whether an add-on's group starts folded: {@code index} among the add-on groups of a list of {@code rows} rows. */
+	public static boolean groupStartsFolded(int index, int rows) {
+		return index > 0 && rows > FOLD_GROUPS_FROM;
 	}
 
 	/** The add-ons' blocks of these entries, sorted by the name shown. An add-on whose every row is hidden has none. */

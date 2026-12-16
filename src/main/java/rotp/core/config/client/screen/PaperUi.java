@@ -21,6 +21,7 @@ import net.minecraft.util.FormattedCharSequence;
 import net.neoforged.fml.ModList;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.config.editor.ConfigEntry;
+import rotp.core.config.editor.client.ConfigUnits;
 import rotp.core.config.editor.client.ConfigWidgetRules;
 import rotp.core.core.JojoMod;
 
@@ -227,7 +228,7 @@ final class PaperUi {
 	static Component valueText(ConfigEntry entry, JsonElement value) {
 		return switch (entry.kind()) {
 			case BOOLEAN -> Component.translatable(value.getAsBoolean() ? "options.on" : "options.off");
-			case INTEGER, DECIMAL -> Component.literal(ConfigWidgetRules.valueNumber(entry, value));
+			case INTEGER, DECIMAL -> Component.literal(withUnit(entry, ConfigWidgetRules.valueNumber(entry, value)));
 			case ENUM -> optionText(entry, ConfigWidgetRules.shownChoice(entry, value));
 			case STRING -> entry.choices().isEmpty() ? Component.literal(value.getAsString())
 					: optionText(entry, ConfigWidgetRules.shownChoice(entry, value));
@@ -252,8 +253,20 @@ final class PaperUi {
 		}
 		for (JsonElement item : value.getAsJsonArray()) {
 			boolean number = entry.elementKind() == ConfigEntry.Kind.INTEGER || entry.elementKind() == ConfigEntry.Kind.DECIMAL;
-			items.add(number ? ConfigWidgetRules.formatNumber(entry.elementKind(), item) : item.getAsString());
+			items.add(number ? withUnit(entry, ConfigWidgetRules.fieldNumber(entry, entry.elementKind(), item)) : item.getAsString());
 		}
 		return String.join(", ", items);
+	}
+
+	/** A number with its unit's word as the language writes it ("1.5 s", "1.5 秒"); a number of no unit as it is. */
+	static String withUnit(ConfigEntry entry, String number) {
+		ConfigUnits.Unit unit = ConfigUnits.of(entry);
+		String key = ConfigUnits.textKey(unit);
+		return key == null ? number : Component.translatableWithFallback(key, ConfigUnits.fallback(unit), number).getString();
+	}
+
+	/** The unit's word alone, after a text box: "s", "/s"; empty for none. */
+	static String unitWord(ConfigEntry entry) {
+		return ConfigUnits.of(entry) == ConfigUnits.Unit.NONE ? "" : withUnit(entry, "").trim();
 	}
 }

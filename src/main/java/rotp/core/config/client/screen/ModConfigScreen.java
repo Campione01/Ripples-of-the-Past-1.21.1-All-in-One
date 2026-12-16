@@ -64,8 +64,8 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 	private static final int FOOTER = 26;
 	private static final long OK_NOTICE_MILLIS = 2500;
 	private static final long ERROR_NOTICE_MILLIS = 7000;
-	// what is folded stays folded while the game runs: the aura's twenty-odd tuning values start folded
-	private static final Set<String> COLLAPSED = new HashSet<>(Set.of("stand_aura"));
+	// what is folded stays folded while the game runs: the advanced drawers (the aura's and body size's fine tuning) start folded
+	private static final Set<String> COLLAPSED = new HashSet<>(ConfigWidgetRules.drawerIds());
 	// an add-on's block is the other way round: hundreds of rows start folded, and what was opened stays open
 	private static final Set<String> OPEN_BLOCKS = new HashSet<>();
 	private static final int TOOLBAR = 22;
@@ -552,8 +552,8 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 			setStatus(Component.translatable(TEXT + "color.invalid"), true);
 			return;
 		}
-		setStatus(entry.bounds() != null ? ConfigTooltips.rangeOf(entry.kind(), entry.bounds())
-				: Component.translatable(TEXT + "status.invalid_value"), true);
+		Component range = ConfigTooltips.rangeOf(entry);
+		setStatus(range != null ? range : Component.translatable(TEXT + "status.invalid_value"), true);
 	}
 
 	@Override
