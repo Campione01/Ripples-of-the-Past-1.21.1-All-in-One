@@ -80,7 +80,7 @@ public final class CoreFrontendTextSmokeTest {
 			require(!value.toLowerCase().contains("donor") && !value.contains("原版模組") && !value.contains("original")
 					&& !value.contains("исходного") && !value.contains("оригінального"), locale + " still names the donor mod: " + value);
 		}
-		require(text(tw, "jojo_ripples.skill.time_stop.desc").contains("『臨時取消時停』"), "the description uses the agreed name");
+		require(text(tw, "jojo_ripples.skill.time_stop.desc").contains("「臨時取消時停」"), "the description uses the agreed name");
 		require("Your Stand won't let go of what it's holding".equals(text(en, "jojo.message.action_condition.stand_hand_locked")),
 				"the locked hand message says what is held");
 		require(!text(cn, "coco_jumbo.arrow.inhibited").contains("『"), "an enchantment is no named move: no 『』");
