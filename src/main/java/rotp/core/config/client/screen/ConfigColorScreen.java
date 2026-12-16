@@ -40,7 +40,7 @@ final class ConfigColorScreen extends PaperDialog {
 	private boolean hexValid = true;
 	private int previewY;
 
-	ConfigColorScreen(ModConfigScreen parent, ConfigStore store, ConfigEntry entry) {
+	ConfigColorScreen(ConfigDialogParent parent, ConfigStore store, ConfigEntry entry) {
 		super(parent, PaperUi.label(entry));
 		this.store = store;
 		this.key = entry.key();

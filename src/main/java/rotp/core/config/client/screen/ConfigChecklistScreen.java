@@ -46,7 +46,7 @@ final class ConfigChecklistScreen extends PaperDialog {
 	private int listY;
 	private int listBottom;
 
-	ConfigChecklistScreen(ModConfigScreen parent, ConfigStore store, ConfigEntry entry) {
+	ConfigChecklistScreen(ConfigDialogParent parent, ConfigStore store, ConfigEntry entry) {
 		super(parent, PaperUi.label(entry));
 		this.store = store;
 		this.key = entry.key();

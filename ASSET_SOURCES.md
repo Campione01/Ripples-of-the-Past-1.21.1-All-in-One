@@ -249,3 +249,17 @@ The Rock-Paper-Scissors match is drawn in its 1.16.5 window again, from the
 | --- | --- |
 | `textures/gui/rock_paper_scissors.png` | 1.16.5 core `assets/jojo/textures/gui/rock_paper_scissors.png`, unchanged (256 x 256, SHA-256 80da8e85...62619d1) |
 <!-- end lane HUD-EDITOR -->
+
+<!-- CLASSICSETTINGS -->
+## Classic settings screen (official commit 47ca1ce1)
+
+Taken unchanged from the official Ripples of the Past for NeoForge 1.21.1
+sources at commit `47ca1ce1`, with the owner's permission to use official
+assets directly:
+
+| Path under `src/main/resources/assets/jojo_ripples/textures/gui/sprites/` | Source |
+| --- | --- |
+| `widget/button_blue.png`, `widget/button_blue.png.mcmeta`, `widget/button_blue_highlighted.png`, `widget/button_blue_highlighted.png.mcmeta` | official selected-tab and selected-Stand button sprites, unchanged (the `.mcmeta` text with LF line ends) |
+| `widget/button_pressable.png`, `button_pressable_disabled.png`, `button_pressable_highlighted.png`, `button_pressable_selected.png` | official mod column button sprites, unchanged |
+| `settings/stand_disc.png`, `settings/stand_stamina.png`, `settings/stands_break_blocks.png`, `settings/vampire_glowing_eyes.png` | official setting row icons, unchanged; `ability_selection_wheel.png` and `stand_aim_marker.png` were already here, identical |
+<!-- end CLASSICSETTINGS -->

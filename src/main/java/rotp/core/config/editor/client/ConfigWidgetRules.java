@@ -481,21 +481,23 @@ public final class ConfigWidgetRules {
 		return ids;
 	}
 
-	/** A section's rows in a look: the classic one (ClientModSettings.uiStyle CLASSIC) has no drawers. */
+	/**
+	 * @deprecated the paper classic look of adc7a5ca8 is gone: the classic look is now the official screen
+	 *             (ClassicConfigScreen), so the new look alone uses drawers; use {@link #drawer(String, List)}.
+	 */
+	@Deprecated
 	public static Drawer drawer(String sectionId, List<ConfigEntry> rows, boolean classic) {
 		return classic ? new Drawer(rows, List.of()) : drawer(sectionId, rows);
 	}
 
-	/** What starts folded on the Client and Gameplay pages: the drawers, or in the classic look the aura's whole section. */
+	/** @deprecated as {@link #drawer(String, List, boolean)}; use {@link #drawerIds()}. */
+	@Deprecated
 	public static Set<String> foldedAtStart(boolean classic) {
 		return classic ? Set.of("stand_aura") : drawerIds();
 	}
 
-	/**
-	 * The Stands whose cards take rows off the pages: the classic look keeps every client row on the Client page, as it was
-	 * before the cards had a client display group; the server's rows go to their cards in both looks, as the fixed routing
-	 * of the interplay, The Grateful Dead's and Spin's rows is not a look.
-	 */
+	/** @deprecated as {@link #drawer(String, List, boolean)}; use {@code new StandConfigBindings.Stands(server, client)}. */
+	@Deprecated
 	public static StandConfigBindings.Stands cardStands(Set<ResourceLocation> server, Set<ResourceLocation> client, boolean classic) {
 		return new StandConfigBindings.Stands(server, classic ? Set.of() : client);
 	}
