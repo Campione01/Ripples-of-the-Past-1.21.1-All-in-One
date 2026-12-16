@@ -133,7 +133,7 @@ public final class ClassicLookSmokeTest {
 		require(nameLine.contains("skinFullView!=null?skinFullView.skin:StandSkinsLoader.getCurSkin();")
 				&& nameLine.contains("curSkin.displayName().copy().withColor(curSkin.textOnWhite());")
 				&& nameLine.contains("if(skinFullView==null){skinName=Component.translatable(\"jojo_ripples.current_skin\",skinName);}")
-				&& nameLine.contains("minecraft.font.split(skinName,width-10);")
+				&& nameLine.contains("CjkText.split(minecraft.font,skinName,width-10);")
 				&& nameLine.contains("intyStart=y+12-(int)(split.size()*4.5);")
 				&& nameLine.contains("gui.drawString(minecraft.font,line,x-lineWidth/2+width/2,yStart+i*9,0xFF000000,false);"),
 				"the classic name line is not the official one");
