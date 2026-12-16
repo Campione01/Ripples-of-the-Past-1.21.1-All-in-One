@@ -2,6 +2,8 @@ package rotp.core.network.c2s;
 
 import java.util.Map;
 
+import org.jetbrains.annotations.ApiStatus;
+
 import rotp.core.PacketsRegister;
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.mechanics.clothes.container.PlayerClothesMenu;
@@ -28,6 +30,62 @@ public record ClNoParamsPacket(PacketType packetType) implements CustomPacketPay
 
 	public static ClNoParamsPacket of(PacketType packetType) {
 		return INSTANCES.get(packetType);
+	}
+
+	/**
+	 * The server's part of a Stand leap the client made (1.16 ClOnLeapPacket): the cooldown, and the motion only of a
+	 * vehicle the player does not drive. The client moves the player and the vehicle he drives.
+	 */
+	@ApiStatus.Internal
+	public static boolean onStandLeap(Player player) {
+		StandPower standPower = StandPower.get(player);
+		if (standPower == null || !standPower.canLeap()) {
+			return false;
+		}
+		float leapStrength = standPower.leapStrength();
+		if (leapStrength <= 0) {
+			return false;
+		}
+		player.setShiftKeyDown(false);
+		player.hasImpulse = true;
+		standPower.onLeap();
+		IPlayerLeap.onLeapFixWrongMovement(player);
+		leapUndrivenVehicle(player, leapStrength);
+		return true;
+	}
+
+	/** The same for the player power, checked on the ground where the client leapt: the vehicle when riding. */
+	@ApiStatus.Internal
+	public static boolean onPlayerPowerLeap(Player player) {
+		PlayerPower playerPower = PlayerPower.get(player);
+		boolean leapAccepted = false;
+		Entity vehicle = player.getVehicle();
+		// a rider's own onGround is never updated on the server
+		Entity leapt = vehicle != null ? vehicle : player;
+		boolean validLeapState = player.isAlive() && !player.isSpectator()
+				&& !player.isFallFlying() && leapt.onGround();
+		if (validLeapState && playerPower != null && playerPower.canLeap()) {
+			float leapStrength = playerPower.leapStrength();
+			if (leapStrength > 0) {
+				player.setShiftKeyDown(false);
+				player.hasImpulse = true;
+				playerPower.onLeap();
+				IPlayerLeap.onLeapFixWrongMovement(player);
+				leapUndrivenVehicle(player, leapStrength);
+				leapAccepted = true;
+			}
+		}
+		if (!leapAccepted && playerPower != null) {
+			playerPower.syncLeapCooldown();
+		}
+		return leapAccepted;
+	}
+
+	private static void leapUndrivenVehicle(Player player, float leapStrength) {
+		Entity vehicle = player.getVehicle();
+		if (vehicle != null && vehicle.getControllingPassenger() != player) {
+			StandUtil.leap(vehicle, leapStrength);
+		}
 	}
 
 	private static CustomPacketPayload.Type<ClNoParamsPacket> type;
@@ -64,47 +122,8 @@ public record ClNoParamsPacket(PacketType packetType) implements CustomPacketPay
 						standType.onUserSummonCommand(player, standPower);
 					}
 				}
-				case STAND_LEAP -> {
-					StandPower standPower = StandPower.get(player);
-					if (standPower != null && standPower.canLeap()) {
-						float leapStrength = standPower.leapStrength();
-						if (leapStrength > 0) {
-							player.setShiftKeyDown(false);
-							player.hasImpulse = true;
-							standPower.onLeap();
-							IPlayerLeap.onLeapFixWrongMovement(player);
-							Entity vehicle = player.getVehicle();
-							if (vehicle != null && vehicle.getControllingPassenger() != player) {
-								StandUtil.leap(vehicle, leapStrength);
-							}
-							else {
-								StandUtil.leap(player, leapStrength);
-							}
-						}
-					}
-				}
-				case PLAYER_POWER_LEAP -> {
-					PlayerPower playerPower = PlayerPower.get(player);
-					boolean leapAccepted = false;
-					Entity vehicle = player.getVehicle();
-					Entity leapEntity = vehicle != null && vehicle.getControllingPassenger() != player ? vehicle : player;
-					boolean validLeapState = player.isAlive() && !player.isSpectator()
-							&& !player.isFallFlying() && leapEntity.onGround();
-					if (validLeapState && playerPower != null && playerPower.canLeap()) {
-						float leapStrength = playerPower.leapStrength();
-						if (leapStrength > 0) {
-							player.setShiftKeyDown(false);
-							player.hasImpulse = true;
-							playerPower.onLeap();
-							IPlayerLeap.onLeapFixWrongMovement(player);
-							StandUtil.leap(leapEntity, leapStrength);
-							leapAccepted = true;
-						}
-					}
-					if (!leapAccepted && playerPower != null) {
-						playerPower.syncLeapCooldown();
-					}
-				}
+				case STAND_LEAP -> onStandLeap(player);
+				case PLAYER_POWER_LEAP -> onPlayerPowerLeap(player);
 				case OPEN_CLOTHES -> {
 					PlayerClothesMenu.openOnButtonClick((ServerPlayer) player);
 				}

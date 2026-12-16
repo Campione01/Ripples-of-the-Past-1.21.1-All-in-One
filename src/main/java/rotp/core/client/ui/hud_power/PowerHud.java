@@ -14,6 +14,7 @@ import rotp.core.client.ClientPowerCache;
 import rotp.core.client.ClientProxy;
 import rotp.core.client.ClientTickHandler;
 import rotp.core.client.input.InputHandler;
+import rotp.core.client.input.LeapChoice;
 import rotp.core.client.input.controlscheme.ClientControlScheme;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
@@ -81,7 +82,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
 import net.minecraft.util.StringUtil;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -1575,24 +1575,20 @@ public class PowerHud {
 			this.rectangle = new ScreenRectangle(new ScreenPosition(x, y), width, height);
 		}
 
-		// the power InputHandler.handleStandLeapInput leaps with: the Stand first, else the player power
+		// the power InputHandler.handleStandLeapInput leaps with: the open bar's, once unlocked; no icon with no bar open
 		private static LeapState getLeapState() {
+			InputHandler input = InputHandler.getInstance();
 			StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
 			PlayerPower playerPower = ClientPowerCache.getPower(PowerClass.PLAYER_POWER);
-			boolean standUnlocked = standPower != null && standPower.isLeapUnlocked();
-			boolean playerUnlocked = playerPower != null && playerPower.isLeapUnlocked();
-			if (standUnlocked) {
-				boolean standCanLeap = standPower.canLeap();
-				if (standCanLeap || !(playerUnlocked && playerPower.canLeap())) {
-					return new LeapState(standPower.getLeapCooldown(), standPower.getLeapCooldownPeriod(),
-							standCanLeap, LeapSource.STAND);
-				}
-			}
-			if (playerUnlocked) {
-				return new LeapState(playerPower.getLeapCooldown(), playerPower.getLeapCooldownPeriod(),
+			LeapChoice.Pick pick = LeapChoice.pick(input != null ? input.leapBar() : LeapChoice.Bar.NONE,
+					standPower != null && standPower.isLeapUnlocked(), playerPower != null && playerPower.isLeapUnlocked());
+			return switch (pick) {
+				case STAND -> new LeapState(standPower.getLeapCooldown(), standPower.getLeapCooldownPeriod(),
+						standPower.canLeap(), LeapSource.STAND);
+				case PLAYER_POWER -> new LeapState(playerPower.getLeapCooldown(), playerPower.getLeapCooldownPeriod(),
 						playerPower.canLeap(), LeapSource.PLAYER_POWER);
-			}
-			return null;
+				case NONE -> null;
+			};
 		}
 
 		// 1.16 InputHandler.canPlayerLeap: not gliding, not slowed down, on the ground, the power can leap
@@ -1601,9 +1597,7 @@ public class PowerHud {
 					|| !LeapAccessPolicies.allowsHud(player, state.source())) {
 				return false;
 			}
-			Entity vehicle = player.getVehicle();
-			boolean onGround = player.onGround() || vehicle != null && vehicle.onGround();
-			return onGround && walkSpeedMultiplier(player) >= 1;
+			return InputHandler.leapOnGround(player) && walkSpeedMultiplier(player) >= 1;
 		}
 
 		// the walk speed multiplier InputHandler checks before a leap
