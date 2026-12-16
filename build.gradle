@@ -1065,6 +1065,15 @@ tasks.register('standSkinPresetsSmokeTest', JavaExec) {
     workingDir projectDir
 }
 
+tasks.register('jojoMenuEntryContractSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks the JoJo menu key: a power the player has, else the controls tab; menu screens read the live power.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ui.screen_jojomenu.JojoMenuEntryContractSmokeTest'
+    workingDir projectDir
+}
+
 tasks.register('clothesModelLoaderSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies clothing model loading across resource namespaces with bundled geometry.'
@@ -1401,6 +1410,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('classicLookSmokeTest')
     dependsOn tasks.named('cjkTooltipWrapSmokeTest')
     dependsOn tasks.named('standSkinPresetsSmokeTest')
+    dependsOn tasks.named('jojoMenuEntryContractSmokeTest')
     dependsOn tasks.named('clothesModelLoaderSmokeTest')
     dependsOn tasks.named('firstPersonExtraArmContractSmokeTest')
     dependsOn tasks.named('standAuraFxIntegrationSmokeTest')
