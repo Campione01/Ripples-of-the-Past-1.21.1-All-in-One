@@ -2,7 +2,6 @@ package rotp.core.config.client.screen;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.Collectors;
 
 import javax.annotation.Nullable;
 
@@ -14,12 +13,12 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
-import net.minecraft.network.chat.Style;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FastColor;
 import net.minecraft.util.FormattedCharSequence;
 import net.neoforged.fml.ModList;
 import rotp.core.client.ui.utils.BlitFloat;
+import rotp.core.client.ui.utils.CjkText;
 import rotp.core.config.editor.ConfigEntry;
 import rotp.core.config.editor.client.ConfigUnits;
 import rotp.core.config.editor.client.ConfigWidgetRules;
@@ -146,19 +145,31 @@ final class PaperUi {
 		graphics.drawString(font, text, x, y, color, false);
 	}
 
-	/** One or two lines that fit: a label that needs more than two ends in dots, and the row's tooltip has the whole of it. */
+	/**
+	 * Up to {@code maxLines} lines that fit, broken where {@link CjkText} breaks Chinese text: a label that needs more ends its
+	 * last line in dots, and the row's tooltip has the whole of it.
+	 */
 	static List<FormattedCharSequence> fit(Font font, String text, int width, int maxLines) {
-		List<FormattedText> lines = font.getSplitter().splitLines(text, Math.max(8, width), Style.EMPTY);
+		List<String> lines = CjkText.split(font, FormattedText.of(text), Math.max(8, width)).stream().map(PaperUi::plain).toList();
 		List<FormattedCharSequence> fitted = new ArrayList<>();
 		for (int i = 0; i < lines.size() && i < maxLines; i++) {
-			String line = lines.get(i).getString();
+			String line = lines.get(i);
 			if (i == maxLines - 1 && lines.size() > maxLines) {
-				String rest = lines.subList(i, lines.size()).stream().map(FormattedText::getString).collect(Collectors.joining());
+				String rest = String.join("", lines.subList(i, lines.size()));
 				line = font.plainSubstrByWidth(rest, Math.max(8, width - font.width("..."))).stripTrailing() + "...";
 			}
 			fitted.add(Component.literal(line).getVisualOrderText());
 		}
 		return fitted;
+	}
+
+	private static String plain(FormattedCharSequence line) {
+		StringBuilder text = new StringBuilder();
+		line.accept((index, style, codePoint) -> {
+			text.appendCodePoint(codePoint);
+			return true;
+		});
+		return text.toString();
 	}
 
 	static String oneLine(Font font, String text, int width) {

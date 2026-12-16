@@ -23,7 +23,7 @@ public final class CjkWrapSmokeTest {
 	private static final String NO_START = "』」）)】〉》〕］｝”’。，、．！？；：…‥％・ー々,.;:!?";
 	private static final String NO_END = "『「（(【〈《〔［｛“‘";
 	private static final String UNITS = "秒格個个級级次下把倍點点分米天日%％";
-	private static final Pattern FONT_SPLIT = Pattern.compile("(?<![\\w.])(?:\\w+\\.)*font\\.split\\(");
+	private static final Pattern FONT_SPLIT = Pattern.compile("(?<![\\w.])(?:\\w+\\.)*font\\.split\\(|\\.splitLines\\(");
 	private static final Pattern FONT_SPLIT_REFERENCE = Pattern.compile("[Ff]ont(?:\\(\\))?\\s*::\\s*split\\b|::\\s*splitLines\\b");
 	// vanilla's Tooltip.splitTooltip is Font.split at 170
 	private static final Pattern TOOLTIP_SPLIT = Pattern.compile("\\bsplitTooltip\\s*\\(|::\\s*splitTooltip\\b");
