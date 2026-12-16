@@ -276,6 +276,7 @@
 	"client.time.DeltaTrackerTimerRegionalTimeDilationMixin",
 	"client.time.ParticleEngineRegionalTimeDilationMixin",
 	"client.time.ParticleRegionalTimeDilationInterpolationAccessor",
+	"client.time.ParticleRegionalTimeDilationStateMixin",
 	"client.timeflow.BoatTimeFlowPlaybackMixin",
 	"client.timeflow.MinecartTimeFlowPlaybackMixin",
 	"client.timeflow.ClientPacketListenerTimeFlowVehicleMixin",
