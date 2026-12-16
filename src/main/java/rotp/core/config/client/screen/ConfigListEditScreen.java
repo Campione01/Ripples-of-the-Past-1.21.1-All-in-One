@@ -41,7 +41,7 @@ final class ConfigListEditScreen extends PaperDialog {
 	private @Nullable EditList list;
 	private @Nullable JsonArray sent;
 
-	ConfigListEditScreen(ModConfigScreen parent, ConfigStore store, ConfigEntry entry) {
+	ConfigListEditScreen(ConfigDialogParent parent, ConfigStore store, ConfigEntry entry) {
 		super(parent, PaperUi.label(entry));
 		this.store = store;
 		this.key = entry.key();

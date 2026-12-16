@@ -59,6 +59,18 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 		this.host = host;
 	}
 
+	/** @deprecated kept for callers built against it; use the overload with the search and the Stands' views. */
+	@Deprecated
+	public void rebuild(ConfigEntry.Side side, Set<String> collapsed, Set<String> openBlocks) {
+		rebuild(side, collapsed, openBlocks, "", new StandViews());
+	}
+
+	/** @deprecated kept for callers built against it; use the overload with the Stands' views. */
+	@Deprecated
+	public void rebuild(ConfigEntry.Side side, Set<String> collapsed, Set<String> openBlocks, String search) {
+		rebuild(side, collapsed, openBlocks, search, new StandViews());
+	}
+
 	/**
 	 * The Client or the Gameplay page. A search ({@link SearchQuery}: the row's name or key, {@code mod:} for its mod) shows
 	 * only the rows it finds, under their sections and add-on blocks whatever their fold, and leaves out the presets; an
@@ -94,7 +106,7 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 			if (folds.contains(section.id())) {
 				continue;
 			}
-			ConfigWidgetRules.Drawer drawer = ConfigWidgetRules.drawer(section.id(), found, host.classic());
+			ConfigWidgetRules.Drawer drawer = ConfigWidgetRules.drawer(section.id(), found);
 			String scope = side + "/" + section.id();
 			addSectionRows(rows, scope, drawer.main(), folds, searching);
 			if (!drawer.advanced().isEmpty()) {
@@ -140,7 +152,9 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 					if (block.groups().size() > 1 && !group.path().isEmpty()) {
 						String fold = FLIP + id + "/" + group.path();
 						boolean open = searching || ConfigWidgetRules.groupStartsFolded(headed++, total) == openBlocks.contains(fold);
-						if (!addGroup(rows, openBlocks, fold, PaperUi.groupName(block.modId(), group.path()), group, open)) {
+						rows.add(new GroupRow(host, PaperUi.groupName(block.modId(), group.path()), keys(group), open,
+								() -> flip(openBlocks, fold)));
+						if (!open) {
 							continue;
 						}
 					}
@@ -202,7 +216,8 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 			if (!group.path().isEmpty()) {
 				String fold = FLIP + scope + "/" + group.path();
 				boolean open = searching || ConfigWidgetRules.groupStartsFolded(headed++, found.size()) == folds.contains(fold);
-				if (!addGroup(rows, folds, fold, PaperUi.groupName(mod, group.path()), group, open)) {
+				rows.add(new GroupRow(host, PaperUi.groupName(mod, group.path()), keys(group), open, () -> flip(folds, fold)));
+				if (!open) {
 					continue;
 				}
 			}
@@ -216,17 +231,6 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 		if (ConfigWidgetRules.isResolveBgm(entry)) {
 			rows.add(new ResolveBgmRow(host));
 		}
-	}
-
-	// a group's line over its rows: one that folds, or in the classic look a heading over rows always shown; whether its
-	// rows follow
-	private boolean addGroup(List<Row> rows, Set<String> folds, String fold, String name, Group group, boolean open) {
-		if (host.classic()) {
-			rows.add(new GroupRow(host, name));
-			return true;
-		}
-		rows.add(new GroupRow(host, name, keys(group), open, () -> flip(folds, fold)));
-		return open;
 	}
 
 	// a fold kept as a turn from how the group starts, beside the sections' and blocks' own
@@ -297,19 +301,14 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 				if (ConfigWidgetRules.groupModId(group.path()) == null) {
 					rows.add(new GroupRow(host, cardGroupName(group.path())));
 				}
-				else if (!addFoldingGroup(rows, openBlocks, id + "/" + group.path(),
-						host.classic() ? classicCardGroupName(group.path()) : cardGroupName(group.path()), group,
+				else if (!addFoldingGroup(rows, openBlocks, id + "/" + group.path(), cardGroupName(group.path()), group,
 						standFound && ConfigWidgetRules.groupStartsFolded(headed++, total))) {
 					continue;
 				}
 				group.entries().forEach(entry -> rows.add(new SettingRow(host, entry)));
 			}
 			if (!shared.isEmpty()) {
-				// the classic look names the add-on in the heading, as before; the new one only counts its Stands
-				String heading = host.classic()
-						? Component.translatable(StandConfigCatalog.TEXT + "group.addon_shared_classic", PaperUi.blockName(block.shared().modId()),
-								block.sharedBy()).getString()
-						: Component.translatable(StandConfigCatalog.TEXT + "group.addon_shared", block.sharedBy()).getString();
+				String heading = Component.translatable(StandConfigCatalog.TEXT + "group.addon_shared", block.sharedBy()).getString();
 				for (Group group : shared) {
 					String name = group.path().isEmpty() ? heading : heading + " / " + PaperUi.groupName(block.shared().modId(), group.path());
 					if (addFoldingGroup(rows, openBlocks, id + "/shared/" + group.path(), name, group,
@@ -326,18 +325,12 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 		setScrollAmount(scroll);
 	}
 
-	// a card's group that folds (a heading in the classic look); whether it is open
+	// a card's group that folds; whether it is open
 	private boolean addFoldingGroup(List<Row> rows, Set<String> openBlocks, String id, String name, Group group, boolean startsFolded) {
 		String fold = FLIP + id;
-		return addGroup(rows, openBlocks, fold, name, group, startsFolded == openBlocks.contains(fold));
-	}
-
-	// the classic look heads a card's add-on group with its add-on's name, as the add-on's part of the card once was
-	private static String classicCardGroupName(String group) {
-		String mod = ConfigWidgetRules.groupModId(group);
-		String path = ConfigWidgetRules.groupPathInMod(group);
-		String heading = Component.translatable(StandConfigCatalog.TEXT + "group.addon", PaperUi.blockName(mod)).getString();
-		return path.isEmpty() ? heading : heading + " / " + PaperUi.groupName(mod, path);
+		boolean open = startsFolded == openBlocks.contains(fold);
+		rows.add(new GroupRow(host, name, keys(group), open, () -> flip(openBlocks, fold)));
+		return open;
 	}
 
 	// the name of the add-on a card's settings come from, which a search finds the Stand by: the Stand's own, else the first

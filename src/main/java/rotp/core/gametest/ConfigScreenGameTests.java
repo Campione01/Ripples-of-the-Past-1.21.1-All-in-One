@@ -5,7 +5,9 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 
 import com.google.gson.JsonElement;
@@ -15,12 +17,14 @@ import com.google.gson.JsonParser;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.resources.ResourceLocation;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.core.JojoModConfig;
 import rotp.core.config.editor.CommonConfigEditor;
 import rotp.core.config.editor.ConfigEntry;
 import rotp.core.config.editor.CoreConfigPresets;
+import rotp.core.config.editor.client.ClassicConfigLayout;
 import rotp.core.config.editor.client.ClientConfigEditor;
 import rotp.core.config.editor.client.ConfigWidgetRules;
 import rotp.core.core.JojoMod;
@@ -52,15 +56,18 @@ public final class ConfigScreenGameTests {
 			Stream.of("standStatsTranslucency", "standStatsTranslucency.tooltip", "standStatsInvertBnW", "standStatsInvertBnW.tooltip",
 					"toggleDisableHotbars", "toggleDisableHotbars.tooltip").map(key -> ConfigWidgetRules.CLIENT_TEXT + key),
 			Stream.of("defaults", "defaults.desc", "defaults_title").map(key -> "jojo_ripples.config.preset." + key),
-			// the classic look's heading of an add-on shared by several Stands (uiStyle CLASSIC)
-			Stream.of("jojo_ripples.config.stand.group.addon_shared_classic"),
 			// the one chat line of a Resolve music file that cannot play
-			Stream.of("jojo_ripples.resolve_bgm.cannot_play")).flatMap(s -> s).toList();
+			Stream.of("jojo_ripples.resolve_bgm.cannot_play"),
+			// the classic look's own: the official screen's words, and the question before its Reset
+			Stream.of("jojo_ripples.config", "jojo_ripples.config.apply", "jojo_ripples.config.reset", "jojo_ripples.config.title",
+					"jojo_ripples.stand_config.stand_stats",
+					SCREEN + "reset_tab.confirm")).flatMap(s -> s).toList();
 
 	// words that stay the same in that language, a name of the world's own, and the unit symbols (s, /s)
 	private static final List<String> SAME_AS_ENGLISH = List.of(
 			ConfigWidgetRules.SECTION_TEXT + "hud", ConfigWidgetRules.SECTION_TEXT + "hamon", ConfigWidgetRules.SECTION_TEXT + "stand",
-			SCREEN + "page.client", ConfigWidgetRules.OPTION_TEXT + "standBodyThroughWalls.standard", SCREEN + "unit.seconds", SCREEN + "unit.per_second");
+			SCREEN + "page.client", ConfigWidgetRules.OPTION_TEXT + "standBodyThroughWalls.standard", SCREEN + "unit.seconds", SCREEN + "unit.per_second",
+			"jojo_ripples.config.title");
 
 	private ConfigScreenGameTests() {}
 
@@ -189,6 +196,47 @@ public final class ConfigScreenGameTests {
 		helper.assertTrue(shown.size() == leaves.size() && shown.containsAll(leaves), "The history section holds " + shown);
 		helper.assertTrue(section.entries().stream().allMatch(entry -> entry.translationKey() != null
 				&& entry.translationKey().startsWith("jojo.config.history.")), "A history row has no key of its own");
+		helper.succeed();
+	}
+
+	// the classic look is the official screen: a player there still reaches every setting, the switch back to the new look first
+	@GameTest(template = "empty", timeoutTicks = 20)
+	public static void everyClientSettingIsReachableInTheClassicLook(GameTestHelper helper) {
+		List<ConfigEntry> client = ClientConfigEditor.catalog();
+		List<ConfigEntry> server = CommonConfigEditor.entries();
+		Map<String, Integer> reached = new HashMap<>();
+		List<String> coreClientLines = new ArrayList<>();
+		for (String mod : ClassicConfigLayout.mods(client, server)) {
+			for (ClassicConfigLayout.Tab tab : List.of(ClassicConfigLayout.Tab.CLIENT, ClassicConfigLayout.Tab.COMMON)) {
+				for (ClassicConfigLayout.Category category : ClassicConfigLayout.categories(mod, tab, tab == ClassicConfigLayout.Tab.CLIENT ? client : server)) {
+					for (ClassicConfigLayout.Line line : ClassicConfigLayout.lines(category, mod, tab)) {
+						if (mod.equals(ClassicConfigLayout.CORE) && tab == ClassicConfigLayout.Tab.CLIENT) {
+							coreClientLines.add(line.kind() + line.cells().stream().map(ConfigEntry::key).toList().toString());
+						}
+						if (line.kind() == ClassicConfigLayout.LineKind.BUTTONS || line.kind() == ClassicConfigLayout.LineKind.FIELD) {
+							line.cells().forEach(entry -> reached.merge(entry.key(), 1, Integer::sum));
+						}
+					}
+				}
+			}
+			for (ResourceLocation stand : ClassicConfigLayout.stands(mod, server)) {
+				ClassicConfigLayout.StandRows rows = ClassicConfigLayout.standRows(stand, server);
+				rows.stats().forEach(entry -> reached.merge(entry.key(), 1, Integer::sum));
+				rows.groups().forEach(group -> ClassicConfigLayout.lines(group, mod, ClassicConfigLayout.Tab.STANDS)
+						.forEach(line -> line.cells().forEach(entry -> reached.merge(entry.key(), 1, Integer::sum))));
+			}
+		}
+		List<String> problems = Stream.concat(client.stream(), server.stream()).filter(ConfigWidgetRules::isShown)
+				.filter(entry -> reached.getOrDefault(entry.key(), 0) != 1)
+				.map(entry -> entry.key() + " x" + reached.getOrDefault(entry.key(), 0)).toList();
+		helper.assertTrue(problems.isEmpty(), "rows the classic look shows other than once: " + problems);
+		for (String key : List.of("uiStyle", "hudBarNumbers", "resolveBgm", "resolveBgmVolume", "barrageAfterimageStyle")) {
+			helper.assertTrue(coreClientLines.stream().anyMatch(line -> line.matches("(BUTTONS|FIELD)\\[(.*, )?" + key + "(, .*)?\\]")),
+					key + " is not on the classic Client tab: " + coreClientLines);
+		}
+		helper.assertTrue(coreClientLines.stream().anyMatch(line -> line.startsWith("RESOLVE_BGM"))
+				&& coreClientLines.stream().anyMatch(line -> line.startsWith("HUD_LAYOUT")),
+				"the Resolve music's folder and the HUD layout are on the classic Client tab: " + coreClientLines);
 		helper.succeed();
 	}
 

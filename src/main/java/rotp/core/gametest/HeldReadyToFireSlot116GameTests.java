@@ -158,18 +158,26 @@ public final class HeldReadyToFireSlot116GameTests {
 
 	@GameTest(template = "empty")
 	public static void hudFillsAndFramesTheHeldReadySlotGreenAsIn116(GameTestHelper helper) {
-		List<String> fill = codeRefs(helper, HUD, "renderHeldReadyToFire");
-		helper.assertTrue(fill.contains("rotp/core/powersystem/ability/Ability.isHeldReadyToFire(Lnet/minecraft/world/entity/LivingEntity;)Z"),
+		List<String> asks = codeRefs(helper, HUD, "slotHeldReadyToFire");
+		helper.assertTrue(asks.contains("rotp/core/powersystem/ability/Ability.isHeldReadyToFire(Lnet/minecraft/world/entity/LivingEntity;)Z"),
 				"The HUD no longer asks Ability.isHeldReadyToFire for its slots (1.16 heldReadyToFire)");
-		helper.assertTrue(calls(fill, "net/minecraft/client/gui/GuiGraphics.fill(") && fill.contains("#" + 0x7F00FF00),
-				"1.16 fillSingleRect(0, 255, 0, 127): the held-ready slot is no longer filled translucent green");
+		// 1.16 filled the slot green behind its icon; the classic look draws it from the official port's green sheet
+		List<String> green = codeRefs(helper, HUD, "classicGreen");
+		helper.assertTrue(calls(green, "net/minecraft/util/FastColor$ARGB32.multiply(") && green.contains("#" + 0xFF00FF00),
+				"1.16 greenSelection: a selection tinted green, at the frame's alpha, is no longer the classic look's green");
+		for (String row : List.of("renderClassicBindRow", "renderClassicHotbarRow")) {
+			List<String> refs = codeRefs(helper, HUD, row);
+			helper.assertTrue(calls(refs, HUD + ".slotHeldReadyToFire(") && calls(refs, HUD + ".classicGreen(")
+					&& calls(refs, "rotp/core/client/ui/hud_power/ClassicHotbar.drawRow("),
+					"1.16 fillSingleRect(0, 255, 0, 127): " + row + " no longer draws a held-ready slot from the green sheet");
+		}
 
 		List<String> render = codeRefs(helper, HUD, "renderControls");
 		int asked = 0;
 		int drawn = 0;
 		boolean askedFirst = true;
 		for (String ref : render) {
-			if (ref.startsWith(HUD + ".renderHeldReadyToFire(")) {
+			if (ref.startsWith(HUD + ".slotHeldReadyToFire(")) {
 				asked++;
 			}
 			else if (ref.startsWith(HUD + ".renderAbility(")) {
@@ -180,7 +188,8 @@ public final class HeldReadyToFireSlot116GameTests {
 		helper.assertTrue(drawn == 2 && asked == 2 && askedFirst,
 				"1.16 filled a held-ready slot behind its icon: each slot loop (key binds, hotbars) must draw the green"
 						+ " before the icon (" + asked + " fills, " + drawn + " icons, fill first " + askedFirst + ")");
-		helper.assertTrue(count(render, "#" + 0xFF00FF00) == 2 && count(render, "net/minecraft/util/FastColor$ARGB32.multiply(") == 2,
+		helper.assertTrue(count(render, HUD + ".classicGreen(") == 2
+				&& count(render, "rotp/core/client/ui/hud_power/ClassicHotbar.drawSelection(") == 2,
 				"1.16 renderSlotSelection(greenSelection = heldReadyToFire || ...): the frame of a selected key bind and of"
 						+ " the selected hotbar slot must turn green, at the frame's alpha");
 

@@ -41,6 +41,7 @@ import rotp.core.client.input.controlscheme.ScreenHeldAbilities;
 import rotp.core.client.input.controlscheme.VariationKey;
 import rotp.core.client.input.controlscheme.VariationKey.HeldModifiers;
 import rotp.core.client.input.controlscheme.VariationKey.InputModifier;
+import rotp.core.client.input.controlscheme.WheelPressRules;
 import rotp.core.client.input.controlscheme.ClientKey;
 import rotp.core.client.ui.AbilitySelectionWheel;
 import rotp.core.client.ui.hud_power.PowerHud;
@@ -365,7 +366,12 @@ public class InputHandler {
 			case InputConstants.PRESS -> rawMouseClicks.rawPress(button);
 			case InputConstants.RELEASE -> rawMouseClicks.rawRelease(button);
 		}
+		boolean wheelBefore = mc.screen instanceof AbilitySelectionWheel;
 		handleInputEvent(button, event.getAction(), event.getModifiers(), event);
+		// vanilla hands the press on to the screen open now: the wheel this press opened would take it as a pick and close
+		if (WheelPressRules.endsOpeningPress(event.getAction(), wheelBefore, mc.screen instanceof AbilitySelectionWheel)) {
+			event.setCanceled(true);
+		}
 	}
 	
 	public void handleInputEvent(ClientKey key, int action, int modifiers, ICancellableEvent event) {

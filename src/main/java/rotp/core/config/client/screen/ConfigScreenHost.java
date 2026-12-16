@@ -19,11 +19,11 @@ public interface ConfigScreenHost {
 
 	Font font();
 
-	/**
-	 * The classic look (ClientModSettings.uiStyle CLASSIC): the rows where they were before the Stands' cards took theirs,
-	 * no drawers and no folding groups. Units, fixes and checks are the same in both looks.
-	 */
-	boolean classic();
+	/** @deprecated the classic look is now its own screen (ClassicConfigScreen); use {@link ConfigLook#classic()}. */
+	@Deprecated
+	default boolean classic() {
+		return ConfigLook.classic();
+	}
 
 	boolean editable();
 

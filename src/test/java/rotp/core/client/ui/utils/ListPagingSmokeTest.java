@@ -130,10 +130,11 @@ public final class ListPagingSmokeTest {
 		require("搜尋……".equals(lang("zh_tw").get("jojo_ripples.config.screen.search.hint"))
 				&& "搜索……".equals(lang("zh_cn").get("jojo_ripples.config.screen.search.hint"))
 				&& "Search...".equals(en.get("jojo_ripples.config.screen.search.hint"))
-				&& lang("zh_tw").get("jojo_ripples.config.screen.search.mod_hint").contains("mod:rotp")
-				&& lang("zh_cn").get("jojo_ripples.config.screen.search.mod_hint").contains("mod:rotp")
-				&& en.get("jojo_ripples.config.screen.search.mod_hint").contains("mod:rotp"),
-				"the search hint is short and its hover gives a mod: example");
+				&& lang("zh_tw").get("jojo_ripples.config.screen.search.mod_hint").startsWith("mod:")
+				&& lang("zh_cn").get("jojo_ripples.config.screen.search.mod_hint").startsWith("mod:")
+				&& en.get("jojo_ripples.config.screen.search.mod_hint").startsWith("mod:")
+				&& en.get("jojo_ripples.config.screen.search.mod_hint").length() < 40,
+				"the search hint is short and names the mod: filter");
 	}
 
 	private static java.util.Map<String, String> lang(String locale) {

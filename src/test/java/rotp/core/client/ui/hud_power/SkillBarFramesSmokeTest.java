@@ -1,0 +1,300 @@
+package rotp.core.client.ui.hud_power;
+
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.lang.reflect.Constructor;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import javax.imageio.ImageIO;
+
+import rotp.core.powersystem.ability.Ability;
+import rotp.core.powersystem.ability.AbilityId;
+import rotp.core.powersystem.ability.AbilityType;
+import rotp.core.powersystem.ability.condition.AvailableAbilities.AbilityConditionCheck;
+import rotp.core.powersystem.ability.condition.ConditionCheck;
+
+import net.minecraft.resources.ResourceLocation;
+
+/**
+ * The HUD's skill bar in its two looks (owner 12-15). The R775 look, the default: a slot frame per slot by what it does
+ * (SkillBarFrames), the picked slot's ring, the stepped pick pulse on its outline, the held-ready pins, the dark cooldown
+ * veil, the arrows of the compact bar, no instruction line. The classic look: the official port's hotbar pieces
+ * (ClassicHotbarSmokeTest), the gold recalled fill and the switch hint. Checks the rules, the layout of each look and
+ * that the bar draws each look. Run by WheelFramesSmokeTest.
+ */
+public final class SkillBarFramesSmokeTest {
+	private static final String FRAMES = "src/main/resources/assets/jojo_ripples/" + SlotFrameAtlas.TEXTURE;
+	private static int checks;
+
+	private SkillBarFramesSmokeTest() {}
+
+	public static void main(String[] args) {
+		run();
+		System.out.println("Skill bar frames smoke test passed (" + checks + " checks)");
+	}
+
+	public static void run() {
+		try {
+			verifySlotFrames();
+			verifyPickFrames();
+			verifyPulses();
+			verifyUsable();
+			verifyAtlas();
+			verifyArrows();
+			verifyLayoutByLook();
+			verifyBarDrawsBothLooks();
+			ClassicHotbarSmokeTest.run();
+		}
+		catch (IOException e) {
+			throw new IllegalStateException("SkillBarFramesSmokeTest: " + e, e);
+		}
+	}
+
+	/** A locked slot shows its padlock frame whatever it does; then held, recalled, unusable, cooling, in that order. */
+	private static void verifySlotFrames() {
+		require(SkillBarFrames.slotFrame(true, true, true, false, true, true) == SlotFrameAtlas.Frame.LOCKED, "a locked slot shows the lock first");
+		require(SkillBarFrames.slotFrame(false, true, true, false, true, false) == SlotFrameAtlas.Frame.HELD
+				&& SkillBarFrames.slotFrame(false, true, true, false, true, true) == SlotFrameAtlas.Frame.HELD_LIT,
+				"a held-ready slot shows its green frame, its pins lit every other beat");
+		require(SkillBarFrames.slotFrame(false, false, true, false, true, true) == SlotFrameAtlas.Frame.RECALLED,
+				"a skill going on with the Stand recalled shows its amber frame");
+		require(SkillBarFrames.slotFrame(false, false, false, false, true, false) == SlotFrameAtlas.Frame.UNUSABLE,
+				"a slot that cannot be used shows the muted frame, cooling or not");
+		require(SkillBarFrames.slotFrame(false, false, false, true, true, false) == SlotFrameAtlas.Frame.COOLDOWN,
+				"a usable slot cooling down shows the cooldown frame");
+		require(SkillBarFrames.slotFrame(false, false, false, true, false, false) == SlotFrameAtlas.Frame.NORMAL
+				&& SkillBarFrames.slotFrame(false, false, false, true, false, true) == SlotFrameAtlas.Frame.NORMAL,
+				"a slot at rest shows the steel frame, the held beat aside");
+	}
+
+	private static void verifyPickFrames() {
+		require(SkillBarFrames.pickFrame(true, true, false) == SlotFrameAtlas.Frame.PICKED_HELD
+				&& SkillBarFrames.pickFrame(true, false, true) == SlotFrameAtlas.Frame.PICKED_HELD_LIT,
+				"the picked slot held ready rings green (1.16's green selection), its pins pulsing");
+		require(SkillBarFrames.pickFrame(false, true, false) == SlotFrameAtlas.Frame.PICKED_TINT
+				&& SkillBarFrames.pickFrame(false, true, true) == SlotFrameAtlas.Frame.PICKED_TINT,
+				"an add-on's tint goes on the neutral ring");
+		require(SkillBarFrames.pickFrame(false, false, false) == SlotFrameAtlas.Frame.PICKED
+				&& SkillBarFrames.pickFrame(false, false, true) == SlotFrameAtlas.Frame.PICKED, "else the gold ring");
+	}
+
+	/** The pick pulse: three stepped alphas then off, every half second; the held pins: two beats of 4 ticks. */
+	private static void verifyPulses() {
+		float[] ticks = { 0F, 2.4F, 2.5F, 4.9F, 5F, 7.4F, 7.5F, 9.99F, 10F, 12.6F, -0.1F };
+		int[] alpha = { 0xFF, 0xFF, 0xAA, 0xAA, 0x55, 0x55, 0, 0, 0xFF, 0xAA, 0 };
+		for (int i = 0; i < ticks.length; i++) {
+			require(SkillBarFrames.pickPulseAlpha(ticks[i]) == alpha[i], "the pick pulse at " + ticks[i] + " ticks is 0x"
+					+ Integer.toHexString(SkillBarFrames.pickPulseAlpha(ticks[i])) + ", not 0x" + Integer.toHexString(alpha[i]));
+		}
+		require(SkillBarFrames.PICK_PULSE_TICKS == 10.0F, "the pick pulse runs 10 ticks");
+		require(SkillBarFrames.HELD_PULSE_MILLIS == 200L && !SkillBarFrames.heldLit(0L) && !SkillBarFrames.heldLit(199L)
+				&& SkillBarFrames.heldLit(200L) && SkillBarFrames.heldLit(399L) && !SkillBarFrames.heldLit(400L),
+				"the held pins change every 4 ticks");
+	}
+
+	/** The frame's usable state follows the icon's tint: a queued press and a held key's own press are usable. */
+	private static void verifyUsable() {
+		ResourceLocation namespace = ResourceLocation.fromNamespaceAndPath("rotp_test", "power");
+		AbilityType<Ability> type = new AbilityType<>(ResourceLocation.fromNamespaceAndPath("rotp_test", "frames"), Ability::new);
+		Ability ability = type.createInstance(new AbilityId(null, namespace, "frames"));
+		PowerHudControlsElement.AbilityBindUI slot = new PowerHudControlsElement.AbilityBindUI();
+		slot.ability = check(ability, ConditionCheck.POSITIVE);
+		require(PowerHudControlsElement.slotUsable(slot), "a usable slot");
+		slot.ability = check(ability, ConditionCheck.NEGATIVE);
+		require(!PowerHudControlsElement.slotUsable(slot), "a refused slot is not usable");
+		slot.ability = check(ability, ConditionCheck.NEGATIVE_QUEUED);
+		require(PowerHudControlsElement.slotUsable(slot), "a queued press is drawn usable");
+		slot.ability = check(ability, ConditionCheck.NEGATIVE_OWN_HELD_PRESSED_AGAIN);
+		require(PowerHudControlsElement.slotUsable(slot), "the held key's own slot is drawn usable, as its icon");
+		slot.ability = check(ability, ConditionCheck.POSITIVE);
+		slot.givenToItem = true;
+		require(!PowerHudControlsElement.slotUsable(slot), "a slot whose press goes to a held item is drawn unusable");
+	}
+
+	private static void verifyAtlas() throws IOException {
+		BufferedImage atlas = ImageIO.read(Path.of(System.getProperty("user.dir")).resolve(FRAMES).toFile());
+		SlotFrameAtlas.Frame held = SlotFrameAtlas.Frame.PICKED_HELD;
+		SlotFrameAtlas.Frame lit = SlotFrameAtlas.Frame.PICKED_HELD_LIT;
+		int differ = 0;
+		for (int y = 0; y < lit.size; y++) {
+			for (int x = 0; x < lit.size; x++) {
+				int a = atlas.getRGB(held.u + x, held.v + y);
+				int b = atlas.getRGB(lit.u + x, lit.v + y);
+				if (a != b) {
+					differ++;
+					require(b == 0xFFFFFFFF && (a & 0xFFFFFF) == 0xA8FFB8, "only the pins light, in white: " + x + "," + y);
+				}
+			}
+		}
+		require(differ == 8, "the lit ring lights its eight corner pins: " + differ);
+		require(alpha(atlas, lit.u + 11, lit.v + 11) == 0, "the lit ring is open in the middle");
+		require((rgb(atlas, SlotFrameAtlas.Frame.PICKED.u + 11, SlotFrameAtlas.Frame.PICKED.v + 1)) == 0xE8B838
+				&& rgb(atlas, held.u + 11, held.v + 1) == 0x3ED664, "the picked ring in gold, held ready in emerald");
+		int neutral = rgb(atlas, SlotFrameAtlas.Frame.PICKED_TINT.u + 11, SlotFrameAtlas.Frame.PICKED_TINT.v + 1);
+		require((neutral >> 16) == (neutral & 255) && (neutral >> 8 & 255) == (neutral & 255), "the tinted ring is grey to take any tint");
+		for (SlotFrameAtlas.Frame frame : new SlotFrameAtlas.Frame[] { SlotFrameAtlas.Frame.NORMAL, SlotFrameAtlas.Frame.COOLDOWN,
+				SlotFrameAtlas.Frame.UNUSABLE, SlotFrameAtlas.Frame.LOCKED, SlotFrameAtlas.Frame.HELD, SlotFrameAtlas.Frame.RECALLED }) {
+			require(frame.size == PowerHudControlsElement.SLOT_WIDTH && frame.inset() == 2,
+					frame + ": a slot's frame fills its 20 px step round the icon at (x + 3, y + 3)");
+		}
+		require(SlotFrameAtlas.Frame.PICKED.size == 22 && SlotFrameAtlas.Frame.PICKED.inset() == 3,
+				"the picked ring is 22 px, a pixel over each neighbour's edge");
+	}
+
+	/** The compact bar's arrows: 2 px off the frames on both sides, inside the room they take, level with the frames. */
+	private static void verifyArrows() {
+		int arrow = SlotFrameAtlas.Sprite.ARROW_LEFT.width;
+		require(arrow == SlotFrameAtlas.Sprite.ARROW_RIGHT.width && SlotFrameAtlas.Sprite.ARROW_LEFT.height == 7, "the arrows are 5 x 7");
+		for (int slotsX : new int[] { 17, 30 }) {
+			for (int n = 1; n <= 5; n++) {
+				int left = CompactStandHotbarWindow.steelArrowX(slotsX, n, true);
+				int right = CompactStandHotbarWindow.steelArrowX(slotsX, n, false);
+				int framesLeft = slotsX + 1;
+				int framesRight = slotsX + n * PowerHudControlsElement.SLOT_WIDTH + 1;
+				require(framesLeft - (left + arrow) == 2 && right - framesRight == 2, "an arrow is 2 px off the frames: " + left + ", " + right);
+				require(left >= slotsX - CompactStandHotbarWindow.STEEL_MARKER_WIDTH + 2
+						&& right + arrow <= slotsX + n * PowerHudControlsElement.SLOT_WIDTH + CompactStandHotbarWindow.STEEL_MARKER_WIDTH,
+						"the arrows stay in the room the bar keeps for them, off the key");
+			}
+		}
+		for (int y : new int[] { 0, 41 }) {
+			double arrowMiddle = CompactStandHotbarWindow.steelArrowY(y) + 3.0;
+			double frameMiddle = y + 1 + (PowerHudControlsElement.SLOT_HEIGHT - 1) / 2.0;
+			require(Math.abs(arrowMiddle - frameMiddle) <= 0.5, "the arrow is level with the frames: " + arrowMiddle + " / " + frameMiddle);
+		}
+	}
+
+	/** The classic bar keeps ROTP's room; the R775 one the room of its arrows; both keep the line under a bar with a switch key. */
+	private static void verifyLayoutByLook() {
+		require(CompactStandHotbarWindow.markerWidth(true) == CompactStandHotbarWindow.MARKER_WIDTH
+				&& CompactStandHotbarWindow.markerWidth(false) == CompactStandHotbarWindow.STEEL_MARKER_WIDTH, "each look's arrow room");
+		PowerHudControlsElement.HotbarUILine line = new PowerHudControlsElement.HotbarUILine();
+		line.keybindWidth = 10;
+		require(line.slotsX() == 10, "no arrow, the slots start after the key");
+		line.hiddenBefore = true;
+		require(line.slotsX() == 10 + CompactStandHotbarWindow.MARKER_WIDTH, "the classic bar's slots start after ROTP's arrow");
+		line.markerWidth = CompactStandHotbarWindow.markerWidth(false);
+		require(line.slotsX() == 18, "the R775 bar's slots start after its arrow sprite");
+		require(!line.hasTextLine(), "a bar with no switch key keeps no line under it");
+		line.switchKeyBound = true;
+		require(line.hasTextLine() && line.switchHint == null,
+				"the R775 bar keeps the line of its number keys with no hint in it, so nothing below moves when they show");
+	}
+
+	private static void verifyBarDrawsBothLooks() {
+		String hud = compact(source("client/ui/hud_power/PowerHudControlsElement.java"));
+		require(hud.contains("hotbarUI.switchKeyBound=true;if(UiLook.classic()){ClientModSettings.Settingssettings=ClientModSettings.getSettingsReadOnly();"
+				+ "hotbarUI.switchHint=Component.translatable(HotbarSelectionRules.switchHintKey(")
+				&& count(hud, "Component.translatable(HotbarSelectionRules.switchHintKey(") == 1,
+				"the switch hint is written only in the classic look: the R775 bar shows no instruction line");
+		require(hud.contains("hotbarUI.markerWidth=CompactStandHotbarWindow.markerWidth(UiLook.classic());")
+				&& hud.contains("+(hotbarUI.hiddenAfter?hotbarUI.markerWidth:4);")
+				&& hud.contains("if(hotbar.hasTextLine()){y+=font.lineHeight+2;}") && hud.contains("(line.hasTextLine()?lineHeight+2:0)"),
+				"the bar is laid out by its look");
+		String controls = body(hud, "publicvoidrenderControls(");
+		require(controls.contains("booleansteel=!UiLook.classic();")
+				&& count(controls, "if(!steel){renderClassicBindRow(") + count(controls, "if(!steel){renderClassicHotbarRow(") == 2
+				&& count(controls, "renderSteelSlot(guiGraphics,x,y,") == 2,
+				"the official port's rows in the classic look, a frame per slot in the R775 one");
+		require(controls.contains("if(picked&&steel){renderSteelPick(") && controls.contains("if(picked&&!steel){booleangreen=classicGreen(")
+				&& controls.contains("if(slot==hotbar.selected&&steel){") && controls.contains("elseif(slot==hotbar.selected){intselectionTint=alpha;"),
+				"the picked slot's ring by the look");
+		require(controls.contains("renderPickPulse(guiGraphics,slotsX+hotbar.slots.indexOf(hotbar.selected)*SLOT_WIDTH,y,")
+				&& controls.indexOf("renderPickPulse(") > controls.lastIndexOf("renderSteelSlot(guiGraphics,x,y,"),
+				"the pick pulse is drawn after every frame of the bar, so that no frame covers a side of it");
+		require(controls.contains("booleanlocked=slot.numberKey<0;")
+				&& controls.contains("if(steel&&locked){SlotFrames.renderPadlock(guiGraphics.pose(),x+3,y+3,SlotFrameAtlas.Frame.LOCKED,"),
+				"a locked slot shown by the setting gets its padlock");
+		String row = body(hud, "privatevoidrenderExtraRow(");
+		require(row.contains("if(!steel){ClassicHotbar.drawRow(guiGraphics.pose(),x,y,slots.size(),null,alpha);}")
+				&& row.contains("SkillBarFrames.slotFrame(false,false,false,slot.usable(),slot.cooldown()>0,false)")
+				&& row.contains("if(i==row.selected&&steel){renderSteelPick(") && row.contains("renderPickPulse(guiGraphics,slotsX+row.selected*SLOT_WIDTH,y,"),
+				"an add-on's row by the look");
+		require(!body(hud, "privatestaticbooleanslotHeldReadyToFire(").contains("fill(")
+				&& body(hud, "privatestaticbooleanrenderRunningWithStandRecalled(").contains(
+						"if(UiLook.classic()){guiGraphics.fill(x+1,y+1,x+21,y+21,RUNNING_WITH_STAND_RECALLED_FILL);"),
+				"the gold fill is the classic look's, a held-ready slot comes from the green sheet there; the R775 one frames"
+						+ " the slot");
+		require(hud.contains("publicstaticvoidrenderCooldownFill(GuiGraphicsguiGraphics,floatx,floaty,floatratio){if(!UiLook.classic()){"
+						+ "SlotFrames.renderCooldownVeil(guiGraphics,x+3.0F,y+3.0F,ratio);return;}renderClassicCooldownFill(guiGraphics,x,y,ratio);}")
+				&& body(hud, "publicstaticvoidrenderClassicCooldownFill(").contains("ClassicHotbar.drawCooldown(guiGraphics,x,y,ratio);"),
+				"the cooldown: the dark veil in the R775 look, the official white fill in the classic one");
+		String markers = body(hud, "privatestaticvoidrenderOverflowMarkers(");
+		require(markers.startsWith("privatestaticvoidrenderOverflowMarkers(") && markers.contains("if(!UiLook.classic()){")
+				&& markers.contains("SlotFrameAtlas.Sprite.ARROW_LEFT") && markers.contains("SlotFrameAtlas.Sprite.ARROW_RIGHT")
+				&& markers.contains("fillMarker(guiGraphics,slotsX-CompactStandHotbarWindow.MARKER_WIDTH,markerY,true,colour);"),
+				"the compact bar's arrows by the look");
+		require(compact(source("client/ui/AbilitySelectionWheel.java")).contains(
+						"PowerHudControlsElement.renderClassicCooldownFill(guiGraphics,iconX-3,iconY-3,slot.cooldown());"),
+				"a Stand skin's own wheel keeps ROTP's cooldown fill on its row");
+	}
+
+	private static AbilityConditionCheck check(Ability ability, ConditionCheck condition) {
+		try {
+			Constructor<AbilityConditionCheck> constructor = AbilityConditionCheck.class.getDeclaredConstructor(Ability.class);
+			constructor.setAccessible(true);
+			AbilityConditionCheck check = constructor.newInstance(ability);
+			check.conditionCheck = condition;
+			return check;
+		}
+		catch (ReflectiveOperationException e) {
+			throw new IllegalStateException("SkillBarFramesSmokeTest: " + e, e);
+		}
+	}
+
+	private static int alpha(BufferedImage im, int x, int y) {
+		return im.getRGB(x, y) >>> 24;
+	}
+
+	private static int rgb(BufferedImage im, int x, int y) {
+		return im.getRGB(x, y) & 0xFFFFFF;
+	}
+
+	private static int count(String text, String part) {
+		int n = 0;
+		for (int at = text.indexOf(part); at >= 0; at = text.indexOf(part, at + 1)) {
+			n++;
+		}
+		return n;
+	}
+
+	/** The compacted text from {@code start} to the brace that closes the block it opens. */
+	private static String body(String compact, String start) {
+		int at = compact.indexOf(start);
+		require(at >= 0, "found " + start);
+		int open = compact.indexOf('{', at);
+		int depth = 0;
+		for (int i = open; i < compact.length(); i++) {
+			char c = compact.charAt(i);
+			if (c == '{') {
+				depth++;
+			}
+			else if (c == '}' && --depth == 0) {
+				return compact.substring(at, i + 1);
+			}
+		}
+		throw new IllegalStateException("SkillBarFramesSmokeTest: no end to " + start);
+	}
+
+	private static String compact(String text) {
+		return text.replaceAll("\\s+", "");
+	}
+
+	private static String source(String file) {
+		Path path = Path.of(System.getProperty("user.dir")).resolve("src/main/java/rotp/core").resolve(file);
+		try {
+			return Files.readString(path);
+		}
+		catch (IOException e) {
+			throw new IllegalStateException("SkillBarFramesSmokeTest: cannot read " + path, e);
+		}
+	}
+
+	private static void require(boolean condition, String message) {
+		if (!condition) {
+			throw new IllegalStateException("SkillBarFramesSmokeTest: " + message);
+		}
+		checks++;
+	}
+}

@@ -526,36 +526,40 @@ public final class ChooseLifeformSmokeTest {
 				"a gene without a Stand has no Stand share; a copy not weakened keeps all: " + boss);
 	}
 
-	// The undead option (LifeformBudgetConfig, off by default): a name and a tooltip under the config's own key in English
-	// and both Chinese, and in English in the other locales that name the lifeform settings; the tooltip's four lines say
-	// that none is made by default, that the ones met are still recorded, that they show on Choose Lifeform once it is on,
-	// and that their genes follow; the file's comment is the English tooltip. The kinds tab lists only the synced roster
-	// (the server leaves undead out while it is off, and the client's copy drops them by the synced option), row by row
-	// with no empty place; an undead kind or gene listed says so in its tooltip, only while the option is on.
+	// The undead option (LifeformBudgetConfig, off by default): a name, a one-line tooltip and a hover under the config's own
+	// key in English and both Chinese, and the name and tooltip in English in the other locales that name the lifeform
+	// settings; the hover's three lines say that the ones met are still recorded and show on Choose Lifeform once it is on,
+	// that their genes follow, and that Requiem takes the option too; the file keeps its own longer comment. The kinds tab
+	// lists only the synced roster (the server leaves undead out while it is off, and the client's copy drops them by the
+	// synced option), row by row with no empty place; an undead kind or gene listed says so in its tooltip, only while the
+	// option is on.
 	private static void verifyUndeadSetting() {
 		var option = LifeformBudgetConfig.get().lifeformAllowUndead;
 		String key = option.getSpec().getTranslationKey();
 		check("jojo.config.goldExperience.lifeformAllowUndead".equals(key) && Boolean.FALSE.equals(option.getDefault()),
 				"the option's key and its default, off: " + key + " " + option.getDefault());
+		// the name's word, then a phrase of each of the hover's three lines
 		Map<String, List<String>> says = Map.of(
-				"en_us", List.of("undead", "Off by default", "still recorded", "Choose Lifeform", "genes"),
-				"zh_tw", List.of("不死生物", "預設關閉", "仍會記錄", "「選擇生命體」", "基因"),
-				"zh_cn", List.of("亡灵生物", "默认关闭", "仍会被记录", "“选择生命体”", "基因"));
+				"en_us", List.of("undead", "still recorded", "Choose Lifeform", "genes", "Requiem"),
+				"zh_tw", List.of("不死生物", "仍會記錄", "「選擇生命體」", "基因", "鎮魂曲"),
+				"zh_cn", List.of("亡灵生物", "仍会被记录", "“选择生命体”", "基因", "镇魂曲"));
 		for (Map.Entry<String, List<String>> locale : says.entrySet()) {
 			com.google.gson.JsonObject lang = langFile(locale.getKey());
-			check(lang.has(key) && lang.has(key + ".tooltip"), locale.getKey() + " names the option");
-			check(lang.get(key).getAsString().contains(locale.getValue().get(0)), locale.getKey() + " name: " + lang.get(key));
-			String[] lines = lang.get(key + ".tooltip").getAsString().split("\n");
-			check(lines.length == 4, locale.getKey() + " tooltip in four lines: " + List.of(lines));
-			for (int i = 0; i < 4; i++) {
-				check(lines[i].contains(locale.getValue().get(i + 1)), locale.getKey() + " tooltip line " + (i + 1) + ": " + lines[i]);
-			}
+			List<String> words = locale.getValue();
+			check(lang.has(key) && lang.has(key + ".tooltip") && lang.has(key + ".hover"), locale.getKey() + " names the option");
+			check(lang.get(key).getAsString().contains(words.get(0)), locale.getKey() + " name: " + lang.get(key));
+			String tooltip = lang.get(key + ".tooltip").getAsString();
+			check(!tooltip.contains("\n") && tooltip.contains(words.get(0)), locale.getKey() + " tooltip in one line: " + tooltip);
+			String[] lines = lang.get(key + ".hover").getAsString().split("\n");
+			check(lines.length == 3, locale.getKey() + " hover in three lines: " + List.of(lines));
+			check(lines[0].contains(words.get(1)) && lines[0].contains(words.get(2)), locale.getKey() + " hover line 1: " + lines[0]);
+			check(lines[1].contains(words.get(3)), locale.getKey() + " hover line 2: " + lines[1]);
+			check(lines[2].contains(words.get(4)), locale.getKey() + " hover line 3: " + lines[2]);
 		}
 		com.google.gson.JsonObject english = langFile("en_us");
 		String comment = option.getSpec().getComment();
-		check(english.get(key + ".tooltip").getAsString().equals(String.join("\n", LifeformBudgetConfig.UNDEAD_COMMENT))
-				&& comment != null && comment.contains(String.join("\n", LifeformBudgetConfig.UNDEAD_COMMENT)),
-				"the file's comment is the English tooltip: " + comment);
+		check(comment != null && comment.contains(String.join("\n", LifeformBudgetConfig.UNDEAD_COMMENT)),
+				"the file keeps its own comment: " + comment);
 		for (String other : List.of("es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br", "ru_ru", "uk_ua")) {
 			com.google.gson.JsonObject lang = langFile(other);
 			check(lang.has("jojo.config.goldExperience.maxWidth") && english.get(key).equals(lang.get(key))
