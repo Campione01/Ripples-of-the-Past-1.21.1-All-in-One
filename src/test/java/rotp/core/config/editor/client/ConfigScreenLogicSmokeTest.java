@@ -353,6 +353,22 @@ public final class ConfigScreenLogicSmokeTest {
 						&& ConfigWidgetRules.fieldNumber(burning, Kind.INTEGER, burning.value()).equals("5.5")
 						&& new JsonPrimitive(110).equals(ConfigWidgetRules.parseNumber(burning, Kind.INTEGER, "5.5")),
 				"the erosion's reset durations read in seconds: 210 is 10.5, 110 is 5.5");
+		// Dark Blue Moon's times, each counted in ticks where it is read: the bind's effect, a scale's lifespan, the player
+		// tick that brings scales back, the whirlpool's own tick count; the chop's delay says ticks in its name
+		Map<String, Integer> darkBlueMoon = Map.of("barnacleBindDuration", 200, "scaleShotWaterLifespan", 100, "scaleShotLandLifespan", 20,
+				"scaleShotRegenInterval", 100, "whirlpoolChargeTime", 200, "whirlpoolLifespan", 1000, "chopDamageDelayTicks", 10);
+		darkBlueMoon.forEach((name, ticks) -> {
+			ConfigEntry entry = number("darkbluemoon/darkbluemoon." + name, Side.SERVER, Kind.INTEGER, null, new JsonPrimitive(ticks),
+					new Bounds(0, 100000));
+			check(ConfigUnits.of(entry) == ConfigUnits.Unit.TICKS_AS_SECONDS, entry.key() + " is a time in ticks");
+			String shown = ConfigWidgetRules.fieldNumber(entry, Kind.INTEGER, entry.value());
+			String seconds = new java.math.BigDecimal(ticks).divide(java.math.BigDecimal.valueOf(20)).stripTrailingZeros().toPlainString();
+			check(shown.equals(seconds) && new JsonPrimitive(ticks).equals(ConfigWidgetRules.parseNumber(entry, Kind.INTEGER, shown)),
+					entry.key() + " reads " + ticks + " ticks as " + seconds + " seconds and back: " + shown);
+		});
+		// the trap's time is read by nothing, so the screen never shows it and it keeps its number
+		check(rotp.core.config.editor.AddonConfigKeys.isHidden("darkbluemoon/darkbluemoon.barnacleTrapDuration"),
+				"Dark Blue Moon's unused barnacle trap time stays off the screen");
 		check(ConfigWidgetRules.fieldNumber(tank, Kind.INTEGER, tank.value()).equals("15")
 						&& ConfigWidgetRules.fieldNumber(tank, Kind.INTEGER, new JsonPrimitive(27)).equals("1.35")
 						&& ConfigWidgetRules.fieldNumber(tank, Kind.INTEGER, new JsonPrimitive(1)).equals("0.05")
@@ -385,8 +401,14 @@ public final class ConfigScreenLogicSmokeTest {
 		for (String resolve : List.of("resolve2", "resolve3", "resolve4", "resolve2Vampire", "resolve3Vampire", "resolve4Vampire")) {
 			cream.add(number("rotp_cream/progression." + resolve, Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(7.0), new Bounds(0, 12000)));
 		}
-		List<ConfigEntry> rates = new ArrayList<>(List.of(drain, speed, stamina, windupPush));
+		// the speed in blocks per tick Dark Blue Moon's whirlpool adds toward its centre each tick (WhirlpoolEntity.tick)
+		ConfigEntry whirlpool = number("darkbluemoon/darkbluemoon.whirlpoolPullSpeed", Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(0.4),
+				new Bounds(0, 16));
+		List<ConfigEntry> rates = new ArrayList<>(List.of(drain, speed, stamina, windupPush, whirlpool));
 		rates.addAll(cream);
+		check(ConfigWidgetRules.fieldNumber(whirlpool, Kind.DECIMAL, whirlpool.value()).equals("8")
+						&& new JsonPrimitive(0.4).equals(ConfigWidgetRules.parseNumber(whirlpool, Kind.DECIMAL, "8")),
+				"the whirlpool's pull reads in blocks per second: 0.4 a tick is 8");
 		for (ConfigEntry entry : rates) {
 			check(ConfigUnits.of(entry) == ConfigUnits.Unit.PER_TICK_AS_PER_SECOND, entry.key() + " is a rate per tick");
 		}
