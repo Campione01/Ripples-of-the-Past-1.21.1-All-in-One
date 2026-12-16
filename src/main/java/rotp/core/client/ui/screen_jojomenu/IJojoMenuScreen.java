@@ -1,6 +1,7 @@
 package rotp.core.client.ui.screen_jojomenu;
 
 import java.util.List;
+import java.util.function.BiFunction;
 
 import javax.annotation.Nullable;
 
@@ -8,6 +9,7 @@ import rotp.core.client.ui.ClassicLook;
 import rotp.core.client.ui.hamonkit.HamonTheme;
 import rotp.core.client.ui.hamonkit.HamonWindow;
 import rotp.core.client.ui.utils.BlitFloat;
+import rotp.core.client.ui.utils.CjkText;
 import rotp.core.client.ui.utils.tooltip.TooltipParams;
 import rotp.core.core.JojoMod;
 
@@ -112,9 +114,10 @@ public interface IJojoMenuScreen {
 				// 1.16 HamonScreen: tab name, then the tab's extra lines; the official 0.4 paper one (the classic look) names the tab only
 				Font font = screen.getMinecraft().font;
 				List<Component> extraLines = paper && ClassicLook.on() ? List.of() : tab.getTooltipExtraLines();
+				BiFunction<Component, Integer, List<FormattedCharSequence>> wrap = (text, width) -> CjkText.split(font, text, width);
 				List<FormattedCharSequence> lines = paper
-						? JojoMenuTabTooltips.lines(name, extraLines, font::split)
-						: JojoMenuTabTooltips.vanillaLines(name, extraLines, font::split);
+						? JojoMenuTabTooltips.lines(name, extraLines, wrap)
+						: JojoMenuTabTooltips.vanillaLines(name, extraLines, wrap);
 				screen.setTooltipForNextRenderPass(lines);
 				if (paper) {
 					TooltipParams.set(TooltipParams.paperStyle());

@@ -28,6 +28,7 @@ import rotp.core.client.ui.utils.Scrolling;
 import rotp.core.client.ui.utils.ScrollingText;
 import rotp.core.client.ui.utils.SkillListLayout;
 import rotp.core.client.ui.utils.TextBoxFit;
+import rotp.core.client.ui.utils.TextUtil;
 import rotp.core.client.ui.utils.tooltip.MutableTooltipWrapper;
 import rotp.core.client.ui.utils.tooltip.TooltipParams;
 import rotp.core.core.JojoMod;
@@ -384,8 +385,8 @@ public class StandSkillsScreen extends Screen implements IJojoMenuScreen {
 				standExpTooltip.add(Component.translatable("jojo_ripples.stand_exp.skills_left", expSummary.remainingSkills)
 						.withStyle(ChatFormatting.BLACK).getVisualOrderText());
 			}
-			standExpTooltip.addAll(Tooltip.splitTooltip(minecraft, Component.translatable("jojo_ripples.stand_exp.desc")
-					.withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC)));
+			Component expDesc = Component.translatable("jojo_ripples.stand_exp.desc").withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC);
+			standExpTooltip.addAll(CjkText.split(minecraft.font, expDesc, TextUtil.TOOLTIP_MAX_WIDTH));
 			setTooltipForNextRenderPass(standExpTooltip);
 		}
 		else {

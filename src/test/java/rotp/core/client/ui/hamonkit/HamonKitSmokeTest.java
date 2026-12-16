@@ -444,8 +444,9 @@ public final class HamonKitSmokeTest {
 				"the tab's own line is not restyled");
 		String screen = read(Path.of("src/main/java/rotp/core/client/ui/screen_jojomenu/IJojoMenuScreen.java")).replaceAll("\\s+", "");
 		check(screen.contains("List<Component>extraLines=paper&&ClassicLook.on()?List.of():tab.getTooltipExtraLines();")
-				&& screen.contains("List<FormattedCharSequence>lines=paper?JojoMenuTabTooltips.lines(name,extraLines,font::split)"
-				+ ":JojoMenuTabTooltips.vanillaLines(name,extraLines,font::split);")
+				&& screen.contains("BiFunction<Component,Integer,List<FormattedCharSequence>>wrap=(text,width)->CjkText.split(font,text,width);")
+				&& screen.contains("List<FormattedCharSequence>lines=paper?JojoMenuTabTooltips.lines(name,extraLines,wrap)"
+				+ ":JojoMenuTabTooltips.vanillaLines(name,extraLines,wrap);")
 				&& screen.contains("if(paper){TooltipParams.set(TooltipParams.paperStyle());}"),
 				"off the paper the tab tooltip takes the dark tooltip's lines and no paper style");
 		check(screen.contains("defaultvoidrenderHamonTabTooltip(GuiGraphicsguiGraphics,Screenscreen,intmouseX,intmouseY){"

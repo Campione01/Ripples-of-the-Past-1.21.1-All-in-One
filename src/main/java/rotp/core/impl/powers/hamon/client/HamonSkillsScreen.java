@@ -505,7 +505,7 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 			int branchIndex = BRANCH_INDEX.getOrDefault(branch, 0);
 			int centerX = originX + 9 + branchIndex * SKILL_TREE_BRANCH_WIDTH + 3 + 13 + 13;
 			// 1.16: full name wrapped at 75 px, one line per font line
-			List<FormattedCharSequence> titleLines = HamonSkillsText.branchTitleLines(branch, font::split);
+			List<FormattedCharSequence> titleLines = HamonSkillsText.branchTitleLines(branch, (text, width) -> CjkText.split(font, text, width));
 			for (int line = 0; line < titleLines.size(); line++) {
 				gui.drawCenteredString(font, titleLines.get(line), centerX,
 						originY + SKILL_TREE_START_Y - 18 + line * HamonSkillsText.BRANCH_TITLE_LINE_HEIGHT, TEXT_COLOR);
