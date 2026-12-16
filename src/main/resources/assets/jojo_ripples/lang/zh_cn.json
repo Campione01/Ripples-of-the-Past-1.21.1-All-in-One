@@ -421,7 +421,7 @@
   "jojo_ripples.configuration.stand_redstone": "替身触发红石机关",
   "jojo_ripples.configuration.sheer_heart_heat": "『枯萎穿心攻击』追踪火焰替身",
   "jojo_ripples.configuration.beyond_calamity": "『超越』无视灾厄",
-  "jojo_ripples.configuration.beyond_calamity.tooltip": "『软又湿』的『超越』泡泡不受『U的奇迹』灾厄阻挡。",
+  "jojo_ripples.configuration.beyond_calamity.tooltip": "『软又湿』的『超越』泡泡不受『奇迹于你』灾厄阻挡。",
   "jojo_ripples.config.stand.obtainable": "可以获取",
   "jojo_ripples.config.stand.obtainable.tooltip": "关闭后，箭、随机抽取和光碟都不会给出这个替身。",
   "jojo_ripples.config.stand.obtainable.hover": "同时从创造物品栏隐藏；指令仍可给予。\n与“玩法”页的禁用替身同步。",
