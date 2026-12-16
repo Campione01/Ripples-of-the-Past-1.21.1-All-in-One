@@ -173,7 +173,7 @@ public final class OrderVariantsGameTests {
 			keys.add(OrderVariants.variantKey(CreatureOrders.type(id)));
 		}
 		keys.add("jojo.config.lifeformReturn");
-		keys.add("jojo_ripples.config.section.lifeform_return");
+		keys.add("jojo_ripples.config.stand.group.lifeform_return");
 		for (String category : CATEGORIES) {
 			keys.add("jojo.config.lifeformReturn." + category);
 			keys.add("jojo.config.lifeformReturn." + category + ".tooltip");
