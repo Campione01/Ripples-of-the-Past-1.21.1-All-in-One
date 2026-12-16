@@ -20,11 +20,13 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.core.core.JojoMod;
+import rotp.core.mixin.history.ServerLevelHistoryAccessor;
 
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -61,17 +63,41 @@ public final class MrPresidentCopyRoomGameTests {
 				"Cleanup must ticket the whole legacy room and leave the next chunk unticketed");
 		assertExpiredWorkReleasesTickets(helper, exit);
 
+		// GameTestServer runs unpaced. Pump the product's tickets only after proving the caller and
+		// first tick were nonblocking. Passing false prevents getChunk from adding its own ticket.
+		var cache = roomLevel.getChunkSource();
+		cache.pollTask();
+		for (ChunkPos chunk : roomChunks) {
+			helper.assertTrue(cache.getChunk(chunk.x, chunk.z, ChunkStatus.FULL, false) != null,
+					"Room ticket did not supply terrain for " + chunk);
+		}
+		// Terrain arrived at the old deadline, but no entity inbox has been processed yet.
+		long deadline = MrPresidentRoomStateOwner.ROOM_WORK_WAIT_TICKS;
+		helper.assertTrue(roomChunks.stream().noneMatch(chunk -> roomLevel.areEntitiesLoaded(chunk.toLong())),
+				"Expected terrain before entities");
+		reload.tickRoomWork(server, deadline);
+		helper.assertTrue(roomChunks.stream().allMatch(chunk -> holdsWorkTicket(roomLevel, chunk))
+				&& reload.getForTurtle(owner) != null, "Loading progress must keep the room ticketed while entities arrive");
+
+		var entities = ((ServerLevelHistoryAccessor) roomLevel).jojo_ripples$entityManager();
+		server.managedBlock(() -> {
+			cache.pollTask();
+			entities.tick();
+			return roomChunks.stream().allMatch(chunk -> roomLevel.areEntitiesLoaded(chunk.toLong()));
+		});
+
 		int x = roomChunk.getMinBlockX();
 		int z = roomChunk.getMinBlockZ();
-		List<BlockPos> blocks = List.of(new BlockPos(x - 1, 199, z - 1), new BlockPos(x, 199, z - 1),
+		// The first two x columns are the first cleanup slice. A premature advance would skip this block.
+		List<BlockPos> blocks = List.of(new BlockPos(x - 7, 199, z - 1), new BlockPos(x, 199, z - 1),
 				new BlockPos(x - 1, 199, z), new BlockPos(x, 199, z));
-		long[] workTick = { 1 };
+		long[] workTick = { deadline + 1 };
 		helper.startSequence()
-				.thenWaitUntil(() -> helper.assertTrue(roomChunks.stream().allMatch(chunk ->
-						loaded(roomLevel, chunk) && roomLevel.areEntitiesLoaded(chunk.toLong())), "Waiting for ticketed chunks"))
 				.thenExecute(() -> {
 					blocks.forEach(pos -> roomLevel.setBlockAndUpdate(pos, Blocks.DIAMOND_BLOCK.defaultBlockState()));
 					reload.tickRoomWork(server, workTick[0]++);
+					helper.assertTrue(roomLevel.getBlockState(blocks.getFirst()).isAir(),
+							"Cleanup skipped the first slice while entities were pending");
 					helper.assertTrue(reload.getForTurtle(owner) != null
 							&& blocks.stream().anyMatch(pos -> roomLevel.getBlockState(pos).is(Blocks.DIAMOND_BLOCK)),
 							"One cleanup tick consumed all the block work");
