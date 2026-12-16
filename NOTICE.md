@@ -107,6 +107,17 @@ baseline above: the archive of its resources the maintainer received on
 under "Official Stand art of 2026-11-12".
 <!-- end lane OFFART -->
 
+<!-- lane OFFICIAL-MODELS (R775) -->
+## Official Stand models
+
+The default models and textures of The World, Gold Experience, Star Platinum,
+Hierophant Green and Crazy Diamond (with its block bullet and blood cutter) are the
+files of the official Ripples of the Past for NeoForge 1.21.1 port by StandoByte,
+at commit `58a8a215`, taken unchanged with the owner's permission to use official
+assets directly (owner, 2026-12-16). The files are listed in
+[ASSET_SOURCES.md](ASSET_SOURCES.md), under "Official Stand models of 2026-12-16".
+<!-- end lane OFFICIAL-MODELS -->
+
 <!-- OFFPOSES -->
 ## JoJo poses from the newer official sources
 

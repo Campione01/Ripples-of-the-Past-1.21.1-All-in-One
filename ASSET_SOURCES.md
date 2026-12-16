@@ -129,8 +129,8 @@ place of the `1a681255` baseline:
 
 | Path under `src/main/resources/assets/jojo_ripples/stand_skins/` | What was taken |
 | --- | --- |
-| `the_world/assets/jojo_ripples/geo/the_world.geo.json` | The elbow cubes of `left_arm_bend` and `right_arm_bend`; the rest of the model keeps this tree's changes. |
-| `gold_experience/assets/jojo_ripples/geo/gold_experience.geo.json` | The elbow cubes of `left_arm_bend` and `right_arm_bend`; the rest of the model keeps this tree's changes. |
+| `the_world/assets/jojo_ripples/geo/the_world.geo.json` | The elbow cubes of `left_arm_bend` and `right_arm_bend`; the rest of the model kept this tree's changes until "Official Stand models of 2026-12-16" below took the whole file. |
+| `gold_experience/assets/jojo_ripples/geo/gold_experience.geo.json` | The elbow cubes of `left_arm_bend` and `right_arm_bend`; the rest of the model kept this tree's changes until "Official Stand models of 2026-12-16" below took the whole file. |
 | `star_platinum/assets/jojo_ripples/textures/ability/heavy_charged.png` | The charged heavy punch icon, unchanged. |
 | `crazy_diamond/assets/jojo_ripples/textures/ability/heavy_charged.png` | The charged heavy punch icon, unchanged. |
 | `{star_platinum,the_world,crazy_diamond,gold_experience}/assets/jojo_ripples/sounds.json` | The `stand_punch_heavy_charged` entry: the charged heavy punch lands with the Stand's own heavy punch sounds. |
@@ -140,6 +140,38 @@ place of the `1a681255` baseline:
 | `*/assets/jojo_ripples/textures/stand_icon.png` and `textures/ability/manual_control.png` (all seven Stands) | The Stand icons, unchanged; the manual control icon is the same image. |
 | `the_world/assets/jojo_ripples/animations/the_world.animation.json` | The `time_stop` clip's bones; its timeline markers are this tree's. |
 <!-- end lane OFFART -->
+
+<!-- lane OFFICIAL-MODELS (R775) -->
+## Official Stand models of 2026-12-16
+
+Where a core Stand's model or texture differed from the official Ripples of the
+Past for NeoForge 1.21.1 port, the official file is now the default (owner,
+2026-12-16). Taken unchanged, byte for byte, from StandoByte's repository at
+commit `58a8a215e85823a12966e75db352fb0167109c15` (branch `1.21.1`, 2026-12-03),
+with the owner's permission to use official assets directly. The git blob
+hashes are pinned in `OfficialStandModelsSmokeTest`.
+
+| Path under `src/main/resources/assets/jojo_ripples/stand_skins/` | Official blob | What changed against this tree's file |
+| --- | --- | --- |
+| `the_world/assets/jojo_ripples/geo/the_world.geo.json` | `85d80c6d` | The `inflate` of the second cube of `torso_lower` and of `torso_no_arms`: 0.1, not 0.14. |
+| `gold_experience/assets/jojo_ripples/geo/gold_experience.geo.json` | `e30f40e9` | No `inflate` on the second wing cube of `left_wing`, the third of `right_wing` and the cubes of `loincloth`, `loincloth_left` and `loincloth_right`; this tree had 0.04. |
+| `star_platinum/assets/jojo_ripples/geo/star_platinum.geo.json` | `1aa3f526` | White space only. |
+| `hierophant_green/assets/jojo_ripples/geo/hierophant_green.geo.json` | `c25930f8` | The `uv` of the fourth `head_rot` cube, the down face of the first `torso_no_arms` cube and the up face of the first `torso_lower` cube, which this tree had switched off. |
+| `hierophant_green/assets/jojo_ripples/textures/entity/hierophant_green.png` | `01f8177f` | 541 pixels, in the head area and the two torso faces the model now draws. |
+| `crazy_diamond/assets/jojo_ripples/geo/block_bullet.geo.json` | `ece31fba` | The two halves' pivots and the right half's box (the official's is the narrower one). |
+| `crazy_diamond/assets/jojo_ripples/geo/blood_cutter.geo.json` | `9e8043c6` | The cutter's cube sits on the root bone, centred on the entity, in place of this tree's bone `cutter`. |
+| `assets/jojo_ripples/geo/{block_bullet,blood_cutter}.geo.json` (outside the skins) | same two files | The fallback copies of an entity with no skin follow Crazy Diamond's two files. |
+
+Already the official files, unchanged: Crazy Diamond's, Magician's Red's and
+Silver Chariot's models and textures, and the textures of The World, Gold
+Experience and Star Platinum.
+
+Hierophant Green's earlier model and texture, which were the default until then,
+stay as the optional skin `hierophant_green_r775` (`stand_skins/hierophant_green_r775/`:
+`skin.json`, `geo/hierophant_green.geo.json`, `textures/entity/hierophant_green.png`,
+this tree's files, unchanged); the skin takes the rest (animations, glow layer, icons,
+sounds) from the default skin.
+<!-- end lane OFFICIAL-MODELS -->
 
 <!-- OFFPOSES -->
 ## JoJo poses (official sources of 2026-11-12)
