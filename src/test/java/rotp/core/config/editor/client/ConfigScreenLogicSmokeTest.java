@@ -1,6 +1,7 @@
 package rotp.core.config.editor.client;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -80,6 +81,7 @@ public final class ConfigScreenLogicSmokeTest {
 		theUiStyleSettingReadsBackAndHasItsRow();
 		aTimeInTicksReadsAndTypesInSeconds();
 		aRatePerTickReadsPerSecond();
+		anAccelerationReadsPerSecondSquared();
 		theRowsShowTheirNumbersInTheirUnit();
 		theAdvancedDrawersHoldTheFineTuning();
 		aLongListOfAnAddonsGroupsOpensWithItsFirst();
@@ -366,6 +368,16 @@ public final class ConfigScreenLogicSmokeTest {
 			check(shown.equals(seconds) && new JsonPrimitive(ticks).equals(ConfigWidgetRules.parseNumber(entry, Kind.INTEGER, shown)),
 					entry.key() + " reads " + ticks + " ticks as " + seconds + " seconds and back: " + shown);
 		});
+		// Soft and Wet's Go Beyond cooldown is the ability cooldown StandPower counts in ticks; a Cholla needle's lifespan sits
+		// in the file's needle section, so its key says so
+		ConfigEntry goBeyond = number("rotp_sw/goBeyondCooldown", Side.SERVER, Kind.INTEGER, null, new JsonPrimitive(1200), new Bounds(0, 72000));
+		ConfigEntry needleLife = number("rotp_spin/cholla_cactus.needle.needleLifespan", Side.SERVER, Kind.INTEGER, null, new JsonPrimitive(40),
+				new Bounds(1, 1200));
+		check(ConfigUnits.of(goBeyond) == ConfigUnits.Unit.TICKS_AS_SECONDS && ConfigUnits.of(needleLife) == ConfigUnits.Unit.TICKS_AS_SECONDS
+						&& ConfigWidgetRules.fieldNumber(goBeyond, Kind.INTEGER, goBeyond.value()).equals("60")
+						&& new JsonPrimitive(1200).equals(ConfigWidgetRules.parseNumber(goBeyond, Kind.INTEGER, "60"))
+						&& ConfigWidgetRules.fieldNumber(needleLife, Kind.INTEGER, needleLife.value()).equals("2"),
+				"Go Beyond's 1200 ticks read as 60 seconds and a needle's 40 ticks as 2");
 		// the trap's time is read by nothing, so the screen never shows it and it keeps its number
 		check(rotp.core.config.editor.AddonConfigKeys.isHidden("darkbluemoon/darkbluemoon.barnacleTrapDuration"),
 				"Dark Blue Moon's unused barnacle trap time stays off the screen");
@@ -404,11 +416,24 @@ public final class ConfigScreenLogicSmokeTest {
 		// the speed in blocks per tick Dark Blue Moon's whirlpool adds toward its centre each tick (WhirlpoolEntity.tick)
 		ConfigEntry whirlpool = number("darkbluemoon/darkbluemoon.whirlpoolPullSpeed", Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(0.4),
 				new Bounds(0, 16));
-		List<ConfigEntry> rates = new ArrayList<>(List.of(drain, speed, stamina, windupPush, whirlpool));
+		// the Stand experience Tomb of the Boom gives each tick for each pulling pair (Magnetism.advance, every entity tick)
+		ConfigEntry pairXp = number("rotp_tomboftheboom/magnetism.pairExperience", Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(0.001),
+				new Bounds(0, Double.MAX_VALUE));
+		// Cholla's speeds, in the file's needle and harvest sections
+		ConfigEntry needleSpeed = number("rotp_spin/cholla_cactus.needle.needleSpeed", Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(1.8),
+				new Bounds(0.1, 10));
+		ConfigEntry contact = number("rotp_spin/cholla_cactus.harvest.contactMinSpeed", Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(0.003),
+				new Bounds(0, 10));
+		List<ConfigEntry> rates = new ArrayList<>(List.of(drain, speed, stamina, windupPush, whirlpool, pairXp, needleSpeed, contact));
 		rates.addAll(cream);
 		check(ConfigWidgetRules.fieldNumber(whirlpool, Kind.DECIMAL, whirlpool.value()).equals("8")
 						&& new JsonPrimitive(0.4).equals(ConfigWidgetRules.parseNumber(whirlpool, Kind.DECIMAL, "8")),
 				"the whirlpool's pull reads in blocks per second: 0.4 a tick is 8");
+		check(ConfigWidgetRules.fieldNumber(pairXp, Kind.DECIMAL, pairXp.value()).equals("0.02")
+						&& new JsonPrimitive(0.001).equals(ConfigWidgetRules.parseNumber(pairXp, Kind.DECIMAL, "0.02"))
+						&& ConfigWidgetRules.fieldNumber(needleSpeed, Kind.DECIMAL, needleSpeed.value()).equals("36")
+						&& ConfigWidgetRules.fieldNumber(contact, Kind.DECIMAL, contact.value()).equals("0.06"),
+				"a pair's experience reads per second (0.001 a tick is 0.02), and the Cholla speeds too (1.8 is 36, 0.003 is 0.06)");
 		for (ConfigEntry entry : rates) {
 			check(ConfigUnits.of(entry) == ConfigUnits.Unit.PER_TICK_AS_PER_SECOND, entry.key() + " is a rate per tick");
 		}
@@ -430,6 +455,51 @@ public final class ConfigScreenLogicSmokeTest {
 			JsonElement back = ConfigWidgetRules.parseNumber(speed, Kind.DECIMAL, shown);
 			check(back != null && Math.abs(back.getAsDouble() - perTick) < 1e-12, perTick + " per tick read as " + shown + " and back as " + back);
 		}
+	}
+
+	private static void anAccelerationReadsPerSecondSquared() {
+		// Spin's pulls and gravities add this much speed, in blocks per tick, every tick: SteelBallEntity's return, SpinRope.pull,
+		// SpinSail.sail and the needle's getDefaultGravity, less the lesson's reduction
+		Map<String, Double> spin = new LinkedHashMap<>();
+		spin.put("steel_ball.returnAcceleration", 0.15);
+		spin.put("steel_ball.rope.pullStrength", 0.25);
+		spin.put("cloak_sail.forwardPush", 0.03);
+		spin.put("cholla_cactus.needle.needleGravity", 0.015);
+		spin.put("cholla_cactus.hand_throw.needleThrowGravity", 0.045);
+		spin.put("cholla_cactus.hand_throw.needleGravityReductionPerLesson", 0.007);
+		Map<String, String> shown = Map.of("steel_ball.returnAcceleration", "60", "steel_ball.rope.pullStrength", "100",
+				"cloak_sail.forwardPush", "12", "cholla_cactus.needle.needleGravity", "6", "cholla_cactus.hand_throw.needleThrowGravity", "18",
+				"cholla_cactus.hand_throw.needleGravityReductionPerLesson", "2.8");
+		spin.forEach((path, perTickSquared) -> {
+			ConfigEntry entry = number("rotp_spin/" + path, Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(perTickSquared), new Bounds(0, 1));
+			check(ConfigUnits.of(entry) == ConfigUnits.Unit.PER_TICK_SQUARED_AS_PER_SECOND_SQUARED, entry.key() + " is an acceleration per tick squared");
+			String read = ConfigWidgetRules.fieldNumber(entry, Kind.DECIMAL, entry.value());
+			check(read.equals(shown.get(path)) && new JsonPrimitive(perTickSquared).equals(ConfigWidgetRules.parseNumber(entry, Kind.DECIMAL, read)),
+					entry.key() + " reads " + perTickSquared + " a tick squared as " + shown.get(path) + " a second squared and back: " + read);
+		});
+		ConfigEntry gravity = number("rotp_spin/cholla_cactus.needle.needleGravity", Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(0.015),
+				new Bounds(0, 1));
+		check(new JsonPrimitive(1.0).equals(ConfigWidgetRules.parseNumber(gravity, Kind.DECIMAL, "400"))
+						&& new JsonPrimitive(0.0025).equals(ConfigWidgetRules.parseNumber(gravity, Kind.DECIMAL, "1"))
+						&& ConfigWidgetRules.parseNumber(gravity, Kind.DECIMAL, "401") == null
+						&& ConfigWidgetRules.parseNumber(gravity, Kind.DECIMAL, "-1") == null
+						&& ConfigWidgetRules.sliderText(gravity, new JsonPrimitive(0.05)).equals("20"),
+				"an acceleration typed per second squared is kept per tick squared, within the limits (1 a tick squared is 400)");
+		for (double perTickSquared : new double[] {0, 0.001, 0.0025, 0.007, 0.03, 0.08, 0.15, 0.333, 1, 2}) {
+			String read = ConfigWidgetRules.fieldNumber(gravity, Kind.DECIMAL, new JsonPrimitive(perTickSquared));
+			JsonElement back = ConfigUnits.parse(ConfigUnits.Unit.PER_TICK_SQUARED_AS_PER_SECOND_SQUARED, Kind.DECIMAL, null, read);
+			check(back != null && Math.abs(back.getAsDouble() - perTickSquared) < 1e-12,
+					perTickSquared + " a tick squared read as " + read + " and back as " + back);
+		}
+		// their speeds stay speeds
+		ConfigEntry throwSpeed = number("rotp_spin/cholla_cactus.hand_throw.needleThrowSpeed", Side.SERVER, Kind.DECIMAL, null,
+				new JsonPrimitive(1.2), new Bounds(0.1, 10));
+		check(ConfigUnits.of(throwSpeed) == ConfigUnits.Unit.PER_TICK_AS_PER_SECOND
+						&& ConfigWidgetRules.fieldNumber(throwSpeed, Kind.DECIMAL, throwSpeed.value()).equals("24"),
+				"a throw's speed next to its gravity reads per second: 1.2 is 24");
+		check(ConfigUnits.textKey(ConfigUnits.Unit.PER_TICK_SQUARED_AS_PER_SECOND_SQUARED).equals(ConfigUnits.TEXT + "per_second_squared")
+						&& ConfigUnits.fallback(ConfigUnits.Unit.PER_TICK_SQUARED_AS_PER_SECOND_SQUARED).equals("%s/s²"),
+				"an acceleration has its text, %s/s squared until a language names it");
 	}
 
 	private static void theRowsShowTheirNumbersInTheirUnit() {

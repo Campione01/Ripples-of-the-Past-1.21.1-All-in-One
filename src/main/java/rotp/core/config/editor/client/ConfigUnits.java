@@ -19,13 +19,16 @@ import rotp.core.config.editor.ConfigEntry.Kind;
 
 /**
  * Numbers a setting keeps in game ticks, which the screen shows in seconds: a time as seconds (ticks / 20), a rate per tick
- * as a rate per second (x 20). The files keep their ticks; only what the player reads and types is converted.
+ * as a rate per second (x 20), an acceleration per tick squared as one per second squared (x 400). The files keep their
+ * ticks; only what the player reads and types is converted.
  */
 public final class ConfigUnits {
-	public enum Unit { NONE, TICKS_AS_SECONDS, PER_TICK_AS_PER_SECOND }
+	public enum Unit { NONE, TICKS_AS_SECONDS, PER_TICK_AS_PER_SECOND, PER_TICK_SQUARED_AS_PER_SECOND_SQUARED }
 
 	public static final String TEXT = "jojo_ripples.config.screen.unit.";
 	private static final BigDecimal TICKS_PER_SECOND = BigDecimal.valueOf(20);
+	private static final BigDecimal TICKS_PER_SECOND_SQUARED = BigDecimal.valueOf(400);
+	private static final char SQUARED = 0xB2;
 
 	// times their files keep in ticks, though their names do not say so (each checked against its spec's code)
 	private static final Set<String> TICKS = Set.of("Stand settings.vampirismCuringDuration",
@@ -42,34 +45,41 @@ public final class ConfigUnits {
 			"rotp_kingcrimson/King Crimson Time Erase Config.timeEraseCooldown",
 			"rotp_kingcrimson/King Crimson Time Erase Config.timeEraseDynamicMinimumCooldown",
 			"rotp_kingcrimson/King Crimson Time Skip Config.timeSkipCooldown", "rotp_kingcrimson/King Crimson Time Skip Config.timeSkipDuration",
-			"rotp_lonesomeme/bind.bindDuration", "rotp_spin/wrecking_ball.satelliteLifetime", "rotp_spin/cholla_cactus.needleLifespan",
+			"rotp_lonesomeme/bind.bindDuration", "rotp_spin/wrecking_ball.satelliteLifetime", "rotp_spin/cholla_cactus.needle.needleLifespan",
 			"rotp_spin/cholla_cactus.hand_throw.needleLifetimePerLesson", "survivor/survivor.attackCooldown", "survivor/survivor.stuckTime",
 			"survivor/survivor.wetDuration", "survivor/survivor.warmupDuration", "survivor/survivor.angerDuration",
 			"rotp_tomboftheboom/magnetism.itemHitInterval", "rotp_yellowtemperance/erosion.resetDuration",
 			"rotp_yellowtemperance/erosion.fireResetDuration", "darkbluemoon/darkbluemoon.barnacleBindDuration",
 			"darkbluemoon/darkbluemoon.scaleShotWaterLifespan", "darkbluemoon/darkbluemoon.scaleShotLandLifespan",
 			"darkbluemoon/darkbluemoon.scaleShotRegenInterval", "darkbluemoon/darkbluemoon.whirlpoolChargeTime",
-			"darkbluemoon/darkbluemoon.whirlpoolLifespan");
+			"darkbluemoon/darkbluemoon.whirlpoolLifespan", "rotp_sw/goBeyondCooldown");
 	// every Tomb of the Boom cooldown is in ticks
 	private static final String TICKS_PREFIX = "rotp_tomboftheboom/cooldowns.";
-	// rates their files keep per tick, shown per second: speeds in blocks per tick, and Cream's stamina per tick by Resolve
+	// rates their files keep per tick, shown per second: speeds in blocks per tick, Cream's stamina per tick by Resolve and
+	// the Stand experience a Tomb of the Boom pair gives each tick
 	private static final Set<String> PER_TICK = Set.of("Stand settings.Time Stop.timeStopWindupPush", "rotp_d4c/loveTrain.tetherPull",
 			"rotp_cream/progression.resolve2", "rotp_cream/progression.resolve3", "rotp_cream/progression.resolve4",
 			"rotp_cream/progression.resolve2Vampire", "rotp_cream/progression.resolve3Vampire", "rotp_cream/progression.resolve4Vampire",
-			"darkbluemoon/darkbluemoon.whirlpoolPullSpeed",
+			"darkbluemoon/darkbluemoon.whirlpoolPullSpeed", "rotp_tomboftheboom/magnetism.pairExperience",
 			"rotp_lonesomeme/bodyTravel.bodyTravelSpeed", "rotp_lonesomeme/rope.reelSpeed", "rotp_lonesomeme/rope.throwVelocity",
 			"rotp_kingcrimson/King Crimson Epitaph Config.advanced.epitaphChaseReturnMin",
 			"rotp_spin/ball_steer.minSpeed", "rotp_spin/ball_strike.lift", "rotp_spin/item_spin.velocity", "rotp_spin/block_spin.velocity",
 			"rotp_spin/steel_ball.spinVelocity", "rotp_spin/steel_ball.plainVelocity", "rotp_spin/steel_ball.ricochetMinSpeed",
 			"rotp_spin/steel_ball.friction.barkMinSpeed", "rotp_spin/steel_ball.friction.bulletMinSpeed", "rotp_spin/steel_ball.rope.maxSpeed",
 			"rotp_spin/cloak_sail.maxFallSpeed", "rotp_spin/cloak_sail.maxHorizontalSpeed", "rotp_spin/golden_spin.horseGallopSpeed",
-			"rotp_spin/wrecking_ball.satelliteSpeed", "rotp_spin/cholla_cactus.needleSpeed", "rotp_spin/cholla_cactus.hand_throw.needleThrowSpeed",
-			"rotp_spin/cholla_cactus.hand_throw.needleSpeedPerLesson", "rotp_spin/cholla_cactus.behavior.fastSpeedThreshold",
-			"rotp_spin/cholla_cactus.behavior.movementThreshold", "rotp_spin/cholla_cactus.behavior.gustSpeedThreshold",
-			"rotp_spin/cholla_cactus.contactMinSpeed", "rotp_the_fool/abilities.glideFallSpeed", "rotp_the_fool/abilities.glideFallSpeedImproved",
-			"rotp_the_fool/abilities.glideSpeed", "rotp_the_fool/abilities.glideSpeedImproved", "rotp_tomboftheboom/magnetism.maxEntitySpeed",
+			"rotp_spin/wrecking_ball.satelliteSpeed", "rotp_spin/cholla_cactus.needle.needleSpeed",
+			"rotp_spin/cholla_cactus.hand_throw.needleThrowSpeed", "rotp_spin/cholla_cactus.hand_throw.needleSpeedPerLesson",
+			"rotp_spin/cholla_cactus.behavior.fastSpeedThreshold", "rotp_spin/cholla_cactus.behavior.movementThreshold",
+			"rotp_spin/cholla_cactus.behavior.gustSpeedThreshold", "rotp_spin/cholla_cactus.harvest.contactMinSpeed",
+			"rotp_the_fool/abilities.glideFallSpeed", "rotp_the_fool/abilities.glideFallSpeedImproved", "rotp_the_fool/abilities.glideSpeed",
+			"rotp_the_fool/abilities.glideSpeedImproved", "rotp_tomboftheboom/magnetism.maxEntitySpeed",
 			"rotp_tomboftheboom/magnetism.maxMetalSpeed", "rotp_tomboftheboom/magnetism.minimumImpactSpeed",
 			"rotp_tomboftheboom/ironSandVolley.speed");
+	// velocity in blocks per tick added each tick, a pull or a gravity: shown in blocks per second squared, as x 20 would
+	// show a speed. The lesson's reduction is taken off the throw's gravity, so it is one too.
+	private static final Set<String> PER_TICK_SQUARED = Set.of("rotp_spin/steel_ball.returnAcceleration",
+			"rotp_spin/steel_ball.rope.pullStrength", "rotp_spin/cloak_sail.forwardPush", "rotp_spin/cholla_cactus.needle.needleGravity",
+			"rotp_spin/cholla_cactus.hand_throw.needleThrowGravity", "rotp_spin/cholla_cactus.hand_throw.needleGravityReductionPerLesson");
 
 	private ConfigUnits() {}
 
@@ -88,6 +98,9 @@ public final class ConfigUnits {
 		}
 		if (PER_TICK.contains(key)) {
 			return Unit.PER_TICK_AS_PER_SECOND;
+		}
+		if (PER_TICK_SQUARED.contains(key)) {
+			return Unit.PER_TICK_SQUARED_AS_PER_SECOND_SQUARED;
 		}
 		List<String> words = words(ConfigWidgetRules.leaf(key));
 		if (words.contains("millis") || words.contains("ms")) {
@@ -110,12 +123,13 @@ public final class ConfigUnits {
 		return words;
 	}
 
-	/** The translation of a number with its unit: "%s s", "%s/s". */
+	/** The translation of a number with its unit: "%s s", "%s/s", "%s/s^2". */
 	public static @Nullable String textKey(Unit unit) {
 		return switch (unit) {
 			case NONE -> null;
 			case TICKS_AS_SECONDS -> TEXT + "seconds";
 			case PER_TICK_AS_PER_SECOND -> TEXT + "per_second";
+			case PER_TICK_SQUARED_AS_PER_SECOND_SQUARED -> TEXT + "per_second_squared";
 		};
 	}
 
@@ -125,6 +139,7 @@ public final class ConfigUnits {
 			case NONE -> "%s";
 			case TICKS_AS_SECONDS -> "%s s";
 			case PER_TICK_AS_PER_SECOND -> "%s/s";
+			case PER_TICK_SQUARED_AS_PER_SECOND_SQUARED -> "%s/s" + SQUARED;
 		};
 	}
 
@@ -135,6 +150,7 @@ public final class ConfigUnits {
 			case NONE -> value;
 			case TICKS_AS_SECONDS -> value.divide(TICKS_PER_SECOND, MathContext.DECIMAL64);
 			case PER_TICK_AS_PER_SECOND -> value.multiply(TICKS_PER_SECOND);
+			case PER_TICK_SQUARED_AS_PER_SECOND_SQUARED -> value.multiply(TICKS_PER_SECOND_SQUARED);
 		};
 	}
 
@@ -168,6 +184,7 @@ public final class ConfigUnits {
 			case NONE -> shown;
 			case TICKS_AS_SECONDS -> shown.multiply(TICKS_PER_SECOND);
 			case PER_TICK_AS_PER_SECOND -> shown.divide(TICKS_PER_SECOND, MathContext.DECIMAL64);
+			case PER_TICK_SQUARED_AS_PER_SECOND_SQUARED -> shown.divide(TICKS_PER_SECOND_SQUARED, MathContext.DECIMAL64);
 		};
 		if (kind == Kind.INTEGER) {
 			BigDecimal whole = stored.setScale(0, RoundingMode.HALF_UP);
