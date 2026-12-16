@@ -636,6 +636,10 @@ public class PowerHudControlsElement extends HudElement {
 						AbilityControlsEntry abilityEntry = slot.getBinds().getFirst(slotRoute, inputMethod);
 						if (abilityEntry != null) {
 							AbilityConditionCheck ability = abilityEntry.getAbility();
+							// an add-on's display setting keeps it off the bar; the key goes on as before
+							if (!HotbarSlot.visibleOnBar(ability)) {
+								continue;
+							}
 							AbilityBindUI bind = makeAbilityBindUI(key, null, 
 									inputMethod, ability, 
 									abilityIconSprites, standSkin, 

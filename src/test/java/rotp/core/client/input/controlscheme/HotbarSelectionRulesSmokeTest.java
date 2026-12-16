@@ -171,7 +171,9 @@ public final class HotbarSelectionRulesSmokeTest {
 						&& show.contains("showAbilityInHUD(ability, forContainerMenu)"),
 				"a slot only for container menus must not count as shown outside one");
 		String selectable = between(scheme, "public AbilityConditionCheck selectableAbility()", "private AbilityConditionCheck independentVariation(");
-		check(selectable.contains("abilityEntry.isAvailable()"), "a locked slot drawn by the setting must not be selectable");
+		// R775: the availability check is passed in, so that AbilityHotbarVisibilitySmokeTest can run the rule
+		check(selectable.contains("AbilityControlsEntry::isAvailable") && selectable.contains("available.test(abilityEntry)"),
+				"a locked slot drawn by the setting must not be selectable");
 
 		String input = squash(read(root.resolve("input/InputHandler.java")));
 		check(input.contains(squash("keepHotbarSelectionsOnUsableSlots();\n\t\tvanillaKeybinds.handleTick();")),

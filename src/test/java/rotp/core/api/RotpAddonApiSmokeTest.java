@@ -88,6 +88,7 @@ import rotp.core.client.entityanim.HeadLookLimitSmokeTest;
 import rotp.core.client.entityanim.HandedClipSmokeTest;
 import rotp.core.client.entityanim.MolangQueryThreadIsolationSmokeTest;
 import rotp.core.client.entityrender.parsemodel.generic.GenericModelFormatSmokeTest;
+import rotp.core.client.input.controlscheme.AbilityHotbarVisibilitySmokeTest;
 import rotp.core.client.input.controlscheme.HotbarSelectionRulesSmokeTest;
 import rotp.core.client.input.controlscheme.HotbarShiftFallbackSmokeTest;
 import rotp.core.client.input.VariationInputRoutingSmokeTest;
@@ -583,6 +584,7 @@ public final class RotpAddonApiSmokeTest {
 		StandSkillsUnlockMessageSmokeTest.run();
 		HotbarShiftFallbackSmokeTest.run();
 		HotbarSelectionRulesSmokeTest.run();
+		AbilityHotbarVisibilitySmokeTest.run();
 		VariationKeySmokeTest.run();
 		VoiceLineSlotsSmokeTest.run();
 		TemporalSlotHintSmokeTest.run();

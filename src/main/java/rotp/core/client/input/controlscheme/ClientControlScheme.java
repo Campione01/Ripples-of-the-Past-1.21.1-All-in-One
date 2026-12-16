@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
@@ -19,6 +20,7 @@ import javax.annotation.Nullable;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import rotp.core.api.client.render.AbilityHotbarVisibility;
 import rotp.core.client.ClientPowerCache;
 import rotp.core.client.input.AbilityInputState;
 import rotp.core.client.input.ExtraRowControls;
@@ -370,46 +372,67 @@ public class ClientControlScheme {
 		@Nullable
 		public AbilityConditionCheck showAbility() {
 			TriState forContainerMenu = PowerHud.isInContainerScreen() ? TriState.TRUE : TriState.FALSE;
+			return showAbility(forContainerMenu, AbilityControlsEntry::getAbility, AbilityControlsEntry::isAvailable);
+		}
+
+		@Nullable
+		AbilityConditionCheck showAbility(TriState forContainerMenu, Function<AbilityControlsEntry, AbilityConditionCheck> lookup,
+				Predicate<AbilityControlsEntry> available) {
 			for (InputMethod inputMethod : InputMethod.values()) {
 				AbilityControlsEntry abilityEntry = getBaseBind(inputMethod);
 				if (abilityEntry != null) {
-					AbilityConditionCheck ability = abilityEntry.getAbility();
-					if (ability != null && AbilityInputState.showAbilityInHUD(ability, forContainerMenu)) {
+					AbilityConditionCheck ability = lookup.apply(abilityEntry);
+					if (ability != null && AbilityInputState.showAbilityInHUD(ability, forContainerMenu) && visibleOnBar(ability)) {
 						return ability;
 					}
 				}
 			}
-			return independentVariation(forContainerMenu);
+			return independentVariation(forContainerMenu, lookup, available);
 		}
 
 		/** What the player can select the slot for: drawn, and not just the look of a locked slot. */
 		@Nullable
 		public AbilityConditionCheck selectableAbility() {
 			TriState forContainerMenu = PowerHud.isInContainerScreen() ? TriState.TRUE : TriState.FALSE;
+			return selectableAbility(forContainerMenu, AbilityControlsEntry::getAbility, AbilityControlsEntry::isAvailable);
+		}
+
+		@Nullable
+		AbilityConditionCheck selectableAbility(TriState forContainerMenu, Function<AbilityControlsEntry, AbilityConditionCheck> lookup,
+				Predicate<AbilityControlsEntry> available) {
 			for (InputMethod inputMethod : InputMethod.values()) {
 				AbilityControlsEntry abilityEntry = getBaseBind(inputMethod);
-				if (abilityEntry != null && abilityEntry.isAvailable()) {
-					AbilityConditionCheck ability = abilityEntry.getAbility();
-					if (ability != null && AbilityInputState.showAbilityInHUD(ability, forContainerMenu)) {
+				if (abilityEntry != null && available.test(abilityEntry)) {
+					AbilityConditionCheck ability = lookup.apply(abilityEntry);
+					if (ability != null && AbilityInputState.showAbilityInHUD(ability, forContainerMenu) && visibleOnBar(ability)) {
 						return ability;
 					}
 				}
 			}
-			return independentVariation(forContainerMenu);
+			return independentVariation(forContainerMenu, lookup, available);
 		}
 
 		@Nullable
-		private AbilityConditionCheck independentVariation(TriState forContainerMenu) {
+		private AbilityConditionCheck independentVariation(TriState forContainerMenu,
+				Function<AbilityControlsEntry, AbilityConditionCheck> lookup, Predicate<AbilityControlsEntry> available) {
 			for (var entries : binds.variationMoves.values()) {
 				for (AbilityControlsEntry entry : entries) {
-					AbilityConditionCheck checked = entry.isAvailable() ? entry.getAbility() : null;
+					AbilityConditionCheck checked = available.test(entry) ? lookup.apply(entry) : null;
 					if (checked != null && checked.ability.canSelectHotbarSlotAsVariation()
-							&& AbilityInputState.showAbilityInHUD(checked, forContainerMenu)) {
+							&& AbilityInputState.showAbilityInHUD(checked, forContainerMenu) && visibleOnBar(checked)) {
 						return checked;
 					}
 				}
 			}
 			return null;
+		}
+
+		/**
+		 * Whether an add-on's display setting leaves the ability on the skill bar and in the wheel
+		 * ({@link AbilityHotbarVisibility}). Display only: the slot's binds, its key and the saved layout stay as they are.
+		 */
+		public static boolean visibleOnBar(@Nullable AbilityConditionCheck ability) {
+			return ability == null || ability.ability == null || AbilityHotbarVisibility.isVisible(ability.ability.abilityId);
 		}
 	}
 	
