@@ -295,8 +295,22 @@ public final class ClassicLookSmokeTest {
 				&& chat.contains("protectedvoidrenderListSeparators(GuiGraphicsguiGraphics){}")
 				&& chat.contains("publicComponentPathnextFocusPath(FocusNavigationEventevent){returnnull;}"),
 				"the classic pose list draws a background or takes the arrow keys");
-		require(chat.contains("if(classic!=null&&classic.isMouseOver(event.getMouseX(),event.getMouseY())){classic.mouseScrolled("),
-				"the wheel does not scroll the classic pose list");
+		String wheel = chat.substring(chat.indexOf("publicstaticvoidscrollPoseList("), chat.indexOf("staticbooleansuggestionsTakeWheel("));
+		int suggestionsFirst = wheel.indexOf("event.setCanceled(true);if(suggestionsTakeWheel(event.getScreen(),event.getScrollDeltaY())){return;}");
+		require(wheel.contains("booleanoverClassic=classic!=null&&classic.isMouseOver(event.getMouseX(),event.getMouseY());")
+				&& wheel.contains("if(overClassic){classic.mouseScrolled(event.getMouseX(),event.getMouseY(),event.getScrollDeltaX(),event.getScrollDeltaY());}"
+						+ "else{column.scroll(event.getScrollDeltaY());}"),
+				"the wheel does not scroll the pose list under it");
+		// both looks, the official order (vanilla ChatScreen#mouseScrolled): open command suggestions take the wheel first
+		require(suggestionsFirst >= 0 && suggestionsFirst < wheel.indexOf("classic.mouseScrolled(")
+				&& suggestionsFirst < wheel.indexOf("column.scroll("),
+				"the pose list takes the wheel before the chat's command suggestions");
+		require(chat.contains("CommandSuggestionssuggestions=((ChatScreenSuggestionsAccessor)chat).jojo_ripples$commandSuggestions();"
+				+ "returnsuggestions!=null&&suggestions.mouseScrolled(scrollY);"), "the suggestions are not asked to take the wheel");
+		String accessor = compact(source("mixin/client/screen/ChatScreenSuggestionsAccessor.java"));
+		require(accessor.contains("@Mixin(ChatScreen.class)") && accessor.contains("@Accessor(\"commandSuggestions\")")
+				&& read("src/main/resources/jojo_ripples.mixins.json").contains("\"client.screen.ChatScreenSuggestionsAccessor\","),
+				"the chat screen's command suggestions cannot be reached");
 		// vanilla rows: left = x + width / 2 - rowWidth / 2 + 2, top of row i = y + 4 + i * itemHeight
 		int screenWidth = 427;
 		int screenHeight = 240;

@@ -340,6 +340,7 @@
 	
 	"client.screen.ScreenMixin",
 	"client.screen.CreativeScreenScrollAccessor",
+	"client.screen.ChatScreenSuggestionsAccessor",
 	"client.screen.KeyMappingMixin",
 	"client.screen.MinecraftMixin",
     "client.standskin.SoundInstanceMixin",
