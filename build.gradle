@@ -1040,6 +1040,14 @@ tasks.register('sewingScreenFitSmokeTest', JavaExec) {
     mainClass = 'rotp.core.mechanics.clothes.sewing.client.SewingScreenFitSmokeTest'
 }
 
+tasks.register('classicLookSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Verifies the classic look against the official 0.4 screens: skin colours, textures, skins tab, Stand info page and clothes.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ui.ClassicLookSmokeTest'
+}
+
 tasks.register('clothesModelLoaderSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies clothing model loading across resource namespaces with bundled geometry.'
@@ -1373,6 +1381,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('standHudOxygenSmokeTest')
     dependsOn tasks.named('jojoConfigAssignmentFeedbackSmokeTest')
     dependsOn tasks.named('sewingScreenFitSmokeTest')
+    dependsOn tasks.named('classicLookSmokeTest')
     dependsOn tasks.named('clothesModelLoaderSmokeTest')
     dependsOn tasks.named('firstPersonExtraArmContractSmokeTest')
     dependsOn tasks.named('standAuraFxIntegrationSmokeTest')

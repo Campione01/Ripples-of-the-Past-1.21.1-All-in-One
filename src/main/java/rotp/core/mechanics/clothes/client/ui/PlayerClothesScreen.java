@@ -1,5 +1,6 @@
 package rotp.core.mechanics.clothes.client.ui;
 
+import rotp.core.client.ui.ClassicLook;
 import rotp.core.core.JojoMod;
 import rotp.core.mechanics.clothes.CharacterFromClothes;
 import rotp.core.mechanics.clothes.container.PlayerClothesMenu;
@@ -36,6 +37,10 @@ public class PlayerClothesScreen extends EffectRenderingInventoryScreen<PlayerCl
 	@Override
 	protected void init() {
 		super.init();
+		if (ClassicLook.on()) {
+			// the official screen centres the inventory's height and puts the character line's band above it
+			this.topPos = (this.height - (this.imageHeight - PlayerClothesMenu.TOP_MARGIN)) / 2 - PlayerClothesMenu.TOP_MARGIN;
+		}
 		this.widthTooNarrow = this.width < 379;
 //		this.recipeBookComponent.init(this.width, this.height, this.minecraft, this.widthTooNarrow, this.menu);
 //		this.leftPos = this.recipeBookComponent.updateScreenPosition(this.width, this.imageWidth);

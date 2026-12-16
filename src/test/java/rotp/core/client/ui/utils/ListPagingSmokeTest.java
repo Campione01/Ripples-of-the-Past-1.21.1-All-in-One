@@ -43,7 +43,7 @@ public final class ListPagingSmokeTest {
 				&& controls.contains("ScrollGrip.released(button,sidebarGrip,keybindGrip)"), "the controls page hands the mouse to its bars");
 
 		String skins = compact(source("client/standskin/StandSkinsScreen.java"));
-		require(skins.contains("grip.bar(x+WINDOW_INSIDE_WIDTH+5,y,PaperKit.SCROLL_BAR_WIDTH,WINDOW_INSIDE_HEIGHT)"),
+		require(skins.contains("grip.bar(x+WINDOW_INSIDE_WIDTH+5,y,PaperKit.SCROLL_BAR_WIDTH,insideHeight)"),
 				"the Stand skins grid draws the paper bar");
 
 		String info = compact(source("powersystem/standpower/client_screens/StandInfoScreen.java"));

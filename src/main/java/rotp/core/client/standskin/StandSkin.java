@@ -27,6 +27,7 @@ import rotp.core.core.JojoRegistries;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.StoryPart;
 
+import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
 import net.minecraft.client.model.Model;
 import net.minecraft.client.model.geom.builders.LayerDefinition;
@@ -48,6 +49,7 @@ public class StandSkin {
 	public final Optional<ResourceLocation> nonDefaultId;
 	protected final ResourcePathChecker standTexture;
 	protected final OptionalInt color;
+	protected OptionalInt textOnWhite = OptionalInt.empty();
 	protected final Optional<ResourceLocation> storyPart;
 	
 	protected Map<ResourceLocation, LayerDefinition> models = new HashMap<>();
@@ -230,6 +232,29 @@ public class StandSkin {
 			return defaultSkin.color.getAsInt();
 		}
 		return 0xffffff;
+	}
+
+	protected void withTextOnWhite(OptionalInt textOnWhite) {
+		this.textOnWhite = textOnWhite;
+	}
+
+	/** The skin's colour for its name on the classic skins tab's white paper, as the official skin.json gives it. */
+	public int textOnWhite() {
+		if (this.textOnWhite.isPresent()) {
+			return this.textOnWhite.getAsInt();
+		}
+		if (this != defaultSkin && defaultSkin != null && defaultSkin.textOnWhite.isPresent()) {
+			return defaultSkin.textOnWhite.getAsInt();
+		}
+		return StandSkinColors.NONE.textOnWhite();
+	}
+
+	/** The skin's own "stand_skin.desc" line (official skin language files), or null for a skin that has none. */
+	@Nullable
+	public Component description() {
+		String description = getOwnTranslation("stand_skin.desc");
+		return description != null && !description.isBlank()
+				? Component.literal(description).withStyle(ChatFormatting.DARK_GRAY) : null;
 	}
 	
 	@Nullable

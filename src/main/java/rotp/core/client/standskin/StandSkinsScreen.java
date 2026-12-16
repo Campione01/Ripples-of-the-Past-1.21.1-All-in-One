@@ -23,6 +23,7 @@ import rotp.core.client.entityrender.stand.StandEntityRenderState;
 import rotp.core.client.entityrender.stand.StandEntityRenderer;
 import rotp.core.client.entityrender.stand.StandEntityRenderer.MenuType;
 import rotp.core.client.input.InputHandler;
+import rotp.core.client.ui.ClassicLook;
 import rotp.core.client.ui.screen_jojomenu.IJojoMenuScreen;
 import rotp.core.client.ui.screen_jojomenu.JojoMenuTabs;
 import rotp.core.client.ui.screen_jojomenu.Tab;
@@ -30,6 +31,7 @@ import rotp.core.client.ui.screen_jojomenu.TabCategory;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.ui.utils.GuiIcon;
 import rotp.core.client.ui.utils.ScrollGrip;
+import rotp.core.client.ui.utils.tooltip.MultiLineScreenTooltip;
 import rotp.core.client.ui.utils.tooltip.TooltipParams;
 import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.config.client.screen.PaperKit;
@@ -53,9 +55,11 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Renderable;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.network.chat.CommonComponents;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
@@ -102,7 +106,17 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 	private static final int WINDOW_INSIDE_WIDTH = WINDOW_WIDTH - WINDOW_INSIDE_X - 22;
 	private static final int WINDOW_INSIDE_Y = 20;
 	private static final int WINDOW_INSIDE_HEIGHT = WINDOW_HEIGHT - WINDOW_INSIDE_Y - 7;
-	
+	// the official tab (the classic look) keeps the skin's name line above the boxes
+	private static final int CLASSIC_INSIDE_Y = 24;
+
+	private static int insideY() {
+		return ClassicLook.on() ? CLASSIC_INSIDE_Y : WINDOW_INSIDE_Y;
+	}
+
+	private static int insideHeight() {
+		return ClassicLook.on() ? WINDOW_HEIGHT - CLASSIC_INSIDE_Y - 7 : WINDOW_INSIDE_HEIGHT;
+	}
+
 	private static final int SKINS_IN_ROW = 3;
 	
 	private static ResourceLocation latestStand = null;
@@ -131,7 +145,7 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 
 		@Override
 		public double viewport() {
-			return WINDOW_INSIDE_HEIGHT;
+			return insideHeight();
 		}
 
 		@Override
@@ -213,12 +227,18 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 		renderContents(gui, mouseX, mouseY, partialTick);
 		
 		renderTabs(gui, this);
+		boolean classic = ClassicLook.on();
+		if (classic) {
+			renderSkinNameLine(gui);
+		}
 		renderTabTooltip(gui, this, mouseX, mouseY);
 		// the skin's name, then who made it
 		getSkinAt(mouseX, mouseY).ifPresent(view -> {
-			List<FormattedCharSequence> lines = new ArrayList<>();
-			lines.add(view.skin.displayName().copy().withStyle(ChatFormatting.BLACK).getVisualOrderText());
-			view.skin.authorsLine().ifPresent(line -> lines.add(line.copy().withStyle(ChatFormatting.DARK_GRAY).getVisualOrderText()));
+			List<FormattedCharSequence> lines = classic ? classicTooltip(view.skin) : new ArrayList<>();
+			if (!classic) {
+				lines.add(view.skin.displayName().copy().withStyle(ChatFormatting.BLACK).getVisualOrderText());
+				view.skin.authorsLine().ifPresent(line -> lines.add(line.copy().withStyle(ChatFormatting.DARK_GRAY).getVisualOrderText()));
+			}
 			TooltipParams.set(TooltipParams.paperStyle(1));
 			setTooltipForNextRenderPass(lines);
 		});
@@ -227,7 +247,51 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 			renderable.render(gui, mouseX, mouseY, partialTick);
 		}
 	}
-	
+
+	// the official tab's line above the boxes: the skin in full view, else the one he wears, named in its colour
+	private void renderSkinNameLine(GuiGraphics gui) {
+		StandSkin curSkin = skinFullView != null ? skinFullView.skin : StandSkinsLoader.getCurSkin();
+		if (curSkin == null) {
+			return;
+		}
+		Component skinName = curSkin.displayName().copy().withColor(curSkin.textOnWhite());
+		if (skinFullView == null) {
+			skinName = Component.translatable("jojo_ripples.current_skin", skinName);
+		}
+		int x = getWindowX(this);
+		int y = getWindowY(this);
+		int width = getWindowWidth();
+		List<FormattedCharSequence> split = minecraft.font.split(skinName, width - 10);
+		int yStart = y + 12 - (int) (split.size() * 4.5);
+		for (int i = 0; i < split.size(); i++) {
+			FormattedCharSequence line = split.get(i);
+			int lineWidth = minecraft.font.width(line);
+			gui.drawString(minecraft.font, line, x - lineWidth / 2 + width / 2, yStart + i * 9, 0xFF000000, false);
+		}
+	}
+
+	// the official tab's hover box: the name in the skin's colour, then its description and who made it
+	private static List<FormattedCharSequence> classicTooltip(StandSkin skin) {
+		Component name = skin.displayName().copy().withColor(skin.textOnWhite());
+		Component desc = skin.description();
+		Component authors = skin.getAuthors().isEmpty() ? null
+				: Component.translatable("jojo_ripples.asset_credits", String.join(", ", skin.getAuthors()));
+		Tooltip tooltip;
+		if (desc == null && authors == null) {
+			tooltip = Tooltip.create(name);
+		}
+		else if (desc == null) {
+			tooltip = new MultiLineScreenTooltip(name, Component.literal(" "), authors);
+		}
+		else if (authors == null) {
+			tooltip = new MultiLineScreenTooltip(name, desc);
+		}
+		else {
+			tooltip = new MultiLineScreenTooltip(name, desc, Component.literal(" "), authors);
+		}
+		return new ArrayList<>(tooltip.toCharSequence(Minecraft.getInstance()));
+	}
+
 	private boolean isSkinSelected(StandSkin skin) {
 		StandInstance stand = standCap.getStandInstance().get();
 		return stand.getSelectedSkin().equals(skin.nonDefaultId);
@@ -265,11 +329,12 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 	
 	private void renderContents(GuiGraphics gui, int mouseX, int mouseY, float partialTick) {
 		int x = getWindowX() + WINDOW_INSIDE_X;
-		int y = getWindowY() + WINDOW_INSIDE_Y;
+		int y = getWindowY() + insideY();
+		int insideHeight = insideHeight();
 		float ticks = tickCount + partialTick;
 		gui.pose().pushPose();
 		gui.pose().translate(x, y, 0);
-		GuiScissor.enableScissor(gui, 0, 0, WINDOW_INSIDE_WIDTH, WINDOW_INSIDE_HEIGHT);
+		GuiScissor.enableScissor(gui, 0, 0, WINDOW_INSIDE_WIDTH, insideHeight);
 		if (skinFullView != null) {
 			skinFullView.render(gui, mouseX, mouseY, ticks);
 		}
@@ -286,10 +351,10 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 		}
 		gui.disableScissor();
 		gui.pose().popPose();
-		if (skinFullView == null) {
+		if (skinFullView == null && !ClassicLook.on()) {
 			// the paper bar in the window's right margin
-			grip.bar(x + WINDOW_INSIDE_WIDTH + 5, y, PaperKit.SCROLL_BAR_WIDTH, WINDOW_INSIDE_HEIGHT)
-					.area(x, y, x + WINDOW_INSIDE_WIDTH, y + WINDOW_INSIDE_HEIGHT)
+			grip.bar(x + WINDOW_INSIDE_WIDTH + 5, y, PaperKit.SCROLL_BAR_WIDTH, insideHeight)
+					.area(x, y, x + WINDOW_INSIDE_WIDTH, y + insideHeight)
 					.renderPaper(gui, mouseX, mouseY);
 		}
 		else {
@@ -307,10 +372,10 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 		if (skinFullView != null) return Optional.empty();
 		
 		int x = mouseX - (getWindowX() + WINDOW_INSIDE_X);
-		int y = mouseY - (getWindowY() + WINDOW_INSIDE_Y);
+		int y = mouseY - (getWindowY() + insideY());
 		if (
-				x >= 0 && x <= WINDOW_INSIDE_WIDTH && 
-				y >= 0 && y <= WINDOW_INSIDE_HEIGHT) {
+				x >= 0 && x <= WINDOW_INSIDE_WIDTH &&
+				y >= 0 && y <= insideHeight()) {
 			int yWithScroll = y + scroll;
 			
 			return skins.stream().filter(skin -> 
@@ -325,7 +390,7 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 	
 	private boolean isSkinBoxVisible(SkinView skin) {
 		int y = skin.y - scroll;
-		return y + SkinView.boxHeight >= 0 && y < WINDOW_INSIDE_HEIGHT;
+		return y + SkinView.boxHeight >= 0 && y < insideHeight();
 	}
 	
 	private int getWindowX() { return (width - WINDOW_WIDTH) / 2; }
@@ -434,8 +499,8 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 		if (skin.y < scroll) {
 			setScroll(skin.y);
 		}
-		else if (skin.y + SkinView.boxHeight > scroll + WINDOW_INSIDE_HEIGHT) {
-			setScroll(skin.y + SkinView.boxHeight - WINDOW_INSIDE_HEIGHT);
+		else if (skin.y + SkinView.boxHeight > scroll + insideHeight()) {
+			setScroll(skin.y + SkinView.boxHeight - insideHeight());
 		}
 	}
 	
@@ -466,7 +531,7 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 	
 	public int getMaxScroll() {
 		int rowsCount = (skins.size() - 1) / SKINS_IN_ROW + 1;
-		return Math.max((SkinView.boxHeight + 12) * rowsCount - 8 - WINDOW_INSIDE_HEIGHT, 0);
+		return Math.max((SkinView.boxHeight + 12) * rowsCount - 8 - insideHeight(), 0);
 	}
 	
 	
@@ -550,8 +615,11 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 				(renderer, state) -> state.tint = 0xFFFFFFFF;
 
 		private void extractInfo(StandEntityRenderer<?, StandEntityRenderState, ?> renderer, StandEntityRenderState state) {
-			renderer.extractSkinMenuRenderState(state, skin, standType.getId(), infoTicks, 0xFFB0B0B0, MenuType.STAND_INFO);
-			SampledClip idle = infoIdle();
+			// the official page (the classic look) holds the model still, at the menu's time 0
+			boolean classic = ClassicLook.on();
+			renderer.extractSkinMenuRenderState(state, skin, standType.getId(), classic ? 0 : infoTicks, 0xFFB0B0B0,
+					MenuType.STAND_INFO);
+			SampledClip idle = classic ? null : infoIdle();
 			if (idle != null) {
 				state.action.pose = idle.at(infoTicks);
 			}
@@ -629,9 +697,12 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 		}
 
 		public void render(GuiGraphics gui, int mouseX, int mouseY, float ticks) {
-			// 1.16's full view drew the skin's own Stand icon in this corner (a skin can replace the icon);
-			// the port left it as a TODO, so switching between skins gave no sign of which icon each carries.
-			renderSkinIcon(gui, skin, 12, 12, 16);
+			boolean classic = ClassicLook.on();
+			if (!classic) {
+				// 1.16's full view drew the skin's own Stand icon in this corner (a skin can replace the icon);
+				// the port left it as a TODO, so switching between skins gave no sign of which icon each carries.
+				renderSkinIcon(gui, skin, 12, 12, 16);
+			}
 
 			boolean drawn = skinView.renderStand(gui, mouseX, mouseY, ticks, true,
 					WINDOW_WIDTH / 2 - 15, 180, 70, scale,
@@ -640,8 +711,10 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 				renderSkinIcon(gui, skin, WINDOW_WIDTH / 2 - 15, 100, 64);
 			}
 
-			skin.authorsLine().ifPresent(line -> gui.drawString(Minecraft.getInstance().font, line,
-					4, WINDOW_INSIDE_HEIGHT - 12, 0xFF404040, false));
+			if (!classic) {
+				skin.authorsLine().ifPresent(line -> gui.drawString(Minecraft.getInstance().font, line,
+						4, WINDOW_INSIDE_HEIGHT - 12, 0xFF404040, false));
+			}
 
 			if (screen.isSkinSelected(skin)) {
 				BlitFloat.blit(gui.pose(), Minecraft.getInstance(), TEXTURE_ELEMENTS, 

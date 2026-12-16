@@ -300,6 +300,7 @@ public class StandSkinsLoader implements PreparableReloadListener {
 		private final ResourceLocation skinId;
 		private ResourceLocation standId;
 		private OptionalInt uiColor = OptionalInt.empty();
+		private OptionalInt textOnWhite = OptionalInt.empty();
 		private float[] scale;
 		private boolean surfaceTranslucency = true;
 		private float[] headLookLimit;
@@ -333,6 +334,7 @@ public class StandSkinsLoader implements PreparableReloadListener {
 		
 		private StandSkin makeSkin() {
 			StandSkin skin = new StandSkin(skinId, standId, uiColor, storyPart);
+			skin.withTextOnWhite(textOnWhite);
 			if (models != null) skin.withModels(models);
 			if (animations != null) skin.withAnimations(animations);
 			if (scale != null && scale.length >= 2) skin.withScale(scale[0], scale[1]);
@@ -356,7 +358,9 @@ public class StandSkinsLoader implements PreparableReloadListener {
 		builder.drawsAura = StandSkin.drawsAuraFrom(skinInfoJson);
 		builder.authors = StandSkin.authorsFrom(skinInfoJson);
 		if (skinInfoJson.has("color")) {
-			builder.uiColor = OptionalInt.of(0xff000000 | JSONUtil.parseColor(skinInfoJson.get("color")));
+			StandSkinColors colors = StandSkinColors.from(skinInfoJson.get("color"));
+			builder.uiColor = OptionalInt.of(colors.primary());
+			builder.textOnWhite = OptionalInt.of(colors.textOnWhite());
 		}
 		if (skinInfoJson.has("story_part")) {
 			builder.storyPart = Optional.of(ResourceLocation.parse(skinInfoJson.get("story_part").getAsString()));
