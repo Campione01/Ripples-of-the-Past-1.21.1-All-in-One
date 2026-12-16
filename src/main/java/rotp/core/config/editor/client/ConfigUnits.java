@@ -49,7 +49,7 @@ public final class ConfigUnits {
 	// every Tomb of the Boom cooldown is in ticks
 	private static final String TICKS_PREFIX = "rotp_tomboftheboom/cooldowns.";
 	// speeds their files keep in blocks per tick, shown in blocks per second
-	private static final Set<String> PER_TICK = Set.of("rotp_d4c/loveTrain.tetherPull",
+	private static final Set<String> PER_TICK = Set.of("Stand settings.Time Stop.timeStopWindupPush", "rotp_d4c/loveTrain.tetherPull",
 			"rotp_lonesomeme/bodyTravel.bodyTravelSpeed", "rotp_lonesomeme/rope.reelSpeed", "rotp_lonesomeme/rope.throwVelocity",
 			"rotp_kingcrimson/King Crimson Epitaph Config.advanced.epitaphChaseReturnMin",
 			"rotp_spin/ball_steer.minSpeed", "rotp_spin/ball_strike.lift", "rotp_spin/item_spin.velocity", "rotp_spin/block_spin.velocity",

@@ -259,9 +259,16 @@ public final class ConfigScreenLogicSmokeTest {
 		ConfigEntry drain = number("Stand settings.bloodTickDown", Side.SERVER, Kind.LIST, Kind.DECIMAL, new JsonArray(), new Bounds(0, 1000));
 		ConfigEntry speed = number("rotp_spin/steel_ball.spinVelocity", Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(0.3), new Bounds(0, 5));
 		ConfigEntry stamina = number("Stand settings.staminaPerTick", Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(0.05), new Bounds(0, 10));
-		for (ConfigEntry entry : List.of(drain, speed, stamina)) {
+		// a knockback speed in blocks per tick (WindupBreak), though its name does not say so
+		ConfigEntry windupPush = number("Stand settings.Time Stop.timeStopWindupPush", Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(0.6),
+				new Bounds(0, 10));
+		for (ConfigEntry entry : List.of(drain, speed, stamina, windupPush)) {
 			check(ConfigUnits.of(entry) == ConfigUnits.Unit.PER_TICK_AS_PER_SECOND, entry.key() + " is a rate per tick");
 		}
+		check(ConfigWidgetRules.fieldNumber(windupPush, Kind.DECIMAL, windupPush.value()).equals("12")
+						&& new JsonPrimitive(0.6).equals(ConfigWidgetRules.parseNumber(windupPush, Kind.DECIMAL, "12"))
+						&& ConfigWidgetRules.parseNumber(windupPush, Kind.DECIMAL, "201") == null,
+				"the Time Stop charge's push reads in blocks per second: 0.6 is 12, at most 200");
 		check(ConfigWidgetRules.fieldNumber(speed, Kind.DECIMAL, speed.value()).equals("6")
 						&& ConfigWidgetRules.fieldNumber(drain, Kind.DECIMAL, new JsonPrimitive(0.025)).equals("0.5"),
 				"a rate per tick reads per second: 0.3 is 6, 0.025 is 0.5");
