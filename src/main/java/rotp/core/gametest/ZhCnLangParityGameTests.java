@@ -39,7 +39,8 @@ public final class ZhCnLangParityGameTests {
 		VALUES_116.put("item.jojo_ripples.stand_remover_one_time", "『移除』替身（一次性）");
 		VALUES_116.put("item.jojo_ripples.stand_eject_one_time", "弹出『替身』 (一次性)");
 		VALUES_116.put("item.jojo_ripples.stand_full_clear_one_time", "清除所有替身数据 (一次性)");
-		VALUES_116.put("item.jojo_ripples.stand_full_clear.hint", "清除所有替身及觉悟等级并重置觉醒替身需要的等级经验");
+		// R775 text pass: the 1.16 hint did not match the English and zh_tw text
+		VALUES_116.put("item.jojo_ripples.stand_full_clear.hint", "同时清除已学的替身技能，并重置『箭』的经验消耗惩罚");
 		VALUES_116.put("item.jojo_ripples.creative_only_tooltip", "仅限创造");
 		VALUES_116.put("jojo_ripples.subtitle.hamon_of_the_sun", "\"太阳的波纹!\"");
 		// R773 corrects two 1.16 typos: the doubled '！!' (the other subtitles end in one '!') and 究级 for 究极
