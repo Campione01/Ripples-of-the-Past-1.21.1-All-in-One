@@ -1,0 +1,110 @@
+package rotp.core.client.postfx;
+
+import java.util.Map;
+import java.util.function.Function;
+
+/** The post pass helpers' pure parts: include splicing and the depth copies' plan. No GL. */
+public final class PostFxSmokeTest {
+	private static final long SECOND = 1_000_000_000L;
+
+	private PostFxSmokeTest() {}
+
+	public static void run() {
+		includes();
+		depthPlan();
+	}
+
+	public static void main(String[] args) {
+		run();
+		System.out.println("post pass includes and depth copy plan checked");
+	}
+
+	private static void includes() {
+		Map<String, String> files = Map.of(
+				"main.fsh", "#version 330 core\n#include \"a.glsl\"\n#include \"a.glsl\"\n  #include \"b.glsl\"\nvoid main() {}",
+				"include/a.glsl", "float shared_a() { return 1.0; }",
+				"include/b.glsl", "#include \"a.glsl\"\nfloat only_b() { return shared_a(); }",
+				"missing.fsh", "#include \"gone.glsl\"",
+				"bad.fsh", "#include <a.glsl>");
+		Function<String, String> read = path -> {
+			String text = files.get(path);
+			if (text == null) {
+				throw new IllegalStateException("no shader file " + path);
+			}
+			return text;
+		};
+		String expanded = PostFxProgram.expand("main.fsh", read);
+		check(count(expanded, "float shared_a()") == 1, "an include must be spliced exactly once:\n" + expanded);
+		check(count(expanded, "float only_b()") == 1 && expanded.indexOf("shared_a()") < expanded.indexOf("only_b()"),
+				"a nested include must be spliced before its user:\n" + expanded);
+		check(!expanded.contains("#include") && expanded.startsWith("#version 330 core\n") && expanded.contains("void main() {}"),
+				"the file around its includes must be kept:\n" + expanded);
+		try {
+			PostFxProgram.expand("missing.fsh", read);
+			throw new AssertionError("a missing include must throw");
+		}
+		catch (IllegalStateException expected) {
+			check(expected.getMessage().contains("include/gone.glsl"), "a missing include must be named: " + expected.getMessage());
+		}
+		try {
+			PostFxProgram.expand("bad.fsh", read);
+			throw new AssertionError("a malformed include must throw");
+		}
+		catch (IllegalStateException expected) {
+			check(expected.getMessage().startsWith("bad include"), "a malformed include must say so: " + expected.getMessage());
+		}
+		check(PostFxProgram.normalize("shaders/rain/../common/./x.glsl").equals("shaders/common/x.glsl"),
+				"a path's steps must be taken");
+	}
+
+	private static void depthPlan() {
+		SceneDepth.Plan plan = new SceneDepth.Plan();
+		check(plan.beginFrame(false, 800, 600, 0) == SceneDepth.Plan.Targets.NONE, "no ask: no targets");
+		for (SceneDepth.Plan.Stage stage : SceneDepth.Plan.Stage.values()) {
+			check(!plan.due(stage, true) && !plan.due(stage, false), "no ask: no copy at " + stage);
+		}
+
+		check(plan.beginFrame(true, 800, 600, SECOND) == SceneDepth.Plan.Targets.MAKE, "the first ask makes the targets");
+		check(plan.width() == 800 && plan.height() == 600, "the targets take the frame's size");
+		check(plan.due(SceneDepth.Plan.Stage.OPAQUE, true), "an ask: copy A at the opaque scene");
+		plan.taken(SceneDepth.Plan.Stage.OPAQUE);
+		check(!plan.due(SceneDepth.Plan.Stage.OPAQUE, true) && plan.hasA(), "copy A is taken once a frame");
+		check(plan.due(SceneDepth.Plan.Stage.BEFORE_COMPOSITES, true), "with a pack: copy B before its composites");
+		plan.taken(SceneDepth.Plan.Stage.BEFORE_COMPOSITES);
+		check(!plan.due(SceneDepth.Plan.Stage.AFTER_LEVEL, true) && plan.hasB(), "with a pack: copy B is not taken again");
+
+		check(plan.beginFrame(true, 800, 600, 2 * SECOND) == SceneDepth.Plan.Targets.KEEP, "a same-size ask keeps the targets");
+		check(!plan.hasA() && !plan.hasB(), "a new frame starts with no copy");
+		check(!plan.due(SceneDepth.Plan.Stage.BEFORE_COMPOSITES, false), "without a pack nothing runs before composites");
+		check(plan.due(SceneDepth.Plan.Stage.AFTER_LEVEL, false), "without a pack: copy B at the end of the level");
+
+		check(plan.beginFrame(false, 800, 600, 3 * SECOND) == SceneDepth.Plan.Targets.KEEP, "an unasked frame keeps the targets");
+		for (SceneDepth.Plan.Stage stage : SceneDepth.Plan.Stage.values()) {
+			check(!plan.due(stage, true) && !plan.due(stage, false), "an unasked frame takes no copy at " + stage);
+		}
+		check(plan.beginFrame(false, 800, 600, 2 * SECOND + 99 * SECOND / 10)
+				== SceneDepth.Plan.Targets.KEEP, "targets unasked for 9.9 s are kept");
+		check(plan.beginFrame(false, 800, 600, 2 * SECOND + 10 * SECOND) == SceneDepth.Plan.Targets.RELEASE,
+				"targets unasked for 10 s are released");
+		check(!plan.made() && plan.beginFrame(false, 800, 600, 13 * SECOND) == SceneDepth.Plan.Targets.NONE,
+				"released targets stay gone while unasked");
+
+		check(plan.beginFrame(true, 800, 600, 14 * SECOND) == SceneDepth.Plan.Targets.MAKE, "an ask after release remakes the targets");
+		check(plan.beginFrame(true, 1024, 768, 15 * SECOND) == SceneDepth.Plan.Targets.REMAKE
+				&& plan.width() == 1024 && plan.height() == 768, "a size change remakes the targets at the new size");
+	}
+
+	private static int count(String text, String part) {
+		int found = 0;
+		for (int at = text.indexOf(part); at >= 0; at = text.indexOf(part, at + 1)) {
+			found++;
+		}
+		return found;
+	}
+
+	private static void check(boolean condition, String message) {
+		if (!condition) {
+			throw new AssertionError(message);
+		}
+	}
+}
