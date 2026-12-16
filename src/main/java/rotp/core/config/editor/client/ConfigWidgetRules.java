@@ -1,6 +1,8 @@
 package rotp.core.config.editor.client;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.math.MathContext;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -217,6 +219,11 @@ public final class ConfigWidgetRules {
 		};
 	}
 
+	// a decimal slider gives a hand at least this many places, and its step is made finer for its default only up to ten
+	// times as many: past that a hand cannot tell the places apart, so the slider holds the default instead
+	private static final int SLIDER_PLACES = 50;
+	private static final int FINEST_SLIDER_PLACES = 500;
+
 	// A slider needs a range a hand can place a value in. A multiplier of 0 to 5000 whose useful values are 1 and 1.5 does not.
 	private static boolean sliderFits(ConfigEntry entry) {
 		Bounds bounds = entry.bounds();
@@ -231,6 +238,12 @@ public final class ConfigWidgetRules {
 		return entry.kind() == Kind.INTEGER ? range <= 200 : range <= 10 || entry.side() == Side.CLIENT && !isAddon(entry);
 	}
 
+	/**
+	 * A slider's step in its stored unit. A whole number steps by one and a Stand's share by five. A decimal steps by a round
+	 * number (1, 2 or 5 times a power of ten) in the unit the player reads: the widest that gives a hand 50 places or more
+	 * and that the default is a multiple of. When only a step for more than 500 places would be, the widest is kept and the
+	 * slider stops on the default ({@link #sliderValue}).
+	 */
 	public static BigDecimal sliderStep(ConfigEntry entry) {
 		// a Stand's share reads in fives: 0 to 500 is a hundred steps under a hand
 		if (isPercent(entry)) {
@@ -239,12 +252,37 @@ public final class ConfigWidgetRules {
 		if (entry.kind() == Kind.INTEGER) {
 			return BigDecimal.ONE;
 		}
-		double range = entry.bounds().maximum() - entry.bounds().minimum();
-		// a rule's value is a round number: a hand on a slider this wide lands on 1.05, not on 1.03
-		if (entry.side() == Side.SERVER && range >= 1) {
-			return new BigDecimal("0.05");
+		ConfigUnits.Unit unit = ConfigUnits.of(entry);
+		BigDecimal minimum = ConfigUnits.shown(unit, entry.bounds().minimum());
+		BigDecimal maximum = ConfigUnits.shown(unit, entry.bounds().maximum());
+		BigDecimal range = maximum.subtract(minimum).abs();
+		BigDecimal widest = BigDecimal.ONE.scaleByPowerOfTen((int) Math.ceil(Math.log10(range.doubleValue())) + 1);
+		while (steps(range, widest) < SLIDER_PLACES) {
+			widest = finerStep(widest);
 		}
-		return BigDecimal.ONE.scaleByPowerOfTen((int) Math.floor(Math.log10(range)) - 2);
+		BigDecimal byDefault = ConfigUnits.shown(unit, entry.defaultValue());
+		if (byDefault.compareTo(minimum) != 0 && byDefault.compareTo(maximum) != 0) {
+			for (BigDecimal step = widest; steps(range, step) <= FINEST_SLIDER_PLACES; step = finerStep(step)) {
+				if (byDefault.remainder(step).signum() == 0) {
+					return ConfigUnits.stored(unit, step).stripTrailingZeros();
+				}
+			}
+		}
+		return ConfigUnits.stored(unit, widest).stripTrailingZeros();
+	}
+
+	private static double steps(BigDecimal range, BigDecimal step) {
+		return range.divide(step, MathContext.DECIMAL64).doubleValue();
+	}
+
+	// the next round step down: 1, 0.5, 0.2, 0.1, 0.05...
+	private static BigDecimal finerStep(BigDecimal step) {
+		BigDecimal plain = step.stripTrailingZeros();
+		return switch (plain.unscaledValue().intValueExact()) {
+			case 1 -> new BigDecimal(BigInteger.valueOf(5), plain.scale() + 1);
+			case 5 -> new BigDecimal(BigInteger.valueOf(2), plain.scale());
+			default -> new BigDecimal(BigInteger.ONE, plain.scale());
+		};
 	}
 
 	public static double sliderFraction(ConfigEntry entry, JsonElement value) {
@@ -253,12 +291,32 @@ public final class ConfigWidgetRules {
 		return (raw - bounds.minimum()) / (bounds.maximum() - bounds.minimum());
 	}
 
+	/**
+	 * The value under a hand at this place: the ends are the bounds, and the default stops the hand within half a step, or
+	 * within half of one of the fewest places a slider gives when its steps are finer.
+	 */
 	public static JsonElement sliderValue(ConfigEntry entry, double fraction) {
 		Bounds bounds = entry.bounds();
-		double raw = bounds.minimum() + Math.max(0, Math.min(1, fraction)) * (bounds.maximum() - bounds.minimum());
-		BigDecimal step = sliderStep(entry);
-		BigDecimal snapped = BigDecimal.valueOf(raw).divide(step, 0, RoundingMode.HALF_UP).multiply(step);
-		snapped = snapped.max(BigDecimal.valueOf(bounds.minimum())).min(BigDecimal.valueOf(bounds.maximum()));
+		BigDecimal minimum = BigDecimal.valueOf(bounds.minimum());
+		BigDecimal maximum = BigDecimal.valueOf(bounds.maximum());
+		BigDecimal snapped;
+		if (fraction <= 0) {
+			snapped = minimum;
+		}
+		else if (fraction >= 1) {
+			snapped = maximum;
+		}
+		else {
+			BigDecimal raw = BigDecimal.valueOf(bounds.minimum() + fraction * (bounds.maximum() - bounds.minimum()));
+			BigDecimal step = sliderStep(entry);
+			snapped = raw.divide(step, 0, RoundingMode.HALF_UP).multiply(step).max(minimum).min(maximum);
+			BigDecimal byDefault = new BigDecimal(entry.defaultValue().getAsString());
+			// a hand moves a pixel at a time and the narrowest row's slider runs 58 (ConfigRowList): a fiftieth is never stepped over
+			BigDecimal hold = step.max(maximum.subtract(minimum).divide(BigDecimal.valueOf(SLIDER_PLACES), MathContext.DECIMAL64));
+			if (raw.subtract(byDefault).abs().multiply(BigDecimal.TWO).compareTo(hold) < 0 && bounds.contains(byDefault.doubleValue())) {
+				snapped = byDefault;
+			}
+		}
 		return entry.kind() == Kind.INTEGER ? new JsonPrimitive(snapped.intValue()) : new JsonPrimitive(snapped.doubleValue());
 	}
 
@@ -271,8 +329,10 @@ public final class ConfigWidgetRules {
 		if (isPercent(entry)) {
 			return valueNumber(entry, value);
 		}
-		if (sliderStep(entry).compareTo(BigDecimal.ONE) >= 0) {
-			return new BigDecimal(value.getAsString()).setScale(0, RoundingMode.HALF_UP).toPlainString();
+		BigDecimal number = new BigDecimal(value.getAsString());
+		// a default between whole steps reads as it is
+		if (sliderStep(entry).compareTo(BigDecimal.ONE) >= 0 && number.stripTrailingZeros().scale() <= 0) {
+			return number.setScale(0, RoundingMode.HALF_UP).toPlainString();
 		}
 		return formatNumber(entry.kind(), value);
 	}

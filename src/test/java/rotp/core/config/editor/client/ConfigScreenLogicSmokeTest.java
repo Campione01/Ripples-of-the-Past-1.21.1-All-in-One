@@ -1,5 +1,6 @@
 package rotp.core.config.editor.client;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -82,7 +83,10 @@ public final class ConfigScreenLogicSmokeTest {
 		aTimeInTicksReadsAndTypesInSeconds();
 		aRatePerTickReadsPerSecond();
 		anAccelerationReadsPerSecondSquared();
+		anAmountPerSpeedReadsPerBlockPerSecond();
 		theRowsShowTheirNumbersInTheirUnit();
+		aSliderStepsRoundlyInTheUnitRead();
+		everySliderReachesItsDefaultInRoundSteps();
 		theAdvancedDrawersHoldTheFineTuning();
 		aLongListOfAnAddonsGroupsOpensWithItsFirst();
 		aSearchFindsTheHudLayoutPage();
@@ -459,23 +463,27 @@ public final class ConfigScreenLogicSmokeTest {
 
 	private static void anAccelerationReadsPerSecondSquared() {
 		// Spin's pulls and gravities add this much speed, in blocks per tick, every tick: SteelBallEntity's return, SpinRope.pull,
-		// SpinSail.sail and the needle's getDefaultGravity, less the lesson's reduction
-		Map<String, Double> spin = new LinkedHashMap<>();
-		spin.put("steel_ball.returnAcceleration", 0.15);
-		spin.put("steel_ball.rope.pullStrength", 0.25);
-		spin.put("cloak_sail.forwardPush", 0.03);
-		spin.put("cholla_cactus.needle.needleGravity", 0.015);
-		spin.put("cholla_cactus.hand_throw.needleThrowGravity", 0.045);
-		spin.put("cholla_cactus.hand_throw.needleGravityReductionPerLesson", 0.007);
-		Map<String, String> shown = Map.of("steel_ball.returnAcceleration", "60", "steel_ball.rope.pullStrength", "100",
-				"cloak_sail.forwardPush", "12", "cholla_cactus.needle.needleGravity", "6", "cholla_cactus.hand_throw.needleThrowGravity", "18",
-				"cholla_cactus.hand_throw.needleGravityReductionPerLesson", "2.8");
-		spin.forEach((path, perTickSquared) -> {
-			ConfigEntry entry = number("rotp_spin/" + path, Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(perTickSquared), new Bounds(0, 1));
+		// SpinSail.sail and the needle's getDefaultGravity, less the lesson's reduction; Tomb of the Boom's magnetism adds
+		// its item and projectile accelerations to a metal's velocity or speed each tick (MagneticMetal.attract)
+		Map<String, Double> accelerations = new LinkedHashMap<>();
+		accelerations.put("rotp_spin/steel_ball.returnAcceleration", 0.15);
+		accelerations.put("rotp_spin/steel_ball.rope.pullStrength", 0.25);
+		accelerations.put("rotp_spin/cloak_sail.forwardPush", 0.03);
+		accelerations.put("rotp_spin/cholla_cactus.needle.needleGravity", 0.015);
+		accelerations.put("rotp_spin/cholla_cactus.hand_throw.needleThrowGravity", 0.045);
+		accelerations.put("rotp_spin/cholla_cactus.hand_throw.needleGravityReductionPerLesson", 0.007);
+		accelerations.put("rotp_tomboftheboom/magnetism.itemAcceleration", 0.18);
+		accelerations.put("rotp_tomboftheboom/magnetism.projectileAcceleration", 0.6);
+		Map<String, String> shown = Map.of("rotp_spin/steel_ball.returnAcceleration", "60", "rotp_spin/steel_ball.rope.pullStrength", "100",
+				"rotp_spin/cloak_sail.forwardPush", "12", "rotp_spin/cholla_cactus.needle.needleGravity", "6",
+				"rotp_spin/cholla_cactus.hand_throw.needleThrowGravity", "18", "rotp_spin/cholla_cactus.hand_throw.needleGravityReductionPerLesson", "2.8",
+				"rotp_tomboftheboom/magnetism.itemAcceleration", "72", "rotp_tomboftheboom/magnetism.projectileAcceleration", "240");
+		accelerations.forEach((key, perTickSquared) -> {
+			ConfigEntry entry = number(key, Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(perTickSquared), new Bounds(0, Double.MAX_VALUE));
 			check(ConfigUnits.of(entry) == ConfigUnits.Unit.PER_TICK_SQUARED_AS_PER_SECOND_SQUARED, entry.key() + " is an acceleration per tick squared");
 			String read = ConfigWidgetRules.fieldNumber(entry, Kind.DECIMAL, entry.value());
-			check(read.equals(shown.get(path)) && new JsonPrimitive(perTickSquared).equals(ConfigWidgetRules.parseNumber(entry, Kind.DECIMAL, read)),
-					entry.key() + " reads " + perTickSquared + " a tick squared as " + shown.get(path) + " a second squared and back: " + read);
+			check(read.equals(shown.get(key)) && new JsonPrimitive(perTickSquared).equals(ConfigWidgetRules.parseNumber(entry, Kind.DECIMAL, read)),
+					entry.key() + " reads " + perTickSquared + " a tick squared as " + shown.get(key) + " a second squared and back: " + read);
 		});
 		ConfigEntry gravity = number("rotp_spin/cholla_cactus.needle.needleGravity", Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(0.015),
 				new Bounds(0, 1));
@@ -500,6 +508,212 @@ public final class ConfigScreenLogicSmokeTest {
 		check(ConfigUnits.textKey(ConfigUnits.Unit.PER_TICK_SQUARED_AS_PER_SECOND_SQUARED).equals(ConfigUnits.TEXT + "per_second_squared")
 						&& ConfigUnits.fallback(ConfigUnits.Unit.PER_TICK_SQUARED_AS_PER_SECOND_SQUARED).equals("%s/s²"),
 				"an acceleration has its text, %s/s squared until a language names it");
+	}
+
+	private static void anAmountPerSpeedReadsPerBlockPerSecond() {
+		// a Cholla's contact damage is speed (blocks per tick) x this (ChollaBlock.entityInside): per block per second it is a
+		// twentieth, so it reads beside the contact speed, which is per second
+		ConfigEntry perSpeed = number("rotp_spin/cholla_cactus.harvest.contactDamagePerSpeed", Side.SERVER, Kind.DECIMAL, null,
+				new JsonPrimitive(3.0), new Bounds(0, 20));
+		check(ConfigUnits.of(perSpeed) == ConfigUnits.Unit.PER_SPEED_PER_TICK_AS_PER_SPEED_PER_SECOND,
+				"the contact damage per speed is an amount per block per tick");
+		check(ConfigWidgetRules.fieldNumber(perSpeed, Kind.DECIMAL, perSpeed.value()).equals("0.15")
+						&& new JsonPrimitive(3.0).equals(ConfigWidgetRules.parseNumber(perSpeed, Kind.DECIMAL, "0.15"))
+						&& ConfigWidgetRules.fieldNumber(perSpeed, Kind.DECIMAL, new JsonPrimitive(2.5)).equals("0.125")
+						&& ConfigWidgetRules.fieldNumber(perSpeed, Kind.DECIMAL, new JsonPrimitive(0.07)).equals("0.0035"),
+				"3 per block a tick reads 0.15 per block a second, and a finer value keeps all its places: 2.5 is 0.125, 0.07 is 0.0035");
+		check(new JsonPrimitive(20.0).equals(ConfigWidgetRules.parseNumber(perSpeed, Kind.DECIMAL, "1"))
+						&& ConfigWidgetRules.parseNumber(perSpeed, Kind.DECIMAL, "1.05") == null
+						&& ConfigWidgetRules.parseNumber(perSpeed, Kind.DECIMAL, "-0.1") == null,
+				"typed per block a second it is kept per block a tick, within the limits (20 a tick is 1 a second)");
+		for (double perTick : new double[] {0, 0.001, 0.07, 1, 2.5, 3, 7.3, 20}) {
+			String read = ConfigWidgetRules.fieldNumber(perSpeed, Kind.DECIMAL, new JsonPrimitive(perTick));
+			JsonElement back = ConfigWidgetRules.parseNumber(perSpeed, Kind.DECIMAL, read);
+			check(back != null && Math.abs(back.getAsDouble() - perTick) < 1e-12, perTick + " per block a tick read as " + read + " and back as " + back);
+		}
+		check(ConfigUnits.textKey(ConfigUnits.Unit.PER_SPEED_PER_TICK_AS_PER_SPEED_PER_SECOND).equals(ConfigUnits.TEXT + "per_block_per_second")
+						&& ConfigUnits.fallback(ConfigUnits.Unit.PER_SPEED_PER_TICK_AS_PER_SPEED_PER_SECOND).equals("%s per block/s"),
+				"an amount per speed has its text, in English until a language names it");
+	}
+
+	private static void aSliderStepsRoundlyInTheUnitRead() {
+		// the widest round step for 50 places or more that the default is a multiple of: 0.12 is none of 0.05, but of 0.02
+		ConfigEntry jitter = number("rotp_spin/ball_breaker.aura.arcJitter", Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(0.12), new Bounds(0, 1));
+		check(ConfigWidgetRules.sliderStep(jitter).compareTo(new BigDecimal("0.02")) == 0 && reachesDefault(jitter)
+						&& ConfigWidgetRules.sliderValue(jitter, 0.5).getAsDouble() == 0.5,
+				"a slider of 0 to 1 whose default is 0.12 steps by 0.02 and reaches it: " + ConfigWidgetRules.sliderStep(jitter));
+		// in the unit read: 0 to 4 a tick reads 0 to 80 a second and the default 0.12 reads 2.4, so 0.2 a second, 0.01 a tick
+		ConfigEntry fall = number("rotp_spin/cloak_sail.maxFallSpeed", Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(0.12), new Bounds(0, 4));
+		check(ConfigWidgetRules.sliderStep(fall).compareTo(new BigDecimal("0.01")) == 0 && reachesDefault(fall)
+						&& ConfigWidgetRules.sliderText(fall, ConfigWidgetRules.sliderValue(fall, 0.5)).equals("40"),
+				"a speed's slider steps roundly per second: " + ConfigWidgetRules.sliderStep(fall));
+		ConfigEntry push = number("rotp_spin/cloak_sail.forwardPush", Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(0.03), new Bounds(0, 1));
+		check(ConfigWidgetRules.sliderStep(push).compareTo(new BigDecimal("0.005")) == 0 && reachesDefault(push),
+				"an acceleration's slider steps by 2 a second squared, which 12 is a multiple of: " + ConfigWidgetRules.sliderStep(push));
+		// a default on no round step a hand can tell apart: two thirds steps by 0.02 and the slider stops on it within half a step
+		double twoThirds = 2 / 3.0;
+		ConfigEntry gate = number("scary_monsters/makeDinosaur.channel.mediumTargets.gate", Side.SERVER, Kind.DECIMAL, null,
+				new JsonPrimitive(twoThirds), new Bounds(0, 1));
+		check(ConfigWidgetRules.sliderStep(gate).compareTo(new BigDecimal("0.02")) == 0 && reachesDefault(gate)
+						&& ConfigWidgetRules.sliderValue(gate, 0.67).getAsDouble() == twoThirds
+						&& ConfigWidgetRules.sliderValue(gate, 0.655).getAsDouble() == 0.66,
+				"a default between round steps is held, and the steps around it stay round");
+		// a hand on the narrowest row's slider (66 wide, 58 to run) moves a fifty-eighth at a time: in hundredths it would step from
+		// 0.34 to 0.36 over a default of 0.35, so the default holds it within a hundredth of the range
+		ConfigEntry approach = number("rotp_example/reach", Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(0.35), new Bounds(0, 1));
+		check(ConfigWidgetRules.sliderStep(approach).compareTo(new BigDecimal("0.01")) == 0
+						&& ConfigWidgetRules.sliderValue(approach, 20 / 58.0).getAsDouble() == 0.35
+						&& ConfigWidgetRules.sliderValue(approach, 21 / 58.0).getAsDouble() == 0.36
+						&& ConfigWidgetRules.sliderValue(approach, 19 / 58.0).getAsDouble() == 0.33,
+				"a pixel's hand stops on the default between its places: " + ConfigWidgetRules.sliderValue(approach, 20 / 58.0));
+		// the ends are the bounds even when they are off the steps
+		ConfigEntry scale = number("standBodyScale.comboScaleMin", Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(0.35), new Bounds(0.0625, 1));
+		check(ConfigWidgetRules.sliderValue(scale, 0).getAsDouble() == 0.0625 && ConfigWidgetRules.sliderValue(scale, 0.001).getAsDouble() == 0.0625
+						&& ConfigWidgetRules.sliderValue(scale, 1).getAsDouble() == 1.0 && reachesDefault(scale),
+				"a slider of 0.0625 to 1 starts at 0.0625: " + ConfigWidgetRules.sliderValue(scale, 0));
+		ConfigEntry edges = number("rotp_example/edges", Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(0.5), new Bounds(0.075, 0.994));
+		check(ConfigWidgetRules.sliderValue(edges, 0).getAsDouble() == 0.075 && ConfigWidgetRules.sliderValue(edges, 1).getAsDouble() == 0.994
+						&& ConfigWidgetRules.sliderValue(edges, 0.5).getAsDouble() == 0.53,
+				"the ends of a slider in hundredths are 0.075 and 0.994, not 0.08 and 0.99: " + ConfigWidgetRules.sliderValue(edges, 0) + " "
+						+ ConfigWidgetRules.sliderValue(edges, 1));
+		// a wide slider with whole steps still reads a default it holds between them as it is
+		ConfigEntry wide = number("hudTestReach", Side.CLIENT, Kind.DECIMAL, null, new JsonPrimitive(12.25), new Bounds(0, 200));
+		check(ConfigWidgetRules.sliderStep(wide).compareTo(BigDecimal.TWO) == 0 && reachesDefault(wide)
+						&& ConfigWidgetRules.sliderText(wide, wide.value()).equals("12.25")
+						&& ConfigWidgetRules.sliderText(wide, new JsonPrimitive(40.0)).equals("40"),
+				"a held default reads 12.25 on a slider in twos, a step reads 40: " + ConfigWidgetRules.sliderText(wide, wide.value()));
+		ConfigEntry count = number("rotp_spin/someCount", Side.SERVER, Kind.INTEGER, null, new JsonPrimitive(7), new Bounds(0, 200));
+		check(ConfigWidgetRules.sliderStep(count).compareTo(BigDecimal.ONE) == 0 && ConfigWidgetRules.sliderValue(count, 0.5).getAsInt() == 100,
+				"a whole number steps by one");
+	}
+
+	/**
+	 * Every slider the screen shows: the core's own settings as they are built, a Stand's shares, and every add-on's and every
+	 * Stand's own numbers from addon-sliders.tsv, which notes each exception and its reason. Each reaches its default, by hand
+	 * and by a mouse a pixel at a time, in 10 to 2000 steps, and a decimal steps by a round number as read.
+	 */
+	private static void everySliderReachesItsDefaultInRoundSteps() {
+		Map<String, ConfigEntry> sliders = new LinkedHashMap<>();
+		List<ConfigEntry> core = new ArrayList<>(rotp.core.config.editor.CommonConfigEditor.entries());
+		core.addAll(ClientConfigEditor.catalog());
+		core.forEach(entry -> sliders.put(entry.key(), entry));
+		long coreSliders = core.stream().filter(entry -> ConfigWidgetRules.isShown(entry) && ConfigWidgetRules.widgetKind(entry) == WidgetKind.SLIDER)
+				.count();
+		// no Stand is registered here: one Stand's shares stand for every Stand's
+		for (String share : List.of("damageVsPlayers", "damageVsMobs", "cooldowns", "staminaCosts", "miningStrength")) {
+			ConfigEntry entry = stand("rotp_kc:king_crimson", share, Kind.INTEGER,
+					new JsonPrimitive(rotp.core.powersystem.standpower.StandTuning.PERCENT_DEFAULT),
+					new Bounds(0, rotp.core.powersystem.standpower.StandTuning.PERCENT_MAX));
+			sliders.put(entry.key(), entry);
+		}
+		Map<String, String> notes = new LinkedHashMap<>();
+		List<String> wrong = new ArrayList<>();
+		int listed = 0;
+		for (String line : resourceLines("/rotp/core/config/addon-sliders.tsv")) {
+			if (line.isBlank() || line.startsWith("#")) {
+				continue;
+			}
+			String[] cells = line.split("\t", -1);
+			Kind kind = Kind.valueOf(cells[2]);
+			JsonElement value = kind == Kind.INTEGER ? new JsonPrimitive(Integer.parseInt(cells[5])) : new JsonPrimitive(Double.parseDouble(cells[5]));
+			ConfigEntry entry = new ConfigEntry(cells[0], rotp.core.config.editor.AddonConfigKeys.group(cells[0]), Side.valueOf(cells[1]), kind, null,
+					value, value, new Bounds(Double.parseDouble(cells[3]), Double.parseDouble(cells[4])), null, List.of(), Restart.NONE, false, null);
+			if (ConfigWidgetRules.widgetKind(entry) != WidgetKind.SLIDER) {
+				wrong.add(cells[0] + " is listed as a slider but is none");
+			}
+			sliders.putIfAbsent(entry.key(), entry);
+			if (!cells[6].isEmpty()) {
+				notes.put(cells[0], cells[6]);
+			}
+			listed++;
+		}
+		int held = 0;
+		int whole = 0;
+		for (ConfigEntry entry : sliders.values()) {
+			if (!ConfigWidgetRules.isShown(entry) || ConfigWidgetRules.widgetKind(entry) != WidgetKind.SLIDER) {
+				continue;
+			}
+			String note = notes.getOrDefault(entry.key(), "");
+			BigDecimal step = ConfigWidgetRules.sliderStep(entry);
+			double steps = BigDecimal.valueOf(entry.bounds().maximum()).subtract(BigDecimal.valueOf(entry.bounds().minimum()))
+					.divide(step, java.math.MathContext.DECIMAL64).doubleValue();
+			if (!reachesDefault(entry)) {
+				wrong.add(entry.key() + ": its default " + entry.defaultValue() + " is out of a hand's reach, it lands on "
+						+ ConfigWidgetRules.sliderValue(entry, ConfigWidgetRules.sliderFraction(entry, entry.defaultValue())));
+			}
+			// a mouse moves a pixel at a time over a track 58 to 120 long (a row's control is 66 to 128 wide, less the slider's 8);
+			// a default nearer an end than one pixel of the shortest track is the row's reset button's to give back
+			double place = ConfigWidgetRules.sliderFraction(entry, entry.defaultValue());
+			if (Math.min(place, 1 - place) >= 1 / 58.0) {
+				for (int track = 58; track <= 120; track++) {
+					if (!reachesDefaultOn(entry, track)) {
+						wrong.add(entry.key() + ": a mouse on a track " + track + " long passes over its default " + entry.defaultValue());
+						break;
+					}
+				}
+			}
+			if (steps > 2000) {
+				wrong.add(entry.key() + ": " + steps + " steps are more than a hand can tell apart");
+			}
+			boolean wholeNumbers = entry.kind() == Kind.INTEGER && steps < 10;
+			if (steps < 10 && !note.startsWith("whole numbers")) {
+				wrong.add(entry.key() + ": only " + steps + " steps, with no reason given");
+			}
+			else if (note.startsWith("whole numbers") && !wholeNumbers) {
+				wrong.add(entry.key() + " is noted as a few whole numbers but has " + steps + " steps of " + step);
+			}
+			whole += wholeNumbers ? 1 : 0;
+			if (entry.kind() == Kind.DECIMAL && !ConfigWidgetRules.isPercent(entry)) {
+				ConfigUnits.Unit unit = ConfigUnits.of(entry);
+				BigDecimal shownStep = ConfigUnits.shown(unit, step.doubleValue()).stripTrailingZeros();
+				if (shownStep.unscaledValue().intValue() != 1 && shownStep.unscaledValue().intValue() != 2 && shownStep.unscaledValue().intValue() != 5) {
+					wrong.add(entry.key() + " steps by " + shownStep.toPlainString() + " as read, no round number");
+				}
+				BigDecimal byDefault = new BigDecimal(entry.defaultValue().getAsString());
+				BigDecimal shownDefault = ConfigUnits.shown(unit, entry.defaultValue()).stripTrailingZeros();
+				boolean between = shownDefault.remainder(shownStep).signum() != 0
+						&& byDefault.compareTo(BigDecimal.valueOf(entry.bounds().minimum())) != 0
+						&& byDefault.compareTo(BigDecimal.valueOf(entry.bounds().maximum())) != 0;
+				if (between != note.startsWith("held")) {
+					wrong.add(between
+							? entry.key() + ": its default " + shownDefault.toPlainString() + " is between steps of " + shownStep.toPlainString() + ", with no reason given"
+							: entry.key() + " is noted as held but its default " + shownDefault.toPlainString() + " is on a step of " + shownStep.toPlainString());
+				}
+				held += between ? 1 : 0;
+			}
+		}
+		check(wrong.isEmpty(), wrong.size() + " sliders are wrong: " + String.join("; ", wrong));
+		check(compactSource("src/main/java/rotp/core/config/client/screen/ConfigRowList.java")
+				.contains("intcontrolWidth=Math.max(66,Math.min(128,width*36/100));"), "a row's control is 66 to 128 wide, as the scan's mouse takes it");
+		check(coreSliders >= 50 && listed >= 370 && whole + held == notes.size(),
+				"the scan saw the core's " + coreSliders + " sliders and the " + listed + " listed, and each note named a real exception: "
+						+ whole + " few whole numbers, " + held + " held defaults, " + notes.size() + " notes");
+	}
+
+	private static boolean reachesDefault(ConfigEntry entry) {
+		JsonElement reached = ConfigWidgetRules.sliderValue(entry, ConfigWidgetRules.sliderFraction(entry, entry.defaultValue()));
+		return new BigDecimal(reached.getAsString()).compareTo(new BigDecimal(entry.defaultValue().getAsString())) == 0;
+	}
+
+	private static boolean reachesDefaultOn(ConfigEntry entry, int track) {
+		BigDecimal byDefault = new BigDecimal(entry.defaultValue().getAsString());
+		long nearest = Math.round(ConfigWidgetRules.sliderFraction(entry, entry.defaultValue()) * track);
+		for (long pixel = Math.max(0, nearest - 2); pixel <= Math.min(track, nearest + 2); pixel++) {
+			if (new BigDecimal(ConfigWidgetRules.sliderValue(entry, pixel / (double) track).getAsString()).compareTo(byDefault) == 0) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static List<String> resourceLines(String path) {
+		try (java.io.InputStream in = ConfigScreenLogicSmokeTest.class.getResourceAsStream(path)) {
+			check(in != null, path + " is on the test classpath");
+			return new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).lines().toList();
+		}
+		catch (java.io.IOException unreadable) {
+			throw new AssertionError("cannot read " + path, unreadable);
+		}
 	}
 
 	private static void theRowsShowTheirNumbersInTheirUnit() {
