@@ -14,6 +14,10 @@ import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.client.standskin.sprites.AbilityIconSprites;
 import rotp.core.client.textsymbols.IconSymbols;
+import rotp.core.client.ui.UiLook;
+import rotp.core.client.ui.hud_power.PaperSlotRules;
+import rotp.core.client.ui.hud_power.SlotFrameAtlas;
+import rotp.core.client.ui.hud_power.SlotFrames;
 import rotp.core.client.ui.screen_jojomenu.IJojoMenuScreen;
 import rotp.core.client.ui.screen_jojomenu.JojoMenuTabs;
 import rotp.core.client.ui.screen_jojomenu.PaperButton;
@@ -23,6 +27,7 @@ import rotp.core.client.ui.screen_widgets.ImageButton2;
 import rotp.core.client.ui.text.StandSkillText;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.ui.utils.GuiIcon;
+import rotp.core.client.ui.utils.HoverTip;
 import rotp.core.client.ui.utils.ScrollGrip;
 import rotp.core.client.ui.utils.Scrolling;
 import rotp.core.client.ui.utils.ScrollingText;
@@ -94,6 +99,7 @@ public class StandSkillsScreen extends Screen implements IJojoMenuScreen {
 	protected Button resetSkillsButton;
 	protected Button learnAllSkillsButton;
 	protected MutableTooltipWrapper learnSkillTooltip;
+	private final HoverTip hoverTip = HoverTip.onPaper();
 	protected Map<String, ConditionCheck> unlockSkillChecks = new HashMap<>();
 	
 	protected Button deselectSkillButton;
@@ -170,7 +176,6 @@ public class StandSkillsScreen extends Screen implements IJojoMenuScreen {
 								PowerClass.STAND, standPower.getPowerType().getId(), selectedSkill.skillName));
 					}
 				}));
-		trainSkillButton.setTooltip(Tooltip.create(Component.translatable("jojo_ripples.stand_skills.train.creative_only")));
 		
 		resetSkillsButton = this.addRenderableWidget(new PaperButton(x + 154, y + 201, 70, 20, 
 				Component.translatable("jojo_ripples.stand_skills.reset"), 
@@ -258,6 +263,8 @@ public class StandSkillsScreen extends Screen implements IJojoMenuScreen {
 		
 		int spriteX = skillListX + 2;
 		int spriteY = skillListY + 4;
+		boolean steel = !UiLook.classic();
+		int textX = spriteX + PaperSlotRules.rowText(!steel);
 		AbilityIconSprites abilityIconSprites = StandSkinsLoader.getInstance().abilityIcons;
 		UnlockableSkill hovered = getHoveredSkill(mouseX, mouseY);
 		
@@ -266,20 +273,28 @@ public class StandSkillsScreen extends Screen implements IJojoMenuScreen {
 			int expCostColor = !isUnlocked ? getExpCostColor(skill) : STAND_EXP_NUMBER_COLOR;
 			boolean unlockedOrOnlyMissingStandExp = expCostColor == STAND_EXP_NUMBER_COLOR;
 			int skillSpriteColor = unlockedOrOnlyMissingStandExp ? BlitFloat.NO_TINT : 0x40404040;
+			boolean chosen = skill == selectedSkill;
+			if (steel) {
+				SlotFrames.renderPaper(guiGraphics.pose(), spriteX - 1, spriteY - 1,
+						PaperSlotRules.skillSlot(chosen, !unlockedOrOnlyMissingStandExp));
+			}
 			
 			TextureAtlasSprite icon = abilityIconSprites.getSkillIcon(skill, standPower, standSkin);
 			RenderSystem.enableBlend();
 			RenderSystem.defaultBlendFunc();
 			BlitFloat.blit(guiGraphics.pose(), minecraft, icon, 
 					spriteX, spriteY, 16, 16, 0, skillSpriteColor);
+			if (steel) {
+				renderPaperMarks(guiGraphics, spriteX - 1, spriteY - 1, chosen, !unlockedOrOnlyMissingStandExp);
+			}
 			
 			if (isUnlocked) {
-				guiGraphics.drawString(font, String.valueOf(IconSymbols.CHECKMARK), spriteX + 18, spriteY + 4, 0xFFFFFFFF);
+				guiGraphics.drawString(font, String.valueOf(IconSymbols.CHECKMARK), textX, spriteY + 4, 0xFFFFFFFF);
 			}
 			else {
 				int expToUnlock = skill.expToUnlock;
 				String expCostLine = expToUnlock > 0 ? String.valueOf(expToUnlock) : "-";
-				guiGraphics.drawString(font, expCostLine, spriteX + 18, spriteY + 4, expCostColor, false);
+				guiGraphics.drawString(font, expCostLine, textX, spriteY + 4, expCostColor, false);
 			}
 			if (skill.implemented.rowTint != 0) {
 				guiGraphics.fill(spriteX - 1, spriteY - 1, spriteX + 37, spriteY + 17, skill.implemented.rowTint);
@@ -384,8 +399,6 @@ public class StandSkillsScreen extends Screen implements IJojoMenuScreen {
 				standExpTooltip.add(Component.translatable("jojo_ripples.stand_exp.skills_left", expSummary.remainingSkills)
 						.withStyle(ChatFormatting.BLACK).getVisualOrderText());
 			}
-			standExpTooltip.addAll(Tooltip.splitTooltip(minecraft, Component.translatable("jojo_ripples.stand_exp.desc")
-					.withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC)));
 			setTooltipForNextRenderPass(standExpTooltip);
 		}
 		else {
@@ -395,6 +408,9 @@ public class StandSkillsScreen extends Screen implements IJojoMenuScreen {
 		for (Renderable renderable : this.renderables) {
 			renderable.render(guiGraphics, mouseX, mouseY, p_283123_);
 		}
+		hoverTip.offer(trainSkillButton, mouseX, mouseY,
+				() -> List.of(Component.translatable("jojo_ripples.stand_skills.train.creative_only")));
+		hoverTip.render(guiGraphics, font, mouseX, mouseY);
 	}
 	
 	public static final int STAND_EXP_NUMBER_COLOR = 0x00A000;
@@ -415,10 +431,10 @@ public class StandSkillsScreen extends Screen implements IJojoMenuScreen {
 	}
 
 	/*
-	 * Under the skills: a line, the label and a row per passive skill, its icon (grey while it is locked, filled from the
-	 * top for its cooldown as on the action HUD) and a check mark when it is ready, the seconds of its cooldown, or a dash
-	 * while it is locked. Returns the label's scale when the label is cut by the list's edge even at the smallest size,
-	 * so that hovering it shows it whole; else 0.
+	 * Under the skills: a line, the label and a row per passive skill, its icon (grey while it is locked, its cooldown over
+	 * it as on the action HUD) and a check mark when it is ready, the seconds of its cooldown, or a dash while it is
+	 * locked. Returns the label's scale when the label is cut by the list's edge even at the smallest size, so that
+	 * hovering it shows it whole; else 0.
 	 */
 	private float renderPassives(GuiGraphics guiGraphics, int skillListX, int skillListY, AbilityIconSprites icons,
 			float partialTick) {
@@ -437,36 +453,60 @@ public class StandSkillsScreen extends Screen implements IJojoMenuScreen {
 		guiGraphics.drawString(font, label, 0, 0, PASSIVE_LABEL_COLOR, false);
 		guiGraphics.pose().popPose();
 
+		boolean steel = !UiLook.classic();
 		for (int i = 0; i < passives.size(); i++) {
 			Ability passive = passives.get(i);
 			int spriteX = skillListX + 2;
 			int spriteY = skillListY + SkillListLayout.passiveRowTop(skillCount, i) + SkillListLayout.ROW_GAP;
+			int textX = spriteX + PaperSlotRules.rowText(!steel);
 			boolean unlocked = passive.isAbilityUnlocked(standPower);
+			float ratio = standPower.getAbilityCooldownRatio(passive.name(), partialTick);
+			boolean chosen = passive == selectedPassive;
+			if (steel) {
+				SlotFrames.renderPaper(guiGraphics.pose(), spriteX - 1, spriteY - 1, PaperSlotRules.passiveSlot(chosen, unlocked, ratio > 0));
+			}
 			TextureAtlasSprite icon = icons.getAbilityIcon(passive, standPower, standSkin);
 			RenderSystem.enableBlend();
 			RenderSystem.defaultBlendFunc();
 			BlitFloat.blit(guiGraphics.pose(), minecraft, icon, spriteX, spriteY, 16, 16, 0,
 					unlocked ? BlitFloat.NO_TINT : 0x40404040);
-			float ratio = standPower.getAbilityCooldownRatio(passive.name(), partialTick);
-			if (ratio > 0) {
+			if (ratio > 0 && steel) {
+				SlotFrames.renderCooldownVeil(guiGraphics, spriteX, spriteY, ratio);
+				RenderSystem.enableBlend();
+				RenderSystem.defaultBlendFunc();
+			}
+			else if (ratio > 0) {
 				int fillTop = spriteY + Math.round(16 * (1 - ratio));
 				guiGraphics.fill(spriteX, fillTop, spriteX + 16, spriteY + 16, COOLDOWN_OVERLAY_COLOR);
 				RenderSystem.enableBlend();
 				RenderSystem.defaultBlendFunc();
 			}
+			if (steel) {
+				renderPaperMarks(guiGraphics, spriteX - 1, spriteY - 1, chosen, !unlocked);
+			}
 			int cooldown = standPower.getAbilityCooldown(passive.name());
 			if (!unlocked) {
-				guiGraphics.drawString(font, "-", spriteX + 18, spriteY + 4, LOCKED_COLOR, false);
+				guiGraphics.drawString(font, "-", textX, spriteY + 4, LOCKED_COLOR, false);
 			}
 			else if (cooldown > 0) {
 				guiGraphics.drawString(font, Component.translatable("jojo_ripples.stand_skills.passive.seconds",
-						SkillListLayout.secondsShown(cooldown)), spriteX + 18, spriteY + 4, PASSIVE_COOLDOWN_COLOR, false);
+						SkillListLayout.secondsShown(cooldown)), textX, spriteY + 4, PASSIVE_COOLDOWN_COLOR, false);
 			}
 			else {
-				guiGraphics.drawString(font, String.valueOf(IconSymbols.CHECKMARK), spriteX + 18, spriteY + 4, 0xFFFFFFFF);
+				guiGraphics.drawString(font, String.valueOf(IconSymbols.CHECKMARK), textX, spriteY + 4, 0xFFFFFFFF);
 			}
 		}
 		return labelWidth * scale > SkillListLayout.LABEL_ROOM ? scale : 0;
+	}
+
+	// over a row's icon in the R775 look: the chosen row's ring drawn again, so that a full icon does not hide it; a padlock
+	private void renderPaperMarks(GuiGraphics guiGraphics, int slotX, int slotY, boolean chosen, boolean locked) {
+		if (chosen) {
+			SlotFrames.renderPaperOverlay(guiGraphics.pose(), slotX, slotY, SlotFrameAtlas.PaperOverlay.CHOSEN);
+		}
+		if (locked) {
+			SlotFrames.renderPaperPadlock(guiGraphics.pose(), slotX, slotY);
+		}
 	}
 
 	private boolean isOverPassivesLabel(double mouseX, double mouseY) {
@@ -480,12 +520,12 @@ public class StandSkillsScreen extends Screen implements IJojoMenuScreen {
 		return pos >= top && pos < top + SkillListLayout.PASSIVE_HEADER;
 	}
 
-	// the controls box of a passive skill: that it takes no key, then whether it is locked, cooling down or ready
+	// the controls box of a passive skill: whether it is locked, cooling down or ready
 	private void updatePassiveState(float partialTick) {
 		if (selectedPassive == null) {
 			return;
 		}
-		MutableComponent state = Component.translatable("jojo_ripples.stand_skills.passive").append("\n");
+		MutableComponent state = Component.empty();
 		ConditionCheck unlock = selectedPassive.getUnlockConditionCheck(standPower);
 		int cooldown = standPower.getAbilityCooldown(selectedPassive.name());
 		if (!unlock.isPositive()) {
@@ -654,6 +694,7 @@ public class StandSkillsScreen extends Screen implements IJojoMenuScreen {
 
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
+		hoverTip.cancel();
 		if (clickTab(mouseX, mouseY, button, this)) return true;
 		if (ScrollGrip.clicked(mouseX, mouseY, button, skillListGrip, descriptionGrip, controlsGrip)) {
 			return true;
@@ -692,6 +733,7 @@ public class StandSkillsScreen extends Screen implements IJojoMenuScreen {
 
 	@Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+		hoverTip.cancel();
 		if (
 				skillDescription.mouseScrolled(mouseX, mouseY, scrollX, scrollY) || 
 				skillControls.mouseScrolled(mouseX, mouseY, scrollX, scrollY)) {
@@ -703,6 +745,7 @@ public class StandSkillsScreen extends Screen implements IJojoMenuScreen {
 
 	@Override
 	public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+		hoverTip.cancel();
 		return ScrollGrip.dragged(mouseY, button, skillListGrip, descriptionGrip, controlsGrip)
 				|| super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
 	}

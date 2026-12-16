@@ -58,6 +58,11 @@ public final class SlotFrames {
 		blit(pose, x, y, overlay.u(), overlay.v(), SlotFrameAtlas.PAPER_CELL, SlotFrameAtlas.PAPER_CELL, BlitFloat.NO_TINT);
 	}
 
+	/** The paper padlock in the bottom-right corner of the paper slot at (x, y). */
+	public static void renderPaperPadlock(PoseStack pose, float x, float y) {
+		renderSprite(pose, x + PaperSlotRules.padlockX(), y + PaperSlotRules.padlockY(), SlotFrameAtlas.Sprite.PADLOCK_PAPER);
+	}
+
 	/** Over a 16 px icon at (iconX, iconY): the cooldown still to run, veiled from below, the veil's top row lit. */
 	public static void renderCooldownVeil(GuiGraphics guiGraphics, float iconX, float iconY, float ratio) {
 		int rows = SlotFrameAtlas.veilRows(ratio);

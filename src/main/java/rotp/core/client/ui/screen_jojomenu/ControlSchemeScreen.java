@@ -1,6 +1,5 @@
 package rotp.core.client.ui.screen_jojomenu;
 
-import rotp.core.client.ui.utils.CjkText;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -18,10 +17,15 @@ import rotp.core.client.input.controlscheme.HotbarSelectionRules;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.client.standskin.sprites.AbilityIconSprites;
+import rotp.core.client.ui.UiLook;
+import rotp.core.client.ui.hud_power.PaperSlotRules;
 import rotp.core.client.ui.hud_power.PowerHud;
 import rotp.core.client.ui.hud_power.PowerHudControlsElement;
+import rotp.core.client.ui.hud_power.SlotFrameAtlas;
+import rotp.core.client.ui.hud_power.SlotFrames;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.ui.utils.GuiIcon;
+import rotp.core.client.ui.utils.HoverTipRules;
 import rotp.core.client.ui.utils.ResetConfirmScreen;
 import rotp.core.client.ui.utils.ResetConfirmation;
 import rotp.core.client.ui.utils.ScrollGrip;
@@ -38,6 +42,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 
 import net.minecraft.ChatFormatting;
+import net.minecraft.Util;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -57,7 +62,8 @@ import org.lwjgl.glfw.GLFW;
 /**
  * Controls editor (1.16 HudLayoutEditingScreen): hotbar order (LMB drag), hidden slots (RMB),
  * extra per-ability keys with press and HUD modes, reset, hotbars on/off and Minecraft controls.
- * Changes are saved per power type by {@link AllControlSchemes}.
+ * Changes are saved per power type by {@link AllControlSchemes}. Its slots are the R775 paper slots, or ROTP's with
+ * their outlines and fills and the two mouse button lines over the hotbars in the classic look ({@link UiLook}).
  */
 public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 	protected ResourceLocation texture;
@@ -86,6 +92,8 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 	protected int keybindsY;
 	protected int keybindRowsY;
 	protected int keybindRowsShown;
+	// the R775 look has no instruction lines: a slot's mouse buttons show in its tooltip once the pointer has rested on it
+	protected final HoverTipRules.Timer slotCue = new HoverTipRules.Timer();
 	// the sidebar of every power's abilities scrolls inside the window's right panel, with the paper bar at its edge
 	protected static final int SIDEBAR_LEFT = 229;
 	protected static final int SIDEBAR_TOP = 4;
@@ -219,6 +227,8 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 
 	protected static final int EDITOR_X = 8;
 	protected static final int HOTBARS_Y = 26;
+	// with no instruction lines over them, the hotbars start level with the sidebar's first power icon
+	protected static final int STEEL_HOTBARS_Y = 6;
 	protected static final int HOTBAR_SLOTS_IN_ROW = 12;
 	protected static final int KEYBIND_ROW_HEIGHT = 20;
 	protected static final int BOTTOM_BUTTONS_Y = 205;
@@ -231,7 +241,7 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 	protected void layoutEditor() {
 		slotPositions.clear();
 		customBinds.clear();
-		int y = HOTBARS_Y;
+		int y = UiLook.classic() ? HOTBARS_Y : STEEL_HOTBARS_Y;
 		if (scheme != null) {
 			boolean groupNames = scheme.moveGroups.size() > 1;
 			for (MoveGroup group : scheme.moveGroups.values()) {
@@ -295,7 +305,7 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 					entry.group.binds.remove(bind);
 					if (capturingBind == bind) capturingBind = null;
 					onEdited();
-				}).bounds(x + 204, rowY, 16, 18).tooltip(Tooltip.create(Component.translatable("jojo.screen.edit_hud_layout.remove"))).build());
+				}).bounds(x + 204, rowY, 16, 18).build());
 			}
 
 			addRenderableWidget(Button.builder(Component.translatable("jojo.screen.edit_hud_layout.reset"), button -> ResetConfirmation.ask(
@@ -312,8 +322,7 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 					Component.translatable("jojo.screen.edit_hud_layout.hotbars"), scheme.hotbarsEnabled), button -> {
 				scheme.hotbarsEnabled = !scheme.hotbarsEnabled;
 				onEdited();
-			}).bounds(x + 64, y + BOTTOM_BUTTONS_Y, 84, 18).tooltip(Tooltip.create(Component.translatable(scheme.hotbarsEnabled
-					? "jojo.screen.edit_hud_layout.hotbars_on" : "jojo.screen.edit_hud_layout.hotbars_off"))).build());
+			}).bounds(x + 64, y + BOTTOM_BUTTONS_Y, 84, 18).build());
 
 			Button addKey = addRenderableWidget(Button.builder(Component.translatable("jojo.screen.edit_hud_layout.add_keybind"), button -> {
 				if (selectedAbility != null) {
@@ -325,13 +334,13 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 					keybindScroll = Math.max(0, customBinds.size() - keybindRowsShown);
 					rebuildWidgets();
 				}
-			}).bounds(x + 234, y + BOTTOM_BUTTONS_Y, 80, 18).tooltip(Tooltip.create(Component.translatable("jojo.screen.edit_hud_layout.hint.keybinds"))).build());
+			}).bounds(x + 234, y + BOTTOM_BUTTONS_Y, 80, 18).build());
 			addKey.active = selectedAbility != null;
 		}
 
 		addRenderableWidget(Button.builder(Component.translatable("options.controls"), button -> {
 			minecraft.setScreen(new KeyBindsScreen(this, minecraft.options));
-		}).bounds(x + 150, y + BOTTOM_BUTTONS_Y, 76, 18).tooltip(Tooltip.create(Component.translatable("jojo.screen.edit_hud_layout.mc_controls"))).build());
+		}).bounds(x + 150, y + BOTTOM_BUTTONS_Y, 76, 18).build());
 	}
 
 	protected MoveGroup groupFor(String abilityName) {
@@ -437,6 +446,7 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 
 		int x = getWindowX(this);
 		int y = getWindowY(this);
+		boolean steel = !UiLook.classic();
 
 		RenderSystem.enableBlend();
 		// Sidebar with all the abilities, cut at the panel and moved by its bar
@@ -450,6 +460,10 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 			int powerIconY = SLOTS_Y_OFFSET + y + powerClassLine.y;
 			Power<?> power = powerClassLine.powerClass.get(minecraft.player);
 
+			// the power icon stays whole: the edited power's slot lies behind it
+			if (powerClassLine.powerClass == editedPowerClass && steel) {
+				SlotFrames.renderPaper(guiGraphics.pose(), powerIconX - 1, powerIconY - 1, SlotFrameAtlas.Paper.EDITED);
+			}
 			if (powerClassLine.powerClass == PowerClass.STAND) {
 				PowerHud.renderClientStandIcon(guiGraphics.pose(), powerIconX, powerIconY);
 			}
@@ -458,7 +472,7 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 				ResourceLocation powerIcon = ResourceLocation.fromNamespaceAndPath(powerTypeId.getNamespace(), "textures/power/" + powerTypeId.getPath() + ".png");
 				BlitFloat.blit(guiGraphics.pose(), minecraft, powerIcon, powerIconX, powerIconY, 16, 16, 0, BlitFloat.NO_TINT);
 			}
-			if (powerClassLine.powerClass == editedPowerClass) {
+			if (powerClassLine.powerClass == editedPowerClass && !steel) {
 				guiGraphics.renderOutline(powerIconX - 1, powerIconY - 1, 18, 18, 0xFF404040);
 			}
 		}
@@ -474,11 +488,20 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 			int abilityX = ability.x + x;
 			int abilityY = ability.y + y;
 
-			abilitySlot.render(pose, abilityX, abilityY);
+			boolean chosen = ability.equals(selectedAbility);
+			if (steel) {
+				SlotFrames.renderPaper(pose, abilityX, abilityY, chosen ? SlotFrameAtlas.Paper.CHOSEN : SlotFrameAtlas.Paper.NORMAL);
+			}
+			else {
+				abilitySlot.render(pose, abilityX, abilityY);
+			}
 			BlitFloat.blit(pose, minecraft, abilitySprite,
 					abilityX + (SLOT_WIDTH - ICON_WIDTH) / 2,
 					abilityY + (SLOT_HEIGHT - ICON_HEIGHT) / 2, ICON_WIDTH, ICON_HEIGHT, 0, BlitFloat.NO_TINT);
-			if (ability.equals(selectedAbility)) {
+			if (chosen && steel) {
+				SlotFrames.renderPaperOverlay(pose, abilityX, abilityY, SlotFrameAtlas.PaperOverlay.CHOSEN);
+			}
+			else if (chosen) {
 				guiGraphics.renderOutline(abilityX, abilityY, SLOT_WIDTH, SLOT_HEIGHT, 0xFFD0A000);
 			}
 		}
@@ -492,12 +515,14 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 		HotbarSlot hoveredSlot = null;
 		SlotPos hoveredPos = getHotbarSlotAt(mouseX, mouseY);
 		if (scheme == null) {
-			guiGraphics.drawString(font, Component.translatable("jojo.screen.edit_hud_layout.no_power"), x + EDITOR_X, y + 6, 0x404040, false);
 			keybindGrip.bar(0, 0, 0, 0);
 		}
 		else {
-			guiGraphics.drawString(font, Component.translatable("jojo.screen.edit_hud_layout.hint.lmb"), x + EDITOR_X, y + 5, 0x404040, false);
-			guiGraphics.drawString(font, Component.translatable("jojo.screen.edit_hud_layout.hint.rmb"), x + EDITOR_X, y + 14, 0x404040, false);
+			boolean instructionLines = UiLook.classic();
+			if (instructionLines) {
+				guiGraphics.drawString(font, Component.translatable("jojo.screen.edit_hud_layout.hint.lmb"), x + EDITOR_X, y + 5, 0x404040, false);
+				guiGraphics.drawString(font, Component.translatable("jojo.screen.edit_hud_layout.hint.rmb"), x + EDITOR_X, y + 14, 0x404040, false);
+			}
 
 			MoveGroup lastGroup = null;
 			for (SlotPos pos : slotPositions) {
@@ -507,11 +532,20 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 				lastGroup = pos.group;
 				HotbarSlot slot = pos.hotbar.layout.get(pos.index);
 				if (pos.hotbar == dragHotbar && pos.index == dragFrom) {
-					abilitySlot.render(pose, x + pos.x, y + pos.y);
+					if (steel) {
+						SlotFrames.renderPaper(pose, x + pos.x, y + pos.y, SlotFrameAtlas.Paper.NORMAL);
+					}
+					else {
+						abilitySlot.render(pose, x + pos.x, y + pos.y);
+					}
 					continue;
 				}
 				renderHotbarSlot(guiGraphics, slot, x + pos.x, y + pos.y, abilityIconSprites, standSkin);
-				if (dragHotbar != null && pos == hoveredPos && pos.hotbar == dragHotbar) {
+				boolean dropTarget = dragHotbar != null && pos == hoveredPos && pos.hotbar == dragHotbar;
+				if (dropTarget && steel) {
+					SlotFrames.renderPaperOverlay(pose, x + pos.x, y + pos.y, SlotFrameAtlas.PaperOverlay.DROP);
+				}
+				else if (dropTarget) {
 					guiGraphics.renderOutline(x + pos.x, y + pos.y, SLOT_WIDTH, SLOT_HEIGHT, 0xFF00A000);
 				}
 			}
@@ -529,7 +563,12 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 			for (int row = 0; row < keybindRowsShown && keybindScroll + row < customBinds.size(); row++) {
 				Bind bind = customBinds.get(keybindScroll + row).bind;
 				int rowY = y + keybindRowsY + row * KEYBIND_ROW_HEIGHT;
-				abilitySlot.render(pose, x + 6, rowY);
+				if (steel) {
+					SlotFrames.renderPaper(pose, x + 6, rowY, SlotFrameAtlas.Paper.NORMAL);
+				}
+				else {
+					abilitySlot.render(pose, x + 6, rowY);
+				}
 				Ability ability = editedPower.getMoveset().getAbility(bind.ability.abilityName());
 				if (ability != null) {
 					BlitFloat.blit(pose, minecraft, abilityIconSprites.getAbilityIcon(ability, editedPower, standSkin),
@@ -542,6 +581,7 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 		}
 
 
+		boolean cue = slotCue.step(steel && hoveredSlot != null ? hoveredPos : null, Util.getMillis());
 		AbilityEntry hoveredMovesetAbility = getMovesetAbilitySlotAt(mouseX, mouseY);
 		if (hoveredMovesetAbility != null) {
 			Ability ability = hoveredMovesetAbility.ability;
@@ -557,16 +597,14 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 			if (hoveredSlot.hidden) {
 				lines.add(Component.translatable("jojo.screen.edit_hud_layout.hidden").withStyle(ChatFormatting.DARK_RED).getVisualOrderText());
 			}
+			if (cue) {
+				lines.add(Component.translatable("jojo.screen.edit_hud_layout.hint.lmb").withStyle(ChatFormatting.DARK_GRAY).getVisualOrderText());
+				lines.add(Component.translatable("jojo.screen.edit_hud_layout.hint.rmb").withStyle(ChatFormatting.DARK_GRAY).getVisualOrderText());
+			}
 			if (!lines.isEmpty()) {
 				TooltipParams.set(TooltipParams.paperStyle());
 				setTooltipForNextRenderPass(lines);
 			}
-		}
-		else if (scheme != null && isInKeybindsHeader(mouseX, mouseY)) {
-			setTooltipForNextRenderPass(CjkText.split(font, Component.translatable("jojo.screen.edit_hud_layout.hint.keybinds"), 200));
-		}
-		else if (scheme != null && mouseY - y >= 4 && mouseY - y < HOTBARS_Y - 2 && mouseX - x >= EDITOR_X && mouseX - x < 226) {
-			setTooltipForNextRenderPass(CjkText.split(font, Component.translatable("jojo.screen.edit_hud_layout.hint.hotbars"), 200));
 		}
 		else {
 			renderTabTooltip(guiGraphics, this, mouseX, mouseY);
@@ -575,6 +613,10 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 
 	protected void renderHotbarSlot(GuiGraphics guiGraphics, HotbarSlot slot, int slotX, int slotY,
 			AbilityIconSprites abilityIconSprites, StandSkin standSkin) {
+		if (!UiLook.classic()) {
+			renderSteelHotbarSlot(guiGraphics, slot, slotX, slotY, abilityIconSprites, standSkin);
+			return;
+		}
 		PoseStack pose = guiGraphics.pose();
 		abilitySlot.render(pose, slotX, slotY);
 		Ability ability = slotAbility(slot);
@@ -589,6 +631,25 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 			if (slot.hidden) {
 				guiGraphics.fill(slotX + 2, slotY + SLOT_HEIGHT / 2 - 1, slotX + SLOT_WIDTH - 2, slotY + SLOT_HEIGHT / 2 + 1, 0xFFB02020);
 			}
+		}
+	}
+
+	/** The R775 paper slot: struck when hidden from the HUD, padlocked while the hotbars are off. */
+	protected void renderSteelHotbarSlot(GuiGraphics guiGraphics, HotbarSlot slot, int slotX, int slotY,
+			AbilityIconSprites abilityIconSprites, StandSkin standSkin) {
+		PoseStack pose = guiGraphics.pose();
+		SlotFrames.renderPaper(pose, slotX, slotY, PaperSlotRules.hotbarSlot(scheme.hotbarsEnabled, slot.hidden));
+		Ability ability = slotAbility(slot);
+		if (ability != null) {
+			BlitFloat.blit(pose, minecraft, abilityIconSprites.getAbilityIcon(ability, editedPower, standSkin),
+					slotX + (SLOT_WIDTH - ICON_WIDTH) / 2, slotY + (SLOT_HEIGHT - ICON_HEIGHT) / 2,
+					ICON_WIDTH, ICON_HEIGHT, 0, PaperSlotRules.hotbarIconTint(scheme.hotbarsEnabled, slot.hidden));
+		}
+		if (slot.hidden) {
+			SlotFrames.renderPaperOverlay(pose, slotX, slotY, SlotFrameAtlas.PaperOverlay.STRIKE);
+		}
+		if (!scheme.hotbarsEnabled) {
+			SlotFrames.renderPaperPadlock(pose, slotX, slotY);
 		}
 	}
 
@@ -644,12 +705,6 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 			}
 		}
 		return null;
-	}
-
-	protected boolean isInKeybindsHeader(double mouseX, double mouseY) {
-		double relX = mouseX - getWindowX(this);
-		double relY = mouseY - getWindowY(this);
-		return relX >= EDITOR_X && relX < 226 && relY >= keybindsY && relY < keybindsY + 10;
 	}
 
 	protected void selectPower(PowerClass<?> powerClass) {
@@ -724,6 +779,7 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
+		slotCue.cancel();
 		if (capturingBind != null) {
 			// 1.16 key capture also took mouse buttons
 			setCapturedKey(InputConstants.Type.MOUSE.getOrCreate(button), capturedModifier());
@@ -799,6 +855,7 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+		slotCue.cancel();
 		SlotPos hovered = scheme != null && scrollY != 0 ? getHotbarSlotAt(mouseX, mouseY) : null;
 		if (hovered != null) {
 			// 1.16: scrolling over a slot moves the HUD selection of its hotbar
