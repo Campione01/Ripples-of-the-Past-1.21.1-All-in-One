@@ -83,6 +83,9 @@ public final class ConfigScreenLogicSmokeTest {
 		theRowsShowTheirNumbersInTheirUnit();
 		theAdvancedDrawersHoldTheFineTuning();
 		aLongListOfAnAddonsGroupsOpensWithItsFirst();
+		aSearchFindsTheHudLayoutPage();
+		aSearchHereFindsTheRowsOnStandsCards();
+		theStandsPageSearchFindsACardsRows();
 		System.out.println("Config screen logic smoke test passed");
 	}
 
@@ -115,6 +118,62 @@ public final class ConfigScreenLogicSmokeTest {
 		check(ConfigWidgetRules.sections(Side.CLIENT, List.of(row)).stream()
 						.anyMatch(section -> section.id().equals("hud") && section.entries().contains(row)),
 				"the setting's row is in the HUD section");
+	}
+
+	private static void aSearchFindsTheHudLayoutPage() {
+		check(ConfigWidgetRules.findsHudLayout("HUD 布局", "HUD 布局") && ConfigWidgetRules.findsHudLayout("布局", "HUD 布局")
+						&& ConfigWidgetRules.findsHudLayout("hud", "HUD Layout") && ConfigWidgetRules.findsHudLayout("hud layout", "HUD 版面")
+						&& ConfigWidgetRules.findsHudLayout("版面 mod:jojo", "HUD 版面"),
+				"the HUD layout page is found by its title in the player's language, or by its English name");
+		check(!ConfigWidgetRules.findsHudLayout("", "HUD 布局") && !ConfigWidgetRules.findsHudLayout("mod:jojo", "HUD 布局")
+						&& !ConfigWidgetRules.findsHudLayout("stand", "HUD Layout") && !ConfigWidgetRules.findsHudLayout("hud mod:rotp_spin", "HUD Layout"),
+				"nor by a search for something else, or for a mod alone");
+		String rows = compactSource("src/main/java/rotp/core/config/client/screen/ConfigRowList.java");
+		check(rows.contains("if(ConfigWidgetRules.findsHudLayout(search,hudLayout.getString())){rows.add(newLinkRow(host,hudLayout,host::openHudLayout));}"),
+				"the Client and the Gameplay page show the found page as a link");
+		check(compactSource("src/main/java/rotp/core/config/client/screen/ModConfigScreen.java")
+						.contains("publicvoidopenHudLayout(){if(list!=null){list.sendUnsentEdits();}JojoMenuTabs.SETTINGS_HUD_LAYOUT.onTabClick(minecraft,this);}"),
+				"the link opens the HUD layout page as its tab does");
+	}
+
+	private static void aSearchHereFindsTheRowsOnStandsCards() {
+		StandConfigBindings.Stands stands = allStands();
+		java.util.Comparator<ResourceLocation> byId = java.util.Comparator.comparing(ResourceLocation::toString);
+		List<ConfigWidgetRules.CardFind> phantom = ConfigWidgetRules.cardFinds(clientWorld(), stands, byId,
+				entry -> entry.key().contains("phantom"), stand -> false);
+		check(phantom.size() == 1 && phantom.getFirst().standId().equals(id("rotp_zkq:killer_queen"))
+						&& phantom.getFirst().entries().stream().map(ConfigEntry::key).toList().equals(List.of("phantomMomentLeadTicks")),
+				"the Client page's search finds a client row on Killer Queen's card, under Killer Queen: " + phantom);
+		List<String> found = ConfigWidgetRules.cardFinds(clientWorld(), stands, byId, entry -> true, stand -> false).stream()
+				.flatMap(find -> find.entries().stream()).map(ConfigEntry::key).toList();
+		check(!found.contains("hitStop") && !found.contains("timeStopAnimation") && found.contains("rotp_mih/Client config.skipUniverseCinematic"),
+				"only rows that live on a card: the page's own are in its sections: " + found);
+		List<ConfigWidgetRules.CardFind> shared = ConfigWidgetRules.cardFinds(serverWorld(), stands, byId,
+				entry -> entry.key().equals("rotp_echoes/actSwitchCooldown"), stand -> false);
+		check(shared.size() == 1 && shared.getFirst().standId().equals(id("rotp_echoes:echoes_act1")),
+				"a row two Stands share is found once, under the first: " + shared);
+		List<ConfigWidgetRules.CardFind> killerQueen = ConfigWidgetRules.cardFinds(serverWorld(), stands, byId, entry -> false,
+				stand -> stand.getPath().equals("killer_queen"));
+		check(killerQueen.size() == 1 && killerQueen.getFirst().entries().stream().anyMatch(entry -> entry.key().equals("@rotp_zkq:killer_queen/obtainable")),
+				"a search for a Stand's name finds its rows on this page: " + killerQueen);
+		check(compactSource("src/main/java/rotp/core/config/client/screen/ConfigRowList.java").contains("if(searching){addCardFinds(rows,side,query,openBlocks,views);}"),
+				"the Client and the Gameplay page list what a search finds on the cards");
+	}
+
+	private static void theStandsPageSearchFindsACardsRows() {
+		ConfigEntry tier = stand("rotp_kc:king_crimson", "miningTier", Kind.STRING, new JsonPrimitive("by_strength"), null);
+		ConfigEntry power = stand("rotp_kc:king_crimson", "power", Kind.DECIMAL, new JsonPrimitive(16.0), new Bounds(0, 1000));
+		ConfigEntry erase = addon("rotp_kc/King Crimson Time Erase Config.eraseTicks", Kind.INTEGER, new JsonPrimitive(100), new Bounds(0, 1000));
+		List<ConfigWidgetRules.Group> card = List.of(new ConfigWidgetRules.Group("stats", List.of(power)),
+				new ConfigWidgetRules.Group("blocks", List.of(tier)), new ConfigWidgetRules.Group("rotp_kc/King Crimson Time Erase Config", List.of(erase)));
+		check(ConfigWidgetRules.foundGroups(card, true, entry -> false).equals(card), "a search that finds the Stand shows its whole card");
+		List<ConfigWidgetRules.Group> rows = ConfigWidgetRules.foundGroups(card, false, entry -> entry.key().endsWith("eraseTicks"));
+		check(rows.size() == 1 && rows.getFirst().path().equals("rotp_kc/King Crimson Time Erase Config") && rows.getFirst().entries().equals(List.of(erase)),
+				"one that finds some of its rows shows those, in their groups: " + rows);
+		check(ConfigWidgetRules.foundGroups(card, false, entry -> false).isEmpty(), "one that finds nothing of it leaves the card out");
+		check(compactSource("src/main/java/rotp/core/config/client/screen/ConfigRowList.java")
+						.contains("List<Group>groups=ConfigWidgetRules.foundGroups(block.groups(),standFound,rowFound);"),
+				"the Stands page shows a card for the rows its search finds");
 	}
 
 	private static ConfigEntry number(String key, Side side, Kind kind, @Nullable Kind element, JsonElement value, @Nullable Bounds bounds) {

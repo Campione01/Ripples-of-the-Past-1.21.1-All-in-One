@@ -57,16 +57,13 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 		this.host = host;
 	}
 
-	public void rebuild(ConfigEntry.Side side, Set<String> collapsed, Set<String> openBlocks) {
-		rebuild(side, collapsed, openBlocks, "");
-	}
-
 	/**
 	 * The Client or the Gameplay page. A search ({@link SearchQuery}: the row's name or key, {@code mod:} for its mod) shows
 	 * only the rows it finds, under their sections and add-on blocks whatever their fold, and leaves out the presets; an
-	 * add-on whose name or id the search finds shows all its rows.
+	 * add-on whose name or id the search finds shows all its rows. It also finds the HUD layout page, and this page's rows
+	 * that live on Stands' cards, under each Stand's name.
 	 */
-	public void rebuild(ConfigEntry.Side side, Set<String> collapsed, Set<String> openBlocks, String search) {
+	public void rebuild(ConfigEntry.Side side, Set<String> collapsed, Set<String> openBlocks, String search, StandViews views) {
 		double scroll = getScrollAmount();
 		ConfigStore store = host.store();
 		SearchQuery query = SearchQuery.parse(search);
@@ -74,6 +71,10 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 		// while searching every fold shows what it found; the folds themselves stay as they were
 		Set<String> folds = searching ? new HashSet<>() : collapsed;
 		List<Row> rows = new ArrayList<>();
+		Component hudLayout = Component.translatable("jojo_ripples.hud_layout.title");
+		if (ConfigWidgetRules.findsHudLayout(search, hudLayout.getString())) {
+			rows.add(new LinkRow(host, hudLayout, host::openHudLayout));
+		}
 		if (side == ConfigEntry.Side.SERVER && !store.entries().isEmpty() && !searching) {
 			rows.add(new SectionRow(host, "presets", List.of(), collapsed));
 			if (!collapsed.contains("presets")) {
@@ -119,7 +120,7 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 				continue;
 			}
 			if (!divided) {
-				rows.add(new DividerRow(host));
+				rows.add(new DividerRow(host, Component.translatableWithFallback("jojo_ripples.config.screen.addons", "Add-ons")));
 				divided = true;
 			}
 			// the same add-on's two pages have different owners, and each keeps its own fold
@@ -147,11 +148,37 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 				}
 			}
 		}
+		if (searching) {
+			addCardFinds(rows, side, query, openBlocks, views);
+		}
 		if (searching && rows.isEmpty()) {
 			rows.add(new MessageRow(host, Component.translatable("jojo_ripples.config.screen.checklist.no_match")));
 		}
 		replaceEntries(rows);
 		setScrollAmount(scroll);
+	}
+
+	// the rows of this page's store that live on Stands' cards, which a search here still finds: under each Stand's name, after
+	// a line naming the Stands page they are on
+	private void addCardFinds(List<Row> rows, ConfigEntry.Side side, SearchQuery query, Set<String> openBlocks, StandViews views) {
+		java.util.Comparator<ResourceLocation> order = java.util.Comparator.comparing(views::view, StandViews.ORDER);
+		List<ConfigWidgetRules.CardFind> finds = ConfigWidgetRules.cardFinds(host.store().entries(), host.stands(), order,
+				entry -> matches(query, entry, null),
+				stand -> query.matchesId(views.view(stand).name().getString(), stand.toString(), null));
+		if (finds.isEmpty()) {
+			return;
+		}
+		rows.add(new DividerRow(host, Component.translatable("jojo_ripples.config.screen.page.stands")));
+		for (ConfigWidgetRules.CardFind find : finds) {
+			StandViews.View view = views.view(find.standId());
+			String id = "FIND/" + side + "/" + find.standId();
+			String fold = FLIP + id;
+			List<String> keys = find.entries().stream().map(ConfigEntry::key).toList();
+			rows.add(new SectionRow(host, view.name(), keys, () -> !openBlocks.contains(fold), () -> flip(openBlocks, fold), id).withStand(view));
+			if (!openBlocks.contains(fold)) {
+				find.entries().forEach(entry -> rows.add(new SettingRow(host, entry)));
+			}
+		}
 	}
 
 	/**
@@ -213,48 +240,57 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 
 	/**
 	 * The Stands page: one folded block per Stand the search and the part filter leave, by part and name, each with its own
-	 * groups and then its add-on's settings. The blocks keep the add-on blocks' fold, pinned header and reset.
+	 * groups and then its add-on's settings. The blocks keep the add-on blocks' fold, pinned header and reset. A search
+	 * that finds a Stand shows its whole block; one that finds only some of its rows shows those, open.
 	 */
 	public void rebuildStands(Set<String> openBlocks, StandViews views, String search, @Nullable String partFilter) {
 		double scroll = getScrollAmount();
 		List<Row> rows = new ArrayList<>();
 		List<StandBlock> blocks = new ArrayList<>(ConfigWidgetRules.standBlocks(host.store().entries(), host.stands()));
 		blocks.sort(java.util.Comparator.comparing(block -> views.view(block.standId()), StandViews.ORDER));
+		SearchQuery query = SearchQuery.parse(search);
+		java.util.function.Predicate<ConfigEntry> rowFound = entry -> !query.isEmpty() && matches(query, entry, null);
 		for (StandBlock block : blocks) {
 			StandViews.View view = views.view(block.standId());
-			String addonName = addonName(block);
-			if (!StandViews.inPart(view, partFilter)
-					|| !ConfigWidgetRules.matchesSearch(search, view.name().getString(), block.standId(), addonName)) {
+			if (!StandViews.inPart(view, partFilter)) {
+				continue;
+			}
+			boolean standFound = ConfigWidgetRules.matchesSearch(search, view.name().getString(), block.standId(), addonName(block));
+			List<Group> groups = ConfigWidgetRules.foundGroups(block.groups(), standFound, rowFound);
+			List<Group> shared = block.shared() == null ? List.of() : ConfigWidgetRules.foundGroups(block.shared().groups(), standFound, rowFound);
+			if (groups.isEmpty() && shared.isEmpty()) {
 				continue;
 			}
 			String id = "STANDS/" + block.standId();
-			rows.add(new SectionRow(host, view.name(), block.keys(), () -> openBlocks.contains(id), () -> {
-				if (!openBlocks.remove(id)) {
-					openBlocks.add(id);
-				}
-			}, id).withStand(view));
-			if (!openBlocks.contains(id)) {
+			// a card the search opened for its rows folds the other way round, and its fold is its own
+			String fold = standFound ? id : FLIP + "FOUND/" + id;
+			BooleanSupplier open = () -> standFound == openBlocks.contains(fold);
+			List<String> keys = new ArrayList<>();
+			groups.forEach(group -> keys.addAll(keys(group)));
+			shared.forEach(group -> keys.addAll(keys(group)));
+			rows.add(new SectionRow(host, view.name(), keys, open, () -> flip(openBlocks, fold), id).withStand(view));
+			if (!open.getAsBoolean()) {
 				continue;
 			}
 			// the card's own groups stay open; its add-ons' many fold past the first on a long card
 			int headed = 0;
-			int total = block.keys().size();
-			for (Group group : block.groups()) {
+			int total = keys.size();
+			for (Group group : groups) {
 				if (ConfigWidgetRules.groupModId(group.path()) == null) {
 					rows.add(new GroupRow(host, cardGroupName(group.path())));
 				}
 				else if (!addFoldingGroup(rows, openBlocks, id + "/" + group.path(), cardGroupName(group.path()), group,
-						ConfigWidgetRules.groupStartsFolded(headed++, total))) {
+						standFound && ConfigWidgetRules.groupStartsFolded(headed++, total))) {
 					continue;
 				}
 				group.entries().forEach(entry -> rows.add(new SettingRow(host, entry)));
 			}
-			if (block.shared() != null) {
+			if (!shared.isEmpty()) {
 				String heading = Component.translatable(StandConfigCatalog.TEXT + "group.addon_shared", block.sharedBy()).getString();
-				for (Group group : block.shared().groups()) {
+				for (Group group : shared) {
 					String name = group.path().isEmpty() ? heading : heading + " / " + PaperUi.groupName(block.shared().modId(), group.path());
 					if (addFoldingGroup(rows, openBlocks, id + "/shared/" + group.path(), name, group,
-							ConfigWidgetRules.groupStartsFolded(headed++, total))) {
+							standFound && ConfigWidgetRules.groupStartsFolded(headed++, total))) {
 						group.entries().forEach(entry -> rows.add(new SettingRow(host, entry)));
 					}
 				}
@@ -786,19 +822,24 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 		}
 	}
 
-	/** Where the core's sections end and the add-ons' blocks begin: a word on a line, and nothing to press. */
+	/**
+	 * Where the core's sections end and the add-ons' blocks begin, or a search's finds on the Stands' cards: a word on a
+	 * line, and nothing to press.
+	 */
 	static final class DividerRow extends Row {
 		private final ConfigScreenHost host;
+		private final Component word;
 
-		DividerRow(ConfigScreenHost host) {
+		DividerRow(ConfigScreenHost host, Component word) {
 			this.host = host;
+			this.word = word;
 		}
 
 		@Override
 		public void render(GuiGraphics graphics, int index, int top, int left, int width, int height,
 				int mouseX, int mouseY, boolean hovering, float partialTick) {
 			Font font = host.font();
-			String text = Component.translatableWithFallback("jojo_ripples.config.screen.addons", "Add-ons").getString();
+			String text = PaperUi.oneLine(font, word.getString(), width - 60);
 			// the same span as a section's line, so the two read as one page
 			int lineLeft = left + 1;
 			int lineRight = left + width - 20;
@@ -822,6 +863,43 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 		@Override
 		public List<? extends NarratableEntry> narratables() {
 			return List.of();
+		}
+	}
+
+	/** A page a search found (the HUD layout's): one button that opens it. */
+	static final class LinkRow extends Row {
+		private final PaperAction open;
+
+		LinkRow(ConfigScreenHost host, Component page, Runnable go) {
+			this.open = new PaperAction(0, 0, 100, PaperUi.CONTROL_HEIGHT, page, button -> go.run()) {
+				@Override
+				protected boolean showsChevron() {
+					return true;
+				}
+			};
+		}
+
+		@Override
+		public void render(GuiGraphics graphics, int index, int top, int left, int width, int height,
+				int mouseX, int mouseY, boolean hovering, float partialTick) {
+			open.setPosition(left, top);
+			open.setWidth(width - 6);
+			open.render(graphics, mouseX, mouseY, partialTick);
+		}
+
+		@Override
+		@Nullable AbstractWidget focusedWidget() {
+			return open.isFocused() ? open : null;
+		}
+
+		@Override
+		public List<? extends GuiEventListener> children() {
+			return List.of(open);
+		}
+
+		@Override
+		public List<? extends NarratableEntry> narratables() {
+			return List.of(open);
 		}
 	}
 

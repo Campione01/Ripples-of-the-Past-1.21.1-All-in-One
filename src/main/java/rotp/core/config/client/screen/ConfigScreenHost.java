@@ -39,6 +39,9 @@ public interface ConfigScreenHost {
 
 	void rowsChanged();
 
+	/** Opens the HUD layout page, which a search on this one found. */
+	void openHudLayout();
+
 	void confirmResetKeys(Component title, List<String> keys);
 
 	void confirmPreset(CoreConfigPresets.Preset preset);

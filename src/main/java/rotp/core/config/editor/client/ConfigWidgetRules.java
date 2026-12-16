@@ -669,6 +669,56 @@ public final class ConfigWidgetRules {
 		return search.matches(names, mods);
 	}
 
+	/** A Stand's rows a search on another page finds: the Client or the Gameplay page lists them under the Stand's name. */
+	public record CardFind(ResourceLocation standId, List<ConfigEntry> entries) {}
+
+	/**
+	 * What a search on the Client or the Gameplay page finds among the rows that live on Stands' cards: each Stand ({@code
+	 * order} theirs) with its rows the search finds, or all of them when it finds the Stand. A row several Stands share is
+	 * listed once, under the first.
+	 */
+	public static List<CardFind> cardFinds(List<ConfigEntry> entries, StandConfigBindings.Stands stands, Comparator<ResourceLocation> order,
+			java.util.function.Predicate<ConfigEntry> rowFound, java.util.function.Predicate<ResourceLocation> standFound) {
+		List<StandBlock> cards = new ArrayList<>(standBlocks(entries.stream().filter(entry -> isOnStandsPage(entry, stands)).toList(), stands));
+		cards.sort(Comparator.comparing(StandBlock::standId, order));
+		Set<String> listed = new java.util.HashSet<>();
+		List<CardFind> finds = new ArrayList<>();
+		for (StandBlock card : cards) {
+			boolean whole = standFound.test(card.standId());
+			List<ConfigEntry> rows = new ArrayList<>();
+			List<Group> groups = new ArrayList<>(card.groups());
+			if (card.shared() != null) {
+				groups.addAll(card.shared().groups());
+			}
+			for (Group group : groups) {
+				for (ConfigEntry entry : group.entries()) {
+					if ((whole || rowFound.test(entry)) && listed.add(entry.key())) {
+						rows.add(entry);
+					}
+				}
+			}
+			if (!rows.isEmpty()) {
+				finds.add(new CardFind(card.standId(), List.copyOf(rows)));
+			}
+		}
+		return List.copyOf(finds);
+	}
+
+	/** A card's groups as the Stands page's search shows them: all when it finds the Stand, else only the rows it finds. */
+	public static List<Group> foundGroups(List<Group> groups, boolean standFound, java.util.function.Predicate<ConfigEntry> rowFound) {
+		if (standFound) {
+			return groups;
+		}
+		return groups.stream().map(group -> new Group(group.path(), group.entries().stream().filter(rowFound).toList()))
+				.filter(group -> !group.entries().isEmpty()).toList();
+	}
+
+	/** Whether a search on a settings page finds the HUD layout page, by its title or its id. */
+	public static boolean findsHudLayout(String search, String title) {
+		SearchQuery query = SearchQuery.parse(search);
+		return !query.name().isEmpty() && query.matches(List.of(title, "hud_layout", "hud layout"), List.of(rotp.core.core.JojoMod.MOD_ID));
+	}
+
 	public static String leaf(String key) {
 		int cut = Math.max(key.lastIndexOf('.'), key.indexOf('/'));
 		return cut < 0 ? key : key.substring(cut + 1);

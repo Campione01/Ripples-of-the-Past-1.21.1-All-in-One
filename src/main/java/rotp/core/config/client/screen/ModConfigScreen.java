@@ -300,7 +300,7 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		}
 		else {
 			list.rebuild(page == Page.CLIENT ? ConfigEntry.Side.CLIENT : ConfigEntry.Side.SERVER, COLLAPSED, OPEN_BLOCKS,
-					PAGE_SEARCH.getOrDefault(page, ""));
+					PAGE_SEARCH.getOrDefault(page, ""), standViews);
 		}
 	}
 
@@ -344,6 +344,15 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		if (list != null) {
 			rebuildRows();
 		}
+	}
+
+	// a search found the HUD layout page: it opens as its tab would, with what is typed here sent first
+	@Override
+	public void openHudLayout() {
+		if (list != null) {
+			list.sendUnsentEdits();
+		}
+		JojoMenuTabs.SETTINGS_HUD_LAYOUT.onTabClick(minecraft, this);
 	}
 
 	/** Above the Stands: a search by name and a filter by part, both kept while the game runs. */
