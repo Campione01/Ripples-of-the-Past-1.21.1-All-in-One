@@ -61,7 +61,9 @@ public final class ConfigScreenGameTests {
 			// the classic look's own: the official screen's words, and the question before its Reset
 			Stream.of("jojo_ripples.config", "jojo_ripples.config.apply", "jojo_ripples.config.reset", "jojo_ripples.config.title",
 					"jojo_ripples.stand_config.stand_stats",
-					SCREEN + "reset_tab.confirm")).flatMap(s -> s).toList();
+					SCREEN + "reset_tab.confirm"),
+					// the Stand skin presets page and its button
+					Stream.of("title", "preset", "none", "other_stands", "search").map(key -> "jojo_ripples.skin_presets." + key)).flatMap(s -> s).toList();
 
 	// words that stay the same in that language, a name of the world's own, and the unit symbols (s, /s)
 	private static final List<String> SAME_AS_ENGLISH = List.of(
