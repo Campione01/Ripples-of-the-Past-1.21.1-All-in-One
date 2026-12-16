@@ -67,7 +67,71 @@ public final class ConfigScreenLogicSmokeTest {
 		aVerdictSaysWhichMarksAnItemTakes();
 		aRefusedPrefixSaysWhy();
 		aColorIsAnRgbNumberNamedSoAndReadsAsHex();
+		theHudBarNumbersSettingReadsBackAndHasItsRow();
+		theUiStyleSettingReadsBackAndHasItsRow();
 		System.out.println("Config screen logic smoke test passed");
+	}
+
+	private static void theUiStyleSettingReadsBackAndHasItsRow() {
+		check(new rotp.core.config.client.ClientModSettings.Settings().uiStyle == rotp.core.config.client.UiStyle.NEW,
+				"the screens use the new look by default");
+		Map<String, rotp.core.config.client.UiStyle> files = Map.of("{\"uiStyle\": \"CLASSIC\"}", rotp.core.config.client.UiStyle.CLASSIC,
+				"{\"uiStyle\": \"NEW\"}", rotp.core.config.client.UiStyle.NEW,
+				"{\"uiStyle\": \"RETRO\"}", rotp.core.config.client.UiStyle.NEW,
+				"{\"uiStyle\": 1}", rotp.core.config.client.UiStyle.NEW,
+				"{\"standExpBar\": true}", rotp.core.config.client.UiStyle.NEW);
+		files.forEach((json, expected) -> {
+			try {
+				java.nio.file.Path file = java.nio.file.Files.createTempFile("client_settings", ".json");
+				try {
+					java.nio.file.Files.writeString(file, json);
+					rotp.core.config.client.UiStyle read = rotp.core.config.client.ClientModSettings.readDetached(file.toFile()).uiStyle;
+					check(read == expected, "a file saying " + json + " reads as " + expected + ", not " + read);
+				}
+				finally {
+					java.nio.file.Files.deleteIfExists(file);
+				}
+			}
+			catch (java.io.IOException failed) {
+				throw new AssertionError(failed);
+			}
+		});
+		ConfigEntry row = new ConfigEntry("uiStyle", "hud", Side.CLIENT, Kind.ENUM, null, new JsonPrimitive("NEW"),
+				new JsonPrimitive("NEW"), null, null, List.of("NEW", "CLASSIC"), Restart.NONE, false, null);
+		check(ConfigWidgetRules.sections(Side.CLIENT, List.of(row)).stream()
+						.anyMatch(section -> section.id().equals("hud") && section.entries().contains(row)),
+				"the setting's row is in the HUD section");
+	}
+
+	private static void theHudBarNumbersSettingReadsBackAndHasItsRow() {
+		check(new rotp.core.config.client.ClientModSettings.Settings().hudBarNumbers == rotp.core.config.client.HudBarNumbers.ON_CHANGE,
+				"the bars' numbers show while the value changes by default");
+		Map<String, rotp.core.config.client.HudBarNumbers> files = Map.of("{\"hudBarNumbers\": \"ALWAYS\"}", rotp.core.config.client.HudBarNumbers.ALWAYS,
+				"{\"hudBarNumbers\": \"OFF\"}", rotp.core.config.client.HudBarNumbers.OFF,
+				"{\"hudBarNumbers\": \"SOMETIMES\"}", rotp.core.config.client.HudBarNumbers.ON_CHANGE,
+				"{\"hudBarNumbers\": 3}", rotp.core.config.client.HudBarNumbers.ON_CHANGE,
+				"{\"standExpBar\": true}", rotp.core.config.client.HudBarNumbers.ON_CHANGE);
+		files.forEach((json, expected) -> {
+			try {
+				java.nio.file.Path file = java.nio.file.Files.createTempFile("client_settings", ".json");
+				try {
+					java.nio.file.Files.writeString(file, json);
+					rotp.core.config.client.HudBarNumbers read = rotp.core.config.client.ClientModSettings.readDetached(file.toFile()).hudBarNumbers;
+					check(read == expected, "a file saying " + json + " reads as " + expected + ", not " + read);
+				}
+				finally {
+					java.nio.file.Files.deleteIfExists(file);
+				}
+			}
+			catch (java.io.IOException failed) {
+				throw new AssertionError(failed);
+			}
+		});
+		ConfigEntry row = new ConfigEntry("hudBarNumbers", "hud", Side.CLIENT, Kind.ENUM, null, new JsonPrimitive("ON_CHANGE"),
+				new JsonPrimitive("ON_CHANGE"), null, null, List.of("ON_CHANGE", "ALWAYS", "OFF"), Restart.NONE, false, null);
+		check(ConfigWidgetRules.sections(Side.CLIENT, List.of(row)).stream()
+						.anyMatch(section -> section.id().equals("hud") && section.entries().contains(row)),
+				"the setting's row is in the HUD section");
 	}
 
 	private static ConfigEntry integer(String key, int value, double min, double max) {

@@ -26,9 +26,11 @@ import rotp.core.config.client.ClientModSettings;
 import rotp.core.mechanics.clothes.ClothesArmorPriority;
 import rotp.core.config.client.ClientModSettings.Settings;
 import rotp.core.config.client.PlayerClientBroadcastedSettings;
+import rotp.core.config.client.HudBarNumbers;
 import rotp.core.config.client.LeapIconMode;
 import rotp.core.config.client.ResolveHudLayout;
 import rotp.core.config.client.StandAuraSettings;
+import rotp.core.config.client.UiStyle;
 import rotp.core.config.editor.AddonConfigCatalog;
 import rotp.core.config.editor.AddonConfigKeys;
 import rotp.core.config.editor.ConfigEditResult;
@@ -168,12 +170,15 @@ public final class ClientConfigEditor {
 
 	private static List<Field> fields() {
 		List<Field> fields = new ArrayList<>(List.of(
+				enumeration("uiStyle", HUD, CLIENT_LABEL + "uiStyle", UiStyle.class, s -> s.uiStyle, (s, v) -> s.uiStyle = v),
 				decimal("standStatsTranslucency", HUD, null, 0.1, 1.0,
 						s -> s.standStatsTranslucency, (s, v) -> s.standStatsTranslucency = v),
 				bool("standStatsInvertBnW", HUD, null, s -> s.standStatsInvertBnW, (s, v) -> s.standStatsInvertBnW = v),
 				bool("showLockedSlots", HUD, CLIENT_LABEL + "showLockedSlots", s -> s.showLockedSlots, (s, v) -> s.showLockedSlots = v),
 				bool("compactStandHotbar", HUD, DISPLAY_LABEL + "compact_hotbar", s -> s.compactStandHotbar, (s, v) -> s.compactStandHotbar = v),
 				bool("standExpBar", HUD, CLIENT_LABEL + "standExpBar", s -> s.standExpBar, (s, v) -> s.standExpBar = v),
+				enumeration("hudBarNumbers", HUD, CLIENT_LABEL + "hudBarNumbers", HudBarNumbers.class,
+						s -> s.hudBarNumbers, (s, v) -> s.hudBarNumbers = v),
 				enumeration("resolveHudLayout", HUD, CLIENT_LABEL + "resolveHudLayout", ResolveHudLayout.class,
 						s -> s.resolveHudLayout, (s, v) -> s.resolveHudLayout = v),
 				enumeration("leapIcon", HUD, CLIENT_LABEL + "leapIcon", LeapIconMode.class,
