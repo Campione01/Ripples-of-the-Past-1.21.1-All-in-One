@@ -38,7 +38,8 @@ public final class CoreHudLayout {
 
 	/**
 	 * The pixels with ink in the 20 px icons of the bars (minX, minY, maxX, maxY, inclusive), pinned to the textures by
-	 * HudBarIconInkSmokeTest. The packer keeps the bars apart by these, not by the sprites' empty margins.
+	 * HudBarIconInkSmokeTest. In the R775 look each icon is drawn at its socket's corner and keeps inside the socket's
+	 * octagon; in the classic look the packer keeps the bars apart by these, not by the sprites' empty margins.
 	 */
 	public static final int[] INK_STAMINA = {5, 3, 14, 16};
 	public static final int[] INK_HAMON = {5, 5, 14, 14};
@@ -48,16 +49,31 @@ public final class CoreHudLayout {
 	/** The top-left bars' rectangle: x, the stamina bar's y, the energy bar's y. */
 	public static final int BAR_X = 81;
 	public static final int STAMINA_Y = 16;
-	public static final int ENERGY_Y = 28;
+	/** The energy bar's socket starts on the stamina socket's bottom ink row: the two share it. */
+	public static final int ENERGY_Y = 33;
 	public static final int BAR_LENGTH = 152;
-	public static final int BAR_HEIGHT = 8;
+	public static final int BAR_HEIGHT = 10;
 	public static final int MINI_BAR_HEIGHT = 5;
-	/** Where the column right of the bars starts: the Stand's range and toggles. */
-	public static final int RIGHT_COLUMN_X = 251;
+	/** A bar's icon socket: 20 px at (bar x - 16, bar y - 5), its octagon in pixels 1..18, outer ink rows 1 and 18. */
+	public static final int SOCKET_INSET = 16;
+	public static final int SOCKET_RISE = 5;
+	public static final int SOCKET_SIZE = 20;
+	/** The stamina number: this far right of the bar, one row down, with room for "0000/0000" in the vanilla font. */
+	public static final int READOUT_GAP = 4;
+	public static final int READOUT_ROOM = 54;
+	public static final int LINE_HEIGHT = 9;
+	/** Where the column right of the bars and the stamina number starts: the Stand's range and toggles. */
+	public static final int RIGHT_COLUMN_X = BAR_X + 8 + BAR_LENGTH + READOUT_GAP + READOUT_ROOM + 4;
 	public static final int SKILL_BAR_X = 4;
-	public static final int SKILL_BAR_Y = 44;
+	/** Three rows clear of the energy bar's socket. */
+	public static final int SKILL_BAR_Y = 50;
 	/** The skill bar packs as wide as the bars above it, so that everything over it in that band moves it down. */
 	public static final int SKILL_BAR_BAND = BAR_X + 8 + BAR_LENGTH - SKILL_BAR_X;
+	/** The bars and the column right of them as ROTP placed them, kept for the classic look (UiLook.CLASSIC). */
+	public static final int CLASSIC_ENERGY_Y = 28;
+	public static final int CLASSIC_BAR_HEIGHT = 8;
+	public static final int CLASSIC_RIGHT_COLUMN_X = BAR_X + 8 + BAR_LENGTH + 10;
+	public static final int CLASSIC_SKILL_BAR_Y = 44;
 	public static final int TOGGLE_STEP = 18;
 	public static final int TOGGLE_SIZE = 16;
 	public static final int ACTION_BAR_GAP = 2;
@@ -96,15 +112,53 @@ public final class CoreHudLayout {
 		return false;
 	}
 
-	// boxes at the default place, at scale 1
+	// the places that differ between the looks ({@code classic}: UiLook.CLASSIC)
 
-	/** A bar whose rectangle's corner is (x, y): the bar from x + 8, and its 20 px icon at (x - 4, y - 6) where it has ink. */
-	public static HudBox barWithIcon(int x, int y, int[] ink) {
+	public static int energyY(boolean classic) {
+		return classic ? CLASSIC_ENERGY_Y : ENERGY_Y;
+	}
+
+	public static int barHeight(boolean classic) {
+		return classic ? CLASSIC_BAR_HEIGHT : BAR_HEIGHT;
+	}
+
+	public static int rightColumnX(boolean classic) {
+		return classic ? CLASSIC_RIGHT_COLUMN_X : RIGHT_COLUMN_X;
+	}
+
+	public static int skillBarY(boolean classic) {
+		return classic ? CLASSIC_SKILL_BAR_Y : SKILL_BAR_Y;
+	}
+
+	// boxes at the default place, at scale 1; the ones without a look are the R775 look's
+
+	/**
+	 * A bar whose rectangle's corner is (x, y): the bar from x + 8 and its icon's socket over the bar's left end. The
+	 * socket's outer ink rows are left out, so two bars {@code ENERGY_Y - STAMINA_Y} apart pack with one shared ink row.
+	 */
+	public static HudBox barWithIcon(int x, int y) {
+		int barX = x + 8;
+		int socketX = barX - SOCKET_INSET;
+		int socketY = y - SOCKET_RISE;
+		return HudBox.ofEdges(socketX + 1, socketY + 2, barX + BAR_LENGTH, socketY + SOCKET_SIZE - 2);
+	}
+
+	/** The classic bar whose rectangle's corner is (x, y): the bar from x + 8, and its 20 px icon at (x - 4, y - 6) where it has ink. */
+	public static HudBox classicBarWithIcon(int x, int y, int[] ink) {
 		int barX = x + 8;
 		int iconX = barX - 12;
 		int iconY = y - 6;
 		return HudBox.ofEdges(Math.min(iconX + ink[0], barX), Math.min(iconY + ink[1], y),
-				barX + BAR_LENGTH, Math.max(iconY + ink[3] + 1, y + BAR_HEIGHT));
+				barX + BAR_LENGTH, Math.max(iconY + ink[3] + 1, y + CLASSIC_BAR_HEIGHT));
+	}
+
+	public static HudBox barWithIcon(int x, int y, boolean classic, int[] ink) {
+		return classic ? classicBarWithIcon(x, y, ink) : barWithIcon(x, y);
+	}
+
+	/** The stamina number of a bar whose rectangle's corner is (x, y), {@code textWidth} wide. */
+	public static HudBox staminaReadout(int x, int y, int textWidth) {
+		return new HudBox(x + 8 + BAR_LENGTH + READOUT_GAP, y + 1, textWidth, LINE_HEIGHT);
 	}
 
 	public static HudBox powerIcon() {
@@ -117,27 +171,58 @@ public final class CoreHudLayout {
 	}
 
 	public static HudBox stamina(boolean mini) {
-		return mini ? new HudBox(BAR_X + 8, STAMINA_Y, BAR_LENGTH, MINI_BAR_HEIGHT) : barWithIcon(BAR_X, STAMINA_Y, INK_STAMINA);
+		return stamina(mini, false);
+	}
+
+	public static HudBox stamina(boolean mini, boolean classic) {
+		return mini ? new HudBox(BAR_X + 8, STAMINA_Y, BAR_LENGTH, MINI_BAR_HEIGHT)
+				: barWithIcon(BAR_X, STAMINA_Y, classic, INK_STAMINA);
+	}
+
+	/** What packing keeps free for the stamina bar: with its number beside it when {@code readoutWidth} > 0 (the R775 look only). */
+	public static HudBox staminaReserved(int readoutWidth) {
+		HudBox bar = stamina(false);
+		return readoutWidth > 0 ? bar.union(staminaReadout(BAR_X, STAMINA_Y, readoutWidth)) : bar;
 	}
 
 	public static HudBox energy(Energy energy) {
-		return barWithIcon(BAR_X, ENERGY_Y, energy.ink());
+		return energy(energy, false);
+	}
+
+	public static HudBox energy(Energy energy, boolean classic) {
+		return barWithIcon(BAR_X, energyY(classic), classic, energy.ink());
 	}
 
 	public static HudBox standRange(int textWidth, boolean strengthLine) {
-		return new HudBox(RIGHT_COLUMN_X, STAMINA_Y, textWidth, strengthLine ? 21 : 9);
+		return standRange(textWidth, strengthLine, false);
+	}
+
+	public static HudBox standRange(int textWidth, boolean strengthLine, boolean classic) {
+		return new HudBox(rightColumnX(classic), STAMINA_Y, textWidth, strengthLine ? 21 : 9);
 	}
 
 	public static HudBox standToggles(int shown) {
-		return new HudBox(RIGHT_COLUMN_X, 12, Math.max(1, shown) * TOGGLE_STEP - 2, TOGGLE_SIZE);
+		return standToggles(shown, false);
+	}
+
+	public static HudBox standToggles(int shown, boolean classic) {
+		return new HudBox(rightColumnX(classic), 12, Math.max(1, shown) * TOGGLE_STEP - 2, TOGGLE_SIZE);
 	}
 
 	public static HudBox skillBar(int width, int height) {
-		return new HudBox(SKILL_BAR_X, SKILL_BAR_Y, width, height);
+		return skillBar(width, height, false);
+	}
+
+	public static HudBox skillBar(int width, int height, boolean classic) {
+		return new HudBox(SKILL_BAR_X, skillBarY(classic), width, height);
 	}
 
 	public static HudBox skillBarReserved(int height) {
-		return new HudBox(SKILL_BAR_X, SKILL_BAR_Y, SKILL_BAR_BAND, height);
+		return skillBarReserved(height, false);
+	}
+
+	public static HudBox skillBarReserved(int height, boolean classic) {
+		return new HudBox(SKILL_BAR_X, skillBarY(classic), SKILL_BAR_BAND, height);
 	}
 
 	/** The finisher ring's ink (pixels 7..24 of its 32 px sprite), centred on the crosshair. */

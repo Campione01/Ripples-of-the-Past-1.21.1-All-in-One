@@ -43,6 +43,7 @@ import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.client.standskin.sprites.AbilityIconSprites;
 import rotp.core.client.textsymbols.IconSymbols;
 import rotp.core.client.ui.AbilitySelectionWheel;
+import rotp.core.client.ui.UiLook;
 import rotp.core.client.ui.hud_layout.CoreHudLayout;
 import rotp.core.client.ui.hud_layout.HudBox;
 import rotp.core.client.ui.hud_layout.HudSpec;
@@ -284,20 +285,22 @@ public class PowerHudControlsElement extends HudElement {
 	}
 
 	/** Before the bar ever drew: room for one row, so that it does not jump the frame it first shows. */
-	private static final HudBox FIRST_BOX = CoreHudLayout.skillBar(PowerHudControlsElement.SLOT_WIDTH * 4 + 21,
-			PowerHudControlsElement.SLOT_HEIGHT + 2);
+	private static HudBox firstBox() {
+		return CoreHudLayout.skillBar(PowerHudControlsElement.SLOT_WIDTH * 4 + 21, PowerHudControlsElement.SLOT_HEIGHT + 2,
+				UiLook.classic());
+	}
 	@Nullable private HudBox drawnBox;
 
 	/** What the bar covered when it last drew: its rows and the warnings under them, at its default place. */
 	@Override
 	public HudBox occupiedBox() {
-		return drawnBox != null && !drawnBox.isEmpty() ? drawnBox : FIRST_BOX;
+		return drawnBox != null && !drawnBox.isEmpty() ? drawnBox : firstBox();
 	}
 
 	// the bars above it in its column move it down: it packs as wide as they are
 	@Override
 	public HudBox reservedBox() {
-		return CoreHudLayout.skillBarReserved(occupiedBox().h());
+		return CoreHudLayout.skillBarReserved(occupiedBox().h(), UiLook.classic());
 	}
 
 	@Override

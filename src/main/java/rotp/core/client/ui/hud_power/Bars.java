@@ -104,18 +104,25 @@ public class Bars {
 		}
 	}
 
+	/**
+	 * The housing {@code barEmpty}, then {@code barFillSprite} up to {@code barFill} and {@code barScale} when given. Its
+	 * first blit draws the housing alone: add-ons hook it (the Ultimate Lifeform's border tint), and the R775 bars
+	 * ({@link SteelBars}) draw their housing through it too.
+	 */
 	public static void _renderHorizontalBar(PoseStack poseStack, float x, float y, float barFill,
 			float length, float width, ResourceLocation barEmpty, ResourceLocation barScale,
 			ResourceLocation barFillSprite, int fillTint, float alpha) {
 		int colorMain = ARGB.white(alpha);
 		Minecraft mc = Minecraft.getInstance();
-		BlitFloat.blit(poseStack, mc, barEmpty, 
-				x, y, length, width, 0, 
+		BlitFloat.blit(poseStack, mc, barEmpty,
+				x, y, length, width, 0,
 				colorMain);
 		blitHorizontalFill(poseStack, mc, x, y, barFill, length, width, barFillSprite, ARGB.color(alpha, fillTint));
-		BlitFloat.blit(poseStack, mc, barScale, 
-				x, y, length, width, 0, 
-				colorMain);
+		if (barScale != null) {
+			BlitFloat.blit(poseStack, mc, barScale,
+					x, y, length, width, 0,
+					colorMain);
+		}
 	}
 
 	private static void _renderHorizontalBarWithTranslucent(PoseStack poseStack, float x, float y,

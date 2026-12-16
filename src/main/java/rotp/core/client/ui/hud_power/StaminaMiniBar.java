@@ -1,6 +1,7 @@
 package rotp.core.client.ui.hud_power;
 
 import rotp.core.client.ClientPowerCache;
+import rotp.core.client.ui.UiLook;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.powersystem.PowerClass;
@@ -35,8 +36,12 @@ public class StaminaMiniBar extends HudElement {
 	public void renderElement(GuiGraphics guiGraphics, DeltaTracker deltaTracker) {
 		StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
 		float staminaRatio = standPower.getStaminaRatio(ClientUtil.partialTick(deltaTracker, false));
-		Bars.renderHorizontalBarMini(guiGraphics.pose(), getX(), getY(), staminaRatio,
-				PowerHud.Stamina.BAR_HORIZONTAL_MINI_FILL, BlitFloat.NO_TINT, 1);
+		if (UiLook.classic()) {
+			Bars.renderHorizontalBarMini(guiGraphics.pose(), getX(), getY(), staminaRatio,
+					PowerHud.Stamina.BAR_HORIZONTAL_MINI_FILL, BlitFloat.NO_TINT, 1);
+			return;
+		}
+		SteelBars.renderStyledMini(guiGraphics.pose(), getX(), getY(), staminaRatio, SteelBars.MINI_STAMINA);
 	}
 
 	@Override

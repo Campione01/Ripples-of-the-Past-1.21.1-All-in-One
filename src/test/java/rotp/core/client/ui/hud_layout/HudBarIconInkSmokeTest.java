@@ -8,8 +8,9 @@ import java.util.Arrays;
 import javax.imageio.ImageIO;
 
 /**
- * The bars' boxes take their icons' ink, not the 20 px sprites, so that the packer keeps the bars apart by what is drawn:
- * the ink constants of CoreHudLayout must be the alpha bounds of the textures.
+ * The ink constants of CoreHudLayout must be the alpha bounds of the bars' icons. In the R775 look every icon sits in its
+ * socket and its ink stays inside it, whose box the packer keeps the bars apart by; in the classic look the packer keeps
+ * the bars apart by the icons' ink, not by the sprites' empty margins.
  */
 public final class HudBarIconInkSmokeTest {
 	private static final String HUD = "src/main/resources/assets/jojo_ripples/textures/hud/";
@@ -22,17 +23,35 @@ public final class HudBarIconInkSmokeTest {
 		verify("energy_hamon.png", CoreHudLayout.INK_HAMON);
 		verify("energy_vampire.png", CoreHudLayout.INK_VAMPIRE);
 		verify("energy_pillarman.png", CoreHudLayout.INK_PILLARMAN);
+		// the icon is drawn at its socket's corner (bar x - 16, bar y - 5); the box leaves out the socket's outer ink rows
 		for (CoreHudLayout.Energy energy : CoreHudLayout.Energy.values()) {
 			HudBox box = CoreHudLayout.energy(energy);
+			check(inSocket(box, CoreHudLayout.ENERGY_Y, energy.ink()), energy + " icon keeps inside its socket");
+			check(box.equals(HudBox.ofEdges(74, 30, 241, 46)), energy + " box is the bar and its socket: (74,30)-(241,46)");
+		}
+		check(inSocket(CoreHudLayout.stamina(false), CoreHudLayout.STAMINA_Y, CoreHudLayout.INK_STAMINA),
+				"the stamina icon keeps inside its socket");
+		check(CoreHudLayout.stamina(false).equals(HudBox.ofEdges(74, 13, 241, 29)), "stamina covers (74,13)-(241,29)");
+		// the classic look: the 20 px icon at (bar x - 12, y - 6) over ROTP's 8 px bar, packed by its ink
+		for (CoreHudLayout.Energy energy : CoreHudLayout.Energy.values()) {
+			HudBox box = CoreHudLayout.energy(energy, true);
 			int[] ink = energy.ink();
 			check(box.x() == Math.min(77 + ink[0], 89) && box.y() == Math.min(22 + ink[1], 28)
-					&& box.right() == 241 && box.bottom() == Math.max(22 + ink[3] + 1, 36), energy + " box is the bar and the ink");
+					&& box.right() == 241 && box.bottom() == Math.max(22 + ink[3] + 1, 36), energy + " classic box is the bar and the ink");
 		}
-		check(CoreHudLayout.stamina(false).equals(HudBox.ofEdges(82, 13, 241, 27)), "stamina covers (82,13)-(241,27)");
-		check(CoreHudLayout.energy(CoreHudLayout.Energy.HAMON).equals(HudBox.ofEdges(82, 27, 241, 37)), "Hamon (82,27)-(241,37)");
-		check(CoreHudLayout.energy(CoreHudLayout.Energy.VAMPIRE).equals(HudBox.ofEdges(82, 25, 241, 39)), "vampire (82,25)-(241,39)");
-		check(CoreHudLayout.energy(CoreHudLayout.Energy.PILLAR_MAN).equals(HudBox.ofEdges(81, 23, 241, 40)), "Pillar Man (81,23)-(241,40)");
+		check(CoreHudLayout.stamina(false, true).equals(HudBox.ofEdges(82, 13, 241, 27)), "classic stamina covers (82,13)-(241,27)");
+		check(CoreHudLayout.energy(CoreHudLayout.Energy.HAMON, true).equals(HudBox.ofEdges(82, 27, 241, 37)), "classic Hamon (82,27)-(241,37)");
+		check(CoreHudLayout.energy(CoreHudLayout.Energy.VAMPIRE, true).equals(HudBox.ofEdges(82, 25, 241, 39)), "classic vampire (82,25)-(241,39)");
+		check(CoreHudLayout.energy(CoreHudLayout.Energy.PILLAR_MAN, true).equals(HudBox.ofEdges(81, 23, 241, 40)),
+				"classic Pillar Man (81,23)-(241,40)");
 		System.out.println("HUD bar icon ink smoke test passed (" + checks + " checks).");
+	}
+
+	private static boolean inSocket(HudBox box, int barY, int[] ink) {
+		int socketX = CoreHudLayout.BAR_X + 8 - CoreHudLayout.SOCKET_INSET;
+		int socketY = barY - CoreHudLayout.SOCKET_RISE;
+		return socketX + ink[0] >= box.x() && socketX + ink[2] < box.right()
+				&& socketY + ink[1] >= box.y() - 1 && socketY + ink[3] < box.bottom() + 1;
 	}
 
 	private static void verify(String file, int[] expected) throws IOException {
