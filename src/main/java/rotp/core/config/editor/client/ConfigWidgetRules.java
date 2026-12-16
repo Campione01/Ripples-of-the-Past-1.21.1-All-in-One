@@ -62,6 +62,18 @@ public final class ConfigWidgetRules {
 			}
 			return keys;
 		}
+
+		/** @deprecated kept for add-ons built against the former record; use {@link #shared()}. */
+		@Deprecated
+		public @Nullable Block addon() {
+			return shared;
+		}
+
+		/** @deprecated kept for add-ons built against the former record; use {@link #sharedBy()}. */
+		@Deprecated
+		public int addonStands() {
+			return sharedBy;
+		}
 	}
 
 	/** The groups of a Stand's own rows, in the order of the page. */
@@ -571,6 +583,36 @@ public final class ConfigWidgetRules {
 	/** Whether the Stands page shows this row (StandConfigBindings): every other row is its own page's. */
 	public static boolean isOnStandsPage(ConfigEntry entry, StandConfigBindings.Stands stands) {
 		return StandConfigBindings.place(entry, stands).onStandsPage();
+	}
+
+	/**
+	 * The namespaces of the Stands the server listed: the mod ids whose settings joined their Stands' blocks.
+	 *
+	 * @deprecated kept for add-ons built against it; the screen places rows by {@link #isOnStandsPage(ConfigEntry,
+	 *             StandConfigBindings.Stands)} with {@link #standIds(List)}.
+	 */
+	@Deprecated
+	public static Set<String> standNamespaces(List<ConfigEntry> entries) {
+		Set<String> namespaces = new LinkedHashSet<>();
+		for (ConfigEntry entry : entries) {
+			ResourceLocation id = isStand(entry) ? StandConfigKeys.standId(entry.key()) : null;
+			if (id != null) {
+				namespaces.add(id.getNamespace());
+			}
+		}
+		return namespaces;
+	}
+
+	/**
+	 * The former rule of the Stands page: a Stand's own row, or a SERVER row of an add-on that registered Stands.
+	 *
+	 * @deprecated kept for add-ons built against it; the screen's rule is {@link #isOnStandsPage(ConfigEntry,
+	 *             StandConfigBindings.Stands)}, which sends each row to its own Stand's card or page.
+	 */
+	@Deprecated
+	public static boolean isOnStandsPage(ConfigEntry entry, Set<String> standNamespaces) {
+		return isStand(entry) || isAddon(entry) && entry.side() == Side.SERVER
+				&& standNamespaces.contains(AddonConfigKeys.modId(entry.key()));
 	}
 
 	/** Whether the row is in its add-on's block of its own page: neither on a card nor given a section. */

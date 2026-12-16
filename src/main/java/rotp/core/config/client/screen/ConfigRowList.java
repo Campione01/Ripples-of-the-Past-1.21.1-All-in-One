@@ -59,6 +59,18 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 		this.host = host;
 	}
 
+	/** @deprecated kept for callers built against it; use the overload with the search and the Stands' views. */
+	@Deprecated
+	public void rebuild(ConfigEntry.Side side, Set<String> collapsed, Set<String> openBlocks) {
+		rebuild(side, collapsed, openBlocks, "", new StandViews());
+	}
+
+	/** @deprecated kept for callers built against it; use the overload with the Stands' views. */
+	@Deprecated
+	public void rebuild(ConfigEntry.Side side, Set<String> collapsed, Set<String> openBlocks, String search) {
+		rebuild(side, collapsed, openBlocks, search, new StandViews());
+	}
+
 	/**
 	 * The Client or the Gameplay page. A search ({@link SearchQuery}: the row's name or key, {@code mod:} for its mod) shows
 	 * only the rows it finds, under their sections and add-on blocks whatever their fold, and leaves out the presets; an

@@ -87,7 +87,28 @@ public final class ConfigScreenLogicSmokeTest {
 		aSearchHereFindsTheRowsOnStandsCards();
 		theStandsPageSearchFindsACardsRows();
 		theClassicLookKeepsTheRowsWhereTheyWere();
+		theFormerStandsPageRuleStaysForAddons();
 		System.out.println("Config screen logic smoke test passed");
+	}
+
+	// add-ons built against the former rule call it as D4CDimensionMenuGameTests does: it stays, with its old answers
+	@SuppressWarnings("deprecation")
+	private static void theFormerStandsPageRuleStaysForAddons() {
+		List<ConfigEntry> entries = standsAndAddons();
+		java.util.Set<String> namespaces = ConfigWidgetRules.standNamespaces(entries);
+		check(namespaces.equals(java.util.Set.of("rotp_kc", "rotp_echoes", "jojo_ripples")), "the Stands' namespaces: " + namespaces);
+		ConfigEntry kcServer = entries.stream().filter(entry -> entry.key().equals("rotp_kc/King Crimson Time Erase Config.eraseTicks")).findFirst().orElseThrow();
+		ConfigEntry kcClient = entries.stream().filter(entry -> entry.key().equals("rotp_kc/client.voice")).findFirst().orElseThrow();
+		ConfigEntry bb = entries.stream().filter(entry -> entry.key().equals("rotp_bb/bottleSize")).findFirst().orElseThrow();
+		ConfigEntry stand = entries.stream().filter(ConfigWidgetRules::isStand).findFirst().orElseThrow();
+		check(ConfigWidgetRules.isOnStandsPage(kcServer, ConfigWidgetRules.standNamespaces(entries))
+				&& ConfigWidgetRules.isOnStandsPage(stand, namespaces)
+				&& !ConfigWidgetRules.isOnStandsPage(kcClient, namespaces)
+				&& !ConfigWidgetRules.isOnStandsPage(bb, namespaces),
+				"the former rule: a Stand's row and a server row of an add-on with Stands, nothing else");
+		List<ConfigWidgetRules.StandBlock> blocks = ConfigWidgetRules.standBlocks(entries);
+		check(!blocks.isEmpty() && blocks.stream().allMatch(block -> block.addon() == block.shared() && block.addonStands() == block.sharedBy()),
+				"the former record's accessors answer as the new ones");
 	}
 
 	private static void theUiStyleSettingReadsBackAndHasItsRow() {
