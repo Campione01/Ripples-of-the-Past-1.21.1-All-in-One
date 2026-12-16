@@ -1336,19 +1336,20 @@ public class PowerHudControlsElement extends HudElement {
 	}
 
 	private static void renderAbilityCooldownOverlay(GuiGraphics guiGraphics, float x, float y, Ability ability, Power<?> power, float partialTick) {
-		float ratio;
+		renderCooldownFill(guiGraphics, x, y, cooldownRatio(ability, power, partialTick));
+	}
+
+	/** The share of the ability's cooldown still to run for its power, 0 when none runs. */
+	public static float cooldownRatio(Ability ability, @Nullable Power<?> power, float partialTick) {
 		if (power instanceof StandPower standPower) {
-			ratio = standPower.getAbilityCooldownRatio(ability.name(), partialTick);
+			return standPower.getAbilityCooldownRatio(ability.name(), partialTick);
 		}
-		else if (power instanceof PlayerPower playerPower
+		if (power instanceof PlayerPower playerPower
 				&& playerPower.getDataForAbility(ability)
 						instanceof PlayerPowerData playerPowerData) {
-			ratio = playerPowerData.getAbilityCooldownRatio(ability.name(), playerPower.getCooldownPartialTick(partialTick));
+			return playerPowerData.getAbilityCooldownRatio(ability.name(), playerPower.getCooldownPartialTick(partialTick));
 		}
-		else {
-			return;
-		}
-		renderCooldownFill(guiGraphics, x, y, ratio);
+		return 0.0F;
 	}
 
 	/** The cooldown still to run, filled over the slot's icon from below. */

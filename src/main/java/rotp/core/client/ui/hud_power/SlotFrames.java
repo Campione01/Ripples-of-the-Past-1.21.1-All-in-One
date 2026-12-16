@@ -1,0 +1,71 @@
+package rotp.core.client.ui.hud_power;
+
+import rotp.core.client.ui.utils.BlitFloat;
+import rotp.core.core.JojoMod;
+
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.PoseStack;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
+
+/** Draws the R775 slot frames ({@link SlotFrameAtlas}) and the cooldown veil over an icon. */
+public final class SlotFrames {
+	public static final ResourceLocation TEXTURE = JojoMod.resLoc(SlotFrameAtlas.TEXTURE);
+	/** The cooldown still to run, a dark veil over the icon from below that keeps it readable, its top row lit. */
+	public static final int VEIL = 0xAA090C14;
+	public static final int VEIL_EDGE = 0xFFD8EAFF;
+
+	private SlotFrames() {}
+
+	/** A frame with its top-left corner at (x, y). */
+	public static void renderFrame(PoseStack pose, float x, float y, SlotFrameAtlas.Frame frame, int tint) {
+		blit(pose, x, y, frame.u, frame.v, frame.size, frame.size, tint);
+	}
+
+	/** A frame round a 16 px icon whose top-left corner is at (iconX, iconY). */
+	public static void renderFrameAround(PoseStack pose, float iconX, float iconY, SlotFrameAtlas.Frame frame, int tint) {
+		renderFrame(pose, iconX - frame.inset(), iconY - frame.inset(), frame, tint);
+	}
+
+	public static void renderSprite(PoseStack pose, float x, float y, SlotFrameAtlas.Sprite sprite) {
+		blit(pose, x, y, sprite.u, sprite.v, sprite.width, sprite.height, BlitFloat.NO_TINT);
+	}
+
+	/** A padlock in the bottom-right corner of the frame round a 16 px icon at (iconX, iconY). */
+	public static void renderPadlock(PoseStack pose, float iconX, float iconY, SlotFrameAtlas.Frame frame, SlotFrameAtlas.Sprite padlock) {
+		float right = iconX - frame.inset() + frame.size;
+		float bottom = iconY - frame.inset() + frame.size;
+		renderSprite(pose, right - padlock.width, bottom - padlock.height, padlock);
+	}
+
+	public static void renderPaper(PoseStack pose, float x, float y, SlotFrameAtlas.Paper paper) {
+		blit(pose, x, y, paper.u(), paper.v(), SlotFrameAtlas.PAPER_CELL, SlotFrameAtlas.PAPER_CELL, BlitFloat.NO_TINT);
+	}
+
+	public static void renderPaperOverlay(PoseStack pose, float x, float y, SlotFrameAtlas.PaperOverlay overlay) {
+		blit(pose, x, y, overlay.u(), overlay.v(), SlotFrameAtlas.PAPER_CELL, SlotFrameAtlas.PAPER_CELL, BlitFloat.NO_TINT);
+	}
+
+	/** Over a 16 px icon at (iconX, iconY): the cooldown still to run, veiled from below, the veil's top row lit. */
+	public static void renderCooldownVeil(GuiGraphics guiGraphics, float iconX, float iconY, float ratio) {
+		int rows = SlotFrameAtlas.veilRows(ratio);
+		if (rows <= 0) {
+			return;
+		}
+		int x = Mth.floor(iconX);
+		int bottom = Mth.floor(iconY) + SlotFrameAtlas.ICON;
+		int top = bottom - rows;
+		guiGraphics.fill(x, top, x + SlotFrameAtlas.ICON, bottom, VEIL);
+		guiGraphics.fill(x, top, x + SlotFrameAtlas.ICON, top + 1, VEIL_EDGE);
+	}
+
+	private static void blit(PoseStack pose, float x, float y, int u, int v, int width, int height, int tint) {
+		RenderSystem.enableBlend();
+		RenderSystem.defaultBlendFunc();
+		BlitFloat.blit(pose, Minecraft.getInstance(), TEXTURE, x, y, width, height, 0,
+				u, v, width, height, SlotFrameAtlas.TEXTURE_WIDTH, SlotFrameAtlas.TEXTURE_HEIGHT, tint);
+	}
+}
