@@ -15,7 +15,9 @@ import rotp.core.gametest.GameTestChunkMargin;
 
 import net.minecraft.gametest.framework.GameTestInfo;
 import net.minecraft.gametest.framework.GameTestRunner;
+import net.minecraft.gametest.framework.GameTestServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.GameRules;
 
 @Mixin(GameTestRunner.class)
 public abstract class GameTestRunnerMixin {
@@ -24,6 +26,12 @@ public abstract class GameTestRunnerMixin {
 	@Inject(method = "createStructuresForBatch", at = @At("RETURN"))
 	private void jojo_ripples$holdBatchMargins(Collection<GameTestInfo> batch,
 			CallbackInfoReturnable<Collection<GameTestInfo>> cir) {
+		// Give each batch a stable night before its own setup can opt into daylight.
+		if (level.getServer() instanceof GameTestServer server) {
+			level.getGameRules().getRule(GameRules.RULE_DAYLIGHT).set(false, server);
+			level.setDayTime(18000L);
+			level.updateSkyBrightness();
+		}
 		GameTestChunkMargin.prepare(level, cir.getReturnValue());
 	}
 
