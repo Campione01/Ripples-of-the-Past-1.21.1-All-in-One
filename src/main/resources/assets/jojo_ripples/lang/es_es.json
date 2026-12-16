@@ -247,6 +247,7 @@
   "jojo_ripples.config.screen.unit.seconds": "%s s",
   "jojo_ripples.config.screen.unit.per_second": "%s/s",
   "jojo_ripples.config.screen.unit.per_second_squared": "%s/s²",
+  "jojo_ripples.config.screen.unit.per_block_per_second": "%s por bloque/s",
   "jojo_ripples.config.screen.advanced": "Avanzado",
   "jojo_ripples.config.screen.resolve_bgm.open_folder": "Abrir carpeta",
   "jojo_ripples.config.screen.resolve_bgm.preview": "Escuchar",
