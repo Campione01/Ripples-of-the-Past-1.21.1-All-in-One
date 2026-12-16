@@ -200,6 +200,10 @@ final class PaperUi {
 	}
 
 	static Component optionText(ConfigEntry entry, String choice) {
+		// a file of the player's own goes by its own name
+		if (ConfigWidgetRules.isFileChoice(entry, choice)) {
+			return Component.literal(choice);
+		}
 		String fallback = ConfigWidgetRules.isAddon(entry) ? ConfigWidgetRules.fallbackChoice(choice) : ConfigWidgetRules.fallbackName(choice);
 		return Component.translatableWithFallback(ConfigWidgetRules.optionKey(entry, choice), fallback);
 	}

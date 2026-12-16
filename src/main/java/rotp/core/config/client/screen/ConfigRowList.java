@@ -21,6 +21,8 @@ import net.minecraft.client.gui.narration.NarratableEntry;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import rotp.core.client.sound.resolvebgm.ResolveBgmChoice;
+import rotp.core.client.sound.resolvebgm.ResolveBgmPreview;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.ui.utils.HoverTip;
 import rotp.core.client.ui.utils.SearchQuery;
@@ -192,7 +194,7 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 				? AddonConfigKeys.modId(found.getFirst().key()) : null;
 		List<Group> groups = mod == null ? List.of() : ConfigWidgetRules.blocks(found, id -> id).getFirst().groups();
 		if (groups.size() < 2) {
-			found.forEach(entry -> rows.add(new SettingRow(host, entry)));
+			found.forEach(entry -> addSetting(rows, entry));
 			return;
 		}
 		int headed = 0;
@@ -205,6 +207,14 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 				}
 			}
 			group.entries().forEach(entry -> rows.add(new SettingRow(host, entry)));
+		}
+	}
+
+	// a setting's row; under the Resolve music's, its folder and its preview
+	private void addSetting(List<Row> rows, ConfigEntry entry) {
+		rows.add(new SettingRow(host, entry));
+		if (ConfigWidgetRules.isResolveBgm(entry)) {
+			rows.add(new ResolveBgmRow(host));
 		}
 	}
 
@@ -919,6 +929,102 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 		@Override
 		public List<? extends NarratableEntry> narratables() {
 			return List.of(open);
+		}
+	}
+
+	/** Under the Resolve music row: its folder, and a preview of the chosen file at the chosen volume. */
+	static final class ResolveBgmRow extends Row {
+		private static final String TEXT = "jojo_ripples.config.screen.resolve_bgm.";
+		private final ConfigScreenHost host;
+		private final PaperAction folder;
+		private final PaperAction preview;
+		private @Nullable String failedText;
+		private int failedX;
+		private int failedY;
+		private int failedWidth;
+
+		ResolveBgmRow(ConfigScreenHost host) {
+			this.host = host;
+			this.folder = new PaperAction(0, 0, 80, PaperUi.CONTROL_HEIGHT, Component.translatable(TEXT + "open_folder"),
+					button -> ResolveBgmPreview.openFolder());
+			this.preview = new PaperAction(0, 0, 80, PaperUi.CONTROL_HEIGHT, Component.translatable(TEXT + "preview"),
+					button -> togglePreview());
+		}
+
+		private String chosen() {
+			ConfigEntry entry = host.store().entry(ResolveBgmChoice.KEY);
+			return entry != null && entry.value().isJsonPrimitive() ? entry.value().getAsString() : ResolveBgmChoice.STAND_OST;
+		}
+
+		private void togglePreview() {
+			String chosen = chosen();
+			if (ResolveBgmPreview.isPlaying(chosen)) {
+				ResolveBgmPreview.stop();
+				return;
+			}
+			ConfigEntry volume = host.store().entry(ResolveBgmChoice.VOLUME_KEY);
+			int percent = volume != null && volume.value().isJsonPrimitive() ? volume.value().getAsInt() : ResolveBgmChoice.DEFAULT_VOLUME;
+			ResolveBgmPreview.play(chosen, percent / 100.0F);
+		}
+
+		@Override
+		public void render(GuiGraphics graphics, int index, int top, int left, int width, int height,
+				int mouseX, int mouseY, boolean hovering, float partialTick) {
+			Font font = host.font();
+			String chosen = chosen();
+			boolean playing = ResolveBgmPreview.isPlaying(chosen);
+			// the control column of the row above, so the preview sits under the file it plays
+			int rowRight = left + width - 4;
+			int controlWidth = Math.max(66, Math.min(128, width * 36 / 100));
+			int controlX = rowRight - 14 - 3 - controlWidth;
+			preview.active = ResolveBgmChoice.isFileName(chosen);
+			preview.setMessage(Component.translatable(TEXT + (playing ? "stop" : "preview")));
+			preview.setPosition(controlX, top);
+			preview.setWidth(controlWidth);
+			preview.render(graphics, mouseX, mouseY, partialTick);
+			int folderWidth = Math.min(controlWidth, font.width(folder.getMessage()) + 12);
+			int folderX = Math.max(left + 3, controlX - 4 - folderWidth);
+			folder.setPosition(folderX, top);
+			folder.setWidth(controlX - 4 - folderX);
+			folder.render(graphics, mouseX, mouseY, partialTick);
+			failedText = null;
+			failedWidth = folderX - 6 - (left + 3);
+			if (failedWidth > 12 && chosen.equals(ResolveBgmPreview.failed())) {
+				String line = Component.translatable(TEXT + "cannot_play", chosen).getString();
+				failedX = left + 3;
+				failedY = top + (PaperUi.CONTROL_HEIGHT - 8) / 2;
+				String shown = PaperUi.oneLine(font, line, failedWidth);
+				PaperUi.text(graphics, font, Component.literal(shown), failedX, failedY, PaperUi.ERROR);
+				failedText = shown.equals(line) ? null : line;
+			}
+		}
+
+		// the folder's place on this computer over its button; the failure line, when it had to be cut, all of itself
+		@Override
+		void offerHoverTip(HoverTip tip, int mouseX, int mouseY, int listTop, int listBottom) {
+			java.nio.file.Path where = ResolveBgmChoice.gameFolder();
+			if (where != null && folder.getY() >= listTop && folder.getBottom() <= listBottom) {
+				tip.offer(folder, mouseX, mouseY, () -> List.of(Component.literal(where.toString())));
+			}
+			String line = failedText;
+			if (line != null && failedWidth > 0 && failedY - 1 >= listTop && failedY + 9 <= listBottom) {
+				tip.offer(this, failedX, failedY - 1, failedWidth, 10, mouseX, mouseY, () -> List.of(Component.literal(line)));
+			}
+		}
+
+		@Override
+		@Nullable AbstractWidget focusedWidget() {
+			return folder.isFocused() ? folder : preview.isFocused() ? preview : null;
+		}
+
+		@Override
+		public List<? extends GuiEventListener> children() {
+			return List.of(folder, preview);
+		}
+
+		@Override
+		public List<? extends NarratableEntry> narratables() {
+			return List.of(folder, preview);
 		}
 	}
 

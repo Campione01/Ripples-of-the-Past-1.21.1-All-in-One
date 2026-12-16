@@ -20,6 +20,7 @@ import com.google.gson.JsonPrimitive;
 
 import net.minecraft.resources.ResourceLocation;
 import rotp.core.JojoModConfig;
+import rotp.core.client.sound.resolvebgm.ResolveBgmChoice;
 import rotp.core.client.ui.utils.SearchQuery;
 import rotp.core.config.editor.AddonConfigKeys;
 import rotp.core.config.editor.ConfigEntry;
@@ -86,7 +87,8 @@ public final class ConfigWidgetRules {
 	// A row that a StandConfigBindings rule names a section for goes there: these lists only order rows. A Stand's row is
 	// listed where it goes when its Stand is not there (phantomMomentLeadTicks, the world's Stand rules).
 	private static final List<SectionRule> CLIENT_SECTIONS = List.of(
-			section("effects", "characterVoiceLines", "menacingParticles", "ownAfkMenacingFirstPerson", "screenSplash", "hitStop",
+			section("effects", "characterVoiceLines", ResolveBgmChoice.KEY, ResolveBgmChoice.VOLUME_KEY, "menacingParticles",
+					"ownAfkMenacingFirstPerson", "screenSplash", "hitStop",
 					"hitStopStrength", "cameraShake", "cameraShakeStrength", "resolveShaders", "phantomMomentLeadTicks"),
 			section("hud", "uiStyle", "showLockedSlots", "compactStandHotbar", "standExpBar", "hudBarNumbers", "resolveHudLayout", "leapIcon",
 					"showBreakBlocksToggle", "showPickUpItemsToggle", "showBeyondRangeToggle", "standStatsTranslucency", "standStatsInvertBnW"),
@@ -595,6 +597,9 @@ public final class ConfigWidgetRules {
 	}
 
 	public static boolean isPercent(ConfigEntry entry) {
+		if (entry.side() == Side.CLIENT && entry.key().equals(ResolveBgmChoice.VOLUME_KEY)) {
+			return true;
+		}
 		if (!isStand(entry)) {
 			return false;
 		}
@@ -602,6 +607,16 @@ public final class ConfigWidgetRules {
 			case "damageVsPlayers", "damageVsMobs", "cooldowns", "staminaCosts", "miningStrength" -> true;
 			default -> false;
 		};
+	}
+
+	/** The Resolve music row, under which its folder and preview sit. */
+	public static boolean isResolveBgm(ConfigEntry entry) {
+		return entry.side() == Side.CLIENT && entry.key().equals(ResolveBgmChoice.KEY);
+	}
+
+	/** A choice that is a file of the player's own, shown by its own name rather than a translation. */
+	public static boolean isFileChoice(ConfigEntry entry, String choice) {
+		return isResolveBgm(entry) && !ResolveBgmChoice.FIXED.contains(choice);
 	}
 
 	/** The cards of the Stands these rows name, with no client rows: what the server's store alone holds. */

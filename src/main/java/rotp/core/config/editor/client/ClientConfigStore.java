@@ -18,8 +18,10 @@ import rotp.core.config.editor.ConfigEntry;
 
 /** The client's own settings: saved here and now, so there is never anything pending. */
 public final class ClientConfigStore implements ConfigStore {
+	private static final long CHOICES_CHECK_MILLIS = 1000;
 	private final Map<String, ConfigEntry> entries = new LinkedHashMap<>();
 	private @Nullable Notice notice;
+	private long choicesCheckedAt;
 
 	public ClientConfigStore() {
 		reload();
@@ -110,8 +112,15 @@ public final class ClientConfigStore implements ConfigStore {
 		return last.status() == Status.OK;
 	}
 
+	// a file put in the Resolve music folder while the screen is open is offered within a second
 	@Override
 	public void tick(long nowMillis) {
+		if (nowMillis - choicesCheckedAt >= CHOICES_CHECK_MILLIS) {
+			choicesCheckedAt = nowMillis;
+			if (ClientConfigEditor.choicesChanged(entries::get)) {
+				reload();
+			}
+		}
 	}
 
 	@Override

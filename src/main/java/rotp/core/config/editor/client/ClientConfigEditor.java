@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import javax.annotation.Nullable;
@@ -22,6 +23,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.fml.loading.FMLEnvironment;
 import rotp.core.api.phantom.PhantomMoments;
 import rotp.core.client.shader.ModShaders;
+import rotp.core.client.sound.resolvebgm.ResolveBgmChoice;
 import rotp.core.config.client.ClientModSettings;
 import rotp.core.mechanics.clothes.ClothesArmorPriority;
 import rotp.core.config.client.ClientModSettings.Settings;
@@ -70,16 +72,34 @@ public final class ClientConfigEditor {
 			return List.of();
 		}
 		Settings settings = ClientModSettings.getSettingsReadOnly();
-		List<ConfigEntry> entries = new ArrayList<>(FIELDS.stream().map(field -> field.entry(settings)).toList());
+		List<ConfigEntry> entries = new ArrayList<>(FIELDS.stream().map(field -> field.entry(settings, true)).toList());
 		entries.addAll(AddonConfigCatalog.describe(AddonConfigCatalog.client(), Side.CLIENT, false));
 		return entries;
 	}
 
-	/** Every setting at its default, for what must not depend on a loaded settings file. */
+	/**
+	 * Every setting at its default, for what must not depend on a loaded settings file: a choice among a folder's files
+	 * offers only its fixed choices.
+	 */
 	public static List<ConfigEntry> catalog() {
-		List<ConfigEntry> entries = new ArrayList<>(FIELDS.stream().map(field -> field.entry(DEFAULTS)).toList());
+		List<ConfigEntry> entries = new ArrayList<>(FIELDS.stream().map(field -> field.entry(DEFAULTS, false)).toList());
 		entries.addAll(AddonConfigCatalog.describe(AddonConfigCatalog.client(), Side.CLIENT, true));
 		return entries;
+	}
+
+	/** Whether a row's files are no longer those of its folder: one came or went while the screen was open. */
+	public static boolean choicesChanged(Function<String, ConfigEntry> shown) {
+		if (ClientModSettings.getInstance() == null) {
+			return false;
+		}
+		Settings settings = ClientModSettings.getSettingsReadOnly();
+		for (Field field : FIELDS) {
+			ConfigEntry entry = field.files() == null ? null : shown.apply(field.key());
+			if (entry != null && !entry.choices().equals(field.files().choices().apply(settings))) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	public static ConfigEditResult set(String key, JsonElement value) {
@@ -208,6 +228,12 @@ public final class ClientConfigEditor {
 				bool("menacingParticles", EFFECTS, CLIENT_LABEL + "menacingParticles", s -> s.menacingParticles, (s, v) -> s.menacingParticles = v),
 				bool("ownAfkMenacingFirstPerson", EFFECTS, CLIENT_LABEL + "ownAfkMenacingFirstPerson", s -> s.ownAfkMenacingFirstPerson, (s, v) -> s.ownAfkMenacingFirstPerson = v),
 				bool("characterVoiceLines", EFFECTS, CLIENT_LABEL + "characterVoiceLines", s -> s.characterVoiceLines, (s, v) -> s.characterVoiceLines = v),
+				fileChoice(ResolveBgmChoice.KEY, EFFECTS, CLIENT_LABEL + ResolveBgmChoice.KEY, ResolveBgmChoice.FIXED,
+						new FileChoice(s -> ResolveBgmChoice.choices(ResolveBgmChoice.files(ResolveBgmChoice.gameFolder()), s.resolveBgm),
+								ResolveBgmChoice::isValid),
+						s -> s.resolveBgm, (s, v) -> s.resolveBgm = v),
+				integer(ResolveBgmChoice.VOLUME_KEY, EFFECTS, CLIENT_LABEL + ResolveBgmChoice.VOLUME_KEY, 0, 100,
+						s -> s.resolveBgmVolume, (s, v) -> s.resolveBgmVolume = v),
 				bool("screenSplash", EFFECTS, CLIENT_LABEL + "screenSplash", s -> s.screenSplash, (s, v) -> s.screenSplash = v),
 				bool("hitStop", EFFECTS, CLIENT_LABEL + "hitStop", s -> s.hitStop, (s, v) -> s.hitStop = v),
 				decimal("hitStopStrength", EFFECTS, CLIENT_LABEL + "hitStopStrength", 0.0, 1.0,
@@ -283,6 +309,16 @@ public final class ClientConfigEditor {
 		}, (s, v) -> setter.accept(s, Enum.valueOf(type, v.getAsString())));
 	}
 
+	// a name among fixed choices and the files of a folder, as the folder is when the entry is made
+	private static Field fileChoice(String key, String group, String label, List<String> fixed, FileChoice files,
+			Function<Settings, String> getter, BiConsumer<Settings, String> setter) {
+		return new Field(key, group, Kind.ENUM, null, fixed, label, s -> new JsonPrimitive(getter.apply(s)),
+				(s, v) -> setter.accept(s, v.getAsString()), files);
+	}
+
+	/** The choices offered now, and the names a setting takes (one whose file is gone keeps playing the fallback). */
+	private record FileChoice(Function<Settings, List<String>> choices, Predicate<String> accepts) {}
+
 	private record Assignment(Field field, JsonElement value) {
 		void apply(Settings settings) {
 			field.setter.accept(settings, value);
@@ -290,14 +326,22 @@ public final class ClientConfigEditor {
 	}
 
 	private record Field(String key, String group, Kind kind, @Nullable Bounds bounds, List<String> choices,
-			@Nullable String label, Function<Settings, JsonElement> getter, BiConsumer<Settings, JsonElement> setter) {
+			@Nullable String label, Function<Settings, JsonElement> getter, BiConsumer<Settings, JsonElement> setter,
+			@Nullable FileChoice files) {
+		Field(String key, String group, Kind kind, @Nullable Bounds bounds, List<String> choices,
+				@Nullable String label, Function<Settings, JsonElement> getter, BiConsumer<Settings, JsonElement> setter) {
+			this(key, group, kind, bounds, choices, label, getter, setter, null);
+		}
+
 		boolean synced() {
 			return BROADCAST.equals(group);
 		}
 
-		ConfigEntry entry(Settings settings) {
+		/** {@code live}: a choice among files offers the folder's as it is now; else only its fixed choices. */
+		ConfigEntry entry(Settings settings, boolean live) {
+			List<String> offered = live && files != null ? files.choices().apply(settings) : choices;
 			return new ConfigEntry(key, group, Side.CLIENT, kind, null, getter.apply(DEFAULTS), getter.apply(settings),
-					bounds, null, choices, Restart.NONE, synced(), label);
+					bounds, null, offered, Restart.NONE, synced(), label);
 		}
 
 		Assignment reset() {
@@ -310,7 +354,8 @@ public final class ClientConfigEditor {
 			}
 			return switch (kind) {
 				case BOOLEAN -> primitive.isBoolean() ? primitive : null;
-				case ENUM -> primitive.isString() && choices.contains(primitive.getAsString()) ? primitive : null;
+				case ENUM -> primitive.isString() && (files != null ? files.accepts().test(primitive.getAsString())
+						: choices.contains(primitive.getAsString())) ? primitive : null;
 				case DECIMAL -> validateDecimal(primitive);
 				case INTEGER -> validateInteger(primitive);
 				default -> null;

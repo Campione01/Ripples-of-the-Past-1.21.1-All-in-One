@@ -47,6 +47,17 @@ repositories {
                 .getOrElse('.bootstrap/pehkui-maven'))
         content { includeModule('virtuoel', 'Pehkui') }
     }
+    // JLayer (the Resolve music's MP3 decoder) from the project itself, so the build stays offline; its pom names a parent
+    // pom this folder does not have, so only the jar is read
+    exclusiveContent {
+        forRepository {
+            maven {
+                url = uri('libs/maven')
+                metadataSources { artifact() }
+            }
+        }
+        filter { includeModule('javazoom', 'jlayer') }
+    }
     mavenCentral()
 }
 
@@ -186,6 +197,13 @@ dependencies {
         }
     }
     additionalRuntimeClasspath 'team.unnamed:mocha:3.0.1'
+    jarJar(implementation('javazoom:jlayer')) {
+        version {
+            strictly '[1.0.1, 1.0.2)'
+            prefer '1.0.1'
+        }
+    }
+    additionalRuntimeClasspath 'javazoom:jlayer:1.0.1'
 }
 
 var generateModMetadata = tasks.register("generateModMetadata", ProcessResources) {
@@ -821,6 +839,16 @@ tasks.register('configScreenLogicSmokeTest', JavaExec) {
     mainClass = 'rotp.core.config.editor.client.ConfigScreenLogicSmokeTest'
 }
 
+tasks.register('resolveBgmSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks the Resolve music: its folder, the OGG, WAV and MP3 decoders, the fallback to the Stand OST and the setting.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.sound.resolvebgm.ResolveBgmSmokeTest'
+    // a vanilla OGG read from the game's own asset cache, never written
+    systemProperty 'rotp.assetsRoot', new File(gradle.gradleUserHomeDir, 'caches/neoformruntime/assets').path
+}
+
 tasks.register('resetConfirmationSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Checks that the Reset Controls, Aura FX Reset and settings screen resets wait for a yes and change nothing on a no.'
@@ -1327,6 +1355,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('officialParitySmokeTest')
     dependsOn tasks.named('creativeTabSectionsSmokeTest')
     dependsOn tasks.named('configScreenLogicSmokeTest')
+    dependsOn tasks.named('resolveBgmSmokeTest')
     dependsOn tasks.named('genericAbilityNamesSmokeTest')
     dependsOn tasks.named('resetConfirmationSmokeTest')
     dependsOn tasks.named('standEntityNameSmokeTest')

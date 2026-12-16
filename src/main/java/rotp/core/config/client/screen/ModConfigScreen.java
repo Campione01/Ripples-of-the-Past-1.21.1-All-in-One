@@ -32,6 +32,7 @@ import rotp.core.client.ui.screen_jojomenu.IJojoMenuTab;
 import rotp.core.client.ui.screen_jojomenu.JojoMenuTabs;
 import rotp.core.client.ui.screen_jojomenu.Tab;
 import rotp.core.client.ui.screen_jojomenu.TabCategory;
+import rotp.core.client.sound.resolvebgm.ResolveBgmPreview;
 import rotp.core.client.ui.utils.tooltip.TooltipParams;
 import rotp.core.config.client.ClientModSettings;
 import rotp.core.config.client.UiStyle;
@@ -708,6 +709,8 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		if (list != null) {
 			list.sendUnsentEdits();
 		}
+		// a Resolve music preview is this screen's: it ends with it, and the game's music comes back
+		ResolveBgmPreview.stop();
 	}
 
 	@Override

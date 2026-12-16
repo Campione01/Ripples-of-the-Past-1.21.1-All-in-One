@@ -41,7 +41,8 @@ public final class ConfigScreenGameTests {
 					"preview.title", "preview.changes", "preview.none", "preview.apply", "preview.restart", "status.saved", "status.reset",
 					"status.preset_applied", "status.waiting", "status.no_answer", "status.forbidden", "status.invalid_value",
 					"status.unavailable", "status.unknown_key", "status.unknown_group", "status.unknown_preset", "status.save_failed",
-					"unit.seconds", "unit.per_second", "advanced")
+					"unit.seconds", "unit.per_second", "advanced", "resolve_bgm.open_folder", "resolve_bgm.preview", "resolve_bgm.stop",
+					"resolve_bgm.cannot_play")
 					.map(key -> SCREEN + key),
 			Stream.of("presets", "effects", "hud", "controls", "your_stand", "stand_display", "time_stop_client", "hamon_vampire", "stand_aura",
 					"keep_on_death", "stand", "arrows", "time_stop", "interplay", "hamon", "vampirism", "world", "spin", "sbr_world", "other")
@@ -52,7 +53,9 @@ public final class ConfigScreenGameTests {
 					"toggleDisableHotbars", "toggleDisableHotbars.tooltip").map(key -> ConfigWidgetRules.CLIENT_TEXT + key),
 			Stream.of("defaults", "defaults.desc", "defaults_title").map(key -> "jojo_ripples.config.preset." + key),
 			// the classic look's heading of an add-on shared by several Stands (uiStyle CLASSIC)
-			Stream.of("jojo_ripples.config.stand.group.addon_shared_classic")).flatMap(s -> s).toList();
+			Stream.of("jojo_ripples.config.stand.group.addon_shared_classic"),
+			// the one chat line of a Resolve music file that cannot play
+			Stream.of("jojo_ripples.resolve_bgm.cannot_play")).flatMap(s -> s).toList();
 
 	// words that stay the same in that language, a name of the world's own, and the unit symbols (s, /s)
 	private static final List<String> SAME_AS_ENGLISH = List.of(
