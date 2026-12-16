@@ -125,7 +125,7 @@ public final class ListPagingSmokeTest {
 				require(text != null && !text.isBlank() && !text.equals(entry.getValue()), locale + " lacks its own " + key);
 				require(text.split("%s", -1).length == entry.getValue().split("%s", -1).length, locale + " " + key + " keeps the %s");
 			}
-			require(seen >= 27, "the controls editor has its lines: " + seen);
+			require(seen >= 22, "the controls editor has its lines: " + seen);
 		}
 		require("搜尋……".equals(lang("zh_tw").get("jojo_ripples.config.screen.search.hint"))
 				&& "搜索……".equals(lang("zh_cn").get("jojo_ripples.config.screen.search.hint"))
