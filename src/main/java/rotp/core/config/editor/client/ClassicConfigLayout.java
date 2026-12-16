@@ -49,8 +49,8 @@ public final class ClassicConfigLayout {
 		}
 	}
 
-	/** Buttons side by side, one field, or the buttons under the Resolve music row or the HUD section. */
-	public enum LineKind { BUTTONS, FIELD, RESOLVE_BGM, HUD_LAYOUT }
+	/** Buttons side by side, one field, or the buttons under the Resolve music row, the HUD section or the Stand's. */
+	public enum LineKind { BUTTONS, FIELD, RESOLVE_BGM, HUD_LAYOUT, STAND_SKIN_PRESETS }
 
 	public record Line(LineKind kind, List<ConfigEntry> cells) {
 		public Line {
@@ -146,7 +146,8 @@ public final class ClassicConfigLayout {
 
 	/**
 	 * The official's grid: buttons two to a line, a field on a line of its own and the next button on a new line. The Resolve
-	 * music's folder and preview come on the line under its button, and the core's HUD section ends with the HUD layout.
+	 * music's folder and preview come on the line under its button, the core's HUD section ends with the HUD layout and its
+	 * section of the player's Stand with the Stand skin presets.
 	 */
 	public static List<Line> lines(Category category, String mod, Tab tab) {
 		List<Line> lines = new ArrayList<>();
@@ -175,6 +176,9 @@ public final class ClassicConfigLayout {
 		close(lines, pair);
 		if (mod.equals(CORE) && tab == Tab.CLIENT && "hud".equals(category.section())) {
 			lines.add(new Line(LineKind.HUD_LAYOUT, List.of()));
+		}
+		if (mod.equals(CORE) && tab == Tab.CLIENT && "your_stand".equals(category.section())) {
+			lines.add(new Line(LineKind.STAND_SKIN_PRESETS, List.of()));
 		}
 		return lines;
 	}

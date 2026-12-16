@@ -78,24 +78,25 @@ public class JojoMenuTabs {
 		return EDIT_CONTROL_SCHEMES;
 	}
 
+	// the Stand category shows with no Stand too (its skins tab browses every Stand's): the key asks for a power held
 	private static TabCategory getPowerCategoryToOpenOnMenuKey(
 			List<TabCategory> active) {
 		if (curCategory != null && curCategory.powerClass != null
-				&& active.contains(curCategory)) {
+				&& active.contains(curCategory) && curCategory.hasItsPower()) {
 			return curCategory;
 		}
-		if (active.contains(CATEGORY_STAND)) {
+		if (active.contains(CATEGORY_STAND) && CATEGORY_STAND.hasItsPower()) {
 			return CATEGORY_STAND;
 		}
 		return active.stream()
-				.filter(category -> category.powerClass != null)
+				.filter(category -> category.powerClass != null && category.hasItsPower())
 				.findFirst()
 				.orElse(null);
 	}
 	
 	public static Tab getTabToOpen(TabCategory category) {
 		Tab tab = curTabs.get(category);
-		if (tab != null && tab.isActive()) {
+		if (tab != null && category.getActiveTabs().contains(tab)) {
 			return tab;
 		}
 		List<Tab> active = category.getActiveTabs();
@@ -133,8 +134,7 @@ public class JojoMenuTabs {
 
 	private static void logControlsFallback(List<TabCategory> active) {
 		boolean onlyGlobalCategories = active.stream()
-				.noneMatch(activeCategory ->
-						activeCategory.powerClass != null);
+				.noneMatch(TabCategory::hasItsPower);
 		if (onlyGlobalCategories) {
 			if (!controlsFallbackLogged) {
 				controlsFallbackLogged = true;
@@ -220,8 +220,22 @@ public class JojoMenuTabs {
 	// Stand
 	
 	public static final TabCategory CATEGORY_STAND = new TabCategory(PowerClass.STAND, null) {
+		// with no Stand the category stays, holding its skins tab alone, to browse every Stand's skins
+		@Override
+		public boolean isActive() {
+			return true;
+		}
+
+		@Override
+		public List<Tab> getActiveTabs() {
+			return hasItsPower() ? super.getActiveTabs() : List.of(STAND_SKINS);
+		}
+
 		@Override
 		public Component getName() {
+			if (!hasItsPower()) {
+				return STAND_SKINS.getName();
+			}
 			StandPower standPower =
 					getPowerForMenu(PowerClass.STAND);
 			return Component.translatable(
@@ -234,11 +248,9 @@ public class JojoMenuTabs {
 		@Override
 		public void renderIcon(GuiGraphics guiGraphics, int x, int y) {
 			StandSkin skin = StandSkinsLoader.getCurSkin();
-			if (skin != null) {
-				this.icon = skin.getStandIcon();
-				if (icon != null) {
-					super.renderIcon(guiGraphics, x, y);
-				}
+			this.icon = skin != null ? skin.getStandIcon() : StandSkinsScreen.browseIcon();
+			if (icon != null) {
+				super.renderIcon(guiGraphics, x, y);
 			}
 		}
 	};
@@ -273,14 +285,18 @@ public class JojoMenuTabs {
 					icon = cycledSkin.getStandIcon();
 				}
 			}
+			else {
+				icon = StandSkinsScreen.browseIcon();
+			}
 			super.renderIcon(guiGraphics, x, y);
 		}
 	}
 			.withName(Component.translatable(JojoMod.MOD_ID + ".menu.stand.skins"))
+			// with no Stand, the skins of every Stand, to pick one ahead for each
 			.withScreen(tab -> {
-				return PowerClass.STAND.getOptional(ClientProxy.getClientPlayer()).map(playerStand -> {
-					return playerStand.hasPower() ? new StandSkinsScreen(playerStand) : null;
-				}).orElse(null);
+				StandPower playerStand = PowerClass.STAND.getOptional(ClientProxy.getClientPlayer()).orElse(null);
+				return playerStand != null && playerStand.hasPower() ? new StandSkinsScreen(playerStand)
+						: StandSkinsScreen.browse(playerStand, tab, null);
 			});
 
 	public static final Tab STAND_DISPLAY_SETTINGS = new Tab(CATEGORY_STAND)
@@ -495,5 +511,17 @@ public class JojoMenuTabs {
 			.withName(Component.translatable("jojo_ripples.hud_layout.title"))
 			.withScreen(tab -> new HudLayoutScreen(null))
 			.withIcon(new GuiIcon(JojoMod.resLoc("textures/gui/settings/hud_layout.png"), 16, 16));
+
+	// the skins of every Stand, to pick one ahead for each (StandSkinPresets); the title screen's settings too
+	public static final Tab SETTINGS_STAND_SKINS = new Tab(CATEGORY_SETTINGS) {
+		@Override
+		public void renderIcon(GuiGraphics guiGraphics, int x, int y) {
+			icon = StandSkinsScreen.browseIcon();
+			super.renderIcon(guiGraphics, x, y);
+		}
+	}
+			.withName(StandSkinsScreen.presetsTitle())
+			.withScreen(tab -> StandSkinsScreen.browse(
+					PowerClass.STAND.getOptional(ClientProxy.getClientPlayer()).orElse(null), tab, null));
 
 }

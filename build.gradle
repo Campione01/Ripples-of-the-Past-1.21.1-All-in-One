@@ -1056,6 +1056,15 @@ tasks.register('cjkTooltipWrapSmokeTest', JavaExec) {
     mainClass = 'rotp.core.client.ui.utils.CjkTooltipWrapSmokeTest'
 }
 
+tasks.register('standSkinPresetsSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks the Stand skin presets: kept in client_settings.json, put on a Stand gained with none chosen, browsed with no Stand.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.standskin.StandSkinPresetsSmokeTest'
+    workingDir projectDir
+}
+
 tasks.register('clothesModelLoaderSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies clothing model loading across resource namespaces with bundled geometry.'
@@ -1391,6 +1400,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('sewingScreenFitSmokeTest')
     dependsOn tasks.named('classicLookSmokeTest')
     dependsOn tasks.named('cjkTooltipWrapSmokeTest')
+    dependsOn tasks.named('standSkinPresetsSmokeTest')
     dependsOn tasks.named('clothesModelLoaderSmokeTest')
     dependsOn tasks.named('firstPersonExtraArmContractSmokeTest')
     dependsOn tasks.named('standAuraFxIntegrationSmokeTest')

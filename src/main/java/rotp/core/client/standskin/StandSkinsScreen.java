@@ -6,6 +6,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
@@ -35,6 +36,7 @@ import rotp.core.client.ui.utils.ScrollGrip;
 import rotp.core.client.ui.utils.tooltip.MultiLineScreenTooltip;
 import rotp.core.client.ui.utils.tooltip.TooltipParams;
 import rotp.core.client.util.functions.ClientUtil;
+import rotp.core.config.client.StandSkinPresets;
 import rotp.core.config.client.screen.PaperKit;
 import rotp.core.core.JojoMod;
 import rotp.core.network.c2s.ClSetStandSkinPacket;
@@ -68,10 +70,11 @@ import net.minecraft.world.entity.EntityType;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
-	private static final ResourceLocation TEXTURE_BG = ResourceLocation.fromNamespaceAndPath(
+	static final ResourceLocation TEXTURE_BG = ResourceLocation.fromNamespaceAndPath(
 			JojoMod.MOD_ID, "textures/gui/paper_style/stand_skins_bg.png");
-	private static final ResourceLocation TEXTURE_ELEMENTS = ResourceLocation.fromNamespaceAndPath(
+	static final ResourceLocation TEXTURE_ELEMENTS = ResourceLocation.fromNamespaceAndPath(
 			JojoMod.MOD_ID, "textures/gui/paper_style/stand_skins_ui.png");
+	static final String PRESETS = "jojo_ripples.skin_presets.";
 	
 	private static class SkinBoxes {
 		static GuiIcon[] TOP = new GuiIcon[] {
@@ -122,8 +125,24 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 	
 	private static ResourceLocation latestStand = null;
 	private static int latestScroll;
+	// the Stand last browsed, shown first when the browsing opens again
+	@Nullable
+	private static ResourceLocation lastBrowsed;
 	
+	@Nullable
 	private StandPower standCap;
+	// browsing: the Stands in a column beside the window, a skin picked ahead for each (StandSkinPresets)
+	private boolean browsing;
+	// opened to browse (no Stand, or from the settings): the column stays
+	private final boolean browseOnly;
+	@Nullable
+	private StandType shownStand;
+	private final Tab tab;
+	@Nullable
+	private final Screen lastScreen;
+	@Nullable
+	private StandBrowseList standList;
+	private static final int TOGGLE_SIZE = 16;
 	private List<SkinView> skins;
 	private int tickCount = 0;
 	private int scroll;
@@ -156,8 +175,45 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 	}, 18);
 
 	public StandSkinsScreen(StandPower power) {
+		this(power, false, JojoMenuTabs.STAND_SKINS, null);
+	}
+
+	private StandSkinsScreen(@Nullable StandPower power, boolean browseOnly, Tab tab, @Nullable Screen lastScreen) {
 		super(CommonComponents.EMPTY);
-		setStandCap(power);
+		this.browseOnly = browseOnly;
+		this.browsing = browseOnly;
+		this.tab = tab;
+		this.lastScreen = lastScreen;
+		if (!browseOnly) {
+			setStandCap(power);
+			return;
+		}
+		this.standCap = power;
+		StandType own = ownStand();
+		List<StandType> stands = StandBrowseList.stands();
+		StandType first = stands.stream().filter(stand -> stand.getId().equals(lastBrowsed)).findFirst()
+				.orElse(own != null ? own : stands.isEmpty() ? null : stands.get(0));
+		showSkinsOf(first);
+	}
+
+	/**
+	 * Every Stand's skins, to pick one ahead for each (StandSkinPresets), the Stands in a column beside the window with the
+	 * player's own first. {@code power}: the player's Stand power, null with no player; {@code lastScreen}: where Escape
+	 * goes back to, null to close.
+	 */
+	public static StandSkinsScreen browse(@Nullable StandPower power, Tab tab, @Nullable Screen lastScreen) {
+		return new StandSkinsScreen(power, true, tab, lastScreen);
+	}
+
+	/** The name of the browsing's page and of the ways to it. */
+	public static Component presetsTitle() {
+		return Component.translatableWithFallback(PRESETS + "title", "Stand Skin Presets");
+	}
+
+	/** An icon for the ways to the browsing: one Stand's after another. */
+	@Nullable
+	public static GuiIcon browseIcon() {
+		return StandBrowseList.cycledIcon();
 	}
 	
 	public static void openScreen() {
@@ -171,7 +227,16 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 	
 	private void setStandCap(StandPower standCap) {
 		this.standCap = standCap;
-		StandType standType = standCap.getPowerType();
+		showSkinsOf(standCap.getPowerType());
+	}
+
+	private void showSkinsOf(@Nullable StandType standType) {
+		this.shownStand = standType;
+		if (standType == null) {
+			this.skins = new ArrayList<>();
+			setScroll(0);
+			return;
+		}
 		List<StandSkin> skins = StandSkinsLoader.getInstance().getStandSkinsView(standType.getId());
 		int rowsCount = (skins.size() - 1) / SKINS_IN_ROW + 1;
 		this.skins = Streams.mapWithIndex(skins.stream(), (skin, index) -> {
@@ -198,16 +263,163 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 	
 	@Override
 	public void init() {
+		if (standList == null) {
+			standList = new StandBrowseList(this, font);
+			standList.refresh(ownStand());
+		}
+		addRenderableWidget(standList.search);
+		layoutList();
+		if (browsing && shownStand != null) {
+			standList.keepInSight(shownStand);
+		}
 	}
 	
 	@Override
 	public TabCategory getTabCategory() {
-		return JojoMenuTabs.CATEGORY_STAND;
+		return tab.getCategory();
 	}
 	
 	@Override
 	public Tab getTab() {
-		return JojoMenuTabs.STAND_SKINS;
+		return tab;
+	}
+
+	@Override
+	public List<TabCategory> activeCategories() {
+		// the title screen has no player for the power categories to ask
+		return minecraft.player != null ? TabCategory.getActiveCategories() : List.of(JojoMenuTabs.CATEGORY_SETTINGS);
+	}
+
+	private int columnWidth() {
+		return browsing ? StandBrowseLayout.width(width) : 0;
+	}
+
+	@Override
+	public int getWindowX(Screen screen) {
+		return StandBrowseLayout.frameX(width, columnWidth());
+	}
+
+	@Override
+	public int getWindowWidth() {
+		return StandBrowseLayout.frameWidth(columnWidth());
+	}
+
+	private void layoutList() {
+		if (standList != null) {
+			standList.layout(getWindowX(this), getWindowY(), columnWidth(), WINDOW_HEIGHT, browsing);
+		}
+	}
+
+	@Nullable
+	private StandType ownStand() {
+		return standCap != null && standCap.hasPower() ? standCap.getPowerType() : null;
+	}
+
+	// another Stand than his own: its boxes show and set the skin picked ahead
+	private boolean browsesAnother() {
+		return browsing && shownStand != null && shownStand != ownStand();
+	}
+
+	/** Shows this Stand's skins (a row of the browsing's column). */
+	void showStand(StandType stand) {
+		lastBrowsed = stand.getId();
+		if (stand != shownStand) {
+			skinFullView = null;
+			keyboardSkin = -1;
+			showSkinsOf(stand);
+		}
+	}
+
+	private void toggleList() {
+		browsing = !browsing;
+		skinFullView = null;
+		keyboardSkin = -1;
+		StandType own = ownStand();
+		if (browsing) {
+			standList.refresh(own);
+		}
+		else {
+			setFocused(null);
+			if (own != null && shownStand != own) {
+				showSkinsOf(own);
+			}
+		}
+		layoutList();
+		if (browsing && shownStand != null) {
+			standList.keepInSight(shownStand);
+		}
+	}
+
+	// with a Stand, from the Stand's tabs: the button that shows the other Stands beside the window, or hides them
+	private boolean showsToggle() {
+		return !browseOnly && ownStand() != null;
+	}
+
+	private boolean overToggle(double mouseX, double mouseY) {
+		int x = getWindowX() + WINDOW_WIDTH - 21;
+		int y = getWindowY() + 3;
+		return showsToggle() && mouseX >= x && mouseX < x + TOGGLE_SIZE && mouseY >= y && mouseY < y + TOGGLE_SIZE;
+	}
+
+	private void renderToggle(GuiGraphics gui, int mouseX, int mouseY) {
+		if (!showsToggle()) {
+			return;
+		}
+		int x = getWindowX() + WINDOW_WIDTH - 21;
+		int y = getWindowY() + 3;
+		boolean hot = overToggle(mouseX, mouseY);
+		if (ClassicLook.on()) {
+			if (hot || browsing) {
+				gui.fill(x, y, x + TOGGLE_SIZE, y + TOGGLE_SIZE, hot ? 0x30000000 : 0x20000000);
+			}
+		}
+		else {
+			PaperKit.pressable(gui, x, y, TOGGLE_SIZE, TOGGLE_SIZE, browsing ? PaperKit.Press.SUNKEN : PaperKit.Press.RAISED, hot);
+		}
+		GuiIcon icon = browseIcon();
+		if (icon != null) {
+			RenderSystem.enableBlend();
+			RenderSystem.defaultBlendFunc();
+			icon.render(gui.pose(), x + 2, y + 2, 12, 12, 0xFFFFFFFF);
+			RenderSystem.disableBlend();
+		}
+	}
+
+	/** The window's paper as wide as asked, its left and right edges: the Stands' column. */
+	static void renderPanel(GuiGraphics gui, int x, int y, int width, int height) {
+		int left = width / 2;
+		int right = width - left;
+		BlitFloat.blit(gui.pose(), Minecraft.getInstance(), TEXTURE_BG,
+				x, y, left, height, 0,
+				0, 0, left, height, 256, 256,
+				BlitFloat.NO_TINT);
+		BlitFloat.blit(gui.pose(), Minecraft.getInstance(), TEXTURE_BG,
+				x + left, y, right, height, 0,
+				WINDOW_WIDTH - right, 0, right, height, 256, 256,
+				BlitFloat.NO_TINT);
+	}
+
+	/** The skin picked for this Stand while it is one of its loaded skins; else none, and the mod's default is worn. */
+	static Optional<ResourceLocation> loadedPick(ResourceLocation standId) {
+		return StandSkinPresets.of(standId).filter(pick -> StandSkinsLoader.getInstance().getStandSkinsView(standId).stream()
+				.anyMatch(skin -> skin.skinId.equals(pick)));
+	}
+
+	private static Component noneText() {
+		return Component.translatableWithFallback(PRESETS + "none", "None (mod default)");
+	}
+
+	// another Stand's line above the boxes: the skin picked for it, or none
+	private Component pickLine() {
+		Optional<ResourceLocation> pick = loadedPick(shownStand.getId());
+		Component name = pick.isPresent()
+				? displayNameOnWhite(StandSkinsLoader.getInstance().getSkinFromId(shownStand.getId(), pick))
+				: noneText();
+		return Component.translatableWithFallback(PRESETS + "preset", "Preset: %s", name);
+	}
+
+	private static Component displayNameOnWhite(StandSkin skin) {
+		return skin.displayName().copy().withColor(skin.textOnWhite());
 	}
 	
 	@Override
@@ -217,19 +429,24 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 
 	@Override
 	public void render(GuiGraphics gui, int mouseX, int mouseY, float partialTick) {
-		if (!standCap.hasPower()) {
+		if (!browsing && !standCap.hasPower()) {
 			onClose();
 			return;
 		}
 		partialTick = ClientUtil.partialTick(Minecraft.getInstance().getTimer(), true);
+		layoutList();
 		
 		renderBackground(gui, mouseX, mouseY, partialTick);
 		renderWindow(gui);
 		renderContents(gui, mouseX, mouseY, partialTick);
+		if (browsing) {
+			standList.render(gui, mouseX, mouseY, shownStand, ownStand());
+		}
+		renderToggle(gui, mouseX, mouseY);
 		
 		renderTabs(gui, this);
 		boolean classic = ClassicLook.on();
-		if (classic) {
+		if (classic || browsesAnother()) {
 			renderSkinNameLine(gui);
 		}
 		renderTabTooltip(gui, this, mouseX, mouseY);
@@ -240,28 +457,47 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 				lines.add(view.skin.displayName().copy().withStyle(ChatFormatting.BLACK).getVisualOrderText());
 				view.skin.authorsLine().ifPresent(line -> lines.add(line.copy().withStyle(ChatFormatting.DARK_GRAY).getVisualOrderText()));
 			}
+			if (browsing && view.skin.isDefault) {
+				// while browsing, the default skin's box is the way back to no pick
+				lines.add(noneText().copy().withStyle(ChatFormatting.DARK_GRAY).getVisualOrderText());
+			}
 			TooltipParams.set(TooltipParams.paperStyle(1));
 			setTooltipForNextRenderPass(lines);
 		});
+		Component name = browsing ? standList.hoverName(mouseX, mouseY) : null;
+		if (overToggle(mouseX, mouseY)) {
+			name = Component.translatableWithFallback(PRESETS + "other_stands", "Other Stands");
+		}
+		if (name != null) {
+			TooltipParams.set(TooltipParams.paperStyle(1));
+			setTooltipForNextRenderPass(CjkText.split(minecraft.font, name, 160));
+		}
 
 		for (Renderable renderable : renderables) {
 			renderable.render(gui, mouseX, mouseY, partialTick);
 		}
 	}
 
-	// the official tab's line above the boxes: the skin in full view, else the one he wears, named in its colour
+	// the official tab's line above the boxes: the skin in full view, else the one he wears, named in its colour; another
+	// Stand's page names the skin picked for it (this port's look shows that line alone)
 	private void renderSkinNameLine(GuiGraphics gui) {
-		StandSkin curSkin = skinFullView != null ? skinFullView.skin : StandSkinsLoader.getCurSkin();
-		if (curSkin == null) {
-			return;
+		Component skinName;
+		if (browsesAnother() && (skinFullView == null || !ClassicLook.on())) {
+			skinName = pickLine();
 		}
-		Component skinName = curSkin.displayName().copy().withColor(curSkin.textOnWhite());
-		if (skinFullView == null) {
-			skinName = Component.translatable("jojo_ripples.current_skin", skinName);
+		else {
+			StandSkin curSkin = skinFullView != null ? skinFullView.skin : StandSkinsLoader.getCurSkin();
+			if (curSkin == null) {
+				return;
+			}
+			skinName = curSkin.displayName().copy().withColor(curSkin.textOnWhite());
+			if (skinFullView == null) {
+				skinName = Component.translatable("jojo_ripples.current_skin", skinName);
+			}
 		}
-		int x = getWindowX(this);
-		int y = getWindowY(this);
-		int width = getWindowWidth();
+		int x = getWindowX();
+		int y = getWindowY();
+		int width = WINDOW_WIDTH;
 		List<FormattedCharSequence> split = CjkText.split(minecraft.font, skinName, width - 10);
 		int yStart = y + 12 - (int) (split.size() * 4.5);
 		for (int i = 0; i < split.size(); i++) {
@@ -293,9 +529,13 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 		return new ArrayList<>(tooltip.toCharSequence(Minecraft.getInstance()));
 	}
 
+	// his own Stand's box of the skin he wears; another Stand's box of the skin picked for it, the default one for none
 	private boolean isSkinSelected(StandSkin skin) {
-		StandInstance stand = standCap.getStandInstance().get();
-		return stand.getSelectedSkin().equals(skin.nonDefaultId);
+		if (!browsesAnother()) {
+			return standCap.getStandInstance().map(StandInstance::getSelectedSkin)
+					.map(selected -> selected.equals(skin.nonDefaultId)).orElse(false);
+		}
+		return loadedPick(skin.standTypeId).equals(skin.nonDefaultId);
 	}
 	
 //	private void renderBgPattern(GuiGraphics matrixStack) {
@@ -318,10 +558,10 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 //	}
 
 	private void renderWindow(GuiGraphics gui) {
-		int x = getWindowX(this);
-		int y = getWindowY(this);
-		int width = getWindowWidth();
-		int height = getWindowHeight();
+		int x = getWindowX();
+		int y = getWindowY();
+		int width = WINDOW_WIDTH;
+		int height = WINDOW_HEIGHT;
 		BlitFloat.blit(gui.pose(), Minecraft.getInstance(), TEXTURE_BG, 
 				x, y, width, height, 0, 
 				0, 0, width, height, 256, 256, 
@@ -394,12 +634,18 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 		return y + SkinView.boxHeight >= 0 && y < insideHeight();
 	}
 	
-	private int getWindowX() { return (width - WINDOW_WIDTH) / 2; }
+	// the skins window, right of the Stands' column while browsing
+	private int getWindowX() { return getWindowX(this) + getWindowWidth() - WINDOW_WIDTH; }
 	private int getWindowY() { return (height - WINDOW_HEIGHT) / 2; }
 	
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int mouseButton) {
 		if (clickTab(mouseX, mouseY, mouseButton, this)) return true;
+		if (mouseButton == GLFW.GLFW_MOUSE_BUTTON_1 && overToggle(mouseX, mouseY)) {
+			toggleList();
+			return true;
+		}
+		if (browsing && standList.mouseClicked(mouseX, mouseY, mouseButton)) return true;
 		if (skinFullView == null && grip.mouseClicked(mouseX, mouseY, mouseButton)) return true;
 
 		Optional<SkinView> hoveredBox = getSkinAt((int) mouseX, (int) mouseY);
@@ -407,6 +653,7 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 			switch (mouseButton) {
 				case GLFW.GLFW_MOUSE_BUTTON_1:
 					if (hoveredBox.isPresent()) {
+						setFocused(null);
 						selectSkin(hoveredBox.get().skin);
 						return true;
 					}
@@ -428,6 +675,9 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 			return true;
 		}
 		
+		if (browsing && standList.mouseScrolled(mouseX, mouseY, yOffset)) {
+			return true;
+		}
 		double scrollDelta = xOffset != 0 ? xOffset : yOffset;
 		if (skinFullView != null) {
 			return skinFullView.mouseScrolled(mouseX, mouseY, xOffset, yOffset);
@@ -441,7 +691,8 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 	
 	@Override
 	public boolean mouseDragged(double mouseX, double mouseY, int mouseButton, double dragX, double dragY) {
-		if (grip.mouseDragged(mouseY, mouseButton) || super.mouseDragged(mouseX, mouseY, mouseButton, dragX, dragY)) {
+		if (grip.mouseDragged(mouseY, mouseButton) || browsing && standList.mouseDragged(mouseY, mouseButton)
+				|| super.mouseDragged(mouseX, mouseY, mouseButton, dragX, dragY)) {
 			return true;
 		}
 		
@@ -454,6 +705,11 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 	
 	@Override
 	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+		// the search has the keys while it is typed in, but Escape and the page keys
+		if (standList != null && standList.search.visible && standList.search.isFocused() && keyCode != GLFW.GLFW_KEY_ESCAPE) {
+			return keyCode != GLFW.GLFW_KEY_HOME && keyCode != GLFW.GLFW_KEY_END && ScrollGrip.keyPressed(keyCode, grip, standList.grip())
+					|| super.keyPressed(keyCode, scanCode, modifiers);
+		}
 		if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
 			if (skinFullView != null) {
 				selectSkin(skinFullView.skin);
@@ -482,7 +738,7 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 					return true;
 				}
 			}
-			else if (skinFullView == null && grip.pageKey(keyCode, true)) {
+			else if (skinFullView == null && ScrollGrip.keyPressed(keyCode, grip, browsing ? standList.grip() : null)) {
 				return true;
 			}
 		}
@@ -493,6 +749,9 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 	@Override
 	public boolean mouseReleased(double mouseX, double mouseY, int mouseButton) {
 		boolean released = grip.mouseReleased(mouseButton);
+		if (standList != null && standList.mouseReleased(mouseButton)) {
+			released = true;
+		}
 		return super.mouseReleased(mouseX, mouseY, mouseButton) || released;
 	}
 
@@ -510,13 +769,21 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 		if (skinFullView != null) {
 			setFullViewSkin(null);
 		}
+		else if (lastScreen != null) {
+			minecraft.setScreen(lastScreen);
+		}
 		else {
 			super.onClose();
 		}
 	}
 	
+	// his own Stand puts the skin on at once; any pick is also the one a Stand gained puts on (StandSkinPresets)
 	private void selectSkin(StandSkin skin) {
-		PacketDistributor.sendToServer(new ClSetStandSkinPacket(skin.nonDefaultId, skin.standTypeId));
+		StandType own = ownStand();
+		if (own != null && own.getId().equals(skin.standTypeId)) {
+			PacketDistributor.sendToServer(new ClSetStandSkinPacket(skin.nonDefaultId, skin.standTypeId));
+		}
+		StandSkinPresets.choose(skin.standTypeId, skin.nonDefaultId);
 	}
 	
 	private void addScroll(int scroll) {
@@ -582,9 +849,9 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 			int color = isHovered ? skin.getColor() : 0x80FFFFFF;
 			skinBox.render(gui.pose(), x, y, color);
 
-			boolean drawn = renderStand(gui, mouseX, mouseY, ticks, isHovered,
+			boolean drawn = drawsModel(standType, () -> renderStand(gui, mouseX, mouseY, ticks, isHovered,
 					x + boxWidth / 2, standY + boxHeight / 2 + 35, 30, 1,
-					0, 0, 0, 0);
+					0, 0, 0, 0));
 			if (!drawn) {
 				renderSkinIcon(gui, skin, x + boxWidth / 2, y + boxHeight / 2, 32);
 			}
@@ -705,9 +972,9 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 				renderSkinIcon(gui, skin, 12, 12, 16);
 			}
 
-			boolean drawn = skinView.renderStand(gui, mouseX, mouseY, ticks, true,
+			boolean drawn = drawsModel(skinView.standType, () -> skinView.renderStand(gui, mouseX, mouseY, ticks, true,
 					WINDOW_WIDTH / 2 - 15, 180, 70, scale,
-					yRot * MathUtil.PI, xRot * MathUtil.PI, xOffset, yOffset);
+					yRot * MathUtil.PI, xRot * MathUtil.PI, xOffset, yOffset));
 			if (!drawn) {
 				renderSkinIcon(gui, skin, WINDOW_WIDTH / 2 - 15, 100, 64);
 			}
@@ -791,6 +1058,26 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 	 * which is not an error: the callers show the skin's icon instead.
 	 */
 	private static final Set<ResourceLocation> STANDS_WITHOUT_UI_MODEL = ConcurrentHashMap.newKeySet();
+
+	// a Stand whose model throws in this tab (an add-on's renderer may want the world the title screen has not) shows
+	// its skins by icon from then on
+	private static final Set<ResourceLocation> STANDS_FAILING_IN_UI = ConcurrentHashMap.newKeySet();
+
+	private static boolean drawsModel(StandType standType, BooleanSupplier draw) {
+		if (STANDS_FAILING_IN_UI.contains(standType.getId())) {
+			return false;
+		}
+		try {
+			return draw.getAsBoolean();
+		}
+		catch (RuntimeException exception) {
+			if (STANDS_FAILING_IN_UI.add(standType.getId())) {
+				JojoMod.getLogger().error("Stand {} cannot draw its model in the skins tab; its skins are shown by icon.",
+						standType.getId(), exception);
+			}
+			return false;
+		}
+	}
 
 	/**
 	 * Draws the skin's Stand icon centered on (centerX, centerY), `size` pixels across.
