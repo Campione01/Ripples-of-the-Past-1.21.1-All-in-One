@@ -247,6 +247,7 @@
   "jojo_ripples.config.screen.status.save_failed": "Не удалось сохранить файл настроек. Ничего не изменилось.",
   "jojo_ripples.config.screen.unit.seconds": "%s с",
   "jojo_ripples.config.screen.unit.per_second": "%s/с",
+  "jojo_ripples.config.screen.unit.per_second_squared": "%s/с²",
   "jojo_ripples.config.screen.advanced": "Дополнительно",
   "jojo_ripples.config.screen.resolve_bgm.open_folder": "Открыть папку",
   "jojo_ripples.config.screen.resolve_bgm.preview": "Прослушать",
