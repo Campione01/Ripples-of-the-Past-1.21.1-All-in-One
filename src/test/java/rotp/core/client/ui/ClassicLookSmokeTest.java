@@ -30,8 +30,12 @@ public final class ClassicLookSmokeTest {
 		verifyStandSkinsTab();
 		verifyStandInfoPage();
 		verifyClothes();
+		verifyStandToggles();
+		verifyMenuFrame();
+		verifyCreativeSections();
+		verifyPoseColumn();
 		System.out.println("Classic look smoke test passed (switch, skin colours, official textures, skins tab, "
-				+ "Stand info page, clothes screens and item).");
+				+ "Stand info page, clothes screens and item, Stand toggles, menu frame, creative sections, pose column).");
 	}
 
 	private static void verifySwitch() {
@@ -86,6 +90,30 @@ public final class ClassicLookSmokeTest {
 		require(sources.contains("`textures/gui/classic/container/clothes/clothes_button.png`")
 				&& sources.contains("`textures/gui/classic/container/clothes/clothes_button_hovered.png`"),
 				"a classic texture is missing from ASSET_SOURCES.md");
+		String[][] batch2 = {
+				{ "sprites/widget/toggle_switch_h_on.png", "32", "16", "6a3c9353f6d367e2d3f734fa5f39943d2d58a255cd0e1d240bdfc4cc7db7ae41" },
+				{ "sprites/widget/toggle_switch_h_off.png", "32", "16", "836a8389dbfac704272e26230f5c40c43fed042d72011af84e4a4b7d7b8f6f1c" },
+				{ "sprites/widget/toggle_switch_h_on_hovered.png", "32", "16", "34d8af1b4db540860481b45f1c0eab5586bb02a1617df92d23f1b8685777cc0c" },
+				{ "sprites/widget/toggle_switch_h_off_hovered.png", "32", "16", "ca0f7b6f2d1ee0d7138844ef125b888052c0d07970f45d3534831cedce133ab2" },
+				{ "sprites/widget/toggle_switch_h_on_inactive.png", "32", "16", "ec6fd62a5d4ec441200c3f9d9a552f2fc30795111b35bdd1330905c96fdbdd45" },
+				{ "sprites/widget/toggle_switch_h_off_inactive.png", "32", "16", "be5d3cb90e92c538a17095cd83ce2f7dd763518e195908e221b4c9186ff419f4" },
+				{ "sprites/widget/visibility_toggle_on.png", "10", "10", "902740bd351ff7a5f8450edc2c7f5c79d1dfc867500c71ac3456eec51f19f8d1" },
+				{ "sprites/widget/visibility_toggle_off.png", "10", "10", "f19279d912f84015ec79c243a64576d30640614115336fdd3ef838fa43d6c3f8" },
+				{ "sprites/widget/visibility_toggle_on_hovered.png", "10", "10", "c724f5731e0d1dad8412237e2c34884f628c52ba927a95f502a47276602774ec" },
+				{ "sprites/widget/visibility_toggle_off_hovered.png", "10", "10", "2fb927450125c40df683615b5f97711b7c67ebc3fdf2b42d398989253de9ab65" },
+				{ "sprites/settings/stands_break_blocks.png", "16", "16", "ccca871153d58b9f09bc306742b05be3e07716d18f3f4e92b4d3d35b4f7d7792" },
+				{ "sprites/settings/stand_pick_up_items.png", "16", "16", "8419d396068f613a648d604e752935ede548afb8a44e2f4503517ad4a6018fd8" },
+				{ "sprites/settings/stand_range_max.png", "16", "16", "23b38019224468b3dc5e2baaeebd20bd562dab7d01b7f0e689035907eddf5c77" },
+				{ "sprites/settings/stand_range_effective.png", "16", "16", "a516da45dba9d7ea7a3305e4e5e0e269dcf4e1917fac46601ce3023c59937a9a" },
+				{ "sprites/hud_switch_disabled.png", "20", "20", "c0950c7d21fffe6bb71084c7c6c6addb8c2a3f1170320e1436bcb5edcd33130a" },
+				{ "stand_toggles.png", "16", "16", "cbdc5b2e79ecb3c17bb9313920c118fe09eb67f7530eeee3a22b16374ab36281" },
+				{ "stand_skills.png", "16", "16", "2d04eeffb277f103f716c2ea2985f07378370f5c8a3bbdc12ae59c112bf555fa" },
+				{ "container/creative_stands.png", "256", "32", "530088f5fb6658c4c838adb64d8d43235e0f4aced42e134878ca22b6d8f5b3c4" },
+				{ "container/creative_clothes.png", "256", "32", "530088f5fb6658c4c838adb64d8d43235e0f4aced42e134878ca22b6d8f5b3c4" } };
+		for (String[] texture : batch2) {
+			checkPng(root + texture[0], Integer.parseInt(texture[1]), Integer.parseInt(texture[2]), texture[3]);
+			require(sources.contains("`textures/gui/classic/" + texture[0] + "`"), texture[0] + " is missing from ASSET_SOURCES.md");
+		}
 		require(read("NOTICE.md").contains("## The classic look from the official 0.4 sources"), "NOTICE.md does not name the classic look");
 	}
 
@@ -164,6 +192,122 @@ public final class ClassicLookSmokeTest {
 				&& button.contains("\"textures/gui/classic/container/clothes/clothes_button.png\"")
 				&& button.split("button,button,hovered,hovered,", -1).length == 4,
 				"the clothes buttons do not take the official icons in the classic look");
+	}
+
+	// official StandTogglesScreen and ClientStandToggle: a row every 24 from the window's top + 8, switch, icon, name, key, eye
+	private static void verifyStandToggles() {
+		String screen = compact(source("powersystem/standpower/client_screens/StandTogglesScreen.java"));
+		require(screen.contains("classic=ClassicLook.on();if(classic){initClassic();return;}"),
+				"the classic Stand toggles screen does not lay out the official rows");
+		String init = screen.substring(screen.indexOf("privatevoidinitClassic(){"), screen.indexOf("publicbooleankeyPressed("));
+		require(init.contains("intx=getWindowX(this);inty=getWindowY(this)+8;")
+				&& init.contains("newClassicStandToggleRow(toggle,x,y,keybinds,keyOf(toggle),openedAt);")
+				&& init.contains("addWidget(row.toggleSwitch);") && init.contains("addWidget(row.visibilityToggle);")
+				&& init.contains("addRenderableOnly(row);") && init.contains("y+=ClassicStandToggleRow.ROW_STEP;")
+				&& init.contains("keybinds.refresh();"), "the classic rows are not the official ones");
+		require(screen.contains("returnclassic&&keybinds.keyPressed(keyCode,scanCode,modifiers)||super.keyPressed(keyCode,scanCode,modifiers);")
+				&& screen.contains("returnclassic&&keybinds.keyReleased(keyCode,scanCode,modifiers)||super.keyReleased(keyCode,scanCode,modifiers);"),
+				"the classic key buttons do not take the keys pressed");
+		require(screen.contains("super.render(guiGraphics,mouseX,mouseY,partialTick);if(classic){renderTabs(guiGraphics,this);"
+				+ "renderTabTooltip(guiGraphics,this,mouseX,mouseY);return;}"), "the classic toggles screen draws this port's title or icons");
+
+		String row = compact(source("powersystem/standpower/client_screens/ClassicStandToggleRow.java"));
+		require(row.contains("staticfinalintROW_STEP=24;") && row.contains("staticfinalintICON_BOX=24;"), "the official row step and icon box");
+		require(row.contains("keybinds.addKeybind(key,x+155,y,50,20).button") && row.contains("newToggleSwitch(x+4,y+2,")
+				&& row.contains("newToggleButton(x+211,y+5,") && row.contains("renderIcon(guiGraphics,x+28,y-4,on);")
+				&& row.contains("renderScrollingString(guiGraphics,font,Component.translatable(nameKey(toggle)),x+52,y,x+150,y+16,0xFF000000,openedAt);"),
+				"a classic row's parts are off the official places");
+		require(row.contains("on->ClientModSettings.edit(settings->toggle.flip(settings.broadcasted),true)")
+				&& row.contains("shown->ClientModSettings.edit(settings->toggle.setAlwaysShown(settings,shown),false)"),
+				"the classic switch or eye does not change this port's toggle setting");
+		require(row.contains("caseBREAK_BLOCKS->\"jojo_ripples.stand_toggles.destroy_blocks\";")
+				&& row.contains("casePICK_UP_ITEMS->\"jojo_ripples.stand_toggles.stand_pick_up_items\";")
+				&& row.contains("caseBEYOND_EFFECTIVE_RANGE->\"jojo_ripples.stand_toggles.stand_move_beyond_eff_range\";"),
+				"the classic rows do not say the official names");
+		require(row.contains("caseBREAK_BLOCKS->\"stands_break_blocks\";") && row.contains("casePICK_UP_ITEMS->\"stand_pick_up_items\";")
+				&& row.contains("caseBEYOND_EFFECTIVE_RANGE->on?\"stand_range_max\":\"stand_range_effective\";")
+				&& row.contains("renderCentred(ownOffIcon?icon(iconName(toggle,false)):SWITCH_DISABLED,guiGraphics,x,y);"),
+				"the classic icons are not the official ones, or an off toggle is not crossed out");
+		require(row.contains("Tooltip.create(CommonComponents.optionStatus(on).copy().withStyle(ChatFormatting.BLACK))")
+				&& row.contains("Component.translatable(\"jojo_ripples.toggle.show_in_hud\"),visibilityToggle.getState())")
+				&& row.contains("if(toggleSwitch.isHovered()||visibilityToggle.isHovered()){TooltipParams.set(TooltipParams.paperStyle());}"),
+				"the classic hover boxes are not the official ones");
+		require(row.contains("guiGraphics.drawString(font,text,minX-(int)shift,y,color,false);")
+				&& row.contains("guiGraphics.drawString(font,text,minX,y,color,false);")
+				&& row.contains("doubleperiod=Math.max(overflow*0.5,3.0);"), "the classic name does not scroll as the official one");
+
+		String toggleSwitch = compact(source("client/ui/screen_widgets/ToggleSwitch.java"));
+		require(toggleSwitch.contains("SPRITES={ON,OFF,ON_HOVERED,OFF_HOVERED,ON_INACTIVE,OFF_INACTIVE};")
+				&& toggleSwitch.contains("if(!isActive)index+=4;elseif(isHovered)index+=2;if(!state)index+=1;")
+				&& toggleSwitch.contains("\"textures/gui/classic/sprites/widget/\"+name+\".png\""),
+				"the switch does not take the official sprite for its state");
+		String eye = compact(source("client/ui/screen_widgets/ToggleButton.java"));
+		require(eye.contains("returnstate?VISIBILITY_ON_HOVERED:VISIBILITY_OFF_HOVERED;")
+				&& eye.contains("returnstate?VISIBILITY_ON:VISIBILITY_OFF;") && eye.contains("getSprite(isActive()&&isHovered(),getState())"),
+				"the eye does not take the official sprite for its state");
+		String keys = compact(source("client/ui/KeybindsEditingUI.java"));
+		require(keys.contains("minecraft.options.setKey(keyBinding,input);"),
+				"a key bound on the toggles screen is not saved with the game's options");
+		require(keys.contains("if(keyCode==GLFW.GLFW_KEY_ESCAPE){selectedKey.setKeyModifierAndCode(KeyModifier.NONE,InputConstants.UNKNOWN);"),
+				"Escape does not unbind the selected key");
+	}
+
+	private static void verifyMenuFrame() {
+		String tab = compact(source("client/ui/screen_jojomenu/Tab.java"));
+		require(tab.contains("returnclassicIcon!=null&&ClassicLook.on()?classicIcon:icon;"), "a tab does not take its official icon in the classic look");
+		String tabs = compact(source("client/ui/screen_jojomenu/JojoMenuTabs.java"));
+		require(tabs.contains(".withClassicIcon(newGuiIcon(JojoMod.resLoc(\"textures/gui/classic/stand_skills.png\"),16,16));")
+				&& tabs.contains(".withClassicIcon(newGuiIcon(JojoMod.resLoc(\"textures/gui/classic/stand_toggles.png\"),16,16));"),
+				"the Stand skills or toggles tab lacks its official icon");
+		String frame = compact(source("client/ui/screen_jojomenu/IJojoMenuScreen.java"));
+		require(frame.contains("List<Component>extraLines=paper&&ClassicLook.on()?List.of():tab.getTooltipExtraLines();"),
+				"the classic tab tooltip says more than the tab's name");
+	}
+
+	// official ModItemsCreativeTab: a 162 x 18 band from a 256 x 32 texture over the section's row, its name at (x, y + 5)
+	private static void verifyCreativeSections() {
+		String labels = compact(source("client/ui/CreativeTabSectionLabels.java"));
+		require(labels.contains("if(classic){BlitFloat.blit(graphics.pose(),Minecraft.getInstance(),classicBand(header.name()),"
+				+ "GRID_X,y,right-GRID_X,CELL,0,0,0,right-GRID_X,CELL,256,32,BlitFloat.NO_TINT);"
+				+ "graphics.drawString(Minecraft.getInstance().font,header.name(),GRID_X,y+5,tab.getLabelColor(),false);continue;}"),
+				"the classic section header is not the official band and name");
+		require(labels.contains("privatestaticfinalintGRID_X=8;") && labels.contains("privatestaticfinalintGRID_Y=17;")
+				&& labels.contains("privatestaticfinalintCELL=18;") && 9 * 18 == 162, "the band is not 162 x 18 at the official place");
+		require(labels.contains("STAND_DISCS.equals(contents.getKey())?CLASSIC_STANDS:CLASSIC_CLOTHES;")
+				&& labels.contains("\"textures/gui/classic/container/creative_stands.png\"")
+				&& labels.contains("\"textures/gui/classic/container/creative_clothes.png\""),
+				"the Stand discs and the other sections do not take their official bands");
+	}
+
+	// official ClientJojoPoseChatUI: 74 wide at the right edge, a pose every 68, hanging from the bottom when they fit
+	private static void verifyPoseColumn() {
+		String chat = compact(source("mechanics/jojopose/client/JojoPoseChatUI.java"));
+		require(chat.contains("if(ClassicLook.on()){ClassicColumnclassic=ClassicColumn.of(mc,screen,poses,afterPress);"
+				+ "event.addListener(classic);CLASSIC_COLUMNS.put(screen,classic);return;}"),
+				"the classic chat screen does not take the official pose list");
+		require(chat.contains("staticfinalintWIDTH=74;") && chat.contains("staticfinalintROW_HEIGHT=68;")
+				&& chat.contains("newClassicColumn(mc,screen.width-WIDTH,screen.height);")
+				&& chat.contains("intlistHeight=column.getMaxPosition()+4;if(listHeight<column.getHeight()){"
+						+ "column.setY(screen.height-listHeight);column.setHeight(listHeight);}")
+				&& chat.contains("returngetX()+getRowWidth()-6;") && chat.contains("publicintgetRowWidth(){returnwidth;}"),
+				"the classic pose list is off the official size or place");
+		require(chat.contains("protectedvoidrenderListBackground(GuiGraphicsguiGraphics){}")
+				&& chat.contains("protectedvoidrenderListSeparators(GuiGraphicsguiGraphics){}")
+				&& chat.contains("publicComponentPathnextFocusPath(FocusNavigationEventevent){returnnull;}"),
+				"the classic pose list draws a background or takes the arrow keys");
+		require(chat.contains("if(classic!=null&&classic.isMouseOver(event.getMouseX(),event.getMouseY())){classic.mouseScrolled("),
+				"the wheel does not scroll the classic pose list");
+		// vanilla rows: left = x + width / 2 - rowWidth / 2 + 2, top of row i = y + 4 + i * itemHeight
+		int screenWidth = 427;
+		int screenHeight = 240;
+		for (int poses = 1; poses <= 3; poses++) {
+			int listHeight = poses * 68 + 4;
+			int y = screenHeight - listHeight;
+			int left = screenWidth - 74 + 74 / 2 - 74 / 2 + 2;
+			int lastBottom = y + 4 + (poses - 1) * 68 + 64;
+			require(left == screenWidth - 72 && lastBottom == screenHeight - 4 && y + 4 == screenHeight - poses * 68,
+					"the official list's poses with " + poses);
+		}
 	}
 
 	private static void checkPng(String file, int width, int height, String sha256) {

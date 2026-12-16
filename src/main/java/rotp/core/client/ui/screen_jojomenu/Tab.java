@@ -6,6 +6,7 @@ import java.util.function.Supplier;
 
 import javax.annotation.Nullable;
 
+import rotp.core.client.ui.ClassicLook;
 import rotp.core.client.ui.utils.GuiIcon;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
@@ -98,10 +99,18 @@ public class Tab implements IJojoMenuTab {
 		this.icon = icon;
 		return this;
 	}
-	
+
+	@Nullable
+	protected GuiIcon classicIcon;
+	/** The official 0.4 icon of a tab whose own icon differs from it, drawn instead in the classic look. */
+	public Tab withClassicIcon(GuiIcon classicIcon) {
+		this.classicIcon = classicIcon;
+		return this;
+	}
+
 	@Nullable
 	public GuiIcon getIcon() {
-		return icon;
+		return classicIcon != null && ClassicLook.on() ? classicIcon : icon;
 	}
 	
 	@Override
