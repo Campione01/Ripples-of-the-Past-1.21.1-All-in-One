@@ -128,6 +128,9 @@ owner's permission to use official assets and code: where that version has the
 same screen, the classic look takes its textures, sizes, places and texts, and
 the official skin colour format with its colour for names on white. The files
 taken are listed in [ASSET_SOURCES.md](ASSET_SOURCES.md), under "Classic look
-(official 0.4)". The switch between the two looks and the behaviour fixes both
-keep were written for this port.
+(official 0.4)". The classic Stand toggles' switch, eye button and in-place key
+buttons, and the chat's pose list, follow the official classes ToggleSwitch,
+ToggleButton, KeybindsEditingUI, ClientStandToggle and ScrolleableButtonList,
+put on this port's toggles, settings and poses. The switch between the two
+looks and the behaviour fixes both keep were written for this port.
 <!-- end CLASSICUI -->

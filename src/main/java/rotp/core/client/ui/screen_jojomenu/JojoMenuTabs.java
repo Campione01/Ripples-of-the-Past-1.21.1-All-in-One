@@ -255,7 +255,8 @@ public class JojoMenuTabs {
 	public static final Tab STAND_SKILLS = new Tab(CATEGORY_STAND)
 			.withName(Component.translatable(JojoMod.MOD_ID + ".menu.stand.skills"))
 			.withScreen(JojoMenuTabs::createStandSkillsScreen)
-			.withIcon(new GuiIcon(ResourceLocation.withDefaultNamespace("textures/item/book.png"), 16, 16));
+			.withIcon(new GuiIcon(ResourceLocation.withDefaultNamespace("textures/item/book.png"), 16, 16))
+			.withClassicIcon(new GuiIcon(JojoMod.resLoc("textures/gui/classic/stand_skills.png"), 16, 16));
 	
 	public static final Tab STAND_SKINS = new Tab(CATEGORY_STAND) {
 		@Override
@@ -290,7 +291,8 @@ public class JojoMenuTabs {
 	public static final Tab STAND_TOGGLES = new Tab(CATEGORY_STAND)
 			.withName(Component.translatable("jojo_ripples.menu.stand.toggles"))
 			.withScreen(tab -> new StandTogglesScreen(tab.getCategory(), tab))
-			.withIcon(new GuiIcon(JojoMod.resLoc("textures/gui/stand_toggles.png"), 16, 16));
+			.withIcon(new GuiIcon(JojoMod.resLoc("textures/gui/stand_toggles.png"), 16, 16))
+			.withClassicIcon(new GuiIcon(JojoMod.resLoc("textures/gui/classic/stand_toggles.png"), 16, 16));
 
 	// the lifeforms a Gold Experience user made, which Revert also opens; its icon is his Stand's Revert
 	public static final Tab STAND_LIFEFORMS = new Tab(CATEGORY_STAND) {

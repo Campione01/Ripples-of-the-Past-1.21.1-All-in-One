@@ -5,14 +5,20 @@ import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
 
+import rotp.core.client.ui.ClassicLook;
 import rotp.core.core.JojoMod;
 import rotp.core.mechanics.jojopose.ClJojoPosePacket;
 import rotp.core.mechanics.jojopose.JojoPoseAction;
 import rotp.core.mechanics.jojopose.JojoPoseSets.PoseRef;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.ComponentPath;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.ContainerObjectSelectionList;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.events.GuiEventListener;
+import net.minecraft.client.gui.narration.NarratableEntry;
+import net.minecraft.client.gui.navigation.FocusNavigationEvent;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.util.Mth;
@@ -34,6 +40,7 @@ public final class JojoPoseChatUI {
 	// the chat's input box along the bottom
 	private static final int CHAT_INPUT_HEIGHT = 16;
 	private static final Map<Screen, Column> COLUMNS = new WeakHashMap<>();
+	private static final Map<Screen, ClassicColumn> CLASSIC_COLUMNS = new WeakHashMap<>();
 	private static final String UP = "\u25B2";
 	private static final String DOWN = "\u25BC";
 
@@ -44,6 +51,7 @@ public final class JojoPoseChatUI {
 		Screen screen = event.getScreen();
 		Minecraft mc = Minecraft.getInstance();
 		COLUMNS.remove(screen);
+		CLASSIC_COLUMNS.remove(screen);
 		if (screen.getClass() != ChatScreen.class || mc.player == null) {
 			return;
 		}
@@ -52,12 +60,19 @@ public final class JojoPoseChatUI {
 			return;
 		}
 		ChatScreen chat = (ChatScreen) screen;
-		Column column = new Column(screen, poses, () -> {
+		Runnable afterPress = () -> {
 			sendTypedLine(chat);
 			if (mc.screen == chat) {
 				mc.setScreen(null);
 			}
-		});
+		};
+		if (ClassicLook.on()) {
+			ClassicColumn classic = ClassicColumn.of(mc, screen, poses, afterPress);
+			event.addListener(classic);
+			CLASSIC_COLUMNS.put(screen, classic);
+			return;
+		}
+		Column column = new Column(screen, poses, afterPress);
 		column.widgets.forEach(event::addListener);
 		COLUMNS.put(screen, column);
 	}
@@ -74,6 +89,12 @@ public final class JojoPoseChatUI {
 
 	@SubscribeEvent
 	public static void scrollPoseList(ScreenEvent.MouseScrolled.Pre event) {
+		ClassicColumn classic = CLASSIC_COLUMNS.get(event.getScreen());
+		if (classic != null && classic.isMouseOver(event.getMouseX(), event.getMouseY())) {
+			classic.mouseScrolled(event.getMouseX(), event.getMouseY(), event.getScrollDeltaX(), event.getScrollDeltaY());
+			event.setCanceled(true);
+			return;
+		}
 		Column column = COLUMNS.get(event.getScreen());
 		if (column != null && column.isMouseOver(event.getMouseX(), event.getMouseY())) {
 			column.scroll(event.getScrollDeltaY());
@@ -170,6 +191,81 @@ public final class JojoPoseChatUI {
 				widget.visible = row >= 0 && row < shown;
 				widget.active = widget.visible;
 				widget.setPosition(x(), top() + Math.max(row, 0) * (JojoPoseWidget.SIZE + GAP));
+			}
+		}
+	}
+
+	/**
+	 * The classic look's list, as the official 0.4 one (its ScrolleableButtonList in ClientJojoPoseChatUI): 74 wide at the
+	 * screen's right edge, a pose every 68 down to the screen's bottom, and vanilla's scroll bar when they do not all fit.
+	 */
+	static final class ClassicColumn extends ContainerObjectSelectionList<ClassicColumn.Row> {
+		static final int WIDTH = 74;
+		static final int ROW_HEIGHT = 68;
+
+		private ClassicColumn(Minecraft mc, int x, int height) {
+			super(mc, WIDTH, height, 0, ROW_HEIGHT);
+			setX(x);
+		}
+
+		static ClassicColumn of(Minecraft mc, Screen screen, List<PoseRef> poses, Runnable afterPress) {
+			ClassicColumn column = new ClassicColumn(mc, screen.width - WIDTH, screen.height);
+			for (PoseRef pose : poses) {
+				column.addEntry(new Row(new JojoPoseWidget(0, 0, pose, afterPress)));
+			}
+			// the official list hangs from the screen's bottom when its poses fit
+			int listHeight = column.getMaxPosition() + 4;
+			if (listHeight < column.getHeight()) {
+				column.setY(screen.height - listHeight);
+				column.setHeight(listHeight);
+			}
+			return column;
+		}
+
+		@Override
+		public int getRowWidth() {
+			return width;
+		}
+
+		@Override
+		protected int getScrollbarPosition() {
+			return getX() + getRowWidth() - 6;
+		}
+
+		// the arrow keys move the chat's cursor, not the focus through the poses
+		@Override
+		public ComponentPath nextFocusPath(FocusNavigationEvent event) {
+			return null;
+		}
+
+		@Override
+		protected void renderListBackground(GuiGraphics guiGraphics) {}
+
+		@Override
+		protected void renderListSeparators(GuiGraphics guiGraphics) {}
+
+		static final class Row extends ContainerObjectSelectionList.Entry<Row> {
+			private final JojoPoseWidget widget;
+
+			Row(JojoPoseWidget widget) {
+				this.widget = widget;
+			}
+
+			@Override
+			public void render(GuiGraphics guiGraphics, int index, int top, int left, int width, int height,
+					int mouseX, int mouseY, boolean hovering, float partialTick) {
+				widget.setPosition(left, top);
+				widget.render(guiGraphics, mouseX, mouseY, partialTick);
+			}
+
+			@Override
+			public List<? extends GuiEventListener> children() {
+				return List.of(widget);
+			}
+
+			@Override
+			public List<? extends NarratableEntry> narratables() {
+				return List.of(widget);
 			}
 		}
 	}

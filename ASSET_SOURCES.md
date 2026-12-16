@@ -264,4 +264,25 @@ beside this port's own:
 | `textures/gui/classic/container/clothes/clothes_button.png` | official `textures/gui/container/clothes/clothes_button.png`, unchanged (16 x 16, SHA-256 4c52a4d2...7325ffca) |
 | `textures/gui/classic/container/clothes/clothes_button_hovered.png` | official `textures/gui/container/clothes/clothes_button_hovered.png`, unchanged (16 x 16, SHA-256 463b454a...168f047c) |
 | `stand_skins/the_world/skin.json` `color` | official `stand_skins/the_world/skin.json`: the named colours, `text_white_bg` among them |
+| `textures/gui/classic/sprites/widget/toggle_switch_h_on.png` | official `textures/gui/sprites/widget/toggle_switch_h_on.png`, unchanged (32 x 16) |
+| `textures/gui/classic/sprites/widget/toggle_switch_h_off.png` | official `textures/gui/sprites/widget/toggle_switch_h_off.png`, unchanged (32 x 16) |
+| `textures/gui/classic/sprites/widget/toggle_switch_h_on_hovered.png` | official `textures/gui/sprites/widget/toggle_switch_h_on_hovered.png`, unchanged (32 x 16) |
+| `textures/gui/classic/sprites/widget/toggle_switch_h_off_hovered.png` | official `textures/gui/sprites/widget/toggle_switch_h_off_hovered.png`, unchanged (32 x 16) |
+| `textures/gui/classic/sprites/widget/toggle_switch_h_on_inactive.png` | official `textures/gui/sprites/widget/toggle_switch_h_on_inactive.png`, unchanged (32 x 16) |
+| `textures/gui/classic/sprites/widget/toggle_switch_h_off_inactive.png` | official `textures/gui/sprites/widget/toggle_switch_h_off_inactive.png`, unchanged (32 x 16) |
+| `textures/gui/classic/sprites/widget/visibility_toggle_on.png` | official `textures/gui/sprites/widget/visibility_toggle_on.png`, unchanged (10 x 10) |
+| `textures/gui/classic/sprites/widget/visibility_toggle_off.png` | official `textures/gui/sprites/widget/visibility_toggle_off.png`, unchanged (10 x 10) |
+| `textures/gui/classic/sprites/widget/visibility_toggle_on_hovered.png` | official `textures/gui/sprites/widget/visibility_toggle_on_hovered.png`, unchanged (10 x 10) |
+| `textures/gui/classic/sprites/widget/visibility_toggle_off_hovered.png` | official `textures/gui/sprites/widget/visibility_toggle_off_hovered.png`, unchanged (10 x 10) |
+| `textures/gui/classic/sprites/settings/stands_break_blocks.png` | official `textures/gui/sprites/settings/stands_break_blocks.png`, unchanged (16 x 16) |
+| `textures/gui/classic/sprites/settings/stand_pick_up_items.png` | official `textures/gui/sprites/settings/stand_pick_up_items.png`, unchanged (16 x 16) |
+| `textures/gui/classic/sprites/settings/stand_range_max.png` | official `textures/gui/sprites/settings/stand_range_max.png`, unchanged (16 x 16) |
+| `textures/gui/classic/sprites/settings/stand_range_effective.png` | official `textures/gui/sprites/settings/stand_range_effective.png`, unchanged (16 x 16) |
+| `textures/gui/classic/sprites/hud_switch_disabled.png` | official `textures/gui/sprites/hud_switch_disabled.png`, unchanged (20 x 20) |
+| `textures/gui/classic/stand_toggles.png` | official `textures/gui/stand_toggles.png` (Stand toggles tab icon), unchanged (16 x 16) |
+| `textures/gui/classic/stand_skills.png` | official `textures/gui/stand_skills.png` (Stand skills tab icon), unchanged (16 x 16) |
+| `textures/gui/classic/container/creative_stands.png` | official `textures/gui/container/creative_stands.png` (creative tab section band), unchanged (256 x 32) |
+| `textures/gui/classic/container/creative_clothes.png` | official `textures/gui/container/creative_clothes.png` (creative tab section band, the same pixels), unchanged (256 x 32) |
+
+The SHA-256 of each file above is checked by `ClassicLookSmokeTest` (`src/test/java/rotp/core/client/ui/`).
 <!-- end lane CORE-UI classic -->

@@ -181,9 +181,16 @@ public class StandSkin {
 		return authors;
 	}
 
-	/** The optional "authors" of a skin.json, an array of names. Credit is no reason to refuse a skin: what is no name is left out. */
+	/**
+	 * The optional "authors" of a skin.json: an array of names, or one string as the official skins write it. Credit is no
+	 * reason to refuse a skin: what is no name is left out.
+	 */
 	public static List<String> authorsFrom(com.google.gson.JsonObject skinInfo) {
-		if (!(skinInfo.get("authors") instanceof com.google.gson.JsonArray names)) {
+		com.google.gson.JsonElement given = skinInfo.get("authors");
+		if (given != null && given.isJsonPrimitive() && given.getAsJsonPrimitive().isString()) {
+			return given.getAsString().isBlank() ? List.of() : List.of(given.getAsString().trim());
+		}
+		if (!(given instanceof com.google.gson.JsonArray names)) {
 			return List.of();
 		}
 		List<String> authors = new ArrayList<>(names.size());

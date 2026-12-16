@@ -8,6 +8,8 @@ import java.util.Map;
 import javax.annotation.Nullable;
 
 import rotp.core.client.input.InputHandler;
+import rotp.core.client.ui.ClassicLook;
+import rotp.core.client.ui.KeybindsEditingUI;
 import rotp.core.client.ui.hud_power.StandTogglesHud;
 import rotp.core.client.ui.screen_jojomenu.IJojoMenuScreen;
 import rotp.core.client.ui.screen_jojomenu.Tab;
@@ -19,6 +21,7 @@ import rotp.core.config.client.StandToggle;
 import rotp.core.config.client.screen.PaperKit;
 import rotp.core.core.JojoMod;
 
+import net.minecraft.Util;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -31,7 +34,8 @@ import net.minecraft.resources.ResourceLocation;
 
 /**
  * The Stand toggles: per toggle its switch, whether its icon stays on the HUD (the Client HUD settings' row of the same
- * setting) and the key that flips it, which opens Key Binds. The keys start unbound.
+ * setting) and the key that flips it, which opens Key Binds. The keys start unbound. The classic look shows the official
+ * 0.4 rows instead (ClassicStandToggleRow), their keys bound in place.
  */
 public class StandTogglesScreen extends Screen implements IJojoMenuScreen {
 	private static final ResourceLocation WINDOW = JojoMod.resLoc("textures/gui/paper_style/empty3.png");
@@ -43,6 +47,8 @@ public class StandTogglesScreen extends Screen implements IJojoMenuScreen {
 	private final Map<StandToggle, PaperKit.Action> buttons = new EnumMap<>(StandToggle.class);
 	private final List<Runnable> hoverOffers = new ArrayList<>();
 	private final HoverTip hoverTip = HoverTip.onPaper();
+	private boolean classic;
+	private KeybindsEditingUI keybinds;
 	private int mouseX;
 	private int mouseY;
 
@@ -56,6 +62,11 @@ public class StandTogglesScreen extends Screen implements IJojoMenuScreen {
 	protected void init() {
 		buttons.clear();
 		hoverOffers.clear();
+		classic = ClassicLook.on();
+		if (classic) {
+			initClassic();
+			return;
+		}
 		int x = iconX() + StandToggle.ICON_SIZE + 4;
 		int width = getWindowWidth() - 40 - StandToggle.ICON_SIZE - 4;
 		for (StandToggle toggle : StandToggle.values()) {
@@ -74,6 +85,35 @@ public class StandTogglesScreen extends Screen implements IJojoMenuScreen {
 			addRenderableWidget(new PaperKit.Action(x + width - KEY_BUTTON_WIDTH, lineY, KEY_BUTTON_WIDTH,
 					PaperKit.CONTROL_HEIGHT, keyMessage(toggle), () -> minecraft.setScreen(new KeyBindsScreen(this, minecraft.options))));
 		}
+	}
+
+	// the official 0.4 screen: a row per toggle from the window's top, 24 apart, with its key bound where it is
+	private void initClassic() {
+		keybinds = new KeybindsEditingUI();
+		long openedAt = Util.getMillis();
+		int x = getWindowX(this);
+		int y = getWindowY(this) + 8;
+		for (StandToggle toggle : StandToggle.values()) {
+			ClassicStandToggleRow row = new ClassicStandToggleRow(toggle, x, y, keybinds, keyOf(toggle), openedAt);
+			addWidget(row.toggleSwitch);
+			if (row.keybindButton != null) {
+				addWidget(row.keybindButton);
+			}
+			addWidget(row.visibilityToggle);
+			addRenderableOnly(row);
+			y += ClassicStandToggleRow.ROW_STEP;
+		}
+		keybinds.refresh();
+	}
+
+	@Override
+	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+		return classic && keybinds.keyPressed(keyCode, scanCode, modifiers) || super.keyPressed(keyCode, scanCode, modifiers);
+	}
+
+	@Override
+	public boolean keyReleased(int keyCode, int scanCode, int modifiers) {
+		return classic && keybinds.keyReleased(keyCode, scanCode, modifiers) || super.keyReleased(keyCode, scanCode, modifiers);
 	}
 
 	private static List<Component> lines(Component text) {
@@ -127,6 +167,11 @@ public class StandTogglesScreen extends Screen implements IJojoMenuScreen {
 		this.mouseX = mouseX;
 		this.mouseY = mouseY;
 		super.render(guiGraphics, mouseX, mouseY, partialTick);
+		if (classic) {
+			renderTabs(guiGraphics, this);
+			renderTabTooltip(guiGraphics, this, mouseX, mouseY);
+			return;
+		}
 		PaperKit.text(guiGraphics, font, title, (width - font.width(title)) / 2, getWindowY(this) + 14, PaperKit.INK);
 		for (StandToggle toggle : StandToggle.values()) {
 			int size = StandToggle.ICON_SIZE;
