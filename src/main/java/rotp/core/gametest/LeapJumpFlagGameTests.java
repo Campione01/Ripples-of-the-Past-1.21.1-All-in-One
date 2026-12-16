@@ -3,6 +3,7 @@ package rotp.core.gametest;
 import java.lang.reflect.Field;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import javax.annotation.Nullable;
 
@@ -220,7 +221,7 @@ public final class LeapJumpFlagGameTests {
 		}
 	}
 
-	private static void floor(GameTestHelper helper) {
+	static void floor(GameTestHelper helper) {
 		for (int x = 0; x <= 4; x++) {
 			for (int z = 0; z <= 4; z++) {
 				helper.setBlock(new BlockPos(x, 1, z), Blocks.STONE);
@@ -230,6 +231,11 @@ public final class LeapJumpFlagGameTests {
 
 	// a real server player (its stats count), in the level, whose packets go nowhere
 	private static ServerPlayer player(GameTestHelper helper, String name, BlockPos at) {
+		return player(helper, name, at, packet -> {});
+	}
+
+	// the same, its packets handed to sent
+	static ServerPlayer player(GameTestHelper helper, String name, BlockPos at, Consumer<Packet<?>> sent) {
 		ServerLevel level = helper.getLevel();
 		GameProfile profile = new GameProfile(UUID.randomUUID(), name);
 		ServerPlayer player = new ServerPlayer(level.getServer(), level, profile, ClientInformation.createDefault());
@@ -239,6 +245,7 @@ public final class LeapJumpFlagGameTests {
 				CommonListenerCookie.createInitial(profile, false)) {
 			@Override
 			public void send(Packet<?> packet, @Nullable PacketSendListener listener) {
+				sent.accept(packet);
 			}
 		};
 		Vec3 pos = Vec3.atBottomCenterOf(helper.absolutePos(at));

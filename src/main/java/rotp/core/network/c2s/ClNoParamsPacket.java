@@ -14,14 +14,20 @@ import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.util.functions.EnumUtil;
 import rotp.core.util.mod.IPlayerLeap;
 
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.BlockParticleOption;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.network.codec.NeoForgeStreamCodecs;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
@@ -50,6 +56,7 @@ public record ClNoParamsPacket(PacketType packetType) implements CustomPacketPay
 		player.hasImpulse = true;
 		standPower.onLeap();
 		IPlayerLeap.onLeapFixWrongMovement(player);
+		takeOffEffects(player, leapStrength);
 		leapUndrivenVehicle(player, leapStrength);
 		return true;
 	}
@@ -71,6 +78,7 @@ public record ClNoParamsPacket(PacketType packetType) implements CustomPacketPay
 				player.hasImpulse = true;
 				playerPower.onLeap();
 				IPlayerLeap.onLeapFixWrongMovement(player);
+				takeOffEffects(player, leapStrength);
 				leapUndrivenVehicle(player, leapStrength);
 				leapAccepted = true;
 			}
@@ -79,6 +87,28 @@ public record ClNoParamsPacket(PacketType packetType) implements CustomPacketPay
 			playerPower.syncLeapCooldown();
 		}
 		return leapAccepted;
+	}
+
+	/**
+	 * 1.16 ClOnLeapPacket: dust off the block the leap pushes from, more for a stronger leap, and the block's break sound
+	 * for those around (Player.playSound leaves the leaper out).
+	 */
+	private static void takeOffEffects(Player player, float leapStrength) {
+		BlockPos posOn = player.getOnPosLegacy();
+		if (!(player.level() instanceof ServerLevel level) || level.isEmptyBlock(posOn)) {
+			return;
+		}
+		BlockState blockState = level.getBlockState(posOn);
+		int particlesCount = (int) (150.0F * Math.min(0.2F + leapStrength / 3.0F, 2.5F));
+		if (!blockState.addLandingEffects(level, posOn, blockState, player, particlesCount)) {
+			level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, blockState).setPos(posOn),
+					player.getX(), player.getY(), player.getZ(), particlesCount, 0.0D, 0.0D, 0.0D, 0.15D);
+		}
+		if (!player.isSilent()) {
+			SoundType soundType = blockState.getSoundType(level, posOn, player);
+			player.playSound(soundType.getBreakSound(),
+					soundType.getVolume() * 0.25F * leapStrength, soundType.getPitch() * 0.75F);
+		}
 	}
 
 	private static void leapUndrivenVehicle(Player player, float leapStrength) {
