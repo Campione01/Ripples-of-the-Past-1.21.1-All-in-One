@@ -1,0 +1,382 @@
+# Every slider of the R775 add-ons' settings and every Stand's own numbers (StandSpecials), as their specs define them (r775-int
+# 5ec5ab5b, read from the compiled specs). ConfigScreenLogicSmokeTest checks each the way the screen would show it.
+# A note names an exception and its reason: whole numbers with fewer than 10 steps, or a default on no round step that the
+# slider holds instead (ConfigWidgetRules.sliderValue).
+# key	side	kind	minimum	maximum	default	note
+@geraddon:ger_stand/special.bossCopyAttack	SERVER	DECIMAL	0	1	0.5	
+@geraddon:ger_stand/special.bossCopyHealth	SERVER	DECIMAL	0.01	1	0.25	
+@geraddon:ger_stand/special.bossTimeFactor	SERVER	DECIMAL	0.01	1	0.5	
+@geraddon:ger_stand/special.geneLibrary	SERVER	INTEGER	1	32	32	
+@geraddon:ger_stand/special.lifeformBirthHealth	SERVER	DECIMAL	0.1	10	1.5	
+@geraddon:ger_stand/special.orderCooldownScale	SERVER	DECIMAL	0	10	0.5	
+@geraddon:ger_stand/special.orderStaminaScale	SERVER	DECIMAL	0	10	0.5	
+@geraddon:ger_stand/special.ordersPerIssue	SERVER	INTEGER	1	64	32	
+@jojo_ripples:crazy_diamond/special.healSpeed	SERVER	DECIMAL	0	10	1	
+@jojo_ripples:crazy_diamond/special.restoreReach	SERVER	INTEGER	1	64	12	
+@jojo_ripples:gold_experience/special.geneCopyAttack	SERVER	DECIMAL	0	1	0.5	
+@jojo_ripples:gold_experience/special.geneCopyHealth	SERVER	DECIMAL	0.01	1	0.5	
+@jojo_ripples:gold_experience/special.geneCopyStandStats	SERVER	DECIMAL	0.01	1	0.6	
+@jojo_ripples:gold_experience/special.geneLibrary	SERVER	INTEGER	1	32	16	
+@jojo_ripples:gold_experience/special.orderCooldownScale	SERVER	DECIMAL	0	10	1	
+@jojo_ripples:gold_experience/special.orderStaminaScale	SERVER	DECIMAL	0	10	1	
+@jojo_ripples:gold_experience/special.ordersPerIssue	SERVER	INTEGER	1	64	4	
+@jojo_ripples:hierophant_green/special.splashSeconds	SERVER	DECIMAL	0.25	10	1.5	
+@jojo_ripples:hierophant_green/special.stringCount	SERVER	INTEGER	1	20	7	
+@jojo_ripples:magicians_red/special.crossfireShots	SERVER	INTEGER	1	32	8	
+@jojo_ripples:silver_chariot/special.armorOffAfterimages	SERVER	INTEGER	0	50	10	
+@jojo_ripples:silver_chariot/special.sweepShare	SERVER	DECIMAL	0	1	0.5	
+@jojo_ripples:star_platinum/special.timeStopGrowth	SERVER	DECIMAL	0	10	0.25	
+@jojo_ripples:the_world/special.kickSweepShare	SERVER	DECIMAL	0	1	0.5	
+@jojo_ripples:the_world/special.timeStopGrowth	SERVER	DECIMAL	0	10	0.1	
+cheaptrickaddon/gaze.backAreaHeight	SERVER	DECIMAL	0.2	0.75	0.75	
+cheaptrickaddon/gaze.backAreaWidth	SERVER	DECIMAL	0.2	1.5	0.6	
+cheaptrickaddon/gaze.checkIntervalTicks	SERVER	INTEGER	1	20	4	
+cheaptrickaddon/gaze.mobTolerance	SERVER	DECIMAL	0	1	0.3	
+cheaptrickaddon/gaze.playerTolerance	SERVER	DECIMAL	0	0.6	0.1	
+cheaptrickaddon/hostility.radius	SERVER	INTEGER	4	128	32	
+cheaptrickaddon/phrases.noRepeatMemory	SERVER	INTEGER	0	100	12	
+cheaptrickaddon/whispers.chance	SERVER	DECIMAL	0	1	0.6	
+cheaptrickaddon/whispers.maxRecipientsPerEvent	SERVER	INTEGER	1	10	1	whole numbers 1 to 10: a step for each, none finer
+darkbluemoon/darkbluemoon.barnacleNecklaceCostDivisor	SERVER	INTEGER	1	100	3	
+darkbluemoon/darkbluemoon.chopBlockBreakDot	SERVER	DECIMAL	-1	1	0.3	
+darkbluemoon/darkbluemoon.chopBlockBreakMaxY	SERVER	INTEGER	-16	16	1	
+darkbluemoon/darkbluemoon.chopBreakBlockRadius	SERVER	INTEGER	0	32	2	
+darkbluemoon/darkbluemoon.chopDamageDelayTicks	SERVER	INTEGER	0	200	10	
+darkbluemoon/darkbluemoon.scaleShotCount	SERVER	INTEGER	1	100	5	
+darkbluemoon/darkbluemoon.whirlpoolWaterCheckRadius	SERVER	INTEGER	1	128	10	
+jojo_ripples/interplay.rapierContactResolve	SERVER	INTEGER	0	4	0	whole numbers 0 to 4: a step for each, none finer
+rotp_bb/Blood Bottle Configuration.bottleDrainPenalty	SERVER	INTEGER	0	100	0	
+rotp_bb/Blood Bottle Configuration.maxBottleHungerValue	SERVER	INTEGER	1	100	65	
+rotp_cm/defaultHeartInversionDamage	SERVER	INTEGER	0	100	3	
+rotp_cm/defaultInversionDamage	SERVER	INTEGER	0	100	1	
+rotp_cream/progression.semiVoidVampireCooldownMultiplier	SERVER	DECIMAL	0	10	1.25	
+rotp_cream/progression.voidBallVampireCooldownMultiplier	SERVER	DECIMAL	0	10	1.5	
+rotp_cream/semiVoid.dynamicMultiplier	SERVER	DECIMAL	0	10	1.5	
+rotp_cream/semiVoid.flySpeed	SERVER	DECIMAL	0	1	0.04	
+rotp_cream/semiVoid.sprintFlySpeed	SERVER	DECIMAL	0	1	0.02	
+rotp_cream/voidBall.dynamicMultiplier	SERVER	DECIMAL	0	10	2	
+rotp_d4c/devilPalm.awakenChance	SERVER	DECIMAL	0	1	0.25	
+rotp_d4c/loveTrain.tetherPull	SERVER	DECIMAL	0	2	0.6	
+rotp_d4c/saintCorpse.awakenHealthFraction	SERVER	DECIMAL	0.05	1	0.5	
+rotp_d4c/saintCorpse.devilPalmLeftArmChance	SERVER	DECIMAL	0	1	0.35	
+rotp_d4c/saintCorpse.partAwakenChance	SERVER	DECIMAL	0	1	0.2	
+rotp_d4c/saintCorpse.susBlockLeftArmChance	SERVER	DECIMAL	0	1	0.2	
+rotp_grateful_dead/Stand Settings.agingSpeedMultiplier	SERVER	DECIMAL	0	10	1	
+rotp_heyya/miracleSave.healthPercent	SERVER	INTEGER	1	100	10	
+rotp_khnum/disguise.maximumEntityWidth	SERVER	DECIMAL	0.3	10	2	
+rotp_khnum/disguise.minimumEntityHeight	SERVER	DECIMAL	0.1	10	1	
+rotp_khnum/disguise.minimumEntityWidth	SERVER	DECIMAL	0.1	5	0.5	
+rotp_kingcrimson/King Crimson Barrage Config.barrageHealthThreshold	SERVER	DECIMAL	0	1	0.5	
+rotp_kingcrimson/King Crimson Barrage Config.barrageHealthThresholdDoppio	SERVER	DECIMAL	0	1	0.5	
+rotp_kingcrimson/King Crimson Desperate Eyejab Config.desperateEyejabHealthThreshold	SERVER	DECIMAL	0	1	0.5	
+rotp_kingcrimson/King Crimson Epitaph Config.advanced.epitaphChaseReturnMin	SERVER	DECIMAL	0.01	2	0.15	
+rotp_kingcrimson/King Crimson Epitaph Config.advanced.epitaphChaseReturnShare	SERVER	DECIMAL	0	1	0.35	
+rotp_kingcrimson/King Crimson Epitaph Config.advanced.epitaphClipMaxTargets	SERVER	INTEGER	1	32	12	
+rotp_kingcrimson/King Crimson Epitaph Config.advanced.epitaphClipRadius	SERVER	INTEGER	16	128	64	
+rotp_kingcrimson/King Crimson Epitaph Config.advanced.epitaphClipSightRange	SERVER	INTEGER	8	64	24	
+rotp_kingcrimson/King Crimson Epitaph Config.advanced.epitaphClipSlowTicks	SERVER	INTEGER	0	200	0	
+rotp_kingcrimson/King Crimson Epitaph Config.advanced.epitaphClipViewHalfAngle	SERVER	INTEGER	30	90	60	
+rotp_kingcrimson/King Crimson Epitaph Config.advanced.epitaphMaxTargets	SERVER	INTEGER	1	128	24	
+rotp_kingcrimson/King Crimson Epitaph Config.advanced.epitaphMultiplayerPhaseScale	SERVER	DECIMAL	0.05	1	0.25	
+rotp_kingcrimson/King Crimson Epitaph Config.advanced.epitaphSimBudgetMillis	SERVER	INTEGER	0	50	8	
+rotp_kingcrimson/King Crimson Epitaph Config.epitaphClipHorizonSeconds	SERVER	INTEGER	5	15	10	
+rotp_kingcrimson/King Crimson Epitaph Config.epitaphClipSlowFactor	SERVER	DECIMAL	0.1	1	0.5	
+rotp_kingcrimson/King Crimson Epitaph Config.epitaphMaxForesightSeconds	SERVER	INTEGER	1	30	5	
+rotp_kingcrimson/King Crimson Epitaph Config.epitaphRadius	SERVER	INTEGER	8	128	50	
+rotp_kingcrimson/King Crimson Impale Config.impaleGapingWoundLevel	SERVER	INTEGER	0	9	0	whole numbers 0 to 9: a step for each, none finer
+rotp_kingcrimson/King Crimson Time Erase Config.suspension.maxSuspensions	SERVER	INTEGER	0	16	2	
+rotp_kingcrimson/King Crimson Time Erase Config.timeEraseAmnesiaSeconds	SERVER	DECIMAL	0	10	1.5	
+rotp_kingcrimson/King Crimson Time Erase Config.timeEraseMaxSeconds	SERVER	INTEGER	1	120	15	
+rotp_kingcrimson/King Crimson Time Erase Config.timeEraseShiftCreatures	SERVER	INTEGER	0	64	8	
+rotp_kingcrimson/King Crimson Time Erase Config.timeEraseShiftPerMove	SERVER	DECIMAL	0	2	0.3	
+rotp_kingcrimson/King Crimson Time Erase Reflex Config.lastChanceEraseHealthShare	SERVER	DECIMAL	0	1	0.1	
+rotp_kingcrimson/King Crimson Time Erase Reflex Config.reflexEraseThreshold	SERVER	DECIMAL	0	1	0.1	
+rotp_kingcrimson/King Crimson Time Erase Step Config.timeEraseStepMaxDistance	SERVER	INTEGER	1	192	64	
+rotp_kingcrimson/bloodThrow.outsideEraseBehindDistance	SERVER	DECIMAL	0	8	1	
+rotp_kingcrimson/epitaphClipOpacity	CLIENT	INTEGER	10	100	35	
+rotp_lonesomeme/bodyTravel.bodyTravelSpeed	SERVER	DECIMAL	0.2	4	1.2	
+rotp_lonesomeme/rope.reelSpeed	SERVER	DECIMAL	0.2	8	2	
+rotp_lonesomeme/rope.throwVelocity	SERVER	DECIMAL	0.5	6	1.6	
+rotp_maid_in_heaven/job.ownerArrowAwakenChance	SERVER	DECIMAL	0	1	0.15	
+rotp_maid_in_heaven/job.theWorldAwakensWhitesnake	SERVER	DECIMAL	0	1	1	
+rotp_maid_in_heaven/monologue.monologueRadius	SERVER	INTEGER	4	64	16	
+rotp_maid_in_heaven/monologue.voiceVolume	CLIENT	DECIMAL	0	1	1	
+rotp_maid_in_heaven/stands.maxStandsAtOnce	SERVER	INTEGER	1	8	3	whole numbers 1 to 8: a step for each, none finer
+rotp_maid_in_heaven/stands.standSpacing	SERVER	DECIMAL	0.25	2	0.5	
+rotp_mih/aging.radius	SERVER	INTEGER	1	128	32	
+rotp_mih/fate.budgetMillisPerTick	SERVER	INTEGER	1	50	8	
+rotp_mih/fate.clusterRadius	SERVER	INTEGER	4	128	32	
+rotp_mih/fate.leadSeconds	SERVER	INTEGER	1	30	5	
+rotp_mih/fate.maxTargets	SERVER	INTEGER	0	64	24	
+rotp_mih/reroll.share	SERVER	DECIMAL	0	1	0.25	
+rotp_rokakaka/cartographer.wallEyesMapEmeraldCost	SERVER	INTEGER	1	64	48	
+rotp_rokakaka/shrine.naturalFirstbornChance	SERVER	DECIMAL	0	1	0	
+rotp_rokakaka/worldgen.supplies.crateSecondTapeChance	SERVER	DECIMAL	0	1	0.5	
+rotp_rokakaka/worldgen.supplies.grovePitChance	SERVER	DECIMAL	0	1	1	
+rotp_rokakaka/worldgen.supplies.groveSecondFruitChance	SERVER	DECIMAL	0	1	0.5	
+rotp_rokakaka/worldgen.supplies.labSecondVialChance	SERVER	DECIMAL	0	1	0.5	
+rotp_rokakaka/worldgen.supplies.labThirdVialChance	SERVER	DECIMAL	0	1	0.5	
+rotp_rokakaka/worldgen.supplies.shedThirdTapeChance	SERVER	DECIMAL	0	1	0.5	
+rotp_rokakaka/worldgen.supplies.shipwreckPitChance	SERVER	DECIMAL	0	1	0.01	
+rotp_sex_pistols/Revolver Display.gunSwaySensitivity	CLIENT	DECIMAL	0	2	0.55	
+rotp_sex_pistols/Revolver Settings.meleeDamageMultiplier	SERVER	DECIMAL	0	10	1	
+rotp_sex_pistols/Revolver Settings.recoilMultiplier	SERVER	DECIMAL	0	10	1	
+rotp_spin/ball_breaker.aging.attackPerStack	SERVER	DECIMAL	0	10	1	
+rotp_spin/ball_breaker.aging.maxStacks	SERVER	INTEGER	1	10	3	whole numbers 1 to 10: a step for each, none finer
+rotp_spin/ball_breaker.aging.speedPerStack	SERVER	DECIMAL	0	0.3	0.1	
+rotp_spin/ball_breaker.aura.arcChance	SERVER	DECIMAL	0	1	0.25	
+rotp_spin/ball_breaker.aura.arcJitter	SERVER	DECIMAL	0	1	0.12	
+rotp_spin/ball_breaker.aura.arcSegments	SERVER	INTEGER	1	16	5	
+rotp_spin/ball_breaker.aura.radius	SERVER	DECIMAL	0.1	4	0.6	
+rotp_spin/ball_breaker.aura.sparksPerTick	SERVER	INTEGER	0	64	6	
+rotp_spin/ball_breaker.chippedRetention	SERVER	DECIMAL	0	1	0.5	
+rotp_spin/ball_breaker.manifestation.minLesson	SERVER	INTEGER	1	5	5	whole numbers 1 to 5: a step for each, none finer
+rotp_spin/ball_charge.chippedMaxCharge	SERVER	DECIMAL	0	1	0.5	
+rotp_spin/ball_charge.maxDamageMultiplier	SERVER	DECIMAL	1	5	1.6	
+rotp_spin/ball_charge.maxVelocityMultiplier	SERVER	DECIMAL	1	3	1.5	
+rotp_spin/ball_charge.slownessAmplifier	SERVER	INTEGER	-1	5	2	whole numbers -1 to 5: a step for each, none finer
+rotp_spin/ball_steer.minSpeed	SERVER	DECIMAL	0	10	1.2	
+rotp_spin/ball_steer.turnRate	SERVER	DECIMAL	0	1	0.25	
+rotp_spin/ball_strike.chippedMultiplier	SERVER	DECIMAL	0	1	0.5	
+rotp_spin/ball_strike.lift	SERVER	DECIMAL	0	5	0.35	
+rotp_spin/block_spin.velocity	SERVER	DECIMAL	0.1	10	1.4	
+rotp_spin/body_brace.attackerKnockback	SERVER	DECIMAL	0	5	1	
+rotp_spin/body_brace.damageReduction	SERVER	DECIMAL	0	0.95	0.7	
+rotp_spin/body_brace.slownessAmplifier	SERVER	INTEGER	-1	5	1	whole numbers -1 to 5: a step for each, none finer
+rotp_spin/body_brace.windupTicks	SERVER	INTEGER	0	200	5	
+rotp_spin/cholla_cactus.behavior.explosionRadius	SERVER	INTEGER	0	48	10	
+rotp_spin/cholla_cactus.behavior.fastAirflowRadius	SERVER	INTEGER	0	32	12	
+rotp_spin/cholla_cactus.behavior.fastSpeedThreshold	SERVER	DECIMAL	0.05	2	0.22	
+rotp_spin/cholla_cactus.behavior.gustSpeedThreshold	SERVER	DECIMAL	0	10	0.8	
+rotp_spin/cholla_cactus.behavior.insectTriggerRadius	SERVER	INTEGER	0	32	4	
+rotp_spin/cholla_cactus.behavior.maxNeedles	SERVER	INTEGER	1	64	12	
+rotp_spin/cholla_cactus.behavior.movementThreshold	SERVER	DECIMAL	0	1	0.003	held: its default 0.06 needs a step of 0.02, 1000 places
+rotp_spin/cholla_cactus.behavior.needlesPerVolley	SERVER	INTEGER	0	64	3	
+rotp_spin/cholla_cactus.behavior.regrowNeedles	SERVER	INTEGER	0	64	3	
+rotp_spin/cholla_cactus.behavior.scanIntervalTicks	SERVER	INTEGER	1	200	4	
+rotp_spin/cholla_cactus.behavior.walkRadius	SERVER	INTEGER	0	32	2	
+rotp_spin/cholla_cactus.behavior.wildTargetRadius	SERVER	INTEGER	0	64	12	
+rotp_spin/cholla_cactus.behavior.windBurstNeedles	SERVER	INTEGER	0	64	6	
+rotp_spin/cholla_cactus.behavior.windRadius	SERVER	INTEGER	0	32	8	
+rotp_spin/cholla_cactus.behavior.windupTicks	SERVER	INTEGER	0	200	5	
+rotp_spin/cholla_cactus.hand_throw.needleGravityReductionPerLesson	SERVER	DECIMAL	0	1	0.007	held: its default 2.8 needs a step of 0.2, 2000 places
+rotp_spin/cholla_cactus.hand_throw.needlePiercingLesson1	SERVER	INTEGER	0	127	1	
+rotp_spin/cholla_cactus.hand_throw.needlePiercingLesson2	SERVER	INTEGER	0	127	1	
+rotp_spin/cholla_cactus.hand_throw.needlePiercingLesson3	SERVER	INTEGER	0	127	2	
+rotp_spin/cholla_cactus.hand_throw.needlePiercingLesson4	SERVER	INTEGER	0	127	2	
+rotp_spin/cholla_cactus.hand_throw.needlePiercingLesson5	SERVER	INTEGER	0	127	3	
+rotp_spin/cholla_cactus.hand_throw.needleSpeedPerLesson	SERVER	DECIMAL	0	10	0.2	
+rotp_spin/cholla_cactus.hand_throw.needleThrowGravity	SERVER	DECIMAL	0	1	0.045	
+rotp_spin/cholla_cactus.hand_throw.needleThrowSpeed	SERVER	DECIMAL	0.1	10	1.2	
+rotp_spin/cholla_cactus.harvest.boneMealRegrowNeedles	SERVER	INTEGER	0	64	6	
+rotp_spin/cholla_cactus.harvest.breakdownNeedles	SERVER	INTEGER	0	64	8	
+rotp_spin/cholla_cactus.harvest.contactMinSpeed	SERVER	DECIMAL	0	10	0.003	held: its default 0.06 needs a step of 0.02, 10000 places
+rotp_spin/cholla_cactus.harvest.contactSlownessTicks	SERVER	INTEGER	0	200	20	
+rotp_spin/cholla_cactus.harvest.recoilNeedles	SERVER	INTEGER	0	64	3	
+rotp_spin/cholla_cactus.harvest.shearNeedles	SERVER	INTEGER	0	64	3	
+rotp_spin/cholla_cactus.needle.goldenTrailParticles	SERVER	INTEGER	0	12	2	
+rotp_spin/cholla_cactus.needle.needleGravity	SERVER	DECIMAL	0	1	0.015	
+rotp_spin/cholla_cactus.needle.needleSpeed	SERVER	DECIMAL	0.1	10	1.8	
+rotp_spin/cholla_cactus.needle.spinBonusLesson	SERVER	INTEGER	1	5	3	whole numbers 1 to 5: a step for each, none finer
+rotp_spin/cholla_cactus.needle.spinGoldenArmorPierce	SERVER	DECIMAL	0	1	0.3	
+rotp_spin/cholla_cactus.needle.spinGoldenDamageMult	SERVER	DECIMAL	0	10	1.5	
+rotp_spin/cholla_cactus.needle.spinLesson3SpeedMult	SERVER	DECIMAL	0.1	10	1.25	
+rotp_spin/cholla_cactus.needle.spinMasteryPerVolleyHit	SERVER	INTEGER	0	20	4	
+rotp_spin/cholla_cactus.needle.spinSuperSpinArmorPierce	SERVER	DECIMAL	0	1	0.5	
+rotp_spin/cholla_cactus.needle.spinSuperSpinDamageMult	SERVER	DECIMAL	0	10	2	
+rotp_spin/cholla_cactus.spin.goldenReferenceRange	SERVER	INTEGER	0	48	16	
+rotp_spin/cholla_cactus.spin.nailTargetRadius	SERVER	INTEGER	0	100	14	
+rotp_spin/cholla_cactus.spin.nailTriggerRadius	SERVER	INTEGER	0	48	6	
+rotp_spin/cholla_cactus.spin.spinBlockShedNeedles	SERVER	INTEGER	0	64	1	
+rotp_spin/cholla_cactus.spin.spinFlybyRadius	SERVER	INTEGER	0	48	8	
+rotp_spin/cholla_cactus.spin.spinGoldenVolleyNeedles	SERVER	INTEGER	0	64	6	
+rotp_spin/cholla_cactus.spin.spinGroundPulseIntervalTicks	SERVER	INTEGER	0	100	12	
+rotp_spin/cholla_cactus.spin.spinGroundVibrationRadius	SERVER	INTEGER	0	48	16	
+rotp_spin/cholla_cactus.spin.spinResonanceRadiusCap	SERVER	INTEGER	0	48	6	
+rotp_spin/cholla_cactus.spin.spinResonanceRadiusPerSource	SERVER	INTEGER	0	8	2	whole numbers 0 to 8: a step for each, none finer
+rotp_spin/cholla_cactus.spin.spinSuperSpinRadius	SERVER	INTEGER	0	100	20	
+rotp_spin/cholla_cactus.spin.spinTargetRadius	SERVER	INTEGER	0	100	16	
+rotp_spin/cholla_cactus.triggers.vibrationRange	SERVER	INTEGER	0	16	2	
+rotp_spin/cholla_cactus.worldgen.devilPalmPatchesMax	SERVER	INTEGER	1	8	5	whole numbers 1 to 8: a step for each, none finer
+rotp_spin/cholla_cactus.worldgen.devilPalmPatchesMin	SERVER	INTEGER	1	8	3	whole numbers 1 to 8: a step for each, none finer
+rotp_spin/cholla_cactus.worldgen.devilPalmRadiusChunks	SERVER	INTEGER	0	8	6	whole numbers 0 to 8: a step for each, none finer
+rotp_spin/cholla_cactus.worldgen.minLight	SERVER	INTEGER	0	15	9	
+rotp_spin/cholla_cactus.worldgen.noiseThreshold	SERVER	DECIMAL	-1	1	0.45	
+rotp_spin/cholla_cactus.worldgen.patchXzSpread	SERVER	INTEGER	1	128	10	
+rotp_spin/cholla_cactus.worldgen.patchYSpread	SERVER	INTEGER	1	128	3	
+rotp_spin/cholla_cactus.worldgen.plantsPerPatchMax	SERVER	INTEGER	1	64	7	
+rotp_spin/cholla_cactus.worldgen.plantsPerPatchMin	SERVER	INTEGER	1	64	3	
+rotp_spin/cholla_cactus.worldgen.tries	SERVER	INTEGER	1	128	32	
+rotp_spin/cloak_sail.forwardPush	SERVER	DECIMAL	0	1	0.03	
+rotp_spin/cloak_sail.maxFallSpeed	SERVER	DECIMAL	0	4	0.12	
+rotp_spin/cloak_sail.maxHorizontalSpeed	SERVER	DECIMAL	0	4	0.5	
+rotp_spin/compat.tusk.charge4	SERVER	INTEGER	0	20	2	
+rotp_spin/compat.tusk.charge5	SERVER	INTEGER	0	20	4	
+rotp_spin/compat.tusk.herbMaxStack	SERVER	INTEGER	1	20	3	
+rotp_spin/compat.tusk.infiniteRotationLesson	SERVER	INTEGER	1	5	5	whole numbers 1 to 5: a step for each, none finer
+rotp_spin/golden_spin.chippedRetention	SERVER	DECIMAL	0	1	0.5	
+rotp_spin/golden_spin.horseGallopSpeed	SERVER	DECIMAL	0	5	0.2	
+rotp_spin/golden_spin.super_spin.crashStopFraction	SERVER	DECIMAL	0	1	0.35	
+rotp_spin/golden_spin.super_spin.horseMinHealth	SERVER	DECIMAL	0	1	0.5	
+rotp_spin/holster.capacity	SERVER	INTEGER	1	16	2	
+rotp_spin/item_spin.velocity	SERVER	DECIMAL	0.1	10	1.4	
+rotp_spin/resonance.damagePerSource	SERVER	DECIMAL	0	10	0.15	
+rotp_spin/resonance.extraFlightTicksPerSource	SERVER	INTEGER	0	200	5	
+rotp_spin/resonance.maxSources	SERVER	INTEGER	0	64	3	
+rotp_spin/spin_leap.strength	SERVER	DECIMAL	0	10	1.3	
+rotp_spin/spin_master.horseOffset	SERVER	DECIMAL	0	8	1.5	
+rotp_spin/spin_master.minLight	SERVER	INTEGER	0	15	9	
+rotp_spin/spin_master.naturalSpawnChance	SERVER	DECIMAL	0	1	0.02	
+rotp_spin/spin_master.spawnWeight	SERVER	INTEGER	1	100	1	
+rotp_spin/spin_master.villageSpawnAttempts	SERVER	INTEGER	1	64	8	
+rotp_spin/spin_master.villageSpawnChance	SERVER	DECIMAL	0	1	0.01	
+rotp_spin/spin_master.villageSpawnSpread	SERVER	INTEGER	0	64	8	
+rotp_spin/squeeze.dryExhaustionPerTick	SERVER	DECIMAL	0	4	0.05	
+rotp_spin/squeeze.headHeight	SERVER	DECIMAL	0	1	0.85	
+rotp_spin/squeeze.legHeight	SERVER	DECIMAL	0	1	0.5	
+rotp_spin/squeeze.limbAmplifier	SERVER	INTEGER	0	4	0	whole numbers 0 to 4: a step for each, none finer
+rotp_spin/squeeze.minLesson	SERVER	INTEGER	0	5	0	whole numbers 0 to 5: a step for each, none finer
+rotp_spin/steel_ball.damagedChanceOnBlockHit	SERVER	DECIMAL	0	1	0.05	
+rotp_spin/steel_ball.damagedDamageMultiplier	SERVER	DECIMAL	0	1	0.7	
+rotp_spin/steel_ball.friction.barkMinSpeed	SERVER	DECIMAL	0	10	0.8	
+rotp_spin/steel_ball.friction.barkSpeedRetention	SERVER	DECIMAL	0	1	0.7	
+rotp_spin/steel_ball.friction.bulletMinSpeed	SERVER	DECIMAL	0	10	1	
+rotp_spin/steel_ball.friction.bulletSpeedRetention	SERVER	DECIMAL	0	1	0.5	
+rotp_spin/steel_ball.friction.bulletsPerCut	SERVER	INTEGER	1	64	3	
+rotp_spin/steel_ball.inaccuracy	SERVER	DECIMAL	0	10	0.5	
+rotp_spin/steel_ball.plainVelocity	SERVER	DECIMAL	0.1	10	1	
+rotp_spin/steel_ball.repairLevelCost	SERVER	INTEGER	0	39	1	
+rotp_spin/steel_ball.returnAcceleration	SERVER	DECIMAL	0.01	2	0.15	
+rotp_spin/steel_ball.ricochetMaxBounces	SERVER	INTEGER	0	16	2	
+rotp_spin/steel_ball.ricochetMinSpeed	SERVER	DECIMAL	0	10	0.4	
+rotp_spin/steel_ball.ricochetSpeedRetention	SERVER	DECIMAL	0.05	1	0.7	
+rotp_spin/steel_ball.rope.maxSpeed	SERVER	DECIMAL	0	10	1.2	
+rotp_spin/steel_ball.rope.pullStrength	SERVER	DECIMAL	0	5	0.25	
+rotp_spin/steel_ball.spinVelocity	SERVER	DECIMAL	0.1	10	1.6	
+rotp_spin/wrecking_ball.neglectVeilFadeWidth	SERVER	DECIMAL	0	0.5	0.1	
+rotp_spin/wrecking_ball.neglectVeilOpacity	SERVER	DECIMAL	0	1	0.9	
+rotp_spin/wrecking_ball.releaseAfterTicks	SERVER	INTEGER	1	200	8	
+rotp_spin/wrecking_ball.satelliteSpeed	SERVER	DECIMAL	0.1	10	1.2	
+rotp_spin/wrecking_ball.satellites	SERVER	INTEGER	0	14	14	
+rotp_spin/zeppeli_healing.xrayAmountMultiplier	SERVER	DECIMAL	1	10	1.5	
+rotp_spin/zeppeli_healing.xrayWaterRadius	SERVER	INTEGER	0	8	2	whole numbers 0 to 8: a step for each, none finer
+rotp_the_fool/abilities.armorKnockbackResist	SERVER	DECIMAL	0	1	0.5	
+rotp_the_fool/abilities.armorKnockbackResistImproved	SERVER	DECIMAL	0	1	0.7	
+rotp_the_fool/abilities.armorReduction	SERVER	DECIMAL	0	0.95	0.3	
+rotp_the_fool/abilities.armorReductionImproved	SERVER	DECIMAL	0	0.95	0.4	
+rotp_the_fool/abilities.barrageBulletsLv3	SERVER	INTEGER	1	64	5	
+rotp_the_fool/abilities.barrageBulletsLv4	SERVER	INTEGER	1	64	8	
+rotp_the_fool/abilities.barrageBulletsLv5	SERVER	INTEGER	1	64	12	
+rotp_the_fool/abilities.bulletRangeBlocks	SERVER	INTEGER	2	100	20	
+rotp_the_fool/abilities.cloneMax	SERVER	INTEGER	1	12	3	
+rotp_the_fool/abilities.glideFallSpeed	SERVER	DECIMAL	0.01	0.5	0.12	
+rotp_the_fool/abilities.glideFallSpeedImproved	SERVER	DECIMAL	0.01	0.5	0.08	
+rotp_the_fool/abilities.glideSpeed	SERVER	DECIMAL	0.1	1.5	0.55	
+rotp_the_fool/abilities.glideSpeedImproved	SERVER	DECIMAL	0.1	1.5	0.75	
+rotp_the_fool/abilities.wallHeight	SERVER	INTEGER	1	10	3	whole numbers 1 to 10: a step for each, none finer
+rotp_the_fool/abilities.wallWidth	SERVER	INTEGER	1	15	5	
+rotp_the_fool/sand.worldRadius	SERVER	INTEGER	1	16	8	
+rotp_the_fool/sand.worldScanIntervalTicks	SERVER	INTEGER	5	200	20	
+rotp_tomboftheboom/blademail.castExperience	SERVER	DECIMAL	0	1	0.005	
+rotp_tomboftheboom/blademail.contactExperience	SERVER	DECIMAL	0	1	0.03	
+rotp_tomboftheboom/blademail.contactReach	SERVER	DECIMAL	0	8	0.4	
+rotp_tomboftheboom/blademail.meleeReflection	SERVER	DECIMAL	0	1	0.25	
+rotp_tomboftheboom/blademail.selfDamageReduction	SERVER	DECIMAL	0	1	0.2	
+rotp_tomboftheboom/blood.closeHeavyOrActiveStacks	SERVER	INTEGER	1	3	2	whole numbers 1 to 3: a step for each, none finer
+rotp_tomboftheboom/blood.maxTier	SERVER	INTEGER	1	3	3	whole numbers 1 to 3: a step for each, none finer
+rotp_tomboftheboom/blood.smearBelowHealthFraction	SERVER	DECIMAL	0	1	0.8	
+rotp_tomboftheboom/blood.smearTierCap	SERVER	INTEGER	1	3	2	whole numbers 1 to 3: a step for each, none finer
+rotp_tomboftheboom/blood.stacksPerHit	SERVER	INTEGER	1	3	1	whole numbers 1 to 3: a step for each, none finer
+rotp_tomboftheboom/disassemblingGuard.effectiveRangeFactor	SERVER	DECIMAL	0	4	0.5	
+rotp_tomboftheboom/disassemblingGuard.minimumInwardSpeed	SERVER	DECIMAL	0	10	0.2	
+rotp_tomboftheboom/disassemblingGuard.velocityFactor	SERVER	DECIMAL	0	1	0.31	
+rotp_tomboftheboom/disguise.castExperience	SERVER	DECIMAL	0	1	0.00001	held: its default 0.00001 needs a step of 0.00001, 100000 places
+rotp_tomboftheboom/disguise.hostileDetectionReduction	SERVER	DECIMAL	0	1	0.6	
+rotp_tomboftheboom/disguise.tickExperience	SERVER	DECIMAL	0	1	0.00005	held: its default 0.001 needs a step of 0.001, 20000 places
+rotp_tomboftheboom/field.maxCoatings	SERVER	INTEGER	1	3	3	whole numbers 1 to 3: a step for each, none finer
+rotp_tomboftheboom/ironAbsorption.epicToolExperienceFactor	SERVER	DECIMAL	0	10	4	
+rotp_tomboftheboom/ironAbsorption.experiencePerStamina	SERVER	DECIMAL	0	1	0.0001	held: its default 0.0001 needs a step of 0.0001, 10000 places
+rotp_tomboftheboom/ironAbsorption.itemExperiencePerTick	SERVER	DECIMAL	0	1	0.01	
+rotp_tomboftheboom/ironAbsorption.rareToolExperienceFactor	SERVER	DECIMAL	0	10	2.5	
+rotp_tomboftheboom/ironAbsorption.toolExperiencePerDurability	SERVER	DECIMAL	0	1	0.0005	held: its default 0.0005 needs a step of 0.0005, 2000 places
+rotp_tomboftheboom/ironAbsorption.uncommonToolExperienceFactor	SERVER	DECIMAL	0	10	1.5	
+rotp_tomboftheboom/ironSand.absorptionBonus	SERVER	DECIMAL	0	5	0.15	
+rotp_tomboftheboom/ironSand.baseSlowdown	SERVER	DECIMAL	0	1	0.15	
+rotp_tomboftheboom/ironSand.coatingBonus	SERVER	DECIMAL	0	5	0.2	
+rotp_tomboftheboom/ironSand.maxSlowdown	SERVER	DECIMAL	0	1	0.6	
+rotp_tomboftheboom/ironSand.terrainRadius	SERVER	INTEGER	1	16	8	
+rotp_tomboftheboom/ironSand.terrainRefreshTicks	SERVER	INTEGER	1	200	10	
+rotp_tomboftheboom/ironSandBinding.experiencePerTautTick	SERVER	DECIMAL	0	1	0.001	held: its default 0.02 needs a step of 0.02, 1000 places
+rotp_tomboftheboom/ironSandBinding.maxPullBeforeBloodBonus	SERVER	DECIMAL	0	4	0.4	
+rotp_tomboftheboom/ironSandBinding.pullAtThreshold	SERVER	DECIMAL	0	4	0.1	
+rotp_tomboftheboom/ironSandBinding.pullBonusPerBloodTier	SERVER	DECIMAL	0	2	0.25	
+rotp_tomboftheboom/ironSandTrail.contactHeight	SERVER	DECIMAL	0.01	4	0.25	
+rotp_tomboftheboom/ironSandTrail.halfWidth	SERVER	DECIMAL	0.01	4	0.35	
+rotp_tomboftheboom/ironSandTrail.maxConnectedStride	SERVER	DECIMAL	0.01	8	2	
+rotp_tomboftheboom/ironSandTrail.slowdown	SERVER	DECIMAL	0	1	0.25	
+rotp_tomboftheboom/ironSandVolley.gravity	SERVER	DECIMAL	0	1	0.03	
+rotp_tomboftheboom/ironSandVolley.knockbackMultiplier	SERVER	DECIMAL	0	10	0.1	
+rotp_tomboftheboom/ironSandVolley.shards	SERVER	INTEGER	1	32	5	
+rotp_tomboftheboom/ironSandVolley.speed	SERVER	DECIMAL	0.1	3.9	1.8	
+rotp_tomboftheboom/magnetism.maxTargets	SERVER	INTEGER	1	4	4	whole numbers 1 to 4: a step for each, none finer
+rotp_tomboftheboom/magnetism.projectileTurn	SERVER	DECIMAL	0	1	0.8	
+rotp_twoh/armamentBoltsPerSecond	SERVER	INTEGER	0	20	2	
+rotp_twoh/armamentRightArmBoltsPerSecond	SERVER	INTEGER	0	20	2	
+rotp_twoh/armamentRightArmTornadoRadius	SERVER	DECIMAL	0.25	8	1.5	
+rotp_twoh/armamentRightArmTornadoTicks	SERVER	INTEGER	1	200	30	
+rotp_twoh/armamentTornadoRadius	SERVER	DECIMAL	0.25	8	1.5	
+rotp_twoh/armamentTornadoTicks	SERVER	INTEGER	1	200	30	
+rotp_twoh/auraArmorReduction	SERVER	DECIMAL	0	1	0.2	
+rotp_twoh/blackHoleTerrainBlocksPerSecond	SERVER	INTEGER	0	40	16	
+rotp_twoh/corpsePowerScale	SERVER	DECIMAL	0	4	2	
+rotp_twoh/darkFogLevelTwoParts	SERVER	INTEGER	0	10	3	
+rotp_twoh/fistEraseMaxSeconds	SERVER	INTEGER	1	60	60	
+rotp_twoh/fullPowerParts	SERVER	INTEGER	1	10	5	whole numbers 1 to 10: a step for each, none finer
+rotp_twoh/grabBlinkBackTicks	SERVER	INTEGER	1	200	2	
+rotp_twoh/grabBlinkOutTicks	SERVER	INTEGER	1	200	2	
+rotp_twoh/hazeStrength	CLIENT	DECIMAL	0.2	1	1	
+rotp_twoh/itemAuraMaxActive	SERVER	INTEGER	1	6	4	whole numbers 1 to 6: a step for each, none finer
+rotp_twoh/itemEffectMaxLevel	SERVER	INTEGER	1	10	3	whole numbers 1 to 10: a step for each, none finer
+rotp_twoh/itemExtraDurabilityMaxFactor	SERVER	INTEGER	1	100	10	
+rotp_twoh/playerHarmCapFraction	SERVER	DECIMAL	0	1	1	
+rotp_twoh/realmAuraArmorReduction	SERVER	DECIMAL	0	1	0.35	
+rotp_twoh/realmCooldownFactor	SERVER	INTEGER	1	64	2	
+rotp_twoh/realmRadiusMin	SERVER	INTEGER	16	64	38	
+rotp_twoh/realmRadiusPerCorpsePart	SERVER	INTEGER	0	64	24	
+rotp_twoh/realmSoulCostFactor	SERVER	DECIMAL	0	1	0.1	
+rotp_twoh/restoreOwnFactor	SERVER	DECIMAL	0	1	0.25	
+rotp_twoh/timeFlowMaxAcceleration	SERVER	DECIMAL	1	8	8	
+rotp_twoh/worldRuleMaxRadius	SERVER	INTEGER	0	128	128	
+rotp_ul/global.sizeRecoveryRatePerSecond	SERVER	DECIMAL	0	0.5	0.025	
+rotp_ul/global.skyLaunchEnergyPercent	SERVER	INTEGER	1	100	25	
+rotp_ul/global.ulfEssenceDropPercent	SERVER	DECIMAL	0	1	0.3	
+rotp_yellowtemperance/disguise.maximumEntityWidth	SERVER	DECIMAL	0.3	10	2	
+rotp_yellowtemperance/disguise.minimumEntityHeight	SERVER	DECIMAL	0.1	10	1	
+rotp_yellowtemperance/disguise.minimumEntityWidth	SERVER	DECIMAL	0.1	5	0.5	
+rotp_yellowtemperance/erosion.attackLevelIncrease	SERVER	INTEGER	1	10	1	whole numbers 1 to 10: a step for each, none finer
+rotp_yellowtemperance/protection.maximumReduction	SERVER	DECIMAL	0.1	1	0.98	
+rotp_yellowtemperance/protection.reductionPerLevel	SERVER	DECIMAL	0.01	1	0.3	
+rotp_zhp/hamon.breathingThreshold	SERVER	INTEGER	0	100	100	
+rotp_zhp/hamon.controlThreshold	SERVER	INTEGER	0	60	60	
+rotp_zhp/hamon.strengthThreshold	SERVER	INTEGER	0	60	60	
+rotp_zkq/bitesTheDust.guardThrowBackChance	SERVER	DECIMAL	0	1	0.5	
+scary_monsters/attackBorn.biteDamageScale	SERVER	DECIMAL	0	10	1	
+scary_monsters/attackBorn.liveCap	SERVER	INTEGER	0	64	8	
+scary_monsters/attackBorn.strikes	SERVER	INTEGER	1	20	2	
+scary_monsters/dinosaur_types.sizeVariation	SERVER	DECIMAL	0	0.99	0.15	
+scary_monsters/dinosaurify.mobVirusHealthFloor	SERVER	DECIMAL	0	1	0.25	
+scary_monsters/dinosaurify.virusStatFactor	SERVER	DECIMAL	0.05	1	0.75	
+scary_monsters/dinosaurizeTool.damageBonus	SERVER	DECIMAL	0	1	0.25	
+scary_monsters/dinosaurizeTool.defenseBonus	SERVER	DECIMAL	0	1	0.25	
+scary_monsters/dinosaurizeTool.durabilityBonus	SERVER	DECIMAL	0	1	0.25	
+scary_monsters/dinosaurizeTool.efficiencyBonus	SERVER	DECIMAL	0	1	0.25	
+scary_monsters/dragon_form.dragonFormDamageReduction	SERVER	DECIMAL	0	1	0.5	
+scary_monsters/makeDinosaur.channel.largeTargets.gate	SERVER	DECIMAL	0	1	0.3333333333333333	held: its default 0.333333333333 is on no round step a hand can tell apart
+scary_monsters/makeDinosaur.channel.mediumTargets.gate	SERVER	DECIMAL	0	1	0.6666666666666666	held: its default 0.666666666667 is on no round step a hand can tell apart
+scary_monsters/makeDinosaur.channel.smallTargets.gate	SERVER	DECIMAL	0	1	1	
+scary_monsters/makeDinosaur.channel.stillBlocks	SERVER	DECIMAL	0	4	0.3	
+scary_monsters/makeDinosaur.costs.uncommonFactor	SERVER	DECIMAL	1	10	1.5	
+scary_monsters/orders.maxDinosaursPerOrder	SERVER	INTEGER	1	64	8	
+scary_monsters/riding.speedScale	SERVER	DECIMAL	0.1	4	1	
+survivor/survivor.forcedSpeedAttribute	SERVER	DECIMAL	0	10	0.6	
+survivor/survivor.moveSpeed	SERVER	DECIMAL	0.1	10	0.6	

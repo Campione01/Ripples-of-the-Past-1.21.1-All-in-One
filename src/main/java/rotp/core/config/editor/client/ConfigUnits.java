@@ -19,11 +19,14 @@ import rotp.core.config.editor.ConfigEntry.Kind;
 
 /**
  * Numbers a setting keeps in game ticks, which the screen shows in seconds: a time as seconds (ticks / 20), a rate per tick
- * as a rate per second (x 20), an acceleration per tick squared as one per second squared (x 400). The files keep their
- * ticks; only what the player reads and types is converted.
+ * as a rate per second (x 20), an acceleration per tick squared as one per second squared (x 400), an amount per block per
+ * tick of speed as one per block per second (/ 20). The files keep their ticks; only what the player reads and types is
+ * converted.
  */
 public final class ConfigUnits {
-	public enum Unit { NONE, TICKS_AS_SECONDS, PER_TICK_AS_PER_SECOND, PER_TICK_SQUARED_AS_PER_SECOND_SQUARED }
+	public enum Unit {
+		NONE, TICKS_AS_SECONDS, PER_TICK_AS_PER_SECOND, PER_TICK_SQUARED_AS_PER_SECOND_SQUARED, PER_SPEED_PER_TICK_AS_PER_SPEED_PER_SECOND
+	}
 
 	public static final String TEXT = "jojo_ripples.config.screen.unit.";
 	private static final BigDecimal TICKS_PER_SECOND = BigDecimal.valueOf(20);
@@ -79,7 +82,10 @@ public final class ConfigUnits {
 	// show a speed. The lesson's reduction is taken off the throw's gravity, so it is one too.
 	private static final Set<String> PER_TICK_SQUARED = Set.of("rotp_spin/steel_ball.returnAcceleration",
 			"rotp_spin/steel_ball.rope.pullStrength", "rotp_spin/cloak_sail.forwardPush", "rotp_spin/cholla_cactus.needle.needleGravity",
-			"rotp_spin/cholla_cactus.hand_throw.needleThrowGravity", "rotp_spin/cholla_cactus.hand_throw.needleGravityReductionPerLesson");
+			"rotp_spin/cholla_cactus.hand_throw.needleThrowGravity", "rotp_spin/cholla_cactus.hand_throw.needleGravityReductionPerLesson",
+			"rotp_tomboftheboom/magnetism.itemAcceleration", "rotp_tomboftheboom/magnetism.projectileAcceleration");
+	// an amount for each block per tick of speed (damage = speed x value): shown for each block per second, beside the speeds
+	private static final Set<String> PER_SPEED_PER_TICK = Set.of("rotp_spin/cholla_cactus.harvest.contactDamagePerSpeed");
 
 	private ConfigUnits() {}
 
@@ -102,6 +108,9 @@ public final class ConfigUnits {
 		if (PER_TICK_SQUARED.contains(key)) {
 			return Unit.PER_TICK_SQUARED_AS_PER_SECOND_SQUARED;
 		}
+		if (PER_SPEED_PER_TICK.contains(key)) {
+			return Unit.PER_SPEED_PER_TICK_AS_PER_SPEED_PER_SECOND;
+		}
 		List<String> words = words(ConfigWidgetRules.leaf(key));
 		if (words.contains("millis") || words.contains("ms")) {
 			return Unit.NONE;
@@ -123,13 +132,14 @@ public final class ConfigUnits {
 		return words;
 	}
 
-	/** The translation of a number with its unit: "%s s", "%s/s", "%s/s^2". */
+	/** The translation of a number with its unit: "%s s", "%s/s", "%s/s^2", "%s per block/s". */
 	public static @Nullable String textKey(Unit unit) {
 		return switch (unit) {
 			case NONE -> null;
 			case TICKS_AS_SECONDS -> TEXT + "seconds";
 			case PER_TICK_AS_PER_SECOND -> TEXT + "per_second";
 			case PER_TICK_SQUARED_AS_PER_SECOND_SQUARED -> TEXT + "per_second_squared";
+			case PER_SPEED_PER_TICK_AS_PER_SPEED_PER_SECOND -> TEXT + "per_block_per_second";
 		};
 	}
 
@@ -140,6 +150,7 @@ public final class ConfigUnits {
 			case TICKS_AS_SECONDS -> "%s s";
 			case PER_TICK_AS_PER_SECOND -> "%s/s";
 			case PER_TICK_SQUARED_AS_PER_SECOND_SQUARED -> "%s/s" + SQUARED;
+			case PER_SPEED_PER_TICK_AS_PER_SPEED_PER_SECOND -> "%s per block/s";
 		};
 	}
 
@@ -148,9 +159,19 @@ public final class ConfigUnits {
 		BigDecimal value = new BigDecimal(Double.toString(stored));
 		return switch (unit) {
 			case NONE -> value;
-			case TICKS_AS_SECONDS -> value.divide(TICKS_PER_SECOND, MathContext.DECIMAL64);
+			case TICKS_AS_SECONDS, PER_SPEED_PER_TICK_AS_PER_SPEED_PER_SECOND -> value.divide(TICKS_PER_SECOND, MathContext.DECIMAL64);
 			case PER_TICK_AS_PER_SECOND -> value.multiply(TICKS_PER_SECOND);
 			case PER_TICK_SQUARED_AS_PER_SECOND_SQUARED -> value.multiply(TICKS_PER_SECOND_SQUARED);
+		};
+	}
+
+	/** The stored amount a shown one stands for, unrounded. */
+	static BigDecimal stored(Unit unit, BigDecimal shown) {
+		return switch (unit) {
+			case NONE -> shown;
+			case TICKS_AS_SECONDS, PER_SPEED_PER_TICK_AS_PER_SPEED_PER_SECOND -> shown.multiply(TICKS_PER_SECOND);
+			case PER_TICK_AS_PER_SECOND -> shown.divide(TICKS_PER_SECOND, MathContext.DECIMAL64);
+			case PER_TICK_SQUARED_AS_PER_SECOND_SQUARED -> shown.divide(TICKS_PER_SECOND_SQUARED, MathContext.DECIMAL64);
 		};
 	}
 
@@ -180,12 +201,7 @@ public final class ConfigUnits {
 		catch (NumberFormatException notANumber) {
 			return null;
 		}
-		BigDecimal stored = switch (unit) {
-			case NONE -> shown;
-			case TICKS_AS_SECONDS -> shown.multiply(TICKS_PER_SECOND);
-			case PER_TICK_AS_PER_SECOND -> shown.divide(TICKS_PER_SECOND, MathContext.DECIMAL64);
-			case PER_TICK_SQUARED_AS_PER_SECOND_SQUARED -> shown.divide(TICKS_PER_SECOND_SQUARED, MathContext.DECIMAL64);
-		};
+		BigDecimal stored = stored(unit, shown);
 		if (kind == Kind.INTEGER) {
 			BigDecimal whole = stored.setScale(0, RoundingMode.HALF_UP);
 			if (whole.compareTo(BigDecimal.valueOf(Integer.MAX_VALUE)) > 0 || whole.compareTo(BigDecimal.valueOf(Integer.MIN_VALUE)) < 0) {
