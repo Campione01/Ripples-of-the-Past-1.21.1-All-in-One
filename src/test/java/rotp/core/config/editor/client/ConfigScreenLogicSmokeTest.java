@@ -65,6 +65,8 @@ public final class ConfigScreenLogicSmokeTest {
 		theGratefulDeadAndNextAlbumRowsFindTheirOwners();
 		theCoresStandRulesJoinTheirStands();
 		resetAllLeavesAnotherPagesRowsOfASharedGroup();
+		aStandCardsClientRowsAreTheClientsToEdit();
+		theScreenGivesTheStandsPageBothStores();
 		aListWithOfferedItemsIsAChecklistAndOneWithoutStaysAList();
 		aChecklistKeepsItsOrderAndFindsByNameOrId();
 		aChecklistWritesItsTicksInTheServersOrder();
@@ -908,6 +910,141 @@ public final class ConfigScreenLogicSmokeTest {
 		check(!server.wasSent("jojo_ripples/interplay.rapier_deflect") && !server.wasSent("saveDestroyedBlocks")
 						&& session.pending("jojo_ripples/interplay.rapier_deflect") == null && session.pending("saveDestroyedBlocks") == null,
 				"and never the rows on a Stand's card: " + sent);
+	}
+
+	private static void aStandCardsClientRowsAreTheClientsToEdit() {
+		FakeServer server = new FakeServer();
+		ConfigEditSession session = new ConfigEditSession(server, List::of);
+		session.open(0);
+		// a player who is not an operator: the server's rows are read only
+		server.answer(session, false, ConfigEditResult.ok(List.of()), serverWorld());
+		LocalStore client = new LocalStore(clientWorld());
+		StandConfigBindings.Stands stands = allStands();
+		StandConfigBindings.Stands cards = new StandConfigBindings.Stands(java.util.Set.of(), stands.client());
+		StandsPageStore page = new StandsPageStore(session, client, entry -> ConfigWidgetRules.isOnStandsPage(entry, cards));
+		List<String> keys = page.entries().stream().map(ConfigEntry::key).toList();
+		check(keys.containsAll(List.of("phantomMomentLeadTicks", "rotp_grateful_dead/Stand Settings.agingAuraMistParticles",
+						"rotp_mih/Client config.skipUniverseCinematic", "saveDestroyedBlocks"))
+						&& !keys.contains("hitStop") && !keys.contains("timeStopAnimation") && !keys.contains("rotp_echoes/client.voice"),
+				"the Stands page has the server's rows and the client's rows of a Stand's card, not the Client page's: " + keys);
+		check(page.storeFor("phantomMomentLeadTicks") == client && page.storeFor("saveDestroyedBlocks") == session,
+				"each row is read and written in its own store");
+		check(page.access() == Access.READ_ONLY && page.storeFor("phantomMomentLeadTicks").access() == Access.EDITABLE,
+				"a card's client rows stay editable where the server's are read only");
+		int sentBefore = server.sent.size();
+		check(page.set("phantomMomentLeadTicks", new JsonPrimitive(false)) && !client.entry("phantomMomentLeadTicks").value().getAsBoolean()
+						&& server.sent.size() == sentBefore, "a card's client row is saved here, and nothing goes to the server");
+		check(!page.set("saveDestroyedBlocks", new JsonPrimitive(false)), "a read-only server row takes no edit");
+		ConfigWidgetRules.StandBlock killerQueen = ConfigWidgetRules.standBlocks(page.entries(), stands).stream()
+				.filter(card -> card.standId().equals(id("rotp_zkq:killer_queen"))).findFirst().orElseThrow();
+		check(killerQueen.groups().getFirst().path().equals(StandConfigBindings.CLIENT_DISPLAY)
+						&& killerQueen.groups().getFirst().entries().stream().anyMatch(entry -> entry.key().equals("phantomMomentLeadTicks")),
+				"the card's client display group comes first: " + killerQueen.groups());
+
+		client.set("hitStop", new JsonPrimitive(false));
+		check(page.resetAll(entry -> ConfigWidgetRules.isOnStandsPage(entry, stands), null)
+						&& client.resets.equals(List.of("phantomMomentLeadTicks")) && !client.entry("hitStop").value().equals(new JsonPrimitive(true)),
+				"Reset All on the Stands page resets the cards' client rows, never the Client page's: " + client.resets);
+		client.set("phantomMomentLeadTicks", new JsonPrimitive(false));
+		client.resets.clear();
+		check(page.resetKeys(List.of("phantomMomentLeadTicks", "saveDestroyedBlocks"), null) && client.resets.equals(List.of("phantomMomentLeadTicks"))
+						&& !server.wasSent("saveDestroyedBlocks"), "a card's reset sends each row to its own store: " + client.resets);
+	}
+
+	// the screen's own part, which needs the game: the Stands page reads both stores, and the Client page knows the Stands
+	private static void theScreenGivesTheStandsPageBothStores() {
+		String screen = compactSource("src/main/java/rotp/core/config/client/screen/ModConfigScreen.java");
+		check(screen.contains("caseSTANDS->standsStore();") && screen.contains("newStandsPageStore(serverStore(),clientStore(),")
+						&& screen.contains("returnnewStandConfigBindings.Stands(server,clientStands());"),
+				"the Stands page's store is both stores, and every page knows the client's Stands");
+		String rows = compactSource("src/main/java/rotp/core/config/client/screen/ConfigRowList.java");
+		check(rows.contains("booleancanEdit=host.editable(key);") && !rows.contains("booleaneditable=host.editable()&&enabled;"),
+				"a row asks whether it can be changed itself");
+	}
+
+	private static String compactSource(String path) {
+		try {
+			return java.nio.file.Files.readString(java.nio.file.Path.of(System.getProperty("rotp.reset.root", "."), path)).replaceAll("\\s+", "");
+		}
+		catch (java.io.IOException unreadable) {
+			throw new AssertionError("cannot read " + path, unreadable);
+		}
+	}
+
+	/** The client's own store: saved at once, never pending. */
+	private static final class LocalStore implements ConfigStore {
+		private final Map<String, ConfigEntry> entries = new java.util.LinkedHashMap<>();
+		private final List<String> resets = new ArrayList<>();
+
+		LocalStore(List<ConfigEntry> entries) {
+			entries.forEach(entry -> this.entries.put(entry.key(), entry));
+		}
+
+		@Override
+		public Access access() {
+			return Access.EDITABLE;
+		}
+
+		@Override
+		public List<ConfigEntry> entries() {
+			return List.copyOf(entries.values());
+		}
+
+		@Override
+		public @Nullable ConfigEntry entry(String key) {
+			return entries.get(key);
+		}
+
+		@Override
+		public @Nullable JsonElement pending(String key) {
+			return null;
+		}
+
+		@Override
+		public boolean busy() {
+			return false;
+		}
+
+		@Override
+		public boolean set(String key, JsonElement value) {
+			ConfigEntry entry = entries.get(key);
+			if (entry == null) {
+				return false;
+			}
+			entries.put(key, new ConfigEntry(key, entry.group(), entry.side(), entry.kind(), entry.elementKind(), entry.defaultValue(), value,
+					entry.bounds(), entry.listSize(), entry.choices(), entry.restart(), entry.synced(), entry.translationKey()));
+			return true;
+		}
+
+		@Override
+		public boolean reset(String key) {
+			ConfigEntry entry = entries.get(key);
+			resets.add(key);
+			return entry != null && set(key, entry.defaultValue());
+		}
+
+		@Override
+		public boolean resetKeys(List<String> keys, @Nullable java.util.function.Consumer<ConfigEditResult> done) {
+			keys.forEach(this::reset);
+			if (done != null) {
+				done.accept(ConfigEditResult.ok(List.of()));
+			}
+			return true;
+		}
+
+		@Override
+		public boolean resetAll(java.util.function.Predicate<ConfigEntry> onPage, @Nullable java.util.function.Consumer<ConfigEditResult> done) {
+			return resetKeys(entries.values().stream().filter(entry -> onPage.test(entry) && ConfigWidgetRules.isModified(entry))
+					.map(ConfigEntry::key).toList(), done);
+		}
+
+		@Override
+		public void tick(long nowMillis) {}
+
+		@Override
+		public @Nullable Notice takeNotice() {
+			return null;
+		}
 	}
 
 	private static ConfigEntry addon(String key, Kind kind, JsonElement value, @Nullable Bounds bounds) {

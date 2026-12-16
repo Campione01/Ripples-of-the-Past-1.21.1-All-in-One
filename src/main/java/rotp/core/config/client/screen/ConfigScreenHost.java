@@ -14,12 +14,15 @@ import rotp.core.config.editor.client.StandConfigBindings;
 public interface ConfigScreenHost {
 	ConfigStore store();
 
-	/** The Stands whose cards take their rows off the Client and the Gameplay page (StandConfigBindings). */
+	/** The Stands whose cards take their rows off the Client and the Gameplay page (StandConfigBindings), the client's and the server's. */
 	StandConfigBindings.Stands stands();
 
 	Font font();
 
 	boolean editable();
+
+	/** Whether this row can be changed now: a Stand card's client rows can where the server's cannot. */
+	boolean editable(String key);
 
 	void showTooltip(List<Component> lines);
 

@@ -445,7 +445,8 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 			String needs = ConfigWidgetRules.enabledBy(key);
 			ConfigEntry needed = needs != null ? host.store().entry(needs) : null;
 			enabled = needed == null || needed.value().getAsBoolean();
-			boolean editable = host.editable() && enabled;
+			boolean canEdit = host.editable(key);
+			boolean editable = canEdit && enabled;
 			boolean modified = ConfigWidgetRules.isModified(entry);
 
 			int rowTop = top - 1;
@@ -482,7 +483,7 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 			boolean restart = entry.restart() != ConfigEntry.Restart.NONE;
 			int flagsWidth = (entry.synced() ? 11 : 0) + (restart ? 11 : 0);
 			int labelRight = control.leftEdge() - 6;
-			int color = !enabled ? PaperUi.INK_FAINT : host.editable() ? PaperUi.INK : PaperUi.INK_SOFT;
+			int color = !enabled ? PaperUi.INK_FAINT : canEdit ? PaperUi.INK : PaperUi.INK_SOFT;
 			// the name on one line and under it the small text, what the setting does; the rest is in the hover box
 			String small = ConfigTooltips.smallText(entry);
 			String label = PaperUi.label(entry).getString();
@@ -624,6 +625,14 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 					&& ConfigWidgetRules.isModified(entry)).count();
 		}
 
+		// a card's client rows can be reset where its server rows are read only
+		private boolean canReset() {
+			return keys.stream().anyMatch(key -> {
+				ConfigEntry entry = host.store().entry(key);
+				return entry != null && ConfigWidgetRules.isShown(entry) && ConfigWidgetRules.isModified(entry) && host.editable(key);
+			});
+		}
+
 		@Override
 		public void render(GuiGraphics graphics, int index, int top, int left, int width, int height,
 				int mouseX, int mouseY, boolean hovering, float partialTick) {
@@ -635,7 +644,7 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 			header.setPosition(left - 2, top - 1);
 			header.setWidth(rowRight - left + 4);
 			header.render(graphics, mouseX, mouseY, partialTick);
-			reset.visible = modified > 0 && host.editable();
+			reset.visible = modified > 0 && canReset();
 			reset.setPosition(rowRight - 14, top + 3);
 			reset.render(graphics, mouseX, mouseY, partialTick);
 			if (reset.isHovered() && reset.visible) {

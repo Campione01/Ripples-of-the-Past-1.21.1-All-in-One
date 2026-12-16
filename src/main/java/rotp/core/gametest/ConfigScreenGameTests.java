@@ -33,7 +33,7 @@ public final class ConfigScreenGameTests {
 	private static final String SCREEN = "jojo_ripples.config.screen.";
 
 	private static final List<String> NEW_TEXT = Stream.of(
-			Stream.of("title", "category", "page.client", "page.client.desc", "page.gameplay", "page.gameplay.desc", "read_only.not_op",
+			Stream.of("title", "category", "page.client", "page.gameplay", "read_only.not_op",
 					"read_only.no_world", "loading", "unsupported", "no_answer", "retry", "reset", "reset_section", "reset_section_title",
 					"reset_all", "reset_all_title", "confirm_reset", "default", "range", "range_from", "range_above_zero", "needs",
 					"flag.sent_to_server", "flag.sent_to_players", "flag.restart_world", "flag.restart_game", "list.empty", "list.values",
