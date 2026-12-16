@@ -240,6 +240,7 @@
   "jojo_ripples.config.screen.unit.seconds": "%s с",
   "jojo_ripples.config.screen.unit.per_second": "%s/с",
   "jojo_ripples.config.screen.unit.per_second_squared": "%s/с²",
+  "jojo_ripples.config.screen.unit.per_block_per_second": "%s на блок/с",
   "jojo_ripples.config.screen.advanced": "Додатково",
   "jojo_ripples.config.screen.resolve_bgm.open_folder": "Відкрити теку",
   "jojo_ripples.config.screen.resolve_bgm.preview": "Прослухати",
