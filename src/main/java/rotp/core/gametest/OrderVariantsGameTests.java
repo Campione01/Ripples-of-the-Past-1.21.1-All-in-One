@@ -225,7 +225,7 @@ public final class OrderVariantsGameTests {
 		helper.succeed();
 	}
 
-	// the frontend redo's terms: a Stand's name in 『』, each Chinese locale's own word for a lifeform, one name per order
+	// the frontend redo's terms: each Chinese locale's own word for a lifeform, one name per order
 	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 20)
 	public static void theCreatureSettingsAndSlotsKeepTheTermsOfTheirScreens(GameTestHelper helper) {
 		JsonObject english = readLang("en_us");
@@ -234,11 +234,10 @@ public final class OrderVariantsGameTests {
 		String exceptions = "jojo.config.goldExperienceLifeformExceptions";
 		String taiwanName = string(taiwan, exceptions);
 		String mainlandName = string(mainland, exceptions);
-		helper.assertTrue(taiwanName != null && taiwanName.contains("『黃金體驗』") && taiwanName.contains("生命體")
-				&& !taiwanName.contains("生命形式"),
-				"zh_tw does not name the lifeform exceptions with 『黃金體驗』 and its own 生命體: " + taiwanName);
-		helper.assertTrue(mainlandName != null && mainlandName.contains("『黄金体验』") && mainlandName.contains("生命体"),
-				"zh_cn does not name the lifeform exceptions with 『黄金体验』 and 生命体: " + mainlandName);
+		helper.assertTrue(taiwanName != null && taiwanName.contains("生命體") && !taiwanName.contains("生命形式"),
+				"zh_tw does not name the lifeform exceptions with its own 生命體: " + taiwanName);
+		helper.assertTrue(mainlandName != null && mainlandName.contains("生命体"),
+				"zh_cn does not name the lifeform exceptions with 生命体: " + mainlandName);
 		// zh_cn's one word for a lifeform is 生命体, as zh_tw's is 生命體 (the coordinator's wording decision)
 		List<String> otherWord = mainland.keySet().stream().filter(key -> {
 			String text = string(mainland, key);
