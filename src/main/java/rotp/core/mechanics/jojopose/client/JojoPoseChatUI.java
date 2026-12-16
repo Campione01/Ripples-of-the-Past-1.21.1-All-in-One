@@ -10,10 +10,12 @@ import rotp.core.core.JojoMod;
 import rotp.core.mechanics.jojopose.ClJojoPosePacket;
 import rotp.core.mechanics.jojopose.JojoPoseAction;
 import rotp.core.mechanics.jojopose.JojoPoseSets.PoseRef;
+import rotp.core.mixin.client.screen.ChatScreenSuggestionsAccessor;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.ComponentPath;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.CommandSuggestions;
 import net.minecraft.client.gui.components.ContainerObjectSelectionList;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.events.GuiEventListener;
@@ -90,16 +92,34 @@ public final class JojoPoseChatUI {
 	@SubscribeEvent
 	public static void scrollPoseList(ScreenEvent.MouseScrolled.Pre event) {
 		ClassicColumn classic = CLASSIC_COLUMNS.get(event.getScreen());
-		if (classic != null && classic.isMouseOver(event.getMouseX(), event.getMouseY())) {
-			classic.mouseScrolled(event.getMouseX(), event.getMouseY(), event.getScrollDeltaX(), event.getScrollDeltaY());
-			event.setCanceled(true);
+		Column column = COLUMNS.get(event.getScreen());
+		boolean overClassic = classic != null && classic.isMouseOver(event.getMouseX(), event.getMouseY());
+		boolean overColumn = column != null && column.isMouseOver(event.getMouseX(), event.getMouseY());
+		if (!overClassic && !overColumn) {
 			return;
 		}
-		Column column = COLUMNS.get(event.getScreen());
-		if (column != null && column.isMouseOver(event.getMouseX(), event.getMouseY())) {
-			column.scroll(event.getScrollDeltaY());
-			event.setCanceled(true);
+		event.setCanceled(true);
+		if (suggestionsTakeWheel(event.getScreen(), event.getScrollDeltaY())) {
+			return;
 		}
+		if (overClassic) {
+			classic.mouseScrolled(event.getMouseX(), event.getMouseY(), event.getScrollDeltaX(), event.getScrollDeltaY());
+		}
+		else {
+			column.scroll(event.getScrollDeltaY());
+		}
+	}
+
+	/**
+	 * As vanilla's ChatScreen#mouseScrolled, which the official ChatScreenMixin hooks after: open command suggestions under
+	 * the wheel scroll before the pose list does.
+	 */
+	static boolean suggestionsTakeWheel(Screen screen, double scrollY) {
+		if (!(screen instanceof ChatScreen chat)) {
+			return false;
+		}
+		CommandSuggestions suggestions = ((ChatScreenSuggestionsAccessor) chat).jojo_ripples$commandSuggestions();
+		return suggestions != null && suggestions.mouseScrolled(scrollY);
 	}
 
 	/** The cue that the column scrolls: vanilla arrows with shadow at its top and bottom, only on the side with more poses. */
