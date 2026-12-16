@@ -661,7 +661,8 @@ public class MrPresidentRoomStateOwner extends SavedData {
 			switch (work.advance(server)) {
 				case WORKING -> work.lastProgress = tick;
 				case WAITING -> {
-					if (tick - work.lastProgress >= ROOM_WORK_WAIT_TICKS) deferRoomWork(work, tick);
+					if (work.loadingAdvanced()) work.lastProgress = tick;
+					else if (tick - work.lastProgress >= ROOM_WORK_WAIT_TICKS) deferRoomWork(work, tick);
 				}
 				case DONE -> {
 					queuedRoomWork.remove(work.owner, work.kind);
@@ -920,6 +921,7 @@ public class MrPresidentRoomStateOwner extends SavedData {
 		private List<Entity> returning;
 		private int blockCursor;
 		private int entityCursor;
+		private int bestLoadProgress;
 		private long lastProgress;
 
 		ActiveRoomWork(RoomRecord room, RoomWorkKind kind, long tick, ServerLevel roomLevel) {
@@ -939,6 +941,19 @@ public class MrPresidentRoomStateOwner extends SavedData {
 		boolean stillQueued() {
 			RoomRecord room = roomsByTurtle.get(owner);
 			return room != null && room.roomId().equals(roomId) && room.generated() == generated && queuedRoomWork.get(owner) == kind;
+		}
+
+		// Dropping the only ticket can cancel generation. Count completed stages, not time spent
+		// with a pending future, so stalled loads still yield the worker and release both leases.
+		boolean loadingAdvanced() {
+			int progress = roomLease == null ? 0 : roomLease.completedStages();
+			for (ChunkPos chunk : footprint) {
+				if (roomLevel.areEntitiesLoaded(chunk.toLong())) progress++;
+			}
+			if (returnLease != null) progress += returnLease.completedStages();
+			if (progress <= bestLoadProgress) return false;
+			bestLoadProgress = progress;
+			return true;
 		}
 
 		WorkStep advance(MinecraftServer server) {
@@ -1002,6 +1017,17 @@ public class MrPresidentRoomStateOwner extends SavedData {
 
 		boolean ready() {
 			return chunksReady(level, chunks);
+		}
+
+		int completedStages() {
+			int stages = 0;
+			var map = level.getChunkSource().chunkMap;
+			for (ChunkPos chunk : chunks) {
+				var holder = map.getVisibleChunkIfPresent(chunk.toLong());
+				var status = holder == null ? null : holder.getLatestStatus();
+				if (status != null) stages += status.getIndex() + 1;
+			}
+			return stages;
 		}
 
 		@Override
