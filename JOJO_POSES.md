@@ -20,20 +20,25 @@ A GeckoLib animation file (Blockbench, "GeckoLib Animated Model" format). Each a
 pose's name: lowercase `a-z`, `0-9`, `_`, `.` and `-`. The clip plays once and its last frame is held, so a short clip
 (the official ones are 0.2 s) blends from standing into the pose. The list shows each pose's last frame.
 
-Make the clip on the official user template `gecko player anim.bbmodel` (from the official "User content templates")
-or on any model with these bones:
+The official mod draws every pose on its in-game player rig, `geo_rotp/player_anim.geo.json`, and this port draws it
+the same way: there `torso` turns at the hips, with `waist` just above them. Make the clip on that rig or on any model
+with these bones. The official user template `gecko player anim.bbmodel` (from the official "User content templates")
+has the same bones except `body_rot` and `waist`, but its `torso` turns at the neck: a torso turn made on it shows in
+game, in the official mod and here, turned at the hips.
 
 | Bone | On this port's player model |
 | --- | --- |
-| `body`, `torso`, `torso_bend`, `head` | the same part |
+| `body`, `torso_bend`, `head` | the same part |
+| `torso` | the same part, turned at the hips as on the official rig |
 | `left_arm`, `right_arm`, `left_leg`, `right_leg` and their `_bend` bones | the same part (`_bend` bends the limb at its middle) |
 | `leftItem`, `rightItem` | the held item |
 | `cape`, `cape_bend` | the cape |
-| `body_rot` (official rig, pivot at the feet) | folded into `body` |
+| `body_rot` (official rig, pivot at the top of the torso) | folded into `body` |
+| `waist` (official rig) | folded into `torso` |
 | `head_rot` | folded into `head` |
 | `left_arm_xrot`, `right_arm_xrot`, `left_leg_xrot`, `right_leg_xrot` | folded into the limb |
 | `left_item`, `right_item` | read as `leftItem`, `rightItem` |
-| `waist`, `neck`, `torso_no_arms`, `torso_lower`, `left_shoulder`, `right_shoulder`, `hips` | not moved |
+| `neck`, `torso_no_arms`, `torso_lower`, `left_shoulder`, `right_shoulder`, `hips` | not moved |
 
 The table is `OfficialPlayerBones` in the source. "Folded" means the two bones' moves are put on one part as the
 official rig stacks them, so a clip made for the official rig looks the same here.

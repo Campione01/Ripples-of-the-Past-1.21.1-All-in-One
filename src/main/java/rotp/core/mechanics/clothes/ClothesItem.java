@@ -78,6 +78,35 @@ public class ClothesItem extends Item {
 		return makeClothesPieceStack(makeItemComponent(clothesSetHolder, slot));
 	}
 
+	/** The piece that stands for a set where it has no room for more: its first, head to feet; empty without any. */
+	public ItemStack showcasePiece(Holder<ClothesSet> clothesSetHolder) {
+		for (ClothesSlotType slot : ClothesSlotType.values()) {
+			ItemStack piece = makeClothesPieceStack(clothesSetHolder, slot);
+			if (!piece.isEmpty()) {
+				return piece;
+			}
+		}
+		return ItemStack.EMPTY;
+	}
+
+	// a stack given by command may carry the clothes data without the name and model the sewing machine sets
+	@Override
+	public Component getName(ItemStack stack) {
+		ClothesDataComponent clothes = getPiece(stack);
+		return clothes != null ? clothes.getPiece().itemName : super.getName(stack);
+	}
+
+	/** The item model a stack is drawn with: its own, else its piece's; null leaves it to the item's model. */
+	@Nullable
+	public static ResourceLocation shownModel(ItemStack stack) {
+		ResourceLocation own = __ItemModelComponent.get(stack);
+		if (own != null) {
+			return own;
+		}
+		ClothesDataComponent clothes = stack.get(ModItemDataComponents.CLOTHES_PIECE.get());
+		return clothes != null ? clothes.getPiece().itemModel : null;
+	}
+
 	@Override
 	public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
 		ItemStack heldItem = player.getItemInHand(hand);

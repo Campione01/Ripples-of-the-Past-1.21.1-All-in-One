@@ -380,12 +380,13 @@ public class StandUtil {
 		PRECISION
 	}
 
+	/**
+	 * Launches the entity. A leap never touches {@code LivingEntity.jumping}: nothing clears it on a ridden mount or a
+	 * server player, which would then jump on every landing.
+	 */
 	public static void leap(Entity entity, float leapStrength) {
 		entity.setOnGround(false);
 		entity.hasImpulse = true;
-		if (entity instanceof LivingEntity livingEntity) {
-			livingEntity.setJumping(true);
-		}
 		Vec3 leap = Vec3.directionFromRotation(Math.min(entity.getXRot(), -30F), entity.getYRot()).scale(leapStrength);
 		entity.setDeltaMovement(leap.x, leap.y * 0.5, leap.z);
 	}

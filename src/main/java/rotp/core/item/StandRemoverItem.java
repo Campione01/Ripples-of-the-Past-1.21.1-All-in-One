@@ -145,9 +145,13 @@ public class StandRemoverItem extends Item {
 					"item.jojo_ripples.stand_full_clear.hint")
 					.withStyle(ChatFormatting.GRAY));
 		}
-		tooltip.add(Component.translatable(
-				"item.jojo_ripples.creative_only_tooltip")
-				.withStyle(ChatFormatting.DARK_GRAY));
+		Level level = context.level();
+		if (level != null && level.getRecipeManager().getRecipes().stream()
+				.noneMatch(recipe -> recipe.value().getResultItem(level.registryAccess()).is(this))) {
+			tooltip.add(Component.translatable(
+					"item.jojo_ripples.creative_only_tooltip")
+					.withStyle(ChatFormatting.DARK_GRAY));
+		}
 	}
 
 	public enum Mode {

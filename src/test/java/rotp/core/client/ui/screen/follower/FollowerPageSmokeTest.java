@@ -355,12 +355,12 @@ public final class FollowerPageSmokeTest {
 	}
 
 	// A row's tooltip says what the line cannot fit: its Stand and Resolve, the points it holds, its health, where it is,
-	// its settings, and last what a click does.
+	// its settings, and last what limits it; it no longer tells what a click does.
 	private static void verifyRowTooltip() {
 		Component title = Component.literal("Coco Jumbo");
 		Component place = Component.literal("Overworld, at 1 2 3");
 		java.util.function.Function<ResourceLocation, Component> standName = id -> Component.literal("Mr. President");
-		List<Component> copy = FollowerTooltips.row(standRow(MR_PRESIDENT, 840, 8, 1), 40L, title, standName, place, false);
+		List<Component> copy = FollowerTooltips.row(standRow(MR_PRESIDENT, 840, 8, 1), 40L, title, standName, place);
 		check(copy.get(0) == title, "the title first");
 		TranslatableContents stand = translatable(copy.get(1));
 		check(stand != null && stand.getKey().equals("jojo_ripples.followers.tooltip.stand")
@@ -371,21 +371,20 @@ public final class FollowerPageSmokeTest {
 				&& "0:40".equals(holds.getArgs()[1]), "a gene copy holds its points until it turns back, 0:40: " + holds);
 		check(key(copy.get(3)).equals("jojo_ripples.followers.tooltip.health"), "its health");
 		check(copy.contains(place), "where it is");
-		check(key(copy.get(copy.size() - 2)).equals("jojo_ripples.followers.following"), "that it follows");
-		check(key(copy.get(copy.size() - 1)).equals("jojo_ripples.followers.tooltip.pick"), "last: a click picks it");
-		check(key(FollowerTooltips.hint(standRow(MR_PRESIDENT, -1, 0, 0), true)).equals("jojo_ripples.followers.tooltip.unpick"),
-				"a picked one: a click drops it");
+		check(copy.get(copy.size() - 2) == place, "its settings right after where it is");
+		check(key(copy.get(copy.size() - 1)).equals("jojo_ripples.followers.following"), "last: that it follows, no click hint");
+		check(FollowerTooltips.limit(standRow(MR_PRESIDENT, -1, 0, 0)) == null, "one near and not permanent: no limit line");
 
 		FollowerRow dinosaur = new FollowerRow(new UUID(14, 14), 42, ResourceLocation.fromNamespaceAndPath("scary_monsters", "raptor"),
 				null, null, 0F, 0F, ResourceLocation.withDefaultNamespace("overworld"), Vec3.ZERO, true, false, FollowerMode.IDLE,
 				null, List.of(), List.of(), 0);
-		List<Component> plain = FollowerTooltips.row(dinosaur, 0L, title, standName, place, false);
-		check(plain.size() == 3 && plain.get(1) == place, "no Stand, no points, no health known: title, place, hint: " + plain.size());
+		List<Component> plain = FollowerTooltips.row(dinosaur, 0L, title, standName, place);
+		check(plain.size() == 2 && plain.get(1) == place, "no Stand, no points, no health known: title, place: " + plain.size());
 
 		FollowerRow permanent = new FollowerRow(new UUID(4, 4), -1, ResourceLocation.withDefaultNamespace("cow"), null,
 				GOLD_EXPERIENCE, 10F, 10F, ResourceLocation.withDefaultNamespace("overworld"), Vec3.ZERO, true, false,
 				FollowerMode.IDLE, null, List.of(), List.of(), 0, false, 9000L, -1L, true);
-		List<Component> still = FollowerTooltips.row(permanent, 0L, title, standName, place, false);
+		List<Component> still = FollowerTooltips.row(permanent, 0L, title, standName, place);
 		check(still.stream().anyMatch(line -> key(line).equals("jojo_ripples.lifeforms.tooltip.holds_none")),
 				"a permanent lifeform holds no points any more");
 		check(key(still.get(still.size() - 1)).equals("jojo_ripples.followers.forget.tooltip"),
@@ -393,7 +392,7 @@ public final class FollowerPageSmokeTest {
 		FollowerRow away = new FollowerRow(new UUID(13, 13), -1, ResourceLocation.withDefaultNamespace("cat"), null, null, 10F,
 				10F, ResourceLocation.withDefaultNamespace("overworld"), Vec3.ZERO, false, false, FollowerMode.IDLE, null,
 				List.of(), List.of(), 0);
-		check(key(FollowerTooltips.hint(away, false)).equals("jojo_ripples.followers.tooltip.away"),
+		check(key(FollowerTooltips.limit(away)).equals("jojo_ripples.followers.tooltip.away"),
 				"one away: it takes no orders until loaded");
 
 		List<Component> colored = FollowerTooltips.colored(copy);
@@ -449,8 +448,8 @@ public final class FollowerPageSmokeTest {
 	// The panel's new words and the Arrow's in English and both Chinese, with as many values as they are given; zh_tw has
 	// every Arrow line zh_cn has.
 	private static void verifyPanelWords() {
-		List<String> keys = List.of("search", "no_match", "order_mode", "mode_default", "tooltip.stand", "tooltip.health",
-				"tooltip.place", "tooltip.pick", "tooltip.unpick", "tooltip.away");
+		List<String> keys = List.of("search", "order_mode", "mode_default", "tooltip.stand", "tooltip.health",
+				"tooltip.place", "tooltip.away");
 		com.google.gson.JsonObject en = langFile("en_us");
 		for (String locale : List.of("en_us", "zh_tw", "zh_cn")) {
 			com.google.gson.JsonObject lang = langFile(locale);

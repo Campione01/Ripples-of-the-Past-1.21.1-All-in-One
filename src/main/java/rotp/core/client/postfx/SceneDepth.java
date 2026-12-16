@@ -1,0 +1,384 @@
+package rotp.core.client.postfx;
+
+import static org.lwjgl.opengl.GL33C.*;
+
+import org.lwjgl.system.MemoryStack;
+import org.slf4j.Logger;
+
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.logging.LogUtils;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.resources.ResourceLocation;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.api.distmarker.OnlyIn;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
+import net.neoforged.neoforge.client.event.RenderFrameEvent;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import rotp.core.api.client.render.ClientRenderCompatibility;
+import rotp.core.client.cosmos.CosmosCompositeHooks;
+import rotp.core.client.cosmos.CosmosRenderExtent;
+import rotp.core.core.JojoMod;
+
+/**
+ * One shared pair of copies of the scene's depth per frame, for add-on passes drawn over the final image (a shader pack's
+ * composites leave no depth there): A holds the opaque scene ({@code AFTER_BLOCK_ENTITIES}); B adds translucent surfaces
+ * and the hand (the pre-composite hook under a pack, {@code AFTER_LEVEL} without one). Both are R32F raw window depth,
+ * written by a program of our own with the GL state put back, so Iris's framebuffers and Minecraft's state cache are
+ * untouched. Copies are taken only in a frame some consumer asked for; the targets go after 10 s unasked. Render thread.
+ */
+@OnlyIn(Dist.CLIENT)
+@EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
+public final class SceneDepth {
+	static final long IDLE_NANOS = 10_000_000_000L;
+	private static final Logger LOGGER = LogUtils.getLogger();
+	private static final ResourceLocation HOOK = ResourceLocation.fromNamespaceAndPath(JojoMod.MOD_ID, "scene_depth");
+	private static final String VERTEX = "#version 330 core\n"
+			+ "void main() {\n"
+			+ "    vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));\n"
+			+ "    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);\n"
+			+ "}\n";
+	private static final String FRAGMENT = "#version 330 core\n"
+			+ "uniform sampler2D Src;\n"
+			+ "out vec4 fragColor;\n"
+			+ "void main() {\n"
+			+ "    fragColor = vec4(texelFetch(Src, ivec2(gl_FragCoord.xy), 0).r, 0.0, 0.0, 1.0);\n"
+			+ "}\n";
+	private static final Plan PLAN = new Plan();
+	private static volatile boolean requestPending;
+	private static boolean failed;
+	private static int textureA;
+	private static int textureB;
+	private static int fboA;
+	private static int fboB;
+	private static int program;
+	private static int vao;
+	private static float extentX = 1.0F;
+	private static float extentY = 1.0F;
+
+	private SceneDepth() {}
+
+	/**
+	 * Asks for both copies in the coming frame: call at frame start ({@code RenderFrameEvent.Pre} above
+	 * {@link EventPriority#LOWEST}) or at any point of the frame before.
+	 */
+	public static void request() {
+		requestPending = true;
+	}
+
+	/** This frame's opaque-scene depth (R32F texture), or 0 when none was taken. */
+	public static int depthA() {
+		return !failed && PLAN.hasA() ? textureA : 0;
+	}
+
+	/** This frame's depth with translucent surfaces and the hand (R32F texture), or 0 when none was taken. */
+	public static int depthB() {
+		return !failed && PLAN.hasB() ? textureB : 0;
+	}
+
+	/** The copies' size: the main target's at frame start. */
+	public static int width() {
+		return PLAN.width();
+	}
+
+	public static int height() {
+		return PLAN.height();
+	}
+
+	/** The filled part of the copies on each axis (an upscaler renders into a corner), 1 without one. */
+	public static float extentX() {
+		return extentX;
+	}
+
+	public static float extentY() {
+		return extentY;
+	}
+
+	@SubscribeEvent
+	public static void onClientSetup(FMLClientSetupEvent event) {
+		CosmosCompositeHooks.register(HOOK, SceneDepth::beforeComposites);
+	}
+
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public static void onFrameStart(RenderFrameEvent.Pre event) {
+		boolean request = requestPending;
+		requestPending = false;
+		if (failed) {
+			return;
+		}
+		RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
+		Plan.Targets targets = PLAN.beginFrame(request, main.width, main.height, System.nanoTime());
+		if (targets == Plan.Targets.NONE || targets == Plan.Targets.KEEP) {
+			return;
+		}
+		try {
+			PostFxGl.saving(() -> {
+				release();
+				if (targets == Plan.Targets.MAKE || targets == Plan.Targets.REMAKE) {
+					make(PLAN.width(), PLAN.height());
+				}
+			});
+		}
+		catch (RuntimeException | LinkageError failure) {
+			fail("making its targets", failure);
+		}
+	}
+
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public static void onOpaqueScene(RenderLevelStageEvent event) {
+		if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES) {
+			copyIfDue(Plan.Stage.OPAQUE);
+		}
+	}
+
+	@SubscribeEvent(priority = EventPriority.HIGHEST)
+	public static void onLevelEnd(RenderLevelStageEvent event) {
+		if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL) {
+			copyIfDue(Plan.Stage.AFTER_LEVEL);
+		}
+	}
+
+	private static void beforeComposites() {
+		copyIfDue(Plan.Stage.BEFORE_COMPOSITES);
+	}
+
+	private static void copyIfDue(Plan.Stage stage) {
+		if (failed || !PLAN.due(stage, ClientRenderCompatibility.snapshot().irisShaderPackInUse())
+				|| ClientRenderCompatibility.isIrisShadowPass()) {
+			return;
+		}
+		RenderSystem.assertOnRenderThread();
+		RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
+		if (main.width != PLAN.width() || main.height != PLAN.height() || main.getDepthTextureId() <= 0) {
+			return;
+		}
+		try {
+			int[] scaled = CosmosRenderExtent.scaledOrNull(main.width, main.height);
+			extentX = scaled == null ? 1.0F : scaled[0] / (float) main.width;
+			extentY = scaled == null ? 1.0F : scaled[1] / (float) main.height;
+			copy(main.getDepthTextureId(), stage == Plan.Stage.OPAQUE ? fboA : fboB, main.width, main.height);
+			PLAN.taken(stage);
+		}
+		catch (RuntimeException | LinkageError failure) {
+			fail("copying the depth", failure);
+		}
+	}
+
+	private static void fail(String what, Throwable failure) {
+		failed = true;
+		LOGGER.warn("Scene depth copies: {} failed; passes that read them run without depth from now on.", what, failure);
+		try {
+			PostFxGl.saving(SceneDepth::release);
+		}
+		catch (RuntimeException | LinkageError ignored) {
+			// the context is unusable; the objects go with it
+		}
+	}
+
+	private static void make(int width, int height) {
+		if (program == 0) {
+			build();
+		}
+		textureA = PostFxGl.texture2d(GL_R32F, GL_RED, GL_FLOAT, width, height, false, 1);
+		textureB = PostFxGl.texture2d(GL_R32F, GL_RED, GL_FLOAT, width, height, false, 1);
+		fboA = PostFxGl.framebuffer(textureA);
+		fboB = PostFxGl.framebuffer(textureB);
+	}
+
+	private static void release() {
+		PostFxGl.deleteFramebuffer(fboA);
+		PostFxGl.deleteFramebuffer(fboB);
+		PostFxGl.deleteTexture(textureA);
+		PostFxGl.deleteTexture(textureB);
+		textureA = textureB = fboA = fboB = 0;
+	}
+
+	/** Copies {@code depthTexture} into the R32F colour target of {@code fbo}, saving only the state this draw touches. */
+	private static void copy(int depthTexture, int fbo, int width, int height) {
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			var viewport = stack.mallocInt(4);
+			glGetIntegerv(GL_VIEWPORT, viewport);
+			var colorMask = stack.malloc(4);
+			glGetBooleanv(GL_COLOR_WRITEMASK, colorMask);
+			int drawFbo = glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING);
+			int readFbo = glGetInteger(GL_READ_FRAMEBUFFER_BINDING);
+			int oldProgram = glGetInteger(GL_CURRENT_PROGRAM);
+			int oldVao = glGetInteger(GL_VERTEX_ARRAY_BINDING);
+			int oldActive = glGetInteger(GL_ACTIVE_TEXTURE);
+			glActiveTexture(GL_TEXTURE0);
+			int oldTexture = glGetInteger(GL_TEXTURE_BINDING_2D);
+			int oldSampler = glGetInteger(GL_SAMPLER_BINDING);
+			boolean blend = glIsEnabled(GL_BLEND);
+			boolean depthTest = glIsEnabled(GL_DEPTH_TEST);
+			boolean cull = glIsEnabled(GL_CULL_FACE);
+			boolean scissor = glIsEnabled(GL_SCISSOR_TEST);
+			boolean stencil = glIsEnabled(GL_STENCIL_TEST);
+			boolean depthMask = glGetBoolean(GL_DEPTH_WRITEMASK);
+			try {
+				glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+				glViewport(0, 0, width, height);
+				glDisable(GL_BLEND);
+				glDisable(GL_DEPTH_TEST);
+				glDisable(GL_CULL_FACE);
+				glDisable(GL_SCISSOR_TEST);
+				glDisable(GL_STENCIL_TEST);
+				glDepthMask(false);
+				glColorMask(true, true, true, true);
+				glUseProgram(program);
+				glBindVertexArray(vao);
+				glBindSampler(0, 0);
+				glBindTexture(GL_TEXTURE_2D, depthTexture);
+				glDrawArrays(GL_TRIANGLES, 0, 3);
+			}
+			finally {
+				glBindTexture(GL_TEXTURE_2D, oldTexture);
+				glBindSampler(0, oldSampler);
+				glActiveTexture(oldActive);
+				glBindVertexArray(oldVao);
+				glUseProgram(oldProgram);
+				glBindFramebuffer(GL_DRAW_FRAMEBUFFER, drawFbo);
+				glBindFramebuffer(GL_READ_FRAMEBUFFER, readFbo);
+				glViewport(viewport.get(0), viewport.get(1), viewport.get(2), viewport.get(3));
+				glColorMask(colorMask.get(0) != 0, colorMask.get(1) != 0, colorMask.get(2) != 0, colorMask.get(3) != 0);
+				glDepthMask(depthMask);
+				PostFxGl.toggle(GL_BLEND, blend);
+				PostFxGl.toggle(GL_DEPTH_TEST, depthTest);
+				PostFxGl.toggle(GL_CULL_FACE, cull);
+				PostFxGl.toggle(GL_SCISSOR_TEST, scissor);
+				PostFxGl.toggle(GL_STENCIL_TEST, stencil);
+			}
+		}
+	}
+
+	private static void build() {
+		int vs = shader(GL_VERTEX_SHADER, VERTEX);
+		int fs;
+		try {
+			fs = shader(GL_FRAGMENT_SHADER, FRAGMENT);
+		}
+		catch (RuntimeException failure) {
+			glDeleteShader(vs);
+			throw failure;
+		}
+		int p = glCreateProgram();
+		glAttachShader(p, vs);
+		glAttachShader(p, fs);
+		glLinkProgram(p);
+		glDeleteShader(vs);
+		glDeleteShader(fs);
+		if (glGetProgrami(p, GL_LINK_STATUS) != GL_TRUE) {
+			String log = glGetProgramInfoLog(p);
+			glDeleteProgram(p);
+			throw new IllegalStateException("depth copy program: " + log);
+		}
+		glUseProgram(p);
+		glUniform1i(glGetUniformLocation(p, "Src"), 0);
+		program = p;
+		vao = glGenVertexArrays();
+	}
+
+	private static int shader(int type, String source) {
+		int s = glCreateShader(type);
+		glShaderSource(s, source);
+		glCompileShader(s);
+		if (glGetShaderi(s, GL_COMPILE_STATUS) != GL_TRUE) {
+			String log = glGetShaderInfoLog(s);
+			glDeleteShader(s);
+			throw new IllegalStateException("depth copy shader: " + log);
+		}
+		return s;
+	}
+
+	/**
+	 * What is due when, with no GL: a frame asks or not at its start; the targets are made on the first ask, remade on a
+	 * size change, kept while asked within {@link SceneDepth#IDLE_NANOS} and released after.
+	 */
+	public static final class Plan {
+		public enum Stage {
+			/** {@code AFTER_BLOCK_ENTITIES}: copy A. */
+			OPAQUE,
+			/** The pre-composite hook under a pack: copy B. */
+			BEFORE_COMPOSITES,
+			/** {@code AFTER_LEVEL}: copy B without a pack, or when the hook did not take it. */
+			AFTER_LEVEL
+		}
+
+		public enum Targets {
+			NONE, MAKE, KEEP, REMAKE, RELEASE
+		}
+
+		private boolean requested;
+		private boolean made;
+		private boolean takenA;
+		private boolean takenB;
+		private int width;
+		private int height;
+		private long lastRequest;
+
+		public Targets beginFrame(boolean request, int frameWidth, int frameHeight, long now) {
+			requested = request;
+			takenA = false;
+			takenB = false;
+			if (request) {
+				lastRequest = now;
+				boolean resized = frameWidth != width || frameHeight != height;
+				width = frameWidth;
+				height = frameHeight;
+				if (!made) {
+					made = true;
+					return Targets.MAKE;
+				}
+				return resized ? Targets.REMAKE : Targets.KEEP;
+			}
+			if (made && now - lastRequest >= IDLE_NANOS) {
+				made = false;
+				return Targets.RELEASE;
+			}
+			return made ? Targets.KEEP : Targets.NONE;
+		}
+
+		public boolean due(Stage stage, boolean pack) {
+			if (!requested || !made) {
+				return false;
+			}
+			return switch (stage) {
+				case OPAQUE -> !takenA;
+				case BEFORE_COMPOSITES -> pack && !takenB;
+				case AFTER_LEVEL -> !takenB;
+			};
+		}
+
+		public void taken(Stage stage) {
+			if (stage == Stage.OPAQUE) {
+				takenA = true;
+			}
+			else {
+				takenB = true;
+			}
+		}
+
+		public boolean hasA() {
+			return takenA;
+		}
+
+		public boolean hasB() {
+			return takenB;
+		}
+
+		public boolean made() {
+			return made;
+		}
+
+		public int width() {
+			return width;
+		}
+
+		public int height() {
+			return height;
+		}
+	}
+}

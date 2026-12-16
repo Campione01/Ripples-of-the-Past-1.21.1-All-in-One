@@ -12,10 +12,10 @@ import rotp.core.client.ui.screen_jojomenu.PlaceholderScreen;
 import rotp.core.client.ui.screen_jojomenu.Tab;
 import rotp.core.client.ui.screen_jojomenu.TabCategory;
 import rotp.core.client.ui.utils.BlitFloat;
+import rotp.core.client.ui.utils.HoverTip;
 import rotp.core.client.ui.utils.ScrollGrip;
 import rotp.core.client.ui.utils.Scrolling;
 import rotp.core.core.JojoMod;
-import rotp.core.init.ModItems;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.impl.powers.hamon.ClHamonAbandonButtonPacket;
@@ -27,16 +27,10 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.HoverEvent;
-import net.minecraft.network.chat.MutableComponent;
-import net.minecraft.network.chat.Style;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.enchantment.Enchantments;
 import net.neoforged.neoforge.client.GlStateBackup;
 import net.neoforged.neoforge.network.PacketDistributor;
 
@@ -47,8 +41,6 @@ public class HamonStatsScreen extends PlaceholderScreen {
     private static final DecimalFormat NUMBER_FORMAT = new DecimalFormat("0.##");
     private static final DecimalFormat PERCENTAGE_FORMAT = new DecimalFormat("0.#");
     private static final int TEXT_COLOR = 0xFFFFFFFF;
-    private static final int DIM_TEXT_COLOR = 0xFFA7A7A7;
-    private static final int WARNING_COLOR = 0xFFFF6B6B;
     private static final int POSITIVE_COLOR = 0xFF55FF55;
     private static final int NEGATIVE_COLOR = 0xFFFF5555;
     private static final int CONTENT_X = 9;
@@ -63,6 +55,7 @@ public class HamonStatsScreen extends PlaceholderScreen {
 
     private final Scrolling scrolling = new Scrolling(CONTENT_HEIGHT, 0);
     private final ScrollGrip grip = new ScrollGrip(scrolling, 12);
+    private final HoverTip hoverTip = HoverTip.vanilla();
     private final int[] exerciseBarContentY = new int[HamonData.MAX_EXERCISES_NEEDED];
     private Button abandonButton;
     private Button confirmAbandonButton;
@@ -74,10 +67,8 @@ public class HamonStatsScreen extends PlaceholderScreen {
     private int strengthStatContentY;
     private int controlStatContentY;
     private int breathingStatContentY;
+    private int breathingEndContentY;
     private int exercisesAverageContentY;
-    private int exercisesDescriptionContentY;
-    private List<FormattedCharSequence> exercisesDescriptionLines = List.of();
-    private Component breathControlMaskComponent;
 
     public HamonStatsScreen(Component title, TabCategory category, Tab tab) {
         super(title, category, tab, HAMON_WINDOW);
@@ -122,9 +113,8 @@ public class HamonStatsScreen extends PlaceholderScreen {
                 ? PlayerPower.getPowerData(localPlayer, ModPlayerPowers.HAMON).orElse(null)
                 : null;
         if (data == null) {
-            gui.drawString(font, Component.translatable("jojo_ripples.hamon.stats.unavailable"),
-                    windowX + 14, windowY + 24, DIM_TEXT_COLOR, false);
             renderTabTooltip(gui, this, mouseX, mouseY);
+            hoverTip.render(gui, font, mouseX, mouseY);
             return;
         }
 
@@ -135,6 +125,7 @@ public class HamonStatsScreen extends PlaceholderScreen {
             confirmAbandonButton.render(gui, mouseX, mouseY, partialTick);
             cancelAbandonButton.render(gui, mouseX, mouseY, partialTick);
             renderTabTooltip(gui, this, mouseX, mouseY);
+            hoverTip.render(gui, font, mouseX, mouseY);
             return;
         }
 
@@ -146,6 +137,7 @@ public class HamonStatsScreen extends PlaceholderScreen {
         }
         renderHamonTooltips(gui, data, localPlayer, mouseX, mouseY, windowX, windowY);
         renderTabTooltip(gui, this, mouseX, mouseY);
+        hoverTip.render(gui, font, mouseX, mouseY);
     }
 
     private void renderTiledBackground(GuiGraphics gui, int windowX, int windowY) {
@@ -221,32 +213,13 @@ public class HamonStatsScreen extends PlaceholderScreen {
         if (fullTraining) {
             renderFullTrainingShine(gui, windowX + STAT_BAR_X, y, partialTick);
         }
-        MutableComponent breathingDescription = Component.translatable("hamon.breathing_stat.desc");
-        int configuredGap = JojoModConfig.getCommonConfigInstance(true).breathingHamonStatGap.get();
-        if (configuredGap >= 0) {
-            breathingDescription.append(Component.translatable("hamon.breathing_stat.desc.gap"));
-        }
-        y = drawWrapped(gui, breathingDescription,
-                x + 3, y + 12, TEXT_WIDTH, TEXT_COLOR) + 8;
+        y = drawWrapped(gui, Component.translatable("hamon.breathing_stat.desc"),
+                x + 3, y + 12, TEXT_WIDTH, TEXT_COLOR);
+        breathingEndContentY = y - top;
+        y += 8;
 
         y = renderExercises(gui, data, player, windowX, x, top, y, mouseX, mouseY);
 
-        y = drawWrapped(gui, Component.translatable("jojo_ripples.hamon.training.average.desc"),
-                x + 3, y, TEXT_WIDTH, TEXT_COLOR) + 4;
-
-        exercisesDescriptionContentY = y - top;
-        Component exercisesDescription = Component.translatable("hamon.breathing_stat.desc2",
-                breathControlMaskHoverable(player));
-        exercisesDescriptionLines = CjkText.split(font, exercisesDescription, TEXT_WIDTH);
-        y = drawLines(gui, exercisesDescriptionLines, x + 3, y, TEXT_COLOR) + 4;
-        if (data.breathingCanGoDown(player)) {
-            y = drawWrapped(gui, Component.translatable("hamon.breathing_stat.desc3"),
-                    x + 3, y, TEXT_WIDTH, WARNING_COLOR) + 3;
-        }
-        if (configuredGap >= 0) {
-            y = drawWrapped(gui, Component.translatable("hamon.breathing_stat.desc4", configuredGap),
-                    x + 3, y, TEXT_WIDTH, DIM_TEXT_COLOR) + 3;
-        }
         int abandonButtonContentY = y - top + 6;
         scrolling.setContentsHeight(abandonButtonContentY + 30);
         abandonButton.setY(top + abandonButtonContentY + (int) scrolling.scrollOffset);
@@ -353,6 +326,8 @@ public class HamonStatsScreen extends PlaceholderScreen {
                             + NUMBER_FORMAT.format(HamonData.MAX_BREATHING_LEVEL))), mouseX, mouseY);
             return;
         }
+        hoverTip.offer("breathing", windowX + CONTENT_X, breathingStatContentY, CONTENT_WIDTH,
+                breathingEndContentY - breathingStatContentY, mouseX, contentY, () -> breathingLimits(data, player));
 
         for (HamonData.Exercise exercise : List.of(
                 HamonData.Exercise.MINING, HamonData.Exercise.RUNNING,
@@ -398,19 +373,20 @@ public class HamonStatsScreen extends PlaceholderScreen {
         }
         if (isInside(mouseX, contentY, averageX, exercisesAverageContentY, 194, 7)) {
             renderExercisesAverageTooltip(gui, data, player, mouseX, mouseY);
-            return;
         }
+    }
 
-        int descriptionLine = (contentY - exercisesDescriptionContentY) / 10;
-        if (contentY >= exercisesDescriptionContentY
-                && descriptionLine >= 0 && descriptionLine < exercisesDescriptionLines.size()) {
-            int relativeX = mouseX - (windowX + CONTENT_X + 3);
-            Style style = font.getSplitter().componentStyleAtWidth(
-                    exercisesDescriptionLines.get(descriptionLine), relativeX);
-            if (style != null && style.getHoverEvent() != null) {
-                gui.renderComponentHoverEffect(font, style, mouseX, mouseY);
-            }
+    // Breathing's limits, off the page into its hover box: it falls while exercises are skipped, and it caps the other two
+    private static List<Component> breathingLimits(HamonData data, Player player) {
+        List<Component> lines = new ArrayList<>();
+        if (data.breathingCanGoDown(player)) {
+            lines.add(Component.translatable("hamon.breathing_stat.desc3"));
         }
+        int gap = JojoModConfig.getCommonConfigInstance(true).breathingHamonStatGap.get();
+        if (gap >= 0) {
+            lines.add(Component.translatable("hamon.breathing_stat.desc4", gap));
+        }
+        return lines;
     }
 
     private boolean renderStatTooltip(GuiGraphics gui, int points, int level, boolean limited,
@@ -461,6 +437,8 @@ public class HamonStatsScreen extends PlaceholderScreen {
         else if (data.getCanSkipTrainingDays() > 0 && data.breathingCanGoDown(player)) {
             tooltip.add(Component.translatable("hamon.exercise.can_skip", data.getCanSkipTrainingDays()));
         }
+        // the bar's rule, once a line under it on the page
+        tooltip.add(Component.translatable("jojo_ripples.hamon.training.average.desc").withStyle(ChatFormatting.GRAY));
         renderWrappedTooltip(gui, tooltip, mouseX, mouseY);
     }
 
@@ -498,21 +476,6 @@ public class HamonStatsScreen extends PlaceholderScreen {
             lines.addAll(CjkText.split(font, component, 150));
         }
         gui.renderTooltip(font, lines, mouseX, mouseY);
-    }
-
-    private Component breathControlMaskHoverable(Player player) {
-        if (breathControlMaskComponent != null) {
-            return breathControlMaskComponent;
-        }
-        ItemStack item = new ItemStack(ModItems.BREATH_CONTROL_MASK.get());
-        item.enchant(player.level().registryAccess()
-                .lookupOrThrow(Registries.ENCHANTMENT)
-                .getOrThrow(Enchantments.BINDING_CURSE), 1);
-        breathControlMaskComponent = Component.translatable("hamon.breathing_stat.desc2.mask")
-                .withStyle(ChatFormatting.UNDERLINE)
-                .withStyle(style -> style.withHoverEvent(new HoverEvent(
-                        HoverEvent.Action.SHOW_ITEM, new HoverEvent.ItemStackInfo(item))));
-        return breathControlMaskComponent;
     }
 
     private void drawStatBar(GuiGraphics gui, int x, int y,
@@ -636,6 +599,7 @@ public class HamonStatsScreen extends PlaceholderScreen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        hoverTip.cancel();
         if (!confirmAbandon && grip.mouseClicked(mouseX, mouseY, button)) {
             return true;
         }
@@ -658,6 +622,7 @@ public class HamonStatsScreen extends PlaceholderScreen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        hoverTip.cancel();
         int x = getWindowX(this) + CONTENT_X;
         int y = getWindowY(this) + CONTENT_Y;
         if (mouseX >= x && mouseX < x + CONTENT_WIDTH
@@ -671,6 +636,7 @@ public class HamonStatsScreen extends PlaceholderScreen {
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button,
             double dragX, double dragY) {
+        hoverTip.cancel();
         if (grip.mouseDragged(mouseY, button)) {
             return true;
         }

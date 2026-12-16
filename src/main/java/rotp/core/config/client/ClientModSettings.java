@@ -66,6 +66,7 @@ public class ClientModSettings {
 		public float standOthersTransparency = DEFAULT_STAND_TRANSPARENCY;
 		public boolean classicStandObstruction = true;
 		public boolean standOutline = true;
+		public BarrageAfterimageStyle barrageAfterimageStyle = BarrageAfterimageStyle.DEFAULT;
 		public StandAuraSettings standAura = new StandAuraSettings();
 
 		public boolean menacingParticles = true;
@@ -129,6 +130,9 @@ public class ClientModSettings {
 				resolveBgm = ResolveBgmChoice.STAND_OST;
 			}
 			resolveBgmVolume = Math.max(0, Math.min(100, resolveBgmVolume));
+			if (barrageAfterimageStyle == null) {
+				barrageAfterimageStyle = BarrageAfterimageStyle.DEFAULT;
+			}
 			phantomMomentLeadTicks = Math.max(PhantomMoments.MIN_LEAD_TICKS,
 					Math.min(PhantomMoments.MAX_LEAD_TICKS, phantomMomentLeadTicks));
 			if (hudLayout == null) {

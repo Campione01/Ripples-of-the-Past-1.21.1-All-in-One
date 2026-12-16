@@ -12,7 +12,7 @@ public final class OfficialRigPose {
 	private OfficialRigPose() {}
 
 	public static void remap(AnimFramePose pose) {
-		if (pose.pose.isEmpty() || pose.pose.keySet().stream().noneMatch(OfficialPlayerBones::isOfficialOnly)) {
+		if (pose.pose.isEmpty() || !OfficialPlayerBones.remaps(pose.pose.keySet())) {
 			return;
 		}
 		for (Map.Entry<String, String> renamed : OfficialPlayerBones.RENAMED.entrySet()) {
@@ -39,6 +39,18 @@ public final class OfficialRigPose {
 			kept.rotationOffset.set(rot);
 			kept.positionOffset.set(pos);
 			goneFrame.clear();
+		}
+		ModelPartFrame waist = pose.pose.remove(OfficialPlayerBones.WAIST);
+		if (waist != null || pose.pose.containsKey(OfficialPlayerBones.TORSO)) {
+			ModelPartFrame torso = pose.getForModelPart(OfficialPlayerBones.TORSO);
+			Vector3f rot = new Vector3f();
+			Vector3f pos = new Vector3f();
+			OfficialPlayerBones.torsoAtNeck(torso.rotationOffset, torso.positionOffset,
+					waist != null ? waist.rotationOffset : new Vector3f(), waist != null ? waist.positionOffset : new Vector3f(),
+					rot, pos);
+			torso.rotationOffset.set(rot);
+			torso.positionOffset.set(pos);
+			if (waist != null) waist.clear();
 		}
 	}
 }

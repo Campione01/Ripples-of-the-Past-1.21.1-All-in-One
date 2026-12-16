@@ -52,6 +52,7 @@ public final class HamonKitSmokeTest {
 		CHECKS.put("searchAndList", HamonKitSmokeTest::searchAndList);
 		CHECKS.put("lockedSlot", HamonKitSmokeTest::lockedSlot);
 		CHECKS.put("tabTooltip", HamonKitSmokeTest::tabTooltip);
+		CHECKS.put("ringUnderContent", HamonKitSmokeTest::ringUnderContent);
 	}
 
 	private HamonKitSmokeTest() {}
@@ -448,6 +449,35 @@ public final class HamonKitSmokeTest {
 				"off the paper the tab tooltip takes the dark tooltip's lines and no paper style");
 		check(screen.contains("defaultvoidrenderHamonTabTooltip(GuiGraphicsguiGraphics,Screenscreen,intmouseX,intmouseY){"
 				+ "renderTabTooltip(guiGraphics,screen,mouseX,mouseY,false);}"), "a kit window's tab tooltip is the dark one");
+	}
+
+	// L1 A13: the hover ring's fill goes on the slot, under the model, face or words it holds; drawn after them, or before
+	// them but moved in front, it washed dark creatures out
+	private static void ringUnderContent() {
+		String[] content = {"LifeformSlotIcon.render(", "PlayerFaceRenderer.draw(", "renderItem(", "renderModel(",
+				"StandHead.render(", "drawIcon(", "drawString(", "HamonWindow.text(", "translate("};
+		int rings = 0;
+		try (var files = Files.walk(Path.of("src/main/java"))) {
+			for (Path file : files.filter(path -> path.toString().endsWith(".java")).toList()) {
+				String source = read(file);
+				for (String call : new String[] {"HamonWindow.slotHover(", "HamonWindow.slotRing("}) {
+					for (int at = source.indexOf(call); at >= 0; at = source.indexOf(call, at + 1)) {
+						rings++;
+						int slot = source.lastIndexOf("HamonWindow.slot(", at);
+						check(slot >= 0, file.getFileName() + ": a ring with no slot before it");
+						String between = source.substring(slot, at);
+						for (String drawn : content) {
+							check(!between.contains(drawn), file.getFileName() + " draws " + drawn + " between a slot and its"
+									+ " ring at " + source.substring(0, at).split("\n", -1).length);
+						}
+					}
+				}
+			}
+		}
+		catch (IOException e) {
+			throw new AssertionError("src/main/java", e);
+		}
+		check(rings >= 6, "the rings of Choose Lifeform, the lifeform list and the follower roster are seen: " + rings);
 	}
 
 	// slots under headings at 28, one strip under its owner's row pushing the rows below down, the arrow keys as 1.16's
