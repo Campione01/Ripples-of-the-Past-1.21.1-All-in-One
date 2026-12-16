@@ -24,6 +24,9 @@ public final class CjkWrapSmokeTest {
 	private static final String NO_END = "『「（(【〈《〔［｛“‘";
 	private static final String UNITS = "秒格個个級级次下把倍點点分米天日%％";
 	private static final Pattern FONT_SPLIT = Pattern.compile("(?<![\\w.])(?:\\w+\\.)*font\\.split\\(");
+	private static final Pattern FONT_SPLIT_REFERENCE = Pattern.compile("[Ff]ont(?:\\(\\))?\\s*::\\s*split\\b|::\\s*splitLines\\b");
+	// vanilla's Tooltip.splitTooltip is Font.split at 170
+	private static final Pattern TOOLTIP_SPLIT = Pattern.compile("\\bsplitTooltip\\s*\\(|::\\s*splitTooltip\\b");
 	private static final int[] WIDTHS = { 83, 101, 111, 117, 124, 150 };
 
 	private CjkWrapSmokeTest() {}
@@ -170,16 +173,29 @@ public final class CjkWrapSmokeTest {
 	private static void everyTextWrapGoesThroughTheCjkWrap() throws IOException {
 		check(read("src/main/java/rotp/core/powersystem/standpower/client_screens/StandSkillsScreen.java")
 				.contains("box.setText(CjkText.split(font, text, textWidth), 1.0F);"), "the skill page wraps its boxes with CjkText, at 1");
+		for (String vanilla : List.of("font.split(", "this.minecraft.font.split(", "font::split", "minecraft.font::split", "Font::split",
+				"getFont()::split", "font.getSplitter()::splitLines", "splitter :: splitLines", "Tooltip.splitTooltip(minecraft, text)",
+				"Tooltip::splitTooltip")) {
+			check(wrapsByVanilla(vanilla), "the scan misses " + vanilla);
+		}
+		for (String cjk : List.of("CjkText.split(font, text, width)", "(text, width) -> CjkText.split(font, text, width)", "CjkText::split")) {
+			check(!wrapsByVanilla(cjk), "the scan takes the CJK wrap for vanilla's: " + cjk);
+		}
 		List<String> offenders = new ArrayList<>();
 		try (Stream<Path> files = Files.walk(ROOT.resolve("src/main/java"))) {
 			for (Path file : files.filter(path -> path.toString().endsWith(".java")).toList()) {
 				String source = Files.readString(file);
-				if (FONT_SPLIT.matcher(source).find()) {
+				if (wrapsByVanilla(source)) {
 					offenders.add(ROOT.relativize(file).toString());
 				}
 			}
 		}
 		check(offenders.isEmpty(), "a text is still wrapped by vanilla's Font.split: " + offenders);
+	}
+
+	// a call or a method reference
+	private static boolean wrapsByVanilla(String source) {
+		return FONT_SPLIT.matcher(source).find() || FONT_SPLIT_REFERENCE.matcher(source).find() || TOOLTIP_SPLIT.matcher(source).find();
 	}
 
 	private static String read(String path) throws IOException {
