@@ -427,13 +427,22 @@ public final class WheelFramesSmokeTest {
 		require(wheel.contains("protectedbooleansteelLook(){return!UiLook.classic()&&DEFAULT_TEXTURE.equals(texture);}"),
 				"the wheel takes the chosen look, and a skin's own wheel texture keeps ROTP's ring");
 		require(wheel.contains("if(steel){renderSteelRing(guiGraphics,sectors,selectable,extraRow,textColor,partialTick,tooltipObstacles);}"
-						+ "else{renderClassicRing(guiGraphics,sectors,selectable,x,y,width,height,textColor,tooltipObstacles);}"),
+						+ "else{renderClassicRing(guiGraphics,sectors,selectable,x,y,width,height,textColor,partialTick,tooltipObstacles);}"),
 				"the ring draws by the look");
 		String classic = body(wheel, "privatevoidrenderClassicRing(");
 		require(classic.contains("BlitFloat.blitRadial(pose,Minecraft.getInstance(),texture,x,y,width,height,0,angle0,fill,sectorTint);")
 						&& classic.contains("pose.scale(1.1f,1.1f,1);") && classic.contains("WheelPlacementRules.DIGIT_RADIUS);")
 						&& classic.contains("digitPos[1]-minecraft.font.lineHeight/2,textColor);"),
 				"the classic ring is ROTP's: the translucent disc, the hovered sector grown, the labels at 90 in the skin's colour");
+		require(classic.contains("PowerHudControlsElement.renderClassicCooldownFill(guiGraphics,slotX,slotY,"
+						+ "PowerHudControlsElement.cooldownRatio(ability.ability,abilityCtx,partialTick));")
+				&& classic.contains("booleancurrent=slot.index==abilities.slotIndex&&!highlight;if(current){"
+						+ "ClassicHotbar.drawSelection(pose,false,slotX,slotY,BlitFloat.NO_TINT);}")
+				&& classic.indexOf("popScale(pose);") > classic.indexOf("ClassicHotbar.drawSelection(")
+				&& wheel.contains("ARGB32.multiply(BlitFloat.NO_TINT,PowerHudControlsElement.unusableIconTint()));"
+						+ "PowerHudControlsElement.renderClassicCooldownFill(guiGraphics,iconX-3,iconY-3,slot.cooldown());"),
+				"the classic ring shows the R775 ring's cooldowns and current slot in the official skill bar's pieces, at the"
+						+ " wheel's scale");
 		String steel = body(wheel, "privatevoidrenderSteelRing(");
 		require(steel.contains("WheelRingTexture.render(pose,minecraft,centreX,centreY,newWheelRingArt.Ring(n,hovered,current,arcSlots,hoveredExtraSlot,arcCurrent),wheelScale,glow);")
 						&& steel.contains("SlotFrames.renderFrameAround(") && steel.contains("SlotFrames.renderCooldownVeil(")

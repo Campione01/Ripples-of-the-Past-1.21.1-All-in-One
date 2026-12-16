@@ -176,9 +176,8 @@ public final class PaperSlotsSmokeTest {
 		String passives = body(screen, "privatefloatrenderPassives(");
 		require(passives.contains("PaperSlotRules.passiveSlot(chosen,unlocked,ratio>0)")
 				&& passives.contains("if(ratio>0&&steel){SlotFrames.renderCooldownVeil(guiGraphics,spriteX,spriteY,ratio);")
-				&& passives.contains("elseif(ratio>0){intfillTop=spriteY+Math.round(16*(1-ratio));"
-						+ "guiGraphics.fill(spriteX,fillTop,spriteX+16,spriteY+16,COOLDOWN_OVERLAY_COLOR);"),
-				"a passive's cooldown: the dark veil in the R775 look, ROTP's white wash in the classic one");
+				&& passives.contains("elseif(ratio>0){PowerHudControlsElement.renderClassicCooldownFill(guiGraphics,spriteX-3,spriteY-3,ratio);"),
+				"a passive's cooldown: the dark veil in the R775 look, the official white fill in the classic one");
 		require(!screen.contains("spriteX+18") && count(screen, "textX,spriteY+4,") == 5,
 				"every row's text starts where its look puts it");
 		String marks = body(screen, "privatevoidrenderPaperMarks(");

@@ -16,6 +16,7 @@ import rotp.core.client.standskin.sprites.AbilityIconSprites;
 import rotp.core.client.textsymbols.IconSymbols;
 import rotp.core.client.ui.UiLook;
 import rotp.core.client.ui.hud_power.PaperSlotRules;
+import rotp.core.client.ui.hud_power.PowerHudControlsElement;
 import rotp.core.client.ui.hud_power.SlotFrameAtlas;
 import rotp.core.client.ui.hud_power.SlotFrames;
 import rotp.core.client.ui.screen_jojomenu.IJojoMenuScreen;
@@ -419,8 +420,6 @@ public class StandSkillsScreen extends Screen implements IJojoMenuScreen {
 	private static final int PASSIVE_LABEL_COLOR = 0xFF404040;
 	private static final int PASSIVE_COOLDOWN_COLOR = 0xFF505050;
 	private static final int LOCKED_COLOR = 0xB0B0B0;
-	// the action HUD's cooldown fill over an icon
-	private static final int COOLDOWN_OVERLAY_COLOR = 0x7FFFFFFF;
 
 	// the abilities of the Stand's moveset marked passive, in the moveset's order
 	public static List<Ability> passivesOf(@Nullable StandPower standPower) {
@@ -476,8 +475,7 @@ public class StandSkillsScreen extends Screen implements IJojoMenuScreen {
 				RenderSystem.defaultBlendFunc();
 			}
 			else if (ratio > 0) {
-				int fillTop = spriteY + Math.round(16 * (1 - ratio));
-				guiGraphics.fill(spriteX, fillTop, spriteX + 16, spriteY + 16, COOLDOWN_OVERLAY_COLOR);
+				PowerHudControlsElement.renderClassicCooldownFill(guiGraphics, spriteX - 3, spriteY - 3, ratio);
 				RenderSystem.enableBlend();
 				RenderSystem.defaultBlendFunc();
 			}

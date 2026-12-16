@@ -26,6 +26,7 @@ import rotp.core.client.input.controlscheme.WheelPlacementRules;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.client.standskin.sprites.AbilityIconSprites;
+import rotp.core.client.ui.hud_power.ClassicHotbar;
 import rotp.core.client.ui.hud_power.PowerHud;
 import rotp.core.client.ui.hud_power.PowerHudControlsElement;
 import rotp.core.client.ui.hud_power.SlotFrameAtlas;
@@ -387,7 +388,7 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 			renderSteelRing(guiGraphics, sectors, selectable, extraRow, textColor, partialTick, tooltipObstacles);
 		}
 		else {
-			renderClassicRing(guiGraphics, sectors, selectable, x, y, width, height, textColor, tooltipObstacles);
+			renderClassicRing(guiGraphics, sectors, selectable, x, y, width, height, textColor, partialTick, tooltipObstacles);
 		}
 		if (extraRow != null) {
 			renderExtraRow(guiGraphics, extraRow.row(), textColor, tooltipObstacles);
@@ -447,9 +448,12 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 		}
 	}
 
-	/** ROTP's ring: a translucent disc per sector, the hovered one lifted and grown, the icons and the key labels over it. */
+	/**
+	 * ROTP's ring: a translucent disc per sector, the hovered one lifted and grown, the icons and the key labels over it;
+	 * the R775 ring's cooldowns and current slot in the official skill bar's pieces (ClassicHotbar).
+	 */
 	private void renderClassicRing(GuiGraphics guiGraphics, List<HotbarSlot> sectors, boolean[] selectable,
-			float x, float y, float width, float height, int textColor, List<ScreenRectangle> tooltipObstacles) {
+			float x, float y, float width, float height, int textColor, float partialTick, List<ScreenRectangle> tooltipObstacles) {
 		PoseStack pose = guiGraphics.pose();
 		int n = sectors.size();
 		float angle0 = 0;
@@ -504,11 +508,23 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 				pushScaleAt(pose, iconPos[0], iconPos[1]);
 				ability.ability.renderAbilityIcon(abilityCtx, guiGraphics, abilitySprite,
 						iconPos[0] - iconWidth / 2, iconPos[1] - iconHeight / 2, iconColor);
-				popScale(pose);
 				// an icon drawn from an item ends with blending off, as on the HUD
 				RenderSystem.enableBlend();
 				RenderSystem.defaultBlendFunc();
-				tooltipObstacles.add(toRect(WheelPlacementRules.sectorIconBox(centreX, centreY, wheelScale, i, n, COUNTER_CLOCKWISE)));
+				float slotX = iconPos[0] - iconWidth / 2 - 3;
+				float slotY = iconPos[1] - iconHeight / 2 - 3;
+				PowerHudControlsElement.renderClassicCooldownFill(guiGraphics, slotX, slotY,
+						PowerHudControlsElement.cooldownRatio(ability.ability, abilityCtx, partialTick));
+				boolean current = slot.index == abilities.slotIndex && !highlight;
+				if (current) {
+					ClassicHotbar.drawSelection(pose, false, slotX, slotY, BlitFloat.NO_TINT);
+				}
+				popScale(pose);
+				RenderSystem.enableBlend();
+				RenderSystem.defaultBlendFunc();
+				tooltipObstacles.add(toRect(current
+						? WheelPlacementRules.scaledAnchorBox(iconPos[0], iconPos[1], -12, -12, 24, 24, wheelScale)
+						: WheelPlacementRules.sectorIconBox(centreX, centreY, wheelScale, i, n, COUNTER_CLOCKWISE)));
 			}
 			
 
@@ -764,7 +780,7 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 				pose.translate(-iconPos[0], -iconPos[1], 0);
 			}
 			BlitFloat.blit(pose, minecraft, slot.icon(), iconX, iconY, 16, 16, 0,
-					slot.usable() ? BlitFloat.NO_TINT : ARGB32.multiply(BlitFloat.NO_TINT, PowerHudControlsElement.UNUSABLE_ICON_TINT));
+					slot.usable() ? BlitFloat.NO_TINT : ARGB32.multiply(BlitFloat.NO_TINT, PowerHudControlsElement.unusableIconTint()));
 			PowerHudControlsElement.renderClassicCooldownFill(guiGraphics, iconX - 3, iconY - 3, slot.cooldown());
 			pose.popPose();
 			RenderSystem.enableBlend();
