@@ -52,13 +52,16 @@ public final class CommonConfigEditorGameTests {
 					"fireworks", "spawn_eggs", "projectiles", "spells");
 			long historyValues = Arrays.stream(HistorySettings.class.getDeclaredFields())
 					.filter(field -> ModConfigSpec.ConfigValue.class.isAssignableFrom(field.getType())).count();
+			// and the lifeform budget file's one row, its undead switch
 			long expected = Arrays.stream(JojoModConfig.Common.class.getFields()).mapToLong(field -> values(field.getType())).sum()
-					+ returnCategories.size() + historyValues;
+					+ returnCategories.size() + historyValues + 1;
 			helper.assertTrue(entries.size() == expected && entries.stream().map(ConfigEntry::key).distinct().count() == expected,
 					"catalog must include each real COMMON entry once: " + entries.size() + " / " + expected);
 			helper.assertTrue(entries.stream().anyMatch(entry -> entry.key().equals("Whole-world rewind.wholeWorldEnabled"))
 							&& entries.stream().anyMatch(entry -> entry.key().equals("Fate ledger.fateModDataDenyList")),
 					"the world history's settings must be in the catalog");
+			helper.assertTrue(entry(entries, "goldExperience.lifeformAllowUndead").kind() == ConfigEntry.Kind.BOOLEAN,
+					"Gold Experience's undead lifeform switch must be in the catalog");
 			for (String category : returnCategories) {
 				var toggle = entry(entries, "lifeformReturn." + category);
 				helper.assertTrue(toggle.kind() == ConfigEntry.Kind.BOOLEAN && toggle.defaultValue().getAsBoolean()

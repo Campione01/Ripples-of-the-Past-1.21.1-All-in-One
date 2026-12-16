@@ -23,6 +23,7 @@ import net.minecraft.client.gui.screens.inventory.tooltip.DefaultTooltipPosition
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.FormattedCharSequence;
 import org.lwjgl.glfw.GLFW;
@@ -41,6 +42,7 @@ import rotp.core.config.editor.client.ConfigEditSession;
 import rotp.core.config.editor.client.ConfigStore;
 import rotp.core.config.editor.client.ConfigStore.Access;
 import rotp.core.config.editor.client.ConfigWidgetRules;
+import rotp.core.config.editor.client.StandConfigBindings;
 
 /**
  * The mod's settings: the client's own, and the server's gameplay values. A sheet of the JoJo menu's paper, wider than
@@ -171,14 +173,18 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		};
 	}
 
+	@Override
+	public StandConfigBindings.Stands stands() {
+		// the Client page asks no server: its rows are the client's alone
+		Set<ResourceLocation> server = page == Page.CLIENT ? Set.of() : ConfigWidgetRules.standIds(serverStore().entries());
+		return new StandConfigBindings.Stands(server, Set.of());
+	}
+
 	/** The rows this page shows: the server's store holds the Gameplay and the Stands page alike. */
 	private Predicate<ConfigEntry> onPage() {
-		if (page == Page.CLIENT) {
-			return entry -> true;
-		}
-		Set<String> standMods = ConfigWidgetRules.standNamespaces(store().entries());
-		return page == Page.STANDS ? entry -> ConfigWidgetRules.isOnStandsPage(entry, standMods)
-				: entry -> !ConfigWidgetRules.isOnStandsPage(entry, standMods);
+		StandConfigBindings.Stands stands = stands();
+		return page == Page.STANDS ? entry -> ConfigWidgetRules.isOnStandsPage(entry, stands)
+				: entry -> !ConfigWidgetRules.isOnStandsPage(entry, stands);
 	}
 
 	private int headerHeight() {
@@ -372,7 +378,7 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 	private void cyclePart(int direction) {
 		List<String> options = new ArrayList<>();
 		options.add(null);
-		List<net.minecraft.resources.ResourceLocation> stands = ConfigWidgetRules.standBlocks(store().entries()).stream()
+		List<ResourceLocation> stands = ConfigWidgetRules.standBlocks(store().entries(), stands()).stream()
 				.map(ConfigWidgetRules.StandBlock::standId).toList();
 		standViews.parts(stands).keySet().forEach(part -> options.add(part != null ? part.toString() : ""));
 		int index = options.indexOf(standPart);
@@ -390,7 +396,7 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		if (part.isEmpty()) {
 			return Component.translatable(TEXT + "parts.none");
 		}
-		List<net.minecraft.resources.ResourceLocation> stands = ConfigWidgetRules.standBlocks(store().entries()).stream()
+		List<ResourceLocation> stands = ConfigWidgetRules.standBlocks(store().entries(), stands()).stream()
 				.map(ConfigWidgetRules.StandBlock::standId).toList();
 		Component name = standViews.parts(stands).get(net.minecraft.resources.ResourceLocation.tryParse(part));
 		return name != null ? name : Component.literal(part);
@@ -529,7 +535,7 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 	/** Each Stand's rows, its add-on's after them, under the Stand's name: a row's own name says nothing of whose it is. */
 	private List<ConfigDiffScreen.Row> toStandDefaults(ConfigStore source, List<String> keys) {
 		Set<String> wanted = new HashSet<>(keys);
-		List<ConfigWidgetRules.StandBlock> blocks = new ArrayList<>(ConfigWidgetRules.standBlocks(source.entries()));
+		List<ConfigWidgetRules.StandBlock> blocks = new ArrayList<>(ConfigWidgetRules.standBlocks(source.entries(), stands()));
 		blocks.sort(java.util.Comparator.comparing(block -> standViews.view(block.standId()), StandViews.ORDER));
 		List<ConfigDiffScreen.Row> rows = new ArrayList<>();
 		Set<String> listed = new HashSet<>();

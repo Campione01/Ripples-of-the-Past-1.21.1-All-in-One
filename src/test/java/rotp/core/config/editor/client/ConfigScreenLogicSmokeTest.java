@@ -10,6 +10,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonPrimitive;
 
+import net.minecraft.resources.ResourceLocation;
 import rotp.core.config.editor.ConfigEditResult;
 import rotp.core.config.editor.ConfigEditResult.Change;
 import rotp.core.config.editor.ConfigEditResult.Status;
@@ -58,6 +59,12 @@ public final class ConfigScreenLogicSmokeTest {
 		aStandsBlockHasItsGroupsAndItsAddonsSettings();
 		aStandsShareSlidesInFivesWithItsSign();
 		resetAllResetsOnlyItsOwnPage();
+		everyRowHasOneOwner();
+		theInterplaySwitchesAreSplitNotCopied();
+		spinsRowsGoToSpinAndTheirOwnStands();
+		theGratefulDeadAndNextAlbumRowsFindTheirOwners();
+		theCoresStandRulesJoinTheirStands();
+		resetAllLeavesAnotherPagesRowsOfASharedGroup();
 		aListWithOfferedItemsIsAChecklistAndOneWithoutStaysAList();
 		aChecklistKeepsItsOrderAndFindsByNameOrId();
 		aChecklistWritesItsTicksInTheServersOrder();
@@ -611,12 +618,14 @@ public final class ConfigScreenLogicSmokeTest {
 
 	private static void aStandsRowsAndItsAddonsGoToTheStandsPageOnly() {
 		List<ConfigEntry> entries = standsAndAddons();
-		java.util.Set<String> standMods = ConfigWidgetRules.standNamespaces(entries);
-		check(standMods.equals(java.util.Set.of("rotp_kc", "rotp_echoes", "jojo_ripples")), "the mods of the listed Stands: " + standMods);
+		java.util.Set<ResourceLocation> ids = ConfigWidgetRules.standIds(entries);
+		check(ids.equals(java.util.Set.of(id("rotp_kc:king_crimson"), id("rotp_echoes:echoes_act1"), id("rotp_echoes:echoes_act2"),
+				id("jojo_ripples:star_platinum"))), "the listed Stands: " + ids);
+		StandConfigBindings.Stands stands = new StandConfigBindings.Stands(ids, java.util.Set.of());
 		List<Section> sections = ConfigWidgetRules.sections(Side.SERVER, entries);
 		check(sections.stream().flatMap(section -> section.entries().stream()).noneMatch(ConfigWidgetRules::isStand),
 				"a Stand's row is never in a core section or in Other");
-		List<ConfigEntry> gameplay = entries.stream().filter(entry -> !ConfigWidgetRules.isOnStandsPage(entry, standMods)).toList();
+		List<ConfigEntry> gameplay = entries.stream().filter(entry -> !ConfigWidgetRules.isOnStandsPage(entry, stands)).toList();
 		List<ConfigWidgetRules.Block> blocks = ConfigWidgetRules.blocks(gameplay, mod -> mod);
 		check(blocks.size() == 2 && blocks.stream().map(ConfigWidgetRules.Block::modId).toList().containsAll(List.of("rotp_bb", "rotp_kc")),
 				"an add-on without Stands stays on Gameplay; one with Stands leaves only its client values: " + blocks);
@@ -629,16 +638,20 @@ public final class ConfigScreenLogicSmokeTest {
 	private static void aStandsBlockHasItsGroupsAndItsAddonsSettings() {
 		List<ConfigWidgetRules.StandBlock> stands = ConfigWidgetRules.standBlocks(standsAndAddons());
 		ConfigWidgetRules.StandBlock kc = stands.stream().filter(block -> block.standId().toString().equals("rotp_kc:king_crimson")).findFirst().orElseThrow();
-		check(kc.groups().stream().map(ConfigWidgetRules.Group::path).toList().equals(List.of("obtaining", "stats", "shares", "blocks")),
-				"a Stand's rows in the page's groups and order: " + kc.groups());
-		check(kc.addon() != null && kc.addon().keys().equals(List.of("rotp_kc/King Crimson Time Erase Config.eraseTicks")) && kc.addonStands() == 1,
-				"its add-on's server settings join its block, its client one does not: " + kc.addon());
-		check(kc.keys().size() == 5, "the block's reset names its own rows and its add-on's: " + kc.keys());
+		check(kc.groups().stream().map(ConfigWidgetRules.Group::path).toList().equals(List.of("obtaining", "stats", "shares", "blocks",
+						"rotp_kc/King Crimson Time Erase Config")),
+				"a Stand's rows in the page's groups and order, then its add-on's own groups: " + kc.groups());
+		check(kc.shared() == null && kc.groups().getLast().entries().stream().map(ConfigEntry::key).toList()
+						.equals(List.of("rotp_kc/King Crimson Time Erase Config.eraseTicks")),
+				"its add-on's server settings join its card, its client one does not: " + kc.groups());
+		check(kc.keys().size() == 5, "the card's reset names its own rows and its add-on's: " + kc.keys());
 		List<ConfigWidgetRules.StandBlock> echoes = stands.stream().filter(block -> block.standId().getNamespace().equals("rotp_echoes")).toList();
-		check(echoes.size() == 2 && echoes.stream().allMatch(block -> block.addon() != null && block.addonStands() == 2),
+		check(echoes.size() == 2 && echoes.stream().allMatch(block -> block.shared() != null && block.sharedBy() == 2
+						&& block.shared().keys().equals(List.of("rotp_echoes/actSwitchCooldown"))),
 				"an add-on with two Stands shows its settings in both, saying it shares them");
 		ConfigWidgetRules.StandBlock sp = stands.stream().filter(block -> block.standId().getPath().equals("star_platinum")).findFirst().orElseThrow();
-		check(sp.groups().getFirst().path().equals("special") && sp.addon() == null, "a core Stand's own values; the core is no add-on");
+		check(sp.groups().size() == 1 && sp.groups().getFirst().path().equals("special") && sp.shared() == null,
+				"a core Stand's own values; the core is no add-on");
 		check(ConfigWidgetRules.matchesSearch("crim", "King Crimson", kc.standId(), "King Crimson")
 				&& ConfigWidgetRules.matchesSearch("ROTP_KC", "Some name", kc.standId(), null)
 				&& ConfigWidgetRules.matchesSearch("spin", "Ball Breaker", kc.standId(), "Spin")
@@ -670,11 +683,231 @@ public final class ConfigScreenLogicSmokeTest {
 		ConfigEditSession session = new ConfigEditSession(server, List::of);
 		session.open(0);
 		server.answer(session, true, ConfigEditResult.ok(List.of()), entries);
-		java.util.Set<String> standMods = ConfigWidgetRules.standNamespaces(entries);
-		check(session.resetAll(entry -> ConfigWidgetRules.isOnStandsPage(entry, standMods), null), "the Stands page has a change to reset");
+		StandConfigBindings.Stands stands = new StandConfigBindings.Stands(ConfigWidgetRules.standIds(entries), java.util.Set.of());
+		check(session.resetAll(entry -> ConfigWidgetRules.isOnStandsPage(entry, stands), null), "the Stands page has a change to reset");
 		check(server.sent.size() == 2 && server.last().key().equals("@rotp_kc:king_crimson") && session.pending(RANGE) == null
 				&& session.pending("@rotp_kc:king_crimson/cooldowns") != null,
 				"Reset All on the Stands page resets the Stands' groups alone: " + server.sent);
+	}
+
+	private static ResourceLocation id(String id) {
+		return ResourceLocation.parse(id);
+	}
+
+	private static ConfigEntry flag(String key, Side side) {
+		String group = key.indexOf('/') > 0 ? rotp.core.config.editor.AddonConfigKeys.group(key)
+				: key.lastIndexOf('.') < 0 ? "" : key.substring(0, key.lastIndexOf('.'));
+		return new ConfigEntry(key, group, side, Kind.BOOLEAN, null, new JsonPrimitive(true), new JsonPrimitive(true), null, null,
+				List.of(), Restart.NONE, false, null);
+	}
+
+	private static final List<String> STANDS = List.of("jojo_ripples:star_platinum", "jojo_ripples:the_world", "jojo_ripples:silver_chariot",
+			"jojo_ripples:crazy_diamond", "jojo_ripples:gold_experience", "jojo_ripples:mr_president", "jojo_ripples:boy_ii_man",
+			"rotp_nextalbum:the_grateful_dead", "rotp_nextalbum:the_sun", "rotp_nextalbum:silver_chariot_requiem", "rotp_spin:ball_breaker",
+			"rotp_t:tusk", "rotp_d4c:d4c", "rotp_zkq:killer_queen", "rotp_rhcp:rhcp", "rotp_ph:purple_haze", "rotp_ctr:catch_the_rainbow",
+			"rotp_echoes:echoes_act1", "rotp_echoes:echoes_act2", "rotp_mih:made_in_heaven");
+	private static final List<String> INTERPLAY_OWN = List.of("rapierContactResolve", "rapier_deflect", "rapier_hit", "rapier_block",
+			"rapier_projectile", "sunRadius", "sun_light", "rhcp_water_field", "purple_haze_light", "catch_rain_field", "sheer_heart_heat");
+	// the Gameplay page's interplay section, in the order it shows them
+	private static final List<String> INTERPLAY_GENERAL = List.of("disabledRules", "fire_light", "fire_melt", "fire_prime_tnt",
+			"fire_stand_furnace", "cold_freeze", "cold_douse", "water_douse", "water_hydrate", "water_soak", "water_fill", "sun_weakness",
+			"barrage_creeper_daze", "wall_slam", "stand_redstone", "beyond_calamity");
+
+	/** The server's rows of a game with the core, Spin, D4C, Next Album and its two split add-ons, and a few more. */
+	private static List<ConfigEntry> serverWorld() {
+		List<ConfigEntry> entries = new ArrayList<>(catalog());
+		for (String key : List.of("saveDestroyedBlocks", "spawnCocoJumboTurtle", "goldExperienceLifeformExceptions",
+				"goldExperience.lifeformAllowUndead", "lifeformReturn.fluids", "lifeClassifierExceptions", "Whole-world rewind.wholeWorldEnabled",
+				"rotp_spin/steel_ball.rope.length", "rotp_spin/compat.curios.enabled", "rotp_spin/compat.tusk.enabled",
+				"rotp_spin/compat.tusk.herbDurationTicks", "rotp_spin/compat.d4c.enabled", "rotp_spin/ball_breaker.enabled",
+				"rotp_spin/ball_breaker.aging.speed", "rotp_d4c/parallelDimensions", "rotp_d4c/loveTrain.mangaMode",
+				"rotp_d4c/saintCorpse.spawnChance", "rotp_d4c/devilPalm.enabled", "rotp_nextalbum/Stand Settings.unyieldingForSoulUsers",
+				"rotp_grateful_dead/Stand Settings.agingSpeedMultiplier", "rotp_echoes/actSwitchCooldown", "rotp_mih/aging.rate",
+				"rotp_mwp/Settings.spawnBoy2Man", "rotp_mwp/Settings.mobChance", "rotp_bb/bottleSize",
+				"rejojo/Ripples of the Past Reworked.enableTSResolve")) {
+			entries.add(flag(key, Side.SERVER));
+		}
+		// the interplay file's own order mixes the two kinds
+		INTERPLAY_OWN.forEach(leaf -> entries.add(flag("jojo_ripples/interplay." + leaf, Side.SERVER)));
+		INTERPLAY_GENERAL.reversed().forEach(leaf -> entries.add(flag("jojo_ripples/interplay." + leaf, Side.SERVER)));
+		STANDS.forEach(stand -> entries.add(stand(stand, "obtainable", Kind.BOOLEAN, new JsonPrimitive(true), null)));
+		return entries;
+	}
+
+	private static List<ConfigEntry> clientWorld() {
+		List<ConfigEntry> entries = new ArrayList<>();
+		for (String key : List.of("phantomMomentLeadTicks", "timeStopAnimation", "hitStop", "rotp_grateful_dead/Stand Settings.agingAuraMistParticles",
+				"rotp_nextalbum/Stand Settings.standResolveAura", "rotp_mih/Client config.skipUniverseCinematic",
+				"rejojo/Ripples of the Past Reworked.enableNewTSIcons", "rotp_time_stop_number/timestop_bar.colorPreset", "rotp_echoes/client.voice")) {
+			entries.add(flag(key, Side.CLIENT));
+		}
+		return entries;
+	}
+
+	private static StandConfigBindings.Stands allStands() {
+		java.util.Set<ResourceLocation> ids = new java.util.LinkedHashSet<>();
+		STANDS.forEach(stand -> ids.add(id(stand)));
+		return new StandConfigBindings.Stands(ids, ids);
+	}
+
+	/** Where each row of both stores shows: a page's section or add-on block, or a Stand's card and group. */
+	private static Map<String, List<String>> places(StandConfigBindings.Stands stands) {
+		Map<String, List<String>> places = new java.util.LinkedHashMap<>();
+		java.util.function.BiConsumer<String, String> at = (key, place) -> places.computeIfAbsent(key, k -> new ArrayList<>()).add(place);
+		for (Side side : Side.values()) {
+			List<ConfigEntry> entries = side == Side.CLIENT ? clientWorld() : serverWorld();
+			for (Section section : ConfigWidgetRules.sections(side, entries, stands)) {
+				section.entries().forEach(entry -> at.accept(entry.key(), side + "/" + section.id()));
+			}
+			List<ConfigEntry> inBlocks = entries.stream().filter(entry -> ConfigWidgetRules.inAddonBlock(entry, stands)).toList();
+			for (ConfigWidgetRules.Block block : ConfigWidgetRules.blocks(inBlocks, mod -> mod)) {
+				block.keys().forEach(key -> at.accept(key, side + "/addon:" + block.modId()));
+			}
+		}
+		List<ConfigEntry> both = new ArrayList<>(serverWorld());
+		both.addAll(clientWorld());
+		for (ConfigWidgetRules.StandBlock card : ConfigWidgetRules.standBlocks(both, stands)) {
+			card.groups().forEach(group -> group.entries().forEach(entry -> at.accept(entry.key(), card.standId() + "/" + group.path())));
+			if (card.shared() != null) {
+				card.shared().keys().forEach(key -> at.accept(key, card.standId() + "/shared"));
+			}
+		}
+		return places;
+	}
+
+	private static void everyRowHasOneOwner() {
+		for (StandConfigBindings.Stands stands : List.of(allStands(), StandConfigBindings.Stands.NONE)) {
+			Map<String, List<String>> places = places(stands);
+			List<ConfigEntry> both = new ArrayList<>(serverWorld());
+			both.addAll(clientWorld());
+			for (ConfigEntry entry : both) {
+				List<String> at = places.getOrDefault(entry.key(), List.of());
+				boolean shared = !at.isEmpty() && at.stream().allMatch(place -> place.endsWith("/shared"));
+				check(at.size() == 1 || shared && at.size() == 2, "a row shows in one place, or on each Stand that shares it: " + entry.key() + " " + at);
+				check(!at.contains("SERVER/other") && !at.contains("CLIENT/other"), "no row of these is left to Other: " + entry.key());
+			}
+		}
+	}
+
+	private static void theInterplaySwitchesAreSplitNotCopied() {
+		Map<String, List<String>> places = places(allStands());
+		Map<String, String> owners = Map.ofEntries(Map.entry("rapierContactResolve", "jojo_ripples:silver_chariot"),
+				Map.entry("rapier_deflect", "jojo_ripples:silver_chariot"), Map.entry("rapier_hit", "jojo_ripples:silver_chariot"),
+				Map.entry("rapier_block", "jojo_ripples:silver_chariot"), Map.entry("rapier_projectile", "jojo_ripples:silver_chariot"),
+				Map.entry("sunRadius", "rotp_nextalbum:the_sun"), Map.entry("sun_light", "rotp_nextalbum:the_sun"),
+				Map.entry("rhcp_water_field", "rotp_rhcp:rhcp"), Map.entry("purple_haze_light", "rotp_ph:purple_haze"),
+				Map.entry("catch_rain_field", "rotp_ctr:catch_the_rainbow"), Map.entry("sheer_heart_heat", "rotp_zkq:killer_queen"));
+		owners.forEach((leaf, stand) -> check(places.get("jojo_ripples/interplay." + leaf).equals(List.of(stand + "/interplay")),
+				"a one-Stand interplay switch is on that Stand's card alone: " + leaf + " " + places.get("jojo_ripples/interplay." + leaf)));
+		Section section = ConfigWidgetRules.sections(Side.SERVER, serverWorld(), allStands()).stream()
+				.filter(candidate -> candidate.id().equals("interplay")).findFirst().orElseThrow();
+		check(section.entries().stream().map(entry -> ConfigWidgetRules.leaf(entry.key())).toList().equals(INTERPLAY_GENERAL),
+				"the sixteen general switches are the Gameplay page's interplay section, in its order: " + section.entries());
+		check(ConfigWidgetRules.standBlocks(serverWorld(), allStands()).stream()
+						.filter(card -> !List.of("jojo_ripples:silver_chariot").contains(card.standId().toString()))
+						.filter(card -> card.standId().getNamespace().equals("jojo_ripples"))
+						.allMatch(card -> card.shared() == null && card.keys().stream().noneMatch(key -> key.startsWith("jojo_ripples/"))),
+				"no core Stand's card carries the interplay file");
+		Map<String, List<String>> alone = places(StandConfigBindings.Stands.NONE);
+		check(INTERPLAY_OWN.stream().allMatch(leaf -> alone.get("jojo_ripples/interplay." + leaf).equals(List.of("SERVER/interplay"))),
+				"with its Stand not there, a one-Stand switch stays in the Gameplay page's interplay section");
+	}
+
+	private static void spinsRowsGoToSpinAndTheirOwnStands() {
+		Map<String, List<String>> places = places(allStands());
+		check(places.get("rotp_spin/steel_ball.rope.length").equals(List.of("SERVER/spin"))
+						&& places.get("rotp_spin/compat.curios.enabled").equals(List.of("SERVER/spin")),
+				"Spin's general rows are the Gameplay page's Spin section: " + places.get("rotp_spin/steel_ball.rope.length"));
+		check(places.get("rotp_spin/compat.tusk.enabled").equals(List.of("rotp_t:tusk/spin_compat"))
+						&& places.get("rotp_spin/compat.tusk.herbDurationTicks").equals(List.of("rotp_t:tusk/spin_compat"))
+						&& places.get("rotp_spin/compat.d4c.enabled").equals(List.of("rotp_d4c:d4c/spin_compat")),
+				"Spin's Tusk and D4C rows are on those Stands: " + places.get("rotp_spin/compat.tusk.enabled"));
+		check(places.get("rotp_spin/ball_breaker.enabled").equals(List.of("rotp_spin:ball_breaker/rotp_spin/ball_breaker"))
+						&& places.get("rotp_spin/ball_breaker.aging.speed").equals(List.of("rotp_spin:ball_breaker/rotp_spin/ball_breaker.aging")),
+				"Ball Breaker keeps its own groups: " + places.get("rotp_spin/ball_breaker.aging.speed"));
+		ConfigWidgetRules.StandBlock ballBreaker = ConfigWidgetRules.standBlocks(serverWorld(), allStands()).stream()
+				.filter(card -> card.standId().equals(id("rotp_spin:ball_breaker"))).findFirst().orElseThrow();
+		check(ballBreaker.keys().stream().allMatch(key -> key.startsWith("rotp_spin/ball_breaker.") || key.startsWith("@")),
+				"Ball Breaker's card holds only Ball Breaker's rows: " + ballBreaker.keys());
+		check(places.get("rotp_d4c/saintCorpse.spawnChance").equals(List.of("SERVER/sbr_world"))
+						&& places.get("rotp_d4c/devilPalm.enabled").equals(List.of("SERVER/sbr_world"))
+						&& places.get("rotp_d4c/loveTrain.mangaMode").equals(List.of("rotp_d4c:d4c/rotp_d4c/loveTrain"))
+						&& places.get("rotp_d4c/parallelDimensions").equals(List.of("rotp_d4c:d4c/special")),
+				"the Saint's Corpse and the Devil's Palm are the world's; D4C keeps its own: " + places.get("rotp_d4c/loveTrain.mangaMode"));
+		Map<String, List<String>> alone = places(StandConfigBindings.Stands.NONE);
+		check(alone.get("rotp_spin/compat.tusk.enabled").equals(List.of("SERVER/spin")) && alone.get("rotp_spin/ball_breaker.enabled").equals(List.of("SERVER/spin")),
+				"without its Stands every Spin row is in the Spin section");
+	}
+
+	private static void theGratefulDeadAndNextAlbumRowsFindTheirOwners() {
+		Map<String, List<String>> places = places(allStands());
+		check(places.get("rotp_grateful_dead/Stand Settings.agingSpeedMultiplier").equals(List.of("rotp_nextalbum:the_grateful_dead/special")),
+				"The Grateful Dead's rule is on its card, though its Stand keeps the Next Album id: "
+						+ places.get("rotp_grateful_dead/Stand Settings.agingSpeedMultiplier"));
+		check(places.get("rotp_grateful_dead/Stand Settings.agingAuraMistParticles").equals(List.of("rotp_nextalbum:the_grateful_dead/client_display")),
+				"and its look in the card's client display group");
+		check(places.get("rotp_nextalbum/Stand Settings.unyieldingForSoulUsers").equals(List.of("SERVER/stand")),
+				"Next Album's general rule is the Gameplay page's, not on its three Stands: " + places.get("rotp_nextalbum/Stand Settings.unyieldingForSoulUsers"));
+		check(places.get("rotp_nextalbum/Stand Settings.standResolveAura").equals(List.of("CLIENT/addon:rotp_nextalbum")),
+				"Next Album's look for every Stand stays on the Client page");
+		Map<String, List<String>> alone = places(new StandConfigBindings.Stands(allStands().server(), java.util.Set.of()));
+		check(alone.get("rotp_grateful_dead/Stand Settings.agingAuraMistParticles").equals(List.of("CLIENT/addon:rotp_grateful_dead")),
+				"a client row whose Stand the client has not got stays on the Client page");
+	}
+
+	private static void theCoresStandRulesJoinTheirStands() {
+		Map<String, List<String>> places = places(allStands());
+		Map<String, String> expected = Map.ofEntries(Map.entry("saveDestroyedBlocks", "jojo_ripples:crazy_diamond/blocks"),
+				Map.entry("spawnCocoJumboTurtle", "jojo_ripples:mr_president/obtaining"),
+				Map.entry("goldExperienceLifeformExceptions", "jojo_ripples:gold_experience/special"),
+				Map.entry("goldExperience.lifeformAllowUndead", "jojo_ripples:gold_experience/special"),
+				Map.entry("lifeformReturn.fluids", "jojo_ripples:gold_experience/lifeform_return"),
+				Map.entry("phantomMomentLeadTicks", "rotp_zkq:killer_queen/client_display"),
+				Map.entry("timeStopAnimation", "CLIENT/time_stop_client"),
+				Map.entry("rejojo/Ripples of the Past Reworked.enableNewTSIcons", "CLIENT/time_stop_client"),
+				Map.entry("rotp_time_stop_number/timestop_bar.colorPreset", "CLIENT/time_stop_client"),
+				Map.entry("rejojo/Ripples of the Past Reworked.enableTSResolve", "jojo_ripples:the_world/special"),
+				Map.entry("rotp_mwp/Settings.spawnBoy2Man", "jojo_ripples:boy_ii_man/obtaining"),
+				Map.entry("rotp_mwp/Settings.mobChance", "SERVER/addon:rotp_mwp"),
+				Map.entry("rotp_mih/aging.rate", "rotp_mih:made_in_heaven/rotp_mih/aging"),
+				Map.entry("rotp_mih/Client config.skipUniverseCinematic", "rotp_mih:made_in_heaven/client_display"),
+				Map.entry("rotp_echoes/client.voice", "CLIENT/addon:rotp_echoes"),
+				Map.entry("lifeClassifierExceptions", "SERVER/world"), Map.entry("hitStop", "CLIENT/effects"));
+		expected.forEach((key, place) -> check(places.get(key).equals(List.of(place)), key + " shows at " + places.get(key) + ", not " + place));
+		Map<String, List<String>> alone = places(StandConfigBindings.Stands.NONE);
+		for (String key : List.of("saveDestroyedBlocks", "spawnCocoJumboTurtle", "goldExperienceLifeformExceptions",
+				"goldExperience.lifeformAllowUndead", "lifeformReturn.fluids")) {
+			check(alone.get(key).equals(List.of("SERVER/world")), "without its Stand a Stand's core rule stays in World: " + key + " " + alone.get(key));
+		}
+		check(alone.get("phantomMomentLeadTicks").equals(List.of("CLIENT/effects")), "and Killer Queen's lead time in Effects");
+	}
+
+	private static void resetAllLeavesAnotherPagesRowsOfASharedGroup() {
+		List<ConfigEntry> entries = new ArrayList<>(serverWorld());
+		List<String> changed = List.of("jojo_ripples/interplay.fire_light", "jojo_ripples/interplay.rapier_deflect", "saveDestroyedBlocks",
+				"lifeClassifierExceptions", "@jojo_ripples:silver_chariot/obtainable");
+		entries.replaceAll(entry -> changed.contains(entry.key())
+				? new ConfigEntry(entry.key(), entry.group(), entry.side(), entry.kind(), entry.elementKind(), entry.defaultValue(),
+						new JsonPrimitive(false), entry.bounds(), entry.listSize(), entry.choices(), entry.restart(), entry.synced(), entry.translationKey())
+				: entry);
+		FakeServer server = new FakeServer();
+		ConfigEditSession session = new ConfigEditSession(server, List::of);
+		session.open(0);
+		server.answer(session, true, ConfigEditResult.ok(List.of()), entries);
+		StandConfigBindings.Stands stands = allStands();
+		int before = server.sent.size();
+		check(session.resetAll(entry -> !ConfigWidgetRules.isOnStandsPage(entry, stands), null), "the Gameplay page has changes to reset");
+		for (int i = 0; i < 10 && session.busy(); i++) {
+			server.answer(session, true, ConfigEditResult.ok(List.of()), List.of());
+		}
+		List<FakeServer.Sent> sent = List.copyOf(server.sent.subList(before, server.sent.size()));
+		check(sent.size() == 2 && sent.stream().allMatch(request -> request.operation() == Operation.RESET)
+						&& java.util.Set.copyOf(sent.stream().map(FakeServer.Sent::key).toList())
+								.equals(java.util.Set.of("jojo_ripples/interplay.fire_light", "lifeClassifierExceptions")),
+				"Reset All on Gameplay resets its rows of a group a Stand shares one by one: " + sent);
+		check(!server.wasSent("jojo_ripples/interplay.rapier_deflect") && !server.wasSent("saveDestroyedBlocks")
+						&& session.pending("jojo_ripples/interplay.rapier_deflect") == null && session.pending("saveDestroyedBlocks") == null,
+				"and never the rows on a Stand's card: " + sent);
 	}
 
 	private static ConfigEntry addon(String key, Kind kind, JsonElement value, @Nullable Bounds bounds) {

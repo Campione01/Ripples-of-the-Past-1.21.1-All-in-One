@@ -38,6 +38,7 @@ import rotp.core.config.editor.client.ConfigWidgetRules.Block;
 import rotp.core.config.editor.client.ConfigWidgetRules.Group;
 import rotp.core.config.editor.client.ConfigWidgetRules.Section;
 import rotp.core.config.editor.client.ConfigWidgetRules.StandBlock;
+import rotp.core.config.editor.client.StandConfigBindings;
 import rotp.core.config.editor.StandConfigCatalog;
 
 /** The rows of one settings tab. Rows hold keys, not values: each frame they read what the store has accepted. */
@@ -79,7 +80,8 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 				rows.add(new PresetRow(host));
 			}
 		}
-		for (Section section : ConfigWidgetRules.sections(side, store.entries())) {
+		StandConfigBindings.Stands stands = host.stands();
+		for (Section section : ConfigWidgetRules.sections(side, store.entries(), stands)) {
 			List<ConfigEntry> found = section.entries().stream().filter(entry -> matches(query, entry, null)).toList();
 			if (found.isEmpty()) {
 				continue;
@@ -87,13 +89,12 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 			List<String> keys = section.entries().stream().map(ConfigEntry::key).toList();
 			rows.add(new SectionRow(host, section.id(), keys, folds));
 			if (!folds.contains(section.id())) {
-				found.forEach(entry -> rows.add(new SettingRow(host, entry)));
+				addSectionRows(rows, found);
 			}
 		}
-		// an add-on that registered Stands has its settings in their blocks on the Stands page
-		Set<String> standMods = ConfigWidgetRules.standNamespaces(store.entries());
+		// a Stand's rows are on its card on the Stands page, and rows a rule gives a section are in it
 		List<Block> blocks = ConfigWidgetRules.blocks(store.entries().stream()
-				.filter(entry -> !ConfigWidgetRules.isOnStandsPage(entry, standMods)).toList(), PaperUi::blockName);
+				.filter(entry -> ConfigWidgetRules.inAddonBlock(entry, stands)).toList(), PaperUi::blockName);
 		boolean divided = false;
 		for (Block block : blocks) {
 			String blockName = PaperUi.blockName(block.modId());
@@ -133,6 +134,24 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 		setScrollAmount(scroll);
 	}
 
+	// a section made of one add-on's groups (Spin's, the Saint's Corpse's) names each group, as that add-on's block would
+	private void addSectionRows(List<Row> rows, List<ConfigEntry> found) {
+		String mod = found.stream().allMatch(ConfigWidgetRules::isAddon)
+				&& found.stream().map(entry -> AddonConfigKeys.modId(entry.key())).distinct().count() == 1
+				? AddonConfigKeys.modId(found.getFirst().key()) : null;
+		List<Group> groups = mod == null ? List.of() : ConfigWidgetRules.blocks(found, id -> id).getFirst().groups();
+		if (groups.size() < 2) {
+			found.forEach(entry -> rows.add(new SettingRow(host, entry)));
+			return;
+		}
+		for (Group group : groups) {
+			if (!group.path().isEmpty()) {
+				rows.add(new GroupRow(host, PaperUi.groupName(mod, group.path())));
+			}
+			group.entries().forEach(entry -> rows.add(new SettingRow(host, entry)));
+		}
+	}
+
 	/** Whether the search finds a setting: by its name, its key, or {@code mod:} its mod (the core's for a core setting). */
 	private static boolean matches(SearchQuery query, ConfigEntry entry, @Nullable String blockName) {
 		if (query.isEmpty()) {
@@ -153,11 +172,11 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 	public void rebuildStands(Set<String> openBlocks, StandViews views, String search, @Nullable String partFilter) {
 		double scroll = getScrollAmount();
 		List<Row> rows = new ArrayList<>();
-		List<StandBlock> blocks = new ArrayList<>(ConfigWidgetRules.standBlocks(host.store().entries()));
+		List<StandBlock> blocks = new ArrayList<>(ConfigWidgetRules.standBlocks(host.store().entries(), host.stands()));
 		blocks.sort(java.util.Comparator.comparing(block -> views.view(block.standId()), StandViews.ORDER));
 		for (StandBlock block : blocks) {
 			StandViews.View view = views.view(block.standId());
-			String addonName = block.addon() != null ? PaperUi.blockName(block.addon().modId()) : null;
+			String addonName = addonName(block);
 			if (!StandViews.inPart(view, partFilter)
 					|| !ConfigWidgetRules.matchesSearch(search, view.name().getString(), block.standId(), addonName)) {
 				continue;
@@ -172,16 +191,14 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 				continue;
 			}
 			for (Group group : block.groups()) {
-				rows.add(new GroupRow(host, Component.translatable(StandConfigCatalog.TEXT + "group." + group.path()).getString()));
+				rows.add(new GroupRow(host, cardGroupName(group.path())));
 				group.entries().forEach(entry -> rows.add(new SettingRow(host, entry)));
 			}
-			if (block.addon() != null) {
-				String heading = block.addonStands() > 1
-						? Component.translatable(StandConfigCatalog.TEXT + "group.addon_shared", addonName, block.addonStands()).getString()
-						: Component.translatable(StandConfigCatalog.TEXT + "group.addon", addonName).getString();
-				for (Group group : block.addon().groups()) {
+			if (block.shared() != null) {
+				String heading = Component.translatable(StandConfigCatalog.TEXT + "group.addon_shared", block.sharedBy()).getString();
+				for (Group group : block.shared().groups()) {
 					rows.add(new GroupRow(host, group.path().isEmpty() ? heading
-							: heading + " / " + PaperUi.groupName(block.addon().modId(), group.path())));
+							: heading + " / " + PaperUi.groupName(block.shared().modId(), group.path())));
 					group.entries().forEach(entry -> rows.add(new SettingRow(host, entry)));
 				}
 			}
@@ -191,6 +208,22 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 		}
 		replaceEntries(rows);
 		setScrollAmount(scroll);
+	}
+
+	// the name of the add-on a card's settings come from, which a search finds the Stand by: the Stand's own, else the first
+	// whose rules joined it (The Grateful Dead's, under the Next Album id); the core's interplay file names no add-on
+	private static @Nullable String addonName(StandBlock block) {
+		List<String> mods = block.keys().stream().filter(AddonConfigKeys::isAddonKey).map(AddonConfigKeys::modId)
+				.filter(mod -> !mod.equals(rotp.core.core.JojoMod.MOD_ID)).distinct().toList();
+		String own = block.standId().getNamespace();
+		return mods.isEmpty() ? null : PaperUi.blockName(mods.contains(own) ? own : mods.getFirst());
+	}
+
+	/** A card's group: one the page names, or one of the add-on's own by its own text. */
+	static String cardGroupName(String group) {
+		String mod = ConfigWidgetRules.groupModId(group);
+		return mod != null ? PaperUi.groupName(mod, ConfigWidgetRules.groupPathInMod(group))
+				: Component.translatableWithFallback(StandConfigCatalog.TEXT + "group." + group, ConfigWidgetRules.fallbackName(group)).getString();
 	}
 
 	public void tickControls(long now) {

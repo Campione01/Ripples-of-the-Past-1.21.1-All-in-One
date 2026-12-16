@@ -8,10 +8,14 @@ import rotp.core.client.ui.utils.HoverTip;
 import rotp.core.config.editor.ConfigEntry;
 import rotp.core.config.editor.CoreConfigPresets;
 import rotp.core.config.editor.client.ConfigStore;
+import rotp.core.config.editor.client.StandConfigBindings;
 
 /** What the rows ask of the screen they are on. */
 public interface ConfigScreenHost {
 	ConfigStore store();
+
+	/** The Stands whose cards take their rows off the Client and the Gameplay page (StandConfigBindings). */
+	StandConfigBindings.Stands stands();
 
 	Font font();
 

@@ -49,15 +49,15 @@ public final class ConfigWidgetRules {
 	public record Group(String path, List<ConfigEntry> entries) {}
 
 	/**
-	 * One Stand on the Stands page: its own rows in their groups ({@link #STAND_GROUPS}), then the settings of the add-on
-	 * that registered it, and how many Stands that add-on registered (its settings show in the block of each).
+	 * One Stand's card on the Stands page: its groups, named ones ({@link #CARD_GROUPS}) first and then its add-on's own
+	 * (a path {@code <modid>/<group>}), and the settings of an add-on of several Stands, which each of them shows.
 	 */
-	public record StandBlock(ResourceLocation standId, List<Group> groups, @Nullable Block addon, int addonStands) {
+	public record StandBlock(ResourceLocation standId, List<Group> groups, @Nullable Block shared, int sharedBy) {
 		public List<String> keys() {
 			List<String> keys = new ArrayList<>();
 			groups.forEach(group -> group.entries().forEach(entry -> keys.add(entry.key())));
-			if (addon != null) {
-				keys.addAll(addon.keys());
+			if (shared != null) {
+				keys.addAll(shared.keys());
 			}
 			return keys;
 		}
@@ -65,6 +65,9 @@ public final class ConfigWidgetRules {
 
 	/** The groups of a Stand's own rows, in the order of the page. */
 	public static final List<String> STAND_GROUPS = List.of("obtaining", "stats", "shares", "blocks", "special");
+	/** A card's named groups in the order of the page: the client's own display first, as it is this computer's. */
+	public static final List<String> CARD_GROUPS = List.of(StandConfigBindings.CLIENT_DISPLAY, "obtaining", "stats", "shares",
+			"blocks", "special", "lifeform_return", "interplay", "spin_compat");
 
 	private record SectionRule(String id, List<String> leaves, @Nullable String prefix) {}
 
@@ -80,9 +83,11 @@ public final class ConfigWidgetRules {
 	// version is the file format's, not a setting: the layout itself is edited on its own screen.
 	private static final Set<String> HIDDEN = Set.of("poseOnLmbRmb", "hudLayout.version");
 
+	// A row that a StandConfigBindings rule names a section for goes there: these lists only order rows. A Stand's row is
+	// listed where it goes when its Stand is not there (phantomMomentLeadTicks, the world's Stand rules).
 	private static final List<SectionRule> CLIENT_SECTIONS = List.of(
 			section("effects", "characterVoiceLines", "menacingParticles", "ownAfkMenacingFirstPerson", "screenSplash", "hitStop",
-					"hitStopStrength", "cameraShake", "cameraShakeStrength", "phantomMomentLeadTicks", "resolveShaders", "timeStopAnimation"),
+					"hitStopStrength", "cameraShake", "cameraShakeStrength", "resolveShaders", "phantomMomentLeadTicks"),
 			section("hud", "uiStyle", "showLockedSlots", "compactStandHotbar", "standExpBar", "hudBarNumbers", "resolveHudLayout", "leapIcon",
 					"showBreakBlocksToggle", "showPickUpItemsToggle", "showBeyondRangeToggle", "standStatsTranslucency", "standStatsInvertBnW"),
 			section("controls", "abilitySelectionWheel", "abilitySelectionScroll", "releaseToUseAbility", "toggleDisableHotbars",
@@ -92,16 +97,21 @@ public final class ConfigWidgetRules {
 					"broadcasted.standPicksUpItems", "broadcasted.standMovesBeyondEffectiveRange"),
 			section("stand_display", "standMotionTilt", "standAimMarker", "standTransparency", "standOthersTransparency",
 					"classicStandObstruction", "standOutline"),
+			section("time_stop_client", "timeStopAnimation", "rotp_time_stop_number/timestop_bar.colorPreset",
+					"rotp_time_stop_number/timestop_bar.textColor", "rejojo/Ripples of the Past Reworked.enableNewTSIcons"),
 			section("hamon_vampire", "thirdPersonHamonAura", "firstPersonHamonAura", "hamonAuraBlur",
 					"broadcasted.vampireGlowingEyes"),
 			section("clothes", "clothesArmorPriority"),
 			new SectionRule("stand_aura", List.of("standAura.enabled", "standAura.mode"), "standAura."));
 
+	private static final String INTERPLAY = "jojo_ripples/interplay.";
+
 	private static final List<SectionRule> SERVER_SECTIONS = List.of(
-			section("keep_on_death", "keepStandOnDeath", "keepVampirismOnDeath", "keepHamonOnDeath", "dropStandDisc"),
 			section("stand", "skipStandProgression", "standExpMultiplier", "resolveLvlPoints", "standPowerMultiplier",
 					"standResistanceMultiplier", "standStamina", "standBodyThroughWalls", "soulAscension",
-					"standAbilityFatigueOverrides", "standOxygenTankTicks", "powerAbilityGuards"),
+					"rotp_nextalbum/Stand Settings.unyieldingForSoulUsers", "standOxygenTankTicks", "standAbilityFatigueOverrides",
+					"powerAbilityGuards"),
+			section("keep_on_death", "keepStandOnDeath", "keepVampirismOnDeath", "keepHamonOnDeath", "dropStandDisc"),
 			section("arrows", "standArrowMode", "bannedStands", "standXpCostInitial", "standXpCostIncrease",
 					"arrowDurability", "arrowDurabilityBeetle"),
 			section("uniqueness", "uniquePlayerStands", "mobsAvoidPlayerStands", "multiplayerMode", "standIdentity",
@@ -111,11 +121,19 @@ public final class ConfigWidgetRules {
 					"ownerMovementMode", "ownerVehicleMode", "frozenEntityContact",
 					"frozenPlayersCanSee", "endermenBeyondTimeSpace", "maxSuspensions", "tempCancelOpenerTicks",
 					"holdWindowSeconds", "extraCooldownSeconds"),
+			section("interplay", INTERPLAY + "disabledRules", INTERPLAY + "fire_light", INTERPLAY + "fire_melt",
+					INTERPLAY + "fire_prime_tnt", INTERPLAY + "fire_stand_furnace", INTERPLAY + "cold_freeze", INTERPLAY + "cold_douse",
+					INTERPLAY + "water_douse", INTERPLAY + "water_hydrate", INTERPLAY + "water_soak", INTERPLAY + "water_fill",
+					INTERPLAY + "sun_weakness", INTERPLAY + "barrage_creeper_daze", INTERPLAY + "wall_slam", INTERPLAY + "stand_redstone",
+					INTERPLAY + "beyond_calamity"),
 			section("hamon", "hamonPointsMultiplier", "hamonDamageMultiplier", "breathingTrainingMultiplier",
 					"breathingTrainingDeterioration", "breathingHamonStatGap", "hamonEnergyTicksDown", "mixHamonTechniques",
 					"techniqueSkillRequirements"),
 			section("vampirism", "maxBloodMultiplier", "bloodDrainMultiplier", "bloodTickDown", "bloodHealCost",
 					"vampiresAggroMobs", "undeadMobsSunDamage", "vampirismCuringDuration"),
+			new SectionRule("world", List.of("hamonTempleSpawn", "meteoriteSpawn", "pillarManTempleSpawn", "lifeClassifierExceptions",
+					"saveDestroyedBlocks", "spawnCocoJumboTurtle", "goldExperienceLifeformExceptions", "goldExperience.lifeformAllowUndead"),
+					LifeformReturnConfig.SECTION + "."),
 			new SectionRule("body_scale", List.of("enableBodyScale", "scaleBodyBaseAttributes", "scaleIncomingDamage",
 					"enlargementSymmetricDamageTaken", "scaleNonStandPowers", "scaleNonStandSkillDamage", "speciesScalesStandSize",
 					"speciesScalesStandStats", "largeSpeciesThreshold", "vanillaBabyStatScale", "vanillaBabyVisualScale",
@@ -129,12 +147,11 @@ public final class ConfigWidgetRules {
 					"fxScaleMax", "rangeScaleMin", "rangeScaleMax", "rangeExponent", "standSpeedScaleMin", "standSpeedScaleMax",
 					"standSpeedExponent", "giantClearance", "approachDistanceMin", "approachDistanceMax", "mobTargetScaleMin",
 					"mobTargetScaleMax", "comboScaleMin", "comboScaleMax", "bodyScaleExemptStands"), BODY_SCALE),
-			new SectionRule("lifeform_return", List.of(), LifeformReturnConfig.SECTION + "."),
-			section("world", "hamonTempleSpawn", "meteoriteSpawn", "pillarManTempleSpawn", "spawnCocoJumboTurtle",
-					"goldExperienceLifeformExceptions", "lifeClassifierExceptions",
-					"saveDestroyedBlocks"),
 			section("history", "wholeWorldEnabled", "maxMemoryMiB", "maxEntitiesAtMark", "maxSessions", "chainMaxMemoryMiB",
-					"pendingMaxMiB", "rewindSavedData", "savedDataDenyList", "fateMaxMemoryMiB", "fateModDataDenyList"));
+					"pendingMaxMiB", "rewindSavedData", "savedDataDenyList", "fateMaxMemoryMiB", "fateModDataDenyList"),
+			// add-on rows of rules that no single Stand owns: whole add-ons' worth, in their own groups
+			section("spin"),
+			section("sbr_world"));
 
 	// One value per difficulty, in the order the game reads them: VampirismUtil.difficultyValue.
 	private static final Set<String> BY_DIFFICULTY = Set.of("maxBloodMultiplier", "bloodDrainMultiplier", "bloodTickDown", "bloodHealCost");
@@ -340,22 +357,56 @@ public final class ConfigWidgetRules {
 		return choices.get(index < 0 ? 0 : Math.floorMod(index + direction, choices.size()));
 	}
 
+	/** The page's sections with no Stand to take a row: each Stand's rows stay where they go without it. */
 	public static List<Section> sections(Side side, List<ConfigEntry> entries) {
-		List<ConfigEntry> shown = entries.stream().filter(entry -> isShown(entry) && isCore(entry)).toList();
+		return sections(side, entries, StandConfigBindings.Stands.NONE);
+	}
+
+	/**
+	 * The core's rows of a page and the add-on rows a rule gives a section to, less those on these Stands' cards. A row a
+	 * rule names a section for is in that one; the others go by the lists, by key or (the server's) by leaf.
+	 */
+	public static List<Section> sections(Side side, List<ConfigEntry> entries, StandConfigBindings.Stands stands) {
+		Map<String, String> ruled = new LinkedHashMap<>();
+		List<ConfigEntry> shown = new ArrayList<>();
+		for (ConfigEntry entry : entries) {
+			if (!isShown(entry) || isStand(entry)) {
+				continue;
+			}
+			StandConfigBindings.Place place = StandConfigBindings.place(entry, stands);
+			if (place.onStandsPage() || !isCore(entry) && place.section() == null) {
+				continue;
+			}
+			shown.add(entry);
+			if (place.section() != null) {
+				ruled.put(entry.key(), place.section());
+			}
+		}
 		Set<String> placed = new LinkedHashSet<>();
 		List<Section> sections = new ArrayList<>();
 		for (SectionRule rule : side == Side.CLIENT ? CLIENT_SECTIONS : SERVER_SECTIONS) {
+			java.util.function.Predicate<ConfigEntry> here = entry -> ruled.getOrDefault(entry.key(), rule.id()).equals(rule.id())
+					&& !placed.contains(entry.key());
 			List<ConfigEntry> rows = new ArrayList<>();
 			for (String leaf : rule.leaves()) {
-				shown.stream().filter(entry -> entry.key().equals(leaf) || leaf(entry.key()).equals(leaf) && side == Side.SERVER)
+				shown.stream().filter(here).filter(entry -> entry.key().equals(leaf)
+								|| side == Side.SERVER && isCore(entry) && leaf(entry.key()).equals(leaf))
 						.findFirst().ifPresent(entry -> {
 							rows.add(entry);
 							placed.add(entry.key());
 						});
 			}
 			if (rule.prefix() != null) {
-				shown.stream().filter(entry -> entry.key().startsWith(rule.prefix()) && placed.add(entry.key())).forEach(rows::add);
+				shown.stream().filter(here).filter(entry -> isCore(entry) && entry.key().startsWith(rule.prefix())).toList()
+						.forEach(entry -> {
+							rows.add(entry);
+							placed.add(entry.key());
+						});
 			}
+			shown.stream().filter(here).filter(entry -> rule.id().equals(ruled.get(entry.key()))).toList().forEach(entry -> {
+				rows.add(entry);
+				placed.add(entry.key());
+			});
 			if (!rows.isEmpty()) {
 				sections.add(new Section(rule.id(), List.copyOf(rows)));
 			}
@@ -427,26 +478,30 @@ public final class ConfigWidgetRules {
 		return !isAddon(entry) && !isStand(entry);
 	}
 
-	/** The namespaces of the Stands the server listed: the mod ids whose settings join their Stands' blocks. */
-	public static Set<String> standNamespaces(List<ConfigEntry> entries) {
-		Set<String> namespaces = new LinkedHashSet<>();
+	/** The Stands the server listed: the cards its rows can join. */
+	public static Set<ResourceLocation> standIds(List<ConfigEntry> entries) {
+		Set<ResourceLocation> ids = new LinkedHashSet<>();
 		for (ConfigEntry entry : entries) {
 			ResourceLocation id = isStand(entry) ? StandConfigKeys.standId(entry.key()) : null;
 			if (id != null) {
-				namespaces.add(id.getNamespace());
+				ids.add(id);
 			}
 		}
-		return namespaces;
+		return ids;
 	}
 
-	/**
-	 * Whether the Stands page shows this server row: a Stand's own, or one of an add-on that registered Stands (COMMON and
-	 * SERVER values; an add-on's CLIENT values stay on the Client page, which has its own store). Every other row is the
-	 * Gameplay page's.
-	 */
-	public static boolean isOnStandsPage(ConfigEntry entry, Set<String> standNamespaces) {
-		return isStand(entry) || isAddon(entry) && entry.side() == Side.SERVER
-				&& standNamespaces.contains(AddonConfigKeys.modId(entry.key()));
+	/** Whether the Stands page shows this row (StandConfigBindings): every other row is its own page's. */
+	public static boolean isOnStandsPage(ConfigEntry entry, StandConfigBindings.Stands stands) {
+		return StandConfigBindings.place(entry, stands).onStandsPage();
+	}
+
+	/** Whether the row is in its add-on's block of its own page: neither on a card nor given a section. */
+	public static boolean inAddonBlock(ConfigEntry entry, StandConfigBindings.Stands stands) {
+		if (!isAddon(entry)) {
+			return false;
+		}
+		StandConfigBindings.Place place = StandConfigBindings.place(entry, stands);
+		return !place.onStandsPage() && place.section() == null;
 	}
 
 	/** The group of the Stands page a Stand's own row goes in. */
@@ -473,38 +528,70 @@ public final class ConfigWidgetRules {
 		};
 	}
 
-	/**
-	 * The Stands of these rows, each with its own rows in the page's groups and, when the add-on that registered it has
-	 * settings, those as one block of their own groups. The order is the server's (by id): the screen sorts by part and name.
-	 */
+	/** The cards of the Stands these rows name, with no client rows: what the server's store alone holds. */
 	public static List<StandBlock> standBlocks(List<ConfigEntry> entries) {
+		return standBlocks(entries, new StandConfigBindings.Stands(standIds(entries), Set.of()));
+	}
+
+	/**
+	 * One card per Stand with rows: each row where StandConfigBindings places it, the named groups in the page's order and
+	 * then the add-on's own in the order of its file; an add-on of several Stands' rules on each of its cards. The order of
+	 * the cards is the rows' (the server's, by id): the screen sorts by part and name.
+	 */
+	public static List<StandBlock> standBlocks(List<ConfigEntry> entries, StandConfigBindings.Stands stands) {
 		Map<ResourceLocation, Map<String, List<ConfigEntry>>> byStand = new LinkedHashMap<>();
+		Map<ResourceLocation, List<ConfigEntry>> sharedRows = new LinkedHashMap<>();
+		Map<ResourceLocation, Integer> sharedBy = new LinkedHashMap<>();
 		for (ConfigEntry entry : entries) {
-			ResourceLocation id = isStand(entry) && isShown(entry) ? StandConfigKeys.standId(entry.key()) : null;
-			if (id != null) {
-				Map<String, List<ConfigEntry>> groups = byStand.computeIfAbsent(id, stand -> new LinkedHashMap<>());
-				STAND_GROUPS.forEach(group -> groups.putIfAbsent(group, new ArrayList<>()));
-				groups.get(standGroup(entry)).add(entry);
+			if (!isShown(entry)) {
+				continue;
+			}
+			StandConfigBindings.Place place = StandConfigBindings.place(entry, stands);
+			if (place.onCard()) {
+				byStand.computeIfAbsent(place.stand(), stand -> new LinkedHashMap<>())
+						.computeIfAbsent(place.group(), group -> new ArrayList<>()).add(entry);
+			}
+			else if (place.shared()) {
+				for (ResourceLocation stand : place.sharedBy()) {
+					byStand.computeIfAbsent(stand, id -> new LinkedHashMap<>());
+					sharedRows.computeIfAbsent(stand, id -> new ArrayList<>()).add(entry);
+					sharedBy.put(stand, place.sharedBy().size());
+				}
 			}
 		}
-		Map<String, Long> standsPerMod = new LinkedHashMap<>();
-		byStand.keySet().forEach(id -> standsPerMod.merge(id.getNamespace(), 1L, Long::sum));
-		Map<String, Block> addonBlocks = new LinkedHashMap<>();
-		for (Block block : blocks(entries.stream().filter(entry -> entry.side() == Side.SERVER).toList(), mod -> mod)) {
-			addonBlocks.put(block.modId(), block);
-		}
-		List<StandBlock> stands = new ArrayList<>();
+		List<StandBlock> cards = new ArrayList<>();
 		byStand.forEach((id, groups) -> {
-			List<Group> shown = new ArrayList<>();
-			groups.forEach((group, rows) -> {
-				if (!rows.isEmpty()) {
-					shown.add(new Group(group, List.copyOf(rows)));
+			List<Group> ordered = new ArrayList<>();
+			CARD_GROUPS.forEach(name -> {
+				if (groups.containsKey(name)) {
+					ordered.add(new Group(name, List.copyOf(groups.get(name))));
 				}
 			});
-			stands.add(new StandBlock(id, List.copyOf(shown), addonBlocks.get(id.getNamespace()),
-					standsPerMod.get(id.getNamespace()).intValue()));
+			groups.forEach((name, rows) -> {
+				if (!CARD_GROUPS.contains(name) && name.indexOf('/') < 0) {
+					ordered.add(new Group(name, List.copyOf(rows)));
+				}
+			});
+			groups.forEach((name, rows) -> {
+				if (name.indexOf('/') >= 0) {
+					ordered.add(new Group(name, List.copyOf(rows)));
+				}
+			});
+			List<Block> shared = blocks(sharedRows.getOrDefault(id, List.of()), mod -> mod);
+			cards.add(new StandBlock(id, List.copyOf(ordered), shared.isEmpty() ? null : shared.getFirst(), sharedBy.getOrDefault(id, 0)));
 		});
-		return List.copyOf(stands);
+		return List.copyOf(cards);
+	}
+
+	/** A card's group that is its add-on's own: the add-on's id, else null for a group the page names. */
+	public static @Nullable String groupModId(String group) {
+		int slash = group.indexOf('/');
+		return slash < 0 ? null : group.substring(0, slash);
+	}
+
+	/** The path of a card's add-on group inside its add-on. */
+	public static String groupPathInMod(String group) {
+		return group.substring(group.indexOf('/') + 1);
 	}
 
 	/**

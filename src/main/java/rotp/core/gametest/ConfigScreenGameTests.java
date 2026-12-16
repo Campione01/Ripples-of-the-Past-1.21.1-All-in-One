@@ -42,8 +42,9 @@ public final class ConfigScreenGameTests {
 					"status.preset_applied", "status.waiting", "status.no_answer", "status.forbidden", "status.invalid_value",
 					"status.unavailable", "status.unknown_key", "status.unknown_group", "status.unknown_preset", "status.save_failed")
 					.map(key -> SCREEN + key),
-			Stream.of("presets", "effects", "hud", "controls", "your_stand", "stand_display", "hamon_vampire", "stand_aura", "keep_on_death",
-					"stand", "arrows", "time_stop", "hamon", "vampirism", "world", "other").map(key -> ConfigWidgetRules.SECTION_TEXT + key),
+			Stream.of("presets", "effects", "hud", "controls", "your_stand", "stand_display", "time_stop_client", "hamon_vampire", "stand_aura",
+					"keep_on_death", "stand", "arrows", "time_stop", "interplay", "hamon", "vampirism", "world", "spin", "sbr_world", "other")
+					.map(key -> ConfigWidgetRules.SECTION_TEXT + key),
 			Stream.of("standArrowMode.none", "standArrowMode.least_taken", "standArrowMode.not_taken",
 					"standBodyThroughWalls.standard", "standBodyThroughWalls.phasing").map(key -> ConfigWidgetRules.OPTION_TEXT + key),
 			Stream.of("standStatsTranslucency", "standStatsTranslucency.tooltip", "standStatsInvertBnW", "standStatsInvertBnW.tooltip",
