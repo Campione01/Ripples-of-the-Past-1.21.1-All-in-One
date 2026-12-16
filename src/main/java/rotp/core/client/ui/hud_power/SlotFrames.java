@@ -31,14 +31,23 @@ public final class SlotFrames {
 	}
 
 	public static void renderSprite(PoseStack pose, float x, float y, SlotFrameAtlas.Sprite sprite) {
-		blit(pose, x, y, sprite.u, sprite.v, sprite.width, sprite.height, BlitFloat.NO_TINT);
+		renderSprite(pose, x, y, sprite, BlitFloat.NO_TINT);
+	}
+
+	public static void renderSprite(PoseStack pose, float x, float y, SlotFrameAtlas.Sprite sprite, int tint) {
+		blit(pose, x, y, sprite.u, sprite.v, sprite.width, sprite.height, tint);
 	}
 
 	/** A padlock in the bottom-right corner of the frame round a 16 px icon at (iconX, iconY). */
 	public static void renderPadlock(PoseStack pose, float iconX, float iconY, SlotFrameAtlas.Frame frame, SlotFrameAtlas.Sprite padlock) {
+		renderPadlock(pose, iconX, iconY, frame, padlock, BlitFloat.NO_TINT);
+	}
+
+	public static void renderPadlock(PoseStack pose, float iconX, float iconY, SlotFrameAtlas.Frame frame, SlotFrameAtlas.Sprite padlock,
+			int tint) {
 		float right = iconX - frame.inset() + frame.size;
 		float bottom = iconY - frame.inset() + frame.size;
-		renderSprite(pose, right - padlock.width, bottom - padlock.height, padlock);
+		renderSprite(pose, right - padlock.width, bottom - padlock.height, padlock, tint);
 	}
 
 	public static void renderPaper(PoseStack pose, float x, float y, SlotFrameAtlas.Paper paper) {

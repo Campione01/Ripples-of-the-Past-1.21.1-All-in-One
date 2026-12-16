@@ -765,7 +765,7 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 			}
 			BlitFloat.blit(pose, minecraft, slot.icon(), iconX, iconY, 16, 16, 0,
 					slot.usable() ? BlitFloat.NO_TINT : ARGB32.multiply(BlitFloat.NO_TINT, PowerHudControlsElement.UNUSABLE_ICON_TINT));
-			PowerHudControlsElement.renderCooldownFill(guiGraphics, iconX - 3, iconY - 3, slot.cooldown());
+			PowerHudControlsElement.renderClassicCooldownFill(guiGraphics, iconX - 3, iconY - 3, slot.cooldown());
 			pose.popPose();
 			RenderSystem.enableBlend();
 			RenderSystem.defaultBlendFunc();

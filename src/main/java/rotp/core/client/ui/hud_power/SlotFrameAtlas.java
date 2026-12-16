@@ -23,7 +23,9 @@ public final class SlotFrameAtlas {
 		/** Only the rim and the trench: drawn over a slot whose well the bar already draws. */
 		PICKED(2, true), PICKED_HELD(3, true), PICKED_TINT(4, true),
 		/** The pick pulse: the 22 px frame's outer ink row alone, in pale gold. */
-		PULSE(5, true);
+		PULSE(5, true),
+		/** PICKED_HELD with its corner pins lit, the other frame of the held-ready pulse. */
+		PICKED_HELD_LIT(6, true);
 
 		public final int u;
 		public final int v;

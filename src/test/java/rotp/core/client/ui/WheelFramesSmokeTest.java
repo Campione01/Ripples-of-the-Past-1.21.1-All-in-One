@@ -15,6 +15,7 @@ import javax.imageio.ImageIO;
 
 import rotp.core.client.input.controlscheme.WheelExtraRowRules;
 import rotp.core.client.input.controlscheme.WheelPlacementRules;
+import rotp.core.client.ui.hud_power.SkillBarFramesSmokeTest;
 import rotp.core.client.ui.hud_power.SlotFrameAtlas;
 
 /**
@@ -50,6 +51,7 @@ public final class WheelFramesSmokeTest {
 			verifyRadii();
 			verifyPlacement();
 			verifyWheelDrawsBothLooks();
+			SkillBarFramesSmokeTest.run();
 		}
 		catch (IOException e) {
 			throw new IllegalStateException("WheelFramesSmokeTest: " + e, e);
@@ -182,7 +184,7 @@ public final class WheelFramesSmokeTest {
 			int pin = atlas.getRGB(frame.u + 1, frame.v + 2);
 			require(rim >>> 24 == 255 && pin >>> 24 == 255 && pin != rim, frame + ": a one pixel rim with pins on the cut corners");
 			boolean open = frame == SlotFrameAtlas.Frame.PICKED || frame == SlotFrameAtlas.Frame.PICKED_HELD
-					|| frame == SlotFrameAtlas.Frame.PICKED_TINT;
+					|| frame == SlotFrameAtlas.Frame.PICKED_TINT || frame == SlotFrameAtlas.Frame.PICKED_HELD_LIT;
 			int middle = atlas.getRGB(frame.u + s / 2, frame.v + s / 2);
 			require(open ? middle >>> 24 == 0 : middle >>> 24 == 210, frame + (open ? ": open in the middle" : ": a translucent well"));
 			require(colours(atlas, frame.u, frame.v, s, s).size() <= 7, frame + ": a few stepped tones, no gradient");

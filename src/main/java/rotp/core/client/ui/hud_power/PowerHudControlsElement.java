@@ -75,6 +75,7 @@ import com.mojang.datafixers.util.Pair;
 import org.joml.Vector2i;
 
 import net.minecraft.ChatFormatting;
+import net.minecraft.Util;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -316,6 +317,14 @@ public class PowerHudControlsElement extends HudElement {
 		Font font = Minecraft.getInstance().font;
 		Component key = Component.literal("LMB");
 		guiGraphics.drawString(font, key, x + (17 - font.width(key)) / 2, y + (SLOT_HEIGHT - font.lineHeight) / 2 + 2, 0xFFFFFFFF);
+		if (!UiLook.classic()) {
+			for (int i = 0; i < 4; i++) {
+				SlotFrames.renderFrameAround(guiGraphics.pose(), x + 17 + i * SLOT_WIDTH + 3, y + 3, SlotFrameAtlas.Frame.NORMAL,
+						BlitFloat.NO_TINT);
+			}
+			RenderSystem.disableBlend();
+			return;
+		}
 		GuiIcon sprite = getHotbarSprite(4);
 		if (sprite != null) {
 			RenderSystem.enableBlend();
@@ -360,9 +369,8 @@ public class PowerHudControlsElement extends HudElement {
 					SLOT_HEIGHT + 2));
 		}
 		for (HotbarUILine line : hotbars) {
-			boolean hint = line.isSelectingAbility || line.switchHint != null;
 			bounds.add(new ScreenRectangle(getX(), getY() + line.y, line.width,
-					SLOT_HEIGHT + 2 + (hint ? lineHeight + 2 : 0)));
+					SLOT_HEIGHT + 2 + (line.hasTextLine() ? lineHeight + 2 : 0)));
 		}
 		ExtraRowUI row = this.extraRow;
 		if (row != null) {
@@ -467,10 +475,22 @@ public class PowerHudControlsElement extends HudElement {
 		/** The compact bar hides slots on this side, marked by an arrow beside it (CompactStandHotbarWindow). */
 		public boolean hiddenBefore;
 		public boolean hiddenAfter;
+		/** The room an arrow takes in the look the bar is drawn in. */
+		public int markerWidth = CompactStandHotbarWindow.MARKER_WIDTH;
+		/**
+		 * A key opens the bar's choice: the line under it is kept for the number keys it shows then, so that nothing below
+		 * moves. The classic look writes the switch hint there meanwhile; the R775 look shows no instruction line.
+		 */
+		public boolean switchKeyBound;
 
 		/** Where the first slot starts, after the key and the arrow for slots hidden before it. */
 		public int slotsX() {
-			return keybindWidth + (hiddenBefore ? CompactStandHotbarWindow.MARKER_WIDTH : 0);
+			return keybindWidth + (hiddenBefore ? markerWidth : 0);
+		}
+
+		/** Whether the bar keeps a line of text under it. */
+		public boolean hasTextLine() {
+			return isSelectingAbility || switchHint != null || switchKeyBound;
 		}
 	}
 
@@ -653,6 +673,7 @@ public class PowerHudControlsElement extends HudElement {
 				hotbarUI.slots = new ArrayList<>(hotbarUI.slots.subList(visibleRange.startInclusive(), visibleRange.endExclusive()));
 				hotbarUI.hiddenBefore = visibleRange.hiddenBefore();
 				hotbarUI.hiddenAfter = visibleRange.hiddenAfter();
+				hotbarUI.markerWidth = CompactStandHotbarWindow.markerWidth(UiLook.classic());
 				// nothing unlocked yet: no key, no hint and no room for them
 				if (hotbarUI.slots.isEmpty()) {
 					continue;
@@ -661,13 +682,17 @@ public class PowerHudControlsElement extends HudElement {
 				ClientKey hotbarKey = input.getKey();
 				hotbarUI.keybind = getKeyName(hotbarKey, KeyModifier.NONE);
 				hotbarUI.switchHint = null;
+				hotbarUI.switchKeyBound = false;
 				if (hotbar.switchAbilityKey != null) {
 					ClientKey boundKey = hotbar.switchAbilityKey.getKey();
 					if (boundKey != null) {
-						ClientModSettings.Settings settings = ClientModSettings.getSettingsReadOnly();
-						hotbarUI.switchHint = Component.translatable(HotbarSelectionRules.switchHintKey(
-								settings.abilitySelectionWheel, settings.abilitySelectionScroll),
-								getKeyName(boundKey, hotbar.switchAbilityKey.getInputModifier()));
+						hotbarUI.switchKeyBound = true;
+						if (UiLook.classic()) {
+							ClientModSettings.Settings settings = ClientModSettings.getSettingsReadOnly();
+							hotbarUI.switchHint = Component.translatable(HotbarSelectionRules.switchHintKey(
+									settings.abilitySelectionWheel, settings.abilitySelectionScroll),
+									getKeyName(boundKey, hotbar.switchAbilityKey.getInputModifier()));
+						}
 					}
 				}
 				applyTemporalHint(hotbarUI, rowTemporal, hotbarKey);
@@ -689,7 +714,7 @@ public class PowerHudControlsElement extends HudElement {
 		for (var hotbarUI : this.hotbars) {
 			hotbarUI.keybindWidth = maxHotbarKeybindWidth;
 			hotbarUI.width = hotbarUI.slotsX() + hotbarUI.slots.size() * SLOT_WIDTH
-					+ (hotbarUI.hiddenAfter ? CompactStandHotbarWindow.MARKER_WIDTH : 4);
+					+ (hotbarUI.hiddenAfter ? hotbarUI.markerWidth : 4);
 			if (hotbarUI.isSelectingAbility) {
 				int labelX = 18 + hotbarUI.slotsX() - hotbarUI.keybindWidth;
 				for (HotbarSlotUI slot : hotbarUI.slots) {
@@ -728,7 +753,7 @@ public class PowerHudControlsElement extends HudElement {
 				x += SLOT_WIDTH;
 			}
 			y += SLOT_HEIGHT + 2;
-			if (hotbar.isSelectingAbility || hotbar.switchHint != null) {
+			if (hotbar.hasTextLine()) {
 				y += font.lineHeight + 2;
 			}
 		}
@@ -996,7 +1021,8 @@ public class PowerHudControlsElement extends HudElement {
 		boolean controlsEnabled = !InputHandler.inputsDisabled;
 		int alpha = controlsEnabled ? BlitFloat.NO_TINT : 0x40FFFFFF;
 		textColor &= alpha;
-		
+		boolean steel = !UiLook.classic();
+
 		for (BindUI bind : this.binds) {
 			GuiIcon hotbarSprite = getHotbarSprite(bind.slotCount());
 			if (hotbarSprite != null) {
@@ -1024,13 +1050,16 @@ public class PowerHudControlsElement extends HudElement {
 
 				RenderSystem.enableBlend();
 				RenderSystem.defaultBlendFunc();
-				hotbarSprite.render(guiGraphics.pose(), x - 14, y - 14, alpha);
+				if (!steel) {
+					hotbarSprite.render(guiGraphics.pose(), x - 14, y - 14, alpha);
+				}
 
 				for (Map.Entry<InputMethod, AbilityBindUI> abilitySprite : bind.abilities.entrySet()) {
 					AbilityBindUI ability = abilitySprite.getValue();
 					boolean heldReadyToFire = renderHeldReadyToFire(guiGraphics, x, y, ability, mc);
-					if (!heldReadyToFire) {
-						renderRunningWithStandRecalled(guiGraphics, x, y, ability, mc);
+					boolean recalled = !heldReadyToFire && renderRunningWithStandRecalled(guiGraphics, x, y, ability, mc);
+					if (steel) {
+						renderSteelSlot(guiGraphics, x, y, ability, false, heldReadyToFire, recalled, partialTick, alpha);
 					}
 					ItemStack claimingItem = HeldItemButtonClaims.claimingItem(mc.player, claimedButton(ability.key));
 					if (!claimingItem.isEmpty()) {
@@ -1065,10 +1094,15 @@ public class PowerHudControlsElement extends HudElement {
 													.DIRECT_BIND_ACTIVE,
 											alpha);
 					int frameTint = selectionTint.isPresent() ? selectionTint.getAsInt() : alpha;
+					boolean picked = selectionTint.isPresent() || isClicked;
+					if (picked && steel) {
+						renderSteelPick(guiGraphics, x, y, heldReadyToFire, selectionTint.isPresent(),
+								heldReadyToFire ? alpha : selectionTint.orElse(alpha));
+					}
 					if (heldReadyToFire) {
 						frameTint = ARGB32.multiply(alpha, GREEN_SELECTION);
 					}
-					if (selectionTint.isPresent() || isClicked) {
+					if (picked && !steel) {
 						HOTBAR_SELECTION.render(guiGraphics.pose(), x - 15, y - 15, frameTint);
 					}
 					renderTemporalHoldBorder(guiGraphics, x, y, ability, partialTick, alpha);
@@ -1076,6 +1110,9 @@ public class PowerHudControlsElement extends HudElement {
 					x += SLOT_WIDTH;
 				}
 				if (!bind.standItem.isEmpty()) {
+					if (steel) {
+						SlotFrames.renderFrameAround(guiGraphics.pose(), x + 3, y + 3, SlotFrameAtlas.Frame.NORMAL, alpha);
+					}
 					guiGraphics.renderItem(bind.standItem, x + 3, y + 3);
 					RenderSystem.enableBlend();
 					RenderSystem.defaultBlendFunc();
@@ -1103,19 +1140,35 @@ public class PowerHudControlsElement extends HudElement {
 
 				RenderSystem.enableBlend();
 				RenderSystem.defaultBlendFunc();
-				hotbarSprite.render(guiGraphics.pose(), x - 14, y - 14, alpha);
+				if (!steel) {
+					hotbarSprite.render(guiGraphics.pose(), x - 14, y - 14, alpha);
+				}
 				renderOverflowMarkers(guiGraphics, hotbar, x, y, textColor);
+				int slotsX = x;
 
 				for (HotbarSlotUI slot : hotbar.slots) {
 					boolean heldReadyToFire = slot.sprite != null
 							&& renderHeldReadyToFire(guiGraphics, x, y, slot.sprite, mc);
-					if (slot.sprite != null && !heldReadyToFire) {
-						renderRunningWithStandRecalled(guiGraphics, x, y, slot.sprite, mc);
+					boolean recalled = slot.sprite != null && !heldReadyToFire
+							&& renderRunningWithStandRecalled(guiGraphics, x, y, slot.sprite, mc);
+					// shown but not selectable: a locked ability ("Show locked abilities")
+					boolean locked = slot.numberKey < 0;
+					if (steel) {
+						renderSteelSlot(guiGraphics, x, y, slot.sprite, locked, heldReadyToFire, recalled, partialTick, alpha);
 					}
 					if (slot.sprite != null) {
 						renderAbility(guiGraphics, x, y, slot.sprite, mc, partialTick, alpha);
 					}
-					if (slot == hotbar.selected) {
+					if (steel && locked) {
+						SlotFrames.renderPadlock(guiGraphics.pose(), x + 3, y + 3, SlotFrameAtlas.Frame.LOCKED,
+								SlotFrameAtlas.Sprite.PADLOCK, alpha);
+					}
+					if (slot == hotbar.selected && steel) {
+						OptionalInt tint = slot.sprite != null ? hotbarSelectionTint(slot.sprite, alpha) : OptionalInt.empty();
+						renderSteelPick(guiGraphics, x, y, heldReadyToFire, tint.isPresent(),
+								yieldedSelectionTint(hotbar, heldReadyToFire ? alpha : tint.orElse(alpha)));
+					}
+					else if (slot == hotbar.selected) {
 						int selectionTint = alpha;
 						if (slot.sprite != null) {
 							AbilityConditionCheck ability =
@@ -1155,6 +1208,11 @@ public class PowerHudControlsElement extends HudElement {
 					}
 					x += SLOT_WIDTH;
 				}
+				// after every frame: the next slot's frame would cover the pulse's right side
+				if (steel && controlsEnabled && hotbar.highlight && hotbar.selected != null) {
+					renderPickPulse(guiGraphics, slotsX + hotbar.slots.indexOf(hotbar.selected) * SLOT_WIDTH, y,
+							modInput.getHotbarsSelectionTime(), alpha);
+				}
 
 				x = x0;
 				y += SLOT_HEIGHT + 4;
@@ -1185,6 +1243,20 @@ public class PowerHudControlsElement extends HudElement {
 
 	/** Arrows beside a compact bar where it hides slots; slotsX is where its first slot starts. */
 	private static void renderOverflowMarkers(GuiGraphics guiGraphics, HotbarUILine hotbar, int slotsX, int y, int colour) {
+		if (!UiLook.classic()) {
+			// the R775 arrows keep their own light colour and ink outline, dimmed with the bar
+			int tint = colour | 0xFFFFFF;
+			int arrowY = CompactStandHotbarWindow.steelArrowY(y);
+			if (hotbar.hiddenBefore) {
+				SlotFrames.renderSprite(guiGraphics.pose(), CompactStandHotbarWindow.steelArrowX(slotsX, hotbar.slots.size(), true),
+						arrowY, SlotFrameAtlas.Sprite.ARROW_LEFT, tint);
+			}
+			if (hotbar.hiddenAfter) {
+				SlotFrames.renderSprite(guiGraphics.pose(), CompactStandHotbarWindow.steelArrowX(slotsX, hotbar.slots.size(), false),
+						arrowY, SlotFrameAtlas.Sprite.ARROW_RIGHT, tint);
+			}
+			return;
+		}
 		int markerY = y + (SLOT_HEIGHT - CompactStandHotbarWindow.MARKER_HEIGHT) / 2;
 		if (hotbar.hiddenBefore) {
 			fillMarker(guiGraphics, slotsX - CompactStandHotbarWindow.MARKER_WIDTH, markerY, true, colour);
@@ -1223,9 +1295,17 @@ public class PowerHudControlsElement extends HudElement {
 		x += row.keybindWidth;
 		RenderSystem.enableBlend();
 		RenderSystem.defaultBlendFunc();
-		getHotbarSprite(slots.size()).render(guiGraphics.pose(), x - 14, y - 14, alpha);
+		boolean steel = !UiLook.classic();
+		int slotsX = x;
+		if (!steel) {
+			getHotbarSprite(slots.size()).render(guiGraphics.pose(), x - 14, y - 14, alpha);
+		}
 		for (int i = 0; i < slots.size(); i++) {
 			SkillBarExtraRow.Slot slot = slots.get(i);
+			if (steel) {
+				SlotFrames.renderFrameAround(guiGraphics.pose(), x + 3, y + 3,
+						SkillBarFrames.slotFrame(false, false, false, slot.usable(), slot.cooldown() > 0, false), alpha);
+			}
 			RenderSystem.enableBlend();
 			RenderSystem.defaultBlendFunc();
 			BlitFloat.blit(guiGraphics.pose(), mc, slot.icon(), x + 3, y + 3, 16, 16, 0,
@@ -1233,7 +1313,10 @@ public class PowerHudControlsElement extends HudElement {
 			renderCooldownFill(guiGraphics, x, y, slot.cooldown());
 			RenderSystem.enableBlend();
 			RenderSystem.defaultBlendFunc();
-			if (i == row.selected) {
+			if (i == row.selected && steel) {
+				renderSteelPick(guiGraphics, x, y, false, false, row.focused ? alpha : ARGB32.multiply(alpha, OTHER_ROW_SELECTION_TINT));
+			}
+			else if (i == row.selected) {
 				int frameTint = row.focused ? alpha : ARGB32.multiply(alpha, OTHER_ROW_SELECTION_TINT);
 				HOTBAR_SELECTION.render(guiGraphics.pose(), x - 15, y - 15, frameTint);
 				if (controlsEnabled && row.highlight) {
@@ -1244,6 +1327,10 @@ public class PowerHudControlsElement extends HudElement {
 				}
 			}
 			x += SLOT_WIDTH;
+		}
+		if (steel && controlsEnabled && row.highlight && row.selected >= 0 && row.selected < slots.size()) {
+			renderPickPulse(guiGraphics, slotsX + row.selected * SLOT_WIDTH, y, InputHandler.getInstance().getHotbarsSelectionTime(),
+					alpha);
 		}
 		y += SLOT_HEIGHT + 4;
 		if (row.selecting) {
@@ -1285,14 +1372,17 @@ public class PowerHudControlsElement extends HudElement {
 	/*
 	 * 1.16 renderActionIcon: a hold-to-fire action held past its getHoldDurationToFire (heldReadyToFire) filled its slot
 	 * green at the icon's position less 2, 20 by 20, before the icon was drawn; renderAbility draws the icon at x + 3.
+	 * The R775 look frames the slot instead (renderSteelSlot).
 	 */
 	private static boolean renderHeldReadyToFire(GuiGraphics guiGraphics, int x, int y, AbilityBindUI abilityUi, Minecraft mc) {
 		if (mc.player == null || !abilityUi.ability.ability.isHeldReadyToFire(mc.player)) {
 			return false;
 		}
-		guiGraphics.fill(x + 1, y + 1, x + 21, y + 21, HELD_READY_TO_FIRE_FILL);
-		RenderSystem.enableBlend();
-		RenderSystem.defaultBlendFunc();
+		if (UiLook.classic()) {
+			guiGraphics.fill(x + 1, y + 1, x + 21, y + 21, HELD_READY_TO_FIRE_FILL);
+			RenderSystem.enableBlend();
+			RenderSystem.defaultBlendFunc();
+		}
 		return true;
 	}
 
@@ -1304,17 +1394,65 @@ public class PowerHudControlsElement extends HudElement {
 
 	/*
 	 * The owner's 收回仍持續: a skill that goes on with its Stand recalled (Ability#cl_runsWithStandRecalled) has its slot
-	 * lit while the Stand is away, behind the icon as the held-ready fill, in gold.
+	 * lit while the Stand is away, behind the icon as the held-ready fill, in gold; in the R775 look by its amber frame.
 	 */
-	private static void renderRunningWithStandRecalled(GuiGraphics guiGraphics, int x, int y, AbilityBindUI abilityUi, Minecraft mc) {
+	private static boolean renderRunningWithStandRecalled(GuiGraphics guiGraphics, int x, int y, AbilityBindUI abilityUi, Minecraft mc) {
 		Ability ability = abilityUi.ability.ability;
 		if (mc.player == null || !showsRunningWithStandRecalled(StandUtil.getSummonedStand(mc.player) != null,
 				ability.abilityId.powerClass() == PowerClass.STAND, () -> ability.cl_runsWithStandRecalled(mc.player))) {
-			return;
+			return false;
 		}
-		guiGraphics.fill(x + 1, y + 1, x + 21, y + 21, RUNNING_WITH_STAND_RECALLED_FILL);
-		RenderSystem.enableBlend();
-		RenderSystem.defaultBlendFunc();
+		if (UiLook.classic()) {
+			guiGraphics.fill(x + 1, y + 1, x + 21, y + 21, RUNNING_WITH_STAND_RECALLED_FILL);
+			RenderSystem.enableBlend();
+			RenderSystem.defaultBlendFunc();
+		}
+		return true;
+	}
+
+	/** The R775 slot's 20 px frame under its icon at (x + 3, y + 3), by what the slot is doing. */
+	private static void renderSteelSlot(GuiGraphics guiGraphics, int x, int y, @Nullable AbilityBindUI abilityUi, boolean locked,
+			boolean heldReady, boolean recalled, float partialTick, int alpha) {
+		boolean usable = abilityUi == null || slotUsable(abilityUi);
+		boolean cooling = false;
+		if (abilityUi != null) {
+			Ability ability = abilityUi.ability.ability;
+			cooling = cooldownRatio(ability, ClientPowerCache.getPower(ability.abilityId.powerClass()), partialTick) > 0;
+		}
+		SlotFrameAtlas.Frame frame = SkillBarFrames.slotFrame(locked, heldReady, recalled, usable, cooling,
+				SkillBarFrames.heldLit(Util.getMillis()));
+		SlotFrames.renderFrameAround(guiGraphics.pose(), x + 3, y + 3, frame, alpha);
+	}
+
+	/** The R775 picked slot's 22 px ring round the slot at (x, y), over its frame. */
+	private static void renderSteelPick(GuiGraphics guiGraphics, int x, int y, boolean heldReady, boolean tinted, int tint) {
+		SlotFrameAtlas.Frame frame = SkillBarFrames.pickFrame(heldReady, tinted, SkillBarFrames.heldLit(Util.getMillis()));
+		SlotFrames.renderFrameAround(guiGraphics.pose(), x + 3, y + 3, frame, tint);
+	}
+
+	/** While the bar selects, its picked slot's outline pulses in stepped alphas (no wash over the icon). */
+	private static void renderPickPulse(GuiGraphics guiGraphics, int x, int y, float ticks, int alpha) {
+		int pulse = SkillBarFrames.pickPulseAlpha(ticks);
+		if (pulse > 0) {
+			SlotFrames.renderFrameAround(guiGraphics.pose(), x + 3, y + 3, SlotFrameAtlas.Frame.PULSE,
+					ARGB32.multiply(alpha, pulse << 24 | 0xFFFFFF));
+		}
+	}
+
+	/** The tint an add-on gives the bar's selected ability, if any (AbilitySelectionVisualPolicies). */
+	private static OptionalInt hotbarSelectionTint(AbilityBindUI abilityUi, int alpha) {
+		Ability ability = abilityUi.ability.ability;
+		return AbilitySelectionVisualPolicies.selectionTintOverride(ability, ClientPowerCache.getPower(ability.abilityId.powerClass()),
+				drawnCondition(abilityUi.ability), AbilitySelectionSurface.HOTBAR_SELECTED, alpha);
+	}
+
+	/** Whether a slot is drawn usable: not dimmed as unusable (a queued press is), nor given to a held item. */
+	static boolean slotUsable(AbilityBindUI abilityUi) {
+		if (abilityUi.givenToItem) {
+			return false;
+		}
+		ConditionCheck drawn = drawnCondition(abilityUi.ability);
+		return drawn.isPositive() || drawn == ConditionCheck.NEGATIVE_QUEUED;
 	}
 
 	// only a Stand-power ability, only with no Stand out: with the Stand out its own slot drawing tells the state
@@ -1352,8 +1490,20 @@ public class PowerHudControlsElement extends HudElement {
 		return 0.0F;
 	}
 
-	/** The cooldown still to run, filled over the slot's icon from below. */
+	/**
+	 * The cooldown still to run, filled over the slot's icon from below: in the R775 look by the dark veil
+	 * (SlotFrames#renderCooldownVeil), in the classic look by ROTP's white wash.
+	 */
 	public static void renderCooldownFill(GuiGraphics guiGraphics, float x, float y, float ratio) {
+		if (!UiLook.classic()) {
+			SlotFrames.renderCooldownVeil(guiGraphics, x + 3.0F, y + 3.0F, ratio);
+			return;
+		}
+		renderClassicCooldownFill(guiGraphics, x, y, ratio);
+	}
+
+	/** ROTP's cooldown fill: the classic look's, and in either look that of a Stand skin's own wheel. */
+	public static void renderClassicCooldownFill(GuiGraphics guiGraphics, float x, float y, float ratio) {
 		ratio = Mth.clamp(ratio, 0.0F, 1.0F);
 		if (ratio <= 0.0F) {
 			return;
