@@ -67,6 +67,7 @@ import rotp.core.api.client.render.ScopedPlayerModelPoseSmokeTest;
 import rotp.core.api.client.animation.AddonPlayerAnimationsSmokeTest;
 import rotp.core.api.client.animation.AddonStandAnimationsSmokeTest;
 import rotp.core.api.client.render.StandSkinOverridesSmokeTest;
+import rotp.core.client.standskin.OfficialStandModelsSmokeTest;
 import rotp.core.client.standskin.StandSkinIndexSmokeTest;
 import rotp.core.client.sound.barrage.StandCryQueueSmokeTest;
 import rotp.core.client.entityanim.AddonStandOverrideSmokeTest;
@@ -554,6 +555,7 @@ public final class RotpAddonApiSmokeTest {
 		AddonStandOverrideSmokeTest.run();
 		StandSkinOverridesSmokeTest.run();
 		StandSkinIndexSmokeTest.run();
+		OfficialStandModelsSmokeTest.run();
 		StandCryQueueSmokeTest.run();
 		ScopedPlayerModelVisibilitySmokeTest.run();
 		PlayerBaseModelVisibilityPoliciesSmokeTest.run();
