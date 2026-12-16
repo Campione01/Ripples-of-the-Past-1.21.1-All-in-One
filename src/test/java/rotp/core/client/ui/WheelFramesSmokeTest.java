@@ -15,6 +15,7 @@ import javax.imageio.ImageIO;
 
 import rotp.core.client.input.controlscheme.WheelExtraRowRules;
 import rotp.core.client.input.controlscheme.WheelPlacementRules;
+import rotp.core.client.input.controlscheme.WheelPressSmokeTest;
 import rotp.core.client.ui.hud_power.PaperSlotsSmokeTest;
 import rotp.core.client.ui.hud_power.SkillBarFramesSmokeTest;
 import rotp.core.client.ui.hud_power.SlotFrameAtlas;
@@ -54,6 +55,7 @@ public final class WheelFramesSmokeTest {
 			verifyWheelDrawsBothLooks();
 			SkillBarFramesSmokeTest.run();
 			PaperSlotsSmokeTest.run();
+			WheelPressSmokeTest.run();
 		}
 		catch (IOException e) {
 			throw new IllegalStateException("WheelFramesSmokeTest: " + e, e);
