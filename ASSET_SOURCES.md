@@ -168,6 +168,7 @@ use official assets directly:
 | Path under `src/main/resources/assets/jojo_ripples/` | Source |
 | --- | --- |
 | `textures/hud/bars/bar_{horizontal,horizontal_mini,vertical,vertical_mini}_{empty,fill,stamina,scale}.png` (16 files) | official files of the same names, unchanged (202 x 8, 152 x 5, 8 x 102, 5 x 77); they replace the R773 files below |
+| `textures/gui/overlay_hotbar_green.png` | official file of that name, unchanged (512 x 512): the classic skill bar's green slots and selection |
 <!-- end lane HUD-V1 -->
 
 <!-- lane ICONS (R773) -->

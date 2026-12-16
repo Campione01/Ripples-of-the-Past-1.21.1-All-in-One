@@ -126,7 +126,6 @@ public class PowerHudControlsElement extends HudElement {
 		return elementCount > 0 ? HOTBARS[Math.min(elementCount, HOTBARS.length) - 1] : null;
 	}
 	
-	public static final GuiIcon HOTBAR_SELECTION = new GuiIcon(HOTBARS_TEX, 450, 10, 52, 52, 512, 512);
 	private static final GuiIcon WARNING_ICON = new GuiIcon(JojoMod.resLoc("textures/gui/sprites/warning.png"), 16, 16);
 
 	public PowerHudControlsElement(String name, int x0, int y0, int width, int height) { super(name, x0, y0, width, height); }
@@ -325,13 +324,10 @@ public class PowerHudControlsElement extends HudElement {
 			RenderSystem.disableBlend();
 			return;
 		}
-		GuiIcon sprite = getHotbarSprite(4);
-		if (sprite != null) {
-			RenderSystem.enableBlend();
-			RenderSystem.defaultBlendFunc();
-			sprite.render(guiGraphics.pose(), x + 17 - 14, y - 14, BlitFloat.NO_TINT);
-			RenderSystem.disableBlend();
-		}
+		RenderSystem.enableBlend();
+		RenderSystem.defaultBlendFunc();
+		ClassicHotbar.drawRow(guiGraphics.pose(), x + 17, y, 4, null, BlitFloat.NO_TINT);
+		RenderSystem.disableBlend();
 	}
 
 	private HudBox drawnBox(int lineHeight) {
@@ -413,11 +409,11 @@ public class PowerHudControlsElement extends HudElement {
 
 	public static final int SLOT_WIDTH = 20;
 	public static final int SLOT_HEIGHT = 20;
-	private static final int COOLDOWN_OVERLAY_COLOR = 0x7FFFFFFF;
-	/** 1.16 ActionsOverlayGui.renderActionIcon: fillSingleRect(0, 255, 0, 127) behind a held-ready icon. */
-	public static final int HELD_READY_TO_FIRE_FILL = 0x7F00FF00;
 	public static final int RUNNING_WITH_STAND_RECALLED_FILL = 0x7FFFC000;
-	/** 1.16 HotbarRenderer.renderSlotSelection with greenSelection: the frame tinted (0, 1, 0, hotbar alpha). */
+	/**
+	 * 1.16 HotbarRenderer.renderSlotSelection with greenSelection: the frame tinted (0, 1, 0, hotbar alpha); the classic look
+	 * draws such a selection from the official green sheet (classicGreen).
+	 */
 	public static final int GREEN_SELECTION = 0xFF00FF00;
 	/** R773 TS-SUSPEND: the opener filling a locked Temporary Cancel, and the hold's draining border, in gold. */
 	public static final int TEMPORAL_OPENER_FILL = 0x70FFD24A;
@@ -1055,12 +1051,12 @@ public class PowerHudControlsElement extends HudElement {
 				RenderSystem.enableBlend();
 				RenderSystem.defaultBlendFunc();
 				if (!steel) {
-					hotbarSprite.render(guiGraphics.pose(), x - 14, y - 14, alpha);
+					renderClassicBindRow(guiGraphics, bind, x, y, mc, alpha);
 				}
 
 				for (Map.Entry<InputMethod, AbilityBindUI> abilitySprite : bind.abilities.entrySet()) {
 					AbilityBindUI ability = abilitySprite.getValue();
-					boolean heldReadyToFire = renderHeldReadyToFire(guiGraphics, x, y, ability, mc);
+					boolean heldReadyToFire = slotHeldReadyToFire(ability, mc);
 					boolean recalled = !heldReadyToFire && renderRunningWithStandRecalled(guiGraphics, x, y, ability, mc);
 					if (steel) {
 						renderSteelSlot(guiGraphics, x, y, ability, false, heldReadyToFire, recalled, partialTick, alpha);
@@ -1103,11 +1099,9 @@ public class PowerHudControlsElement extends HudElement {
 						renderSteelPick(guiGraphics, x, y, heldReadyToFire, selectionTint.isPresent(),
 								heldReadyToFire ? alpha : selectionTint.orElse(alpha));
 					}
-					if (heldReadyToFire) {
-						frameTint = ARGB32.multiply(alpha, GREEN_SELECTION);
-					}
 					if (picked && !steel) {
-						HOTBAR_SELECTION.render(guiGraphics.pose(), x - 15, y - 15, frameTint);
+						boolean green = classicGreen(heldReadyToFire, frameTint, alpha);
+						ClassicHotbar.drawSelection(guiGraphics.pose(), green, x, y, green ? alpha : frameTint);
 					}
 					renderTemporalHoldBorder(guiGraphics, x, y, ability, partialTick, alpha);
 
@@ -1145,14 +1139,14 @@ public class PowerHudControlsElement extends HudElement {
 				RenderSystem.enableBlend();
 				RenderSystem.defaultBlendFunc();
 				if (!steel) {
-					hotbarSprite.render(guiGraphics.pose(), x - 14, y - 14, alpha);
+					renderClassicHotbarRow(guiGraphics, hotbar, x, y, mc, alpha);
 				}
 				renderOverflowMarkers(guiGraphics, hotbar, x, y, textColor);
 				int slotsX = x;
 
 				for (HotbarSlotUI slot : hotbar.slots) {
 					boolean heldReadyToFire = slot.sprite != null
-							&& renderHeldReadyToFire(guiGraphics, x, y, slot.sprite, mc);
+							&& slotHeldReadyToFire(slot.sprite, mc);
 					boolean recalled = slot.sprite != null && !heldReadyToFire
 							&& renderRunningWithStandRecalled(guiGraphics, x, y, slot.sprite, mc);
 					// shown but not selectable: a locked ability ("Show locked abilities")
@@ -1189,15 +1183,9 @@ public class PowerHudControlsElement extends HudElement {
 															.HOTBAR_SELECTED,
 													alpha);
 						}
-						if (heldReadyToFire) {
-							selectionTint = ARGB32.multiply(alpha, GREEN_SELECTION);
-						}
-						selectionTint = yieldedSelectionTint(hotbar, selectionTint);
-						HOTBAR_SELECTION.render(
-								guiGraphics.pose(),
-								x - 15,
-								y - 15,
-								selectionTint);
+						boolean green = classicGreen(heldReadyToFire, selectionTint, alpha);
+						ClassicHotbar.drawSelection(guiGraphics.pose(), green, x, y,
+								yieldedSelectionTint(hotbar, green ? alpha : selectionTint));
 						
 						if (controlsEnabled && hotbar.highlight) {
 							float time = modInput.getHotbarsSelectionTime();
@@ -1302,7 +1290,7 @@ public class PowerHudControlsElement extends HudElement {
 		boolean steel = !UiLook.classic();
 		int slotsX = x;
 		if (!steel) {
-			getHotbarSprite(slots.size()).render(guiGraphics.pose(), x - 14, y - 14, alpha);
+			ClassicHotbar.drawRow(guiGraphics.pose(), x, y, slots.size(), null, alpha);
 		}
 		for (int i = 0; i < slots.size(); i++) {
 			SkillBarExtraRow.Slot slot = slots.get(i);
@@ -1313,7 +1301,7 @@ public class PowerHudControlsElement extends HudElement {
 			RenderSystem.enableBlend();
 			RenderSystem.defaultBlendFunc();
 			BlitFloat.blit(guiGraphics.pose(), mc, slot.icon(), x + 3, y + 3, 16, 16, 0,
-					slot.usable() ? alpha : ARGB32.multiply(alpha, UNUSABLE_ICON_TINT));
+					slot.usable() ? alpha : ARGB32.multiply(alpha, unusableIconTint()));
 			renderCooldownFill(guiGraphics, x, y, slot.cooldown());
 			RenderSystem.enableBlend();
 			RenderSystem.defaultBlendFunc();
@@ -1322,7 +1310,7 @@ public class PowerHudControlsElement extends HudElement {
 			}
 			else if (i == row.selected) {
 				int frameTint = row.focused ? alpha : ARGB32.multiply(alpha, OTHER_ROW_SELECTION_TINT);
-				HOTBAR_SELECTION.render(guiGraphics.pose(), x - 15, y - 15, frameTint);
+				ClassicHotbar.drawSelection(guiGraphics.pose(), false, x, y, frameTint);
 				if (controlsEnabled && row.highlight) {
 					float time = InputHandler.getInstance().getHotbarsSelectionTime();
 					int highlightAlpha = (int) (ClientUtil.getHighlightAlpha(time + 20F, 40F, 40F, 0.25F, 0.5F) * 255F);
@@ -1374,20 +1362,12 @@ public class PowerHudControlsElement extends HudElement {
 	}
 
 	/*
-	 * 1.16 renderActionIcon: a hold-to-fire action held past its getHoldDurationToFire (heldReadyToFire) filled its slot
-	 * green at the icon's position less 2, 20 by 20, before the icon was drawn; renderAbility draws the icon at x + 3.
-	 * The R775 look frames the slot instead (renderSteelSlot).
+	 * 1.16 ActionsOverlayGui.renderActionIcon: a hold-to-fire action held past its getHoldDurationToFire (heldReadyToFire)
+	 * filled its slot green behind its icon. The classic look draws that slot and its selection from the official green
+	 * sheet (classicGreen), the R775 look frames it (renderSteelSlot).
 	 */
-	private static boolean renderHeldReadyToFire(GuiGraphics guiGraphics, int x, int y, AbilityBindUI abilityUi, Minecraft mc) {
-		if (mc.player == null || !abilityUi.ability.ability.isHeldReadyToFire(mc.player)) {
-			return false;
-		}
-		if (UiLook.classic()) {
-			guiGraphics.fill(x + 1, y + 1, x + 21, y + 21, HELD_READY_TO_FIRE_FILL);
-			RenderSystem.enableBlend();
-			RenderSystem.defaultBlendFunc();
-		}
-		return true;
+	private static boolean slotHeldReadyToFire(AbilityBindUI abilityUi, Minecraft mc) {
+		return mc.player != null && abilityUi.ability.ability.isHeldReadyToFire(mc.player);
 	}
 
 	@Nullable
@@ -1443,6 +1423,42 @@ public class PowerHudControlsElement extends HudElement {
 		}
 	}
 
+	/**
+	 * The classic look's green, the official port's green sheet (DrawHotbar), for 1.16's cues: a slot held ready to fire,
+	 * and a selection a policy tints green (greenSelection); the sheet's green is drawn untinted.
+	 */
+	static boolean classicGreen(boolean heldReadyToFire, int selectionTint, int alpha) {
+		return heldReadyToFire || selectionTint == ARGB32.multiply(alpha, GREEN_SELECTION);
+	}
+
+	/** A key's classic row, cut per slot: a slot green as its selection would be (classicGreen) from the green sheet. */
+	private static void renderClassicBindRow(GuiGraphics guiGraphics, BindUI bind, int x, int y, Minecraft mc, int alpha) {
+		boolean[] green = new boolean[bind.slotCount()];
+		int slot = 0;
+		for (AbilityBindUI ability : bind.abilities.values()) {
+			green[slot++] = classicGreen(slotHeldReadyToFire(ability, mc), bindSelectionTint(ability, alpha), alpha);
+		}
+		ClassicHotbar.drawRow(guiGraphics.pose(), x, y, green.length, green, alpha);
+	}
+
+	/** A hotbar's classic row, cut per slot: a held-ready slot, and the selected one under a green selection, green. */
+	private static void renderClassicHotbarRow(GuiGraphics guiGraphics, HotbarUILine hotbar, int x, int y, Minecraft mc, int alpha) {
+		boolean[] green = new boolean[hotbar.slots.size()];
+		for (int slot = 0; slot < green.length; slot++) {
+			AbilityBindUI sprite = hotbar.slots.get(slot).sprite;
+			green[slot] = sprite != null && classicGreen(slotHeldReadyToFire(sprite, mc),
+					hotbar.slots.get(slot) == hotbar.selected ? hotbarSelectionTint(sprite, alpha).orElse(alpha) : alpha, alpha);
+		}
+		ClassicHotbar.drawRow(guiGraphics.pose(), x, y, green.length, green, alpha);
+	}
+
+	/** The tint a policy gives a key's slot while its bind is active, else the bar's alpha. */
+	private static int bindSelectionTint(AbilityBindUI abilityUi, int alpha) {
+		Ability ability = abilityUi.ability.ability;
+		return AbilitySelectionVisualPolicies.selectionTintOverride(ability, ClientPowerCache.getPower(ability.abilityId.powerClass()),
+				drawnCondition(abilityUi.ability), AbilitySelectionSurface.DIRECT_BIND_ACTIVE, alpha).orElse(alpha);
+	}
+
 	/** The tint an add-on gives the bar's selected ability, if any (AbilitySelectionVisualPolicies). */
 	private static OptionalInt hotbarSelectionTint(AbilityBindUI abilityUi, int alpha) {
 		Ability ability = abilityUi.ability.ability;
@@ -1496,7 +1512,7 @@ public class PowerHudControlsElement extends HudElement {
 
 	/**
 	 * The cooldown still to run, filled over the slot's icon from below: in the R775 look by the dark veil
-	 * (SlotFrames#renderCooldownVeil), in the classic look by ROTP's white wash.
+	 * (SlotFrames#renderCooldownVeil), in the classic look by the official port's white fill.
 	 */
 	public static void renderCooldownFill(GuiGraphics guiGraphics, float x, float y, float ratio) {
 		if (!UiLook.classic()) {
@@ -1506,19 +1522,9 @@ public class PowerHudControlsElement extends HudElement {
 		renderClassicCooldownFill(guiGraphics, x, y, ratio);
 	}
 
-	/** ROTP's cooldown fill: the classic look's, and in either look that of a Stand skin's own wheel. */
+	/** The official port's cooldown fill (ClassicHotbar): the classic look's, and in either look a Stand skin's own wheel's. */
 	public static void renderClassicCooldownFill(GuiGraphics guiGraphics, float x, float y, float ratio) {
-		ratio = Mth.clamp(ratio, 0.0F, 1.0F);
-		if (ratio <= 0.0F) {
-			return;
-		}
-		float iconXFloat = x + 3.0F;
-		float iconYFloat = y + 3.0F;
-		int iconX = Mth.floor(iconXFloat);
-		int iconY = Mth.floor(iconYFloat);
-		int fillY = Mth.floor(iconYFloat + 16.0F * (1.0F - ratio));
-		int fillHeight = Mth.ceil(16.0F * ratio);
-		guiGraphics.fill(iconX, fillY, iconX + 16, Math.min(iconY + 16, fillY + fillHeight), COOLDOWN_OVERLAY_COLOR);
+		ClassicHotbar.drawCooldown(guiGraphics, x, y, ratio);
 	}
 	
 	/**
@@ -1589,23 +1595,42 @@ public class PowerHudControlsElement extends HudElement {
 
 
 
-	/** 1.16 ActionsOverlayGui: brightness 0.2 and alpha 0.5 for an action that cannot be used. */
+	/** 1.16 ActionsOverlayGui: brightness 0.2 and alpha 0.5 for an action that cannot be used; the R775 look's. */
 	public static final int UNUSABLE_ICON_TINT = 0x80333333;
+	/** The official port's abilityColor: an action that cannot be used at brightness 0x60, opaque; the classic look's. */
+	public static final int CLASSIC_UNUSABLE_ICON_TINT = 0xFF606060;
 	/** 1.16 ActionsOverlayGui: brightness 0.75 and alpha 0.75 for a queued action (NEGATIVE_QUEUEABLE). */
 	public static final int QUEUED_ICON_TINT = 0xBFBFBFBF;
 
+	/** The tint of an icon that cannot be used, in the look shown. */
+	public static int unusableIconTint() {
+		return unusableIconTint(UiLook.classic());
+	}
+
+	public static int unusableIconTint(boolean classic) {
+		return classic ? CLASSIC_UNUSABLE_ICON_TINT : UNUSABLE_ICON_TINT;
+	}
+
 	/** A slot's icon tint: as an unusable slot's when its press goes to a held item, else by its ability's condition. */
 	static int slotColor(int alpha, AbilityBindUI abilityUi) {
-		return abilityUi.givenToItem ? ARGB32.multiply(alpha, UNUSABLE_ICON_TINT) : abilityColor(alpha, abilityUi.ability);
+		return slotColor(alpha, abilityUi, UiLook.classic());
+	}
+
+	static int slotColor(int alpha, AbilityBindUI abilityUi, boolean classic) {
+		return abilityUi.givenToItem ? ARGB32.multiply(alpha, unusableIconTint(classic)) : abilityColor(alpha, abilityUi.ability, classic);
 	}
 
 	public static int abilityColor(int color, AbilityConditionCheck ability) {
+		return abilityColor(color, ability, UiLook.classic());
+	}
+
+	public static int abilityColor(int color, AbilityConditionCheck ability, boolean classic) {
 		ConditionCheck drawn = drawnCondition(ability);
 		if (drawn == ConditionCheck.NEGATIVE_QUEUED) {
 			color = ARGB32.multiply(color, QUEUED_ICON_TINT);
 		}
 		else if (!drawn.isPositive()) {
-			color = ARGB32.multiply(color, UNUSABLE_ICON_TINT);
+			color = ARGB32.multiply(color, unusableIconTint(classic));
 		}
 		return color;
 	}

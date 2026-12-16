@@ -125,7 +125,9 @@ the pose key were written for this port.
 The classic UI style shows the HUD of the official Ripples of the Past for
 NeoForge 1.21.1 port by StandoByte, at commit `47ca1ce1` of its repository, with
 the owner's permission to use official assets and code directly: its bar
-textures are taken unchanged, and the classic bars' sizes and places, the
-shrinking Hamon bar and the stamina mini bar's icon and fade follow its code.
+textures and the skill bar's green hotbar sheet are taken unchanged, and the
+classic bars' sizes and places, the shrinking Hamon bar, the stamina mini bar's
+icon and fade, and the skill bar's slot pieces, unusable dim and cooldown fill
+follow its code.
 The files are listed in [ASSET_SOURCES.md](ASSET_SOURCES.md), under "Classic HUD".
 <!-- end lane HUD-V1 -->

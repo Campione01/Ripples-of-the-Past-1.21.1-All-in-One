@@ -19,8 +19,9 @@ import net.minecraft.resources.ResourceLocation;
 /**
  * The HUD's skill bar in its two looks (owner 12-15). The R775 look, the default: a slot frame per slot by what it does
  * (SkillBarFrames), the picked slot's ring, the stepped pick pulse on its outline, the held-ready pins, the dark cooldown
- * veil, the arrows of the compact bar, no instruction line. The classic look: ROTP's hotbar sprite, its fills and its
- * switch hint. Checks the rules, the layout of each look and that the bar draws each look. Run by WheelFramesSmokeTest.
+ * veil, the arrows of the compact bar, no instruction line. The classic look: the official port's hotbar pieces
+ * (ClassicHotbarSmokeTest), the gold recalled fill and the switch hint. Checks the rules, the layout of each look and
+ * that the bar draws each look. Run by WheelFramesSmokeTest.
  */
 public final class SkillBarFramesSmokeTest {
 	private static final String FRAMES = "src/main/resources/assets/jojo_ripples/" + SlotFrameAtlas.TEXTURE;
@@ -43,6 +44,7 @@ public final class SkillBarFramesSmokeTest {
 			verifyArrows();
 			verifyLayoutByLook();
 			verifyBarDrawsBothLooks();
+			ClassicHotbarSmokeTest.run();
 		}
 		catch (IOException e) {
 			throw new IllegalStateException("SkillBarFramesSmokeTest: " + e, e);
@@ -192,10 +194,10 @@ public final class SkillBarFramesSmokeTest {
 				"the bar is laid out by its look");
 		String controls = body(hud, "publicvoidrenderControls(");
 		require(controls.contains("booleansteel=!UiLook.classic();")
-				&& count(controls, "if(!steel){hotbarSprite.render(guiGraphics.pose(),x-14,y-14,alpha);}") == 2
+				&& count(controls, "if(!steel){renderClassicBindRow(") + count(controls, "if(!steel){renderClassicHotbarRow(") == 2
 				&& count(controls, "renderSteelSlot(guiGraphics,x,y,") == 2,
-				"ROTP's hotbar sprite in the classic look, a frame per slot in the R775 one");
-		require(controls.contains("if(picked&&steel){renderSteelPick(") && controls.contains("if(picked&&!steel){HOTBAR_SELECTION.render(")
+				"the official port's rows in the classic look, a frame per slot in the R775 one");
+		require(controls.contains("if(picked&&steel){renderSteelPick(") && controls.contains("if(picked&&!steel){booleangreen=classicGreen(")
 				&& controls.contains("if(slot==hotbar.selected&&steel){") && controls.contains("elseif(slot==hotbar.selected){intselectionTint=alpha;"),
 				"the picked slot's ring by the look");
 		require(controls.contains("renderPickPulse(guiGraphics,slotsX+hotbar.slots.indexOf(hotbar.selected)*SLOT_WIDTH,y,")
@@ -205,19 +207,19 @@ public final class SkillBarFramesSmokeTest {
 				&& controls.contains("if(steel&&locked){SlotFrames.renderPadlock(guiGraphics.pose(),x+3,y+3,SlotFrameAtlas.Frame.LOCKED,"),
 				"a locked slot shown by the setting gets its padlock");
 		String row = body(hud, "privatevoidrenderExtraRow(");
-		require(row.contains("if(!steel){getHotbarSprite(slots.size()).render(guiGraphics.pose(),x-14,y-14,alpha);}")
+		require(row.contains("if(!steel){ClassicHotbar.drawRow(guiGraphics.pose(),x,y,slots.size(),null,alpha);}")
 				&& row.contains("SkillBarFrames.slotFrame(false,false,false,slot.usable(),slot.cooldown()>0,false)")
 				&& row.contains("if(i==row.selected&&steel){renderSteelPick(") && row.contains("renderPickPulse(guiGraphics,slotsX+row.selected*SLOT_WIDTH,y,"),
 				"an add-on's row by the look");
-		require(body(hud, "privatestaticbooleanrenderHeldReadyToFire(").contains(
-						"if(UiLook.classic()){guiGraphics.fill(x+1,y+1,x+21,y+21,HELD_READY_TO_FIRE_FILL);")
+		require(!body(hud, "privatestaticbooleanslotHeldReadyToFire(").contains("fill(")
 				&& body(hud, "privatestaticbooleanrenderRunningWithStandRecalled(").contains(
 						"if(UiLook.classic()){guiGraphics.fill(x+1,y+1,x+21,y+21,RUNNING_WITH_STAND_RECALLED_FILL);"),
-				"the flat green and gold fills are the classic look's; the R775 one frames the slot");
+				"the gold fill is the classic look's, a held-ready slot comes from the green sheet there; the R775 one frames"
+						+ " the slot");
 		require(hud.contains("publicstaticvoidrenderCooldownFill(GuiGraphicsguiGraphics,floatx,floaty,floatratio){if(!UiLook.classic()){"
 						+ "SlotFrames.renderCooldownVeil(guiGraphics,x+3.0F,y+3.0F,ratio);return;}renderClassicCooldownFill(guiGraphics,x,y,ratio);}")
-				&& body(hud, "publicstaticvoidrenderClassicCooldownFill(").contains("COOLDOWN_OVERLAY_COLOR"),
-				"the cooldown: the dark veil in the R775 look, ROTP's white wash in the classic one");
+				&& body(hud, "publicstaticvoidrenderClassicCooldownFill(").contains("ClassicHotbar.drawCooldown(guiGraphics,x,y,ratio);"),
+				"the cooldown: the dark veil in the R775 look, the official white fill in the classic one");
 		String markers = body(hud, "privatestaticvoidrenderOverflowMarkers(");
 		require(markers.startsWith("privatestaticvoidrenderOverflowMarkers(") && markers.contains("if(!UiLook.classic()){")
 				&& markers.contains("SlotFrameAtlas.Sprite.ARROW_LEFT") && markers.contains("SlotFrameAtlas.Sprite.ARROW_RIGHT")
