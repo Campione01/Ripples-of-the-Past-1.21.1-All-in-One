@@ -363,6 +363,10 @@ public final class RotpAddonApiSmokeTest {
 				"ability selection visual policies feature missing");
 		check(RotpAddonApi.supportsFeature(
 				RotpAddonApi
+						.FEATURE_ABILITY_HOTBAR_VISIBILITY_V1),
+				"ability hotbar visibility feature missing");
+		check(RotpAddonApi.supportsFeature(
+				RotpAddonApi
 						.FEATURE_CREEPER_FUSE_SUPPRESSION_PROVIDERS_V1),
 				"Creeper fuse suppression providers feature missing");
 		check(RotpAddonApi.supportsFeature(
