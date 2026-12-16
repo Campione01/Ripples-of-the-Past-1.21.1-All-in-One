@@ -29,6 +29,7 @@ import rotp.core.client.ui.screen_jojomenu.JojoMenuTabs;
 import rotp.core.client.ui.screen_jojomenu.Tab;
 import rotp.core.client.ui.screen_jojomenu.TabCategory;
 import rotp.core.client.ui.utils.BlitFloat;
+import rotp.core.client.ui.utils.CjkText;
 import rotp.core.client.ui.utils.GuiIcon;
 import rotp.core.client.ui.utils.ScrollGrip;
 import rotp.core.client.ui.utils.tooltip.MultiLineScreenTooltip;
@@ -261,7 +262,7 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 		int x = getWindowX(this);
 		int y = getWindowY(this);
 		int width = getWindowWidth();
-		List<FormattedCharSequence> split = minecraft.font.split(skinName, width - 10);
+		List<FormattedCharSequence> split = CjkText.split(minecraft.font, skinName, width - 10);
 		int yStart = y + 12 - (int) (split.size() * 4.5);
 		for (int i = 0; i < split.size(); i++) {
 			FormattedCharSequence line = split.get(i);
