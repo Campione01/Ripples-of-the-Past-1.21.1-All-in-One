@@ -147,3 +147,21 @@ icon and fade, and the skill bar's slot pieces, unusable dim and cooldown fill
 follow its code.
 The files are listed in [ASSET_SOURCES.md](ASSET_SOURCES.md), under "Classic HUD".
 <!-- end lane HUD-V1 -->
+
+<!-- CLASSICSETTINGS -->
+## Classic settings screen from the official sources
+
+The classic look of the settings screen is the official Ripples of the Past for
+NeoForge 1.21.1 settings screen by StandoByte, as of official commit
+`47ca1ce1`, used with the owner's permission. Its layout, sizes, textures and
+widgets follow that version's `ClientModSettingsScreen` (with its logo button
+on the Options screen), `ConfigGuiHelper`, `NumericField`,
+`ScrollingStringButton`, `ScrolleableButtonList`, `ButtonWithImage`,
+`ButtonDecoration`, `StandStatsHexagonForScrolleableList` and
+`StandNameForScrolleableList`, ported to this tree's settings stores (the
+`Classic*` classes under `rotp/core/config/`). The twelve sprite and sprite
+metadata files it draws are taken unchanged and listed in
+[ASSET_SOURCES.md](ASSET_SOURCES.md), under "Classic settings screen". Rows
+the official screen has no widget for, the reset question, the server's edit
+queue and the unit-aware number fields were written for this port.
+<!-- end CLASSICSETTINGS -->

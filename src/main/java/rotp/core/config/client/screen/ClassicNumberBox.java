@@ -1,0 +1,130 @@
+package rotp.core.config.client.screen;
+
+import java.math.BigDecimal;
+
+import javax.annotation.Nullable;
+
+import com.google.gson.JsonElement;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+import rotp.core.config.editor.ConfigEntry;
+import rotp.core.config.editor.ConfigEntry.Kind;
+import rotp.core.config.editor.client.ConfigWidgetRules;
+
+/**
+ * The official screen's NumericField: a value typed takes at once when the setting can hold it, else the text turns red;
+ * a value changed elsewhere (Cancel, Reset) shows at once. A Stand's stat field scrolls by 1, 0.1 with Ctrl, 3 with Shift.
+ * Numbers read in the unit the setting's name gives (ConfigUnits); a text setting takes any text but an empty one.
+ */
+final class ClassicNumberBox extends EditBox {
+	private static final int INVALID = 0xFFFF0000;
+	private final ClassicConfigScreen screen;
+	private final String key;
+	private final boolean text;
+	private final boolean statScroll;
+	private @Nullable JsonElement seen;
+
+	ClassicNumberBox(ClassicConfigScreen screen, ConfigEntry entry, int width, Component name, boolean statScroll) {
+		super(Minecraft.getInstance().font, width, 20, name);
+		this.screen = screen;
+		this.key = entry.key();
+		this.text = entry.kind() == Kind.STRING;
+		this.statScroll = statScroll;
+		if (text) {
+			setMaxLength(256);
+		}
+		else {
+			boolean negative = entry.bounds() == null || entry.bounds().minimum() < 0;
+			setFilter(typed -> isNumber(typed) || isPartialNumber(typed, negative));
+		}
+		setResponder(this::typed);
+		seen = screen.shown(entry);
+		setValue(shownText(entry, seen));
+	}
+
+	private static String shownText(ConfigEntry entry, JsonElement value) {
+		return entry.kind() == Kind.STRING ? value.getAsString() : ConfigWidgetRules.fieldNumber(entry, entry.kind(), value);
+	}
+
+	private static boolean isNumber(String typed) {
+		try {
+			new BigDecimal(typed);
+			return true;
+		}
+		catch (NumberFormatException notANumber) {
+			return false;
+		}
+	}
+
+	static boolean isPartialNumber(String typed, boolean negative) {
+		return switch (typed) {
+			case "", "." -> true;
+			case "-", "-." -> negative;
+			default -> false;
+		};
+	}
+
+	private @Nullable JsonElement parse(ConfigEntry entry, String typed) {
+		return text ? ConfigWidgetRules.parseScalar(Kind.STRING, null, typed) : ConfigWidgetRules.parseNumber(entry, entry.kind(), typed);
+	}
+
+	private void typed(String typed) {
+		ConfigEntry entry = screen.entry(key);
+		if (entry == null) {
+			return;
+		}
+		JsonElement value = parse(entry, typed);
+		if (value != null) {
+			screen.edit(entry, value);
+			seen = screen.shown(entry);
+			setTextColor(DEFAULT_TEXT_COLOR);
+			setTooltip(null);
+		}
+		else {
+			setTextColor(INVALID);
+			Component range = ConfigTooltips.rangeOf(entry);
+			setTooltip(range != null ? Tooltip.create(range) : null);
+		}
+	}
+
+	@Override
+	public void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+		ConfigEntry entry = screen.entry(key);
+		boolean editable = entry != null && screen.editable();
+		active = editable;
+		setEditable(editable);
+		if (entry != null) {
+			JsonElement now = screen.shown(entry);
+			if (!now.equals(seen)) {
+				seen = now;
+				setValue(shownText(entry, now));
+			}
+		}
+		super.renderWidget(graphics, mouseX, mouseY, partialTick);
+	}
+
+	@Override
+	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+		ConfigEntry entry = screen.entry(key);
+		if (active && statScroll && entry != null) {
+			try {
+				BigDecimal delta = new BigDecimal(Screen.hasControlDown() ? "0.1" : Screen.hasShiftDown() ? "3.0" : "1");
+				BigDecimal result = new BigDecimal(getValue()).add(scrollY > 0 ? delta : delta.negate());
+				if (entry.bounds() != null) {
+					result = result.max(BigDecimal.valueOf(entry.bounds().minimum())).min(BigDecimal.valueOf(entry.bounds().maximum()));
+				}
+				setValue(result.toPlainString());
+				return true;
+			}
+			catch (NumberFormatException notANumber) {
+				// a field left empty or half typed does not scroll
+			}
+		}
+		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+	}
+}

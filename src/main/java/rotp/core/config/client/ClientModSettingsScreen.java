@@ -4,7 +4,10 @@ import java.util.List;
 
 import javax.annotation.Nullable;
 
+import rotp.core.client.itemrender.ItemIconModels;
 import rotp.core.client.ui.screen_widgets.ButtonInLayout;
+import rotp.core.client.ui.screen_widgets.ItemButton;
+import rotp.core.config.client.screen.ConfigLook;
 import rotp.core.config.client.screen.ModConfigScreen;
 import rotp.core.core.JojoMod;
 import rotp.core.util.reflection.ClientReflection;
@@ -24,7 +27,7 @@ import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 
-/** The J button on vanilla's Options screen, where players have always found the mod's settings. */
+/** The button on vanilla's Options screen, where players have always found the mod's settings: J, or the logo in the classic look. */
 @EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
 public class ClientModSettingsScreen {
 
@@ -43,12 +46,21 @@ public class ClientModSettingsScreen {
 					.map(b -> (AbstractWidget) b)
 					.toList();
 
-			Component tooltip = Component.translatable("jojo_ripples.config.screen.title");
-			Button settingsButton = Button.builder(Component.literal("J"),
-					__ -> optionsScreen.getMinecraft().setScreen(new ModConfigScreen(optionsScreen, ModConfigScreen.Page.CLIENT)))
-					.bounds(-1, -1, 20, 20)
-					.tooltip(Tooltip.create(tooltip))
-					.build();
+			Button.OnPress open = __ -> optionsScreen.getMinecraft().setScreen(new ModConfigScreen(optionsScreen, ModConfigScreen.Page.CLIENT));
+			Button settingsButton;
+			if (ConfigLook.classic()) {
+				// the official screen's button: the mod's logo item
+				Component tooltip = Component.translatable("jojo_ripples.config");
+				settingsButton = new ItemButton(-1, -1, 20, 20, ItemIconModels.makeIconItem(ItemIconModels.MOD_LOGO), open,
+						Tooltip.create(tooltip), tooltip);
+			}
+			else {
+				Component tooltip = Component.translatable("jojo_ripples.config.screen.title");
+				settingsButton = Button.builder(Component.literal("J"), open)
+						.bounds(-1, -1, 20, 20)
+						.tooltip(Tooltip.create(tooltip))
+						.build();
+			}
 			Layout fuckTheseAbstractions = new ButtonInLayout(settingsButton, button -> {
 				int[] buttonPos = findPosForButton(optionsScreen, otherModdedButtons, button);
 				button.setX(buttonPos[0]);

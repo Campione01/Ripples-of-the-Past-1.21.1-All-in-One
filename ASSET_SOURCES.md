@@ -324,3 +324,17 @@ beside this port's own:
 
 The SHA-256 of each file above is checked by `ClassicLookSmokeTest` (`src/test/java/rotp/core/client/ui/`).
 <!-- end lane CORE-UI classic -->
+
+<!-- CLASSICSETTINGS -->
+## Classic settings screen (official commit 47ca1ce1)
+
+Taken unchanged from the official Ripples of the Past for NeoForge 1.21.1
+sources at commit `47ca1ce1`, with the owner's permission to use official
+assets directly:
+
+| Path under `src/main/resources/assets/jojo_ripples/textures/gui/sprites/` | Source |
+| --- | --- |
+| `widget/button_blue.png`, `widget/button_blue.png.mcmeta`, `widget/button_blue_highlighted.png`, `widget/button_blue_highlighted.png.mcmeta` | official selected-tab and selected-Stand button sprites, unchanged (the `.mcmeta` text with LF line ends) |
+| `widget/button_pressable.png`, `button_pressable_disabled.png`, `button_pressable_highlighted.png`, `button_pressable_selected.png` | official mod column button sprites, unchanged |
+| `settings/stand_disc.png`, `settings/stand_stamina.png`, `settings/stands_break_blocks.png`, `settings/vampire_glowing_eyes.png` | official setting row icons, unchanged; `ability_selection_wheel.png` and `stand_aim_marker.png` were already here, identical |
+<!-- end CLASSICSETTINGS -->

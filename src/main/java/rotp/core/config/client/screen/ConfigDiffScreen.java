@@ -164,7 +164,7 @@ final class ConfigDiffScreen extends PaperDialog {
 		confirm.accept(result -> {
 			if (result.status() == Status.OK) {
 				parent.setStatus(doneMessage, false);
-				minecraft.setScreen(parent);
+				minecraft.setScreen(parent.screen());
 			}
 			else {
 				fail(result.status());
