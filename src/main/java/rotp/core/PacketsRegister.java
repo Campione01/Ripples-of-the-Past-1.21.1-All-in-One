@@ -182,8 +182,9 @@ public class PacketsRegister {
 	// 33: R775 small-body block breaking: the synced common config carries the block Power rank settings.
 	// 34: clientbound interplay cues and elemental state.
 	// 35: Create Lifeform sends the chosen appearance and baby flag with its extra input.
+	// 36: the lifeform picker and owner sync carry appearance and age.
 	// NetworkProtocolFingerprintSmokeTest pins this version to the fingerprint of the wire code.
-	public static final String NETWORK_PROTOCOL_VERSION = "35";
+	public static final String NETWORK_PROTOCOL_VERSION = "36";
 
 	public static void register(RegisterPayloadHandlersEvent event) {
 		PayloadRegistrar registrar = event.registrar(NETWORK_PROTOCOL_VERSION);

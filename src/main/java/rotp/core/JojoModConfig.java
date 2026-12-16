@@ -767,9 +767,9 @@ public class JojoModConfig {
 					.translation("jojo.config.vampiresAggroMobs")
 					.define("vampiresAggroMobs", false), false);
 			undeadMobsSunDamage = ConfigValue.fromSpec(
-					builder.comment("Whether non-player undead mobs take sunlight damage from this mod.")
+					builder.comment("Non-player undead mobs take sunlight damage, including from The Sun, by default (recommended).")
 					.translation("jojo.config.undeadMobsSunDamage")
-					.define("undeadMobsSunDamage", false), false);
+					.define("undeadMobsSunDamage", true), true);
 			vampirismCuringDuration = ConfigValue.fromSpec(
 					builder.comment("Duration of the vampirism curing process in ticks.")
 					.translation("jojo.config.vampirismCuringDuration")

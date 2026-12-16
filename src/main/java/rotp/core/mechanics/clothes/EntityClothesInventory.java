@@ -186,30 +186,19 @@ public class EntityClothesInventory implements Container, SynchronizablePlayerDa
 
 	@Override
 	public void syncToPlayer(ServerPlayer entityAsPlayer) {
-		// is already synced in serverTickUpdate(LivingEntity);
+		sendSnapshot(entityAsPlayer);
 	}
 
 	@Override
 	public void syncToTracking(ServerPlayer trackingPlayer) {
-		Map<ClothesSlotType, ItemStack> nonEmptyItems = null;
+		sendSnapshot(trackingPlayer);
+	}
 
-		for (ClothesSlotType slot : ClothesSlotType.values()) {
-			ItemStack newItem = getClothingPiece(slot);
-			if (!newItem.isEmpty()) {
-				if (nonEmptyItems == null) {
-					nonEmptyItems = Maps.newEnumMap(ClothesSlotType.class);
-				}
-				nonEmptyItems.put(slot, newItem);
-			}
-		}
-
-		if (nonEmptyItems != null) {
-			List<Pair<ClothesSlotType, ItemStack>> list = new ArrayList<>(nonEmptyItems.size());
-			nonEmptyItems.forEach((slot, newItem) -> {
-				list.add(Pair.of(slot, newItem));
-			});
-			PacketDistributor.sendToPlayer(trackingPlayer, new TrClothesItemsPacket(entity.getId(), list));
-		}
+	private void sendSnapshot(ServerPlayer recipient) {
+		// A new client entity needs every slot, independently of the tick delta shared by all viewers.
+		List<Pair<ClothesSlotType, ItemStack>> slots = new ArrayList<>(items.size());
+		items.forEach((slot, item) -> slots.add(Pair.of(slot, item.copy())));
+		PacketDistributor.sendToPlayer(recipient, new TrClothesItemsPacket(entity.getId(), slots));
 	}
 
 
