@@ -41,7 +41,56 @@ public final class HoverTipSmokeTest {
 		verifyButtonSettings();
 		verifyStandInfoBlocks();
 		verifyText();
+		verifyHelperText();
 		System.out.println("Hover tip smoke test passed");
+	}
+
+	// R775 screen helper text (agy core.tsv): an empty list, a missing power, how to click, and a hover that repeats its
+	// button say nothing; a limit once always on the page waits in its item's hover
+	private static void verifyHelperText() {
+		Map<String, List<String>> gone = new LinkedHashMap<>();
+		gone.put("client/ui/screen_jojomenu/GoldExperienceChooseLifeformScreen.java",
+				List.of("\"clear_search\"", "\"no_match\"", "\"jojo_ripples.lifeform.none\"", "\"gene.hint\"", "\"genes.empty\""));
+		gone.put("impl/stands/goldexperience/client/GoldExperienceLifeformsScreen.java",
+				List.of("clear_search", "no_match", "\"empty\""));
+		gone.put("client/ui/screen/follower/FollowerRosterScreen.java",
+				List.of("clear_search", "\"no_match\"", "\"empty\"", "\"hint_pick\"", "\"hint_order\""));
+		gone.put("client/ui/screen/follower/FollowerTooltips.java", List.of("\"tooltip.pick\"", "\"tooltip.unpick\""));
+		gone.put("impl/stands/goldexperience/client/LifeformPointsMeter.java", List.of("\"tooltip.none\""));
+		gone.put("client/ui/screen_jojomenu/BirthOrderSlot.java", List.of("\"none.desc\""));
+		gone.put("impl/powers/hamon/client/HamonStatsScreen.java",
+				List.of("stats.unavailable", "\"hamon.breathing_stat.desc.gap\"", "\"hamon.breathing_stat.desc2\"", "desc2.mask"));
+		gone.put("impl/powers/hamon/client/HamonSkillsScreen.java", List.of("stats.unavailable", "creative_hint", "creative_unlock",
+				"technique_slot.free", "\"hamon.unspent_points\"", "view.titleKey+\".desc\",onlyOne"));
+		gone.put("powersystem/playerpower/client_screens/PlayerPowerSkillsScreen.java", List.of("stats.unavailable",
+				"ability_overview", "creative_hint", "creative_unlock", "\"jojo_ripples.player_power.skills.none\"", "not_selected"));
+		gone.put("powersystem/standpower/client_screens/StandTogglesScreen.java", List.of("key_hint"));
+		gone.put("impl/powers/vampirism/client/VampirismStatsScreen.java", List.of("stats.unavailable"));
+		for (Map.Entry<String, List<String>> file : gone.entrySet()) {
+			String text = compact(source(file.getKey()));
+			for (String part : file.getValue()) {
+				require(!text.contains(part), file.getKey() + " still says " + part);
+			}
+		}
+		String stats = compact(source("impl/powers/hamon/client/HamonStatsScreen.java"));
+		String limits = between(stats, "privatestaticList<Component>breathingLimits(", "privatebooleanrenderStatTooltip(");
+		require(limits.contains("if(data.breathingCanGoDown(player)){lines.add(Component.translatable(\"hamon.breathing_stat.desc3\"));}")
+				&& limits.contains("if(gap>=0){lines.add(Component.translatable(\"hamon.breathing_stat.desc4\",gap));}")
+				&& count(stats, "breathing_stat.desc3") == 1 && count(stats, "breathing_stat.desc4") == 1,
+				"Breathing's decay and cap are not in its hover box alone");
+		require(stats.contains("hoverTip.offer(\"breathing\",windowX+CONTENT_X,breathingStatContentY,CONTENT_WIDTH,"
+				+ "breathingEndContentY-breathingStatContentY,mouseX,contentY,()->breathingLimits(data,player));"),
+				"Breathing's name and line do not offer its hover box");
+		require(count(stats, "hoverTip.render(gui,font,mouseX,mouseY);") == 3 && count(stats, "hoverTip.cancel();") == 3,
+				"the stats page does not draw its hover box on each way out, or keeps it on a click, scroll or drag");
+		require(count(stats, "training.average.desc") == 1 && between(stats, "privatevoidrenderExercisesAverageTooltip(",
+				"privatevoidrenderCompletedExerciseTooltip(").contains("\"jojo_ripples.hamon.training.average.desc\""),
+				"the training bar's rule is not in the bar's own tooltip");
+		String skills = compact(source("impl/powers/hamon/client/HamonSkillsScreen.java"));
+		require(count(skills, "techniques.tab.desc.only_one") == 1 && between(skills, "privateComponentpickTechniqueTooltip(",
+				"returntooltip;}").contains("if(!HamonData.mixHamonTechniques()){lines.add(Component.translatable("
+				+ "\"hamon.techniques.tab.desc.only_one\")"), "the one-technique rule is not in the pick button's tooltip");
+		require(skills.contains("elseif(view!=View.TECHNIQUE){renderTabDescription(gui);}"), "the techniques' tab still says its description");
 	}
 
 	// the Stand toggles and two Stand display settings are rows of the settings too: their own screens' buttons show the
@@ -105,6 +154,12 @@ public final class HoverTipSmokeTest {
 		require(skins.contains("renderStandModel(gui,windowX+45,") && skins.contains("renderStandModel(gui,windowX+60,")
 				&& skins.contains("renderSkinIcon(gui,skin,windowX+52,"),
 				"the model's figures or its icon left the middle StandInfoBlocks.MODEL_MIDDLE names");
+		// L1: Hey Ya! is no EntityStandType and its info page showed nothing where the model goes
+		String bare = compact(source("client/standskin/StandSkinsScreen.java").replaceAll("(?m)//.*$", ""));
+		String info = bare.substring(bare.indexOf("publicvoidrenderInStandInfo("), bare.indexOf("publicvoidrenderAdditional("));
+		require(info.contains("if(drawn){") && info.contains("infoFront);return;}}")
+				&& info.endsWith("}renderSkinIcon(gui,skin,windowX+52,windowY+100,48);}@ApiStatus.NonExtendable"),
+				"a Stand the page cannot draw as a model, an entity-less one too, does not show its icon there");
 		for (String handler : List.of("mouseClicked(doublemouseX,doublemouseY,intbutton){hoverTip.cancel();",
 				"mouseDragged(doublemouseX,doublemouseY,intbutton,doubledragX,doubledragY){hoverTip.cancel();",
 				"mouseScrolled(doublemouseX,doublemouseY,doublescrollX,doublescrollY){hoverTip.cancel();")) {

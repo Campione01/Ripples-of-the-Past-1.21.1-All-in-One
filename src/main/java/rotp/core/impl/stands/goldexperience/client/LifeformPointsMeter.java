@@ -138,7 +138,7 @@ public final class LifeformPointsMeter {
 
     /**
      * Hovering the meter: the points held of the cap, then every record holding some, the one freed soonest first, with
-     * the time it has left counted on by the client; then how points are freed.
+     * the time it has left counted on by the client (nothing when none holds any); then how points are freed.
      */
     public static List<Component> tooltip(LifeformBudgetView view, long now) {
         List<Component> lines = new ArrayList<>();
@@ -147,10 +147,7 @@ public final class LifeformPointsMeter {
             lines.add(Component.translatable(TEXT + "tooltip.over", view.used(), view.cap()).withColor(PaperKit.ERROR & 0xFFFFFF));
         }
         List<LifeformBudgetView.Held> held = soonestFirst(view.held(), view.heardAt(), now);
-        if (held.isEmpty()) {
-            lines.add(Component.translatable(TEXT + "tooltip.none"));
-        }
-        else {
+        if (!held.isEmpty()) {
             lines.add(Component.translatable(TEXT + "tooltip.held"));
             for (LifeformBudgetView.Held record : held.subList(0, Math.min(TOOLTIP_RECORDS, held.size()))) {
                 String left = GoldExperienceLifeformText.age(record.ticksLeftAt(view.heardAt(), now));

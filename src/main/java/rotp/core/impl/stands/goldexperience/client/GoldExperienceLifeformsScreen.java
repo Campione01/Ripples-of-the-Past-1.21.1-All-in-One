@@ -553,12 +553,12 @@ public class GoldExperienceLifeformsScreen extends Screen implements IJojoMenuSc
         return inner - titleWidth - 8 >= meterWithLabel;
     }
 
+    // only while the list is asked for: an empty list or search says nothing
     private void renderEmptyMessage(GuiGraphics graphics) {
-        if (rows != null && !rows.isEmpty() && (list == null || !list.children().isEmpty())) {
+        if (rows != null) {
             return;
         }
-        Component text = rows != null && !rows.isEmpty() ? Component.translatable("jojo_ripples.choose_lifeform.no_match")
-                : Component.translatable(TEXT + (rows == null ? "loading" : "empty"));
+        Component text = Component.translatable(TEXT + "loading");
         List<FormattedCharSequence> lines = PaperKit.fit(font, text.getString(), right - left - 24, 3);
         int bottom = bottomY() - GAP;
         int y = listTop() + (bottom - listTop()) / 2 - lines.size() * 5;
@@ -568,7 +568,7 @@ public class GoldExperienceLifeformsScreen extends Screen implements IJojoMenuSc
         }
     }
 
-    // over the points at once: the points held and by whom, each with its time counted on; the search's cross and tip
+    // over the points at once: the points held and by whom, each with its time counted on; the search's tip
     private void renderTips(GuiGraphics graphics, int mouseX, int mouseY) {
         List<Component> lines = null;
         ClientTooltipPositioner positioner = DefaultTooltipPositioner.INSTANCE;
@@ -584,10 +584,8 @@ public class GoldExperienceLifeformsScreen extends Screen implements IJojoMenuSc
             }
             positioner = new BelowOrAboveWidgetTooltipPositioner(meterBox);
         }
-        else if (searchBox != null && searchBox.overClear(mouseX, mouseY)) {
-            lines = List.of(Component.translatable("jojo_ripples.choose_lifeform.clear_search"));
-        }
-        else if (searchBox != null && !searchBox.isFocused() && searchBox.isMouseOver(mouseX, mouseY)) {
+        else if (searchBox != null && !searchBox.overClear(mouseX, mouseY) && !searchBox.isFocused()
+                && searchBox.isMouseOver(mouseX, mouseY)) {
             lines = List.of(Component.translatable("jojo_ripples.choose_lifeform.search_tip"));
         }
         if (lines != null) {

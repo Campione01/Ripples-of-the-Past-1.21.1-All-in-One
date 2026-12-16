@@ -423,7 +423,10 @@ public final class LifeformFrontendSmokeTest {
 		check(tooltip.size() == 1 + 1 + 1 + LifeformPointsMeter.TOOLTIP_RECORDS + 1 + 1,
 				"title, over, held, 8 records, more, release: " + tooltip.size());
 		texts.addAll(tooltip);
-		texts.addAll(LifeformPointsMeter.tooltip(LifeformBudgetView.NONE, 0));
+		List<Component> idle = LifeformPointsMeter.tooltip(LifeformBudgetView.NONE, 0);
+		check(idle.size() == 2 && key(idle.get(1)).endsWith("tooltip.release"),
+				"no record held: the title and how points are freed, no line saying none is held: " + idle.size());
+		texts.addAll(idle);
 		check(key(LifeformPointsMeter.points(1)).endsWith("points.one") && key(LifeformPointsMeter.points(2)).endsWith("points"),
 				"one point and many points");
 		check(args(LifeformPointsMeter.statusTooltip(view, Fit.FITS, 2))[0].equals(1),

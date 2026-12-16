@@ -54,8 +54,6 @@ public final class FollowerRosterList extends HamonList<FollowerRosterList.Entry
 	private static final int SIDE_BUTTON = 20;
 	// the words stop this short of the scroll bar
 	private static final int BAR_GAP = 4;
-	// over the creature, which the inventory drawing puts in front of the slot
-	private static final float RING_Z = 300F;
 	// half the head's 16 pixels: whole texels at every even GUI scale (the owner's 4K is 6)
 	static final int STAND_HEAD = LifeformStandHead.LINE_SIZE;
 	static final int STAND_GAP = 6;
@@ -205,7 +203,7 @@ public final class FollowerRosterList extends HamonList<FollowerRosterList.Entry
 						Math.round(Math.sqrt(pos.distanceToSqr(player.position())))));
 			}
 			return FollowerTooltips.row(row, screen.elapsedTicks(), title(row).line(FollowerTooltips.KIND), LifeformStandHead::name,
-					place, screen.isPicked(row));
+					place);
 		}
 
 		@Override
@@ -228,14 +226,11 @@ public final class FollowerRosterList extends HamonList<FollowerRosterList.Entry
 
 			// the creature in a Hamon slot: gold while picked, closed while it takes no orders
 			HamonWindow.slot(graphics, theme, left, slotY, FollowerRosterLine.slot(screen.isPicked(row), row.orderable()));
-			LifeformSlotIcon.render(graphics, subtype(row), screen.liveEntity(row), left, slotY);
 			boolean cursorOn = hovering && row.orderable() || button.isFocused();
 			if (cursorOn) {
-				graphics.pose().pushPose();
-				graphics.pose().translate(0, 0, RING_Z);
 				HamonWindow.slotHover(graphics, theme, left, slotY);
-				graphics.pose().popPose();
 			}
+			LifeformSlotIcon.render(graphics, subtype(row), screen.liveEntity(row), left, slotY);
 			int textX = left + TEXT_X;
 			int lineOne = slotY + 4;
 			int lineTwo = slotY + 15;

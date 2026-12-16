@@ -53,8 +53,6 @@ public class VampirismStatsScreen extends PlaceholderScreen {
         Component title = Component.translatable("jojo_ripples.vampirism.stats.tab");
         PaperKit.text(gui, font, title, windowX + (getWindowWidth() - font.width(title)) / 2, y, PaperKit.INK);
         if (data == null) {
-            drawWrapped(gui, Component.translatable("jojo_ripples.vampirism.stats.unavailable"),
-                    x, y + 24, contentWidth, PaperKit.INK_SOFT);
             return;
         }
 
