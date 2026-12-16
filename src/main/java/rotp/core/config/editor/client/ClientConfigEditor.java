@@ -58,6 +58,7 @@ public final class ClientConfigEditor {
 	private static final String BROADCAST = "broadcasted";
 	private static final String CLOTHES = "clothes";
 	private static final String HUD_LAYOUT = "hudLayout";
+	private static final String STAND_SKIN_PRESETS = "standSkinPresets";
 	private static final String CLIENT_LABEL = "jojo_ripples.config.client.";
 	private static final String DISPLAY_LABEL = "jojo_ripples.stand_display.";
 	private static final String TOGGLE_LABEL = "jojo_ripples.stand_toggles.";
@@ -258,6 +259,9 @@ public final class ClientConfigEditor {
 				// HUD layout screen, and this row is hidden there (ConfigWidgetRules), in a group of its own so no reset moves it
 				integer("hudLayout.version", HUD_LAYOUT, null, 1, Integer.MAX_VALUE,
 						s -> s.hudLayout.version, (s, v) -> s.hudLayout.version = v),
+				// the same for the skins picked ahead for Stands (StandSkinPresets), picked on the Stand skins tab
+				integer("standSkinPresets.version", STAND_SKIN_PRESETS, null, 1, Integer.MAX_VALUE,
+						s -> s.standSkinPresets.version, (s, v) -> s.standSkinPresets.version = v),
 
 				bool("standAura.enabled", STAND_AURA, DISPLAY_LABEL + "aura_enabled", s -> s.standAura.enabled, (s, v) -> s.standAura.enabled = v),
 				enumeration("standAura.mode", STAND_AURA, DISPLAY_LABEL + "aura_mode", StandAuraSettings.Mode.class,
