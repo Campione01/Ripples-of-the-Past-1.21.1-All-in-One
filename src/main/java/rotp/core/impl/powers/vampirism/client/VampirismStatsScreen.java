@@ -78,7 +78,12 @@ public class VampirismStatsScreen extends PlaceholderScreen {
                 statusText(data.isVampireHamonUser()), data.getPrevHamonCharacter()),
                 x, textY + 3, contentWidth, PaperKit.INK);
         drawWrapped(gui, Component.translatable("jojo_ripples.vampirism.stats.backbone",
-                data.getBackboneTicks()), x, textY + 5, contentWidth, PaperKit.INK_SOFT);
+                backboneSeconds(data.getBackboneTicks())), x, textY + 5, contentWidth, PaperKit.INK_SOFT);
+    }
+
+    /** The backbone counter runs in game ticks; the screen shows seconds. */
+    public static String backboneSeconds(int ticks) {
+        return String.format(Locale.ROOT, "%.1f", Math.max(ticks, 0) / 20.0F);
     }
 
     private Component statusText(boolean value) {
