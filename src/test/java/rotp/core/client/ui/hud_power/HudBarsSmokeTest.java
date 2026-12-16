@@ -14,6 +14,9 @@ import javax.imageio.ImageIO;
 import rotp.core.client.ui.UiLook;
 import rotp.core.client.ui.hud_layout.CoreHudLayout;
 import rotp.core.client.ui.hud_layout.HudBox;
+import rotp.core.config.client.ClientModSettings;
+import rotp.core.config.client.HudBarNumbers;
+import rotp.core.config.client.UiStyle;
 
 /**
  * The HUD bars in their two looks (owner 12-15). The R775 look, the default (SteelBars, textures/hud/v1/bars): the even-rim
@@ -97,7 +100,21 @@ public final class HudBarsSmokeTest {
 	private static void verifyLooks() {
 		require(UiLook.DEFAULT == UiLook.NEW && Arrays.equals(UiLook.values(), new UiLook[] {UiLook.NEW, UiLook.CLASSIC}),
 				"a new install shows the R775 look, the classic look is the one other choice");
-		require(UiLook.current() == UiLook.DEFAULT && !UiLook.classic(), "with no choice made the R775 look shows");
+		require(UiLook.current() == UiLook.DEFAULT && !UiLook.classic(), "with no settings loaded the R775 look shows");
+		require(UiLook.of(new ClientModSettings.Settings().uiStyle) == UiLook.DEFAULT && UiLook.of(null) == UiLook.DEFAULT,
+				"the setting's default is the default look");
+		require(UiLook.of(UiStyle.CLASSIC) == UiLook.CLASSIC && UiLook.of(UiStyle.NEW) == UiLook.NEW, "each choice its look");
+		require(BarReadout.visibility() == BarReadout.Visibility.ON_CHANGE
+						&& BarReadout.visibility(new ClientModSettings.Settings().hudBarNumbers) == BarReadout.Visibility.ON_CHANGE
+						&& BarReadout.visibility(HudBarNumbers.ALWAYS) == BarReadout.Visibility.ALWAYS
+						&& BarReadout.visibility(HudBarNumbers.OFF) == BarReadout.Visibility.OFF
+						&& BarReadout.visibility((HudBarNumbers) null) == BarReadout.Visibility.ON_CHANGE,
+				"the bars' numbers follow the setting, while the value changes by default");
+		String look = compact(source("client/ui/UiLook.java"));
+		String readout = compact(source("client/ui/hud_power/BarReadout.java"));
+		require(look.contains("returnsettings!=null?of(ClientModSettings.getSettingsReadOnly().uiStyle):DEFAULT;")
+						&& readout.contains("returnsettings!=null?visibility(ClientModSettings.getSettingsReadOnly().hudBarNumbers):Visibility.ON_CHANGE;"),
+				"the look and the numbers read the client settings once they are loaded");
 	}
 
 	private static void verifyHousing() throws IOException {

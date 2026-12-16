@@ -1,6 +1,10 @@
 package rotp.core.client.ui.hud_power;
 
+import javax.annotation.Nullable;
+
 import rotp.core.compat.v1_21_4.missingmethods.ARGB;
+import rotp.core.config.client.ClientModSettings;
+import rotp.core.config.client.HudBarNumbers;
 
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -33,9 +37,21 @@ public final class BarReadout {
 
 	private BarReadout() {}
 
-	/** The player's choice for the numbers beside the bars. */
+	/** The player's choice for the numbers beside the bars ({@code ClientModSettings.hudBarNumbers}). */
 	public static Visibility visibility() {
-		return Visibility.ON_CHANGE;
+		ClientModSettings settings = ClientModSettings.getInstance();
+		return settings != null ? visibility(ClientModSettings.getSettingsReadOnly().hudBarNumbers) : Visibility.ON_CHANGE;
+	}
+
+	public static Visibility visibility(@Nullable HudBarNumbers numbers) {
+		if (numbers == null) {
+			return Visibility.ON_CHANGE;
+		}
+		return switch (numbers) {
+			case ON_CHANGE -> Visibility.ON_CHANGE;
+			case ALWAYS -> Visibility.ALWAYS;
+			case OFF -> Visibility.OFF;
+		};
 	}
 
 	/** The number's opacity, 0..255: 0 draws nothing. */
