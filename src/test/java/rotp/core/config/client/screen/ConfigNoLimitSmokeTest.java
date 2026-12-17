@@ -14,11 +14,13 @@ import rotp.core.config.editor.ConfigEntry.Bounds;
 import rotp.core.config.editor.ConfigEntry.Kind;
 import rotp.core.config.editor.ConfigEntry.Restart;
 import rotp.core.config.editor.ConfigEntry.Side;
+import rotp.core.config.editor.client.ConfigWidgetRules;
 
 /**
  * R775: Cream's void ball lasts Integer.MAX_VALUE ticks by default, and the settings screen wrote its value and its
  * default as "107374182.35 s". A number from a hundred million up, of a setting whose maximum is that large too (the
- * range line's rule, ConfigWidgetRules.noUpperLimit), reads "No limit" wherever PaperUi.valueText writes a value.
+ * range line's and the number boxes' rule, ConfigWidgetRules.noLimitValue), reads "No limit" wherever
+ * PaperUi.valueText writes a value.
  */
 public final class ConfigNoLimitSmokeTest {
 	private static int checks;
@@ -53,9 +55,9 @@ public final class ConfigNoLimitSmokeTest {
 		require(!ConfigNoLimit.reads(bounded, bounded.value()) && !ConfigNoLimit.reads(unbounded, unbounded.value())
 						&& !ConfigNoLimit.reads(color, color.value()),
 				"a setting with a real maximum, or none known, reads \"No limit\"");
-		require(ConfigNoLimit.noUpperLimit(voidBall) && ConfigNoLimit.noUpperLimit(decimal) && !ConfigNoLimit.noUpperLimit(bounded)
-						&& !ConfigNoLimit.noUpperLimit(unbounded) && ConfigNoLimit.FROM == 1e8,
-				"the rule is not the range line's (a maximum of a hundred million or more)");
+		require(ConfigWidgetRules.noUpperLimit(voidBall) && ConfigWidgetRules.noUpperLimit(decimal)
+						&& !ConfigWidgetRules.noUpperLimit(bounded) && !ConfigWidgetRules.noUpperLimit(unbounded),
+				"the range line's rule is not a maximum of a hundred million or more");
 		ConfigEntry toggle = new ConfigEntry("rotp_x/enabled", "rotp_x", Side.SERVER, Kind.BOOLEAN, null,
 				new JsonPrimitive(true), new JsonPrimitive(true), new Bounds(0, 1e9), null, List.of(), Restart.NONE, false, null);
 		require(!ConfigNoLimit.reads(toggle, toggle.value()) && !ConfigNoLimit.reads(voidBall, new JsonPrimitive("2147483647"))
@@ -70,6 +72,11 @@ public final class ConfigNoLimitSmokeTest {
 				+ "ConfigNoLimit.TEXT,\"Nolimit\");}", text + "staticComponentvalueText(ConfigEntryentry,JsonElementvalue){"
 				.length()), "the value text does not write \"No limit\" first");
 		require(ConfigNoLimit.TEXT.equals("jojo_ripples.config.screen.no_limit"), "the text's key moved");
+		// one rule for the value text, the range line and the number boxes (R775 merge of the UI and settings lanes)
+		String own = compact("src/main/java/rotp/core/config/client/screen/ConfigNoLimit.java");
+		require(own.contains("&&ConfigWidgetRules.noLimitValue(entry,value);") && !own.contains("1e8")
+						&& !own.contains("bounds()") && !own.contains("getAsDouble"),
+				"the value text keeps a no-limit line of its own");
 		require(compact("src/main/java/rotp/core/config/client/screen/ConfigTooltips.java")
 						.contains("lines.add(Component.translatable(TEXT+\"default\",PaperUi.valueText(entry,entry.defaultValue())));")
 						&& compact("src/main/java/rotp/core/config/client/screen/ConfigRowList.java")
