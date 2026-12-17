@@ -1,6 +1,7 @@
 package rotp.core.gametest;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -8,6 +9,8 @@ import java.util.Set;
 import java.util.UUID;
 
 import rotp.core.JojoModConfig;
+import rotp.core.api.stand.StandUniquenessApi;
+import rotp.core.command.configpack.PlayerStandAssignmentConfig;
 import rotp.core.core.JojoMod;
 import rotp.core.mechanics.standarrow.StandArrowItem;
 import rotp.core.powersystem.PowerClass;
@@ -16,6 +19,7 @@ import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.StandUtil.StandRandomPoolFilter;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.ServerDuplicateCounter.StandHolders;
+import rotp.core.subsystems.uniqueness.StandUniqueness;
 import com.mojang.authlib.GameProfile;
 import com.mojang.datafixers.util.Either;
 
@@ -42,6 +46,105 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class StandPoolFilterGameTests {
+
+	@GameTest(template = "empty")
+	public static void discStandsLeaveAwakeningPoolsBeforeWeights(GameTestHelper helper) {
+		StandHolders holders = StandHolders.get(helper.getLevel().getServer());
+		List<StandType> choices = freeChoices(holders);
+		StandType recorded = choices.getFirst();
+		StandType other = choices.getLast();
+		ModConfigSpec.ConfigValue<StandRandomPoolFilter> mode = specValue("standArrowMode");
+		StandRandomPoolFilter previousMode = mode.get();
+		var exclusion = discExclusion();
+		boolean previousExclusion = exclusion.get();
+		UUID disc = UUID.randomUUID();
+		UUID first = UUID.randomUUID();
+		UUID second = UUID.randomUUID();
+		FakePlayer player = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), "DiscPool"));
+		try {
+			mode.set(StandRandomPoolFilter.NONE);
+			exclusion.set(true);
+			PlayerStandAssignmentConfig.addAssignedStand(player.getGameProfile(), recorded.getId());
+			holders.putOnDisc(disc, recorded.getId());
+			helper.assertTrue(StandUtil.randomStandOrError(player, player.getRandom()).right().isPresent(),
+					"An assigned Stand on a disc must leave even the unrestricted awakening pool");
+			helper.assertTrue(StandUtil.unadjustedRandomStandOrError(player, player.getRandom()).left().orElse(null) == recorded
+					&& StandUniquenessApi.canPlayerGain(player, recorded.getId()),
+					"A disc must not veto direct grants or administrative rolls");
+			exclusion.set(false);
+			helper.assertTrue(StandUtil.randomStandOrError(player, player.getRandom()).left().orElse(null) == recorded,
+					"Turning off disc exclusion did not restore the candidate");
+			exclusion.set(true);
+			PlayerStandAssignmentConfig.addAssignedStand(player.getGameProfile(), other.getId());
+			holders.setHeld(first, other.getId());
+			holders.setHeld(second, other.getId());
+			mode.set(StandRandomPoolFilter.LEAST_TAKEN);
+			helper.assertTrue(StandUtil.unadjustedRandomStandOrError(player, player.getRandom()).left().orElse(null) == recorded
+					&& StandUtil.randomStandOrError(player, player.getRandom()).left().orElse(null) == other,
+					"LEAST_TAKEN ranked a disc before removing it from the awakening pool");
+			holders.takeFromDisc(disc, recorded.getId());
+			helper.assertTrue(StandUtil.randomStandOrError(player, player.getRandom()).left().orElse(null) == recorded,
+					"The last disc record was removed but its Stand remained excluded");
+		}
+		finally {
+			holders.takeFromDisc(disc, recorded.getId());
+			holders.setHeld(first, null);
+			holders.setHeld(second, null);
+			PlayerStandAssignmentConfig.clearAssignedStands(player.getGameProfile());
+			exclusion.set(previousExclusion);
+			mode.set(previousMode);
+			player.discard();
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty")
+	public static void recordedDiscBlocksClaimsAndDelayedArrowPicks(GameTestHelper helper) {
+		StandHolders holders = StandHolders.get(helper.getLevel().getServer());
+		List<StandType> choices = freeChoices(holders);
+		StandType chosen = choices.getFirst();
+		StandType fallback = choices.getLast();
+		ModConfigSpec.ConfigValue<StandRandomPoolFilter> mode = specValue("standArrowMode");
+		StandRandomPoolFilter previousMode = mode.get();
+		var exclusion = discExclusion();
+		boolean previousExclusion = exclusion.get();
+		UUID disc = UUID.randomUUID();
+		FakePlayer player = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), "DiscVirus"));
+		try {
+			mode.set(StandRandomPoolFilter.NONE);
+			exclusion.set(true);
+			PlayerStandAssignmentConfig.addAssignedStand(player.getGameProfile(), chosen.getId());
+			helper.assertTrue(StandUtil.randomStandOrError(player, player.getRandom()).left().orElse(null) == chosen,
+					"The Arrow must be able to choose the Stand before it goes on a disc");
+			holders.putOnDisc(disc, chosen.getId());
+			PlayerStandAssignmentConfig.addAssignedStand(player.getGameProfile(), fallback.getId());
+			helper.assertTrue(StandUtil.validateAwakeningClaim(player, chosen, null).right().isPresent(),
+					"An override could still claim a Stand on a disc");
+			helper.assertTrue(StandUniqueness.playerStandAtArrowGrant(player, chosen).result().left().orElse(null) == fallback,
+					"The virus kept a choice that went on a disc after the piercing");
+			helper.assertTrue(StandUniqueness.playerStandAtArrowGrant(player, null).result().left().orElse(null) == fallback,
+					"A fresh meteorite roll ignored the disc");
+		}
+		finally {
+			holders.takeFromDisc(disc, chosen.getId());
+			PlayerStandAssignmentConfig.clearAssignedStands(player.getGameProfile());
+			exclusion.set(previousExclusion);
+			mode.set(previousMode);
+			player.discard();
+		}
+		helper.succeed();
+	}
+
+	private static List<StandType> freeChoices(StandHolders holders) {
+		return StandUtil.standsForPlayerArrow()
+				.filter(stand -> holders.getOnDisc(stand.getId()) == 0 && stand.getStandStats().getRandomWeight() > 0)
+				.sorted(Comparator.comparingInt(stand -> holders.counter.getSeenOnServer(stand.getId())))
+				.limit(2).toList();
+	}
+
+	private static ModConfigSpec.ConfigValue<Boolean> discExclusion() {
+		return JojoModConfig.COMMON_SPEC.getValues().get(List.of("Stand settings", "Stand uniqueness", "excludeDiscStands"));
+	}
 
 	@GameTest(template = "empty", timeoutTicks = 40)
 	public static void standArrowModeFollowsServerWideTakenStands(GameTestHelper helper) {

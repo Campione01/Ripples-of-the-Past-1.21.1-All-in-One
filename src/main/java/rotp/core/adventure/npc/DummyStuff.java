@@ -73,16 +73,15 @@ public class DummyStuff {
 			if (!level.isClientSide()) {
 				StandPower stand = PowerClass.STAND.attachGet(dummyEntity);
 				if (stand != null) {
-					if (stand.hasPower()) {
-						Optional<StandInstance> previousDiscStand = stand.getStandInstance();
-						previousDiscStand.ifPresent(prevStand -> {
-							player.drop(StandDiscItem.withStand(prevStand), false);
-						});
-					}
-
 					StandInstance discStand = StandDiscItem.getStandInstance(item);
 					if (discStand != null) {
+						Optional<StandInstance> previous = stand.getStandInstance().filter(StandInstance::standExists);
 						stand.setStandInstance(Optional.of(discStand));
+						if (stand.getStandInstance().filter(discStand::equals).isEmpty()) {
+							return InteractionResult.FAIL;
+						}
+						StandDiscItem.takePutOut(dummyEntity, item);
+						previous.ifPresent(old -> StandDiscItem.dropPutOut(dummyEntity, player, old));
 						stand.skipProgression();
 						if (!player.getAbilities().instabuild) {
 							item.shrink(1);

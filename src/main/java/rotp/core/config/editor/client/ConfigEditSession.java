@@ -20,6 +20,7 @@ import rotp.core.config.editor.ConfigEditResult;
 import rotp.core.config.editor.ConfigEditResult.Change;
 import rotp.core.config.editor.ConfigEditResult.Status;
 import rotp.core.config.editor.ConfigEditorPackets.Operation;
+import rotp.core.api.stand.StandWorldRecords;
 import rotp.core.config.editor.ConfigEntry;
 
 /**
@@ -114,7 +115,9 @@ public final class ConfigEditSession implements ConfigStore {
 			return false;
 		}
 		pending.put(key, value);
-		enqueue(new Job(Operation.SET, key, value, false, null, List.of(key)));
+		JsonElement request = StandWorldRecords.isRecordList(key)
+				? StandWorldRecords.removals(entries.get(key), value.getAsJsonArray()) : value;
+		enqueue(new Job(Operation.SET, key, request, false, null, List.of(key)));
 		return true;
 	}
 
@@ -348,6 +351,9 @@ public final class ConfigEditSession implements ConfigStore {
 	}
 
 	private static ConfigEntry withValue(ConfigEntry entry, JsonElement value) {
+		if (StandWorldRecords.isRecordList(entry.key())) {
+			return StandWorldRecords.entry(entry.key(), value.getAsJsonArray());
+		}
 		return new ConfigEntry(entry.key(), entry.group(), entry.side(), entry.kind(), entry.elementKind(),
 				entry.defaultValue(), value, entry.bounds(), entry.listSize(), entry.choices(), entry.restart(),
 				entry.synced(), entry.translationKey(), entry.listChoices(), entry.listMarks());

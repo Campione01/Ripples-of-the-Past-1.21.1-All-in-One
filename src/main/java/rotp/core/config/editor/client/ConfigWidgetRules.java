@@ -131,7 +131,8 @@ public final class ConfigWidgetRules {
 			section("keep_on_death", "keepStandOnDeath", "keepVampirismOnDeath", "keepHamonOnDeath", "dropStandDisc"),
 			section("arrows", "standArrowMode", "bannedStands", "standXpCostInitial", "standXpCostIncrease",
 					"arrowDurability", "arrowDurabilityBeetle"),
-			section("uniqueness", "uniquePlayerStands", "mobsAvoidPlayerStands", "multiplayerMode", "standIdentity",
+			section("uniqueness", "uniquePlayerStands", "mobsAvoidPlayerStands", "excludeDiscStands", "discRecords",
+					"multiplayerMode", "standIdentity",
 					"offlinePlayersHold", "offlineHoldExpiryDays", "reservationsCountAsHeld", "mobRuleScope",
 					"fixedStandMobsWhenBlocked", "revealHolderToPlayers", "operatorOverride", "refundArrowLevelsOnRefusal"),
 			section("time_stop", "timeStopRangeChunks", "timeStopChargeSeconds", "timeStopWindupPush", "timeStopDamageMultiplier",
@@ -486,6 +487,13 @@ public final class ConfigWidgetRules {
 				shown.stream().filter(here).filter(entry -> entry.key().equals(leaf)
 								|| side == Side.SERVER && isCore(entry) && leaf(entry.key()).equals(leaf))
 						.findFirst().ifPresent(entry -> {
+							rows.add(entry);
+							placed.add(entry.key());
+						});
+			}
+			if ("uniqueness".equals(rule.id())) {
+				shown.stream().filter(here).filter(entry -> entry.key().startsWith("Stand settings.Stand uniqueness.discRecords#"))
+						.forEach(entry -> {
 							rows.add(entry);
 							placed.add(entry.key());
 						});

@@ -5,7 +5,9 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 
+import rotp.core.JojoModConfig;
 import rotp.core.powersystem.standpower.type.StandType;
+import rotp.core.subsystems.ServerDuplicateCounter;
 import rotp.core.subsystems.uniqueness.StandFamilies;
 import rotp.core.subsystems.uniqueness.StandUniqueness;
 
@@ -86,6 +88,12 @@ public final class StandUniquenessApi {
 
 	public static boolean isSameStand(ResourceLocation first, ResourceLocation second) {
 		return identityOf(first).equals(identityOf(second));
+	}
+
+	/** Random awakenings skip this exact Stand while a disc holds it. Installing the disc remains possible. */
+	public static boolean isOnExcludedDisc(MinecraftServer server, ResourceLocation standId) {
+		return server != null && JojoModConfig.getCommonConfigInstance(false).excludeDiscStands.get()
+				&& ServerDuplicateCounter.StandHolders.get(server).getOnDisc(standId) > 0;
 	}
 
 	/** Rule 2: whether this player may get this Stand now. True for a Stand of his own family, an evolution or a form. */

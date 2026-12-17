@@ -271,7 +271,13 @@ public class EventHandler {
 		}
 		boolean keepsStand = dead instanceof Player ? type.keepOnDeath(standPower) : config.keepStandOnDeath.get();
 		if (!keepsStand) {
-			standPower.getStandInstance().ifPresent(stand -> dead.spawnAtLocation(StandDiscItem.withStand(stand)));
+			standPower.getStandInstance().ifPresent(stand -> {
+				ItemStack disc = StandDiscItem.withStand(stand);
+				StandDiscItem.markPutOut(dead, disc);
+				if (dead.spawnAtLocation(disc) == null) {
+					StandDiscItem.takePutOut(dead, disc);
+				}
+			});
 		}
 	}
 

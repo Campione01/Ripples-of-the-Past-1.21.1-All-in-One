@@ -15,6 +15,7 @@ import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.JojoModConfig;
 import rotp.core.api.stand.StandArrowPoolOverrides;
 import rotp.core.api.stand.StandAwakeningOverrides;
+import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.command.configpack.PlayerStandAssignmentConfig;
 import rotp.core.core.JojoMod;
 import rotp.core.init.power.ModStands;
@@ -96,7 +97,7 @@ public class StandUtil {
 	public record AwakeningRoll(Either<StandType, Component> result, boolean claimed, @Nullable String refusalTranslationKey) {}
 
 	public static AwakeningRoll rollAwakening(Player player, RandomSource random) {
-		Either<StandType, Component> roll = unadjustedRandomStandOrError(player, random);
+		Either<StandType, Component> roll = selectRandomStand(player, random, true);
 		StandAwakeningOverrides.Claim claim = StandAwakeningOverrides.findClaim(player, roll.left().orElse(null));
 		if (claim == null) {
 			return new AwakeningRoll(roll, false, null);
@@ -122,14 +123,14 @@ public class StandUtil {
 			return Either.right(Component.translatable("jojo.arrow.assigned_banned", player.getName()));
 		}
 		StandRandomPoolFilter mode = JojoModConfig.getCommonConfigInstance(false).standArrowMode.get();
+		List<StandType> candidates = new ArrayList<>();
 		if (mode != StandRandomPoolFilter.NONE) {
-			List<StandType> candidates = new ArrayList<>(
-					PlayerStandAssignmentConfig.limitToAssignedStands(player, standsForPlayerArrow().toList()));
-			// The override explicitly adds its candidate, which may be outside the normal Arrow pool.
-			candidates.add(registered);
-			if (!limitStandPool(mode, player, candidates).contains(registered)) {
-				return Either.right(Component.translatable("jojo.arrow.all_stands_taken"));
-			}
+			candidates.addAll(PlayerStandAssignmentConfig.limitToAssignedStands(player, standsForPlayerArrow().toList()));
+		}
+		// The override can name a Stand outside the normal Arrow pool, but never one excluded by a disc.
+		candidates.add(registered);
+		if (!limitStandPool(mode, player, candidates).contains(registered)) {
+			return Either.right(Component.translatable("jojo.arrow.all_stands_taken"));
 		}
 		if (player instanceof ServerPlayer serverPlayer && !StandUniqueness.canPlayerGain(serverPlayer, id)) {
 			return Either.right(Component.translatable(ALL_STANDS_HELD));
@@ -139,6 +140,10 @@ public class StandUtil {
 
 	/** Selects from the ordinary random pool for administrative Stand and disc grants. */
 	public static Either<StandType, Component> unadjustedRandomStandOrError(Player player, RandomSource random) {
+		return selectRandomStand(player, random, false);
+	}
+
+	private static Either<StandType, Component> selectRandomStand(Player player, RandomSource random, boolean awakening) {
 		if (player.level().isClientSide()) {
 			throw new IllegalStateException("Can only use this function to get a random Stand on server side");
 		}
@@ -152,7 +157,8 @@ public class StandUtil {
 			return Either.right(Component.translatable("jojo.arrow.assigned_banned", player.getName()));
 		}
 		// 1.16 standArrowMode: LEAST_TAKEN / NOT_TAKEN narrow the pool server-wide
-		stands = limitStandPool(JojoModConfig.getCommonConfigInstance(false).standArrowMode.get(), player, stands);
+		StandRandomPoolFilter mode = JojoModConfig.getCommonConfigInstance(false).standArrowMode.get();
+		stands = awakening ? limitStandPool(mode, player, stands) : limitByTakenCount(mode, player, stands);
 		if (stands.isEmpty()) {
 			return Either.right(Component.translatable("jojo.arrow.all_stands_taken"));
 		}
@@ -177,6 +183,14 @@ public class StandUtil {
 	}
 
 	public static List<StandType> limitStandPool(@Nullable StandRandomPoolFilter filter, Player player, List<StandType> stands) {
+		// Rank only eligible candidates. An excluded disc could otherwise win LEAST_TAKEN by itself.
+		MinecraftServer server = player.getServer();
+		List<StandType> available = stands.stream()
+				.filter(stand -> !StandUniquenessApi.isOnExcludedDisc(server, stand.getId())).toList();
+		return limitByTakenCount(filter, player, available);
+	}
+
+	private static List<StandType> limitByTakenCount(@Nullable StandRandomPoolFilter filter, Player player, List<StandType> stands) {
 		MinecraftServer server = player.getServer();
 		if (filter == null || filter == StandRandomPoolFilter.NONE || stands.isEmpty() || server == null) {
 			return stands;
