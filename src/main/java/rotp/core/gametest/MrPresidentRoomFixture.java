@@ -137,7 +137,7 @@ final class MrPresidentRoomFixture implements AutoCloseable {
 		return this;
 	}
 
-	// A retirement drops the blocks it takes down and returns the drops it finds in the room once: the rest fall below.
+	// A retirement drops what guests built and returns the drops it finds in the room once: the rest fall below.
 	private void discardDrops() {
 		AABB fall = new AABB(corner.getX() - 8, level.getMinBuildHeight(), corner.getZ() - 8,
 				corner.getX() + 24, corner.getY() + 24, corner.getZ() + 24);

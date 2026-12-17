@@ -1003,8 +1003,10 @@ public class MrPresidentRoomStateOwner extends SavedData {
 					var chunk = roomLevel.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
 					if (chunk == null) return WorkStep.WAITING;
 					BlockState state = chunk.getBlockState(pos);
+					// What guests built comes back as drops. The room's own shell is taken down without them, as 1.16's
+					// unbreakable shell dropped nothing; the unbreakable gems stay.
 					if (!state.isAir() && state.getDestroySpeed(roomLevel, pos) >= 0.0F) {
-						JojoModUtil.destroyBlock(roomLevel, pos, true, null);
+						JojoModUtil.destroyBlock(roomLevel, pos, !state.is(ModBlocks.COCO_JUMBO_SHELL.get()), null);
 					}
 					blockCursor++;
 				}

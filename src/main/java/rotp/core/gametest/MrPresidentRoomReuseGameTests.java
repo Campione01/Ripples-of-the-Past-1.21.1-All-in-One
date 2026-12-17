@@ -7,6 +7,7 @@ import java.util.UUID;
 
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModBlocks;
+import rotp.core.init.ModItems;
 import rotp.core.mrpresident.MrPresidentRoomStateOwner;
 import rotp.core.mrpresident.MrPresidentRoomStateOwner.RoomRecord;
 
@@ -23,6 +24,8 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
@@ -31,9 +34,10 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * A Gold Experience copy's room retires and its section goes to the next room the allocator makes: whatever the retirement
- * leaves of the old room (at most its unbreakable exit gems), the next room is the template's as new, and each of its gems
- * leads out of it.
+ * What a Gold Experience copy's room leaves as it retires: what guests built comes back to the owner, the room's own shell
+ * drops nothing (1.16's could not be broken), and the section goes to the next room the allocator makes. Whatever the
+ * retirement leaves of the old room (at most its unbreakable exit gems), the next room is the template's as new, and each
+ * of its gems leads out of it.
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -48,34 +52,8 @@ public final class MrPresidentRoomReuseGameTests {
 		Pig firstGuest = pig(helper, 3, 1);
 		Pig next = pig(helper, 1, 3);
 		Pig nextGuest = pig(helper, 3, 3);
-		List<UUID> pigs = List.of(first.getUUID(), firstGuest.getUUID(), next.getUUID(), nextGuest.getUUID());
-		// the retired room's drops come back to its owner
-		AABB returns = new AABB(first.blockPosition()).inflate(8.0D);
 		var fixture = MrPresidentRoomFixture.firstFree(helper, first.getUUID(), firstGuest.getUUID()).retiring();
-		Runnable cleanUp = () -> {
-			for (ServerLevel level : server.getAllLevels()) {
-				pigs.forEach(id -> {
-					Entity pig = level.getEntity(id);
-					if (pig != null) pig.discard();
-				});
-			}
-			helper.getLevel().getEntitiesOfClass(ItemEntity.class, returns).forEach(Entity::discard);
-			fixture.close();
-		};
-		helper.testInfo.addListener(new GameTestListener() {
-			private void clean() {
-				try {
-					cleanUp.run();
-				}
-				catch (GameTestAssertException failed) {
-					// the test has failed already; the fixture gave the server its rooms back before it found this
-				}
-			}
-			@Override public void testStructureLoaded(GameTestInfo test) {}
-			@Override public void testPassed(GameTestInfo test, GameTestRunner runner) { clean(); }
-			@Override public void testFailed(GameTestInfo test, GameTestRunner runner) { clean(); }
-			@Override public void testAddedForRerun(GameTestInfo oldTest, GameTestInfo newTest, GameTestRunner runner) { clean(); }
-		});
+		Runnable cleanUp = cleanUp(helper, fixture, List.of(first, firstGuest, next, nextGuest), returns(first));
 		MrPresidentRoomStateOwner rooms = fixture.rooms;
 		ServerLevel roomLevel = fixture.level;
 		BlockPos corner = fixture.corner;
@@ -123,6 +101,83 @@ public final class MrPresidentRoomReuseGameTests {
 					cleanUp.run();
 				})
 				.thenSucceed();
+	}
+
+	// a batch of its own, as the reuse test's
+	@GameTest(template = "empty", timeoutTicks = 400, batch = "mr_president_room_drops")
+	public static void aRetiredRoomGivesBackWhatGuestsBuiltButNotItsShell(GameTestHelper helper) {
+		MinecraftServer server = helper.getLevel().getServer();
+		Pig owner = pig(helper, 1, 1);
+		Pig guest = pig(helper, 3, 1);
+		// slots 0 to 4 are taken; the retiring slot 4 dropped shells below its section before this fix
+		var fixture = MrPresidentRoomFixture.reserved(helper, owner.getUUID(), guest.getUUID(), 8).retiring();
+		AABB returns = returns(owner);
+		Runnable cleanUp = cleanUp(helper, fixture, List.of(owner, guest), returns);
+		MrPresidentRoomStateOwner rooms = fixture.rooms;
+		ServerLevel roomLevel = fixture.level;
+		BlockPos corner = fixture.corner;
+		rooms.rememberOwnerPosition(owner);
+		helper.assertTrue(rooms.enterTargets(helper.getLevel(), owner.getUUID(), List.of(guest)), "Setup: the room was refused");
+		helper.assertTrue(roomLevel.getBlockState(corner).is(ModBlocks.COCO_JUMBO_SHELL.get()), "Setup: the room has no shell");
+		// a guest's build; planks drop themselves without a tool. Taken down late, it is still in the room for the return.
+		roomLevel.setBlockAndUpdate(corner.offset(11, 5, 11), Blocks.OAK_PLANKS.defaultBlockState());
+		rooms.retireLifeformCopyRoom(server, owner.getUUID());
+		// What fell out of the room before the return is still falling through the section below. Drops resting further
+		// down would be older than this test.
+		AABB fallen = new AABB(corner.getX() - 8, corner.getY() - 16, corner.getZ() - 8,
+				corner.getX() + 24, corner.getY() + 24, corner.getZ() + 24);
+		helper.startSequence()
+				.thenWaitUntil(() -> helper.assertTrue(rooms.getForTurtle(owner.getUUID()) == null, "The copy's room did not retire"))
+				.thenExecute(() -> {
+					Item shell = ModItems.COCO_JUMBO_SHELL.get();
+					int shells = count(helper.getLevel(), returns, shell) + count(roomLevel, fallen, shell);
+					helper.assertTrue(shells == 0, "The retired room dropped " + shells + " pieces of its shell");
+					int planks = count(helper.getLevel(), returns, Items.OAK_PLANKS);
+					helper.assertTrue(planks == 1, "The guest's planks came back " + planks + " times");
+					cleanUp.run();
+				})
+				.thenSucceed();
+	}
+
+	// the retired room's drops come back to its owner
+	private static AABB returns(Pig owner) {
+		return new AABB(owner.blockPosition()).inflate(8.0D);
+	}
+
+	private static int count(ServerLevel level, AABB area, Item item) {
+		return level.getEntitiesOfClass(ItemEntity.class, area, drop -> drop.getItem().is(item)).stream()
+				.mapToInt(drop -> drop.getItem().getCount()).sum();
+	}
+
+	/** Discards the pigs and the drops that came back, then closes the fixture; on a failure too. */
+	private static Runnable cleanUp(GameTestHelper helper, MrPresidentRoomFixture fixture, List<Pig> spawned, AABB returns) {
+		MinecraftServer server = helper.getLevel().getServer();
+		List<UUID> pigs = spawned.stream().map(Entity::getUUID).toList();
+		Runnable cleanUp = () -> {
+			for (ServerLevel level : server.getAllLevels()) {
+				pigs.forEach(id -> {
+					Entity pig = level.getEntity(id);
+					if (pig != null) pig.discard();
+				});
+			}
+			helper.getLevel().getEntitiesOfClass(ItemEntity.class, returns).forEach(Entity::discard);
+			fixture.close();
+		};
+		helper.testInfo.addListener(new GameTestListener() {
+			private void clean() {
+				try {
+					cleanUp.run();
+				}
+				catch (GameTestAssertException failed) {
+					// the test has failed already; the fixture gave the server its rooms back before it found this
+				}
+			}
+			@Override public void testStructureLoaded(GameTestInfo test) {}
+			@Override public void testPassed(GameTestInfo test, GameTestRunner runner) { clean(); }
+			@Override public void testFailed(GameTestInfo test, GameTestRunner runner) { clean(); }
+			@Override public void testAddedForRerun(GameTestInfo oldTest, GameTestInfo newTest, GameTestRunner runner) { clean(); }
+		});
+		return cleanUp;
 	}
 
 	private static Pig pig(GameTestHelper helper, int x, int z) {
