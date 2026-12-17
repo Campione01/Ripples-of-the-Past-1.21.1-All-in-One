@@ -336,10 +336,14 @@ final class ConfigControls {
 	}
 
 	static final class FieldControl extends PaperField implements Control {
+		// the UI lane's text for a value that stands for no limit; English until the language files have it
+		private static final Component NO_LIMIT_HINT = Component.translatableWithFallback("jojo_ripples.config.screen.no_limit", "No limit")
+				.withColor(PaperUi.INK_FAINT & 0xFFFFFF);
 		private final ConfigStore store;
 		private final Consumer<ConfigEntry> typedWrong;
 		private ConfigEntry entry;
 		private String syncedText = "";
+		private boolean noLimit;
 
 		// a colour's swatch before its #RRGGBB box: it shows the colour and opens the palette
 		private static final int SWATCH_ROOM = PaperUi.CONTROL_HEIGHT + 4;
@@ -387,7 +391,7 @@ final class ConfigControls {
 			if (isColor()) {
 				return ConfigWidgetRules.formatColor(value);
 			}
-			return entry.kind() == Kind.STRING ? value.getAsString() : ConfigWidgetRules.fieldNumber(entry, entry.kind(), value);
+			return entry.kind() == Kind.STRING ? value.getAsString() : ConfigWidgetRules.boxNumber(entry, entry.kind(), value);
 		}
 
 		@Override
@@ -440,7 +444,8 @@ final class ConfigControls {
 				graphics.fill(swatchX + 3, swatchY + 3, swatchX + size - 3, swatchY + size - 3, 0xFF000000 | color);
 			}
 			super.renderWidget(graphics, mouseX, mouseY, partialTick);
-			if (!unitWord.isEmpty()) {
+			// "No limit s" would read wrong: the unit waits for a number
+			if (!unitWord.isEmpty() && !(noLimit && getValue().isEmpty())) {
 				PaperUi.text(graphics, font, Component.literal(unitWord), getRight() + 4 + 4, getY(), editable ? PaperUi.INK_SOFT : PaperUi.INK_FAINT);
 			}
 		}
@@ -452,7 +457,10 @@ final class ConfigControls {
 			editable = canEdit && !waiting;
 			active = canEdit || waiting;
 			setEditable(editable);
-			String text = format(pending != null ? pending : fresh.value());
+			JsonElement shown = pending != null ? pending : fresh.value();
+			noLimit = ConfigWidgetRules.noLimitValue(fresh, shown);
+			setHint(noLimit ? NO_LIMIT_HINT : null);
+			String text = format(shown);
 			if (!isFocused() && !text.equals(getValue())) {
 				syncedText = text;
 				setValue(text);
@@ -499,6 +507,10 @@ final class ConfigControls {
 		@Override
 		public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
 			if (canConsumeInput() && (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER)) {
+				// an unchanged box sends nothing: an empty one that stands for no limit keeps it
+				if (getValue().trim().equals(syncedText)) {
+					return true;
+				}
 				// a wrong value stays in the box, red, for the player to correct
 				if (parse(getValue()) == null) {
 					typedWrong.accept(entry);

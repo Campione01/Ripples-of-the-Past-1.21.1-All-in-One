@@ -349,6 +349,20 @@ public final class ConfigWidgetRules {
 		return entry.bounds() != null && entry.bounds().maximum() >= NO_LIMIT_FROM;
 	}
 
+	/** Whether a value stands for no limit: a hundred million or more where the maximum is none ({@link #noUpperLimit}). */
+	public static boolean noLimitValue(ConfigEntry entry, JsonElement value) {
+		return noUpperLimit(entry) && value.isJsonPrimitive() && value.getAsJsonPrimitive().isNumber()
+				&& value.getAsDouble() >= NO_LIMIT_FROM;
+	}
+
+	/**
+	 * A number as its box holds it: as {@link #fieldNumber} reads it, but none for no limit, which the box says in its hint.
+	 * A box left empty then keeps the value.
+	 */
+	public static String boxNumber(ConfigEntry entry, Kind kind, JsonElement value) {
+		return noLimitValue(entry, value) ? "" : fieldNumber(entry, kind, value);
+	}
+
 	/** A slider's number: as fine as its steps, so a percentage reads 25 and not 25.0; a time in ticks in seconds. */
 	public static String sliderText(ConfigEntry entry, JsonElement value) {
 		ConfigUnits.Unit unit = ConfigUnits.of(entry);

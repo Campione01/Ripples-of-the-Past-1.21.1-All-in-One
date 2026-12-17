@@ -90,6 +90,7 @@ public final class ConfigScreenLogicSmokeTest {
 		aKeyMovesASliderOneStep();
 		aTimeInSecondsReadsWithItsWord();
 		aMaximumPastAHundredMillionReadsAsNoLimit();
+		aNoLimitValueLeavesItsBoxEmpty();
 		theKeyboardHintLeavesWithItsRow();
 		theAdvancedDrawersHoldTheFineTuning();
 		aLongListOfAnAddonsGroupsOpensWithItsFirst();
@@ -698,6 +699,39 @@ public final class ConfigScreenLogicSmokeTest {
 	}
 
 	/**
+	 * A value that stands for no limit leaves its number box empty, the box saying "No limit" in its faint hint (Cream's void
+	 * lasts Integer.MAX_VALUE ticks, which the box read "107374182.35"). A box left empty keeps the value; a number typed is
+	 * checked against the bounds as any other. The same hundred million as the range line's (and as the UI lane's value text).
+	 */
+	private static void aNoLimitValueLeavesItsBoxEmpty() {
+		ConfigEntry voidBall = number("rotp_cream/voidBall.duration", Side.SERVER, Kind.INTEGER, null, new JsonPrimitive(Integer.MAX_VALUE),
+				new Bounds(1, Integer.MAX_VALUE));
+		check(ConfigWidgetRules.noLimitValue(voidBall, voidBall.value()) && ConfigWidgetRules.boxNumber(voidBall, Kind.INTEGER, voidBall.value()).isEmpty(),
+				"a void that lasts Integer.MAX_VALUE ticks leaves its box empty: " + ConfigWidgetRules.boxNumber(voidBall, Kind.INTEGER, voidBall.value()));
+		check(!ConfigWidgetRules.noLimitValue(voidBall, new JsonPrimitive(200))
+						&& ConfigWidgetRules.boxNumber(voidBall, Kind.INTEGER, new JsonPrimitive(200)).equals("10")
+						&& new JsonPrimitive(200).equals(ConfigWidgetRules.parseNumber(voidBall, Kind.INTEGER, "10"))
+						&& ConfigWidgetRules.parseNumber(voidBall, Kind.INTEGER, "0") == null,
+				"a time typed in the same box reads, types and is bounded in seconds as before");
+		ConfigEntry cap = number("rotp_x/anyCap", Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(1.0), new Bounds(0, Double.MAX_VALUE));
+		check(ConfigWidgetRules.boxNumber(cap, Kind.DECIMAL, new JsonPrimitive(1.0E9)).isEmpty()
+						&& ConfigWidgetRules.boxNumber(cap, Kind.DECIMAL, new JsonPrimitive(99999999.0)).equals("99999999.0"),
+				"no limit from a hundred million, a number below it: " + ConfigWidgetRules.boxNumber(cap, Kind.DECIMAL, new JsonPrimitive(99999999.0)));
+		// a real limit's top is a number, however large
+		ConfigEntry lapse = number("rotp_d4c/reservationLapseTicks", Side.SERVER, Kind.INTEGER, null, new JsonPrimitive(10000000),
+				new Bounds(0, 10000000));
+		check(!ConfigWidgetRules.noLimitValue(lapse, lapse.value()) && ConfigWidgetRules.boxNumber(lapse, Kind.INTEGER, lapse.value()).equals("500000"),
+				"ten million ticks under a limit of as many read 500000 s");
+		// the screen's part, which needs the game
+		String controls = compactSource("src/main/java/rotp/core/config/client/screen/ConfigControls.java");
+		check(controls.contains("noLimit=ConfigWidgetRules.noLimitValue(fresh,shown);setHint(noLimit?NO_LIMIT_HINT:null);")
+						&& controls.contains("Component.translatableWithFallback(\"jojo_ripples.config.screen.no_limit\",\"Nolimit\").withColor(PaperUi.INK_FAINT&0xFFFFFF);"),
+				"the box says no limit in its faint hint, by the UI lane's key");
+		check(controls.contains("if(getValue().trim().equals(syncedText)){returntrue;}"),
+				"Enter on an unchanged box sends nothing, so an empty one that stands for no limit keeps it");
+	}
+
+	/**
 	 * The hint beside a row reached with the keyboard is that row's only while the list has the focus and the row is one it
 	 * shows: a search builds new rows, and the old row's hint stayed over "no match". The screen's part, which needs the game.
 	 */
@@ -871,7 +905,7 @@ public final class ConfigScreenLogicSmokeTest {
 		String controls = compactSource("src/main/java/rotp/core/config/client/screen/ConfigControls.java");
 		check(controls.contains("returnPaperUi.withUnit(entry,ConfigWidgetRules.sliderText(entry,shown));")
 						&& controls.contains(":ConfigWidgetRules.parseNumber(entry,entry.kind(),typed);")
-						&& controls.contains("value.getAsString():ConfigWidgetRules.fieldNumber(entry,entry.kind(),value);"),
+						&& controls.contains("value.getAsString():ConfigWidgetRules.boxNumber(entry,entry.kind(),value);"),
 				"the slider and the number box read and type in the unit");
 		String tooltips = compactSource("src/main/java/rotp/core/config/client/screen/ConfigTooltips.java");
 		check(tooltips.contains("returnPaperUi.withUnit(entry,ConfigWidgetRules.fieldNumber(entry,kind,raw));")
