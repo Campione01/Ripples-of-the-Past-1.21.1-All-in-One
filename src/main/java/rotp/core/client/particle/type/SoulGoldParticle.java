@@ -12,9 +12,9 @@ import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.core.particles.SimpleParticleType;
 
 /**
- * The golden ascension's pixel particles: a gold mote around the soul, or a gold flake shed by its cloud crown. Each
- * lives a fixed time, which SoulParticleBudget counts on, and holds no state but its own, as AsyncParticles may tick it on
- * a worker thread.
+ * The golden ascension's pixel particles: a small mote around the soul, or a cloud wisp shed by its cloud crown.
+ * Each lives a fixed time, which SoulParticleBudget counts on, and holds no state but its own, as AsyncParticles may
+ * tick it on a worker thread.
  */
 public class SoulGoldParticle extends TextureSheetParticle {
 	private final SpriteSet sprites;

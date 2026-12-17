@@ -5,32 +5,40 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.level.BlockGetter;
 
 /**
- * The golden ascension of a soul, after Bucciarati's in Vento Aureo: a pixel cloud crown above the place of death, stepped
- * light shafts from it to the ground, a star halo behind the soul and gold motes around it. This class is the arithmetic of
- * that look on the soul's ticks and surroundings, kept free of client classes so that the server's tests read it; the
- * client draws it (SoulAscensionFx) and emits its particles (SoulAscensionParticles).
+ * The golden ascension of a soul, after Bucciarati's in Vento Aureo: full clouds of fine gold grains above the place of
+ * death, a warm gold light at their opening, faint shafts from that light to the ground, a soft gold glow round the
+ * soul and a few small motes. This class is the arithmetic of that look on the soul's ticks and surroundings, kept free
+ * of client classes so that the server's tests read it; the client draws it (SoulAscensionFx) and emits its particles
+ * (SoulAscensionParticles).
  */
 public final class SoulAscensionLook {
 	/** The soul body's tint. */
 	public static final int SOUL_TINT = 0xFFE866;
 
+	/** The look's atlas, 128 texels square, and its rows: the soul's glow, the light source, the clouds, the shafts. */
+	public static final String ATLAS_PATH = "textures/entity/soul/soul_ascension.png";
+	public static final int GLOW_ROW = 0;
+	public static final int SOURCE_ROW = 32;
+	public static final int CLOUD_ROW = 64;
+	public static final int SHAFT_ROW = 96;
+
 	public static final int OPEN_TICKS = 16;
 	public static final int LIGHT_FROM_TICK = 16;
 	public static final int LIGHT_TO_TICK = 40;
 	public static final int CLOSE_TICKS = 25;
-	public static final int HALO_BREATH_TICKS = 40;
-	public static final int HALO_BREATH_RESOLVE_UP_TICKS = 16;
-	public static final int CLOUD_FRAME_TICKS = 16;
-	public static final int CROWN_FRAME_TICKS = 8;
-	public static final int BEAM_FRAME_TICKS = 6;
+	public static final int GLOW_BREATH_TICKS = 40;
+	public static final int GLOW_BREATH_RESOLVE_UP_TICKS = 16;
+	public static final int CLOUD_FRAME_TICKS = 24;
+	public static final int SOURCE_FRAME_TICKS = 10;
+	public static final int BEAM_FRAME_TICKS = 8;
 
 	/** Light shafts never hide more than this of what lies behind them. */
-	public static final float BEAM_MAX_ALPHA = 0.38F;
+	public static final float BEAM_MAX_ALPHA = 0.30F;
 	/** Seen from the dying player's own soul. */
-	public static final float OWN_VIEW_BEAM_MAX_ALPHA = 0.13F;
+	public static final float OWN_VIEW_BEAM_MAX_ALPHA = 0.10F;
 	/** Under a low ceiling. */
-	public static final float LOW_CEILING_BEAM_MAX_ALPHA = 0.22F;
-	static final float BEAM_ALPHA = 0.30F;
+	public static final float LOW_CEILING_BEAM_MAX_ALPHA = 0.20F;
+	static final float BEAM_ALPHA = 0.24F;
 	static final float RESOLVE_UP_BOOST = 1.25F;
 	/** Outer cloud ring and shafts under a dark sky (night, or a dimension without daylight). */
 	public static final float DARK_SKY_FACTOR = 0.85F;
@@ -46,8 +54,10 @@ public final class SoulAscensionLook {
 	public static final double MID_DISTANCE = 64.0D;
 
 	public static final int MOTE_LIFETIME = 24;
+	public static final int MOTE_INTERVAL = 4;
+	public static final int MOTE_RESOLVE_UP_INTERVAL = 2;
 	public static final int PUFF_LIFETIME = 36;
-	public static final int PUFF_INTERVAL = 6;
+	public static final int PUFF_INTERVAL = 12;
 	public static final int SOUL_PARTICLE_CAP = 30;
 	public static final int SOUL_MOTE_CAP = 24;
 	public static final int GLOBAL_PARTICLE_CAP = 120;
@@ -107,8 +117,8 @@ public final class SoulAscensionLook {
 		return fade >= 0.75F ? 0 : fade >= 0.45F ? 1 : fade >= 0.15F ? 2 : -1;
 	}
 
-	/** The glow at the crown's heart, against its full size: it opens with the clouds and closes as they dissolve. */
-	public static float crownOpening(float fade) {
+	/** The light at the clouds' opening, against its full size: it opens with the clouds and closes as they dissolve. */
+	public static float sourceOpening(float fade) {
 		return Mth.clamp(fade / 0.75F, 0.0F, 1.0F);
 	}
 
@@ -124,40 +134,62 @@ public final class SoulAscensionLook {
 		return Math.min(cap, BEAM_ALPHA * (resolveUp ? RESOLVE_UP_BOOST : 1.0F) * site.skyFactor());
 	}
 
-	public static int haloBreathTicks(boolean resolveUp) {
-		return resolveUp ? HALO_BREATH_RESOLVE_UP_TICKS : HALO_BREATH_TICKS;
+	/** Shafts beside the middle one, which leans out from the light: only near, and none under a low ceiling. */
+	public static int obliqueShafts(Lod lod, boolean lowCeiling) {
+		return !lowCeiling && lod == Lod.NEAR ? 2 : 0;
 	}
 
-	/** Where the halo is in its breath, 0 to 1. */
-	public static float haloBreath(float age, boolean resolveUp) {
-		int period = haloBreathTicks(resolveUp);
+	/** Clouds in the crown's outer ring: fewer farther away, the small ring under a low ceiling. */
+	public static int outerClouds(Lod lod, boolean lowCeiling) {
+		return lowCeiling ? 5 : lod == Lod.NEAR ? 6 : lod == Lod.MID ? 5 : 4;
+	}
+
+	/** Clouds in the inner ring, a little lower: none far away or under a low ceiling. */
+	public static int innerClouds(Lod lod, boolean lowCeiling) {
+		return lowCeiling || lod == Lod.FAR ? 0 : lod == Lod.NEAR ? 3 : 2;
+	}
+
+	/** Clouds over the light, which fill the crown's heart, so that it is fullest there: none under a low ceiling. */
+	public static int topClouds(Lod lod, boolean lowCeiling) {
+		return lowCeiling ? 0 : lod == Lod.NEAR ? 3 : lod == Lod.MID ? 2 : 1;
+	}
+
+	public static int glowBreathTicks(boolean resolveUp) {
+		return resolveUp ? GLOW_BREATH_RESOLVE_UP_TICKS : GLOW_BREATH_TICKS;
+	}
+
+	/** Where the soul's glow is in its breath, 0 to 1. */
+	public static float glowBreath(float age, boolean resolveUp) {
+		int period = glowBreathTicks(resolveUp);
 		return (age % period) / period;
 	}
 
-	private static final int[] HALO_FRAMES = {0, 1, 0, 3};
-	private static final int[] HALO_RESOLVE_UP_FRAMES = {2, 0, 2, 1};
+	// atlas frames of the glow: at rest, half a breath, a full breath; the resolve-up's has a white-gold heart
+	private static final int[] GLOW_FRAMES = {0, 1, 2, 1};
+	private static final int[] GLOW_RESOLVE_UP_FRAMES = {2, 3, 3, 2};
 
-	public static int haloFrame(float age, boolean resolveUp) {
-		int[] frames = resolveUp ? HALO_RESOLVE_UP_FRAMES : HALO_FRAMES;
-		return frames[Math.min(frames.length - 1, (int) (haloBreath(age, resolveUp) * frames.length))];
+	public static int glowFrame(float age, boolean resolveUp) {
+		int[] frames = resolveUp ? GLOW_RESOLVE_UP_FRAMES : GLOW_FRAMES;
+		return frames[Math.min(frames.length - 1, (int) (glowBreath(age, resolveUp) * frames.length))];
 	}
 
-	/** The halo's size against its full one, swelling and easing with its breath. */
-	public static float haloScale(float age, boolean resolveUp) {
-		float swell = 0.5F - 0.5F * Mth.cos(haloBreath(age, resolveUp) * Mth.TWO_PI);
-		return (resolveUp ? 1.1F : 1.0F) + 0.06F * swell;
+	/** The glow's size against its full one, swelling and easing a little with its breath. */
+	public static float glowScale(float age, boolean resolveUp) {
+		float swell = 0.5F - 0.5F * Mth.cos(glowBreath(age, resolveUp) * Mth.TWO_PI);
+		return (resolveUp ? 1.04F : 1.0F) + 0.03F * swell;
 	}
 
-	public static float haloAlpha(float soulFadeAlpha, boolean resolveUp) {
-		return Mth.clamp(soulFadeAlpha / 0.75F, 0.0F, 1.0F) * (resolveUp ? 1.0F : 0.85F);
+	public static float glowAlpha(float soulFadeAlpha, boolean resolveUp) {
+		return Mth.clamp(soulFadeAlpha / 0.75F, 0.0F, 1.0F) * (resolveUp ? 1.0F : 0.9F);
 	}
 
-	private static final int[] CROWN_FRAMES = {0, 1, 0, 3};
-	private static final int[] CROWN_RESOLVE_UP_FRAMES = {2, 1, 2, 2};
+	// atlas frames of the light source: at rest, a breath wider, a breath narrower; the resolve-up's are its fullest
+	private static final int[] SOURCE_FRAMES = {0, 1, 0, 3};
+	private static final int[] SOURCE_RESOLVE_UP_FRAMES = {1, 2, 2, 1};
 
-	public static int crownFrame(float age, boolean resolveUp) {
-		int[] frames = resolveUp ? CROWN_RESOLVE_UP_FRAMES : CROWN_FRAMES;
-		return frames[Math.floorMod((int) (age / CROWN_FRAME_TICKS), frames.length)];
+	public static int sourceFrame(float age, boolean resolveUp) {
+		int[] frames = resolveUp ? SOURCE_RESOLVE_UP_FRAMES : SOURCE_FRAMES;
+		return frames[Math.floorMod((int) (age / SOURCE_FRAME_TICKS), frames.length)];
 	}
 
 	public static int beamFrame(float age) {
@@ -169,13 +201,13 @@ public final class SoulAscensionLook {
 		return Math.floorMod((int) (age / CLOUD_FRAME_TICKS) + cloud, 2);
 	}
 
-	/** Turns of the outer and inner cloud rings, in degrees: they turn against each other. */
+	/** Turns of the outer and inner cloud rings, in degrees: they turn slowly against each other. */
 	public static float outerRingTurn(float age) {
-		return age * 0.6F;
+		return -age * 0.15F;
 	}
 
 	public static float innerRingTurn(float age) {
-		return -age * 0.9F;
+		return age * 0.25F;
 	}
 
 	/** The crown's height over the place of death under an open sky. */
@@ -219,13 +251,13 @@ public final class SoulAscensionLook {
 		return new Site(Mode.OPEN_SKY, open, sky);
 	}
 
-	/** Whether a soul emits a mote this tick: every other tick, every tick in its resolve-up; fewer far away, none farther. */
+	/** Whether a soul emits a mote this tick: a few, twice as many in its resolve-up; fewer far away, none farther. */
 	public static boolean emitsMote(int tick, boolean resolveUp, Lod lod) {
-		int every = (resolveUp ? 1 : 2) * (lod == Lod.MID ? 2 : 1);
+		int every = (resolveUp ? MOTE_RESOLVE_UP_INTERVAL : MOTE_INTERVAL) * (lod == Lod.MID ? 2 : 1);
 		return lod != Lod.FAR && Math.floorMod(tick, every) == 0;
 	}
 
-	/** Whether the crown sheds a gold flake this tick. */
+	/** Whether the clouds shed a wisp this tick. */
 	public static boolean emitsPuff(int tick, float cloudFade, Lod lod) {
 		int every = PUFF_INTERVAL * (lod == Lod.MID ? 2 : 1);
 		return lod != Lod.FAR && cloudFade > 0.3F && Math.floorMod(tick, every) == 0;

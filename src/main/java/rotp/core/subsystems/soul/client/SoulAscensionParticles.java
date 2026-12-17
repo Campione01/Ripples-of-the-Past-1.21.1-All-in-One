@@ -22,8 +22,8 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 
 /**
- * The gold motes around an ascending soul and the gold flakes its crown sheds, in place of 1.16's soul fire. Emitted on
- * the client thread as the soul ticks and counted there (SoulParticleBudget): at most
+ * The small gold motes around an ascending soul and the cloud wisps its crown sheds, in place of 1.16's soul fire.
+ * Emitted on the client thread as the soul ticks and counted there (SoulParticleBudget): at most
  * {@link SoulAscensionLook#SOUL_PARTICLE_CAP} per soul and {@link SoulAscensionLook#GLOBAL_PARTICLE_CAP} in all.
  */
 @EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
@@ -75,7 +75,7 @@ public final class SoulAscensionParticles {
 		if (SoulAscensionLook.emitsPuff(soul.tickCount, fade, lod) && take(budgets, now, SoulAscensionLook.PUFF_LIFETIME)) {
 			Site site = SoulAscensionFx.site(soul);
 			float scale = SoulAscensionLook.cloudScale(age);
-			double radius = (site.mode() == Mode.LOW_CEILING ? 0.9D : 2.8D) * scale + 0.4D;
+			double radius = (site.mode() == Mode.LOW_CEILING ? 0.9D : 2.9D) * scale + 0.4D;
 			float angle = random.nextFloat() * Mth.TWO_PI;
 			double outX = Mth.cos(angle);
 			double outZ = Mth.sin(angle);

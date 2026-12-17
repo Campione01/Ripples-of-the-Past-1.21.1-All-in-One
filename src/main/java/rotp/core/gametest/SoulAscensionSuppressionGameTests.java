@@ -201,14 +201,14 @@ public final class SoulAscensionSuppressionGameTests {
 				&& SoulAscensionLook.cloudScale(16.0F) == 1.0F && SoulAscensionLook.cloudFade(8.0F, 192.0F) == 0.5F,
 				"Crown at tick 10: scale " + SoulAscensionLook.cloudScale(10.0F) + "; at 16: "
 						+ SoulAscensionLook.cloudScale(16.0F) + "; opacity at 8: " + SoulAscensionLook.cloudFade(8.0F, 192.0F));
-		// clouds form and dissolve in dithered steps, drawn opaque
+		// clouds form and dissolve in dithered steps, drawn opaque; the light at their opening opens and closes with them
 		check(helper, SoulAscensionLook.cloudDissolve(1.0F) == 0 && SoulAscensionLook.cloudDissolve(0.6F) == 1
 				&& SoulAscensionLook.cloudDissolve(0.3F) == 2 && SoulAscensionLook.cloudDissolve(0.1F) == -1
-				&& SoulAscensionLook.crownOpening(0.375F) == 0.5F && SoulAscensionLook.crownOpening(1.0F) == 1.0F,
+				&& SoulAscensionLook.sourceOpening(0.375F) == 0.5F && SoulAscensionLook.sourceOpening(1.0F) == 1.0F,
 				"Cloud pixels left at opacity 1, 0.6, 0.3, 0.1: steps " + SoulAscensionLook.cloudDissolve(1.0F) + ", "
 						+ SoulAscensionLook.cloudDissolve(0.6F) + ", " + SoulAscensionLook.cloudDissolve(0.3F) + ", "
-						+ SoulAscensionLook.cloudDissolve(0.1F) + " (expected 0, 1, 2, gone); crown glow at opacity 0.375: "
-						+ SoulAscensionLook.crownOpening(0.375F));
+						+ SoulAscensionLook.cloudDissolve(0.1F) + " (expected 0, 1, 2, gone); light source at opacity 0.375: "
+						+ SoulAscensionLook.sourceOpening(0.375F));
 		check(helper, SoulAscensionLook.beamReach(16.0F, 184.0F) == 0.0F
 				&& Math.abs(SoulAscensionLook.beamReach(32.0F, 168.0F) - 2.0F / 3.0F) < 1.0E-4F
 				&& SoulAscensionLook.beamReach(100.0F, 100.0F) == 1.0F
@@ -219,24 +219,75 @@ public final class SoulAscensionSuppressionGameTests {
 						+ ", " + SoulAscensionLook.beamReach(190.0F, 10.0F) + ", " + SoulAscensionLook.beamReach(200.0F, 0.0F));
 		check(helper, SoulAscensionLook.isResolveUp(60.0F) && !SoulAscensionLook.isResolveUp(61.0F)
 				&& !SoulAscensionLook.isResolveUp(0.0F)
-				&& SoulAscensionLook.haloBreathTicks(false) == 40 && SoulAscensionLook.haloBreathTicks(true) == 16,
-				"The halo breathes every " + SoulAscensionLook.haloBreathTicks(false) + " ticks and "
-						+ SoulAscensionLook.haloBreathTicks(true) + " in the resolve-up; expected 40 and 16");
+				&& SoulAscensionLook.glowBreathTicks(false) == 40 && SoulAscensionLook.glowBreathTicks(true) == 16,
+				"The soul's glow breathes every " + SoulAscensionLook.glowBreathTicks(false) + " ticks and "
+						+ SoulAscensionLook.glowBreathTicks(true) + " in the resolve-up; expected 40 and 16");
+		// the glow: a quiet breath of a few hundredths, fuller frames and a white-gold heart in the resolve-up
+		check(helper, SoulAscensionLook.glowFrame(0.0F, false) == 0 && SoulAscensionLook.glowFrame(10.0F, false) == 1
+				&& SoulAscensionLook.glowFrame(20.0F, false) == 2 && SoulAscensionLook.glowFrame(30.0F, false) == 1
+				&& SoulAscensionLook.glowFrame(0.0F, true) == 2 && SoulAscensionLook.glowFrame(4.0F, true) == 3
+				&& SoulAscensionLook.glowFrame(12.0F, true) == 2
+				&& SoulAscensionLook.glowScale(0.0F, false) == 1.0F
+				&& Math.abs(SoulAscensionLook.glowScale(20.0F, false) - 1.03F) < 1.0E-5F
+				&& Math.abs(SoulAscensionLook.glowScale(8.0F, true) - 1.07F) < 1.0E-5F
+				&& Math.abs(SoulAscensionLook.glowAlpha(0.75F, false) - 0.9F) < 1.0E-5F
+				&& SoulAscensionLook.glowAlpha(0.75F, true) == 1.0F
+				&& Math.abs(SoulAscensionLook.glowAlpha(0.375F, false) - 0.45F) < 1.0E-5F,
+				"Glow frames at ticks 0, 10, 20, 30: " + SoulAscensionLook.glowFrame(0.0F, false) + ", "
+						+ SoulAscensionLook.glowFrame(10.0F, false) + ", " + SoulAscensionLook.glowFrame(20.0F, false) + ", "
+						+ SoulAscensionLook.glowFrame(30.0F, false) + ", in the resolve-up at 0, 4, 12: "
+						+ SoulAscensionLook.glowFrame(0.0F, true) + ", " + SoulAscensionLook.glowFrame(4.0F, true) + ", "
+						+ SoulAscensionLook.glowFrame(12.0F, true) + "; size at rest, mid breath, resolve-up mid breath "
+						+ SoulAscensionLook.glowScale(0.0F, false) + ", " + SoulAscensionLook.glowScale(20.0F, false) + ", "
+						+ SoulAscensionLook.glowScale(8.0F, true) + "; opacity " + SoulAscensionLook.glowAlpha(0.75F, false)
+						+ ", " + SoulAscensionLook.glowAlpha(0.75F, true) + ", fading " + SoulAscensionLook.glowAlpha(0.375F, false)
+						+ "; expected 0 1 2 1, 2 3 2, 1.0 1.03 1.07, 0.9 1.0 0.45");
+		// the light source changes frames slowly; in the resolve-up it keeps to its fullest
+		check(helper, SoulAscensionLook.sourceFrame(0.0F, false) == 0 && SoulAscensionLook.sourceFrame(10.0F, false) == 1
+				&& SoulAscensionLook.sourceFrame(25.0F, false) == 0 && SoulAscensionLook.sourceFrame(39.0F, false) == 3
+				&& SoulAscensionLook.sourceFrame(40.0F, false) == 0
+				&& SoulAscensionLook.sourceFrame(160.0F, true) == 1 && SoulAscensionLook.sourceFrame(170.0F, true) == 2
+				&& SoulAscensionLook.sourceFrame(185.0F, true) == 2 && SoulAscensionLook.sourceFrame(199.0F, true) == 1,
+				"Light source frames at ticks 0, 10, 25, 39, 40: " + SoulAscensionLook.sourceFrame(0.0F, false) + ", "
+						+ SoulAscensionLook.sourceFrame(10.0F, false) + ", " + SoulAscensionLook.sourceFrame(25.0F, false) + ", "
+						+ SoulAscensionLook.sourceFrame(39.0F, false) + ", " + SoulAscensionLook.sourceFrame(40.0F, false)
+						+ "; in the resolve-up at 160, 170, 185, 199: " + SoulAscensionLook.sourceFrame(160.0F, true) + ", "
+						+ SoulAscensionLook.sourceFrame(170.0F, true) + ", " + SoulAscensionLook.sourceFrame(185.0F, true) + ", "
+						+ SoulAscensionLook.sourceFrame(199.0F, true) + "; expected 0 1 0 3 0 and 1 2 2 1");
 
 		Site day = SoulAscensionLook.site(Double.POSITIVE_INFINITY, 200, false, 1.0F);
 		Site night = SoulAscensionLook.site(Double.POSITIVE_INFINITY, 200, false, 0.0F);
 		Site end = SoulAscensionLook.site(Double.POSITIVE_INFINITY, 200, true, 1.0F);
 		Site low = SoulAscensionLook.site(3.0D, 200, false, 1.0F);
-		check(helper, SoulAscensionLook.beamAlpha(day, false, false) == 0.30F
-				&& Math.abs(SoulAscensionLook.beamAlpha(day, false, true) - 0.375F) < 1.0E-5F
-				&& SoulAscensionLook.beamAlpha(day, true, true) == 0.13F
-				&& SoulAscensionLook.beamAlpha(low, false, true) == 0.22F
-				&& Math.abs(SoulAscensionLook.beamAlpha(night, false, true) - 0.31875F) < 1.0E-5F,
+		check(helper, SoulAscensionLook.beamAlpha(day, false, false) == 0.24F
+				&& Math.abs(SoulAscensionLook.beamAlpha(day, false, true) - 0.30F) < 1.0E-5F
+				&& SoulAscensionLook.beamAlpha(day, true, true) == 0.10F
+				&& SoulAscensionLook.beamAlpha(low, false, true) == 0.20F
+				&& Math.abs(SoulAscensionLook.beamAlpha(night, false, true) - 0.255F) < 1.0E-5F,
 				"Shaft opacity by day " + SoulAscensionLook.beamAlpha(day, false, false) + ", in the resolve-up "
 						+ SoulAscensionLook.beamAlpha(day, false, true) + ", from the soul itself "
 						+ SoulAscensionLook.beamAlpha(day, true, true) + ", under a low ceiling "
 						+ SoulAscensionLook.beamAlpha(low, false, true) + ", at night " + SoulAscensionLook.beamAlpha(night, false, true)
-						+ "; expected 0.30, 0.375 (never over 0.38), 0.13, 0.22 and 0.31875");
+						+ "; expected 0.24, 0.30 (never over 0.30), 0.10, 0.20 and 0.255");
+		// one shaft from the light, two more leaning out only near, none of those under a low ceiling
+		int leaningNear = SoulAscensionLook.obliqueShafts(Lod.NEAR, false);
+		int leaningMid = SoulAscensionLook.obliqueShafts(Lod.MID, false);
+		int leaningFar = SoulAscensionLook.obliqueShafts(Lod.FAR, false);
+		int leaningLow = SoulAscensionLook.obliqueShafts(Lod.NEAR, true);
+		check(helper, leaningNear == 2 && leaningMid == 0 && leaningFar == 0 && leaningLow == 0,
+				"Leaning shafts near, at middle distance, far, near under a low ceiling: " + leaningNear + ", " + leaningMid
+						+ ", " + leaningFar + ", " + leaningLow + "; expected 2, 0, 0, 0");
+		// the crown in layers of clouds, fullest at its heart over the light; fewer layers farther away
+		String layers = "";
+		for (Lod lod : Lod.values()) {
+			layers += SoulAscensionLook.outerClouds(lod, false) + " " + SoulAscensionLook.innerClouds(lod, false) + " "
+					+ SoulAscensionLook.topClouds(lod, false) + ", ";
+		}
+		layers += SoulAscensionLook.outerClouds(Lod.NEAR, true) + " " + SoulAscensionLook.innerClouds(Lod.NEAR, true) + " "
+				+ SoulAscensionLook.topClouds(Lod.NEAR, true);
+		check(helper, layers.equals("6 3 3, 5 2 2, 4 0 1, 5 0 0"),
+				"Clouds in the outer ring, the inner ring and over the light near, at middle distance, far, near under a"
+						+ " low ceiling: " + layers + "; expected 6 3 3, 5 2 2, 4 0 1, 5 0 0");
 		check(helper, day.skyFactor() == 1.0F && night.skyFactor() == 0.85F && end.skyFactor() == 0.85F,
 				"Sky factor by day, at night, in a dimension without daylight: " + day.skyFactor() + ", "
 						+ night.skyFactor() + ", " + end.skyFactor());
@@ -259,10 +310,10 @@ public final class SoulAscensionSuppressionGameTests {
 		for (int tick = 0; tick < SoulAscensionLook.PUFF_LIFETIME; tick++) {
 			puffs += SoulAscensionLook.emitsPuff(tick, 1.0F, Lod.NEAR) ? 1 : 0;
 		}
-		check(helper, near == 12 && nearResolveUp == 24 && mid == 6 && far == 0 && puffs == 6
+		check(helper, near == 6 && nearResolveUp == 12 && mid == 3 && far == 0 && puffs == 3
 				&& Lod.of(10.0D) == Lod.NEAR && Lod.of(40.0D) == Lod.MID && Lod.of(100.0D) == Lod.FAR,
 				"Motes alive at once near, near in the resolve-up, at middle distance, far: " + near + ", " + nearResolveUp
-						+ ", " + mid + ", " + far + "; flakes: " + puffs + "; expected 12, 24, 6, 0 and 6");
+						+ ", " + mid + ", " + far + "; cloud wisps: " + puffs + "; expected 6, 12, 3, 0 and 3");
 
 		// a client that tracks the soul late, after it rose and its body moved, has the ground where the soul left it
 		ServerLevel level = helper.getLevel();
@@ -351,7 +402,7 @@ public final class SoulAscensionSuppressionGameTests {
 						+ " ticks later: " + soul.hasRoom(start + SoulAscensionLook.MOTE_LIFETIME - 1) + "; expected 30 and none");
 		check(helper, soul.live(start + SoulAscensionLook.MOTE_LIFETIME) == 10
 				&& soul.live(start + SoulAscensionLook.PUFF_LIFETIME) == 0,
-				"Particles alive when the motes ended and when the flakes ended: "
+				"Particles alive when the motes ended and when the wisps ended: "
 						+ soul.live(start + SoulAscensionLook.MOTE_LIFETIME) + ", "
 						+ soul.live(start + SoulAscensionLook.PUFF_LIFETIME) + "; expected 10 and 0");
 
