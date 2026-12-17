@@ -265,14 +265,21 @@ public final class ChainSessionImpl implements ChainSession {
 		WholeWorldSessionImpl target = target();
 		while (target != null && checkpoints.size() > 2 && checkpoints.peekFirst() != target) {
 			if (checkpoints.size() == 3 && newest == checkpoints.getLast() && newest.worldClockAtMark() == clock
-					&& runtime.chainBytes() > cap) {
+					&& clock - target.worldClockAtMark() < 2L * request.depthTicks() && runtime.chainBytes() > cap) {
 				long older = checkpoints.getFirst().reclaimableBytes();
 				if (runtime.chainBytes() - older > cap && newest.reclaimableBytes() > older) {
 					discard(newest, cap);
-					break;
+					// Retry at the landing deadline, unless a larger budget ends pair mode first.
+					nextSample = target.worldClockAtMark() + 2L * request.depthTicks();
+					return;
 				}
 			}
 			runtime.close(checkpoints.removeFirst(), HistoryCloseReason.EXPLICIT);
+		}
+		// A sample that cannot even fit by itself was already closed before trimming.
+		if (target != null && checkpoints.size() == 2 && clock - target.worldClockAtMark() >= 2L * request.depthTicks()
+				&& runtime.chainBytes() <= cap) {
+			discard(checkpoints.getFirst(), cap);
 		}
 		if (checkpoints.size() > 1 && shortage == HistoryRefusal.BUDGET) shortage = HistoryRefusal.NO_CHECKPOINT;
 		if (checkpoints.size() > 2) pairCap = 0L;

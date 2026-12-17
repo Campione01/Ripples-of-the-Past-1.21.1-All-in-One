@@ -61,6 +61,7 @@ public final class WorldHistoryChainGameTests {
 		private long restoredAt = -1L;
 		private int restoredBytes;
 		private int applies;
+		private int captures;
 
 		Samples(WorldHistoryScene scene, boolean stable) {
 			this.stable = stable;
@@ -76,6 +77,7 @@ public final class WorldHistoryChainGameTests {
 
 		@Override
 		public CompoundTag captureAtMark(MinecraftServer server, HistorySession session) {
+			captures++;
 			latest = session;
 			capturedAt = HistoryRuntime.of(server).worldClock();
 			CompoundTag tag = new CompoundTag();
@@ -347,6 +349,38 @@ public final class WorldHistoryChainGameTests {
 			});
 		}
 		helper.runAfterDelay(4 * DEPTH + 2, () -> rewindChain(scene, chain, samples));
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 50, batch = BATCH + "growing")
+	public static void growingSamplesCannotKeepAnExpiredLanding(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		Samples samples = new Samples(scene, false);
+		ChainSession chain = open(scene, ChainRequest.of(JojoMod.resLoc("gametest_chain_growing"), DEPTH, STEP));
+		limitAfter(scene, 2, chain);
+		for (int tick = 5; tick <= 4 * DEPTH; tick++) {
+			int elapsed = tick;
+			helper.runAfterDelay(tick, () -> {
+				samples.size = IMAGE_BYTES + Math.min(IMAGE_BYTES, (elapsed - 4) * (IMAGE_BYTES / 8));
+				if (elapsed < 2 * STEP + DEPTH + 1) return;
+				int age = chain.landingAge();
+				HistoryRefusal reason = HistoryRuntime.checkpointRefusal(chain);
+				helper.assertTrue(age >= DEPTH && age < 2 * DEPTH && reason == HistoryRefusal.NONE
+						|| age == -1 && reason == HistoryRefusal.BUDGET,
+						"growing world stranded an old landing at tick " + elapsed + ": age=" + age + ", " + reason);
+				if (elapsed == 2 * STEP + 2 * DEPTH) {
+					helper.assertTrue(samples.captures == 4, "an unaffordable successor was repeatedly sampled");
+				}
+				if (elapsed == 2 * STEP + DEPTH + 1) {
+					helper.assertTrue(age == DEPTH && samples.latest.state() == HistorySession.State.CLOSED,
+							"the first oversized pair must leave its deep predecessor usable");
+				}
+			});
+		}
+		helper.runAfterDelay(4 * DEPTH + 1, () -> {
+			helper.assertTrue(!chain.canRewind() && HistoryRuntime.checkpointRefusal(chain) == HistoryRefusal.BUDGET,
+					"an unaffordable pair must retire its expired landing");
+			helper.succeed();
+		});
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "oversized")
