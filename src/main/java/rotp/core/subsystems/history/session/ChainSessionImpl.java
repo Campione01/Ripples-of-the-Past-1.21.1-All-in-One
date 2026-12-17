@@ -57,6 +57,8 @@ public final class ChainSessionImpl implements ChainSession {
 	private long pairCap;
 	/** The world clock of the last sample the budget did not keep; -1 while there is none. */
 	private long budgetMiss = -1L;
+	/** The world clock of the landing whose dropped successor was tried once more; -1 while there is none. */
+	private long retriedFor = -1L;
 	private long lastClock = -1L;
 	private boolean capTold;
 
@@ -205,7 +207,10 @@ public final class ChainSessionImpl implements ChainSession {
 			return;
 		}
 		long clock = runtime.worldClock();
-		if (clock < lastClock) budgetMiss = -1L;
+		if (clock < lastClock) {
+			budgetMiss = -1L;
+			retriedFor = -1L;
+		}
 		if (clock < lastClock || (pairCap > 0L && HistorySettings.chainMaxBytes() > pairCap)) {
 			nextSample = 0L;
 			pairCap = 0L;
@@ -230,6 +235,7 @@ public final class ChainSessionImpl implements ChainSession {
 		nextSample = 0L;
 		pairCap = 0L;
 		budgetMiss = -1L;
+		retriedFor = -1L;
 		shortage = HistoryRefusal.NO_CHECKPOINT;
 		capTold = false;
 		entityLimitTold = false;
@@ -284,8 +290,17 @@ public final class ChainSessionImpl implements ChainSession {
 				long older = checkpoints.getFirst().reclaimableBytes();
 				if (runtime.chainBytes() - older > cap && newest.reclaimableBytes() > older) {
 					discard(newest, cap);
-					// Retry at the landing deadline, unless a larger budget ends pair mode first.
-					nextSample = target.worldClockAtMark() + 2L * request.depthTicks();
+					// One more try a step later, so a passing peak costs one step; then none before the landing expires,
+					// unless a larger budget ends pair mode first.
+					long mark = target.worldClockAtMark();
+					long deadline = mark + 2L * request.depthTicks();
+					if (retriedFor != mark && clock + request.stepTicks() < deadline) {
+						retriedFor = mark;
+						nextSample = clock + request.stepTicks();
+					}
+					else {
+						nextSample = deadline;
+					}
 					return;
 				}
 			}

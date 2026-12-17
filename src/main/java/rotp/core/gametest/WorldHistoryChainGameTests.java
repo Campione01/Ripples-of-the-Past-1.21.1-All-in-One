@@ -434,7 +434,8 @@ public final class WorldHistoryChainGameTests {
 						|| age == -1 && reason == HistoryRefusal.BUDGET,
 						"growing world stranded an old landing at tick " + elapsed + ": age=" + age + ", " + reason);
 				if (elapsed == 2 * STEP + 2 * DEPTH) {
-					helper.assertTrue(samples.captures == 4, "an unaffordable successor was repeatedly sampled");
+					helper.assertTrue(samples.captures == 5, "an unaffordable successor must be tried once more, then not "
+							+ "before the deadline: " + samples.captures + " captures");
 				}
 				if (elapsed == 2 * STEP + DEPTH + 1) {
 					helper.assertTrue(age == DEPTH && samples.latest.state() == HistorySession.State.CLOSED,
@@ -451,16 +452,19 @@ public final class WorldHistoryChainGameTests {
 
 	@GameTest(template = "empty", timeoutTicks = 50, batch = BATCH + "starved_oversized")
 	public static void aStarvedLandingExpiresWhenTheNextSampleCannotFitAlone(GameTestHelper helper) {
-		starvedLandingExpires(helper, "starved_oversized", () -> Math.toIntExact(HistorySettings.chainMaxBytes() + 1L));
+		starvedLandingExpires(helper, "starved_oversized", () -> Math.toIntExact(HistorySettings.chainMaxBytes() + 1L),
+				HistoryRefusal.BUDGET);
 	}
 
+	// The later samples fit and are kept, but none of them is old enough when the landing expires.
 	@GameTest(template = "empty", timeoutTicks = 50, batch = BATCH + "starved_small")
 	public static void aStarvedLandingExpiresEvenWhenTheNextSampleFitsBesideIt(GameTestHelper helper) {
-		starvedLandingExpires(helper, "starved_small", () -> IMAGE_BYTES / 4);
+		starvedLandingExpires(helper, "starved_small", () -> IMAGE_BYTES / 4, HistoryRefusal.NO_CHECKPOINT);
 	}
 
 	// The budget took the successor of the deep landing: at twice the depth that landing is gone, whatever comes next.
-	private static void starvedLandingExpires(GameTestHelper helper, String name, IntSupplier deadlineSize) {
+	private static void starvedLandingExpires(GameTestHelper helper, String name, IntSupplier laterSize,
+			HistoryRefusal expired) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
 		Samples samples = new Samples(scene, false);
 		ChainSession chain = open(scene, ChainRequest.of(JojoMod.resLoc("gametest_chain_" + name), DEPTH, STEP));
@@ -469,16 +473,54 @@ public final class WorldHistoryChainGameTests {
 		helper.runAfterDelay(2 * STEP + DEPTH + 1, () -> {
 			helper.assertTrue(chain.landingAge() == DEPTH && samples.latest.state() == HistorySession.State.CLOSED,
 					"fixture: the large successor must be dropped and its landing kept, age " + chain.landingAge());
-			samples.size = deadlineSize.getAsInt();
+			samples.size = laterSize.getAsInt();
 		});
 		helper.runAfterDelay(2 * STEP + 2 * DEPTH, () -> helper.assertTrue(chain.landingAge() == 2 * DEPTH - 1
-				&& samples.captures == 4, "the starved landing stays until twice the depth: age " + chain.landingAge()
+				&& samples.captures == 6, "the starved landing stays until twice the depth: age " + chain.landingAge()
 						+ ", captures " + samples.captures));
 		helper.runAfterDelay(2 * STEP + 2 * DEPTH + 1, () -> {
-			helper.assertTrue(samples.captures == 5 && !chain.canRewind()
-					&& HistoryRuntime.checkpointRefusal(chain) == HistoryRefusal.BUDGET,
+			helper.assertTrue(samples.captures == 7 && !chain.canRewind()
+					&& HistoryRuntime.checkpointRefusal(chain) == expired,
 					"at twice the depth the starved landing must expire: age " + chain.landingAge() + ", "
 							+ HistoryRuntime.checkpointRefusal(chain) + ", captures " + samples.captures);
+			helper.succeed();
+		});
+	}
+
+	// A single sample that does not fit beside the landing costs the chain one step, not a depth.
+	@GameTest(template = "empty", timeoutTicks = 50, batch = BATCH + "passing_peak")
+	public static void aPassingPeakCostsTwoPointModeOneStep(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		Samples samples = new Samples(scene, false);
+		HistoryRuntime runtime = HistoryRuntime.of(scene.server);
+		ChainSession chain = open(scene, ChainRequest.of(JojoMod.resLoc("gametest_chain_passing_peak"), DEPTH, STEP));
+		limitAfter(scene, 2, chain);
+		long[] retry = { -1L };
+		int[] unusable = { 0 };
+		helper.runAfterDelay(2 * STEP + DEPTH, () -> samples.size = 2 * IMAGE_BYTES);
+		helper.runAfterDelay(2 * STEP + DEPTH + 1, () -> {
+			helper.assertTrue(chain.landingAge() == DEPTH && samples.latest.state() == HistorySession.State.CLOSED,
+					"fixture: the large successor must be dropped and its landing kept, age " + chain.landingAge());
+			samples.size = IMAGE_BYTES;
+		});
+		helper.runAfterDelay(2 * STEP + DEPTH + 3, () -> {
+			retry[0] = samples.capturedAt;
+			helper.assertTrue(samples.captures == 5 && retry[0] == runtime.worldClock()
+					&& samples.latest.state() == HistorySession.State.OPEN,
+					"the dropped successor must be tried again a step later: captures " + samples.captures);
+		});
+		for (int tick = 2 * STEP + DEPTH + 1; tick <= 2 * STEP + 3 * DEPTH; tick++) {
+			helper.runAfterDelay(tick, () -> {
+				if (!chain.canRewind()) unusable[0]++;
+			});
+		}
+		helper.runAfterDelay(2 * STEP + 2 * DEPTH + STEP + 1, () -> {
+			int age = chain.landingAge();
+			helper.assertTrue(age == DEPTH && runtime.worldClock() - age == retry[0],
+					"the retried sample must be the next landing: age " + age + ", " + HistoryRuntime.checkpointRefusal(chain));
+		});
+		helper.runAfterDelay(2 * STEP + 3 * DEPTH + 1, () -> {
+			helper.assertTrue(unusable[0] <= STEP, "the peak may cost one step, not " + unusable[0] + " ticks");
 			helper.succeed();
 		});
 	}
