@@ -35,6 +35,7 @@ final class MrPresidentRoomFixture implements AutoCloseable {
 	private final UUID roomId;
 	private final UUID guest;
 	private final CompoundTag before;
+	private boolean retires;
 	private boolean closed;
 
 	static MrPresidentRoomFixture reserved(GameTestHelper helper, UUID owner, UUID guest, int slot) {
@@ -112,10 +113,19 @@ final class MrPresidentRoomFixture implements AutoCloseable {
 		}
 	}
 
+	/**
+	 * For a test that ends by retiring the room: the reservation is then gone, and what a retirement keeps (the
+	 * unbreakable exit gem) is still cleared from the fixture's own section.
+	 */
+	MrPresidentRoomFixture retiring() {
+		retires = true;
+		return this;
+	}
+
 	void assertEmpty() {
 		for (BlockPos pos : BlockPos.betweenClosed(corner, corner.offset(15, 15, 15))) {
 			helper.assertTrue(level.getBlockState(pos).is(Blocks.AIR) && level.getBlockEntity(pos) == null,
-					"Room fixture found a block or block entity at " + pos);
+					"Room fixture found a block or block entity at " + pos + ": " + level.getBlockState(pos));
 		}
 		helper.assertTrue(level.getEntitiesOfClass(Entity.class, new AABB(corner).expandTowards(15, 15, 15)).isEmpty(),
 				"Room fixture found an entity in its section");
@@ -123,11 +133,13 @@ final class MrPresidentRoomFixture implements AutoCloseable {
 
 	void clearBlocks() {
 		RoomRecord record = rooms.getForTurtle(owner);
-		helper.assertTrue(record != null && roomId.equals(record.roomId()) && owner.equals(record.turtleUuid()),
-				"Room fixture lost its reservation");
-		if (record.roomSectionX() == null) return;
-		helper.assertTrue(corner.equals(new BlockPos(record.roomSectionX() << 4, record.roomSectionY() << 4,
-				record.roomSectionZ() << 4)), "Room fixture moved outside its reservation");
+		if (record != null || !retires) {
+			helper.assertTrue(record != null && roomId.equals(record.roomId()) && owner.equals(record.turtleUuid()),
+					"Room fixture lost its reservation");
+			if (record.roomSectionX() == null) return;
+			helper.assertTrue(corner.equals(new BlockPos(record.roomSectionX() << 4, record.roomSectionY() << 4,
+					record.roomSectionZ() << 4)), "Room fixture moved outside its reservation");
+		}
 		for (BlockPos pos : BlockPos.betweenClosed(corner, corner.offset(15, 15, 15))) {
 			if (level.getBlockEntity(pos) instanceof Container container) container.clearContent();
 			if (!level.getBlockState(pos).isAir()) {
