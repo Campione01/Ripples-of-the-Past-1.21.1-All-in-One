@@ -6,6 +6,7 @@ import java.util.Optional;
 
 import org.jetbrains.annotations.Nullable;
 
+import rotp.core.api.stand.StandAwakeningRolls;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModItemDataComponents;
 import rotp.core.init.ModItems;
@@ -17,6 +18,7 @@ import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -33,6 +35,8 @@ import net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent;
 
 @EventBusSubscriber(modid = JojoMod.MOD_ID)
 public class StandArrowShardItem extends Item {
+
+    private static final ResourceLocation CONTACT = JojoMod.resLoc("stand_arrow_shard_contact");
 
     public StandArrowShardItem(Properties properties) {
         super(properties);
@@ -98,8 +102,13 @@ public class StandArrowShardItem extends Item {
     	ItemStack item = itemEntity.getItem();
     	if (!item.isEmpty() && item.is(ModItems.STAND_ARROW_SHARD)) {
     		Player player = event.getPlayer();
-    		if (!StandArrowItem.isInvulnerable(player) && !StandUtil.isEntityStandUser(player)) {
-    			boolean pierced = StandArrowItem.onPiercedByArrow(player, item, player.level(), Optional.ofNullable(itemEntity.getOwner()));
+            if (!player.level().isClientSide() && !StandArrowItem.isInvulnerable(player)
+                    && !StandUtil.isEntityStandUser(player) && !StandAwakeningRolls.hasRolled(player, CONTACT)) {
+                var roll = StandArrowItem.preparePlayerAwakening(player);
+                if (roll == null) return;
+                StandAwakeningRolls.tryFirstRoll(player, CONTACT);
+                boolean pierced = StandArrowItem.onPiercedByArrow(player, item, player.level(),
+                        Optional.ofNullable(itemEntity.getOwner()), roll);
     			if (pierced) {
     				StandArrowItem.dealDamageFromArrow(player, item,
     						itemEntity, itemEntity.getOwner(), true, false);
