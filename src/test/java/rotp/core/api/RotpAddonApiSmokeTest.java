@@ -44,6 +44,7 @@ import rotp.core.api.playerpower.PlayerPowerDelegationsSmokeTest;
 import rotp.core.api.playerpower.PlayerPowerTransitionsSmokeTest;
 import rotp.core.api.power.PowerSkillUnlocksSmokeTest;
 import rotp.core.api.rps.RpsCheatRegistrationsSmokeTest;
+import rotp.core.api.soul.SoulAscensionSuppressionProvidersSmokeTest;
 import rotp.core.api.soul.SoulResolveEligibilityProvidersSmokeTest;
 import rotp.core.api.stand.StandArrowPoolOverridesSmokeTest;
 import rotp.core.api.stand.StandDamageAuthorizersSmokeTest;
@@ -359,6 +360,9 @@ public final class RotpAddonApiSmokeTest {
 						.FEATURE_SOUL_RESOLVE_ELIGIBILITY_PROVIDERS_V1),
 				"soul Resolve eligibility providers feature missing");
 		check(RotpAddonApi.supportsFeature(
+				RotpAddonApi.FEATURE_SOUL_ASCENSION_SUPPRESSION_V1),
+				"soul ascension suppression feature missing");
+		check(RotpAddonApi.supportsFeature(
 				RotpAddonApi
 						.FEATURE_ABILITY_SELECTION_VISUAL_POLICIES_V1),
 				"ability selection visual policies feature missing");
@@ -525,6 +529,7 @@ public final class RotpAddonApiSmokeTest {
 
 		StandPowerTransitionsSmokeTest.run();
 		SoulResolveEligibilityProvidersSmokeTest.run();
+		SoulAscensionSuppressionProvidersSmokeTest.run();
 		AbilitySelectionVisualPoliciesSmokeTest.run();
 		LivingEntityBaseModelTintsSmokeTest.run();
 		ItemMaterialTintPoliciesSmokeTest.run();

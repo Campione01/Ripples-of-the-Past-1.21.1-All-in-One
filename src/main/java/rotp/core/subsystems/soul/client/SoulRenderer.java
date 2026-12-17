@@ -1,5 +1,6 @@
 package rotp.core.subsystems.soul.client;
 
+import rotp.core.subsystems.soul.SoulAscensionLook;
 import rotp.core.subsystems.soul.SoulEntity;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -36,6 +37,7 @@ public class SoulRenderer<T extends SoulEntity> extends EntityRenderer<T> {
 			if (originEntity != null) {
 				renderSoul(originEntity, soulEntity, partialTick, poseStack, buffer, packedLight);
 			}
+			SoulAscensionFx.render(soulEntity, partialTick, poseStack, buffer, false);
 			super.render(soulEntity, yRotation, partialTick, poseStack, buffer, packedLight);
 		}
 	}
@@ -65,7 +67,8 @@ public class SoulRenderer<T extends SoulEntity> extends EntityRenderer<T> {
 		VertexConsumer vertexBuilder = buffer.getBuffer(renderType);
 		int overlay = OverlayTexture.pack(OverlayTexture.u(0.5F), OverlayTexture.v(false));
 		float alpha = SoulEntity.fadeAlpha(soulEntity.getLifeSpan(), soulEntity.getInitialLifeSpan());
-		model.renderToBuffer(poseStack, vertexBuilder, packedLight, overlay, 0xFFFF00 | ((int) (alpha * 255) << 24));
+		model.renderToBuffer(poseStack, vertexBuilder, packedLight, overlay,
+				SoulAscensionLook.SOUL_TINT | ((int) (alpha * 255) << 24));
 
 		poseStack.popPose();
 	}

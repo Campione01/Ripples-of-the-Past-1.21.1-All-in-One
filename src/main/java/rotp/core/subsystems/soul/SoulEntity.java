@@ -7,13 +7,13 @@ import javax.annotation.Nullable;
 import rotp.core.api.soul.SoulResolveEligibilityProviders;
 import rotp.core.api.soul.SoulResolveQuery;
 import rotp.core.init.ModEntityTypes;
+import rotp.core.init.ModParticles;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.HitResultUtil;
 
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.protocol.game.ClientboundSetCameraPacket;
@@ -35,7 +35,7 @@ import net.neoforged.neoforge.entity.IEntityWithComplexSpawn;
 public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 
 	private static final int DEFAULT_LIFESPAN_TICKS = 200;
-	private static final int RESOLVE_UP_DURATION = 60;
+	static final int RESOLVE_UP_DURATION = 60;
 	// 1.16 SoulEntity.getDeltaMovement: a constant rise, in the resolve-up phase too
 	private static final Vec3 RISE = new Vec3(0.0D, 0.04D, 0.0D);
 
@@ -50,6 +50,7 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 	private int lifeSpan = DEFAULT_LIFESPAN_TICKS;
 	private int initialLifeSpan = DEFAULT_LIFESPAN_TICKS;
 	private boolean resolveCanLvlUp;
+	private double anchorY = Double.NaN;
 
 	public SoulEntity(EntityType<? extends SoulEntity> type, Level level) {
 		super(type, level);
@@ -73,6 +74,7 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 		this.originUUID = originEntity != null ? originEntity.getUUID() : null;
 		if (originEntity != null) {
 			copyPosition(originEntity);
+			anchorY = getY();
 			originEntity.setRemainingFireTicks(-20);
 		}
 	}
@@ -114,10 +116,6 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 		}
 		if (looksWithOrigin(level().isClientSide(), originEntity)) {
 			setRot(originEntity.getYRot(), originEntity.getXRot());
-		}
-		boolean inResolveUp = isInResolveUpPhase();
-		if (level().isClientSide()) {
-			emitClientParticles(inResolveUp);
 		}
 		if (!level().isClientSide()) {
 			if (tickCount == 1) {
@@ -253,23 +251,24 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 		return Math.min(0.75F, 3.0F * (1.0F - lifeRatio));
 	}
 
-	private boolean isInResolveUpPhase() {
-		return isResolveUpPhase(getLifeSpan());
+	/** Where the soul began to rise: the ground of the golden ascension. */
+	public double getAnchorY() {
+		return Double.isNaN(anchorY) ? getY() : anchorY;
 	}
 
-	private void emitClientParticles(boolean inResolveUp) {
-		level().addParticle(ParticleTypes.SOUL,
-				getX() + (random.nextDouble() - 0.5) * 0.4,
-				getY() + 0.4 + (random.nextDouble() - 0.5) * 0.4,
-				getZ() + (random.nextDouble() - 0.5) * 0.4,
-				0.0, 0.02, 0.0);
-		if (inResolveUp) {
-			level().addParticle(ParticleTypes.SOUL_FIRE_FLAME,
-					getX() + (random.nextDouble() - 0.5) * 0.3,
-					getY() + 0.2 + random.nextDouble() * 0.5,
-					getZ() + (random.nextDouble() - 0.5) * 0.3,
-					0.0, 0.04, 0.0);
-		}
+	/** The golden ascension reaches from the place of death up to its cloud crown, far over the soul's own box. */
+	@Override
+	public AABB getBoundingBoxForCulling() {
+		double anchor = getAnchorY();
+		double top = anchor + SoulAscensionLook.cloudHeight(initialLifeSpan) + 3.0D;
+		return new AABB(getX() - 4.5D, Math.min(anchor, getY()) - 1.0D, getZ() - 4.5D,
+				getX() + 4.5D, Math.max(top, getY() + 2.0D), getZ() + 4.5D);
+	}
+
+	@Override
+	public boolean shouldRenderAtSqrDistance(double distance) {
+		double range = 128.0D * getViewScale();
+		return distance < range * range;
 	}
 
 	private void playSpawnSound() {
@@ -279,8 +278,8 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 
 	private void dissipate() {
 		if (level() instanceof net.minecraft.server.level.ServerLevel serverLevel) {
-			for (int i = 0; i < 24; i++) {
-				serverLevel.sendParticles(ParticleTypes.SOUL,
+			for (int i = 0; i < 16; i++) {
+				serverLevel.sendParticles(ModParticles.SOUL_MOTE.get(),
 						getX(), getY() + 0.5, getZ(),
 						1,
 						(random.nextDouble() - 0.5) * 0.6,
@@ -355,6 +354,7 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 		buf.writeInt(this.lifeSpan);
 		buf.writeInt(this.initialLifeSpan);
 		buf.writeInt(this.originEntity != null ? this.originEntity.getId() : -1);
+		buf.writeDouble(getAnchorY());
 	}
 
 	@Override
@@ -365,5 +365,7 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 		if (originId >= 0 && level().getEntity(originId) instanceof LivingEntity living) {
 			setOriginEntity(living);
 		}
+		// a client that tracks the soul late has its body where it lies now, not where the soul left it
+		this.anchorY = buf.readDouble();
 	}
 }

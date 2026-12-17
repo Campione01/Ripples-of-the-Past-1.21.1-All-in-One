@@ -6,6 +6,7 @@ import rotp.core.client.particle.type.MeteoriteVirusParticle;
 import rotp.core.client.particle.type.OneTickFlameParticle;
 import rotp.core.client.particle.type.OnomatopoeiaParticle;
 import rotp.core.client.particle.type.RPSPickPartile;
+import rotp.core.client.particle.type.SoulGoldParticle;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.powers.hamon.client.particle.HamonAuraParticle;
 import rotp.core.impl.powers.hamon.client.particle.HamonSparkParticle;
@@ -56,6 +57,8 @@ public class ModParticlesClient {
 		event.registerSpriteSet(ModParticles.RESOLVE.get(),				OnomatopoeiaParticle.DoFactory::new);
 		event.registerSpriteSet(ModParticles.KATAKANA_DO.get(),			OnomatopoeiaParticle.DoFactory::new);
 		event.registerSpriteSet(ModParticles.SOUL_CLOUD.get(),			SoulCloudParticleFactory::new);
+		event.registerSpriteSet(ModParticles.SOUL_MOTE.get(),			SoulGoldParticle.MoteFactory::new);
+		event.registerSpriteSet(ModParticles.SOUL_PUFF.get(),			SoulGoldParticle.PuffFactory::new);
 		event.registerSpriteSet(ModParticles.AIR_STREAM.get(),			AirStreamParticle.Factory::new);
 		event.registerSpriteSet(ModParticles.CD_RESTORATION.get(),		CrazyDRestorationParticle.Factory::new);
 		event.registerSpriteSet(ModParticles.RPS_ROCK.get(),			RPSPickPartile.Factory::new);

@@ -20,6 +20,8 @@ import rotp.core.JojoModConfig;
 import rotp.core.JojoModLivingVariables;
 import rotp.core.api.leap.LeapAccessPolicies;
 import rotp.core.api.leap.LeapSource;
+import rotp.core.api.soul.SoulAscensionQuery;
+import rotp.core.api.soul.SoulAscensionSuppressionProviders;
 import rotp.core.api.stand.StandLeapUnlockProviders;
 import rotp.core.api.stand.StandAbilityFatigue;
 import rotp.core.api.stand.StandStaminaModifiers;
@@ -87,6 +89,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
@@ -1245,7 +1248,19 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 	}
 
 	public boolean spawnSoulOnDeath() {
+		return spawnSoulOnDeath(user != null ? user.getLastDamageSource() : null);
+	}
+
+	/** As {@link #spawnSoulOnDeath()}, for a death by {@code source}; a death that takes the soul spawns none. */
+	public boolean spawnSoulOnDeath(@Nullable DamageSource source) {
 		if (!canSpawnSoulOnDeath() || !(user.level() instanceof ServerLevel level)) {
+			serverPlayerUser.ifPresent(player -> PacketDistributor.sendToPlayer(player, SoulSpawnPacket.noSoulSpawned()));
+			return false;
+		}
+		if (SoulAscensionSuppressionProviders.isSuppressed(
+				new SoulAscensionQuery(user, this, source, user.getKillCredit()))) {
+			// the client's flag after the packet below; tickSoulCheck sends it again once the user lives
+			this.willSoulSpawn = false;
 			serverPlayerUser.ifPresent(player -> PacketDistributor.sendToPlayer(player, SoulSpawnPacket.noSoulSpawned()));
 			return false;
 		}
