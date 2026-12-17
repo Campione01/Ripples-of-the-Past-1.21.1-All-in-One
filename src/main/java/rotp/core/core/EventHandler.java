@@ -1040,7 +1040,8 @@ public class EventHandler {
 				TimeStopState state = level.getData(attachmentType);
 				state.reconcileFrozenEntity(entity);
 			}
-			if (entity instanceof LivingEntity living && entity.tickCount % 20 == 0) {
+			// every tick, as 1.16 did: the damage cooldown alone paces the sun, 4 every 10 ticks
+			if (entity instanceof LivingEntity living) {
 				SunWeakness.tickSunBurn(living, level);
 			}
 			if (entity instanceof Player player) {
