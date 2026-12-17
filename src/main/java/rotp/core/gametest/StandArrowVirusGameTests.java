@@ -6,6 +6,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import rotp.core.JojoModConfig;
+import rotp.core.api.stand.StandAwakeningRolls;
 import rotp.core.api.stand.StandVirusMobGiver;
 import rotp.core.api.stand.StandVirusMobGiverContext;
 import rotp.core.api.stand.StandVirusMobGivers;
@@ -15,6 +16,8 @@ import rotp.core.init.ModEntityTypes;
 import rotp.core.init.ModItems;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.mechanics.standarrow.StandArrowItem;
+import rotp.core.mechanics.standarrow.StandArrowShardItem;
+import rotp.core.mechanics.standarrow.StandVirusEffect;
 import rotp.core.mechanics.standdisc.StandDiscItem;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
@@ -27,7 +30,11 @@ import com.mojang.datafixers.util.Either;
 import io.netty.buffer.Unpooled;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.InteractionHand;
@@ -71,12 +78,14 @@ public final class StandArrowVirusGameTests {
 			public float survivalChance(StandVirusMobGiverContext context) {
 				var data = context.target().getPersistentData();
 				data.putInt(ROLL_COUNT, data.getInt(ROLL_COUNT) + 1);
-				return 0.0F;
+				return context.target().getTags().contains("meteorite_guaranteed") ? 1.0F : 0.0F;
 			}
 
 			@Override
 			public boolean giveStand(StandVirusMobGiverContext context) {
-				return false;
+				return context.target().getTags().contains("meteorite_guaranteed")
+						&& StandArrowItem.giveStand(context.target().level(), context.target(),
+								rotp.core.init.power.ModStands.STAR_PLATINUM.get());
 			}
 
 			@Override
@@ -302,6 +311,119 @@ public final class StandArrowVirusGameTests {
 			user.discard();
 		}
 		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = "meteorite_immunity")
+	public static void failedMeteoriteRollSurvivesReload(GameTestHelper helper) {
+		LivingEntity boss = createGiverMob(helper, EntityType.WARDEN, 1.0F);
+		LivingEntity restored = EntityType.WARDEN.create(helper.getLevel());
+		try {
+			StandVirusEffect.onNearbyVirusSource(boss);
+			tick(boss, 10);
+			assertFailedGiverResolution(helper, boss);
+			restored.load(boss.saveWithoutId(new CompoundTag()));
+			restored.addTag("meteorite_guaranteed");
+			StandVirusEffect.onNearbyVirusSource(restored);
+			tick(restored, 10);
+			assertFailedGiverResolution(helper, restored);
+			helper.assertTrue(!restored.hasEffect(ModStatusEffects.STAND_VIRUS)
+					&& StandVirusEffect.isImmuneToMeteoriteStrain(restored), "Meteorite reinfected a failed recipient");
+		}
+		finally {
+			boss.discard();
+			restored.discard();
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = "meteorite_first")
+	public static void meteoriteAwakensOnFirstEligibleExposure(GameTestHelper helper) {
+		LivingEntity turtle = (LivingEntity) ModEntityTypes.COCO_JUMBO_TURTLE.get().create(helper.getLevel());
+		try {
+			turtle.setHealth(turtle.getMaxHealth());
+			StandVirusEffect.onNearbyVirusSource(turtle);
+			helper.assertTrue(!turtle.hasEffect(ModStatusEffects.STAND_VIRUS), "Healthy contact spent a roll");
+			turtle.setHealth(1.0F);
+			StandVirusEffect.onNearbyVirusSource(turtle);
+			helper.assertTrue(turtle.getEffect(ModStatusEffects.STAND_VIRUS).getAmplifier() == 0,
+					"Meteorite must give the 100% survival strain");
+			tick(turtle, 10);
+			helper.assertTrue(StandPower.get(turtle).hasPower(), "First meteorite roll did not awaken the turtle");
+		}
+		finally {
+			turtle.discard();
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = "passive_awakening_respawn")
+	public static void meteoriteStaysSpentAfterRespawnAndAllowsShard(GameTestHelper helper) {
+		var scene = new WorldHistoryScene(helper);
+		var player = scene.player(1.5, 2, 1.5);
+		player.setGameMode(GameType.SURVIVAL);
+		player.setHealth(12);
+		StandVirusEffect.onNearbyVirusSource(player);
+		helper.assertTrue(player.hasEffect(ModStatusEffects.STAND_VIRUS), "Missing first meteorite infection");
+		var reborn = respawn(player);
+		reborn.setHealth(12);
+		StandVirusEffect.onNearbyVirusSource(reborn);
+		helper.assertTrue(!reborn.hasEffect(ModStatusEffects.STAND_VIRUS), "Respawn reset meteorite immunity");
+		reborn.setHealth(20);
+		helper.assertTrue(touchShard(reborn).isEmpty() && reborn.hasEffect(ModStatusEffects.STAND_VIRUS),
+				"Meteorite blocked first shard contact");
+		reborn.experienceLevel = 100;
+		tick(reborn, 10 * Math.max(1, StandVirusEffect.getActualVirusEffect(reborn, false).getStandXpLevelsRequirement()));
+		helper.assertTrue(StandPower.get(reborn).hasPower(), "First shard failed to awaken with enough XP");
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = "awakening_sources")
+	public static void passiveRollsUseTheFullSourceAndSurviveSaving(GameTestHelper helper) {
+		var player = GameTestPlayers.makeServerMockPlayer(helper, GameType.SURVIVAL);
+		var source = JojoMod.resLoc("test_roll");
+		try {
+			helper.assertTrue(StandAwakeningRolls.tryFirstRoll(player, source), "First roll refused");
+			CompoundTag saved = player.saveWithoutId(new CompoundTag());
+			player.getPersistentData().remove(Player.PERSISTED_NBT_TAG);
+			player.load(saved);
+			helper.assertTrue(!StandAwakeningRolls.tryFirstRoll(player, source), "Repeated roll after loading");
+			helper.assertTrue(StandAwakeningRolls.tryFirstRoll(player, ResourceLocation.parse("other:test_roll")),
+					"Different namespaces shared a roll");
+		}
+		finally {
+			player.discard();
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = "shard_contact")
+	public static void onlyFirstShardContactPierces(GameTestHelper helper) {
+		var scene = new WorldHistoryScene(helper);
+		var player = scene.player(1.5, 2, 1.5);
+		player.setGameMode(GameType.SURVIVAL);
+		helper.assertTrue(touchShard(player).isEmpty() && player.hasEffect(ModStatusEffects.STAND_VIRUS),
+				"First contact did not pierce");
+		var next = respawn(player);
+		var saved = next.saveWithoutId(new CompoundTag());
+		next.getPersistentData().remove(Player.PERSISTED_NBT_TAG);
+		next.load(saved);
+		helper.assertTrue(!touchShard(next).isEmpty() && !next.hasEffect(ModStatusEffects.STAND_VIRUS),
+				"Respawn reset shard contact");
+		helper.succeed();
+	}
+
+	private static ServerPlayer respawn(ServerPlayer player) {
+		player.kill();
+		ServerPlayer next = player.server.getPlayerList().respawn(player, false, Entity.RemovalReason.KILLED);
+		next.connection.player = next;
+		return next;
+	}
+
+	private static ItemStack touchShard(ServerPlayer player) {
+		ItemEntity shard = new ItemEntity(player.level(), player.getX(), player.getY(), player.getZ(),
+				new ItemStack(ModItems.STAND_ARROW_SHARD.get()));
+		StandArrowShardItem.onTouchItemEntity(new ItemEntityPickupEvent.Pre(player, shard));
+		return shard.getItem();
 	}
 
 	private static void tick(LivingEntity entity, int ticks) {
