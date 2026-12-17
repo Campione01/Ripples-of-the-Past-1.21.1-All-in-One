@@ -24,6 +24,8 @@ public final class SoulAscensionStyleSmokeTest {
 	public static void run() throws IOException {
 		setting();
 		row();
+		// the soul descent, whose look by default is the player's choice made here
+		SoulDescentSmokeTest.run();
 	}
 
 	public static void main(String[] args) throws IOException {

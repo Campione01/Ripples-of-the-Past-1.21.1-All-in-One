@@ -141,6 +141,9 @@ public final class RotpAddonApi {
 	/** {@link rotp.core.api.soul.SoulAscensionSuppressionProviders}: deaths whose soul does not ascend. */
 	public static final String FEATURE_SOUL_ASCENSION_SUPPRESSION_V1 =
 			"soul_ascension_suppression_v1";
+	/** {@link rotp.core.api.soul.SoulDescent}: a soul coming down onto its body, and its look by source on clients. */
+	public static final String FEATURE_SOUL_DESCENT_V1 =
+			"soul_descent_v1";
 	public static final String FEATURE_ABILITY_SELECTION_VISUAL_POLICIES_V1 =
 			"ability_selection_visual_policies_v1";
 	/**
@@ -693,6 +696,7 @@ public final class RotpAddonApi {
 			FEATURE_CARRIED_PASSENGER_ACTION_HOOKS_V1,
 			FEATURE_SOUL_RESOLVE_ELIGIBILITY_PROVIDERS_V1,
 			FEATURE_SOUL_ASCENSION_SUPPRESSION_V1,
+			FEATURE_SOUL_DESCENT_V1,
 			FEATURE_ABILITY_SELECTION_VISUAL_POLICIES_V1,
 			FEATURE_ABILITY_HOTBAR_VISIBILITY_V1,
 			FEATURE_CREEPER_FUSE_SUPPRESSION_PROVIDERS_V1,

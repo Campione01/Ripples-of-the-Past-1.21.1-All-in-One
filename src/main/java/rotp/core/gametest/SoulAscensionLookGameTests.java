@@ -85,8 +85,9 @@ public final class SoulAscensionLookGameTests {
 		near(faults, "dome opacity at the end", SoulAscensionLook.domeFade(200.0F, 0.0F), 0.0F);
 		near(faults, "light at the end", SoulAscensionLook.sourceFade(200.0F, 0.0F), 0.0F);
 		near(faults, "first filament at tick 190", SoulAscensionLook.filamentReach(190.0F, 10.0F, 0), 0.4F);
+		// the veil goes out with the light, ahead of the clouds
 		near(faults, "veil half way through the dissolve",
-				SoulAscensionLook.veilAlpha(day, false, 187.5F, 12.5F, 10.0F), 0.075F);
+				SoulAscensionLook.veilAlpha(day, false, 187.5F, 12.5F, 10.0F), 0.0375F);
 		boolean outshines = false;
 		for (float left = 25.0F; left >= 0.0F; left -= 0.5F) {
 			outshines |= SoulAscensionLook.sourceFade(200.0F - left, left)

@@ -114,6 +114,15 @@ public final class SoulAscensionParticles {
 		}
 	}
 
+	/** Room for one particle of {@code lifetime} ticks in the budget all souls share, which soul descents spend too. */
+	static boolean takeShared(long now, int lifetime) {
+		if (!ALL.hasRoom(now)) {
+			return false;
+		}
+		ALL.add(now, lifetime);
+		return true;
+	}
+
 	private static boolean take(Budgets budgets, long now, int lifetime) {
 		if (!budgets.particles().hasRoom(now) || !ALL.hasRoom(now)) {
 			return false;

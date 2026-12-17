@@ -363,6 +363,9 @@ public final class RotpAddonApiSmokeTest {
 				RotpAddonApi.FEATURE_SOUL_ASCENSION_SUPPRESSION_V1),
 				"soul ascension suppression feature missing");
 		check(RotpAddonApi.supportsFeature(
+				RotpAddonApi.FEATURE_SOUL_DESCENT_V1),
+				"soul descent feature missing");
+		check(RotpAddonApi.supportsFeature(
 				RotpAddonApi
 						.FEATURE_ABILITY_SELECTION_VISUAL_POLICIES_V1),
 				"ability selection visual policies feature missing");

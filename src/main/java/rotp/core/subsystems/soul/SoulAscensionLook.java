@@ -326,11 +326,15 @@ public final class SoulAscensionLook {
 		return peak * breath * dissolveFade(left) * nearAxisFactor(axisDistance) * fadeOfLowCeiling(site);
 	}
 
-	/** The veil's opacity: 0.15 by day, 0.06 at night, 0.20 (0.08) in the resolve-up. */
+	/**
+	 * The veil's opacity: 0.15 by day, 0.06 at night, 0.20 (0.08) in the resolve-up; at the end it goes out with the light,
+	 * ahead of the clouds and the filaments, which draw back up: left alone in the dark it would read as smoke.
+	 */
 	public static float veilAlpha(Site site, boolean resolveUp, float age, float left, float axisDistance) {
 		float day = resolveUp ? RESOLVE_UP_VEIL_ALPHA : VEIL_ALPHA;
 		float alpha = Mth.lerp(site.night(), day, day * NIGHT_VEIL_ALPHA / VEIL_ALPHA);
-		return alpha * smooth((age - VEIL_FROM_TICK) / (VEIL_TO_TICK - VEIL_FROM_TICK)) * dissolveFade(left)
+		float fade = dissolveFade(left);
+		return alpha * smooth((age - VEIL_FROM_TICK) / (VEIL_TO_TICK - VEIL_FROM_TICK)) * fade * fade
 				* nearAxisFactor(axisDistance);
 	}
 

@@ -46,7 +46,8 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
  * ground, the soul's glow; then the clouds in one batch of the Stand translucency queue, sorted back to front and blended
  * over the light: the strands rising from the body, the curtains round the soul's path and the dome's two rings. Souls
  * seen by others are drawn with their entity; the dying player's own soul is the camera, which the level does not draw,
- * so its look is drawn after the entities instead, without the glow and the strands, the curtains fainter.
+ * so its look is drawn after the entities instead, without the glow and the strands, the curtains fainter. The parts are
+ * drawn from a {@link Frame} of values, which a soul's descent onto its body (SoulDescentFx) takes from its own timeline.
  */
 @EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
 public final class SoulAscensionFx {
@@ -104,9 +105,72 @@ public final class SoulAscensionFx {
 		return SoulAscensionLook.site(ceiling, initial, skyless, daylight);
 	}
 
-	/** One frame of a soul's look, positions from the soul. */
-	private record Scene(float age, float left, boolean resolveUp, Site site, Layout layout, float ground, float crownY,
-			Vector3f view, float axisDistance, float towardX, float towardZ, boolean ownView) {
+	/** Which clouds show their brighter sheets: by ring and number. */
+	interface Brightness {
+		boolean bright(int cloud, boolean innerRing);
+	}
+
+	/**
+	 * The look's values at one frame: the clouds' fade, size and spread, the curtains' fade, the strands' opacity and rise,
+	 * the light's fade and size, the veil's and each filament's opacity, reach and frame, and the colours. The fades are
+	 * against full strength and the night's factors are applied when drawn; the veil and the filaments carry theirs.
+	 */
+	record Frame(float age, boolean resolveUp, float domeFade, float domeScale, float spread, float curtainFade,
+			float wispAlpha, float wispRise, float sourceFade, float sourceScale, float veil, float[] filamentReach,
+			float[] filamentAlpha, int[] filamentFrame, Tint cloudTint, Tint beamTint, Brightness brightness) {}
+
+	/** The golden ascension's frame, {@code age} ticks from the soul's spawn and {@code left} before its end. */
+	static Frame ascension(float age, float left, Site site, float axisDistance) {
+		boolean resolveUp = SoulAscensionLook.isResolveUp(left);
+		int count = SoulAscensionLook.filaments();
+		float[] reach = new float[count];
+		float[] alpha = new float[count];
+		int[] frames = new int[count];
+		for (int i = 0; i < count; i++) {
+			reach[i] = SoulAscensionLook.filamentReach(age, left, i);
+			alpha[i] = SoulAscensionLook.filamentAlpha(site, resolveUp, age, left, i, axisDistance);
+			frames[i] = SoulAscensionLook.filamentFrame(age, i, resolveUp);
+		}
+		return new Frame(age, resolveUp, SoulAscensionLook.domeFade(age, left), SoulAscensionLook.domeScale(age, left),
+				1.0F + (SoulAscensionLook.DISSOLVE_SPREAD - 1.0F) * SoulAscensionLook.dissolve(left),
+				SoulAscensionLook.curtainFade(age, left), SoulAscensionLook.wispAlpha(age), SoulAscensionLook.wispRise(age),
+				SoulAscensionLook.sourceFade(age, left), SoulAscensionLook.sourceScale(left),
+				SoulAscensionLook.veilAlpha(site, resolveUp, age, left, axisDistance), reach, alpha, frames,
+				SoulAscensionLook.cloudTint(site, left), SoulAscensionLook.beamTint(site),
+				(cloud, innerRing) -> SoulAscensionLook.brightCloud(left, cloud, innerRing));
+	}
+
+	/** One frame of a soul's look, positions from the pose: the soul's, or a descending body's feet. */
+	record Scene(Frame frame, Site site, Layout layout, float ground, float crownY, Vector3f view, float axisDistance,
+			float towardX, float towardZ, boolean ownView) {
+		/**
+		 * @param view from the pose to the camera
+		 */
+		static Scene of(Frame frame, Site site, Layout layout, float ground, float crownY, Vector3f view, boolean ownView,
+				Camera camera) {
+			float axisDistance = axisDistance(view);
+			float towardX = view.x;
+			float towardZ = view.z;
+			if (axisDistance < 0.05F) {
+				// on the axis: the camera's side is behind where it looks
+				Vector3f look = camera.getLookVector();
+				towardX = -look.x;
+				towardZ = -look.z;
+			}
+			float toward = Mth.sqrt(towardX * towardX + towardZ * towardZ);
+			if (toward < 1.0E-3F) {
+				towardX = 0.0F;
+				towardZ = 1.0F;
+				toward = 1.0F;
+			}
+			return new Scene(frame, site, layout, ground, crownY, view, axisDistance, towardX / toward, towardZ / toward,
+					ownView);
+		}
+
+		static float axisDistance(Vector3f view) {
+			return Mth.sqrt(view.x * view.x + view.z * view.z);
+		}
+
 		boolean low() {
 			return site.mode() == Mode.LOW_CEILING;
 		}
@@ -132,26 +196,11 @@ public final class SoulAscensionFx {
 		double y = Mth.lerp(partialTick, soul.yo, soul.getY());
 		double z = Mth.lerp(partialTick, soul.zo, soul.getZ());
 		Vector3f view = new Vector3f((float) (eye.x - x), (float) (eye.y - y), (float) (eye.z - z));
-		float axisDistance = Mth.sqrt(view.x * view.x + view.z * view.z);
-		float towardX = view.x;
-		float towardZ = view.z;
-		if (axisDistance < 0.05F) {
-			// on the axis: the camera's side is behind where it looks
-			Vector3f look = camera.getLookVector();
-			towardX = -look.x;
-			towardZ = -look.z;
-		}
-		float toward = Mth.sqrt(towardX * towardX + towardZ * towardZ);
-		if (toward < 1.0E-3F) {
-			towardX = 0.0F;
-			towardZ = 1.0F;
-			toward = 1.0F;
-		}
 		float ground = (float) (soul.getAnchorY() - y);
 		Layout layout = SoulAscensionLook.layout(ownView ? Lod.NEAR : Lod.of(view.length()),
 				site.mode() == Mode.LOW_CEILING);
-		Scene scene = new Scene(age, left, SoulAscensionLook.isResolveUp(left), site, layout, ground,
-				ground + (float) site.cloudHeight(), view, axisDistance, towardX / toward, towardZ / toward, ownView);
+		Scene scene = Scene.of(ascension(age, left, site, Scene.axisDistance(view)), site, layout, ground,
+				ground + (float) site.cloudHeight(), view, ownView, camera);
 
 		// the light first: its batch is drawn before the clouds', which then lie over it
 		Quads light = new Quads(buffers.getBuffer(SoulLightRenderType.of(ATLAS)), poseStack.last(), camera, true);
@@ -167,12 +216,12 @@ public final class SoulAscensionFx {
 		return clouds;
 	}
 
-	private static void drawLight(Quads quads, Scene scene) {
+	static void drawLight(Quads quads, Scene scene) {
+		Frame frame = scene.frame();
 		Layout layout = scene.layout();
 		boolean low = scene.low();
-		float scale = SoulAscensionLook.domeScale(scene.age(), scene.left());
-		float source = SoulAscensionLook.sourceFade(scene.age(), scene.left())
-				* SoulAscensionLook.sourceNightFactor(scene.site());
+		float scale = frame.domeScale();
+		float source = frame.sourceFade() * SoulAscensionLook.sourceNightFactor(scene.site());
 		if (layout.sourceQuads() > 0 && source > 0.002F) {
 			float y = scene.crownY() + (low ? 0.0F : 0.3F * scale);
 			quads.color(Tint.WHITE);
@@ -184,13 +233,12 @@ public final class SoulAscensionFx {
 				}
 				quads.facing(back.x, y + 0.2F + back.y, back.z, 3.2F * scale, 3.2F * scale, Cell.SOURCE_BACK, source);
 			}
-			float half = (low ? 0.7F : 1.6F) * scale * SoulAscensionLook.sourceScale(scene.left());
-			quads.facing(0.0F, y, 0.0F, half, half, scene.resolveUp() ? Cell.SOURCE_RESOLVE_UP : Cell.SOURCE, source);
+			float half = (low ? 0.7F : 1.6F) * scale * frame.sourceScale();
+			quads.facing(0.0F, y, 0.0F, half, half, frame.resolveUp() ? Cell.SOURCE_RESOLVE_UP : Cell.SOURCE, source);
 		}
 
-		quads.color(SoulAscensionLook.beamTint(scene.site()));
-		float veil = SoulAscensionLook.veilAlpha(scene.site(), scene.resolveUp(), scene.age(), scene.left(),
-				scene.axisDistance());
+		quads.color(frame.beamTint());
+		float veil = frame.veil();
 		if (layout.veilPlanes() > 0 && veil > 0.002F) {
 			float top = scene.crownY() - 0.3F * scale;
 			if (layout.veilPlanes() > 1) {
@@ -202,9 +250,8 @@ public final class SoulAscensionFx {
 			}
 		}
 		for (int i = 0; i < layout.filaments(); i++) {
-			float reach = SoulAscensionLook.filamentReach(scene.age(), scene.left(), i);
-			float alpha = SoulAscensionLook.filamentAlpha(scene.site(), scene.resolveUp(), scene.age(), scene.left(), i,
-					scene.axisDistance());
+			float reach = frame.filamentReach()[i];
+			float alpha = frame.filamentAlpha()[i];
 			if (reach <= 0.0F || alpha <= 0.002F) {
 				continue;
 			}
@@ -224,12 +271,11 @@ public final class SoulAscensionFx {
 			float lean = out + (float) Math.tan(filament[2] * Mth.DEG_TO_RAD) * length;
 			float reachOut = Mth.lerp(reach, out, lean);
 			quads.shaft(scene.view(), cos * out, top, sin * out, cos * reachOut, top - length * reach, sin * reachOut,
-					filament[3] * 0.5F, Cell.filament(SoulAscensionLook.filamentFrame(scene.age(), i, scene.resolveUp())),
-					alpha);
+					filament[3] * 0.5F, Cell.filament(frame.filamentFrame()[i]), alpha);
 		}
 	}
 
-	private static void drawGlow(Quads quads, Scene scene, float middle, float alpha) {
+	static void drawGlow(Quads quads, Scene scene, float middle, float alpha) {
 		if (scene.layout().glow() == 0 || alpha <= 0.002F) {
 			return;
 		}
@@ -238,24 +284,26 @@ public final class SoulAscensionFx {
 			return;
 		}
 		behind.normalize(0.25F);
-		float scale = SoulAscensionLook.glowScale(scene.age(), scene.resolveUp());
+		boolean resolveUp = scene.frame().resolveUp();
+		float scale = SoulAscensionLook.glowScale(scene.frame().age(), resolveUp);
 		quads.color(Tint.WHITE);
 		quads.facing(behind.x, middle + behind.y, behind.z, 0.85F * scale, 1.2F * scale,
-				scene.resolveUp() ? Cell.GLOW_RESOLVE_UP : Cell.GLOW, alpha);
+				resolveUp ? Cell.GLOW_RESOLVE_UP : Cell.GLOW, alpha);
 	}
 
 	// the outer ring, 2.35 out and half of 4.4 wide, spread by 1.12 at the end, stays inside SoulEntity's culling box
 	// (SoulAscensionLook.CROWN_REACH)
-	private static void drawClouds(Quads quads, Scene scene) {
+	static void drawClouds(Quads quads, Scene scene) {
+		Frame frame = scene.frame();
 		Layout layout = scene.layout();
-		float age = scene.age();
-		float left = scene.left();
+		float age = frame.age();
+		Brightness brightness = frame.brightness();
 		float night = SoulAscensionLook.cloudNightFactor(scene.site());
-		quads.color(SoulAscensionLook.cloudTint(scene.site(), left));
+		quads.color(frame.cloudTint());
 
-		float wisp = SoulAscensionLook.wispAlpha(age) * night;
+		float wisp = frame.wispAlpha() * night;
 		if (layout.wisps() > 0 && !scene.ownView() && wisp > 0.002F) {
-			float rise = SoulAscensionLook.wispRise(age);
+			float rise = frame.wispRise();
 			float out = 0.7F + 0.5F * rise;
 			float y = scene.ground() + 1.9F + 3.0F * rise;
 			for (int i = 0; i < layout.wisps(); i++) {
@@ -266,8 +314,8 @@ public final class SoulAscensionFx {
 			}
 		}
 
-		float spread = 1.0F + (SoulAscensionLook.DISSOLVE_SPREAD - 1.0F) * SoulAscensionLook.dissolve(left);
-		float curtain = SoulAscensionLook.curtainFade(age, left) * SoulAscensionLook.CURTAIN_ALPHA * night
+		float spread = frame.spread();
+		float curtain = frame.curtainFade() * SoulAscensionLook.CURTAIN_ALPHA * night
 				* (scene.ownView() ? 0.5F : 1.0F);
 		if (layout.curtains() > 0 && curtain > 0.002F) {
 			float height = scene.crownY() - scene.ground();
@@ -279,48 +327,48 @@ public final class SoulAscensionFx {
 				float out = placed[2] * spread;
 				quads.facing(Mth.cos(angle) * out, scene.ground() + height * placed[1] + breath, Mth.sin(angle) * out,
 						CURTAIN_HALF_WIDTH * spread, CURTAIN_HALF_HEIGHT * spread,
-						Cell.curtain(i, SoulAscensionLook.brightCloud(left, i, false)), curtain);
+						Cell.curtain(i, brightness.bright(i, false)), curtain);
 			}
 		}
 
-		float fade = SoulAscensionLook.domeFade(age, left) * night;
+		float fade = frame.domeFade() * night;
 		if (fade <= 0.002F) {
 			return;
 		}
-		float scale = SoulAscensionLook.domeScale(age, left);
+		float scale = frame.domeScale();
 		float crownY = scene.crownY();
 		if (scene.low()) {
 			// a small ring just under the ceiling
 			ring(quads, layout.innerClouds(), 0.55F * scale, crownY, 0.8F * scale, 0.4F * scale, null,
-					SoulAscensionLook.innerRingTurn(age), left, true, SoulAscensionLook.INNER_CLOUD_ALPHA * fade);
+					SoulAscensionLook.innerRingTurn(age), brightness, true, SoulAscensionLook.INNER_CLOUD_ALPHA * fade);
 			return;
 		}
 		if (layout.innerClouds() == 0) {
 			// far away: the whole crown in one sheet
 			if (layout.outerClouds() > 0) {
 				quads.facing(0.0F, crownY, 0.0F, 4.1F * scale, 2.05F * scale,
-						Cell.cloud(0, SoulAscensionLook.brightCloud(left, 0, false)), SoulAscensionLook.INNER_CLOUD_ALPHA * fade);
+						Cell.cloud(0, brightness.bright(0, false)), SoulAscensionLook.INNER_CLOUD_ALPHA * fade);
 			}
 			return;
 		}
 		// fewer, wider sheets at middle distance, so that the rings stay closed
 		float widen = layout.innerClouds() < 5 ? 1.25F : 1.0F;
 		ring(quads, layout.outerClouds(), OUTER_RADIUS * scale, crownY, OUTER_HALF_WIDTH * scale * widen,
-				OUTER_HALF_HEIGHT * scale * widen, OUTER_HEIGHTS, SoulAscensionLook.outerRingTurn(age) + 36.0F, left,
+				OUTER_HALF_HEIGHT * scale * widen, OUTER_HEIGHTS, SoulAscensionLook.outerRingTurn(age) + 36.0F, brightness,
 				false, SoulAscensionLook.OUTER_CLOUD_ALPHA * fade);
 		ring(quads, layout.innerClouds(), INNER_RADIUS * scale, crownY, INNER_HALF_WIDTH * scale * widen,
-				INNER_HALF_HEIGHT * scale * widen, INNER_HEIGHTS, SoulAscensionLook.innerRingTurn(age), left, true,
+				INNER_HALF_HEIGHT * scale * widen, INNER_HEIGHTS, SoulAscensionLook.innerRingTurn(age), brightness, true,
 				SoulAscensionLook.INNER_CLOUD_ALPHA * fade);
 	}
 
 	private static void ring(Quads quads, int count, float radius, float crownY, float halfWidth, float halfHeight,
-			@Nullable float[] heights, float turnDegrees, float left, boolean inner, float alpha) {
+			@Nullable float[] heights, float turnDegrees, Brightness brightness, boolean inner, float alpha) {
 		float scale = halfHeight / (inner ? INNER_HALF_HEIGHT : OUTER_HALF_HEIGHT);
 		for (int i = 0; i < count; i++) {
 			float angle = (turnDegrees + i * 360.0F / count) * Mth.DEG_TO_RAD;
 			float y = crownY + (heights != null ? heights[i % heights.length] * scale : 0.0F);
 			quads.facing(Mth.cos(angle) * radius, y, Mth.sin(angle) * radius, halfWidth, halfHeight,
-					Cell.cloud(inner ? i + 1 : i, SoulAscensionLook.brightCloud(left, i, inner)), alpha);
+					Cell.cloud(inner ? i + 1 : i, brightness.bright(i, inner)), alpha);
 		}
 	}
 
@@ -353,7 +401,7 @@ public final class SoulAscensionFx {
 	 * Quads into one batch, positions from the soul, in the vertex colour last set; for the screened light, that colour
 	 * premultiplied by each quad's alpha.
 	 */
-	private static final class Quads {
+	static final class Quads {
 		private final VertexConsumer vertices;
 		private final PoseStack.Pose pose;
 		private final Matrix4f matrix;
