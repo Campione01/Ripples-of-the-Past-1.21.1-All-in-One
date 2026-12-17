@@ -1003,6 +1003,14 @@ def bootstrapSmoke = { JavaExec task ->
     task.doFirst { dir.mkdirs() }
 }
 
+// SodiumVertexWriterSmokeTest scales the alpha of raw vertices through MemoryUtil, which loads the LWJGL natives.
+tasks.named('addonApiSmokeTest', JavaExec) { JavaExec task ->
+    task.classpath = task.classpath + configurations.bootstrapSmokeNatives
+    def dir = layout.buildDirectory.dir('bootstrap-smoke/addonApiSmokeTest').get().asFile
+    task.systemProperty 'org.lwjgl.system.SharedLibraryExtractPath', dir.path
+    task.doFirst { dir.mkdirs() }
+}
+
 tasks.register('standUserSizeMathTest', JavaExec) {
     group = 'verification'
     dependsOn tasks.named('testClasses')
