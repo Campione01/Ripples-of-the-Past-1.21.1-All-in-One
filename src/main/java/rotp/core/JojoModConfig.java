@@ -360,6 +360,7 @@ public class JojoModConfig {
 		public final ConfigValue<Boolean> keepVampirismOnDeath;
 		public final ConfigValue<Boolean> keepHamonOnDeath;
 		public final ConfigValue<Boolean> dropStandDisc;
+		public final ConfigValue<Boolean> playersCanEjectStandDisc;
 		public final ConfigValue<Boolean> hamonTempleSpawn;
 		public final ConfigValue<Boolean> meteoriteSpawn;
 		public final ConfigValue<Boolean> pillarManTempleSpawn;
@@ -521,6 +522,12 @@ public class JojoModConfig {
 					builder.comment("Durability of Beetle Arrows found in desert temples.")
 					.translation("jojo.config.arrowDurabilityBeetle")
 					.defineInRange("arrowDurabilityBeetle", 250, 1, Integer.MAX_VALUE), 250);
+			// synced: the Stand info page shows the button only when the server allows it
+			playersCanEjectStandDisc = ConfigValue.fromSpec(
+					builder.comment("If enabled, players can turn their own Stand into its Disc from the Stand info page.",
+							"The Stand stays counted as taken and its progress stays with the player.")
+					.translation("jojo.config.playersCanEjectStandDisc")
+					.define("playersCanEjectStandDisc", false), false);
 
 			builder.push("Stand uniqueness");
 			mobsAvoidPlayerStands = ConfigValue.fromSpec(
@@ -837,6 +844,7 @@ public class JojoModConfig {
 			keepVampirismOnDeath = ConfigValue.synced(true);
 			keepHamonOnDeath = ConfigValue.synced(true);
 			dropStandDisc = ConfigValue.synced(false);
+			playersCanEjectStandDisc = ConfigValue.synced(false);
 			hamonTempleSpawn = ConfigValue.synced(true);
 			meteoriteSpawn = ConfigValue.synced(true);
 			pillarManTempleSpawn = ConfigValue.synced(true);
@@ -952,6 +960,7 @@ public class JojoModConfig {
 			keepVampirismOnDeath.set(values.keepVampirismOnDeath);
 			keepHamonOnDeath.set(values.keepHamonOnDeath);
 			dropStandDisc.set(values.dropStandDisc);
+			playersCanEjectStandDisc.set(values.playersCanEjectStandDisc);
 			skipStandProgression.set(values.skipStandProgression);
 			resolveLvlPoints.set(List.copyOf(values.resolveLvlPoints));
 			timeStopChunkRange.set(values.timeStopChunkRange);
@@ -994,6 +1003,7 @@ public class JojoModConfig {
 			keepVampirismOnDeath.clearCache();
 			keepHamonOnDeath.clearCache();
 			dropStandDisc.clearCache();
+			playersCanEjectStandDisc.clearCache();
 			skipStandProgression.clearCache();
 			resolveLvlPoints.clearCache();
 			timeStopChunkRange.clearCache();
@@ -1038,6 +1048,7 @@ public class JojoModConfig {
 			private final boolean keepVampirismOnDeath;
 			private final boolean keepHamonOnDeath;
 			private final boolean dropStandDisc;
+			private final boolean playersCanEjectStandDisc;
 			private final boolean skipStandProgression;
 			private final List<Double> resolveLvlPoints;
 			private final int timeStopChunkRange;
@@ -1084,6 +1095,7 @@ public class JojoModConfig {
 				this.keepVampirismOnDeath = config.keepVampirismOnDeath.get();
 				this.keepHamonOnDeath = config.keepHamonOnDeath.get();
 				this.dropStandDisc = config.dropStandDisc.get();
+				this.playersCanEjectStandDisc = config.playersCanEjectStandDisc.get();
 				this.skipStandProgression = config.skipStandProgression.get();
 				this.resolveLvlPoints = config.resolveLvlPoints.get().stream().map(Double::valueOf).toList();
 				this.timeStopChunkRange = config.timeStopChunkRange.get();
@@ -1139,6 +1151,7 @@ public class JojoModConfig {
 				this.breathingTrainingDeterioration = (flags & 0x80) != 0;
 				this.keepVampirismOnDeath = buf.readBoolean();
 				this.keepHamonOnDeath = buf.readBoolean();
+				this.playersCanEjectStandDisc = buf.readBoolean();
 				this.standDamageMultiplier = buf.readDouble();
 				this.standResistanceMultiplier = buf.readDouble();
 				this.hamonPointsMultiplier = buf.readDouble();
@@ -1206,6 +1219,7 @@ public class JojoModConfig {
 				buf.writeByte(flags);
 				buf.writeBoolean(keepVampirismOnDeath);
 				buf.writeBoolean(keepHamonOnDeath);
+				buf.writeBoolean(playersCanEjectStandDisc);
 				buf.writeDouble(standDamageMultiplier);
 				buf.writeDouble(standResistanceMultiplier);
 				buf.writeDouble(hamonPointsMultiplier);

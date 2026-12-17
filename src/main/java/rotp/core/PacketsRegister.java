@@ -31,6 +31,7 @@ import rotp.core.network.c2s.ClRemovePlayerSoulEntityPacket;
 import rotp.core.network.c2s.ClLeavesGliderColorPacket;
 import rotp.core.network.c2s.ClSetStandSkinPacket;
 import rotp.core.network.c2s.ClSoulRotationPacket;
+import rotp.core.network.c2s.ClStandEjectPacket;
 import rotp.core.network.c2s.ClWalkmanControlsPacket;
 import rotp.core.network.s2c.BloodParticlesPacket;
 import rotp.core.network.s2c.BrokenBlocksParticlesAndSoundsPacket;
@@ -183,8 +184,10 @@ public class PacketsRegister {
 	// 34: clientbound interplay cues and elemental state.
 	// 35: Create Lifeform sends the chosen appearance and baby flag with its extra input.
 	// 36: the lifeform picker and owner sync carry appearance and age.
+	// 37: serverbound cl_stand_eject (a player ejects his own Stand disc); the synced common config carries
+	// playersCanEjectStandDisc.
 	// NetworkProtocolFingerprintSmokeTest pins this version to the fingerprint of the wire code.
-	public static final String NETWORK_PROTOCOL_VERSION = "36";
+	public static final String NETWORK_PROTOCOL_VERSION = "37";
 
 	public static void register(RegisterPayloadHandlersEvent event) {
 		PayloadRegistrar registrar = event.registrar(NETWORK_PROTOCOL_VERSION);
@@ -221,6 +224,7 @@ public class PacketsRegister {
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClHamonStopWallClimbPacket.Handler(JojoMod.resLoc("cl_hamon_stop_wall_climb")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClHamonWallClimbMovementPacket.Handler(JojoMod.resLoc("cl_hamon_wall_climb_moving")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClSetStandSkinPacket.Handler(JojoMod.resLoc("clskin")));
+		registerPacket(registrar, PayloadRegistrar::playToServer, new ClStandEjectPacket.Handler(JojoMod.resLoc("cl_stand_eject")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClBroadcastedModSettingsPacket.Handler(JojoMod.resLoc("clbroadcastedsettings")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClStandManualMovementPacket.Handler(JojoMod.resLoc("clstandmove")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new StandManualInput.ShiftPacket.Handler());
