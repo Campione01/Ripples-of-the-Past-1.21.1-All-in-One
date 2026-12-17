@@ -2,6 +2,7 @@ package rotp.core.subsystems.soul.client;
 
 import rotp.core.subsystems.soul.SoulAscensionLook;
 import rotp.core.subsystems.soul.SoulEntity;
+import rotp.core.subsystems.soul.client.real.SoulRealFx;
 import com.mojang.blaze3d.vertex.PoseStack;
 
 import net.minecraft.client.Minecraft;
@@ -31,7 +32,9 @@ public class SoulRenderer<T extends SoulEntity> extends EntityRenderer<T> {
 			if (originEntity != null) {
 				renderSoul(originEntity, soulEntity, partialTick, poseStack, buffer, packedLight);
 			}
-			SoulAscensionFx.render(soulEntity, partialTick, poseStack, buffer, false);
+			if (!SoulRealFx.claims(soulEntity)) {
+				SoulAscensionFx.render(soulEntity, partialTick, poseStack, buffer, false);
+			}
 			super.render(soulEntity, yRotation, partialTick, poseStack, buffer, packedLight);
 		}
 	}

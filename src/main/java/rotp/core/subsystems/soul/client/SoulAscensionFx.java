@@ -24,6 +24,7 @@ import rotp.core.subsystems.soul.SoulAscensionLook.Mode;
 import rotp.core.subsystems.soul.SoulAscensionLook.Site;
 import rotp.core.subsystems.soul.SoulAscensionLook.Tint;
 import rotp.core.subsystems.soul.SoulEntity;
+import rotp.core.subsystems.soul.client.real.SoulRealFx;
 
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
@@ -87,7 +88,7 @@ public final class SoulAscensionFx {
 	private SoulAscensionFx() {}
 
 	/** Where the soul's crown hangs, looked up again once a second. Client thread only. */
-	static Site site(SoulEntity soul) {
+	public static Site site(SoulEntity soul) {
 		Site site = SITES.get(soul);
 		Integer checked = SITE_TICKS.get(soul);
 		if (site == null || checked == null || soul.tickCount - checked >= SITE_REFRESH_TICKS || soul.tickCount < checked) {
@@ -397,7 +398,7 @@ public final class SoulAscensionFx {
 		Minecraft minecraft = Minecraft.getInstance();
 		Camera camera = event.getCamera();
 		if (!(minecraft.getCameraEntity() instanceof SoulEntity soul) || soul.isRemoved() || camera.isDetached()
-				|| soul.isInvisibleTo(minecraft.player)) {
+				|| soul.isInvisibleTo(minecraft.player) || SoulRealFx.claims(soul)) {
 			return;
 		}
 		float partialTick = ClientUtil.partialTick(event.getPartialTick(), soul);

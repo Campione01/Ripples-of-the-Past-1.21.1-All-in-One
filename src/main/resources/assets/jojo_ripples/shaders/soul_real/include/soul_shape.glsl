@@ -1,0 +1,157 @@
+// A soul's cloud before its erosion (needs soul_common.glsl): one continuous ring dome held as a dimensional profile (a
+// flat base, a crown of six peaks, an opening in the middle), a skirt hanging from its outer half and two strands
+// rising from the body while it forms, carved by the Perlin-Worley billows. Smooth at the scale of a few tenths of a
+// block, so it is baked each frame into a grid round the soul (shape.fsh) that the march reads; the fine erosion is the
+// march's own. Techniques: Schneider and Vos (SIGGRAPH 2015, 2017) and Schneider (Nubis, 2022, 2023). As
+// tools/preview_realistic.py Cloud.dome, skirt, wisps and density.
+
+#include "soul_noise.glsl"
+
+// each soul's crown peaks round the ring before the clock's turn: a row a soul, the angle over 2 pi
+uniform sampler2D Peaks;
+
+const float R_OUT = 7.2;
+const float BASE_LIFT = 0.35;
+const float LIFT_FROM = 1.5;
+const float LIFT_TO = 5.5;
+const float BASE_SOFT = 0.45;
+const float TOP_LOW = 1.8;
+const float TOP_RISE = 1.8;
+const float TOP_NOISE = 0.9;
+const float SINK = 0.3;
+const float W_DOME = 1.0;
+const float SKIRT_IN = 3.0;
+const float SKIRT_OUT = 6.0;
+const float SKIRT_DOWN = 3.0;
+const float W_SKIRT = 1.0;
+const float TWIST = 0.25;
+const float SKIRT_LOBES = 5.0;
+const float SKIRT_FALL = 0.8;
+const float SKIRT_ERODE = 0.5;
+const float SKIRT_CUT = 0.3;
+const float K_DOME = 0.6;
+const float K_SKIRT = 0.62;
+const float R_LO = 0.30;
+const float R_HI = 0.80;
+const float ERODE_TOP = 0.90;
+const float ERODE_LOW = 1.10;
+const float COVERAGE_FULL = 0.66;
+const float ERODE_FULL = 0.62;
+
+// A point's place round the ring, shared by every part of the shape there: its distance from the axis and angle, the
+// base under it, the section's middle and half width, and the crown's peaks there.
+struct Ring {
+    float r;
+    float th;
+    float yb;
+    float rm;
+    float hw;
+    float peak;
+};
+
+Ring ringAt(Shot s, vec3 p) {
+    Ring g;
+    g.r = length(p.xz);
+    g.th = atan(p.z, p.x);
+    float lift = smoothstep(LIFT_FROM, LIFT_TO, g.r);
+    g.yb = s.crown - BASE_BELOW + BASE_LIFT * lift * lift;
+    float ro = s.opening * (1.0 + 0.16 * sin(5.0 * g.th + s.phases.x));
+    float big = R_OUT * (1.0 + 0.06 * sin(3.0 * g.th + s.phases.y));
+    g.rm = 0.5 * (ro + big);
+    g.hw = 0.5 * (big - ro);
+    g.peak = textureLod(Peaks, vec2((g.th - s.peakTurn) / (2.0 * PI), (float(s.index) + 0.5) / 2.0), 0.0).r;
+    return g;
+}
+
+// the ring dome: its distance inside (blocks, negative outside), how high a point stands in it, its width
+vec3 dome(Shot s, Ring g, float y, float nr) {
+    float top = s.crown + TOP_LOW + TOP_RISE * clamp(g.peak + TOP_NOISE * (nr - 0.5), 0.0, 1.0);
+    // the cross-section: the profile falls off as an ellipse's norm from the section's middle, so that every level the
+    // erosion leaves as the surface has the same round shape; the section sinks a little below the flat base
+    float bottom = g.yb - SINK * g.hw;
+    float halfH = 0.5 * (top - bottom);
+    float u = abs(g.r - g.rm) / g.hw;
+    float v = abs(y - 0.5 * (top + bottom)) / halfH;
+    float e = sqrt(u * u + v * v);
+    float core = min(g.hw, halfH);
+    float width = W_DOME * core;
+    float d = min((1.0 - e) * core, (y - g.yb) * (width / BASE_SOFT));
+    return vec3(d, clamp((y - g.yb) / (top - g.yb), 0.0, 1.0), width);
+}
+
+// the skirt hanging from the dome's outer half: its profile and how far down it hangs (0 at the base)
+vec2 skirtAt(Shot s, Ring g, float y) {
+    float bottom = s.crown - SKIRT_DOWN;
+    float depth = clamp((g.yb - y) / (g.yb - bottom), 0.0, 1.0);
+    float hang = 0.5 + 0.5 * sin(SKIRT_LOBES * (g.th + TWIST * max(g.yb - y, 0.0)) + s.phases.z);
+    float u = abs(g.r - 0.5 * (SKIRT_IN + SKIRT_OUT)) / (0.5 * (SKIRT_OUT - SKIRT_IN));
+    float fall = pow(1.0 - depth, SKIRT_FALL * (1.6 - hang));
+    return vec2(min(min((1.0 - u * u) * fall, 1.0), (g.yb + 1.5 - y) / 0.5), depth);
+}
+
+// the two strands rising from the body while the cloud forms
+float strands(Shot s, vec3 p) {
+    if (s.wisps <= 0.0) {
+        return 0.0;
+    }
+    float rad = 0.7 + 0.18 * p.y;
+    float a0 = 1.7 * p.y - 0.05 * s.clock + s.seed;
+    vec2 c = rad * vec2(cos(a0), sin(a0));
+    float w = 0.30 + 0.05 * p.y;
+    vec2 d0 = p.xz - c;
+    vec2 d1 = p.xz + c;
+    float wv = smoothstep(0.0, 0.8, p.y) * (1.0 - smoothstep(s.wispHead - 0.8, s.wispHead + 0.6, p.y));
+    return (exp(-dot(d0, d0) / (w * w)) + exp(-dot(d1, d1) / (w * w))) * wv * s.wisps;
+}
+
+// a distance that never overstates how far the cloud is (blocks; negative outside)
+float bound(Shot s, vec3 p, Ring g) {
+    float d = dome(s, g, p.y, 1.0).x;
+    if (s.skirt > 0.0) {
+        d = max(d, 0.5 * skirtAt(s, g, p.y).x);
+    }
+    if (s.wisps > 0.0) {
+        float reach = 0.7 + 0.18 * p.y + 0.6 + 0.05 * p.y;
+        d = max(d, min(reach - g.r, s.wispHead + 0.8 - p.y));
+    }
+    return d;
+}
+
+// The grid's texel at a point: the profile carved by the billows (0 outside the cloud); how high the point stands in
+// the dome where the dome leads, or how far down the skirt where the skirt or a strand does (negative); the billows'
+// swirl; the bound. The two parts of the second meet at 0, so that it blends between texels without a step.
+vec4 shapeAt(Shot s, vec3 p) {
+    Ring g = ringAt(s, p);
+    float sd = bound(s, p, g);
+    vec4 n = noiseAt(coords(s, p, R_SCALE, RISE_R * s.clock, noiseTurn(s, p.y)));
+    float nr = smoothstep(R_LO, R_HI, n.r);
+    vec3 dd = dome(s, g, p.y, nr);
+    vec2 sk = s.skirt > 0.0 ? skirtAt(s, g, p.y) : vec2(-1.0, 0.0);
+    float pw = strands(s, p);
+    float pDome = clamp(dd.x / dd.z, 0.0, 1.0);
+    float pSkirt = clamp(sk.x / W_SKIRT, 0.0, 1.0) * s.skirt;
+    float pWisp = clamp(pw, 0.0, 1.0);
+    bool lead = pDome >= max(pSkirt, pWisp);
+    float place = lead ? dd.y : -sk.y;
+    if (s.coverage <= 1.0e-4 || (dome(s, g, p.y, 1.0).x <= 0.0 && sk.x <= 0.0 && pw <= 1.0e-3)) {
+        return vec4(0.0, place, n.a, sd);
+    }
+    // a soft union, so that the skirt runs into the dome without a seam where their edges cross
+    float p0 = 1.0 - (1.0 - pDome) * (1.0 - pSkirt) * (1.0 - pWisp);
+    float k = lead ? K_DOME : K_SKIRT * (1.0 + SKIRT_CUT * sk.y);
+    float cn = max(s.coverage / COVERAGE_FULL, 1.0e-3);
+    float pc = clamp((p0 - (1.0 - cn)) / cn, 0.0, 1.0);
+    float cut = k * (1.0 - nr);
+    return vec4(clamp((pc - cut) / (1.0 - cut), 0.0, 1.0), place, n.a, sd);
+}
+
+// how high a point stands in the dome, from the grid's second channel
+float heightOf(float place) {
+    return max(place, 0.0);
+}
+
+// how hard the erosion eats at a point, from the grid's second channel
+float erodeOf(Shot s, float place) {
+    float e = place >= 0.0 ? ERODE_LOW + (ERODE_TOP - ERODE_LOW) * place : ERODE_LOW * (1.0 - SKIRT_ERODE * place);
+    return e * (s.erode / ERODE_FULL);
+}

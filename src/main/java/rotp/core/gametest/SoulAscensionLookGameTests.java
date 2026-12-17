@@ -10,6 +10,7 @@ import rotp.core.subsystems.soul.SoulAscensionLook.Lod;
 import rotp.core.subsystems.soul.SoulAscensionLook.Site;
 import rotp.core.subsystems.soul.SoulAscensionLook.Tint;
 import rotp.core.subsystems.soul.SoulDescentLook;
+import rotp.core.subsystems.soul.SoulRealLook;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -23,7 +24,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
  * the light a little ahead of the clouds; fading in or out, the clouds give off what they lose in opacity as light, so
  * that they melt into light instead of greying the sky; the night makes the clouds deeper and fainter and the light
  * warmer, the filaments bright enough to read as light; the light keeps to a third near the axis; 26 quads near, 12 at
- * middle distance, 2 far; the particles' cadence and caps.
+ * middle distance, 2 far; the particles' cadence and caps. The realistic look (SoulRealLook) keeps the same timeline.
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -305,6 +306,47 @@ public final class SoulAscensionLookGameTests {
 					+ Integer.toHexString(tint) + "; expected " + Integer.toHexString(expected[i]));
 		}
 		helper.assertTrue(faults.isEmpty(), "The soul's tint does not pale from ffeb7a to fff8d6: " + faults);
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void realisticAscensionKeepsThePixelTimeline(GameTestHelper helper) {
+		List<String> faults = new ArrayList<>();
+		// nothing at the spawn; the lights in by tick 8, the clouds gathered by 55
+		SoulRealLook.Shot born = SoulRealLook.ascension(0.0F, 200.0F, 0.0F);
+		near(faults, "realistic coverage at tick 0", born.coverage(), 0.0F);
+		near(faults, "realistic key light at tick 0", born.key(), 0.0F);
+		near(faults, "realistic key light at tick 8", SoulRealLook.ascension(8.0F, 192.0F, 0.0F).key(), 1.0F);
+		near(faults, "realistic coverage at tick 55", SoulRealLook.ascension(55.0F, 145.0F, 0.0F).coverage(), 0.66F);
+		// the opening widens in the resolve-up, as the pixel look's light does, and not before
+		near(faults, "realistic opening 61 ticks before the end", SoulRealLook.ascension(139.0F, 61.0F, 0.0F).opening(),
+				0.65F);
+		near(faults, "realistic opening 60 ticks before the end", SoulRealLook.ascension(140.0F, 60.0F, 0.0F).opening(),
+				0.65F);
+		near(faults, "realistic opening 25 ticks before the end", SoulRealLook.ascension(175.0F, 25.0F, 0.0F).opening(),
+				0.80F);
+		check(faults, SoulRealLook.ascension(150.0F, 50.0F, 0.0F).opening() > 0.65F && SoulAscensionLook.isResolveUp(50.0F),
+				"the realistic opening does not widen ten ticks into the resolve-up");
+		// the end: the clouds thin out smoothly with the pixel dome and are gone with it, the lights with them
+		near(faults, "realistic coverage half way through the dissolve",
+				SoulRealLook.ascension(187.5F, 12.5F, 0.0F).coverage(), 0.33F);
+		SoulRealLook.Shot end = SoulRealLook.ascension(200.0F, 0.0F, 1.0F);
+		check(faults, end.coverage() == 0.0F && end.key() == 0.0F && end.portal() == 0.0F && end.soul() == 0.0F
+				&& end.glow() == 0.0F && SoulAscensionLook.domeFade(200.0F, 0.0F) == 0.0F,
+				"at the soul's end the realistic look keeps coverage " + end.coverage() + ", key " + end.key() + ", soul "
+						+ end.soul() + "; it goes with the pixel dome");
+		float previous = SoulRealLook.ascension(175.0F, 25.0F, 0.0F).coverage();
+		boolean rising = false;
+		for (float left = 24.5F; left >= 0.0F; left -= 0.5F) {
+			float coverage = SoulRealLook.ascension(200.0F - left, left, 0.0F).coverage();
+			rising |= coverage > previous + EPSILON;
+			previous = coverage;
+		}
+		check(faults, !rising, "the realistic clouds come back on the way out");
+		check(faults, SoulRealLook.MAX_DISTANCE == SoulAscensionLook.MID_DISTANCE && SoulRealLook.MAX_VOLUMES == 2,
+				"volumes within " + SoulRealLook.MAX_DISTANCE + " blocks, " + SoulRealLook.MAX_VOLUMES
+						+ " at most; the pixel look's middle distance and two");
+		helper.assertTrue(faults.isEmpty(), "The realistic ascension leaves the pixel look's timeline: " + faults);
 		helper.succeed();
 	}
 

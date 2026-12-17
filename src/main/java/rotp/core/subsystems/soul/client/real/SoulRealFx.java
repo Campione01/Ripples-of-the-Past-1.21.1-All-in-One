@@ -1,0 +1,350 @@
+package rotp.core.subsystems.soul.client.real;
+
+import static org.lwjgl.opengl.GL33C.*;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+
+import javax.annotation.Nullable;
+
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
+import org.lwjgl.system.MemoryStack;
+import org.slf4j.Logger;
+
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.logging.LogUtils;
+
+import rotp.core.api.client.render.ClientRenderCompatibility;
+import rotp.core.api.client.render.EntityMaskPostEffect;
+import rotp.core.api.client.soul.SoulDescentStyles;
+import rotp.core.client.postfx.PostFxGl;
+import rotp.core.client.postfx.SceneDepth;
+import rotp.core.core.JojoMod;
+import rotp.core.subsystems.soul.SoulRealLook;
+
+import net.minecraft.Util;
+import net.minecraft.client.Minecraft;
+import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.api.distmarker.OnlyIn;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.CustomizeGuiOverlayEvent;
+import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
+import net.neoforged.neoforge.client.event.RenderFrameEvent;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+
+/**
+ * The golden ascension's realistic look in the game (SoulRealLook): with the setting on REALISTIC, the nearest souls under
+ * an open sky (at most two, the camera's own first) are handed to one pass over the finished frame (SoulRealPass) and
+ * their pixel look is not drawn; every other soul keeps it. The frame's steps: at its start the souls are chosen, the
+ * scene's depth copies asked for (SceneDepth) and the targets sized; at the level's end, after a shader pack's final
+ * image, the pass is drawn into the framebuffer and viewport bound there, with the GL state saved and put back. The
+ * programs are built and the noise baked (on a worker thread) the first time the setting asks for them after a resource
+ * reload. Anything that fails sends every soul back to the pixel look until the next reload, logged as one line
+ * (SoulRealState). Skipped in the Iris shadow pass and in the entity masks' capture pass. The pass's GPU time is read
+ * back a few frames later (SoulRealTimer), steers its budget (SoulRealBudget), is shown on the F3 screen and is logged
+ * as one line an episode (from the first soul drawn to two seconds without one).
+ */
+@OnlyIn(Dist.CLIENT)
+@EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
+public final class SoulRealFx {
+	private static final Logger LOGGER = LogUtils.getLogger();
+	static final long EPISODE_GAP_NANOS = 2_000_000_000L;
+	static final long IDLE_NANOS = 10_000_000_000L;
+
+	private record Noise(byte[] volume, short[] blue, float erosionMean) {}
+
+	private static final SoulRealState STATE = new SoulRealState();
+	private static final SoulRealBudget BUDGET = new SoulRealBudget();
+	private static final SoulRealGpu GPU = new SoulRealGpu();
+	private static final SoulRealTimer TIMER = new SoulRealTimer();
+	private static final List<SoulRealSouls.Volume> CLAIMED = new ArrayList<>();
+	private static final List<Object> DRAWN_KEYS = new ArrayList<>();
+	private static final float[] SOULS = new float[SoulRealLook.STRIDE * SoulRealLook.MAX_VOLUMES];
+	private static final Matrix4f PREV_VIEW_PROJ = new Matrix4f();
+	@Nullable
+	private static CompletableFuture<Noise> noise;
+	private static Vec3 prevCamera = Vec3.ZERO;
+	private static int frame;
+	private static int claimedFrame = -1;
+	private static int levelFrame = -1;
+	private static int drawnFrame = -1;
+	private static int current;
+	private static boolean historyBroken = true;
+	private static boolean releaseTargets;
+	private static long lastDrawNanos;
+	// the size of the frame the pass last found bound, which the targets are made for at frame start
+	private static int frameWidth;
+	private static int frameHeight;
+	// why the pass last skipped a frame it had souls for
+	@Nullable
+	private static String skipped;
+
+	private SoulRealFx() {}
+
+	/** The realistic pass draws this soul in the current frame, in place of its pixel look. */
+	public static boolean claims(Object soul) {
+		for (SoulRealSouls.Volume volume : CLAIMED) {
+			if (volume.key() == soul) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean realisticStyle() {
+		return SoulDescentStyles.ownStyle() == SoulDescentStyles.Style.REALISTIC;
+	}
+
+	// ---- resources
+
+	@SubscribeEvent
+	public static void onRegisterReloadListeners(RegisterClientReloadListenersEvent event) {
+		event.registerReloadListener((ResourceManagerReloadListener) resources -> reload());
+	}
+
+	/** A resource reload (F3+T, a pack change): everything goes, and is tried again when next asked for. */
+	private static void reload() {
+		try {
+			releaseAll();
+		}
+		catch (RuntimeException | LinkageError ignored) {
+			// nothing more to do: the objects go with the context
+		}
+		STATE.reset();
+		if (noise != null && noise.isCompletedExceptionally()) {
+			noise = null;
+		}
+	}
+
+	private static void releaseAll() {
+		CLAIMED.clear();
+		historyBroken = true;
+		PostFxGl.saving(() -> {
+			GPU.release();
+			TIMER.release();
+		});
+	}
+
+	private static void fail(String what, Throwable cause) {
+		STATE.fail(what, cause, LOGGER::warn, SoulRealFx::releaseAll);
+	}
+
+	private static boolean attempt(String what, Runnable step) {
+		return STATE.attempt(what, step, LOGGER::warn, SoulRealFx::releaseAll);
+	}
+
+	/** The programs, the noise and the textures; false while the noise is still baking or after a failure. */
+	private static boolean prepare() {
+		if (noise == null) {
+			noise = CompletableFuture.supplyAsync(SoulRealFx::bake, Util.backgroundExecutor());
+		}
+		if (!noise.isDone()) {
+			return false;
+		}
+		if (GPU.built() && GPU.hasTextures() && TIMER.made()) {
+			return true;
+		}
+		Noise baked;
+		try {
+			baked = noise.join();
+		}
+		catch (CompletionException | CancellationException failure) {
+			fail("baking the noise", failure.getCause() != null ? failure.getCause() : failure);
+			return false;
+		}
+		if (!GPU.built() && !attempt("building the programs", () -> PostFxGl.saving(() -> {
+			PostFxGl.plain();
+			GPU.build(SoulRealGpu.resources(Minecraft.getInstance().getResourceManager()));
+		}))) {
+			return false;
+		}
+		return attempt("making the textures", () -> PostFxGl.saving(() -> {
+			PostFxGl.plain();
+			GPU.makeTextures(baked.volume(), baked.blue(), baked.erosionMean());
+			TIMER.make();
+		}));
+	}
+
+	private static Noise bake() {
+		byte[] volume = SoulRealNoise.bakeVolume();
+		return new Noise(volume, SoulRealNoise.bakeBlue(), SoulRealNoise.erosionMean(volume));
+	}
+
+	// ---- the frame
+
+	@SubscribeEvent
+	public static void onFrameStart(RenderFrameEvent.Pre event) {
+		STATE.settle(claimedFrame == frame, levelFrame == frame, drawnFrame == frame, skipped, LOGGER::warn,
+				SoulRealFx::releaseAll);
+		skipped = null;
+		frame++;
+		CLAIMED.clear();
+		long now = System.nanoTime();
+		if (TIMER.made()) {
+			attempt("timing the pass", () -> TIMER.poll(SoulRealFx::measured));
+		}
+		Minecraft minecraft = Minecraft.getInstance();
+		if (releaseTargets) {
+			releaseTargets = false;
+			attempt("releasing the targets", () -> PostFxGl.saving(GPU::deleteTargets));
+		}
+		if (!realisticStyle() || !STATE.usable() || !prepare() || minecraft.level == null) {
+			idle(now);
+			return;
+		}
+		List<SoulRealClaims.Candidate<SoulRealSouls.Volume>> candidates = new ArrayList<>();
+		SoulRealSouls.gather(minecraft, event.getPartialTick(), candidates);
+		List<SoulRealSouls.Volume> chosen = SoulRealClaims.choose(candidates, STATE.usable());
+		if (chosen.isEmpty()) {
+			idle(now);
+			return;
+		}
+		RenderTarget main = minecraft.getMainRenderTarget();
+		int width = frameWidth > 0 ? frameWidth : main.width;
+		int height = frameHeight > 0 ? frameHeight : main.height;
+		if (attempt("making the targets", () -> PostFxGl.saving(() -> size(width, height)))) {
+			CLAIMED.addAll(chosen);
+			claimedFrame = frame;
+			SceneDepth.request();
+		}
+	}
+
+	private static void measured(SoulRealTimer.Sample sample) {
+		if (BUDGET.measured(sample.ms(), sample.width(), sample.height(), sample.divisor())) {
+			historyBroken = true;
+		}
+	}
+
+	/** No soul this frame: the episode's line once two seconds have passed, the targets after ten. */
+	private static void idle(long now) {
+		if (BUDGET.frames() > 0 && now - lastDrawNanos > EPISODE_GAP_NANOS) {
+			String line = BUDGET.endEpisode();
+			if (line != null) {
+				LOGGER.info(line);
+			}
+		}
+		if (GPU.hasTargets() && now - lastDrawNanos > IDLE_NANOS) {
+			attempt("releasing the targets", () -> PostFxGl.saving(GPU::deleteTargets));
+		}
+	}
+
+	private static void size(int width, int height) {
+		if (GPU.size(width, height, SoulRealLook.volumeDivisor(height, BUDGET.step()))) {
+			historyBroken = true;
+		}
+	}
+
+	@SubscribeEvent(priority = EventPriority.HIGH)
+	public static void onRenderLevelStage(RenderLevelStageEvent event) {
+		RenderLevelStageEvent.Stage stage = event.getStage();
+		if (stage != RenderLevelStageEvent.Stage.AFTER_ENTITIES && stage != RenderLevelStageEvent.Stage.AFTER_LEVEL
+				|| EntityMaskPostEffect.isCapturePass() || ClientRenderCompatibility.isIrisShadowPass()) {
+			return;
+		}
+		if (stage == RenderLevelStageEvent.Stage.AFTER_ENTITIES) {
+			levelFrame = frame;
+			return;
+		}
+		if (claimedFrame != frame || drawnFrame == frame || CLAIMED.isEmpty()) {
+			return;
+		}
+		attempt("drawing the clouds", () -> PostFxGl.saving(() -> draw(event)));
+	}
+
+	/**
+	 * The pass over the frame bound now; without the scene's depth the frame goes without clouds (SoulRealState.settle
+	 * counts it). A GL error raised by the pass fails it.
+	 */
+	private static void draw(RenderLevelStageEvent event) {
+		int depthA = SceneDepth.depthA();
+		if (depthA == 0) {
+			skipped = "no copy of the scene's depth";
+			return;
+		}
+		int fbo = glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING);
+		int[] viewport = new int[4];
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			var v = stack.mallocInt(4);
+			glGetIntegerv(GL_VIEWPORT, v);
+			v.get(viewport);
+		}
+		if (viewport[2] <= 0 || viewport[3] <= 0) {
+			skipped = "an empty viewport";
+			return;
+		}
+		// errors raised before the pass are not the pass's
+		for (int i = 0; i < 64 && glGetError() != GL_NO_ERROR; i++) {
+			// drained
+		}
+		PostFxGl.plain();
+		frameWidth = viewport[2];
+		frameHeight = viewport[3];
+		size(viewport[2], viewport[3]);
+		Vec3 camera = event.getCamera().getPosition();
+		Arrays.fill(SOULS, 0.0F);
+		List<Object> keys = new ArrayList<>(CLAIMED.size());
+		for (int i = 0; i < CLAIMED.size(); i++) {
+			SoulRealSouls.Volume volume = CLAIMED.get(i);
+			volume.pack(SOULS, i * SoulRealLook.STRIDE, camera, event.getPartialTick());
+			GPU.peakRow(i, volume.seed());
+			keys.add(volume.key());
+		}
+		Matrix4f projection = event.getProjectionMatrix();
+		Matrix4f viewProj = new Matrix4f(projection).mul(event.getModelViewMatrix());
+		boolean history = !historyBroken && drawnFrame == frame - 1 && keys.equals(DRAWN_KEYS);
+		Vector3f delta = history
+				? new Vector3f((float) (camera.x - prevCamera.x), (float) (camera.y - prevCamera.y),
+						(float) (camera.z - prevCamera.z))
+				: new Vector3f();
+		int depthB = SceneDepth.depthB();
+		SoulRealPass.Frame f = new SoulRealPass.Frame(fbo, viewport[0], viewport[1], viewport[2], viewport[3],
+				new Matrix4f(viewProj).invert(), history ? PREV_VIEW_PROJ : viewProj, delta,
+				2.0F / (projection.m11() * viewport[3]), SOULS, CLAIMED.size(), depthA, depthB != 0 ? depthB : depthA,
+				SceneDepth.extentX(), SceneDepth.extentY(), frame, history);
+		TIMER.begin();
+		current = SoulRealPass.draw(GPU, f, current);
+		TIMER.end(viewport[2], viewport[3], GPU.divisor);
+		int error = glGetError();
+		if (error != GL_NO_ERROR) {
+			throw new IllegalStateException("GL error 0x" + Integer.toHexString(error) + " in the pass");
+		}
+		PREV_VIEW_PROJ.set(viewProj);
+		prevCamera = camera;
+		DRAWN_KEYS.clear();
+		DRAWN_KEYS.addAll(keys);
+		historyBroken = false;
+		drawnFrame = frame;
+		lastDrawNanos = System.nanoTime();
+	}
+
+	// ---- leaving, and the F3 screen
+
+	@SubscribeEvent
+	public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
+		CLAIMED.clear();
+		historyBroken = true;
+		releaseTargets = true;
+		String line = BUDGET.endEpisode();
+		if (line != null) {
+			LOGGER.info(line);
+		}
+	}
+
+	@SubscribeEvent
+	public static void onDebugText(CustomizeGuiOverlayEvent.DebugText event) {
+		if (realisticStyle()) {
+			event.getRight().add(STATE.usable() ? BUDGET.debugLine(CLAIMED.size())
+					: "Soul clouds: pixel look after a failure (see the log; F3+T retries)");
+		}
+	}
+}
