@@ -164,7 +164,7 @@ public final class ClassicLookSmokeTest {
 				&& extract.contains("SampledClipidle=classic?null:infoIdle();"),
 				"the classic Stand info page does not hold the model still, as the official page");
 		String page = compact(source("powersystem/standpower/client_screens/StandInfoScreen.java"));
-		require(page.contains("StandInfoBlocks.modelLeft(x,width,ClassicLook.on()||!shownBlocks.isEmpty()),y,35);"),
+		require(page.contains("StandInfoBlocks.modelLeft(x,width,ClassicLook.on()||!shownBlocks.isEmpty()||ejectButton.visible),y,35);"),
 				"the classic Stand info page moves the model off the official place");
 	}
 
