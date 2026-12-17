@@ -351,6 +351,24 @@ public final class WorldHistoryChainGameTests {
 		helper.runAfterDelay(4 * DEPTH + 2, () -> rewindChain(scene, chain, samples));
 	}
 
+	@GameTest(template = "empty", timeoutTicks = 50, batch = BATCH + "pair_schedule")
+	public static void twoPointModeSamplesOnlyWhenTheSuccessorMatures(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		Samples samples = new Samples(scene, false);
+		ChainSession chain = open(scene, ChainRequest.of(JojoMod.resLoc("gametest_pair_schedule"), DEPTH, STEP));
+		limitAfter(scene, 2, chain);
+		for (int cycle = 1; cycle <= 4; cycle++) {
+			int expected = 3 + cycle;
+			helper.runAfterDelay(2 * STEP + cycle * DEPTH + 1, () -> {
+				helper.assertTrue(chain.checkpoints() == 2 && chain.landingAge() == DEPTH
+						&& samples.captures == expected && samples.latest.state() == HistorySession.State.OPEN,
+						"two-point rotation expected " + expected + " captures, got " + samples.captures
+								+ ", age " + chain.landingAge());
+			});
+		}
+		helper.runAfterDelay(2 * STEP + 4 * DEPTH + 2, helper::succeed);
+	}
+
 	@GameTest(template = "empty", timeoutTicks = 50, batch = BATCH + "growing")
 	public static void growingSamplesCannotKeepAnExpiredLanding(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);

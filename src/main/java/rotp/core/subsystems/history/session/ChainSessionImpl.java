@@ -283,6 +283,9 @@ public final class ChainSessionImpl implements ChainSession {
 		}
 		if (checkpoints.size() > 1 && shortage == HistoryRefusal.BUDGET) shortage = HistoryRefusal.NO_CHECKPOINT;
 		if (checkpoints.size() > 2) pairCap = 0L;
+		else if (checkpoints.size() == 2 && pairCap != 0L) {
+			nextSample = Math.max(nextSample, checkpoints.getLast().worldClockAtMark() + request.depthTicks());
+		}
 	}
 
 	private record Cut(ChainSessionImpl chain, WholeWorldSessionImpl point, int priority, long gap) {
