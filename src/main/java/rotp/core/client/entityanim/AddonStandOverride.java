@@ -99,9 +99,10 @@ final class AddonStandOverride {
 	/**
 	 * The clip's pose at its time. An arms-only Stand keeps only its trunk's turn, as the native clips do (ArmsOnlyTrunk),
 	 * so a full-body clip does not carry the floating arms off their shoulders. No motion tilt: the clip is the whole pose.
+	 * A skin's head_chest_limit still applies, as on the native clips.
 	 */
 	static AnimFramePose pose(RotpAnimDefinition anim, @Nullable AnimMolangVariables molangVariables, float timeInTicks,
-			boolean armsOnly) {
+			boolean armsOnly, @Nullable Float headChestLimit) {
 		AnimFramePose pose = anim.calcAnimPose(molangVariables, null, anim.getAnimTime(timeInTicks), 1);
 		if (armsOnly) {
 			for (String trunkBone : ArmsOnlyTrunk.BONES) {
@@ -111,6 +112,7 @@ final class AddonStandOverride {
 				}
 			}
 		}
+		StandHeadChestLimit.applyIfLimited(pose, headChestLimit);
 		return pose;
 	}
 

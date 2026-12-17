@@ -257,8 +257,10 @@ public class PreFrameEntityAnimCalc {
 			StandSkin standSkin = stand != null ? StandSkinsLoader.getInstance().getSkin(stand) : null;
 			ActionAnimIdentifier idleAnim = stand != null ? selectStandIdleAnim(stand, StandEntityRenderer.IDLE_ANIM) : null;
 			@Nullable float[] headLookLimit = null;
+			@Nullable Float headChestLimit = null;
 			if (stand != null) {
 				headLookLimit = standSkin != null ? standSkin.getHeadLookLimit() : null;
+				headChestLimit = standSkin != null ? standSkin.getHeadChestLimit() : null;
 				boolean grabHold = false;
 				String idleRequest = action != null && animVariables.animId != null && animVariables.animId.isIdle()
 						? AnimationSet.requestedIdleKey(animVariables.animId.name(), idleAnim.name()) : null;
@@ -442,6 +444,9 @@ public class PreFrameEntityAnimCalc {
 						}
 					}
 				}
+				if (stand != null && headChestLimit != null) {
+					StandHeadChestLimit.applyIfLimited(pose, headChestLimit);
+				}
 			}
 			else if (rebuffTail != null) {
 				actionComponent.clearClientRebuffTail();
@@ -491,8 +496,9 @@ public class PreFrameEntityAnimCalc {
 		if (actionComponent != null) {
 			actionComponent.clearClientRebuffTail();
 		}
+		StandSkin addonSkin = StandSkinsLoader.getInstance().getSkin(stand);
 		AnimFramePose pose = AddonStandOverride.pose(playable.anim(), AnimMolangVariables.extract(stand, partialTick),
-				playable.state().timeInTicks(), armsOnly);
+				playable.state().timeInTicks(), armsOnly, addonSkin != null ? addonSkin.getHeadChestLimit() : null);
 		AddonStandOverride.keepOutOfComboHistory((AnimatedEntity) stand);
 		if (newFrame) {
 			// the Stand's own poses start over once the add-on lets it go, as after any action
