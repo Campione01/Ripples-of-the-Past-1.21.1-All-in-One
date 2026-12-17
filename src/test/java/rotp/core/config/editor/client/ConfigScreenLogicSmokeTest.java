@@ -98,6 +98,7 @@ public final class ConfigScreenLogicSmokeTest {
 		aStandsClassicTabListsItsStatsInTheOfficialOrder();
 		theClassicLooksEditsWaitForApply();
 		theClassicTabsAreTheNewLooksPages();
+		ConfigRowIconsSmokeTest.run();
 		System.out.println("Config screen logic smoke test passed");
 	}
 
