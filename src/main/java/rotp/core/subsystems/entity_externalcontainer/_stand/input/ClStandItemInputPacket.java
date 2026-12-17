@@ -4,6 +4,7 @@ import java.util.EnumMap;
 import java.util.Map;
 
 import rotp.core.PacketsRegister;
+import rotp.core.api.timestop.TimeStopRestrictions;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
@@ -48,6 +49,9 @@ public record ClStandItemInputPacket(StandItemInput.Action packetType) implement
 		@Override
 		public void handle(ClStandItemInputPacket payload, IPayloadContext context) {
 			ServerPlayer player = (ServerPlayer) context.player();
+			if (TimeStopRestrictions.blocksStandInput(player)) return;
+			if (payload.packetType == StandItemInput.Action.SWAP_USER_AND_STAND
+					&& TimeStopRestrictions.isHeldByAbsoluteStop(player)) return;
 			player.resetLastActionTime();
 
 			StandPower standPower = StandPower.get(player);

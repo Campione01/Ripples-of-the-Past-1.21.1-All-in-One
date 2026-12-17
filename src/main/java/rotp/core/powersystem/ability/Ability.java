@@ -10,6 +10,7 @@ import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.api.power.AbilityRefusals;
 import rotp.core.api.stand.StandAbilityFatigue;
+import rotp.core.api.timestop.TimeStopRestrictions;
 import rotp.core.client.ClientProxy;
 import rotp.core.client.ClientTimeStopHandler;
 import rotp.core.client.input.AbilityInputState;
@@ -544,6 +545,7 @@ public class Ability {
 	@ApiStatus.Internal
 	public ConditionCheck checkMainModLogicConditions(Power<?> context) {
 		if (context != null && (rotp.core.api.time.EntityTimeRates.isPersonallyFrozen(context.getUser())
+				|| TimeStopRestrictions.blocksAbility(context.getUser(), this)
 				|| ZeroingSpectatorAccess.isRestricted(context.getUser()) && !context.canUsePower(this))) {
 			return ConditionCheck.NEGATIVE;
 		}
@@ -915,6 +917,7 @@ public class Ability {
 	@Nullable
 	public HeldInput onKeyPress(Level level, LivingEntity user, FriendlyByteBuf extraClientInput, 
 			InputMethod inputMethod, float clickHoldResolveTime, BufferingState bufferingState) {
+		if (TimeStopRestrictions.blocksAbility(user, this)) return null;
 		bufferingState.isActionSuccess = true;
 		onKeyPress(level, user, extraClientInput, inputMethod, clickHoldResolveTime);
 		onClick(level, user, extraClientInput);

@@ -3,6 +3,7 @@ package rotp.core.subsystems.entity_useitem;
 import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.PacketsRegister;
+import rotp.core.api.timestop.TimeStopRestrictions;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModSpecialActions;
 import rotp.core.network.NetworkPayloadValidation;
@@ -82,6 +83,7 @@ public record ClStandClickPacket(
 			if (!(context.player() instanceof ServerPlayer player)) {
 				return;
 			}
+			if (TimeStopRestrictions.blocksStandInput(player)) return;
 			StandEntity standEntity = StandUtil.getSummonedStand(player);
 			if (!isEligible(
 					player.isAlive(),

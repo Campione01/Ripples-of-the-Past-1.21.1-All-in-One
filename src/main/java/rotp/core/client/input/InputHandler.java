@@ -25,6 +25,7 @@ import org.lwjgl.glfw.GLFW;
 import rotp.core.api.entity.PlayerVessels;
 import rotp.core.api.stand.UsableWithStandOutItems;
 import rotp.core.api.stand.ZeroingSpectatorAccess;
+import rotp.core.api.timestop.TimeStopRestrictions;
 import rotp.core.client.ClientGlobals;
 import rotp.core.impl.stands.crazydiamond.client.MisshapenControls;
 import rotp.core.client.ClientPowerCache;
@@ -192,6 +193,7 @@ public class InputHandler {
 		keepHotbarSelectionsOnUsableSlots();
 		vanillaKeybinds.handleTick();
 		tickOwnStandRecall();
+		discardBlockedPresses();
 		tickReleaseEventQueue();
 		tickPendingReleaseUse();
 		tickKeyPressIndication();
@@ -210,6 +212,10 @@ public class InputHandler {
 		var iter = pendingReleaseUse.iterator();
 		while (iter.hasNext()) {
 			PendingHotbarUse pending = iter.next();
+			if (blockedSelection(pending.hotbar)) {
+				iter.remove();
+				continue;
+			}
 			// The ability selection wheel closes on its own render, and on the tick it does the selected ability can
 			// still be flagged inactive client-side - resolving it then finds nothing, which is why this waits for it
 			// to become usable instead of firing once and hoping.
@@ -237,6 +243,13 @@ public class InputHandler {
 				hotbar.keepSelectionOnUsableSlot();
 			}
 		}
+	}
+
+	private boolean blockedSelection(Hotbar hotbar) {
+		if (!TimeStopRestrictions.isHeldByAbsoluteStop(mc.player)) return false;
+		HotbarSlot slot = hotbar.getSelected();
+		AbilityConditionCheck selected = slot != null ? slot.selectableAbility() : null;
+		return selected == null || TimeStopRestrictions.blocksAbility(mc.player, selected.ability);
 	}
 
 	/** Whether the hotbar's selected ability would resolve to something usable right now. */
@@ -397,7 +410,8 @@ public class InputHandler {
 	}
 	
 	protected void tickReleaseEventQueue() {
-		if (!keyReleaseEventQueue.isEmpty() && mc.getConnection() != null && !shouldQueueInput()) {
+		if (!keyReleaseEventQueue.isEmpty() && mc.getConnection() != null
+				&& (!shouldQueueInput() || TimeStopRestrictions.isHeldByAbsoluteStop(mc.player))) {
 			for (DelayedInput keyRelease : keyReleaseEventQueue) {
 				input(keyRelease.key, keyRelease.action, keyRelease.modifiers);
 			}
@@ -951,7 +965,7 @@ public class InputHandler {
 		boolean cancelVanilla = false;
 		short keyId = key.keyId();
 		
-		if (shouldQueueInput()) {
+		if (shouldQueueInput() && (inputType != InputConstants.RELEASE || !TimeStopRestrictions.isHeldByAbsoluteStop(mc.player))) {
 			if (inputType == InputConstants.RELEASE) {
 				keyReleaseEventQueue.add(new DelayedInput(key, inputType, modifiers));
 			}
@@ -1001,7 +1015,8 @@ public class InputHandler {
 					if (held != null) {
 						return cancelVanilla || held.cancelVanilla;
 					}
-					if (freshDown && input.temporal.canPress() && mc.player != null) {
+					if (freshDown && input.temporal.canPress() && mc.player != null
+							&& !TimeStopRestrictions.blocksAbility(mc.player, input.temporal.baseAbility())) {
 						long generation = AbilityInput.nextInputGeneration(mc.player, keyId);
 						var snapshot = input.temporal.snapshot();
 						PacketDistributor.sendToServer(ClAbilityInputPacket.temporalPress(keyId, generation,
@@ -1037,24 +1052,12 @@ public class InputHandler {
 					boolean clickRefusedAtPress = clickAbility != null && AvailableAbilities.refusesOwnPressOfReleasedAction(
 							ClientPowerCache.getPower(clickAbility.baseAbility.abilityId.powerClass()), clickAbility.curActiveAbility);
 					
-					if (heldAbility != null) {
-						Ability heldBaseAbility = heldAbility.baseAbility;
-						ambiguousKeyPress.onHold = (float ticksToResolveHeld) -> {
-							if (holdRefusedAtPress) return;
-							AvailableAbilities curAbilities = ClientPowerCache.getAvailableAbilities(heldBaseAbility.abilityId.powerClass());
-							AbilityConditionCheck abilityResolved = curAbilities.getContextVariationContainer(heldBaseAbility);
-							doClickInput(InputEventType.PRESS_HOLD, key, heldBaseAbility, abilityResolved, ticksToResolveHeld);
-						};
+					if (heldAbility != null && !holdRefusedAtPress && !TimeStopRestrictions.blocksAbility(mc.player, heldAbility.curActiveAbility.ability)) {
+						ambiguousKeyPress.onHold = new DeferredPress(InputEventType.PRESS_HOLD, key, heldAbility);
 					}
 					
-					if (clickAbility != null) {
-						Ability clickBaseAbility = clickAbility.baseAbility;
-						ambiguousKeyPress.onClick = (float ticksToResolveClick) -> {
-							if (clickRefusedAtPress) return;
-							AvailableAbilities curAbilities = ClientPowerCache.getAvailableAbilities(clickBaseAbility.abilityId.powerClass());
-							AbilityConditionCheck abilityResolved = curAbilities.getContextVariationContainer(clickBaseAbility);
-							doClickInput(InputEventType.PRESS_CLICK, key, clickBaseAbility, abilityResolved, ticksToResolveClick);
-						};
+					if (clickAbility != null && !clickRefusedAtPress && !TimeStopRestrictions.blocksAbility(mc.player, clickAbility.curActiveAbility.ability)) {
+						ambiguousKeyPress.onClick = new DeferredPress(InputEventType.PRESS_CLICK, key, clickAbility);
 					}
 				}
 				
@@ -1148,6 +1151,41 @@ public class InputHandler {
 		return false;
 	}
 	
+	private final class DeferredPress implements AmbiguousKeyPress.InputResolved {
+		private final InputEventType type;
+		private final ClientKey key;
+		private final Ability base;
+		private final Ability active;
+
+		private DeferredPress(InputEventType type, ClientKey key, BaseAndActiveAbility choice) {
+			this.type = type;
+			this.key = key;
+			base = choice.baseAbility;
+			active = choice.curActiveAbility.ability;
+		}
+
+		@Override
+		public void handleInput(float timeTook) {
+			AvailableAbilities abilities = ClientPowerCache.getAvailableAbilities(base.abilityId.powerClass());
+			doClickInput(type, key, base, abilities.getContextVariationContainer(base), timeTook);
+		}
+	}
+
+	// Drop only the blocked branch of an unresolved click/hold. The physical key still needs its release.
+	private void discardBlockedPresses() {
+		if (_heldKeys.isEmpty() || !TimeStopRestrictions.isHeldByAbsoluteStop(mc.player)) return;
+		for (HeldKeyTimer timer : _heldKeys.values()) {
+			AmbiguousKeyPress press = timer.getAmbiguousInputMethod();
+			if (press == null) continue;
+			if (press.onClick instanceof DeferredPress click && TimeStopRestrictions.blocksAbility(mc.player, click.active)) {
+				press.onClick = null;
+			}
+			if (press.onHold instanceof DeferredPress hold && TimeStopRestrictions.blocksAbility(mc.player, hold.active)) {
+				press.onHold = null;
+			}
+		}
+	}
+
 	private final FriendlyByteBuf extraInputBuf = new FriendlyByteBuf(
 			Unpooled.buffer(
 					256,
@@ -1156,7 +1194,7 @@ public class InputHandler {
 			Ability baseAbility, AbilityConditionCheck abilityResolved, 
 			float clickHoldResolveTime) {
 		Player player = mc.player;
-		if (abilityResolved == null || player == null) return;
+		if (abilityResolved == null || player == null || TimeStopRestrictions.blocksAbility(player, abilityResolved.ability)) return;
 		if (ZeroingSpectatorAccess.isRestricted(player)) {
 			StandPower power = StandPower.get(player);
 			if (power == null || !power.canUsePower(baseAbility) || !power.canUsePower(abilityResolved.ability)) return;
@@ -1570,7 +1608,7 @@ public class InputHandler {
 					if (mc.screen instanceof AbilitySelectionWheel wheel && wheel.abilities == entry.getKey()) {
 						wheel.commitHoveredSelection();
 					}
-					if (releaseToUse) {
+					if (releaseToUse && !blockedSelection(entry.getKey())) {
 						if (useOnRelease == null) useOnRelease = new ArrayList<>(1);
 						useOnRelease.add(entry.getKey());
 					}

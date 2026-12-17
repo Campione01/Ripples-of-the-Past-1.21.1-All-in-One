@@ -5,6 +5,7 @@ import java.util.Iterator;
 import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.api.power.AbilityRefusals;
+import rotp.core.api.timestop.TimeStopRestrictions;
 import rotp.core.event.RipplesAbilityKeyPressEvent;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.network.NetworkPayloadValidation;
@@ -114,10 +115,23 @@ public class ActionInputBuffer {
 		buffered = null;
 	}
 
+	@ApiStatus.Internal
+	public void discardBlockedInput(EntityActionInputState userInput) {
+		BufferedInputEntry pending = buffered;
+		if (pending == null || !TimeStopRestrictions.isHeldByAbsoluteStop(userInput.user)) return;
+		AbilityId id = pending.baseAbilityId;
+		Power<?> power = id.powerClass() != null ? id.powerClass().get(userInput.user) : null;
+		Ability ability = power != null ? power.getAbility(id.nameInMoveset()) : null;
+		if (ability == null || !id.equals(ability.abilityId) || TimeStopRestrictions.blocksAbility(userInput.user, ability)) {
+			clearFailedBufferedInput(userInput, pending);
+		}
+	}
+
 	public void tickInputBuffer(EntityActionInputState userInput) {
 		LivingEntity user = userInput.user;
 		if (user.level().isClientSide()) return;
 
+		discardBlockedInput(userInput);
 		if (buffered != null) {
 			BufferedInputEntry replaying = buffered;
 			AbilityId baseAbilityId = replaying.baseAbilityId;
@@ -126,7 +140,10 @@ public class ActionInputBuffer {
 				AvailableAbilities abilities = power.updateAvailableMoves();
 				Ability ability = abilities.inMovesetAndCanBeUsed.get(baseAbilityId.nameInMoveset());
 				// 1.16 StandEntity.checkInputBuffer clicked a queued action again only once its Stand could take it.
-				if (ability != null && !(ability instanceof EntityActionAbility entityAction
+				if (ability != null && TimeStopRestrictions.blocksAbility(user, ability)) {
+					clearFailedBufferedInput(userInput, replaying);
+				}
+				else if (ability != null && !(ability instanceof EntityActionAbility entityAction
 						&& entityAction.wouldBufferInput(user))) {
 					replay(userInput, replaying, ability);
 				}
@@ -178,11 +195,15 @@ public class ActionInputBuffer {
 				throw new IllegalStateException(
 						"Ability key press event returned a null ability");
 			}
+			if (TimeStopRestrictions.blocksAbility(user, ability)) {
+				clearFailedBufferedInput(userInput, replaying);
+				return;
+			}
 			if (!user.level().isClientSide() && !ZeroingSpectatorAccess.allowsExecution(user, ability, replaying.inputMethod)) {
 				return;
 			}
 			if (event.isCanceled()) {
-				rebindHeldKey(userInput, replaying, event.newHeldInput);
+				rebindHeldKey(userInput, replaying, ability, event.newHeldInput);
 				return;
 			}
 			byte[] extraInput = replaying.extraInput;
@@ -217,11 +238,11 @@ public class ActionInputBuffer {
 						ability.setCooldownOnUse(abilityPower);
 					}
 				}
-				rebindHeldKey(userInput, replaying, newAction);
+				rebindHeldKey(userInput, replaying, ability, newAction);
 				sendReplayToTracking(userInput, replaying, ability);
 			}
 			else if (!bufferingState.shouldBuffer) {
-				rebindHeldKey(userInput, replaying, newAction);
+				rebindHeldKey(userInput, replaying, ability, newAction);
 			}
 		}
 		catch (RuntimeException error) {
@@ -235,9 +256,10 @@ public class ActionInputBuffer {
 		}
 	}
 
-	private void rebindHeldKey(EntityActionInputState userInput, BufferedInputEntry replayed, @Nullable HeldInput newAction) {
+	private void rebindHeldKey(EntityActionInputState userInput, BufferedInputEntry replayed, Ability ability, @Nullable HeldInput newAction) {
 		for (HeldInputEntry heldKeyAction : userInput.heldKeys.values()) {
 			if (heldKeyAction.action == replayed) {
+				heldKeyAction.ability = ability;
 				heldKeyAction.action = newAction;
 				break;
 			}

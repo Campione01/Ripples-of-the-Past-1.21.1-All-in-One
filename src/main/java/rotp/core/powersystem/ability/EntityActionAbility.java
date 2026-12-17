@@ -11,6 +11,7 @@ import javax.annotation.Nullable;
 import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.api.power.AbilityRefusals;
+import rotp.core.api.timestop.TimeStopRestrictions;
 import rotp.core.client.ui.hud_power.WindupIndicator;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.config.MolangValue;
@@ -115,7 +116,8 @@ public class EntityActionAbility extends Ability implements EntityActionType {
 	public HeldInput setOrBufferAction(Level level, LivingEntity user, LivingEntity performer, 
 			InputMethod inputMethod, FriendlyByteBuf extraClientInput, 
 			float skipWindupTime, BufferingState bufferingState) {
-		if (user == null || inputMethod == null) return null;
+		if (user == null || inputMethod == null || TimeStopRestrictions.blocksAbility(user, this)
+				|| performer != user && TimeStopRestrictions.isHeldByAbsoluteStop(performer)) return null;
 		EntityActionInstance action = initActionOnAbilityUse(level, user, performer, extraClientInput);
 		if (action == null) return null;
 		action.setStartedByClick(inputMethod == InputMethod.CLICK);
@@ -443,7 +445,7 @@ public class EntityActionAbility extends Ability implements EntityActionType {
 	 * busy performer, which the running hold already went through.
 	 */
 	public ConditionCheck checkHeldActionConditions(EntityActionInstance action, Power<?> context) {
-		if (!context.canUsePower(this)) {
+		if (TimeStopRestrictions.blocksAbility(context.getUser(), this) || !context.canUsePower(this)) {
 			return ConditionCheck.NEGATIVE;
 		}
 		if (isCooldownSetDuringHold(action, context)) {
@@ -566,6 +568,10 @@ public class EntityActionAbility extends Ability implements EntityActionType {
 	 */
 	public boolean canFireReleasedHold(EntityActionInstance action) {
 		LivingEntity user = action.getPowerUser();
+		if (TimeStopRestrictions.blocksAbility(user, this)
+				|| action.getPerformer() != user && TimeStopRestrictions.isHeldByAbsoluteStop(action.getPerformer())) {
+			return false;
+		}
 		if (user == null || user.level().isClientSide() || abilityId.powerClass() == null) {
 			return true;
 		}

@@ -18,6 +18,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 
 import rotp.core.api.time.EntityTimeRates;
+import rotp.core.api.timestop.TimeStopRestrictions;
 
 @Mixin(ServerGamePacketListenerImpl.class)
 public abstract class ServerGamePacketListenerPersonalTimeMixin {
@@ -31,25 +32,25 @@ public abstract class ServerGamePacketListenerPersonalTimeMixin {
 			"handleSetCommandMinecart", "handleSetStructureBlock", "handleSetJigsawBlock", "handleJigsawGenerate"},
 			at = @At(value = "INVOKE", target = MAIN_THREAD, shift = At.Shift.AFTER), cancellable = true)
 	private void jojo_ripples$denyPersonalStopAction(CallbackInfo ci) {
-		if (EntityTimeRates.isPersonallyFrozen(player)) ci.cancel();
+		if (jojo_ripples$actionFrozen()) ci.cancel();
 	}
 
 	@Inject(method = "handlePlayerCommand",
 			at = @At(value = "INVOKE", target = MAIN_THREAD, shift = At.Shift.AFTER), cancellable = true)
 	private void jojo_ripples$denyPersonalStopCommand(ServerboundPlayerCommandPacket packet, CallbackInfo ci) {
-		if (EntityTimeRates.isPersonallyFrozen(player) || packet.getAction() == ServerboundPlayerCommandPacket.Action.OPEN_INVENTORY
+		if (jojo_ripples$actionFrozen() || packet.getAction() == ServerboundPlayerCommandPacket.Action.OPEN_INVENTORY
 				&& EntityTimeRates.isPersonallyFrozen(player.getVehicle())) ci.cancel();
 	}
 
 	@Inject(method = {"updateBookContents", "signBook", "updateSignText"}, at = @At("HEAD"), cancellable = true)
 	private void jojo_ripples$denyPersonalStopTextEdit(CallbackInfo ci) {
-		if (EntityTimeRates.isPersonallyFrozen(player)) ci.cancel();
+		if (jojo_ripples$actionFrozen()) ci.cancel();
 	}
 
 	@Inject(method = {"handlePlayerInput", "handlePaddleBoat"},
 			at = @At(value = "INVOKE", target = MAIN_THREAD, shift = At.Shift.AFTER), cancellable = true)
 	private void jojo_ripples$denyPersonalStopRidingInput(CallbackInfo ci) {
-		if (EntityTimeRates.isPersonallyFrozen(player) || EntityTimeRates.isPersonallyFrozen(player.getRootVehicle())) {
+		if (jojo_ripples$actionFrozen() || EntityTimeRates.isPersonallyFrozen(player.getRootVehicle())) {
 			ci.cancel();
 		}
 	}
@@ -58,7 +59,7 @@ public abstract class ServerGamePacketListenerPersonalTimeMixin {
 			"handlePlaceRecipe", "handleSetCreativeModeSlot", "handlePickItem", "handleSetCarriedItem"},
 			at = @At(value = "INVOKE", target = MAIN_THREAD, shift = At.Shift.AFTER), cancellable = true)
 	private void jojo_ripples$denyPersonalStopInventory(CallbackInfo ci) {
-		if (EntityTimeRates.isPersonallyFrozen(player)) {
+		if (jojo_ripples$actionFrozen()) {
 			player.connection.send(new ClientboundSetCarriedItemPacket(player.getInventory().selected));
 			player.containerMenu.sendAllDataToRemote();
 			ci.cancel();
@@ -68,7 +69,11 @@ public abstract class ServerGamePacketListenerPersonalTimeMixin {
 	@Inject(method = "handlePlayerAction",
 			at = @At(value = "INVOKE", target = MAIN_THREAD, shift = At.Shift.AFTER), cancellable = true)
 	private void jojo_ripples$denyPersonalStopPlayerAction(ServerboundPlayerActionPacket packet, CallbackInfo ci) {
-		if (EntityTimeRates.isPersonallyFrozen(player)) {
+		if (jojo_ripples$actionFrozen()) {
+			if (packet.getAction() == ServerboundPlayerActionPacket.Action.RELEASE_USE_ITEM
+					&& TimeStopRestrictions.isHeldByAbsoluteStop(player)) {
+				player.stopUsingItem();
+			}
 			switch (packet.getAction()) {
 				case START_DESTROY_BLOCK, ABORT_DESTROY_BLOCK, STOP_DESTROY_BLOCK ->
 						jojo_ripples$resyncFrozenBlock(packet.getSequence(), packet.getPos());
@@ -81,7 +86,7 @@ public abstract class ServerGamePacketListenerPersonalTimeMixin {
 	@Inject(method = "handleUseItem",
 			at = @At(value = "INVOKE", target = MAIN_THREAD, shift = At.Shift.AFTER), cancellable = true)
 	private void jojo_ripples$denyPersonalStopUse(ServerboundUseItemPacket packet, CallbackInfo ci) {
-		if (EntityTimeRates.isPersonallyFrozen(player)) {
+		if (jojo_ripples$actionFrozen()) {
 			ackBlockChangesUpTo = Math.max(ackBlockChangesUpTo, packet.getSequence());
 			player.containerMenu.sendAllDataToRemote();
 			ci.cancel();
@@ -91,13 +96,18 @@ public abstract class ServerGamePacketListenerPersonalTimeMixin {
 	@Inject(method = "handleUseItemOn",
 			at = @At(value = "INVOKE", target = MAIN_THREAD, shift = At.Shift.AFTER), cancellable = true)
 	private void jojo_ripples$denyPersonalStopUseOn(ServerboundUseItemOnPacket packet, CallbackInfo ci) {
-		if (EntityTimeRates.isPersonallyFrozen(player)) {
+		if (jojo_ripples$actionFrozen()) {
 			BlockPos hit = packet.getHitResult().getBlockPos();
 			jojo_ripples$resyncFrozenBlock(packet.getSequence(), hit);
 			jojo_ripples$resyncFrozenBlock(packet.getSequence(), hit.relative(packet.getHitResult().getDirection()));
 			player.containerMenu.sendAllDataToRemote();
 			ci.cancel();
 		}
+	}
+
+	@Unique
+	private boolean jojo_ripples$actionFrozen() {
+		return EntityTimeRates.isPersonallyFrozen(player) || TimeStopRestrictions.isHeldByAbsoluteStop(player);
 	}
 
 	@Unique

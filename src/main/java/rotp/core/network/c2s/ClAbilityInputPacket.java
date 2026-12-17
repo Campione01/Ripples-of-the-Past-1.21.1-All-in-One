@@ -10,6 +10,7 @@ import rotp.core.api.temporal.TemporalSuspension.Action;
 import rotp.core.api.temporal.TemporalSuspension.Phase;
 import rotp.core.api.temporal.TemporalSuspension.Snapshot;
 import rotp.core.api.temporal.TemporalSuspensionInput;
+import rotp.core.api.timestop.TimeStopRestrictions;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.network.NetworkPayloadValidation;
@@ -295,6 +296,9 @@ public class ClAbilityInputPacket implements CustomPacketPayload {
 			if (!inputState.acceptNetworkPressGeneration(payload.key, payload.inputGeneration)) {
 				return;
 			}
+			if (TimeStopRestrictions.blocksAbility(player, ability)) {
+				return;
+			}
 			Snapshot current = temporal.temporalSuspensionSnapshot(player);
 			if (current != null && current.phase() == Phase.SUSPENDED && current.holdTicksRemaining() <= 0
 					&& matchesTemporalSession(current, press)) {
@@ -399,6 +403,9 @@ public class ClAbilityInputPacket implements CustomPacketPayload {
 				return;
 			}
 
+			if (TimeStopRestrictions.blocksAbility(player, requestedActiveAbility)) {
+				return;
+			}
 			AimTargetTransaction targets;
 			try {
 				targets = AimTargetTransaction.resolve(payload, player);
