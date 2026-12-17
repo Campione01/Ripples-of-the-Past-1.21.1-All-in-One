@@ -1,6 +1,8 @@
 package rotp.core.gametest;
 
+import java.io.DataOutput;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.function.IntSupplier;
 
 import rotp.core.api.history.ChainRequest;
@@ -65,6 +67,7 @@ public final class WorldHistoryChainGameTests {
 		private int restoredBytes;
 		private int applies;
 		private int captures;
+		private boolean failing;
 
 		Samples(WorldHistoryScene scene, boolean stable) {
 			this.stable = stable;
@@ -83,7 +86,7 @@ public final class WorldHistoryChainGameTests {
 			captures++;
 			latest = session;
 			capturedAt = HistoryRuntime.of(server).worldClock();
-			CompoundTag tag = new CompoundTag();
+			CompoundTag tag = failing ? new Unwritable() : new CompoundTag();
 			tag.putByteArray("Payload", new byte[size]);
 			if (!stable) {
 				tag.putLong("Clock", capturedAt);
@@ -102,6 +105,29 @@ public final class WorldHistoryChainGameTests {
 				restoredBytes = marked.getByteArray("Payload").length;
 			}, () -> restoredAt = previous);
 		}
+	}
+
+	// Data that cannot be written, as a broken mod's might be: the mark holding it fails.
+	private static final class Unwritable extends CompoundTag {
+		@Override
+		public void write(DataOutput output) {
+			throw new IllegalStateException("gametest: this sample cannot be written");
+		}
+	}
+
+	// The config value itself, put back when the test ends.
+	private static ModConfigSpec.ConfigValue<Integer> entityLimit(WorldHistoryScene scene) {
+		ModConfigSpec.ConfigValue<Integer> limit = HistorySettings.SPEC.getValues()
+				.get(List.of("Whole-world rewind", "maxEntitiesAtMark"));
+		int previous = limit.get();
+		scene.afterTest(() -> limit.set(previous));
+		return limit;
+	}
+
+	private static void crowd(GameTestHelper helper, ModConfigSpec.ConfigValue<Integer> limit) {
+		helper.spawn(EntityType.ARMOR_STAND, 1, 2, 1);
+		helper.spawn(EntityType.ARMOR_STAND, 3, 2, 3);
+		limit.set(1);
 	}
 
 	// Measure the actual union and leave room for small changes, but less than one new participant version.
@@ -553,16 +579,11 @@ public final class WorldHistoryChainGameTests {
 	public static void tooManyEntitiesLeaveTheLastLandingUsable(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
 		Samples samples = new Samples(scene, false);
-		ModConfigSpec.ConfigValue<Integer> limit = HistorySettings.SPEC.getValues()
-				.get(List.of("Whole-world rewind", "maxEntitiesAtMark"));
-		int previous = limit.get();
-		scene.afterTest(() -> limit.set(previous));
+		ModConfigSpec.ConfigValue<Integer> limit = entityLimit(scene);
 		ChainSession chain = open(scene, ChainRequest.of(JojoMod.resLoc("gametest_chain_entity_limit"), DEPTH, STEP));
 		helper.runAfterDelay(DEPTH + 1, () -> {
 			helper.assertTrue(chain.canRewind() && samples.captures == 4, "fixture: the chain needs a deep landing");
-			helper.spawn(EntityType.ARMOR_STAND, 1, 2, 1);
-			helper.spawn(EntityType.ARMOR_STAND, 3, 2, 3);
-			limit.set(1);
+			crowd(helper, limit);
 		});
 		helper.runAfterDelay(3 * DEPTH + 1, () -> {
 			int age = chain.landingAge();
@@ -570,6 +591,56 @@ public final class WorldHistoryChainGameTests {
 					&& HistoryRuntime.checkpointRefusal(chain) == HistoryRefusal.NONE
 					&& HistoryRuntime.rewindRefusal(chain) == HistoryRefusal.NONE,
 					"an entity limit alone must not retire the landing: age " + age + ", captures " + samples.captures);
+			helper.succeed();
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "miss_then_entities")
+	public static void tooManyEntitiesAfterABudgetMissLeaveTheLandingUsable(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ModConfigSpec.ConfigValue<Integer> limit = entityLimit(scene);
+		missThenStall(scene, "miss_then_entities", samples -> crowd(helper, limit), false);
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "miss_then_failures")
+	public static void failingSamplesAfterABudgetMissLeaveTheLandingUsable(GameTestHelper helper) {
+		missThenStall(new WorldHistoryScene(helper), "miss_then_failures", samples -> samples.failing = true, true);
+	}
+
+	// DESIGN 3.5/3.6 also after a budget miss: the budget dropped the successor, its retry was kept, then no sample
+	// can be taken at all. The landing must not expire at twice the depth; the retry takes over and grows older.
+	private static void missThenStall(WorldHistoryScene scene, String name, Consumer<Samples> stall, boolean attempted) {
+		GameTestHelper helper = scene.helper;
+		Samples samples = new Samples(scene, false);
+		ChainSession chain = open(scene, ChainRequest.of(JojoMod.resLoc("gametest_chain_" + name), DEPTH, STEP));
+		limitAfter(scene, 2, chain);
+		helper.runAfterDelay(2 * STEP + DEPTH, () -> samples.size = 2 * IMAGE_BYTES);
+		helper.runAfterDelay(2 * STEP + DEPTH + 1, () -> {
+			helper.assertTrue(chain.landingAge() == DEPTH && samples.latest.state() == HistorySession.State.CLOSED,
+					"fixture: the large successor must be dropped and its landing kept, age " + chain.landingAge());
+			samples.size = IMAGE_BYTES;
+		});
+		helper.runAfterDelay(2 * STEP + DEPTH + 3, () -> {
+			helper.assertTrue(samples.captures == 5 && samples.latest.state() == HistorySession.State.OPEN,
+					"fixture: the retried successor must be kept, captures " + samples.captures);
+			stall.accept(samples);
+		});
+		for (int tick = 2 * STEP + DEPTH + 4; tick < 2 * STEP + 4 * DEPTH + 4; tick++) {
+			int at = tick;
+			helper.runAfterDelay(tick, () -> helper.assertTrue(chain.canRewind()
+					&& HistoryRuntime.checkpointRefusal(chain) == HistoryRefusal.NONE,
+					"a stall after the budget miss must keep a landing at tick " + at + ": "
+							+ HistoryRuntime.checkpointRefusal(chain)));
+		}
+		helper.runAfterDelay(2 * STEP + 2 * DEPTH + STEP + 1, () -> helper.assertTrue(chain.landingAge() == DEPTH,
+				"the retried successor must take over the landing: age " + chain.landingAge()));
+		helper.runAfterDelay(2 * STEP + 4 * DEPTH + 4, () -> {
+			int age = chain.landingAge();
+			helper.assertTrue(age >= 2 * DEPTH && HistoryRuntime.rewindRefusal(chain) == HistoryRefusal.NONE
+					&& (attempted ? samples.captures > 5 && samples.latest.state() == HistorySession.State.CLOSED
+							: samples.captures == 5),
+					"the landing must grow older while no sample can be taken: age " + age + ", captures "
+							+ samples.captures);
 			helper.succeed();
 		});
 	}

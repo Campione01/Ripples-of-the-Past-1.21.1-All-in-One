@@ -57,6 +57,8 @@ public final class ChainSessionImpl implements ChainSession {
 	private long pairCap;
 	/** The world clock of the last sample the budget did not keep; -1 while there is none. */
 	private long budgetMiss = -1L;
+	/** The world clock of the last sample too many entities or a failure prevented; -1 while there is none. */
+	private long stallAt = -1L;
 	/** The world clock of the landing whose dropped successor was tried once more; -1 while there is none. */
 	private long retriedFor = -1L;
 	private long lastClock = -1L;
@@ -209,6 +211,7 @@ public final class ChainSessionImpl implements ChainSession {
 		long clock = runtime.worldClock();
 		if (clock < lastClock) {
 			budgetMiss = -1L;
+			stallAt = -1L;
 			retriedFor = -1L;
 		}
 		if (clock < lastClock || (pairCap > 0L && HistorySettings.chainMaxBytes() > pairCap)) {
@@ -235,6 +238,7 @@ public final class ChainSessionImpl implements ChainSession {
 		nextSample = 0L;
 		pairCap = 0L;
 		budgetMiss = -1L;
+		stallAt = -1L;
 		retriedFor = -1L;
 		shortage = HistoryRefusal.NO_CHECKPOINT;
 		capTold = false;
@@ -263,6 +267,7 @@ public final class ChainSessionImpl implements ChainSession {
 	private void takeCheckpoint(long clock) {
 		if (runtime.entityCount() > HistorySettings.maxEntitiesAtMark()) {
 			shortage = HistoryRefusal.ENTITY_LIMIT;
+			stallAt = clock;
 			if (!entityLimitTold) {
 				entityLimitTold = true;
 				LOGGER.warn("World history: the chain of {} takes no checkpoint while more than {} entities are loaded",
@@ -281,6 +286,9 @@ public final class ChainSessionImpl implements ChainSession {
 		if (newest != null && newest.closeReason() == HistoryCloseReason.BUDGET) {
 			shortage = HistoryRefusal.BUDGET;
 			budgetMiss = newest.worldClockAtMark();
+		}
+		else if (newest != null && newest.closeReason() == HistoryCloseReason.FAILED) {
+			stallAt = newest.worldClockAtMark();
 		}
 		checkpoints.removeIf(checkpoint -> checkpoint.state() == State.CLOSED);
 		WholeWorldSessionImpl target = target();
@@ -306,9 +314,9 @@ public final class ChainSessionImpl implements ChainSession {
 			}
 			runtime.close(checkpoints.removeFirst(), HistoryCloseReason.EXPLICIT);
 		}
-		// A landing whose successor the budget did not keep expires at twice the depth, whatever is sampled next. Too many
-		// entities or a failed sample alone leave the last landing usable.
-		if (target != null && budgetMiss > target.worldClockAtMark()
+		// A landing whose successor the budget did not keep expires at twice the depth, whatever is sampled next. While
+		// too many entities or failed samples stopped the samples since that miss, the last landing stays usable.
+		if (target != null && budgetMiss > target.worldClockAtMark() && budgetMiss > stallAt
 				&& clock - target.worldClockAtMark() >= 2L * request.depthTicks()) {
 			while (!checkpoints.isEmpty() && checkpoints.getFirst().worldClockAtMark() <= target.worldClockAtMark()) {
 				runtime.close(checkpoints.removeFirst(), HistoryCloseReason.BUDGET);
@@ -321,7 +329,17 @@ public final class ChainSessionImpl implements ChainSession {
 		if (checkpoints.size() > 1 && shortage == HistoryRefusal.BUDGET) shortage = HistoryRefusal.NO_CHECKPOINT;
 		if (checkpoints.size() > 2) pairCap = 0L;
 		else if (checkpoints.size() == 2 && pairCap != 0L) {
-			nextSample = Math.max(nextSample, checkpoints.getLast().worldClockAtMark() + request.depthTicks());
+			schedulePair();
+		}
+	}
+
+	// Two points: sample when the newest one is a depth old, and at the latest when a landing is to expire, so that a
+	// stall at that moment is seen and keeps it.
+	private void schedulePair() {
+		nextSample = Math.max(nextSample, checkpoints.getLast().worldClockAtMark() + request.depthTicks());
+		WholeWorldSessionImpl deep = target();
+		if (deep != null && budgetMiss > deep.worldClockAtMark() && budgetMiss > stallAt) {
+			nextSample = Math.min(nextSample, deep.worldClockAtMark() + 2L * request.depthTicks());
 		}
 	}
 
@@ -374,7 +392,7 @@ public final class ChainSessionImpl implements ChainSession {
 		}
 		if (checkpoints.size() == 2) {
 			pairCap = cap;
-			nextSample = Math.max(nextSample, checkpoints.getLast().worldClockAtMark() + request.depthTicks());
+			schedulePair();
 		}
 		if (!capTold) {
 			capTold = true;
