@@ -363,6 +363,15 @@ public final class ConfigWidgetRules {
 		return noLimitValue(entry, value) ? "" : fieldNumber(entry, kind, value);
 	}
 
+	/**
+	 * The value a number box's text stands for when each key takes at once (the classic look): an empty box that stood for no
+	 * limit keeps it ({@code noLimit}, the value it stood for), else the number typed as {@link #parseNumber} takes it; null
+	 * for none.
+	 */
+	public static @Nullable JsonElement boxValue(ConfigEntry entry, String typed, @Nullable JsonElement noLimit) {
+		return typed.isEmpty() && noLimit != null ? noLimit : parseNumber(entry, entry.kind(), typed);
+	}
+
 	/** A slider's number: as fine as its steps, so a percentage reads 25 and not 25.0; a time in ticks in seconds. */
 	public static String sliderText(ConfigEntry entry, JsonElement value) {
 		ConfigUnits.Unit unit = ConfigUnits.of(entry);

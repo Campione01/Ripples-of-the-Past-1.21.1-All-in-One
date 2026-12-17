@@ -91,6 +91,7 @@ public final class ConfigScreenLogicSmokeTest {
 		aTimeInSecondsReadsWithItsWord();
 		aMaximumPastAHundredMillionReadsAsNoLimit();
 		aNoLimitValueLeavesItsBoxEmpty();
+		theClassicBoxSaysNoLimitToo();
 		theKeyboardHintLeavesWithItsRow();
 		theAdvancedDrawersHoldTheFineTuning();
 		aLongListOfAnAddonsGroupsOpensWithItsFirst();
@@ -729,6 +730,36 @@ public final class ConfigScreenLogicSmokeTest {
 				"the box says no limit in its faint hint, by the UI lane's key");
 		check(controls.contains("if(getValue().trim().equals(syncedText)){returntrue;}"),
 				"Enter on an unchanged box sends nothing, so an empty one that stands for no limit keeps it");
+	}
+
+	/**
+	 * The classic look's box, which takes each key at once and leaves the sending to Apply, does the same: empty for no limit
+	 * with the same hint, an emptied box keeping it, a number typed taken as before, the row's title saying no limit with no
+	 * unit. The UI lane's value text already reads "No limit" on the classic buttons.
+	 */
+	private static void theClassicBoxSaysNoLimitToo() {
+		ConfigEntry voidBall = number("rotp_cream/voidBall.duration", Side.SERVER, Kind.INTEGER, null, new JsonPrimitive(Integer.MAX_VALUE),
+				new Bounds(1, Integer.MAX_VALUE));
+		JsonElement none = voidBall.value();
+		check(none.equals(ConfigWidgetRules.boxValue(voidBall, "", none)) && ConfigWidgetRules.boxValue(voidBall, "", null) == null
+						&& new JsonPrimitive(200).equals(ConfigWidgetRules.boxValue(voidBall, "10", none))
+						&& ConfigWidgetRules.boxValue(voidBall, "0", none) == null,
+				"an emptied box keeps the no limit it stood for, an empty one that stood for none is no value, and a number typed is "
+						+ "taken as before: " + ConfigWidgetRules.boxValue(voidBall, "", none));
+		String box = compactSource("src/main/java/rotp/core/config/client/screen/ClassicNumberBox.java");
+		check(box.contains("staticfinalStringNO_LIMIT=\"jojo_ripples.config.screen.no_limit\";")
+						&& box.contains("Component.translatableWithFallback(NO_LIMIT,\"Nolimit\").withColor(0x808080);")
+						&& box.contains("noLimit=ConfigWidgetRules.noLimitValue(entry,value)?value:null;setHint(noLimit!=null?NO_LIMIT_HINT:null);"
+								+ "setValue(shownText(entry,value));")
+						&& box.contains("value.getAsString():ConfigWidgetRules.boxNumber(entry,entry.kind(),value);")
+						&& box.contains(":ConfigWidgetRules.boxValue(entry,typed,noLimit);"),
+				"the classic box is empty for no limit with the same key in a faint hint, and an emptied box keeps it");
+		// each key takes at once and Apply sends: Enter, which the box leaves alone, sends nothing
+		check(!box.contains("keyPressed("), "the classic box gives Enter no sending of its own");
+		String classic = compactSource("src/main/java/rotp/core/config/client/screen/ClassicConfigScreen.java");
+		check(classic.contains("Componentvalue=noLimit?Component.translatableWithFallback(ClassicNumberBox.NO_LIMIT,\"Nolimit\"):")
+						&& classic.split(java.util.regex.Pattern.quote("field.getValue(),field.showsNoLimit()));"), -1).length == 3,
+				"the row's title says no limit, with no unit, over both kinds of field");
 	}
 
 	/**
