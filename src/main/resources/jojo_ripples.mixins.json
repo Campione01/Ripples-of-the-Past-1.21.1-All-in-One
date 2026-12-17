@@ -116,6 +116,8 @@
     "crafting.CraftingMenuMixin",
     "crafting.CraftingResultSlotTakeMixin",
     "crafting.InventoryMenuMixin",
+    "crafting.StandDiscCrafterMixin",
+    "crafting.StandDiscResultSlotMixin",
     
     "stand.crazyd.LootTableMixin",
     "stand.crazyd.EnchantedCountIncreaseFunctionMixin",

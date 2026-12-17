@@ -2,6 +2,7 @@ package rotp.core.mechanics.standdisc;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import javax.annotation.Nullable;
 
@@ -264,6 +265,31 @@ public class StandDiscItem extends Item {
 
 	public static void takePutOut(LivingEntity newUser, ItemStack disc) {
 		retireDisc(newUser.getServer(), disc);
+	}
+
+	// Vanilla can move a remainder to another slot or empty it into an inventory before consuming its disc.
+	public static Consumer<ItemStack> craftingConsumption(@Nullable MinecraftServer server, List<ItemStack> remainders) {
+		if (server == null) return ignored -> {};
+		List<UUID> kept = null;
+		for (ItemStack stack : remainders) {
+			UUID id = discId(stack);
+			if (id != null) {
+				if (kept == null) kept = new java.util.ArrayList<>();
+				kept.add(id);
+			}
+		}
+		List<UUID> returned = kept == null ? List.of() : kept;
+		return removed -> {
+			UUID id = discId(removed);
+			if (id != null && !returned.contains(id)) retireDisc(server, removed);
+		};
+	}
+
+	@Nullable
+	private static UUID discId(ItemStack stack) {
+		if (!(stack.getItem() instanceof StandDiscItem)) return null;
+		CompoundTag data = stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
+		return data.hasUUID(PUT_OUT_TAG) ? data.getUUID(PUT_OUT_TAG) : null;
 	}
 
 	private static void retireDisc(@Nullable MinecraftServer server, ItemStack disc) {
