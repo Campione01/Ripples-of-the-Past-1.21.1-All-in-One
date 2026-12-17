@@ -34,6 +34,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
 import net.minecraft.world.phys.AABB;
@@ -43,10 +44,10 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * A room's shell is 1.16's: as unbreakable as bedrock, explosions included, and it drops nothing. Only a retirement takes it
- * down: what guests built comes back to the owner, the shell gives nothing, and the section goes to the next room the
- * allocator makes. Whatever the retirement leaves of the old room (at most its exit gems), the next room is the template's
- * as new, and each of its gems leads out of it.
+ * A room's shell is 1.16's: a plain block, as unbreakable as bedrock, explosions included, and it drops nothing. Only a
+ * retirement takes it down: what guests built comes back to the owner, the shell gives nothing, and the section goes to
+ * the next room the allocator makes. Whatever the retirement leaves of the old room (at most its exit gems), the next room
+ * is the template's as new, and each of its gems leads out of it.
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -235,6 +236,39 @@ public final class MrPresidentRoomReuseGameTests {
 			finally {
 				roomLevel.getEntitiesOfClass(ItemEntity.class, room).forEach(Entity::discard);
 			}
+		}
+		finally {
+			owner.discard();
+			guest.discard();
+		}
+		helper.succeed();
+	}
+
+	// 1.16's shell was a plain block; a turtle's room is not furnished
+	@GameTest(template = "empty", timeoutTicks = 20)
+	public static void aNewRoomCarriesNoBlockEntity(GameTestHelper helper) {
+		helper.assertTrue(!ModBlocks.COCO_JUMBO_SHELL.get().defaultBlockState().hasBlockEntity(),
+				"The shell is a block with a block entity");
+		MinecraftServer server = helper.getLevel().getServer();
+		Pig owner = pig(helper, 1, 1);
+		Pig guest = pig(helper, 3, 1);
+		try (var fixture = MrPresidentRoomFixture.reserved(helper, owner.getUUID(), guest.getUUID(), 11)) {
+			ServerLevel roomLevel = fixture.level;
+			BlockPos corner = fixture.corner;
+			enter(helper, fixture, owner, guest);
+			helper.assertTrue(roomLevel.getEntity(guest.getUUID()) instanceof Pig inside
+					&& fixture.rooms.isInRoom(server, owner.getUUID(), inside), "Setup: the guest is not in the room");
+			int templateShells = roomLevel.getStructureManager().get(MrPresidentRoomStateOwner.ROOM_TEMPLATE).orElseThrow()
+					.filterBlocks(BlockPos.ZERO, new StructurePlaceSettings(), ModBlocks.COCO_JUMBO_SHELL.get()).size();
+			int shells = 0;
+			for (BlockPos pos : BlockPos.betweenClosed(corner, corner.offset(15, 15, 15))) {
+				BlockState state = roomLevel.getBlockState(pos);
+				if (state.is(ModBlocks.COCO_JUMBO_SHELL.get())) shells++;
+				BlockEntity entity = roomLevel.getBlockEntity(pos);
+				helper.assertTrue(entity == null, "The new room carries " + entity + " at " + pos + " in " + state);
+			}
+			helper.assertTrue(templateShells > 0 && shells == templateShells,
+					"Setup: the room has " + shells + " shell blocks, the template " + templateShells);
 		}
 		finally {
 			owner.discard();

@@ -7,7 +7,6 @@ import rotp.core.core.JojoMod;
 import rotp.core.block.SlumberingPillarmanBlockEntity;
 import rotp.core.block.StoneMaskBlockEntity;
 import rotp.core.mechanics.clothes.sewing.SewingMachineBlockEntity;
-import rotp.core.mrpresident.CocoJumboShellBlockEntity;
 
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.level.block.entity.BlockEntityType;
@@ -20,10 +19,6 @@ public class ModBlockEntities {
 
 	public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<SewingMachineBlockEntity>> SEWING_MACHINE = BLOCK_ENTITY_TYPES.register("sewing_machine", key -> {
 		return BlockEntityType.Builder.of(SewingMachineBlockEntity::new, ModBlocks.SEWING_MACHINE.get()).build(null);
-	});
-
-	public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<CocoJumboShellBlockEntity>> COCO_JUMBO_SHELL = BLOCK_ENTITY_TYPES.register("coco_jumbo_shell", key -> {
-		return BlockEntityType.Builder.of(CocoJumboShellBlockEntity::new, ModBlocks.COCO_JUMBO_SHELL.get()).build(null);
 	});
 
 	public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<StoneMaskBlockEntity>> STONE_MASK = BLOCK_ENTITY_TYPES.register("stone_mask", key -> {
