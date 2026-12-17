@@ -138,16 +138,21 @@ public final class HoverTipSmokeTest {
 				&& StandInfoBlocks.Y >= 64 && StandInfoBlocks.Y + StandInfoBlocks.HEIGHT <= 160,
 				"the blocks' area runs into the stats, the model's half or the description");
 		String page = compact(source("powersystem/standpower/client_screens/StandInfoScreen.java"));
-		require(page.contains("renderBlocks(guiGraphics,x,y,mouseX,mouseY);renderTabs(guiGraphics,this);"
+		require(page.contains("renderBlocks(guiGraphics,x,y,mouseX,mouseY);ejectButton.render(guiGraphics,mouseX,mouseY,p_283123_);"
+				+ "renderTabs(guiGraphics,this);"
 				+ "renderTabTooltip(guiGraphics,this,mouseX,mouseY);hoverTip.render(guiGraphics,font,mouseX,mouseY);}"),
 				"the page does not draw the blocks, or the hover box is not last");
-		require(page.contains("guiGraphics.enableScissor(left,top,left+StandInfoBlocks.WIDTH,top+StandInfoBlocks.HEIGHT);"),
+		// the area ends above the Eject Stand Disc button while that shows
+		require(page.contains("intareaHeight=StandEjectButton.blocksHeight(ejectButton.visible);"
+						+ "guiGraphics.enableScissor(left,top,left+StandInfoBlocks.WIDTH,top+areaHeight);")
+						&& rotp.core.powersystem.standpower.client_screens.StandEjectButton.blocksHeight(false) == StandInfoBlocks.HEIGHT
+						&& rotp.core.powersystem.standpower.client_screens.StandEjectButton.blocksHeight(true) < StandInfoBlocks.HEIGHT,
 				"a block can draw outside its area");
 		// R775: with a block showing the Stand's model keeps the page's left part; with none it takes the page's middle
 		require(StandInfoBlocks.modelLeft(100, 230, true) == 100, "a block on the page moved the Stand's model");
 		require(StandInfoBlocks.modelLeft(100, 230, false) + StandInfoBlocks.MODEL_MIDDLE == 100 + 230 / 2,
 				"with no block showing, the Stand's model is off the page's middle");
-		require(page.contains("StandInfoBlocks.modelLeft(x,width,ClassicLook.on()||!shownBlocks.isEmpty()),y,35);")
+		require(page.contains("StandInfoBlocks.modelLeft(x,width,ClassicLook.on()||!shownBlocks.isEmpty()||ejectButton.visible),y,35);")
 				&& page.contains("shownBlocks=StandInfoBlocks.visible();") && page.contains("List<StandInfoBlocks.Block>blocks=shownBlocks;"),
 				"the page does not place the model by the blocks it draws this frame");
 		String skins = compact(source("client/standskin/StandSkinsScreen.java"));

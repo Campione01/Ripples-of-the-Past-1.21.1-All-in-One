@@ -562,7 +562,7 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 			}, host::typedValueRejected);
 			this.reset = new GlyphButton(Glyph.RESET, Component.translatable("jojo_ripples.config.screen.reset"), PaperUi.INK_SOFT,
 					() -> host.store().reset(key));
-			String iconName = ConfigWidgetRules.iconName(key);
+			String iconName = ConfigWidgetRules.iconName(entry);
 			this.icon = iconName != null ? ClientModSettingsScreen.toIconPath(iconName) : null;
 		}
 

@@ -17,14 +17,19 @@ public class ResetConfirmScreen extends ConfirmScreen {
 	private final BooleanConsumer done;
 
 	public ResetConfirmScreen(Screen back, Component title, Component message, Consumer<Boolean> answer) {
-		this(title, message, accepted -> {
+		this(back, title, message, Component.translatable("jojo_ripples.config.screen.confirm_reset"), answer);
+	}
+
+	/** The same question for another step that cannot be undone, its yes button named for it. */
+	public ResetConfirmScreen(Screen back, Component title, Component message, Component confirmLabel, Consumer<Boolean> answer) {
+		this(title, message, confirmLabel, accepted -> {
 			Minecraft.getInstance().setScreen(back);
 			answer.accept(accepted);
 		});
 	}
 
-	private ResetConfirmScreen(Component title, Component message, BooleanConsumer done) {
-		super(done, title, message, Component.translatable("jojo_ripples.config.screen.confirm_reset"), CommonComponents.GUI_CANCEL);
+	private ResetConfirmScreen(Component title, Component message, Component confirmLabel, BooleanConsumer done) {
+		super(done, title, message, confirmLabel, CommonComponents.GUI_CANCEL);
 		this.done = done;
 	}
 

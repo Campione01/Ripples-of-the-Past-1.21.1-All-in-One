@@ -128,7 +128,8 @@ public final class ConfigWidgetRules {
 					"standResistanceMultiplier", "standStamina", "standBodyThroughWalls", "soulAscension",
 					"rotp_nextalbum/Stand Settings.unyieldingForSoulUsers", "standOxygenTankTicks", "standAbilityFatigueOverrides",
 					"powerAbilityGuards"),
-			section("keep_on_death", "keepStandOnDeath", "keepVampirismOnDeath", "keepHamonOnDeath", "dropStandDisc"),
+			section("keep_on_death", "keepStandOnDeath", "keepVampirismOnDeath", "keepHamonOnDeath", "dropStandDisc",
+					"playersCanEjectStandDisc"),
 			section("arrows", "standArrowMode", "bannedStands", "standXpCostInitial", "standXpCostIncrease",
 					"arrowDurability", "arrowDurabilityBeetle"),
 			section("uniqueness", "uniquePlayerStands", "mobsAvoidPlayerStands", "multiplayerMode", "standIdentity",
@@ -187,8 +188,11 @@ public final class ConfigWidgetRules {
 			BODY_SCALE + "meleeImpulse", BODY_SCALE + "scaleBodyBaseAttributes",
 			BODY_SCALE + "scaleNonStandSkillDamage", BODY_SCALE + "scaleNonStandPowers");
 
+	// the official screen's icons before a few rows' names, for both looks: a client row's by its key, a server row's by its
+	// leaf, as the sections place it
 	private static final Map<String, String> ICONS = Map.of("abilitySelectionWheel", "ability_selection_wheel",
-			"standAimMarker", "stand_aim_marker");
+			"standAimMarker", "stand_aim_marker", "broadcasted.vampireGlowingEyes", "vampire_glowing_eyes",
+			"broadcasted.standBreaksBlocks", "stands_break_blocks", "dropStandDisc", "stand_disc", "standStamina", "stand_stamina");
 
 	// What add-on titles wrap their name in, in the languages they ship. A list of names has no use for "... Configuration" on every line.
 	private static final Pattern TITLE_BEFORE = Pattern.compile("^(?:Configuraci[oó]n|Configura[cç][aã]o|Настройки|Налаштування)\\s+(?:de\\s+|do\\s+|da\\s+)?");
@@ -995,6 +999,14 @@ public final class ConfigWidgetRules {
 
 	public static @Nullable String iconName(String key) {
 		return ICONS.get(key);
+	}
+
+	/** The icon before a core row's name in either look (textures/gui/sprites/settings), null for none. */
+	public static @Nullable String iconName(ConfigEntry entry) {
+		if (!isCore(entry)) {
+			return null;
+		}
+		return entry.side() == Side.SERVER ? ICONS.get(leaf(entry.key())) : ICONS.get(entry.key());
 	}
 
 	/** Whether the settings hold exactly these values right now; no preset is ever stored as chosen. */

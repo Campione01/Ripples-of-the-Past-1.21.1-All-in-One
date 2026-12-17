@@ -1123,6 +1123,22 @@ tasks.register('configNoLimitSmokeTest', JavaExec) {
     mainClass = 'rotp.core.config.client.screen.ConfigNoLimitSmokeTest'
 }
 
+tasks.register('standEjectButtonSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks when and where the Stand info page shows Eject Stand Disc, and that it asks before it sends, in both looks.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.powersystem.standpower.client_screens.StandEjectButtonSmokeTest'
+}
+
+tasks.register('settingEditorsSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that an add-on\'s own setting editor opens first in both looks and reads and sends as the screen\'s own.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.config.client.screen.SettingEditorsSmokeTest'
+}
+
 tasks.register('cjkTooltipWrapSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Checks that a widget tooltip with CJK text wraps by the CJK line breaks and any other keeps vanilla\'s lines.'
@@ -1496,6 +1512,8 @@ tasks.named('check').configure {
     dependsOn tasks.named('paperInkSmokeTest')
     dependsOn tasks.named('heldModifierResetSmokeTest')
     dependsOn tasks.named('configNoLimitSmokeTest')
+    dependsOn tasks.named('standEjectButtonSmokeTest')
+    dependsOn tasks.named('settingEditorsSmokeTest')
     dependsOn tasks.named('standSkinPresetsSmokeTest')
     dependsOn tasks.named('jojoMenuEntryContractSmokeTest')
     dependsOn tasks.named('clothesModelLoaderSmokeTest')

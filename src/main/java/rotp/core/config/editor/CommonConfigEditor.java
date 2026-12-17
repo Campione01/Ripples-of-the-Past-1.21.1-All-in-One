@@ -30,7 +30,7 @@ import rotp.core.subsystems.history.HistorySettings;
 public final class CommonConfigEditor {
 	// These are the fields sent by JojoModConfig.Common.SyncedValues, not a new sync policy.
 	private static final Set<String> SYNCED = Set.of(
-			"keepStandOnDeath", "keepVampirismOnDeath", "keepHamonOnDeath", "dropStandDisc",
+			"keepStandOnDeath", "keepVampirismOnDeath", "keepHamonOnDeath", "dropStandDisc", "playersCanEjectStandDisc",
 			"skipStandProgression", "resolveLvlPoints", "timeStopRangeChunks", "timeStopChargeSeconds", "standPowerMultiplier",
 			"ownerMovementMode", "ownerVehicleMode", "frozenEntityContact",
 			"frozenPlayersCanSee", "maxSuspensions", "tempCancelOpenerTicks", "holdWindowSeconds", "extraCooldownSeconds",

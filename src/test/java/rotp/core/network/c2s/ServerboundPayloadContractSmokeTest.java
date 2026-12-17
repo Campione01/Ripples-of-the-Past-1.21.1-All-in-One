@@ -1,10 +1,19 @@
 package rotp.core.network.c2s;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import io.netty.buffer.Unpooled;
 import rotp.core.DebugItem;
 import rotp.core.network.c2s.ClWalkmanControlsPacket.Action;
 
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
+import net.neoforged.neoforge.network.connection.ConnectionType;
 
 public final class ServerboundPayloadContractSmokeTest {
 	private ServerboundPayloadContractSmokeTest() {}
@@ -44,6 +53,54 @@ public final class ServerboundPayloadContractSmokeTest {
 				"skin request for the player's current Stand must be accepted");
 		check(!ClSetStandSkinPacket.Handler.matchesStandId(currentStand, otherStand),
 				"skin request claiming another Stand must be rejected");
+
+		standEjectRequest(currentStand);
+	}
+
+	// the Stand info page's Eject Stand Disc: only the Stand's id travels, and the server checks it all again
+	private static void standEjectRequest(ResourceLocation stand) {
+		RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY, ConnectionType.NEOFORGE);
+		ClStandEjectPacket.Handler.STREAM_CODEC.encode(buf, new ClStandEjectPacket(stand));
+		check(ClStandEjectPacket.Handler.STREAM_CODEC.decode(buf).standId().equals(stand) && buf.readableBytes() == 0,
+				"the eject request must carry exactly the Stand's id");
+		boolean refused;
+		try {
+			ClStandEjectPacket.Handler.STREAM_CODEC.decode(
+					new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY, ConnectionType.NEOFORGE));
+			refused = false;
+		}
+		catch (RuntimeException expected) {
+			refused = true;
+		}
+		check(refused, "an eject request without its Stand must not decode");
+
+		String register = read("src/main/java/rotp/core/PacketsRegister.java");
+		check(register.contains("registerPacket(registrar, PayloadRegistrar::playToServer, "
+						+ "new ClStandEjectPacket.Handler(JojoMod.resLoc(\"cl_stand_eject\")));"),
+				"the eject request must be registered serverbound only");
+		String packet = read("src/main/java/rotp/core/network/c2s/ClStandEjectPacket.java");
+		check(packet.contains("if (context.player() instanceof ServerPlayer player) {\n\t\t\t\tPlayerStandEject.answer(player, payload.standId);"),
+				"the eject request must act only for the server player who sent it");
+		String server = read("src/main/java/rotp/core/mechanics/standdisc/PlayerStandEject.java");
+		int repeated = server.indexOf("return Outcome.REPEATED;");
+		int[] checksInOrder = { repeated, server.indexOf("playersCanEjectStandDisc.get()"), server.indexOf("!player.isAlive()"),
+				server.indexOf("return Outcome.NO_STAND;"), server.indexOf("!current.equals(standId)"),
+				server.indexOf("power.temporaryLoanId() != null"), server.indexOf("TimeStopState.shouldFreezeOnServer(player)"),
+				server.indexOf("StandDiscEject.eject(power, player, new TransitionContext(SOURCE, player))") };
+		for (int i = 0; i < checksInOrder.length; i++) {
+			check(checksInOrder[i] >= 0 && (i == 0 || checksInOrder[i] > checksInOrder[i - 1]),
+					"the server must drop repeats, then check the setting, life, the Stand, its id, a loan and stopped time"
+							+ " before it ejects (check " + i + ")");
+		}
+	}
+
+	private static String read(String path) {
+		try {
+			return Files.readString(Path.of(path));
+		}
+		catch (IOException exception) {
+			throw new UncheckedIOException(exception);
+		}
 	}
 
 	private static void check(boolean condition, String message) {

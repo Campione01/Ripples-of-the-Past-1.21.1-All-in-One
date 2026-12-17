@@ -17,15 +17,22 @@ import rotp.core.client.ui.screen_jojomenu.Tab;
 import rotp.core.client.ui.screen_jojomenu.TabCategory;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.ui.utils.HoverTip;
+import rotp.core.client.ui.utils.PaperConfirmScreen;
 import rotp.core.client.ui.utils.PaperInk;
+import rotp.core.client.ui.utils.ResetConfirmScreen;
+import rotp.core.client.ui.utils.ResetConfirmation;
 import rotp.core.client.ui.utils.ScrollGrip;
 import rotp.core.client.ui.utils.ScrollingText;
 import rotp.core.client.ui.utils.tooltip.TooltipParams;
 import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.client.util.functions.ShortenText;
+import rotp.core.config.client.screen.PaperKit;
+import rotp.core.JojoModConfig;
 import rotp.core.core.JojoMod;
 import rotp.core.init.power.ModStands;
+import rotp.core.network.c2s.ClStandEjectPacket;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandStats;
 import rotp.core.powersystem.standpower.type.StandType;
@@ -35,6 +42,8 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
@@ -42,6 +51,7 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.entity.LivingEntity;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 public class StandInfoScreen extends Screen implements IJojoMenuScreen {
 	public static final ResourceLocation WINDOW = JojoMod.resLoc("textures/gui/paper_style/empty3.png");
@@ -65,6 +75,8 @@ public class StandInfoScreen extends Screen implements IJojoMenuScreen {
 	private final HoverTip hoverTip = HoverTip.onPaper();
 	// the add-ons' blocks that show this frame: they place the model as well as themselves
 	private List<StandInfoBlocks.Block> shownBlocks = List.of();
+	// drawn by render over the page, which is drawn over the screen's own widgets
+	private AbstractWidget ejectButton;
 
 	public StandInfoScreen(TabCategory category, Tab tab) {
 		this(category, tab,
@@ -90,6 +102,35 @@ public class StandInfoScreen extends Screen implements IJojoMenuScreen {
 			standSkin = StandSkinsLoader.getInstance().getSkin(standData);
 			standRender = standData.getPowerType().makeSkinUIElement(standSkin, null, 0, 0, 0, 0, 0, true);
 		}
+		Component ejectLabel = Component.translatable(StandEjectButton.TEXT + "button");
+		int[] at = StandEjectButton.bounds(getWindowX(this), getWindowY(this), font.width(ejectLabel));
+		ejectButton = addWidget(ClassicLook.on()
+				? Button.builder(ejectLabel, button -> askEject()).bounds(at[0], at[1], at[2], at[3]).build()
+				: new PaperKit.Action(at[0], at[1], at[2], at[3], ejectLabel, this::askEject));
+		ejectButton.visible = ejectShown();
+	}
+
+	private boolean ejectShown() {
+		return StandEjectButton.shown(JojoModConfig.getCommonConfigInstance(true).playersCanEjectStandDisc.get(),
+				standData != null && standData.hasPower(), standData != null && standData.getUser() == minecraft.player);
+	}
+
+	// the player's yes closes the menu, so that the answer shows on the action bar
+	private void askEject() {
+		ResourceLocation standId = standData.getStandInstance().map(StandInstance::getStandId).orElse(null);
+		if (standId == null) {
+			return;
+		}
+		Component title = Component.translatable(StandEjectButton.TEXT + "title");
+		Component question = Component.translatable(StandEjectButton.TEXT + "confirm");
+		Component yes = Component.translatable(StandEjectButton.TEXT + "confirm_button");
+		ResetConfirmation.ask(answer -> minecraft.setScreen(ClassicLook.on()
+						? new ResetConfirmScreen(this, title, question, yes, answer)
+						: new PaperConfirmScreen(this, title, question, yes, answer)),
+				() -> {
+					minecraft.setScreen(null);
+					PacketDistributor.sendToServer(new ClStandEjectPacket(standId));
+				});
 	}
 
 	@Override
@@ -119,11 +160,13 @@ public class StandInfoScreen extends Screen implements IJojoMenuScreen {
 				BlitFloat.NO_TINT);
 
 		shownBlocks = StandInfoBlocks.visible();
+		ejectButton.visible = ejectShown();
 		if (standData != null && standData.hasPower()) {
 			renderContents(standData, guiGraphics, mouseX, mouseY,
 					minecraft.player, true, true, true);
 		}
 		renderBlocks(guiGraphics, x, y, mouseX, mouseY);
+		ejectButton.render(guiGraphics, mouseX, mouseY, p_283123_);
 
 		renderTabs(guiGraphics, this);
 		renderTabTooltip(guiGraphics, this, mouseX, mouseY);
@@ -141,11 +184,12 @@ public class StandInfoScreen extends Screen implements IJojoMenuScreen {
 		int[] tops = StandInfoBlocks.tops(heights);
 		int left = x + StandInfoBlocks.X;
 		int top = y + StandInfoBlocks.Y;
-		guiGraphics.enableScissor(left, top, left + StandInfoBlocks.WIDTH, top + StandInfoBlocks.HEIGHT);
-		for (int i = 0; i < heights.length && tops[i] < StandInfoBlocks.HEIGHT; i++) {
+		int areaHeight = StandEjectButton.blocksHeight(ejectButton.visible);
+		guiGraphics.enableScissor(left, top, left + StandInfoBlocks.WIDTH, top + areaHeight);
+		for (int i = 0; i < heights.length && tops[i] < areaHeight; i++) {
 			StandInfoBlocks.Block block = blocks.get(i);
 			int blockTop = top + tops[i];
-			int blockHeight = Math.min(heights[i], StandInfoBlocks.HEIGHT - tops[i]);
+			int blockHeight = Math.min(heights[i], areaHeight - tops[i]);
 			block.render(guiGraphics, font, left, blockTop, StandInfoBlocks.WIDTH, mouseX, mouseY);
 			if (mouseX >= left && mouseX < left + StandInfoBlocks.WIDTH && mouseY >= blockTop && mouseY < blockTop + blockHeight) {
 				List<Component> says = block.hover(mouseX, mouseY);
@@ -252,11 +296,12 @@ public class StandInfoScreen extends Screen implements IJojoMenuScreen {
 		}
 		
 		
-		// stand model; the official page (the classic look) keeps it at the left, the blocks in the free part right of it
+		// stand model; the official page (the classic look) keeps it at the left, the blocks and the eject button in the free
+		// part right of it
 		if (standRender != null) {
 			float partialTick = ClientUtil.partialTick(Minecraft.getInstance().getTimer(), true);
 			standRender.renderInStandInfo(guiGraphics, mouseX, mouseY, tickCount + partialTick,
-					StandInfoBlocks.modelLeft(x, width, ClassicLook.on() || !shownBlocks.isEmpty()), y, 35);
+					StandInfoBlocks.modelLeft(x, width, ClassicLook.on() || !shownBlocks.isEmpty() || ejectButton.visible), y, 35);
 		}
 		
 		

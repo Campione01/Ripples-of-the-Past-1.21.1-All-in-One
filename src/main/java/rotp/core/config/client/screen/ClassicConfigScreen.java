@@ -76,10 +76,6 @@ public final class ClassicConfigScreen extends Screen implements ConfigDialogPar
 	private static final ResourceLocation MOD_SELECTED = JojoMod.resLoc("widget/button_pressable_selected");
 	private static final String TEXT = "jojo_ripples.config.screen.";
 	private static final SystemToast.SystemToastId NOTICE = new SystemToast.SystemToastId();
-	// the official screen's icons before a few rows' names, by this port's keys of those settings
-	private static final Map<String, String> ICONS = Map.of("abilitySelectionWheel", "ability_selection_wheel",
-			"standAimMarker", "stand_aim_marker", "broadcasted.vampireGlowingEyes", "vampire_glowing_eyes",
-			"broadcasted.standBreaksBlocks", "stands_break_blocks", "dropStandDisc", "stand_disc", "standStamina", "stand_stamina");
 	private static final Map<ResourceLocation, Character> ICON_GLYPHS = new HashMap<>();
 
 	private final @Nullable Screen lastScreen;
@@ -499,7 +495,7 @@ public final class ClassicConfigScreen extends Screen implements ConfigDialogPar
 
 	/** The official's icon glyph before a name: one glyph per icon, as ConfigGuiHelper.prependIcon keeps them. */
 	private static Component withIcon(ConfigEntry entry, Component name) {
-		String icon = ConfigWidgetRules.isCore(entry) ? ICONS.get(entry.key()) : null;
+		String icon = ConfigWidgetRules.iconName(entry);
 		if (icon == null) {
 			return name;
 		}
@@ -621,10 +617,7 @@ public final class ClassicConfigScreen extends Screen implements ConfigDialogPar
 	}
 
 	private void openEditor(ConfigEntry entry) {
-		ConfigStore owner = tabStore();
-		minecraft.setScreen(ConfigWidgetRules.isColor(entry) ? new ConfigColorScreen(this, owner, entry)
-				: ConfigWidgetRules.isChecklist(entry) ? new ConfigChecklistScreen(this, owner, entry)
-				: new ConfigListEditScreen(this, owner, entry));
+		minecraft.setScreen(SettingEditorHost.editor(this, tabStore(), entry));
 	}
 
 	@Override
