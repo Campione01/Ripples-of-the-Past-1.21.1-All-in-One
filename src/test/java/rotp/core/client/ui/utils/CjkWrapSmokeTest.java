@@ -28,6 +28,11 @@ public final class CjkWrapSmokeTest {
 	// vanilla's Tooltip.splitTooltip is Font.split at 170
 	private static final Pattern TOOLTIP_SPLIT = Pattern.compile("\\bsplitTooltip\\s*\\(|::\\s*splitTooltip\\b");
 	private static final int[] WIDTHS = { 83, 101, 111, 117, 124, 150 };
+	// 第, its number and the measure word after it, as the reader takes them in
+	private static final Pattern ORDINAL = Pattern.compile("第 *(?:\\d+|[零〇一二三四五六七八九十百千万萬两兩]+)(?: *\\p{IsHan})?");
+	// the Tusk wheel's ACT 4 step (R775 RA-49), whose 220 pixel lines must not move
+	private static final String TUSK_ACT4_ZH_CN = "解锁 ACT3 并学会回旋第 5 课后，手持铁球，骑马或在驯服的马 10 格内进入觉悟";
+	private static final String TUSK_ACT4_ZH_TW = "解鎖 ACT3 並學會迴旋第 5 課後，手持鐵球，騎馬或在馴服的馬 10 格內進入覺悟";
 
 	private CjkWrapSmokeTest() {}
 
@@ -35,6 +40,7 @@ public final class CjkWrapSmokeTest {
 		theExamplesOfTheDefectReport();
 		everySkillTextOfTheChineseLanguagesWrapsByTheRules();
 		aLineIsFilledToTheEdge();
+		anOrdinalStaysWhole();
 		newlinesAndEmptyText();
 		noTextIsDrawnSmaller();
 		everyTextWrapGoesThroughTheCjkWrap();
@@ -156,6 +162,51 @@ public final class CjkWrapSmokeTest {
 				check(lineWidth >= maxWidth - 36, "a line stops short of the edge (" + lineWidth + " of " + maxWidth + "): " + lines);
 			}
 		}
+	}
+
+	// R775: a narrow line ended at 「第」 and the next began with 「5 课」; an ordinal that fits a line now goes down whole
+	private static void anOrdinalStaysWhole() {
+		for (String text : List.of(TUSK_ACT4_ZH_CN, TUSK_ACT4_ZH_TW, "第 2 个 Ctrl 键按住 10 秒后『世界』停止，共 3 次。",
+				"回到第3课，再看第 12 章和第 7 次，第 4 ACT 也算。", "这是第一次，也是第十二章里第三部分的门第之争，落第者第二回再来。")) {
+			int[] cps = text.codePoints().toArray();
+			check(cps.length == text.length(), "the ordinal texts are all in the basic plane");
+			for (int maxWidth = 32; maxWidth <= 220; maxWidth++) {
+				// the rules from 45, as the sweeps above: narrower, "ACT3 并" (37) does not fit a line and is broken
+				if (maxWidth >= 45) {
+					checkRules(text, maxWidth, "ordinals");
+				}
+				List<int[]> lines = CjkWrap.lines(cps, index -> width(cps[index]), maxWidth);
+				var ordinals = ORDINAL.matcher(text);
+				while (ordinals.find()) {
+					int from = ordinals.start();
+					int to = ordinals.end();
+					if (text.substring(from, to).codePoints().map(CjkWrapSmokeTest::width).sum() > maxWidth) {
+						continue;
+					}
+					for (int k = 0; k < lines.size() - 1; k++) {
+						int end = lines.get(k)[1];
+						check(end <= from || end >= to, "the ordinal \"" + text.substring(from, to) + "\" is parted at "
+								+ maxWidth + ": " + wrap(text, maxWidth));
+					}
+				}
+				for (int k = 0; k < lines.size() - 1; k++) {
+					int end = lines.get(k)[1];
+					while (end > lines.get(k)[0] && cps[end - 1] == ' ') {
+						end--;
+					}
+					// 门第 and 落第 are words that end in 第, not ordinals
+					boolean ordinal = end > 0 && cps[end - 1] == '第' && ORDINAL.matcher(text).region(end - 1, text.length())
+							.lookingAt();
+					check(!ordinal, "a line ends at an ordinal's 第 at " + maxWidth + ": " + wrap(text, maxWidth));
+				}
+			}
+		}
+		check(wrap(TUSK_ACT4_ZH_CN, 110).equals(List.of("解锁 ACT3 并学会回旋", "第 5 课后，手持铁球，骑", "马或在驯服的马 10 格内进",
+				"入觉悟")), "the ordinal does not go down whole: " + wrap(TUSK_ACT4_ZH_CN, 110));
+		check(wrap(TUSK_ACT4_ZH_CN, 220).equals(List.of("解锁 ACT3 并学会回旋第 5 课后，手持铁球，骑马或", "在驯服的马 10 格内进入觉悟"))
+				&& wrap(TUSK_ACT4_ZH_TW, 220).equals(List.of("解鎖 ACT3 並學會迴旋第 5 課後，手持鐵球，騎馬或",
+						"在馴服的馬 10 格內進入覺悟")), "the Tusk wheel's 220 pixel lines moved: " + wrap(TUSK_ACT4_ZH_CN, 220)
+				+ " " + wrap(TUSK_ACT4_ZH_TW, 220));
 	}
 
 	private static void newlinesAndEmptyText() {
