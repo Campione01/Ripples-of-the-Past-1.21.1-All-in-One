@@ -876,7 +876,9 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		if (list == null) {
 			return;
 		}
-		if (minecraft.getLastInputType().isKeyboard() && list.getFocused() != null) {
+		// the list's focus stays on a row while the search box has the screen's, and a search's new rows leave it on none of them
+		if (minecraft.getLastInputType().isKeyboard() && getFocused() == list && list.getFocused() != null
+				&& list.children().contains(list.getFocused())) {
 			AbstractWidget widget = list.getFocused().focusedWidget();
 			List<Component> lines = list.getFocused().tooltip();
 			if (!lines.isEmpty() && widget != null) {

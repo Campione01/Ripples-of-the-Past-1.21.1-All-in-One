@@ -36,6 +36,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Pig;
+import net.minecraft.world.entity.monster.Husk;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
@@ -131,10 +132,12 @@ public final class SunWeaknessGameTests {
             if (!fixture.measureCadence || fixture.hits.size() < 3) {
                 return;
             }
+            SunHit first = fixture.hits.get(0);
             SunHit second = fixture.hits.get(1);
             SunHit third = fixture.hits.get(2);
-            helper.assertTrue(fixture.hits.size() == 3 && second.tick() % 20 == 0
-                            && third.tick() - second.tick() == 20
+            // 1.16's pace: checked every tick, let through once the 20-tick damage cooldown is down to 10
+            helper.assertTrue(fixture.hits.size() == 3 && second.tick() - first.tick() == 10
+                            && third.tick() - second.tick() == 10
                             && fixture.hits.stream().allMatch(hit -> hit.damage() == SunWeakness.SUN_DAMAGE),
                     "Natural EventHandler sunlight cadence/damage changed: " + fixture.hits);
             var burn = fixture.player.getEffect(ModStatusEffects.VAMPIRE_SUN_BURN);
@@ -250,6 +253,73 @@ public final class SunWeaknessGameTests {
                 helper.succeed();
             });
         });
+    }
+
+    // 1.16's pace (VampirismUtil.tickSunDamage on every living tick): 4 damage every 10 ticks, so 20 health lasts 2 s
+    @GameTest(template = "empty", batch = "sun_weakness_burn_rate", skyAccess = true, timeoutTicks = 4000)
+    public static void anUndeadMobBurnsToDeathInAboutTwoSecondsOfSun(GameTestHelper helper) {
+        Fixture fixture = new Fixture(helper);
+        guarded(fixture, () -> {
+            fixture.guard();
+            fixture.afterLight("the husk's sunlight", () -> {
+                fixture.assertSunlight();
+                ModConfigSpec.ConfigValue<Boolean> sunlight = JojoModConfig.COMMON_SPEC.getValues()
+                        .get(List.of("Stand settings", "undeadMobsSunDamage"));
+                boolean previous = sunlight.get();
+                // undead with 20 health, and a husk does not catch fire in daylight to add to the sun's damage
+                Husk husk = EntityType.HUSK.create(fixture.level);
+                helper.assertTrue(husk != null, "Could not create the husk");
+                husk.setNoAi(true);
+                husk.setPersistenceRequired();
+                husk.setPos(Vec3.atBottomCenterOf(fixture.floor.offset(2, 1, 0)));
+                List<SunHit> hits = new ArrayList<>();
+                Consumer<LivingDamageEvent.Post> listener = event -> {
+                    if (event.getEntity() == husk && event.getSource().is(ModDamageTypes.ULTRAVIOLET)) {
+                        hits.add(new SunHit(husk.tickCount, event.getNewDamage()));
+                    }
+                };
+                Runnable restore = () -> {
+                    NeoForge.EVENT_BUS.unregister(listener);
+                    sunlight.set(previous);
+                    husk.discard();
+                    fixture.close();
+                };
+                try {
+                    sunlight.set(true);
+                    NeoForge.EVENT_BUS.addListener(LivingDamageEvent.Post.class, listener);
+                    helper.assertTrue(fixture.level.addFreshEntity(husk) && husk.getHealth() == 20.0F, "Could not add the husk at 20 health");
+                    BlockPos sunCheck = BlockPos.containing(husk.getX(), Math.round(husk.getY(1.0D)), husk.getZ());
+                    helper.assertTrue(fixture.level.canSeeSky(sunCheck) && husk.getLightLevelDependentMagicValue() > 0.5F,
+                            "The husk's sun-check position is shaded");
+                }
+                catch (RuntimeException | Error failure) {
+                    restore.run();
+                    throw failure;
+                }
+                awaitSunDeath(helper, husk, hits, helper.getTick(), restore);
+            });
+        });
+    }
+
+    private static void awaitSunDeath(GameTestHelper helper, Husk husk, List<SunHit> hits, long start, Runnable restore) {
+        try {
+            if (!husk.isDeadOrDying()) {
+                helper.assertTrue(helper.getTick() - start <= 100, "A husk in the sun was still alive after 5 s: " + hits);
+                helper.runAfterDelay(1, () -> awaitSunDeath(helper, husk, hits, start, restore));
+                return;
+            }
+            boolean paced = hits.size() == 5 && hits.stream().allMatch(hit -> hit.damage() == SunWeakness.SUN_DAMAGE);
+            for (int i = 1; paced && i < hits.size(); i++) {
+                paced = hits.get(i).tick() - hits.get(i - 1).tick() == 10;
+            }
+            helper.assertTrue(paced, "The sun did not burn 20 health in five hits of 4, 10 ticks apart (2 s): " + hits);
+        }
+        catch (RuntimeException | Error failure) {
+            restore.run();
+            throw failure;
+        }
+        restore.run();
+        helper.succeed();
     }
 
     private static void assertMobSunlight(GameTestHelper helper, Fixture fixture) {

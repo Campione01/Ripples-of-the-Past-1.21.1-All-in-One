@@ -19,15 +19,22 @@ import rotp.core.config.editor.client.ConfigWidgetRules;
 /**
  * The official screen's NumericField: a value typed takes at once when the setting can hold it, else the text turns red;
  * a value changed elsewhere (Cancel, Reset) shows at once. A Stand's stat field scrolls by 1, 0.1 with Ctrl, 3 with Shift.
- * Numbers read in the unit the setting's name gives (ConfigUnits); a text setting takes any text but an empty one.
+ * Numbers read in the unit the setting's name gives (ConfigUnits); a text setting takes any text but an empty one. A value
+ * that stands for no limit leaves the box empty with a hint saying so, and the box left empty keeps it.
  */
 final class ClassicNumberBox extends EditBox {
 	private static final int INVALID = 0xFFFF0000;
+	// the UI lane's text for a value that stands for no limit; English until the language files have it
+	static final String NO_LIMIT = "jojo_ripples.config.screen.no_limit";
+	// in the grey of vanilla's suggestion text
+	private static final Component NO_LIMIT_HINT = Component.translatableWithFallback(NO_LIMIT, "No limit").withColor(0x808080);
 	private final ClassicConfigScreen screen;
 	private final String key;
 	private final boolean text;
 	private final boolean statScroll;
 	private @Nullable JsonElement seen;
+	// what an empty box keeps: the value that stood for no limit when the setting's own value was last put in the box
+	private @Nullable JsonElement noLimit;
 
 	ClassicNumberBox(ClassicConfigScreen screen, ConfigEntry entry, int width, Component name, boolean statScroll) {
 		super(Minecraft.getInstance().font, width, 20, name);
@@ -44,11 +51,23 @@ final class ClassicNumberBox extends EditBox {
 		}
 		setResponder(this::typed);
 		seen = screen.shown(entry);
-		setValue(shownText(entry, seen));
+		show(entry, seen);
+	}
+
+	// the setting's own value, not one typed: for no limit the box is empty and its hint says so
+	private void show(ConfigEntry entry, JsonElement value) {
+		noLimit = ConfigWidgetRules.noLimitValue(entry, value) ? value : null;
+		setHint(noLimit != null ? NO_LIMIT_HINT : null);
+		setValue(shownText(entry, value));
 	}
 
 	private static String shownText(ConfigEntry entry, JsonElement value) {
-		return entry.kind() == Kind.STRING ? value.getAsString() : ConfigWidgetRules.fieldNumber(entry, entry.kind(), value);
+		return entry.kind() == Kind.STRING ? value.getAsString() : ConfigWidgetRules.boxNumber(entry, entry.kind(), value);
+	}
+
+	/** Whether the box is empty for no limit: the row's title then says so too, with no unit. */
+	boolean showsNoLimit() {
+		return noLimit != null && getValue().isEmpty();
 	}
 
 	private static boolean isNumber(String typed) {
@@ -70,7 +89,7 @@ final class ClassicNumberBox extends EditBox {
 	}
 
 	private @Nullable JsonElement parse(ConfigEntry entry, String typed) {
-		return text ? ConfigWidgetRules.parseScalar(Kind.STRING, null, typed) : ConfigWidgetRules.parseNumber(entry, entry.kind(), typed);
+		return text ? ConfigWidgetRules.parseScalar(Kind.STRING, null, typed) : ConfigWidgetRules.boxValue(entry, typed, noLimit);
 	}
 
 	private void typed(String typed) {
@@ -102,7 +121,7 @@ final class ClassicNumberBox extends EditBox {
 			JsonElement now = screen.shown(entry);
 			if (!now.equals(seen)) {
 				seen = now;
-				setValue(shownText(entry, now));
+				show(entry, now);
 			}
 		}
 		super.renderWidget(graphics, mouseX, mouseY, partialTick);

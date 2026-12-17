@@ -1,6 +1,7 @@
 package rotp.core.config.client.screen;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -57,6 +58,15 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 	public ConfigRowList(Minecraft minecraft, ConfigScreenHost host, int x, int y, int width, int height) {
 		super(minecraft, x, y, width, height, PaperUi.ROW_HEIGHT);
 		this.host = host;
+	}
+
+	// vanilla keeps the focus on a row it has taken out: that row would still take the keys and draw its hint
+	@Override
+	protected void replaceEntries(Collection<Row> rows) {
+		super.replaceEntries(rows);
+		if (getFocused() != null && !children().contains(getFocused())) {
+			setFocused(null);
+		}
 	}
 
 	/** @deprecated kept for callers built against it; use the overload with the search and the Stands' views. */

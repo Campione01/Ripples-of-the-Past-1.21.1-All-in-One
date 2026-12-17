@@ -473,16 +473,20 @@ public final class ClassicConfigScreen extends Screen implements ConfigDialogPar
 				.addPiece(new ClassicWidgets.TextLine(statName, ClassicWidgets.Align.RIGHT, ClassicWidgets.WHITE) {
 					@Override
 					protected void renderTooltip(Screen screen) {
-						tooltip.setTitle(valueTitle(entry, statName, field.getValue()));
+						tooltip.setTitle(valueTitle(entry, statName, field.getValue(), field.showsNoLimit()));
 						screen.setTooltipForNextRenderPass(tooltip, DefaultTooltipPositioner.INSTANCE, true);
 					}
 				}, -78 + list.getWidth() / 2, 6));
 	}
 
-	/** The bold first line of a field's tooltip: its name and the value typed, in the unit the field reads. */
-	private static Component valueTitle(ConfigEntry entry, Component name, String typed) {
+	/**
+	 * The bold first line of a field's tooltip: its name and the value typed, in the unit the field reads; for a box empty
+	 * for no limit, its hint's words with no unit.
+	 */
+	private static Component valueTitle(ConfigEntry entry, Component name, String typed, boolean noLimit) {
 		ConfigUnits.Unit unit = ConfigUnits.of(entry);
-		Component value = unit == ConfigUnits.Unit.NONE ? Component.literal(typed)
+		Component value = noLimit ? Component.translatableWithFallback(ClassicNumberBox.NO_LIMIT, "No limit")
+				: unit == ConfigUnits.Unit.NONE ? Component.literal(typed)
 				: Component.translatableWithFallback(ConfigUnits.textKey(unit), ConfigUnits.fallback(unit), typed);
 		return Component.translatable("options.generic_value", name, value).withStyle(ChatFormatting.BOLD);
 	}
@@ -570,7 +574,7 @@ public final class ClassicConfigScreen extends Screen implements ConfigDialogPar
 			row.addPiece(new ClassicWidgets.TextLine(nameWithIcon, ClassicWidgets.Align.LEFT, ClassicWidgets.WHITE) {
 				@Override
 				protected void renderTooltip(Screen screen) {
-					tooltip.setTitle(valueTitle(entry, nameWithIcon, field.getValue()));
+					tooltip.setTitle(valueTitle(entry, nameWithIcon, field.getValue(), field.showsNoLimit()));
 					screen.setTooltipForNextRenderPass(tooltip, DefaultTooltipPositioner.INSTANCE, true);
 				}
 			}, leftButtonsX0, 6);

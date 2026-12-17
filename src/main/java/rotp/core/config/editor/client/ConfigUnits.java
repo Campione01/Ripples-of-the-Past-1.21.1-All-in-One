@@ -21,11 +21,13 @@ import rotp.core.config.editor.ConfigEntry.Kind;
  * Numbers a setting keeps in game ticks, which the screen shows in seconds: a time as seconds (ticks / 20), a rate per tick
  * as a rate per second (x 20), an acceleration per tick squared as one per second squared (x 400), an amount per block per
  * tick of speed as one per block per second (/ 20). The files keep their ticks; only what the player reads and types is
- * converted.
+ * converted. A time a file keeps in seconds keeps its number and reads with the same word.
  */
 public final class ConfigUnits {
 	public enum Unit {
-		NONE, TICKS_AS_SECONDS, PER_TICK_AS_PER_SECOND, PER_TICK_SQUARED_AS_PER_SECOND_SQUARED, PER_SPEED_PER_TICK_AS_PER_SPEED_PER_SECOND
+		NONE, TICKS_AS_SECONDS, PER_TICK_AS_PER_SECOND, PER_TICK_SQUARED_AS_PER_SECOND_SQUARED, PER_SPEED_PER_TICK_AS_PER_SPEED_PER_SECOND,
+		/** A time its file keeps in seconds already: the number as it is, with the seconds' word. */
+		SECONDS
 	}
 
 	public static final String TEXT = "jojo_ripples.config.screen.unit.";
@@ -90,8 +92,9 @@ public final class ConfigUnits {
 	private ConfigUnits() {}
 
 	/**
-	 * A number's unit by its name's words: "millis" or "ms" is a time of the real clock; "ticks" a time in ticks; "tick" a
-	 * rate per tick ("staminaPerTick", "bloodTickDown"). The lists above hold the ones whose names do not say.
+	 * A number's unit by its name's words: "millis" or "ms" is a time of the real clock; "ticks" a time in ticks; "seconds" a
+	 * time in seconds, but for one per something ("secondsPerHeart"); "tick" a rate per tick ("staminaPerTick",
+	 * "bloodTickDown"). The lists above hold the ones whose names do not say.
 	 */
 	public static Unit of(ConfigEntry entry) {
 		Kind kind = entry.kind() == Kind.LIST ? entry.elementKind() : entry.kind();
@@ -118,6 +121,9 @@ public final class ConfigUnits {
 		if (words.contains("ticks")) {
 			return Unit.TICKS_AS_SECONDS;
 		}
+		if (words.contains("seconds") && !words.contains("per")) {
+			return Unit.SECONDS;
+		}
 		return words.contains("tick") ? Unit.PER_TICK_AS_PER_SECOND : Unit.NONE;
 	}
 
@@ -136,7 +142,7 @@ public final class ConfigUnits {
 	public static @Nullable String textKey(Unit unit) {
 		return switch (unit) {
 			case NONE -> null;
-			case TICKS_AS_SECONDS -> TEXT + "seconds";
+			case TICKS_AS_SECONDS, SECONDS -> TEXT + "seconds";
 			case PER_TICK_AS_PER_SECOND -> TEXT + "per_second";
 			case PER_TICK_SQUARED_AS_PER_SECOND_SQUARED -> TEXT + "per_second_squared";
 			case PER_SPEED_PER_TICK_AS_PER_SPEED_PER_SECOND -> TEXT + "per_block_per_second";
@@ -147,7 +153,7 @@ public final class ConfigUnits {
 	public static String fallback(Unit unit) {
 		return switch (unit) {
 			case NONE -> "%s";
-			case TICKS_AS_SECONDS -> "%s s";
+			case TICKS_AS_SECONDS, SECONDS -> "%s s";
 			case PER_TICK_AS_PER_SECOND -> "%s/s";
 			case PER_TICK_SQUARED_AS_PER_SECOND_SQUARED -> "%s/s" + SQUARED;
 			case PER_SPEED_PER_TICK_AS_PER_SPEED_PER_SECOND -> "%s per block/s";
@@ -158,7 +164,7 @@ public final class ConfigUnits {
 	public static BigDecimal shown(Unit unit, double stored) {
 		BigDecimal value = new BigDecimal(Double.toString(stored));
 		return switch (unit) {
-			case NONE -> value;
+			case NONE, SECONDS -> value;
 			case TICKS_AS_SECONDS, PER_SPEED_PER_TICK_AS_PER_SPEED_PER_SECOND -> value.divide(TICKS_PER_SECOND, MathContext.DECIMAL64);
 			case PER_TICK_AS_PER_SECOND -> value.multiply(TICKS_PER_SECOND);
 			case PER_TICK_SQUARED_AS_PER_SECOND_SQUARED -> value.multiply(TICKS_PER_SECOND_SQUARED);
@@ -168,7 +174,7 @@ public final class ConfigUnits {
 	/** The stored amount a shown one stands for, unrounded. */
 	static BigDecimal stored(Unit unit, BigDecimal shown) {
 		return switch (unit) {
-			case NONE -> shown;
+			case NONE, SECONDS -> shown;
 			case TICKS_AS_SECONDS, PER_SPEED_PER_TICK_AS_PER_SPEED_PER_SECOND -> shown.multiply(TICKS_PER_SECOND);
 			case PER_TICK_AS_PER_SECOND -> shown.divide(TICKS_PER_SECOND, MathContext.DECIMAL64);
 			case PER_TICK_SQUARED_AS_PER_SECOND_SQUARED -> shown.divide(TICKS_PER_SECOND_SQUARED, MathContext.DECIMAL64);

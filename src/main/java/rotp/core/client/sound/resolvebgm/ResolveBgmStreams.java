@@ -35,7 +35,7 @@ public final class ResolveBgmStreams {
 
 	/**
 	 * The file's stream, opened on {@code executor}. When it cannot be, {@code failed} runs once and {@code fallback}'s stream
-	 * plays instead (the Stand's own OST), or, when it gives null, the future fails and nothing plays.
+	 * plays instead (the Stand's own OST), or, when it gives null, a stream with no sound in it.
 	 */
 	public static CompletableFuture<AudioStream> openOr(Path file, boolean looping, Executor executor, Runnable failed,
 			Supplier<CompletableFuture<AudioStream>> fallback) {
@@ -50,8 +50,27 @@ public final class ResolveBgmStreams {
 			JojoMod.LOGGER.warn("Cannot play the Resolve music file {}", file.getFileName(), error);
 			failed.run();
 			CompletableFuture<AudioStream> other = fallback.get();
-			return other != null ? other : CompletableFuture.failedFuture(error);
+			// the engine plays a stream only once it arrives: a failed future would keep its channel, one of eight, for good
+			return other != null ? other : CompletableFuture.completedFuture(new Silence());
 		});
+	}
+
+	/** No sound, ended from its start: the engine plays it, it stops at once and its channel is free again. */
+	static final class Silence implements AudioStream {
+		private static final AudioFormat FORMAT = new AudioFormat(44100, 16, 1, true, false);
+
+		@Override
+		public AudioFormat getFormat() {
+			return FORMAT;
+		}
+
+		@Override
+		public ByteBuffer read(int size) {
+			return ByteBuffer.allocateDirect(0);
+		}
+
+		@Override
+		public void close() {}
 	}
 
 	static AudioStream openOnce(Path file) throws IOException {
