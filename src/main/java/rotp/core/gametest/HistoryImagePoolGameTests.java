@@ -2,6 +2,7 @@ package rotp.core.gametest;
 
 import java.util.Arrays;
 
+import rotp.core.api.entity.EntityWeaknesses;
 import rotp.core.api.history.ChainRequest;
 import rotp.core.api.history.HistoryParticipant;
 import rotp.core.api.history.HistoryParticipants;
@@ -9,15 +10,19 @@ import rotp.core.api.history.HistorySession;
 import rotp.core.api.history.RewindRequest;
 import rotp.core.api.history.WorldHistory;
 import rotp.core.core.JojoMod;
+import rotp.core.mechanics.CoreWeaknesses;
 import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.history.image.HistoryImagePool;
 import rotp.core.subsystems.history.image.TagBytes;
+import rotp.core.subsystems.history.session.EntityLedger;
+import rotp.core.subsystems.history.session.WholeWorldSessionImpl;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.entity.EntityType;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -70,6 +75,44 @@ public final class HistoryImagePoolGameTests {
 		point.close();
 		pool.checkEmpty();
 		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = "history_pool_kept", timeoutTicks = 30)
+	public static void replacingAndRemovingKeptAttachmentsReleasesTheirImages(GameTestHelper helper) {
+		var scene = new WorldHistoryScene(helper);
+		var horse = helper.spawn(EntityType.SKELETON_HORSE, 2, 2, 2);
+		var session = (WholeWorldSessionImpl) scene.open("kept_attachments");
+		var runtime = HistoryRuntime.of(scene.server);
+		helper.runAfterDelay(1, () -> {
+			var pool = runtime.images;
+			long unique = pool.uniqueBytes();
+			long owned = pool.ownBytes();
+			long used = session.usage().bytes();
+			// Deliver two leave notifications without a join in between: a join would clear the first image.
+			helper.assertTrue(EntityWeaknesses.setSuppression(horse, CoreWeaknesses.HAMON, CoreWeaknesses.HALF),
+					"the horse must have a kept weakness grade");
+			runtime.entityLeft(horse);
+			TagBytes first = session.ledger.keptAttachments.get(horse.getUUID());
+			helper.assertTrue(first != null && pool.uniqueBytes() == unique + first.size()
+					&& pool.ownBytes() == owned + first.size()
+					&& session.usage().bytes() == used + EntityLedger.BYTES_PER_CREATED + first.size(),
+					"the mark must own one kept image and its ledger entry");
+
+			helper.assertTrue(EntityWeaknesses.setSuppression(horse, CoreWeaknesses.HAMON, CoreWeaknesses.FULL),
+					"the kept weakness grade must change");
+			runtime.entityLeft(horse);
+			TagBytes second = session.ledger.keptAttachments.get(horse.getUUID());
+			helper.assertTrue(second != null && !first.sameData(second) && pool.uniqueBytes() == unique + second.size()
+					&& pool.ownBytes() == owned + second.size()
+					&& session.usage().bytes() == used + EntityLedger.BYTES_PER_CREATED + second.size(),
+					"replacing the grade must release its old image and reuse the ledger entry");
+
+			runtime.entityJoined(horse, true);
+			helper.assertTrue(!session.ledger.keptAttachments.containsKey(horse.getUUID())
+					&& pool.uniqueBytes() == unique && pool.ownBytes() == owned && session.usage().bytes() == used,
+					"rejoining must release the last kept image and its ledger entry before the mark closes");
+			helper.succeed();
+		});
 	}
 
 	@GameTest(template = "empty", batch = "history_pool_pin", timeoutTicks = 40)
