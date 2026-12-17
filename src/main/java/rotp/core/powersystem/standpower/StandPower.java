@@ -1270,11 +1270,16 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		int ticks = getSoulLifespanTicks(level);
 		boolean resolveCanLvlUp = level.getLevelData().isHardcore()
 				|| !JojoModConfig.getCommonConfigInstance(false).keepStandOnDeath.get();
+		// read at death: in a time stop the soul waits for time to resume, and Resolve may be gone by then
+		boolean diedInResolve = ResolveModeEffect.getResolveEffectLvl(user) >= 0;
 		Runnable spawnSoul = () -> {
 			if (soulAlreadyAscends(level)) {
 				return;
 			}
 			serverPlayerUser.ifPresent(ModCriteriaTriggers::triggerSoulAscension);
+			if (diedInResolve) {
+				serverPlayerUser.ifPresent(ModCriteriaTriggers::triggerResolveSoulAscension);
+			}
 			SoulEntity soulEntity = new SoulEntity(level, user, ticks, resolveCanLvlUp);
 			LivingEntity killer = user.getKillCredit();
 			if (killer != null) {

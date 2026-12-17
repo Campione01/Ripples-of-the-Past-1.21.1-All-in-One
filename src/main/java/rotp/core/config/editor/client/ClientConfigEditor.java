@@ -32,6 +32,7 @@ import rotp.core.config.client.BarrageAfterimageStyle;
 import rotp.core.config.client.HudBarNumbers;
 import rotp.core.config.client.LeapIconMode;
 import rotp.core.config.client.ResolveHudLayout;
+import rotp.core.config.client.SoulAscensionStyle;
 import rotp.core.config.client.StandAuraSettings;
 import rotp.core.config.client.UiStyle;
 import rotp.core.config.editor.AddonConfigCatalog;
@@ -247,6 +248,8 @@ public final class ClientConfigEditor {
 						s -> s.cameraShakeStrength, (s, v) -> s.cameraShakeStrength = v),
 				integer("phantomMomentLeadTicks", EFFECTS, CLIENT_LABEL + "phantomMomentLeadTicks", PhantomMoments.MIN_LEAD_TICKS,
 						PhantomMoments.MAX_LEAD_TICKS, s -> s.phantomMomentLeadTicks, (s, v) -> s.phantomMomentLeadTicks = v),
+				enumeration("soulAscensionStyle", EFFECTS, CLIENT_LABEL + "soulAscensionStyle", SoulAscensionStyle.class,
+						s -> s.soulAscensionStyle, (s, v) -> s.soulAscensionStyle = v),
 
 				bool("thirdPersonHamonAura", HAMON, CLIENT_LABEL + "thirdPersonHamonAura", s -> s.thirdPersonHamonAura, (s, v) -> s.thirdPersonHamonAura = v),
 				bool("firstPersonHamonAura", HAMON, CLIENT_LABEL + "firstPersonHamonAura", s -> s.firstPersonHamonAura, (s, v) -> s.firstPersonHamonAura = v),

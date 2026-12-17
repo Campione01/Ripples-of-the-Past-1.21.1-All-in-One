@@ -1,0 +1,31 @@
+{
+  "parent": "jojo_ripples:jojo/resolve",
+  "display": {
+    "icon": {
+      "id": "jojo_ripples:meteoric_scrap",
+      "components": {
+        "minecraft:custom_model_data": 10
+      }
+    },
+    "title": {
+      "translate": "advancements.jojo.sleeping_slave.title"
+    },
+    "description": {
+      "translate": "advancements.jojo.sleeping_slave.description"
+    },
+    "frame": "challenge",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "resolve_soul": {
+      "trigger": "jojo_ripples:resolve_soul_ascension"
+    }
+  },
+  "requirements": [
+    [
+      "resolve_soul"
+    ]
+  ]
+}

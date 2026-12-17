@@ -36,6 +36,7 @@ public final class ClientModSettingsSmokeTest {
 			ownAfkMenacingFirstPersonDefaultsOnAndPersistsApartFromMaster();
 			rotp.core.client.ui.hud_power.CompactStandHotbarWindowSmokeTest.run();
 			rotp.core.client.entityanim.barrage.BarrageAfterimageStyleSmokeTest.run();
+			rotp.core.subsystems.soul.SoulAscensionStyleSmokeTest.run();
 			savedJsonAssertionsRejectNestedSameNameKeys();
 			savedJsonAssertionsRejectBroadcastedOwner();
 			savedJsonAssertionsParseScientificNotationAsNumbers();
