@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import javax.annotation.Nullable;
 
@@ -30,6 +31,7 @@ import rotp.core.api.history.WholeWorldSession;
 import rotp.core.api.history.event.HistorySessionClosedEvent;
 import rotp.core.subsystems.history.apply.PlayerWork;
 import rotp.core.subsystems.history.image.EntityImage;
+import rotp.core.subsystems.history.image.HistoryImagePool;
 import rotp.core.subsystems.history.journal.BlockJournal;
 import rotp.core.subsystems.history.journal.SavedDataJournal;
 import rotp.core.subsystems.history.pending.PendingStore;
@@ -71,6 +73,10 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	private static final int MAX_CHAINS = 2;
 
 	public final MinecraftServer server;
+	public final HistoryImagePool images = new HistoryImagePool();
+	private final Set<WholeWorldSessionImpl> failedSamples = new LinkedHashSet<>();
+	private final Set<WholeWorldSessionImpl> pinned = new HashSet<>();
+	private final List<Runnable> afterRewind = new ArrayList<>();
 	/** Whole-world sessions, the checkpoints of the chains among them. */
 	private final List<WholeWorldSessionImpl> wholeWorld = new ArrayList<>();
 	private final List<RangedMarkSessionImpl> ranged = new ArrayList<>();
@@ -112,7 +118,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	public static void serverStopped(MinecraftServer server) {
 		HistoryRuntime runtime = current;
 		if (runtime != null && runtime.server == server) {
-			runtime.pendingRelief.cancel();
+			runtime.serverStopping();
 			current = null;
 			reset();
 			SavedDataJournal.setListener(null);
@@ -153,6 +159,8 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 		}
 		safePointWork.clear();
 		pendingLogins.clear();
+		failedSamples.clear();
+		images.checkEmpty();
 	}
 
 	// ---- sessions
@@ -265,7 +273,15 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 		return session;
 	}
 
+	public static HistoryRefusal checkpointRefusal(@Nullable ChainSession chain) {
+		return chain instanceof ChainSessionImpl impl ? impl.checkpointRefusal() : HistoryRefusal.NO_CHECKPOINT;
+	}
+
 	public void closeChain(ChainSessionImpl chain, HistoryCloseReason reason) {
+		if (!pinned.isEmpty()) {
+			afterRewind.add(() -> closeChain(chain, reason));
+			return;
+		}
 		if (!chains.remove(chain)) {
 			return;
 		}
@@ -275,7 +291,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 
 	/** What the chains' checkpoints hold together. */
 	public long chainBytes() {
-		long bytes = 0L;
+		long bytes = images.chainBytes();
 		for (WholeWorldSessionImpl session : wholeWorld) {
 			if (session.chained()) {
 				bytes += session.bytes();
@@ -305,6 +321,10 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 
 	public void close(AbstractSession session, HistoryCloseReason reason) {
 		if (session.state() == HistorySession.State.CLOSED) {
+			return;
+		}
+		if (pinned.contains(session)) {
+			afterRewind.add(() -> close(session, reason));
 			return;
 		}
 		if (applying) {
@@ -370,7 +390,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 
 	/** What the whole-world sessions add-ons hold take together; the chains have a cap of their own. */
 	public long wholeWorldBytes() {
-		long bytes = 0L;
+		long bytes = images.ownBytes();
 		for (WholeWorldSessionImpl session : wholeWorld) {
 			if (!session.chained()) {
 				bytes += session.bytes();
@@ -390,6 +410,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 		EntityLedger.generated = 0;
 		ticks++;
 		worldClock++;
+		closeFailedSamples();
 		for (ChainSessionImpl chain : List.copyOf(chains)) {
 			chain.tick();
 		}
@@ -398,9 +419,8 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 				mark(session);
 			}
 		}
-		for (ChainSessionImpl chain : List.copyOf(chains)) {
-			chain.keepToCap();
-		}
+		closeFailedSamples();
+		ChainSessionImpl.keepToCap(this, chains);
 		if (budgetCheck) {
 			budgetCheck = false;
 			for (AbstractSession session : sessions()) {
@@ -427,6 +447,15 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 				catch (RuntimeException exception) {
 					LOGGER.error("World history: work queued for the safe point failed", exception);
 				}
+				finally {
+					pinned.clear();
+					if (!afterRewind.isEmpty()) {
+						List<Runnable> deferred = List.copyOf(afterRewind);
+						afterRewind.clear();
+						deferred.forEach(Runnable::run);
+					}
+					closeFailedSamples();
+				}
 			}
 		}
 		finally {
@@ -444,6 +473,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 			close(session, HistoryCloseReason.FAILED);
 			return;
 		}
+		if (session.state() != HistorySession.State.OPEN) return;
 		if (session.overBudget()) {
 			close(session, HistoryCloseReason.BUDGET);
 			return;
@@ -469,6 +499,23 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 
 	public boolean applying() {
 		return applying;
+	}
+
+	// The outer journal can still roll back after endApply, until the safe-point callback returns.
+	public void pinForRewind(WholeWorldSessionImpl session) {
+		pinned.add(session);
+	}
+
+	public void sampleFailed(WholeWorldSessionImpl session) {
+		failedSamples.add(session);
+	}
+
+	private void closeFailedSamples() {
+		if (!failedSamples.isEmpty()) {
+			List<WholeWorldSessionImpl> failed = List.copyOf(failedSamples);
+			failedSamples.clear();
+			for (WholeWorldSessionImpl session : failed) close(session, HistoryCloseReason.FAILED);
+		}
 	}
 
 	public void beginApply() {
@@ -513,37 +560,39 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 
 	// ---- what the event handlers pass on
 
-	public void chunkLoaded(ServerLevel level, LevelChunk chunk) {
+	private void sampleAll(Consumer<WholeWorldSessionImpl> update) {
 		for (WholeWorldSessionImpl session : wholeWorld) {
-			session.chunkLoaded(level, chunk);
+			if (!session.recording()) continue;
+			try {
+				update.accept(session);
+			}
+			catch (RuntimeException exception) {
+				session.failSample(exception);
+			}
 		}
+	}
+
+	public void chunkLoaded(ServerLevel level, LevelChunk chunk) {
+		sampleAll(session -> session.chunkLoaded(level, chunk));
 		for (RangedMarkSessionImpl session : ranged) {
 			session.chunkLoaded(level, chunk);
 		}
 	}
 
 	public void chunkUnloaded(ServerLevel level, LevelChunk chunk) {
-		for (WholeWorldSessionImpl session : wholeWorld) {
-			session.chunkUnloaded(level, chunk);
-		}
+		sampleAll(session -> session.chunkUnloaded(level, chunk));
 	}
 
 	public void chunkWatched(ServerLevel level, long chunk) {
-		for (WholeWorldSessionImpl session : wholeWorld) {
-			session.chunkWatched(level, chunk);
-		}
+		sampleAll(session -> session.chunkWatched(level, chunk));
 	}
 
 	public void entityJoined(Entity entity, boolean fromDisk) {
-		for (WholeWorldSessionImpl session : wholeWorld) {
-			session.entityJoined(entity, fromDisk);
-		}
+		sampleAll(session -> session.entityJoined(entity, fromDisk));
 	}
 
 	public void entityLeft(Entity entity) {
-		for (WholeWorldSessionImpl session : wholeWorld) {
-			session.entityLeft(entity);
-		}
+		sampleAll(session -> session.entityLeft(entity));
 	}
 
 	public void protectedEntityStored(Entity entity) {
@@ -561,9 +610,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 				return;
 			}
 		}
-		for (WholeWorldSessionImpl session : wholeWorld) {
-			session.playerLoggedIn(player);
-		}
+		sampleAll(session -> session.playerLoggedIn(player));
 	}
 
 	public void playerLoggedOut(ServerPlayer player) {
@@ -614,9 +661,8 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 							player.getGameProfile().getName(), exception);
 				}
 			}
-			for (WholeWorldSessionImpl session : wholeWorld) {
-				session.playerLoggedIn(player);
-			}
+			ServerPlayer restored = player;
+			sampleAll(session -> session.playerLoggedIn(restored));
 		}
 		PendingStore.refreshFlags(server);
 	}
@@ -645,9 +691,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 		ServerLevel level = levelOf(storage);
 		SavedDataJournal.Entry entry = ((SavedDataJournal.Storage) storage).jojo_ripples$historyEntries().get(name);
 		if (level != null && entry != null) {
-			for (WholeWorldSessionImpl session : wholeWorld) {
-				session.savedDataFirstFetched(level, name, loaded, entry.fetches);
-			}
+			sampleAll(session -> session.savedDataFirstFetched(level, name, loaded, entry.fetches));
 		}
 	}
 

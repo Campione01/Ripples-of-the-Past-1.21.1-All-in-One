@@ -27,6 +27,7 @@ import net.minecraft.nbt.NbtUtils;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -68,6 +69,7 @@ public class MrPresidentRoomStateOwner extends SavedData {
 	static final TicketType<UUID> ROOM_WORK_TICKET =
 			TicketType.create("jojo_ripples_room_work", Comparator.<UUID>naturalOrder());
 
+	private final ResourceKey<Level> entryDimension;
 	private final Map<UUID, RoomRecord> roomsByTurtle = new HashMap<>();
 	private final Set<UUID> lockedRooms = new HashSet<>();
 	private final Map<UUID, RoomWorkKind> queuedRoomWork = new LinkedHashMap<>();
@@ -78,6 +80,14 @@ public class MrPresidentRoomStateOwner extends SavedData {
 	// and the key marker he left where he went in (the rotp_mrpresident add-on)
 	private final Map<UUID, Map<UUID, Integer>> kidnappedByOwner = new HashMap<>();
 	private final Map<UUID, UUID> markerByOwner = new HashMap<>();
+
+	public MrPresidentRoomStateOwner() {
+		this(ModDimensions.MR_PRESIDENT);
+	}
+
+	private MrPresidentRoomStateOwner(ResourceKey<Level> entryDimension) {
+		this.entryDimension = entryDimension;
+	}
 
 	private static List<BlockPos> makeWallOffsets(boolean ceiling) {
 		List<BlockPos> offsets = new ArrayList<>();
@@ -110,7 +120,11 @@ public class MrPresidentRoomStateOwner extends SavedData {
 	}
 
 	public static MrPresidentRoomStateOwner load(CompoundTag nbt, HolderLookup.Provider registries) {
-		MrPresidentRoomStateOwner data = new MrPresidentRoomStateOwner();
+		return loadRooms(nbt, ModDimensions.MR_PRESIDENT);
+	}
+
+	private static MrPresidentRoomStateOwner loadRooms(CompoundTag nbt, ResourceKey<Level> entryDimension) {
+		MrPresidentRoomStateOwner data = new MrPresidentRoomStateOwner(entryDimension);
 		ListTag rooms = nbt.getList("Rooms", Tag.TAG_COMPOUND);
 		for (Tag element : rooms) {
 			if (element instanceof CompoundTag roomNbt) {
@@ -422,8 +436,12 @@ public class MrPresidentRoomStateOwner extends SavedData {
 		if (existing == null || isClearingRoom(turtleUuid)) {
 			return false;
 		}
+		ServerLevel roomLevel = findRoomLevelForEntry(player.server, existing);
+		if (roomLevel == null) {
+			roomUnavailable(player);
+			return false;
+		}
 		existing = ensureRoomSectionAllocated(existing);
-		ServerLevel roomLevel = findRoomLevelForEntry(player.server, existing, player.serverLevel());
 		double[] inside = roomInsidePosFor(existing);
 		boolean generated = existing.generated();
 		if (!generated) {
@@ -478,8 +496,20 @@ public class MrPresidentRoomStateOwner extends SavedData {
 		if (existing == null || targets.isEmpty() || isClearingRoom(ownerUuid)) {
 			return false;
 		}
+		ServerLevel roomLevel = findRoomLevelForEntry(level.getServer(), existing);
+		if (roomLevel == null) {
+			ServerPlayer owner = level.getServer().getPlayerList().getPlayer(ownerUuid);
+			if (owner != null) {
+				roomUnavailable(owner);
+			}
+			else {
+				for (Entity target : targets) {
+					if (target instanceof ServerPlayer player) roomUnavailable(player);
+				}
+			}
+			return false;
+		}
 		existing = ensureRoomSectionAllocated(existing);
-		ServerLevel roomLevel = findRoomLevelForEntry(level.getServer(), existing, level);
 		boolean generated = existing.generated();
 		if (!generated) {
 			generated = ensureRoomGenerated(roomLevel, existing);
@@ -1206,16 +1236,19 @@ public class MrPresidentRoomStateOwner extends SavedData {
 		return null;
 	}
 
-	private static ServerLevel findRoomLevelForEntry(MinecraftServer server, RoomRecord record, ServerLevel fallback) {
-		ServerLevel existingRoomLevel = findRoomLevel(server, record);
-		if (existingRoomLevel != null) {
-			return existingRoomLevel;
+	private static void roomUnavailable(ServerPlayer player) {
+		player.displayClientMessage(Component.translatable("jojo.message.action_condition.mr_president_room_unavailable"), true);
+	}
+
+	private ServerLevel findRoomLevelForEntry(MinecraftServer server, RoomRecord record) {
+		ServerLevel roomLevel = server.getLevel(entryDimension);
+		if (roomLevel == null) return null;
+		// Never treat a room saved in another dimension as generated here. Exits still use the legacy lookup.
+		if (record.roomLevel() != null) {
+			return record.roomLevel().equals(roomLevel.dimension().location().toString()) ? roomLevel : null;
 		}
-		if (record.generated()) {
-			return fallback;
-		}
-		ServerLevel mrPresidentLevel = server.getLevel(ModDimensions.MR_PRESIDENT);
-		return mrPresidentLevel != null ? mrPresidentLevel : fallback;
+		if (record.generated() && findRoomLevel(server, record) != roomLevel) return null;
+		return roomLevel;
 	}
 
 	private RoomRecord ensureRoomSectionAllocated(RoomRecord record) {

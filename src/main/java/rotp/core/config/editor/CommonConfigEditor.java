@@ -195,6 +195,7 @@ public final class CommonConfigEditor {
 			if (child instanceof UnmodifiableConfig section) collect(spec, section, values);
 			else if (child instanceof ModConfigSpec.ConfigValue<?> value) {
 				String path = String.join(".", value.getPath());
+				if (spec == HistorySettings.SPEC && path.equals("historyConfigVersion")) continue;
 				if (values.put(path, new SpecValues.Target(spec, value)) != null) throw new IllegalStateException("Duplicate common key: " + path);
 			}
 			else throw new IllegalStateException("Unexpected entry in the core common config spec");

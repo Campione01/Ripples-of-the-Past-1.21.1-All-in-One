@@ -31,6 +31,7 @@ import rotp.core.subsystems.history.image.AttachmentHistory;
 import rotp.core.subsystems.history.image.EntityImage;
 import rotp.core.subsystems.history.image.EntityImages;
 import rotp.core.subsystems.history.image.StandProofHistory;
+import rotp.core.subsystems.history.image.HistoryImagePool.SessionImageRefs;
 import rotp.core.subsystems.history.image.LevelImage;
 import rotp.core.subsystems.history.image.SavedImage;
 import rotp.core.subsystems.history.image.Sampler;
@@ -68,12 +69,14 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 	private static final int BYTES_PER_NEAR_CHUNK = 16;
 
 	private final WholeWorldRequest request;
+	private final SessionImageRefs images;
+	private boolean failed;
 	public final Map<ResourceKey<Level>, LevelImage> levels = new HashMap<>();
 	public final EntityLedger ledger = new EntityLedger();
 	public final Map<UUID, EntityImage> players = new HashMap<>();
 	/** Users, players and others, whose Stand was out at the mark. */
 	public final Set<UUID> standsOut = new HashSet<>();
-	public final Map<ResourceLocation, CompoundTag> participantData = new LinkedHashMap<>();
+	public final Map<ResourceLocation, TagBytes> participantData = new LinkedHashMap<>();
 	/**
 	 * Set while this session's own rewind runs: the entities that rewind takes out and puts in are no change since the
 	 * mark. What other code creates or destroys meanwhile still is.
@@ -96,6 +99,7 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		super(runtime, request.source(), request.owner(), State.OPENING);
 		this.request = request;
 		this.chain = chain;
+		this.images = runtime.images.new SessionImageRefs(chain == null ? null : chain.images);
 		this.worldClockAtMark = worldClock;
 	}
 
@@ -111,8 +115,17 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		return chain != null;
 	}
 
-	/** The world landed on this checkpoint: it is a session of its own from now on. */
+	/** Additional bytes charged when this checkpoint becomes an independent session. */
+	public long landingCost() {
+		return bytes + images.additionalOwnBytes();
+	}
+
+	public long reclaimableBytes() {
+		return bytes + images.reclaimableChainBytes();
+	}
+
 	public void leaveChain() {
+		images.transferToOwn();
 		chain = null;
 	}
 
@@ -138,10 +151,11 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		return reaches(dimension, ChunkPos.asLong(chunkX, chunkZ));
 	}
 
-	// a checkpoint never stops recording by itself: its chain drops whole checkpoints at its own cap
+	// Stop an individually impossible sample early. Only the chain may thin already active checkpoints.
 	@Override
 	protected boolean overLimit() {
-		return chain == null && runtime.wholeWorldBytes() > HistorySettings.maxMemoryBytes();
+		return chain == null ? runtime.wholeWorldBytes() > HistorySettings.maxMemoryBytes()
+				: state == State.OPENING && bytes + images.bytes() > HistorySettings.chainMaxBytes();
 	}
 
 	@Override
@@ -150,8 +164,8 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		for (LevelImage image : levels.values()) {
 			chunks += image.seen.size();
 		}
-		return new HistoryUsage(bytes, journalledBlocks, ledger.marked.size(), blockEntities, players.size(), chunks,
-				savedData);
+		return new HistoryUsage(bytes + images.bytes(), journalledBlocks, ledger.marked.size(), blockEntities,
+				players.size(), chunks, savedData);
 	}
 
 	@Override
@@ -161,6 +175,7 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 
 	@Override
 	protected void free() {
+		images.close();
 		levels.clear();
 		ledger.clear();
 		players.clear();
@@ -222,65 +237,80 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		markGameTime = server.overworld().getGameTime();
 		worldClockAtMark = runtime.worldClock();
 		for (HistoryParticipant participant : HistoryParticipants.all()) {
+			if (overBudget || state != State.OPENING) break;
+			CompoundTag captured;
 			try {
-				CompoundTag captured = participant.captureAtMark(server, this);
-				if (captured != null) {
-					participantData.put(participant.id(), captured);
-					grow(TagBytes.of(captured).size());
-				}
+				captured = participant.captureAtMark(server, this);
 			}
 			catch (RuntimeException exception) {
 				LOGGER.error("World history: participant {} failed at the mark", participant.id(), exception);
+				continue;
+			}
+			if (state != State.OPENING) return;
+			if (captured != null) {
+				participantData.put(participant.id(), images.retain(TagBytes.of(captured)));
+				grow(0);
 			}
 		}
-		state = State.OPEN;
+		if (state == State.OPENING) state = State.OPEN;
 	}
 
 	private void sampleChunk(LevelImage image, LevelChunk chunk, HolderLookup.Provider registries) {
+		if (overBudget || failed || state == State.CLOSED) return;
 		long pos = chunk.getPos().toLong();
 		if (!image.seen.add(pos)) {
 			return;
 		}
 		ChunkImage sampled = Sampler.chunk(chunk, registries);
 		if (!sampled.isEmpty()) {
+			sampled.blockEntities.replaceAll((key, data) -> images.retain(data));
+			if (sampled.attachments != null) sampled.attachments = images.retain(sampled.attachments);
 			image.chunks.put(pos, sampled);
 			blockEntities += sampled.blockEntities.size();
-			grow(sampled.size());
+			grow(16L * sampled.blockEntities.size());
 		}
 	}
 
+	private EntityImage retain(EntityImage image) {
+		TagBytes data = images.retain(image.data());
+		return data == image.data() ? image : new EntityImage(data, image.dimension(), image.vehicle(), image.chunk());
+	}
+
 	private void sampleEntity(Entity entity) {
+		if (overBudget || failed || state == State.CLOSED) return;
 		if (entity.isRemoved() || !EntityImages.concerns(entity) || ledger.marked.containsKey(entity.getUUID())) {
 			return;
 		}
 		CompoundTag saved = EntityImages.save(entity);
 		if (saved != null) {
 			EntityImage image = EntityImages.image(entity, AttachmentHistory.entitySnapshot(saved));
-			ledger.marked.put(entity.getUUID(), image);
+			ledger.marked.put(entity.getUUID(), retain(image));
 			if (entity instanceof LivingEntity living && StandLinks.isOut(living)) {
 				standsOut.add(entity.getUUID());
 			}
-			grow(image.size());
+			grow(56L);
 		}
 	}
 
 	private void samplePlayer(ServerPlayer player) {
+		if (overBudget || failed || state == State.CLOSED) return;
 		if (players.containsKey(player.getUUID())) {
 			return;
 		}
 		EntityImage image = EntityImages.image(player, AttachmentHistory.playerSnapshot(EntityImages.savePlayer(player)));
-		players.put(player.getUUID(), image);
+		players.put(player.getUUID(), retain(image));
 		if (StandLinks.isOut(player)) {
 			standsOut.add(player.getUUID());
 		}
-		grow(image.size());
+		grow(56L);
 	}
 
 	private void sampleWorldData(ServerLevel level, LevelImage image, HolderLookup.Provider registries) {
+		if (overBudget || failed || state == State.CLOSED) return;
 		CompoundTag attachments = Sampler.levelAttachments(level, this::leaves);
 		if (attachments != null) {
-			image.attachments = TagBytes.of(attachments);
-			grow(image.attachments.size());
+			image.attachments = images.retain(TagBytes.of(attachments));
+			grow(0);
 		}
 		SavedDataJournal.Storage storage = (SavedDataJournal.Storage) level.getDataStorage();
 		Map<String, SavedDataJournal.Entry> entries = storage.jojo_ripples$historyEntries();
@@ -295,18 +325,19 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 
 	private void sampleSavedData(LevelImage image, String name, @Nullable SavedData data, int fetches,
 			HolderLookup.Provider registries) {
+		if (overBudget || failed || state == State.CLOSED) return;
 		TagBytes bytes = null;
 		if (data != null) {
 			CompoundTag saved = Sampler.savedData(name, data, registries);
 			if (saved == null) {
 				return;
 			}
-			bytes = TagBytes.of(saved);
+			bytes = images.retain(TagBytes.of(saved));
 		}
 		SavedImage sampled = new SavedImage(bytes, fetches);
 		image.savedData.put(name, sampled);
 		savedData++;
-		grow(sampled.size() + 32L);
+		grow(32L);
 	}
 
 	// ---- while open
@@ -322,7 +353,7 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 	 * state at first sight is what a rewind puts it back to.
 	 */
 	public void chunkWatched(ServerLevel level, long chunk) {
-		if (state != State.OPEN || !ranged()) {
+		if (!recording() || !ranged()) {
 			return;
 		}
 		LevelImage image = levels.get(level.dimension());
@@ -348,13 +379,31 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		// a chunk that reached the journal without a load event since the mark: its block entities are still the mark's
 		LevelImage image = levels.get(chunk.getLevel().dimension());
 		if (image != null && chunk.getLevel() instanceof ServerLevel level) {
-			sampleChunk(image, chunk, level.registryAccess());
+			try {
+				sampleChunk(image, chunk, level.registryAccess());
+			}
+			catch (RuntimeException exception) {
+				failSample(exception);
+			}
 		}
+	}
+
+	public void failSample(RuntimeException exception) {
+		if (!failed) {
+			failed = true;
+			LOGGER.error("World history: sample failed for {}", id(), exception);
+			runtime.sampleFailed(this);
+		}
+	}
+
+	@Override
+	public boolean recording() {
+		return !failed && super.recording();
 	}
 
 	public void chunkLoaded(ServerLevel level, LevelChunk chunk) {
 		LevelImage image = levels.get(level.dimension());
-		if (image == null || state != State.OPEN) {
+		if (image == null || !recording()) {
 			return;
 		}
 		long pos = chunk.getPos().toLong();
@@ -384,7 +433,9 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		if (marked != null) {
 			image.chunks.remove(pos);
 			blockEntities -= marked.blockEntities.size();
-			grow(-marked.size());
+			marked.blockEntities.values().forEach(images::release);
+			if (marked.attachments != null) images.release(marked.attachments);
+			grow(-16L * marked.blockEntities.size());
 		}
 		if (page != null) {
 			pages.get(level.dimension()).remove(pos);
@@ -392,7 +443,7 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 	}
 
 	public void entityJoined(Entity entity, boolean fromDisk) {
-		if (state != State.OPEN || entity instanceof Player || !EntityImages.concerns(entity)
+		if (!recording() || entity instanceof Player || !EntityImages.concerns(entity)
 				|| (rewinding && runtime.isOwnWork(entity)) || !levels.containsKey(entity.level().dimension())) {
 			return;
 		}
@@ -429,7 +480,7 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 	}
 
 	public void entityLeft(Entity entity) {
-		if (state != State.OPEN || entity instanceof Player || !EntityImages.concerns(entity)
+		if (!recording() || entity instanceof Player || !EntityImages.concerns(entity)
 				|| (rewinding && runtime.isOwnWork(entity))) {
 			return;
 		}
@@ -473,13 +524,11 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 	}
 
 	private void updateKeptAttachments(UUID uuid, @Nullable TagBytes current) {
-		TagBytes previous = current != null ? ledger.keptAttachments.put(uuid, current)
+		TagBytes previous = current != null ? ledger.keptAttachments.put(uuid, images.retain(current))
 				: ledger.keptAttachments.remove(uuid);
-		int change = (current != null ? current.size() + EntityLedger.BYTES_PER_CREATED : 0)
-				- (previous != null ? previous.size() + EntityLedger.BYTES_PER_CREATED : 0);
-		if (change != 0) {
-			grow(change);
-		}
+		if (previous != null) images.release(previous);
+		grow((current != null ? EntityLedger.BYTES_PER_CREATED : 0L)
+				- (previous != null ? EntityLedger.BYTES_PER_CREATED : 0L));
 	}
 
 	// only a rewind with a range asks where an entity it cannot see was
@@ -498,7 +547,7 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 
 	/** A player who was offline at the mark: what he logs in with is what he was then, and so is what he rides. */
 	public void playerLoggedIn(ServerPlayer player) {
-		if (state != State.OPEN || players.containsKey(player.getUUID())) {
+		if (!recording() || players.containsKey(player.getUUID())) {
 			return;
 		}
 		samplePlayer(player);

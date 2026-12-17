@@ -38,6 +38,7 @@ import rotp.core.subsystems.history.image.AttachmentHistory;
 import rotp.core.subsystems.history.image.EntityImage;
 import rotp.core.subsystems.history.image.EntityImages;
 import rotp.core.subsystems.history.image.LevelImage;
+import rotp.core.subsystems.history.image.TagBytes;
 import rotp.core.subsystems.history.image.Sampler;
 import rotp.core.subsystems.history.journal.BlockJournal;
 import rotp.core.subsystems.history.journal.ChunkPage;
@@ -441,15 +442,16 @@ public final class WholeWorldRewind implements RewindTransaction {
 		}
 		long start = System.nanoTime();
 		MinecraftServer server = runtime.server;
+		runtime.pinForRewind(session);
 		started = true;
 		NeoForge.EVENT_BUS.post(new WorldRewindEvent.Pre(server, session, request));
 		runtime.beginApply();
 		session.rewinding = true;
 		try {
 			for (HistoryParticipant participant : HistoryParticipants.all()) {
-				CompoundTag marked = session.participantData.get(participant.id());
+				TagBytes marked = session.participantData.get(participant.id());
 				AtomicRollbackJournal.Entry step = participant.prepareRestore(server, session,
-						marked != null ? marked.copy() : null, request);
+						marked != null ? marked.decode() : null, request);
 				if (step != null) {
 					participantInverses.add(step.inverse());
 					step.apply().run();

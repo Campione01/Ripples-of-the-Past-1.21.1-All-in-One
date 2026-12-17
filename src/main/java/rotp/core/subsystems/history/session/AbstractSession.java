@@ -34,6 +34,7 @@ public abstract class AbstractSession implements HistorySession, BlockJournal.So
 
 	protected final Map<ResourceKey<Level>, Long2ObjectOpenHashMap<ChunkPage>> pages = new HashMap<>();
 	protected int journalledBlocks;
+	/** Private records only. Whole-world image bytes are charged once per budget. */
 	protected long bytes;
 	/** Set when the session went over its cap: it records nothing more and the runtime closes it at the tick's end. */
 	protected boolean overBudget;
@@ -137,7 +138,7 @@ public abstract class AbstractSession implements HistorySession, BlockJournal.So
 
 	public final void grow(long by) {
 		bytes += by;
-		if (by > 0L && !overBudget && overLimit()) {
+		if (by >= 0L && !overBudget && overLimit()) {
 			overBudget = true;
 			runtime.wentOverBudget(this);
 		}

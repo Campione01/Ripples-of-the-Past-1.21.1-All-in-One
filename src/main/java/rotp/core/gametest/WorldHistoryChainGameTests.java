@@ -4,6 +4,8 @@ import java.util.List;
 
 import rotp.core.api.history.ChainRequest;
 import rotp.core.api.history.ChainSession;
+import rotp.core.api.history.HistoryParticipant;
+import rotp.core.api.history.HistoryParticipants;
 import rotp.core.api.history.HistoryRefusal;
 import rotp.core.api.history.HistorySession;
 import rotp.core.api.history.OpenResult;
@@ -12,6 +14,7 @@ import rotp.core.api.history.RewindTransaction;
 import rotp.core.api.history.WholeWorldRequest;
 import rotp.core.api.history.WholeWorldSession;
 import rotp.core.api.history.WorldHistory;
+import rotp.core.api.rollback.AtomicRollbackJournal;
 import rotp.core.core.JojoMod;
 import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.history.HistorySettings;
@@ -20,6 +23,9 @@ import rotp.core.subsystems.history.journal.BlockJournal;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -35,6 +41,7 @@ public final class WorldHistoryChainGameTests {
 	private static final String BATCH = "jojo_ripples_world_history_chain_";
 	private static final int DEPTH = 6;
 	private static final int STEP = 2;
+	private static final int IMAGE_BYTES = 262_144;
 
 	private WorldHistoryChainGameTests() {}
 
@@ -43,6 +50,98 @@ public final class WorldHistoryChainGameTests {
 		scene.helper.assertTrue(result.opened(), "the chain must open, was refused: " + result.refusal());
 		scene.track(result.session());
 		return result.session();
+	}
+
+	// A fixed large image for sharing, or one distinct version per source and tick for controlled pressure.
+	private static final class Samples implements HistoryParticipant {
+		private final boolean stable;
+		private int size = IMAGE_BYTES;
+		private HistorySession latest;
+		private long capturedAt;
+		private long restoredAt = -1L;
+		private int restoredBytes;
+		private int applies;
+
+		Samples(WorldHistoryScene scene, boolean stable) {
+			this.stable = stable;
+			HistoryParticipants.register(this);
+			scene.afterTest(() -> HistoryParticipants.unregister(id()));
+			scene.afterTest(() -> HistorySettings.setChainCapForTest(null));
+		}
+
+		@Override
+		public ResourceLocation id() {
+			return JojoMod.resLoc("gametest_chain_samples");
+		}
+
+		@Override
+		public CompoundTag captureAtMark(MinecraftServer server, HistorySession session) {
+			latest = session;
+			capturedAt = HistoryRuntime.of(server).worldClock();
+			CompoundTag tag = new CompoundTag();
+			tag.putByteArray("Payload", new byte[size]);
+			if (!stable) {
+				tag.putLong("Clock", capturedAt);
+				tag.putString("Source", session.source().toString());
+			}
+			return tag;
+		}
+
+		@Override
+		public AtomicRollbackJournal.Entry prepareRestore(MinecraftServer server, HistorySession session,
+				CompoundTag marked, RewindRequest request) {
+			long previous = restoredAt;
+			return AtomicRollbackJournal.entry("gametest_chain_samples", () -> {
+				applies++;
+				restoredAt = marked.getLong("Clock");
+				restoredBytes = marked.getByteArray("Payload").length;
+			}, () -> restoredAt = previous);
+		}
+	}
+
+	// Measure the actual union and leave room for small changes, but less than one new participant version.
+	private static void limitAfter(WorldHistoryScene scene, int points, ChainSession... chains) {
+		scene.helper.runAfterDelay(1 + (points - 1) * STEP, () -> {
+			for (ChainSession chain : chains) {
+				scene.helper.assertTrue(chain.checkpoints() == points, "expected " + points + " samples before limiting");
+			}
+			long measured = HistoryRuntime.of(scene.server).chainBytes();
+			scene.helper.assertTrue(measured >= (long) points * chains.length * IMAGE_BYTES,
+					"the distinct participant versions must be charged: " + measured);
+			HistorySettings.setChainCapForTest(measured + IMAGE_BYTES / 2L);
+		});
+	}
+
+	private static void rewindChain(WorldHistoryScene scene, ChainSession chain, Samples samples) {
+		rewindChain(scene, chain, samples, () -> {});
+	}
+
+	private static void rewindChain(WorldHistoryScene scene, ChainSession chain, Samples samples, Runnable check) {
+		HistoryRuntime runtime = HistoryRuntime.of(scene.server);
+		long[] target = { -1L };
+		WholeWorldSession[] landing = new WholeWorldSession[1];
+		scene.helper.assertTrue(WorldHistory.runAtSafePoint(scene.server, () -> {
+			int age = chain.landingAge();
+			if (age >= DEPTH) {
+				target[0] = runtime.worldClock() - age;
+				if (chain.prepareRewind(RewindRequest.EVERYTHING).run()) {
+					landing[0] = chain.takeLanding();
+					if (landing[0] != null) {
+						scene.track(landing[0]);
+					}
+				}
+			}
+		}), "the chain rewind must be queued");
+		scene.helper.runAfterDelay(1, () -> {
+			scene.helper.assertTrue(landing[0] != null && landing[0].state() == HistorySession.State.OPEN
+					&& samples.applies == 1 && samples.restoredBytes == IMAGE_BYTES && runtime.worldClock() == target[0]
+					&& (samples.stable || samples.restoredAt == target[0]),
+					"the restored image and world clock must match the promised deep landing: " + target[0]);
+			scene.helper.assertTrue(runtime.chainBytes() == 0L && runtime.wholeWorldBytes() == landing[0].usage().bytes()
+					&& runtime.wholeWorldBytes() >= IMAGE_BYTES, "the independent landing must own the sample now");
+			check.run();
+			scene.helper.succeed();
+		});
 	}
 
 	// A chain takes a checkpoint every step. Its rewind lands on the newest one at least its depth old, so between the
@@ -133,7 +232,8 @@ public final class WorldHistoryChainGameTests {
 						unlocked[0] = false;
 						scene.when(() -> !chain.running() && chain.checkpoints() == 0, 25,
 								"the chain drops what it holds when nobody needs it any more", () -> {
-									helper.assertTrue(!HistoryRuntime.anySession && !BlockJournal.active,
+									helper.assertTrue(chain.usage().bytes() == 0L && HistoryRuntime.of(scene.server).chainBytes() == 0L
+											&& !HistoryRuntime.anySession && !BlockJournal.active,
 											"and the service's hooks are off again");
 									helper.succeed();
 								});
@@ -141,30 +241,182 @@ public final class WorldHistoryChainGameTests {
 		});
 	}
 
-	// Over its cap a chain drops its oldest checkpoints. It then is not deep enough to rewind, and says so.
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "share")
+	public static void thirteenUnchangedCheckpointsShareTheirImages(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		Samples samples = new Samples(scene, true);
+		samples.size = 4 * IMAGE_BYTES;
+		BlockPos barrel = scene.at(2, 2, 2);
+		scene.level.setBlockAndUpdate(barrel, Blocks.BARREL.defaultBlockState());
+		scene.level.getBlockEntity(barrel).getPersistentData().putByteArray("Payload", new byte[samples.size]);
+		ChainSession chain = open(scene, ChainRequest.of(JojoMod.resLoc("gametest_chain_share"), 24, STEP)
+				.withRange(WholeWorldRequest.Range.ALL_LOADED));
+		long[] first = new long[1];
+		helper.runAfterDelay(1, () -> {
+			first[0] = chain.usage().bytes();
+			helper.assertTrue(chain.checkpoints() == 1 && first[0] >= 2L * samples.size,
+					"both the barrel and participant must be sampled: " + first[0]);
+		});
+		helper.runAfterDelay(25, () -> {
+			long total = chain.usage().bytes();
+			helper.assertTrue(chain.checkpoints() == 13 && chain.usage().blockEntities() >= 13,
+					"all thirteen checkpoints must still have their own barrel record");
+			helper.assertTrue(total >= 2L * samples.size && total < 2 * first[0]
+					&& HistoryRuntime.of(scene.server).chainBytes() == total,
+					"unchanged images must be charged once across thirteen checkpoints: " + first[0] + " -> " + total);
+			chain.close();
+			helper.assertTrue(HistoryRuntime.of(scene.server).chainBytes() == 0L, "closing the chain releases its images");
+			helper.succeed();
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "union")
+	public static void twoChainsCountTheUnionOfTheirImages(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		Samples samples = new Samples(scene, true);
+		HistoryRuntime runtime = HistoryRuntime.of(scene.server);
+		ChainSession first = open(scene, ChainRequest.of(JojoMod.resLoc("gametest_chain_first"), DEPTH, STEP));
+		ChainSession second = open(scene, ChainRequest.of(JojoMod.resLoc("gametest_chain_second"), DEPTH, STEP));
+		helper.runAfterDelay(DEPTH + 1, () -> {
+			long one = first.usage().bytes();
+			long two = second.usage().bytes();
+			long both = runtime.chainBytes();
+			helper.assertTrue(one >= IMAGE_BYTES && two >= IMAGE_BYTES && both >= Math.max(one, two)
+					&& both <= one + two - IMAGE_BYTES, "the chains share one payload: " + one + " + " + two + " -> " + both);
+			first.close();
+			helper.assertTrue(second.canRewind() && second.usage().bytes() == two && runtime.chainBytes() == two,
+					"the second chain still holds the entire image");
+			rewindChain(scene, second, samples);
+		});
+	}
+
+	// A single surviving checkpoint must never become an indefinitely old landing.
 	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "cap")
 	public static void aChainOverItsCapDropsItsOldestCheckpoints(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
-		scene.floor(2);
-		scene.afterTest(() -> HistorySettings.setChainCapForTest(null));
-		ChainSession chain = open(scene, ChainRequest.of(JojoMod.resLoc("gametest_chain_cap"), DEPTH, STEP)
-				.withRange(WholeWorldRequest.Range.ALL_LOADED));
-
-		helper.runAfterDelay(7, () -> {
-			int held = chain.checkpoints();
-			long bytes = chain.usage().bytes();
-			helper.assertTrue(held >= 3 && bytes > 0L, "Fixture: the chain holds several checkpoints: " + held);
-			// room for one checkpoint and a half
-			HistorySettings.setChainCapForTest(bytes / held * 3L / 2L);
-		});
-		helper.runAfterDelay(9, () -> {
-			helper.assertTrue(chain.checkpoints() <= 2 && chain.usage().bytes() <= HistorySettings.chainMaxBytes(),
-					"the oldest checkpoints were dropped until the chain was under its cap: " + chain.checkpoints());
-			helper.assertTrue(!chain.canRewind()
+		new Samples(scene, false);
+		ChainSession chain = open(scene, ChainRequest.of(JojoMod.resLoc("gametest_chain_cap"), DEPTH, STEP));
+		limitAfter(scene, 1, chain);
+		helper.runAfterDelay(DEPTH + STEP + 1, () -> {
+			helper.assertTrue(chain.checkpoints() < 2 && chain.usage().bytes() <= HistorySettings.chainMaxBytes(),
+					"the cap holds less than a pair: " + chain.checkpoints());
+			helper.assertTrue(!chain.canRewind() && chain.landingAge() == -1
 					&& chain.prepareRewind(RewindRequest.EVERYTHING).refusal() == HistoryRefusal.NO_CHECKPOINT,
-					"and the chain, which would be deep enough by now, cannot rewind");
+					"a chain without room for a pair cannot rewind");
 			helper.assertTrue(chain.state() == HistorySession.State.OPEN && chain.running(), "it goes on all the same");
+			HistorySettings.setChainCapForTest(null);
+		});
+		helper.runAfterDelay(2 * DEPTH + 2 * STEP + 1, () -> {
+			helper.assertTrue(chain.canRewind() && chain.landingAge() >= DEPTH,
+					"the chain must recover after the cap is lifted");
 			helper.succeed();
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "thin")
+	public static void aThinnedChainKeepsADeepLandingAndTheNewestSample(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		Samples samples = new Samples(scene, false);
+		ChainSession chain = open(scene, ChainRequest.of(JojoMod.resLoc("gametest_chain_thin"), DEPTH, STEP));
+		limitAfter(scene, 3, chain);
+		helper.runAfterDelay(DEPTH + 1, () -> {
+			helper.assertTrue(chain.checkpoints() == 3 && chain.usage().bytes() <= HistorySettings.chainMaxBytes()
+					&& chain.canRewind() && chain.landingAge() == DEPTH, "thinning must preserve the first deep landing");
+			helper.assertTrue(samples.capturedAt == HistoryRuntime.of(scene.server).worldClock()
+					&& samples.latest.state() == HistorySession.State.OPEN, "the newest sample must survive thinning");
+			rewindChain(scene, chain, samples);
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "pair")
+	public static void aTwoPointChainAdvancesItsLanding(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		Samples samples = new Samples(scene, false);
+		HistoryRuntime runtime = HistoryRuntime.of(scene.server);
+		ChainSession chain = open(scene, ChainRequest.of(JojoMod.resLoc("gametest_chain_pair"), DEPTH, STEP));
+		limitAfter(scene, 2, chain);
+		long[] previous = { -1L };
+		for (int depth = 1; depth <= 4; depth++) {
+			helper.runAfterDelay(depth * DEPTH + 1, () -> {
+				int age = chain.landingAge();
+				long target = runtime.worldClock() - age;
+				helper.assertTrue(chain.checkpoints() == 2 && chain.usage().bytes() <= HistorySettings.chainMaxBytes()
+						&& chain.canRewind() && age >= DEPTH && target > previous[0],
+						"a pair must keep advancing its deep landing: " + previous[0] + " -> " + target + ", age " + age);
+				previous[0] = target;
+			});
+		}
+		helper.runAfterDelay(4 * DEPTH + 2, () -> rewindChain(scene, chain, samples));
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "oversized")
+	public static void aNewOversizedCheckpointDoesNotDestroyAValidLanding(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		Samples samples = new Samples(scene, false);
+		ChainSession chain = open(scene, ChainRequest.of(JojoMod.resLoc("gametest_chain_oversized"), DEPTH, STEP));
+		limitAfter(scene, 4, chain);
+		helper.runAfterDelay(DEPTH + STEP, () -> {
+			helper.assertTrue(chain.canRewind(), "the chain starts with a valid landing");
+			samples.size = Math.toIntExact(HistorySettings.chainMaxBytes() + 1L);
+		});
+		helper.runAfterDelay(DEPTH + STEP + 1, () -> {
+			helper.assertTrue(samples.capturedAt == HistoryRuntime.of(scene.server).worldClock()
+					&& samples.latest.state() == HistorySession.State.CLOSED, "the oversized candidate must be discarded");
+			helper.assertTrue(chain.canRewind() && chain.landingAge() >= DEPTH && chain.checkpoints() >= 2
+					&& chain.usage().bytes() <= HistorySettings.chainMaxBytes(), "the earlier pair must remain usable");
+			samples.size = IMAGE_BYTES;
+			rewindChain(scene, chain, samples);
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "competition")
+	public static void twoChainsRetainDeepLandingsUnderPressure(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		new Samples(scene, false);
+		ChainSession first = open(scene, ChainRequest.of(JojoMod.resLoc("gametest_chain_a"), DEPTH, STEP));
+		ChainSession second = open(scene, ChainRequest.of(JojoMod.resLoc("gametest_chain_b"), DEPTH, STEP));
+		limitAfter(scene, 2, first, second);
+		helper.runAfterDelay(DEPTH + 1, () -> {
+			helper.assertTrue(HistoryRuntime.of(scene.server).chainBytes() <= HistorySettings.chainMaxBytes(),
+					"the combined budget must hold");
+			for (ChainSession chain : List.of(first, second)) {
+				helper.assertTrue(chain.checkpoints() == 2 && chain.canRewind() && chain.landingAge() >= DEPTH,
+						"both chains can afford a pair, lost the landing of " + chain.source());
+			}
+			helper.succeed();
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "landing_budget")
+	public static void aLandingMustFitTheIndependentSessionBudget(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		Samples samples = new Samples(scene, false);
+		scene.afterTest(() -> HistorySettings.setMemoryCapForTest(null));
+		ChainSession chain = open(scene, ChainRequest.of(JojoMod.resLoc("gametest_chain_landing_budget"), DEPTH, STEP)
+				.withRange(WholeWorldRequest.Range.ALL_LOADED));
+		BlockPos changed = scene.at(2, 2, 2);
+		HistoryRefusal[] refusal = new HistoryRefusal[1];
+		boolean[] blocked = new boolean[1];
+		helper.runAfterDelay(DEPTH, () -> scene.level.setBlockAndUpdate(changed, Blocks.DIAMOND_BLOCK.defaultBlockState()));
+		helper.runAfterDelay(DEPTH + 1, () -> {
+			helper.assertTrue(chain.canRewind(), "the chain has a deep landing");
+			helper.assertTrue(WorldHistory.runAtSafePoint(scene.server, () -> {
+				RewindTransaction staged = chain.prepareRewind(RewindRequest.EVERYTHING);
+				boolean ready = staged.ready();
+				HistorySettings.setMemoryCapForTest(IMAGE_BYTES - 1L);
+				RewindTransaction denied = chain.prepareRewind(RewindRequest.EVERYTHING);
+				refusal[0] = denied.refusal();
+				blocked[0] = ready && !staged.run() && !denied.ready() && !denied.run();
+			}), "the landing budget check must be queued");
+		});
+		helper.runAfterDelay(DEPTH + 2, () -> {
+			helper.assertTrue(refusal[0] == HistoryRefusal.BUDGET && blocked[0] && samples.applies == 0
+					&& scene.level.getBlockState(changed).is(Blocks.DIAMOND_BLOCK) && chain.canRewind()
+					&& HistoryRuntime.of(scene.server).wholeWorldBytes() == 0L,
+					"an unaffordable landing must be refused before applying anything, even after staging: " + refusal[0]);
+			HistorySettings.setMemoryCapForTest(null);
+			rewindChain(scene, chain, samples, () -> helper.assertTrue(scene.level.getBlockState(changed).isAir(),
+					"after raising the cap the same change can be rewound"));
 		});
 	}
 }
