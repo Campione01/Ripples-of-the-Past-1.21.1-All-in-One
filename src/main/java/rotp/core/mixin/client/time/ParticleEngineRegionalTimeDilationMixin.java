@@ -10,6 +10,7 @@ import rotp.core.api.client.time.ClientRegionalTimeDilationPolicies;
 import rotp.core.api.client.time.ClientRegionalTimeDilationQuery;
 import rotp.core.api.client.time.ClientRegionalTimeDilationSurface;
 import rotp.core.client.particle.RegionalParticleTicks;
+import rotp.core.client.timeflow.ClientTimerRegionalFactor;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.particle.Particle;
@@ -28,11 +29,13 @@ public abstract class ParticleEngineRegionalTimeDilationMixin {
 		}
 
 		Vec3 position = particle.getPos();
-		float factor = ClientRegionalTimeDilationPolicies.resolve(
-				new ClientRegionalTimeDilationQuery(
-						ClientRegionalTimeDilationSurface.PARTICLE,
-						position,
-						Minecraft.getInstance().player));
+		float factor = RegionalParticleTicks.tickFactor(
+				ClientRegionalTimeDilationPolicies.resolve(
+						new ClientRegionalTimeDilationQuery(
+								ClientRegionalTimeDilationSurface.PARTICLE,
+								position,
+								Minecraft.getInstance().player)),
+				ClientTimerRegionalFactor.current());
 		if (RegionalParticleTicks.skipsTick(
 				(RegionalParticleTicks.Holder) particle,
 				factor)) {
