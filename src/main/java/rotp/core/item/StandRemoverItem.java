@@ -1,16 +1,13 @@
 package rotp.core.item;
 
 import java.util.List;
-import java.util.Optional;
 
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.StandPowerTransitions.Result;
 import rotp.core.api.stand.StandPowerTransitions.TransitionContext;
 import rotp.core.core.JojoMod;
-import rotp.core.mechanics.standdisc.StandDiscItem;
-import rotp.core.powersystem.standpower.StandInstance;
+import rotp.core.mechanics.standdisc.StandDiscEject;
 import rotp.core.powersystem.standpower.StandPower;
-import rotp.core.util.functions.ItemUtil;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -99,21 +96,13 @@ public class StandRemoverItem extends Item {
 		TransitionContext context =
 				new TransitionContext(mode.sourceId(), actor);
 		Result result;
-		ItemStack ejectedDisc = ItemStack.EMPTY;
 		switch (mode) {
 		case REMOVE:
 			result = StandPowerTransitions.clear(power, context);
 			break;
 		case EJECT:
-			Optional<StandInstance> current = power.getStandInstance()
-					.map(StandInstance::copy);
-			if (current.isEmpty()) {
-				return false;
-			}
-			StandInstance exactStand = current.get();
-			ejectedDisc = StandDiscItem.withStand(exactStand);
-			result = StandPowerTransitions.extract(
-					power, exactStand.getStandId(), context);
+			// 1.16 putOutStand: the ejected Stand stays taken
+			result = StandDiscEject.eject(power, target, context);
 			break;
 		case FULL_CLEAR:
 			result = StandPowerTransitions.fullReset(power, context);
@@ -121,17 +110,8 @@ public class StandRemoverItem extends Item {
 		default:
 			throw new IllegalStateException("Unhandled mode: " + mode);
 		}
-
-		if (!result.applied()) {
-			return false;
-		}
 		// FULL_CLEAR's Arrow cost reset is in StandPower.applyDestructiveTransition
-		if (!ejectedDisc.isEmpty()) {
-			// 1.16 putOutStand: the ejected Stand stays taken
-			StandDiscItem.markPutOut(target, ejectedDisc);
-			ItemUtil.giveItemTo(target, ejectedDisc, true);
-		}
-		return true;
+		return result.applied();
 	}
 
 	@Override

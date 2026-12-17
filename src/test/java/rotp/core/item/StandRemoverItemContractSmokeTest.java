@@ -69,25 +69,33 @@ public final class StandRemoverItemContractSmokeTest {
 		String itemSource = read(root.resolve(
 				"src/main/java/rotp/core/item/"
 				+ "StandRemoverItem.java"));
-		int discPreflight = itemSource.indexOf(
-				"ejectedDisc = StandDiscItem.withStand(exactStand)");
-		int extraction = itemSource.indexOf(
-				"result = StandPowerTransitions.extract(");
-		int appliedCheck = itemSource.indexOf("if (!result.applied())");
+		// the item and a player's own eject share one eject
+		String ejectSource = read(root.resolve(
+				"src/main/java/rotp/core/mechanics/standdisc/"
+				+ "StandDiscEject.java"));
+		check(itemSource.contains(
+				"result = StandDiscEject.eject(power, target, context);"),
+				"the eject item must use the shared eject");
+		int discPreflight = ejectSource.indexOf(
+				"ItemStack disc = StandDiscItem.withStand(exactStand);");
+		int extraction = ejectSource.indexOf(
+				"StandPowerTransitions.extract(");
+		int appliedCheck = ejectSource.indexOf("if (result.applied())");
+		int putOut = ejectSource.indexOf("StandDiscItem.markPutOut(user, disc);");
 		int playerCommit = itemSource.indexOf(
 				"if (!useOn(player, player))");
 		int playerConsumption = itemSource.indexOf(
 				"stack.shrink(1);", playerCommit);
 		check(discPreflight >= 0 && discPreflight < extraction,
 				"eject disc must be constructed before mutation");
-		check(extraction < appliedCheck,
+		check(extraction < appliedCheck && appliedCheck < putOut,
 				"eject delivery must check the transaction result");
 		check(playerCommit >= 0 && playerCommit < playerConsumption,
 				"player item must be consumed only after commit");
 		check(itemSource.contains(
 				"DispenserBlock.registerBehavior(this"),
 				"dispenser behavior missing");
-		check(itemSource.contains("ItemUtil.giveItemTo("),
+		check(ejectSource.contains("ItemUtil.giveItemTo("),
 				"exact inventory-or-drop delivery missing");
 
 		String registration = read(root.resolve(
