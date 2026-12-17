@@ -40,6 +40,8 @@ public class ModParticles {
 	public static final DeferredHolder<ParticleType<?>, SimpleParticleType> KATAKANA_DO = PARTICLES.register("katakana_do", () -> new SimpleParticleType(false));
 
 	public static final DeferredHolder<ParticleType<?>, SimpleParticleType> SOUL_CLOUD = PARTICLES.register("soul_cloud", () -> new SimpleParticleType(false));
+	public static final DeferredHolder<ParticleType<?>, SimpleParticleType> SOUL_MOTE = PARTICLES.register("soul_mote", () -> new SimpleParticleType(false));
+	public static final DeferredHolder<ParticleType<?>, SimpleParticleType> SOUL_PUFF = PARTICLES.register("soul_puff", () -> new SimpleParticleType(false));
 
 	public static final DeferredHolder<ParticleType<?>, SimpleParticleType> AIR_STREAM = PARTICLES.register("air_stream", () -> new SimpleParticleType(false));
 

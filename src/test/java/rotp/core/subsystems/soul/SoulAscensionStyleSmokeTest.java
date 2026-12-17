@@ -1,0 +1,86 @@
+package rotp.core.subsystems.soul;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+import rotp.core.config.client.ClientModSettings;
+import rotp.core.config.client.SoulAscensionStyle;
+import rotp.core.config.editor.ConfigEntry;
+import rotp.core.config.editor.ConfigEntry.Kind;
+import rotp.core.config.editor.ConfigEntry.Side;
+import rotp.core.config.editor.client.ClientConfigEditor;
+import rotp.core.config.editor.client.ConfigWidgetRules;
+
+/** The setting that picks the golden ascension's look: pixel art by default, kept in the settings file, on the Effects page. */
+public final class SoulAscensionStyleSmokeTest {
+	private static final String KEY = "soulAscensionStyle";
+
+	private SoulAscensionStyleSmokeTest() {}
+
+	public static void run() throws IOException {
+		setting();
+		row();
+	}
+
+	public static void main(String[] args) throws IOException {
+		run();
+		System.out.println("Soul ascension style: the default, the settings file and the Effects row checked");
+	}
+
+	private static void setting() throws IOException {
+		check(SoulAscensionStyle.DEFAULT == SoulAscensionStyle.PIXEL
+				&& new ClientModSettings.Settings().soulAscensionStyle == SoulAscensionStyle.PIXEL,
+				"the golden ascension takes the pixel look by default (owner, 12-17)");
+		Path dir = Files.createTempDirectory("rotp-soul-style");
+		try {
+			check(read(dir, "{\"soulAscensionStyle\":\"REALISTIC\"}") == SoulAscensionStyle.REALISTIC,
+					"the realistic look is kept in the settings file");
+			check(read(dir, "{\"soulAscensionStyle\":\"PAINTED\"}") == SoulAscensionStyle.PIXEL,
+					"an unknown look reads as the pixel one");
+			check(read(dir, "{\"soulAscensionStyle\":null}") == SoulAscensionStyle.PIXEL, "a missing look reads as the pixel one");
+			check(read(dir, "{}") == SoulAscensionStyle.PIXEL, "a file from before the setting reads as the pixel look");
+		}
+		finally {
+			try (var files = Files.list(dir)) {
+				for (Path file : files.toList()) {
+					Files.deleteIfExists(file);
+				}
+			}
+			Files.deleteIfExists(dir);
+		}
+	}
+
+	private static void row() {
+		List<ConfigEntry> client = ClientConfigEditor.catalog().stream().filter(ConfigWidgetRules::isCore).toList();
+		ConfigEntry entry = client.stream().filter(candidate -> candidate.key().equals(KEY)).findFirst().orElse(null);
+		check(entry != null, "the settings screen has no row for " + KEY);
+		check(entry.kind() == Kind.ENUM && entry.choices().equals(List.of("PIXEL", "REALISTIC"))
+				&& "PIXEL".equals(entry.defaultValue().getAsString()) && ConfigWidgetRules.isShown(entry),
+				"the row offers " + entry.choices() + " with " + entry.defaultValue() + " as its default, shown "
+						+ ConfigWidgetRules.isShown(entry) + "; expected PIXEL and REALISTIC, PIXEL, shown");
+		String section = ConfigWidgetRules.sections(Side.CLIENT, client).stream()
+				.filter(candidate -> candidate.entries().contains(entry)).map(ConfigWidgetRules.Section::id).findFirst().orElse(null);
+		check("effects".equals(section), "the row is in the section " + section + ", not Effects");
+		check(ConfigWidgetRules.labelKey(entry).equals("jojo_ripples.config.client." + KEY)
+				&& ConfigWidgetRules.optionKey(entry, "PIXEL").equals("jojo_ripples.config.option." + KEY + ".pixel")
+				&& ConfigWidgetRules.optionKey(entry, "REALISTIC").equals("jojo_ripples.config.option." + KEY + ".realistic"),
+				"the row's text keys are " + ConfigWidgetRules.labelKey(entry) + ", " + ConfigWidgetRules.optionKey(entry, "PIXEL")
+						+ ", " + ConfigWidgetRules.optionKey(entry, "REALISTIC") + "; LANG-REQUESTS names other keys");
+	}
+
+	private static SoulAscensionStyle read(Path dir, String json) throws IOException {
+		File file = dir.resolve("settings.json").toFile();
+		Files.writeString(file.toPath(), json, StandardCharsets.UTF_8);
+		return ClientModSettings.readDetached(file).soulAscensionStyle;
+	}
+
+	private static void check(boolean condition, String message) {
+		if (!condition) {
+			throw new AssertionError(message);
+		}
+	}
+}

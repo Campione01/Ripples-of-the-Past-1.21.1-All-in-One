@@ -87,6 +87,7 @@ public class ClientModSettings {
 		public float cameraShakeStrength = DEFAULT_HIT_FEEL_STRENGTH;
 		/** How many ticks before a fated moment its gold phantom appears (rotp.core.api.phantom.PhantomMoments). */
 		public int phantomMomentLeadTicks = PhantomMoments.DEFAULT_LEAD_TICKS;
+		public SoulAscensionStyle soulAscensionStyle = SoulAscensionStyle.DEFAULT;
 		public boolean toggleDisableHotbars = false;
 		public boolean tutorialEnabled = true;
 		/** Where the player moved HUD elements to (the HUD layout editor); an element with no entry sits at its default. */
@@ -137,6 +138,9 @@ public class ClientModSettings {
 			}
 			phantomMomentLeadTicks = Math.max(PhantomMoments.MIN_LEAD_TICKS,
 					Math.min(PhantomMoments.MAX_LEAD_TICKS, phantomMomentLeadTicks));
+			if (soulAscensionStyle == null) {
+				soulAscensionStyle = SoulAscensionStyle.DEFAULT;
+			}
 			if (hudLayout == null) {
 				hudLayout = new HudLayoutSettings();
 			}

@@ -104,7 +104,7 @@ public final class ConfigWidgetRules {
 	private static final List<SectionRule> CLIENT_SECTIONS = List.of(
 			section("effects", "characterVoiceLines", ResolveBgmChoice.KEY, ResolveBgmChoice.VOLUME_KEY, "menacingParticles",
 					"ownAfkMenacingFirstPerson", "screenSplash", "hitStop",
-					"hitStopStrength", "cameraShake", "cameraShakeStrength", "resolveShaders", "phantomMomentLeadTicks"),
+					"hitStopStrength", "cameraShake", "cameraShakeStrength", "resolveShaders", "soulAscensionStyle", "phantomMomentLeadTicks"),
 			section("hud", "uiStyle", "showLockedSlots", "compactStandHotbar", "standExpBar", "hudBarNumbers", "resolveHudLayout", "leapIcon",
 					"showBreakBlocksToggle", "showPickUpItemsToggle", "showBeyondRangeToggle", "standStatsTranslucency", "standStatsInvertBnW"),
 			section("controls", "abilitySelectionWheel", "abilitySelectionScroll", "releaseToUseAbility", "toggleDisableHotbars",

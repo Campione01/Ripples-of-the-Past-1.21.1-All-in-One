@@ -46,6 +46,8 @@ public final class ModCriteriaTriggers {
     public static final DeferredHolder<CriterionTrigger<?>, NoConditionsTrigger> AFK = TRIGGER_TYPES.register("afk", NoConditionsTrigger::new);
     public static final DeferredHolder<CriterionTrigger<?>, GetPowerTrigger> GET_POWER = TRIGGER_TYPES.register("get_power", GetPowerTrigger::new);
     public static final DeferredHolder<CriterionTrigger<?>, NoConditionsTrigger> SOUL_ASCENSION = TRIGGER_TYPES.register("soul_ascension", NoConditionsTrigger::new);
+    // the soul of a user who died in Resolve rises (jojo/sleeping_slave)
+    public static final DeferredHolder<CriterionTrigger<?>, NoConditionsTrigger> RESOLVE_SOUL_ASCENSION = TRIGGER_TYPES.register("resolve_soul_ascension", NoConditionsTrigger::new);
     public static final DeferredHolder<CriterionTrigger<?>, NoConditionsTrigger> ABANDON_HAMON = TRIGGER_TYPES.register("abandon_hamon", NoConditionsTrigger::new);
     public static final DeferredHolder<CriterionTrigger<?>, NoConditionsTrigger> SUMMON_STAND = TRIGGER_TYPES.register("summon_stand", NoConditionsTrigger::new);
     public static final DeferredHolder<CriterionTrigger<?>, RpsGameTrigger> RPS_GAME = TRIGGER_TYPES.register("rps_game", RpsGameTrigger::new);
@@ -494,6 +496,13 @@ public final class ModCriteriaTriggers {
             return;
         }
         SOUL_ASCENSION.get().trigger(player);
+    }
+
+    public static void triggerResolveSoulAscension(ServerPlayer player) {
+        if (simulated(player)) {
+            return;
+        }
+        RESOLVE_SOUL_ASCENSION.get().trigger(player);
     }
 
     public static void triggerSummonStand(ServerPlayer player) {

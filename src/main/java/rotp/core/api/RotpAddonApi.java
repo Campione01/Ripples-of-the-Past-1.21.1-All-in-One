@@ -138,6 +138,9 @@ public final class RotpAddonApi {
 			"carried_passenger_action_hooks_v1";
 	public static final String FEATURE_SOUL_RESOLVE_ELIGIBILITY_PROVIDERS_V1 =
 			"soul_resolve_eligibility_providers_v1";
+	/** {@link rotp.core.api.soul.SoulAscensionSuppressionProviders}: deaths whose soul does not ascend. */
+	public static final String FEATURE_SOUL_ASCENSION_SUPPRESSION_V1 =
+			"soul_ascension_suppression_v1";
 	public static final String FEATURE_ABILITY_SELECTION_VISUAL_POLICIES_V1 =
 			"ability_selection_visual_policies_v1";
 	/**
@@ -689,6 +692,7 @@ public final class RotpAddonApi {
 			FEATURE_CLIENT_ENTITY_CONTROLLER_LOCAL_CAMERA_V1,
 			FEATURE_CARRIED_PASSENGER_ACTION_HOOKS_V1,
 			FEATURE_SOUL_RESOLVE_ELIGIBILITY_PROVIDERS_V1,
+			FEATURE_SOUL_ASCENSION_SUPPRESSION_V1,
 			FEATURE_ABILITY_SELECTION_VISUAL_POLICIES_V1,
 			FEATURE_ABILITY_HOTBAR_VISIBILITY_V1,
 			FEATURE_CREEPER_FUSE_SUPPRESSION_PROVIDERS_V1,

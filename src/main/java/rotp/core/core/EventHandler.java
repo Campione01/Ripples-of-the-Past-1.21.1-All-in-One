@@ -239,7 +239,7 @@ public class EventHandler {
 		if (standPower != null) {
 			standPower.userStandEffects.onStandUserDeath(dead);
 			dropStandDiscOnDeath(dead, standPower);
-			standPower.spawnSoulOnDeath();
+			standPower.spawnSoulOnDeath(event.getSource());
 		}
 		MobEffectInstance freezeEffect = dead.getEffect(ModStatusEffects.FREEZE);
 		if (freezeEffect != null && freezeEffect.getAmplifier() >= 3 && !(dead instanceof ServerPlayer)
