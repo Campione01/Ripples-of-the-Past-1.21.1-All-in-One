@@ -32,6 +32,7 @@ import rotp.core.mixin.history.ServerLevelHistoryAccessor;
 import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.history.HistorySettings;
 import rotp.core.subsystems.history.pending.ChunkPatch;
+import rotp.core.subsystems.history.session.WholeWorldSessionImpl;
 import rotp.core.subsystems.history.pending.PendingStore;
 import rotp.core.subsystems.history.pending.PendingWork;
 import rotp.core.subsystems.history.world.LoadedChunks;
@@ -317,6 +318,54 @@ public final class WorldHistoryDataGameTests {
 		helper.succeed();
 	}
 
+	@GameTest(template = "empty", timeoutTicks = 50, batch = BATCH + "shared_images")
+	public static void twoMarksShareImagesAndReleaseTheirOwnReferences(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		HistoryRuntime runtime = HistoryRuntime.of(scene.server);
+		ServerLevel level = scene.level;
+		String firstName = "jojo_ripples_history_test_first";
+		String secondName = "jojo_ripples_history_test_second";
+		Counter.fetch(level, firstName).set(321);
+		Counter.fetch(level, secondName).set(321);
+		BlockPos pos = scene.at(2, 2, 2);
+		level.setBlockAndUpdate(pos, Blocks.BARREL.defaultBlockState());
+		BarrelBlockEntity barrel = (BarrelBlockEntity) level.getBlockEntity(pos);
+		barrel.setItem(0, new ItemStack(Items.GOLD_INGOT, 3));
+		WholeWorldSessionImpl first = (WholeWorldSessionImpl) scene.open("shared_one");
+		WholeWorldSessionImpl second = (WholeWorldSessionImpl) scene.open("shared_two");
+		helper.runAfterDelay(1, () -> {
+			var a = first.levels.get(level.dimension());
+			var b = second.levels.get(level.dimension());
+			var chunk = level.getChunkAt(pos);
+			long key = chunk.getPos().toLong();
+			helper.assertTrue(a.savedData.get(firstName).data() == b.savedData.get(firstName).data()
+					&& a.savedData.get(firstName).data() == a.savedData.get(secondName).data()
+					&& a.chunks.get(key).blockEntities.get(pos.asLong()) == b.chunks.get(key).blockEntities.get(pos.asLong()),
+					"identical saved and block entity images must share storage within and across marks");
+			helper.assertTrue(runtime.wholeWorldBytes() < first.usage().bytes() + second.usage().bytes(),
+					"the budget must count the union");
+			first.chunkUnloaded(level, chunk);
+			helper.assertTrue(!a.chunks.containsKey(key) && b.chunks.containsKey(key), "only one sample was unloaded");
+			first.chunkLoaded(level, chunk);
+			helper.assertTrue(a.chunks.get(key).blockEntities.get(pos.asLong()) == b.chunks.get(key).blockEntities.get(pos.asLong()),
+					"the remaining owner must keep the canonical image alive");
+			first.close();
+			first.close();
+			helper.assertTrue(runtime.wholeWorldBytes() == second.usage().bytes(), "one mark remains");
+			barrel.clearContent();
+			scene.rewind(second, RewindRequest.EVERYTHING);
+		});
+		helper.runAfterDelay(2, () -> {
+			scene.rewound();
+			helper.assertTrue(level.getBlockEntity(pos) instanceof BarrelBlockEntity back
+					&& back.getItem(0).is(Items.GOLD_INGOT) && back.getItem(0).getCount() == 3,
+					"the surviving mark must still restore the barrel");
+			second.close();
+			helper.assertTrue(runtime.wholeWorldBytes() == 0, "all image references must be released");
+			helper.succeed();
+		});
+	}
+
 	// The memory cap: a session that goes over it stops recording at once and is closed at the tick's end, with what it
 	// held freed; and no new session opens while the cap is reached.
 	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "budget")
@@ -342,6 +391,7 @@ public final class WorldHistoryDataGameTests {
 			helper.assertTrue(session.state() == HistorySession.State.CLOSED
 					&& session.closeReason() == HistoryCloseReason.BUDGET && session.usage().bytes() == 0L,
 					"it was closed at the tick's end and holds nothing: " + session.closeReason());
+			helper.assertTrue(HistoryRuntime.of(scene.server).wholeWorldBytes() == 0L, "closed mark still billed");
 			HistorySettings.setMemoryCapForTest(0L);
 			helper.assertTrue(!WorldHistory.openWholeWorld(scene.server,
 					WholeWorldRequest.of(JojoMod.resLoc("gametest_budget_second"), null)).opened(),

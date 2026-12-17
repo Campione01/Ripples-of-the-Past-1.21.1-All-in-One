@@ -104,19 +104,20 @@ public final class SimulatedCopyWorldWritesGameTests {
 	}
 
 	// a copy that has its real turtle's UUID: its death must not take the real turtle's room apart
-	@GameTest(template = "empty", timeoutTicks = 220)
+	// The test's private SavedData stays installed while the server advances its queued evacuation.
+	@GameTest(template = "empty", timeoutTicks = 220, batch = "mr_president_simulated_copy")
 	public static void aCocoJumbosCopyRemovedLeavesTheRoomOfItsUuidAlone(GameTestHelper helper) {
 		ResourceLocation rule = JojoMod.resLoc("gametest_sim_coco_remove");
 		MinecraftServer server = helper.getLevel().getServer();
-		MrPresidentRoomStateOwner rooms = MrPresidentRoomStateOwner.get(server);
 		CocoJumboTurtleEntity copy = mrPresidentTurtle(helper);
 		Pig pig = helper.spawnWithNoFreeWill(EntityType.PIG, new BlockPos(3, 2, 3));
+		pig.setNoGravity(true);
 		UUID pigId = pig.getUUID();
+		var fixture = MrPresidentRoomFixture.reserved(helper, copy.getUUID(), pigId, 3);
+		MrPresidentRoomStateOwner rooms = fixture.rooms;
 		helper.testInfo.addListener(new GameTestListener() {
 			private void clean() {
-				Entity entity = live(server, pigId);
-				if (entity != null) entity.discard();
-				forget(rooms, copy.getUUID());
+				fixture.close();
 			}
 			@Override public void testStructureLoaded(GameTestInfo test) {}
 			@Override public void testPassed(GameTestInfo test, GameTestRunner runner) { clean(); }
@@ -138,9 +139,15 @@ public final class SimulatedCopyWorldWritesGameTests {
 		helper.assertTrue(inRoom(server, rooms, copy.getUUID(), pigId) && pending.stream().noneMatch(entry ->
 				entry instanceof CompoundTag request && request.hasUUID("Owner") && request.getUUID("Owner").equals(copy.getUUID())),
 				"A simulated Coco Jumbo's death changed or queued cleanup of its real room");
+		// Clear the fixture without loot before CLEAR evacuates the guest. Keep it aloft until the actual return.
+		fixture.clearBlocks();
 		helper.assertTrue(rooms.cleanupRoomForTurtle(server, copy.getUUID()), "Could not queue the real room's cleanup");
-		helper.succeedWhen(() -> helper.assertTrue(!inRoom(server, rooms, copy.getUUID(), pigId),
-				"The queued room cleanup did not put the pig out"));
+		helper.startSequence()
+				.thenWaitUntil(() -> helper.assertTrue(helper.getLevel().getEntity(pigId) instanceof Pig returned
+						&& returned.isAlive() && !inRoom(server, rooms, copy.getUUID(), pigId),
+						"The queued room cleanup did not put the pig out"))
+				.thenExecute(fixture::close)
+				.thenSucceed();
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 20)

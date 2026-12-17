@@ -15,8 +15,12 @@ import net.minecraft.server.level.ServerPlayer;
  *
  * @param source        the ability it belongs to
  * @param depthTicks    how far back a rewind of the chain must reach at least, in ticks of the world's own time
- * @param stepTicks     the distance between two checkpoints; a rewind lands between depthTicks and depthTicks +
- *                      stepTicks back
+ * @param stepTicks     normal sample interval. A rewind normally lands at least one depth and less than one depth
+ *                      plus a step back. Under memory pressure, two-point mode can land up to (but not including)
+ *                      twice the depth back: a landing whose successor the budget dropped is given up at twice the
+ *                      depth, and the chain refuses until a newer sample is a depth old. While no checkpoint can be
+ *                      taken at all (too many entities, failed samples), the last landing stays and grows older, also
+ *                      when the budget dropped its successor before.
  * @param range         the reach of every checkpoint, as for a whole-world session
  * @param neededBy      the chain takes checkpoints only while a player this accepts is online, and holds nothing
  *                      otherwise; null: always

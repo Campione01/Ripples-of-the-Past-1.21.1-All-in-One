@@ -37,7 +37,6 @@ import rotp.core.powersystem.standpower.type.NoSummonStandType;
 import rotp.core.subsystems.ServerDuplicateCounter.StandHolders;
 import rotp.core.subsystems.uniqueness.PlayerStandRegistry;
 import rotp.core.powersystem.standpower.type.StandType;
-import rotp.core.world.dimension.ModDimensions;
 import com.mojang.authlib.GameProfile;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 
@@ -48,6 +47,8 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -169,43 +170,78 @@ public final class BoyIIManMrPresidentGameTests {
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 60)
+	public static void missingRoomDimensionRefusesEntryWithoutAllocatingASection(GameTestHelper helper) {
+		ServerLevel level = helper.getLevel();
+		Players players = new Players(helper);
+		List<String> feedback = new ArrayList<>();
+		FakePlayer owner = new FakePlayer(level, new GameProfile(UUID.randomUUID(), "MissingRoom")) {
+			@Override
+			public void displayClientMessage(Component message, boolean actionBar) {
+				if (message.getContents() instanceof TranslatableContents text) feedback.add(text.getKey());
+			}
+		};
+		try {
+			players.add(owner, ModStands.MR_PRESIDENT.get());
+			Pig pig = helper.spawn(EntityType.PIG, new BlockPos(2, 2, 2));
+			Vec3 start = owner.position();
+			Vec3 pigStart = pig.position();
+			try (var fixture = MrPresidentRoomFixture.missing(helper, owner.getUUID(), pig.getUUID())) {
+				var rooms = fixture.rooms;
+				feedback.clear();
+				helper.assertTrue(!MrPresidentPlayerRooms.kidnap(owner, pig), "Kidnap built a room without its dimension");
+				helper.assertTrue(rooms.kidnapTicksLeft(owner.getUUID(), pig.getUUID()) == 0
+						&& level.getEntity(pig.getUUID()) == pig && pig.position().equals(pigStart),
+						"Refused kidnap moved or timed the pig");
+				helper.assertTrue(!rooms.enterRoom(owner, owner.getUUID()) && owner.level() == level && owner.position().equals(start),
+						"Room entry moved the owner without its dimension");
+				var record = rooms.getForTurtle(owner.getUUID());
+				helper.assertTrue(!record.generated() && record.roomSectionX() == null && record.roomSectionY() == null
+						&& record.roomSectionZ() == null && record.roomLevel() == null && record.enteredEntities().isEmpty(),
+						"Refused entry allocated or generated a room");
+				fixture.assertEmpty();
+				String key = "jojo.message.action_condition.mr_president_room_unavailable";
+				helper.assertTrue(feedback.equals(List.of(key, key)), "Expected a room refusal for both attempts, got " + feedback);
+			}
+		}
+		finally {
+			players.close(ServerSavedData.get(level.getServer()));
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60)
 	public static void mrPresidentKidnapsIntoHisRoomAndLetsGo(GameTestHelper helper) {
 		MinecraftServer server = helper.getLevel().getServer();
 		ServerSavedData data = ServerSavedData.get(server);
 		Players players = new Players(helper);
-		Entity victim = null;
 		try {
 			FakePlayer owner = players.add("MrPresidentOwner", ModStands.MR_PRESIDENT.get());
 			Pig pig = helper.spawn(EntityType.PIG, new BlockPos(2, 2, 2));
 			UUID pigId = pig.getUUID();
-			helper.assertTrue(MrPresidentPlayerRooms.kidnap(owner, pig), "The kidnap was refused");
-			victim = findLive(server, pigId);
-			MrPresidentRoomStateOwner rooms = MrPresidentRoomStateOwner.get(server);
-			helper.assertTrue(victim != null && rooms.isInRoom(server, owner.getUUID(), victim), "The pig is not in the owner's room");
-			// the test server has no room dimension; a room is then made in the level it was entered from, as a turtle's is
-			ServerLevel roomLevel = (ServerLevel) victim.level();
-			helper.assertTrue(roomLevel == server.getLevel(ModDimensions.MR_PRESIDENT) || server.getLevel(ModDimensions.MR_PRESIDENT) == null,
-					"The room is not in the room dimension");
-			helper.assertTrue(rooms.kidnapTicksLeft(owner.getUUID(), pigId) == MrPresidentPlayerRooms.KIDNAP_TICKS,
-					"The kidnap is not timed " + MrPresidentPlayerRooms.KIDNAP_TICKS + " ticks");
+			try (var fixture = MrPresidentRoomFixture.reserved(helper, owner.getUUID(), pigId, 0)) {
+				helper.assertTrue(MrPresidentPlayerRooms.kidnap(owner, pig), "The kidnap was refused");
+				Entity victim = findLive(server, pigId);
+				MrPresidentRoomStateOwner rooms = MrPresidentRoomStateOwner.get(server);
+				helper.assertTrue(victim != null && rooms.isInRoom(server, owner.getUUID(), victim), "The pig is not in the owner's room");
+				ServerLevel roomLevel = fixture.level;
+				helper.assertTrue(victim.level() == roomLevel && roomLevel != owner.level(), "The pig did not cross dimensions");
+				helper.assertTrue(rooms.kidnapTicksLeft(owner.getUUID(), pigId) == MrPresidentPlayerRooms.KIDNAP_TICKS,
+						"The kidnap is not timed " + MrPresidentPlayerRooms.KIDNAP_TICKS + " ticks");
 
-			MrPresidentRoomStateOwner.RoomRecord room = rooms.getForTurtle(owner.getUUID());
-			BlockPos corner = new BlockPos(room.roomSectionX() << 4, room.roomSectionY() << 4, room.roomSectionZ() << 4);
-			helper.assertTrue(roomLevel.getBlockState(corner.offset(12, 6, 11)).is(Blocks.BARREL)
-					&& roomLevel.getBlockEntity(corner.offset(12, 6, 11)) instanceof Container fridge
-					&& fridge.getItem(0).is(Items.HONEY_BOTTLE), "A player's room has no stocked fridge");
+				BlockPos corner = fixture.corner;
+				helper.assertTrue(roomLevel.getBlockState(corner.offset(12, 6, 11)).is(Blocks.BARREL)
+						&& roomLevel.getBlockEntity(corner.offset(12, 6, 11)) instanceof Container fridge
+						&& fridge.getItem(0).is(Items.HONEY_BOTTLE), "A player's room has no stocked fridge");
 
-			rooms.addKidnapped(owner.getUUID(), pigId, 1);
-			rooms.tickKidnapped(server);
-			victim = findLive(server, pigId);
-			helper.assertTrue(victim != null && victim.level() == helper.getLevel() && victim.distanceTo(owner) < 2.0F
-					&& !rooms.isInRoom(server, owner.getUUID(), victim), "The pig did not come back to the owner when its time was up");
-			helper.assertTrue(rooms.kidnapTicksLeft(owner.getUUID(), pigId) == 0, "The ended kidnap is still timed");
+				rooms.addKidnapped(owner.getUUID(), pigId, 1);
+				rooms.tickKidnapped(server);
+				victim = findLive(server, pigId);
+				helper.assertTrue(victim != null && victim.level() == helper.getLevel() && victim.distanceTo(owner) < 2.0F
+						&& !rooms.isInRoom(server, owner.getUUID(), victim), "The pig did not come back to the owner when its time was up");
+				helper.assertTrue(rooms.kidnapTicksLeft(owner.getUUID(), pigId) == 0, "The ended kidnap is still timed");
+			}
 		}
 		finally {
-			if (victim != null) {
-				victim.discard();
-			}
 			players.close(data);
 		}
 		helper.succeed();
@@ -216,28 +252,27 @@ public final class BoyIIManMrPresidentGameTests {
 		MinecraftServer server = helper.getLevel().getServer();
 		ServerSavedData data = ServerSavedData.get(server);
 		Players players = new Players(helper);
-		Entity victim = null;
 		try {
 			FakePlayer owner = players.add("MrPresidentShaker", ModStands.MR_PRESIDENT.get());
 			Pig pig = helper.spawn(EntityType.PIG, new BlockPos(2, 2, 2));
 			UUID pigId = pig.getUUID();
-			helper.assertTrue(MrPresidentPlayerRooms.kidnap(owner, pig), "The kidnap was refused");
-			victim = findLive(server, pigId);
-			helper.assertTrue(victim instanceof LivingEntity, "The kidnapped pig is gone");
-			LivingEntity inside = (LivingEntity) victim;
-			float before = inside.getHealth();
-			float ownerBefore = owner.getHealth();
-			MrPresidentAbility.ShakeKey.shake(owner);
-			helper.assertTrue(Math.abs(before - inside.getHealth() - MrPresidentAbility.ShakeKey.DAMAGE) < 1.0E-3F,
-					"The shake took " + (before - inside.getHealth()) + " health, expected " + MrPresidentAbility.ShakeKey.DAMAGE);
-			helper.assertTrue(inside.hasEffect(ModStatusEffects.STUN), "The shake did not stun the room");
-			helper.assertTrue(owner.getHealth() == ownerBefore && !owner.hasEffect(ModStatusEffects.STUN),
-					"The shake reached the owner outside his room");
+			try (var fixture = MrPresidentRoomFixture.reserved(helper, owner.getUUID(), pigId, 1)) {
+				helper.assertTrue(MrPresidentPlayerRooms.kidnap(owner, pig), "The kidnap was refused");
+				Entity victim = findLive(server, pigId);
+				helper.assertTrue(victim instanceof LivingEntity && victim.level() == fixture.level
+						&& fixture.rooms.isInRoom(server, owner.getUUID(), victim), "The kidnapped pig did not reach the room");
+				LivingEntity inside = (LivingEntity) victim;
+				float before = inside.getHealth();
+				float ownerBefore = owner.getHealth();
+				MrPresidentAbility.ShakeKey.shake(owner);
+				helper.assertTrue(Math.abs(before - inside.getHealth() - MrPresidentAbility.ShakeKey.DAMAGE) < 1.0E-3F,
+						"The shake took " + (before - inside.getHealth()) + " health, expected " + MrPresidentAbility.ShakeKey.DAMAGE);
+				helper.assertTrue(inside.hasEffect(ModStatusEffects.STUN), "The shake did not stun the room");
+				helper.assertTrue(owner.getHealth() == ownerBefore && !owner.hasEffect(ModStatusEffects.STUN),
+						"The shake reached the owner outside his room");
+			}
 		}
 		finally {
-			if (victim != null) {
-				victim.discard();
-			}
 			players.close(data);
 		}
 		helper.succeed();
@@ -365,7 +400,11 @@ public final class BoyIIManMrPresidentGameTests {
 		}
 
 		FakePlayer add(String name, StandType stand) {
-			FakePlayer player = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), name));
+			return add(new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), name)), stand);
+		}
+
+		FakePlayer add(FakePlayer player, StandType stand) {
+			String name = player.getGameProfile().getName();
 			Vec3 position = Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(1 + added.size(), 2, 1)));
 			player.moveTo(position.x, position.y, position.z, 0, 0);
 			added.add(player);

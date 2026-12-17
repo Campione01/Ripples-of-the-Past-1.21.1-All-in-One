@@ -18,6 +18,15 @@ import net.minecraft.nbt.NbtIo;
  */
 public final class TagBytes {
 	private final byte[] bytes;
+	private int contentHash;
+
+	int contentHash() {
+		if (contentHash == 0) {
+			int hash = Arrays.hashCode(bytes);
+			contentHash = hash != 0 ? hash : 1;
+		}
+		return contentHash;
+	}
 
 	private TagBytes(byte[] bytes) {
 		this.bytes = bytes;
