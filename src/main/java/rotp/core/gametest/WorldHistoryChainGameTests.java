@@ -7,6 +7,7 @@ import java.util.function.IntSupplier;
 
 import rotp.core.api.history.ChainRequest;
 import rotp.core.api.history.ChainSession;
+import rotp.core.api.history.HistoryCloseReason;
 import rotp.core.api.history.HistoryParticipant;
 import rotp.core.api.history.HistoryParticipants;
 import rotp.core.api.history.HistoryRefusal;
@@ -595,6 +596,29 @@ public final class WorldHistoryChainGameTests {
 		});
 	}
 
+	// DESIGN 3.5: a sample that fails is lost alone, not the landing before it, which stays usable as it ages.
+	@GameTest(template = "empty", timeoutTicks = 50, batch = BATCH + "failing")
+	public static void failingSamplesLeaveTheLastLandingUsable(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		Samples samples = new Samples(scene, false);
+		ChainSession chain = open(scene, ChainRequest.of(JojoMod.resLoc("gametest_chain_failing"), DEPTH, STEP));
+		helper.runAfterDelay(DEPTH + 1, () -> {
+			helper.assertTrue(chain.canRewind() && samples.captures == 4, "fixture: the chain needs a deep landing");
+			samples.failing = true;
+		});
+		helper.runAfterDelay(3 * DEPTH + 1, () -> {
+			int age = chain.landingAge();
+			helper.assertTrue(samples.captures > 4 && samples.latest.state() == HistorySession.State.CLOSED
+					&& samples.latest.closeReason() == HistoryCloseReason.FAILED,
+					"fixture: the later samples must fail, captures " + samples.captures);
+			helper.assertTrue(chain.canRewind() && age >= 2 * DEPTH
+					&& HistoryRuntime.checkpointRefusal(chain) == HistoryRefusal.NONE
+					&& HistoryRuntime.rewindRefusal(chain) == HistoryRefusal.NONE,
+					"failed samples alone must not retire the landing: age " + age);
+			helper.succeed();
+		});
+	}
+
 	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "miss_then_entities")
 	public static void tooManyEntitiesAfterABudgetMissLeaveTheLandingUsable(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
@@ -641,6 +665,88 @@ public final class WorldHistoryChainGameTests {
 							: samples.captures == 5),
 					"the landing must grow older while no sample can be taken: age " + age + ", captures "
 							+ samples.captures);
+			helper.succeed();
+		});
+	}
+
+	// Another session rewinds the world past a budget miss of the chain. The miss belongs to the undone future: the
+	// chain's earlier landing, kept by a stall, must not expire for it while the chain samples again.
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "undone_miss")
+	public static void aRewindOfAnotherSessionForgetsABudgetMissOfTheUndoneFuture(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		Samples samples = new Samples(scene, false);
+		ModConfigSpec.ConfigValue<Integer> limit = entityLimit(scene);
+		int normal = limit.get();
+		HistoryRuntime runtime = HistoryRuntime.of(scene.server);
+		ChainSession chain = open(scene, ChainRequest.of(JojoMod.resLoc("gametest_chain_undone_miss"), DEPTH, STEP));
+		WholeWorldSession[] other = new WholeWorldSession[1];
+		long[] mark = { -1L };
+		// no samples from DEPTH to 2 * DEPTH: the landing at 2 * STEP gets its successor late
+		helper.runAfterDelay(DEPTH, () -> crowd(helper, limit));
+		helper.runAfterDelay(2 * DEPTH, () -> limit.set(normal));
+		helper.runAfterDelay(2 * DEPTH + 1, () -> other[0] = scene.open("chain_undone_miss"));
+		helper.runAfterDelay(2 * DEPTH + 2, () -> {
+			mark[0] = runtime.worldClock();
+			helper.assertTrue(chain.checkpoints() == 2 && chain.landingAge() == 2 * DEPTH + 1 - 2 * STEP,
+					"fixture: the stalled landing and its late successor, age " + chain.landingAge());
+			HistorySettings.setChainCapForTest(runtime.chainBytes() + 4L * IMAGE_BYTES);
+			samples.size = Math.toIntExact(HistorySettings.chainMaxBytes() + 1L);
+		});
+		helper.runAfterDelay(2 * DEPTH + 3, () -> {
+			helper.assertTrue(samples.capturedAt == runtime.worldClock()
+					&& samples.latest.closeReason() == HistoryCloseReason.BUDGET,
+					"fixture: the sample after the other mark must be over the budget");
+			HistorySettings.setChainCapForTest(null);
+			samples.size = IMAGE_BYTES;
+			scene.rewind(other[0], RewindRequest.EVERYTHING);
+		});
+		helper.runAfterDelay(2 * DEPTH + 4, () -> {
+			scene.rewound();
+			helper.assertTrue(runtime.worldClock() == mark[0] && chain.checkpoints() == 2,
+					"fixture: the world must be back at the other mark with the chain's two earlier points");
+		});
+		helper.runAfterDelay(2 * DEPTH + 7, () -> {
+			int age = chain.landingAge();
+			helper.assertTrue(age == 2 * DEPTH && HistoryRuntime.checkpointRefusal(chain) == HistoryRefusal.NONE,
+					"a budget miss of the undone future must not retire the landing: age " + age + ", "
+							+ HistoryRuntime.checkpointRefusal(chain));
+			helper.succeed();
+		});
+	}
+
+	// Another session rewinds the world past a stall of the chain. The stall belongs to the undone future: it must not
+	// keep a landing that the budget misses after the rewind retire at twice the depth.
+	@GameTest(template = "empty", timeoutTicks = 70, batch = BATCH + "undone_stall")
+	public static void aRewindOfAnotherSessionForgetsAStallOfTheUndoneFuture(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		Samples samples = new Samples(scene, false);
+		ModConfigSpec.ConfigValue<Integer> limit = entityLimit(scene);
+		int normal = limit.get();
+		HistoryRuntime runtime = HistoryRuntime.of(scene.server);
+		ChainSession chain = open(scene, ChainRequest.of(JojoMod.resLoc("gametest_chain_undone_stall"), DEPTH, STEP));
+		WholeWorldSession[] other = new WholeWorldSession[1];
+		int back = 4 * DEPTH + 1;
+		helper.runAfterDelay(DEPTH + 1, () -> other[0] = scene.open("chain_undone_stall"));
+		helper.runAfterDelay(DEPTH + 2, () -> crowd(helper, limit));
+		helper.runAfterDelay(back, () -> {
+			helper.assertTrue(chain.checkpoints() == 2 && chain.landingAge() == 3 * DEPTH,
+					"fixture: the stall must keep the landing past twice the depth, age " + chain.landingAge());
+			limit.set(normal);
+			HistorySettings.setChainCapForTest(runtime.chainBytes() + IMAGE_BYTES);
+			samples.size = Math.toIntExact(HistorySettings.chainMaxBytes() + 1L);
+			scene.rewind(other[0], RewindRequest.EVERYTHING);
+		});
+		helper.runAfterDelay(back + 1, () -> {
+			scene.rewound();
+			helper.assertTrue(chain.checkpoints() == 2, "fixture: the chain's two earlier points must stay");
+		});
+		// back at the other mark every sample is over the budget: the landing just before it expires at twice the depth
+		helper.runAfterDelay(back + 2 * DEPTH - STEP + 1, () -> helper.assertTrue(chain.canRewind()
+				&& chain.landingAge() == 2 * DEPTH - 1, "the landing stays until twice the depth: age " + chain.landingAge()));
+		helper.runAfterDelay(back + 2 * DEPTH - STEP + 2, () -> {
+			helper.assertTrue(!chain.canRewind() && HistoryRuntime.checkpointRefusal(chain) == HistoryRefusal.BUDGET,
+					"a stall of the undone future must not keep the landing: age " + chain.landingAge() + ", "
+							+ HistoryRuntime.checkpointRefusal(chain));
 			helper.succeed();
 		});
 	}

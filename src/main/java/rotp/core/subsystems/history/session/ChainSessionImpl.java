@@ -209,12 +209,9 @@ public final class ChainSessionImpl implements ChainSession {
 			return;
 		}
 		long clock = runtime.worldClock();
-		if (clock < lastClock) {
-			budgetMiss = -1L;
-			stallAt = -1L;
-			retriedFor = -1L;
-		}
-		if (clock < lastClock || (pairCap > 0L && HistorySettings.chainMaxBytes() > pairCap)) {
+		// Back at an earlier mark: what was missed, stalled or planned belongs to a future that is gone.
+		if (clock < lastClock) resetSampling();
+		else if (pairCap > 0L && HistorySettings.chainMaxBytes() > pairCap) {
 			nextSample = 0L;
 			pairCap = 0L;
 		}
@@ -237,9 +234,7 @@ public final class ChainSessionImpl implements ChainSession {
 	private void resetSampling() {
 		nextSample = 0L;
 		pairCap = 0L;
-		budgetMiss = -1L;
-		stallAt = -1L;
-		retriedFor = -1L;
+		budgetMiss = stallAt = retriedFor = -1L;
 		shortage = HistoryRefusal.NO_CHECKPOINT;
 		capTold = false;
 		entityLimitTold = false;
