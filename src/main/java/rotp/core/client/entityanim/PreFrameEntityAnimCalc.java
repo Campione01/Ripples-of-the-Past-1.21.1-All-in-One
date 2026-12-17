@@ -257,8 +257,10 @@ public class PreFrameEntityAnimCalc {
 			StandSkin standSkin = stand != null ? StandSkinsLoader.getInstance().getSkin(stand) : null;
 			ActionAnimIdentifier idleAnim = stand != null ? selectStandIdleAnim(stand, StandEntityRenderer.IDLE_ANIM) : null;
 			@Nullable float[] headLookLimit = null;
+			@Nullable Float headChestLimit = null;
 			if (stand != null) {
 				headLookLimit = standSkin != null ? standSkin.getHeadLookLimit() : null;
+				headChestLimit = standSkin != null ? standSkin.getHeadChestLimit() : null;
 				boolean grabHold = false;
 				String idleRequest = action != null && animVariables.animId != null && animVariables.animId.isIdle()
 						? AnimationSet.requestedIdleKey(animVariables.animId.name(), idleAnim.name()) : null;
@@ -441,6 +443,9 @@ public class PreFrameEntityAnimCalc {
 							model.doMotionTilt(motionTiltVec, pose, idlePose);
 						}
 					}
+				}
+				if (stand != null && headChestLimit != null) {
+					StandHeadChestLimit.apply(pose, headChestLimit);
 				}
 			}
 			else if (rebuffTail != null) {

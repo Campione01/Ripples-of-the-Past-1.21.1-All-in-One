@@ -63,6 +63,7 @@ public class StandSkin {
 	protected float[] renderScale;
 	private boolean surfaceTranslucency = true;
 	@Nullable private float[] headLookLimit;
+	@Nullable private Float headChestLimit;
 	@Nullable private Boolean drawsAura;
 	private List<String> authors = List.of();
 
@@ -169,6 +170,29 @@ public class StandSkin {
 	public static float[] headLookLimitFrom(com.google.gson.JsonObject skinInfo) {
 		if (skinInfo.get("head_look_limit") instanceof com.google.gson.JsonArray limit && limit.size() >= 2) {
 			return new float[] { Math.abs(limit.get(0).getAsFloat()), Math.abs(limit.get(1).getAsFloat()) };
+		}
+		return null;
+	}
+
+	protected void withHeadChestLimit(@Nullable Float limit) {
+		this.headChestLimit = limit;
+	}
+
+	/** Degrees the head may turn away from the chest to either side, the rest turns the body; null for no limit. A skin without its own takes the default skin's. */
+	@Nullable
+	public Float getHeadChestLimit() {
+		if (headChestLimit != null) {
+			return headChestLimit;
+		}
+		return this != defaultSkin && defaultSkin != null ? defaultSkin.headChestLimit : null;
+	}
+
+	/** "head_chest_limit": 60 in skin.json, for a model whose clips already twist the head away from the chest. */
+	@Nullable
+	public static Float headChestLimitFrom(com.google.gson.JsonObject skinInfo) {
+		if (skinInfo.get("head_chest_limit") instanceof com.google.gson.JsonPrimitive limit && limit.isNumber()) {
+			float degrees = Math.abs(limit.getAsFloat());
+			return Float.isFinite(degrees) ? degrees : null;
 		}
 		return null;
 	}

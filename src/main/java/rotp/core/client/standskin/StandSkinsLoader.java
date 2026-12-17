@@ -304,6 +304,7 @@ public class StandSkinsLoader implements PreparableReloadListener {
 		private float[] scale;
 		private boolean surfaceTranslucency = true;
 		private float[] headLookLimit;
+		private Float headChestLimit;
 			private Boolean drawsAura;
 		private List<String> authors = List.of();
 		private Optional<ResourceLocation> storyPart = Optional.empty();
@@ -340,6 +341,7 @@ public class StandSkinsLoader implements PreparableReloadListener {
 			if (scale != null && scale.length >= 2) skin.withScale(scale[0], scale[1]);
 			skin.withSurfaceTranslucency(surfaceTranslucency);
 			skin.withHeadLookLimit(headLookLimit);
+			skin.withHeadChestLimit(headChestLimit);
 			skin.withDrawsAura(drawsAura);
 			skin.withAuthors(authors);
 			if (soundEvents != null) skin.withSoundEvents(soundEvents);
@@ -355,6 +357,7 @@ public class StandSkinsLoader implements PreparableReloadListener {
 		ResourceLocation.CODEC.decode(JsonOps.INSTANCE, skinInfoJson.get("stand_type")).ifSuccess(res -> builder.standId = res.getFirst());
 		builder.surfaceTranslucency = StandSkin.surfaceTranslucencyFrom(skinInfoJson);
 		builder.headLookLimit = StandSkin.headLookLimitFrom(skinInfoJson);
+		builder.headChestLimit = StandSkin.headChestLimitFrom(skinInfoJson);
 		builder.drawsAura = StandSkin.drawsAuraFrom(skinInfoJson);
 		builder.authors = StandSkin.authorsFrom(skinInfoJson);
 		if (skinInfoJson.has("color")) {
