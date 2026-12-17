@@ -9,6 +9,7 @@ import rotp.core.subsystems.soul.SoulAscensionLook.Layout;
 import rotp.core.subsystems.soul.SoulAscensionLook.Lod;
 import rotp.core.subsystems.soul.SoulAscensionLook.Site;
 import rotp.core.subsystems.soul.SoulAscensionLook.Tint;
+import rotp.core.subsystems.soul.SoulDescentLook;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -19,9 +20,10 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
  * The golden ascension's pixel look against Neon's art guide (GUIDE B.2 to B.6, D.2), read from SoulAscensionLook, the
  * common arithmetic the client draws from: the dome forms out of a haze, the curtains and the light follow, the
  * filaments reach down one after another; at the end everything spreads, brightens and thins out smoothly together,
- * the light a little ahead of the clouds; the night makes the clouds deeper and fainter and the light warmer, the
- * filaments bright enough to read as light; the light keeps to a third near the axis; 26 quads near, 12 at middle
- * distance, 2 far; the particles' cadence and caps.
+ * the light a little ahead of the clouds; fading in or out, the clouds give off what they lose in opacity as light, so
+ * that they melt into light instead of greying the sky; the night makes the clouds deeper and fainter and the light
+ * warmer, the filaments bright enough to read as light; the light keeps to a third near the axis; 26 quads near, 12 at
+ * middle distance, 2 far; the particles' cadence and caps.
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -127,12 +129,8 @@ public final class SoulAscensionLookGameTests {
 		near(faults, "outer ring at night", SoulAscensionLook.OUTER_CLOUD_ALPHA * SoulAscensionLook.cloudNightFactor(night),
 				0.5376F);
 		near(faults, "cloud alpha by day", SoulAscensionLook.cloudNightFactor(day), 1.0F);
-		tint(faults, "clouds by day", SoulAscensionLook.cloudTint(day, 100.0F), 1.0F, 1.0F, 1.0F);
-		tint(faults, "clouds at night", SoulAscensionLook.cloudTint(night, 100.0F), 1.0F, 0.94F, 0.80F);
-		// as they dissolve, back to their own pale gold
-		tint(faults, "clouds at night half way through the dissolve", SoulAscensionLook.cloudTint(night, 12.5F), 1.0F,
-				0.97F, 0.90F);
-		tint(faults, "clouds at night at the end", SoulAscensionLook.cloudTint(night, 0.0F), 1.0F, 1.0F, 1.0F);
+		tint(faults, "clouds by day", SoulAscensionLook.cloudTint(day), 1.0F, 1.0F, 1.0F);
+		tint(faults, "clouds at night", SoulAscensionLook.cloudTint(night), 1.0F, 0.94F, 0.80F);
 		tint(faults, "sky light by day", SoulAscensionLook.beamTint(day), 1.0F, 1.0F, 1.0F);
 		tint(faults, "sky light at night", SoulAscensionLook.beamTint(night), 1.0F, 0.88F, 0.55F);
 		// the light 0.88 by day and 0.78 at night, the soul's glow 0.42 and 0.38 (their textures hold the day's)
@@ -165,6 +163,55 @@ public final class SoulAscensionLookGameTests {
 		near(faults, "sky light 3.5 blocks from the axis", SoulAscensionLook.nearAxisFactor(3.5F), 1.0F);
 		helper.assertTrue(faults.isEmpty(), "The golden ascension's day, night and near look leave GUIDE B.4 and B.6: "
 				+ faults);
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void pixelCloudsMeltIntoLightAsTheyFade(GameTestHelper helper) {
+		List<String> faults = new ArrayList<>();
+		near(faults, "light of a cloud at full strength", SoulAscensionLook.cloudGlow(1.0F), 0.0F);
+		near(faults, "light of a cloud gone", SoulAscensionLook.cloudGlow(0.0F), 0.0F);
+		near(faults, "light of the dome at rest", SoulAscensionLook.cloudGlow(SoulAscensionLook.domeFade(100.0F, 100.0F)),
+				0.0F);
+		// fading in or out, opacity and light add up to full: a thin cloud keeps its gold instead of greying the sky
+		List<String> dim = new ArrayList<>();
+		for (int step = 0; step <= 17; step++) {
+			float fade = SoulAscensionLook.CLOUD_GLOW_RAMP + step * 0.05F;
+			float sum = Math.min(fade, 1.0F) + SoulAscensionLook.cloudGlow(fade);
+			if (Math.abs(sum - 1.0F) > EPSILON) {
+				dim.add(String.format("%.2f: %.3f", fade, sum));
+			}
+		}
+		check(faults, dim.isEmpty(), "a fading cloud's opacity and light do not add up to full: " + dim);
+		near(faults, "light of a cloud at a tenth of its opacity", SoulAscensionLook.cloudGlow(0.1F), 0.6F);
+		// the dome forming at ticks 4 and 16, half way through the dissolve, the curtains coming round
+		near(faults, "light of the dome at tick 4", SoulAscensionLook.cloudGlow(SoulAscensionLook.domeFade(4.0F, 196.0F)),
+				0.6F);
+		near(faults, "light of the dome at tick 16",
+				SoulAscensionLook.cloudGlow(SoulAscensionLook.domeFade(16.0F, 184.0F)), 0.6F);
+		near(faults, "light of the dome half way through the dissolve",
+				SoulAscensionLook.cloudGlow(SoulAscensionLook.domeFade(187.5F, 12.5F)), 0.5F);
+		near(faults, "light of the curtains half way in",
+				SoulAscensionLook.cloudGlow(SoulAscensionLook.curtainFade(37.0F, 163.0F)), 0.5F);
+		// the strands never stand opaque: they glow by their own opacity
+		near(faults, "light of the strands at tick 0", SoulAscensionLook.cloudGlow(SoulAscensionLook.wispAlpha(0.0F)), 0.0F);
+		near(faults, "light of the strands at tick 14", SoulAscensionLook.cloudGlow(SoulAscensionLook.wispAlpha(14.0F)),
+				0.52F);
+		near(faults, "light of the strands at tick 65", SoulAscensionLook.cloudGlow(SoulAscensionLook.wispAlpha(65.0F)),
+				0.0F);
+		// a descent's crown thins out after the landing the same way
+		near(faults, "light of a descent's crown half way through its dispersal",
+				SoulAscensionLook.cloudGlow(SoulDescentLook.domeFade(60.0F, 50)), 0.5F);
+		// the light comes and goes smoothly: never more than 0.11 a half tick over an ascension
+		float largest = 0.0F;
+		float previous = 0.0F;
+		for (float age = 0.0F; age <= 200.0F; age += 0.5F) {
+			float glow = SoulAscensionLook.cloudGlow(SoulAscensionLook.domeFade(age, 200.0F - age));
+			largest = Math.max(largest, Math.abs(glow - previous));
+			previous = glow;
+		}
+		check(faults, largest <= 0.11F, String.format("the dome's light steps by %.3f in a half tick; at most 0.11", largest));
+		helper.assertTrue(faults.isEmpty(), "The fading clouds do not melt into light: " + faults);
 		helper.succeed();
 	}
 

@@ -27,7 +27,8 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
  * tones lit from above, with no hole in them and loose only along their rim (the holes turned black against the night
  * sky); the veil thinning out toward the ground; the filaments a white-gold core tapered at both ends; motes of a few
  * texels and grains of mist of three to six. The light's cells are stored premultiplied by their alpha, as the light's
- * screen blending (SoulLightRenderType) takes them: their texels are read back to the gold they were painted in.
+ * screen blending (SoulLightRenderType) takes them: their texels are read back to the gold they were painted in. The
+ * glow atlas, the light the clouds give off as they fade, is their cells premultiplied and nothing else.
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -51,6 +52,9 @@ public final class SoulAscensionArtGameTests {
 	private static final Set<Cell> LIGHT_CELLS = Set.of(Cell.GLOW, Cell.GLOW_RESOLVE_UP, Cell.SOURCE,
 			Cell.SOURCE_RESOLVE_UP, Cell.SOURCE_BACK, Cell.VEIL, Cell.FILAMENT_0, Cell.FILAMENT_1, Cell.FILAMENT_2,
 			Cell.FILAMENT_3);
+	private static final Set<Cell> CLOUD_CELLS = Set.of(Cell.CLOUD_0, Cell.CLOUD_1, Cell.CLOUD_2, Cell.CLOUD_BRIGHT_0,
+			Cell.CLOUD_BRIGHT_1, Cell.CLOUD_BRIGHT_2, Cell.CURTAIN_0, Cell.CURTAIN_1, Cell.CURTAIN_BRIGHT_0,
+			Cell.CURTAIN_BRIGHT_1, Cell.WISP_0, Cell.WISP_1);
 
 	/** A step of a stepped glow: colour, alpha (0-255), radius band and the share of its texels shown. */
 	private record Step(int rgb, int alpha, double from, double to, double minShare, double maxShare) {}
@@ -162,6 +166,45 @@ public final class SoulAscensionArtGameTests {
 			}
 		}
 		helper.assertTrue(faults.isEmpty(), "The soul's clouds are not solid inside and loose at the rim: " + faults);
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void soulCloudGlowIsTheCloudsPremultiplied(GameTestHelper helper) {
+		BufferedImage atlas = image(helper, ASSETS + SoulAscensionLook.ATLAS_PATH);
+		BufferedImage glow = image(helper, ASSETS + SoulAscensionLook.GLOW_ATLAS_PATH);
+		List<String> faults = new ArrayList<>();
+		if (glow.getWidth() != atlas.getWidth() || glow.getHeight() != atlas.getHeight()) {
+			faults.add("the glow atlas is " + glow.getWidth() + "x" + glow.getHeight() + "; the atlas's size");
+		}
+		int shown = 0;
+		int stray = 0;
+		List<String> wrong = new ArrayList<>();
+		for (int y = 0; y < Math.min(glow.getHeight(), atlas.getHeight()); y++) {
+			for (int x = 0; x < Math.min(glow.getWidth(), atlas.getWidth()); x++) {
+				int argb = glow.getRGB(x, y);
+				if (!inCells(CLOUD_CELLS, x, y)) {
+					stray += alpha(argb) > 0 ? 1 : 0;
+					continue;
+				}
+				int painted = atlas.getRGB(x, y);
+				int a = alpha(painted);
+				shown += a > 0 ? 1 : 0;
+				if (alpha(argb) != a || a > 0 && (argb & 0xFFFFFF) != premultiplied(painted & 0xFFFFFF, a)) {
+					if (wrong.size() < 3) {
+						wrong.add(String.format("%d,%d: %08x for %08x", x, y, argb, painted));
+					}
+					else if (wrong.size() == 3) {
+						wrong.add("...");
+					}
+				}
+			}
+		}
+		if (shown == 0 || stray > 0 || !wrong.isEmpty()) {
+			faults.add(shown + " cloud texels; " + stray + " texels outside the cloud, curtain and strand cells; "
+					+ (wrong.isEmpty() ? "none" : wrong) + " unlike the atlas's texel premultiplied");
+		}
+		helper.assertTrue(faults.isEmpty(), "The clouds' glow atlas is not their cells premultiplied: " + faults);
 		helper.succeed();
 	}
 
@@ -536,7 +579,11 @@ public final class SoulAscensionArtGameTests {
 	}
 
 	private static boolean inLight(int x, int y) {
-		for (Cell cell : LIGHT_CELLS) {
+		return inCells(LIGHT_CELLS, x, y);
+	}
+
+	private static boolean inCells(Set<Cell> cells, int x, int y) {
+		for (Cell cell : cells) {
 			if (x >= cell.u && x < cell.u + cell.width && y >= cell.v && y < cell.v + cell.height) {
 				return true;
 			}

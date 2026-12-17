@@ -43,8 +43,10 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 /**
  * Draws a soul's golden ascension in its pixel look (SoulAscensionLook): the light first, screened onto the world
  * (SoulLightRenderType): the warm light and its backing behind the dome's opening, the veil and the filaments down to the
- * ground, the soul's glow; then the clouds in one batch of the Stand translucency queue, sorted back to front and blended
- * over the light: the strands rising from the body, the curtains round the soul's path and the dome's two rings. Souls
+ * ground, the soul's glow; then the light the clouds give off as they fade in or out, screened on in a batch of its own
+ * (the glow atlas holds the cloud cells premultiplied); then the clouds in one batch of the Stand translucency queue,
+ * sorted back to front and blended over the light: the strands rising from the body, the curtains round the soul's path
+ * and the dome's two rings. Souls
  * seen by others are drawn with their entity; the dying player's own soul is the camera, which the level does not draw,
  * so its look is drawn after the entities instead, without the glow and the strands, the curtains fainter. The parts are
  * drawn from a {@link Frame} of values, which a soul's descent onto its body (SoulDescentFx) takes from its own timeline.
@@ -52,6 +54,7 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 @EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
 public final class SoulAscensionFx {
 	static final ResourceLocation ATLAS = JojoMod.resLoc(SoulAscensionLook.ATLAS_PATH);
+	static final ResourceLocation GLOW_ATLAS = JojoMod.resLoc(SoulAscensionLook.GLOW_ATLAS_PATH);
 	private static final float ATLAS_SIZE = SoulAscensionLook.ATLAS_SIZE;
 	// a hair inside each cell, so that a neighbour's edge texels never show at a quad's border
 	private static final float INSET = 0.01F / ATLAS_SIZE;
@@ -136,7 +139,7 @@ public final class SoulAscensionFx {
 				SoulAscensionLook.curtainFade(age, left), SoulAscensionLook.wispAlpha(age), SoulAscensionLook.wispRise(age),
 				SoulAscensionLook.sourceFade(age, left), SoulAscensionLook.sourceScale(left),
 				SoulAscensionLook.veilAlpha(site, resolveUp, age, left, axisDistance), reach, alpha, frames,
-				SoulAscensionLook.cloudTint(site, left), SoulAscensionLook.beamTint(site),
+				SoulAscensionLook.cloudTint(site), SoulAscensionLook.beamTint(site),
 				(cloud, innerRing) -> SoulAscensionLook.brightCloud(left, cloud, innerRing));
 	}
 
@@ -211,6 +214,8 @@ public final class SoulAscensionFx {
 			drawGlow(light, scene, middle, SoulAscensionLook.glowAlpha(
 					SoulEntity.fadeAlpha(lifeLeft, soul.getInitialLifeSpan()), site));
 		}
+		drawCloudGlow(new Quads(buffers.getBuffer(SoulLightRenderType.of(GLOW_ATLAS)), poseStack.last(), camera, true),
+				scene);
 		RenderType clouds = ModRenderTypes.standTranslucentNoDepthWrite(ATLAS);
 		drawClouds(new Quads(buffers.getBuffer(clouds), poseStack.last(), camera, false), scene);
 		return clouds;
@@ -291,17 +296,28 @@ public final class SoulAscensionFx {
 				resolveUp ? Cell.GLOW_RESOLVE_UP : Cell.GLOW, alpha);
 	}
 
+	static void drawClouds(Quads quads, Scene scene) {
+		drawClouds(quads, scene, false);
+	}
+
+	/** The light the clouds give off as they fade in or out (SoulAscensionLook.cloudGlow), in the sky light's colour. */
+	static void drawCloudGlow(Quads quads, Scene scene) {
+		drawClouds(quads, scene, true);
+	}
+
 	// the outer ring, 2.35 out and half of 4.4 wide, spread by 1.12 at the end, stays inside SoulEntity's culling box
 	// (SoulAscensionLook.CROWN_REACH)
-	static void drawClouds(Quads quads, Scene scene) {
+	private static void drawClouds(Quads quads, Scene scene, boolean glow) {
 		Frame frame = scene.frame();
 		Layout layout = scene.layout();
 		float age = frame.age();
 		Brightness brightness = frame.brightness();
-		float night = SoulAscensionLook.cloudNightFactor(scene.site());
-		quads.color(frame.cloudTint());
+		// the night thins the clouds' matter, not their light
+		float night = glow ? 1.0F : SoulAscensionLook.cloudNightFactor(scene.site());
+		quads.color(glow ? frame.beamTint() : frame.cloudTint());
 
-		float wisp = frame.wispAlpha() * night;
+		// the strands never stand opaque: they glow by their own opacity
+		float wisp = glow ? SoulAscensionLook.cloudGlow(frame.wispAlpha()) : frame.wispAlpha() * night;
 		if (layout.wisps() > 0 && !scene.ownView() && wisp > 0.002F) {
 			float rise = frame.wispRise();
 			float out = 0.7F + 0.5F * rise;
@@ -315,8 +331,9 @@ public final class SoulAscensionFx {
 		}
 
 		float spread = frame.spread();
-		float curtain = frame.curtainFade() * SoulAscensionLook.CURTAIN_ALPHA * night
-				* (scene.ownView() ? 0.5F : 1.0F);
+		float curtainFade = frame.curtainFade();
+		float curtain = (glow ? SoulAscensionLook.cloudGlow(curtainFade) : curtainFade) * SoulAscensionLook.CURTAIN_ALPHA
+				* night * (scene.ownView() ? 0.5F : 1.0F);
 		if (layout.curtains() > 0 && curtain > 0.002F) {
 			float height = scene.crownY() - scene.ground();
 			float facing = (float) Mth.atan2(scene.towardZ(), scene.towardX());
@@ -331,7 +348,7 @@ public final class SoulAscensionFx {
 			}
 		}
 
-		float fade = frame.domeFade() * night;
+		float fade = (glow ? SoulAscensionLook.cloudGlow(frame.domeFade()) : frame.domeFade()) * night;
 		if (fade <= 0.002F) {
 			return;
 		}
@@ -393,6 +410,7 @@ public final class SoulAscensionFx {
 		RenderType clouds = render(soul, partialTick, poseStack, buffers, true);
 		if (clouds != null) {
 			buffers.endBatch(SoulLightRenderType.of(ATLAS));
+			buffers.endBatch(SoulLightRenderType.of(GLOW_ATLAS));
 			buffers.endBatch(clouds);
 		}
 	}

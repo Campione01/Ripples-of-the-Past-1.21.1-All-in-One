@@ -37,8 +37,9 @@ import net.minecraft.world.phys.Vec3;
  * Draws one soul's golden descent onto its body in the pixel look (SoulDescentLook), with the ascension's parts
  * (SoulAscensionFx): the soul's still translucent form coming down the light and the body coming through it as it lands;
  * then the light screened on: the warm light behind the opening, the veil and the filaments, the soul's glow and the
- * landing's flash; then the clouds blended over. Positions from the body's feet. Each part is drawn for every descent
- * before the next part starts, so that each batch is drawn once and in that order.
+ * landing's flash; then the light of the clouds as they open and thin out; then the clouds blended over. Positions from
+ * the body's feet. Each part is drawn for every descent before the next part starts, so that each batch is drawn once
+ * and in that order.
  */
 final class SoulDescentFx {
 	private static final int SITE_REFRESH_TICKS = 20;
@@ -102,14 +103,11 @@ final class SoulDescentFx {
 		float veil = SoulAscensionLook.veilAlpha(site, false, STEADY_AGE, STEADY_LEFT, axisDistance)
 				* SoulDescentLook.veilFade(tick, ticks);
 		boolean bright = SoulDescentLook.brightClouds(tick, ticks);
-		// the clouds turn back to their own pale gold as they thin out, as an ascension's do in its last ticks
-		float left = SoulAscensionLook.DISSOLVE_TICKS * after;
 		return new SoulAscensionFx.Frame(tick, false, SoulDescentLook.domeFade(tick, ticks),
 				SoulDescentLook.domeScale(tick, ticks), 1.0F + (SoulAscensionLook.DISSOLVE_SPREAD - 1.0F) * (1.0F - after),
 				SoulDescentLook.curtainFade(tick, ticks), SoulDescentLook.wispAlpha(tick, ticks),
 				SoulDescentLook.wispRise(tick, ticks), SoulDescentLook.sourceFade(tick, ticks), 1.0F, veil, reach, alpha,
-				frames, SoulAscensionLook.cloudTint(site, left), SoulAscensionLook.beamTint(site),
-				(cloud, inner) -> bright);
+				frames, SoulAscensionLook.cloudTint(site), SoulAscensionLook.beamTint(site), (cloud, inner) -> bright);
 	}
 
 	/** The soul's form, lit as the air it comes through, and as it lands the body coming through; into {@code used}. */
@@ -164,6 +162,13 @@ final class SoulDescentFx {
 			light.facing(behind.x, shot.middle() + behind.y, behind.z, FLASH_HALF_WIDTH * grow, FLASH_HALF_HEIGHT * grow,
 					Cell.GLOW_RESOLVE_UP, flash);
 		}
+	}
+
+	/** The light the clouds give off as they open and as they thin out after the landing. */
+	static void drawCloudGlow(Shot shot, MultiBufferSource buffers, Camera camera) {
+		SoulAscensionFx.drawCloudGlow(new SoulAscensionFx.Quads(
+				buffers.getBuffer(SoulLightRenderType.of(SoulAscensionFx.GLOW_ATLAS)), shot.pose().last(), camera, true),
+				shot.scene());
 	}
 
 	/** The clouds: the strands coming down, the curtains and the crown; their render type. */

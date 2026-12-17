@@ -217,6 +217,10 @@ public final class SoulDescentClient {
 			}
 			buffers.endBatch(SoulLightRenderType.of(SoulAscensionFx.ATLAS));
 			for (SoulDescentFx.Shot shot : shots) {
+				SoulDescentFx.drawCloudGlow(shot, buffers, camera);
+			}
+			buffers.endBatch(SoulLightRenderType.of(SoulAscensionFx.GLOW_ATLAS));
+			for (SoulDescentFx.Shot shot : shots) {
 				buffers.endBatch(SoulDescentFx.drawClouds(shot, buffers, camera));
 			}
 		}

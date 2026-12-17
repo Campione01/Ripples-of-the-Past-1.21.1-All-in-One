@@ -15,11 +15,12 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.resources.ResourceLocation;
 
 /**
- * The golden ascension's light (its source, veil, filaments and the soul's glow), screened onto what lies behind it
- * (ONE, ONE_MINUS_SRC_COLOR) through the eyes shader (Iris: spidereyes), without depth write or culling. The light's
- * atlas cells hold premultiplied colours and its quads premultiplied vertex colours, so the shader's output is the light
- * itself: against a night sky it adds on as light does and never turns a faint gold grey or brown, as blending it over
- * the sky did; against a bright sky it tops out instead of burning white. The target's alpha is kept.
+ * The golden ascension's light (its source, veil, filaments and the soul's glow; and, from the glow atlas, the light the
+ * clouds give off as they fade), screened onto what lies behind it (ONE, ONE_MINUS_SRC_COLOR) through the eyes shader
+ * (Iris: spidereyes), without depth write or culling. The light's atlas cells hold premultiplied colours and its quads
+ * premultiplied vertex colours, so the shader's output is the light itself: against a night sky it adds on as light does
+ * and never turns a faint gold grey or brown, as blending it over the sky did; against a bright sky it tops out instead
+ * of burning white. The target's alpha is kept. One type per atlas.
  */
 final class SoulLightRenderType extends RenderType {
 	private static final RenderStateShard.TransparencyStateShard SCREENED_LIGHT =

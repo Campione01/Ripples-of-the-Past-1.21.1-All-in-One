@@ -10,7 +10,8 @@ import net.minecraft.world.level.BlockGetter;
  * path and two strands of gold vapour rising from the body at first; a faint warm veil and five thin filaments of light
  * from the opening to the ground; a soft glow round the soul and a few small motes and grains of mist. The clouds are
  * matter, blended over what lies behind them; the light is screened onto it, so that it never turns grey against a night
- * sky nor burns white against a bright one.
+ * sky nor burns white against a bright one. As they fade in or out, the clouds give off light of their own, screened on
+ * too: a thin cloud melts into light instead of greying the sky behind it.
  * This class is the arithmetic of that look on the soul's ticks and surroundings, kept free of client classes so that
  * the server's tests read it; the client draws it (SoulAscensionFx) and emits its particles (SoulAscensionParticles).
  */
@@ -21,6 +22,8 @@ public final class SoulAscensionLook {
 
 	/** The look's atlas, 128 texels square. */
 	public static final String ATLAS_PATH = "textures/entity/soul/soul_ascension.png";
+	/** The clouds' light: the atlas's cloud, curtain and strand cells again, premultiplied, nothing else. */
+	public static final String GLOW_ATLAS_PATH = "textures/entity/soul/soul_ascension_glow.png";
 	public static final int ATLAS_SIZE = 128;
 
 	/** The atlas cells, in texels. */
@@ -113,7 +116,9 @@ public final class SoulAscensionLook {
 	public static final float NIGHT_VEIL_ALPHA = 0.06F;
 	public static final float NIGHT_SOURCE_FACTOR = 0.78F / 0.88F;
 	public static final float NIGHT_GLOW_FACTOR = 0.38F / 0.42F;
-	/** Vertex colours at night: the clouds' and the sky light's. */
+	/** A fading cloud's light comes up over the first share of its opacity; above it, opacity and light add up to full. */
+	public static final float CLOUD_GLOW_RAMP = 0.15F;
+	/** Vertex colours at night: the clouds' and the sky light's (also the clouds' own light). */
 	public static final Tint NIGHT_CLOUD_TINT = new Tint(1.0F, 0.94F, 0.80F);
 	public static final Tint NIGHT_BEAM_TINT = new Tint(1.0F, 0.88F, 0.55F);
 	/** Under the crown, within this distance of its axis, the sky light keeps to {@link #NEAR_AXIS_BEAM_FACTOR}. */
@@ -179,14 +184,30 @@ public final class SoulAscensionLook {
 		}
 	}
 
-	/** The clouds' colour: deeper at night, back to their own pale gold as they dissolve into light. */
-	public static Tint cloudTint(Site site, float left) {
-		return Tint.WHITE.toward(NIGHT_CLOUD_TINT, site.night() * (1.0F - dissolve(left)));
+	/**
+	 * The clouds' colour: a deeper gold at night, kept as they fade (a paler gold would read as grey smoke in the dark; the
+	 * light they give off as they fade brightens them instead, {@link #cloudGlow}).
+	 */
+	public static Tint cloudTint(Site site) {
+		return Tint.WHITE.toward(NIGHT_CLOUD_TINT, site.night());
 	}
 
-	/** The veil's and the filaments' colour: warmer against a night sky, so that they never read as a grey beam. */
+	/**
+	 * The veil's, the filaments' and the fading clouds' light: warmer against a night sky, so that it never reads as a grey
+	 * beam or brown smoke.
+	 */
 	public static Tint beamTint(Site site) {
 		return Tint.WHITE.toward(NIGHT_BEAM_TINT, site.night());
+	}
+
+	/**
+	 * The light a cloud gives off at {@code fade} of its full opacity, against that opacity: none at full strength nor
+	 * once gone; from {@link #CLOUD_GLOW_RAMP} up, what the cloud has lost in opacity, so that a fading cloud keeps its
+	 * brightness and turns into light rather than into a thin veil over the sky; below, it goes out with the cloud.
+	 */
+	public static float cloudGlow(float fade) {
+		float f = Mth.clamp(fade, 0.0F, 1.0F);
+		return Math.min(1.0F, f / CLOUD_GLOW_RAMP) * (1.0F - f);
 	}
 
 	/**
