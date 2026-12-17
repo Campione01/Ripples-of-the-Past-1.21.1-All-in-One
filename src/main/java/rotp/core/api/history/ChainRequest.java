@@ -15,8 +15,9 @@ import net.minecraft.server.level.ServerPlayer;
  *
  * @param source        the ability it belongs to
  * @param depthTicks    how far back a rewind of the chain must reach at least, in ticks of the world's own time
- * @param stepTicks     the distance between two checkpoints; a rewind lands between depthTicks and depthTicks +
- *                      stepTicks back
+ * @param stepTicks     normal sample interval. A rewind normally lands at least one depth and less than one depth
+ *                      plus a step back. Under memory pressure, two-point mode can land up to (but not including)
+ *                      twice the depth back.
  * @param range         the reach of every checkpoint, as for a whole-world session
  * @param neededBy      the chain takes checkpoints only while a player this accepts is online, and holds nothing
  *                      otherwise; null: always
