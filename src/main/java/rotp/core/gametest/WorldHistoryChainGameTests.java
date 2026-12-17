@@ -1,6 +1,7 @@
 package rotp.core.gametest;
 
 import java.util.List;
+import java.util.function.IntSupplier;
 
 import rotp.core.api.history.ChainRequest;
 import rotp.core.api.history.ChainSession;
@@ -27,7 +28,9 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.block.Blocks;
+import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -401,6 +404,89 @@ public final class WorldHistoryChainGameTests {
 		});
 	}
 
+	@GameTest(template = "empty", timeoutTicks = 50, batch = BATCH + "starved_oversized")
+	public static void aStarvedLandingExpiresWhenTheNextSampleCannotFitAlone(GameTestHelper helper) {
+		starvedLandingExpires(helper, "starved_oversized", () -> Math.toIntExact(HistorySettings.chainMaxBytes() + 1L));
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 50, batch = BATCH + "starved_small")
+	public static void aStarvedLandingExpiresEvenWhenTheNextSampleFitsBesideIt(GameTestHelper helper) {
+		starvedLandingExpires(helper, "starved_small", () -> IMAGE_BYTES / 4);
+	}
+
+	// The budget took the successor of the deep landing: at twice the depth that landing is gone, whatever comes next.
+	private static void starvedLandingExpires(GameTestHelper helper, String name, IntSupplier deadlineSize) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		Samples samples = new Samples(scene, false);
+		ChainSession chain = open(scene, ChainRequest.of(JojoMod.resLoc("gametest_chain_" + name), DEPTH, STEP));
+		limitAfter(scene, 2, chain);
+		helper.runAfterDelay(2 * STEP + DEPTH, () -> samples.size = 2 * IMAGE_BYTES);
+		helper.runAfterDelay(2 * STEP + DEPTH + 1, () -> {
+			helper.assertTrue(chain.landingAge() == DEPTH && samples.latest.state() == HistorySession.State.CLOSED,
+					"fixture: the large successor must be dropped and its landing kept, age " + chain.landingAge());
+			samples.size = deadlineSize.getAsInt();
+		});
+		helper.runAfterDelay(2 * STEP + 2 * DEPTH, () -> helper.assertTrue(chain.landingAge() == 2 * DEPTH - 1
+				&& samples.captures == 4, "the starved landing stays until twice the depth: age " + chain.landingAge()
+						+ ", captures " + samples.captures));
+		helper.runAfterDelay(2 * STEP + 2 * DEPTH + 1, () -> {
+			helper.assertTrue(samples.captures == 5 && !chain.canRewind()
+					&& HistoryRuntime.checkpointRefusal(chain) == HistoryRefusal.BUDGET,
+					"at twice the depth the starved landing must expire: age " + chain.landingAge() + ", "
+							+ HistoryRuntime.checkpointRefusal(chain) + ", captures " + samples.captures);
+			helper.succeed();
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 50, batch = BATCH + "oversized_stream")
+	public static void samplesTooLargeForTheBudgetRetireTheLastLandingAtTwiceTheDepth(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		Samples samples = new Samples(scene, false);
+		ChainSession chain = open(scene, ChainRequest.of(JojoMod.resLoc("gametest_chain_stream"), DEPTH, STEP));
+		limitAfter(scene, 4, chain);
+		helper.runAfterDelay(DEPTH + 2, () -> {
+			helper.assertTrue(chain.canRewind() && samples.captures == 4, "fixture: the chain needs a deep landing");
+			samples.size = Math.toIntExact(HistorySettings.chainMaxBytes() + 1L);
+		});
+		helper.runAfterDelay(3 * DEPTH, () -> {
+			helper.assertTrue(chain.canRewind() && chain.landingAge() == 2 * DEPTH - 1
+					&& samples.latest.state() == HistorySession.State.CLOSED,
+					"the last landing stays until twice the depth: age " + chain.landingAge());
+		});
+		helper.runAfterDelay(3 * DEPTH + 1, () -> {
+			helper.assertTrue(!chain.canRewind() && HistoryRuntime.checkpointRefusal(chain) == HistoryRefusal.BUDGET,
+					"a landing without an affordable successor must expire at twice the depth: age "
+							+ chain.landingAge() + ", " + HistoryRuntime.checkpointRefusal(chain));
+			helper.succeed();
+		});
+	}
+
+	// DESIGN 3.6: too many entities stop the samples, not the budget, so the last landing stays usable as it ages.
+	@GameTest(template = "empty", timeoutTicks = 50, batch = BATCH + "entity_limit")
+	public static void tooManyEntitiesLeaveTheLastLandingUsable(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		Samples samples = new Samples(scene, false);
+		ModConfigSpec.ConfigValue<Integer> limit = HistorySettings.SPEC.getValues()
+				.get(List.of("Whole-world rewind", "maxEntitiesAtMark"));
+		int previous = limit.get();
+		scene.afterTest(() -> limit.set(previous));
+		ChainSession chain = open(scene, ChainRequest.of(JojoMod.resLoc("gametest_chain_entity_limit"), DEPTH, STEP));
+		helper.runAfterDelay(DEPTH + 1, () -> {
+			helper.assertTrue(chain.canRewind() && samples.captures == 4, "fixture: the chain needs a deep landing");
+			helper.spawn(EntityType.ARMOR_STAND, 1, 2, 1);
+			helper.spawn(EntityType.ARMOR_STAND, 3, 2, 3);
+			limit.set(1);
+		});
+		helper.runAfterDelay(3 * DEPTH + 1, () -> {
+			int age = chain.landingAge();
+			helper.assertTrue(samples.captures == 4 && chain.canRewind() && age >= 2 * DEPTH
+					&& HistoryRuntime.checkpointRefusal(chain) == HistoryRefusal.NONE
+					&& HistoryRuntime.rewindRefusal(chain) == HistoryRefusal.NONE,
+					"an entity limit alone must not retire the landing: age " + age + ", captures " + samples.captures);
+			helper.succeed();
+		});
+	}
+
 	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "oversized")
 	public static void aNewOversizedCheckpointDoesNotDestroyAValidLanding(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
@@ -451,7 +537,13 @@ public final class WorldHistoryChainGameTests {
 		boolean[] blocked = new boolean[1];
 		helper.runAfterDelay(DEPTH, () -> scene.level.setBlockAndUpdate(changed, Blocks.DIAMOND_BLOCK.defaultBlockState()));
 		helper.runAfterDelay(DEPTH + 1, () -> {
-			helper.assertTrue(chain.canRewind(), "the chain has a deep landing");
+			helper.assertTrue(chain.canRewind() && HistoryRuntime.rewindRefusal(chain) == HistoryRefusal.NONE,
+					"the chain has an admissible deep landing");
+			HistorySettings.setMemoryCapForTest(IMAGE_BYTES - 1L);
+			HistoryRefusal early = HistoryRuntime.rewindRefusal(chain);
+			HistorySettings.setMemoryCapForTest(null);
+			helper.assertTrue(early == HistoryRefusal.BUDGET && chain.canRewind() && samples.applies == 0,
+					"the admission check must name the budget without staging anything: " + early);
 			helper.assertTrue(WorldHistory.runAtSafePoint(scene.server, () -> {
 				RewindTransaction staged = chain.prepareRewind(RewindRequest.EVERYTHING);
 				boolean ready = staged.ready();

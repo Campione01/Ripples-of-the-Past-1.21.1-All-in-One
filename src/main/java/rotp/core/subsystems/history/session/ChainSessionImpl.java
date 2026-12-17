@@ -55,6 +55,8 @@ public final class ChainSessionImpl implements ChainSession {
 	private HistoryRefusal shortage = HistoryRefusal.NO_CHECKPOINT;
 	private long nextSample;
 	private long pairCap;
+	/** The world clock of the last sample the budget did not keep; -1 while there is none. */
+	private long budgetMiss = -1L;
 	private long lastClock = -1L;
 	private boolean capTold;
 
@@ -203,6 +205,7 @@ public final class ChainSessionImpl implements ChainSession {
 			return;
 		}
 		long clock = runtime.worldClock();
+		if (clock < lastClock) budgetMiss = -1L;
 		if (clock < lastClock || (pairCap > 0L && HistorySettings.chainMaxBytes() > pairCap)) {
 			nextSample = 0L;
 			pairCap = 0L;
@@ -218,6 +221,7 @@ public final class ChainSessionImpl implements ChainSession {
 	private void resetSampling() {
 		nextSample = 0L;
 		pairCap = 0L;
+		budgetMiss = -1L;
 		shortage = HistoryRefusal.NO_CHECKPOINT;
 		capTold = false;
 		entityLimitTold = false;
@@ -260,7 +264,10 @@ public final class ChainSessionImpl implements ChainSession {
 
 	private void trim(long clock, long cap) {
 		var newest = checkpoints.peekLast();
-		if (newest != null && newest.closeReason() == HistoryCloseReason.BUDGET) shortage = HistoryRefusal.BUDGET;
+		if (newest != null && newest.closeReason() == HistoryCloseReason.BUDGET) {
+			shortage = HistoryRefusal.BUDGET;
+			budgetMiss = newest.worldClockAtMark();
+		}
 		checkpoints.removeIf(checkpoint -> checkpoint.state() == State.CLOSED);
 		WholeWorldSessionImpl target = target();
 		while (target != null && checkpoints.size() > 2 && checkpoints.peekFirst() != target) {
@@ -276,10 +283,17 @@ public final class ChainSessionImpl implements ChainSession {
 			}
 			runtime.close(checkpoints.removeFirst(), HistoryCloseReason.EXPLICIT);
 		}
-		// A sample that cannot even fit by itself was already closed before trimming.
-		if (target != null && checkpoints.size() == 2 && clock - target.worldClockAtMark() >= 2L * request.depthTicks()
-				&& runtime.chainBytes() <= cap) {
-			discard(checkpoints.getFirst(), cap);
+		// A landing whose successor the budget did not keep expires at twice the depth, whatever is sampled next. Too many
+		// entities or a failed sample alone leave the last landing usable.
+		if (target != null && budgetMiss > target.worldClockAtMark()
+				&& clock - target.worldClockAtMark() >= 2L * request.depthTicks()) {
+			while (!checkpoints.isEmpty() && checkpoints.getFirst().worldClockAtMark() <= target.worldClockAtMark()) {
+				runtime.close(checkpoints.removeFirst(), HistoryCloseReason.BUDGET);
+			}
+			if (checkpoints.size() < 2) {
+				shortage = HistoryRefusal.BUDGET;
+				pairCap = 0L;
+			}
 		}
 		if (checkpoints.size() > 1 && shortage == HistoryRefusal.BUDGET) shortage = HistoryRefusal.NO_CHECKPOINT;
 		if (checkpoints.size() > 2) pairCap = 0L;
@@ -329,6 +343,7 @@ public final class ChainSessionImpl implements ChainSession {
 	private void discard(WholeWorldSessionImpl point, long cap) {
 		checkpoints.remove(point);
 		runtime.close(point, HistoryCloseReason.BUDGET);
+		if (point.worldClockAtMark() == runtime.worldClock()) budgetMiss = point.worldClockAtMark();
 		if (checkpoints.size() < 2) {
 			shortage = HistoryRefusal.BUDGET;
 			pairCap = 0L;
