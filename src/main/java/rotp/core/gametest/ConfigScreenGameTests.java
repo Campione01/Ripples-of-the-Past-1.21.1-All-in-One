@@ -63,7 +63,10 @@ public final class ConfigScreenGameTests {
 					"jojo_ripples.stand_config.stand_stats",
 					SCREEN + "reset_tab.confirm"),
 					// the Stand skin presets page and its button
-					Stream.of("title", "preset", "none", "other_stands", "search").map(key -> "jojo_ripples.skin_presets." + key)).flatMap(s -> s).toList();
+					Stream.of("title", "preset", "none", "other_stands", "search").map(key -> "jojo_ripples.skin_presets." + key),
+			// the Stand Info page's eject button, its dialog and its refusals
+			Stream.of("button", "title", "confirm", "confirm_button", "done", "disabled", "no_stand", "changed", "loan", "frozen", "held")
+					.map(key -> "jojo_ripples.stand_eject." + key)).flatMap(s -> s).toList();
 
 	// words that stay the same in that language, a name of the world's own, and the unit symbols (s, /s)
 	private static final List<String> SAME_AS_ENGLISH = List.of(
