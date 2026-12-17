@@ -411,6 +411,30 @@ public final class WorldHistoryRuleGameTests {
 		});
 	}
 
+	// A scene's player leaves no record of his Stand when the scene ends, even after a step of the test put back records
+	// saved while he held it: an offline holder keeps his Stand from every mob of a later test, in this run and the next.
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH + "scene_records")
+	public static void aScenesPlayerLeavesNoRecordOfHisStand(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		MinecraftServer server = scene.server;
+		ServerPlayer player = scene.player(2.5, 2.0, 2.5);
+		UUID id = player.getUUID();
+		StandType stand = standType(helper, "hierophant_green");
+		give(helper, player, stand);
+		helper.assertTrue(stand.getId().equals(inRegistry(server, id))
+				&& stand.getId().equals(StandHolders.get(server).getHeld(id)), "Fixture: the records hold the player's Stand");
+		CompoundTag whileHeld = PlayerStandRegistry.get(server).save(new CompoundTag(), server.registryAccess());
+		scene.afterTest(() -> PlayerStandRegistry.get(server).readFrom(whileHeld));
+		// the scene ends as it does when a test passes
+		scene.testPassed(helper.testInfo, null);
+		helper.assertTrue(scene.online(id) == null, "Fixture: the scene took its player out");
+		helper.assertTrue(PlayerStandRegistry.get(server).holding(id) == null,
+				"the scene left its player in the uniqueness registry: " + PlayerStandRegistry.get(server).holding(id));
+		helper.assertTrue(StandHolders.get(server).getHeld(id) == null,
+				"the scene left its player's Stand in the taken-Stand record: " + StandHolders.get(server).getHeld(id));
+		helper.succeed();
+	}
+
 	private static StandType standType(GameTestHelper helper, String path) {
 		StandType type = JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc(path));
 		helper.assertTrue(type != null, "Fixture: the Stand " + path + " is registered");
