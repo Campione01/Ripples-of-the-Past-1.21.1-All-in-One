@@ -5,6 +5,7 @@ import java.util.UUID;
 
 import io.netty.buffer.Unpooled;
 import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
@@ -572,6 +573,16 @@ public final class LifeformGeneGameTests {
 		rotp.core.api.creature.CreatureBonds.invalidate(friend);
 		helper.assertTrue("president_room_friendly".equals(new rotp.core.impl.stands.goldexperience.orders.PresidentRoomOrder()
 				.refusal(owner, turtle, OrderParam.entity(friend))), "The room order accepted a friend");
+		// the game test server has no room dimension: the turtle's room is reserved in another one, as for the kidnaps
+		var fixture = MrPresidentRoomFixture.reserved(helper, turtle.getUUID(), victim.getUUID(), 4).retiring();
+		scene.onClose(() -> {
+			try {
+				fixture.close();
+			}
+			catch (GameTestAssertException failed) {
+				// the test has failed already; the fixture gave the server its rooms back before it found this
+			}
+		});
 		var rooms = MrPresidentRoomStateOwner.get(scene.level.getServer());
 		var order = CreatureOrders.impose(turtle, GoldExperienceOrders.PRESIDENT_ROOM.get(), OrderParam.entity(victim), owner.getUUID(),
 				GoldExperienceOrders.PROFILE, 200, false, false);
@@ -590,10 +601,23 @@ public final class LifeformGeneGameTests {
 				record.remove();
 				power.userStandEffects.tick();
 				// the server tick retires the copy's room once its chunks are ready, not the call that ended the copy
-				helper.succeedWhen(() -> helper.assertTrue(rooms.getForTurtle(turtle.getUUID()) == null
-						&& rooms.findRoomByEntity(second.getUUID()) == null, "Copy ended without emptying and removing its room"));
+				awaitRetiredRoom(helper, fixture, rooms, turtle.getUUID(), second.getUUID(), 250);
 			});
 		});
+	}
+
+	private static void awaitRetiredRoom(GameTestHelper helper, MrPresidentRoomFixture fixture, MrPresidentRoomStateOwner rooms,
+			UUID turtle, UUID guest, int ticksLeft) {
+		if (rooms.getForTurtle(turtle) == null && rooms.findRoomByEntity(guest) == null) {
+			fixture.close();
+			helper.succeed();
+		}
+		else if (ticksLeft <= 0) {
+			helper.fail("Copy ended without emptying and removing its room");
+		}
+		else {
+			helper.runAfterDelay(1, () -> awaitRetiredRoom(helper, fixture, rooms, turtle, guest, ticksLeft - 1));
+		}
 	}
 
 	@GameTest(template = "empty", batch = BATCH)

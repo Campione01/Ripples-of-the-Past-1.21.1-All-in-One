@@ -31,8 +31,16 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Clearable;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -48,6 +56,8 @@ public final class WorldHistoryChainGameTests {
 	private static final int DEPTH = 6;
 	private static final int STEP = 2;
 	private static final int IMAGE_BYTES = 262_144;
+	// GameTestChunkTickets.offGridCell: no other test's lane is near
+	private static final int SHARE_LANE = 90;
 
 	private WorldHistoryChainGameTests() {}
 
@@ -273,30 +283,47 @@ public final class WorldHistoryChainGameTests {
 		});
 	}
 
+	// Only what this test controls is sampled: its participant, and near its own player, off the grid in a lane of its
+	// own, its barrel. Elsewhere in the shared game test world other tests' creatures and blocks change between samples.
 	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "share")
 	public static void thirteenUnchangedCheckpointsShareTheirImages(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerLevel level = scene.level;
 		Samples samples = new Samples(scene, true);
 		samples.size = 4 * IMAGE_BYTES;
-		BlockPos barrel = scene.at(2, 2, 2);
-		scene.level.setBlockAndUpdate(barrel, Blocks.BARREL.defaultBlockState());
-		scene.level.getBlockEntity(barrel).getPersistentData().putByteArray("Payload", new byte[samples.size]);
-		ChainSession chain = open(scene, ChainRequest.of(JojoMod.resLoc("gametest_chain_share"), 24, STEP)
-				.withRange(WholeWorldRequest.Range.ALL_LOADED));
+		ChunkPos own = new ChunkPos(GameTestChunkTickets.offGridCell(helper, SHARE_LANE));
+		new GameTestChunkTickets(helper).holdChunk(own);
+		BlockPos barrel = own.getBlockAt(8, scene.at(0, 2, 0).getY(), 8);
+		BlockState was = level.getBlockState(barrel);
+		scene.afterTest(() -> {
+			Clearable.tryClear(level.getBlockEntity(barrel));
+			level.setBlock(barrel, was, Block.UPDATE_CLIENTS);
+		});
+		level.setBlockAndUpdate(barrel, Blocks.BARREL.defaultBlockState());
+		level.getBlockEntity(barrel).getPersistentData().putByteArray("Payload", new byte[samples.size]);
+		ServerPlayer viewer = scene.player(2.5, 2.0, 2.5);
+		viewer.teleportTo(level, barrel.getX() + 0.5, barrel.getY() + 1.0, barrel.getZ() + 0.5, 0.0F, 0.0F);
+		// what the flat world grew there (a village's creatures) is not the test's
+		level.getEntitiesOfClass(Entity.class, new AABB(barrel).inflate(64.0, 512.0, 64.0), entity -> !(entity instanceof Player))
+				.forEach(Entity::discard);
+		ChainSession[] chain = new ChainSession[1];
 		long[] first = new long[1];
-		helper.runAfterDelay(1, () -> {
-			first[0] = chain.usage().bytes();
-			helper.assertTrue(chain.checkpoints() == 1 && first[0] >= 2L * samples.size,
+		// a player's view follows him with the chunk map's next tick: the chain waits for it
+		helper.runAfterDelay(2, () -> chain[0] = open(scene, ChainRequest.of(JojoMod.resLoc("gametest_chain_share"), 24, STEP)
+				.withRange(WholeWorldRequest.Range.NEAR_PLAYERS)));
+		helper.runAfterDelay(3, () -> {
+			first[0] = chain[0].usage().bytes();
+			helper.assertTrue(chain[0].checkpoints() == 1 && first[0] >= 2L * samples.size,
 					"both the barrel and participant must be sampled: " + first[0]);
 		});
-		helper.runAfterDelay(25, () -> {
-			long total = chain.usage().bytes();
-			helper.assertTrue(chain.checkpoints() == 13 && chain.usage().blockEntities() >= 13,
+		helper.runAfterDelay(27, () -> {
+			long total = chain[0].usage().bytes();
+			helper.assertTrue(chain[0].checkpoints() == 13 && chain[0].usage().blockEntities() >= 13,
 					"all thirteen checkpoints must still have their own barrel record");
 			helper.assertTrue(total >= 2L * samples.size && total < 2 * first[0]
 					&& HistoryRuntime.of(scene.server).chainBytes() == total,
 					"unchanged images must be charged once across thirteen checkpoints: " + first[0] + " -> " + total);
-			chain.close();
+			chain[0].close();
 			helper.assertTrue(HistoryRuntime.of(scene.server).chainBytes() == 0L, "closing the chain releases its images");
 			helper.succeed();
 		});
