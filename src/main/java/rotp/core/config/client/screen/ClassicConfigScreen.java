@@ -613,10 +613,7 @@ public final class ClassicConfigScreen extends Screen implements ConfigDialogPar
 	}
 
 	private void openEditor(ConfigEntry entry) {
-		ConfigStore owner = tabStore();
-		minecraft.setScreen(ConfigWidgetRules.isColor(entry) ? new ConfigColorScreen(this, owner, entry)
-				: ConfigWidgetRules.isChecklist(entry) ? new ConfigChecklistScreen(this, owner, entry)
-				: new ConfigListEditScreen(this, owner, entry));
+		minecraft.setScreen(SettingEditorHost.editor(this, tabStore(), entry));
 	}
 
 	@Override

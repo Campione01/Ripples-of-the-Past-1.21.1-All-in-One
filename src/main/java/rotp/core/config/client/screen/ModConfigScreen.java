@@ -570,11 +570,8 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 
 	@Override
 	public void openList(ConfigEntry entry) {
-		// the entry's own card: a colour's palette, a list's tick boxes, or the plain list editor
-		ConfigStore owner = storeOf(entry.key());
-		minecraft.setScreen(ConfigWidgetRules.isColor(entry) ? new ConfigColorScreen(this, owner, entry)
-				: ConfigWidgetRules.isChecklist(entry) ? new ConfigChecklistScreen(this, owner, entry)
-				: new ConfigListEditScreen(this, owner, entry));
+		// the entry's own card: an add-on's editor, a colour's palette, a list's tick boxes, or the plain list editor
+		minecraft.setScreen(SettingEditorHost.editor(this, storeOf(entry.key()), entry));
 	}
 
 	@Override
