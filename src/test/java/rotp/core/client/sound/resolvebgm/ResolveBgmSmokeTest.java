@@ -33,7 +33,8 @@ import rotp.core.config.editor.client.ConfigWidgetRules;
 /**
  * The Resolve music: the folder's listing, each decoder giving PCM (a WAV made here, a vanilla OGG read from the local
  * asset index, hand-built silent MPEG-1 Layer III frames), a looping file starting again, the Stand's OST in place of a
- * file that does not decode, the setting saved and read back, and the music hold.
+ * file that does not decode (silence when there is none, so its channel is freed), the setting saved and read back, and
+ * the music hold.
  */
 public final class ResolveBgmSmokeTest {
 	private ResolveBgmSmokeTest() {}
@@ -48,6 +49,7 @@ public final class ResolveBgmSmokeTest {
 			aVanillaOggGivesPcm(dir.resolve("ogg"));
 			silentMp3FramesGiveSilentPcm(dir.resolve("mp3"));
 			aLoopingFileStartsAgainAtItsEnd(dir.resolve("loop"));
+			aFileThatFailsFreesItsChannel(dir.resolve("leak"));
 			aFileThatDoesNotDecodePlaysTheStandsOstOnce(dir.resolve("bad"));
 			theSettingIsSavedAndReadBack(dir.resolve("settings"));
 			theMusicComesBackOnlyWhenTheLastHolderLeaves();
@@ -238,7 +240,8 @@ public final class ResolveBgmSmokeTest {
 			check(played.get() == standOst, name + ": the Stand's OST plays in its place");
 			check(told.get() == 1, name + ": the player is told once, not " + told.get());
 			CompletableFuture<AudioStream> nothing = ResolveBgmStreams.openOr(bad, true, Runnable::run, told::incrementAndGet, () -> null);
-			check(nothing.isCompletedExceptionally(), name + ": with no OST of its own nothing plays");
+			check(!nothing.isCompletedExceptionally() && !nothing.get().read(4096).hasRemaining(),
+					name + ": with no OST of its own it plays silence");
 		}
 		AtomicInteger told = new AtomicInteger();
 		Path good = writeWav(folder.resolve("good.wav"), 1, 8000, 16, pcm16(1, 100));
@@ -250,6 +253,30 @@ public final class ResolveBgmSmokeTest {
 		finally {
 			played.close();
 		}
+	}
+
+	private static void aFileThatFailsFreesItsChannel(Path folder) throws Exception {
+		// the engine (SoundEngine.play) takes one of its 8 streaming channels at once, but attaches and plays the stream only
+		// when the future completes; a channel is given back when its stream has run dry
+		Files.createDirectories(folder);
+		Path bad = Files.writeString(folder.resolve("broken.ogg"), "this is no audio at all", StandardCharsets.UTF_8);
+		AtomicInteger busy = new AtomicInteger();
+		for (int attempt = 0; attempt < 9; attempt++) {
+			busy.incrementAndGet();
+			ResolveBgmStreams.openOr(bad, true, Runnable::run, () -> {}, () -> null).thenAccept(stream -> {
+				AudioFormat format = stream.getFormat();
+				try {
+					if (format.getSampleSizeInBits() == 16 && format.getChannels() == 1 && !format.isBigEndian() && !stream.read(4096).hasRemaining()) {
+						busy.decrementAndGet();
+					}
+					stream.close();
+				}
+				catch (IOException e) {
+					throw new AssertionError(e);
+				}
+			});
+		}
+		check(busy.get() == 0, "nine failed plays (a preview pressed again and again) hold " + busy.get() + " channels, not none");
 	}
 
 	private static void theSettingIsSavedAndReadBack(Path folder) throws IOException {
