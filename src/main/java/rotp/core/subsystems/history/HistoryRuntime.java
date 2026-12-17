@@ -277,6 +277,10 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 		return chain instanceof ChainSessionImpl impl ? impl.checkpointRefusal() : HistoryRefusal.NO_CHECKPOINT;
 	}
 
+	public static HistoryRefusal rewindRefusal(@Nullable ChainSession chain) {
+		return chain instanceof ChainSessionImpl impl ? impl.rewindRefusal() : HistoryRefusal.NO_CHECKPOINT;
+	}
+
 	public void closeChain(ChainSessionImpl chain, HistoryCloseReason reason) {
 		if (!pinned.isEmpty()) {
 			afterRewind.add(() -> closeChain(chain, reason));

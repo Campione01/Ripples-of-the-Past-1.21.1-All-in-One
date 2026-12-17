@@ -379,6 +379,14 @@ public final class ChainSessionImpl implements ChainSession {
 
 	// ---- its rewind
 
+	/** Checks whether the current landing can be admitted without staging a rewind. */
+	public HistoryRefusal rewindRefusal() {
+		if (!runtime.server.isSameThread()) return HistoryRefusal.NOT_SERVER_THREAD;
+		if (state != State.OPEN) return HistoryRefusal.SESSION_CLOSED;
+		WholeWorldSessionImpl target = target();
+		return target == null ? shortage : admission(target);
+	}
+
 	@Override
 	public RewindTransaction prepareRewind(RewindRequest rewind) {
 		WholeWorldSessionImpl target = target();
