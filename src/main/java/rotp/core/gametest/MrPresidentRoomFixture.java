@@ -11,6 +11,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -39,14 +40,28 @@ final class MrPresidentRoomFixture implements AutoCloseable {
 	private boolean closed;
 
 	static MrPresidentRoomFixture reserved(GameTestHelper helper, UUID owner, UUID guest, int slot) {
+		int x = -32 - slot;
+		ListTag records = new ListTag();
+		records.add(reservation(owner, x, 14, -32).toNbt());
+		return new MrPresidentRoomFixture(helper, roomLevel(helper), new BlockPos(x << 4, 224, -512), records, owner, guest);
+	}
+
+	/**
+	 * The owner gets no section of his own: the allocator gives the first room it makes the section (0, 14, 0), clear of
+	 * the ground at y 224, for the sections below it are reserved in memory. Freed, it goes to the next room it makes.
+	 */
+	static MrPresidentRoomFixture firstFree(GameTestHelper helper, UUID owner, UUID guest) {
+		ListTag records = new ListTag();
+		for (int y = 0; y < 14; y++) records.add(reservation(UUID.randomUUID(), 0, y, 0).toNbt());
+		return new MrPresidentRoomFixture(helper, roomLevel(helper), new BlockPos(0, 224, 0), records, owner, guest);
+	}
+
+	private static ServerLevel roomLevel(GameTestHelper helper) {
 		var server = helper.getLevel().getServer();
 		ServerLevel level = server.getLevel(ModDimensions.MR_PRESIDENT);
 		if (level == null) level = server.getLevel(Level.NETHER);
 		helper.assertTrue(level != null && level != helper.getLevel(), "A second dimension is required for the room");
-		int x = -32 - slot;
-		ListTag records = new ListTag();
-		records.add(reservation(owner, x, 14, -32).toNbt());
-		return new MrPresidentRoomFixture(helper, level, new BlockPos(x << 4, 224, -512), records, owner, guest);
+		return level;
 	}
 
 	static MrPresidentRoomFixture missing(GameTestHelper helper, UUID owner, UUID guest) {
@@ -115,11 +130,18 @@ final class MrPresidentRoomFixture implements AutoCloseable {
 
 	/**
 	 * For a test that ends by retiring the room: the reservation is then gone, and what a retirement keeps (the
-	 * unbreakable exit gem) is still cleared from the fixture's own section.
+	 * unbreakable exit gems) is still cleared from the fixture's own section, with the drops it left there and below.
 	 */
 	MrPresidentRoomFixture retiring() {
 		retires = true;
 		return this;
+	}
+
+	// A retirement drops the blocks it takes down and returns the drops it finds in the room once: the rest fall below.
+	private void discardDrops() {
+		AABB fall = new AABB(corner.getX() - 8, level.getMinBuildHeight(), corner.getZ() - 8,
+				corner.getX() + 24, corner.getY() + 24, corner.getZ() + 24);
+		level.getEntitiesOfClass(ItemEntity.class, fall).forEach(Entity::discard);
 	}
 
 	void assertEmpty() {
@@ -127,8 +149,8 @@ final class MrPresidentRoomFixture implements AutoCloseable {
 			helper.assertTrue(level.getBlockState(pos).is(Blocks.AIR) && level.getBlockEntity(pos) == null,
 					"Room fixture found a block or block entity at " + pos + ": " + level.getBlockState(pos));
 		}
-		helper.assertTrue(level.getEntitiesOfClass(Entity.class, new AABB(corner).expandTowards(15, 15, 15)).isEmpty(),
-				"Room fixture found an entity in its section");
+		List<Entity> inside = level.getEntitiesOfClass(Entity.class, new AABB(corner).expandTowards(15, 15, 15));
+		helper.assertTrue(inside.isEmpty(), "Room fixture found an entity in its section: " + inside);
 	}
 
 	void clearBlocks() {
@@ -158,6 +180,7 @@ final class MrPresidentRoomFixture implements AutoCloseable {
 				Entity victim = world.getEntity(guest);
 				if (victim != null) victim.discard();
 			}
+			if (retires) discardDrops();
 			clearBlocks();
 			assertEmpty();
 		}
