@@ -10,7 +10,6 @@ import rotp.core.block.StoneMaskBlock;
 import rotp.core.block.WoodenCoffinBlock;
 import rotp.core.mechanics.clothes.sewing.SewingMachineBlock;
 import rotp.core.mechanics.standarrow.MeteoriteCoreBlock;
-import rotp.core.mrpresident.CocoJumboShellBlock;
 import rotp.core.mrpresident.MrPresidentGemBlock;
 
 import net.minecraft.core.registries.Registries;
@@ -62,9 +61,10 @@ public final class ModBlocks {
 			() -> new SlumberingPillarmanBlock(Block.Properties.ofFullCopy(Blocks.BEDROCK)
 					.isValidSpawn((state, level, pos, type) -> false)));
 
+	// 1.16: a plain block, unbreakable as bedrock, no drops, no spawns
 	public static final DeferredBlock<Block> COCO_JUMBO_SHELL = BLOCKS.register("coco_jumbo_shell",
-			() -> new CocoJumboShellBlock(Block.Properties.ofFullCopy(Blocks.TURTLE_EGG)
-					.strength(1.0F).noOcclusion()));
+			() -> new Block(Block.Properties.ofFullCopy(Blocks.TURTLE_EGG).strength(-1.0F, 3600000.0F)
+					.noOcclusion().noLootTable().isValidSpawn((state, level, pos, type) -> false)));
 
 	public static final DeferredBlock<MrPresidentGemBlock> MR_PRESIDENT_EXIT = BLOCKS.register("mr_president_gem",
 			() -> new MrPresidentGemBlock(Block.Properties.ofFullCopy(Blocks.IRON_BLOCK)
