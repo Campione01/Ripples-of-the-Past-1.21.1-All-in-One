@@ -38,6 +38,8 @@ import rotp.core.api.timestop.TimeStopAudioDecision;
 import rotp.core.api.timestop.TimeStopBehaviorPolicies;
 import rotp.core.api.stand.WorldStateExemptions;
 import rotp.core.api.timestop.TimeStopEntityMovementAuthorizers;
+import rotp.core.api.timestop.TimeStopRestrictions;
+import rotp.core.powersystem.entityaction.EntityActionInputState;
 import rotp.core.api.timestop.TimeStopLifecycleEvent;
 import rotp.core.api.timestop.TimeStopAwarenessProviders;
 import rotp.core.api.timestop.TimeStopLifecycleEvent.RemovalReason;
@@ -275,6 +277,9 @@ public class TimeStopState {
             return false;
         }
         Instance instance = event.getInstance();
+        if (startingAbility != null && TimeStopRestrictions.isHeldByAbsoluteStop(getLivingEntityById(instance.userId()))) {
+            return false;
+        }
         SuspensibleStop existing = suspensions.get(instance.userId());
         Instance running = instances.get(instance.id());
         if ((running != null && running.absolute()) || (existing != null && !event.isSwiftReentry())) {
@@ -337,6 +342,7 @@ public class TimeStopState {
     }
 
     public boolean handleSuspensionInput(ServerPlayer player, TimeStopAbility ability, Action action) {
+        if (TimeStopRestrictions.isHeldByAbsoluteStop(player)) return false;
         SuspensibleStop stop = suspensions.get(player.getId());
         if (stop == null || stop.owner != player || stop.ability != ability || !player.isAlive()) {
             return false;
@@ -397,7 +403,7 @@ public class TimeStopState {
             }
             return false;
         }
-        if (suspensions.get(id) != stop || !stop.flow.resume(now)) {
+        if (suspensions.get(id) != stop || TimeStopRestrictions.isHeldByAbsoluteStop(player) || !stop.flow.resume(now)) {
             return false;
         }
         Instance resumed = event.getInstance().withTiming(remaining, remaining)
@@ -741,7 +747,8 @@ public class TimeStopState {
         return isTimeStopped(entity) && !canEntityMoveInStoppedTime(entity);
     }
 
-    @Nullable Boolean absoluteServerMovement(Entity entity) {
+    @ApiStatus.Internal
+    public @Nullable Boolean absoluteServerMovement(Entity entity) {
         return absoluteMovement(entity, entity.chunkPosition(), instances.values());
     }
 
@@ -1445,6 +1452,7 @@ public class TimeStopState {
      */
     /** Requests a manual resume from this stop's owner in their own level. */
     public boolean requestManualResume(LivingEntity user) {
+        if (TimeStopRestrictions.isHeldByAbsoluteStop(user)) return false;
         Instance instance = instances.get(user.getId());
         return user.level() == level && instance != null && instance.userId() == user.getId()
                 && requestManualResume(instance);
@@ -1453,7 +1461,9 @@ public class TimeStopState {
     /** Legacy resume by ID. Absolute stops require the owner overload. */
     public boolean requestManualResume(int id) {
         Instance instance = instances.get(id);
-        return instance != null && !instance.absolute() && requestManualResume(instance);
+        return instance != null && !instance.absolute()
+                && !TimeStopRestrictions.isHeldByAbsoluteStop(getLivingEntityById(instance.userId()))
+                && requestManualResume(instance);
     }
 
     private boolean requestManualResume(Instance instance) {
@@ -1684,6 +1694,10 @@ public class TimeStopState {
     }
 
     public static boolean applyTimeStopFloat(Player player, boolean inputHeld) {
+        if (TimeStopRestrictions.isHeldByAbsoluteStop(player)) {
+            clearTimeStopFloat(player);
+            return false;
+        }
         PlayerMovementInputData input = PlayerMovementInputData.get(player);
         if (input == null) {
             return false;
@@ -1936,6 +1950,10 @@ public class TimeStopState {
     private void reconcileEntitiesForInstance(Instance instance) {
         for (Entity entity : UtilFunctions.getEntities(level)) {
             if (instance.covers(new ChunkPos(entity.blockPosition()))) {
+                if (instance.absolute() && TimeStopRestrictions.isHeldByAbsoluteStop(entity)) {
+                    entity.getExistingData(ModDataAttachmentTypes.ENTITY_ABILITY_INPUT.get())
+                            .ifPresent(EntityActionInputState::discardBlockedBuffers);
+                }
                 reconcileFrozenEntity(entity);
             }
         }

@@ -19,6 +19,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
 import rotp.core.api.time.EntityTimeRates;
+import rotp.core.api.timestop.TimeStopRestrictions;
 import rotp.core.subsystems.time.TimeFlowPlayerActions;
 
 @Mixin(Player.class)
@@ -31,7 +32,7 @@ public abstract class PlayerTimeFlowAttackMixin extends LivingEntity {
 
 	@Inject(method = "attack", at = @At("HEAD"), cancellable = true)
 	private void jojo_ripples$denyAttackInPersonalStop(CallbackInfo ci) {
-		if (EntityTimeRates.isPersonallyFrozen(this)) ci.cancel();
+		if (EntityTimeRates.isPersonallyFrozen(this) || TimeStopRestrictions.isHeldByAbsoluteStop(this)) ci.cancel();
 	}
 
 	@WrapOperation(method = "attack", at = @At(value = "INVOKE",

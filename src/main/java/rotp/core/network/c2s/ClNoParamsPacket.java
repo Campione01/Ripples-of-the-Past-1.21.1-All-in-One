@@ -6,6 +6,7 @@ import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.PacketsRegister;
 import rotp.core.api.time.EntityTimeRates;
+import rotp.core.api.timestop.TimeStopRestrictions;
 import rotp.core.mechanics.clothes.container.PlayerClothesMenu;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandPower;
@@ -44,6 +45,7 @@ public record ClNoParamsPacket(PacketType packetType) implements CustomPacketPay
 	 */
 	@ApiStatus.Internal
 	public static boolean onStandLeap(Player player) {
+		if (TimeStopRestrictions.isHeldByAbsoluteStop(player)) return false;
 		StandPower standPower = StandPower.get(player);
 		if (standPower == null || !standPower.canLeap()) {
 			return false;
@@ -69,7 +71,7 @@ public record ClNoParamsPacket(PacketType packetType) implements CustomPacketPay
 		Entity vehicle = player.getVehicle();
 		// a rider's own onGround is never updated on the server
 		Entity leapt = vehicle != null ? vehicle : player;
-		boolean validLeapState = player.isAlive() && !player.isSpectator()
+		boolean validLeapState = player.isAlive() && !player.isSpectator() && !TimeStopRestrictions.isHeldByAbsoluteStop(player)
 				&& !player.isFallFlying() && leapt.onGround();
 		if (validLeapState && playerPower != null && playerPower.canLeap()) {
 			float leapStrength = playerPower.leapStrength();
@@ -145,23 +147,24 @@ public record ClNoParamsPacket(PacketType packetType) implements CustomPacketPay
 			Player player = context.player();
 			if (EntityTimeRates.isPersonallyFrozen(player)) return;
 			switch (payload.packetType) {
-				case SUMMON_STAND -> {
+				case SUMMON_STAND, STAND_CANCEL_ACTION -> {
+					// Both commands can recall an idle Stand.
+					if (TimeStopRestrictions.blocksStandInput(player)) return;
 					StandPower standPower = StandPower.get(player);
-					if (standPower.hasPower()) {
+					if (standPower != null && standPower.hasPower()) {
 						StandType standType = standPower.getPowerType();
-						standType.onUserSummonCommand(player, standPower);
+						if (payload.packetType == PacketType.SUMMON_STAND) {
+							standType.onUserSummonCommand(player, standPower);
+						}
+						else {
+							standType.onUserCancelCommand(player, standPower);
+						}
 					}
 				}
 				case STAND_LEAP -> onStandLeap(player);
 				case PLAYER_POWER_LEAP -> onPlayerPowerLeap(player);
 				case OPEN_CLOTHES -> {
 					PlayerClothesMenu.openOnButtonClick((ServerPlayer) player);
-				}
-				case STAND_CANCEL_ACTION -> {
-					StandPower standPower = StandPower.get(player);
-					if (standPower != null && standPower.hasPower()) {
-						standPower.getPowerType().onUserCancelCommand(player, standPower);
-					}
 				}
 			}
 		}

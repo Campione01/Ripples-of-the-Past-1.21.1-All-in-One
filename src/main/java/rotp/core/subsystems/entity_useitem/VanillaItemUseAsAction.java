@@ -4,6 +4,7 @@ import javax.annotation.Nullable;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import rotp.core.api.timestop.TimeStopRestrictions;
 import rotp.core.init.ModSpecialActions;
 import rotp.core.powersystem.entityaction.ActionAnimIdentifier;
 import rotp.core.powersystem.entityaction.ActionPhase;
@@ -119,6 +120,11 @@ public class VanillaItemUseAsAction extends SpecialEntityActionType {
 			if (level().isClientSide()
 					|| isPlayerEntity
 					|| !releaseGuard.beginRelease()) {
+				return false;
+			}
+			if (canceledByAbsoluteStop || TimeStopRestrictions.isHeldByAbsoluteStop(performer)
+					|| TimeStopRestrictions.blocksStandInput(standUserPlayer)) {
+				performer.stopUsingItem();
 				return false;
 			}
 			ServerSideLivingClick.releaseUsingItem(

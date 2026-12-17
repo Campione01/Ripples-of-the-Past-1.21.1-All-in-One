@@ -10,6 +10,7 @@ import javax.annotation.Nullable;
 import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.api.stand.StandSkillWalls;
+import rotp.core.api.timestop.TimeStopRestrictions;
 import rotp.core.client.entityanim.PreFrameEntityAnimCalc.LivingAnimState;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.customobjects.entity_projectile.DamagingEntity;
@@ -22,6 +23,7 @@ import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityUsageGroup;
 import rotp.core.powersystem.ability.EntityActionAbility;
+import rotp.core.powersystem.entityaction.netcode.SyncType;
 import rotp.core.powersystem.entityaction.netcode.TrEntityActionPhaseTimePacket;
 import rotp.core.powersystem.entityaction.netcode.TrEntityActionTargetPacket;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
@@ -83,6 +85,7 @@ public class EntityActionInstance implements HeldInput {
 	protected float curPhaseLength;
 	protected float phasePartialTick;
 	protected boolean stoppedHolding = false;
+	protected boolean canceledByAbsoluteStop;
 	private boolean startedByClick;
 	private int ownCooldownSets = OWN_COOLDOWN_UNSEEN;
 	private int heldCooldownTicks = NO_HELD_COOLDOWN;
@@ -1245,6 +1248,26 @@ public class EntityActionInstance implements HeldInput {
 		}
 		return null;
 	}
+
+	boolean blockedByAbsoluteStop() {
+		return blockedByAbsoluteStop(getPowerUser(), getPerformer());
+	}
+
+	boolean blockedByAbsoluteStop(@Nullable LivingEntity user, @Nullable LivingEntity actor) {
+		if (actor != user && TimeStopRestrictions.isHeldByAbsoluteStop(actor)) return true;
+		if (!(ability instanceof Ability move)) {
+			return actor instanceof StandEntity ? TimeStopRestrictions.blocksStandInput(user)
+					: TimeStopRestrictions.isHeldByAbsoluteStop(user);
+		}
+		// A synced action carries the base moveset copy. Check the matching live ability for the exemption.
+		if (decodedFromServer && user != null && move.abilityId.powerClass() != null
+				&& TimeStopRestrictions.isHeldByAbsoluteStop(user)) {
+			Power<?> power = move.getUserPower(user);
+			Ability owned = power != null ? power.getAbility(move.name()) : null;
+			if (isOfAbility(owned)) move = owned;
+		}
+		return TimeStopRestrictions.blocksAbility(user, move);
+	}
 	
 	
 	
@@ -1343,7 +1366,7 @@ public class EntityActionInstance implements HeldInput {
 
 	@ApiStatus.Internal
 	public void _tickAction() {
-		if (!isOver()) {
+		if (!isOver() && !blockedByAbsoluteStop()) {
 			if (heldCooldownTicks != NO_HELD_COOLDOWN) {
 				++heldCooldownTicks;
 			}
@@ -1380,7 +1403,7 @@ public class EntityActionInstance implements HeldInput {
 	 */
 	@ApiStatus.Internal
 	public boolean _tickHeldInSummonLock() {
-		if (isOver() || !(ability instanceof EntityActionAbility entityAbility) || !entityAbility.isHeldSincePress(this)) {
+		if (isOver() || blockedByAbsoluteStop() || !(ability instanceof EntityActionAbility entityAbility) || !entityAbility.isHeldSincePress(this)) {
 			return false;
 		}
 		boolean charge = isHeldFiringCharge();
@@ -1821,6 +1844,16 @@ public class EntityActionInstance implements HeldInput {
 	@ApiStatus.Internal
 	public void onKeyRelease(LivingEntity user) {
 		if (!this.isOver() && !ignoresClickRelease()) {
+			if (blockedByAbsoluteStop(user, getPerformer())) {
+				// Retire the hold while the stop is still active. A release must never become a later perform.
+				canceledByAbsoluteStop = true;
+				heldCooldownTicks = NO_HELD_COOLDOWN;
+				forceStop();
+				if (LivingComponentAction.getCurEntityActionForSlot(performer, actionSlot) == this) {
+					LivingComponentAction.getComponentForSlot(performer, actionSlot).setAction(null, SyncType.TRACKING_AND_SELF);
+				}
+				return;
+			}
 			onButtonStopHold();
 			takeHoldOnlyCooldownOnRelease();
 		}

@@ -368,19 +368,39 @@ public final class TimeStopSuspensionGameTests {
 			float staminaBefore = scene.power.getStamina();
 			int snapshotsBefore = scene.ownerSnapshots().size();
 			scene.vetoStart = true;
-			scene.swift(held);
+			ChunkPos destination = scene.swift(held);
 			helper.assertTrue(scene.preStarts.size() == 2 && scene.instance() == null && held.equals(scene.snapshot()),
 					"An ordinary PreStart cancellation must preserve the Swift reservation");
 			helper.assertTrue(scene.ownerSnapshots().size() == snapshotsBefore,
 					"The denied Swift published a changed reservation");
 			scene.assertUnsettled(staminaBefore);
+			scene.vetoStart = false;
+			RecordingPlayer holder = scene.addViewer(new BlockPos(destination.getMiddleBlockX(),
+					scene.user.getBlockY(), destination.getMiddleBlockZ()));
+			Vec3 previous = scene.user.position();
+			try {
+				scene.user.setPos(holder.position());
+				helper.assertTrue(scene.state.tryPutInstance(new TimeStopState.Instance(holder.getId(), 60, 60,
+								destination, 1, holder.getId(), "suspension_gametest").withAbsolute(true))
+								&& scene.state.shouldFreeze(scene.user), "Fixture did not cover the Swift destination");
+				scene.temporal(Action.SWIFT, held);
+				helper.assertTrue(scene.preStarts.size() == 2 && scene.instance() == null && held.equals(scene.snapshot()),
+						"A frozen Swift press reached PreStart or changed the saved segment");
+				helper.assertTrue(!scene.state.handleSuspensionInput(scene.user, scene.ability, Action.FINAL_CANCEL)
+								&& held.equals(scene.snapshot()) && scene.ownerSnapshots().size() == snapshotsBefore,
+						"A frozen user settled the suspended stop");
+				scene.assertUnsettled(staminaBefore);
+			}
+			finally {
+				scene.state.endAbsoluteStopForDepartingOwner(holder);
+				scene.user.setPos(previous);
+			}
 			scene.after(4, () -> {
 				Snapshot retry = scene.requireSnapshot();
 				helper.assertTrue(retry.phase() == Phase.SUSPENDED && retry.sessionId() == held.sessionId()
 						&& retry.revision() == held.revision() && retry.storedDurationTicks() == held.storedDurationTicks()
 						&& retry.holdTicksRemaining() == held.holdTicksRemaining() - 4,
 						"The original Swift deadline and stored duration must survive an ordinary veto");
-				scene.vetoStart = false;
 				scene.swift(retry);
 				Snapshot resumed = scene.requireSnapshot();
 				helper.assertTrue(scene.preStarts.size() == 3 && resumed.phase() == Phase.ACTIVE

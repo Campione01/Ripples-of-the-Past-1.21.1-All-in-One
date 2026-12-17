@@ -322,7 +322,7 @@ abstract class PillarmanActionAbility extends EntityActionAbility {
 		public void onActionCleared(EntityActionInstance newAction) {
 			PillarmanActionAbility pillarmanAbility = pillarmanAbility();
 			LivingEntity user = getPowerUser();
-			if (!level().isClientSide() && pillarmanAbility != null && user != null) {
+			if (!canceledByAbsoluteStop && !level().isClientSide() && pillarmanAbility != null && user != null) {
 				pillarmanAbility.setPillarmanCooldown(pillarmanAbility.getUserPower(user), ticksHeld);
 			}
 			userWalkSpeed = 1.0F;

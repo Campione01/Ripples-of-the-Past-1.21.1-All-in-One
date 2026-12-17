@@ -124,7 +124,7 @@ public class StarInhaleAbility extends StandEntityAbility {
         @Override
         public void onActionCleared(@Nullable EntityActionInstance newAction) {
             super.onActionCleared(newAction);
-            if (!cooldownSet && !level().isClientSide()) {
+            if (!canceledByAbsoluteStop && !cooldownSet && !level().isClientSide()) {
                 LivingEntity user = getPowerUser();
                 StandPower standPower = user != null ? StandPower.get(user) : null;
                 if (standPower != null && ability instanceof StarInhaleAbility inhaleAbility) {
