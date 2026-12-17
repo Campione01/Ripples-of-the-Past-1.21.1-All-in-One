@@ -9,6 +9,7 @@ import javax.annotation.Nullable;
 import org.joml.Vector3f;
 
 import rotp.core.client.entityanim.RotpAnimDefinition;
+import rotp.core.client.entityanim.StandHeadChestLimit;
 import rotp.core.client.entityanim.barrage.AfterimageArm;
 import rotp.core.client.entityanim.barrage.BarrageSwings;
 import rotp.core.client.entityanim.pose.AnimFramePose;
@@ -138,6 +139,10 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 			float[] headLookLimit = renderState.skin != null ? renderState.skin.getHeadLookLimit() : null;
 			head.xRot = RotpAnimDefinition.limitedLook(renderState.xRot, headLookLimit, 0) * MathUtil.DEG_TO_RAD;
 			head.yRot = RotpAnimDefinition.limitedLook(renderState.yRot, headLookLimit, 1) * MathUtil.DEG_TO_RAD;
+			Float headChestLimit = renderState.skin != null ? renderState.skin.getHeadChestLimit() : null;
+			if (headChestLimit != null) {
+				StandHeadChestLimit.applyToParts(head, body_rot, headChestLimit);
+			}
 		}
 		swayHair(renderState.ageInTicks);
 		applySilverChariotVisualState(renderState);

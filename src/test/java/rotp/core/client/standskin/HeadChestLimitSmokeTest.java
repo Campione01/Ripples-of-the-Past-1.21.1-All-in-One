@@ -1,6 +1,7 @@
 package rotp.core.client.standskin;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 
@@ -9,6 +10,7 @@ import org.joml.Vector3f;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
+import rotp.core.client.entityanim.HeadChestLimitPaths;
 import rotp.core.client.entityanim.RotpAnimDefinition;
 import rotp.core.client.entityanim.StandHeadChestLimit;
 import rotp.core.client.entityanim.gecko.ParseGeckoAnims;
@@ -17,13 +19,15 @@ import rotp.core.client.entityanim.molang.KeyframesMolangEngine;
 import rotp.core.client.entityanim.pose.AnimFramePose;
 import rotp.core.util.functions.MathUtil;
 
+import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.resources.ResourceLocation;
 
 /**
  * "head_chest_limit" in skin.json: read as a number of degrees, inherited from the default skin, and applied to a pose
  * from a real clip whose head is already twisted away from the chest (the shape of a Stand idle with a chest turn and a head
  * counter-turn): the head's turn against the chest stops at the limit on both sides, the body takes the rest, the head keeps
- * its direction, pitch and clips inside the limit are untouched. Not the drawn game.
+ * its direction, pitch and clips inside the limit are untouched. The same on the add-on override clip path and on the
+ * no-clip fallback pose of the model's head and body parts. Not the drawn game.
  */
 public final class HeadChestLimitSmokeTest {
 	private static final float LIMIT = 60F;
@@ -51,47 +55,49 @@ public final class HeadChestLimitSmokeTest {
 		for (float look : LOOKS) {
 			table.append(String.format(" [%+.0f: %+.1f/%+.1f, %+.1f]", look, turn(pose(twisted, look)),
 					turn(limited(twisted, look)), degrees(limited(twisted, look), "body_rot")));
-			twistedHead(twisted, look);
-			straightHead(straight, look);
+			twistedHead("native", pose(twisted, look), limited(twisted, look), look);
+			straightHead("native", limited(straight, look), look);
+			twistedHead("add-on override", pose(twisted, look), overridden(twisted, look, LIMIT), look);
+			straightHead("add-on override", overridden(straight, look, LIMIT), look);
+			fallbackHead(look);
 		}
 		System.out.println(table);
 		unchangedWithoutALimit(twisted);
+		overrideWithoutALimit(twisted);
+		fallbackWithoutABodyPart();
 		System.out.println("Head chest limit smoke test passed: " + LIMIT + " degrees on both sides, the body takes the rest, the head keeps its direction");
 	}
 
-	private static void twistedHead(RotpAnimDefinition clip, float look) {
-		AnimFramePose free = pose(clip, look);
-		AnimFramePose cut = limited(clip, look);
+	private static void twistedHead(String path, AnimFramePose free, AnimFramePose cut, float look) {
 		float freeTurn = turn(free);
 		float cutTurn = turn(cut);
 		if (Math.abs(cutTurn) > LIMIT + 1.0E-3F) {
-			throw new AssertionError("look " + look + ": the head turns " + cutTurn + " degrees against the chest, past " + LIMIT);
+			throw new AssertionError(path + ", look " + look + ": the head turns " + cutTurn + " degrees against the chest, past " + LIMIT);
 		}
 		if (Math.abs(freeTurn) <= LIMIT && Math.abs(cutTurn - freeTurn) > 1.0E-3F) {
-			throw new AssertionError("look " + look + ": a turn inside the limit changed from " + freeTurn + " to " + cutTurn);
+			throw new AssertionError(path + ", look " + look + ": a turn inside the limit changed from " + freeTurn + " to " + cutTurn);
 		}
 		if (Math.abs(freeTurn) > LIMIT && Math.abs(Math.abs(cutTurn) - LIMIT) > 1.0E-3F) {
-			throw new AssertionError("look " + look + ": the turn is " + cutTurn + ", not held at the limit " + LIMIT);
+			throw new AssertionError(path + ", look " + look + ": the turn is " + cutTurn + ", not held at the limit " + LIMIT);
 		}
 		float freeHead = degrees(free, "body_rot") + freeTurn;
 		float cutHead = degrees(cut, "body_rot") + cutTurn;
 		if (Math.abs(freeHead - cutHead) > 1.0E-3F) {
-			throw new AssertionError("look " + look + ": the head points " + cutHead + " degrees, not " + freeHead + " as before the limit");
+			throw new AssertionError(path + ", look " + look + ": the head points " + cutHead + " degrees, not " + freeHead + " as before the limit");
 		}
 		if (Math.abs(degrees(free, "head_rot", 0) - degrees(cut, "head_rot", 0)) > 1.0E-4F) {
-			throw new AssertionError("look " + look + ": the limit changed the head's pitch");
+			throw new AssertionError(path + ", look " + look + ": the limit changed the head's pitch");
 		}
 	}
 
-	private static void straightHead(RotpAnimDefinition clip, float look) {
-		AnimFramePose cut = limited(clip, look);
+	private static void straightHead(String path, AnimFramePose cut, float look) {
 		float expected = Math.max(-LIMIT, Math.min(LIMIT, look));
 		if (Math.abs(turn(cut) - expected) > 1.0E-3F) {
-			throw new AssertionError("a straight clip, look " + look + ": the head turns " + turn(cut) + " degrees, not " + expected);
+			throw new AssertionError(path + ", a straight clip, look " + look + ": the head turns " + turn(cut) + " degrees, not " + expected);
 		}
 		float net = degrees(cut, "body_rot") + turn(cut);
 		if (Math.abs(net - look) > 1.0E-3F) {
-			throw new AssertionError("a straight clip, look " + look + ": the head points " + net + " degrees");
+			throw new AssertionError(path + ", a straight clip, look " + look + ": the head points " + net + " degrees");
 		}
 	}
 
@@ -104,6 +110,40 @@ public final class HeadChestLimitSmokeTest {
 		noHeadRot.getForModelPart("head").rotationOffset.y = -2F;
 		if (StandHeadChestLimit.apply(noHeadRot, LIMIT) || noHeadRot.getIfPresent("body_rot") != null) {
 			throw new AssertionError("a pose with no head_rot bone was changed");
+		}
+	}
+
+	private static void overrideWithoutALimit(RotpAnimDefinition clip) {
+		AnimFramePose free = pose(clip, -90);
+		AnimFramePose through = overridden(clip, -90, null);
+		if (Math.abs(turn(through) - turn(free)) > 1.0E-4F
+				|| Math.abs(degrees(through, "body_rot") - degrees(free, "body_rot")) > 1.0E-4F) {
+			throw new AssertionError("the add-on override path changed a pose whose skin states no limit");
+		}
+	}
+
+	private static void fallbackHead(float look) {
+		ModelPart head = new ModelPart(List.of(), Map.of());
+		ModelPart body = new ModelPart(List.of(), Map.of());
+		body.yRot = 0.2F;
+		head.yRot = look * MathUtil.DEG_TO_RAD;
+		StandHeadChestLimit.applyToParts(head, body, LIMIT);
+		float cut = head.yRot * MathUtil.RAD_TO_DEG;
+		float expected = Math.max(-LIMIT, Math.min(LIMIT, look));
+		if (Math.abs(cut - expected) > 1.0E-3F) {
+			throw new AssertionError("no clip, look " + look + ": the head part turns " + cut + " degrees, not " + expected);
+		}
+		float net = (body.yRot - 0.2F) * MathUtil.RAD_TO_DEG + cut;
+		if (Math.abs(net - look) > 1.0E-3F) {
+			throw new AssertionError("no clip, look " + look + ": the head points " + net + " degrees from the body's first turn");
+		}
+	}
+
+	private static void fallbackWithoutABodyPart() {
+		ModelPart head = new ModelPart(List.of(), Map.of());
+		head.yRot = 90 * MathUtil.DEG_TO_RAD;
+		if (StandHeadChestLimit.applyToParts(head, null, LIMIT) || head.yRot != 90 * MathUtil.DEG_TO_RAD) {
+			throw new AssertionError("a model with no body_rot part had its head turn changed");
 		}
 	}
 
@@ -140,6 +180,10 @@ public final class HeadChestLimitSmokeTest {
 		AnimFramePose frame = pose(clip, look);
 		StandHeadChestLimit.apply(frame, LIMIT);
 		return frame;
+	}
+
+	private static AnimFramePose overridden(RotpAnimDefinition clip, float look, Float limit) {
+		return HeadChestLimitPaths.overridePose(clip, AnimMolangVariables.set(0, look, 0), false, limit);
 	}
 
 	private static RotpAnimDefinition clip(float chestTurn, float headTurn) {
