@@ -183,4 +183,29 @@ public final class HistoryImagePoolGameTests {
 			helper.succeed();
 		});
 	}
+
+	@GameTest(template = "empty", batch = "history_pool_shutdown")
+	public static void productionShutdownReportsAndClearsOutstandingImages(GameTestHelper helper) {
+		var errors = new java.util.ArrayList<String>();
+		var pool = new HistoryImagePool();
+		TagBytes image = pool.new SessionImageRefs(null).retain(saved("lost"));
+		pool.new SessionImageRefs(new HistoryImagePool.ChainImages()).retain(image);
+		pool.finish(false, errors::add);
+		pool.checkEmpty();
+		pool.finish(false, errors::add);
+		helper.assertTrue(errors.size() == 1 && errors.getFirst().contains("unique=" + image.size())
+				&& errors.getFirst().contains("own=" + image.size()) && errors.getFirst().contains("chain=" + image.size()),
+				"production shutdown must report the imbalance once and clear the pool: " + errors);
+
+		var strict = new HistoryImagePool();
+		strict.new SessionImageRefs(null).retain(image);
+		try {
+			strict.finish(true, errors::add);
+			helper.fail("development shutdown missed an unowned image");
+		}
+		catch (IllegalStateException expected) {
+			strict.checkEmpty();
+		}
+		helper.succeed();
+	}
 }

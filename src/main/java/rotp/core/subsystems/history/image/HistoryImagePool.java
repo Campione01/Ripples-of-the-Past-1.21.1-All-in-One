@@ -1,5 +1,7 @@
 package rotp.core.subsystems.history.image;
 
+import java.util.function.Consumer;
+
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 
@@ -42,10 +44,27 @@ public final class HistoryImagePool {
 		return uniqueBytes;
 	}
 
+	private boolean empty() {
+		return contents.isEmpty() && uniqueBytes == 0 && ownBytes == 0 && chainBytes == 0;
+	}
+
+	private String imbalance() {
+		return "Unreleased history images: " + contents.size() + ", bytes: unique=" + uniqueBytes
+				+ ", own=" + ownBytes + ", chain=" + chainBytes;
+	}
+
 	public void checkEmpty() {
-		if (!contents.isEmpty() || uniqueBytes != 0 || ownBytes != 0 || chainBytes != 0) {
-			throw new IllegalStateException("Unreleased history images: " + contents.size() + ", bytes: " + uniqueBytes);
-		}
+		if (!empty()) throw new IllegalStateException(imbalance());
+	}
+
+	/** Called only after the last session closes. No image should outlive this server. */
+	public void finish(boolean strict, Consumer<String> report) {
+		if (empty()) return;
+		String message = imbalance();
+		contents.clear();
+		uniqueBytes = ownBytes = chainBytes = 0L;
+		if (strict) throw new IllegalStateException(message);
+		report.accept(message);
 	}
 
 	/** Distinct bytes of one chain, even if another chain also holds them. */

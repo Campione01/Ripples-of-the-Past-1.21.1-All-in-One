@@ -44,6 +44,7 @@ import rotp.core.subsystems.history.session.WholeWorldSessionImpl;
 import rotp.core.subsystems.history.world.InMemoryEntities;
 import rotp.core.subsystems.timestop.TimeStopState;
 
+import net.minecraft.gametest.framework.GameTestServer;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -52,6 +53,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.storage.DimensionDataStorage;
+import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.common.NeoForge;
 
 /**
@@ -118,10 +120,14 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	public static void serverStopped(MinecraftServer server) {
 		HistoryRuntime runtime = current;
 		if (runtime != null && runtime.server == server) {
-			runtime.serverStopping();
-			current = null;
-			reset();
-			SavedDataJournal.setListener(null);
+			try {
+				runtime.serverStopping();
+			}
+			finally {
+				current = null;
+				reset();
+				SavedDataJournal.setListener(null);
+			}
 		}
 	}
 
@@ -160,7 +166,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 		safePointWork.clear();
 		pendingLogins.clear();
 		failedSamples.clear();
-		images.checkEmpty();
+		images.finish(!FMLEnvironment.production || server instanceof GameTestServer, LOGGER::error);
 	}
 
 	// ---- sessions
