@@ -264,7 +264,7 @@ public final class SoulAscensionSuppressionGameTests {
 				"Motes alive at once near, near in the resolve-up, at middle distance, far: " + near + ", " + nearResolveUp
 						+ ", " + mid + ", " + far + "; flakes: " + puffs + "; expected 12, 24, 6, 0 and 6");
 
-		// a client that tracks the soul after its body moved has the ground where the soul left it
+		// a client that tracks the soul late, after it rose and its body moved, has the ground where the soul left it
 		ServerLevel level = helper.getLevel();
 		Cow origin = EntityType.COW.create(level);
 		helper.assertTrue(origin != null, "Fixture: could not create the cow");
@@ -276,22 +276,24 @@ public final class SoulAscensionSuppressionGameTests {
 		origin.setHealth(0.0F);
 		SoulEntity soul = new SoulEntity(level, origin, 200);
 		helper.assertTrue(level.addFreshEntity(soul), "Fixture: could not add the soul");
-		try {
-			origin.setPos(pos.x, pos.y + 3.0D, pos.z);
-			soul.setPos(soul.getX(), soul.getY() + 2.0D, soul.getZ());
-			SoulEntity late = tracked(helper, soul);
-			AABB box = late.getBoundingBoxForCulling();
-			check(helper, Math.abs(late.getAnchorY() - pos.y) < 1.0E-6D
-					&& box.minY <= pos.y - 1.0D && box.maxY >= pos.y + 13.5D,
-					"A late client has the ground at " + late.getAnchorY() + " (the cow died at " + pos.y + ", lies at "
-							+ origin.getY() + ") and draws the ascension within " + box + "; it must reach from a block"
-							+ " under the ground to three over the crown");
-		}
-		finally {
-			soul.discard();
-			origin.discard();
-		}
-		helper.succeed();
+		helper.runAfterDelay(10, () -> {
+			try {
+				origin.setPos(pos.x, pos.y + 3.0D, pos.z);
+				SoulEntity late = tracked(helper, soul);
+				AABB box = late.getBoundingBoxForCulling();
+				check(helper, soul.getY() - pos.y > 0.3D && Math.abs(late.getAnchorY() - pos.y) < 1.0E-6D
+						&& box.minY <= pos.y - 1.0D + 1.0E-6D && box.maxY >= pos.y + 13.5D - 1.0E-6D,
+						"A client that tracks the soul once it rose to " + soul.getY() + " has the ground at "
+								+ late.getAnchorY() + " (the cow died at " + pos.y + ", lies at " + origin.getY()
+								+ ") and draws the ascension within " + box + "; it must reach from a block under the"
+								+ " ground to three over the crown");
+			}
+			finally {
+				soul.discard();
+				origin.discard();
+			}
+			helper.succeed();
+		});
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
@@ -416,12 +418,14 @@ public final class SoulAscensionSuppressionGameTests {
 		helper.assertTrue(ok, message);
 	}
 
-	// what a client reads from the spawn data of a soul
+	// what a client makes of a soul it begins to track
 	private static SoulEntity tracked(GameTestHelper helper, SoulEntity soul) {
 		RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess());
 		try {
 			soul.writeSpawnData(buf);
 			SoulEntity seen = new SoulEntity(ModEntityTypes.SOUL.get(), helper.getLevel());
+			// the add-entity packet places the entity before its spawn data arrives
+			seen.setPos(soul.getX(), soul.getY(), soul.getZ());
 			seen.readSpawnData(buf);
 			return seen;
 		}

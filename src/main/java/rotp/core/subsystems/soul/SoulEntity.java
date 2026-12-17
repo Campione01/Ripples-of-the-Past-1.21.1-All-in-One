@@ -354,7 +354,6 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 		buf.writeInt(this.lifeSpan);
 		buf.writeInt(this.initialLifeSpan);
 		buf.writeInt(this.originEntity != null ? this.originEntity.getId() : -1);
-		buf.writeDouble(getAnchorY());
 	}
 
 	@Override
@@ -362,10 +361,12 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 		this.lifeSpan = buf.readInt();
 		this.initialLifeSpan = buf.readInt();
 		int originId = buf.readInt();
+		// the soul rises at a fixed rate through everything, so where it is tells where it began; a client that tracks
+		// it late has its body where it lies now, not where the soul left it
+		double risenFrom = getY() - RISE.y * Math.max(0, initialLifeSpan - lifeSpan);
 		if (originId >= 0 && level().getEntity(originId) instanceof LivingEntity living) {
 			setOriginEntity(living);
 		}
-		// a client that tracks the soul late has its body where it lies now, not where the soul left it
-		this.anchorY = buf.readDouble();
+		this.anchorY = risenFrom;
 	}
 }
