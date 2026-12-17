@@ -419,6 +419,7 @@ public class JojoModConfig {
 		// Stand uniqueness (R773); server-side only
 		public final ConfigValue<Boolean> mobsAvoidPlayerStands;
 		public final ConfigValue<Boolean> uniquePlayerStands;
+		public final ConfigValue<Boolean> excludeDiscStands;
 		public final ConfigValue<StandUniquenessApi.MultiplayerMode> multiplayerMode;
 		public final ConfigValue<StandUniquenessApi.Identity> standIdentity;
 		public final ConfigValue<Boolean> offlinePlayersHold;
@@ -530,6 +531,10 @@ public class JojoModConfig {
 					.define("playersCanEjectStandDisc", false), false);
 
 			builder.push("Stand uniqueness");
+			excludeDiscStands = ConfigValue.fromSpec(
+					builder.comment("Keep Stands stored on discs out of player and creature awakening pools.")
+					.translation("jojo.config.excludeDiscStands")
+					.define("excludeDiscStands", true), true);
 			mobsAvoidPlayerStands = ConfigValue.fromSpec(
 					builder.comment("Rule 1, in single player and multiplayer: Stand Arrows and Stand-bearing mobs never give a mob",
 							"a Stand a player holds. A Stand a mob holds never keeps it from a player.")
@@ -900,6 +905,7 @@ public class JojoModConfig {
 			arrowDurabilityBeetle = ConfigValue.synced(250);
 			mobsAvoidPlayerStands = ConfigValue.synced(true);
 			uniquePlayerStands = ConfigValue.synced(true);
+			excludeDiscStands = ConfigValue.synced(true);
 			multiplayerMode = ConfigValue.synced(StandUniquenessApi.MultiplayerMode.AUTO);
 			standIdentity = ConfigValue.synced(StandUniquenessApi.Identity.FAMILY);
 			offlinePlayersHold = ConfigValue.synced(true);

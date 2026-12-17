@@ -3,11 +3,13 @@ package rotp.core.subsystems;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
@@ -186,9 +188,9 @@ public class ServerDuplicateCounter {
 	public static class StandHolders extends SavedData {
 		private static final String FILE_NAME = JojoMod.MOD_ID + "-stands_taken";
 		private final Map<UUID, ResourceLocation> holders = new HashMap<>();
-		// 1.16 putOutStand: Stands a player put onto a disc stay taken
+		private final LinkedHashMap<UUID, ResourceLocation> discs = new LinkedHashMap<>();
+		// Both count indexes are rebuilt from the individual records on load.
 		private final Map<ResourceLocation, MutableInt> onDisc = new HashMap<>();
-		// rebuilt from holders and onDisc on load, so it cannot drift
 		public final ServerDuplicateCounter counter = new ServerDuplicateCounter(UniquenessPriority.ON_SERVER);
 
 		public static StandHolders get(MinecraftServer server) {
@@ -214,17 +216,28 @@ public class ServerDuplicateCounter {
 			return Map.copyOf(holders);
 		}
 
-		// a player's Stand went onto a disc (1.16 clear(false)): still counted
 		public void putOnDisc(ResourceLocation standId) {
+			putOnDisc(UUID.randomUUID(), standId);
+		}
+
+		public void putOnDisc(UUID discId, ResourceLocation standId) {
+			if (discs.putIfAbsent(discId, standId) != null) return;
 			onDisc.computeIfAbsent(standId, __ -> new MutableInt(0)).increment();
 			counter.incrementOnlyOnServer(standId);
 			setDirty();
 		}
 
-		// a counted disc's Stand went back into a player; false if none was counted
+		// Count-only callers undo their latest entry. Item transfers always supply the exact UUID.
 		public boolean takeFromDisc(ResourceLocation standId) {
+			UUID discId = discs.reversed().entrySet().stream()
+					.filter(entry -> entry.getValue().equals(standId))
+					.map(Map.Entry::getKey).findFirst().orElse(null);
+			return discId != null && takeFromDisc(discId, standId);
+		}
+
+		public boolean takeFromDisc(UUID discId, ResourceLocation standId) {
+			if (!discs.remove(discId, standId)) return false;
 			MutableInt count = onDisc.get(standId);
-			if (count == null || count.intValue() <= 0) return false;
 			count.decrement();
 			if (count.intValue() <= 0) onDisc.remove(standId);
 			counter.decrementOnlyOnServer(standId);
@@ -236,44 +249,58 @@ public class ServerDuplicateCounter {
 			return getValue(onDisc.get(standId));
 		}
 
+		public List<String> discRecords() {
+			return discs.entrySet().stream().map(entry -> entry.getValue() + "#" + entry.getKey()).sorted().toList();
+		}
+
+		public boolean removeDiscRecord(String record) {
+			if (record == null) return false;
+			int separator = record.indexOf('#');
+			if (separator <= 0 || record.length() - separator != 37) return false;
+			UUID discId;
+			try {
+				discId = UUID.fromString(record.substring(separator + 1));
+			}
+			catch (IllegalArgumentException e) {
+				return false;
+			}
+			ResourceLocation standId = discs.get(discId);
+			return standId != null && record.equals(standId + "#" + discId) && takeFromDisc(discId, standId);
+		}
+
 		@Override
 		public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
 			CompoundTag held = new CompoundTag();
 			holders.forEach((playerId, standId) -> held.putString(playerId.toString(), standId.toString()));
 			tag.put("Holders", held);
-			CompoundTag discs = new CompoundTag();
-			onDisc.forEach((standId, count) -> discs.putInt(standId.toString(), count.intValue()));
-			tag.put("OnDisc", discs);
+			CompoundTag onDiscTag = new CompoundTag();
+			discs.forEach((discId, standId) -> onDiscTag.putString(discId.toString(), standId.toString()));
+			tag.put("OnDisc", onDiscTag);
 			return tag;
 		}
 
 		public static StandHolders load(CompoundTag tag, HolderLookup.Provider registries) {
 			StandHolders data = new StandHolders();
-			CompoundTag held = tag.getCompound("Holders");
-			for (String key : held.getAllKeys()) {
-				ResourceLocation standId = ResourceLocation.tryParse(held.getString(key));
-				UUID playerId;
+			readRecords(tag.getCompound("Holders"), data::setHeld);
+			readRecords(tag.getCompound("OnDisc"), data::putOnDisc);
+			data.setDirty(false);
+			return data;
+		}
+
+		private static void readRecords(CompoundTag records, BiConsumer<UUID, ResourceLocation> add) {
+			for (String key : records.getAllKeys()) {
+				ResourceLocation standId = ResourceLocation.tryParse(records.getString(key));
+				UUID id;
 				try {
-					playerId = UUID.fromString(key);
+					id = UUID.fromString(key);
 				}
 				catch (IllegalArgumentException e) {
 					continue;
 				}
 				if (standId != null) {
-					data.setHeld(playerId, standId);
+					add.accept(id, standId);
 				}
 			}
-			CompoundTag discs = tag.getCompound("OnDisc");
-			for (String key : discs.getAllKeys()) {
-				ResourceLocation standId = ResourceLocation.tryParse(key);
-				if (standId != null) {
-					for (int i = discs.getInt(key); i > 0; i--) {
-						data.putOnDisc(standId);
-					}
-				}
-			}
-			data.setDirty(false);
-			return data;
 		}
 	}
 

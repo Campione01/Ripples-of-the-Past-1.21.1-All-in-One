@@ -28,6 +28,7 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 import net.neoforged.neoforge.server.ServerLifecycleHooks;
 import rotp.core.JojoModConfig;
+import rotp.core.api.stand.StandWorldRecords;
 import rotp.core.config.editor.ConfigEditResult.Change;
 import rotp.core.config.editor.ConfigEditResult.Status;
 import rotp.core.config.editor.ConfigEntry.Bounds;
@@ -179,13 +180,19 @@ public final class ConfigEditorPackets {
 			return;
 		}
 		if (request.operation() == Operation.READ) {
-			List<ConfigEntry> entries = CommonConfigEditor.entries().stream().filter(ConfigEditorPackets::fitsOrWarns).toList();
+			List<ConfigEntry> entries = java.util.stream.Stream.concat(CommonConfigEditor.entries().stream(),
+					StandWorldRecords.entries(server).stream()).filter(ConfigEditorPackets::fitsOrWarns).toList();
 			Reply reply = new Reply(request.id(), request.operation(), canEdit, ConfigEditResult.ok(List.of()), entries);
 			if (entries.size() > ENTRY_LIMIT || !fitsWire(reply, player)) {
 				refuse(request, context, player, canEdit, Status.UNAVAILABLE);
 				return;
 			}
 			context.reply(reply);
+			return;
+		}
+		if (StandWorldRecords.isRecordList(request.key())) {
+			ConfigEditResult edit = StandWorldRecords.remove(server, request.key(), request.value());
+			context.reply(new Reply(request.id(), request.operation(), true, edit, List.of()));
 			return;
 		}
 		if (request.value() instanceof JsonArray list && list.size() > SYNCED_LIST_LIMIT

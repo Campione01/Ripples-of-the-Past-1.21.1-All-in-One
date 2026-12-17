@@ -386,7 +386,8 @@ public final class TemporaryStandLoanGameTests {
 		finally {
 			keep.set(previousKeep);
 			drop.set(previousDrop);
-			helper.getLevel().getEntitiesOfClass(ItemEntity.class, area).forEach(ItemEntity::discard);
+			helper.getLevel().getEntitiesOfClass(ItemEntity.class, area,
+					item -> item.getItem().getItem() instanceof StandDiscItem).forEach(ItemEntity::kill);
 		}
 		helper.succeed();
 	}

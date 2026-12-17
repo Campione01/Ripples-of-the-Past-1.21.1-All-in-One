@@ -24,6 +24,7 @@ import rotp.core.JojoModConfig;
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.StandPowerTransitions.MutationQuery;
+import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.api.stand.StandUniquenessApi.FixedStandMobPolicy;
 import rotp.core.api.stand.StandUniquenessApi.MobRuleScope;
 import rotp.core.api.stand.StandUniquenessApi.MobStandSource;
@@ -250,13 +251,17 @@ public final class StandUniqueness {
 		if (entity.getServer() == null) {
 			return chosen;
 		}
-		return (isFixedStandMob(entity) ? canFixedStandMobGain(entity.getServer(), chosen.getId(), MobStandSource.ARROW)
-				: canMobGain(entity.getServer(), chosen.getId(), MobStandSource.ARROW)) ? chosen : null;
+		if (isFixedStandMob(entity)) {
+			return canFixedStandMobGain(entity.getServer(), chosen.getId(), MobStandSource.ARROW) ? chosen : null;
+		}
+		return !StandUniquenessApi.isOnExcludedDisc(entity.getServer(), chosen.getId())
+				&& canMobGain(entity.getServer(), chosen.getId(), MobStandSource.ARROW) ? chosen : null;
 	}
 
-	/** Keeps the choice unless another player took it. The caller receives the fallback's actual outcome. */
+	/** Another player or a disc can take the chosen Stand while the virus runs. */
 	public static AwakeningRoll playerStandAtArrowGrant(Player player, @Nullable StandType chosen) {
-		if (chosen != null && (!(player instanceof ServerPlayer serverPlayer) || canPlayerGain(serverPlayer, chosen.getId()))) {
+		if (chosen != null && !StandUniquenessApi.isOnExcludedDisc(player.getServer(), chosen.getId())
+				&& (!(player instanceof ServerPlayer serverPlayer) || canPlayerGain(serverPlayer, chosen.getId()))) {
 			return new AwakeningRoll(Either.left(chosen), false, null);
 		}
 		return StandUtil.rollAwakening(player, player.getRandom());
