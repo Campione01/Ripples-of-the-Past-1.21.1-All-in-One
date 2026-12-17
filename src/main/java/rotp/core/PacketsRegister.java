@@ -186,8 +186,9 @@ public class PacketsRegister {
 	// 36: the lifeform picker and owner sync carry appearance and age.
 	// 37: serverbound cl_stand_eject (a player ejects his own Stand disc); the synced common config carries
 	// playersCanEjectStandDisc.
+	// 38: clientbound soul_descent: a soul coming down onto its body (rotp.core.api.soul.SoulDescent).
 	// NetworkProtocolFingerprintSmokeTest pins this version to the fingerprint of the wire code.
-	public static final String NETWORK_PROTOCOL_VERSION = "37";
+	public static final String NETWORK_PROTOCOL_VERSION = "38";
 
 	public static void register(RegisterPayloadHandlersEvent event) {
 		PayloadRegistrar registrar = event.registrar(NETWORK_PROTOCOL_VERSION);
@@ -200,6 +201,8 @@ public class PacketsRegister {
 				rotp.core.network.s2c.TrTimePhasesPacket.STREAM_CODEC, rotp.core.network.s2c.TrTimePhasesPacket::handle);
 		registrar.executesOn(HandlerThread.NETWORK).playToClient(
 				SinnerQuotasPayload.TYPE, SinnerQuotasPayload.STREAM_CODEC, SinnerQuotasPayload::handle);
+		registrar.playToClient(rotp.core.network.s2c.SoulDescentPayload.TYPE,
+				rotp.core.network.s2c.SoulDescentPayload.STREAM_CODEC, rotp.core.network.s2c.SoulDescentPayload::handle);
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClAbilityInputPacket.Handler(JojoMod.resLoc("clkey")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClNoParamsPacket.Handler(JojoMod.resLoc("clsignal")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClGELifeformButtonPacket.Handler(JojoMod.resLoc("cl_ge_lifeform")));

@@ -2,18 +2,13 @@ package rotp.core.subsystems.soul.client;
 
 import rotp.core.subsystems.soul.SoulAscensionLook;
 import rotp.core.subsystems.soul.SoulEntity;
+import rotp.core.subsystems.soul.client.real.SoulRealFx;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.math.Axis;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
-import net.minecraft.client.renderer.entity.LivingEntityRenderer;
-import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
@@ -37,39 +32,20 @@ public class SoulRenderer<T extends SoulEntity> extends EntityRenderer<T> {
 			if (originEntity != null) {
 				renderSoul(originEntity, soulEntity, partialTick, poseStack, buffer, packedLight);
 			}
-			SoulAscensionFx.render(soulEntity, partialTick, poseStack, buffer, false);
+			if (!SoulRealFx.claims(soulEntity)) {
+				SoulAscensionFx.render(soulEntity, partialTick, poseStack, buffer, false);
+			}
 			super.render(soulEntity, yRotation, partialTick, poseStack, buffer, packedLight);
 		}
 	}
 
-	@SuppressWarnings({ "rawtypes", "unchecked" })
 	private void renderSoul(LivingEntity originEntity, T soulEntity, float partialTick,
 			PoseStack poseStack, MultiBufferSource buffer, int packedLight) {
-		EntityRenderer rendererRaw = entityRenderDispatcher.getRenderer(originEntity);
-		if (!(rendererRaw instanceof LivingEntityRenderer livingRenderer)) {
-			return;
-		}
-		EntityModel model = livingRenderer.getModel();
-
-		poseStack.pushPose();
 		float yHeadRotation = Mth.rotLerp(partialTick, soulEntity.yRotO, soulEntity.getYRot());
-		float yBodyRotation = yHeadRotation;
 		float xRotation = Mth.lerp(partialTick, soulEntity.xRotO, soulEntity.getXRot());
-		float headBodyDiff = yHeadRotation - yBodyRotation;
-
-		poseStack.mulPose(Axis.YP.rotationDegrees(180.0F - yBodyRotation));
-		poseStack.scale(-1.0F, -1.0F, 1.0F);
-		poseStack.translate(0.0D, -1.501F, 0.0D);
-
-		model.prepareMobModel(originEntity, 0, 0, partialTick);
-		model.setupAnim(originEntity, 0, 0, originEntity.tickCount + partialTick, headBodyDiff, xRotation);
-		RenderType renderType = RenderType.itemEntityTranslucentCull(livingRenderer.getTextureLocation(originEntity));
-		VertexConsumer vertexBuilder = buffer.getBuffer(renderType);
-		int overlay = OverlayTexture.pack(OverlayTexture.u(0.5F), OverlayTexture.v(false));
 		float alpha = SoulEntity.fadeAlpha(soulEntity.getLifeSpan(), soulEntity.getInitialLifeSpan());
-		model.renderToBuffer(poseStack, vertexBuilder, packedLight, overlay,
-				SoulAscensionLook.SOUL_TINT | ((int) (alpha * 255) << 24));
-
-		poseStack.popPose();
+		int tint = SoulAscensionLook.soulTint(SoulAscensionLook.left(soulEntity.lifeSpanLeft(true), partialTick));
+		SoulForm.draw(originEntity, yHeadRotation, yHeadRotation, xRotation, partialTick, poseStack, buffer, packedLight,
+				SoulForm.SOUL_OVERLAY, tint, alpha);
 	}
 }

@@ -28,6 +28,43 @@ of the GPLv3 StandAuraFx shader by KINnaoinza, fixed at revision
 The adaptation retains the upstream SDF/noise/color algorithm and moves
 framebuffer ownership into ROTP's existing exact-entity mask compositor.
 
+<!-- SOUL-REAL -->
+## Realistic soul clouds shader source
+
+The shaders of the realistic look of the golden ascension and of the soul
+descent are our own code, written for this port; no shader pack's or other
+third-party shader code is used. They follow these published techniques:
+
+- Schneider and Vos, "The Real-Time Volumetric Cloudscapes of Horizon: Zero
+  Dawn" (SIGGRAPH 2015) and Schneider, "Nubis: Authoring Real-Time Volumetric
+  Cloudscapes with the Decima Engine" (SIGGRAPH 2017): Perlin-Worley noise,
+  the height profile and the erosion by inverted Worley noise;
+- Schneider, "Nubis, Evolved" (SIGGRAPH 2022) and "Nubis Cubed" (SIGGRAPH
+  2023): the cloud held as a dimensional profile;
+- Hillaire, "Physically Based Sky, Atmosphere and Cloud Rendering in
+  Frostbite" (SIGGRAPH 2016): the analytic integration of each march step;
+- Wrenninge, Kulla and Lundqvist, "Oz: The Great and Volumetric" (SIGGRAPH
+  2013 talk): the octaves of multiple scattering;
+- Karis, "High Quality Temporal Supersampling" (SIGGRAPH 2014): the time
+  blend with the history held inside the neighbourhood;
+- Kopf, Cohen, Lischinski and Uyttendaele, "Joint Bilateral Upsampling"
+  (SIGGRAPH 2007): the volume layer brought up to the frame by depth;
+- Ulichney, "The void-and-cluster method for dither array generation" (SPIE
+  1993): the blue noise that jitters the march.
+
+| Path under `src/main/resources/assets/jojo_ripples/shaders/soul_real/` | Source |
+| --- | --- |
+| `fullscreen.vsh` | our own code: one triangle over the target |
+| `shape.fsh`, `light.fsh` | our own code: the shape grid and the light grid round each soul (Schneider and Vos; Schneider) |
+| `volume.fsh`, `include/soul_cloud.glsl`, `include/soul_shape.glsl`, `include/soul_noise.glsl` | our own code: the clouds' march, shape, noise and lights, and a descent's flash at the landing (Schneider and Vos; Schneider; Hillaire; Wrenninge, Kulla and Lundqvist; Ulichney) |
+| `resolve.fsh` | our own code: the time blend of the volume layer, weight 0.65 (Karis) |
+| `prefilter.fsh`, `blur.fsh`, `composite.fsh`, `include/soul_common.glsl`, `include/soul_lines.glsl`, `include/soul_tone.glsl` | our own code: the bloom, the filaments, the tone curve and the composite over the frame (Kopf et al.) |
+
+The noise volume and the blue-noise tile ship as no file: `SoulRealNoise`
+bakes them in the game, a port of the lane tool `tools/real_noise.py` that
+gives the same bytes (checked by `SoulRealSmokeTest`).
+<!-- end SOUL-REAL -->
+
 ## Grab ability icons
 
 The grab icons of Star Platinum, The World and Crazy Diamond

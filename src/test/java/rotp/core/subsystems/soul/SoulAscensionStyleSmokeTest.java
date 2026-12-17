@@ -14,6 +14,8 @@ import rotp.core.config.editor.ConfigEntry.Kind;
 import rotp.core.config.editor.ConfigEntry.Side;
 import rotp.core.config.editor.client.ClientConfigEditor;
 import rotp.core.config.editor.client.ConfigWidgetRules;
+import rotp.core.subsystems.soul.client.SoulCloudGlowSmokeTest;
+import rotp.core.subsystems.soul.client.real.SoulRealSmokeTest;
 
 /** The setting that picks the golden ascension's look: pixel art by default, kept in the settings file, on the Effects page. */
 public final class SoulAscensionStyleSmokeTest {
@@ -24,6 +26,12 @@ public final class SoulAscensionStyleSmokeTest {
 	public static void run() throws IOException {
 		setting();
 		row();
+		// the soul descent, whose look by default is the player's choice made here
+		SoulDescentSmokeTest.run();
+		// the pixel look's clouds melting into light as they fade
+		SoulCloudGlowSmokeTest.run();
+		// the realistic look's parts that run without a GPU, its fallback among them
+		SoulRealSmokeTest.run();
 	}
 
 	public static void main(String[] args) throws IOException {
