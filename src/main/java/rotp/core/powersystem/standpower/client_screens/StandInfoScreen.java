@@ -17,6 +17,7 @@ import rotp.core.client.ui.screen_jojomenu.Tab;
 import rotp.core.client.ui.screen_jojomenu.TabCategory;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.ui.utils.HoverTip;
+import rotp.core.client.ui.utils.PaperInk;
 import rotp.core.client.ui.utils.ScrollGrip;
 import rotp.core.client.ui.utils.ScrollingText;
 import rotp.core.client.ui.utils.tooltip.TooltipParams;
@@ -180,10 +181,10 @@ public class StandInfoScreen extends Screen implements IJojoMenuScreen {
 		}
 
 		// stand name and user
-		Component standName = Component.translatable("jojo_ripples.stand_stat.stand_name", 
-				knownStand ? override.standName(power) : Component.translatable("multiplayer.status.unknown"));
-		Component standUser = Component.translatable("jojo_ripples.stand_stat.stand_user", 
-				knownUser ? user.getDisplayName() : Component.translatable("multiplayer.status.unknown"));
+		Component standName = PaperInk.ink(Component.translatable("jojo_ripples.stand_stat.stand_name",
+				knownStand ? nameOnWhite(override, power) : Component.translatable("multiplayer.status.unknown")), PaperInk.WINDOW);
+		Component standUser = PaperInk.ink(Component.translatable("jojo_ripples.stand_stat.stand_user",
+				knownUser ? user.getDisplayName() : Component.translatable("multiplayer.status.unknown")), PaperInk.WINDOW);
 		int standNameX = x + (width - minecraft.font.width(standName)) / 2;
 		int standUserX = x + (width - minecraft.font.width(standUser)) / 2;
 		guiGraphics.drawString(minecraft.font, standName, standNameX, y + 9, 0xFF000000, false);
@@ -280,6 +281,13 @@ public class StandInfoScreen extends Screen implements IJojoMenuScreen {
 			descriptionShown = null;
 			descriptionGrip.bar(0, 0, 0, 0);
 		}
+	}
+
+	// the name in the skin's colour for text on white, as the official page writes it (its StandNameSetColor)
+	private static Component nameOnWhite(CosmeticStandStats override, StandPower power) {
+		Component name = override.standName(power);
+		StandSkin skin = StandSkinsLoader.getInstance().getSkin(power);
+		return skin != null ? name.copy().withColor(skin.textOnWhite()) : name;
 	}
 
 	// the box keeps its place on the window as the window moves with the screen's size

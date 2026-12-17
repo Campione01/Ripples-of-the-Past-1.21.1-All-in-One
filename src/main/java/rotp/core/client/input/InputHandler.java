@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.OptionalInt;
 import java.util.Queue;
 import java.util.Set;
+import java.util.function.IntPredicate;
 import java.util.function.Predicate;
 
 import javax.annotation.Nonnull;
@@ -185,6 +186,7 @@ public class InputHandler {
 
 	@SubscribeEvent
 	public void handleKeyBindingsPost(ClientTickEvent.Post event) {
+		forgetModifiersOnFocusLoss();
 		AllControlSchemes.followVariationKey();
 		ExtraRowControls.row();
 		keepHotbarSelectionsOnUsableSlots();
@@ -316,6 +318,7 @@ public class InputHandler {
 	
 	@SubscribeEvent(priority = EventPriority.HIGH)
 	public void onFrameUpdate(RenderFrameEvent.Pre event) {
+		forgetModifiersOnFocusLoss();
 		refreshAbilityStatesIfScreenLetGo();
 		if (!ClientModSettings.getSettingsReadOnly().toggleDisableHotbars) {
 			// a variation key set on this key must not turn off what it is held for
@@ -1330,6 +1333,63 @@ public class InputHandler {
 	@ApiStatus.Internal
 	public HeldModifiers getHeldModifiers() {
 		return getHeldModifiers(modifiersQueue);
+	}
+
+	// A modifier whose release never came stays held and every key bound without it misses (the wheel after an Alt-Tab
+	// with Ctrl held). All of them go with the window's focus; as a screen opens or closes, those no longer down go, as
+	// vanilla's KeyMapping.releaseAll and setAll follow a screen.
+	private final FocusLoss focusLoss = new FocusLoss();
+
+	private void forgetModifiersOnFocusLoss() {
+		if (focusLoss.lost(mc.isWindowActive()) && !modifiersQueue.isEmpty()) {
+			modifiersQueue.clear();
+			syncVariationKey(false);
+		}
+	}
+
+	@SubscribeEvent
+	public void onScreenOpening(ScreenEvent.Opening event) {
+		dropReleasedModifiers();
+	}
+
+	@SubscribeEvent
+	public void onScreenClosing(ScreenEvent.Closing event) {
+		dropReleasedModifiers();
+	}
+
+	private void dropReleasedModifiers() {
+		long window = mc.getWindow().getWindow();
+		if (dropReleasedModifiers(modifiersQueue, key -> isDown(key, code -> InputConstants.isKeyDown(window, code),
+				button -> GLFW.glfwGetMouseButton(window, button) == GLFW.GLFW_PRESS))) {
+			syncVariationKey(false);
+		}
+	}
+
+	@ApiStatus.Internal
+	public static boolean dropReleasedModifiers(List<Key> modifiersQueue, Predicate<Key> down) {
+		return modifiersQueue.removeIf(key -> !down.test(key));
+	}
+
+	/** Whether the key is down: a key asked of the keyboard, a button of the mouse; any other counts as down. */
+	@ApiStatus.Internal
+	public static boolean isDown(Key key, IntPredicate keyDown, IntPredicate buttonDown) {
+		return switch (key.getType()) {
+			case KEYSYM -> keyDown.test(key.getValue());
+			case MOUSE -> buttonDown.test(key.getValue());
+			default -> true;
+		};
+	}
+
+	/** The moment the window loses its focus, from its state read every frame and tick. */
+	@ApiStatus.Internal
+	public static final class FocusLoss {
+		private boolean active = true;
+
+		public boolean lost(boolean activeNow) {
+			boolean lost = active && !activeNow;
+			active = activeNow;
+			return lost;
+		}
 	}
 
 	static HeldModifiers getHeldModifiers(List<Key> modifiersQueue) {

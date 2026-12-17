@@ -241,6 +241,9 @@ final class PaperUi {
 	}
 
 	static Component valueText(ConfigEntry entry, JsonElement value) {
+		if (ConfigNoLimit.reads(entry, value)) {
+			return Component.translatableWithFallback(ConfigNoLimit.TEXT, "No limit");
+		}
 		return switch (entry.kind()) {
 			case BOOLEAN -> Component.translatable(value.getAsBoolean() ? "options.on" : "options.off");
 			case INTEGER, DECIMAL -> Component.literal(withUnit(entry, ConfigWidgetRules.valueNumber(entry, value)));

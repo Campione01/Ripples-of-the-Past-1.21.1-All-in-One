@@ -32,6 +32,7 @@ import rotp.core.client.ui.screen_jojomenu.TabCategory;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.ui.utils.CjkText;
 import rotp.core.client.ui.utils.GuiIcon;
+import rotp.core.client.ui.utils.PaperInk;
 import rotp.core.client.ui.utils.ScrollGrip;
 import rotp.core.client.ui.utils.tooltip.MultiLineScreenTooltip;
 import rotp.core.client.ui.utils.tooltip.TooltipParams;
@@ -498,7 +499,7 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 		int x = getWindowX();
 		int y = getWindowY();
 		int width = WINDOW_WIDTH;
-		List<FormattedCharSequence> split = CjkText.split(minecraft.font, skinName, width - 10);
+		List<FormattedCharSequence> split = CjkText.split(minecraft.font, PaperInk.ink(skinName, PaperInk.WINDOW), width - 10);
 		int yStart = y + 12 - (int) (split.size() * 4.5);
 		for (int i = 0; i < split.size(); i++) {
 			FormattedCharSequence line = split.get(i);
@@ -509,7 +510,7 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 
 	// the official tab's hover box: the name in the skin's colour, then its description and who made it
 	private static List<FormattedCharSequence> classicTooltip(StandSkin skin) {
-		Component name = skin.displayName().copy().withColor(skin.textOnWhite());
+		Component name = PaperInk.ink(skin.displayName().copy().withColor(skin.textOnWhite()), PaperInk.TOOLTIP);
 		Component desc = skin.description();
 		Component authors = skin.getAuthors().isEmpty() ? null
 				: Component.translatable("jojo_ripples.asset_credits", String.join(", ", skin.getAuthors()));
