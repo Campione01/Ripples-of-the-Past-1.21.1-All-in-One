@@ -1056,6 +1056,22 @@ tasks.register('classicLookSmokeTest', JavaExec) {
     mainClass = 'rotp.core.client.ui.ClassicLookSmokeTest'
 }
 
+tasks.register('paperInkSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that a Stand or skin name drawn on paper in its skin colour reads at 4.5:1 or better, keeps a colour that already reads, and that the skins tab, the Stand info page and the tab tooltip draw names that way.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ui.utils.PaperInkSmokeTest'
+}
+
+tasks.register('heldModifierResetSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that held modifiers whose release never came are dropped when the window loses its focus and, if no longer down, when a screen opens or closes.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.input.HeldModifierResetSmokeTest'
+}
+
 tasks.register('cjkTooltipWrapSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Checks that a widget tooltip with CJK text wraps by the CJK line breaks and any other keeps vanilla\'s lines.'
@@ -1417,6 +1433,8 @@ tasks.named('check').configure {
     dependsOn tasks.named('sewingScreenFitSmokeTest')
     dependsOn tasks.named('classicLookSmokeTest')
     dependsOn tasks.named('cjkTooltipWrapSmokeTest')
+    dependsOn tasks.named('paperInkSmokeTest')
+    dependsOn tasks.named('heldModifierResetSmokeTest')
     dependsOn tasks.named('standSkinPresetsSmokeTest')
     dependsOn tasks.named('jojoMenuEntryContractSmokeTest')
     dependsOn tasks.named('clothesModelLoaderSmokeTest')

@@ -6,9 +6,11 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import rotp.core.client.ui.hamonkit.HamonColors;
 import rotp.core.client.ui.screen_jojomenu.JojoMenuTabTooltips;
 import rotp.core.core.JojoMod;
 import rotp.core.init.power.ModPlayerPowers;
@@ -24,6 +26,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
 import net.minecraft.network.chat.TextColor;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.level.ServerPlayer;
@@ -137,6 +140,33 @@ public final class JojoMenuTabTooltipGameTests {
 		ClassRefs tabs = classRefs(helper, PKG + "JojoMenuTabs", true);
 		helper.assertTrue(tabs.methods.contains(TOOLTIPS + ".canLearnNewTechniqueSkill(" + HAMON_DATA + ")Z"),
 				"The Techniques tab badge does not share the tooltip condition");
+		helper.succeed();
+	}
+
+	// R775 RA-37/RB-30: the Stand tab's name is a translated line around the Stand's name in its skin colour (GER's ivory)
+	@GameTest(template = "empty", timeoutTicks = 20)
+	public static void tabTooltipInksALightStandName(GameTestHelper helper) {
+		Component standName = Component.literal("Gold Experience Requiem").withColor(0xF9F7EE);
+		Component name = Component.translatableWithFallback("jojo_ripples.gametest.no_such_tab", "Stand: %s", standName);
+		List<Component> seen = new ArrayList<>();
+		JojoMenuTabTooltips.lines(name, List.of(), (line, width) -> {
+			seen.add(line);
+			return List.of(line.getString());
+		});
+		helper.assertTrue(seen.size() == 1 && seen.get(0).getString().equals("Stand: Gold Experience Requiem"),
+				"The tab name reads " + seen);
+		List<String> pieces = new ArrayList<>();
+		seen.get(0).visit((style, piece) -> {
+			TextColor color = style.getColor();
+			double worst = color == null ? 0 : Math.min(HamonColors.contrast(color.getValue(), 0xFFFFFF),
+					HamonColors.contrast(color.getValue(), 0xC0C0C0));
+			pieces.add(piece + "@" + (color == null ? "none" : String.format("#%06X %.2f", color.getValue(), worst)));
+			helper.assertTrue(worst >= 4.5, "\"" + piece + "\" reads " + worst + ":1 on the 75 % paper tooltip");
+			return Optional.empty();
+		}, Style.EMPTY);
+		helper.assertTrue(pieces.size() == 2 && pieces.get(0).startsWith("Stand: @#000000"), "The pieces: " + pieces);
+		helper.assertTrue(Integer.valueOf(0xF9F7EE).equals(standName.getStyle().getColor().getValue()),
+				"The Stand's shared name was restyled");
 		helper.succeed();
 	}
 

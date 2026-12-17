@@ -133,18 +133,18 @@ public final class ClassicLookSmokeTest {
 		require(nameLine.contains("skinFullView!=null?skinFullView.skin:StandSkinsLoader.getCurSkin();")
 				&& nameLine.contains("curSkin.displayName().copy().withColor(curSkin.textOnWhite());")
 				&& nameLine.contains("if(skinFullView==null){skinName=Component.translatable(\"jojo_ripples.current_skin\",skinName);}")
-				&& nameLine.contains("CjkText.split(minecraft.font,skinName,width-10);")
+				&& nameLine.contains("CjkText.split(minecraft.font,PaperInk.ink(skinName,PaperInk.WINDOW),width-10);")
 				&& nameLine.contains("intyStart=y+12-(int)(split.size()*4.5);")
 				&& nameLine.contains("gui.drawString(minecraft.font,line,x-lineWidth/2+width/2,yStart+i*9,0xFF000000,false);"),
-				"the classic name line is not the official one");
+				"the classic name line is not the official one with its colour inked for the paper");
 		String tooltip = screen.substring(screen.indexOf("privatestaticList<FormattedCharSequence>classicTooltip("));
-		require(tooltip.contains("Componentname=skin.displayName().copy().withColor(skin.textOnWhite());")
+		require(tooltip.contains("Componentname=PaperInk.ink(skin.displayName().copy().withColor(skin.textOnWhite()),PaperInk.TOOLTIP);")
 				&& tooltip.contains("Component.translatable(\"jojo_ripples.asset_credits\",String.join(\",\",skin.getAuthors()))")
 				&& tooltip.contains("tooltip=newMultiLineScreenTooltip(name,Component.literal(\"\"),authors);")
 				&& tooltip.contains("tooltip=newMultiLineScreenTooltip(name,desc);")
 				&& tooltip.contains("tooltip=newMultiLineScreenTooltip(name,desc,Component.literal(\"\"),authors);")
 				&& tooltip.contains("tooltip=Tooltip.create(name);"),
-				"the classic hover box is not the official name, description and credits");
+				"the classic hover box is not the official name (inked for the paper), description and credits");
 		require(screen.contains("List<FormattedCharSequence>lines=classic?classicTooltip(view.skin):newArrayList<>();"),
 				"the skins tab does not take the official hover box in the classic look");
 		require(screen.contains("if(skinFullView==null&&!ClassicLook.on()){"),

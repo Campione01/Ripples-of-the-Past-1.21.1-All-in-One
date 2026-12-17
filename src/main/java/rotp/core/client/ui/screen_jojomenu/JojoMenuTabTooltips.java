@@ -6,6 +6,7 @@ import java.util.function.BiFunction;
 
 import javax.annotation.Nullable;
 
+import rotp.core.client.ui.utils.PaperInk;
 import rotp.core.impl.powers.hamon.HamonData;
 
 import net.minecraft.ChatFormatting;
@@ -23,10 +24,12 @@ public final class JojoMenuTabTooltips {
 
 	private JojoMenuTabTooltips() {}
 
-	// black name (Tooltip.splitTooltip width), then each extra line split at 100 px like 1.16
+	// black name (Tooltip.splitTooltip width), a coloured part of it inked for the paper, then each extra line split at
+	// 100 px like 1.16
 	public static <T> List<T> lines(Component name, List<Component> extraLines,
 			BiFunction<Component, Integer, List<T>> split) {
-		List<T> lines = new ArrayList<>(split.apply(name.copy().withStyle(ChatFormatting.BLACK), NAME_WIDTH));
+		Component black = PaperInk.ink(name.copy().withStyle(ChatFormatting.BLACK), PaperInk.SHEER_TOOLTIP);
+		List<T> lines = new ArrayList<>(split.apply(black, NAME_WIDTH));
 		for (Component line : extraLines) {
 			lines.addAll(split.apply(line, EXTRA_LINE_WIDTH));
 		}
