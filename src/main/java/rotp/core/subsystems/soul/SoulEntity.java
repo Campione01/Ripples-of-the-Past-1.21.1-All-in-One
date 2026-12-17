@@ -261,8 +261,9 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 	public AABB getBoundingBoxForCulling() {
 		double anchor = getAnchorY();
 		double top = anchor + SoulAscensionLook.cloudHeight(initialLifeSpan) + 3.0D;
-		return new AABB(getX() - 4.5D, Math.min(anchor, getY()) - 1.0D, getZ() - 4.5D,
-				getX() + 4.5D, Math.max(top, getY() + 2.0D), getZ() + 4.5D);
+		double reach = SoulAscensionLook.CROWN_REACH;
+		return new AABB(getX() - reach, Math.min(anchor, getY()) - 1.0D, getZ() - reach,
+				getX() + reach, Math.max(top, getY() + 2.0D), getZ() + reach);
 	}
 
 	@Override
@@ -278,7 +279,7 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 
 	private void dissipate() {
 		if (level() instanceof net.minecraft.server.level.ServerLevel serverLevel) {
-			for (int i = 0; i < 16; i++) {
+			for (int i = 0; i < SoulAscensionLook.END_MOTES; i++) {
 				serverLevel.sendParticles(ModParticles.SOUL_MOTE.get(),
 						getX(), getY() + 0.5, getZ(),
 						1,
@@ -286,6 +287,15 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 						random.nextDouble() * 0.4,
 						(random.nextDouble() - 0.5) * 0.6,
 						0.05);
+			}
+			for (int i = 0; i < SoulAscensionLook.END_DUST; i++) {
+				serverLevel.sendParticles(ModParticles.SOUL_PUFF.get(),
+						getX(), getY() + 0.9, getZ(),
+						1,
+						(random.nextDouble() - 0.5) * 1.2,
+						random.nextDouble() * 0.8,
+						(random.nextDouble() - 0.5) * 1.2,
+						0.02);
 			}
 		}
 		level().playSound(null, getX(), getY(), getZ(),

@@ -67,8 +67,8 @@ public class SoulRenderer<T extends SoulEntity> extends EntityRenderer<T> {
 		VertexConsumer vertexBuilder = buffer.getBuffer(renderType);
 		int overlay = OverlayTexture.pack(OverlayTexture.u(0.5F), OverlayTexture.v(false));
 		float alpha = SoulEntity.fadeAlpha(soulEntity.getLifeSpan(), soulEntity.getInitialLifeSpan());
-		model.renderToBuffer(poseStack, vertexBuilder, packedLight, overlay,
-				SoulAscensionLook.SOUL_TINT | ((int) (alpha * 255) << 24));
+		int tint = SoulAscensionLook.soulTint(SoulAscensionLook.left(soulEntity.lifeSpanLeft(true), partialTick));
+		model.renderToBuffer(poseStack, vertexBuilder, packedLight, overlay, tint | ((int) (alpha * 255) << 24));
 
 		poseStack.popPose();
 	}
