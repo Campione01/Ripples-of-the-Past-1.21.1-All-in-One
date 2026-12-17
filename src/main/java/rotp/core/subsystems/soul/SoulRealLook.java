@@ -5,13 +5,14 @@ import java.util.UUID;
 import net.minecraft.util.Mth;
 
 /**
- * The golden ascension's realistic look (the setting's REALISTIC style): the same scene and timeline as the pixel look
- * (SoulAscensionLook), drawn as one volumetric ring cloud of gold over the place of death, lit by a light from heaven
- * fixed in the world, by the light in its opening and by the soul under it, with the air's light, the filaments and a
- * bloom. This class holds what the client's realistic pass is fed: each frame's values of the timeline, the per-soul
- * values its shaders read (in the order of soul_common.glsl's slots), which souls it draws, and the GPU budget. The
- * shapes, colours and light constants live in the shaders (soul_cloud.glsl), which follow the offline prototype
- * (tools/preview_realistic.py, approved 12-17) number for number. Kept free of client classes for the tests.
+ * The realistic look of the golden ascension and of the soul descent (the REALISTIC style): the same scenes and
+ * timelines as the pixel looks (SoulAscensionLook, SoulDescentLook), each drawn as one volumetric ring cloud of gold over
+ * the place of death or of landing, lit by a light from heaven fixed in the world, by the light in its opening and by
+ * the soul under it, with the air's light, the filaments and a bloom. This class holds what the client's realistic pass
+ * is fed: each frame's values of the timelines, the per-soul values its shaders read (in the order of soul_common.glsl's
+ * slots), which souls it draws, and the GPU budget. The shapes, colours and light constants live in the shaders
+ * (soul_cloud.glsl), which follow the offline prototype (tools/preview_realistic.py, approved 12-17) number for number.
+ * Kept free of client classes for the tests.
  */
 public final class SoulRealLook {
 	/** At most this many souls are drawn as volumes, the nearest first; the others keep their pixel look. */
@@ -63,6 +64,15 @@ public final class SoulRealLook {
 	private static final float FILAMENT_DROP = 20.0F;
 	public static final int FILAMENTS = FILAMENT_FROM.length;
 
+	// the descent (tools/preview_realistic.py descent()), round the clock of an ascension at rest
+	private static final float DESCENT_CLOCK = 100.0F;
+	private static final float DESCENT_COVERAGE_FROM = 0.35F;
+	private static final float DESCENT_ERODE_OPENING = 0.3F;
+	private static final float DESCENT_OPENING_FROM = 0.6F;
+	private static final float DESCENT_LIGHTS_TICKS = 4.0F;
+	private static final float DESCENT_GLOW = 0.85F;
+	private static final float DESCENT_WISPS = 0.6F;
+
 	// the key light's elevation and the shape's slow turns, a tick
 	private static final double KEY_ELEVATION = Math.toRadians(65.0);
 	private static final double NOISE_TURN = 0.008 / 3.7;
@@ -109,14 +119,15 @@ public final class SoulRealLook {
 		public static final int PEAK_TURN = 39;
 		public static final int GLOW_Y = 58;
 		public static final int SOUL_LIGHT_Y = 59;
+		public static final int FLASH_Y = 60;
 		/** Every slot by its name in soul_common.glsl ("SLOT_" + name). */
 		public static final String[] NAMES = {"AXIS", "CROWN", "SOUL_Y", "SEED", "CLOCK", "NIGHT", "COVERAGE", "ERODE",
 				"OPENING", "SKIRT", "WISPS", "WISP_HEAD", "KEY", "PORTAL", "SOUL", "CORE", "GLOW", "CONE", "FILAMENT",
 				"RETRACT", "GROUND", "FLASH", "REACH", "KEY_DIR", "NOISE_OFFSET", "NOISE_TURN", "PHASES", "PEAK_TURN",
-				"GLOW_Y", "SOUL_LIGHT_Y"};
+				"GLOW_Y", "SOUL_LIGHT_Y", "FLASH_Y"};
 		public static final int[] VALUES = {AXIS, CROWN, SOUL_Y, SEED, CLOCK, NIGHT, COVERAGE, ERODE, OPENING, SKIRT,
 				WISPS, WISP_HEAD, KEY, Slot.PORTAL, SOUL, CORE, GLOW, CONE, FILAMENT, RETRACT, GROUND, FLASH, REACH, KEY_DIR,
-				NOISE_OFFSET, Slot.NOISE_TURN, PHASES, Slot.PEAK_TURN, GLOW_Y, SOUL_LIGHT_Y};
+				NOISE_OFFSET, Slot.NOISE_TURN, PHASES, Slot.PEAK_TURN, GLOW_Y, SOUL_LIGHT_Y, FLASH_Y};
 
 		private Slot() {}
 	}
@@ -180,6 +191,46 @@ public final class SoulRealLook {
 				0.0F, reach);
 	}
 
+	/**
+	 * A golden descent's frame {@code tick} ticks into it, landing at {@code ticks} (the pixel look's SoulDescentLook):
+	 * the crown opens at once, the light comes down with the soul and the soul's light and glow go into the body with its
+	 * form over the last ticks; the landing's flash; after it the clouds break up from their edges as at an ascension's
+	 * end, gone with the pixel look ({@link SoulDescentLook#over}).
+	 *
+	 * @param night 0 by day to 1 at night
+	 */
+	public static Shot descent(float tick, int ticks, float night) {
+		float open = smooth(tick / SoulDescentLook.OPEN_TICKS);
+		float after = SoulDescentLook.afterFade(tick, ticks);
+		float appear = smooth(tick / SoulDescentLook.APPEAR_TICKS);
+		float into = 1.0F - smooth((tick - (ticks - SoulDescentLook.CROSS_FADE_TICKS)) / SoulDescentLook.CROSS_FADE_TICKS);
+		float lights = after * smooth(tick / DESCENT_LIGHTS_TICKS);
+		float flash = SoulDescentLook.flash(tick, ticks);
+		float[] reach = new float[FILAMENTS];
+		for (int i = 0; i < FILAMENTS; i++) {
+			reach[i] = SoulDescentLook.filamentReach(tick, ticks, i);
+		}
+		float wispsOut = 1.0F - smooth((tick - (ticks - SoulDescentLook.CROSS_FADE_TICKS))
+				/ (SoulDescentLook.CROSS_FADE_TICKS + 4.0F));
+		return new Shot(DESCENT_CLOCK + tick, night,
+				(COVERAGE_FROM + COVERAGE_GAIN) * (DESCENT_COVERAGE_FROM + (1.0F - DESCENT_COVERAGE_FROM) * open) * after,
+				ERODE_FULL + DESCENT_ERODE_OPENING * (1.0F - open) + (ERODE_DISSOLVED - ERODE_FULL) * (1.0F - after),
+				OPENING * (DESCENT_OPENING_FROM + (1.0F - DESCENT_OPENING_FROM) * open),
+				smooth((tick - 3.0F) / 10.0F),
+				DESCENT_WISPS * Math.min(appear, wispsOut),
+				0.2F + 4.8F * (0.3F + 0.7F * SoulDescentLook.wispRise(tick, ticks)),
+				Mth.lerp(night, KEY_DAY, KEY_NIGHT) * lights,
+				PORTAL * lights,
+				SOUL_LIGHT * appear * into,
+				SoulDescentLook.sourceFade(tick, ticks),
+				DESCENT_GLOW * appear * into,
+				SoulDescentLook.veilFade(tick, ticks),
+				after,
+				0.0F,
+				GROUND_LIGHT * smooth((tick - 10.0F) / 15.0F) * after * after + flash,
+				flash, reach);
+	}
+
 	/** A soul's seed, the same on every client: its UUID's bits, hashed to [0, 1). It fixes the key light's azimuth. */
 	public static float seed(UUID id) {
 		long bits = id.getMostSignificantBits() ^ id.getLeastSignificantBits();
@@ -200,10 +251,11 @@ public final class SoulRealLook {
 
 	/**
 	 * Writes one soul's values into {@code out} from {@code base}: the axis of its crown relative to the camera (at the
-	 * ground), the crown's height over the ground, the soul's feet, the heights of its glow and its light, and the shot.
+	 * ground), the crown's height over the ground, the soul's feet, the heights of its glow, its light and the landing's
+	 * flash (the body's middle), and the shot.
 	 */
 	public static void pack(float[] out, int base, float axisX, float groundY, float axisZ, float crown, float soulY,
-			float glowY, float seed, Shot shot) {
+			float glowY, float flashY, float seed, Shot shot) {
 		out[base + Slot.AXIS] = axisX;
 		out[base + Slot.AXIS + 1] = groundY;
 		out[base + Slot.AXIS + 2] = axisZ;
@@ -245,6 +297,7 @@ public final class SoulRealLook {
 		out[base + Slot.PEAK_TURN] = (float) (PEAK_TURN * shot.clock());
 		out[base + Slot.GLOW_Y] = glowY;
 		out[base + Slot.SOUL_LIGHT_Y] = soulY + 1.0F;
+		out[base + Slot.FLASH_Y] = flashY;
 	}
 
 	/**

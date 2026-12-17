@@ -31,9 +31,9 @@ framebuffer ownership into ROTP's existing exact-entity mask compositor.
 <!-- SOUL-REAL -->
 ## Realistic soul clouds shader source
 
-The shaders of the golden ascension's realistic look are our own code, written
-for this port; no shader pack's or other third-party shader code is used. They
-follow these published techniques:
+The shaders of the realistic look of the golden ascension and of the soul
+descent are our own code, written for this port; no shader pack's or other
+third-party shader code is used. They follow these published techniques:
 
 - Schneider and Vos, "The Real-Time Volumetric Cloudscapes of Horizon: Zero
   Dawn" (SIGGRAPH 2015) and Schneider, "Nubis: Authoring Real-Time Volumetric
@@ -56,7 +56,7 @@ follow these published techniques:
 | --- | --- |
 | `fullscreen.vsh` | our own code: one triangle over the target |
 | `shape.fsh`, `light.fsh` | our own code: the shape grid and the light grid round each soul (Schneider and Vos; Schneider) |
-| `volume.fsh`, `include/soul_cloud.glsl`, `include/soul_shape.glsl`, `include/soul_noise.glsl` | our own code: the clouds' march, shape, noise and lights (Schneider and Vos; Schneider; Hillaire; Wrenninge, Kulla and Lundqvist; Ulichney) |
+| `volume.fsh`, `include/soul_cloud.glsl`, `include/soul_shape.glsl`, `include/soul_noise.glsl` | our own code: the clouds' march, shape, noise and lights, and a descent's flash at the landing (Schneider and Vos; Schneider; Hillaire; Wrenninge, Kulla and Lundqvist; Ulichney) |
 | `resolve.fsh` | our own code: the time blend of the volume layer, weight 0.65 (Karis) |
 | `prefilter.fsh`, `blur.fsh`, `composite.fsh`, `include/soul_common.glsl`, `include/soul_lines.glsl`, `include/soul_tone.glsl` | our own code: the bloom, the filaments, the tone curve and the composite over the frame (Kopf et al.) |
 

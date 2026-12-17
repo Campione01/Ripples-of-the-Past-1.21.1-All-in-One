@@ -41,6 +41,7 @@ uniform int Souls;
 #define SLOT_PEAK_TURN 39
 #define SLOT_GLOW_Y 58
 #define SLOT_SOUL_LIGHT_Y 59
+#define SLOT_FLASH_Y 60
 // the grids round each soul (shape.fsh, light.fsh): SHAPE_SIDE texels across the box, SHAPE_LAYERS layers from under
 // the box to its top; held as a 2D atlas, a tile a layer, SHAPE_TILES tiles a row, soul 0's rows then soul 1's
 #define SHAPE_SIDE 64
@@ -93,6 +94,7 @@ struct Shot {
     int index;
     float glowY;
     float soulLightY;
+    float flashY;
 };
 
 float soulValue(int i, int slot) {
@@ -138,6 +140,7 @@ Shot shotOf(int i) {
     s.index = i;
     s.glowY = soulValue(i, SLOT_GLOW_Y);
     s.soulLightY = soulValue(i, SLOT_SOUL_LIGHT_Y);
+    s.flashY = soulValue(i, SLOT_FLASH_Y);
     return s;
 }
 

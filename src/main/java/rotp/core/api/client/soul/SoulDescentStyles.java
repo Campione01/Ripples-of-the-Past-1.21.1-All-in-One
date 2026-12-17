@@ -1,6 +1,7 @@
 package rotp.core.api.client.soul;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -77,9 +78,27 @@ public final class SoulDescentStyles {
 		}
 	}
 
+	/**
+	 * Whether a registered source's descents take the realistic look now, whatever the player's own setting: the look is
+	 * then made ready ahead of them.
+	 */
+	@ApiStatus.Internal
+	public static boolean anyRealistic() {
+		for (ResourceLocation source : sources()) {
+			if (resolve(source, Style.PIXEL) == Style.REALISTIC) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	@Nullable
 	private static synchronized Supplier<Style> registered(ResourceLocation source) {
 		return STYLES.get(source);
+	}
+
+	private static synchronized List<ResourceLocation> sources() {
+		return List.copyOf(STYLES.keySet());
 	}
 
 	@ApiStatus.Internal

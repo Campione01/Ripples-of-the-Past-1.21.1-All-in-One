@@ -11,6 +11,7 @@ import rotp.core.core.JojoMod;
 import rotp.core.init.ModParticles;
 import rotp.core.subsystems.soul.SoulAscensionLook;
 import rotp.core.subsystems.soul.SoulDescentLook;
+import rotp.core.subsystems.soul.client.real.SoulRealFx;
 import rotp.core.subsystems.soul.descent.SoulDescentViews;
 
 import net.minecraft.client.Camera;
@@ -39,9 +40,11 @@ import net.neoforged.neoforge.event.tick.EntityTickEvent;
 /**
  * A client's side of soul descents (SoulDescentViews): picks each one's presentation (SoulDescentPresentation) from its
  * source's style, hides the body while a look stands in for it, draws the looks after the entities, sheds the motes,
- * and holds the local player still while its own soul comes down (the server holds it too). A look that fails is logged
- * once and not tried again until the next login: the realistic look falls back to the pixel one, the pixel one to the
- * body.
+ * and holds the local player still while its own soul comes down (the server holds it too). The realistic look draws
+ * the soul's form and the body as the pixel one does and leaves the clouds and the light to the realistic pass
+ * (SoulRealFx); a descent that pass does not draw this frame (more than two, no open sky) keeps the pixel clouds. A look
+ * that fails falls back and is logged once: the realistic look to the pixel one until the next resource reload, the
+ * pixel one to the body until the next login.
  */
 @EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
 public final class SoulDescentClient {
@@ -55,9 +58,14 @@ public final class SoulDescentClient {
 		return SoulDescentPresentation.choose(SoulDescentStyles.styleFor(view.source()), realisticReady(), pixelReady());
 	}
 
-	// the realistic look is not built yet: every descent takes the pixel look
+	/** A descent from {@code view}'s source is shown in the realistic look now. */
+	public static boolean realistic(SoulDescentViews.View view) {
+		return presentation(view) == SoulDescentPresentation.REALISTIC;
+	}
+
+	// the realistic look draws its forms with the pixel look's code
 	private static boolean realisticReady() {
-		return false;
+		return pixelReady() && SoulRealFx.ready();
 	}
 
 	private static boolean pixelReady() {
@@ -195,7 +203,7 @@ public final class SoulDescentClient {
 		List<SoulDescentFx.Shot> shots = new ArrayList<>();
 		for (Map.Entry<Integer, SoulDescentViews.View> entry : SoulDescentViews.views().entrySet()) {
 			if (level.getEntity(entry.getKey()) instanceof LivingEntity body && !body.isInvisibleTo(minecraft.player)
-					&& presentation(entry.getValue()) == SoulDescentPresentation.PIXEL) {
+					&& presentation(entry.getValue()) != SoulDescentPresentation.BODY) {
 				SoulDescentFx.Shot shot = SoulDescentFx.shot(body, entry.getValue(), partialTick, camera);
 				if (shot != null) {
 					shots.add(shot);
@@ -205,6 +213,12 @@ public final class SoulDescentClient {
 		if (shots.isEmpty()) {
 			return;
 		}
+		List<SoulDescentFx.Shot> pixel = new ArrayList<>(shots.size());
+		for (SoulDescentFx.Shot shot : shots) {
+			if (!SoulRealFx.claims(shot.body())) {
+				pixel.add(shot);
+			}
+		}
 		MultiBufferSource.BufferSource buffers = minecraft.renderBuffers().bufferSource();
 		try {
 			Set<RenderType> forms = new LinkedHashSet<>();
@@ -212,15 +226,15 @@ public final class SoulDescentClient {
 				SoulDescentFx.drawForms(shot, partialTick, buffers, forms);
 			}
 			forms.forEach(buffers::endBatch);
-			for (SoulDescentFx.Shot shot : shots) {
+			for (SoulDescentFx.Shot shot : pixel) {
 				SoulDescentFx.drawLight(shot, buffers, camera);
 			}
 			buffers.endBatch(SoulLightRenderType.of(SoulAscensionFx.ATLAS));
-			for (SoulDescentFx.Shot shot : shots) {
+			for (SoulDescentFx.Shot shot : pixel) {
 				SoulDescentFx.drawCloudGlow(shot, buffers, camera);
 			}
 			buffers.endBatch(SoulLightRenderType.of(SoulAscensionFx.GLOW_ATLAS));
-			for (SoulDescentFx.Shot shot : shots) {
+			for (SoulDescentFx.Shot shot : pixel) {
 				buffers.endBatch(SoulDescentFx.drawClouds(shot, buffers, camera));
 			}
 		}

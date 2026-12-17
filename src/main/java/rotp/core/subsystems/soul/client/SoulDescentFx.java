@@ -39,9 +39,9 @@ import net.minecraft.world.phys.Vec3;
  * then the light screened on: the warm light behind the opening, the veil and the filaments, the soul's glow and the
  * landing's flash; then the light of the clouds as they open and thin out; then the clouds blended over. Positions from
  * the body's feet. Each part is drawn for every descent before the next part starts, so that each batch is drawn once
- * and in that order.
+ * and in that order. A descent the realistic pass draws (SoulRealFx) takes only its forms from here.
  */
-final class SoulDescentFx {
+public final class SoulDescentFx {
 	private static final int SITE_REFRESH_TICKS = 20;
 	// an ascension of this length hangs its crown at the open sky's 10.5 blocks
 	private static final int CROWN_LIFE_SPAN = 200;
@@ -180,7 +180,7 @@ final class SoulDescentFx {
 	}
 
 	/** Where the crown hangs over the body, looked up again once a second. */
-	static Site site(LivingEntity body) {
+	public static Site site(LivingEntity body) {
 		Site site = SITES.get(body);
 		Long checked = SITE_TICKS.get(body);
 		long now = SoulDescentViews.clock();

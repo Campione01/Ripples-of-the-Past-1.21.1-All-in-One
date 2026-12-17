@@ -19,11 +19,11 @@ import rotp.core.subsystems.soul.SoulRealLook.Slot;
 
 /**
  * The realistic soul clouds' parts that run without a GPU: the noise baked as the offline prototype bakes it, byte for
- * byte, and a blue-noise tile that spreads; the timeline and the crown's peaks as the prototype has them
- * (tools/preview_realistic.py, approved 12-17); the shaders' slots and grids as the Java packs them, and every program's
- * source found; the fallback: a program that does not build leaves none built, logs one line and sends every soul back
- * to its pixel look until a reload, as do frames drawn without the pass; which souls are drawn as volumes; the budget's
- * steps.
+ * byte, and a blue-noise tile that spreads; the ascension's and the descent's timelines and the crown's peaks as the
+ * prototype has them (tools/preview_realistic.py, approved 12-17); the shaders' slots and grids as the Java packs them,
+ * and every program's source found; the fallback: a program that does not build leaves none built, logs one line and
+ * sends every soul back to its pixel look until a reload, as do frames drawn without the pass; which souls are drawn as
+ * volumes, and their pixel clouds left out; the budget's steps.
  */
 public final class SoulRealSmokeTest {
 	private static final Path SHADERS = Path.of("src/main/resources/assets/jojo_ripples/shaders/soul_real");
@@ -146,6 +146,31 @@ public final class SoulRealSmokeTest {
 		check(own.glow() == 0.0F && own.wisps() == 0.0F && own.coverage() > 0.4F,
 				"the dying player's own view keeps a glow of " + own.glow() + " and strands of " + own.wisps()
 						+ "; it shows neither, and keeps the clouds");
+
+		// the prototype's descent of 50 ticks, the same values; the soul's light and glow fade with its form
+		float[][] descents = {
+				{3, 0, .3667383F, .8250781F, .4722656F, 0, .3F, 4.9651635F, .84375F, .8015625F, 1, .028F, .425F, 0, 1, 0,
+						0, 0, 0, 0, 0, 0, 0, 0},
+				{12, 1, .66F, .62F, .65F, .972F, .6F, 4.5122893F, 1, .95F, 2, 1, .85F, .784F, 1, 0, .0218667F, 0, 1, 1,
+						.8017493F, .393586F, .0553936F},
+				{25, 0, .66F, .62F, .65F, 1, .6F, 3.32F, 1, .95F, 2, 1, .85F, 1, 1, 0, .45F, 0, 1, 1, 1, 1, 1},
+				{47, 0, .66F, .62F, .65F, 1, .4704F, 1.6748365F, 1, .95F, 1, 1, .425F, 1, 1, 0, .45F, 0, 1, 1, 1, 1, 1},
+				{50, 1, .66F, .62F, .65F, 1, .2112F, 1.64F, 1, .95F, 0, 1, 0, 1, 1, 0, 1.45F, 1, 1, 1, 1, 1, 1},
+				{60, 0, .33F, .835F, .65F, 1, 0, 1.64F, .5F, .475F, 0, .25F, 0, .25F, .5F, 0, .1125F, 0, .5F, .5F, .5F,
+						.5F, .5F},
+				{70, 0, 0, 1.05F, .65F, 1, 0, 1.64F, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}};
+		for (float[] c : descents) {
+			Shot s = SoulRealLook.descent(c[0], 50, c[1]);
+			float[] actual = {s.coverage(), s.erode(), s.opening(), s.skirt(), s.wisps(), s.wispHead(), s.key(), s.portal(),
+					s.soul(), s.core(), s.glow(), s.cone(), s.filament(), s.retract(), s.ground(), s.flash()};
+			for (int i = 0; i < actual.length; i++) {
+				near("descent " + names[i] + " at tick " + c[0], actual[i], c[2 + i]);
+			}
+			for (int i = 0; i < SoulRealLook.FILAMENTS; i++) {
+				near("descent filament " + i + "'s reach at tick " + c[0], s.reach()[i], c[2 + actual.length + i]);
+			}
+			near("descent clock at tick " + c[0], s.clock(), 100.0F + c[0]);
+		}
 	}
 
 	private static void peaks() {
@@ -319,6 +344,15 @@ public final class SoulRealSmokeTest {
 				"SoulRenderer draws the pixel look of a soul the realistic pass draws");
 		check(fx.contains("|| soul.isInvisibleTo(minecraft.player) || SoulRealFx.claims(soul)) {\n\t\t\treturn;"),
 				"the camera's own soul is drawn in its pixel look while the realistic pass draws it");
+		// a descent the pass draws keeps its forms from the pixel look's code, and only them
+		String descent = read(client.resolve("SoulDescentClient.java")).replace("\r\n", "\n");
+		check(descent.contains("private static boolean realisticReady() {\n\t\treturn pixelReady() && SoulRealFx.ready();"),
+				"a descent never takes the realistic look, or takes it without the pixel look's forms");
+		check(descent.contains("if (!SoulRealFx.claims(shot.body())) {\n\t\t\t\tpixel.add(shot);")
+				&& descent.contains("for (SoulDescentFx.Shot shot : pixel) {\n\t\t\t\tSoulDescentFx.drawLight(")
+				&& descent.contains("for (SoulDescentFx.Shot shot : pixel) {\n\t\t\t\tSoulDescentFx.drawCloudGlow(")
+				&& descent.contains("for (SoulDescentFx.Shot shot : pixel) {\n\t\t\t\tbuffers.endBatch(SoulDescentFx.drawClouds("),
+				"SoulDescentClient draws the pixel clouds and light of a descent the realistic pass draws");
 
 		List<SoulRealClaims.Candidate<String>> candidates = List.of(
 				new SoulRealClaims.Candidate<>("far", 40.0, true, false),

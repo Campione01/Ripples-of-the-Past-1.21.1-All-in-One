@@ -146,9 +146,12 @@ public final class SoulDescentSmokeTest {
 		try {
 			check(SoulDescentStyles.resolve(switched, Style.PIXEL) == Style.REALISTIC,
 					"a source registered realistic takes the realistic look over the player's pixel one");
+			check(SoulDescentStyles.anyRealistic(),
+					"a source registered realistic does not have the realistic look made ready ahead of its descents");
 			realistic.set(false);
 			check(SoulDescentStyles.resolve(switched, Style.REALISTIC) == Style.PIXEL,
 					"a source's style is asked each time: switched off, the pixel look");
+			check(!SoulDescentStyles.anyRealistic(), "with no source asking for it, the realistic look is made ready");
 			check(SoulDescentStyles.resolve(broken, Style.REALISTIC) == Style.REALISTIC
 					&& SoulDescentStyles.resolve(silent, Style.PIXEL) == Style.PIXEL,
 					"a style that fails or answers nothing leaves the player's own");

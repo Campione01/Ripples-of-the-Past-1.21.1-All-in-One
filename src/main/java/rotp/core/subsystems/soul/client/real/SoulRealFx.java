@@ -43,13 +43,15 @@ import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 
 /**
- * The golden ascension's realistic look in the game (SoulRealLook): with the setting on REALISTIC, the nearest souls under
- * an open sky (at most two, the camera's own first) are handed to one pass over the finished frame (SoulRealPass) and
- * their pixel look is not drawn; every other soul keeps it. The frame's steps: at its start the souls are chosen, the
- * scene's depth copies asked for (SceneDepth) and the targets sized; at the level's end, after a shader pack's final
- * image, the pass is drawn into the framebuffer and viewport bound there, with the GL state saved and put back. The
- * programs are built and the noise baked (on a worker thread) the first time the setting asks for them after a resource
- * reload. Anything that fails sends every soul back to the pixel look until the next reload, logged as one line
+ * The realistic look of the golden ascension and the soul descent in the game (SoulRealLook): the souls that take it
+ * (ascensions with the player's setting on REALISTIC, descents whose look is the realistic one, SoulDescentClient)
+ * nearest the camera under an open sky (at most two, the camera's own first) are handed to one pass over the finished
+ * frame (SoulRealPass), and their pixel clouds and light are not drawn; every other soul keeps them. The frame's steps:
+ * at its start the souls are chosen, the scene's depth copies asked for (SceneDepth) and the targets sized; at the
+ * level's end, after a shader pack's final image, the pass is drawn into the framebuffer and viewport bound there, with
+ * the GL state saved and put back. The programs are built and the noise baked (on a worker thread) the first time the
+ * look is wanted after a resource reload: by the player's setting or by a source whose descents take it, so before
+ * they come. Anything that fails sends every soul back to the pixel look until the next reload, logged as one line
  * (SoulRealState). Skipped in the Iris shadow pass and in the entity masks' capture pass. The pass's GPU time is read
  * back a few frames later (SoulRealTimer), steers its budget (SoulRealBudget), is shown on the F3 screen and is logged
  * as one line an episode (from the first soul drawn to two seconds without one).
@@ -101,8 +103,17 @@ public final class SoulRealFx {
 		return false;
 	}
 
-	private static boolean realisticStyle() {
+	/** Built, its noise baked, nothing failed since the last reload: the souls handed to it now are drawn. */
+	public static boolean ready() {
+		return STATE.usable() && GPU.built() && GPU.hasTextures() && TIMER.made();
+	}
+
+	private static boolean ascensionsWanted() {
 		return SoulDescentStyles.ownStyle() == SoulDescentStyles.Style.REALISTIC;
+	}
+
+	private static boolean wanted() {
+		return ascensionsWanted() || SoulDescentStyles.anyRealistic();
 	}
 
 	// ---- resources
@@ -198,12 +209,12 @@ public final class SoulRealFx {
 			releaseTargets = false;
 			attempt("releasing the targets", () -> PostFxGl.saving(GPU::deleteTargets));
 		}
-		if (!realisticStyle() || !STATE.usable() || !prepare() || minecraft.level == null) {
+		if (!wanted() || !STATE.usable() || !prepare() || minecraft.level == null) {
 			idle(now);
 			return;
 		}
 		List<SoulRealClaims.Candidate<SoulRealSouls.Volume>> candidates = new ArrayList<>();
-		SoulRealSouls.gather(minecraft, event.getPartialTick(), candidates);
+		SoulRealSouls.gather(minecraft, event.getPartialTick(), ascensionsWanted(), candidates);
 		List<SoulRealSouls.Volume> chosen = SoulRealClaims.choose(candidates, STATE.usable());
 		if (chosen.isEmpty()) {
 			idle(now);
@@ -342,7 +353,7 @@ public final class SoulRealFx {
 
 	@SubscribeEvent
 	public static void onDebugText(CustomizeGuiOverlayEvent.DebugText event) {
-		if (realisticStyle()) {
+		if (wanted()) {
 			event.getRight().add(STATE.usable() ? BUDGET.debugLine(CLAIMED.size())
 					: "Soul clouds: pixel look after a failure (see the log; F3+T retries)");
 		}

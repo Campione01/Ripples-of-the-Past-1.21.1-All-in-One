@@ -286,7 +286,7 @@ Marched march(Shot s, vec3 eye, vec3 d, float stop, float jitter, float jitter2)
             * smoothstep(0.0, 1.5, yAxis);
     air += cone * seen.z * step(0.0, tAxis) * HEAVEN;
     if (s.flash > 0.0) {
-        vec2 f = closest(eye, d, vec3(0.0, 0.9, 0.0));
+        vec2 f = closest(eye, d, vec3(0.0, s.flashY, 0.0));
         air += FLASH * s.flash * exp(-f.y * f.y / 2.0) * step(0.0, f.x) * (1.0 - smoothstep(stop, stop + 1.0, f.x))
                 * CREAM;
     }

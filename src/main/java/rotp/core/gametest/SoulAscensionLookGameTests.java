@@ -1,7 +1,9 @@
 package rotp.core.gametest;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import rotp.core.core.JojoMod;
 import rotp.core.subsystems.soul.SoulAscensionLook;
@@ -24,7 +26,8 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
  * the light a little ahead of the clouds; fading in or out, the clouds give off what they lose in opacity as light, so
  * that they melt into light instead of greying the sky; the night makes the clouds deeper and fainter and the light
  * warmer, the filaments bright enough to read as light; the light keeps to a third near the axis; 26 quads near, 12 at
- * middle distance, 2 far; the particles' cadence and caps. The realistic look (SoulRealLook) keeps the same timeline.
+ * middle distance, 2 far; the particles' cadence and caps. The realistic look (SoulRealLook) keeps the same timelines,
+ * the ascension's and the descent's.
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -348,6 +351,61 @@ public final class SoulAscensionLookGameTests {
 						+ " at most; the pixel look's middle distance and two");
 		helper.assertTrue(faults.isEmpty(), "The realistic ascension leaves the pixel look's timeline: " + faults);
 		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void realisticDescentKeepsThePixelTimeline(GameTestHelper helper) {
+		List<String> faults = new ArrayList<>();
+		Set<String> named = new HashSet<>();
+		for (int ticks : new int[] {50, 30}) {
+			SoulRealLook.Shot steady = SoulRealLook.descent(ticks * 0.5F, ticks, 0.0F);
+			for (float t = 0.0F; t <= ticks + SoulDescentLook.AFTER_TICKS; t += 0.5F) {
+				SoulRealLook.Shot s = SoulRealLook.descent(t, ticks, 0.0F);
+				String at = " at tick " + t + " of " + ticks;
+				// the parts the pixel look draws too keep its curves
+				first(faults, named, "flash", s.flash(), SoulDescentLook.flash(t, ticks), at);
+				first(faults, named, "light in the opening", s.core(), SoulDescentLook.sourceFade(t, ticks), at);
+				first(faults, named, "veil", s.cone(), SoulDescentLook.veilFade(t, ticks), at);
+				for (int i = 0; i < SoulRealLook.FILAMENTS; i++) {
+					first(faults, named, "filament " + i + "'s reach", s.reach()[i],
+							SoulDescentLook.filamentReach(t, ticks, i), at);
+				}
+				// the soul's light and glow go into the body with its form, and are gone from the landing
+				float form = SoulDescentLook.soulAlpha(t, ticks) / SoulDescentLook.SOUL_ALPHA;
+				if (t >= SoulDescentLook.APPEAR_TICKS) {
+					first(faults, named, "soul's light against its form", s.soul() / steady.soul(), form, at);
+					first(faults, named, "soul's glow against its form", s.glow() / steady.glow(), form, at);
+				}
+				else if ((s.soul() > 0.0F) != (form > 0.0F) || (s.glow() > 0.0F) != (form > 0.0F)) {
+					first(faults, named, "soul's light as its form shows", s.soul(), form, at);
+				}
+				// the crown open within the pixel look's opening, whole until the landing
+				if (t >= SoulDescentLook.OPEN_TICKS && t <= ticks) {
+					first(faults, named, "coverage", s.coverage(), steady.coverage(), at);
+				}
+			}
+			SoulRealLook.Shot over = SoulRealLook.descent(ticks + SoulDescentLook.AFTER_TICKS, ticks, 1.0F);
+			float reach = 0.0F;
+			for (float r : over.reach()) {
+				reach = Math.max(reach, r);
+			}
+			check(faults, over.coverage() == 0.0F && over.key() == 0.0F && over.portal() == 0.0F && over.soul() == 0.0F
+					&& over.core() == 0.0F && over.glow() == 0.0F && over.cone() == 0.0F && over.filament() == 0.0F
+					&& over.ground() == 0.0F && over.flash() == 0.0F && reach == 0.0F,
+					"when the pixel look of a descent of " + ticks + " ticks is over, the realistic one keeps coverage "
+							+ over.coverage() + ", key " + over.key() + ", ground " + over.ground() + ", reach " + reach);
+		}
+		near(faults, "realistic coverage of the open crown", SoulRealLook.descent(25.0F, 50, 0.0F).coverage(), 0.66F);
+		helper.assertTrue(faults.isEmpty(), "The realistic descent leaves the pixel look's timeline: " + faults);
+		helper.succeed();
+	}
+
+	// a curve's first fault only, so that one wrong constant names itself once
+	private static void first(List<String> faults, Set<String> named, String what, float actual, float expected,
+			String at) {
+		if (Math.abs(actual - expected) > EPSILON && named.add(what)) {
+			faults.add("realistic " + what + at + " " + actual + ", expected " + expected);
+		}
 	}
 
 	private static void near(List<String> faults, String what, float actual, float expected) {
