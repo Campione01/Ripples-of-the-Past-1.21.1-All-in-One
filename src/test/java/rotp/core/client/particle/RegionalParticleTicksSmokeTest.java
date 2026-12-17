@@ -45,6 +45,52 @@ public final class RegionalParticleTicksSmokeTest {
 		verifyBudgetLivesOnTheParticle();
 		verifyNoSharedTable();
 		verifyPhantomTintStaysOnClientThread();
+		verifySlowTimerCountsOnce();
+	}
+
+	/**
+	 * RB-08: inside a 0.25 field the local client timer already runs at 0.25 and the engine hook took another 0.25 off
+	 * every particle, so they moved at 1/16. Real ticks here: a client tick comes every 1 / timer real ticks.
+	 */
+	private static void verifySlowTimerCountsOnce() {
+		float[][] cases = {
+				{ 0.25F, 0.25F, 0.25F },
+				{ 0.25F, 1.0F, 0.25F },
+				{ 0.125F, 0.5F, 0.125F },
+				{ 1.0F, 0.25F, 0.25F },
+				{ 0.5F, 0.25F, 0.25F },
+				{ 1.0F, 1.0F, 1.0F }
+		};
+		int realTicks = 400;
+		for (float[] row : cases) {
+			float particleFactor = row[0];
+			float timerFactor = row[1];
+			int clientTicks = Math.round(realTicks * timerFactor);
+			FakeParticle particle = new FakeParticle(Kind.VANILLA);
+			int logicalTicks = 0;
+			for (int tick = 0; tick < clientTicks; tick++) {
+				if (!RegionalParticleTicks.skipsTick(particle,
+						RegionalParticleTicks.tickFactor(particleFactor, timerFactor))) {
+					logicalTicks++;
+				}
+			}
+			int expected = Math.round(realTicks * row[2]);
+			check(logicalTicks == expected,
+					"particle factor " + particleFactor + " under timer " + timerFactor + " ran " + logicalTicks
+							+ " ticks in " + realTicks + " real ticks, expected " + expected);
+		}
+
+		Path root = Path.of(System.getProperty("user.dir"));
+		String engine = read(root.resolve(
+				"src/main/java/rotp/core/mixin/client/time/ParticleEngineRegionalTimeDilationMixin.java"));
+		check(engine.contains("float factor = RegionalParticleTicks.tickFactor(")
+						&& engine.contains("ClientTimerRegionalFactor.current());"),
+				"the particle hook applies the client timer's slowdown a second time");
+		String timer = read(root.resolve(
+				"src/main/java/rotp/core/mixin/client/time/DeltaTrackerTimerRegionalTimeDilationMixin.java"))
+				.replace("\r\n", "\n");
+		check(timer.contains("ClientTimerRegionalFactor.set(factor);\n\t\treturn targetMillisecondsPerTick / factor;"),
+				"the timer hook no longer tells particles the factor it runs at");
 	}
 
 	private static void verifyParallelEngine() {

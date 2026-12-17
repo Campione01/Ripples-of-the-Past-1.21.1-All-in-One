@@ -1003,6 +1003,14 @@ def bootstrapSmoke = { JavaExec task ->
     task.doFirst { dir.mkdirs() }
 }
 
+// SodiumVertexWriterSmokeTest scales the alpha of raw vertices through MemoryUtil, which loads the LWJGL natives.
+tasks.named('addonApiSmokeTest', JavaExec) { JavaExec task ->
+    task.classpath = task.classpath + configurations.bootstrapSmokeNatives
+    def dir = layout.buildDirectory.dir('bootstrap-smoke/addonApiSmokeTest').get().asFile
+    task.systemProperty 'org.lwjgl.system.SharedLibraryExtractPath', dir.path
+    task.doFirst { dir.mkdirs() }
+}
+
 tasks.register('standUserSizeMathTest', JavaExec) {
     group = 'verification'
     dependsOn tasks.named('testClasses')
@@ -1112,6 +1120,15 @@ tasks.register('clothesModelLoaderSmokeTest', JavaExec) {
     dependsOn tasks.named('testClasses')
     classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
     mainClass = 'rotp.core.mechanics.clothes.client.layer.ClothesModelLoaderSmokeTest'
+}
+
+tasks.register('clothesRenderTypeSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that clothes on the skin\'s boxes draw cut out with a polygon offset, over the skin under Iris too.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'rotp.core.mechanics.clothes.client.layer.ClothesRenderTypeSmokeTest'
+    workingDir projectDir
 }
 
 tasks.register('standAuraFxIntegrationSmokeTest', JavaExec) {
@@ -1447,6 +1464,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('standSkinPresetsSmokeTest')
     dependsOn tasks.named('jojoMenuEntryContractSmokeTest')
     dependsOn tasks.named('clothesModelLoaderSmokeTest')
+    dependsOn tasks.named('clothesRenderTypeSmokeTest')
     dependsOn tasks.named('firstPersonExtraArmContractSmokeTest')
     dependsOn tasks.named('standAuraFxIntegrationSmokeTest')
     dependsOn tasks.named('entityOutlineColourSmokeTest')

@@ -41,5 +41,13 @@ public final class RegionalParticleTicks {
 		return !budget.advance(factor);
 	}
 
+	/**
+	 * The factor a particle's own ticks still need. A particle factor is against real time, but particles tick on the
+	 * client timer, which already runs at the timer factor; a particle cannot tick faster than its client.
+	 */
+	public static float tickFactor(float particleFactor, float timerFactor) {
+		return particleFactor < timerFactor ? particleFactor / timerFactor : 1.0F;
+	}
+
 	private RegionalParticleTicks() {}
 }
