@@ -105,7 +105,7 @@ final class ConfigTooltips {
 			return Component.translatable(TEXT + "range_above_zero");
 		}
 		String minimum = number(entry, kind, bounds.minimum());
-		if (bounds.maximum() >= Integer.MAX_VALUE) {
+		if (ConfigWidgetRules.noUpperLimit(entry)) {
 			return Component.translatable(TEXT + "range_from", minimum);
 		}
 		return Component.translatable(TEXT + "range", minimum, number(entry, kind, bounds.maximum()));

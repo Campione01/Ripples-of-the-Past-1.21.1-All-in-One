@@ -321,6 +321,34 @@ public final class ConfigWidgetRules {
 		return entry.kind() == Kind.INTEGER ? new JsonPrimitive(snapped.intValue()) : new JsonPrimitive(snapped.doubleValue());
 	}
 
+	/**
+	 * The value an arrow key moves a slider to: the next of its steps that way, or the default when it lies between, or the
+	 * bound at an end. A value between two steps goes to the nearer one that way.
+	 */
+	public static JsonElement sliderStepped(ConfigEntry entry, JsonElement value, boolean up) {
+		Bounds bounds = entry.bounds();
+		BigDecimal current = new BigDecimal(value.getAsString());
+		BigDecimal step = sliderStep(entry);
+		int way = up ? 1 : -1;
+		// a stored 0.30000000000000004 is on the step 0.3
+		BigDecimal places = current.divide(step, 9, RoundingMode.HALF_UP).setScale(0, up ? RoundingMode.FLOOR : RoundingMode.CEILING);
+		BigDecimal next = places.add(BigDecimal.valueOf(way)).multiply(step);
+		BigDecimal byDefault = new BigDecimal(entry.defaultValue().getAsString());
+		if (byDefault.compareTo(current) * way > 0 && byDefault.compareTo(next) * way < 0 && bounds.contains(byDefault.doubleValue())) {
+			next = byDefault;
+		}
+		next = next.max(BigDecimal.valueOf(bounds.minimum())).min(BigDecimal.valueOf(bounds.maximum()));
+		return entry.kind() == Kind.INTEGER ? new JsonPrimitive(next.intValue()) : new JsonPrimitive(next.doubleValue());
+	}
+
+	// past a hundred million a maximum is there so a sum or a conversion cannot overflow (Integer.MAX_VALUE / 2, / 20)
+	private static final double NO_LIMIT_FROM = 1e8;
+
+	/** Whether a number's maximum is none a player would set, so its range reads "or more" rather than print it. */
+	public static boolean noUpperLimit(ConfigEntry entry) {
+		return entry.bounds() != null && entry.bounds().maximum() >= NO_LIMIT_FROM;
+	}
+
 	/** A slider's number: as fine as its steps, so a percentage reads 25 and not 25.0; a time in ticks in seconds. */
 	public static String sliderText(ConfigEntry entry, JsonElement value) {
 		ConfigUnits.Unit unit = ConfigUnits.of(entry);

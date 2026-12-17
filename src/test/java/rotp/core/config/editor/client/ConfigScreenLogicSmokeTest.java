@@ -87,6 +87,10 @@ public final class ConfigScreenLogicSmokeTest {
 		theRowsShowTheirNumbersInTheirUnit();
 		aSliderStepsRoundlyInTheUnitRead();
 		everySliderReachesItsDefaultInRoundSteps();
+		aKeyMovesASliderOneStep();
+		aTimeInSecondsReadsWithItsWord();
+		aMaximumPastAHundredMillionReadsAsNoLimit();
+		theKeyboardHintLeavesWithItsRow();
 		theAdvancedDrawersHoldTheFineTuning();
 		aLongListOfAnAddonsGroupsOpensWithItsFirst();
 		aSearchFindsTheHudLayoutPage();
@@ -585,6 +589,127 @@ public final class ConfigScreenLogicSmokeTest {
 		ConfigEntry count = number("rotp_spin/someCount", Side.SERVER, Kind.INTEGER, null, new JsonPrimitive(7), new Bounds(0, 200));
 		check(ConfigWidgetRules.sliderStep(count).compareTo(BigDecimal.ONE) == 0 && ConfigWidgetRules.sliderValue(count, 0.5).getAsInt() == 100,
 				"a whole number steps by one");
+	}
+
+	/**
+	 * An arrow key moves a slider one of its steps. Vanilla moved the handle a pixel, which the step's rounding took back, and
+	 * from the default its hold did: the value stayed. The default stops a key when it lies between two steps; the bounds end it.
+	 */
+	private static void aKeyMovesASliderOneStep() {
+		ConfigEntry count = number("rotp_spin/someCount", Side.SERVER, Kind.INTEGER, null, new JsonPrimitive(100), new Bounds(0, 200));
+		check(ConfigWidgetRules.sliderValue(count, ConfigWidgetRules.sliderFraction(count, count.value()) + 1 / 120.0).getAsInt() == 100,
+				"a pixel of the widest track from the default lands on the default, as the key did");
+		check(stepped(count, 100, true) == 101 && stepped(count, 100, false) == 99 && stepped(count, 200, true) == 200
+						&& stepped(count, 0, false) == 0,
+				"a whole number moves by one, from its default too, and stops at its bounds: " + stepped(count, 100, true));
+		ConfigEntry jitter = number("rotp_spin/ball_breaker.aura.arcJitter", Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(0.12), new Bounds(0, 1));
+		check(stepped(jitter, 0.12, true) == 0.14 && stepped(jitter, 0.12, false) == 0.1 && stepped(jitter, 1, true) == 1
+						&& stepped(jitter, 0, false) == 0,
+				"a slider in 0.02s moves 0.02 a key: " + stepped(jitter, 0.12, true) + " " + stepped(jitter, 0.12, false));
+		check(stepped(jitter, 0.13, true) == 0.14 && stepped(jitter, 0.13, false) == 0.12,
+				"from between two steps a key goes to the nearer one its way: " + stepped(jitter, 0.13, true) + " " + stepped(jitter, 0.13, false));
+		check(stepped(jitter, 0.1 + 0.2, true) == 0.32 && stepped(jitter, 0.1 + 0.2, false) == 0.28,
+				"a stored 0.30000000000000004 is on the step 0.3: " + stepped(jitter, 0.1 + 0.2, false));
+		double twoThirds = 2 / 3.0;
+		ConfigEntry gate = number("scary_monsters/makeDinosaur.channel.mediumTargets.gate", Side.SERVER, Kind.DECIMAL, null,
+				new JsonPrimitive(twoThirds), new Bounds(0, 1));
+		check(stepped(gate, 0.66, true) == twoThirds && stepped(gate, twoThirds, true) == 0.68
+						&& stepped(gate, 0.68, false) == twoThirds && stepped(gate, twoThirds, false) == 0.66,
+				"a default between two steps is a stop on the way both ways: " + stepped(gate, 0.66, true) + " " + stepped(gate, twoThirds, true));
+		ConfigEntry scale = number("standBodyScale.comboScaleMin", Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(0.35), new Bounds(0.0625, 1));
+		check(ConfigWidgetRules.sliderStep(scale).compareTo(new BigDecimal("0.01")) == 0 && stepped(scale, 0.0625, true) == 0.07
+						&& stepped(scale, 0.07, false) == 0.0625,
+				"a bound off the steps is an end a key reaches and leaves for the next step: " + stepped(scale, 0.0625, true));
+		ConfigEntry share = stand("rotp_kc:king_crimson", "cooldowns", Kind.INTEGER, new JsonPrimitive(100), new Bounds(0, 500));
+		check(stepped(share, 100, true) == 105 && stepped(share, 103, true) == 105 && stepped(share, 103, false) == 100,
+				"a Stand's share moves in fives: " + stepped(share, 100, true));
+		// the screen's part, which needs the game
+		check(compactSource("src/main/java/rotp/core/config/client/screen/ConfigControls.java")
+						.contains("shown=ConfigWidgetRules.sliderStepped(entry,from,keyCode==GLFW.GLFW_KEY_RIGHT);"
+								+ "value=ConfigWidgetRules.sliderFraction(entry,shown);unsent=true;"),
+				"the slider's arrow keys move it by its step");
+	}
+
+	private static double stepped(ConfigEntry entry, double from, boolean up) {
+		JsonElement value = entry.kind() == Kind.INTEGER ? new JsonPrimitive((int) from) : new JsonPrimitive(from);
+		return ConfigWidgetRules.sliderStepped(entry, value, up).getAsDouble();
+	}
+
+	/**
+	 * A time its file keeps in seconds, as its name says: the number stays and reads with the seconds' word (The World Over
+	 * Heaven's voice and Heaven's Peerless cooldowns read a bare 60 and 30). A rate per second and a second of a kind are none.
+	 */
+	private static void aTimeInSecondsReadsWithItsWord() {
+		ConfigEntry voice = number("rotp_twoh/executionVoiceCooldownSeconds", Side.SERVER, Kind.INTEGER, null, new JsonPrimitive(60),
+				new Bounds(0, Integer.MAX_VALUE / 20));
+		ConfigEntry peerless = number("rotp_twoh/heavenPeerlessCooldownSeconds", Side.SERVER, Kind.INTEGER, null, new JsonPrimitive(30),
+				new Bounds(0, Integer.MAX_VALUE / 20));
+		ConfigEntry annihilation = number("rotp_twoh/annihilationSeconds", Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(5.0),
+				new Bounds(0, Integer.MAX_VALUE / 20.0));
+		ConfigEntry charge = entry("timeStopChargeSeconds", Kind.DECIMAL, new JsonPrimitive(1.5), new Bounds(0.5, 5.0), List.of());
+		ConfigEntry erase = stand("rotp_kc:king_crimson", "special.eraseSeconds", Kind.DECIMAL, new JsonPrimitive(5.0), new Bounds(0, 60));
+		for (ConfigEntry entry : List.of(voice, peerless, annihilation, charge, erase)) {
+			check(ConfigUnits.of(entry) == ConfigUnits.Unit.SECONDS, entry.key() + " is a time in seconds");
+		}
+		check(ConfigWidgetRules.fieldNumber(voice, Kind.INTEGER, voice.value()).equals("60")
+						&& ConfigWidgetRules.fieldNumber(peerless, Kind.INTEGER, peerless.value()).equals("30")
+						&& new JsonPrimitive(45).equals(ConfigWidgetRules.parseNumber(voice, Kind.INTEGER, "45"))
+						&& ConfigWidgetRules.fieldNumber(annihilation, Kind.DECIMAL, annihilation.value()).equals("5")
+						&& ConfigWidgetRules.sliderText(charge, new JsonPrimitive(1.5)).equals("1.5")
+						&& new JsonPrimitive(2.5).equals(ConfigWidgetRules.parseNumber(charge, Kind.DECIMAL, "2.5")),
+				"a time in seconds keeps its number as it reads and types: " + ConfigWidgetRules.fieldNumber(annihilation, Kind.DECIMAL, annihilation.value()));
+		check(ConfigUnits.TEXT.concat("seconds").equals(ConfigUnits.textKey(ConfigUnits.Unit.SECONDS))
+						&& ConfigUnits.fallback(ConfigUnits.Unit.SECONDS).equals("%s s"),
+				"a time in seconds has the word a time in ticks reads with");
+		ConfigEntry bolts = number("rotp_twoh/armamentBoltsPerSecond", Side.SERVER, Kind.INTEGER, null, new JsonPrimitive(4), new Bounds(0, 100));
+		ConfigEntry souls = number("rotp_twoh/blackHoleSoulsPerSecond", Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(2.0), new Bounds(0, 100));
+		ConfigEntry spread = number("rotp_x/secondsPerHeart", Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(2.0), new Bounds(0, 100));
+		ConfigEntry fruit = number("rotp_x/groveSecondFruitChance", Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(0.1), new Bounds(0, 1));
+		for (ConfigEntry entry : List.of(bolts, souls, spread, fruit)) {
+			check(ConfigUnits.of(entry) == ConfigUnits.Unit.NONE, entry.key() + " is no time in seconds");
+		}
+	}
+
+	/**
+	 * A maximum past a hundred million is one only so a sum or a conversion cannot overflow (Integer.MAX_VALUE / 2, / 20): the
+	 * range says "or more" for it. The World Over Heaven's blink cooldown read "0 s to 53687091.15 s".
+	 */
+	private static void aMaximumPastAHundredMillionReadsAsNoLimit() {
+		Map<String, Double> none = new LinkedHashMap<>();
+		none.put("rotp_twoh/grabBlinkExtraCooldownTicks", Integer.MAX_VALUE / 2.0);
+		none.put("rotp_twoh/executionVoiceCooldownSeconds", (double) (Integer.MAX_VALUE / 20));
+		none.put("rotp_twoh/annihilationSeconds", Integer.MAX_VALUE / 20.0);
+		none.put("Stand settings.Time Stop.tempCancelOpenerTicks", (double) Integer.MAX_VALUE);
+		none.put("rotp_x/anyScale", Double.MAX_VALUE);
+		Map<String, Double> real = new LinkedHashMap<>();
+		real.put("rotp_tusk/executionCooldownTicks", 1728000.0);
+		real.put("rotp_d4c/reservationLapseTicks", 10000000.0);
+		real.put("rotp_spin/uniqueRadius", 6.0E7);
+		real.put("History.maxMemoryMiB", 65536.0);
+		none.forEach((key, maximum) -> check(ConfigWidgetRules.noUpperLimit(number(key, Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(1.0),
+				new Bounds(0, maximum))), key + ": a maximum of " + maximum + " is no limit a player sets"));
+		real.forEach((key, maximum) -> check(!ConfigWidgetRules.noUpperLimit(number(key, Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(1.0),
+				new Bounds(0, maximum))), key + ": a maximum of " + maximum + " is a real limit"));
+		check(!ConfigWidgetRules.noUpperLimit(number("rotp_x/free", Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(1.0), null)),
+				"a number with no bounds has no range line to say it in");
+		check(compactSource("src/main/java/rotp/core/config/client/screen/ConfigTooltips.java")
+						.contains("if(ConfigWidgetRules.noUpperLimit(entry)){returnComponent.translatable(TEXT+\"range_from\",minimum);}"),
+				"the range line says \"or more\" for it");
+	}
+
+	/**
+	 * The hint beside a row reached with the keyboard is that row's only while the list has the focus and the row is one it
+	 * shows: a search builds new rows, and the old row's hint stayed over "no match". The screen's part, which needs the game.
+	 */
+	private static void theKeyboardHintLeavesWithItsRow() {
+		check(compactSource("src/main/java/rotp/core/config/client/screen/ConfigRowList.java")
+						.contains("protectedvoidreplaceEntries(Collection<Row>rows){super.replaceEntries(rows);"
+								+ "if(getFocused()!=null&&!children().contains(getFocused())){setFocused(null);}}"),
+				"new rows drop a focus left on an old one");
+		check(compactSource("src/main/java/rotp/core/config/client/screen/ModConfigScreen.java")
+						.contains("if(minecraft.getLastInputType().isKeyboard()&&getFocused()==list&&list.getFocused()!=null"
+								+ "&&list.children().contains(list.getFocused())){"),
+				"the keyboard's hint is a shown row's while the list has the focus");
 	}
 
 	/**

@@ -186,6 +186,26 @@ final class ConfigControls {
 			lastChange = Util.getMillis();
 		}
 
+		// vanilla moves the handle a pixel, which the slider's step rounded away again: an arrow key moves one step
+		@Override
+		public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+			boolean arrow = keyCode == GLFW.GLFW_KEY_LEFT || keyCode == GLFW.GLFW_KEY_RIGHT;
+			if (arrow && !active) {
+				return false;
+			}
+			JsonElement from = shown;
+			if (!super.keyPressed(keyCode, scanCode, modifiers)) {
+				return false;
+			}
+			if (arrow) {
+				shown = ConfigWidgetRules.sliderStepped(entry, from, keyCode == GLFW.GLFW_KEY_RIGHT);
+				value = ConfigWidgetRules.sliderFraction(entry, shown);
+				unsent = true;
+				lastChange = Util.getMillis();
+			}
+			return true;
+		}
+
 		@Override
 		public void tickControl(long now) {
 			if (unsent && !Minecraft.getInstance().mouseHandler.isLeftPressed() && now - lastChange >= SLIDER_SETTLE_MILLIS) {
