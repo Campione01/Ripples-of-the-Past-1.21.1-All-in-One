@@ -372,6 +372,51 @@ public final class WorldHistoryChainGameTests {
 		helper.runAfterDelay(2 * STEP + 4 * DEPTH + 2, helper::succeed);
 	}
 
+	// Two-point mode is for a budget that holds no more: once a third sample fits again, the chain samples every step.
+	@GameTest(template = "empty", timeoutTicks = 50, batch = BATCH + "pair_exit")
+	public static void twoPointModeEndsWhenMemoryFreesUp(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		Samples samples = new Samples(scene, false);
+		ChainSession chain = open(scene, ChainRequest.of(JojoMod.resLoc("gametest_chain_pair_exit"), DEPTH, STEP));
+		limitAfter(scene, 2, chain);
+		helper.runAfterDelay(2 * STEP + 1, () -> {
+			helper.assertTrue(chain.checkpoints() == 2 && samples.captures == 3,
+					"fixture: the budget must leave the chain a pair, " + chain.checkpoints() + " points");
+			samples.size = IMAGE_BYTES / 8;
+		});
+		helper.runAfterDelay(2 * STEP + 2 * DEPTH + 4, () -> {
+			int age = chain.landingAge();
+			helper.assertTrue(chain.checkpoints() > 2 && age >= DEPTH && age < DEPTH + STEP,
+					"with room again the chain must leave two-point mode: " + chain.checkpoints() + " points, age " + age);
+			helper.succeed();
+		});
+	}
+
+	// A small newest point does not end two-point mode while the sample after it did not fit: no retake every step.
+	@GameTest(template = "empty", timeoutTicks = 50, batch = BATCH + "pair_kept")
+	public static void twoPointModeOutlastsASmallPointWhoseSuccessorDidNotFit(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		Samples samples = new Samples(scene, false);
+		ChainSession chain = open(scene, ChainRequest.of(JojoMod.resLoc("gametest_chain_pair_kept"), DEPTH, STEP));
+		helper.runAfterDelay(STEP, () -> samples.size = IMAGE_BYTES / 8);
+		helper.runAfterDelay(STEP + 1, () -> {
+			helper.assertTrue(chain.checkpoints() == 2, "fixture: two samples before limiting");
+			HistorySettings.setChainCapForTest(HistoryRuntime.of(scene.server).chainBytes() + IMAGE_BYTES / 2L);
+			samples.size = IMAGE_BYTES;
+		});
+		helper.runAfterDelay(2 * STEP + 1, () -> helper.assertTrue(chain.checkpoints() == 2 && samples.captures == 3
+				&& samples.latest.state() == HistorySession.State.CLOSED,
+				"fixture: the full sample after the small one must be dropped, captures " + samples.captures));
+		helper.runAfterDelay(4 * STEP, () -> helper.assertTrue(samples.captures == 3,
+				"a sample the budget just refused must not be taken again at the next step: " + samples.captures));
+		helper.runAfterDelay(4 * STEP + 1, () -> {
+			helper.assertTrue(samples.captures == 4 && chain.checkpoints() == 2
+					&& samples.latest.state() == HistorySession.State.OPEN,
+					"the pair must advance when its successor matures: captures " + samples.captures);
+			helper.succeed();
+		});
+	}
+
 	@GameTest(template = "empty", timeoutTicks = 50, batch = BATCH + "growing")
 	public static void growingSamplesCannotKeepAnExpiredLanding(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);

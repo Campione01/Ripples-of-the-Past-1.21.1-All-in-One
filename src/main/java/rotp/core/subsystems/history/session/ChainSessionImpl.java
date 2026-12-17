@@ -212,6 +212,14 @@ public final class ChainSessionImpl implements ChainSession {
 		}
 		lastClock = clock;
 		WholeWorldSessionImpl newest = checkpoints.peekLast();
+		// Two-point mode ends once a third point like the newest fits again, but not on the word of a newest point
+		// that a later miss contradicts.
+		if (newest != null && pairCap > 0L && clock < nextSample && budgetMiss < newest.worldClockAtMark()
+				&& (clock - newest.worldClockAtMark()) % request.stepTicks() == 0
+				&& runtime.chainBytes() + newest.reclaimableBytes() <= HistorySettings.chainMaxBytes()) {
+			nextSample = 0L;
+			pairCap = 0L;
+		}
 		if (clock >= nextSample && (newest == null || clock - newest.worldClockAtMark() >= request.stepTicks())) {
 			nextSample = clock + request.stepTicks();
 			takeCheckpoint(clock);
