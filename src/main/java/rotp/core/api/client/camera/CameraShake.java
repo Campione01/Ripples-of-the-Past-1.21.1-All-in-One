@@ -88,7 +88,7 @@ public final class CameraShake {
 			if (shakes.size() >= MAX_SHAKES) {
 				shakes.removeFirst();
 			}
-			shakes.add(new Shake(unit, Math.max(1, Math.min(MAX_TICKS, ticks)), added++ * GOLDEN_ANGLE));
+			shakes.add(new Shake(unit, Math.max(1, Math.min(MAX_TICKS, ticks)), ++added * GOLDEN_ANGLE));
 		}
 
 		public void tick() {
@@ -118,9 +118,10 @@ public final class CameraShake {
 		 */
 		public boolean angles(float partialTick, float playerStrength, float distortionEffects, float[] out) {
 			out[0] = out[1] = out[2] = 0.0F;
+			double now = clock + (double) partialTick;
 			for (Shake shake : shakes) {
 				if (Double.isNaN(shake.start)) {
-					shake.start = clock + partialTick;
+					shake.start = now;
 				}
 			}
 			float scale = unit(playerStrength) * unit(distortionEffects);
@@ -129,7 +130,7 @@ public final class CameraShake {
 			float leadElapsed = 0.0F;
 			if (scale > 0.0F) {
 				for (Shake shake : shakes) {
-					float elapsed = (float) (clock + partialTick - shake.start);
+					float elapsed = (float) (now - shake.start);
 					float envelope = shake.envelope(elapsed);
 					if (envelope > peak) {
 						peak = envelope;

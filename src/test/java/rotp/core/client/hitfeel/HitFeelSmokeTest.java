@@ -246,6 +246,25 @@ public final class HitFeelSmokeTest {
 		inATickingFrame.angles(0.3F, 1.0F, 1.0F, angles);
 		onTheTick.angles(0.3F, 1.0F, 1.0F, expected);
 		check(same(expected, angles), "a shake asked for in a frame that ticks before it draws must start from its peak");
+
+		CameraShake.Shakes first = new CameraShake.Shakes();
+		first.add(1.0F, 1);
+		first.angles(0.5F, 1.0F, 1.0F, angles);
+		check(Math.abs(angles[0]) > 0.5F && Math.abs(angles[1]) > 0.5F && Math.abs(angles[2]) > 0.5F,
+				"a session's first shake moves the view in the frame that first draws it: " + java.util.Arrays.toString(angles));
+
+		CameraShake.Shakes hoursIn = new CameraShake.Shakes();
+		for (int i = 0; i < 1 << 20; i++) {
+			hoursIn.tick();
+		}
+		CameraShake.Shakes justStarted = new CameraShake.Shakes();
+		hoursIn.add(1.0F, 6);
+		justStarted.add(1.0F, 6);
+		hoursIn.angles(0.10F, 1.0F, 1.0F, angles);
+		justStarted.angles(0.10F, 1.0F, 1.0F, expected);
+		hoursIn.angles(0.15F, 1.0F, 1.0F, angles);
+		justStarted.angles(0.15F, 1.0F, 1.0F, expected);
+		check(same(expected, angles), "fourteen hours into a session a shake still moves between frames of one tick");
 	}
 
 	private static boolean same(float[] expected, float[] actual) {
