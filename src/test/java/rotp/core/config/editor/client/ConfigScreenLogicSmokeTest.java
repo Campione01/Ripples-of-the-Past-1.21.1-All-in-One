@@ -99,6 +99,7 @@ public final class ConfigScreenLogicSmokeTest {
 		aNumberPastAnySettingIsNone();
 		theClassicBoxShowsAValueWithoutEditingIt();
 		aSearchLeavesTheFoldsAsTheyWere();
+		theHudEditorSavesOnEnterAndMovesFromWhereThingsAre();
 		theAdvancedDrawersHoldTheFineTuning();
 		aLongListOfAnAddonsGroupsOpensWithItsFirst();
 		aSearchFindsTheHudLayoutPage();
@@ -837,6 +838,26 @@ public final class ConfigScreenLogicSmokeTest {
 						// the one left is a card's group, whose fold under a search is kept apart (above)
 						&& rows.split(java.util.regex.Pattern.quote("()->flip(openBlocks,fold)));"), -1).length == 2,
 				"a group's button turns no fold under a search");
+	}
+
+	/**
+	 * The HUD layout editor: Enter is Done, as the screen says, even after a toolbar button was clicked (the button kept the
+	 * focus and took Enter: All toggled, Reset reset again). A reset or an undo moves elements the screen sees again only at
+	 * the next frame, and an arrow or a size step before it started from the old place and put it back. The screen's part,
+	 * which needs the game.
+	 */
+	private static void theHudEditorSavesOnEnterAndMovesFromWhereThingsAre() {
+		String screen = compactSource("src/main/java/rotp/core/config/client/screen/HudLayoutEditScreen.java");
+		check(screen.contains("caseGLFW.GLFW_KEY_ENTER,GLFW.GLFW_KEY_KP_ENTER->{//") && screen.contains("done();returntrue;}default->{}")
+						&& !screen.contains("instanceofAbstractWidgetwidget&&widget.isFocused()"),
+				"Enter is Done whatever has the focus");
+		check(screen.contains("shown=now;relayout=false;")
+						&& screen.contains("HudLayoutSettings.reset(draft,spec.id(),spec.aliases());HudLayout.draftChanged();relayout=true;}")
+						&& screen.contains("draft.putAll(layout);lastMerge=null;HudLayout.draftChanged();relayout=true;}")
+						&& screen.contains("Shownelement=find(selected);if(element==null||relayout){return;}")
+						&& screen.contains("if(element==null||relayout||!element.spec().scalable()){return;}")
+						&& screen.contains("if(button==GLFW.GLFW_MOUSE_BUTTON_LEFT){if(relayout){returntrue;}"),
+				"after a reset or an undo, input that starts from where an element is waits for the next frame");
 	}
 
 	/**
