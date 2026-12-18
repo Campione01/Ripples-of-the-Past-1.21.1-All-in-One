@@ -362,19 +362,29 @@ public class AbilityInput {
 				|| !TimeStopRestrictions.blocksAbility(user, held.ability);
 	}
 
+	// A personally frozen user lets go without effect, but a queued press is still dropped rather than replayed later.
+	private static boolean releaseTakesEffect(HeldInputEntry held, @Nullable LivingEntity user) {
+		return canRelease(held, user) && (held.action instanceof BufferedInputEntry
+				|| !rotp.core.api.time.EntityTimeRates.isPersonallyFrozen(user)
+				|| TimeStopRestrictions.blocksAbility(user, held.ability));
+	}
+
 	static boolean releaseHeldInput(
 			@Nullable HeldInputEntry heldAction,
 			@Nullable LivingEntity user,
 			Runnable releaseSync) {
 		RuntimeException failure = null;
 		try {
-			if (heldAction != null && heldAction.action != null && canRelease(heldAction, user)
-					&& (!rotp.core.api.time.EntityTimeRates.isPersonallyFrozen(user)
-							|| TimeStopRestrictions.blocksAbility(user, heldAction.ability))) {
-				try (var stand = StandDamageContext.enter(StandDamageContext.of(heldAction.powerClass, user));
-						var use = StandAbilityFatigue.enterUse(user, heldAction.action);
-						var scope = PowerAbilityScope.open(user, heldAction.powerClass, heldAction.abilitySource, user)) {
-					heldAction.action.onKeyRelease(user);
+			if (heldAction != null && heldAction.action != null) {
+				if (releaseTakesEffect(heldAction, user)) {
+					try (var stand = StandDamageContext.enter(StandDamageContext.of(heldAction.powerClass, user));
+							var use = StandAbilityFatigue.enterUse(user, heldAction.action);
+							var scope = PowerAbilityScope.open(user, heldAction.powerClass, heldAction.abilitySource, user)) {
+						heldAction.action.onKeyRelease(user);
+					}
+				}
+				else {
+					heldAction.action.onKeyReleaseBlocked(user);
 				}
 			}
 		}
@@ -623,7 +633,8 @@ public class AbilityInput {
 			}
 			input.heldKeys.remove(entry.keyId);
 			try (var stand = StandDamageContext.enter(StandDamageContext.of(entry.powerClass, user));
-					var use = StandAbilityFatigue.enterUse(user, entry.action)) {
+					var use = StandAbilityFatigue.enterUse(user, entry.action);
+					var scope = PowerAbilityScope.open(user, entry.powerClass, entry.abilitySource, user)) {
 				entry.action.onKeyRelease(user);
 			}
 			catch (RuntimeException error) {
@@ -738,9 +749,13 @@ public class AbilityInput {
 			try {
 				if (entry.action != null && canRelease(entry, user)) {
 					try (var stand = StandDamageContext.enter(StandDamageContext.of(entry.powerClass, user));
-							var use = StandAbilityFatigue.enterUse(user, entry.action)) {
+							var use = StandAbilityFatigue.enterUse(user, entry.action);
+							var scope = PowerAbilityScope.open(user, entry.powerClass, entry.abilitySource, user)) {
 						entry.action.onKeyRelease(user);
 					}
+				}
+				else if (entry.action != null) {
+					entry.action.onKeyReleaseBlocked(user);
 				}
 			}
 			catch (RuntimeException error) {

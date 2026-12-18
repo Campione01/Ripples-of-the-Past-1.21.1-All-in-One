@@ -11,6 +11,7 @@ import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.network.NetworkPayloadValidation;
 import rotp.core.network.s2c.TrAbilityUsePacket;
 import rotp.core.powersystem.Power;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.api.stand.ZeroingSpectatorAccess;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.AbilityId;
@@ -25,6 +26,7 @@ import rotp.core.powersystem.entityaction.HeldInput;
 import rotp.core.powersystem.entityaction.EntityActionInputState.HeldInputEntry;
 import rotp.core.api.stand.StandAbilityFatigue;
 import rotp.core.powersystem.standpower.StandDamageContext;
+import rotp.core.subsystems.powerimmunity.PowerAbilitySources;
 
 import io.netty.buffer.Unpooled;
 import javax.annotation.Nullable;
@@ -122,7 +124,13 @@ public class ActionInputBuffer {
 		AbilityId id = pending.baseAbilityId;
 		Power<?> power = id.powerClass() != null ? id.powerClass().get(userInput.user) : null;
 		Ability ability = power != null ? power.getAbility(id.nameInMoveset()) : null;
-		if (ability == null || !id.equals(ability.abilityId) || TimeStopRestrictions.blocksAbility(userInput.user, ability)) {
+		if (ability == null || !id.equals(ability.abilityId)) {
+			clearFailedBufferedInput(userInput, pending);
+			return;
+		}
+		// the replay presses the key's variation, which the stop may forbid where it allows the base ability
+		AbilityConditionCheck pressed = power.updateAvailableMoves().getContextVariationContainer(id.nameInMoveset());
+		if (TimeStopRestrictions.blocksAbility(userInput.user, pressed != null ? pressed.ability : ability)) {
 			clearFailedBufferedInput(userInput, pending);
 		}
 	}
@@ -152,7 +160,7 @@ public class ActionInputBuffer {
 				}
 			}
 			else {
-				buffered = null;
+				clearFailedBufferedInput(userInput, replaying);
 			}
 		}
 	}
@@ -221,7 +229,8 @@ public class ActionInputBuffer {
 			}
 			HeldInput newAction;
 			try (var stand = StandDamageContext.enter(StandDamageContext.of(ability.abilityId.powerClass(), user));
-					var use = StandAbilityFatigue.enterUse(user, ability)) {
+					var use = StandAbilityFatigue.enterUse(user, ability);
+					var scope = PowerAbilitySources.open(user, ability, user)) {
 				newAction = ability.onKeyPress(
 						user.level(), user, replayInput,
 						replaying.inputMethod, 0, bufferingState);
@@ -257,12 +266,28 @@ public class ActionInputBuffer {
 	}
 
 	private void rebindHeldKey(EntityActionInputState userInput, BufferedInputEntry replayed, Ability ability, @Nullable HeldInput newAction) {
+		// as a direct press, a replay that holds nothing leaves its key holding nothing
+		if (newAction == null) {
+			clearFailedBufferedInput(userInput, replayed);
+			return;
+		}
+		HeldInputEntry rebound = null;
 		for (HeldInputEntry heldKeyAction : userInput.heldKeys.values()) {
 			if (heldKeyAction.action == replayed) {
-				heldKeyAction.ability = ability;
-				heldKeyAction.action = newAction;
+				rebound = heldKeyAction;
 				break;
 			}
+		}
+		if (rebound != null) {
+			// the release opens its scope with the ability that was replayed, which a listener may have replaced
+			PowerClass<?> powerClass = ability.abilityId.powerClass();
+			if (rebound.powerClass != powerClass) {
+				rebound = new HeldInputEntry(rebound.keyId, rebound.generation, powerClass, newAction);
+				userInput.heldKeys.put(rebound.keyId, rebound);
+			}
+			rebound.ability = ability;
+			rebound.action = newAction;
+			rebound.abilitySource = PowerAbilitySources.id(ability.abilityId);
 		}
 		if (buffered == replayed) {
 			buffered = null;
