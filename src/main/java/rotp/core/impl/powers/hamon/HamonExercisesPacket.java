@@ -1,6 +1,9 @@
 package rotp.core.impl.powers.hamon;
 
+import java.text.DecimalFormat;
+import java.text.DecimalFormatSymbols;
 import java.util.Arrays;
+import java.util.Locale;
 
 import rotp.core.PacketsRegister;
 import rotp.core.client.ClientProxy;
@@ -47,6 +50,11 @@ public record HamonExercisesPacket(int[] exerciseTicks, boolean sendBonus, float
 		return new HamonExercisesPacket(
 				Arrays.stream(Exercise.values()).mapToInt(hamon::getExerciseTicks).toArray(),
 				false, 0.0F, 0, 0, "");
+	}
+
+	/** The breathing increase as the completion feedback shows it: ASCII digits and a point whatever the server's locale. */
+	static String breathingIncreaseText(double increase) {
+		return new DecimalFormat("#.##", DecimalFormatSymbols.getInstance(Locale.ROOT)).format(increase);
 	}
 
 	public static HamonExercisesPacket exerciseCompleted(HamonData hamon, int completedExercises, String breathingIncrease) {

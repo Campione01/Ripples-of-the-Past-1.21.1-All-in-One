@@ -8,6 +8,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
@@ -18,8 +19,10 @@ import com.mojang.blaze3d.platform.InputConstants;
 import org.lwjgl.glfw.GLFW;
 
 import rotp.core.client.standskin.StandSkinColors;
+import rotp.core.client.ui.screen_widgets.FilterList;
 import rotp.core.client.ui.screen_widgets.ToggleButton;
 import rotp.core.client.ui.screen_widgets.ToggleSwitch;
+import rotp.core.util.enums.Direction2D;
 
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.components.AbstractButton;
@@ -47,8 +50,34 @@ public final class ClassicLookSmokeTest {
 		verifyMenuFrame();
 		verifyCreativeSections();
 		verifyPoseColumn();
+		verifyArrowSpritesInAnyLocale();
 		System.out.println("Classic look smoke test passed (switch, skin colours, official textures, skins tab, "
 				+ "Stand info page, clothes screens and item, Stand toggles, menu frame, creative sections, pose column).");
+	}
+
+	// R775 gptui: the sewing machine's list arrows are named in ASCII where the locale is Turkish, which lowercases the I of
+	// RIGHT to a dotless i, a name a ResourceLocation refuses
+	private static void verifyArrowSpritesInAnyLocale() {
+		Locale locale = Locale.getDefault();
+		Locale display = Locale.getDefault(Locale.Category.DISPLAY);
+		Locale format = Locale.getDefault(Locale.Category.FORMAT);
+		Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+		try {
+			require("RIGHT".toLowerCase().equals("r\u0131ght"), "the Turkish locale lowercases I to a dotless i");
+			for (FilterList.ScrollButtonState state : FilterList.ScrollButtonState.values()) {
+				for (Direction2D dir : Direction2D.values()) {
+					require(state.sprites.get(dir).getPath().startsWith("textures/gui/sprites/arrow/" + dir.name().toLowerCase(Locale.ROOT)),
+							"the " + dir + " arrow's sprite is " + state.sprites.get(dir));
+				}
+			}
+			require(FilterList.ScrollButtonState.sprite(Direction2D.RIGHT, "_hovered").getPath()
+					.equals("textures/gui/sprites/arrow/right_hovered.png"), "an arrow's sprite is not named in ASCII");
+		}
+		finally {
+			Locale.setDefault(locale);
+			Locale.setDefault(Locale.Category.DISPLAY, display);
+			Locale.setDefault(Locale.Category.FORMAT, format);
+		}
 	}
 
 	private static void verifySwitch() {
