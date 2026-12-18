@@ -248,6 +248,10 @@ public final class ResolveBgmSmokeTest {
 			CompletableFuture<AudioStream> nothing = ResolveBgmStreams.openOr(bad, true, Runnable::run, told::incrementAndGet, () -> null);
 			check(!nothing.isCompletedExceptionally() && !nothing.get().read(4096).hasRemaining(),
 					name + ": with no OST of its own it plays silence");
+			CompletableFuture<AudioStream> brokenOst = ResolveBgmStreams.openOr(bad, true, Runnable::run, told::incrementAndGet,
+					() -> CompletableFuture.failedFuture(new IOException("a resource pack's OST that does not decode")));
+			check(!brokenOst.isCompletedExceptionally() && !brokenOst.get().read(4096).hasRemaining(),
+					name + ": with a Stand's OST that does not open either it plays silence, so the engine frees the channel");
 		}
 		AtomicInteger told = new AtomicInteger();
 		Path good = writeWav(folder.resolve("good.wav"), 1, 8000, 16, pcm16(1, 100));

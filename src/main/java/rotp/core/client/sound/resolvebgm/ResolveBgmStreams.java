@@ -35,7 +35,7 @@ public final class ResolveBgmStreams {
 
 	/**
 	 * The file's stream, opened on {@code executor}. When it cannot be, {@code failed} runs once and {@code fallback}'s stream
-	 * plays instead (the Stand's own OST), or, when it gives null, a stream with no sound in it.
+	 * plays instead (the Stand's own OST), or, when it gives null or fails as well, a stream with no sound in it.
 	 */
 	public static CompletableFuture<AudioStream> openOr(Path file, boolean looping, Executor executor, Runnable failed,
 			Supplier<CompletableFuture<AudioStream>> fallback) {
@@ -52,6 +52,10 @@ public final class ResolveBgmStreams {
 			CompletableFuture<AudioStream> other = fallback.get();
 			// the engine plays a stream only once it arrives: a failed future would keep its channel, one of eight, for good
 			return other != null ? other : CompletableFuture.completedFuture(new Silence());
+		}).exceptionally(error -> {
+			// the Stand's OST failed too (a resource pack's track that does not decode)
+			JojoMod.LOGGER.warn("Cannot play the Stand's OST in place of the Resolve music file {}", file.getFileName(), error);
+			return new Silence();
 		});
 	}
 
