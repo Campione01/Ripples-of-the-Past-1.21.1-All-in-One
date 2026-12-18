@@ -583,7 +583,7 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 	public static int addExp(LivingEntity user, float exp) {
 		if (user != null && !user.level().isClientSide()) {
 			StandPower stand = StandPower.get(user);
-			return stand != null ? stand.addExp(exp) : null;
+			return stand != null ? stand.addExp(exp) : 0;
 		}
 		return 0;
 	}
@@ -1276,16 +1276,21 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 			if (soulAlreadyAscends(level)) {
 				return;
 			}
-			serverPlayerUser.ifPresent(ModCriteriaTriggers::triggerSoulAscension);
-			if (diedInResolve) {
-				serverPlayerUser.ifPresent(ModCriteriaTriggers::triggerResolveSoulAscension);
-			}
 			SoulEntity soulEntity = new SoulEntity(level, user, ticks, resolveCanLvlUp);
 			LivingEntity killer = user.getKillCredit();
 			if (killer != null) {
 				soulEntity.setNoResolveToEntity(StandUtil.getStandUser(killer));
 			}
-			level.addFreshEntity(soulEntity);
+			if (!level.addFreshEntity(soulEntity)) {
+				// as for a soul taken: the client stops waiting, and tickSoulCheck sends the flag again once the user lives
+				this.willSoulSpawn = false;
+				serverPlayerUser.ifPresent(player -> PacketDistributor.sendToPlayer(player, SoulSpawnPacket.noSoulSpawned()));
+				return;
+			}
+			serverPlayerUser.ifPresent(ModCriteriaTriggers::triggerSoulAscension);
+			if (diedInResolve) {
+				serverPlayerUser.ifPresent(ModCriteriaTriggers::triggerResolveSoulAscension);
+			}
 			if (user instanceof ServerPlayer serverPlayer) {
 				serverPlayer.connection.send(new ClientboundSetCameraPacket(soulEntity));
 			}

@@ -31,7 +31,10 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.BundleContents;
 import net.minecraft.world.item.component.CustomData;
+import net.minecraft.world.item.component.ItemContainerContents;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.ModConfigSpec;
@@ -128,6 +131,28 @@ public final class StandDiscLifecycleGameTests {
 			old.tick();
 			helper.assertTrue(old.isRemoved(), "Expiry did not discard the disc");
 			f.checkOne("Expiry");
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 30)
+	public static void discsInLostContainersRetire(GameTestHelper helper) {
+		try (Fixture f = new Fixture(helper)) {
+			ItemStack shulker = new ItemStack(Items.SHULKER_BOX);
+			shulker.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(List.of(f.marked())));
+			f.drop(shulker.copy()).discard();
+			helper.assertTrue(f.holders.getOnDisc(STAR) == f.starBefore + 1, "A picked-up shulker box gave up its disc");
+			f.drop(shulker).kill();
+			helper.assertTrue(f.holders.getOnDisc(STAR) == f.starBefore, "A killed shulker box kept its disc reserved");
+			ItemStack inner = new ItemStack(Items.BUNDLE);
+			inner.set(DataComponents.BUNDLE_CONTENTS, new BundleContents(List.of(f.marked())));
+			ItemStack outer = new ItemStack(Items.BUNDLE);
+			outer.set(DataComponents.BUNDLE_CONTENTS, new BundleContents(List.of(inner)));
+			ItemEntity old = f.drop(outer);
+			old.lifespan = 1;
+			old.tick();
+			helper.assertTrue(old.isRemoved() && f.holders.getOnDisc(STAR) == f.starBefore,
+					"An expired bundle in a bundle kept its disc reserved");
 		}
 		helper.succeed();
 	}

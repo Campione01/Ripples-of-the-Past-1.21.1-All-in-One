@@ -48,7 +48,9 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.item.component.BundleContents;
 import net.minecraft.world.item.component.CustomData;
+import net.minecraft.world.item.component.ItemContainerContents;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.DispenserBlock;
 import net.minecraft.world.phys.AABB;
@@ -354,13 +356,28 @@ public class StandDiscItem extends Item {
 
 	@SubscribeEvent
 	public static void onDiscLeftLevel(EntityLeaveLevelEvent event) {
-		if (!(event.getEntity() instanceof ItemEntity item) || item.level().isClientSide()
-				|| !(item.getItem().getItem() instanceof StandDiscItem)) return;
+		if (!(event.getEntity() instanceof ItemEntity item) || item.level().isClientSide()) return;
 		// Pickup and container transfers also discard the entity. Check expiry after any lifespan extension.
 		Entity.RemovalReason reason = item.getRemovalReason();
 		if (reason == Entity.RemovalReason.KILLED || reason == Entity.RemovalReason.DISCARDED
 				&& (item.getAge() >= item.lifespan || item.getY() < item.level().getMinBuildHeight() - 64)) {
-			retireDisc(item.getServer(), item.getItem());
+			retireDiscsIn(item.getServer(), item.getItem());
+		}
+	}
+
+	// A shulker box or a bundle takes its discs with it; one destroyed by damage spills them first.
+	private static void retireDiscsIn(@Nullable MinecraftServer server, ItemStack stack) {
+		if (stack.getItem() instanceof StandDiscItem) {
+			retireDisc(server, stack);
+			return;
+		}
+		ItemContainerContents container = stack.get(DataComponents.CONTAINER);
+		if (container != null) {
+			for (ItemStack inner : container.nonEmptyItemsCopy()) retireDiscsIn(server, inner);
+		}
+		BundleContents bundle = stack.get(DataComponents.BUNDLE_CONTENTS);
+		if (bundle != null) {
+			for (ItemStack inner : bundle.itemsCopy()) retireDiscsIn(server, inner);
 		}
 	}
 

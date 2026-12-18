@@ -1674,7 +1674,12 @@ public class EntityActionInstance implements HeldInput {
 		if (!isOver() && getPhaseTick() >= curPhaseLength && !shouldHoldPhaseAtEnd()) {
 			// tick a skipped non-zero phase
 			if (curPhaseTick == 0 && curPhaseLength > 0 && curPhaseLength <= 1) {
+				ActionPhase skipped = phase;
 				runOwnTick();
+				// that tick may have stopped the action or moved it on itself
+				if (isOver() || phase != skipped) {
+					return;
+				}
 			}
 			if (stopFullChargeIfConditionsFail()) {
 				return;
