@@ -3,6 +3,7 @@ package rotp.core.subsystems.entity_externalcontainer.packet;
 import java.util.function.IntPredicate;
 
 import rotp.core.PacketsRegister;
+import rotp.core.api.time.EntityTimeRates;
 import rotp.core.api.timestop.TimeStopRestrictions;
 import rotp.core.core.JojoMod;
 import rotp.core.subsystems.entity_externalcontainer.ModdedContainerClickType;
@@ -114,7 +115,8 @@ public class ClExtendedContainerClickPacket implements CustomPacketPayload {
 			if (containerMenu != null) {
 				boolean standTransfer = containerMenu instanceof StandHandsContainerMenu
 						|| payload.clickType == ModdedContainerClickType.STAND_QUICK_MOVE;
-				if (player.isSpectator() || standTransfer && TimeStopRestrictions.isHeldByAbsoluteStop(player)) {
+				if (player.isSpectator() || standTransfer && (TimeStopRestrictions.isHeldByAbsoluteStop(player)
+						|| EntityTimeRates.isPersonallyFrozen(player))) {
 					containerMenu.sendAllDataToRemote();
 				}
 				else if (!containerMenu.stillValid(player)) {

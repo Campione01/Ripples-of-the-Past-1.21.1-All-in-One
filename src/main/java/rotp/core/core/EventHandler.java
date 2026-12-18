@@ -871,7 +871,7 @@ public class EventHandler {
 		}
 	}
 
-	@SubscribeEvent(priority = EventPriority.LOW, receiveCanceled = true)
+	@SubscribeEvent(priority = EventPriority.LOW)
 	public static void onPillarmanHeatEatPrimedTnt(PlayerInteractEvent.EntityInteract event) {
 		if (event.getHand() != InteractionHand.MAIN_HAND) {
 			return;

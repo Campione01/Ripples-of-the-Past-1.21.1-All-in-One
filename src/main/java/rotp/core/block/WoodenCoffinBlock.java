@@ -4,7 +4,9 @@ import static net.minecraft.world.level.block.BedBlock.OCCUPIED;
 import static net.minecraft.world.level.block.BedBlock.PART;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.WeakHashMap;
 
 import javax.annotation.Nullable;
 
@@ -75,6 +77,8 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.common.damagesource.DamageContainer;
+import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.player.CanContinueSleepingEvent;
 import net.neoforged.neoforge.event.entity.player.CanPlayerSleepEvent;
@@ -405,6 +409,9 @@ public class WoodenCoffinBlock extends HorizontalDirectionalBlock {
 			}
 		}
 
+		// hits let through the lid as lethal before armor and the other reductions, which may leave them survivable
+		private static final Map<LivingEntity, DamageContainer> LETHAL_THROUGH_LID = new WeakHashMap<>();
+
 		// 1.16 onLivingHurtStart: a sleeper in a closed coffin takes no damage from any source, /kill and the void included
 		@SubscribeEvent(priority = EventPriority.HIGHEST)
 		public static void protectClosedCoffinSleeper(LivingIncomingDamageEvent event) {
@@ -413,9 +420,22 @@ public class WoodenCoffinBlock extends HorizontalDirectionalBlock {
 				// Even generic_kill goes through this event. Keep the lid's protection against nonlethal hits.
 				if (event.getAmount() >= sleeper.getHealth() + sleeper.getAbsorptionAmount()
 						&& LivingRevivalBlockers.isBlocked(sleeper, LivingRevivalKind.LETHAL_DAMAGE_RESCUE)) {
+					LETHAL_THROUGH_LID.put(sleeper, event.getContainer());
 					return;
 				}
 				event.setCanceled(true);
+			}
+		}
+
+		@SubscribeEvent(priority = EventPriority.LOWEST)
+		public static void spareSleeperFromSurvivableHit(LivingDamageEvent.Pre event) {
+			if (LETHAL_THROUGH_LID.isEmpty()) {
+				return;
+			}
+			LivingEntity sleeper = event.getEntity();
+			if (LETHAL_THROUGH_LID.remove(sleeper) == event.getContainer()
+					&& event.getNewDamage() < sleeper.getHealth() + sleeper.getAbsorptionAmount()) {
+				event.setNewDamage(0);
 			}
 		}
 
