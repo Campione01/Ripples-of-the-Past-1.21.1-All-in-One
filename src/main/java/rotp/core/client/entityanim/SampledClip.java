@@ -1,5 +1,7 @@
 package rotp.core.client.entityanim;
 
+import javax.annotation.Nullable;
+
 import org.joml.Vector3f;
 
 import rotp.core.client.entityanim.pose.AnimFramePose;
@@ -15,15 +17,16 @@ public final class SampledClip {
 	/** Samples per clip second; a straight blend between two of them reads as the clip's curve. */
 	public static final int SAMPLES_PER_SECOND = 40;
 	/**
-	 * At most this many samples, a minute at the full rate: a resource pack's idle can claim any animation_length, and a
-	 * longer one is read more sparsely instead of filling the heap when the screen opens.
+	 * The longest clip read into samples: a resource pack's idle can claim any animation_length, and a longer one is
+	 * played from the clip each frame instead of filling the heap when the screen opens.
 	 */
-	static final int MAX_SAMPLES = SAMPLES_PER_SECOND * 60;
+	static final float MAX_SAMPLED_SECONDS = 60;
 	private static final int FLOATS_PER_PART = 9;
 
 	private final RotpAnimDefinition.ClipClock clock;
 	private final float length;
-	private final float rate;
+	@Nullable private final RotpAnimDefinition direct;
+	private final Vector3f directTarget = new Vector3f();
 	private final float[][] samples;
 	private final ModelPartFrame[] parts;
 	private final AnimFramePose pose = new AnimFramePose();
@@ -31,8 +34,14 @@ public final class SampledClip {
 	private SampledClip(RotpAnimDefinition clip) {
 		clock = clip.clock;
 		length = clip.lengthInSeconds > 0 && Float.isFinite(clip.lengthInSeconds) ? clip.lengthInSeconds : 0;
-		rate = length > 0 ? Math.min(SAMPLES_PER_SECOND, MAX_SAMPLES / length) : SAMPLES_PER_SECOND;
-		samples = new float[(int) Math.ceil(length * rate) + 1][];
+		if (length > MAX_SAMPLED_SECONDS) {
+			direct = clip;
+			samples = new float[0][];
+			parts = new ModelPartFrame[0];
+			return;
+		}
+		direct = null;
+		samples = new float[(int) Math.ceil(length * SAMPLES_PER_SECOND) + 1][];
 		AnimFramePose scratch = new AnimFramePose();
 		Vector3f lerpTarget = new Vector3f();
 		String[] bones = null;
@@ -66,8 +75,11 @@ public final class SampledClip {
 	/** The clip's pose this many ticks after it started; the same pose object every time, refilled. */
 	public AnimFramePose at(float ticks) {
 		float seconds = Math.min(length, Math.max(0, clock.seconds(ticks)));
+		if (direct != null) {
+			return direct.calcAnimPose(null, null, seconds, 1, pose, directTarget);
+		}
 		int last = samples.length - 1;
-		int from = Math.min((int) (seconds * rate), Math.max(0, last - 1));
+		int from = Math.min((int) (seconds * SAMPLES_PER_SECOND), Math.max(0, last - 1));
 		int to = Math.min(from + 1, last);
 		float start = sampleTime(from);
 		float span = sampleTime(to) - start;
@@ -77,7 +89,7 @@ public final class SampledClip {
 	}
 
 	private float sampleTime(int sample) {
-		return Math.min(sample / rate, length);
+		return Math.min(sample / (float) SAMPLES_PER_SECOND, length);
 	}
 
 	int sampleCount() {

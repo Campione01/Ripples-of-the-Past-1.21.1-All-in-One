@@ -37,31 +37,35 @@ public final class SampledClipSmokeTest {
 		verifyAClipWithoutALoopHoldsItsEnd();
 		verifyAFrameAllocatesNothing();
 		verifyTheInfoScreenPlaysTheIdle();
-		verifyALongIdleIsReadSparsely();
+		verifyALongIdleIsPlayedFromTheClip();
 	}
 
 	// R775 review F03: a resource pack's idle sets its own animation_length, and the screen read 40 samples per second
 	// of it, an hour's idle as 144001 poses; an endless one overflowed the sample count
-	private static void verifyALongIdleIsReadSparsely() {
+	private static void verifyALongIdleIsPlayedFromTheClip() {
 		RotpAnimDefinition hour = new RotpAnimDefinition.Builder(3600)
-				.addAnimation("body", channel(AnimationChannel.Targets.ROTATION,
-						new float[] { 0, 3600 }, new float[][] { { 0, 0, 0 }, { 36, -18, 0 } }))
+				.addAnimation("body", channel(AnimationChannel.Targets.ROTATION, new float[] { 0, 0.5F, 1, 3600 },
+						new float[][] { { 0, 0, 0 }, { 30, -15, 5 }, { -10, 20, 0 }, { 36, -18, 0 } }))
 				.build();
-		SampledClip sampled = SampledClip.of(hour);
-		check(sampled.sampleCount() <= SampledClip.MAX_SAMPLES + 2,
-				"an hour's idle is read as " + sampled.sampleCount() + " samples, over " + SampledClip.MAX_SAMPLES);
-		for (float seconds : new float[] { 0, 0.5F, 900.25F, 1800, 3599, 3600 }) {
-			same(pose(hour, seconds), sampled.at(seconds * 20), "an hour's idle at " + seconds + " s");
+		SampledClip played = SampledClip.of(hour);
+		check(played.sampleCount() == 0, "an hour's idle is read into " + played.sampleCount() + " samples");
+		check(played.at(0) == played.at(20), "an hour's idle refills one pose");
+		for (float seconds : new float[] { 0, 0.25F, 0.5F, 0.8F, 900.25F, 3599, 3600 }) {
+			same(pose(hour, seconds), played.at(seconds * 20), "an hour's idle at " + seconds + " s");
 		}
-		for (float length : new float[] { Float.POSITIVE_INFINITY, Float.NaN, -5, 1e30F }) {
+		RotpAnimDefinition minute = new RotpAnimDefinition.Builder(SampledClip.MAX_SAMPLED_SECONDS)
+				.addAnimation("body", channel(AnimationChannel.Targets.ROTATION,
+						new float[] { 0, 60 }, new float[][] { { 0, 0, 0 }, { 30, 0, 0 } }))
+				.build();
+		check(SampledClip.of(minute).sampleCount() == 60 * SampledClip.SAMPLES_PER_SECOND + 1, "a minute's idle is still sampled");
+		for (float length : new float[] { Float.POSITIVE_INFINITY, Float.NaN, -5 }) {
 			RotpAnimDefinition odd = new RotpAnimDefinition.Builder(length)
 					.addAnimation("body", channel(AnimationChannel.Targets.ROTATION,
 							new float[] { 0, 1 }, new float[][] { { 10, 0, 0 }, { 20, 0, 0 } }))
 					.build();
 			SampledClip read = SampledClip.of(odd);
-			check(read.sampleCount() <= SampledClip.MAX_SAMPLES + 2,
-					"an idle " + length + " s long is read as " + read.sampleCount() + " samples");
-			check(!Float.isNaN(read.at(100).getIfPresent("body").rotationOffset.x), "an idle " + length + " s long reads as numbers");
+			check(read.sampleCount() == 1, "an idle " + length + " s long is read into " + read.sampleCount() + " samples");
+			same(pose(odd, 0), read.at(100), "an idle " + length + " s long shows its first frame");
 		}
 	}
 
