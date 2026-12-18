@@ -105,6 +105,7 @@ public class PreFrameEntityAnimCalc {
 		Minecraft mc = Minecraft.getInstance();
 		DeltaTracker deltaTracker = mc.getTimer();
 		TickRateManager tickRateManager = level.tickRateManager();
+		UserBipedPoses.beforeEntities();
 		for (Entity entity : level.entitiesForRendering()) {
 			// a hit holds the picture of this entity: it keeps the pose it has (HitFeel)
 			if (HitStop.holds(entity.getId())) {
@@ -363,8 +364,7 @@ public class PreFrameEntityAnimCalc {
 				AnimFramePose cutWindupFirst = null;
 				if (windupPose != null && animVariables.cutWindupShare > 0) {
 					// before the frame's own pose: each pose leaves the clip's queries evaluated at its time
-					cutWindupFirst = anim.calcAnimPose(molangVariables, windupPose, animVariables.cutWindupStart, 1,
-							CUT_WINDUP_POSE, CUT_WINDUP_TARGET);
+					cutWindupFirst = cutWindupFirst(anim, molangVariables, windupPose, animVariables.cutWindupStart, headLookLimit);
 				}
 				pose = anim.calcAnimPose(molangVariables, windupPose, timeSeconds, 1);
 				if (action instanceof JojoPoseAction.PosingInstance) {
@@ -464,6 +464,19 @@ public class PreFrameEntityAnimCalc {
 			}
 		}
 		return pose;
+	}
+
+	/**
+	 * A cut windup's first frame, posed as the frame's own pose is, its head look limit included: the offset carried from the
+	 * previous punch is then the bones' own jump, with nothing of the limit in it to snap the head.
+	 */
+	static AnimFramePose cutWindupFirst(RotpAnimDefinition anim, AnimMolangVariables molangVariables, AnimFramePose windupPose,
+			float start, @Nullable float[] headLookLimit) {
+		AnimFramePose first = anim.calcAnimPose(molangVariables, windupPose, start, 1, CUT_WINDUP_POSE, CUT_WINDUP_TARGET);
+		if (headLookLimit != null) {
+			anim.limitHeadLook(first, molangVariables, headLookLimit, windupPose, start, 1);
+		}
+		return first;
 	}
 
 	/**
@@ -703,6 +716,10 @@ public class PreFrameEntityAnimCalc {
 		}
 		// 1.16 reset the whole Stand pose first, so body, torso and bend bones stay neutral
 		pose.clear();
+		// the renderer's model is shared by the players of its type: it holds the user's turns only if it was drawn last
+		if (UserBipedPoses.copy(user.getId(), pose)) {
+			return true;
+		}
 		copyRotation(pose, "head", userModel.head);
 		copyRotation(pose, "left_arm", userModel.leftArm);
 		copyRotation(pose, "right_arm", userModel.rightArm);

@@ -44,6 +44,7 @@ public final class ArmsOnlyTrunkSmokeTest {
 		check(root, "crazy_diamond", "barrage", 0.03F);
 		check(root, "crazy_diamond", "heavy_punch", 0.1F);
 		check(root, "gold_experience", "heavy_punch", 0.3F);
+		theUsersOwnPoseIsCopied(root);
 		System.out.println("Arms-only trunk smoke test passed: shoulders keep their height under the rule on 4 full-body clips");
 	}
 
@@ -74,6 +75,63 @@ public final class ArmsOnlyTrunkSmokeTest {
 		}
 		if (ruled > MOST_HEIGHT_OFF) {
 			throw new AssertionError(what + " moves an arms-only Stand's shoulder " + ruled + " blocks off its height under the trunk rule");
+		}
+	}
+
+	/*
+	 * R775 review N5: an arms-only Stand repairing, uncrafting or blocking takes its user's head, arm and leg turns
+	 * (1.16 CopyBipedUserPose), read from the user's renderer model; that model is shared by all players of its type, so
+	 * with another such player drawn after the user the Stand's arms took that player's.
+	 */
+	private static void theUsersOwnPoseIsCopied(Path root) {
+		UserBipedPoses.forget();
+		ModelPart[] parts = new ModelPart[UserBipedPoses.BONES.length];
+		for (int i = 0; i < parts.length; i++) {
+			parts[i] = new ModelPart(java.util.List.of(), java.util.Map.of());
+		}
+		UserBipedPoses.beforeEntities();
+		turn(parts, 0.1F);
+		UserBipedPoses.store(7, parts[0], parts[1], parts[2], parts[3], parts[4]);
+		turn(parts, -0.6F);
+		UserBipedPoses.store(8, parts[0], parts[1], parts[2], parts[3], parts[4]);
+		UserBipedPoses.beforeEntities();
+		AnimFramePose pose = new AnimFramePose();
+		if (!UserBipedPoses.copy(7, pose)) {
+			throw new AssertionError("a user drawn in the last frame has no pose to copy");
+		}
+		for (int i = 0; i < parts.length; i++) {
+			Vector3f turn = pose.getIfPresent(UserBipedPoses.BONES[i]).rotationOffset;
+			if (Math.abs(turn.x - 0.1F * (i + 1)) > 1.0E-6F || Math.abs(turn.y + 0.1F * (i + 1)) > 1.0E-6F
+					|| Math.abs(turn.z - 0.05F * (i + 1)) > 1.0E-6F) {
+				throw new AssertionError("the Stand takes the " + UserBipedPoses.BONES[i] + " of the player drawn last, " + turn
+						+ ", not its user's");
+			}
+		}
+		UserBipedPoses.beforeEntities();
+		if (UserBipedPoses.copy(7, new AnimFramePose())) {
+			throw new AssertionError("a user not drawn for two frames (first person, out of view) still has a pose to copy");
+		}
+		String calc = readText(root.resolve("src/main/java/rotp/core/client/entityanim/PreFrameEntityAnimCalc.java"));
+		if (!calc.contains("UserBipedPoses.beforeEntities();") || !calc.contains("if (UserBipedPoses.copy(user.getId(), pose)) {")) {
+			throw new AssertionError("the frame and the arms-only copy must go through the user's own drawn pose");
+		}
+		UserBipedPoses.forget();
+	}
+
+	private static void turn(ModelPart[] parts, float scale) {
+		for (int i = 0; i < parts.length; i++) {
+			parts[i].xRot = scale * (i + 1);
+			parts[i].yRot = -scale * (i + 1);
+			parts[i].zRot = scale * 0.5F * (i + 1);
+		}
+	}
+
+	private static String readText(Path path) {
+		try {
+			return Files.readString(path);
+		}
+		catch (IOException e) {
+			throw new AssertionError("Could not read " + path, e);
 		}
 	}
 
