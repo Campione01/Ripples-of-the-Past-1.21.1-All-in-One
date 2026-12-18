@@ -5,6 +5,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.ToIntFunction;
 
 import javax.annotation.Nullable;
 
@@ -55,6 +56,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
+import net.minecraft.client.InputType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
@@ -92,6 +94,9 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
     private static final float MARKS_Z = 300F;
     private static final int PITCH = GoldExperienceChooseLifeformLayout.PITCH;
     private static final int SLOT = GoldExperienceChooseLifeformLayout.SLOT;
+    private static final String ITEM_KEY = "item:";
+    private static final String STRIP_KEY = "strip:";
+    private static final String LEAD_KEY = "lead:";
     private static String savedSearchFilter = "";
     private static FilterMode savedFilterMode = FilterMode.ALL;
     private static ViewMode savedViewMode = ViewMode.GRID;
@@ -273,6 +278,11 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         if (slots > 0) {
             addBirthSlots(profile, power, slots);
         }
+        Box window = layout.window();
+        for (int i = 0; i < tabs.size(); i++) {
+            int tabX = HamonWindow.leftTabX(window);
+            addRenderableWidget(new FilterTab(tabX, HamonWindow.leftTabY(window, i), window.x() - tabX, tabs.get(i)));
+        }
         refresh();
     }
 
@@ -384,22 +394,34 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         if (cursor < 0 || cursor >= grid.cells()) {
             return null;
         }
-        return switch (grid.kind(cursor)) {
-            case ITEM -> grid.index(cursor) < choices.size() ? choices.get(grid.index(cursor)).id() : null;
-            case STRIP -> "strip:" + grid.index(cursor);
-            case LEAD -> "lead:";
+        int index = grid.index(cursor);
+        return cellKey(grid.kind(cursor), index, index < choices.size() ? choices.get(index).id() : null);
+    }
+
+    /** A cell's key: what kind of cell and which; a kind's or a gene's id never reads as a form's place. */
+    @Nullable
+    static String cellKey(HamonSlotGrid.Kind kind, int index, @Nullable String id) {
+        return switch (kind) {
+            case ITEM -> id != null ? ITEM_KEY + id : null;
+            case STRIP -> STRIP_KEY + index;
+            case LEAD -> LEAD_KEY;
         };
     }
 
     private int cellOf(String key) {
-        if (key.startsWith("strip:")) {
-            return grid.cell(HamonSlotGrid.Kind.STRIP, Integer.parseInt(key.substring(6)));
+        return cellOf(grid, key, this::indexOf);
+    }
+
+    /** The cell of a {@link #cellKey} in this grid, -1 where it is gone; {@code indexOf} finds a choice by its id. */
+    static int cellOf(HamonSlotGrid grid, String key, ToIntFunction<String> indexOf) {
+        if (key.startsWith(ITEM_KEY)) {
+            int index = indexOf.applyAsInt(key.substring(ITEM_KEY.length()));
+            return index >= 0 ? grid.cell(HamonSlotGrid.Kind.ITEM, index) : -1;
         }
-        if (key.equals("lead:")) {
-            return grid.cell(HamonSlotGrid.Kind.LEAD, 0);
+        if (key.startsWith(STRIP_KEY)) {
+            return grid.cell(HamonSlotGrid.Kind.STRIP, Integer.parseInt(key.substring(STRIP_KEY.length())));
         }
-        int index = indexOf(key);
-        return index >= 0 ? grid.cell(HamonSlotGrid.Kind.ITEM, index) : -1;
+        return key.equals(LEAD_KEY) ? grid.cell(HamonSlotGrid.Kind.LEAD, 0) : -1;
     }
 
     private int indexOf(String id) {
@@ -657,8 +679,13 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         };
     }
 
-    // 1.16: letting go of the held key chooses the one under the cursor (a kind with forms as it is, a form as it is shown)
+    // 1.16: letting go of the held key chooses the one under the cursor (a kind with forms as it is, a form as it is shown);
+    // with the birth menu open it chooses nothing and the window stays
     private void chooseCursorAndClose() {
+        if (birthMenu.isOpen()) {
+            holdMode = false;
+            return;
+        }
         if (cursor >= 0 && cursor < grid.cells()) {
             switch (grid.kind(cursor)) {
                 case ITEM -> {
@@ -678,6 +705,14 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
             }
         }
         onClose();
+    }
+
+    /**
+     * The cursor after the pointer: the cell under it; off the slots it stays, but while the key is held for the choice it
+     * is none, as letting go there chooses nothing.
+     */
+    static int pointerCursor(int cursor, int underPointer, boolean holdMode) {
+        return underPointer >= 0 || holdMode ? underPointer : cursor;
     }
 
     // -- scrolling
@@ -739,16 +774,15 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
 
     @Override
     public void render(GuiGraphics gui, int mouseX, int mouseY, float partialTick) {
-        if (mouseX != lastMouseX || mouseY != lastMouseY) {
+        boolean moved = mouseX != lastMouseX || mouseY != lastMouseY;
+        if (moved) {
             lastMouseX = mouseX;
             lastMouseY = mouseY;
             keysMoved = false;
-            if (!birthMenu.isOpen()) {
-                int hovered = cellAt(mouseX, mouseY);
-                if (hovered >= 0) {
-                    cursor = hovered;
-                }
-            }
+        }
+        // held for the choice, the cursor follows the pointer each frame, the grid scrolling under it too
+        if (!birthMenu.isOpen() && !keysMoved && (moved || holdMode)) {
+            cursor = pointerCursor(cursor, cellAt(mouseX, mouseY), holdMode);
         }
         super.render(gui, mouseX, mouseY, partialTick);
         if (!birthMenu.isOpen()) {
@@ -1031,6 +1065,11 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
                 && mouseY >= layout.bottomY() + 6 && mouseY < layout.bottomY() + 13;
     }
 
+    private boolean overSearchField(double mouseX, double mouseY) {
+        return mouseX >= layout.barX() && mouseX < layout.barX() + layout.searchWidth() && mouseY >= layout.bottomY()
+                && mouseY < layout.bottomY() + GoldExperienceChooseLifeformLayout.CONTROL;
+    }
+
     private void renderTabs(GuiGraphics graphics) {
         Box window = layout.window();
         GoldExperienceLifeformState state = playerState();
@@ -1082,7 +1121,7 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
                 tab = i;
             }
         }
-        if (tab >= 0) {
+        if (!keysMoved && tab >= 0) {
             lines = List.of(tabs.get(tab).label());
         }
         else if (keysMoved && cursor >= 0 && cursor < grid.cells()) {
@@ -1100,8 +1139,7 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         else if (genesTab() && data.hiddenGenes() > 0 && overGeneHeading(mouseX, mouseY)) {
             lines = List.of(Component.translatable(POINTS + "genes.hidden.tooltip", data.hiddenGenes()));
         }
-        else if (!overClear(mouseX, mouseY) && searchBox != null && !searchBox.isFocused() && mouseX >= layout.barX() && mouseX < layout.barX() + layout.searchWidth()
-                && mouseY >= layout.bottomY() && mouseY < layout.bottomY() + GoldExperienceChooseLifeformLayout.CONTROL) {
+        else if (!overClear(mouseX, mouseY) && searchBox != null && !searchBox.isFocused() && overSearchField(mouseX, mouseY)) {
             lines = List.of(Component.translatable(TEXT + "search_tip"));
         }
         else {
@@ -1289,6 +1327,7 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
             if (HamonWindow.overLeftTab(window, i, mouseX, mouseY)) {
                 if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
                     playClick();
+                    setFocused(null);
                     setFilterMode(tabs.get(i));
                 }
                 return true;
@@ -1299,12 +1338,21 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
             searchBox.setValue("");
             return true;
         }
+        // the whole field drawn, its frame too, clicks into the text at the nearest place
+        if (searchBox != null && button == GLFW.GLFW_MOUSE_BUTTON_LEFT && overSearchField(mouseX, mouseY)) {
+            searchBox.mouseClicked(Mth.clamp(mouseX, searchBox.getX(), searchBox.getRight() - 1),
+                    Mth.clamp(mouseY, searchBox.getY(), searchBox.getBottom() - 1), button);
+            setFocused(searchBox);
+            return true;
+        }
         if (ScrollGrip.clicked(mouseX, mouseY, button, grip)) {
             return true;
         }
         int cell = cellAt(mouseX, mouseY);
         if (cell >= 0) {
             cursor = cell;
+            // the arrow keys go to the grid again, not to the search
+            setFocused(null);
             if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
                 playClick();
                 activate(cell, mouseX);
@@ -1393,7 +1441,13 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
             reveal(cursor);
             return true;
         }
-        if ((keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) && cursor >= 0) {
+        boolean enter = keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER;
+        // Enter presses the control Tab went to; from the search, or after the pointer or the arrows, it takes the cursor
+        if (enter && !typing && getFocused() != null && minecraft.getLastInputType() == InputType.KEYBOARD_TAB
+                && super.keyPressed(keyCode, scanCode, modifiers)) {
+            return true;
+        }
+        if (enter && cursor >= 0) {
             activate(cursor, Double.NaN);
             return true;
         }
@@ -1410,6 +1464,33 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
             return true;
         }
         return false;
+    }
+
+    /** A tab at the window's left for Tab and Enter: the window draws the tab, this its ring while the keys are on it. */
+    private final class FilterTab extends AbstractButton {
+        private final FilterMode mode;
+
+        private FilterTab(int x, int y, int width, FilterMode mode) {
+            super(x, y, width, HamonLayout.TAB_HEIGHT, mode.label());
+            this.mode = mode;
+        }
+
+        @Override
+        public void onPress() {
+            setFilterMode(mode);
+        }
+
+        @Override
+        public void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+            if (isFocused() && minecraft.getLastInputType().isKeyboard()) {
+                graphics.renderOutline(getX(), getY(), getWidth(), getHeight(), 0xFF000000 | theme.selectionOutline);
+            }
+        }
+
+        @Override
+        protected void updateWidgetNarration(NarrationElementOutput output) {
+            defaultButtonNarrationText(output);
+        }
     }
 
     /** The grid or the list view, by 1.16's two icons: the view shown is the one that cannot be pressed. */

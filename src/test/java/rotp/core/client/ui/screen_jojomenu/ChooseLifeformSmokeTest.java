@@ -68,6 +68,9 @@ public final class ChooseLifeformSmokeTest {
 		CHECKS.put("verifySavedAtOnce", ChooseLifeformSmokeTest::verifySavedAtOnce);
 		CHECKS.put("verifyReturnWords", ChooseLifeformSmokeTest::verifyReturnWords);
 		CHECKS.put("verifyBirthMenu", ChooseLifeformSmokeTest::verifyBirthMenu);
+		CHECKS.put("verifyCursorKeys", ChooseLifeformSmokeTest::verifyCursorKeys);
+		CHECKS.put("verifyHeldChoice", ChooseLifeformSmokeTest::verifyHeldChoice);
+		CHECKS.put("verifyPickerKeys", ChooseLifeformSmokeTest::verifyPickerKeys);
 	}
 
 	private ChooseLifeformSmokeTest() {}
@@ -361,6 +364,70 @@ public final class ChooseLifeformSmokeTest {
 				}
 			}
 		}
+	}
+
+	// R775 gptui-2 01: the cursor is found again by what it was on; a kind whose id looks like a form's place ("strip:7", or a
+	// mod named strip) is still that kind, and each cell's key finds that cell
+	private static void verifyCursorKeys() {
+		int columns = GoldExperienceChooseLifeformLayout.forScreen(768, 480, 1).columns();
+		HamonSlotGrid grid = HamonSlotGrid.of(new int[] {4}, GoldExperienceChooseLifeformLayout.HEADING, columns, PITCH, PITCH, SLOT,
+				new HamonSlotGrid.Strip(1, 3, GoldExperienceChooseLifeformLayout.TOGGLE_CELLS), columns);
+		List<String> ids = List.of("strip:fox", "strip:0", "lead:", "minecraft:wolf");
+		for (int cell = 0; cell < grid.cells(); cell++) {
+			HamonSlotGrid.Kind kind = grid.kind(cell);
+			int index = grid.index(cell);
+			String key = GoldExperienceChooseLifeformScreen.cellKey(kind, index, kind == HamonSlotGrid.Kind.ITEM ? ids.get(index) : null);
+			check(key != null && GoldExperienceChooseLifeformScreen.cellOf(grid, key, ids::indexOf) == cell,
+					"cell " + cell + " (" + kind + " " + index + ") is not found again by its key " + key);
+		}
+		check(GoldExperienceChooseLifeformScreen.cellOf(grid, "item:minecraft:cow", ids::indexOf) == -1,
+				"a kind no longer shown is found");
+		check(GoldExperienceChooseLifeformScreen.cellKey(HamonSlotGrid.Kind.ITEM, 9, null) == null, "a slot past the choices has a key");
+	}
+
+	// R775 gptui-2 02: held for the choice, the cursor is what is under the pointer each frame, none over empty space, and
+	// letting go with the birth menu open chooses nothing; without the hold the cursor stays where the pointer left it
+	private static void verifyHeldChoice() {
+		check(GoldExperienceChooseLifeformScreen.pointerCursor(5, 7, false) == 7
+				&& GoldExperienceChooseLifeformScreen.pointerCursor(5, 7, true) == 7, "the cursor does not follow the pointer");
+		check(GoldExperienceChooseLifeformScreen.pointerCursor(5, -1, false) == 5, "the cursor leaves with the pointer");
+		check(GoldExperienceChooseLifeformScreen.pointerCursor(5, -1, true) == -1,
+				"held for the choice, the cursor stays on a slot the pointer has left");
+		String screen = compact(source("client/ui/screen_jojomenu/GoldExperienceChooseLifeformScreen.java"));
+		check(between(screen, "publicvoidrender(GuiGraphicsgui,", "super.render(gui,mouseX,mouseY,partialTick);")
+				.contains("if(!birthMenu.isOpen()&&!keysMoved&&(moved||holdMode)){cursor=pointerCursor(cursor,cellAt(mouseX,mouseY),holdMode);}"),
+				"the cursor is not the pointer's each frame of the hold");
+		check(between(screen, "privatevoidchooseCursorAndClose(){", "onClose();")
+				.startsWith("privatevoidchooseCursorAndClose(){if(birthMenu.isOpen()){holdMode=false;return;}"),
+				"letting go with the birth menu open chooses");
+	}
+
+	// R775 gptui-2 03/04/08/11/16: Enter presses the control Tab went to; the left tabs are controls Tab reaches; a click on
+	// the grid or a tab takes the keys from the search; the keys' cursor shows its tooltip with the pointer on a tab; the
+	// search's whole frame clicks into it
+	private static void verifyPickerKeys() {
+		String screen = compact(source("client/ui/screen_jojomenu/GoldExperienceChooseLifeformScreen.java"));
+		String keys = between(screen, "publicbooleankeyPressed(", "returnsuper.keyPressed(keyCode,scanCode,modifiers);");
+		int widget = keys.indexOf("if(enter&&!typing&&getFocused()!=null&&minecraft.getLastInputType()==InputType.KEYBOARD_TAB"
+				+ "&&super.keyPressed(keyCode,scanCode,modifiers)){returntrue;}");
+		check(widget >= 0 && widget < keys.indexOf("if(enter&&cursor>=0){activate(cursor,Double.NaN);returntrue;}"),
+				"Enter takes the cursor from the control Tab went to");
+		check(between(screen, "protectedvoidinit(){", "privatevoidaddBirthSlots(").contains("for(inti=0;i<tabs.size();i++){inttabX=HamonWindow.leftTabX(window);"
+				+ "addRenderableWidget(newFilterTab(tabX,HamonWindow.leftTabY(window,i),window.x()-tabX,tabs.get(i)));}"),
+				"the left tabs are not controls");
+		check(screen.contains("privatefinalclassFilterTabextendsAbstractButton") && screen.contains("publicvoidonPress(){setFilterMode(mode);}")
+				&& screen.contains("super(x,y,width,HamonLayout.TAB_HEIGHT,mode.label());"), "a tab's key does not switch to it");
+		String click = between(screen, "publicbooleanmouseClicked(", "privatevoidplayClick(");
+		check(click.contains("playClick();setFocused(null);setFilterMode(tabs.get(i));")
+				&& click.contains("if(cell>=0){cursor=cell;//thearrowkeysgotothegridagain,nottothesearchsetFocused(null);"),
+				"a click on the grid or a tab leaves the keys in the search");
+		check(click.contains("if(searchBox!=null&&button==GLFW.GLFW_MOUSE_BUTTON_LEFT&&overSearchField(mouseX,mouseY)){"
+				+ "searchBox.mouseClicked(Mth.clamp(mouseX,searchBox.getX(),searchBox.getRight()-1),"
+				+ "Mth.clamp(mouseY,searchBox.getY(),searchBox.getBottom()-1),button);setFocused(searchBox);returntrue;}")
+				&& click.indexOf("overClear(mouseX,mouseY)") < click.indexOf("overSearchField(mouseX,mouseY)"),
+				"the search's frame does not click into it, or takes the clear cross's click");
+		check(between(screen, "privatevoidrenderTooltips(", "privatebooleanoverGeneHeading(").contains("if(!keysMoved&&tab>=0){"),
+				"a tab under a resting pointer hides the keys' cursor's tooltip");
 	}
 
 	// The Hamon window on the menu's shared parts: the paging keys turn the grid even from the search, the shared search
