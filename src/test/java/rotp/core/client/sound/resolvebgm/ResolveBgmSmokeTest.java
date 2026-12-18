@@ -54,6 +54,7 @@ public final class ResolveBgmSmokeTest {
 			theSettingIsSavedAndReadBack(dir.resolve("settings"));
 			theMusicComesBackOnlyWhenTheLastHolderLeaves();
 			theRowsAreInTheEffectsSectionWithAPercentVolume();
+			aPreviewTheEngineTurnsDownSaysWhy();
 		}
 		finally {
 			try (Stream<Path> paths = Files.walk(dir)) {
@@ -361,6 +362,29 @@ public final class ResolveBgmSmokeTest {
 		check(ConfigWidgetRules.isFileChoice(music, "a.mp3") && !ConfigWidgetRules.isFileChoice(music, "OFF"), "a file is shown by its name");
 		check(ConfigWidgetRules.widgetKind(volume) == ConfigWidgetRules.WidgetKind.SLIDER && ConfigWidgetRules.isPercent(volume)
 				&& ConfigWidgetRules.valueNumber(volume, new JsonPrimitive(40)).equals("40%"), "the volume is a percent slider");
+	}
+
+	// SoundEngine.play turns a sound down without a word; the preview's button would then do nothing at all
+	private static void aPreviewTheEngineTurnsDownSaysWhy() {
+		check(!ResolveBgmPreview.silent(1.0F, 1.0F, 1.0F) && !ResolveBgmPreview.silent(0.01F, 0.5F, 0.2F), "a preview at any volume is heard");
+		check(ResolveBgmPreview.silent(0.0F, 1.0F, 1.0F) && ResolveBgmPreview.silent(1.0F, 0.0F, 1.0F) && ResolveBgmPreview.silent(1.0F, 1.0F, 0.0F),
+				"the music's own volume, Master or Jukebox/Note Blocks at 0 leaves it unheard");
+		String preview = compactSource("src/main/java/rotp/core/client/sound/resolvebgm/ResolveBgmPreview.java");
+		check(preview.contains("elseif(silent(volume,mc.options.getSoundSourceVolume(SoundSource.MASTER),mc.options.getSoundSourceVolume(sound.getSource()))){"
+				+ "mutedName=name;}else{failedName=name;}"), "a preview the engine turned down is muted (a volume at 0) or cannot play, never nothing");
+		for (String screen : List.of("ConfigRowList", "ClassicConfigScreen")) {
+			check(compactSource("src/main/java/rotp/core/config/client/screen/" + screen + ".java").contains("ResolveBgmPreview.muted(chosen,"),
+					screen + " says when a preview went unheard");
+		}
+	}
+
+	private static String compactSource(String path) {
+		try {
+			return Files.readString(Path.of(path)).replaceAll("\\s+", "");
+		}
+		catch (IOException unreadable) {
+			throw new AssertionError("cannot read " + path, unreadable);
+		}
 	}
 
 	private static byte[] pcm16(int channels, int frames) {

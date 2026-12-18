@@ -595,7 +595,8 @@ public final class ClassicConfigScreen extends Screen implements ConfigDialogPar
 					active = ResolveBgmChoice.isFileName(chosen);
 					setMessage(Component.translatable(TEXT + "resolve_bgm." + (ResolveBgmPreview.isPlaying(chosen) ? "stop" : "preview")));
 					setTooltip(chosen.equals(ResolveBgmPreview.failed())
-							? Tooltip.create(Component.translatable(TEXT + "resolve_bgm.cannot_play", chosen)) : null);
+							? Tooltip.create(Component.translatable(TEXT + "resolve_bgm.cannot_play", chosen))
+							: ResolveBgmPreview.muted(chosen, previewVolume()) ? Tooltip.create(Component.translatable(TEXT + "resolve_bgm.muted")) : null);
 					super.renderWidget(graphics, mouseX, mouseY, partialTick);
 				}
 			};
@@ -615,9 +616,13 @@ public final class ClassicConfigScreen extends Screen implements ConfigDialogPar
 			ResolveBgmPreview.stop();
 			return;
 		}
+		ResolveBgmPreview.play(chosen, previewVolume());
+	}
+
+	private float previewVolume() {
 		ConfigEntry volume = clientStore().entry(ResolveBgmChoice.VOLUME_KEY);
 		JsonElement percent = volume != null ? edits.shown(clientStore(), volume) : null;
-		ResolveBgmPreview.play(chosen, (percent != null && percent.isJsonPrimitive() ? percent.getAsInt() : ResolveBgmChoice.DEFAULT_VOLUME) / 100.0F);
+		return (percent != null && percent.isJsonPrimitive() ? percent.getAsInt() : ResolveBgmChoice.DEFAULT_VOLUME) / 100.0F;
 	}
 
 	private void openEditor(ConfigEntry entry) {

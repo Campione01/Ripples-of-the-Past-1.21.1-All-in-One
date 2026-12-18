@@ -46,7 +46,7 @@ public final class ConfigScreenGameTests {
 					"status.preset_applied", "status.waiting", "status.no_answer", "status.forbidden", "status.invalid_value",
 					"status.unavailable", "status.unknown_key", "status.unknown_group", "status.unknown_preset", "status.save_failed",
 					"unit.seconds", "unit.per_second", "unit.per_second_squared", "unit.per_block_per_second", "advanced", "resolve_bgm.open_folder", "resolve_bgm.preview", "resolve_bgm.stop",
-					"resolve_bgm.cannot_play")
+					"resolve_bgm.cannot_play", "resolve_bgm.muted")
 					.map(key -> SCREEN + key),
 			Stream.of("presets", "effects", "hud", "controls", "your_stand", "stand_display", "time_stop_client", "hamon_vampire", "stand_aura",
 					"keep_on_death", "stand", "arrows", "time_stop", "interplay", "hamon", "vampirism", "world", "spin", "sbr_world", "other")

@@ -975,9 +975,13 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 				ResolveBgmPreview.stop();
 				return;
 			}
+			ResolveBgmPreview.play(chosen, volume());
+		}
+
+		private float volume() {
 			ConfigEntry volume = host.store().entry(ResolveBgmChoice.VOLUME_KEY);
 			int percent = volume != null && volume.value().isJsonPrimitive() ? volume.value().getAsInt() : ResolveBgmChoice.DEFAULT_VOLUME;
-			ResolveBgmPreview.play(chosen, percent / 100.0F);
+			return percent / 100.0F;
 		}
 
 		@Override
@@ -1002,12 +1006,13 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 			folder.render(graphics, mouseX, mouseY, partialTick);
 			failedText = null;
 			failedWidth = folderX - 6 - (left + 3);
-			if (failedWidth > 12 && chosen.equals(ResolveBgmPreview.failed())) {
-				String line = Component.translatable(TEXT + "cannot_play", chosen).getString();
+			boolean failed = chosen.equals(ResolveBgmPreview.failed());
+			if (failedWidth > 12 && (failed || ResolveBgmPreview.muted(chosen, volume()))) {
+				String line = Component.translatable(TEXT + (failed ? "cannot_play" : "muted"), chosen).getString();
 				failedX = left + 3;
 				failedY = top + (PaperUi.CONTROL_HEIGHT - 8) / 2;
 				String shown = PaperUi.oneLine(font, line, failedWidth);
-				PaperUi.text(graphics, font, Component.literal(shown), failedX, failedY, PaperUi.ERROR);
+				PaperUi.text(graphics, font, Component.literal(shown), failedX, failedY, failed ? PaperUi.ERROR : PaperUi.INK_SOFT);
 				failedText = shown.equals(line) ? null : line;
 			}
 		}
