@@ -3,6 +3,7 @@ package rotp.core.subsystems.soul;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.block.state.BlockState;
 
 /**
  * The golden ascension of a soul, after Bucciarati's in Vento Aureo and the art guide drawn from it: a sea of gold clouds
@@ -417,7 +418,8 @@ public final class SoulAscensionLook {
 
 	/**
 	 * How high the first block that light does not pass stands over the place of death, searched up to {@code maxHeight};
-	 * {@code Double.POSITIVE_INFINITY} without one.
+	 * {@code Double.POSITIVE_INFINITY} without one. A block that occludes (slabs and stairs too, whose light block is
+	 * less) or that stops all light (tinted glass, which does not occlude).
 	 */
 	public static double ceilingHeight(BlockGetter level, double x, double anchorY, double z, double maxHeight) {
 		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos(Mth.floor(x), Mth.floor(anchorY) + 1, Mth.floor(z));
@@ -426,7 +428,8 @@ public final class SoulAscensionLook {
 			if (level.isOutsideBuildHeight(pos)) {
 				break;
 			}
-			if (level.getBlockState(pos).canOcclude()) {
+			BlockState state = level.getBlockState(pos);
+			if (state.canOcclude() || state.getLightBlock(level, pos) >= level.getMaxLightLevel()) {
 				return pos.getY() - anchorY;
 			}
 		}

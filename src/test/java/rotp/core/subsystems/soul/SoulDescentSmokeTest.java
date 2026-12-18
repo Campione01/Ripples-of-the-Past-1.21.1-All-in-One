@@ -20,7 +20,12 @@ import rotp.core.network.s2c.SoulDescentPayload;
 import rotp.core.subsystems.soul.client.SoulDescentPresentation;
 import rotp.core.subsystems.soul.descent.SoulDescentViews;
 
+import com.mojang.blaze3d.vertex.PoseStack;
+
+import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.LivingEntity;
+import net.neoforged.fml.util.ObfuscationReflectionHelper;
 
 /**
  * A soul's descent onto its body as a client shows it: the soul's height and opacity and the body's at every tick, the
@@ -46,6 +51,7 @@ public final class SoulDescentSmokeTest {
 		views();
 		payload();
 		particles();
+		forms();
 		if (!FAULTS.isEmpty()) {
 			throw new AssertionError("Soul descent: " + String.join("; ", FAULTS));
 		}
@@ -53,7 +59,30 @@ public final class SoulDescentSmokeTest {
 
 	public static void main(String[] args) {
 		run();
-		System.out.println("Soul descent: timeline, styles, fallback, views, payload and particles checked");
+		System.out.println("Soul descent: timeline, styles, fallback, views, payload, particles and forms checked");
+	}
+
+	// a form is the size and the age its renderer draws the entity at, so that a body coming through meets the body
+	private static void forms() {
+		String form = read("src/main/java/rotp/core/subsystems/soul/client/SoulForm.java");
+		check(form.contains("model.young = entity.isBaby();\n\t\tmodel.riding = false;\n\t\tmodel.attackTime = 0.0F;")
+				&& form.contains("\t\t\tposeStack.popPose();\n\t\t\tmodel.young = young;\n\t\t\tmodel.riding = riding;\n"
+						+ "\t\t\tmodel.attackTime = attackTime;"),
+				"a form takes the shared model as the last entity drawn left it, or leaves it changed");
+		check(form.contains("float scale = entity.getScale();\n\t\t\tposeStack.scale(scale, scale, scale);\n"
+				+ "\t\t\tposeStack.scale(-1.0F, -1.0F, 1.0F);\n\t\t\trendererScale(livingRenderer, entity, poseStack,"
+				+ " partialTick);\n\t\t\tposeStack.translate(0.0D, -1.501F, 0.0D);"),
+				"a form leaves out the entity's scale or its renderer's, which the body is drawn at");
+		check(form.contains("ObfuscationReflectionHelper.findMethod(LivingEntityRenderer.class, \"scale\", LivingEntity.class,"
+				+ "\n\t\t\t\t\tPoseStack.class, float.class);"),
+				"a form looks its renderer's scale up by another name or signature than the living renderer's");
+		try {
+			ObfuscationReflectionHelper.findMethod(LivingEntityRenderer.class, "scale", LivingEntity.class, PoseStack.class,
+					float.class);
+		}
+		catch (RuntimeException e) {
+			check(false, "the living renderer has no scale(LivingEntity, PoseStack, float) for a form to apply: " + e);
+		}
 	}
 
 	// the motes of a soul or a body hidden from the player are not shed for it: they would show where it is

@@ -335,6 +335,13 @@ public final class SoulAscensionSuppressionGameTests {
 							+ SoulAscensionLook.ceilingHeight(level, x, anchor, z, reach));
 			level.setBlockAndUpdate(low, Blocks.GLASS.defaultBlockState());
 			Site glass = SoulAscensionLook.site(SoulAscensionLook.ceilingHeight(level, x, anchor, z, reach), 200, false, 1.0F);
+			// tinted glass stops all light but does not occlude; a slab occludes but blocks less than all light
+			level.setBlockAndUpdate(low, Blocks.TINTED_GLASS.defaultBlockState());
+			double tinted = SoulAscensionLook.ceilingHeight(level, x, anchor, z, reach);
+			level.setBlockAndUpdate(low, Blocks.STONE_SLAB.defaultBlockState());
+			double slab = SoulAscensionLook.ceilingHeight(level, x, anchor, z, reach);
+			check(helper, tinted == 3.0D && slab == 3.0D, "Under tinted glass 3 blocks up the ceiling is " + tinted
+					+ " and under a stone slab " + slab + "; expected 3.0 for both, as neither lets the light through");
 			level.setBlockAndUpdate(low, Blocks.STONE.defaultBlockState());
 			double lowCeiling = SoulAscensionLook.ceilingHeight(level, x, anchor, z, reach);
 			Site tunnel = SoulAscensionLook.site(lowCeiling, 200, false, 1.0F);
