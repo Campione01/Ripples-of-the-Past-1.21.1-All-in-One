@@ -17,12 +17,14 @@ import rotp.core.api.history.WholeWorldSession;
 import rotp.core.api.history.WorldHistory;
 import rotp.core.api.rollback.AtomicRollbackJournal;
 import rotp.core.core.JojoMod;
+import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.subsystems.history.image.ChunkImage;
 import rotp.core.subsystems.history.image.EntityImage;
 import rotp.core.subsystems.history.image.TagBytes;
 import rotp.core.subsystems.history.journal.ChunkPage;
 import rotp.core.subsystems.history.pending.ChunkPatch;
 import rotp.core.subsystems.history.pending.PendingStore;
+import rotp.core.subsystems.history.pending.PendingWork;
 import rotp.core.subsystems.history.session.WholeWorldSessionImpl;
 import rotp.core.subsystems.history.world.LoadedChunks;
 
@@ -33,6 +35,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -41,6 +44,9 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -255,6 +261,55 @@ public final class HistoryTransactionGameTests {
 		catch (IllegalStateException rejected) {
 			helper.assertTrue(rejected.getMessage().contains("ROLLED_BACK") && chunk.getBlockState(pos).is(Blocks.GOLD_BLOCK),
 					"The failed patch left part of its chunk written");
+		}
+		helper.succeed();
+	}
+
+	// A patch that failed as its chunk loaded left the chunk to play: a later load must not put the mark back over it.
+	@GameTest(template = "empty", batch = BATCH + "failed_patch")
+	public static void aFailedPatchIsNotReplayedOverLaterPlay(GameTestHelper helper) {
+		ServerLevel level = helper.getLevel();
+		BlockPos written = helper.absolutePos(new BlockPos(1, 2, 1));
+		BlockPos machine = (written.getX() & 15) == 15 ? written.west() : written.east();
+		LevelChunk chunk = level.getChunkAt(written);
+		ChunkPos pos = chunk.getPos();
+		BlockState before = level.getBlockState(written);
+		level.setBlockAndUpdate(machine, Blocks.CHEST.defaultBlockState());
+		ChestBlockEntity chest = (ChestBlockEntity) level.getBlockEntity(machine);
+		chest.setItem(0, new ItemStack(Items.DIAMOND, 3));
+		CompoundTag markedChest = chest.saveWithFullMetadata(level.registryAccess());
+		chest.clearContent();
+		level.setBlockAndUpdate(machine, Blocks.DIRT.defaultBlockState());
+		ChunkPage page = new ChunkPage();
+		page.put(ChunkPage.pack(written, level.getMinBuildHeight()), Blocks.STONE.defaultBlockState());
+		ChunkImage image = new ChunkImage();
+		image.blockEntities.put(machine.asLong(), TagBytes.of(markedChest));
+		PendingStore store = PendingStore.of(level);
+		long sequence = store.nextSequence();
+		helper.assertTrue(store.patch(pos.toLong()) == null, "Fixture: the chunk already has a patch");
+		store.putPatch(pos.toLong(), ChunkPatch.of(sequence, UUID.randomUUID(), level.getMinBuildHeight(), page, image));
+		try {
+			// the chest the patch puts back has no block entity to replace: the patch fails as the chunk loads
+			PendingWork.chunkLoaded(level, chunk, id -> null);
+			helper.assertTrue(level.getBlockState(written) == before, "Fixture: the failed patch was not undone");
+			Long stamp = chunk.getExistingDataOrNull(ModDataAttachmentTypes.HISTORY_PATCH_SEQ.get());
+			helper.assertTrue(stamp != null && stamp == sequence && store.patch(pos.toLong()) != null,
+					"the chunk does not carry the failed patch's stamp until its save takes the patch out: " + stamp);
+			level.setBlockAndUpdate(written, Blocks.GOLD_BLOCK.defaultBlockState());
+			level.setBlockAndUpdate(machine, Blocks.CHEST.defaultBlockState());
+			PendingWork.chunkLoaded(level, chunk, id -> null);
+			helper.assertTrue(level.getBlockState(written).is(Blocks.GOLD_BLOCK)
+					&& ((ChestBlockEntity) level.getBlockEntity(machine)).isEmpty(),
+					"the failed patch was replayed over what was built after it");
+			helper.assertTrue(store.patch(pos.toLong()) == null, "the failed patch stayed queued");
+		}
+		finally {
+			store.removePatch(pos.toLong());
+			PendingStore.refreshFlags(level.getServer());
+			chunk.removeData(ModDataAttachmentTypes.HISTORY_PATCH_SEQ);
+			if (level.getBlockEntity(machine) instanceof ChestBlockEntity placed) {
+				placed.clearContent();
+			}
 		}
 		helper.succeed();
 	}

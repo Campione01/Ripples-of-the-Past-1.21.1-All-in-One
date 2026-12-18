@@ -77,9 +77,9 @@ public final class PendingWork {
 			patch.apply(level, chunk, patch.session != null ? writerOf.apply(patch.session) : null);
 		}
 		catch (RuntimeException exception) {
-			LOGGER.error("World history: the pending patch of chunk {} in {} failed and remains queued", chunk.getPos(),
-					level.dimension().location(), exception);
-			return;
+			// The chunk is in play from here on: a later load must not replay the mark over what happens in it.
+			LOGGER.error("World history: the pending patch of chunk {} in {} failed; the chunk keeps what it holds",
+					chunk.getPos(), level.dimension().location(), exception);
 		}
 		// the stamp is saved with the chunk's blocks, so the patch is never applied twice to the same saved chunk
 		chunk.setData(ModDataAttachmentTypes.HISTORY_PATCH_SEQ.get(), patch.sequence);
