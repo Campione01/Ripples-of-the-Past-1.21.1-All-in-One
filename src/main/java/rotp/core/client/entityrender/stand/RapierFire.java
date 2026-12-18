@@ -167,6 +167,20 @@ public final class RapierFire {
 			return burst || steam || smoke;
 		}
 
+		/**
+		 * Drops a flash or a puff no draw collected within FORGET_TICKS of its event, as finished() drops an unlit state: a
+		 * burning blade is never finished, and one first drawn long after it caught or went out would show that moment late.
+		 */
+		void expire(int now) {
+			if (burst && now - litAt > FORGET_TICKS) {
+				burst = false;
+			}
+			if ((steam || smoke) && now - Math.max(outAt, cueOutAt) > FORGET_TICKS) {
+				steam = false;
+				smoke = false;
+			}
+		}
+
 		boolean finished(int now) {
 			return !lit && now - Math.max(outAt, cueOutAt) > (pending() ? FORGET_TICKS : DIE_DOWN_TICKS + 2);
 		}
@@ -239,6 +253,7 @@ public final class RapierFire {
 						false);
 			}
 		}
+		state.expire(tick);
 		if (state.finished(tick)) {
 			STATES.remove(stand.getId());
 		}

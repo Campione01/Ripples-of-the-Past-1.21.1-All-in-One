@@ -35,6 +35,7 @@ public final class RapierFireChecks {
 		verifyCueBeforeFlag();
 		verifyFlagBeforeCue();
 		verifyStrength();
+		verifyUncollectedEffectsExpire(root);
 		verifyForget();
 		verifyCueIds(root);
 		verifyBladePoints();
@@ -135,6 +136,36 @@ public final class RapierFireChecks {
 		check(!waiting.finished(300 + RapierFire.DIE_DOWN_TICKS + 3), "its smoke not yet shown keeps it a while");
 		check(waiting.finished(300 + RapierFire.FORGET_TICKS + 1), "but not for ever, when the Stand is never drawn");
 		check(!seen.finished(1000), "a burning blade is never forgotten");
+	}
+
+	/*
+	 * R775 review F16, N4: a burning blade is never forgotten, so the flash of its catching and the steam or smoke of an
+	 * earlier going out, kept for a draw that did not come (the Stand out of view), came out whenever it was next drawn,
+	 * seconds later, from a blade burning on.
+	 */
+	private static void verifyUncollectedEffectsExpire(Path root) throws IOException {
+		RapierFire.State caught = new RapierFire.State();
+		caught.observe(true, false, 10);
+		caught.expire(10 + RapierFire.FORGET_TICKS);
+		check(caught.burst, "the flash of a blade catching waits for a draw as long as an unlit state does");
+		caught.expire(10 + RapierFire.FORGET_TICKS + 1);
+		check(!caught.burst && !caught.pending() && caught.lit, "a blade first drawn long after it caught burns on with no flash");
+
+		RapierFire.State relit = new RapierFire.State();
+		relit.observe(true, false, 10);
+		relit.burst = false;
+		relit.observe(false, true, 100);
+		check(relit.observe(true, false, 120) == RapierFire.Event.IGNITE && relit.steam, "fixture: a douse not yet drawn, then a new fire");
+		relit.expire(100 + RapierFire.FORGET_TICKS);
+		check(relit.steam && relit.burst, "both wait for a draw a while");
+		relit.expire(100 + RapierFire.FORGET_TICKS + 1);
+		check(!relit.steam && !relit.smoke && relit.burst, "the old douse's steam does not puff from the new fire later");
+		relit.expire(120 + RapierFire.FORGET_TICKS + 1);
+		check(!relit.pending() && relit.lit, "nor the new fire's flash");
+
+		String fire = Files.readString(root.resolve(STAND + "RapierFire.java"));
+		check(section(fire, "public static void onEntityTick(EntityTickEvent.Post event) {", "\n\t}\n").contains("state.expire(tick);"),
+				"every tick of the Stand drops what waited too long");
 	}
 
 	private static void verifyForget() {
