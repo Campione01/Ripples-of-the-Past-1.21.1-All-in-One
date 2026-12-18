@@ -33,7 +33,6 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.control.JumpControl;
 import net.minecraft.world.entity.ai.control.MoveControl;
 import net.minecraft.world.entity.monster.Witch;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
@@ -339,7 +338,6 @@ public class ClientMobController extends ClientEntityController {
 			RenderSystem.disableBlend();
 			int seed = 1;
 
-			if (witchPotionMode == null) setPotionMode(WitchPotionMode.SPLASH);
 			ItemStack[] potions = HardcodedMobControlCommands.getWitchPotions(witchPotionMode);
 			int y = guiGraphics.guiHeight() - 16 - 3;
 			for (int i = 0; i < potions.length; i++) {
@@ -359,15 +357,21 @@ public class ClientMobController extends ClientEntityController {
 		public void renderHotbarText(LivingEntity witch, GuiGraphics guiGraphics, DeltaTracker deltaTracker, GuiAccessor gui, Minecraft mc) {
 			itemName.renderSelectedItemName(guiGraphics, mc);
 			
-			InputConstants.Key key = mc.options.keySwapOffhand.getKey();
-			if (key != null && !key.equals(InputConstants.UNKNOWN)) {
+			Component keyName = modeKeyName(mc);
+			if (keyName != null) {
 				try (Placement placement = HudLayout.place(guiGraphics, CoreHudLayout.WITCH_HOTBAR,
 						CoreHudLayout.witchHotbar(HudLayout.frame()))) {
 					if (placement.shown()) {
-						renderModeKey(guiGraphics, mc, key.getDisplayName());
+						renderModeKey(guiGraphics, mc, keyName);
 					}
 				}
 			}
+		}
+
+		@Nullable
+		private static Component modeKeyName(Minecraft mc) {
+			InputConstants.Key key = mc.options.keySwapOffhand.getKey();
+			return key != null && !key.equals(InputConstants.UNKNOWN) ? key.getDisplayName() : null;
 		}
 
 		private static void renderModeKey(GuiGraphics guiGraphics, Minecraft mc, Component keyName) {
@@ -385,22 +389,17 @@ public class ClientMobController extends ClientEntityController {
 			guiGraphics.blitSprite(VanillaHudSprites.HOTBAR_OFFHAND_LEFT_SPRITE, center - 91 - 29, guiGraphics.guiHeight() - 23, 29, 24);
 			MODE_DRINK.render(guiGraphics.pose(), center - 91 - 26, guiGraphics.guiHeight() - 16 - 3);
 			RenderSystem.disableBlend();
-			renderModeKey(guiGraphics, mc, mc.options.keySwapOffhand.getTranslatedKeyMessage());
+			Component keyName = modeKeyName(mc);
+			if (keyName != null) {
+				renderModeKey(guiGraphics, mc, keyName);
+			}
 		}
 
 		public void setInitialHotbarSlot(LivingEntity witch) {
 			ItemStack heldItem = witch.getMainHandItem();
+			// a witch holding no drinking potion starts on the splash ones, whether or not her bar is drawn
+			witchPotionMode = heldItem.is(Items.POTION) ? WitchPotionMode.DRINK : WitchPotionMode.SPLASH;
 			if (!heldItem.isEmpty()) {
-				Item item = heldItem.getItem();
-				if (item == Items.POTION) {
-					witchPotionMode = WitchPotionMode.DRINK;
-				}
-				else if (item == Items.SPLASH_POTION) {
-					witchPotionMode = WitchPotionMode.SPLASH;
-				}
-				else {
-					witchPotionMode = null;
-				}
 				ItemStack[] potions = HardcodedMobControlCommands.getWitchPotions(witchPotionMode);
 				if (potions != null) {
 					for (int i = 0; i < potions.length; i++) {

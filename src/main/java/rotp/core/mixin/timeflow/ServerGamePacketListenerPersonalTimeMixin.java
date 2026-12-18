@@ -1,5 +1,7 @@
 package rotp.core.mixin.timeflow;
 
+import javax.annotation.Nullable;
+
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -26,6 +28,8 @@ public abstract class ServerGamePacketListenerPersonalTimeMixin {
 			+ "Lnet/minecraft/network/protocol/Packet;Lnet/minecraft/network/PacketListener;Lnet/minecraft/server/level/ServerLevel;)V";
 	@Shadow public ServerPlayer player;
 	@Shadow private int ackBlockChangesUpTo;
+	@Unique @Nullable private Boolean jojo_ripples$heldShift;
+	@Unique @Nullable private Boolean jojo_ripples$heldSprint;
 
 	@Inject(method = {"handleInteract", "handleSwing", "handleTeleportToEntityPacket", "handlePlayerAbilities",
 			"handleSetBeaconPacket", "handleSelectTrade", "handleRenameItem", "handleSetCommandBlock",
@@ -38,8 +42,37 @@ public abstract class ServerGamePacketListenerPersonalTimeMixin {
 	@Inject(method = "handlePlayerCommand",
 			at = @At(value = "INVOKE", target = MAIN_THREAD, shift = At.Shift.AFTER), cancellable = true)
 	private void jojo_ripples$denyPersonalStopCommand(ServerboundPlayerCommandPacket packet, CallbackInfo ci) {
-		if (jojo_ripples$actionFrozen() || packet.getAction() == ServerboundPlayerCommandPacket.Action.OPEN_INVENTORY
-				&& EntityTimeRates.isPersonallyFrozen(player.getVehicle())) ci.cancel();
+		ServerboundPlayerCommandPacket.Action action = packet.getAction();
+		if (jojo_ripples$actionFrozen()) {
+			// the client sends only a change of its sneak or sprint key: the last one held back is taken once time moves
+			switch (action) {
+				case PRESS_SHIFT_KEY, RELEASE_SHIFT_KEY ->
+						jojo_ripples$heldShift = action == ServerboundPlayerCommandPacket.Action.PRESS_SHIFT_KEY;
+				case START_SPRINTING, STOP_SPRINTING ->
+						jojo_ripples$heldSprint = action == ServerboundPlayerCommandPacket.Action.START_SPRINTING;
+				default -> {}
+			}
+			ci.cancel();
+			return;
+		}
+		switch (action) {
+			case PRESS_SHIFT_KEY, RELEASE_SHIFT_KEY -> jojo_ripples$heldShift = null;
+			case START_SPRINTING, STOP_SPRINTING -> jojo_ripples$heldSprint = null;
+			case OPEN_INVENTORY -> {
+				if (EntityTimeRates.isPersonallyFrozen(player.getVehicle())) ci.cancel();
+			}
+			default -> {}
+		}
+	}
+
+	@Inject(method = "tick", at = @At("HEAD"))
+	private void jojo_ripples$takeHeldPlayerCommands(CallbackInfo ci) {
+		if ((jojo_ripples$heldShift != null || jojo_ripples$heldSprint != null) && !jojo_ripples$actionFrozen()) {
+			if (jojo_ripples$heldShift != null) player.setShiftKeyDown(jojo_ripples$heldShift);
+			if (jojo_ripples$heldSprint != null) player.setSprinting(jojo_ripples$heldSprint);
+			jojo_ripples$heldShift = null;
+			jojo_ripples$heldSprint = null;
+		}
 	}
 
 	@Inject(method = {"updateBookContents", "signBook", "updateSignText"}, at = @At("HEAD"), cancellable = true)

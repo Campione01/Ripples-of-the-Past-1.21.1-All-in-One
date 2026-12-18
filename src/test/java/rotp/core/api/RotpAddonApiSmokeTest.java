@@ -144,6 +144,7 @@ import rotp.core.subsystems.directional_gravity.DirectionalGravityFrameSmokeTest
 import rotp.core.subsystems.entity_puppetcontrol.client.ClientEntityControllerCameraSmokeTest;
 import rotp.core.subsystems.entity_puppetcontrol.client.ClientEntityControllerHeldPlayerInputSmokeTest;
 import rotp.core.subsystems.entity_puppetcontrol.client.ClientEntityControllerPickSourceSmokeTest;
+import rotp.core.subsystems.entity_puppetcontrol.client.ControlHudKeysSmokeTest;
 import rotp.core.subsystems.timestop.TimeStopBlinkInputSmokeTest;
 import rotp.core.impl.stands.theworld.TimeStopPunchTuningSmokeTest;
 import rotp.core.powersystem.ability.AbilityShoutSmokeTest;
@@ -671,6 +672,7 @@ public final class RotpAddonApiSmokeTest {
 		ClientEntityControllerPickSourceSmokeTest.run();
 		ClientEntityControllerCameraSmokeTest.run();
 		ClientEntityControllerHeldPlayerInputSmokeTest.run();
+		ControlHudKeysSmokeTest.run();
 		CarriedPassengerActionHooksSmokeTest.run();
 		CreeperFuseSuppressionProvidersSmokeTest.run();
 		PlayerOperationPoliciesSmokeTest.run();
