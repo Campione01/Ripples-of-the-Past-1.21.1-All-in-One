@@ -8,6 +8,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.HexFormat;
+import java.util.Locale;
 
 import javax.imageio.ImageIO;
 
@@ -17,6 +18,7 @@ import rotp.core.client.ui.hud_layout.HudBox;
 import rotp.core.client.ui.utils.ElementTransparency;
 import rotp.core.config.client.ClientModSettings;
 import rotp.core.config.client.HudBarNumbers;
+import rotp.core.config.client.StandToggle;
 import rotp.core.config.client.UiStyle;
 
 /**
@@ -69,6 +71,8 @@ public final class HudBarsSmokeTest {
 	private HudBarsSmokeTest() {}
 
 	public static void main(String[] args) throws IOException {
+		// first: the Resolve pips' paths are made when the class loads
+		verifyPipPathsInAnyLocale();
 		verifyLooks();
 		verifyHousing();
 		verifyFills();
@@ -78,6 +82,8 @@ public final class HudBarsSmokeTest {
 		verifyFillGeometry();
 		verifyMotion();
 		verifyReadout();
+		verifyReadoutRoom();
+		verifyTogglesRow();
 		verifyClassicTextures();
 		verifyExpBar();
 		verifySoulBar();
@@ -90,6 +96,24 @@ public final class HudBarsSmokeTest {
 		verifyShrinkingBar();
 		verifyResolveStrip();
 		System.out.println("HUD bars smoke test passed (" + checks + " checks)");
+	}
+
+	/** A player whose locale writes numbers in other digits (Persian here) still gets the pips' files, 1 to 3. */
+	private static void verifyPipPathsInAnyLocale() {
+		Locale format = Locale.getDefault(Locale.Category.FORMAT);
+		Locale.setDefault(Locale.Category.FORMAT, Locale.forLanguageTag("fa-IR"));
+		try {
+			require(!String.format("%d", 1).equals("1"), "the Persian locale writes 1 in its own digit");
+			for (int i = 0; i < PowerHud.Resolve.PIPS_FILLED.length; i++) {
+				require(PowerHud.Resolve.PIPS_FILLED[i].file.getPath().endsWith("stand_resolve_stage_" + (i + 1) + "_h.png")
+								&& PowerHud.Resolve.PIPS_OUTLINED[i].file.getPath().endsWith("stand_resolve_stage_unlocked" + (i + 1) + "_h.png")
+								&& PowerHud.Resolve.PIPS_MODE[i].file.getPath().endsWith("stand_resolve_lvl_" + (i + 1) + "_h.png"),
+						"pip " + (i + 1) + "'s files are numbered in ASCII digits");
+			}
+		}
+		finally {
+			Locale.setDefault(Locale.Category.FORMAT, format);
+		}
 	}
 
 	/** The R775 look is the default; the classic one is the other choice. */
@@ -364,6 +388,30 @@ public final class HudBarsSmokeTest {
 				&& BarMotion.sheenFrame(20) == 0, "the sheen steps every 5 ticks through 4 frames");
 	}
 
+	/** The number's room: as many of the font's widest digit as the maximum has, either side of the slash. */
+	private static void verifyReadoutRoom() {
+		require(BarReadout.numberWidth(text -> 6, 1000) == CoreHudLayout.READOUT_ROOM,
+				"in the vanilla font, where every digit is 6 px, 1000 keeps the column's room: 0000/0000");
+		require(BarReadout.numberWidth(text -> text.equals("7") ? 9 : 6, 100) == 2 * 3 * 9 + 6,
+				"a font whose 7 is wider than its 0 gets room for 777/777");
+	}
+
+	/** The toggles' row: the layout editor's preview draws every toggle, and a narrow screen brings the row left to fit. */
+	private static void verifyTogglesRow() {
+		int all = StandToggle.values().length;
+		require(StandTogglesHud.rowWidth(0) == CoreHudLayout.standToggles(all).w() && StandTogglesHud.rowWidth(1) == StandToggle.ICON_SIZE
+						&& StandTogglesHud.rowWidth(2) == CoreHudLayout.standToggles(2).w(),
+				"none shown (the editor's preview draws them all): the box holds every toggle; else the icons shown");
+		require(StandTogglesHud.fittedX(CoreHudLayout.RIGHT_COLUMN_X, 480) == CoreHudLayout.RIGHT_COLUMN_X
+						&& StandTogglesHud.fittedX(CoreHudLayout.RIGHT_COLUMN_X, 355) == CoreHudLayout.RIGHT_COLUMN_X,
+				"with room the row stays in the right column");
+		require(StandTogglesHud.fittedX(CoreHudLayout.RIGHT_COLUMN_X, 320) + StandTogglesHud.rowWidth(0) == 320
+						&& StandTogglesHud.fittedX(CoreHudLayout.RIGHT_COLUMN_X, 341) + StandTogglesHud.rowWidth(0) == 341,
+				"at 320 (1280x1024) or 341 (1024x768) wide every toggle still shows: the row ends at the screen's edge");
+		require(StandTogglesHud.fittedX(CoreHudLayout.SKILL_BAR_X, 320) == CoreHudLayout.SKILL_BAR_X,
+				"the classic row under the skill bar stays");
+	}
+
 	private static void verifyReadout() {
 		require(BarReadout.alpha(BarReadout.Visibility.ON_CHANGE, false, 999) == 255
 				&& BarReadout.alpha(BarReadout.Visibility.ON_CHANGE, true, 59) == 255
@@ -513,8 +561,11 @@ public final class HudBarsSmokeTest {
 		require(count(hud, "if(UiLook.classic()){") >= 10, "and each of them, drawn and in the preview, has its classic look");
 		require(hud.contains("BarReadout.render(") && hud.contains("BarReadout.alpha(BarReadout.visibility(),"),
 				"the stamina bar has its number, shown as the player chose");
-		require(hud.contains("if(UiLook.classic()||BarReadout.visibility()==BarReadout.Visibility.OFF){returnoccupiedBox();}"),
+		require(hud.contains("if(UiLook.classic()||BarReadout.visibility()==BarReadout.Visibility.OFF){returnbar;}"),
 				"the classic look has no number: its column starts 10 px after the bar, so no room is kept for one");
+		require(body(hud, "publicHudBoxoccupiedBox(){HudBoxbar=CoreHudLayout.barWithIcon(getX(),getY(),UiLook.classic(),CoreHudLayout.INK_STAMINA);")
+						.contains("returnbar.union(CoreHudLayout.staminaReadout(getX(),getY(),width));"),
+				"the stamina bar's box has its number: a bar moved to the screen's right edge keeps the number on the screen");
 		String steelStamina = body(hud, "publicvoidrenderElement(GuiGraphicsguiGraphics,DeltaTrackerdeltaTracker){if(UiLook.classic()){renderClassic(guiGraphics,deltaTracker);");
 		require(!steelStamina.contains("?0.5f:1") && steelStamina.contains("look.resolve(hud.sheenFrame());"),
 				"in the R775 look resolve mode turns the stamina bar gold instead of dimming it");

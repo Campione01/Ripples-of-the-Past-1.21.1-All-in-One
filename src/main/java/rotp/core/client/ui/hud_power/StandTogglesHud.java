@@ -24,6 +24,7 @@ import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
@@ -90,8 +91,26 @@ public class StandTogglesHud extends HudElement {
 				shownIcons++;
 			}
 		}
-		return new HudBox(getX(), getY(), Math.max(1, shownIcons) * ICON_STEP - 2, StandToggle.ICON_SIZE);
+		return new HudBox(getX(), getY(), rowWidth(shownIcons), StandToggle.ICON_SIZE);
 	}
+
+	/** The icons' row: none shown is the layout editor's preview, which draws them all. */
+	static int rowWidth(int shownIcons) {
+		return (shownIcons > 0 ? shownIcons : StandToggle.values().length) * ICON_STEP - 2;
+	}
+
+	// on a narrow screen the row comes left until all its icons fit, as the Stand's range does (StandRangeLayout)
+	@Override
+	public ScreenRectangle getRectangle() {
+		int x = fittedX(rectangle.left(), Minecraft.getInstance().getWindow().getGuiScaledWidth());
+		return new ScreenRectangle(x, rectangle.top(), rectangle.width(), rectangle.height());
+	}
+
+	static int fittedX(int x, int screenWidth) {
+		return Math.max(0, Math.min(x, screenWidth - rowWidth(0)));
+	}
+
+	@Override public int getX() { return getRectangle().left(); }
 
 	@Override
 	protected void layoutSpec(HudSpec.Builder spec) {

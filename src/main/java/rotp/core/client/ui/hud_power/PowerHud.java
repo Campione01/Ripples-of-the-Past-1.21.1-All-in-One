@@ -4,6 +4,7 @@ import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.Supplier;
 
@@ -777,7 +778,8 @@ public class PowerHud {
 		private static GuiIcon[] pipSprites(String name) {
 			GuiIcon[] sprites = new GuiIcon[ResolvePips.PIPS];
 			for (int i = 0; i < sprites.length; i++) {
-				sprites[i] = pipSprite(String.format(name, i + 1));
+				// the player's locale may write the number in other digits, which a resource path refuses
+				sprites[i] = pipSprite(String.format(Locale.ROOT, name, i + 1));
 			}
 			return sprites;
 		}
@@ -1073,23 +1075,20 @@ public class PowerHud {
 			motion.tick(standPower.getStaminaRatio(), false);
 		}
 
-		// the bar and its icon's socket, which hangs over the bar's left end, above and below (classic: the icon's ink)
+		// the bar and its icon's socket, which hangs over the bar's left end, above and below (classic: the icon's ink), and
+		// the number that comes and goes, as wide as the widest for this maximum: packing keeps its room, a moved bar keeps it
+		// on the screen
 		@Override
 		public HudBox occupiedBox() {
-			return CoreHudLayout.barWithIcon(getX(), getY(), UiLook.classic(), CoreHudLayout.INK_STAMINA);
-		}
-
-		// the number comes and goes: packing keeps its room, as wide as the widest number for this maximum
-		@Override
-		public HudBox reservedBox() {
+			HudBox bar = CoreHudLayout.barWithIcon(getX(), getY(), UiLook.classic(), CoreHudLayout.INK_STAMINA);
 			// the classic column right of the bar starts 10 px after it: no room for a number
 			if (UiLook.classic() || BarReadout.visibility() == BarReadout.Visibility.OFF) {
-				return occupiedBox();
+				return bar;
 			}
 			StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
 			float max = standPower != null && standPower.getMaxStamina() > 0 ? standPower.getMaxStamina() : PREVIEW_MAX;
 			int width = BarReadout.width(Minecraft.getInstance().font, max);
-			return occupiedBox().union(CoreHudLayout.staminaReadout(getX(), getY(), width));
+			return bar.union(CoreHudLayout.staminaReadout(getX(), getY(), width));
 		}
 
 		private static final float PREVIEW_MAX = 1000;
