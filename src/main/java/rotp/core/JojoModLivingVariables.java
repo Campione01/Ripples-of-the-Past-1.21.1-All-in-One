@@ -80,7 +80,8 @@ public class JojoModLivingVariables implements INBTSerializable<CompoundTag>, Ti
 
 	public boolean tryHurtFromSendoOverdrive(HamonSendoOverdriveEntity overdrive, int otherWavesImmuneTicks) {
 		boolean canBeHurt = hurtFromSendoOverdrive == null || hurtFromSendoOverdrive == overdrive;
-		if (canBeHurt) {
+		// no immunity to give: the tick that clears the wave would never come
+		if (canBeHurt && otherWavesImmuneTicks > 0) {
 			hurtFromSendoOverdrive = overdrive;
 			sendoOverdriveWaveTicks = otherWavesImmuneTicks;
 		}
@@ -194,7 +195,9 @@ public class JojoModLivingVariables implements INBTSerializable<CompoundTag>, Ti
 		nbt.putBoolean("FoundArrow", foundAnArrow);
 		nbt.putInt("FindMoreArrowsTimer", findMoreArrowsTimer);
 		nbt.putInt("ArrowsInStreak", arrowsInStreak);
-		if (bodyScaleMaximum > 0) nbt.putFloat("BodyHealthFraction", entity.getHealth() / bodyScaleMaximum);
+		// a fraction loaded but not applied yet (the entity has not ticked since) is saved as it came
+		if (loadedBodyHealthFraction >= 0) nbt.putFloat("BodyHealthFraction", loadedBodyHealthFraction);
+		else if (bodyScaleMaximum > 0) nbt.putFloat("BodyHealthFraction", entity.getHealth() / bodyScaleMaximum);
 		return nbt;
 	}
 
@@ -203,6 +206,8 @@ public class JojoModLivingVariables implements INBTSerializable<CompoundTag>, Ti
 		dyingBodyTimer = nbt.contains("DeadBody") ? nbt.getInt("DeadBody") : nbt.getBoolean("DyingBody") ? 0 : -1;
 		dyingBodyDuration = Math.max(nbt.getInt("DeadBodyDuration"), 1);
 		updateDyingBodyFlag();
+		// the penalties are transient modifiers, and the tick leaves them alone once the timer is out
+		updateDyingBodyDebuffs();
 		foundAnArrow = nbt.getBoolean("FoundArrow");
 		findMoreArrowsTimer = nbt.getInt("FindMoreArrowsTimer");
 		arrowsInStreak = nbt.getInt("ArrowsInStreak");
