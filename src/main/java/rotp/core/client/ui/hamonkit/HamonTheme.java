@@ -204,7 +204,9 @@ public final class HamonTheme {
 			}
 		}
 		this.main = mainTone;
-		this.lightInside = HamonColors.luminance(main) > 0.3;
+		// the side that can read best on every tone: a middling grey inside takes dark text (black reads 5.9:1 on #888888,
+		// white 3.5:1), where white text and colours moved toward it could not reach 4.5:1
+		this.lightInside = HamonColors.worstContrast(0x000000, tones) > HamonColors.worstContrast(0xFFFFFF, tones);
 		int headingFrom = spec.heading() != null ? spec.heading() : spec.accent();
 		if (lightInside) {
 			this.text = HamonColors.reach(spec.text() != null ? spec.text() : DARK_TEXT, tones, 7.0, true);
@@ -219,7 +221,7 @@ public final class HamonTheme {
 			this.track = HamonColors.scaled(main, 0.45);
 		}
 		else {
-			this.text = 0xFFFFFF;
+			this.text = HamonColors.reach(spec.text() != null ? spec.text() : 0xFFFFFF, tones, 7.0, false);
 			this.soft = HamonColors.reach(0xAAAAAA, tones, 4.5, false);
 			this.heading = HamonColors.reach(headingFrom, tones, 4.5, false);
 			this.good = HamonColors.reach(0x55FF55, tones, 4.5, false);
