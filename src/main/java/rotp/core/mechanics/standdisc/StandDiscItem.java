@@ -30,6 +30,7 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.dispenser.BlockSource;
 import net.minecraft.core.dispenser.DefaultDispenseItemBehavior;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -260,7 +261,13 @@ public class StandDiscItem extends Item {
 	}
 
 	public static boolean isPutOut(ItemStack disc) {
-		return disc.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag().hasUUID(PUT_OUT_TAG);
+		CompoundTag data = disc.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
+		return data.hasUUID(PUT_OUT_TAG) || isLegacyPutOut(data);
+	}
+
+	// r774 marked a disc with a boolean and counted its Stand without a record of the disc
+	private static boolean isLegacyPutOut(CompoundTag data) {
+		return data.getTagType(PUT_OUT_TAG) == Tag.TAG_BYTE && data.getBoolean(PUT_OUT_TAG);
 	}
 
 	public static void takePutOut(LivingEntity newUser, ItemStack disc) {
@@ -295,10 +302,17 @@ public class StandDiscItem extends Item {
 	private static void retireDisc(@Nullable MinecraftServer server, ItemStack disc) {
 		if (server == null) return;
 		CompoundTag data = disc.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
-		if (!data.hasUUID(PUT_OUT_TAG)) return;
+		boolean legacy = isLegacyPutOut(data);
+		if (!data.hasUUID(PUT_OUT_TAG) && !legacy) return;
 		StandInstance stand = getStandInstance(disc);
 		if (stand == null) return;
-		ServerDuplicateCounter.StandHolders.get(server).takeFromDisc(data.getUUID(PUT_OUT_TAG), stand.getStandId());
+		ServerDuplicateCounter.StandHolders holders = ServerDuplicateCounter.StandHolders.get(server);
+		if (legacy) {
+			holders.takeUnidentifiedFromDisc(stand.getStandId());
+		}
+		else {
+			holders.takeFromDisc(data.getUUID(PUT_OUT_TAG), stand.getStandId());
+		}
 		CustomData.update(DataComponents.CUSTOM_DATA, disc, tag -> tag.remove(PUT_OUT_TAG));
 	}
 

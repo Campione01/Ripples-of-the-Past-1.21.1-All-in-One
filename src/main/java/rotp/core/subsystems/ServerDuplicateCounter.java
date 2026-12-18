@@ -1,5 +1,6 @@
 package rotp.core.subsystems;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -25,6 +26,8 @@ import rotp.core.util.objects_java.ReuseableStream;
 
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NumericTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.saveddata.SavedData;
@@ -173,8 +176,9 @@ public class ServerDuplicateCounter {
 		NBTUtil.getCompoundOptional(nbt, "players").ifPresent(perPlayer -> {
 			for (String playerId : perPlayer.getAllKeys()) {
 				var perPlayerMap = _perPlayerCounters.computeIfAbsent(UUID.fromString(playerId), __ -> new HashMap<>());
-				for (String entry : perPlayer.getCompound(playerId).getAllKeys()) {
-					perPlayerMap.put(ResourceLocation.parse(entry),new MutableInt(perPlayer.getInt(entry)));
+				CompoundTag forPlayer = perPlayer.getCompound(playerId);
+				for (String entry : forPlayer.getAllKeys()) {
+					perPlayerMap.put(ResourceLocation.parse(entry), new MutableInt(forPlayer.getInt(entry)));
 				}
 			}
 		});
@@ -216,8 +220,10 @@ public class ServerDuplicateCounter {
 			return Map.copyOf(holders);
 		}
 
+		// Reservations no disc item carries (r774's per-Stand counts, count-only callers) get name-based (version 3)
+		// UUIDs. A marked disc carries a random (version 4) one.
 		public void putOnDisc(ResourceLocation standId) {
-			putOnDisc(UUID.randomUUID(), standId);
+			putOnDisc(unidentifiedId(standId, UUID.randomUUID().toString()), standId);
 		}
 
 		public void putOnDisc(UUID discId, ResourceLocation standId) {
@@ -227,12 +233,29 @@ public class ServerDuplicateCounter {
 			setDirty();
 		}
 
-		// Count-only callers undo their latest entry. Item transfers always supply the exact UUID.
+		private static UUID unidentifiedId(ResourceLocation standId, String salt) {
+			return UUID.nameUUIDFromBytes((standId + "#" + salt).getBytes(StandardCharsets.UTF_8));
+		}
+
+		// Count-only callers undo an unidentified entry first, so a marked disc keeps its record. Item transfers always
+		// supply the exact UUID.
 		public boolean takeFromDisc(ResourceLocation standId) {
-			UUID discId = discs.reversed().entrySet().stream()
-					.filter(entry -> entry.getValue().equals(standId))
-					.map(Map.Entry::getKey).findFirst().orElse(null);
+			UUID discId = latestOnDisc(standId, true);
+			if (discId == null) discId = latestOnDisc(standId, false);
 			return discId != null && takeFromDisc(discId, standId);
+		}
+
+		/** For a disc marked before discs had identities: never spends a marked disc's record. */
+		public boolean takeUnidentifiedFromDisc(ResourceLocation standId) {
+			UUID discId = latestOnDisc(standId, true);
+			return discId != null && takeFromDisc(discId, standId);
+		}
+
+		@Nullable
+		private UUID latestOnDisc(ResourceLocation standId, boolean unidentifiedOnly) {
+			return discs.reversed().entrySet().stream()
+					.filter(entry -> entry.getValue().equals(standId) && (!unidentifiedOnly || entry.getKey().version() == 3))
+					.map(Map.Entry::getKey).findFirst().orElse(null);
 		}
 
 		public boolean takeFromDisc(UUID discId, ResourceLocation standId) {
@@ -282,13 +305,25 @@ public class ServerDuplicateCounter {
 		public static StandHolders load(CompoundTag tag, HolderLookup.Provider registries) {
 			StandHolders data = new StandHolders();
 			readRecords(tag.getCompound("Holders"), data::setHeld);
-			readRecords(tag.getCompound("OnDisc"), data::putOnDisc);
-			data.setDirty(false);
+			CompoundTag onDiscTag = tag.getCompound("OnDisc");
+			readRecords(onDiscTag, data::putOnDisc);
+			// r774 kept a count per Stand: each becomes that many unidentified records, the same ones on every load
+			boolean converted = false;
+			for (String key : onDiscTag.getAllKeys()) {
+				ResourceLocation standId = ResourceLocation.tryParse(key);
+				if (standId == null || !(onDiscTag.get(key) instanceof NumericTag count)) continue;
+				for (int i = 0; i < count.getAsInt(); i++) {
+					data.putOnDisc(unidentifiedId(standId, "r774 " + i), standId);
+					converted = true;
+				}
+			}
+			data.setDirty(converted);
 			return data;
 		}
 
 		private static void readRecords(CompoundTag records, BiConsumer<UUID, ResourceLocation> add) {
 			for (String key : records.getAllKeys()) {
+				if (records.getTagType(key) != Tag.TAG_STRING) continue;
 				ResourceLocation standId = ResourceLocation.tryParse(records.getString(key));
 				UUID id;
 				try {
