@@ -40,6 +40,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Pig;
+import net.minecraft.world.entity.vehicle.Minecart;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
@@ -312,6 +313,70 @@ public final class HistoryTransactionGameTests {
 			}
 		}
 		helper.succeed();
+	}
+
+	// A failed rewind puts back every rider of a vehicle it had replaced, also one it was not going to restore.
+	@GameTest(template = "empty", batch = BATCH + "rider_undo")
+	public static void aFailedRewindPutsItsRidersBack(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		Minecart cart = cart(helper, new BlockPos(1, 2, 1));
+		ServerPlayer player = rider(scene, cart);
+		WholeWorldSession session = scene.open("transaction_rider_undo");
+		AtomicRollbackJournal.Outcome[] outcome = new AtomicRollbackJournal.Outcome[1];
+		helper.runAfterDelay(1, () -> cart.setCustomName(Component.literal("live")));
+		helper.runAfterDelay(2, () -> WorldHistory.runAtSafePoint(scene.server, () -> {
+			RewindTransaction rewind = session.prepareRewind(RewindRequest.EVERYTHING.leaving(player.getUUID()));
+			outcome[0] = AtomicRollbackJournal.apply(List.of(rewind.asJournalEntry("test.history"),
+					AtomicRollbackJournal.entry("test.later", HistoryTransactionGameTests::failLater, () -> {})));
+		}));
+		helper.runAfterDelay(3, () -> {
+			helper.assertTrue(outcome[0] != null && outcome[0].fullyRestored(),
+					"Fixture: the failed rewind was not taken back: " + (outcome[0] != null ? outcome[0].status() : null));
+			Entity vehicle = player.getVehicle();
+			helper.assertTrue(vehicle != null && vehicle.getUUID().equals(cart.getUUID()) && vehicle.hasCustomName(),
+					"a failed rewind left the player off the cart it put back: " + vehicle);
+			helper.succeed();
+		});
+	}
+
+	// A player the rewind leaves as he is keeps his seat in a vehicle it puts back where it is; one it puts back
+	// elsewhere goes without him.
+	@GameTest(template = "empty", batch = BATCH + "rider", timeoutTicks = 40)
+	public static void aRiderTheRewindLeavesKeepsHisSeatInPlace(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		Minecart still = cart(helper, new BlockPos(1, 2, 1));
+		Minecart moved = cart(helper, new BlockPos(0, 2, 3));
+		ServerPlayer seated = rider(scene, still);
+		ServerPlayer carried = rider(scene, moved);
+		WholeWorldSession session = scene.open("transaction_rider");
+		helper.runAfterDelay(1, () -> {
+			still.setCustomName(Component.literal("live"));
+			moved.setPos(moved.getX() + 3, moved.getY(), moved.getZ());
+		});
+		helper.runAfterDelay(2, () -> scene.rewind(session,
+				RewindRequest.EVERYTHING.leaving(seated.getUUID(), carried.getUUID())));
+		helper.runAfterDelay(3, () -> {
+			helper.assertTrue(scene.rewound().entitiesReloaded() == 2, "Fixture: the rewind did not replace both carts");
+			Entity vehicle = seated.getVehicle();
+			helper.assertTrue(vehicle != null && vehicle.getUUID().equals(still.getUUID()) && !vehicle.hasCustomName(),
+					"the rewind left the player off the cart it put back in place: " + vehicle);
+			helper.assertTrue(carried.getVehicle() == null,
+					"a player the rewind leaves went along with a cart it put back elsewhere");
+			helper.succeed();
+		});
+	}
+
+	private static Minecart cart(GameTestHelper helper, BlockPos pos) {
+		Minecart cart = helper.spawn(EntityType.MINECART, pos);
+		cart.setNoGravity(true);
+		return cart;
+	}
+
+	private static ServerPlayer rider(WorldHistoryScene scene, Minecart cart) {
+		ServerPlayer player = scene.player(cart.getX() - scene.at(0, 0, 0).getX(), 2.0,
+				cart.getZ() - scene.at(0, 0, 0).getZ());
+		scene.helper.assertTrue(player.startRiding(cart, true), "Fixture: the player did not get in");
+		return player;
 	}
 
 	private static void failLater() {

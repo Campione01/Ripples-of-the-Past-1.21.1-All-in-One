@@ -1,11 +1,13 @@
 package rotp.core.gametest;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 import javax.annotation.Nullable;
 
@@ -31,6 +33,8 @@ import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.mixin.history.ServerLevelHistoryAccessor;
 import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.history.HistorySettings;
+import rotp.core.subsystems.history.image.EntityImage;
+import rotp.core.subsystems.history.image.EntityImages;
 import rotp.core.subsystems.history.pending.ChunkPatch;
 import rotp.core.subsystems.history.session.WholeWorldSessionImpl;
 import rotp.core.subsystems.history.pending.PendingStore;
@@ -930,6 +934,46 @@ public final class WorldHistoryDataGameTests {
 			helper.assertTrue(store.players().isEmpty() && !PendingStore.anyPlayer, "nothing waits any more");
 			helper.succeed();
 		});
+	}
+
+	// An offline player's file that cannot be replaced keeps his data waiting, and no save leaves a temporary file behind.
+	@GameTest(template = "empty", batch = BATCH + "offline_write")
+	public static void aFailedOfflineWriteLeavesNoTemporaryFile(GameTestHelper helper) throws IOException {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerPlayer player = scene.player(1.5, 2.0, 1.5);
+		UUID uuid = player.getUUID();
+		EntityImage image = EntityImages.image(player, EntityImages.savePlayer(player));
+		scene.server.getPlayerList().remove(player);
+		Path directory = scene.server.getWorldPath(LevelResource.PLAYER_DATA_DIR);
+		// a backup that cannot be deleted: vanilla's replace gives up and the write fails
+		Path blocker = directory.resolve(uuid + ".dat_old");
+		PendingStore store = PendingStore.global(scene.server);
+		try {
+			Files.createDirectories(blocker);
+			Files.writeString(blocker.resolve("keep"), "x");
+			store.putPlayer(uuid, image);
+			PendingWork.worldSaved(scene.server);
+			PendingWork.worldSaved(scene.server);
+			List<Path> temporary = temporaryFiles(directory, uuid);
+			helper.assertTrue(store.player(uuid) != null, "Fixture: the failed write settled the offline player");
+			helper.assertTrue(temporary.isEmpty(), "failed writes left temporary files: " + temporary);
+		}
+		finally {
+			store.removePlayer(uuid);
+			PendingStore.refreshFlags(scene.server);
+			for (Path file : temporaryFiles(directory, uuid)) {
+				Files.deleteIfExists(file);
+			}
+			Files.deleteIfExists(blocker.resolve("keep"));
+			Files.deleteIfExists(blocker);
+		}
+		helper.succeed();
+	}
+
+	private static List<Path> temporaryFiles(Path directory, UUID uuid) throws IOException {
+		try (Stream<Path> files = Files.list(directory)) {
+			return files.filter(file -> file.getFileName().toString().startsWith(uuid + "-")).toList();
+		}
 	}
 
 	private static String itemInFile(WorldHistoryScene scene, UUID uuid) {

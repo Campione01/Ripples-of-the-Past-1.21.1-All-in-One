@@ -236,9 +236,21 @@ public final class PendingWork {
 		}
 		Files.createDirectories(directory);
 		Path temp = Files.createTempFile(directory, uuid + "-", ".dat");
-		NbtIo.writeCompressed(saved, temp);
-		if (!Util.safeReplaceOrMoveFile(file, temp, directory.resolve(uuid + ".dat_old"), false)) {
-			throw new IOException("Could not publish offline history for " + uuid);
+		try {
+			NbtIo.writeCompressed(saved, temp);
+			if (!Util.safeReplaceOrMoveFile(file, temp, directory.resolve(uuid + ".dat_old"), false)) {
+				throw new IOException("Could not publish offline history for " + uuid);
+			}
+		}
+		catch (IOException | RuntimeException failure) {
+			// the next save writes a new one
+			try {
+				Files.deleteIfExists(temp);
+			}
+			catch (IOException cleanup) {
+				failure.addSuppressed(cleanup);
+			}
+			throw failure;
 		}
 	}
 
