@@ -599,12 +599,24 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 	private void confirmResetAll() {
 		ConfigStore target = store();
 		Predicate<ConfigEntry> onPage = onPage();
-		List<String> modified = target.entries().stream()
+		List<String> modified = resettable(target, onPage);
+		List<ConfigDiffScreen.Row> rows = page == Page.STANDS ? toStandDefaults(target, modified) : toDefaults(target, modified, true);
+		// rows that came in behind the dialog (the server's answer, another operator's edit) were not shown: only the listed go
+		minecraft.setScreen(ConfigDiffScreen.ofChanges(this, Component.translatable(TEXT + "reset_all_title", pageName(page)),
+				Component.translatable(TEXT + "confirm_reset"), rows, done -> {
+					if (resettable(target, onPage).equals(modified)) {
+						target.resetAll(onPage, done);
+					}
+					else {
+						target.resetKeys(modified, done);
+					}
+				}));
+	}
+
+	private List<String> resettable(ConfigStore target, Predicate<ConfigEntry> onPage) {
+		return target.entries().stream()
 				.filter(entry -> onPage.test(entry) && ConfigWidgetRules.isShown(entry) && ConfigWidgetRules.isModified(entry) && editable(entry.key()))
 				.map(ConfigEntry::key).toList();
-		List<ConfigDiffScreen.Row> rows = page == Page.STANDS ? toStandDefaults(target, modified) : toDefaults(target, modified, true);
-		minecraft.setScreen(ConfigDiffScreen.ofChanges(this, Component.translatable(TEXT + "reset_all_title", pageName(page)),
-				Component.translatable(TEXT + "confirm_reset"), rows, done -> target.resetAll(onPage, done)));
 	}
 
 	/** Each Stand's rows, its add-on's after them, under the Stand's name: a row's own name says nothing of whose it is. */

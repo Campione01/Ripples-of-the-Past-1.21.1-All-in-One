@@ -69,6 +69,8 @@ public final class ConfigScreenLogicSmokeTest {
 		resetAllLeavesAnotherPagesRowsOfASharedGroup();
 		aStandCardsClientRowsAreTheClientsToEdit();
 		theScreenGivesTheStandsPageBothStores();
+		aResetAllResetsOnlyTheRowsItListed();
+		aCardsResetStopsWhereTheClientsFileFails();
 		aListWithOfferedItemsIsAChecklistAndOneWithoutStaysAList();
 		aChecklistKeepsItsOrderAndFindsByNameOrId();
 		aChecklistWritesItsTicksInTheServersOrder();
@@ -1864,6 +1866,56 @@ public final class ConfigScreenLogicSmokeTest {
 				"a row asks whether it can be changed itself");
 	}
 
+	/**
+	 * Reset All resets the rows its dialog listed. On the Stands page while the server was still loading, the dialog listed
+	 * the cards' client rows; the server's answer came in behind it, and Reset All reset its changed Stand rows unseen. The
+	 * screen's part, which needs the game: what the page would reset is worked out again on confirming, and when it is no
+	 * longer what the dialog listed, only the listed rows are reset.
+	 */
+	private static void aResetAllResetsOnlyTheRowsItListed() {
+		String screen = compactSource("src/main/java/rotp/core/config/client/screen/ModConfigScreen.java");
+		check(screen.contains("List<String>modified=resettable(target,onPage);")
+						&& screen.contains("done->{if(resettable(target,onPage).equals(modified)){target.resetAll(onPage,done);}"
+								+ "else{target.resetKeys(modified,done);}}")
+						&& !screen.contains("done->target.resetAll(onPage,done)"),
+				"Reset All resets the page only when the rows to reset are still the ones listed");
+	}
+
+	/**
+	 * A card's reset whose client part cannot be saved answers with that failure, and its server part is not sent after it:
+	 * the dialog was told the server's result, and the client's failure was lost.
+	 */
+	private static void aCardsResetStopsWhereTheClientsFileFails() {
+		List<ConfigEntry> rows = new ArrayList<>(serverWorld());
+		rows.replaceAll(entry -> entry.key().equals("saveDestroyedBlocks")
+				? new ConfigEntry(entry.key(), entry.group(), entry.side(), entry.kind(), entry.elementKind(), entry.defaultValue(),
+						new JsonPrimitive(false), entry.bounds(), entry.listSize(), entry.choices(), entry.restart(), entry.synced(), entry.translationKey())
+				: entry);
+		FakeServer server = new FakeServer();
+		ConfigEditSession session = new ConfigEditSession(server, List::of);
+		session.open(0);
+		server.answer(session, true, ConfigEditResult.ok(List.of()), rows);
+		LocalStore client = new LocalStore(clientWorld());
+		StandConfigBindings.Stands stands = allStands();
+		StandConfigBindings.Stands cards = new StandConfigBindings.Stands(java.util.Set.of(), stands.client());
+		StandsPageStore page = new StandsPageStore(session, client, entry -> ConfigWidgetRules.isOnStandsPage(entry, cards));
+		client.set("phantomMomentLeadTicks", new JsonPrimitive(false));
+		client.refusal = Status.UNAVAILABLE;
+		int sentBefore = server.sent.size();
+		List<ConfigEditResult> told = new ArrayList<>();
+		check(!page.resetKeys(List.of("phantomMomentLeadTicks", "saveDestroyedBlocks"), told::add) && server.sent.size() == sentBefore
+						&& told.size() == 1 && told.getFirst().status() == Status.UNAVAILABLE,
+				"a card's reset that fails in the client's file says so, and sends nothing to the server: " + told);
+		told.clear();
+		check(!page.resetAll(entry -> ConfigWidgetRules.isOnStandsPage(entry, stands), told::add) && server.sent.size() == sentBefore
+						&& told.size() == 1 && told.getFirst().status() == Status.UNAVAILABLE,
+				"so does Reset All on the Stands page: " + told);
+		client.refusal = null;
+		told.clear();
+		check(page.resetKeys(List.of("phantomMomentLeadTicks", "saveDestroyedBlocks"), told::add) && server.wasSent("saveDestroyedBlocks")
+						&& told.isEmpty(), "a client part that is saved lets the server's part go, whose answer is the one told");
+	}
+
 	private static String compactSource(String path) {
 		try {
 			return java.nio.file.Files.readString(java.nio.file.Path.of(System.getProperty("rotp.reset.root", "."), path)).replaceAll("\\s+", "");
@@ -1877,6 +1929,8 @@ public final class ConfigScreenLogicSmokeTest {
 	private static final class LocalStore implements ConfigStore {
 		private final Map<String, ConfigEntry> entries = new java.util.LinkedHashMap<>();
 		private final List<String> resets = new ArrayList<>();
+		// a file that cannot be saved: a reset answers with this
+		private @Nullable Status refusal;
 
 		LocalStore(List<ConfigEntry> entries) {
 			entries.forEach(entry -> this.entries.put(entry.key(), entry));
@@ -1927,6 +1981,12 @@ public final class ConfigScreenLogicSmokeTest {
 
 		@Override
 		public boolean resetKeys(List<String> keys, @Nullable java.util.function.Consumer<ConfigEditResult> done) {
+			if (refusal != null) {
+				if (done != null) {
+					done.accept(ConfigEditResult.error(refusal, keys.isEmpty() ? null : keys.getFirst()));
+				}
+				return false;
+			}
 			keys.forEach(this::reset);
 			if (done != null) {
 				done.accept(ConfigEditResult.ok(List.of()));

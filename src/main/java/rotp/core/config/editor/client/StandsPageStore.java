@@ -12,6 +12,7 @@ import javax.annotation.Nullable;
 import com.google.gson.JsonElement;
 
 import rotp.core.config.editor.ConfigEditResult;
+import rotp.core.config.editor.ConfigEditResult.Status;
 import rotp.core.config.editor.ConfigEntry;
 
 /**
@@ -98,8 +99,23 @@ public final class StandsPageStore implements ConfigStore {
 		if (remote.isEmpty()) {
 			return client.resetKeys(local, done);
 		}
-		boolean any = !local.isEmpty() && client.resetKeys(local, null);
+		ConfigEditResult[] here = new ConfigEditResult[1];
+		boolean any = !local.isEmpty() && client.resetKeys(local, result -> here[0] = result);
+		if (refusedHere(here[0], done)) {
+			return false;
+		}
 		return server.resetKeys(remote, done) || any;
+	}
+
+	// the client's part is saved at once: when it fails, that is the answer, and the server's part is not sent after it
+	private static boolean refusedHere(@Nullable ConfigEditResult local, @Nullable Consumer<ConfigEditResult> done) {
+		if (local == null || local.status() == Status.OK) {
+			return false;
+		}
+		if (done != null) {
+			done.accept(local);
+		}
+		return true;
 	}
 
 	@Override
@@ -110,7 +126,11 @@ public final class StandsPageStore implements ConfigStore {
 		if (!remote) {
 			return client.resetAll(local, done);
 		}
-		boolean any = client.resetAll(local, null);
+		ConfigEditResult[] here = new ConfigEditResult[1];
+		boolean any = client.resetAll(local, result -> here[0] = result);
+		if (refusedHere(here[0], done)) {
+			return false;
+		}
 		return server.resetAll(onPage, done) || any;
 	}
 
