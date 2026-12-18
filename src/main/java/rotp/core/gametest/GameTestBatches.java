@@ -29,7 +29,8 @@ final class GameTestBatches {
 	 * queued presses and pending double presses of every entity it holds, and that loss outlasts the stop: one put and
 	 * ended in the same tick in TIME_STOP still wiped a neighbour cell's first press, depending on where the random test
 	 * grid fell. Only such tests run here, each one within its own tick, so none of them waits on an input another one
-	 * drops. A test that puts its absolute stop far from every test cell stays in TIME_STOP.
+	 * drops. A test that moves its absolute stop far from every test cell (TimeStopState.Instance.withArea) stays in
+	 * TIME_STOP; one that builds its stop on a far chunk runs here too: the source pin cannot see where that chunk is.
 	 */
 	static final String ABSOLUTE_TIME_STOP = "jojo_ripples_absolute_time_stop";
 

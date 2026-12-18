@@ -74,7 +74,7 @@ public final class HeldInputStopGameTests {
 
 	private HeldInputStopGameTests() {}
 
-	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	@GameTest(template = "empty", batch = GameTestBatches.ABSOLUTE_TIME_STOP)
 	public static void aHoldAStopKeepsFromReleasingIsCancelledInstead(GameTestHelper helper) {
 		ServerLevel level = helper.getLevel();
 		ArmorStand owner = new ArmorStand(level, 0, 0, 0);
@@ -219,7 +219,7 @@ public final class HeldInputStopGameTests {
 		helper.succeed();
 	}
 
-	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	@GameTest(template = "empty", batch = GameTestBatches.ABSOLUTE_TIME_STOP)
 	public static void aQueuedPressOfAVariationTheStopForbidsIsDropped(GameTestHelper helper)
 			throws ReflectiveOperationException {
 		ServerLevel level = helper.getLevel();
