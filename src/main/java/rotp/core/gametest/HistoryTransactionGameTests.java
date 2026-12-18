@@ -356,7 +356,8 @@ public final class HistoryTransactionGameTests {
 		helper.runAfterDelay(2, () -> scene.rewind(session,
 				RewindRequest.EVERYTHING.leaving(seated.getUUID(), carried.getUUID())));
 		helper.runAfterDelay(3, () -> {
-			helper.assertTrue(scene.rewound().entitiesReloaded() == 2, "Fixture: the rewind did not replace both carts");
+			// In a full run the whole-world rewind also reloads entities other tests left in loaded chunks.
+			helper.assertTrue(scene.rewound().entitiesReloaded() >= 2, "Fixture: the rewind did not replace both carts");
 			Entity vehicle = seated.getVehicle();
 			helper.assertTrue(vehicle != null && vehicle.getUUID().equals(still.getUUID()) && !vehicle.hasCustomName(),
 					"the rewind left the player off the cart it put back in place: " + vehicle);
