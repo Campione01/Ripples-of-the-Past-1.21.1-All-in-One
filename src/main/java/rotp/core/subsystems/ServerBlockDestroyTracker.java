@@ -54,9 +54,7 @@ public class ServerBlockDestroyTracker {
 
 	private static BlockBreakResult addProgress(ServerLevel level, @Nullable Entity entity, BlockPos blockPos,
 			BlockState blockState, float progress, boolean removeOnFull, int ticksBeforeRevert) {
-		BlockBreakResult res = BlockBreakResult.instance;
-		res.progressNew = 0;
-		res.progressAdded = 0;
+		BlockBreakResult res = new BlockBreakResult();
 		if (EntitySimulations.isSimulated(entity)) {
 			return res;
 		}
@@ -71,12 +69,15 @@ public class ServerBlockDestroyTracker {
 			return res;
 		}
 		
-		BlockDestroy blockProgress = tracker.blockDestroy.computeIfAbsent(blockPos, 
-				pos -> new BlockDestroy(counter.getAndIncrement() % 16383 /* 2 bytes of varint */));
-		if (blockProgress.standTarget != null && blockProgress.standTarget != blockState.getBlock()) {
+		blockPos = blockPos.immutable();
+		// Vanilla's crack ids are entity ids, which count up from zero.
+		BlockDestroy blockProgress = tracker.blockDestroy.computeIfAbsent(blockPos,
+				pos -> new BlockDestroy(-1 - (counter.getAndIncrement() & Integer.MAX_VALUE)));
+		if (blockProgress.target != null && blockProgress.target != blockState.getBlock()) {
 			blockProgress.setAndSyncProgress(0, blockPos, level);
 		}
-		blockProgress.standTarget = ticksBeforeRevert == STAND_HIT_TICKS ? blockState.getBlock() : null;
+		blockProgress.target = blockState.getBlock();
+		blockProgress.standHit = ticksBeforeRevert == STAND_HIT_TICKS;
 		blockProgress.ticksBeforeRevert = ticksBeforeRevert;
 		
 		float prevDestroy = blockProgress.getProgress();
@@ -97,6 +98,8 @@ public class ServerBlockDestroyTracker {
 		public float progressNew;
 		public float progressAdded;
 		
+		/** No longer returned: each call gets its own result. */
+		@Deprecated
 		protected static BlockBreakResult instance = new BlockBreakResult();
 	}
 
@@ -106,8 +109,13 @@ public class ServerBlockDestroyTracker {
 			var blockEntry = iter.next();
 			BlockPos blockPos = blockEntry.getKey();
 			BlockDestroy progress = blockEntry.getValue();
+			// Reading an unloaded block would load its chunk, every tick for as long as the crack lasts.
+			if (!level.isLoaded(blockPos)) {
+				iter.remove();
+				continue;
+			}
 			BlockState blockState = level.getBlockState(blockPos);
-			if (blockState.isAir() || progress.standTarget != null && !blockState.is(progress.standTarget)) {
+			if (blockState.isAir() || progress.target != null && !blockState.is(progress.target)) {
 				progress.curProgress = 0;
 				sync(blockPos, progress, level);
 				iter.remove();
@@ -115,7 +123,7 @@ public class ServerBlockDestroyTracker {
 			else {
 				if (progress.ticksBeforeRevert > 0) {
 					--progress.ticksBeforeRevert;
-					if (progress.standTarget != null && progress.ticksBeforeRevert == STAND_HIT_TICKS / 2) {
+					if (progress.standHit && progress.ticksBeforeRevert == STAND_HIT_TICKS / 2) {
 						sync(blockPos, progress, level);
 					}
 				}
@@ -136,7 +144,8 @@ public class ServerBlockDestroyTracker {
 		public final int id;
 		public float curProgress;
 		public int ticksBeforeRevert;
-		@Nullable private Block standTarget;
+		@Nullable private Block target;
+		private boolean standHit;
 
 		protected BlockDestroy(int id) {
 			this.id = id;
