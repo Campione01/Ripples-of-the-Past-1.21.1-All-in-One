@@ -94,6 +94,15 @@ public final class HeadLookLimitSmokeTest {
 		frame.addDifference(previousPunch, first, 1);
 		near(frame, "head_rot", 0, -0.3F * MathUtil.RAD_TO_DEG, "a cut windup's head starts up and down where the last punch left it");
 		near(frame, "head_rot", 1, 0.2F * MathUtil.RAD_TO_DEG, "a cut windup's head starts sideways where the last punch left it");
+		String calc;
+		try {
+			calc = Files.readString(Path.of("src/main/java/rotp/core/client/entityanim/PreFrameEntityAnimCalc.java"));
+		}
+		catch (IOException e) {
+			throw new IllegalStateException("Could not read PreFrameEntityAnimCalc", e);
+		}
+		check(calc.contains("cutWindupFirst = cutWindupFirst(anim, molangVariables, windupPose, animVariables.cutWindupStart, headLookLimit);"),
+				"the frame's cut windup takes its first frame with the skin's head look limit");
 	}
 
 	private static AnimFramePose pose(RotpAnimDefinition anim, float xRot, float yRot, float[] limit, float seconds) {

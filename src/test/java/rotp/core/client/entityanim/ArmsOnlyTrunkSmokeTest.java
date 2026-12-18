@@ -107,6 +107,24 @@ public final class ArmsOnlyTrunkSmokeTest {
 						+ ", not its user's");
 			}
 		}
+		UserBipedPoses.entitiesDrawn();
+		turn(parts, 0.9F);
+		UserBipedPoses.store(7, parts[0], parts[1], parts[2], parts[3], parts[4]);
+		UserBipedPoses.copy(7, pose);
+		if (Math.abs(pose.getIfPresent("head").rotationOffset.x - 0.1F) > 1.0E-6F) {
+			throw new AssertionError("the user drawn in the inventory screen after the world gives the Stand the screen's pose");
+		}
+		try {
+			java.lang.reflect.Method afterPlayer = UserBipedPoses.class.getMethod("afterPlayer",
+					net.neoforged.neoforge.client.event.RenderPlayerEvent.Post.class);
+			if (!afterPlayer.isAnnotationPresent(net.neoforged.bus.api.SubscribeEvent.class)
+					|| !UserBipedPoses.class.isAnnotationPresent(net.neoforged.fml.common.EventBusSubscriber.class)) {
+				throw new AssertionError("the players' drawn turns are not taken as they are drawn");
+			}
+		}
+		catch (NoSuchMethodException e) {
+			throw new AssertionError("the players' drawn turns are not taken after each is drawn", e);
+		}
 		UserBipedPoses.beforeEntities();
 		if (UserBipedPoses.copy(7, new AnimFramePose())) {
 			throw new AssertionError("a user not drawn for two frames (first person, out of view) still has a pose to copy");

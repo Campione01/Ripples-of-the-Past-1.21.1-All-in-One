@@ -47,20 +47,25 @@ public final class UserBipedPoses {
 	@SubscribeEvent
 	public static void afterEntities(RenderLevelStageEvent event) {
 		if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_ENTITIES) {
-			levelEntities = false;
+			entitiesDrawn();
 		}
 	}
 
-	// a player drawn in a screen (the inventory's) is posed for the screen, not the world
+	static void entitiesDrawn() {
+		levelEntities = false;
+	}
+
 	@SubscribeEvent
 	public static void afterPlayer(RenderPlayerEvent.Post event) {
-		if (levelEntities) {
-			PlayerModel<?> model = event.getRenderer().getModel();
-			store(event.getEntity().getId(), model.head, model.leftArm, model.rightArm, model.leftLeg, model.rightLeg);
-		}
+		PlayerModel<?> model = event.getRenderer().getModel();
+		store(event.getEntity().getId(), model.head, model.leftArm, model.rightArm, model.leftLeg, model.rightLeg);
 	}
 
 	static void store(int entityId, ModelPart head, ModelPart leftArm, ModelPart rightArm, ModelPart leftLeg, ModelPart rightLeg) {
+		// a player drawn in a screen (the inventory's) is posed for the screen, not the world
+		if (!levelEntities) {
+			return;
+		}
 		Drawn drawn = DRAWN.get(entityId);
 		if (drawn == null) {
 			drawn = new Drawn();
