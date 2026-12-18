@@ -334,7 +334,34 @@ public class StandStatFormulas {
 		double past = Math.min((distance - baseReach) / margin, 1);
 		return (float) (1 - 0.75 * past);
 	}
-	
+
+	/**
+	 * The owner's melee rule (2026-12-17): full strength up to the full-strength range; when that is short of the base reach
+	 * (the user's reach), 85% from there to it; then down in a line to a quarter at the max reach.
+	 */
+	public static float meleeReachStrengthFactor(double distance, double fullStrengthRange, double baseReach, double maxReach) {
+		if (distance <= fullStrengthRange) {
+			return 1F;
+		}
+		double start = fullStrengthRange < baseReach ? 0.85D : 1D;
+		if (distance <= baseReach || maxReach <= baseReach) {
+			return (float) start;
+		}
+		double past = Math.min((distance - baseReach) / (maxReach - baseReach), 1);
+		return (float) (start - (start - 0.25D) * past);
+	}
+
+	/**
+	 * The server's strict melee distance (owner, 2026-12-17): full strength up to the full-strength range, then 50 points
+	 * less a block (scaled with the Stand's size), a tenth at least.
+	 */
+	public static float strictMeleeStrengthFactor(double distance, double fullStrengthRange, double reachScale) {
+		if (distance <= fullStrengthRange) {
+			return 1F;
+		}
+		return (float) Math.max(1 - 0.5D * (distance - fullStrengthRange) / reachScale, 0.1D);
+	}
+
 	public static double getKnockedOutToothSpeed(double strength) {
 		return Math.max(ordinaryPower(strength), 2.0D) * 0.05D;
 	}

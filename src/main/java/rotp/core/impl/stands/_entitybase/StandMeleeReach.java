@@ -1,9 +1,14 @@
 package rotp.core.impl.stands._entitybase;
 
-import java.util.Set;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import javax.annotation.Nullable;
 
+import rotp.core.JojoModConfig;
+import rotp.core.api.stand.MeleeReachProfile;
+import rotp.core.api.stand.MeleeReachProfile.Group;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.ability.AbilityUsageGroup;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
@@ -36,74 +41,117 @@ import net.minecraft.world.phys.Vec3;
  * fall to a quarter ({@link #strikeFactor}). Under remote control the Stand goes as far as its base reach plus half of it
  * (two scaled blocks at least) and weakens through that margin (StandEntity#updateStrengthMultipliers). A Stand away from its
  * user to strike cannot guard ({@link #isAwayToStrike}). What its Stand reaches from where it is stays as in 1.16.
+ *
+ * <p>Owner, 2026-12-17: which rule a Stand follows is its {@link MeleeReachProfile}: the Stand entity's own, else the row
+ * below for its type, else its control type (CLOSE_RANGE_DIRECT and HYBRID_FORM are melee, whatever their range). Full
+ * strength reaches as far as its full-strength range F (its max range unless a row says otherwise); a Stand whose F is
+ * short of its user's reach keeps 85% from there to that reach, then weakens to a quarter at its farthest reach. With
+ * the server's strict melee distance a Stand of the first two groups is at full strength only within F, loses half of its
+ * strength a block past it, keeps a tenth at least and reaches no further than two blocks past F. With the server's melee
+ * reach limit no melee reach, remote movement included, goes past eight blocks. With either, the farthest reach holds a
+ * strike wherever the Stand stands ({@link #withinMeleeLimits}). Neither touches a Stand while its profile is not melee,
+ * nor a skill with its own range, nor the Stand's weakening under remote control for what else it does.</p>
  */
 public final class StandMeleeReach {
-	/** Original close-range classification limit; the owner-approved exceptions below are explicit. */
+	/**
+	 * Original close-range classification limit, now only for a Stand whose type the game does not know.
+	 * @deprecated Melee follows the control type and the explicit rows, not the range.
+	 */
+	@Deprecated
 	public static final double CLOSE_RANGE_MAX = 10;
 	/** How far from its user a Stand counts as away, past its offsets of 1.16 (at most two blocks in front). */
 	public static final double AWAY_DISTANCE = 3;
+	/** The server's melee reach limit, in blocks at normal size. */
+	public static final double LIMITED_REACH = 8;
+	/** How far past its full-strength range a Stand reaches under the strict melee distance, in blocks at normal size. */
+	public static final double STRICT_REACH_PAST_FULL = 2;
+	// a Stand held at its farthest reach stands there up to rounding
+	private static final double LIMIT_TOLERANCE = 1.0E-6D;
 
-	private static final Set<ResourceLocation> STAND_MAX_REACH = Set.of(
-			ResourceLocation.parse("kiss:kiss"),
-			ResourceLocation.parse("rotp_hd:heavens_door"),
-			ResourceLocation.parse("rotp_t:tusk_act_4"),
-			ResourceLocation.parse("darkbluemoon:dark_blue_moon"),
-			ResourceLocation.parse("geraddon:ger_stand"));
-
-	// Their stated range belongs to control or an ability, not to a punch from the holder.
-	private static final Set<ResourceLocation> HOLDER_REACH_ONLY = Set.of(
-			ResourceLocation.parse("rotp_zgd:green_day"),
-			ResourceLocation.parse("highwaystar:highway_star"),
-			ResourceLocation.parse("rotp_cm:cmoon"),
-			ResourceLocation.parse("cmoon_rm:cmoon"),
-			ResourceLocation.parse("jumping_jack_flash:jumping_jack_flash"),
-			ResourceLocation.parse("rotp_whitesnake:whitesnake"),
-			ResourceLocation.parse("rotp_echoes:echoes_act1"),
-			ResourceLocation.parse("rotp_echoes:echoes_act2"),
-			ResourceLocation.parse("rotp_rhcp:rhcp"),
-			ResourceLocation.parse("rotp_nextalbum:silver_chariot_requiem"));
+	private static final Map<ResourceLocation, MeleeReachProfile> CORE_ROWS = rows(
+			// group 2: the max range is an attack distance, not only where the Stand goes
+			row("kiss:kiss", MeleeReachProfile.attackDistance()),
+			row("rotp_hd:heavens_door", MeleeReachProfile.attackDistance()),
+			row("darkbluemoon:dark_blue_moon", MeleeReachProfile.attackDistance()),
+			row("geraddon:ger_stand", MeleeReachProfile.attackDistance(10, 15)),
+			row("rotp_twoh:the_world_over_heaven", MeleeReachProfile.attackDistance(12, 20)),
+			row("rotp_the_fool:the_fool", MeleeReachProfile.attackDistance(20)),
+			row("rotp_pw:pw", MeleeReachProfile.attackDistance(18)),
+			// group 3: their stated range belongs to control or an ability, not to a punch from the holder
+			row("rotp_zgd:green_day", MeleeReachProfile.HOLDER_REACH_ONLY),
+			row("highwaystar:highway_star", MeleeReachProfile.HOLDER_REACH_ONLY),
+			row("rotp_cm:cmoon", MeleeReachProfile.HOLDER_REACH_ONLY),
+			row("cmoon_rm:cmoon", MeleeReachProfile.HOLDER_REACH_ONLY),
+			row("jumping_jack_flash:jumping_jack_flash", MeleeReachProfile.HOLDER_REACH_ONLY),
+			row("rotp_whitesnake:whitesnake", MeleeReachProfile.HOLDER_REACH_ONLY),
+			row("rotp_echoes:echoes_act1", MeleeReachProfile.HOLDER_REACH_ONLY),
+			row("rotp_echoes:echoes_act2", MeleeReachProfile.HOLDER_REACH_ONLY),
+			row("rotp_rhcp:rhcp", MeleeReachProfile.HOLDER_REACH_ONLY),
+			row("rotp_nextalbum:silver_chariot_requiem", MeleeReachProfile.HOLDER_REACH_ONLY),
+			// not melee (owner, 2026-12-17): 1.16's rules, untouched by the melee settings
+			row("rotp_justice:justice", MeleeReachProfile.NOT_MELEE),
+			row("rotp_tog:tower_of_gray", MeleeReachProfile.NOT_MELEE));
 
 	private StandMeleeReach() {}
 
+	@SafeVarargs
+	private static Map<ResourceLocation, MeleeReachProfile> rows(Map.Entry<ResourceLocation, MeleeReachProfile>... rows) {
+		Map<ResourceLocation, MeleeReachProfile> map = new LinkedHashMap<>();
+		for (Map.Entry<ResourceLocation, MeleeReachProfile> row : rows) {
+			if (map.put(row.getKey(), row.getValue()) != null) {
+				throw new IllegalStateException("Two melee reach rows for " + row.getKey());
+			}
+		}
+		return Collections.unmodifiableMap(map);
+	}
+
+	private static Map.Entry<ResourceLocation, MeleeReachProfile> row(String standId, MeleeReachProfile profile) {
+		return Map.entry(ResourceLocation.parse(standId), profile);
+	}
+
+	/** The core's rows by Stand type id, in their order. */
+	public static Map<ResourceLocation, MeleeReachProfile> coreRows() {
+		return CORE_ROWS;
+	}
+
+	/** The profile in force: the Stand entity's own, else the row for its type, else its control type's. */
+	public static MeleeReachProfile profile(StandEntity stand) {
+		MeleeReachProfile own = stand.getMeleeReachProfile();
+		if (own != null) {
+			return own;
+		}
+		ResourceLocation id = stand.getStandType();
+		MeleeReachProfile row = id != null ? CORE_ROWS.get(id) : null;
+		if (row != null) {
+			return row;
+		}
+		StandType type = id != null ? StandType.fromId(id) : null;
+		StandControlType control = type != null ? type.getStandControlType() : stand.getStandTypeControl();
+		if (control == null) {
+			return stand.getUnscaledMaxRange() <= CLOSE_RANGE_MAX ? MeleeReachProfile.CLOSE_RANGE : MeleeReachProfile.NOT_MELEE;
+		}
+		return control == StandControlType.CLOSE_RANGE_DIRECT || control == StandControlType.HYBRID_FORM
+				? MeleeReachProfile.CLOSE_RANGE : MeleeReachProfile.NOT_MELEE;
+	}
+
+	public static Group group(StandEntity stand) {
+		return profile(stand).group();
+	}
+
 	/**
-	 * Whether the Stand uses the max-of-holder-and-Stand rule for melee, remote movement and remote weakening.
-	 * Keep the old close-range rule except for the explicit owner-approved rows.
+	 * Whether the Stand's remote movement and remote weakening follow the melee rule too (groups 1 and 2), not only its
+	 * strikes.
 	 */
 	public static boolean isCloseRange(StandEntity stand) {
-		ResourceLocation id = stand.getStandType();
-		if (id != null && HOLDER_REACH_ONLY.contains(id)) {
-			return false;
-		}
-		return id != null && STAND_MAX_REACH.contains(id)
-				|| stand.getUnscaledMaxRange() <= CLOSE_RANGE_MAX && hasCloseRangeControl(id);
+		return group(stand).usesStandRange();
 	}
 
 	public static boolean usesMeleeReach(StandEntity stand) {
-		return holderReachOnly(stand) || isCloseRange(stand);
-	}
-
-	private static boolean holderReachOnly(StandEntity stand) {
-		ResourceLocation id = stand.getStandType();
-		return id != null && HOLDER_REACH_ONLY.contains(id);
-	}
-
-	private static boolean hasCloseRangeControl(@Nullable ResourceLocation standId) {
-		StandType type = standId != null ? StandType.fromId(standId) : null;
-		if (type == null) {
-			return true;
-		}
-		StandControlType control = type.getStandControlType();
-		return control == StandControlType.CLOSE_RANGE_DIRECT || control == StandControlType.HYBRID_FORM;
+		return group(stand).isMelee();
 	}
 
 	public static double baseReach(StandEntity stand, LivingEntity user) {
-		return baseReach(stand, user, StandUserSize.of(stand).reachScale());
-	}
-
-	private static double baseReach(StandEntity stand, LivingEntity user, double reachScale) {
-		double holder = StandEntityPunchAbility.userAimReach(user, stand, reachScale);
-		// Scale both candidates by melee reach, keeping the separate long-range modifier out of the comparison.
-		return holderReachOnly(stand) ? holder : Math.max(holder, stand.getUnscaledMaxRange() * reachScale);
+		return distances(stand, user, false, StandUserSize.of(stand).reachScale()).reachedBase();
 	}
 
 	public static double maxReach(StandEntity stand, LivingEntity user, boolean remoteControl) {
@@ -111,8 +159,68 @@ public final class StandMeleeReach {
 	}
 
 	private static double maxReach(StandEntity stand, LivingEntity user, boolean remoteControl, double reachScale) {
-		double base = baseReach(stand, user, reachScale);
-		return base + StandStatFormulas.meleeReachMargin(base, remoteControl, reachScale);
+		return distances(stand, user, remoteControl, reachScale).reachedMax();
+	}
+
+	/** How far the Stand strikes at full strength now: its F at its size, within the server's melee reach limit. */
+	public static double fullStrengthRange(StandEntity stand, LivingEntity user) {
+		Distances distances = distances(stand, user, false, StandUserSize.of(stand).reachScale());
+		return Math.min(distances.full(), distances.limit());
+	}
+
+	/**
+	 * A Stand's melee distances now, in blocks: where its strength starts to fall (full), where it reaches at that rate
+	 * (base), where it ends (max), and the limit no reach goes past.
+	 */
+	private record Distances(double full, double base, double max, double limit, double scale, boolean strict) {
+		double reachedBase() {
+			return Math.min(base, limit);
+		}
+
+		double reachedMax() {
+			return Math.min(max, limit);
+		}
+
+		// The limit cuts the reach short; within it the strength is what it would be without the limit.
+		float strength(double distance) {
+			return strict ? StandStatFormulas.strictMeleeStrengthFactor(distance, full, scale)
+					: StandStatFormulas.meleeReachStrengthFactor(distance, full, base, max);
+		}
+
+		// with either setting the farthest reach is a wall: nothing melee past it, wherever the Stand stands
+		boolean bounded() {
+			return strict || limit < Double.POSITIVE_INFINITY;
+		}
+	}
+
+	private static Distances distances(StandEntity stand, LivingEntity user, boolean remoteControl, double scale) {
+		return distances(stand, user, remoteControl, scale, true);
+	}
+
+	private static Distances distances(StandEntity stand, LivingEntity user, boolean remoteControl, double scale,
+			boolean strictApplies) {
+		MeleeReachProfile profile = profile(stand);
+		Group group = profile.group();
+		JojoModConfig.Common config = JojoModConfig.getCommonConfigInstance(stand.level().isClientSide());
+		double limit = group.isMelee() && config.limitMeleeStandReach.get() ? LIMITED_REACH * scale : Double.POSITIVE_INFINITY;
+		double holder = StandEntityPunchAbility.userAimReach(user, stand, scale);
+		if (group == Group.HOLDER_REACH_ONLY) {
+			return new Distances(holder, holder, holder + StandStatFormulas.meleeReachMargin(holder, remoteControl, scale),
+					limit, scale, false);
+		}
+		// Scaled by melee reach, keeping the separate long-range modifier out of the comparison.
+		double full = (profile.hasFullStrengthRange() ? profile.fullStrengthRange() : stand.getUnscaledMaxRange()) * scale;
+		if (group.usesStandRange() && strictApplies && config.strictMeleeStandDistance.get()) {
+			double max = full + STRICT_REACH_PAST_FULL * scale;
+			if (profile.hasFarthestReach()) {
+				max = Math.min(max, Math.max(profile.farthestReach() * scale, full));
+			}
+			return new Distances(full, full, max, limit, scale, true);
+		}
+		double base = Math.max(holder, full);
+		double max = profile.hasFarthestReach() ? Math.max(profile.farthestReach() * scale, base)
+				: base + StandStatFormulas.meleeReachMargin(base, remoteControl, scale);
+		return new Distances(full, base, max, limit, scale, false);
 	}
 
 	/**
@@ -190,14 +298,46 @@ public final class StandMeleeReach {
 		return userDistance(user, entity) <= maxReach && onUserLook(stand, user, entity) && userSees(user, entity);
 	}
 
-	/** Whether a strike reaches the entity: the Stand reaches it from where it is (1.16), or reaches out to it. */
+	/**
+	 * Whether a strike reaches the entity: the Stand reaches it from where it is (1.16), or reaches out to it; either within
+	 * the server's melee limits ({@link #withinMeleeLimits}).
+	 */
 	public static boolean strikeReaches(StandEntity stand, Entity entity, boolean standReaches) {
-		return standReaches || reachable(stand, entity);
+		return withinMeleeLimits(stand, entity) && (standReaches || reachable(stand, entity));
 	}
 
-	/** Whether the action keeps the entity: within 1.16's range of the action, or as far as it reaches out to it. */
+	/**
+	 * Whether the action keeps the entity: within 1.16's range of the action, or as far as it reaches out to it; either
+	 * within the server's melee limits ({@link #withinMeleeLimits}).
+	 */
 	public static boolean keepsEntity(StandEntity stand, Entity entity, boolean keptBy116Range) {
-		return keptBy116Range || reachable(stand, entity);
+		return withinMeleeLimits(stand, entity) && (keptBy116Range || reachable(stand, entity));
+	}
+
+	/**
+	 * Whether the server's melee settings let the Stand's current reaching attack ({@link #isReachingAttack(EntityActionInstance)})
+	 * strike the entity (owner, 2026-12-17). With the strict melee distance or the melee reach limit holding for the Stand,
+	 * nothing farther from its user than its farthest reach is struck, also what the Stand reaches from where it stands
+	 * (under remote control, away to strike, left where it was); under remote control the Stand itself stands within that
+	 * reach too. Without them, for a Stand that is not melee and for a skill with its own range nothing changes. The remote
+	 * control of a holder-reach Stand is its own (owner, 2026-11-07): its strikes there are not held either.
+	 */
+	public static boolean withinMeleeLimits(StandEntity stand, Entity entity) {
+		LivingEntity user = stand.getUser();
+		if (user == null || user.level() != stand.level() || !isReachingAttack(LivingComponentAction.getCurEntityAction(stand))) {
+			return true;
+		}
+		Group group = group(stand);
+		boolean remoteControl = stand.isManuallyControlled();
+		if (!group.isMelee() || remoteControl && !group.usesStandRange()) {
+			return true;
+		}
+		Distances distances = distances(stand, user, remoteControl, StandUserSize.of(stand).reachScale());
+		if (!distances.bounded()) {
+			return true;
+		}
+		double reach = distances.reachedMax() + LIMIT_TOLERANCE;
+		return userDistance(user, entity) <= reach && (!remoteControl || stand.distanceTo(user) <= reach);
 	}
 
 	/** Whether the entity a reaching attack aimed at has left its max reach or its user's sight, alive. */
@@ -209,20 +349,38 @@ public final class StandMeleeReach {
 		return userDistance(user, struck) > maxReach(stand, user, false) || !userSees(user, struck);
 	}
 
-	/** The share of its damage and knockback a strike of the Stand's current action deals to the entity. */
+	/**
+	 * The share of its damage and knockback a strike of the Stand's current action deals to the entity. Under remote control
+	 * with the server's strict melee distance or melee reach limit, a reaching attack is as strong as the farther of the
+	 * Stand and the entity from its user allows (coordinator's reading, 2026-12-17); the Stand's own weakening
+	 * ({@link #remoteStrengthFactor}) already took its share, so this is the rest of it, and may give some back.
+	 */
 	public static float strikeFactor(StandEntity stand, Entity target) {
 		LivingEntity user = stand.getUser();
-		if (user == null || !reachesOut(stand)) {
+		if (user == null) {
 			return 1F;
 		}
-		return strengthFactor(stand, user, userDistance(user, target), false);
+		if (reachesOut(stand)) {
+			return strikeStrength(stand, user, userDistance(user, target), false);
+		}
+		if (!stand.isManuallyControlled() || !stand.usesDistanceStrengthDecay() || !isCloseRange(stand)
+				|| !isReachingAttack(LivingComponentAction.getCurEntityAction(stand)) || stand.rangeEfficiency <= 0) {
+			return 1F;
+		}
+		Distances distances = distances(stand, user, true, StandUserSize.of(stand).reachScale());
+		if (!distances.bounded()) {
+			return 1F;
+		}
+		double farther = Math.max(stand.distanceTo(user), userDistance(user, target));
+		return (float) (distances.strength(farther) / stand.rangeEfficiency);
 	}
 
-	private static float strengthFactor(StandEntity stand, LivingEntity user, double distance, boolean remoteControl) {
-		double reachScale = StandUserSize.of(stand).reachScale();
-		double base = baseReach(stand, user, reachScale);
-		return StandStatFormulas.meleeReachStrengthFactor(distance, base,
-				StandStatFormulas.meleeReachMargin(base, remoteControl, reachScale));
+	/**
+	 * The share of its strength a melee strike of the Stand has at the distance from its user, in normal play or under
+	 * remote control: the strict melee distance's when the server has it on for the Stand, else the margin's.
+	 */
+	public static float strikeStrength(StandEntity stand, LivingEntity user, double distance, boolean remoteControl) {
+		return distances(stand, user, remoteControl, StandUserSize.of(stand).reachScale()).strength(distance);
 	}
 
 	/**
@@ -289,8 +447,12 @@ public final class StandMeleeReach {
 		return stand.distanceToSqr(user) > away * away;
 	}
 
-	/** The share of its strength a Stand under remote control has at its distance from its user. */
+	/**
+	 * The share of its strength a Stand under remote control has at its distance from its user, for all it does
+	 * (StandEntity#getStandEfficiency: its precision and speed too). The strict melee distance leaves it alone: it weighs
+	 * only the melee strikes ({@link #strikeFactor}).
+	 */
 	public static float remoteStrengthFactor(StandEntity stand, LivingEntity user) {
-		return strengthFactor(stand, user, stand.distanceTo(user), true);
+		return distances(stand, user, true, StandUserSize.of(stand).reachScale(), false).strength(stand.distanceTo(user));
 	}
 }

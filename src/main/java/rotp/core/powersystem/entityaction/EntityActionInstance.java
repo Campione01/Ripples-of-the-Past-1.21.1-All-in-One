@@ -940,10 +940,11 @@ public class EntityActionInstance implements HeldInput {
 		return hurt;
 	}
 
-	// a close-range Stand's attack that reached past its base reach deals less damage and knockback (StandMeleeReach)
+	// a close-range Stand's attack that reached past its base reach deals less damage and knockback (StandMeleeReach); under
+	// remote control with the server's melee settings the factor may give back some of what the Stand's own weakening took
 	private static float weakenPastBaseReach(StandEntity stand, Entity target, DamageSource dmgSource, float dmgAmount) {
 		float factor = StandMeleeReach.strikeFactor(stand, target);
-		if (factor >= 1) {
+		if (factor == 1F) {
 			return dmgAmount;
 		}
 		if (dmgSource instanceof DamageSourceModified modified) {

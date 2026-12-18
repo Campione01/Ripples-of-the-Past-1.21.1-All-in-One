@@ -46,6 +46,8 @@ import rotp.core.api.power.PowerSkillUnlocksSmokeTest;
 import rotp.core.api.rps.RpsCheatRegistrationsSmokeTest;
 import rotp.core.api.soul.SoulAscensionSuppressionProvidersSmokeTest;
 import rotp.core.api.soul.SoulResolveEligibilityProvidersSmokeTest;
+import rotp.core.api.stand.MeleeReachProfile;
+import rotp.core.api.stand.StandMeleeReachQuery;
 import rotp.core.api.stand.StandArrowPoolOverridesSmokeTest;
 import rotp.core.api.stand.StandDamageAuthorizersSmokeTest;
 import rotp.core.api.stand.AutomatedStandGrantVetoesSmokeTest;
@@ -500,6 +502,10 @@ public final class RotpAddonApiSmokeTest {
 				&& "stand_slots_v1".equals(RotpAddonApi.FEATURE_STAND_SLOTS_V1), "Stand slots feature missing");
 		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_WINDUP_BREAK_V1)
 				&& "windup_break_v1".equals(RotpAddonApi.FEATURE_WINDUP_BREAK_V1), "Windup break feature missing");
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_MELEE_REACH_PROFILES_V1)
+				&& "melee_reach_profiles_v1".equals(RotpAddonApi.FEATURE_MELEE_REACH_PROFILES_V1),
+				"melee reach profiles feature missing");
+		checkMeleeReachProfiles();
 		AbilityType<Ability> addonType = new AbilityType<>(
 				id("rotp_test", "freeze"), Ability::new);
 		Ability addonAbility = addonType.createInstance(new AbilityId(
@@ -709,6 +715,40 @@ public final class RotpAddonApiSmokeTest {
 		KeyPairsToldApartSmokeTest.run();
 		LeapChoiceSmokeTest.run();
 		WheelFramesSmokeTest.run();
+	}
+
+	// owner 2026-12-17: the rows the add-on contract checks against the add-ons' registered Stands
+	private static void checkMeleeReachProfiles() {
+		var rows = StandMeleeReachQuery.coreRows();
+		check(rows.get(id("geraddon", "ger_stand")).equals(MeleeReachProfile.attackDistance(10, 15)),
+				"Gold Experience Requiem must strike at full strength to 10 and reach 15");
+		check(rows.get(id("rotp_twoh", "the_world_over_heaven")).equals(MeleeReachProfile.attackDistance(12, 20)),
+				"The World Over Heaven must strike at full strength to 12 and reach 20");
+		check(rows.get(id("rotp_the_fool", "the_fool")).equals(MeleeReachProfile.attackDistance(20))
+						&& rows.get(id("rotp_pw", "pw")).equals(MeleeReachProfile.attackDistance(18)),
+				"The Fool and Planet Waves keep their full-strength ranges 20 and 18 with the default margin");
+		check(rows.get(id("rotp_justice", "justice")) == MeleeReachProfile.NOT_MELEE
+						&& rows.get(id("rotp_tog", "tower_of_gray")) == MeleeReachProfile.NOT_MELEE,
+				"Justice and Tower of Gray must stay out of melee");
+		check(!rows.containsKey(id("rotp_t", "tusk_act_4")) && !rows.containsKey(id("rotp_t", "tusk")),
+				"Tusk names its melee rule from its own entity, not a row");
+		boolean rejected;
+		try {
+			MeleeReachProfile.attackDistance(12, 10);
+			rejected = false;
+		}
+		catch (IllegalArgumentException expected) {
+			rejected = true;
+		}
+		check(rejected, "a farthest reach short of the full-strength range must be refused");
+		try {
+			new MeleeReachProfile(MeleeReachProfile.Group.HOLDER_REACH_ONLY, 5, Double.NaN);
+			rejected = false;
+		}
+		catch (IllegalArgumentException expected) {
+			rejected = true;
+		}
+		check(rejected, "the holder's-reach group takes no distance of its own");
 	}
 
 	private static ResourceLocation id(String namespace, String path) {

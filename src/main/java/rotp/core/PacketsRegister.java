@@ -187,8 +187,9 @@ public class PacketsRegister {
 	// 37: serverbound cl_stand_eject (a player ejects his own Stand disc); the synced common config carries
 	// playersCanEjectStandDisc.
 	// 38: clientbound soul_descent: a soul coming down onto its body (rotp.core.api.soul.SoulDescent).
+	// 39: the synced common config carries strictMeleeStandDistance and limitMeleeStandReach.
 	// NetworkProtocolFingerprintSmokeTest pins this version to the fingerprint of the wire code.
-	public static final String NETWORK_PROTOCOL_VERSION = "38";
+	public static final String NETWORK_PROTOCOL_VERSION = "39";
 
 	public static void register(RegisterPayloadHandlersEvent event) {
 		PayloadRegistrar registrar = event.registrar(NETWORK_PROTOCOL_VERSION);

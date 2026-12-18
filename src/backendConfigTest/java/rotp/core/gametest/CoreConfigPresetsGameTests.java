@@ -45,9 +45,9 @@ public final class CoreConfigPresetsGameTests {
 			var catalog = CoreConfigPresets.entries();
 			helper.assertTrue(catalog.stream().map(CoreConfigPresets.Preset::id).toList().equals(List.of("adventure", "canon", "pvp")),
 					"preset catalog changed");
-			helper.assertTrue(catalog.stream().allMatch(preset -> preset.values().size() == 6
+			helper.assertTrue(catalog.stream().allMatch(preset -> preset.values().size() == 7
 					&& !preset.values().containsKey(RANGE) && preset.values().keySet().equals(catalog.getFirst().values().keySet())),
-					"each preset must address the same six settings without touching Time Stop range");
+					"each preset must address the same seven settings without touching Time Stop range");
 			var preview = CoreConfigPresets.preview("pvp");
 			helper.assertTrue(preview.status() == Status.OK && preview.changes().stream().anyMatch(change ->
 					change.key().equals(DAMAGE) && change.before().getAsDouble() == 0.625D && change.after().getAsDouble() == 0.75D)
@@ -78,18 +78,21 @@ public final class CoreConfigPresetsGameTests {
 					RANGE, new JsonPrimitive(17))).status() == Status.OK, "could not establish unrelated settings");
 			helper.assertTrue(CoreConfigPresets.apply("adventure").status() == Status.OK
 							&& common.standExpMultiplier.get() == 1.5D && !common.breathingTrainingDeterioration.get()
-							&& common.timeStopChunkRange.get() == 17,
+							&& common.timeStopChunkRange.get() == 17 && !common.limitMeleeStandReach.get(),
 					"Adventure values did not reach the live gameplay readers");
+			// owner 2026-12-17: the PvP preset holds melee Stands to 8 blocks
 			helper.assertTrue(CoreConfigPresets.apply("pvp").status() == Status.OK && common.timeStopChunkRange.get() == 17
 							&& common.timeStopDamageMultiplier.get() == 0.75D && common.standExpMultiplier.get() == 1.0D
-							&& common.breathingTrainingDeterioration.get(),
+							&& common.breathingTrainingDeterioration.get() && common.limitMeleeStandReach.get()
+							&& !common.strictMeleeStandDistance.get(),
 					"PvP did not replace Adventure values without changing Time Stop range");
 			helper.assertTrue(CoreConfigPresets.apply("canon").status() == Status.OK && common.timeStopChunkRange.get() == 17
-							&& common.timeStopDamageMultiplier.get() == 1.0D && !common.skipStandProgression.get(),
+							&& common.timeStopDamageMultiplier.get() == 1.0D && !common.skipStandProgression.get()
+							&& !common.limitMeleeStandReach.get(),
 					"Canon did not restore the stock preset values without changing Time Stop range");
 			helper.assertTrue(CoreConfigPresets.apply("pvp").status() == Status.OK && CoreConfigPresets.reset("pvp").status() == Status.OK
 							&& common.timeStopChunkRange.get() == 17 && common.timeStopDamageMultiplier.get() == 1.0D
-							&& common.arrowDurability.get() == 83,
+							&& common.arrowDurability.get() == 83 && !common.limitMeleeStandReach.get(),
 					"reset must restore defaults only within the preset");
 			helper.succeed();
 		}
