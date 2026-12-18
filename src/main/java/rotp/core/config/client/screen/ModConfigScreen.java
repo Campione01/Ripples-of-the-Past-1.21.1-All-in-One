@@ -99,7 +99,6 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 	private int statusColor;
 	private long statusUntil;
 	private boolean closing;
-	private long closingSince;
 	private @Nullable List<Component> tooltipNow;
 	private final HoverTip hoverTip = HoverTip.onPaper();
 
@@ -512,8 +511,9 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		if (builtFor != store().access() || builtEntries != store().entries().size()) {
 			rebuildWidgets();
 		}
-		if (closing && (!store().busy() || now - closingSince > ConfigEditSession.ANSWER_TIMEOUT_MILLIS)) {
-			leave();
+		// closing again: an edit made while it waited goes too
+		if (closing && (serverStore == null || !serverStore.busy())) {
+			onClose();
 		}
 	}
 
@@ -530,10 +530,10 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		}
 	}
 
-	private void readNotice(ConfigStore source, long now) {
+	private boolean readNotice(ConfigStore source, long now) {
 		ConfigStore.Notice notice = source.takeNotice();
 		if (notice == null) {
-			return;
+			return false;
 		}
 		boolean error = notice.severity() == ConfigStore.Severity.ERROR;
 		setStatus(Component.translatable(notice.textKey(), notice.args().toArray()), error);
@@ -543,6 +543,7 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 				refusedAt.put(notice.flashKey(), now);
 			}
 		}
+		return error;
 	}
 
 	@Override
@@ -702,9 +703,16 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		if (list != null) {
 			list.sendUnsentEdits();
 		}
-		if (store().busy()) {
+		// an edit refused on its way out (a client file that cannot be saved) is told now and keeps the screen open
+		long now = Util.getMillis();
+		boolean refused = serverStore != null && readNotice(serverStore, now);
+		if (clientStore != null && readNotice(clientStore, now) || refused) {
+			return;
+		}
+		// the server's edits go one request at a time, and only while this screen ticks its store, whichever page they were
+		// made on: it waits for the last answer, as long as answers come (a request with none ends the wait with its notice)
+		if (serverStore != null && serverStore.busy()) {
 			closing = true;
-			closingSince = Util.getMillis();
 			return;
 		}
 		leave();

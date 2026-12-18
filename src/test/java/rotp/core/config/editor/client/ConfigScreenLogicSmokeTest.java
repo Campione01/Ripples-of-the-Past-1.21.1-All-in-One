@@ -71,6 +71,7 @@ public final class ConfigScreenLogicSmokeTest {
 		theScreenGivesTheStandsPageBothStores();
 		aResetAllResetsOnlyTheRowsItListed();
 		aCardsResetStopsWhereTheClientsFileFails();
+		closingWaitsForTheServersLastAnswer();
 		aListWithOfferedItemsIsAChecklistAndOneWithoutStaysAList();
 		aChecklistKeepsItsOrderAndFindsByNameOrId();
 		aChecklistWritesItsTicksInTheServersOrder();
@@ -1879,6 +1880,41 @@ public final class ConfigScreenLogicSmokeTest {
 								+ "else{target.resetKeys(modified,done);}}")
 						&& !screen.contains("done->target.resetAll(onPage,done)"),
 				"Reset All resets the page only when the rows to reset are still the ones listed");
+	}
+
+	/**
+	 * Closing waits for the server's last answer, as long as answers come: a request with none ends the wait with its notice
+	 * (the session's own timeout), which keeps the screen open. A deadline from the first Esc left a long queue unsent, the
+	 * new look waited only for the page's own store (none on the Client page), and an edit refused on its way out (a client
+	 * file that cannot be saved) was told to a screen already gone. The screens' part, which needs the game.
+	 */
+	private static void closingWaitsForTheServersLastAnswer() {
+		String classic = compactSource("src/main/java/rotp/core/config/client/screen/ClassicConfigScreen.java");
+		String modern = compactSource("src/main/java/rotp/core/config/client/screen/ModConfigScreen.java");
+		for (String screen : List.of(classic, modern)) {
+			check(!screen.contains("closingSince") && screen.contains("if(serverStore!=null&&serverStore.busy()){closing=true;return;}leave();"),
+					"closing waits for the server's store with no deadline of its own");
+		}
+		check(classic.contains("publicvoidonClose(){applyUnsavedChanges();//")
+						&& classic.contains("booleanrefused=serverStore!=null&&readNotice(serverStore);if(clientStore!=null&&readNotice(clientStore)||refused){return;}")
+						&& classic.contains("if(closing&&!serverStore().busy()){onClose();}")
+						&& classic.contains("closing=false;setStatus(Component.translatable(notice.textKey(),notice.args().toArray()),true);returntrue;}returnfalse;"),
+				"the classic look tells an edit refused on its way out and stays, and sends what was edited while it waited");
+		check(modern.contains("list.sendUnsentEdits();}//")
+						&& modern.contains("longnow=Util.getMillis();booleanrefused=serverStore!=null&&readNotice(serverStore,now);"
+								+ "if(clientStore!=null&&readNotice(clientStore,now)||refused){return;}")
+						&& modern.contains("if(closing&&(serverStore==null||!serverStore.busy())){onClose();}")
+						&& modern.contains("refusedAt.put(notice.flashKey(),now);}}returnerror;}"),
+				"the new look does the same, waiting for the server whichever page is open");
+		// what bounds the wait: the session's own timeout of a request, whose error notice clears the screen's closing
+		FakeServer server = new FakeServer();
+		ConfigEditSession session = opened(server, true);
+		session.set(RANGE, new JsonPrimitive(13));
+		session.tick(2);
+		check(session.busy() && session.takeNotice() == null, "a request on its way keeps the session busy");
+		session.tick(1 + ConfigEditSession.ANSWER_TIMEOUT_MILLIS);
+		ConfigStore.Notice notice = session.takeNotice();
+		check(notice != null && notice.severity() == ConfigStore.Severity.ERROR, "a request with no answer ends in an error notice");
 	}
 
 	/**
