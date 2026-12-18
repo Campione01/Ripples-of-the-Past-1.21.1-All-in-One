@@ -1287,7 +1287,7 @@
   "jojo_ripples.skill.star_platinum.time_stop.stats": "Letting go before half the charge does nothing. The same breaks between the two presses of an emergency stop cancel it too. Temporary Cancel comes after the opening and keeps the rest of the stop.",
   "jojo_ripples.skill.star_platinum.time_stop.controls": "Special ability; Quick move with %s",
   "jojo_ripples.skill.the_world.time_stop": "Time, Stop!",
-  "jojo_ripples.skill.the_world.time_stop.desc": "The World stops time, and only you can act in it.\nHold to charge: a longer charge stops longer. A stun, a heavy hit or knockback you can't resist breaks it. Press twice fast for an emergency stop.\nA full charge unlocks Temporary Cancel: hold %s and press to pause.",
+  "jojo_ripples.skill.the_world.time_stop.desc": "The World stops time, and only you can act in it.\nHold to charge: longer charges stop longer. A stun, heavy hit, or unresisted knockback breaks it. Press twice fast for an emergency stop.\nA full charge unlocks Temporary Cancel: hold %s and press to pause.",
   "jojo_ripples.skill.the_world.time_stop.stats": "A heavy hit takes at least 10% of your max health. Letting go before half the charge does nothing. The same breaks between the two presses of an emergency stop cancel it too. Temporary Cancel comes after the opening and keeps the rest of the stop.",
   "jojo_ripples.skill.the_world.time_stop.controls": "Special ability; Quick move with %s",
   "jojo_ripples.skill.time_resume": "Resume time",
