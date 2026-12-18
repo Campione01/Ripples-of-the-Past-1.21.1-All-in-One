@@ -37,11 +37,12 @@ public final class StandSkinPresetRules {
 		@Nullable private Object power;
 		private int ticksSeen;
 		@Nullable private ResourceLocation stand;
+		@Nullable private ResourceLocation lastShown;
 
 		/**
 		 * Once a client tick: the player's Stand power (null with no player) and its Stand (null for none). Returns the
-		 * Stand gained since the last tick, or null; a Stand shown in a new power's first {@link #SETTLE_TICKS} is the one
-		 * the player had.
+		 * Stand gained since the last tick, or null; a Stand shown on the tick a new power is first seen or in the
+		 * {@link #SETTLE_TICKS} after it is the one the player had, unless another Stand was shown before it in that time.
 		 */
 		@Nullable
 		public ResourceLocation tick(@Nullable Object power, @Nullable ResourceLocation stand) {
@@ -53,13 +54,19 @@ public final class StandSkinPresetRules {
 				this.power = power;
 				this.ticksSeen = 0;
 				this.stand = stand;
+				this.lastShown = stand;
 				return null;
 			}
 			ResourceLocation before = this.stand;
+			ResourceLocation shownBefore = lastShown;
 			this.stand = stand;
+			if (stand != null) {
+				lastShown = stand;
+			}
 			if (ticksSeen < SETTLE_TICKS) {
 				ticksSeen++;
-				return null;
+				// the Stand sent on joining comes from none; one Stand turning into another is the player's doing
+				return stand != null && shownBefore != null && !stand.equals(shownBefore) ? stand : null;
 			}
 			return stand != null && !stand.equals(before) ? stand : null;
 		}
@@ -68,6 +75,7 @@ public final class StandSkinPresetRules {
 			power = null;
 			ticksSeen = 0;
 			stand = null;
+			lastShown = null;
 		}
 	}
 }

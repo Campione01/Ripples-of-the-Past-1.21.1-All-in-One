@@ -50,6 +50,7 @@ final class StandBrowseList {
 	private List<Row> all = List.of();
 	private List<Row> shown = List.of();
 	private SearchQuery query = SearchQuery.parse(savedSearch);
+	private boolean searchShown = true;
 	private int scroll;
 	private int x;
 	private int y;
@@ -137,7 +138,15 @@ final class StandBrowseList {
 	}
 
 	private void filter() {
-		shown = all.stream().filter(row -> query.matchesId(row.name().getString(), row.id(),
+		shown = shownRows(all, query, searchShown);
+	}
+
+	/** The rows the column lists: those the search finds while it shows, all of them where there is no room for it. */
+	static List<Row> shownRows(List<Row> all, SearchQuery query, boolean searchShown) {
+		if (!searchShown) {
+			return all;
+		}
+		return all.stream().filter(row -> query.matchesId(row.name().getString(), row.id(),
 				SearchQuery.modName(SearchQuery.namespace(row.id())))).toList();
 	}
 
@@ -150,6 +159,10 @@ final class StandBrowseList {
 		boolean names = visible && StandBrowseLayout.showsNames(width);
 		search.visible = names;
 		search.active = names;
+		if (names != searchShown) {
+			searchShown = names;
+			filter();
+		}
 		if (names) {
 			search.place(x + StandBrowseLayout.PAD, y + StandBrowseLayout.PAD, width - 2 * StandBrowseLayout.PAD,
 					StandBrowseLayout.SEARCH_HEIGHT);

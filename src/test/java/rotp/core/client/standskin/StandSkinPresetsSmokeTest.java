@@ -16,10 +16,12 @@ import java.util.regex.Pattern;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
+import rotp.core.client.ui.utils.SearchQuery;
 import rotp.core.config.client.ClientModSettings;
 import rotp.core.config.client.StandSkinPresets;
 import rotp.core.config.editor.client.ClassicConfigLayout;
 
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 
 /**
@@ -52,6 +54,7 @@ public final class StandSkinPresetsSmokeTest {
 		}
 		aGainedStandPutsOnItsLoadedPick();
 		theStandAPlayerJoinsWithIsNoGain();
+		theHiddenSearchFiltersNothing();
 		theWatcherAsksForTheLoadedPickOfAGain();
 		theBrowsingFitsEveryScreen();
 		theSkinsTabBrowsesWithNoStand();
@@ -186,6 +189,32 @@ public final class StandSkinPresetsSmokeTest {
 
 		check(watch.tick(null, null) == null, "no player");
 		check(watch.tick(respawned, STAR_PLATINUM) == null, "the same player object after none starts to settle again");
+
+		// R775 gptui-3 F08: the Stand sent on joining is no gain, a Stand that turns into another while it settles is one
+		Object settling = new Object();
+		check(watch.tick(settling, null) == null && watch.tick(settling, null) == null, "a new player with no Stand yet");
+		check(watch.tick(settling, STAR_PLATINUM) == null, "the Stand sent on joining is no gain");
+		check(THE_WORLD.equals(watch.tick(settling, THE_WORLD)), "a Stand that turns into another while it settles is lost");
+		check(watch.tick(settling, THE_WORLD) == null && watch.tick(settling, null) == null
+				&& watch.tick(settling, THE_WORLD) == null, "the same Stand shown again while it settles is a gain");
+		check(watch.tick(settling, null) == null, "a Stand lost while it settles is no gain");
+		check(STAR_PLATINUM.equals(watch.tick(settling, STAR_PLATINUM)), "another Stand after none while it settles is lost");
+		watch.reset();
+		check(watch.tick(settling, THE_WORLD) == null && watch.tick(settling, THE_WORLD) == null,
+				"after a reset the Stand shown is the one the player had");
+	}
+
+	// R775 gptui-3 F09: the browse column lists every Stand while it has no room for its search, whatever was searched
+	private static void theHiddenSearchFiltersNothing() {
+		List<StandBrowseList.Row> all = List.of(new StandBrowseList.Row(null, Component.literal("Star Platinum"), STAR_PLATINUM.toString()),
+				new StandBrowseList.Row(null, Component.literal("The World"), THE_WORLD.toString()));
+		SearchQuery none = SearchQuery.parse("zzzz");
+		check(StandBrowseList.shownRows(all, none, true).isEmpty(), "a search that finds nothing lists nothing");
+		check(StandBrowseList.shownRows(all, none, false).equals(all), "a search hidden for want of room still filters");
+		check(StandBrowseList.shownRows(all, SearchQuery.parse("world"), true).equals(List.of(all.get(1))), "the search finds by name");
+		String list = compact(source("client/standskin/StandBrowseList.java"));
+		check(list.contains("search.visible=names;search.active=names;if(names!=searchShown){searchShown=names;filter();}"),
+				"the column does not list anew when its search shows or hides");
 	}
 
 	private static void theWatcherAsksForTheLoadedPickOfAGain() {
