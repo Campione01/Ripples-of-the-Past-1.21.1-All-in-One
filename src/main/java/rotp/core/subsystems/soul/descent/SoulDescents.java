@@ -84,6 +84,10 @@ public final class SoulDescents {
 		Descent descent = new Descent(source, length, body.position());
 		DESCENTS.put(body, descent);
 		body.stopRiding();
+		// stopped, not released: a drawn bow would shoot
+		if (body.isUsingItem()) {
+			body.stopUsingItem();
+		}
 		body.setDeltaMovement(Vec3.ZERO);
 		releaseTargets(level, body);
 		send(body, descent);
@@ -114,11 +118,15 @@ public final class SoulDescents {
 		if (descent == null) {
 			return false;
 		}
+		landed(body, descent);
+		return true;
+	}
+
+	private static void landed(LivingEntity body, Descent descent) {
 		if (!body.isRemoved()) {
 			PacketDistributor.sendToPlayersTrackingEntityAndSelf(body,
 					SoulDescentPayload.landing(body.getId(), descent.source, descent.ticks));
 		}
-		return true;
 	}
 
 	private static void send(LivingEntity body, Descent descent) {
@@ -131,23 +139,39 @@ public final class SoulDescents {
 		if (DESCENTS.isEmpty()) {
 			return;
 		}
-		List<LivingEntity> landing = new ArrayList<>();
-		for (LivingEntity body : List.copyOf(DESCENTS.keySet())) {
-			Descent descent = DESCENTS.get(body);
+		// a mob letting go of its target can call out to listeners that land or begin descents: each body's own descent
+		// is taken from before the loop, and passed over once it is no longer the body's
+		List<Map.Entry<LivingEntity, Descent>> held = new ArrayList<>(DESCENTS.size());
+		DESCENTS.forEach((body, descent) -> held.add(Map.entry(body, descent)));
+		List<Map.Entry<LivingEntity, Descent>> landing = new ArrayList<>();
+		for (Map.Entry<LivingEntity, Descent> entry : held) {
+			LivingEntity body = entry.getKey();
+			Descent descent = entry.getValue();
+			if (DESCENTS.get(body) != descent) {
+				continue;
+			}
 			if (body.isRemoved()) {
 				DESCENTS.remove(body);
 				continue;
 			}
-			if (++descent.elapsed >= descent.ticks || !body.isAlive()) {
-				landing.add(body);
+			if (!body.isAlive()) {
+				landing.add(entry);
 				continue;
 			}
 			hold(body, descent);
+			if (++descent.elapsed >= descent.ticks) {
+				landing.add(entry);
+				continue;
+			}
 			if (body.level() instanceof ServerLevel level) {
 				releaseTargets(level, body);
 			}
 		}
-		landing.forEach(SoulDescents::land);
+		for (Map.Entry<LivingEntity, Descent> entry : landing) {
+			if (DESCENTS.remove(entry.getKey(), entry.getValue())) {
+				landed(entry.getKey(), entry.getValue());
+			}
+		}
 	}
 
 	private static void hold(LivingEntity body, Descent descent) {
@@ -311,7 +335,11 @@ public final class SoulDescents {
 	@SubscribeEvent
 	public static void onLeaveLevel(EntityLeaveLevelEvent event) {
 		if (!event.getLevel().isClientSide() && event.getEntity() instanceof LivingEntity living) {
-			DESCENTS.remove(living);
+			Descent descent = DESCENTS.remove(living);
+			// a player still connected (to another dimension) is told, as its client holds it until the landing
+			if (descent != null && living instanceof ServerPlayer player && !player.hasDisconnected()) {
+				PacketDistributor.sendToPlayer(player, SoulDescentPayload.landing(player.getId(), descent.source, descent.ticks));
+			}
 		}
 	}
 
