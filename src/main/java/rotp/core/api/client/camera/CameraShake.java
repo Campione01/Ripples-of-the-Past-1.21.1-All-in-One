@@ -55,7 +55,22 @@ public final class CameraShake {
 		private long clock;
 		private int added;
 
-		private record Shake(float strength, int ticks, long start, float phase) {
+		private static final class Shake {
+			final float strength;
+			final int ticks;
+			final float phase;
+			/**
+			 * Its start on the clock, partial ticks in: the first frame that draws it, else the first tick after it came. A
+			 * request made between two ticks or inside one gets its whole length from then on, its peak included.
+			 */
+			double start = Double.NaN;
+
+			Shake(float strength, int ticks, float phase) {
+				this.strength = strength;
+				this.ticks = ticks;
+				this.phase = phase;
+			}
+
 			float envelope(float elapsed) {
 				if (elapsed < 0.0F || elapsed >= ticks) {
 					return 0.0F;
@@ -73,12 +88,17 @@ public final class CameraShake {
 			if (shakes.size() >= MAX_SHAKES) {
 				shakes.removeFirst();
 			}
-			shakes.add(new Shake(unit, Math.max(1, Math.min(MAX_TICKS, ticks)), clock, added++ * GOLDEN_ANGLE));
+			shakes.add(new Shake(unit, Math.max(1, Math.min(MAX_TICKS, ticks)), added++ * GOLDEN_ANGLE));
 		}
 
 		public void tick() {
 			clock++;
-			shakes.removeIf(shake -> clock - shake.start() >= shake.ticks());
+			for (Shake shake : shakes) {
+				if (Double.isNaN(shake.start)) {
+					shake.start = clock;
+				}
+			}
+			shakes.removeIf(shake -> clock - shake.start >= shake.ticks);
 		}
 
 		public boolean isEmpty() {
@@ -98,13 +118,18 @@ public final class CameraShake {
 		 */
 		public boolean angles(float partialTick, float playerStrength, float distortionEffects, float[] out) {
 			out[0] = out[1] = out[2] = 0.0F;
+			for (Shake shake : shakes) {
+				if (Double.isNaN(shake.start)) {
+					shake.start = clock + partialTick;
+				}
+			}
 			float scale = unit(playerStrength) * unit(distortionEffects);
 			Shake lead = null;
 			float peak = 0.0F;
 			float leadElapsed = 0.0F;
 			if (scale > 0.0F) {
 				for (Shake shake : shakes) {
-					float elapsed = clock - shake.start() + partialTick;
+					float elapsed = (float) (clock + partialTick - shake.start);
 					float envelope = shake.envelope(elapsed);
 					if (envelope > peak) {
 						peak = envelope;
@@ -117,9 +142,9 @@ public final class CameraShake {
 				return false;
 			}
 			float degrees = MAX_DEGREES * peak * scale;
-			out[0] = degrees * (float) Math.sin(leadElapsed * PITCH_RATE + lead.phase());
-			out[1] = degrees * 0.8F * (float) Math.sin(leadElapsed * YAW_RATE + lead.phase() * 1.7F);
-			out[2] = degrees * 0.6F * (float) Math.sin(leadElapsed * ROLL_RATE + lead.phase() * 2.3F);
+			out[0] = degrees * (float) Math.sin(leadElapsed * PITCH_RATE + lead.phase);
+			out[1] = degrees * 0.8F * (float) Math.sin(leadElapsed * YAW_RATE + lead.phase * 1.7F);
+			out[2] = degrees * 0.6F * (float) Math.sin(leadElapsed * ROLL_RATE + lead.phase * 2.3F);
 			return true;
 		}
 
