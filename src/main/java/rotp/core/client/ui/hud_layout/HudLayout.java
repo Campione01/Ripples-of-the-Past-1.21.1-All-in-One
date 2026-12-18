@@ -43,6 +43,7 @@ public final class HudLayout {
 	private static long frameNumber;
 	private static Pass pass = Pass.MAIN;
 	@Nullable private static HudPacker.Result packed;
+	private static boolean packing;
 	@Nullable private static HudPacker.Result mainPacked;
 	@Nullable private static Map<String, HudPlacement> draft;
 	private static Set<String> previewed = Set.of();
@@ -129,11 +130,26 @@ public final class HudLayout {
 		pass = Pass.MAIN;
 	}
 
+	/**
+	 * This pass's packing. Asking for it while it is being made (from a spec's visibility test or box) throws; a
+	 * visibility test that does so counts as hidden, logged once ({@link #visible}).
+	 */
 	private static HudPacker.Result packed() {
-		if (packed == null) {
-			packed = HudPacker.pack(frame(), specs.values(), HudLayout::shownForPacking, HudLayout::moved);
+		HudPacker.Result result = packed;
+		if (result == null) {
+			if (packing) {
+				throw new IllegalStateException("The HUD layout is being packed: a visibility test or box may not ask for it");
+			}
+			packing = true;
+			try {
+				result = HudPacker.pack(frame(), specs.values(), HudLayout::shownForPacking, HudLayout::moved);
+			}
+			finally {
+				packing = false;
+			}
+			packed = result;
 		}
-		return packed;
+		return result;
 	}
 
 	private static boolean shownForPacking(HudSpec spec) {
@@ -178,13 +194,13 @@ public final class HudLayout {
 		return new Pushed(graphics.pose(), fixed);
 	}
 
-	/** Whether the element shows this pass: its own test, and not a loser of the XP slot. */
+	/** Whether the element shows this pass: its own test, and not a loser of the XP slot (only a claimant can lose it). */
 	public static boolean shown(String id) {
 		HudSpec spec = spec(id);
 		if (spec == null || !visible(spec)) {
 			return false;
 		}
-		return !packed().slotLosers().contains(spec.id());
+		return spec.xpSlot() <= 0 || !packed().slotLosers().contains(spec.id());
 	}
 
 	/** Whether the player placed it: a saved entry, or one in the editor's draft. */
@@ -195,7 +211,7 @@ public final class HudLayout {
 
 	public static boolean isSlotLoser(String id) {
 		HudSpec spec = spec(id);
-		return spec != null && packed().slotLosers().contains(spec.id());
+		return spec != null && spec.xpSlot() > 0 && packed().slotLosers().contains(spec.id());
 	}
 
 	/** Whether vanilla's experience bar and level give way this frame: a claimant took the slot, or a moved one shows. */
