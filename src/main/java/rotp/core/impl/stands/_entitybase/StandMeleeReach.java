@@ -396,13 +396,16 @@ public final class StandMeleeReach {
 
 	/** The input is the world distance to the target's near edge less the original one-block gap. */
 	public static double flyOutOffset(StandEntity stand, Entity target, double offsetToTarget, double minOffset, double maxOffset) {
-		if (!reachesOut(stand)) {
+		LivingEntity user = stand.getUser();
+		if (user == null) {
 			return Mth.clamp(offsetToTarget, minOffset, maxOffset);
 		}
-		LivingEntity user = stand.getUser();
-		double reachScale = StandUserSize.of(stand).reachScale();
 		// The synced offset is relative. StandOffsetFromUser applies the horizontal scale when placing the Stand.
 		double horizontalScale = stand.offsetFromUser.horizontalScale(user);
+		if (!reachesOut(stand)) {
+			return Mth.clamp(offsetToTarget / horizontalScale, minOffset, maxOffset);
+		}
+		double reachScale = StandUserSize.of(stand).reachScale();
 		double worldOffset = offsetToTarget + (1.0D - reachScale);
 		double frontOffset = Mth.clamp(worldOffset / horizontalScale, minOffset, maxOffset);
 		double reach = stand.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE);
