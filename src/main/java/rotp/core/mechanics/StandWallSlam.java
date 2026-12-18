@@ -90,7 +90,8 @@ final class StandWallSlam {
 				case RING, PLAY -> StandRedstoneUtil.ringOrPlay(level, pos, target, face);
 				case COLLAPSE -> {
 					if (level.getBlockState(pos).is(Blocks.SCAFFOLDING) && StandBlockBreaking.hit(level, pos, stand)) {
-						level.destroyBlock(pos, true, stand);
+						LivingEntity user = stand.getUser();
+						level.destroyBlock(pos, user == null || JojoModUtil.dropBrokenBlock(user), stand);
 					}
 				}
 				}

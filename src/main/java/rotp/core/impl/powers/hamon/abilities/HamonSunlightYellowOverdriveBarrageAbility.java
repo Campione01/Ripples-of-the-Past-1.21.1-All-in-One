@@ -293,6 +293,9 @@ public class HamonSunlightYellowOverdriveBarrageAbility extends HamonActionRunti
 		}
 
 		private static void vanillaAttackPreservingInvulnerability(LivingEntity user, LivingEntity target) {
+			if (!HamonAbilityHelpers.reachesWithOwnBlow(user, target)) {
+				return;
+			}
 			int invulTicks = target.invulnerableTime;
 			if (user instanceof Player player) {
 				player.attack(target);

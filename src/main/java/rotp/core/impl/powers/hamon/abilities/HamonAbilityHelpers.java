@@ -357,6 +357,14 @@ public final class HamonAbilityHelpers {
 		return HamonTargetRedirects.aim(user, LivingComponentAction.getAimTarget(user));
 	}
 
+	/**
+	 * 1.16 made a player's own blow on what his crosshair picked, within his reach. A conductor
+	 * ({@link HamonTargetRedirects}) carries the Hamon to a farther target, not the fist or weapon.
+	 */
+	public static boolean reachesWithOwnBlow(LivingEntity attacker, Entity target) {
+		return !(attacker instanceof Player player) || player.canInteractWithEntity(target, 1.0D);
+	}
+
 	public static void doMeleeAttack(LivingEntity attacker, LivingEntity target) {
 		if (attacker instanceof Player player) {
 			player.attack(target);

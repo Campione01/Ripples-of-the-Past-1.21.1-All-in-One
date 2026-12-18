@@ -138,7 +138,9 @@ public class HamonOverdriveBeatAbility extends HamonActionRuntimeAbility {
 					hamon.syncOnUpdate(user);
 				}
 			}
-			HamonAbilityHelpers.doMeleeAttack(user, livingTarget);
+			if (HamonAbilityHelpers.reachesWithOwnBlow(user, livingTarget)) {
+				HamonAbilityHelpers.doMeleeAttack(user, livingTarget);
+			}
 			if (user instanceof Player player) {
 				player.resetAttackStrengthTicker();
 			}

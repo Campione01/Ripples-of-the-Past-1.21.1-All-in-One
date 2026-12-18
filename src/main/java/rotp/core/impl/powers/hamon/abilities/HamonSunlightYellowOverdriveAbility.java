@@ -341,7 +341,9 @@ public class HamonSunlightYellowOverdriveAbility extends HamonActionRuntimeAbili
 				if (ability.isRequiredHandFree(user)) {
 					doHamonAttack(user, livingTarget, ability);
 				}
-				HamonAbilityHelpers.doMeleeAttack(user, livingTarget);
+				if (HamonAbilityHelpers.reachesWithOwnBlow(user, livingTarget)) {
+					HamonAbilityHelpers.doMeleeAttack(user, livingTarget);
+				}
 				if (user instanceof Player player) {
 					player.resetAttackStrengthTicker();
 				}
