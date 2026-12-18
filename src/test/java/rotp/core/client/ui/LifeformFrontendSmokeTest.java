@@ -4,10 +4,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.lwjgl.glfw.GLFW;
+
 import rotp.core.api.creature.LifeformBudget;
 import rotp.core.api.creature.LifeformBudgets;
 import rotp.core.api.creature.LifeformCopies;
 import rotp.core.api.creature.LifeformGene;
+import rotp.core.client.input.controlscheme.ClientKey;
 import rotp.core.client.render.creature.CreatureHidingMarker;
 import rotp.core.client.render.creature.CreatureOutlineRenderer;
 import rotp.core.client.ui.hud_power.BarSlices;
@@ -25,6 +28,8 @@ import rotp.core.impl.stands.goldexperience.client.LifeformFrame;
 import rotp.core.impl.stands.goldexperience.client.LifeformPointsMeter;
 import rotp.core.impl.stands.goldexperience.client.LifeformPortrait;
 import rotp.core.subsystems.creature.CreatureMark;
+
+import com.mojang.blaze3d.platform.InputConstants;
 
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
@@ -54,6 +59,7 @@ public final class LifeformFrontendSmokeTest {
 		CHECKS.put("verifyMenuBudget", LifeformFrontendSmokeTest::verifyMenuBudget);
 		CHECKS.put("verifyGeneIcon", LifeformFrontendSmokeTest::verifyGeneIcon);
 		CHECKS.put("verifyNameOnceAndOwnStandIcon", LifeformFrontendSmokeTest::verifyNameOnceAndOwnStandIcon);
+		CHECKS.put("verifyMenuScancodeKey", LifeformFrontendSmokeTest::verifyMenuScancodeKey);
 	}
 
 	private LifeformFrontendSmokeTest() {}
@@ -585,6 +591,25 @@ public final class LifeformFrontendSmokeTest {
 
 	// The lifeform menu's meter from the roster packet: its budget, and as records the rows still holding points (a
 	// counting one until it turns permanent, a gene copy until it turns back); a copy's time counts on from the rows.
+	// R775 gptui: a key GLFW knows only by its scancode (a JIS conversion key) opens the menu like any other: down while
+	// the input handler holds its press, so its repeats never close the menu, let go when its release comes to the menu
+	private static void verifyMenuScancodeKey() {
+		ClientKey conversion = ClientKey.make(InputConstants.Type.SCANCODE, 121);
+		check(GoldExperienceLifeformsScreen.releasesOpeningScancode(conversion, GLFW.GLFW_KEY_UNKNOWN, 121),
+				"the opening key's release does not let go of it");
+		check(!GoldExperienceLifeformsScreen.releasesOpeningScancode(conversion, GLFW.GLFW_KEY_UNKNOWN, 123)
+				&& !GoldExperienceLifeformsScreen.releasesOpeningScancode(ClientKey.make(InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_G),
+						GLFW.GLFW_KEY_G, 34)
+				&& !GoldExperienceLifeformsScreen.releasesOpeningScancode(null, GLFW.GLFW_KEY_UNKNOWN, 121),
+				"another key's release lets go of the opening key");
+		String screen = source("impl/stands/goldexperience/client/GoldExperienceLifeformsScreen.java");
+		check(screen.contains("caseSCANCODE->!scancodeLetGo&&minecraft.isWindowActive()&&InputHandler.getInstance().isHeld(key,null);"),
+				"a scancode key is let go at once, so its repeats close the menu it opened");
+		check(screen.contains("publicbooleankeyReleased(intkeyCode,intscanCode,intmodifiers){if(releasesOpeningScancode(openedBy,"
+				+ "keyCode,scanCode)){scancodeLetGo=true;}returnsuper.keyReleased(keyCode,scanCode,modifiers);}"),
+				"the menu misses the opening key's release");
+	}
+
 	private static void verifyMenuBudget() {
 		java.util.function.Function<Object[], GoldExperienceLifeformRoster.Row> row = values -> new GoldExperienceLifeformRoster.Row(
 				(java.util.UUID) values[0], ResourceLocation.withDefaultNamespace((String) values[1]), Component.literal((String) values[1]),
