@@ -470,7 +470,7 @@ public class JojoModConfig {
 					builder.comment("Whether or not all of the abilities are unlocked after gaining a Stand in Survival.")
 					.translation("jojo.config.skipStandProgression")
 					.define("skipStandProgression", false), false);
-			resolveLvlPoints = ConfigValue.fromSpec(
+			resolveLvlPoints = ConfigValue.doublesFromSpec(
 					builder.comment("Max resolve points at each Resolve level (starting from 0).",
 							"Decrease these values to make getting to each level easier.",
 							"All values must be higher than 0.")
@@ -750,25 +750,25 @@ public class JojoModConfig {
 							() -> 20, JojoModConfig::isNonNegativeInteger),
 					defaultTechniqueSkillRequirements());
 			builder.pop();
-			maxBloodMultiplier = ConfigValue.fromSpec(
+			maxBloodMultiplier = ConfigValue.doublesFromSpec(
 					builder.comment("Max vampire blood multiplier by difficulty.",
 							"Values are used for Peaceful, Easy, Normal and Hard respectively.")
 					.translation("jojo.config.maxBloodMultiplier")
 					.defineList("maxBloodMultiplier", JojoModConfig::defaultMaxBloodMultiplier,
 							JojoModConfig::isPositiveFiniteDouble), defaultMaxBloodMultiplier());
-			bloodDrainMultiplier = ConfigValue.fromSpec(
+			bloodDrainMultiplier = ConfigValue.doublesFromSpec(
 					builder.comment("Blood and energy gain multiplier from blood-draining abilities by difficulty.",
 							"Values are used for Peaceful, Easy, Normal and Hard respectively.")
 					.translation("jojo.config.bloodDrainMultiplier")
 					.defineList("bloodDrainMultiplier", JojoModConfig::defaultBloodDrainMultiplier,
 							JojoModConfig::isNonNegativeFiniteDouble), defaultBloodDrainMultiplier());
-			bloodTickDown = ConfigValue.fromSpec(
+			bloodTickDown = ConfigValue.doublesFromSpec(
 					builder.comment("Vampire blood decrease per tick by difficulty.",
 							"Values are used for Peaceful, Easy, Normal and Hard respectively.")
 					.translation("jojo.config.bloodTickDown")
 					.defineList("bloodTickDown", JojoModConfig::defaultBloodTickDown,
 							JojoModConfig::isNonNegativeFiniteDouble), defaultBloodTickDown());
-			bloodHealCost = ConfigValue.fromSpec(
+			bloodHealCost = ConfigValue.doublesFromSpec(
 					builder.comment("Blood consumed for each point of natural healing by difficulty.",
 							"Values are used for Peaceful, Easy, Normal and Hard respectively.")
 					.translation("jojo.config.bloodHealCost")
@@ -1314,6 +1314,29 @@ public class JojoModConfig {
 		private static <T> ConfigValue<T> fromSpec(ModConfigSpec.ConfigValue<T> value, T defaultValue) {
 			return new ConfigValue<>(defaultValue, value::get, null);
 		}
+
+		/**
+		 * A list of decimals read as Doubles: a whole number written by hand ("resolveLvlPoints = [10, 20]") passes the
+		 * list's check but comes back an Integer, which its readers cast to Double. Read once for each list the spec holds.
+		 */
+		private static ConfigValue<List<? extends Double>> doublesFromSpec(ModConfigSpec.ConfigValue<List<? extends Double>> value,
+				List<? extends Double> defaultValue) {
+			java.util.concurrent.atomic.AtomicReference<DoublesRead> last = new java.util.concurrent.atomic.AtomicReference<>();
+			return new ConfigValue<>(defaultValue, () -> {
+				List<?> raw = value.get();
+				if (raw == null) {
+					return null;
+				}
+				DoublesRead read = last.get();
+				if (read == null || read.raw() != raw) {
+					read = new DoublesRead(raw, raw.stream().map(element -> ((Number) element).doubleValue()).toList());
+					last.set(read);
+				}
+				return read.doubles();
+			}, null);
+		}
+
+		private record DoublesRead(List<?> raw, List<Double> doubles) {}
 
 		private static <T> ConfigValue<T> synced(T defaultValue) {
 			return new ConfigValue<>(defaultValue, null, null);
