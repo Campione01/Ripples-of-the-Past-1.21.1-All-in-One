@@ -29,17 +29,27 @@ public final class WheelHollowReadout {
 	 * on the crosshair at ({@code crossX}, {@code crossY}) from the centre: the wheel then names it in its paper tooltip.
 	 */
 	public static Layout layout(int[] widths, int lineHeight, boolean icon, double crossX, double crossY) {
+		return layout(widths, lineHeight, icon, crossX, crossY, 1);
+	}
+
+	/**
+	 * The same for a wheel drawn at {@code scale}: the crosshair is the screen's, so on a wheel drawn smaller it takes more
+	 * of the wheel's units.
+	 */
+	public static Layout layout(int[] widths, int lineHeight, boolean icon, double crossX, double crossY, float scale) {
 		int lines = widths.length;
 		if (lines == 0 || lines > MAX_LINES) {
 			return null;
 		}
+		double half = (CROSSHAIR_HALF + AIR) / Math.min(1.0, scale > 0 ? scale : 1.0);
 		int[] tops = new int[lines];
-		int bottomTop = -(CROSSHAIR_HALF + AIR) - lineHeight;
+		int bottomTop = -(int) Math.ceil(half) - lineHeight;
 		for (int i = 0; i < lines; i++) {
 			int top = bottomTop - (lines - 1 - i) * lineHeight;
 			int left = -widths[i] / 2;
 			int right = left + widths[i] + 1;
-			if (!inside(left, top, right, top + lineHeight) || onCrosshair(left, top, right, top + lineHeight, crossX, crossY)) {
+			if (!inside(left, top, right, top + lineHeight)
+					|| onCrosshair(left, top, right, top + lineHeight, crossX, crossY, half)) {
 				return null;
 			}
 			tops[i] = top;
@@ -49,7 +59,7 @@ public final class WheelHollowReadout {
 			int top = tops[0] - ICON_GAP - ICON_SIZE;
 			int left = -ICON_SIZE / 2;
 			if (inside(left, top, left + ICON_SIZE, top + ICON_SIZE)
-					&& !onCrosshair(left, top, left + ICON_SIZE, top + ICON_SIZE, crossX, crossY)) {
+					&& !onCrosshair(left, top, left + ICON_SIZE, top + ICON_SIZE, crossX, crossY, half)) {
 				iconTop = top;
 			}
 		}
@@ -63,8 +73,7 @@ public final class WheelHollowReadout {
 		return Math.hypot(x, y) <= CLEAR_RADIUS;
 	}
 
-	static boolean onCrosshair(int left, int top, int right, int bottom, double crossX, double crossY) {
-		double half = CROSSHAIR_HALF + AIR;
+	static boolean onCrosshair(int left, int top, int right, int bottom, double crossX, double crossY, double half) {
 		return left < crossX + half && crossX - half < right && top < crossY + half && crossY - half < bottom;
 	}
 }

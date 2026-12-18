@@ -315,6 +315,14 @@ public final class WheelFramesSmokeTest {
 					&& Math.hypot((width + 1) / 2.0, layout.lineTops()[0]) <= WheelRingArt.INNER_RADIUS - 3,
 					"a wrapped line of " + width + " fits above the crosshair inside the hollow");
 		}
+		// the crosshair is the screen's: on a wheel drawn smaller it takes more of the wheel's units (12 of them at 0.75)
+		for (float scale : new float[] {1.0F, 0.85F, 0.75F, 0.5F}) {
+			WheelHollowReadout.Layout scaled = WheelHollowReadout.layout(new int[] {60}, 9, false, 0, 0, scale);
+			require(scaled != null && (scaled.lineTops()[0] + 9) * scale <= -(WheelHollowReadout.CROSSHAIR_HALF + WheelHollowReadout.AIR),
+					"at " + scale + " the name's foot stays a pixel above the crosshair on the screen");
+		}
+		require(WheelHollowReadout.layout(new int[] {60}, 9, true, 0, 0, 1.5F).lineTops()[0] == -18,
+				"a wheel drawn larger keeps the name where it was");
 	}
 
 	/** The R775 reach line's pluses stay apart at every wheel scale; the classic dots are R773's. */
