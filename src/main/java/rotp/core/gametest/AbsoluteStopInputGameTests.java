@@ -55,7 +55,7 @@ import rotp.core.subsystems.timestop.TimeStopState;
 public final class AbsoluteStopInputGameTests {
 	private AbsoluteStopInputGameTests() {}
 
-	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	@GameTest(template = "empty", batch = GameTestBatches.ABSOLUTE_TIME_STOP)
 	public static void absoluteStopRejectsStandControlPackets(GameTestHelper helper) {
 		try (Scene scene = new Scene(helper)) {
 			StandEntity stand = scene.stand;
@@ -95,7 +95,7 @@ public final class AbsoluteStopInputGameTests {
 		helper.succeed();
 	}
 
-	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	@GameTest(template = "empty", batch = GameTestBatches.ABSOLUTE_TIME_STOP)
 	public static void absoluteStopRejectsStandItemPackets(GameTestHelper helper) {
 		try (Scene scene = new Scene(helper)) {
 			StandEntity stand = scene.stand;

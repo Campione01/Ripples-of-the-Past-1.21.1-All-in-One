@@ -24,6 +24,15 @@ final class GameTestBatches {
 	 */
 	static final String TIME_STOP = "jojo_ripples_time_stop";
 
+	/**
+	 * Batch for tests that put an absolute stop over their own cells. The start of an absolute stop drops the held keys,
+	 * queued presses and pending double presses of every entity it holds, and that loss outlasts the stop: one put and
+	 * ended in the same tick in TIME_STOP still wiped a neighbour cell's first press, depending on where the random test
+	 * grid fell. Only such tests run here, each one within its own tick, so none of them waits on an input another one
+	 * drops. A test that puts its absolute stop far from every test cell stays in TIME_STOP.
+	 */
+	static final String ABSOLUTE_TIME_STOP = "jojo_ripples_absolute_time_stop";
+
 	/** The heavy-pulse suite needs normal-time inputs between its own stopped-target cases. */
 	static final String DETACHED_HEAVY_TIME_STOP = "jojo_ripples_detached_heavy_time_stop";
 

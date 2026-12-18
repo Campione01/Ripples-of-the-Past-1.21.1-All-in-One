@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -29,7 +30,9 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
  * every method that starts a time stop (directly, through a helper of its own file, or through a qualified helper of
  * another gametest file) and checks the compiled @GameTest batch of every marked test. A marked test that also goes
  * on in a later tick and does not move its stop far away holds the stop over the shared batch's cells: it must be one
- * of the ISOLATED tests, whose batches hold nothing else.
+ * of the ISOLATED tests, whose batches hold nothing else. A test that may put an absolute stop over its own cells runs
+ * in ABSOLUTE_TIME_STOP, and only such tests run there: the pin follows the absolute flag a helper passes on as its own
+ * parameter (withAbsolute(absolute)) to the argument of each call, and counts a policy whose absolute() returns true.
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -108,8 +111,34 @@ public final class GameTestBatchSourcePinGameTests {
 	// Detector self-check for the held stops: one that is held in place, one that is moved far away.
 	private static final String MUST_HOLD_IN_PLACE = "TheWorldHeavyShoutAndImpactGameTests.frozenBoatHurtByHeavyPunchSoundsOnTimeResume";
 	private static final String MUST_MOVE_AWAY = "TimeStopLowStaminaGameTests.lowStaminaTimeStopStartsEmptiesTheBarAndEndsOnItsFirstTick";
+	// The start of an absolute stop drops the held and queued inputs of every entity it holds (GameTestBatches
+	// .ABSOLUTE_TIME_STOP). A flag a helper passes on as its own parameter is followed to the argument of each call; false
+	// is not absolute, any other expression may be, and so is a policy whose absolute() returns true.
+	private static final Pattern WITH_ABSOLUTE = Pattern.compile("\\.\\s*withAbsolute\\s*\\(");
+	private static final String ABSOLUTE_POLICY = "booleanabsolute(){returntrue;}";
+	private static final Pattern POLICY_FIELD =
+			Pattern.compile("([\\w$]+)\\s*=\\s*new\\s+TimeStopBehaviorPolicy\\s*\\(\\s*\\)\\s*\\{");
+	// Tests that put their absolute stop far from every test cell, so they stay in the shared batch.
+	private static final Map<String, String> FAR_ABSOLUTE = Map.of(
+			"AbsoluteTimeStopGameTests.nestedOrdinaryStopCountsAndCharges", "an off-grid cell",
+			"TimeStopSuspensionGameTests.retryableSwiftVetoKeepsTheOriginalHold", "the off-grid Swift destination",
+			"WorldEffectsGameTests.worldEffectStopListsOnlyOrdinaryStops", "FAR_AWAY");
+	// Detector self-check: a literal flag, a flag passed down two helpers, a policy, a flag of a loop, a flag passed down
+	// overloads; and the same helpers called with false.
+	private static final List<String> MUST_BE_ABSOLUTE = List.of(
+			"AbsoluteStopInputGameTests.absoluteStopRejectsStandControlPackets",
+			"AbsoluteTimeStopGameTests.absoluteStopDiscardsHeldAndBufferedInputs",
+			"AbsoluteTimeStopGameTests.absolutePolicyFlagRoundTripsToClient",
+			"StandMovesInStoppedTimeGameTests.aHeldUsersStandKeepsItsAbilitiesWhileItMovesInTheStop",
+			"StandMovesInStoppedTimeGameTests.anAbsoluteStopHoldsTheUserOfAStandItLeavesFree",
+			"TimeStopTargetReleaseGameTests.standTargetReleaseRespectsOwnCasterOwnedAndAbsoluteStops");
+	private static final List<String> MUST_NOT_BE_ABSOLUTE = List.of(
+			"AbsoluteTimeStopGameTests.ordinaryStopKeepsLegacyMovement",
+			"StandMovesInStoppedTimeGameTests.aHeldUsersQueuedPressGoesOffThroughAStandThatMovesInTheStop",
+			"StandMovesInStoppedTimeGameTests.aRewindLeavesTheStopOfAUserItDoesNotReach",
+			"TimeStopTargetReleaseGameTests.standTargetReleaseReachesSelfAndTrackersUntilTheSegmentEnds");
 	private static final Pattern DECLARATION = Pattern.compile(
-			"([\\w$]+(?:<[^;{}()]*>)?(?:\\[\\])*)\\s+([\\w$]+)\\s*\\([^;{}]*?\\)\\s*(?:throws\\s+[\\w.$,\\s]+)?\\{");
+			"([\\w$]+(?:<[^;{}()]*>)?(?:\\[\\])*)\\s+([\\w$]+)\\s*\\(([^;{}]*?)\\)\\s*(?:throws\\s+[\\w.$,\\s]+)?\\{");
 	private static final Set<String> NOT_A_TYPE = Set.of("new", "return", "throw", "else", "case", "yield", "assert");
 	private static final Set<String> NOT_A_NAME = Set.of("if", "for", "while", "switch", "catch", "synchronized", "try",
 			"do");
@@ -172,10 +201,28 @@ public final class GameTestBatchSourcePinGameTests {
 			problems.add("these gametests hold a time stop over their cells and register no GameTestListener to remove it"
 					+ " when they fail or time out, so it freezes the next batch: " + noCleanup);
 		}
+		Map<String, Set<String>> absolute = absoluteMethods(sources);
+		for (String anchor : MUST_BE_ABSOLUTE) {
+			if (!marks(absolute, anchor)) {
+				problems.add("the absolute-stop detector lost " + anchor);
+			}
+		}
+		for (String anchor : MUST_NOT_BE_ABSOLUTE) {
+			if (marks(absolute, anchor)) {
+				problems.add("the absolute-stop detector wrongly marks " + anchor);
+			}
+		}
+		for (String far : FAR_ABSOLUTE.keySet()) {
+			if (!marks(absolute, far) || !marks(movingAway, far)) {
+				problems.add("FAR_ABSOLUTE lists " + far + ", which no longer moves an absolute stop away to "
+						+ FAR_ABSOLUTE.get(far));
+			}
+		}
 		ClassLoader loader = GameTestBatchSourcePinGameTests.class.getClassLoader();
 		List<String> wrongBatch = new ArrayList<>();
 		List<String> heldInShared = new ArrayList<>();
 		List<String> sharedIsolated = new ArrayList<>();
+		List<String> notAbsolute = new ArrayList<>();
 		int tests = 0;
 		for (String file : sources.bodies().keySet()) {
 			Class<?> type;
@@ -194,11 +241,16 @@ public final class GameTestBatchSourcePinGameTests {
 				if (ISOLATED.containsValue(test.batch()) && !test.batch().equals(ISOLATED.get(name))) {
 					sharedIsolated.add(name + " (batch " + test.batch() + ")");
 				}
-				if (!marks(starting, name)) {
+				boolean putsAbsolute = marks(absolute, name) && !FAR_ABSOLUTE.containsKey(name);
+				if (test.batch().equals(GameTestBatches.ABSOLUTE_TIME_STOP) && !putsAbsolute) {
+					notAbsolute.add(name);
+				}
+				if (!marks(starting, name) && !putsAbsolute) {
 					continue;
 				}
 				tests++;
-				String requiredBatch = ISOLATED.getOrDefault(name, GameTestBatches.TIME_STOP);
+				String requiredBatch = ISOLATED.getOrDefault(name,
+						putsAbsolute ? GameTestBatches.ABSOLUTE_TIME_STOP : GameTestBatches.TIME_STOP);
 				if (!requiredBatch.equals(test.batch())) {
 					wrongBatch.add(name + " (batch " + test.batch() + ", required " + requiredBatch + ")");
 				}
@@ -220,6 +272,10 @@ public final class GameTestBatchSourcePinGameTests {
 		if (!sharedIsolated.isEmpty()) {
 			problems.add("these gametests share an isolated time stop batch: " + sharedIsolated);
 		}
+		if (!notAbsolute.isEmpty()) {
+			problems.add("these gametests run in the absolute time stop batch, where an absolute stop may drop their inputs,"
+					+ " but put no absolute stop over their own cells: " + notAbsolute);
+		}
 		return problems;
 	}
 
@@ -240,8 +296,15 @@ public final class GameTestBatchSourcePinGameTests {
 		return names != null && names.contains(classAndMethod.substring(dot + 1));
 	}
 
-	/** File (class) name -> method name -> body; the files that import TimeStopState.Instance. */
-	record Sources(Map<String, Map<String, String>> bodies, Set<String> importsInstance) {}
+	/**
+	 * File (class) name -> method name -> body; the files that import TimeStopState.Instance; file name -> its declarations,
+	 * overloads apart; file name -> its fields that hold a policy whose absolute() returns true.
+	 */
+	record Sources(Map<String, Map<String, String>> bodies, Set<String> importsInstance,
+			Map<String, List<Declaration>> declarations, Map<String, Set<String>> absolutePolicies) {}
+
+	/** A method or constructor: its return type (or modifier), its parameter types and names, its body. */
+	record Declaration(String name, String returnType, List<String> paramTypes, List<String> paramNames, String body) {}
 
 	/** File (class) name -> names of its methods that start a time stop. */
 	static Map<String, Set<String>> startingMethods(Path dir) throws IOException {
@@ -256,6 +319,8 @@ public final class GameTestBatchSourcePinGameTests {
 	static Sources read(Path dir) throws IOException {
 		Map<String, Map<String, String>> bodies = new TreeMap<>();
 		Set<String> importsInstance = new TreeSet<>();
+		Map<String, List<Declaration>> declarations = new TreeMap<>();
+		Map<String, Set<String>> absolutePolicies = new TreeMap<>();
 		List<Path> files;
 		try (Stream<Path> list = Files.list(dir)) {
 			files = list.filter(path -> path.getFileName().toString().endsWith(".java")).sorted().toList();
@@ -271,18 +336,231 @@ public final class GameTestBatchSourcePinGameTests {
 				importsInstance.add(name);
 			}
 			Map<String, String> methods = new TreeMap<>();
+			List<Declaration> declared = new ArrayList<>();
 			Matcher matcher = DECLARATION.matcher(source);
 			while (matcher.find()) {
 				if (NOT_A_TYPE.contains(matcher.group(1)) || NOT_A_NAME.contains(matcher.group(2))) {
 					continue;
 				}
 				int open = matcher.end() - 1;
+				String body = source.substring(open, bodyEnd(source, open));
 				// overloads share one entry
-				methods.merge(matcher.group(2), source.substring(open, bodyEnd(source, open)), String::concat);
+				methods.merge(matcher.group(2), body, String::concat);
+				List<String> types = new ArrayList<>();
+				List<String> names = new ArrayList<>();
+				for (String parameter : split(matcher.group(3), "<([")) {
+					String plain = parameter.replaceAll("@[\\w.$]+", " ").replaceAll("\\bfinal\\b", " ").strip();
+					int last = plain.lastIndexOf(' ');
+					if (last > 0) {
+						types.add(compact(plain.substring(0, last)));
+						names.add(plain.substring(last + 1));
+					}
+				}
+				declared.add(new Declaration(matcher.group(2), matcher.group(1), types, names, body));
 			}
 			bodies.put(name, methods);
+			declarations.put(name, declared);
+			Matcher policy = POLICY_FIELD.matcher(source);
+			while (policy.find()) {
+				int open = policy.end() - 1;
+				if (compact(source.substring(open, bodyEnd(source, open))).contains(ABSOLUTE_POLICY)) {
+					absolutePolicies.computeIfAbsent(name, key -> new TreeSet<>()).add(policy.group(1));
+				}
+			}
 		}
-		return new Sources(bodies, importsInstance);
+		return new Sources(bodies, importsInstance, declarations, absolutePolicies);
+	}
+
+	/**
+	 * File (class) name -> names of its methods (any overload) that may put an absolute stop: one that passes withAbsolute
+	 * anything but false, names an absolute policy, or calls a method that does, or that passes such a method's flag
+	 * anything but false. A method that passes its own parameter on as the flag is absolute where it is called so.
+	 */
+	static Map<String, Set<String>> absoluteMethods(Sources sources) {
+		Map<String, List<Declaration>> files = sources.declarations();
+		Map<Declaration, AbsoluteFlag> flags = new IdentityHashMap<>();
+		files.values().forEach(declared -> declared.forEach(declaration -> flags.put(declaration, new AbsoluteFlag())));
+		boolean changed = true;
+		while (changed) {
+			changed = false;
+			for (Map.Entry<String, List<Declaration>> file : files.entrySet()) {
+				Set<String> policies = sources.absolutePolicies().getOrDefault(file.getKey(), Set.of());
+				for (Declaration declaration : file.getValue()) {
+					AbsoluteFlag flag = flags.get(declaration);
+					if (flag.always) {
+						continue;
+					}
+					int passedOn = flag.fromParams.size();
+					flag.always = putsAbsolute(file.getKey(), declaration, files, flags, policies, flag.fromParams);
+					changed |= flag.always || flag.fromParams.size() != passedOn;
+				}
+			}
+		}
+		Map<String, Set<String>> marked = new TreeMap<>();
+		files.forEach((file, declared) -> declared.stream().filter(declaration -> flags.get(declaration).any())
+				.forEach(declaration -> marked.computeIfAbsent(file, key -> new TreeSet<>()).add(declaration.name())));
+		return marked;
+	}
+
+	/** Whether a declaration may put an absolute stop whatever its arguments, and which parameters pass the flag on. */
+	private static final class AbsoluteFlag {
+		private boolean always;
+		private final Set<Integer> fromParams = new TreeSet<>();
+
+		private boolean any() {
+			return always || !fromParams.isEmpty();
+		}
+	}
+
+	// True when the declaration may put an absolute stop whatever its arguments; adds the parameters it passes on as one.
+	private static boolean putsAbsolute(String file, Declaration declaration, Map<String, List<Declaration>> files,
+			Map<Declaration, AbsoluteFlag> flags, Set<String> policies, Set<Integer> fromParams) {
+		String body = declaration.body();
+		String compactBody = compact(body);
+		if (compactBody.contains(ABSOLUTE_POLICY)) {
+			return true;
+		}
+		for (String policy : policies) {
+			if (Pattern.compile("(?<![\\w$])" + Pattern.quote(policy) + "(?![\\w$])").matcher(body).find()) {
+				return true;
+			}
+		}
+		Matcher with = WITH_ABSOLUTE.matcher(body);
+		while (with.find()) {
+			List<String> arguments = arguments(body, with.end() - 1);
+			if (arguments.size() != 1 || passesAbsolute(arguments.get(0), declaration, fromParams)) {
+				return true;
+			}
+		}
+		for (Map.Entry<String, List<Declaration>> callee : files.entrySet()) {
+			boolean sameFile = callee.getKey().equals(file);
+			if (!sameFile && !body.contains(callee.getKey())) {
+				continue;
+			}
+			String qualifier = sameFile ? "" : Pattern.quote(callee.getKey()) + "\\s*\\.\\s*";
+			Set<String> flagged = new TreeSet<>();
+			for (Declaration target : callee.getValue()) {
+				if (flags.get(target).any()) {
+					flagged.add(target.name());
+				}
+			}
+			for (String name : flagged) {
+				if (!body.contains(name)) {
+					continue;
+				}
+				List<Declaration> named = callee.getValue().stream().filter(target -> target.name().equals(name)).toList();
+				Matcher call = Pattern.compile("(?<![\\w$])" + qualifier + Pattern.quote(name) + "\\s*\\(").matcher(body);
+				while (call.find()) {
+					List<String> arguments = arguments(body, call.end() - 1);
+					for (Declaration target : overloads(named, arguments, callee.getValue())) {
+						AbsoluteFlag flag = flags.get(target);
+						if (flag.always) {
+							return true;
+						}
+						for (int index : flag.fromParams) {
+							if (passesAbsolute(arguments.get(index), declaration, fromParams)) {
+								return true;
+							}
+						}
+					}
+				}
+			}
+		}
+		return false;
+	}
+
+	// An argument given as the absolute flag: false is none, a parameter of the caller passes the caller's flag on, any
+	// other expression may be true.
+	private static boolean passesAbsolute(String argument, Declaration caller, Set<Integer> fromParams) {
+		if (argument.equals("false")) {
+			return false;
+		}
+		int parameter = caller.paramNames().indexOf(argument);
+		if (parameter >= 0) {
+			fromParams.add(parameter);
+			return false;
+		}
+		return true;
+	}
+
+	// The overloads a call may reach: those of its arity that its literals and its own helpers' results fit, or every one
+	// of its arity when none fits. A call of another arity is another class's method of the same name.
+	private static List<Declaration> overloads(List<Declaration> named, List<String> arguments, List<Declaration> declared) {
+		List<Declaration> arity = named.stream().filter(target -> target.paramNames().size() == arguments.size()).toList();
+		List<Declaration> fitting = arity.stream().filter(target -> fits(target, arguments, declared)).toList();
+		return fitting.isEmpty() ? arity : fitting;
+	}
+
+	private static boolean fits(Declaration target, List<String> arguments, List<Declaration> declared) {
+		for (int index = 0; index < arguments.size(); index++) {
+			boolean flag = isBoolean(target.paramTypes().get(index));
+			String argument = arguments.get(index);
+			if (argument.equals("true") || argument.equals("false") ? !flag : flag && plainlyNotBoolean(argument, declared)) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private static boolean isBoolean(String type) {
+		return type.equals("boolean") || type.equals("Boolean");
+	}
+
+	// A number, text, null, a new object, or a call of an own helper that returns no boolean.
+	private static boolean plainlyNotBoolean(String argument, List<Declaration> declared) {
+		if (argument.matches("-?\\.?\\d[\\w.]*|\"[\\s\\S]*|'[\\s\\S]*|null|new\\s[\\s\\S]*")) {
+			return true;
+		}
+		if (!argument.endsWith(")")) {
+			return false;
+		}
+		int depth = 0;
+		int open = argument.length() - 1;
+		for (; open >= 0; open--) {
+			char c = argument.charAt(open);
+			depth += c == ')' ? 1 : c == '(' ? -1 : 0;
+			if (depth == 0) {
+				break;
+			}
+		}
+		Matcher name = Pattern.compile("([\\w$]+)\\s*$").matcher(argument.substring(0, Math.max(open, 0)));
+		if (!name.find()) {
+			return false;
+		}
+		List<Declaration> named = declared.stream().filter(target -> target.name().equals(name.group(1))).toList();
+		return !named.isEmpty() && named.stream().noneMatch(target -> isBoolean(target.returnType()));
+	}
+
+	// The stripped arguments of the call whose parenthesis opens at open.
+	private static List<String> arguments(String source, int open) {
+		int end = bodyEnd(source.replace('(', '{').replace(')', '}'), open);
+		List<String> arguments = split(source.substring(open + 1, Math.max(open + 1, end - 1)), "([{");
+		return arguments.size() == 1 && arguments.get(0).isEmpty() ? List.of() : arguments;
+	}
+
+	// Splits at the commas outside the given brackets and outside literals; each part stripped.
+	private static List<String> split(String text, String brackets) {
+		List<String> parts = new ArrayList<>();
+		int depth = 0;
+		int start = 0;
+		for (int at = 0; at < text.length(); at++) {
+			char c = text.charAt(at);
+			if (c == '"' || c == '\'') {
+				at = literalEnd(text, at) - 1;
+			}
+			else if (brackets.indexOf(c) >= 0) {
+				depth++;
+			}
+			else if (c == ')' || c == ']' || c == '}' || c == '>' && brackets.indexOf('<') >= 0) {
+				depth--;
+			}
+			else if (c == ',' && depth == 0) {
+				parts.add(text.substring(start, at).strip());
+				start = at + 1;
+			}
+		}
+		parts.add(text.substring(start).strip());
+		return parts;
 	}
 
 	/** File (class) name -> names of its methods whose compact body passes direct, or that call such a method. */

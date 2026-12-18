@@ -116,7 +116,7 @@ public final class AbsoluteTimeStopGameTests {
 
 	private AbsoluteTimeStopGameTests() {}
 
-	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	@GameTest(template = "empty", batch = GameTestBatches.ABSOLUTE_TIME_STOP)
 	public static void absolutePolicyFlagRoundTripsToClient(GameTestHelper helper) {
 		try (Scene scene = new Scene(helper)) {
 			Stopper holder = scene.stopper("the_world");
@@ -139,7 +139,7 @@ public final class AbsoluteTimeStopGameTests {
 		helper.succeed();
 	}
 
-	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	@GameTest(template = "empty", batch = GameTestBatches.ABSOLUTE_TIME_STOP)
 	public static void absoluteStopBlocksOwnStopMovement(GameTestHelper helper) {
 		try (Scene scene = new Scene(helper)) {
 			Stopper holder = scene.stopper("the_world");
@@ -179,7 +179,7 @@ public final class AbsoluteTimeStopGameTests {
 		helper.succeed();
 	}
 
-	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	@GameTest(template = "empty", batch = GameTestBatches.ABSOLUTE_TIME_STOP)
 	public static void absoluteStopRejectsForeignTimeStopActions(GameTestHelper helper) {
 		try (Scene scene = new Scene(helper)) {
 			Stopper holder = scene.stopper("the_world");
@@ -237,7 +237,7 @@ public final class AbsoluteTimeStopGameTests {
 		helper.succeed();
 	}
 
-	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	@GameTest(template = "empty", batch = GameTestBatches.ABSOLUTE_TIME_STOP)
 	public static void absoluteStopDiscardsHeldAndBufferedInputs(GameTestHelper helper) {
 		try (Scene scene = new Scene(helper)) {
 			Stopper holder = scene.stopper("star_platinum");
@@ -307,7 +307,7 @@ public final class AbsoluteTimeStopGameTests {
 		helper.succeed();
 	}
 
-	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	@GameTest(template = "empty", batch = GameTestBatches.ABSOLUTE_TIME_STOP)
 	public static void absoluteStopRejectsLegacyMovementOverrides(GameTestHelper helper) {
 		try (Scene scene = new Scene(helper)) {
 			Player holder = scene.plainPlayer();
@@ -362,7 +362,7 @@ public final class AbsoluteTimeStopGameTests {
 		helper.succeed();
 	}
 
-	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	@GameTest(template = "empty", batch = GameTestBatches.ABSOLUTE_TIME_STOP)
 	public static void absoluteStopAllowsOwnerBoundCreativeAndWorldExemptions(GameTestHelper helper) {
 		try (Scene scene = new Scene(helper)) {
 			Stopper holder = scene.stopper("the_world");
@@ -397,7 +397,7 @@ public final class AbsoluteTimeStopGameTests {
 		helper.succeed();
 	}
 
-	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	@GameTest(template = "empty", batch = GameTestBatches.ABSOLUTE_TIME_STOP)
 	public static void absoluteStartInterruptsEveryCoveringOrdinaryStop(GameTestHelper helper) {
 		try (Scene scene = new Scene(helper, helper.absolutePos(new BlockPos(1, 2, 1)), true)) {
 			Stopper holder = scene.stopper("the_world");
@@ -515,7 +515,7 @@ public final class AbsoluteTimeStopGameTests {
 		});
 	}
 
-	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	@GameTest(template = "empty", batch = GameTestBatches.ABSOLUTE_TIME_STOP)
 	public static void everyForeignAbsoluteStopMustAllowMovement(GameTestHelper helper) {
 		try (Scene scene = new Scene(helper)) {
 			Stopper first = scene.stopper("the_world");
@@ -531,7 +531,7 @@ public final class AbsoluteTimeStopGameTests {
 		helper.succeed();
 	}
 
-	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	@GameTest(template = "empty", batch = GameTestBatches.ABSOLUTE_TIME_STOP)
 	public static void absoluteStopSurvivesNullification(GameTestHelper helper) {
 		try (Scene scene = new Scene(helper)) {
 			Stopper holder = scene.stopper("the_world");
@@ -549,7 +549,7 @@ public final class AbsoluteTimeStopGameTests {
 		helper.succeed();
 	}
 
-	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	@GameTest(template = "empty", batch = GameTestBatches.ABSOLUTE_TIME_STOP)
 	public static void absoluteStopSurvivesRewind(GameTestHelper helper) {
 		try (Scene scene = new Scene(helper)) {
 			Stopper holder = scene.stopper("the_world");
@@ -570,7 +570,7 @@ public final class AbsoluteTimeStopGameTests {
 		helper.succeed();
 	}
 
-	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	@GameTest(template = "empty", batch = GameTestBatches.ABSOLUTE_TIME_STOP)
 	public static void absoluteStopSurvivesDirectRemoval(GameTestHelper helper) {
 		try (Scene scene = new Scene(helper)) {
 			Stopper holder = scene.stopper("the_world");
@@ -587,7 +587,7 @@ public final class AbsoluteTimeStopGameTests {
 		helper.succeed();
 	}
 
-	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	@GameTest(template = "empty", batch = GameTestBatches.ABSOLUTE_TIME_STOP)
 	public static void absoluteStopExpiresAndResumes(GameTestHelper helper) {
 		try (Scene scene = new Scene(helper, helper.absolutePos(new BlockPos(1, 2, 1)), true)) {
 			Stopper expiring = scene.stopper("the_world");
@@ -623,7 +623,7 @@ public final class AbsoluteTimeStopGameTests {
 		helper.succeed();
 	}
 
-	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	@GameTest(template = "empty", batch = GameTestBatches.ABSOLUTE_TIME_STOP)
 	public static void absoluteOvertimeKeepsItsOwnerAndFlag(GameTestHelper helper) {
 		try (Scene scene = new Scene(helper, helper.absolutePos(new BlockPos(1, 2, 1)), true)) {
 			Stopper holder = scene.stopper("the_world");
