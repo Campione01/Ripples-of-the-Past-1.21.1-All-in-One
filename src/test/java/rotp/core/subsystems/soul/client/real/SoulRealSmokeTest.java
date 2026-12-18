@@ -48,6 +48,7 @@ public final class SoulRealSmokeTest {
 		timeline();
 		peaks();
 		shaders();
+		marching();
 		fallback();
 		claims();
 		reach();
@@ -63,8 +64,8 @@ public final class SoulRealSmokeTest {
 
 	public static void main(String[] args) throws IOException {
 		run();
-		System.out.println("Realistic soul clouds: noise, timeline, peaks, shaders, fallback, claims, reach, sight, bounds,"
-				+ " history, frames and budget checked");
+		System.out.println("Realistic soul clouds: noise, timeline, peaks, shaders, marching, fallback, claims, reach, sight,"
+				+ " bounds, history, frames and budget checked");
 	}
 
 	private static void noise() {
@@ -558,6 +559,23 @@ public final class SoulRealSmokeTest {
 				&& fx.contains("private static void releaseAll() {\n\t\tCLAIMED.clear();\n\t\tREACHED.clear();\n\t\tHISTORY.forget();")
 				&& !fx.contains("List<Object>"),
 				"leaving the world or releasing the pass keeps the souls of its last frames");
+	}
+
+	private static void marching() throws IOException {
+		// two clouds on one ray go over each other nearest first on it: their slots go by their souls' distance
+		String cloud = read(SHADERS.resolve("include/soul_cloud.glsl")).replace("\r\n", "\n");
+		String volume = read(SHADERS.resolve("volume.fsh")).replace("\r\n", "\n");
+		check(cloud.contains("if (rho.x > 1.0e-4) {\n                    first = min(first, t);")
+				&& cloud.contains("return Marched(l, alpha, air, front, first < NO_SURFACE ? first : tAxis);")
+				&& volume.contains("if (Souls == 2 && m[1].at < m[0].at) {\n        Marched nearer = m[1];\n"
+						+ "        m[1] = m[0];\n        m[0] = nearer;"),
+				"two clouds on one ray are laid over each other in the order of their slots, not nearest first");
+		// out of the skirt's ring or under its hem the march skips: its profile there is 0, not a distance
+		String shape = read(SHADERS.resolve("include/soul_shape.glsl")).replace("\r\n", "\n");
+		check(shape.contains("float beyond = max(abs(g.r - 0.5 * (SKIRT_IN + SKIRT_OUT)) - 0.5 * (SKIRT_OUT - SKIRT_IN),\n"
+				+ "                s.crown - SKIRT_DOWN - p.y);\n"
+				+ "        d = max(d, beyond > 0.0 ? -beyond : 0.5 * skirtAt(s, g, p.y).x);"),
+				"the bound under the ring is 0 below the skirt's hem, so the march runs out of steps before the ring");
 	}
 
 	private static void frames() throws IOException {
