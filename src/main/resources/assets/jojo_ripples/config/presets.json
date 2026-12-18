@@ -7,7 +7,8 @@
       "Stand settings.Hamon settings.breathingTrainingDeterioration": false,
       "Stand settings.Hamon settings.mixHamonTechniques": false,
       "Stand settings.standBodyThroughWalls": "standard",
-      "Stand settings.Time Stop.timeStopDamageMultiplier": 1.0
+      "Stand settings.Time Stop.timeStopDamageMultiplier": 1.0,
+      "Stand settings.limitMeleeStandReach": false
     }
   },
   "canon": {
@@ -18,7 +19,8 @@
       "Stand settings.Hamon settings.breathingTrainingDeterioration": true,
       "Stand settings.Hamon settings.mixHamonTechniques": false,
       "Stand settings.standBodyThroughWalls": "standard",
-      "Stand settings.Time Stop.timeStopDamageMultiplier": 1.0
+      "Stand settings.Time Stop.timeStopDamageMultiplier": 1.0,
+      "Stand settings.limitMeleeStandReach": false
     }
   },
   "pvp": {
@@ -29,7 +31,8 @@
       "Stand settings.Hamon settings.breathingTrainingDeterioration": true,
       "Stand settings.Hamon settings.mixHamonTechniques": false,
       "Stand settings.standBodyThroughWalls": "standard",
-      "Stand settings.Time Stop.timeStopDamageMultiplier": 0.75
+      "Stand settings.Time Stop.timeStopDamageMultiplier": 0.75,
+      "Stand settings.limitMeleeStandReach": true
     }
   }
 }

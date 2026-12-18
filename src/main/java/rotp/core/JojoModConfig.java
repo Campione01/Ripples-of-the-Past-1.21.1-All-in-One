@@ -384,6 +384,8 @@ public class JojoModConfig {
 		public final ConfigValue<Double> standResistanceMultiplier;
 		public final ConfigValue<String> standBodyThroughWalls;
 		public final ConfigValue<Integer> standOxygenTankTicks;
+		public final ConfigValue<Boolean> strictMeleeStandDistance;
+		public final ConfigValue<Boolean> limitMeleeStandReach;
 		public final ConfigValue<Double> hamonPointsMultiplier;
 		public final ConfigValue<Double> breathingTrainingMultiplier;
 		public final ConfigValue<Boolean> breathingTrainingDeterioration;
@@ -711,6 +713,21 @@ public class JojoModConfig {
 					.translation("jojo.config.standOxygenTankTicks")
 					.defineInRange("standOxygenTankTicks", STAND_OXYGEN_TANK_TICKS_DEFAULT, 0, 72000),
 					STAND_OXYGEN_TANK_TICKS_DEFAULT);
+			// synced: a client moves the Stand it controls itself
+			strictMeleeStandDistance = ConfigValue.fromSpec(
+					builder.comment("When enabled, a melee Stand strikes at full strength only within its full-strength range, loses half of",
+							"its strength for each block past it (keeping a tenth at least) and reaches no more than two blocks past",
+							"it, under remote control too. When disabled, a Stand whose range is shorter than its user's reach keeps",
+							"85% of its strength up to that reach, then weakens to a quarter at its farthest reach.",
+							"Chases and skills with their own range are not affected.")
+					.translation("jojo.config.strictMeleeStandDistance")
+					.define("strictMeleeStandDistance", false), false);
+			limitMeleeStandReach = ConfigValue.fromSpec(
+					builder.comment("When enabled, the punches, barrages and melee specials of a melee Stand, and its remote control, reach",
+							"no further than 8 blocks from its user (at normal size). Chases and skills with their own range are not affected.",
+							"On in the PvP preset.")
+					.translation("jojo.config.limitMeleeStandReach")
+					.define("limitMeleeStandReach", false), false);
 
 			builder.push("Hamon settings");
 			hamonPointsMultiplier = ConfigValue.fromSpec(
@@ -872,6 +889,8 @@ public class JojoModConfig {
 			standResistanceMultiplier = ConfigValue.synced(1.0D);
 			standBodyThroughWalls = ConfigValue.synced(BODY_MODE_STANDARD);
 			standOxygenTankTicks = ConfigValue.synced(STAND_OXYGEN_TANK_TICKS_DEFAULT);
+			strictMeleeStandDistance = ConfigValue.synced(false);
+			limitMeleeStandReach = ConfigValue.synced(false);
 			hamonPointsMultiplier = ConfigValue.synced(1.0D);
 			breathingTrainingMultiplier = ConfigValue.synced(1.0D);
 			breathingTrainingDeterioration = ConfigValue.synced(true);
@@ -982,6 +1001,8 @@ public class JojoModConfig {
 			standDamageMultiplier.set(values.standDamageMultiplier);
 			standResistanceMultiplier.set(values.standResistanceMultiplier);
 			standBodyThroughWalls.set(values.standBodyThroughBlocks ? BODY_MODE_PHASING : BODY_MODE_STANDARD);
+			strictMeleeStandDistance.set(values.strictMeleeStandDistance);
+			limitMeleeStandReach.set(values.limitMeleeStandReach);
 			hamonPointsMultiplier.set(values.hamonPointsMultiplier);
 			breathingTrainingMultiplier.set(values.breathingTrainingMultiplier);
 			breathingTrainingDeterioration.set(values.breathingTrainingDeterioration);
@@ -1026,6 +1047,8 @@ public class JojoModConfig {
 			standDamageMultiplier.clearCache();
 			standResistanceMultiplier.clearCache();
 			standBodyThroughWalls.clearCache();
+			strictMeleeStandDistance.clearCache();
+			limitMeleeStandReach.clearCache();
 			hamonPointsMultiplier.clearCache();
 			breathingTrainingMultiplier.clearCache();
 			breathingTrainingDeterioration.clearCache();
@@ -1070,6 +1093,8 @@ public class JojoModConfig {
 			private final double standDamageMultiplier;
 			private final double standResistanceMultiplier;
 			private final boolean standBodyThroughBlocks;
+			private final boolean strictMeleeStandDistance;
+			private final boolean limitMeleeStandReach;
 			private final double hamonPointsMultiplier;
 			private final double breathingTrainingMultiplier;
 			private final boolean breathingTrainingDeterioration;
@@ -1119,6 +1144,8 @@ public class JojoModConfig {
 				this.standDamageMultiplier = config.standDamageMultiplier.get();
 				this.standResistanceMultiplier = config.standResistanceMultiplier.get();
 				this.standBodyThroughBlocks = config.manualStandPassesThroughBlocks();
+				this.strictMeleeStandDistance = config.strictMeleeStandDistance.get();
+				this.limitMeleeStandReach = config.limitMeleeStandReach.get();
 				this.hamonPointsMultiplier = config.hamonPointsMultiplier.get();
 				this.breathingTrainingMultiplier = config.breathingTrainingMultiplier.get();
 				this.breathingTrainingDeterioration = config.breathingTrainingDeterioration.get();
@@ -1209,6 +1236,8 @@ public class JojoModConfig {
 				this.arrowDurability = Math.max(1, buf.readVarInt());
 				this.arrowDurabilityBeetle = Math.max(1, buf.readVarInt());
 				this.standBodyThroughBlocks = buf.readBoolean();
+				this.strictMeleeStandDistance = buf.readBoolean();
+				this.limitMeleeStandReach = buf.readBoolean();
 				standBodyScale = BodyScale.read(buf);
 			}
 
@@ -1268,6 +1297,8 @@ public class JojoModConfig {
 				buf.writeVarInt(arrowDurability);
 				buf.writeVarInt(arrowDurabilityBeetle);
 				buf.writeBoolean(standBodyThroughBlocks);
+				buf.writeBoolean(strictMeleeStandDistance);
+				buf.writeBoolean(limitMeleeStandReach);
 				standBodyScale.write(buf);
 			}
 

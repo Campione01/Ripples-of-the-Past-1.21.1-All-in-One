@@ -174,6 +174,21 @@ public final class DistanceStrengthDecayPolicySmokeTest {
 				&& midMargin == 0.625F && atMarginEnd == 0.25F
 				&& StandStatFormulas.meleeReachStrengthFactor(9, 5, 2.5) == 0.25F,
 				"full strength up to the base reach, then down in a line to a quarter at the end of the margin");
+		// owner 2026-12-17: full to F; 85% from F to the user's reach when F is short of it; then to a quarter at M
+		check(StandStatFormulas.meleeReachStrengthFactor(2, 2, 5, 6.25) == 1F
+				&& StandStatFormulas.meleeReachStrengthFactor(3, 2, 5, 6.25) == 0.85F
+				&& StandStatFormulas.meleeReachStrengthFactor(5, 2, 5, 6.25) == 0.85F
+				&& Math.abs(StandStatFormulas.meleeReachStrengthFactor(5.625, 2, 5, 6.25) - 0.55F) < 1.0E-6F
+				&& StandStatFormulas.meleeReachStrengthFactor(7, 2, 5, 6.25) == 0.25F
+				&& StandStatFormulas.meleeReachStrengthFactor(6.25, 5, 5, 7.5) == 0.625F,
+				"a Stand short of its user's reach keeps 85% up to it, then falls to a quarter at its farthest reach");
+		check(StandStatFormulas.strictMeleeStrengthFactor(10, 10, 1) == 1F
+				&& StandStatFormulas.strictMeleeStrengthFactor(11, 10, 1) == 0.5F
+				&& Math.abs(StandStatFormulas.strictMeleeStrengthFactor(10.5, 10, 1) - 0.75F) < 1.0E-6F
+				&& StandStatFormulas.strictMeleeStrengthFactor(11.9, 10, 1) == 0.1F
+				&& StandStatFormulas.strictMeleeStrengthFactor(12, 10, 0.5) == 0.1F
+				&& StandStatFormulas.strictMeleeStrengthFactor(10.5, 10, 0.5) == 0.5F,
+				"the strict melee distance loses 50 points a block past F, scaled with size, a tenth at least");
 		check(entity.contains("double range = getMaxRangeForMovement(user);"),
 				"manual movement must remain capped independently by max range");
 

@@ -35,7 +35,8 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
  * and updatePosition put a following Stand at its user's feet plus its offset, however long. Crazy Diamond keeps the
  * port's effective range 1 and max range 2 (owner decision D-workspace-03) and decays only under manual control
  * (D-core-03). Since the owner's reach rule of 2026-10-30 (StandMeleeReach) a close-range Stand goes as far as its base
- * reach plus the remote control margin and decays only through that margin, both measured feet to feet as in 1.16.
+ * reach plus the remote control margin and decays only through that margin, both measured feet to feet as in 1.16. Since
+ * 2026-12-17 a Stand whose max range is short of its base reach keeps 85% between the two.
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -88,16 +89,18 @@ public final class StandRangeMeasure116GameTests {
 	}
 
 	/*
-	 * Under remote control a close-range Stand keeps its full strength out to its base reach (5 for Crazy Diamond, its
-	 * user's reach) and past it falls in a line to a quarter at the end of the margin, 7.5 (StandMeleeReach, owner
-	 * 2026-10-30), where 1.16 decayed it from the effective range of 1; measured feet to feet as 1.16 did, so 5.5 above the
-	 * user's feet is past the base reach though the boxes are closer. Not manually controlled it stays whole (D-core-03).
+	 * Under remote control a close-range Stand keeps its full strength out to its max range of 2, 85% from there to its
+	 * base reach (5 for Crazy Diamond, its user's reach) and past it falls in a line to a quarter at the end of the margin,
+	 * 7.5 (StandMeleeReach, owner 2026-10-30 and 2026-12-17), where 1.16 decayed it from the effective range of 1; measured
+	 * feet to feet as 1.16 did, so 6.25 above the user's feet is in the margin though the boxes are closer. Not manually
+	 * controlled it stays whole (D-core-03).
 	 */
 	@GameTest(template = "empty")
-	public static void aManuallyControlledStandWeakensOnlyPastItsBaseReachFromItsUsersFeet(GameTestHelper helper) {
-		Object[][] rows = { { "beside", 1.5D, false, 1.0D }, { "at the base reach", 5.0D, false, 1.0D },
-				{ "halfway through the margin", 6.25D, false, 0.625D }, { "at the end of the margin", 7.5D, false, 0.25D },
-				{ "above, halfway through the margin", 6.25D, true, 0.625D },
+	public static void aManuallyControlledStandWeakensOnlyPastItsMaxRangeFromItsUsersFeet(GameTestHelper helper) {
+		Object[][] rows = { { "beside", 1.5D, false, 1.0D }, { "past its max range", 3.0D, false, 0.85D },
+				{ "at the base reach", 5.0D, false, 0.85D },
+				{ "halfway through the margin", 6.25D, false, 0.55D }, { "at the end of the margin", 7.5D, false, 0.25D },
+				{ "above, halfway through the margin", 6.25D, true, 0.55D },
 				{ "halfway through the margin, not manually controlled", 6.25D, false, 1.0D } };
 		for (Object[] row : rows) {
 			try (Scene s = new Scene(helper)) {

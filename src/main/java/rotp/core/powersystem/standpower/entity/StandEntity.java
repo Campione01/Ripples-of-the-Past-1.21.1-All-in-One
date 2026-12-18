@@ -27,6 +27,7 @@ import rotp.core.api.interplay.InterplayConfig;
 import rotp.core.api.interplay.InterplayCue;
 import rotp.core.api.interplay.InterplayRules;
 import rotp.core.api.simulation.EntitySimulations;
+import rotp.core.api.stand.MeleeReachProfile;
 import rotp.core.api.stand.StandDefaultRotationRules;
 import rotp.core.api.stand.StandSlots;
 import rotp.core.api.stand.StandUserSize;
@@ -63,6 +64,7 @@ import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.mechanics.resolve.ResolveCounter;
 import rotp.core.mechanics.resolve.ResolveModeEffect;
 import rotp.core.network.s2c.StandEntitySoundPacket;
+import rotp.core.network.s2c.TrDirectEntityPosPacket;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.netcode.SyncType;
@@ -263,6 +265,8 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
     public double rangeEfficiency = 1;
     public double staminaCondition = 1;
 	private boolean distanceStrengthDecayEnabled = true;
+	@Nullable
+	private StandControlType standTypeControl;
     public Lerp.FloatValue modelAlpha = new Lerp.FloatValue(1);
 	public int summonLockTicks;
 	public int gradualSummonWeaknessTicks;
@@ -325,6 +329,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 
 	private void initStandTypeState(StandType standType) {
 		this.standId = standType.getId();
+		this.standTypeControl = standType.getStandControlType();
 		initStandStatsValues(standType.getStandStats());
 		if (standType instanceof EntityStandType entityStandType) {
 			standDimensions = entityStandType.standDimensions;
@@ -337,6 +342,26 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 
 	public EntityDimensions getStandDimensions() {
 		return standDimensions;
+	}
+
+	/** Whether this Stand weakens with its distance from its user under remote control (its type's setting). */
+	public boolean usesDistanceStrengthDecay() {
+		return distanceStrengthDecayEnabled;
+	}
+
+	/** The control type of the Stand type this entity was made for, also one the registries do not hold. */
+	@Nullable
+	public StandControlType getStandTypeControl() {
+		return standTypeControl;
+	}
+
+	/**
+	 * This Stand's own melee rule now (StandMeleeReach), or null for the core's: its type's row, else its control type's.
+	 * Asked often and on both logical sides, so answer from synced state.
+	 */
+	@Nullable
+	public MeleeReachProfile getMeleeReachProfile() {
+		return null;
 	}
 
 	@Override
@@ -521,6 +546,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 			if (!level.isClientSide()) {
 				tickHealth(user);
 				syncSilverChariotState(user);
+				holdWithinMeleeMovementRange(user);
 			}
 			updateUserOffset(user);
 		}
@@ -1395,7 +1421,10 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		}
 	}
 
-	// owner 2026-10-30: a close-range Stand goes past its base reach by the remote control margin (StandMeleeReach)
+	/*
+	 * owner 2026-10-30: a close-range Stand goes past its base reach by the remote control margin (StandMeleeReach); 2026-12-17:
+	 * its strict melee distance and melee reach limit hold here too, and not for a Stand whose profile is not melee
+	 */
 	public double getMaxRangeForMovement(LivingEntity user) {
 		boolean closeRange = StandMeleeReach.isCloseRange(this);
 		if (PlayerClientBroadcastedSettings.isStandToggleOn(StandToggle.BEYOND_EFFECTIVE_RANGE, user)) {
@@ -1403,6 +1432,30 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		}
 		// where it stops weakening (updateStrengthMultipliers): a close-range Stand's effective range of 1 would pin it to its user
 		return closeRange ? StandMeleeReach.baseReach(this, user) : getEffectiveRange();
+	}
+
+	/*
+	 * Server, 2026-12-17 (coordinator's reading of the owner's settings): a melee range that shrinks while the Stand is
+	 * under remote control (the strict melee distance or the melee reach limit turned on, its profile or its user's reach
+	 * changed) brings it back within it at once. Its own move holds it there only when it moves, and the client that moves
+	 * it does so only on input. Not while an action moves it by itself; a Stand left where it was (not following its user)
+	 * stays there, as in 1.16, and only its strikes are held (StandMeleeReach.withinMeleeLimits).
+	 */
+	private void holdWithinMeleeMovementRange(LivingEntity user) {
+		if (!isManuallyControlled() || curActionDisablesUserOffset() || user.level() != level()
+				|| !StandMeleeReach.isCloseRange(this)) {
+			return;
+		}
+		double distance = distanceTo(user);
+		double range = getMaxRangeForMovement(user);
+		if (distance <= range + 1.0E-6D) {
+			return;
+		}
+		moveWithoutCollision(user.position().subtract(position()).scale(1 - range / distance));
+		updateUserOffset(user);
+		if (user instanceof ServerPlayer player) {
+			PacketDistributor.sendToPlayer(player, new TrDirectEntityPosPacket(getId(), position()));
+		}
 	}
 
 	// 1.16 StandEntity.move: one-time warning when manual control goes past the server view distance
