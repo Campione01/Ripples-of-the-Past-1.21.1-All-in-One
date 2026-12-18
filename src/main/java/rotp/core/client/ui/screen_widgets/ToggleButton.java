@@ -7,12 +7,12 @@ import rotp.core.client.ui.utils.GuiIcon;
 import rotp.core.core.JojoMod;
 
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.network.chat.CommonComponents;
 
 /** The official 0.4 two-state icon button (its ToggleButton), here the eye that keeps a toggle on the HUD. */
-public class ToggleButton extends AbstractWidget {
+public class ToggleButton extends AbstractButton {
 	public static final int SIZE = 10;
 	public static final GuiIcon VISIBILITY_ON = sprite("visibility_toggle_on");
 	public static final GuiIcon VISIBILITY_OFF = sprite("visibility_toggle_off");
@@ -43,8 +43,9 @@ public class ToggleButton extends AbstractWidget {
 		return state.getAsBoolean();
 	}
 
+	// a click, or Enter or Space once Tab brought the keys here
 	@Override
-	public void onClick(double mouseX, double mouseY) {
+	public void onPress() {
 		setState.accept(!getState());
 	}
 

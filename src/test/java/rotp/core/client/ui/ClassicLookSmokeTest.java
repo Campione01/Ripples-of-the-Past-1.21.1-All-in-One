@@ -18,8 +18,11 @@ import com.mojang.blaze3d.platform.InputConstants;
 import org.lwjgl.glfw.GLFW;
 
 import rotp.core.client.standskin.StandSkinColors;
+import rotp.core.client.ui.screen_widgets.ToggleButton;
+import rotp.core.client.ui.screen_widgets.ToggleSwitch;
 
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.gui.components.AbstractButton;
 import net.neoforged.neoforge.client.settings.KeyConflictContext;
 
 /**
@@ -40,6 +43,7 @@ public final class ClassicLookSmokeTest {
 		verifyClothes();
 		verifyStandToggles();
 		verifyKeyCapture();
+		verifyToggleKeys();
 		verifyMenuFrame();
 		verifyCreativeSections();
 		verifyPoseColumn();
@@ -294,6 +298,19 @@ public final class ClassicLookSmokeTest {
 		String source = compact(source("client/ui/KeybindsEditingUI.java"));
 		require(source.contains("Button.builder(CommonComponents.EMPTY,b->parent.select(keybind))"),
 				"a key's button selects its key without starting a fresh capture");
+	}
+
+	// R775 gptui-2 15: the switch and the eye are buttons, so Enter and Space flip them once Tab has brought the keys there
+	private static void verifyToggleKeys() {
+		boolean[] state = { false, true };
+		AbstractButton toggleSwitch = new ToggleSwitch(0, 0, () -> state[0], on -> state[0] = on);
+		AbstractButton eye = new ToggleButton(0, 0, () -> state[1], shown -> state[1] = shown);
+		toggleSwitch.onPress();
+		eye.onPress();
+		require(state[0] && !state[1], "pressing the switch or the eye does not flip it");
+		require(!toggleSwitch.keyPressed(GLFW.GLFW_KEY_A, 30, 0) && state[0], "a key other than Enter or Space flips the switch");
+		toggleSwitch.active = false;
+		require(!toggleSwitch.keyPressed(GLFW.GLFW_KEY_ENTER, 28, 0) && state[0], "an inactive switch takes Enter");
 	}
 
 	private static void verifyMenuFrame() {

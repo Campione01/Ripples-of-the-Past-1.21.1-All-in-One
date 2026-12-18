@@ -7,12 +7,12 @@ import rotp.core.client.ui.utils.GuiIcon;
 import rotp.core.core.JojoMod;
 
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.network.chat.CommonComponents;
 
 /** The official 0.4 sliding switch (its ToggleSwitch, the horizontal one), for the classic look's Stand toggles. */
-public class ToggleSwitch extends AbstractWidget {
+public class ToggleSwitch extends AbstractButton {
 	public static final int WIDTH = 32;
 	public static final int HEIGHT = 16;
 	public static final GuiIcon ON = sprite("toggle_switch_h_on");
@@ -49,8 +49,9 @@ public class ToggleSwitch extends AbstractWidget {
 		return state.getAsBoolean();
 	}
 
+	// a click, or Enter or Space once Tab brought the keys here
 	@Override
-	public void onClick(double mouseX, double mouseY) {
+	public void onPress() {
 		setState.accept(!getState());
 	}
 
