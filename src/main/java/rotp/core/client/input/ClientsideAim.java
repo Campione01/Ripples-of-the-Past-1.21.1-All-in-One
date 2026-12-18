@@ -38,7 +38,7 @@ public class ClientsideAim {
 					|| PerceptionBlockers.isBlocked(mc.player, cameraEntityAimTarget.getEntity()))) {
 				playerAim.setTarget(ActionTarget.EMPTY);
 			}
-			else if (cameraEntityAimTarget.getType() == ActionTarget.TargetType.EMPTY
+			else if (cameraEntityAimTarget.getType() != ActionTarget.TargetType.ENTITY
 					&& PlayerPower.getPowerData(mc.player, ModPlayerPowers.HAMON).isPresent()) {
 				playerAim.setTarget(HamonTargetRedirects.aim(mc.player, cameraEntityAimTarget));
 			}

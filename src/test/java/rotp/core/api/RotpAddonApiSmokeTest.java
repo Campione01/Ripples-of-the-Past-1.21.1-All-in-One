@@ -75,6 +75,7 @@ import rotp.core.client.sound.barrage.StandCryQueueSmokeTest;
 import rotp.core.client.entityanim.AddonStandOverrideSmokeTest;
 import rotp.core.client.entityanim.AnimPoseThreadIsolationSmokeTest;
 import rotp.core.client.entityrender.stand.HeldBlockViewClearanceSmokeTest;
+import rotp.core.client.input.HamonConductorAimSmokeTest;
 import rotp.core.client.input.KeyPairsToldApartSmokeTest;
 import rotp.core.client.input.LeapChoiceSmokeTest;
 import rotp.core.client.ui.WheelFramesSmokeTest;
@@ -710,6 +711,7 @@ public final class RotpAddonApiSmokeTest {
 		PowerKeyConflictContextsSmokeTest.run();
 		KeyPairsToldApartSmokeTest.run();
 		LeapChoiceSmokeTest.run();
+		HamonConductorAimSmokeTest.run();
 		WheelFramesSmokeTest.run();
 	}
 
