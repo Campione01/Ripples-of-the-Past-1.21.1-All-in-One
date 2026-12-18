@@ -14,6 +14,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import rotp.core.config.editor.ConfigEntry;
 import rotp.core.config.editor.ConfigEntry.Kind;
+import rotp.core.config.editor.client.ConfigUnits;
 import rotp.core.config.editor.client.ConfigWidgetRules;
 
 /**
@@ -130,19 +131,16 @@ final class ClassicNumberBox extends EditBox {
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
 		ConfigEntry entry = screen.entry(key);
-		if (active && statScroll && entry != null) {
-			try {
-				BigDecimal delta = new BigDecimal(Screen.hasControlDown() ? "0.1" : Screen.hasShiftDown() ? "3.0" : "1");
-				BigDecimal result = new BigDecimal(getValue()).add(scrollY > 0 ? delta : delta.negate());
-				if (entry.bounds() != null) {
-					result = result.max(BigDecimal.valueOf(entry.bounds().minimum())).min(BigDecimal.valueOf(entry.bounds().maximum()));
-				}
-				setValue(result.toPlainString());
-				return true;
+		// a field left empty, half typed, or holding a number past any stat (1e99999999) does not scroll
+		BigDecimal typed = active && statScroll && entry != null ? ConfigUnits.number(getValue()) : null;
+		if (typed != null) {
+			BigDecimal delta = new BigDecimal(Screen.hasControlDown() ? "0.1" : Screen.hasShiftDown() ? "3.0" : "1");
+			BigDecimal result = typed.add(scrollY > 0 ? delta : delta.negate());
+			if (entry.bounds() != null) {
+				result = result.max(BigDecimal.valueOf(entry.bounds().minimum())).min(BigDecimal.valueOf(entry.bounds().maximum()));
 			}
-			catch (NumberFormatException notANumber) {
-				// a field left empty or half typed does not scroll
-			}
+			setValue(result.toPlainString());
+			return true;
 		}
 		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
 	}

@@ -93,6 +93,7 @@ public final class ConfigScreenLogicSmokeTest {
 		aNoLimitValueLeavesItsBoxEmpty();
 		theClassicBoxSaysNoLimitToo();
 		theKeyboardHintLeavesWithItsRow();
+		aNumberPastAnySettingIsNone();
 		theAdvancedDrawersHoldTheFineTuning();
 		aLongListOfAnAddonsGroupsOpensWithItsFirst();
 		aSearchFindsTheHudLayoutPage();
@@ -776,6 +777,29 @@ public final class ConfigScreenLogicSmokeTest {
 						.contains("if(minecraft.getLastInputType().isKeyboard()&&getFocused()==list&&list.getFocused()!=null"
 								+ "&&list.children().contains(list.getFocused())){"),
 				"the keyboard's hint is a shown row's while the list has the focus");
+	}
+
+	/**
+	 * A number typed in scientific notation past any a setting holds is no number: rounding 1e999999999 seconds to whole
+	 * ticks threw and took the game down, and 1e99999999 took it minutes. The classic stat field's wheel reads it the same way.
+	 */
+	private static void aNumberPastAnySettingIsNone() {
+		ConfigEntry lead = number("rotp_x/leadTicks", Side.CLIENT, Kind.INTEGER, null, new JsonPrimitive(20), new Bounds(0, 200));
+		// the ones that threw come first: without the guard the slow ones would hang the test instead of failing it
+		for (String typed : List.of("1e999999999", "-1e999999999", "1e-999999999", "5e2147483647", "1e99999999", "1e-99999999", "1e401")) {
+			check(ConfigUnits.parse(ConfigUnits.Unit.TICKS_AS_SECONDS, Kind.INTEGER, null, typed) == null
+							&& ConfigWidgetRules.parseNumber(lead, Kind.INTEGER, typed) == null && ConfigUnits.number(typed) == null,
+					"no setting takes " + typed);
+		}
+		check(new JsonPrimitive(20000).equals(ConfigUnits.parse(ConfigUnits.Unit.TICKS_AS_SECONDS, Kind.INTEGER, null, "1e3"))
+						&& new JsonPrimitive(40).equals(ConfigWidgetRules.parseNumber(lead, Kind.INTEGER, "2"))
+						&& ConfigUnits.number(" 2.5 ").compareTo(new BigDecimal("2.5")) == 0 && ConfigUnits.number("1e300") != null
+						&& ConfigUnits.number("1e-300") != null && ConfigUnits.number("x") == null,
+				"a number a setting may hold, in scientific notation or not, still reads");
+		String box = compactSource("src/main/java/rotp/core/config/client/screen/ClassicNumberBox.java");
+		check(box.contains("BigDecimaltyped=active&&statScroll&&entry!=null?ConfigUnits.number(getValue()):null;")
+						&& box.contains("BigDecimalresult=typed.add(") && !box.contains("newBigDecimal(getValue())"),
+				"the stat field's wheel adds to the number only as ConfigUnits reads it");
 	}
 
 	/**

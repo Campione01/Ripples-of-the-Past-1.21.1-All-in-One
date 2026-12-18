@@ -195,16 +195,30 @@ public final class ConfigUnits {
 		return format(shown(unit, stored));
 	}
 
+	// no setting holds a number with more places than this either side of the point (a double's own reach is about 324)
+	private static final int MAX_PLACES = 400;
+
+	/**
+	 * A typed number, or null when it is none or lies past any number a setting holds: 1e999999999 parses, but rounding it to
+	 * a whole tick throws, and 1e99999999 takes the game minutes.
+	 */
+	public static @Nullable BigDecimal number(String typed) {
+		try {
+			BigDecimal number = new BigDecimal(typed.trim());
+			return Math.abs((long) number.scale()) <= MAX_PLACES ? number : null;
+		}
+		catch (NumberFormatException notANumber) {
+			return null;
+		}
+	}
+
 	/**
 	 * The stored value a typed number stands for, or null when it is not a number or the setting cannot take it. A whole
 	 * number of ticks takes the nearest tick: 1.33 s is 27 ticks, which reads 1.35 s.
 	 */
 	public static @Nullable JsonElement parse(Unit unit, Kind kind, @Nullable Bounds bounds, String typed) {
-		BigDecimal shown;
-		try {
-			shown = new BigDecimal(typed.trim());
-		}
-		catch (NumberFormatException notANumber) {
+		BigDecimal shown = number(typed);
+		if (shown == null) {
 			return null;
 		}
 		BigDecimal stored = stored(unit, shown);
