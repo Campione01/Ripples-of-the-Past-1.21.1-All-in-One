@@ -1,6 +1,6 @@
 {
   "jojo_ripples.skill.time_stop": "Ferma il Tempo",
-  "jojo_ripples.skill.time_stop.desc": "Star Platinum stops the flow of time for a brief moment, allowing only you to act freely while time is frozen.\nHold to charge: let go before half the charge and nothing happens. In an emergency, press twice quickly to stop time at once, for only a moment.",
+  "jojo_ripples.skill.time_stop.desc": "Star Platinum ferma il tempo e solo tu puoi agire al suo interno.\nTieni premuto per caricare: più carichi, più dura lo stop. Uno stordimento o un forte contraccolpo lo interrompe. Premi due volte in fretta per uno stop di emergenza.\nCon la carica completa si sblocca l'Annullamento Temporaneo: tieni premuto %s e premi per mettere in pausa.\nRilasciare prima di metà carica non fa nulla. Le stesse interruzioni tra le due pressioni dello stop di emergenza lo annullano. L'Annullamento Temporaneo arriva dopo l'apertura e conserva il resto dello stop.",
   "jojo_ripples.skill.time_stop.stats": "",
   "jojo_ripples.ability.time_stop": "Ferma il Tempo (%ss)",
   "jojo_ripples.ability.time_resume": "Riprendi il tempo",
