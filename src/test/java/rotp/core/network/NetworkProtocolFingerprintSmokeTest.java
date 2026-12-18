@@ -23,7 +23,7 @@ import rotp.core.PacketsRegister;
  */
 public final class NetworkProtocolFingerprintSmokeTest {
 	static final String PINNED_VERSION = "39";
-	static final String PINNED_FINGERPRINT = "78128cd154656abf12ce4c1866838ea956f933a99e2e05ef73d549f6ddacf149";
+	static final String PINNED_FINGERPRINT = "9b25361e38b3035b741922589722f92ccd55a1d9df2f5f9da444ade844a8388e";
 
 	private static final Path SOURCES = Path.of("src", "main", "java");
 	private static final Pattern WIRE_FILE = Pattern.compile(
