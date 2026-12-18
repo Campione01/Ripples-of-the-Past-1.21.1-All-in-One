@@ -237,7 +237,8 @@ public final class WholeWorldRewind implements RewindTransaction {
 			held.put(level.dimension(), HeldByTimeStop.of(level, image.gameTime, WHOLE_LEVEL));
 			planChunks(level, image);
 		}
-		entities = EntityWork.stage(session, request, live, held, server.registryAccess());
+		entities = EntityWork.stage(session, request, live, held, server.registryAccess(),
+				PendingStore.tombstoneAdmission(PendingStore.existingGlobal(server)));
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
 			UUID uuid = player.getUUID();
 			EntityImage marked = session.players.get(uuid);

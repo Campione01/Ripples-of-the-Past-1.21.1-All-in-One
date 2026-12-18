@@ -4,6 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.LongPredicate;
+import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
@@ -44,6 +45,13 @@ public final class PendingStore extends SavedData {
 
 	/** A copy of an entity that must not load: every copy but the one stamped with this rewind. */
 	public record Tombstone(long epoch, int copies) {}
+
+	/**
+	 * The most entities whose stale copies the store waits for. A rewind leaves an entity it cannot see as it is once
+	 * the store is full: dropping a record to make room would let its copy come back as a second entity.
+	 */
+	public static final int MAX_TOMBSTONES = 65_536;
+	private static int tombstoneCap = MAX_TOMBSTONES;
 
 	private Long2ObjectOpenHashMap<ChunkPatch> patches = new Long2ObjectOpenHashMap<>();
 	private Map<UUID, Tombstone> tombstones = new LinkedHashMap<>();
@@ -239,6 +247,22 @@ public final class PendingStore extends SavedData {
 
 	public int tombstoneCount() {
 		return tombstones.size();
+	}
+
+	/**
+	 * Admits, one by one, the entities a rewind is about to recreate or take away while a copy of each waits in an
+	 * unloaded chunk: one already recorded needs no room, any other takes one of the places still free.
+	 *
+	 * @param store the Overworld's store, or null when there is none yet
+	 */
+	public static Predicate<UUID> tombstoneAdmission(@Nullable PendingStore store) {
+		int[] room = {Math.max(0, tombstoneCap - (store != null ? store.tombstones.size() : 0))};
+		return uuid -> store != null && store.tombstones.containsKey(uuid) || room[0]-- > 0;
+	}
+
+	/** Sets the cap for a test; null restores {@link #MAX_TOMBSTONES}. */
+	public static void tombstoneCapForTests(@Nullable Integer cap) {
+		tombstoneCap = cap != null ? cap : MAX_TOMBSTONES;
 	}
 
 	/**

@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import javax.annotation.Nullable;
@@ -498,6 +499,97 @@ public final class WorldHistoryDataGameTests {
 			helper.assertTrue(!global.hasTombstone(pigId) && !global.hasTombstone(lateId),
 					"each stale copy was stopped once and is settled");
 			helper.succeed();
+		});
+	}
+
+	// Rewinds that keep leaving stale copies in chunks nobody visits again: the index of those copies stops at its cap,
+	// an entity past it is admitted only when it is already waited for, and the full index is saved and read as it was.
+	@GameTest(template = "empty", batch = BATCH + "tombstone_cap")
+	public static void theStaleCopyIndexStopsAtItsCap(GameTestHelper helper) {
+		HolderLookup.Provider registries = helper.getLevel().registryAccess();
+		PendingStore store = new PendingStore();
+		PendingStore.tombstoneCapForTests(1000);
+		try {
+			UUID first = null;
+			for (int rewind = 0; rewind < 100; rewind++) {
+				Predicate<UUID> admit = PendingStore.tombstoneAdmission(store);
+				PendingStore.Publication publication = store.preparePublication();
+				publication.reserveEpoch();
+				for (int copy = 0; copy < 100; copy++) {
+					UUID uuid = UUID.randomUUID();
+					first = first != null ? first : uuid;
+					if (admit.test(uuid)) {
+						publication.tombstone(uuid);
+					}
+				}
+				publication.publish();
+			}
+			helper.assertTrue(store.tombstoneCount() == 1000, "10,000 unread copies grew the index to " + store.tombstoneCount());
+			helper.assertTrue(PendingStore.tombstoneAdmission(store).test(first)
+					&& !PendingStore.tombstoneAdmission(store).test(UUID.randomUUID()),
+					"a full index still admits a copy it waits for, and no other");
+			CompoundTag saved = store.save(new CompoundTag(), registries);
+			PendingStore read = PendingStore.load(saved, registries);
+			helper.assertTrue(read.tombstoneCount() == store.tombstoneCount()
+							&& read.save(new CompoundTag(), registries).equals(saved),
+					"the full index is not read back as it was saved: " + read.tombstoneCount());
+		}
+		finally {
+			PendingStore.tombstoneCapForTests(null);
+		}
+		helper.succeed();
+	}
+
+	// With no room left in the index, a rewind leaves an entity it cannot see as it is instead of recreating it: its
+	// stored copy loads as the only one, next to the changed entity the index still had room for.
+	@NoGameTestChunkMargin
+	@GameTest(template = "empty", timeoutTicks = 600, batch = BATCH + "tombstone_full")
+	public static void aFullStaleCopyIndexLeavesUnseenEntitiesAsTheyAre(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerLevel level = scene.level;
+		GameTestChunkTickets tickets = new GameTestChunkTickets(helper);
+		ChunkPos chunk = new ChunkPos(GameTestChunkTickets.offGridCell(helper, 28));
+		tickets.holdChunk(chunk);
+		int y = helper.absolutePos(BlockPos.ZERO).getY() + 2;
+		scene.afterTest(() -> {
+			PendingStore.tombstoneCapForTests(null);
+			clearFarPlace(level, chunk);
+		});
+		Marker kept = EntityType.MARKER.create(level);
+		kept.setPos(chunk.getBlockAt(4, y + 2, 8).getBottomCenter());
+		level.addFreshEntity(kept);
+		UUID keptId = kept.getUUID();
+		Pig pig = pig(level, chunk.getBlockAt(8, y + 2, 8));
+		UUID pigId = pig.getUUID();
+		UUID[] lateId = new UUID[1];
+		WholeWorldSession session = scene.open("tombstone_full");
+
+		helper.runAfterDelay(1, () -> {
+			pig.setCustomName(Component.literal("after"));
+			lateId[0] = stand(level, chunk.getBlockAt(10, y + 2, 8)).getUUID();
+			tickets.release();
+			scene.when(() -> LoadedChunks.find(level, chunk.toLong()) == null && !inMemory(level, pigId), 300,
+					"the far chunk and its entities unload", () -> {
+						PendingStore before = PendingStore.existingGlobal(scene.server);
+						int cap = (before != null ? before.tombstoneCount() : 0) + 1;
+						PendingStore.tombstoneCapForTests(cap);
+						scene.rewind(session, RewindRequest.EVERYTHING);
+						helper.runAfterDelay(1, () -> {
+							RewindSummary summary = scene.rewound();
+							PendingStore global = PendingStore.existingGlobal(scene.server);
+							helper.assertTrue(global != null && global.tombstoneCount() <= cap && global.hasTombstone(pigId)
+											&& !global.hasTombstone(lateId[0]) && summary.entitiesLeft() >= 1,
+									"the index took the changed pig and left the later stand: " + summary);
+							tickets.holdChunk(chunk);
+							scene.when(() -> level.getEntity(keptId) != null, 200, "the far chunk's stored entities load", () -> {
+								Entity pigNow = level.getEntity(pigId);
+								helper.assertTrue(pigNow != null && !pigNow.hasCustomName(), "the pig is the mark's");
+								helper.assertTrue(level.getEntity(lateId[0]) != null,
+										"the stand the rewind left alone is still there, once");
+								helper.succeed();
+							});
+						});
+					});
 		});
 	}
 
