@@ -16,6 +16,7 @@ public final class ClientModSettingsSmokeTest {
 			missingSettingsFileWritesSeventyFivePercentOpaqueDefaults();
 			loadPreservesExistingTransparencyAcrossSaveAndReload();
 			loadKeepsDefaultSettingsWhenFileIsEmpty();
+			anUnreadableSettingsFileIsLeftAsItIs();
 			loadMigratesOfficialLegacyDisplaySettings();
 			loadMigratesClassicLegacyDisplaySettings();
 			loadClampsOutOfRangeLegacyOpacityMigration();
@@ -540,6 +541,45 @@ public final class ClientModSettingsSmokeTest {
 			return;
 		}
 		throw new AssertionError("Expected AssertionError containing '" + expectedMessagePart + "'");
+	}
+
+	/**
+	 * A settings file the game cannot read when it starts (another program holds a lock on it) may be sound: it is left as
+	 * it is, and nothing is saved over it that session. Its backup failed as the read did, and defaults replaced it.
+	 */
+	private static void anUnreadableSettingsFileIsLeftAsItIs() throws Exception {
+		withSettingsFile("{\"standTransparency\":40.0,\"standOthersTransparency\":30.0}", settingsFile -> {
+			byte[] before = Files.readAllBytes(settingsFile);
+			try (java.nio.channels.FileChannel channel = java.nio.channels.FileChannel.open(settingsFile,
+					java.nio.file.StandardOpenOption.READ, java.nio.file.StandardOpenOption.WRITE);
+					java.nio.channels.FileLock lock = channel.lock()) {
+				boolean blocked;
+				try {
+					Files.readAllBytes(settingsFile);
+					blocked = false;
+				}
+				catch (java.io.IOException locked) {
+					blocked = true;
+				}
+				if (!blocked) {
+					if (System.getProperty("os.name", "").startsWith("Windows")) {
+						throw new AssertionError("fixture: a Windows file lock must stop a read");
+					}
+					System.out.println("skipped: this system's file locks do not stop a read");
+					return;
+				}
+				ClientModSettings.init(settingsFile.toFile());
+			}
+			assertFloatEquals(25.0F, ClientModSettings.getSettingsReadOnly().standTransparency, "an unread file leaves the defaults");
+			if (!java.util.Arrays.equals(before, Files.readAllBytes(settingsFile))) {
+				throw new AssertionError("an unreadable settings file was replaced with defaults");
+			}
+			boolean saved = ClientModSettings.getInstance().tryEditSettings(settings -> settings.standTransparency = 10.0F);
+			if (saved || !java.util.Arrays.equals(before, Files.readAllBytes(settingsFile))) {
+				throw new AssertionError("an edit was saved over the settings file that could not be read");
+			}
+			assertFloatEquals(25.0F, ClientModSettings.getSettingsReadOnly().standTransparency, "an edit that was not saved is not applied");
+		});
 	}
 
 	private static void withSettingsFile(String initialJson, ThrowingPathConsumer consumer) throws Exception {

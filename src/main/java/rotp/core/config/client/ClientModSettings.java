@@ -1,6 +1,5 @@
 package rotp.core.config.client;
 
-import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.IOException;
@@ -311,8 +310,18 @@ public class ClientModSettings {
 			return;
 		}
 
-		try (BufferedReader reader = Files.newReader(path, Charsets.UTF_8)) {
-			JsonElement element = gson.fromJson(reader, JsonElement.class);
+		String text;
+		try {
+			text = new String(java.nio.file.Files.readAllBytes(path.toPath()), Charsets.UTF_8);
+		}
+		catch (IOException unreadable) {
+			// the file may be sound and only unreadable now (another program's lock, its permissions): kept as it is
+			keepUnreadFile = true;
+			LOGGER.error("Could not read mod client settings; using defaults and leaving {} as it is", path, unreadable);
+			return;
+		}
+		try {
+			JsonElement element = gson.fromJson(text, JsonElement.class);
 			if (element == null || !element.isJsonObject()) {
 				backupInvalidSettings(path, "not a JSON object");
 				save();
@@ -563,6 +572,10 @@ public class ClientModSettings {
 	}
 
 	private boolean save(Settings settings) {
+		if (keepUnreadFile) {
+			LOGGER.warn("Not saving mod client settings over {}, which could not be read", optionsFile);
+			return false;
+		}
 		File tempFile = null;
 		try {
 			settings.sanitize();
@@ -605,6 +618,7 @@ public class ClientModSettings {
 	private final File optionsFile;
 	private final Gson gson;
 	private Settings settings = new Settings();
+	private boolean keepUnreadFile;
 
 	public static void init(File optionsFile) {
 		if (instance == null || !sameOptionsFile(instance.optionsFile, optionsFile)) {
