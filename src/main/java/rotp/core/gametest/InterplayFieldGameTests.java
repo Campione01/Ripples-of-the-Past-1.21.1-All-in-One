@@ -1,16 +1,19 @@
 package rotp.core.gametest;
 
 import java.lang.reflect.Field;
+import java.util.List;
 import java.util.Map;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.BusBuilder;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -166,6 +169,29 @@ public final class InterplayFieldGameTests {
     private static long synced(TimeFlowVehicleSyncGameTests.Driver driver) {
         return driver.outbound.stream().filter(packet -> packet instanceof ClientboundCustomPayloadPacket custom
                 && custom.payload() instanceof SyncAttachmentsPayload).count();
+    }
+
+    // disabledRules takes a rule's full id: Sheer Heart Attack's heat search stays off then, not only its trigger.
+    @GameTest(template = "empty", batch = "interplay_heat_gate")
+    public static void aRuleDisabledByItsIdRunsNoHeatSearch(GameTestHelper h) throws ReflectiveOperationException {
+        Creeper mob = h.spawnWithNoFreeWill(EntityType.CREEPER, new BlockPos(1, 2, 1));
+        HeatSeekingGoal goal = new HeatSeekingGoal(mob, () -> false);
+        Field scan = HeatSeekingGoal.class.getDeclaredField("nextScan");
+        scan.setAccessible(true);
+        ModConfigSpec.ConfigValue<List<? extends String>> rules =
+                InterplayConfig.SPEC.getValues().get(List.of("interplay", "disabledRules"));
+        List<? extends String> original = rules.get();
+        try {
+            rules.set(List.of(JojoMod.resLoc("sheer_heart_heat").toString()));
+            h.assertTrue(!goal.canUse() && scan.getInt(goal) == 0, "a rule disabled by its id still searched for heat");
+            rules.set(List.of());
+            goal.canUse();
+            h.assertTrue(scan.getInt(goal) > 0, "Fixture: the enabled rule did not search");
+        }
+        finally {
+            rules.set(original);
+        }
+        h.succeed();
     }
 
     @GameTest(template = "empty", batch = "interplay_charge")

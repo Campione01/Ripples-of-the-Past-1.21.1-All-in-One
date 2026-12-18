@@ -44,7 +44,7 @@ public final class HeatSeekingGoal extends Goal {
 			return false;
 		}
 		boolean keep = focus != null && valid(focus);
-		if (mob.tickCount < nextScan || !InterplayConfig.enabled(RULE.getPath())) {
+		if (mob.tickCount < nextScan || !InterplayConfig.enabled(RULE)) {
 			return keep;
 		}
 		nextScan = mob.tickCount + 4;
