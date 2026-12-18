@@ -163,6 +163,17 @@ public final class RapierFireChecks {
 		relit.expire(120 + RapierFire.FORGET_TICKS + 1);
 		check(!relit.pending() && relit.lit, "nor the new fire's flash");
 
+		RapierFire.State burntOut = new RapierFire.State();
+		burntOut.observe(true, false, 10);
+		burntOut.burst = false;
+		burntOut.observe(false, false, 300);
+		check(burntOut.observe(true, false, 320) == RapierFire.Event.IGNITE && burntOut.smoke && !burntOut.steam,
+				"fixture: a burn-out not yet drawn, then a new fire");
+		burntOut.expire(300 + RapierFire.FORGET_TICKS);
+		check(burntOut.smoke, "a burn-out's smoke waits for a draw a while");
+		burntOut.expire(300 + RapierFire.FORGET_TICKS + 1);
+		check(!burntOut.smoke, "the old burn-out's smoke does not rise from the new fire later");
+
 		String fire = Files.readString(root.resolve(STAND + "RapierFire.java"));
 		check(section(fire, "public static void onEntityTick(EntityTickEvent.Post event) {", "\n\t}\n").contains("state.expire(tick);"),
 				"every tick of the Stand drops what waited too long");
