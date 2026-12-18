@@ -98,6 +98,7 @@ public final class ConfigScreenLogicSmokeTest {
 		theKeyboardHintLeavesWithItsRow();
 		aNumberPastAnySettingIsNone();
 		theClassicBoxShowsAValueWithoutEditingIt();
+		aSearchLeavesTheFoldsAsTheyWere();
 		theAdvancedDrawersHoldTheFineTuning();
 		aLongListOfAnAddonsGroupsOpensWithItsFirst();
 		aSearchFindsTheHudLayoutPage();
@@ -816,6 +817,26 @@ public final class ConfigScreenLogicSmokeTest {
 						&& new JsonPrimitive(5.0E307).equals(ConfigWidgetRules.parseNumber(push, Kind.DECIMAL, "1e309"))
 						&& new JsonPrimitive(1.0E300).equals(ConfigWidgetRules.parseScalar(Kind.DECIMAL, null, "1e300")),
 				"a decimal a double holds still reads: " + ConfigWidgetRules.parseNumber(push, Kind.DECIMAL, "1e309"));
+	}
+
+	/**
+	 * A search leaves the folds as they were. A card a search opened for its rows opened its add-on groups by the browsing
+	 * folds turned round, so a group opened while browsing showed folded; and a group's button flipped its browsing fold
+	 * under a search that showed it open whatever its fold. The list's part, which needs the game.
+	 */
+	private static void aSearchLeavesTheFoldsAsTheyWere() {
+		String rows = compactSource("src/main/java/rotp/core/config/client/screen/ConfigRowList.java");
+		check(rows.contains("StringgroupScope=standFound?id:\"FOUND/\"+id;")
+						&& rows.contains("addFoldingGroup(rows,openBlocks,groupScope+\"/\"+group.path(),")
+						&& rows.contains("addFoldingGroup(rows,openBlocks,groupScope+\"/shared/\"+group.path(),")
+						&& !rows.contains("addFoldingGroup(rows,openBlocks,id+"),
+				"a card opened for its rows keeps its groups' folds apart from the browsing ones");
+		check(rows.contains("keys(group),open,()->{if(!searching){flip(openBlocks,fold);}}));")
+						&& rows.contains("keys(group),open,()->{if(!searching){flip(folds,fold);}}));")
+						&& !rows.contains("()->flip(folds,fold)));")
+						// the one left is a card's group, whose fold under a search is kept apart (above)
+						&& rows.split(java.util.regex.Pattern.quote("()->flip(openBlocks,fold)));"), -1).length == 2,
+				"a group's button turns no fold under a search");
 	}
 
 	/**

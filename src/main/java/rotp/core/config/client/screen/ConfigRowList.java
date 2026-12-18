@@ -162,8 +162,12 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 					if (block.groups().size() > 1 && !group.path().isEmpty()) {
 						String fold = FLIP + id + "/" + group.path();
 						boolean open = searching || ConfigWidgetRules.groupStartsFolded(headed++, total) == openBlocks.contains(fold);
-						rows.add(new GroupRow(host, PaperUi.groupName(block.modId(), group.path()), keys(group), open,
-								() -> flip(openBlocks, fold)));
+						// a search shows every group open, and leaves the folds as they were
+						rows.add(new GroupRow(host, PaperUi.groupName(block.modId(), group.path()), keys(group), open, () -> {
+							if (!searching) {
+								flip(openBlocks, fold);
+							}
+						}));
 						if (!open) {
 							continue;
 						}
@@ -226,7 +230,11 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 			if (!group.path().isEmpty()) {
 				String fold = FLIP + scope + "/" + group.path();
 				boolean open = searching || ConfigWidgetRules.groupStartsFolded(headed++, found.size()) == folds.contains(fold);
-				rows.add(new GroupRow(host, PaperUi.groupName(mod, group.path()), keys(group), open, () -> flip(folds, fold)));
+				rows.add(new GroupRow(host, PaperUi.groupName(mod, group.path()), keys(group), open, () -> {
+					if (!searching) {
+						flip(folds, fold);
+					}
+				}));
 				if (!open) {
 					continue;
 				}
@@ -304,14 +312,16 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 			if (!open.getAsBoolean()) {
 				continue;
 			}
-			// the card's own groups stay open; its add-ons' many fold past the first on a long card
+			// the card's own groups stay open; its add-ons' many fold past the first on a long card. A card opened for its rows
+			// opens them all, and keeps its groups' folds apart from the browsing ones as it keeps its own
+			String groupScope = standFound ? id : "FOUND/" + id;
 			int headed = 0;
 			int total = keys.size();
 			for (Group group : groups) {
 				if (ConfigWidgetRules.groupModId(group.path()) == null) {
 					rows.add(new GroupRow(host, cardGroupName(group.path())));
 				}
-				else if (!addFoldingGroup(rows, openBlocks, id + "/" + group.path(), cardGroupName(group.path()), group,
+				else if (!addFoldingGroup(rows, openBlocks, groupScope + "/" + group.path(), cardGroupName(group.path()), group,
 						standFound && ConfigWidgetRules.groupStartsFolded(headed++, total))) {
 					continue;
 				}
@@ -321,7 +331,7 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 				String heading = Component.translatable(StandConfigCatalog.TEXT + "group.addon_shared", block.sharedBy()).getString();
 				for (Group group : shared) {
 					String name = group.path().isEmpty() ? heading : heading + " / " + PaperUi.groupName(block.shared().modId(), group.path());
-					if (addFoldingGroup(rows, openBlocks, id + "/shared/" + group.path(), name, group,
+					if (addFoldingGroup(rows, openBlocks, groupScope + "/shared/" + group.path(), name, group,
 							standFound && ConfigWidgetRules.groupStartsFolded(headed++, total))) {
 						group.entries().forEach(entry -> rows.add(new SettingRow(host, entry)));
 					}
