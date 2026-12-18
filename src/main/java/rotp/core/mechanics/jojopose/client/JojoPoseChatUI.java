@@ -79,6 +79,13 @@ public final class JojoPoseChatUI {
 		COLUMNS.put(screen, column);
 	}
 
+	// a column holds its screen, so its weak key alone would keep every chat ever opened
+	@SubscribeEvent
+	public static void forgetClosedScreen(ScreenEvent.Closing event) {
+		COLUMNS.remove(event.getScreen());
+		CLASSIC_COLUMNS.remove(event.getScreen());
+	}
+
 	/** As the official ChatScreenMixin: striking a pose sends what was typed, as Enter would, so the line is not lost. */
 	private static void sendTypedLine(ChatScreen chat) {
 		for (var child : chat.children()) {

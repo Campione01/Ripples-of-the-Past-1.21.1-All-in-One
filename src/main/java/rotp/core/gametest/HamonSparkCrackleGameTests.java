@@ -74,4 +74,18 @@ public final class HamonSparkCrackleGameTests {
 				"sparks did not spread over the whole shield: right " + minRight + ".." + maxRight + ", up " + minUp + ".." + maxUp);
 		helper.succeed();
 	}
+
+	// R775: a small user's shield is 8 x 4 times his size; below about half of it the 1.16 count rounded down to none
+	@GameTest(template = "empty")
+	public static void aSmallUsersShieldStillSparks(GameTestHelper helper) {
+		HamonProjectileShieldEntity shield = new HamonProjectileShieldEntity(ModEntityTypes.HAMON_PROJECTILE_SHIELD.get(), helper.getLevel());
+		List<String> counts = new ArrayList<>();
+		for (float scale : new float[] { 0.5F, 0.25F, 1.0F }) {
+			shield.refresh(null, 8.0F * scale, 4.0F * scale);
+			counts.add(scale + ": " + shield.sparkParticleCount());
+		}
+		helper.assertTrue(counts.equals(List.of("0.5: 1", "0.25: 1", "1.0: 3")),
+				"a shield at half and a quarter of its size must spark once a tick, at full size 3 times: " + counts);
+		helper.succeed();
+	}
 }

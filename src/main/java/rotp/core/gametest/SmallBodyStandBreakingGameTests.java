@@ -36,6 +36,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Explosion;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -134,6 +135,22 @@ public final class SmallBodyStandBreakingGameTests {
 			checkBlock(helper, pos, Blocks.DIRT, 0.8F, "Impact already counted");
 			StandBlockBreaking.blast(stand, blast);
 			checkBlock(helper, pos, Blocks.DIRT, 1, "Final Stand explosion");
+		});
+		helper.succeed();
+	}
+
+	// R775: the rank filter keeps the air around a fiery blast, where vanilla's finalizeExplosion lights the fire
+	@GameTest(template = "empty")
+	public static void smallBodyStandBlastKeepsTheAirItsFireLandsIn(GameTestHelper helper) {
+		withBlock(helper, GameType.SURVIVAL, 0.5, Blocks.DIRT, 21, 28, (stand, pos) -> {
+			BlockPos air = pos.above();
+			helper.assertTrue(helper.getLevel().getBlockState(air).isAir(), "premise: no air above the dirt");
+			Vec3 center = Vec3.atCenterOf(pos);
+			Explosion explosion = new Explosion(helper.getLevel(), null, center.x, center.y, center.z, 1.0F, true,
+					Explosion.BlockInteraction.DESTROY, List.of(pos, air));
+			StandBlockBreaking.filterExplosion(explosion, new StandBlockBreaking.Blast(stand, null));
+			helper.assertFalse(explosion.getToBlow().contains(pos), "premise: a power C blast kept dirt a small body may not break");
+			helper.assertTrue(explosion.getToBlow().contains(air), "a small user's fiery Stand blast lost the air its fire lands in");
 		});
 		helper.succeed();
 	}

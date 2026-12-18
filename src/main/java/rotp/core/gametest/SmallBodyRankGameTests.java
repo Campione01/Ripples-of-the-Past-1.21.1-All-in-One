@@ -21,8 +21,10 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.SlabType;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -51,6 +53,23 @@ public final class SmallBodyRankGameTests {
 			check(helper, user, snow(5), true);
 			check(helper, user, snow(6), false);
 			check(helper, user, Blocks.OAK_STAIRS.defaultBlockState(), false);
+		}
+		finally {
+			user.discard();
+		}
+		helper.succeed();
+	}
+
+	// R775: a double slab keeps the slab tag but fills its block, so it takes the full block rank
+	@GameTest(template = "empty")
+	public static void smallBodyDoubleSlabTakesTheFullBlockRank(GameTestHelper helper) {
+		Player user = GameTestPlayers.makeServerMockPlayer(helper, GameType.SURVIVAL);
+		helper.setBlock(TARGET.below(), Blocks.STONE);
+		try {
+			user.getAttribute(Attributes.SCALE).setBaseValue(0.8); // C
+			check(helper, user, Blocks.OAK_SLAB.defaultBlockState(), true);
+			check(helper, user, Blocks.OAK_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.TOP), true);
+			check(helper, user, Blocks.OAK_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.DOUBLE), false);
 		}
 		finally {
 			user.discard();

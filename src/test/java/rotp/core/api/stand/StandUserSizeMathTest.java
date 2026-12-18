@@ -1,7 +1,14 @@
 package rotp.core.api.stand;
 
+import java.lang.reflect.Field;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import net.minecraft.SharedConstants;
 import net.minecraft.resources.ResourceLocation;
@@ -24,7 +31,62 @@ public final class StandUserSizeMathTest {
 		juvenileAndSpecies();
 		incomingDamage();
 		equipment();
+		parallelRegistration();
 		System.out.println("StandUserSizeMathTest passed");
+	}
+
+	// R775: add-ons register their contributors from common setup, which NeoForge runs for all mods at once
+	private static void parallelRegistration() {
+		int threads = 8, each = 1500;
+		List<?> contributors = contributors();
+		for (int round = 0; round < 20; round++) {
+			contributors.clear();
+			CyclicBarrier start = new CyclicBarrier(threads);
+			ExecutorService pool = Executors.newFixedThreadPool(threads);
+			try {
+				List<Future<?>> registering = new ArrayList<>();
+				for (int thread = 0; thread < threads; thread++) {
+					registering.add(pool.submit(() -> {
+						start.await();
+						for (int i = 0; i < each; i++) {
+							StandUserSize.registerContributor((user, context) -> {});
+						}
+						return null;
+					}));
+				}
+				for (Future<?> done : registering) {
+					done.get();
+				}
+			}
+			catch (ExecutionException e) {
+				throw new AssertionError("a contributor registered alongside others failed in round " + round, e.getCause());
+			}
+			catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+				throw new AssertionError(e);
+			}
+			finally {
+				pool.shutdownNow();
+			}
+			int kept = contributors.size();
+			if (kept != threads * each) {
+				contributors.clear();
+				throw new AssertionError("contributors registered at once kept " + kept + " of " + threads * each
+						+ " in round " + round);
+			}
+		}
+		contributors.clear();
+	}
+
+	private static List<?> contributors() {
+		try {
+			Field field = StandUserSize.class.getDeclaredField("CONTRIBUTORS");
+			field.setAccessible(true);
+			return (List<?>) field.get(null);
+		}
+		catch (ReflectiveOperationException e) {
+			throw new AssertionError("StandUserSize keeps no CONTRIBUTORS list", e);
+		}
 	}
 
 	private static void powerAndSpeedRanks() {
