@@ -231,6 +231,7 @@ public final class ConfigUnits {
 			return bounds == null || bounds.contains(value) ? new JsonPrimitive(value) : null;
 		}
 		double value = stored.doubleValue();
-		return bounds == null || bounds.contains(value) ? new JsonPrimitive(value) : null;
+		// past a double's reach is infinite, which no setting holds and the server refuses
+		return Double.isFinite(value) && (bounds == null || bounds.contains(value)) ? new JsonPrimitive(value) : null;
 	}
 }

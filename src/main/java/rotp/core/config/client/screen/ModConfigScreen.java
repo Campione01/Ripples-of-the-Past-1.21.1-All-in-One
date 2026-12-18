@@ -603,15 +603,11 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		List<String> modified = resettable(target, onPage);
 		List<ConfigDiffScreen.Row> rows = page == Page.STANDS ? toStandDefaults(target, modified) : toDefaults(target, modified, true);
 		// rows that came in behind the dialog (the server's answer, another operator's edit) were not shown: only the listed go
+		Set<String> shown = Set.copyOf(modified);
+		Predicate<ConfigEntry> listed = onPage.and(entry -> shown.contains(entry.key()));
 		minecraft.setScreen(ConfigDiffScreen.ofChanges(this, Component.translatable(TEXT + "reset_all_title", pageName(page)),
-				Component.translatable(TEXT + "confirm_reset"), rows, done -> {
-					if (resettable(target, onPage).equals(modified)) {
-						target.resetAll(onPage, done);
-					}
-					else {
-						target.resetKeys(modified, done);
-					}
-				}));
+				Component.translatable(TEXT + "confirm_reset"), rows,
+				done -> target.resetAll(resettable(target, onPage).equals(modified) ? onPage : listed, done)));
 	}
 
 	private List<String> resettable(ConfigStore target, Predicate<ConfigEntry> onPage) {

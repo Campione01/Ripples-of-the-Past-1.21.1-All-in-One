@@ -36,6 +36,7 @@ final class ClassicNumberBox extends EditBox {
 	private @Nullable JsonElement seen;
 	// what an empty box keeps: the value that stood for no limit when the setting's own value was last put in the box
 	private @Nullable JsonElement noLimit;
+	private boolean showing;
 
 	ClassicNumberBox(ClassicConfigScreen screen, ConfigEntry entry, int width, Component name, boolean statScroll) {
 		super(Minecraft.getInstance().font, width, 20, name);
@@ -59,7 +60,16 @@ final class ClassicNumberBox extends EditBox {
 	private void show(ConfigEntry entry, JsonElement value) {
 		noLimit = ConfigWidgetRules.noLimitValue(entry, value) ? value : null;
 		setHint(noLimit != null ? NO_LIMIT_HINT : null);
-		setValue(shownText(entry, value));
+		// no edit: the number read back from its twelve digits may be another value than the one shown
+		showing = true;
+		try {
+			setValue(shownText(entry, value));
+		}
+		finally {
+			showing = false;
+		}
+		setTextColor(DEFAULT_TEXT_COLOR);
+		setTooltip(null);
 	}
 
 	private static String shownText(ConfigEntry entry, JsonElement value) {
@@ -95,7 +105,7 @@ final class ClassicNumberBox extends EditBox {
 
 	private void typed(String typed) {
 		ConfigEntry entry = screen.entry(key);
-		if (entry == null) {
+		if (showing || entry == null) {
 			return;
 		}
 		JsonElement value = parse(entry, typed);
@@ -132,7 +142,8 @@ final class ClassicNumberBox extends EditBox {
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
 		ConfigEntry entry = screen.entry(key);
 		// a field left empty, half typed, or holding a number past any stat (1e99999999) does not scroll
-		BigDecimal typed = active && statScroll && entry != null ? ConfigUnits.number(getValue()) : null;
+		// a sideways scroll moves no stat
+		BigDecimal typed = active && statScroll && scrollY != 0 && entry != null ? ConfigUnits.number(getValue()) : null;
 		if (typed != null) {
 			BigDecimal delta = new BigDecimal(Screen.hasControlDown() ? "0.1" : Screen.hasShiftDown() ? "3.0" : "1");
 			BigDecimal result = typed.add(scrollY > 0 ? delta : delta.negate());

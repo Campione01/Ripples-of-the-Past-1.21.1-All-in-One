@@ -97,6 +97,7 @@ public final class ConfigScreenLogicSmokeTest {
 		theClassicBoxSaysNoLimitToo();
 		theKeyboardHintLeavesWithItsRow();
 		aNumberPastAnySettingIsNone();
+		theClassicBoxShowsAValueWithoutEditingIt();
 		theAdvancedDrawersHoldTheFineTuning();
 		aLongListOfAnAddonsGroupsOpensWithItsFirst();
 		aSearchFindsTheHudLayoutPage();
@@ -754,8 +755,8 @@ public final class ConfigScreenLogicSmokeTest {
 		String box = compactSource("src/main/java/rotp/core/config/client/screen/ClassicNumberBox.java");
 		check(box.contains("staticfinalStringNO_LIMIT=\"jojo_ripples.config.screen.no_limit\";")
 						&& box.contains("Component.translatableWithFallback(NO_LIMIT,\"Nolimit\").withColor(0x808080);")
-						&& box.contains("noLimit=ConfigWidgetRules.noLimitValue(entry,value)?value:null;setHint(noLimit!=null?NO_LIMIT_HINT:null);"
-								+ "setValue(shownText(entry,value));")
+						&& box.contains("noLimit=ConfigWidgetRules.noLimitValue(entry,value)?value:null;setHint(noLimit!=null?NO_LIMIT_HINT:null);")
+						&& box.contains("setValue(shownText(entry,value));")
 						&& box.contains("value.getAsString():ConfigWidgetRules.boxNumber(entry,entry.kind(),value);")
 						&& box.contains(":ConfigWidgetRules.boxValue(entry,typed,noLimit);"),
 				"the classic box is empty for no limit with the same key in a faint hint, and an emptied box keeps it");
@@ -800,9 +801,39 @@ public final class ConfigScreenLogicSmokeTest {
 						&& ConfigUnits.number("1e-300") != null && ConfigUnits.number("x") == null,
 				"a number a setting may hold, in scientific notation or not, still reads");
 		String box = compactSource("src/main/java/rotp/core/config/client/screen/ClassicNumberBox.java");
-		check(box.contains("BigDecimaltyped=active&&statScroll&&entry!=null?ConfigUnits.number(getValue()):null;")
+		check(box.contains("BigDecimaltyped=active&&statScroll&&scrollY!=0&&entry!=null?ConfigUnits.number(getValue()):null;")
 						&& box.contains("BigDecimalresult=typed.add(") && !box.contains("newBigDecimal(getValue())"),
 				"the stat field's wheel adds to the number only as ConfigUnits reads it");
+		// past a double's reach a decimal is infinite, which the server refuses: no number either
+		ConfigEntry push = number("Stand settings.Time Stop.timeStopWindupPush", Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(0.05), null);
+		for (String typed : List.of("1e309", "-1e309", "1e400")) {
+			check(ConfigUnits.parse(ConfigUnits.Unit.SECONDS, Kind.DECIMAL, null, typed) == null
+							&& ConfigWidgetRules.parseScalar(Kind.DECIMAL, null, typed) == null,
+					"no decimal setting takes " + typed);
+		}
+		// a push a second is stored a twentieth of it a tick: 1e330 a second is still infinite, 1e309 is not
+		check(ConfigWidgetRules.parseNumber(push, Kind.DECIMAL, "1e330") == null
+						&& new JsonPrimitive(5.0E307).equals(ConfigWidgetRules.parseNumber(push, Kind.DECIMAL, "1e309"))
+						&& new JsonPrimitive(1.0E300).equals(ConfigWidgetRules.parseScalar(Kind.DECIMAL, null, "1e300")),
+				"a decimal a double holds still reads: " + ConfigWidgetRules.parseNumber(push, Kind.DECIMAL, "1e309"));
+	}
+
+	/**
+	 * The classic look's box puts a value in without making it an edit: a number read back from its twelve digits may be
+	 * another value (a push of 0.0123456789012345 a tick reads 0.246913578025 a second), which became an edit Apply then
+	 * wrote. A sideways scroll moves no stat. The box's part, which needs the game.
+	 */
+	private static void theClassicBoxShowsAValueWithoutEditingIt() {
+		ConfigEntry push = number("Stand settings.Time Stop.timeStopWindupPush", Side.SERVER, Kind.DECIMAL, null,
+				new JsonPrimitive(0.0123456789012345), new Bounds(0, 1));
+		String shown = ConfigWidgetRules.boxNumber(push, Kind.DECIMAL, push.value());
+		JsonElement readBack = ConfigWidgetRules.boxValue(push, shown, null);
+		check(shown.equals("0.246913578025") && readBack != null && !readBack.equals(push.value()),
+				"premise: the number shown reads back as another value: " + shown + " " + readBack);
+		String box = compactSource("src/main/java/rotp/core/config/client/screen/ClassicNumberBox.java");
+		check(box.contains("showing=true;try{setValue(shownText(entry,value));}finally{showing=false;}setTextColor(DEFAULT_TEXT_COLOR);setTooltip(null);")
+						&& box.contains("privatevoidtyped(Stringtyped){ConfigEntryentry=screen.entry(key);if(showing||entry==null){return;}"),
+				"a value the box shows is no edit, and clears a refused one's red");
 	}
 
 	/**
@@ -1876,10 +1907,33 @@ public final class ConfigScreenLogicSmokeTest {
 	private static void aResetAllResetsOnlyTheRowsItListed() {
 		String screen = compactSource("src/main/java/rotp/core/config/client/screen/ModConfigScreen.java");
 		check(screen.contains("List<String>modified=resettable(target,onPage);")
-						&& screen.contains("done->{if(resettable(target,onPage).equals(modified)){target.resetAll(onPage,done);}"
-								+ "else{target.resetKeys(modified,done);}}")
+						&& screen.contains("Set<String>shown=Set.copyOf(modified);Predicate<ConfigEntry>listed=onPage.and(entry->shown.contains(entry.key()));")
+						&& screen.contains("done->target.resetAll(resettable(target,onPage).equals(modified)?onPage:listed,done)")
 						&& !screen.contains("done->target.resetAll(onPage,done)"),
-				"Reset All resets the page only when the rows to reset are still the ones listed");
+				"Reset All resets the page only when the rows to reset are still the ones listed, else the listed rows");
+		// the stores' part: the Stands page listed its cards' client rows while the server was loading
+		FakeServer server = new FakeServer();
+		ConfigEditSession session = new ConfigEditSession(server, List::of);
+		session.open(0);
+		LocalStore client = new LocalStore(clientWorld());
+		StandConfigBindings.Stands stands = allStands();
+		StandConfigBindings.Stands cards = new StandConfigBindings.Stands(java.util.Set.of(), stands.client());
+		StandsPageStore page = new StandsPageStore(session, client, entry -> ConfigWidgetRules.isOnStandsPage(entry, cards));
+		client.set("phantomMomentLeadTicks", new JsonPrimitive(false));
+		java.util.function.Predicate<ConfigEntry> onPage = entry -> ConfigWidgetRules.isOnStandsPage(entry, stands);
+		List<String> listed = page.entries().stream().filter(entry -> onPage.test(entry) && ConfigWidgetRules.isModified(entry))
+				.map(ConfigEntry::key).toList();
+		check(listed.equals(List.of("phantomMomentLeadTicks")), "premise: the dialog lists the card's client row: " + listed);
+		List<ConfigEntry> rows = new ArrayList<>(serverWorld());
+		rows.replaceAll(entry -> entry.key().equals("saveDestroyedBlocks")
+				? new ConfigEntry(entry.key(), entry.group(), entry.side(), entry.kind(), entry.elementKind(), entry.defaultValue(),
+						new JsonPrimitive(false), entry.bounds(), entry.listSize(), entry.choices(), entry.restart(), entry.synced(), entry.translationKey())
+				: entry);
+		server.answer(session, true, ConfigEditResult.ok(List.of()), rows);
+		int sentBefore = server.sent.size();
+		check(page.resetAll(onPage.and(entry -> listed.contains(entry.key())), null) && client.resets.equals(List.of("phantomMomentLeadTicks"))
+						&& server.sent.size() == sentBefore,
+				"the listed rows' reset leaves the server's row that came in behind the dialog: " + server.sent);
 	}
 
 	/**
