@@ -25,7 +25,33 @@ public final class HudLayoutMathSmokeTest {
 		clampingKeepsPlacedBoxesOnScreen();
 		outwardAnchorsFollowTheArm();
 		cornerAndWheelKeepTheirFixedPoint();
+		cornerDragTakesTheNearestStep();
+		scaledRectanglesCoverEveryPixel();
 		System.out.println("HUD layout math smoke test passed (" + checks + " checks).");
+	}
+
+	// a long thin bar dragged by its corner to half its width: the half-size step puts the corner 6 px from the pointer, the
+	// unchanged one 76 px
+	private static void cornerDragTakesTheNearestStep() {
+		HudBox bar = new HudBox(0, 0, 152, 12);
+		check(HudPlacementMath.stepsToReach(bar, bar, 76, 12, true, true, 2) == 1, "the corner goes nearest the pointer");
+		HudBox moved = new HudBox(200, 100, 152, 12);
+		check(HudPlacementMath.stepsToReach(moved, bar, moved.right() - 76, moved.bottom() - 12, false, false, 2) == 1,
+				"from the top-left corner as well");
+		check(HudPlacementMath.stepsToReach(bar, bar, 304, 0, true, true, 2) == 4, "and twice as wide: the largest step");
+	}
+
+	// a rectangle of the element's own coordinates on the screen covers every pixel it touches there
+	private static void scaledRectanglesCoverEveryPixel() {
+		Placement.Fixed half = new Placement.Fixed(true, true, new HudBox(0, 0, 40, 20), new HudBox(0, 0, 60, 30), 1.5F);
+		check(half.toScreen(new HudBox(1, 0, 6, 4)).equals(new HudBox(1, 0, 10, 6)),
+				"[1.5, 10.5) scaled covers the pixels 1 to 10: " + half.toScreen(new HudBox(1, 0, 6, 4)));
+		Placement.Fixed third = new Placement.Fixed(true, true, new HudBox(0, 0, 30, 30), new HudBox(10, 10, 20, 20), 2.0F / 3);
+		check(third.toScreen(new HudBox(3, 3, 3, 3)).equals(new HudBox(12, 12, 2, 2)),
+				"edges that fall on pixel lines stay there at 2/3: " + third.toScreen(new HudBox(3, 3, 3, 3)));
+		check(third.toScreen(new HudBox(3, 3, 0, 3)).w() == 0 && half.toScreen(new HudBox(1, 1, 2, 0)).h() == 0,
+				"an empty rectangle stays empty");
+		check(Placement.IDENTITY.toScreen(new HudBox(5, 7, 11, 13)).equals(new HudBox(5, 7, 11, 13)), "unscaled, unchanged");
 	}
 
 	static HudFrameState frame(int width, int height, int guiScale) {

@@ -102,14 +102,21 @@ public final class HudPlacementMath {
 		return new HudBox(x, y, width, height);
 	}
 
-	/** The scale steps whose box, scaled from a corner, comes nearest to reaching the pointer. */
+	/** The scale steps whose box, scaled from a corner, has its dragged corner nearest the pointer. */
 	public static int stepsToReach(HudBox current, HudBox base, double pointerX, double pointerY, boolean cornerRight,
 			boolean cornerBottom, int guiScale) {
-		double fixedX = cornerRight ? current.x() : current.right();
-		double fixedY = cornerBottom ? current.y() : current.bottom();
-		double wantW = Math.abs(pointerX - fixedX);
-		double wantH = Math.abs(pointerY - fixedY);
-		double ratio = Math.max(base.w() > 0 ? wantW / base.w() : 0, base.h() > 0 ? wantH / base.h() : 0);
-		return scaleSteps((float) ratio, guiScale);
+		int g = Math.max(1, guiScale);
+		int best = scaleSteps(MIN_SCALE, g);
+		double nearest = Double.MAX_VALUE;
+		for (int k = best; k <= scaleSteps(MAX_SCALE, g); k++) {
+			HudBox box = scaledFromCorner(current, base, k, g, cornerRight, cornerBottom);
+			double dx = (cornerRight ? box.right() : box.x()) - pointerX;
+			double dy = (cornerBottom ? box.bottom() : box.y()) - pointerY;
+			if (dx * dx + dy * dy < nearest) {
+				nearest = dx * dx + dy * dy;
+				best = k;
+			}
+		}
+		return best;
 	}
 }
