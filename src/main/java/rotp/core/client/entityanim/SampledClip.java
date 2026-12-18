@@ -14,18 +14,25 @@ import rotp.core.client.entityanim.pose.AnimFramePose.ModelPartFrame;
 public final class SampledClip {
 	/** Samples per clip second; a straight blend between two of them reads as the clip's curve. */
 	public static final int SAMPLES_PER_SECOND = 40;
+	/**
+	 * At most this many samples, a minute at the full rate: a resource pack's idle can claim any animation_length, and a
+	 * longer one is read more sparsely instead of filling the heap when the screen opens.
+	 */
+	static final int MAX_SAMPLES = SAMPLES_PER_SECOND * 60;
 	private static final int FLOATS_PER_PART = 9;
 
 	private final RotpAnimDefinition.ClipClock clock;
 	private final float length;
+	private final float rate;
 	private final float[][] samples;
 	private final ModelPartFrame[] parts;
 	private final AnimFramePose pose = new AnimFramePose();
 
 	private SampledClip(RotpAnimDefinition clip) {
 		clock = clip.clock;
-		length = Math.max(0, clip.lengthInSeconds);
-		samples = new float[(int) Math.ceil(length * SAMPLES_PER_SECOND) + 1][];
+		length = clip.lengthInSeconds > 0 && Float.isFinite(clip.lengthInSeconds) ? clip.lengthInSeconds : 0;
+		rate = length > 0 ? Math.min(SAMPLES_PER_SECOND, MAX_SAMPLES / length) : SAMPLES_PER_SECOND;
+		samples = new float[(int) Math.ceil(length * rate) + 1][];
 		AnimFramePose scratch = new AnimFramePose();
 		Vector3f lerpTarget = new Vector3f();
 		String[] bones = null;
@@ -60,7 +67,7 @@ public final class SampledClip {
 	public AnimFramePose at(float ticks) {
 		float seconds = Math.min(length, Math.max(0, clock.seconds(ticks)));
 		int last = samples.length - 1;
-		int from = Math.min((int) (seconds * SAMPLES_PER_SECOND), Math.max(0, last - 1));
+		int from = Math.min((int) (seconds * rate), Math.max(0, last - 1));
 		int to = Math.min(from + 1, last);
 		float start = sampleTime(from);
 		float span = sampleTime(to) - start;
@@ -70,7 +77,11 @@ public final class SampledClip {
 	}
 
 	private float sampleTime(int sample) {
-		return Math.min(sample / (float) SAMPLES_PER_SECOND, length);
+		return Math.min(sample / rate, length);
+	}
+
+	int sampleCount() {
+		return samples.length;
 	}
 
 	private void blend(float[] from, float[] to, float weight) {

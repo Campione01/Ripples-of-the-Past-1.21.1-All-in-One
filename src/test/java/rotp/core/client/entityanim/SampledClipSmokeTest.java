@@ -37,6 +37,32 @@ public final class SampledClipSmokeTest {
 		verifyAClipWithoutALoopHoldsItsEnd();
 		verifyAFrameAllocatesNothing();
 		verifyTheInfoScreenPlaysTheIdle();
+		verifyALongIdleIsReadSparsely();
+	}
+
+	// R775 GPT review F03: a resource pack's idle sets its own animation_length, and the screen read 40 samples per second
+	// of it, an hour's idle as 144001 poses; an endless one overflowed the sample count
+	private static void verifyALongIdleIsReadSparsely() {
+		RotpAnimDefinition hour = new RotpAnimDefinition.Builder(3600)
+				.addAnimation("body", channel(AnimationChannel.Targets.ROTATION,
+						new float[] { 0, 3600 }, new float[][] { { 0, 0, 0 }, { 36, -18, 0 } }))
+				.build();
+		SampledClip sampled = SampledClip.of(hour);
+		check(sampled.sampleCount() <= SampledClip.MAX_SAMPLES + 2,
+				"an hour's idle is read as " + sampled.sampleCount() + " samples, over " + SampledClip.MAX_SAMPLES);
+		for (float seconds : new float[] { 0, 0.5F, 900.25F, 1800, 3599, 3600 }) {
+			same(pose(hour, seconds), sampled.at(seconds * 20), "an hour's idle at " + seconds + " s");
+		}
+		for (float length : new float[] { Float.POSITIVE_INFINITY, Float.NaN, -5, 1e30F }) {
+			RotpAnimDefinition odd = new RotpAnimDefinition.Builder(length)
+					.addAnimation("body", channel(AnimationChannel.Targets.ROTATION,
+							new float[] { 0, 1 }, new float[][] { { 10, 0, 0 }, { 20, 0, 0 } }))
+					.build();
+			SampledClip read = SampledClip.of(odd);
+			check(read.sampleCount() <= SampledClip.MAX_SAMPLES + 2,
+					"an idle " + length + " s long is read as " + read.sampleCount() + " samples");
+			check(!Float.isNaN(read.at(100).getIfPresent("body").rotationOffset.x), "an idle " + length + " s long reads as numbers");
+		}
 	}
 
 	private static void verifyALoopPlaysAsTheWorldPlaysIt() {
