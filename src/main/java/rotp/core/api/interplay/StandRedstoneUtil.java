@@ -10,7 +10,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
-import net.minecraft.tags.BlockTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.projectile.Projectile;
@@ -78,15 +77,17 @@ public final class StandRedstoneUtil {
 		BlockState state = level.getBlockState(pos);
 		if (!eligible(state) || !level.mayInteract(player, pos)) return false;
 		BlockHitResult hit = new BlockHitResult(target.getClipPos().orElseGet(pos::getCenter), target.getFace(), pos, false);
-		// A second punch during a button's pulse leaves the button in place.
-		activate(level, hit, state, player, null, null);
-		return true;
+		// A second punch during a button's pulse leaves the button in place. A panel a hand cannot open is struck.
+		return activate(level, hit, state, player, null, null) || !isPanel(state);
 	}
 
 	private static boolean eligible(BlockState state) {
-		if (state.getBlock() instanceof DoorBlock) return state.is(BlockTags.WOODEN_DOORS);
-		if (state.getBlock() instanceof TrapDoorBlock) return state.is(BlockTags.WOODEN_TRAPDOORS);
 		return isPassThroughDevice(state) || isHitDevice(state);
+	}
+
+	// Doors and trapdoors decide themselves whether a hand opens them: iron does not, wood and copper do.
+	private static boolean isPanel(BlockState state) {
+		return state.getBlock() instanceof DoorBlock || state.getBlock() instanceof TrapDoorBlock;
 	}
 
 	/**
@@ -106,7 +107,10 @@ public final class StandRedstoneUtil {
 		if (!level.isLoaded(pos)) return false;
 		BlockState state = level.getBlockState(pos);
 		if (!eligible(state) || !level.mayInteract(player, pos)) return false;
-		if (activated.add(pos.immutable())) activate(level, hit, state, player, shot, null);
+		if (activated.add(pos.immutable()) && !activate(level, hit, state, player, shot, null) && isPanel(state)) {
+			activated.remove(pos);
+			return false;
+		}
 		return true;
 	}
 
@@ -170,13 +174,19 @@ public final class StandRedstoneUtil {
 			return true;
 		}
 		if (block instanceof BasePressurePlateBlock || block instanceof TripWireHookBlock) {
-			if (!state.hasProperty(BlockStateProperties.POWERED) || state.getValue(BlockStateProperties.POWERED)) {
+			// A weighted plate carries a strength instead: one press weighs as one entity on it.
+			boolean weighted = state.hasProperty(BlockStateProperties.POWER);
+			if (weighted ? state.getValue(BlockStateProperties.POWER) > 0
+					: !state.hasProperty(BlockStateProperties.POWERED) || state.getValue(BlockStateProperties.POWERED)) {
 				return false;
 			}
-			level.setBlock(pos, state.setValue(BlockStateProperties.POWERED, true), Block.UPDATE_ALL);
+			level.setBlock(pos, weighted ? state.setValue(BlockStateProperties.POWER, 1)
+					: state.setValue(BlockStateProperties.POWERED, true), Block.UPDATE_ALL);
 			level.updateNeighborsAt(pos, block);
-			level.updateNeighborsAt(pos.below(), block);
-			level.scheduleTick(pos, block, block instanceof TripWireHookBlock ? 10 : 20);
+			// as vanilla: a plate powers the block under it, a hook the block it hangs on
+			level.updateNeighborsAt(block instanceof TripWireHookBlock
+					? pos.relative(state.getValue(TripWireHookBlock.FACING).getOpposite()) : pos.below(), block);
+			level.scheduleTick(pos, block, block instanceof TripWireHookBlock || weighted ? 10 : 20);
 			level.playSound(null, pos, SoundEvents.STONE_PRESSURE_PLATE_CLICK_ON, SoundSource.BLOCKS, 0.3F, 0.6F);
 			level.gameEvent(owner, GameEvent.BLOCK_ACTIVATE, pos);
 			return true;
