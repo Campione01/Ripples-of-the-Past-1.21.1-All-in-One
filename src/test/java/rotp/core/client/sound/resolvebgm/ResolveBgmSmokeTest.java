@@ -101,6 +101,12 @@ public final class ResolveBgmSmokeTest {
 		check(here.kind() == ResolveBgmChoice.Kind.FILE && folder.resolve("here.ogg").equals(here.file()), "a file that is there");
 		check(ResolveBgmChoice.pick("gone.ogg", folder).kind() == ResolveBgmChoice.Kind.MISSING, "a file that is not");
 		check(ResolveBgmChoice.pick("here.ogg", null).kind() == ResolveBgmChoice.Kind.MISSING, "no folder yet");
+		// settings copied from a system whose file names may hold what Windows refuses
+		for (String foreign : List.of("theme?.ogg", "a|b.mp3", "\"quoted\".wav", "star*.ogg", "<x>.ogg")) {
+			check(ResolveBgmChoice.isValid(foreign), foreign + " stays a choice, as the file may be there on another system");
+			ResolveBgmChoice.Pick pick = ResolveBgmChoice.pick(foreign, folder);
+			check(pick.kind() == ResolveBgmChoice.Kind.MISSING && foreign.equals(pick.name()), foreign + " is a file that is not here");
+		}
 	}
 
 	private static void aWavFileGivesItsPcm(Path folder) throws IOException {

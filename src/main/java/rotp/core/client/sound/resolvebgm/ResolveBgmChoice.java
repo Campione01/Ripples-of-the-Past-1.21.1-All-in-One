@@ -3,6 +3,7 @@ package rotp.core.client.sound.resolvebgm;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -109,7 +110,14 @@ public final class ResolveBgmChoice {
 		if (!isFileName(setting)) {
 			return new Pick(Kind.STAND_OST, STAND_OST, null);
 		}
-		Path file = folder == null ? null : folder.resolve(setting);
+		Path file;
+		try {
+			file = folder == null ? null : folder.resolve(setting);
+		}
+		// a name another system allows and this one does not (Windows refuses ? * | < > "): no such file here
+		catch (InvalidPathException e) {
+			return new Pick(Kind.MISSING, setting, null);
+		}
 		boolean there = file != null && Files.isRegularFile(file) && Files.isReadable(file);
 		return new Pick(there ? Kind.FILE : Kind.MISSING, setting, file);
 	}
