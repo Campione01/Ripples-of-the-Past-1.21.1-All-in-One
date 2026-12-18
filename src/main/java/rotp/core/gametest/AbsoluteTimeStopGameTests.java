@@ -493,9 +493,11 @@ public final class AbsoluteTimeStopGameTests {
 		// FakePlayer.tick() is a no-op. A regular mock player follows the real Stand stamina tick path.
 		Player nested = scene.plainPlayer();
 		StandPower nestedPower = scene.grantStopper(nested, "the_world");
-		scene.install(holder, true, 100);
+		ChunkPos footprint = new ChunkPos(cell);
+		scene.install(holder.player, scene.draft(holder.player, true, 100, 0.0F).withArea(footprint, 1), 0.0F);
 		// Model an existing stop whose owner is now covered, without casting a new one while frozen.
-		scene.install(nested, false, 80, TimeStopLearning.getTimeStopStaminaCostTick(nestedPower), 0.0F);
+		float tickCost = TimeStopLearning.getTimeStopStaminaCostTick(nestedPower);
+		scene.install(nested, scene.draft(nested, false, 80, tickCost).withArea(footprint, 1), 0.0F);
 		helper.runAfterDelay(1, () -> {
 			int startingTicks = scene.require(nested).ticksLeft();
 			float startingStamina = nestedPower.getStamina();
@@ -805,10 +807,17 @@ public final class AbsoluteTimeStopGameTests {
 		}
 
 		private Instance install(Player owner, boolean absolute, int ticks, float tickCost, float startupCharge) {
+			return install(owner, draft(owner, absolute, ticks, tickCost), startupCharge);
+		}
+
+		private Instance draft(Player owner, boolean absolute, int ticks, float tickCost) {
 			int id = owner.getId();
+			return new Instance(id, ticks, ticks, owner.chunkPosition(), 1,
+					id, SOURCE, id, id, tickCost).withStandSkin(StandPower.get(owner)).withAbsolute(absolute);
+		}
+
+		private Instance install(Player owner, Instance draft, float startupCharge) {
 			StandPower power = StandPower.get(owner);
-			Instance draft = new Instance(id, ticks, ticks, owner.chunkPosition(), 1,
-					id, SOURCE, id, id, tickCost).withStandSkin(power).withAbsolute(absolute);
 			owner.addEffect(new MobEffectInstance(ModStatusEffects.TIME_STOP, 200, 0, false, false, true));
 			if (startupCharge > 0.0F) power.setStamina(power.getStamina() - startupCharge);
 			boolean committed = startupCharge > 0.0F

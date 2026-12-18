@@ -1045,19 +1045,15 @@ public class InputHandler {
 					ambiguousKeyPress = isGuardClickAmbiguity(heldAbility, clickAbility)
 							? new AmbiguousKeyPress(AmbiguousKeyPress.guardClickTimeAssumeHold, AmbiguousKeyPress.guardClickTimeIsHold)
 							: new AmbiguousKeyPress();
-					// 1.16 judged a press at the press: the running action's own press refused now stays refused when the key
-					// resolves after that action has ended
-					boolean holdRefusedAtPress = heldAbility != null && AvailableAbilities.refusesOwnPressOfReleasedAction(
-							ClientPowerCache.getPower(heldAbility.baseAbility.abilityId.powerClass()), heldAbility.curActiveAbility);
-					boolean clickRefusedAtPress = clickAbility != null && AvailableAbilities.refusesOwnPressOfReleasedAction(
-							ClientPowerCache.getPower(clickAbility.baseAbility.abilityId.powerClass()), clickAbility.curActiveAbility);
-					
-					if (heldAbility != null && !holdRefusedAtPress && !TimeStopRestrictions.blocksAbility(mc.player, heldAbility.curActiveAbility.ability)) {
-						ambiguousKeyPress.onHold = new DeferredPress(InputEventType.PRESS_HOLD, key, heldAbility);
+					if (heldAbility != null && !TimeStopRestrictions.blocksAbility(mc.player, heldAbility.curActiveAbility.ability)) {
+						ambiguousKeyPress.onHold = AmbiguousKeyPress.atPress(
+								ClientPowerCache.getPower(heldAbility.baseAbility.abilityId.powerClass()), heldAbility.curActiveAbility,
+								new DeferredPress(InputEventType.PRESS_HOLD, key, heldAbility));
 					}
-					
-					if (clickAbility != null && !clickRefusedAtPress && !TimeStopRestrictions.blocksAbility(mc.player, clickAbility.curActiveAbility.ability)) {
-						ambiguousKeyPress.onClick = new DeferredPress(InputEventType.PRESS_CLICK, key, clickAbility);
+					if (clickAbility != null && !TimeStopRestrictions.blocksAbility(mc.player, clickAbility.curActiveAbility.ability)) {
+						ambiguousKeyPress.onClick = AmbiguousKeyPress.atPress(
+								ClientPowerCache.getPower(clickAbility.baseAbility.abilityId.powerClass()), clickAbility.curActiveAbility,
+								new DeferredPress(InputEventType.PRESS_CLICK, key, clickAbility));
 					}
 				}
 				
