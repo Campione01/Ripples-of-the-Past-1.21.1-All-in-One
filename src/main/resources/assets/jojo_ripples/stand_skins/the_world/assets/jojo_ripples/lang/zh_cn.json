@@ -1,7 +1,7 @@
 {
   "jojo_ripples.skill.time_stop": "『时间停止』",
-  "jojo_ripples.skill.time_stop.desc": "『世界』停止时间，只有你能在其中行动。\n长按蓄力，蓄力越久，时停越长。晕眩、重击或击退抗性抵消不了的击退会打断蓄力。紧急时快速连按两次，可立刻短暂时停。\n满蓄力时解锁“临时取消时停”：按住 %s 再按可暂停时停。",
-  "jojo_ripples.skill.time_stop.stats": "重击指达到最大生命 10% 的伤害。蓄力未满一半松开不会发动。紧急时停连按期间若遭同样打断亦无法发动。“临时取消时停”在开场结束后可用，并保留剩余时间。",
+  "jojo_ripples.skill.time_stop.desc": "『世界』停止时间，只有你能在其中行动。\n长按蓄力，蓄力越久，时停越长。晕眩、重击或无法抵抗的击退会打断蓄力。紧急时快速连按两次，可立刻短暂时停。\n满蓄力时解锁“临时取消时停”：按住 %s 再按可暂停时停。",
+  "jojo_ripples.skill.time_stop.stats": "重击指达到最大生命 10% 的伤害。蓄力未满一半松开不会发动。紧急时停连按之间被同样打断也无法发动。“临时取消时停”在开场结束后可用，并保留剩余时间。",
   "jojo_ripples.ability.time_stop": "『时间停止』(%s秒)",
   "jojo_ripples.ability.time_resume": "时间开始『流动』",
   "jojo_ripples.ability.time_stop_blink": "『时停瞬移』"
