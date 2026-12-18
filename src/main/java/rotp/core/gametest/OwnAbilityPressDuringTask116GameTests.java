@@ -12,6 +12,7 @@ import java.util.function.Consumer;
 import javax.annotation.Nullable;
 
 import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.client.input.clickhold.AmbiguousKeyPress;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
 import rotp.core.event.RipplesAbilityKeyPressEvent;
@@ -354,25 +355,30 @@ public final class OwnAbilityPressDuringTask116GameTests {
 		helper.assertTrue(directInput.equals("{returninput(key,inputType,modifiers,true);}"),
 				"the direct key entry must delegate to the fresh-input path: " + directInput);
 		String input = block(helper, handler, handler.indexOf("privatebooleaninput(ClientKeykey,intinputType,intmodifiers,booleanfreshDown){"));
-		int ambiguous = input.indexOf("if(ambiguity>=2){");
-		int holdAnswer = input.indexOf("booleanholdRefusedAtPress=heldAbility!=null&&AvailableAbilities.refusesOwnPressOfReleasedAction("
-				+ "ClientPowerCache.getPower(heldAbility.baseAbility.abilityId.powerClass()),heldAbility.curActiveAbility);", ambiguous);
-		int clickAnswer = input.indexOf("booleanclickRefusedAtPress=clickAbility!=null&&AvailableAbilities.refusesOwnPressOfReleasedAction("
-				+ "ClientPowerCache.getPower(clickAbility.baseAbility.abilityId.powerClass()),clickAbility.curActiveAbility);", ambiguous);
-		int onHold = input.indexOf("ambiguousKeyPress.onHold=(floatticksToResolveHeld)->{", ambiguous);
-		int onClick = input.indexOf("ambiguousKeyPress.onClick=(floatticksToResolveClick)->{", ambiguous);
-		helper.assertTrue(ambiguous >= 0 && holdAnswer > ambiguous && clickAnswer > ambiguous && onHold > Math.max(holdAnswer, clickAnswer)
-				&& onClick > onHold, "1.16 judged a press at the press: InputHandler.input does not take"
-						+ " AvailableAbilities.refusesOwnPressOfReleasedAction for the hold and the click of a key that carries both"
-						+ " at the key's press, before it sets their resolutions: " + (ambiguous >= 0 ? block(helper, input, ambiguous) : input));
-		String hold = block(helper, input, onHold);
-		String click = block(helper, input, onClick);
-		int holdDropped = hold.indexOf("if(holdRefusedAtPress)return;");
-		int clickDropped = click.indexOf("if(clickRefusedAtPress)return;");
-		helper.assertTrue(holdDropped >= 0 && hold.indexOf("doClickInput(InputEventType.PRESS_HOLD,") > holdDropped,
-				"the hold resolved after its own running action ended is sent, though refused at the key's press: " + hold);
-		helper.assertTrue(clickDropped >= 0 && click.indexOf("doClickInput(InputEventType.PRESS_CLICK,") > clickDropped,
-				"the click resolved after its own running action ended is sent, though refused at the key's press: " + click);
+		String branches = block(helper, input, input.indexOf("if(ambiguity>=2){"));
+		for (boolean hold : new boolean[] { true, false }) {
+			String choice = hold ? "heldAbility" : "clickAbility";
+			String assignment = "ambiguousKeyPress." + (hold ? "onHold" : "onClick") + "=AmbiguousKeyPress.atPress("
+					+ "ClientPowerCache.getPower(" + choice + ".baseAbility.abilityId.powerClass())," + choice
+					+ ".curActiveAbility,newDeferredPress(InputEventType." + (hold ? "PRESS_HOLD" : "PRESS_CLICK") + ",key," + choice + "));";
+			helper.assertTrue(branches.contains(assignment), choice + " must register its resolution at key-down");
+		}
+
+		try (Scene s = new Scene(helper, "OwnPressTiming", "star_platinum", 4)) {
+			s.stand.setFinisherMeter(0.0F);
+			s.startAsClient("barrage").startRecovery();
+			List<String> sent = new ArrayList<>();
+			AmbiguousKeyPress press = new AmbiguousKeyPress();
+			press.onHold = AmbiguousKeyPress.atPress(s.power, s.resolve("barrage"), ticks -> sent.add("barrage"));
+			press.onClick = AmbiguousKeyPress.atPress(s.power, s.resolve("punch"), ticks -> sent.add("punch"));
+			s.standAction.setAction(null, s.user, SyncType.NO_SYNC);
+			s.atPress("barrage", false, "after recovery ended");
+			// Exercise both possible resolutions of the same key-down after the refusal would have expired.
+			if (press.onHold != null) press.onHold.handleInput(4);
+			if (press.onClick != null) press.onClick.handleInput(1);
+			helper.assertTrue(sent.equals(List.of("punch")),
+					"Only the other move may resolve after the original action ends, sent " + sent);
+		}
 		helper.succeed();
 	}
 

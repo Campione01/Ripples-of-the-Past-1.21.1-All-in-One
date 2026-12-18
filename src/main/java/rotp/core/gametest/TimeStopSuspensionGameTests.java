@@ -381,7 +381,7 @@ public final class TimeStopSuspensionGameTests {
 			try {
 				scene.user.setPos(holder.position());
 				helper.assertTrue(scene.state.tryPutInstance(new TimeStopState.Instance(holder.getId(), 60, 60,
-								destination, 1, holder.getId(), "suspension_gametest").withAbsolute(true))
+								scene.footprint, 1, holder.getId(), "suspension_gametest").withArea(destination, 1).withAbsolute(true))
 								&& scene.state.shouldFreeze(scene.user), "Fixture did not cover the Swift destination");
 				scene.temporal(Action.SWIFT, held);
 				helper.assertTrue(scene.preStarts.size() == 2 && scene.instance() == null && held.equals(scene.snapshot()),
