@@ -71,9 +71,13 @@ public final class ActionTargetRange {
 
 	/**
 	 * 1.16 Action.checkRangeAndTarget for a block target: the distance to the bounds of the block's shape, with no
-	 * line of sight rule. A block without a shape is out of range.
+	 * line of sight rule. A block without a shape is out of range, and so is one in a chunk the level has not loaded,
+	 * which is not read: a client's aim can name any block, and reading it would load its chunk.
 	 */
 	public static boolean isBlockWithinRange(LivingEntity performer, Level level, BlockPos pos, double maxRangeSq) {
+		if (!level.hasChunkAt(pos)) {
+			return false;
+		}
 		VoxelShape shape = level.getBlockState(pos).getShape(level, pos);
 		if (shape.isEmpty()) {
 			return false;
