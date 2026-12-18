@@ -40,7 +40,7 @@ public final class SampledClipSmokeTest {
 		verifyALongIdleIsReadSparsely();
 	}
 
-	// R775 GPT review F03: a resource pack's idle sets its own animation_length, and the screen read 40 samples per second
+	// R775 review F03: a resource pack's idle sets its own animation_length, and the screen read 40 samples per second
 	// of it, an hour's idle as 144001 poses; an endless one overflowed the sample count
 	private static void verifyALongIdleIsReadSparsely() {
 		RotpAnimDefinition hour = new RotpAnimDefinition.Builder(3600)

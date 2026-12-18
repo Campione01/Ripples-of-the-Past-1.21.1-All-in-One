@@ -33,6 +33,8 @@ import rotp.core.client.entityrender.parsemodel.ParseModEntityModel.ModelFormat;
 import rotp.core.client.entityrender.stand.StandEntityModel;
 import rotp.core.client.entityrender.stand.StandEntityRenderState;
 import rotp.core.compat.v1_21_4.missingmethods.Model_1_21_2plus;
+import rotp.core.config.client.BarrageAfterimageStyle;
+import rotp.core.config.client.ClientModSettings;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 import net.minecraft.SharedConstants;
@@ -127,6 +129,7 @@ public final class StandAfterimageRuleSmokeTest {
 		verifyStrokeTimingComesFromTheClip();
 		verifySwingRule();
 		verifyWiring();
+		verifyClassicStyleKeepsTheClipsArm();
 		verifySkinTable(args.length > 0 ? Path.of(args[0]) : null);
 		System.out.println("Stand afterimage rule checks passed; the picture itself is for the in-game pass");
 	}
@@ -297,6 +300,45 @@ public final class StandAfterimageRuleSmokeTest {
 		check(AfterimageRule.swingName(null, true, true) == null, "a clip that names its swing later draws none before it");
 		check("null".equals(AfterimageRule.swingName("null", true, true)), "a clip's own barrage = null stands");
 		check("ONE_HANDED_MAIN".equals(AfterimageRule.swingName("ONE_HANDED_MAIN", true, true)), "a one-handed clip stays one-handed");
+	}
+
+	// R775 review F12: the classic style (1.16's) draws a Stand's afterimage arm as the clip poses it, as it draws a
+	// player's; only the official style closes the arm toward the punch line
+	private static void verifyClassicStyleKeepsTheClipsArm() throws IOException {
+		Path dir = Files.createTempDirectory("rotp-afterimage-style");
+		try {
+			Path classic = dir.resolve("classic.json");
+			Files.writeString(classic, "{\"barrageAfterimageStyle\":\"CLASSIC\"}");
+			ClientModSettings.init(classic.toFile());
+			check(ClientModSettings.getSettingsReadOnly().barrageAfterimageStyle == BarrageAfterimageStyle.CLASSIC,
+					"fixture: the classic style is the player's");
+			ModelPart root = rig();
+			TestModel model = new TestModel(root);
+			ModelPart arm = named(root, "right_arm");
+			RotpAnimDefinition clip = clip("\"right_arm\":{\"rotation\":{\"0.0\":[20,30,0],\"1.0\":[20,30,0]}}");
+			// a quarter into its swing, half way to the punch line in the official style
+			TwoHandedBarrageLoopSwing swing = new TwoHandedBarrageLoopSwing(clip, null, 1, 4, HumanoidArm.RIGHT, 0, 0);
+			swing.poseAndRender(model, new PoseStack(), new Recorder(), 0, 0, -1, 0);
+			float classicX = arm.xRot;
+			float classicY = arm.yRot;
+			model.afterimageArm(HumanoidArm.RIGHT).pose(clip, AnimMolangVariables.set(0, 0, 0), 0.5F);
+			near(classicX, arm.xRot, "the classic style lifts a Stand's afterimage arm as the clip does");
+			near(classicY, arm.yRot, "the classic style turns a Stand's afterimage arm as the clip does");
+
+			ClientModSettings.init(dir.resolve("default.json").toFile());
+			check(ClientModSettings.getSettingsReadOnly().barrageAfterimageStyle == BarrageAfterimageStyle.OFFICIAL,
+					"fixture: back to the default style");
+			swing.poseAndRender(model, new PoseStack(), new Recorder(), 0, 0, -1, 0);
+			check(Math.abs(arm.xRot - classicX) > 0.1F, "fixture: the official style closes the arm a quarter into the swing");
+		}
+		finally {
+			try (var files = Files.list(dir)) {
+				for (Path file : files.toList()) {
+					Files.deleteIfExists(file);
+				}
+			}
+			Files.deleteIfExists(dir);
+		}
 	}
 
 	// ---- the wiring, from the class files: the render itself has no test
