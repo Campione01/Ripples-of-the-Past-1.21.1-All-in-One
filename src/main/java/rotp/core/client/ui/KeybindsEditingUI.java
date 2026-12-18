@@ -52,10 +52,7 @@ public class KeybindsEditingUI {
 		public KeybindEntry(KeybindsEditingUI parent, KeyMapping keybind, int x, int y, int width, int height) {
 			this.parent = parent;
 			this.keybind = keybind;
-			this.button = Button.builder(CommonComponents.EMPTY, b -> {
-				parent.selectedKey = keybind;
-				parent.refresh();
-			}).bounds(x, y, width, height).build();
+			this.button = Button.builder(CommonComponents.EMPTY, b -> parent.select(keybind)).bounds(x, y, width, height).build();
 		}
 
 		public void refreshEntry() {
@@ -68,6 +65,16 @@ public class KeybindsEditingUI {
 						.withStyle(ChatFormatting.YELLOW));
 			}
 		}
+	}
+
+	/** A key's button was pressed: it takes the keys pressed from now on, not one pressed for another key. */
+	public void select(KeyMapping keybind) {
+		selectedKey = keybind;
+		lastPressedKey = InputConstants.UNKNOWN;
+		lastPressedModifier = InputConstants.UNKNOWN;
+		isLastKeyHeldDown = false;
+		isLastModifierHeldDown = false;
+		refresh();
 	}
 
 	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
@@ -92,7 +99,7 @@ public class KeybindsEditingUI {
 		}
 		if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
 			selectedKey.setKeyModifierAndCode(KeyModifier.NONE, InputConstants.UNKNOWN);
-			setKey(selectedKey, InputConstants.UNKNOWN);
+			save(selectedKey, InputConstants.UNKNOWN);
 			lastPressedKey = InputConstants.UNKNOWN;
 			lastPressedModifier = InputConstants.UNKNOWN;
 			isLastKeyHeldDown = false;
@@ -106,16 +113,20 @@ public class KeybindsEditingUI {
 			else if (lastPressedModifier.equals(key)) {
 				isLastModifierHeldDown = false;
 			}
+			else {
+				// held before the key was selected (the Enter or Space that pressed its button): it binds nothing
+				return true;
+			}
 			if (isLastKeyHeldDown || isLastModifierHeldDown) {
 				return true;
 			}
 			if (!lastPressedKey.equals(InputConstants.UNKNOWN)) {
 				selectedKey.setKeyModifierAndCode(KeyModifier.getKeyModifier(lastPressedModifier), lastPressedKey);
-				setKey(selectedKey, lastPressedKey);
+				save(selectedKey, lastPressedKey);
 			}
 			else {
 				selectedKey.setKeyModifierAndCode(KeyModifier.NONE, lastPressedModifier);
-				setKey(selectedKey, lastPressedModifier);
+				save(selectedKey, lastPressedModifier);
 			}
 			lastPressedKey = InputConstants.UNKNOWN;
 			lastPressedModifier = InputConstants.UNKNOWN;
@@ -124,6 +135,11 @@ public class KeybindsEditingUI {
 		lastKeySelection = Util.getMillis();
 		refresh();
 		return true;
+	}
+
+	/** Saves the key with the game's options. */
+	void save(KeyMapping keyBinding, InputConstants.Key input) {
+		setKey(keyBinding, input);
 	}
 
 	private static void setKey(KeyMapping keyBinding, InputConstants.Key input) {
