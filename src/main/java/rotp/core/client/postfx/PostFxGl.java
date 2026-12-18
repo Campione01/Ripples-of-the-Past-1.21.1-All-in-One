@@ -6,6 +6,10 @@ import java.nio.ByteBuffer;
 
 import javax.annotation.Nullable;
 
+import org.lwjgl.opengl.ARBDrawBuffersBlend;
+import org.lwjgl.opengl.GL;
+import org.lwjgl.opengl.GL40C;
+import org.lwjgl.opengl.GLCapabilities;
 import org.lwjgl.system.MemoryStack;
 
 import net.neoforged.api.distmarker.Dist;
@@ -14,8 +18,8 @@ import net.neoforged.api.distmarker.OnlyIn;
 /**
  * Raw GL for an add-on's own pass drawn over the final image (after a shader pack's composites): every step saves the
  * state it may touch and puts it back exactly, so Minecraft's state cache, Iris and anything drawn later see the GL as
- * they left it; plus the texture, framebuffer and blend helpers such a pass needs, with nothing above GL 3.3 core. No
- * Minecraft class is used here. Render thread only.
+ * they left it; plus the texture, framebuffer and blend helpers such a pass needs, with nothing above GL 3.3 core but
+ * the per-buffer blend function, kept where the GL has it. No Minecraft class is used here. Render thread only.
  */
 @OnlyIn(Dist.CLIENT)
 public final class PostFxGl {
@@ -24,20 +28,27 @@ public final class PostFxGl {
 
 	private PostFxGl() {}
 
-	/** What a step finds: framebuffers, viewport, tests, masks, blend, program, vertex state, texture units, unpacking. */
+	/**
+	 * What a step finds: framebuffers, viewport, tests, masks, blend, program, vertex state, texture units, unpacking. The
+	 * blend switch and the colour mask are kept for each draw buffer, and the blend function and equation too where the GL
+	 * sets them per buffer (4.0, or ARB_draw_buffers_blend): a shader pack's passes may leave them differing.
+	 */
 	public static final class Saved implements AutoCloseable {
 		private final int drawFbo = glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING);
 		private final int readFbo = glGetInteger(GL_READ_FRAMEBUFFER_BINDING);
 		private final int[] viewport = new int[4];
 		private final int[] scissorBox = new int[4];
-		private final boolean blend = glIsEnabled(GL_BLEND);
+		private final int buffers = drawBuffers();
+		private final boolean[] blends = new boolean[buffers];
+		private final boolean[][] colorMasks = new boolean[buffers][4];
+		@Nullable
+		private final int[][] bufferBlends = perBufferBlend() ? new int[buffers][6] : null;
 		private final boolean depthTest = glIsEnabled(GL_DEPTH_TEST);
 		private final boolean cull = glIsEnabled(GL_CULL_FACE);
 		private final boolean scissor = glIsEnabled(GL_SCISSOR_TEST);
 		private final boolean stencil = glIsEnabled(GL_STENCIL_TEST);
 		private final boolean depthMask = glGetBoolean(GL_DEPTH_WRITEMASK);
 		private final int depthFunc = glGetInteger(GL_DEPTH_FUNC);
-		private final boolean[] colorMask = new boolean[4];
 		private final int[] blendFunc = {glGetInteger(GL_BLEND_SRC_RGB), glGetInteger(GL_BLEND_DST_RGB),
 				glGetInteger(GL_BLEND_SRC_ALPHA), glGetInteger(GL_BLEND_DST_ALPHA)};
 		private final int[] blendEquation = {glGetInteger(GL_BLEND_EQUATION_RGB), glGetInteger(GL_BLEND_EQUATION_ALPHA)};
@@ -61,9 +72,20 @@ public final class PostFxGl {
 				glGetIntegerv(GL_SCISSOR_BOX, s);
 				s.get(scissorBox);
 				ByteBuffer m = stack.malloc(4);
-				glGetBooleanv(GL_COLOR_WRITEMASK, m);
-				for (int i = 0; i < 4; i++) {
-					colorMask[i] = m.get(i) != 0;
+				for (int b = 0; b < buffers; b++) {
+					blends[b] = glIsEnabledi(GL_BLEND, b);
+					glGetBooleani_v(GL_COLOR_WRITEMASK, b, m);
+					for (int i = 0; i < 4; i++) {
+						colorMasks[b][i] = m.get(i) != 0;
+					}
+					if (bufferBlends != null) {
+						bufferBlends[b][0] = glGetIntegeri(GL_BLEND_SRC_RGB, b);
+						bufferBlends[b][1] = glGetIntegeri(GL_BLEND_DST_RGB, b);
+						bufferBlends[b][2] = glGetIntegeri(GL_BLEND_SRC_ALPHA, b);
+						bufferBlends[b][3] = glGetIntegeri(GL_BLEND_DST_ALPHA, b);
+						bufferBlends[b][4] = glGetIntegeri(GL_BLEND_EQUATION_RGB, b);
+						bufferBlends[b][5] = glGetIntegeri(GL_BLEND_EQUATION_ALPHA, b);
+					}
 				}
 			}
 			for (int u = 0; u < UNITS; u++) {
@@ -94,15 +116,25 @@ public final class PostFxGl {
 			glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
 			glScissor(scissorBox[0], scissorBox[1], scissorBox[2], scissorBox[3]);
 			toggle(GL_SCISSOR_TEST, scissor);
-			toggle(GL_BLEND, blend);
 			glBlendFuncSeparate(blendFunc[0], blendFunc[1], blendFunc[2], blendFunc[3]);
 			glBlendEquationSeparate(blendEquation[0], blendEquation[1]);
+			for (int b = 0; b < buffers; b++) {
+				if (blends[b]) {
+					glEnablei(GL_BLEND, b);
+				}
+				else {
+					glDisablei(GL_BLEND, b);
+				}
+				glColorMaski(b, colorMasks[b][0], colorMasks[b][1], colorMasks[b][2], colorMasks[b][3]);
+				if (bufferBlends != null) {
+					blendBuffer(b, bufferBlends[b]);
+				}
+			}
 			toggle(GL_DEPTH_TEST, depthTest);
 			toggle(GL_CULL_FACE, cull);
 			toggle(GL_STENCIL_TEST, stencil);
 			glDepthMask(depthMask);
 			glDepthFunc(depthFunc);
-			glColorMask(colorMask[0], colorMask[1], colorMask[2], colorMask[3]);
 			glBindBuffer(GL_PIXEL_UNPACK_BUFFER, unpackBuffer);
 			glBindBuffer(GL_PIXEL_PACK_BUFFER, packBuffer);
 			glPixelStorei(GL_UNPACK_ALIGNMENT, unpack[0]);
@@ -111,6 +143,32 @@ public final class PostFxGl {
 			glPixelStorei(GL_UNPACK_SKIP_PIXELS, unpack[3]);
 			glPixelStorei(GL_UNPACK_IMAGE_HEIGHT, unpack[4]);
 			glPixelStorei(GL_UNPACK_SKIP_IMAGES, unpack[5]);
+		}
+	}
+
+	private static int drawBuffers;
+
+	private static int drawBuffers() {
+		if (drawBuffers == 0) {
+			drawBuffers = Math.max(1, glGetInteger(GL_MAX_DRAW_BUFFERS));
+		}
+		return drawBuffers;
+	}
+
+	private static boolean perBufferBlend() {
+		GLCapabilities caps = GL.getCapabilities();
+		return caps.OpenGL40 || caps.GL_ARB_draw_buffers_blend;
+	}
+
+	// a buffer's blend function and equation: source and destination for colour and alpha, then the two equations
+	private static void blendBuffer(int buffer, int[] state) {
+		if (GL.getCapabilities().OpenGL40) {
+			GL40C.glBlendFuncSeparatei(buffer, state[0], state[1], state[2], state[3]);
+			GL40C.glBlendEquationSeparatei(buffer, state[4], state[5]);
+		}
+		else {
+			ARBDrawBuffersBlend.glBlendFuncSeparateiARB(buffer, state[0], state[1], state[2], state[3]);
+			ARBDrawBuffersBlend.glBlendEquationSeparateiARB(buffer, state[4], state[5]);
 		}
 	}
 
@@ -196,8 +254,13 @@ public final class PostFxGl {
 		}
 	}
 
-	/** An empty 2D texture of {@code levels} mip levels, clamped at its edges. */
+	/**
+	 * An empty 2D texture of {@code levels} mip levels, clamped at its edges; made on unit 0 with no pixel unpack buffer
+	 * bound (one bound would be read from), so call it with the state saved.
+	 */
 	public static int texture2d(int internal, int format, int type, int w, int h, boolean linear, int levels) {
+		glActiveTexture(GL_TEXTURE0);
+		glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
 		int id = glGenTextures();
 		glBindTexture(GL_TEXTURE_2D, id);
 		for (int l = 0; l < levels; l++) {
@@ -213,21 +276,30 @@ public final class PostFxGl {
 		return id;
 	}
 
-	/** A framebuffer over colour textures (attachment i = texture i; 0 entries leave a slot empty). */
+	/**
+	 * A framebuffer over colour textures (attachment i = texture i; 0 entries leave a slot empty), read from its first
+	 * attachment.
+	 */
 	public static int framebuffer(int... colours) {
 		int id = glGenFramebuffers();
 		glBindFramebuffer(GL_FRAMEBUFFER, id);
 		int[] buffers = new int[colours.length];
+		int read = GL_NONE;
 		for (int i = 0; i < colours.length; i++) {
 			if (colours[i] != 0) {
 				glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + i, GL_TEXTURE_2D, colours[i], 0);
 				buffers[i] = GL_COLOR_ATTACHMENT0 + i;
+				if (read == GL_NONE) {
+					read = buffers[i];
+				}
 			}
 			else {
 				buffers[i] = GL_NONE;
 			}
 		}
 		glDrawBuffers(buffers);
+		// a GL 3.3 without ES2 compatibility fails a framebuffer whose read buffer has nothing attached
+		glReadBuffer(read);
 		int status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
 		if (status != GL_FRAMEBUFFER_COMPLETE) {
 			glDeleteFramebuffers(id);

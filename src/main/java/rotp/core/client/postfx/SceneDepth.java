@@ -197,13 +197,16 @@ public final class SceneDepth {
 		textureA = textureB = fboA = fboB = 0;
 	}
 
-	/** Copies {@code depthTexture} into the R32F colour target of {@code fbo}, saving only the state this draw touches. */
+	/**
+	 * Copies {@code depthTexture} into the R32F colour target of {@code fbo}, saving only the state this draw touches: of
+	 * the per-buffer blend and mask, draw buffer 0's, the only one it writes.
+	 */
 	private static void copy(int depthTexture, int fbo, int width, int height) {
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			var viewport = stack.mallocInt(4);
 			glGetIntegerv(GL_VIEWPORT, viewport);
 			var colorMask = stack.malloc(4);
-			glGetBooleanv(GL_COLOR_WRITEMASK, colorMask);
+			glGetBooleani_v(GL_COLOR_WRITEMASK, 0, colorMask);
 			int drawFbo = glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING);
 			int readFbo = glGetInteger(GL_READ_FRAMEBUFFER_BINDING);
 			int oldProgram = glGetInteger(GL_CURRENT_PROGRAM);
@@ -212,7 +215,7 @@ public final class SceneDepth {
 			glActiveTexture(GL_TEXTURE0);
 			int oldTexture = glGetInteger(GL_TEXTURE_BINDING_2D);
 			int oldSampler = glGetInteger(GL_SAMPLER_BINDING);
-			boolean blend = glIsEnabled(GL_BLEND);
+			boolean blend = glIsEnabledi(GL_BLEND, 0);
 			boolean depthTest = glIsEnabled(GL_DEPTH_TEST);
 			boolean cull = glIsEnabled(GL_CULL_FACE);
 			boolean scissor = glIsEnabled(GL_SCISSOR_TEST);
@@ -221,13 +224,13 @@ public final class SceneDepth {
 			try {
 				glBindFramebuffer(GL_FRAMEBUFFER, fbo);
 				glViewport(0, 0, width, height);
-				glDisable(GL_BLEND);
+				glDisablei(GL_BLEND, 0);
 				glDisable(GL_DEPTH_TEST);
 				glDisable(GL_CULL_FACE);
 				glDisable(GL_SCISSOR_TEST);
 				glDisable(GL_STENCIL_TEST);
 				glDepthMask(false);
-				glColorMask(true, true, true, true);
+				glColorMaski(0, true, true, true, true);
 				glUseProgram(program);
 				glBindVertexArray(vao);
 				glBindSampler(0, 0);
@@ -243,9 +246,14 @@ public final class SceneDepth {
 				glBindFramebuffer(GL_DRAW_FRAMEBUFFER, drawFbo);
 				glBindFramebuffer(GL_READ_FRAMEBUFFER, readFbo);
 				glViewport(viewport.get(0), viewport.get(1), viewport.get(2), viewport.get(3));
-				glColorMask(colorMask.get(0) != 0, colorMask.get(1) != 0, colorMask.get(2) != 0, colorMask.get(3) != 0);
+				glColorMaski(0, colorMask.get(0) != 0, colorMask.get(1) != 0, colorMask.get(2) != 0, colorMask.get(3) != 0);
 				glDepthMask(depthMask);
-				PostFxGl.toggle(GL_BLEND, blend);
+				if (blend) {
+					glEnablei(GL_BLEND, 0);
+				}
+				else {
+					glDisablei(GL_BLEND, 0);
+				}
 				PostFxGl.toggle(GL_DEPTH_TEST, depthTest);
 				PostFxGl.toggle(GL_CULL_FACE, cull);
 				PostFxGl.toggle(GL_SCISSOR_TEST, scissor);
