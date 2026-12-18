@@ -38,7 +38,6 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.event.entity.item.ItemExpireEvent;
-import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -145,7 +144,7 @@ public final class StandDiscLifecycleGameTests {
 			keep.set(false);
 			drop.set(true);
 			f.power.setStand(JojoRegistries.DEFAULT_STANDS_REG.get(STAR));
-			NeoForge.EVENT_BUS.post(new LivingDeathEvent(f.mob, f.mob.damageSources().generic()));
+			GameTestDeaths.die(f.mob, f.mob.damageSources().generic());
 			ItemEntity item = f.onlyDrop();
 			f.checkOne("A mob's death disc");
 			item.kill();

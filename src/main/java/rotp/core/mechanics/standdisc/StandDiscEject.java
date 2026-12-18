@@ -8,9 +8,11 @@ import rotp.core.api.stand.StandPowerTransitions.Status;
 import rotp.core.api.stand.StandPowerTransitions.TransitionContext;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.subsystems.entity_playerwrapper.EntityAsPlayerWrapper;
 import rotp.core.util.functions.ItemUtil;
 
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 
@@ -29,21 +31,32 @@ public final class StandDiscEject {
 		}
 		StandInstance exactStand = current.get();
 		ItemStack disc = StandDiscItem.withStand(exactStand);
+		Player holder = switch (user) {
+			case Player player -> player;
+			case EntityAsPlayerWrapper wrapper -> wrapper.asPlayer();
+			default -> null;
+		};
+		if (user.level().isClientSide() || holder != null && holder.getInventory().getFreeSlot() >= 0) {
+			Result result = StandPowerTransitions.extract(power, exactStand.getStandId(), context);
+			if (result.applied()) {
+				StandDiscItem.markPutOut(user, disc);
+				ItemUtil.giveItemTo(user, disc, true);
+			}
+			return result;
+		}
+		// No room (a full Creative inventory would destroy the disc): it drops, and a mod may refuse the item entity, so the
+		// disc is in the world before the Stand leaves.
+		StandDiscItem.markPutOut(user, disc);
+		ItemEntity dropped = ItemUtil.dropAt(user, disc);
+		if (!user.level().addFreshEntity(dropped)) {
+			StandDiscItem.takePutOut(user, disc);
+			return new Result(Status.VETOED, Optional.empty(), Optional.empty());
+		}
 		Result result = StandPowerTransitions.extract(power, exactStand.getStandId(), context);
-		if (result.applied()) {
-			StandDiscItem.markPutOut(user, disc);
-			give(user, disc);
+		if (!result.applied()) {
+			dropped.discard();
+			StandDiscItem.takePutOut(user, dropped.getItem());
 		}
 		return result;
-	}
-
-	// Inventory.add takes an item into a full Creative inventory and destroys it: the disc drops instead
-	private static void give(LivingEntity user, ItemStack disc) {
-		if (user instanceof Player player && player.hasInfiniteMaterials() && player.getInventory().getFreeSlot() < 0) {
-			user.level().addFreshEntity(ItemUtil.dropAt(user, disc));
-		}
-		else {
-			ItemUtil.giveItemTo(user, disc, true);
-		}
 	}
 }

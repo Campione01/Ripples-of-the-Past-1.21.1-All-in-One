@@ -21,6 +21,7 @@ import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.ServerDuplicateCounter;
 import rotp.core.subsystems.StoryPart;
+import rotp.core.util.functions.ItemUtil;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -200,10 +201,21 @@ public class StandDiscItem extends Item {
 				if (!player.getAbilities().instabuild) {
 					discItem.shrink(1);
 					transition.previous().filter(StandInstance::standExists).ifPresent(prev -> {
-						ItemEntity discItemEntity = dropPutOut(player, player, prev);
+						ItemStack previousDisc = withStand(prev);
+						markPutOut(player, previousDisc);
+						ItemEntity discItemEntity = toss(player, previousDisc);
 						if (discItemEntity != null) {
 							discItemEntity.setPickUpDelay(5);
 							discItemEntity.setTarget(player.getUUID());
+						}
+						else if (!previousDisc.isEmpty()) {
+							// A refused toss: the old Stand's disc takes the used disc's place.
+							if (discItem.isEmpty()) {
+								player.setItemInHand(hand, previousDisc);
+							}
+							else {
+								keep(player, previousDisc);
+							}
 						}
 					});
 				}
@@ -211,7 +223,8 @@ public class StandDiscItem extends Item {
 			else {
 				return refuse(player, discItem, Component.translatable("jojo.disc.cannot_use"));
 			}
-			return InteractionResultHolder.success(discItem);
+			// The hand's current stack: the caller empties the hand when the returned one is empty.
+			return InteractionResultHolder.success(player.getItemInHand(hand));
 		}
 		return InteractionResultHolder.consume(discItem);
 	}
@@ -238,15 +251,33 @@ public class StandDiscItem extends Item {
 	// Only discs extracted from an existing holder get an identity.
 	public static final String PUT_OUT_TAG = "WSPutOut";
 
+	/** Null when the disc could not be tossed and went into the dropper's inventory instead. */
 	@Nullable
 	public static ItemEntity dropPutOut(LivingEntity previousUser, Player dropper, StandInstance stand) {
 		ItemStack disc = withStand(stand);
 		markPutOut(previousUser, disc);
-		ItemEntity dropped = dropper.drop(disc, false);
-		if (dropped == null) {
-			takePutOut(previousUser, disc);
+		ItemEntity dropped = toss(dropper, disc);
+		if (dropped == null && !disc.isEmpty()) {
+			keep(dropper, disc);
 		}
 		return dropped;
+	}
+
+	// Null when a mod cancelled the toss or refused the item entity; the disc is then still to be placed.
+	@Nullable
+	private static ItemEntity toss(Player dropper, ItemStack disc) {
+		ItemEntity dropped = dropper.drop(disc, false);
+		return dropped != null && dropped.isAddedToLevel() ? dropped : null;
+	}
+
+	// The Stand on the disc must not be lost: the inventory if it has room, else the ground without the toss.
+	private static void keep(Player player, ItemStack disc) {
+		if (player.getInventory().getFreeSlot() >= 0 && player.getInventory().add(disc) && disc.isEmpty()) {
+			return;
+		}
+		if (!player.level().addFreshEntity(ItemUtil.dropAt(player, disc))) {
+			JojoMod.getLogger().error("Could not place the Stand disc {} of {}", disc, player.getScoreboardName());
+		}
 	}
 
 	public static void markPutOut(LivingEntity previousUser, ItemStack disc) {
