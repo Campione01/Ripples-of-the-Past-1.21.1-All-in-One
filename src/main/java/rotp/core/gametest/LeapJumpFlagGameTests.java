@@ -13,6 +13,7 @@ import io.netty.channel.embedded.EmbeddedChannel;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
+import rotp.core.impl.powers.hamon.entity.LeavesGliderEntity;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.network.c2s.ClNoParamsPacket;
 import rotp.core.powersystem.PowerClass;
@@ -177,6 +178,43 @@ public final class LeapJumpFlagGameTests {
 		finally {
 			rider.stopRiding();
 			horse.discard();
+			rider.discard();
+		}
+		helper.succeed();
+	}
+
+	/*
+	 * R775: the client leaps a Leaves Glider within a block of the ground (LeapChoice.onGround, 1.16's rule), and a
+	 * ridden glider lands only to throw its riders off; the server asked for the glider's onGround and refused every
+	 * such leap, so its cost was never paid while the client moved the glider anyway.
+	 */
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void aPlayerPowerLeapFromAGliderNearTheGroundIsTakenAsTheClientMadeIt(GameTestHelper helper) {
+		floor(helper);
+		ServerPlayer rider = player(helper, "LeapGliderPillarMan", new BlockPos(2, 2, 2));
+		LeavesGliderEntity glider = new LeavesGliderEntity(helper.getLevel());
+		try {
+			PlayerPower power = PowerClass.PLAYER_POWER.attachGet(rider);
+			power.setPowerType(ModPlayerPowers.PILLAR_MAN.get());
+			helper.assertTrue(power.canLeap() && power.leapStrength() > 0, "premise: a new Pillar Man cannot leap");
+			Vec3 at = Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(2, 2, 2)));
+			glider.moveTo(at.x, at.y, at.z, 0.0F, 0.0F);
+			glider.setNoGravity(true);
+			helper.assertTrue(helper.getLevel().addFreshEntity(glider), "fixture: could not add the glider");
+			helper.assertTrue(rider.startRiding(glider, true) && glider.getControllingPassenger() == rider,
+					"premise: the Pillar Man does not ride the glider");
+			glider.setPos(at.x, at.y + 3.0D, at.z);
+			helper.assertFalse(ClNoParamsPacket.onPlayerPowerLeap(rider), "the server took a leap from a glider three blocks up");
+			glider.setPos(at.x, at.y + 0.5D, at.z);
+			helper.assertTrue(!glider.onGround() && glider.isWithinOneBlockOfGround(),
+					"premise: the glider is not hovering half a block above the floor");
+			helper.assertTrue(ClNoParamsPacket.onPlayerPowerLeap(rider),
+					"the server refused the leap the client made from a glider half a block above the ground");
+			helper.assertTrue(power.getLeapCooldown() > 0, "the accepted leap started no cooldown");
+		}
+		finally {
+			rider.stopRiding();
+			glider.discard();
 			rider.discard();
 		}
 		helper.succeed();
