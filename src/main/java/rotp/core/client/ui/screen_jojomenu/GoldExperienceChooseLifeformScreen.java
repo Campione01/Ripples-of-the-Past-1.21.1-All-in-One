@@ -123,6 +123,9 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
     private int ticksKeyHeld;
     private boolean holdsButton = true;
     private boolean holdMode;
+    // a key GLFW knows only by its scancode cannot be asked whether it is down: it is while the input handler holds its
+    // press (the window opens inside that press; a release before the window ends it there, one after comes here)
+    private boolean scancodeLetGo;
     private int rosterRevision = -1;
     private boolean genesButton;
     private boolean newButton;
@@ -675,7 +678,7 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         return switch (vanillaKey.getType()) {
             case MOUSE -> GLFW.glfwGetMouseButton(window, vanillaKey.getValue()) == GLFW.GLFW_PRESS;
             case KEYSYM -> GLFW.glfwGetKey(window, vanillaKey.getValue()) == GLFW.GLFW_PRESS;
-            case SCANCODE -> false;
+            case SCANCODE -> !scancodeLetGo && minecraft.isWindowActive() && InputHandler.getInstance().isHeld(keyHeld, null);
         };
     }
 
@@ -1456,6 +1459,19 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
             return true;
         }
         return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    @Override
+    public boolean keyReleased(int keyCode, int scanCode, int modifiers) {
+        if (releasesHeldScancode(keyHeld, keyCode, scanCode)) {
+            scancodeLetGo = true;
+        }
+        return super.keyReleased(keyCode, scanCode, modifiers);
+    }
+
+    static boolean releasesHeldScancode(@Nullable ClientKey keyHeld, int keyCode, int scanCode) {
+        return keyCode == GLFW.GLFW_KEY_UNKNOWN && keyHeld != null
+                && keyHeld.equals(ClientKey.make(InputConstants.Type.SCANCODE, scanCode));
     }
 
     private boolean closeOnSecondClick(ClientKey keyPressed) {

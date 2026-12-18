@@ -8,11 +8,14 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import org.lwjgl.glfw.GLFW;
+
 import rotp.core.api.creature.LifeformBudget;
 import rotp.core.api.creature.LifeformBudgets;
 import rotp.core.api.creature.LifeformCopies;
 import rotp.core.api.creature.LifeformGene;
 import rotp.core.api.creature.LifeformPoints;
+import rotp.core.client.input.controlscheme.ClientKey;
 import rotp.core.client.ui.hamonkit.HamonLayout;
 import rotp.core.client.ui.hamonkit.HamonSlotGrid;
 import rotp.core.client.ui.utils.SearchQuery;
@@ -31,6 +34,8 @@ import rotp.core.network.c2s.ClGELifeformPointQueryPacket;
 import rotp.core.network.c2s.ClGELifeformUiPacket;
 import rotp.core.network.s2c.TrGELifeformGenesPacket;
 import rotp.core.network.s2c.TrGELifeformPointDetailPacket;
+
+import com.mojang.blaze3d.platform.InputConstants;
 
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
@@ -71,6 +76,7 @@ public final class ChooseLifeformSmokeTest {
 		CHECKS.put("verifyCursorKeys", ChooseLifeformSmokeTest::verifyCursorKeys);
 		CHECKS.put("verifyHeldChoice", ChooseLifeformSmokeTest::verifyHeldChoice);
 		CHECKS.put("verifyPickerKeys", ChooseLifeformSmokeTest::verifyPickerKeys);
+		CHECKS.put("verifyScancodeHold", ChooseLifeformSmokeTest::verifyScancodeHold);
 	}
 
 	private ChooseLifeformSmokeTest() {}
@@ -400,6 +406,28 @@ public final class ChooseLifeformSmokeTest {
 		check(between(screen, "privatevoidchooseCursorAndClose(){", "onClose();")
 				.startsWith("privatevoidchooseCursorAndClose(){if(birthMenu.isOpen()){holdMode=false;return;}"),
 				"letting go with the birth menu open chooses");
+	}
+
+	// R775 gptui-2 N5: a key GLFW knows only by its scancode (a JIS conversion key) holds the window for the choice like any
+	// other: down while the input handler holds its press, let go when its release comes to the window
+	private static void verifyScancodeHold() {
+		ClientKey conversion = ClientKey.make(InputConstants.Type.SCANCODE, 121);
+		check(GoldExperienceChooseLifeformScreen.releasesHeldScancode(conversion, GLFW.GLFW_KEY_UNKNOWN, 121),
+				"the held key's release does not let go of it");
+		check(!GoldExperienceChooseLifeformScreen.releasesHeldScancode(conversion, GLFW.GLFW_KEY_UNKNOWN, 123),
+				"another key's release lets go of it");
+		check(!GoldExperienceChooseLifeformScreen.releasesHeldScancode(ClientKey.make(InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_G),
+				GLFW.GLFW_KEY_G, 34) && !GoldExperienceChooseLifeformScreen.releasesHeldScancode(null, GLFW.GLFW_KEY_UNKNOWN, 121),
+				"a key with a key code, or none, is let go by a scancode's release");
+		String screen = compact(source("client/ui/screen_jojomenu/GoldExperienceChooseLifeformScreen.java"));
+		// the window opens inside the press (Ability.onKeyPress -> onClick), before the handler keeps it: asked at a tick
+		check(screen.contains("caseSCANCODE->!scancodeLetGo&&minecraft.isWindowActive()&&InputHandler.getInstance().isHeld(keyHeld,null);"),
+				"a scancode key is not held while the handler holds its press");
+		check(!between(screen, "privateGoldExperienceChooseLifeformScreen(@NullableClientKeykeyHeld){", "publicstaticvoidopenWindowOnClick(")
+				.contains("isHeld("), "the window asks whether the key is held before the handler keeps the press");
+		check(screen.contains("publicbooleankeyReleased(intkeyCode,intscanCode,intmodifiers){if(releasesHeldScancode(keyHeld,"
+				+ "keyCode,scanCode)){scancodeLetGo=true;}returnsuper.keyReleased(keyCode,scanCode,modifiers);}"),
+				"the window misses the release");
 	}
 
 	// R775 gptui-2 03/04/08/11/16: Enter presses the control Tab went to; the left tabs are controls Tab reaches; a click on
