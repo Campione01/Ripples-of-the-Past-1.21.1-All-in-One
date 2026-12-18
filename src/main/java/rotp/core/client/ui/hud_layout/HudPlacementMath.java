@@ -25,9 +25,9 @@ public final class HudPlacementMath {
 		return scaleSteps(scale, guiScale) / (float) Math.max(1, guiScale);
 	}
 
-	/** A length at {@code steps} / G, rounded to whole GUI pixels. */
+	/** A length at {@code steps} / G, in the whole GUI pixels that hold all of it. */
 	public static int scaled(int length, int steps, int guiScale) {
-		return (int) Math.round(length * (double) steps / Math.max(1, guiScale));
+		return Math.ceilDiv(length * steps, Math.max(1, guiScale));
 	}
 
 	/** Whether an outward anchor sits left of the hotbar this frame, where x runs the other way. */

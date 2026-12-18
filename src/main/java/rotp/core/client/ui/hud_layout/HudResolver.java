@@ -40,8 +40,8 @@ public final class HudResolver {
 
 	/** A pushed box comes back onto the screen, except on an axis where it is larger than the screen. */
 	static HudBox clampPushed(HudBox box, HudFrame frame) {
-		int x = box.w() >= frame.width() ? box.x() : Math.max(0, Math.min(frame.width() - box.w(), box.x()));
-		int y = box.h() >= frame.height() ? box.y() : Math.max(0, Math.min(frame.height() - box.h(), box.y()));
+		int x = box.w() > frame.width() ? box.x() : Math.max(0, Math.min(frame.width() - box.w(), box.x()));
+		int y = box.h() > frame.height() ? box.y() : Math.max(0, Math.min(frame.height() - box.h(), box.y()));
 		return box.at(x, y);
 	}
 
