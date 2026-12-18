@@ -54,6 +54,7 @@ public final class SoulRealSmokeTest {
 		seen();
 		bounds();
 		history();
+		frames();
 		budget();
 		if (!FAULTS.isEmpty()) {
 			throw new AssertionError("The realistic soul clouds: " + String.join("; ", FAULTS));
@@ -63,7 +64,7 @@ public final class SoulRealSmokeTest {
 	public static void main(String[] args) throws IOException {
 		run();
 		System.out.println("Realistic soul clouds: noise, timeline, peaks, shaders, fallback, claims, reach, sight, bounds,"
-				+ " history and budget checked");
+				+ " history, frames and budget checked");
 	}
 
 	private static void noise() {
@@ -557,6 +558,28 @@ public final class SoulRealSmokeTest {
 				&& fx.contains("private static void releaseAll() {\n\t\tCLAIMED.clear();\n\t\tREACHED.clear();\n\t\tHISTORY.forget();")
 				&& !fx.contains("List<Object>"),
 				"leaving the world or releasing the pass keeps the souls of its last frames");
+	}
+
+	private static void frames() throws IOException {
+		// the targets are remade, in a saved step, only when the frame's size or the march's divisor changed
+		SoulRealGpu gpu = new SoulRealGpu();
+		gpu.width = 1920;
+		gpu.height = 1080;
+		gpu.divisor = 2;
+		check(!gpu.sized(1920, 1080, 2), "a pass with no targets counts as sized");
+		gpu.copyFbo = 7;
+		check(gpu.sized(1920, 1080, 2) && !gpu.sized(1920, 1080, 3) && !gpu.sized(1280, 1080, 2)
+				&& !gpu.sized(1920, 720, 2), "the targets count as sized for another frame size or divisor, or not for"
+						+ " their own");
+		String fx = read(REAL.resolve("SoulRealFx.java")).replace("\r\n", "\n");
+		check(fx.contains("if (GPU.sized(width, height, divisor(height))\n\t\t\t\t|| attempt(\"making the targets\","
+				+ " () -> PostFxGl.saving(() -> size(width, height)))) {"),
+				"each frame start saves and puts back the GL state round targets that are already made");
+		// a timed frame takes a free slot of the ring; while the GPU is behind, the frame goes untimed
+		String timer = read(REAL.resolve("SoulRealTimer.java")).replace("\r\n", "\n");
+		check(timer.contains("boolean begin() {\n\t\tif (issued[next]) {\n\t\t\treturn false;\n\t\t}")
+				&& fx.contains("boolean timed = TIMER.begin();") && fx.contains("if (timed) {\n\t\t\tTIMER.end("),
+				"a frame's timing is issued over a slot whose time the GPU has yet to give");
 	}
 
 	private static void budget() {

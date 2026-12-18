@@ -11,12 +11,14 @@ import com.mojang.logging.LogUtils;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
+import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import rotp.core.api.client.render.ClientRenderCompatibility;
@@ -101,6 +103,24 @@ public final class SceneDepth {
 	@SubscribeEvent
 	public static void onClientSetup(FMLClientSetupEvent event) {
 		CosmosCompositeHooks.register(HOOK, SceneDepth::beforeComposites);
+	}
+
+	@SubscribeEvent
+	public static void onRegisterReloadListeners(RegisterClientReloadListenersEvent event) {
+		event.registerReloadListener((ResourceManagerReloadListener) resources -> reload());
+	}
+
+	/** A resource reload (F3+T, a pack change): the copies start again from nothing, after a failure too. */
+	private static void reload() {
+		try {
+			PostFxGl.saving(SceneDepth::release);
+		}
+		catch (RuntimeException | LinkageError ignored) {
+			// the objects go with the context
+		}
+		PLAN.reset();
+		requestPending = false;
+		failed = false;
 	}
 
 	@SubscribeEvent(priority = EventPriority.LOWEST)
@@ -358,6 +378,17 @@ public final class SceneDepth {
 				case BEFORE_COMPOSITES -> pack && !takenB;
 				case AFTER_LEVEL -> !takenB;
 			};
+		}
+
+		/** Nothing made and nothing asked, as at the start: for targets released outside the plan. */
+		public void reset() {
+			requested = false;
+			made = false;
+			takenA = false;
+			takenB = false;
+			width = 0;
+			height = 0;
+			lastRequest = 0L;
 		}
 
 		public void taken(Stage stage) {

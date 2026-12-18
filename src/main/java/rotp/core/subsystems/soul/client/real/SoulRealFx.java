@@ -229,7 +229,9 @@ public final class SoulRealFx {
 		RenderTarget main = minecraft.getMainRenderTarget();
 		int width = frameWidth > 0 ? frameWidth : main.width;
 		int height = frameHeight > 0 ? frameHeight : main.height;
-		if (attempt("making the targets", () -> PostFxGl.saving(() -> size(width, height)))) {
+		// a saved step only when the targets are to be made: saving the GL state costs more than the check
+		if (GPU.sized(width, height, divisor(height))
+				|| attempt("making the targets", () -> PostFxGl.saving(() -> size(width, height)))) {
 			REACHED.addAll(reach);
 			SceneDepth.request();
 		}
@@ -269,8 +271,12 @@ public final class SoulRealFx {
 		}
 	}
 
+	private static int divisor(int height) {
+		return SoulRealLook.volumeDivisor(height, BUDGET.step());
+	}
+
 	private static void size(int width, int height) {
-		if (GPU.size(width, height, SoulRealLook.volumeDivisor(height, BUDGET.step()))) {
+		if (GPU.size(width, height, divisor(height))) {
 			HISTORY.forget();
 		}
 	}
@@ -347,9 +353,11 @@ public final class SoulRealFx {
 				new Matrix4f(viewProj).invert(), history ? PREV_VIEW_PROJ : viewProj, delta,
 				2.0F / (projection.m11() * viewport[3]), SOULS, CLAIMED.size(), depthA, depthB != 0 ? depthB : depthA,
 				SceneDepth.extentX(), SceneDepth.extentY(), frame, history);
-		TIMER.begin();
+		boolean timed = TIMER.begin();
 		current = SoulRealPass.draw(GPU, f, current);
-		TIMER.end(viewport[2], viewport[3], GPU.divisor);
+		if (timed) {
+			TIMER.end(viewport[2], viewport[3], GPU.divisor);
+		}
 		int error = glGetError();
 		if (error != GL_NO_ERROR) {
 			throw new IllegalStateException("GL error 0x" + Integer.toHexString(error) + " in the pass");

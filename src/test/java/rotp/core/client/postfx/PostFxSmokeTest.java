@@ -101,6 +101,20 @@ public final class PostFxSmokeTest {
 		check(plan.beginFrame(true, 800, 600, 14 * SECOND) == SceneDepth.Plan.Targets.MAKE, "an ask after release remakes the targets");
 		check(plan.beginFrame(true, 1024, 768, 15 * SECOND) == SceneDepth.Plan.Targets.REMAKE
 				&& plan.width() == 1024 && plan.height() == 768, "a size change remakes the targets at the new size");
+
+		// a resource reload releases the targets outside the plan: the next ask makes them again
+		plan.taken(SceneDepth.Plan.Stage.OPAQUE);
+		plan.reset();
+		check(!plan.made() && !plan.hasA() && !plan.due(SceneDepth.Plan.Stage.OPAQUE, false) && plan.width() == 0,
+				"a reset plan has nothing made, taken or due");
+		check(plan.beginFrame(true, 1024, 768, 16 * SECOND) == SceneDepth.Plan.Targets.MAKE,
+				"the first ask after a reset makes the targets, though the size is the same");
+		String depth = read("src/main/java/rotp/core/client/postfx/SceneDepth.java");
+		String reload = between(depth, "private static void reload()", "@SubscribeEvent(priority = EventPriority.LOWEST)");
+		check(depth.contains("event.registerReloadListener((ResourceManagerReloadListener) resources -> reload());")
+				&& reload.contains("PostFxGl.saving(SceneDepth::release);") && reload.contains("PLAN.reset();")
+				&& reload.contains("failed = false;"),
+				"a resource reload must release the depth copies, reset their plan and try them again after a failure");
 	}
 
 	// what the steps keep of the GL state, read from their sources as no GL runs here
