@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Set;
 
 import rotp.core.api.client.soul.SoulDescentStyles;
+import rotp.core.client.ClientTimeStopHandler;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModParticles;
 import rotp.core.subsystems.soul.SoulAscensionLook;
@@ -146,13 +147,18 @@ public final class SoulDescentClient {
 		SoulDescentViews.tick();
 		for (Map.Entry<Integer, SoulDescentViews.View> entry : SoulDescentViews.views().entrySet()) {
 			if (level.getEntity(entry.getKey()) instanceof LivingEntity body
-					&& presentation(entry.getValue()) != SoulDescentPresentation.BODY) {
+					&& presentation(entry.getValue()) != SoulDescentPresentation.BODY
+					&& !body.isInvisibleTo(minecraft.player)) {
 				shedMotes(level, body, entry.getValue());
 			}
 		}
 	}
 
 	private static void shedMotes(ClientLevel level, LivingEntity body, SoulDescentViews.View view) {
+		if (ClientTimeStopHandler.shouldFreezeVisualTick()) {
+			// the particles neither age nor join while time stands still: the shared count would run ahead of them
+			return;
+		}
 		int tick = (int) view.tick(SoulDescentViews.clock(), 0.0F);
 		int motes = SoulDescentLook.motesThisTick(tick, view.ticks());
 		if (motes == 0) {

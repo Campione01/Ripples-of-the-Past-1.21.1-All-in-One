@@ -3,6 +3,7 @@ package rotp.core.subsystems.soul.client;
 import java.util.Map;
 import java.util.WeakHashMap;
 
+import rotp.core.client.ClientTimeStopHandler;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModParticles;
 import rotp.core.subsystems.soul.SoulAscensionLook;
@@ -25,6 +26,7 @@ import net.neoforged.neoforge.event.tick.EntityTickEvent;
  * The small gold motes rising round an ascending soul and in its light, and the grains of gold mist its clouds shed, in
  * place of 1.16's soul fire. Emitted on the client thread as the soul ticks and counted there (SoulParticleBudget): at
  * most {@link SoulAscensionLook#SOUL_PARTICLE_CAP} per soul and {@link SoulAscensionLook#GLOBAL_PARTICLE_CAP} in all.
+ * None while time stands still: the particles then neither age nor join, so the count would run ahead of them.
  */
 @EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
 public final class SoulAscensionParticles {
@@ -52,6 +54,12 @@ public final class SoulAscensionParticles {
 			return;
 		}
 		Minecraft minecraft = Minecraft.getInstance();
+		if (minecraft.player != null && soul.isInvisibleTo(minecraft.player)) {
+			return;
+		}
+		if (ClientTimeStopHandler.shouldFreezeVisualTick()) {
+			return;
+		}
 		boolean ownView = minecraft.getCameraEntity() == soul && !minecraft.gameRenderer.getMainCamera().isDetached();
 		Vec3 eye = minecraft.gameRenderer.getMainCamera().getPosition();
 		Lod lod = ownView ? Lod.NEAR : Lod.of(eye.distanceTo(soul.position()));

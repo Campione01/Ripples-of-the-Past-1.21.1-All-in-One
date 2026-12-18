@@ -45,6 +45,7 @@ public final class SoulDescentSmokeTest {
 		fallback();
 		views();
 		payload();
+		particles();
 		if (!FAULTS.isEmpty()) {
 			throw new AssertionError("Soul descent: " + String.join("; ", FAULTS));
 		}
@@ -52,7 +53,26 @@ public final class SoulDescentSmokeTest {
 
 	public static void main(String[] args) {
 		run();
-		System.out.println("Soul descent: timeline, styles, fallback, views and payload checked");
+		System.out.println("Soul descent: timeline, styles, fallback, views, payload and particles checked");
+	}
+
+	// the motes of a soul or a body hidden from the player are not shed for it: they would show where it is
+	private static void particles() {
+		String client = read("src/main/java/rotp/core/subsystems/soul/client/SoulDescentClient.java");
+		check(client.contains("\t\t\t\t\t&& presentation(entry.getValue()) != SoulDescentPresentation.BODY\n"
+				+ "\t\t\t\t\t&& !body.isInvisibleTo(minecraft.player)) {\n\t\t\t\tshedMotes(level, body, entry.getValue());"),
+				"a descent sheds its motes round a body hidden from the player");
+		String ascension = read("src/main/java/rotp/core/subsystems/soul/client/SoulAscensionParticles.java");
+		int hidden = ascension.indexOf("if (minecraft.player != null && soul.isInvisibleTo(minecraft.player)) {\n"
+				+ "\t\t\treturn;");
+		check(hidden >= 0 && hidden < ascension.indexOf("budgets.motes().hasRoom(now)"),
+				"an ascending soul hidden from the player sheds its motes and grains of mist");
+		// nor while time stands still: the engine neither ages nor takes in particles, and the count goes by the clock
+		int stopped = ascension.indexOf("if (ClientTimeStopHandler.shouldFreezeVisualTick()) {\n\t\t\treturn;");
+		check(stopped >= 0 && stopped < ascension.indexOf("budgets.motes().hasRoom(now)")
+				&& client.contains("private static void shedMotes(ClientLevel level, LivingEntity body,"
+						+ " SoulDescentViews.View view) {\n\t\tif (ClientTimeStopHandler.shouldFreezeVisualTick()) {"),
+				"motes are counted and queued while time stands still, to join all at once when it moves again");
 	}
 
 	private static void timeline() {

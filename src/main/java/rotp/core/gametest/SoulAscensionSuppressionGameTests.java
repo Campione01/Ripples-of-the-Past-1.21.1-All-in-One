@@ -369,14 +369,18 @@ public final class SoulAscensionSuppressionGameTests {
 			soul.add(start, taken < 10 ? SoulAscensionLook.DUST_LIFETIME : SoulAscensionLook.MOTE_LIFETIME);
 			taken++;
 		}
-		check(helper, taken == 36 && !soul.hasRoom(start + SoulAscensionLook.MOTE_LIFETIME - 1),
-				"A soul took " + taken + " particles at once and has room " + (SoulAscensionLook.MOTE_LIFETIME - 1)
-						+ " ticks later: " + soul.hasRoom(start + SoulAscensionLook.MOTE_LIFETIME - 1) + "; expected 36 and none");
-		check(helper, soul.live(start + SoulAscensionLook.MOTE_LIFETIME) == 10
-				&& soul.live(start + SoulAscensionLook.DUST_LIFETIME) == 0,
-				"Particles alive when the motes ended and when the grains of mist ended: "
-						+ soul.live(start + SoulAscensionLook.MOTE_LIFETIME) + ", "
-						+ soul.live(start + SoulAscensionLook.DUST_LIFETIME) + "; expected 10 and 0");
+		boolean room = soul.hasRoom(start + SoulAscensionLook.MOTE_LIFETIME);
+		check(helper, taken == 36 && !room, "A soul took " + taken + " particles at once and has room "
+				+ SoulAscensionLook.MOTE_LIFETIME + " ticks later: " + room + "; expected 36 and none");
+		// vanilla removes a particle as its age passes its lifetime: one emitted at T still shows through T + lifetime
+		int motesLast = soul.live(start + SoulAscensionLook.MOTE_LIFETIME);
+		int motesGone = soul.live(start + SoulAscensionLook.MOTE_LIFETIME + 1);
+		int mistLast = soul.live(start + SoulAscensionLook.DUST_LIFETIME);
+		int mistGone = soul.live(start + SoulAscensionLook.DUST_LIFETIME + 1);
+		check(helper, motesLast == 36 && motesGone == 10 && mistLast == 10 && mistGone == 0,
+				"Particles counted in the motes' last tick and the tick after, in the grains of mist's last tick and the tick"
+						+ " after: " + motesLast + ", " + motesGone + ", " + mistLast + ", " + mistGone
+						+ "; expected 36, 10, 10 and 0");
 
 		SoulParticleBudget steady = new SoulParticleBudget(SoulAscensionLook.SOUL_MOTE_CAP);
 		int most = 0;
