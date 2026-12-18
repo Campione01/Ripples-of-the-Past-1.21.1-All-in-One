@@ -17,6 +17,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 import rotp.core.client.input.controlscheme.WheelExtraRowRules;
+import rotp.core.impl.npc.rps.RockPaperScissorsGame.Pick;
 
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
@@ -36,6 +37,7 @@ public final class PlayerAuditUiSmokeTest {
 		CHECKS.put("verifyTutorialToast", PlayerAuditUiSmokeTest::verifyTutorialToast);
 		CHECKS.put("verifyCanonRank", PlayerAuditUiSmokeTest::verifyCanonRank);
 		CHECKS.put("verifyRockPaperScissors", PlayerAuditUiSmokeTest::verifyRockPaperScissors);
+		CHECKS.put("verifyRockPaperScissorsInput", PlayerAuditUiSmokeTest::verifyRockPaperScissorsInput);
 		CHECKS.put("verifyPoses", PlayerAuditUiSmokeTest::verifyPoses);
 		CHECKS.put("verifyExplorerMap", PlayerAuditUiSmokeTest::verifyExplorerMap);
 		CHECKS.put("verifyTexts", PlayerAuditUiSmokeTest::verifyTexts);
@@ -111,6 +113,55 @@ public final class PlayerAuditUiSmokeTest {
 			}
 		}
 		check("贏".equals(lang("zh_tw").get("jojo.rps.result.win").getAsString()), "zh_tw says a win as a win");
+	}
+
+	// R775 gptui-2 05/06/09/14: the arrow keys choose a pick and Enter makes it while the chat line is empty; a click on
+	// the window never reaches the chat under it; only the left button's release makes a pick; a sent line is the first
+	// that Up brings back
+	private static void verifyRockPaperScissorsInput() {
+		String type = "rotp.core.client.ui.screen_jojomenu.RockPaperScissorsScreen";
+		Class<?>[] step = { Pick.class, int.class };
+		int right = 262;
+		int left = 263;
+		check(call(type, "keyStep", step, null, right) == Pick.ROCK && call(type, "keyStep", step, null, left) == Pick.SCISSORS
+				&& call(type, "keyStep", step, Pick.ROCK, right) == Pick.PAPER
+				&& call(type, "keyStep", step, Pick.PAPER, right) == Pick.SCISSORS
+				&& call(type, "keyStep", step, Pick.SCISSORS, right) == Pick.ROCK
+				&& call(type, "keyStep", step, Pick.ROCK, left) == Pick.SCISSORS
+				&& call(type, "keyStep", step, Pick.SCISSORS, left) == Pick.PAPER,
+				"Left and Right do not step through the picks round the row");
+		check(call(type, "keyStep", step, Pick.ROCK, 65) == null && call(type, "keyStep", step, null, 257) == null,
+				"a key other than Left and Right steps the picks");
+		Class<?>[] on = { int.class, int.class, double.class, double.class };
+		check((Boolean) call(type, "onWindow", on, 100, 50, 100.0, 50.0)
+				&& (Boolean) call(type, "onWindow", on, 100, 50, 272.9, 178.9)
+				&& !(Boolean) call(type, "onWindow", on, 100, 50, 99.9, 60.0)
+				&& !(Boolean) call(type, "onWindow", on, 100, 50, 273.0, 60.0)
+				&& !(Boolean) call(type, "onWindow", on, 100, 50, 150.0, 49.9)
+				&& !(Boolean) call(type, "onWindow", on, 100, 50, 150.0, 179.0), "the window's 173 x 129 rectangle");
+		String screen = squash(source("client/ui/screen_jojomenu/RockPaperScissorsScreen.java"));
+		String click = body(screen, "publicbooleanmouseClicked(doublemouseX,doublemouseY,intbutton){");
+		check(click.substring(0, click.indexOf("}")).contains("if(!onWindow(") && click.contains(squash("if (!onWindow(windowX, windowY, mouseX, mouseY)) { return super.mouseClicked(mouseX, mouseY, button); }"
+				+ " if (((ChatScreenSuggestionsAccessor) this).jojo_ripples$commandSuggestions().mouseClicked(mouseX, mouseY, button)) {"
+				+ " return true; }")) && click.contains(squash("cheatButton.mouseClicked(mouseX, mouseY, button); } return true; }")),
+				"a click on the window reaches the chat under it");
+		check(body(screen, "publicbooleanmouseReleased(doublemouseX,doublemouseY,intbutton){")
+				.startsWith(squash("if (button != 0) { return super.mouseReleased(mouseX, mouseY, button); } Pick clicked = pickClicked;")),
+				"another button's release makes or drops the left button's pick");
+		String keys = body(screen, "publicbooleankeyPressed(intkeyCode,intscanCode,intmodifiers){");
+		int picks = keys.indexOf(squash("if (picking() && input.getValue().isEmpty()) { Pick stepped = keyStep(keyPick, keyCode);"));
+		int chat = keys.indexOf(squash("if (enter) { handleChatInput(input.getValue(), true);"));
+		check(picks >= 0 && chat > picks && keys.contains(squash("if (enter && keyPick != null) { sendPick(keyPick);")),
+				"the picks have no keys before the chat line takes them");
+		int history = keys.indexOf(squash("moveInHistory(minecraft.gui.getChat().getRecentChat().size());"));
+		check(history > chat && history < keys.indexOf("returnsuper.keyPressed("), "Up after a sent line skips it");
+	}
+
+	// the method's body from its opening brace on, as squashed source
+	private static String body(String squashed, String head) {
+		int at = squashed.indexOf(head);
+		check(at >= 0, "no " + head);
+		return squashed.substring(at + head.length());
 	}
 
 	// P-CORE-22: the pose key closes the pose screen (an unbound one never does); the pose chat list shows its arrows
