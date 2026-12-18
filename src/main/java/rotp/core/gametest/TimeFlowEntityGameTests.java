@@ -255,6 +255,27 @@ public final class TimeFlowEntityGameTests {
 		});
 	}
 
+	@GameTest(template = "empty", batch = "time_flow_thought_fall", timeoutTicks = 40)
+	public static void timeFlowThoughtCountsAFallAsMoving(GameTestHelper helper) {
+		Fixture fixture = new Fixture(helper);
+		ServerPlayer trigger = fixture.player(new BlockPos(1, 2, 1));
+		Cow target = fixture.cow(new BlockPos(3, 2, 1));
+		var server = fixture.level.getServer();
+		fixture.add(thoughtField(trigger, target, 0.20F));
+		double[] fall = {-0.08};
+		helper.onEachTick(() -> trigger.setPos(trigger.getX(), trigger.getY() + fall[0], trigger.getZ()));
+		helper.runAfterDelay(14, () -> {
+			helper.assertTrue(TimeFlowFields.activeThoughtTrigger(server) == null,
+					"A falling player with no input was counted as still");
+			fall[0] = 0;
+			helper.runAfterDelay(12, () -> {
+				helper.assertTrue(trigger.getUUID().equals(TimeFlowFields.activeThoughtTrigger(server)),
+						"Fixture: the player did not become still once he stopped falling");
+				helper.succeed();
+			});
+		});
+	}
+
 	private static Field thoughtField(ServerPlayer trigger, Cow target, float progress) {
 		return new Field(JojoMod.resLoc("test_time_flow_thought"), Scope.universe(), 4.0F,
 				entity -> entity == trigger, new Thought(trigger.getUUID(), progress, MIH_STAGES,

@@ -478,6 +478,7 @@ public final class TimeFlowFields {
 	private static final class Trigger {
 		private final ServerPlayer player;
 		private double x;
+		private double y;
 		private double z;
 		private int sampleTick = Integer.MIN_VALUE;
 		private final StillTracker tracker = new StillTracker();
@@ -485,15 +486,19 @@ public final class TimeFlowFields {
 		private Trigger(ServerPlayer player) {
 			this.player = player;
 			x = player.getX();
+			y = player.getY();
 			z = player.getZ();
 		}
 
 		private void sample() {
 			double dx = player.getX() - x;
+			double dy = player.getY() - y;
 			double dz = player.getZ() - z;
+			// a fall is movement too, input or not
 			Vec3 transit = PlayerFlightTransit.displacement(player);
-			double distance = transit != null ? transit.horizontalDistanceSqr() : dx * dx + dz * dz;
+			double distance = transit != null ? transit.lengthSqr() : dx * dx + dy * dy + dz * dz;
 			x = player.getX();
+			y = player.getY();
 			z = player.getZ();
 			PlayerMovementInputData input = PlayerMovementInputData.get(player);
 			boolean moving = input.left != 0.0F || input.forward != 0.0F || input.jumping
