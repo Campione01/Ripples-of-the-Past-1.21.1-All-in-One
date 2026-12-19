@@ -51,6 +51,7 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BellBlockEntity;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -287,6 +288,38 @@ public final class StandTogglesGameTests {
 			slam(s, cow -> helper.assertTrue(cow.getHealth() < cow.getMaxHealth(), "The berry bush did not prick the target"));
 		}
 		helper.succeed();
+	}
+
+	// R775: the slam breaks scaffolding as the user's other Stand breaking does, with no drop for a creative user
+	@GameTest(template = "empty", timeoutTicks = 60)
+	public static void standSlamDropsNoScaffoldingForACreativeUser(GameTestHelper helper) {
+		AABB around = new AABB(helper.absolutePos(SLAM_AT)).inflate(3.0D);
+		try (Scene s = new Scene(helper, "star_platinum")) {
+			helper.setBlock(SLAM_AT.below(), Blocks.DIRT);
+			s.setRule(true);
+			s.settings().standBreaksBlocks = true;
+			s.user.setGameMode(GameType.CREATIVE);
+			helper.setBlock(SLAM_AT, Blocks.SCAFFOLDING);
+			slam(s, cow -> helper.assertTrue(helper.getBlockState(SLAM_AT).isAir(),
+					"premise: scaffolding withstood the creative user's Stand"));
+			int creative = scaffoldingDrops(helper, around).size();
+			scaffoldingDrops(helper, around).forEach(ItemEntity::discard);
+			s.user.setGameMode(GameType.SURVIVAL);
+			helper.setBlock(SLAM_AT, Blocks.SCAFFOLDING);
+			slam(s, cow -> helper.assertTrue(helper.getBlockState(SLAM_AT).isAir(),
+					"premise: scaffolding withstood the survival user's Stand"));
+			int survival = scaffoldingDrops(helper, around).size();
+			helper.assertTrue(creative == 0 && survival == 1, "a Stand slam dropped " + creative
+					+ " scaffolding for a creative user and " + survival + " for a survival one, not 0 and 1");
+		}
+		finally {
+			scaffoldingDrops(helper, around).forEach(ItemEntity::discard);
+		}
+		helper.succeed();
+	}
+
+	private static List<ItemEntity> scaffoldingDrops(GameTestHelper helper, AABB around) {
+		return helper.getLevel().getEntitiesOfClass(ItemEntity.class, around, item -> item.getItem().is(Items.SCAFFOLDING));
 	}
 
 	// Use Entity.move so the test includes vanilla clipping and the impact mixin.

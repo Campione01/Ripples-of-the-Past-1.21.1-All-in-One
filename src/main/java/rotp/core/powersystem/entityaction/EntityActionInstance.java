@@ -218,7 +218,8 @@ public class EntityActionInstance implements HeldInput {
 						 */
 						time = Math.min(time, curPhaseLength / 4);
 					}
-					time = Math.min(time, curPhaseLength - 1);
+					// a windup shorter than a tick has nothing to skip, and a negative skip would lengthen it
+					time = Math.max(Math.min(time, curPhaseLength - 1), 0);
 					setSkipWindupPhase(phase, time);
 				}
 				default -> {}
@@ -573,10 +574,11 @@ public class EntityActionInstance implements HeldInput {
 				backAway = 1.0 + targetEntity.getBoundingBox().getXsize() / 2.0;
 			}
 			double offsetToTarget = targetPos.subtract(user.position()).multiply(1, 0, 1).length() - backAway;
-			// a close-range Stand's attack flies out to an entity past its user's reach
-			frontOffset = targetEntity != null
+			// a close-range Stand's attack flies out to an entity past its user's reach; any other offset is relative too,
+			// and StandOffsetFromUser scales it by the user's size when it places the Stand
+			frontOffset = targetEntity != null && StandMeleeReach.reachesOut(standEntity)
 					? StandMeleeReach.flyOutOffset(standEntity, targetEntity, offsetToTarget, minOffset, maxOffset)
-					: Mth.clamp(offsetToTarget, minOffset, maxOffset);
+					: Mth.clamp(offsetToTarget / standEntity.offsetFromUser.horizontalScale(user), minOffset, maxOffset);
 		}
 		_setStandOffset(standEntity, new Vec3(0, 0, frontOffset), StandOffsetFromUser.Rotations.HEAD_XY, false);
 		return true;
@@ -1039,7 +1041,7 @@ public class EntityActionInstance implements HeldInput {
 		float sum = 0;
 		for (ActionPhase phase : ActionPhase.values()) {
 			if (phase.ordinal() == this.phase.ordinal()) {
-				sum += phasesLength.getFloat(phase) - curPhaseLength;
+				sum += getPhaseTicksLeft();
 			}
 			else if (phase.ordinal() > this.phase.ordinal()) {
 				sum += phasesLength.getFloat(phase);
@@ -1675,7 +1677,12 @@ public class EntityActionInstance implements HeldInput {
 		if (!isOver() && getPhaseTick() >= curPhaseLength && !shouldHoldPhaseAtEnd()) {
 			// tick a skipped non-zero phase
 			if (curPhaseTick == 0 && curPhaseLength > 0 && curPhaseLength <= 1) {
+				ActionPhase skipped = phase;
 				runOwnTick();
+				// that tick may have stopped the action or moved it on itself
+				if (isOver() || phase != skipped) {
+					return;
+				}
 			}
 			if (stopFullChargeIfConditionsFail()) {
 				return;

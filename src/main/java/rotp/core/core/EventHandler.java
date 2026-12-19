@@ -93,6 +93,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.Chicken;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.item.PrimedTnt;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
@@ -134,6 +135,7 @@ import net.neoforged.neoforge.event.entity.item.ItemTossEvent;
 import net.neoforged.neoforge.event.entity.living.FinalizeSpawnEvent;
 import net.neoforged.neoforge.event.entity.living.LivingConversionEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
 import net.neoforged.neoforge.event.entity.living.LivingUseTotemEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingFallEvent;
@@ -222,6 +224,7 @@ public class EventHandler {
 		if (dead.level().isClientSide()) {
 			return;
 		}
+		DEATH_DISCS.remove(dead);
 		if (handleCheatDeath(event, dead)) {
 			return;
 		}
@@ -262,6 +265,9 @@ public class EventHandler {
 		}
 	}
 
+	// Server thread only. A later listener can still cancel the death, so the disc waits for the death's drops.
+	private static final java.util.Map<LivingEntity, StandInstance> DEATH_DISCS = new java.util.WeakHashMap<>();
+
 	private static void dropStandDiscOnDeath(LivingEntity dead, StandPower standPower) {
 		JojoModConfig.Common config = JojoModConfig.getCommonConfigInstance(false);
 		StandType type = standPower.getPowerType();
@@ -271,13 +277,41 @@ public class EventHandler {
 		}
 		boolean keepsStand = dead instanceof Player ? type.keepOnDeath(standPower) : config.keepStandOnDeath.get();
 		if (!keepsStand) {
-			standPower.getStandInstance().ifPresent(stand -> {
-				ItemStack disc = StandDiscItem.withStand(stand);
-				StandDiscItem.markPutOut(dead, disc);
-				if (dead.spawnAtLocation(disc) == null) {
-					StandDiscItem.takePutOut(dead, disc);
-				}
-			});
+			standPower.getStandInstance().ifPresent(stand -> DEATH_DISCS.put(dead, stand.copy()));
+		}
+	}
+
+	@SubscribeEvent(priority = EventPriority.HIGHEST, receiveCanceled = true)
+	public static void onLivingDropsStandDisc(LivingDropsEvent event) {
+		LivingEntity dead = event.getEntity();
+		StandInstance stand = DEATH_DISCS.remove(dead);
+		if (stand != null && !dead.level().isClientSide()) {
+			issueDeathDisc(dead, stand);
+		}
+	}
+
+	// A death that drops nothing (a spectator's, a villager its zombie killer converts) still leaves the disc.
+	@SubscribeEvent
+	public static void issueUndroppedDeathDiscs(ServerTickEvent.Post event) {
+		if (DEATH_DISCS.isEmpty()) {
+			return;
+		}
+		var pending = new java.util.ArrayList<>(DEATH_DISCS.entrySet());
+		DEATH_DISCS.clear();
+		for (var entry : pending) {
+			if (entry.getKey().isDeadOrDying()) {
+				issueDeathDisc(entry.getKey(), entry.getValue());
+			}
+		}
+	}
+
+	private static void issueDeathDisc(LivingEntity dead, StandInstance stand) {
+		ItemStack disc = StandDiscItem.withStand(stand);
+		StandDiscItem.markPutOut(dead, disc);
+		ItemEntity item = new ItemEntity(dead.level(), dead.getX(), dead.getY(), dead.getZ(), disc);
+		item.setDefaultPickUpDelay();
+		if (!dead.level().addFreshEntity(item)) {
+			StandDiscItem.takePutOut(dead, disc);
 		}
 	}
 
@@ -837,7 +871,7 @@ public class EventHandler {
 		}
 	}
 
-	@SubscribeEvent(priority = EventPriority.LOW, receiveCanceled = true)
+	@SubscribeEvent(priority = EventPriority.LOW)
 	public static void onPillarmanHeatEatPrimedTnt(PlayerInteractEvent.EntityInteract event) {
 		if (event.getHand() != InteractionHand.MAIN_HAND) {
 			return;

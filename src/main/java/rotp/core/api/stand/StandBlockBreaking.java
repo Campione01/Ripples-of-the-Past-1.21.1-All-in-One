@@ -22,6 +22,8 @@ import net.minecraft.world.level.Explosion;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.SlabType;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -56,7 +58,11 @@ public final class StandBlockBreaking {
 		if (state.is(FULL)) return config.smallBodyFullBlockRank.get();
 		if (state.is(HALF)) return config.smallBodyHalfBlockRank.get();
 		if (state.is(DECORATION)) return config.smallBodyDecorationRank.get();
-		if (state.is(BlockTags.SLABS)) return config.smallBodyHalfBlockRank.get();
+		// a double slab fills its block
+		if (state.is(BlockTags.SLABS)
+				&& state.getOptionalValue(BlockStateProperties.SLAB_TYPE).orElse(null) != SlabType.DOUBLE) {
+			return config.smallBodyHalfBlockRank.get();
+		}
 		if (state.getCollisionShape(level, pos).isEmpty()) return config.smallBodyDecorationRank.get();
 
 		double volume = 0;
@@ -238,8 +244,9 @@ public final class StandBlockBreaking {
 				: source instanceof DamagingEntity shot && shot.immunityPowerClass() == PowerClass.STAND ? shot.getOwner() : null;
 		Mining mining = mining(actor);
 		if (mining != null) {
+			// vanilla lights its fire in the air positions of the list
 			explosion.getToBlow().removeIf(pos -> blast != null && pos.equals(blast.alreadyHit())
-					|| !mining.hit(level, pos, actor));
+					|| !level.getBlockState(pos).isAir() && !mining.hit(level, pos, actor));
 		}
 	}
 }

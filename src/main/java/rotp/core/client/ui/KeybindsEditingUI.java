@@ -126,6 +126,22 @@ public class KeybindsEditingUI {
 		return true;
 	}
 
+	/** A mouse button pressed while a key is selected becomes it, as on vanilla's Key Binds screen. */
+	public boolean mouseClicked(int button) {
+		if (selectedKey == null) {
+			return false;
+		}
+		setKey(selectedKey, InputConstants.Type.MOUSE.getOrCreate(button));
+		lastPressedKey = InputConstants.UNKNOWN;
+		lastPressedModifier = InputConstants.UNKNOWN;
+		isLastKeyHeldDown = false;
+		isLastModifierHeldDown = false;
+		selectedKey = null;
+		lastKeySelection = Util.getMillis();
+		refresh();
+		return true;
+	}
+
 	private static void setKey(KeyMapping keyBinding, InputConstants.Key input) {
 		Minecraft minecraft = Minecraft.getInstance();
 		minecraft.options.setKey(keyBinding, input);

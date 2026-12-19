@@ -7,6 +7,9 @@ import org.jetbrains.annotations.ApiStatus;
 import rotp.core.PacketsRegister;
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.api.timestop.TimeStopRestrictions;
+import rotp.core.client.input.LeapChoice;
+import rotp.core.customobjects.RoadRollerEntity;
+import rotp.core.impl.powers.hamon.entity.LeavesGliderEntity;
 import rotp.core.mechanics.clothes.container.PlayerClothesMenu;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandPower;
@@ -69,10 +72,14 @@ public record ClNoParamsPacket(PacketType packetType) implements CustomPacketPay
 		PlayerPower playerPower = PlayerPower.get(player);
 		boolean leapAccepted = false;
 		Entity vehicle = player.getVehicle();
-		// a rider's own onGround is never updated on the server
-		Entity leapt = vehicle != null ? vehicle : player;
+		// the client's rule; a rider's own onGround is never updated on the server
+		boolean glider = vehicle instanceof LeavesGliderEntity;
+		boolean onGround = vehicle != null
+				? LeapChoice.onGround(false, vehicle.onGround(), vehicle instanceof RoadRollerEntity, glider,
+						glider && ((LeavesGliderEntity) vehicle).isWithinOneBlockOfGround())
+				: player.onGround();
 		boolean validLeapState = player.isAlive() && !player.isSpectator() && !TimeStopRestrictions.isHeldByAbsoluteStop(player)
-				&& !player.isFallFlying() && leapt.onGround();
+				&& !player.isFallFlying() && onGround;
 		if (validLeapState && playerPower != null && playerPower.canLeap()) {
 			float leapStrength = playerPower.leapStrength();
 			if (leapStrength > 0) {

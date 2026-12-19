@@ -272,7 +272,7 @@ public class StandType extends PowerType {
 			DiscAuthors.resolve(standTypeId.toString(),
 					mods.getMods().stream().map(mod -> mod.getModProperties()),
 					() -> mods.getModContainerById(namespace)
-							.flatMap(mod -> mod.getModInfo().getConfig().<String>getConfigElement("authors")))
+							.flatMap(mod -> DiscAuthors.modAuthors(mod.getModInfo().getConfig())))
 					.ifPresent(authors -> discExtraTooltip.add(
 							Component.translatable("item.jojo_ripples.stand_disc.addon_author", authors)
 							.withStyle(ChatFormatting.ITALIC).withColor(0x00b0b0)));

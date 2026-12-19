@@ -69,9 +69,11 @@ public class HamonOverdriveBarrageAbility extends HamonActionRuntimeAbility {
 		if (!JojoModUtil.canHarm(user, target)) {
 			return;
 		}
-		int invulTicks = target.invulnerableTime;
-		HamonAbilityHelpers.doMeleeAttack(user, target);
-		target.invulnerableTime = invulTicks;
+		if (HamonAbilityHelpers.reachesWithOwnBlow(user, target)) {
+			int invulTicks = target.invulnerableTime;
+			HamonAbilityHelpers.doMeleeAttack(user, target);
+			target.invulnerableTime = invulTicks;
+		}
 		if (HamonAbilityHelpers.hamonHurtThroughInvul(target, user, 0.1F)) {
 			level.playSound(null, user, ModSoundEvents.HAMON_SYO_SWING.get(),
 					user.getSoundSource(), 0.35F, 1.0F);

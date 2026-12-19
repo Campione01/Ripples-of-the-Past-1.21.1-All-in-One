@@ -129,9 +129,10 @@ public class HamonProjectileShieldEntity extends Entity implements IEntityWithCo
 		}
 	}
 
-	// 1.16 client tick: (int) (width * height * 0.1) sparks per tick
+	// 1.16 client tick: (int) (width * height * 0.1) sparks per tick; a small user's smaller shield keeps one
 	public int sparkParticleCount() {
-		return (int) (getShieldWidth() * getShieldHeight() * 0.1F);
+		float area = getShieldWidth() * getShieldHeight();
+		return area > 0.0F ? Math.max(1, (int) (area * 0.1F)) : 0;
 	}
 
 	// 1.16 PlaneRectangle.getUniformRandomPos: a uniform point of the drawn plane, which is centered on position()

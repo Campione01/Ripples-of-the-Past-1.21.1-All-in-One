@@ -9,6 +9,8 @@ import java.util.stream.Stream;
 
 import rotp.core.core.JojoMod;
 
+import net.neoforged.neoforgespi.language.IConfigurable;
+
 final class DiscAuthors {
 	// A split add-on may register under another mod's namespace. Match its full Stand ID.
 	// [modproperties.<mod_id>] "standAuthor_<namespace>:<path>" = "Author, Artist"
@@ -22,5 +24,10 @@ final class DiscAuthors {
 						.filter(name -> !name.isEmpty() && !name.equals("StandoByte"))
 						.collect(Collectors.joining(", ")))
 				.filter(value -> !value.isEmpty());
+	}
+
+	// FML reads no field of a mod's authors; 1.16 credited them only when they were text.
+	static Optional<String> modAuthors(IConfigurable config) {
+		return config.getConfigElement("authors").filter(String.class::isInstance).map(String.class::cast);
 	}
 }

@@ -1,7 +1,7 @@
 package rotp.core.api.stand;
 
-import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import javax.annotation.Nullable;
 
 import net.minecraft.resources.ResourceLocation;
@@ -32,7 +32,8 @@ public final class StandUserSize {
 			float bodyHealthScale, float juvenileVisualScale, boolean juvenile) {}
 
 	public static final Snapshot IDENTITY = new Snapshot(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, false);
-	private static final List<StandScaleContributor> CONTRIBUTORS = new ArrayList<>();
+	// add-ons register from common setup, which NeoForge runs for all mods at once
+	private static final List<StandScaleContributor> CONTRIBUTORS = new CopyOnWriteArrayList<>();
 
 	private StandUserSize() {}
 

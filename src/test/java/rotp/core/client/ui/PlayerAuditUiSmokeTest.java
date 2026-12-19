@@ -18,9 +18,11 @@ import com.google.gson.JsonParser;
 
 import rotp.core.client.input.controlscheme.WheelExtraRowRules;
 
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
+import net.neoforged.neoforge.client.event.ScreenEvent;
 
 /**
  * R774 player audit, the screens and texts of the core outside the follower and lifeform panels: the wheel's reach mark,
@@ -130,6 +132,31 @@ public final class PlayerAuditUiSmokeTest {
 		boolean[] bottom = (boolean[]) call(chat, "scrollCues", cue, 3, 5, 8);
 		boolean[] all = (boolean[]) call(chat, "scrollCues", cue, 0, 5, 5);
 		check(!top[0] && top[1] && bottom[0] && !bottom[1] && !all[0] && !all[1], "the pose list's arrows");
+		// R775: each pose list holds its chat screen, so a closed chat must leave both lists or it is never collected
+		check(squash(source("mechanics/jojopose/client/JojoPoseChatUI.java")).contains(
+				squash("@SubscribeEvent public static void forgetClosedScreen(ScreenEvent.Closing event) {")),
+				"nothing takes a closed chat screen out of the pose lists");
+		Screen closed = new Screen(Component.empty()) {};
+		Map<Object, Object> columns = staticMap(chat, "COLUMNS");
+		Map<Object, Object> classic = staticMap(chat, "CLASSIC_COLUMNS");
+		columns.put(closed, closed);
+		classic.put(closed, closed);
+		call(chat, "forgetClosedScreen", new Class<?>[] { ScreenEvent.Closing.class }, new ScreenEvent.Closing(closed));
+		check(!columns.containsKey(closed) && !classic.containsKey(closed),
+				"a closed chat screen stays in the pose lists: plain " + columns.containsKey(closed)
+						+ ", classic " + classic.containsKey(closed));
+	}
+
+	@SuppressWarnings("unchecked")
+	private static Map<Object, Object> staticMap(String type, String name) {
+		try {
+			Field field = Class.forName(type).getDeclaredField(name);
+			field.setAccessible(true);
+			return (Map<Object, Object>) field.get(null);
+		}
+		catch (ReflectiveOperationException exception) {
+			throw new AssertionError(type + "#" + name, exception);
+		}
 	}
 
 	// P-CORE-23: the map's icons are named, and the coordinate hover gives the value really used

@@ -310,7 +310,8 @@ public class ClientStandController extends ClientEntityController {
 		RenderSystem.defaultBlendFunc();
 
 		if (speed > 1E-4) {
-			float height = speed == 1 ? 1 : Math.min(speed, 1f - 1f / (16 * mc.options.guiScale().get()));
+			// the option is 0 for Auto: the scale in use keeps a bar short of full a pixel below its top
+			float height = speed == 1 ? 1 : Math.min(speed, 1f - 1f / (16 * (float) mc.getWindow().getGuiScale()));
 			float fillY = SPRITE_HEIGHT * (1 - height);
 			BlitFloat.blit(guiGraphics.pose(), mc, SPEED_BAR_FULL, 
 					x, y + fillY, SPRITE_WIDTH, SPRITE_HEIGHT - fillY, 0, 

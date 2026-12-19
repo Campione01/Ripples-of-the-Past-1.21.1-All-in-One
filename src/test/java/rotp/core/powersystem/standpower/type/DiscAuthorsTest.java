@@ -14,6 +14,8 @@ import java.util.stream.Stream;
 import com.electronwill.nightconfig.core.Config;
 import com.electronwill.nightconfig.toml.TomlParser;
 
+import net.neoforged.neoforgespi.language.IConfigurable;
+
 public final class DiscAuthorsTest {
 	private static final String TEMPLATE = "src/main/templates/META-INF/neoforge.mods.toml";
 	private static final Pattern ROLE = Pattern.compile(
@@ -48,6 +50,9 @@ public final class DiscAuthorsTest {
 		}
 		check("pack:d", "", DiscAuthors.resolve("pack:d", Stream.of(Map.of("standAuthor_pack:d", "")),
 				() -> Optional.of("B")));
+		check("pack:e", "C", DiscAuthors.resolve("pack:e", Stream.empty(), () -> DiscAuthors.modAuthors(authors("C"))));
+		check("pack:f", "", DiscAuthors.resolve("pack:f", Stream.empty(),
+				() -> DiscAuthors.modAuthors(authors(List.of("C", "D")))));
 		System.out.println("Disc author override, fallback and suppression passed");
 		boolean workspace = args.length == 2;
 
@@ -113,6 +118,22 @@ public final class DiscAuthorsTest {
 		authors.put(id, mods.getFirst().get("authors"));
 		Config props = file.get("modproperties." + id);
 		if (props != null) properties.add(props.valueMap());
+	}
+
+	// a mod's metadata whose authors field holds this value
+	private static IConfigurable authors(Object value) {
+		return new IConfigurable() {
+			@Override
+			@SuppressWarnings("unchecked")
+			public <T> Optional<T> getConfigElement(String... key) {
+				return List.of(key).equals(List.of("authors")) ? Optional.of((T) value) : Optional.empty();
+			}
+
+			@Override
+			public List<? extends IConfigurable> getConfigList(String... key) {
+				return List.of();
+			}
+		};
 	}
 
 	private static void check(String id, String expected, Optional<String> actual) {

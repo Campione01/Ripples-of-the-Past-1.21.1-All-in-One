@@ -189,6 +189,9 @@ public class StandTogglesScreen extends Screen implements IJojoMenuScreen {
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
 		hoverTip.cancel();
+		if (classic && keybinds.mouseClicked(button)) {
+			return true;
+		}
 		if (clickTab(mouseX, mouseY, button, this)) {
 			return true;
 		}
