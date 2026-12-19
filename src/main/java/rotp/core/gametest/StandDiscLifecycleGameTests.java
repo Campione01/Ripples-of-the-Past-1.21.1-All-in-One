@@ -202,6 +202,33 @@ public final class StandDiscLifecycleGameTests {
 		helper.succeed();
 	}
 
+	@GameTest(template = "empty", timeoutTicks = 30)
+	public static void creativeDummySwapMakesNoReplacementDisc(GameTestHelper helper) {
+		try (Fixture f = new Fixture(helper)) {
+			f.power.setStand(JojoRegistries.DEFAULT_STANDS_REG.get(STAR));
+			f.player.getAbilities().instabuild = true;
+			ItemStack replacement = disc(WORLD);
+			StandDiscItem.markPutOut(f.player, replacement);
+			f.player.setItemInHand(InteractionHand.MAIN_HAND, replacement);
+			helper.assertTrue(DummyStuff.mobInteract(f.mob, f.player, InteractionHand.MAIN_HAND) == InteractionResult.SUCCESS
+					&& f.power.getPowerType() == JojoRegistries.DEFAULT_STANDS_REG.get(WORLD),
+					"Creative could not replace the dummy's Stand");
+			helper.assertTrue(replacement.getCount() == 1 && !StandDiscItem.isPutOut(replacement)
+					&& f.holders.getOnDisc(WORLD) == f.worldBefore,
+					"Creative did not keep an unmarked copy of the incoming disc");
+			helper.assertTrue(f.drops().isEmpty() && f.holders.getOnDisc(STAR) == f.starBefore,
+					"Creative issued a disc for the dummy's previous Stand");
+
+			f.player.getAbilities().instabuild = false;
+			f.player.setItemInHand(InteractionHand.MAIN_HAND, f.marked());
+			helper.assertTrue(DummyStuff.mobInteract(f.mob, f.player, InteractionHand.MAIN_HAND) == InteractionResult.SUCCESS
+					&& f.player.getMainHandItem().isEmpty() && f.holders.getOnDisc(WORLD) == f.worldBefore + 1,
+					"Survival failed to exchange discs with the dummy");
+			f.onlyDrop().kill();
+		}
+		helper.succeed();
+	}
+
 	private static ItemStack disc(ResourceLocation id) {
 		return StandDiscItem.withStand(new StandInstance(JojoRegistries.DEFAULT_STANDS_REG.get(id)));
 	}

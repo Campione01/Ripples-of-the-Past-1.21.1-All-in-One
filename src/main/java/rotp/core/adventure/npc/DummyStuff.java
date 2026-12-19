@@ -75,7 +75,9 @@ public class DummyStuff {
 				if (stand != null) {
 					StandInstance discStand = StandDiscItem.getStandInstance(item);
 					if (discStand != null) {
-						Optional<StandInstance> previous = stand.getStandInstance().filter(StandInstance::standExists);
+						boolean creative = player.getAbilities().instabuild;
+						Optional<StandInstance> previous = creative ? Optional.empty()
+								: stand.getStandInstance().filter(StandInstance::standExists);
 						stand.setStandInstance(Optional.of(discStand));
 						if (stand.getStandInstance().filter(discStand::equals).isEmpty()) {
 							return InteractionResult.FAIL;
@@ -83,7 +85,7 @@ public class DummyStuff {
 						StandDiscItem.takePutOut(dummyEntity, item);
 						previous.ifPresent(old -> StandDiscItem.dropPutOut(dummyEntity, player, old));
 						stand.skipProgression();
-						if (!player.getAbilities().instabuild) {
+						if (!creative) {
 							item.shrink(1);
 						}
 						updateStandAction(dummyEntity);
