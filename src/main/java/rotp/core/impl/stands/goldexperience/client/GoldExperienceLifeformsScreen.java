@@ -85,6 +85,9 @@ public class GoldExperienceLifeformsScreen extends Screen implements IJojoMenuSc
     // the key that opened it from Revert: once let go, pressing it again closes the menu
     @Nullable private final ClientKey openedBy;
     private boolean openKeyReleased;
+    // a key GLFW knows only by its scancode cannot be asked whether it is down: it is while the input handler holds its
+    // press (the menu opens inside that press; a release before the menu ends it there, one after comes here)
+    private boolean scancodeLetGo;
     private HamonTheme theme = HamonThemes.neutral();
     private Box window = new Box(0, 0, HamonLayout.WIDTH, HamonLayout.HEIGHT);
     // the long bar's units, and its ends, which the list and the search line up with
@@ -451,8 +454,22 @@ public class GoldExperienceLifeformsScreen extends Screen implements IJojoMenuSc
         return switch (vanillaKey.getType()) {
             case MOUSE -> GLFW.glfwGetMouseButton(window, vanillaKey.getValue()) == GLFW.GLFW_PRESS;
             case KEYSYM -> GLFW.glfwGetKey(window, vanillaKey.getValue()) == GLFW.GLFW_PRESS;
-            case SCANCODE -> false;
+            case SCANCODE -> !scancodeLetGo && minecraft.isWindowActive() && InputHandler.getInstance().isHeld(key, null);
         };
+    }
+
+    @Override
+    public boolean keyReleased(int keyCode, int scanCode, int modifiers) {
+        if (releasesOpeningScancode(openedBy, keyCode, scanCode)) {
+            scancodeLetGo = true;
+        }
+        return super.keyReleased(keyCode, scanCode, modifiers);
+    }
+
+    /** Whether a release the menu hears is that of the scancode key that opened it. */
+    public static boolean releasesOpeningScancode(@Nullable ClientKey openedBy, int keyCode, int scanCode) {
+        return keyCode == GLFW.GLFW_KEY_UNKNOWN && openedBy != null
+                && openedBy.equals(ClientKey.make(InputConstants.Type.SCANCODE, scanCode));
     }
 
     private boolean isOpeningKey(ClientKey pressed) {

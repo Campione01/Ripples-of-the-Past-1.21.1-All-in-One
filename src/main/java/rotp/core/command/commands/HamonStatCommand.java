@@ -1,7 +1,9 @@
 package rotp.core.command.commands;
 
 import java.text.DecimalFormat;
+import java.text.DecimalFormatSymbols;
 import java.util.Collection;
+import java.util.Locale;
 import java.util.function.BinaryOperator;
 
 import rotp.core.core.JojoMod;
@@ -25,7 +27,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 
 public class HamonStatCommand {
-	private static final DecimalFormat STAT_FORMAT = new DecimalFormat("#.##");
+	private static final DecimalFormat STAT_FORMAT = new DecimalFormat("#.##", DecimalFormatSymbols.getInstance(Locale.ROOT));
 	private static final DynamicCommandExceptionType SINGLE_FAILED_EXCEPTION = new DynamicCommandExceptionType(
 			player -> Component.translatable("commands.hamon.failed.single", player));
 	private static final DynamicCommandExceptionType MULTIPLE_FAILED_EXCEPTION = new DynamicCommandExceptionType(
@@ -150,8 +152,13 @@ public class HamonStatCommand {
 		float level = levelFractionFromPoints(points);
 		source.sendSuccess(() -> Component.translatable(
 				stat == HamonStat.STRENGTH ? "commands.hamon.strength.query.success" : "commands.hamon.control.query.success",
-				target.getDisplayName(), STAT_FORMAT.format(level)), false);
+				target.getDisplayName(), statText(level)), false);
 		return (int) level;
+	}
+
+	/** A Hamon level as the command's reply shows it: ASCII digits and a point whatever the server's locale. */
+	public static String statText(double level) {
+		return STAT_FORMAT.format(level);
 	}
 
 	private static int getBreathing(CommandSourceStack source, ServerPlayer target) throws CommandSyntaxException {
@@ -159,7 +166,7 @@ public class HamonStatCommand {
 				.orElseThrow(() -> SINGLE_FAILED_EXCEPTION.create(target.getDisplayName()));
 		float level = hamon.getBreathingLevel();
 		source.sendSuccess(() -> Component.translatable("commands.hamon.breathing.query.success",
-				target.getDisplayName(), STAT_FORMAT.format(level)), false);
+				target.getDisplayName(), statText(level)), false);
 		return (int) level;
 	}
 

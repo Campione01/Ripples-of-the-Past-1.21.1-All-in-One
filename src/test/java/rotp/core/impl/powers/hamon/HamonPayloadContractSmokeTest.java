@@ -6,9 +6,11 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 import rotp.core.JojoModConfig;
+import rotp.core.command.commands.HamonStatCommand;
 import rotp.core.impl.powers.hamon.abilities.HamonOverdriveChargeReleaseSmokeTest;
 
 public final class HamonPayloadContractSmokeTest {
@@ -22,6 +24,7 @@ public final class HamonPayloadContractSmokeTest {
 		testSyncedConfigAndUiContracts();
 		testTeacherInteractionUiContract();
 		testDeathTransferLifecycleContract();
+		testNumbersInAnyLocale();
 
 		Set<String> known = HamonTeachersSkillsPacket.knownTeacherSkills(
 				Set.of("overdrive", "not_a_registered_hamon_skill"),
@@ -461,6 +464,26 @@ public final class HamonPayloadContractSmokeTest {
 			throw new AssertionError(message, actual);
 		}
 		throw new AssertionError(message);
+	}
+
+	// R775 gptui: the numbers the server writes into Hamon's exercise feedback and /hamon replies are in ASCII digits and
+	// a point whatever the server's locale (Persian or Bengali digits, a German comma), as every player reads them
+	private static void testNumbersInAnyLocale() {
+		Locale format = Locale.getDefault(Locale.Category.FORMAT);
+		try {
+			for (String tag : List.of("fa-IR", "de-DE", "bn-BD")) {
+				Locale.setDefault(Locale.Category.FORMAT, Locale.forLanguageTag(tag));
+				String increase = HamonExercisesPacket.breathingIncreaseText(0.25);
+				check(increase.equals("0.25"), tag + ": the breathing increase reads " + increase);
+				String level = HamonStatCommand.statText(3.5F);
+				check(level.equals("3.5"), tag + ": a Hamon level reads " + level);
+			}
+			Locale.setDefault(Locale.Category.FORMAT, Locale.forLanguageTag("de-DE"));
+			check(new java.text.DecimalFormat("#.##").format(0.25).equals("0,25"), "the German locale writes a comma");
+		}
+		finally {
+			Locale.setDefault(Locale.Category.FORMAT, format);
+		}
 	}
 
 	private static void check(boolean condition, String message) {

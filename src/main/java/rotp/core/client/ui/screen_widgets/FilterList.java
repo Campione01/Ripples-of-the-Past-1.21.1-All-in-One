@@ -3,6 +3,7 @@ package rotp.core.client.ui.screen_widgets;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -161,8 +162,13 @@ public class FilterList<T extends FilterList.Entry> implements GuiEventListener,
 		private ScrollButtonState(String postfix) {
 			this.sprites = new EnumMap<>(Direction2D.class);
 			for (Direction2D dir : Direction2D.values()) {
-				sprites.put(dir, JojoMod.resLoc("textures/gui/sprites/arrow/" + dir.name().toLowerCase() + postfix + ".png"));
+				sprites.put(dir, sprite(dir, postfix));
 			}
+		}
+
+		/** An arrow's sprite, named in ASCII whatever the player's locale (a Turkish one lowercases the I of RIGHT to a dotless i). */
+		public static ResourceLocation sprite(Direction2D dir, String postfix) {
+			return JojoMod.resLoc("textures/gui/sprites/arrow/" + dir.name().toLowerCase(Locale.ROOT) + postfix + ".png");
 		}
 	}
 

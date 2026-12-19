@@ -1,6 +1,5 @@
 package rotp.core.impl.powers.hamon;
 
-import java.text.DecimalFormat;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.EnumMap;
@@ -1920,7 +1919,7 @@ public class HamonData extends PlayerPowerData {
 	private void sendExerciseCompletionFeedback(ServerPlayer serverPlayer) {
 		int completed = getCompleteExercisesCount();
 		String breathingIncrease = completed == 3
-				? new DecimalFormat("#.##").format(getBreathingIncrease(serverPlayer, false)) : "";
+				? HamonExercisesPacket.breathingIncreaseText(getBreathingIncrease(serverPlayer, false)) : "";
 		PacketDistributor.sendToPlayer(serverPlayer,
 				HamonExercisesPacket.exerciseCompleted(this, completed, breathingIncrease));
 	}
