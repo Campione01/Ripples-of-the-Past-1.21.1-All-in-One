@@ -149,6 +149,10 @@ public class JojoModLivingVariables implements INBTSerializable<CompoundTag>, Ti
 	}
 
 	private static void updateAttributeModifier(LivingEntity entity, Holder<Attribute> attribute, AttributeModifier modifier, float multiplier) {
+		// with nothing to take off or put on, asking for the instance would create one, and every later save would carry it
+		if (multiplier == 0.0F && !entity.getAttributes().hasModifier(attribute, modifier.id())) {
+			return;
+		}
 		AttributeInstance instance = entity.getAttribute(attribute);
 		if (instance == null) {
 			return;

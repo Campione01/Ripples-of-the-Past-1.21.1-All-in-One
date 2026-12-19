@@ -8,6 +8,7 @@ import rotp.core.init.ModEntityTypes;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -53,6 +54,24 @@ public final class LivingVariablesSaveGameTests {
 			var speed = pig.getAttribute(Attributes.MOVEMENT_SPEED);
 			helper.assertTrue(speed != null && speed.getModifier(JojoMod.resLoc("dying_body_movement_speed")) != null,
 					"A dying body whose timer ran out lost its slowness on loading");
+		}
+		finally {
+			pig.discard();
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 20)
+	public static void loadingABodyThatIsNotDyingAddsNoAttribute(GameTestHelper helper) {
+		ServerLevel level = helper.getLevel();
+		Pig pig = EntityType.PIG.create(level);
+		try {
+			ListTag before = pig.getAttributes().save();
+			JojoModLivingVariables.get(pig).deserializeNBT(level.registryAccess(), new CompoundTag());
+			ListTag after = pig.getAttributes().save();
+			// a save that put an untouched attribute next to the others no longer equals the state it was taken from
+			helper.assertTrue(after.equals(before),
+					"Loading a body that is not dying added attributes to its save: " + before + " -> " + after);
 		}
 		finally {
 			pig.discard();
