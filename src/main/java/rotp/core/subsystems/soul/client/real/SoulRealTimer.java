@@ -34,8 +34,16 @@ final class SoulRealTimer {
 		next = 0;
 	}
 
-	void begin() {
+	/**
+	 * Starts timing a frame; false, with nothing issued, while the slot it would take still waits on the GPU: issued
+	 * again, its first frame's time would be lost, and under a GPU that stays behind every frame's would be.
+	 */
+	boolean begin() {
+		if (issued[next]) {
+			return false;
+		}
 		glQueryCounter(queries[2 * next], GL_TIMESTAMP);
+		return true;
 	}
 
 	void end(int width, int height, int divisor) {

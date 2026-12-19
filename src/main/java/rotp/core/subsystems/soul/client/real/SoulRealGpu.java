@@ -158,9 +158,14 @@ final class SoulRealGpu {
 		peakSeeds[row] = seed;
 	}
 
+	/** Whether the targets are made for a frame of {@code w} x {@code h} marched {@code div} times coarser. */
+	boolean sized(int w, int h, int div) {
+		return hasTargets() && w == width && h == height && div == divisor;
+	}
+
 	/** The targets for a frame of {@code w} x {@code h} marched {@code div} times coarser; true when made anew. */
 	boolean size(int w, int h, int div) {
-		if (hasTargets() && w == width && h == height && div == divisor) {
+		if (sized(w, h, div)) {
 			return false;
 		}
 		deleteTargets();

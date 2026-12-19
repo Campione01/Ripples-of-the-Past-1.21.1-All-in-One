@@ -108,7 +108,11 @@ float strands(Shot s, vec3 p) {
 float bound(Shot s, vec3 p, Ring g) {
     float d = dome(s, g, p.y, 1.0).x;
     if (s.skirt > 0.0) {
-        d = max(d, 0.5 * skirtAt(s, g, p.y).x);
+        // the skirt hangs within its ring and above its hem: out of them, how far out bounds it (under the hem its
+        // profile is 0, which would keep the march from skipping the air under the ring)
+        float beyond = max(abs(g.r - 0.5 * (SKIRT_IN + SKIRT_OUT)) - 0.5 * (SKIRT_OUT - SKIRT_IN),
+                s.crown - SKIRT_DOWN - p.y);
+        d = max(d, beyond > 0.0 ? -beyond : 0.5 * skirtAt(s, g, p.y).x);
     }
     if (s.wisps > 0.0) {
         float reach = 0.7 + 0.18 * p.y + 0.6 + 0.05 * p.y;

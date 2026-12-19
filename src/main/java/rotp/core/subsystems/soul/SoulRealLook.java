@@ -3,6 +3,7 @@ package rotp.core.subsystems.soul;
 import java.util.UUID;
 
 import net.minecraft.util.Mth;
+import net.minecraft.world.phys.AABB;
 
 /**
  * The realistic look of the golden ascension and of the soul descent (the REALISTIC style): the same scenes and
@@ -40,6 +41,13 @@ public final class SoulRealLook {
 	public static final int TALL_FRAME = 1800;
 	/** Budget steps below the first, each a divisor coarser. */
 	public static final int MAX_STEP = 2;
+	/** The cloud's box round its axis (soul_common.glsl BOX_R, BOX_BELOW, BOX_ABOVE), blocks. */
+	public static final double BOX_R = 7.8;
+	public static final double BOX_BELOW = 4.5;
+	public static final double BOX_ABOVE = 4.2;
+	/** The souls' light on the ground (composite.fsh): surfaces within GROUND_RADIUS of a point GROUND_UP over the axis. */
+	public static final double GROUND_RADIUS = 6.5;
+	public static final double GROUND_UP = 1.2;
 
 	// the timeline (tools/preview_realistic.py ascension(), its life of 200 ticks put on the ticks left)
 	private static final float FORM_TICKS = 55.0F;
@@ -325,6 +333,18 @@ public final class SoulRealLook {
 			out[j] = (float) best;
 		}
 		return out;
+	}
+
+	/**
+	 * Everything a soul draws, round the ground point on its axis: the cloud's box, the light on the ground round it, and
+	 * the glow at the soul's middle ({@code middle} over its feet, which stay under the crown); a block more on every side
+	 * for the soul's motion within the frame. The bloom's reach beyond it depends on the camera (SoulRealSouls.seen).
+	 */
+	public static AABB bounds(double axisX, double groundY, double axisZ, double crown, double middle) {
+		double side = Math.max(BOX_R, GROUND_RADIUS) + 1.0;
+		double below = Math.min(GROUND_UP - GROUND_RADIUS, crown - BOX_BELOW - 0.5) - 1.0;
+		double above = crown + Math.max(BOX_ABOVE, middle + 2.0) + 1.0;
+		return new AABB(axisX - side, groundY + below, axisZ - side, axisX + side, groundY + above, axisZ + side);
 	}
 
 	/** How much coarser than the frame the volume is marched: by the frame's height, then a divisor more a step. */

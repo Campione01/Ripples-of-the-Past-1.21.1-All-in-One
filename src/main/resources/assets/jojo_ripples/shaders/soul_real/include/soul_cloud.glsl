@@ -203,10 +203,13 @@ struct Marched {
     float alpha;
     vec3 air;
     float front;
+    float at;
 };
 
 // One soul's cloud along a ray (eye relative to the soul's ground point on its axis), stopped at the scene: its light
-// (premultiplied), its coverage, the light shining in the air seen through it, and where its front lies.
+// (premultiplied), its coverage, the light shining in the air seen through it, where its front lies, and where along
+// the ray it lies, to be put in order with another: its first sample of cloud, or where the ray passes its axis (its
+// lights in the air) when it meets none.
 Marched march(Shot s, vec3 eye, vec3 d, float stop, float jitter, float jitter2) {
     float low = boxLow(s);
     vec2 span = cylinderHit(eye, d, BOX_R, low, s.crown + BOX_ABOVE);
@@ -216,6 +219,7 @@ Marched march(Shot s, vec3 eye, vec3 d, float stop, float jitter, float jitter2)
     vec3 l = vec3(0.0);
     float tr = 1.0;
     float front = NO_SURFACE;
+    float first = NO_SURFACE;
     // the lights shining in the air: where the ray passes them, and the cloud's transmittance there
     vec3 portal = vec3(0.0, s.crown + PORTAL_ABOVE, 0.0);
     vec2 core = closest(eye, d, portal);
@@ -245,6 +249,7 @@ Marched march(Shot s, vec3 eye, vec3 d, float stop, float jitter, float jitter2)
             if (!skip) {
                 vec2 rho = density(s, p, g, true);
                 if (rho.x > 1.0e-4) {
+                    first = min(first, t);
                     vec3 lin = lightAt(s, p, rho.y, d, jitter2, keyPhase);
                     float a = 1.0 - exp(-SIGMA_T * rho.x * STEP);
                     l += tr * a * ALBEDO * lin;
@@ -292,5 +297,5 @@ Marched march(Shot s, vec3 eye, vec3 d, float stop, float jitter, float jitter2)
     }
     // GUIDE B.6: light over a night sky is warm, or its glow reads grey
     air *= mix(vec3(1.0), NIGHT_WARM, s.night);
-    return Marched(l, alpha, air, front);
+    return Marched(l, alpha, air, front, first < NO_SURFACE ? first : tAxis);
 }

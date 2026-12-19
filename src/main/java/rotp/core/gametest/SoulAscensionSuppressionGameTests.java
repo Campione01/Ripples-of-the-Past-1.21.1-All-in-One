@@ -71,7 +71,8 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
  * the soul (a damage type in #jojo_ripples:suppresses_soul_ascension, or a suppression provider's answer, as The World
  * Over Heaven gives for its kills) spawns no soul at all, and the client, which holds its death screen for the soul, hears
  * at once that none comes. The look's arithmetic (SoulAscensionLook) and the particle budget are common code and are read
- * here; the client draws from them.
+ * here; the client draws from them. A client that tracks a soul late has it where the server has it, and waits for an
+ * origin that comes to it after the soul.
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -232,6 +233,93 @@ public final class SoulAscensionSuppressionGameTests {
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void lateClientHasTheSoulWhereTheServerHasIt(GameTestHelper helper) {
+		// the soul has risen, its body was pushed aside and turned: a client that tracks the soul now takes its place and
+		// look from the server, as the add-entity packet gives them, not from the body
+		ServerLevel level = helper.getLevel();
+		Cow origin = EntityType.COW.create(level);
+		helper.assertTrue(origin != null, "Fixture: could not create the cow");
+		Vec3 pos = Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(1, 2, 1)));
+		origin.setNoAi(true);
+		origin.setNoGravity(true);
+		origin.moveTo(pos.x, pos.y, pos.z, 0, 0);
+		helper.assertTrue(level.addFreshEntity(origin), "Fixture: could not add the cow");
+		origin.setHealth(0.0F);
+		SoulEntity soul = new SoulEntity(level, origin, 200);
+		helper.assertTrue(level.addFreshEntity(soul), "Fixture: could not add the soul");
+		helper.runAfterDelay(10, () -> {
+			try {
+				origin.moveTo(pos.x + 2.0D, pos.y, pos.z, 90.0F, 0.0F);
+				soul.setYRot(-45.0F);
+				soul.setXRot(20.0F);
+				SoulEntity late = tracked(helper, soul);
+				check(helper, late.getOriginEntity() == origin && late.position().equals(soul.position())
+						&& late.getYRot() == soul.getYRot() && late.getXRot() == soul.getXRot(),
+						"A client that tracks the soul at " + soul.position() + ", looking " + soul.getYRot() + "/"
+								+ soul.getXRot() + ", has it at " + late.position() + ", looking " + late.getYRot() + "/"
+								+ late.getXRot() + ", linked to " + late.getOriginEntity() + "; its body lies at "
+								+ origin.position());
+			}
+			finally {
+				soul.discard();
+				origin.discard();
+			}
+			helper.succeed();
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void clientSoulWaitsForAnOriginThatComesAfterIt(GameTestHelper helper) {
+		// a client may track the soul before its origin, as when the origin's chunk is sent later: the soul waits for it
+		// while it lives, and one whose origin never comes ends with its life
+		ServerLevel level = helper.getLevel();
+		Vec3 pos = Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(1, 2, 1)));
+		Cow origin = EntityType.COW.create(level);
+		Cow never = EntityType.COW.create(level);
+		helper.assertTrue(origin != null && never != null, "Fixture: could not create the cows");
+		origin.setNoAi(true);
+		origin.setNoGravity(true);
+		origin.moveTo(pos.x, pos.y, pos.z, 0, 0);
+		never.moveTo(pos.x + 3.0D, pos.y, pos.z, 0, 0);
+		SoulEntity seen = tracked(helper, new SoulEntity(level, origin, 200));
+		SoulEntity lost = tracked(helper, new SoulEntity(level, never, 4));
+		try {
+			check(helper, seen.getOriginEntity() == null && lost.getOriginEntity() == null,
+					"Fixture: a client had the origins before they came to it");
+			clientTick(seen);
+			clientTick(seen);
+			double waited = seen.getY();
+			check(helper, !seen.isRemoved() && waited > pos.y + 0.07D,
+					"A client dropped, or held still, a soul whose origin had yet to come to it: removed "
+							+ seen.isRemoved() + ", at " + waited);
+			helper.assertTrue(level.addFreshEntity(origin), "Fixture: could not add the cow");
+			origin.setHealth(0.0F);
+			clientTick(seen);
+			check(helper, !seen.isRemoved() && seen.getOriginEntity() == origin && seen.getY() > waited,
+					"Once its origin came, the client's soul is " + (seen.isRemoved() ? "gone" : "there") + ", linked to "
+							+ seen.getOriginEntity() + ", at " + seen.getY());
+			for (int i = 0; i < 3; i++) {
+				clientTick(lost);
+			}
+			check(helper, !lost.isRemoved(), "A client stopped waiting for an origin before the soul's life ended");
+			clientTick(lost);
+			check(helper, lost.isRemoved(), "A client still waits for an origin that never came, after its soul's life");
+		}
+		finally {
+			seen.discard();
+			lost.discard();
+			origin.discard();
+		}
+		helper.succeed();
+	}
+
+	// a client's tick of an entity: the level counts its age, then ticks it
+	private static void clientTick(SoulEntity soul) {
+		soul.tickCount++;
+		soul.tick();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
 	public static void goldenAscensionHangsUnderItsCeiling(GameTestHelper helper) {
 		ServerLevel level = helper.getLevel();
 		BlockPos ground = helper.absolutePos(new BlockPos(1, 1, 1));
@@ -247,6 +335,13 @@ public final class SoulAscensionSuppressionGameTests {
 							+ SoulAscensionLook.ceilingHeight(level, x, anchor, z, reach));
 			level.setBlockAndUpdate(low, Blocks.GLASS.defaultBlockState());
 			Site glass = SoulAscensionLook.site(SoulAscensionLook.ceilingHeight(level, x, anchor, z, reach), 200, false, 1.0F);
+			// tinted glass stops all light but does not occlude; a slab occludes but blocks less than all light
+			level.setBlockAndUpdate(low, Blocks.TINTED_GLASS.defaultBlockState());
+			double tinted = SoulAscensionLook.ceilingHeight(level, x, anchor, z, reach);
+			level.setBlockAndUpdate(low, Blocks.STONE_SLAB.defaultBlockState());
+			double slab = SoulAscensionLook.ceilingHeight(level, x, anchor, z, reach);
+			check(helper, tinted == 3.0D && slab == 3.0D, "Under tinted glass 3 blocks up the ceiling is " + tinted
+					+ " and under a stone slab " + slab + "; expected 3.0 for both, as neither lets the light through");
 			level.setBlockAndUpdate(low, Blocks.STONE.defaultBlockState());
 			double lowCeiling = SoulAscensionLook.ceilingHeight(level, x, anchor, z, reach);
 			Site tunnel = SoulAscensionLook.site(lowCeiling, 200, false, 1.0F);
@@ -281,14 +376,18 @@ public final class SoulAscensionSuppressionGameTests {
 			soul.add(start, taken < 10 ? SoulAscensionLook.DUST_LIFETIME : SoulAscensionLook.MOTE_LIFETIME);
 			taken++;
 		}
-		check(helper, taken == 36 && !soul.hasRoom(start + SoulAscensionLook.MOTE_LIFETIME - 1),
-				"A soul took " + taken + " particles at once and has room " + (SoulAscensionLook.MOTE_LIFETIME - 1)
-						+ " ticks later: " + soul.hasRoom(start + SoulAscensionLook.MOTE_LIFETIME - 1) + "; expected 36 and none");
-		check(helper, soul.live(start + SoulAscensionLook.MOTE_LIFETIME) == 10
-				&& soul.live(start + SoulAscensionLook.DUST_LIFETIME) == 0,
-				"Particles alive when the motes ended and when the grains of mist ended: "
-						+ soul.live(start + SoulAscensionLook.MOTE_LIFETIME) + ", "
-						+ soul.live(start + SoulAscensionLook.DUST_LIFETIME) + "; expected 10 and 0");
+		boolean room = soul.hasRoom(start + SoulAscensionLook.MOTE_LIFETIME);
+		check(helper, taken == 36 && !room, "A soul took " + taken + " particles at once and has room "
+				+ SoulAscensionLook.MOTE_LIFETIME + " ticks later: " + room + "; expected 36 and none");
+		// vanilla removes a particle as its age passes its lifetime: one emitted at T still shows through T + lifetime
+		int motesLast = soul.live(start + SoulAscensionLook.MOTE_LIFETIME);
+		int motesGone = soul.live(start + SoulAscensionLook.MOTE_LIFETIME + 1);
+		int mistLast = soul.live(start + SoulAscensionLook.DUST_LIFETIME);
+		int mistGone = soul.live(start + SoulAscensionLook.DUST_LIFETIME + 1);
+		check(helper, motesLast == 36 && motesGone == 10 && mistLast == 10 && mistGone == 0,
+				"Particles counted in the motes' last tick and the tick after, in the grains of mist's last tick and the tick"
+						+ " after: " + motesLast + ", " + motesGone + ", " + mistLast + ", " + mistGone
+						+ "; expected 36, 10, 10 and 0");
 
 		SoulParticleBudget steady = new SoulParticleBudget(SoulAscensionLook.SOUL_MOTE_CAP);
 		int most = 0;
@@ -359,8 +458,10 @@ public final class SoulAscensionSuppressionGameTests {
 		try {
 			soul.writeSpawnData(buf);
 			SoulEntity seen = new SoulEntity(ModEntityTypes.SOUL.get(), helper.getLevel());
-			// the add-entity packet places the entity before its spawn data arrives
+			// the add-entity packet places and turns the entity before its spawn data arrives
 			seen.setPos(soul.getX(), soul.getY(), soul.getZ());
+			seen.setYRot(soul.getYRot());
+			seen.setXRot(soul.getXRot());
 			seen.readSpawnData(buf);
 			return seen;
 		}

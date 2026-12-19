@@ -24,7 +24,10 @@ import net.neoforged.api.distmarker.OnlyIn;
 @OnlyIn(Dist.CLIENT)
 final class SoulRealPass {
 	private static final double GOLDEN = 0.6180339887498949;
+	// each bloom level's Gaussian, in frame heights
 	private static final float[] BLOOM_SIGMA = {0.004F, 0.013F, 0.04F};
+	/** How far the bloom spreads a soul's light beyond it, in frame heights: three of its widest level's sigma. */
+	static final float BLOOM_REACH = 3.0F * BLOOM_SIGMA[BLOOM_SIGMA.length - 1];
 	// texture units: the depth copies, the noise, the blue noise, the pass's own inputs, the peak table and the grids
 	private static final int DEPTH_A = 0;
 	private static final int DEPTH_B = 1;

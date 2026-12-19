@@ -1,7 +1,10 @@
 package rotp.core.gametest;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 import javax.annotation.Nullable;
 
@@ -11,6 +14,7 @@ import io.netty.channel.embedded.EmbeddedChannel;
 
 import rotp.core.api.soul.SoulDescent;
 import rotp.core.core.JojoMod;
+import rotp.core.subsystems.soul.descent.SoulDescents;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -31,22 +35,28 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.goal.Goal;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.monster.Husk;
+import net.minecraft.world.entity.monster.Zoglin;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.CommonHooks;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * A soul's descent onto its body (SoulDescent): while it comes down the body, mob or player, takes no damage but what
  * bypasses invulnerability, is never taken as a target, has no AI, motion or gravity, and a player can neither attack,
- * use items nor interact; it lands on time and is then itself again; its death, its chunk's unloading and its player's
- * logout end the descent at once, and nothing of it is saved with the body. The players are real ones whose packets go
- * nowhere: a connection without a negotiated client refuses this mod's payloads.
+ * use items (one in use stops) nor interact; it is held where it began through its landing tick, lands on time and is
+ * then itself again; its death, its chunk's unloading and its player's logout end the descent at once, and nothing of
+ * it is saved with the body; bodies landed by a listener while the server holds another are left alone. The players are
+ * real ones whose packets go nowhere: a connection without a negotiated client refuses this mod's payloads.
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -178,6 +188,96 @@ public final class SoulDescentGameTests {
 			SoulDescent.end(descending);
 			release(player);
 			release(other);
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void aDescentStopsTheItemItsBodyIsUsing(GameTestHelper helper) {
+		ServerPlayer player = player(helper, new Vec3(1.5D, 2.0D, 1.5D));
+		Husk husk = helper.spawnWithNoFreeWill(EntityType.HUSK, new Vec3(3.5D, 2.0D, 3.5D));
+		try {
+			player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.HONEY_BOTTLE));
+			player.startUsingItem(InteractionHand.MAIN_HAND);
+			husk.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.HONEY_BOTTLE));
+			husk.startUsingItem(InteractionHand.MAIN_HAND);
+			check(helper, player.isUsingItem() && husk.isUsingItem(), "Fixture: the player and the husk are not drinking");
+			SoulDescent.begin(player, SOURCE);
+			SoulDescent.begin(husk, SOURCE);
+			check(helper, !player.isUsingItem() && !husk.isUsingItem() && player.getMainHandItem().is(Items.HONEY_BOTTLE)
+					&& husk.getMainHandItem().is(Items.HONEY_BOTTLE),
+					"A player and a husk drinking as their descents began still drink (" + player.isUsingItem() + ", "
+							+ husk.isUsingItem() + "), or their bottles went: " + player.getMainHandItem() + ", "
+							+ husk.getMainHandItem());
+		}
+		finally {
+			SoulDescent.end(husk);
+			release(player);
+		}
+		helper.succeed();
+	}
+
+	// the server's ticks are run here, so that the body is pushed within its landing tick; a batch of its own, as they
+	// tick every descent
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH + "_landing_tick")
+	public static void aBodyPushedInItsLandingTickLandsWhereItBegan(GameTestHelper helper) {
+		Cow cow = helper.spawn(EntityType.COW, new Vec3(1.5D, 2.0D, 1.5D));
+		Vec3 anchor = cow.position();
+		try {
+			check(helper, SoulDescent.begin(cow, SOURCE, SoulDescent.MIN_TICKS), "A cow did not begin to descend");
+			for (int i = 1; i < SoulDescent.MIN_TICKS; i++) {
+				SoulDescents.onServerTick(null);
+			}
+			check(helper, SoulDescent.ticksLeft(cow) == 1, "Fixture: the cow is " + SoulDescent.ticksLeft(cow)
+					+ " ticks from landing, not one");
+			// as a piston would push it
+			cow.setPos(anchor.add(2.0D, 0.0D, 0.0D));
+			SoulDescents.onServerTick(null);
+			check(helper, !SoulDescent.isDescending(cow) && cow.position().equals(anchor),
+					"A cow pushed in its landing tick landed at " + cow.position() + ", not where it began, " + anchor);
+		}
+		finally {
+			SoulDescent.end(cow);
+		}
+		helper.succeed();
+	}
+
+	// as above, the server's tick run here and a batch of its own
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH + "_reentry")
+	public static void bodiesLandedFromAnotherBodysTurnAreLeftAlone(GameTestHelper helper) {
+		List<Cow> cows = new ArrayList<>();
+		List<Zoglin> zoglins = new ArrayList<>();
+		for (int i = 0; i < 3; i++) {
+			cows.add(helper.spawn(EntityType.COW, new Vec3(1.5D + 2.0D * i, 2.0D, 1.5D)));
+			zoglins.add(helper.spawnWithNoFreeWill(EntityType.ZOGLIN, new Vec3(1.5D + 2.0D * i, 2.0D, 4.5D)));
+		}
+		cows.forEach(cow -> SoulDescent.begin(cow, SOURCE));
+		// a target held in a zoglin's memory, which nothing refuses: the server's tick makes it let go
+		for (int i = 0; i < 3; i++) {
+			zoglins.get(i).getBrain().setMemory(MemoryModuleType.ATTACK_TARGET, cows.get(i));
+		}
+		// a listener that lands every other body as a zoglin lets go of its cow
+		Consumer<LivingChangeTargetEvent> landOthers = event -> {
+			int i = zoglins.indexOf(event.getEntity());
+			if (i >= 0 && event.getNewAboutToBeSetTarget() == null) {
+				for (int j = 0; j < cows.size(); j++) {
+					if (j != i) {
+						SoulDescent.end(cows.get(j));
+					}
+				}
+			}
+		};
+		NeoForge.EVENT_BUS.addListener(EventPriority.NORMAL, false, LivingChangeTargetEvent.class, landOthers);
+		try {
+			SoulDescents.onServerTick(null);
+			List<Cow> held = cows.stream().filter(SoulDescent::isDescending).toList();
+			check(helper, held.size() == 1 && SoulDescent.ticksLeft(held.get(0)) == SoulDescent.DEFAULT_TICKS - 1,
+					"After a tick in which the first body's turn landed the others, " + held.size()
+							+ " cows still descend; one, a tick on");
+		}
+		finally {
+			NeoForge.EVENT_BUS.unregister(landOthers);
+			cows.forEach(SoulDescent::end);
 		}
 		helper.succeed();
 	}

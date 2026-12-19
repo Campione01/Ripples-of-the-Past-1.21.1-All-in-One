@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Set;
 
 import rotp.core.api.client.soul.SoulDescentStyles;
+import rotp.core.client.ClientTimeStopHandler;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModParticles;
 import rotp.core.subsystems.soul.SoulAscensionLook;
@@ -23,6 +24,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -93,13 +95,16 @@ public final class SoulDescentClient {
 		}
 	}
 
-	// the local player's own tick moves it: skipped while its soul comes down, as the server skips a mob's
+	// the local player's own tick moves it: skipped while its soul comes down, as the server skips a mob's, and what it
+	// was moving with is dropped as the server drops it, so that it does not carry on after the landing
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public static void onEntityTick(EntityTickEvent.Pre event) {
 		Entity entity = event.getEntity();
 		if (entity.level().isClientSide() && !SoulDescentViews.views().isEmpty() && entity == Minecraft.getInstance().player
 				&& SoulDescentViews.isDescending(entity)) {
 			event.setCanceled(true);
+			entity.setDeltaMovement(Vec3.ZERO);
+			entity.fallDistance = 0.0F;
 		}
 	}
 
@@ -142,14 +147,19 @@ public final class SoulDescentClient {
 		SoulDescentViews.tick();
 		for (Map.Entry<Integer, SoulDescentViews.View> entry : SoulDescentViews.views().entrySet()) {
 			if (level.getEntity(entry.getKey()) instanceof LivingEntity body
-					&& presentation(entry.getValue()) != SoulDescentPresentation.BODY) {
+					&& presentation(entry.getValue()) != SoulDescentPresentation.BODY
+					&& !body.isInvisibleTo(minecraft.player)) {
 				shedMotes(level, body, entry.getValue());
 			}
 		}
 	}
 
 	private static void shedMotes(ClientLevel level, LivingEntity body, SoulDescentViews.View view) {
-		int tick = (int) (SoulDescentViews.clock() - view.start());
+		if (ClientTimeStopHandler.shouldFreezeVisualTick()) {
+			// the particles neither age nor join while time stands still: the shared count would run ahead of them
+			return;
+		}
+		int tick = (int) view.tick(SoulDescentViews.clock(), 0.0F);
 		int motes = SoulDescentLook.motesThisTick(tick, view.ticks());
 		if (motes == 0) {
 			return;

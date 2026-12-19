@@ -1,9 +1,17 @@
 package rotp.core.client.postfx;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Map;
 import java.util.function.Function;
 
-/** The post pass helpers' pure parts: include splicing and the depth copies' plan. No GL. */
+/**
+ * The post pass helpers' pure parts: include splicing and the depth copies' plan; and, from their sources, the GL state
+ * the steps keep. No GL.
+ */
 public final class PostFxSmokeTest {
 	private static final long SECOND = 1_000_000_000L;
 
@@ -12,11 +20,12 @@ public final class PostFxSmokeTest {
 	public static void run() {
 		includes();
 		depthPlan();
+		glState();
 	}
 
 	public static void main(String[] args) {
 		run();
-		System.out.println("post pass includes and depth copy plan checked");
+		System.out.println("post pass includes, depth copy plan and GL state kept checked");
 	}
 
 	private static void includes() {
@@ -92,6 +101,64 @@ public final class PostFxSmokeTest {
 		check(plan.beginFrame(true, 800, 600, 14 * SECOND) == SceneDepth.Plan.Targets.MAKE, "an ask after release remakes the targets");
 		check(plan.beginFrame(true, 1024, 768, 15 * SECOND) == SceneDepth.Plan.Targets.REMAKE
 				&& plan.width() == 1024 && plan.height() == 768, "a size change remakes the targets at the new size");
+
+		// a resource reload releases the targets outside the plan: the next ask makes them again
+		plan.taken(SceneDepth.Plan.Stage.OPAQUE);
+		plan.reset();
+		check(!plan.made() && !plan.hasA() && !plan.due(SceneDepth.Plan.Stage.OPAQUE, false) && plan.width() == 0,
+				"a reset plan has nothing made, taken or due");
+		check(plan.beginFrame(true, 1024, 768, 16 * SECOND) == SceneDepth.Plan.Targets.MAKE,
+				"the first ask after a reset makes the targets, though the size is the same");
+		String depth = read("src/main/java/rotp/core/client/postfx/SceneDepth.java");
+		String reload = between(depth, "private static void reload()", "@SubscribeEvent(priority = EventPriority.LOWEST)");
+		check(depth.contains("event.registerReloadListener((ResourceManagerReloadListener) resources -> reload());")
+				&& reload.contains("PostFxGl.saving(SceneDepth::release);") && reload.contains("PLAN.reset();")
+				&& reload.contains("failed = false;"),
+				"a resource reload must release the depth copies, reset their plan and try them again after a failure");
+	}
+
+	// what the steps keep of the GL state, read from their sources as no GL runs here
+	private static void glState() {
+		String gl = read("src/main/java/rotp/core/client/postfx/PostFxGl.java");
+		String saved = between(gl, "public static final class Saved", "/** Runs a step");
+		check(saved.contains("blends[b] = glIsEnabledi(GL_BLEND, b);")
+				&& saved.contains("glGetBooleani_v(GL_COLOR_WRITEMASK, b, m);") && saved.contains("glEnablei(GL_BLEND, b);")
+				&& saved.contains("glColorMaski(b, colorMasks[b][0], colorMasks[b][1], colorMasks[b][2], colorMasks[b][3]);")
+				&& saved.contains("bufferBlends[b][0] = glGetIntegeri(GL_BLEND_SRC_RGB, b);")
+				&& saved.contains("blendBuffer(b, bufferBlends[b]);") && !saved.contains("glColorMask(")
+				&& !saved.contains("toggle(GL_BLEND"),
+				"a saved step must put back each draw buffer's blend switch and colour mask, and its blend function where"
+						+ " the GL keeps one a buffer, not draw buffer 0's over all of them");
+		String depth = read("src/main/java/rotp/core/client/postfx/SceneDepth.java");
+		String copy = between(depth, "private static void copy(", "private static void build()");
+		check(copy.contains("glDisablei(GL_BLEND, 0);") && copy.contains("glColorMaski(0, true, true, true, true);")
+				&& copy.contains("glIsEnabledi(GL_BLEND, 0)") && copy.contains("glGetBooleani_v(GL_COLOR_WRITEMASK, 0, colorMask)")
+				&& !copy.contains("glDisable(GL_BLEND)") && !copy.contains("glColorMask(") && !copy.contains("toggle(GL_BLEND"),
+				"the depth copy must change and put back draw buffer 0's blend and mask alone");
+		String texture = between(gl, "public static int texture2d(", "glTexImage2D");
+		check(texture.contains("glActiveTexture(GL_TEXTURE0);") && texture.contains("glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);"),
+				"a texture must be made on unit 0, which is saved, with no unpack buffer bound to be read from");
+		String framebuffer = between(gl, "public static int framebuffer(", "glCheckFramebufferStatus");
+		check(framebuffer.contains("read = buffers[i];") && framebuffer.contains("glReadBuffer(read);"),
+				"a framebuffer must read from its first attachment, not from an empty attachment 0");
+	}
+
+	private static String read(String path) {
+		try {
+			return Files.readString(Path.of(path), StandardCharsets.UTF_8).replace("\r\n", "\n");
+		}
+		catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+	}
+
+	private static String between(String text, String from, String to) {
+		int start = text.indexOf(from);
+		int end = start < 0 ? -1 : text.indexOf(to, start);
+		if (end < 0) {
+			throw new AssertionError("no " + from + " ... " + to + " in the source");
+		}
+		return text.substring(start, end);
 	}
 
 	private static int count(String text, String part) {

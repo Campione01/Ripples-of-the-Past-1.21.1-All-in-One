@@ -1,5 +1,10 @@
 package rotp.core.subsystems.soul;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -15,13 +20,19 @@ import rotp.core.network.s2c.SoulDescentPayload;
 import rotp.core.subsystems.soul.client.SoulDescentPresentation;
 import rotp.core.subsystems.soul.descent.SoulDescentViews;
 
+import com.mojang.blaze3d.vertex.PoseStack;
+
+import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.LivingEntity;
+import net.neoforged.fml.util.ObfuscationReflectionHelper;
 
 /**
  * A soul's descent onto its body as a client shows it: the soul's height and opacity and the body's at every tick, the
  * crown opening faster than an ascension's and thinning out after the landing; the style a descent takes by its source;
  * the fallback that always shows exactly one of the realistic look, the pixel look or the body; the client's timing of
- * what the server says, and the payload that says it.
+ * what the server says (the body held, and its look short of the landing, until the server lands it), and the payload
+ * that says it.
  */
 public final class SoulDescentSmokeTest {
 	private static final float EPSILON = 1.0E-4F;
@@ -39,6 +50,8 @@ public final class SoulDescentSmokeTest {
 		fallback();
 		views();
 		payload();
+		particles();
+		forms();
 		if (!FAULTS.isEmpty()) {
 			throw new AssertionError("Soul descent: " + String.join("; ", FAULTS));
 		}
@@ -46,7 +59,49 @@ public final class SoulDescentSmokeTest {
 
 	public static void main(String[] args) {
 		run();
-		System.out.println("Soul descent: timeline, styles, fallback, views and payload checked");
+		System.out.println("Soul descent: timeline, styles, fallback, views, payload, particles and forms checked");
+	}
+
+	// a form is the size and the age its renderer draws the entity at, so that a body coming through meets the body
+	private static void forms() {
+		String form = read("src/main/java/rotp/core/subsystems/soul/client/SoulForm.java");
+		check(form.contains("model.young = entity.isBaby();\n\t\tmodel.riding = false;\n\t\tmodel.attackTime = 0.0F;")
+				&& form.contains("\t\t\tposeStack.popPose();\n\t\t\tmodel.young = young;\n\t\t\tmodel.riding = riding;\n"
+						+ "\t\t\tmodel.attackTime = attackTime;"),
+				"a form takes the shared model as the last entity drawn left it, or leaves it changed");
+		check(form.contains("float scale = entity.getScale();\n\t\t\tposeStack.scale(scale, scale, scale);\n"
+				+ "\t\t\tposeStack.scale(-1.0F, -1.0F, 1.0F);\n\t\t\trendererScale(livingRenderer, entity, poseStack,"
+				+ " partialTick);\n\t\t\tposeStack.translate(0.0D, -1.501F, 0.0D);"),
+				"a form leaves out the entity's scale or its renderer's, which the body is drawn at");
+		check(form.contains("ObfuscationReflectionHelper.findMethod(LivingEntityRenderer.class, \"scale\", LivingEntity.class,"
+				+ "\n\t\t\t\t\tPoseStack.class, float.class);"),
+				"a form looks its renderer's scale up by another name or signature than the living renderer's");
+		try {
+			ObfuscationReflectionHelper.findMethod(LivingEntityRenderer.class, "scale", LivingEntity.class, PoseStack.class,
+					float.class);
+		}
+		catch (RuntimeException e) {
+			check(false, "the living renderer has no scale(LivingEntity, PoseStack, float) for a form to apply: " + e);
+		}
+	}
+
+	// the motes of a soul or a body hidden from the player are not shed for it: they would show where it is
+	private static void particles() {
+		String client = read("src/main/java/rotp/core/subsystems/soul/client/SoulDescentClient.java");
+		check(client.contains("\t\t\t\t\t&& presentation(entry.getValue()) != SoulDescentPresentation.BODY\n"
+				+ "\t\t\t\t\t&& !body.isInvisibleTo(minecraft.player)) {\n\t\t\t\tshedMotes(level, body, entry.getValue());"),
+				"a descent sheds its motes round a body hidden from the player");
+		String ascension = read("src/main/java/rotp/core/subsystems/soul/client/SoulAscensionParticles.java");
+		int hidden = ascension.indexOf("if (minecraft.player != null && soul.isInvisibleTo(minecraft.player)) {\n"
+				+ "\t\t\treturn;");
+		check(hidden >= 0 && hidden < ascension.indexOf("budgets.motes().hasRoom(now)"),
+				"an ascending soul hidden from the player sheds its motes and grains of mist");
+		// nor while time stands still: the engine neither ages nor takes in particles, and the count goes by the clock
+		int stopped = ascension.indexOf("if (ClientTimeStopHandler.shouldFreezeVisualTick()) {\n\t\t\treturn;");
+		check(stopped >= 0 && stopped < ascension.indexOf("budgets.motes().hasRoom(now)")
+				&& client.contains("private static void shedMotes(ClientLevel level, LivingEntity body,"
+						+ " SoulDescentViews.View view) {\n\t\tif (ClientTimeStopHandler.shouldFreezeVisualTick()) {"),
+				"motes are counted and queued while time stands still, to join all at once when it moves again");
 	}
 
 	private static void timeline() {
@@ -202,15 +257,48 @@ public final class SoulDescentSmokeTest {
 		tick(1);
 		check(!SoulDescentViews.isDescending(2) && viewTick(2) == ticks,
 				"a landing the client had not reached lands the body at the next tick, at " + viewTick(2));
+		// a server that lags: the client's clock runs past the length of a descent the server has not landed
 		tick(ticks - 9);
-		check(!SoulDescentViews.isDescending(1) && viewTick(1) == ticks + 1, "a descent lands on the client's own clock");
+		check(viewTick(1) == ticks + 1 && SoulDescentViews.isDescending(1)
+				&& SoulDescentViews.view(1).tick(SoulDescentViews.clock(), 0.5F) == ticks - 1,
+				"a descent the server has not landed is let go on the client's own clock, or its look lands: at "
+						+ SoulDescentViews.view(1).tick(SoulDescentViews.clock(), 0.5F) + " of " + ticks);
+		// its landing comes late: the body is let go and its landing plays from where the look waited, once
+		SoulDescentViews.receive(1, source, ticks, ticks);
+		check(!SoulDescentViews.isDescending(1) && SoulDescentViews.view(1).tick(SoulDescentViews.clock(), 0.0F) == ticks - 1,
+				"a late landing does not let the body go, or does not take its look up where it waited");
+		tick(1);
+		check(viewTick(1) == ticks, "a late landing lands the look at " + viewTick(1) + ", not at the next tick");
 		long start = SoulDescentViews.view(1).start();
 		SoulDescentViews.receive(1, source, ticks, ticks);
-		check(SoulDescentViews.view(1).start() == start, "a late landing does not play the landing again");
+		check(SoulDescentViews.view(1).start() == start, "a landing heard twice plays again");
 		tick(SoulDescentLook.AFTER_TICKS);
-		check(SoulDescentViews.view(1) == null && SoulDescentViews.view(2) == null && SoulDescentViews.view(3) == null,
-				"views are dropped once their clouds and light are gone");
+		check(SoulDescentViews.view(1) == null && SoulDescentViews.view(2) == null && SoulDescentViews.isDescending(3),
+				"landed views are not dropped once their clouds and light are gone, or a held one is");
+		// a landing that never comes: the client lands it itself, the grace after its length
+		tick((int) (ticks + SoulDescentViews.HOLD_GRACE_TICKS - viewTick(3) - 1));
+		check(SoulDescentViews.isDescending(3), "a descent the server has not landed is let go before the grace ends");
+		tick(1);
+		check(!SoulDescentViews.isDescending(3) && viewTick(3) == ticks,
+				"a descent the server never lands is held for good, or does not play its landing: at " + viewTick(3));
+		tick(SoulDescentLook.AFTER_TICKS);
+		check(SoulDescentViews.view(3) == null, "a descent the client landed itself is never dropped");
 		SoulDescentViews.clear();
+
+		// the local player held by its client drops what it was moving with, as the server drops it
+		String client = read("src/main/java/rotp/core/subsystems/soul/client/SoulDescentClient.java");
+		check(client.contains("event.setCanceled(true);\n\t\t\tentity.setDeltaMovement(Vec3.ZERO);\n\t\t\tentity.fallDistance = 0.0F;")
+				&& client.contains("int tick = (int) view.tick(SoulDescentViews.clock(), 0.0F);"),
+				"the held local player keeps its motion, or its motes leave the held look's timeline");
+	}
+
+	private static String read(String path) {
+		try {
+			return Files.readString(Path.of(path), StandardCharsets.UTF_8).replace("\r\n", "\n");
+		}
+		catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
 	}
 
 	private static long viewTick(int id) {

@@ -5,6 +5,7 @@ import static org.lwjgl.opengl.GL33C.*;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -45,9 +46,10 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 /**
  * The realistic look of the golden ascension and the soul descent in the game (SoulRealLook): the souls that take it
  * (ascensions with the player's setting on REALISTIC, descents whose look is the realistic one, SoulDescentClient)
- * nearest the camera under an open sky (at most two, the camera's own first) are handed to one pass over the finished
- * frame (SoulRealPass), and their pixel clouds and light are not drawn; every other soul keeps them. The frame's steps:
- * at its start the souls are chosen, the scene's depth copies asked for (SceneDepth) and the targets sized; at the
+ * nearest the camera under an open sky that the camera sees (at most two, the camera's own first) are handed to one pass
+ * over the finished frame (SoulRealPass), and their pixel clouds and light are not drawn; every other soul keeps them.
+ * The frame's steps: at its start the souls in reach are found, the scene's depth copies asked for (SceneDepth) and the
+ * targets sized; after the sky, with the frame's camera placed, the souls drawn are chosen (SoulRealClaims); at the
  * level's end, after a shader pack's final image, the pass is drawn into the framebuffer and viewport bound there, with
  * the GL state saved and put back. The programs are built and the noise baked (on a worker thread) the first time the
  * look is wanted after a resource reload: by the player's setting or by a source whose descents take it, so before
@@ -70,7 +72,9 @@ public final class SoulRealFx {
 	private static final SoulRealGpu GPU = new SoulRealGpu();
 	private static final SoulRealTimer TIMER = new SoulRealTimer();
 	private static final List<SoulRealSouls.Volume> CLAIMED = new ArrayList<>();
-	private static final List<Object> DRAWN_KEYS = new ArrayList<>();
+	// the souls in reach at frame start, until the frame's camera chooses among them
+	private static final List<SoulRealClaims.Candidate<SoulRealSouls.Volume>> REACHED = new ArrayList<>();
+	private static final SoulRealHistory HISTORY = new SoulRealHistory();
 	private static final float[] SOULS = new float[SoulRealLook.STRIDE * SoulRealLook.MAX_VOLUMES];
 	private static final Matrix4f PREV_VIEW_PROJ = new Matrix4f();
 	@Nullable
@@ -81,7 +85,6 @@ public final class SoulRealFx {
 	private static int levelFrame = -1;
 	private static int drawnFrame = -1;
 	private static int current;
-	private static boolean historyBroken = true;
 	private static boolean releaseTargets;
 	private static long lastDrawNanos;
 	// the size of the frame the pass last found bound, which the targets are made for at frame start
@@ -139,7 +142,8 @@ public final class SoulRealFx {
 
 	private static void releaseAll() {
 		CLAIMED.clear();
-		historyBroken = true;
+		REACHED.clear();
+		HISTORY.forget();
 		PostFxGl.saving(() -> {
 			GPU.release();
 			TIMER.release();
@@ -200,6 +204,7 @@ public final class SoulRealFx {
 		skipped = null;
 		frame++;
 		CLAIMED.clear();
+		REACHED.clear();
 		long now = System.nanoTime();
 		if (TIMER.made()) {
 			attempt("timing the pass", () -> TIMER.poll(SoulRealFx::measured));
@@ -214,25 +219,42 @@ public final class SoulRealFx {
 			return;
 		}
 		List<SoulRealClaims.Candidate<SoulRealSouls.Volume>> candidates = new ArrayList<>();
-		SoulRealSouls.gather(minecraft, event.getPartialTick(), ascensionsWanted(), candidates);
-		List<SoulRealSouls.Volume> chosen = SoulRealClaims.choose(candidates, STATE.usable());
-		if (chosen.isEmpty()) {
+		SoulRealSouls.gather(minecraft, event.getPartialTick(), ascensionsWanted(),
+				SoulRealSouls.eyes(minecraft, event.getPartialTick()), candidates);
+		List<SoulRealClaims.Candidate<SoulRealSouls.Volume>> reach = SoulRealClaims.inReach(candidates, STATE.usable());
+		if (reach.isEmpty()) {
 			idle(now);
 			return;
 		}
 		RenderTarget main = minecraft.getMainRenderTarget();
 		int width = frameWidth > 0 ? frameWidth : main.width;
 		int height = frameHeight > 0 ? frameHeight : main.height;
-		if (attempt("making the targets", () -> PostFxGl.saving(() -> size(width, height)))) {
+		// a saved step only when the targets are to be made: saving the GL state costs more than the check
+		if (GPU.sized(width, height, divisor(height))
+				|| attempt("making the targets", () -> PostFxGl.saving(() -> size(width, height)))) {
+			REACHED.addAll(reach);
+			SceneDepth.request();
+		}
+	}
+
+	/** After the sky, the frame's camera placed: the souls drawn, of those in reach, by its distance and its frustum. */
+	private static void choose(RenderLevelStageEvent event) {
+		if (REACHED.isEmpty()) {
+			return;
+		}
+		List<SoulRealClaims.Candidate<SoulRealSouls.Volume>> seen = SoulRealSouls.seenFrom(REACHED,
+				event.getCamera().getPosition(), event.getFrustum(), SoulRealSouls.frameSpan(event.getProjectionMatrix()));
+		REACHED.clear();
+		List<SoulRealSouls.Volume> chosen = SoulRealClaims.choose(seen, STATE.usable());
+		if (!chosen.isEmpty()) {
 			CLAIMED.addAll(chosen);
 			claimedFrame = frame;
-			SceneDepth.request();
 		}
 	}
 
 	private static void measured(SoulRealTimer.Sample sample) {
 		if (BUDGET.measured(sample.ms(), sample.width(), sample.height(), sample.divisor())) {
-			historyBroken = true;
+			HISTORY.forget();
 		}
 	}
 
@@ -249,17 +271,26 @@ public final class SoulRealFx {
 		}
 	}
 
+	private static int divisor(int height) {
+		return SoulRealLook.volumeDivisor(height, BUDGET.step());
+	}
+
 	private static void size(int width, int height) {
-		if (GPU.size(width, height, SoulRealLook.volumeDivisor(height, BUDGET.step()))) {
-			historyBroken = true;
+		if (GPU.size(width, height, divisor(height))) {
+			HISTORY.forget();
 		}
 	}
 
 	@SubscribeEvent(priority = EventPriority.HIGH)
 	public static void onRenderLevelStage(RenderLevelStageEvent event) {
 		RenderLevelStageEvent.Stage stage = event.getStage();
-		if (stage != RenderLevelStageEvent.Stage.AFTER_ENTITIES && stage != RenderLevelStageEvent.Stage.AFTER_LEVEL
-				|| EntityMaskPostEffect.isCapturePass() || ClientRenderCompatibility.isIrisShadowPass()) {
+		if (stage != RenderLevelStageEvent.Stage.AFTER_SKY && stage != RenderLevelStageEvent.Stage.AFTER_ENTITIES
+				&& stage != RenderLevelStageEvent.Stage.AFTER_LEVEL || EntityMaskPostEffect.isCapturePass()
+				|| ClientRenderCompatibility.isIrisShadowPass()) {
+			return;
+		}
+		if (stage == RenderLevelStageEvent.Stage.AFTER_SKY) {
+			choose(event);
 			return;
 		}
 		if (stage == RenderLevelStageEvent.Stage.AFTER_ENTITIES) {
@@ -303,16 +334,16 @@ public final class SoulRealFx {
 		size(viewport[2], viewport[3]);
 		Vec3 camera = event.getCamera().getPosition();
 		Arrays.fill(SOULS, 0.0F);
-		List<Object> keys = new ArrayList<>(CLAIMED.size());
+		List<UUID> ids = new ArrayList<>(CLAIMED.size());
 		for (int i = 0; i < CLAIMED.size(); i++) {
 			SoulRealSouls.Volume volume = CLAIMED.get(i);
 			volume.pack(SOULS, i * SoulRealLook.STRIDE, camera, event.getPartialTick());
 			GPU.peakRow(i, volume.seed());
-			keys.add(volume.key());
+			ids.add(volume.id());
 		}
 		Matrix4f projection = event.getProjectionMatrix();
 		Matrix4f viewProj = new Matrix4f(projection).mul(event.getModelViewMatrix());
-		boolean history = !historyBroken && drawnFrame == frame - 1 && keys.equals(DRAWN_KEYS);
+		boolean history = HISTORY.continues(ids, frame);
 		Vector3f delta = history
 				? new Vector3f((float) (camera.x - prevCamera.x), (float) (camera.y - prevCamera.y),
 						(float) (camera.z - prevCamera.z))
@@ -322,18 +353,18 @@ public final class SoulRealFx {
 				new Matrix4f(viewProj).invert(), history ? PREV_VIEW_PROJ : viewProj, delta,
 				2.0F / (projection.m11() * viewport[3]), SOULS, CLAIMED.size(), depthA, depthB != 0 ? depthB : depthA,
 				SceneDepth.extentX(), SceneDepth.extentY(), frame, history);
-		TIMER.begin();
+		boolean timed = TIMER.begin();
 		current = SoulRealPass.draw(GPU, f, current);
-		TIMER.end(viewport[2], viewport[3], GPU.divisor);
+		if (timed) {
+			TIMER.end(viewport[2], viewport[3], GPU.divisor);
+		}
 		int error = glGetError();
 		if (error != GL_NO_ERROR) {
 			throw new IllegalStateException("GL error 0x" + Integer.toHexString(error) + " in the pass");
 		}
 		PREV_VIEW_PROJ.set(viewProj);
 		prevCamera = camera;
-		DRAWN_KEYS.clear();
-		DRAWN_KEYS.addAll(keys);
-		historyBroken = false;
+		HISTORY.drawn(ids, frame);
 		drawnFrame = frame;
 		lastDrawNanos = System.nanoTime();
 	}
@@ -343,7 +374,8 @@ public final class SoulRealFx {
 	@SubscribeEvent
 	public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
 		CLAIMED.clear();
-		historyBroken = true;
+		REACHED.clear();
+		HISTORY.forget();
 		releaseTargets = true;
 		String line = BUDGET.endEpisode();
 		if (line != null) {

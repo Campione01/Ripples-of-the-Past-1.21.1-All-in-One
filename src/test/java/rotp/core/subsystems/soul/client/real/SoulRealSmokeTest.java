@@ -8,14 +8,22 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.CRC32;
+
+import org.joml.Matrix4f;
 
 import rotp.core.client.postfx.PostFxProgram;
 import rotp.core.subsystems.soul.SoulRealLook;
 import rotp.core.subsystems.soul.SoulRealLook.Shot;
 import rotp.core.subsystems.soul.SoulRealLook.Slot;
+
+import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.renderer.culling.Frustum;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * The realistic soul clouds' parts that run without a GPU: the noise baked as the offline prototype bakes it, byte for
@@ -23,10 +31,12 @@ import rotp.core.subsystems.soul.SoulRealLook.Slot;
  * prototype has them (tools/preview_realistic.py, approved 12-17); the shaders' slots and grids as the Java packs them,
  * and every program's source found; the fallback: a program that does not build leaves none built, logs one line and
  * sends every soul back to its pixel look until a reload, as do frames drawn without the pass; which souls are drawn as
- * volumes, and their pixel clouds left out; the budget's steps.
+ * volumes (in reach at frame start, then seen by the frame's camera), and their pixel clouds left out; the time blend's
+ * history; the budget's steps.
  */
 public final class SoulRealSmokeTest {
 	private static final Path SHADERS = Path.of("src/main/resources/assets/jojo_ripples/shaders/soul_real");
+	private static final Path REAL = Path.of("src/main/java/rotp/core/subsystems/soul/client/real");
 	private static final float EPSILON = 2.0E-5F;
 	private static final List<String> FAULTS = new ArrayList<>();
 
@@ -38,8 +48,14 @@ public final class SoulRealSmokeTest {
 		timeline();
 		peaks();
 		shaders();
+		marching();
 		fallback();
 		claims();
+		reach();
+		seen();
+		bounds();
+		history();
+		frames();
 		budget();
 		if (!FAULTS.isEmpty()) {
 			throw new AssertionError("The realistic soul clouds: " + String.join("; ", FAULTS));
@@ -48,7 +64,8 @@ public final class SoulRealSmokeTest {
 
 	public static void main(String[] args) throws IOException {
 		run();
-		System.out.println("Realistic soul clouds: noise, timeline, peaks, shaders, fallback, claims and budget checked");
+		System.out.println("Realistic soul clouds: noise, timeline, peaks, shaders, marching, fallback, claims, reach, sight,"
+				+ " bounds, history, frames and budget checked");
 	}
 
 	private static void noise() {
@@ -369,6 +386,218 @@ public final class SoulRealSmokeTest {
 				+ "; the two nearest under an open sky within " + SoulRealLook.MAX_DISTANCE + " blocks");
 		check(SoulRealLook.MAX_VOLUMES == 2 && SoulRealLook.MAX_DISTANCE == 64.0,
 				"volumes " + SoulRealLook.MAX_VOLUMES + " within " + SoulRealLook.MAX_DISTANCE + "; two within 64");
+	}
+
+	private static void reach() {
+		// at frame start, before the frame's camera is placed: every soul it may have in reach, however many, with room
+		// for a camera behind the eyes
+		List<SoulRealClaims.Candidate<String>> candidates = List.of(
+				new SoulRealClaims.Candidate<>("a", 10.0, true, false),
+				new SoulRealClaims.Candidate<>("b", 20.0, true, false),
+				new SoulRealClaims.Candidate<>("c", 30.0, true, false),
+				new SoulRealClaims.Candidate<>("behind the eyes", SoulRealLook.MAX_DISTANCE + 4.0, true, false),
+				new SoulRealClaims.Candidate<>("beyond", SoulRealLook.MAX_DISTANCE + SoulRealClaims.REACH_SLACK + 1.0, true,
+						false),
+				new SoulRealClaims.Candidate<>("ceiling", 3.0, false, false),
+				new SoulRealClaims.Candidate<>("own", 500.0, true, true));
+		List<String> reached = new ArrayList<>();
+		for (SoulRealClaims.Candidate<String> c : SoulRealClaims.inReach(candidates, true)) {
+			reached.add(c.soul());
+		}
+		check(reached.equals(List.of("a", "b", "c", "behind the eyes", "own")), "the souls in reach at frame start are "
+				+ reached + "; every one that may take the look within " + SoulRealLook.MAX_DISTANCE + " blocks and "
+				+ SoulRealClaims.REACH_SLACK + " more, and the camera's own");
+		check(SoulRealClaims.inReach(candidates, false).isEmpty(), "after a failure souls are still found in reach");
+	}
+
+	/** A soul in reach at frame start, standing on the ground 1.6 under the camera's eyes. */
+	private record Soul(String name, Vec3 at) implements SoulRealSouls.Volume {
+		Soul(String name, double x, double z) {
+			this(name, new Vec3(x, -1.6, z));
+		}
+
+		@Override
+		public Object key() {
+			return name;
+		}
+
+		@Override
+		public UUID id() {
+			return UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8));
+		}
+
+		@Override
+		public Vec3 position() {
+			return at;
+		}
+
+		@Override
+		public AABB bounds() {
+			return SoulRealLook.bounds(at.x, at.y, at.z, 10.0, 0.9);
+		}
+
+		@Override
+		public float seed() {
+			return 0.5F;
+		}
+
+		@Override
+		public void pack(float[] out, int base, Vec3 camera, DeltaTracker timer) {
+			// not drawn here
+		}
+	}
+
+	private static void seen() throws IOException {
+		// the frame's camera at the origin, looking along -z, 70 degrees high on a 16:9 frame
+		Matrix4f projection = new Matrix4f().perspective((float) Math.toRadians(70.0), 16.0F / 9.0F, 0.05F, 1024.0F);
+		Frustum frustum = new Frustum(new Matrix4f(), projection);
+		frustum.prepare(0.0, 0.0, 0.0);
+		float span = SoulRealSouls.frameSpan(projection);
+		near("the frame's height a block away", span, (float) (2.0 * Math.tan(Math.toRadians(35.0))));
+
+		// a soul whose bloom alone reaches into the frame: two blocks past its right edge, 30 blocks ahead
+		double tanHalf = 16.0 / 9.0 * Math.tan(Math.toRadians(35.0));
+		Vec3 out = new Vec3(1.0, 0.0, tanHalf).normalize();
+		Vec3 edge = new Vec3(30.0 * tanHalf, 0.0, -30.0);
+		AABB justOut = cube(edge.add(out.scale(out.x + out.z + 2.0)));
+		AABB farOut = cube(edge.add(out.scale(out.x + out.z + 30.0)));
+		double d = justOut.getCenter().length();
+		check(!SoulRealSouls.seen(frustum, justOut, d, 0.0F) && SoulRealSouls.seen(frustum, justOut, d, span),
+				"a soul out of the frame whose bloom reaches into it is left out, or one out of it without a bloom is drawn");
+		check(!SoulRealSouls.seen(frustum, farOut, farOut.getCenter().length(), span),
+				"a soul well out of the frame is drawn as a volume");
+
+		// two souls just behind the camera and a third ahead: the third is drawn, the two nearest keep their pixel look
+		List<String> chosen = chosen(frustum, span, Vec3.ZERO, List.of(
+				new SoulRealClaims.Candidate<>(new Soul("behind", 3.0, 22.0), 22.0, true, false),
+				new SoulRealClaims.Candidate<>(new Soul("behind too", -4.0, 24.0), 24.0, true, false),
+				new SoulRealClaims.Candidate<>(new Soul("ceiling", 5.0, -20.0), 20.0, false, false),
+				new SoulRealClaims.Candidate<>(new Soul("ahead", 0.0, -40.0), 40.0, true, false)));
+		check(chosen.equals(List.of("ahead")), "with two souls just behind the camera and one ahead the volumes are " + chosen
+				+ "; the one ahead alone");
+		// the camera's own soul is drawn wherever it stands
+		chosen = chosen(frustum, span, Vec3.ZERO, List.of(
+				new SoulRealClaims.Candidate<>(new Soul("behind", 3.0, 22.0), 22.0, true, false),
+				new SoulRealClaims.Candidate<>(new Soul("own", 0.0, 1.0), 1.0, true, true),
+				new SoulRealClaims.Candidate<>(new Soul("ahead", 0.0, -40.0), 40.0, true, false)));
+		check(chosen.equals(List.of("own", "ahead")), "with the camera's own soul the volumes are " + chosen
+				+ "; its own, then the one ahead");
+		// distances from the frame's camera, not from the eyes at frame start (a camera moved since, or put elsewhere)
+		chosen = chosen(frustum, span, Vec3.ZERO, List.of(
+				new SoulRealClaims.Candidate<>(new Soul("left behind", 0.0, -70.0), 10.0, true, false),
+				new SoulRealClaims.Candidate<>(new Soul("come near", 0.0, -30.0), SoulRealLook.MAX_DISTANCE + 6.0, true,
+						false)));
+		check(chosen.equals(List.of("come near")), "the volumes chosen by the frame's camera are " + chosen
+				+ "; the soul 30 blocks from it, not the one 70 away that was near the eyes at frame start");
+		// in the game: the souls in reach at frame start, chosen from after the sky by the frame's camera
+		String fx = read(REAL.resolve("SoulRealFx.java")).replace("\r\n", "\n");
+		check(fx.contains("SoulRealClaims.inReach(candidates, STATE.usable());")
+				&& fx.contains("if (stage == RenderLevelStageEvent.Stage.AFTER_SKY) {\n\t\t\tchoose(event);\n\t\t\treturn;")
+				&& fx.contains("SoulRealSouls.seenFrom(REACHED,\n\t\t\t\tevent.getCamera().getPosition(), event.getFrustum(),"
+						+ " SoulRealSouls.frameSpan(event.getProjectionMatrix()));"),
+				"the souls drawn are not chosen after the sky by the frame's camera from those in reach at frame start");
+	}
+
+	private static List<String> chosen(Frustum frustum, float span, Vec3 camera,
+			List<SoulRealClaims.Candidate<SoulRealSouls.Volume>> reached) {
+		List<String> names = new ArrayList<>();
+		for (SoulRealSouls.Volume volume : SoulRealClaims.choose(SoulRealSouls.seenFrom(reached, camera, frustum, span),
+				true)) {
+			names.add((String) volume.key());
+		}
+		return names;
+	}
+
+	private static AABB cube(Vec3 centre) {
+		return new AABB(centre.x - 1.0, centre.y - 1.0, centre.z - 1.0, centre.x + 1.0, centre.y + 1.0, centre.z + 1.0);
+	}
+
+	private static void bounds() throws IOException {
+		// the box and the light on the ground as the shaders draw them
+		String common = read(SHADERS.resolve("include/soul_common.glsl"));
+		String composite = read(SHADERS.resolve("composite.fsh"));
+		check(constant(common, "BOX_R") == SoulRealLook.BOX_R && constant(common, "BOX_BELOW") == SoulRealLook.BOX_BELOW
+				&& constant(common, "BOX_ABOVE") == SoulRealLook.BOX_ABOVE
+				&& constant(composite, "GROUND_RADIUS") == SoulRealLook.GROUND_RADIUS
+				&& composite.contains("vec3 lv = vec3(0.0, " + SoulRealLook.GROUND_UP + ", 0.0) - (surface.xyz - s.axis);"),
+				"the bounds' box or ground light is not the shaders'");
+		// everything a soul draws lies in its bounds: the box, the ground light round its axis, a tall soul's glow
+		double crown = 12.0;
+		AABB b = SoulRealLook.bounds(10.0, 64.0, -5.0, crown, 0.9);
+		check(b.minX <= 10.0 - SoulRealLook.BOX_R && b.maxX >= 10.0 + SoulRealLook.BOX_R
+				&& b.minZ <= -5.0 - SoulRealLook.BOX_R && b.maxZ >= -5.0 + SoulRealLook.BOX_R
+				&& b.minY <= 64.0 + SoulRealLook.GROUND_UP - SoulRealLook.GROUND_RADIUS
+				&& b.minY <= 64.0 + crown - SoulRealLook.BOX_BELOW - 0.5 && b.maxY >= 64.0 + crown + SoulRealLook.BOX_ABOVE,
+				"a soul's bounds " + b + " leave out part of its box or of its light on the ground");
+		AABB tall = SoulRealLook.bounds(0.0, 0.0, 0.0, crown, 3.0);
+		check(tall.maxY >= crown + 3.0 + 3.0 * 0.55, "a tall soul's glow over the crown is out of its bounds " + tall);
+	}
+
+	private static double constant(String source, String name) {
+		Matcher m = Pattern.compile("const float " + name + " = ([0-9.]+);").matcher(source);
+		return m.find() ? Double.parseDouble(m.group(1)) : Double.NaN;
+	}
+
+	private static void history() throws IOException {
+		// the time blend takes the last frame's result only into the next frame, with the same souls in the same slots
+		SoulRealHistory history = new SoulRealHistory();
+		UUID a = new UUID(1L, 2L);
+		UUID b = new UUID(3L, 4L);
+		check(!history.continues(List.of(a), 1), "the first frame drawn blends in a history it never had");
+		history.drawn(List.of(a, b), 7);
+		check(history.continues(List.of(a, b), 8), "the frame after one drawn with the same souls leaves its history out");
+		check(!history.continues(List.of(a, b), 9) && !history.continues(List.of(b, a), 8)
+				&& !history.continues(List.of(a), 8),
+				"a frame after a gap, or with the souls swapped or one gone, blends in the last frame's history");
+		history.forget();
+		check(!history.continues(List.of(a, b), 8) && history.size() == 0,
+				"a forgotten history is blended in, or still holds " + history.size() + " souls");
+		// forgotten on leaving the world and on release, and held by UUID: no entity, and so no level, outlives them
+		String fx = read(REAL.resolve("SoulRealFx.java")).replace("\r\n", "\n");
+		check(fx.contains("public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {\n\t\tCLAIMED.clear();"
+				+ "\n\t\tREACHED.clear();\n\t\tHISTORY.forget();")
+				&& fx.contains("private static void releaseAll() {\n\t\tCLAIMED.clear();\n\t\tREACHED.clear();\n\t\tHISTORY.forget();")
+				&& !fx.contains("List<Object>"),
+				"leaving the world or releasing the pass keeps the souls of its last frames");
+	}
+
+	private static void marching() throws IOException {
+		// two clouds on one ray go over each other nearest first on it: their slots go by their souls' distance
+		String cloud = read(SHADERS.resolve("include/soul_cloud.glsl")).replace("\r\n", "\n");
+		String volume = read(SHADERS.resolve("volume.fsh")).replace("\r\n", "\n");
+		check(cloud.contains("if (rho.x > 1.0e-4) {\n                    first = min(first, t);")
+				&& cloud.contains("return Marched(l, alpha, air, front, first < NO_SURFACE ? first : tAxis);")
+				&& volume.contains("if (Souls == 2 && m[1].at < m[0].at) {\n        Marched nearer = m[1];\n"
+						+ "        m[1] = m[0];\n        m[0] = nearer;"),
+				"two clouds on one ray are laid over each other in the order of their slots, not nearest first");
+		// out of the skirt's ring or under its hem the march skips: its profile there is 0, not a distance
+		String shape = read(SHADERS.resolve("include/soul_shape.glsl")).replace("\r\n", "\n");
+		check(shape.contains("float beyond = max(abs(g.r - 0.5 * (SKIRT_IN + SKIRT_OUT)) - 0.5 * (SKIRT_OUT - SKIRT_IN),\n"
+				+ "                s.crown - SKIRT_DOWN - p.y);\n"
+				+ "        d = max(d, beyond > 0.0 ? -beyond : 0.5 * skirtAt(s, g, p.y).x);"),
+				"the bound under the ring is 0 below the skirt's hem, so the march runs out of steps before the ring");
+	}
+
+	private static void frames() throws IOException {
+		// the targets are remade, in a saved step, only when the frame's size or the march's divisor changed
+		SoulRealGpu gpu = new SoulRealGpu();
+		gpu.width = 1920;
+		gpu.height = 1080;
+		gpu.divisor = 2;
+		check(!gpu.sized(1920, 1080, 2), "a pass with no targets counts as sized");
+		gpu.copyFbo = 7;
+		check(gpu.sized(1920, 1080, 2) && !gpu.sized(1920, 1080, 3) && !gpu.sized(1280, 1080, 2)
+				&& !gpu.sized(1920, 720, 2), "the targets count as sized for another frame size or divisor, or not for"
+						+ " their own");
+		String fx = read(REAL.resolve("SoulRealFx.java")).replace("\r\n", "\n");
+		check(fx.contains("if (GPU.sized(width, height, divisor(height))\n\t\t\t\t|| attempt(\"making the targets\","
+				+ " () -> PostFxGl.saving(() -> size(width, height)))) {"),
+				"each frame start saves and puts back the GL state round targets that are already made");
+		// a timed frame takes a free slot of the ring; while the GPU is behind, the frame goes untimed
+		String timer = read(REAL.resolve("SoulRealTimer.java")).replace("\r\n", "\n");
+		check(timer.contains("boolean begin() {\n\t\tif (issued[next]) {\n\t\t\treturn false;\n\t\t}")
+				&& fx.contains("boolean timed = TIMER.begin();") && fx.contains("if (timed) {\n\t\t\tTIMER.end("),
+				"a frame's timing is issued over a slot whose time the GPU has yet to give");
 	}
 
 	private static void budget() {

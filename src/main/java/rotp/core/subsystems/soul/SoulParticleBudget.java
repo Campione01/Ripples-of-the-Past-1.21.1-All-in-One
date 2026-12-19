@@ -4,7 +4,10 @@ import java.util.Arrays;
 
 /**
  * Counts the particles an emitter has alive, from the tick each was emitted and its fixed lifetime, so that the count is
- * kept where they are emitted: particles may tick on other threads (AsyncParticles) and are never asked.
+ * kept where they are emitted: particles may tick on other threads (AsyncParticles) and are never asked. A particle of
+ * lifetime L emitted at tick T counts through T + L: vanilla removes it as its age passes L (Particle.tick), in the
+ * particle tick where the one emitted in its place at T + L + 1 joins the engine, whether both were emitted as the
+ * entities tick or at the client tick's end.
  */
 public final class SoulParticleBudget {
 	private static final int SLOTS = 64;
@@ -24,13 +27,13 @@ public final class SoulParticleBudget {
 		return live < cap;
 	}
 
-	/** Counts a particle emitted at {@code tick} that lives {@code lifetime} ticks (1 to 63). */
+	/** Counts a particle emitted at {@code tick} that lives {@code lifetime} ticks (1 to 62). */
 	public void add(long tick, int lifetime) {
 		prune(tick);
 		if (lifetime <= 0) {
 			return;
 		}
-		expiring[(int) ((tick + Math.min(lifetime, SLOTS - 1)) & (SLOTS - 1))]++;
+		expiring[(int) ((tick + Math.min(lifetime, SLOTS - 2) + 1) & (SLOTS - 1))]++;
 		live++;
 	}
 

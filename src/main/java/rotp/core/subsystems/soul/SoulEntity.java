@@ -51,6 +51,8 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 	private int initialLifeSpan = DEFAULT_LIFESPAN_TICKS;
 	private boolean resolveCanLvlUp;
 	private double anchorY = Double.NaN;
+	// a client's origin named by the spawn data before the origin itself came to it, or -1
+	private int pendingOriginId = -1;
 
 	public SoulEntity(EntityType<? extends SoulEntity> type, Level level) {
 		super(type, level);
@@ -63,20 +65,22 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 
 	public SoulEntity(Level level, LivingEntity originEntity, int lifeSpan, boolean resolveCanLvlUp) {
 		this(ModEntityTypes.SOUL.get(), level);
-		setOriginEntity(originEntity);
-		this.lifeSpan = lifeSpan;
-		this.initialLifeSpan = lifeSpan;
-		this.resolveCanLvlUp = resolveCanLvlUp;
-	}
-
-	private void setOriginEntity(@Nullable LivingEntity originEntity) {
-		this.originEntity = originEntity;
-		this.originUUID = originEntity != null ? originEntity.getUUID() : null;
+		linkOrigin(originEntity);
 		if (originEntity != null) {
 			copyPosition(originEntity);
 			anchorY = getY();
 			originEntity.setRemainingFireTicks(-20);
 		}
+		this.lifeSpan = lifeSpan;
+		this.initialLifeSpan = lifeSpan;
+		this.resolveCanLvlUp = resolveCanLvlUp;
+	}
+
+	// only the soul a death makes leaves from its origin: a soul a client tracks, or one rebuilt from its tag, stays where
+	// it is
+	private void linkOrigin(@Nullable LivingEntity originEntity) {
+		this.originEntity = originEntity;
+		this.originUUID = originEntity != null ? originEntity.getUUID() : null;
 	}
 
 	@Nullable
@@ -109,6 +113,12 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 	public void tick() {
 		super.tick();
 		resolveOriginEntity();
+		if (originEntity == null && pendingOriginId >= 0) {
+			// the origin has yet to come to this client: the soul rises meanwhile
+			setDeltaMovement(RISE);
+			move(MoverType.SELF, RISE);
+			return;
+		}
 		if (endedByOrigin(originEntity, tickCount, level().isClientSide())) {
 			restoreOriginCamera();
 			discard();
@@ -157,11 +167,28 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 		return looksWithOrigin(level().isClientSide(), originEntity) || super.isControlledByLocalInstance();
 	}
 
+	/**
+	 * Finds the origin the soul knows only by its id. A client may track the soul before its origin (another chunk sent
+	 * first, a shorter tracking range): it looks again every tick while the soul lives on it, and the soul ends with its
+	 * origin only once the origin came, or never did.
+	 */
 	private void resolveOriginEntity() {
-		if (originEntity == null && originUUID != null && level() instanceof ServerLevel serverLevel) {
+		if (originEntity != null) {
+			return;
+		}
+		if (pendingOriginId >= 0) {
+			if (level().getEntity(pendingOriginId) instanceof LivingEntity living) {
+				linkOrigin(living);
+				pendingOriginId = -1;
+			}
+			else if (lifeSpanLeft(true) <= 0) {
+				pendingOriginId = -1;
+			}
+		}
+		else if (originUUID != null && level() instanceof ServerLevel serverLevel) {
 			Entity entity = serverLevel.getEntity(originUUID);
 			if (entity instanceof LivingEntity living) {
-				setOriginEntity(living);
+				linkOrigin(living);
 			}
 		}
 	}
@@ -373,10 +400,14 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 		int originId = buf.readInt();
 		// the soul rises at a fixed rate through everything, so where it is tells where it began; a client that tracks
 		// it late has its body where it lies now, not where the soul left it
-		double risenFrom = getY() - RISE.y * Math.max(0, initialLifeSpan - lifeSpan);
-		if (originId >= 0 && level().getEntity(originId) instanceof LivingEntity living) {
-			setOriginEntity(living);
+		this.anchorY = getY() - RISE.y * Math.max(0, initialLifeSpan - lifeSpan);
+		if (originId >= 0) {
+			if (level().getEntity(originId) instanceof LivingEntity living) {
+				linkOrigin(living);
+			}
+			else {
+				pendingOriginId = originId;
+			}
 		}
-		this.anchorY = risenFrom;
 	}
 }
