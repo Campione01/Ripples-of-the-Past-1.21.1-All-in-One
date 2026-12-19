@@ -23,6 +23,7 @@ import com.mojang.authlib.GameProfile;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.PacketSendListener;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
@@ -43,6 +44,28 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class StandHandsTrackingGameTests {
 	private StandHandsTrackingGameTests() {}
+
+	@GameTest(template = "empty")
+	public static void standHandsSurviveAnEntitySaveAndReload(GameTestHelper helper) {
+		StandTaskTargetOffsetGameTests.withStand(helper, "star_platinum", scene -> {
+			StandEntity stand = scene.stand();
+			ItemStack held = new ItemStack(Items.EMERALD, 3);
+			stand.setItemInHand(InteractionHand.OFF_HAND, held);
+			try {
+				helper.assertTrue(ItemStack.matches(stand.getOffhandItem(), held), "Could not equip the Stand");
+				CompoundTag saved = stand.saveWithoutId(new CompoundTag());
+				StandEntity loaded = (StandEntity) stand.getType().create(helper.getLevel());
+				helper.assertTrue(loaded != null, "Could not create a fresh Stand");
+				loaded.load(saved);
+				helper.assertTrue(loaded.getMainHandItem().isEmpty() && ItemStack.matches(loaded.getOffhandItem(), held),
+						"Reloading the Stand lost or moved the three emeralds in its off hand");
+			}
+			finally {
+				stand.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+			}
+		});
+		helper.succeed();
+	}
 
 	@GameTest(template = "empty", timeoutTicks = 80)
 	public static void pairingPrecedesMenuAndRetrackingPreservesHands(GameTestHelper helper) {

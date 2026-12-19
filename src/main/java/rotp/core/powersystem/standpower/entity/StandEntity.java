@@ -4115,6 +4115,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 				listtag.add(new CompoundTag());
 			}
 		}
+		compound.put("HandItems", listtag);
 	}
 
 	@Override
