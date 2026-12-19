@@ -514,7 +514,7 @@ public final class HudStackSmokeTest {
 		HudLayout.beginFrame(frame(640, 400));
 		HudSpec bar = member("jojo_ripples:test_bar", HudStack.TOP_LEFT, HudTier.PERSISTENT, new HudBox(10, 60, 30, 10));
 		HudSpec follower = HudSpec.builder("addon:test_follower", "addon").stack(HudStack.TOP_LEFT, HudTier.TRANSIENT)
-				.box(frame -> new HudBox(10, 80, 30, 10)).visible(() -> HudLayout.shown(bar.id())).build();
+				.box(frame -> new HudBox(10, 60, 30, 10)).visible(() -> HudLayout.shown(bar.id())).build();
 		HudSpec claimant = claimant("addon:test_claimant", 3);
 		HudSpec asker = HudSpec.builder("addon:test_asker", "addon").stack(HudStack.TOP_LEFT, HudTier.TRANSIENT)
 				.box(frame -> new HudBox(10, 100, 30, 10)).visible(() -> !HudLayout.isSlotLoser(claimant.id())).build();
@@ -522,6 +522,9 @@ public final class HudStackSmokeTest {
 			HudLayout.register(spec);
 		}
 		check(HudLayout.shown(follower.id()), "an element that shows while another shows");
+		// whether an element outside the XP slot shows needs no packing, so the follower's test holds while it is packed
+		check(HudLayout.packedShift(follower.id())[1] > 0,
+				"an element whose test asks what shows is packed: it goes under the bar it sits on");
 		check(HudLayout.hidesVanillaExperience() && !HudLayout.isSlotLoser(claimant.id()),
 				"a test asking about the XP slot while it is packed does not pack again: the claimant still takes the slot");
 		HudLayout.beginFrame(frame(640, 400));
