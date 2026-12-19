@@ -1,5 +1,6 @@
 package rotp.core.api.time;
 
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -7,6 +8,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 
@@ -24,6 +26,7 @@ import rotp.core.subsystems.timestop.TimeStopScheduledTickHold;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ChunkTrackingView;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -51,6 +54,7 @@ public final class TimeFlowFields {
 	private static final double STOP_DISTANCE_SQUARED = 0.003 * 0.003;
 	private static final int STOP_TICKS = 10;
 	private static final int MOVING_TICKS = 2;
+	private static final int CLIP_TICKS = 20;
 
 	private TimeFlowFields() {}
 
@@ -292,6 +296,7 @@ public final class TimeFlowFields {
 		ServerLevel level = viewer.serverLevel();
 		ServerFields state = SERVERS.get(level.getServer());
 		if (state == null) return;
+		int tick = level.getServer().getTickCount();
 		state.fields.forEach((id, field) -> {
 			Geometry geometry;
 			if (field.scope instanceof Region region && region.geometry.chunks().size() <= 8192) {
@@ -299,15 +304,8 @@ public final class TimeFlowFields {
 				geometry = region.geometry;
 			}
 			else {
-				// A custom scope is opaque. Never infer a radius from it or request a chunk from the level.
-				Set<Long> chunks = new HashSet<>();
-				viewer.getChunkTrackingView().forEach(chunk -> {
-					if (field.scope.covers(level, chunk.x, chunk.z)) chunks.add(chunk.toLong());
-				});
-				ChunkPos here = viewer.chunkPosition();
-				if (field.scope.covers(level, here.x, here.z)) chunks.add(here.toLong());
-				if (chunks.isEmpty()) return;
-				geometry = Geometry.chunks(chunks);
+				geometry = state.clip(viewer, level, id, field, tick);
+				if (geometry == null) return;
 			}
 			result.add(new Visual(field.source, id, 0, geometry, field.rate, state.starts.get(id), Long.MAX_VALUE,
 					TimeFields.FADE_TICKS, false, false));
@@ -338,6 +336,8 @@ public final class TimeFlowFields {
 	public static void playerLeft(PlayerEvent.PlayerLoggedOutEvent event) {
 		if (event.getEntity() instanceof ServerPlayer player) {
 			resetMovementInput(player);
+			ServerFields state = SERVERS.get(player.server);
+			if (state != null) state.clips.remove(player);
 		}
 	}
 
@@ -348,16 +348,46 @@ public final class TimeFlowFields {
 		}
 	}
 
+	private record Clip(Field field, ResourceKey<Level> dimension, ChunkTrackingView view, ChunkPos here, int tick,
+			@Nullable Geometry geometry) {}
+
 	private static final class ServerFields {
 		private final Map<UUID, Field> fields = new LinkedHashMap<>();
 		private final Map<UUID, Long> starts = new LinkedHashMap<>();
 		private final Map<UUID, Trigger> triggers = new LinkedHashMap<>();
+		// What each viewer is shown of an opaque scope, kept while the field, the level and the viewer's tracking view
+		// stay the same, and for at most a second: such a scope can change its membership without a new Field record.
+		private final Map<ServerPlayer, Map<UUID, Clip>> clips = new WeakHashMap<>();
 		@Nullable private UUID activeTrigger;
 		private boolean hasStill;
 
 		private void changed(MinecraftServer server) {
 			hasStill = fields.values().stream().anyMatch(field -> field.rate == STILL_RATE);
+			for (Map<UUID, Clip> own : clips.values()) {
+				own.entrySet().removeIf(entry -> fields.get(entry.getKey()) != entry.getValue().field);
+			}
 			TimeStopScheduledTickHold.ratesChanged(server);
+		}
+
+		@Nullable
+		private Geometry clip(ServerPlayer viewer, ServerLevel level, UUID id, Field field, int tick) {
+			ChunkTrackingView view = viewer.getChunkTrackingView();
+			ChunkPos here = viewer.chunkPosition();
+			Map<UUID, Clip> own = clips.computeIfAbsent(viewer, key -> new HashMap<>());
+			Clip clip = own.get(id);
+			if (clip != null && clip.field == field && clip.dimension.equals(level.dimension()) && clip.view.equals(view)
+					&& clip.here.equals(here) && tick - clip.tick >= 0 && tick - clip.tick < CLIP_TICKS) {
+				return clip.geometry;
+			}
+			// A custom scope is opaque. Never infer a radius from it or request a chunk from the level.
+			Set<Long> chunks = new HashSet<>();
+			view.forEach(chunk -> {
+				if (field.scope.covers(level, chunk.x, chunk.z)) chunks.add(chunk.toLong());
+			});
+			if (field.scope.covers(level, here.x, here.z)) chunks.add(here.toLong());
+			Geometry geometry = chunks.isEmpty() ? null : Geometry.chunks(chunks);
+			own.put(id, new Clip(field, level.dimension(), view, here, tick, geometry));
+			return geometry;
 		}
 
 		private boolean stillAt(ServerLevel level, ChunkPos chunk, @Nullable Entity subject,
@@ -448,6 +478,7 @@ public final class TimeFlowFields {
 	private static final class Trigger {
 		private final ServerPlayer player;
 		private double x;
+		private double y;
 		private double z;
 		private int sampleTick = Integer.MIN_VALUE;
 		private final StillTracker tracker = new StillTracker();
@@ -455,15 +486,19 @@ public final class TimeFlowFields {
 		private Trigger(ServerPlayer player) {
 			this.player = player;
 			x = player.getX();
+			y = player.getY();
 			z = player.getZ();
 		}
 
 		private void sample() {
 			double dx = player.getX() - x;
+			double dy = player.getY() - y;
 			double dz = player.getZ() - z;
+			// a fall is movement too, input or not
 			Vec3 transit = PlayerFlightTransit.displacement(player);
-			double distance = transit != null ? transit.horizontalDistanceSqr() : dx * dx + dz * dz;
+			double distance = transit != null ? transit.lengthSqr() : dx * dx + dy * dy + dz * dz;
 			x = player.getX();
+			y = player.getY();
 			z = player.getZ();
 			PlayerMovementInputData input = PlayerMovementInputData.get(player);
 			boolean moving = input.left != 0.0F || input.forward != 0.0F || input.jumping

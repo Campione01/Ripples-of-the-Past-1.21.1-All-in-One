@@ -358,7 +358,8 @@ public class StandEntityAbility extends EntityActionAbility {
 	 * the eyes of the user's summoned Stand, or the user's own while none is out (StandAction.getPerformer), along its
 	 * look, as far as its pick range: the entity it meets, else the block with a collision shape, else nothing. An entity
 	 * behind such a block stays hidden unless walls hide no entity for the skill (the owner's wall rule); the user is not
-	 * taken. Any other target is returned as it is.
+	 * taken. Any other target is returned as it is, a block in a chunk the level has not loaded too
+	 * ({@link #isBlockWithoutCollision}).
 	 */
 	public static ActionTarget pastBlockWithoutCollision(LivingEntity user, ActionTarget pressed, boolean wallsHideEntities) {
 		if (pressed == null || !isBlockWithoutCollision(user.level(), pressed)) {
@@ -371,12 +372,16 @@ public class StandEntityAbility extends EntityActionAbility {
 				wallsHideEntities, 0, ClipContext.Block.COLLIDER);
 	}
 
+	/**
+	 * Whether the target is a block without a collision shape. Not a block in a chunk the level has not loaded, which is
+	 * not read: a client's aim can name any block, and reading it would load its chunk.
+	 */
 	public static boolean isBlockWithoutCollision(Level level, ActionTarget target) {
 		if (target.getType() != ActionTarget.TargetType.BLOCK || target.getBlockPos() == null) {
 			return false;
 		}
 		BlockPos pos = target.getBlockPos();
-		return level.getBlockState(pos).getCollisionShape(level, pos).isEmpty();
+		return level.hasChunkAt(pos) && level.getBlockState(pos).getCollisionShape(level, pos).isEmpty();
 	}
 
 	// 1.16 MCUtil.getPickRange: REACH_DISTANCE, 5 without one, half a block less for a player out of Creative, which a 1.21

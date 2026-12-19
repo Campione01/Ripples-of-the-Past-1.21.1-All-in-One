@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
@@ -81,6 +82,16 @@ public final class EntityWork {
 
 	public static Plan stage(WholeWorldSessionImpl session, RewindRequest request, Map<UUID, Entity> live,
 			Map<ResourceKey<Level>, HeldByTimeStop> held, HolderLookup.Provider registries) {
+		return stage(session, request, live, held, registries, uuid -> true);
+	}
+
+	/**
+	 * @param admitTombstone whether the pending store has room to stop the stored copy of an entity the rewind would
+	 *        recreate or take away; one it refuses is left as it is
+	 */
+	public static Plan stage(WholeWorldSessionImpl session, RewindRequest request, Map<UUID, Entity> live,
+			Map<ResourceKey<Level>, HeldByTimeStop> held, HolderLookup.Provider registries,
+			Predicate<UUID> admitTombstone) {
 		EntityLedger ledger = session.ledger;
 		boolean ranged = session.ranged();
 		Plan plan = new Plan();
@@ -105,10 +116,15 @@ public final class EntityWork {
 				continue;
 			}
 			if (now == null) {
+				boolean stored = !ledger.destroyed.contains(uuid);
+				if (stored && !admitTombstone.test(uuid)) {
+					plan.left++;
+					continue;
+				}
 				plan.creations.add(new Creation(uuid, image, ledger.keptAttachments.get(uuid)));
 				plan.returned++;
 				plan.settled.add(uuid);
-				if (!ledger.destroyed.contains(uuid)) {
+				if (stored) {
 					plan.tombstones.add(uuid);
 				}
 				continue;
@@ -143,8 +159,13 @@ public final class EntityWork {
 				plan.left++;
 			}
 			else if (now == null) {
-				plan.tombstones.add(uuid);
-				plan.settled.add(uuid);
+				if (admitTombstone.test(uuid)) {
+					plan.tombstones.add(uuid);
+					plan.settled.add(uuid);
+				}
+				else {
+					plan.left++;
+				}
 			}
 			else if (isHeld(held, now) || StandProofHistory.hasProtectedContents(now)) {
 				plan.left++;

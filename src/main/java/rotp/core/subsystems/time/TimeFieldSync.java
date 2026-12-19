@@ -79,7 +79,8 @@ public final class TimeFieldSync {
 		int tick = player.server.getTickCount();
 		if (view.lastTracking != tick) {
 			view.lastTracking = tick;
-			view.refresh(player, true);
+			// A new view sends its first snapshot anyway; an unchanged one needs no second copy before the phase.
+			view.refresh(player, false);
 		}
 		Phase phase = TimeFields.executedPhase(target);
 		if (phase.totalExecuted() > 0 || phase.owed() > 0) {

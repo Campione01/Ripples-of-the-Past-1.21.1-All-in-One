@@ -93,12 +93,13 @@ public class ActionTarget {
 		return type;
 	}
 	
+	/**
+	 * Whether nothing is there: air, a removed entity, or no target. A block in a chunk the level has not loaded is not
+	 * read and counts as nothing: a client's aim can name any block, and reading it would load its chunk.
+	 */
 	public boolean isEmpty(Level level) {
 		return switch (type) {
-			case BLOCK -> {
-				BlockState blockState = level.getBlockState(blockPos);
-				yield blockState.isEmpty();
-			}
+			case BLOCK -> !level.hasChunkAt(blockPos) || level.getBlockState(blockPos).isEmpty();
 			case ENTITY -> {
 				if (entity == null) {
 					resolveEntityId(level);
@@ -136,6 +137,9 @@ public class ActionTarget {
 			aabb = getEntity().getBoundingBox();
 			break;
 		case BLOCK:
+			if (!level.hasChunkAt(blockPos)) {
+				break;
+			}
 			BlockState blockState = level.getBlockState(blockPos);
 			VoxelShape blockShape = blockState.getShape(level, blockPos);
 			if (!blockShape.isEmpty()) {

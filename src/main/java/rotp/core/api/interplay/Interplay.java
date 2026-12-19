@@ -76,13 +76,16 @@ public final class Interplay {
         if (entity.level().isClientSide()) return;
         long now = entity.level().getGameTime();
         var key = ModDataAttachmentTypes.ELEMENT_CHARGES.get();
+        var charge = new ElementCharge(element, strength, now + ticks, source);
+        // A wide contact repeats the same charge for every block in one tick; each write is sent to every tracker.
+        if (entity.hasData(key) && charge.equals(entity.getData(key).get(element))) return;
         var next = new EnumMap<Element, ElementCharge>(Element.class);
         if (entity.hasData(key)) {
             for (var previous : entity.getData(key).values()) {
                 if (previous.expiresAt() > now) next.put(previous.element(), previous);
             }
         }
-        next.put(element, new ElementCharge(element, strength, now + ticks, source));
+        next.put(element, charge);
         entity.setData(key, next);
     }
 

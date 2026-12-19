@@ -17,12 +17,14 @@ import rotp.core.api.history.WholeWorldSession;
 import rotp.core.api.history.WorldHistory;
 import rotp.core.api.rollback.AtomicRollbackJournal;
 import rotp.core.core.JojoMod;
+import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.subsystems.history.image.ChunkImage;
 import rotp.core.subsystems.history.image.EntityImage;
 import rotp.core.subsystems.history.image.TagBytes;
 import rotp.core.subsystems.history.journal.ChunkPage;
 import rotp.core.subsystems.history.pending.ChunkPatch;
 import rotp.core.subsystems.history.pending.PendingStore;
+import rotp.core.subsystems.history.pending.PendingWork;
 import rotp.core.subsystems.history.session.WholeWorldSessionImpl;
 import rotp.core.subsystems.history.world.LoadedChunks;
 
@@ -33,14 +35,19 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Pig;
+import net.minecraft.world.entity.vehicle.Minecart;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -257,6 +264,119 @@ public final class HistoryTransactionGameTests {
 					"The failed patch left part of its chunk written");
 		}
 		helper.succeed();
+	}
+
+	// A patch that failed as its chunk loaded left the chunk to play: a later load must not put the mark back over it.
+	@GameTest(template = "empty", batch = BATCH + "failed_patch")
+	public static void aFailedPatchIsNotReplayedOverLaterPlay(GameTestHelper helper) {
+		ServerLevel level = helper.getLevel();
+		BlockPos written = helper.absolutePos(new BlockPos(1, 2, 1));
+		BlockPos machine = (written.getX() & 15) == 15 ? written.west() : written.east();
+		LevelChunk chunk = level.getChunkAt(written);
+		ChunkPos pos = chunk.getPos();
+		BlockState before = level.getBlockState(written);
+		level.setBlockAndUpdate(machine, Blocks.CHEST.defaultBlockState());
+		ChestBlockEntity chest = (ChestBlockEntity) level.getBlockEntity(machine);
+		chest.setItem(0, new ItemStack(Items.DIAMOND, 3));
+		CompoundTag markedChest = chest.saveWithFullMetadata(level.registryAccess());
+		chest.clearContent();
+		level.setBlockAndUpdate(machine, Blocks.DIRT.defaultBlockState());
+		ChunkPage page = new ChunkPage();
+		page.put(ChunkPage.pack(written, level.getMinBuildHeight()), Blocks.STONE.defaultBlockState());
+		ChunkImage image = new ChunkImage();
+		image.blockEntities.put(machine.asLong(), TagBytes.of(markedChest));
+		PendingStore store = PendingStore.of(level);
+		long sequence = store.nextSequence();
+		helper.assertTrue(store.patch(pos.toLong()) == null, "Fixture: the chunk already has a patch");
+		store.putPatch(pos.toLong(), ChunkPatch.of(sequence, UUID.randomUUID(), level.getMinBuildHeight(), page, image));
+		try {
+			// the chest the patch puts back has no block entity to replace: the patch fails as the chunk loads
+			PendingWork.chunkLoaded(level, chunk, id -> null);
+			helper.assertTrue(level.getBlockState(written) == before, "Fixture: the failed patch was not undone");
+			Long stamp = chunk.getExistingDataOrNull(ModDataAttachmentTypes.HISTORY_PATCH_SEQ.get());
+			helper.assertTrue(stamp != null && stamp == sequence && store.patch(pos.toLong()) != null,
+					"the chunk does not carry the failed patch's stamp until its save takes the patch out: " + stamp);
+			level.setBlockAndUpdate(written, Blocks.GOLD_BLOCK.defaultBlockState());
+			level.setBlockAndUpdate(machine, Blocks.CHEST.defaultBlockState());
+			PendingWork.chunkLoaded(level, chunk, id -> null);
+			helper.assertTrue(level.getBlockState(written).is(Blocks.GOLD_BLOCK)
+					&& ((ChestBlockEntity) level.getBlockEntity(machine)).isEmpty(),
+					"the failed patch was replayed over what was built after it");
+			helper.assertTrue(store.patch(pos.toLong()) == null, "the failed patch stayed queued");
+		}
+		finally {
+			store.removePatch(pos.toLong());
+			PendingStore.refreshFlags(level.getServer());
+			chunk.removeData(ModDataAttachmentTypes.HISTORY_PATCH_SEQ);
+			if (level.getBlockEntity(machine) instanceof ChestBlockEntity placed) {
+				placed.clearContent();
+			}
+		}
+		helper.succeed();
+	}
+
+	// A failed rewind puts back every rider of a vehicle it had replaced, also one it was not going to restore.
+	@GameTest(template = "empty", batch = BATCH + "rider_undo")
+	public static void aFailedRewindPutsItsRidersBack(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		Minecart cart = cart(helper, new BlockPos(1, 2, 1));
+		ServerPlayer player = rider(scene, cart);
+		WholeWorldSession session = scene.open("transaction_rider_undo");
+		AtomicRollbackJournal.Outcome[] outcome = new AtomicRollbackJournal.Outcome[1];
+		helper.runAfterDelay(1, () -> cart.setCustomName(Component.literal("live")));
+		helper.runAfterDelay(2, () -> WorldHistory.runAtSafePoint(scene.server, () -> {
+			RewindTransaction rewind = session.prepareRewind(RewindRequest.EVERYTHING.leaving(player.getUUID()));
+			outcome[0] = AtomicRollbackJournal.apply(List.of(rewind.asJournalEntry("test.history"),
+					AtomicRollbackJournal.entry("test.later", HistoryTransactionGameTests::failLater, () -> {})));
+		}));
+		helper.runAfterDelay(3, () -> {
+			helper.assertTrue(outcome[0] != null && outcome[0].fullyRestored(),
+					"Fixture: the failed rewind was not taken back: " + (outcome[0] != null ? outcome[0].status() : null));
+			Entity vehicle = player.getVehicle();
+			helper.assertTrue(vehicle != null && vehicle.getUUID().equals(cart.getUUID()) && vehicle.hasCustomName(),
+					"a failed rewind left the player off the cart it put back: " + vehicle);
+			helper.succeed();
+		});
+	}
+
+	// A player the rewind leaves as he is keeps his seat in a vehicle it puts back where it is; one it puts back
+	// elsewhere goes without him.
+	@GameTest(template = "empty", batch = BATCH + "rider", timeoutTicks = 40)
+	public static void aRiderTheRewindLeavesKeepsHisSeatInPlace(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		Minecart still = cart(helper, new BlockPos(1, 2, 1));
+		Minecart moved = cart(helper, new BlockPos(0, 2, 3));
+		ServerPlayer seated = rider(scene, still);
+		ServerPlayer carried = rider(scene, moved);
+		WholeWorldSession session = scene.open("transaction_rider");
+		helper.runAfterDelay(1, () -> {
+			still.setCustomName(Component.literal("live"));
+			moved.setPos(moved.getX() + 3, moved.getY(), moved.getZ());
+		});
+		helper.runAfterDelay(2, () -> scene.rewind(session,
+				RewindRequest.EVERYTHING.leaving(seated.getUUID(), carried.getUUID())));
+		helper.runAfterDelay(3, () -> {
+			helper.assertTrue(scene.rewound().entitiesReloaded() == 2, "Fixture: the rewind did not replace both carts");
+			Entity vehicle = seated.getVehicle();
+			helper.assertTrue(vehicle != null && vehicle.getUUID().equals(still.getUUID()) && !vehicle.hasCustomName(),
+					"the rewind left the player off the cart it put back in place: " + vehicle);
+			helper.assertTrue(carried.getVehicle() == null,
+					"a player the rewind leaves went along with a cart it put back elsewhere");
+			helper.succeed();
+		});
+	}
+
+	private static Minecart cart(GameTestHelper helper, BlockPos pos) {
+		Minecart cart = helper.spawn(EntityType.MINECART, pos);
+		cart.setNoGravity(true);
+		return cart;
+	}
+
+	private static ServerPlayer rider(WorldHistoryScene scene, Minecart cart) {
+		ServerPlayer player = scene.player(cart.getX() - scene.at(0, 0, 0).getX(), 2.0,
+				cart.getZ() - scene.at(0, 0, 0).getZ());
+		scene.helper.assertTrue(player.startRiding(cart, true), "Fixture: the player did not get in");
+		return player;
 	}
 
 	private static void failLater() {

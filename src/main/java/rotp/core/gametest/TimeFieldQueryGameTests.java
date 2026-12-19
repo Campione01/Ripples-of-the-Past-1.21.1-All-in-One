@@ -13,6 +13,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ChunkTrackingView;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.ChunkPos;
@@ -246,6 +247,94 @@ public final class TimeFieldQueryGameTests {
 			finally {
 				TimeFlowFields.remove(level.getServer(), id);
 				TimeFieldSync.left(new PlayerEvent.PlayerLoggedOutEvent(player));
+			}
+		}
+		helper.succeed();
+	}
+
+	// Every connected viewer is refreshed every tick: an opaque scope must not be walked over his whole view each time.
+	@GameTest(template = "empty", batch = "time_field_clip", timeoutTicks = 60)
+	public static void aStillViewerDoesNotRescanAnOpaqueScope(GameTestHelper helper) {
+		ServerLevel level = helper.getLevel();
+		ChunkPos center = new ChunkPos(helper.absolutePos(BlockPos.ZERO));
+		int[] calls = { 0 };
+		Scope opaque = (world, x, z) -> {
+			calls[0]++;
+			return world == level && Math.abs(x - center.x) <= 1 && Math.abs(z - center.z) <= 1;
+		};
+		Driver viewer = new Driver(level);
+		viewer.player.setPos(Vec3.atCenterOf(center.getMiddleBlockPosition(helper.absolutePos(BlockPos.ZERO).getY())));
+		viewer.player.setChunkTrackingView(ChunkTrackingView.of(center, 4));
+		UUID id = TimeFlowFields.add(level.getServer(), new Field(SOURCE, opaque, 1, entity -> false));
+		Runnable cleanUp = () -> {
+			TimeFlowFields.remove(level.getServer(), id);
+			viewer.close();
+		};
+		List<TimeFields.Visual> first;
+		try {
+			calls[0] = 0;
+			first = TimeFields.activeFor(viewer.player).stream().filter(v -> id.equals(v.fieldId())).toList();
+			helper.assertTrue(calls[0] >= 81 && first.size() == 1 && first.get(0).geometry().chunks().size() == 9,
+					"Fixture: the opaque scope was not clipped to the view: " + calls[0] + " " + first);
+		}
+		catch (RuntimeException failure) {
+			cleanUp.run();
+			throw failure;
+		}
+		helper.runAfterDelay(5, () -> {
+			try {
+				calls[0] = 0;
+				List<TimeFields.Visual> later = TimeFields.activeFor(viewer.player).stream().filter(v -> id.equals(v.fieldId())).toList();
+				helper.assertTrue(calls[0] == 0 && later.equals(first),
+						"an unchanged viewer walked the opaque scope again on a later tick: " + calls[0] + " calls");
+				viewer.player.setChunkTrackingView(ChunkTrackingView.of(new ChunkPos(center.x + 1, center.z), 4));
+				calls[0] = 0;
+				TimeFields.activeFor(viewer.player);
+				helper.assertTrue(calls[0] > 0, "a moved view kept the old clip");
+			}
+			catch (RuntimeException failure) {
+				cleanUp.run();
+				throw failure;
+			}
+			// a custom scope can change on its own: it is walked again within a second
+			helper.runAfterDelay(21, () -> {
+				try {
+					calls[0] = 0;
+					TimeFields.activeFor(viewer.player);
+					helper.assertTrue(calls[0] > 0, "an opaque scope was never walked again");
+				}
+				finally {
+					cleanUp.run();
+				}
+				helper.succeed();
+			});
+		});
+	}
+
+	// Entities come into view all the time: that alone must not send the viewer's unchanged geometry again.
+	@GameTest(template = "empty", batch = "time_field_tracking")
+	public static void startingToTrackSendsNoUnchangedGeometry(GameTestHelper helper) {
+		ServerLevel level = helper.getLevel();
+		BlockPos pos = helper.absolutePos(new BlockPos(1, 1, 1));
+		try (Driver viewer = new Driver(level)) {
+			viewer.player.setPos(Vec3.atCenterOf(pos));
+			UUID id = TimeFlowFields.add(level.getServer(),
+					new Field(SOURCE, Scope.area(level.dimension(), new ChunkPos(pos), 1), 2, entity -> false));
+			try {
+				TimeFieldSync.join(new PlayerEvent.PlayerLoggedInEvent(viewer.player));
+				long baseline = viewer.outbound.stream().filter(packet -> packet instanceof ClientboundCustomPayloadPacket custom
+						&& custom.payload() instanceof TrTimeFieldsPacket).count();
+				var cow = EntityType.COW.create(level);
+				cow.setPos(Vec3.atCenterOf(pos));
+				TimeFieldSync.tracking(new PlayerEvent.StartTracking(viewer.player, cow));
+				long after = viewer.outbound.stream().filter(packet -> packet instanceof ClientboundCustomPayloadPacket custom
+						&& custom.payload() instanceof TrTimeFieldsPacket).count();
+				helper.assertTrue(baseline > 0 && after == baseline,
+						"tracking an entity sent the unchanged geometry again: " + baseline + " then " + after);
+			}
+			finally {
+				TimeFieldSync.left(new PlayerEvent.PlayerLoggedOutEvent(viewer.player));
+				TimeFlowFields.remove(level.getServer(), id);
 			}
 		}
 		helper.succeed();

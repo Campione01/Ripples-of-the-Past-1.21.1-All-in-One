@@ -1,11 +1,14 @@
 package rotp.core.gametest;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 import javax.annotation.Nullable;
 
@@ -31,6 +34,8 @@ import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.mixin.history.ServerLevelHistoryAccessor;
 import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.history.HistorySettings;
+import rotp.core.subsystems.history.image.EntityImage;
+import rotp.core.subsystems.history.image.EntityImages;
 import rotp.core.subsystems.history.pending.ChunkPatch;
 import rotp.core.subsystems.history.session.WholeWorldSessionImpl;
 import rotp.core.subsystems.history.pending.PendingStore;
@@ -497,6 +502,97 @@ public final class WorldHistoryDataGameTests {
 		});
 	}
 
+	// Rewinds that keep leaving stale copies in chunks nobody visits again: the index of those copies stops at its cap,
+	// an entity past it is admitted only when it is already waited for, and the full index is saved and read as it was.
+	@GameTest(template = "empty", batch = BATCH + "tombstone_cap")
+	public static void theStaleCopyIndexStopsAtItsCap(GameTestHelper helper) {
+		HolderLookup.Provider registries = helper.getLevel().registryAccess();
+		PendingStore store = new PendingStore();
+		PendingStore.tombstoneCapForTests(1000);
+		try {
+			UUID first = null;
+			for (int rewind = 0; rewind < 100; rewind++) {
+				Predicate<UUID> admit = PendingStore.tombstoneAdmission(store);
+				PendingStore.Publication publication = store.preparePublication();
+				publication.reserveEpoch();
+				for (int copy = 0; copy < 100; copy++) {
+					UUID uuid = UUID.randomUUID();
+					first = first != null ? first : uuid;
+					if (admit.test(uuid)) {
+						publication.tombstone(uuid);
+					}
+				}
+				publication.publish();
+			}
+			helper.assertTrue(store.tombstoneCount() == 1000, "10,000 unread copies grew the index to " + store.tombstoneCount());
+			helper.assertTrue(PendingStore.tombstoneAdmission(store).test(first)
+					&& !PendingStore.tombstoneAdmission(store).test(UUID.randomUUID()),
+					"a full index still admits a copy it waits for, and no other");
+			CompoundTag saved = store.save(new CompoundTag(), registries);
+			PendingStore read = PendingStore.load(saved, registries);
+			helper.assertTrue(read.tombstoneCount() == store.tombstoneCount()
+							&& read.save(new CompoundTag(), registries).equals(saved),
+					"the full index is not read back as it was saved: " + read.tombstoneCount());
+		}
+		finally {
+			PendingStore.tombstoneCapForTests(null);
+		}
+		helper.succeed();
+	}
+
+	// With no room left in the index, a rewind leaves an entity it cannot see as it is instead of recreating it: its
+	// stored copy loads as the only one, next to the changed entity the index still had room for.
+	@NoGameTestChunkMargin
+	@GameTest(template = "empty", timeoutTicks = 600, batch = BATCH + "tombstone_full")
+	public static void aFullStaleCopyIndexLeavesUnseenEntitiesAsTheyAre(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerLevel level = scene.level;
+		GameTestChunkTickets tickets = new GameTestChunkTickets(helper);
+		ChunkPos chunk = new ChunkPos(GameTestChunkTickets.offGridCell(helper, 28));
+		tickets.holdChunk(chunk);
+		int y = helper.absolutePos(BlockPos.ZERO).getY() + 2;
+		scene.afterTest(() -> {
+			PendingStore.tombstoneCapForTests(null);
+			clearFarPlace(level, chunk);
+		});
+		Marker kept = EntityType.MARKER.create(level);
+		kept.setPos(chunk.getBlockAt(4, y + 2, 8).getBottomCenter());
+		level.addFreshEntity(kept);
+		UUID keptId = kept.getUUID();
+		Pig pig = pig(level, chunk.getBlockAt(8, y + 2, 8));
+		UUID pigId = pig.getUUID();
+		UUID[] lateId = new UUID[1];
+		WholeWorldSession session = scene.open("tombstone_full");
+
+		helper.runAfterDelay(1, () -> {
+			pig.setCustomName(Component.literal("after"));
+			lateId[0] = stand(level, chunk.getBlockAt(10, y + 2, 8)).getUUID();
+			tickets.release();
+			scene.when(() -> LoadedChunks.find(level, chunk.toLong()) == null && !inMemory(level, pigId), 300,
+					"the far chunk and its entities unload", () -> {
+						PendingStore before = PendingStore.existingGlobal(scene.server);
+						int cap = (before != null ? before.tombstoneCount() : 0) + 1;
+						PendingStore.tombstoneCapForTests(cap);
+						scene.rewind(session, RewindRequest.EVERYTHING);
+						helper.runAfterDelay(1, () -> {
+							RewindSummary summary = scene.rewound();
+							PendingStore global = PendingStore.existingGlobal(scene.server);
+							helper.assertTrue(global != null && global.tombstoneCount() <= cap && global.hasTombstone(pigId)
+											&& !global.hasTombstone(lateId[0]) && summary.entitiesLeft() >= 1,
+									"the index took the changed pig and left the later stand: " + summary);
+							tickets.holdChunk(chunk);
+							scene.when(() -> level.getEntity(keptId) != null, 200, "the far chunk's stored entities load", () -> {
+								Entity pigNow = level.getEntity(pigId);
+								helper.assertTrue(pigNow != null && !pigNow.hasCustomName(), "the pig is the mark's");
+								helper.assertTrue(level.getEntity(lateId[0]) != null,
+										"the stand the rewind left alone is still there, once");
+								helper.succeed();
+							});
+						});
+					});
+		});
+	}
+
 	// A server restart between a committed rewind and the day a patched chunk loads: the store is saved with the world
 	// and read again when its level comes up. What was read still does all of it: the patch, the stale copy that must
 	// not come back, and the offline player's data.
@@ -930,6 +1026,46 @@ public final class WorldHistoryDataGameTests {
 			helper.assertTrue(store.players().isEmpty() && !PendingStore.anyPlayer, "nothing waits any more");
 			helper.succeed();
 		});
+	}
+
+	// An offline player's file that cannot be replaced keeps his data waiting, and no save leaves a temporary file behind.
+	@GameTest(template = "empty", batch = BATCH + "offline_write")
+	public static void aFailedOfflineWriteLeavesNoTemporaryFile(GameTestHelper helper) throws IOException {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerPlayer player = scene.player(1.5, 2.0, 1.5);
+		UUID uuid = player.getUUID();
+		EntityImage image = EntityImages.image(player, EntityImages.savePlayer(player));
+		scene.server.getPlayerList().remove(player);
+		Path directory = scene.server.getWorldPath(LevelResource.PLAYER_DATA_DIR);
+		// a backup that cannot be deleted: vanilla's replace gives up and the write fails
+		Path blocker = directory.resolve(uuid + ".dat_old");
+		PendingStore store = PendingStore.global(scene.server);
+		try {
+			Files.createDirectories(blocker);
+			Files.writeString(blocker.resolve("keep"), "x");
+			store.putPlayer(uuid, image);
+			PendingWork.worldSaved(scene.server);
+			PendingWork.worldSaved(scene.server);
+			List<Path> temporary = temporaryFiles(directory, uuid);
+			helper.assertTrue(store.player(uuid) != null, "Fixture: the failed write settled the offline player");
+			helper.assertTrue(temporary.isEmpty(), "failed writes left temporary files: " + temporary);
+		}
+		finally {
+			store.removePlayer(uuid);
+			PendingStore.refreshFlags(scene.server);
+			for (Path file : temporaryFiles(directory, uuid)) {
+				Files.deleteIfExists(file);
+			}
+			Files.deleteIfExists(blocker.resolve("keep"));
+			Files.deleteIfExists(blocker);
+		}
+		helper.succeed();
+	}
+
+	private static List<Path> temporaryFiles(Path directory, UUID uuid) throws IOException {
+		try (Stream<Path> files = Files.list(directory)) {
+			return files.filter(file -> file.getFileName().toString().startsWith(uuid + "-")).toList();
+		}
 	}
 
 	private static String itemInFile(WorldHistoryScene scene, UUID uuid) {

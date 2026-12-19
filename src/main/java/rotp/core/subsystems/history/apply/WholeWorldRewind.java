@@ -1,6 +1,7 @@
 package rotp.core.subsystems.history.apply;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -62,6 +63,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
 
 /**
@@ -87,6 +89,8 @@ public final class WholeWorldRewind implements RewindTransaction {
 
 	private record PlayerStep(UUID uuid, EntityImage marked, EntityImage before) {}
 
+	private record Rider(UUID player, UUID vehicle, Vec3 at, int seat, int seats) {}
+
 	private record AttachmentUndo(LevelChunk chunk, @Nullable CompoundTag before, @Nullable CompoundTag after) {}
 
 	private final HistoryRuntime runtime;
@@ -111,6 +115,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 	private final Map<ServerLevel, List<BlockPos>> restored = new IdentityHashMap<>();
 	private final List<Runnable> participantInverses = new ArrayList<>();
 	private final List<PlayerStep> playersReloaded = new ArrayList<>();
+	private final List<Rider> riders = new ArrayList<>();
 	private final List<UUID> playerStandsCalledBack = new ArrayList<>();
 	private final int[] blockEntityCounts = new int[2];
 	private int blocksRestored;
@@ -232,7 +237,8 @@ public final class WholeWorldRewind implements RewindTransaction {
 			held.put(level.dimension(), HeldByTimeStop.of(level, image.gameTime, WHOLE_LEVEL));
 			planChunks(level, image);
 		}
-		entities = EntityWork.stage(session, request, live, held, server.registryAccess());
+		entities = EntityWork.stage(session, request, live, held, server.registryAccess(),
+				PendingStore.tombstoneAdmission(PendingStore.existingGlobal(server)));
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
 			UUID uuid = player.getUUID();
 			EntityImage marked = session.players.get(uuid);
@@ -467,12 +473,16 @@ public final class WholeWorldRewind implements RewindTransaction {
 			}
 			applyChunks();
 			PendingStore.Publication global = publication(PendingStore.global(server));
+			recordRiders(server);
 			EntityWork.apply(runtime, entities, global.reserveEpoch());
+			Set<UUID> reloading = new HashSet<>();
 			for (PlayerStep step : players) {
 				ServerPlayer player = requirePlayer(step.uuid());
 				playersReloaded.add(step);
+				reloading.add(step.uuid());
 				mount(PlayerWork.reload(runtime, player, step.marked(), session, request), step.marked());
 			}
+			keepSeats(reloading);
 			WorldDataWork.apply(worldData);
 			preparePending(global);
 			applied = true;
@@ -541,6 +551,46 @@ public final class WholeWorldRewind implements RewindTransaction {
 		chunk.setUnsaved(true);
 	}
 
+	// Players are not part of the entity work, so a vehicle it takes out drops them.
+	private void recordRiders(MinecraftServer server) {
+		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+			Entity vehicle = player.getVehicle();
+			if (vehicle != null) {
+				riders.add(new Rider(player.getUUID(), vehicle.getUUID(), vehicle.position(),
+						vehicle.getPassengers().indexOf(player), vehicle.getPassengers().size()));
+			}
+		}
+		// the first seat steers
+		riders.sort(Comparator.comparingInt(Rider::seat));
+	}
+
+	/**
+	 * A rider the rewind does not restore keeps his seat in a vehicle put back where it is, if it still has room for
+	 * him. One that goes back elsewhere goes without him: he stays where he is, as the rewind leaves him.
+	 */
+	private void keepSeats(Set<UUID> reloading) {
+		for (Rider rider : riders) {
+			ServerPlayer player = runtime.server.getPlayerList().getPlayer(rider.player());
+			if (player == null || !player.isAlive() || reloading.contains(rider.player()) || player.getVehicle() != null) {
+				continue;
+			}
+			Entity vehicle = player.serverLevel().getEntity(rider.vehicle());
+			if (vehicle != null && vehicle != player && !vehicle.isRemoved()
+					&& vehicle.position().distanceToSqr(rider.at()) < 1.0 && vehicle.getPassengers().size() < rider.seats()) {
+				player.startRiding(vehicle, true);
+			}
+		}
+	}
+
+	private void remount(Rider rider) {
+		ServerPlayer player = runtime.server.getPlayerList().getPlayer(rider.player());
+		Entity vehicle = player != null ? player.serverLevel().getEntity(rider.vehicle()) : null;
+		if (vehicle != null && vehicle != player && !vehicle.isRemoved() && player.getVehicle() != vehicle
+				&& !player.startRiding(vehicle, true)) {
+			throw new IllegalStateException("Could not remount history player " + player.getUUID());
+		}
+	}
+
 	private void mount(ServerPlayer player, EntityImage image) {
 		if (image.vehicle() == null || !player.level().dimension().equals(image.dimension())) {
 			return;
@@ -573,6 +623,10 @@ public final class WholeWorldRewind implements RewindTransaction {
 			}
 			recovery.attempt(() -> EntityWork.undo(runtime, entities));
 			// The player's former vehicle may itself just have been recreated.
+			for (Rider rider : riders) {
+				recovery.attempt(() -> remount(rider));
+			}
+			riders.clear();
 			for (PlayerStep step : playersReloaded) {
 				recovery.attempt(() -> mount(requirePlayer(step.uuid()), step.before()));
 			}

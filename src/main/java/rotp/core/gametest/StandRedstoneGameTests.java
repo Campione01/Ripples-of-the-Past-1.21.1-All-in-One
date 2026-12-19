@@ -10,6 +10,9 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ButtonBlock;
 import net.minecraft.world.level.block.LeverBlock;
+import net.minecraft.world.level.block.RedstoneLampBlock;
+import net.minecraft.world.level.block.TrapDoorBlock;
+import net.minecraft.world.level.block.TripWireHookBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.AttachFace;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -17,6 +20,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.core.api.interplay.InterplayConfig;
+import rotp.core.api.interplay.StandRedstoneUtil;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.core.JojoMod;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
@@ -120,6 +124,65 @@ public final class StandRedstoneGameTests {
 			feature.set(wasEnabled);
 			breaking.set(wasBreaking, scene.server);
 		}
+		helper.succeed();
+	}
+
+	// Every plate the punch counts as a device presses: a weighted one as one entity standing on it.
+	@GameTest(template = "empty", batch = "rotp_stand_redstone_plates")
+	public static void punchPressesAWeightedPlate(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		StandEntity stand = summon(scene, ModStands.STAR_PLATINUM.get());
+		BlockPos plate = scene.at(1, 2, 3);
+		scene.level.setBlockAndUpdate(plate.below(), Blocks.STONE.defaultBlockState());
+		scene.level.setBlockAndUpdate(plate, Blocks.LIGHT_WEIGHTED_PRESSURE_PLATE.defaultBlockState());
+		StandEntityPunch.hitBlockTarget(new ActionTarget(plate, Direction.UP), scene.level, stand, true);
+		BlockState pressed = scene.level.getBlockState(plate);
+		helper.assertTrue(pressed.is(Blocks.LIGHT_WEIGHTED_PRESSURE_PLATE) && pressed.getValue(BlockStateProperties.POWER) == 1
+				&& scene.level.getBlockTicks().hasScheduledTick(plate, Blocks.LIGHT_WEIGHTED_PRESSURE_PLATE),
+				"The punch did not press the weighted plate as one entity: " + pressed);
+		helper.runAfterDelay(11, () -> {
+			helper.assertTrue(scene.level.getBlockState(plate).getValue(BlockStateProperties.POWER) == 0,
+					"The weighted plate was not released after its own 10 ticks");
+			helper.succeed();
+		});
+	}
+
+	// As its own redstone does, a pulled hook powers the block it hangs on, not the one under it.
+	@GameTest(template = "empty", batch = "rotp_stand_redstone_hook")
+	public static void aPunchedHookPowersTheBlockItHangsOn(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		StandEntity stand = summon(scene, ModStands.STAR_PLATINUM.get());
+		BlockPos hook = scene.at(3, 2, 1);
+		BlockPos wall = hook.south();
+		BlockPos lamp = wall.south();
+		scene.level.setBlockAndUpdate(wall, Blocks.STONE.defaultBlockState());
+		scene.level.setBlockAndUpdate(lamp, Blocks.REDSTONE_LAMP.defaultBlockState());
+		scene.level.setBlockAndUpdate(hook, Blocks.TRIPWIRE_HOOK.defaultBlockState()
+				.setValue(TripWireHookBlock.FACING, Direction.NORTH));
+		StandEntityPunch.hitBlockTarget(new ActionTarget(hook, Direction.NORTH), scene.level, stand, true);
+		helper.assertTrue(scene.level.getBlockState(hook).getValue(TripWireHookBlock.POWERED),
+				"Fixture: the punch did not pull the hook");
+		helper.assertTrue(scene.level.getBlockState(lamp).getValue(RedstoneLampBlock.LIT),
+				"The hook did not power the block it hangs on");
+		helper.succeed();
+	}
+
+	// A panel a hand opens is a device whatever it is made of; one that needs redstone is struck like any block.
+	@GameTest(template = "empty", batch = "rotp_stand_redstone_panels")
+	public static void punchOpensCopperPanelsButNotIron(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		StandEntity stand = summon(scene, ModStands.STAR_PLATINUM.get());
+		BlockPos copper = scene.at(1, 2, 3);
+		scene.level.setBlockAndUpdate(copper, Blocks.COPPER_TRAPDOOR.defaultBlockState());
+		StandEntityPunch.hitBlockTarget(new ActionTarget(copper, Direction.NORTH), scene.level, stand, true);
+		BlockState opened = scene.level.getBlockState(copper);
+		helper.assertTrue(opened.is(Blocks.COPPER_TRAPDOOR) && opened.getValue(TrapDoorBlock.OPEN),
+				"The punch did not open the copper trapdoor: " + opened);
+		BlockPos iron = scene.at(3, 2, 3);
+		scene.level.setBlockAndUpdate(iron, Blocks.IRON_TRAPDOOR.defaultBlockState());
+		helper.assertTrue(!StandRedstoneUtil.punch(scene.level, stand, new ActionTarget(iron, Direction.NORTH))
+				&& !scene.level.getBlockState(iron).getValue(TrapDoorBlock.OPEN),
+				"An iron trapdoor was opened, or the punch did not go on to strike it");
 		helper.succeed();
 	}
 
