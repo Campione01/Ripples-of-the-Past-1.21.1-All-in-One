@@ -25,7 +25,60 @@ public final class HudLayoutMathSmokeTest {
 		clampingKeepsPlacedBoxesOnScreen();
 		outwardAnchorsFollowTheArm();
 		cornerAndWheelKeepTheirFixedPoint();
+		cornerDragTakesTheNearestStep();
+		scaledRectanglesCoverEveryPixel();
+		edgeBoxesKeepTheirLastPixel();
 		System.out.println("HUD layout math smoke test passed (" + checks + " checks).");
+	}
+
+	// a long thin bar dragged by its corner to half its width: the half-size step puts the corner 6 px from the pointer, the
+	// unchanged one 76 px
+	private static void cornerDragTakesTheNearestStep() {
+		HudBox bar = new HudBox(0, 0, 152, 12);
+		check(HudPlacementMath.stepsToReach(bar, bar, 76, 12, true, true, 2) == 1, "the corner goes nearest the pointer");
+		HudBox moved = new HudBox(200, 100, 152, 12);
+		check(HudPlacementMath.stepsToReach(moved, bar, moved.right() - 76, moved.bottom() - 12, false, false, 2) == 1,
+				"from the top-left corner as well");
+		check(HudPlacementMath.stepsToReach(bar, bar, 304, 0, true, true, 2) == 4, "and twice as wide: the largest step");
+	}
+
+	// a rectangle of the element's own coordinates on the screen covers every pixel it touches there
+	private static void scaledRectanglesCoverEveryPixel() {
+		Placement.Fixed half = new Placement.Fixed(true, true, new HudBox(0, 0, 40, 20), new HudBox(0, 0, 60, 30), 1.5F);
+		check(half.toScreen(new HudBox(1, 0, 6, 4)).equals(new HudBox(1, 0, 10, 6)),
+				"[1.5, 10.5) scaled covers the pixels 1 to 10: " + half.toScreen(new HudBox(1, 0, 6, 4)));
+		Placement.Fixed third = new Placement.Fixed(true, true, new HudBox(0, 0, 30, 30), new HudBox(10, 10, 20, 20), 2.0F / 3);
+		check(third.toScreen(new HudBox(3, 3, 3, 3)).equals(new HudBox(12, 12, 2, 2)),
+				"edges that fall on pixel lines stay there at 2/3: " + third.toScreen(new HudBox(3, 3, 3, 3)));
+		check(third.toScreen(new HudBox(3, 3, 0, 3)).w() == 0 && half.toScreen(new HudBox(1, 1, 2, 0)).h() == 0,
+				"an empty rectangle stays empty");
+		check(Placement.IDENTITY.toScreen(new HudBox(5, 7, 11, 13)).equals(new HudBox(5, 7, 11, 13)), "unscaled, unchanged");
+	}
+
+	// R775 gptui N6/N7: a scaled box holds all that is drawn, so one placed against the right or bottom edge keeps its last
+	// screen pixel; a pushed box exactly as wide or tall as the screen comes back onto it
+	private static void edgeBoxesKeepTheirLastPixel() {
+		for (int g = 1; g <= 6; g++) {
+			for (int k = HudPlacementMath.scaleSteps(HudPlacementMath.MIN_SCALE, g); k <= 2 * g; k++) {
+				for (int length = 0; length <= 64; length++) {
+					int scaled = HudPlacementMath.scaled(length, k, g);
+					check(scaled * g >= length * k && (scaled - 1) * g < length * k || length == 0 && scaled == 0,
+							"the scaled box does not hold " + length + " at " + k + "/" + g + ": " + scaled);
+				}
+				HudFrameState frame = frame(641, 397, g);
+				Placement.Fixed placed = HudResolver.resolve(spec(HudAnchor.TOP_LEFT), new HudBox(0, 0, 20, 11),
+						new HudPlacement(5000, 5000, k / (float) g), null, frame);
+				check(placed.screenBox().right() == frame.width() && placed.screenBox().bottom() == frame.height()
+						&& placed.screenBox().x() + 20 * (double) k / g <= frame.width() + 1e-9
+						&& placed.screenBox().y() + 11 * (double) k / g <= frame.height() + 1e-9,
+						"a box against the edge is drawn past it at " + k + "/" + g + ": " + placed.screenBox());
+			}
+		}
+		HudFrameState frame = frame(320, 240, 2);
+		check(HudResolver.clampPushed(new HudBox(7, 9, 320, 20), frame).x() == 0
+				&& HudResolver.clampPushed(new HudBox(7, 9, 20, 240), frame).y() == 0,
+				"a pushed box as wide or tall as the screen stays pushed off it");
+		check(HudResolver.clampPushed(new HudBox(7, 9, 321, 20), frame).x() == 7, "a box wider than the screen is moved");
 	}
 
 	static HudFrameState frame(int width, int height, int guiScale) {
@@ -131,8 +184,8 @@ public final class HudLayoutMathSmokeTest {
 				check(effective >= 0.5F && effective <= 2, "effective scale within [0.5, 2] at G" + g + " for " + scale);
 				Placement.Fixed placed = HudResolver.resolve(spec(HudAnchor.TOP_LEFT), box, new HudPlacement(0, 0, scale), null, frame);
 				check(isWhole(placed.scale() * g, k), "drawn scale is whole steps at G" + g + " for " + scale);
-				check(placed.screenBox().w() == Math.round(37 * (double) k / g) && placed.screenBox().h() == Math.round(23 * (double) k / g),
-						"scaled box is whole pixels at G" + g + " for " + scale);
+				check(placed.screenBox().w() == Math.ceilDiv(37 * k, g) && placed.screenBox().h() == Math.ceilDiv(23 * k, g),
+						"scaled box is the whole pixels that hold it at G" + g + " for " + scale);
 			}
 		}
 		check(HudPlacementMath.scaleSteps(0.5F, 6) == 3 && HudPlacementMath.scaleSteps(2, 6) == 12

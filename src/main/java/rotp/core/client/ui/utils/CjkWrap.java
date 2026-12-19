@@ -65,8 +65,8 @@ public final class CjkWrap {
 			}
 			lines.add(new int[] { start, end });
 			start = end;
-			// a space the line broke at starts nothing
-			while (start < to && c[start] == ' ' && end < to && isCjk(c[Math.max(0, end - 1)])) {
+			// a space the line broke at starts nothing, after Chinese or after a word that filled the line
+			while (start < to && c[start] == ' ' && end < to) {
 				start++;
 			}
 		}

@@ -42,6 +42,7 @@ public final class CjkWrapSmokeTest {
 		aLineIsFilledToTheEdge();
 		anOrdinalStaysWhole();
 		newlinesAndEmptyText();
+		aWrappedLineStartsWithNoSpace();
 		noTextIsDrawnSmaller();
 		everyTextWrapGoesThroughTheCjkWrap();
 		System.out.println("CjkWrapSmokeTest passed");
@@ -214,6 +215,14 @@ public final class CjkWrapSmokeTest {
 		check(wrap("甲\n\n乙", 90).equals(List.of("甲", "", "乙")), "an empty line stays");
 		check(wrap("", 90).equals(List.of("")), "an empty text is one empty line");
 		check(wrap("ABCDEFGHIJKLMNOP", 30).size() > 1, "a word wider than the box is broken, not lost");
+	}
+
+	// R775 gptui-2 N2: a word that fills the line to its edge breaks at the space after it, and the next line starts with
+	// the next word, not with that space alone
+	private static void aWrappedLineStartsWithNoSpace() {
+		check(wrap("abcde fghij猫", 30).equals(List.of("abcde", "fghij", "猫")), "a line of spaces: " + wrap("abcde fghij猫", 30));
+		check(wrap("abcde   fg", 30).equals(List.of("abcde", "fg")), "a line starts with spaces: " + wrap("abcde   fg", 30));
+		check(wrap("  abc", 60).equals(List.of("  abc")), "a paragraph's own leading spaces are lost: " + wrap("  abc", 60));
 	}
 
 	private static void noTextIsDrawnSmaller() {

@@ -1700,6 +1700,8 @@ public class PowerHudControlsElement extends HudElement {
 	}
 
 	public static Component getKeyName(ClientKey key) {
+		// an unbound use key (ClientInputBind.getKey) reaches here from the nullable overloads
+		if (key == null) return NOT_BOUND;
 		if (key == InputHandler.LMB) {
 			return Component.literal(Character.toString(IconSymbols.LMB_CLICK_LARGE));
 		}

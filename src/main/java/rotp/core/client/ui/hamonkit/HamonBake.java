@@ -20,7 +20,8 @@ public final class HamonBake {
 
 	/**
 	 * hamon_window.png ({@code width} wide) with its window ({@link HamonLayout#SOURCE_WIDTH} x
-	 * {@link HamonLayout#SOURCE_HEIGHT} at 0, 0) themed; the bar parts below it stay as they are.
+	 * {@link HamonLayout#SOURCE_HEIGHT} at 0, 0 of its {@link HamonKitTextures#SIZE} square, as many times larger as a
+	 * resource pack's file is) themed; the bar parts below it stay as they are.
 	 */
 	public static int[] window(int[] source, int width, HamonTheme theme) {
 		int[] out = source.clone();
@@ -29,8 +30,11 @@ public final class HamonBake {
 		Integer trim = theme.spec.trim();
 		int dark = trim != null ? 0xFF000000 | HamonColors.scaled(trim, 0.55) : 0;
 		int light = trim != null ? 0xFF000000 | trim : 0;
-		for (int y = 0; y < HamonLayout.SOURCE_HEIGHT; y++) {
-			for (int x = 0; x < HamonLayout.SOURCE_WIDTH; x++) {
+		int height = source.length / width;
+		int windowWidth = Math.min(width, HamonLayout.SOURCE_WIDTH * width / HamonKitTextures.SIZE);
+		int windowHeight = Math.min(height, HamonLayout.SOURCE_HEIGHT * height / HamonKitTextures.SIZE);
+		for (int y = 0; y < windowHeight; y++) {
+			for (int x = 0; x < windowWidth; x++) {
 				int i = y * width + x;
 				if (trim != null && isTrimDark(source[i])) {
 					out[i] = dark;

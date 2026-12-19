@@ -1028,6 +1028,7 @@ dependencies {
     def natives = os.contains('win') ? 'natives-windows' : os.contains('mac') ? 'natives-macos' : 'natives-linux'
     bootstrapSmokeNatives "org.lwjgl:lwjgl:3.3.3:${natives}"
     bootstrapSmokeNatives "org.lwjgl:lwjgl-stb:3.3.3:${natives}"
+    bootstrapSmokeNatives "org.lwjgl:lwjgl-glfw:3.3.3:${natives}"
 }
 def bootstrapSmoke = { JavaExec task ->
     task.classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath + configurations.bootstrapSmokeNatives + files(
@@ -1095,8 +1096,12 @@ tasks.register('classicLookSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies the classic look against the official 0.4 screens: skin colours, textures, skins tab, Stand info page and clothes.'
     dependsOn tasks.named('testClasses')
-    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    // the key buttons' check loads InputConstants, whose GLFW lookups load the LWJGL natives
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath + configurations.bootstrapSmokeNatives
     mainClass = 'rotp.core.client.ui.ClassicLookSmokeTest'
+    def dir = layout.buildDirectory.dir('bootstrap-smoke/classicLookSmokeTest').get().asFile
+    systemProperty 'org.lwjgl.system.SharedLibraryExtractPath', dir.path
+    doFirst { dir.mkdirs() }
 }
 
 tasks.register('paperInkSmokeTest', JavaExec) {

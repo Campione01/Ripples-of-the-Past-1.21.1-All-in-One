@@ -67,11 +67,25 @@ public interface Placement extends AutoCloseable {
 			return new ScreenRectangle(box.x(), box.y(), box.w(), box.h());
 		}
 
+		// every pixel the scaled rectangle touches: its near edges floored, its far edges ceiled (an empty one stays empty)
 		@Override
 		public HudBox toScreen(HudBox local) {
-			int x = (int) Math.floor(screenBox.x() + (local.x() - defaultBox.x()) * scale);
-			int y = (int) Math.floor(screenBox.y() + (local.y() - defaultBox.y()) * scale);
-			return new HudBox(x, y, Math.round(local.w() * scale), Math.round(local.h() * scale));
+			int x = (int) Math.floor(screenX(local.x()) + EDGE_SLACK);
+			int y = (int) Math.floor(screenY(local.y()) + EDGE_SLACK);
+			int right = local.w() > 0 ? (int) Math.ceil(screenX(local.right()) - EDGE_SLACK) : x;
+			int bottom = local.h() > 0 ? (int) Math.ceil(screenY(local.bottom()) - EDGE_SLACK) : y;
+			return new HudBox(x, y, Math.max(0, right - x), Math.max(0, bottom - y));
+		}
+
+		// the float scale (2/3 is 0.6666667) must not push an edge that falls on a pixel line onto the next pixel
+		private static final double EDGE_SLACK = 1.0E-4;
+
+		private double screenX(int localX) {
+			return screenBox.x() + (localX - defaultBox.x()) * (double) scale;
+		}
+
+		private double screenY(int localY) {
+			return screenBox.y() + (localY - defaultBox.y()) * (double) scale;
 		}
 
 		@Override

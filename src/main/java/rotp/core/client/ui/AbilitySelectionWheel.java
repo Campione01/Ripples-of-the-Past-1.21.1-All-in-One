@@ -694,7 +694,7 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 		}
 		GuiIcon icon = ringSlot ? barPowerIcon() : null;
 		WheelHollowReadout.Layout layout = WheelHollowReadout.layout(widths, font.lineHeight, icon != null,
-				(this.width / 2 - centreX) / (double) wheelScale, (this.height / 2 - centreY) / (double) wheelScale);
+				(this.width / 2 - centreX) / (double) wheelScale, (this.height / 2 - centreY) / (double) wheelScale, wheelScale);
 		if (layout == null) {
 			return false;
 		}

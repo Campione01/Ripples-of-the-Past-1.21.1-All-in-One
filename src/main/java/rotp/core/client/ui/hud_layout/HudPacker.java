@@ -360,6 +360,18 @@ public final class HudPacker {
 					boxes.add(frame.ref(HudRef.HOTBAR_OFF));
 				}
 			}
+			case BOTTOM_LEFT -> {
+				// on a narrow screen the corner reaches the hotbar's side slots, or the hotbar and the status column over it
+				HudBox hotbar = frame.ref(HudRef.HOTBAR);
+				boxes.add(HudBox.ofEdges(hotbar.x(), Math.min(hotbar.y(), frame.ref(HudRef.STATUS_TOP).y()), hotbar.right(),
+						hotbar.bottom()));
+				if (frame.attackIndicator() == AttackIndicatorStatus.HOTBAR) {
+					boxes.add(frame.ref(HudRef.HOTBAR_MAIN));
+				}
+				if (frame.offhandHeld()) {
+					boxes.add(frame.ref(HudRef.HOTBAR_OFF));
+				}
+			}
 			case CROSSHAIR_RIGHT, CROSSHAIR_LEFT -> boxes.add(frame.ref(HudRef.CROSSHAIR));
 			case CROSSHAIR_BELOW -> {
 				boxes.add(frame.ref(HudRef.CROSSHAIR));

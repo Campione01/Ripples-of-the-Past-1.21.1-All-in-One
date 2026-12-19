@@ -15,6 +15,7 @@ import rotp.core.client.ui.hud_power.PowerHud;
 import rotp.core.client.ui.utils.GuiIcon;
 import rotp.core.core.JojoMod;
 import rotp.core.init.power.ModPlayerPowers;
+import rotp.core.mixin.client.screen.ChatScreenSuggestionsAccessor;
 import rotp.core.network.c2s.ClRPSGameInputPacket;
 import rotp.core.network.c2s.ClRPSPickThoughtsPacket;
 import rotp.core.powersystem.PowerClass;
@@ -68,6 +69,8 @@ public class RockPaperScissorsScreen extends ChatScreen {
 
     @Nullable private Button cheatButton;
     @Nullable private Pick pickClicked;
+    // the pick the arrow keys chose while the chat line is empty: the picks are drawn, not buttons Tab could reach
+    @Nullable private Pick keyPick;
     private int windowX;
     private int windowY;
 
@@ -157,6 +160,25 @@ public class RockPaperScissorsScreen extends ChatScreen {
         }
         int index = (mouseX - x0) / BUTTON;
         return index < Pick.values().length ? Pick.values()[index] : null;
+    }
+
+    /** Left and Right step through the picks, round the row; null for any other key. */
+    @Nullable
+    static Pick keyStep(@Nullable Pick current, int keyCode) {
+        int step = keyCode == GLFW.GLFW_KEY_RIGHT ? 1 : keyCode == GLFW.GLFW_KEY_LEFT ? -1 : 0;
+        if (step == 0) {
+            return null;
+        }
+        Pick[] picks = Pick.values();
+        if (current == null) {
+            return step > 0 ? picks[0] : picks[picks.length - 1];
+        }
+        return picks[Math.floorMod(current.ordinal() + step, picks.length)];
+    }
+
+    /** Whether the point is on the window, which lies over the chat's lines. */
+    static boolean onWindow(int windowX, int windowY, double mouseX, double mouseY) {
+        return mouseX >= windowX && mouseX < windowX + WIDTH && mouseY >= windowY && mouseY < windowY + HEIGHT;
     }
 
     /** The pick's icon in rock_paper_scissors.png; the player's row at v 129, the opponent's at v 145. */
@@ -250,9 +272,10 @@ public class RockPaperScissorsScreen extends ChatScreen {
         }
         if (picking()) {
             Pick hovered = hoveredPick(mouseX, mouseY);
+            Pick lit = hovered != null ? hovered : keyPick;
             for (Pick pick : Pick.values()) {
                 int x = windowX + PICKS_X + pick.ordinal() * BUTTON;
-                int u = pickClicked != null ? (pick == pickClicked ? BUTTON : 0) : pick == hovered ? 2 * BUTTON : 0;
+                int u = pickClicked != null ? (pick == pickClicked ? BUTTON : 0) : pick == lit ? 2 * BUTTON : 0;
                 gui.blit(WINDOW, x, y - 1, u, HEIGHT, BUTTON, BUTTON);
                 gui.blit(WINDOW, x + 1, y, iconU(pick), HEIGHT, ICON, ICON);
             }
@@ -340,16 +363,28 @@ public class RockPaperScissorsScreen extends ChatScreen {
     // 1.16: a pick is made when the button pressed is the one released over
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        // a click on the window is the window's, never a chat link's under it; only the command suggestions lie over it
+        if (!onWindow(windowX, windowY, mouseX, mouseY)) {
+            return super.mouseClicked(mouseX, mouseY, button);
+        }
+        if (((ChatScreenSuggestionsAccessor) this).jojo_ripples$commandSuggestions().mouseClicked(mouseX, mouseY, button)) {
+            return true;
+        }
         Pick pick = button == 0 ? hoveredPick((int) mouseX, (int) mouseY) : null;
         if (pick != null) {
             pickClicked = pick;
-            return true;
         }
-        return super.mouseClicked(mouseX, mouseY, button);
+        else if (cheatButton != null) {
+            cheatButton.mouseClicked(mouseX, mouseY, button);
+        }
+        return true;
     }
 
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (button != 0) {
+            return super.mouseReleased(mouseX, mouseY, button);
+        }
         Pick clicked = pickClicked;
         pickClicked = null;
         if (clicked != null && clicked == hoveredPick((int) mouseX, (int) mouseY)) {
@@ -360,6 +395,9 @@ public class RockPaperScissorsScreen extends ChatScreen {
     }
 
     private void updateCheatButton() {
+        if (!picking()) {
+            keyPick = null;
+        }
         if (cheatButton != null) {
             PowerClass<?> cheatPower = currentCheatPower();
             cheatButton.visible = STATE.active && cheatPower != null;
@@ -372,7 +410,8 @@ public class RockPaperScissorsScreen extends ChatScreen {
         if (!STATE.active || !STATE.opponentCanReadThoughts) {
             return;
         }
-        Pick thought = pickClicked != null ? pickClicked : hoveredPick(mouseX, mouseY);
+        Pick hovered = hoveredPick(mouseX, mouseY);
+        Pick thought = pickClicked != null ? pickClicked : hovered != null ? hovered : keyPick;
         if (thought != STATE.lastSentThoughtsPick) {
             STATE.lastSentThoughtsPick = thought;
             PacketDistributor.sendToServer(
@@ -442,13 +481,32 @@ public class RockPaperScissorsScreen extends ChatScreen {
             onClose();
             return true;
         }
+        boolean enter = keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER;
+        // with the chat line empty, Left and Right choose a pick and Enter makes it
+        if (picking() && input.getValue().isEmpty()) {
+            Pick stepped = keyStep(keyPick, keyCode);
+            if (stepped != null) {
+                keyPick = stepped;
+                if (minecraft != null) {
+                    minecraft.getNarrator().sayNow(pickName(stepped));
+                }
+                return true;
+            }
+            if (enter && keyPick != null) {
+                sendPick(keyPick);
+                keyPick = null;
+                return true;
+            }
+        }
         // 1.16: Enter sends the chat line and the match stays open
-        if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
+        if (enter) {
             handleChatInput(input.getValue(), true);
-            input.setValue("");
             if (minecraft != null) {
+                // as a chat screen opened anew: Up brings back the line just sent
+                moveInHistory(minecraft.gui.getChat().getRecentChat().size());
                 minecraft.gui.getChat().resetChatScroll();
             }
+            input.setValue("");
             return true;
         }
         return super.keyPressed(keyCode, scanCode, modifiers);

@@ -1,5 +1,7 @@
 package rotp.core.client.ui.hud_power;
 
+import java.util.function.ToIntFunction;
+
 import javax.annotation.Nullable;
 
 import rotp.core.compat.v1_21_4.missingmethods.ARGB;
@@ -117,8 +119,16 @@ public final class BarReadout {
 
 	/** The widest the number gets for this maximum, so what packs beside it never moves as the digits change. */
 	public static int width(Font font, float max) {
-		String digits = String.valueOf((int) max).replaceAll("[0-9]", "0");
-		return Math.max(font.width(digits + "/" + digits), font.width(infinite()));
+		return Math.max(numberWidth(font::width, max), font.width(infinite()));
+	}
+
+	/** Every digit as wide as the font's widest: a resource pack's font need not draw them all alike. */
+	static int numberWidth(ToIntFunction<String> width, float max) {
+		int widest = 0;
+		for (char digit = '0'; digit <= '9'; digit++) {
+			widest = Math.max(widest, width.applyAsInt(String.valueOf(digit)));
+		}
+		return 2 * String.valueOf((int) max).length() * widest + width.applyAsInt("/");
 	}
 
 	public static Component infinite() {

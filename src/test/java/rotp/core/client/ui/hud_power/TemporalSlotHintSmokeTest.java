@@ -7,6 +7,10 @@ import java.util.List;
 
 import rotp.core.api.temporal.TemporalSuspension;
 import rotp.core.api.temporal.TemporalSuspension.Settings;
+import rotp.core.client.input.controlscheme.ClientKey;
+import rotp.core.client.input.controlscheme.VariationKey.InputModifier;
+
+import net.neoforged.neoforge.client.settings.KeyModifier;
 
 /**
  * R773 FE redo of the TS-SUSPEND frontend: the line under the hotbar tells the Temporary Cancels left and the time kept, the
@@ -24,6 +28,15 @@ public final class TemporalSlotHintSmokeTest {
 		verifyHintFollowsTheSession();
 		verifyCrosshairColours();
 		verifyHudWiring();
+		verifyUnboundKeyNamed();
+	}
+
+	// the skill bar names "use ability" every frame: unbound, its key is null (ClientInputBind.getKey)
+	private static void verifyUnboundKeyNamed() {
+		require(PowerHudControlsElement.getKeyName((ClientKey) null) == PowerHudControlsElement.NOT_BOUND
+						&& PowerHudControlsElement.getKeyName(null, KeyModifier.NONE) == PowerHudControlsElement.NOT_BOUND
+						&& PowerHudControlsElement.getKeyName(null, InputModifier.VARIATION) == PowerHudControlsElement.NOT_BOUND,
+				"an unbound key reads as not bound");
 	}
 
 	private static void verifyHintFollowsTheSession() {

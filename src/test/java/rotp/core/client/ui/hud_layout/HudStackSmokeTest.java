@@ -24,11 +24,13 @@ public final class HudStackSmokeTest {
 		skillBarGoesUnderItsBand();
 		obstaclesAreKeptClear();
 		laterStacksKeepOffEarlierOnes();
+		bottomLeftKeepsOffTheHotbar();
 		messagesStayUnderTheCrosshair();
 		bossBarsMoveRightOffTheColumn();
 		xpSlotGoesToTheHighestPriority();
 		statusRowsReserveOnlyWhileUnmoved();
 		classicLookPacksAsTheOfficial();
+		visibilityTestsMayAskWhatShows();
 		System.out.println("HUD stack smoke test passed (" + checks + " checks).");
 	}
 
@@ -240,6 +242,35 @@ public final class HudStackSmokeTest {
 		HudPacker.Result roomy = pack(wide, List.of(shell, member(corner.id(), HudStack.BOTTOM_LEFT, HudTier.TRANSIENT,
 				new HudBox(7, 400 - 60, 125, 55))));
 		check(!roomy.pushed(corner.id()), "with room, nothing moves");
+	}
+
+	// at the default window (854x480, GUI 427x240) the offhand frame starts at x 93, inside the training lines' corner
+	private static void bottomLeftKeepsOffTheHotbar() {
+		HudFrameState window = frame(427, 240);
+		HudBox training = CoreHudLayout.hamonTraining(window, 0, 4, 0);
+		HudSpec corner = member("jojo_ripples:hamon_training", HudStack.BOTTOM_LEFT, HudTier.TRANSIENT, training);
+		HudSpec notices = member("jojo_ripples:notifications", HudStack.BOTTOM_LEFT, HudTier.TRANSIENT,
+				CoreHudLayout.notifications(window, 2, 200));
+		check(at(pack(window, List.of(corner)), corner.id()).equals(training), "nothing in the offhand: the corner stays");
+		HudFrameState offhand = window.withOffhand(true);
+		HudPacker.Result held = pack(offhand, List.of(corner));
+		check(at(held, corner.id()).bottom() == offhand.ref(HudRef.HOTBAR_OFF).y() - 2,
+				"an item in the offhand: the corner goes up over its frame by the gap");
+		HudFrameState indicator = window.withArm(false).withIndicator(AttackIndicatorStatus.HOTBAR);
+		check(at(pack(indicator, List.of(corner)), corner.id()).bottom() == indicator.ref(HudRef.HOTBAR_MAIN).y() - 2,
+				"left-handed, the hotbar attack indicator's slot is on the left: the corner goes up over it");
+		check(at(pack(window.withIndicator(AttackIndicatorStatus.HOTBAR), List.of(corner)), corner.id()).equals(training),
+				"right-handed it is on the right: the corner stays");
+		HudFrameState narrow = frame(320, 240);
+		check(at(pack(narrow, List.of(corner)), corner.id()).bottom() == 240 - 39 - 2,
+				"at 320 wide it reaches the hotbar: it goes over the hotbar and the hearts above it");
+		for (HudFrameState frame : List.of(offhand, indicator, narrow, narrow.withOffhand(true).withIndicator(AttackIndicatorStatus.HOTBAR))) {
+			HudPacker.Result result = pack(frame, List.of(corner, notices));
+			for (HudBox vanilla : HudPacker.obstacles(HudStack.BOTTOM_LEFT, frame)) {
+				check(!at(result, corner.id()).overlaps(vanilla) && !at(result, notices.id()).overlaps(vanilla),
+						"the bottom-left corner covers a vanilla box at " + frame.width() + " wide: " + vanilla);
+			}
+		}
 	}
 
 	// riding with air at 480x270 the action bar rises to the crosshair: the lines over it do not fly over the crosshair
@@ -475,6 +506,26 @@ public final class HudStackSmokeTest {
 		HudPacker.Result packed = pack(frame.withBossBars(oneBar), List.of(rangeSpec, staminaSpec));
 		check(packed.bossBarShift() == 301 + 50 + 4 - 229 && packed.bossBars().equals(oneBar.moved(126, 0)),
 				"classic, packed: 126 right, past the range, not down");
+	}
+
+	// an add-on's visibility test may ask HudLayout what shows: asking about an element that never claims the XP slot needs no
+	// packing, and asking about the slot while it is being packed is refused (the asker counts as hidden) instead of packing again
+	private static void visibilityTestsMayAskWhatShows() {
+		HudLayout.beginFrame(frame(640, 400));
+		HudSpec bar = member("jojo_ripples:test_bar", HudStack.TOP_LEFT, HudTier.PERSISTENT, new HudBox(10, 60, 30, 10));
+		HudSpec follower = HudSpec.builder("addon:test_follower", "addon").stack(HudStack.TOP_LEFT, HudTier.TRANSIENT)
+				.box(frame -> new HudBox(10, 80, 30, 10)).visible(() -> HudLayout.shown(bar.id())).build();
+		HudSpec claimant = claimant("addon:test_claimant", 3);
+		HudSpec asker = HudSpec.builder("addon:test_asker", "addon").stack(HudStack.TOP_LEFT, HudTier.TRANSIENT)
+				.box(frame -> new HudBox(10, 100, 30, 10)).visible(() -> !HudLayout.isSlotLoser(claimant.id())).build();
+		for (HudSpec spec : List.of(bar, follower, claimant, asker)) {
+			HudLayout.register(spec);
+		}
+		check(HudLayout.shown(follower.id()), "an element that shows while another shows");
+		check(HudLayout.hidesVanillaExperience() && !HudLayout.isSlotLoser(claimant.id()),
+				"a test asking about the XP slot while it is packed does not pack again: the claimant still takes the slot");
+		HudLayout.beginFrame(frame(640, 400));
+		check(HudLayout.shown(follower.id()) && HudLayout.shown(claimant.id()), "and the next frame packs as well");
 	}
 
 	private static void check(boolean condition, String message) {

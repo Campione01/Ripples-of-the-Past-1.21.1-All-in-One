@@ -5,14 +5,25 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.List;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
+import com.mojang.blaze3d.platform.InputConstants;
+
+import org.lwjgl.glfw.GLFW;
 
 import rotp.core.client.standskin.StandSkinColors;
+import rotp.core.client.ui.screen_widgets.ToggleButton;
+import rotp.core.client.ui.screen_widgets.ToggleSwitch;
+
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.gui.components.AbstractButton;
+import net.neoforged.neoforge.client.settings.KeyConflictContext;
 
 /**
  * The classic look (ClientModSettings.uiStyle CLASSIC, owner 12-16): a core screen the official Ripples of the Past for
@@ -31,6 +42,8 @@ public final class ClassicLookSmokeTest {
 		verifyStandInfoPage();
 		verifyClothes();
 		verifyStandToggles();
+		verifyKeyCapture();
+		verifyToggleKeys();
 		verifyMenuFrame();
 		verifyCreativeSections();
 		verifyPoseColumn();
@@ -250,6 +263,54 @@ public final class ClassicLookSmokeTest {
 				"a key bound on the toggles screen is not saved with the game's options");
 		require(keys.contains("if(keyCode==GLFW.GLFW_KEY_ESCAPE){selectedKey.setKeyModifierAndCode(KeyModifier.NONE,InputConstants.UNKNOWN);"),
 				"Escape does not unbind the selected key");
+	}
+
+	// the toggles screen's key buttons: only a key pressed after its button was pressed binds it
+	private static void verifyKeyCapture() {
+		KeyMapping first = new KeyMapping("test.classic_key_first", KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM,
+				GLFW.GLFW_KEY_G, "test.controls");
+		KeyMapping second = new KeyMapping("test.classic_key_second", KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM,
+				GLFW.GLFW_KEY_J, "test.controls");
+		List<String> saved = new ArrayList<>();
+		KeybindsEditingUI keys = new KeybindsEditingUI() {
+			@Override
+			void save(KeyMapping keyBinding, InputConstants.Key input) {
+				saved.add(keyBinding.getName() + "=" + input.getValue());
+			}
+		};
+		int enter = GLFW.GLFW_KEY_ENTER;
+		int h = GLFW.GLFW_KEY_H;
+		// Tab to the button, Enter: the button is pressed on Enter's press, so only its release reaches the selected key
+		keys.select(first);
+		require(keys.keyReleased(enter, 28, 0) && keys.selectedKey == first && first.getKey().getValue() == GLFW.GLFW_KEY_G
+						&& saved.isEmpty(),
+				"the Enter that pressed a key's button unbinds the key instead of waiting for one: " + first.getKey() + " " + saved);
+		require(keys.keyPressed(h, 35, 0) && keys.keyReleased(h, 35, 0) && keys.selectedKey == null
+						&& first.getKey().getValue() == h && saved.equals(List.of("test.classic_key_first=" + h)),
+				"the key pressed after does not bind it: " + first.getKey() + " " + saved);
+		// a key pressed for one button, then another button pressed before it is let go
+		keys.select(first);
+		keys.keyPressed(GLFW.GLFW_KEY_K, 37, 0);
+		keys.select(second);
+		require(keys.keyReleased(GLFW.GLFW_KEY_K, 37, 0) && keys.selectedKey == second
+						&& second.getKey().getValue() == GLFW.GLFW_KEY_J && first.getKey().getValue() == h && saved.size() == 1,
+				"a key pressed for the first button binds the second: " + second.getKey() + " " + saved);
+		String source = compact(source("client/ui/KeybindsEditingUI.java"));
+		require(source.contains("Button.builder(CommonComponents.EMPTY,b->parent.select(keybind))"),
+				"a key's button selects its key without starting a fresh capture");
+	}
+
+	// R775 gptui-2 15: the switch and the eye are buttons, so Enter and Space flip them once Tab has brought the keys there
+	private static void verifyToggleKeys() {
+		boolean[] state = { false, true };
+		AbstractButton toggleSwitch = new ToggleSwitch(0, 0, () -> state[0], on -> state[0] = on);
+		AbstractButton eye = new ToggleButton(0, 0, () -> state[1], shown -> state[1] = shown);
+		toggleSwitch.onPress();
+		eye.onPress();
+		require(state[0] && !state[1], "pressing the switch or the eye does not flip it");
+		require(!toggleSwitch.keyPressed(GLFW.GLFW_KEY_A, 30, 0) && state[0], "a key other than Enter or Space flips the switch");
+		toggleSwitch.active = false;
+		require(!toggleSwitch.keyPressed(GLFW.GLFW_KEY_ENTER, 28, 0) && state[0], "an inactive switch takes Enter");
 	}
 
 	private static void verifyMenuFrame() {

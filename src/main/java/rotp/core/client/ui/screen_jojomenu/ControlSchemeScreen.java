@@ -97,7 +97,8 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 	// the sidebar of every power's abilities scrolls inside the window's right panel, with the paper bar at its edge
 	protected static final int SIDEBAR_LEFT = 229;
 	protected static final int SIDEBAR_TOP = 4;
-	protected static final int SIDEBAR_BOTTOM = 223;
+	// above the bottom buttons (BOTTOM_BUTTONS_Y): Add Key lies in the sidebar's column, and the icons drawn over it lost their clicks to it
+	protected static final int SIDEBAR_BOTTOM = 203;
 	protected static final int SIDEBAR_BAR_X = 310;
 	protected static final int KEYBIND_BAR_X = 222;
 	protected int sidebarScroll;

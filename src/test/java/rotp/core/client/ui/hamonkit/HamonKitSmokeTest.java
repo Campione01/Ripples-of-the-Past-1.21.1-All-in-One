@@ -42,8 +42,11 @@ public final class HamonKitSmokeTest {
 		CHECKS.put("derivedThemes", HamonKitSmokeTest::derivedThemes);
 		CHECKS.put("overrideFile", HamonKitSmokeTest::overrideFile);
 		CHECKS.put("lightInside", HamonKitSmokeTest::lightInside);
+		CHECKS.put("middlingInside", HamonKitSmokeTest::middlingInside);
+		CHECKS.put("textOnDarkInside", HamonKitSmokeTest::textOnDarkInside);
 		CHECKS.put("everyHueReads", HamonKitSmokeTest::everyHueReads);
 		CHECKS.put("bakedFrame", HamonKitSmokeTest::bakedFrame);
+		CHECKS.put("largerWindowFile", HamonKitSmokeTest::largerWindowFile);
 		CHECKS.put("windowSize", HamonKitSmokeTest::windowSize);
 		CHECKS.put("longBar", HamonKitSmokeTest::longBar);
 		CHECKS.put("kitFiles", HamonKitSmokeTest::kitFiles);
@@ -212,6 +215,34 @@ public final class HamonKitSmokeTest {
 				"the file's own frame was too dark for the title");
 	}
 
+	// a file's middling grey inside takes dark text: white reads 3.5:1 on #888888, so the states moved toward it all ended
+	// white, where black reads 5.9:1
+	private static void middlingInside() {
+		HamonTheme theme = new HamonTheme(new HamonTheme.Spec(0xFFFFFF, 0x888888, HamonTheme.QUILT_116, false, 0x55FF55,
+				0xFFFFFF, null, null, null, null), new int[] {0xFF888888}, 1);
+		check(theme.lightInside && !theme.shadow, "#888888 takes dark text without a shadow");
+		int[] tones = {0x888888};
+		for (int color : new int[] {theme.soft, theme.heading, theme.good, theme.wait, theme.bad}) {
+			check(HamonColors.worstContrast(color, tones) >= 4.5, String.format("#%06X reads 4.5:1 on #888888", color));
+		}
+		check(theme.good != theme.wait && theme.wait != theme.bad && theme.good != theme.bad,
+				String.format("the three states stay apart: #%06X #%06X #%06X", theme.good, theme.wait, theme.bad));
+	}
+
+	// a file's text colour on a dark inside is kept where it reads, and lifted until it does, as on a light inside
+	private static void textOnDarkInside() {
+		int[] dark = {0xFF202020};
+		HamonTheme kept = new HamonTheme(new HamonTheme.Spec(0xFFFFFF, 0x202020, HamonTheme.QUILT_116, false, 0x55FF55,
+				0xFFFFFF, null, 0xC0C0FF, null, null), dark, 1);
+		check(!kept.lightInside && kept.shadow, "#202020 takes light text with its shadow");
+		hex(kept.text, 0xC0C0FF, "the file's text, 9.5:1 on #202020");
+		HamonTheme lifted = new HamonTheme(new HamonTheme.Spec(0xFFFFFF, 0x202020, HamonTheme.QUILT_116, false, 0x55FF55,
+				0xFFFFFF, null, 0x404060, null, null), dark, 1);
+		check(HamonColors.worstContrast(lifted.text, new int[] {0x202020}) >= 7.0 && lifted.text != 0xFFFFFF,
+				String.format("the file's dim text lifted to 7:1, not replaced by white: #%06X", lifted.text));
+		check(theme(HamonTheme.NEUTRAL).text == 0xFFFFFF, "without a text colour, white");
+	}
+
 	// every hue, saturation and brightness of a skin colour gives a window that reads
 	private static void everyHueReads() {
 		int[] quilt = pixels(ASSETS.resolve("textures/gui/hamon_kit/pattern/quilt.png"));
@@ -270,6 +301,28 @@ public final class HamonKitSmokeTest {
 		int[] neutral = HamonBake.window(source, 256, theme(HamonTheme.NEUTRAL));
 		check(Arrays.equals(neutral, source), "the 1.16 look leaves the window as it is");
 		check(theme(HamonTheme.NEUTRAL).bakeKey().equals("ffffff_none_none"), "the 1.16 bake key");
+	}
+
+	// a resource pack's hamon_window.png at twice the size: the whole window is themed, the bar parts under it are not
+	private static void largerWindowFile() {
+		int[] small = image(ASSETS.resolve("textures/gui/hamon_window.png")).getRGB(0, 0, 256, 256, null, 0, 256);
+		int[] large = new int[512 * 512];
+		for (int y = 0; y < 512; y++) {
+			for (int x = 0; x < 512; x++) {
+				large[y * 512 + x] = small[y / 2 * 256 + x / 2];
+			}
+		}
+		HamonTheme ge = theme(HamonTheme.spec(0xD88F1F, gold()));
+		int[] baked = HamonBake.window(large, 512, ge);
+		int right = 4 * 512 + 455;
+		check(large[right] == HamonBake.BODY && baked[right] == HamonBake.themed(HamonBake.BODY, 455, 4, ge.frame(), ge.spec.grain()),
+				String.format("the body at the window's right edge (227, 2 in the file's own size) is themed: %08X", baked[right]));
+		int bottom = 401 * 512 + 9;
+		check(large[bottom] == HamonBake.BODY && baked[bottom] == HamonBake.themed(HamonBake.BODY, 9, 401, ge.frame(), ge.spec.grain()),
+				String.format("and the body near its bottom (4, 200): %08X", baked[bottom]));
+		for (int i = 454 * 512; i < large.length; i++) {
+			check(baked[i] == large[i], "the bar parts stay as they are at " + i % 512 + ", " + i / 512);
+		}
 	}
 
 	/**

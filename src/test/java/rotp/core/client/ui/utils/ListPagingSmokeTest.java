@@ -32,6 +32,8 @@ public final class ListPagingSmokeTest {
 		require(controls.contains("sidebarGrip.bar(x+SIDEBAR_BAR_X,y+SIDEBAR_TOP,PaperKit.SCROLL_BAR_WIDTH,SIDEBAR_BOTTOM-SIDEBAR_TOP)")
 				&& controls.contains("keybindGrip.bar(x+KEYBIND_BAR_X,y+keybindRowsY,PaperKit.SCROLL_BAR_WIDTH,"),
 				"the sidebar and the key list draw their paper bars");
+		require(constant(controls, "SIDEBAR_BOTTOM") <= constant(controls, "BOTTOM_BUTTONS_Y"),
+				"the sidebar's icons lie over the Add Key button and lose their clicks to it");
 		require(controls.contains("mouseY+=sidebarScroll;") && controls.contains("mouseY-=getWindowY(this)+SLOTS_Y_OFFSET-sidebarScroll;"),
 				"a click on the sidebar finds what is drawn under it after the scroll");
 		String keys = between(controls, "publicbooleankeyPressed(", "returnsuper.keyPressed(keyCode,scanCode,modifiers);");
@@ -285,6 +287,14 @@ public final class ListPagingSmokeTest {
 		int end = start >= 0 ? text.indexOf(to, start + from.length()) : -1;
 		require(start >= 0 && end > start, "cannot find " + from + " .. " + to);
 		return text.substring(start, end);
+	}
+
+	// a protected static final int of a compacted source
+	static int constant(String compacted, String name) {
+		String head = "protectedstaticfinalint" + name + "=";
+		int at = compacted.indexOf(head);
+		require(at >= 0, "no constant " + name);
+		return Integer.parseInt(compacted.substring(at + head.length(), compacted.indexOf(';', at)));
 	}
 
 	static String compact(String text) {
