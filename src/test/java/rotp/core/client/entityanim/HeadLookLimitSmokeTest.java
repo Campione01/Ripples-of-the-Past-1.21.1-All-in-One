@@ -68,6 +68,8 @@ public final class HeadLookLimitSmokeTest {
 		guard.calcAnimPose(AnimMolangVariables.set(-60, 50, 0), null, seconds, 1, after, new Vector3f());
 		near(after, "head_rot", 0, -60, "the same clip for a Stand with no limit after a limited one");
 
+		cutWindupStartsWhereThePreviousPunchLeftTheHead(guard, seconds);
+
 		if (RotpAnimDefinition.limitedLook(70, null, 0) != 70) {
 			throw new AssertionError("a Stand with no limit lost part of its look with no clip");
 		}
@@ -75,6 +77,32 @@ public final class HeadLookLimitSmokeTest {
 			throw new AssertionError("a limited head with no clip follows past its limit");
 		}
 		System.out.println("Head look limit smoke test passed: 27.5 and 22.5 on the head only, an ordinary Stand follows the whole look");
+	}
+
+	/*
+	 * R775 review F19: a punch whose windup is cut short starts where the previous punch left the bones, carried as the
+	 * difference to the windup's first frame (PreFrameEntityAnimCalc). That first frame had no head look limit while the
+	 * frame it is taken off had one, so with the look past the limit the head jumped by what the limit cut off.
+	 */
+	private static void cutWindupStartsWhereThePreviousPunchLeftTheHead(RotpAnimDefinition anim, float seconds) {
+		AnimMolangVariables look = AnimMolangVariables.set(-60, 50, 0);
+		AnimFramePose previousPunch = new AnimFramePose();
+		previousPunch.getForModelPart("head_rot").rotationOffset.set(-0.3F, 0.2F, 0);
+		AnimFramePose first = PreFrameEntityAnimCalc.cutWindupFirst(anim, look, previousPunch, seconds, DONOR_LIMIT);
+		AnimFramePose frame = anim.calcAnimPose(look, previousPunch, seconds, 1, new AnimFramePose(), new Vector3f());
+		anim.limitHeadLook(frame, look, DONOR_LIMIT, previousPunch, seconds, 1);
+		frame.addDifference(previousPunch, first, 1);
+		near(frame, "head_rot", 0, -0.3F * MathUtil.RAD_TO_DEG, "a cut windup's head starts up and down where the last punch left it");
+		near(frame, "head_rot", 1, 0.2F * MathUtil.RAD_TO_DEG, "a cut windup's head starts sideways where the last punch left it");
+		String calc;
+		try {
+			calc = Files.readString(Path.of("src/main/java/rotp/core/client/entityanim/PreFrameEntityAnimCalc.java"));
+		}
+		catch (IOException e) {
+			throw new IllegalStateException("Could not read PreFrameEntityAnimCalc", e);
+		}
+		check(calc.contains("cutWindupFirst = cutWindupFirst(anim, molangVariables, windupPose, animVariables.cutWindupStart, headLookLimit);"),
+				"the frame's cut windup takes its first frame with the skin's head look limit");
 	}
 
 	private static AnimFramePose pose(RotpAnimDefinition anim, float xRot, float yRot, float[] limit, float seconds) {

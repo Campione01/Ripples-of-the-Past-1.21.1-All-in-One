@@ -42,6 +42,11 @@ public final class AfterimageStyleMath {
 		return style == BarrageAfterimageStyle.OFFICIAL ? offsetRoll * CONE_ROLL_SCALE : 0;
 	}
 
+	/** How far the style closes an arm toward the punch line: the swing's amount with the official style, none with the classic. */
+	public static float convergence(BarrageAfterimageStyle style, float swingAmount) {
+		return style == BarrageAfterimageStyle.OFFICIAL ? swingAmount : 0;
+	}
+
 	/**
 	 * Closes an arm's angles (x, y, z in radians, before the look's pitch is applied) toward the punch line: with the official
 	 * style the arm points straight ahead (x toward -PI/2, y toward 0) and rolls by its cone roll, in proportion to the swing.

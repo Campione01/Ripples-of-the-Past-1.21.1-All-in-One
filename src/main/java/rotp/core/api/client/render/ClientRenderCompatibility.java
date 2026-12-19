@@ -212,7 +212,7 @@ public final class ClientRenderCompatibility {
 	 */
 	public static Optional<ShaderPackPrograms> shaderPackPrograms(String dimension) {
 		if (!RenderHook.isLoaded("iris") || !snapshot().irisShaderPackInUse()) {
-			return Optional.empty();
+			return noPrograms();
 		}
 		PackPrograms methods = PROGRAM_ACCESS.get();
 		if (methods == null || PACK_PROGRAMS.isUnavailable()) {
@@ -222,7 +222,7 @@ public final class ClientRenderCompatibility {
 		try {
 			Object pack = ((Optional<?>) methods.getCurrentPack().invoke()).orElse(null);
 			if (pack == null) {
-				return Optional.empty();
+				return noPrograms();
 			}
 			ShaderPackPrograms cached = lastPrograms;
 			if (cached != null && lastPack.get() == pack && cached.dimension().equals(dimension)) {
@@ -237,6 +237,12 @@ public final class ClientRenderCompatibility {
 			failCall(PACK_PROGRAMS, PackPrograms.GET_CURRENT_PACK, failure, loadingComplete);
 			return Optional.empty();
 		}
+	}
+
+	/** No pack: the last one's programs, its expanded shader sources, are not kept for the rest of the session. */
+	private static Optional<ShaderPackPrograms> noPrograms() {
+		lastPrograms = null;
+		return Optional.empty();
 	}
 
 	private record PackPrograms(

@@ -114,6 +114,17 @@ public final class ClientRenderCompatibilitySmokeTest {
 		loader.loadClass(IRIS_API).getField("packInUse").setBoolean(null, false);
 		check(((Optional<?>) programs.invoke(null, OVERWORLD)).isEmpty(),
 				"a stale pack object must not be read while no pack is in use");
+
+		// R775 review F18: the last pack's programs, its expanded shader sources, stayed kept once shaders were off
+		java.lang.reflect.Field kept = compatibility.getDeclaredField("lastPrograms");
+		kept.setAccessible(true);
+		check(kept.get(null) == null, "the programs of a pack no longer in use must not be kept");
+		loader.loadClass(IRIS_API).getField("packInUse").setBoolean(null, true);
+		programs(programs, OVERWORLD);
+		check(kept.get(null) != null, "fixture: a pack in use keeps its programs");
+		iris.getField("current").set(null, null);
+		check(((Optional<?>) programs.invoke(null, OVERWORLD)).isEmpty() && kept.get(null) == null,
+				"nor must those of a pack Iris has let go of");
 	}
 
 	private static void verifyUnreadableBlendOverride() throws ReflectiveOperationException {
