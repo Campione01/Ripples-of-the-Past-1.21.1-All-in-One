@@ -117,7 +117,7 @@ public final class PlayerAuditUiSmokeTest {
 		check("贏".equals(lang("zh_tw").get("jojo.rps.result.win").getAsString()), "zh_tw says a win as a win");
 	}
 
-	// R775 gptui-2 05/06/09/14: the arrow keys choose a pick and Enter makes it while the chat line is empty; a click on
+	// R775 UI review 2, 05/06/09/14: the arrow keys choose a pick and Enter makes it while the chat line is empty; a click on
 	// the window never reaches the chat under it; only the left button's release makes a pick; a sent line is the first
 	// that Up brings back
 	private static void verifyRockPaperScissorsInput() {

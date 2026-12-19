@@ -55,7 +55,7 @@ public final class HudLayoutMathSmokeTest {
 		check(Placement.IDENTITY.toScreen(new HudBox(5, 7, 11, 13)).equals(new HudBox(5, 7, 11, 13)), "unscaled, unchanged");
 	}
 
-	// R775 gptui N6/N7: a scaled box holds all that is drawn, so one placed against the right or bottom edge keeps its last
+	// R775 UI review, N6/N7: a scaled box holds all that is drawn, so one placed against the right or bottom edge keeps its last
 	// screen pixel; a pushed box exactly as wide or tall as the screen comes back onto it
 	private static void edgeBoxesKeepTheirLastPixel() {
 		for (int g = 1; g <= 6; g++) {

@@ -466,7 +466,7 @@ public final class HamonPayloadContractSmokeTest {
 		throw new AssertionError(message);
 	}
 
-	// R775 gptui: the numbers the server writes into Hamon's exercise feedback and /hamon replies are in ASCII digits and
+	// R775 UI review: the numbers the server writes into Hamon's exercise feedback and /hamon replies are in ASCII digits and
 	// a point whatever the server's locale (Persian or Bengali digits, a German comma), as every player reads them
 	private static void testNumbersInAnyLocale() {
 		Locale format = Locale.getDefault(Locale.Category.FORMAT);

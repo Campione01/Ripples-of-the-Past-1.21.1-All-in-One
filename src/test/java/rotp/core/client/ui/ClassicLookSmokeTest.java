@@ -55,7 +55,7 @@ public final class ClassicLookSmokeTest {
 				+ "Stand info page, clothes screens and item, Stand toggles, menu frame, creative sections, pose column).");
 	}
 
-	// R775 gptui: the sewing machine's list arrows are named in ASCII where the locale is Turkish, which lowercases the I of
+	// R775 UI review: the sewing machine's list arrows are named in ASCII where the locale is Turkish, which lowercases the I of
 	// RIGHT to a dotless i, a name a ResourceLocation refuses
 	private static void verifyArrowSpritesInAnyLocale() {
 		Locale locale = Locale.getDefault();
@@ -329,7 +329,7 @@ public final class ClassicLookSmokeTest {
 				"a key's button selects its key without starting a fresh capture");
 	}
 
-	// R775 gptui-2 15: the switch and the eye are buttons, so Enter and Space flip them once Tab has brought the keys there
+	// R775 UI review 2, 15: the switch and the eye are buttons, so Enter and Space flip them once Tab has brought the keys there
 	private static void verifyToggleKeys() {
 		boolean[] state = { false, true };
 		AbstractButton toggleSwitch = new ToggleSwitch(0, 0, () -> state[0], on -> state[0] = on);

@@ -372,7 +372,7 @@ public final class ChooseLifeformSmokeTest {
 		}
 	}
 
-	// R775 gptui-2 01: the cursor is found again by what it was on; a kind whose id looks like a form's place ("strip:7", or a
+	// R775 UI review 2, 01: the cursor is found again by what it was on; a kind whose id looks like a form's place ("strip:7", or a
 	// mod named strip) is still that kind, and each cell's key finds that cell
 	private static void verifyCursorKeys() {
 		int columns = GoldExperienceChooseLifeformLayout.forScreen(768, 480, 1).columns();
@@ -391,7 +391,7 @@ public final class ChooseLifeformSmokeTest {
 		check(GoldExperienceChooseLifeformScreen.cellKey(HamonSlotGrid.Kind.ITEM, 9, null) == null, "a slot past the choices has a key");
 	}
 
-	// R775 gptui-2 02: held for the choice, the cursor is what is under the pointer each frame, none over empty space, and
+	// R775 UI review 2, 02: held for the choice, the cursor is what is under the pointer each frame, none over empty space, and
 	// letting go with the birth menu open chooses nothing; without the hold the cursor stays where the pointer left it
 	private static void verifyHeldChoice() {
 		check(GoldExperienceChooseLifeformScreen.pointerCursor(5, 7, false) == 7
@@ -408,7 +408,7 @@ public final class ChooseLifeformSmokeTest {
 				"letting go with the birth menu open chooses");
 	}
 
-	// R775 gptui-2 N5: a key GLFW knows only by its scancode (a JIS conversion key) holds the window for the choice like any
+	// R775 UI review 2, N5: a key GLFW knows only by its scancode (a JIS conversion key) holds the window for the choice like any
 	// other: down while the input handler holds its press, let go when its release comes to the window
 	private static void verifyScancodeHold() {
 		ClientKey conversion = ClientKey.make(InputConstants.Type.SCANCODE, 121);
@@ -430,7 +430,7 @@ public final class ChooseLifeformSmokeTest {
 				"the window misses the release");
 	}
 
-	// R775 gptui-2 03/04/08/11/16: Enter presses the control Tab went to; the left tabs are controls Tab reaches; a click on
+	// R775 UI review 2, 03/04/08/11/16: Enter presses the control Tab went to; the left tabs are controls Tab reaches; a click on
 	// the grid or a tab takes the keys from the search; the keys' cursor shows its tooltip with the pointer on a tab; the
 	// search's whole frame clicks into it
 	private static void verifyPickerKeys() {

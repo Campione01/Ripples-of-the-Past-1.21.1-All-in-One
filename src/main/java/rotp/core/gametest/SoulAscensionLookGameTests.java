@@ -20,7 +20,7 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * The golden ascension's pixel look against Neon's art guide (GUIDE B.2 to B.6, D.2), read from SoulAscensionLook, the
+ * The golden ascension's pixel look against the art guide (GUIDE B.2 to B.6, D.2), read from SoulAscensionLook, the
  * common arithmetic the client draws from: the dome forms out of a haze, the curtains and the light follow, the
  * filaments reach down one after another; at the end everything spreads, brightens and thins out smoothly together,
  * the light a little ahead of the clouds; fading in or out, the clouds give off what they lose in opacity as light, so

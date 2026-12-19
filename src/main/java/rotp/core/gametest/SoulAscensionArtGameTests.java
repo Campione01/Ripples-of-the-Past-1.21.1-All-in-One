@@ -21,7 +21,7 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * The golden ascension's pixel art against Neon's art guide (GUIDE B.1 to B.4, D.2), read from the textures the client
+ * The golden ascension's pixel art against the art guide (GUIDE B.1 to B.4, D.2), read from the textures the client
  * draws at SoulAscensionLook's cells: every texel in GUIDE's five golds; the light at the opening a round glow in GUIDE's
  * four steps and the soul's glow an upright ellipse in its three, without rays; the cloud sheets solid inside, in gold
  * tones lit from above, with no hole in them and loose only along their rim (the holes turned black against the night

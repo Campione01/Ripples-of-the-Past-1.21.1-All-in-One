@@ -591,7 +591,7 @@ public final class LifeformFrontendSmokeTest {
 
 	// The lifeform menu's meter from the roster packet: its budget, and as records the rows still holding points (a
 	// counting one until it turns permanent, a gene copy until it turns back); a copy's time counts on from the rows.
-	// R775 gptui: a key GLFW knows only by its scancode (a JIS conversion key) opens the menu like any other: down while
+	// R775 UI review: a key GLFW knows only by its scancode (a JIS conversion key) opens the menu like any other: down while
 	// the input handler holds its press, so its repeats never close the menu, let go when its release comes to the menu
 	private static void verifyMenuScancodeKey() {
 		ClientKey conversion = ClientKey.make(InputConstants.Type.SCANCODE, 121);

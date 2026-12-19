@@ -27,7 +27,7 @@ public final class PhotoCacheContractSmokeTest {
 		check(timeout.tick(),
 				"pending photo must expire when no assignment response arrives");
 
-		// R775 gptui: a photo's texture is named in ASCII digits where the locale writes numbers in its own (Persian,
+		// R775 UI review: a photo's texture is named in ASCII digits where the locale writes numbers in its own (Persian,
 		// Bengali, Marathi, Nepali, Burmese), which a ResourceLocation refuses
 		Locale format = Locale.getDefault(Locale.Category.FORMAT);
 		try {
