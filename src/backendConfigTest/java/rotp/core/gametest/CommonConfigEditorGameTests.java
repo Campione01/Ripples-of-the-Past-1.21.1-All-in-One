@@ -198,6 +198,33 @@ public final class CommonConfigEditorGameTests {
 		}
 	}
 
+	/**
+	 * A list of decimals written by hand with whole numbers ("resolveLvlPoints = [10, 20]") passes its check, and reads as
+	 * decimals: the Resolve levels, the blood per difficulty and the copy synced at login threw ClassCastException on it.
+	 */
+	@GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 30)
+	public static void wholeNumbersInADecimalListReadAsDecimals(GameTestHelper helper) {
+		ModConfigSpec.ConfigValue<List<?>> points = raw("Stand settings.Stand Progression.resolveLvlPoints");
+		ModConfigSpec.ConfigValue<List<?>> blood = raw("Stand settings.maxBloodMultiplier");
+		List<?> pointsBefore = points.get();
+		List<?> bloodBefore = blood.get();
+		try {
+			points.set(List.of(10, 20));
+			blood.set(List.of(1, 2, 3, 4));
+			JojoModConfig.Common common = JojoModConfig.getCommonConfigInstance(false);
+			helper.assertTrue(JojoModConfig.getResolveLevelMax(false, 1) == 20.0F, "the second Resolve level's maximum");
+			helper.assertTrue(common.maxBloodMultiplier.get().get(2) == 3.0D, "the blood multiplier on Normal");
+			helper.assertTrue(new JojoModConfig.Common.SyncedValues(common) != null, "the copy synced at login");
+			helper.assertTrue(common.bloodTickDown.get() == common.bloodTickDown.get(),
+					"a list read every tick is converted once, not on each read");
+		}
+		finally {
+			points.set(pointsBefore);
+			blood.set(bloodBefore);
+		}
+		helper.succeed();
+	}
+
 	private static ConfigEntry entry(List<ConfigEntry> entries, String key) {
 		return entries.stream().filter(entry -> entry.key().equals(key)).findFirst().orElseThrow();
 	}

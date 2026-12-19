@@ -54,6 +54,7 @@ public final class ResolveBgmSmokeTest {
 			theSettingIsSavedAndReadBack(dir.resolve("settings"));
 			theMusicComesBackOnlyWhenTheLastHolderLeaves();
 			theRowsAreInTheEffectsSectionWithAPercentVolume();
+			aPreviewTheEngineTurnsDownSaysWhy();
 		}
 		finally {
 			try (Stream<Path> paths = Files.walk(dir)) {
@@ -101,6 +102,12 @@ public final class ResolveBgmSmokeTest {
 		check(here.kind() == ResolveBgmChoice.Kind.FILE && folder.resolve("here.ogg").equals(here.file()), "a file that is there");
 		check(ResolveBgmChoice.pick("gone.ogg", folder).kind() == ResolveBgmChoice.Kind.MISSING, "a file that is not");
 		check(ResolveBgmChoice.pick("here.ogg", null).kind() == ResolveBgmChoice.Kind.MISSING, "no folder yet");
+		// settings copied from a system whose file names may hold what Windows refuses
+		for (String foreign : List.of("theme?.ogg", "a|b.mp3", "\"quoted\".wav", "star*.ogg", "<x>.ogg")) {
+			check(ResolveBgmChoice.isValid(foreign), foreign + " stays a choice, as the file may be there on another system");
+			ResolveBgmChoice.Pick pick = ResolveBgmChoice.pick(foreign, folder);
+			check(pick.kind() == ResolveBgmChoice.Kind.MISSING && foreign.equals(pick.name()), foreign + " is a file that is not here");
+		}
 	}
 
 	private static void aWavFileGivesItsPcm(Path folder) throws IOException {
@@ -242,6 +249,10 @@ public final class ResolveBgmSmokeTest {
 			CompletableFuture<AudioStream> nothing = ResolveBgmStreams.openOr(bad, true, Runnable::run, told::incrementAndGet, () -> null);
 			check(!nothing.isCompletedExceptionally() && !nothing.get().read(4096).hasRemaining(),
 					name + ": with no OST of its own it plays silence");
+			CompletableFuture<AudioStream> brokenOst = ResolveBgmStreams.openOr(bad, true, Runnable::run, told::incrementAndGet,
+					() -> CompletableFuture.failedFuture(new IOException("a resource pack's OST that does not decode")));
+			check(!brokenOst.isCompletedExceptionally() && !brokenOst.get().read(4096).hasRemaining(),
+					name + ": with a Stand's OST that does not open either it plays silence, so the engine frees the channel");
 		}
 		AtomicInteger told = new AtomicInteger();
 		Path good = writeWav(folder.resolve("good.wav"), 1, 8000, 16, pcm16(1, 100));
@@ -351,6 +362,29 @@ public final class ResolveBgmSmokeTest {
 		check(ConfigWidgetRules.isFileChoice(music, "a.mp3") && !ConfigWidgetRules.isFileChoice(music, "OFF"), "a file is shown by its name");
 		check(ConfigWidgetRules.widgetKind(volume) == ConfigWidgetRules.WidgetKind.SLIDER && ConfigWidgetRules.isPercent(volume)
 				&& ConfigWidgetRules.valueNumber(volume, new JsonPrimitive(40)).equals("40%"), "the volume is a percent slider");
+	}
+
+	// SoundEngine.play turns a sound down without a word; the preview's button would then do nothing at all
+	private static void aPreviewTheEngineTurnsDownSaysWhy() {
+		check(!ResolveBgmPreview.silent(1.0F, 1.0F, 1.0F) && !ResolveBgmPreview.silent(0.01F, 0.5F, 0.2F), "a preview at any volume is heard");
+		check(ResolveBgmPreview.silent(0.0F, 1.0F, 1.0F) && ResolveBgmPreview.silent(1.0F, 0.0F, 1.0F) && ResolveBgmPreview.silent(1.0F, 1.0F, 0.0F),
+				"the music's own volume, Master or Jukebox/Note Blocks at 0 leaves it unheard");
+		String preview = compactSource("src/main/java/rotp/core/client/sound/resolvebgm/ResolveBgmPreview.java");
+		check(preview.contains("elseif(silent(volume,mc.options.getSoundSourceVolume(SoundSource.MASTER),mc.options.getSoundSourceVolume(sound.getSource()))){"
+				+ "mutedName=name;}else{failedName=name;}"), "a preview the engine turned down is muted (a volume at 0) or cannot play, never nothing");
+		for (String screen : List.of("ConfigRowList", "ClassicConfigScreen")) {
+			check(compactSource("src/main/java/rotp/core/config/client/screen/" + screen + ".java").contains("ResolveBgmPreview.muted(chosen,"),
+					screen + " says when a preview went unheard");
+		}
+	}
+
+	private static String compactSource(String path) {
+		try {
+			return Files.readString(Path.of(path)).replaceAll("\\s+", "");
+		}
+		catch (IOException unreadable) {
+			throw new AssertionError("cannot read " + path, unreadable);
+		}
 	}
 
 	private static byte[] pcm16(int channels, int frames) {

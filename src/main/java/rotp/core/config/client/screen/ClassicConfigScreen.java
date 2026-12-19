@@ -101,7 +101,6 @@ public final class ClassicConfigScreen extends Screen implements ConfigDialogPar
 	private int builtClient;
 	private int builtServer;
 	private boolean closing;
-	private long closingSince;
 
 	public ClassicConfigScreen(@Nullable Screen lastScreen, Tab tab) {
 		super(CommonComponents.EMPTY);
@@ -215,10 +214,15 @@ public final class ClassicConfigScreen extends Screen implements ConfigDialogPar
 	@Override
 	public void onClose() {
 		applyUnsavedChanges();
-		// the server's edits go one request at a time, and only while this screen ticks its store
+		// an edit refused on its way out (a client file that cannot be saved) is told now and keeps the screen open
+		boolean refused = serverStore != null && readNotice(serverStore);
+		if (clientStore != null && readNotice(clientStore) || refused) {
+			return;
+		}
+		// the server's edits go one request at a time, and only while this screen ticks its store: it waits for the last
+		// answer, as long as answers come (a request with none ends the wait with its notice, which keeps the screen open)
 		if (serverStore != null && serverStore.busy()) {
 			closing = true;
-			closingSince = Util.getMillis();
 			return;
 		}
 		leave();
@@ -591,7 +595,8 @@ public final class ClassicConfigScreen extends Screen implements ConfigDialogPar
 					active = ResolveBgmChoice.isFileName(chosen);
 					setMessage(Component.translatable(TEXT + "resolve_bgm." + (ResolveBgmPreview.isPlaying(chosen) ? "stop" : "preview")));
 					setTooltip(chosen.equals(ResolveBgmPreview.failed())
-							? Tooltip.create(Component.translatable(TEXT + "resolve_bgm.cannot_play", chosen)) : null);
+							? Tooltip.create(Component.translatable(TEXT + "resolve_bgm.cannot_play", chosen))
+							: ResolveBgmPreview.muted(chosen, previewVolume()) ? Tooltip.create(Component.translatable(TEXT + "resolve_bgm.muted")) : null);
 					super.renderWidget(graphics, mouseX, mouseY, partialTick);
 				}
 			};
@@ -611,9 +616,13 @@ public final class ClassicConfigScreen extends Screen implements ConfigDialogPar
 			ResolveBgmPreview.stop();
 			return;
 		}
+		ResolveBgmPreview.play(chosen, previewVolume());
+	}
+
+	private float previewVolume() {
 		ConfigEntry volume = clientStore().entry(ResolveBgmChoice.VOLUME_KEY);
 		JsonElement percent = volume != null ? edits.shown(clientStore(), volume) : null;
-		ResolveBgmPreview.play(chosen, (percent != null && percent.isJsonPrimitive() ? percent.getAsInt() : ResolveBgmChoice.DEFAULT_VOLUME) / 100.0F);
+		return (percent != null && percent.isJsonPrimitive() ? percent.getAsInt() : ResolveBgmChoice.DEFAULT_VOLUME) / 100.0F;
 	}
 
 	private void openEditor(ConfigEntry entry) {
@@ -632,8 +641,9 @@ public final class ClassicConfigScreen extends Screen implements ConfigDialogPar
 		if (builtFor != serverStore().access() || builtClient != clientStore().entries().size() || builtServer != serverStore().entries().size()) {
 			rebuildWidgets();
 		}
-		if (closing && (!serverStore().busy() || now - closingSince > ConfigEditSession.ANSWER_TIMEOUT_MILLIS)) {
-			leave();
+		// closing again: an edit made while it waited goes too
+		if (closing && !serverStore().busy()) {
+			onClose();
 		}
 	}
 
@@ -650,12 +660,14 @@ public final class ClassicConfigScreen extends Screen implements ConfigDialogPar
 	}
 
 	// the official screen says nothing of a saved edit; a refused one is told in a toast and keeps the screen open
-	private void readNotice(ConfigStore source) {
+	private boolean readNotice(ConfigStore source) {
 		ConfigStore.Notice notice = source.takeNotice();
 		if (notice != null && notice.severity() == ConfigStore.Severity.ERROR) {
 			closing = false;
 			setStatus(Component.translatable(notice.textKey(), notice.args().toArray()), true);
+			return true;
 		}
+		return false;
 	}
 
 	@Override

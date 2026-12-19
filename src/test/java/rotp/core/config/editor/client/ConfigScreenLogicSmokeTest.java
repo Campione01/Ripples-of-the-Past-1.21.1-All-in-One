@@ -69,6 +69,9 @@ public final class ConfigScreenLogicSmokeTest {
 		resetAllLeavesAnotherPagesRowsOfASharedGroup();
 		aStandCardsClientRowsAreTheClientsToEdit();
 		theScreenGivesTheStandsPageBothStores();
+		aResetAllResetsOnlyTheRowsItListed();
+		aCardsResetStopsWhereTheClientsFileFails();
+		closingWaitsForTheServersLastAnswer();
 		aListWithOfferedItemsIsAChecklistAndOneWithoutStaysAList();
 		aChecklistKeepsItsOrderAndFindsByNameOrId();
 		aChecklistWritesItsTicksInTheServersOrder();
@@ -93,6 +96,10 @@ public final class ConfigScreenLogicSmokeTest {
 		aNoLimitValueLeavesItsBoxEmpty();
 		theClassicBoxSaysNoLimitToo();
 		theKeyboardHintLeavesWithItsRow();
+		aNumberPastAnySettingIsNone();
+		theClassicBoxShowsAValueWithoutEditingIt();
+		aSearchLeavesTheFoldsAsTheyWere();
+		theHudEditorSavesOnEnterAndMovesFromWhereThingsAre();
 		theAdvancedDrawersHoldTheFineTuning();
 		aLongListOfAnAddonsGroupsOpensWithItsFirst();
 		aSearchFindsTheHudLayoutPage();
@@ -750,8 +757,8 @@ public final class ConfigScreenLogicSmokeTest {
 		String box = compactSource("src/main/java/rotp/core/config/client/screen/ClassicNumberBox.java");
 		check(box.contains("staticfinalStringNO_LIMIT=\"jojo_ripples.config.screen.no_limit\";")
 						&& box.contains("Component.translatableWithFallback(NO_LIMIT,\"Nolimit\").withColor(0x808080);")
-						&& box.contains("noLimit=ConfigWidgetRules.noLimitValue(entry,value)?value:null;setHint(noLimit!=null?NO_LIMIT_HINT:null);"
-								+ "setValue(shownText(entry,value));")
+						&& box.contains("noLimit=ConfigWidgetRules.noLimitValue(entry,value)?value:null;setHint(noLimit!=null?NO_LIMIT_HINT:null);")
+						&& box.contains("setValue(shownText(entry,value));")
 						&& box.contains("value.getAsString():ConfigWidgetRules.boxNumber(entry,entry.kind(),value);")
 						&& box.contains(":ConfigWidgetRules.boxValue(entry,typed,noLimit);"),
 				"the classic box is empty for no limit with the same key in a faint hint, and an emptied box keeps it");
@@ -776,6 +783,99 @@ public final class ConfigScreenLogicSmokeTest {
 						.contains("if(minecraft.getLastInputType().isKeyboard()&&getFocused()==list&&list.getFocused()!=null"
 								+ "&&list.children().contains(list.getFocused())){"),
 				"the keyboard's hint is a shown row's while the list has the focus");
+	}
+
+	/**
+	 * A number typed in scientific notation past any a setting holds is no number: rounding 1e999999999 seconds to whole
+	 * ticks threw and took the game down, and 1e99999999 took it minutes. The classic stat field's wheel reads it the same way.
+	 */
+	private static void aNumberPastAnySettingIsNone() {
+		ConfigEntry lead = number("rotp_x/leadTicks", Side.CLIENT, Kind.INTEGER, null, new JsonPrimitive(20), new Bounds(0, 200));
+		// the ones that threw come first: without the guard the slow ones would hang the test instead of failing it
+		for (String typed : List.of("1e999999999", "-1e999999999", "1e-999999999", "5e2147483647", "1e99999999", "1e-99999999", "1e401")) {
+			check(ConfigUnits.parse(ConfigUnits.Unit.TICKS_AS_SECONDS, Kind.INTEGER, null, typed) == null
+							&& ConfigWidgetRules.parseNumber(lead, Kind.INTEGER, typed) == null && ConfigUnits.number(typed) == null,
+					"no setting takes " + typed);
+		}
+		check(new JsonPrimitive(20000).equals(ConfigUnits.parse(ConfigUnits.Unit.TICKS_AS_SECONDS, Kind.INTEGER, null, "1e3"))
+						&& new JsonPrimitive(40).equals(ConfigWidgetRules.parseNumber(lead, Kind.INTEGER, "2"))
+						&& ConfigUnits.number(" 2.5 ").compareTo(new BigDecimal("2.5")) == 0 && ConfigUnits.number("1e300") != null
+						&& ConfigUnits.number("1e-300") != null && ConfigUnits.number("x") == null,
+				"a number a setting may hold, in scientific notation or not, still reads");
+		String box = compactSource("src/main/java/rotp/core/config/client/screen/ClassicNumberBox.java");
+		check(box.contains("BigDecimaltyped=active&&statScroll&&scrollY!=0&&entry!=null?ConfigUnits.number(getValue()):null;")
+						&& box.contains("BigDecimalresult=typed.add(") && !box.contains("newBigDecimal(getValue())"),
+				"the stat field's wheel adds to the number only as ConfigUnits reads it");
+		// past a double's reach a decimal is infinite, which the server refuses: no number either
+		ConfigEntry push = number("Stand settings.Time Stop.timeStopWindupPush", Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(0.05), null);
+		for (String typed : List.of("1e309", "-1e309", "1e400")) {
+			check(ConfigUnits.parse(ConfigUnits.Unit.SECONDS, Kind.DECIMAL, null, typed) == null
+							&& ConfigWidgetRules.parseScalar(Kind.DECIMAL, null, typed) == null,
+					"no decimal setting takes " + typed);
+		}
+		// a push a second is stored a twentieth of it a tick: 1e330 a second is still infinite, 1e309 is not
+		check(ConfigWidgetRules.parseNumber(push, Kind.DECIMAL, "1e330") == null
+						&& new JsonPrimitive(5.0E307).equals(ConfigWidgetRules.parseNumber(push, Kind.DECIMAL, "1e309"))
+						&& new JsonPrimitive(1.0E300).equals(ConfigWidgetRules.parseScalar(Kind.DECIMAL, null, "1e300")),
+				"a decimal a double holds still reads: " + ConfigWidgetRules.parseNumber(push, Kind.DECIMAL, "1e309"));
+	}
+
+	/**
+	 * A search leaves the folds as they were. A card a search opened for its rows opened its add-on groups by the browsing
+	 * folds turned round, so a group opened while browsing showed folded; and a group's button flipped its browsing fold
+	 * under a search that showed it open whatever its fold. The list's part, which needs the game.
+	 */
+	private static void aSearchLeavesTheFoldsAsTheyWere() {
+		String rows = compactSource("src/main/java/rotp/core/config/client/screen/ConfigRowList.java");
+		check(rows.contains("StringgroupScope=standFound?id:\"FOUND/\"+id;")
+						&& rows.contains("addFoldingGroup(rows,openBlocks,groupScope+\"/\"+group.path(),")
+						&& rows.contains("addFoldingGroup(rows,openBlocks,groupScope+\"/shared/\"+group.path(),")
+						&& !rows.contains("addFoldingGroup(rows,openBlocks,id+"),
+				"a card opened for its rows keeps its groups' folds apart from the browsing ones");
+		check(rows.contains("keys(group),open,()->{if(!searching){flip(openBlocks,fold);}}));")
+						&& rows.contains("keys(group),open,()->{if(!searching){flip(folds,fold);}}));")
+						&& !rows.contains("()->flip(folds,fold)));")
+						// the one left is a card's group, whose fold under a search is kept apart (above)
+						&& rows.split(java.util.regex.Pattern.quote("()->flip(openBlocks,fold)));"), -1).length == 2,
+				"a group's button turns no fold under a search");
+	}
+
+	/**
+	 * The HUD layout editor: Enter is Done, as the screen says, even after a toolbar button was clicked (the button kept the
+	 * focus and took Enter: All toggled, Reset reset again). A reset or an undo moves elements the screen sees again only at
+	 * the next frame, and an arrow or a size step before it started from the old place and put it back. The screen's part,
+	 * which needs the game.
+	 */
+	private static void theHudEditorSavesOnEnterAndMovesFromWhereThingsAre() {
+		String screen = compactSource("src/main/java/rotp/core/config/client/screen/HudLayoutEditScreen.java");
+		check(screen.contains("caseGLFW.GLFW_KEY_ENTER,GLFW.GLFW_KEY_KP_ENTER->{//") && screen.contains("done();returntrue;}default->{}")
+						&& !screen.contains("instanceofAbstractWidgetwidget&&widget.isFocused()"),
+				"Enter is Done whatever has the focus");
+		check(screen.contains("shown=now;relayout=false;")
+						&& screen.contains("HudLayoutSettings.reset(draft,spec.id(),spec.aliases());HudLayout.draftChanged();relayout=true;}")
+						&& screen.contains("draft.putAll(layout);lastMerge=null;HudLayout.draftChanged();relayout=true;}")
+						&& screen.contains("Shownelement=find(selected);if(element==null||relayout){return;}")
+						&& screen.contains("if(element==null||relayout||!element.spec().scalable()){return;}")
+						&& screen.contains("if(button==GLFW.GLFW_MOUSE_BUTTON_LEFT){if(relayout){returntrue;}"),
+				"after a reset or an undo, input that starts from where an element is waits for the next frame");
+	}
+
+	/**
+	 * The classic look's box puts a value in without making it an edit: a number read back from its twelve digits may be
+	 * another value (a push of 0.0123456789012345 a tick reads 0.246913578025 a second), which became an edit Apply then
+	 * wrote. A sideways scroll moves no stat. The box's part, which needs the game.
+	 */
+	private static void theClassicBoxShowsAValueWithoutEditingIt() {
+		ConfigEntry push = number("Stand settings.Time Stop.timeStopWindupPush", Side.SERVER, Kind.DECIMAL, null,
+				new JsonPrimitive(0.0123456789012345), new Bounds(0, 1));
+		String shown = ConfigWidgetRules.boxNumber(push, Kind.DECIMAL, push.value());
+		JsonElement readBack = ConfigWidgetRules.boxValue(push, shown, null);
+		check(shown.equals("0.246913578025") && readBack != null && !readBack.equals(push.value()),
+				"premise: the number shown reads back as another value: " + shown + " " + readBack);
+		String box = compactSource("src/main/java/rotp/core/config/client/screen/ClassicNumberBox.java");
+		check(box.contains("showing=true;try{setValue(shownText(entry,value));}finally{showing=false;}setTextColor(DEFAULT_TEXT_COLOR);setTooltip(null);")
+						&& box.contains("privatevoidtyped(Stringtyped){ConfigEntryentry=screen.entry(key);if(showing||entry==null){return;}"),
+				"a value the box shows is no edit, and clears a refused one's red");
 	}
 
 	/**
@@ -1840,6 +1940,114 @@ public final class ConfigScreenLogicSmokeTest {
 				"a row asks whether it can be changed itself");
 	}
 
+	/**
+	 * Reset All resets the rows its dialog listed. On the Stands page while the server was still loading, the dialog listed
+	 * the cards' client rows; the server's answer came in behind it, and Reset All reset its changed Stand rows unseen. The
+	 * screen's part, which needs the game: what the page would reset is worked out again on confirming, and when it is no
+	 * longer what the dialog listed, only the listed rows are reset.
+	 */
+	private static void aResetAllResetsOnlyTheRowsItListed() {
+		String screen = compactSource("src/main/java/rotp/core/config/client/screen/ModConfigScreen.java");
+		check(screen.contains("List<String>modified=resettable(target,onPage);")
+						&& screen.contains("Set<String>shown=Set.copyOf(modified);Predicate<ConfigEntry>listed=onPage.and(entry->shown.contains(entry.key()));")
+						&& screen.contains("done->target.resetAll(resettable(target,onPage).equals(modified)?onPage:listed,done)")
+						&& !screen.contains("done->target.resetAll(onPage,done)"),
+				"Reset All resets the page only when the rows to reset are still the ones listed, else the listed rows");
+		// the stores' part: the Stands page listed its cards' client rows while the server was loading
+		FakeServer server = new FakeServer();
+		ConfigEditSession session = new ConfigEditSession(server, List::of);
+		session.open(0);
+		LocalStore client = new LocalStore(clientWorld());
+		StandConfigBindings.Stands stands = allStands();
+		StandConfigBindings.Stands cards = new StandConfigBindings.Stands(java.util.Set.of(), stands.client());
+		StandsPageStore page = new StandsPageStore(session, client, entry -> ConfigWidgetRules.isOnStandsPage(entry, cards));
+		client.set("phantomMomentLeadTicks", new JsonPrimitive(false));
+		java.util.function.Predicate<ConfigEntry> onPage = entry -> ConfigWidgetRules.isOnStandsPage(entry, stands);
+		List<String> listed = page.entries().stream().filter(entry -> onPage.test(entry) && ConfigWidgetRules.isModified(entry))
+				.map(ConfigEntry::key).toList();
+		check(listed.equals(List.of("phantomMomentLeadTicks")), "premise: the dialog lists the card's client row: " + listed);
+		List<ConfigEntry> rows = new ArrayList<>(serverWorld());
+		rows.replaceAll(entry -> entry.key().equals("saveDestroyedBlocks")
+				? new ConfigEntry(entry.key(), entry.group(), entry.side(), entry.kind(), entry.elementKind(), entry.defaultValue(),
+						new JsonPrimitive(false), entry.bounds(), entry.listSize(), entry.choices(), entry.restart(), entry.synced(), entry.translationKey())
+				: entry);
+		server.answer(session, true, ConfigEditResult.ok(List.of()), rows);
+		int sentBefore = server.sent.size();
+		check(page.resetAll(onPage.and(entry -> listed.contains(entry.key())), null) && client.resets.equals(List.of("phantomMomentLeadTicks"))
+						&& server.sent.size() == sentBefore,
+				"the listed rows' reset leaves the server's row that came in behind the dialog: " + server.sent);
+	}
+
+	/**
+	 * Closing waits for the server's last answer, as long as answers come: a request with none ends the wait with its notice
+	 * (the session's own timeout), which keeps the screen open. A deadline from the first Esc left a long queue unsent, the
+	 * new look waited only for the page's own store (none on the Client page), and an edit refused on its way out (a client
+	 * file that cannot be saved) was told to a screen already gone. The screens' part, which needs the game.
+	 */
+	private static void closingWaitsForTheServersLastAnswer() {
+		String classic = compactSource("src/main/java/rotp/core/config/client/screen/ClassicConfigScreen.java");
+		String modern = compactSource("src/main/java/rotp/core/config/client/screen/ModConfigScreen.java");
+		for (String screen : List.of(classic, modern)) {
+			check(!screen.contains("closingSince") && screen.contains("if(serverStore!=null&&serverStore.busy()){closing=true;return;}leave();"),
+					"closing waits for the server's store with no deadline of its own");
+		}
+		check(classic.contains("publicvoidonClose(){applyUnsavedChanges();//")
+						&& classic.contains("booleanrefused=serverStore!=null&&readNotice(serverStore);if(clientStore!=null&&readNotice(clientStore)||refused){return;}")
+						&& classic.contains("if(closing&&!serverStore().busy()){onClose();}")
+						&& classic.contains("closing=false;setStatus(Component.translatable(notice.textKey(),notice.args().toArray()),true);returntrue;}returnfalse;"),
+				"the classic look tells an edit refused on its way out and stays, and sends what was edited while it waited");
+		check(modern.contains("list.sendUnsentEdits();}//")
+						&& modern.contains("longnow=Util.getMillis();booleanrefused=serverStore!=null&&readNotice(serverStore,now);"
+								+ "if(clientStore!=null&&readNotice(clientStore,now)||refused){return;}")
+						&& modern.contains("if(closing&&(serverStore==null||!serverStore.busy())){onClose();}")
+						&& modern.contains("refusedAt.put(notice.flashKey(),now);}}returnerror;}"),
+				"the new look does the same, waiting for the server whichever page is open");
+		// what bounds the wait: the session's own timeout of a request, whose error notice clears the screen's closing
+		FakeServer server = new FakeServer();
+		ConfigEditSession session = opened(server, true);
+		session.set(RANGE, new JsonPrimitive(13));
+		session.tick(2);
+		check(session.busy() && session.takeNotice() == null, "a request on its way keeps the session busy");
+		session.tick(1 + ConfigEditSession.ANSWER_TIMEOUT_MILLIS);
+		ConfigStore.Notice notice = session.takeNotice();
+		check(notice != null && notice.severity() == ConfigStore.Severity.ERROR, "a request with no answer ends in an error notice");
+	}
+
+	/**
+	 * A card's reset whose client part cannot be saved answers with that failure, and its server part is not sent after it:
+	 * the dialog was told the server's result, and the client's failure was lost.
+	 */
+	private static void aCardsResetStopsWhereTheClientsFileFails() {
+		List<ConfigEntry> rows = new ArrayList<>(serverWorld());
+		rows.replaceAll(entry -> entry.key().equals("saveDestroyedBlocks")
+				? new ConfigEntry(entry.key(), entry.group(), entry.side(), entry.kind(), entry.elementKind(), entry.defaultValue(),
+						new JsonPrimitive(false), entry.bounds(), entry.listSize(), entry.choices(), entry.restart(), entry.synced(), entry.translationKey())
+				: entry);
+		FakeServer server = new FakeServer();
+		ConfigEditSession session = new ConfigEditSession(server, List::of);
+		session.open(0);
+		server.answer(session, true, ConfigEditResult.ok(List.of()), rows);
+		LocalStore client = new LocalStore(clientWorld());
+		StandConfigBindings.Stands stands = allStands();
+		StandConfigBindings.Stands cards = new StandConfigBindings.Stands(java.util.Set.of(), stands.client());
+		StandsPageStore page = new StandsPageStore(session, client, entry -> ConfigWidgetRules.isOnStandsPage(entry, cards));
+		client.set("phantomMomentLeadTicks", new JsonPrimitive(false));
+		client.refusal = Status.UNAVAILABLE;
+		int sentBefore = server.sent.size();
+		List<ConfigEditResult> told = new ArrayList<>();
+		check(!page.resetKeys(List.of("phantomMomentLeadTicks", "saveDestroyedBlocks"), told::add) && server.sent.size() == sentBefore
+						&& told.size() == 1 && told.getFirst().status() == Status.UNAVAILABLE,
+				"a card's reset that fails in the client's file says so, and sends nothing to the server: " + told);
+		told.clear();
+		check(!page.resetAll(entry -> ConfigWidgetRules.isOnStandsPage(entry, stands), told::add) && server.sent.size() == sentBefore
+						&& told.size() == 1 && told.getFirst().status() == Status.UNAVAILABLE,
+				"so does Reset All on the Stands page: " + told);
+		client.refusal = null;
+		told.clear();
+		check(page.resetKeys(List.of("phantomMomentLeadTicks", "saveDestroyedBlocks"), told::add) && server.wasSent("saveDestroyedBlocks")
+						&& told.isEmpty(), "a client part that is saved lets the server's part go, whose answer is the one told");
+	}
+
 	private static String compactSource(String path) {
 		try {
 			return java.nio.file.Files.readString(java.nio.file.Path.of(System.getProperty("rotp.reset.root", "."), path)).replaceAll("\\s+", "");
@@ -1853,6 +2061,8 @@ public final class ConfigScreenLogicSmokeTest {
 	private static final class LocalStore implements ConfigStore {
 		private final Map<String, ConfigEntry> entries = new java.util.LinkedHashMap<>();
 		private final List<String> resets = new ArrayList<>();
+		// a file that cannot be saved: a reset answers with this
+		private @Nullable Status refusal;
 
 		LocalStore(List<ConfigEntry> entries) {
 			entries.forEach(entry -> this.entries.put(entry.key(), entry));
@@ -1903,6 +2113,12 @@ public final class ConfigScreenLogicSmokeTest {
 
 		@Override
 		public boolean resetKeys(List<String> keys, @Nullable java.util.function.Consumer<ConfigEditResult> done) {
+			if (refusal != null) {
+				if (done != null) {
+					done.accept(ConfigEditResult.error(refusal, keys.isEmpty() ? null : keys.getFirst()));
+				}
+				return false;
+			}
 			keys.forEach(this::reset);
 			if (done != null) {
 				done.accept(ConfigEditResult.ok(List.of()));

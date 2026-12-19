@@ -99,7 +99,6 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 	private int statusColor;
 	private long statusUntil;
 	private boolean closing;
-	private long closingSince;
 	private @Nullable List<Component> tooltipNow;
 	private final HoverTip hoverTip = HoverTip.onPaper();
 
@@ -512,8 +511,9 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		if (builtFor != store().access() || builtEntries != store().entries().size()) {
 			rebuildWidgets();
 		}
-		if (closing && (!store().busy() || now - closingSince > ConfigEditSession.ANSWER_TIMEOUT_MILLIS)) {
-			leave();
+		// closing again: an edit made while it waited goes too
+		if (closing && (serverStore == null || !serverStore.busy())) {
+			onClose();
 		}
 	}
 
@@ -530,10 +530,10 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		}
 	}
 
-	private void readNotice(ConfigStore source, long now) {
+	private boolean readNotice(ConfigStore source, long now) {
 		ConfigStore.Notice notice = source.takeNotice();
 		if (notice == null) {
-			return;
+			return false;
 		}
 		boolean error = notice.severity() == ConfigStore.Severity.ERROR;
 		setStatus(Component.translatable(notice.textKey(), notice.args().toArray()), error);
@@ -543,6 +543,7 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 				refusedAt.put(notice.flashKey(), now);
 			}
 		}
+		return error;
 	}
 
 	@Override
@@ -599,12 +600,20 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 	private void confirmResetAll() {
 		ConfigStore target = store();
 		Predicate<ConfigEntry> onPage = onPage();
-		List<String> modified = target.entries().stream()
+		List<String> modified = resettable(target, onPage);
+		List<ConfigDiffScreen.Row> rows = page == Page.STANDS ? toStandDefaults(target, modified) : toDefaults(target, modified, true);
+		// rows that came in behind the dialog (the server's answer, another operator's edit) were not shown: only the listed go
+		Set<String> shown = Set.copyOf(modified);
+		Predicate<ConfigEntry> listed = onPage.and(entry -> shown.contains(entry.key()));
+		minecraft.setScreen(ConfigDiffScreen.ofChanges(this, Component.translatable(TEXT + "reset_all_title", pageName(page)),
+				Component.translatable(TEXT + "confirm_reset"), rows,
+				done -> target.resetAll(resettable(target, onPage).equals(modified) ? onPage : listed, done)));
+	}
+
+	private List<String> resettable(ConfigStore target, Predicate<ConfigEntry> onPage) {
+		return target.entries().stream()
 				.filter(entry -> onPage.test(entry) && ConfigWidgetRules.isShown(entry) && ConfigWidgetRules.isModified(entry) && editable(entry.key()))
 				.map(ConfigEntry::key).toList();
-		List<ConfigDiffScreen.Row> rows = page == Page.STANDS ? toStandDefaults(target, modified) : toDefaults(target, modified, true);
-		minecraft.setScreen(ConfigDiffScreen.ofChanges(this, Component.translatable(TEXT + "reset_all_title", pageName(page)),
-				Component.translatable(TEXT + "confirm_reset"), rows, done -> target.resetAll(onPage, done)));
 	}
 
 	/** Each Stand's rows, its add-on's after them, under the Stand's name: a row's own name says nothing of whose it is. */
@@ -690,9 +699,16 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		if (list != null) {
 			list.sendUnsentEdits();
 		}
-		if (store().busy()) {
+		// an edit refused on its way out (a client file that cannot be saved) is told now and keeps the screen open
+		long now = Util.getMillis();
+		boolean refused = serverStore != null && readNotice(serverStore, now);
+		if (clientStore != null && readNotice(clientStore, now) || refused) {
+			return;
+		}
+		// the server's edits go one request at a time, and only while this screen ticks its store, whichever page they were
+		// made on: it waits for the last answer, as long as answers come (a request with none ends the wait with its notice)
+		if (serverStore != null && serverStore.busy()) {
 			closing = true;
-			closingSince = Util.getMillis();
 			return;
 		}
 		leave();

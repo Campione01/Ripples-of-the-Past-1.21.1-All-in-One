@@ -162,8 +162,12 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 					if (block.groups().size() > 1 && !group.path().isEmpty()) {
 						String fold = FLIP + id + "/" + group.path();
 						boolean open = searching || ConfigWidgetRules.groupStartsFolded(headed++, total) == openBlocks.contains(fold);
-						rows.add(new GroupRow(host, PaperUi.groupName(block.modId(), group.path()), keys(group), open,
-								() -> flip(openBlocks, fold)));
+						// a search shows every group open, and leaves the folds as they were
+						rows.add(new GroupRow(host, PaperUi.groupName(block.modId(), group.path()), keys(group), open, () -> {
+							if (!searching) {
+								flip(openBlocks, fold);
+							}
+						}));
 						if (!open) {
 							continue;
 						}
@@ -226,7 +230,11 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 			if (!group.path().isEmpty()) {
 				String fold = FLIP + scope + "/" + group.path();
 				boolean open = searching || ConfigWidgetRules.groupStartsFolded(headed++, found.size()) == folds.contains(fold);
-				rows.add(new GroupRow(host, PaperUi.groupName(mod, group.path()), keys(group), open, () -> flip(folds, fold)));
+				rows.add(new GroupRow(host, PaperUi.groupName(mod, group.path()), keys(group), open, () -> {
+					if (!searching) {
+						flip(folds, fold);
+					}
+				}));
 				if (!open) {
 					continue;
 				}
@@ -304,14 +312,16 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 			if (!open.getAsBoolean()) {
 				continue;
 			}
-			// the card's own groups stay open; its add-ons' many fold past the first on a long card
+			// the card's own groups stay open; its add-ons' many fold past the first on a long card. A card opened for its rows
+			// opens them all, and keeps its groups' folds apart from the browsing ones as it keeps its own
+			String groupScope = standFound ? id : "FOUND/" + id;
 			int headed = 0;
 			int total = keys.size();
 			for (Group group : groups) {
 				if (ConfigWidgetRules.groupModId(group.path()) == null) {
 					rows.add(new GroupRow(host, cardGroupName(group.path())));
 				}
-				else if (!addFoldingGroup(rows, openBlocks, id + "/" + group.path(), cardGroupName(group.path()), group,
+				else if (!addFoldingGroup(rows, openBlocks, groupScope + "/" + group.path(), cardGroupName(group.path()), group,
 						standFound && ConfigWidgetRules.groupStartsFolded(headed++, total))) {
 					continue;
 				}
@@ -321,7 +331,7 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 				String heading = Component.translatable(StandConfigCatalog.TEXT + "group.addon_shared", block.sharedBy()).getString();
 				for (Group group : shared) {
 					String name = group.path().isEmpty() ? heading : heading + " / " + PaperUi.groupName(block.shared().modId(), group.path());
-					if (addFoldingGroup(rows, openBlocks, id + "/shared/" + group.path(), name, group,
+					if (addFoldingGroup(rows, openBlocks, groupScope + "/shared/" + group.path(), name, group,
 							standFound && ConfigWidgetRules.groupStartsFolded(headed++, total))) {
 						group.entries().forEach(entry -> rows.add(new SettingRow(host, entry)));
 					}
@@ -965,9 +975,13 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 				ResolveBgmPreview.stop();
 				return;
 			}
+			ResolveBgmPreview.play(chosen, volume());
+		}
+
+		private float volume() {
 			ConfigEntry volume = host.store().entry(ResolveBgmChoice.VOLUME_KEY);
 			int percent = volume != null && volume.value().isJsonPrimitive() ? volume.value().getAsInt() : ResolveBgmChoice.DEFAULT_VOLUME;
-			ResolveBgmPreview.play(chosen, percent / 100.0F);
+			return percent / 100.0F;
 		}
 
 		@Override
@@ -992,12 +1006,13 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 			folder.render(graphics, mouseX, mouseY, partialTick);
 			failedText = null;
 			failedWidth = folderX - 6 - (left + 3);
-			if (failedWidth > 12 && chosen.equals(ResolveBgmPreview.failed())) {
-				String line = Component.translatable(TEXT + "cannot_play", chosen).getString();
+			boolean failed = chosen.equals(ResolveBgmPreview.failed());
+			if (failedWidth > 12 && (failed || ResolveBgmPreview.muted(chosen, volume()))) {
+				String line = Component.translatable(TEXT + (failed ? "cannot_play" : "muted"), chosen).getString();
 				failedX = left + 3;
 				failedY = top + (PaperUi.CONTROL_HEIGHT - 8) / 2;
 				String shown = PaperUi.oneLine(font, line, failedWidth);
-				PaperUi.text(graphics, font, Component.literal(shown), failedX, failedY, PaperUi.ERROR);
+				PaperUi.text(graphics, font, Component.literal(shown), failedX, failedY, failed ? PaperUi.ERROR : PaperUi.INK_SOFT);
 				failedText = shown.equals(line) ? null : line;
 			}
 		}

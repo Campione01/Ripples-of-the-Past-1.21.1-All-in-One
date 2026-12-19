@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.UUID;
 
 import com.electronwill.nightconfig.toml.TomlParser;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonPrimitive;
 import com.mojang.authlib.GameProfile;
 import io.netty.buffer.Unpooled;
@@ -246,6 +247,44 @@ public final class ConfigEditorPacketsGameTests {
 			banned.set(original);
 		}
 		helper.succeed();
+	}
+
+	/** The Stands a body scale leaves alone may be as many as the banned ones: both lists sync 1024 ids, not 64 numbers. */
+	@GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 30)
+	public static void theExemptStandsListTakesAsManyAsTheBannedOne(GameTestHelper helper) throws IOException {
+		String key = "standBodyScale.bodyScaleExemptStands";
+		var player = player(helper, "config_exempt");
+		var ops = player.server.getPlayerList().getOps();
+		Path opsPath = ops.getFile().toPath();
+		byte[] opsBytes = Files.exists(opsPath) ? Files.readAllBytes(opsPath) : null;
+		ModConfigSpec.ConfigValue<List<String>> exempt = raw(key);
+		List<String> original = List.copyOf(exempt.get());
+		try {
+			ops.add(new ServerOpListEntry(player.getGameProfile(), 2, false));
+			// a game with 65 Stands: the items a list holds already are ones it may hold, offered or not
+			List<String> ids = new ArrayList<>();
+			for (int i = 0; i < 65; i++) {
+				ids.add("rotp_exempt_test:stand_" + i);
+			}
+			exempt.set(ids);
+			JsonArray reordered = new JsonArray();
+			ids.reversed().forEach(reordered::add);
+			Reply set = exchange(helper, player, new Request(1, Operation.SET, key, reordered));
+			helper.assertTrue(set.result().status() == Status.OK && exempt.get().size() == 65 && exempt.get().getFirst().equals(ids.getLast()),
+					"an operator's list of 65 exempt Stands was refused: " + set.result().status());
+			helper.succeed();
+		}
+		finally {
+			try {
+				exempt.set(original);
+				JojoModConfig.COMMON_SPEC.save();
+			}
+			finally {
+				ops.remove(player.getGameProfile());
+				if (opsBytes == null) Files.deleteIfExists(opsPath);
+				else Files.write(opsPath, opsBytes);
+			}
+		}
 	}
 
 	// the gap a real client's next request would come after, without the wait

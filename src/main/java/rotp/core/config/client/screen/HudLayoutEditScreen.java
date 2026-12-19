@@ -20,7 +20,6 @@ import net.minecraft.Util;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Options;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
@@ -87,6 +86,9 @@ public final class HudLayoutEditScreen extends Screen {
 	@Nullable private String selected;
 	@Nullable private String hovered;
 	private List<Shown> shown = List.of();
+	// a reset or an undo moves elements this screen sees again only at the next frame: input that starts from where they are
+	// waits for it
+	private boolean relayout;
 	@Nullable private Drag drag;
 	private int guideX = -1;
 	private int guideY = -1;
@@ -342,6 +344,7 @@ public final class HudLayoutEditScreen extends Screen {
 			}
 		}
 		shown = now;
+		relayout = false;
 		if (selected != null && focusId == null && find(selected) == null && drag == null) {
 			selected = null;
 		}
@@ -641,6 +644,7 @@ public final class HudLayoutEditScreen extends Screen {
 		recordUndo(null);
 		HudLayoutSettings.reset(draft, spec.id(), spec.aliases());
 		HudLayout.draftChanged();
+		relayout = true;
 	}
 
 	private void restore(@Nullable Map<String, HudPlacement> layout) {
@@ -651,11 +655,12 @@ public final class HudLayoutEditScreen extends Screen {
 		draft.putAll(layout);
 		lastMerge = null;
 		HudLayout.draftChanged();
+		relayout = true;
 	}
 
 	private void nudge(int dx, int dy) {
 		Shown element = find(selected);
-		if (element == null) {
+		if (element == null || relayout) {
 			return;
 		}
 		int g = Math.max(1, HudLayout.frame().guiScale());
@@ -666,7 +671,7 @@ public final class HudLayoutEditScreen extends Screen {
 	/** One step of k / G bigger or smaller, about the element's pivot: its anchor side stays where it is. */
 	private void scaleStep(@Nullable String id, int direction) {
 		Shown element = find(id);
-		if (element == null || !element.spec().scalable()) {
+		if (element == null || relayout || !element.spec().scalable()) {
 			return;
 		}
 		HudSpec spec = element.spec();
@@ -710,6 +715,9 @@ public final class HudLayoutEditScreen extends Screen {
 		}
 		setFocused(null);
 		if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+			if (relayout) {
+				return true;
+			}
 			boolean[] corner = cornerAt(mouseX, mouseY);
 			Shown target = corner != null ? find(selected) : hit(mouseX, mouseY);
 			if (target == null) {
@@ -867,10 +875,9 @@ public final class HudLayoutEditScreen extends Screen {
 				}
 			}
 			case GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> {
-				if (!(getFocused() instanceof AbstractWidget widget && widget.isFocused())) {
-					done();
-					return true;
-				}
+				// the toolbar button clicked last keeps the focus, and would take Enter for itself
+				done();
+				return true;
 			}
 			default -> {}
 		}
