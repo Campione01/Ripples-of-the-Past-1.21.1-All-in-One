@@ -157,12 +157,17 @@ public final class PostFxGl {
 
 	private static boolean perBufferBlend() {
 		GLCapabilities caps = GL.getCapabilities();
-		return caps.OpenGL40 || caps.GL_ARB_draw_buffers_blend;
+		return coreBufferBlend(caps) || caps.GL_ARB_draw_buffers_blend;
+	}
+
+	// asked by its entry points, not the version flag: whether a context is OpenGL 4.x is judged in CosmosGlSupport alone
+	private static boolean coreBufferBlend(GLCapabilities caps) {
+		return caps.glBlendFuncSeparatei != 0L && caps.glBlendEquationSeparatei != 0L;
 	}
 
 	// a buffer's blend function and equation: source and destination for colour and alpha, then the two equations
 	private static void blendBuffer(int buffer, int[] state) {
-		if (GL.getCapabilities().OpenGL40) {
+		if (coreBufferBlend(GL.getCapabilities())) {
 			GL40C.glBlendFuncSeparatei(buffer, state[0], state[1], state[2], state[3]);
 			GL40C.glBlendEquationSeparatei(buffer, state[4], state[5]);
 		}
