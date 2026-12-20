@@ -25,6 +25,7 @@ public final class StandViewParitySmokeTest {
 		Path stand = Path.of(System.getProperty("user.dir"), "src/main/java/rotp/core/client/entityrender/stand");
 		heldItemsAtTheHand(stand);
 		ownStandDrawnWhileRecalled(stand);
+		oneTranslucentMaterialInEveryView(stand);
 		if (!FAULTS.isEmpty()) {
 			throw new AssertionError("Stand view parity: " + String.join("; ", FAULTS));
 		}
@@ -57,6 +58,24 @@ public final class StandViewParitySmokeTest {
 		check(compact(renderer).contains("MultiBufferSourcebufferSource,intlight,booleandisplayFire){"
 						+ "RenderStateCrutches.SnapshotcrutchSnapshot=preRender(renderState);"),
 				"a Stand is drawn from the start of render, wherever the camera is");
+	}
+
+	// R775 view-tweak audit R3: in first person the Stand's translucent body was drawn with back faces culled.
+	private static void oneTranslucentMaterialInEveryView(Path stand) {
+		String renderer = read(stand.resolve("StandEntityRenderer.java"));
+		if (renderer == null) {
+			return;
+		}
+		String compact = compact(renderer);
+		check(compact.contains("protectedRenderTypestandTranslucentRenderType(ResourceLocationtexture){"
+						+ "returnModRenderTypes.standTranslucent(texture);}"),
+				"a Stand's translucent body uses one material in every view");
+		check(compact.contains("ModRenderTypes.standSurfaceDiagnostic(texture,false,viewDepth,entity.getId(),"),
+				"a Stand's surface body culls no faces in any view");
+		check(!renderer.contains("standTranslucentCull("), "StandEntityRenderer culls the Stand's back faces by the view");
+		int readings = renderer.split("getCameraType\\(\\)", -1).length - 1;
+		check(readings == 1 && compact.contains("StringcameraType=Minecraft.getInstance().options.getCameraType().name();"),
+				"StandEntityRenderer reads the camera type only for its state log: " + readings + " reads");
 	}
 
 	private static String compact(String source) {

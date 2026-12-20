@@ -577,8 +577,7 @@ public class StandEntityRenderer<
 				double viewDepth = (renderState.x - cameraPosition.x) * forward.x()
 						+ (renderState.y + renderState.boundingBoxHeight * 0.5 - cameraPosition.y) * forward.y()
 						+ (renderState.z - cameraPosition.z) * forward.z();
-				return ModRenderTypes.standSurfaceDiagnostic(texture,
-						Minecraft.getInstance().options.getCameraType().isFirstPerson(), viewDepth, entity.getId(),
+				return ModRenderTypes.standSurfaceDiagnostic(texture, false, viewDepth, entity.getId(),
 						StandSurfaceDiagnosticPolicy.shaderLightingAllowed(renderState.visualContext.lifecycleAlpha()));
 			}
 		}
@@ -603,12 +602,7 @@ public class StandEntityRenderer<
 	}
 
 	protected RenderType standTranslucentRenderType(ResourceLocation texture) {
-		// The 1.16.5 Stand models were authored for two-sided translucency.
-		// Keep culling only where it protects the first-person camera from
-		// internal and far-side model surfaces.
-		return Minecraft.getInstance().options.getCameraType().isFirstPerson()
-				? ModRenderTypes.standTranslucentCull(texture)
-				: ModRenderTypes.standTranslucent(texture);
+		return ModRenderTypes.standTranslucent(texture);
 	}
 
 	int classicSolidColor(T entity) {
