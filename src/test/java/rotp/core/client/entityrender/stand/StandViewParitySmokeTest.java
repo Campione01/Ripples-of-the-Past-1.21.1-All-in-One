@@ -24,6 +24,7 @@ public final class StandViewParitySmokeTest {
 		FAULTS.clear();
 		Path stand = Path.of(System.getProperty("user.dir"), "src/main/java/rotp/core/client/entityrender/stand");
 		heldItemsAtTheHand(stand);
+		ownStandDrawnWhileRecalled(stand);
 		if (!FAULTS.isEmpty()) {
 			throw new AssertionError("Stand view parity: " + String.join("; ", FAULTS));
 		}
@@ -43,6 +44,19 @@ public final class StandViewParitySmokeTest {
 						+ "itemInHandRenderer.renderItem(entity,itemStack,displayContext,leftArm,poseStack,buffer,packedLight);"),
 				"a held item is drawn right at its hand's anchor");
 		check(!Files.exists(stand.resolve("HeldBlockViewClearance.java")), "HeldBlockViewClearance is still there");
+	}
+
+	// R775 view-tweak audit R2: the user's own Stand was left undrawn while recalled through his first-person camera.
+	private static void ownStandDrawnWhileRecalled(Path stand) {
+		String renderer = read(stand.resolve("StandEntityRenderer.java"));
+		if (renderer == null) {
+			return;
+		}
+		check(!renderer.contains("isOwnRecallInsideCamera") && !renderer.contains("STAND_UNSUMMON"),
+				"StandEntityRenderer hides its user's own Stand while it is recalled");
+		check(compact(renderer).contains("MultiBufferSourcebufferSource,intlight,booleandisplayFire){"
+						+ "RenderStateCrutches.SnapshotcrutchSnapshot=preRender(renderState);"),
+				"a Stand is drawn from the start of render, wherever the camera is");
 	}
 
 	private static String compact(String source) {
