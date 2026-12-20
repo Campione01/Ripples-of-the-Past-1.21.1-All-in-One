@@ -77,10 +77,9 @@ public final class SoulAscensionFx {
 			{-115.0F, 0.69F, 2.5F}};
 	private static final float CURTAIN_HALF_WIDTH = 1.4F;
 	private static final float CURTAIN_HALF_HEIGHT = 0.9625F;
-	// the filaments: bearing (degrees), distance out at the top, lean (degrees), width, 1 if it reaches the ground; the
-	// three that reach it hang from the opening's rim, over a block off the axis that a soul's own eyes rise up
-	private static final float[][] FILAMENTS = {{20.0F, 1.1F, 3.0F, 0.22F, 1.0F}, {200.0F, 1.1F, 5.0F, 0.24F, 1.0F},
-			{115.0F, 1.1F, 2.0F, 0.38F, 1.0F}, {300.0F, 1.75F, 6.0F, 0.28F, 0.0F}, {165.0F, 1.9F, 7.0F, 0.30F, 0.0F}};
+	// the filaments: bearing (degrees), distance out at the top, lean (degrees), width, 1 if it reaches the ground
+	private static final float[][] FILAMENTS = {{20.0F, 0.25F, 3.0F, 0.22F, 1.0F}, {200.0F, 0.45F, 5.0F, 0.24F, 1.0F},
+			{115.0F, 0.55F, 2.0F, 0.38F, 1.0F}, {300.0F, 1.75F, 6.0F, 0.28F, 0.0F}, {165.0F, 1.9F, 7.0F, 0.30F, 0.0F}};
 	private static final float SHORT_FILAMENT_SHARE = 0.4F;
 
 	private static final Map<SoulEntity, Site> SITES = new WeakHashMap<>();
