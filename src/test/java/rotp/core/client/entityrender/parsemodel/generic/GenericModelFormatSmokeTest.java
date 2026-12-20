@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CyclicBarrier;
@@ -23,6 +24,7 @@ import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.mojang.blaze3d.vertex.PoseStack;
 
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.geom.PartPose;
@@ -75,6 +77,8 @@ public final class GenericModelFormatSmokeTest {
 		verifyDirectQuadWithCollinearLeadingVertices();
 		verifyTheWorldCollapsedQuad();
 		verifyMeshyMeshIsNotMirrored();
+		verifyRootParentWithoutRootBone();
+		verifyRootBoneKeepsItsChildren();
 		verifyBundledTheWorldMeshBakes();
 		verifyTranslatedClosedMeshBoundsAndNormals();
 		verifyRepeatedVertexIdPreservesOrder();
@@ -420,6 +424,82 @@ public final class GenericModelFormatSmokeTest {
 		check(mesh[2] == cube[2] && mesh[3] == cube[3],
 				"a Meshy mesh must keep the height of a cube at the same place: mesh y " + mesh[2] + ".." + mesh[3]
 				+ ", cube y " + cube[2] + ".." + cube[3]);
+	}
+
+	// R775 live re-check CLOTHES-1: official reads the parent "root" as the model root; a model with its own "root" bone keeps it.
+	private static void verifyRootParentWithoutRootBone() {
+		String message = "a bone parented to \"root\" in a model without a root bone must hang from the model root";
+		ModelPart root;
+		try {
+			root = GeckoModelFormat.parseGeckoModel(JsonParser.parseString("""
+					{"format_version": "1.12.0", "minecraft:geometry": [{
+						"description": {"identifier": "geometry.root_parent", "texture_width": 16, "texture_height": 16},
+						"bones": [
+							{"name": "body", "parent": "root", "pivot": [0, 12, 0],
+								"cubes": [{"origin": [-1, 12, -1], "size": [2, 2, 2], "uv": [0, 0]}]},
+							{"name": "arm", "parent": "body", "pivot": [3, 12, 0],
+								"cubes": [{"origin": [2, 10, -1], "size": [2, 2, 2], "uv": [0, 0]}]}]}]}
+					""")).bakeRoot();
+		}
+		catch (RuntimeException error) {
+			throw new AssertionError(message, error);
+		}
+		check(root.hasChild("body") && root.getChild("body").hasChild("arm"), message);
+		ModelPart body = root.getChild("body");
+		ModelPart arm = body.getChild("arm");
+		check(body.x == 0 && body.y == 12 && body.z == 0 && arm.x == 3 && arm.y == 0 && arm.z == 0,
+				"a bone hanging from the model root must sit where a top-level bone sits: body " + body.x + "," + body.y + ","
+				+ body.z + ", arm " + arm.x + "," + arm.y + "," + arm.z);
+	}
+
+	private static void verifyRootBoneKeepsItsChildren() {
+		String logo;
+		try (InputStream input = GenericModelFormatSmokeTest.class.getResourceAsStream("/assets/jojo_ripples/geo/rotp/mod_logo.geo.json")) {
+			check(input != null, "the mod logo model resource is missing");
+			logo = new String(input.readAllBytes(), StandardCharsets.UTF_8);
+		}
+		catch (IOException error) {
+			throw new AssertionError("Cannot read the mod logo model", error);
+		}
+		check(logo.contains("\"name\": \"root\"") && logo.contains("\"parent\": \"root\""),
+				"the mod logo model no longer has a root bone with children; pick another model for this check");
+		check(sameGeometry(logo, logo.replace("\"root\"", "\"logo_root\"")),
+				"a model with its own \"root\" bone must keep its children under it: the mod logo moved");
+		String addonStyle = """
+				{"format_version": "1.12.0", "minecraft:geometry": [{
+					"description": {"identifier": "geometry.root_bone", "texture_width": 16, "texture_height": 16},
+					"bones": [
+						{"name": "body_rot", "pivot": [0, 24, 0], "rotation": [0, 30, 0]},
+						{"name": "root", "parent": "body_rot", "pivot": [1, 14, 2], "rotation": [10, 0, -20]},
+						{"name": "head", "parent": "root", "pivot": [0, 24, 0],
+							"cubes": [{"origin": [-2, 24, -2], "size": [4, 4, 4], "uv": [0, 0]}]},
+						{"name": "tail", "parent": "root", "pivot": [0, 12, 3], "rotation": [-45, 0, 0],
+							"cubes": [{"origin": [-1, 11, 3], "size": [2, 2, 5], "uv": [0, 0]}]}]}]}
+				""";
+		check(sameGeometry(addonStyle, addonStyle.replace("\"root\"", "\"model_root\"")),
+				"a model with its own \"root\" bone must keep its children under it: an add-on style model moved");
+	}
+
+	private static boolean sameGeometry(String model, String renamed) {
+		List<String> expected = bakedVertices(renamed);
+		check(!expected.isEmpty(), "the reference model baked no vertices");
+		return expected.equals(bakedVertices(model));
+	}
+
+	private static List<String> bakedVertices(String model) {
+		List<String> vertices = new ArrayList<>();
+		GeckoModelFormat.parseGeckoModel(JsonParser.parseString(model)).bakeRoot().visit(new PoseStack(),
+				(pose, path, index, cube) -> {
+					for (ModelPart.Polygon polygon : cube.polygons) {
+						for (ModelPart.Vertex vertex : polygon.vertices) {
+							Vector3f at = pose.pose().transformPosition(
+									vertex.pos.x() / 16.0F, vertex.pos.y() / 16.0F, vertex.pos.z() / 16.0F, new Vector3f());
+							vertices.add(String.format(Locale.ROOT, "%.4f %.4f %.4f", at.x(), at.y(), at.z()));
+						}
+					}
+				});
+		Collections.sort(vertices);
+		return vertices;
 	}
 
 	private static float[] bounds(ModelPart.Cube cube) {

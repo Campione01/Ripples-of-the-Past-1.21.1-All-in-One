@@ -124,13 +124,20 @@ public class GeckoModelFormat {
 				Collectors.toMap(BoneParsed::name, Function.identity()));
 		
 		for (BoneParsed bone : geckoGeometry.bones) {
-			Vector3f parentPivot = bone.parent != null ? bonesNamed.get(bone.parent).pivot : null;
+			String parent = parentBone(bone.parent, bonesNamed);
+			Vector3f parentPivot = parent != null ? bonesNamed.get(parent).pivot : null;
 			PartDefinition modelPart = makeModelPart(bone, parentPivot, geckoGeometry.description);
-			geometry.addModelPart(bone.name, modelPart, bone.parent);
+			geometry.addModelPart(bone.name, modelPart, parent);
 		}
 		return geometry.getGeometryDefinition();
 	}
-	
+
+	// Official reads the parent "root" as the model root. A model with its own bone named "root" keeps that bone.
+	@Nullable
+	private static String parentBone(@Nullable String parent, Map<String, BoneParsed> bonesNamed) {
+		return "root".equals(parent) && !bonesNamed.containsKey(parent) ? null : parent;
+	}
+
 	static PartDefinition makeModelPart(BoneParsed bone, @Nullable Vector3f parentPivot, Description modelDesc) {
 		float yOffset = 24;
 		Vector3f bonePivot = bone.pivot != null ? bone.pivot : new Vector3f();
