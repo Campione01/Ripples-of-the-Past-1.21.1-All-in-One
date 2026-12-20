@@ -3,6 +3,11 @@ package rotp.core.client.entityrender.entities;
 import javax.annotation.Nullable;
 
 import rotp.core.client.ModEntityTypeRenderers;
+import rotp.core.client.entityrender.RipplesPlayerRenderState;
+import rotp.core.client.entityrender.RipplesPlayerRenderState.RipplesRenderStateExtensionMixin;
+import rotp.core.compat.v1_21_4.renderstate.HumanoidRenderState;
+import rotp.core.compat.v1_21_4.renderstate.LivingEntityRenderState;
+import rotp.core.compat.v1_21_4.renderstate.RenderStateCrutches;
 import rotp.core.core.JojoMod;
 import rotp.core.mechanics.clothes.mannequin.MannequinEntity;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -75,7 +80,20 @@ public class MannequinRenderer extends LivingEntityRenderer<MannequinEntity, Man
 	@Override
 	public void render(MannequinEntity entity, float entityYaw, float partialTick, PoseStack matrixStack, MultiBufferSource bufferSource, int light) {
 		this.model = entity.isSlim() ? mannequinModelSlim : mannequinModel;
-		super.render(entity, entityYaw, partialTick, matrixStack, bufferSource, light);
+		HumanoidRenderState reusedState = new HumanoidRenderState();
+		LivingEntityRenderState.extract(entity, reusedState, this, entityRenderDispatcher, partialTick);
+		HumanoidRenderState.extractHumanoidRenderState(entity, reusedState, partialTick);
+		RipplesPlayerRenderState.extract(entity, reusedState, ((RipplesRenderStateExtensionMixin) reusedState).get(), partialTick);
+		RenderStateCrutches.Snapshot previous = RenderStateCrutches.pushEntity(reusedState);
+		if (!reusedState.isCrouching && entity.isCrouching()) {
+			this.model.crouching = false;
+		}
+		try {
+			super.render(entity, entityYaw, partialTick, matrixStack, bufferSource, light);
+		}
+		finally {
+			RenderStateCrutches.restore(previous);
+		}
 	}
 
 	@Override
