@@ -26,6 +26,8 @@ public final class SoulAscensionStyleSmokeTest {
 	public static void run() throws IOException {
 		setting();
 		row();
+		// the pixel look's light threads, clear of the soul's own view
+		rotp.core.subsystems.soul.client.SoulThreadClearanceSmokeTest.run();
 		// the soul descent, whose look by default is the player's choice made here
 		SoulDescentSmokeTest.run();
 		// the pixel look's clouds melting into light as they fade
