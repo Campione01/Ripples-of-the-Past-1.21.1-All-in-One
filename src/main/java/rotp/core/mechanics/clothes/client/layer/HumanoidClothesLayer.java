@@ -145,7 +145,9 @@ public class HumanoidClothesLayer<T extends LivingEntity, M extends HumanoidMode
 		
 		M parentModel = getParentModel();
 		boolean preserveCurrentPose = FirstPersonModelLayer.isRipplesAnimPlaying(parentModel);
+		ClothesArmorPriority priority = ClothesArmorPriority.current();
 		for (ClothesSlotType piece : RENDER_ORDER) {
+			if (!priority.showsClothes(entity, piece)) continue;
 			ItemStack clothesItem = clothes.items.get(piece); if (clothesItem.isEmpty()) continue;
 			var clothesComponent = clothesItem.get(ModItemDataComponents.CLOTHES_PIECE.get()); if (clothesComponent == null) continue;
 			var clothesPiece = clothesComponent.getPiece(); if (clothesPiece == null) continue;
