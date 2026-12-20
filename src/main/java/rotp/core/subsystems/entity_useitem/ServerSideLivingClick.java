@@ -56,11 +56,8 @@ public class ServerSideLivingClick {
 			actualPlayer.resetLastActionTime();
 		}
 		for (InteractionHand hand : orderedDistinctHands(hands)) {
-			ItemStack item = entity.getItemInHand(hand);
-			// A locked block is a display copy. Only its owner holds the spendable stack.
-			if (entity instanceof StandEntity stand && stand.isHeldItemLocked(hand) && item.getItem() instanceof BlockItem) {
-				continue;
-			}
+			// A locked hand still gets its empty-hand interaction, including opening doors.
+			ItemStack item = entityWrapper.getItemInHand(hand);
 			if (!item.isItemEnabled(level.enabledFeatures())) {
 				continue;
 			}
@@ -84,10 +81,7 @@ public class ServerSideLivingClick {
 			}
 			entityWrapper.checkInventoryChanges();
 			if (!shouldTryNextHand(result)) {
-				// Placement shrinks the live stack in place. Publish it before another click or recall.
-				if (entity instanceof StandEntity && hitResult instanceof BlockHitResult) {
-					entity.detectEquipmentUpdates();
-				}
+				if (entity instanceof StandEntity stand) stand.syncHandItems();
 				return true;
 			}
 		}
@@ -259,13 +253,13 @@ public class ServerSideLivingClick {
 			InteractionResult result = item.onItemUseFirst(context);
 			if (result != InteractionResult.PASS) return result;
 		}
-		boolean hasAnItem = !entity.getMainHandItem().isEmpty() || !entity.getOffhandItem().isEmpty();
+		boolean hasAnItem = !entityWrapper.getMainHandItem().isEmpty() || !entityWrapper.getOffhandItem().isEmpty();
 		boolean shift = (entityWrapper.isSecondaryUseActive() && hasAnItem) && !(
-				entity.getMainHandItem().doesSneakBypassUse(level, blockPos, entityWrapper)
-				&& entity.getOffhandItem().doesSneakBypassUse(level, blockPos, entityWrapper));
+				entityWrapper.getMainHandItem().doesSneakBypassUse(level, blockPos, entityWrapper)
+				&& entityWrapper.getOffhandItem().doesSneakBypassUse(level, blockPos, entityWrapper));
 		ItemStack originalItemCopy = item.copy();
 		if (event.getUseBlock().isTrue() || (event.getUseBlock().isDefault() && !shift)) {
-			ItemInteractionResult _itemInteractionResult = blockState.useItemOn(entity.getItemInHand(hand), level, entityWrapper, hand, targetBlock);
+			ItemInteractionResult _itemInteractionResult = blockState.useItemOn(item, level, entityWrapper, hand, targetBlock);
 			InteractionResult interactionResult = _itemInteractionResult.result();
 			if (interactionResult.consumesAction()) {
 				if (actualPlayer != null) {
