@@ -15,10 +15,13 @@ import javax.imageio.ImageIO;
 import com.google.gson.JsonObject;
 import com.mojang.authlib.GameProfile;
 
+import rotp.core.api.stand.StandHeldItemLocks;
 import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.core.EventHandler;
 import rotp.core.client.input.AbilityInputState;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
+import rotp.core.gametest.StandHandsTrackingGameTests.RecordingConnection;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModSpecialActions;
 import rotp.core.init.power.ModStandAbilities;
@@ -39,6 +42,10 @@ import rotp.core.powersystem.standpower.entity.StandControlType;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.powersystem.standpower.type.StandTypePersistentData;
+import rotp.core.subsystems.entity_externalcontainer.ModdedContainerClickType;
+import rotp.core.subsystems.entity_externalcontainer.PlayerExternalContainers;
+import rotp.core.subsystems.entity_externalcontainer._stand.StandHandsContainerMenu;
+import rotp.core.subsystems.entity_externalcontainer._stand.input.StandItemInput;
 import rotp.core.subsystems.entity_useitem.ClStandClickPacket;
 import rotp.core.subsystems.entity_useitem.HitResultSync;
 import rotp.core.subsystems.entity_useitem.ServerSideLivingClick;
@@ -52,9 +59,15 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;
+import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.inventory.InventoryMenu;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.projectile.Arrow;
@@ -85,6 +98,191 @@ public final class StandItemUseGameTests {
 			"uk_ua", "zh_cn", "zh_tw");
 
 	private StandItemUseGameTests() {}
+
+	@GameTest(template = "empty")
+	public static void eachStandPlacementUpdatesBothViewers(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper, "StandBuilder")) {
+			FakePlayer watcher = new FakePlayer(scene.level(), new GameProfile(UUID.randomUUID(), "StandWatcher"));
+			RecordingConnection owner = new RecordingConnection(scene.user);
+			RecordingConnection other = new RecordingConnection(watcher);
+			ChunkMap.TrackedEntity tracked = scene.level().getChunkSource().chunkMap.entityMap.get(scene.stand.getId());
+			helper.assertTrue(tracked != null, "Fixture: the Stand is not tracked");
+			tracked.seenBy.add(owner);
+			tracked.seenBy.add(other);
+			try {
+				scene.equipBlocks(15);
+				for (int click = 1; click <= 2; click++) {
+					owner.packets.clear();
+					other.packets.clear();
+					scene.place(click, 15 - click);
+					int mine = shown(owner, scene.stand);
+					int theirs = shown(other, scene.stand);
+					helper.assertTrue(mine == 15 - click && theirs == mine,
+							"After placement " + click + " the Stand holds " + (15 - click)
+							+ " but the owner and watcher received " + mine + " and " + theirs + " (-1 means no update)");
+				}
+			}
+			finally {
+				tracked.seenBy.remove(owner);
+				tracked.seenBy.remove(other);
+				scene.stand.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+				watcher.discard();
+			}
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty")
+	public static void recallDropsExactlyTheLastShownCount(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper, "StandRecall")) {
+			RecordingConnection owner = new RecordingConnection(scene.user);
+			var tracked = scene.level().getChunkSource().chunkMap.entityMap.get(scene.stand.getId());
+			tracked.seenBy.add(owner);
+			try {
+				scene.user.getInventory().setItem(0, new ItemStack(Items.COBBLESTONE, 15));
+				StandItemInput.handlePacket(StandItemInput.Action.SWAP_USER_AND_STAND, scene.stand, scene.user);
+				helper.assertTrue(scene.user.getMainHandItem().isEmpty() && scene.stand.getMainHandItem().getCount() == 15,
+						"The original stack was not transferred to the Stand");
+				scene.stand.detectEquipmentUpdates();
+				scene.user.getInventory().setItem(0, new ItemStack(Items.COBBLESTONE, 4));
+				scene.place(1, 14);
+				scene.user.drop(scene.user.getInventory().removeItem(0, 1), false);
+				ItemStack moved = scene.user.getInventory().removeItem(0, 3);
+				scene.user.getInventory().setItem(5, moved);
+				int ownDrop = scene.droppedBlocks();
+				scene.power.getPowerType().forceUnsummon(scene.user, scene.power);
+				int dropped = scene.droppedBlocks() - ownDrop;
+				helper.assertTrue(dropped == 14 && scene.stand.getMainHandItem().isEmpty()
+						&& ownDrop == 1 && scene.user.getInventory().countItem(Items.COBBLESTONE) == 3 && shown(owner, scene.stand) == dropped,
+						"Recall dropped " + dropped + " after showing " + shown(owner, scene.stand));
+			}
+			finally {
+				tracked.seenBy.remove(owner);
+				scene.clearBlocks();
+			}
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty")
+	public static void logoutSavesTheRemainingStandBlocksOnce(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper, "StandLogout")) {
+			scene.equipBlocks(15);
+			scene.place(1, 14);
+			EventHandler.onStandUserLoggedOut(new PlayerEvent.PlayerLoggedOutEvent(scene.user));
+			CompoundTag saved = scene.user.saveWithoutId(new CompoundTag());
+			FakePlayer returning = new FakePlayer(scene.level(), scene.user.getGameProfile());
+			try {
+				returning.getInventory().load(saved.getList("Inventory", Tag.TAG_COMPOUND));
+				helper.assertTrue(returning.getInventory().countItem(Items.COBBLESTONE) == 14
+						&& scene.stand.getMainHandItem().isEmpty() && scene.droppedBlocks() == 0,
+						"Logout did not save the fourteen remaining blocks exactly once");
+			}
+			finally {
+				returning.discard();
+				scene.clearBlocks();
+			}
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty")
+	public static void aLockedCopyCannotPlaceOrBecomeReloadedStock(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper, "StandCopy")) {
+			var lock = JojoMod.resLoc("test_hand_copy");
+			helper.assertTrue(StandHeldItemLocks.lock(scene.stand, InteractionHand.MAIN_HAND, lock)
+					&& StandHeldItemLocks.set(scene.stand, InteractionHand.MAIN_HAND, lock, new ItemStack(Items.COBBLESTONE, 15)),
+					"Could not set up the locked copy");
+			scene.stand.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.COBBLESTONE, 4));
+			try {
+				scene.place(1, 15);
+				StandEntity loaded = (StandEntity) scene.stand.getType().create(scene.level());
+				loaded.load(scene.stand.saveWithoutId(new CompoundTag()));
+				helper.assertTrue(loaded.getMainHandItem().isEmpty() && loaded.getOffhandItem().is(Items.COBBLESTONE)
+						&& loaded.getOffhandItem().getCount() == 3, "The save promoted a locked copy or lost the free hand");
+			}
+			finally {
+				scene.clearBlocks();
+			}
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty")
+	public static void removedHandsCannotTakeFromTheUser(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper, "StandDeath")) {
+			try {
+				scene.equipBlocks(15);
+				scene.place(1, 14);
+				scene.user.setHealth(0);
+				scene.user.remove(Entity.RemovalReason.KILLED);
+				scene.stand.tick();
+				helper.assertTrue(scene.stand.isRemoved() && scene.droppedBlocks() == 14
+						&& scene.stand.getMainHandItem().isEmpty(), "The dead user's Stand lost or doubled the remainder");
+			}
+			finally {
+				scene.clearBlocks();
+			}
+		}
+		try (Scene scene = new Scene(helper, "StandRemoval")) {
+			PlayerExternalContainers menus = PlayerExternalContainers.get(scene.user);
+			int id = menus.openMenu(StandHandsContainerMenu.createServerSide(scene.stand), null).orElseThrow();
+			try {
+				scene.equipBlocks(15);
+				scene.place(1, 14);
+				scene.stand.remove(Entity.RemovalReason.KILLED);
+				scene.user.getInventory().setItem(0, new ItemStack(Items.COBBLESTONE, 3));
+				scene.user.getInventory().setItem(9, new ItemStack(Items.COBBLESTONE, 5));
+				StandItemInput.handlePacket(StandItemInput.Action.SWAP_USER_AND_STAND, scene.stand, scene.user);
+				ModdedContainerClickType.clicked(scene.user.inventoryMenu, InventoryMenu.INV_SLOT_START, 0,
+						ModdedContainerClickType.STAND_QUICK_MOVE, scene.user);
+				helper.assertTrue(scene.droppedBlocks() == 14 && scene.stand.getMainHandItem().isEmpty()
+						&& scene.user.getInventory().countItem(Items.COBBLESTONE) == 8,
+						"An input arriving after removal put blocks into a dead Stand");
+			}
+			finally {
+				menus.closeMenu(id);
+				scene.clearBlocks();
+			}
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty")
+	public static void standClicksFollowTheCurrentInventoryCursor(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper, "StandCursor")) {
+			scene.equipBlocks(15);
+			scene.place(1, 14);
+			var menu = new StandHandsContainerMenu(1, scene.user.getInventory(), scene.stand);
+			var inventory = scene.user.inventoryMenu;
+			try {
+				inventory.getSlot(InventoryMenu.INV_SLOT_START).set(new ItemStack(Items.EMERALD, 2));
+				PlayerExternalContainers.click(inventory, InventoryMenu.INV_SLOT_START, 0, ModdedContainerClickType.PICKUP, scene.user);
+				PlayerExternalContainers.click(menu, 0, 0, ModdedContainerClickType.PICKUP, scene.user);
+				ItemStack cursor = inventory.getCarried();
+				helper.assertTrue(cursor.is(Items.COBBLESTONE) && cursor.getCount() == 14
+						&& scene.stand.getMainHandItem().is(Items.EMERALD) && scene.stand.getMainHandItem().getCount() == 2,
+						"Switching menus in one tick lost the stack on the cursor");
+			}
+			finally {
+				inventory.setCarried(ItemStack.EMPTY);
+				scene.stand.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+			}
+		}
+		helper.succeed();
+	}
+
+	private static int shown(RecordingConnection viewer, StandEntity stand) {
+		int count = -1;
+		for (var packet : viewer.packets) {
+			if (packet instanceof ClientboundSetEquipmentPacket update && update.getEntity() == stand.getId()) {
+				for (var slot : update.getSlots()) {
+					if (slot.getFirst() == EquipmentSlot.MAINHAND) count = slot.getSecond().getCount();
+				}
+			}
+		}
+		return count;
+	}
 
 	@GameTest(template = "empty", timeoutTicks = 80)
 	public static void aStandDrawsAndShootsABowOnItsUsersRightClick(GameTestHelper helper) {
@@ -413,6 +611,46 @@ public final class StandItemUseGameTests {
 
 		ServerLevel level() {
 			return helper.getLevel();
+		}
+
+		List<ItemEntity> nearbyBlocks() {
+			return level().getEntitiesOfClass(ItemEntity.class, stand.getBoundingBox().inflate(4),
+					drop -> drop.getItem().is(Items.COBBLESTONE));
+		}
+
+		int droppedBlocks() {
+			return nearbyBlocks().stream().mapToInt(drop -> drop.getItem().getCount()).sum();
+		}
+
+		void clearBlocks() {
+			for (InteractionHand hand : InteractionHand.values()) {
+				stand.setItemInHand(hand, ItemStack.EMPTY);
+			}
+			nearbyBlocks().forEach(ItemEntity::discard);
+		}
+
+		void equipBlocks(int count) {
+			stand.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.COBBLESTONE, count));
+			stand.detectEquipmentUpdates();
+		}
+
+		void place(long generation, int expected) {
+			BlockPos base = BlockPos.containing(stand.getEyePosition()).south();
+			BlockPos target = base.south();
+			var oldBase = level().getBlockState(base);
+			var oldTarget = level().getBlockState(target);
+			try {
+				level().setBlockAndUpdate(base, Blocks.STONE.defaultBlockState());
+				level().setBlockAndUpdate(target, Blocks.AIR.defaultBlockState());
+				click(generation, new BlockHitResult(Vec3.atCenterOf(base).add(0, 0, 0.5), Direction.SOUTH, base, false));
+				helper.assertTrue(level().getBlockState(target).is(Blocks.COBBLESTONE), "The Stand did not place the block");
+				helper.assertTrue(stand.getMainHandItem().getCount() == expected,
+						"After placement expected " + expected + " blocks in the Stand hand, got " + stand.getMainHandItem());
+			}
+			finally {
+				level().setBlockAndUpdate(target, oldTarget);
+				level().setBlockAndUpdate(base, oldBase);
+			}
 		}
 
 		boolean holdsTheRightButton() {

@@ -205,6 +205,7 @@ public class StandHandsContainerMenu extends AbstractContainerMenu {
 	
 
 	public void handleCtrlClickAKAStandQuickMove(AbstractContainerMenu mainContainer, int slotId, int mouseButton, Player player) {
+		if (!stillValid(player)) return;
 		Slot clickedSlot = slotId > 0 && slotId < mainContainer.slots.size() ? mainContainer.getSlot(slotId) : null;
 		if (clickedSlot != null) {
 			StandHandsContainerMenu standHandsContainer = PlayerExternalContainers.get(player)

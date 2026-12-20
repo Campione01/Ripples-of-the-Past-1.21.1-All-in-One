@@ -4161,8 +4161,10 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		super.addAdditionalSaveData(compound);
 
 		ListTag listtag = new ListTag();
-		for (ItemStack item : this.handItems) {
-			if (!item.isEmpty()) {
+		for (InteractionHand hand : InteractionHand.values()) {
+			ItemStack item = this.handItems.get(hand.ordinal());
+			// A lock is transient. Its display copy must not reload as a second, unlocked stack.
+			if (!item.isEmpty() && !isHeldItemLocked(hand)) {
 				listtag.add(item.save(this.registryAccess()));
 			} else {
 				listtag.add(new CompoundTag());

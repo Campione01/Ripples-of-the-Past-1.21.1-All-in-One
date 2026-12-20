@@ -27,6 +27,7 @@ import net.minecraft.world.item.BucketItem;
 import net.minecraft.world.item.ItemCooldowns;
 import net.minecraft.world.item.ItemStack;
 
+import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_playerwrapper.ServerPlayerLivingWrapper;
 import rotp.core.util.functions.AttributeUtil;
 import rotp.core.compat.v1_21_4.missingmethods._ItemStack;
@@ -56,6 +57,10 @@ public class ServerSideLivingClick {
 		}
 		for (InteractionHand hand : orderedDistinctHands(hands)) {
 			ItemStack item = entity.getItemInHand(hand);
+			// A locked block is a display copy. Only its owner holds the spendable stack.
+			if (entity instanceof StandEntity stand && stand.isHeldItemLocked(hand) && item.getItem() instanceof BlockItem) {
+				continue;
+			}
 			if (!item.isItemEnabled(level.enabledFeatures())) {
 				continue;
 			}
@@ -79,6 +84,10 @@ public class ServerSideLivingClick {
 			}
 			entityWrapper.checkInventoryChanges();
 			if (!shouldTryNextHand(result)) {
+				// Placement shrinks the live stack in place. Publish it before another click or recall.
+				if (entity instanceof StandEntity && hitResult instanceof BlockHitResult) {
+					entity.detectEquipmentUpdates();
+				}
 				return true;
 			}
 		}

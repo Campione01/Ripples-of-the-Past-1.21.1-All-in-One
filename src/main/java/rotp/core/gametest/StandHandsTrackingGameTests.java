@@ -198,7 +198,7 @@ public final class StandHandsTrackingGameTests {
 				&& custom.payload() instanceof ExternalContainerOpenPacket open && open.containerId() == containerId);
 	}
 
-	private static final class RecordingConnection extends ServerGamePacketListenerImpl {
+	static final class RecordingConnection extends ServerGamePacketListenerImpl {
 		final List<Packet<?>> packets = new ArrayList<>();
 
 		RecordingConnection(FakePlayer player) {

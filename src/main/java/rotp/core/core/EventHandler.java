@@ -36,6 +36,7 @@ import rotp.core.powersystem.ability.EntityActionAbility;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
+import rotp.core.api.stand.StandSlots;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.slots.StandSlotScope;
 import rotp.core.powersystem.standpower.StandUtil;
@@ -1174,6 +1175,15 @@ public class EventHandler {
 			StandPower standPower = StandPower.get(player);
 			if (standPower != null) {
 				standPower.userStandEffects.onStandUserLogout(player);
+			}
+			// Logout saves the player but unloads the Stand without its normal removal drops.
+			for (StandPower power : StandSlots.powers(player)) {
+				StandEntity stand = power.getSummonedStandEntity();
+				if (stand == null) continue;
+				for (int slot = 0; slot < stand.handsPseudoInventory.getContainerSize(); slot++) {
+					ItemStack held = stand.handsPseudoInventory.removeItemNoUpdate(slot);
+					if (!held.isEmpty()) player.getInventory().placeItemBackInInventory(held, false);
+				}
 			}
 		}
 	}
