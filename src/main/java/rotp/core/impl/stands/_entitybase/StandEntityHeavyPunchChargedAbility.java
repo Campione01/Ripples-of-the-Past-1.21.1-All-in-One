@@ -188,9 +188,11 @@ public class StandEntityHeavyPunchChargedAbility extends StandEntityAbility {
 							ModSoundEvents.STAND_PUNCH_HEAVY_SWING.get(), stand),
 							stand.getSoundSource(), 1, 1, stand, stand.level()));
 
-					ClientsideSoundsHelper.playNonVanillaClassSound(new EntityLingeringSoundInstance(ClientsideSoundsHelper.withStandSkin(
-							ModSoundEvents.STAND_PUNCH_HEAVY_CRY.get(), stand),
-							stand.getSoundSource(), 1, 1, stand, stand.level()));
+					if (ClientsideSoundsHelper.hasSample(ModSoundEvents.STAND_PUNCH_HEAVY_CRY.get(), stand)) {
+						ClientsideSoundsHelper.playNonVanillaClassSound(new EntityLingeringSoundInstance(ClientsideSoundsHelper.withStandSkin(
+								ModSoundEvents.STAND_PUNCH_HEAVY_CRY.get(), stand),
+								stand.getSoundSource(), 1, 1, stand, stand.level()));
+					}
 				}
 			}
 			aimAs = AimingEntity.STAND;

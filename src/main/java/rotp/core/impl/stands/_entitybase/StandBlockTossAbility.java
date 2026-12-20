@@ -216,7 +216,8 @@ public class StandBlockTossAbility extends StandEntityAbility {
 			if (performer instanceof StandEntity stand) {
 				setStandOffset(0, Math.max(stand.offsetFromUser.getOffsetBeforeAction().z, 0) + 2,
 						StandOffsetFromUser.Rotations.HEAD_XY, false);
-				if (level().isClientSide() && ClientGlobals.canHearStand(stand)) {
+				if (level().isClientSide() && ClientGlobals.canHearStand(stand)
+						&& ClientsideSoundsHelper.hasSample(ModSoundEvents.STAND_PUNCH_HEAVY_CRY.get(), stand)) {
 					ClientsideSoundsHelper.playNonVanillaClassSound(new EntityLingeringSoundInstance(ClientsideSoundsHelper.withStandSkin(
 							ModSoundEvents.STAND_PUNCH_HEAVY_CRY.get(), stand),
 							stand.getSoundSource(), 1, 1, stand, level()));

@@ -3,6 +3,8 @@ package rotp.core.client.sound;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 import net.minecraft.client.resources.sounds.Sound;
 import net.minecraft.client.sounds.WeighedSoundEvents;
@@ -29,14 +31,28 @@ public final class EmptySoundGuardSmokeTest {
 		sounds.addSound(new Sound(id, random -> 1.0F, random -> 1.0F, 1, Sound.Type.FILE, false, false, 16));
 		check(ClientsideSoundsHelper.hasSample(sounds), "an event with a sample has one");
 
-		Path root = Path.of(System.getProperty("user.dir"));
-		String grab = read(root.resolve("src/main/java/rotp/core/impl/stands/_entitybase/StandEntityGrabThrowAbility.java"))
-				.replaceAll("\\s+", "");
-		int guard = grab.indexOf("ClientsideSoundsHelper.hasSample(ModSoundEvents.STAND_PUNCH_HEAVY_CRY.get(),stand)");
-		int play = grab.indexOf("ClientsideSoundsHelper.playNonVanillaClassSound(newEntityLingeringSoundInstance("
-				+ "ClientsideSoundsHelper.withStandSkin(ModSoundEvents.STAND_PUNCH_HEAVY_CRY.get(),stand)");
-		check(guard >= 0 && play > guard, "the grab throw plays its heavy cry only when the event has a sample");
+		String heavyCry = "ModSoundEvents.STAND_PUNCH_HEAVY_CRY.get()";
+		List<String> unguarded = new ArrayList<>();
+		for (String[] site : new String[][] {
+				{ "StandEntityGrabThrowAbility", heavyCry }, { "StandBlockTossAbility", heavyCry },
+				{ "StandEntityHeavyPunchChargedAbility", heavyCry }, { "StandEntityHeavyPunchAbility", "getHeavyPunchCrySound()" },
+				{ "StandEntityBarrageAbility", "getBarrageCrySound()" } }) {
+			if (!asksBeforePlaying(site[0], site[1])) {
+				unguarded.add(site[0]);
+			}
+		}
+		check(unguarded.isEmpty(), "these play a Stand cry without asking whether the event has a sample: " + unguarded);
 		System.out.println("Empty sound guard smoke test passed");
+	}
+
+	/** The ability's cry is played only after hasSample(event, stand) was asked for that same event. */
+	private static boolean asksBeforePlaying(String ability, String event) {
+		Path root = Path.of(System.getProperty("user.dir"));
+		String source = read(root.resolve("src/main/java/rotp/core/impl/stands/_entitybase/" + ability + ".java"))
+				.replaceAll("\\s+", "");
+		int guard = source.indexOf("ClientsideSoundsHelper.hasSample(" + event + ",stand)");
+		int play = source.indexOf("ClientsideSoundsHelper.withStandSkin(" + event + ",stand)");
+		return guard >= 0 && play > guard;
 	}
 
 	private static String read(Path path) {
