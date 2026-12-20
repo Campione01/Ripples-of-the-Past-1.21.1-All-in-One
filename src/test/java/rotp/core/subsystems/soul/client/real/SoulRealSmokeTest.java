@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -22,6 +23,7 @@ import rotp.core.subsystems.soul.SoulRealLook.Slot;
 
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.renderer.culling.Frustum;
+import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
@@ -29,7 +31,8 @@ import net.minecraft.world.phys.Vec3;
  * The realistic soul clouds' parts that run without a GPU: the noise baked as the offline prototype bakes it, byte for
  * byte, and a blue-noise tile that spreads; the ascension's and the descent's timelines and the crown's peaks as the
  * prototype has them (tools/preview_realistic.py, approved 12-17); the shaders' slots and grids as the Java packs them,
- * and every program's source found; the fallback: a program that does not build leaves none built, logs one line and
+ * and every program's source found; the light over the opening as the composite tones it; the fallback: a program
+ * that does not build leaves none built, logs one line and
  * sends every soul back to its pixel look until a reload, as do frames drawn without the pass; which souls are drawn as
  * volumes (in reach at frame start, then seen by the frame's camera), and their pixel clouds left out; the time blend's
  * history; the budget's steps.
@@ -38,6 +41,20 @@ public final class SoulRealSmokeTest {
 	private static final Path SHADERS = Path.of("src/main/resources/assets/jojo_ripples/shaders/soul_real");
 	private static final Path REAL = Path.of("src/main/java/rotp/core/subsystems/soul/client/real");
 	private static final float EPSILON = 2.0E-5F;
+	// soul_tone.glsl's tone curve, which coreLight() follows
+	private static final String TONE = """
+			vec3 tone(vec3 c) {
+			    float lum = dot(c, REC709);
+			    float lt = lum < SHOULDER ? lum
+			            : SHOULDER + (1.0 - SHOULDER) * (1.0 - exp(-(lum - SHOULDER) / (1.0 - SHOULDER)));
+			    vec3 c1 = c * (lt / max(lum, 1.0e-6));
+			    vec3 ivory = TONE_IVORY * (lt / dot(TONE_IVORY, REC709));
+			    float mx = maxOf(c1);
+			    float need = clamp((mx - 1.0) / max(mx - maxOf(ivory), 1.0e-6), 0.0, 1.0);
+			    float k = max(need, 0.55 * smoothstep(0.8, 1.0, lt));
+			    return clamp(c1 + (ivory - c1) * k, 0.0, 1.0);
+			}
+			""";
 	private static final List<String> FAULTS = new ArrayList<>();
 
 	private SoulRealSmokeTest() {}
@@ -48,6 +65,7 @@ public final class SoulRealSmokeTest {
 		timeline();
 		peaks();
 		shaders();
+		coreLight();
 		marching();
 		fallback();
 		claims();
@@ -64,8 +82,8 @@ public final class SoulRealSmokeTest {
 
 	public static void main(String[] args) throws IOException {
 		run();
-		System.out.println("Realistic soul clouds: noise, timeline, peaks, shaders, marching, fallback, claims, reach, sight,"
-				+ " bounds, history, frames and budget checked");
+		System.out.println("Realistic soul clouds: noise, timeline, peaks, shaders, core light, marching, fallback,"
+				+ " claims, reach, sight, bounds, history, frames and budget checked");
 	}
 
 	private static void noise() {
@@ -259,6 +277,102 @@ public final class SoulRealSmokeTest {
 						"program " + program + "'s " + file + " does not start as GL 3.3 core with every include in");
 			}
 		}
+	}
+
+	private static void coreLight() throws IOException {
+		// The light over the opening (owner 12-17: a warm gold light, no cartoon sun) as the composite tones it, at its
+		// strongest: gold where it is brightest and falling off softly, not a flat white disc with an edge (RC-A-22); at
+		// night gone within a short reach, or it lays a brown haze over the dark sky in the opening.
+		String cloud = read(SHADERS.resolve("include/soul_cloud.glsl")).replace("\r\n", "\n");
+		String toneSource = read(SHADERS.resolve("include/soul_tone.glsl")).replace("\r\n", "\n");
+		check(cloud.contains("air += coreLight * seen.x * step(0.0, core.x) * CORE_GOLD;")
+				&& cloud.contains("air *= mix(vec3(1.0), NIGHT_WARM, s.night);"),
+				"the light over the opening is not CORE_GOLD, warmed at night");
+		check(toneSource.contains(TONE), "soul_tone.glsl's tone() is not the curve this check follows");
+		double[] gold = vec3(cloud, "CORE_GOLD");
+		double[] warm = vec3(cloud, "NIGHT_WARM");
+		double[] ivory = vec3(toneSource, "TONE_IVORY");
+		double[] rec709 = vec3(read(SHADERS.resolve("include/soul_common.glsl")), "REC709");
+		double shoulder = constant(toneSource, "SHOULDER");
+		double coreI = constant(cloud, "CORE_I");
+		double coreSigma = constant(cloud, "CORE_SIGMA");
+		double haloI = constant(cloud, "HALO_I");
+		double haloSigma = constant(cloud, "HALO_SIGMA");
+		if (Double.isNaN(gold[0] + warm[0] + ivory[0] + rec709[0] + shoulder + coreI + coreSigma + haloI + haloSigma)) {
+			check(false, "soul_cloud.glsl or soul_tone.glsl lacks a constant of the light over the opening (CORE_GOLD,"
+					+ " NIGHT_WARM, CORE_I, CORE_SIGMA, HALO_I, HALO_SIGMA, TONE_IVORY, SHOULDER)");
+			return;
+		}
+		float strongest = 0.0F;
+		for (int age = 0; age <= 200; age++) {
+			strongest = Math.max(strongest, SoulRealLook.ascension(age, 200 - age, 0.0F).core());
+		}
+		for (int tick = 0; tick <= 70; tick++) {
+			strongest = Math.max(strongest, SoulRealLook.descent(tick, 50, 0.0F).core());
+		}
+		for (boolean night : new boolean[] {false, true}) {
+			double[] colour = night ? new double[] {gold[0] * warm[0], gold[1] * warm[1], gold[2] * warm[2]} : gold;
+			double[] centre = null;
+			double brightest = 0.0;
+			double flat = 0.0;
+			double half = 0.0;
+			double reach = 0.0;
+			for (int i = 0; i <= 600; i++) {
+				double r = i / 100.0;
+				double light = strongest * (coreI * Math.exp(-r * r / (2.0 * coreSigma * coreSigma))
+						+ haloI * Math.exp(-r * r / (2.0 * haloSigma * haloSigma)));
+				double[] toned = tone(new double[] {colour[0] * light, colour[1] * light, colour[2] * light}, shoulder, ivory,
+						rec709);
+				double lum = dot(toned, rec709);
+				if (i == 0) {
+					centre = toned;
+					brightest = lum;
+				}
+				flat = lum >= 0.97 * brightest ? r : flat;
+				half = lum >= 0.5 * brightest ? r : half;
+				reach = lum >= 0.02 ? r : reach;
+			}
+			String when = night ? " at night" : " by day";
+			check(centre[2] <= 0.75 * centre[0], "the light over the opening tones to " + Arrays.toString(centre) + when
+					+ " where it is brightest; a gold keeps its blue under 0.75 of its red");
+			check(half - flat >= 0.6, "the light over the opening falls from 97 % to half its brightness within "
+					+ (half - flat) + " blocks" + when + "; under 0.6 it reads as a disc with an edge");
+			check(!night || reach <= 2.3, "at night the light over the opening still shows " + reach
+					+ " blocks from its middle; within 2.3, or it hazes the dark sky in the opening brown");
+		}
+	}
+
+	// soul_tone.glsl tone(), as TONE has it
+	private static double[] tone(double[] c, double shoulder, double[] toneIvory, double[] rec709) {
+		double lum = dot(c, rec709);
+		double lt = lum < shoulder ? lum
+				: shoulder + (1.0 - shoulder) * (1.0 - Math.exp(-(lum - shoulder) / (1.0 - shoulder)));
+		double[] c1 = new double[3];
+		double[] ivory = new double[3];
+		for (int k = 0; k < 3; k++) {
+			c1[k] = c[k] * (lt / Math.max(lum, 1.0E-6));
+			ivory[k] = toneIvory[k] * (lt / dot(toneIvory, rec709));
+		}
+		double mx = Math.max(c1[0], Math.max(c1[1], c1[2]));
+		double need = Mth.clamp((mx - 1.0) / Math.max(mx - Math.max(ivory[0], Math.max(ivory[1], ivory[2])), 1.0E-6), 0.0,
+				1.0);
+		double t = Mth.clamp((lt - 0.8) / 0.2, 0.0, 1.0);
+		double k = Math.max(need, 0.55 * t * t * (3.0 - 2.0 * t));
+		double[] out = new double[3];
+		for (int i = 0; i < 3; i++) {
+			out[i] = Mth.clamp(c1[i] + (ivory[i] - c1[i]) * k, 0.0, 1.0);
+		}
+		return out;
+	}
+
+	private static double dot(double[] a, double[] b) {
+		return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+	}
+
+	private static double[] vec3(String source, String name) {
+		Matcher m = Pattern.compile("const vec3 " + name + " = vec3\\(([0-9.]+), ([0-9.]+), ([0-9.]+)\\);").matcher(source);
+		return m.find() ? new double[] {Double.parseDouble(m.group(1)), Double.parseDouble(m.group(2)),
+				Double.parseDouble(m.group(3))} : new double[] {Double.NaN, Double.NaN, Double.NaN};
 	}
 
 	private static void fallback() {
