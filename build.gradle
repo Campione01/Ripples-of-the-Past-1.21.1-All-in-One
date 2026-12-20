@@ -1214,6 +1214,15 @@ tasks.register('clothesFirstPersonPrioritySmokeTest', JavaExec) {
     workingDir projectDir
 }
 
+tasks.register('clothesCoatInAnimSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that the coat hangs from the lower torso with its own swing during ROTP animations, as official does.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.mechanics.clothes.client.layer.ClothesCoatInAnimSmokeTest'
+    workingDir projectDir
+}
+
 tasks.register('mannequinRenderStateSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Checks that a mannequin draws with its own render state and restores the previous one afterwards.'
@@ -1581,6 +1590,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('clothesPoseResetSmokeTest')
     dependsOn tasks.named('mannequinRenderStateSmokeTest')
     dependsOn tasks.named('clothesFirstPersonPrioritySmokeTest')
+    dependsOn tasks.named('clothesCoatInAnimSmokeTest')
     dependsOn tasks.named('slimModelSmokeTest')
     dependsOn tasks.named('genericModelGeometrySmokeTest')
     dependsOn tasks.named('clothesDefaultSkinSmokeTest')

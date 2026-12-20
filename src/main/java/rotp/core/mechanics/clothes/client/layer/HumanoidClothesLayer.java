@@ -96,6 +96,7 @@ public class HumanoidClothesLayer<T extends LivingEntity, M extends HumanoidMode
 			clothesModel.poseClothes(parentModel);
 			UglyCrutchesClient.adjustClothesWithVanillaAnim(clothesModel, wearer, partialTick);
 			VertexConsumer ivertexbuilder = bufferSource.getBuffer(ClothesRenderType.get(texturePath));
+			UglyCrutchesClient.adjustClothesInROTPAnim(clothesModel);
 			clothesModel.renderToBuffer(poseStack, ivertexbuilder, packedLight, overlay);
 		}
 	}
