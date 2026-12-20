@@ -10,6 +10,7 @@ import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
+import rotp.core.adventure.npc.PowerUserMobEntity;
 import rotp.core.client.entityanim.pose.AnimFramePose;
 import rotp.core.client.entityanim.pose.AnimatedEntity;
 import rotp.core.client.entityanim.pose.AnimFramePose.ModelPartFrame;
@@ -159,7 +160,8 @@ public class ModelUtil {
 	
 	public static boolean isSlimModel(LivingEntity entity) {
 		return entity instanceof MannequinEntity mannequin && mannequin.isSlim()
-				|| entity instanceof AbstractClientPlayer player && player.getSkin().model() == PlayerSkin.Model.SLIM;
+				|| entity instanceof AbstractClientPlayer player && player.getSkin().model() == PlayerSkin.Model.SLIM
+				|| entity instanceof PowerUserMobEntity npc && npc.clientStuff.getModelType(entity) == PlayerSkin.Model.SLIM;
 	}
 	
 }
