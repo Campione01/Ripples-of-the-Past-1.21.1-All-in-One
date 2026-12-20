@@ -259,7 +259,12 @@ public class StandDiscItem extends Item {
 		ItemStack disc = withStand(stand);
 		markPutOut(previousUser, disc);
 		ItemEntity dropped = toss(dropper, disc);
-		if (dropped == null && !disc.isEmpty()) {
+		if (dropped != null) {
+			// Left to the dropper: a dummy that takes the new disc stands where the old one lands.
+			dropped.setPickUpDelay(5);
+			dropped.setTarget(dropper.getUUID());
+		}
+		else if (!disc.isEmpty()) {
 			keep(dropper, disc);
 		}
 		return dropped;
