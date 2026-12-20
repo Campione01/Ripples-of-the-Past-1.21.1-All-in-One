@@ -37,8 +37,8 @@ public final class StandSurfaceComparisonCommand {
 		if (!StandSurfaceComparison.setEarlierDrawing(earlier)) {
 			return 0;
 		}
-		source.sendSuccess(() -> Component.literal("Translucent Stands: " + (earlier ? "earlier drawing" : "optimized drawing")
-				+ " from the next frame"), false);
+		source.sendSuccess(() -> Component.translatable(earlier ? "commands.jojo_ripples.stand_surface.earlier"
+				: "commands.jojo_ripples.stand_surface.optimized"), false);
 		return 1;
 	}
 }
