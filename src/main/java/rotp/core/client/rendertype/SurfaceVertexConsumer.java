@@ -166,28 +166,43 @@ public final class SurfaceVertexConsumer implements VertexConsumer {
 	}
 
 	// Sodium's VertexBufferWriter, which the core's mixin plugin adds to this class when Sodium is present; both of its
-	// method names are here (sodium$-prefixed in newer Sodium, plain in older).
+	// method names are here (sodium$-prefixed in newer Sodium, plain in older). Its writes go on raw where the wrapped
+	// consumer takes them, else through this consumer's own vertex methods: under a shader pack every entity buffer has
+	// the pack's own format and refuses Sodium's.
 	public boolean sodium$canUseIntrinsics() {
-		return SodiumVertexWriter.canUse(delegate);
+		return true;
 	}
 
 	public boolean sodium$canUseIntrinsics(VertexFormat format) {
-		return SodiumVertexWriter.canUse(delegate, format);
+		return takes(format);
 	}
 
 	public void sodium$push(MemoryStack stack, long pointer, int count, VertexFormat format) {
-		SodiumVertexWriter.push(delegate, stack, pointer, count, format);
+		write(stack, pointer, count, format);
 	}
 
 	public boolean canUseIntrinsics() {
-		return SodiumVertexWriter.canUse(delegate);
+		return true;
 	}
 
 	public boolean canUseIntrinsics(VertexFormat format) {
-		return SodiumVertexWriter.canUse(delegate, format);
+		return takes(format);
 	}
 
 	public void push(MemoryStack stack, long pointer, int count, VertexFormat format) {
-		SodiumVertexWriter.push(delegate, stack, pointer, count, format);
+		write(stack, pointer, count, format);
+	}
+
+	private boolean takes(VertexFormat format) {
+		return SodiumVertexWriter.canUse(delegate, format) || TransformingVertexWriter.canUse(format);
+	}
+
+	private void write(MemoryStack stack, long pointer, int count, VertexFormat format) {
+		if (SodiumVertexWriter.canUse(delegate, format)) {
+			SodiumVertexWriter.push(delegate, stack, pointer, count, format);
+		}
+		else {
+			TransformingVertexWriter.replay(this, pointer, count, format);
+		}
 	}
 }

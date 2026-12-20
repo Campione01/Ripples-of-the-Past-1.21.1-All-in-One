@@ -45,9 +45,10 @@ import rotp.core.core.SodiumVertexWriterGuard;
 
 /**
  * The forwarding vertex consumers under Sodium's raw vertex writes, with a stand-in of Sodium's interface under its real
- * name: the guard gives them the interface only when they have its methods, and then they take Sodium's writes exactly
- * when the consumer they wrap does, and hand them on to it. The ones that change or record what is drawn through them take
- * Sodium's writes in every format they are drawn in, and hand on what the vertex methods would.
+ * name: the guard gives them the interface only when they have its methods, and then they hand Sodium's writes on to the
+ * consumer they wrap where it takes them, and draw them through their own vertex methods where it does not. The ones that
+ * change or record what is drawn through them take Sodium's writes in every format they are drawn in, and hand on what the
+ * vertex methods would.
  */
 public final class SodiumVertexWriterSmokeTest {
 	private static final String WRITER = SodiumVertexWriterGuard.WRITER;
@@ -93,6 +94,7 @@ public final class SodiumVertexWriterSmokeTest {
 			transformingWriters();
 			normalBytes();
 			recorderWrites();
+			replayingWriters();
 		}
 		catch (ReflectiveOperationException | IOException failure) {
 			throw new AssertionError("could not exercise the Sodium writer stand-in", failure);
@@ -257,11 +259,14 @@ public final class SodiumVertexWriterSmokeTest {
 			check(recordingType.getField("pointer").getLong(recording) == 99L, wrapper + " must forward the older push too");
 
 			Object plain = wrap(loader.loadClass(wrapper), new PlainConsumer());
-			check(tryOf.invoke(null, plain) == null && tryOfFormat.invoke(null, plain, null) == null,
-					wrapper + " over a consumer without Sodium's writer must refuse Sodium's writes");
+			// CORE-4c: else Sodium warns for it under a shader pack, whose entity buffers refuse Sodium's entity format
+			check(tryOf.invoke(null, plain) == plain && tryOfFormat.invoke(null, plain, DefaultVertexFormat.NEW_ENTITY) == plain
+							&& tryOfFormat.invoke(null, plain, UNREAD) == null,
+					wrapper + " over a consumer without Sodium's writer must take Sodium's writes in the formats it can read,"
+							+ " and those only");
 			try {
-				push.invoke(plain, null, 1L, 1, null);
-				throw new AssertionError(wrapper + " must not swallow a write its consumer cannot take");
+				push.invoke(plain, null, 1L, 1, UNREAD);
+				throw new AssertionError(wrapper + " must not swallow a write it cannot read and its consumer cannot take");
 			}
 			catch (InvocationTargetException expected) {
 				check(expected.getCause() instanceof IllegalArgumentException, "refused write: " + expected.getCause());
@@ -354,7 +359,7 @@ public final class SodiumVertexWriterSmokeTest {
 
 	/**
 	 * CORE-4: a barrage fist's writer hands Sodium's writes to its batch's buffer and counts them as its fist's vertices, as
-	 * it counts vertices written one by one; over a buffer without Sodium's writer it refuses them.
+	 * it counts vertices written one by one; over a buffer without Sodium's writer it refuses those in a format it cannot read.
 	 */
 	private static void rangeForwarding() throws ReflectiveOperationException {
 		WriterLoader loader = new WriterLoader();
@@ -385,11 +390,13 @@ public final class SodiumVertexWriterSmokeTest {
 				"Sodium's writes through a fist's writer must count as that fist's vertices: " + taken);
 
 		Object plain = rangeWriter(loader, ranges(loader), new PlainConsumer(), fist);
-		check(tryOf.invoke(null, plain) == null && tryOfFormat.invoke(null, plain, null) == null,
-				"a barrage fist's writer over a buffer without Sodium's writer must refuse Sodium's writes");
+		check(tryOf.invoke(null, plain) == plain && tryOfFormat.invoke(null, plain, DefaultVertexFormat.NEW_ENTITY) == plain
+						&& tryOfFormat.invoke(null, plain, UNREAD) == null,
+				"a barrage fist's writer over a buffer without Sodium's writer must take Sodium's writes in the formats it can"
+						+ " read, and those only");
 		try {
-			push.invoke(plain, null, 1L, 4, null);
-			throw new AssertionError("a barrage fist's writer must not swallow a write its buffer cannot take");
+			push.invoke(plain, null, 1L, 4, UNREAD);
+			throw new AssertionError("a barrage fist's writer must not swallow a write it cannot read and its buffer cannot take");
 		}
 		catch (InvocationTargetException expected) {
 			check(expected.getCause() instanceof IllegalArgumentException, "refused write: " + expected.getCause());
@@ -535,6 +542,57 @@ public final class SodiumVertexWriterSmokeTest {
 					"the aura mist's quad recorder must record the normals Sodium writes: " + actualNormals[index] + " for "
 							+ expectedNormals[index]);
 		}
+	}
+
+	/**
+	 * CORE-4c: the barrage consumer, the surface consumer and a barrage fist's writer take Sodium's writes over a buffer that
+	 * refuses them too (a shader pack's entity buffer) and draw them through their own vertex methods: the buffer gets, byte
+	 * for byte, what those methods write, and the fist's writer counts the same vertices as its fist's.
+	 */
+	private static void replayingWriters() throws ReflectiveOperationException {
+		WriterLoader loader = new WriterLoader();
+		Class<?> writer = loader.loadClass(WRITER.replace('/', '.'));
+		Method tryOf = writer.getMethod("tryOf", VertexConsumer.class);
+		Method tryOfFormat = writer.getMethod("tryOf", VertexConsumer.class, VertexFormat.class);
+		Method push = writer.getMethod("sodium$push", MemoryStack.class, long.class, int.class, VertexFormat.class);
+		VertexFormat format = DefaultVertexFormat.NEW_ENTITY;
+		byte[] source = plainBytes(format);
+		ByteBuffer vertices = ByteBuffer.allocateDirect(source.length);
+		for (String name : new String[] {BARRAGE, SURFACE, RANGE_WRITER}) {
+			Object fist = new Object();
+			Object drawnRanges = ranges(loader);
+			byte[] expected;
+			try (Buffer reference = new Buffer(format)) {
+				draw(forwardingOver(loader, name, drawnRanges, reference.builder, fist), format);
+				expected = reference.bytes();
+			}
+			Object pushedRanges = ranges(loader);
+			vertices.put(0, source);
+			try (Buffer target = new Buffer(format)) {
+				Object through = forwardingOver(loader, name, pushedRanges, target.builder, fist);
+				check(tryOf.invoke(null, through) == through && tryOfFormat.invoke(null, through, format) == through,
+						name + " over a buffer that refuses Sodium's writes must take them");
+				push.invoke(through, null, MemoryUtil.memAddress(vertices), SAMPLES, format);
+				String difference = difference(expected, target.bytes(), format);
+				check(difference == null, name + ": Sodium's vertices drawn through its own vertex methods must be what those"
+						+ " methods write: " + difference);
+			}
+			if (name.equals(RANGE_WRITER)) {
+				Method take = drawnRanges.getClass().getDeclaredMethod("take", int.class, boolean.class);
+				take.setAccessible(true);
+				Object drawn = take.invoke(drawnRanges, SAMPLES, true);
+				Object pushed = take.invoke(pushedRanges, SAMPLES, true);
+				check(List.of(new SurfaceRange(fist, 0, SAMPLES)).equals(drawn) && drawn.equals(pushed),
+						"Sodium's writes through a fist's writer over a refusing buffer must count as that fist's vertices: "
+								+ pushed + " for " + drawn);
+			}
+		}
+	}
+
+	private static VertexConsumer forwardingOver(WriterLoader loader, String name, Object ranges, VertexConsumer inner,
+			Object fist) throws ReflectiveOperationException {
+		return (VertexConsumer) (name.equals(RANGE_WRITER) ? rangeWriter(loader, ranges, inner, fist)
+				: wrap(loader.loadClass(name), inner));
 	}
 
 	private static Object finish(Object recorder) throws ReflectiveOperationException {
