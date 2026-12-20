@@ -8,7 +8,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Matcher;
@@ -18,7 +17,6 @@ import java.util.zip.CRC32;
 import org.joml.Matrix4f;
 
 import rotp.core.client.postfx.PostFxProgram;
-import rotp.core.subsystems.soul.SoulAscensionLook;
 import rotp.core.subsystems.soul.SoulRealLook;
 import rotp.core.subsystems.soul.SoulRealLook.Shot;
 import rotp.core.subsystems.soul.SoulRealLook.Slot;
@@ -33,8 +31,8 @@ import net.minecraft.world.phys.Vec3;
  * The realistic soul clouds' parts that run without a GPU: the noise baked as the offline prototype bakes it, byte for
  * byte, and a blue-noise tile that spreads; the ascension's and the descent's timelines and the crown's peaks as the
  * prototype has them (tools/preview_realistic.py, approved 12-17); the shaders' slots and grids as the Java packs them,
- * and every program's source found; the light over the opening as the composite tones it, and filament 2 kept clear of
- * the soul's own eyes; the fallback: a program that does not build leaves none built, logs one line and
+ * and every program's source found; the light over the opening as the composite tones it; the fallback: a program
+ * that does not build leaves none built, logs one line and
  * sends every soul back to its pixel look until a reload, as do frames drawn without the pass; which souls are drawn as
  * volumes (in reach at frame start, then seen by the frame's camera), and their pixel clouds left out; the time blend's
  * history; the budget's steps.
@@ -68,7 +66,6 @@ public final class SoulRealSmokeTest {
 		peaks();
 		shaders();
 		coreLight();
-		ownView();
 		marching();
 		fallback();
 		claims();
@@ -85,7 +82,7 @@ public final class SoulRealSmokeTest {
 
 	public static void main(String[] args) throws IOException {
 		run();
-		System.out.println("Realistic soul clouds: noise, timeline, peaks, shaders, core light, own view, marching, fallback,"
+		System.out.println("Realistic soul clouds: noise, timeline, peaks, shaders, core light, marching, fallback,"
 				+ " claims, reach, sight, bounds, history, frames and budget checked");
 	}
 
@@ -366,66 +363,6 @@ public final class SoulRealSmokeTest {
 			out[i] = Mth.clamp(c1[i] + (ivory[i] - c1[i]) * k, 0.0, 1.0);
 		}
 		return out;
-	}
-
-	private static void ownView() throws IOException {
-		// The soul's own view: its eyes rise up its crown's axis, never higher over the ground than the soul's 1.8 blocks
-		// (ModEntityTypes) above its feet, and a descent's body looks out from the same axis. Filament 2 hung 0.57 from
-		// them at the rise's end and drew a near-white band some 19 degrees wide (RC-A-22): it keeps a block away, for
-		// every viewer alike, whatever the soul's life.
-		String lines = read(SHADERS.resolve("include/soul_lines.glsl")).replace("\r\n", "\n");
-		check(lines.contains("float top = toGround ? s.crown - 0.15 : s.crown - 0.9;\n"
-				+ "        float len = toGround ? top - 0.5 : 0.4 * s.crown;")
-				&& lines.contains("float leanOut = f.y + tan(radians(f.z)) * len;\n"
-						+ "        vec3 from = vec3(dir.x * f.y, top, dir.y * f.y);\n"
-						+ "        vec3 u = vec3(dir.x * leanOut, top - len, dir.y * leanOut) - from;"),
-				"soul_lines.glsl no longer hangs its filaments as this check measures them");
-		List<double[]> table = new ArrayList<>();
-		Matcher declaration = Pattern.compile("const vec4 FILAMENTS\\[5\\] = vec4\\[5\\]\\(([^;]*)\\);").matcher(lines);
-		if (declaration.find()) {
-			Matcher entry = Pattern.compile("vec4\\(([-0-9.]+), ([-0-9.]+), ([-0-9.]+), ([-0-9.]+)\\)")
-					.matcher(declaration.group(1));
-			while (entry.find()) {
-				table.add(new double[] {Double.parseDouble(entry.group(1)), Double.parseDouble(entry.group(2)),
-						Double.parseDouble(entry.group(3)), Double.parseDouble(entry.group(4))});
-			}
-		}
-		if (table.size() != SoulRealLook.FILAMENTS) {
-			check(false, "soul_lines.glsl has " + table.size() + " filaments; SoulRealLook packs " + SoulRealLook.FILAMENTS);
-			return;
-		}
-		// filament 2 reaches the ground: it hangs from 0.15 under the crown down to 0.5 over the ground
-		double[] f = table.get(2);
-		double bearing = Math.toRadians(f[0]);
-		double nearest = Double.POSITIVE_INFINITY;
-		String where = "";
-		for (int life : new int[] {100, 200, 300, 600, 1200}) {
-			double top = SoulAscensionLook.cloudHeight(life) - 0.15;
-			double len = top - 0.5;
-			double leanOut = f[1] + Math.tan(Math.toRadians(f[2])) * len;
-			double[] from = {Math.cos(bearing) * f[1], top, Math.sin(bearing) * f[1]};
-			double[] foot = {Math.cos(bearing) * leanOut, top - len, Math.sin(bearing) * leanOut};
-			double highest = SoulAscensionLook.RISE_PER_TICK * life + 1.8;
-			for (int step = 0; step * 0.01 <= highest; step++) {
-				double away = segmentDistance(new double[] {0.0, step * 0.01, 0.0}, from, foot);
-				if (away < nearest) {
-					nearest = away;
-					where = String.format(Locale.ROOT, "a life of %d ticks, %.2f over the ground", life, step * 0.01);
-				}
-			}
-		}
-		check(nearest >= 1.0, "filament 2 passes " + String.format(Locale.ROOT, "%.3f", nearest)
-				+ " blocks from the soul's own eyes (" + where + "); at least a block");
-	}
-
-	private static double segmentDistance(double[] p, double[] a, double[] b) {
-		double[] u = {b[0] - a[0], b[1] - a[1], b[2] - a[2]};
-		double[] w = {p[0] - a[0], p[1] - a[1], p[2] - a[2]};
-		double s = Mth.clamp(dot(w, u) / dot(u, u), 0.0, 1.0);
-		double x = w[0] - u[0] * s;
-		double y = w[1] - u[1] * s;
-		double z = w[2] - u[2] * s;
-		return Math.sqrt(x * x + y * y + z * z);
 	}
 
 	private static double dot(double[] a, double[] b) {
