@@ -6,8 +6,11 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import javax.annotation.Nullable;
 
+import org.lwjgl.system.MemoryStack;
+
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.blaze3d.vertex.VertexFormat;
 
 import net.minecraft.client.particle.Particle;
 import net.minecraft.client.renderer.LightTexture;
@@ -245,6 +248,14 @@ public final class PhantomLook {
 		@Override
 		public void addVertex(float x, float y, float z, int color, float u, float v, int packedOverlay, int packedLight,
 				float normalX, float normalY, float normalZ) {
+		}
+
+		// Sodium's VertexBufferWriter, which the core's mixin plugin adds to this class when Sodium is present; its raw
+		// writes are dropped as the vertex-by-vertex ones are (sodium$-prefixed in newer Sodium, plain in older).
+		public void sodium$push(MemoryStack stack, long pointer, int count, VertexFormat format) {
+		}
+
+		public void push(MemoryStack stack, long pointer, int count, VertexFormat format) {
 		}
 	}
 }

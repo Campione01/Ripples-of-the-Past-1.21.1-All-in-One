@@ -13,6 +13,7 @@ import javax.annotation.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fStack;
 import org.joml.Vector4f;
+import org.lwjgl.system.MemoryStack;
 import org.slf4j.Logger;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
@@ -420,6 +421,14 @@ public final class CreatureOutlineRenderer {
 		@Override
 		public VertexConsumer setNormal(float normalX, float normalY, float normalZ) {
 			return this;
+		}
+
+		// Sodium's VertexBufferWriter, which the core's mixin plugin adds to this class when Sodium is present; its raw
+		// writes are dropped as the vertex-by-vertex ones are (sodium$-prefixed in newer Sodium, plain in older).
+		public void sodium$push(MemoryStack stack, long pointer, int count, VertexFormat format) {
+		}
+
+		public void push(MemoryStack stack, long pointer, int count, VertexFormat format) {
 		}
 	}
 }
