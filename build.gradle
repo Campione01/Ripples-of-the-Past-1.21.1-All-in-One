@@ -1223,6 +1223,15 @@ tasks.register('slimModelSmokeTest', JavaExec) {
     workingDir projectDir
 }
 
+tasks.register('clothesDefaultSkinSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that a clothes piece without asset_id wears the bundled default skin model.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.mechanics.clothes.client.layer.ClothesDefaultSkinSmokeTest'
+    args file('CLOTHES_PACKS.md').absolutePath
+}
+
 tasks.register('standAuraFxIntegrationSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies integrated Stand Aura FX defaults, persistence, renderer ownership, and shader contract.'
@@ -1564,6 +1573,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('mannequinRenderStateSmokeTest')
     dependsOn tasks.named('slimModelSmokeTest')
     dependsOn tasks.named('genericModelGeometrySmokeTest')
+    dependsOn tasks.named('clothesDefaultSkinSmokeTest')
     dependsOn tasks.named('firstPersonExtraArmContractSmokeTest')
     dependsOn tasks.named('standAuraFxIntegrationSmokeTest')
     dependsOn tasks.named('entityOutlineColourSmokeTest')
