@@ -1187,6 +1187,15 @@ tasks.register('clothesRenderTypeSmokeTest', JavaExec) {
     workingDir projectDir
 }
 
+tasks.register('clothesCoatHemSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that the coat hem swings like the cape, further back while sneaking and never in front of the legs.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'rotp.core.mechanics.clothes.client.layer.ClothesCoatHemSmokeTest'
+    workingDir projectDir
+}
+
 tasks.register('standAuraFxIntegrationSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies integrated Stand Aura FX defaults, persistence, renderer ownership, and shader contract.'
@@ -1523,6 +1532,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('jojoMenuEntryContractSmokeTest')
     dependsOn tasks.named('clothesModelLoaderSmokeTest')
     dependsOn tasks.named('clothesRenderTypeSmokeTest')
+    dependsOn tasks.named('clothesCoatHemSmokeTest')
     dependsOn tasks.named('firstPersonExtraArmContractSmokeTest')
     dependsOn tasks.named('standAuraFxIntegrationSmokeTest')
     dependsOn tasks.named('entityOutlineColourSmokeTest')
