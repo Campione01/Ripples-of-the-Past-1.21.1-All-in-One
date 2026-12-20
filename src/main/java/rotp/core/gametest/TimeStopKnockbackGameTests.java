@@ -1,9 +1,13 @@
 package rotp.core.gametest;
 
+import java.util.function.Consumer;
+
 import rotp.core.core.JojoMod;
 import rotp.core.customobjects.DamageSourceModified;
+import rotp.core.impl.stands._entitybase.StandEntityHeavyPunchAbility.HeavyPunchExplosion;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.init.ModGamerules;
 import rotp.core.mechanics.KnockbackCollisionImpact;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.util.functions.DamageUtil;
@@ -23,9 +27,13 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.vehicle.Minecart;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.attachment.AttachmentHolder;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.level.ExplosionEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -278,6 +286,75 @@ public final class TimeStopKnockbackGameTests {
 			if (attacker != null) attacker.discard();
 		}
 		helper.succeed();
+	}
+
+	/**
+	 * A body coming down within the impact's 0.25 margin of the floor has that margin start inside the floor's top layer:
+	 * the floor blocks ahead must not read as a wall, so the landing neither explodes nor deals wall damage.
+	 */
+	@GameTest(template = "empty", timeoutTicks = 80)
+	public static void knockbackImpactComingDownCloseToTheFloorLandsWithoutAnExplosion(GameTestHelper helper) {
+		FloorSkim skim = flyCloseToTheFloor(helper, new Vec3(1.6495, -0.9067, 0), false);
+		helper.assertTrue(skim.explosions() == 0 && skim.healthLost() == 0,
+				"Coming down close to the floor hit it like a wall: explosions " + skim.explosions()
+				+ ", health lost " + skim.healthLost());
+		helper.succeed();
+	}
+
+	/** Guard for the floor landing: skimming the floor into a wall still explodes and hurts. */
+	@GameTest(template = "empty", timeoutTicks = 80)
+	public static void knockbackImpactSkimmingTheFloorIntoAWallStillExplodes(GameTestHelper helper) {
+		FloorSkim skim = flyCloseToTheFloor(helper, new Vec3(1.6495, -0.2, 0), true);
+		helper.assertTrue(skim.explosions() == 1 && skim.healthLost() > 0,
+				"Skimming the floor into a wall did not explode once and hurt: explosions " + skim.explosions()
+				+ ", health lost " + skim.healthLost());
+		helper.succeed();
+	}
+
+	private record FloorSkim(int explosions, float healthLost) {}
+
+	// a heavy impact with an explosion, starting with the feet 0.0098 above the floor; its explosions are counted and canceled
+	private static FloorSkim flyCloseToTheFloor(GameTestHelper helper, Vec3 motion, boolean wallAhead) {
+		BlockPos wall = new BlockPos(3, 0, 2);
+		Cow flying = spawnOnFloor(helper, 1);
+		Mob attacker = EntityType.ZOMBIE.create(helper.getLevel());
+		GameRules.BooleanValue breakBlocks = helper.getLevel().getGameRules().getRule(ModGamerules.BREAK_BLOCKS);
+		boolean breakBlocksBefore = breakBlocks.get();
+		int[] explosions = {0};
+		Consumer<ExplosionEvent.Start> count = event -> {
+			if (event.getLevel() == helper.getLevel() && event.getExplosion() instanceof HeavyPunchExplosion
+					&& event.getExplosion().getDirectSourceEntity() == attacker) {
+				explosions[0]++;
+				event.setCanceled(true);
+			}
+		};
+		NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, ExplosionEvent.Start.class, count);
+		try {
+			helper.assertTrue(attacker != null, "Could not create the attacker");
+			breakBlocks.set(true, helper.getLevel().getServer());
+			if (wallAhead) {
+				helper.setBlock(wall, Blocks.STONE.defaultBlockState());
+				helper.setBlock(wall.above(), Blocks.STONE.defaultBlockState());
+			}
+			flying.moveTo(flying.getX(), flying.getY() + 0.0098, flying.getZ(), 0, 0);
+			KnockbackCollisionImpact impact = KnockbackCollisionImpact.getHandler(flying);
+			impact.onPunchSetKnockbackImpact(motion, attacker)
+					.withImpactExplosion(2, helper.getLevel().damageSources().mobAttack(attacker), 4);
+			float health = flying.getHealth();
+			flying.move(MoverType.SELF, motion);
+			helper.assertTrue(!impact.isActive(), "The impact did not end on the floor or the wall");
+			return new FloorSkim(explosions[0], health - flying.getHealth());
+		}
+		finally {
+			NeoForge.EVENT_BUS.unregister(count);
+			breakBlocks.set(breakBlocksBefore, helper.getLevel().getServer());
+			if (wallAhead) {
+				helper.setBlock(wall.above(), Blocks.AIR.defaultBlockState());
+				helper.setBlock(wall, Blocks.AIR.defaultBlockState());
+			}
+			flying.discard();
+			if (attacker != null) attacker.discard();
+		}
 	}
 
 	/** 1.16 EntityUtilCap saved an armed impact with its entity ("KbImpact"). */

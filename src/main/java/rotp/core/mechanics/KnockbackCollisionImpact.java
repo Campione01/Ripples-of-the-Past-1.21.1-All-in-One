@@ -294,6 +294,7 @@ public class KnockbackCollisionImpact implements TickingEntityData, INBTSerializ
 								e -> e.isPickable()
 								&& (attackerStandUser == null || JojoModUtil.canHarm(attackerStandUser, e))
 								&& !(living != null && !JojoModUtil.canHarm(living, e))
+								&& !(attackerStandUser != null && e instanceof StandEntity stand && stand.getUser() == attackerStandUser)
 								)));
 		Collection<Entity> entitiesCollided = new ArrayList<>();
 		CollisionHelper.collideEntities(aabb, movementVec, level, 
@@ -316,7 +317,13 @@ public class KnockbackCollisionImpact implements TickingEntityData, INBTSerializ
 		MutableFloat wallDamage = new MutableFloat(0);
 
 		if (collideBlocks) {
-			BlockCollisionResult collision = CollisionHelper.collideBoundingBox(movementVec, aabb, serverWorld, selectionContext);
+			// a margin under the feet that starts inside the floor would make the floor blocks ahead read as a wall
+			AABB blockBox = aabb;
+			double feetY = entity.getBoundingBox().minY;
+			if (!serverWorld.noBlockCollision(entity, aabb.setMaxY(feetY))) {
+				blockBox = aabb.setMinY(feetY);
+			}
+			BlockCollisionResult collision = CollisionHelper.collideBoundingBox(movementVec, blockBox, serverWorld, selectionContext);
 			
 			MutableFloat impactStrengthNew = new MutableFloat(knockbackImpactStrength);
 			if (collision.blocks.size() > 0) {
