@@ -76,7 +76,6 @@ import rotp.core.client.standskin.StandSkinIndexSmokeTest;
 import rotp.core.client.sound.barrage.StandCryQueueSmokeTest;
 import rotp.core.client.entityanim.AddonStandOverrideSmokeTest;
 import rotp.core.client.entityanim.AnimPoseThreadIsolationSmokeTest;
-import rotp.core.client.entityrender.stand.HeldBlockViewClearanceSmokeTest;
 import rotp.core.client.input.HamonConductorAimSmokeTest;
 import rotp.core.client.input.KeyPairsToldApartSmokeTest;
 import rotp.core.client.input.LeapChoiceSmokeTest;
@@ -707,7 +706,6 @@ public final class RotpAddonApiSmokeTest {
 		StandActionPortSlotSmokeTest.run();
 		PlayerActionGateSmokeTest.run();
 		ActionStandOffsetHookSmokeTest.run();
-		HeldBlockViewClearanceSmokeTest.run();
 		TextBoxFitSmokeTest.run();
 		SkillListLayoutSmokeTest.run();
 		WindupMinimumMarkSmokeTest.run();

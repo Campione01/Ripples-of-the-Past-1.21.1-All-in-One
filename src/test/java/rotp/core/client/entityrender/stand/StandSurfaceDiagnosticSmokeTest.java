@@ -34,6 +34,7 @@ public final class StandSurfaceDiagnosticSmokeTest {
 
 	public static void main(String[] args) {
 		rotp.core.client.rendertype.StandEmissiveSmokeTest.runChecks();
+		StandViewParitySmokeTest.runChecks();
 		rotp.core.client.shader.StandDrainProfileSmokeTest.runChecks();
 		rotp.core.client.shader.SurfaceScreenRectSmokeTest.runChecks();
 		rotp.core.client.shader.StandSurfaceSharedMeshSmokeTest.runChecks();
