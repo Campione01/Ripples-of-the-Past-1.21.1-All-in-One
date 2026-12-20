@@ -263,7 +263,7 @@ public final class RapierFireChecks {
 		for (String text : List.of(layer, thrown)) {
 			check(!text.contains("withDefaultNamespace(\"block/fire"), "the rapier no longer burns with Minecraft's fire");
 		}
-		String type = "ModRenderTypes.standTranslucent(InventoryMenu.BLOCK_ATLAS)";
+		String type = "ModRenderTypes.standEmissive(InventoryMenu.BLOCK_ATLAS)";
 		check(body.contains(type) && bind.contains(type) && layer.contains(type) && thrown.contains(type),
 				"the rapier's fire blends as Magician's Red's does");
 		check(body.contains("poseStack.mulPose(Axis.XP.rotationDegrees(180));") && body.contains(".setNormal(pose, 0, 1, 0);")

@@ -170,7 +170,8 @@ public final class StandSurfaceFistBatchSmokeTest {
 				"meshData.sortQuads(fistIndexStorage(), BarrageRanges.withinRanges(fists, RenderSystem.getVertexSorting()));",
 				"if (drawsShaderLit()) {", "StandShaderLitSurface.drawRanges(meshData, shaderLitMaterial, fists);",
 				"StandDrainProfile.litDraw(profileStart);",
-				"framebuffer.drawBodySurfaceRanges(meshData, surfaceMaterial, viewDepth, ownerId, emissionOrder, bodyPass, fists);");
+				"framebuffer.drawBodySurfaceRanges(meshData, surfaceMaterial, program, viewDepth, ownerId, emissionOrder, bodyPass,"
+						+ " fists);");
 
 		// The pack-lit fist batch goes through the same held-back queue as a body (ShaderLitOrder: after Accelerated Rendering's
 		// opaque entities): uploaded once at the flush with its fists' runs, then drawn with one shader setup.

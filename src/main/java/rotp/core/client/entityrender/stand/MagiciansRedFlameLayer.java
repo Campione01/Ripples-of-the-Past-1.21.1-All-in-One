@@ -66,7 +66,7 @@ public class MagiciansRedFlameLayer<
 		if (renderState.alpha <= 0.0F || renderState.isInvisibleToPlayer && !renderState.visibleForSpectator) {
 			return;
 		}
-		renderFlames(poseStack, buffer.getBuffer(ModRenderTypes.standTranslucent(InventoryMenu.BLOCK_ATLAS)),
+		renderFlames(poseStack, buffer.getBuffer(ModRenderTypes.standEmissive(InventoryMenu.BLOCK_ATLAS)),
 				renderState, flameColor(renderState));
 	}
 

@@ -4,6 +4,8 @@ import java.util.Optional;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -38,6 +40,8 @@ import net.minecraft.resources.ResourceLocation;
 public final class ModRenderTypes extends RenderType {
 	private static final RenderStateShard.ShaderStateShard RENDERTYPE_STAND_TRANSLUCENT_SHADER =
 			new RenderStateShard.ShaderStateShard(() -> ModShaders.getInstance().coreStandTranslucent);
+	private static final RenderStateShard.ShaderStateShard RENDERTYPE_STAND_TRANSLUCENT_UNLIT_SHADER =
+			new RenderStateShard.ShaderStateShard(() -> standProgram(true));
 	private static final RenderStateShard.TransparencyStateShard STAND_SURFACE_DIAGNOSTIC_TRANSPARENCY =
 			new RenderStateShard.TransparencyStateShard(JojoMod.MOD_ID + ":stand_surface_diagnostic",
 					() -> {
@@ -73,10 +77,13 @@ public final class ModRenderTypes extends RenderType {
 					ModRenderTypes::bindStandOutlineTarget,
 					ModRenderTypes::restoreStandOutlineTarget);
 
+	/** The queue's materials drawn with the unlit program; the queue's draw picks its program by them. */
+	private static final Set<RenderType> UNLIT_MATERIALS = ConcurrentHashMap.newKeySet();
 	private static final BiFunction<ResourceLocation, StandTranslucentState, RenderType> STAND_TRANSLUCENT = Util.memoize(
 			(texture, renderState) -> {
 				RenderType.CompositeState state = RenderType.CompositeState.builder()
-						.setShaderState(RENDERTYPE_STAND_TRANSLUCENT_SHADER)
+						.setShaderState(renderState.unlit ? RENDERTYPE_STAND_TRANSLUCENT_UNLIT_SHADER
+								: RENDERTYPE_STAND_TRANSLUCENT_SHADER)
 						.setTextureState(new RenderStateShard.TextureStateShard(texture, false, false))
 						.setTransparencyState(renderState.coverageGlow ? STAND_SURFACE_GLOW_TRANSPARENCY
 								: renderState.nearestSurface ? STAND_SURFACE_DIAGNOSTIC_TRANSPARENCY : TRANSLUCENT_TRANSPARENCY)
@@ -89,9 +96,14 @@ public final class ModRenderTypes extends RenderType {
 				String suffix = (renderState.nearestSurface ? "_surface_diagnostic" : "")
 						+ (renderState.coverageGlow ? "_surface_glow" : "")
 						+ (renderState.cull ? "_cull" : "")
-						+ (renderState.depthWrite ? "" : "_no_depth_write");
-				return create(JojoMod.MOD_ID + ":stand_translucent" + suffix, DefaultVertexFormat.NEW_ENTITY,
+						+ (renderState.depthWrite ? "" : "_no_depth_write")
+						+ (renderState.unlit ? "_unlit" : "");
+				RenderType type = create(JojoMod.MOD_ID + ":stand_translucent" + suffix, DefaultVertexFormat.NEW_ENTITY,
 						VertexFormat.Mode.QUADS, 1536, true, true, state);
+				if (renderState.unlit) {
+					UNLIT_MATERIALS.add(type);
+				}
+				return type;
 			});
 	private static final Function<ResourceLocation, RenderType> STAND_OUTLINE = Util.memoize(texture -> {
 		RenderType.CompositeState state = RenderType.CompositeState.builder()
@@ -170,30 +182,60 @@ public final class ModRenderTypes extends RenderType {
 	}
 
 	/**
+	 * {@link #standTranslucent(ResourceLocation, boolean)} for an effect that gives off its own light, such as fire: drawn
+	 * unlit, in its vertex colours. Vanilla's entity lighting gives the same to a face whose normal is within 51.8 degrees
+	 * of up; a shader pack writes each quad's face normal over the one given, so through the lit program a flame facing the
+	 * camera darkened as the camera looked up.
+	 */
+	public static RenderType standEmissive(ResourceLocation texture, boolean outline) {
+		return queuedStandTranslucent(texture, outline, false, true);
+	}
+
+	public static RenderType standEmissive(ResourceLocation texture) {
+		return standEmissive(texture, true);
+	}
+
+	public static RenderType standEmissiveCull(ResourceLocation texture) {
+		return queuedStandTranslucent(texture, true, true, true);
+	}
+
+	/**
 	 * {@link #standTranslucent(ResourceLocation)} for an effect that must not hide what lies behind it, such as a dome
 	 * around a Stand user (1.16 DomainRenderer drew its spheres with depthMask false): the same blending and queue, no
 	 * culling, no outline, and no depth write, so the far side of a sphere, another layer inside it and a Stand within it
 	 * blend through its near side. The world still hides it.
 	 */
 	public static RenderType standTranslucentNoDepthWrite(ResourceLocation texture) {
+		return queuedNoDepthWrite(texture, false);
+	}
+
+	/** {@link #standTranslucentNoDepthWrite(ResourceLocation)} for an effect that gives off its own light (see standEmissive). */
+	public static RenderType standEmissiveNoDepthWrite(ResourceLocation texture) {
+		return queuedNoDepthWrite(texture, true);
+	}
+
+	private static RenderType queuedNoDepthWrite(ResourceLocation texture, boolean unlit) {
 		int ownerId = RenderStateCrutches.currentStandEntityRenderState instanceof StandEntityRenderState state
 				? state.entityId : 0;
-		return surfaceType(
-				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(false, false, false, true, false, false)),
-				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(false, false, false, true, false, false)),
-				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(false, false, false, false, false, false)),
-				ENTITY_TRANSLUCENT_NO_DEPTH_WRITE.apply(texture), 0.0, ownerId, true,
+		StandTranslucentState queued = new StandTranslucentState(false, false, false, true, false, false).withUnlit(unlit);
+		StandTranslucentState fallback = new StandTranslucentState(false, false, false, false, false, false).withUnlit(unlit);
+		return surfaceType(STAND_TRANSLUCENT.apply(texture, queued), STAND_TRANSLUCENT.apply(texture, queued),
+				STAND_TRANSLUCENT.apply(texture, fallback), ENTITY_TRANSLUCENT_NO_DEPTH_WRITE.apply(texture), 0.0, ownerId, true,
 				surfaceGroupKey(), nextSurfaceOrder(), false, false, false, null, false);
 	}
 
 	private static RenderType queuedStandTranslucent(ResourceLocation texture, boolean outline, boolean cull) {
+		return queuedStandTranslucent(texture, outline, cull, false);
+	}
+
+	private static RenderType queuedStandTranslucent(ResourceLocation texture, boolean outline, boolean cull, boolean unlit) {
 		int ownerId = RenderStateCrutches.currentStandEntityRenderState instanceof StandEntityRenderState state
 				? state.entityId : 0;
 		// Ordinary effects/trails keep their blending, but must share the body queue's depth ordering.
 		return surfaceType(
-				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(outline, cull, false, true)),
-				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(outline, cull, false, true)),
-				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(outline, cull)),
+				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(outline, cull, false, true).withUnlit(unlit)),
+				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(outline, cull, false, true).withUnlit(unlit)),
+				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(outline, cull).withUnlit(unlit)),
 				RenderType.entityTranslucent(texture), 0.0, ownerId, true,
 				surfaceGroupKey(), nextSurfaceOrder(), false, false, false, null, false);
 	}
@@ -409,6 +451,13 @@ public final class ModRenderTypes extends RenderType {
 		return STAND_OUTLINE.apply(texture);
 	}
 
+	/** The Stand queue's program: the unlit one for an unlit material, the lit one if the unlit one failed to load. */
+	private static ShaderInstance standProgram(boolean unlit) {
+		ModShaders shaders = ModShaders.getInstance();
+		ShaderInstance program = unlit ? shaders.coreStandTranslucentUnlit : null;
+		return program != null ? program : shaders.coreStandTranslucent;
+	}
+
 	private static void bindStandTranslucencyTarget() {
 		ModShaders shaders = ModShaders.getInstance();
 		StandTranslucencyFramebuffer framebuffer = shaders != null ? shaders.standTranslucencyFramebuffer : null;
@@ -571,7 +620,8 @@ public final class ModRenderTypes extends RenderType {
 			if (!requiresQueuedBody && framebuffer != null && framebuffer.canResolveBodySurface()
 					&& !EntityMaskPostEffect.isCapturePass() && !ClientRenderCompatibility.isIrisShadowPass()) {
 				if (replayShader == null) {
-					framebuffer.drawBodySurface(meshData, requiresSurfaceBody ? ordinaryMaterial : surfaceMaterial,
+					RenderType queued = requiresSurfaceBody ? ordinaryMaterial : surfaceMaterial;
+					framebuffer.drawStandSurface(meshData, queued, standProgram(UNLIT_MATERIALS.contains(queued)),
 							viewDepth, ownerId, groupKey, emissionOrder, bodyPass);
 				}
 				else {
@@ -627,7 +677,8 @@ public final class ModRenderTypes extends RenderType {
 			StandTranslucencyFramebuffer framebuffer = shaders != null ? shaders.standTranslucencyFramebuffer : null;
 			if (framebuffer != null && framebuffer.canResolveBodySurface()
 					&& !EntityMaskPostEffect.isCapturePass() && !ClientRenderCompatibility.isIrisShadowPass()) {
-				framebuffer.drawBodySurfaceRanges(meshData, surfaceMaterial, viewDepth, ownerId, emissionOrder, bodyPass, fists);
+				ShaderInstance program = standProgram(UNLIT_MATERIALS.contains(surfaceMaterial));
+				framebuffer.drawBodySurfaceRanges(meshData, surfaceMaterial, program, viewDepth, ownerId, emissionOrder, bodyPass, fists);
 			}
 			else {
 				RenderType material = ClientRenderCompatibility.isIrisShadowPass() ? shadowMaterial : fallbackMaterial;
@@ -663,7 +714,11 @@ public final class ModRenderTypes extends RenderType {
 			boolean barrageBatch) {}
 
 	private record StandTranslucentState(boolean outline, boolean cull, boolean nearestSurface, boolean isolatedOutput,
-			boolean coverageGlow, boolean depthWrite) {
+			boolean coverageGlow, boolean depthWrite, boolean unlit) {
+		private StandTranslucentState(boolean outline, boolean cull, boolean nearestSurface, boolean isolatedOutput,
+				boolean coverageGlow, boolean depthWrite) {
+			this(outline, cull, nearestSurface, isolatedOutput, coverageGlow, depthWrite, false);
+		}
 		private StandTranslucentState(boolean outline, boolean cull, boolean nearestSurface, boolean isolatedOutput,
 				boolean coverageGlow) {
 			this(outline, cull, nearestSurface, isolatedOutput, coverageGlow, true);
@@ -677,6 +732,10 @@ public final class ModRenderTypes extends RenderType {
 
 		private StandTranslucentState(boolean outline, boolean cull, boolean nearestSurface) {
 			this(outline, cull, nearestSurface, nearestSurface);
+		}
+
+		private StandTranslucentState withUnlit(boolean unlit) {
+			return new StandTranslucentState(outline, cull, nearestSurface, isolatedOutput, coverageGlow, depthWrite, unlit);
 		}
 	}
 }

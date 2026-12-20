@@ -136,7 +136,7 @@ final class StandAuraMist {
                 * StandAuraMistTexture.PEAK;
         float[] rgb = {(color >> 16 & 0xFF) / 255.0F, (color >> 8 & 0xFF) / 255.0F, (color & 0xFF) / 255.0F};
         VertexConsumer vertices = buffers.apply(
-                ModRenderTypes.standTranslucentNoDepthWrite(StandAuraMistTexture.id()));
+                ModRenderTypes.standEmissiveNoDepthWrite(StandAuraMistTexture.id()));
         Vector3f left = camera.getLeftVector();
         Vector3f up = camera.getUpVector();
         for (Puff puff : emitter.puffs) {

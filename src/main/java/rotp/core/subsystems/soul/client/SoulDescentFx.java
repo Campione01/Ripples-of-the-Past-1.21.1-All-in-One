@@ -173,7 +173,7 @@ public final class SoulDescentFx {
 
 	/** The clouds: the strands coming down, the curtains and the crown; their render type. */
 	static RenderType drawClouds(Shot shot, MultiBufferSource buffers, Camera camera) {
-		RenderType clouds = ModRenderTypes.standTranslucentNoDepthWrite(SoulAscensionFx.ATLAS);
+		RenderType clouds = ModRenderTypes.standEmissiveNoDepthWrite(SoulAscensionFx.ATLAS);
 		SoulAscensionFx.drawClouds(new SoulAscensionFx.Quads(buffers.getBuffer(clouds), shot.pose().last(), camera, false),
 				shot.scene());
 		return clouds;

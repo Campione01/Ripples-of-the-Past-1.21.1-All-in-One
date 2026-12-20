@@ -217,7 +217,7 @@ public final class SoulAscensionFx {
 		}
 		drawCloudGlow(new Quads(buffers.getBuffer(SoulLightRenderType.of(GLOW_ATLAS)), poseStack.last(), camera, true),
 				scene);
-		RenderType clouds = ModRenderTypes.standTranslucentNoDepthWrite(ATLAS);
+		RenderType clouds = ModRenderTypes.standEmissiveNoDepthWrite(ATLAS);
 		drawClouds(new Quads(buffers.getBuffer(clouds), poseStack.last(), camera, false), scene);
 		return clouds;
 	}
@@ -515,7 +515,8 @@ public final class SoulAscensionFx {
 			corner(topX - side.x, topY - side.y, topZ - side.z, u0, v0, alpha);
 		}
 
-		// The normal points up: the entity shader's two lights then give the texture's full colour from any side.
+		// The clouds' material is unlit (ModRenderTypes.standEmissiveNoDepthWrite), so they keep the texture's full colour from
+		// any side, whatever normal a shader pack writes over this one; up is the normal a lit program draws at full colour too.
 		private void corner(float x, float y, float z, float u, float v, float alpha) {
 			float weight = premultiplied ? alpha : 1.0F;
 			vertices.addVertex(matrix, x, y, z)
