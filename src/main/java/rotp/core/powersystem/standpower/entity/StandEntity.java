@@ -1,6 +1,7 @@
 package rotp.core.powersystem.standpower.entity;
 
 import java.lang.ref.WeakReference;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -15,6 +16,8 @@ import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 
 import org.jetbrains.annotations.ApiStatus;
+
+import com.mojang.datafixers.util.Pair;
 
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.JojoModLivingVariables;
@@ -116,6 +119,7 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
@@ -491,6 +495,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	private void tickStandEntity() {
 		try (var scope = PowerAbilityScope.open(getUser(), PowerClass.STAND, getStandType(), this)) {
 			tickPowerStand();
+			if (!level().isClientSide() && !isRemoved()) syncHandItems();
 		}
 	}
 
@@ -3613,6 +3618,36 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	
 	
 	protected NonNullList<ItemStack> handItems = NonNullList.withSize(2, ItemStack.EMPTY);
+	private ItemStack sentMainHand = ItemStack.EMPTY;
+	private ItemStack sentOffHand = ItemStack.EMPTY;
+
+	// Count changes in place need not mark equipment dirty. Keep the viewer state separate from vanilla attributes.
+	@ApiStatus.Internal
+	public void syncHandItems() {
+		if (!(level() instanceof ServerLevel server)) return;
+		ItemStack main = getMainHandItem();
+		ItemStack off = getOffhandItem();
+		boolean mainChanged = !ItemStack.matches(main, sentMainHand);
+		boolean offChanged = !ItemStack.matches(off, sentOffHand);
+		if (!mainChanged && !offChanged) return;
+
+		List<Pair<EquipmentSlot, ItemStack>> changes = new ArrayList<>(2);
+		if (mainChanged) {
+			sentMainHand = main.copy();
+			changes.add(Pair.of(EquipmentSlot.MAINHAND, sentMainHand));
+		}
+		if (offChanged) {
+			sentOffHand = off.copy();
+			changes.add(Pair.of(EquipmentSlot.OFFHAND, sentOffHand));
+		}
+		server.getChunkSource().broadcast(this, new ClientboundSetEquipmentPacket(getId(), changes));
+	}
+
+	@ApiStatus.Internal
+	public ItemStack handItemForUse(InteractionHand hand) {
+		return isHeldItemLocked(hand) ? ItemStack.EMPTY : getItemInHand(hand);
+	}
+
 	private final transient EnumMap<InteractionHand, ResourceLocation> heldItemLockOwners = new EnumMap<>(InteractionHand.class);
 	private int heldItemLockBypass;
 	public EntityHandItemsAsInventory<StandEntity> handsPseudoInventory = new EntityHandItemsAsInventory<>(this, handItems) {
@@ -3867,14 +3902,18 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		} else {
 			ProjectileWeaponItem weaponItem = (ProjectileWeaponItem) shootable.getItem();
 			Predicate<ItemStack> projectileCondition = weaponItem.getSupportedHeldProjectiles(shootable);
-			ItemStack projectile = ProjectileWeaponItem.getHeldProjectile(this, projectileCondition);
+			ItemStack projectile = handItemForUse(InteractionHand.OFF_HAND);
+			if (!projectileCondition.test(projectile)) {
+				projectile = handItemForUse(InteractionHand.MAIN_HAND);
+				if (!projectileCondition.test(projectile)) projectile = ItemStack.EMPTY;
+			}
 			if (!projectile.isEmpty()) {
 				return CommonHooks.getProjectile(this, shootable, projectile);
 			} else {
 				projectileCondition = weaponItem.getAllSupportedProjectiles(shootable);
 
 				for (InteractionHand hand : InteractionHand.values()) {
-					ItemStack item = this.getItemInHand(hand);
+					ItemStack item = handItemForUse(hand);
 					if (projectileCondition.test(item)) {
 						return CommonHooks.getProjectile(this, shootable, item);
 					}
@@ -4161,8 +4200,10 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		super.addAdditionalSaveData(compound);
 
 		ListTag listtag = new ListTag();
-		for (ItemStack item : this.handItems) {
-			if (!item.isEmpty()) {
+		for (InteractionHand hand : InteractionHand.values()) {
+			ItemStack item = this.handItems.get(hand.ordinal());
+			// A lock is transient. Its display copy must not reload as a second, unlocked stack.
+			if (!item.isEmpty() && !isHeldItemLocked(hand)) {
 				listtag.add(item.save(this.registryAccess()));
 			} else {
 				listtag.add(new CompoundTag());

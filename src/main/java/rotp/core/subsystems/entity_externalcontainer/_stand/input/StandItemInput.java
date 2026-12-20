@@ -35,6 +35,7 @@ public class StandItemInput {
 	}
 
 	public static void handlePacket(Action action, StandEntity standEntity, LivingEntity user) {
+		if (!standEntity.isAlive()) return;
 		boolean mainLocked = StandHeldItemLocks.isLocked(standEntity, InteractionHand.MAIN_HAND);
 		boolean offLocked = StandHeldItemLocks.isLocked(standEntity, InteractionHand.OFF_HAND);
 		switch (action) {

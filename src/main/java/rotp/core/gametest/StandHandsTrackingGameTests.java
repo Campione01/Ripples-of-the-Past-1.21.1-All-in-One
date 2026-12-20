@@ -8,6 +8,7 @@ import java.util.function.Predicate;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
+import rotp.core.init.ModEntityTypes;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
@@ -33,6 +34,9 @@ import net.minecraft.server.level.ServerEntity;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
@@ -44,6 +48,24 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class StandHandsTrackingGameTests {
 	private StandHandsTrackingGameTests() {}
+
+	@GameTest(template = "empty")
+	public static void aNewHandStackEquipsWithItsModifiers(GameTestHelper helper) {
+		List<Integer> counts = new ArrayList<>();
+		StandEntity stand = new StandEntity(ModEntityTypes.STAR_PLATINUM_STAND.get(), helper.getLevel()) {
+			@Override
+			public void onEquipItem(EquipmentSlot slot, ItemStack before, ItemStack after) {
+				if (slot == EquipmentSlot.MAINHAND) counts.add(after.getCount());
+				super.onEquipItem(slot, before, after);
+			}
+		};
+		stand.addItem(new ItemStack(Items.IRON_SWORD));
+		stand.detectEquipmentUpdates();
+		helper.assertTrue(stand.getAttribute(Attributes.ATTACK_DAMAGE).getModifier(Item.BASE_ATTACK_DAMAGE_ID) != null,
+				"The sword did not supply its attack modifier");
+		helper.assertTrue(counts.equals(List.of(1)), "The equip callback saw counts " + counts + " instead of one sword");
+		helper.succeed();
+	}
 
 	@GameTest(template = "empty")
 	public static void standHandsSurviveAnEntitySaveAndReload(GameTestHelper helper) {
@@ -198,7 +220,7 @@ public final class StandHandsTrackingGameTests {
 				&& custom.payload() instanceof ExternalContainerOpenPacket open && open.containerId() == containerId);
 	}
 
-	private static final class RecordingConnection extends ServerGamePacketListenerImpl {
+	static final class RecordingConnection extends ServerGamePacketListenerImpl {
 		final List<Packet<?>> packets = new ArrayList<>();
 
 		RecordingConnection(FakePlayer player) {

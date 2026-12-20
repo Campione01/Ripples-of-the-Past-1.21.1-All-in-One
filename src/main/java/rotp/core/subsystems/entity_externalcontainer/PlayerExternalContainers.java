@@ -10,6 +10,7 @@ import rotp.core.api.control.PlayerOperation;
 import rotp.core.api.control.PlayerOperationPolicies;
 import rotp.core.entityattachment.TickingEntityData;
 import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.subsystems.entity_externalcontainer._stand.StandHandsContainerMenu;
 import rotp.core.subsystems.entity_externalcontainer.packet.ExternalContainerClosePacket;
 import rotp.core.subsystems.entity_externalcontainer.packet.ExternalContainerOpenPacket;
 import rotp.core.subsystems.entity_externalcontainer.packet.ExternalContainerSyncSetContentPacket;
@@ -188,6 +189,10 @@ public class PlayerExternalContainers implements TickingEntityData {
 	
 	
 	public static void click(AbstractContainerMenu container, int slotId, int mouseButton, ModdedContainerClickType clickType, Player player) {
+		// The main menu can change the shared cursor between two clicks in one tick.
+		if (container instanceof StandHandsContainerMenu && player.containerMenu != null) {
+			tickSyncContainers(container, player.containerMenu);
+		}
 		ItemStack prevCarried = container.getCarried();
 		
 		if (clickType.vanillaType != null) {

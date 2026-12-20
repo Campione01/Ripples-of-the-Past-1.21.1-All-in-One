@@ -8,6 +8,7 @@ import javax.annotation.Nullable;
 import rotp.core.api.control.PlayerOperation;
 import rotp.core.api.control.PlayerOperationPolicies;
 import rotp.core.mixin.entity_like_player.npc.LivingEntityAccessor;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_opencontainer.OpenContainerAsNonPlayer;
 import com.mojang.authlib.GameProfile;
 
@@ -47,9 +48,9 @@ public class ServerPlayerLivingWrapper extends FakePlayer implements EntityAsPla
 		linkMutableData(actualEntity, fakePl);
 		
 		Inventory fakeInventory = fakePl.getInventory();
-		fakeInventory.offhand.set(0, actualEntity.getOffhandItem());
+		fakeInventory.offhand.set(0, fakePl.getOffhandItem());
 		fakeInventory.selected = 0;
-		fakeInventory.setItem(fakeInventory.selected, actualEntity.getMainHandItem());
+		fakeInventory.setItem(fakeInventory.selected, fakePl.getMainHandItem());
 		
 		fakePl.updateUseItem();
 
@@ -125,6 +126,9 @@ public class ServerPlayerLivingWrapper extends FakePlayer implements EntityAsPla
 
 	@Override
 	public ItemStack getItemBySlot(EquipmentSlot slot) {
+		if (actualEntity instanceof StandEntity stand && slot.getType() == EquipmentSlot.Type.HAND) {
+			return stand.handItemForUse(slot == EquipmentSlot.MAINHAND ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND);
+		}
 		return actualEntity != null ? actualEntity.getItemBySlot(slot) : ItemStack.EMPTY;
 	}
 
