@@ -65,6 +65,14 @@ bakes them in the game, a port of the lane tool `tools/real_noise.py` that
 gives the same bytes (checked by `SoulRealSmokeTest`).
 <!-- end SOUL-REAL -->
 
+## Soul light under a shader pack
+
+`shaders/core/soul_light_late.json`, `.vsh` and `.fsh` under
+`src/main/resources/assets/jojo_ripples/` are our own code: the golden
+ascension's pixel light drawn after a shader pack's final image and hidden
+behind the scene's depth copies. Its vertex stage passes the colour through as
+vanilla's eyes stage does.
+
 ## Grab ability icons
 
 The grab icons of Star Platinum, The World and Crazy Diamond
