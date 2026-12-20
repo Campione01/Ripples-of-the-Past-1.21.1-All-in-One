@@ -7,11 +7,13 @@ import java.util.function.Function;
 
 import com.mojang.authlib.GameProfile;
 
+import io.netty.buffer.Unpooled;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.InteractionHand;
@@ -23,7 +25,9 @@ import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
+import rotp.core.PacketsRegister.PacketCodecHandler;
 import rotp.core.PacketsRegister.PacketHandler;
+import rotp.core.PacketsRegister.PacketOGHandler;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
@@ -186,13 +190,31 @@ public final class AbsoluteStopInputGameTests {
 		}
 
 		// Each handler constructor writes the packet's static type. Restore the registered instance even on failure.
+		// The packet goes through the wire codec first, as a dedicated server reads it.
 		<T extends CustomPacketPayload> void send(T packet, Function<ResourceLocation, PacketHandler<T>> handler) {
 			try {
 				Field field = packet.getClass().getDeclaredField("type");
 				field.setAccessible(true);
 				var registered = packet.type();
 				try {
-					handler.apply(registered.id()).handle(packet, context);
+					PacketHandler<T> receiver = handler.apply(registered.id());
+					RegistryFriendlyByteBuf wire = new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess());
+					T read;
+					try {
+						if (receiver instanceof PacketOGHandler<T> og) {
+							og.encode(packet, wire);
+							read = og.decode(wire);
+						}
+						else {
+							var codec = ((PacketCodecHandler<T>) receiver).reader();
+							codec.encode(wire, packet);
+							read = codec.decode(wire);
+						}
+					}
+					finally {
+						wire.release();
+					}
+					receiver.handle(read, context);
 				}
 				finally {
 					field.set(null, registered);

@@ -8,6 +8,7 @@ import java.util.WeakHashMap;
 
 import com.mojang.authlib.GameProfile;
 
+import io.netty.buffer.Unpooled;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.time.EntityTimeRates;
@@ -24,8 +25,10 @@ import rotp.core.subsystems.entity_externalcontainer._stand.StandHandsContainerM
 import rotp.core.subsystems.entity_externalcontainer.packet.ClExtendedContainerClickPacket;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
@@ -79,7 +82,7 @@ public final class StandTransferFreezeGameTests {
 					ModdedContainerClickType.PICKUP, ItemStack.EMPTY, new Int2ObjectOpenHashMap<>());
 			FROZEN.put(user, 0.0F);
 			helper.assertTrue(EntityTimeRates.isPersonallyFrozen(user), "Fixture: the user's own clock did not stop");
-			send(take, context);
+			send(take, context, level.registryAccess());
 			helper.assertTrue(menu.getCarried().isEmpty() && stand.getMainHandItem().is(Items.BOW),
 					"A personally frozen user took the bow through the Stand hands menu");
 		}
@@ -93,13 +96,24 @@ public final class StandTransferFreezeGameTests {
 	}
 
 	// The handler constructor writes the packet's static type. Restore the registered instance even on failure.
-	private static void send(ClExtendedContainerClickPacket packet, IPayloadContext context) {
+	// The packet goes through the wire codec first, as a dedicated server reads it.
+	private static void send(ClExtendedContainerClickPacket packet, IPayloadContext context, RegistryAccess registries) {
 		try {
 			Field field = packet.getClass().getDeclaredField("type");
 			field.setAccessible(true);
 			var registered = packet.type();
 			try {
-				new ClExtendedContainerClickPacket.Handler(registered.id()).handle(packet, context);
+				var handler = new ClExtendedContainerClickPacket.Handler(registered.id());
+				RegistryFriendlyByteBuf wire = new RegistryFriendlyByteBuf(Unpooled.buffer(), registries);
+				ClExtendedContainerClickPacket read;
+				try {
+					handler.encode(packet, wire);
+					read = handler.decode(wire);
+				}
+				finally {
+					wire.release();
+				}
+				handler.handle(read, context);
 			}
 			finally {
 				field.set(null, registered);
