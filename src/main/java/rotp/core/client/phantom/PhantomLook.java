@@ -24,6 +24,7 @@ import net.minecraft.world.entity.Entity;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import rotp.core.api.phantom.PhantomMoments;
+import rotp.core.client.rendertype.TransformingVertexWriter;
 
 /**
  * How a phantom looks (a copy of King Crimson's Epitaph look). An entity is drawn by its own renderer through this: at
@@ -143,7 +144,7 @@ public final class PhantomLook {
 	}
 
 	// Every vertex with its colour multiplied, its overlay the white one and its light full.
-	private static final class Tinted implements VertexConsumer {
+	private static final class Tinted implements VertexConsumer, TransformingVertexWriter.Transform {
 		private final VertexConsumer delegate;
 		private final float red;
 		private final float green;
@@ -208,6 +209,39 @@ public final class PhantomLook {
 				float normalX, float normalY, float normalZ) {
 			delegate.addVertex(x, y, z, tinted(color), u, v, OverlayTexture.pack(overlayU, overlayV), LightTexture.FULL_BRIGHT,
 					normalX, normalY, normalZ);
+		}
+
+		@Override
+		public void transform(TransformingVertexWriter.Vertex vertex) {
+			vertex.color = tinted(vertex.color);
+			vertex.overlay = OverlayTexture.pack(overlayU, overlayV);
+			vertex.light = LightTexture.FULL_BRIGHT;
+		}
+
+		// Sodium's VertexBufferWriter, which the core's mixin plugin adds to this class when Sodium is present
+		// (sodium$-prefixed in newer Sodium, plain in older): its raw writes take the look as the vertex-by-vertex ones do.
+		public boolean sodium$canUseIntrinsics() {
+			return true;
+		}
+
+		public boolean sodium$canUseIntrinsics(VertexFormat format) {
+			return TransformingVertexWriter.canUse(format);
+		}
+
+		public void sodium$push(MemoryStack stack, long pointer, int count, VertexFormat format) {
+			TransformingVertexWriter.push(delegate, stack, pointer, count, format, this);
+		}
+
+		public boolean canUseIntrinsics() {
+			return true;
+		}
+
+		public boolean canUseIntrinsics(VertexFormat format) {
+			return TransformingVertexWriter.canUse(format);
+		}
+
+		public void push(MemoryStack stack, long pointer, int count, VertexFormat format) {
+			TransformingVertexWriter.push(delegate, stack, pointer, count, format, this);
 		}
 	}
 

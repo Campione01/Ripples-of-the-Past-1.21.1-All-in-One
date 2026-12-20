@@ -7,10 +7,13 @@ import java.util.Map;
 import java.util.Objects;
 
 import org.jetbrains.annotations.ApiStatus;
+import org.lwjgl.system.MemoryStack;
 
 import rotp.core.client.phantom.PhantomContext;
+import rotp.core.client.rendertype.TransformingVertexWriter;
 import rotp.core.core.JojoMod;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.blaze3d.vertex.VertexFormat;
 
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
@@ -171,7 +174,7 @@ public final class LivingEntityMaterialTintPolicies {
 	}
 
 	private static final class TintingVertexConsumer
-			implements VertexConsumer {
+			implements VertexConsumer, TransformingVertexWriter.Transform {
 		private final VertexConsumer delegate;
 		private final List<ResolvedTint> tints;
 		private final boolean[] failed;
@@ -193,10 +196,20 @@ public final class LivingEntityMaterialTintPolicies {
 		@Override
 		public VertexConsumer setColor(
 				int red, int green, int blue, int alpha) {
-			int transformed = alpha << 24
+			int transformed = tint(alpha << 24
 					| red << 16
 					| green << 8
-					| blue;
+					| blue);
+			delegate.setColor(
+					transformed >> 16 & 0xFF,
+					transformed >> 8 & 0xFF,
+					transformed & 0xFF,
+					transformed >>> 24);
+			return this;
+		}
+
+		private int tint(int original) {
+			int transformed = original;
 			for (int i = 0; i < tints.size(); i++) {
 				if (failed[i]) {
 					continue;
@@ -214,12 +227,7 @@ public final class LivingEntityMaterialTintPolicies {
 							error);
 				}
 			}
-			delegate.setColor(
-					transformed >> 16 & 0xFF,
-					transformed >> 8 & 0xFF,
-					transformed & 0xFF,
-					transformed >>> 24);
-			return this;
+			return transformed;
 		}
 
 		@Override
@@ -244,6 +252,49 @@ public final class LivingEntityMaterialTintPolicies {
 		public VertexConsumer setNormal(float x, float y, float z) {
 			delegate.setNormal(x, y, z);
 			return this;
+		}
+
+		@Override
+		public void transform(TransformingVertexWriter.Vertex vertex) {
+			vertex.color = tint(vertex.color);
+		}
+
+		// Sodium's VertexBufferWriter, which the core's mixin plugin adds
+		// to this class when Sodium is present (sodium$-prefixed in newer
+		// Sodium, plain in older): its raw writes are tinted as the
+		// vertex-by-vertex ones are.
+		public boolean sodium$canUseIntrinsics() {
+			return true;
+		}
+
+		public boolean sodium$canUseIntrinsics(VertexFormat format) {
+			return TransformingVertexWriter.canUse(format);
+		}
+
+		public void sodium$push(
+				MemoryStack stack,
+				long pointer,
+				int count,
+				VertexFormat format) {
+			TransformingVertexWriter.push(
+					delegate, stack, pointer, count, format, this);
+		}
+
+		public boolean canUseIntrinsics() {
+			return true;
+		}
+
+		public boolean canUseIntrinsics(VertexFormat format) {
+			return TransformingVertexWriter.canUse(format);
+		}
+
+		public void push(
+				MemoryStack stack,
+				long pointer,
+				int count,
+				VertexFormat format) {
+			TransformingVertexWriter.push(
+					delegate, stack, pointer, count, format, this);
 		}
 	}
 }

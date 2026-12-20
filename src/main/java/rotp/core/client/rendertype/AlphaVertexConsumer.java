@@ -5,7 +5,6 @@ import java.nio.ByteBuffer;
 import org.joml.Matrix3f;
 import org.joml.Vector3f;
 import org.lwjgl.system.MemoryStack;
-import org.lwjgl.system.MemoryUtil;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -16,7 +15,7 @@ import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
 
-public final class AlphaVertexConsumer implements VertexConsumer {
+public final class AlphaVertexConsumer implements VertexConsumer, TransformingVertexWriter.Transform {
 	private final VertexConsumer delegate;
 	private final float alphaMultiplier;
 
@@ -136,45 +135,37 @@ public final class AlphaVertexConsumer implements VertexConsumer {
 		delegate.applyBakedNormals(generated, data, normalTransform);
 	}
 
+	@Override
+	public void transform(TransformingVertexWriter.Vertex vertex) {
+		vertex.color = FastColor.ARGB32.color(scaleAlpha(FastColor.ARGB32.alpha(vertex.color)), vertex.color);
+	}
+
 	// Sodium's VertexBufferWriter, which the core's mixin plugin adds to this class when Sodium is present; both of its
-	// method names are here (sodium$-prefixed in newer Sodium, plain in older).
+	// method names are here (sodium$-prefixed in newer Sodium, plain in older). Taken in every format the transforming
+	// writer reads, also over a consumer that refuses them, which then gets them through its vertex methods: under a
+	// shader pack every entity buffer has the pack's own format and refuses Sodium's.
 	public boolean sodium$canUseIntrinsics() {
-		return SodiumVertexWriter.canUse(delegate);
+		return true;
 	}
 
 	public boolean sodium$canUseIntrinsics(VertexFormat format) {
-		return SodiumVertexWriter.canUse(delegate, format);
+		return TransformingVertexWriter.canUse(format);
 	}
 
 	public void sodium$push(MemoryStack stack, long pointer, int count, VertexFormat format) {
-		scaleAlpha(pointer, count, format);
-		SodiumVertexWriter.push(delegate, stack, pointer, count, format);
+		TransformingVertexWriter.push(delegate, stack, pointer, count, format, alphaMultiplier == 1.0F ? null : this);
 	}
 
 	public boolean canUseIntrinsics() {
-		return SodiumVertexWriter.canUse(delegate);
+		return true;
 	}
 
 	public boolean canUseIntrinsics(VertexFormat format) {
-		return SodiumVertexWriter.canUse(delegate, format);
+		return TransformingVertexWriter.canUse(format);
 	}
 
 	public void push(MemoryStack stack, long pointer, int count, VertexFormat format) {
-		scaleAlpha(pointer, count, format);
-		SodiumVertexWriter.push(delegate, stack, pointer, count, format);
-	}
-
-	// In place, as Sodium's outline writer does: a caller that feeds one buffer to several writers copies it first.
-	private void scaleAlpha(long pointer, int count, VertexFormat format) {
-		if (alphaMultiplier == 1.0F || !format.contains(VertexFormatElement.COLOR)) {
-			return;
-		}
-		long stride = format.getVertexSize();
-		// Bytes R, G, B, A, as BufferBuilder.setColor writes them.
-		long alpha = pointer + format.getOffset(VertexFormatElement.COLOR) + 3L;
-		for (int vertex = 0; vertex < count; vertex++, alpha += stride) {
-			MemoryUtil.memPutByte(alpha, (byte) scaleAlpha(MemoryUtil.memGetByte(alpha) & 0xFF));
-		}
+		TransformingVertexWriter.push(delegate, stack, pointer, count, format, alphaMultiplier == 1.0F ? null : this);
 	}
 
 	private int scaleAlpha(int alpha) {
