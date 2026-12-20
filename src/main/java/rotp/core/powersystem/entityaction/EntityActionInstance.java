@@ -91,6 +91,8 @@ public class EntityActionInstance implements HeldInput {
 	private int heldCooldownTicks = NO_HELD_COOLDOWN;
 	private boolean heldCooldownOnFire;
 	private int ticksHeldInSummonLock;
+	// a server-side stop the clients were not told of; LivingComponentAction tells them once it drops the action
+	private boolean stopUntold;
 
 	protected LivingEntity performer;
 	// the performer's slot it is set in (LivingComponentAction#slotId), which its sync packets carry
@@ -1214,6 +1216,9 @@ public class EntityActionInstance implements HeldInput {
 
 	@ApiStatus.NonExtendable
 	public void forceStop() {
+		if (!isOver()) {
+			stopUntold = true;
+		}
 		setPhaseStart(null);
 	}
 
@@ -1321,10 +1326,17 @@ public class EntityActionInstance implements HeldInput {
 	// XXX only sync actual phase changes
 	public void syncPhaseChanges() {
 		if (performer != null && !performer.level().isClientSide()) {
+			stopUntold = false;
 			// a copy: Netty writes the packet later, on its own thread, and the action's lengths may change after the send
 			PacketDistributor.sendToPlayersTrackingEntityAndSelf(performer, new TrEntityActionPhaseTimePacket(performer.getId(), 
 					performer.getUUID(), networkGeneration, id,
 					new Object2FloatArrayMap<>(phasesLength), phase, curPhaseTick, actionSlot));
+		}
+	}
+
+	void syncUntoldStop() {
+		if (stopUntold) {
+			syncPhaseChanges();
 		}
 	}
 
