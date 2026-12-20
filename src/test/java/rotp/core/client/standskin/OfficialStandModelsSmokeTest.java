@@ -69,6 +69,15 @@ public final class OfficialStandModelsSmokeTest {
 					"geo/" + model + ".geo.json must stay the same file as Crazy Diamond's skin copy");
 		}
 
+		// the official cutter's cube sits on the root bone: the renderer lifts it by half the entity's height, as the official one does
+		String renderers = read(root.resolve("src/main/java/rotp/core/client/ModEntityTypeRenderers.java"));
+		int cutter = renderers.indexOf("ModEntityTypes.CD_BLOOD_CUTTER.get()");
+		check(cutter >= 0, "the Blood Cutter's renderer is registered");
+		String cutterRenderer = renderers.substring(cutter, renderers.indexOf("registerEntityRenderer", cutter));
+		check(cutterRenderer.contains("initResourceModel(JojoMod.resLoc(\"blood_cutter\")")
+				&& !cutterRenderer.contains("offsetModelByEntityHeight"),
+				"the Blood Cutter's renderer must keep the default half-height lift of the official model");
+
 		// a skin folder named like the Stand would be its default skin: this one is chosen beside the default
 		String own = SKINS + OPTIONAL_SKIN + "/";
 		check(OPTIONAL_GEO_BLOB.equals(blobHash(root.resolve(own + "assets/jojo_ripples/geo/hierophant_green.geo.json"))),
