@@ -3,11 +3,10 @@
 // front of them and behind the scene. As tools/preview_realistic.py lines().
 
 const vec3 FILAMENT_GOLD = vec3(1.00, 0.80, 0.25);
-// bearing (degrees), distance out at the top, lean (degrees), width; the first three reach the ground. Each hangs
-// over a block off the axis that a soul's own eyes rise up, the long three 0.85 further out than first drawn so
-// that their spacing stays as approved.
-const vec4 FILAMENTS[5] = vec4[5](vec4(20.0, 1.1, 3.0, 0.22), vec4(200.0, 1.3, 5.0, 0.24),
-        vec4(115.0, 1.4, 2.0, 0.38), vec4(300.0, 1.75, 6.0, 0.28), vec4(165.0, 1.9, 7.0, 0.30));
+// bearing (degrees), distance out at the top, lean (degrees), width; the first three reach the ground. The third
+// hangs from the opening's rim, over a block off the axis that a soul's own eyes rise up.
+const vec4 FILAMENTS[5] = vec4[5](vec4(20.0, 0.25, 3.0, 0.22), vec4(200.0, 0.45, 5.0, 0.24),
+        vec4(115.0, 1.1, 2.0, 0.38), vec4(300.0, 1.75, 6.0, 0.28), vec4(165.0, 1.9, 7.0, 0.30));
 const float FILAMENT_LIGHT[5] = float[5](1.6, 1.35, 1.1, 0.9, 0.75);
 
 // the filaments' light along a ray (eye relative to the soul's ground point), the cloud's front and coverage there, the
