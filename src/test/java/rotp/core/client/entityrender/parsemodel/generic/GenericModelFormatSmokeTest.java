@@ -74,6 +74,7 @@ public final class GenericModelFormatSmokeTest {
 		verifyQuadWithCollinearBoundaryBake();
 		verifyDirectQuadWithCollinearLeadingVertices();
 		verifyTheWorldCollapsedQuad();
+		verifyMeshyMeshIsNotMirrored();
 		verifyBundledTheWorldMeshBakes();
 		verifyTranslatedClosedMeshBoundsAndNormals();
 		verifyRepeatedVertexIdPreservesOrder();
@@ -395,6 +396,43 @@ public final class GenericModelFormatSmokeTest {
 		catch (IllegalArgumentException expected) {
 			check(expected.getMessage().contains("non-finite"), "non-finite vertex needs an actionable error");
 		}
+	}
+
+	// R775 live re-check CLOTHES-1: as in official, a Meshy mesh lands where a cube at the same place does, not mirrored.
+	private static void verifyMeshyMeshIsNotMirrored() {
+		ModelPart bone = GeckoModelFormat.parseGeckoModel(JsonParser.parseString("""
+				{"format_version": "1.12.0", "minecraft:geometry": [{
+					"description": {"identifier": "geometry.meshy_side", "texture_width": 16, "texture_height": 16},
+					"bones": [{"name": "bone", "pivot": [1, 24, 0],
+						"cubes": [{"origin": [2, 24, 0], "size": [2, 2, 1], "uv": [0, 0]}],
+						"poly_mesh": {"normalized_uvs": false,
+							"positions": [[2, 24, 0], [4, 24, 0], [2, 26, 0]],
+							"normals": [[0, 0, 1]],
+							"uvs": [[0, 0], [2, 0], [0, 2]],
+							"polys": [[[0, 0, 0], [1, 0, 1], [2, 0, 2]]]}}]}]}
+				""")).bakeRoot().getChild("bone");
+		check(bone.cubes.size() == 2, "the test bone must bake its cube and its mesh");
+		float[] cube = bounds(bone.cubes.get(0));
+		float[] mesh = bounds(bone.cubes.get(1));
+		check(mesh[0] == cube[0] && mesh[1] == cube[1],
+				"a Meshy mesh must land on the same X side of its bone as a cube at the same place, not mirrored: mesh x "
+				+ mesh[0] + ".." + mesh[1] + ", cube x " + cube[0] + ".." + cube[1]);
+		check(mesh[2] == cube[2] && mesh[3] == cube[3],
+				"a Meshy mesh must keep the height of a cube at the same place: mesh y " + mesh[2] + ".." + mesh[3]
+				+ ", cube y " + cube[2] + ".." + cube[3]);
+	}
+
+	private static float[] bounds(ModelPart.Cube cube) {
+		float[] bounds = { Float.MAX_VALUE, -Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE };
+		for (ModelPart.Polygon polygon : cube.polygons) {
+			for (ModelPart.Vertex vertex : polygon.vertices) {
+				bounds[0] = Math.min(bounds[0], vertex.pos.x());
+				bounds[1] = Math.max(bounds[1], vertex.pos.x());
+				bounds[2] = Math.min(bounds[2], vertex.pos.y());
+				bounds[3] = Math.max(bounds[3], vertex.pos.y());
+			}
+		}
+		return bounds;
 	}
 
 	private static void verifyBundledTheWorldMeshBakes() {

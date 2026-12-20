@@ -1563,6 +1563,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('clothesPoseResetSmokeTest')
     dependsOn tasks.named('mannequinRenderStateSmokeTest')
     dependsOn tasks.named('slimModelSmokeTest')
+    dependsOn tasks.named('genericModelGeometrySmokeTest')
     dependsOn tasks.named('firstPersonExtraArmContractSmokeTest')
     dependsOn tasks.named('standAuraFxIntegrationSmokeTest')
     dependsOn tasks.named('entityOutlineColourSmokeTest')
