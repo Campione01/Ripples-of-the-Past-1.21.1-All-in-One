@@ -17,7 +17,6 @@ import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.client.renderer.entity.RenderLayerParent;
 import net.minecraft.client.renderer.entity.layers.RenderLayer;
@@ -96,7 +95,7 @@ public class HumanoidClothesLayer<T extends LivingEntity, M extends HumanoidMode
 			clothesModel.setClothesPartsVisibility(clothesRS.slimModel, piece);
 			clothesModel.poseClothes(parentModel);
 			UglyCrutchesClient.adjustClothesWithVanillaAnim(clothesModel, wearer, partialTick);
-			VertexConsumer ivertexbuilder = bufferSource.getBuffer(RenderType.entityCutoutNoCull(texturePath));
+			VertexConsumer ivertexbuilder = bufferSource.getBuffer(ClothesRenderType.get(texturePath));
 			clothesModel.renderToBuffer(poseStack, ivertexbuilder, packedLight, overlay);
 		}
 	}
@@ -160,7 +159,7 @@ public class HumanoidClothesLayer<T extends LivingEntity, M extends HumanoidMode
 			clothesModel.setClothesPartsVisibility(clothes.slimModel, piece);
 			clothesModel.poseClothes(parentModel);
 			UglyCrutchesClient.adjustClothesWithVanillaAnim(clothesModel, entity, ClientUtil.partialTick(entity));
-			VertexConsumer vertexBuilder = buffer.getBuffer(RenderType.entityCutoutNoCull(texturePath));
+			VertexConsumer vertexBuilder = buffer.getBuffer(ClothesRenderType.get(texturePath));
 			
 			clothesModel.head.visible = false;
 			clothesModel.body.visible = false;
