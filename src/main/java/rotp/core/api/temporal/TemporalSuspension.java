@@ -83,6 +83,13 @@ public final class TemporalSuspension {
         return true;
     }
 
+    /** Preserve the remaining hold for one world tick without changing the stored segment or its revision. */
+    public boolean holdPausedTick() {
+        if (!suspended || finished) return false;
+        holdDeadline++;
+        return true;
+    }
+
     public boolean canResume(long now) {
         return suspended && !finished && now < holdDeadline;
     }
