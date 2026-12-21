@@ -49,7 +49,8 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
  * sorted back to front and blended over the light: the strands rising from the body, the curtains round the soul's path
  * and the dome's two rings. Souls
  * seen by others are drawn with their entity; the dying player's own soul is the camera, which the level does not draw,
- * so its look is drawn after the entities instead, without the glow and the strands, the curtains fainter. The parts are
+ * so its look is drawn after the entities instead, without the glow, the strands and the filaments that reach the
+ * ground, the curtains fainter. The parts are
  * drawn from a {@link Frame} of values, which a soul's descent onto its body (SoulDescentFx) takes from its own timeline.
  */
 @EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
@@ -263,6 +264,10 @@ public final class SoulAscensionFx {
 			}
 			float[] filament = FILAMENTS[i];
 			boolean toGround = low || filament[4] > 0.0F;
+			if (toGround && scene.ownView()) {
+				// they hang beside the axis the own eyes rise up: a band across the view
+				continue;
+			}
 			// the tops reach up into the cloud base, toward the light
 			float top = toGround ? scene.crownY() - (low ? 0.1F : 0.15F) : scene.crownY() - 0.9F;
 			float length = toGround ? top - (scene.ground() + 0.5F)
