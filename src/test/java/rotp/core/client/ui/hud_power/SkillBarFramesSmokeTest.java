@@ -18,11 +18,11 @@ import rotp.core.powersystem.ability.condition.ConditionCheck;
 import net.minecraft.resources.ResourceLocation;
 
 /**
- * The HUD's skill bar in its two looks (owner 12-15). The R775 look, the default: the connected row (12-20), a slot frame
- * over a slot by what it does (SkillBarFrames), the picked slot's ring, the stepped pick pulse on its outline, the lit
- * held-ready ring, the dark cooldown veil, the arrows of the compact bar, no instruction line. The classic look: the
- * official port's hotbar pieces (ClassicHotbarSmokeTest), the gold recalled fill and the switch hint. Checks the rules,
- * the layout of each look and that the bar draws each look. Run by WheelFramesSmokeTest.
+ * The HUD's skill bar in its two looks (owner 12-15). The R775 look, the default: the connected row with a quiet divider
+ * between its slots (12-20), a slot frame over a slot by what it does (SkillBarFrames), the picked slot's ring, the stepped
+ * pick pulse on its outline, the lit held-ready ring, the dark cooldown veil, the arrows of the compact bar, no instruction
+ * line. The classic look: the official port's hotbar pieces (ClassicHotbarSmokeTest), the gold recalled fill and the
+ * switch hint. Checks the rules, the layout of each look and that the bar draws each look. Run by WheelFramesSmokeTest.
  */
 public final class SkillBarFramesSmokeTest {
 	private static final String FRAMES = "src/main/resources/assets/jojo_ripples/" + SlotFrameAtlas.TEXTURE;
@@ -146,6 +146,7 @@ public final class SkillBarFramesSmokeTest {
 		require(SlotFrameAtlas.Frame.PICKED.size == 22 && SlotFrameAtlas.Frame.PICKED.inset() == 3,
 				"the picked ring is 22 px, a pixel over each neighbour's edge");
 		verifyRow(atlas);
+		verifyRowDividers(atlas);
 	}
 
 	/**
@@ -186,6 +187,43 @@ public final class SkillBarFramesSmokeTest {
 			require(at == SlotFrameAtlas.rowWidth(slots), slots + " slots: the row spans its slots");
 		}
 		require(SlotFrameAtlas.rowPieces(0).isEmpty(), "no slots, no row");
+	}
+
+	/**
+	 * The dividers: where two slots of the row meet, a dark stone line from rail to rail inside the row's ink, with no bronze
+	 * in it and a pixel clear of the icons on both sides, under the state frames and the icons.
+	 */
+	private static void verifyRowDividers(BufferedImage atlas) {
+		SlotFrameAtlas.Sprite row = SlotFrameAtlas.Sprite.ROW;
+		SlotFrameAtlas.Sprite line = SlotFrameAtlas.Sprite.ROW_DIVIDER;
+		int middle = row.u + SlotFrameAtlas.ROW_END;
+		require(line.width == 2 && line.height == row.height - 2 && rgb(atlas, middle, row.v) == 0x120F0C
+				&& rgb(atlas, middle, row.v + row.height - 1) == 0x120F0C, "the divider spans the row inside its ink");
+		for (int y = -1; y <= line.height; y++) {
+			for (int x = -1; x <= line.width; x++) {
+				int here = atlas.getRGB(line.u + x, line.v + y);
+				if (x < 0 || x == line.width || y < 0 || y == line.height) {
+					require(here >>> 24 == 0, "nothing beside the divider in the atlas, at " + x + "," + y);
+					continue;
+				}
+				require(here == (y == 0 || y == line.height - 1 ? 0xFF2B2723 : 0xD02B2622),
+						"the divider is dark stone, a dot on each rail, at " + x + "," + y + ": " + Integer.toHexString(here));
+			}
+		}
+		for (int slots = 0; slots <= 10; slots++) {
+			int[] dividers = SlotFrameAtlas.rowDividers(slots);
+			require(dividers.length == Math.max(0, slots - 1), slots + " slots: a divider between each two, none at the ends");
+			for (int i = 0; i < dividers.length; i++) {
+				int iconEnd = i * PowerHudControlsElement.SLOT_WIDTH + 3 + SlotFrameAtlas.ICON;
+				int nextIcon = (i + 1) * PowerHudControlsElement.SLOT_WIDTH + 3;
+				require(dividers[i] - iconEnd == 1 && nextIcon - (dividers[i] + line.width) == 1,
+						"the divider after slot " + i + " is a pixel clear of both icons: " + dividers[i]);
+			}
+		}
+		String drawn = body(compact(source("client/ui/hud_power/SlotFrames.java")), "publicstaticvoidrenderRow(");
+		require(drawn.endsWith("for(intdivider:SlotFrameAtlas.rowDividers(slots)){"
+				+ "renderSprite(pose,x+divider,y+1,SlotFrameAtlas.Sprite.ROW_DIVIDER,tint);}}"),
+				"the row draws its dividers over its band, in the bar's own alpha");
 	}
 
 	/** The compact bar's arrows: 2 px off the frames on both sides, inside the room they take, level with the frames. */

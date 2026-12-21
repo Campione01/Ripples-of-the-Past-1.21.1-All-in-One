@@ -53,9 +53,11 @@ public final class SlotFrameAtlas {
 		REACH_DOT(34, 44, 3, 3),
 		/**
 		 * The skill bar's connected row (12-20), a 3-slice: two ends of ROW_END pixels, pinned on their outer corners, and
-		 * the middle between them, a tile repeated along the row. One band runs round all the slots, no rim between them.
+		 * the middle between them, a tile repeated along the row. One band runs round all the slots.
 		 */
-		ROW(176, 0, 24, 22);
+		ROW(176, 0, 24, 22),
+		/** The quiet line where two slots of the row meet: dark stone from rail to rail, no bronze. */
+		ROW_DIVIDER(202, 1, 2, 20);
 
 		public final int u;
 		public final int v;
@@ -123,6 +125,15 @@ public final class SlotFrameAtlas {
 		}
 		pieces.add(new int[] { width - ROW_END, Sprite.ROW.width - ROW_END, ROW_END });
 		return pieces;
+	}
+
+	/** The x in the row of each divider: where two slots meet, a pixel clear of the icons on both sides. */
+	public static int[] rowDividers(int slots) {
+		int[] dividers = new int[Math.max(0, slots - 1)];
+		for (int i = 0; i < dividers.length; i++) {
+			dividers[i] = (i + 1) * (CELL - 2);
+		}
+		return dividers;
 	}
 
 	/** How many of a 16 px icon's rows the cooldown still to run covers, from the bottom. */

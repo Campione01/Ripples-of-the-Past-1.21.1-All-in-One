@@ -33,11 +33,17 @@ public final class SlotFrames {
 		renderFrame(pose, iconX - frame.inset(), iconY - frame.inset(), frame, tint);
 	}
 
-	/** The skill bar's connected row under {@code slots} slots, the first of them at (x, y) as the bar places its slots. */
+	/**
+	 * The skill bar's connected row under {@code slots} slots, the first of them at (x, y) as the bar places its slots, a
+	 * divider inside the row's ink where two slots meet.
+	 */
 	public static void renderRow(PoseStack pose, float x, float y, int slots, int tint) {
 		SlotFrameAtlas.Sprite row = SlotFrameAtlas.Sprite.ROW;
 		for (int[] piece : SlotFrameAtlas.rowPieces(slots)) {
 			blit(pose, x + piece[0], y, row.u + piece[1], row.v, piece[2], row.height, tint);
+		}
+		for (int divider : SlotFrameAtlas.rowDividers(slots)) {
+			renderSprite(pose, x + divider, y + 1, SlotFrameAtlas.Sprite.ROW_DIVIDER, tint);
 		}
 	}
 
