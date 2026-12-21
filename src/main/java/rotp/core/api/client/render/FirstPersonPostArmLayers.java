@@ -11,6 +11,7 @@ import java.util.function.BiConsumer;
 import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.client.firstperson.FirstPersonModelLayer;
+import rotp.core.client.firstperson.FirstPersonRender;
 import rotp.core.core.JojoMod;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -32,7 +33,7 @@ import net.neoforged.api.distmarker.OnlyIn;
  * first-person arm and all core arm layers.
  *
  * <p>Each contributor receives an isolated pose stack and a bounded context
- * that can render only the current arm. Lower order values run first; ties are
+ * that can render only the entity's arms. Lower order values run first; ties are
  * resolved by the registration ID, so ordering does not depend on addon load
  * order.</p>
  */
@@ -86,6 +87,19 @@ public final class FirstPersonPostArmLayers {
 			MultiBufferSource buffer,
 			int packedLight,
 			float partialTick) {
+		render(entity, model, handSide, poseStack, buffer, packedLight, partialTick, false);
+	}
+
+	@ApiStatus.Internal
+	public static void render(
+			LivingEntity entity,
+			HumanoidModel<?> model,
+			HumanoidArm handSide,
+			PoseStack poseStack,
+			MultiBufferSource buffer,
+			int packedLight,
+			float partialTick,
+			boolean placedElsewhere) {
 		List<Entry> entries = snapshot;
 		if (entries.isEmpty()) {
 			return;
@@ -103,7 +117,8 @@ public final class FirstPersonPostArmLayers {
 					packedLight,
 					partialTick,
 					model,
-					preserveCurrentPose);
+					preserveCurrentPose,
+					placedElsewhere);
 			invoke(entry, context, FirstPersonPostArmLayers::logFailure);
 		}
 	}
@@ -170,6 +185,7 @@ public final class FirstPersonPostArmLayers {
 		private final float partialTick;
 		private final HumanoidModel<?> model;
 		private final boolean preserveCurrentPose;
+		private final boolean placedElsewhere;
 
 		private Context(
 				LivingEntity entity,
@@ -179,7 +195,8 @@ public final class FirstPersonPostArmLayers {
 				int packedLight,
 				float partialTick,
 				HumanoidModel<?> model,
-				boolean preserveCurrentPose) {
+				boolean preserveCurrentPose,
+				boolean placedElsewhere) {
 			this.entity = entity;
 			this.handSide = handSide;
 			this.poseStack = poseStack;
@@ -188,6 +205,7 @@ public final class FirstPersonPostArmLayers {
 			this.partialTick = partialTick;
 			this.model = model;
 			this.preserveCurrentPose = preserveCurrentPose;
+			this.placedElsewhere = placedElsewhere;
 		}
 
 		public LivingEntity entity() {
@@ -212,6 +230,23 @@ public final class FirstPersonPostArmLayers {
 
 		public float partialTick() {
 			return partialTick;
+		}
+
+		/**
+		 * Whether another renderer drew this arm at a place of its own: a layer on the arm still fits it, but nothing may
+		 * count on the place where vanilla draws the arm.
+		 */
+		public boolean placedElsewhere() {
+			return placedElsewhere;
+		}
+
+		/**
+		 * Draws the entity's other arm in the current pose, as its bare hand is drawn: with the worn sleeve and every arm
+		 * layer. The contributors run for that arm too, so call this for one hand side only.
+		 */
+		public void renderOtherArm() {
+			FirstPersonRender.renderHand(FirstPersonRender.getLivingRenderer(entity), entity, poseStack, buffer, packedLight,
+					partialTick, handSide.getOpposite(), entity.isInvisible());
 		}
 
 		public void renderArm(VertexConsumer vertices) {

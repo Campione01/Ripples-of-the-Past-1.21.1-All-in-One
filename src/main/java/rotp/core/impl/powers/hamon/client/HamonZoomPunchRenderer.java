@@ -2,6 +2,7 @@ package rotp.core.impl.powers.hamon.client;
 
 import java.util.List;
 
+import rotp.core.api.client.render.BodyPartLayers;
 import rotp.core.util.functions.MathUtil;
 import rotp.core.impl.powers.hamon.entity.HamonZoomPunchEntity;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -92,7 +93,9 @@ public class HamonZoomPunchRenderer extends EntityRenderer<HamonZoomPunchEntity>
 		boolean playerOwner = owner instanceof AbstractClientPlayer;
 		boolean slim = owner instanceof AbstractClientPlayer player
 				&& player.getSkin().model() == PlayerSkin.Model.SLIM;
-		model.setVisibility(entity.getSide() == HumanoidArm.LEFT, playerOwner, slim);
+		boolean leftSide = entity.getSide() == HumanoidArm.LEFT;
+		BodyPartLayers.Part part = BodyPartLayers.Part.arm(entity.getSide());
+		model.setVisibility(leftSide, playerOwner, slim, playerOwner && BodyPartLayers.showsOuterLayer(entity.getOwner(), part));
 
 		float yRot = MathUtil.yRotDegFromVec(stretchVec);
 		float xRot = MathUtil.xRotDegFromVec(stretchVec);
@@ -111,6 +114,11 @@ public class HamonZoomPunchRenderer extends EntityRenderer<HamonZoomPunchEntity>
 		model.setupAnim(yRot, xRot);
 		VertexConsumer vertices = buffer.getBuffer(RenderType.entityCutoutNoCull(getTextureLocation(entity)));
 		model.renderToBuffer(poseStack, vertices, packedLight, OverlayTexture.NO_OVERLAY, 0xFFFFFFFF);
+		if (playerOwner) {
+			model.enterPlayerArm(poseStack, leftSide, slim);
+			BodyPartLayers.render(entity.getOwner(), part, poseStack, buffer, packedLight, OverlayTexture.NO_OVERLAY, 0xFFFFFFFF,
+					partialTick);
+		}
 		poseStack.popPose();
 	}
 
@@ -172,21 +180,21 @@ public class HamonZoomPunchRenderer extends EntityRenderer<HamonZoomPunchEntity>
 			this.armVariants = List.of(mobPunchRight, mobPunchLeft,
 					playerPunchRight, playerPunchLeft, playerPunchRightSlim, playerPunchLeftSlim,
 					playerSleeveRight, playerSleeveLeft, playerSleeveRightSlim, playerSleeveLeftSlim);
-			setVisibility(false, false, false);
+			setVisibility(false, false, false, false);
 		}
 
-		private void setVisibility(boolean leftSide, boolean player, boolean slim) {
+		private void setVisibility(boolean leftSide, boolean player, boolean slim, boolean outerSleeve) {
 			armVariants.forEach(part -> part.visible = false);
 			if (!player) {
 				(leftSide ? mobPunchLeft : mobPunchRight).visible = true;
 			}
 			else if (leftSide) {
 				(slim ? playerPunchLeftSlim : playerPunchLeft).visible = true;
-				(slim ? playerSleeveLeftSlim : playerSleeveLeft).visible = true;
+				(slim ? playerSleeveLeftSlim : playerSleeveLeft).visible = outerSleeve;
 			}
 			else {
 				(slim ? playerPunchRightSlim : playerPunchRight).visible = true;
-				(slim ? playerSleeveRightSlim : playerSleeveRight).visible = true;
+				(slim ? playerSleeveRightSlim : playerSleeveRight).visible = outerSleeve;
 			}
 		}
 
@@ -199,6 +207,13 @@ public class HamonZoomPunchRenderer extends EntityRenderer<HamonZoomPunchEntity>
 					part.xRot = xRot;
 				}
 			}
+		}
+
+		/** From the punch to the space of the player model's arm, whose box lies elsewhere around its pivot. */
+		private void enterPlayerArm(PoseStack poseStack, boolean leftSide, boolean slim) {
+			ModelPart arm = leftSide ? slim ? playerPunchLeftSlim : playerPunchLeft : slim ? playerPunchRightSlim : playerPunchRight;
+			arm.translateAndRotate(poseStack);
+			poseStack.translate(leftSide ? -1.0F / 16.0F : slim ? 0.0F : 1.0F / 16.0F, -8.0F / 16.0F, 0.0F);
 		}
 
 		private void renderToBuffer(PoseStack poseStack, VertexConsumer vertexConsumer,

@@ -1047,6 +1047,22 @@ tasks.named('addonApiSmokeTest', JavaExec) { JavaExec task ->
     task.doFirst { dir.mkdirs() }
 }
 
+// Compiled code drops a reference at its last use and the interpreter keeps it, so the test's push is compiled from its
+// first call here: only then does a buffer let go too early show.
+tasks.register('sodiumWriterOwnershipSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that the Sodium writer test keeps the vertices it hands a writer in memory until the write returns.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath + configurations.bootstrapSmokeNatives
+    mainClass = 'rotp.core.client.rendertype.SodiumVertexWriterSmokeTest'
+    args 'owned'
+    jvmArgs '-Xcomp', '-XX:-TieredCompilation', '-XX:CompileCommand=quiet',
+            '-XX:CompileCommand=compileonly,rotp.core.client.rendertype.SodiumVertexWriterSmokeTest::pushFrom'
+    def dir = layout.buildDirectory.dir('bootstrap-smoke/sodiumWriterOwnershipSmokeTest').get().asFile
+    systemProperty 'org.lwjgl.system.SharedLibraryExtractPath', dir.path
+    doFirst { dir.mkdirs() }
+}
+
 tasks.register('standUserSizeMathTest', JavaExec) {
     group = 'verification'
     dependsOn tasks.named('testClasses')
@@ -1540,10 +1556,48 @@ tasks.register('standGlowSmokeTest', JavaExec) {
     systemProperty 'rotp.projectDir', projectDir.absolutePath
 }
 
+tasks.register('standCrowdSurfacesSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Counts the buffer flushes and Stand queue passes of a thousand particles and of a net of strings.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.client.shader.StandCrowdSurfacesSmokeTest'
+    systemProperty 'rotp.projectDir', projectDir.absolutePath
+}
+
+tasks.register('standShadowSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that light queued as a Stand surface casts no shadow under a shader pack while Stand bodies keep theirs.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.client.rendertype.StandShadowSmokeTest'
+    systemProperty 'rotp.projectDir', projectDir.absolutePath
+}
+
+tasks.register('firstPersonArmLayersSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that a worn sleeve and the other arm layers lie on every first-person arm our own code draws.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.client.firstperson.FirstPersonArmLayersSmokeTest'
+    systemProperty 'rotp.projectDir', projectDir.absolutePath
+}
+
+tasks.register('bodyPartClothesSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that a body part drawn away from the body wears its clothes, and that the body then does not.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.mechanics.clothes.client.layer.BodyPartClothesSmokeTest'
+    systemProperty 'rotp.projectDir', projectDir.absolutePath
+}
+
 tasks.named('check').configure {
     dependsOn tasks.named('wheelSkillBarLayoutSmokeTest')
     dependsOn tasks.named('interplayFxSmokeTest')
     dependsOn tasks.named('standGlowSmokeTest')
+    dependsOn tasks.named('standCrowdSurfacesSmokeTest')
+    dependsOn tasks.named('standShadowSmokeTest')
     dependsOn tasks.named('ironSpellReturnContractTest')
     dependsOn tasks.named('standAfterimageRuleSmokeTest')
     dependsOn tasks.named('suspiciousArrowParticleSmokeTest')
@@ -1556,6 +1610,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('theWorldTsPunchSmokeTest')
     dependsOn tasks.named('clientSettingsSmokeTest')
     dependsOn tasks.named('addonApiSmokeTest')
+    dependsOn tasks.named('sodiumWriterOwnershipSmokeTest')
     dependsOn tasks.named('timeStopBehaviorPolicySmokeTest')
     dependsOn tasks.named('temporalSuspensionSmokeTest')
     dependsOn tasks.named('abilityCooldownServerTailSmokeTest')
@@ -1625,6 +1680,8 @@ tasks.named('check').configure {
     dependsOn tasks.named('genericModelGeometrySmokeTest')
     dependsOn tasks.named('clothesDefaultSkinSmokeTest')
     dependsOn tasks.named('firstPersonExtraArmContractSmokeTest')
+    dependsOn tasks.named('firstPersonArmLayersSmokeTest')
+    dependsOn tasks.named('bodyPartClothesSmokeTest')
     dependsOn tasks.named('standAuraFxIntegrationSmokeTest')
     dependsOn tasks.named('entityOutlineColourSmokeTest')
     dependsOn tasks.named('entityMaskPostEffectSmokeTest')

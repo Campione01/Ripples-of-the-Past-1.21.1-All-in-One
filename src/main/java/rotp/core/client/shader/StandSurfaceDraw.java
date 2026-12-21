@@ -16,16 +16,18 @@ import org.joml.Vector3f;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.shaders.Uniform;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormatElement;
 
+import it.unimi.dsi.fastutil.ints.IntArrays;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.ShaderInstance;
 
-public final class StandSurfaceDraw implements AutoCloseable {
+public final class StandSurfaceDraw implements AutoCloseable, SurfacePasses.Surface<StandSurfaceDraw> {
     private final VertexBuffer vertexBuffer;
     private final VertexFormat.Mode mode;
     private final RenderType surfaceMaterial;
@@ -47,6 +49,9 @@ public final class StandSurfaceDraw implements AutoCloseable {
     /** The mesh's own sorted index type; null when it uses the sequential index buffer. */
     @Nullable
     private final VertexFormat.IndexType sortedIndices;
+    /** For a mesh whose quads are each a surface of their own; null for every other draw. */
+    @Nullable
+    private QuadSurfaces quads;
     private boolean closed;
 
     private StandSurfaceDraw(VertexBuffer vertexBuffer, VertexFormat.Mode mode,
@@ -165,6 +170,89 @@ public final class StandSurfaceDraw implements AutoCloseable {
                         sortedIndices);
             });
         }
+    }
+
+    /**
+     * Consumes the mesh on both success and failure: one upload and one draw for quads that are each a surface of their own
+     * (particles). They are drawn in the order the queue would have drawn a separate surface per quad.
+     *
+     * @param indexStorage where the sorted indices go; they are freed with the mesh
+     */
+    static StandSurfaceDraw captureQuads(MeshData meshData, RenderType surfaceMaterial, ShaderInstance privateSurfaceShader,
+            ByteBufferBuilder indexStorage) {
+        try (meshData) {
+            RenderSystem.assertOnRenderThread();
+            QuadSurfaces quads = QuadSurfaces.sort(meshData, RenderSystem.getModelViewMatrix(), indexStorage);
+            StandSurfaceDraw draw = capture(meshData, surfaceMaterial, privateSurfaceShader, 0.0, 0,
+                    new SurfaceCrowd(), 0, false, true);
+            draw.quads = quads;
+            return draw;
+        }
+    }
+
+    /** The depth and the box of each quad of a mesh, the farthest quad first, as the mesh's indices were sorted. */
+    record QuadSurfaces(double[] depths, float[][] boxes, VertexFormat.IndexType indexType) {
+        static QuadSurfaces sort(MeshData meshData, Matrix4f modelView, ByteBufferBuilder indexStorage) {
+            int count = meshData.drawState().vertexCount() / 4;
+            double[] depths = new double[count];
+            float[][] boxes = new float[count][];
+            int[] order = new int[count];
+            for (int quad = 0; quad < count; quad++) {
+                boxes[quad] = positionBounds(meshData, quad * 4, 4);
+                depths[quad] = geometryViewDepth(boxes[quad], modelView, 0.0);
+                order[quad] = quad;
+            }
+            // Stable: quads of one depth keep the order they were written in.
+            IntArrays.mergeSort(order, (left, right) -> compareBackToFront(depths[left], 0, depths[right], 0));
+            meshData.sortQuads(indexStorage, centroids -> order);
+            double[] sortedDepths = new double[count];
+            float[][] sortedBoxes = new float[count][];
+            for (int i = 0; i < count; i++) {
+                sortedDepths[i] = depths[order[i]];
+                sortedBoxes[i] = boxes[order[i]];
+            }
+            return new QuadSurfaces(sortedDepths, sortedBoxes, meshData.drawState().indexType());
+        }
+
+        /** Where on screen a run of the quads lies; null when anywhere. */
+        @Nullable
+        private float[] ndcBounds(int first, int count, Matrix4f projection, Matrix4f modelView) {
+            float[] bounds = null;
+            for (int quad = first; quad < first + count; quad++) {
+                float[] box = SurfaceScreenRect.ndcBounds(boxes[quad], projection, modelView);
+                if (box == null) {
+                    return null;
+                }
+                bounds = bounds == null ? box : new float[] {Math.min(bounds[0], box[0]), Math.min(bounds[1], box[1]),
+                        Math.max(bounds[2], box[2]), Math.max(bounds[3], box[3])};
+            }
+            return bounds;
+        }
+    }
+
+    @Override
+    public int quads() {
+        return quads != null ? quads.depths().length : 0;
+    }
+
+    @Override
+    public double quadDepth(int quad) {
+        return quads.depths()[quad];
+    }
+
+    /** A view for one drain: this draw keeps the upload, so the view is never closed. */
+    @Override
+    public StandSurfaceDraw quadRun(int first, int count) {
+        if (count == quads()) {
+            return this;
+        }
+        // The range counts in the sorted order, which the mesh's own indices follow.
+        StandSurfaceDraw run = new StandSurfaceDraw(vertexBuffer, mode, surfaceMaterial, shader, snapshot,
+                quads.depths()[first], ownerId, groupKey, emissionOrder, bodyPass,
+                quads.ndcBounds(first, count, snapshot.projection(), snapshot.modelView()), null,
+                new SurfaceRange(groupKey, first * 4, count * 4), quads.indexType());
+        run.quads = quads;
+        return run;
     }
 
     /**
@@ -302,14 +390,17 @@ public final class StandSurfaceDraw implements AutoCloseable {
         return -(double) center.z();
     }
 
+    @Override
     public double viewDepth() {
         return viewDepth;
     }
 
+    @Override
     public int ownerId() {
         return ownerId;
     }
 
+    @Override
     public Object groupKey() {
         return groupKey;
     }
@@ -332,8 +423,22 @@ public final class StandSurfaceDraw implements AutoCloseable {
         return depthOrder != 0 ? depthOrder : Integer.compare(leftOwner, rightOwner);
     }
 
-    /** Draws into the caller-bound surface target. */
+    /** Draws into the caller-bound surface target; quads that are each a surface of their own only write their colour. */
     public void draw() {
+        draw(quads == null);
+    }
+
+    /**
+     * The depth of quads that are each a surface of their own, drawn when the whole pass has its colours: written with them,
+     * it would hide a thing the queue lays over the quad.
+     */
+    void drawQuadDepth() {
+        RenderSystem.colorMask(false, false, false, false);
+        RenderSystem.depthMask(true);
+        draw(true);
+    }
+
+    private void draw(boolean writeDepth) {
         RenderSystem.assertOnRenderThread();
         if (closed) {
             throw new IllegalStateException("Stand surface draw is closed");
@@ -346,6 +451,9 @@ public final class StandSurfaceDraw implements AutoCloseable {
                 snapshot.apply(shader);
                 shader.apply();
                 vertexBuffer.bind();
+                if (!writeDepth) {
+                    RenderSystem.depthMask(false);
+                }
                 if (range == null) {
                     vertexBuffer.draw();
                 }

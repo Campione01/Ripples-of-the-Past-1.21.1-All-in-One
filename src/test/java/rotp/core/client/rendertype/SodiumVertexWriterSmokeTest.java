@@ -3,6 +3,8 @@ package rotp.core.client.rendertype;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.ref.Reference;
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Proxy;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -80,7 +82,6 @@ public final class SodiumVertexWriterSmokeTest {
 	// drawn on through the vertex methods of a buffer that refuses them (a shader pack's entity and text buffers)
 	private static final List<VertexFormat> REPLAYED = List.of(DefaultVertexFormat.NEW_ENTITY, GLYPH);
 	private static final VertexFormat UNREAD = VertexFormat.builder().add("Color", VertexFormatElement.COLOR).build();
-	private static final Map<String, String> TO_SODIUM = Map.of(Type.getInternalName(WriterFixture.class), WRITER);
 
 	private SodiumVertexWriterSmokeTest() {}
 
@@ -98,6 +99,7 @@ public final class SodiumVertexWriterSmokeTest {
 			normalBytes();
 			recorderWrites();
 			replayingWriters();
+			olderSodium();
 		}
 		catch (ReflectiveOperationException | IOException failure) {
 			throw new AssertionError("could not exercise the Sodium writer stand-in", failure);
@@ -105,6 +107,16 @@ public final class SodiumVertexWriterSmokeTest {
 	}
 
 	public static void main(String[] args) {
+		if (args.length > 0 && args[0].equals("owned")) {
+			try {
+				ownedWhileRead();
+			}
+			catch (ReflectiveOperationException failure) {
+				throw new AssertionError("could not exercise the Sodium writer stand-in", failure);
+			}
+			System.out.println("The vertices of each Sodium write stay in memory until it returns");
+			return;
+		}
 		run();
 		System.out.println("Sodium vertex writer guard and forwarding checked");
 	}
@@ -277,6 +289,77 @@ public final class SodiumVertexWriterSmokeTest {
 		}
 	}
 
+	/**
+	 * P14 red-proof: the buffer whose vertices a write reads stays reachable until the write returns, though the collector runs
+	 * in the middle of it. Compiled code drops a reference at its last use, so its cleaner freed that memory while the writer
+	 * still read it; the interpreter keeps every local, which is why sodiumWriterOwnershipSmokeTest compiles pushFrom first.
+	 */
+	private static void ownedWhileRead() throws ReflectiveOperationException {
+		WriterLoader loader = new WriterLoader();
+		Method push = loader.loadClass(WRITER.replace('/', '.'))
+				.getMethod("sodium$push", MemoryStack.class, long.class, int.class, VertexFormat.class);
+		VertexFormat format = DefaultVertexFormat.NEW_ENTITY;
+		byte[] source = plainBytes(format);
+		CollectingConsumer target = new CollectingConsumer();
+		Object alpha = loader.loadClass(ALPHA).getConstructor(VertexConsumer.class, float.class).newInstance(target, 1.0F);
+		for (int warm = 0; warm < 3; warm++) {
+			pushFrom(push, alpha, direct(source), SAMPLES, format);
+		}
+		target.watch(direct(source));
+		pushFrom(push, alpha, target.release(), SAMPLES, format);
+		check(Boolean.TRUE.equals(target.kept), "the vertices a writer reads must stay in memory until it returns: their buffer"
+				+ " was " + (target.kept == null ? "never read" : "collected in the middle"));
+	}
+
+	/**
+	 * The writes of an older Sodium, without the two-argument tryOf (core-sodium-refuse): the consumers ask the one-argument
+	 * one whether the consumer they wrap takes Sodium's writes, hand them on raw where it does, and draw them through the
+	 * vertex methods of one that does not, byte for byte as those methods write.
+	 */
+	private static void olderSodium() throws ReflectiveOperationException {
+		WriterLoader loader = new WriterLoader(OlderWriterFixture.class, OlderRecordingConsumer.class);
+		Class<?> writer = loader.loadClass(WRITER.replace('/', '.'));
+		check(Arrays.stream(writer.getMethods()).noneMatch(method -> method.getName().equals("tryOf")
+				&& method.getParameterCount() == 2), "the older Sodium stand-in must have no two-argument tryOf");
+		Method tryOf = writer.getMethod("tryOf", VertexConsumer.class);
+		Method push = writer.getMethod("push", MemoryStack.class, long.class, int.class, VertexFormat.class);
+		Class<?> recordingType = loader.loadClass(OlderRecordingConsumer.class.getName());
+		VertexFormat format = DefaultVertexFormat.NEW_ENTITY;
+		byte[] source = plainBytes(format);
+		List<String> faults = new ArrayList<>();
+		for (String name : List.of(ALPHA, STAND_TINT, BARRAGE, SURFACE, RANGE_WRITER)) {
+			try {
+				Object recording = recordingType.getConstructor().newInstance();
+				VertexConsumer raw = over(loader, name, (VertexConsumer) recording);
+				if (!writer.isInstance(raw) || tryOf.invoke(null, raw) != raw) {
+					faults.add(name + " takes no writes");
+					continue;
+				}
+				pushFrom(push, raw, direct(source), SAMPLES, format);
+				if (recordingType.getField("count").getInt(recording) != SAMPLES) {
+					faults.add(name + " does not hand them on raw to a consumer that takes them");
+				}
+				byte[] expected;
+				try (Buffer reference = new Buffer(format)) {
+					draw(over(loader, name, reference.builder), format);
+					expected = reference.bytes();
+				}
+				try (Buffer target = new Buffer(format)) {
+					pushFrom(push, over(loader, name, target.builder), direct(source), SAMPLES, format);
+					String difference = difference(expected, target.bytes(), format);
+					if (difference != null) {
+						faults.add(name + " over a buffer that refuses them: " + difference);
+					}
+				}
+			}
+			catch (InvocationTargetException failure) {
+				faults.add(name + " fails: " + failure.getCause());
+			}
+		}
+		check(faults.isEmpty(), "under a Sodium without the two-argument tryOf, each consumer must take Sodium's writes on raw"
+				+ " where the consumer it wraps takes them, and draw them where it does not:\n  " + String.join("\n  ", faults));
+	}
+
 	/** The alpha consumer scales the alpha of Sodium's raw vertices before it hands them on, as it does vertex by vertex. */
 	private static void alphaForwarding() throws ReflectiveOperationException {
 		WriterLoader loader = new WriterLoader();
@@ -313,7 +396,7 @@ public final class SodiumVertexWriterSmokeTest {
 		expected[color + 3] = (byte) 100;
 		expected[stride + color + 3] = (byte) 128;
 		long pointer = MemoryUtil.memAddress(vertices);
-		push.invoke(wrapped, null, pointer, 2, format);
+		pushFrom(push, wrapped, vertices, 2, format);
 		byte[] actual = new byte[stride * 2];
 		vertices.get(0, actual);
 		check(recordingType.getField("pointer").getLong(recording) == pointer
@@ -340,23 +423,22 @@ public final class SodiumVertexWriterSmokeTest {
 		}
 		byte[] before = new byte[vertices.capacity()];
 		vertices.get(0, before);
-		long pointer = MemoryUtil.memAddress(vertices);
 		for (String name : NO_OP) {
 			Constructor<?> constructor = loader.loadClass(name).getDeclaredConstructor();
 			constructor.setAccessible(true);
 			Object none = constructor.newInstance();
 			check(writer.isInstance(none) && tryOf.invoke(null, none) == none && tryOfFormat.invoke(null, none, format) == none,
 					name + " must take Sodium's writes");
-			push.invoke(none, null, pointer, 4, format);
+			pushFrom(push, none, vertices, 4, format);
 			Method legacy = none.getClass().getMethod("push", MemoryStack.class, long.class, int.class, VertexFormat.class);
 			legacy.setAccessible(true);
-			legacy.invoke(none, null, pointer, 4, format);
+			pushFrom(legacy, none, vertices, 4, format);
 			byte[] after = new byte[before.length];
 			vertices.get(0, after);
 			check(Arrays.equals(before, after), name + " must drop Sodium's writes and leave their memory as it is");
 			Object alpha = loader.loadClass(ALPHA).getConstructor(VertexConsumer.class, float.class).newInstance(none, 1.0F);
 			check(tryOf.invoke(null, alpha) == alpha, "the alpha consumer over " + name + " must take Sodium's writes");
-			push.invoke(alpha, null, pointer, 4, format);
+			pushFrom(push, alpha, vertices, 4, format);
 		}
 	}
 
@@ -447,7 +529,7 @@ public final class SodiumVertexWriterSmokeTest {
 						where + " must take Sodium's writes");
 				check(tryOfFormat.invoke(null, raw, UNREAD) == null,
 						name + " must refuse Sodium's writes in a format it cannot read, so that Sodium draws those as before");
-				push.invoke(raw, null, pointer, SAMPLES, format);
+				pushFrom(push, raw, vertices, SAMPLES, format);
 				byte[] handed = new byte[source.length];
 				vertices.get(0, handed);
 				check(recordingType.getField("pointer").getLong(recording) == pointer
@@ -467,7 +549,7 @@ public final class SodiumVertexWriterSmokeTest {
 					}
 					check(tryOf.invoke(null, through) == through && tryOfFormat.invoke(null, through, format) == through,
 							where + " must take Sodium's writes over a consumer without Sodium's writer");
-					push.invoke(through, null, pointer, SAMPLES, format);
+					pushFrom(push, through, vertices, SAMPLES, format);
 					String difference = difference(expected, target.bytes(), format);
 					check(difference == null, where + ": Sodium's vertices drawn on through the vertex methods must be what the"
 							+ " vertex methods write: " + difference);
@@ -505,7 +587,7 @@ public final class SodiumVertexWriterSmokeTest {
 		try (Buffer target = new Buffer(format)) {
 			Object alpha = loader.loadClass(ALPHA).getConstructor(VertexConsumer.class, float.class)
 					.newInstance(target.builder, 1.0F);
-			push.invoke(alpha, null, MemoryUtil.memAddress(vertices), count, format);
+			pushFrom(push, alpha, vertices, count, format);
 			String difference = difference(source, target.bytes(), format);
 			check(difference == null,
 					"Sodium's vertices drawn on through the vertex methods must keep every normal byte: " + difference);
@@ -533,7 +615,7 @@ public final class SodiumVertexWriterSmokeTest {
 		check(writer.isInstance(raw) && tryOfFormat.invoke(null, raw, format) == raw
 						&& tryOfFormat.invoke(null, raw, UNREAD) == null,
 				"the aura mist's quad recorder must take Sodium's writes in the formats it can read, and those only");
-		push.invoke(raw, null, MemoryUtil.memAddress(vertices), SAMPLES, format);
+		pushFrom(push, raw, vertices, SAMPLES, format);
 		Object expected = finish(byVertex);
 		Object actual = finish(raw);
 		int size = quadCount(expected);
@@ -580,7 +662,7 @@ public final class SodiumVertexWriterSmokeTest {
 				Object through = forwardingOver(loader, name, pushedRanges, target.builder, fist);
 				check(tryOf.invoke(null, through) == through && tryOfFormat.invoke(null, through, format) == through,
 						name + " over a buffer that refuses Sodium's writes must take them");
-				push.invoke(through, null, MemoryUtil.memAddress(vertices), SAMPLES, format);
+				pushFrom(push, through, vertices, SAMPLES, format);
 				String difference = difference(expected, target.bytes(), format);
 				check(difference == null, name + ": Sodium's vertices drawn through its own vertex methods must be what those"
 						+ " methods write: " + difference);
@@ -622,7 +704,7 @@ public final class SodiumVertexWriterSmokeTest {
 				VertexConsumer consumer = over(loader, name, target.builder);
 				// as Sodium's SingleQuadParticleMixin: its own quad where the consumer takes it, else the particle's
 				if (tryOfFormat.invoke(null, consumer, DefaultVertexFormat.PARTICLE) != null) {
-					push.invoke(consumer, null, MemoryUtil.memAddress(vertices), 4, DefaultVertexFormat.PARTICLE);
+					pushFrom(push, consumer, vertices, 4, DefaultVertexFormat.PARTICLE);
 				}
 				else {
 					particleQuad(consumer);
@@ -730,6 +812,24 @@ public final class SodiumVertexWriterSmokeTest {
 				consumer.setNormal(normal[0], normal[1], normal[2]);
 			}
 		}
+	}
+
+	/**
+	 * Sodium's write of the vertices in {@code vertices}. The buffer's cleaner frees that memory once the buffer is unreachable,
+	 * which, its address taken, it would be while the writer reads it; Sodium's own, on its MemoryStack, no collector frees.
+	 */
+	private static void pushFrom(Method push, Object writer, ByteBuffer vertices, int count, VertexFormat format)
+			throws ReflectiveOperationException {
+		try {
+			push.invoke(writer, null, MemoryUtil.memAddress(vertices), count, format);
+		}
+		finally {
+			Reference.reachabilityFence(vertices);
+		}
+	}
+
+	private static ByteBuffer direct(byte[] bytes) {
+		return ByteBuffer.allocateDirect(bytes.length).put(0, bytes);
 	}
 
 	/** The sample vertices as the game's buffer writes them, as Sodium hands them over. */
@@ -871,12 +971,20 @@ public final class SodiumVertexWriterSmokeTest {
 	}
 
 	private static ClassNode writerNode() throws IOException {
+		return writerNode(WriterFixture.class);
+	}
+
+	private static ClassNode writerNode(Class<?> fixture) throws IOException {
 		try (InputStream in = SodiumVertexWriterSmokeTest.class.getClassLoader()
-				.getResourceAsStream(Type.getInternalName(WriterFixture.class) + ".class")) {
+				.getResourceAsStream(Type.getInternalName(fixture) + ".class")) {
 			ClassNode node = new ClassNode();
-			new ClassReader(in).accept(new ClassRemapper(node, new SimpleRemapper(TO_SODIUM)), 0);
+			new ClassReader(in).accept(new ClassRemapper(node, new SimpleRemapper(toSodium(fixture))), 0);
 			return node;
 		}
+	}
+
+	private static Map<String, String> toSodium(Class<?> fixture) {
+		return Map.of(Type.getInternalName(fixture), WRITER);
 	}
 
 	private static ClassNode legacyWriter() {
@@ -891,14 +999,24 @@ public final class SodiumVertexWriterSmokeTest {
 
 	/** Loads the wrappers, their helper and the stand-ins itself; the wrappers pass through the guard as the mixin plugin does. */
 	private static final class WriterLoader extends ClassLoader {
+		// the stand-in under Sodium's name, and the consumer that takes its writes
+		private final Class<?> fixture;
+		private final Class<?> recording;
+
 		private WriterLoader() {
+			this(WriterFixture.class, RecordingConsumer.class);
+		}
+
+		private WriterLoader(Class<?> fixture, Class<?> recording) {
 			super(SodiumVertexWriterSmokeTest.class.getClassLoader());
+			this.fixture = fixture;
+			this.recording = recording;
 		}
 
 		@Override
 		protected synchronized Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
-			String source = name.equals(WRITER.replace('/', '.')) ? WriterFixture.class.getName() : name;
-			boolean own = source.equals(WriterFixture.class.getName()) || name.equals(RecordingConsumer.class.getName())
+			String source = name.equals(WRITER.replace('/', '.')) ? fixture.getName() : name;
+			boolean own = source.equals(fixture.getName()) || name.equals(recording.getName())
 					|| WRITERS.contains(name) || name.equals(HELPER) || name.startsWith(HELPER + "$") || name.equals(RANGES)
 					|| name.startsWith(RANGES + "$") || name.equals(TRANSFORMER) || name.startsWith(TRANSFORMER + "$")
 					|| TRANSFORMING.stream().map(nested -> nested.substring(0, nested.indexOf('$')))
@@ -923,18 +1041,18 @@ public final class SodiumVertexWriterSmokeTest {
 					throw new ClassNotFoundException(name);
 				}
 				ClassNode node = new ClassNode();
-				if (name.equals(source) && !name.equals(RecordingConsumer.class.getName())) {
+				if (name.equals(source) && !name.equals(recording.getName())) {
 					// The core's own classes keep their nest: the helper and its record are loaded here together.
 					new ClassReader(in).accept(node, 0);
 				}
 				else {
-					new ClassReader(in).accept(new ClassRemapper(node, new SimpleRemapper(TO_SODIUM)) {
+					new ClassReader(in).accept(new ClassRemapper(node, new SimpleRemapper(toSodium(fixture))) {
 						@Override public void visitNestHost(String nestHost) {}
 						@Override public void visitInnerClass(String innerName, String outerName, String simpleName, int access) {}
 					}, 0);
 				}
 				if (WRITERS.contains(name)) {
-					String problem = SodiumVertexWriterGuard.implement(node, writerNode());
+					String problem = SodiumVertexWriterGuard.implement(node, writerNode(fixture));
 					if (problem != null) {
 						throw new ClassNotFoundException(name + ": " + problem);
 					}
@@ -967,6 +1085,59 @@ public final class SodiumVertexWriterSmokeTest {
 
 		default boolean sodium$canUseIntrinsics(VertexFormat format) {
 			return sodium$canUseIntrinsics();
+		}
+	}
+
+	/** Sodium's writer interface without the two-argument tryOf, under the older method names. */
+	public interface OlderWriterFixture {
+		static OlderWriterFixture tryOf(VertexConsumer consumer) {
+			return consumer instanceof OlderWriterFixture writer && writer.canUseIntrinsics() ? writer : null;
+		}
+
+		void push(MemoryStack stack, long pointer, int count, VertexFormat format);
+
+		default boolean canUseIntrinsics() {
+			return true;
+		}
+	}
+
+	/** A consumer that takes the older Sodium's writes and keeps the last one. */
+	public static final class OlderRecordingConsumer extends PlainConsumer implements OlderWriterFixture {
+		public long pointer;
+		public int count;
+
+		@Override
+		public void push(MemoryStack stack, long pointer, int count, VertexFormat format) {
+			this.pointer = pointer;
+			this.count = count;
+		}
+	}
+
+	/** Once it watches a buffer, collects garbage at the next vertex and notes whether that buffer lived through it. */
+	private static final class CollectingConsumer extends PlainConsumer {
+		private ByteBuffer held;
+		private WeakReference<ByteBuffer> watched;
+		private Boolean kept;
+
+		private void watch(ByteBuffer buffer) {
+			held = buffer;
+			watched = new WeakReference<>(buffer);
+		}
+
+		/** The watched buffer, now held only by whoever takes it. */
+		private ByteBuffer release() {
+			ByteBuffer buffer = held;
+			held = null;
+			return buffer;
+		}
+
+		@Override
+		public VertexConsumer addVertex(float x, float y, float z) {
+			if (watched != null && kept == null) {
+				System.gc();
+				kept = watched.get() != null;
+			}
+			return this;
 		}
 	}
 

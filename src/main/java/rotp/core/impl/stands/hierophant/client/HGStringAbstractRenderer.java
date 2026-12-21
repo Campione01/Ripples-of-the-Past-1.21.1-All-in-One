@@ -119,7 +119,8 @@ public abstract class HGStringAbstractRenderer<T extends OwnerBoundProjectileEnt
 		poseStack.mulPose(Axis.XP.rotationDegrees(MathUtil.xRotDegFromVec(extentVec)));
 		float size = entity.getSizeScale();
 		poseStack.scale(size, size, 1.0F);
-		RenderType renderType = outlineOnly ? RenderType.outline(texture) : ModRenderTypes.standTranslucent(texture);
+		RenderType renderType = outlineOnly ? RenderType.outline(texture)
+				: ModRenderTypes.asStandCrowd(ModRenderTypes.standTranslucent(texture));
 		renderRepeatingString(length, stringSegment, poseStack, buffer.getBuffer(renderType), packedLight, alpha);
 		poseStack.popPose();
 	}

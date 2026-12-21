@@ -33,7 +33,7 @@ import net.neoforged.neoforge.client.event.RenderLivingEvent;
 //public class HumanoidClothesLayer<S extends HumanoidRenderState, M extends HumanoidModel<S>> extends RenderLayer<S, M> {
 @EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
 public class HumanoidClothesLayer<T extends LivingEntity, M extends HumanoidModel<T>> extends RenderLayer<T, M> implements FirstPersonModelLayer {
-	private static final ClothesSlotType[] RENDER_ORDER = {
+	static final ClothesSlotType[] RENDER_ORDER = {
 			ClothesSlotType.CHEST,
 			ClothesSlotType.HEAD,
 			ClothesSlotType.LEGS,
@@ -93,6 +93,7 @@ public class HumanoidClothesLayer<T extends LivingEntity, M extends HumanoidMode
 			HumanoidClothesModel clothesModel = modelEntry.getModel();
 			parentModel.copyPropertiesTo((M) clothesModel);
 			clothesModel.setClothesPartsVisibility(clothesRS.slimModel, piece);
+			BodyPartClothes.leaveOutPartsAway(parentModel, clothesModel, clothesModel.rightArmSlim, clothesModel.leftArmSlim);
 			clothesModel.poseClothes(parentModel);
 			UglyCrutchesClient.adjustClothesWithVanillaAnim(clothesModel, wearer, partialTick);
 			VertexConsumer ivertexbuilder = bufferSource.getBuffer(ClothesRenderType.get(texturePath));
