@@ -12,6 +12,9 @@ import org.joml.Vector3d;
 import org.joml.Vector3f;
 
 import rotp.core.api.client.render.FirstPersonPostArmLayers;
+import rotp.core.client.entityanim.IHumanoidAnimModel;
+import rotp.core.client.entityrender.RipplesPlayerRenderState.RipplesRenderStateExtensionMixin;
+import rotp.core.compat.v1_21_4.renderstate.HumanoidRenderState;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 
@@ -52,6 +55,7 @@ public final class FirstPersonArmLayersSmokeTest {
 		List<String> faults = new ArrayList<>();
 		layersLieOnTheArm(faults);
 		contextTellsThePlace(faults);
+		noAnimationOnAPlacedArm(faults);
 		sources(faults);
 		if (!faults.isEmpty()) {
 			throw new AssertionError(faults.size() + " faults:\n" + String.join("\n", faults));
@@ -205,27 +209,66 @@ public final class FirstPersonArmLayersSmokeTest {
 				"[context] vanilla's hand and an arm drawn elsewhere were told apart as " + told);
 	}
 
+	/** The arm that stands elsewhere is straight: an animation that plays on its owner's body must not bend the sleeve. */
+	private static void noAnimationOnAPlacedArm(List<String> faults) {
+		AnimModel model = new AnimModel();
+		FirstPersonModelLayer.PlacedArm.drawing = true;
+		try {
+			// Without an owner: reading its animation would fail.
+			FirstPersonModelLayer.setupRipplesFirstPersonAnim(model, null, 0.5F);
+		}
+		catch (NullPointerException read) {
+			model.poses.add("read from the owner");
+		}
+		finally {
+			FirstPersonModelLayer.PlacedArm.drawing = false;
+		}
+		check(faults, model.poses.equals(List.of("none")), "[placed arm] the layers of an arm drawn elsewhere took the pose " + model.poses);
+	}
+
+	private static final class AnimModel extends HumanoidModel<LivingEntity> implements IHumanoidAnimModel {
+		private final List<String> poses = new ArrayList<>();
+
+		private AnimModel() {
+			super(LayerDefinition.create(HumanoidModel.createMesh(CubeDeformation.NONE, 0.0F), 64, 64).bakeRoot(), texture -> null);
+		}
+
+		@Override
+		public void jojo_ripples$setupHumanoidAnim(HumanoidRenderState renderState) {
+			poses.add(((RipplesRenderStateExtensionMixin) renderState).get().entityAction.pose == null ? "none" : "playing");
+		}
+
+		@Override
+		public boolean jojo_rippes$isPlayingAnimation() {
+			return false;
+		}
+	}
+
 	private static void sources(List<String> faults) throws IOException {
 		String render = code("client/firstperson/FirstPersonRender.java");
 		String hand = body(render, "public static void renderHand(");
 		check(faults, hand.contains("rendererArmwear.visible = showsOuterSleeve(entity, handSide);"),
 				"[sleeve] renderHand draws the skin's outer sleeve over the worn clothes, unlike vanilla's hand");
 		String outer = body(render, "public static boolean showsOuterSleeve(");
-		check(faults, outer.contains("if (clothes != null && !clothes.getClothingPiece(ClothesSlotType.CHEST).isEmpty()) { return false; }")
-						&& outer.contains("player.isModelPartShown( handSide == HumanoidArm.LEFT ? PlayerModelPart.LEFT_SLEEVE : PlayerModelPart.RIGHT_SLEEVE)"),
+		check(faults, outer.contains("return BodyPartLayers.showsOuterLayer(entity, BodyPartLayers.Part.arm(handSide));"),
 				"[sleeve] the outer sleeve must give way to chest clothes and else follow the player's setting");
-		String elsewhere = body(render, "public static void renderLayersOnArm(");
-		check(faults, inOrder(elsewhere, "FirstPersonModelLayer.setupForFirstPersonRender(model, entity, partialTick);",
-						"arm.visible = true;",
-						"if (!FirstPersonModelLayer.isRipplesAnimPlaying(model)) { arm.xRot = 0.0F; }",
+		String elsewhere = body(render, "HumanoidArm handSide, float partialTick, int overlay, int color) {");
+		check(faults, inOrder(elsewhere, "poseStack.pushPose();", "FirstPersonModelLayer.PlacedArm.drawing = true;", "try {",
+						"FirstPersonModelLayer.setupForFirstPersonRender(model, entity, partialTick);",
+						"arm.visible = true;", "arm.xRot = 0.0F;",
 						"FirstPersonModelLayer.getArmOuter(playerModel, handSide).visible = showsOuterSleeve(entity, handSide);",
-						"poseStack.pushPose();",
-						"enterArmSpace(poseStack, arm, handSide);",
-						"renderLayers(renderer, entity, poseStack, buffer, light, handSide, partialTick, true);",
-						"poseStack.popPose();"),
+						"enterArmSpace(poseStack, arm, handSide);", "PartPose armPose = arm.storePose();",
+						"renderLayers(renderer, entity, poseStack, buffer, light, handSide, partialTick, () -> {",
+						"poseStack.pushPose();", "arm.loadPose(armPose);", "arm.translateAndRotate(poseStack);",
+						"BodyPartClothes.render(entity, BodyPartLayers.Part.arm(handSide), poseStack, buffer, light, overlay, color);",
+						"poseStack.popPose();", "finally { FirstPersonModelLayer.PlacedArm.drawing = false; poseStack.popPose(); }"),
 				"[route] an arm drawn elsewhere must take the layers through the same first-person arm pose, undone first");
+		check(faults, render.contains("if (placedSleeve != null && layer instanceof HumanoidClothesLayer) { placedSleeve.run(); }"
+						+ " else { layer.renderHandFirstPerson(handSide, poseStack, buffer, light, entity, renderer, partialTick); }")
+						&& render.contains("partialTick, placedSleeve != null); }"),
+				"[route] the sleeve of an arm drawn elsewhere must be drawn in the clothes layer's turn");
 		check(faults, body(render, "public static void renderLayers(").contains(
-						"renderLayers(renderer, entity, poseStack, buffer, light, handSide, partialTick, false);"),
+						"renderLayers(renderer, entity, poseStack, buffer, light, handSide, partialTick, null);"),
 				"[route] vanilla's own hand must keep telling the layers that it stands at its own place");
 
 		check(faults, code("api/client/render/FirstPersonPostArmLayers.java").contains("public void renderOtherArm() {"
@@ -235,12 +278,13 @@ public final class FirstPersonArmLayersSmokeTest {
 
 		String punch = code("impl/powers/hamon/client/HamonZoomPunchRenderer.java");
 		String arm = body(punch, "private void renderArm(");
-		check(faults, arm.contains("boolean firstPerson = playerOwner && owner == mc.getCameraEntity() && mc.options.getCameraType().isFirstPerson();")
-						&& arm.contains("!firstPerson || FirstPersonRender.showsOuterSleeve(entity.getOwner(), entity.getSide())")
-						&& inOrder(arm, "model.renderToBuffer(", "if (firstPerson) {", "model.enterPlayerArm(poseStack, leftSide, slim);",
-								"FirstPersonRender.renderLayersOnArm(entity.getOwner(), poseStack, buffer, packedLight, entity.getSide(), partialTick);",
-								"poseStack.popPose();"),
-				"[zoom punch] the user's own zoom punch must carry the worn sleeve and the other arm layers");
+		check(faults, arm.contains("playerOwner && BodyPartLayers.showsOuterLayer(entity.getOwner(), part)")
+						&& arm.contains("BodyPartLayers.Part part = BodyPartLayers.Part.arm(entity.getSide());")
+						&& inOrder(arm, "model.renderToBuffer(", "if (playerOwner) {", "model.enterPlayerArm(poseStack, leftSide, slim);",
+								"BodyPartLayers.render(entity.getOwner(), part, poseStack, buffer, packedLight, OverlayTexture.NO_OVERLAY,"
+										+ " 0xFFFFFFFF, partialTick);",
+								"poseStack.popPose();") && !arm.contains("getCameraType()"),
+				"[zoom punch] a player's zoom punch must carry the worn sleeve and the other arm layers in every view");
 		check(faults, punch.contains("poseStack.translate(leftSide ? -1.0F / 16.0F : slim ? 0.0F : 1.0F / 16.0F, -8.0F / 16.0F, 0.0F);"),
 				"[zoom punch] the layers must lie on the punch's own box, x -2 and y -10 from its pivot");
 	}

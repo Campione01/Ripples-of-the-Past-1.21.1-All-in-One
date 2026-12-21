@@ -101,9 +101,18 @@ public interface FirstPersonModelLayer {
 	static void setupRipplesFirstPersonAnim(HumanoidModel<?> model, LivingEntity entity, float partialTick) {
 		if (model instanceof IHumanoidAnimModel humanoidModel) {
 			HumanoidRenderState renderState = new HumanoidRenderState();
-			HumanoidRenderState.extractHumanoidRenderState(entity, renderState, partialTick);
-			RipplesPlayerRenderState.extract(entity, renderState, ((RipplesRenderStateExtensionMixin) renderState).get(), partialTick);
+			if (!PlacedArm.drawing) {
+				HumanoidRenderState.extractHumanoidRenderState(entity, renderState, partialTick);
+				RipplesPlayerRenderState.extract(entity, renderState, ((RipplesRenderStateExtensionMixin) renderState).get(), partialTick);
+			}
 			humanoidModel.jojo_ripples$setupHumanoidAnim(renderState);
 		}
+	}
+
+	/** An arm that its own renderer draws at a place of its own is straight, so an animation of the body must not bend its layers. */
+	final class PlacedArm {
+		static boolean drawing;
+
+		private PlacedArm() {}
 	}
 }

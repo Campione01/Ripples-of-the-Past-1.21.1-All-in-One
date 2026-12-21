@@ -2,7 +2,7 @@ package rotp.core.impl.powers.hamon.client;
 
 import java.util.List;
 
-import rotp.core.client.firstperson.FirstPersonRender;
+import rotp.core.api.client.render.BodyPartLayers;
 import rotp.core.util.functions.MathUtil;
 import rotp.core.impl.powers.hamon.entity.HamonZoomPunchEntity;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -93,11 +93,9 @@ public class HamonZoomPunchRenderer extends EntityRenderer<HamonZoomPunchEntity>
 		boolean playerOwner = owner instanceof AbstractClientPlayer;
 		boolean slim = owner instanceof AbstractClientPlayer player
 				&& player.getSkin().model() == PlayerSkin.Model.SLIM;
-		Minecraft mc = Minecraft.getInstance();
-		boolean firstPerson = playerOwner && owner == mc.getCameraEntity() && mc.options.getCameraType().isFirstPerson();
 		boolean leftSide = entity.getSide() == HumanoidArm.LEFT;
-		model.setVisibility(leftSide, playerOwner, slim,
-				!firstPerson || FirstPersonRender.showsOuterSleeve(entity.getOwner(), entity.getSide()));
+		BodyPartLayers.Part part = BodyPartLayers.Part.arm(entity.getSide());
+		model.setVisibility(leftSide, playerOwner, slim, playerOwner && BodyPartLayers.showsOuterLayer(entity.getOwner(), part));
 
 		float yRot = MathUtil.yRotDegFromVec(stretchVec);
 		float xRot = MathUtil.xRotDegFromVec(stretchVec);
@@ -116,10 +114,10 @@ public class HamonZoomPunchRenderer extends EntityRenderer<HamonZoomPunchEntity>
 		model.setupAnim(yRot, xRot);
 		VertexConsumer vertices = buffer.getBuffer(RenderType.entityCutoutNoCull(getTextureLocation(entity)));
 		model.renderToBuffer(poseStack, vertices, packedLight, OverlayTexture.NO_OVERLAY, 0xFFFFFFFF);
-		// In third person the body keeps its sleeves.
-		if (firstPerson) {
+		if (playerOwner) {
 			model.enterPlayerArm(poseStack, leftSide, slim);
-			FirstPersonRender.renderLayersOnArm(entity.getOwner(), poseStack, buffer, packedLight, entity.getSide(), partialTick);
+			BodyPartLayers.render(entity.getOwner(), part, poseStack, buffer, packedLight, OverlayTexture.NO_OVERLAY, 0xFFFFFFFF,
+					partialTick);
 		}
 		poseStack.popPose();
 	}
