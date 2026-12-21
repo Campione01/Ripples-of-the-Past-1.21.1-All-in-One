@@ -601,6 +601,15 @@ public class EntityActionInstance implements HeldInput {
 				0.25);
 	}
 
+	/** Only attacks that handle physical contacts may recover part ids from the shared aim or a synced task. */
+	protected boolean usesStandAttackContacts() {
+		return false;
+	}
+
+	private ActionTarget actionTarget(ActionTarget target) {
+		return usesStandAttackContacts() ? target.forStandAttack() : target;
+	}
+
 	protected ActionTarget captureActionTargetFromAim(LivingEntity aimingEntity) {
 		ActionTarget target = pressedAimTarget(aimingEntity);
 		return setActionTargetSnapshot(takesPressedTarget(target) ? target : ActionTarget.EMPTY);
@@ -610,7 +619,9 @@ public class EntityActionInstance implements HeldInput {
 	// (StandEntityAbility#overridePressedTarget); on the user's own client the aim it sends, which its copy of the user
 	// never holds (LivingComponentAction#getAimTarget)
 	private ActionTarget pressedAimTarget(LivingEntity aimingEntity) {
-		ActionTarget target = LivingComponentAction.getAimTarget(aimingEntity);
+		var aim = usesStandAttackContacts() && aimingEntity instanceof StandEntity
+				? LivingComponentAction.getAim(aimingEntity) : null;
+		ActionTarget target = aim != null ? aim.standAttackTarget(aimingEntity) : LivingComponentAction.getAimTarget(aimingEntity);
 		LivingEntity user = getPowerUser();
 		return ability instanceof StandEntityAbility standAbility && user != null
 				? standAbility.overridePressedTarget(user, target) : target;
@@ -621,11 +632,11 @@ public class EntityActionInstance implements HeldInput {
 		if (target == null || !(ability instanceof StandEntityAbility standAbility) || !(performer instanceof StandEntity stand)) {
 			return true;
 		}
-		return standAbility.takesPressedTarget(stand, target.copy().resolveEntityId(stand.level()));
+		return standAbility.takesPressedTarget(stand, actionTarget(target).copy().resolveEntityId(stand.level()));
 	}
 
 	protected ActionTarget setActionTargetSnapshot(@Nullable ActionTarget target) {
-		ActionTarget copy = target != null ? target.copy() : null;
+		ActionTarget copy = target != null ? actionTarget(target).copy() : null;
 		actionTargetSnapshot = copy != null && copy.getType() != ActionTarget.TargetType.EMPTY ? copy : null;
 		return actionTargetSnapshot != null ? actionTargetSnapshot : ActionTarget.EMPTY;
 	}
@@ -734,7 +745,7 @@ public class EntityActionInstance implements HeldInput {
 		}
 		ActionTarget kept = null;
 		if (target != null && target.getType() != ActionTarget.TargetType.EMPTY) {
-			kept = target.copy().resolveEntityId(performer.level());
+			kept = actionTarget(target).copy().resolveEntityId(performer.level());
 			if (kept.isEmpty(performer.level()) || !keepsAsTaskTarget(stand, kept)) {
 				return;
 			}
@@ -811,10 +822,10 @@ public class EntityActionInstance implements HeldInput {
 	@ApiStatus.Internal
 	public void setTargetsFromServer(@Nullable ActionTarget keptTarget, @Nullable ActionTarget rotationTarget,
 			AimingEntity aimAs, @Nullable ActionTarget taskTarget) {
-		storeTaskTarget(taskTarget == null || taskTarget.getType() == ActionTarget.TargetType.EMPTY ? null : taskTarget);
+		storeTaskTarget(taskTarget == null || taskTarget.getType() == ActionTarget.TargetType.EMPTY ? null : actionTarget(taskTarget));
 		setActionTargetSnapshot(keptTarget);
 		standRotationTarget = rotationTarget == null || rotationTarget.getType() == ActionTarget.TargetType.EMPTY ? null
-				: rotationTarget.getType() == ActionTarget.TargetType.ENTITY ? rotationTarget.resolveEntityId(level())
+				: rotationTarget.getType() == ActionTarget.TargetType.ENTITY ? actionTarget(rotationTarget).resolveEntityId(level())
 				: rotationTarget;
 		this.aimAs = aimAs;
 	}
@@ -1977,6 +1988,12 @@ public class EntityActionInstance implements HeldInput {
 					action.standOffsetSyncCanInvertSide = buffer.readBoolean();
 				}
 				action.taskTarget = NetworkUtil.readOptional(buffer, ActionTarget.STREAM_CODEC_UNRESOLVED_ENTITY_ID).orElse(null);
+				// Part lookup is a local property of the receiving action, independent of the wire format.
+				if (action.usesStandAttackContacts()) {
+					if (action.standRotationTarget != null) action.standRotationTarget = action.standRotationTarget.forStandAttack();
+					if (action.actionTargetSnapshot != null) action.actionTargetSnapshot = action.actionTargetSnapshot.forStandAttack();
+					if (action.taskTarget != null) action.taskTarget = action.taskTarget.forStandAttack();
+				}
 				action.fromBuf(buffer);
 				action.decodedFromServer = true;
 				return action;

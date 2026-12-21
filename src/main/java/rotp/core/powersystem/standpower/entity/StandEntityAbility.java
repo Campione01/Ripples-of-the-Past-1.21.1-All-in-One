@@ -131,8 +131,7 @@ public class StandEntityAbility extends EntityActionAbility {
 	private static void takeUsersPressAim(LivingEntity user, StandEntity standEntity) {
 		ActionTargetAim userAim = LivingComponentAction.getAim(user);
 		if (userAim != null) {
-			LivingComponentAction.getComponent(standEntity).entityAim.setTarget(userAim.getTarget().copy(),
-					userAim.isClientEntityMissing());
+			LivingComponentAction.getComponent(standEntity).entityAim.restore(userAim.snapshot());
 		}
 	}
 

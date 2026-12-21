@@ -286,6 +286,11 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 	}
 	
 	public static class StandEntityPunch extends EntityActionInstance {
+		@Override
+		protected boolean usesStandAttackContacts() {
+			return true;
+		}
+
 		protected boolean playedSwingSound;
 		protected boolean playedStandCrySound;
 		protected InteractionHand punchingHand = InteractionHand.MAIN_HAND;
@@ -784,7 +789,7 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 
 	private static ActionTarget validatePunchTarget(StandEntity stand, ActionTarget target, boolean conducted) {
 		Level level = stand.level();
-		target = target != null ? target.resolveEntityId(level) : ActionTarget.EMPTY;
+		target = target != null ? target.forStandAttack().resolveEntityId(level) : ActionTarget.EMPTY;
 		if (target.isEmpty(level)) {
 			return ActionTarget.EMPTY;
 		}
@@ -819,7 +824,7 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 	 */
 	public static boolean keepsTargetInRange(StandEntity stand, ActionTarget target, CrosshairRule rule) {
 		Level level = stand.level();
-		ActionTarget kept = target != null ? target.resolveEntityId(level) : ActionTarget.EMPTY;
+		ActionTarget kept = target != null ? target.forStandAttack().resolveEntityId(level) : ActionTarget.EMPTY;
 		if (kept.isEmpty(level) || rule.keeps(kept).isEmpty(level)) {
 			return false;
 		}
@@ -856,7 +861,7 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 	 */
 	private static ActionTarget keptInReach(StandEntity stand, @Nullable ActionTarget kept) {
 		Level level = stand.level();
-		ActionTarget target = kept != null ? kept.resolveEntityId(level) : ActionTarget.EMPTY;
+		ActionTarget target = kept != null ? kept.forStandAttack().resolveEntityId(level) : ActionTarget.EMPTY;
 		if (target.isEmpty(level) || !strikeReaches(stand, target)) {
 			return ActionTarget.EMPTY;
 		}
@@ -880,7 +885,7 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 				|| action.standRotationTarget == null) {
 			return null;
 		}
-		ActionTarget kept = action.standRotationTarget.resolveEntityId(stand.level());
+		ActionTarget kept = action.standRotationTarget.forStandAttack().resolveEntityId(stand.level());
 		return kept.isEmpty(stand.level()) ? null : kept;
 	}
 
@@ -1040,7 +1045,7 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 		boolean userAims = user != null && !stand.aimsWithoutUser();
 		var ownAim = !userAims && !stand.isManuallyControlled() ? LivingComponentAction.getAim(stand) : null;
 		if (ownAim != null) {
-			target = rule.takesFromAim(validatePunchTarget(stand, ownAim.getTarget()), aimAssist(user));
+			target = rule.takesFromAim(validatePunchTarget(stand, ownAim.standAttackTarget(stand)), aimAssist(user));
 			if (!target.isEmpty(level) && !pickGivesWayAtStrike(stand, target)) {
 				return throughWallsTarget(stand, target, rule, true);
 			}
@@ -1145,7 +1150,7 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 			return pressed;
 		}
 		ActionTarget previous = prevAction.getTaskTarget(level);
-		return keepsTargetInRange(stand, previous, rule) ? previous.copy().resolveEntityId(level) : pressed;
+		return keepsTargetInRange(stand, previous, rule) ? previous.forStandAttack().copy().resolveEntityId(level) : pressed;
 	}
 
 	/**
@@ -1182,7 +1187,7 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 		boolean assist = aimAssist(user);
 		var userAim = userAims ? LivingComponentAction.getAim(user) : null;
 		if (userAim != null) {
-			ActionTarget crosshair = userAim.getTarget().resolveEntityId(level);
+			ActionTarget crosshair = userAim.standAttackTarget(user);
 			// clientHitResult took a vanilla pick of the Stand itself for a miss
 			if (!crosshair.isEmpty(level) && crosshair.getEntity() != stand) {
 				return pressedAt(stand, user, crosshair, rule, ability);
@@ -1195,7 +1200,7 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 		}
 		var standAim = LivingComponentAction.getAim(stand);
 		ActionTarget pressed = standAim != null ? pressedAt(stand, userAims ? user : null,
-				standAim.getTarget().resolveEntityId(level), rule, ability) : ActionTarget.EMPTY;
+				standAim.standAttackTarget(stand), rule, ability) : ActionTarget.EMPTY;
 		// the Stand's aim a client sends stops at its user's reach; past it an attack that reaches out aims on the server
 		if (userAims && pressed.isEmpty(level)) {
 			Predicate<Entity> canTarget = entity -> entity != stand && canStandHit(stand, entity);
@@ -1221,6 +1226,7 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 	}
 
 	private static ActionTarget pressedTarget(StandEntity stand, ActionTarget target, CrosshairRule rule) {
+		target = target.forStandAttack();
 		return switch (target.getType()) {
 			case ENTITY -> target.getEntity() != null && keepsEntity(stand, target.getEntity())
 					? rule.keeps(target) : ActionTarget.EMPTY;

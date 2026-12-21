@@ -11,6 +11,7 @@ import javax.annotation.Nullable;
 
 import net.minecraft.core.Holder;
 import rotp.core.api.control.CreeperFuseSuppressionProviders;
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.interplay.InterplayRules;
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.stand.StandUserSize;
@@ -271,6 +272,11 @@ public class StandEntityBarrageAbility extends StandEntityAbility {
 	}
 	
 	public static class StandEntityBarrage extends EntityActionInstance implements SyncedDataHolderExtended {
+		@Override
+		protected boolean usesStandAttackContacts() {
+			return true;
+		}
+
 		// the entity the last hit met if it was the Stand's clash opponent when the hit was thrown, -1 for none: the clash
 		// lock is decided from it
 		private static final EntityDataAccessor<Integer> CLASH_HIT_ENTITY_ID = SynchedEntityData.defineId(
@@ -315,7 +321,7 @@ public class StandEntityBarrageAbility extends StandEntityAbility {
 		private void setPunchedTarget(@Nullable ActionTarget target, @Nullable Entity clashOpponentAtHit) {
 			punchedTarget = target;
 			Entity entity = target != null && target.getType() == ActionTarget.TargetType.ENTITY
-					? target.copy().resolveEntityId(level()).getEntity() : null;
+					? target.forStandAttack().resolveEntityId(level()).getEntity() : null;
 			synchedData.set(CLASH_HIT_ENTITY_ID,
 					entity != null && entity == clashOpponentAtHit ? entity.getId() : -1);
 		}
@@ -366,7 +372,7 @@ public class StandEntityBarrageAbility extends StandEntityAbility {
 				ActionTarget target = setActionTargetSnapshot(directional && !level.isClientSide()
 						? clipDirectionalBarrageTarget(stand, this, 1.0F) : pressedAt);
 				if (!level.isClientSide() && target.getType() == ActionTarget.TargetType.ENTITY) {
-					reachTarget = target.resolveEntityId(level).getEntity();
+					reachTarget = liveReachContact(target.forStandAttack().resolveEntityId(level).getEntity());
 				}
 				setStandFrontOffsetFromTarget(stand, reachPlacement(stand, placementTarget(stand, this, target, directional)),
 						minOffset, maxOffset);
@@ -442,7 +448,7 @@ public class StandEntityBarrageAbility extends StandEntityAbility {
 					aimAs = AimingEntity.CAMERA_ENTITY;
 				}
 				else {
-					standRotationTarget = target.copy().resolveEntityId(level);
+					standRotationTarget = target.forStandAttack().resolveEntityId(level);
 					aimAs = AimingEntity.STAND;
 				}
 				StandEntityPunchAbility.releaseUnlockedPunchTarget(stand, this);
@@ -551,17 +557,25 @@ public class StandEntityBarrageAbility extends StandEntityAbility {
 			}
 			Entity aimed = target.getType() == ActionTarget.TargetType.ENTITY ? target.getEntity() : null;
 			if (aimed != null) {
-				reachTarget = aimed;
+				reachTarget = liveReachContact(aimed);
 				return false;
 			}
-			if (reachTarget != null && (reachTarget.isRemoved() || !reachTarget.isAlive())) {
-				reachTarget = null;
-			}
+			reachTarget = liveReachContact(reachTarget);
 			if (reachTarget != null && StandMeleeReach.leftReach(stand, reachTarget)) {
 				reachTarget = null;
 				return true;
 			}
 			return false;
+		}
+
+		// Placement follows the point of contact, but a limb can outlive its owner.
+		@Nullable
+		private static Entity liveReachContact(@Nullable Entity contact) {
+			if (contact == null) {
+				return null;
+			}
+			Entity owner = TargetContacts.owner(contact);
+			return owner.isRemoved() || !owner.isAlive() ? null : contact;
 		}
 
 		@Override
@@ -846,7 +860,7 @@ public class StandEntityBarrageAbility extends StandEntityAbility {
 		Vec3 previous = action.getSyncedStandOffset();
 		ActionTarget offsetTarget = target;
 		if (target.getType() == ActionTarget.TargetType.ENTITY && target.getClipPos().isPresent()) {
-			offsetTarget = target.copy().resolveEntityId(stand.level()).withClipPos(Optional.empty());
+			offsetTarget = target.forStandAttack().copy().resolveEntityId(stand.level()).withClipPos(Optional.empty());
 		}
 		action.setStandFrontOffsetFromTarget(stand, offsetTarget, minOffset, maxOffset);
 		if (!Objects.equals(previous, action.getSyncedStandOffset()) && !action.sendsStandOffsetChanges()) {

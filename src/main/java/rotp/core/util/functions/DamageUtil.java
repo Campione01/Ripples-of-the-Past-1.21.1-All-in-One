@@ -85,7 +85,7 @@ public class DamageUtil {
 	 * the cooldown is not restarted. The same rule as OwnerBoundProjectileEntity.hurtTarget.
 	 */
 	public static boolean hurtRespectingCooldown(Entity target, DamageSource source, float amount) {
-		if (!source.is(DamageTypeTags.BYPASSES_COOLDOWN) || !(target instanceof LivingEntity living)) {
+		if (!source.is(DamageTypeTags.BYPASSES_COOLDOWN) || !(TargetContacts.owner(target) instanceof LivingEntity living)) {
 			return target.hurt(source, amount);
 		}
 		float lastHurt = living.lastHurt;

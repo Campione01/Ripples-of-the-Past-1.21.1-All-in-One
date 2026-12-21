@@ -72,6 +72,7 @@ public abstract class DamagingEntity extends Projectile implements IEntityWithCo
 	private static final EntityDataAccessor<Float> DATA_OWNER_VISUAL_SCALE = SynchedEntityData.defineId(DamagingEntity.class, EntityDataSerializers.FLOAT);
 	private static final EntityDataAccessor<Float> DATA_FX_SCALE = SynchedEntityData.defineId(DamagingEntity.class, EntityDataSerializers.FLOAT);
 	protected static final Vec3 DEFAULT_POS_OFFSET = new Vec3(0.0D, -0.3D, 0.0D);
+	@Nullable private HashSet<Entity> overlappingMultipart;
 	protected float damageFactor = 1F;
 	// only used for OwnerBoundProjectileEntity
 	protected double speedFactor = 1F;
@@ -286,11 +287,37 @@ public abstract class DamagingEntity extends Projectile implements IEntityWithCo
 		if (block.getType() != HitResult.Type.MISS) {
 			end = block.getLocation();
 		}
-		EntityHitResult hit = TargetContacts.projectileRay(level(), this, start, end,
-				getBoundingBox().expandTowards(motion).inflate(1.0D), 0.3F * getSizeScale(),
-				(contact, body) -> canHitEntity(contact))
-				.map(result -> new EntityHitResult(result.contact(), result.hitPoint())).orElse(null);
-		return new HitResult[] { hit != null ? hit : block };
+		float padding = 0.3F * getSizeScale();
+		if (overlappingMultipart != null) {
+			overlappingMultipart.removeIf(body -> !stillInside(body, start, padding));
+		}
+		// Exclude the whole body before choosing the nearest impact so a sibling cannot hide a wall or another target.
+		var hit = TargetContacts.projectileRay(level(), this, start, end,
+				getBoundingBox().expandTowards(motion).inflate(1.0D), padding,
+				(contact, body) -> (overlappingMultipart == null || !overlappingMultipart.contains(body))
+						&& canHitEntity(contact)).orElse(null);
+		if (hit == null) return new HitResult[] { block };
+		if (hit.contact() == hit.owner() && !hit.owner().isMultipartEntity()) {
+			// ProjectileUtil reports the entity's position for ordinary targets.
+			return new HitResult[] { new EntityHitResult(hit.contact()) };
+		}
+		if (overlappingMultipart == null) overlappingMultipart = new HashSet<>();
+		overlappingMultipart.add(hit.owner());
+		return new HitResult[] { new EntityHitResult(hit.contact(), hit.hitPoint()) };
+	}
+
+	private boolean stillInside(Entity body, Vec3 start, float padding) {
+		if (body.isRemoved() || body.level() != level()) return false;
+		if (body.isPickable() && body.getBoundingBox().inflate(padding).contains(start)) return true;
+		var parts = body.getParts();
+		if (parts != null) {
+			for (Entity part : parts) {
+				if (!part.isRemoved() && part.isPickable() && part.getBoundingBox().inflate(padding).contains(start)) {
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	@Override

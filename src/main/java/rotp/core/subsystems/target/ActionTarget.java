@@ -29,6 +29,7 @@ public class ActionTarget {
 	private final Direction face;
 	private Entity entity;
 	private final int entityId;
+	private boolean standAttackContact;
 	private Optional<Vec3> clipPos = Optional.empty();
 
 	public static final ActionTarget EMPTY = new ActionTarget();
@@ -74,7 +75,7 @@ public class ActionTarget {
 	}
 
 	public ActionTarget(int entityId, Level level) {
-		this(TargetContacts.byId(level, entityId));
+		this(level.getEntity(entityId));
 	}
 
 	public static ActionTarget fromVanilla(HitResult result) {
@@ -153,6 +154,17 @@ public class ActionTarget {
 	}
 
 
+	/** A private copy for a Stand strike. Never promote a shared player aim or an ordinary decoded id in place. */
+	public ActionTarget forStandAttack() {
+		if (type != TargetType.ENTITY || standAttackContact) {
+			return this;
+		}
+		ActionTarget contact = copy();
+		contact.entity = entity;
+		contact.standAttackContact = true;
+		return contact;
+	}
+
 	public ActionTarget copy() {
 		switch (type) {
 		case EMPTY:
@@ -160,7 +172,9 @@ public class ActionTarget {
 		case BLOCK:
 			return new ActionTarget(blockPos, face).withClipPos(clipPos);
 		case ENTITY:
-			return new ActionTarget(entityId).withClipPos(clipPos);
+			ActionTarget copy = new ActionTarget(entityId).withClipPos(clipPos);
+			copy.standAttackContact = standAttackContact;
+			return copy;
 		default:
 			return null;
 		}
@@ -206,7 +220,7 @@ public class ActionTarget {
 	 */
 	public ActionTarget resolveEntityId(Level level) {
 		if (this.getType() == TargetType.ENTITY && this.entity == null) {
-			this.entity = TargetContacts.byId(level, this.entityId);
+			this.entity = standAttackContact ? TargetContacts.byId(level, entityId) : level.getEntity(entityId);
 			return this.entity != null ? this : ActionTarget.EMPTY;
 		}
 		return this;

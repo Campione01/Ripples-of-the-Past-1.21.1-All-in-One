@@ -511,7 +511,7 @@ public class TheWorldTSPunchAbility extends StandEntityAbility {
 		private static ActionTarget strikeTarget(StandEntity stand, ActionTarget candidate) {
 			ActionTarget target = StandEntityPunchAbility.validatePunchTarget(stand, candidate);
 			if (target.getType() == TargetType.ENTITY && StandSkillWalls.wallsHideEntities(stand)
-					&& !stand.hasLineOfSight(target.getMainEntity())) {
+					&& !stand.hasLineOfSight(target.getEntity())) {
 				return ActionTarget.EMPTY;
 			}
 			return target;

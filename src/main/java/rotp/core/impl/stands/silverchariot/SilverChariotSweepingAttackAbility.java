@@ -103,6 +103,11 @@ public class SilverChariotSweepingAttackAbility extends StandEntityAbility {
 	}
 
 	public static class SweepingStrike extends EntityActionInstance {
+		@Override
+		protected boolean usesStandAttackContacts() {
+			return true;
+		}
+
 		private boolean playedSwingSound;
 		private boolean recoveryReread;
 

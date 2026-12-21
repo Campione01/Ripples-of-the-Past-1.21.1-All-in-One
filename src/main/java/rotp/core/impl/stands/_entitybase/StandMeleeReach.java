@@ -7,6 +7,7 @@ import java.util.Map;
 import javax.annotation.Nullable;
 
 import rotp.core.JojoModConfig;
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.stand.MeleeReachProfile;
 import rotp.core.api.stand.MeleeReachProfile.Group;
 import rotp.core.api.stand.StandUserSize;
@@ -343,10 +344,28 @@ public final class StandMeleeReach {
 	/** Whether the entity a reaching attack aimed at has left its max reach or its user's sight, alive. */
 	public static boolean leftReach(StandEntity stand, Entity struck) {
 		LivingEntity user = stand.getUser();
-		if (user == null || !struck.isAlive() || !reachesOut(stand)) {
+		Entity body = TargetContacts.owner(struck);
+		if (user == null || !body.isAlive() || !reachesOut(stand)) {
 			return false;
 		}
-		return userDistance(user, struck) > maxReach(stand, user, false) || !userSees(user, struck);
+		double reach = maxReach(stand, user, false);
+		if (!body.isMultipartEntity()) {
+			return userDistance(user, struck) > reach || !userSees(user, struck);
+		}
+		// A visible but distant part cannot supply sight for another part hidden behind a wall.
+		if (body.isPickable() && userDistance(user, body) <= reach && userSees(user, body)) {
+			return false;
+		}
+		var parts = body.getParts();
+		if (parts != null) {
+			for (var part : parts) {
+				if (part != null && part.getParent() == body && part.level() == user.level()
+						&& part.isAlive() && part.isPickable() && userDistance(user, part) <= reach && userSees(user, part)) {
+					return false;
+				}
+			}
+		}
+		return true;
 	}
 
 	/**

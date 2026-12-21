@@ -102,6 +102,11 @@ public class StandEntityHeavyPunchChargedAbility extends StandEntityAbility {
 	}
 
 	public static class StandEntityChargedHeavy extends EntityActionInstance implements SyncedDataHolderExtended {
+		@Override
+		protected boolean usesStandAttackContacts() {
+			return true;
+		}
+
 		// the key went up during BUTTON_CHARGE; synced, as the user's client asks it too (isHeldSincePress)
 		private static final EntityDataAccessor<Boolean> RELEASED_IN_CHARGE = SynchedEntityData.defineId(
 				StandEntityChargedHeavy.class, EntityDataSerializers.BOOLEAN);

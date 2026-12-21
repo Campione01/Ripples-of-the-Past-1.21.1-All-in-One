@@ -221,6 +221,11 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 	}
 
 	public static class StandEntityHeavyPunch extends EntityActionInstance {
+		@Override
+		protected boolean usesStandAttackContacts() {
+			return true;
+		}
+
 		protected LivingEntity punchTarget;
 		@Nullable private Entity keptEntity;
 		public float finisherValue;
