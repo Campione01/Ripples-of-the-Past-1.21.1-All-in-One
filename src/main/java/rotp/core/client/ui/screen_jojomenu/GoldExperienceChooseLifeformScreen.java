@@ -241,6 +241,12 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         return savedFilterMode == FilterMode.GENES;
     }
 
+    /** A window, not a wheel: the HUD stays as it is behind it. */
+    @Override
+    public boolean hidesSkillBar() {
+        return false;
+    }
+
     @Override
     protected void init() {
         super.init();

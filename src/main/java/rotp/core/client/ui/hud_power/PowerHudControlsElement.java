@@ -43,6 +43,7 @@ import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.client.standskin.sprites.AbilityIconSprites;
 import rotp.core.client.textsymbols.IconSymbols;
 import rotp.core.client.ui.AbilitySelectionWheel;
+import rotp.core.client.ui.ScreenLetsUseWASD;
 import rotp.core.client.ui.UiLook;
 import rotp.core.client.ui.hud_layout.CoreHudLayout;
 import rotp.core.client.ui.hud_layout.HudBox;
@@ -183,11 +184,14 @@ public class PowerHudControlsElement extends HudElement {
 		// warnings stay tied to an open HUD
 		if (shown.hudOpen()) this.updateWarnings(mc.player);
 		// XXX (controls HUD) update size
-		this.renderControls(this.getX(), this.getY(), mc, guiGraphics, deltaTracker, font, textColor, partialTick);
-		drawnAtNanos = System.nanoTime();
-		int alpha = InputHandler.inputsDisabled ? 0x40FFFFFF : BlitFloat.NO_TINT;
-		this.renderWarnings(this.getX(), this.getY() + controlsHeight + 6, guiGraphics, font, alpha);
-		drawnBox = drawnBox(font.lineHeight);
+		// under a selection wheel only the drawing stops: the keys' state above and the bar's room in the layout stay
+		if (!ScreenLetsUseWASD.skillBarHiddenBy(mc.screen)) {
+			this.renderControls(this.getX(), this.getY(), mc, guiGraphics, deltaTracker, font, textColor, partialTick);
+			drawnAtNanos = System.nanoTime();
+			int alpha = InputHandler.inputsDisabled ? 0x40FFFFFF : BlitFloat.NO_TINT;
+			this.renderWarnings(this.getX(), this.getY() + controlsHeight + 6, guiGraphics, font, alpha);
+			drawnBox = drawnBox(font.lineHeight);
+		}
 		if (!shown.hudOpen()) {
 			// 1.16 getSelectedEnabledActions: no HUD open, nothing selected (AbilityHud#isAbilitySelected reads these)
 			binds.clear();
@@ -317,10 +321,7 @@ public class PowerHudControlsElement extends HudElement {
 		Component key = Component.translatable("jojo.screen.edit_hud_layout.preview.lmb");
 		guiGraphics.drawString(font, key, x + (17 - font.width(key)) / 2, y + (SLOT_HEIGHT - font.lineHeight) / 2 + 2, 0xFFFFFFFF);
 		if (!UiLook.classic()) {
-			for (int i = 0; i < 4; i++) {
-				SlotFrames.renderFrameAround(guiGraphics.pose(), x + 17 + i * SLOT_WIDTH + 3, y + 3, SlotFrameAtlas.Frame.NORMAL,
-						BlitFloat.NO_TINT);
-			}
+			SlotFrames.renderRow(guiGraphics.pose(), x + 17, y, 4, BlitFloat.NO_TINT);
 			RenderSystem.disableBlend();
 			return;
 		}
@@ -1053,6 +1054,9 @@ public class PowerHudControlsElement extends HudElement {
 				if (!steel) {
 					renderClassicBindRow(guiGraphics, bind, x, y, mc, alpha);
 				}
+				else {
+					SlotFrames.renderRow(guiGraphics.pose(), x, y, bind.slotCount(), alpha);
+				}
 
 				for (Map.Entry<InputMethod, AbilityBindUI> abilitySprite : bind.abilities.entrySet()) {
 					AbilityBindUI ability = abilitySprite.getValue();
@@ -1108,9 +1112,6 @@ public class PowerHudControlsElement extends HudElement {
 					x += SLOT_WIDTH;
 				}
 				if (!bind.standItem.isEmpty()) {
-					if (steel) {
-						SlotFrames.renderFrameAround(guiGraphics.pose(), x + 3, y + 3, SlotFrameAtlas.Frame.NORMAL, alpha);
-					}
 					guiGraphics.renderItem(bind.standItem, x + 3, y + 3);
 					RenderSystem.enableBlend();
 					RenderSystem.defaultBlendFunc();
@@ -1140,6 +1141,9 @@ public class PowerHudControlsElement extends HudElement {
 				RenderSystem.defaultBlendFunc();
 				if (!steel) {
 					renderClassicHotbarRow(guiGraphics, hotbar, x, y, mc, alpha);
+				}
+				else {
+					SlotFrames.renderRow(guiGraphics.pose(), x, y, hotbar.slots.size(), alpha);
 				}
 				renderOverflowMarkers(guiGraphics, hotbar, x, y, textColor);
 				int slotsX = x;
@@ -1292,11 +1296,14 @@ public class PowerHudControlsElement extends HudElement {
 		if (!steel) {
 			ClassicHotbar.drawRow(guiGraphics.pose(), x, y, slots.size(), null, alpha);
 		}
+		else {
+			SlotFrames.renderRow(guiGraphics.pose(), x, y, slots.size(), alpha);
+		}
 		for (int i = 0; i < slots.size(); i++) {
 			SkillBarExtraRow.Slot slot = slots.get(i);
-			if (steel) {
-				SlotFrames.renderFrameAround(guiGraphics.pose(), x + 3, y + 3,
-						SkillBarFrames.slotFrame(false, false, false, slot.usable(), slot.cooldown() > 0, false), alpha);
+			SlotFrameAtlas.Frame frame = SkillBarFrames.slotFrame(false, false, false, slot.usable(), slot.cooldown() > 0, false);
+			if (steel && frame != SlotFrameAtlas.Frame.NORMAL) {
+				SlotFrames.renderFrameAround(guiGraphics.pose(), x + 3, y + 3, frame, alpha);
 			}
 			RenderSystem.enableBlend();
 			RenderSystem.defaultBlendFunc();
@@ -1394,7 +1401,7 @@ public class PowerHudControlsElement extends HudElement {
 		return true;
 	}
 
-	/** The R775 slot's 20 px frame under its icon at (x + 3, y + 3), by what the slot is doing. */
+	/** The R775 slot's 20 px frame under its icon at (x + 3, y + 3), by what the slot is doing: at rest, the row's cell. */
 	private static void renderSteelSlot(GuiGraphics guiGraphics, int x, int y, @Nullable AbilityBindUI abilityUi, boolean locked,
 			boolean heldReady, boolean recalled, float partialTick, int alpha) {
 		boolean usable = abilityUi == null || slotUsable(abilityUi);
@@ -1405,7 +1412,9 @@ public class PowerHudControlsElement extends HudElement {
 		}
 		SlotFrameAtlas.Frame frame = SkillBarFrames.slotFrame(locked, heldReady, recalled, usable, cooling,
 				SkillBarFrames.heldLit(Util.getMillis()));
-		SlotFrames.renderFrameAround(guiGraphics.pose(), x + 3, y + 3, frame, alpha);
+		if (frame != SlotFrameAtlas.Frame.NORMAL) {
+			SlotFrames.renderFrameAround(guiGraphics.pose(), x + 3, y + 3, frame, alpha);
+		}
 	}
 
 	/** The R775 picked slot's 22 px ring round the slot at (x, y), over its frame. */

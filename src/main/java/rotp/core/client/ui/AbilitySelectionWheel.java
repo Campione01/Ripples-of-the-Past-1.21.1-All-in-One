@@ -161,6 +161,12 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 		placeCentre(firstOpen);
 	}
 
+	/** It opens on the bar's own key and is placed off the bar (WheelPlacementRules). */
+	@Override
+	public boolean hidesSkillBar() {
+		return false;
+	}
+
 	/** Where and at what scale the ring is drawn and read from (WheelPlacementRules). */
 	protected int centreX;
 	protected int centreY;
@@ -650,7 +656,7 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 	}
 
 	/**
-	 * The hovered well's glow: the tint an add-on gives the hovered ability (AbilitySelectionVisualPolicies), else the
+	 * The hovered body's glow: the tint an add-on gives the hovered ability (AbilitySelectionVisualPolicies), else the
 	 * Stand's colour.
 	 */
 	private static int glowTint(@Nullable AbilityConditionCheck hovered, int textColor) {

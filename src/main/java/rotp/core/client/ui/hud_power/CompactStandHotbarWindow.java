@@ -7,7 +7,7 @@ final class CompactStandHotbarWindow {
 	static final int MARKER_HEIGHT = 5;
 	/**
 	 * The R775 look's room for an arrow: its 5 x 7 sprite (SlotFrameAtlas ARROW_LEFT, ARROW_RIGHT), 2 pixels off the slot
-	 * frames, which sit a pixel inside the slots, and 2 off the key.
+	 * frames, which sit a pixel inside the slots (1 off the connected row round them), and 2 off the key.
 	 */
 	static final int STEEL_MARKER_WIDTH = 8;
 

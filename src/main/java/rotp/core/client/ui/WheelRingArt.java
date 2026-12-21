@@ -6,35 +6,38 @@ import java.util.List;
 import rotp.core.client.input.controlscheme.WheelExtraRowRules;
 
 /**
- * The ability wheel's ring and the add-on row's arc in the R775 v1 style (even-rim cold steel), painted texel by texel at
- * the wheel's scale so that every edge stays one pixel wide: an ink edge, a steel rim and a dark trench run evenly round both
- * sides of each band, then a two-step well. Thin dividers part the sectors; the hovered sector is outlined in gold with its
- * well left clear for the glow, the current one in light steel. Layers are counted in city-block steps in from the band's
- * edge, which keeps each of them an unbroken line of single pixels. Kept free of client classes so that a test can paint it.
+ * The ability wheel's ring and the add-on row's arc in the R775 look (antique bronze, 12-20), painted texel by texel at the
+ * wheel's scale so that every edge stays one pixel wide: an ink edge and a basalt rim run evenly round both sides of each
+ * band, over a translucent warm charcoal body in a one pixel checker. Bronze clasps sit on the ring's outer and inner edges
+ * at the four compass points (none on the arc). Thin dividers part the sectors; the hovered sector is rimmed in sunk gold
+ * with its body under the glow, the current one in bronze, and a clasp in either gives way to its rim. Layers are counted
+ * in city-block steps in from the band's edge, which keeps each of them an unbroken line of single pixels. Kept free of
+ * client classes so that a test can paint it.
  */
 public final class WheelRingArt {
 	/** The ring's band, round the icons at WheelPlacementRules.ICON_RADIUS: their 20 pixel frames sit in it. */
 	public static final double INNER_RADIUS = 62;
 	public static final double OUTER_RADIUS = 86;
 
-	public static final int INK = 0xFF090B11;
-	public static final int RIM = 0xFF7B8DA6;
-	public static final int RIM_CURRENT = 0xFF9EB4CC;
-	public static final int RIM_HOVERED = 0xFFF2C94C;
-	public static final int TRENCH = 0xEB121620;
-	public static final int TRENCH_HOVERED = 0xF04A310B;
-	public static final int DIVIDER = 0xE12C364A;
-	public static final int WELL_EDGE = 0xBC161B28;
-	public static final int WELL = 0xBC1E2536;
-	public static final int WELL_EDGE_CURRENT = 0xC41E283B;
-	public static final int WELL_CURRENT = 0xC4253147;
-	/** The hovered well in the second image, in the well's two steps, drawn in the glow's tint. */
-	public static final int GLOW_EDGE = 0x87FFFFFF;
-	public static final int GLOW = 0x66FFFFFF;
+	public static final int INK = 0xFF120F0C;
+	public static final int RIM = 0xFF524B43;
+	public static final int RIM_CURRENT = 0xFF8C7245;
+	public static final int RIM_HOVERED = 0xFFC99E3F;
+	public static final int DIVIDER = 0xE6443D36;
+	/** The body's checker of warm charcoal, 83 % opaque: dark on a day sky, still told from a night one. */
+	public static final int BODY = 0xD4231F1B;
+	public static final int BODY_ALT = 0xD42D2823;
+	/** A clasp: a light bronze pair on the rim, dark bronze round it, four pixels wide and three deep. */
+	public static final int CLASP = 0xFF755E38;
+	public static final int CLASP_LIGHT = 0xFF917748;
+	/** The hovered body in the second image, in the checker's two steps, drawn in the glow's tint. */
+	public static final int GLOW = 0x70FFFFFF;
+	public static final int GLOW_ALT = 0x58E0DCD8;
 
 	private static final int OUTSIDE = 0;
 	private static final int RING = 1;
 	private static final int ARC = 2;
+	private static final int NO_CLASP = -1;
 	// a pixel centre this close to half a pixel off a divider's line lies beside it (the axes run between two pixels)
 	private static final double BESIDE_LINE = 1.0E-6;
 	private static final double DIVIDER_HALF_WIDTH = 0.5 + 1.0E-9;
@@ -52,7 +55,7 @@ public final class WheelRingArt {
 		return 2 * ((int) Math.ceil(WheelExtraRowRules.OUTER_RADIUS * scale) + 2);
 	}
 
-	/** Two ARGB images of {@link #size} squared, rows first: the ring and the arc, then the hovered well for the glow. */
+	/** Two ARGB images of {@link #size} squared, rows first: the ring and the arc, then the hovered body for the glow. */
 	public static int[][] paint(Ring ring, float scale) {
 		int side = size(scale);
 		int half = side / 2;
@@ -83,6 +86,20 @@ public final class WheelRingArt {
 		}
 		int[] depth = depth(region, side);
 		List<Divider> dividers = dividers(ring);
+		double middle = (ringIn + ringOut) / 2;
+		int[] clasp = new int[side * side];
+		boolean[] givesWay = new boolean[8];
+		for (int y = 0; y < side; y++) {
+			double dy = y + 0.5 - half;
+			for (int x = 0; x < side; x++) {
+				int i = y * side + x;
+				double dx = x + 0.5 - half;
+				clasp[i] = region[i] == RING ? claspAt(dx, dy, depth[i] - 1, Math.sqrt(dx * dx + dy * dy) > middle) : NO_CLASP;
+				if (clasp[i] != NO_CLASP && (part[i] == ring.hovered() || part[i] == ring.current())) {
+					givesWay[clasp[i]] = true;
+				}
+			}
+		}
 		int[] art = new int[side * side];
 		int[] glow = new int[side * side];
 		for (int y = 0; y < side; y++) {
@@ -97,6 +114,10 @@ public final class WheelRingArt {
 				int hovered = arc ? ring.arcHovered() : ring.hovered();
 				int current = arc ? ring.arcCurrent() : ring.current();
 				int layer = depth[i] - 1;
+				if (clasp[i] != NO_CLASP && !givesWay[clasp[i]]) {
+					art[i] = layer == 1 && Math.min(Math.abs(dx), Math.abs(dy)) < 1 ? CLASP_LIGHT : CLASP;
+					continue;
+				}
 				if (layer == 0) {
 					art[i] = INK;
 					continue;
@@ -117,20 +138,43 @@ public final class WheelRingArt {
 				}
 				if (divider != null) {
 					art[i] = hoveredEdge ? RIM_HOVERED : currentEdge ? RIM_CURRENT : DIVIDER;
+					continue;
 				}
-				else if (layer == 2) {
-					art[i] = isHovered ? TRENCH_HOVERED : TRENCH;
-				}
-				else {
-					// the glow lies over the hovered well's own dark, which keeps its colour deep on a bright sky
-					art[i] = layer == 3 ? (isCurrent ? WELL_EDGE_CURRENT : WELL_EDGE) : (isCurrent ? WELL_CURRENT : WELL);
-					if (isHovered) {
-						glow[i] = layer == 3 ? GLOW_EDGE : GLOW;
-					}
+				// counted from the axes, the checker is the same on every side of the wheel: it doubles along them
+				boolean alt = (((int) Math.abs(dx) + (int) Math.abs(dy)) & 1) != 0;
+				art[i] = alt ? BODY_ALT : BODY;
+				if (isHovered) {
+					// the glow lies over the hovered body's own dark, which keeps its colour deep on a bright sky
+					glow[i] = alt ? GLOW_ALT : GLOW;
 				}
 			}
 		}
 		return new int[][] { art, glow };
+	}
+
+	/**
+	 * Which of the ring's eight clasps a pixel is in, NO_CLASP for none: at each compass point one on the outer edge (an even
+	 * number) and one on the inner edge (the odd one after it). By its {@code layer} (0 the edge), a clasp takes two pixels
+	 * either side of the axis on the rim and one on the ink and on the body.
+	 */
+	static int claspAt(double dx, double dy, int layer, boolean outer) {
+		double ax = Math.abs(dx);
+		double ay = Math.abs(dy);
+		double across;
+		int point;
+		if (ax < 2 && ay > ax) {
+			across = ax;
+			point = dy < 0 ? 0 : 2;
+		}
+		else if (ay < 2 && ax > ay) {
+			across = ay;
+			point = dx > 0 ? 1 : 3;
+		}
+		else {
+			return NO_CLASP;
+		}
+		boolean in = layer == 1 ? across < 2 : (layer == 0 || layer == 2) && across < 1;
+		return in ? point * 2 + (outer ? 0 : 1) : NO_CLASP;
 	}
 
 	/** The wheel's sector at an offset from the centre (y down), as AbilitySelectionWheel#getSlotIndexAt reads it. */

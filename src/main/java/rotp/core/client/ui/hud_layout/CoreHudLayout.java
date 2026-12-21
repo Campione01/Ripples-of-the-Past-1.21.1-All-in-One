@@ -52,20 +52,20 @@ public final class CoreHudLayout {
 	/** The energy bar's socket starts on the stamina socket's bottom ink row: the two share it. */
 	public static final int ENERGY_Y = 33;
 	public static final int BAR_LENGTH = 152;
-	public static final int BAR_HEIGHT = 10;
+	public static final int BAR_HEIGHT = 8;
 	public static final int MINI_BAR_HEIGHT = 5;
-	/** A bar's icon socket: 20 px at (bar x - 16, bar y - 5), its octagon in pixels 1..18, outer ink rows 1 and 18. */
-	public static final int SOCKET_INSET = 16;
-	public static final int SOCKET_RISE = 5;
+	/** A bar's icon socket: 20 px at (bar x - 18, bar y - 6), its octagon in pixels 1..18, outer ink rows 1 and 18. */
+	public static final int SOCKET_INSET = 18;
+	public static final int SOCKET_RISE = 6;
 	public static final int SOCKET_SIZE = 20;
-	/** The stamina number: this far right of the bar, one row down, with room for "0000/0000" in the vanilla font. */
+	/** The stamina number: this far right of the bar, level with its top, with room for "0000/0000" in the vanilla font. */
 	public static final int READOUT_GAP = 4;
 	public static final int READOUT_ROOM = 54;
 	public static final int LINE_HEIGHT = 9;
 	/** Where the column right of the bars and the stamina number starts: the Stand's range and toggles. */
 	public static final int RIGHT_COLUMN_X = BAR_X + 8 + BAR_LENGTH + READOUT_GAP + READOUT_ROOM + 4;
 	public static final int SKILL_BAR_X = 4;
-	/** Three rows clear of the energy bar's socket. */
+	/** Four rows clear of the energy bar's socket. */
 	public static final int SKILL_BAR_Y = 50;
 	/**
 	 * The skill bar packs as wide as the R775 bars above it, so that everything over it in that band moves it down; the
@@ -186,16 +186,27 @@ public final class CoreHudLayout {
 
 	/** The stamina number of a bar whose rectangle's corner is (x, y), {@code textWidth} wide. */
 	public static HudBox staminaReadout(int x, int y, int textWidth) {
-		return new HudBox(x + 8 + BAR_LENGTH + READOUT_GAP, y + 1, textWidth, LINE_HEIGHT);
+		return new HudBox(x + 8 + BAR_LENGTH + READOUT_GAP, y, textWidth, LINE_HEIGHT);
 	}
 
 	public static HudBox powerIcon() {
 		return new HudBox(11, 12, 16, 16);
 	}
 
-	/** The Resolve bar with all it may draw: the mode ring's ink above, the level strip or pips and the multiplier under. */
+	/**
+	 * The R775 look's Resolve bar with all it may draw: the mode ring's ink round it (28..65, 1..38), the level strip or
+	 * pips and the multiplier under them.
+	 */
 	public static HudBox resolve(boolean pips) {
-		return new HudBox(30, 3, 34, pips ? 44 : 39);
+		return new HudBox(28, 1, 38, pips ? 46 : 44);
+	}
+
+	/**
+	 * The Resolve bar's box in the look given. The classic look's is its official ring's ink (30..63, 3..36): the pips' ink
+	 * (to 35) and the multiplier over the kanji (from 4) lie inside it, so the skill bar keeps the official place under it.
+	 */
+	public static HudBox resolve(boolean pips, boolean classic) {
+		return classic ? new HudBox(30, 3, 34, 34) : resolve(pips);
 	}
 
 	public static HudBox stamina(boolean mini) {
@@ -315,6 +326,11 @@ public final class CoreHudLayout {
 	/** The Stand's development bar (152 wide, centred) with its number over it. */
 	public static HudBox standExp(HudFrame frame) {
 		return new HudBox(frame.width() / 2 - 76, frame.height() - 36, 152, 12);
+	}
+
+	/** The same in the look given: the classic look's official bar is 182 wide, as vanilla's. */
+	public static HudBox standExp(HudFrame frame, boolean classic) {
+		return classic ? new HudBox(frame.width() / 2 - 91, frame.height() - 36, 182, 12) : standExp(frame);
 	}
 
 	public static HudBox soulTimer(HudFrame frame) {

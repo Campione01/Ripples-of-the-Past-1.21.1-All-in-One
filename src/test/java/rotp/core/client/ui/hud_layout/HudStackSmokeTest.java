@@ -169,10 +169,10 @@ public final class HudStackSmokeTest {
 		HudPacker.Result bars = pack(frame, List.of(skillBar, stamina, energy, late));
 		check(at(bars, "jojo_ripples:power_energy").equals(CoreHudLayout.energy(CoreHudLayout.Energy.PILLAR_MAN)),
 				"Pillar Man's bar keeps its place under the stamina socket");
-		check(at(bars, "addon:late").y() == 47, "a transient row goes under the bars");
-		check(at(bars, skillBar.id()).y() == 78, "LAST goes under everything in its band, transient rows too");
+		check(at(bars, "addon:late").y() == 46, "a transient row goes under the bars");
+		check(at(bars, skillBar.id()).y() == 77, "LAST goes under everything in its band, transient rows too");
 		HudBox drawn = HudResolver.resolve(skillBar, skillBar.box(frame), null, bars, frame).screenBox();
-		check(drawn.equals(CoreHudLayout.skillBar(101, 22).at(4, 78)), "the drawn box follows the reserved band's move");
+		check(drawn.equals(CoreHudLayout.skillBar(101, 22).at(4, 77)), "the drawn box follows the reserved band's move");
 	}
 
 	// (6)
@@ -464,15 +464,15 @@ public final class HudStackSmokeTest {
 
 		HudSpec skillBar = CoreHudLayout.template(CoreHudLayout.SKILL_BAR).box(f -> CoreHudLayout.skillBar(101, 22, true))
 				.reserved(f -> CoreHudLayout.skillBarReserved(22, true)).visible(() -> true).build();
-		HudSpec resolve = member("jojo_ripples:resolve", HudStack.TOP_LEFT, HudTier.PERSISTENT, CoreHudLayout.resolve(true));
+		HudSpec resolve = member("jojo_ripples:resolve", HudStack.TOP_LEFT, HudTier.PERSISTENT, CoreHudLayout.resolve(true, true));
 		HudSpec energy = member("jojo_ripples:power_energy", HudStack.TOP_LEFT, HudTier.PERSISTENT,
 				CoreHudLayout.classicEnergy(CoreHudLayout.Energy.PILLAR_MAN, true));
 		HudSpec column = member("jojo_ripples:stand_range", HudStack.TOP_LEFT, HudTier.PERSISTENT,
 				new HudBox(CoreHudLayout.CLASSIC_RIGHT_COLUMN_X, 16, 100, 60));
 		HudSpec late = member("addon:late", HudStack.TOP_LEFT, HudTier.TRANSIENT, new HudBox(81, 30, 20, 30));
 		check(at(pack(frame, List.of(skillBar)), skillBar.id()).y() == 44, "classic: alone the skill bar stays at 44");
-		check(at(pack(frame, List.of(skillBar, resolve, column)), skillBar.id()).y() == 48,
-				"classic: the Resolve pips' multiplier (to 47) moves it to 48, the range at 301 does not");
+		check(at(pack(frame, List.of(skillBar, resolve, column)), skillBar.id()).y() == 44,
+				"classic: under the Resolve bar (its multiplier is over the kanji) it stays at the official 44, the range at 301 too");
 		HudPacker.Result all = pack(frame, List.of(skillBar, staminaSpec, energy, late));
 		check(at(all, "jojo_ripples:power_energy").y() == 28, "classic: Pillar Man's bar goes 1 px under the stamina ink (from 23)");
 		check(at(all, "addon:late").y() == 46, "classic: a transient row goes under the bars");

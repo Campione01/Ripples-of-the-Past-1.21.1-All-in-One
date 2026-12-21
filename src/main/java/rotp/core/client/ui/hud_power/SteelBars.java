@@ -11,19 +11,20 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
 
 /**
- * The HUD bars in the even-rim cold steel style (R775 v1), the default look: a 152 x 10 bar (ink outline, steel rails
- * and end caps alike on every side, a dark trench, a recessed bed, a fill of four stepped tones) with its power's icon in
- * a socket over its left end, and a 152 x 5 mini bar. The classic look is {@link Bars}, whose textures and API stay as
- * they were; every housing here still goes through {@link Bars#_renderHorizontalBar}, which add-ons hook.
+ * The HUD bars in antique bronze (R775 new look, the default): a 152 x 8 bar (warm ink outline, basalt rails, bronze end
+ * brackets and a 50 % clasp, alike on every side, a translucent trough of ten cells, a fill of four tones light to deep)
+ * with its power's icon in a cut-corner socket over its left end, and a 152 x 5 mini bar. The classic look is
+ * {@link Bars}, whose textures and API stay as they were; every housing here still goes through
+ * {@link Bars#_renderHorizontalBar}, which add-ons hook.
  */
 public final class SteelBars {
 	public static final int LENGTH = 152;
-	public static final int WIDTH = 10;
+	public static final int WIDTH = 8;
 	public static final int LENGTH_MINI = 152;
 	public static final int WIDTH_MINI = 5;
 
 	public static final ResourceLocation HOUSING = texture("bar_horizontal_empty.png");
-	/** The housing of a bar out of use: iron rails, a hatched bed. */
+	/** The housing of a bar out of use: dull basalt rails, a hatched trough. */
 	public static final ResourceLocation HOUSING_LOCKED = texture("bar_horizontal_locked.png");
 	/** The states every power shares; the rows are the {@code STATES_*} constants. */
 	public static final ResourceLocation STATES = texture("bar_horizontal_states.png");
@@ -33,7 +34,7 @@ public final class SteelBars {
 	public static final ResourceLocation VAMPIRE = texture("bar_horizontal_vampire.png");
 	public static final ResourceLocation PILLARMAN = texture("bar_horizontal_pillarman.png");
 	public static final ResourceLocation ZOMBIE = texture("bar_horizontal_zombie.png");
-	/** The 20 x 20 icon sockets (normal, alert, resolve, locked along v 0) and the lock crossbars (steel, red at v 20). */
+	/** The 20 x 20 icon sockets (normal, alert, resolve, locked along v 0) and the lock crossbars (stone, red at v 20). */
 	public static final ResourceLocation SOCKET = texture("bar_socket.png");
 	public static final ResourceLocation MINI_HOUSING = texture("bar_horizontal_mini_empty.png");
 	/** The mini bar's notches: v 0..4 over the fill, v 5..9 over the bed. */
@@ -41,18 +42,19 @@ public final class SteelBars {
 	/** The stamina mini bar's fill (v 0..4) and its lit edge for each column (v 5..9). */
 	public static final ResourceLocation MINI_STAMINA = texture("bar_horizontal_mini_stamina.png");
 
-	/** The fill runs over columns 2..149 of the bar; a full bar also lights the jewel in the end cap at 150. */
+	/** The fill runs over columns 2..149 of the bar, between the end brackets. */
 	public static final int FILL_START = 2;
 	public static final int FILL_SPAN = 148;
 	public static final int FILL_LIMIT = FILL_START + FILL_SPAN;
-	/** The fill's rows: 3..6. */
-	public static final int FILL_Y = 3;
+	/** The fill's rows: 2..5, between the rails. */
+	public static final int FILL_Y = 2;
 	public static final int FILL_ROWS = 4;
-	public static final int JEWEL_X = 150;
-	public static final int CLASP_X = 75;
-	/** The vampire's pin at 80 % (VampirismData.isHighOnBlood), lit with the bar's jewel. */
+	/** The 50 % clasp in the rails: columns 74..77. */
+	public static final int CLASP_X = 74;
+	public static final int CLASP_WIDTH = 4;
+	/** The vampire's pin at 80 % (VampirismData.isHighOnBlood) in the rails, lit with {@link BarLook#jewel}. */
 	public static final int VAMPIRE_PIN_X = 121;
-	/** The regen shimmer's eight frames: a three-column glint at x = 6 + 18 * frame, six columns wide in all. */
+	/** The regen shimmer's eight frames: a slanted glint at x = 6 + 18 * frame, six columns wide in all. */
 	public static final int SHIMMER_FIRST_X = 6;
 	public static final int SHIMMER_STEP = 18;
 
@@ -62,30 +64,28 @@ public final class SteelBars {
 	static final int ATLAS_EDGE_V = 4;
 	static final int ATLAS_SHIMMER_V = 8;
 	static final int ATLAS_BEAD_V = 12;
-	// the shared states (152 x 45)
-	static final int STATES_HEIGHT = 45;
+	// the shared states (152 x 36)
+	static final int STATES_HEIGHT = 36;
 	static final int STATES_ALERT_V = 0;
-	static final int STATES_RESOLVE_V = 10;
-	static final int STATES_GHOST_V = 20;
-	static final int STATES_RESERVE_V = 24;
-	static final int STATES_SHEEN_V = 28;
-	static final int STATES_WHITE_V = 32;
-	static final int STATES_SPRITES_V = 35;
+	static final int STATES_RESOLVE_V = 8;
+	static final int STATES_GHOST_V = 16;
+	static final int STATES_RESERVE_V = 20;
+	static final int STATES_SHEEN_V = 24;
+	static final int STATES_SPRITES_V = 28;
 	static final int SPRITE_CEILING_PIN_U = 0;
-	static final int SPRITE_RESOLVE_JEWEL_U = 2;
-	static final int SPRITE_CLASP_U = 4;
+	static final int SPRITE_SHADOW_U = 1;
+	static final int SPRITE_CLASP_U = 2;
 	static final int SPRITE_CLASP_LOW_U = 6;
-	static final int SPRITE_CLASP_RESOLVE_U = 8;
-	static final int SPRITE_PIN_DIM_U = 10;
-	static final int SPRITE_PIN_LIT_U = 11;
-	static final int SPRITE_SHADOW_U = 12;
+	static final int SPRITE_CLASP_RESOLVE_U = 10;
+	static final int SPRITE_PIN_DIM_U = 14;
+	static final int SPRITE_PIN_LIT_U = 15;
 
 	public static final int SOCKET_SIZE = 20;
 	/** The socket and its icon sit this far left of the bar and {@link #SOCKET_RISE} above it. */
-	public static final int SOCKET_INSET = 16;
-	public static final int SOCKET_RISE = 5;
+	public static final int SOCKET_INSET = 18;
+	public static final int SOCKET_RISE = 6;
 	public enum Socket { NORMAL, ALERT, RESOLVE, LOCKED }
-	/** The lock over a locked bar's icon: a steel slash (Stone Form), a red cross (out of breath). */
+	/** The lock over a locked bar's icon: a stone slash (Stone Form), a red cross (out of breath). */
 	public enum Crossbar { NONE, STEEL, RED }
 	/** The icon as drawn over an empty bar, and over a locked one (multiplied: the icon's own art is kept). */
 	public static final int EMPTY_ICON_TINT = 0xFFA5A5A5;
@@ -103,18 +103,18 @@ public final class SteelBars {
 		return inset + Math.round((length - 2 * inset) * safeFill);
 	}
 
-	/** Where the fill of a 152 x 10 bar ends: {@link #FILL_START} empty, {@link #FILL_LIMIT} full. */
+	/** Where the fill of a 152 x 8 bar ends: {@link #FILL_START} empty, {@link #FILL_LIMIT} full. */
 	public static int fillEnd(float fill) {
 		return fillEnd(LENGTH, FILL_START, fill);
 	}
 
 	/**
-	 * A bar in its power's own tones and its state. Draws, from the back: the housing (iron when locked, through
+	 * A bar in its power's own tones and its state. Draws, from the back: the housing (dull when locked, through
 	 * {@link Bars#_renderHorizontalBar}), the gold or alert rims, Hamon's breath reserve and its ceiling pin, the ghost of
-	 * a drop, the fill with its lit leading edge, the resolve sheen, the regen shimmer, the fill's ink shadow, the regen
-	 * bead, the bar's mark and the jewel. A power's atlas (152 x 15) holds at v 0..3 its fill (bar rows 3..6) and the
-	 * jewel at column 150, at v 4..7 the leading edge for each column, at v 8..11 the eight shimmer frames side by
-	 * side, at v 12..14 the bead's light tone (bar rows 2..4).
+	 * a drop, the fill with its lit leading edge, the resolve sheen, the regen shimmer, the fill's ink cut, the regen
+	 * bead and the bar's mark. A power's atlas (152 x 15) holds at v 0..3 its fill (bar rows 2..5), at v 4..7 the
+	 * leading edge for each column, at v 8..11 the eight shimmer frames side by side, at v 12..14 the bead (bar rows
+	 * 2..4).
 	 */
 	public static void renderStyled(PoseStack poseStack, float x, float y, BarLook look) {
 		Minecraft mc = Minecraft.getInstance();
@@ -136,7 +136,7 @@ public final class SteelBars {
 				int reserveEnd = fillEnd(look.reserve);
 				states(poseStack, mc, x, y, end, reserveEnd, FILL_Y, STATES_RESERVE_V, FILL_ROWS, BlitFloat.NO_TINT);
 				if (FILL_START < reserveEnd && reserveEnd < FILL_LIMIT) {
-					sprite(poseStack, mc, x, y, reserveEnd - 1, 2, SPRITE_CEILING_PIN_U, 1, 5);
+					sprite(poseStack, mc, x, y, reserveEnd - 1, FILL_Y, SPRITE_CEILING_PIN_U, 1, FILL_ROWS);
 				}
 			}
 			if (ghostEnd > end) {
@@ -159,8 +159,10 @@ public final class SteelBars {
 					if (ghostEnd <= end) {
 						sprite(poseStack, mc, x, y, end, FILL_Y, SPRITE_SHADOW_U, 1, FILL_ROWS);
 					}
-					if (look.bead >= 0 && end - FILL_START >= 3) {
-						bead(poseStack, mc, look, x, y, end);
+					// the bead blinks: lit on frame 0, the plain leading edge on frame 1
+					if (look.bead == 0 && end - FILL_START >= 3) {
+						atlas(poseStack, mc, look.atlas, x, y, end - 1, end, FILL_Y, ATLAS_BEAD_V, 3);
+						atlas(poseStack, mc, look.atlas, x, y, end - 2, end - 1, FILL_Y, ATLAS_BEAD_V, 1);
 					}
 				}
 			}
@@ -169,28 +171,10 @@ public final class SteelBars {
 			case STAMINA_CLASP -> sprite(poseStack, mc, x, y, CLASP_X, 0,
 					look.resolve ? SPRITE_CLASP_RESOLVE_U
 							: look.fill > 0 && look.fill < 0.5F && !look.locked ? SPRITE_CLASP_LOW_U : SPRITE_CLASP_U,
-					2, WIDTH);
+					CLASP_WIDTH, WIDTH);
 			case VAMPIRE_PIN -> sprite(poseStack, mc, x, y, VAMPIRE_PIN_X, 0,
 					look.jewel && !look.locked ? SPRITE_PIN_LIT_U : SPRITE_PIN_DIM_U, 1, WIDTH);
 			case NONE -> {}
-		}
-		if (!look.locked && look.resolve) {
-			sprite(poseStack, mc, x, y, JEWEL_X, FILL_Y, SPRITE_RESOLVE_JEWEL_U, 1, FILL_ROWS);
-		}
-		else if (!look.locked && look.jewel) {
-			atlas(poseStack, mc, look.atlas, x, y, JEWEL_X, JEWEL_X + 1, FILL_Y, ATLAS_FILL_V, FILL_ROWS);
-		}
-	}
-
-	// the bead: three pixels up the fill's last column into the trench, one beside it
-	private static void bead(PoseStack poseStack, Minecraft mc, BarLook look, float x, float y, int end) {
-		if (look.bead == 0) {
-			states(poseStack, mc, x, y, end - 1, end, 2, STATES_WHITE_V, 3, BlitFloat.NO_TINT);
-			states(poseStack, mc, x, y, end - 2, end - 1, FILL_Y, STATES_WHITE_V, 1, BlitFloat.NO_TINT);
-		}
-		else {
-			atlas(poseStack, mc, look.atlas, x, y, end - 1, end, 2, ATLAS_BEAD_V, 3);
-			atlas(poseStack, mc, look.atlas, x, y, end - 2, end - 1, FILL_Y, ATLAS_BEAD_V + 1, 1);
 		}
 	}
 
@@ -224,7 +208,7 @@ public final class SteelBars {
 	}
 
 	/**
-	 * A bar's icon in its socket, at ({@code barX} - 16, {@code barY} - 5) over the bar's left end: the socket in its
+	 * A bar's icon in its socket, at ({@code barX} - 18, {@code barY} - 6) over the bar's left end: the socket in its
 	 * state, the alert socket over it at {@code alert}, the power's own icon untouched but for {@code iconTint}, and
 	 * the lock's crossbar.
 	 */

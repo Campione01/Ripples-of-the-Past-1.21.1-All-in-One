@@ -22,6 +22,7 @@ import rotp.core.client.standskin.StandSkinColors;
 import rotp.core.client.ui.screen_widgets.FilterList;
 import rotp.core.client.ui.screen_widgets.ToggleButton;
 import rotp.core.client.ui.screen_widgets.ToggleSwitch;
+import rotp.core.config.client.ResolveHudLayout;
 import rotp.core.util.enums.Direction2D;
 
 import net.minecraft.client.KeyMapping;
@@ -51,8 +52,115 @@ public final class ClassicLookSmokeTest {
 		verifyCreativeSections();
 		verifyPoseColumn();
 		verifyArrowSpritesInAnyLocale();
+		verifyResolvePips();
+		verifyOfficialSpeedBar();
+		verifySoulTimerInBothLooks();
+		verifyOfficialStandExpBar();
+		verifyExerciseBarInBothLooks();
 		System.out.println("Classic look smoke test passed (switch, skin colours, official textures, skins tab, "
-				+ "Stand info page, clothes screens and item, Stand toggles, menu frame, creative sections, pose column).");
+				+ "Stand info page, clothes screens and item, Stand toggles, menu frame, creative sections, pose column, Resolve pips, speed bar, "
+				+ "soul timer in both looks, Stand exp bar, exercise bar in both looks).");
+	}
+
+	// the official port has no Hamon exercise HUD (its exercise code is commented out), so there is no classic variant: both
+	// looks draw the R775 bar, with 1.16's exercise icons and done mark from its Hamon window sheet
+	private static void verifyExerciseBarInBothLooks() {
+		String hamon = compact(source("impl/powers/hamon/client/HamonTrainingHudFeedback.java"));
+		int start = hamon.indexOf("privatestaticvoidrenderExerciseBar(");
+		require(start >= 0, "HamonTrainingHudFeedback.renderExerciseBar is gone");
+		String bar = hamon.substring(start, hamon.indexOf("privatestaticvoid", start + 1));
+		require(!hamon.contains("UiLook") && !bar.contains("0,249,") && !bar.contains("93,250,")
+						&& bar.contains("intfillWidth=Math.min(EXERCISE_FILL_WIDTH,EXERCISE_FILL_WIDTH*ticks/maxTicks);"
+								+ "BlitFloat.blit(guiGraphics.pose(),mc,EXERCISE_GAUGE,x,y,EXERCISE_BAR_WIDTH,EXERCISE_BAR_HEIGHT,1,")
+						&& bar.contains("blit(guiGraphics,mc,x-3,y-1,8,8,230,92+exercise.ordinal()*16,16,16,tint);")
+						&& bar.contains("if(ticks>=maxTicks){blit(guiGraphics,mc,x+85,y-1,8,8,230,188,16,16,tint);}")
+						&& hamon.contains("HAMON_WINDOW=JojoMod.resLoc(\"textures/gui/hamon_window.png\");"),
+				"the classic look does not draw the R775 exercise bar with 1.16's icons: the official version has no exercise HUD");
+	}
+
+	// the official port's Stand exp bar (RotpXpBarReplacement and ChangeXpBar at 47ca1ce1): its two files, 182 px in vanilla's
+	// place, the green fill untinted, the number in the skills screen's green over a black outline; the R775 look keeps its gauge
+	private static void verifyOfficialStandExpBar() {
+		String root = "src/main/resources/assets/jojo_ripples/textures/";
+		checkPng(root + "gui/experience_bar_stand_background.png", 182, 5,
+				"f81e0883cdbcde6e19094f143a56f66ce15a420fe0f02368a15b9cbf480be658");
+		checkPng(root + "gui/experience_bar_stand_progress.png", 182, 5,
+				"e7fab109c23bb9701cf7b7c4ec15374ebc9e24d6f691cc17ddb0579da90f3087");
+		require(read("ASSET_SOURCES.md").contains("`textures/gui/experience_bar_stand_{background,progress}.png` | official files")
+				&& read("NOTICE.md").contains("The classic Stand exp bar's two textures"),
+				"the official Stand exp bar is missing from ASSET_SOURCES.md or NOTICE.md");
+		for (String file : new String[] {"stand_exp_bar_background.png", "stand_exp_bar_progress.png"}) {
+			require(!Files.exists(Path.of(System.getProperty("user.dir")).resolve(root + "hud/bars/" + file)),
+					"the 12-03 " + file + " is still shipped, which nothing draws");
+		}
+		String exp = compact(source("client/ui/hud_misc/StandExpBar.java"));
+		require(exp.contains("publicstaticfinalintCLASSIC_WIDTH=182;")
+						&& exp.contains("CLASSIC_BACKGROUND=JojoMod.resLoc(\"textures/gui/experience_bar_stand_background.png\");")
+						&& exp.contains("CLASSIC_PROGRESS=JojoMod.resLoc(\"textures/gui/experience_bar_stand_progress.png\");")
+						&& exp.contains("inty=guiGraphics.guiHeight()-29;if(!UiLook.classic()){")
+						&& exp.contains("intclassicX=(guiGraphics.guiWidth()-CLASSIC_WIDTH)/2;")
+						&& exp.contains("CLASSIC_BACKGROUND,classicX,y,CLASSIC_WIDTH,HEIGHT,0,BlitFloat.NO_TINT);if(classicFilled>0){")
+						&& exp.contains("CLASSIC_PROGRESS,classicX,y,classicFilled,HEIGHT,0,0,0,classicFilled,HEIGHT,CLASSIC_WIDTH,HEIGHT,BlitFloat.NO_TINT);")
+						&& exp.contains("returnMath.min((int)(progress*CLASSIC_WIDTH+1),CLASSIC_WIDTH);")
+						&& exp.contains("CoreHudLayout.standExp(HudLayout.frame(),UiLook.classic())")
+						&& !exp.contains("textures/hud/bars/"),
+				"the classic Stand exp bar is not the official one: its files, 182 px at ((width - 182) / 2, height - 29), its fill, untinted");
+		require(exp.contains("intcolor=UiLook.classic()?StandSkillsScreen.STAND_EXP_NUMBER_COLOR:skinColor;"
+						+ "intx=(guiGraphics.guiWidth()-font.width(number))/2;inty=guiGraphics.guiHeight()-35;"
+						+ "guiGraphics.drawString(font,number,x+1,y,0,false);guiGraphics.drawString(font,number,x-1,y,0,false);"
+						+ "guiGraphics.drawString(font,number,x,y+1,0,false);guiGraphics.drawString(font,number,x,y-1,0,false);"
+						+ "guiGraphics.drawString(font,number,x,y,color,false);")
+						&& compact(source("powersystem/standpower/client_screens/StandSkillsScreen.java"))
+								.contains("publicstaticfinalintSTAND_EXP_NUMBER_COLOR=0x00A000;"),
+				"the classic Stand exp number is not the official green (0x00A000) over its black outline, 6 px over the bar");
+		String specs = compact(source("client/ui/hud_power/CoreHudSpecs.java"));
+		String layout = compact(source("client/ui/hud_layout/CoreHudLayout.java"));
+		require(specs.contains(".box(frame->CoreHudLayout.standExp(frame,UiLook.classic()))")
+						&& layout.contains("returnclassic?newHudBox(frame.width()/2-91,frame.height()-36,182,12):standExp(frame);"),
+				"the classic Stand exp bar's layout box is not the official bar's 182 px with the number over it");
+	}
+
+	// official PowerHud.Resolve draws its four pips under the kanji and nothing else there: the level strip is this port's own
+	private static void verifyResolvePips() {
+		require(ResolveHudLayout.STRIP.drawn(true) == ResolveHudLayout.PIPS && ResolveHudLayout.PIPS.drawn(true) == ResolveHudLayout.PIPS,
+				"the classic look draws the Resolve strip, which the official version does not have");
+		require(ResolveHudLayout.STRIP.drawn(false) == ResolveHudLayout.STRIP && ResolveHudLayout.PIPS.drawn(false) == ResolveHudLayout.PIPS,
+				"the R775 look does not draw the Resolve layout the player chose");
+		String hud = compact(source("client/ui/hud_power/PowerHud.java"));
+		String resolve = hud.substring(hud.indexOf("publicstaticclassResolveextendsHudElement{"));
+		require(resolve.contains("ClientModSettings.getSettingsReadOnly().resolveHudLayout.drawn(UiLook.classic())==ResolveHudLayout.PIPS;")
+				&& resolve.contains("returnCoreHudLayout.resolve(pipsLayout(),UiLook.classic());")
+				&& resolve.contains("ResolvePips.Shownpips=pipsLayout()?ResolvePips.of(2,3,ResolvePips.PIPS,-1):null;")
+				&& resolve.contains("ResolvePips.Shownpips=pipsLayout()?ResolvePips.of(standPower.getResolveLevel(),")
+				&& resolve.contains("booleanclassic=UiLook.classic();")
+				&& resolve.contains("if(pips==null&&classic){pips=ResolvePips.NONE;}if(pips!=null){renderPips("),
+				"the classic Resolve bar does not always take the official pips");
+		require(resolve.contains("inttextY=classic?y-8:pips!=null?")
+				&& resolve.contains("drawCenteredString(mc.font,multiplierText,x+width/2,textY,"),
+				"the classic Resolve multiplier is not over the kanji at y - 8, the official place");
+	}
+
+	// the official port draws no soul timer (it ships 1.16's soul bar files and never draws them), so there is no classic
+	// variant: both looks draw the R775 gauge, and the soul bar files this port drew on 12-03 stay gone
+	private static void verifySoulTimerInBothLooks() {
+		String soul = compact(source("subsystems/soul/client/ControllerSoul.java"));
+		require(soul.contains("if(soulOnCamera==null||mc.options.hideGui||!HudLayout.shown(CoreHudLayout.SOUL_TIMER)")
+						&& soul.contains("returnownSoulOnCamera(mc)!=null&&!mc.options.hideGui;")
+						&& soul.contains("LongGauge.render(guiGraphics,Minecraft.getInstance(),LongGauge.SOUL,xPos,yPos,fill,BlitFloat.NO_TINT);")
+						&& !soul.contains("UiLook") && !soul.contains("soul_bar_"),
+				"the classic look does not draw the soul timer: the official version has none, so both looks draw the R775 one");
+		for (String file : new String[] {"soul_bar_background.png", "soul_bar_progress.png"}) {
+			require(!Files.exists(Path.of(System.getProperty("user.dir")).resolve("src/main/resources/assets/jojo_ripples/textures/hud/" + file)),
+					"the 12-03 " + file + " is still shipped, which nothing draws");
+		}
+	}
+
+	// the official port's remote speed bar (47ca1ce1), drawn there with its inverted blend; the R775 look has its own gauge
+	private static void verifyOfficialSpeedBar() {
+		checkPng("src/main/resources/assets/jojo_ripples/textures/hud/stand_movement_speed_0.png", 16, 16,
+				"24d8c640ab9b0017b8b501165dd57df274ba94bb190e0f0d9fc4fcc1325f5833");
+		checkPng("src/main/resources/assets/jojo_ripples/textures/hud/stand_movement_speed_1.png", 16, 16,
+				"49ec050dedb55dca1bb6c05a982e026c6a46c46154504db0667a92a05a6f59ec");
 	}
 
 	// R775 UI review: the sewing machine's list arrows are named in ASCII where the locale is Turkish, which lowercases the I of

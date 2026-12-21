@@ -137,9 +137,14 @@ public final class OfficialMenusGameTests {
 	@GameTest(template = "empty", timeoutTicks = 20)
 	public static void resolveHudDrawsTheOfficialPipsWhenChosen(GameTestHelper helper) {
 		Set<String> render = refs(helper, HUD + "$Resolve", "renderElement");
-		helper.assertTrue(render.contains(SETTINGS + ".getSettingsReadOnly") && render.contains(LAYOUT + ".PIPS")
-				&& render.contains(PIPS + ".of") && render.contains(HUD + "$Resolve.renderPips"),
+		helper.assertTrue(render.contains(HUD + "$Resolve.pipsLayout") && render.contains(PIPS + ".of") && render.contains(HUD + "$Resolve.renderPips"),
 				"The Resolve icon no longer draws the pips when the PIPS layout is chosen");
+		Set<String> layout = refs(helper, HUD + "$Resolve", "pipsLayout");
+		helper.assertTrue(layout.contains(SETTINGS + ".getSettingsReadOnly") && layout.contains(LAYOUT + ".drawn")
+				&& layout.contains(LAYOUT + ".PIPS") && layout.contains("rotp/core/client/ui/UiLook.classic"),
+				"The pips no longer follow the chosen layout, or the classic look's official pips");
+		helper.assertTrue(render.contains("rotp/core/client/ui/UiLook.classic") && render.contains(PIPS + ".NONE"),
+				"The classic look draws the strip for a Stand whose level count is not four");
 		helper.assertTrue(render.contains("rotp/core/powersystem/standpower/StandUtil.resolveLevelFill"),
 				"The Resolve icon lost the strip, which stays the default");
 		Set<String> pips = refs(helper, HUD + "$Resolve", "renderPips");

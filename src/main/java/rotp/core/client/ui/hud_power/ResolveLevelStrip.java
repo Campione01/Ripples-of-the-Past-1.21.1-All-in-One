@@ -1,20 +1,23 @@
 package rotp.core.client.ui.hud_power;
 
 /**
- * R773 HUD bars: the Resolve level strip under the Resolve icon, drawn from its texture in the unified bar style.
- * The texture holds the empty groove (rows 0-2) and the red fill (rows 3-5), {@link #WIDTH} wide, and in column
- * {@link #WIDTH} the notch put between levels. Pure, so the smoke test checks it without a client.
+ * The R775 look's Resolve level strip under the Resolve icon (the classic look draws the official pips instead), drawn
+ * from its texture in the antique bronze style. The texture holds the empty trough between basalt rails with bronze
+ * ends (rows 0-4) and the red fill (rows 5-9), {@link #WIDTH} wide, and in column {@link #WIDTH} the notch put between
+ * levels. Pure, so the smoke test checks it without a client.
  */
 public final class ResolveLevelStrip {
 	/** The strip's length: change it together with the texture to draw a shorter or longer strip. */
 	public static final int WIDTH = 32;
-	public static final int HEIGHT = 3;
-	public static final String TEXTURE = "textures/hud/stand_resolve/stand_resolve_level_strip.png";
+	public static final int HEIGHT = 5;
+	public static final String TEXTURE = "textures/hud/v1/resolve/level_strip.png";
 	public static final int TEXTURE_WIDTH = WIDTH + 1;
 	public static final int TEXTURE_HEIGHT = 2 * HEIGHT;
 	public static final int V_EMPTY = 0;
 	public static final int V_FILL = HEIGHT;
 	public static final int U_NOTCH = WIDTH;
+	/** The strip's top under the bar's box: a row clear of the kanji's ink frame, level with the pips. */
+	public static final int GAP = 2;
 
 	private ResolveLevelStrip() {}
 

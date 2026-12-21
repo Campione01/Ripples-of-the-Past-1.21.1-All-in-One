@@ -246,26 +246,33 @@ use official assets directly:
 | --- | --- |
 | `textures/hud/bars/bar_{horizontal,horizontal_mini,vertical,vertical_mini}_{empty,fill,stamina,scale}.png` (16 files) | official files of the same names, unchanged (202 x 8, 152 x 5, 8 x 102, 5 x 77); they replace the R773 files below |
 | `textures/gui/overlay_hotbar_green.png` | official file of that name, unchanged (512 x 512): the classic skill bar's green slots and selection |
+| `textures/gui/experience_bar_stand_{background,progress}.png` | official files of those names, unchanged (182 x 5): the classic Stand exp bar |
 
-## HUD bars, ability wheel and skill frames (R775 v1, even-rim cold steel)
+## HUD bars, gauges, Resolve, ability wheel and skill frames (R775 new look)
 
-Drawn for this port in R775 after the owner chose design v1 ("均勻冷鋼邊框"): an ink outline, steel rails and end
-caps the same on every side, a dark trench and bed, fills in four stepped tones. The pixels were set by a script of
-lane HUD-V1 from the colour table and rules of the approved v1 sheets; the powers' icons are the 1.16 files,
-unchanged, drawn in the new sockets. This look is the default; the classic look (client setting `uiStyle`) shows
-the official port's files under `textures/hud/bars/` (see "Classic HUD" above).
+Drawn for this port in R775. The owner first chose design v1 ("均勻冷鋼邊框"); on 2026-12-20 the new look moved to
+direction C ("暗金古銅・荒木紋章", antique bronze): an ink outline, basalt rails with bronze end brackets, a dark
+translucent trough, fills in four stepped tones. The pixels were set by scripts of lane HUD-P13 from that direction's
+binding spec and its reference sprites, mended where a sprite broke the spec (the Resolve kanji keeps the official
+strokes); the powers' icons are the 1.16 files, unchanged, drawn in the new sockets. This look is the default; the
+classic look (client setting `uiStyle`) shows the official port's files (see "Classic HUD" above).
 
 Ability wheel and skill frames (R775) — original ROTP pixel art inspired by Iron's Spells 'n Spellbooks (no textures copied or traced)
 
 | Path under `src/main/resources/assets/jojo_ripples/` | Source |
 | --- | --- |
-| `textures/hud/v1/bars/bar_horizontal_{empty,locked}.png` | drawn for this port: the 152 x 10 bar's housing and its locked housing |
-| `textures/hud/v1/bars/bar_horizontal_states.png` | drawn for this port: the shared state rows (alert and gold rims, drain ghost, Hamon reserve, sheen, marks) |
+| `textures/hud/v1/bars/bar_horizontal_{empty,locked}.png` | drawn for this port: the 152 x 8 bar's housing (basalt rails, bronze brackets and clasp, a seamed trough) and its locked housing |
+| `textures/hud/v1/bars/bar_horizontal_states.png` | drawn for this port: the shared state rows (alert and gold rims, drain ghost, Hamon reserve, sheen) and the clasp, pin and ceiling sprites |
 | `textures/hud/v1/bars/bar_horizontal_{stamina,hamon,vampire,pillarman,zombie}.png` | drawn for this port: each power's fill in its own four tones, with its leading edge, shimmer and bead rows; the stamina colours follow ROTP's file of the same name |
-| `textures/hud/v1/bars/bar_horizontal_mini_{empty,stamina,scale}.png` | drawn for this port: the 152 x 5 mini bar, its fill and its marks |
-| `textures/hud/v1/bars/bar_socket.png` | drawn for this port: the 20 x 20 icon sockets and the lock crossbars |
-| `textures/gui/frames/slot_frames.png` | drawn for this port: the 20 x 20 and 22 x 22 slot frames of the wheel and the skill bar in their states (with the lit held-ready pick ring for its beat), the 18 x 18 paper slots of the control and skill screens, the padlocks, the current-slot pip, the overflow arrows and the wheel's reach dot |
-| (no file) the ability wheel's ring and arc | painted at run time by `WheelRingArt` (code), in the same rules and colours |
+| `textures/hud/v1/bars/bar_horizontal_mini_{empty,stamina,scale}.png` | drawn for this port: the 152 x 5 mini bar, its fill and its notches |
+| `textures/hud/v1/bars/bar_socket.png` | drawn for this port: the 20 x 20 icon cells (18 x 18 octagonal sockets) in their four states, the stone slash and the lock cross |
+| `textures/hud/v1/resolve/kanji_{empty,full}.png` | drawn for this port: the Resolve kanji, 34 x 18: the official 32 x 16 file's own strokes (`textures/hud/stand_resolve_horizontal_full.png`), in two roses (empty) or three reds (full), framed in ink |
+| `textures/hud/v1/resolve/{mode_ring,level_strip,pips}.png` | drawn for this port: the Resolve mode ring (40 x 40, no soft pixels, four bronze studs), the level strip (32 x 5 and its notch column) and the four 6 x 6 pip cells (empty, reached once, filled, Resolve mode) |
+| `textures/hud/v1/gauges/{stand_exp,soul}.png` | drawn for this port: the 152 x 5 Stand exp and soul gauges in the experience bar's place, each over its fill (grey for the skin's tint; olive gold): the mini bar's housing in ten equal cells |
+| `textures/hud/v1/gauges/stand_movement_speed.png` | drawn for this port: the remote Stand's 6 x 16 speed gauge, empty and full, the fill in three steps of cyan blue |
+| `textures/hud/v1/gauges/hamon_exercise.png` | drawn for this port: the 92 x 7 Hamon exercise bar and its fill, a file of its own in place of the strip of 1.16's `textures/gui/hamon_window.png`, drawn in both looks (the official port has no exercise HUD); the exercise icons stay 1.16's |
+| `textures/gui/frames/slot_frames.png` | drawn for this port: the 20 x 20 and 22 x 22 slot frames of the wheel and the skill bar in their states (with the lit held-ready pick ring for its beat), the 18 x 18 paper slots of the control and skill screens, the padlocks, the current-slot pip, the overflow arrows, the wheel's reach dot and the skill bar's connected row (a 24 x 22 3-slice) with the 2 x 20 dark stone divider between its slots; in antique bronze the direction's reference atlas, with the padlock's shackle closed, the reach dot kept a lit point ringed in ink, the ring an add-on tints made neutral grey and the paper rings drawn again over an icon given their slot's ink |
+| (no file) the ability wheel's ring and arc | painted at run time by `WheelRingArt` (code), in the same rules and colours: warm ink, a basalt rim, a checkered charcoal body and, on the ring alone, bronze clasps at the four compass points |
 <!-- end lane HUD-V1 -->
 
 <!-- lane ICONS (R773) -->
@@ -318,9 +325,6 @@ and 77 up (the vertical bars), with the mini bars' colours and marks.
 
 | Path under `src/main/resources/assets/jojo_ripples/` | Source |
 | --- | --- |
-| `textures/hud/bars/stand_exp_bar_{background,progress}.png` | drawn for this port, 152 x 5 in ten equal cells |
-| `textures/hud/stand_resolve/stand_resolve_level_strip.png` | drawn for this port: the Resolve level strip, in the red the strip had |
-| `textures/hud/soul_bar_{background,progress}.png` | drawn for this port: the soul's ascent bar, 152 x 5 in ten equal cells, in the olive yellow of the earlier files of the same names |
 | `textures/entity/soul/soul_ascension.png` | drawn for this port: the pixel soul ascension's 128 x 128 atlas (the golden clouds, curtains and strands, and the light cells: the glow, the light and its backing, the veil, the filaments), in the five gold tones of the soul's guide, hard pixels with stepped alpha and ordered dither; painted by a script of the soul lane, `make_soul_textures.py`, which draws every cell itself |
 | `textures/entity/soul/soul_ascension_glow.png` | drawn for this port: the glow atlas of the same ascension, 128 x 128, holding the cloud, curtain and strand cells again at the same places, premultiplied by their alpha, which the pixel look screens on as the light the clouds give off while they fade; painted by the same script |
 
@@ -328,6 +332,12 @@ The 16 stamina and energy bar files of this style
 (`textures/hud/bars/bar_{horizontal,horizontal_mini,vertical,vertical_mini}_{empty,fill,stamina,scale}.png`)
 were retired on 2026-12-16: the classic UI style draws the official port's files
 of those names (see "Classic HUD" above), the R775 style its own.
+`textures/hud/stand_resolve/stand_resolve_level_strip.png` was retired on 2026-12-20: the classic look draws the
+official pips, the R775 look its own strip under `textures/hud/v1/resolve/`.
+`textures/hud/soul_bar_{background,progress}.png` were retired on 2026-12-20: the official port draws no soul timer,
+so there is no classic variant, and both looks draw this port's gauge under `textures/hud/v1/gauges/`.
+`textures/hud/bars/stand_exp_bar_{background,progress}.png` were retired on 2026-12-20: the classic look draws the
+official port's Stand exp bar (see "Classic HUD" above), the R775 look its own gauge under `textures/hud/v1/gauges/`.
 <!-- end lane TUSK-ICONS -->
 
 <!-- lane HUD-EDITOR (R775) -->

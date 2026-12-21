@@ -15,6 +15,8 @@ import javax.imageio.ImageIO;
 import rotp.core.client.ui.UiLook;
 import rotp.core.client.ui.hud_layout.CoreHudLayout;
 import rotp.core.client.ui.hud_layout.HudBox;
+import rotp.core.client.ui.hud_misc.LongGauge;
+import rotp.core.client.ui.hud_misc.StandExpBar;
 import rotp.core.client.ui.utils.ElementTransparency;
 import rotp.core.config.client.ClientModSettings;
 import rotp.core.config.client.HudBarNumbers;
@@ -22,13 +24,13 @@ import rotp.core.config.client.StandToggle;
 import rotp.core.config.client.UiStyle;
 
 /**
- * The HUD bars in their two looks (owner 12-15). The R775 look, the default (SteelBars, textures/hud/v1/bars): the even-rim
- * cold steel style, an ink outline, steel rails and end caps the same on every side (no light top-left, dark
- * bottom-right), a dark trench and bed, fills in four stepped tones, each power in its own colours, icons kept as 1.16
- * drew them in a symmetric socket, with the motion and the number beside the bar. The classic look (Bars,
- * textures/hud/bars): the official 1.21.1 port's bars, textures and places (owner 12-16: the classic look is the
- * official one, nothing lengthened or shortened). Checks the textures, that every bar draws in both looks, and that every
- * housing still goes through the blit add-ons hook.
+ * The HUD bars in their two looks (owner 12-15). The R775 look, the default (SteelBars, textures/hud/v1/bars), in antique
+ * bronze (owner 12-20): a warm ink outline, basalt rails with bronze end brackets and a 50 % clasp, the same on every
+ * side (no light top-left, dark bottom-right), a translucent trough of ten cells, fills in four tones light to deep with
+ * no unbroken light line, each power in its own colours, icons kept as 1.16 drew them in a symmetric cut-corner socket,
+ * with the motion and the number beside the bar. The classic look (Bars, textures/hud/bars): the official 1.21.1 port's
+ * bars, textures and places (owner 12-16: the classic look is the official one, nothing lengthened or shortened). Checks
+ * the textures, that every bar draws in both looks, and that every housing still goes through the blit add-ons hook.
  */
 public final class HudBarsSmokeTest {
 	private static final String ASSETS = "src/main/resources/assets/jojo_ripples/textures/hud/";
@@ -38,12 +40,12 @@ public final class HudBarsSmokeTest {
 
 	/** The Stand exp and soul bars' length since the owner's "都縮短" (12-03): the mini bar's. */
 	private static final int SHORT = 152;
-	/** The exp and soul bars: ten equal cells of 14, a notch every 15 columns. */
-	private static final int[] EQUAL_NOTCHES = {15, 30, 45, 60, 75, 90, 105, 120, 135};
-	/** The R775 bar's ten cells of 14 around the 50 % clasp at 75..76. */
+	/** The R775 bar's ten cells of 14 around the 50 % seam at 75..76, under the clasp at 74..77. */
 	private static final int[] TICKS = {15, 30, 45, 60, 91, 106, 121, 136};
 	private static final int[] MINI_NOTCHES = {15, 30, 45, 60, 75, 76, 91, 106, 121, 136};
 	private static final String[] POWERS = {"stamina", "hamon", "vampire", "pillarman", "zombie"};
+	/** The spec's oxidised bronze (12-20): only at the structural nodes, never brighter than L 0.48 at rest. */
+	private static final int[] BRONZE = {0x524126, 0x755E38, 0x917748, 0x8C7245, 0x876E42};
 
 	/**
 	 * The classic look's textures: the official 1.21.1 port's (StandoByte's repository at 47ca1ce1), unchanged, in place of
@@ -85,8 +87,6 @@ public final class HudBarsSmokeTest {
 		verifyReadoutRoom();
 		verifyTogglesRow();
 		verifyClassicTextures();
-		verifyExpBar();
-		verifySoulBar();
 		verifyLengths();
 		verifyHooksAndTints();
 		verifyBothLooksDrawn();
@@ -95,6 +95,8 @@ public final class HudBarsSmokeTest {
 		verifyClassicMiniFade();
 		verifyShrinkingBar();
 		verifyResolveStrip();
+		verifyResolveArt();
+		verifyGauges();
 		System.out.println("HUD bars smoke test passed (" + checks + " checks)");
 	}
 
@@ -140,48 +142,71 @@ public final class HudBarsSmokeTest {
 	private static void verifyHousing() throws IOException {
 		for (String name : new String[] {"bar_horizontal_empty.png", "bar_horizontal_locked.png"}) {
 			BufferedImage im = image(V1 + name);
-			require(im.getWidth() == 152 && im.getHeight() == 10, name + " is 152 x 10");
-			require(alpha(im, 0, 0) == 0 && alpha(im, 151, 0) == 0 && alpha(im, 0, 9) == 0 && alpha(im, 151, 9) == 0
+			require(im.getWidth() == 152 && im.getHeight() == 8, name + " is 152 x 8");
+			require(alpha(im, 0, 0) == 0 && alpha(im, 151, 0) == 0 && alpha(im, 0, 7) == 0 && alpha(im, 151, 7) == 0
 					&& alpha(im, 1, 0) == 255 && alpha(im, 0, 1) == 255, name + ": corners cut by one pixel, edges square");
+			boolean hatched = name.equals("bar_horizontal_locked.png");
 			for (int x = 0; x < 152; x++) {
-				for (int y = 0; y < 10; y++) {
-					boolean frame = y <= 2 || y >= 7 || x <= 1 || x >= 150;
-					if (frame) {
-						require(im.getRGB(x, y) == im.getRGB(151 - x, y) && im.getRGB(x, y) == im.getRGB(x, 9 - y),
-								name + ": the frame is the same on every side (no light top-left, dark bottom-right) at "
-										+ x + "," + y);
+				for (int y = 0; y < 8; y++) {
+					// the locked trough's hatch slants; its frame is even all round
+					boolean hatch = hatched && y >= 2 && y <= 5 && x >= 2 && x <= 149;
+					require(hatch || im.getRGB(x, y) == im.getRGB(x, 7 - y), name + ": the same above and below at " + x + "," + y);
+					boolean ends = x <= 4 || x >= 147;
+					if (!hatch && (ends || y == 0)) {
+						require(im.getRGB(x, y) == im.getRGB(151 - x, y),
+								name + ": the outline and end brackets are the same either side at " + x + "," + y);
 					}
-					else {
-						require(light(im.getRGB(x, y)) < 70, name + ": a dark bed at " + x + "," + y);
+					else if (y == 1) {
+						double rail = luminance(im.getRGB(x, y));
+						require(x >= 74 && x <= 77 || rail >= 0.14 && rail <= 0.30,
+								name + ": a quiet basalt rail (L 0.14..0.30) at " + x + ": " + rail);
+					}
+					else if (y <= 5) {
+						require(light(im.getRGB(x, y)) < light(im.getRGB(x, 1)),
+								name + ": the trough is darker than the rail at " + x + "," + y);
 					}
 				}
 			}
 			for (int x = 1; x <= 150; x++) {
-				require(light(im.getRGB(x, 0)) < 20, name + ": ink outside at " + x);
-			}
-			for (int x = 2; x < 150; x++) {
-				require(light(im.getRGB(x, 2)) < light(im.getRGB(x, 1)), name + ": a dark trench inside the rail at " + x);
+				require(luminance(im.getRGB(x, 0)) <= 0.12, name + ": warm ink outside at " + x);
 			}
 		}
 		BufferedImage empty = image(V1 + "bar_horizontal_empty.png");
-		for (int x = 2; x < 150; x++) {
-			require(empty.getRGB(x, 4) == empty.getRGB(151 - x, 4), "the bed is symmetric at " + x);
+		int bronze = 0;
+		int opaque = 0;
+		for (int x = 0; x < 152; x++) {
+			for (int y = 0; y < 8; y++) {
+				int argb = empty.getRGB(x, y);
+				opaque += argb >>> 24 == 255 ? 1 : 0;
+				if (bronze(argb)) {
+					bronze++;
+					require(luminance(argb) <= 0.48 && (x <= 4 || x >= 147 || x >= 74 && x <= 77),
+							"bronze only at the end brackets and the 50 % clasp, never brighter than L 0.48, at " + x + "," + y);
+				}
+			}
+			if (x >= 5 && x <= 146) {
+				int trough = empty.getRGB(x, 3) >>> 24;
+				require(trough == 0xCE || trough == 0xE1 && contains(MINI_NOTCHES, x),
+						"the trough is translucent (81 %), its cell lines 88 %, at " + x);
+			}
 		}
+		require(bronze <= 0.18 * opaque, "the bronze stays inside its budget: " + bronze + " of " + opaque);
 		for (int tick : TICKS) {
 			require(light(empty.getRGB(tick, 1)) < light(empty.getRGB(tick + 2, 1))
-							&& light(empty.getRGB(tick, 4)) < light(empty.getRGB(tick + 2, 4)),
-					"the rails and the bed have a notch at the cell edge " + tick);
+							&& light(empty.getRGB(tick, 3)) < light(empty.getRGB(tick + 2, 3)),
+					"the rails and the trough have a notch at the cell edge " + tick);
 		}
-		require(empty.getRGB(75, 1) == empty.getRGB(2, 1) && light(empty.getRGB(75, 1)) > light(empty.getRGB(70, 1)),
-				"the rails' 50 % pins match the corner pins");
+		require(empty.getRGB(75, 1) == empty.getRGB(2, 1) && bronze(empty.getRGB(SteelBars.CLASP_X, 1))
+						&& light(empty.getRGB(75, 1)) > light(empty.getRGB(70, 1)),
+				"the rails' 50 % clasp matches the end brackets' core");
 		BufferedImage locked = image(V1 + "bar_horizontal_locked.png");
-		require(saturation(locked.getRGB(40, 1)) < saturation(empty.getRGB(40, 1))
-						&& light(locked.getRGB(40, 1)) < light(empty.getRGB(40, 1)) && locked.getRGB(40, 4) != locked.getRGB(42, 4),
-				"the locked housing is duller iron with a hatched bed");
+		require(light(locked.getRGB(40, 1)) < light(empty.getRGB(40, 1)) && !bronze(locked.getRGB(2, 1))
+						&& !bronze(locked.getRGB(75, 1)) && locked.getRGB(40, 3) != locked.getRGB(42, 3),
+				"the locked housing is duller basalt with no bronze and a hatched trough");
 	}
 
 	private static void verifyFills() throws IOException {
-		int[] mains = {0xE02B2B, 0xFFE033, 0xDC1C2D, 0xF5A61D, 0x9BC217};
+		int[] mains = {0xB83135, 0xCFA026, 0xAE2232, 0xC27A25, 0x85A028};
 		for (int p = 0; p < POWERS.length; p++) {
 			String name = "bar_horizontal_" + POWERS[p] + ".png";
 			BufferedImage atlas = image(V1 + name);
@@ -189,16 +214,22 @@ public final class HudBarsSmokeTest {
 			require((atlas.getRGB(10, 1) & 0xFFFFFF) == mains[p], name + ": its main tone at the start");
 			for (int x = 0; x < 152; x++) {
 				boolean inside = x >= SteelBars.FILL_START && x < SteelBars.FILL_LIMIT;
-				require((alpha(atlas, x, 0) == 255) == (inside || x == SteelBars.JEWEL_X), name + ": the fill spans 2..149, the jewel 150");
-				if (inside && x > SteelBars.FILL_START && !tick(x) && !dither(x)) {
-					require(light(atlas.getRGB(x, 0)) > light(atlas.getRGB(x, 1)) && light(atlas.getRGB(x, 1)) > light(atlas.getRGB(x, 2))
+				require((alpha(atlas, x, 0) > 0) == inside && (alpha(atlas, x, 0) == 255) == (inside && !tick(x)),
+						name + ": the fill spans 2..149, its cell seams translucent, nothing in the end brackets, at " + x);
+				for (int row = 0; row < SteelBars.ATLAS_HEIGHT; row++) {
+					require(!inside || alpha(atlas, x, row) == 0 || luminance(atlas.getRGB(x, row)) <= 0.84,
+							name + ": no near-white anywhere (gold at most L 0.84) at " + x + "," + row);
+				}
+				if (inside && !tick(x)) {
+					double top = Math.max(light(atlas.getRGB(x, 0)), light(atlas.getRGB(x, 1)));
+					require(top > light(atlas.getRGB(x, 2)) && light(atlas.getRGB(x, 1)) > light(atlas.getRGB(x, 2))
 									&& light(atlas.getRGB(x, 2)) > light(atlas.getRGB(x, 3)),
-							name + ": four stepped tones from light to deep at " + x);
+							name + ": four tones, light on top to deep below, at " + x);
 				}
 				boolean edge = inside && x < SteelBars.FILL_LIMIT - 1 && !tick(x);
 				require((alpha(atlas, x, SteelBars.ATLAS_EDGE_V) == 255) == edge
-								&& (!edge || (atlas.getRGB(x, SteelBars.ATLAS_EDGE_V) & 0xFFFFFF) == 0xFFFFFF),
-						name + ": a white-topped leading edge wherever the fill can end, none on a notch, at " + x);
+								&& (!edge || light(atlas.getRGB(x, SteelBars.ATLAS_EDGE_V)) >= light(atlas.getRGB(x, 1))),
+						name + ": a lit leading edge wherever the fill can end, none on a seam, at " + x);
 				for (int row = 0; row < 4; row++) {
 					if (alpha(atlas, x, SteelBars.ATLAS_SHIMMER_V + row) > 0) {
 						int frame = Math.floorDiv(x + 3 - SteelBars.SHIMMER_FIRST_X, SteelBars.SHIMMER_STEP);
@@ -211,35 +242,48 @@ public final class HudBarsSmokeTest {
 			for (int t : TICKS) {
 				require(light(atlas.getRGB(t, 1)) < light(atlas.getRGB(t + 2, 1)), name + ": the fill has a groove at the cell edge " + t);
 			}
-			require((atlas.getRGB(SteelBars.JEWEL_X, 1) & 0xFFFFFF) == 0xFFFFFF && (atlas.getRGB(SteelBars.JEWEL_X, 2) & 0xFFFFFF) == 0xFFFFFF,
-					name + ": the full bar's jewel shines white");
+			int start = SteelBars.FILL_START;
+			for (int seam : new int[] {15, 30, 45, 60, 75, 91, 106, 121, 136, SteelBars.FILL_LIMIT}) {
+				int tones = 0;
+				int first = atlas.getRGB(start, 0);
+				for (int x = start; x < seam; x++) {
+					tones += atlas.getRGB(x, 0) != first ? 1 : 0;
+				}
+				require(tones > 0, name + ": the cell at " + start + " breaks its top row, no unbroken light line");
+				start = seam == 75 ? 77 : seam + 1;
+			}
 		}
 		BufferedImage stamina = image(V1 + "bar_horizontal_stamina.png");
-		int[] columns = {10, 45, 68, 90, 130};
-		float last = -1;
+		int[] columns = {10, 38, 68, 90, 130};
+		float last = -90;
 		for (int x : columns) {
 			float hue = hue(stamina.getRGB(x, 1));
+			hue = hue > 300 ? hue - 360 : hue;
 			require(hue > last, "the stamina fill turns from red to green along the bar: " + hue + " at " + x);
 			last = hue;
 		}
 		require(hue(stamina.getRGB(77, 1)) - hue(stamina.getRGB(74, 1)) > 30, "a hard step at the 50 % clasp");
 		BufferedImage vampire = image(V1 + "bar_horizontal_vampire.png");
-		require((vampire.getRGB(125, 1) & 0xFFFFFF) == 0xF52740 && (vampire.getRGB(118, 1) & 0xFFFFFF) == 0xDC1C2D,
-				"the vampire's blood glows brighter from 80 %");
+		double below = 0;
+		double above = 0;
+		for (int i = 0; i < 12; i++) {
+			below += light(vampire.getRGB(108 + i, 1));
+			above += light(vampire.getRGB(123 + i, 1));
+		}
+		require(above > below + 12 * 8, "the vampire's blood glows brighter from 80 %");
 	}
 
 	private static void verifyStates() throws IOException {
 		BufferedImage states = image(V1 + "bar_horizontal_states.png");
-		require(states.getWidth() == 152 && states.getHeight() == SteelBars.STATES_HEIGHT, "the states are 152 x 45");
+		require(states.getWidth() == 152 && states.getHeight() == SteelBars.STATES_HEIGHT, "the states are 152 x 36");
 		for (int v : new int[] {SteelBars.STATES_ALERT_V, SteelBars.STATES_RESOLVE_V}) {
 			for (int x = 0; x < 152; x++) {
-				for (int y = 0; y < 10; y++) {
-					boolean metal = (y == 1 || y == 8) && x >= 1 && x <= 150 || (y == 2 || y == 7) && x >= 2 && x <= 149
-							|| (x == 1 || x == 150) && y >= 2 && y <= 7;
-					require((alpha(states, x, v + y) == 255) == metal,
-							"the alert and gold rims recolour the rails, end caps and trench only, at " + x + "," + y);
-					if (metal) {
-						require(states.getRGB(x, v + y) == states.getRGB(151 - x, v + y) && states.getRGB(x, v + y) == states.getRGB(x, v + 9 - y),
+				for (int y = 0; y < SteelBars.WIDTH; y++) {
+					boolean rim = (y == 1 || y == 6) && x >= 1 && x <= 150 || (x == 1 || x == 150) && y >= 2 && y <= 5;
+					require((alpha(states, x, v + y) == 255) == rim,
+							"the alert and gold rims recolour the rails and end brackets only, at " + x + "," + y);
+					if (rim) {
+						require(states.getRGB(x, v + y) == states.getRGB(151 - x, v + y) && states.getRGB(x, v + y) == states.getRGB(x, v + 7 - y),
 								"the state rims are the same on every side at " + x + "," + y);
 					}
 				}
@@ -247,30 +291,46 @@ public final class HudBarsSmokeTest {
 		}
 		int alert = states.getRGB(40, SteelBars.STATES_ALERT_V + 1);
 		int gold = states.getRGB(40, SteelBars.STATES_RESOLVE_V + 1);
-		require(hue(alert) < 10 || hue(alert) > 340, "the alert rim is crimson");
-		require(hue(gold) > 35 && hue(gold) < 55, "the resolve rim is gold");
+		require((hue(alert) < 10 || hue(alert) > 340) && luminance(alert) <= 0.42, "the alert rim is a dark crimson");
+		require(hue(gold) > 35 && hue(gold) < 55 && luminance(gold) <= 0.72, "the resolve rim is a sunk gold");
 		for (int frame = 0; frame < BarMotion.SHEEN_FRAMES; frame++) {
 			int lit = 0;
 			for (int x = 0; x < 152; x++) {
-				if (alpha(states, x, SteelBars.STATES_SHEEN_V + frame) > 0) {
+				int glint = states.getRGB(x, SteelBars.STATES_SHEEN_V + frame);
+				if (glint >>> 24 > 0) {
 					lit++;
-					require(!tick(x) && x >= SteelBars.FILL_START && x < SteelBars.FILL_LIMIT, "the sheen stays in the cells");
+					require(!tick(x) && x >= SteelBars.FILL_START && x < SteelBars.FILL_LIMIT
+									&& Math.floorMod(x - 5 - 4 * frame, 16) < 2 && luminance(glint) <= 0.84,
+							"the sheen is two-column gold glints every 16, four columns on each frame, in the cells only, at " + x);
 				}
 			}
-			require(lit == 30, "each sheen frame lights three columns in each of the ten cells, frame " + frame + ": " + lit);
+			require(lit >= 16, "each sheen frame lights its glints, frame " + frame + ": " + lit);
 		}
-		require(alpha(states, 20, SteelBars.STATES_GHOST_V) == 255
+		require(alpha(states, 20, SteelBars.STATES_GHOST_V) > 0
 						&& states.getRGB(20, SteelBars.STATES_GHOST_V) != states.getRGB(21, SteelBars.STATES_GHOST_V),
 				"the drain ghost is a checkerboard");
-		require(light(states.getRGB(20, SteelBars.STATES_RESERVE_V)) > light(states.getRGB(20, SteelBars.STATES_RESERVE_V + 2)),
-				"Hamon's reserve has a lit top rail over its hatch");
+		require(states.getRGB(20, SteelBars.STATES_RESERVE_V) != states.getRGB(21, SteelBars.STATES_RESERVE_V)
+						&& light(states.getRGB(15, SteelBars.STATES_RESERVE_V)) < light(states.getRGB(20, SteelBars.STATES_RESERVE_V))
+						&& alpha(states, 149, SteelBars.STATES_RESERVE_V) > 0,
+				"Hamon's reserve is a hatch with the cells' seams, to the bar's end");
 		int v = SteelBars.STATES_SPRITES_V;
-		require(alpha(states, SteelBars.SPRITE_CLASP_U, v) == 0 && alpha(states, SteelBars.SPRITE_CLASP_U, v + 1) == 255
-				&& alpha(states, SteelBars.SPRITE_CLASP_U, v + 4) == 0, "the clasp recolours rails and trench only");
-		int low = states.getRGB(SteelBars.SPRITE_CLASP_LOW_U, v + 1);
-		require(hue(low) < 15 || hue(low) > 340, "below half the clasp turns red");
-		require(light(states.getRGB(SteelBars.SPRITE_PIN_LIT_U, v + 1)) > light(states.getRGB(SteelBars.SPRITE_PIN_DIM_U, v + 1)),
-				"the vampire's pin lights up");
+		BufferedImage housing = image(V1 + "bar_horizontal_empty.png");
+		for (int i = 0; i < SteelBars.CLASP_WIDTH; i++) {
+			int u = SteelBars.SPRITE_CLASP_U + i;
+			require(alpha(states, u, v) == 0 && states.getRGB(u, v + 1) == housing.getRGB(SteelBars.CLASP_X + i, 1)
+							&& alpha(states, u, v + 2) == 0 && alpha(states, u, v + 5) == 0 && states.getRGB(u, v + 6) == states.getRGB(u, v + 1),
+					"the clasp recolours the rails only, in the housing's bronze, at " + i);
+		}
+		int low = states.getRGB(SteelBars.SPRITE_CLASP_LOW_U + 1, v + 1);
+		require((hue(low) < 15 || hue(low) > 340) && luminance(low) <= 0.42, "below half the clasp turns a dark red");
+		int resolveClasp = states.getRGB(SteelBars.SPRITE_CLASP_RESOLVE_U + 1, v + 1);
+		require(hue(resolveClasp) > 35 && hue(resolveClasp) < 55, "in resolve mode the clasp is gold");
+		require(light(states.getRGB(SteelBars.SPRITE_PIN_LIT_U, v + 1)) > light(states.getRGB(SteelBars.SPRITE_PIN_DIM_U, v + 1))
+						&& alpha(states, SteelBars.SPRITE_PIN_LIT_U, v + 2) == 0,
+				"the vampire's pin in the rails lights up");
+		require(alpha(states, SteelBars.SPRITE_CEILING_PIN_U, v + 1) == 0 && alpha(states, SteelBars.SPRITE_CEILING_PIN_U, v + 2) == 255
+						&& alpha(states, SteelBars.SPRITE_CEILING_PIN_U, v + 5) == 255 && alpha(states, SteelBars.SPRITE_SHADOW_U, v + 3) > 0,
+				"the reserve's ceiling pin and the fill's cut span the trough");
 	}
 
 	private static void verifySockets() throws IOException {
@@ -278,25 +338,43 @@ public final class HudBarsSmokeTest {
 		require(sockets.getWidth() == 80 && sockets.getHeight() == 40, "the sockets are 80 x 40");
 		for (int s = 0; s < 4; s++) {
 			int u = s * SteelBars.SOCKET_SIZE;
-			require(alpha(sockets, u, 0) == 0 && alpha(sockets, u + 1, 1) == 0 && alpha(sockets, u + 2, 1) == 0
-					&& alpha(sockets, u + 2, 2) == 255 && alpha(sockets, u + 10, 1) == 255 && alpha(sockets, u + 10, 0) == 0,
-					"socket " + s + ": an octagon with cut corners inside its 20 px");
+			require(alpha(sockets, u, 0) == 0 && alpha(sockets, u + 3, 1) == 0 && alpha(sockets, u + 4, 1) == 255
+					&& alpha(sockets, u + 1, 3) == 0 && alpha(sockets, u + 1, 4) == 255 && alpha(sockets, u + 10, 0) == 0
+					&& luminance(sockets.getRGB(u + 10, 1)) <= 0.12,
+					"socket " + s + ": an 18 px octagon with cut corners and a warm ink outline inside its 20 px");
 			for (int x = 0; x < 20; x++) {
 				for (int y = 0; y < 20; y++) {
 					int here = sockets.getRGB(u + x, y);
 					require(here == sockets.getRGB(u + 19 - x, y) && here == sockets.getRGB(u + x, 19 - y),
 							"socket " + s + " is even on all four sides at " + x + "," + y);
+					int a = here >>> 24;
+					require(a == 0 || a == 255 || a >= 196 && a <= 218, "socket " + s + ": a solid frame over an 80 % bed at " + x + "," + y);
 				}
 			}
 		}
-		int steelDiagonal = 0;
-		int redDiagonals = 0;
-		for (int i = 5; i <= 14; i++) {
-			steelDiagonal += alpha(sockets, i, 20 + i) == 255 && light(sockets.getRGB(i, 20 + i)) > 150 ? 1 : 0;
-			redDiagonals += alpha(sockets, 20 + i, 20 + 19 - i) == 255 && hue(sockets.getRGB(20 + i, 20 + 19 - i)) > 340 ? 1 : 0;
+		int studs = 0;
+		for (int x = 0; x < 20; x++) {
+			for (int y = 0; y < 20; y++) {
+				studs += bronze(sockets.getRGB(x, y)) ? 1 : 0;
+			}
 		}
-		require(steelDiagonal == 10 && alpha(sockets, 14, 20 + 5) == 0, "the steel lock is one slash");
-		require(redDiagonals == 10, "the out-of-breath lock is a red cross");
+		require(studs == 8 && bronze(sockets.getRGB(9, 2)) && bronze(sockets.getRGB(2, 10)),
+				"the normal socket's bronze: two pixels at the middle of each side");
+		int slash = 0;
+		int redDown = 0;
+		int redUp = 0;
+		for (int i = 5; i <= 14; i++) {
+			int stone = sockets.getRGB(i, 20 + i);
+			slash += stone >>> 24 == 255 && saturation(stone) < 0.2F && light(stone) > 90 ? 1 : 0;
+			redDown += red(sockets.getRGB(20 + i, 20 + i)) ? 1 : 0;
+			redUp += red(sockets.getRGB(20 + i, 20 + 19 - i)) ? 1 : 0;
+		}
+		require(slash == 10 && alpha(sockets, 14, 20 + 5) == 0, "the Stone Form lock is one grey slash");
+		require(redDown >= 9 && redUp >= 9, "the out-of-breath lock is a red cross");
+	}
+
+	private static boolean red(int argb) {
+		return argb >>> 24 == 255 && (hue(argb) < 10 || hue(argb) > 340) && saturation(argb) > 0.4F;
 	}
 
 	private static void verifyMini() throws IOException {
@@ -309,19 +387,31 @@ public final class HudBarsSmokeTest {
 		require(alpha(empty, 0, 0) == 0 && alpha(empty, 151, 4) == 0 && alpha(empty, 1, 0) == 255 && alpha(empty, 0, 1) == 255,
 				"the mini frame's corners are cut");
 		for (int x = 1; x < 151; x++) {
-			require(empty.getRGB(x, 0) == empty.getRGB(x, 4), "the mini frame is the same above and below at " + x);
-			require(empty.getRGB(x, 2) == empty.getRGB(75, 2), "no divider baked into the mini bed at " + x);
+			require(empty.getRGB(x, 0) == empty.getRGB(x, 4) && empty.getRGB(x, 0) == empty.getRGB(151 - x, 0),
+					"the mini frame is the same above and below, left and right, at " + x);
+			require(empty.getRGB(x, 2) == empty.getRGB(75, 2) && empty.getRGB(x, 1) == empty.getRGB(75, 1),
+					"no divider baked into the mini bed, so it stretches at any length, at " + x);
+			require(bronze(empty.getRGB(x, 0)) == (x <= 2 || x >= 149), "the mini frame's bronze is its two end pixels only, at " + x);
+			int bed = empty.getRGB(x, 2) >>> 24;
+			require(bed >= 196 && bed <= 218, "the mini bed is translucent at " + x);
 		}
 		require(empty.getRGB(1, 0) == empty.getRGB(150, 0) && light(empty.getRGB(1, 0)) > light(empty.getRGB(40, 0)),
 				"the mini frame's ends are lit alike");
-		require(hue(stamina.getRGB(10, 2)) < hue(stamina.getRGB(130, 2)), "the mini stamina fill runs red to green");
+		float red = hue(stamina.getRGB(10, 2));
+		require((red > 300 ? red - 360 : red) < hue(stamina.getRGB(130, 2)), "the mini stamina fill runs red to green");
+		for (int x = 1; x < 151; x++) {
+			require(alpha(stamina, x, 0) == 0 && alpha(stamina, x, 4) == 0 && alpha(stamina, x, 1) == 255
+							&& light(stamina.getRGB(x, 1)) > light(stamina.getRGB(x, 3)) && luminance(stamina.getRGB(x, 1)) <= 0.84,
+					"the mini fill keeps to rows 1..3, light over deep, off the frame, at " + x);
+		}
 		int[] marked = new int[152];
 		int n = 0;
 		for (int x = 0; x < 152; x++) {
 			if (alpha(scale, x, 1) > 0) {
 				marked[n++] = x;
-				require(alpha(scale, x, 3) > 0 && alpha(scale, x, 7) > 0 && alpha(scale, x, 2) == 0,
-						"a notch over the fill marks above and below it, over the bed its middle, at " + x);
+				require(alpha(scale, x, 2) > 0 && alpha(scale, x, 3) > 0 && alpha(scale, x, 0) == 0 && alpha(scale, x, 4) == 0
+								&& alpha(scale, x, 6) > 0 && alpha(scale, x, 8) > 0,
+						"a notch crosses the fill and the bed between the frame's rows, at " + x);
 			}
 		}
 		require(Arrays.equals(Arrays.copyOf(marked, n), MINI_NOTCHES), "the mini notches: " + Arrays.toString(Arrays.copyOf(marked, n)));
@@ -332,8 +422,9 @@ public final class HudBarsSmokeTest {
 				&& SteelBars.fillEnd(3) == 150, "the fill ends between columns 2 and 150");
 		require(SteelBars.fillEnd(SteelBars.LENGTH_MINI, 1, 0.5F) == 76 && SteelBars.fillEnd(SteelBars.LENGTH_MINI, 1, 1) == 151,
 				"the mini bar's fill ends between columns 1 and 151");
-		require(SteelBars.LENGTH == 152 && SteelBars.WIDTH == 10 && SteelBars.LENGTH_MINI == 152 && SteelBars.WIDTH_MINI == 5,
-				"the R775 bar is 152 x 10, its mini bar 152 x 5");
+		require(SteelBars.LENGTH == 152 && SteelBars.WIDTH == 8 && SteelBars.LENGTH_MINI == 152 && SteelBars.WIDTH_MINI == 5
+						&& SteelBars.FILL_Y == 2 && SteelBars.FILL_ROWS == 4 && SteelBars.CLASP_X == 74 && SteelBars.CLASP_WIDTH == 4,
+				"the R775 bar is 152 x 8 with its fill in rows 2..5 and the clasp at 74..77, its mini bar 152 x 5");
 		require(Bars.HORIZONTAL_LENGTH == 202 && Bars.HORIZONTAL_WIDTH == 8 && Bars.HORIZONTAL_LENGTH_MINI == 152
 						&& Bars.HORIZONTAL_WIDTH_MINI == 5 && Bars.VERTICAL_HEIGHT == 102 && Bars.VERTICAL_WIDTH == 8
 						&& Bars.VERTICAL_HEIGHT_MINI == 77 && Bars.VERTICAL_WIDTH_MINI == 5 && Bars.HORIZONTAL_MINI_END == 6,
@@ -431,8 +522,12 @@ public final class HudBarsSmokeTest {
 				&& BarReadout.tone(false, false, 80, false, false, false) == BarReadout.Tone.NORMAL,
 				"the number's state: resolve, locked, empty, low or draining, rising, normal");
 		require(BarReadout.valueColor(BarReadout.Tone.REGEN, BarReadout.REGEN_STAMINA) == 0x8FF596
-				&& BarReadout.valueColor(BarReadout.Tone.NORMAL, 0) == 0xFFFFFF
-				&& BarReadout.denominatorColor(BarReadout.Tone.NORMAL) == 0xA6B4C8, "two tones: the value, the muted max");
+				&& BarReadout.valueColor(BarReadout.Tone.NORMAL, 0) == 0xE8ECF0
+				&& BarReadout.denominatorColor(BarReadout.Tone.NORMAL) == 0x8E96A4
+				&& BarReadout.valueColor(BarReadout.Tone.INFINITE, 0) == 0xDFC068,
+				"two tones: a soft off-white value, the muted max; resolve's INF in sunk gold");
+		require(BarReadout.ROW == 0 && CoreHudLayout.staminaReadout(CoreHudLayout.BAR_X, CoreHudLayout.STAMINA_Y, 10).y()
+						== CoreHudLayout.STAMINA_Y + BarReadout.ROW, "the number stands level with the 8 px bar's top");
 		require(BarReadout.value(999.7F).equals("999") && BarReadout.denominator(1000).equals("/1000"), "whole units");
 	}
 
@@ -460,42 +555,7 @@ public final class HudBarsSmokeTest {
 				"the R775 bars draw only their own textures");
 	}
 
-	private static void verifyExpBar() throws IOException {
-		BufferedImage background = image(CLASSIC + "stand_exp_bar_background.png");
-		BufferedImage progress = image(CLASSIC + "stand_exp_bar_progress.png");
-		require(background.getWidth() == SHORT && background.getHeight() == 5 && progress.getWidth() == SHORT
-				&& progress.getHeight() == 5, "the Stand exp bar is " + SHORT + " x 5");
-		for (int x = 1; x < SHORT - 1; x++) {
-			int p = progress.getRGB(x, 2);
-			require(p >>> 24 == 255 && grey(p), "the exp progress is grey, for the skin's tint, at " + x);
-		}
-		require((background.getRGB(0, 0) >>> 24) == 0, "the exp bar's corners are cut");
-		require(Arrays.equals(notches(progress), EQUAL_NOTCHES),
-				"the exp bar is cut into equal cells: notches at " + Arrays.toString(notches(progress)));
-	}
-
-	/** The soul's ascent bar (ControllerSoul): drawn untinted, its olive yellow kept in bed and fill. */
-	private static void verifySoulBar() throws IOException {
-		BufferedImage background = image(ASSETS + "soul_bar_background.png");
-		BufferedImage progress = image(ASSETS + "soul_bar_progress.png");
-		require(background.getWidth() == SHORT && background.getHeight() == 5 && progress.getWidth() == SHORT
-				&& progress.getHeight() == 5, "the soul bar is " + SHORT + " x 5");
-		require((background.getRGB(0, 0) >>> 24) == 0 && (background.getRGB(SHORT - 1, 4) >>> 24) == 0
-				&& (background.getRGB(1, 0) >>> 24) == 255, "the soul bar's corners are cut, its edges square");
-		for (int x = 1; x < SHORT - 1; x++) {
-			int bed = background.getRGB(x, 2);
-			require(light(bed) < 70 && (bed >> 16 & 255) == (bed >> 8 & 255) && (bed & 255) < (bed >> 16 & 255),
-					"the soul bar's bed is a dark olive at " + x);
-			int fill = progress.getRGB(x, 2);
-			float[] hsb = java.awt.Color.RGBtoHSB(fill >> 16 & 255, fill >> 8 & 255, fill & 255, null);
-			require(fill >>> 24 == 255 && Math.abs(hsb[0] * 360 - 60) <= 8 && hsb[1] > 0.6F,
-					"the soul fill keeps its olive yellow at " + x);
-		}
-		require(Arrays.equals(notches(progress), EQUAL_NOTCHES),
-				"the soul bar is cut into equal cells: notches at " + Arrays.toString(notches(progress)));
-	}
-
-	/** The classic bars at the official port's lengths, in their constants; the exp and soul bars centred over the hotbar. */
+	/** The classic bars at the official port's lengths, in their constants; the R775 exp and soul gauges centred over the hotbar. */
 	private static void verifyLengths() {
 		String bars = compact(source("client/ui/hud_power/Bars.java"));
 		require(bars.contains("publicstaticfinalintHORIZONTAL_LENGTH=202;")
@@ -505,24 +565,11 @@ public final class HudBarsSmokeTest {
 				"the classic bars are as long as the official port's");
 		String exp = compact(source("client/ui/hud_misc/StandExpBar.java"));
 		require(exp.contains("publicstaticfinalintWIDTH=" + SHORT + ";") && exp.contains("intx=guiGraphics.guiWidth()/2-WIDTH/2;"),
-				"the Stand exp bar is " + SHORT + " wide, centred over the hotbar");
+				"the R775 Stand exp gauge is " + SHORT + " wide, centred over the hotbar");
 		String soul = compact(source("subsystems/soul/client/ControllerSoul.java"));
 		require(soul.contains("privatestaticfinalintSOUL_BAR_WIDTH=" + SHORT + ";")
 						&& soul.contains("intxPos=guiGraphics.guiWidth()/2-SOUL_BAR_WIDTH/2;"),
 				"the soul bar is " + SHORT + " wide, centred over the hotbar");
-	}
-
-	/** Columns darker than both neighbours along the middle row, inside the outline (the cells' notches). */
-	private static int[] notches(BufferedImage bar) {
-		int[] found = new int[bar.getWidth()];
-		int n = 0;
-		for (int x = 2; x < bar.getWidth() - 2; x++) {
-			double here = light(bar.getRGB(x, 2));
-			if (here < 0.75 * Math.min(light(bar.getRGB(x - 1, 2)), light(bar.getRGB(x + 1, 2)))) {
-				found[n++] = x;
-			}
-		}
-		return Arrays.copyOf(found, n);
 	}
 
 	/**
@@ -632,7 +679,7 @@ public final class HudBarsSmokeTest {
 		HudBox stamina = CoreHudLayout.stamina(false);
 		HudBox energy = CoreHudLayout.energy(CoreHudLayout.Energy.HAMON);
 		int barX = CoreHudLayout.BAR_X + 8;
-		require(stamina.equals(HudBox.ofEdges(barX - 15, CoreHudLayout.STAMINA_Y - 3, barX + 152, CoreHudLayout.STAMINA_Y + 13)),
+		require(stamina.equals(HudBox.ofEdges(barX - 17, CoreHudLayout.STAMINA_Y - 4, barX + 152, CoreHudLayout.STAMINA_Y + 12)),
 				"the stamina box is the bar and its socket but for the socket's outer ink rows: " + stamina);
 		require(energy.y() == stamina.bottom() + 1 && CoreHudLayout.ENERGY_Y - CoreHudLayout.STAMINA_Y == SteelBars.SOCKET_SIZE - 3,
 				"the two sockets share one ink row, which the packer's gap keeps: " + energy);
@@ -722,39 +769,329 @@ public final class HudBarsSmokeTest {
 	}
 
 	private static void verifyResolveStrip() throws IOException {
-		require(ResolveLevelStrip.WIDTH == 32 && ResolveLevelStrip.HEIGHT == 3, "the Resolve strip is 32 x 3");
+		require(ResolveLevelStrip.WIDTH == 32 && ResolveLevelStrip.HEIGHT == 5 && ResolveLevelStrip.GAP == 2,
+				"the Resolve strip is 32 x 5, a row clear of the kanji's ink frame");
 		require(ResolveLevelStrip.notchX(1, 4) == 8 && ResolveLevelStrip.notchX(2, 4) == 16 && ResolveLevelStrip.notchX(1, 3) == 10,
 				"the strip's notches split it into equal levels");
 		require(ResolveLevelStrip.showsLevels(4) && !ResolveLevelStrip.showsLevels(1) && !ResolveLevelStrip.showsLevels(11),
 				"the strip is split only while each level keeps three columns");
 		require(ResolveLevelStrip.fillWidth(0.5F) == 16 && ResolveLevelStrip.fillWidth(1.5F) == 32 && ResolveLevelStrip.fillWidth(-1) == 0,
 				"the fill covers the share of levels reached");
+		require(ResolveLevelStrip.TEXTURE.startsWith("textures/hud/v1/"), "the strip is the R775 look's own art");
 		BufferedImage strip = image("src/main/resources/assets/jojo_ripples/" + ResolveLevelStrip.TEXTURE);
 		require(strip.getWidth() == ResolveLevelStrip.TEXTURE_WIDTH && strip.getHeight() == ResolveLevelStrip.TEXTURE_HEIGHT,
 				"the strip texture is " + ResolveLevelStrip.TEXTURE_WIDTH + " x " + ResolveLevelStrip.TEXTURE_HEIGHT);
-		int red = strip.getRGB(12, ResolveLevelStrip.V_FILL + 1);
-		int bed = strip.getRGB(12, ResolveLevelStrip.V_EMPTY + 1);
-		require((red >> 16 & 255) > (red >> 8 & 255) + 80 && light(bed) < 70, "the strip's fill is red over a dark bed");
+		for (int x = 0; x < ResolveLevelStrip.TEXTURE_WIDTH; x++) {
+			for (int rail : new int[] {0, 4}) {
+				require(strip.getRGB(x, rail) == strip.getRGB(x, ResolveLevelStrip.V_FILL + rail) && strip.getRGB(x, 0) == strip.getRGB(x, 4),
+						"the rails are the same above and below, empty or filled, at " + x);
+			}
+		}
+		for (int v : new int[] {ResolveLevelStrip.V_EMPTY, ResolveLevelStrip.V_FILL}) {
+			require(alpha(strip, 0, v) == 0 && alpha(strip, 31, v) == 0 && luminance(strip.getRGB(0, v + 2)) <= 0.07
+					&& luminance(strip.getRGB(31, v + 2)) <= 0.07, "the strip has cut corners and ink ends");
+			for (int y = v + 1; y <= v + 3; y++) {
+				int notch = strip.getRGB(ResolveLevelStrip.U_NOTCH, y);
+				require(notch >>> 24 == 255 && luminance(notch) <= 0.07, "the notch is an ink seam across the trough");
+			}
+			require(alpha(strip, ResolveLevelStrip.U_NOTCH, v) == 0 && alpha(strip, ResolveLevelStrip.U_NOTCH, v + 4) == 0,
+					"the notch leaves the rails alone");
+		}
+		require(bronze(strip.getRGB(1, 0)) && bronze(strip.getRGB(2, 0)) && bronze(strip.getRGB(29, 0)) && bronze(strip.getRGB(30, 0)),
+				"bronze ends on the rails");
+		for (int x = 3; x <= 28; x++) {
+			require((x % 4 == 0) == (luminance(strip.getRGB(x, 0)) <= 0.07),
+					"an ink mark every four columns of the basalt rail, where two, four and eight levels have their notches: " + x);
+		}
+		for (int x = 1; x <= 30; x++) {
+			for (int y = 1; y <= 3; y++) {
+				require(strip.getRGB(x, y) == strip.getRGB(1, y) && alpha(strip, x, y) >= 196 && alpha(strip, x, y) <= 218,
+						"the trough is even and translucent, its notches drawn by the code: " + x + "," + y);
+				int red = strip.getRGB(x, ResolveLevelStrip.V_FILL + y);
+				require(red >>> 24 == 255 && (red >> 16 & 255) > (red >> 8 & 255) + 60, "the fill is red: " + x + "," + y);
+			}
+		}
 		String hud = compact(source("client/ui/hud_power/PowerHud.java"));
-		require(hud.contains("renderLevelStrip(guiGraphics.pose(),mc,x,y+height+1,ResolveLevelStrip.fillWidth(StandUtil.resolveLevelFill(standPower)),maxLevel);")
+		require(hud.contains("renderLevelStrip(guiGraphics.pose(),mc,x,y+height+ResolveLevelStrip.GAP,ResolveLevelStrip.fillWidth(StandUtil.resolveLevelFill(standPower)),maxLevel);")
 						&& !hud.contains("LEVEL_FILL_COLOR") && !hud.contains("LEVEL_EMPTY_COLOR"),
 				"the Resolve strip is drawn from its texture, for the levels reached");
 		require(hud.contains("notchX<fillWidth?ResolveLevelStrip.V_FILL:ResolveLevelStrip.V_EMPTY"),
 				"a notch over the fill takes the fill's own notch");
+		require(hud.contains(":pips!=null?y+height+10:y+height+ResolveLevelStrip.GAP+ResolveLevelStrip.HEIGHT+1;"),
+				"the multiplier stands a row under the strip");
 	}
 
-	/** The stamina fill's two-pixel dither between zones, where its rows mix two zones' tones. */
-	private static boolean dither(int x) {
-		return x >= 29 && x <= 31 || x >= 59 && x <= 61 || x >= 105 && x <= 107;
+	// the R775 look's Resolve: the official kanji's own strokes in three reds in an ink frame, an even ring with no soft
+	// pixel, the pips in four cells where the official sprites have them; the classic look keeps the official sprites
+	private static void verifyResolveArt() throws IOException {
+		String root = "src/main/resources/assets/jojo_ripples/";
+		BufferedImage official = image(root + "textures/hud/stand_resolve_horizontal_full.png");
+		BufferedImage full = image(root + PowerHud.Resolve.KANJI_FULL.file.getPath());
+		BufferedImage empty = image(root + PowerHud.Resolve.KANJI_EMPTY.file.getPath());
+		int frame = PowerHud.Resolve.KANJI_FRAME;
+		require(frame == 1 && full.getWidth() == 34 && full.getHeight() == 18 && empty.getWidth() == 34 && empty.getHeight() == 18
+				&& PowerHud.Resolve.KANJI_FULL.width == 34 && PowerHud.Resolve.KANJI_FULL.height == 18,
+				"the kanji is the 32 x 16 bar in a 1 px frame");
+		for (int y = 0; y < 18; y++) {
+			for (int x = 0; x < 34; x++) {
+				int f = full.getRGB(x, y);
+				int e = empty.getRGB(x, y);
+				if (kanjiShape(official, x - frame, y - frame)) {
+					boolean stroke = (official.getRGB(x - frame, y - frame) & 0xFFFFFF) == 0xC6151F;
+					require(f == (stroke ? 0xFFDC616B : y >= 14 ? 0xFF871523 : 0xFFBA2635),
+							"the full kanji: the official strokes light, the rest deep red, its bottom rows darkest: " + x + "," + y);
+					require(e == (stroke ? 0xFF7D484E : 0xFF5E3338), "the empty kanji: the strokes in the lighter rose: " + x + "," + y);
+					continue;
+				}
+				boolean edge = false;
+				for (int dy = -1; dy <= 1; dy++) {
+					for (int dx = -1; dx <= 1; dx++) {
+						edge |= kanjiShape(official, x - frame + dx, y - frame + dy);
+					}
+				}
+				require(edge ? f == 0xFF1A080C && e == f : f >>> 24 == 0 && e >>> 24 == 0,
+						"the kanji's ink frame on all eight sides, clear beyond it: " + x + "," + y);
+			}
+		}
+		require(PowerHud.Resolve.kanjiFillWidth(0, 32) == 0 && PowerHud.Resolve.kanjiFillWidth(-1, 32) == 0
+						&& PowerHud.Resolve.kanjiFillWidth(10, 32) == 11 && PowerHud.Resolve.kanjiFillWidth(27, 32) == 28
+						&& PowerHud.Resolve.kanjiFillWidth(32, 32) == 34,
+				"the kanji fills from its frame's left column, and its whole frame once full");
+
+		BufferedImage ring = image(root + PowerHud.Resolve.MODE_RING.file.getPath());
+		require(ring.getWidth() == 40 && ring.getHeight() == 40, "the mode ring is 40 x 40");
+		int studs = 0;
+		for (int y = 0; y < 40; y++) {
+			for (int x = 0; x < 40; x++) {
+				int p = ring.getRGB(x, y);
+				require(p >>> 24 == 0 || p >>> 24 == 255, "the mode ring has no soft pixel: " + x + "," + y);
+				require(p == ring.getRGB(39 - x, y) && p == ring.getRGB(x, 39 - y), "the mode ring is even on all sides: " + x + "," + y);
+				if (p >>> 24 == 0) {
+					continue;
+				}
+				int rgb = p & 0xFFFFFF;
+				require(rgb == 0x120F0C || rgb == 0x8C1B26 || rgb == 0xC93943 || rgb == 0x917748, "the ring is ink, two reds and bronze");
+				double r = Math.hypot(x - 19.5, y - 19.5);
+				require(r >= 15.5 && r <= 19.7, "the ring is a thin band, r 16 to 19.3: " + x + "," + y);
+				studs += rgb == 0x917748 ? 1 : 0;
+			}
+		}
+		require(studs == 8 && ring.getRGB(19, 1) == 0xFF917748 && ring.getRGB(1, 20) == 0xFF917748,
+				"four bronze studs, two pixels each, at the top, bottom and sides");
+
+		BufferedImage cells = image(root + PowerHud.Resolve.PIP_CELLS.getPath());
+		int cell = ResolvePips.CELL;
+		require(cells.getWidth() == ResolvePips.CELLS * cell && cells.getHeight() == cell, "the pips are four 6 x 6 cells");
+		for (int c = 0; c < ResolvePips.CELLS; c++) {
+			int left = c * cell;
+			require(alpha(cells, left, 0) == 0 && alpha(cells, left + 5, 0) == 0 && alpha(cells, left, 5) == 0 && alpha(cells, left + 5, 5) == 0,
+					"each pip has cut corners");
+			boolean bronzeRim = c == ResolvePips.CELL_REACHED || c == ResolvePips.CELL_MODE;
+			require(bronze(cells.getRGB(left + 2, 0)) == bronzeRim && bronze(cells.getRGB(left, 2)) == bronzeRim,
+					"a reached and a Resolve mode pip have bronze rims, the others ink");
+		}
+		int bed = cells.getRGB(ResolvePips.CELL_EMPTY * cell + 2, 2);
+		int filled = cells.getRGB(ResolvePips.CELL_FILLED * cell + 2, 2);
+		int mode = cells.getRGB(ResolvePips.CELL_MODE * cell + 2, 2);
+		require(bed >>> 24 >= 196 && bed >>> 24 <= 218 && filled >>> 24 == 255 && (filled >> 16 & 255) > (filled >> 8 & 255) + 100
+				&& luminance(mode) > luminance(filled), "an empty pip's bed is translucent, a filled one red, a Resolve mode one brighter");
+		require(ResolvePips.x(0, 4) == 1 && ResolvePips.x(3, 4) == 25 && ResolvePips.x(0, 3) == 5 && ResolvePips.x(0, 1) == 13
+						&& ResolvePips.Y == 2, "the pips stand where the official sprites have them, fewer than four centred");
+		ResolvePips.Shown level = ResolvePips.of(2, 3, 4, -1);
+		ResolvePips.Shown modeShown = ResolvePips.of(2, 3, 4, 2);
+		require(ResolvePips.count(level) == 4 && ResolvePips.cell(level, 1) == ResolvePips.CELL_FILLED
+						&& ResolvePips.cell(level, 2) == ResolvePips.CELL_REACHED && ResolvePips.cell(level, 3) == ResolvePips.CELL_EMPTY
+						&& ResolvePips.count(modeShown) == 3 && ResolvePips.cell(modeShown, 0) == ResolvePips.CELL_MODE
+						&& ResolvePips.count(ResolvePips.NONE) == 4 && ResolvePips.cell(ResolvePips.NONE, 0) == ResolvePips.CELL_EMPTY,
+				"level 2 of a highest 3: two filled, one reached, one empty; Resolve mode at 3: three mode pips");
+
+		String hud = compact(source("client/ui/hud_power/PowerHud.java"));
+		String resolve = body(hud, "publicstaticclassResolveextendsHudElement{");
+		require(resolve.contains("GuiIconring=classic?RESOLVE_MODE:MODE_RING;")
+						&& resolve.contains("renderKanji(guiGraphics.pose(),mc,x,y,width,height,maxAchievedWidth,resolveBarFillWidth(resolveRatio,width));"),
+				"in Resolve mode the R775 look draws its own ring, the classic look the official one");
+		String kanji = body(resolve, "privatestaticvoidrenderKanji(");
+		require(kanji.contains("if(UiLook.classic()){BlitFloat.blit(pose,mc,HORIZONTAL_EMPTY.file,x,y,width,height,0,BlitFloat.NO_TINT);")
+						&& kanji.contains("intleft=x-KANJI_FRAME;inttop=y-KANJI_FRAME;")
+						&& kanji.contains("BlitFloat.blit(pose,mc,KANJI_EMPTY.file,left,top,KANJI_EMPTY.width,KANJI_EMPTY.height,0,BlitFloat.NO_TINT);"),
+				"the classic look draws the official kanji, the R775 look its own in the ink frame round the bar");
+		String pips = body(resolve, "privatestaticvoidrenderPips(");
+		require(pips.contains("if(!UiLook.classic()){") && pips.contains("PIP_CELLS,x+ResolvePips.x(i,count),y+ResolvePips.Y,")
+						&& pips.contains("ResolvePips.cell(pips,i)*ResolvePips.CELL") && pips.contains("PIPS_MODE[pips.modeLevel()-1].render(pose,x,y);"),
+				"the R775 pips are cells where the official sprites have them; the classic look keeps the official sprites");
 	}
 
+	/** The R775 look's gauges (12-20): the Stand exp and soul bars, the remote Stand's speed bar, the Hamon exercise bar. */
+	private static void verifyGauges() throws IOException {
+		String gauges = ASSETS + "v1/gauges/";
+		require(LongGauge.WIDTH == SHORT && StandExpBar.WIDTH == SHORT && LongGauge.HEIGHT == 5 && LongGauge.V_FILL == 5
+				&& LongGauge.TEXTURE_HEIGHT == 10, "the long gauges are 152 x 5, the fill under the empty gauge");
+		require(LongGauge.STAND_EXP.getPath().equals("textures/hud/v1/gauges/stand_exp.png")
+				&& LongGauge.SOUL.getPath().equals("textures/hud/v1/gauges/soul.png"), "the long gauges draw their own files");
+		BufferedImage housing = image(V1 + "bar_horizontal_mini_empty.png");
+		for (String name : new String[] {"stand_exp", "soul"}) {
+			BufferedImage im = image(gauges + name + ".png");
+			require(im.getWidth() == SHORT && im.getHeight() == 10, name + ".png is 152 x 10");
+			for (int x = 0; x < SHORT; x++) {
+				for (int y = 0; y < 5; y++) {
+					int expected = tick(x) && y >= 1 && y <= 3 ? 0xE1100D0A : housing.getRGB(x, y);
+					require(im.getRGB(x, y) == expected, name + ": the empty gauge is the mini bar's housing in ten cells, at " + x + "," + y);
+				}
+				require(alpha(im, x, 5) == 0 && alpha(im, x, 9) == 0, name + ": the fill keeps off the outline at " + x);
+				for (int y = 6; y <= 8; y++) {
+					int p = im.getRGB(x, y);
+					require(p == im.getRGB(SHORT - 1 - x, y), name + ": the fill is the same from both ends at " + x + "," + y);
+					if (x == 0 || x == SHORT - 1) {
+						require(p >>> 24 == 0, name + ": the fill keeps off the ends at row " + y);
+					}
+					else if (tick(x)) {
+						require(p == 0xB4101218, name + ": the fill's notch at " + x + "," + y);
+					}
+					else if (name.equals("stand_exp")) {
+						require(p >>> 24 == 255 && grey(p), "the exp fill is grey, for the skin's tint, at " + x + "," + y);
+					}
+					else {
+						require(p >>> 24 == 255 && hue(p) >= 50 && hue(p) <= 60 && saturation(p) > 0.5F,
+								"the soul fill is olive gold at " + x + "," + y);
+					}
+				}
+			}
+			int cells = 0;
+			for (int x = 1; x < SHORT - 1; x++) {
+				if (tick(x) || x > 1 && !tick(x - 1)) {
+					continue;
+				}
+				cells++;
+				int end = x;
+				while (!tick(end + 1) && end + 1 < SHORT - 1) {
+					end++;
+				}
+				require(end - x + 1 == 14, name + ": the cell at " + x + " is 14 wide, was " + (end - x + 1));
+				int middle = x + 6;
+				require(luminance(im.getRGB(middle, 6)) > luminance(im.getRGB(middle, 7))
+								&& luminance(im.getRGB(middle, 7)) > luminance(im.getRGB(middle, 8)),
+						name + ": the cell at " + x + " is lighter above than below");
+				require(luminance(im.getRGB(x, 7)) < luminance(im.getRGB(middle, 7)) && luminance(im.getRGB(end, 7)) < luminance(im.getRGB(middle, 7)),
+						name + ": the cell at " + x + " ends a tone down");
+				double top = 0;
+				for (int c = x; c <= end; c++) {
+					top = Math.max(top, luminance(im.getRGB(c, 6)));
+				}
+				int run = 0;
+				for (int c = x; c <= end; c++) {
+					run = luminance(im.getRGB(c, 6)) == top ? run + 1 : 0;
+					require(run <= 4, name + ": the light row of the cell at " + x + " is broken, not a line");
+				}
+			}
+			require(cells == 10, name + " has ten cells, had " + cells);
+		}
+
+		BufferedImage speed = image(gauges + "stand_movement_speed.png");
+		require(speed.getWidth() == 32 && speed.getHeight() == 16, "the speed gauge file holds the empty and the full gauge, 16 x 16 each");
+		int[] segments = {speed.getRGB(23, 2), speed.getRGB(23, 7), speed.getRGB(23, 12)};
+		require(luminance(segments[0]) > luminance(segments[1]) && luminance(segments[1]) > luminance(segments[2]),
+				"the speed fill is in three steps, lighter higher up");
+		for (int y = 0; y < 16; y++) {
+			for (int x = 0; x < 16; x++) {
+				int empty = speed.getRGB(x, y);
+				int full = speed.getRGB(16 + x, y);
+				require(empty == speed.getRGB(15 - x, y) && full == speed.getRGB(31 - x, y), "the speed gauge is even at " + x + "," + y);
+				require((empty >>> 24 == 0 || empty >>> 24 == 0xCE || empty >>> 24 == 255) && (full >>> 24 == 0 || full >>> 24 == 255),
+						"no soft pixel in the speed gauge at " + x + "," + y);
+				require(x >= 5 && x <= 10 || empty >>> 24 == 0 && full >>> 24 == 0, "the speed gauge is 6 wide, at 5..10");
+				boolean inside = x >= 6 && x <= 9 && y >= 1 && y <= 14;
+				if (!inside) {
+					require(empty == full, "the full speed gauge's frame is the empty one's at " + x + "," + y);
+					continue;
+				}
+				int segment = y <= 4 ? 0 : y <= 9 ? 1 : 2;
+				require(empty >>> 24 == 0xCE, "the empty speed gauge's trough is translucent at " + x + "," + y);
+				require(full >>> 24 == 255 && (full & 255) > (full >> 16 & 255), "the speed fill is cyan blue at " + x + "," + y);
+				require(x == 7 || x == 8 ? full == segments[segment] : luminance(full) < luminance(segments[segment]),
+						"the speed fill's steps are darker at their sides, at " + x + "," + y);
+			}
+		}
+		require((speed.getRGB(5, 0) >>> 24) == 0 && speed.getRGB(5, 1) == 0xFF120F0C && speed.getRGB(6, 0) == 0xFF120F0C
+				&& bronze(speed.getRGB(7, 0)) && bronze(speed.getRGB(8, 15)), "the speed gauge is outlined in ink, cut at the corners, a bronze point at each end");
+
+		BufferedImage exercise = image(gauges + "hamon_exercise.png");
+		require(exercise.getWidth() == 92 && exercise.getHeight() == 14, "the exercise bar file holds the empty bar and its fill, 92 x 7 each");
+		for (int y = 0; y < 7; y++) {
+			for (int x = 0; x < 92; x++) {
+				int empty = exercise.getRGB(x, y);
+				int fill = exercise.getRGB(x, 7 + y);
+				require(empty == exercise.getRGB(91 - x, y), "the exercise bar is even at " + x + "," + y);
+				if (x < 2 || x > 89 || y < 2 || y > 4) {
+					require(empty == fill, "the exercise fill's frame is the empty bar's at " + x + "," + y);
+					continue;
+				}
+				require(empty >>> 24 == 0xCE, "the exercise bar's trough is translucent at " + x + "," + y);
+				require(fill >>> 24 == 255 && (fill & 255) > (fill >> 16 & 255) + 60, "the exercise fill is a deep Hamon blue at " + x + "," + y);
+			}
+		}
+		require((exercise.getRGB(0, 0) >>> 24) == 0 && exercise.getRGB(1, 0) == 0xFF120F0C && exercise.getRGB(0, 3) == 0xFF120F0C
+				&& bronze(exercise.getRGB(1, 1)) && bronze(exercise.getRGB(3, 1)) && bronze(exercise.getRGB(1, 3))
+				&& !bronze(exercise.getRGB(4, 1)), "the exercise bar is outlined in ink with 3 px bronze ends");
+
+		String exp = compact(source("client/ui/hud_misc/StandExpBar.java"));
+		require(body(exp, "privatestaticvoidrenderBar(").contains(
+						"if(!UiLook.classic()){LongGauge.render(guiGraphics,mc,LongGauge.STAND_EXP,x,y,filled,color);return;}"),
+				"the R775 look draws its Stand exp gauge, the classic look the official bar");
+		String soul = compact(source("subsystems/soul/client/ControllerSoul.java"));
+		String soulBar = body(soul, "publicstaticvoidrenderSoulBar(");
+		require(soulBar.contains("LongGauge.render(guiGraphics,Minecraft.getInstance(),LongGauge.SOUL,xPos,yPos,fill,BlitFloat.NO_TINT);")
+						&& !soulBar.contains("blit("), "both looks draw the R775 soul gauge (there is no official one)");
+		String gauge = compact(source("client/ui/hud_misc/LongGauge.java"));
+		require(gauge.contains("RenderSystem.enableBlend();RenderSystem.defaultBlendFunc();")
+						&& gauge.contains("0,V_FILL,shown,HEIGHT,WIDTH,TEXTURE_HEIGHT,fillTint);")
+						&& gauge.contains("0,0,WIDTH,HEIGHT,WIDTH,TEXTURE_HEIGHT,BlitFloat.NO_TINT);"),
+				"a long gauge blends its translucent trough and tints only its fill");
+		String controller = compact(source("subsystems/entity_puppetcontrol/client/stand/ClientStandController.java"));
+		String speedBar = body(controller, "publicstaticvoidrenderSpeedBar(");
+		require(speedBar.contains("if(!UiLook.classic()){renderSpeedGauge(guiGraphics,mc,x,y,speed,color);return;}")
+						&& speedBar.contains("ONE_MINUS_DST_COLOR") && speedBar.contains("SPEED_BAR_EMPTY") && speedBar.contains("SPEED_BAR_FULL"),
+				"the R775 look draws its speed gauge, the classic look the official one with its inverted blend");
+		String speedGauge = body(controller, "privatestaticvoidrenderSpeedGauge(");
+		require(!speedGauge.contains("ONE_MINUS") && speedGauge.contains("RenderSystem.defaultBlendFunc();")
+						&& speedGauge.contains("floatfillY=SPEED_GAUGE_FILL_TOP+SPEED_GAUGE_FILL_HEIGHT*(1-height);")
+						&& speedGauge.contains("floatshown=SPEED_GAUGE_FILL_TOP+SPEED_GAUGE_FILL_HEIGHT-fillY;")
+						&& controller.contains("SPEED_GAUGE_FILL_TOP=1;") && controller.contains("SPEED_GAUGE_FILL_HEIGHT=14;")
+						&& controller.contains("SPEED_GAUGE=JojoMod.resLoc(\"textures/hud/v1/gauges/stand_movement_speed.png\");"),
+				"the R775 speed gauge blends plainly and fills the 14 rows inside its frame");
+		String hamon = compact(source("impl/powers/hamon/client/HamonTrainingHudFeedback.java"));
+		String exerciseBar = body(hamon, "privatestaticvoidrenderExerciseBar(");
+		require(exerciseBar.contains("intfillWidth=Math.min(EXERCISE_FILL_WIDTH,EXERCISE_FILL_WIDTH*ticks/maxTicks);")
+						&& exerciseBar.contains("EXERCISE_GAUGE,x+2,y+2,fillWidth,3,1,2,EXERCISE_BAR_HEIGHT+2,fillWidth,3,")
+						&& hamon.contains("EXERCISE_FILL_WIDTH=88;")
+						&& hamon.contains("EXERCISE_GAUGE=JojoMod.resLoc(\"textures/hud/v1/gauges/hamon_exercise.png\");"),
+				"the exercise bar fills the 88 x 3 inside its frame");
+	}
+
+	private static boolean kanjiShape(BufferedImage official, int x, int y) {
+		return x >= 0 && y >= 0 && x < official.getWidth() && y < official.getHeight() && alpha(official, x, y) != 0;
+	}
+
+	/** A cell seam of the bar: the ticks and the 50 % seam at 75..76. */
 	private static boolean tick(int x) {
-		for (int t : TICKS) {
-			if (t == x) {
+		return contains(MINI_NOTCHES, x);
+	}
+
+	private static boolean contains(int[] values, int x) {
+		for (int v : values) {
+			if (v == x) {
 				return true;
 			}
 		}
-		return x == SteelBars.CLASP_X || x == SteelBars.CLASP_X + 1;
+		return false;
+	}
+
+	private static boolean bronze(int argb) {
+		return argb >>> 24 == 255 && contains(BRONZE, argb & 0xFFFFFF);
+	}
+
+	/** The spec's relative luminance, 0..1. */
+	private static double luminance(int argb) {
+		return (0.2126 * (argb >> 16 & 255) + 0.7152 * (argb >> 8 & 255) + 0.0722 * (argb & 255)) / 255;
 	}
 
 	private static int alpha(BufferedImage im, int x, int y) {

@@ -470,7 +470,7 @@ public class StandSkillsScreen extends Screen implements IJojoMenuScreen {
 			BlitFloat.blit(guiGraphics.pose(), minecraft, icon, spriteX, spriteY, 16, 16, 0,
 					unlocked ? BlitFloat.NO_TINT : 0x40404040);
 			if (ratio > 0 && steel) {
-				SlotFrames.renderCooldownVeil(guiGraphics, spriteX, spriteY, ratio);
+				SlotFrames.renderPaperCooldownVeil(guiGraphics, spriteX, spriteY, ratio);
 				RenderSystem.enableBlend();
 				RenderSystem.defaultBlendFunc();
 			}

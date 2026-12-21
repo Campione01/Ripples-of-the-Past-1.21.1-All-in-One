@@ -9,6 +9,8 @@ import rotp.core.client.ClientProxy;
 import rotp.core.client.ui.hud_layout.CoreHudLayout;
 import rotp.core.client.ui.hud_layout.HudLayout;
 import rotp.core.client.ui.hud_layout.Placement;
+import rotp.core.client.ui.hud_misc.LongGauge;
+import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.core.JojoMod;
 import rotp.core.network.c2s.ClRemovePlayerSoulEntityPacket;
@@ -42,10 +44,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 @EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
 public final class ControllerSoul {
-	private static final ResourceLocation SOUL_BAR_BACKGROUND = JojoMod.resLoc("textures/hud/soul_bar_background.png");
-	private static final ResourceLocation SOUL_BAR_PROGRESS = JojoMod.resLoc("textures/hud/soul_bar_progress.png");
 	private static final int SOUL_BAR_WIDTH = 152;
-	private static final int SOUL_BAR_HEIGHT = 5;
 	private static final Component SKIP_PROMPT = Component.translatable(
 			"jojo_ripples.message.skip_soul_ascension", Component.keybind("key.jump"));
 	// 1.16 took the prompt off the action bar through reflection, and only while it was still the message there
@@ -152,7 +151,8 @@ public final class ControllerSoul {
 		}
 	}
 
-	// in the experience bar's place when the HUD layout gives it the slot; moved, it draws even where another mod took the layer
+	// in the experience bar's place when the HUD layout gives it the slot; moved, it draws even where another mod took the layer.
+	// The official port has no soul timer, so there is no classic variant: both looks draw this one
 	@SubscribeEvent(priority = EventPriority.HIGHEST, receiveCanceled = true)
 	public static void renderSoulTimer(RenderGuiLayerEvent.Pre event) {
 		Minecraft mc = Minecraft.getInstance();
@@ -185,15 +185,12 @@ public final class ControllerSoul {
 		return ownSoulOnCamera(mc) != null && !mc.options.hideGui;
 	}
 
-	/** The bar in the experience bar's place, {@code left} of the soul's life span left. */
+	/** The antique bronze gauge in the experience bar's place, in both looks, {@code left} of the soul's life span left. */
 	public static void renderSoulBar(GuiGraphics guiGraphics, float left) {
 		int xPos = guiGraphics.guiWidth() / 2 - SOUL_BAR_WIDTH / 2;
 		int yPos = guiGraphics.guiHeight() - 32 + 3;
 		int fill = Mth.clamp((int) (left * (SOUL_BAR_WIDTH + 1)), 0, SOUL_BAR_WIDTH);
-		guiGraphics.blit(SOUL_BAR_BACKGROUND, xPos, yPos, 0, 0, SOUL_BAR_WIDTH, SOUL_BAR_HEIGHT, SOUL_BAR_WIDTH, SOUL_BAR_HEIGHT);
-		if (fill > 0) {
-			guiGraphics.blit(SOUL_BAR_PROGRESS, xPos, yPos, 0, 0, fill, SOUL_BAR_HEIGHT, SOUL_BAR_WIDTH, SOUL_BAR_HEIGHT);
-		}
+		LongGauge.render(guiGraphics, Minecraft.getInstance(), LongGauge.SOUL, xPos, yPos, fill, BlitFloat.NO_TINT);
 	}
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)

@@ -6,12 +6,14 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
 import rotp.core.client.input.controlscheme.WheelExtraRowRules;
 import rotp.core.client.input.controlscheme.WheelPlacementRules;
 import rotp.core.client.input.controlscheme.WheelPlacementRules.Box;
+import rotp.core.client.ui.hud_layout.CoreHudLayout;
 
 /**
  * Pure layout and interaction-rule check for the ability selection wheel against the HUD skill bar
@@ -43,6 +45,15 @@ public final class WheelSkillBarLayoutSmokeTest {
 			{ 2560, 1440 },
 			{ 3840, 2400 }
 	};
+
+	/** The windows and GUI scales the bar and every wheel are checked at in both looks; the last is the live check's own. */
+	private static final int[][] OPEN_WHEEL_WINDOWS = {
+			{ 1920, 1080 },
+			{ 2560, 1440 },
+			{ 3840, 2400 },
+			{ 1536, 960 }
+	};
+	private static final int[] OPEN_WHEEL_SCALES = { 2, 3, 4, 5 };
 
 	private WheelSkillBarLayoutSmokeTest() {}
 
@@ -141,6 +152,12 @@ public final class WheelSkillBarLayoutSmokeTest {
 			System.out.println(line);
 		}
 
+		for (String err : checkBarUnderOpenWheels()) {
+			String line = "[FAIL] open-wheel -> " + err;
+			failures.add(line);
+			System.out.println(line);
+		}
+
 		System.out.printf(Locale.ROOT,
 				"WheelSkillBarLayoutSmokeTest summary: %d layout cases checked, %d passed, %d total failures%n",
 				total, passed, failures.size());
@@ -148,6 +165,151 @@ public final class WheelSkillBarLayoutSmokeTest {
 		if (!failures.isEmpty()) {
 			throw new IllegalStateException("WheelSkillBarLayoutSmokeTest failed (" + failures.size() + " failures)");
 		}
+	}
+
+	/** A wheel drawn in the middle of the screen at its full size, wherever the bar is: its disc and what it draws from the centre. */
+	private record MiddleWheel(String name, double discRadius, List<Box> boxes) {
+		boolean covers(int cx, int cy, List<Box> bars) {
+			for (Box bar : bars) {
+				if (discRadius > 0 && circleOverlapsBox(cx, cy, discRadius, bar)) {
+					return true;
+				}
+				for (Box box : boxes) {
+					if (boxesOverlap(new Box(cx + box.x(), cy + box.y(), box.width(), box.height()), bar)) {
+						return true;
+					}
+				}
+			}
+			return false;
+		}
+	}
+
+	/**
+	 * No wheel shows the skill bar through its sectors, in either look. The ability wheel keeps off the bar. The add-ons'
+	 * wheels stay in the middle of the screen, where a full bar reaches under them at some sizes: it is not drawn meanwhile.
+	 */
+	private static List<String> checkBarUnderOpenWheels() {
+		List<String> errors = new ArrayList<>();
+		int[] digits = { 5, 5, 5, 5, 5, 5, 5, 5 };
+		List<MiddleWheel> middleWheels = List.of(
+				new MiddleWheel("quick/plunder wheel", DISC_RADIUS, WheelPlacementRules.ring(8, digits, LINE_HEIGHT, true)),
+				new MiddleWheel("ACT wheel", 0, List.of(new Box(-62, -70, 125, 24), new Box(-13, -44, 26, 26),
+						new Box(18, -13, 26, 26), new Box(-44, -13, 26, 26), new Box(-13, 18, 26, 26))));
+		boolean hidden = hidesSkillBarByDefault();
+		int[] reached = new int[middleWheels.size()];
+		int cases = 0;
+		for (int[] window : OPEN_WHEEL_WINDOWS) {
+			for (int requestedScale : OPEN_WHEEL_SCALES) {
+				int effectiveScale = calculateGuiScale(window[0], window[1], requestedScale);
+				int guiW = ceilDiv(window[0], effectiveScale);
+				int guiH = ceilDiv(window[1], effectiveScale);
+				for (boolean classic : new boolean[] { false, true }) {
+					String at = String.format(Locale.ROOT, "%dx%d GUI %d (%dx%d) %s", window[0], window[1], requestedScale,
+							guiW, guiH, classic ? "classic" : "R775");
+					for (int[] bar : new int[][] { { 3, 10, 0 }, { 3, 11, 0 }, { 2, 10, 2 }, { 6, 10, 2 }, { 2, 8, 0 } }) {
+						int[] binds = new int[bar[0]];
+						Arrays.fill(binds, 2);
+						List<Box> bars = buildSkillBar(CoreHudLayout.skillBarY(classic), binds, bar[1], bar[2]);
+						String barName = bar[0] + " binds, " + bar[1] + " slots, row of " + bar[2];
+						cases++;
+						if (abilityWheelCoversBar(guiW, guiH, bars, bar[1], bar[2], classic)) {
+							errors.add(at + ": the ability wheel lies over the skill bar (" + barName + ")");
+						}
+						for (int i = 0; i < middleWheels.size(); i++) {
+							cases++;
+							if (middleWheels.get(i).covers(guiW / 2, guiH / 2, bars)) {
+								reached[i]++;
+								if (!hidden) {
+									errors.add(at + ": the skill bar (" + barName + ") shows through the "
+											+ middleWheels.get(i).name());
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+		for (int i = 0; i < reached.length; i++) {
+			if (reached[i] == 0) {
+				errors.add("no size has the skill bar reach under the " + middleWheels.get(i).name() + ": the check proves nothing");
+			}
+		}
+		errors.addAll(checkHiddenBarWiring());
+		System.out.printf(Locale.ROOT,
+				"open wheels: %d cases at GUI scales 2..5, the bar reaches under the quick/plunder wheel in %d and the ACT wheel in %d, hidden there: %b%n",
+				cases, reached[0], reached[1], hidden);
+		return errors;
+	}
+
+	/** The ability wheel as each look draws it, where WheelPlacementRules puts it: its disc, icons, key labels and extra row. */
+	private static boolean abilityWheelCoversBar(int guiW, int guiH, List<Box> bars, int sectors, int extraSlots, boolean classic) {
+		int[] labels = new int[sectors];
+		for (int i = 0; i < sectors; i++) {
+			labels[i] = i < 10 ? 5 : -1;
+		}
+		int[] extraLabels = new int[extraSlots];
+		Arrays.fill(extraLabels, -1);
+		int disc = classic ? WheelPlacementRules.DISC_RADIUS : WheelPlacementRules.DISC_RADIUS_R775;
+		List<Box> ring = classic ? WheelPlacementRules.ring(sectors, labels, LINE_HEIGHT, true)
+				: WheelPlacementRules.ring(sectors, labels, LINE_HEIGHT, true, WheelPlacementRules.FRAME_SIZE_R775,
+						WheelPlacementRules.DIGIT_RADIUS_R775);
+		List<Box> extra = extraSlots == 0 ? List.of()
+				: WheelPlacementRules.extraRow(extraSlots, extraLabels, 68, LINE_HEIGHT, classic ? EXTRA_ROW_HIGHLIGHT_SCALE : 1.0);
+		WheelPlacementRules.Placement at = WheelPlacementRules.place(guiW, guiH, bars, ring, extra, disc);
+		if (circleOverlapsAny(at.centreX(), at.centreY(), disc * (double) at.scale(), bars)) {
+			return true;
+		}
+		List<Box> drawn = new ArrayList<>(ring);
+		drawn.addAll(extra);
+		for (Box box : drawn) {
+			if (overlapsAny(scaleRelativeBox(box, at.centreX(), at.centreY(), at.scale()), bars)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** What a wheel screen that says nothing about the bar gets, as the add-ons' wheels. */
+	private static boolean hidesSkillBarByDefault() {
+		try {
+			Method method = ScreenLetsUseWASD.class.getMethod("hidesSkillBar");
+			return (boolean) method.invoke(new ScreenLetsUseWASD() {});
+		}
+		catch (NoSuchMethodException e) {
+			return false;
+		}
+		catch (ReflectiveOperationException e) {
+			throw new IllegalStateException("Failed to ask ScreenLetsUseWASD.hidesSkillBar", e);
+		}
+	}
+
+	private static List<String> checkHiddenBarWiring() {
+		List<String> errors = new ArrayList<>();
+		Path ui = Path.of("src/main/java/rotp/core/client/ui");
+		try {
+			String controls = compactSource(ui.resolve("hud_power/PowerHudControlsElement.java"));
+			if (!controls.contains("if(!ScreenLetsUseWASD.skillBarHiddenBy(mc.screen)){this.renderControls(")
+					|| !controls.contains("drawnBox=drawnBox(font.lineHeight);}if(!shown.hudOpen()){")) {
+				errors.add("PowerHudControlsElement.renderElement draws the bar under a wheel, or drops more than the drawing");
+			}
+			if (!compactSource(ui.resolve("ScreenLetsUseWASD.java")).contains(
+					"returnscreeninstanceofScreenLetsUseWASDoverHud&&overHud.hidesSkillBar();")) {
+				errors.add("ScreenLetsUseWASD.skillBarHiddenBy does not ask the open screen");
+			}
+			for (String keepsBar : List.of("AbilitySelectionWheel.java", "screen_jojomenu/GoldExperienceChooseLifeformScreen.java")) {
+				if (!compactSource(ui.resolve(keepsBar)).contains("@OverridepublicbooleanhidesSkillBar(){returnfalse;}")) {
+					errors.add(keepsBar + " no longer keeps the skill bar shown");
+				}
+			}
+		}
+		catch (IOException e) {
+			errors.add("Cannot read the HUD sources: " + e.getMessage());
+		}
+		return errors;
+	}
+
+	private static String compactSource(Path file) throws IOException {
+		return Files.readString(file, StandardCharsets.UTF_8).replaceAll("\\s+", "");
 	}
 
 	/** Mirrors Minecraft Window.calculateScale(guiScale, false) enforcing the 320x240 GUI minimum. */
@@ -759,19 +921,23 @@ public final class WheelSkillBarLayoutSmokeTest {
 
 	/** Pure PowerHudControlsElement.barBounds computation at default HUD position (4, 44). */
 	private static List<Box> buildSkillBar(int[] bindSlotCounts, int hotbarSlots, int extraRowSlots) {
+		return buildSkillBar(BAR_Y, bindSlotCounts, hotbarSlots, extraRowSlots);
+	}
+
+	private static List<Box> buildSkillBar(int top, int[] bindSlotCounts, int hotbarSlots, int extraRowSlots) {
 		List<Box> rows = new ArrayList<>();
 		int y = 0;
 		for (int slots : bindSlotCounts) {
-			rows.add(new Box(BAR_X, BAR_Y + y, BIND_KEY_WIDTH + slots * SLOT_SIZE + 2, SLOT_SIZE + 2));
+			rows.add(new Box(BAR_X, top + y, BIND_KEY_WIDTH + slots * SLOT_SIZE + 2, SLOT_SIZE + 2));
 			y += SLOT_SIZE + 2;
 		}
 		y += SECTION_GAP;
 		int hotbarHeight = SLOT_SIZE + 2 + LINE_HEIGHT + 2;
-		rows.add(new Box(BAR_X, BAR_Y + y, HOTBAR_KEY_WIDTH + hotbarSlots * SLOT_SIZE + 4, hotbarHeight));
+		rows.add(new Box(BAR_X, top + y, HOTBAR_KEY_WIDTH + hotbarSlots * SLOT_SIZE + 4, hotbarHeight));
 		y += hotbarHeight;
 		if (extraRowSlots > 0) {
 			y += SECTION_GAP;
-			rows.add(new Box(BAR_X, BAR_Y + y, HOTBAR_KEY_WIDTH + extraRowSlots * SLOT_SIZE + 4, hotbarHeight));
+			rows.add(new Box(BAR_X, top + y, HOTBAR_KEY_WIDTH + extraRowSlots * SLOT_SIZE + 4, hotbarHeight));
 		}
 		return rows;
 	}

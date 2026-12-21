@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import javax.imageio.ImageIO;
 
@@ -17,11 +18,11 @@ import rotp.core.powersystem.ability.condition.ConditionCheck;
 import net.minecraft.resources.ResourceLocation;
 
 /**
- * The HUD's skill bar in its two looks (owner 12-15). The R775 look, the default: a slot frame per slot by what it does
- * (SkillBarFrames), the picked slot's ring, the stepped pick pulse on its outline, the held-ready pins, the dark cooldown
- * veil, the arrows of the compact bar, no instruction line. The classic look: the official port's hotbar pieces
- * (ClassicHotbarSmokeTest), the gold recalled fill and the switch hint. Checks the rules, the layout of each look and
- * that the bar draws each look. Run by WheelFramesSmokeTest.
+ * The HUD's skill bar in its two looks (owner 12-15). The R775 look, the default: the connected row with a quiet divider
+ * between its slots (12-20), a slot frame over a slot by what it does (SkillBarFrames), the picked slot's ring, the stepped
+ * pick pulse on its outline, the lit held-ready ring, the dark cooldown veil, the arrows of the compact bar, no instruction
+ * line. The classic look: the official port's hotbar pieces (ClassicHotbarSmokeTest), the gold recalled fill and the
+ * switch hint. Checks the rules, the layout of each look and that the bar draws each look. Run by WheelFramesSmokeTest.
  */
 public final class SkillBarFramesSmokeTest {
 	private static final String FRAMES = "src/main/resources/assets/jojo_ripples/" + SlotFrameAtlas.TEXTURE;
@@ -56,7 +57,7 @@ public final class SkillBarFramesSmokeTest {
 		require(SkillBarFrames.slotFrame(true, true, true, false, true, true) == SlotFrameAtlas.Frame.LOCKED, "a locked slot shows the lock first");
 		require(SkillBarFrames.slotFrame(false, true, true, false, true, false) == SlotFrameAtlas.Frame.HELD
 				&& SkillBarFrames.slotFrame(false, true, true, false, true, true) == SlotFrameAtlas.Frame.HELD_LIT,
-				"a held-ready slot shows its green frame, its pins lit every other beat");
+				"a held-ready slot shows its green frame, lit every other beat");
 		require(SkillBarFrames.slotFrame(false, false, true, false, true, true) == SlotFrameAtlas.Frame.RECALLED,
 				"a skill going on with the Stand recalled shows its amber frame");
 		require(SkillBarFrames.slotFrame(false, false, false, false, true, false) == SlotFrameAtlas.Frame.UNUSABLE,
@@ -65,13 +66,13 @@ public final class SkillBarFramesSmokeTest {
 				"a usable slot cooling down shows the cooldown frame");
 		require(SkillBarFrames.slotFrame(false, false, false, true, false, false) == SlotFrameAtlas.Frame.NORMAL
 				&& SkillBarFrames.slotFrame(false, false, false, true, false, true) == SlotFrameAtlas.Frame.NORMAL,
-				"a slot at rest shows the steel frame, the held beat aside");
+				"a slot at rest shows the plain frame, the held beat aside");
 	}
 
 	private static void verifyPickFrames() {
 		require(SkillBarFrames.pickFrame(true, true, false) == SlotFrameAtlas.Frame.PICKED_HELD
 				&& SkillBarFrames.pickFrame(true, false, true) == SlotFrameAtlas.Frame.PICKED_HELD_LIT,
-				"the picked slot held ready rings green (1.16's green selection), its pins pulsing");
+				"the picked slot held ready rings green (1.16's green selection), its ring pulsing");
 		require(SkillBarFrames.pickFrame(false, true, false) == SlotFrameAtlas.Frame.PICKED_TINT
 				&& SkillBarFrames.pickFrame(false, true, true) == SlotFrameAtlas.Frame.PICKED_TINT,
 				"an add-on's tint goes on the neutral ring");
@@ -90,7 +91,7 @@ public final class SkillBarFramesSmokeTest {
 		require(SkillBarFrames.PICK_PULSE_TICKS == 10.0F, "the pick pulse runs 10 ticks");
 		require(SkillBarFrames.HELD_PULSE_MILLIS == 200L && !SkillBarFrames.heldLit(0L) && !SkillBarFrames.heldLit(199L)
 				&& SkillBarFrames.heldLit(200L) && SkillBarFrames.heldLit(399L) && !SkillBarFrames.heldLit(400L),
-				"the held pins change every 4 ticks");
+				"the held ring changes every 4 ticks");
 	}
 
 	/** The frame's usable state follows the icon's tint: a queued press and a held key's own press are usable. */
@@ -116,6 +117,9 @@ public final class SkillBarFramesSmokeTest {
 		BufferedImage atlas = ImageIO.read(Path.of(System.getProperty("user.dir")).resolve(FRAMES).toFile());
 		SlotFrameAtlas.Frame held = SlotFrameAtlas.Frame.PICKED_HELD;
 		SlotFrameAtlas.Frame lit = SlotFrameAtlas.Frame.PICKED_HELD_LIT;
+		int heldRim = atlas.getRGB(held.u + 11, held.v + 1);
+		int heldPin = atlas.getRGB(held.u + 1, held.v + 2);
+		int litPin = atlas.getRGB(lit.u + 1, lit.v + 2);
 		int differ = 0;
 		for (int y = 0; y < lit.size; y++) {
 			for (int x = 0; x < lit.size; x++) {
@@ -123,14 +127,15 @@ public final class SkillBarFramesSmokeTest {
 				int b = atlas.getRGB(lit.u + x, lit.v + y);
 				if (a != b) {
 					differ++;
-					require(b == 0xFFFFFFFF && (a & 0xFFFFFF) == 0xA8FFB8, "only the pins light, in white: " + x + "," + y);
+					require(a == heldRim && b == heldPin || a == heldPin && b == litPin,
+							"only the rim and its pins light, a step each, the rim to the pins' green: " + x + "," + y);
 				}
 			}
 		}
-		require(differ == 8, "the lit ring lights its eight corner pins: " + differ);
+		require(differ == 64 + 8 && light(litPin) > light(heldPin), "the lit ring lights its rim and eight corner pins: " + differ);
 		require(alpha(atlas, lit.u + 11, lit.v + 11) == 0, "the lit ring is open in the middle");
-		require((rgb(atlas, SlotFrameAtlas.Frame.PICKED.u + 11, SlotFrameAtlas.Frame.PICKED.v + 1)) == 0xE8B838
-				&& rgb(atlas, held.u + 11, held.v + 1) == 0x3ED664, "the picked ring in gold, held ready in emerald");
+		require((rgb(atlas, SlotFrameAtlas.Frame.PICKED.u + 11, SlotFrameAtlas.Frame.PICKED.v + 1)) == 0xC49A3B
+				&& (heldRim & 0xFFFFFF) == 0x4E9A54, "the picked ring in sunk gold, held ready in muted jade");
 		int neutral = rgb(atlas, SlotFrameAtlas.Frame.PICKED_TINT.u + 11, SlotFrameAtlas.Frame.PICKED_TINT.v + 1);
 		require((neutral >> 16) == (neutral & 255) && (neutral >> 8 & 255) == (neutral & 255), "the tinted ring is grey to take any tint");
 		for (SlotFrameAtlas.Frame frame : new SlotFrameAtlas.Frame[] { SlotFrameAtlas.Frame.NORMAL, SlotFrameAtlas.Frame.COOLDOWN,
@@ -140,6 +145,85 @@ public final class SkillBarFramesSmokeTest {
 		}
 		require(SlotFrameAtlas.Frame.PICKED.size == 22 && SlotFrameAtlas.Frame.PICKED.inset() == 3,
 				"the picked ring is 22 px, a pixel over each neighbour's edge");
+		verifyRow(atlas);
+		verifyRowDividers(atlas);
+	}
+
+	/**
+	 * The connected row (12-20): one band of ink, rim and dark well under all the slots, as tall as the picked ring and a
+	 * pixel past the frames at each end, pinned in bronze at its two ends only; its middle tile runs on without a seam.
+	 */
+	private static void verifyRow(BufferedImage atlas) {
+		SlotFrameAtlas.Sprite row = SlotFrameAtlas.Sprite.ROW;
+		int end = SlotFrameAtlas.ROW_END;
+		int tile = row.width - 2 * end;
+		require(row.height == SlotFrameAtlas.Frame.PICKED.size && tile % 2 == 0 && SlotFrameAtlas.rowWidth(3) == 62
+				&& SlotFrameAtlas.rowWidth(1) == SlotFrameAtlas.Frame.PICKED.size, "the row is a 3-slice as tall as the picked ring");
+		int pin = atlas.getRGB(row.u + 1, row.v + 1);
+		require(alpha(atlas, row.u, row.v) == 0 && rgb(atlas, row.u + 1, row.v) == 0x120F0C && (pin & 0xFFFFFF) == 0x876E42,
+				"the row's ends are cut, inked and pinned");
+		for (int y = 0; y < row.height; y++) {
+			require(atlas.getRGB(row.u + end, row.v + y) == atlas.getRGB(row.u + row.width - end, row.v + y)
+							&& atlas.getRGB(row.u + end - 1, row.v + y) == atlas.getRGB(row.u + row.width - end - 1, row.v + y),
+					"the middle tile runs on from the left end, into itself and into the right end, at row " + y);
+			for (int x = 0; x < row.width; x++) {
+				int here = atlas.getRGB(row.u + x, row.v + y);
+				require(here == atlas.getRGB(row.u + row.width - 1 - x, row.v + row.height - 1 - y), "the row is the same turned half round");
+				require(x < end || x >= row.width - end || here != pin, "no pin between the slots, at " + x + "," + y);
+			}
+		}
+		for (int slots = 1; slots <= 10; slots++) {
+			int at = 0;
+			List<int[]> pieces = SlotFrameAtlas.rowPieces(slots);
+			for (int i = 0; i < pieces.size(); i++) {
+				int[] piece = pieces.get(i);
+				boolean first = i == 0;
+				boolean last = i == pieces.size() - 1;
+				require(piece[0] == at && piece[2] > 0 && piece[2] % 2 == 0
+								&& piece[1] == (first ? 0 : last ? row.width - end : end) && piece[2] <= (first || last ? end : tile),
+						slots + " slots: the row's pieces follow on, ends at the ends, whole or even cut tiles between");
+				at += piece[2];
+			}
+			require(at == SlotFrameAtlas.rowWidth(slots), slots + " slots: the row spans its slots");
+		}
+		require(SlotFrameAtlas.rowPieces(0).isEmpty(), "no slots, no row");
+	}
+
+	/**
+	 * The dividers: where two slots of the row meet, a dark stone line from rail to rail inside the row's ink, with no bronze
+	 * in it and a pixel clear of the icons on both sides, under the state frames and the icons.
+	 */
+	private static void verifyRowDividers(BufferedImage atlas) {
+		SlotFrameAtlas.Sprite row = SlotFrameAtlas.Sprite.ROW;
+		SlotFrameAtlas.Sprite line = SlotFrameAtlas.Sprite.ROW_DIVIDER;
+		int middle = row.u + SlotFrameAtlas.ROW_END;
+		require(line.width == 2 && line.height == row.height - 2 && rgb(atlas, middle, row.v) == 0x120F0C
+				&& rgb(atlas, middle, row.v + row.height - 1) == 0x120F0C, "the divider spans the row inside its ink");
+		for (int y = -1; y <= line.height; y++) {
+			for (int x = -1; x <= line.width; x++) {
+				int here = atlas.getRGB(line.u + x, line.v + y);
+				if (x < 0 || x == line.width || y < 0 || y == line.height) {
+					require(here >>> 24 == 0, "nothing beside the divider in the atlas, at " + x + "," + y);
+					continue;
+				}
+				require(here == (y == 0 || y == line.height - 1 ? 0xFF2B2723 : 0xD02B2622),
+						"the divider is dark stone, a dot on each rail, at " + x + "," + y + ": " + Integer.toHexString(here));
+			}
+		}
+		for (int slots = 0; slots <= 10; slots++) {
+			int[] dividers = SlotFrameAtlas.rowDividers(slots);
+			require(dividers.length == Math.max(0, slots - 1), slots + " slots: a divider between each two, none at the ends");
+			for (int i = 0; i < dividers.length; i++) {
+				int iconEnd = i * PowerHudControlsElement.SLOT_WIDTH + 3 + SlotFrameAtlas.ICON;
+				int nextIcon = (i + 1) * PowerHudControlsElement.SLOT_WIDTH + 3;
+				require(dividers[i] - iconEnd == 1 && nextIcon - (dividers[i] + line.width) == 1,
+						"the divider after slot " + i + " is a pixel clear of both icons: " + dividers[i]);
+			}
+		}
+		String drawn = body(compact(source("client/ui/hud_power/SlotFrames.java")), "publicstaticvoidrenderRow(");
+		require(drawn.endsWith("for(intdivider:SlotFrameAtlas.rowDividers(slots)){"
+				+ "renderSprite(pose,x+divider,y+1,SlotFrameAtlas.Sprite.ROW_DIVIDER,tint);}}"),
+				"the row draws its dividers over its band, in the bar's own alpha");
 	}
 
 	/** The compact bar's arrows: 2 px off the frames on both sides, inside the room they take, level with the frames. */
@@ -195,8 +279,16 @@ public final class SkillBarFramesSmokeTest {
 		String controls = body(hud, "publicvoidrenderControls(");
 		require(controls.contains("booleansteel=!UiLook.classic();")
 				&& count(controls, "if(!steel){renderClassicBindRow(") + count(controls, "if(!steel){renderClassicHotbarRow(") == 2
-				&& count(controls, "renderSteelSlot(guiGraphics,x,y,") == 2,
-				"the official port's rows in the classic look, a frame per slot in the R775 one");
+				&& controls.contains("renderClassicBindRow(guiGraphics,bind,x,y,mc,alpha);}else{"
+						+ "SlotFrames.renderRow(guiGraphics.pose(),x,y,bind.slotCount(),alpha);}")
+				&& controls.contains("renderClassicHotbarRow(guiGraphics,hotbar,x,y,mc,alpha);}else{"
+						+ "SlotFrames.renderRow(guiGraphics.pose(),x,y,hotbar.slots.size(),alpha);}")
+				&& count(controls, "renderSteelSlot(guiGraphics,x,y,") == 2 && !controls.contains("SlotFrameAtlas.Frame.NORMAL"),
+				"the official port's rows in the classic look, the connected row in the R775 one");
+		require(body(hud, "privatestaticvoidrenderSteelSlot(").contains("if(frame!=SlotFrameAtlas.Frame.NORMAL){"
+						+ "SlotFrames.renderFrameAround(guiGraphics.pose(),x+3,y+3,frame,alpha);}")
+				&& body(hud, "publicvoidrenderPreview(").contains("SlotFrames.renderRow(guiGraphics.pose(),x+17,y,4,BlitFloat.NO_TINT);"),
+				"a slot at rest is the row's own cell; a slot doing something shows its frame over it");
 		require(controls.contains("if(picked&&steel){renderSteelPick(") && controls.contains("if(picked&&!steel){booleangreen=classicGreen(")
 				&& controls.contains("if(slot==hotbar.selected&&steel){") && controls.contains("elseif(slot==hotbar.selected){intselectionTint=alpha;"),
 				"the picked slot's ring by the look");
@@ -207,8 +299,10 @@ public final class SkillBarFramesSmokeTest {
 				&& controls.contains("if(steel&&locked){SlotFrames.renderPadlock(guiGraphics.pose(),x+3,y+3,SlotFrameAtlas.Frame.LOCKED,"),
 				"a locked slot shown by the setting gets its padlock");
 		String row = body(hud, "privatevoidrenderExtraRow(");
-		require(row.contains("if(!steel){ClassicHotbar.drawRow(guiGraphics.pose(),x,y,slots.size(),null,alpha);}")
+		require(row.contains("if(!steel){ClassicHotbar.drawRow(guiGraphics.pose(),x,y,slots.size(),null,alpha);}"
+						+ "else{SlotFrames.renderRow(guiGraphics.pose(),x,y,slots.size(),alpha);}")
 				&& row.contains("SkillBarFrames.slotFrame(false,false,false,slot.usable(),slot.cooldown()>0,false)")
+				&& row.contains("if(steel&&frame!=SlotFrameAtlas.Frame.NORMAL){")
 				&& row.contains("if(i==row.selected&&steel){renderSteelPick(") && row.contains("renderPickPulse(guiGraphics,slotsX+row.selected*SLOT_WIDTH,y,"),
 				"an add-on's row by the look");
 		require(!body(hud, "privatestaticbooleanslotHeldReadyToFire(").contains("fill(")
@@ -249,6 +343,10 @@ public final class SkillBarFramesSmokeTest {
 
 	private static int rgb(BufferedImage im, int x, int y) {
 		return im.getRGB(x, y) & 0xFFFFFF;
+	}
+
+	private static double light(int argb) {
+		return 0.299 * (argb >> 16 & 255) + 0.587 * (argb >> 8 & 255) + 0.114 * (argb & 255);
 	}
 
 	private static int count(String text, String part) {

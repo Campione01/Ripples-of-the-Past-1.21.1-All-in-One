@@ -13,28 +13,29 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 
 /**
- * The number beside a HUD bar: "cur/max", the value in its state's tone and "/max" in muted steel, in the vanilla font
- * with its shadow and no box; "INF" in resolve mode. It stands {@link #GAP} right of the bar, one row down.
+ * The number beside a HUD bar: "cur/max", the value in its state's tone and "/max" in muted grey, in the vanilla font
+ * with its shadow and no box; "INF" in resolve mode. It stands {@link #GAP} right of the bar, level with its top.
  */
 public final class BarReadout {
 	public enum Visibility { ON_CHANGE, ALWAYS, OFF }
 	public enum Tone { NORMAL, REGEN, LOW, EMPTY, LOCKED, INFINITE }
 
 	public static final int GAP = 4;
-	public static final int ROW = 1;
+	public static final int ROW = 0;
 	/** Under ON_CHANGE a full, still bar keeps its number this long, then fades out in three steps. */
 	public static final int HOLD_TICKS = 60;
 	public static final int FADE_STEP_TICKS = 5;
 	public static final int REGEN_STAMINA = 0x8FF596;
 	public static final int REGEN_SPIN = 0xFFE46B;
-	static final int DENOMINATOR = 0xA6B4C8;
+	static final int NORMAL_VALUE = 0xE8ECF0;
+	static final int DENOMINATOR = 0x8E96A4;
 	static final int LOW_VALUE = 0xFF6666;
 	static final int LOW_DENOMINATOR = 0xC28E94;
 	static final int EMPTY_VALUE = 0xB0BACB;
 	static final int EMPTY_DENOMINATOR = 0x7D889C;
 	static final int LOCKED_VALUE = 0x8D96AB;
 	static final int LOCKED_DENOMINATOR = 0x636B7D;
-	static final int INFINITE_VALUE = 0xFFE478;
+	static final int INFINITE_VALUE = 0xDFC068;
 	private static final String INFINITE_KEY = "ripples_hud.bar_readout.infinite";
 
 	private BarReadout() {}
@@ -90,7 +91,7 @@ public final class BarReadout {
 
 	public static int valueColor(Tone tone, int regenRgb) {
 		return switch (tone) {
-			case NORMAL -> 0xFFFFFF;
+			case NORMAL -> NORMAL_VALUE;
 			case REGEN -> regenRgb;
 			case LOW -> LOW_VALUE;
 			case EMPTY -> EMPTY_VALUE;

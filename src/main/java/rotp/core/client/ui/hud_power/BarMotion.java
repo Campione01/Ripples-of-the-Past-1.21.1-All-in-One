@@ -91,7 +91,7 @@ public final class BarMotion {
 		return shimmerTick >= 0 ? shimmerTick / SHIMMER_FRAME_TICKS : -1;
 	}
 
-	/** The bead at the fill's end while the value rises short of full: 0 white, 1 the fill's light tone; -1 none. */
+	/** The bead at the fill's end while the value rises short of full: 0 lit, 1 dark (it blinks); -1 none. */
 	public int beadFrame() {
 		return rising && ratio < 1 && shimmerTick >= 0 ? (shimmerTick / BEAD_FRAME_TICKS) % 2 : -1;
 	}

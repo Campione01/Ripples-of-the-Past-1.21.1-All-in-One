@@ -765,6 +765,15 @@ public class PowerHud {
 		public static final GuiIcon VERTICAL_EMPTY = new GuiIcon(JojoMod.resLoc("textures/hud/stand_resolve_vertical_empty.png"), 16, 32);
 		public static final GuiIcon VERTICAL_FULL = new GuiIcon(JojoMod.resLoc("textures/hud/stand_resolve_vertical_full.png"), 16, 32);
 
+		// the R775 look's antique bronze art; the classic look keeps the official sprites
+		public static final GuiIcon KANJI_EMPTY = new GuiIcon(JojoMod.resLoc("textures/hud/v1/resolve/kanji_empty.png"), 34, 18);
+		public static final GuiIcon KANJI_FULL = new GuiIcon(JojoMod.resLoc("textures/hud/v1/resolve/kanji_full.png"), 34, 18);
+		public static final GuiIcon MODE_RING = new GuiIcon(JojoMod.resLoc("textures/hud/v1/resolve/mode_ring.png"), 40, 40);
+		/** The pips' cells (ResolvePips.CELL_*), side by side. */
+		public static final ResourceLocation PIP_CELLS = JojoMod.resLoc("textures/hud/v1/resolve/pips.png");
+		/** The kanji's ink frame round the 32 x 16 bar. */
+		public static final int KANJI_FRAME = 1;
+
 		// the official version's pips, the other layout of the level under the icon (ResolveHudLayout.PIPS)
 		public static final GuiIcon PIPS_EMPTY = pipSprite("stages_h");
 		public static final GuiIcon[] PIPS_FILLED = pipSprites("stage_%d_h");
@@ -785,7 +794,7 @@ public class PowerHud {
 		}
 
 		public static final int MAX_ACHIEVED_TINT = 0x66FFFFFF;
-		// Resolve level strip under the icon (R773 unified bars: a texture, see ResolveLevelStrip)
+		// the R775 look's Resolve level strip under the icon (see ResolveLevelStrip)
 		public static final ResourceLocation LEVEL_STRIP = JojoMod.resLoc(ResolveLevelStrip.TEXTURE);
 
 		public Resolve(String name, int x0, int y0, int width, int height) {
@@ -798,6 +807,14 @@ public class PowerHud {
 				return 0;
 			}
 			return ratio >= 1 ? width : Math.min(width * ratio, width - 5);
+		}
+
+		/** The R775 kanji's columns for a bar fill: its ink frame's left column with the fill, the whole frame once full. */
+		public static float kanjiFillWidth(float fill, int width) {
+			if (!(fill > 0)) {
+				return 0;
+			}
+			return fill >= width ? width + 2 * KANJI_FRAME : fill + KANJI_FRAME;
 		}
 
 		public Resolve(String name, SnappingH snappingHorizontal, SnappingV snappingVertical, 
@@ -827,13 +844,14 @@ public class PowerHud {
 
 		private static boolean pipsLayout() {
 			ClientModSettings settings = ClientModSettings.getInstance();
-			return settings != null && ClientModSettings.getSettingsReadOnly().resolveHudLayout == ResolveHudLayout.PIPS;
+			return settings != null
+					&& ClientModSettings.getSettingsReadOnly().resolveHudLayout.drawn(UiLook.classic()) == ResolveHudLayout.PIPS;
 		}
 
 		// with the mode ring above and the strip or pips and the multiplier under: what flickers there moves nothing
 		@Override
 		public HudBox occupiedBox() {
-			return CoreHudLayout.resolve(pipsLayout());
+			return CoreHudLayout.resolve(pipsLayout(), UiLook.classic());
 		}
 
 		@Override
@@ -851,16 +869,13 @@ public class PowerHud {
 			int y = getY();
 			int width = getWidth();
 			int height = getHeight();
-			BlitFloat.blit(guiGraphics.pose(), mc, HORIZONTAL_EMPTY.file, x, y, width, height, 0, BlitFloat.NO_TINT);
-			float fill = resolveBarFillWidth(0.6F, width);
-			BlitFloat.blit(guiGraphics.pose(), mc, HORIZONTAL_FULL.file, x, y, fill, height, 0,
-					0, 0, fill, height, width, height, BlitFloat.NO_TINT);
+			renderKanji(guiGraphics.pose(), mc, x, y, width, height, 0, resolveBarFillWidth(0.6F, width));
 			ResolvePips.Shown pips = pipsLayout() ? ResolvePips.of(2, 3, ResolvePips.PIPS, -1) : null;
 			if (pips != null) {
 				renderPips(guiGraphics, pips, x, y + height);
 			}
 			else {
-				renderLevelStrip(guiGraphics.pose(), mc, x, y + height + 1, ResolveLevelStrip.fillWidth(0.5F), 4);
+				renderLevelStrip(guiGraphics.pose(), mc, x, y + height + ResolveLevelStrip.GAP, ResolveLevelStrip.fillWidth(0.5F), 4);
 			}
 		}
 
@@ -893,51 +908,38 @@ public class PowerHud {
 			int y = getY();
 			int width = getWidth();
 			int height = getHeight();
-			
-			GuiIcon emptySprite = HORIZONTAL_EMPTY;
-			GuiIcon fullSprite = HORIZONTAL_FULL;
-			
+			boolean classic = UiLook.classic();
+
 			float resolveMode = standPower.resolveCounter.getResolveModeTimerRatio(standPower, partialTick);
 			if (resolveMode > 0) {
-				BlitFloat.blitRadial(guiGraphics.pose(), mc, RESOLVE_MODE.file, 
-						x + (width - RESOLVE_MODE.width) / 2, y + (height - RESOLVE_MODE.height) / 2, RESOLVE_MODE.width, RESOLVE_MODE.height, 0, 
+				GuiIcon ring = classic ? RESOLVE_MODE : MODE_RING;
+				BlitFloat.blitRadial(guiGraphics.pose(), mc, ring.file,
+						x + (width - ring.width) / 2, y + (height - ring.height) / 2, ring.width, ring.height, 0,
 						0, resolveMode, BlitFloat.NO_TINT);
 			}
-			
+
 			float resolveRatio = standPower.resolveCounter.getResolveRatio(standPower, partialTick);
-			BlitFloat.blit(guiGraphics.pose(), mc, emptySprite.file, 
-					x, y, width, height, 0, 
-					BlitFloat.NO_TINT);
 			// 1.16 BarsRenderer: the highest recorded value shows as a translucent fill (40% alpha)
 			float maxResolve = standPower.resolveCounter.getMaxResolveValue(standPower);
 			float maxAchievedWidth = maxResolve > 0
 					? resolveBarFillWidth(standPower.resolveCounter.getMaxAchievedValue() / maxResolve, width) : 0;
-			if (maxAchievedWidth > 0) {
-				RenderSystem.enableBlend();
-				RenderSystem.defaultBlendFunc();
-				BlitFloat.blit(guiGraphics.pose(), mc, fullSprite.file,
-						x, y, maxAchievedWidth, height, 0,
-						0, 0, maxAchievedWidth, height, width, height,
-						MAX_ACHIEVED_TINT);
-				RenderSystem.disableBlend();
-			}
-			float fillWidth = resolveBarFillWidth(resolveRatio, width);
-			BlitFloat.blit(guiGraphics.pose(), mc, fullSprite.file,
-					x, y, fillWidth, height, 0,
-					0, 0, fillWidth, height, width, height,
-					BlitFloat.NO_TINT);
+			renderKanji(guiGraphics.pose(), mc, x, y, width, height, maxAchievedWidth, resolveBarFillWidth(resolveRatio, width));
 
 			// 1.16 filled the Resolve icon by level / max level; the icon here shows the meter, so the level is a strip under it
 			int maxLevel = standPower.getMaxResolveLevel();
-			ResolvePips.Shown pips = ClientModSettings.getSettingsReadOnly().resolveHudLayout == ResolveHudLayout.PIPS
+			ResolvePips.Shown pips = pipsLayout()
 					? ResolvePips.of(standPower.getResolveLevel(), standPower.getHighestResolveLevel(), maxLevel,
 							ResolveModeEffect.getResolveEffectLvl(mc.player))
 					: null;
+			if (pips == null && classic) {
+				// the classic look never draws this port's strip: a Stand with other than four levels keeps the official empty row
+				pips = ResolvePips.NONE;
+			}
 			if (pips != null) {
 				renderPips(guiGraphics, pips, x, y + height);
 			}
 			else if (maxLevel > 0) {
-				renderLevelStrip(guiGraphics.pose(), mc, x, y + height + 1,
+				renderLevelStrip(guiGraphics.pose(), mc, x, y + height + ResolveLevelStrip.GAP,
 						ResolveLevelStrip.fillWidth(StandUtil.resolveLevelFill(standPower)), maxLevel);
 			}
 
@@ -946,15 +948,60 @@ public class PowerHud {
 				if (multiplier > 1) {
 					Component multiplierText = Component.literal("x" + String.format("%.2f", multiplier));
 					StandSkin skin = StandSkinsLoader.getCurSkin();
-					// the pips cover the rows the text takes under the strip
-					int textY = pips != null ? y + height + 10 : y + 20;
+					// under the pips or the strip; the classic look has it over the kanji, as the official port
+					int textY = classic ? y - 8
+							: pips != null ? y + height + 10 : y + height + ResolveLevelStrip.GAP + ResolveLevelStrip.HEIGHT + 1;
 					guiGraphics.drawCenteredString(mc.font, multiplierText, x + width / 2, textY, skin != null ? skin.getColor() : 0xFFFFFFFF);
 				}
 			}
 		}
 
+		/** The kanji: empty, the highest value reached as a translucent fill, then the fill; the R775 one in its ink frame. */
+		private static void renderKanji(PoseStack pose, Minecraft mc, int x, int y, int width, int height,
+				float maxAchievedWidth, float fillWidth) {
+			if (UiLook.classic()) {
+				BlitFloat.blit(pose, mc, HORIZONTAL_EMPTY.file, x, y, width, height, 0, BlitFloat.NO_TINT);
+				if (maxAchievedWidth > 0) {
+					RenderSystem.enableBlend();
+					RenderSystem.defaultBlendFunc();
+					BlitFloat.blit(pose, mc, HORIZONTAL_FULL.file,
+							x, y, maxAchievedWidth, height, 0,
+							0, 0, maxAchievedWidth, height, width, height,
+							MAX_ACHIEVED_TINT);
+					RenderSystem.disableBlend();
+				}
+				BlitFloat.blit(pose, mc, HORIZONTAL_FULL.file,
+						x, y, fillWidth, height, 0,
+						0, 0, fillWidth, height, width, height,
+						BlitFloat.NO_TINT);
+				return;
+			}
+			int left = x - KANJI_FRAME;
+			int top = y - KANJI_FRAME;
+			BlitFloat.blit(pose, mc, KANJI_EMPTY.file, left, top, KANJI_EMPTY.width, KANJI_EMPTY.height, 0, BlitFloat.NO_TINT);
+			float reached = kanjiFillWidth(maxAchievedWidth, width);
+			if (reached > 0) {
+				RenderSystem.enableBlend();
+				RenderSystem.defaultBlendFunc();
+				blitKanjiFill(pose, mc, left, top, reached, MAX_ACHIEVED_TINT);
+				RenderSystem.disableBlend();
+			}
+			float filled = kanjiFillWidth(fillWidth, width);
+			if (filled > 0) {
+				blitKanjiFill(pose, mc, left, top, filled, BlitFloat.NO_TINT);
+			}
+		}
+
+		private static void blitKanjiFill(PoseStack pose, Minecraft mc, int left, int top, float columns, int tint) {
+			BlitFloat.blit(pose, mc, KANJI_FULL.file, left, top, columns, KANJI_FULL.height, 0,
+					0, 0, columns, KANJI_FULL.height, KANJI_FULL.width, KANJI_FULL.height, tint);
+		}
+
 		/** The groove, the red fill up to the levels reached, and a notch before each level (the fill's own notch on it). */
 		private static void renderLevelStrip(PoseStack pose, Minecraft mc, int x, int y, int fillWidth, int maxLevel) {
+			// the trough lets the world through a little
+			RenderSystem.enableBlend();
+			RenderSystem.defaultBlendFunc();
 			blitLevelStrip(pose, mc, x, y, 0, ResolveLevelStrip.V_EMPTY, ResolveLevelStrip.WIDTH);
 			if (fillWidth > 0) {
 				blitLevelStrip(pose, mc, x, y, 0, ResolveLevelStrip.V_FILL, fillWidth);
@@ -966,6 +1013,7 @@ public class PowerHud {
 							notchX < fillWidth ? ResolveLevelStrip.V_FILL : ResolveLevelStrip.V_EMPTY, 1);
 				}
 			}
+			RenderSystem.disableBlend();
 		}
 
 		private static void blitLevelStrip(PoseStack pose, Minecraft mc, int x, int y, int u, int v, int width) {
@@ -978,7 +1026,16 @@ public class PowerHud {
 			PoseStack pose = guiGraphics.pose();
 			RenderSystem.enableBlend();
 			RenderSystem.defaultBlendFunc();
-			if (pips.modeLevel() > 0) {
+			if (!UiLook.classic()) {
+				// the R775 look: each pip its own cell, where the official sprites have it
+				int count = ResolvePips.count(pips);
+				for (int i = 0; i < count; i++) {
+					BlitFloat.blit(pose, Minecraft.getInstance(), PIP_CELLS, x + ResolvePips.x(i, count), y + ResolvePips.Y,
+							ResolvePips.CELL, ResolvePips.CELL, 0, ResolvePips.cell(pips, i) * ResolvePips.CELL, 0,
+							ResolvePips.CELL, ResolvePips.CELL, ResolvePips.CELLS * ResolvePips.CELL, ResolvePips.CELL, BlitFloat.NO_TINT);
+				}
+			}
+			else if (pips.modeLevel() > 0) {
 				PIPS_MODE[pips.modeLevel() - 1].render(pose, x, y);
 			}
 			else {
