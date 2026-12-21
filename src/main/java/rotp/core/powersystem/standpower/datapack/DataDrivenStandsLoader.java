@@ -9,7 +9,6 @@ import java.util.TreeMap;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 
-import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 
 import org.jetbrains.annotations.ApiStatus;
@@ -53,7 +52,8 @@ public class DataDrivenStandsLoader {
 	
 	@Nullable
 	public static StandType getDatapackStand(ResourceLocation standId) {
-		StandType stand = standsMap().datapackStands().get(standId);
+		DatapackStandsMap map = standsMap();
+		StandType stand = map != null ? map.datapackStands().get(standId) : null;
 		if (stand != null && !stand.isEnabled()) {
 			stand = null;
 		}
@@ -71,7 +71,12 @@ public class DataDrivenStandsLoader {
 	
 	@Nullable
 	public static Stream<StandType> getAllDatapackStands() {
-		return standsMap().datapackStands().entrySet().stream()
+		DatapackStandsMap map = standsMap();
+		if (map == null) {
+			// the title screen: no world has been joined, so no Stand list has come from a server yet
+			return Stream.empty();
+		}
+		return map.datapackStands().entrySet().stream()
 				.filter(entry -> entry.getValue().isEnabled()).map(entry -> entry.getValue());
 	}
 
@@ -80,12 +85,12 @@ public class DataDrivenStandsLoader {
 				.filter(entry -> entry.getValue().isEnabled()).map(Map.Entry::getKey);
 	}
 	
-	@Nonnull
+	/** Null before any world is joined: a client has received no map yet and has no server of its own running. */
+	@Nullable
 	private static DatapackStandsMap standsMap() {
 		if (clientReceivedStands != null) return clientReceivedStands;
 		// if we haven't received a clientbound packet with a map, we're a dedicated server
-		if (serverLoadedStands != null) return serverLoadedStands;
-		throw new IllegalStateException();
+		return serverLoadedStands;
 	}
 	
 	protected static interface DatapackStandsMap {

@@ -269,7 +269,8 @@ public final class ListPagingSmokeTest {
 		require(paper.contains("graphics.blit(SKILLS_PAGE,x,thumbY,243,58,SCROLL_BAR_WIDTH,2);")
 				&& paper.contains("graphics.blit(SKILLS_PAGE,x,thumbY+2+middle,243,218,SCROLL_BAR_WIDTH,2);"),
 				"the thumb is the Stand skills page's paper strip, caps and all");
-		require(paper.contains("0,SHADOW_HEIGHT,230,-SHADOW_HEIGHT,256,256);"), "the bottom shade is the second strip upside down");
+		require(paper.contains("bottom-SHADOW_HEIGHT,width,SHADOW_HEIGHT,0,0,230,SHADOW_HEIGHT,256,256);")
+				&& !paper.contains("-SHADOW_HEIGHT,256,256);"), "the bottom shade is the second strip as it is, darkest at the bottom");
 		require(compact(source("config/client/screen/ModConfigScreen.java")).contains("if(list!=null&&list.pageKey(keyCode,getFocused())){returntrue;}"),
 				"the settings screen pages its list from the search field too");
 		require(compact(source("config/client/screen/PaperDialog.java")).contains("if(list!=null&&list.pageKey(keyCode,getFocused())){returntrue;}"),

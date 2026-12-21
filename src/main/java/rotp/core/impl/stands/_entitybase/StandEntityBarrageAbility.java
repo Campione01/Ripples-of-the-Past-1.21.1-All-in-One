@@ -382,7 +382,7 @@ public class StandEntityBarrageAbility extends StandEntityAbility {
 						if (usesEndlessBarrageCry(stand)) {
 							StandCrySoundHandler.create(stand, getBarrageCrySound(), 1, 1, stopCry);
 						}
-						else {
+						else if (ClientsideSoundsHelper.hasSample(getBarrageCrySound(), stand)) {
 							// 1.16 StandEntityAction.playSoundAtStand: one clip, cut off when the barrage leaves PERFORM
 							ClientsideSoundsHelper.playNonVanillaClassSound(new EntityStoppableSoundInstance(
 									ClientsideSoundsHelper.withStandSkin(getBarrageCrySound(), stand), stand.getSoundSource(),

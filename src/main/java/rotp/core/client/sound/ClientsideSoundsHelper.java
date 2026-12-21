@@ -9,6 +9,8 @@ import rotp.core.JojoModLivingVariables;
 import rotp.core.api.client.time.ClientRegionalTimeDilationPolicies;
 import rotp.core.api.client.time.ClientRegionalTimeDilationQuery;
 import rotp.core.api.client.time.ClientRegionalTimeDilationSurface;
+import rotp.core.client.standskin.StandSkin;
+import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.client.standskin.sound.SoundInstanceWithStandSkin;
 import rotp.core.client.sound.sounds.EntityStoppableSoundInstance;
 import rotp.core.core.JojoMod;
@@ -22,6 +24,7 @@ import rotp.core.powersystem.standpower.type.StandType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.AbstractSoundInstance;
 import net.minecraft.client.resources.sounds.SoundInstance;
+import net.minecraft.client.sounds.WeighedSoundEvents;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.entity.LivingEntity;
@@ -59,6 +62,23 @@ public class ClientsideSoundsHelper {
 		else {
 			return soundEvent;
 		}
+	}
+
+	/**
+	 * Whether the Stand's skin, or else the sound pack, has a sample for the event. An event with an empty "sounds"
+	 * list plays nothing, and handing it to the sound engine only logs a warning.
+	 */
+	public static boolean hasSample(SoundEvent soundEvent, StandEntity standEntity) {
+		StandSkin skin = StandSkinsLoader.getInstance().getSkin(standEntity);
+		WeighedSoundEvents sounds = skin != null ? skin.getSoundEvent(soundEvent.getLocation()) : null;
+		if (sounds == null) {
+			sounds = Minecraft.getInstance().getSoundManager().getSoundEvent(soundEvent.getLocation());
+		}
+		return hasSample(sounds);
+	}
+
+	static boolean hasSample(@Nullable WeighedSoundEvents sounds) {
+		return sounds != null && !sounds.list.isEmpty() && sounds.getWeight() > 0;
 	}
 
 	

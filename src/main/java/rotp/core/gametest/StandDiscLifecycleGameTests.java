@@ -8,8 +8,10 @@ import com.mojang.authlib.GameProfile;
 
 import rotp.core.JojoModConfig;
 import rotp.core.adventure.npc.DummyStuff;
+import rotp.core.adventure.npc.PowerUserMobEntity;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
+import rotp.core.init.ModEntityTypes;
 import rotp.core.init.ModItems;
 import rotp.core.mechanics.standdisc.StandDiscItem;
 import rotp.core.powersystem.PowerClass;
@@ -200,6 +202,47 @@ public final class StandDiscLifecycleGameTests {
 			f.onlyDrop().kill();
 		}
 		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 80)
+	public static void survivalDummySwapLeavesTheOldDiscToThePlayer(GameTestHelper helper) {
+		Fixture f = new Fixture(helper);
+		PowerUserMobEntity dummy = helper.spawn(ModEntityTypes.CHARACTER.get(), new Vec3(2.5, 2, 2.5));
+		try {
+			dummy.setNoAi(true);
+			PowerClass.STAND.attachGet(dummy).setStand(JojoRegistries.DEFAULT_STANDS_REG.get(STAR));
+			ItemStack replacement = disc(WORLD);
+			StandDiscItem.markPutOut(f.player, replacement);
+			f.player.setItemInHand(InteractionHand.MAIN_HAND, replacement);
+			helper.assertTrue(DummyStuff.mobInteract(dummy, f.player, InteractionHand.MAIN_HAND) == InteractionResult.SUCCESS,
+					"The dummy refused the swap");
+			ItemEntity old = f.onlyDrop();
+			helper.assertTrue(f.player.getUUID().equals(old.getTarget()),
+					"The swapped-out disc is not left to the player who swapped");
+			old.setPos(dummy.getX(), dummy.getY(), dummy.getZ());
+			old.setDeltaMovement(Vec3.ZERO);
+			helper.runAfterDelay(50, () -> {
+				try {
+					old.playerTouch(dummy.asPlayer());
+					helper.assertTrue(!old.isRemoved() && old.isAddedToLevel()
+							&& !dummy.asPlayer().getInventory().contains(stack -> stack.is(ModItems.STAND_DISC.get())),
+							"The dummy picked up the disc it swapped out");
+					helper.assertTrue(StandDiscItem.isPutOut(old.getItem()) && f.holders.getOnDisc(STAR) == f.starBefore + 1,
+							"The swapped-out disc is no longer the one on the ground");
+					old.kill();
+				}
+				finally {
+					dummy.discard();
+					f.close();
+				}
+				helper.succeed();
+			});
+		}
+		catch (RuntimeException | Error error) {
+			dummy.discard();
+			f.close();
+			throw error;
+		}
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 30)

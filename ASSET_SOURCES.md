@@ -196,7 +196,7 @@ hashes are pinned in `OfficialStandModelsSmokeTest`.
 | `hierophant_green/assets/jojo_ripples/geo/hierophant_green.geo.json` | `c25930f8` | The `uv` of the fourth `head_rot` cube, the down face of the first `torso_no_arms` cube and the up face of the first `torso_lower` cube, which this tree had switched off. |
 | `hierophant_green/assets/jojo_ripples/textures/entity/hierophant_green.png` | `01f8177f` | 541 pixels, in the head area and the two torso faces the model now draws. |
 | `crazy_diamond/assets/jojo_ripples/geo/block_bullet.geo.json` | `ece31fba` | The two halves' pivots and the right half's box (the official's is the narrower one). |
-| `crazy_diamond/assets/jojo_ripples/geo/blood_cutter.geo.json` | `9e8043c6` | The cutter's cube sits on the root bone, centred on the entity, in place of this tree's bone `cutter`. |
+| `crazy_diamond/assets/jojo_ripples/geo/blood_cutter.geo.json` | `9e8043c6` | The cutter's cube sits on the root bone, which the renderer lifts by half the entity's height as the official one does, in place of this tree's bone `cutter`. |
 | `assets/jojo_ripples/geo/{block_bullet,blood_cutter}.geo.json` (outside the skins) | same two files | The fallback copies of an entity with no skin follow Crazy Diamond's two files. |
 
 Already the official files, unchanged: Crazy Diamond's, Magician's Red's and

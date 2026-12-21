@@ -98,8 +98,8 @@ final class PaperUi {
 			graphics.blit(SHADOW_TOP, left, top, width, SHADOW_HEIGHT, 0, 0, 230, SHADOW_HEIGHT, 256, 256);
 		}
 		if (below) {
-			// the second strip upside down: v runs from its bottom row to its top
-			graphics.blit(SHADOW_BOTTOM, left, bottom - SHADOW_HEIGHT, width, SHADOW_HEIGHT, 0, SHADOW_HEIGHT, 230, -SHADOW_HEIGHT, 256, 256);
+			// the second strip as it is: its own rows already darken towards the bottom
+			graphics.blit(SHADOW_BOTTOM, left, bottom - SHADOW_HEIGHT, width, SHADOW_HEIGHT, 0, 0, 230, SHADOW_HEIGHT, 256, 256);
 		}
 	}
 

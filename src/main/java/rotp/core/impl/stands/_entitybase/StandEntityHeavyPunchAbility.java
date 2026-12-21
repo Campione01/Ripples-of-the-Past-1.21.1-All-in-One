@@ -375,7 +375,7 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 				}
 
 				if (!playedStandCrySound) {
-					if (!stand.isArmsOnlyMode()) {
+					if (!stand.isArmsOnlyMode() && ClientsideSoundsHelper.hasSample(getHeavyPunchCrySound(), stand)) {
 						ClientsideSoundsHelper.playNonVanillaClassSound(new EntityLingeringSoundInstance(ClientsideSoundsHelper.withStandSkin(
 								getHeavyPunchCrySound(), stand), 
 								stand.getSoundSource(), 1, 1, stand, stand.level()));

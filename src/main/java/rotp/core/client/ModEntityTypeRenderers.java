@@ -155,8 +155,7 @@ public class ModEntityTypeRenderers {
 		event.registerEntityRenderer(ModEntityTypes.SNAKE_MUFFLER.get(), SnakeMufflerRenderer::new);
 		event.registerEntityRenderer(ModEntityTypes.CD_BLOOD_CUTTER.get(), ctx -> new SimpleEntityRenderer<>(ctx)
 				.initTexture(JojoMod.resLoc("textures/entity/blood_cutter.png"), true)
-				.initResourceModel(JojoMod.resLoc("blood_cutter"), SimpleEntityModel::new, true)
-				.offsetModelByEntityHeight(false));
+				.initResourceModel(JojoMod.resLoc("blood_cutter"), SimpleEntityModel::new, true));
 		event.registerEntityRenderer(ModEntityTypes.RPS_KID.get(), RockPaperScissorsKidRenderer::new);
 		event.registerEntityRenderer(ModEntityTypes.CD_BLOCK_BULLET.get(), ctx -> new CrazyDBlockBulletRenderer(ctx)
 				.initResourceModel(JojoMod.resLoc("block_bullet"), SimpleEntityModel::new, true));

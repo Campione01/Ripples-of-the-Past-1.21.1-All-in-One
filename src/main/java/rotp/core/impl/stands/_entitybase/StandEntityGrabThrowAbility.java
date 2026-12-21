@@ -126,7 +126,8 @@ public class StandEntityGrabThrowAbility extends StandEntityAbility {
 						StandOffsetFromUser.Rotations.HEAD_XY, false);
 
 				Level level = performer.level();
-				if (level.isClientSide() && ClientGlobals.canHearStand(stand)) {
+				if (level.isClientSide() && ClientGlobals.canHearStand(stand)
+						&& ClientsideSoundsHelper.hasSample(ModSoundEvents.STAND_PUNCH_HEAVY_CRY.get(), stand)) {
 					ClientsideSoundsHelper.playNonVanillaClassSound(new EntityLingeringSoundInstance(ClientsideSoundsHelper.withStandSkin(
 							ModSoundEvents.STAND_PUNCH_HEAVY_CRY.get(), stand),
 							stand.getSoundSource(), 1, 1, stand, level));
