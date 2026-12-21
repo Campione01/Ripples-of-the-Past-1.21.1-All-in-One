@@ -11,6 +11,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
 
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModBlocks;
 import rotp.core.init.ModCriteriaTriggers;
@@ -792,7 +793,8 @@ public class MrPresidentRoomStateOwner extends SavedData {
 		}
 		ServerLevel roomLevel = findRoomLevel(server, record);
 		if (roomLevel != null) {
-			entities.addAll(roomLevel.getEntities((Entity) null, roomBounds(record), filter));
+			entities.addAll(roomLevel.getEntities((Entity) null, roomBounds(record),
+					entity -> TargetContacts.owner(entity) == entity && filter.test(entity)));
 		}
 		return entities;
 	}
@@ -1189,6 +1191,8 @@ public class MrPresidentRoomStateOwner extends SavedData {
 	}
 
 	private static boolean teleportEntityToTarget(Entity entity, ReturnTarget target) {
+		// A dimension transfer reconstructs the entity by type. A limb shares the type of its whole body.
+		if (TargetContacts.owner(entity) != entity) return false;
 		return entity.teleportTo(target.level(), target.x(), target.y(), target.z(), Set.of(), entity.getYRot(), entity.getXRot());
 	}
 

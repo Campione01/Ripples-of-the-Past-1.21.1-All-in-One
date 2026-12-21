@@ -17,6 +17,7 @@ import rotp.core.init.power.ModStands;
 import rotp.core.mechanics.standarrow.StandArrowItem;
 import rotp.core.mechanics.standarrow.StandVirusActualEffect;
 import rotp.core.mrpresident.MrPresidentPlayerRooms;
+import rotp.core.mrpresident.CocoJumboTurtleEntity;
 import rotp.core.mrpresident.MrPresidentRoomStateOwner;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
@@ -46,6 +47,32 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class MrPresidentPass4dGameTests {
+	@GameTest(template = "empty", batch = "room_multipart")
+	public static void turtleRoomNeverTransfersAnExposedDragonHead(GameTestHelper helper) {
+		ServerLevel level = helper.getLevel();
+		Vec3 pos = helper.absoluteVec(new Vec3(0.5, 8, 0.5));
+		var turtle = new CocoJumboTurtleEntity(level);
+		var dragon = EntityType.ENDER_DRAGON.create(level);
+		var pig = EntityType.PIG.create(level);
+		try {
+			turtle.setPos(pos);
+			dragon.setPos(pos.add(0, 12, 0));
+			pig.setPos(pos.add(0, 0.5, 0));
+			helper.assertTrue(level.addFreshEntity(dragon) && level.addFreshEntity(pig), "Room entry setup failed");
+			for (var part : dragon.getSubEntities()) part.setPos(dragon.position());
+			dragon.head.setPos(pig.position());
+			var guests = CocoJumboTurtleEntity.findTargets(turtle, entity -> true);
+			helper.assertTrue(guests.contains(pig) && !guests.contains(dragon.head) && !guests.contains(dragon),
+					"Only the pig should enter the turtle room, found " + guests);
+		}
+		finally {
+			pig.discard();
+			dragon.discard();
+			turtle.discard();
+		}
+		helper.succeed();
+	}
+
 	private static final ResourceLocation GREEDY_GIVER = JojoMod.resLoc("gametest_pass4d_greedy_mob_giver");
 	private static final String GREEDY_TAG = "rotp_gametest_pass4d_greedy_giver";
 

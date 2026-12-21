@@ -7,6 +7,7 @@ import java.util.function.Predicate;
 import javax.annotation.Nullable;
 
 import rotp.core.api.simulation.EntitySimulations;
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.JojoModConfig;
 import rotp.core.core.JojoMod;
@@ -351,6 +352,7 @@ public class CocoJumboTurtleEntity extends Turtle {
 
 	public static List<Entity> findTargets(Entity turtle, Predicate<Entity> filter) {
 		Predicate<Entity> predicate = EntitySelector.NO_SPECTATORS
+				.and(entity -> TargetContacts.owner(entity) == entity)
 				.and(entity -> entity.getBbWidth() < 4.0F && entity.getBbHeight() < 4.0F)
 				.and(filter);
 		return turtle.level().getEntities(turtle, turtle.getBoundingBox().move(0.0D, 0.5D, 0.0D).inflate(0.25D), predicate);
