@@ -17,6 +17,7 @@ import rotp.core.subsystems.soul.SoulAscensionLook.Site;
 import rotp.core.subsystems.soul.SoulAscensionMotion;
 import rotp.core.subsystems.soul.SoulAscensionMotion.CrownFrame;
 import rotp.core.subsystems.soul.SoulAscensionMotion.Line;
+import rotp.core.subsystems.soul.SoulAscensionMotion.Span;
 
 import net.minecraft.client.Camera;
 import net.minecraft.world.phys.Vec3;
@@ -26,12 +27,13 @@ import net.minecraft.world.phys.Vec3;
  * tilted back toward the place of death, the light behind its opening, the veil and the filaments slanting down from it
  * to the body, the walls beside the path with the one before the soul thinned, the strands round the path; from the
  * soul's own eyes nothing of the clouds or the light within 1.6 blocks of them, no strand and no filament to the ground;
- * under a low ceiling all of it straight up.
+ * under a low ceiling all of it straight up; for a short life and a long one, over that life's path.
  */
 public final class SoulSlantedQuadsSmokeTest {
 	private static final int LIFE = 200;
 	private static final float WAY = 25.0F;
-	private static final double OPEN = SoulAscensionMotion.CROWN_UP;
+	private static final Span SPAN = SoulAscensionMotion.span(LIFE);
+	private static final double OPEN = SPAN.crownUp();
 	private static final Vector3f OWN_EYES = new Vector3f(0.0F, 1.53F, 0.0F);
 	private static final List<String> FAULTS = new ArrayList<>();
 
@@ -43,6 +45,7 @@ public final class SoulSlantedQuadsSmokeTest {
 		clouds();
 		ownView();
 		lowCeiling();
+		lives();
 		if (!FAULTS.isEmpty()) {
 			throw new AssertionError("The pixel look along the slanted path: " + String.join("; ", FAULTS));
 		}
@@ -50,11 +53,12 @@ public final class SoulSlantedQuadsSmokeTest {
 
 	public static void main(String[] args) {
 		run();
-		System.out.println("The pixel look along the slanted path: light, clouds, own view and low ceiling checked");
+		System.out.println("The pixel look along the slanted path: light, clouds, own view, low ceiling and lives"
+				+ " checked");
 	}
 
 	private static void light() {
-		CrownFrame crown = SoulAscensionMotion.crown(WAY, 1.0F, OPEN);
+		CrownFrame crown = SoulAscensionMotion.crown(WAY, 1.0F, OPEN, SPAN);
 		for (int side : new int[] {-1, 1}) {
 			Drawn light = draw(100, 1.0F, OPEN, beside(12.0D * side), Lod.NEAR, false).light;
 			List<Quad> sources = light.of(cell -> cell == Cell.SOURCE);
@@ -71,7 +75,7 @@ public final class SoulSlantedQuadsSmokeTest {
 			List<Quad> filaments = light.of(SoulSlantedQuadsSmokeTest::filament);
 			check(filaments.size() == 5, "a bystander sees " + filaments.size() + " filaments; five");
 			for (int i = 0; i < filaments.size(); i++) {
-				Line line = SoulAscensionMotion.filament(i, WAY, 1.0F, OPEN, 1.0D);
+				Line line = SoulAscensionMotion.filament(i, WAY, 1.0F, OPEN, 1.0D, SPAN);
 				check(near(filaments.get(i).edge(2), line.top(), 1.0E-3D) && near(filaments.get(i).edge(0), line.foot(), 1.0E-3D),
 						"filament " + i + " runs from " + filaments.get(i).edge(2) + " to " + filaments.get(i).edge(0)
 								+ "; from " + line.top() + " to " + line.foot());
@@ -80,7 +84,7 @@ public final class SoulSlantedQuadsSmokeTest {
 	}
 
 	private static void clouds() {
-		CrownFrame crown = SoulAscensionMotion.crown(WAY, 1.0F, OPEN);
+		CrownFrame crown = SoulAscensionMotion.crown(WAY, 1.0F, OPEN, SPAN);
 		Drawn far = draw(100, 1.0F, OPEN, beside(80.0D), Lod.FAR, false).clouds;
 		check(far.quads.size() == 1 && near(far.quads.get(0).middle(), crown.middle(), 1.0E-3D),
 				"far away the crown is drawn at " + places(far.quads) + "; one sheet at " + crown.middle());
@@ -103,7 +107,7 @@ public final class SoulSlantedQuadsSmokeTest {
 			float thinned = 1.0F;
 			for (Quad sheet : walls) {
 				Vec3 at = sheet.middle();
-				Vec3 fromPath = at.subtract(SoulAscensionMotion.beside(at.y, 0.0D, WAY, 1.0F));
+				Vec3 fromPath = at.subtract(SoulAscensionMotion.beside(at.y, 0.0D, WAY, 1.0F, SPAN));
 				double across = fromPath.dot(crown.side());
 				check(Math.abs(across) > 2.7D && Math.abs(across) < 3.5D
 						&& Math.abs(fromPath.dot(SoulAscensionMotion.heading(WAY))) < 1.0E-3D && at.y > 4.0D && at.y < 6.6D,
@@ -123,14 +127,14 @@ public final class SoulSlantedQuadsSmokeTest {
 		check(strands.size() == 16, "the strands are drawn in " + strands.size() + " lengths; two of eight");
 		for (Quad length : strands) {
 			Vec3 at = length.middle();
-			double off = at.distanceTo(SoulAscensionMotion.beside(at.y, 0.0D, WAY, 1.0F));
+			double off = at.distanceTo(SoulAscensionMotion.beside(at.y, 0.0D, WAY, 1.0F, SPAN));
 			check(off > 0.55D && off < 1.85D && at.y > 0.0D && at.y < 4.6D, "a strand passes " + at + ", " + off
 					+ " off the path; round it from the body up to half way");
 		}
 	}
 
 	private static void ownView() {
-		CrownFrame crown = SoulAscensionMotion.crown(WAY, 1.0F, OPEN);
+		CrownFrame crown = SoulAscensionMotion.crown(WAY, 1.0F, OPEN, SPAN);
 		for (int tick : new int[] {8, 30, 60, 100, 122, 150, 164, 190}) {
 			Look own = draw(tick, 1.0F, OPEN, eyesAt(tick), Lod.NEAR, true);
 			String when = "at tick " + tick + " the soul's own view ";
@@ -177,6 +181,56 @@ public final class SoulSlantedQuadsSmokeTest {
 		check(!low.clouds.quads.isEmpty(), "under a low ceiling there are no clouds");
 	}
 
+	private static void lives() {
+		// a short life and the longest (Resolve 5 in hardcore): the light behind the opening and the filaments from the
+		// crown over the end of that life's path (the short life's, all of it a resolve-up, still coming down), the
+		// walls beside the path at that crown's heights, the strands round it
+		for (int[] life : new int[][] {{60, 34}, {450, 100}}) {
+			Span span = SoulAscensionMotion.span(life[0]);
+			double open = span.crownUp();
+			CrownFrame crown = SoulAscensionMotion.crown(WAY, 1.0F, open, span);
+			String soul = "a soul of " + life[0] + " ticks: ";
+			Look look = draw(life[0], life[1], 1.0F, open, beside(12.0D), Lod.NEAR, false);
+			List<Quad> sources = look.light.of(cell -> cell == Cell.SOURCE || cell == Cell.SOURCE_RESOLVE_UP);
+			check(sources.size() == 1 && near(sources.get(0).middle(), crown.at(0.0D, 0.6D, 0.0D), 1.0E-3D),
+					soul + "the light behind the opening is at " + places(sources) + "; at "
+							+ crown.at(0.0D, 0.6D, 0.0D));
+			List<Quad> filaments = look.light.of(SoulSlantedQuadsSmokeTest::filament);
+			check(filaments.size() >= 4, soul + "a bystander sees " + filaments.size() + " filaments; four or five");
+			for (int i = 0; i < filaments.size(); i++) {
+				Line line = SoulAscensionMotion.filament(i, WAY, 1.0F, open, 1.0D, span);
+				Vec3 down = line.foot().subtract(line.top());
+				Vec3 reached = filaments.get(i).edge(0).subtract(line.top());
+				double along = reached.dot(down) / down.lengthSqr();
+				check(near(filaments.get(i).edge(2), line.top(), 1.0E-3D) && along > 0.0D && along <= 1.0D + 1.0E-6D
+						&& reached.distanceTo(down.scale(along)) < 1.0E-3D, soul + "filament " + i + " runs from "
+								+ filaments.get(i).edge(2) + " to " + filaments.get(i).edge(0) + "; from " + line.top()
+								+ " toward " + line.foot());
+			}
+			List<Quad> walls = look.clouds.of(cell -> cell.name().startsWith("CURTAIN"));
+			check(walls.size() == 4, soul + "beside the path hang " + walls.size() + " sheets; two walls of two");
+			for (Quad sheet : walls) {
+				Vec3 at = sheet.middle();
+				Vec3 fromPath = at.subtract(SoulAscensionMotion.beside(at.y, 0.0D, WAY, 1.0F, span));
+				double across = fromPath.dot(crown.side());
+				check(Math.abs(across) > 2.7D && Math.abs(across) < 3.5D
+						&& Math.abs(fromPath.dot(SoulAscensionMotion.heading(WAY))) < 1.0E-3D && at.y > 0.38D * open
+						&& at.y < 0.63D * open, soul + "a sheet of the walls hangs at " + at + ", " + fromPath
+								+ " from the path");
+			}
+			Look forming = draw(life[0], 30, 1.0F, open, beside(12.0D), Lod.NEAR, false);
+			List<Quad> strands = forming.clouds.of(SoulSlantedQuadsSmokeTest::strand);
+			check(strands.size() == 16, soul + "the strands are drawn in " + strands.size() + " lengths; two of eight");
+			for (Quad length : strands) {
+				Vec3 at = length.middle();
+				double off = at.distanceTo(SoulAscensionMotion.beside(at.y, 0.0D, WAY, 1.0F, span));
+				check(off > 0.55D && off < 1.85D && at.y > 0.0D && at.y < 0.575D * span.rise(), soul
+						+ "a strand passes " + at + ", " + off + " off the path; round it from the body up to half"
+						+ " way");
+			}
+		}
+	}
+
 	private static boolean filament(Cell cell) {
 		return cell.name().startsWith("FILAMENT_");
 	}
@@ -187,7 +241,7 @@ public final class SoulSlantedQuadsSmokeTest {
 
 	// an eye on the ground beside the place of death, from there
 	private static Vec3 beside(double side) {
-		return SoulAscensionMotion.beside(0.0D, side, WAY, 1.0F).add(0.0D, 1.62D, 0.0D);
+		return SoulAscensionMotion.beside(0.0D, side, WAY, 1.0F, SPAN).add(0.0D, 1.62D, 0.0D);
 	}
 
 	private static Vec3 eyesAt(int tick) {
@@ -198,12 +252,17 @@ public final class SoulSlantedQuadsSmokeTest {
 
 	// a frame of a soul of 200 ticks; eye and what is drawn from the place of death, the pose at the soul
 	private static Look draw(int tick, float slant, double crownHeight, Vec3 eye, Lod lod, boolean ownView) {
-		Vec3 soul = SoulAscensionMotion.offset(tick, LIFE, WAY, slant);
-		SoulAscensionFx.Way way = new SoulAscensionFx.Way(soul.reverse(), WAY, slant, crownHeight);
+		return draw(LIFE, tick, slant, crownHeight, eye, lod, ownView);
+	}
+
+	private static Look draw(int life, int tick, float slant, double crownHeight, Vec3 eye, Lod lod, boolean ownView) {
+		Vec3 soul = SoulAscensionMotion.offset(tick, life, WAY, slant);
+		SoulAscensionFx.Way way = new SoulAscensionFx.Way(soul.reverse(), WAY, slant, SoulAscensionMotion.span(life),
+				crownHeight);
 		Vector3f view = eye.subtract(soul).toVector3f();
 		Site site = SoulAscensionLook.ascensionSite(slant, crownHeight, false, 1.0F);
 		SoulAscensionFx.Scene scene = SoulAscensionFx.Scene.ascending(
-				SoulAscensionFx.ascension(tick, LIFE - tick, site, way.axisDistance(view)), site,
+				SoulAscensionFx.ascension(tick, life - tick, site, way.axisDistance(view)), site,
 				SoulAscensionLook.layout(lod, site.mode() == Mode.LOW_CEILING), way, view, ownView);
 		Camera camera = new Camera();
 		Look look = new Look(new Drawn(soul), new Drawn(soul), new Drawn(soul));

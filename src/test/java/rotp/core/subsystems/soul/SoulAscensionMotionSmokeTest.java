@@ -9,19 +9,25 @@ import rotp.core.subsystems.soul.SoulAscensionMotion.CrownFrame;
 import rotp.core.subsystems.soul.SoulAscensionMotion.Line;
 import rotp.core.subsystems.soul.SoulAscensionMotion.Obstacles;
 import rotp.core.subsystems.soul.SoulAscensionMotion.Pose;
+import rotp.core.subsystems.soul.SoulAscensionMotion.Span;
 import rotp.core.subsystems.soul.SoulAscensionMotion.View;
 
 import net.minecraft.world.phys.Vec3;
 
 /**
- * The slanted ascension's arithmetic (SoulAscensionMotion): the path, 8 up and 6.4 away over any life, at rest sideways at
- * both ends; the way it takes, behind the body unless that is barred, then the most open of eight, and straight up where
- * all are or under a low ceiling; the crown and its light slanted over the path; the fades near the eye and the light's
- * axis; the pose at each key frame and how a player's look leads it.
+ * The slanted ascension's arithmetic (SoulAscensionMotion): the path, at 1.16's speed whatever the life (0.04 blocks up
+ * a tick, 0.032 away, 9 away at most), at rest sideways at both ends; the way it takes, behind the body unless that is
+ * barred, then the most open of eight, and straight up where all are or under a low ceiling; the crown and its light
+ * slanted over the path's end; the fades near the eye and the light's axis; the pose at each key frame, run at a
+ * life's pace before its resolve phase and in that phase's own ticks, and how a player's look leads it.
  */
 public final class SoulAscensionMotionSmokeTest {
 	private static final int LIFE = 200;
-	// the design's table: every tenth of the life, blocks away from the body and up, rounded to two decimals
+	private static final Span SPAN = SoulAscensionMotion.span(LIFE);
+	// a short life, the design's, and the longest (Resolve 5 in hardcore)
+	private static final int[] LIVES = {60, LIFE, 450};
+	// the design's table for a life of 200 ticks: every tenth of the life, blocks away from the body and up, rounded to
+	// two decimals
 	private static final double[][] PATH = {{0.00D, 0.00D}, {0.11D, 0.64D}, {0.50D, 1.39D}, {1.20D, 2.21D},
 			{2.13D, 3.09D}, {3.20D, 4.00D}, {4.27D, 4.91D}, {5.20D, 5.79D}, {5.90D, 6.61D}, {6.29D, 7.36D},
 			{6.40D, 8.00D}};
@@ -58,50 +64,81 @@ public final class SoulAscensionMotionSmokeTest {
 	}
 
 	private static void path() {
-		// heading west (yaw 90 is -x)
-		for (int life : new int[] {LIFE, 60, 450}) {
+		// heading west (yaw 90 is -x): the design's table stretched to each life, up by the life and away by as far as
+		// the life goes (9 at most)
+		for (int life : LIVES) {
+			Span span = SoulAscensionMotion.span(life);
+			double up = 0.04D * life;
+			double away = Math.min(0.032D * life, 9.0D);
+			check(span.rise() == up && span.away() == away && span.crownUp() == up + 2.5D
+					&& span.crownOut() == away + 1.2D, "a soul of " + life + " ticks ascends " + span + "; " + up
+							+ " up, " + away + " away, its crown 2.5 over the end and 1.2 beyond it");
 			for (int i = 0; i < PATH.length; i++) {
 				Vec3 at = SoulAscensionMotion.offset(life * i / 10.0D, life, 90.0F, 1.0F);
-				check(Math.abs(-at.x - PATH[i][0]) <= 0.0051D && Math.abs(at.y - PATH[i][1]) <= 0.0051D
+				double west = PATH[i][0] * away / 6.4D;
+				double high = PATH[i][1] * up / 8.0D;
+				check(Math.abs(-at.x - west) <= 0.0051D * away / 6.4D && Math.abs(at.y - high) <= 0.0051D * up / 8.0D
 						&& Math.abs(at.z) < 1.0E-9D, "a soul of " + life + " ticks is at " + at + " " + i
-								+ " tenths into its life; expected " + PATH[i][0] + " west and " + PATH[i][1] + " up");
+								+ " tenths into its life; expected " + west + " west and " + high + " up");
 			}
-		}
-		Vec3 end = SoulAscensionMotion.offset(LIFE, LIFE, 90.0F, 1.0F);
-		check(Math.abs(end.y - 8.0D) < 1.0E-9D && Math.abs(end.x + 6.4D) < 1.0E-9D
-				&& SoulAscensionMotion.offset(LIFE + 5.0D, LIFE, 90.0F, 1.0F).equals(end),
-				"the soul ends its way at " + end + "; 8 up, 6.4 away, and stays there");
-		double first = step(0);
-		double last = step(LIFE - 1);
-		double fastest = 0.0D;
-		boolean back = false;
-		for (int tick = 0; tick < LIFE; tick++) {
-			fastest = Math.max(fastest, step(tick));
-			back |= step(tick) < 0.0D || rise(tick) <= 0.0D;
-		}
-		check(first < 0.001D && last < 0.001D && fastest > 0.05D && fastest < 0.055D && !back,
-				"sideways the soul moves " + first + " in its first tick, " + last + " in its last, " + fastest
-						+ " at most; from rest to rest, under 0.055 a tick, always on");
-		Vec3 straight = SoulAscensionMotion.offset(100.0D, LIFE, 90.0F, 0.0F);
-		check(straight.horizontalDistance() == 0.0D && Math.abs(straight.y - 4.0D) < 1.0E-9D,
-				"without slant the soul is at " + straight + " half way; 4 straight up");
-		for (double up = 0.0D; up <= 8.0D; up += 0.25D) {
-			double out = SoulAscensionMotion.outAt(up, 1.0F);
-			double nearest = Double.POSITIVE_INFINITY;
-			for (double age = 0.0D; age <= LIFE; age += 0.05D) {
-				Vec3 at = SoulAscensionMotion.offset(age, LIFE, 90.0F, 1.0F);
-				nearest = Math.min(nearest, Math.hypot(-at.x - out, at.y - up));
+			Vec3 end = SoulAscensionMotion.offset(life, life, 90.0F, 1.0F);
+			check(Math.abs(end.y - up) < 1.0E-9D && Math.abs(end.x + away) < 1.0E-9D
+					&& SoulAscensionMotion.offset(life + 5.0D, life, 90.0F, 1.0F).equals(end),
+					"a soul of " + life + " ticks ends its way at " + end + "; " + up + " up, " + away
+							+ " away, and stays there");
+			double first = step(0, life);
+			double last = step(life - 1, life);
+			double fastest = 0.0D;
+			boolean back = false;
+			for (int tick = 0; tick < life; tick++) {
+				fastest = Math.max(fastest, step(tick, life));
+				back |= step(tick, life) < 0.0D || rise(tick, life) <= 0.0D;
 			}
-			check(nearest < 0.003D, "the path passes " + up + " up at " + out + " away, " + nearest + " off the path");
+			check(first < 0.001D && last < 0.001D && fastest < 0.055D && (life > 281 || fastest > 0.05D) && !back,
+					"sideways a soul of " + life + " ticks moves " + first + " in its first tick, " + last
+							+ " in its last, " + fastest
+							+ " at most; from rest to rest, under 0.055 a tick, always on");
+			// as fast up as 1.16's soul, 0.04 a tick on the whole, and as fast as the design's as far into its life
+			for (int tenth = 1; tenth < 10; tenth++) {
+				double u = tenth / 10.0D;
+				double speed = speed(u, life);
+				double design = speed(u, LIFE);
+				check(Math.abs(speed - design) < 1.0E-4D && Math.abs(speed - 0.04D * (0.72D + 1.68D * u * (1.0D - u)))
+						< 1.0E-4D, "a soul of " + life + " ticks rises " + speed + " a tick " + tenth
+								+ " tenths into its life, the soul of " + LIFE + " ticks " + design);
+			}
+			Vec3 straight = SoulAscensionMotion.offset(life / 2.0D, life, 90.0F, 0.0F);
+			check(straight.horizontalDistance() == 0.0D && Math.abs(straight.y - up / 2.0D) < 1.0E-9D,
+					"without slant a soul of " + life + " ticks is at " + straight + " half way; " + up / 2.0D
+							+ " straight up");
+			for (double share = 0.0D; share <= 1.0D; share += 1.0D / 32.0D) {
+				double height = share * up;
+				double out = SoulAscensionMotion.outAt(height, 1.0F, span);
+				double nearest = Double.POSITIVE_INFINITY;
+				for (double age = 0.0D; age <= life; age += life / 4000.0D) {
+					Vec3 at = SoulAscensionMotion.offset(age, life, 90.0F, 1.0F);
+					nearest = Math.min(nearest, Math.hypot(-at.x - out, at.y - height));
+				}
+				check(nearest < 0.003D * up / 8.0D, "the path of a soul of " + life + " ticks passes " + height
+						+ " up at " + out + " away, " + nearest + " off the path");
+			}
 		}
 	}
 
-	private static double step(int tick) {
-		return SoulAscensionMotion.offset(tick, LIFE, 90.0F, 1.0F).x - SoulAscensionMotion.offset(tick + 1, LIFE, 90.0F, 1.0F).x;
+	private static double step(int tick, int life) {
+		return SoulAscensionMotion.offset(tick, life, 90.0F, 1.0F).x
+				- SoulAscensionMotion.offset(tick + 1, life, 90.0F, 1.0F).x;
 	}
 
-	private static double rise(int tick) {
-		return SoulAscensionMotion.offset(tick + 1, LIFE, 90.0F, 1.0F).y - SoulAscensionMotion.offset(tick, LIFE, 90.0F, 1.0F).y;
+	private static double rise(int tick, int life) {
+		return SoulAscensionMotion.offset(tick + 1, life, 90.0F, 1.0F).y
+				- SoulAscensionMotion.offset(tick, life, 90.0F, 1.0F).y;
+	}
+
+	// how far up a tick a soul goes {@code u} into its life, over the tick round it
+	private static double speed(double u, int life) {
+		return SoulAscensionMotion.offset(u * life + 0.5D, life, 90.0F, 1.0F).y
+				- SoulAscensionMotion.offset(u * life - 0.5D, life, 90.0F, 1.0F).y;
 	}
 
 	private static void way() {
@@ -127,18 +164,32 @@ public final class SoulAscensionMotionSmokeTest {
 		// the bottom of a shaft: the sky over it, no way aside but a corner
 		Obstacles shaft = (x, y, z) -> y < 64 || Math.abs(x) > 1 || Math.abs(z) > 1;
 		course("at the bottom of a shaft", shaft, 0.0F, -135.0F, 0.0F);
-		check(SoulAscensionMotion.crownHeight(shaft, ANCHOR, 180.0F, 0.0F) == 10.5D,
-				"in a shaft open to the sky the crown hangs " + SoulAscensionMotion.crownHeight(shaft, ANCHOR, 180.0F, 0.0F)
+		check(SoulAscensionMotion.crownHeight(shaft, ANCHOR, 180.0F, 0.0F, SPAN) == 10.5D,
+				"in a shaft open to the sky the crown hangs "
+						+ SoulAscensionMotion.crownHeight(shaft, ANCHOR, 180.0F, 0.0F, SPAN)
 						+ " up; at the open sky's 10.5");
 		// a wood: half the ways' points barred in every direction leaves less slant, not none
 		Obstacles wood = (x, y, z) -> y < 64 || (x != 0 || z != 0) && y >= 73 && y <= 76;
-		Course under = SoulAscensionMotion.course(wood, ANCHOR, 0.0F);
+		Course under = SoulAscensionMotion.course(wood, ANCHOR, 0.0F, SPAN);
 		check(under.slant() > 0.0F && under.slant() < 1.0F && SoulAscensionMotion.mode(under.slant()) == Mode.UNDER_CEILING,
 				"with the clouds' place barred everywhere the course is " + under + "; a smaller slant");
+		// every life's way is open in the open, behind the body; a cliff right behind turns a short life's and a long
+		// one's
+		for (int life : LIVES) {
+			Span span = SoulAscensionMotion.span(life);
+			course("in an open field, a soul of " + life + " ticks", OPEN, 0.0F, 180.0F, 1.0F, span);
+			course("with a cliff right behind, a soul of " + life + " ticks", (x, y, z) -> y < 64 || z <= -2, 0.0F,
+					-90.0F, 1.0F, span);
+		}
 	}
 
 	private static void course(String where, Obstacles obstacles, float yaw, float expectedYaw, float expectedSlant) {
-		Course course = SoulAscensionMotion.course(obstacles, ANCHOR, yaw);
+		course(where, obstacles, yaw, expectedYaw, expectedSlant, SPAN);
+	}
+
+	private static void course(String where, Obstacles obstacles, float yaw, float expectedYaw, float expectedSlant,
+			Span span) {
+		Course course = SoulAscensionMotion.course(obstacles, ANCHOR, yaw, span);
 		Vec3 way = SoulAscensionMotion.heading(course.ascendYaw());
 		Vec3 expected = SoulAscensionMotion.heading(expectedYaw);
 		check(way.distanceTo(expected) < 1.0E-6D && course.slant() == expectedSlant, where + " a soul that died looking "
@@ -147,27 +198,35 @@ public final class SoulAscensionMotionSmokeTest {
 	}
 
 	private static void ceilings() {
-		// a flat roof: its height over the ground, the slant it leaves, where the crown hangs
-		double[][] roofs = {{2.0D, 0.0D, 2.2D}, {3.0D, 0.0D, 2.65D}, {4.0D, 0.0D, 3.65D}, {5.0D, 0.25D, 4.4D},
-				{8.0D, 3.0D / 6.5D, 7.4D}, {11.0D, 0.85D, 10.4D}, {12.0D, 1.0D, 10.5D}, {40.0D, 1.0D, 10.5D}};
+		// a flat roof: its height over the ground, how long the soul lives, the slant it leaves, where the crown hangs;
+		// under a low ceiling straight up whatever the life, open from a block over the life's crown on
+		double[][] roofs = {{2.0D, LIFE, 0.0D, 2.2D}, {3.0D, LIFE, 0.0D, 2.65D}, {4.0D, LIFE, 0.0D, 3.65D},
+				{5.0D, LIFE, 0.25D, 4.4D}, {8.0D, LIFE, 3.0D / 6.5D, 7.4D}, {11.0D, LIFE, 0.85D, 10.4D},
+				{12.0D, LIFE, 1.0D, 10.5D}, {40.0D, LIFE, 1.0D, 10.5D}, {3.0D, 60, 0.0D, 2.65D},
+				{4.0D, 60, 0.0D, 3.65D}, {5.0D, 60, 0.25D, 4.4D}, {6.0D, 60, 1.0D, 4.9D}, {3.0D, 450, 0.0D, 2.65D},
+				{4.0D, 450, 0.0D, 3.65D}, {12.0D, 450, 7.0D / 16.5D, 11.4D}, {22.0D, 450, 1.0D, 20.5D}};
 		for (double[] roof : roofs) {
 			int y = 64 + (int) roof[0];
+			int life = (int) roof[1];
+			Span span = SoulAscensionMotion.span(life);
 			Obstacles room = (x, by, z) -> by < 64 || by == y;
-			Course course = SoulAscensionMotion.course(room, ANCHOR, 0.0F);
-			double crown = SoulAscensionMotion.crownHeight(room, ANCHOR, course.ascendYaw(), course.slant());
+			Course course = SoulAscensionMotion.course(room, ANCHOR, 0.0F, span);
+			double crown = SoulAscensionMotion.crownHeight(room, ANCHOR, course.ascendYaw(), course.slant(), span);
 			Mode mode = SoulAscensionMotion.mode(course.slant());
-			Mode expected = roof[0] < 5.0D ? Mode.LOW_CEILING : roof[0] < 11.5D ? Mode.UNDER_CEILING : Mode.OPEN_SKY;
-			check(Math.abs(course.slant() - roof[1]) < 1.0E-6D && Math.abs(crown - roof[2]) < 1.0E-9D && mode == expected,
-					"under a roof " + roof[0] + " up the slant is " + course.slant() + ", the crown " + crown + " up, " + mode
-							+ "; expected " + roof[1] + ", " + roof[2] + ", " + expected);
+			Mode expected = roof[2] == 0.0D ? Mode.LOW_CEILING : roof[2] < 1.0D ? Mode.UNDER_CEILING : Mode.OPEN_SKY;
+			Vec3 end = SoulAscensionMotion.offset(life, life, course.ascendYaw(), course.slant());
+			check(Math.abs(course.slant() - roof[2]) < 1.0E-6D && Math.abs(crown - roof[3]) < 1.0E-9D
+					&& mode == expected && Math.abs(end.horizontalDistance() - span.away() * roof[2]) < 1.0E-6D,
+					"under a roof " + roof[0] + " up a soul of " + life + " ticks slants by " + course.slant() + " to "
+							+ end + ", the crown " + crown + " up, " + mode + "; expected " + roof[2] + ", " + roof[3]
+							+ ", " + expected);
 		}
 		// open over the body, a roof from two blocks behind it on: the way under the roof counts
 		Obstacles porch = (x, y, z) -> y < 64 || y == 70 && z <= -2;
-		Course under = SoulAscensionMotion.course(porch, ANCHOR, 0.0F);
-		check(SoulAscensionMotion.mode(under.slant()) == Mode.UNDER_CEILING
-				&& Math.abs(SoulAscensionMotion.crownHeight(porch, ANCHOR, under.ascendYaw(), under.slant()) - 5.4D) < 1.0E-9D,
-				"with a roof 6 up over the way alone the course is " + under + ", its crown "
-						+ SoulAscensionMotion.crownHeight(porch, ANCHOR, under.ascendYaw(), under.slant())
+		Course under = SoulAscensionMotion.course(porch, ANCHOR, 0.0F, SPAN);
+		double porchCrown = SoulAscensionMotion.crownHeight(porch, ANCHOR, under.ascendYaw(), under.slant(), SPAN);
+		check(SoulAscensionMotion.mode(under.slant()) == Mode.UNDER_CEILING && Math.abs(porchCrown - 5.4D) < 1.0E-9D,
+				"with a roof 6 up over the way alone the course is " + under + ", its crown " + porchCrown
 						+ "; under that ceiling");
 		// a hillside: the ground two blocks higher three blocks along the way is no ceiling
 		course("on a hillside", (x, y, z) -> y < 64 || z <= -2 && y < 66, 0.0F, 180.0F, 1.0F);
@@ -175,8 +234,16 @@ public final class SoulAscensionMotionSmokeTest {
 
 	private static void crown() {
 		// heading south (yaw 0 is +z): away is z, up is y, the side is -x
-		CrownFrame crown = SoulAscensionMotion.crown(0.0F, 1.0F, 10.5D);
+		CrownFrame crown = SoulAscensionMotion.crown(0.0F, 1.0F, 10.5D, SPAN);
 		near("the crown's middle", crown.middle(), new Vec3(0.0D, 10.5D, 7.6D));
+		// whatever the life, 2.5 over the end of the path and 1.2 beyond it
+		for (int life : LIVES) {
+			Span span = SoulAscensionMotion.span(life);
+			Vec3 over = SoulAscensionMotion.crown(0.0F, 1.0F, span.crownUp(), span).middle()
+					.subtract(SoulAscensionMotion.offset(life, life, 0.0F, 1.0F));
+			near("the crown of a soul of " + life + " ticks from the end of its path", over,
+					new Vec3(0.0D, 2.5D, 1.2D));
+		}
 		near("the light behind the opening", crown.at(0.0D, 1.5D, 0.0D), new Vec3(0.0D, 11.967D, 7.912D));
 		double tilt = Math.toDegrees(Math.acos(crown.up().y));
 		check(Math.abs(tilt - 12.0D) < 1.0E-6D && crown.at(2.0D, 0.0D, 0.0D).y < 10.5D && crown.at(-2.0D, 0.0D, 0.0D).y > 10.5D
@@ -187,7 +254,7 @@ public final class SoulAscensionMotionSmokeTest {
 		check(Math.abs(end.horizontalDistance() - crown.middle().horizontalDistance()) <= 1.2D + 1.0E-9D && end.y < 10.5D,
 				"the soul comes to rest at " + end + ", not under the opening at " + crown.middle());
 		for (int i = 0; i < 5; i++) {
-			Line line = SoulAscensionMotion.filament(i, 0.0F, 1.0F, 10.5D, 1.0D);
+			Line line = SoulAscensionMotion.filament(i, 0.0F, 1.0F, 10.5D, 1.0D, SPAN);
 			Vec3 down = line.foot().subtract(line.top());
 			double lean = Math.toDegrees(Math.atan2(down.horizontalDistance(), -down.y));
 			Vec3 local = crown.turned(line.top().subtract(crown.middle()));
@@ -201,23 +268,28 @@ public final class SoulAscensionMotionSmokeTest {
 			check(out >= 0.25D - 1.0E-9D && out <= 1.85D + 1.0E-9D && down.z < 0.0D,
 					"filament " + i + " hangs " + out + " off the crown's axis at " + line.top() + "; from the opening's rim"
 							+ " back toward the body");
-			Line straight = SoulAscensionMotion.filament(i, 0.0F, 0.0F, 2.65D, 1.0D);
+			Line straight = SoulAscensionMotion.filament(i, 0.0F, 0.0F, 2.65D, 1.0D, SPAN);
 			check(straight.foot().subtract(straight.top()).horizontalDistance() == 0.0D, "under a low ceiling filament " + i
 					+ " falls aslant, from " + straight.top() + " to " + straight.foot());
 		}
 		double veil = Math.toDegrees(Math.atan2(crown.middle().z - SoulAscensionMotion.lightFoot(0.0F, 1.0F).z,
 				crown.middle().y - SoulAscensionMotion.lightFoot(0.0F, 1.0F).y));
 		check(veil > 33.0D && veil < 36.0D, "the light's way down leans " + veil + " degrees; about 34 at full slant");
-		for (double share : new double[] {0.0D, 0.5D, 1.0D}) {
-			Vec3 a = SoulAscensionMotion.strand(0, share, 30.0D, 0.0F, 1.0F);
-			Vec3 b = SoulAscensionMotion.strand(1, share, 30.0D, 0.0F, 1.0F);
-			Vec3 path = SoulAscensionMotion.offset(LIFE * (0.02D + 0.53D * share), LIFE, 0.0F, 1.0F);
-			near("the strands' middle " + share + " up them", a.add(b).scale(0.5D), path);
-			check(Math.abs(a.distanceTo(path) - (0.7D + 1.1D * share)) < 1.0E-9D, "a strand runs " + a.distanceTo(path)
-					+ " off the path " + share + " up it; from 0.7 to 1.8");
+		for (int life : LIVES) {
+			Span span = SoulAscensionMotion.span(life);
+			for (double share : new double[] {0.0D, 0.5D, 1.0D}) {
+				Vec3 a = SoulAscensionMotion.strand(0, share, 30.0D, 0.0F, 1.0F, span);
+				Vec3 b = SoulAscensionMotion.strand(1, share, 30.0D, 0.0F, 1.0F, span);
+				Vec3 path = SoulAscensionMotion.offset(life * (0.02D + 0.53D * share), life, 0.0F, 1.0F);
+				near("the strands' middle " + share + " up them, a soul of " + life + " ticks", a.add(b).scale(0.5D),
+						path);
+				check(Math.abs(a.distanceTo(path) - (0.7D + 1.1D * share)) < 1.0E-9D, "a strand runs "
+						+ a.distanceTo(path) + " off the path " + share + " up it; from 0.7 to 1.8");
+			}
 		}
-		Vec3 wall = SoulAscensionMotion.beside(4.3D, 3.4D, 0.0F, 1.0F);
-		check(Math.abs(wall.x + 3.4D) < 1.0E-9D && Math.abs(wall.z - SoulAscensionMotion.outAt(4.3D, 1.0F)) < 1.0E-9D,
+		Vec3 wall = SoulAscensionMotion.beside(4.3D, 3.4D, 0.0F, 1.0F, SPAN);
+		check(Math.abs(wall.x + 3.4D) < 1.0E-9D
+				&& Math.abs(wall.z - SoulAscensionMotion.outAt(4.3D, 1.0F, SPAN)) < 1.0E-9D,
 				"a wall beside the path stands at " + wall);
 		// a crown right over a body keeps the filaments it had: from the opening's rim, leaning out a little
 		Line upright = SoulAscensionMotion.uprightFilament(1, false, 0.0D, 10.5D, 1.0D);
@@ -228,14 +300,19 @@ public final class SoulAscensionMotionSmokeTest {
 	}
 
 	private static void fades() {
-		Vec3 crown = SoulAscensionMotion.crown(0.0F, 1.0F, 10.5D).middle();
-		double farthest = 0.0D;
-		for (int tick = 0; tick <= LIFE; tick++) {
-			Vec3 eyes = SoulAscensionMotion.offset(tick, LIFE, 0.0F, 1.0F).add(0.0D, 1.53D, 0.0D);
-			farthest = Math.max(farthest, SoulAscensionMotion.axisDistance(eyes, Vec3.ZERO, crown));
+		for (int life : LIVES) {
+			Span span = SoulAscensionMotion.span(life);
+			Vec3 top = SoulAscensionMotion.crown(0.0F, 1.0F, span.crownUp(), span).middle();
+			double farthest = 0.0D;
+			for (int tick = 0; tick <= life; tick++) {
+				Vec3 eyes = SoulAscensionMotion.offset(tick, life, 0.0F, 1.0F).add(0.0D, 1.53D, 0.0D);
+				farthest = Math.max(farthest, SoulAscensionMotion.axisDistance(eyes, Vec3.ZERO, top));
+			}
+			check(farthest < 2.0D && SoulAscensionLook.nearAxisFactor((float) farthest) == 0.32F,
+					"the own eyes of a soul of " + life + " ticks come " + farthest + " off the light's axis; within 2,"
+							+ " where the light keeps to 0.32");
 		}
-		check(farthest < 2.0D && SoulAscensionLook.nearAxisFactor((float) farthest) == 0.32F,
-				"the soul's own eyes come " + farthest + " off the light's axis; within 2, where the light keeps to 0.32");
+		Vec3 crown = SoulAscensionMotion.crown(0.0F, 1.0F, 10.5D, SPAN).middle();
 		check(Math.abs(SoulAscensionMotion.axisDistance(new Vec3(12.0D, 1.62D, 0.0D), Vec3.ZERO, crown) - 12.0D) < 0.1D
 				&& Math.abs(SoulAscensionMotion.axisDistance(new Vec3(0.0D, 20.0D, 7.6D), Vec3.ZERO, crown) - 9.5D) < 1.0E-9D,
 				"the distance to the axis is not to the line from the body to the crown");
@@ -277,8 +354,16 @@ public final class SoulAscensionMotionSmokeTest {
 				"straight up the body leans forward "
 						+ SoulAscensionMotion.humanoidPose(96.0D, 0.0D, 0.0F, null).lean() + " and back "
 						+ SoulAscensionMotion.humanoidPose(200.0D, 0.0D, 0.0F, null).lean() + "; 14.3 and 16");
-		check(SoulAscensionMotion.clock(30.0D, 60) == 100.0D && SoulAscensionMotion.clock(70.0D, 60) == 200.0D,
-				"a soul of 60 ticks is at " + SoulAscensionMotion.clock(30.0D, 60) + " of its pose half way; at 100 of 200");
+		// before the resolve phase a life runs the key frames at its own pace, the phase in its own 60 ticks; a life of
+		// 60 or less begins in it
+		double[][] clocks = {{0, 200, 0}, {96, 200, 96}, {140, 200, 140}, {164, 200, 164}, {200, 200, 200},
+				{0, 450, 0}, {195, 450, 70}, {390, 450, 140}, {414, 450, 164}, {450, 450, 200}, {500, 450, 200},
+				{0, 60, 140}, {24, 60, 164}, {60, 60, 200}, {-5, 60, 140}, {0, 30, 170}, {-5, 120, 0}, {30, 120, 70}};
+		for (double[] at : clocks) {
+			double clock = SoulAscensionMotion.clock(at[0], (int) at[1]);
+			check(Math.abs(clock - at[2]) < 1.0E-9D, "a soul of " + (int) at[1] + " ticks is at " + clock
+					+ " of its pose " + at[0] + " ticks into its life; at " + at[2]);
+		}
 		float[][] simple = {{0, 0}, {24, 8}, {140, 12}, {170, -10}, {200, -12}};
 		for (float[] key : simple) {
 			Pose pose = SoulAscensionMotion.simplePose(key[0], key[0], null);

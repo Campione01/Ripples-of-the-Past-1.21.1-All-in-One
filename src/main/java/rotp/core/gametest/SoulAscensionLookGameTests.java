@@ -253,9 +253,10 @@ public final class SoulAscensionLookGameTests {
 		near(faults, "resolve-up glow fullest", SoulAscensionLook.glowScale(6.0F, true), 1.12F);
 		near(faults, "resolve-up glow narrowest", SoulAscensionLook.glowScale(18.0F, true), 1.0F);
 		Site descent = SoulAscensionLook.site(Double.POSITIVE_INFINITY, false, 1.0F);
-		check(faults, descent.cloudHeight() == 10.5D && SoulAscensionMotion.CROWN_UP == 10.5D
-				&& SoulAscensionMotion.CROWN_UP - SoulAscensionMotion.RISE == 2.5D,
-				"the crown hangs " + SoulAscensionMotion.CROWN_UP + " up over an ascension, " + descent.cloudHeight()
+		SoulAscensionMotion.Span span = SoulAscensionMotion.span(200);
+		check(faults, descent.cloudHeight() == 10.5D && span.crownUp() == 10.5D
+				&& span.crownUp() - span.rise() == 2.5D && SoulAscensionMotion.span(450).crownUp() == 20.5D,
+				"the crown hangs " + span.crownUp() + " up over an ascension of 200 ticks, " + descent.cloudHeight()
 						+ " over a descent; 10.5, two and a half over where every soul's rise ends");
 		check(faults, SoulAscensionLook.CROWN_REACH >= (2.35D + 2.2D) * 1.12D,
 				"the crown reaches " + SoulAscensionLook.CROWN_REACH + " out; its outer ring, spread, reaches 5.1");

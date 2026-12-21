@@ -77,19 +77,19 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 
 	public SoulEntity(Level level, LivingEntity originEntity, int lifeSpan, boolean resolveCanLvlUp) {
 		this(ModEntityTypes.SOUL.get(), level);
+		this.lifeSpan = lifeSpan;
+		this.initialLifeSpan = lifeSpan;
+		this.resolveCanLvlUp = resolveCanLvlUp;
 		linkOrigin(originEntity);
 		if (originEntity != null) {
 			copyPosition(originEntity);
 			anchor = position();
 			SoulAscensionMotion.Course course = SoulAscensionMotion.course(SoulAscensionMotion.Obstacles.in(level), anchor,
-					originEntity.getYRot());
+					originEntity.getYRot(), getSpan());
 			ascendYaw = course.ascendYaw();
 			slant = course.slant();
 			originEntity.setRemainingFireTicks(-20);
 		}
-		this.lifeSpan = lifeSpan;
-		this.initialLifeSpan = lifeSpan;
-		this.resolveCanLvlUp = resolveCanLvlUp;
 	}
 
 	// only the soul a death makes leaves from its origin: a soul a client tracks, or one rebuilt from its tag, stays where
@@ -370,6 +370,11 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 		return slant;
 	}
 
+	/** How far the soul ascends over its life. */
+	public SoulAscensionMotion.Span getSpan() {
+		return SoulAscensionMotion.span(initialLifeSpan);
+	}
+
 	/**
 	 * The golden ascension reaches from the place of death to its cloud crown, which hangs ahead of the soul: both are in,
 	 * or the clouds would go as the soul alone leaves the view.
@@ -377,7 +382,8 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 	@Override
 	public AABB getBoundingBoxForCulling() {
 		Vec3 ground = getAnchor();
-		Vec3 crown = ground.add(SoulAscensionMotion.crown(ascendYaw, slant, SoulAscensionMotion.CROWN_UP).middle());
+		SoulAscensionMotion.Span span = getSpan();
+		Vec3 crown = ground.add(SoulAscensionMotion.crown(ascendYaw, slant, span.crownUp(), span).middle());
 		return new AABB(ground, crown).minmax(new AABB(position(), position()))
 				.inflate(SoulAscensionLook.CROWN_REACH + 1.0D);
 	}

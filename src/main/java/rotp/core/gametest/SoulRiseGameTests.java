@@ -23,19 +23,22 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * A soul's way up. 1.16's soul rose straight up, 0.04 blocks a tick, 8 blocks over its 200 ticks. The owner decided on
- * 12-21 that it ascends as Bucciarati does in Vento Aureo: still 8 blocks up over its life, but along a slanted path that
- * leaves the body nearly straight up, glides 6.4 blocks away behind it and comes to rest under the clouds.
+ * 12-21 that it ascends as Bucciarati does in Vento Aureo: along a slanted path that leaves the body nearly straight
+ * up, glides away behind it and comes to rest under the clouds; as fast as 1.16's, 0.04 blocks up a tick and 0.032
+ * away (9 at most), so a soul of 50 ticks comes 2 blocks up and 1.6 away.
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class SoulRiseGameTests {
 	private static final int WAIT = 40;
 	private static final int LIFE = 50;
-	// the soul's place every tenth of its life, blocks away from the body and up (the design's table, two decimals)
+	// the soul's place every tenth of its life, blocks away from the body and up (the design's table for a life of 200
+	// ticks, two decimals; a quarter of it over 50)
 	private static final double[][] PATH = {{0.00D, 0.00D}, {0.11D, 0.64D}, {0.50D, 1.39D}, {1.20D, 2.21D},
 			{2.13D, 3.09D}, {3.20D, 4.00D}, {4.27D, 4.91D}, {5.20D, 5.79D}, {5.90D, 6.61D}, {6.29D, 7.36D},
 			{6.40D, 8.00D}};
-	private static final double ROUNDED = 0.0051D;
+	private static final double SCALE = LIFE / 200.0D;
+	private static final double ROUNDED = 0.0051D * SCALE;
 	private static final double AT_REST = 0.01D;
 
 	private SoulRiseGameTests() {}
@@ -68,10 +71,10 @@ public final class SoulRiseGameTests {
 				List<String> faults = new ArrayList<>();
 				for (int i = 0; i < PATH.length; i++) {
 					Vec3 at = path.get(i * LIFE / (PATH.length - 1)).subtract(pos);
-					if (Math.abs(-at.z - PATH[i][0]) > ROUNDED || Math.abs(at.y - PATH[i][1]) > ROUNDED
+					if (Math.abs(-at.z - PATH[i][0] * SCALE) > ROUNDED || Math.abs(at.y - PATH[i][1] * SCALE) > ROUNDED
 							|| Math.abs(at.x) > 1.0E-6D) {
-						faults.add(i + " tenths into its life it is at " + at + ", expected " + PATH[i][1] + " up and "
-								+ PATH[i][0] + " north");
+						faults.add(i + " tenths into its life it is at " + at + ", expected " + PATH[i][1] * SCALE
+								+ " up and " + PATH[i][0] * SCALE + " north");
 					}
 				}
 				double leaves = path.get(1).subtract(path.get(0)).horizontalDistance();

@@ -38,8 +38,10 @@ const float R_HI = 0.80;
 // from where it is whole)
 const float GAP_CLEAR = 0.5;
 const float GAP_WHOLE = 0.76;
-// the walls beside its path, over the place of death: from their hem to where the skirt takes over, how far from the
-// path their middles hang (farther below, as an arch opens), and their half length and width before the erosion
+// the walls beside its path, over the place of death: from their hem to where the skirt takes over under a crown
+// WALL_CROWN up (as high as the crown hangs, under another), how far from the path their middles hang (farther below,
+// as an arch opens), and their half length and width before the erosion
+const float WALL_CROWN = 10.5;
 const float WALL_LOW = 3.0;
 const float WALL_TOP = 7.8;
 const float WALL_OFF_TOP = 3.0;
@@ -49,9 +51,11 @@ const float WALL_WIDTH = 1.05;
 // a level distance from the path's slope overstates how far it is by at most this
 const float SLOPE = 0.64;
 // the strands: how much wider and how far round they coil a block up; along an ascension's path 0.7 to 1.8 wide and
-// 0.65 of a turn over their 4.55 blocks
+// 0.65 of a turn over their 4.55 blocks; an ascension's over a rise of STRANDS_RISE (a life of 200 ticks), stretched
+// over its own (SoulRealLook.STRANDS_RISE)
 const vec2 COIL = vec2(0.18, 1.7);
 const vec2 COIL_ALONG_PATH = vec2(0.242, 0.898);
+const float STRANDS_RISE = 8.0;
 const float ERODE_TOP = 0.90;
 const float ERODE_LOW = 1.10;
 const float COVERAGE_FULL = 0.66;
@@ -68,9 +72,10 @@ struct Ring {
     float peak;
 };
 
-// how far along its way an ascending soul's path is, a height over the place of death (SoulAscensionMotion.outAt)
+// how far along its way an ascending soul's path is, a height over the place of death (SoulAscensionMotion.outAt),
+// from nodes at every eighth of its rise
 float pathOut(Shot s, float y) {
-    float at = clamp(y, 0.0, 7.999);
+    float at = clamp(8.0 * y / max(s.rise, 0.05), 0.0, 7.999);
     int k = int(at);
     return mix(soulValue(s.index, SLOT_PATH + k), soulValue(s.index, SLOT_PATH + k + 1), at - float(k));
 }
@@ -126,24 +131,35 @@ vec2 skirtAt(Shot s, Ring g, float y) {
     return vec2(min(min((1.0 - u * u) * fall, 1.0), (g.yb + 1.5 - y) / 0.5) * gap, depth);
 }
 
+// an ascension's walls' hem and top over the place of death, under its crown
+vec2 wallHeights(Shot s) {
+    return s.crown / WALL_CROWN * vec2(WALL_LOW, WALL_TOP);
+}
+
 // how far down an ascension's walls a point from its path is (0 at the top)
-float wallDepth(vec3 q) {
-    return clamp((WALL_TOP - q.y) / (WALL_TOP - WALL_LOW), 0.0, 1.0);
+float wallDepth(Shot s, vec3 q) {
+    vec2 h = wallHeights(s);
+    return clamp((h.y - q.y) / (h.y - h.x), 0.0, 1.0);
 }
 
 // where in the nearer wall's section a point from the path is: 1 long at its edge
-vec2 wallSpan(vec3 q) {
-    return vec2(q.x / WALL_LENGTH, (abs(q.z) - mix(WALL_OFF_TOP, WALL_OFF_LOW, wallDepth(q))) / WALL_WIDTH);
+vec2 wallSpan(Shot s, vec3 q) {
+    return vec2(q.x / WALL_LENGTH, (abs(q.z) - mix(WALL_OFF_TOP, WALL_OFF_LOW, wallDepth(s, q))) / WALL_WIDTH);
 }
 
 // an ascension's walls at a point from its path: their profile and how far down they hang (0 at the top)
 vec2 wallsAt(Shot s, vec3 q) {
-    float depth = wallDepth(q);
-    vec2 span = wallSpan(q);
+    float depth = wallDepth(s, q);
+    vec2 span = wallSpan(s, q);
     float hang = 0.5 + 0.5 * sin(1.9 * q.x + 2.0 * sign(q.z) + s.phases.z);
     float fall = pow(1.0 - depth, SKIRT_FALL * (1.6 - hang));
-    float whole = min((1.0 - dot(span, span)) * fall, WALL_TOP + 1.0 - q.y);
+    float whole = min((1.0 - dot(span, span)) * fall, wallHeights(s).y + 1.0 - q.y);
     return vec2(whole > 0.0 ? whole * (q.z > 0.0 ? s.walls.x : s.walls.y) : whole, depth);
+}
+
+// how much of the strands' shaped rise a block of a soul's own is
+float strandsAlong(Shot s) {
+    return STRANDS_RISE / max(s.rise, 0.05);
 }
 
 // the two strands rising from the body while the cloud forms (from the soul's axis, or from its path)
@@ -152,13 +168,14 @@ float strands(Shot s, vec3 p) {
         return 0.0;
     }
     vec2 coil = s.slant > 0.0 ? COIL_ALONG_PATH : COIL;
-    float rad = 0.7 + coil.x * p.y;
-    float a0 = coil.y * p.y - 0.05 * s.clock + s.seed;
+    float y = p.y * strandsAlong(s);
+    float rad = 0.7 + coil.x * y;
+    float a0 = coil.y * y - 0.05 * s.clock + s.seed;
     vec2 c = rad * vec2(cos(a0), sin(a0));
-    float w = 0.30 + 0.05 * p.y;
+    float w = 0.30 + 0.05 * y;
     vec2 d0 = p.xz - c;
     vec2 d1 = p.xz + c;
-    float wv = smoothstep(0.0, 0.8, p.y) * (1.0 - smoothstep(s.wispHead - 0.8, s.wispHead + 0.6, p.y));
+    float wv = smoothstep(0.0, 0.8, y) * (1.0 - smoothstep(s.wispHead - 0.8, s.wispHead + 0.6, y));
     return (exp(-dot(d0, d0) / (w * w)) + exp(-dot(d1, d1) / (w * w))) * wv * s.wisps;
 }
 
@@ -172,14 +189,17 @@ float bound(Shot s, vec3 p, Ring g, vec3 q) {
                 s.crown - SKIRT_DOWN - p.y);
         if (s.slant > 0.0) {
             beyond = max(beyond, GAP_CLEAR * g.r - abs(p.z));
-            float past = max((length(wallSpan(q)) - 1.0) * WALL_WIDTH, max(WALL_LOW - q.y, q.y - WALL_TOP - 1.0));
+            vec2 h = wallHeights(s);
+            float past = max((length(wallSpan(s, q)) - 1.0) * WALL_WIDTH, max(h.x - q.y, q.y - h.y - 1.0));
             d = max(d, past > 0.0 ? -SLOPE * past : 0.5 * max(wallsAt(s, q).x, 0.0));
         }
         d = max(d, beyond > 0.0 ? -beyond : 0.5 * skirtAt(s, g, p.y).x);
     }
     if (s.wisps > 0.0) {
-        float reach = 1.3 + ((s.slant > 0.0 ? COIL_ALONG_PATH.x : COIL.x) + 0.05) * q.y - length(q.xz);
-        d = max(d, min(s.slant > 0.0 && reach < 0.0 ? SLOPE * reach : reach, s.wispHead + 0.8 - q.y));
+        // the strands' heights are their shaped rise's; the head's distance is a block's of the soul's own
+        float along = strandsAlong(s);
+        float reach = 1.3 + ((s.slant > 0.0 ? COIL_ALONG_PATH.x : COIL.x) + 0.05) * q.y * along - length(q.xz);
+        d = max(d, min(s.slant > 0.0 && reach < 0.0 ? SLOPE * reach : reach, (s.wispHead + 0.8) / along - q.y));
     }
     return d;
 }

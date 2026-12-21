@@ -71,8 +71,8 @@ public final class SoulAscensionParticles {
 		Budgets budgets = BUDGETS.computeIfAbsent(soul, ignored -> new Budgets());
 		RandomSource random = soul.getRandom();
 		Site site = SoulAscensionFx.site(soul);
-		CrownFrame crown = SoulAscensionMotion.crown(soul.getAscendYaw(), soul.getSlant(), site.cloudHeight())
-				.moved(soul.getAnchor());
+		CrownFrame crown = SoulAscensionMotion.crown(soul.getAscendYaw(), soul.getSlant(), site.cloudHeight(),
+				soul.getSpan()).moved(soul.getAnchor());
 		if (SoulAscensionLook.emitsMote(soul.tickCount, resolveUp, lod) && budgets.motes().hasRoom(now)
 				&& take(budgets, now, SoulAscensionLook.MOTE_LIFETIME)) {
 			budgets.motes().add(now, SoulAscensionLook.MOTE_LIFETIME);
@@ -115,7 +115,7 @@ public final class SoulAscensionParticles {
 				double side = random.nextBoolean() ? 1.0D : -1.0D;
 				double height = site.cloudHeight() * (0.3D + random.nextDouble() * 0.4D);
 				at = soul.getAnchor().add(SoulAscensionMotion.beside(height, side * (2.6D + random.nextDouble() * 1.2D),
-						soul.getAscendYaw(), soul.getSlant()));
+						soul.getAscendYaw(), soul.getSlant(), soul.getSpan()));
 				outward = crown.side().scale(side);
 			}
 			else {

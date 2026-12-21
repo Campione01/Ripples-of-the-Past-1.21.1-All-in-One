@@ -85,7 +85,7 @@ final class SoulRealSouls {
 
 		@Override
 		public AABB bounds() {
-			return SoulRealLook.bounds(soul.getAnchor(), soul.getAscendYaw(), soul.getSlant(),
+			return SoulRealLook.bounds(soul.getAnchor(), soul.getAscendYaw(), soul.getSlant(), soul.getSpan(),
 					SoulAscensionFx.site(soul).cloudHeight(), soul.position());
 		}
 
@@ -98,7 +98,8 @@ final class SoulRealSouls {
 			Site site = SoulAscensionFx.site(soul);
 			LivingEntity origin = soul.getOriginEntity();
 			SoulRealLook.Ascent ascent = new SoulRealLook.Ascent(soul.getAnchor().subtract(camera), soul.getAscendYaw(),
-					soul.getSlant(), site.cloudHeight(), soul.getPosition(partialTick).subtract(camera));
+					soul.getSlant(), soul.getSpan(), site.cloudHeight(),
+					soul.getPosition(partialTick).subtract(camera));
 			SoulRealLook.Shot shot = SoulRealLook.ascension(age, left, site.night());
 			SoulRealLook.pack(out, base, ascent, origin != null ? origin.getBbHeight() * 0.5F : 0.9F, seed,
 					own ? shot.ownView() : shot);

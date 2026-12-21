@@ -55,6 +55,7 @@ uniform int Souls;
 #define SLOT_BEAM_WIDTHS 65
 #define SLOT_PATH 67
 #define SLOT_FILAMENTS 76
+#define SLOT_RISE 106
 // the grids round each soul (shape.fsh, light.fsh): SHAPE_SIDE texels across the box, SHAPE_LAYERS layers from under
 // the box to its top; held as a 2D atlas, a tile a layer, SHAPE_TILES tiles a row, soul 0's rows then soul 1's
 #define SHAPE_SIDE 64
@@ -124,6 +125,7 @@ struct Shot {
     vec2 beam;
     float beamTop;
     vec2 beamWidths;
+    float rise;
 };
 
 float soulValue(int i, int slot) {
@@ -185,6 +187,7 @@ Shot shotOf(int i) {
     s.beam = soulVec2(i, SLOT_BEAM);
     s.beamTop = soulValue(i, SLOT_BEAM_TOP);
     s.beamWidths = soulVec2(i, SLOT_BEAM_WIDTHS);
+    s.rise = soulValue(i, SLOT_RISE);
     return s;
 }
 

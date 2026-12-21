@@ -97,14 +97,21 @@ public final class SoulRealLook {
 	private static final double UPRIGHT_BEAM_GROWTH = 1.5;
 	private static final double BEAM_OF_RADIUS = 0.4 / (0.55 * OPENING);
 	private static final float BEAM_NIGHT = 0.55F;
+	// the walls' hem, against the crown's height (soul_shape.glsl WALL_LOW over WALL_CROWN), and where along their
+	// height they are looked at to thin the nearer one, and how far beside the path
+	private static final double WALLS_HEM = 3.0 / 10.5;
+	private static final double WALLS_UP = 5.4 / 10.5;
+	private static final double WALLS_SIDE = 3.2;
 	// the lowest an ascension's box reaches: under the place of death while the strands rise from it, then under the walls
 	private static final double STRANDS_LOW = -1.9;
-	private static final double WALLS_LOW = 1.6;
-	// where along their height the walls are looked at to thin the nearer one
-	private static final double WALLS_UP = 5.4;
-	private static final double WALLS_SIDE = 3.2;
-	/** The path's distance out at each block of its height (soul_shape.glsl pathOut). */
+	private static final double UNDER_WALLS = 1.4;
+	/** The path's distance out at every eighth of its rise (soul_shape.glsl pathOut). */
 	public static final int PATH_NODES = 9;
+	/**
+	 * The rise the strands' coil was shaped for, a life of 200 ticks (soul_shape.glsl STRANDS_RISE): an ascension's
+	 * strands coil over its own as over this, a descent's over this.
+	 */
+	public static final double STRANDS_RISE = 8.0;
 
 	// the GPU budget: ms of the whole pass a frame, by frame size
 	public static final float BUDGET_FULL_HD_MS = 1.0F;
@@ -160,16 +167,18 @@ public final class SoulRealLook {
 		public static final int BEAM_WIDTHS = 65;
 		public static final int PATH = 67;
 		public static final int FILAMENTS = 76;
+		public static final int RISE = 106;
 		/** Every slot by its name in soul_common.glsl ("SLOT_" + name). */
 		public static final String[] NAMES = {"AXIS", "CROWN", "LOW", "SEED", "CLOCK", "NIGHT", "COVERAGE", "ERODE",
 				"OPENING", "SKIRT", "WISPS", "WISP_HEAD", "KEY", "PORTAL", "SOUL", "CORE", "GLOW", "CONE", "FILAMENT",
 				"RETRACT", "GROUND", "FLASH", "REACH", "KEY_DIR", "NOISE_OFFSET", "NOISE_TURN", "PHASES", "PEAK_TURN",
 				"LONG_FILAMENTS", "SLANT", "WALLS", "OUT", "UP", "ANCHOR", "SOUL_LIGHT_AT", "GLOW_AT", "FLASH_Y",
-				"GROUND_AT", "BEAM_FOOT", "BEAM", "BEAM_TOP", "BEAM_WIDTHS", "PATH", "FILAMENTS"};
+				"GROUND_AT", "BEAM_FOOT", "BEAM", "BEAM_TOP", "BEAM_WIDTHS", "PATH", "FILAMENTS", "RISE"};
 		public static final int[] VALUES = {AXIS, CROWN, LOW, SEED, CLOCK, NIGHT, COVERAGE, ERODE, OPENING, SKIRT,
 				WISPS, WISP_HEAD, KEY, Slot.PORTAL, SOUL, CORE, GLOW, CONE, FILAMENT, RETRACT, GROUND, FLASH, REACH, KEY_DIR,
 				NOISE_OFFSET, Slot.NOISE_TURN, PHASES, Slot.PEAK_TURN, LONG_FILAMENTS, SLANT, WALLS, OUT, UP, ANCHOR,
-				SOUL_LIGHT_AT, GLOW_AT, FLASH_Y, GROUND_AT, BEAM_FOOT, BEAM, BEAM_TOP, BEAM_WIDTHS, PATH, Slot.FILAMENTS};
+				SOUL_LIGHT_AT, GLOW_AT, FLASH_Y, GROUND_AT, BEAM_FOOT, BEAM, BEAM_TOP, BEAM_WIDTHS, PATH,
+				Slot.FILAMENTS, Slot.RISE};
 
 		private Slot() {}
 	}
@@ -327,6 +336,7 @@ public final class SoulRealLook {
 		for (int k = 0; k < PATH_NODES; k++) {
 			out[base + Slot.PATH + k] = 0.0F;
 		}
+		out[base + Slot.RISE] = (float) STRANDS_RISE;
 		for (int i = 0; i < FILAMENTS; i++) {
 			SoulAscensionMotion.Line line = SoulAscensionMotion.uprightFilament(i, false, 0.0, crown, 1.0);
 			put(out, base + Slot.FILAMENTS + 6 * i, line.top().x, line.top().y, line.top().z);
@@ -334,8 +344,12 @@ public final class SoulRealLook {
 		}
 	}
 
-	/** Where an ascending soul is and the way it takes, positions from the camera: the place of death, the soul's feet. */
-	public record Ascent(Vec3 anchor, float ascendYaw, float slant, double crownHeight, Vec3 soul) {}
+	/**
+	 * Where an ascending soul is and the way it takes, positions from the camera: the place of death, the soul's feet;
+	 * how far it ascends, how high its crown hangs.
+	 */
+	public record Ascent(Vec3 anchor, float ascendYaw, float slant, SoulAscensionMotion.Span span, double crownHeight,
+			Vec3 soul) {}
 
 	/**
 	 * Writes an ascending soul's values into {@code out} from {@code base}. The shaders see its cloud in a frame of its own
@@ -346,7 +360,9 @@ public final class SoulRealLook {
 	 */
 	public static void pack(float[] out, int base, Ascent ascent, double middle, float seed, Shot shot) {
 		double crown = ascent.crownHeight();
-		CrownFrame frame = SoulAscensionMotion.crown(ascent.ascendYaw(), ascent.slant(), crown).moved(ascent.anchor());
+		SoulAscensionMotion.Span span = ascent.span();
+		CrownFrame frame = SoulAscensionMotion.crown(ascent.ascendYaw(), ascent.slant(), crown, span)
+				.moved(ascent.anchor());
 		Vec3 origin = frame.at(0.0, -crown, 0.0);
 		Vec3 up = frame.turned(new Vec3(0.0, 1.0, 0.0));
 		Vec3 anchor = frame.turned(ascent.anchor().subtract(origin));
@@ -359,12 +375,13 @@ public final class SoulRealLook {
 		out[base + Slot.CONE] *= Mth.lerp(shot.night(), 1.0F, BEAM_NIGHT);
 		put(out, base + Slot.AXIS, origin.x, origin.y, origin.z);
 		// down to the soul's feet too: its form keeps the clouds behind it off only inside the box (soul_common stopAt)
-		out[base + Slot.LOW] = (float) (shot.wisps() > 0.0F ? STRANDS_LOW : Math.min(WALLS_LOW, soul.y - 0.5));
+		out[base + Slot.LOW] = (float) (shot.wisps() > 0.0F ? STRANDS_LOW
+				: Math.min(WALLS_HEM * crown - UNDER_WALLS, soul.y - 0.5));
 		out[base + Slot.SLANT] = ascent.slant();
 		Vec3 eye = ascent.anchor().reverse();
-		put(out, base + Slot.WALLS, shot.skirt() * SoulAscensionMotion.wallShown(eye, WALLS_UP, WALLS_SIDE,
-				ascent.ascendYaw(), ascent.slant()), shot.skirt() * SoulAscensionMotion.wallShown(eye, WALLS_UP, -WALLS_SIDE,
-						ascent.ascendYaw(), ascent.slant()));
+		put(out, base + Slot.WALLS, shot.skirt() * SoulAscensionMotion.wallShown(eye, WALLS_UP * crown, WALLS_SIDE,
+				ascent.ascendYaw(), ascent.slant(), span), shot.skirt() * SoulAscensionMotion.wallShown(eye,
+						WALLS_UP * crown, -WALLS_SIDE, ascent.ascendYaw(), ascent.slant(), span));
 		put(out, base + Slot.ANCHOR, anchor.x, anchor.y);
 		put(out, base + Slot.SOUL_LIGHT_AT, soul.x + up.x, soul.y + up.y);
 		put(out, base + Slot.GLOW_AT, soul.x + up.x * middle, soul.y + up.y * middle);
@@ -376,10 +393,13 @@ public final class SoulRealLook {
 		put(out, base + Slot.BEAM_WIDTHS, SoulAscensionMotion.VEIL_RADIUS_TOP * BEAM_OF_RADIUS,
 				SoulAscensionMotion.VEIL_RADIUS_FOOT * BEAM_OF_RADIUS);
 		for (int k = 0; k < PATH_NODES; k++) {
-			out[base + Slot.PATH + k] = (float) SoulAscensionMotion.outAt(k, ascent.slant());
+			out[base + Slot.PATH + k] = (float) SoulAscensionMotion.outAt(span.rise() * k / (PATH_NODES - 1),
+					ascent.slant(), span);
 		}
+		out[base + Slot.RISE] = (float) span.rise();
 		for (int i = 0; i < FILAMENTS; i++) {
-			SoulAscensionMotion.Line line = SoulAscensionMotion.filament(i, ascent.ascendYaw(), ascent.slant(), crown, 1.0);
+			SoulAscensionMotion.Line line = SoulAscensionMotion.filament(i, ascent.ascendYaw(), ascent.slant(), crown,
+					1.0, span);
 			Vec3 top = frame.turned(line.top().add(ascent.anchor()).subtract(origin));
 			Vec3 end = frame.turned(line.foot().add(ascent.anchor()).subtract(origin));
 			put(out, base + Slot.FILAMENTS + 6 * i, top.x, top.y, top.z);
@@ -471,8 +491,9 @@ public final class SoulRealLook {
 	 * Everything an ascending soul draws: the crown's tilted box, the light on the ground round the place of death with the
 	 * strands and the light's foot, and the soul's glow; a block more on every side for the soul's motion within the frame.
 	 */
-	public static AABB bounds(Vec3 anchor, float ascendYaw, float slant, double crownHeight, Vec3 soul) {
-		Vec3 crown = anchor.add(SoulAscensionMotion.crown(ascendYaw, slant, crownHeight).middle());
+	public static AABB bounds(Vec3 anchor, float ascendYaw, float slant, SoulAscensionMotion.Span span,
+			double crownHeight, Vec3 soul) {
+		Vec3 crown = anchor.add(SoulAscensionMotion.crown(ascendYaw, slant, crownHeight, span).middle());
 		double tilt = Math.toRadians(SoulAscensionMotion.CROWN_TILT * slant);
 		double side = BOX_R + BOX_ABOVE * Math.sin(tilt) + 1.0;
 		double sink = BOX_R * Math.sin(tilt);

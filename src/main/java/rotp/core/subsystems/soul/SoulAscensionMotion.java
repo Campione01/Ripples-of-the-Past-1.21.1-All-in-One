@@ -14,21 +14,24 @@ import net.minecraft.world.phys.Vec3;
  * number of that motion: the path, the way it takes from the place of death and how far it slants, the one geometry of
  * the clouds and the light that both looks draw (SoulAscensionFx, SoulRealLook), and the body's pose. Pure arithmetic,
  * the same on the server and on its clients. Positions are blocks from the place of death, the anchor; angles degrees.
+ * A soul ascends as fast as 1.16's rose (coordinator, 12-21): how far it goes follows its life ({@link Span}).
  */
 public final class SoulAscensionMotion {
-	/** How far up the soul comes over its life, and how far away from the body at full slant. */
-	public static final double RISE = 8.0D;
-	public static final double SLANT = 6.4D;
+	/** How far a soul comes a tick: up, as 1.16's rose, and away from the body at full slant; at most this far away. */
+	public static final double RISE_PER_TICK = 0.04D;
+	public static final double SLANT_PER_TICK = 0.032D;
+	public static final double SLANT_MOST = 9.0D;
 
-	/** The crown's middle at full slant under an open sky, and how far it tilts back toward the place of death. */
-	public static final double CROWN_UP = SoulAscensionLook.CLOUD_HEIGHT;
-	public static final double CROWN_OUT = 7.6D;
+	/** The crown's middle over the path's end and, at full slant, beyond it; how far it tilts back toward the body. */
+	public static final double CROWN_ABOVE_END = 2.5D;
+	public static final double CROWN_BEYOND_END = 1.2D;
 	public static final double CROWN_TILT = 12.0D;
 
-	// the way: points that must be clear (along the heading, up), the last three of them the clouds'; a clear point weighs
-	// 3 and the sky over the crown 2, 20 in all, so that a score is whole and equal scores tie
-	private static final double[][] WAY_POINTS = {{2.0D, 2.8D}, {4.2D, 5.0D}, {6.2D, 7.6D}, {CROWN_OUT, CROWN_UP},
-			{CROWN_OUT + 2.0D, CROWN_UP}, {CROWN_OUT, CROWN_UP - 1.5D}};
+	// the way: points that must be clear, three on the path (shares of how far it goes away and up) and three of the
+	// clouds' (blocks from the crown's middle along the heading, up); a clear point weighs 3 and the sky over the crown
+	// 2, 20 in all, so that a score is whole and equal scores tie
+	private static final double[][] PATH_POINTS = {{0.3125D, 0.35D}, {0.65625D, 0.625D}, {0.96875D, 0.95D}};
+	private static final double[][] CROWN_POINTS = {{0.0D, 0.0D}, {2.0D, 0.0D}, {0.0D, -1.5D}};
 	private static final int POINT_SCORE = 3;
 	private static final int SKY_SCORE = 2;
 	private static final int SKY_BLOCKS = 4;
@@ -38,12 +41,13 @@ public final class SoulAscensionMotion {
 	/** The ways tried, from behind the body round to before it. */
 	private static final float[] WAY_TURNS = {0.0F, 45.0F, -45.0F, 90.0F, -90.0F, 135.0F, -135.0F, 180.0F};
 
-	// the ceiling, searched up to CEILING_SEARCH over the anchor: over the body, and three blocks along the way from
-	// where the path passes there (the ground may lie higher there; that is no ceiling)
-	private static final double CEILING_SEARCH = 12.0D;
-	private static final double MIDWAY_OUT = 3.0D;
-	private static final double MIDWAY_UP = 3.8D;
-	private static final double OPEN_CEILING = 11.5D;
+	// the ceiling, searched up to CEILING_SEARCH over the crown: over the body, and along the way where the path is
+	// near half way out (shares of how far it goes away and up), from the path's own height there (the ground may lie
+	// higher there; that is no ceiling); open from OPEN_CEILING over the crown
+	private static final double CEILING_SEARCH = 1.5D;
+	private static final double MIDWAY_OUT = 3.0D / 6.4D;
+	private static final double MIDWAY_UP = 3.8D / 8.0D;
+	private static final double OPEN_CEILING = 1.0D;
 	private static final double LOW_CEILING = SoulAscensionLook.LOW_CEILING;
 	private static final double UNDER_CEILING_GAP = 0.6D;
 	private static final double LOW_CEILING_GAP = 0.35D;
@@ -57,9 +61,9 @@ public final class SoulAscensionMotion {
 	// a long one's foot: along the way from the body, to its side
 	private static final double[][] FILAMENT_FEET = {{0.1D, 0.9D}, {0.7D, -1.6D}, {0.9D, 1.6D}};
 	private static final double FOOT_UP = 0.4D;
-	// a short one: lean toward the body, splay to the side
+	// a short one: lean toward the body, splay to the side; how long, against the crown's height
 	private static final double[][] SHORT_FILAMENTS = {{32.0D, -14.0D}, {40.0D, 10.0D}};
-	private static final double SHORT_LENGTH = 4.8D;
+	private static final double SHORT_SHARE = 4.8D / 10.5D;
 	// the filaments round an upright crown (a soul's descent): bearing, out at the top, lean
 	private static final double[][] UPRIGHT_FILAMENTS = {{20.0D, 0.25D, 3.0D}, {200.0D, 0.45D, 5.0D},
 			{115.0D, 0.55D, 2.0D}, {300.0D, 1.75D, 6.0D}, {165.0D, 1.9D, 7.0D}};
@@ -99,8 +103,12 @@ public final class SoulAscensionMotion {
 	public static final double NEAR_EYE_CLEAR = 1.6D;
 	public static final double NEAR_EYE_FULL = 3.2D;
 
-	/** The pose's timeline is a life of 200 ticks; other lives run it at their own pace. */
+	/**
+	 * The pose's timeline is a life of 200 ticks, its last 60 the resolve phase. Other lives run what comes before at
+	 * their own pace and the resolve phase in its own ticks.
+	 */
 	private static final double CLOCK_TICKS = 200.0D;
+	private static final double RESOLVE_TICKS = SoulEntity.RESOLVE_UP_DURATION;
 	// a player's soul looks where the player looks until its arms open, then eases into the pose
 	private static final double SCRIPT_FROM = 140.0D;
 	private static final double SCRIPT_TICKS = 15.0D;
@@ -153,6 +161,24 @@ public final class SoulAscensionMotion {
 		return initialLifeSpan > 0 ? Mth.clamp(age / initialLifeSpan, 0.0D, 1.0D) : 1.0D;
 	}
 
+	/** How far a soul ascends over its life: up, and away from its body at full slant. */
+	public record Span(double rise, double away) {
+		/** Where the crown's middle hangs at full slant under an open sky: two and a half over the path's end. */
+		public double crownUp() {
+			return rise + CROWN_ABOVE_END;
+		}
+
+		public double crownOut() {
+			return away + CROWN_BEYOND_END;
+		}
+	}
+
+	/** How far a soul of {@code initialLifeSpan} ticks ascends: 8 up and 6.4 away over the design's 200. */
+	public static Span span(int initialLifeSpan) {
+		double life = Math.max(initialLifeSpan, 0);
+		return new Span(RISE_PER_TICK * life, Math.min(SLANT_PER_TICK * life, SLANT_MOST));
+	}
+
 	/** The level direction of an entity's yaw. */
 	public static Vec3 heading(float yaw) {
 		double angle = Math.toRadians(yaw);
@@ -161,22 +187,26 @@ public final class SoulAscensionMotion {
 
 	/** Where the soul is, from its anchor, {@code age} ticks into a life of {@code initialLifeSpan}. */
 	public static Vec3 offset(double age, int initialLifeSpan, float ascendYaw, float slant) {
-		return at(progress(age, initialLifeSpan), ascendYaw, slant);
+		return at(progress(age, initialLifeSpan), ascendYaw, slant, span(initialLifeSpan));
 	}
 
-	private static Vec3 at(double u, float ascendYaw, float slant) {
-		return heading(ascendYaw).scale(SLANT * slant * slantShare(u)).add(0.0D, RISE * riseShare(u), 0.0D);
+	private static Vec3 at(double u, float ascendYaw, float slant, Span span) {
+		return heading(ascendYaw).scale(span.away() * slant * slantShare(u))
+				.add(0.0D, span.rise() * riseShare(u), 0.0D);
 	}
 
 	/** How far away from the body the path is where it passes {@code up} over the anchor. */
-	public static double outAt(double up, float slant) {
-		double share = Mth.clamp(up / RISE, 0.0D, 1.0D);
+	public static double outAt(double up, float slant, Span span) {
+		if (span.rise() <= 0.0D) {
+			return 0.0D;
+		}
+		double share = Mth.clamp(up / span.rise(), 0.0D, 1.0D);
 		double u = share;
 		// the rise is a cubic near the diagonal: Newton's method settles at once
 		for (int i = 0; i < 4; i++) {
 			u -= (riseShare(u) - share) / (0.72D + 1.68D * u * (1.0D - u));
 		}
-		return SLANT * slant * slantShare(u);
+		return span.away() * slant * slantShare(u);
 	}
 
 	// ---- the way
@@ -199,31 +229,36 @@ public final class SoulAscensionMotion {
 	 * Chosen once, as the soul leaves its body: behind the body, so that the soul looks back at whom it leaves; where that
 	 * way is barred the most open of eight, the nearest to it first; straight up where all are, or under a low ceiling.
 	 */
-	public static Course course(Obstacles obstacles, Vec3 anchor, float originYaw) {
+	public static Course course(Obstacles obstacles, Vec3 anchor, float originYaw, Span span) {
 		float behind = Mth.wrapDegrees(originYaw + 180.0F);
 		float way = behind;
-		int best = openScore(obstacles, anchor, behind);
+		int best = openScore(obstacles, anchor, behind, span);
 		if (best < OPEN_SCORE) {
 			for (float turn : WAY_TURNS) {
 				float yaw = Mth.wrapDegrees(behind + turn);
-				int score = openScore(obstacles, anchor, yaw);
+				int score = openScore(obstacles, anchor, yaw, span);
 				if (score > best) {
 					best = score;
 					way = yaw;
 				}
 			}
 		}
-		double ceiling = Math.min(ceilingOverBody(obstacles, anchor), ceilingMidway(obstacles, anchor, way));
-		return new Course(way, slant(ceiling, best));
+		double ceiling = Math.min(ceilingOverBody(obstacles, anchor, span),
+				ceilingMidway(obstacles, anchor, way, span));
+		return new Course(way, slant(ceiling, best, span));
 	}
 
-	private static int openScore(Obstacles obstacles, Vec3 anchor, float yaw) {
+	private static int openScore(Obstacles obstacles, Vec3 anchor, float yaw, Span span) {
 		Vec3 heading = heading(yaw);
 		int score = 0;
-		for (double[] point : WAY_POINTS) {
-			score += at(obstacles, anchor.add(heading.scale(point[0])).add(0.0D, point[1], 0.0D)) ? 0 : POINT_SCORE;
+		for (double[] point : PATH_POINTS) {
+			Vec3 on = anchor.add(heading.scale(point[0] * span.away())).add(0.0D, point[1] * span.rise(), 0.0D);
+			score += at(obstacles, on) ? 0 : POINT_SCORE;
 		}
-		Vec3 crown = anchor.add(heading.scale(CROWN_OUT)).add(0.0D, CROWN_UP, 0.0D);
+		Vec3 crown = anchor.add(heading.scale(span.crownOut())).add(0.0D, span.crownUp(), 0.0D);
+		for (double[] point : CROWN_POINTS) {
+			score += at(obstacles, crown.add(heading.scale(point[0])).add(0.0D, point[1], 0.0D)) ? 0 : POINT_SCORE;
+		}
 		for (int up = 1; up <= SKY_BLOCKS; up++) {
 			if (at(obstacles, crown.add(0.0D, up, 0.0D))) {
 				return score;
@@ -236,15 +271,17 @@ public final class SoulAscensionMotion {
 		return obstacles.at(Mth.floor(point.x), Mth.floor(point.y), Mth.floor(point.z));
 	}
 
-	private static float slant(double ceiling, int score) {
+	private static float slant(double ceiling, int score, Span span) {
+		double clear = span.crownUp() + OPEN_CEILING;
+		if (ceiling >= clear && score >= OPEN_SCORE) {
+			return 1.0F;
+		}
 		if (ceiling < LOW_CEILING || score < ENCLOSED_SCORE) {
 			return 0.0F;
 		}
-		if (ceiling >= OPEN_CEILING && score >= OPEN_SCORE) {
-			return 1.0F;
-		}
-		double height = Mth.clamp((Math.min(ceiling, OPEN_CEILING) - LOW_CEILING) / (OPEN_CEILING - LOW_CEILING), 0.25D,
-				0.85D);
+		// a short life's crown may hang lower than a low ceiling
+		double height = clear > LOW_CEILING
+				? Mth.clamp((Math.min(ceiling, clear) - LOW_CEILING) / (clear - LOW_CEILING), 0.25D, 0.85D) : 0.85D;
 		double open = Mth.clamp(score / FULL_SCORE / (OPEN_SCORE / FULL_SCORE), 0.35D, 1.0D);
 		return (float) (height * open);
 	}
@@ -260,13 +297,14 @@ public final class SoulAscensionMotion {
 		return Double.POSITIVE_INFINITY;
 	}
 
-	private static double ceilingOverBody(Obstacles obstacles, Vec3 anchor) {
-		return ceiling(obstacles, anchor.x, anchor.y, anchor.z, anchor.y, CEILING_SEARCH);
+	private static double ceilingOverBody(Obstacles obstacles, Vec3 anchor, Span span) {
+		return ceiling(obstacles, anchor.x, anchor.y, anchor.z, anchor.y, span.crownUp() + CEILING_SEARCH);
 	}
 
-	private static double ceilingMidway(Obstacles obstacles, Vec3 anchor, float yaw) {
-		Vec3 midway = anchor.add(heading(yaw).scale(MIDWAY_OUT));
-		return ceiling(obstacles, midway.x, anchor.y + MIDWAY_UP, midway.z, anchor.y, CEILING_SEARCH);
+	private static double ceilingMidway(Obstacles obstacles, Vec3 anchor, float yaw, Span span) {
+		Vec3 midway = anchor.add(heading(yaw).scale(MIDWAY_OUT * span.away()));
+		return ceiling(obstacles, midway.x, anchor.y + MIDWAY_UP * span.rise(), midway.z, anchor.y,
+				span.crownUp() + CEILING_SEARCH);
 	}
 
 	public static SoulAscensionLook.Mode mode(float slant) {
@@ -275,12 +313,14 @@ public final class SoulAscensionMotion {
 	}
 
 	/** How high over the anchor the crown hangs: at its height in the open, else just under the ceiling there. */
-	public static double crownHeight(Obstacles obstacles, Vec3 anchor, float ascendYaw, float slant) {
+	public static double crownHeight(Obstacles obstacles, Vec3 anchor, float ascendYaw, float slant, Span span) {
+		double open = span.crownUp();
 		return switch (mode(slant)) {
-			case OPEN_SKY -> CROWN_UP;
-			case UNDER_CEILING -> Mth.clamp(Math.min(ceilingOverBody(obstacles, anchor),
-					ceilingMidway(obstacles, anchor, ascendYaw)) - UNDER_CEILING_GAP, LOWEST_CROWN, CROWN_UP);
-			case LOW_CEILING -> Mth.clamp(ceilingOverBody(obstacles, anchor) - LOW_CEILING_GAP, LOWEST_CROWN, CROWN_UP);
+			case OPEN_SKY -> open;
+			case UNDER_CEILING -> Mth.clamp(Math.min(ceilingOverBody(obstacles, anchor, span),
+					ceilingMidway(obstacles, anchor, ascendYaw, span)) - UNDER_CEILING_GAP, LOWEST_CROWN, open);
+			case LOW_CEILING -> Mth.clamp(ceilingOverBody(obstacles, anchor, span) - LOW_CEILING_GAP, LOWEST_CROWN,
+					open);
 		};
 	}
 
@@ -307,13 +347,13 @@ public final class SoulAscensionMotion {
 		}
 	}
 
-	/** An ascension's crown, from the anchor. */
-	public static CrownFrame crown(float ascendYaw, float slant, double height) {
+	/** An ascension's crown, from the anchor, {@code height} up (lower than the span's under a ceiling). */
+	public static CrownFrame crown(float ascendYaw, float slant, double height, Span span) {
 		Vec3 heading = heading(ascendYaw);
 		double tilt = Math.toRadians(CROWN_TILT * slant);
 		double cos = Math.cos(tilt);
 		double sin = Math.sin(tilt);
-		return new CrownFrame(heading.scale(CROWN_OUT * slant * height / CROWN_UP).add(0.0D, height, 0.0D),
+		return new CrownFrame(heading.scale(span.crownOut() * slant * height / span.crownUp()).add(0.0D, height, 0.0D),
 				new Vec3(heading.x * cos, -sin, heading.z * cos), new Vec3(heading.x * sin, cos, heading.z * sin),
 				new Vec3(-heading.z, 0.0D, heading.x));
 	}
@@ -332,8 +372,8 @@ public final class SoulAscensionMotion {
 	 *
 	 * @param spread the crown's size against its full one
 	 */
-	public static Line filament(int index, float ascendYaw, float slant, double crownHeight, double spread) {
-		CrownFrame crown = crown(ascendYaw, slant, crownHeight);
+	public static Line filament(int index, float ascendYaw, float slant, double crownHeight, double spread, Span span) {
+		CrownFrame crown = crown(ascendYaw, slant, crownHeight, span);
 		if (slant <= 0.0F) {
 			// the one light under a low ceiling falls straight
 			return new Line(crown.at(0.0D, -0.1D, 0.0D), new Vec3(0.0D, UPRIGHT_FOOT_UP, 0.0D));
@@ -350,7 +390,7 @@ public final class SoulAscensionMotion {
 		double[] shaft = SHORT_FILAMENTS[index - LONG_FILAMENTS];
 		double lean = Math.toRadians(shaft[0] * slant);
 		double splay = Math.toRadians(shaft[1]);
-		double length = SHORT_LENGTH * crownHeight / CROWN_UP;
+		double length = SHORT_SHARE * crownHeight;
 		return new Line(top, top.add(heading.scale(-Math.sin(lean) * Math.cos(splay) * length))
 				.add(crown.side().scale(Math.sin(lean) * Math.sin(splay) * length))
 				.add(0.0D, -Math.cos(lean) * length, 0.0D));
@@ -379,14 +419,14 @@ public final class SoulAscensionMotion {
 	 *
 	 * @param share 0 at the body to 1 where they end, a little over half the way up
 	 */
-	public static Vec3 strand(int strand, double share, double age, float ascendYaw, float slant) {
+	public static Vec3 strand(int strand, double share, double age, float ascendYaw, float slant, Span span) {
 		Vec3 heading = heading(ascendYaw);
 		double radius = Mth.lerp(share, STRAND_RADIUS, STRAND_RADIUS_TOP);
 		double angle = Math.PI * strand + 2.0D * Math.PI * STRAND_TURNS * share + STRAND_SPIN * age;
 		double out = Math.cos(angle) * radius;
 		double side = Math.sin(angle) * radius;
-		return at(Mth.lerp(share, STRAND_FROM, STRAND_TO), ascendYaw, slant).add(heading.x * out - heading.z * side, 0.0D,
-				heading.z * out + heading.x * side);
+		return at(Mth.lerp(share, STRAND_FROM, STRAND_TO), ascendYaw, slant, span)
+				.add(heading.x * out - heading.z * side, 0.0D, heading.z * out + heading.x * side);
 	}
 
 	/** The strands' share of their way at {@code along} of what shows of them, {@code rise} of their rise done. */
@@ -395,9 +435,9 @@ public final class SoulAscensionMotion {
 	}
 
 	/** A point beside the path (positive to its {@link CrownFrame#side}) at a height, from the anchor. */
-	public static Vec3 beside(double up, double side, float ascendYaw, float slant) {
+	public static Vec3 beside(double up, double side, float ascendYaw, float slant, Span span) {
 		Vec3 heading = heading(ascendYaw);
-		double out = outAt(up, slant);
+		double out = outAt(up, slant, span);
 		return new Vec3(heading.x * out - heading.z * side, up, heading.z * out + heading.x * side);
 	}
 
@@ -417,9 +457,9 @@ public final class SoulAscensionMotion {
 	 *
 	 * @param eye from the anchor
 	 */
-	public static double wallShown(Vec3 eye, double up, double side, float ascendYaw, float slant) {
+	public static double wallShown(Vec3 eye, double up, double side, float ascendYaw, float slant, Span span) {
 		Vec3 heading = heading(ascendYaw);
-		double out = outAt(up, slant);
+		double out = outAt(up, slant, span);
 		double x = eye.x - heading.x * out;
 		double z = eye.z - heading.z * out;
 		double beyond = (heading.x * z - heading.z * x) * Math.signum(side);
@@ -453,9 +493,13 @@ public final class SoulAscensionMotion {
 	/** Where a player's soul looks: from its body (within a head's turn), and up or down. */
 	public record View(float headYaw, float pitch) {}
 
-	/** The pose's time, 0 to 200, whatever the soul's life. */
+	/** The pose's time, 0 to 200, whatever the soul's life; a life of 60 ticks or less begins in its resolve phase. */
 	public static double clock(double age, int initialLifeSpan) {
-		return CLOCK_TICKS * progress(age, initialLifeSpan);
+		double left = initialLifeSpan - age;
+		if (left <= RESOLVE_TICKS || initialLifeSpan <= RESOLVE_TICKS) {
+			return CLOCK_TICKS - Mth.clamp(left, 0.0D, RESOLVE_TICKS);
+		}
+		return (CLOCK_TICKS - RESOLVE_TICKS) * Math.max(age, 0.0D) / (initialLifeSpan - RESOLVE_TICKS);
 	}
 
 	// 0 while a player's soul looks where the player does, 1 once it holds its pose

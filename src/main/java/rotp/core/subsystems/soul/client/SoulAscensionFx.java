@@ -113,7 +113,7 @@ public final class SoulAscensionFx {
 
 	private static Site lookUpSite(SoulEntity soul) {
 		double crownHeight = SoulAscensionMotion.crownHeight(SoulAscensionMotion.Obstacles.in(soul.level()),
-				soul.getAnchor(), soul.getAscendYaw(), soul.getSlant());
+				soul.getAnchor(), soul.getAscendYaw(), soul.getSlant(), soul.getSpan());
 		boolean skyless = !soul.level().dimensionType().hasSkyLight();
 		float daylight = soul.level() instanceof ClientLevel level ? (level.getSkyDarken(1.0F) - 0.2F) / 0.8F : 1.0F;
 		return SoulAscensionLook.ascensionSite(soul.getSlant(), crownHeight, skyless, daylight);
@@ -154,10 +154,13 @@ public final class SoulAscensionFx {
 				(cloud, innerRing) -> SoulAscensionLook.brightCloud(left, cloud, innerRing));
 	}
 
-	/** An ascension's way from the pose: its place of death, the way and the slant of its path, how high its crown hangs. */
-	record Way(Vec3 anchor, float ascendYaw, float slant, double crownHeight) {
+	/**
+	 * An ascension's way from the pose: its place of death, the way and the slant of its path, how far it goes, how
+	 * high its crown hangs.
+	 */
+	record Way(Vec3 anchor, float ascendYaw, float slant, SoulAscensionMotion.Span span, double crownHeight) {
 		CrownFrame crown() {
-			return SoulAscensionMotion.crown(ascendYaw, slant, crownHeight).moved(anchor);
+			return SoulAscensionMotion.crown(ascendYaw, slant, crownHeight, span).moved(anchor);
 		}
 
 		/** How far the camera ({@code view} from the pose) is from the light's axis. */
@@ -222,7 +225,7 @@ public final class SoulAscensionFx {
 				return SoulAscensionMotion.uprightFilament(index, low(), ground, crownY(), frame.domeScale());
 			}
 			Line line = SoulAscensionMotion.filament(index, way.ascendYaw(), way.slant(), way.crownHeight(),
-					frame.domeScale());
+					frame.domeScale(), way.span());
 			return new Line(line.top().add(way.anchor()), line.foot().add(way.anchor()));
 		}
 	}
@@ -247,7 +250,8 @@ public final class SoulAscensionFx {
 		double y = Mth.lerp(partialTick, soul.yo, soul.getY());
 		double z = Mth.lerp(partialTick, soul.zo, soul.getZ());
 		Vector3f view = new Vector3f((float) (eye.x - x), (float) (eye.y - y), (float) (eye.z - z));
-		Way way = new Way(soul.getAnchor().subtract(x, y, z), soul.getAscendYaw(), soul.getSlant(), site.cloudHeight());
+		Way way = new Way(soul.getAnchor().subtract(x, y, z), soul.getAscendYaw(), soul.getSlant(), soul.getSpan(),
+				site.cloudHeight());
 		Layout layout = SoulAscensionLook.layout(ownView ? Lod.NEAR : Lod.of(view.length()),
 				site.mode() == Mode.LOW_CEILING);
 		Scene scene = Scene.ascending(ascension(age, left, site, way.axisDistance(view)), site, layout, way, view, ownView);
@@ -426,10 +430,10 @@ public final class SoulAscensionFx {
 				if (way != null) {
 					double up = SoulAscensionMotion.wallUp(i, way.crownHeight()) + breath;
 					double side = SoulAscensionMotion.wallSide(i) * spread;
-					Vector3f at = way.anchor().add(SoulAscensionMotion.beside(up, side, way.ascendYaw(), way.slant()))
-							.toVector3f();
+					Vector3f at = way.anchor().add(SoulAscensionMotion.beside(up, side, way.ascendYaw(), way.slant(),
+							way.span())).toVector3f();
 					double shown = SoulAscensionMotion.wallShown(new Vec3(scene.view()).subtract(way.anchor()), up, side,
-							way.ascendYaw(), way.slant());
+							way.ascendYaw(), way.slant(), way.span());
 					quads.facing(at.x, at.y, at.z, CURTAIN_HALF_WIDTH * spread, CURTAIN_HALF_HEIGHT * spread, cell,
 							curtain * (float) shown);
 					continue;
@@ -489,8 +493,8 @@ public final class SoulAscensionFx {
 		Vector3f[] points = new Vector3f[WISP_SEGMENTS + 1];
 		for (int k = 0; k <= WISP_SEGMENTS; k++) {
 			double share = SoulAscensionMotion.strandShare(k / (double) WISP_SEGMENTS, rise);
-			points[k] = way.anchor().add(SoulAscensionMotion.strand(strand, share, age, way.ascendYaw(), way.slant()))
-					.toVector3f();
+			points[k] = way.anchor().add(SoulAscensionMotion.strand(strand, share, age, way.ascendYaw(), way.slant(),
+					way.span())).toVector3f();
 		}
 		return points;
 	}
