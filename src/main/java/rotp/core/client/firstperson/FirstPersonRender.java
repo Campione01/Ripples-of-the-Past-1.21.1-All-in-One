@@ -610,7 +610,7 @@ public class FirstPersonRender {
 	
 	/** Whether an arm drawn in first person shows the skin's outer sleeve: worn chest clothes take its place, as on vanilla's hand. */
 	public static boolean showsOuterSleeve(LivingEntity entity, HumanoidArm handSide) {
-		return BodyPartLayers.showsOuterLayer(entity, BodyPartLayers.Part.arm(handSide));
+		return BodyPartLayers.showsOuterLayer(entity, BodyPartLayers.Part.arm(handSide), true);
 	}
 
 	/**
@@ -627,6 +627,12 @@ public class FirstPersonRender {
 	/** @param overlay with {@code color}, what the arm was drawn with: its sleeve takes them too, the other layers keep their own */
 	public static void renderLayersOnArm(LivingEntity entity, PoseStack poseStack, MultiBufferSource buffer, int light,
 			HumanoidArm handSide, float partialTick, int overlay, int color) {
+		renderLayersOnArm(entity, poseStack, buffer, light, handSide, partialTick, overlay, color, false);
+	}
+
+	/** @param firstPerson whether the arm is the wearer's own view of it, in whose clothes a disguise may leave him */
+	public static void renderLayersOnArm(LivingEntity entity, PoseStack poseStack, MultiBufferSource buffer, int light,
+			HumanoidArm handSide, float partialTick, int overlay, int color, boolean firstPerson) {
 		LivingEntityRenderer renderer = getLivingRenderer(entity);
 		if (renderer.getModel() instanceof HumanoidModel model) {
 			poseStack.pushPose();
@@ -637,7 +643,8 @@ public class FirstPersonRender {
 				arm.visible = true;
 				arm.xRot = 0.0F;
 				if (model instanceof PlayerModel playerModel) {
-					FirstPersonModelLayer.getArmOuter(playerModel, handSide).visible = showsOuterSleeve(entity, handSide);
+					FirstPersonModelLayer.getArmOuter(playerModel, handSide).visible
+							= BodyPartLayers.showsOuterLayer(entity, BodyPartLayers.Part.arm(handSide), firstPerson);
 				}
 				enterArmSpace(poseStack, arm, handSide);
 				PartPose armPose = arm.storePose();
@@ -645,7 +652,8 @@ public class FirstPersonRender {
 					poseStack.pushPose();
 					arm.loadPose(armPose);
 					arm.translateAndRotate(poseStack);
-					BodyPartClothes.render(entity, BodyPartLayers.Part.arm(handSide), poseStack, buffer, light, overlay, color);
+					BodyPartClothes.render(entity, BodyPartLayers.Part.arm(handSide), poseStack, buffer, light, overlay, color,
+							firstPerson);
 					poseStack.popPose();
 				});
 			}

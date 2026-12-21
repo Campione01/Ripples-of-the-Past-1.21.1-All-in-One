@@ -1,7 +1,10 @@
 package rotp.core.mechanics.clothes.client.layer;
 
+import javax.annotation.Nullable;
+
 import rotp.core.api.client.render.BodyPartLayers;
 import rotp.core.compat.v1_21_4.renderstate.EntityRenderState;
+import rotp.core.compat.v1_21_4.renderstate.ExtractRSExtensionManually;
 import rotp.core.init.ModItemDataComponents;
 import rotp.core.mechanics.clothes.ClothesArmorPriority;
 import rotp.core.mechanics.clothes.itemdata.ClothesSlotType;
@@ -19,19 +22,26 @@ import net.minecraft.world.item.ItemStack;
 public final class BodyPartClothes {
 	private BodyPartClothes() {}
 
-	/** Whether the wearer has a piece in the slot, which takes the place of the skin's outer layer there. */
-	public static boolean covers(LivingEntity wearer, ClothesSlotType slot) {
-		HumanoidClothesRSExtension clothes = new HumanoidClothesRSExtension();
-		return clothes.extract(wearer) && !clothes.items.get(slot).isEmpty();
+	/**
+	 * Whether the wearer is drawn with a piece in the slot, which takes the place of the skin's outer layer there.
+	 *
+	 * @param firstPerson whether the part is the wearer's own view of his arm
+	 */
+	public static boolean covers(LivingEntity wearer, ClothesSlotType slot, boolean firstPerson) {
+		HumanoidClothesRSExtension clothes = worn(wearer, firstPerson);
+		return clothes != null && !clothes.items.get(slot).isEmpty();
 	}
 
-	/** @param poseStack the part's space; the wearer's own pose and movement have no say there */
+	/**
+	 * @param poseStack the part's space; the wearer's own pose and movement have no say there
+	 * @param firstPerson whether the part is the wearer's own view of his arm
+	 */
 	public static void render(LivingEntity wearer, BodyPartLayers.Part part, PoseStack poseStack, MultiBufferSource buffers,
-			int light, int overlay, int color) {
+			int light, int overlay, int color, boolean firstPerson) {
 		if (wearer.isInvisible()) return;
 		ClothesModelLoader clothesModels = ClothesModelLoader.getInstance();
-		HumanoidClothesRSExtension clothes = new HumanoidClothesRSExtension();
-		if (clothesModels == null || !clothes.extract(wearer)) return;
+		HumanoidClothesRSExtension clothes = clothesModels != null ? worn(wearer, firstPerson) : null;
+		if (clothes == null) return;
 		ClothesArmorPriority priority = ClothesArmorPriority.current();
 		for (ClothesSlotType piece : HumanoidClothesLayer.RENDER_ORDER) {
 			if (!priority.showsClothes(wearer, piece)) continue;
@@ -59,6 +69,14 @@ public final class BodyPartClothes {
 				case LEFT_LEG -> draw(clothesModel.leftLeg, poseStack, vertices, light, overlay, color);
 			}
 		}
+	}
+
+	/** What the wearer is drawn in, as the body is (a disguise's clothes included), apart from the state being drawn around it. */
+	@Nullable
+	static HumanoidClothesRSExtension worn(LivingEntity wearer, boolean firstPerson) {
+		HumanoidClothesRSExtension clothes = new HumanoidClothesRSExtension();
+		ExtractRSExtensionManually.extractClothes(clothes, wearer, firstPerson);
+		return clothes.hasClothesComponent ? clothes : null;
 	}
 
 	static void draw(ModelPart clothes, PoseStack poseStack, VertexConsumer vertices, int light, int overlay, int color) {

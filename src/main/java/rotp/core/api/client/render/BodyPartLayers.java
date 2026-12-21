@@ -26,7 +26,17 @@ public final class BodyPartLayers {
 
 	/** Whether the part shows the skin's outer layer: worn clothes take its place, as they do on the body. */
 	public static boolean showsOuterLayer(LivingEntity wearer, Part part) {
-		return !BodyPartClothes.covers(wearer, part.clothes)
+		return showsOuterLayer(wearer, part, false);
+	}
+
+	/**
+	 * {@link #showsOuterLayer(LivingEntity, Part)} for the clothes the wearer is drawn in where he sees the part himself or
+	 * where others see it: a disguise may show him his own.
+	 *
+	 * @param firstPerson whether the part is the wearer's own view of his arm
+	 */
+	public static boolean showsOuterLayer(LivingEntity wearer, Part part, boolean firstPerson) {
+		return !BodyPartClothes.covers(wearer, part.clothes, firstPerson)
 				&& (!(wearer instanceof Player player) || player.isModelPartShown(part.outerLayer));
 	}
 
@@ -39,13 +49,24 @@ public final class BodyPartLayers {
 	 */
 	public static void render(LivingEntity wearer, Part part, PoseStack poseStack, MultiBufferSource buffers, int light,
 			int overlay, int color, float partialTick) {
+		render(wearer, part, poseStack, buffers, light, overlay, color, partialTick, false);
+	}
+
+	/**
+	 * {@link #render(LivingEntity, Part, PoseStack, MultiBufferSource, int, int, int, float)} for a part the wearer may be
+	 * seeing himself, as his own first-person arms: a disguise may show him his own clothes there.
+	 *
+	 * @param firstPerson whether the part is the wearer's own first-person view of it
+	 */
+	public static void render(LivingEntity wearer, Part part, PoseStack poseStack, MultiBufferSource buffers, int light,
+			int overlay, int color, float partialTick, boolean firstPerson) {
 		switch (part) {
 			case RIGHT_ARM, LEFT_ARM -> FirstPersonRender.renderLayersOnArm(wearer, poseStack, buffers, light,
-					part == Part.LEFT_ARM ? HumanoidArm.LEFT : HumanoidArm.RIGHT, partialTick, overlay, color);
+					part == Part.LEFT_ARM ? HumanoidArm.LEFT : HumanoidArm.RIGHT, partialTick, overlay, color, firstPerson);
 			default -> {
 				poseStack.pushPose();
 				part.growLayers(poseStack);
-				BodyPartClothes.render(wearer, part, poseStack, buffers, light, overlay, color);
+				BodyPartClothes.render(wearer, part, poseStack, buffers, light, overlay, color, firstPerson);
 				poseStack.popPose();
 			}
 		}

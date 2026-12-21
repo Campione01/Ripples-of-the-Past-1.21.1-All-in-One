@@ -1,15 +1,25 @@
 package rotp.core.mechanics.clothes.client.layer;
 
 import java.io.IOException;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
 import org.joml.Vector3f;
 
 import rotp.core.api.client.render.BodyPartLayers;
+import rotp.core.api.client.render.ClothesLook;
+import rotp.core.api.client.render.ClothesLookPolicies;
+import rotp.core.client.firstperson.FirstPersonRender;
+import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.mechanics.clothes.EntityClothesInventory;
+import rotp.core.mechanics.clothes.itemdata.ClothesSlotType;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
@@ -23,14 +33,26 @@ import net.minecraft.client.model.geom.builders.CubeListBuilder;
 import net.minecraft.client.model.geom.builders.LayerDefinition;
 import net.minecraft.client.model.geom.builders.MeshDefinition;
 import net.minecraft.client.model.geom.builders.PartDefinition;
+import net.minecraft.core.Holder;
+import net.minecraft.core.Registry;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.Bootstrap;
+import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.neoforged.fml.loading.LoadingModList;
+import net.neoforged.neoforge.attachment.AttachmentHolder;
+import net.neoforged.neoforge.attachment.AttachmentType;
+import net.neoforged.neoforge.registries.DeferredHolder;
+import net.neoforged.neoforge.registries.NeoForgeRegistries;
 
 /**
  * R775 live re-check D-P13A-01, all body parts: a part of the wearer's body that its own renderer draws away from the body
  * wears the clothes of that part, in the clothes layer's own order, with the overlay and the colour the part was drawn
- * with; and the body, where that part is missing, does not wear them a second time.
+ * with; and the body, where that part is missing, does not wear them a second time. A disguise says whose clothes they
+ * are, as it does for the body (ClothesLookPolicies), or the part would give the disguise away.
  */
 public final class BodyPartClothesSmokeTest {
 	private static final Path MAIN = Path.of(System.getProperty("rotp.projectDir", "."), "src/main/java/rotp/core");
@@ -56,6 +78,7 @@ public final class BodyPartClothesSmokeTest {
 		List<String> faults = new ArrayList<>();
 		clothesLieOnThePart(faults);
 		bodyLeavesThemOut(faults);
+		disguiseDecides(faults);
 		sources(faults);
 		if (!faults.isEmpty()) {
 			throw new AssertionError(faults.size() + " faults:\n" + String.join("\n", faults));
@@ -140,6 +163,93 @@ public final class BodyPartClothesSmokeTest {
 		check(faults, !clothes.leftArm.visible && leftSlim.visible, "[body] a slim wearer's wide sleeve came back");
 	}
 
+	/** A disguised wearer's part away from the body shows what the disguise shows; his own first-person arm is asked as such. */
+	private static void disguiseDecides(List<String> faults) {
+		LivingEntity[] people;
+		try {
+			AttachmentType<EntityClothesInventory> type = attachClothes();
+			people = new LivingEntity[] {wearing(type, ClothesSlotType.CHEST), wearing(type, ClothesSlotType.LEGS)};
+		}
+		catch (ReflectiveOperationException error) {
+			faults.add("[disguise] cannot dress the test wearers: " + error);
+			return;
+		}
+		LivingEntity wearer = people[0];
+		LivingEntity look = people[1];
+		check(faults, !BodyPartLayers.showsOuterLayer(wearer, BodyPartLayers.Part.BODY)
+						&& BodyPartLayers.showsOuterLayer(wearer, BodyPartLayers.Part.LEFT_LEG),
+				"[disguise] undisguised, a part wears its owner's own shirt and no trousers");
+		try (var disguise = ClothesLookPolicies.register(ResourceLocation.fromNamespaceAndPath("smoke", "disguise"),
+				(entity, firstPerson) -> entity == wearer && !firstPerson ? new ClothesLook(look, true) : null)) {
+			check(faults, BodyPartLayers.showsOuterLayer(wearer, BodyPartLayers.Part.BODY)
+							&& BodyPartLayers.showsOuterLayer(wearer, BodyPartLayers.Part.RIGHT_ARM)
+							&& !BodyPartLayers.showsOuterLayer(wearer, BodyPartLayers.Part.LEFT_LEG)
+							&& !BodyPartLayers.showsOuterLayer(wearer, BodyPartLayers.Part.RIGHT_LEG),
+					"[disguise] a disguised wearer's part away from the body must wear the disguise's trousers, not his own shirt");
+			check(faults, slimArms(wearer, faults), "[disguise] the disguise's clothes must lie on the arms it says");
+			check(faults, !FirstPersonRender.showsOuterSleeve(wearer, HumanoidArm.RIGHT),
+					"[disguise] his own first-person arm must be asked as such, and this disguise leaves him his shirt there");
+		}
+		try (var bare = ClothesLookPolicies.register(ResourceLocation.fromNamespaceAndPath("smoke", "bare"),
+				(entity, firstPerson) -> entity == wearer ? ClothesLook.NONE : null)) {
+			check(faults, BodyPartLayers.showsOuterLayer(wearer, BodyPartLayers.Part.BODY),
+					"[disguise] a disguise without clothes must leave the part without his shirt");
+		}
+		check(faults, !BodyPartLayers.showsOuterLayer(wearer, BodyPartLayers.Part.BODY),
+				"[disguise] once the disguise is gone the part wears his own shirt again");
+	}
+
+	private static boolean slimArms(LivingEntity wearer, List<String> faults) {
+		try {
+			Method worn = BodyPartClothes.class.getDeclaredMethod("worn", LivingEntity.class, boolean.class);
+			worn.setAccessible(true);
+			return worn.invoke(null, wearer, false) instanceof HumanoidClothesRSExtension clothes && clothes.slimModel;
+		}
+		catch (ReflectiveOperationException absent) {
+			faults.add("[disguise] a part has no way to read the clothes its wearer is drawn in: " + absent);
+			return true;
+		}
+	}
+
+	/** The clothes attachment as a client without a level holds it: what the server synced. */
+	private static AttachmentType<EntityClothesInventory> attachClothes() throws ReflectiveOperationException {
+		AttachmentType<EntityClothesInventory> type = AttachmentType.<EntityClothesInventory>builder(() -> null).build();
+		Registry.register(NeoForgeRegistries.ATTACHMENT_TYPES, ResourceLocation.fromNamespaceAndPath("smoke", "humanoid_clothes"),
+				type);
+		Field holder = DeferredHolder.class.getDeclaredField("holder");
+		holder.setAccessible(true);
+		holder.set(ModDataAttachmentTypes.HUMANOID_CLOTHES, Holder.direct(type));
+		return type;
+	}
+
+	/** An entity with nothing on but one piece, which only has to be there. */
+	private static LivingEntity wearing(AttachmentType<EntityClothesInventory> type, ClothesSlotType slot)
+			throws ReflectiveOperationException {
+		LivingEntity wearer = allocate(ArmorStand.class);
+		EntityClothesInventory clothes = allocate(EntityClothesInventory.class);
+		Map<ClothesSlotType, ItemStack> items = new EnumMap<>(ClothesSlotType.class);
+		for (ClothesSlotType each : ClothesSlotType.values()) {
+			items.put(each, each == slot ? new ItemStack(Items.STICK) : ItemStack.EMPTY);
+		}
+		Field worn = EntityClothesInventory.class.getDeclaredField("items");
+		worn.setAccessible(true);
+		worn.set(clothes, items);
+		Field attachments = AttachmentHolder.class.getDeclaredField("attachments");
+		attachments.setAccessible(true);
+		Map<AttachmentType<?>, Object> attached = new IdentityHashMap<>();
+		attached.put(type, clothes);
+		attachments.set(wearer, attached);
+		return wearer;
+	}
+
+	@SuppressWarnings("unchecked")
+	private static <T> T allocate(Class<T> type) throws ReflectiveOperationException {
+		Class<?> unsafe = Class.forName("sun.misc.Unsafe");
+		Field instance = unsafe.getDeclaredField("theUnsafe");
+		instance.setAccessible(true);
+		return (T) unsafe.getMethod("allocateInstance", Class.class).invoke(instance.get(null), type);
+	}
+
 	private static HumanoidModel<LivingEntity> humanoid() {
 		return new HumanoidModel<>(LayerDefinition.create(HumanoidModel.createMesh(CubeDeformation.NONE, 0.0F), 64, 64).bakeRoot(),
 				texture -> null);
@@ -147,7 +257,9 @@ public final class BodyPartClothesSmokeTest {
 
 	private static void sources(List<String> faults) throws IOException {
 		String clothes = code(LAYER + "BodyPartClothes.java");
-		check(faults, inOrder(clothes, "public static void render(", "if (wearer.isInvisible()) return;", "!clothes.extract(wearer)",
+		check(faults, inOrder(clothes, "public static void render(", "if (wearer.isInvisible()) return;",
+						"HumanoidClothesRSExtension clothes = clothesModels != null ? worn(wearer, firstPerson) : null;",
+						"if (clothes == null) return;",
 						"for (ClothesSlotType piece : HumanoidClothesLayer.RENDER_ORDER) {",
 						"if (!priority.showsClothes(wearer, piece)) continue;", "clothes.items.get(piece)",
 						"EntityRenderState.resetPose(clothesModel);", "clothesModel.setClothesPartsVisibility(clothes.slimModel, piece);",
@@ -159,8 +271,13 @@ public final class BodyPartClothesSmokeTest {
 				"case RIGHT_LEG -> draw(clothesModel.rightLeg,", "case LEFT_LEG -> draw(clothesModel.leftLeg,")) {
 			check(faults, clothes.contains(part), "[part] missing: " + part);
 		}
-		check(faults, !clothes.contains("reusedInstance") && !clothes.contains("ExtractRSExtensionManually"),
-				"[state] a part's clothes must not touch the state of the entity being drawn around it");
+		check(faults, !clothes.contains("reusedInstance") && !clothes.contains(".extract(") && clothes.contains(
+						"static HumanoidClothesRSExtension worn(LivingEntity wearer, boolean firstPerson) {"
+								+ " HumanoidClothesRSExtension clothes = new HumanoidClothesRSExtension();"
+								+ " ExtractRSExtensionManually.extractClothes(clothes, wearer, firstPerson);"
+								+ " return clothes.hasClothesComponent ? clothes : null; }"),
+				"[state] a part wears what its wearer is drawn in, a disguise's clothes too, read without touching the state of"
+						+ " the entity being drawn around it");
 
 		String body = code(LAYER + "HumanoidClothesLayer.java");
 		check(faults, inOrder(body, "void render(M parentModel, @Nullable LivingEntity wearer,",
@@ -170,19 +287,26 @@ public final class BodyPartClothesSmokeTest {
 				"[body] the body must leave out the clothes of a part that is away");
 
 		String api = code("api/client/render/BodyPartLayers.java");
-		check(faults, api.contains("return !BodyPartClothes.covers(wearer, part.clothes)"
+		check(faults, api.contains("return !BodyPartClothes.covers(wearer, part.clothes, firstPerson)"
 						+ " && (!(wearer instanceof Player player) || player.isModelPartShown(part.outerLayer));"),
 				"[outer layer] worn clothes must take its place, and else the player's setting decides");
+		check(faults, api.contains("public static boolean showsOuterLayer(LivingEntity wearer, Part part) {"
+						+ " return showsOuterLayer(wearer, part, false); }"),
+				"[outer layer] a part away from the body is seen as the body is, not as his own first-person arm");
 		for (String part : List.of("HEAD(ClothesSlotType.HEAD, PlayerModelPart.HAT,", "BODY(ClothesSlotType.CHEST, PlayerModelPart.JACKET,",
 				"RIGHT_ARM(ClothesSlotType.CHEST, PlayerModelPart.RIGHT_SLEEVE,", "LEFT_ARM(ClothesSlotType.CHEST, PlayerModelPart.LEFT_SLEEVE,",
 				"RIGHT_LEG(ClothesSlotType.LEGS, PlayerModelPart.RIGHT_PANTS_LEG,", "LEFT_LEG(ClothesSlotType.LEGS, PlayerModelPart.LEFT_PANTS_LEG,")) {
 			check(faults, api.contains(part), "[outer layer] missing: " + part);
 		}
 		check(faults, api.contains("case RIGHT_ARM, LEFT_ARM -> FirstPersonRender.renderLayersOnArm(wearer, poseStack, buffers, light,"
-						+ " part == Part.LEFT_ARM ? HumanoidArm.LEFT : HumanoidArm.RIGHT, partialTick, overlay, color);")
+						+ " part == Part.LEFT_ARM ? HumanoidArm.LEFT : HumanoidArm.RIGHT, partialTick, overlay, color, firstPerson);")
 						&& inOrder(api, "default -> {", "poseStack.pushPose();", "part.growLayers(poseStack);",
-								"BodyPartClothes.render(wearer, part, poseStack, buffers, light, overlay, color);", "poseStack.popPose();"),
+								"BodyPartClothes.render(wearer, part, poseStack, buffers, light, overlay, color, firstPerson);",
+								"poseStack.popPose();"),
 				"[route] arms must take the arm layers' route and every other part its clothes");
+		check(faults, api.contains("int overlay, int color, float partialTick) {"
+						+ " render(wearer, part, poseStack, buffers, light, overlay, color, partialTick, false); }"),
+				"[route] a part drawn away from the body is seen as the body is, unless its renderer says it is his own view");
 	}
 
 	private static String code(String file) throws IOException {

@@ -250,17 +250,23 @@ public final class FirstPersonArmLayersSmokeTest {
 		check(faults, hand.contains("rendererArmwear.visible = showsOuterSleeve(entity, handSide);"),
 				"[sleeve] renderHand draws the skin's outer sleeve over the worn clothes, unlike vanilla's hand");
 		String outer = body(render, "public static boolean showsOuterSleeve(");
-		check(faults, outer.contains("return BodyPartLayers.showsOuterLayer(entity, BodyPartLayers.Part.arm(handSide));"),
-				"[sleeve] the outer sleeve must give way to chest clothes and else follow the player's setting");
-		String elsewhere = body(render, "HumanoidArm handSide, float partialTick, int overlay, int color) {");
+		check(faults, outer.contains("return BodyPartLayers.showsOuterLayer(entity, BodyPartLayers.Part.arm(handSide), true);"),
+				"[sleeve] the outer sleeve must give way to the chest clothes his own first-person arm is drawn in, and else"
+						+ " follow the player's setting");
+		check(faults, body(render, "HumanoidArm handSide, float partialTick, int overlay, int color) {").contains(
+						"renderLayersOnArm(entity, poseStack, buffer, light, handSide, partialTick, overlay, color, false);"),
+				"[route] an arm drawn elsewhere is seen as the body is, unless its renderer says it is his own first-person arm");
+		String elsewhere = body(render, "HumanoidArm handSide, float partialTick, int overlay, int color, boolean firstPerson) {");
 		check(faults, inOrder(elsewhere, "poseStack.pushPose();", "FirstPersonModelLayer.PlacedArm.drawing = true;", "try {",
 						"FirstPersonModelLayer.setupForFirstPersonRender(model, entity, partialTick);",
 						"arm.visible = true;", "arm.xRot = 0.0F;",
-						"FirstPersonModelLayer.getArmOuter(playerModel, handSide).visible = showsOuterSleeve(entity, handSide);",
+						"FirstPersonModelLayer.getArmOuter(playerModel, handSide).visible"
+								+ " = BodyPartLayers.showsOuterLayer(entity, BodyPartLayers.Part.arm(handSide), firstPerson);",
 						"enterArmSpace(poseStack, arm, handSide);", "PartPose armPose = arm.storePose();",
 						"renderLayers(renderer, entity, poseStack, buffer, light, handSide, partialTick, () -> {",
 						"poseStack.pushPose();", "arm.loadPose(armPose);", "arm.translateAndRotate(poseStack);",
-						"BodyPartClothes.render(entity, BodyPartLayers.Part.arm(handSide), poseStack, buffer, light, overlay, color);",
+						"BodyPartClothes.render(entity, BodyPartLayers.Part.arm(handSide), poseStack, buffer, light, overlay, color,"
+								+ " firstPerson);",
 						"poseStack.popPose();", "finally { FirstPersonModelLayer.PlacedArm.drawing = false; poseStack.popPose(); }"),
 				"[route] an arm drawn elsewhere must take the layers through the same first-person arm pose, undone first");
 		check(faults, render.contains("if (placedSleeve != null && layer instanceof HumanoidClothesLayer) { placedSleeve.run(); }"
