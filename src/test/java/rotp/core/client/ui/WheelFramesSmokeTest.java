@@ -33,6 +33,9 @@ public final class WheelFramesSmokeTest {
 		{"ability_wheel.png", "d1d195209bc08a1d4b6b096698a634db10f6019af4b492fc381c6ba3e47cf841"},
 		{"ability_wheel_ring.png", "75d708d1f05c64d6c4f9887c2dfcd117018dfb12300b988dc7582c28bdf00b0f"},
 	};
+	/** The brightest sky behind the wheel on a 1.21.1 day screenshot and the darkest on a night one. */
+	private static final int DAY_SKY = 0xFFB3CFFF;
+	private static final int NIGHT_SKY = 0xFF020304;
 	private static int checks;
 
 	private WheelFramesSmokeTest() {}
@@ -118,10 +121,16 @@ public final class WheelFramesSmokeTest {
 					WheelRingArt.CLASP, WheelRingArt.CLASP_LIGHT).containsAll(colours) && colours.contains(WheelRingArt.DIVIDER),
 					"the plain ring is drawn in its tones only, with its dividers: " + colours.size());
 		}
-		require(WheelRingArt.INK == 0xFF120F0C && WheelRingArt.RIM == 0xFF46403A && WheelRingArt.CLASP == 0xFF755E38
+		require(WheelRingArt.INK == 0xFF120F0C && WheelRingArt.RIM == 0xFF524B43 && WheelRingArt.CLASP == 0xFF755E38
 						&& WheelRingArt.CLASP_LIGHT == 0xFF917748 && WheelRingArt.RIM_HOVERED == 0xFFC99E3F
-						&& WheelRingArt.BODY >>> 24 == 0xCC && WheelRingArt.BODY_ALT >>> 24 == 0xCC,
-				"the ring in the 12-20 antique bronze: warm ink, basalt rim, bronze clasps, a sunk gold hover, an 80 % body");
+						&& WheelRingArt.DIVIDER == 0xE6443D36,
+				"the ring in the 12-20 antique bronze: warm ink, basalt rim and dividers, bronze clasps, a sunk gold hover");
+		require(WheelRingArt.BODY == 0xD4231F1B && WheelRingArt.BODY_ALT == 0xD42D2823,
+				"the body is the lighter warm charcoal, 83 % opaque, that shows on a night sky");
+		for (int body : new int[] {WheelRingArt.BODY, WheelRingArt.BODY_ALT}) {
+			require(light(over(body, DAY_SKY)) < 72 && light(over(body, NIGHT_SKY)) > light(NIGHT_SKY) + 16,
+					"the body is dark on a day sky and told from a night one");
+		}
 	}
 
 	/**
@@ -612,6 +621,16 @@ public final class WheelFramesSmokeTest {
 			}
 		}
 		return true;
+	}
+
+	/** The translucent colour over an opaque one, as the game's default blend lays it. */
+	private static int over(int argb, int under) {
+		int a = argb >>> 24;
+		int out = 0xFF000000;
+		for (int shift = 16; shift >= 0; shift -= 8) {
+			out |= ((argb >> shift & 255) * a + (under >> shift & 255) * (255 - a)) / 255 << shift;
+		}
+		return out;
 	}
 
 	private static int alpha(BufferedImage im, int x, int y) {

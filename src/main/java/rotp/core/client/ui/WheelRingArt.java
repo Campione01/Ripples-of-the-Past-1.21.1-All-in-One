@@ -20,13 +20,13 @@ public final class WheelRingArt {
 	public static final double OUTER_RADIUS = 86;
 
 	public static final int INK = 0xFF120F0C;
-	public static final int RIM = 0xFF46403A;
+	public static final int RIM = 0xFF524B43;
 	public static final int RIM_CURRENT = 0xFF8C7245;
 	public static final int RIM_HOVERED = 0xFFC99E3F;
-	public static final int DIVIDER = 0xE13A352F;
-	/** The body's checker of warm charcoal, 80 % opaque. */
-	public static final int BODY = 0xCC181512;
-	public static final int BODY_ALT = 0xCC221E1A;
+	public static final int DIVIDER = 0xE6443D36;
+	/** The body's checker of warm charcoal, 83 % opaque: dark on a day sky, still told from a night one. */
+	public static final int BODY = 0xD4231F1B;
+	public static final int BODY_ALT = 0xD42D2823;
 	/** A clasp: a light bronze pair on the rim, dark bronze round it, four pixels wide and three deep. */
 	public static final int CLASP = 0xFF755E38;
 	public static final int CLASP_LIGHT = 0xFF917748;
