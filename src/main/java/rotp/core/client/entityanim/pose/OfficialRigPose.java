@@ -9,9 +9,16 @@ import rotp.core.client.entityanim.pose.AnimFramePose.ModelPartFrame;
 
 /** A player pose keyed on the official rig's bones, put onto ours (OfficialPlayerBones). */
 public final class OfficialRigPose {
+	private static final String[] TRUNK = { "body_rot", "body", OfficialPlayerBones.TORSO, OfficialPlayerBones.WAIST };
+
 	private OfficialRigPose() {}
 
 	public static void remap(AnimFramePose pose) {
+		pose.jojoPoseLeanXRot = 0;
+		for (String bone : TRUNK) {
+			ModelPartFrame frame = pose.getIfPresent(bone);
+			if (frame != null) pose.jojoPoseLeanXRot += frame.rotationOffset.x;
+		}
 		if (pose.pose.isEmpty() || !OfficialPlayerBones.remaps(pose.pose.keySet())) {
 			return;
 		}

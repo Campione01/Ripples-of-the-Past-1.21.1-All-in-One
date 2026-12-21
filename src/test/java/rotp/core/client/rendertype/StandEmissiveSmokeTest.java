@@ -129,10 +129,10 @@ public final class StandEmissiveSmokeTest {
 		require(memo, "+(renderState.unlit?\"_unlit\":\"\")", "an unlit material is named apart from the lit one");
 		require(memo, "if(renderState.unlit){UNLIT_MATERIALS.add(type);}returntype;",
 				"an unlit material is known to the queue's draw");
-		require(all, "this(outline,cull,nearestSurface,isolatedOutput,coverageGlow,depthWrite,false);",
+		require(all, "this(outline,cull,nearestSurface,isolatedOutput,coverageGlow,depthWrite,false,false);",
 				"every state made before the unlit field stays lit");
 		require(all, "privateStandTranslucentStatewithUnlit(booleanunlit){returnnewStandTranslucentState(outline,cull,"
-				+ "nearestSurface,isolatedOutput,coverageGlow,depthWrite,unlit);}", "withUnlit changes nothing else");
+				+ "nearestSurface,isolatedOutput,coverageGlow,depthWrite,unlit,skinOverlay);}", "withUnlit changes nothing else");
 		require(all, "publicstaticRenderTypestandEmissive(ResourceLocationtexture,booleanoutline){"
 				+ "returnqueuedStandTranslucent(texture,outline,false,true);}", "standEmissive(texture, outline)");
 		require(all, "publicstaticRenderTypestandEmissive(ResourceLocationtexture){returnstandEmissive(texture,true);}",

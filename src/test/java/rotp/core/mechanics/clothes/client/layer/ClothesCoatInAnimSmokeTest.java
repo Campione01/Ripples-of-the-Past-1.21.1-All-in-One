@@ -14,12 +14,16 @@ import org.joml.Vector3f;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 
+import rotp.core.client.entityanim.pose.AnimFramePose;
+import rotp.core.client.entityanim.pose.OfficialRigPose;
+
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.geom.PartPose;
 
 /**
  * R775 live re-check CLOTHES-1: during a ROTP animation the coat hangs from the lower torso and keeps its own swing
- * in the world, as official adjustClothesInROTPAnim does, instead of following the bent chest.
+ * in the world, as official adjustClothesInROTPAnim does, instead of following the bent chest. D-P13A-08: in a JoJo
+ * pose that turns the whole body, the lean is the official rig's own, not the X angle of the folded body part.
  */
 public final class ClothesCoatInAnimSmokeTest {
 	private static final Path CRUTCHES = Path.of("src/main/java/rotp/core/UglyCrutchesClient.java");
@@ -83,23 +87,79 @@ public final class ClothesCoatInAnimSmokeTest {
 		check(find.invoke(null, parent(Map.of("belt", offsetSlot), PartPose.ZERO)) == null,
 				"only a coat drawn in the torso's own frame may be moved to the lower torso");
 
+		verifyTurnedJojoPose(hang);
+
 		String crutchesCode = code(CRUTCHES);
 		int gate = crutchesCode.indexOf("if (!((IHumanoidAnimModel) clothesModel).jojo_rippes$isPlayingAnimation()) return;");
 		int uncut = crutchesCode.indexOf("((IPlayerLimbBend) (Object) coat).jojo_ripples$setBendBone(null, false);");
-		int move = crutchesCode.indexOf("hangFromLowerTorso(coat, bends.jojo_ripples$animTorsoBend(),\n"
-				+ "\t\t\t\tbends.jojo_ripples$animMainBody().xRot + bends.jojo_ripples$animTorso().xRot);");
+		int poseLean = crutchesCode.indexOf("float lean = jojoPoseLean(wearer);");
+		int clipLean = crutchesCode.indexOf("lean = bends.jojo_ripples$animMainBody().xRot + bends.jojo_ripples$animTorso().xRot;");
+		int move = crutchesCode.indexOf("hangFromLowerTorso(coat, bends.jojo_ripples$animTorsoBend(), lean);");
 		check(gate >= 0, "the coat must keep its plain pose outside ROTP animations");
 		check(uncut > gate, "the coat must not be cut by the chest bend: official moves it whole with the lower torso");
-		check(move > uncut, "the coat must lose the lean of the pose's body and torso and hang from the lower torso");
+		check(poseLean > uncut && clipLean > poseLean && move > clipLean,
+				"the coat must lose the lean of the pose's body and torso and hang from the lower torso");
+		check(crutchesCode.contains("return pose != null ? pose.jojoPoseLeanXRot : Float.NaN;"),
+				"a JoJo pose's lean must come from the pose, not from the folded body part");
+		check(crutchesCode.replaceAll("\\s+", " ").contains("if (Float.isNaN(jojoPoseLean(entity))) { coat.xRot = MathUtil.max("
+				+ "coat.xRot, clothesModel.leftLeg.xRot, clothesModel.rightLeg.xRot); }"),
+				"the legs a JoJo pose turns inside its leaned body must not push the coat away");
 
 		String layer = code(LAYER);
 		int render = layer.indexOf("void render(M parentModel, @Nullable LivingEntity wearer,");
 		int swing = layer.indexOf("UglyCrutchesClient.adjustClothesWithVanillaAnim(clothesModel, wearer, partialTick);", render);
-		int call = layer.indexOf("UglyCrutchesClient.adjustClothesInROTPAnim(clothesModel);", render);
+		int call = layer.indexOf("UglyCrutchesClient.adjustClothesInROTPAnim(clothesModel, wearer);", render);
 		int draw = layer.indexOf("clothesModel.renderToBuffer(poseStack, ivertexbuilder, packedLight, overlay);", render);
 		check(render >= 0 && swing > render && call > swing && draw > call,
 				"the third-person clothes must hang the coat from the lower torso after its swing and before drawing it");
-		System.out.println("Clothes coat in ROTP animations smoke test passed: lower torso, own swing, twisted bend, no bend, lookup.");
+		System.out.println("Clothes coat in ROTP animations smoke test passed: lower torso, own swing, twisted bend, no bend, turned JoJo pose, lookup.");
+	}
+
+	// the held frame of Jotaro's "point": body_rot turns past a quarter, so the folded body reads X 118, Z 152 degrees
+	private static void verifyTurnedJojoPose(Method hang) throws Exception {
+		Map<String, Vector3f> rig = Map.of(
+				"body_rot", new Vector3f(0, 104, 0).mul(DEG),
+				"body", new Vector3f(-35.27824F, -0.75471F, 6.84542F).mul(DEG),
+				"torso", new Vector3f(-10.16068F, 11.97731F, -5.82669F).mul(DEG),
+				"torso_bend", new Vector3f(45.4281F, 0, 0).mul(DEG));
+		AnimFramePose pose = new AnimFramePose();
+		rig.forEach((bone, rotation) -> pose.getForModelPart(bone).rotationOffset.set(rotation));
+		check(Float.isNaN(pose.jojoPoseLeanXRot), "a clip that is no JoJo pose must keep the lean of its own parts");
+		OfficialRigPose.remap(pose);
+		float lean = pose.jojoPoseLeanXRot;
+		check(Math.abs(lean - (-35.27824F - 10.16068F) * DEG) < EPS,
+				"a turned JoJo pose must keep the official rig's lean: " + lean / DEG);
+		AnimFramePose drawnPose = new AnimFramePose();
+		pose.copyTo(drawnPose);
+		check(drawnPose.jojoPoseLeanXRot == lean && pose.deepCopy().jojoPoseLeanXRot == lean,
+				"the lean must reach the entity's own pose and the pose list");
+		check(Float.isNaN(drawnPose.clear().jojoPoseLeanXRot), "the next clip must not inherit a JoJo pose's lean");
+		AnimFramePose trunk = new AnimFramePose();
+		trunk.getForModelPart("body_rot").rotationOffset.x = 1;
+		trunk.getForModelPart("body").rotationOffset.x = 2;
+		trunk.getForModelPart("torso").rotationOffset.x = 4;
+		trunk.getForModelPart("waist").rotationOffset.x = 8;
+		trunk.getForModelPart("torso_bend").rotationOffset.x = 16;
+		OfficialRigPose.remap(trunk);
+		check(trunk.jojoPoseLeanXRot == 15, "the lean must sum every rig bone down to the lower torso, and no other: " + trunk.jojoPoseLeanXRot);
+
+		PoseStack drawn = new PoseStack();
+		drawn.mulPose(turn(pose.getIfPresent("body").rotationOffset));
+		drawn.mulPose(turn(pose.getIfPresent("torso").rotationOffset));
+		ModelPart bend = torsoBend(rig.get("torso_bend").x, 0, 0);
+		chestBend(bend, drawn);
+		ModelPart coat = part(COAT);
+		hang.invoke(null, coat, bend, lean);
+		coat.translateAndRotate(drawn);
+		Vector3f down = drawn.last().pose().transformDirection(new Vector3f(0, 1, 0));
+		Quaternionf official = turn(rig.get("body_rot")).mul(turn(rig.get("body"))).mul(turn(rig.get("torso")))
+				.rotateX(COAT.xRot - lean);
+		check(close(down, official.transform(new Vector3f(0, 1, 0))), "a turned JoJo pose must hang the coat as official does");
+		check(down.y > 0.95F, "the coat must hang down in a turned JoJo pose: " + down);
+	}
+
+	private static Quaternionf turn(Vector3f rotation) {
+		return new Quaternionf().rotationZYX(rotation.z, rotation.y, rotation.x);
 	}
 
 	private static ModelPart torsoBend(float xRot, float yRot, float zRot) {

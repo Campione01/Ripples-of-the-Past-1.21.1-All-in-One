@@ -38,11 +38,19 @@ public interface FirstPersonModelLayer {
 			LivingEntityRenderer<?, ?> entityRenderer, 
 			HumanoidModel<?> model, ResourceLocation texture,
 			float partialTick, int color) {
-		if (texture == null || entity.isSpectator()) return;
+		if (texture == null) return;
+		defaultRender(side, poseStack, buffer, light, entity, model, RenderType.entityTranslucent(texture), partialTick, color);
+	}
+
+	static void defaultRender(HumanoidArm side, PoseStack poseStack,
+			MultiBufferSource buffer, int light, LivingEntity entity,
+			HumanoidModel<?> model, RenderType renderType,
+			float partialTick, int color) {
+		if (entity.isSpectator()) return;
 		setupForFirstPersonRender(model, entity, partialTick);
 		boolean ripplesAnimPlaying = model instanceof IHumanoidAnimModel animModel
 				&& animModel.jojo_rippes$isPlayingAnimation();
-		VertexConsumer vertexBuilder = buffer.getBuffer(RenderType.entityTranslucent(texture));
+		VertexConsumer vertexBuilder = buffer.getBuffer(renderType);
 		renderArmAndOuter(model, side, poseStack, vertexBuilder, light, OverlayTexture.NO_OVERLAY,
 				color, ripplesAnimPlaying);
 	}

@@ -1,5 +1,6 @@
 package rotp.core.impl.powers.vampirism.client;
 
+import rotp.core.client.rendertype.CustomRenderType;
 import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.config.client.PlayerClientBroadcastedSettings;
 import rotp.core.core.JojoMod;
@@ -12,7 +13,6 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.client.renderer.entity.RenderLayerParent;
 import net.minecraft.client.renderer.entity.layers.RenderLayer;
@@ -35,7 +35,7 @@ public class VampireEyesLayer<T extends LivingEntity, M extends HumanoidModel<T>
 			return;
 		}
 
-		VertexConsumer vertexBuilder = bufferSource.getBuffer(RenderType.entityTranslucent(TEXTURE));
+		VertexConsumer vertexBuilder = bufferSource.getBuffer(CustomRenderType.skinOverlay(TEXTURE));
 		getParentModel().renderToBuffer(poseStack, vertexBuilder, ClientUtil.MAX_LIGHT,
 				LivingEntityRenderer.getOverlayCoords(livingEntity, 0.0F));
 	}
