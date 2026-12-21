@@ -82,11 +82,13 @@ public final class StandConfigEditorGameTests {
 			"durability", "durabilityMax", "precision", "precisionMax", "rangeEffective", "rangeMax", "damageVsPlayers",
 			"damageVsMobs", "cooldowns", "staminaCosts", "miningTier", "miningStrength");
 	private static final List<String> LOCALES = List.of("en_us", "en_pt", "es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br",
-			"ru_ru", "uk_ua", "zh_cn", "zh_tw");
+			"ru_ru", "uk_ua", "zh_cn", "zh_tw", "de_de", "fr_fr", "ko_kr");
 	// the mod's own word "Stand" and a mineral keep their English spelling in these
 	private static final Set<String> SAME_AS_ENGLISH = Set.of("es_es jojo_ripples.config.screen.page.stands",
 			"es_ve jojo_ripples.config.screen.page.stands", "pt_br jojo_ripples.config.screen.page.stands",
-			"it_it jojo_ripples.config.screen.page.stands", "it_it jojo_ripples.config.option.miningTier.netherite");
+			"it_it jojo_ripples.config.screen.page.stands", "it_it jojo_ripples.config.option.miningTier.netherite",
+			"de_de jojo_ripples.config.screen.page.stands", "de_de jojo_ripples.config.screen.parts.short",
+			"fr_fr jojo_ripples.config.screen.page.stands", "fr_fr jojo_ripples.config.option.miningTier.netherite");
 
 	private StandConfigEditorGameTests() {}
 

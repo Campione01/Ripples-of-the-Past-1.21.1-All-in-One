@@ -113,7 +113,7 @@ public final class ScreenSplashSmokeTest {
 		check((art.getRGB(32, 32) >>> 24) > 200 && (art.getRGB(32, 32) >> 16 & 255) > (art.getRGB(32, 32) & 255) * 3,
 				"the middle of a big blood splat must be solid and red");
 
-		String[] languages = { "en_pt", "en_us", "es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br", "ru_ru", "uk_ua", "zh_cn", "zh_tw" };
+		String[] languages = { "en_pt", "en_us", "es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br", "ru_ru", "uk_ua", "zh_cn", "zh_tw", "de_de", "fr_fr", "ko_kr" };
 		for (String language : languages) {
 			String text = Files.readString(root.resolve("resources/assets/jojo_ripples/lang/" + language + ".json"));
 			check(text.contains("\"jojo_ripples.config.client.screenSplash\": \"")

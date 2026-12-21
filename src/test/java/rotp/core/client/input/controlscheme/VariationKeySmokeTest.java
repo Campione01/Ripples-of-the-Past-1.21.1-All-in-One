@@ -463,7 +463,7 @@ public final class VariationKeySmokeTest {
 		check(text.contains(squash("\".controls\", VariationKeyName.get()")) && text.contains(squash("\".desc\", VariationKeyName.get()")),
 				"skill texts must name the key that is set");
 
-		for (String lang : List.of("en_pt", "en_us", "es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br", "ru_ru", "uk_ua", "zh_cn", "zh_tw")) {
+		for (String lang : List.of("en_pt", "en_us", "es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br", "ru_ru", "uk_ua", "zh_cn", "zh_tw", "de_de", "fr_fr", "ko_kr")) {
 			String file = read(root.resolve("resources/assets/jojo_ripples/lang/" + lang + ".json"));
 			for (String key : List.of("variation", "variation.desc", "grab_throw", "grab_throw.desc", "grab_release", "grab_release.desc", "swap_items.desc")) {
 				check(file.contains("\"jojo_ripples.key." + key + "\":"), lang + " lacks jojo_ripples.key." + key);

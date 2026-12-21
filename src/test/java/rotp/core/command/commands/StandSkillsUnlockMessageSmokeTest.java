@@ -23,7 +23,7 @@ public final class StandSkillsUnlockMessageSmokeTest {
 	// net.minecraft.network.chat.contents.TranslatableContents.FORMAT_PATTERN
 	private static final Pattern FORMAT = Pattern.compile("%(?:(\\d+)\\$)?([A-Za-z%]|$)");
 	private static final String[] LOCALES = { "en_us", "en_pt", "es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br",
-			"ru_ru", "uk_ua", "zh_cn", "zh_tw" };
+			"ru_ru", "uk_ua", "zh_cn", "zh_tw", "de_de", "fr_fr", "ko_kr" };
 
 	private StandSkillsUnlockMessageSmokeTest() {}
 

@@ -35,7 +35,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class CreativeTabSectionsGameTests {
 	private static final String[] LOCALES = {
-		"en_us", "en_pt", "es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br", "ru_ru", "uk_ua", "zh_cn", "zh_tw"
+		"en_us", "en_pt", "es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br", "ru_ru", "uk_ua", "zh_cn", "zh_tw", "de_de", "fr_fr", "ko_kr"
 	};
 	private static final List<String> NEW_TEXT = List.of(
 			"jojo_ripples.menu.stand.toggles", "ripples_hud.stand_toggles", "ripples_hud.stand_toggles.desc",

@@ -33,7 +33,7 @@ import rotp.core.core.JojoMod;
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class ConfigScreenGameTests {
-	private static final List<String> LOCALES = List.of("en_us", "en_pt", "es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br", "ru_ru", "uk_ua", "zh_cn", "zh_tw");
+	private static final List<String> LOCALES = List.of("en_us", "en_pt", "es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br", "ru_ru", "uk_ua", "zh_cn", "zh_tw", "de_de", "fr_fr", "ko_kr");
 	private static final String SCREEN = "jojo_ripples.config.screen.";
 
 	private static final List<String> NEW_TEXT = Stream.of(
@@ -73,6 +73,8 @@ public final class ConfigScreenGameTests {
 			ConfigWidgetRules.SECTION_TEXT + "hud", ConfigWidgetRules.SECTION_TEXT + "hamon", ConfigWidgetRules.SECTION_TEXT + "stand",
 			SCREEN + "page.client", ConfigWidgetRules.OPTION_TEXT + "standBodyThroughWalls.standard", SCREEN + "unit.seconds", SCREEN + "unit.per_second", SCREEN + "unit.per_second_squared", SCREEN + "unit.per_block_per_second",
 			"jojo_ripples.config.title");
+	// German uses these English words as they are
+	private static final List<String> SAME_AS_ENGLISH_IN_GERMAN = List.of(SCREEN + "page.gameplay", ConfigWidgetRules.SECTION_TEXT + "spin");
 
 	private ConfigScreenGameTests() {}
 
@@ -257,7 +259,8 @@ public final class ConfigScreenGameTests {
 				if (text == null || text.isBlank() || base == null) {
 					missing.add(locale + " " + key);
 				}
-				else if (!locale.startsWith("en_") && text.equals(base) && !SAME_AS_ENGLISH.contains(key) && !looksSharedInEveryLanguage(key)) {
+				else if (!locale.startsWith("en_") && text.equals(base) && !SAME_AS_ENGLISH.contains(key) && !looksSharedInEveryLanguage(key)
+						&& !(locale.equals("de_de") && SAME_AS_ENGLISH_IN_GERMAN.contains(key))) {
 					missing.add(locale + " " + key + " is the English text");
 				}
 				else if (countOf(text, "%s") != countOf(base, "%s")) {

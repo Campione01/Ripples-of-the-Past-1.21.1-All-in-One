@@ -23,7 +23,7 @@ import net.minecraft.network.chat.Component;
  */
 public final class CoreFrontendTextSmokeTest {
 	private static final List<String> LOCALES = List.of("en_pt", "en_us", "es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br",
-			"ru_ru", "uk_ua", "zh_cn", "zh_tw");
+			"ru_ru", "uk_ua", "zh_cn", "zh_tw", "de_de", "fr_fr", "ko_kr");
 	private static final String B8 = "jojo_ripples.config.client.Stand settings.Time Stop.";
 
 	private CoreFrontendTextSmokeTest() {}
@@ -91,18 +91,24 @@ public final class CoreFrontendTextSmokeTest {
 		for (JsonObject lang : List.of(en, tw, cn)) {
 			require(!text(lang, StandSkillText.STATS_HINT).isBlank(), "the skills screen's Shift hint has its text");
 		}
-		// a locale that did not take the shorter description keeps its numbers there and holds an empty stats line
+		// a locale that did not take the shorter description keeps its numbers there and holds an empty stats line; the
+		// languages translated in R775 took it, so their stats line may be filled, but only where en_us's is
 		for (String locale : LOCALES) {
 			if (List.of("en_us", "zh_cn", "zh_tw").contains(locale)) {
 				continue;
 			}
 			JsonObject lang = lang(locale);
+			boolean translated = List.of("es_es", "es_ve", "ja_jp", "ru_ru", "uk_ua", "de_de", "fr_fr", "ko_kr").contains(locale);
 			for (String key : en.keySet()) {
 				if (!key.endsWith(StandSkillText.STATS)) {
 					continue;
 				}
 				String desc = key.substring(0, key.length() - StandSkillText.STATS.length()) + ".desc";
-				if (lang.has(desc)) {
+				if (translated) {
+					require(!lang.has(key) || lang.get(key).getAsString().isEmpty() || !en.get(key).getAsString().isEmpty(),
+							locale + " " + key + " has a stats line where en_us has none");
+				}
+				else if (lang.has(desc)) {
 					require(lang.has(key) && lang.get(key).getAsString().isEmpty(), locale + " " + key + " is not empty");
 				}
 			}
@@ -180,7 +186,8 @@ public final class CoreFrontendTextSmokeTest {
 			JsonObject lang = lang(locale);
 			String line = text(lang, "jojo_ripples.vampirism.stats.backbone");
 			require(!line.toLowerCase().contains("tick") && !line.contains("刻") && line.contains("%s")
-					&& (locale.startsWith("zh") ? line.contains("秒") : line.endsWith(" s")), locale + ": the backbone line counts seconds");
+					&& (locale.startsWith("zh") || locale.equals("ja_jp") ? line.contains("秒") : locale.equals("ko_kr") ? line.endsWith("초")
+					: locale.equals("ru_ru") || locale.equals("uk_ua") ? line.endsWith(" с") : line.endsWith(" s")), locale + ": the backbone line counts seconds");
 			require(!lang.has("jojo_ripples.hamon.stats.training"), locale + ": the unused training-ticks line is gone");
 		}
 	}
