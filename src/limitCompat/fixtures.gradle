@@ -18,6 +18,7 @@ gradle.afterProject { p ->
     }
     p.tasks.withType(Jar).configureEach {
         exclude 'dev/xkmc/youkaishomecoming/**', 'com/github/alexmodguy/alexscaves/**',
-                'rotp/core/gametest/LimitCompatGameTests*.class', 'rotp/core/mixin/damage/EarlyRefusalFixture.class'
+                'org/confluence/**', 'rotp/core/gametest/LimitCompatGameTests*.class',
+                'rotp/core/mixin/damage/EarlyRefusalFixture.class'
     }
 }

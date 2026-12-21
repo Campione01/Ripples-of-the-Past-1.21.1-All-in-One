@@ -85,13 +85,15 @@ public final class LimitBreakingHits {
 				|| source.is(DamageTypes.MOB_ATTACK) || source.is(DamageTypes.MOB_ATTACK_NO_AGGRO)) {
 			return hurt(contact, source, amount);
 		}
-		return dispatch(source, () -> contact.hurt(source, amount));
+		return withStandVisibility(source, () -> contact.hurt(source, amount));
 	}
 
-	/** Only a Stand dealing this hit can answer for its user. A nested hit hides its caller. */
-	private static boolean dispatch(DamageSource source, BooleanSupplier original) {
+	/** Scope a hit or its immunity check without changing the attack's cooldown or damage rules.
+	 * A projectile stays the direct entity. Its Stand is the causing entity. */
+	public static boolean withStandVisibility(DamageSource source, BooleanSupplier original) {
 		DamageSource outer = STAND_ATTACK.get();
-		DamageSource current = source.getDirectEntity() instanceof StandEntity ? source : null;
+		DamageSource current = source.getDirectEntity() instanceof StandEntity || source.getEntity() instanceof StandEntity
+				? source : null;
 		if (current == outer) return original.getAsBoolean();
 		STAND_ATTACK.set(current);
 		try {
@@ -103,36 +105,42 @@ public final class LimitBreakingHits {
 		}
 	}
 
+	/** The linked user only while this particular Stand deals or causes the current hit. */
+	@Nullable
+	public static LivingEntity attackingUser(StandEntity stand) {
+		DamageSource source = STAND_ATTACK.get();
+		if (source == null || (source.getDirectEntity() != stand && source.getEntity() != stand)) return null;
+		return stand.getUser();
+	}
+
 	/** Null means the Stand keeps its ordinary visibility. This does not change its render or tracking flags. */
 	@Nullable
 	public static Boolean attackVisibility(StandEntity stand, boolean asEnemy) {
-		DamageSource source = STAND_ATTACK.get();
-		if (source == null || source.getDirectEntity() != stand) return null;
-		LivingEntity user = stand.getUser();
+		LivingEntity user = attackingUser(stand);
 		if (user == null) return null;
 		// Vanilla canBeSeenByAnyone checks life and spectator state, but not invisibility.
 		boolean seen = !user.isInvisible() && (asEnemy ? user.canBeSeenAsEnemy() : user.canBeSeenByAnyone());
 		Hit hit = CURRENT.get();
-		if (!seen && hit != null && hit.source == source) hit.hiddenAttacker = true;
+		if (!seen && hit != null && hit.source == STAND_ATTACK.get()) hit.hiddenAttacker = true;
 		return seen;
 	}
 
 	public static boolean hurt(Entity contact, DamageSource source, float amount, BooleanSupplier original) {
 		if (!(contact.level() instanceof ServerLevel level)) return original.getAsBoolean();
 		if (FateLedger.isApplying() || FateLedger.isFate(source) || !DefencePiercing.piercesDamageCaps(source)) {
-			return dispatch(source, original);
+			return withStandVisibility(source, original);
 		}
 		Hit outer = CURRENT.get();
 		if (outer != null && outer.source == source && outer.contact == contact) return original.getAsBoolean();
 		Hit hit = new Hit(contact, source, amount, level, outer);
 		CURRENT.set(hit);
 		try {
-			boolean accepted = dispatch(source, original);
+			boolean accepted = withStandVisibility(source, original);
 			// A creature that rejected an unseen attacker did not impose a damage cap.
 			if (!accepted && hit.before != null && !hit.hiddenAttacker && !hit.entered && hit.before.unchanged(hit.body)) {
 				// The boss refused. Only a blow it accepts itself may finish it.
 				hit.retry = true;
-				return dispatch(source, () -> ((BaseDamage) hit.body).jojo_ripples$baseHurt(source, hit.cap(hit.amount)));
+				return withStandVisibility(source, () -> ((BaseDamage) hit.body).jojo_ripples$baseHurt(source, hit.cap(hit.amount)));
 			}
 			return accepted;
 		}

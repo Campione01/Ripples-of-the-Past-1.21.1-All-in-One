@@ -5,6 +5,7 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.damage.LimitBreakingHits;
 import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.init.ModStatusEffects;
@@ -266,7 +267,7 @@ public class MRRedBindEntity extends OwnerBoundProjectileEntity {
 	@Override
 	protected boolean hurtTarget(Entity target, @Nullable LivingEntity owner) {
 		if (!isAttachedToAnEntity() && target instanceof LivingEntity living
-				&& !living.isInvulnerableTo(getDamageSource(owner)) && !JojoModUtil.isTargetBlocking(living)) {
+				&& !immuneToBind(living, owner) && !JojoModUtil.isTargetBlocking(living)) {
 			attachToEntity(living);
 			if (!level().isClientSide()) {
 				StandStatusOrigins.apply(living, new MobEffectInstance(ModStatusEffects.IMMOBILIZE, serverTicksLeftInLifespan()), owner, getUUID());
@@ -274,6 +275,11 @@ public class MRRedBindEntity extends OwnerBoundProjectileEntity {
 			return true;
 		}
 		return false;
+	}
+
+	private boolean immuneToBind(LivingEntity target, @Nullable LivingEntity owner) {
+		var source = getDamageSource(owner);
+		return LimitBreakingHits.withStandVisibility(source, () -> target.isInvulnerableTo(source));
 	}
 
 	@Override

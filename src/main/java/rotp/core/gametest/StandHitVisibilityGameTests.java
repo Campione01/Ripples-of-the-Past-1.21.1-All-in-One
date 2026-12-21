@@ -10,6 +10,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageType;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.targeting.TargetingConditions;
 import net.minecraft.world.entity.animal.Cow;
@@ -21,6 +22,9 @@ import rotp.core.api.damage.DefencePiercing;
 import rotp.core.api.damage.LimitBreakingHits;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.core.JojoMod;
+import rotp.core.impl.stands.hierophant.HGEmeraldEntity;
+import rotp.core.impl.stands.magiciansred.MRRedBindEntity;
+import rotp.core.impl.stands.starplatinum.SPStarFingerEntity;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.power.ModStands;
@@ -29,6 +33,7 @@ import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.netcode.SyncType;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandInstance;
+import rotp.core.powersystem.standpower.entity.EntityStandType;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.util.functions.DamageUtil;
 
@@ -50,6 +55,7 @@ public final class StandHitVisibilityGameTests {
 
 	private static final class Witness extends Cow {
 		StandEntity attacker;
+		Entity direct;
 		boolean visible;
 		boolean enemy;
 		Runnable duringHit;
@@ -61,15 +67,23 @@ public final class StandHitVisibilityGameTests {
 
 		@Override public boolean hurt(DamageSource source, float amount) {
 			if (!(source.getEntity() instanceof StandEntity stand)) return false;
+			direct = source.getDirectEntity();
 			attacker = stand;
 			visible = stand.canBeSeenByAnyone();
 			enemy = canAttack(stand);
 			if (duringHit != null) duringHit.run();
 			return visible && enemy && super.hurt(source, amount);
 		}
+
+		@Override public boolean isInvulnerableTo(DamageSource source) {
+			if (source.getDirectEntity() instanceof MRRedBindEntity && source.getEntity() instanceof StandEntity stand) {
+				return !canAttack(stand);
+			}
+			return super.isInvulnerableTo(source);
+		}
 	}
 
-	private static final class Scene implements AutoCloseable {
+	static final class Scene implements AutoCloseable {
 		final User user;
 		final StandEntity stand;
 		final ServerLevel level;
@@ -77,6 +91,10 @@ public final class StandHitVisibilityGameTests {
 		final DamageSource source;
 
 		Scene(GameTestHelper helper) {
+			this(helper, ModStands.STAR_PLATINUM.get());
+		}
+
+		Scene(GameTestHelper helper, EntityStandType type) {
 			level = helper.getLevel();
 			user = new User(level);
 			mob = new Witness(level);
@@ -87,10 +105,9 @@ public final class StandHitVisibilityGameTests {
 				helper.assertTrue(level.addFreshEntity(user), "Could not place the user");
 				user.getData(ModDataAttachmentTypes.PLAYER_BROADCASTED_SETTINGS.get()).standAttackTargetLock = false;
 				var power = PowerClass.STAND.attachGet(user);
-				var type = ModStands.STAR_PLATINUM.get();
-				helper.assertTrue(StandPowerTransitions.insert(power, new StandInstance(type)).applied(), "No Star Platinum");
+				helper.assertTrue(StandPowerTransitions.insert(power, new StandInstance(type)).applied(), "Cannot grant Stand");
 				power.setResolveLevel(4);
-				helper.assertTrue(type.summon(user, power), "Cannot summon Star Platinum");
+				helper.assertTrue(type.summon(user, power), "Cannot summon Stand");
 				stand = power.getSummonedStandEntity();
 				stand.summonLockTicks = 0;
 				stand.gradualSummonWeaknessTicks = 0;
@@ -124,6 +141,77 @@ public final class StandHitVisibilityGameTests {
 
 	@GameTest(template = "empty", batch = BATCH)
 	public static void barragePassesEnemyGate(GameTestHelper helper) { strike(helper, "barrage"); }
+
+	static final class Emerald extends HGEmeraldEntity {
+		Emerald(Scene scene) { super(scene.stand, scene.level); }
+		boolean hit(Entity target) { return hurtTarget(target, getOwner()); }
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void emeraldKeepsItsOwnerThroughNestedHits(GameTestHelper helper) {
+		try (var scene = new Scene(helper, ModStands.HIEROPHANT_GREEN.get()); var inner = new Scene(helper)) {
+			var emerald = new Emerald(scene);
+			try {
+				float before = scene.mob.getHealth();
+				scene.mob.duringHit = () -> {
+					inner.hidden(helper);
+					inner.mob.duringHit = () -> scene.hidden(helper);
+					helper.assertTrue(inner.stand.hurtWithStandAttack(inner.mob, inner.source, 1), "Nested punch refused");
+					helper.assertTrue(scene.stand.canBeSeenAsEnemy(), "Nested punch lost the emerald's owner");
+				};
+				helper.assertTrue(emerald.hit(scene.mob) && scene.mob.direct == emerald && scene.mob.attacker == scene.stand
+						&& scene.mob.getHealth() < before, "Emerald lost its identity or its owner was refused");
+				scene.hidden(helper);
+				var stop = new IllegalStateException("Interrupted emerald");
+				scene.mob.duringHit = () -> { throw stop; };
+				try {
+					emerald.hit(scene.mob);
+					helper.fail("Expected interrupted emerald");
+				}
+				catch (IllegalStateException e) {
+					if (e != stop) throw e;
+				}
+				scene.hidden(helper);
+			}
+			finally { emerald.discard(); }
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void starFingerKeepsItsHurtCooldown(GameTestHelper helper) {
+		try (var scene = new Scene(helper)) {
+			var finger = new SPStarFingerEntity(scene.stand, scene.level) {
+				boolean hit() { return hurtTarget(scene.mob, getOwner()); }
+			};
+			try {
+				float before = scene.mob.getHealth();
+				helper.assertTrue(finger.hit() && scene.mob.direct == finger && scene.mob.getHealth() < before,
+						"Star Finger failed the attacker's enemy check");
+				helper.assertTrue(!finger.hit(), "Star Finger ignored its existing cooldown");
+				scene.hidden(helper);
+			}
+			finally { finger.discard(); }
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void redBindChecksItsOwnerWithoutDealingDamage(GameTestHelper helper) {
+		try (var scene = new Scene(helper, ModStands.MAGICIANS_RED.get())) {
+			var bind = new MRRedBindEntity(scene.stand, scene.level) {
+				boolean hit() { return hurtTarget(scene.mob, getOwner()); }
+			};
+			try {
+				float before = scene.mob.getHealth();
+				helper.assertTrue(bind.hit() && bind.isAttachedTo(scene.mob) && scene.mob.getHealth() == before,
+						"The immunity check lost Red Bind's owner or dealt damage");
+				scene.hidden(helper);
+			}
+			finally { bind.discard(); }
+		}
+		helper.succeed();
+	}
 
 	private static void strike(GameTestHelper helper, String name) {
 		try (var scene = new Scene(helper)) {

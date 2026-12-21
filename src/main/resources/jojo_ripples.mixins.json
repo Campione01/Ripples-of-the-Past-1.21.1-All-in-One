@@ -14,6 +14,7 @@
     "damage.LivingLimitMixin",
     "damage.LivingHitEntryMixin",
     "modcompat.AlexCavesPartMixin",
+    "modcompat.ConfluenceBossMixin",
     "damage.MobLimitMixin",
     "damage.PlayerLimitMixin",
     "modcompat.YoukaiDamageClampMixin",

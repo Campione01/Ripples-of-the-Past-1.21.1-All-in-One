@@ -1,6 +1,8 @@
 package rotp.core.gametest;
 
 import java.util.UUID;
+
+import org.confluence.mod.common.entity.boss.BaseBoss;
 import java.util.function.Function;
 
 import com.github.alexmodguy.alexscaves.server.entity.item.QuarrySmasherEntity;
@@ -53,6 +55,39 @@ public final class LimitCompatGameTests {
 	private static final float HIT = 6;
 
 	private LimitCompatGameTests() {}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void confluenceChecksTheAttackingUserOnlyDuringTheHit(GameTestHelper helper) {
+		try (var scene = new StandHitVisibilityGameTests.Scene(helper, ModStands.HIEROPHANT_GREEN.get());
+				var other = new StandHitVisibilityGameTests.Scene(helper)) {
+			var boss = new BaseBoss(scene.level);
+			var user = (Player) scene.stand.getUser();
+			var emerald = new StandHitVisibilityGameTests.Emerald(scene);
+			try {
+				helper.assertTrue(!boss.canAttack(scene.stand) && boss.checked == scene.stand, "Idle Stand substituted");
+				float before = boss.getHealth();
+				helper.assertTrue(emerald.hit(boss) && boss.checked == user && boss.received.getEntity() == scene.stand
+						&& boss.received.getDirectEntity() == emerald && boss.getHealth() < before,
+						"Boss refused the Stand projectile or lost the original source");
+				helper.assertTrue(!boss.canAttack(scene.stand) && boss.checked == scene.stand, "Leaked after projectile");
+				before = boss.getHealth();
+				helper.assertTrue(scene.stand.hurtWithStandAttack(boss, scene.source, 2) && boss.checked == user
+						&& boss.getHealth() == before - 1, "Boss lost the punch or the native half damage");
+				user.getAbilities().invulnerable = true;
+				helper.assertTrue(!emerald.hit(boss) && boss.checked == user, "Bypassed the user's own immunity");
+				LimitBreakingHits.withStandVisibility(scene.source, () -> {
+					helper.assertTrue(!boss.canAttack(other.stand) && boss.checked == other.stand, "Substituted another Stand");
+					return true;
+				});
+				scene.hidden(helper);
+			}
+			finally {
+				emerald.discard();
+				boss.discard();
+			}
+		}
+		helper.succeed();
+	}
 
 	@GameTest(template = "empty", batch = BATCH)
 	public static void optOutAndEntryOrder(GameTestHelper helper) {
