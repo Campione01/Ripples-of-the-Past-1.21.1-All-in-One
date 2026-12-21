@@ -464,7 +464,7 @@ public final class HudStackSmokeTest {
 
 		HudSpec skillBar = CoreHudLayout.template(CoreHudLayout.SKILL_BAR).box(f -> CoreHudLayout.skillBar(101, 22, true))
 				.reserved(f -> CoreHudLayout.skillBarReserved(22, true)).visible(() -> true).build();
-		HudSpec resolve = member("jojo_ripples:resolve", HudStack.TOP_LEFT, HudTier.PERSISTENT, CoreHudLayout.resolve(true));
+		HudSpec resolve = member("jojo_ripples:resolve", HudStack.TOP_LEFT, HudTier.PERSISTENT, CoreHudLayout.resolve(true, true));
 		HudSpec energy = member("jojo_ripples:power_energy", HudStack.TOP_LEFT, HudTier.PERSISTENT,
 				CoreHudLayout.classicEnergy(CoreHudLayout.Energy.PILLAR_MAN, true));
 		HudSpec column = member("jojo_ripples:stand_range", HudStack.TOP_LEFT, HudTier.PERSISTENT,

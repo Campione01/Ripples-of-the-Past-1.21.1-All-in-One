@@ -1,5 +1,6 @@
 package rotp.core.client.ui.hud_layout;
 
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
@@ -13,10 +14,15 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 
+import javax.imageio.ImageIO;
+
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 import net.minecraft.client.AttackIndicatorStatus;
+import rotp.core.client.ui.hud_power.PowerHud;
+import rotp.core.client.ui.hud_power.ResolveLevelStrip;
+import rotp.core.client.ui.hud_power.ResolvePips;
 import rotp.core.config.client.StandToggle;
 
 /**
@@ -266,7 +272,7 @@ public final class HudLayoutContractSmokeTest {
 				.reserved(frame -> CoreHudLayout.skillBarReserved(SKILL_BAR_HEIGHT, look)).visible(anyPower).build());
 		specs.add(spec(CoreHudLayout.POWER_ICON, frame -> CoreHudLayout.powerIcon(), anyPower));
 		// the classic look draws only the official pips (PowerHud.Resolve.pipsLayout)
-		specs.add(spec(CoreHudLayout.RESOLVE, frame -> CoreHudLayout.resolve(look || now.pips()), stand));
+		specs.add(spec(CoreHudLayout.RESOLVE, frame -> CoreHudLayout.resolve(look || now.pips(), look), stand));
 		specs.add(spec(CoreHudLayout.STAMINA, frame -> CoreHudLayout.stamina(false, look), stand));
 		// the classic energy bar takes the stamina bar's row, or the row under it while that shows (PowerHud.placeClassicRows)
 		specs.add(spec(CoreHudLayout.POWER_ENERGY, frame -> look ? CoreHudLayout.classicEnergy(energy(now.power()), now.stand())
@@ -571,18 +577,50 @@ public final class HudLayoutContractSmokeTest {
 		}
 	}
 
-	// the Resolve box holds the bar (31,12,32,16), the ring's ink, the strip or the pips, and the multiplier under them
+	// the Resolve box holds the bar (31,12,32,16) with the kanji's ink frame, the ring's ink, the strip or the pips, and the
+	// multiplier under them; the classic look's official ring and pips in their own box
 
-	private static void resolveBoxHoldsWhatItDraws() {
+	private static void resolveBoxHoldsWhatItDraws() throws IOException {
 		HudBox strip = CoreHudLayout.resolve(false);
 		HudBox pips = CoreHudLayout.resolve(true);
 		HudBox bar = new HudBox(31, 12, 32, 16);
-		HudBox ringInk = HudBox.ofEdges(30, 3, 64, 37);
+		int frame = PowerHud.Resolve.KANJI_FRAME;
+		HudBox kanji = new HudBox(bar.x() - frame, bar.y() - frame, bar.w() + 2 * frame, bar.h() + 2 * frame);
+		HudBox ringInk = ringInk("textures/hud/v1/resolve/mode_ring.png", bar);
+		check(ringInk.equals(HudBox.ofEdges(28, 1, 66, 39)), "the R775 ring's ink is 28..65 x 1..38: " + ringInk);
 		for (HudBox box : List.of(strip, pips)) {
-			check(holds(box, bar) && holds(box, ringInk), "the Resolve box holds the bar and the ring");
+			check(holds(box, kanji) && holds(box, ringInk), "the Resolve box holds the framed kanji and the ring");
 		}
-		check(holds(strip, new HudBox(31, 29, 32, 3)) && holds(strip, new HudBox(32, 32, 30, 9)), "STRIP: the strip and x1.25 at y 32");
-		check(holds(pips, new HudBox(31, 28, 32, 16)) && holds(pips, new HudBox(32, 38, 30, 9)), "PIPS: the pips and x1.25 at y 38");
+		int stripY = bar.bottom() + ResolveLevelStrip.GAP;
+		check(stripY == 30 && holds(strip, new HudBox(31, stripY, 32, ResolveLevelStrip.HEIGHT))
+				&& holds(strip, new HudBox(32, stripY + ResolveLevelStrip.HEIGHT + 1, 30, 9)), "STRIP: the strip at y 30 and x1.25 at y 36");
+		int pipsY = bar.bottom() + ResolvePips.Y;
+		check(holds(pips, new HudBox(bar.x() + ResolvePips.x(0, 4), pipsY, ResolvePips.x(3, 4) + ResolvePips.CELL - 1, ResolvePips.CELL))
+				&& holds(pips, new HudBox(32, 38, 30, 9)), "PIPS: the pips and x1.25 at y 38");
+		HudBox classic = CoreHudLayout.resolve(false, true);
+		check(classic.equals(CoreHudLayout.resolve(true, true)), "the classic look has the pips' box whatever the setting");
+		check(holds(classic, bar) && holds(classic, ringInk("textures/hud/stand_resolve_mode_bar.png", bar))
+				&& holds(classic, new HudBox(31, 28, 32, 16)) && holds(classic, new HudBox(32, 38, 30, 9)),
+				"the classic Resolve box holds the official kanji, ring, pips and x1.25 at y 38");
+	}
+
+	// where a mode ring's opaque pixels fall when PowerHud.Resolve centres it on the bar
+	private static HudBox ringInk(String texture, HudBox bar) throws IOException {
+		BufferedImage ring = ImageIO.read(Path.of("src/main/resources/assets/jojo_ripples", texture).toFile());
+		int left = bar.x() + (bar.w() - ring.getWidth()) / 2;
+		int top = bar.y() + (bar.h() - ring.getHeight()) / 2;
+		int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, maxX = -1, maxY = -1;
+		for (int y = 0; y < ring.getHeight(); y++) {
+			for (int x = 0; x < ring.getWidth(); x++) {
+				if ((ring.getRGB(x, y) >>> 24) != 0) {
+					minX = Math.min(minX, x);
+					minY = Math.min(minY, y);
+					maxX = Math.max(maxX, x);
+					maxY = Math.max(maxY, y);
+				}
+			}
+		}
+		return HudBox.ofEdges(left + minX, top + minY, left + maxX + 1, top + maxY + 1);
 	}
 
 	private static boolean holds(HudBox outer, HudBox inner) {

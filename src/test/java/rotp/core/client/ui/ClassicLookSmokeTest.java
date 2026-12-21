@@ -66,10 +66,11 @@ public final class ClassicLookSmokeTest {
 		String hud = compact(source("client/ui/hud_power/PowerHud.java"));
 		String resolve = hud.substring(hud.indexOf("publicstaticclassResolveextendsHudElement{"));
 		require(resolve.contains("ClientModSettings.getSettingsReadOnly().resolveHudLayout.drawn(UiLook.classic())==ResolveHudLayout.PIPS;")
-				&& resolve.contains("returnCoreHudLayout.resolve(pipsLayout());")
+				&& resolve.contains("returnCoreHudLayout.resolve(pipsLayout(),UiLook.classic());")
 				&& resolve.contains("ResolvePips.Shownpips=pipsLayout()?ResolvePips.of(2,3,ResolvePips.PIPS,-1):null;")
 				&& resolve.contains("ResolvePips.Shownpips=pipsLayout()?ResolvePips.of(standPower.getResolveLevel(),")
-				&& resolve.contains("if(pips==null&&UiLook.classic()){pips=ResolvePips.NONE;}if(pips!=null){renderPips("),
+				&& resolve.contains("booleanclassic=UiLook.classic();")
+				&& resolve.contains("if(pips==null&&classic){pips=ResolvePips.NONE;}if(pips!=null){renderPips("),
 				"the classic Resolve bar does not always take the official pips");
 	}
 

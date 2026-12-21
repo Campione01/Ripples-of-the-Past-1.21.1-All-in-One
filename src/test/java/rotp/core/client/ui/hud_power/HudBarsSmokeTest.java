@@ -97,6 +97,7 @@ public final class HudBarsSmokeTest {
 		verifyClassicMiniFade();
 		verifyShrinkingBar();
 		verifyResolveStrip();
+		verifyResolveArt();
 		System.out.println("HUD bars smoke test passed (" + checks + " checks)");
 	}
 
@@ -817,25 +818,160 @@ public final class HudBarsSmokeTest {
 	}
 
 	private static void verifyResolveStrip() throws IOException {
-		require(ResolveLevelStrip.WIDTH == 32 && ResolveLevelStrip.HEIGHT == 3, "the Resolve strip is 32 x 3");
+		require(ResolveLevelStrip.WIDTH == 32 && ResolveLevelStrip.HEIGHT == 5 && ResolveLevelStrip.GAP == 2,
+				"the Resolve strip is 32 x 5, a row clear of the kanji's ink frame");
 		require(ResolveLevelStrip.notchX(1, 4) == 8 && ResolveLevelStrip.notchX(2, 4) == 16 && ResolveLevelStrip.notchX(1, 3) == 10,
 				"the strip's notches split it into equal levels");
 		require(ResolveLevelStrip.showsLevels(4) && !ResolveLevelStrip.showsLevels(1) && !ResolveLevelStrip.showsLevels(11),
 				"the strip is split only while each level keeps three columns");
 		require(ResolveLevelStrip.fillWidth(0.5F) == 16 && ResolveLevelStrip.fillWidth(1.5F) == 32 && ResolveLevelStrip.fillWidth(-1) == 0,
 				"the fill covers the share of levels reached");
+		require(ResolveLevelStrip.TEXTURE.startsWith("textures/hud/v1/"), "the strip is the R775 look's own art");
 		BufferedImage strip = image("src/main/resources/assets/jojo_ripples/" + ResolveLevelStrip.TEXTURE);
 		require(strip.getWidth() == ResolveLevelStrip.TEXTURE_WIDTH && strip.getHeight() == ResolveLevelStrip.TEXTURE_HEIGHT,
 				"the strip texture is " + ResolveLevelStrip.TEXTURE_WIDTH + " x " + ResolveLevelStrip.TEXTURE_HEIGHT);
-		int red = strip.getRGB(12, ResolveLevelStrip.V_FILL + 1);
-		int bed = strip.getRGB(12, ResolveLevelStrip.V_EMPTY + 1);
-		require((red >> 16 & 255) > (red >> 8 & 255) + 80 && light(bed) < 70, "the strip's fill is red over a dark bed");
+		for (int x = 0; x < ResolveLevelStrip.TEXTURE_WIDTH; x++) {
+			for (int rail : new int[] {0, 4}) {
+				require(strip.getRGB(x, rail) == strip.getRGB(x, ResolveLevelStrip.V_FILL + rail) && strip.getRGB(x, 0) == strip.getRGB(x, 4),
+						"the rails are the same above and below, empty or filled, at " + x);
+			}
+		}
+		for (int v : new int[] {ResolveLevelStrip.V_EMPTY, ResolveLevelStrip.V_FILL}) {
+			require(alpha(strip, 0, v) == 0 && alpha(strip, 31, v) == 0 && luminance(strip.getRGB(0, v + 2)) <= 0.07
+					&& luminance(strip.getRGB(31, v + 2)) <= 0.07, "the strip has cut corners and ink ends");
+			for (int y = v + 1; y <= v + 3; y++) {
+				int notch = strip.getRGB(ResolveLevelStrip.U_NOTCH, y);
+				require(notch >>> 24 == 255 && luminance(notch) <= 0.07, "the notch is an ink seam across the trough");
+			}
+			require(alpha(strip, ResolveLevelStrip.U_NOTCH, v) == 0 && alpha(strip, ResolveLevelStrip.U_NOTCH, v + 4) == 0,
+					"the notch leaves the rails alone");
+		}
+		require(bronze(strip.getRGB(1, 0)) && bronze(strip.getRGB(2, 0)) && bronze(strip.getRGB(29, 0)) && bronze(strip.getRGB(30, 0)),
+				"bronze ends on the rails");
+		for (int x = 3; x <= 28; x++) {
+			require((x % 4 == 0) == (luminance(strip.getRGB(x, 0)) <= 0.07),
+					"an ink mark every four columns of the basalt rail, where two, four and eight levels have their notches: " + x);
+		}
+		for (int x = 1; x <= 30; x++) {
+			for (int y = 1; y <= 3; y++) {
+				require(strip.getRGB(x, y) == strip.getRGB(1, y) && alpha(strip, x, y) >= 196 && alpha(strip, x, y) <= 218,
+						"the trough is even and translucent, its notches drawn by the code: " + x + "," + y);
+				int red = strip.getRGB(x, ResolveLevelStrip.V_FILL + y);
+				require(red >>> 24 == 255 && (red >> 16 & 255) > (red >> 8 & 255) + 60, "the fill is red: " + x + "," + y);
+			}
+		}
 		String hud = compact(source("client/ui/hud_power/PowerHud.java"));
-		require(hud.contains("renderLevelStrip(guiGraphics.pose(),mc,x,y+height+1,ResolveLevelStrip.fillWidth(StandUtil.resolveLevelFill(standPower)),maxLevel);")
+		require(hud.contains("renderLevelStrip(guiGraphics.pose(),mc,x,y+height+ResolveLevelStrip.GAP,ResolveLevelStrip.fillWidth(StandUtil.resolveLevelFill(standPower)),maxLevel);")
 						&& !hud.contains("LEVEL_FILL_COLOR") && !hud.contains("LEVEL_EMPTY_COLOR"),
 				"the Resolve strip is drawn from its texture, for the levels reached");
 		require(hud.contains("notchX<fillWidth?ResolveLevelStrip.V_FILL:ResolveLevelStrip.V_EMPTY"),
 				"a notch over the fill takes the fill's own notch");
+		require(hud.contains("inttextY=pips!=null?y+height+10:y+height+ResolveLevelStrip.GAP+ResolveLevelStrip.HEIGHT+1;"),
+				"the multiplier stands a row under the strip");
+	}
+
+	// the R775 look's Resolve: the official kanji's own strokes in three reds in an ink frame, an even ring with no soft
+	// pixel, the pips in four cells where the official sprites have them; the classic look keeps the official sprites
+	private static void verifyResolveArt() throws IOException {
+		String root = "src/main/resources/assets/jojo_ripples/";
+		BufferedImage official = image(root + "textures/hud/stand_resolve_horizontal_full.png");
+		BufferedImage full = image(root + PowerHud.Resolve.KANJI_FULL.file.getPath());
+		BufferedImage empty = image(root + PowerHud.Resolve.KANJI_EMPTY.file.getPath());
+		int frame = PowerHud.Resolve.KANJI_FRAME;
+		require(frame == 1 && full.getWidth() == 34 && full.getHeight() == 18 && empty.getWidth() == 34 && empty.getHeight() == 18
+				&& PowerHud.Resolve.KANJI_FULL.width == 34 && PowerHud.Resolve.KANJI_FULL.height == 18,
+				"the kanji is the 32 x 16 bar in a 1 px frame");
+		for (int y = 0; y < 18; y++) {
+			for (int x = 0; x < 34; x++) {
+				int f = full.getRGB(x, y);
+				int e = empty.getRGB(x, y);
+				if (kanjiShape(official, x - frame, y - frame)) {
+					boolean stroke = (official.getRGB(x - frame, y - frame) & 0xFFFFFF) == 0xC6151F;
+					require(f == (stroke ? 0xFFDC616B : y >= 14 ? 0xFF871523 : 0xFFBA2635),
+							"the full kanji: the official strokes light, the rest deep red, its bottom rows darkest: " + x + "," + y);
+					require(e == (stroke ? 0xFF7D484E : 0xFF5E3338), "the empty kanji: the strokes in the lighter rose: " + x + "," + y);
+					continue;
+				}
+				boolean edge = false;
+				for (int dy = -1; dy <= 1; dy++) {
+					for (int dx = -1; dx <= 1; dx++) {
+						edge |= kanjiShape(official, x - frame + dx, y - frame + dy);
+					}
+				}
+				require(edge ? f == 0xFF1A080C && e == f : f >>> 24 == 0 && e >>> 24 == 0,
+						"the kanji's ink frame on all eight sides, clear beyond it: " + x + "," + y);
+			}
+		}
+		require(PowerHud.Resolve.kanjiFillWidth(0, 32) == 0 && PowerHud.Resolve.kanjiFillWidth(-1, 32) == 0
+						&& PowerHud.Resolve.kanjiFillWidth(10, 32) == 11 && PowerHud.Resolve.kanjiFillWidth(27, 32) == 28
+						&& PowerHud.Resolve.kanjiFillWidth(32, 32) == 34,
+				"the kanji fills from its frame's left column, and its whole frame once full");
+
+		BufferedImage ring = image(root + PowerHud.Resolve.MODE_RING.file.getPath());
+		require(ring.getWidth() == 40 && ring.getHeight() == 40, "the mode ring is 40 x 40");
+		int studs = 0;
+		for (int y = 0; y < 40; y++) {
+			for (int x = 0; x < 40; x++) {
+				int p = ring.getRGB(x, y);
+				require(p >>> 24 == 0 || p >>> 24 == 255, "the mode ring has no soft pixel: " + x + "," + y);
+				require(p == ring.getRGB(39 - x, y) && p == ring.getRGB(x, 39 - y), "the mode ring is even on all sides: " + x + "," + y);
+				if (p >>> 24 == 0) {
+					continue;
+				}
+				int rgb = p & 0xFFFFFF;
+				require(rgb == 0x120F0C || rgb == 0x8C1B26 || rgb == 0xC93943 || rgb == 0x917748, "the ring is ink, two reds and bronze");
+				double r = Math.hypot(x - 19.5, y - 19.5);
+				require(r >= 15.5 && r <= 19.7, "the ring is a thin band, r 16 to 19.3: " + x + "," + y);
+				studs += rgb == 0x917748 ? 1 : 0;
+			}
+		}
+		require(studs == 8 && ring.getRGB(19, 1) == 0xFF917748 && ring.getRGB(1, 20) == 0xFF917748,
+				"four bronze studs, two pixels each, at the top, bottom and sides");
+
+		BufferedImage cells = image(root + PowerHud.Resolve.PIP_CELLS.getPath());
+		int cell = ResolvePips.CELL;
+		require(cells.getWidth() == ResolvePips.CELLS * cell && cells.getHeight() == cell, "the pips are four 6 x 6 cells");
+		for (int c = 0; c < ResolvePips.CELLS; c++) {
+			int left = c * cell;
+			require(alpha(cells, left, 0) == 0 && alpha(cells, left + 5, 0) == 0 && alpha(cells, left, 5) == 0 && alpha(cells, left + 5, 5) == 0,
+					"each pip has cut corners");
+			boolean bronzeRim = c == ResolvePips.CELL_REACHED || c == ResolvePips.CELL_MODE;
+			require(bronze(cells.getRGB(left + 2, 0)) == bronzeRim && bronze(cells.getRGB(left, 2)) == bronzeRim,
+					"a reached and a Resolve mode pip have bronze rims, the others ink");
+		}
+		int bed = cells.getRGB(ResolvePips.CELL_EMPTY * cell + 2, 2);
+		int filled = cells.getRGB(ResolvePips.CELL_FILLED * cell + 2, 2);
+		int mode = cells.getRGB(ResolvePips.CELL_MODE * cell + 2, 2);
+		require(bed >>> 24 >= 196 && bed >>> 24 <= 218 && filled >>> 24 == 255 && (filled >> 16 & 255) > (filled >> 8 & 255) + 100
+				&& luminance(mode) > luminance(filled), "an empty pip's bed is translucent, a filled one red, a Resolve mode one brighter");
+		require(ResolvePips.x(0, 4) == 1 && ResolvePips.x(3, 4) == 25 && ResolvePips.x(0, 3) == 5 && ResolvePips.x(0, 1) == 13
+						&& ResolvePips.Y == 2, "the pips stand where the official sprites have them, fewer than four centred");
+		ResolvePips.Shown level = ResolvePips.of(2, 3, 4, -1);
+		ResolvePips.Shown modeShown = ResolvePips.of(2, 3, 4, 2);
+		require(ResolvePips.count(level) == 4 && ResolvePips.cell(level, 1) == ResolvePips.CELL_FILLED
+						&& ResolvePips.cell(level, 2) == ResolvePips.CELL_REACHED && ResolvePips.cell(level, 3) == ResolvePips.CELL_EMPTY
+						&& ResolvePips.count(modeShown) == 3 && ResolvePips.cell(modeShown, 0) == ResolvePips.CELL_MODE
+						&& ResolvePips.count(ResolvePips.NONE) == 4 && ResolvePips.cell(ResolvePips.NONE, 0) == ResolvePips.CELL_EMPTY,
+				"level 2 of a highest 3: two filled, one reached, one empty; Resolve mode at 3: three mode pips");
+
+		String hud = compact(source("client/ui/hud_power/PowerHud.java"));
+		String resolve = body(hud, "publicstaticclassResolveextendsHudElement{");
+		require(resolve.contains("GuiIconring=classic?RESOLVE_MODE:MODE_RING;")
+						&& resolve.contains("renderKanji(guiGraphics.pose(),mc,x,y,width,height,maxAchievedWidth,resolveBarFillWidth(resolveRatio,width));"),
+				"in Resolve mode the R775 look draws its own ring, the classic look the official one");
+		String kanji = body(resolve, "privatestaticvoidrenderKanji(");
+		require(kanji.contains("if(UiLook.classic()){BlitFloat.blit(pose,mc,HORIZONTAL_EMPTY.file,x,y,width,height,0,BlitFloat.NO_TINT);")
+						&& kanji.contains("intleft=x-KANJI_FRAME;inttop=y-KANJI_FRAME;")
+						&& kanji.contains("BlitFloat.blit(pose,mc,KANJI_EMPTY.file,left,top,KANJI_EMPTY.width,KANJI_EMPTY.height,0,BlitFloat.NO_TINT);"),
+				"the classic look draws the official kanji, the R775 look its own in the ink frame round the bar");
+		String pips = body(resolve, "privatestaticvoidrenderPips(");
+		require(pips.contains("if(!UiLook.classic()){") && pips.contains("PIP_CELLS,x+ResolvePips.x(i,count),y+ResolvePips.Y,")
+						&& pips.contains("ResolvePips.cell(pips,i)*ResolvePips.CELL") && pips.contains("PIPS_MODE[pips.modeLevel()-1].render(pose,x,y);"),
+				"the R775 pips are cells where the official sprites have them; the classic look keeps the official sprites");
+	}
+
+	private static boolean kanjiShape(BufferedImage official, int x, int y) {
+		return x >= 0 && y >= 0 && x < official.getWidth() && y < official.getHeight() && alpha(official, x, y) != 0;
 	}
 
 	/** A cell seam of the bar: the ticks and the 50 % seam at 75..76. */

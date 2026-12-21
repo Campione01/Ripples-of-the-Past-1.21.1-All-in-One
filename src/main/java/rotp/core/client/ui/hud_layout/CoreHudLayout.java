@@ -193,9 +193,17 @@ public final class CoreHudLayout {
 		return new HudBox(11, 12, 16, 16);
 	}
 
-	/** The Resolve bar with all it may draw: the mode ring's ink above, the level strip or pips and the multiplier under. */
+	/**
+	 * The R775 look's Resolve bar with all it may draw: the mode ring's ink round it (28..65, 1..38), the level strip or
+	 * pips and the multiplier under them.
+	 */
 	public static HudBox resolve(boolean pips) {
-		return new HudBox(30, 3, 34, pips ? 44 : 39);
+		return new HudBox(28, 1, 38, pips ? 46 : 44);
+	}
+
+	/** The Resolve bar's box in the look given: the classic look's official ring is smaller, and it always has the pips. */
+	public static HudBox resolve(boolean pips, boolean classic) {
+		return classic ? new HudBox(30, 3, 34, 44) : resolve(pips);
 	}
 
 	public static HudBox stamina(boolean mini) {
