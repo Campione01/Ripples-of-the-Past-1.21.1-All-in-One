@@ -325,6 +325,11 @@ public final class CoreHudLayout {
 		return new HudBox(frame.width() / 2 - 76, frame.height() - 36, 152, 12);
 	}
 
+	/** The same in the look given: the classic look's official bar is 182 wide, as vanilla's. */
+	public static HudBox standExp(HudFrame frame, boolean classic) {
+		return classic ? new HudBox(frame.width() / 2 - 91, frame.height() - 36, 182, 12) : standExp(frame);
+	}
+
 	public static HudBox soulTimer(HudFrame frame) {
 		return new HudBox(frame.width() / 2 - 76, frame.height() - 29, 152, 5);
 	}

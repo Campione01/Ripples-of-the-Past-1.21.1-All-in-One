@@ -3,6 +3,7 @@ package rotp.core.client.ui.hud_power;
 import javax.annotation.Nullable;
 
 import rotp.core.client.ClientPowerCache;
+import rotp.core.client.ui.UiLook;
 import rotp.core.client.ui.hud_layout.CoreHudLayout;
 import rotp.core.client.ui.hud_layout.HudLayout;
 import rotp.core.client.ui.hud_layout.HudSpec;
@@ -112,7 +113,7 @@ public final class CoreHudSpecs {
 				.preview((graphics, frame, box) -> StandHudElements.renderEffectsPreview(graphics, frame))
 				.build());
 		HudLayout.register(CoreHudLayout.template(CoreHudLayout.STAND_EXP)
-				.box(CoreHudLayout::standExp)
+				.box(frame -> CoreHudLayout.standExp(frame, UiLook.classic()))
 				.visible(StandExpBar::isShown)
 				.relevant(() -> hasStand() && ClientModSettings.getSettingsReadOnly().standExpBar)
 				.preview((graphics, frame, box) -> StandExpBar.renderPreview(graphics))

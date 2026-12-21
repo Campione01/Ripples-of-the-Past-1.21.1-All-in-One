@@ -288,7 +288,8 @@ public final class HudLayoutContractSmokeTest {
 		specs.add(spec(CoreHudLayout.LEAP, CoreHudLayout::leap, anyPower));
 		specs.add(spec(CoreHudLayout.STAND_HELD_ITEMS, CoreHudLayout::standHeldItems, stand));
 		specs.add(spec(CoreHudLayout.STAND_EFFECTS, frame -> CoreHudLayout.standEffects(frame.width(), 3, 1, false), stand));
-		specs.add(spec(CoreHudLayout.STAND_EXP, CoreHudLayout::standExp, stand));
+		// the classic look's official bar is 182 wide (StandExpBar.CLASSIC_WIDTH)
+		specs.add(spec(CoreHudLayout.STAND_EXP, frame -> CoreHudLayout.standExp(frame, look), stand));
 		// the classic look leaves the experience bar to vanilla: the official port has no soul timer (ControllerSoul.showsSoulTimer)
 		specs.add(spec(CoreHudLayout.SOUL_TIMER, CoreHudLayout::soulTimer, () -> !look && now.xp() == Xp.SOUL));
 		specs.add(spec(CoreHudLayout.STAND_VIRUS_XP, CoreHudLayout::standVirusXp, () -> now.xp() == Xp.VIRUS));

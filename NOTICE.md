@@ -156,6 +156,11 @@ textures and the skill bar's green hotbar sheet are taken unchanged, and the
 classic bars' sizes and places, the shrinking Hamon bar, the stamina mini bar's
 icon and fade, and the skill bar's slot pieces, unusable dim and cooldown fill
 follow its code.
+The classic Stand exp bar's two textures (`experience_bar_stand_background.png`
+and `experience_bar_stand_progress.png`) are taken unchanged from the same
+commit, on the same terms as the official sources the owner received on
+2026-11-12; the bar's width, place, untinted fill and number colour follow its
+`ChangeXpBar` and `RotpXpBarReplacement`.
 The files are listed in [ASSET_SOURCES.md](ASSET_SOURCES.md), under "Classic HUD".
 <!-- end lane HUD-V1 -->
 

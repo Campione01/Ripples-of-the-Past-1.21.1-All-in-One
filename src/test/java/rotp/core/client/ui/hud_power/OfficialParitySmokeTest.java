@@ -70,6 +70,16 @@ public final class OfficialParitySmokeTest {
 		check(StandExpBar.filledPixels(0, 5, 0) == 0, "no total, no fill and no division by it");
 		check(StandExpBar.filledPixels(0, -5, 100) == 0, "a negative exp does not draw backwards");
 
+		// the classic look's official bar (ChangeXpBar): (int) (progress * 182 + 1) of its 182 pixels
+		check(StandExpBar.CLASSIC_WIDTH == 182, "the official bar is as wide as vanilla's");
+		check(StandExpBar.classicFilledPixels(0, 0, 100) == 1, "the official bar shows a sliver with nothing earned");
+		check(StandExpBar.classicFilledPixels(50, 0, 100) == 92 && StandExpBar.classicFilledPixels(25, 25, 100) == 92,
+				"half developed, the official bar fills 92 of 182, was " + StandExpBar.classicFilledPixels(50, 0, 100));
+		check(StandExpBar.classicFilledPixels(1, 0, 3) == 61, "a third: 60.67 + 1, cut down to 61, was " + StandExpBar.classicFilledPixels(1, 0, 3));
+		check(StandExpBar.classicFilledPixels(60, 90, 100) == StandExpBar.CLASSIC_WIDTH, "full, it stops at the bar's end");
+		check(StandExpBar.classicFilledPixels(0, 5, 0) == 0, "no total, no fill and no division by it");
+		check(StandExpBar.classicFilledPixels(0, -5, 100) == 1, "a negative exp counts as none");
+
 		String bar = read(CLIENT.resolve("ui/hud_misc/StandExpBar.java"));
 		check(bar.contains("getSettingsReadOnly().standExpBar"), "the bar must read its client setting");
 		check(bar.contains("VanillaGuiLayers.EXPERIENCE_BAR") && bar.contains("VanillaGuiLayers.EXPERIENCE_LEVEL") && bar.contains("event.setCanceled(true)"),

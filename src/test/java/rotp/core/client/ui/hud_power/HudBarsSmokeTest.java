@@ -40,8 +40,6 @@ public final class HudBarsSmokeTest {
 
 	/** The Stand exp and soul bars' length since the owner's "都縮短" (12-03): the mini bar's. */
 	private static final int SHORT = 152;
-	/** The exp and soul bars: ten equal cells of 14, a notch every 15 columns. */
-	private static final int[] EQUAL_NOTCHES = {15, 30, 45, 60, 75, 90, 105, 120, 135};
 	/** The R775 bar's ten cells of 14 around the 50 % seam at 75..76, under the clasp at 74..77. */
 	private static final int[] TICKS = {15, 30, 45, 60, 91, 106, 121, 136};
 	private static final int[] MINI_NOTCHES = {15, 30, 45, 60, 75, 76, 91, 106, 121, 136};
@@ -89,7 +87,6 @@ public final class HudBarsSmokeTest {
 		verifyReadoutRoom();
 		verifyTogglesRow();
 		verifyClassicTextures();
-		verifyExpBar();
 		verifyLengths();
 		verifyHooksAndTints();
 		verifyBothLooksDrawn();
@@ -558,21 +555,7 @@ public final class HudBarsSmokeTest {
 				"the R775 bars draw only their own textures");
 	}
 
-	private static void verifyExpBar() throws IOException {
-		BufferedImage background = image(CLASSIC + "stand_exp_bar_background.png");
-		BufferedImage progress = image(CLASSIC + "stand_exp_bar_progress.png");
-		require(background.getWidth() == SHORT && background.getHeight() == 5 && progress.getWidth() == SHORT
-				&& progress.getHeight() == 5, "the Stand exp bar is " + SHORT + " x 5");
-		for (int x = 1; x < SHORT - 1; x++) {
-			int p = progress.getRGB(x, 2);
-			require(p >>> 24 == 255 && grey(p), "the exp progress is grey, for the skin's tint, at " + x);
-		}
-		require((background.getRGB(0, 0) >>> 24) == 0, "the exp bar's corners are cut");
-		require(Arrays.equals(notches(progress), EQUAL_NOTCHES),
-				"the exp bar is cut into equal cells: notches at " + Arrays.toString(notches(progress)));
-	}
-
-	/** The classic bars at the official port's lengths, in their constants; the exp and soul bars centred over the hotbar. */
+	/** The classic bars at the official port's lengths, in their constants; the R775 exp and soul gauges centred over the hotbar. */
 	private static void verifyLengths() {
 		String bars = compact(source("client/ui/hud_power/Bars.java"));
 		require(bars.contains("publicstaticfinalintHORIZONTAL_LENGTH=202;")
@@ -582,24 +565,11 @@ public final class HudBarsSmokeTest {
 				"the classic bars are as long as the official port's");
 		String exp = compact(source("client/ui/hud_misc/StandExpBar.java"));
 		require(exp.contains("publicstaticfinalintWIDTH=" + SHORT + ";") && exp.contains("intx=guiGraphics.guiWidth()/2-WIDTH/2;"),
-				"the Stand exp bar is " + SHORT + " wide, centred over the hotbar");
+				"the R775 Stand exp gauge is " + SHORT + " wide, centred over the hotbar");
 		String soul = compact(source("subsystems/soul/client/ControllerSoul.java"));
 		require(soul.contains("privatestaticfinalintSOUL_BAR_WIDTH=" + SHORT + ";")
 						&& soul.contains("intxPos=guiGraphics.guiWidth()/2-SOUL_BAR_WIDTH/2;"),
 				"the soul bar is " + SHORT + " wide, centred over the hotbar");
-	}
-
-	/** Columns darker than both neighbours along the middle row, inside the outline (the cells' notches). */
-	private static int[] notches(BufferedImage bar) {
-		int[] found = new int[bar.getWidth()];
-		int n = 0;
-		for (int x = 2; x < bar.getWidth() - 2; x++) {
-			double here = light(bar.getRGB(x, 2));
-			if (here < 0.75 * Math.min(light(bar.getRGB(x - 1, 2)), light(bar.getRGB(x + 1, 2)))) {
-				found[n++] = x;
-			}
-		}
-		return Arrays.copyOf(found, n);
 	}
 
 	/**
@@ -1066,7 +1036,7 @@ public final class HudBarsSmokeTest {
 		String exp = compact(source("client/ui/hud_misc/StandExpBar.java"));
 		require(body(exp, "privatestaticvoidrenderBar(").contains(
 						"if(!UiLook.classic()){LongGauge.render(guiGraphics,mc,LongGauge.STAND_EXP,x,y,filled,color);return;}"),
-				"the R775 look draws its Stand exp gauge, the classic look the bar it had");
+				"the R775 look draws its Stand exp gauge, the classic look the official bar");
 		String soul = compact(source("subsystems/soul/client/ControllerSoul.java"));
 		String soulBar = body(soul, "publicstaticvoidrenderSoulBar(");
 		require(soulBar.contains("LongGauge.render(guiGraphics,Minecraft.getInstance(),LongGauge.SOUL,xPos,yPos,fill,BlitFloat.NO_TINT);")

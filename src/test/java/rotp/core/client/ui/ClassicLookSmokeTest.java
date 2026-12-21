@@ -55,8 +55,52 @@ public final class ClassicLookSmokeTest {
 		verifyResolvePips();
 		verifyOfficialSpeedBar();
 		verifyNoSoulTimer();
+		verifyOfficialStandExpBar();
 		System.out.println("Classic look smoke test passed (switch, skin colours, official textures, skins tab, "
-				+ "Stand info page, clothes screens and item, Stand toggles, menu frame, creative sections, pose column, Resolve pips, speed bar, no soul timer).");
+				+ "Stand info page, clothes screens and item, Stand toggles, menu frame, creative sections, pose column, Resolve pips, speed bar, no soul timer, "
+				+ "Stand exp bar).");
+	}
+
+	// the official port's Stand exp bar (RotpXpBarReplacement and ChangeXpBar at 47ca1ce1): its two files, 182 px in vanilla's
+	// place, the green fill untinted, the number in the skills screen's green over a black outline; the R775 look keeps its gauge
+	private static void verifyOfficialStandExpBar() {
+		String root = "src/main/resources/assets/jojo_ripples/textures/";
+		checkPng(root + "gui/experience_bar_stand_background.png", 182, 5,
+				"f81e0883cdbcde6e19094f143a56f66ce15a420fe0f02368a15b9cbf480be658");
+		checkPng(root + "gui/experience_bar_stand_progress.png", 182, 5,
+				"e7fab109c23bb9701cf7b7c4ec15374ebc9e24d6f691cc17ddb0579da90f3087");
+		require(read("ASSET_SOURCES.md").contains("`textures/gui/experience_bar_stand_{background,progress}.png` | official files")
+				&& read("NOTICE.md").contains("The classic Stand exp bar's two textures"),
+				"the official Stand exp bar is missing from ASSET_SOURCES.md or NOTICE.md");
+		for (String file : new String[] {"stand_exp_bar_background.png", "stand_exp_bar_progress.png"}) {
+			require(!Files.exists(Path.of(System.getProperty("user.dir")).resolve(root + "hud/bars/" + file)),
+					"the 12-03 " + file + " is still shipped, which nothing draws");
+		}
+		String exp = compact(source("client/ui/hud_misc/StandExpBar.java"));
+		require(exp.contains("publicstaticfinalintCLASSIC_WIDTH=182;")
+						&& exp.contains("CLASSIC_BACKGROUND=JojoMod.resLoc(\"textures/gui/experience_bar_stand_background.png\");")
+						&& exp.contains("CLASSIC_PROGRESS=JojoMod.resLoc(\"textures/gui/experience_bar_stand_progress.png\");")
+						&& exp.contains("inty=guiGraphics.guiHeight()-29;if(!UiLook.classic()){")
+						&& exp.contains("intclassicX=(guiGraphics.guiWidth()-CLASSIC_WIDTH)/2;")
+						&& exp.contains("CLASSIC_BACKGROUND,classicX,y,CLASSIC_WIDTH,HEIGHT,0,BlitFloat.NO_TINT);if(classicFilled>0){")
+						&& exp.contains("CLASSIC_PROGRESS,classicX,y,classicFilled,HEIGHT,0,0,0,classicFilled,HEIGHT,CLASSIC_WIDTH,HEIGHT,BlitFloat.NO_TINT);")
+						&& exp.contains("returnMath.min((int)(progress*CLASSIC_WIDTH+1),CLASSIC_WIDTH);")
+						&& exp.contains("CoreHudLayout.standExp(HudLayout.frame(),UiLook.classic())")
+						&& !exp.contains("textures/hud/bars/"),
+				"the classic Stand exp bar is not the official one: its files, 182 px at ((width - 182) / 2, height - 29), its fill, untinted");
+		require(exp.contains("intcolor=UiLook.classic()?StandSkillsScreen.STAND_EXP_NUMBER_COLOR:skinColor;"
+						+ "intx=(guiGraphics.guiWidth()-font.width(number))/2;inty=guiGraphics.guiHeight()-35;"
+						+ "guiGraphics.drawString(font,number,x+1,y,0,false);guiGraphics.drawString(font,number,x-1,y,0,false);"
+						+ "guiGraphics.drawString(font,number,x,y+1,0,false);guiGraphics.drawString(font,number,x,y-1,0,false);"
+						+ "guiGraphics.drawString(font,number,x,y,color,false);")
+						&& compact(source("powersystem/standpower/client_screens/StandSkillsScreen.java"))
+								.contains("publicstaticfinalintSTAND_EXP_NUMBER_COLOR=0x00A000;"),
+				"the classic Stand exp number is not the official green (0x00A000) over its black outline, 6 px over the bar");
+		String specs = compact(source("client/ui/hud_power/CoreHudSpecs.java"));
+		String layout = compact(source("client/ui/hud_layout/CoreHudLayout.java"));
+		require(specs.contains(".box(frame->CoreHudLayout.standExp(frame,UiLook.classic()))")
+						&& layout.contains("returnclassic?newHudBox(frame.width()/2-91,frame.height()-36,182,12):standExp(frame);"),
+				"the classic Stand exp bar's layout box is not the official bar's 182 px with the number over it");
 	}
 
 	// official PowerHud.Resolve draws its four pips under the kanji and nothing else there: the level strip is this port's own
