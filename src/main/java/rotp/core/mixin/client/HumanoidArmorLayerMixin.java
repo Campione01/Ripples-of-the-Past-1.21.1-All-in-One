@@ -5,6 +5,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import rotp.core.api.client.render.ClothesLookPolicies;
 import rotp.core.mechanics.clothes.ClothesArmorPriority;
 import com.mojang.blaze3d.vertex.PoseStack;
 
@@ -40,7 +41,7 @@ public abstract class HumanoidArmorLayerMixin {
 			float netHeadYaw,
 			float headPitch,
 			CallbackInfo ci) {
-		if (!ClothesArmorPriority.current().showsArmor(entity, slot)) {
+		if (!ClothesArmorPriority.current().showsArmor(ClothesLookPolicies.shownOwner(entity), slot)) {
 			ci.cancel();
 		}
 	}

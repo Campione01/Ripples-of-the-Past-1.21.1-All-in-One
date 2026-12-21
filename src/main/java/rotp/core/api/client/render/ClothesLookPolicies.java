@@ -1,0 +1,107 @@
+package rotp.core.api.client.render;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+import javax.annotation.Nullable;
+
+import org.jetbrains.annotations.ApiStatus;
+
+import rotp.core.core.JojoMod;
+import rotp.core.mechanics.clothes.client.layer.HumanoidClothesLayer;
+import rotp.core.mechanics.clothes.client.layer.HumanoidClothesRSExtension;
+
+import net.minecraft.client.model.PlayerModel;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.LivingEntity;
+
+/**
+ * Owner-keyed policies on whose clothes a wearer is drawn in. The clothes layer draws on every humanoid by itself, so a
+ * disguise without a policy still shows the wearer's own clothes and gives him away. The first policy with an answer
+ * decides, for the body and for the sleeve of the first-person arm; an armor piece the wearer's hidden clothes would have
+ * covered is drawn again.
+ */
+public final class ClothesLookPolicies {
+	private static final Object LOCK = new Object();
+	private static final Map<ResourceLocation, Entry> REGISTERED = new LinkedHashMap<>();
+	private static volatile List<Entry> snapshot = List.of();
+
+	private ClothesLookPolicies() {}
+
+	/** @throws IllegalStateException if the owner is already registered */
+	public static Registration register(ResourceLocation owner, ClothesLookPolicy policy) {
+		Entry entry = new Entry(Objects.requireNonNull(owner, "owner"), Objects.requireNonNull(policy, "policy"));
+		synchronized (LOCK) {
+			if (REGISTERED.putIfAbsent(owner, entry) != null) {
+				throw new IllegalStateException("A clothes look policy is already registered as " + owner);
+			}
+			snapshot = List.copyOf(REGISTERED.values());
+		}
+		return new Registration(entry);
+	}
+
+	/**
+	 * Hides the outer skin layer of a disguise's own model where the clothes drawn now cover it, as the core does with the
+	 * wearer's model. Call it from a render layer, after making the model's parts visible.
+	 */
+	public static void hideCoveredOuterLayer(PlayerModel<?> disguise) {
+		HumanoidClothesLayer.disablePlayerOuterLayer(disguise, HumanoidClothesRSExtension.getCurRenderData());
+	}
+
+	/** @return null if the wearer is drawn in his own clothes */
+	@ApiStatus.Internal
+	@Nullable
+	public static ClothesLook resolve(LivingEntity wearer, boolean firstPerson) {
+		for (Entry entry : snapshot) {
+			try {
+				ClothesLook look = entry.policy().look(wearer, firstPerson);
+				if (look != null) {
+					return look;
+				}
+			}
+			catch (RuntimeException | LinkageError error) {
+				JojoMod.getLogger().error("Clothes look policy {} failed; asking the later ones.", entry.owner(), error);
+			}
+		}
+		return null;
+	}
+
+	/** The entity whose clothes are drawn on that body, or null for none. */
+	@ApiStatus.Internal
+	@Nullable
+	public static LivingEntity shownOwner(LivingEntity wearer) {
+		ClothesLook look = resolve(wearer, false);
+		return look != null ? look.owner() : wearer;
+	}
+
+	static void resetForTests() {
+		synchronized (LOCK) {
+			REGISTERED.clear();
+			snapshot = List.of();
+		}
+	}
+
+	public static final class Registration implements AutoCloseable {
+		private final Entry entry;
+
+		private Registration(Entry entry) {
+			this.entry = entry;
+		}
+
+		public ResourceLocation owner() {
+			return entry.owner();
+		}
+
+		@Override
+		public void close() {
+			synchronized (LOCK) {
+				REGISTERED.remove(entry.owner(), entry);
+				snapshot = List.copyOf(REGISTERED.values());
+			}
+		}
+	}
+
+	private record Entry(ResourceLocation owner, ClothesLookPolicy policy) {}
+}

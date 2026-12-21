@@ -1196,6 +1196,15 @@ tasks.register('skinOverlayRenderTypeSmokeTest', JavaExec) {
     args file('src/main/java/rotp/core').absolutePath
 }
 
+tasks.register('clothesLookPoliciesSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that a disguise decides whose clothes its wearer is drawn in, on the body, on the first-person arm and over armor.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.api.client.render.ClothesLookPoliciesSmokeTest'
+    args file('src/main/java/rotp/core').absolutePath
+}
+
 tasks.register('clothesCoatHemSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Checks that the coat hem swings like the cape, further back while sneaking and never in front of the legs.'
@@ -1606,6 +1615,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('clothesModelLoaderSmokeTest')
     dependsOn tasks.named('clothesRenderTypeSmokeTest')
     dependsOn tasks.named('skinOverlayRenderTypeSmokeTest')
+    dependsOn tasks.named('clothesLookPoliciesSmokeTest')
     dependsOn tasks.named('clothesCoatHemSmokeTest')
     dependsOn tasks.named('clothesPoseResetSmokeTest')
     dependsOn tasks.named('mannequinRenderStateSmokeTest')
