@@ -7,6 +7,8 @@
   "plugin": "rotp.core.core.RipplesMixinConfigPlugin",
   "mixins": [
     "EntitySectionWalkCopy",
+    "OversizedTargetBoundsMixin",
+    "OversizedTargetLookupMixin",
     "damage.DamageSourceMixin",
 	"damage.LivingEntityMixin",
 	"damage.LivingEntityHurtCooldownPiercingMixin",
