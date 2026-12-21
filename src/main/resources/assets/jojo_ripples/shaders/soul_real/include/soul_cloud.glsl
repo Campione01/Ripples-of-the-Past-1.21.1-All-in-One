@@ -24,6 +24,8 @@ const float SIGMA_T = 3.2;
 
 const float STEP = 0.15;
 const int MAX_STEPS = 64;
+// a ray toward an ascension's opening passes between its walls first
+const int MAX_STEPS_ALONG_PATH = 96;
 const float SKIP_BELOW = -0.5;
 const float EARLY = 0.03;
 
@@ -67,6 +69,10 @@ const float HALO_I = 0.12;
 const float HALO_SIGMA = 1.0;
 const vec3 CORE_GOLD = vec3(1.00, 0.80, 0.36);
 const float CONE_I = 0.10;
+// an ascension's column goes out over this at its foot, where it leans off the ground
+const float BEAM_SOFT = 3.0;
+// halfway from where nothing of the light shows to where all of it does
+const float NEAR_EYE_BEGIN = 0.5 * (NEAR_EYE_CLEAR + NEAR_EYE_FULL);
 const float GLOW = 0.65;
 const float FLASH = 2.0;
 
@@ -114,7 +120,7 @@ vec3 scatter(float tau, float c, vec3 phase) {
 
 // where the opening's light (0) or the soul's (1) shines from
 vec3 pointLight(Shot s, int light) {
-    return vec3(0.0, light == 0 ? s.crown + PORTAL_ABOVE : s.soulLightY, 0.0);
+    return light == 0 ? vec3(0.0, s.crown + PORTAL_ABOVE, 0.0) : vec3(s.soulLightAt, 0.0);
 }
 
 // The far shadow steps from a point (the light grid's texel there): toward the key light and toward each point light,
@@ -200,6 +206,47 @@ vec2 closest(vec3 eye, vec3 d, vec3 c) {
     return vec2(t, length(eye + d * t - c));
 }
 
+// The light in the column under the opening along a ray stopped at the scene, and where along the ray it lies. A
+// descent's is summed over the whole ray, where that passes the column's middle line. An ascending soul's own eyes rise
+// within the column and look right along it: only the stretch ahead of them counts, from where the light begins to
+// show, between the column's ends and short of the scene.
+vec2 column(Shot s, vec3 eye, vec3 d, float stop) {
+    vec4 beam = pastBeam(s, eye, d);
+    float base = s.beamTop;
+    float reach = max(max(max(s.reach[0], s.reach[1]), max(s.reach[2], s.reach[3])), s.reach[4]);
+    float bottom = base * (1.0 - min(1.0, reach)) + base * s.retract;
+    float at = beam.x;
+    float y = beam.z;
+    float from = 0.0;
+    float to = 0.0;
+    if (s.slant > 0.0) {
+        float climb = dot(d.xy, s.beam);
+        climb = abs(climb) > 1.0e-3 ? climb : 1.0e-3;
+        float toBottom = beam.x + (bottom - beam.z) / climb;
+        float toTop = beam.x + (base + 0.4 - beam.z) / climb;
+        from = max(min(toBottom, toTop), NEAR_EYE_BEGIN);
+        to = max(min(max(toBottom, toTop), stop), from);
+        // nearly along the column the light lies all along the stretch, not at an end of it
+        float inner = 0.35 * (to - from) * (1.0 - smoothstep(0.1, 0.4, beam.w));
+        at = clamp(beam.x, from + inner, to - inner);
+        y += (at - beam.x) * climb;
+    }
+    float down = 1.0 - clamp(y / max(base, 0.5), 0.0, 1.0);
+    float width = s.opening * 0.55 * (1.0 + 0.5 * down);
+    float wide = s.opening * 0.55 * mix(s.beamWidths.x, s.beamWidths.y, down);
+    float light = CONE_I * s.cone * exp(-beam.y * beam.y / (2.0 * wide * wide)) * width * 2.5066 / beam.w
+            * (1.0 - smoothstep(base - 0.6, base + 0.4, y));
+    if (s.slant > 0.0) {
+        light *= smoothstep(bottom, bottom + BEAM_SOFT, y)
+                * 0.5 * (tanh(clamp(0.85 * beam.w * (to - beam.x) / wide, -20.0, 20.0))
+                - tanh(clamp(0.85 * beam.w * (from - beam.x) / wide, -20.0, 20.0)));
+    } else {
+        light *= smoothstep(bottom, bottom + 1.5, y) * smoothstep(0.0, 1.5, y) * step(0.0, at)
+                * (1.0 - smoothstep(stop, stop + 1.0, at));
+    }
+    return vec2(light, at);
+}
+
 struct Marched {
     vec3 light;
     float alpha;
@@ -208,14 +255,13 @@ struct Marched {
     float at;
 };
 
-// One soul's cloud along a ray (eye relative to the soul's ground point on its axis), stopped at the scene: its light
+// One soul's cloud along a ray (eye and ray in the soul's frame), stopped at the scene: its light
 // (premultiplied), its coverage, the light shining in the air seen through it, where its front lies, and where along
-// the ray it lies, to be put in order with another: its first sample of cloud, or where the ray passes its axis (its
-// lights in the air) when it meets none.
+// the ray it lies, to be put in order with another: its first sample of cloud, or where the ray passes its light's
+// column (its lights in the air) when it meets none.
 Marched march(Shot s, vec3 eye, vec3 d, float stop, float jitter, float jitter2) {
-    float low = boxLow(s);
-    vec2 span = cylinderHit(eye, d, BOX_R, low, s.crown + BOX_ABOVE);
-    float t0 = span.x;
+    vec2 span = cylinderHit(eye, d, BOX_R, s.low, s.crown + BOX_ABOVE);
+    float t0 = s.slant > 0.0 ? max(span.x, NEAR_EYE_CLEAR) : span.x;
     float t1 = min(span.y, stop);
     bool live = t1 > t0;
     vec3 l = vec3(0.0);
@@ -225,16 +271,15 @@ Marched march(Shot s, vec3 eye, vec3 d, float stop, float jitter, float jitter2)
     // the lights shining in the air: where the ray passes them, and the cloud's transmittance there
     vec3 portal = vec3(0.0, s.crown + PORTAL_ABOVE, 0.0);
     vec2 core = closest(eye, d, portal);
-    vec2 glow = closest(eye, d, vec3(0.0, s.glowY, 0.0));
-    float horiz = max(length(d.xz), 1.0e-4);
-    float tAxis = -(eye.x * d.x + eye.z * d.z) / (horiz * horiz);
-    float dAxis = length(eye.xz + d.xz * tAxis);
-    vec3 tc = vec3(core.x, glow.x, tAxis);
+    vec2 glow = closest(eye, d, vec3(s.glowAt, 0.0));
+    vec2 beam = column(s, eye, d, stop);
+    vec3 tc = vec3(core.x, glow.x, beam.y);
     vec3 seen = vec3(-1.0);
     vec3 keyPhase = phases(dot(d, s.keyDir));
     float t = t0 + jitter * STEP;
     if (live) {
-        for (int i = 0; i < MAX_STEPS; i++) {
+        int steps = s.slant > 0.0 ? MAX_STEPS_ALONG_PATH : MAX_STEPS;
+        for (int i = 0; i < steps; i++) {
             if (t >= t1 || tr <= EARLY) {
                 break;
             }
@@ -250,6 +295,7 @@ Marched march(Shot s, vec3 eye, vec3 d, float stop, float jitter, float jitter2)
             }
             if (!skip) {
                 vec2 rho = density(s, p, g, true);
+                rho.x *= nearEye(s, t);
                 if (rho.x > 1.0e-4) {
                     first = min(first, t);
                     vec3 lin = lightAt(s, p, rho.y, d, jitter2, keyPhase);
@@ -271,9 +317,10 @@ Marched march(Shot s, vec3 eye, vec3 d, float stop, float jitter, float jitter2)
         if (seen[k] < 0.0) {
             seen[k] = tc[k] < t0 || tc[k] <= tEnd ? 1.0 : tr;
         }
-        // nothing shines through the scene in front of it
-        seen[k] = clamp((seen[k] - EARLY) / (1.0 - EARLY), 0.0, 1.0) * (1.0 - smoothstep(stop, stop + 1.0, tc[k]));
+        seen[k] = clamp((seen[k] - EARLY) / (1.0 - EARLY), 0.0, 1.0);
     }
+    // nothing shines through the scene in front of it (the column's light is stopped there already)
+    seen.xy *= 1.0 - smoothstep(vec2(stop), vec2(stop + 1.0), tc.xy);
     float alpha = 1.0 - clamp((tr - EARLY) / (1.0 - EARLY), 0.0, 1.0);
     if (1.0 - tr > 1.0e-6) {
         l *= alpha / (1.0 - tr);
@@ -283,15 +330,7 @@ Marched march(Shot s, vec3 eye, vec3 d, float stop, float jitter, float jitter2)
             + HALO_I * exp(-core.y * core.y / (2.0 * HALO_SIGMA * HALO_SIGMA)));
     air += coreLight * seen.x * step(0.0, core.x) * CORE_GOLD;
     air += GLOW * s.glow * exp(-glow.y * glow.y / (2.0 * 0.55 * 0.55)) * seen.y * step(0.0, glow.x) * SOUL_GLOW;
-    float base = s.crown - BASE_BELOW;
-    float yAxis = eye.y + d.y * tAxis;
-    float reach = max(max(max(s.reach[0], s.reach[1]), max(s.reach[2], s.reach[3])), s.reach[4]);
-    float reachBottom = base * (1.0 - min(1.0, reach)) + base * s.retract;
-    float width = s.opening * 0.55 * (1.0 + 0.5 * (1.0 - clamp(yAxis / max(base, 0.5), 0.0, 1.0)));
-    float cone = CONE_I * s.cone * exp(-dAxis * dAxis / (2.0 * width * width)) * width * 2.5066 / horiz
-            * (1.0 - smoothstep(base - 0.6, base + 0.4, yAxis)) * smoothstep(reachBottom, reachBottom + 1.5, yAxis)
-            * smoothstep(0.0, 1.5, yAxis);
-    air += cone * seen.z * step(0.0, tAxis) * HEAVEN;
+    air += beam.x * seen.z * HEAVEN;
     if (s.flash > 0.0) {
         vec2 f = closest(eye, d, vec3(0.0, s.flashY, 0.0));
         air += FLASH * s.flash * exp(-f.y * f.y / 2.0) * step(0.0, f.x) * (1.0 - smoothstep(stop, stop + 1.0, f.x))
@@ -299,5 +338,5 @@ Marched march(Shot s, vec3 eye, vec3 d, float stop, float jitter, float jitter2)
     }
     // GUIDE B.6: light over a night sky is warm, or its glow reads grey
     air *= mix(vec3(1.0), NIGHT_WARM, s.night);
-    return Marched(l, alpha, air, front, first < NO_SURFACE ? first : tAxis);
+    return Marched(l, alpha, air, front, first < NO_SURFACE ? first : beam.y);
 }

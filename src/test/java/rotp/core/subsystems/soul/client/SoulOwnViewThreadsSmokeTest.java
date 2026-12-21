@@ -41,8 +41,8 @@ public final class SoulOwnViewThreadsSmokeTest {
 		FAULTS.clear();
 		for (float daylight : new float[] {1.0F, 0.0F}) {
 			String when = daylight > 0.5F ? "by day" : "at night";
-			Site open = SoulAscensionLook.site(Double.POSITIVE_INFINITY, 200, false, daylight);
-			Site low = SoulAscensionLook.site(3.0D, 200, false, daylight);
+			Site open = SoulAscensionLook.site(Double.POSITIVE_INFINITY, false, daylight);
+			Site low = SoulAscensionLook.site(3.0D, false, daylight);
 			check(open.mode() == Mode.OPEN_SKY && low.mode() == Mode.LOW_CEILING,
 					"the sites are " + open.mode() + " and " + low.mode() + "; an open sky and a low ceiling");
 			ascension(open, -RISEN, "an ascension " + when + " under an open sky", 3, 2);

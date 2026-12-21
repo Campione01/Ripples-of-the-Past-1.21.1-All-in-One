@@ -37,7 +37,7 @@ void main() {
     Marched m[2];
     for (int i = 0; i < Souls; i++) {
         Shot s = shotOf(i);
-        m[i] = march(s, ray.o - s.axis, ray.d, stop, jitter, jitter2);
+        m[i] = march(s, turned(s, ray.o - s.axis), turned(s, ray.d), stop, jitter, jitter2);
     }
     // front to back along this ray: the slots go by the souls' distance, which two clouds on one ray need not keep
     if (Souls == 2 && m[1].at < m[0].at) {

@@ -234,8 +234,8 @@ public final class SoulAscensionSuppressionGameTests {
 
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
 	public static void lateClientHasTheSoulWhereTheServerHasIt(GameTestHelper helper) {
-		// the soul has risen, its body was pushed aside and turned: a client that tracks the soul now takes its place and
-		// look from the server, as the add-entity packet gives them, not from the body
+		// the soul has risen, its body was pushed aside and turned: a client that tracks the soul now has it on its path
+		// where the server has it, looking as the add-entity packet says, not as the body lies
 		ServerLevel level = helper.getLevel();
 		Cow origin = EntityType.COW.create(level);
 		helper.assertTrue(origin != null, "Fixture: could not create the cow");
@@ -253,7 +253,7 @@ public final class SoulAscensionSuppressionGameTests {
 				soul.setYRot(-45.0F);
 				soul.setXRot(20.0F);
 				SoulEntity late = tracked(helper, soul);
-				check(helper, late.getOriginEntity() == origin && late.position().equals(soul.position())
+				check(helper, late.getOriginEntity() == origin && late.position().distanceTo(soul.position()) < 0.001D
 						&& late.getYRot() == soul.getYRot() && late.getXRot() == soul.getXRot(),
 						"A client that tracks the soul at " + soul.position() + ", looking " + soul.getYRot() + "/"
 								+ soul.getXRot() + ", has it at " + late.position() + ", looking " + late.getYRot() + "/"
@@ -289,15 +289,17 @@ public final class SoulAscensionSuppressionGameTests {
 			clientTick(seen);
 			clientTick(seen);
 			double waited = seen.getY();
-			check(helper, !seen.isRemoved() && waited > pos.y + 0.07D,
+			check(helper, !seen.isRemoved() && waited > pos.y + 0.05D,
 					"A client dropped, or held still, a soul whose origin had yet to come to it: removed "
 							+ seen.isRemoved() + ", at " + waited);
 			helper.assertTrue(level.addFreshEntity(origin), "Fixture: could not add the cow");
 			origin.setHealth(0.0F);
 			clientTick(seen);
-			check(helper, !seen.isRemoved() && seen.getOriginEntity() == origin && seen.getY() > waited,
+			// ticked in a server's level, it counts its life down as the server does: a client's way is asked for by name
+			double linked = seen.pathPosition(true).y;
+			check(helper, !seen.isRemoved() && seen.getOriginEntity() == origin && linked > waited,
 					"Once its origin came, the client's soul is " + (seen.isRemoved() ? "gone" : "there") + ", linked to "
-							+ seen.getOriginEntity() + ", at " + seen.getY());
+							+ seen.getOriginEntity() + ", at " + linked);
 			for (int i = 0; i < 3; i++) {
 				clientTick(lost);
 			}
@@ -326,7 +328,7 @@ public final class SoulAscensionSuppressionGameTests {
 		double x = ground.getX() + 0.5D;
 		double z = ground.getZ() + 0.5D;
 		double anchor = ground.getY();
-		double reach = SoulAscensionLook.cloudHeight(200) + 1.0D;
+		double reach = SoulAscensionLook.CLOUD_HEIGHT + 1.0D;
 		BlockPos low = ground.above(3);
 		BlockPos high = ground.above(8);
 		try {
@@ -334,7 +336,7 @@ public final class SoulAscensionSuppressionGameTests {
 					"Fixture: something over the test cell stops the light: "
 							+ SoulAscensionLook.ceilingHeight(level, x, anchor, z, reach));
 			level.setBlockAndUpdate(low, Blocks.GLASS.defaultBlockState());
-			Site glass = SoulAscensionLook.site(SoulAscensionLook.ceilingHeight(level, x, anchor, z, reach), 200, false, 1.0F);
+			Site glass = SoulAscensionLook.site(SoulAscensionLook.ceilingHeight(level, x, anchor, z, reach), false, 1.0F);
 			// tinted glass stops all light but does not occlude; a slab occludes but blocks less than all light
 			level.setBlockAndUpdate(low, Blocks.TINTED_GLASS.defaultBlockState());
 			double tinted = SoulAscensionLook.ceilingHeight(level, x, anchor, z, reach);
@@ -344,11 +346,11 @@ public final class SoulAscensionSuppressionGameTests {
 					+ " and under a stone slab " + slab + "; expected 3.0 for both, as neither lets the light through");
 			level.setBlockAndUpdate(low, Blocks.STONE.defaultBlockState());
 			double lowCeiling = SoulAscensionLook.ceilingHeight(level, x, anchor, z, reach);
-			Site tunnel = SoulAscensionLook.site(lowCeiling, 200, false, 1.0F);
+			Site tunnel = SoulAscensionLook.site(lowCeiling, false, 1.0F);
 			level.setBlockAndUpdate(low, Blocks.AIR.defaultBlockState());
 			level.setBlockAndUpdate(high, Blocks.STONE.defaultBlockState());
 			double highCeiling = SoulAscensionLook.ceilingHeight(level, x, anchor, z, reach);
-			Site hall = SoulAscensionLook.site(highCeiling, 200, false, 1.0F);
+			Site hall = SoulAscensionLook.site(highCeiling, false, 1.0F);
 			check(helper, glass.mode() == Mode.OPEN_SKY && Math.abs(glass.cloudHeight() - 10.5D) < 1.0E-9D,
 					"Under glass the crown is " + glass + "; light passes glass, so it hangs in the open sky");
 			check(helper, lowCeiling == 3.0D && tunnel.mode() == Mode.LOW_CEILING

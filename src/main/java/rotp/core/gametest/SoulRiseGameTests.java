@@ -1,5 +1,10 @@
 package rotp.core.gametest;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.subsystems.soul.SoulEntity;
@@ -17,39 +22,65 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * 1.16 SoulEntity.getDeltaMovement returned a constant (0, 0.04, 0): the soul, and the camera of a player who watches
- * it, rose 0.04 blocks a tick, 8 blocks over its 200 ticks, also in the port's resolve-up phase of its last 60 ticks.
+ * A soul's way up. 1.16's soul rose straight up, 0.04 blocks a tick, 8 blocks over its 200 ticks. The owner decided on
+ * 12-21 that it ascends as Bucciarati does in Vento Aureo: still 8 blocks up over its life, but along a slanted path that
+ * leaves the body nearly straight up, glides 6.4 blocks away behind it and comes to rest under the clouds.
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class SoulRiseGameTests {
 	private static final int WAIT = 40;
+	private static final int LIFE = 50;
+	// the soul's place every tenth of its life, blocks away from the body and up (the design's table, two decimals)
+	private static final double[][] PATH = {{0.00D, 0.00D}, {0.11D, 0.64D}, {0.50D, 1.39D}, {1.20D, 2.21D},
+			{2.13D, 3.09D}, {3.20D, 4.00D}, {4.27D, 4.91D}, {5.20D, 5.79D}, {5.90D, 6.61D}, {6.29D, 7.36D},
+			{6.40D, 8.00D}};
+	private static final double ROUNDED = 0.0051D;
+	private static final double AT_REST = 0.01D;
 
 	private SoulRiseGameTests() {}
 
 	@GameTest(template = "empty", timeoutTicks = 80, batch = "soul_rise")
-	public static void soulRisesFourHundredthsOfABlockATick(GameTestHelper helper) {
+	public static void soulAscendsAlongASlantedPath(GameTestHelper helper) {
 		Cow origin = EntityType.COW.create(helper.getLevel());
 		helper.assertTrue(origin != null, "Fixture: could not create the cow");
-		Vec3 pos = Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(1, 2, 1)));
+		// high over the test structures, where every way is open; it looks south, so behind it is north
+		Vec3 pos = Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(1, 60, 1)));
 		origin.setNoAi(true);
 		origin.setNoGravity(true);
 		origin.moveTo(pos.x, pos.y, pos.z, 0, 0);
 		helper.assertTrue(helper.getLevel().addFreshEntity(origin), "Fixture: could not add the cow");
 		// dying, so that its soul stays; the soul holds its death animation short of removal
 		origin.setHealth(0.0F);
-		// past 20 ticks the soul is in its last 60, the port's resolve-up phase
-		SoulEntity soul = new SoulEntity(helper.getLevel(), origin, 70);
+		SoulEntity soul = new SoulEntity(helper.getLevel(), origin, LIFE);
 		helper.assertTrue(helper.getLevel().addFreshEntity(soul), "Fixture: could not add the soul");
-		double startY = soul.getY();
-		helper.runAfterDelay(WAIT, () -> {
+		Map<Integer, Vec3> path = new TreeMap<>();
+		path.put(0, soul.position());
+		helper.onEachTick(() -> {
+			if (!soul.isRemoved()) {
+				path.put(soul.tickCount, soul.position());
+			}
+		});
+		helper.runAfterDelay(LIFE + 10, () -> {
 			try {
-				helper.assertTrue(!soul.isRemoved() && soul.tickCount >= WAIT / 2,
-						"Fixture: the soul is gone or did not tick: removed=" + soul.isRemoved() + " ticks=" + soul.tickCount);
-				double rose = soul.getY() - startY;
-				double expected = 0.04D * soul.tickCount;
-				helper.assertTrue(Math.abs(rose - expected) < 1.0E-3D, "The soul rose " + rose + " blocks in " + soul.tickCount
-						+ " ticks; 1.16 rose a constant 0.04 a tick, " + expected);
+				helper.assertTrue(path.size() == LIFE + 1 && path.containsKey(LIFE),
+						"Fixture: the soul's path was seen at the ticks " + path.keySet());
+				List<String> faults = new ArrayList<>();
+				for (int i = 0; i < PATH.length; i++) {
+					Vec3 at = path.get(i * LIFE / (PATH.length - 1)).subtract(pos);
+					if (Math.abs(-at.z - PATH[i][0]) > ROUNDED || Math.abs(at.y - PATH[i][1]) > ROUNDED
+							|| Math.abs(at.x) > 1.0E-6D) {
+						faults.add(i + " tenths into its life it is at " + at + ", expected " + PATH[i][1] + " up and "
+								+ PATH[i][0] + " north");
+					}
+				}
+				double leaves = path.get(1).subtract(path.get(0)).horizontalDistance();
+				double rests = path.get(LIFE).subtract(path.get(LIFE - 1)).horizontalDistance();
+				if (leaves > AT_REST || rests > AT_REST) {
+					faults.add("it moves sideways " + leaves + " blocks in its first tick and " + rests
+							+ " in its last; it sets off and comes to rest without a jerk");
+				}
+				helper.assertTrue(faults.isEmpty(), "The soul does not ascend along the slanted path: " + faults);
 			}
 			finally {
 				soul.discard();

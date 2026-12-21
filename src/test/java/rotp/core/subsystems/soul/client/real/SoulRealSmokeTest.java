@@ -18,7 +18,7 @@ import java.util.zip.CRC32;
 import org.joml.Matrix4f;
 
 import rotp.core.client.postfx.PostFxProgram;
-import rotp.core.subsystems.soul.SoulAscensionLook;
+import rotp.core.subsystems.soul.SoulAscensionMotion;
 import rotp.core.subsystems.soul.SoulRealLook;
 import rotp.core.subsystems.soul.SoulRealLook.Shot;
 import rotp.core.subsystems.soul.SoulRealLook.Slot;
@@ -33,12 +33,12 @@ import net.minecraft.world.phys.Vec3;
  * The realistic soul clouds' parts that run without a GPU: the noise baked as the offline prototype bakes it, byte for
  * byte, and a blue-noise tile that spreads; the ascension's and the descent's timelines and the crown's peaks as the
  * prototype has them (tools/preview_realistic.py, approved 12-17); the shaders' slots and grids as the Java packs them,
- * and every program's source found; the light over the opening as the composite tones it; a soul's own view without the
- * three long filaments, every other view with them as approved; the fallback: a program
- * that does not build leaves none built, logs one line and
- * sends every soul back to its pixel look until a reload, as do frames drawn without the pass; which souls are drawn as
- * volumes (in reach at frame start, then seen by the frame's camera), and their pixel clouds left out; the time blend's
- * history; the budget's steps.
+ * and every program's source found; the light over the opening as the composite tones it; a descent as it was drawn, and
+ * an ascending soul's clouds, light and filaments where the pixel look has them, along its slanted way; a soul's own view
+ * without the three long filaments, every other view with them; the fallback: a program that does not build leaves none
+ * built, logs one line and sends every soul back to its pixel look until a reload, as do frames drawn without the pass;
+ * which souls are drawn as volumes (in reach at frame start, then seen by the frame's camera), and their pixel clouds left
+ * out; the time blend's history; the budget's steps.
  */
 public final class SoulRealSmokeTest {
 	private static final Path SHADERS = Path.of("src/main/resources/assets/jojo_ripples/shaders/soul_real");
@@ -58,13 +58,18 @@ public final class SoulRealSmokeTest {
 			    return clamp(c1 + (ivory - c1) * k, 0.0, 1.0);
 			}
 			""";
-	// the filaments approved on 12-17: bearing, distance out at the top, lean, width (degrees, blocks); their light
+	// the filaments approved on 12-17: bearing, distance out at the top, lean, width (degrees, blocks); their light. A
+	// descent keeps them; an ascension's fall aslant (SoulAscensionMotion.filament), as wide and as bright
 	private static final double[][] APPROVED_FILAMENTS = {{20.0, 0.25, 3.0, 0.22}, {200.0, 0.45, 5.0, 0.24},
 			{115.0, 0.55, 2.0, 0.38}, {300.0, 1.75, 6.0, 0.28}, {165.0, 1.9, 7.0, 0.30}};
 	private static final double[] APPROVED_FILAMENT_LIGHT = {1.6, 1.35, 1.1, 0.9, 0.75};
 	// a 70-degree frame 1080 pixels high; a dying player's eyes over the soul's feet
 	private static final double PIXEL_ANGLE = Math.toRadians(70.0) / 1080.0;
 	private static final double OWN_EYES = 0.85 * 1.8;
+	// an ascension toward the south-south-west
+	private static final float WAY = 25.0F;
+	private static final double CROWN = SoulAscensionMotion.CROWN_UP;
+	private static final int[] LIVES = {100, 137, 200, 280, 400, 1200};
 	private static final List<String> FAULTS = new ArrayList<>();
 
 	private SoulRealSmokeTest() {}
@@ -76,6 +81,8 @@ public final class SoulRealSmokeTest {
 		peaks();
 		shaders();
 		coreLight();
+		descentPacked();
+		ascentPacked();
 		ownView();
 		marching();
 		fallback();
@@ -93,8 +100,8 @@ public final class SoulRealSmokeTest {
 
 	public static void main(String[] args) throws IOException {
 		run();
-		System.out.println("Realistic soul clouds: noise, timeline, peaks, shaders, core light, own view, marching,"
-				+ " fallback, claims, reach, sight, bounds, history, frames and budget checked");
+		System.out.println("Realistic soul clouds: noise, timeline, peaks, shaders, core light, descent, slanted ascent,"
+				+ " own view, marching, fallback, claims, reach, sight, bounds, history, frames and budget checked");
 	}
 
 	private static void noise() {
@@ -386,19 +393,152 @@ public final class SoulRealSmokeTest {
 				Double.parseDouble(m.group(3))} : new double[] {Double.NaN, Double.NaN, Double.NaN};
 	}
 
+	private static void descentPacked() {
+		// a descent stands upright over the body as before the ascension slanted (12-21): the world's axes, everything on
+		// the crown's axis, the filaments approved on 12-17
+		float[] s = new float[SoulRealLook.STRIDE];
+		Shot shot = SoulRealLook.descent(30.0F, 50, 0.0F);
+		SoulRealLook.pack(s, 0, 3.0F, -1.6F, 5.0F, 10.5F, 2.0F, 2.9F, 0.9F, 0.5F, shot);
+		values("a descent's cloud's frame", s, Slot.AXIS, 3.0, -1.6, 5.0);
+		values("a descent's way", s, Slot.OUT, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0);
+		values("a descent's slant and walls", s, Slot.SLANT, 0.0, 0.0, 0.0);
+		values("a descent's place, its soul's light and glow", s, Slot.ANCHOR, 0.0, 0.0, 0.0, 3.0, 0.0, 2.9, 0.9);
+		values("a descent's light on the ground", s, Slot.GROUND_AT, 3.0, -0.4, 5.0);
+		values("a descent's column of light", s, Slot.BEAM_FOOT, 0.0, 0.0, 0.0, 1.0, 9.2, 1.0, 1.5);
+		double azimuth = 2.0 * Math.PI * 0.5;
+		double elevation = Math.toRadians(65.0);
+		values("a descent's light from heaven", s, Slot.KEY_DIR, Math.cos(elevation) * Math.cos(azimuth),
+				Math.sin(elevation), Math.cos(elevation) * Math.sin(azimuth));
+		check(s[Slot.LOW] == 0.0F && shot.wisps() > 0.0F, "a descent's cloud reaches down to " + s[Slot.LOW]
+				+ " while its strands rise from the body; to the ground");
+		SoulRealLook.pack(s, 0, 3.0F, -1.6F, 5.0F, 10.5F, 2.0F, 2.9F, 0.9F, 0.5F, SoulRealLook.descent(62.0F, 50, 0.0F));
+		check(s[Slot.LOW] == 6.0F, "without its strands a descent's cloud reaches down to " + s[Slot.LOW]
+				+ "; to the skirt's hem, 4.5 under the crown");
+		for (int i = 0; i < SoulRealLook.FILAMENTS; i++) {
+			double[] placed = APPROVED_FILAMENTS[i];
+			double top = 10.5 - (i < 3 ? 0.15 : 0.9);
+			double length = i < 3 ? top - 0.5 : 0.4 * 10.5;
+			double a = Math.toRadians(placed[0]);
+			double foot = placed[1] + Math.tan(Math.toRadians(placed[2])) * length;
+			values("a descent's filament " + i, s, Slot.FILAMENTS + 6 * i, Math.cos(a) * placed[1], top,
+					Math.sin(a) * placed[1], Math.cos(a) * foot, top - length, Math.sin(a) * foot);
+		}
+	}
+
+	private static void ascentPacked() throws IOException {
+		// an ascending soul's clouds and light where the pixel look has them (SoulAscensionMotion), seen from 9 blocks
+		// beside its way
+		float[] s = new float[SoulRealLook.STRIDE];
+		Vec3 eye = new Vec3(6.0, 1.62, 7.0);
+		Vec3 soul = SoulAscensionMotion.offset(122.0, 200, WAY, 1.0F);
+		Shot shot = SoulRealLook.ascension(122.0F, 78.0F, 0.0F);
+		packAscent(s, eye, soul, shot);
+		SoulAscensionMotion.CrownFrame crown = SoulAscensionMotion.crown(WAY, 1.0F, CROWN);
+		at("the crown's middle", s, eye, new double[] {0.0, s[Slot.CROWN], 0.0}, crown.middle());
+		at("the light in the opening", s, eye, new double[] {0.0, s[Slot.CROWN] + 1.5, 0.0},
+				crown.at(0.0, SoulAscensionMotion.REAL_LIGHT_ABOVE, 0.0));
+		at("the place of death", s, eye, new double[] {s[Slot.ANCHOR], s[Slot.ANCHOR + 1], 0.0}, Vec3.ZERO);
+		at("the soul's light", s, eye, new double[] {s[Slot.SOUL_LIGHT_AT], s[Slot.SOUL_LIGHT_AT + 1], 0.0},
+				soul.add(0.0, 1.0, 0.0));
+		at("the soul's glow", s, eye, new double[] {s[Slot.GLOW_AT], s[Slot.GLOW_AT + 1], 0.0}, soul.add(0.0, 0.9, 0.0));
+		Vec3 foot = SoulAscensionMotion.lightFoot(WAY, 1.0F);
+		at("the column's foot", s, eye, new double[] {s[Slot.BEAM_FOOT], s[Slot.BEAM_FOOT + 1], 0.0}, foot);
+		double up = s[Slot.BEAM_TOP] + 1.3;
+		at("the column's top", s, eye, new double[] {s[Slot.BEAM_FOOT] + s[Slot.BEAM] * up,
+				s[Slot.BEAM_FOOT + 1] + s[Slot.BEAM + 1] * up, 0.0}, crown.middle());
+		values("the light on the ground round the place of death", s, Slot.GROUND_AT, -eye.x, 1.2 - eye.y, -eye.z);
+		for (int i = 0; i < SoulRealLook.FILAMENTS; i++) {
+			int slot = Slot.FILAMENTS + 6 * i;
+			SoulAscensionMotion.Line line = SoulAscensionMotion.filament(i, WAY, 1.0F, CROWN, 1.0);
+			at("filament " + i + "'s top", s, eye, new double[] {s[slot], s[slot + 1], s[slot + 2]}, line.top());
+			at("filament " + i + "'s foot", s, eye, new double[] {s[slot + 3], s[slot + 4], s[slot + 5]}, line.foot());
+		}
+		// the light from heaven is the world's: the same for the soul's descent
+		float[] descent = new float[SoulRealLook.STRIDE];
+		SoulRealLook.pack(descent, 0, 0.0F, 0.0F, 0.0F, 10.5F, 2.0F, 2.9F, 0.9F, 0.375F, shot);
+		Vec3 key = world(s, new double[] {s[Slot.KEY_DIR], s[Slot.KEY_DIR + 1], s[Slot.KEY_DIR + 2]});
+		values("the light from heaven, in the world,", descent, Slot.KEY_DIR, key.x, key.y, key.z);
+		// the path, as soul_shape.glsl reads it between a block's height and the next
+		for (double y = 0.0; y < 8.0; y += 0.1) {
+			int k = (int) y;
+			double out = Mth.lerp(y - k, s[Slot.PATH + k], s[Slot.PATH + k + 1]);
+			check(Math.abs(out - SoulAscensionMotion.outAt(y, 1.0F)) < 0.08, "the shaders' path is " + out + " out where it"
+					+ " passes " + y + " up; " + SoulAscensionMotion.outAt(y, 1.0F));
+		}
+		// the wall between the eye and the soul thins, the other stays
+		check(s[Slot.WALLS] > 0.0F && s[Slot.WALLS + 1] > 0.0F
+				&& Math.abs(Math.min(s[Slot.WALLS], s[Slot.WALLS + 1]) - 0.2F) < 1.0E-6F
+				&& Math.max(s[Slot.WALLS], s[Slot.WALLS + 1]) == 1.0F,
+				"beside the path the walls show " + s[Slot.WALLS] + " and " + s[Slot.WALLS + 1]
+						+ "; the one before the soul at 0.2, the one behind it whole");
+		// from an eye off the light's axis nothing fades; on it the column and the filaments do; the column by night too
+		float cone = s[Slot.CONE];
+		float filament = s[Slot.FILAMENT];
+		packAscent(s, soul.add(0.0, OWN_EYES, 0.0), soul, shot);
+		check(cone == shot.cone() && filament == shot.filament() && Math.abs(s[Slot.CONE] - 0.32F * cone) < 1.0E-6F
+				&& Math.abs(s[Slot.FILAMENT] - 0.32F * filament) < 1.0E-6F, "beside the light its column and filaments are "
+						+ cone + " and " + filament + ", on its axis " + s[Slot.CONE] + " and " + s[Slot.FILAMENT]
+						+ "; whole, then 0.32 of it");
+		packAscent(s, eye, soul, SoulRealLook.ascension(122.0F, 78.0F, 1.0F));
+		check(Math.abs(s[Slot.CONE] - 0.55F * cone) < 1.0E-6F, "at night the light's column is at " + s[Slot.CONE]
+				+ "; 0.55 of the day's " + cone);
+		// the shaders keep an ascension's light and clouds off the eye by the pixel look's distances
+		String common = read(SHADERS.resolve("include/soul_common.glsl"));
+		check(constant(common, "NEAR_EYE_CLEAR") == SoulAscensionMotion.NEAR_EYE_CLEAR
+				&& constant(common, "NEAR_EYE_FULL") == SoulAscensionMotion.NEAR_EYE_FULL
+				&& common.contains("return s.slant > 0.0 ? smoothstep(NEAR_EYE_CLEAR, NEAR_EYE_FULL, away) : 1.0;"),
+				"near the eye the shaders fade an ascension by other distances than the pixel look, or a descent too");
+	}
+
+	private static void packAscent(float[] out, Vec3 eye, Vec3 soul, Shot shot) {
+		SoulRealLook.pack(out, 0, new SoulRealLook.Ascent(eye.reverse(), WAY, 1.0F, CROWN, soul.subtract(eye)), 0.9, 0.375F,
+				shot);
+	}
+
+	// a direction of the soul's frame in the world
+	private static Vec3 world(float[] s, double[] v) {
+		Vec3 out = new Vec3(s[Slot.OUT], s[Slot.OUT + 1], s[Slot.OUT + 2]);
+		Vec3 up = new Vec3(s[Slot.UP], s[Slot.UP + 1], s[Slot.UP + 2]);
+		return out.scale(v[0]).add(up.scale(v[1])).add(out.cross(up).scale(v[2]));
+	}
+
+	// soul_common.glsl turned()
+	private static double[] turned(float[] s, Vec3 v) {
+		Vec3 out = new Vec3(s[Slot.OUT], s[Slot.OUT + 1], s[Slot.OUT + 2]);
+		Vec3 up = new Vec3(s[Slot.UP], s[Slot.UP + 1], s[Slot.UP + 2]);
+		return new double[] {v.dot(out), v.dot(up), v.dot(out.cross(up))};
+	}
+
+	private static Vec3 axis(float[] s) {
+		return new Vec3(s[Slot.AXIS], s[Slot.AXIS + 1], s[Slot.AXIS + 2]);
+	}
+
+	// a point of the packed soul's frame, whose camera is at eye, both from the place of death
+	private static void at(String what, float[] s, Vec3 eye, double[] point, Vec3 expected) {
+		Vec3 actual = axis(s).add(world(s, point)).add(eye);
+		check(actual.distanceTo(expected) < 1.0E-4, what + " is packed at " + actual + ", expected " + expected);
+	}
+
+	private static void values(String what, float[] s, int slot, double... expected) {
+		for (int i = 0; i < expected.length; i++) {
+			check(Math.abs(s[slot + i] - expected[i]) < 1.0E-5, what + " has " + s[slot + i] + " at " + i + ", expected "
+					+ expected[i]);
+		}
+	}
+
 	private static void ownView() throws IOException {
 		// Owner 12-20, immersion first: a soul's own view draws none of the three filaments that reach the ground (they
 		// hang past its eyes as bright bars) and keeps the clouds, the short filaments and the air's light; every other
-		// view keeps the layout approved on 12-17, the long filaments falling on the soul.
+		// view has all five.
 		String lines = read(SHADERS.resolve("include/soul_lines.glsl")).replace("\r\n", "\n");
 		String common = read(SHADERS.resolve("include/soul_common.glsl")).replace("\r\n", "\n");
-		double[][] table = filamentTable(lines);
-		double[] light = filamentLight(lines);
-		check(Arrays.deepEquals(table, APPROVED_FILAMENTS) && Arrays.equals(light, APPROVED_FILAMENT_LIGHT)
-				&& lines.contains("bool toGround = i < 3;"),
-				"soul_lines.glsl's filaments are " + Arrays.deepToString(table) + ", lit " + Arrays.toString(light)
-						+ "; the approved " + Arrays.deepToString(APPROVED_FILAMENTS) + ", lit "
-						+ Arrays.toString(APPROVED_FILAMENT_LIGHT) + ", the first three to the ground");
+		double[] widths = filamentValues(lines, "FILAMENT_WIDTH");
+		double[] light = filamentValues(lines, "FILAMENT_LIGHT");
+		check(Arrays.equals(widths, Arrays.stream(APPROVED_FILAMENTS).mapToDouble(row -> row[3]).toArray())
+				&& Arrays.equals(light, APPROVED_FILAMENT_LIGHT),
+				"soul_lines.glsl's filaments are " + Arrays.toString(widths) + " wide, lit " + Arrays.toString(light)
+						+ "; as approved, " + Arrays.deepToString(APPROVED_FILAMENTS) + ", lit "
+						+ Arrays.toString(APPROVED_FILAMENT_LIGHT));
 		int gate = slot("LONG_FILAMENTS");
 		check(gate >= 0 && common.contains("s.longFilaments = soulValue(i, SLOT_LONG_FILAMENTS);")
 				&& lines.contains("if (reach <= 0.0 || light <= 0.0 || i < 3 && s.longFilaments <= 0.0) {\n"
@@ -406,14 +546,13 @@ public final class SoulRealSmokeTest {
 				"the shaders are not told a soul's own view: no LONG_FILAMENTS slot that leaves its three long"
 						+ " filaments out");
 		// the same threads as the pixel look's own view leaves out (SoulAscensionFx.drawLight: each that reaches the
-		// ground): the pixel table's ground flags are this split; only souls under an open sky take this look, the
-		// camera's own too (a low ceiling's single thread stays the pixel look's); its ascensions and descents alike
-		// take the own view
+		// ground); only souls under an open sky take this look, the camera's own too (a low ceiling's single thread stays
+		// the pixel look's); its ascensions and descents alike take the own view
 		String pixel = read(Path.of("src/main/java/rotp/core/subsystems/soul/client/SoulAscensionFx.java"))
 				.replace("\r\n", "\n");
-		double[] grounds = pixelGroundFlags(pixel);
-		check(Arrays.equals(grounds, new double[] {1.0, 1.0, 1.0, 0.0, 0.0}), "the pixel look's filaments reach the"
-				+ " ground as " + Arrays.toString(grounds) + "; the realistic look's first three, as 1, 1, 1, 0, 0");
+		check(SoulAscensionMotion.LONG_FILAMENTS == 3
+				&& pixel.contains("boolean toGround = low || i < SoulAscensionMotion.LONG_FILAMENTS;\n\t\t\tif (toGround &&"
+						+ " scene.ownView()) {"), "the pixel look's own view leaves out other filaments than the first three");
 		String souls = read(REAL.resolve("SoulRealSouls.java")).replace("\r\n", "\n");
 		check(souls.contains("boolean openSky = SoulAscensionFx.site(soul).mode() == Mode.OPEN_SKY;")
 				&& souls.contains("boolean openSky = SoulDescentFx.site(body).mode() == Mode.OPEN_SKY;")
@@ -422,24 +561,24 @@ public final class SoulRealSmokeTest {
 						.isEmpty(),
 				"the realistic look takes a soul under a ceiling, or packs an ascension's or a descent's own view as"
 						+ " another view");
-		if (table == null || light == null || table.length != SoulRealLook.FILAMENTS) {
+		if (widths == null || light == null || widths.length != SoulRealLook.FILAMENTS) {
 			return;
 		}
 
-		// every frame of every life from 100 to 1200 ticks, and of descents: the own view differs from the others only
-		// in the soul's glow, its strands and the long filaments, and every other view draws those
+		// every frame of lives from 100 to 1200 ticks, and of descents: the own view differs from the others only in the
+		// soul's glow, its strands (and how far down the box reaches for them) and the long filaments, and every other
+		// view draws those
 		Tally changed = new Tally("the soul's own view changes more than its glow, strands and long filaments");
 		Tally shown = new Tally("a soul's own view draws its long filaments");
 		Tally hidden = new Tally("a view other than the soul's own leaves the long filaments out");
 		float[] other = new float[SoulRealLook.STRIDE];
 		float[] own = new float[SoulRealLook.STRIDE];
-		for (int life = 100; life <= 1200; life++) {
-			float crown = (float) SoulAscensionLook.cloudHeight(life);
+		for (int life : LIVES) {
 			for (int age = 0; age <= life; age++) {
 				Shot shot = SoulRealLook.ascension(age, life - age, 0.0F);
-				float soulY = (float) (SoulAscensionLook.RISE_PER_TICK * age);
-				SoulRealLook.pack(other, 0, 0.0F, -1.6F, 0.0F, crown, soulY, soulY + 0.9F, 0.9F, 0.5F, shot);
-				SoulRealLook.pack(own, 0, 0.0F, -1.6F, 0.0F, crown, soulY, soulY + 0.9F, 0.9F, 0.5F, shot.ownView());
+				Vec3 soul = SoulAscensionMotion.offset(age, life, WAY, 1.0F);
+				packAscent(other, soul.add(0.0, OWN_EYES, 0.0), soul, shot);
+				packAscent(own, soul.add(0.0, OWN_EYES, 0.0), soul, shot.ownView());
 				compareViews(other, own, gate, "life " + life + ", age " + age, changed, shown, hidden);
 			}
 		}
@@ -453,34 +592,34 @@ public final class SoulRealSmokeTest {
 			}
 		}
 
-		// as soul_lines.glsl draws them at age 60 of each life, all five down: from the ground round the soul at every
-		// bearing, near, at the bystander's place and far, each filament shows toward its middle; from the soul's own
+		// as soul_lines.glsl draws them at age 60 of each life, all five down: from the ground round the place of death at
+		// every bearing, near, at the bystander's place and far, each filament shows toward its middle; from the soul's own
 		// eyes, looking every way, no long filament shows, and the short ones still do
 		Tally missed = new Tally("a view other than the soul's own misses a filament");
 		Tally ownLong = new Tally("a soul's own view shows a long filament");
 		Tally ownShort = new Tally("a soul's own view loses a short filament");
-		for (int life = 100; life <= 1200; life++) {
+		for (int life : LIVES) {
 			int age = 60;
 			Shot shot = SoulRealLook.ascension(age, life - age, 0.0F);
-			float crown = (float) SoulAscensionLook.cloudHeight(life);
-			float soulY = (float) (SoulAscensionLook.RISE_PER_TICK * age);
-			SoulRealLook.pack(other, 0, 0.0F, 0.0F, 0.0F, crown, soulY, soulY + 0.9F, 0.9F, 0.5F, shot);
-			SoulRealLook.pack(own, 0, 0.0F, 0.0F, 0.0F, crown, soulY, soulY + 0.9F, 0.9F, 0.5F, shot.ownView());
-			for (int i = 0; i < SoulRealLook.FILAMENTS; i++) {
-				double[] middle = filamentMiddle(table, i, crown);
-				for (int bearing = 0; bearing < 360; bearing += 15) {
-					for (double out : new double[] {3.0, 10.44, 19.0}) {
-						double a = Math.toRadians(bearing);
-						double[] eye = {out * Math.cos(a), 1.62, out * Math.sin(a)};
-						double g = filamentGlow(other, gate, table, light, i, eye, toward(eye, middle));
+			Vec3 soul = SoulAscensionMotion.offset(age, life, WAY, 1.0F);
+			for (int bearing = 0; bearing < 360; bearing += 15) {
+				for (double out : new double[] {3.0, 10.44, 19.0}) {
+					double a = Math.toRadians(bearing);
+					Vec3 eye = new Vec3(out * Math.cos(a), 1.62, out * Math.sin(a));
+					packAscent(other, eye, soul, shot);
+					for (int i = 0; i < SoulRealLook.FILAMENTS; i++) {
+						double g = filamentGlow(other, gate, widths, light, i, filamentMiddle(i).subtract(eye));
 						if (g <= 1.0E-4) {
 							missed.add("filament " + i + " from bearing " + bearing + ", " + out + " blocks out, life "
 									+ life + " (" + String.format(Locale.ROOT, "%.4f", g) + ")");
 						}
 					}
 				}
-				double[] eyes = {0.0, soulY + OWN_EYES, 0.0};
-				double g = filamentGlow(own, gate, table, light, i, eyes, toward(eyes, middle));
+			}
+			Vec3 eyes = soul.add(0.0, OWN_EYES, 0.0);
+			packAscent(own, eyes, soul, shot.ownView());
+			for (int i = 0; i < SoulRealLook.FILAMENTS; i++) {
+				double g = filamentGlow(own, gate, widths, light, i, filamentMiddle(i).subtract(eyes));
 				if (i >= 3) {
 					if (g <= 1.0E-4) {
 						ownShort.add("filament " + i + ", life " + life);
@@ -495,8 +634,8 @@ public final class SoulRealSmokeTest {
 					for (int pitch = -75; pitch <= 75; pitch += 15) {
 						double y = Math.toRadians(yaw);
 						double p = Math.toRadians(pitch);
-						double[] d = {Math.cos(p) * Math.cos(y), Math.sin(p), Math.cos(p) * Math.sin(y)};
-						if (filamentGlow(own, gate, table, light, i, eyes, d) > 0.0) {
+						Vec3 d = new Vec3(Math.cos(p) * Math.cos(y), Math.sin(p), Math.cos(p) * Math.sin(y));
+						if (filamentGlow(own, gate, widths, light, i, d) > 0.0) {
 							ownLong.add("filament " + i + " looking " + yaw + " degrees round, " + pitch + " up, life "
 									+ life);
 						}
@@ -512,7 +651,7 @@ public final class SoulRealSmokeTest {
 	private static void compareViews(float[] other, float[] own, int gate, String when, Tally changed, Tally shown,
 			Tally hidden) {
 		for (int k = 0; k < SoulRealLook.STRIDE; k++) {
-			if (k != Slot.GLOW && k != Slot.WISPS && k != gate
+			if (k != Slot.GLOW && k != Slot.WISPS && k != gate && !(k == Slot.LOW && other[Slot.WISPS] > 0.0F)
 					&& Float.floatToIntBits(own[k]) != Float.floatToIntBits(other[k])) {
 				changed.add("slot " + k + " at " + when + ": " + own[k] + ", not " + other[k]);
 			}
@@ -555,19 +694,6 @@ public final class SoulRealSmokeTest {
 		return -1;
 	}
 
-	private static double[][] filamentTable(String lines) {
-		Matcher m = Pattern.compile("const vec4 FILAMENTS\\[5\\] = vec4\\[5\\]\\(([^;]*)\\);").matcher(lines);
-		if (!m.find()) {
-			return null;
-		}
-		Matcher v = Pattern.compile("vec4\\(([-0-9.]+), ([-0-9.]+), ([-0-9.]+), ([-0-9.]+)\\)").matcher(m.group(1));
-		List<double[]> rows = new ArrayList<>();
-		while (v.find()) {
-			rows.add(new double[] {Double.parseDouble(v.group(1)), Double.parseDouble(v.group(2)),
-					Double.parseDouble(v.group(3)), Double.parseDouble(v.group(4))});
-		}
-		return rows.toArray(new double[0][]);
-	}
 
 	private static int occurrences(String text, String part) {
 		int count = 0;
@@ -577,67 +703,41 @@ public final class SoulRealSmokeTest {
 		return count;
 	}
 
-	// SoulAscensionFx.FILAMENTS' last column: 1 where a filament reaches the ground
-	private static double[] pixelGroundFlags(String fx) {
-		Matcher m = Pattern.compile("(?s)private static final float\\[\\]\\[\\] FILAMENTS = \\{(.*?)\\};").matcher(fx);
-		if (!m.find()) {
-			return null;
-		}
-		Matcher row = Pattern.compile("\\{[-0-9.]+F, [-0-9.]+F, [-0-9.]+F, [-0-9.]+F, ([-0-9.]+)F\\}")
-				.matcher(m.group(1));
-		List<Double> flags = new ArrayList<>();
-		while (row.find()) {
-			flags.add(Double.parseDouble(row.group(1)));
-		}
-		return flags.stream().mapToDouble(Double::doubleValue).toArray();
-	}
-
-	private static double[] filamentLight(String lines) {
-		Matcher m = Pattern.compile("const float FILAMENT_LIGHT\\[5\\] = float\\[5\\]\\(([^)]*)\\);").matcher(lines);
+	private static double[] filamentValues(String lines, String name) {
+		Matcher m = Pattern.compile("const float " + name + "\\[5\\] = float\\[5\\]\\(([^)]*)\\);").matcher(lines);
 		return m.find() ? Arrays.stream(m.group(1).split(",")).mapToDouble(v -> Double.parseDouble(v.trim())).toArray()
 				: null;
 	}
 
-	// soul_lines.glsl filaments(): the top of a filament and its foot fully down, from the soul's ground point
-	private static double[][] filamentEnds(double[][] table, int i, double crown) {
-		boolean toGround = i < 3;
-		double top = toGround ? crown - 0.15 : crown - 0.9;
-		double len = toGround ? top - 0.5 : 0.4 * crown;
-		double a = Math.toRadians(table[i][0]);
-		double leanOut = table[i][1] + Math.tan(Math.toRadians(table[i][2])) * len;
-		return new double[][] {{Math.cos(a) * table[i][1], top, Math.sin(a) * table[i][1]},
-				{Math.cos(a) * leanOut, top - len, Math.sin(a) * leanOut}};
-	}
-
-	private static double[] filamentMiddle(double[][] table, int i, double crown) {
-		double[][] ends = filamentEnds(table, i, crown);
-		return new double[] {0.5 * (ends[0][0] + ends[1][0]), 0.5 * (ends[0][1] + ends[1][1]),
-				0.5 * (ends[0][2] + ends[1][2])};
-	}
-
-	private static double[] toward(double[] from, double[] to) {
-		double[] d = {to[0] - from[0], to[1] - from[1], to[2] - from[2]};
-		double l = Math.sqrt(dot(d, d));
-		return new double[] {d[0] / l, d[1] / l, d[2] / l};
+	// a filament of the ascension toward WAY, from the place of death
+	private static Vec3 filamentMiddle(int i) {
+		SoulAscensionMotion.Line line = SoulAscensionMotion.filament(i, WAY, 1.0F, CROWN, 1.0);
+		return line.top().add(line.foot()).scale(0.5);
 	}
 
 	/**
-	 * soul_lines.glsl filaments() for filament {@code i} of a packed soul along a ray from its ground point, with nothing in
-	 * front of it or behind, before the noise breaks it; the long filaments left out where the packed LONG_FILAMENTS
-	 * ({@code gate}, none without the slot) is 0.
+	 * soul_lines.glsl filaments() for filament {@code i} of a packed soul along a ray from the camera (the world's
+	 * directions), with nothing in front of it or behind, before the noise breaks it; the long filaments left out where the
+	 * packed LONG_FILAMENTS ({@code gate}, none without the slot) is 0.
 	 */
-	private static double filamentGlow(float[] s, int gate, double[][] table, double[] light, int i, double[] eye,
-			double[] d) {
+	private static double filamentGlow(float[] s, int gate, double[] widths, double[] light, int i, Vec3 ray) {
 		double crown = s[Slot.CROWN];
 		if (s[Slot.FILAMENT] <= 0.0F) {
 			return 0.0;
 		}
-		double horiz = Math.max(d[0] * d[0] + d[2] * d[2], 1.0E-8);
-		double tAxis = Math.max(-(eye[0] * d[0] + eye[2] * d[2]) / horiz, 0.0);
+		double[] eye = turned(s, axis(s).reverse());
+		Vec3 eyeAt = new Vec3(eye[0], eye[1], eye[2]);
+		double[] d = turned(s, ray.normalize());
+		Vec3 along = new Vec3(d[0], d[1], d[2]);
+		// pastBeam(): where the ray passes the light's column
+		Vec3 beam = new Vec3(s[Slot.BEAM], s[Slot.BEAM + 1], 0.0);
+		Vec3 fromFoot = eyeAt.subtract(s[Slot.BEAM_FOOT], s[Slot.BEAM_FOOT + 1], 0.0);
+		Vec3 dAcross = along.subtract(beam.scale(along.dot(beam)));
+		Vec3 fromAcross = fromFoot.subtract(beam.scale(fromFoot.dot(beam)));
+		double tBeam = Math.max(-fromAcross.dot(dAcross) / Math.max(dAcross.lengthSqr(), 1.0E-8), 0.0);
 		double reachOut = 2.2 + 0.09 * crown;
-		double far = Math.sqrt(dot(eye, eye)) + crown + reachOut;
-		if (Math.hypot(eye[0] + d[0] * tAxis, eye[2] + d[2] * tAxis)
-				> reachOut + 3.0 * Math.max(0.15, 1.2 * PIXEL_ANGLE * far)) {
+		double far = fromFoot.length() + crown + reachOut;
+		if (fromAcross.add(dAcross.scale(tBeam)).length() > reachOut + 3.0 * Math.max(0.15, 1.2 * PIXEL_ANGLE * far)) {
 			return 0.0;
 		}
 		double reach = s[Slot.REACH + i];
@@ -645,9 +745,9 @@ public final class SoulRealSmokeTest {
 		if (reach <= 0.0 || strength <= 0.0 || i < 3 && gate >= 0 && s[gate] <= 0.0F) {
 			return 0.0;
 		}
-		double[][] ends = filamentEnds(table, i, crown);
-		double[] from = ends[0];
-		double[] u = {ends[1][0] - from[0], ends[1][1] - from[1], ends[1][2] - from[2]};
+		int slot = Slot.FILAMENTS + 6 * i;
+		double[] from = {s[slot], s[slot + 1], s[slot + 2]};
+		double[] u = {s[slot + 3] - from[0], s[slot + 4] - from[1], s[slot + 5] - from[2]};
 		double top = from[1];
 		double bottomY = top + u[1] * reach;
 		bottomY += (top - bottomY) * s[Slot.RETRACT];
@@ -665,11 +765,12 @@ public final class SoulRealSmokeTest {
 			gap[k] = eye[k] + d[k] * tr - (from[k] + u[k] * sl);
 		}
 		double dist = Math.sqrt(dot(gap, gap));
-		double half = 0.5 * table[i][3] * 0.35 * (1.0 + 1.2 * sl);
+		double half = 0.5 * widths[i] * 0.35 * (1.0 + 1.2 * sl);
 		double wide = Math.max(half, PIXEL_ANGLE * Math.max(tr, 0.05) * 1.2);
 		double y = from[1] + u[1] * sl;
 		double taper = smoothstep(bottomY, bottomY + 1.5, y) * (1.0 - smoothstep(top - 0.9, top + 0.05, y));
-		return tr > 0.05 ? strength * (half / wide) * Math.exp(-(dist / wide) * (dist / wide)) * taper : 0.0;
+		double shown = s[Slot.SLANT] > 0.0F ? SoulAscensionMotion.nearEyeFade(tr) : 1.0;
+		return tr > 0.05 ? strength * (half / wide) * Math.exp(-(dist / wide) * (dist / wide)) * taper * shown : 0.0;
 	}
 
 	private static double smoothstep(double e0, double e1, double x) {
@@ -929,15 +1030,15 @@ public final class SoulRealSmokeTest {
 	}
 
 	private static void bounds() throws IOException {
-		// the box and the light on the ground as the shaders draw them
+		// the box and the light on the ground as the shaders draw them (its middle and the box's foot are packed)
 		String common = read(SHADERS.resolve("include/soul_common.glsl"));
 		String composite = read(SHADERS.resolve("composite.fsh"));
-		check(constant(common, "BOX_R") == SoulRealLook.BOX_R && constant(common, "BOX_BELOW") == SoulRealLook.BOX_BELOW
-				&& constant(common, "BOX_ABOVE") == SoulRealLook.BOX_ABOVE
+		check(constant(common, "BOX_R") == SoulRealLook.BOX_R && constant(common, "BOX_ABOVE") == SoulRealLook.BOX_ABOVE
+				&& constant(common, "BASE_BELOW") == 1.3
 				&& constant(composite, "GROUND_RADIUS") == SoulRealLook.GROUND_RADIUS
-				&& composite.contains("vec3 lv = vec3(0.0, " + SoulRealLook.GROUND_UP + ", 0.0) - (surface.xyz - s.axis);"),
+				&& composite.contains("vec3 lv = s.groundAt - surface.xyz;"),
 				"the bounds' box or ground light is not the shaders'");
-		// everything a soul draws lies in its bounds: the box, the ground light round its axis, a tall soul's glow
+		// everything a descent draws lies in its bounds: the box, the ground light round its axis, a tall soul's glow
 		double crown = 12.0;
 		AABB b = SoulRealLook.bounds(10.0, 64.0, -5.0, crown, 0.9);
 		check(b.minX <= 10.0 - SoulRealLook.BOX_R && b.maxX >= 10.0 + SoulRealLook.BOX_R
@@ -947,6 +1048,54 @@ public final class SoulRealSmokeTest {
 				"a soul's bounds " + b + " leave out part of its box or of its light on the ground");
 		AABB tall = SoulRealLook.bounds(0.0, 0.0, 0.0, crown, 3.0);
 		check(tall.maxY >= crown + 3.0 + 3.0 * 0.55, "a tall soul's glow over the crown is out of its bounds " + tall);
+		ascentBounds();
+	}
+
+	private static void ascentBounds() {
+		// an ascending soul's cloud, its strands and the walls beside its path lie in the box the shaders march, and that
+		// box, the light on the ground round the place of death and the soul's glow in its bounds, whichever way it takes
+		float[] s = new float[SoulRealLook.STRIDE];
+		for (int turn = 0; turn < 360; turn += 30) {
+			for (int age : new int[] {0, 20, 60, 122, 199}) {
+				Vec3 soul = SoulAscensionMotion.offset(age, 200, turn, 1.0F);
+				Shot shot = SoulRealLook.ascension(age, 200 - age, 0.0F);
+				SoulRealLook.pack(s, 0, new SoulRealLook.Ascent(Vec3.ZERO, turn, 1.0F, CROWN, soul), 0.9, 0.375F, shot);
+				AABB bounds = SoulRealLook.bounds(Vec3.ZERO, turn, 1.0F, CROWN, soul);
+				String when = "toward " + turn + " at tick " + age;
+				for (int i = 0; i < 72; i++) {
+					double x = SoulRealLook.BOX_R * Math.cos(Math.toRadians(5.0 * i));
+					double z = SoulRealLook.BOX_R * Math.sin(Math.toRadians(5.0 * i));
+					for (double y : new double[] {s[Slot.LOW], CROWN + SoulRealLook.BOX_ABOVE}) {
+						Vec3 corner = axis(s).add(world(s, new double[] {x, y, z}));
+						check(bounds.contains(corner), "a soul's box reaches " + corner + ", out of its bounds " + bounds + " "
+								+ when);
+					}
+					double ground = SoulRealLook.GROUND_RADIUS;
+					check(bounds.contains(ground * Math.cos(Math.toRadians(5.0 * i)), 0.0,
+							ground * Math.sin(Math.toRadians(5.0 * i))), "the light on the ground is out of the bounds " + bounds);
+				}
+				check(bounds.contains(soul.add(0.0, 0.9 + 3.0 * 0.55, 0.0)), "a soul's glow is out of its bounds " + bounds);
+				if (shot.wisps() > 0.0F) {
+					for (int i = 0; i <= 10; i++) {
+						inBox(s, SoulAscensionMotion.strand(i % 2, i / 10.0, age, turn, 1.0F), 0.6, "a strand " + when);
+					}
+				}
+				if (shot.skirt() > 0.0F) {
+					for (double up : new double[] {3.6, 5.4, 7.8}) {
+						inBox(s, SoulAscensionMotion.beside(up, 3.4, turn, 1.0F), 1.05, "a wall " + when);
+						inBox(s, SoulAscensionMotion.beside(up, -3.4, turn, 1.0F), 1.05, "a wall " + when);
+					}
+				}
+			}
+		}
+	}
+
+	// both hang level: they reach out as far as radius, and little lower than their middle
+	private static void inBox(float[] s, Vec3 point, double radius, String what) {
+		double[] p = turned(s, point.subtract(axis(s)));
+		check(Math.hypot(p[0], p[2]) + radius <= SoulRealLook.BOX_R && p[1] - 0.5 * radius >= s[Slot.LOW]
+				&& p[1] + radius <= CROWN + SoulRealLook.BOX_ABOVE, what + " at " + point + " is out of the box from "
+						+ s[Slot.LOW] + " up");
 	}
 
 	private static double constant(String source, String name) {
@@ -982,16 +1131,19 @@ public final class SoulRealSmokeTest {
 		String cloud = read(SHADERS.resolve("include/soul_cloud.glsl")).replace("\r\n", "\n");
 		String volume = read(SHADERS.resolve("volume.fsh")).replace("\r\n", "\n");
 		check(cloud.contains("if (rho.x > 1.0e-4) {\n                    first = min(first, t);")
-				&& cloud.contains("return Marched(l, alpha, air, front, first < NO_SURFACE ? first : tAxis);")
+				&& cloud.contains("return Marched(l, alpha, air, front, first < NO_SURFACE ? first : beam.y);")
 				&& volume.contains("if (Souls == 2 && m[1].at < m[0].at) {\n        Marched nearer = m[1];\n"
 						+ "        m[1] = m[0];\n        m[0] = nearer;"),
 				"two clouds on one ray are laid over each other in the order of their slots, not nearest first");
 		// out of the skirt's ring or under its hem the march skips: its profile there is 0, not a distance
 		String shape = read(SHADERS.resolve("include/soul_shape.glsl")).replace("\r\n", "\n");
 		check(shape.contains("float beyond = max(abs(g.r - 0.5 * (SKIRT_IN + SKIRT_OUT)) - 0.5 * (SKIRT_OUT - SKIRT_IN),\n"
-				+ "                s.crown - SKIRT_DOWN - p.y);\n"
-				+ "        d = max(d, beyond > 0.0 ? -beyond : 0.5 * skirtAt(s, g, p.y).x);"),
-				"the bound under the ring is 0 below the skirt's hem, so the march runs out of steps before the ring");
+				+ "                s.crown - SKIRT_DOWN - p.y);\n")
+				&& shape.contains("d = max(d, beyond > 0.0 ? -beyond : 0.5 * skirtAt(s, g, p.y).x);")
+				&& shape.contains("d = max(d, past > 0.0 ? -SLOPE * past : 0.5 * max(wallsAt(s, q).x, 0.0));")
+				&& cloud.contains("int steps = s.slant > 0.0 ? MAX_STEPS_ALONG_PATH : MAX_STEPS;"),
+				"the bound under the ring is 0 below the skirt's hem or outside an ascension's walls, so the march runs out"
+						+ " of steps before the ring");
 	}
 
 	private static void frames() throws IOException {

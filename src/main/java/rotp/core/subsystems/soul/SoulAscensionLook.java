@@ -122,16 +122,13 @@ public final class SoulAscensionLook {
 	/** Vertex colours at night: the clouds' and the sky light's (also the clouds' own light). */
 	public static final Tint NIGHT_CLOUD_TINT = new Tint(1.0F, 0.94F, 0.80F);
 	public static final Tint NIGHT_BEAM_TINT = new Tint(1.0F, 0.88F, 0.55F);
-	/** Under the crown, within this distance of its axis, the sky light keeps to {@link #NEAR_AXIS_BEAM_FACTOR}. */
+	/** Within this distance of the light's axis (SoulAscensionMotion.axisDistance) it keeps to {@link #NEAR_AXIS_BEAM_FACTOR}. */
 	public static final float NEAR_AXIS_DISTANCE = 2.5F;
 	public static final float NEAR_AXIS_BEAM_FACTOR = 0.32F;
 	// the factor eases in over a block about that distance, so that walking past it does not switch the light
 	private static final float NEAR_AXIS_EASE = 0.5F;
 
 	public static final double CLOUD_HEIGHT = 10.5D;
-	/** The crown stays this far above where the soul ends its rise, for souls that rise long. */
-	public static final double CLOUD_ABOVE_LAST_RISE = 2.5D;
-	public static final double RISE_PER_TICK = 0.04D;
 	/** A ceiling lower than this puts the crown into its small form. */
 	public static final double LOW_CEILING = 5.0D;
 	/** How far the crown reaches out from its axis: the outer ring (2.35 out, sheets 4.4 wide), spread at the end. */
@@ -411,46 +408,54 @@ public final class SoulAscensionLook {
 		return -age * 0.12F;
 	}
 
-	/** The crown's height over the place of death under an open sky. */
-	public static double cloudHeight(int initialLifeSpan) {
-		return Math.max(CLOUD_HEIGHT, RISE_PER_TICK * initialLifeSpan + CLOUD_ABOVE_LAST_RISE);
+	/**
+	 * Whether light does not pass a block: one that occludes (slabs and stairs too, whose light block is less) or that
+	 * stops all light (tinted glass, which does not occlude).
+	 */
+	static boolean stopsLight(BlockGetter level, BlockPos pos) {
+		if (level.isOutsideBuildHeight(pos)) {
+			return false;
+		}
+		BlockState state = level.getBlockState(pos);
+		return state.canOcclude() || state.getLightBlock(level, pos) >= level.getMaxLightLevel();
 	}
 
 	/**
 	 * How high the first block that light does not pass stands over the place of death, searched up to {@code maxHeight};
-	 * {@code Double.POSITIVE_INFINITY} without one. A block that occludes (slabs and stairs too, whose light block is
-	 * less) or that stops all light (tinted glass, which does not occlude).
+	 * {@code Double.POSITIVE_INFINITY} without one.
 	 */
 	public static double ceilingHeight(BlockGetter level, double x, double anchorY, double z, double maxHeight) {
-		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos(Mth.floor(x), Mth.floor(anchorY) + 1, Mth.floor(z));
-		int top = Mth.floor(anchorY + maxHeight);
-		for (; pos.getY() <= top; pos.move(0, 1, 0)) {
-			if (level.isOutsideBuildHeight(pos)) {
-				break;
-			}
-			BlockState state = level.getBlockState(pos);
-			if (state.canOcclude() || state.getLightBlock(level, pos) >= level.getMaxLightLevel()) {
-				return pos.getY() - anchorY;
-			}
-		}
-		return Double.POSITIVE_INFINITY;
+		return SoulAscensionMotion.ceiling(SoulAscensionMotion.Obstacles.in(level), x, anchorY, z, anchorY, maxHeight);
+	}
+
+	private static float night(boolean skyless, float daylight) {
+		return skyless ? 1.0F : 1.0F - Mth.clamp(daylight, 0.0F, 1.0F);
 	}
 
 	/**
+	 * Where a crown hangs right over a body (a soul's descent).
+	 *
 	 * @param ceiling  {@link #ceilingHeight}
 	 * @param skyless  the dimension has no daylight (the Nether, the End)
 	 * @param daylight 0 at night to 1 at noon
 	 */
-	public static Site site(double ceiling, int initialLifeSpan, boolean skyless, float daylight) {
-		float night = skyless ? 1.0F : 1.0F - Mth.clamp(daylight, 0.0F, 1.0F);
-		double open = cloudHeight(initialLifeSpan);
+	public static Site site(double ceiling, boolean skyless, float daylight) {
+		float night = night(skyless, daylight);
 		if (ceiling < LOW_CEILING) {
 			return new Site(Mode.LOW_CEILING, Math.max(0.6D, ceiling - 0.3D), night);
 		}
-		if (ceiling < open + 1.0D) {
+		if (ceiling < CLOUD_HEIGHT + 1.0D) {
 			return new Site(Mode.UNDER_CEILING, ceiling - 0.6D, night);
 		}
-		return new Site(Mode.OPEN_SKY, open, night);
+		return new Site(Mode.OPEN_SKY, CLOUD_HEIGHT, night);
+	}
+
+	/**
+	 * Where an ascending soul's crown hangs: in the form its slant chose, {@code crownHeight} over the place of death
+	 * ({@link SoulAscensionMotion#crownHeight}).
+	 */
+	public static Site ascensionSite(float slant, double crownHeight, boolean skyless, float daylight) {
+		return new Site(SoulAscensionMotion.mode(slant), crownHeight, night(skyless, daylight));
 	}
 
 	/**

@@ -10,6 +10,8 @@ import rotp.core.subsystems.soul.SoulAscensionLook;
 import rotp.core.subsystems.soul.SoulAscensionLook.Lod;
 import rotp.core.subsystems.soul.SoulAscensionLook.Mode;
 import rotp.core.subsystems.soul.SoulAscensionLook.Site;
+import rotp.core.subsystems.soul.SoulAscensionMotion;
+import rotp.core.subsystems.soul.SoulAscensionMotion.CrownFrame;
 import rotp.core.subsystems.soul.SoulEntity;
 import rotp.core.subsystems.soul.SoulParticleBudget;
 
@@ -69,11 +71,15 @@ public final class SoulAscensionParticles {
 		Budgets budgets = BUDGETS.computeIfAbsent(soul, ignored -> new Budgets());
 		RandomSource random = soul.getRandom();
 		Site site = SoulAscensionFx.site(soul);
+		CrownFrame crown = SoulAscensionMotion.crown(soul.getAscendYaw(), soul.getSlant(), site.cloudHeight())
+				.moved(soul.getAnchor());
 		if (SoulAscensionLook.emitsMote(soul.tickCount, resolveUp, lod) && budgets.motes().hasRoom(now)
 				&& take(budgets, now, SoulAscensionLook.MOTE_LIFETIME)) {
 			budgets.motes().add(now, SoulAscensionLook.MOTE_LIFETIME);
 			float angle = random.nextFloat() * Mth.TWO_PI;
-			double above = soul.getAnchorY() + site.cloudHeight() - soul.getY();
+			Vec3 toCrown = crown.middle().subtract(soul.position());
+			double above = toCrown.length();
+			Vec3 from = soul.position();
 			double radius;
 			double height;
 			if (ownView) {
@@ -84,14 +90,15 @@ public final class SoulAscensionParticles {
 			else if (random.nextInt(3) == 0 && above > 4.0D) {
 				// in the light's way down from the clouds
 				radius = random.nextDouble() * 0.5D;
-				height = 2.0D + random.nextDouble() * (above - 3.5D);
+				height = 0.0D;
+				from = from.add(toCrown.scale((2.0D + random.nextDouble() * (above - 3.5D)) / above));
 			}
 			else {
 				radius = 0.4D + random.nextDouble() * 0.9D;
 				height = random.nextDouble() * 1.8D;
 			}
 			soul.level().addParticle(ModParticles.SOUL_MOTE.get(),
-					soul.getX() + Mth.cos(angle) * radius, soul.getY() + height, soul.getZ() + Mth.sin(angle) * radius,
+					from.x + Mth.cos(angle) * radius, from.y + height, from.z + Mth.sin(angle) * radius,
 					(random.nextDouble() - 0.5D) * 0.004D, MOTE_RISE, (random.nextDouble() - 0.5D) * 0.004D);
 		}
 		float domeFade = SoulAscensionLook.domeFade(age, lifeLeft);
@@ -100,25 +107,26 @@ public final class SoulAscensionParticles {
 		for (int i = 0; i < dust && take(budgets, now, SoulAscensionLook.DUST_LIFETIME); i++) {
 			float scale = SoulAscensionLook.domeScale(age, lifeLeft);
 			boolean low = site.mode() == Mode.LOW_CEILING;
-			double radius;
-			double height;
+			Vec3 at;
+			Vec3 outward;
 			if (!low && lod == Lod.NEAR && random.nextInt(3) == 0
 					&& SoulAscensionLook.curtainFade(age, lifeLeft) > 0.3F) {
 				// off a curtain's rim
-				radius = 2.6D + random.nextDouble() * 1.2D;
-				height = site.cloudHeight() * (0.5D + random.nextDouble() * 0.25D);
+				double side = random.nextBoolean() ? 1.0D : -1.0D;
+				double height = site.cloudHeight() * (0.3D + random.nextDouble() * 0.4D);
+				at = soul.getAnchor().add(SoulAscensionMotion.beside(height, side * (2.6D + random.nextDouble() * 1.2D),
+						soul.getAscendYaw(), soul.getSlant()));
+				outward = crown.side().scale(side);
 			}
 			else {
 				// off the dome's rim
-				radius = (low ? 1.0D + random.nextDouble() * 0.4D : 3.6D + random.nextDouble() * 0.9D) * scale;
-				height = site.cloudHeight() - 0.6D + random.nextDouble() * 1.0D;
+				float angle = random.nextFloat() * Mth.TWO_PI;
+				double radius = (low ? 1.0D + random.nextDouble() * 0.4D : 3.6D + random.nextDouble() * 0.9D) * scale;
+				at = crown.at(Mth.cos(angle) * radius, random.nextDouble() - 0.6D, Mth.sin(angle) * radius);
+				outward = crown.out().scale(Mth.cos(angle)).add(crown.side().scale(Mth.sin(angle)));
 			}
-			float angle = random.nextFloat() * Mth.TWO_PI;
-			double outX = Mth.cos(angle);
-			double outZ = Mth.sin(angle);
-			soul.level().addParticle(ModParticles.SOUL_PUFF.get(),
-					soul.getX() + outX * radius, soul.getAnchorY() + height, soul.getZ() + outZ * radius,
-					outX * 0.012D, DUST_RISE, outZ * 0.012D);
+			soul.level().addParticle(ModParticles.SOUL_PUFF.get(), at.x, at.y, at.z,
+					outward.x * 0.012D, DUST_RISE, outward.z * 0.012D);
 		}
 	}
 

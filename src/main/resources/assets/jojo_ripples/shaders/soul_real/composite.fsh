@@ -68,9 +68,9 @@ void main() {
     vec3 ground = vec3(0.0);
     for (int i = 0; i < Souls; i++) {
         Shot s = shotOf(i);
-        lines += filaments(s, ray.o - s.axis, ray.d, air.a, cover, stop, PixelAngle);
+        lines += filaments(s, turned(s, ray.o - s.axis), turned(s, ray.d), air.a, cover, stop, PixelAngle);
         if (s.ground > 0.0 && surface.w > 0.0) {
-            vec3 lv = vec3(0.0, 1.2, 0.0) - (surface.xyz - s.axis);
+            vec3 lv = s.groundAt - surface.xyz;
             float dl = length(lv);
             float facing = clamp((lv.y / max(dl, 1.0e-6) + 0.25) / 1.25, 0.0, 1.0);
             ground += GROUND_COLOUR * (s.ground / (1.0 + (dl / GROUND_R0) * (dl / GROUND_R0))

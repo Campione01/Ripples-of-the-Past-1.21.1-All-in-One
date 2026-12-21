@@ -11,6 +11,7 @@ import rotp.core.subsystems.soul.SoulAscensionLook.Layout;
 import rotp.core.subsystems.soul.SoulAscensionLook.Lod;
 import rotp.core.subsystems.soul.SoulAscensionLook.Site;
 import rotp.core.subsystems.soul.SoulAscensionLook.Tint;
+import rotp.core.subsystems.soul.SoulAscensionMotion;
 import rotp.core.subsystems.soul.SoulDescentLook;
 import rotp.core.subsystems.soul.SoulRealLook;
 
@@ -75,7 +76,7 @@ public final class SoulAscensionLookGameTests {
 				&& SoulAscensionLook.filamentReach(20.0F, 180.0F, 1) > 0.0F && SoulAscensionLook.filaments() == 5,
 				"five filaments, the first two under way by ticks 17 and 20");
 		// the veil fades in over 22-40
-		Site day = SoulAscensionLook.site(Double.POSITIVE_INFINITY, 200, false, 1.0F);
+		Site day = SoulAscensionLook.site(Double.POSITIVE_INFINITY, false, 1.0F);
 		near(faults, "veil at tick 22", SoulAscensionLook.veilAlpha(day, false, 22.0F, 178.0F, 10.0F), 0.0F);
 		near(faults, "veil at tick 31", SoulAscensionLook.veilAlpha(day, false, 31.0F, 169.0F, 10.0F), 0.075F);
 		// resolve-up: the light wider, the veil 0.20, the filaments a quarter brighter
@@ -119,10 +120,10 @@ public final class SoulAscensionLookGameTests {
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
 	public static void pixelAscensionWarmsAtNightAndQuietsNearItsAxis(GameTestHelper helper) {
 		List<String> faults = new ArrayList<>();
-		Site day = SoulAscensionLook.site(Double.POSITIVE_INFINITY, 200, false, 1.0F);
-		Site night = SoulAscensionLook.site(Double.POSITIVE_INFINITY, 200, false, 0.0F);
-		Site dusk = SoulAscensionLook.site(Double.POSITIVE_INFINITY, 200, false, 0.5F);
-		Site end = SoulAscensionLook.site(Double.POSITIVE_INFINITY, 200, true, 1.0F);
+		Site day = SoulAscensionLook.site(Double.POSITIVE_INFINITY, false, 1.0F);
+		Site night = SoulAscensionLook.site(Double.POSITIVE_INFINITY, false, 0.0F);
+		Site dusk = SoulAscensionLook.site(Double.POSITIVE_INFINITY, false, 0.5F);
+		Site end = SoulAscensionLook.site(Double.POSITIVE_INFINITY, true, 1.0F);
 		near(faults, "night by day", day.night(), 0.0F);
 		near(faults, "night at dusk", dusk.night(), 0.5F);
 		near(faults, "night at night", night.night(), 1.0F);
@@ -251,10 +252,11 @@ public final class SoulAscensionLookGameTests {
 		near(faults, "glow narrowest", SoulAscensionLook.glowScale(36.0F, false), 0.95F);
 		near(faults, "resolve-up glow fullest", SoulAscensionLook.glowScale(6.0F, true), 1.12F);
 		near(faults, "resolve-up glow narrowest", SoulAscensionLook.glowScale(18.0F, true), 1.0F);
-		check(faults, Math.abs(SoulAscensionLook.cloudHeight(200) - 10.5D) < 1.0E-9D
-				&& Math.abs(SoulAscensionLook.cloudHeight(300) - 14.5D) < 1.0E-9D,
-				"crown heights " + SoulAscensionLook.cloudHeight(200) + ", " + SoulAscensionLook.cloudHeight(300)
-						+ "; expected 10.5 and 14.5");
+		Site descent = SoulAscensionLook.site(Double.POSITIVE_INFINITY, false, 1.0F);
+		check(faults, descent.cloudHeight() == 10.5D && SoulAscensionMotion.CROWN_UP == 10.5D
+				&& SoulAscensionMotion.CROWN_UP - SoulAscensionMotion.RISE == 2.5D,
+				"the crown hangs " + SoulAscensionMotion.CROWN_UP + " up over an ascension, " + descent.cloudHeight()
+						+ " over a descent; 10.5, two and a half over where every soul's rise ends");
 		check(faults, SoulAscensionLook.CROWN_REACH >= (2.35D + 2.2D) * 1.12D,
 				"the crown reaches " + SoulAscensionLook.CROWN_REACH + " out; its outer ring, spread, reaches 5.1");
 

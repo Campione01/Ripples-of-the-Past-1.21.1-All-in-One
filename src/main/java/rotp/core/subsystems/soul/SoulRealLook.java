@@ -2,18 +2,21 @@ package rotp.core.subsystems.soul;
 
 import java.util.UUID;
 
+import rotp.core.subsystems.soul.SoulAscensionMotion.CrownFrame;
+
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 /**
- * The realistic look of the golden ascension and of the soul descent (the REALISTIC style): the same scenes and
- * timelines as the pixel looks (SoulAscensionLook, SoulDescentLook), each drawn as one volumetric ring cloud of gold over
- * the place of death or of landing, lit by a light from heaven fixed in the world, by the light in its opening and by
- * the soul under it, with the air's light, the filaments and a bloom. This class holds what the client's realistic pass
- * is fed: each frame's values of the timelines, the per-soul values its shaders read (in the order of soul_common.glsl's
- * slots), which souls it draws, and the GPU budget. The shapes, colours and light constants live in the shaders
- * (soul_cloud.glsl), which follow the offline prototype (tools/preview_realistic.py, approved 12-17) number for number.
- * Kept free of client classes for the tests.
+ * The realistic look of the golden ascension and of the soul descent (the REALISTIC style): the same scenes, timelines and
+ * places as the pixel looks (SoulAscensionLook, SoulDescentLook, SoulAscensionMotion), each drawn as one volumetric ring
+ * cloud of gold, ahead of an ascending soul or over the place of landing, lit by a light from heaven fixed in the world,
+ * by the light in its opening and by the soul under it, with the air's light, the filaments and a bloom. This class holds
+ * what the client's realistic pass is fed: each frame's values of the timelines, the per-soul values its shaders read (in
+ * the order of soul_common.glsl's slots), which souls it draws, and the GPU budget. The shapes, colours and light
+ * constants live in the shaders (soul_cloud.glsl), which follow the offline prototype (tools/preview_realistic.py,
+ * approved 12-17) number for number. Kept free of client classes for the tests.
  */
 public final class SoulRealLook {
 	/** At most this many souls are drawn as volumes, the nearest first; the others keep their pixel look. */
@@ -21,7 +24,7 @@ public final class SoulRealLook {
 	/** Souls farther than this keep their pixel look (the pixel look's middle distance). */
 	public static final double MAX_DISTANCE = SoulAscensionLook.MID_DISTANCE;
 	/** Floats a soul takes in the shaders' Soul[] array. */
-	public static final int STRIDE = 64;
+	public static final int STRIDE = 108;
 	/** The time blend's weight of the history (the coordinator's 0.65). */
 	public static final float HISTORY_WEIGHT = 0.65F;
 	/** Entries of a soul's row in the crown's peak table, round the ring. */
@@ -87,6 +90,22 @@ public final class SoulRealLook {
 	private static final double PEAK_TURN = 0.002;
 	private static final int PEAKS = 6;
 
+	// the clouds' flat base under the crown's middle (soul_common.glsl BASE_BELOW), where the light's column comes out
+	private static final double BASE_BELOW = 1.3;
+	// the column's width at its top and foot, against 0.55 of the opening: a descent's grows by half; an ascension's is the
+	// pixel look's veil, whose radius is two and a half of its sigmas, and fainter at night, as that is
+	private static final double UPRIGHT_BEAM_GROWTH = 1.5;
+	private static final double BEAM_OF_RADIUS = 0.4 / (0.55 * OPENING);
+	private static final float BEAM_NIGHT = 0.55F;
+	// the lowest an ascension's box reaches: under the place of death while the strands rise from it, then under the walls
+	private static final double STRANDS_LOW = -1.9;
+	private static final double WALLS_LOW = 1.6;
+	// where along their height the walls are looked at to thin the nearer one
+	private static final double WALLS_UP = 5.4;
+	private static final double WALLS_SIDE = 3.2;
+	/** The path's distance out at each block of its height (soul_shape.glsl pathOut). */
+	public static final int PATH_NODES = 9;
+
 	// the GPU budget: ms of the whole pass a frame, by frame size
 	public static final float BUDGET_FULL_HD_MS = 1.0F;
 	public static final float BUDGET_3840_2400_MS = 2.5F;
@@ -99,7 +118,7 @@ public final class SoulRealLook {
 	public static final class Slot {
 		public static final int AXIS = 0;
 		public static final int CROWN = 3;
-		public static final int SOUL_Y = 4;
+		public static final int LOW = 4;
 		public static final int SEED = 5;
 		public static final int CLOCK = 6;
 		public static final int NIGHT = 7;
@@ -126,17 +145,31 @@ public final class SoulRealLook {
 		public static final int PHASES = 36;
 		public static final int PEAK_TURN = 39;
 		public static final int LONG_FILAMENTS = 40;
-		public static final int GLOW_Y = 58;
-		public static final int SOUL_LIGHT_Y = 59;
-		public static final int FLASH_Y = 60;
+		public static final int SLANT = 41;
+		public static final int WALLS = 42;
+		public static final int OUT = 44;
+		public static final int UP = 47;
+		public static final int ANCHOR = 50;
+		public static final int SOUL_LIGHT_AT = 52;
+		public static final int GLOW_AT = 54;
+		public static final int FLASH_Y = 56;
+		public static final int GROUND_AT = 57;
+		public static final int BEAM_FOOT = 60;
+		public static final int BEAM = 62;
+		public static final int BEAM_TOP = 64;
+		public static final int BEAM_WIDTHS = 65;
+		public static final int PATH = 67;
+		public static final int FILAMENTS = 76;
 		/** Every slot by its name in soul_common.glsl ("SLOT_" + name). */
-		public static final String[] NAMES = {"AXIS", "CROWN", "SOUL_Y", "SEED", "CLOCK", "NIGHT", "COVERAGE", "ERODE",
+		public static final String[] NAMES = {"AXIS", "CROWN", "LOW", "SEED", "CLOCK", "NIGHT", "COVERAGE", "ERODE",
 				"OPENING", "SKIRT", "WISPS", "WISP_HEAD", "KEY", "PORTAL", "SOUL", "CORE", "GLOW", "CONE", "FILAMENT",
 				"RETRACT", "GROUND", "FLASH", "REACH", "KEY_DIR", "NOISE_OFFSET", "NOISE_TURN", "PHASES", "PEAK_TURN",
-				"LONG_FILAMENTS", "GLOW_Y", "SOUL_LIGHT_Y", "FLASH_Y"};
-		public static final int[] VALUES = {AXIS, CROWN, SOUL_Y, SEED, CLOCK, NIGHT, COVERAGE, ERODE, OPENING, SKIRT,
+				"LONG_FILAMENTS", "SLANT", "WALLS", "OUT", "UP", "ANCHOR", "SOUL_LIGHT_AT", "GLOW_AT", "FLASH_Y",
+				"GROUND_AT", "BEAM_FOOT", "BEAM", "BEAM_TOP", "BEAM_WIDTHS", "PATH", "FILAMENTS"};
+		public static final int[] VALUES = {AXIS, CROWN, LOW, SEED, CLOCK, NIGHT, COVERAGE, ERODE, OPENING, SKIRT,
 				WISPS, WISP_HEAD, KEY, Slot.PORTAL, SOUL, CORE, GLOW, CONE, FILAMENT, RETRACT, GROUND, FLASH, REACH, KEY_DIR,
-				NOISE_OFFSET, Slot.NOISE_TURN, PHASES, Slot.PEAK_TURN, LONG_FILAMENTS, GLOW_Y, SOUL_LIGHT_Y, FLASH_Y};
+				NOISE_OFFSET, Slot.NOISE_TURN, PHASES, Slot.PEAK_TURN, LONG_FILAMENTS, SLANT, WALLS, OUT, UP, ANCHOR,
+				SOUL_LIGHT_AT, GLOW_AT, FLASH_Y, GROUND_AT, BEAM_FOOT, BEAM, BEAM_TOP, BEAM_WIDTHS, PATH, Slot.FILAMENTS};
 
 		private Slot() {}
 	}
@@ -158,6 +191,13 @@ public final class SoulRealLook {
 		public Shot ownView() {
 			return new Shot(clock, night, coverage, erode, opening, skirt, 0.0F, wispHead, key, portal, soul, core, 0.0F,
 					cone, filament, retract, ground, flash, reach, false);
+		}
+
+		/** The same frame from an eye {@code distance} from the light's axis: its column and filaments faint close by. */
+		Shot nearAxis(float distance) {
+			float factor = SoulAscensionLook.nearAxisFactor(distance);
+			return new Shot(clock, night, coverage, erode, opening, skirt, wisps, wispHead, key, portal, soul, core, glow,
+					cone * factor, filament * factor, retract, ground, flash, reach, longFilaments);
 		}
 	}
 
@@ -264,17 +304,105 @@ public final class SoulRealLook {
 	}
 
 	/**
-	 * Writes one soul's values into {@code out} from {@code base}: the axis of its crown relative to the camera (at the
-	 * ground), the crown's height over the ground, the soul's feet, the heights of its glow, its light and the landing's
-	 * flash (the body's middle), and the shot.
+	 * Writes a descending soul's values into {@code out} from {@code base}, its crown right over the body: the crown's axis
+	 * relative to the camera (at the ground), the crown's height over the ground, the soul's feet, the heights of its glow,
+	 * its light and the landing's flash (the body's middle), and the shot.
 	 */
 	public static void pack(float[] out, int base, float axisX, float groundY, float axisZ, float crown, float soulY,
 			float glowY, float flashY, float seed, Shot shot) {
-		out[base + Slot.AXIS] = axisX;
-		out[base + Slot.AXIS + 1] = groundY;
-		out[base + Slot.AXIS + 2] = axisZ;
-		out[base + Slot.CROWN] = crown;
-		out[base + Slot.SOUL_Y] = soulY;
+		shot(out, base, SoulAscensionMotion.uprightCrown(crown), crown, seed, shot);
+		put(out, base + Slot.AXIS, axisX, groundY, axisZ);
+		out[base + Slot.LOW] = shot.wisps() > 0.0F ? 0.0F : crown - (float) BOX_BELOW;
+		out[base + Slot.SLANT] = 0.0F;
+		put(out, base + Slot.WALLS, 0.0, 0.0);
+		put(out, base + Slot.ANCHOR, 0.0, 0.0);
+		put(out, base + Slot.SOUL_LIGHT_AT, 0.0, soulY + 1.0F);
+		put(out, base + Slot.GLOW_AT, 0.0, glowY);
+		out[base + Slot.FLASH_Y] = flashY;
+		put(out, base + Slot.GROUND_AT, axisX, groundY + GROUND_UP, axisZ);
+		put(out, base + Slot.BEAM_FOOT, 0.0, 0.0);
+		put(out, base + Slot.BEAM, 0.0, 1.0);
+		out[base + Slot.BEAM_TOP] = crown - (float) BASE_BELOW;
+		put(out, base + Slot.BEAM_WIDTHS, 1.0, UPRIGHT_BEAM_GROWTH);
+		for (int k = 0; k < PATH_NODES; k++) {
+			out[base + Slot.PATH + k] = 0.0F;
+		}
+		for (int i = 0; i < FILAMENTS; i++) {
+			SoulAscensionMotion.Line line = SoulAscensionMotion.uprightFilament(i, false, 0.0, crown, 1.0);
+			put(out, base + Slot.FILAMENTS + 6 * i, line.top().x, line.top().y, line.top().z);
+			put(out, base + Slot.FILAMENTS + 6 * i + 3, line.foot().x, line.foot().y, line.foot().z);
+		}
+	}
+
+	/** Where an ascending soul is and the way it takes, positions from the camera: the place of death, the soul's feet. */
+	public record Ascent(Vec3 anchor, float ascendYaw, float slant, double crownHeight, Vec3 soul) {}
+
+	/**
+	 * Writes an ascending soul's values into {@code out} from {@code base}. The shaders see its cloud in a frame of its own
+	 * (SoulAscensionMotion's crown), out along the way, up the crown's axis and across, whose middle is {@code crownHeight}
+	 * up that axis; every point below but AXIS and GROUND_AT is in that frame.
+	 *
+	 * @param middle how high over the soul's feet its glow stands
+	 */
+	public static void pack(float[] out, int base, Ascent ascent, double middle, float seed, Shot shot) {
+		double crown = ascent.crownHeight();
+		CrownFrame frame = SoulAscensionMotion.crown(ascent.ascendYaw(), ascent.slant(), crown).moved(ascent.anchor());
+		Vec3 origin = frame.at(0.0, -crown, 0.0);
+		Vec3 up = frame.turned(new Vec3(0.0, 1.0, 0.0));
+		Vec3 anchor = frame.turned(ascent.anchor().subtract(origin));
+		Vec3 soul = frame.turned(ascent.soul().subtract(origin));
+		Vec3 foot = frame.turned(ascent.anchor().add(SoulAscensionMotion.lightFoot(ascent.ascendYaw(), ascent.slant()))
+				.subtract(origin));
+		Vec3 beam = new Vec3(0.0, crown, 0.0).subtract(foot);
+		Shot near = shot.nearAxis((float) SoulAscensionMotion.axisDistance(Vec3.ZERO, ascent.anchor(), frame.middle()));
+		shot(out, base, frame, crown, seed, near);
+		out[base + Slot.CONE] *= Mth.lerp(shot.night(), 1.0F, BEAM_NIGHT);
+		put(out, base + Slot.AXIS, origin.x, origin.y, origin.z);
+		// down to the soul's feet too: its form keeps the clouds behind it off only inside the box (soul_common stopAt)
+		out[base + Slot.LOW] = (float) (shot.wisps() > 0.0F ? STRANDS_LOW : Math.min(WALLS_LOW, soul.y - 0.5));
+		out[base + Slot.SLANT] = ascent.slant();
+		Vec3 eye = ascent.anchor().reverse();
+		put(out, base + Slot.WALLS, shot.skirt() * SoulAscensionMotion.wallShown(eye, WALLS_UP, WALLS_SIDE,
+				ascent.ascendYaw(), ascent.slant()), shot.skirt() * SoulAscensionMotion.wallShown(eye, WALLS_UP, -WALLS_SIDE,
+						ascent.ascendYaw(), ascent.slant()));
+		put(out, base + Slot.ANCHOR, anchor.x, anchor.y);
+		put(out, base + Slot.SOUL_LIGHT_AT, soul.x + up.x, soul.y + up.y);
+		put(out, base + Slot.GLOW_AT, soul.x + up.x * middle, soul.y + up.y * middle);
+		out[base + Slot.FLASH_Y] = 0.0F;
+		put(out, base + Slot.GROUND_AT, ascent.anchor().x, ascent.anchor().y + GROUND_UP, ascent.anchor().z);
+		put(out, base + Slot.BEAM_FOOT, foot.x, foot.y);
+		put(out, base + Slot.BEAM, beam.x / beam.length(), beam.y / beam.length());
+		out[base + Slot.BEAM_TOP] = (float) (beam.length() - BASE_BELOW);
+		put(out, base + Slot.BEAM_WIDTHS, SoulAscensionMotion.VEIL_RADIUS_TOP * BEAM_OF_RADIUS,
+				SoulAscensionMotion.VEIL_RADIUS_FOOT * BEAM_OF_RADIUS);
+		for (int k = 0; k < PATH_NODES; k++) {
+			out[base + Slot.PATH + k] = (float) SoulAscensionMotion.outAt(k, ascent.slant());
+		}
+		for (int i = 0; i < FILAMENTS; i++) {
+			SoulAscensionMotion.Line line = SoulAscensionMotion.filament(i, ascent.ascendYaw(), ascent.slant(), crown, 1.0);
+			Vec3 top = frame.turned(line.top().add(ascent.anchor()).subtract(origin));
+			Vec3 end = frame.turned(line.foot().add(ascent.anchor()).subtract(origin));
+			put(out, base + Slot.FILAMENTS + 6 * i, top.x, top.y, top.z);
+			put(out, base + Slot.FILAMENTS + 6 * i + 3, end.x, end.y, end.z);
+		}
+	}
+
+	private static void put(float[] out, int at, double x, double y) {
+		out[at] = (float) x;
+		out[at + 1] = (float) y;
+	}
+
+	private static void put(float[] out, int at, double x, double y, double z) {
+		put(out, at, x, y);
+		out[at + 2] = (float) z;
+	}
+
+	// the shot, the cloud's own frame and what its seed and clock fix, the key light (fixed in the world) turned into that
+	// frame
+	private static void shot(float[] out, int base, CrownFrame frame, double crown, float seed, Shot shot) {
+		put(out, base + Slot.OUT, frame.out().x, frame.out().y, frame.out().z);
+		put(out, base + Slot.UP, frame.up().x, frame.up().y, frame.up().z);
+		out[base + Slot.CROWN] = (float) crown;
 		out[base + Slot.SEED] = seed;
 		out[base + Slot.CLOCK] = shot.clock();
 		out[base + Slot.NIGHT] = shot.night();
@@ -299,9 +427,9 @@ public final class SoulRealLook {
 		}
 		out[base + Slot.LONG_FILAMENTS] = shot.longFilaments() ? 1.0F : 0.0F;
 		double az = 2.0 * Math.PI * seed;
-		out[base + Slot.KEY_DIR] = (float) (Math.cos(KEY_ELEVATION) * Math.cos(az));
-		out[base + Slot.KEY_DIR + 1] = (float) Math.sin(KEY_ELEVATION);
-		out[base + Slot.KEY_DIR + 2] = (float) (Math.cos(KEY_ELEVATION) * Math.sin(az));
+		Vec3 key = frame.turned(new Vec3(Math.cos(KEY_ELEVATION) * Math.cos(az), Math.sin(KEY_ELEVATION),
+				Math.cos(KEY_ELEVATION) * Math.sin(az)));
+		put(out, base + Slot.KEY_DIR, key.x, key.y, key.z);
 		out[base + Slot.NOISE_OFFSET] = 97.3F * seed;
 		out[base + Slot.NOISE_OFFSET + 1] = 13.1F * seed;
 		out[base + Slot.NOISE_OFFSET + 2] = 41.7F * seed;
@@ -310,9 +438,6 @@ public final class SoulRealLook {
 			out[base + Slot.PHASES + k] = (float) (2.0 * Math.PI * hash01(k, seed * 17.0 + 5.0));
 		}
 		out[base + Slot.PEAK_TURN] = (float) (PEAK_TURN * shot.clock());
-		out[base + Slot.GLOW_Y] = glowY;
-		out[base + Slot.SOUL_LIGHT_Y] = soulY + 1.0F;
-		out[base + Slot.FLASH_Y] = flashY;
 	}
 
 	/**
@@ -343,7 +468,24 @@ public final class SoulRealLook {
 	}
 
 	/**
-	 * Everything a soul draws, round the ground point on its axis: the cloud's box, the light on the ground round it, and
+	 * Everything an ascending soul draws: the crown's tilted box, the light on the ground round the place of death with the
+	 * strands and the light's foot, and the soul's glow; a block more on every side for the soul's motion within the frame.
+	 */
+	public static AABB bounds(Vec3 anchor, float ascendYaw, float slant, double crownHeight, Vec3 soul) {
+		Vec3 crown = anchor.add(SoulAscensionMotion.crown(ascendYaw, slant, crownHeight).middle());
+		double tilt = Math.toRadians(SoulAscensionMotion.CROWN_TILT * slant);
+		double side = BOX_R + BOX_ABOVE * Math.sin(tilt) + 1.0;
+		double sink = BOX_R * Math.sin(tilt);
+		AABB cloud = new AABB(crown.x - side, crown.y - BOX_BELOW - sink - 1.0, crown.z - side, crown.x + side,
+				crown.y + BOX_ABOVE + sink + 1.0, crown.z + side);
+		double ground = GROUND_RADIUS + 1.0;
+		return cloud.minmax(new AABB(anchor.x - ground, anchor.y + GROUND_UP - ground, anchor.z - ground,
+				anchor.x + ground, anchor.y + GROUND_UP + ground, anchor.z + ground))
+				.minmax(new AABB(soul, soul).inflate(4.0));
+	}
+
+	/**
+	 * Everything a descent draws, round the ground point on its axis: the cloud's box, the light on the ground round it, and
 	 * the glow at the soul's middle ({@code middle} over its feet, which stay under the crown); a block more on every side
 	 * for the soul's motion within the frame. The bloom's reach beyond it depends on the camera (SoulRealSouls.seen).
 	 */
