@@ -22,8 +22,8 @@ import rotp.core.client.ui.hud_power.SkillBarFramesSmokeTest;
 import rotp.core.client.ui.hud_power.SlotFrameAtlas;
 
 /**
- * The ability wheel and the slot frames in their two looks (owner 12-15). The R775 look, the default: the even-rim cold
- * steel ring painted pixel for pixel at the wheel's scale (WheelRingArt), the slot frames (SlotFrameAtlas), the cooldown
+ * The ability wheel and the slot frames in their two looks (owner 12-15, in antique bronze since 12-20). The R775 look, the
+ * default: the even-rim ring painted pixel for pixel at the wheel's scale (WheelRingArt), the slot frames (SlotFrameAtlas), the cooldown
  * veil, the hovered name in the ring's hollow, the key labels clear of the band. The classic look: ROTP's ring, its
  * textures untouched, at R773's places. Checks the art, the places and that the wheel draws each look.
  */
@@ -65,12 +65,17 @@ public final class WheelFramesSmokeTest {
 		}
 	}
 
-	/** Every band has an ink edge, then a one pixel steel rim and a trench, the same all round: no light or dark side. */
+	/**
+	 * Every band has an ink edge, then a one pixel basalt rim over the body's checker, the same all round: no light or dark
+	 * side. The ring's eight bronze clasps sit on its edges at the four compass points and nowhere else.
+	 */
 	private static void verifyRingEdges() {
 		for (WheelRingArt.Ring ring : new WheelRingArt.Ring[] {
 				new WheelRingArt.Ring(4, -1, -1, 0, -1, -1), new WheelRingArt.Ring(8, -1, -1, 0, -1, -1)}) {
 			int side = WheelRingArt.size(1);
 			int[] art = WheelRingArt.paint(ring, 1)[0];
+			int clasp = 0;
+			int claspLight = 0;
 			for (int y = 0; y < side; y++) {
 				for (int x = 0; x < side; x++) {
 					int here = art[y * side + x];
@@ -80,26 +85,49 @@ public final class WheelFramesSmokeTest {
 					if (here == 0) {
 						continue;
 					}
-					double r = Math.hypot(x + 0.5 - side / 2, y + 0.5 - side / 2);
+					double dx = x + 0.5 - side / 2;
+					double dy = y + 0.5 - side / 2;
+					double r = Math.hypot(dx, dy);
 					require(r >= WheelRingArt.INNER_RADIUS && r < WheelRingArt.OUTER_RADIUS, "the ring keeps to its band at r " + r);
 					boolean edge = transparentNeighbour(art, side, x, y);
-					require(edge == (here == WheelRingArt.INK), "the band's edge, and only its edge, is ink at " + x + "," + y);
-					if (here == WheelRingArt.RIM) {
-						require(neighbour(art, side, x, y, WheelRingArt.INK), "the rim runs right inside the ink at " + x + "," + y);
+					require(edge ? here == WheelRingArt.INK || here == WheelRingArt.CLASP : here != WheelRingArt.INK,
+							"the band's edge, and only its edge, is ink (or a clasp's bronze) at " + x + "," + y);
+					if (here == WheelRingArt.CLASP || here == WheelRingArt.CLASP_LIGHT) {
+						require(Math.min(Math.abs(dx), Math.abs(dy)) < 2, "a clasp sits only at a compass point, not at " + x + "," + y);
+						clasp += here == WheelRingArt.CLASP ? 1 : 0;
+						claspLight += here == WheelRingArt.CLASP_LIGHT ? 1 : 0;
 					}
-					if (here == WheelRingArt.TRENCH) {
-						require(neighbour(art, side, x, y, WheelRingArt.RIM), "the trench runs right inside the rim at " + x + "," + y);
+					if (here == WheelRingArt.RIM) {
+						require(neighbour(art, side, x, y, WheelRingArt.INK) || neighbour(art, side, x, y, WheelRingArt.CLASP),
+								"the rim runs right inside the ink at " + x + "," + y);
+					}
+					boolean body = here == WheelRingArt.BODY || here == WheelRingArt.BODY_ALT;
+					if (body) {
+						require(!neighbour(art, side, x, y, WheelRingArt.INK), "the body lies inside the rim at " + x + "," + y);
+						int right = art[y * side + x + 1];
+						int below = art[(y + 1) * side + x];
+						require(x + 1 == side / 2 || right != here, "the body is a checker across, at " + x + "," + y);
+						require(y + 1 == side / 2 || below != here, "the body is a checker down, at " + x + "," + y);
 					}
 				}
 			}
+			require(clasp == 8 * 6 && claspLight == 8 * 2, ring.sectors() + " sectors: eight clasps, each a light pair in six dark"
+					+ " pixels: " + clasp + ", " + claspLight);
 			Set<Integer> colours = colours(art);
-			require(Set.of(0, WheelRingArt.INK, WheelRingArt.RIM, WheelRingArt.TRENCH, WheelRingArt.DIVIDER, WheelRingArt.WELL_EDGE,
-					WheelRingArt.WELL).containsAll(colours) && colours.contains(WheelRingArt.DIVIDER),
-					"the plain ring is drawn in its stepped tones only, with its dividers: " + colours.size());
+			require(Set.of(0, WheelRingArt.INK, WheelRingArt.RIM, WheelRingArt.DIVIDER, WheelRingArt.BODY, WheelRingArt.BODY_ALT,
+					WheelRingArt.CLASP, WheelRingArt.CLASP_LIGHT).containsAll(colours) && colours.contains(WheelRingArt.DIVIDER),
+					"the plain ring is drawn in its tones only, with its dividers: " + colours.size());
 		}
+		require(WheelRingArt.INK == 0xFF120F0C && WheelRingArt.RIM == 0xFF46403A && WheelRingArt.CLASP == 0xFF755E38
+						&& WheelRingArt.CLASP_LIGHT == 0xFF917748 && WheelRingArt.RIM_HOVERED == 0xFFC99E3F
+						&& WheelRingArt.BODY >>> 24 == 0xCC && WheelRingArt.BODY_ALT >>> 24 == 0xCC,
+				"the ring in the 12-20 antique bronze: warm ink, basalt rim, bronze clasps, a sunk gold hover, an 80 % body");
 	}
 
-	/** The hovered sector is rimmed in gold with its well glowing, the current one in light steel, each in its own sector. */
+	/**
+	 * The hovered sector is rimmed in gold with its body glowing, the current one in bronze, each in its own sector; a clasp
+	 * in either gives way to its rim.
+	 */
 	private static void verifyRingStates() {
 		int sectors = 6;
 		WheelRingArt.Ring ring = new WheelRingArt.Ring(sectors, 0, 1, 3, 1, 0);
@@ -108,6 +136,7 @@ public final class WheelFramesSmokeTest {
 		int hoveredRim = 0;
 		int currentRim = 0;
 		int glow = 0;
+		int clasps = 0;
 		for (int y = 0; y < side; y++) {
 			for (int x = 0; x < side; x++) {
 				int i = y * side + x;
@@ -124,13 +153,17 @@ public final class WheelFramesSmokeTest {
 				}
 				if (layers[0][i] == WheelRingArt.RIM_CURRENT) {
 					currentRim++;
-					require(part == current || nearDivider(dx, dy, arc ? ring.arcSlots() : sectors, arc), "light rim outside the current slot at " + x + "," + y);
+					require(part == current || nearDivider(dx, dy, arc ? ring.arcSlots() : sectors, arc), "bronze rim outside the current slot at " + x + "," + y);
 				}
 				if (layers[1][i] != 0) {
 					glow++;
-					require(part == hovered && (layers[0][i] == WheelRingArt.WELL || layers[0][i] == WheelRingArt.WELL_EDGE)
-									&& layers[1][i] == (layers[0][i] == WheelRingArt.WELL ? WheelRingArt.GLOW : WheelRingArt.GLOW_EDGE),
-							"the glow lies on the hovered well alone, in its two steps, at " + x + "," + y);
+					require(part == hovered && (layers[0][i] == WheelRingArt.BODY || layers[0][i] == WheelRingArt.BODY_ALT)
+									&& layers[1][i] == (layers[0][i] == WheelRingArt.BODY ? WheelRingArt.GLOW : WheelRingArt.GLOW_ALT),
+							"the glow lies on the hovered body alone, in its checker, at " + x + "," + y);
+				}
+				if (layers[0][i] == WheelRingArt.CLASP || layers[0][i] == WheelRingArt.CLASP_LIGHT) {
+					clasps++;
+					require(!arc && part != hovered && part != current, "a clasp stays in the hovered or current slot's rim at " + x + "," + y);
 				}
 				if (layers[0][i] != 0 && arc) {
 					require(part >= 0 && r < WheelExtraRowRules.OUTER_RADIUS, "the arc keeps to its slots and band at " + x + "," + y);
@@ -139,8 +172,10 @@ public final class WheelFramesSmokeTest {
 		}
 		require(hoveredRim > 100 && currentRim > 100 && glow > 300, "the hovered and current slots show: " + hoveredRim + ", "
 				+ currentRim + ", " + glow);
-		require(WheelRingArt.GLOW_EDGE >>> 24 > WheelRingArt.GLOW >>> 24 && (WheelRingArt.GLOW & 0xFFFFFF) == 0xFFFFFF,
-				"the glow is white for its tint, brighter at the well's edge");
+		// sector 0 runs from the top to the upper left, sector 1 on to the lower left: the top and left clasps give way
+		require(clasps == 4 * 8, "the four clasps clear of the hovered and current slots stay: " + clasps + " pixels");
+		require(WheelRingArt.GLOW >>> 24 > WheelRingArt.GLOW_ALT >>> 24 && (WheelRingArt.GLOW & 0xFFFFFF) == 0xFFFFFF,
+				"the glow is white for its tint, in the checker's two steps");
 		for (int n = 1; n <= 12; n++) {
 			for (int k = 0; k < 64; k++) {
 				double angle = (k + 0.37) * 2 * Math.PI / 64;
@@ -220,8 +255,8 @@ public final class WheelFramesSmokeTest {
 			for (int x = 0; x < side; x++) {
 				int here = art[y * side + x];
 				if (here != 0) {
-					require(transparentNeighbour(art, side, x, y) == (here == WheelRingArt.INK),
-							"at 0.7 the edge is still one ink pixel at " + x + "," + y);
+					require(transparentNeighbour(art, side, x, y) ? here == WheelRingArt.INK || here == WheelRingArt.CLASP
+									: here != WheelRingArt.INK, "at 0.7 the edge is still one ink pixel at " + x + "," + y);
 					ink += here == WheelRingArt.INK ? 1 : 0;
 				}
 			}
@@ -234,29 +269,36 @@ public final class WheelFramesSmokeTest {
 		require(atlas.getWidth() == SlotFrameAtlas.TEXTURE_WIDTH && atlas.getHeight() == SlotFrameAtlas.TEXTURE_HEIGHT, "the atlas is 256 x 96");
 		for (SlotFrameAtlas.Frame frame : SlotFrameAtlas.Frame.values()) {
 			int s = frame.size;
-			require(symmetric(atlas, frame.u, frame.v, s, s, true), frame + " is the same on all four sides");
+			// the ink, the rim and a 22 px frame's dark band are even all round; the well inside them is a one pixel checker
+			int well = s == SlotFrameAtlas.CELL ? 3 : 2;
+			require(even(atlas, frame.u, frame.v, s, well), frame + " is the same on all four sides, its well a checker");
 			require(alpha(atlas, frame.u, frame.v) == 0 && alpha(atlas, frame.u + 1, frame.v) == 0
 					&& alpha(atlas, frame.u, frame.v + 1) == 0, frame + ": its corners are cut");
 			int outer = atlas.getRGB(frame.u + s / 2, frame.v);
 			if (frame == SlotFrameAtlas.Frame.PULSE) {
-				require((outer & 0xFFFFFF) == 0xFFF4B0 && alpha(atlas, frame.u + s / 2, frame.v + 1) == 0,
-						"the pick pulse is the frame's outer row alone");
+				require(outer == 0xD2DFC06A && alpha(atlas, frame.u + s / 2, frame.v + 1) == 0,
+						"the pick pulse is the frame's outer row alone, in translucent pale gold");
 				continue;
 			}
-			require((outer & 0xFFFFFF) == 0x090B11 && outer >>> 24 == 255, frame + ": an ink outline");
+			require(outer == 0xFF120F0C, frame + ": a warm ink outline");
 			int rim = atlas.getRGB(frame.u + s / 2, frame.v + 1);
 			int pin = atlas.getRGB(frame.u + 1, frame.v + 2);
-			require(rim >>> 24 == 255 && pin >>> 24 == 255 && pin != rim, frame + ": a one pixel rim with pins on the cut corners");
+			boolean resting = frame == SlotFrameAtlas.Frame.COOLDOWN || frame == SlotFrameAtlas.Frame.UNUSABLE
+					|| frame == SlotFrameAtlas.Frame.LOCKED;
+			require(rim >>> 24 == 255 && pin >>> 24 == 255 && (resting ? pin == rim : pin != rim),
+					frame + (resting ? ": a plain one pixel rim, no pins on a slot that cannot act"
+							: ": a one pixel rim with bronze pins on the cut corners"));
 			boolean open = frame == SlotFrameAtlas.Frame.PICKED || frame == SlotFrameAtlas.Frame.PICKED_HELD
 					|| frame == SlotFrameAtlas.Frame.PICKED_TINT || frame == SlotFrameAtlas.Frame.PICKED_HELD_LIT;
 			int middle = atlas.getRGB(frame.u + s / 2, frame.v + s / 2);
-			require(open ? middle >>> 24 == 0 : middle >>> 24 == 210, frame + (open ? ": open in the middle" : ": a translucent well"));
+			int wellAlpha = frame == SlotFrameAtlas.Frame.LOCKED ? 0xD2 : 0xCA;
+			require(open ? middle >>> 24 == 0 : middle >>> 24 == wellAlpha, frame + (open ? ": open in the middle" : ": a translucent well"));
 			require(colours(atlas, frame.u, frame.v, s, s).size() <= 7, frame + ": a few stepped tones, no gradient");
 		}
 		int normalRim = atlas.getRGB(SlotFrameAtlas.Frame.NORMAL.u + 10, SlotFrameAtlas.Frame.NORMAL.v + 1);
 		int hoveredRim = atlas.getRGB(SlotFrameAtlas.Frame.HOVERED.u + 11, SlotFrameAtlas.Frame.HOVERED.v + 1);
-		require(saturation(normalRim) < 0.35F && hue(hoveredRim) > 35 && hue(hoveredRim) < 55,
-				"a cold steel rim at rest, a gold one hovered");
+		require(normalRim == 0xFF443E38 && saturation(normalRim) < 0.35F && hue(hoveredRim) > 35 && hue(hoveredRim) < 55,
+				"a basalt rim at rest, a gold one hovered");
 		for (SlotFrameAtlas.Paper paper : SlotFrameAtlas.Paper.values()) {
 			require(symmetric(atlas, paper.u(), paper.v(), 18, 18, true) && alpha(atlas, paper.u(), paper.v()) == 0
 					&& alpha(atlas, paper.u() + 9, paper.v() + 9) == 255, "the paper slot " + paper + " is even, cut and filled");
@@ -264,7 +306,7 @@ public final class WheelFramesSmokeTest {
 		for (SlotFrameAtlas.PaperOverlay overlay : SlotFrameAtlas.PaperOverlay.values()) {
 			if (overlay == SlotFrameAtlas.PaperOverlay.STRIKE) {
 				for (int i = 3; i < 15; i++) {
-					require((atlas.getRGB(overlay.u() + i, overlay.v() + i) & 0xFFFFFF) == 0xD93442, "the strike runs corner to corner");
+					require((atlas.getRGB(overlay.u() + i, overlay.v() + i) & 0xFFFFFF) == 0xB53842, "the strike runs corner to corner");
 				}
 				continue;
 			}
@@ -294,9 +336,13 @@ public final class WheelFramesSmokeTest {
 				&& SlotFrameAtlas.veilRows(3) == 16 && SlotFrameAtlas.veilRows(0.5F) == 8 && SlotFrameAtlas.veilRows(0.01F) == 1,
 				"the veil covers the cooldown still to run, in whole rows from the bottom");
 		String frames = compact(source("client/ui/hud_power/SlotFrames.java"));
-		require(frames.contains("publicstaticfinalintVEIL=0xAA090C14;") && frames.contains("publicstaticfinalintVEIL_EDGE=0xFFD8EAFF;")
-						&& frames.contains("guiGraphics.fill(x,top,x+SlotFrameAtlas.ICON,top+1,VEIL_EDGE);"),
+		require(frames.contains("publicstaticfinalintVEIL=0xA80B0D12;") && frames.contains("publicstaticfinalintVEIL_EDGE=0xE69AA8BA;")
+						&& frames.contains("renderVeil(guiGraphics,iconX,iconY,ratio,VEIL,VEIL_EDGE);")
+						&& frames.contains("guiGraphics.fill(x,top,x+SlotFrameAtlas.ICON,top+1,edge);"),
 				"a dark veil that keeps the icon readable, its top row lit (not the old white wash)");
+		require(frames.contains("publicstaticfinalintPAPER_VEIL=0xA0141720;") && frames.contains("publicstaticfinalintPAPER_VEIL_EDGE=0xFF8FA0B5;")
+						&& frames.contains("renderVeil(guiGraphics,iconX,iconY,ratio,PAPER_VEIL,PAPER_VEIL_EDGE);"),
+				"a paper slot's veil, lighter on the white page");
 	}
 
 	private static void verifyHollowReadout() {
@@ -528,6 +574,32 @@ public final class WheelFramesSmokeTest {
 			}
 		}
 		return set;
+	}
+
+	/**
+	 * Whether a frame of side {@code s} is the same on all four sides: turned half round and mirrored on its diagonal
+	 * everywhere, and mirrored across and down from its edge to {@code well} pixels in. Inside that, each well pixel differs
+	 * from the one to its right and the one below it.
+	 */
+	private static boolean even(BufferedImage im, int u, int v, int s, int well) {
+		for (int y = 0; y < s; y++) {
+			for (int x = 0; x < s; x++) {
+				int here = im.getRGB(u + x, v + y);
+				if (here != im.getRGB(u + s - 1 - x, v + s - 1 - y) || here != im.getRGB(u + y, v + x)) {
+					return false;
+				}
+				int depth = Math.min(Math.min(x, s - 1 - x), Math.min(y, s - 1 - y));
+				if (depth < well) {
+					if (here != im.getRGB(u + s - 1 - x, v + y)) {
+						return false;
+					}
+				}
+				else if (here >>> 24 != 0 && (here == im.getRGB(u + x + 1, v + y) || here == im.getRGB(u + x, v + y + 1))) {
+					return false;
+				}
+			}
+		}
+		return true;
 	}
 
 	private static boolean symmetric(BufferedImage im, int u, int v, int w, int h, boolean vertically) {

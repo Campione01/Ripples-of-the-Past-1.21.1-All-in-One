@@ -650,7 +650,7 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 	}
 
 	/**
-	 * The hovered well's glow: the tint an add-on gives the hovered ability (AbilitySelectionVisualPolicies), else the
+	 * The hovered body's glow: the tint an add-on gives the hovered ability (AbilitySelectionVisualPolicies), else the
 	 * Stand's colour.
 	 */
 	private static int glowTint(@Nullable AbilityConditionCheck hovered, int textColor) {

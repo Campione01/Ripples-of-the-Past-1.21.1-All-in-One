@@ -15,7 +15,7 @@ import net.minecraft.resources.ResourceLocation;
 
 /**
  * The R775 ring as WheelRingArt paints it, texel for GUI pixel at the wheel's scale, in two textures: the ring and the arc,
- * then the hovered well's glow, drawn in the glow's tint. Painted again only when what the ring shows or its scale changes.
+ * then the hovered body's glow, drawn in the glow's tint. Painted again only when what the ring shows or its scale changes.
  */
 final class WheelRingTexture {
 	private static final ResourceLocation ART = JojoMod.resLoc("dynamic/ability_wheel_ring_art");

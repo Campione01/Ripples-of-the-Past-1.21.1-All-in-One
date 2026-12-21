@@ -5,7 +5,7 @@ package rotp.core.client.ui.hud_power;
  * flat fills), and the bar's two pulses. Kept free of client classes for the tests.
  */
 public final class SkillBarFrames {
-	/** The held-ready corner pins: two frames of 4 ticks. */
+	/** The held-ready ring, its rim and corner pins lit every other beat: two frames of 4 ticks. */
 	public static final long HELD_PULSE_MILLIS = 200L;
 	/** The pick pulse on the picked slot's outline while the bar selects: 0xFF, 0xAA, 0x55, then off, in 10 ticks. */
 	public static final float PICK_PULSE_TICKS = 10.0F;
@@ -49,7 +49,7 @@ public final class SkillBarFrames {
 		return PICK_PULSE_ALPHA[Math.min(step, PICK_PULSE_ALPHA.length - 1)];
 	}
 
-	/** Whether the held-ready pins are lit at this time. */
+	/** Whether the held-ready rim and pins are lit at this time. */
 	public static boolean heldLit(long millis) {
 		return millis / HELD_PULSE_MILLIS % 2 == 1;
 	}

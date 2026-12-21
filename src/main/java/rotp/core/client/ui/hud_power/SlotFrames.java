@@ -15,8 +15,11 @@ import net.minecraft.util.Mth;
 public final class SlotFrames {
 	public static final ResourceLocation TEXTURE = JojoMod.resLoc(SlotFrameAtlas.TEXTURE);
 	/** The cooldown still to run, a dark veil over the icon from below that keeps it readable, its top row lit. */
-	public static final int VEIL = 0xAA090C14;
-	public static final int VEIL_EDGE = 0xFFD8EAFF;
+	public static final int VEIL = 0xA80B0D12;
+	public static final int VEIL_EDGE = 0xE69AA8BA;
+	/** The same on a paper slot: lighter, so that the icon still reads on the white page. */
+	public static final int PAPER_VEIL = 0xA0141720;
+	public static final int PAPER_VEIL_EDGE = 0xFF8FA0B5;
 
 	private SlotFrames() {}
 
@@ -28,6 +31,14 @@ public final class SlotFrames {
 	/** A frame round a 16 px icon whose top-left corner is at (iconX, iconY). */
 	public static void renderFrameAround(PoseStack pose, float iconX, float iconY, SlotFrameAtlas.Frame frame, int tint) {
 		renderFrame(pose, iconX - frame.inset(), iconY - frame.inset(), frame, tint);
+	}
+
+	/** The skill bar's connected row under {@code slots} slots, the first of them at (x, y) as the bar places its slots. */
+	public static void renderRow(PoseStack pose, float x, float y, int slots, int tint) {
+		SlotFrameAtlas.Sprite row = SlotFrameAtlas.Sprite.ROW;
+		for (int[] piece : SlotFrameAtlas.rowPieces(slots)) {
+			blit(pose, x + piece[0], y, row.u + piece[1], row.v, piece[2], row.height, tint);
+		}
 	}
 
 	public static void renderSprite(PoseStack pose, float x, float y, SlotFrameAtlas.Sprite sprite) {
@@ -65,6 +76,15 @@ public final class SlotFrames {
 
 	/** Over a 16 px icon at (iconX, iconY): the cooldown still to run, veiled from below, the veil's top row lit. */
 	public static void renderCooldownVeil(GuiGraphics guiGraphics, float iconX, float iconY, float ratio) {
+		renderVeil(guiGraphics, iconX, iconY, ratio, VEIL, VEIL_EDGE);
+	}
+
+	/** The cooldown veil over the icon of a paper slot. */
+	public static void renderPaperCooldownVeil(GuiGraphics guiGraphics, float iconX, float iconY, float ratio) {
+		renderVeil(guiGraphics, iconX, iconY, ratio, PAPER_VEIL, PAPER_VEIL_EDGE);
+	}
+
+	private static void renderVeil(GuiGraphics guiGraphics, float iconX, float iconY, float ratio, int veil, int edge) {
 		int rows = SlotFrameAtlas.veilRows(ratio);
 		if (rows <= 0) {
 			return;
@@ -72,8 +92,8 @@ public final class SlotFrames {
 		int x = Mth.floor(iconX);
 		int bottom = Mth.floor(iconY) + SlotFrameAtlas.ICON;
 		int top = bottom - rows;
-		guiGraphics.fill(x, top, x + SlotFrameAtlas.ICON, bottom, VEIL);
-		guiGraphics.fill(x, top, x + SlotFrameAtlas.ICON, top + 1, VEIL_EDGE);
+		guiGraphics.fill(x, top, x + SlotFrameAtlas.ICON, bottom, veil);
+		guiGraphics.fill(x, top, x + SlotFrameAtlas.ICON, top + 1, edge);
 	}
 
 	private static void blit(PoseStack pose, float x, float y, int u, int v, int width, int height, int tint) {
