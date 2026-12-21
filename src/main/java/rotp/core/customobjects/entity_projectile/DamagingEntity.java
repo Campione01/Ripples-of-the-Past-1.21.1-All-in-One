@@ -268,11 +268,20 @@ public abstract class DamagingEntity extends Projectile implements IEntityWithCo
 			}
 			else if (!EventHooks.onProjectileImpact(this, result)) {
 				onHit(result);
+				// Both sides must advance past a settled limb, including handlers that never call super.
+				if (result instanceof EntityHitResult hit && !defersEntityHit(hit)) {
+					recordSettledContact(hit.getEntity());
+				}
 			}
 		}
 	}
 
 	protected void onFlightMiss(HitResult miss) {}
+
+	/** True only while this impact is pending and must be offered again on a later tick. */
+	protected boolean defersEntityHit(EntityHitResult hit) {
+		return false;
+	}
 
 	protected HitResult[] rayTrace() {
 		return rayTrace(ClipContext.Block.COLLIDER);
@@ -305,7 +314,7 @@ public abstract class DamagingEntity extends Projectile implements IEntityWithCo
 		return new HitResult[] { new EntityHitResult(hit.contact(), hit.hitPoint()) };
 	}
 
-	/** Call after a hit is accepted or refused. A deferred impact must remain eligible on resume. */
+	/** For hits outside checkHit, such as additional contacts in an area attack. */
 	protected final void recordSettledContact(Entity contact) {
 		if (overlappingMultipart != null) {
 			Entity body = TargetContacts.owner(contact);
@@ -334,7 +343,6 @@ public abstract class DamagingEntity extends Projectile implements IEntityWithCo
 			Entity target = TargetContacts.owner(contact);
 			LivingEntity owner = getOwner();
 			boolean entityHurt = hurtTarget(contact, owner);
-			recordSettledContact(contact);
 			int prevTargetFireTimer = target.getRemainingFireTicks();
 			if (ignitesTargetAfterHit()) {
 				target.igniteForSeconds(5);
