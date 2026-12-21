@@ -56,6 +56,7 @@ public final class NetworkPayloadSafetySmokeTest {
 		ActionGenerationSequenceSmokeTest.run();
 		ClientEntityActionSyncQueueSmokeTest.run();
 		StandItemUseProtocolSmokeTest.run();
+		ClientTypesInCommonSignaturesSmokeTest.run();
 	}
 
 	private static void testBoundedCollectionCodec() {
