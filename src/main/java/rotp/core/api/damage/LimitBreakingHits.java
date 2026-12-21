@@ -37,11 +37,13 @@ import rotp.core.api.stand.StandSlots;
 import rotp.core.core.JojoMod;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.powersystem.playerpower.PlayerPower;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 
 /** The lifetime of a single outgoing hit, including a part forwarding it to its body. */
 @EventBusSubscriber(modid = JojoMod.MOD_ID)
 public final class LimitBreakingHits {
 	private static final ThreadLocal<Hit> CURRENT = new ThreadLocal<>();
+	private static final ThreadLocal<DamageSource> STAND_ATTACK = new ThreadLocal<>();
 	private static final StackWalker CALLERS = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
 	private static final TagKey<EntityType<?>> BOSSES = TagKey.create(Registries.ENTITY_TYPE, ResourceLocation.parse("c:bosses"));
 	private static final TagKey<EntityType<?>> OWN_RULES = TagKey.create(Registries.ENTITY_TYPE, JojoMod.resLoc("keeps_own_damage_rules"));
@@ -83,24 +85,54 @@ public final class LimitBreakingHits {
 				|| source.is(DamageTypes.MOB_ATTACK) || source.is(DamageTypes.MOB_ATTACK_NO_AGGRO)) {
 			return hurt(contact, source, amount);
 		}
-		return contact.hurt(source, amount);
+		return dispatch(source, () -> contact.hurt(source, amount));
+	}
+
+	/** Only a Stand dealing this hit can answer for its user. A nested hit hides its caller. */
+	private static boolean dispatch(DamageSource source, BooleanSupplier original) {
+		DamageSource outer = STAND_ATTACK.get();
+		DamageSource current = source.getDirectEntity() instanceof StandEntity ? source : null;
+		if (current == outer) return original.getAsBoolean();
+		STAND_ATTACK.set(current);
+		try {
+			return original.getAsBoolean();
+		}
+		finally {
+			if (outer == null) STAND_ATTACK.remove();
+			else STAND_ATTACK.set(outer);
+		}
+	}
+
+	/** Null means the Stand keeps its ordinary visibility. This does not change its render or tracking flags. */
+	@Nullable
+	public static Boolean attackVisibility(StandEntity stand, boolean asEnemy) {
+		DamageSource source = STAND_ATTACK.get();
+		if (source == null || source.getDirectEntity() != stand) return null;
+		LivingEntity user = stand.getUser();
+		if (user == null) return null;
+		// Vanilla canBeSeenByAnyone checks life and spectator state, but not invisibility.
+		boolean seen = !user.isInvisible() && (asEnemy ? user.canBeSeenAsEnemy() : user.canBeSeenByAnyone());
+		Hit hit = CURRENT.get();
+		if (!seen && hit != null && hit.source == source) hit.hiddenAttacker = true;
+		return seen;
 	}
 
 	public static boolean hurt(Entity contact, DamageSource source, float amount, BooleanSupplier original) {
-		if (!(contact.level() instanceof ServerLevel level) || FateLedger.isApplying() || FateLedger.isFate(source)
-				|| !DefencePiercing.piercesDamageCaps(source)) {
-			return original.getAsBoolean();
+		if (!(contact.level() instanceof ServerLevel level)) return original.getAsBoolean();
+		if (FateLedger.isApplying() || FateLedger.isFate(source) || !DefencePiercing.piercesDamageCaps(source)) {
+			return dispatch(source, original);
 		}
 		Hit outer = CURRENT.get();
 		if (outer != null && outer.source == source && outer.contact == contact) return original.getAsBoolean();
 		Hit hit = new Hit(contact, source, amount, level, outer);
 		CURRENT.set(hit);
 		try {
-			boolean accepted = original.getAsBoolean();
-			if (!accepted && hit.before != null && !hit.entered && hit.before.unchanged(hit.body)) {
+			boolean accepted = dispatch(source, original);
+			// A creature that rejected an unseen attacker did not impose a damage cap.
+			if (!accepted && hit.before != null && !hit.hiddenAttacker && !hit.entered && hit.before.unchanged(hit.body)) {
 				// The boss refused. Only a blow it accepts itself may finish it.
 				hit.retry = true;
-				return ((BaseDamage) hit.body).jojo_ripples$baseHurt(source, hit.cap(hit.amount));
+				return dispatch(source, () -> ((BaseDamage) hit.body).jojo_ripples$baseHurt(source, hit.cap(hit.amount)));
 			}
 			return accepted;
 		}
@@ -158,6 +190,7 @@ public final class LimitBreakingHits {
 		final Snapshot before;
 		final Hit parent;
 		boolean entered;
+		boolean hiddenAttacker;
 		boolean decided;
 		float landing;
 		int masked;

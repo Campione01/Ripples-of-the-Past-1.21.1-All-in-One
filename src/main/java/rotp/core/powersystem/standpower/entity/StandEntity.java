@@ -24,6 +24,7 @@ import rotp.core.JojoModLivingVariables;
 import rotp.core.JojoModConfig;
 import rotp.core.api.creature.MobStandAI;
 import rotp.core.api.damage.DefencePiercing;
+import rotp.core.api.damage.LimitBreakingHits;
 import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.interplay.Element;
 import rotp.core.api.interplay.Interplay;
@@ -3027,7 +3028,15 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	
 	@Override
 	public boolean canBeSeenByAnyone() {
+		Boolean seen = LimitBreakingHits.attackVisibility(this, false);
+		if (seen != null) return seen;
 		return isVisibleForAll() && super.canBeSeenByAnyone();
+	}
+
+	@Override
+	public boolean canBeSeenAsEnemy() {
+		Boolean enemy = LimitBreakingHits.attackVisibility(this, true);
+		return enemy != null ? enemy : super.canBeSeenAsEnemy();
 	}
 	
 	
