@@ -191,11 +191,12 @@ public final class HoverTipSmokeTest {
 	}
 
 	// R773 text rules: a setting's small text is one line and its hover box text is in all three languages; the other
-	// languages keep their own long text, so their hover is empty; none of the rules' banned words in this text
+	// languages keep their own long text, so their hover is empty, except the languages translated in R775, which carry the
+	// hover text of en_us in their own words; none of the rules' banned words in this text
 	private static void verifyText() {
 		Map<String, JsonObject> langs = new LinkedHashMap<>();
 		for (String locale : List.of("en_us", "zh_cn", "zh_tw", "en_pt", "es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br",
-				"ru_ru", "uk_ua")) {
+				"ru_ru", "uk_ua", "de_de", "fr_fr", "ko_kr")) {
 			langs.put(locale, lang(locale));
 		}
 		Set<String> hovers = new TreeSet<>();
@@ -212,8 +213,17 @@ public final class HoverTipSmokeTest {
 				require(lang.has(small) && !lang.get(small).getAsString().contains("\n"), locale + " " + small + " is one line");
 			}
 		}
+		List<String> translated = List.of("es_es", "es_ve", "ja_jp", "ru_ru", "uk_ua", "de_de", "fr_fr", "ko_kr");
 		for (Map.Entry<String, JsonObject> other : langs.entrySet()) {
-			if (!List.of("en_us", "zh_cn", "zh_tw").contains(other.getKey())) {
+			if (translated.contains(other.getKey())) {
+				JsonObject lang = other.getValue();
+				for (String key : hovers) {
+					String small = key.substring(0, key.length() - ".hover".length()) + ".tooltip";
+					require(lang.has(key), other.getKey() + " has " + key);
+					require(lang.has(small) && !lang.get(small).getAsString().contains("\n"), other.getKey() + " " + small + " is one line");
+				}
+			}
+			else if (!List.of("en_us", "zh_cn", "zh_tw").contains(other.getKey())) {
 				for (String key : other.getValue().keySet()) {
 					require(!key.endsWith(".hover") || other.getValue().get(key).getAsString().isEmpty(),
 							other.getKey() + " " + key + " is left empty: its own small text is whole");

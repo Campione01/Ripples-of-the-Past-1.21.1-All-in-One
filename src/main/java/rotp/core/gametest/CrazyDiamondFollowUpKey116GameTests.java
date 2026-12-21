@@ -479,14 +479,14 @@ public final class CrazyDiamondFollowUpKey116GameTests {
 	}
 
 	// 1.16 ModStandsInit :634-641 and assets\jojo: locale, then the names of crazy_diamond_misshape_face, _arms and _legs
-	// (en_us where 1.16 had none), and the SHA-1 of their textures\action icons
+	// (en_us where 1.16 had none; ja_jp is translated since R775), and the SHA-1 of their textures\action icons
 	private static final String[][] MISSHAPE_NAMES_116 = {
 			{ "en_us", "Misshape face", "Misshape arms", "Misshape legs" },
 			{ "en_pt", "Misshape face", "Misshape arms", "Misshape legs" },
 			{ "es_es", "Cara deformada", "Brazos deformes", "Piernas deformes" },
 			{ "es_ve", "Deformar cara", "Deformar brazos", "Deformar piernas" },
 			{ "it_it", "Misshape face", "Misshape arms", "Misshape legs" },
-			{ "ja_jp", "Misshape face", "Misshape arms", "Misshape legs" },
+			{ "ja_jp", "顔を歪める", "腕を歪める", "脚を歪める" },
 			{ "lzh", "畸形的臉", "畸形的手臂", "畸形的腿" },
 			{ "pt_br", "Rosto Desformado", "Braços Desformados", "Pernas Desformadas" },
 			{ "ru_ru", "Деформировать лицо", "Деформировать руки", "Деформировать ноги" },

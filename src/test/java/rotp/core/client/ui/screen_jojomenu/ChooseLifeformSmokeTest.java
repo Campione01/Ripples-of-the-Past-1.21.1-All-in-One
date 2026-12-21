@@ -655,10 +655,16 @@ public final class ChooseLifeformSmokeTest {
 		String comment = option.getSpec().getComment();
 		check(comment != null && comment.contains(String.join("\n", LifeformBudgetConfig.UNDEAD_COMMENT)),
 				"the file keeps its own comment: " + comment);
-		for (String other : List.of("es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br", "ru_ru", "uk_ua")) {
+		for (String other : List.of("it_it", "lzh", "pt_br")) {
 			com.google.gson.JsonObject lang = langFile(other);
 			check(lang.has("jojo.config.goldExperience.maxWidth") && english.get(key).equals(lang.get(key))
 					&& english.get(key + ".tooltip").equals(lang.get(key + ".tooltip")), other + " names the option in English");
+		}
+		// the languages translated in R775 name it in their own words
+		for (String other : List.of("de_de", "es_es", "es_ve", "fr_fr", "ja_jp", "ko_kr", "ru_ru", "uk_ua")) {
+			com.google.gson.JsonObject lang = langFile(other);
+			check(lang.has(key) && !lang.get(key).getAsString().isBlank() && lang.has(key + ".tooltip")
+					&& !lang.get(key + ".tooltip").getAsString().isBlank(), other + " names the option");
 		}
 
 		String screen = compact(source("client/ui/screen_jojomenu/GoldExperienceChooseLifeformScreen.java"));

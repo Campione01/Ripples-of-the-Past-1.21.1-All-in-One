@@ -21,7 +21,7 @@ public final class OfficialParitySmokeTest {
 	private static final Path ROOT = Path.of(System.getProperty("user.dir"));
 	private static final Path CLIENT = ROOT.resolve("src/main/java/rotp/core/client");
 	private static final List<String> LANGS = List.of("en_pt", "en_us", "es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br",
-			"ru_ru", "uk_ua", "zh_cn", "zh_tw");
+			"ru_ru", "uk_ua", "zh_cn", "zh_tw", "de_de", "fr_fr", "ko_kr");
 	private static final List<String> NEW_KEYS = List.of("jojo.config.standExpMultiplier", "jojo.config.standExpMultiplier.tooltip",
 			"jojo_ripples.config.client.standExpBar", "jojo_ripples.config.client.standExpBar.tooltip",
 			"jojo_ripples.clock.sunset_in", "jojo_ripples.stand_skins.authors",

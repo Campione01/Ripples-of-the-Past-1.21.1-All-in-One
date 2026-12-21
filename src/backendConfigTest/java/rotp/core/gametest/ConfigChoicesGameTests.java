@@ -51,7 +51,7 @@ import rotp.core.core.JojoMod;
 public final class ConfigChoicesGameTests {
 	private static final String NAMESPACE = CommonConfigEditorGameTests.NAMESPACE;
 	private static final List<String> LOCALES = List.of("en_us", "en_pt", "es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br",
-			"ru_ru", "uk_ua", "zh_cn", "zh_tw");
+			"ru_ru", "uk_ua", "zh_cn", "zh_tw", "de_de", "fr_fr", "ko_kr");
 
 	private ConfigChoicesGameTests() {}
 

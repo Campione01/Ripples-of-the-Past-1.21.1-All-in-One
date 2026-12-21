@@ -19,7 +19,7 @@ import rotp.core.client.ui.hud_power.PaperSlotRules;
 public final class SkillListLayoutSmokeTest {
 	private static final String LANG = "src/main/resources/assets/jojo_ripples/lang/";
 	private static final List<String> LANGUAGES = List.of("en_us", "en_pt", "es_es", "es_ve", "it_it", "pt_br", "ru_ru",
-			"uk_ua", "ja_jp", "zh_cn", "zh_tw", "lzh");
+			"uk_ua", "ja_jp", "zh_cn", "zh_tw", "lzh", "de_de", "fr_fr", "ko_kr");
 	// the screen's controls box (StandSkillsScreen: 101 wide text, ScrollingText 31 high, 9 a line, 3 of padding)
 	private static final int CONTROLS_WIDTH = 101;
 	private static final int CONTROLS_HEIGHT = 31;

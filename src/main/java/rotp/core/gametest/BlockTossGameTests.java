@@ -106,7 +106,7 @@ public final class BlockTossGameTests {
 	private static final List<String> WITHOUT_THE_SKILL = List.of("gold_experience", "magicians_red", "silver_chariot",
 			"hierophant_green", "boy_ii_man", "mr_president");
 	private static final List<String> LANGUAGES = List.of("en_us", "en_pt", "es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br", "ru_ru",
-			"uk_ua", "zh_cn", "zh_tw");
+			"uk_ua", "zh_cn", "zh_tw", "de_de", "fr_fr", "ko_kr");
 
 	private BlockTossGameTests() {}
 

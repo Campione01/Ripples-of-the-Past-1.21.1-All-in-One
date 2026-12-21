@@ -71,7 +71,7 @@ public final class KeybindLangGameTests {
 	// R149 N6: jojo_ripples.screen.edit_hud_layout must not carry a "not yet implemented" marker in any locale
 	private static final String EDIT_HUD_LAYOUT = JojoMod.MOD_ID + ".screen.edit_hud_layout";
 	private static final String[] LOCALES = {
-		"en_us", "en_pt", "es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br", "ru_ru", "uk_ua", "zh_cn", "zh_tw"
+		"en_us", "en_pt", "es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br", "ru_ru", "uk_ua", "zh_cn", "zh_tw", "de_de", "fr_fr", "ko_kr"
 	};
 	// locales R149 gave their own jojo_ripples.key.meditation translation for
 	private static final String[] MEDITATION_LOCALES = { "es_es", "es_ve", "ja_jp", "lzh" };
@@ -115,7 +115,8 @@ public final class KeybindLangGameTests {
 		expect(wrong, "pt_br", ptBr, EDIT_HUD_LAYOUT, "Editar Layout das Hotbars");
 		expect(wrong, "zh_tw", zhTw, EDIT_HUD_LAYOUT, "編輯快捷欄佈局");
 		expect(wrong, "zh_tw", zhTw, MEDITATION, "波紋冥想快捷鍵");
-		expect(wrong, "uk_ua", ukUa, EDIT_HUD_LAYOUT, null);
+		// no entry in 1.16; translated in R775
+		expect(wrong, "uk_ua", ukUa, EDIT_HUD_LAYOUT, "Редагувати керування");
 		helper.assertTrue(wrong.isEmpty(), "not the 1.16 text: " + wrong);
 		helper.succeed();
 	}
