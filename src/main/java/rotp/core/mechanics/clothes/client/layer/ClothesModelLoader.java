@@ -1,6 +1,5 @@
 package rotp.core.mechanics.clothes.client.layer;
 
-import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -15,7 +14,6 @@ import rotp.core.util.functions.StringUtil;
 import rotp.core.compat.v1_21_4.missingmethods.Zone;
 import rotp.core.compat.v1_21_4.missingmethods._ProfilerFiller;
 import com.google.gson.JsonElement;
-import com.google.gson.JsonParseException;
 
 import net.minecraft.client.model.geom.builders.LayerDefinition;
 import net.minecraft.resources.ResourceLocation;
@@ -62,15 +60,22 @@ public class ClothesModelLoader extends SimplePreparableReloadListener<Map<Resou
 					ResourceLocation resourcePathFull = resourceEntry.getKey();
 					ResourceLocation modelPath = resourcePathFull.withPath(
 							StringUtil.trimEnding(resourceEntry.getKey().getPath(), EXTENSION).substring(DIR.length() + 1));
-					try (var reader = resourceEntry.getValue().openAsReader()) {
-						JsonElement json = JSONUtil.parse(reader);
-						LayerDefinition model = ParseModEntityModel.parse(json, format.format());
-						models.put(modelPath, model);
+					try {
+						JsonElement json;
+						try (var reader = resourceEntry.getValue().openAsReader()) {
+							json = JSONUtil.parse(reader);
+						}
+						if (json != null) {
+							LayerDefinition model = ParseModEntityModel.parse(json, format.format());
+							models.put(modelPath, model);
+						}
+						else {
+							JojoMod.getLogger().error("Failed to parse JSON of model {}", resourcePathFull);
+						}
 					}
-					catch (IOException | JsonParseException | IllegalArgumentException e) {
-						throw new IllegalStateException(String.format(
-								"Failed to parse clothes model %s from resource %s in pack %s (dir=%s, format=%s)",
-								modelPath, resourcePathFull, resourceEntry.getValue().sourcePackId(), DIR, format.format()), e);
+					catch (Exception e) {
+						JojoMod.getLogger().error("Failed to parse clothes model {} from resource {} in pack {} (dir={}, format={})",
+								modelPath, resourcePathFull, resourceEntry.getValue().sourcePackId(), DIR, format.format(), e);
 					}
 				}
 			}

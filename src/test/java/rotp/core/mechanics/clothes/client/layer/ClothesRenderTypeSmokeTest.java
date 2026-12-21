@@ -3,34 +3,81 @@ package rotp.core.mechanics.clothes.client.layer;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
- * RA-54: clothes lie flat on the skin's boxes. Iris draws opaque types before the translucent player skin, which then
- * covered a cut-out jacket; the clothes type keeps the cut-out class and adds a polygon offset that wins the depth.
+ * R775 live re-check CLOTHES-1: without Iris the clothes draw with exactly the official cut-out type and no layering
+ * state (a slope offset pulled the grazing side faces of the nested inner layers through the outer coat). With Iris
+ * loaded the same type carries a constant depth bias only (factor 0, a few steps), because Iris draws the translucent
+ * skin after the cut-out clothes.
  */
 public final class ClothesRenderTypeSmokeTest {
 	private static final String PACKAGE = "src/main/java/rotp/core/mechanics/clothes/client/layer/";
+	private static final String[] DEPTH_TRICKS = {
+			"POLYGON_OFFSET_LAYERING", "VIEW_OFFSET_Z_LAYERING", "LayeringStateShard", "setLayeringState", "polygonOffset"};
+	private static final String[] OFFICIAL_STATE = {
+			"DefaultVertexFormat.NEW_ENTITY, VertexFormat.Mode.QUADS, 1536, true, false,",
+			".setShaderState(RENDERTYPE_ENTITY_CUTOUT_NO_CULL_SHADER)",
+			".setTextureState(new TextureStateShard(texture, false, false))",
+			".setTransparencyState(NO_TRANSPARENCY)",
+			".setCullState(NO_CULL)",
+			".setLightmapState(LIGHTMAP)",
+			".setOverlayState(OVERLAY)",
+			".createCompositeState(true)"};
 
 	private ClothesRenderTypeSmokeTest() {}
 
 	public static void main(String[] args) throws IOException {
-		String layer = code("HumanoidClothesLayer.java");
-		check(!layer.contains("RenderType.entityCutoutNoCull("), "the clothes layer draws a vanilla cut-out type on the skin again");
-		check(count(layer, ".getBuffer(ClothesRenderTypes.clothes(texturePath));") == 2,
-				"the clothes layer must draw third person and the first-person arm with the clothes type");
-		String types = code("ClothesRenderTypes.java");
-		for (String pin : new String[] {
-				".setShaderState(RENDERTYPE_ENTITY_CUTOUT_NO_CULL_SHADER)",
-				".setTransparencyState(NO_TRANSPARENCY)",
-				".setLayeringState(POLYGON_OFFSET_LAYERING)"}) {
-			check(types.contains(pin), "the clothes type lost " + pin);
+		String layer = code(Path.of(PACKAGE + "HumanoidClothesLayer.java"));
+		check(count(layer, "bufferSource.getBuffer(ClothesRenderType.get(texturePath))") == 1,
+				"third person must draw the clothes through the clothes render type");
+		check(count(layer, "buffer.getBuffer(ClothesRenderType.get(texturePath))") == 1,
+				"the first-person sleeves must draw through the clothes render type");
+		check(count(layer, ".getBuffer(") == 2, "the clothes layer draws through a buffer other than the clothes type");
+		check(!Files.exists(Path.of(PACKAGE + "ClothesRenderTypes.java")), "the slope-offset ClothesRenderTypes.java is back");
+
+		String type = code(Path.of(PACKAGE + "ClothesRenderType.java"));
+		check(type.contains("return RenderHook.isLoaded(\"iris\") ? IRIS_CUTOUT_NO_CULL.apply(texture) : "
+				+ "RenderType.entityCutoutNoCull(texture);"),
+				"without Iris the clothes must draw with exactly the official RenderType.entityCutoutNoCull");
+		check(count(type, "RenderHook.isLoaded(") == 1, "the depth bias must be gated on Iris being loaded, and on nothing else");
+		for (String shard : OFFICIAL_STATE) {
+			check(type.contains(shard), "the Iris clothes type must keep the official cut-out state: " + shard);
 		}
-		System.out.println("Clothes render type smoke test passed: cut-out class with a polygon offset, both draws.");
+		check(count(type, ".set") == 7 && type.contains(".setLayeringState(IRIS_DEPTH_BIAS)"),
+				"the Iris clothes type may add the depth bias and nothing else");
+		check(count(type, "RenderSystem.polygonOffset(") == 2 && type.contains("RenderSystem.polygonOffset(0.0F, DEPTH_BIAS_UNITS);"),
+				"the Iris depth bias must have no slope factor");
+		Matcher units = Pattern.compile("static final float DEPTH_BIAS_UNITS = (-?\\d+(?:\\.\\d+)?)F;").matcher(type);
+		check(units.find(), "the Iris depth bias must be one named constant");
+		double value = Double.parseDouble(units.group(1));
+		check(value <= -1.0 && value >= -4.0, "the Iris depth bias must stay within 1 to 4 depth steps toward the camera");
+		check(matches(type, "\\(\\) -> \\{\\s*RenderSystem\\.polygonOffset\\(0\\.0F, 0\\.0F\\);\\s*"
+				+ "RenderSystem\\.disablePolygonOffset\\(\\);\\s*\\}"),
+				"the Iris depth bias must be cleared after the clothes draw");
+
+		try (Stream<Path> files = Files.list(Path.of(PACKAGE))) {
+			for (Path file : (Iterable<Path>) files.filter(path -> path.toString().endsWith(".java"))::iterator) {
+				if (file.getFileName().toString().equals("ClothesRenderType.java")) continue;
+				String text = code(file);
+				for (String trick : DEPTH_TRICKS) {
+					check(!text.contains(trick), file.getFileName() + " adds a depth trick official lacks: " + trick);
+				}
+			}
+		}
+		check(!type.contains("POLYGON_OFFSET_LAYERING") && !type.contains("VIEW_OFFSET_Z_LAYERING"),
+				"the Iris clothes type must not use a vanilla layering with a slope or view scale");
+		System.out.println("Clothes render type smoke test passed: official type without Iris, constant bias only with Iris, both draws.");
 	}
 
-	private static String code(String name) throws IOException {
-		String text = Files.readString(Path.of(PACKAGE + name));
-		return text.replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("//[^\n]*", "");
+	private static String code(Path path) throws IOException {
+		return Files.readString(path).replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("//[^\n]*", "");
+	}
+
+	private static boolean matches(String text, String regex) {
+		return Pattern.compile(regex).matcher(text).find();
 	}
 
 	private static int count(String text, String token) {

@@ -2,7 +2,9 @@ package rotp.core.mechanics.clothes.client.layer;
 
 import javax.annotation.Nullable;
 
+import rotp.core.UglyCrutchesClient;
 import rotp.core.client.firstperson.FirstPersonModelLayer;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModItemDataComponents;
 import rotp.core.mechanics.clothes.ClothesArmorPriority;
@@ -66,7 +68,8 @@ public class HumanoidClothesLayer<T extends LivingEntity, M extends HumanoidMode
 	}
 
 	/**
-	 * @param wearer if given, a piece its armor covers is left out when the player has armor shown over clothes
+	 * @param wearer if given, a piece its armor covers is left out when the player has armor shown over clothes,
+	 * and a player's coat hem swings with its movement
 	 */
 	@SuppressWarnings("unchecked")
 	public static <T extends LivingEntity, M extends HumanoidModel<T>> void render(M parentModel, @Nullable LivingEntity wearer,
@@ -76,6 +79,7 @@ public class HumanoidClothesLayer<T extends LivingEntity, M extends HumanoidMode
 		ClothesModelLoader clothesModels = ClothesModelLoader.getInstance();
 		if (clothesModels == null) return;
 		ClothesArmorPriority priority = ClothesArmorPriority.current();
+		float partialTick = wearer != null ? ClientUtil.partialTick(wearer) : 0;
 		for (ClothesSlotType piece : RENDER_ORDER) {
 			if (wearer != null && !priority.showsClothes(wearer, piece)) continue;
 			ItemStack clothesItem = clothesRS.items.get(piece); if (clothesItem.isEmpty()) continue;
@@ -90,7 +94,9 @@ public class HumanoidClothesLayer<T extends LivingEntity, M extends HumanoidMode
 			parentModel.copyPropertiesTo((M) clothesModel);
 			clothesModel.setClothesPartsVisibility(clothesRS.slimModel, piece);
 			clothesModel.poseClothes(parentModel);
-			VertexConsumer ivertexbuilder = bufferSource.getBuffer(ClothesRenderTypes.clothes(texturePath));
+			UglyCrutchesClient.adjustClothesWithVanillaAnim(clothesModel, wearer, partialTick);
+			VertexConsumer ivertexbuilder = bufferSource.getBuffer(ClothesRenderType.get(texturePath));
+			UglyCrutchesClient.adjustClothesInROTPAnim(clothesModel);
 			clothesModel.renderToBuffer(poseStack, ivertexbuilder, packedLight, overlay);
 		}
 	}
@@ -140,7 +146,9 @@ public class HumanoidClothesLayer<T extends LivingEntity, M extends HumanoidMode
 		
 		M parentModel = getParentModel();
 		boolean preserveCurrentPose = FirstPersonModelLayer.isRipplesAnimPlaying(parentModel);
+		ClothesArmorPriority priority = ClothesArmorPriority.current();
 		for (ClothesSlotType piece : RENDER_ORDER) {
+			if (!priority.showsClothes(entity, piece)) continue;
 			ItemStack clothesItem = clothes.items.get(piece); if (clothesItem.isEmpty()) continue;
 			var clothesComponent = clothesItem.get(ModItemDataComponents.CLOTHES_PIECE.get()); if (clothesComponent == null) continue;
 			var clothesPiece = clothesComponent.getPiece(); if (clothesPiece == null) continue;
@@ -153,7 +161,8 @@ public class HumanoidClothesLayer<T extends LivingEntity, M extends HumanoidMode
 			parentModel.copyPropertiesTo((M) clothesModel);
 			clothesModel.setClothesPartsVisibility(clothes.slimModel, piece);
 			clothesModel.poseClothes(parentModel);
-			VertexConsumer vertexBuilder = buffer.getBuffer(ClothesRenderTypes.clothes(texturePath));
+			UglyCrutchesClient.adjustClothesWithVanillaAnim(clothesModel, entity, ClientUtil.partialTick(entity));
+			VertexConsumer vertexBuilder = buffer.getBuffer(ClothesRenderType.get(texturePath));
 			
 			clothesModel.head.visible = false;
 			clothesModel.body.visible = false;

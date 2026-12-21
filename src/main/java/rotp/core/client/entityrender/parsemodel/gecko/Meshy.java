@@ -39,7 +39,7 @@ public record Meshy(boolean normalized_uvs, Vector3f[] positions, Vector3f[] nor
 				MeshFaceBuilder faceBuilder = meshBuilder.startFaceCalcNormal();
 				for (VertexDefinition vertex : vertices) {
 					faceBuilder.withVertex(
-							vertex.pos().x() - bonePivot.x(), 
+							-(vertex.pos().x() - bonePivot.x()),
 							vertex.pos().y() - bonePivot.y(), 
 							vertex.pos().z() - bonePivot.z(), 
 							vertex.uPos(), vertex.vPos());
