@@ -54,11 +54,11 @@ public final class ClassicLookSmokeTest {
 		verifyArrowSpritesInAnyLocale();
 		verifyResolvePips();
 		verifyOfficialSpeedBar();
-		verifyNoSoulTimer();
+		verifySoulTimerInBothLooks();
 		verifyOfficialStandExpBar();
 		System.out.println("Classic look smoke test passed (switch, skin colours, official textures, skins tab, "
-				+ "Stand info page, clothes screens and item, Stand toggles, menu frame, creative sections, pose column, Resolve pips, speed bar, no soul timer, "
-				+ "Stand exp bar).");
+				+ "Stand info page, clothes screens and item, Stand toggles, menu frame, creative sections, pose column, Resolve pips, speed bar, "
+				+ "soul timer in both looks, Stand exp bar).");
 	}
 
 	// the official port's Stand exp bar (RotpXpBarReplacement and ChangeXpBar at 47ca1ce1): its two files, 182 px in vanilla's
@@ -120,14 +120,15 @@ public final class ClassicLookSmokeTest {
 				"the classic Resolve bar does not always take the official pips");
 	}
 
-	// the official port draws no soul timer (it ships 1.16's soul bar files and never draws them): the classic look leaves the
-	// experience bar's place to vanilla, and the soul bar files this port drew on 12-03 are gone
-	private static void verifyNoSoulTimer() {
+	// the official port draws no soul timer (it ships 1.16's soul bar files and never draws them), so there is no classic
+	// variant: both looks draw the R775 gauge, and the soul bar files this port drew on 12-03 stay gone
+	private static void verifySoulTimerInBothLooks() {
 		String soul = compact(source("subsystems/soul/client/ControllerSoul.java"));
-		require(soul.contains("if(soulOnCamera==null||mc.options.hideGui||UiLook.classic()||!HudLayout.shown(CoreHudLayout.SOUL_TIMER)")
-						&& soul.contains("return!UiLook.classic()&&ownSoulOnCamera(mc)!=null&&!mc.options.hideGui;")
-						&& !soul.contains("soul_bar_"),
-				"the classic look draws a soul timer, which the official version does not have");
+		require(soul.contains("if(soulOnCamera==null||mc.options.hideGui||!HudLayout.shown(CoreHudLayout.SOUL_TIMER)")
+						&& soul.contains("returnownSoulOnCamera(mc)!=null&&!mc.options.hideGui;")
+						&& soul.contains("LongGauge.render(guiGraphics,Minecraft.getInstance(),LongGauge.SOUL,xPos,yPos,fill,BlitFloat.NO_TINT);")
+						&& !soul.contains("UiLook") && !soul.contains("soul_bar_"),
+				"the classic look does not draw the soul timer: the official version has none, so both looks draw the R775 one");
 		for (String file : new String[] {"soul_bar_background.png", "soul_bar_progress.png"}) {
 			require(!Files.exists(Path.of(System.getProperty("user.dir")).resolve("src/main/resources/assets/jojo_ripples/textures/hud/" + file)),
 					"the 12-03 " + file + " is still shipped, which nothing draws");

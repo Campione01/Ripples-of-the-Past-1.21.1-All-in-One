@@ -335,7 +335,7 @@ of those names (see "Classic HUD" above), the R775 style its own.
 `textures/hud/stand_resolve/stand_resolve_level_strip.png` was retired on 2026-12-20: the classic look draws the
 official pips, the R775 look its own strip under `textures/hud/v1/resolve/`.
 `textures/hud/soul_bar_{background,progress}.png` were retired on 2026-12-20: the official port draws no soul timer,
-so the classic look draws none; the R775 look has its own gauge under `textures/hud/v1/gauges/`.
+so there is no classic variant, and both looks draw this port's gauge under `textures/hud/v1/gauges/`.
 `textures/hud/bars/stand_exp_bar_{background,progress}.png` were retired on 2026-12-20: the classic look draws the
 official port's Stand exp bar (see "Classic HUD" above), the R775 look its own gauge under `textures/hud/v1/gauges/`.
 <!-- end lane TUSK-ICONS -->

@@ -185,7 +185,8 @@ public final class HudLayoutContractSmokeTest {
 
 	/**
 	 * The classic look's boxes (the official port's places) under the same rules, at every size, power, Stand, Resolve
-	 * layout and boss bar count, with no effect icons and with a full row of them, each arm, and the busiest status column.
+	 * layout and boss bar count, with no effect icons and with a full row of them, each arm, and the busiest status column;
+	 * with the soul timer too, which has no classic variant and is drawn in both looks.
 	 */
 	private static void classicLookKeepsTheContract() {
 		classic = true;
@@ -197,8 +198,10 @@ public final class HudLayoutContractSmokeTest {
 						for (int[] effects : EFFECTS) {
 							for (int bossBars : BOSS_BARS) {
 								for (boolean rightArm : new boolean[] {true, false}) {
-									run(specs, new Scenario(size[0], size[1], power, stand, pips, AttackIndicatorStatus.CROSSHAIR, rightArm,
-											effects[0], effects[1], bossBars, true, Status.HEARTS_AND_ARMOUR, true, Xp.NONE));
+									for (Xp xp : new Xp[] {Xp.NONE, Xp.SOUL}) {
+										run(specs, new Scenario(size[0], size[1], power, stand, pips, AttackIndicatorStatus.CROSSHAIR, rightArm,
+												effects[0], effects[1], bossBars, true, Status.HEARTS_AND_ARMOUR, true, xp));
+									}
 								}
 							}
 						}
@@ -290,8 +293,8 @@ public final class HudLayoutContractSmokeTest {
 		specs.add(spec(CoreHudLayout.STAND_EFFECTS, frame -> CoreHudLayout.standEffects(frame.width(), 3, 1, false), stand));
 		// the classic look's official bar is 182 wide (StandExpBar.CLASSIC_WIDTH)
 		specs.add(spec(CoreHudLayout.STAND_EXP, frame -> CoreHudLayout.standExp(frame, look), stand));
-		// the classic look leaves the experience bar to vanilla: the official port has no soul timer (ControllerSoul.showsSoulTimer)
-		specs.add(spec(CoreHudLayout.SOUL_TIMER, CoreHudLayout::soulTimer, () -> !look && now.xp() == Xp.SOUL));
+		// both looks draw it: the official port has no soul timer, so there is no classic variant (ControllerSoul.showsSoulTimer)
+		specs.add(spec(CoreHudLayout.SOUL_TIMER, CoreHudLayout::soulTimer, () -> now.xp() == Xp.SOUL));
 		specs.add(spec(CoreHudLayout.STAND_VIRUS_XP, CoreHudLayout::standVirusXp, () -> now.xp() == Xp.VIRUS));
 		specs.add(spec(CoreHudLayout.SUNSET_CLOCK, frame -> CoreHudLayout.sunsetClock(frame, sunsetWidth),
 				() -> now.power() == Power.VAMPIRE || now.power() == Power.ZOMBIE));

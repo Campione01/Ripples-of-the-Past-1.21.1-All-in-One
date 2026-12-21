@@ -6,7 +6,6 @@ import javax.annotation.Nullable;
 
 import rotp.core.client.ClientPowerCache;
 import rotp.core.client.ClientProxy;
-import rotp.core.client.ui.UiLook;
 import rotp.core.client.ui.hud_layout.CoreHudLayout;
 import rotp.core.client.ui.hud_layout.HudLayout;
 import rotp.core.client.ui.hud_layout.Placement;
@@ -153,13 +152,13 @@ public final class ControllerSoul {
 	}
 
 	// in the experience bar's place when the HUD layout gives it the slot; moved, it draws even where another mod took the layer.
-	// The classic look leaves the place to vanilla: the official port has no soul timer
+	// The official port has no soul timer, so there is no classic variant: both looks draw this one
 	@SubscribeEvent(priority = EventPriority.HIGHEST, receiveCanceled = true)
 	public static void renderSoulTimer(RenderGuiLayerEvent.Pre event) {
 		Minecraft mc = Minecraft.getInstance();
 		SoulEntity soulOnCamera = ownSoulOnCamera(mc);
 		// the layer events come with the HUD hidden too; 1.16's experience bar event did not
-		if (soulOnCamera == null || mc.options.hideGui || UiLook.classic() || !HudLayout.shown(CoreHudLayout.SOUL_TIMER)
+		if (soulOnCamera == null || mc.options.hideGui || !HudLayout.shown(CoreHudLayout.SOUL_TIMER)
 				|| event.isCanceled() && !HudLayout.moved(CoreHudLayout.SOUL_TIMER)) {
 			return;
 		}
@@ -180,13 +179,13 @@ public final class ControllerSoul {
 		}
 	}
 
-	/** Whether the soul's time left shows: the camera is on the player's soul, in the R775 look. */
+	/** Whether the soul's time left shows: the camera is on the player's soul. */
 	public static boolean showsSoulTimer() {
 		Minecraft mc = Minecraft.getInstance();
-		return !UiLook.classic() && ownSoulOnCamera(mc) != null && !mc.options.hideGui;
+		return ownSoulOnCamera(mc) != null && !mc.options.hideGui;
 	}
 
-	/** The R775 look's gauge in the experience bar's place, {@code left} of the soul's life span left. */
+	/** The antique bronze gauge in the experience bar's place, in both looks, {@code left} of the soul's life span left. */
 	public static void renderSoulBar(GuiGraphics guiGraphics, float left) {
 		int xPos = guiGraphics.guiWidth() / 2 - SOUL_BAR_WIDTH / 2;
 		int yPos = guiGraphics.guiHeight() - 32 + 3;

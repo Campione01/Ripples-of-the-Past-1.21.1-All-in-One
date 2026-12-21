@@ -1040,7 +1040,7 @@ public final class HudBarsSmokeTest {
 		String soul = compact(source("subsystems/soul/client/ControllerSoul.java"));
 		String soulBar = body(soul, "publicstaticvoidrenderSoulBar(");
 		require(soulBar.contains("LongGauge.render(guiGraphics,Minecraft.getInstance(),LongGauge.SOUL,xPos,yPos,fill,BlitFloat.NO_TINT);")
-						&& !soulBar.contains("blit("), "the R775 look draws its soul gauge");
+						&& !soulBar.contains("blit("), "both looks draw the R775 soul gauge (there is no official one)");
 		String gauge = compact(source("client/ui/hud_misc/LongGauge.java"));
 		require(gauge.contains("RenderSystem.enableBlend();RenderSystem.defaultBlendFunc();")
 						&& gauge.contains("0,V_FILL,shown,HEIGHT,WIDTH,TEXTURE_HEIGHT,fillTint);")
