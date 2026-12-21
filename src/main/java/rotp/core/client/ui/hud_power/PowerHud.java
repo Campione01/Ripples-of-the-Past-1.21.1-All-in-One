@@ -827,7 +827,8 @@ public class PowerHud {
 
 		private static boolean pipsLayout() {
 			ClientModSettings settings = ClientModSettings.getInstance();
-			return settings != null && ClientModSettings.getSettingsReadOnly().resolveHudLayout == ResolveHudLayout.PIPS;
+			return settings != null
+					&& ClientModSettings.getSettingsReadOnly().resolveHudLayout.drawn(UiLook.classic()) == ResolveHudLayout.PIPS;
 		}
 
 		// with the mode ring above and the strip or pips and the multiplier under: what flickers there moves nothing
@@ -929,10 +930,14 @@ public class PowerHud {
 
 			// 1.16 filled the Resolve icon by level / max level; the icon here shows the meter, so the level is a strip under it
 			int maxLevel = standPower.getMaxResolveLevel();
-			ResolvePips.Shown pips = ClientModSettings.getSettingsReadOnly().resolveHudLayout == ResolveHudLayout.PIPS
+			ResolvePips.Shown pips = pipsLayout()
 					? ResolvePips.of(standPower.getResolveLevel(), standPower.getHighestResolveLevel(), maxLevel,
 							ResolveModeEffect.getResolveEffectLvl(mc.player))
 					: null;
+			if (pips == null && UiLook.classic()) {
+				// the classic look never draws this port's strip: a Stand with other than four levels keeps the official empty row
+				pips = ResolvePips.NONE;
+			}
 			if (pips != null) {
 				renderPips(guiGraphics, pips, x, y + height);
 			}

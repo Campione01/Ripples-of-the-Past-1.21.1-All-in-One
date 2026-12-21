@@ -22,6 +22,7 @@ import rotp.core.client.standskin.StandSkinColors;
 import rotp.core.client.ui.screen_widgets.FilterList;
 import rotp.core.client.ui.screen_widgets.ToggleButton;
 import rotp.core.client.ui.screen_widgets.ToggleSwitch;
+import rotp.core.config.client.ResolveHudLayout;
 import rotp.core.util.enums.Direction2D;
 
 import net.minecraft.client.KeyMapping;
@@ -51,8 +52,25 @@ public final class ClassicLookSmokeTest {
 		verifyCreativeSections();
 		verifyPoseColumn();
 		verifyArrowSpritesInAnyLocale();
+		verifyResolvePips();
 		System.out.println("Classic look smoke test passed (switch, skin colours, official textures, skins tab, "
-				+ "Stand info page, clothes screens and item, Stand toggles, menu frame, creative sections, pose column).");
+				+ "Stand info page, clothes screens and item, Stand toggles, menu frame, creative sections, pose column, Resolve pips).");
+	}
+
+	// official PowerHud.Resolve draws its four pips under the kanji and nothing else there: the level strip is this port's own
+	private static void verifyResolvePips() {
+		require(ResolveHudLayout.STRIP.drawn(true) == ResolveHudLayout.PIPS && ResolveHudLayout.PIPS.drawn(true) == ResolveHudLayout.PIPS,
+				"the classic look draws the Resolve strip, which the official version does not have");
+		require(ResolveHudLayout.STRIP.drawn(false) == ResolveHudLayout.STRIP && ResolveHudLayout.PIPS.drawn(false) == ResolveHudLayout.PIPS,
+				"the R775 look does not draw the Resolve layout the player chose");
+		String hud = compact(source("client/ui/hud_power/PowerHud.java"));
+		String resolve = hud.substring(hud.indexOf("publicstaticclassResolveextendsHudElement{"));
+		require(resolve.contains("ClientModSettings.getSettingsReadOnly().resolveHudLayout.drawn(UiLook.classic())==ResolveHudLayout.PIPS;")
+				&& resolve.contains("returnCoreHudLayout.resolve(pipsLayout());")
+				&& resolve.contains("ResolvePips.Shownpips=pipsLayout()?ResolvePips.of(2,3,ResolvePips.PIPS,-1):null;")
+				&& resolve.contains("ResolvePips.Shownpips=pipsLayout()?ResolvePips.of(standPower.getResolveLevel(),")
+				&& resolve.contains("if(pips==null&&UiLook.classic()){pips=ResolvePips.NONE;}if(pips!=null){renderPips("),
+				"the classic Resolve bar does not always take the official pips");
 	}
 
 	// R775 UI review: the sewing machine's list arrows are named in ASCII where the locale is Turkish, which lowercases the I of

@@ -12,6 +12,9 @@ public final class ResolvePips {
 	/** Counts of pips, each 0 to 4: filled for the level, outlined for the highest level reached, or the Resolve mode's level. */
 	public record Shown(int filled, int outlined, int modeLevel) {}
 
+	/** The empty row alone. */
+	public static final Shown NONE = new Shown(0, 0, 0);
+
 	private ResolvePips() {}
 
 	/**

@@ -265,7 +265,8 @@ public final class HudLayoutContractSmokeTest {
 		specs.add(CoreHudLayout.template(CoreHudLayout.SKILL_BAR).box(frame -> CoreHudLayout.skillBar(SKILL_BAR_WIDTH, SKILL_BAR_HEIGHT, look))
 				.reserved(frame -> CoreHudLayout.skillBarReserved(SKILL_BAR_HEIGHT, look)).visible(anyPower).build());
 		specs.add(spec(CoreHudLayout.POWER_ICON, frame -> CoreHudLayout.powerIcon(), anyPower));
-		specs.add(spec(CoreHudLayout.RESOLVE, frame -> CoreHudLayout.resolve(now.pips()), stand));
+		// the classic look draws only the official pips (PowerHud.Resolve.pipsLayout)
+		specs.add(spec(CoreHudLayout.RESOLVE, frame -> CoreHudLayout.resolve(look || now.pips()), stand));
 		specs.add(spec(CoreHudLayout.STAMINA, frame -> CoreHudLayout.stamina(false, look), stand));
 		// the classic energy bar takes the stamina bar's row, or the row under it while that shows (PowerHud.placeClassicRows)
 		specs.add(spec(CoreHudLayout.POWER_ENERGY, frame -> look ? CoreHudLayout.classicEnergy(energy(now.power()), now.stand())
