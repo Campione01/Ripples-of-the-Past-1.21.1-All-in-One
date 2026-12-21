@@ -2,7 +2,7 @@ package rotp.core.client.ui.hud_power;
 
 import net.minecraft.resources.ResourceLocation;
 
-/** One frame of a styled 152 x 10 HUD bar, for {@link SteelBars#renderStyled}: its fill and the state it shows in. */
+/** One frame of a styled 152 x 8 HUD bar, for {@link SteelBars#renderStyled}: its fill and the state it shows in. */
 public final class BarLook {
 	/** A mark of the bar's own: the stamina's 50 % clasp, the vampire's 80 % pin. */
 	public enum Mark { NONE, STAMINA_CLASP, VAMPIRE_PIN }
@@ -47,20 +47,20 @@ public final class BarLook {
 		return this;
 	}
 
-	/** Resolve mode: gold rims, the gold jewel and the sheen's frame ({@link BarMotion#sheenFrame}). */
+	/** Resolve mode: gold rims and clasp, and the sheen's frame ({@link BarMotion#sheenFrame}). */
 	public BarLook resolve(int sheenFrame) {
 		this.resolve = true;
 		this.sheen = sheenFrame;
 		return this;
 	}
 
-	/** Out of use: iron housing, no fill. */
+	/** Out of use: the dull housing, no fill. */
 	public BarLook locked(boolean locked) {
 		this.locked = locked;
 		return this;
 	}
 
-	/** The jewel in the right end cap: a full bar has it; the vampire's from 80 %. */
+	/** Lights the bar's mark (the vampire's pin, from 80 %); a full bar has it lit. */
 	public BarLook jewel(boolean jewel) {
 		this.jewel = jewel;
 		return this;

@@ -169,10 +169,10 @@ public final class HudStackSmokeTest {
 		HudPacker.Result bars = pack(frame, List.of(skillBar, stamina, energy, late));
 		check(at(bars, "jojo_ripples:power_energy").equals(CoreHudLayout.energy(CoreHudLayout.Energy.PILLAR_MAN)),
 				"Pillar Man's bar keeps its place under the stamina socket");
-		check(at(bars, "addon:late").y() == 47, "a transient row goes under the bars");
-		check(at(bars, skillBar.id()).y() == 78, "LAST goes under everything in its band, transient rows too");
+		check(at(bars, "addon:late").y() == 46, "a transient row goes under the bars");
+		check(at(bars, skillBar.id()).y() == 77, "LAST goes under everything in its band, transient rows too");
 		HudBox drawn = HudResolver.resolve(skillBar, skillBar.box(frame), null, bars, frame).screenBox();
-		check(drawn.equals(CoreHudLayout.skillBar(101, 22).at(4, 78)), "the drawn box follows the reserved band's move");
+		check(drawn.equals(CoreHudLayout.skillBar(101, 22).at(4, 77)), "the drawn box follows the reserved band's move");
 	}
 
 	// (6)

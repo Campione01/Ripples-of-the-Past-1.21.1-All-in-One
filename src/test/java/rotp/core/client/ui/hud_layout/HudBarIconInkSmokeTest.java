@@ -23,15 +23,15 @@ public final class HudBarIconInkSmokeTest {
 		verify("energy_hamon.png", CoreHudLayout.INK_HAMON);
 		verify("energy_vampire.png", CoreHudLayout.INK_VAMPIRE);
 		verify("energy_pillarman.png", CoreHudLayout.INK_PILLARMAN);
-		// the icon is drawn at its socket's corner (bar x - 16, bar y - 5); the box leaves out the socket's outer ink rows
+		// the icon is drawn at its socket's corner (bar x - 18, bar y - 6); the box leaves out the socket's outer ink rows
 		for (CoreHudLayout.Energy energy : CoreHudLayout.Energy.values()) {
 			HudBox box = CoreHudLayout.energy(energy);
 			check(inSocket(box, CoreHudLayout.ENERGY_Y, energy.ink()), energy + " icon keeps inside its socket");
-			check(box.equals(HudBox.ofEdges(74, 30, 241, 46)), energy + " box is the bar and its socket: (74,30)-(241,46)");
+			check(box.equals(HudBox.ofEdges(72, 29, 241, 45)), energy + " box is the bar and its socket: (72,29)-(241,45)");
 		}
 		check(inSocket(CoreHudLayout.stamina(false), CoreHudLayout.STAMINA_Y, CoreHudLayout.INK_STAMINA),
 				"the stamina icon keeps inside its socket");
-		check(CoreHudLayout.stamina(false).equals(HudBox.ofEdges(74, 13, 241, 29)), "stamina covers (74,13)-(241,29)");
+		check(CoreHudLayout.stamina(false).equals(HudBox.ofEdges(72, 12, 241, 28)), "stamina covers (72,12)-(241,28)");
 		// the classic look: the 20 px icon at (bar x - 12, y - 6) over the official 202 x 8 bar, packed by its ink
 		for (CoreHudLayout.Energy energy : CoreHudLayout.Energy.values()) {
 			HudBox box = CoreHudLayout.energy(energy, true);
