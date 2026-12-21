@@ -462,7 +462,7 @@ public final class SoulAscensionClientGameTests {
 		check(helper, hidden.find(), "ControllerSoul.renderSoulTimer does not leave the soul's timer bar out while F1 hides"
 				+ " the HUD; 1.16 drew it with the HUD only");
 		int cancel = body.indexOf("setCanceled(");
-		int draw = body.indexOf("blit(");
+		int draw = body.indexOf("renderSoulBar(");
 		check(helper, cancel > hidden.end() && draw > hidden.end(),
 				"ControllerSoul.renderSoulTimer cancels or draws the experience bar before it asks whether F1 hides the HUD");
 		helper.succeed();

@@ -54,8 +54,9 @@ public final class ClassicLookSmokeTest {
 		verifyArrowSpritesInAnyLocale();
 		verifyResolvePips();
 		verifyOfficialSpeedBar();
+		verifyNoSoulTimer();
 		System.out.println("Classic look smoke test passed (switch, skin colours, official textures, skins tab, "
-				+ "Stand info page, clothes screens and item, Stand toggles, menu frame, creative sections, pose column, Resolve pips, speed bar).");
+				+ "Stand info page, clothes screens and item, Stand toggles, menu frame, creative sections, pose column, Resolve pips, speed bar, no soul timer).");
 	}
 
 	// official PowerHud.Resolve draws its four pips under the kanji and nothing else there: the level strip is this port's own
@@ -73,6 +74,20 @@ public final class ClassicLookSmokeTest {
 				&& resolve.contains("booleanclassic=UiLook.classic();")
 				&& resolve.contains("if(pips==null&&classic){pips=ResolvePips.NONE;}if(pips!=null){renderPips("),
 				"the classic Resolve bar does not always take the official pips");
+	}
+
+	// the official port draws no soul timer (it ships 1.16's soul bar files and never draws them): the classic look leaves the
+	// experience bar's place to vanilla, and the soul bar files this port drew on 12-03 are gone
+	private static void verifyNoSoulTimer() {
+		String soul = compact(source("subsystems/soul/client/ControllerSoul.java"));
+		require(soul.contains("if(soulOnCamera==null||mc.options.hideGui||UiLook.classic()||!HudLayout.shown(CoreHudLayout.SOUL_TIMER)")
+						&& soul.contains("return!UiLook.classic()&&ownSoulOnCamera(mc)!=null&&!mc.options.hideGui;")
+						&& !soul.contains("soul_bar_"),
+				"the classic look draws a soul timer, which the official version does not have");
+		for (String file : new String[] {"soul_bar_background.png", "soul_bar_progress.png"}) {
+			require(!Files.exists(Path.of(System.getProperty("user.dir")).resolve("src/main/resources/assets/jojo_ripples/textures/hud/" + file)),
+					"the 12-03 " + file + " is still shipped, which nothing draws");
+		}
 	}
 
 	// the official port's remote speed bar (47ca1ce1), drawn there with its inverted blend; the R775 look has its own gauge

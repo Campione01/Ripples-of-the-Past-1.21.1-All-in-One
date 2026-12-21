@@ -90,7 +90,6 @@ public final class HudBarsSmokeTest {
 		verifyTogglesRow();
 		verifyClassicTextures();
 		verifyExpBar();
-		verifySoulBar();
 		verifyLengths();
 		verifyHooksAndTints();
 		verifyBothLooksDrawn();
@@ -571,27 +570,6 @@ public final class HudBarsSmokeTest {
 		require((background.getRGB(0, 0) >>> 24) == 0, "the exp bar's corners are cut");
 		require(Arrays.equals(notches(progress), EQUAL_NOTCHES),
 				"the exp bar is cut into equal cells: notches at " + Arrays.toString(notches(progress)));
-	}
-
-	/** The soul's ascent bar (ControllerSoul): drawn untinted, its olive yellow kept in bed and fill. */
-	private static void verifySoulBar() throws IOException {
-		BufferedImage background = image(ASSETS + "soul_bar_background.png");
-		BufferedImage progress = image(ASSETS + "soul_bar_progress.png");
-		require(background.getWidth() == SHORT && background.getHeight() == 5 && progress.getWidth() == SHORT
-				&& progress.getHeight() == 5, "the soul bar is " + SHORT + " x 5");
-		require((background.getRGB(0, 0) >>> 24) == 0 && (background.getRGB(SHORT - 1, 4) >>> 24) == 0
-				&& (background.getRGB(1, 0) >>> 24) == 255, "the soul bar's corners are cut, its edges square");
-		for (int x = 1; x < SHORT - 1; x++) {
-			int bed = background.getRGB(x, 2);
-			require(light(bed) < 70 && (bed >> 16 & 255) == (bed >> 8 & 255) && (bed & 255) < (bed >> 16 & 255),
-					"the soul bar's bed is a dark olive at " + x);
-			int fill = progress.getRGB(x, 2);
-			float[] hsb = java.awt.Color.RGBtoHSB(fill >> 16 & 255, fill >> 8 & 255, fill & 255, null);
-			require(fill >>> 24 == 255 && Math.abs(hsb[0] * 360 - 60) <= 8 && hsb[1] > 0.6F,
-					"the soul fill keeps its olive yellow at " + x);
-		}
-		require(Arrays.equals(notches(progress), EQUAL_NOTCHES),
-				"the soul bar is cut into equal cells: notches at " + Arrays.toString(notches(progress)));
 	}
 
 	/** The classic bars at the official port's lengths, in their constants; the exp and soul bars centred over the hotbar. */
@@ -1090,9 +1068,9 @@ public final class HudBarsSmokeTest {
 						"if(!UiLook.classic()){LongGauge.render(guiGraphics,mc,LongGauge.STAND_EXP,x,y,filled,color);return;}"),
 				"the R775 look draws its Stand exp gauge, the classic look the bar it had");
 		String soul = compact(source("subsystems/soul/client/ControllerSoul.java"));
-		require(body(soul, "publicstaticvoidrenderSoulBar(").contains(
-						"if(!UiLook.classic()){LongGauge.render(guiGraphics,Minecraft.getInstance(),LongGauge.SOUL,xPos,yPos,fill,BlitFloat.NO_TINT);return;}"),
-				"the R775 look draws its soul gauge");
+		String soulBar = body(soul, "publicstaticvoidrenderSoulBar(");
+		require(soulBar.contains("LongGauge.render(guiGraphics,Minecraft.getInstance(),LongGauge.SOUL,xPos,yPos,fill,BlitFloat.NO_TINT);")
+						&& !soulBar.contains("blit("), "the R775 look draws its soul gauge");
 		String gauge = compact(source("client/ui/hud_misc/LongGauge.java"));
 		require(gauge.contains("RenderSystem.enableBlend();RenderSystem.defaultBlendFunc();")
 						&& gauge.contains("0,V_FILL,shown,HEIGHT,WIDTH,TEXTURE_HEIGHT,fillTint);")

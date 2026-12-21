@@ -325,7 +325,6 @@ and 77 up (the vertical bars), with the mini bars' colours and marks.
 | Path under `src/main/resources/assets/jojo_ripples/` | Source |
 | --- | --- |
 | `textures/hud/bars/stand_exp_bar_{background,progress}.png` | drawn for this port, 152 x 5 in ten equal cells |
-| `textures/hud/soul_bar_{background,progress}.png` | drawn for this port: the soul's ascent bar, 152 x 5 in ten equal cells, in the olive yellow of the earlier files of the same names |
 | `textures/entity/soul/soul_ascension.png` | drawn for this port: the pixel soul ascension's 128 x 128 atlas (the golden clouds, curtains and strands, and the light cells: the glow, the light and its backing, the veil, the filaments), in the five gold tones of the soul's guide, hard pixels with stepped alpha and ordered dither; painted by a script of the soul lane, `make_soul_textures.py`, which draws every cell itself |
 | `textures/entity/soul/soul_ascension_glow.png` | drawn for this port: the glow atlas of the same ascension, 128 x 128, holding the cloud, curtain and strand cells again at the same places, premultiplied by their alpha, which the pixel look screens on as the light the clouds give off while they fade; painted by the same script |
 
@@ -335,6 +334,8 @@ were retired on 2026-12-16: the classic UI style draws the official port's files
 of those names (see "Classic HUD" above), the R775 style its own.
 `textures/hud/stand_resolve/stand_resolve_level_strip.png` was retired on 2026-12-20: the classic look draws the
 official pips, the R775 look its own strip under `textures/hud/v1/resolve/`.
+`textures/hud/soul_bar_{background,progress}.png` were retired on 2026-12-20: the official port draws no soul timer,
+so the classic look draws none; the R775 look has its own gauge under `textures/hud/v1/gauges/`.
 <!-- end lane TUSK-ICONS -->
 
 <!-- lane HUD-EDITOR (R775) -->
