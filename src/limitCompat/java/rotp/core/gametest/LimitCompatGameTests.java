@@ -1,7 +1,13 @@
 package rotp.core.gametest;
 
 import java.util.UUID;
+import java.util.function.Function;
 
+import com.github.alexmodguy.alexscaves.server.entity.item.QuarrySmasherEntity;
+import com.github.alexmodguy.alexscaves.server.entity.living.HullbreakerPartEntity;
+import com.github.alexmodguy.alexscaves.server.entity.living.MagnetronPartEntity;
+import com.github.alexmodguy.alexscaves.server.entity.living.SauropodPartEntity;
+import com.github.alexmodguy.alexscaves.server.entity.living.TremorzillaPartEntity;
 import com.github.alexmodguy.alexscaves.server.entity.util.ACMultipartEntity;
 import com.mojang.authlib.GameProfile;
 import dev.xkmc.youkaishomecoming.content.entity.foundation.DamageClampEntity;
@@ -11,6 +17,7 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -81,6 +88,7 @@ public final class LimitCompatGameTests {
 		int calls;
 		DamageSource received;
 		boolean refuse;
+		Player ally;
 
 		Body(Level level) {
 			super(EntityType.COW, level);
@@ -89,6 +97,7 @@ public final class LimitCompatGameTests {
 		}
 
 		@Override public boolean isMultipartEntity() { return true; }
+		@Override public boolean isAlliedTo(Entity other) { return ally != null && other == ally || super.isAlliedTo(other); }
 		@Override public PartEntity<?>[] getParts() { return new PartEntity<?>[] {part}; }
 		@Override public boolean hurt(DamageSource source, float amount) {
 			calls++;
@@ -252,6 +261,80 @@ public final class LimitCompatGameTests {
 		}
 		finally {
 			body.discard();
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void alexHullbreakerPart(GameTestHelper helper) {
+		directLimb(helper, HullbreakerPartEntity::new, 0.35F, false);
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void alexMagnetronPart(GameTestHelper helper) {
+		directLimb(helper, MagnetronPartEntity::new, 1F, false);
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void alexSauropodPart(GameTestHelper helper) {
+		directLimb(helper, SauropodPartEntity::new, 0.33F, true);
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void alexTremorzillaPart(GameTestHelper helper) {
+		directLimb(helper, TremorzillaPartEntity::new, 0.35F, true);
+	}
+
+	private static void directLimb(GameTestHelper helper, Function<Body, PartEntity<?>> factory,
+			float projectileFactor, boolean protectsAllies) {
+		var level = helper.getLevel();
+		var user = new Holder(level);
+		var body = new Body(level);
+		var limb = factory.apply(body);
+		try {
+			var plain = user.damageSources().playerAttack(user);
+			helper.assertTrue(!limb.hurt(plain, HIT) && body.calls == 0, "Plain melee must use the client relay");
+			var fire = new DamageSource(DamageUtil.type(level, ModDamageTypes.STAND_FIRE), user);
+			helper.assertTrue(!limb.hurt(fire, HIT) && body.calls == 0, "Ignored the limb's fire immunity");
+			if (protectsAllies) {
+				body.ally = user;
+				helper.assertTrue(!LimitBreakingHits.hurt(limb, plain, HIT) && body.calls == 0, "Hit an allied parent");
+				body.ally = null;
+			}
+			var punch = new DamageSource(DamageUtil.type(level, ModDamageTypes.STAND_ATTACK), user);
+			helper.assertTrue(limb.hurt(punch, HIT) && body.received == punch && body.calls == 1
+					&& body.getHealth() == 100 - HIT, "Expected one unscaled Stand hit");
+			body.invulnerableTime = 0;
+			var projectile = new DamageSource(DamageUtil.type(level, ModDamageTypes.MOD_PROJECTILE), user);
+			helper.assertTrue(limb.hurt(projectile, 20) && body.received == projectile && body.calls == 2
+					&& Math.abs(body.getHealth() - (100 - HIT - 20 * projectileFactor)) < 0.001F,
+					"Wrong projectile multiplier, remaining HP " + body.getHealth());
+		}
+		finally {
+			body.discard();
+			user.discard();
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void alexQuarrySmasher(GameTestHelper helper) {
+		var level = helper.getLevel();
+		var user = new Holder(level);
+		var machine = new QuarrySmasherEntity(level);
+		try {
+			var melee = user.damageSources().playerAttack(user);
+			helper.assertTrue(!LimitBreakingHits.hurt(machine.head, melee, HIT) && machine.damageSustained == 0,
+					"Nonliving parent has no hurt cooldown to absorb the second client hit");
+			helper.assertTrue(machine.hurt(level.damageSources().generic(), HIT) && machine.damageSustained == HIT,
+					"Expected exactly one relayed player hit");
+			var punch = new DamageSource(DamageUtil.type(level, ModDamageTypes.STAND_ATTACK));
+			helper.assertTrue(machine.head.hurt(punch, 2) && machine.damageSustained == HIT + 2,
+					"Nonliving parent lost the server Stand hit");
+		}
+		finally {
+			machine.discard();
+			user.discard();
 		}
 		helper.succeed();
 	}

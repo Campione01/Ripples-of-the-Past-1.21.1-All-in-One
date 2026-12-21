@@ -34,6 +34,7 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.entity.PartEntity;
 import net.neoforged.neoforge.event.entity.EntityInvulnerabilityCheckEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -227,7 +228,10 @@ public final class LimitBreakingGameTests {
 	public static void limitBreakBaseChecks(GameTestHelper helper) {
 		var level = helper.getLevel();
 		var source = new Holder(level).hit();
-		Boss boss = new Boss(level, Rule.CHECK_BASE);
+		// Separate targetability from the flag under test: vanilla normally couples them.
+		Boss boss = new Boss(level, Rule.CHECK_BASE) {
+			@Override public boolean canBeSeenAsEnemy() { return true; }
+		};
 		boss.setInvulnerable(true);
 		int[] checks = { 0 };
 		Consumer<EntityInvulnerabilityCheckEvent> inspect = event -> {
@@ -441,6 +445,23 @@ public final class LimitBreakingGameTests {
 	}
 
 	@GameTest(template = "empty", batch = BATCH)
+	public static void limitBreakSleepingWithTarget(GameTestHelper helper) {
+		var level = helper.getLevel();
+		var source = new Holder(level).hit();
+		var sleeper = new Boss(level, Rule.PHASE) {
+			boolean awake;
+			@Override public boolean canBeSeenAsEnemy() { return awake; }
+		};
+		LivingEntity foe = sleeper.getTarget();
+		helper.assertTrue(foe != null && !sleeper.canBeSeenAsEnemy(), "The sleeping boss needs a pending target");
+		helper.assertTrue(loss(sleeper, source) == 0 && !sleeper.early, "A pending target woke the sleeping boss");
+		sleeper.awake = true;
+		helper.assertTrue(sleeper.getTarget() == foe && loss(sleeper, source) == HIT && sleeper.early,
+				"The same boss still refused the hit after waking");
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
 	public static void limitBreakRecentHurt(GameTestHelper helper) {
 		var level = helper.getLevel();
 		var source = new Holder(level).hit();
@@ -504,9 +525,37 @@ public final class LimitBreakingGameTests {
 	}
 
 	@GameTest(template = "empty", batch = BATCH)
+	public static void limitBreakRetryAfterAmplifier(GameTestHelper helper) {
+		var level = helper.getLevel();
+		var source = new Holder(level).hit();
+		Boss boss = new Boss(level, Rule.REFUSE);
+		boss.setPos(Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(1, 2, 1))));
+		boss.setHealth(5);
+		int[] amplified = { 0 };
+		Consumer<LivingDamageEvent.Pre> amplify = event -> {
+			if (event.getEntity() == boss && event.getSource() == source) {
+				amplified[0]++;
+				event.setNewDamage(2 * event.getNewDamage());
+			}
+		};
+		NeoForge.EVENT_BUS.addListener(EventPriority.LOW, LivingDamageEvent.Pre.class, amplify);
+		try {
+			float lost = loss(boss, source);
+			helper.assertTrue(amplified[0] == 1 && boss.calls == 1 && lost == 4 && boss.getHealth() == 1 && boss.isAlive(),
+					"The amplified retry must stop at one HP, lost " + lost + " HP in " + amplified[0] + " events");
+		}
+		finally {
+			NeoForge.EVENT_BUS.unregister(amplify);
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
 	public static void limitBreakInvulnerableChange(GameTestHelper helper) {
 		var level = helper.getLevel();
-		Boss boss = new Boss(level, Rule.REFUSE);
+		Boss boss = new Boss(level, Rule.REFUSE) {
+			@Override public boolean canBeSeenAsEnemy() { return true; }
+		};
 		// Lower the flag so a spurious second landing would really deal damage.
 		boss.setInvulnerable(true);
 		boss.during = () -> boss.setInvulnerable(false);
