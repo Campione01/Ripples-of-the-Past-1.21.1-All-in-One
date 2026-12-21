@@ -63,6 +63,11 @@ public class SilverChariotRapierLaunchAbility extends StandEntityAbility {
 	}
 
 	public static class RapierLaunchShot extends EntityActionInstance {
+		@Override
+		protected boolean usesStandAttackContacts() {
+			return true;
+		}
+
 
 		public RapierLaunchShot(EntityActionType ability) {
 			super(ability);

@@ -5,6 +5,7 @@ import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.stand.StandSkillWalls;
 import rotp.core.mechanics.resolve.ResolveCounter;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -87,14 +88,15 @@ public final class StandPrecisionRay {
 
 	/** 1.16 StandEntity.canTarget: any entity that is alive but the Stand, its user and the Stand's own projectiles. */
 	public static Predicate<Entity> canTarget(StandEntity stand) {
-		return entity -> entity != stand && entity != stand.getUser() && entity.isAlive()
+		return entity -> TargetContacts.owner(entity) != stand && TargetContacts.owner(entity) != stand.getUser()
+				&& entity.isAlive() && TargetContacts.owner(entity).isAlive()
 				&& !(entity instanceof Projectile projectile && projectile.getOwner() == stand);
 	}
 
 	// 1.16 StandEntity.canTarget, and canHarm without friendly fire
 	private static Predicate<Entity> targetFilter(StandEntity stand, boolean friendlyFire) {
 		Predicate<Entity> filter = canTarget(stand);
-		return friendlyFire ? filter : filter.and(stand::canAttackEntity);
+		return friendlyFire ? filter : filter.and(entity -> stand.canAttackEntity(TargetContacts.owner(entity)));
 	}
 
 	/**
@@ -118,8 +120,8 @@ public final class StandPrecisionRay {
 		Vec3 from = aiming.getEyePosition();
 		Vec3 to = from.add(aiming.getLookAngle().normalize().scale(reach));
 		double wallDistanceSqr = wallDistanceSqr(aiming, from, to);
-		List<ActionTarget> targets = HitResultUtil.clipMultipleEntities(aiming, reach, entityFilter, rayTraceInflate,
-				standPrecision).stream().filter(target -> isBeforeWall(target, from, to, wallDistanceSqr)).toList();
+		List<ActionTarget> targets = HitResultUtil.clipContacts(from, aiming.getLookAngle(), reach, aiming.level(),
+				aiming, entityFilter, rayTraceInflate, standPrecision, target -> isBeforeWall(target, from, to, wallDistanceSqr));
 		return targets.isEmpty() ? HitResultUtil.clipMultipleTargets(aiming, reach, entity -> false, 0.0D, 0.0D) : targets;
 	}
 
@@ -134,7 +136,7 @@ public final class StandPrecisionRay {
 		ActionTarget[] closestWithPriority = new ActionTarget[4];
 		int priority = 3;
 		for (ActionTarget target : targets) {
-			Entity entity = target.getEntity();
+			Entity entity = target.getMainEntity();
 			if (entity instanceof LivingEntity) {
 				if (entity instanceof Player || entity instanceof StandEntity) {
 					priority = 0;

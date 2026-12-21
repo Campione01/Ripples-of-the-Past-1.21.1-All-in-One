@@ -111,7 +111,7 @@ public final class ActionTargetRange {
 		if (target == null || target.getType() != ActionTarget.TargetType.ENTITY) {
 			return false;
 		}
-		Entity entity = target.getMainEntity();
+		Entity entity = target.getEntity();
 		return entity != null && !isEntityWithinRange(performer, entity, maxRangeSq);
 	}
 }

@@ -24,6 +24,7 @@ import rotp.core.JojoModLivingVariables;
 import rotp.core.JojoModConfig;
 import rotp.core.api.creature.MobStandAI;
 import rotp.core.api.damage.DefencePiercing;
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.interplay.Element;
 import rotp.core.api.interplay.Interplay;
 import rotp.core.api.interplay.InterplayConfig;
@@ -2762,7 +2763,8 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		return true;
 	}
 
-	public boolean hurtWithStandAttack(Entity target, DamageSource dmgSource, float dmgAmount) {
+	public boolean hurtWithStandAttack(Entity contact, DamageSource dmgSource, float dmgAmount) {
+		Entity target = TargetContacts.owner(contact);
 		float damageMultiplier = dmgSource instanceof DamageSourceModified fixed && fixed.jojo_ripples$isFixedDamage()
 				? 1.0F : JojoModConfig.getCommonConfigInstance(false).standDamageMultiplier.get().floatValue();
 		if (target instanceof LivingEntity targetLiving) {
@@ -2783,13 +2785,13 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 			final float actualDamage = scaledDamage;
 			boolean hurt;
 			if (isMagiciansRedStand()) {
-				hurt = DamageUtil.dealDamageAndSetOnFire(target, entity -> DamageUtil.hurtThroughInvulTicks(entity, dmgSource, actualDamage), MAGICIANS_RED_STAND_ATTACK_FIRE_TICKS, true);
+				hurt = DamageUtil.dealDamageAndSetOnFire(target, ignored -> DamageUtil.hurtThroughInvulTicks(contact, dmgSource, actualDamage), MAGICIANS_RED_STAND_ATTACK_FIRE_TICKS, true);
 			}
 			else if (isSilverChariotStand() && isSilverChariotRapierVisible() && isSilverChariotRapierOnFire()) {
-				hurt = DamageUtil.dealDamageAndSetOnFire(target, entity -> DamageUtil.hurtThroughInvulTicks(entity, dmgSource, actualDamage), 80, true);
+				hurt = DamageUtil.dealDamageAndSetOnFire(target, ignored -> DamageUtil.hurtThroughInvulTicks(contact, dmgSource, actualDamage), 80, true);
 			}
 			else {
-				hurt = DamageUtil.hurtThroughInvulTicks(target, dmgSource, actualDamage);
+				hurt = DamageUtil.hurtThroughInvulTicks(contact, dmgSource, actualDamage);
 			}
 			if (hurt) {
 				setStandInvulAfterHit(targetLiving, dmgSource, finalDamage);
@@ -2799,12 +2801,12 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		}
 		float actualDamage = dmgAmount * damageMultiplier;
 		if (isMagiciansRedStand()) {
-			return DamageUtil.dealDamageAndSetOnFire(target, entity -> DamageUtil.hurtThroughInvulTicks(entity, dmgSource, actualDamage), MAGICIANS_RED_STAND_ATTACK_FIRE_TICKS, true);
+			return DamageUtil.dealDamageAndSetOnFire(target, ignored -> DamageUtil.hurtThroughInvulTicks(contact, dmgSource, actualDamage), MAGICIANS_RED_STAND_ATTACK_FIRE_TICKS, true);
 		}
 		if (isSilverChariotStand() && isSilverChariotRapierVisible() && isSilverChariotRapierOnFire()) {
-			return DamageUtil.dealDamageAndSetOnFire(target, entity -> DamageUtil.hurtThroughInvulTicks(entity, dmgSource, actualDamage), 80, true);
+			return DamageUtil.dealDamageAndSetOnFire(target, ignored -> DamageUtil.hurtThroughInvulTicks(contact, dmgSource, actualDamage), 80, true);
 		}
-		boolean hurt = DamageUtil.hurtThroughInvulTicks(target, dmgSource, actualDamage);
+		boolean hurt = DamageUtil.hurtThroughInvulTicks(contact, dmgSource, actualDamage);
 		if (hurt && !(target instanceof Projectile)) {
 			catchSilverChariotTargetFire(target);
 		}

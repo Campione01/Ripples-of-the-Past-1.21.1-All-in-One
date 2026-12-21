@@ -74,6 +74,11 @@ public class HierophantStringAttackAbility extends NoPoseStandEntityAbility {
 	}
 
 	public static class StringAttackShot extends EntityActionInstance {
+		@Override
+		protected boolean usesStandAttackContacts() {
+			return true;
+		}
+
 		private final boolean binding;
 
 		public StringAttackShot(EntityActionType ability, boolean binding) {

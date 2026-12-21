@@ -9,6 +9,7 @@ import javax.annotation.Nullable;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.interplay.StandRedstoneUtil;
 import rotp.core.api.perception.PerceptionBlockers;
 import rotp.core.api.stand.StandBlockBreaking;
@@ -285,6 +286,11 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 	}
 	
 	public static class StandEntityPunch extends EntityActionInstance {
+		@Override
+		protected boolean usesStandAttackContacts() {
+			return true;
+		}
+
 		protected boolean playedSwingSound;
 		protected boolean playedStandCrySound;
 		protected InteractionHand punchingHand = InteractionHand.MAIN_HAND;
@@ -505,12 +511,12 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 					&& punch.detachedLightCounterKnockback) {
 				DamageSource source = makePunchDamageSource();
 				float damage = StandStatFormulas.getLightAttackDamage(stand.getAttackDamage());
-				float halfCounter = Math.max(stand.guardCounter(), 0) * 0.5F * StandMeleeReach.strikeFactor(stand, targetEntity);
+				float halfCounter = Math.max(stand.guardCounter(), 0) * 0.5F * StandMeleeReach.strikeFactor(stand, target.getEntity());
 				((DamageSourceModified) source).jojo_ripples$modifyKnockback(0, 1);
 				// Capture raw admission before the one virtual hurt mutates Stand immunity history.
 				boolean admitted = damage > 0 && stand.canAttackEntity(targetEntity)
 						&& (!(targetEntity instanceof LivingEntity living) || !StandEntity.isStandAttackInvulnerable(living));
-				boolean hurt = standEntityAttack(stand, targetEntity, source, damage);
+				boolean hurt = standEntityAttack(stand, target.getEntity(), source, damage);
 				impactSoundDue = hurt || !(targetEntity instanceof LivingEntity);
 				if (admitted) {
 					if (hurt && targetEntity instanceof LivingEntity) {
@@ -521,18 +527,18 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 				stand.addFinisherMeter(0.1F);
 				return;
 			}
-			if (targetEntity instanceof LivingEntity targetLiving) {
+			if (targetEntity instanceof LivingEntity) {
                 DamageSource dmgSource = makePunchDamageSource();
 				((DamageSourceModified) dmgSource).jojo_ripples$modifyKnockback(stand.guardCounter(), 1);
 				float dmgAmount = StandStatFormulas.getLightAttackDamage(stand.getAttackDamage());
-				impactSoundDue = standEntityAttack(stand, targetLiving, dmgSource, dmgAmount);
+				impactSoundDue = standEntityAttack(stand, target.getEntity(), dmgSource, dmgAmount);
 				// 1.16 StandEntityPunch.doHit: added even when blocked or in i-frames
 				stand.addFinisherMeter(0.1f);
 			}
 			// 1.16 punched non-living entities too (boats, minecarts, item frames, end crystals)
 			else if (targetEntity != null) {
 				float dmgAmount = StandStatFormulas.getLightAttackDamage(stand.getAttackDamage());
-				standEntityAttack(stand, targetEntity, makePunchDamageSource(), dmgAmount);
+				standEntityAttack(stand, target.getEntity(), makePunchDamageSource(), dmgAmount);
 				impactSoundDue = true;
 				stand.addFinisherMeter(0.1f);
 			}
@@ -783,7 +789,7 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 
 	private static ActionTarget validatePunchTarget(StandEntity stand, ActionTarget target, boolean conducted) {
 		Level level = stand.level();
-		target = target != null ? target.resolveEntityId(level) : ActionTarget.EMPTY;
+		target = target != null ? target.forStandAttack().resolveEntityId(level) : ActionTarget.EMPTY;
 		if (target.isEmpty(level)) {
 			return ActionTarget.EMPTY;
 		}
@@ -793,7 +799,7 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 			return ActionTarget.EMPTY;
 		}
 		if (target.getType() == TargetType.ENTITY) {
-			Entity targetEntity = target.getMainEntity();
+			Entity targetEntity = target.getEntity();
 			return targetEntity != null && targetEntity.isAlive()
 					&& StandEntityPunchAbility.canStandHit(stand, targetEntity) ? target : ActionTarget.EMPTY;
 		}
@@ -805,7 +811,7 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 		boolean standReaches = HitResultUtil.isTargetWithinRange(target, stand, stand.level(),
 				stand.getAttributeValue(Attributes.BLOCK_INTERACTION_RANGE),
 				stand.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE));
-		Entity entity = target.getType() == TargetType.ENTITY ? target.getMainEntity() : null;
+		Entity entity = target.getType() == TargetType.ENTITY ? target.getEntity() : null;
 		return entity != null ? StandMeleeReach.strikeReaches(stand, entity, standReaches) : standReaches;
 	}
 
@@ -818,7 +824,7 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 	 */
 	public static boolean keepsTargetInRange(StandEntity stand, ActionTarget target, CrosshairRule rule) {
 		Level level = stand.level();
-		ActionTarget kept = target != null ? target.resolveEntityId(level) : ActionTarget.EMPTY;
+		ActionTarget kept = target != null ? target.forStandAttack().resolveEntityId(level) : ActionTarget.EMPTY;
 		if (kept.isEmpty(level) || rule.keeps(kept).isEmpty(level)) {
 			return false;
 		}
@@ -841,11 +847,12 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 	 */
 	@SuppressWarnings("deprecation")
 	static boolean keepsEntity(StandEntity stand, Entity entity) {
-		if (entity.isRemoved() || entity instanceof LivingEntity dying && dying.deathTime >= 20) {
+		Entity owner = TargetContacts.owner(entity);
+		if (entity.isRemoved() || owner.isRemoved() || owner instanceof LivingEntity dying && dying.deathTime >= 20) {
 			return false;
 		}
 		return canStandPick(stand, entity)
-				&& (entity instanceof LivingEntity living ? stand.canAttack(living) : stand.canAttackEntity(entity));
+				&& (owner instanceof LivingEntity living ? stand.canAttack(living) : stand.canAttackEntity(owner));
 	}
 
 	/**
@@ -854,12 +861,12 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 	 */
 	private static ActionTarget keptInReach(StandEntity stand, @Nullable ActionTarget kept) {
 		Level level = stand.level();
-		ActionTarget target = kept != null ? kept.resolveEntityId(level) : ActionTarget.EMPTY;
+		ActionTarget target = kept != null ? kept.forStandAttack().resolveEntityId(level) : ActionTarget.EMPTY;
 		if (target.isEmpty(level) || !strikeReaches(stand, target)) {
 			return ActionTarget.EMPTY;
 		}
 		if (target.getType() == TargetType.ENTITY) {
-			Entity targetEntity = target.getMainEntity();
+			Entity targetEntity = target.getEntity();
 			return targetEntity != null && keepsEntity(stand, targetEntity) ? target : ActionTarget.EMPTY;
 		}
 		return target;
@@ -878,7 +885,7 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 				|| action.standRotationTarget == null) {
 			return null;
 		}
-		ActionTarget kept = action.standRotationTarget.resolveEntityId(stand.level());
+		ActionTarget kept = action.standRotationTarget.forStandAttack().resolveEntityId(stand.level());
 		return kept.isEmpty(stand.level()) ? null : kept;
 	}
 
@@ -929,7 +936,7 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 		ActionTarget keeps(ActionTarget target) {
 			return switch (target.getType()) {
 				case BLOCK -> this == ENTITY ? ActionTarget.EMPTY : target;
-				case ENTITY -> this == NONE || target.getEntity() instanceof LivingEntity ? target : ActionTarget.EMPTY;
+				case ENTITY -> this == NONE || target.getMainEntity() instanceof LivingEntity ? target : ActionTarget.EMPTY;
 				default -> target;
 			};
 		}
@@ -1038,7 +1045,7 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 		boolean userAims = user != null && !stand.aimsWithoutUser();
 		var ownAim = !userAims && !stand.isManuallyControlled() ? LivingComponentAction.getAim(stand) : null;
 		if (ownAim != null) {
-			target = rule.takesFromAim(validatePunchTarget(stand, ownAim.getTarget()), aimAssist(user));
+			target = rule.takesFromAim(validatePunchTarget(stand, ownAim.standAttackTarget(stand)), aimAssist(user));
 			if (!target.isEmpty(level) && !pickGivesWayAtStrike(stand, target)) {
 				return throughWallsTarget(stand, target, rule, true);
 			}
@@ -1143,7 +1150,7 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 			return pressed;
 		}
 		ActionTarget previous = prevAction.getTaskTarget(level);
-		return keepsTargetInRange(stand, previous, rule) ? previous.copy().resolveEntityId(level) : pressed;
+		return keepsTargetInRange(stand, previous, rule) ? previous.forStandAttack().copy().resolveEntityId(level) : pressed;
 	}
 
 	/**
@@ -1180,7 +1187,7 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 		boolean assist = aimAssist(user);
 		var userAim = userAims ? LivingComponentAction.getAim(user) : null;
 		if (userAim != null) {
-			ActionTarget crosshair = userAim.getTarget().resolveEntityId(level);
+			ActionTarget crosshair = userAim.standAttackTarget(user);
 			// clientHitResult took a vanilla pick of the Stand itself for a miss
 			if (!crosshair.isEmpty(level) && crosshair.getEntity() != stand) {
 				return pressedAt(stand, user, crosshair, rule, ability);
@@ -1193,7 +1200,7 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 		}
 		var standAim = LivingComponentAction.getAim(stand);
 		ActionTarget pressed = standAim != null ? pressedAt(stand, userAims ? user : null,
-				standAim.getTarget().resolveEntityId(level), rule, ability) : ActionTarget.EMPTY;
+				standAim.standAttackTarget(stand), rule, ability) : ActionTarget.EMPTY;
 		// the Stand's aim a client sends stops at its user's reach; past it an attack that reaches out aims on the server
 		if (userAims && pressed.isEmpty(level)) {
 			Predicate<Entity> canTarget = entity -> entity != stand && canStandHit(stand, entity);
@@ -1219,6 +1226,7 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 	}
 
 	private static ActionTarget pressedTarget(StandEntity stand, ActionTarget target, CrosshairRule rule) {
+		target = target.forStandAttack();
 		return switch (target.getType()) {
 			case ENTITY -> target.getEntity() != null && keepsEntity(stand, target.getEntity())
 					? rule.keeps(target) : ActionTarget.EMPTY;
@@ -1551,12 +1559,12 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 	}
 
 	public static boolean canStandHit(StandEntity stand, Entity target) {
-		return target.isAlive() && canStandPick(stand, target) && stand.canAttackEntity(target);
+		return target.isAlive() && canStandPick(stand, target) && stand.canAttackEntity(TargetContacts.owner(target));
 	}
 	
 	// TODO make stand entities not pickable, add a separate OR predicate to CAN_BE_PICKED
 	public static boolean canStandPick(StandEntity stand, Entity target) {
-		return _EntitySelector.CAN_BE_PICKED.test(target) && !PerceptionBlockers.isBlocked(stand, target);
+		return _EntitySelector.CAN_BE_PICKED.test(target) && !PerceptionBlockers.isBlocked(stand, TargetContacts.owner(target));
 	}
 	
 	public static boolean playHitSound(ActionTarget target, Level level) {

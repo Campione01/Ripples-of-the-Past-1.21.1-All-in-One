@@ -2,6 +2,7 @@ package rotp.core.customobjects.explosion;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -10,6 +11,8 @@ import javax.annotation.Nullable;
 
 import org.apache.commons.lang3.tuple.Pair;
 
+import rotp.core.api.entity.TargetContact;
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.client.ClientProxy;
 import rotp.core.init.ModCustomExplosions;
 import rotp.core.network.NetworkPayloadValidation;
@@ -245,7 +248,12 @@ public abstract class CustomExplosion extends Explosion {
 	}
 
 	protected List<Entity> getAffectedEntities(AABB area) {
-		return level.getEntities(getDirectSourceEntity(), area);
+		Entity source = getDirectSourceEntity();
+		Entity sourceOwner = source == null ? null : TargetContacts.owner(source);
+		return TargetContacts.candidates(level, source, area, contact -> {
+			Entity owner = TargetContacts.owner(contact);
+			return owner != sourceOwner && !owner.isSpectator() && !contact.isSpectator();
+		});
 	}
 
 	// Replaced by an optimized version from Lithuim (below)
@@ -325,40 +333,56 @@ public abstract class CustomExplosion extends Explosion {
 		double diameter = radius * 2.0F;
 		Vec3 pos = center();
 
-		for (Entity entity : entities) {
-			if (!entity.ignoreExplosion(this)) {
-				double distRatio = Math.sqrt(entity.distanceToSqr(pos)) / diameter;
-				if (distRatio <= 1) {
-					Vec3 entityPos = entity instanceof PrimedTnt ? entity.position() : entity.getEyePosition(1.0F);
-					Vec3 diff = entityPos.subtract(pos);
-
-					double lengthSqr = diff.lengthSqr();
-					if (lengthSqr != 0.0) {
-						diff = diff.scale(1 / Math.sqrt(lengthSqr));
-
-						double seenPercent = (double)getSeenPercent(pos, entity);
-						double impact = (1.0 - distRatio) * seenPercent;
-						double knockback = impact * (double)this.damageCalculator.getKnockbackMultiplier(entity);
-						if (entity instanceof LivingEntity livingentity) {
-							knockback *= 1.0 - livingentity.getAttributeValue(Attributes.EXPLOSION_KNOCKBACK_RESISTANCE);
-						}
-
-						diff = diff.scale(knockback);
-						diff = EventHooks.getExplosionKnockback(this.level, this, entity, diff);
-
-						float damage = getEntityDamageAmount(entity, impact);
-						if (damage > 0) {
-							hurtEntity(entity, damage, diff);
-						}
-						entity.onExplosionHit(getDirectSourceEntity());
-					}
+		// Choose only among the contacts left by the subclass filter and detonation event.
+		// A covered part must not displace an exposed sibling. Sample each eligible part once.
+		IdentityHashMap<Entity, Float> exposure = new IdentityHashMap<>();
+		List<TargetContact> hits = TargetContacts.partContacts(entities, pos, (contact, owner) -> {
+			if (contact == owner && !owner.isMultipartEntity()) return true;
+			if (owner.ignoreExplosion(this)) return false;
+			if (contact != owner && contact.ignoreExplosion(this)) return false;
+			if (contact.getBoundingBox().distanceToSqr(pos) > diameter * diameter) return false;
+			float seen = getSeenPercent(pos, contact);
+			if (seen <= 0.0F) return false;
+			exposure.put(contact, seen);
+			return true;
+		});
+		for (TargetContact hit : hits) {
+			Entity contact = hit.contact();
+			Entity owner = hit.owner();
+			Float partExposure = exposure.get(contact);
+			if (partExposure == null && owner.ignoreExplosion(this)) continue;
+			double distRatio = Math.sqrt(partExposure != null ? hit.distanceSq() : contact.distanceToSqr(pos)) / diameter;
+			if (distRatio <= 1) {
+				Vec3 entityPos = contact instanceof PrimedTnt ? contact.position() : contact.getEyePosition(1.0F);
+				Vec3 diff = entityPos.subtract(pos);
+				double lengthSqr = diff.lengthSqr();
+				if (lengthSqr != 0.0) {
+					diff = diff.scale(1 / Math.sqrt(lengthSqr));
 				}
+				else if (partExposure == null) {
+					continue;
+				}
+
+				double seenPercent = partExposure != null ? partExposure : getSeenPercent(pos, contact);
+				double impact = (1.0 - distRatio) * seenPercent;
+				double knockback = impact * (double)this.damageCalculator.getKnockbackMultiplier(owner);
+				if (owner instanceof LivingEntity living) {
+					knockback *= 1.0 - living.getAttributeValue(Attributes.EXPLOSION_KNOCKBACK_RESISTANCE);
+				}
+
+				diff = EventHooks.getExplosionKnockback(this.level, this, owner, diff.scale(knockback));
+				float damage = getEntityDamageAmount(owner, impact);
+				if (damage > 0) {
+					hurtEntity(contact, damage, diff);
+				}
+				owner.onExplosionHit(getDirectSourceEntity());
 			}
 		}
 	}
 
-	protected void hurtEntity(Entity entity, float damage, Vec3 knockbackVec) {
-		entity.hurt(this.damageSource, damage);
+	protected void hurtEntity(Entity contact, float damage, Vec3 knockbackVec) {
+		Entity entity = TargetContacts.owner(contact);
+		contact.hurt(this.damageSource, damage);
 		entity.setDeltaMovement(entity instanceof Player player
 				? player.getDeltaMovement().add(TimeFlowPlayerActions.impulseInMotionUnits(player, knockbackVec))
 				: entity.getDeltaMovement().add(knockbackVec));

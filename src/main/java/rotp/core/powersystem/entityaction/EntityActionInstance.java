@@ -9,6 +9,7 @@ import javax.annotation.Nullable;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.stand.StandSkillWalls;
 import rotp.core.api.timestop.TimeStopRestrictions;
 import rotp.core.client.entityanim.PreFrameEntityAnimCalc.LivingAnimState;
@@ -571,7 +572,7 @@ public class EntityActionInstance implements HeldInput {
 		Vec3 targetPos = target != null && !target.isEmpty(level) ? target.getCenterPos() : null;
 		if (targetPos != null) {
 			double backAway = 1.5;
-			Entity targetEntity = target.getType() == ActionTarget.TargetType.ENTITY ? target.getMainEntity() : null;
+			Entity targetEntity = target.getType() == ActionTarget.TargetType.ENTITY ? target.getEntity() : null;
 			if (targetEntity != null) {
 				backAway = 1.0 + targetEntity.getBoundingBox().getXsize() / 2.0;
 			}
@@ -600,6 +601,15 @@ public class EntityActionInstance implements HeldInput {
 				0.25);
 	}
 
+	/** Only attacks that handle physical contacts may recover part ids from the shared aim or a synced task. */
+	protected boolean usesStandAttackContacts() {
+		return false;
+	}
+
+	private ActionTarget actionTarget(ActionTarget target) {
+		return usesStandAttackContacts() ? target.forStandAttack() : target;
+	}
+
 	protected ActionTarget captureActionTargetFromAim(LivingEntity aimingEntity) {
 		ActionTarget target = pressedAimTarget(aimingEntity);
 		return setActionTargetSnapshot(takesPressedTarget(target) ? target : ActionTarget.EMPTY);
@@ -609,8 +619,11 @@ public class EntityActionInstance implements HeldInput {
 	// (StandEntityAbility#overridePressedTarget); on the user's own client the aim it sends, which its copy of the user
 	// never holds (LivingComponentAction#getAimTarget)
 	private ActionTarget pressedAimTarget(LivingEntity aimingEntity) {
-		ActionTarget target = LivingComponentAction.getAimTarget(aimingEntity);
 		LivingEntity user = getPowerUser();
+		var aim = usesStandAttackContacts() && (aimingEntity instanceof StandEntity || aimingEntity == user)
+				&& !(aimingEntity instanceof Player player && player.isLocalPlayer())
+				? LivingComponentAction.getAim(aimingEntity) : null;
+		ActionTarget target = aim != null ? aim.standAttackTarget(aimingEntity) : LivingComponentAction.getAimTarget(aimingEntity);
 		return ability instanceof StandEntityAbility standAbility && user != null
 				? standAbility.overridePressedTarget(user, target) : target;
 	}
@@ -620,11 +633,11 @@ public class EntityActionInstance implements HeldInput {
 		if (target == null || !(ability instanceof StandEntityAbility standAbility) || !(performer instanceof StandEntity stand)) {
 			return true;
 		}
-		return standAbility.takesPressedTarget(stand, target.copy().resolveEntityId(stand.level()));
+		return standAbility.takesPressedTarget(stand, actionTarget(target).copy().resolveEntityId(stand.level()));
 	}
 
 	protected ActionTarget setActionTargetSnapshot(@Nullable ActionTarget target) {
-		ActionTarget copy = target != null ? target.copy() : null;
+		ActionTarget copy = target != null ? actionTarget(target).copy() : null;
 		actionTargetSnapshot = copy != null && copy.getType() != ActionTarget.TargetType.EMPTY ? copy : null;
 		return actionTargetSnapshot != null ? actionTargetSnapshot : ActionTarget.EMPTY;
 	}
@@ -693,14 +706,14 @@ public class EntityActionInstance implements HeldInput {
 		}
 		Level level = performer.level();
 		ActionTarget pressed = pressedTaskTarget();
-		ActionTarget kept = standAbility.keepsTaskTarget(stand, pressed) ? pressed.copy() : null;
+		ActionTarget kept = standAbility.keepsTaskTarget(stand, pressed) ? actionTarget(pressed).copy() : null;
 		if (kept == null) {
 			turnFromRefusedPressTarget(standAbility, stand, pressed);
 		}
 		if (kept == null && prevAction != null && prevAction.performer == performer) {
 			ActionTarget previous = prevAction.getTaskTarget(level);
 			if (standAbility.keepsTaskTarget(stand, previous)) {
-				kept = previous.copy().resolveEntityId(level);
+				kept = actionTarget(previous).copy().resolveEntityId(level);
 				onTaskTargetInherited(kept);
 			}
 		}
@@ -733,7 +746,7 @@ public class EntityActionInstance implements HeldInput {
 		}
 		ActionTarget kept = null;
 		if (target != null && target.getType() != ActionTarget.TargetType.EMPTY) {
-			kept = target.copy().resolveEntityId(performer.level());
+			kept = actionTarget(target).copy().resolveEntityId(performer.level());
 			if (kept.isEmpty(performer.level()) || !keepsAsTaskTarget(stand, kept)) {
 				return;
 			}
@@ -810,10 +823,10 @@ public class EntityActionInstance implements HeldInput {
 	@ApiStatus.Internal
 	public void setTargetsFromServer(@Nullable ActionTarget keptTarget, @Nullable ActionTarget rotationTarget,
 			AimingEntity aimAs, @Nullable ActionTarget taskTarget) {
-		storeTaskTarget(taskTarget == null || taskTarget.getType() == ActionTarget.TargetType.EMPTY ? null : taskTarget);
+		storeTaskTarget(taskTarget == null || taskTarget.getType() == ActionTarget.TargetType.EMPTY ? null : actionTarget(taskTarget));
 		setActionTargetSnapshot(keptTarget);
 		standRotationTarget = rotationTarget == null || rotationTarget.getType() == ActionTarget.TargetType.EMPTY ? null
-				: rotationTarget.getType() == ActionTarget.TargetType.ENTITY ? rotationTarget.resolveEntityId(level())
+				: rotationTarget.getType() == ActionTarget.TargetType.ENTITY ? actionTarget(rotationTarget).resolveEntityId(level())
 				: rotationTarget;
 		this.aimAs = aimAs;
 	}
@@ -906,14 +919,15 @@ public class EntityActionInstance implements HeldInput {
 
 	// mainTarget false: 1.16 sweep targets (doAttack) and the heavy punch explosion (hurtTarget) wore no shield
 	// and bypassed StandEntity.attackEntity, which records the last-hurt mob
-	public static boolean standEntityAttack(StandEntity stand, Entity target, DamageSource dmgSource, float dmgAmount,
+	public static boolean standEntityAttack(StandEntity stand, Entity contact, DamageSource dmgSource, float dmgAmount,
 			boolean mainTarget) {
+		Entity target = TargetContacts.owner(contact);
 		ServerLevel level = (ServerLevel) target.level();
 		if (mainTarget) {
-			dmgAmount = weakenPastBaseReach(stand, target, dmgSource, dmgAmount);
+			dmgAmount = weakenPastBaseReach(stand, contact, dmgSource, dmgAmount);
 		}
 		// 1.16 StandEntity.attackEntity: a main target the Stand cannot harm is not hit, a grabbed one included
-		boolean hurt = (!mainTarget || stand.canAttackEntity(target)) && stand.hurtWithStandAttack(target, dmgSource, dmgAmount);
+		boolean hurt = (!mainTarget || stand.canAttackEntity(target)) && stand.hurtWithStandAttack(contact, dmgSource, dmgAmount);
 		if (hurt && mainTarget && !stand.isManuallyControlled()) {
 			stand.setLastHurtMob(target);
 			LivingEntity standUser = stand.getUser();
@@ -1975,6 +1989,12 @@ public class EntityActionInstance implements HeldInput {
 					action.standOffsetSyncCanInvertSide = buffer.readBoolean();
 				}
 				action.taskTarget = NetworkUtil.readOptional(buffer, ActionTarget.STREAM_CODEC_UNRESOLVED_ENTITY_ID).orElse(null);
+				// Part lookup is a local property of the receiving action, independent of the wire format.
+				if (action.usesStandAttackContacts()) {
+					if (action.standRotationTarget != null) action.standRotationTarget = action.standRotationTarget.forStandAttack();
+					if (action.actionTargetSnapshot != null) action.actionTargetSnapshot = action.actionTargetSnapshot.forStandAttack();
+					if (action.taskTarget != null) action.taskTarget = action.taskTarget.forStandAttack();
+				}
 				action.fromBuf(buffer);
 				action.decodedFromServer = true;
 				return action;

@@ -156,6 +156,11 @@ public class SilverChariotDashAttackAbility extends StandEntityAbility {
 	}
 
 	public static class DashStrike extends EntityActionInstance {
+		@Override
+		protected boolean usesStandAttackContacts() {
+			return true;
+		}
+
 		private final Set<Integer> hitEntities = new HashSet<>();
 		private Vec3 dashStep = Vec3.ZERO;
 		private Vec3 dashForward = Vec3.ZERO;
@@ -326,10 +331,11 @@ public class SilverChariotDashAttackAbility extends StandEntityAbility {
 			BlockHitResult wall = HitResultUtil.clipBlocks(new ClipContext(start, end,
 					ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, stand), level);
 			double pathSqr = wall.getType() == HitResult.Type.MISS ? Double.MAX_VALUE : start.distanceToSqr(wall.getLocation());
-			List<ActionTarget> entities = HitResultUtil.clipMultipleEntities(stand, reach, canTarget, 0.25D, stand.getPrecision())
+			// Test sight before the ray keeps one contact per body. A hidden limb can be closer than an exposed one.
+			Predicate<Entity> visible = canTarget.and(contact -> !StandEntityHeavyPunchAbility.wallHidesFromStand(stand, contact));
+			List<ActionTarget> entities = HitResultUtil.clipMultipleEntities(stand, reach, visible, 0.25D, stand.getPrecision())
 					.stream()
-					.filter(target -> target.getClipPos().map(clip -> start.distanceToSqr(clip) <= pathSqr).orElse(true)
-							&& !StandEntityHeavyPunchAbility.wallHidesFromStand(stand, target.getEntity()))
+					.filter(target -> target.getClipPos().map(clip -> start.distanceToSqr(clip) <= pathSqr).orElse(true))
 					.toList();
 			if (!entities.isEmpty()) {
 				return entities;
@@ -363,7 +369,7 @@ public class SilverChariotDashAttackAbility extends StandEntityAbility {
 						break;
 					}
 					if (!(entity instanceof LivingEntity candidate)) {
-						strikeNonLiving(stand, entity);
+						strikeNonLiving(stand, entity, target.getEntity());
 						break;
 					}
 					// 1.16's Stand invulnerability gave a hurt target no damage on the later forward ticks; one that was
@@ -379,7 +385,7 @@ public class SilverChariotDashAttackAbility extends StandEntityAbility {
 					float sideYaw = sideKnockbackYaw(stand, candidate);
 					// read before the hit, which starts the Stand invulnerability
 					boolean admitted = damage > 0 && stand.canAttackEntity(candidate) && !StandEntity.isStandAttackInvulnerable(candidate);
-					boolean hurt = standEntityAttack(stand, candidate, dmgSource, damage);
+					boolean hurt = standEntityAttack(stand, target.getEntity(), dmgSource, damage);
 					// 1.16 StandEntityPunch.doAttack: one push for a hurt target, then knockbackTarget's for every admitted one
 					if (admitted) {
 						if (hurt) {
@@ -406,13 +412,13 @@ public class SilverChariotDashAttackAbility extends StandEntityAbility {
 		 * knockback set as the entity's motion whether the hit hurt it or not, and afterAttack on a hurt one. No impact
 		 * sound: the dash's punchEntity set it to null.
 		 */
-		private void strikeNonLiving(StandEntity stand, Entity entity) {
+		private void strikeNonLiving(StandEntity stand, Entity entity, Entity contact) {
 			float damage = StandStatFormulas.getHeavyAttackDamage(stand.getAttackDamage());
 			if (damage <= 0 || !stand.canAttackEntity(entity)) {
 				return;
 			}
 			float sideYaw = sideKnockbackYaw(stand, entity);
-			boolean hurt = standEntityAttack(stand, entity, makePunchDamageSource(), damage);
+			boolean hurt = standEntityAttack(stand, contact, makePunchDamageSource(), damage);
 			if (stand.getAttackSpeed() < 24) {
 				entity.setDeltaMovement(new Vec3(0.0D, 0.0D, ARMORED_DASH_EXTRA_KNOCKBACK * DASH_KNOCKBACK_TO_STRENGTH)
 						.yRot(-sideYaw * MathUtil.DEG_TO_RAD));

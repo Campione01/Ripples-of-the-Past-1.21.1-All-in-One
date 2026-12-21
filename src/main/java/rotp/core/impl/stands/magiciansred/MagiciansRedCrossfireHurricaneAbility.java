@@ -126,6 +126,11 @@ public class MagiciansRedCrossfireHurricaneAbility extends StandEntityAbility im
 	}
 
 	public static class CrossfireShot extends EntityActionInstance {
+		@Override
+		protected boolean usesStandAttackContacts() {
+			return true;
+		}
+
 		// server only: the press shout is said once per charge
 		private boolean pressShoutSaid;
 

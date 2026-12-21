@@ -5,6 +5,7 @@ import java.util.Optional;
 
 import javax.annotation.Nonnull;
 
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.util.functions_network.NetworkUtil;
 import rotp.core.compat.v1_21_4.missingmethods._Vec3;
 
@@ -21,7 +22,6 @@ import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
-import net.neoforged.neoforge.entity.PartEntity;
 
 public class ActionTarget {
 	private final TargetType type;
@@ -29,6 +29,7 @@ public class ActionTarget {
 	private final Direction face;
 	private Entity entity;
 	private final int entityId;
+	private boolean standAttackContact;
 	private Optional<Vec3> clipPos = Optional.empty();
 
 	public static final ActionTarget EMPTY = new ActionTarget();
@@ -104,7 +105,7 @@ public class ActionTarget {
 				if (entity == null) {
 					resolveEntityId(level);
 				}
-				yield entity == null || entity.isRemoved();
+				yield entity == null || entity.isRemoved() || TargetContacts.owner(entity).isRemoved();
 			}
 			default -> true;
 		};
@@ -123,7 +124,7 @@ public class ActionTarget {
 	}
 	
 	public Entity getMainEntity() {
-		return entity instanceof PartEntity dragonPart ? dragonPart.getParent() : entity;
+		return entity == null ? null : TargetContacts.owner(entity);
 	}
 	
 	public Optional<Vec3> getClipPos() {
@@ -153,6 +154,17 @@ public class ActionTarget {
 	}
 
 
+	/** A private copy for a Stand strike. Never promote a shared player aim or an ordinary decoded id in place. */
+	public ActionTarget forStandAttack() {
+		if (type != TargetType.ENTITY || standAttackContact) {
+			return this;
+		}
+		ActionTarget contact = copy();
+		contact.entity = entity;
+		contact.standAttackContact = true;
+		return contact;
+	}
+
 	public ActionTarget copy() {
 		switch (type) {
 		case EMPTY:
@@ -160,7 +172,9 @@ public class ActionTarget {
 		case BLOCK:
 			return new ActionTarget(blockPos, face).withClipPos(clipPos);
 		case ENTITY:
-			return new ActionTarget(entityId).withClipPos(clipPos);
+			ActionTarget copy = new ActionTarget(entityId).withClipPos(clipPos);
+			copy.standAttackContact = standAttackContact;
+			return copy;
 		default:
 			return null;
 		}
@@ -206,7 +220,7 @@ public class ActionTarget {
 	 */
 	public ActionTarget resolveEntityId(Level level) {
 		if (this.getType() == TargetType.ENTITY && this.entity == null) {
-			this.entity = level.getEntity(this.entityId);
+			this.entity = standAttackContact ? TargetContacts.byId(level, entityId) : level.getEntity(entityId);
 			return this.entity != null ? this : ActionTarget.EMPTY;
 		}
 		return this;

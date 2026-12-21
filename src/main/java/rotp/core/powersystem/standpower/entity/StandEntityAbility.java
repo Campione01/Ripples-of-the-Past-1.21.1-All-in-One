@@ -4,6 +4,7 @@ import java.util.function.Function;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.stand.StandSkillWalls;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
@@ -130,8 +131,7 @@ public class StandEntityAbility extends EntityActionAbility {
 	private static void takeUsersPressAim(LivingEntity user, StandEntity standEntity) {
 		ActionTargetAim userAim = LivingComponentAction.getAim(user);
 		if (userAim != null) {
-			LivingComponentAction.getComponent(standEntity).entityAim.setTarget(userAim.getTarget().copy(),
-					userAim.isClientEntityMissing());
+			LivingComponentAction.getComponent(standEntity).entityAim.restore(userAim.snapshot());
 		}
 	}
 
@@ -190,7 +190,7 @@ public class StandEntityAbility extends EntityActionAbility {
 
 	public static boolean canDefaultTargetEntityForAiming(StandEntity standEntity, Entity target) {
 		return target.isAlive() && canPickEntityForAiming(target)
-				&& standEntity.canAttackEntity(target);
+				&& standEntity.canAttackEntity(TargetContacts.owner(target));
 	}
 
 	public boolean canTargetEntityForAiming(StandEntity standEntity, Entity target) {
@@ -323,7 +323,7 @@ public class StandEntityAbility extends EntityActionAbility {
 		if (target.getType() != ActionTarget.TargetType.ENTITY) {
 			return true;
 		}
-		Entity entity = target.getEntity();
+		Entity entity = target.getMainEntity();
 		return entity != null && keepsTaskTargetEntity(standEntity, entity);
 	}
 
@@ -409,7 +409,7 @@ public class StandEntityAbility extends EntityActionAbility {
 			return false;
 		}
 		if (kept.getType() == ActionTarget.TargetType.ENTITY) {
-			Entity entity = kept.getEntity();
+			Entity entity = kept.getMainEntity();
 			if (entity == standEntity || entity instanceof LivingEntity living && living.deathTime >= 20
 					|| !keepsTaskTargetEntity(standEntity, entity)) {
 				return false;
