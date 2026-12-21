@@ -62,7 +62,7 @@ public class SCRapierRenderer extends SimpleEntityRenderer<SCRapierEntity, Simpl
 		poseStack.pushPose();
 		model.root().translateAndRotate(poseStack);
 		renderRapierFlames(poseStack,
-				buffer.getBuffer(ModRenderTypes.standTranslucent(InventoryMenu.BLOCK_ATLAS)), alpha);
+				buffer.getBuffer(ModRenderTypes.standEmissive(InventoryMenu.BLOCK_ATLAS)), alpha);
 		poseStack.popPose();
 	}
 

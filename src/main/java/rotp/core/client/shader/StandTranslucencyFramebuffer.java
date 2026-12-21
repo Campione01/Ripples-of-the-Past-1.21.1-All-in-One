@@ -191,7 +191,14 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 
 	public void drawBodySurface(MeshData meshData, RenderType surfaceMaterial,
 			double viewDepth, int ownerId, Object groupKey, int emissionOrder, boolean bodyPass) {
-		queueBodySurface(meshData, surfaceMaterial, ModShaders.getInstance().coreStandTranslucent, true,
+		drawStandSurface(meshData, surfaceMaterial, ModShaders.getInstance().coreStandTranslucent,
+				viewDepth, ownerId, groupKey, emissionOrder, bodyPass);
+	}
+
+	/** A surface drawn with a queue program whose vertex stage places it as vanilla's entity vertex stage does. */
+	public void drawStandSurface(MeshData meshData, RenderType surfaceMaterial, ShaderInstance program,
+			double viewDepth, int ownerId, Object groupKey, int emissionOrder, boolean bodyPass) {
+		queueBodySurface(meshData, surfaceMaterial, program, true,
 				viewDepth, ownerId, groupKey, emissionOrder, bodyPass);
 	}
 
@@ -208,9 +215,16 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 	 */
 	public void drawBodySurfaceRanges(MeshData meshData, RenderType surfaceMaterial, double viewDepth, int ownerId,
 			int emissionOrder, boolean bodyPass, List<SurfaceRange> ranges) {
+		drawBodySurfaceRanges(meshData, surfaceMaterial, ModShaders.getInstance().coreStandTranslucent, viewDepth, ownerId,
+				emissionOrder, bodyPass, ranges);
+	}
+
+	/** The same, drawn with a queue program whose vertex stage places it as vanilla's entity vertex stage does. */
+	public void drawBodySurfaceRanges(MeshData meshData, RenderType surfaceMaterial, ShaderInstance program, double viewDepth,
+			int ownerId, int emissionOrder, boolean bodyPass, List<SurfaceRange> ranges) {
 		RenderSystem.assertOnRenderThread();
 		List<StandSurfaceDraw> draws = StandSurfaceDraw.captureRanges(meshData, surfaceMaterial,
-				ModShaders.getInstance().coreStandTranslucent, viewDepth, ownerId, emissionOrder, bodyPass, ranges);
+				program, viewDepth, ownerId, emissionOrder, bodyPass, ranges);
 		int queued = 0;
 		try {
 			for (StandSurfaceDraw draw : draws) {

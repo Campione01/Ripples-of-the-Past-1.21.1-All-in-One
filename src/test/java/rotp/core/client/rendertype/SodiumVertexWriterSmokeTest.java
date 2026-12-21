@@ -7,7 +7,9 @@ import java.lang.reflect.Proxy;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.Map;
@@ -25,25 +27,57 @@ import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.MethodNode;
 
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormatElement;
 
+import net.minecraft.resources.ResourceLocation;
+
+import rotp.core.api.client.render.ItemMaterialTint;
+import rotp.core.api.client.render.LivingEntityMaterialTint;
+import rotp.core.api.client.render.StandMaterialTint;
+import rotp.core.client.shader.SurfaceRange;
 import rotp.core.core.SodiumVertexWriterGuard;
 
 /**
  * The forwarding vertex consumers under Sodium's raw vertex writes, with a stand-in of Sodium's interface under its real
- * name: the guard gives them the interface only when they have its methods, and then they take Sodium's writes exactly
- * when the consumer they wrap does, and hand them on to it.
+ * name: the guard gives them the interface only when they have its methods, and then they hand Sodium's writes on to the
+ * consumer they wrap where it takes them, and draw them through their own vertex methods where it does not. The ones that
+ * change or record what is drawn through them take Sodium's writes in every format they are drawn in, and hand on what the
+ * vertex methods would.
  */
 public final class SodiumVertexWriterSmokeTest {
 	private static final String WRITER = SodiumVertexWriterGuard.WRITER;
 	private static final String BARRAGE = BarrageVertexConsumer.class.getName();
 	private static final String SURFACE = SurfaceVertexConsumer.class.getName();
 	private static final String ALPHA = AlphaVertexConsumer.class.getName();
+	private static final String RANGE_WRITER = BarrageRangeWriter.class.getName();
+	private static final String RANGES = BarrageRanges.class.getName();
+	// the core's consumers that drop what is written to them
+	private static final List<String> NO_OP = List.of("rotp.core.api.client.render.EntityMaskPostEffect$DiscardingVertexConsumer",
+			"rotp.core.client.phantom.PhantomLook$NoVertices", "rotp.core.client.render.creature.CreatureOutlineRenderer$NoVertices");
+	// the core's consumers that change or record what is drawn through them
+	private static final String ITEM_TINT = "rotp.core.api.client.render.ItemMaterialTintPolicies$TintingVertexConsumer";
+	private static final String LIVING_TINT = "rotp.core.api.client.render.LivingEntityMaterialTintPolicies$TintingVertexConsumer";
+	private static final String STAND_TINT = "rotp.core.api.client.render.StandMaterialTintPolicies$TintingVertexConsumer";
+	private static final String PHANTOM_TINT = "rotp.core.client.phantom.PhantomLook$Tinted";
+	private static final String MIST_RECORDER = "rotp.core.client.entityrender.stand.aura.StandAuraMist$QuadRecorder";
+	private static final List<String> TRANSFORMING = List.of(ITEM_TINT, LIVING_TINT, STAND_TINT, PHANTOM_TINT, MIST_RECORDER);
+	private static final List<String> WRITERS = List.of(BARRAGE, SURFACE, ALPHA, RANGE_WRITER, NO_OP.get(0), NO_OP.get(1),
+			NO_OP.get(2), ITEM_TINT, LIVING_TINT, STAND_TINT, PHANTOM_TINT, MIST_RECORDER);
 	private static final String MIXIN = "rotp.core.mixin.client.render.SodiumVertexWriterMixin";
 	private static final String HELPER = BarrageVertexConsumer.class.getPackageName() + ".SodiumVertexWriter";
+	private static final String TRANSFORMER = BarrageVertexConsumer.class.getPackageName() + ".TransformingVertexWriter";
+	// Sodium's writes: entity models, items and blocks in the entity format, glyphs (name tags) in the text one, particles
+	// and block outlines in theirs
+	private static final VertexFormat GLYPH = DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP;
+	private static final List<VertexFormat> SODIUM_FORMATS = List.of(DefaultVertexFormat.NEW_ENTITY, GLYPH,
+			DefaultVertexFormat.PARTICLE, DefaultVertexFormat.POSITION_COLOR_NORMAL);
+	private static final VertexFormat UNREAD = VertexFormat.builder().add("Color", VertexFormatElement.COLOR).build();
 	private static final Map<String, String> TO_SODIUM = Map.of(Type.getInternalName(WriterFixture.class), WRITER);
 
 	private SodiumVertexWriterSmokeTest() {}
@@ -55,6 +89,12 @@ public final class SodiumVertexWriterSmokeTest {
 			pluginPhase();
 			forwarding();
 			alphaForwarding();
+			noOpWriters();
+			rangeForwarding();
+			transformingWriters();
+			normalBytes();
+			recorderWrites();
+			replayingWriters();
 		}
 		catch (ReflectiveOperationException | IOException failure) {
 			throw new AssertionError("could not exercise the Sodium writer stand-in", failure);
@@ -66,7 +106,10 @@ public final class SodiumVertexWriterSmokeTest {
 		System.out.println("Sodium vertex writer guard and forwarding checked");
 	}
 
-	/** RA-44: every forwarding consumer is a target of the empty mixin, or Sodium warns and takes its slow path for it. */
+	/**
+	 * RA-44, CORE-4: every core consumer Sodium meets, forwarding or dropping, is a target of the empty mixin, or Sodium
+	 * warns and takes its slow path for it.
+	 */
 	private static void targets() throws IOException {
 		List<Object> targets = null;
 		ClassNode mixin = node(MIXIN);
@@ -86,12 +129,12 @@ public final class SodiumVertexWriterSmokeTest {
 				}
 			}
 		}
-		check(targets != null && targets.size() == 3 && targets.containsAll(List.of(BARRAGE, SURFACE, ALPHA)),
-				"the Sodium writer mixin must target every forwarding consumer: " + targets);
+		check(targets != null && targets.size() == WRITERS.size() && targets.containsAll(WRITERS),
+				"the Sodium writer mixin must target every forwarding or dropping consumer: " + targets);
 	}
 
 	private static void guard() throws IOException {
-		for (String wrapper : new String[] {BARRAGE, SURFACE, ALPHA}) {
+		for (String wrapper : WRITERS) {
 			ClassNode current = node(wrapper);
 			check(SodiumVertexWriterGuard.implement(current, writerNode()) == null && current.interfaces.contains(WRITER),
 					wrapper + " must take Sodium's current writer interface");
@@ -216,11 +259,14 @@ public final class SodiumVertexWriterSmokeTest {
 			check(recordingType.getField("pointer").getLong(recording) == 99L, wrapper + " must forward the older push too");
 
 			Object plain = wrap(loader.loadClass(wrapper), new PlainConsumer());
-			check(tryOf.invoke(null, plain) == null && tryOfFormat.invoke(null, plain, null) == null,
-					wrapper + " over a consumer without Sodium's writer must refuse Sodium's writes");
+			// CORE-4c: else Sodium warns for it under a shader pack, whose entity buffers refuse Sodium's entity format
+			check(tryOf.invoke(null, plain) == plain && tryOfFormat.invoke(null, plain, DefaultVertexFormat.NEW_ENTITY) == plain
+							&& tryOfFormat.invoke(null, plain, UNREAD) == null,
+					wrapper + " over a consumer without Sodium's writer must take Sodium's writes in the formats it can read,"
+							+ " and those only");
 			try {
-				push.invoke(plain, null, 1L, 1, null);
-				throw new AssertionError(wrapper + " must not swallow a write its consumer cannot take");
+				push.invoke(plain, null, 1L, 1, UNREAD);
+				throw new AssertionError(wrapper + " must not swallow a write it cannot read and its consumer cannot take");
 			}
 			catch (InvocationTargetException expected) {
 				check(expected.getCause() instanceof IllegalArgumentException, "refused write: " + expected.getCause());
@@ -233,6 +279,7 @@ public final class SodiumVertexWriterSmokeTest {
 		WriterLoader loader = new WriterLoader();
 		Class<?> writer = loader.loadClass(WRITER.replace('/', '.'));
 		Method tryOf = writer.getMethod("tryOf", VertexConsumer.class);
+		Method tryOfFormat = writer.getMethod("tryOf", VertexConsumer.class, VertexFormat.class);
 		Method push = writer.getMethod("sodium$push", MemoryStack.class, long.class, int.class, VertexFormat.class);
 		Class<?> recordingType = loader.loadClass(RecordingConsumer.class.getName());
 		Object recording = recordingType.getConstructor().newInstance();
@@ -241,7 +288,9 @@ public final class SodiumVertexWriterSmokeTest {
 		check(writer.isInstance(wrapped) && tryOf.invoke(null, wrapped) == wrapped,
 				"the alpha consumer over a writer must take Sodium's writes");
 		Object plain = alpha.getConstructor(VertexConsumer.class, float.class).newInstance(new PlainConsumer(), 0.5F);
-		check(tryOf.invoke(null, plain) == null, "the alpha consumer over a plain consumer must refuse Sodium's writes");
+		// CORE-4b: else Sodium warns for it under a shader pack, whose entity buffers refuse Sodium's entity format
+		check(tryOf.invoke(null, plain) == plain && tryOfFormat.invoke(null, plain, DefaultVertexFormat.NEW_ENTITY) == plain,
+				"the alpha consumer over a consumer without Sodium's writer must take Sodium's writes too, and draw them through it");
 
 		VertexFormat format = DefaultVertexFormat.NEW_ENTITY;
 		int stride = format.getVertexSize();
@@ -269,6 +318,459 @@ public final class SodiumVertexWriterSmokeTest {
 				"the alpha consumer must hand Sodium's writes to the consumer it wraps");
 		check(Arrays.equals(actual, expected), "Sodium's vertices must reach the wrapped consumer with half their alpha,"
 				+ " the rest untouched: alpha " + (actual[color + 3] & 0xFF) + ", " + (actual[stride + color + 3] & 0xFF));
+	}
+
+	/**
+	 * CORE-4: the consumers that drop what is written to them take Sodium's writes and drop them too, the memory untouched,
+	 * and a forwarding consumer over one takes them as well (Sodium warned for EntityMaskPostEffect's).
+	 */
+	private static void noOpWriters() throws ReflectiveOperationException {
+		WriterLoader loader = new WriterLoader();
+		Class<?> writer = loader.loadClass(WRITER.replace('/', '.'));
+		Method tryOf = writer.getMethod("tryOf", VertexConsumer.class);
+		Method tryOfFormat = writer.getMethod("tryOf", VertexConsumer.class, VertexFormat.class);
+		Method push = writer.getMethod("sodium$push", MemoryStack.class, long.class, int.class, VertexFormat.class);
+		VertexFormat format = DefaultVertexFormat.NEW_ENTITY;
+		ByteBuffer vertices = ByteBuffer.allocateDirect(format.getVertexSize() * 4);
+		for (int index = 0; index < vertices.capacity(); index++) {
+			vertices.put(index, (byte) (index * 5 + 3));
+		}
+		byte[] before = new byte[vertices.capacity()];
+		vertices.get(0, before);
+		long pointer = MemoryUtil.memAddress(vertices);
+		for (String name : NO_OP) {
+			Constructor<?> constructor = loader.loadClass(name).getDeclaredConstructor();
+			constructor.setAccessible(true);
+			Object none = constructor.newInstance();
+			check(writer.isInstance(none) && tryOf.invoke(null, none) == none && tryOfFormat.invoke(null, none, format) == none,
+					name + " must take Sodium's writes");
+			push.invoke(none, null, pointer, 4, format);
+			Method legacy = none.getClass().getMethod("push", MemoryStack.class, long.class, int.class, VertexFormat.class);
+			legacy.setAccessible(true);
+			legacy.invoke(none, null, pointer, 4, format);
+			byte[] after = new byte[before.length];
+			vertices.get(0, after);
+			check(Arrays.equals(before, after), name + " must drop Sodium's writes and leave their memory as it is");
+			Object alpha = loader.loadClass(ALPHA).getConstructor(VertexConsumer.class, float.class).newInstance(none, 1.0F);
+			check(tryOf.invoke(null, alpha) == alpha, "the alpha consumer over " + name + " must take Sodium's writes");
+			push.invoke(alpha, null, pointer, 4, format);
+		}
+	}
+
+	/**
+	 * CORE-4: a barrage fist's writer hands Sodium's writes to its batch's buffer and counts them as its fist's vertices, as
+	 * it counts vertices written one by one; over a buffer without Sodium's writer it refuses those in a format it cannot read.
+	 */
+	private static void rangeForwarding() throws ReflectiveOperationException {
+		WriterLoader loader = new WriterLoader();
+		Class<?> writer = loader.loadClass(WRITER.replace('/', '.'));
+		Method tryOf = writer.getMethod("tryOf", VertexConsumer.class);
+		Method tryOfFormat = writer.getMethod("tryOf", VertexConsumer.class, VertexFormat.class);
+		Method push = writer.getMethod("sodium$push", MemoryStack.class, long.class, int.class, VertexFormat.class);
+		Class<?> recordingType = loader.loadClass(RecordingConsumer.class.getName());
+		Object recording = recordingType.getConstructor().newInstance();
+		Object fist = new Object();
+		Object ranges = ranges(loader);
+		Object fistWriter = rangeWriter(loader, ranges, (VertexConsumer) recording, fist);
+		check(writer.isInstance(fistWriter) && tryOf.invoke(null, fistWriter) == fistWriter
+				&& tryOfFormat.invoke(null, fistWriter, null) == fistWriter,
+				"a barrage fist's writer over a writer must take Sodium's writes");
+		push.invoke(fistWriter, null, 1234L, 4, null);
+		check(recordingType.getField("pointer").getLong(recording) == 1234L && recordingType.getField("count").getInt(recording) == 4,
+				"a barrage fist's writer must hand Sodium's writes to its batch's buffer");
+		Method legacy = fistWriter.getClass().getMethod("push", MemoryStack.class, long.class, int.class, VertexFormat.class);
+		legacy.setAccessible(true);
+		legacy.invoke(fistWriter, null, 99L, 8, null);
+		check(recordingType.getField("pointer").getLong(recording) == 99L && recordingType.getField("count").getInt(recording) == 8,
+				"a barrage fist's writer must forward the older push too");
+		Method take = ranges.getClass().getDeclaredMethod("take", int.class, boolean.class);
+		take.setAccessible(true);
+		Object taken = take.invoke(ranges, 12, true);
+		check(List.of(new SurfaceRange(fist, 0, 12)).equals(taken),
+				"Sodium's writes through a fist's writer must count as that fist's vertices: " + taken);
+
+		Object plain = rangeWriter(loader, ranges(loader), new PlainConsumer(), fist);
+		check(tryOf.invoke(null, plain) == plain && tryOfFormat.invoke(null, plain, DefaultVertexFormat.NEW_ENTITY) == plain
+						&& tryOfFormat.invoke(null, plain, UNREAD) == null,
+				"a barrage fist's writer over a buffer without Sodium's writer must take Sodium's writes in the formats it can"
+						+ " read, and those only");
+		try {
+			push.invoke(plain, null, 1L, 4, UNREAD);
+			throw new AssertionError("a barrage fist's writer must not swallow a write it cannot read and its buffer cannot take");
+		}
+		catch (InvocationTargetException expected) {
+			check(expected.getCause() instanceof IllegalArgumentException, "refused write: " + expected.getCause());
+		}
+	}
+
+	/**
+	 * CORE-4b: the core's consumers that tint or light what is drawn through them take Sodium's writes in each format they
+	 * are drawn in, and hand on, byte for byte, what the game's vertex methods write through them: raw to a consumer that
+	 * takes Sodium's writes, through the vertex methods of one that does not (a shader pack's entity buffer). The item tint
+	 * gets items, the Stand tint and the alpha consumer models, items and blocks, all in the entity format; the living tint
+	 * and the phantom look name tags as well, in the text format; the phantom look, which changes colour, overlay and light,
+	 * is also drawn in Sodium's two other formats.
+	 */
+	private static void transformingWriters() throws ReflectiveOperationException {
+		WriterLoader loader = new WriterLoader();
+		Class<?> writer = loader.loadClass(WRITER.replace('/', '.'));
+		Method tryOf = writer.getMethod("tryOf", VertexConsumer.class);
+		Method tryOfFormat = writer.getMethod("tryOf", VertexConsumer.class, VertexFormat.class);
+		Method push = writer.getMethod("sodium$push", MemoryStack.class, long.class, int.class, VertexFormat.class);
+		Class<?> recordingType = loader.loadClass(RecordingConsumer.class.getName());
+		Map<String, List<VertexFormat>> drawn = new LinkedHashMap<>();
+		drawn.put(ITEM_TINT, List.of(DefaultVertexFormat.NEW_ENTITY));
+		drawn.put(STAND_TINT, List.of(DefaultVertexFormat.NEW_ENTITY));
+		drawn.put(ALPHA, List.of(DefaultVertexFormat.NEW_ENTITY));
+		drawn.put(LIVING_TINT, List.of(DefaultVertexFormat.NEW_ENTITY, GLYPH));
+		drawn.put(PHANTOM_TINT, SODIUM_FORMATS);
+		for (Map.Entry<String, List<VertexFormat>> entry : drawn.entrySet()) {
+			String name = entry.getKey();
+			for (VertexFormat format : entry.getValue()) {
+				String where = name + " in " + formatName(format);
+				byte[] expected;
+				try (Buffer reference = new Buffer(format)) {
+					draw(transforming(loader, name, reference.builder), format);
+					expected = reference.bytes();
+				}
+				byte[] source = plainBytes(format);
+				ByteBuffer vertices = ByteBuffer.allocateDirect(source.length);
+				vertices.put(0, source);
+				long pointer = MemoryUtil.memAddress(vertices);
+
+				Object recording = recordingType.getConstructor().newInstance();
+				Object raw = transforming(loader, name, (VertexConsumer) recording);
+				check(writer.isInstance(raw) && tryOf.invoke(null, raw) == raw && tryOfFormat.invoke(null, raw, format) == raw,
+						where + " must take Sodium's writes");
+				check(tryOfFormat.invoke(null, raw, UNREAD) == null,
+						name + " must refuse Sodium's writes in a format it cannot read, so that Sodium draws those as before");
+				push.invoke(raw, null, pointer, SAMPLES, format);
+				byte[] handed = new byte[source.length];
+				vertices.get(0, handed);
+				check(recordingType.getField("pointer").getLong(recording) == pointer
+								&& recordingType.getField("count").getInt(recording) == SAMPLES,
+						where + " must hand Sodium's writes on raw to a consumer that takes them");
+				String rawDifference = difference(expected, handed, format);
+				check(rawDifference == null, where + ": Sodium's vertices must go on raw as the vertex methods write them: "
+						+ rawDifference);
+
+				vertices.put(0, source);
+				try (Buffer target = new Buffer(format)) {
+					Object through = transforming(loader, name, target.builder);
+					check(tryOf.invoke(null, through) == through && tryOfFormat.invoke(null, through, format) == through,
+							where + " must take Sodium's writes over a consumer without Sodium's writer");
+					push.invoke(through, null, pointer, SAMPLES, format);
+					String difference = difference(expected, target.bytes(), format);
+					check(difference == null, where + ": Sodium's vertices drawn on through the vertex methods must be what the"
+							+ " vertex methods write: " + difference);
+				}
+			}
+		}
+	}
+
+	/**
+	 * CORE-4b: every normal byte comes back the same when Sodium's vertices are drawn on through the vertex methods: read as
+	 * the byte over 127, written back as the game writes normals (clamped, times 127, toward zero).
+	 */
+	private static void normalBytes() throws ReflectiveOperationException {
+		WriterLoader loader = new WriterLoader();
+		Method push = loader.loadClass(WRITER.replace('/', '.'))
+				.getMethod("sodium$push", MemoryStack.class, long.class, int.class, VertexFormat.class);
+		VertexFormat format = DefaultVertexFormat.NEW_ENTITY;
+		int count = 255;
+		byte[] source;
+		try (Buffer plain = new Buffer(format)) {
+			for (int index = 0; index < count; index++) {
+				plain.builder.addVertex(index, -index, 0.5F, 0xFF336699, 0.25F, 0.75F, 0, 0xF000F0, 0.0F, 1.0F, 0.0F);
+			}
+			source = plain.bytes();
+		}
+		int stride = format.getVertexSize();
+		int normal = format.getOffset(VertexFormatElement.NORMAL);
+		for (int index = 0; index < count; index++) {
+			source[index * stride + normal] = (byte) (index - 127);
+			source[index * stride + normal + 1] = (byte) (127 - index);
+			source[index * stride + normal + 2] = (byte) (index * 7 % 255 - 127);
+		}
+		ByteBuffer vertices = ByteBuffer.allocateDirect(source.length);
+		vertices.put(0, source);
+		try (Buffer target = new Buffer(format)) {
+			Object alpha = loader.loadClass(ALPHA).getConstructor(VertexConsumer.class, float.class)
+					.newInstance(target.builder, 1.0F);
+			push.invoke(alpha, null, MemoryUtil.memAddress(vertices), count, format);
+			String difference = difference(source, target.bytes(), format);
+			check(difference == null,
+					"Sodium's vertices drawn on through the vertex methods must keep every normal byte: " + difference);
+		}
+	}
+
+	/**
+	 * CORE-4b: the aura mist's quad recorder takes Sodium's writes of a model and records the quads it records vertex by
+	 * vertex: the same corners, the normals as near as Sodium's bytes keep them.
+	 */
+	private static void recorderWrites() throws ReflectiveOperationException {
+		WriterLoader loader = new WriterLoader();
+		Class<?> writer = loader.loadClass(WRITER.replace('/', '.'));
+		Method tryOfFormat = writer.getMethod("tryOf", VertexConsumer.class, VertexFormat.class);
+		Method push = writer.getMethod("sodium$push", MemoryStack.class, long.class, int.class, VertexFormat.class);
+		VertexFormat format = DefaultVertexFormat.NEW_ENTITY;
+		Constructor<?> constructor = loader.loadClass(MIST_RECORDER).getDeclaredConstructor();
+		constructor.setAccessible(true);
+		Object byVertex = constructor.newInstance();
+		draw((VertexConsumer) byVertex, format);
+		byte[] source = plainBytes(format);
+		ByteBuffer vertices = ByteBuffer.allocateDirect(source.length);
+		vertices.put(0, source);
+		Object raw = constructor.newInstance();
+		check(writer.isInstance(raw) && tryOfFormat.invoke(null, raw, format) == raw
+						&& tryOfFormat.invoke(null, raw, UNREAD) == null,
+				"the aura mist's quad recorder must take Sodium's writes in the formats it can read, and those only");
+		push.invoke(raw, null, MemoryUtil.memAddress(vertices), SAMPLES, format);
+		Object expected = finish(byVertex);
+		Object actual = finish(raw);
+		int size = quadCount(expected);
+		check(size == SAMPLES / 4 && quadCount(actual) == size,
+				"the aura mist's quad recorder must record Sodium's quads: " + quadCount(actual) + " of " + size);
+		float[] expectedPoints = floats(expected, "points");
+		float[] actualPoints = floats(actual, "points");
+		check(Arrays.equals(Arrays.copyOf(expectedPoints, size * 12), Arrays.copyOf(actualPoints, size * 12)),
+				"the aura mist's quad recorder must record the corners Sodium writes");
+		float[] expectedNormals = floats(expected, "normals");
+		float[] actualNormals = floats(actual, "normals");
+		for (int index = 0; index < size * 3; index++) {
+			check(Math.abs(expectedNormals[index] - actualNormals[index]) <= 0.02F,
+					"the aura mist's quad recorder must record the normals Sodium writes: " + actualNormals[index] + " for "
+							+ expectedNormals[index]);
+		}
+	}
+
+	/**
+	 * CORE-4c: the barrage consumer, the surface consumer and a barrage fist's writer take Sodium's writes over a buffer that
+	 * refuses them too (a shader pack's entity buffer) and draw them through their own vertex methods: the buffer gets, byte
+	 * for byte, what those methods write, and the fist's writer counts the same vertices as its fist's.
+	 */
+	private static void replayingWriters() throws ReflectiveOperationException {
+		WriterLoader loader = new WriterLoader();
+		Class<?> writer = loader.loadClass(WRITER.replace('/', '.'));
+		Method tryOf = writer.getMethod("tryOf", VertexConsumer.class);
+		Method tryOfFormat = writer.getMethod("tryOf", VertexConsumer.class, VertexFormat.class);
+		Method push = writer.getMethod("sodium$push", MemoryStack.class, long.class, int.class, VertexFormat.class);
+		VertexFormat format = DefaultVertexFormat.NEW_ENTITY;
+		byte[] source = plainBytes(format);
+		ByteBuffer vertices = ByteBuffer.allocateDirect(source.length);
+		for (String name : new String[] {BARRAGE, SURFACE, RANGE_WRITER}) {
+			Object fist = new Object();
+			Object drawnRanges = ranges(loader);
+			byte[] expected;
+			try (Buffer reference = new Buffer(format)) {
+				draw(forwardingOver(loader, name, drawnRanges, reference.builder, fist), format);
+				expected = reference.bytes();
+			}
+			Object pushedRanges = ranges(loader);
+			vertices.put(0, source);
+			try (Buffer target = new Buffer(format)) {
+				Object through = forwardingOver(loader, name, pushedRanges, target.builder, fist);
+				check(tryOf.invoke(null, through) == through && tryOfFormat.invoke(null, through, format) == through,
+						name + " over a buffer that refuses Sodium's writes must take them");
+				push.invoke(through, null, MemoryUtil.memAddress(vertices), SAMPLES, format);
+				String difference = difference(expected, target.bytes(), format);
+				check(difference == null, name + ": Sodium's vertices drawn through its own vertex methods must be what those"
+						+ " methods write: " + difference);
+			}
+			if (name.equals(RANGE_WRITER)) {
+				Method take = drawnRanges.getClass().getDeclaredMethod("take", int.class, boolean.class);
+				take.setAccessible(true);
+				Object drawn = take.invoke(drawnRanges, SAMPLES, true);
+				Object pushed = take.invoke(pushedRanges, SAMPLES, true);
+				check(List.of(new SurfaceRange(fist, 0, SAMPLES)).equals(drawn) && drawn.equals(pushed),
+						"Sodium's writes through a fist's writer over a refusing buffer must count as that fist's vertices: "
+								+ pushed + " for " + drawn);
+			}
+		}
+	}
+
+	private static VertexConsumer forwardingOver(WriterLoader loader, String name, Object ranges, VertexConsumer inner,
+			Object fist) throws ReflectiveOperationException {
+		return (VertexConsumer) (name.equals(RANGE_WRITER) ? rangeWriter(loader, ranges, inner, fist)
+				: wrap(loader.loadClass(name), inner));
+	}
+
+	private static Object finish(Object recorder) throws ReflectiveOperationException {
+		Method finish = recorder.getClass().getDeclaredMethod("finish");
+		finish.setAccessible(true);
+		return finish.invoke(recorder);
+	}
+
+	private static int quadCount(Object quads) throws ReflectiveOperationException {
+		Method size = quads.getClass().getDeclaredMethod("size");
+		size.setAccessible(true);
+		return (int) size.invoke(quads);
+	}
+
+	private static float[] floats(Object quads, String name) throws ReflectiveOperationException {
+		java.lang.reflect.Field field = quads.getClass().getDeclaredField(name);
+		field.setAccessible(true);
+		return (float[]) field.get(quads);
+	}
+
+	private static final int SAMPLES = 8;
+	private static final int[] COLORS = {0xFFFFFFFF, 0x80FF0000, 0x00000000, 0xC012AB34, 0x7F7F7F7F, 0xFF00FF00, 0x01FEDCBA,
+			0xE0102030};
+	private static final float[][] NORMALS = {{0.0F, 1.0F, 0.0F}, {0.0F, -1.0F, 0.0F}, {1.0F, 0.0F, 0.0F}, {-1.0F, 0.0F, 0.0F},
+			{0.0F, 0.0F, 1.0F}, {0.6F, -0.8F, 0.0F}, {-0.267F, 0.534F, -0.802F}, {0.577F, 0.577F, -0.577F}};
+	private static final ResourceLocation OWNER = ResourceLocation.fromNamespaceAndPath("rotp_test", "tint");
+
+	/** Draws the sample vertices through {@code consumer} as the game does: a model's in one call, the rest element by element. */
+	private static void draw(VertexConsumer consumer, VertexFormat format) {
+		for (int index = 0; index < SAMPLES; index++) {
+			float x = index * 0.5F - 1.25F;
+			float y = index * index * 0.1F;
+			float z = index / 3.0F - 0.75F;
+			int color = COLORS[index];
+			float u = index / 8.0F + 0.03125F;
+			float v = 1.0F - index / 7.0F;
+			int overlay = index | (10 - index) << 16;
+			int light = index * 32 | (240 - index * 16) << 16;
+			float[] normal = NORMALS[index];
+			if (format == DefaultVertexFormat.NEW_ENTITY) {
+				consumer.addVertex(x, y, z, color, u, v, overlay, light, normal[0], normal[1], normal[2]);
+				continue;
+			}
+			consumer.addVertex(x, y, z);
+			if (format.contains(VertexFormatElement.COLOR)) {
+				consumer.setColor(color >> 16 & 0xFF, color >> 8 & 0xFF, color & 0xFF, color >>> 24);
+			}
+			if (format.contains(VertexFormatElement.UV0)) {
+				consumer.setUv(u, v);
+			}
+			if (format.contains(VertexFormatElement.UV1)) {
+				consumer.setOverlay(overlay);
+			}
+			if (format.contains(VertexFormatElement.UV2)) {
+				consumer.setLight(light);
+			}
+			if (format.contains(VertexFormatElement.NORMAL)) {
+				consumer.setNormal(normal[0], normal[1], normal[2]);
+			}
+		}
+	}
+
+	/** The sample vertices as the game's buffer writes them, as Sodium hands them over. */
+	private static byte[] plainBytes(VertexFormat format) {
+		try (Buffer plain = new Buffer(format)) {
+			draw(plain.builder, format);
+			return plain.bytes();
+		}
+	}
+
+	/** The first element byte (padding aside) where {@code actual} differs from {@code expected}; null where none does. */
+	private static String difference(byte[] expected, byte[] actual, VertexFormat format) {
+		int stride = format.getVertexSize();
+		if (expected.length != actual.length) {
+			return actual.length / stride + " vertices for " + expected.length / stride;
+		}
+		for (int vertex = 0; vertex < expected.length / stride; vertex++) {
+			for (VertexFormatElement element : format.getElements()) {
+				int at = vertex * stride + format.getOffset(element);
+				for (int index = 0; index < element.byteSize(); index++) {
+					if (expected[at + index] != actual[at + index]) {
+						return "vertex " + vertex + ", " + format.getElementName(element) + " byte " + index + ": "
+								+ (actual[at + index] & 0xFF) + " for " + (expected[at + index] & 0xFF);
+					}
+				}
+			}
+		}
+		return null;
+	}
+
+	private static String formatName(VertexFormat format) {
+		return format == DefaultVertexFormat.NEW_ENTITY ? "the entity format" : format == GLYPH ? "the text format"
+				: format == DefaultVertexFormat.PARTICLE ? "the particle format" : "the line format";
+	}
+
+	private static int swapRedBlue(int argb) {
+		return (argb >>> 25) << 24 | (argb & 0xFF) << 16 | argb & 0xFF00 | argb >> 16 & 0xFF;
+	}
+
+	private static int darken(int argb) {
+		return argb & 0xFF000000 | argb >> 1 & 0x7F7F7F;
+	}
+
+	/** One of the core's consumers that change what is drawn through them, over {@code delegate}, as the core makes it. */
+	private static VertexConsumer transforming(WriterLoader loader, String name, VertexConsumer delegate)
+			throws ReflectiveOperationException {
+		Class<?> type = loader.loadClass(name);
+		if (name.equals(ALPHA)) {
+			return (VertexConsumer) type.getConstructor(VertexConsumer.class, float.class).newInstance(delegate, 0.5F);
+		}
+		if (name.equals(PHANTOM_TINT)) {
+			Constructor<?> constructor = type.getDeclaredConstructor(VertexConsumer.class, float.class, float.class, float.class,
+					float.class, int.class, int.class);
+			constructor.setAccessible(true);
+			// the gold look's body, its overlay most of the way to white
+			return (VertexConsumer) constructor.newInstance(delegate, 1.0F, 0.84F, 0.35F, 0.88F, 12, 10);
+		}
+		Constructor<?> resolved = loader.loadClass(name.substring(0, name.indexOf('$')) + "$ResolvedTint")
+				.getDeclaredConstructors()[0];
+		resolved.setAccessible(true);
+		Object swap;
+		Object darken;
+		if (name.equals(ITEM_TINT)) {
+			ItemMaterialTint tint = SodiumVertexWriterSmokeTest::swapRedBlue;
+			Constructor<?> constructor = type.getDeclaredConstructor(VertexConsumer.class, resolved.getDeclaringClass());
+			constructor.setAccessible(true);
+			return (VertexConsumer) constructor.newInstance(delegate, resolved.newInstance(OWNER, tint));
+		}
+		if (name.equals(LIVING_TINT)) {
+			swap = resolved.newInstance(OWNER, (LivingEntityMaterialTint) SodiumVertexWriterSmokeTest::swapRedBlue);
+			darken = resolved.newInstance(OWNER, (LivingEntityMaterialTint) SodiumVertexWriterSmokeTest::darken);
+		}
+		else {
+			swap = resolved.newInstance(OWNER, (StandMaterialTint) SodiumVertexWriterSmokeTest::swapRedBlue);
+			darken = resolved.newInstance(OWNER, (StandMaterialTint) SodiumVertexWriterSmokeTest::darken);
+		}
+		Constructor<?> constructor = type.getDeclaredConstructor(VertexConsumer.class, List.class);
+		constructor.setAccessible(true);
+		return (VertexConsumer) constructor.newInstance(delegate, List.of(swap, darken));
+	}
+
+	/** The game's buffer builder over memory of its own. */
+	private static final class Buffer implements AutoCloseable {
+		private final ByteBufferBuilder memory = new ByteBufferBuilder(256);
+		private final BufferBuilder builder;
+
+		private Buffer(VertexFormat format) {
+			builder = new BufferBuilder(memory, VertexFormat.Mode.QUADS, format);
+		}
+
+		private byte[] bytes() {
+			try (MeshData mesh = builder.buildOrThrow()) {
+				ByteBuffer data = mesh.vertexBuffer();
+				byte[] bytes = new byte[data.remaining()];
+				data.get(data.position(), bytes);
+				return bytes;
+			}
+		}
+
+		@Override
+		public void close() {
+			memory.close();
+		}
+	}
+
+	private static Object ranges(WriterLoader loader) throws ReflectiveOperationException {
+		Constructor<?> constructor = loader.loadClass(RANGES).getDeclaredConstructor();
+		constructor.setAccessible(true);
+		return constructor.newInstance();
+	}
+
+	private static Object rangeWriter(WriterLoader loader, Object ranges, VertexConsumer batch, Object fist)
+			throws ReflectiveOperationException {
+		Supplier<VertexConsumer> buffer = () -> batch;
+		Constructor<?> constructor = loader.loadClass(RANGE_WRITER)
+				.getDeclaredConstructor(ranges.getClass(), Supplier.class, Object.class);
+		constructor.setAccessible(true);
+		return constructor.newInstance(ranges, buffer, fist);
 	}
 
 	private static Object wrap(Class<?> wrapper, VertexConsumer inner) throws ReflectiveOperationException {
@@ -320,8 +822,10 @@ public final class SodiumVertexWriterSmokeTest {
 		protected synchronized Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
 			String source = name.equals(WRITER.replace('/', '.')) ? WriterFixture.class.getName() : name;
 			boolean own = source.equals(WriterFixture.class.getName()) || name.equals(RecordingConsumer.class.getName())
-					|| name.equals(BARRAGE) || name.equals(SURFACE) || name.equals(ALPHA) || name.equals(HELPER)
-					|| name.startsWith(HELPER + "$");
+					|| WRITERS.contains(name) || name.equals(HELPER) || name.startsWith(HELPER + "$") || name.equals(RANGES)
+					|| name.startsWith(RANGES + "$") || name.equals(TRANSFORMER) || name.startsWith(TRANSFORMER + "$")
+					|| TRANSFORMING.stream().map(nested -> nested.substring(0, nested.indexOf('$')))
+							.anyMatch(outer -> name.equals(outer) || name.startsWith(outer + "$"));
 			if (!own) {
 				return super.loadClass(name, resolve);
 			}
@@ -352,7 +856,7 @@ public final class SodiumVertexWriterSmokeTest {
 						@Override public void visitInnerClass(String innerName, String outerName, String simpleName, int access) {}
 					}, 0);
 				}
-				if (name.equals(BARRAGE) || name.equals(SURFACE) || name.equals(ALPHA)) {
+				if (WRITERS.contains(name)) {
 					String problem = SodiumVertexWriterGuard.implement(node, writerNode());
 					if (problem != null) {
 						throw new ClassNotFoundException(name + ": " + problem);

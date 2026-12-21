@@ -119,7 +119,7 @@ public class MRRedBindRenderer extends EntityRenderer<MRRedBindEntity> {
 		float size = entity.getSizeScale();
 		poseStack.scale(size, size, 1.0F);
 		RenderType renderType = alpha > 0.0F
-				? ModRenderTypes.standTranslucent(InventoryMenu.BLOCK_ATLAS)
+				? ModRenderTypes.standEmissive(InventoryMenu.BLOCK_ATLAS)
 				: buffer instanceof OutlineBufferSource ? RenderType.outline(InventoryMenu.BLOCK_ATLAS) : null;
 		if (renderType != null) {
 			renderRepeatingRope(length, poseStack, buffer.getBuffer(renderType), packedLight, alpha);

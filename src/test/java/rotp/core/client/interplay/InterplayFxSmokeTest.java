@@ -239,7 +239,7 @@ public final class InterplayFxSmokeTest {
 		check(layer.contains("boolean itself = !capture && (standRenderer == null || !standRenderer.rendersAfterimage());")
 				&& layer.contains("boolean capture = EntityMaskPostEffect.isCapturePass() || ClientRenderCompatibility.isIrisShadowPass();"),
 				"an afterimage, a mask capture or a shadow pass is not the Stand itself");
-		check(layer.contains("if (strength > 0.0F) {\n\t\t\trenderRapierFlames(poseStack, buffer.getBuffer(ModRenderTypes.standTranslucent("),
+		check(layer.contains("if (strength > 0.0F) {\n\t\t\trenderRapierFlames(poseStack, buffer.getBuffer(ModRenderTypes.standEmissive("),
 				"the fire is drawn whenever the blade burns, with or without a shader pack");
 		String stand = Files.readString(root.resolve("src/main/java/rotp/core/client/entityrender/stand/StandEntityRenderer.java"));
 		check(stand.contains("boolean rendersAfterimage() {\n\t\treturn surfaceDiagnosticAfterimageDepth > 0;"),

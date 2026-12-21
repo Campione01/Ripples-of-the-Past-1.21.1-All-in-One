@@ -8,7 +8,6 @@ import java.util.List;
 
 import javax.imageio.ImageIO;
 
-import rotp.core.client.particle.type.BloodParticle;
 import rotp.core.client.ui.hud_misc.ScreenSplash.Kind;
 import rotp.core.client.ui.hud_misc.ScreenSplash.Quad;
 import rotp.core.client.ui.hud_misc.ScreenSplash.Stack;
@@ -97,15 +96,10 @@ public final class ScreenSplashSmokeTest {
 		String bleeding = Files.readString(root.resolve("java/rotp/core/mechanics/BleedingEffect.java"));
 		check(bleeding.contains("ScreenSplashes.blood((ServerLevel) level, splashPos, radius, bleedAmount, ownerEntity);"),
 				"every blood splash must offer itself to the screen");
-		// L1: in first person the bleeding user's own burst flew past the eye as big red squares at the top of the view
-		check(BloodParticle.nearTheEye(0.2, 0.3, 0) && BloodParticle.nearTheEye(0, -0.72, 0),
-				"a blood drop at the eye, or at the middle of the body under it, must not be drawn");
-		check(!BloodParticle.nearTheEye(0, -1.62, 0.3) && !BloodParticle.nearTheEye(1.2, 0, 0),
-				"a blood drop at the feet, or a block away, must be drawn");
-		String particle = Files.readString(root.resolve("java/rotp/core/client/particle/type/BloodParticle.java")).replaceAll("\\s+", "");
-		check(particle.contains("if(nearTheEye(Mth.lerp(partialTicks,xo,x)-eye.x,Mth.lerp(partialTicks,yo,y)-eye.y,")
-				&& particle.contains("return;}super.render(buffer,camera,partialTicks);}"),
-				"a blood drop must be drawn only away from the eye");
+		// R775 pin 13 O1: official 1.21.1 draws a blood drop however near the eye, and so does the core again.
+		String particle = Files.readString(root.resolve("java/rotp/core/client/particle/type/BloodParticle.java"));
+		check(!particle.contains("void render(") && !particle.contains("nearTheEye"),
+				"a blood drop must be drawn as any particle, however near the eye");
 
 		BufferedImage art = ImageIO.read(root.resolve("resources/assets/jojo_ripples/textures/hud/screen_splash.png").toFile());
 		check(art.getWidth() == ScreenSplash.TEXTURE_SIZE && art.getHeight() == ScreenSplash.TEXTURE_SIZE, "the texture's size");

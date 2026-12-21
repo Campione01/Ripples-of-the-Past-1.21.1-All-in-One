@@ -83,7 +83,7 @@ public class SilverChariotRapierFlameLayer<
 			modelPart.part().translateAndRotate(poseStack);
 		}
 		if (strength > 0.0F) {
-			renderRapierFlames(poseStack, buffer.getBuffer(ModRenderTypes.standTranslucent(InventoryMenu.BLOCK_ATLAS)),
+			renderRapierFlames(poseStack, buffer.getBuffer(ModRenderTypes.standEmissive(InventoryMenu.BLOCK_ATLAS)),
 					fireSprites(), flameColor(renderState.alpha * strength));
 		}
 		if (itself) {

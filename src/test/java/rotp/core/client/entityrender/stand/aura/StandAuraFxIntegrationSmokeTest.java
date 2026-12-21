@@ -456,7 +456,7 @@ public final class StandAuraFxIntegrationSmokeTest {
         // image): ITRP's beacon beam discards alpha under 0.9 and its entities ignore vertex alpha.
         String compactMist = compact(mist);
         require(compactMist,
-                "buffers.apply(ModRenderTypes.standTranslucentNoDepthWrite(StandAuraMistTexture.id()));");
+                "buffers.apply(ModRenderTypes.standEmissiveNoDepthWrite(StandAuraMistTexture.id()));");
         require(compactMist, "float[]rgb={(color>>16&0xFF)/255.0F,(color>>8&0xFF)/255.0F,(color&0xFF)/255.0F};");
         require(compactMist, ".setOverlay(OverlayTexture.NO_OVERLAY).setLight(ClientUtil.MAX_LIGHT)"
                 + ".setNormal(0.0F,1.0F,0.0F);");
@@ -653,10 +653,10 @@ public final class StandAuraFxIntegrationSmokeTest {
         require(queuedMaterial, "returnsurfaceType(");
         require(queuedMaterial,
                 "STAND_TRANSLUCENT.apply(texture,"
-                        + "newStandTranslucentState(outline,cull,false,true))");
+                        + "newStandTranslucentState(outline,cull,false,true).withUnlit(unlit))");
         require(queuedMaterial,
                 "STAND_TRANSLUCENT.apply(texture,"
-                        + "newStandTranslucentState(outline,cull))");
+                        + "newStandTranslucentState(outline,cull).withUnlit(unlit))");
         require(queuedMaterial, "surfaceGroupKey(),nextSurfaceOrder(),false,false");
         require(standRenderTypes, "ModRenderTypes::restoreStandOutlineTarget");
         require(standRenderTypes,
