@@ -366,7 +366,7 @@ public class StandEntityBarrageAbility extends StandEntityAbility {
 				ActionTarget target = setActionTargetSnapshot(directional && !level.isClientSide()
 						? clipDirectionalBarrageTarget(stand, this, 1.0F) : pressedAt);
 				if (!level.isClientSide() && target.getType() == ActionTarget.TargetType.ENTITY) {
-					reachTarget = target.resolveEntityId(level).getMainEntity();
+					reachTarget = target.resolveEntityId(level).getEntity();
 				}
 				setStandFrontOffsetFromTarget(stand, reachPlacement(stand, placementTarget(stand, this, target, directional)),
 						minOffset, maxOffset);
@@ -549,7 +549,7 @@ public class StandEntityBarrageAbility extends StandEntityAbility {
 			if (isGrabVariation()) {
 				return false;
 			}
-			Entity aimed = target.getType() == ActionTarget.TargetType.ENTITY ? target.getMainEntity() : null;
+			Entity aimed = target.getType() == ActionTarget.TargetType.ENTITY ? target.getEntity() : null;
 			if (aimed != null) {
 				reachTarget = aimed;
 				return false;
@@ -778,7 +778,7 @@ public class StandEntityBarrageAbility extends StandEntityAbility {
 				boolean resolve = isResolveBarrage(stand);
 				DamageSource dmgSource = makeBarrageDamageSource(stand, targetEntity);
 				float dmgAmount = StandStatFormulas.getBarrageHitDamage(stand.getAttackDamage(), stand.getPrecision()) * hitsThisTick;
-				boolean hurt = standEntityAttack(stand, targetEntity, dmgSource, dmgAmount);
+				boolean hurt = standEntityAttack(stand, target.getEntity(), dmgSource, dmgAmount);
 				if (hurt && targetEntity instanceof Creeper creeper && creeper.isAlive()
 						&& !EntitySimulations.isSimulated(stand) && !EntitySimulations.isSimulated(creeper)) {
 					InterplayRules.trigger(BARRAGE_DAZE, null, stand, creeper, creeper.blockPosition(),

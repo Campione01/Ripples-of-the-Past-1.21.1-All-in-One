@@ -38,7 +38,6 @@ import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.damagesource.DamageSource;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Explosion;
 import net.minecraft.world.level.Level;
@@ -276,10 +275,9 @@ public class StandEntityHeavyPunchChargedAbility extends StandEntityAbility {
 
 		protected void hitEntity(ActionTarget target, Level level, StandEntity stand,
 				DamageSource dmgSource, float dmgAmount) {
-			Entity targetEntity = target.getMainEntity();
-			if (targetEntity instanceof LivingEntity targetLiving) {
+			if (target.getMainEntity() instanceof LivingEntity) {
 				addKnockback(dmgSource);
-				entityHitLanded = standEntityAttack(stand, targetLiving, dmgSource, dmgAmount);
+				entityHitLanded = standEntityAttack(stand, target.getEntity(), dmgSource, dmgAmount);
 			}
 		}
 

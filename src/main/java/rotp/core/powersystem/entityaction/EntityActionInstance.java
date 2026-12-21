@@ -9,6 +9,7 @@ import javax.annotation.Nullable;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.stand.StandSkillWalls;
 import rotp.core.api.timestop.TimeStopRestrictions;
 import rotp.core.client.entityanim.PreFrameEntityAnimCalc.LivingAnimState;
@@ -571,7 +572,7 @@ public class EntityActionInstance implements HeldInput {
 		Vec3 targetPos = target != null && !target.isEmpty(level) ? target.getCenterPos() : null;
 		if (targetPos != null) {
 			double backAway = 1.5;
-			Entity targetEntity = target.getType() == ActionTarget.TargetType.ENTITY ? target.getMainEntity() : null;
+			Entity targetEntity = target.getType() == ActionTarget.TargetType.ENTITY ? target.getEntity() : null;
 			if (targetEntity != null) {
 				backAway = 1.0 + targetEntity.getBoundingBox().getXsize() / 2.0;
 			}
@@ -906,14 +907,15 @@ public class EntityActionInstance implements HeldInput {
 
 	// mainTarget false: 1.16 sweep targets (doAttack) and the heavy punch explosion (hurtTarget) wore no shield
 	// and bypassed StandEntity.attackEntity, which records the last-hurt mob
-	public static boolean standEntityAttack(StandEntity stand, Entity target, DamageSource dmgSource, float dmgAmount,
+	public static boolean standEntityAttack(StandEntity stand, Entity contact, DamageSource dmgSource, float dmgAmount,
 			boolean mainTarget) {
+		Entity target = TargetContacts.owner(contact);
 		ServerLevel level = (ServerLevel) target.level();
 		if (mainTarget) {
-			dmgAmount = weakenPastBaseReach(stand, target, dmgSource, dmgAmount);
+			dmgAmount = weakenPastBaseReach(stand, contact, dmgSource, dmgAmount);
 		}
 		// 1.16 StandEntity.attackEntity: a main target the Stand cannot harm is not hit, a grabbed one included
-		boolean hurt = (!mainTarget || stand.canAttackEntity(target)) && stand.hurtWithStandAttack(target, dmgSource, dmgAmount);
+		boolean hurt = (!mainTarget || stand.canAttackEntity(target)) && stand.hurtWithStandAttack(contact, dmgSource, dmgAmount);
 		if (hurt && mainTarget && !stand.isManuallyControlled()) {
 			stand.setLastHurtMob(target);
 			LivingEntity standUser = stand.getUser();

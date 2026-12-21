@@ -9,6 +9,7 @@ import javax.annotation.Nullable;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.interplay.StandRedstoneUtil;
 import rotp.core.api.perception.PerceptionBlockers;
 import rotp.core.api.stand.StandBlockBreaking;
@@ -505,12 +506,12 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 					&& punch.detachedLightCounterKnockback) {
 				DamageSource source = makePunchDamageSource();
 				float damage = StandStatFormulas.getLightAttackDamage(stand.getAttackDamage());
-				float halfCounter = Math.max(stand.guardCounter(), 0) * 0.5F * StandMeleeReach.strikeFactor(stand, targetEntity);
+				float halfCounter = Math.max(stand.guardCounter(), 0) * 0.5F * StandMeleeReach.strikeFactor(stand, target.getEntity());
 				((DamageSourceModified) source).jojo_ripples$modifyKnockback(0, 1);
 				// Capture raw admission before the one virtual hurt mutates Stand immunity history.
 				boolean admitted = damage > 0 && stand.canAttackEntity(targetEntity)
 						&& (!(targetEntity instanceof LivingEntity living) || !StandEntity.isStandAttackInvulnerable(living));
-				boolean hurt = standEntityAttack(stand, targetEntity, source, damage);
+				boolean hurt = standEntityAttack(stand, target.getEntity(), source, damage);
 				impactSoundDue = hurt || !(targetEntity instanceof LivingEntity);
 				if (admitted) {
 					if (hurt && targetEntity instanceof LivingEntity) {
@@ -521,18 +522,18 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 				stand.addFinisherMeter(0.1F);
 				return;
 			}
-			if (targetEntity instanceof LivingEntity targetLiving) {
+			if (targetEntity instanceof LivingEntity) {
                 DamageSource dmgSource = makePunchDamageSource();
 				((DamageSourceModified) dmgSource).jojo_ripples$modifyKnockback(stand.guardCounter(), 1);
 				float dmgAmount = StandStatFormulas.getLightAttackDamage(stand.getAttackDamage());
-				impactSoundDue = standEntityAttack(stand, targetLiving, dmgSource, dmgAmount);
+				impactSoundDue = standEntityAttack(stand, target.getEntity(), dmgSource, dmgAmount);
 				// 1.16 StandEntityPunch.doHit: added even when blocked or in i-frames
 				stand.addFinisherMeter(0.1f);
 			}
 			// 1.16 punched non-living entities too (boats, minecarts, item frames, end crystals)
 			else if (targetEntity != null) {
 				float dmgAmount = StandStatFormulas.getLightAttackDamage(stand.getAttackDamage());
-				standEntityAttack(stand, targetEntity, makePunchDamageSource(), dmgAmount);
+				standEntityAttack(stand, target.getEntity(), makePunchDamageSource(), dmgAmount);
 				impactSoundDue = true;
 				stand.addFinisherMeter(0.1f);
 			}
@@ -793,7 +794,7 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 			return ActionTarget.EMPTY;
 		}
 		if (target.getType() == TargetType.ENTITY) {
-			Entity targetEntity = target.getMainEntity();
+			Entity targetEntity = target.getEntity();
 			return targetEntity != null && targetEntity.isAlive()
 					&& StandEntityPunchAbility.canStandHit(stand, targetEntity) ? target : ActionTarget.EMPTY;
 		}
@@ -805,7 +806,7 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 		boolean standReaches = HitResultUtil.isTargetWithinRange(target, stand, stand.level(),
 				stand.getAttributeValue(Attributes.BLOCK_INTERACTION_RANGE),
 				stand.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE));
-		Entity entity = target.getType() == TargetType.ENTITY ? target.getMainEntity() : null;
+		Entity entity = target.getType() == TargetType.ENTITY ? target.getEntity() : null;
 		return entity != null ? StandMeleeReach.strikeReaches(stand, entity, standReaches) : standReaches;
 	}
 
@@ -841,11 +842,12 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 	 */
 	@SuppressWarnings("deprecation")
 	static boolean keepsEntity(StandEntity stand, Entity entity) {
-		if (entity.isRemoved() || entity instanceof LivingEntity dying && dying.deathTime >= 20) {
+		Entity owner = TargetContacts.owner(entity);
+		if (entity.isRemoved() || owner.isRemoved() || owner instanceof LivingEntity dying && dying.deathTime >= 20) {
 			return false;
 		}
 		return canStandPick(stand, entity)
-				&& (entity instanceof LivingEntity living ? stand.canAttack(living) : stand.canAttackEntity(entity));
+				&& (owner instanceof LivingEntity living ? stand.canAttack(living) : stand.canAttackEntity(owner));
 	}
 
 	/**
@@ -859,7 +861,7 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 			return ActionTarget.EMPTY;
 		}
 		if (target.getType() == TargetType.ENTITY) {
-			Entity targetEntity = target.getMainEntity();
+			Entity targetEntity = target.getEntity();
 			return targetEntity != null && keepsEntity(stand, targetEntity) ? target : ActionTarget.EMPTY;
 		}
 		return target;
@@ -929,7 +931,7 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 		ActionTarget keeps(ActionTarget target) {
 			return switch (target.getType()) {
 				case BLOCK -> this == ENTITY ? ActionTarget.EMPTY : target;
-				case ENTITY -> this == NONE || target.getEntity() instanceof LivingEntity ? target : ActionTarget.EMPTY;
+				case ENTITY -> this == NONE || target.getMainEntity() instanceof LivingEntity ? target : ActionTarget.EMPTY;
 				default -> target;
 			};
 		}
@@ -1551,12 +1553,12 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 	}
 
 	public static boolean canStandHit(StandEntity stand, Entity target) {
-		return target.isAlive() && canStandPick(stand, target) && stand.canAttackEntity(target);
+		return target.isAlive() && canStandPick(stand, target) && stand.canAttackEntity(TargetContacts.owner(target));
 	}
 	
 	// TODO make stand entities not pickable, add a separate OR predicate to CAN_BE_PICKED
 	public static boolean canStandPick(StandEntity stand, Entity target) {
-		return _EntitySelector.CAN_BE_PICKED.test(target) && !PerceptionBlockers.isBlocked(stand, target);
+		return _EntitySelector.CAN_BE_PICKED.test(target) && !PerceptionBlockers.isBlocked(stand, TargetContacts.owner(target));
 	}
 	
 	public static boolean playHitSound(ActionTarget target, Level level) {

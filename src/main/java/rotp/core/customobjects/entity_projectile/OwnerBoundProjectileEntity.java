@@ -7,6 +7,7 @@ import java.util.Optional;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.client.ClientProxy;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -261,7 +262,7 @@ public abstract class OwnerBoundProjectileEntity extends ModdedProjectileEntity 
 		double minDistanceSqr = ray.lengthSqr();
 		double inflation = getBbWidth() / 2.0D;
 		List<EntityHitResult> hits = new ArrayList<>();
-		for (Entity target : level().getEntities(this, rayBox, this::canHitEntity)) {
+		for (Entity target : TargetContacts.candidates(level(), this, rayBox, this::canHitEntity)) {
 			AABB targetBox = target.getBoundingBox().inflate(target.getPickRadius() + inflation);
 			Optional<Vec3> clip = targetBox.clip(start, end);
 			if (targetBox.contains(start)) {

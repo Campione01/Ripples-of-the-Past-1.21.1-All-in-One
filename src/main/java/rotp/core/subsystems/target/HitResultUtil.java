@@ -2,12 +2,14 @@ package rotp.core.subsystems.target;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.perception.PerceptionBlockers;
 import rotp.core.api.stand.StandSkillWalls;
 import rotp.core.util.functions.AABBUtil;
@@ -95,6 +97,13 @@ public class HitResultUtil {
 	public static List<ActionTarget> clipMultipleEntities(Vec3 startingPos, Vec3 directionVec, double entityMaxRange, 
 			Level level, @Nullable Entity aiming, @Nullable Predicate<Entity> entityFilter, 
 			double rayTraceInflate, double standPrecision) {
+		return clipContacts(startingPos, directionVec, entityMaxRange, level, aiming, entityFilter,
+				rayTraceInflate, standPrecision, target -> true);
+	}
+
+	static List<ActionTarget> clipContacts(Vec3 startingPos, Vec3 directionVec, double entityMaxRange,
+			Level level, @Nullable Entity aiming, @Nullable Predicate<Entity> entityFilter,
+			double rayTraceInflate, double standPrecision, Predicate<ActionTarget> visible) {
 		if (directionVec.lengthSqr() < 1.0E-7) {
 			return List.of();
 		}
@@ -105,7 +114,7 @@ public class HitResultUtil {
 		double maxDistanceSqr = entityMaxRange * entityMaxRange;
 		List<EntityClip> clippedTargets = new ArrayList<>();
 		Predicate<Entity> perceived = PerceptionBlockers.perceivedBy(aiming, entityFilter, PerceptionBlockers.Sight.AIM);
-		for (Entity potentialTarget : level.getEntities(aiming, boundingBox, e -> !e.isSpectator() && e.isPickable() && 
+		for (Entity potentialTarget : TargetContacts.candidates(level, aiming, boundingBox, e -> !e.isSpectator() && e.isPickable() &&
 				(perceived == null || perceived.test(e)))) {
 			AABB targetAABB = potentialTarget.getBoundingBox().inflate(potentialTarget.getPickRadius() + rayTraceInflate);
 			AABB precisionAABB = standPrecisionTargetHitbox(targetAABB, standPrecision);
@@ -132,8 +141,12 @@ public class HitResultUtil {
 			}
 		}
 		clippedTargets.sort(Comparator.comparingDouble(EntityClip::distanceSqr));
+		// An occluded part must not consume its body's place in the result.
+		var seen = new HashSet<Entity>();
 		return clippedTargets.stream()
 				.map(EntityClip::target)
+				.filter(visible)
+				.filter(hit -> seen.add(hit.getMainEntity()))
 				.toList();
 	}
 
@@ -221,7 +234,7 @@ public class HitResultUtil {
 		Vec3 closestEntityPos = null;
 		AABB entityHitAABB = null;
 
-		for (Entity potentialTarget : level.getEntities(aiming, boundingBox,
+		for (Entity potentialTarget : TargetContacts.candidates(level, aiming, boundingBox,
 				PerceptionBlockers.perceivedBy(aiming, entityFilter, PerceptionBlockers.Sight.AIM))) {
 			AABB targetAABB = potentialTarget.getBoundingBox().inflate(potentialTarget.getPickRadius() + entityInflate);
 			AABB precisionAABB = standPrecisionTargetHitbox(targetAABB, standPrecision);

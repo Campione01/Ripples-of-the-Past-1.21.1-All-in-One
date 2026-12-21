@@ -9,6 +9,7 @@ import java.util.Set;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.stand.StandBlockBreaking;
 import rotp.core.api.interplay.Element;
 import rotp.core.api.interplay.ElementBlocks;
@@ -338,7 +339,7 @@ public class MRCrossfireHurricaneEntity extends ModdedProjectileEntity {
 				}
 				Iterator<Entity> it = entities.iterator();
 				while (it.hasNext()) {
-					Entity entity = it.next();
+					Entity entity = TargetContacts.owner(it.next());
 					if (entity.is(owner) || (!canAffectStandUser && standUser != null && entity.is(standUser))) {
 						it.remove();
 					}
@@ -347,7 +348,8 @@ public class MRCrossfireHurricaneEntity extends ModdedProjectileEntity {
 		}
 
 		@Override
-		protected void hurtEntity(Entity entity, float damage, Vec3 knockbackVec) {
+		protected void hurtEntity(Entity contact, float damage, Vec3 knockbackVec) {
+			Entity entity = TargetContacts.owner(contact);
 			// 1.16: the small blast's source bypassed the hurt cooldown in LivingAttackEvent through hurtThroughInvulTicks,
 			// so a target already in its cooldown keeps it and its last hit
 			if (sourceProjectile != null && sourceProjectile.special && entity.invulnerableTime > 0) {
@@ -355,14 +357,18 @@ public class MRCrossfireHurricaneEntity extends ModdedProjectileEntity {
 				LivingEntity living = entity instanceof LivingEntity livingEntity ? livingEntity : null;
 				float lastHurt = living != null ? living.lastHurt : 0;
 				entity.invulnerableTime = 0;
-				super.hurtEntity(entity, damage, knockbackVec);
-				entity.invulnerableTime = invulTime;
-				if (living != null) {
-					living.lastHurt = lastHurt;
+				try {
+					super.hurtEntity(contact, damage, knockbackVec);
+				}
+				finally {
+					entity.invulnerableTime = invulTime;
+					if (living != null) {
+						living.lastHurt = lastHurt;
+					}
 				}
 			}
 			else {
-				super.hurtEntity(entity, damage, knockbackVec);
+				super.hurtEntity(contact, damage, knockbackVec);
 			}
 
 			LivingEntity magiciansRed = sourceProjectile != null ? sourceProjectile.getOwner() : null;

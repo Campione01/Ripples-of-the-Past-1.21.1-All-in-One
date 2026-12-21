@@ -1,7 +1,7 @@
 package rotp.core.impl.stands.silverchariot;
 
-import java.util.List;
-
+import rotp.core.api.entity.TargetContact;
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.stand.StandSkillWalls;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.sound.ClientsideSoundsHelper;
@@ -202,9 +202,9 @@ public class SilverChariotSweepingAttackAbility extends StandEntityAbility {
 			if (lookVec.lengthSqr() < 1.0E-6) {
 				lookVec = new Vec3(0.0, 0.0, 1.0);
 			}
-			lookVec = lookVec.normalize();
+			Vec3 sweepLook = lookVec.normalize();
 
-			Vec3 lookXZ = lookVec.multiply(1.0, 0.0, 1.0);
+			Vec3 lookXZ = sweepLook.multiply(1.0, 0.0, 1.0);
 			if (lookXZ.lengthSqr() < 1.0E-6) {
 				lookXZ = user.getLookAngle().multiply(1.0, 0.0, 1.0);
 			}
@@ -216,14 +216,12 @@ public class SilverChariotSweepingAttackAbility extends StandEntityAbility {
 			AABB area = stand.getBoundingBox().inflate(reach, 0.0, reach);
 			boolean wallsHide = StandSkillWalls.wallsHideEntities(level, this);
 			boolean burningAtStart = stand.isSilverChariotRapierOnFire();
-			List<LivingEntity> targets = level.getEntitiesOfClass(LivingEntity.class, area,
-					e -> e != user && e != stand && !e.isSpectator() && e.isAlive() && e.isPickable() && stand.canAttack(e)
-							&& !(wallsHide && StandEntityHeavyPunchAbility.wallHidesFromStand(stand, e)));
-			for (LivingEntity target : targets) {
-				Vec3 toTarget = target.position().subtract(stand.position());
-				if (toTarget.lengthSqr() < 1e-6) continue;
-				Vec3 targetVec = toTarget.normalize();
-				double cos = lookVec.dot(targetVec);
+			for (TargetContact hit : TargetContacts.partContacts(level, area, stand.position(),
+					(contact, owner) -> owner instanceof LivingEntity living && living != user && living != stand
+							&& !living.isSpectator() && living.isAlive() && contact.isPickable() && stand.canAttack(living)
+							&& sweepCosine(stand, sweepLook, contact.position()) > -0.5
+							&& !(wallsHide && StandEntityHeavyPunchAbility.wallHidesFromStand(stand, contact)))) {
+				double cos = sweepCosine(stand, sweepLook, hit.contact().position());
 				if (cos <= -0.5) continue;
 				float dmgAmount = StandStatFormulas.getHeavyAttackDamage(stand.getAttackDamage());
 				if (cos < 0.5) {
@@ -232,8 +230,8 @@ public class SilverChariotSweepingAttackAbility extends StandEntityAbility {
 				DamageSource dmgSource = makePunchDamageSource();
 				((DamageSourceModified) dmgSource).jojo_ripples$modifyKnockback(1F, 1);
 				((DamageSourceModified) dmgSource).jojo_ripples$setStandInvulTicks(10);
-				if (standEntityAttack(stand, target, dmgSource, dmgAmount)) {
-					SilverChariotDashAttackAbility.afterHeavyHit(stand, target);
+				if (standEntityAttack(stand, hit.contact(), dmgSource, dmgAmount)) {
+					SilverChariotDashAttackAbility.afterHeavyHit(stand, hit.owner());
 				}
 			}
 			// 1.16 StandEntityTask paid after the sweep and ignored the result: a short bar just drops to 0
@@ -253,8 +251,13 @@ public class SilverChariotSweepingAttackAbility extends StandEntityAbility {
 				stand.removeSilverChariotRapierFire();
 			}
 			else if (stand.canCatchSilverChariotFire()) {
-				sweepFireSources(stand, area, lookVec, wallsHide);
+				sweepFireSources(stand, area, sweepLook, wallsHide);
 			}
+		}
+
+		private static double sweepCosine(StandEntity stand, Vec3 look, Vec3 pos) {
+			Vec3 delta = pos.subtract(stand.position());
+			return delta.lengthSqr() < 1.0E-6 ? -1.0 : look.dot(delta.normalize());
 		}
 
 		private static void sweepFireSources(StandEntity stand, AABB area, Vec3 look, boolean wallsHide) {

@@ -5,6 +5,7 @@ import java.util.Optional;
 
 import javax.annotation.Nonnull;
 
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.util.functions_network.NetworkUtil;
 import rotp.core.compat.v1_21_4.missingmethods._Vec3;
 
@@ -21,7 +22,6 @@ import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
-import net.neoforged.neoforge.entity.PartEntity;
 
 public class ActionTarget {
 	private final TargetType type;
@@ -74,7 +74,7 @@ public class ActionTarget {
 	}
 
 	public ActionTarget(int entityId, Level level) {
-		this(level.getEntity(entityId));
+		this(TargetContacts.byId(level, entityId));
 	}
 
 	public static ActionTarget fromVanilla(HitResult result) {
@@ -104,7 +104,7 @@ public class ActionTarget {
 				if (entity == null) {
 					resolveEntityId(level);
 				}
-				yield entity == null || entity.isRemoved();
+				yield entity == null || entity.isRemoved() || TargetContacts.owner(entity).isRemoved();
 			}
 			default -> true;
 		};
@@ -123,7 +123,7 @@ public class ActionTarget {
 	}
 	
 	public Entity getMainEntity() {
-		return entity instanceof PartEntity dragonPart ? dragonPart.getParent() : entity;
+		return entity == null ? null : TargetContacts.owner(entity);
 	}
 	
 	public Optional<Vec3> getClipPos() {
@@ -206,7 +206,7 @@ public class ActionTarget {
 	 */
 	public ActionTarget resolveEntityId(Level level) {
 		if (this.getType() == TargetType.ENTITY && this.entity == null) {
-			this.entity = level.getEntity(this.entityId);
+			this.entity = TargetContacts.byId(level, this.entityId);
 			return this.entity != null ? this : ActionTarget.EMPTY;
 		}
 		return this;

@@ -7,6 +7,7 @@ import java.util.function.Predicate;
 import javax.annotation.Nullable;
 
 import rotp.core.api.creature.CreatureBonds;
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.power.PowerAbilityScope;
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
@@ -176,21 +177,24 @@ public class DamageUtil {
 	 * replacement: a plain hurt with that tag also gets through the cooldown, but starts a new 20-tick cooldown and
 	 * stores its amount as the last hit, which cuts or refuses the next ordinary hit.
 	 */
-	public static boolean hurtThroughInvulTicks(Entity target, DamageSource dmgSource, float dmgAmount) {
-		if (target.level().isClientSide()) return false;
-		
-		int invulTime = target.invulnerableTime;
-		target.invulnerableTime = 0;
-		LivingEntity targetLiving = target instanceof LivingEntity ? (LivingEntity) target : null;
-		float lastHurt = targetLiving != null ? targetLiving.lastHurt : 0;
-		
-		boolean dealtDamage = target.hurt(dmgSource, dmgAmount);
+	public static boolean hurtThroughInvulTicks(Entity contact, DamageSource dmgSource, float dmgAmount) {
+		if (contact.level().isClientSide()) return false;
 
-		target.invulnerableTime = invulTime;
-		if (targetLiving != null) {
-			targetLiving.lastHurt = lastHurt;
+		// A part handles its own damage rules, but its parent owns the hurt cooldown.
+		Entity target = TargetContacts.owner(contact);
+		int invulTime = target.invulnerableTime;
+		LivingEntity targetLiving = target instanceof LivingEntity living ? living : null;
+		float lastHurt = targetLiving != null ? targetLiving.lastHurt : 0;
+		target.invulnerableTime = 0;
+		try {
+			return contact.hurt(dmgSource, dmgAmount);
 		}
-		return dealtDamage;
+		finally {
+			target.invulnerableTime = invulTime;
+			if (targetLiving != null) {
+				targetLiving.lastHurt = lastHurt;
+			}
+		}
 	}
 
 	public static void applyKnockbackStack(LivingEntity target, float strength, double ratioX, double ratioZ) {

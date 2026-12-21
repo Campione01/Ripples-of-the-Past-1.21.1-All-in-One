@@ -1,5 +1,6 @@
 package rotp.core.impl.stands.theworld;
 
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModSoundEvents;
@@ -57,9 +58,10 @@ public class TheWorldHeavyPunchAbility extends StandEntityHeavyPunchAbility {
 
 		// 1.16 TheWorldHeavyPunchInstance.afterAttack: any hurt entity, a boat or minecart too, not only a living one
 		@Override
-		protected boolean attemptHeavyPunch(StandEntity stand, Entity target, Entity primaryTarget,
+		protected boolean attemptHeavyPunch(StandEntity stand, Entity contact, Entity primaryTarget,
 				DamageSource source, float rawDamage, boolean mainTarget) {
-			boolean hurt = super.attemptHeavyPunch(stand, target, primaryTarget, source, rawDamage, mainTarget);
+			Entity target = TargetContacts.owner(contact);
+			boolean hurt = super.attemptHeavyPunch(stand, contact, primaryTarget, source, rawDamage, mainTarget);
 			if (hurt && !(target instanceof LivingEntity)) {
 				queueStoppedTimeImpactSound(target);
 			}

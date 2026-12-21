@@ -1,11 +1,13 @@
 package rotp.core.customobjects.entity_projectile;
 
+import java.util.HashSet;
 import java.util.Optional;
 import java.util.function.Supplier;
 
 import javax.annotation.Nullable;
 
 import rotp.core.JojoModConfig;
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.stand.StandBlockBreaking;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientGlobals;
@@ -54,7 +56,6 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
-import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
@@ -221,7 +222,7 @@ public abstract class DamagingEntity extends Projectile implements IEntityWithCo
 	/** Checks only the effect added to a hit. Damage itself does not use this test. */
 	public boolean affects(Entity target, Kind kind) {
 		getOwner();
-		return !PowerEffectImmunity.isImmune(target, powerUser, immunityPowerClass(),
+		return !PowerEffectImmunity.isImmune(TargetContacts.owner(target), powerUser, immunityPowerClass(),
 				abilitySourceId != null ? abilitySourceId : PowerAbilitySources.entityId(this), kind);
 	}
 
@@ -257,7 +258,10 @@ public abstract class DamagingEntity extends Projectile implements IEntityWithCo
 
 	protected void checkHit() {
 		HitResult[] rayTrace = rayTrace();
+		var seen = rayTrace.length > 1 ? new HashSet<Entity>() : null;
 		for (HitResult result : rayTrace) {
+			if (seen != null && result instanceof EntityHitResult hit
+					&& !seen.add(TargetContacts.owner(hit.getEntity()))) continue;
 			if (result.getType() == HitResult.Type.MISS) {
 				onFlightMiss(result);
 			}
@@ -274,9 +278,6 @@ public abstract class DamagingEntity extends Projectile implements IEntityWithCo
 	}
 
 	protected HitResult[] rayTrace(ClipContext.Block blocks) {
-		if (getSizeScale() == 1.0F) {
-			return new HitResult[] { ProjectileUtil.getHitResultOnMoveVector(this, this::canHitEntity, blocks) };
-		}
 		// Vanilla's move-vector helper uses a fixed 0.3 block margin even when the projectile box changes.
 		Vec3 start = position();
 		Vec3 motion = getDeltaMovement();
@@ -285,17 +286,20 @@ public abstract class DamagingEntity extends Projectile implements IEntityWithCo
 		if (block.getType() != HitResult.Type.MISS) {
 			end = block.getLocation();
 		}
-		EntityHitResult hit = ProjectileUtil.getEntityHitResult(level(), this, start, end,
-				getBoundingBox().expandTowards(motion).inflate(1.0D), this::canHitEntity, 0.3F * getSizeScale());
+		EntityHitResult hit = TargetContacts.nearestRay(level(), this, start, end,
+				getBoundingBox().expandTowards(motion).inflate(1.0D), 0.3F * getSizeScale(),
+				(contact, body) -> canHitEntity(contact))
+				.map(result -> new EntityHitResult(result.contact(), result.hitPoint())).orElse(null);
 		return new HitResult[] { hit != null ? hit : block };
 	}
 
 	@Override
 	protected void onHitEntity(EntityHitResult entityRayTraceResult) {
 		if (!level().isClientSide() && isAlive()) {
-			Entity target = entityRayTraceResult.getEntity();
+			Entity contact = entityRayTraceResult.getEntity();
+			Entity target = TargetContacts.owner(contact);
 			LivingEntity owner = getOwner();
-			boolean entityHurt = hurtTarget(target, owner);
+			boolean entityHurt = hurtTarget(contact, owner);
 			int prevTargetFireTimer = target.getRemainingFireTicks();
 			if (ignitesTargetAfterHit()) {
 				target.igniteForSeconds(5);
@@ -316,7 +320,8 @@ public abstract class DamagingEntity extends Projectile implements IEntityWithCo
 			else {
 				target.setRemainingFireTicks(prevTargetFireTimer);
 			}
-			afterEntityHit(entityRayTraceResult, entityHurt);
+			afterEntityHit(target == contact ? entityRayTraceResult
+					: new EntityHitResult(target, entityRayTraceResult.getLocation()), entityHurt);
 		}
 		super.onHitEntity(entityRayTraceResult);
 	}
@@ -387,6 +392,8 @@ public abstract class DamagingEntity extends Projectile implements IEntityWithCo
 	protected boolean canHitEntity(Entity entity) {
 		// 1.16 ProjectileEntity.canHitEntity skipped spectators itself
 		if (!entity.isSpectator() && super.canHitEntity(entity)) {
+			entity = TargetContacts.owner(entity);
+			if (!entity.isAlive() || entity.isSpectator()) return false;
 			LivingEntity owner = getOwner();
 			if (owner == null) {
 				return true;

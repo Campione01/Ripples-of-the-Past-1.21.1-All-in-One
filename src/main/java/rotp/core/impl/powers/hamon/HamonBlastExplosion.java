@@ -1,10 +1,10 @@
 package rotp.core.impl.powers.hamon;
 
 import java.util.List;
-import java.util.stream.Collectors;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.core.JojoMod;
 import rotp.core.customobjects.explosion.CustomExplosion;
@@ -12,13 +12,11 @@ import rotp.core.init.ModCustomExplosions;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.impl.powers.hamon.abilities.HamonAbilityHelpers;
-import rotp.core.impl.powers.hamon.abilities.HamonAbilityHelpers.HamonAttackProperties;
 import rotp.core.util.functions.DamageUtil;
 
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Explosion;
 import net.minecraft.world.level.Level;
@@ -53,11 +51,9 @@ public class HamonBlastExplosion extends CustomExplosion {
 
 	@Override
 	protected List<Entity> getAffectedEntities(AABB area) {
-		Entity source = getDirectSourceEntity();
-		return level.getEntitiesOfClass(LivingEntity.class, area,
-				EntitySelector.ENTITY_STILL_ALIVE.and(EntitySelector.NO_SPECTATORS)
-						.and(entity -> source == null || !entity.is(source)))
-				.stream().map(Entity.class::cast).collect(Collectors.toList());
+		List<Entity> contacts = super.getAffectedEntities(area);
+		contacts.removeIf(contact -> !(TargetContacts.owner(contact) instanceof LivingEntity body) || !body.isAlive());
+		return contacts;
 	}
 
 	@Override
@@ -78,13 +74,12 @@ public class HamonBlastExplosion extends CustomExplosion {
 
 	@Override
 	protected void hurtEntity(Entity entity, float damage, Vec3 knockbackVec) {
-		if (entity instanceof LivingEntity living) {
+		if (TargetContacts.owner(entity) instanceof LivingEntity living) {
 			float scaledDamage = HamonAbilityHelpers.hamonDamageAmount(living, damage);
 			if (scaledDamage <= 0.0F) {
 				return;
 			}
-			HamonAbilityHelpers.hamonHurtWithAmount(living, scaledDamage, new BlastDamageSource(level, getDirectSourceEntity()),
-					HamonAttackProperties.NO_SOURCE_ENTITY_HAMON_MULTIPLIER);
+			HamonAbilityHelpers.hurtBlastContact(entity, scaledDamage, new BlastDamageSource(level, getDirectSourceEntity()));
 		}
 	}
 

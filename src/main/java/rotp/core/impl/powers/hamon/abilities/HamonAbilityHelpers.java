@@ -14,6 +14,7 @@ import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.item.GlovesItem;
 import rotp.core.mechanics.HamonSpreadEffect;
 import rotp.core.api.entity.EntityWeaknesses;
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.mechanics.CoreWeaknesses;
 import rotp.core.mechanics.JojoDefinitions;
 import rotp.core.network.s2c.TrHamonParticlesPacket;
@@ -210,20 +211,17 @@ public final class HamonAbilityHelpers {
 			return hamonHurtWithAmount(target, damage, source);
 		}
 		target = damageTarget(target, source.getDirectEntity());
-		return target != null && hamonHurtWithoutSourceEntityMultiplier(target, damage, source);
+		return target != null && hurtBlastContact(target, damage, source);
 	}
 
-	private static boolean hamonHurtWithoutSourceEntityMultiplier(LivingEntity target, float damage, DamageSource source) {
-		if (targetHasHamonDamageImmunity(target)) {
+	/** Blast damage already accounts for its source. Only the struck part applies its damage rules. */
+	@org.jetbrains.annotations.ApiStatus.Internal
+	public static boolean hurtBlastContact(Entity contact, float damage, DamageSource source) {
+		if (!(TargetContacts.owner(contact) instanceof LivingEntity target) || targetHasHamonDamageImmunity(target)) {
 			return false;
 		}
-		int invulTicks = target.invulnerableTime;
-		float lastHurt = target.lastHurt;
-		target.invulnerableTime = 0;
 		float dealtDamage = hamonDamageAfterSuppression(target, damage * configHamonDamageMultiplier());
-		boolean hurt = target.hurt(source, dealtDamage);
-		target.invulnerableTime = invulTicks;
-		target.lastHurt = lastHurt;
+		boolean hurt = DamageUtil.hurtThroughInvulTicks(contact, source, dealtDamage);
 		if (hurt) {
 			target.hurtMarked = true;
 			sendHamonSparkEmitter(target, dealtDamage, null, source.getEntity() instanceof LivingEntity attacker

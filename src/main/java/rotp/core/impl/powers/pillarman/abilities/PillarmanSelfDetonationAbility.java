@@ -5,6 +5,7 @@ import java.util.List;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.explosion.CustomExplosion;
 import rotp.core.init.ModBlocks;
@@ -156,7 +157,7 @@ public class PillarmanSelfDetonationAbility extends PillarmanActionAbility {
 			if (sourcePillarman != null) {
 				Iterator<Entity> iter = entities.iterator();
 				while (iter.hasNext()) {
-					Entity entity = iter.next();
+					Entity entity = TargetContacts.owner(iter.next());
 					if (entity.is(sourcePillarman) || !JojoModUtil.canHarm(sourcePillarman, entity)) {
 						iter.remove();
 					}
