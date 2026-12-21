@@ -1522,6 +1522,15 @@ tasks.register('standGlowSmokeTest', JavaExec) {
     systemProperty 'rotp.projectDir', projectDir.absolutePath
 }
 
+tasks.register('firstPersonArmLayersSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that a worn sleeve and the other arm layers lie on every first-person arm our own code draws.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.client.firstperson.FirstPersonArmLayersSmokeTest'
+    systemProperty 'rotp.projectDir', projectDir.absolutePath
+}
+
 tasks.named('check').configure {
     dependsOn tasks.named('wheelSkillBarLayoutSmokeTest')
     dependsOn tasks.named('interplayFxSmokeTest')
@@ -1605,6 +1614,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('genericModelGeometrySmokeTest')
     dependsOn tasks.named('clothesDefaultSkinSmokeTest')
     dependsOn tasks.named('firstPersonExtraArmContractSmokeTest')
+    dependsOn tasks.named('firstPersonArmLayersSmokeTest')
     dependsOn tasks.named('standAuraFxIntegrationSmokeTest')
     dependsOn tasks.named('entityOutlineColourSmokeTest')
     dependsOn tasks.named('entityMaskPostEffectSmokeTest')
