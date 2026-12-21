@@ -12,6 +12,8 @@
     "damage.DamageSourceMixin",
     "damage.EntityLimitMixin",
     "damage.LivingLimitMixin",
+    "damage.LivingHitEntryMixin",
+    "modcompat.AlexCavesPartMixin",
     "damage.MobLimitMixin",
     "damage.PlayerLimitMixin",
     "modcompat.YoukaiDamageClampMixin",

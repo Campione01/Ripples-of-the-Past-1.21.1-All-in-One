@@ -14,10 +14,12 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.animal.Wolf;
+import net.minecraft.world.entity.boss.wither.WitherBoss;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.npc.Npc;
 import net.minecraft.world.entity.player.Player;
@@ -35,6 +37,8 @@ import net.neoforged.neoforge.event.entity.EntityInvulnerabilityCheckEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import rotp.core.api.creature.Bond;
+import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.creature.CreatureDisguise;
 import rotp.core.api.damage.DefencePiercing;
 import rotp.core.api.stand.StandPowerTransitions;
@@ -45,6 +49,8 @@ import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.init.power.ModStands;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
+import rotp.core.subsystems.fate.FateRuntime;
+import rotp.core.subsystems.mobcontrol.MobControlState;
 import rotp.core.subsystems.scale.EntityBodyScaleApplier;
 import rotp.core.util.functions.DamageUtil;
 
@@ -58,6 +64,8 @@ public final class LimitBreakingGameTests {
 
 	// Only these unspawned test attackers qualify. No production entity or other test acquires the rule.
 	private static final class Holder extends Cow {
+		private Entity ally;
+
 		static {
 			DefencePiercing.registerAttackerRule(JojoMod.resLoc("gametest_limit_break"),
 					(attacker, source, defence) -> attacker instanceof Holder && defence == DefencePiercing.Defence.DAMAGE_CAPS);
@@ -70,6 +78,9 @@ public final class LimitBreakingGameTests {
 		DamageSource hit() {
 			return damageSources().mobAttack(this);
 		}
+
+		// Do not let vanilla's team or the core's bond lookup also answer for this direction.
+		@Override public boolean isAlliedTo(Entity other) { return other == ally; }
 	}
 
 	private enum Rule {
@@ -77,7 +88,7 @@ public final class LimitBreakingGameTests {
 	}
 
 	private static class Subject extends Cow {
-		final Rule rule;
+		Rule rule;
 		int calls;
 		boolean early, after, inside, baseInvulnerable, nextPhase;
 		Runnable during;
@@ -132,7 +143,11 @@ public final class LimitBreakingGameTests {
 	private static class Boss extends Subject implements Enemy {
 		Boss(Level level, Rule rule) {
 			super(level, rule);
+			// Fight someone other than the attacker: Enemy and "has a target" are independent conditions.
+			setTarget(new Cow(EntityType.COW, level));
 		}
+
+		@Override public boolean isAlliedTo(Entity other) { return false; }
 	}
 
 	private static final class Limb extends PartEntity<Subject> {
@@ -326,9 +341,12 @@ public final class LimitBreakingGameTests {
 		Citizen(Level level) { super(level, Rule.REFUSE); }
 	}
 
-	// Exercise just the common tag, without Enemy or a current attack target.
+	// Exercise just the common tag, without Enemy or targeting the attacker.
 	private static final class Tagged extends net.minecraft.world.entity.PathfinderMob {
-		Tagged(Level level) { super(EntityType.WITHER, level); }
+		Tagged(Level level) {
+			super(EntityType.WITHER, level);
+			setTarget(new Cow(EntityType.COW, level));
+		}
 		@Override public boolean hurt(DamageSource hit, float amount) { return false; }
 	}
 
@@ -346,6 +364,7 @@ public final class LimitBreakingGameTests {
 			super(EntityType.WOLF, user.level());
 			setTame(true, true);
 			setOwnerUUID(user.getUUID());
+			setTarget(new Cow(EntityType.COW, user.level()));
 		}
 		@Override public boolean hurt(DamageSource source, float amount) { return false; }
 	}
@@ -371,6 +390,7 @@ public final class LimitBreakingGameTests {
 		var attacker = new Holder(level);
 		var source = attacker.hit();
 		var peaceful = new Subject(level, Rule.REFUSE);
+		peaceful.setTarget(new Cow(EntityType.COW, level));
 		var tagged = new Tagged(level);
 		helper.assertTrue(loss(tagged, source) > 0, "Missed a boss identified by its type tag alone");
 		var ally = new Boss(level, Rule.REFUSE) {
@@ -385,10 +405,162 @@ public final class LimitBreakingGameTests {
 			helper.assertTrue(loss(protectedMob, source) == 0 && !protectedMob.early,
 					"Refusal lost for " + protectedMob.getClass().getName());
 		}
-		helper.assertTrue(loss(new Pet(attacker), source) == 0 && loss(new Summon(attacker), source) == 0,
-				"The attacker's pet or summon lost its refusal");
+		var summon = new Summon(attacker);
+		// Keep its native ownership independent of the bond provider (e.g. a temporary bond).
+		bind(summon, peaceful);
+		var bonded = new Boss(level, Rule.REFUSE);
+		bind(bonded, attacker);
+		helper.assertTrue(loss(new Pet(attacker), source) == 0 && loss(summon, source) == 0 && !summon.early
+				&& loss(bonded, source) == 0 && !bonded.early, "The attacker's pet, summon or bonded creature was exposed");
 		peaceful.setTarget(attacker);
 		helper.assertTrue(peaceful.getTarget() == attacker && loss(peaceful, source) == HIT, "An active opponent escaped");
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void limitBreakSleepingAndDialogue(GameTestHelper helper) {
+		var level = helper.getLevel();
+		var source = new Holder(level).hit();
+		Boss sleeper = new Boss(level, Rule.PHASE);
+		sleeper.setTarget(null);
+		helper.assertTrue(loss(sleeper, source) == 0 && !sleeper.early, "Sleeping boss lost its wake-up condition");
+		sleeper.setTarget(new Cow(EntityType.COW, level));
+		helper.assertTrue(loss(sleeper, source) == HIT && sleeper.early, "Awake boss kept its phase barrier");
+		Boss waiting = new Boss(level, Rule.REFUSE);
+		waiting.setTarget(null);
+		helper.assertTrue(loss(waiting, source) == 0, "S4 skipped the dialogue");
+		waiting.setTarget(new Cow(EntityType.COW, level));
+		helper.assertTrue(loss(waiting, source) == HIT, "S4 did not start when the dialogue ended");
+		Boss immune = new Boss(level, Rule.INVULNERABLE);
+		immune.setTarget(null);
+		helper.assertTrue(loss(immune, source) == 0, "S2 woke an idle boss");
+		Boss idle = new Boss(level, Rule.CUT);
+		idle.setTarget(null);
+		helper.assertTrue(loss(idle, source) == HIT && !idle.early, "S3 must restore accepted damage even before combat");
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void limitBreakRecentHurt(GameTestHelper helper) {
+		var level = helper.getLevel();
+		var source = new Holder(level).hit();
+		var foe = new Cow(EntityType.COW, level);
+		for (int age : new int[]{ 200, 201 }) {
+			Boss boss = new Boss(level, Rule.PLAIN);
+			boss.setTarget(null);
+			boss.tickCount = 10;
+			helper.assertTrue(loss(boss, level.damageSources().mobAttack(foe)) == HIT, "Missing initial ordinary hit");
+			boss.rule = Rule.REFUSE;
+			boss.tickCount += age;
+			helper.assertTrue(boss.getTarget() == null && loss(boss, source) == (age == 200 ? HIT : 0),
+					"Wrong combat window " + age + " ticks after an ordinary hit");
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void limitBreakSpawningWither(GameTestHelper helper) {
+		var level = helper.getLevel();
+		var wither = new WitherBoss(EntityType.WITHER, level);
+		wither.makeInvulnerable();
+		helper.assertTrue(wither.getTarget() == null && wither.getInvulnerableTicks() > 0
+				&& loss(wither, new Holder(level).hit()) > 0, "Wither spawn barrier required an attack target");
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void limitBreakScene(GameTestHelper helper) {
+		var level = helper.getLevel();
+		var source = new Holder(level).hit();
+		Boss boss = new Boss(level, Rule.PLAIN);
+		boss.setHealth(HIT + 1);
+		helper.assertTrue(loss(boss, level.damageSources().generic()) == HIT && boss.getHealth() == 1,
+				"An ordinary hit must open the scene");
+		boss.setHealth(40);
+		for (Rule rule : new Rule[]{Rule.PHASE, Rule.INVULNERABLE, Rule.REFUSE}) {
+			boss.rule = rule;
+			helper.assertTrue(loss(boss, source) == 0 && !boss.early, "Rising health exposed the scene to " + rule);
+		}
+		boss.rule = Rule.PLAIN;
+		helper.assertTrue(loss(boss, source) == HIT && !boss.early, "The creature's first accepted hit must end the scene");
+		boss.rule = Rule.REFUSE;
+		helper.assertTrue(loss(boss, source) == HIT && boss.early, "Scene outlived the first accepted hit");
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void limitBreakLethalRefusal(GameTestHelper helper) {
+		var level = helper.getLevel();
+		var source = new Holder(level).hit();
+		Boss boss = new Boss(level, Rule.REFUSE);
+		boss.setPos(Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(1, 2, 1))));
+		boss.setHealth(5);
+		helper.assertTrue(loss(boss, source) == 4 && boss.getHealth() == 1 && boss.isAlive(),
+				"A refused finishing blow must leave one HP");
+		boss.rule = Rule.PLAIN;
+		helper.assertTrue(loss(boss, source) == 1 && !boss.isAlive() && !boss.early,
+				"Only the creature's accepted finishing blow may kill");
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void limitBreakInvulnerableChange(GameTestHelper helper) {
+		var level = helper.getLevel();
+		Boss boss = new Boss(level, Rule.REFUSE);
+		// Lower the flag so a spurious second landing would really deal damage.
+		boss.setInvulnerable(true);
+		boss.during = () -> boss.setInvulnerable(false);
+		helper.assertTrue(loss(boss, new Holder(level).hit()) == 0 && !boss.isInvulnerable(),
+				"S4 retried a hit already used to lower the invulnerable flag");
+		helper.succeed();
+	}
+
+	private static void bind(Mob creature, LivingEntity owner) {
+		// Seed only this unspawned creature's cache. Do not register a provider for the whole server.
+		var state = MobControlState.get(creature);
+		state.bond = new Bond(owner.getUUID(), JojoMod.resLoc("limit_break_test"));
+		state.bondDirty = false;
+		state.bondCheckedAt = creature.level().getGameTime();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void limitBreakAllegiances(GameTestHelper helper) {
+		var level = helper.getLevel();
+		var attacker = new Holder(level);
+		var source = attacker.hit();
+		Boss friend = new Boss(level, Rule.REFUSE);
+		attacker.ally = friend;
+		helper.assertTrue(loss(friend, source) == 0 && !friend.early, "The attacker's one-way alliance was ignored");
+		attacker.ally = null;
+		bind(attacker, friend);
+		helper.assertTrue(!attacker.isAlliedTo(friend) && !friend.isAlliedTo(attacker)
+				&& CreatureBonds.isFriendlyFire(attacker, friend) && loss(friend, source) == 0 && !friend.early,
+				"Friendly fire must be excluded before dispatch, not only at the incoming event");
+		helper.succeed();
+	}
+
+	private static boolean unrelatedReader(DamageSource source) {
+		return source.is(DamageTypeTags.BYPASSES_INVULNERABILITY);
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void limitBreakSourceScope(GameTestHelper helper) {
+		var level = helper.getLevel();
+		var holder = new Holder(level);
+		var source = holder.hit();
+		Boss boss = new Boss(level, Rule.PHASE);
+		boss.during = () -> helper.assertTrue(!unrelatedReader(source), "A non-creature reader saw a synthetic bypass");
+		helper.assertTrue(loss(boss, source) == HIT && boss.early, "The creature itself could not see its bypass");
+		var fate = new DamageSource(DamageUtil.type(level, ModDamageTypes.FATE), holder);
+		helper.assertTrue(loss(new Boss(level, Rule.REFUSE), fate) == 0, "Retried a fated death");
+		boolean saved = FateRuntime.applying;
+		try {
+			FateRuntime.applying = true;
+			helper.assertTrue(loss(new Boss(level, Rule.REFUSE), source) == 0, "Retried a hit while applying fate");
+		}
+		finally {
+			FateRuntime.applying = saved;
+		}
 		helper.succeed();
 	}
 
@@ -431,6 +603,8 @@ public final class LimitBreakingGameTests {
 		var shell = EntityType.ARMOR_STAND.create(level);
 		shell.setPos(Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(1, 2, 1))));
 		helper.assertTrue(CreatureDisguise.hold(hidden, shell), "Could not disguise the creature");
+		// Hiding clears the target. Restore combat so the reader is exercised within a hit frame.
+		hidden.setTarget(new Cow(EntityType.COW, level));
 		try {
 			helper.assertTrue(loss(hidden, source) == 0 && hidden.early, "Disguise saw a bypass");
 		}

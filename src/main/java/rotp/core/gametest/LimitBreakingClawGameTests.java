@@ -9,6 +9,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.monster.Enemy;
@@ -34,7 +35,7 @@ public final class LimitBreakingClawGameTests {
 	private static final AtomicBoolean REGISTERED = new AtomicBoolean();
 	private static final String HOLDER = "limit_breaking_claw_holder";
 
-	private static final class CappedEnemy extends Cow implements Enemy {
+	static final class CappedEnemy extends Cow implements Enemy {
 		CappedEnemy(Level level) {
 			super(EntityType.COW, level);
 		}
@@ -45,13 +46,21 @@ public final class LimitBreakingClawGameTests {
 		}
 	}
 
-	@GameTest(template = "empty", batch = "limit_breaking_claw")
-	public static void limitBreakingHolderClawLandsInFull(GameTestHelper helper) {
+	static void markHolder(LivingEntity user) {
 		if (REGISTERED.compareAndSet(false, true)) {
 			DefencePiercing.registerAttackerRule(JojoMod.resLoc("gametest_limit_breaking_claw"),
 					(attacker, source, defence) -> defence == DefencePiercing.Defence.DAMAGE_CAPS
 							&& attacker.getTags().contains(HOLDER));
 		}
+		user.addTag(HOLDER);
+	}
+
+	@GameTest(template = "empty", batch = "limit_breaking_claw")
+	public static void limitBreakingHolderClawLandsInFull(GameTestHelper helper) {
+		strikeClaw(helper, false);
+	}
+
+	static void strikeClaw(GameTestHelper helper, boolean zombie) {
 		var level = helper.getLevel();
 		var user = GameTestPlayers.makeServerMockPlayer(helper, GameType.SURVIVAL);
 		var enemy = new CappedEnemy(level);
@@ -63,13 +72,20 @@ public final class LimitBreakingClawGameTests {
 			enemy.getAttribute(Attributes.MAX_HEALTH).setBaseValue(64);
 			enemy.setHealth(enemy.getMaxHealth());
 			helper.assertTrue(level.addFreshEntity(user) && level.addFreshEntity(enemy), "Claw setup failed");
-			user.addTag(HOLDER);
+			markHolder(user);
+			enemy.setTarget(user);
 			var power = PowerClass.PLAYER_POWER.attachGet(user);
-			power.setPowerType(ModPlayerPowers.VAMPIRISM.get());
-			var data = PlayerPower.getPowerData(user, ModPlayerPowers.VAMPIRISM).orElseThrow();
-			data.setVampireFullPower(true, user);
-			VampirismState.get(user).blood().setCurrent(100);
-			data.setBloodLevel(100);
+			if (zombie) {
+				power.setPowerType(ModPlayerPowers.ZOMBIE.get());
+				PlayerPower.getPowerData(user, ModPlayerPowers.ZOMBIE).orElseThrow().setEnergy(user, 100F);
+			}
+			else {
+				power.setPowerType(ModPlayerPowers.VAMPIRISM.get());
+				var data = PlayerPower.getPowerData(user, ModPlayerPowers.VAMPIRISM).orElseThrow();
+				data.setVampireFullPower(true, user);
+				VampirismState.get(user).blood().setCurrent(100);
+				data.setBloodLevel(100);
+			}
 			var buf = new FriendlyByteBuf(Unpooled.buffer());
 			try {
 				var codec = ActionTarget.STREAM_CODEC_UNRESOLVED_ENTITY_ID;
@@ -81,7 +97,7 @@ public final class LimitBreakingClawGameTests {
 			}
 			float before = enemy.getHealth();
 			float expected = (float) user.getAttributeValue(Attributes.ATTACK_DAMAGE) + 4F;
-			var ability = (EntityActionAbility) power.getAbility("vampirism_claw_lacerate");
+			var ability = (EntityActionAbility) power.getAbility(zombie ? "zombie_claw_lacerate" : "vampirism_claw_lacerate");
 			var action = ability.initActionOnAbilityUse(level, user, user, null);
 			action.setPhaseStart(ActionPhase.PERFORM);
 			actions.setAction(action, user, SyncType.NO_SYNC);

@@ -7,8 +7,6 @@ import java.lang.invoke.MethodType;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -54,11 +52,6 @@ abstract class LivingLimitMixin implements LimitBreakingHits.BaseDamage {
 		catch (Throwable e) { throw new IllegalStateException(e); }
 	}
 
-	@Inject(method = "hurt", at = @At("HEAD"))
-	private void jojo_ripples$enteredHurt(DamageSource source, float amount, CallbackInfoReturnable<Boolean> ci) {
-		LimitBreakingHits.enteredLiving(source);
-	}
-
 	@WrapMethod(method = "isInvulnerableTo")
 	private boolean jojo_ripples$maskBase(DamageSource source, Operation<Boolean> original) {
 		return LimitBreakingHits.baseCheck(source, () -> original.call(source));
@@ -67,7 +60,7 @@ abstract class LivingLimitMixin implements LimitBreakingHits.BaseDamage {
 	@WrapOperation(method = {"hurt", "actuallyHurt"}, at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/world/entity/LivingEntity;isInvulnerableTo(Lnet/minecraft/world/damagesource/DamageSource;)Z"), require = 2)
 	private boolean jojo_ripples$baseRules(LivingEntity entity, DamageSource source, Operation<Boolean> original) {
-		return LimitBreakingHits.active(entity, source) ? ((LimitBreakingHits.BaseDamage) entity).jojo_ripples$baseInvulnerable(source)
+		return LimitBreakingHits.breaksRefusal(entity, source) ? ((LimitBreakingHits.BaseDamage) entity).jojo_ripples$baseInvulnerable(source)
 				: original.call(entity, source);
 	}
 }

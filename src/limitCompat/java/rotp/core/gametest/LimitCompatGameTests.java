@@ -1,0 +1,279 @@
+package rotp.core.gametest;
+
+import java.util.UUID;
+
+import com.github.alexmodguy.alexscaves.server.entity.util.ACMultipartEntity;
+import com.mojang.authlib.GameProfile;
+import dev.xkmc.youkaishomecoming.content.entity.foundation.DamageClampEntity;
+import io.netty.buffer.Unpooled;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.entity.PartEntity;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import rotp.core.api.damage.DefencePiercing;
+import rotp.core.api.damage.LimitBreakingHits;
+import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.core.JojoMod;
+import rotp.core.impl.stands._entitybase.StandEntityBarrageAbility;
+import rotp.core.init.ModDamageTypes;
+import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.init.power.ModStands;
+import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.entityaction.LivingComponentAction;
+import rotp.core.powersystem.entityaction.netcode.SyncType;
+import rotp.core.powersystem.entityaction.type.EntityActionType;
+import rotp.core.powersystem.standpower.StandInstance;
+import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.util.functions.DamageUtil;
+
+@GameTestHolder(JojoMod.MOD_ID)
+@PrefixGameTestTemplate(false)
+public final class LimitCompatGameTests {
+	private static final String BATCH = "limit_compat";
+	private static final float HIT = 6;
+
+	private LimitCompatGameTests() {}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void optOutAndEntryOrder(GameTestHelper helper) {
+		var level = helper.getLevel();
+		var user = new Holder(level);
+		var protectedType = new net.minecraft.world.entity.monster.Husk(EntityType.HUSK, level) {
+			@Override public boolean hurt(DamageSource hit, float amount) { return false; }
+		};
+		protectedType.setTarget(user);
+		var source = user.damageSources().playerAttack(user);
+		helper.assertTrue(!LimitBreakingHits.hurt(protectedType, source, HIT), "Ignored the pack's type opt-out");
+		var body = new Body(level);
+		body.setTarget(user);
+		body.addTag("limit_compat_first");
+		helper.assertTrue(!LimitBreakingHits.hurt(body, source, HIT) && body.calls == 1, "Missed early refusal");
+		helper.succeed();
+	}
+
+	private static final class Holder extends Player {
+		static {
+			DefencePiercing.registerAttackerRule(JojoMod.resLoc("gametest_limit_compat"),
+					(attacker, source, defence) -> attacker instanceof Holder && defence == DefencePiercing.Defence.DAMAGE_CAPS);
+		}
+		Holder(Level level) {
+			super(level, BlockPos.ZERO, 0, new GameProfile(UUID.randomUUID(), "compat-holder"));
+		}
+		@Override public boolean isSpectator() { return false; }
+		@Override public boolean isCreative() { return false; }
+	}
+
+	private static final class Body extends Cow implements Enemy {
+		final ACMultipartEntity<Body> part = new ACMultipartEntity<>(this);
+		int calls;
+		DamageSource received;
+		boolean refuse;
+
+		Body(Level level) {
+			super(EntityType.COW, level);
+			getAttribute(Attributes.MAX_HEALTH).setBaseValue(100);
+			setHealth(100);
+		}
+
+		@Override public boolean isMultipartEntity() { return true; }
+		@Override public PartEntity<?>[] getParts() { return new PartEntity<?>[] {part}; }
+		@Override public boolean hurt(DamageSource source, float amount) {
+			calls++;
+			received = source;
+			return !refuse && super.hurt(source, amount);
+		}
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void youkaiCooldown(GameTestHelper helper) { clamp(helper, true); }
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void youkaiFinalClamp(GameTestHelper helper) { clamp(helper, false); }
+
+	private static void clamp(GameTestHelper helper, boolean cooldown) {
+		var level = helper.getLevel();
+		var user = new Holder(level);
+		var subject = new DamageClampEntity(level, cooldown);
+		var control = new DamageClampEntity(level, cooldown);
+		try {
+			subject.setTarget(user);
+			control.setTarget(user);
+			float before = control.getHealth();
+			control.hurt(level.damageSources().generic(), HIT);
+			helper.assertValueEqual(before - control.getHealth(), cooldown ? 0F : 1F, "Native rule changed");
+			before = subject.getHealth();
+			LimitBreakingHits.hurt(subject, user.damageSources().playerAttack(user), HIT);
+			helper.assertValueEqual(before - subject.getHealth(), HIT, "Cooldown or final clamp survived");
+		}
+		finally {
+			control.discard();
+			subject.discard();
+			user.discard();
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void alexStandPunch(GameTestHelper helper) { strike(helper, false); }
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void alexStandBarrage(GameTestHelper helper) { strike(helper, true); }
+
+	private static void aim(LivingEntity actor, Body body) {
+		var buf = new FriendlyByteBuf(Unpooled.buffer());
+		try {
+			var codec = ActionTarget.STREAM_CODEC_UNRESOLVED_ENTITY_ID;
+			codec.encode(buf, new ActionTarget(body.part));
+			LivingComponentAction.getComponent(actor).entityAim.setTargetFromClient(codec.decode(buf), actor.level());
+		}
+		finally {
+			buf.release();
+		}
+	}
+
+	private static void strike(GameTestHelper helper, boolean barrage) {
+		var level = helper.getLevel();
+		var feet = Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(1, 12, 1)));
+		var user = GameTestPlayers.makeServerMockPlayer(helper, GameType.SURVIVAL);
+		var body = new Body(level);
+		try {
+			user.moveTo(feet.x, feet.y, feet.z, 0, 0);
+			user.setYHeadRot(0);
+			user.getData(ModDataAttachmentTypes.PLAYER_BROADCASTED_SETTINGS.get()).standAttackTargetLock = false;
+			body.setPos(feet.add(9, 0, 3));
+			body.part.setPos(user.getEyePosition().add(0, -0.5, 3));
+			helper.assertTrue(level.addFreshEntity(user) && level.addFreshEntity(body), "Cannot place attack fixture");
+			body.setTarget(user);
+			var power = PowerClass.STAND.attachGet(user);
+			var type = ModStands.STAR_PLATINUM.get();
+			helper.assertTrue(StandPowerTransitions.insert(power, new StandInstance(type)).applied(), "Cannot give Stand");
+			power.setResolveLevel(4);
+			helper.assertTrue(type.summon(user, power), "Cannot summon Star Platinum");
+			var stand = power.getSummonedStandEntity();
+			stand.summonLockTicks = 0;
+			stand.gradualSummonWeaknessTicks = 0;
+			stand.moveTo(feet.x, feet.y, feet.z + 1.1, 0, 0);
+			stand.setYHeadRot(0);
+			power.setStamina(power.getMaxStamina());
+			aim(user, body);
+			aim(stand, body);
+			var slot = LivingComponentAction.getComponent(stand);
+			var ability = (EntityActionType) power.getAbility(barrage ? "barrage" : "punch");
+			var action = ability.initActionOnAbilityUse(level, user, stand, null);
+			slot.setAction(action, user, SyncType.NO_SYNC);
+			if (barrage) {
+				helper.assertTrue(StandEntityBarrageAbility.isDirectionalBarrage(stand, action), "Expected directed barrage");
+			}
+			for (int i = 0; i < 12 && body.calls == 0; i++) {
+				stand.tickCount++;
+				slot.tick();
+				power.tick();
+			}
+			helper.assertTrue(body.calls == 1 && body.getHealth() < 100 && body.received.getDirectEntity() == stand,
+					"Expected one real Stand impact through the limb, got " + body.calls);
+			slot.setAction(null, user, SyncType.NO_SYNC);
+
+			var direct = new Body(level);
+			try {
+				var source = level.damageSources().mobAttack(stand);
+				helper.assertTrue(direct.part.hurt(source, HIT) && direct.calls == 1 && direct.received == source,
+						"Native damage type lost the Stand's direct identity");
+			}
+			finally {
+				direct.discard();
+			}
+		}
+		finally {
+			body.discard();
+			GameTestPlayers.discardAfterFailedSetup(user);
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void alexPlainMelee(GameTestHelper helper) {
+		var user = GameTestPlayers.makeServerMockPlayer(helper, GameType.SURVIVAL);
+		var body = new Body(helper.getLevel());
+		try {
+			helper.assertTrue(!body.part.hurt(user.damageSources().playerAttack(user), HIT) && body.calls == 0,
+					"Ordinary melee would also be relayed by the client");
+		}
+		finally {
+			body.discard();
+			user.discard();
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void alexForeignArrow(GameTestHelper helper) {
+		var level = helper.getLevel();
+		var arrow = EntityType.ARROW.create(level);
+		var shooter = EntityType.SKELETON.create(level);
+		var body = new Body(level);
+		try {
+			helper.assertTrue(!body.part.hurt(level.damageSources().arrow(arrow, shooter), HIT) && body.calls == 0,
+					"Forwarded an unrelated arrow");
+			helper.assertTrue(!body.part.hurt(level.damageSources().mobAttack(shooter), HIT) && body.calls == 0,
+					"Forwarded an unrelated mob attack");
+		}
+		finally {
+			body.discard();
+			arrow.discard();
+			shooter.discard();
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void alexSourceAndOwner(GameTestHelper helper) {
+		var level = helper.getLevel();
+		var body = new Body(level);
+		try {
+			var typeOnly = new DamageSource(DamageUtil.type(level, ModDamageTypes.STAND_ATTACK));
+			helper.assertTrue(body.part.hurt(typeOnly, HIT) && body.calls == 1
+					&& body.received == typeOnly && body.getHealth() == 100 - HIT, "Damage type alone should suffice");
+			body.refuse = true;
+			helper.assertTrue(!body.part.hurt(typeOnly, HIT) && body.calls == 2 && body.getHealth() == 100 - HIT,
+					"Parent refusal must reach the caller");
+		}
+		finally {
+			body.discard();
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void alexHolderFrame(GameTestHelper helper) {
+		var level = helper.getLevel();
+		var user = new Holder(level);
+		var body = new Body(level);
+		try {
+			body.setTarget(user);
+			var source = user.damageSources().playerAttack(user);
+			helper.assertTrue(!body.part.hurt(source, HIT) && body.calls == 0, "Routed holder without a dispatch");
+			helper.assertTrue(LimitBreakingHits.hurt(body.part, source, HIT) && body.calls == 1
+					&& body.received == source && body.getHealth() == 100 - HIT, "Active holder dispatch did not reach the body");
+			helper.assertTrue(!body.hurt(level.damageSources().generic(), HIT) && body.getHealth() == 100 - HIT,
+					"The immediate generic relay dealt a second hit");
+		}
+		finally {
+			body.discard();
+			user.discard();
+		}
+		helper.succeed();
+	}
+}
