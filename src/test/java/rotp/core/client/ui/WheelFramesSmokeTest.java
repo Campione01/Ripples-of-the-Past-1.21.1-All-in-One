@@ -345,10 +345,10 @@ public final class WheelFramesSmokeTest {
 				&& SlotFrameAtlas.veilRows(3) == 16 && SlotFrameAtlas.veilRows(0.5F) == 8 && SlotFrameAtlas.veilRows(0.01F) == 1,
 				"the veil covers the cooldown still to run, in whole rows from the bottom");
 		String frames = compact(source("client/ui/hud_power/SlotFrames.java"));
-		require(frames.contains("publicstaticfinalintVEIL=0xA80B0D12;") && frames.contains("publicstaticfinalintVEIL_EDGE=0xE69AA8BA;")
+		require(frames.contains("publicstaticfinalintVEIL=0xA80B0D12;") && frames.contains("publicstaticfinalintVEIL_EDGE=0xE6A89F92;")
 						&& frames.contains("renderVeil(guiGraphics,iconX,iconY,ratio,VEIL,VEIL_EDGE);")
 						&& frames.contains("guiGraphics.fill(x,top,x+SlotFrameAtlas.ICON,top+1,edge);"),
-				"a dark veil that keeps the icon readable, its top row lit (not the old white wash)");
+				"a dark veil that keeps the icon readable, its top row lit in warm ash (not the old white wash)");
 		require(frames.contains("publicstaticfinalintPAPER_VEIL=0xA0141720;") && frames.contains("publicstaticfinalintPAPER_VEIL_EDGE=0xFF8FA0B5;")
 						&& frames.contains("renderVeil(guiGraphics,iconX,iconY,ratio,PAPER_VEIL,PAPER_VEIL_EDGE);"),
 				"a paper slot's veil, lighter on the white page");

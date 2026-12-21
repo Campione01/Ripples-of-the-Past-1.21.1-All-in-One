@@ -14,9 +14,9 @@ import net.minecraft.util.Mth;
 /** Draws the R775 slot frames ({@link SlotFrameAtlas}) and the cooldown veil over an icon. */
 public final class SlotFrames {
 	public static final ResourceLocation TEXTURE = JojoMod.resLoc(SlotFrameAtlas.TEXTURE);
-	/** The cooldown still to run, a dark veil over the icon from below that keeps it readable, its top row lit. */
+	/** The cooldown still to run, a dark veil over the icon from below that keeps it readable, its top row warm ash. */
 	public static final int VEIL = 0xA80B0D12;
-	public static final int VEIL_EDGE = 0xE69AA8BA;
+	public static final int VEIL_EDGE = 0xE6A89F92;
 	/** The same on a paper slot: lighter, so that the icon still reads on the white page. */
 	public static final int PAPER_VEIL = 0xA0141720;
 	public static final int PAPER_VEIL_EDGE = 0xFF8FA0B5;
