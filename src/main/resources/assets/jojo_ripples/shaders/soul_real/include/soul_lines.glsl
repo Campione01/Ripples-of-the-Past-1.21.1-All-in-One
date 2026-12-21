@@ -27,7 +27,8 @@ vec3 filaments(Shot s, vec3 eye, vec3 d, float front, float cover, float stop, f
     for (int i = 0; i < 5; i++) {
         float reach = s.reach[i];
         float light = FILAMENT_LIGHT[i] * s.filament;
-        if (reach <= 0.0 || light <= 0.0) {
+        // a soul's own view leaves out the three that reach the ground: they would hang past its eyes
+        if (reach <= 0.0 || light <= 0.0 || i < 3 && s.longFilaments <= 0.0) {
             continue;
         }
         vec4 f = FILAMENTS[i];

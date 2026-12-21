@@ -60,8 +60,8 @@ final class SoulRealSouls {
 	}
 
 	/**
-	 * A golden ascension; {@code own} when the camera is the soul (the dying player's view), drawn without its glow and
-	 * the strands round it.
+	 * A golden ascension; {@code own} when the camera is the soul (the dying player's view), drawn without its glow,
+	 * the strands round it and the three long filaments ({@link SoulRealLook.Shot#ownView}).
 	 */
 	record Ascension(SoulEntity soul, boolean own, float seed) implements Volume {
 		Ascension(SoulEntity soul, boolean own) {
@@ -112,8 +112,8 @@ final class SoulRealSouls {
 
 	/**
 	 * A golden descent onto its body; {@code own} when the camera is the body (its player's view), drawn without the
-	 * soul's glow and the strands round it. Timed as the pixel look times it (SoulDescentClient), so that the forms it
-	 * draws and these clouds keep step.
+	 * soul's glow, the strands round it and the three long filaments. Timed as the pixel look times it
+	 * (SoulDescentClient), so that the forms it draws and these clouds keep step.
 	 */
 	record Descent(LivingEntity body, SoulDescentViews.View view, boolean own, float seed) implements Volume {
 		Descent(LivingEntity body, SoulDescentViews.View view, boolean own) {
