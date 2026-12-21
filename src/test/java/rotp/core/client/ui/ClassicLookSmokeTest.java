@@ -56,9 +56,26 @@ public final class ClassicLookSmokeTest {
 		verifyOfficialSpeedBar();
 		verifySoulTimerInBothLooks();
 		verifyOfficialStandExpBar();
+		verifyExerciseBarInBothLooks();
 		System.out.println("Classic look smoke test passed (switch, skin colours, official textures, skins tab, "
 				+ "Stand info page, clothes screens and item, Stand toggles, menu frame, creative sections, pose column, Resolve pips, speed bar, "
-				+ "soul timer in both looks, Stand exp bar).");
+				+ "soul timer in both looks, Stand exp bar, exercise bar in both looks).");
+	}
+
+	// the official port has no Hamon exercise HUD (its exercise code is commented out), so there is no classic variant: both
+	// looks draw the R775 bar, with 1.16's exercise icons and done mark from its Hamon window sheet
+	private static void verifyExerciseBarInBothLooks() {
+		String hamon = compact(source("impl/powers/hamon/client/HamonTrainingHudFeedback.java"));
+		int start = hamon.indexOf("privatestaticvoidrenderExerciseBar(");
+		require(start >= 0, "HamonTrainingHudFeedback.renderExerciseBar is gone");
+		String bar = hamon.substring(start, hamon.indexOf("privatestaticvoid", start + 1));
+		require(!hamon.contains("UiLook") && !bar.contains("0,249,") && !bar.contains("93,250,")
+						&& bar.contains("intfillWidth=Math.min(EXERCISE_FILL_WIDTH,EXERCISE_FILL_WIDTH*ticks/maxTicks);"
+								+ "BlitFloat.blit(guiGraphics.pose(),mc,EXERCISE_GAUGE,x,y,EXERCISE_BAR_WIDTH,EXERCISE_BAR_HEIGHT,1,")
+						&& bar.contains("blit(guiGraphics,mc,x-3,y-1,8,8,230,92+exercise.ordinal()*16,16,16,tint);")
+						&& bar.contains("if(ticks>=maxTicks){blit(guiGraphics,mc,x+85,y-1,8,8,230,188,16,16,tint);}")
+						&& hamon.contains("HAMON_WINDOW=JojoMod.resLoc(\"textures/gui/hamon_window.png\");"),
+				"the classic look does not draw the R775 exercise bar with 1.16's icons: the official version has no exercise HUD");
 	}
 
 	// the official port's Stand exp bar (RotpXpBarReplacement and ChangeXpBar at 47ca1ce1): its two files, 182 px in vanilla's

@@ -1060,13 +1060,11 @@ public final class HudBarsSmokeTest {
 				"the R775 speed gauge blends plainly and fills the 14 rows inside its frame");
 		String hamon = compact(source("impl/powers/hamon/client/HamonTrainingHudFeedback.java"));
 		String exerciseBar = body(hamon, "privatestaticvoidrenderExerciseBar(");
-		require(exerciseBar.contains("if(UiLook.classic()){intfillWidth=Math.min(90,90*ticks/maxTicks);")
-						&& exerciseBar.contains("0,249,EXERCISE_BAR_WIDTH,EXERCISE_BAR_HEIGHT,tint);")
-						&& exerciseBar.contains("intfillWidth=Math.min(EXERCISE_FILL_WIDTH,EXERCISE_FILL_WIDTH*ticks/maxTicks);")
+		require(exerciseBar.contains("intfillWidth=Math.min(EXERCISE_FILL_WIDTH,EXERCISE_FILL_WIDTH*ticks/maxTicks);")
 						&& exerciseBar.contains("EXERCISE_GAUGE,x+2,y+2,fillWidth,3,1,2,EXERCISE_BAR_HEIGHT+2,fillWidth,3,")
 						&& hamon.contains("EXERCISE_FILL_WIDTH=88;")
 						&& hamon.contains("EXERCISE_GAUGE=JojoMod.resLoc(\"textures/hud/v1/gauges/hamon_exercise.png\");"),
-				"the R775 look draws its exercise bar, filling the 88 x 3 inside; the classic look the 1.16 window's bar");
+				"the exercise bar fills the 88 x 3 inside its frame");
 	}
 
 	private static boolean kanjiShape(BufferedImage official, int x, int y) {
