@@ -25,8 +25,10 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
  * The pixel soul light under a shader pack (R775 live re-check RC-A-21, SOUL-1): a pack swaps the eyes shader for its own
  * entity program and blend, so with a pack in use the light's batches are kept and drawn after the pack's final image
  * (SoulPackLate), still screened, without the GL depth test, by a program of ours that tests them against the scene's
- * depth copies. Without a pack the light is drawn exactly as before. Checked here: the materials, the route over all
- * sixteen states, the listeners, and the late program's sources.
+ * depth copies. Without a pack the light is drawn exactly as before. The souls' translucent forms hide the light behind
+ * them, as their depth does without a pack: the copies hold them where they hold glass, so half the glow lay over the
+ * body (D-P13A-06). Checked here: the materials, the route over all sixteen states, the listeners, the forms, and the
+ * late program's sources.
  */
 public final class SoulPackLateSmokeTest {
 	private static final Path SHADERS = Path.of("src/main/resources/assets/jojo_ripples/shaders/core");
@@ -44,6 +46,7 @@ public final class SoulPackLateSmokeTest {
 		materials();
 		route();
 		listeners();
+		forms();
 		shaders();
 		depthToDistance();
 		if (!FAULTS.isEmpty()) {
@@ -190,6 +193,73 @@ public final class SoulPackLateSmokeTest {
 				"ModShaders builds the late light's program; SoulPackLate's own listener does");
 	}
 
+	// a form is kept as its own type draws it, and its depth drawn, alone, before the light
+	private static void forms() throws IOException {
+		String form = compact(CLIENT.resolve("SoulForm.java"));
+		check(form.contains("RenderTyperenderType=RenderType.itemEntityTranslucentCull(livingRenderer.getTextureLocation("
+				+ "entity));model.renderToBuffer(poseStack,buffers.getBuffer(renderType),packedLight,overlay,"
+				+ "tint&0xFFFFFF|(int)(alpha*255.0F)<<24);"
+				+ "SoulPackLate.keepForm(livingRenderer.getTextureLocation(entity),form->model.renderToBuffer(poseStack,form,"
+				+ "packedLight,overlay,tint&0xFFFFFF|(int)(alpha*255.0F)<<24));"),
+				"a soul's form is not kept, as it was drawn, to hide the late light behind it");
+
+		String light = compact(CLIENT.resolve("SoulLightRenderType.java"));
+		String depth = composite(light, "\":soul_form_depth\"");
+		check(depth.equals("create(JojoMod.MOD_ID+\":soul_form_depth\"," + BUFFER + "RenderType.CompositeState.builder()"
+				+ ".setShaderState(FORM_PROGRAM)" + TEXTURE + ".setDepthTestState(NO_DEPTH_TEST)"
+				+ ".setLightmapState(LIGHTMAP).createCompositeState(false))")
+				&& light.contains("FORM_PROGRAM=newRenderStateShard.ShaderStateShard(SoulPackLate::formProgram);"),
+				"a form's depth is not drawn by the program that cuts it out as its own type does, past the state cache's depth"
+						+ " test: " + depth);
+
+		String late = compact(CLIENT.resolve("SoulPackLate.java"));
+		check(late.contains("ResourceLocation.withDefaultNamespace(\"rendertype_item_entity_translucent_cull\"),"
+				+ "DefaultVertexFormat.NEW_ENTITY,shader->formProgram=shader);"),
+				"the forms' program is not a copy of our own of the one their type draws with");
+		check(late.contains("if(formProgram==null||!takes()){return;}")
+				&& late.contains("FORMS.add(StandSurfaceDraw.capture(mesh,SoulLightRenderType.formDepth(texture),formProgram,"),
+				"a form is not kept where the light goes the late way");
+		String draw = bodyOf(late, "privatestaticvoiddraw(){");
+		int copies = draw.indexOf("intdepthA=SceneDepth.depthA();");
+		int forms = draw.indexOf("intforms=drawForms();");
+		int sampler = draw.indexOf("shader.setSampler(\"FormDepthSampler\",forms!=0?forms:depthA);");
+		int batches = draw.indexOf("for(StandSurfaceDrawlight:KEPT){");
+		check(copies >= 0 && forms > copies && sampler > forms && batches > sampler,
+				"the light is not tested against the forms' depth, or without a form against the scene's: " + draw);
+		String drawForms = bodyOf(late, "privatestaticintdrawForms(){");
+		int capture = drawForms.indexOf("FRAME.capture();");
+		int bind = drawForms.indexOf("formTarget.bindWrite(false);GlStateManager._viewport(0,0,"
+				+ "Math.round(SceneDepth.extentX()*width),Math.round(SceneDepth.extentY()*height));");
+		int state = drawForms.indexOf("GL11.glEnable(GL11.GL_DEPTH_TEST);GL11.glDepthFunc(GL11.GL_LEQUAL);GL11.glDepthMask(true);"
+				+ "GL30.glClearBufferfv(GL11.GL_DEPTH,0,newfloat[]{1.0F});for(StandSurfaceDrawform:FORMS){form.draw();}");
+		int back = drawForms.indexOf("finally{PostFxGl.toggle(GL11.GL_DEPTH_TEST,depthTest);GL11.glDepthFunc(depthFunc);"
+				+ "GL11.glDepthMask(depthMask);FRAME.restore();}returnformTarget.getDepthTextureId();");
+		check(drawForms.contains("if(FORMS.isEmpty()){return0;}intwidth=SceneDepth.width();intheight=SceneDepth.height();")
+				&& capture >= 0 && bind > capture && state > bind && back > state,
+				"the forms' depth is not drawn alone, over the copies' own part, with the frame's target and depth state put"
+						+ " back: " + drawForms);
+		check(bodyOf(late, "privatestaticvoidcloseAll(){").equals("privatestaticvoidcloseAll(){close(KEPT);close(FORMS);}"),
+				"a frame's forms are not released with its light");
+	}
+
+	// a method's text in a source without whitespace, its body's braces balanced; empty if there is none
+	private static String bodyOf(String code, String declaration) {
+		int at = code.indexOf(declaration);
+		int depth = 0;
+		for (int i = at; at >= 0 && i < code.length(); i++) {
+			char c = code.charAt(i);
+			depth += c == '{' ? 1 : c == '}' ? -1 : 0;
+			if (c == '}' && depth == 0) {
+				return code.substring(at, i + 1);
+			}
+		}
+		return "";
+	}
+
+	private static String compact(Path file) throws IOException {
+		return source(file).replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("//[^\n]*", "").replaceAll("\\s+", "");
+	}
+
 	private static void shaders() throws IOException {
 		Path json = SHADERS.resolve("soul_light_late.json");
 		Path vertex = SHADERS.resolve("soul_light_late.vsh");
@@ -206,8 +276,8 @@ public final class SoulPackLateSmokeTest {
 		for (JsonElement sampler : spec.getAsJsonArray("samplers")) {
 			samplers.add(sampler.getAsJsonObject().get("name").getAsString());
 		}
-		check(samplers.equals(List.of("Sampler0", "SceneDepthSampler", "NearDepthSampler")),
-				"soul_light_late.json samples " + samplers + "; the atlas and the two depth copies");
+		check(samplers.equals(List.of("Sampler0", "SceneDepthSampler", "NearDepthSampler", "FormDepthSampler")),
+				"soul_light_late.json samples " + samplers + "; the atlas, the two depth copies and the forms' depth");
 		String vsh = source(vertex);
 		String fsh = source(fragment);
 		List<String> unread = new ArrayList<>();
@@ -233,10 +303,12 @@ public final class SoulPackLateSmokeTest {
 						+ " colour through");
 		check(fsh.contains("ivec2 at = ivec2(gl_FragCoord.xy * DepthScale);")
 				&& fsh.contains("if (gl_FragCoord.z > texelFetch(SceneDepthSampler, at, 0).r) {\n        return 0.0;")
+				&& fsh.contains("if (gl_FragCoord.z > texelFetch(FormDepthSampler, at, 0).r) {\n        return 0.0;")
 				&& fsh.contains("if (gl_FragCoord.z <= front) {\n        return 1.0;")
 				&& fsh.contains("return ProjMat[3][2] / (front * 2.0 - 1.0 + ProjMat[2][2]) < HAND ? 0.0 : 0.5;")
 				&& fsh.contains("const float HAND = 0.8;"),
-				"the late light is not hidden behind the opaque scene and the hand and halved behind water or glass");
+				"the late light is not hidden behind the opaque scene, a soul's form and the hand and halved behind water or"
+						+ " glass");
 		check(fsh.contains("if (cover <= 0.0) {\n        discard;")
 				&& fsh.contains("fragColor = color * ColorModulator * linear_fog_fade(vertexDistance, FogStart, FogEnd)"
 						+ " * cover;"),

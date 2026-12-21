@@ -5,6 +5,7 @@
 uniform sampler2D Sampler0;
 uniform sampler2D SceneDepthSampler;
 uniform sampler2D NearDepthSampler;
+uniform sampler2D FormDepthSampler;
 
 uniform vec4 ColorModulator;
 uniform float FogStart;
@@ -21,11 +22,14 @@ out vec4 fragColor;
 // a nearer surface within this many blocks of the eye is the hand
 const float HAND = 0.8;
 
-// How much of the light this pixel shows, by the scene's depth copies (SceneDepth): none behind the opaque scene or the
-// hand, half behind water or glass, all in front of everything.
+// How much of the light this pixel shows, by the scene's depth copies (SceneDepth) and the depth of the souls' own forms:
+// none behind the opaque scene, a form or the hand, half behind water or glass, all in front of everything.
 float lateCover() {
     ivec2 at = ivec2(gl_FragCoord.xy * DepthScale);
     if (gl_FragCoord.z > texelFetch(SceneDepthSampler, at, 0).r) {
+        return 0.0;
+    }
+    if (gl_FragCoord.z > texelFetch(FormDepthSampler, at, 0).r) {
         return 0.0;
     }
     float front = texelFetch(NearDepthSampler, at, 0).r;

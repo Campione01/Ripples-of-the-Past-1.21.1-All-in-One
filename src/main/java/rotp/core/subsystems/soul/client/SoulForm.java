@@ -106,6 +106,8 @@ final class SoulForm {
 			RenderType renderType = RenderType.itemEntityTranslucentCull(livingRenderer.getTextureLocation(entity));
 			model.renderToBuffer(poseStack, buffers.getBuffer(renderType), packedLight, overlay,
 					tint & 0xFFFFFF | (int) (alpha * 255.0F) << 24);
+			SoulPackLate.keepForm(livingRenderer.getTextureLocation(entity), form -> model.renderToBuffer(poseStack, form,
+					packedLight, overlay, tint & 0xFFFFFF | (int) (alpha * 255.0F) << 24));
 			return renderType;
 		}
 		finally {

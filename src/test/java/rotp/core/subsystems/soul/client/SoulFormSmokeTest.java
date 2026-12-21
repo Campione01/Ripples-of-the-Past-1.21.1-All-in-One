@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 import org.joml.Vector3f;
 
@@ -27,11 +28,13 @@ import net.minecraft.world.phys.Vec3;
 
 /**
  * The pose an ascending soul's model takes (SoulForm): every joint as the key frame has it, the outer layers with the
- * body under them, the whole leaning about the chest toward where it faces; and the model, which every entity of its
- * renderer is drawn with, put back to the last bit as it stood before.
+ * body under them, the whole leaning about the chest toward where it faces; the shape kept to hide the glow behind it
+ * under a shader pack (SoulPackLate) the body as drawn; and the model, which every entity of its renderer is drawn
+ * with, put back to the last bit as it stood before.
  */
 public final class SoulFormSmokeTest {
 	private static final Path FORM = Path.of("src/main/java/rotp/core/subsystems/soul/client/SoulForm.java");
+	private static final Path LATE = Path.of("src/main/java/rotp/core/subsystems/soul/client/SoulPackLate.java");
 	private static final int[] KEY_FRAMES = {0, 24, 56, 96, 122, 140, 164, 200};
 	private static final List<String> FAULTS = new ArrayList<>();
 
@@ -42,6 +45,7 @@ public final class SoulFormSmokeTest {
 		player();
 		humanoid();
 		drawnInThePose();
+		keptAsDrawn();
 		lean();
 		if (!FAULTS.isEmpty()) {
 			throw new AssertionError("The soul's posed model: " + String.join("; ", FAULTS));
@@ -104,9 +108,55 @@ public final class SoulFormSmokeTest {
 		check(!model.crouching && vertices(model).equals(before), "a humanoid model is not put back as it stood");
 	}
 
+	private static String compact(Path file) throws IOException {
+		return Files.readString(file, StandardCharsets.UTF_8).replaceAll("//[^\n]*", "").replaceAll("\\s+", "");
+	}
+
+	// The shape kept to hide the glow is the body as drawn: drawn again, at once, while the model holds the pose, so
+	// the same vertices of all twelve parts, sleeves, trouser legs, jacket and hat with them.
+	private static void keptAsDrawn() throws IOException {
+		String code = compact(FORM);
+		int posed = code.indexOf("if(joints!=null){joints.take(pose);}");
+		int drawn = code.indexOf("model.renderToBuffer(poseStack,buffers.getBuffer(renderType),");
+		int kept = code.indexOf("SoulPackLate.keepForm(livingRenderer.getTextureLocation(entity),"
+				+ "form->model.renderToBuffer(poseStack,form,");
+		int restored = code.indexOf("finally{poseStack.popPose();");
+		boolean atOnce = compact(LATE).contains("form.accept(vertices);MeshDatamesh=vertices.build();");
+		check(posed >= 0 && drawn > posed && kept > drawn && restored > kept && atOnce,
+				"the shape kept to hide the glow is not taken at once, while the model holds its pose: " + posed + ", "
+						+ drawn + ", " + kept + ", " + restored);
+
+		for (boolean slim : new boolean[] {false, true}) {
+			PlayerModel<LivingEntity> model = playerModel(slim);
+			List<Vec3> standing = vertices(model);
+			for (int tick : new int[] {56, 122, 164}) {
+				Pose pose = SoulAscensionMotion.humanoidPose(tick, tick, 1.0F, null);
+				PoseStack stack = new PoseStack();
+				SoulForm.lean(stack, pose, SoulAscensionMotion.HUMANOID_PIVOT);
+				SoulForm.Joints joints = new SoulForm.Joints(model);
+				joints.take(pose);
+				Vertices body = new Vertices();
+				model.renderToBuffer(stack, body, 0, 0, -1);
+				Vertices shape = new Vertices();
+				Consumer<VertexConsumer> form = into -> model.renderToBuffer(stack, into, 0, 0, -1);
+				form.accept(shape);
+				joints.restore();
+				// a part is a box of six quads
+				check(shape.at.size() == 12 * 24 && shape.at.equals(body.at), "at tick " + tick
+						+ " the shape kept to hide the glow has " + shape.at.size() + " vertices, not the drawn body's "
+						+ body.at.size());
+				for (int part = 0; part < 12; part++) {
+					int from = part * 24;
+					check(!shape.at.subList(from, from + 24).equals(standing.subList(from, from + 24)),
+							"at tick " + tick + " part " + part + " of the kept shape stands unposed");
+				}
+			}
+		}
+	}
+
 	// Read from the source: the drawing needs a renderer, which a smoke run lacks.
 	private static void drawnInThePose() throws IOException {
-		String code = Files.readString(FORM, StandardCharsets.UTF_8).replaceAll("//[^\n]*", "").replaceAll("\\s+", "");
+		String code = compact(FORM);
 		int held = code.indexOf("Jointsjoints=pose!=null&&humanoid!=null?newJoints(humanoid):null;");
 		int set = code.indexOf("model.setupAnim(entity,");
 		int posed = code.indexOf("if(joints!=null){joints.take(pose);}");
