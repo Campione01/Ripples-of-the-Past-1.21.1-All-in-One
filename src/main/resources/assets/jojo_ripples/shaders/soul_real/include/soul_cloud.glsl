@@ -55,15 +55,17 @@ const float AO_FLOOR = 0.6;
 const float FORWARD = 0.76;
 const float POWDER = 0.72;
 
-const vec3 IVORY = vec3(1.00, 0.99, 0.94);
 const vec3 CREAM = vec3(1.00, 0.98, 0.89);
 const vec3 HEAVEN = vec3(1.00, 0.85, 0.45);
 const vec3 NIGHT_WARM = vec3(1.00, 0.88, 0.55);
 const vec3 SOUL_GLOW = vec3(1.00, 0.84, 0.34);
-const float CORE_I = 2.2;
-const float CORE_SIGMA = 0.5;
-const float HALO_I = 0.15;
-const float HALO_SIGMA = 0.9;
+// the light over the opening: 2.2 of ivory toned into a flat white disc; a halo wider than 1.0 lays a brown haze over
+// the night sky in the opening
+const float CORE_I = 1.0;
+const float CORE_SIGMA = 0.7;
+const float HALO_I = 0.12;
+const float HALO_SIGMA = 1.0;
+const vec3 CORE_GOLD = vec3(1.00, 0.80, 0.36);
 const float CONE_I = 0.10;
 const float GLOW = 0.65;
 const float FLASH = 2.0;
@@ -279,7 +281,7 @@ Marched march(Shot s, vec3 eye, vec3 d, float stop, float jitter, float jitter2)
     vec3 air = vec3(0.0);
     float coreLight = s.core * (CORE_I * exp(-core.y * core.y / (2.0 * CORE_SIGMA * CORE_SIGMA))
             + HALO_I * exp(-core.y * core.y / (2.0 * HALO_SIGMA * HALO_SIGMA)));
-    air += coreLight * seen.x * step(0.0, core.x) * (IVORY * 0.7 + HEAVEN * 0.3);
+    air += coreLight * seen.x * step(0.0, core.x) * CORE_GOLD;
     air += GLOW * s.glow * exp(-glow.y * glow.y / (2.0 * 0.55 * 0.55)) * seen.y * step(0.0, glow.x) * SOUL_GLOW;
     float base = s.crown - BASE_BELOW;
     float yAxis = eye.y + d.y * tAxis;

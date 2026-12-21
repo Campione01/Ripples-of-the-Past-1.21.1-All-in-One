@@ -125,6 +125,7 @@ public final class SoulRealLook {
 		public static final int NOISE_TURN = 35;
 		public static final int PHASES = 36;
 		public static final int PEAK_TURN = 39;
+		public static final int LONG_FILAMENTS = 40;
 		public static final int GLOW_Y = 58;
 		public static final int SOUL_LIGHT_Y = 59;
 		public static final int FLASH_Y = 60;
@@ -132,10 +133,10 @@ public final class SoulRealLook {
 		public static final String[] NAMES = {"AXIS", "CROWN", "SOUL_Y", "SEED", "CLOCK", "NIGHT", "COVERAGE", "ERODE",
 				"OPENING", "SKIRT", "WISPS", "WISP_HEAD", "KEY", "PORTAL", "SOUL", "CORE", "GLOW", "CONE", "FILAMENT",
 				"RETRACT", "GROUND", "FLASH", "REACH", "KEY_DIR", "NOISE_OFFSET", "NOISE_TURN", "PHASES", "PEAK_TURN",
-				"GLOW_Y", "SOUL_LIGHT_Y", "FLASH_Y"};
+				"LONG_FILAMENTS", "GLOW_Y", "SOUL_LIGHT_Y", "FLASH_Y"};
 		public static final int[] VALUES = {AXIS, CROWN, SOUL_Y, SEED, CLOCK, NIGHT, COVERAGE, ERODE, OPENING, SKIRT,
 				WISPS, WISP_HEAD, KEY, Slot.PORTAL, SOUL, CORE, GLOW, CONE, FILAMENT, RETRACT, GROUND, FLASH, REACH, KEY_DIR,
-				NOISE_OFFSET, Slot.NOISE_TURN, PHASES, Slot.PEAK_TURN, GLOW_Y, SOUL_LIGHT_Y, FLASH_Y};
+				NOISE_OFFSET, Slot.NOISE_TURN, PHASES, Slot.PEAK_TURN, LONG_FILAMENTS, GLOW_Y, SOUL_LIGHT_Y, FLASH_Y};
 
 		private Slot() {}
 	}
@@ -143,15 +144,20 @@ public final class SoulRealLook {
 	/**
 	 * One frame of a soul's timeline: the clouds' coverage and erosion, the opening, the skirt and the rising strands;
 	 * the key light, the opening's and the soul's light; the air's light (the core over the opening, the soul's glow, the
-	 * column under the opening, the landing's flash), the filaments' strength, reach and retreat, and the ground light.
+	 * column under the opening, the landing's flash), the filaments' strength, reach and retreat, whether the three
+	 * that reach the ground are drawn, and the ground light.
 	 */
 	public record Shot(float clock, float night, float coverage, float erode, float opening, float skirt, float wisps,
 			float wispHead, float key, float portal, float soul, float core, float glow, float cone, float filament,
-			float retract, float ground, float flash, float[] reach) {
-		/** The same frame without the parts a soul's own view does not show: its glow and the strands round it. */
+			float retract, float ground, float flash, float[] reach, boolean longFilaments) {
+		/**
+		 * The same frame without the parts a soul's own view does not show: its glow, the strands round it and the
+		 * three filaments that reach the ground, which would hang past its eyes as bright bars (owner, 12-20). The
+		 * clouds, the short filaments and the air's light stay as every other view has them.
+		 */
 		public Shot ownView() {
 			return new Shot(clock, night, coverage, erode, opening, skirt, 0.0F, wispHead, key, portal, soul, core, 0.0F,
-					cone, filament, retract, ground, flash, reach);
+					cone, filament, retract, ground, flash, reach, false);
 		}
 	}
 
@@ -196,7 +202,7 @@ public final class SoulRealLook {
 				(1.0F + 0.3F * resolve) * end,
 				1.0F - Mth.clamp(left / DISSOLVE_TICKS, 0.0F, 1.0F),
 				GROUND_LIGHT * later * end,
-				0.0F, reach);
+				0.0F, reach, true);
 	}
 
 	/**
@@ -236,7 +242,7 @@ public final class SoulRealLook {
 				after,
 				0.0F,
 				GROUND_LIGHT * smooth((tick - 10.0F) / 15.0F) * after * after + flash,
-				flash, reach);
+				flash, reach, true);
 	}
 
 	/** A soul's seed, the same on every client: its UUID's bits, hashed to [0, 1). It fixes the key light's azimuth. */
@@ -291,6 +297,7 @@ public final class SoulRealLook {
 		for (int i = 0; i < FILAMENTS; i++) {
 			out[base + Slot.REACH + i] = shot.reach()[i];
 		}
+		out[base + Slot.LONG_FILAMENTS] = shot.longFilaments() ? 1.0F : 0.0F;
 		double az = 2.0 * Math.PI * seed;
 		out[base + Slot.KEY_DIR] = (float) (Math.cos(KEY_ELEVATION) * Math.cos(az));
 		out[base + Slot.KEY_DIR + 1] = (float) Math.sin(KEY_ELEVATION);

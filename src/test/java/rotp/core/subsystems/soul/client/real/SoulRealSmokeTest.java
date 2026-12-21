@@ -5,8 +5,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Matcher;
@@ -16,12 +18,14 @@ import java.util.zip.CRC32;
 import org.joml.Matrix4f;
 
 import rotp.core.client.postfx.PostFxProgram;
+import rotp.core.subsystems.soul.SoulAscensionLook;
 import rotp.core.subsystems.soul.SoulRealLook;
 import rotp.core.subsystems.soul.SoulRealLook.Shot;
 import rotp.core.subsystems.soul.SoulRealLook.Slot;
 
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.renderer.culling.Frustum;
+import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
@@ -29,7 +33,9 @@ import net.minecraft.world.phys.Vec3;
  * The realistic soul clouds' parts that run without a GPU: the noise baked as the offline prototype bakes it, byte for
  * byte, and a blue-noise tile that spreads; the ascension's and the descent's timelines and the crown's peaks as the
  * prototype has them (tools/preview_realistic.py, approved 12-17); the shaders' slots and grids as the Java packs them,
- * and every program's source found; the fallback: a program that does not build leaves none built, logs one line and
+ * and every program's source found; the light over the opening as the composite tones it; a soul's own view without the
+ * three long filaments, every other view with them as approved; the fallback: a program
+ * that does not build leaves none built, logs one line and
  * sends every soul back to its pixel look until a reload, as do frames drawn without the pass; which souls are drawn as
  * volumes (in reach at frame start, then seen by the frame's camera), and their pixel clouds left out; the time blend's
  * history; the budget's steps.
@@ -38,6 +44,27 @@ public final class SoulRealSmokeTest {
 	private static final Path SHADERS = Path.of("src/main/resources/assets/jojo_ripples/shaders/soul_real");
 	private static final Path REAL = Path.of("src/main/java/rotp/core/subsystems/soul/client/real");
 	private static final float EPSILON = 2.0E-5F;
+	// soul_tone.glsl's tone curve, which coreLight() follows
+	private static final String TONE = """
+			vec3 tone(vec3 c) {
+			    float lum = dot(c, REC709);
+			    float lt = lum < SHOULDER ? lum
+			            : SHOULDER + (1.0 - SHOULDER) * (1.0 - exp(-(lum - SHOULDER) / (1.0 - SHOULDER)));
+			    vec3 c1 = c * (lt / max(lum, 1.0e-6));
+			    vec3 ivory = TONE_IVORY * (lt / dot(TONE_IVORY, REC709));
+			    float mx = maxOf(c1);
+			    float need = clamp((mx - 1.0) / max(mx - maxOf(ivory), 1.0e-6), 0.0, 1.0);
+			    float k = max(need, 0.55 * smoothstep(0.8, 1.0, lt));
+			    return clamp(c1 + (ivory - c1) * k, 0.0, 1.0);
+			}
+			""";
+	// the filaments approved on 12-17: bearing, distance out at the top, lean, width (degrees, blocks); their light
+	private static final double[][] APPROVED_FILAMENTS = {{20.0, 0.25, 3.0, 0.22}, {200.0, 0.45, 5.0, 0.24},
+			{115.0, 0.55, 2.0, 0.38}, {300.0, 1.75, 6.0, 0.28}, {165.0, 1.9, 7.0, 0.30}};
+	private static final double[] APPROVED_FILAMENT_LIGHT = {1.6, 1.35, 1.1, 0.9, 0.75};
+	// a 70-degree frame 1080 pixels high; a dying player's eyes over the soul's feet
+	private static final double PIXEL_ANGLE = Math.toRadians(70.0) / 1080.0;
+	private static final double OWN_EYES = 0.85 * 1.8;
 	private static final List<String> FAULTS = new ArrayList<>();
 
 	private SoulRealSmokeTest() {}
@@ -48,6 +75,8 @@ public final class SoulRealSmokeTest {
 		timeline();
 		peaks();
 		shaders();
+		coreLight();
+		ownView();
 		marching();
 		fallback();
 		claims();
@@ -64,8 +93,8 @@ public final class SoulRealSmokeTest {
 
 	public static void main(String[] args) throws IOException {
 		run();
-		System.out.println("Realistic soul clouds: noise, timeline, peaks, shaders, marching, fallback, claims, reach, sight,"
-				+ " bounds, history, frames and budget checked");
+		System.out.println("Realistic soul clouds: noise, timeline, peaks, shaders, core light, own view, marching,"
+				+ " fallback, claims, reach, sight, bounds, history, frames and budget checked");
 	}
 
 	private static void noise() {
@@ -259,6 +288,393 @@ public final class SoulRealSmokeTest {
 						"program " + program + "'s " + file + " does not start as GL 3.3 core with every include in");
 			}
 		}
+	}
+
+	private static void coreLight() throws IOException {
+		// The light over the opening (owner 12-17: a warm gold light, no cartoon sun) as the composite tones it, at its
+		// strongest: gold where it is brightest and falling off softly, not a flat white disc with an edge (RC-A-22); at
+		// night gone within a short reach, or it lays a brown haze over the dark sky in the opening.
+		String cloud = read(SHADERS.resolve("include/soul_cloud.glsl")).replace("\r\n", "\n");
+		String toneSource = read(SHADERS.resolve("include/soul_tone.glsl")).replace("\r\n", "\n");
+		check(cloud.contains("air += coreLight * seen.x * step(0.0, core.x) * CORE_GOLD;")
+				&& cloud.contains("air *= mix(vec3(1.0), NIGHT_WARM, s.night);"),
+				"the light over the opening is not CORE_GOLD, warmed at night");
+		check(toneSource.contains(TONE), "soul_tone.glsl's tone() is not the curve this check follows");
+		double[] gold = vec3(cloud, "CORE_GOLD");
+		double[] warm = vec3(cloud, "NIGHT_WARM");
+		double[] ivory = vec3(toneSource, "TONE_IVORY");
+		double[] rec709 = vec3(read(SHADERS.resolve("include/soul_common.glsl")), "REC709");
+		double shoulder = constant(toneSource, "SHOULDER");
+		double coreI = constant(cloud, "CORE_I");
+		double coreSigma = constant(cloud, "CORE_SIGMA");
+		double haloI = constant(cloud, "HALO_I");
+		double haloSigma = constant(cloud, "HALO_SIGMA");
+		if (Double.isNaN(gold[0] + warm[0] + ivory[0] + rec709[0] + shoulder + coreI + coreSigma + haloI + haloSigma)) {
+			check(false, "soul_cloud.glsl or soul_tone.glsl lacks a constant of the light over the opening (CORE_GOLD,"
+					+ " NIGHT_WARM, CORE_I, CORE_SIGMA, HALO_I, HALO_SIGMA, TONE_IVORY, SHOULDER)");
+			return;
+		}
+		float strongest = 0.0F;
+		for (int age = 0; age <= 200; age++) {
+			strongest = Math.max(strongest, SoulRealLook.ascension(age, 200 - age, 0.0F).core());
+		}
+		for (int tick = 0; tick <= 70; tick++) {
+			strongest = Math.max(strongest, SoulRealLook.descent(tick, 50, 0.0F).core());
+		}
+		for (boolean night : new boolean[] {false, true}) {
+			double[] colour = night ? new double[] {gold[0] * warm[0], gold[1] * warm[1], gold[2] * warm[2]} : gold;
+			double[] centre = null;
+			double brightest = 0.0;
+			double flat = 0.0;
+			double half = 0.0;
+			double reach = 0.0;
+			for (int i = 0; i <= 600; i++) {
+				double r = i / 100.0;
+				double light = strongest * (coreI * Math.exp(-r * r / (2.0 * coreSigma * coreSigma))
+						+ haloI * Math.exp(-r * r / (2.0 * haloSigma * haloSigma)));
+				double[] toned = tone(new double[] {colour[0] * light, colour[1] * light, colour[2] * light}, shoulder, ivory,
+						rec709);
+				double lum = dot(toned, rec709);
+				if (i == 0) {
+					centre = toned;
+					brightest = lum;
+				}
+				flat = lum >= 0.97 * brightest ? r : flat;
+				half = lum >= 0.5 * brightest ? r : half;
+				reach = lum >= 0.02 ? r : reach;
+			}
+			String when = night ? " at night" : " by day";
+			check(centre[2] <= 0.75 * centre[0], "the light over the opening tones to " + Arrays.toString(centre) + when
+					+ " where it is brightest; a gold keeps its blue under 0.75 of its red");
+			check(half - flat >= 0.6, "the light over the opening falls from 97 % to half its brightness within "
+					+ (half - flat) + " blocks" + when + "; under 0.6 it reads as a disc with an edge");
+			check(!night || reach <= 2.3, "at night the light over the opening still shows " + reach
+					+ " blocks from its middle; within 2.3, or it hazes the dark sky in the opening brown");
+		}
+	}
+
+	// soul_tone.glsl tone(), as TONE has it
+	private static double[] tone(double[] c, double shoulder, double[] toneIvory, double[] rec709) {
+		double lum = dot(c, rec709);
+		double lt = lum < shoulder ? lum
+				: shoulder + (1.0 - shoulder) * (1.0 - Math.exp(-(lum - shoulder) / (1.0 - shoulder)));
+		double[] c1 = new double[3];
+		double[] ivory = new double[3];
+		for (int k = 0; k < 3; k++) {
+			c1[k] = c[k] * (lt / Math.max(lum, 1.0E-6));
+			ivory[k] = toneIvory[k] * (lt / dot(toneIvory, rec709));
+		}
+		double mx = Math.max(c1[0], Math.max(c1[1], c1[2]));
+		double need = Mth.clamp((mx - 1.0) / Math.max(mx - Math.max(ivory[0], Math.max(ivory[1], ivory[2])), 1.0E-6), 0.0,
+				1.0);
+		double t = Mth.clamp((lt - 0.8) / 0.2, 0.0, 1.0);
+		double k = Math.max(need, 0.55 * t * t * (3.0 - 2.0 * t));
+		double[] out = new double[3];
+		for (int i = 0; i < 3; i++) {
+			out[i] = Mth.clamp(c1[i] + (ivory[i] - c1[i]) * k, 0.0, 1.0);
+		}
+		return out;
+	}
+
+	private static double dot(double[] a, double[] b) {
+		return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+	}
+
+	private static double[] vec3(String source, String name) {
+		Matcher m = Pattern.compile("const vec3 " + name + " = vec3\\(([0-9.]+), ([0-9.]+), ([0-9.]+)\\);").matcher(source);
+		return m.find() ? new double[] {Double.parseDouble(m.group(1)), Double.parseDouble(m.group(2)),
+				Double.parseDouble(m.group(3))} : new double[] {Double.NaN, Double.NaN, Double.NaN};
+	}
+
+	private static void ownView() throws IOException {
+		// Owner 12-20, immersion first: a soul's own view draws none of the three filaments that reach the ground (they
+		// hang past its eyes as bright bars) and keeps the clouds, the short filaments and the air's light; every other
+		// view keeps the layout approved on 12-17, the long filaments falling on the soul.
+		String lines = read(SHADERS.resolve("include/soul_lines.glsl")).replace("\r\n", "\n");
+		String common = read(SHADERS.resolve("include/soul_common.glsl")).replace("\r\n", "\n");
+		double[][] table = filamentTable(lines);
+		double[] light = filamentLight(lines);
+		check(Arrays.deepEquals(table, APPROVED_FILAMENTS) && Arrays.equals(light, APPROVED_FILAMENT_LIGHT)
+				&& lines.contains("bool toGround = i < 3;"),
+				"soul_lines.glsl's filaments are " + Arrays.deepToString(table) + ", lit " + Arrays.toString(light)
+						+ "; the approved " + Arrays.deepToString(APPROVED_FILAMENTS) + ", lit "
+						+ Arrays.toString(APPROVED_FILAMENT_LIGHT) + ", the first three to the ground");
+		int gate = slot("LONG_FILAMENTS");
+		check(gate >= 0 && common.contains("s.longFilaments = soulValue(i, SLOT_LONG_FILAMENTS);")
+				&& lines.contains("if (reach <= 0.0 || light <= 0.0 || i < 3 && s.longFilaments <= 0.0) {\n"
+						+ "            continue;"),
+				"the shaders are not told a soul's own view: no LONG_FILAMENTS slot that leaves its three long"
+						+ " filaments out");
+		// the same threads as the pixel look's own view leaves out (SoulAscensionFx.drawLight: each that reaches the
+		// ground): the pixel table's ground flags are this split; only souls under an open sky take this look, the
+		// camera's own too (a low ceiling's single thread stays the pixel look's); its ascensions and descents alike
+		// take the own view
+		String pixel = read(Path.of("src/main/java/rotp/core/subsystems/soul/client/SoulAscensionFx.java"))
+				.replace("\r\n", "\n");
+		double[] grounds = pixelGroundFlags(pixel);
+		check(Arrays.equals(grounds, new double[] {1.0, 1.0, 1.0, 0.0, 0.0}), "the pixel look's filaments reach the"
+				+ " ground as " + Arrays.toString(grounds) + "; the realistic look's first three, as 1, 1, 1, 0, 0");
+		String souls = read(REAL.resolve("SoulRealSouls.java")).replace("\r\n", "\n");
+		check(souls.contains("boolean openSky = SoulAscensionFx.site(soul).mode() == Mode.OPEN_SKY;")
+				&& souls.contains("boolean openSky = SoulDescentFx.site(body).mode() == Mode.OPEN_SKY;")
+				&& occurrences(souls, "own ? shot.ownView() : shot);") == 2
+				&& SoulRealClaims.choose(List.of(new SoulRealClaims.Candidate<>("own", 1.0, false, true)), true)
+						.isEmpty(),
+				"the realistic look takes a soul under a ceiling, or packs an ascension's or a descent's own view as"
+						+ " another view");
+		if (table == null || light == null || table.length != SoulRealLook.FILAMENTS) {
+			return;
+		}
+
+		// every frame of every life from 100 to 1200 ticks, and of descents: the own view differs from the others only
+		// in the soul's glow, its strands and the long filaments, and every other view draws those
+		Tally changed = new Tally("the soul's own view changes more than its glow, strands and long filaments");
+		Tally shown = new Tally("a soul's own view draws its long filaments");
+		Tally hidden = new Tally("a view other than the soul's own leaves the long filaments out");
+		float[] other = new float[SoulRealLook.STRIDE];
+		float[] own = new float[SoulRealLook.STRIDE];
+		for (int life = 100; life <= 1200; life++) {
+			float crown = (float) SoulAscensionLook.cloudHeight(life);
+			for (int age = 0; age <= life; age++) {
+				Shot shot = SoulRealLook.ascension(age, life - age, 0.0F);
+				float soulY = (float) (SoulAscensionLook.RISE_PER_TICK * age);
+				SoulRealLook.pack(other, 0, 0.0F, -1.6F, 0.0F, crown, soulY, soulY + 0.9F, 0.9F, 0.5F, shot);
+				SoulRealLook.pack(own, 0, 0.0F, -1.6F, 0.0F, crown, soulY, soulY + 0.9F, 0.9F, 0.5F, shot.ownView());
+				compareViews(other, own, gate, "life " + life + ", age " + age, changed, shown, hidden);
+			}
+		}
+		for (int ticks : new int[] {20, 30, 50, 80, 120}) {
+			for (int tick = 0; tick <= ticks + 20; tick++) {
+				Shot shot = SoulRealLook.descent(tick, ticks, 0.0F);
+				SoulRealLook.pack(other, 0, 0.0F, -1.6F, 0.0F, 10.5F, 2.0F, 2.9F, 0.9F, 0.5F, shot);
+				SoulRealLook.pack(own, 0, 0.0F, -1.6F, 0.0F, 10.5F, 2.0F, 2.9F, 0.9F, 0.5F, shot.ownView());
+				compareViews(other, own, gate, "a descent of " + ticks + " ticks, tick " + tick, changed, shown,
+						hidden);
+			}
+		}
+
+		// as soul_lines.glsl draws them at age 60 of each life, all five down: from the ground round the soul at every
+		// bearing, near, at the bystander's place and far, each filament shows toward its middle; from the soul's own
+		// eyes, looking every way, no long filament shows, and the short ones still do
+		Tally missed = new Tally("a view other than the soul's own misses a filament");
+		Tally ownLong = new Tally("a soul's own view shows a long filament");
+		Tally ownShort = new Tally("a soul's own view loses a short filament");
+		for (int life = 100; life <= 1200; life++) {
+			int age = 60;
+			Shot shot = SoulRealLook.ascension(age, life - age, 0.0F);
+			float crown = (float) SoulAscensionLook.cloudHeight(life);
+			float soulY = (float) (SoulAscensionLook.RISE_PER_TICK * age);
+			SoulRealLook.pack(other, 0, 0.0F, 0.0F, 0.0F, crown, soulY, soulY + 0.9F, 0.9F, 0.5F, shot);
+			SoulRealLook.pack(own, 0, 0.0F, 0.0F, 0.0F, crown, soulY, soulY + 0.9F, 0.9F, 0.5F, shot.ownView());
+			for (int i = 0; i < SoulRealLook.FILAMENTS; i++) {
+				double[] middle = filamentMiddle(table, i, crown);
+				for (int bearing = 0; bearing < 360; bearing += 15) {
+					for (double out : new double[] {3.0, 10.44, 19.0}) {
+						double a = Math.toRadians(bearing);
+						double[] eye = {out * Math.cos(a), 1.62, out * Math.sin(a)};
+						double g = filamentGlow(other, gate, table, light, i, eye, toward(eye, middle));
+						if (g <= 1.0E-4) {
+							missed.add("filament " + i + " from bearing " + bearing + ", " + out + " blocks out, life "
+									+ life + " (" + String.format(Locale.ROOT, "%.4f", g) + ")");
+						}
+					}
+				}
+				double[] eyes = {0.0, soulY + OWN_EYES, 0.0};
+				double g = filamentGlow(own, gate, table, light, i, eyes, toward(eyes, middle));
+				if (i >= 3) {
+					if (g <= 1.0E-4) {
+						ownShort.add("filament " + i + ", life " + life);
+					}
+					continue;
+				}
+				if (g > 0.0) {
+					ownLong.add("filament " + i + " toward its middle, life " + life + " ("
+							+ String.format(Locale.ROOT, "%.3f", g) + ")");
+				}
+				for (int yaw = 0; yaw < 360; yaw += 15) {
+					for (int pitch = -75; pitch <= 75; pitch += 15) {
+						double y = Math.toRadians(yaw);
+						double p = Math.toRadians(pitch);
+						double[] d = {Math.cos(p) * Math.cos(y), Math.sin(p), Math.cos(p) * Math.sin(y)};
+						if (filamentGlow(own, gate, table, light, i, eyes, d) > 0.0) {
+							ownLong.add("filament " + i + " looking " + yaw + " degrees round, " + pitch + " up, life "
+									+ life);
+						}
+					}
+				}
+			}
+		}
+		for (Tally t : List.of(changed, shown, hidden, missed, ownLong, ownShort)) {
+			check(t.count == 0, t.what + " in " + t.count + " cases, first " + t.first);
+		}
+	}
+
+	private static void compareViews(float[] other, float[] own, int gate, String when, Tally changed, Tally shown,
+			Tally hidden) {
+		for (int k = 0; k < SoulRealLook.STRIDE; k++) {
+			if (k != Slot.GLOW && k != Slot.WISPS && k != gate
+					&& Float.floatToIntBits(own[k]) != Float.floatToIntBits(other[k])) {
+				changed.add("slot " + k + " at " + when + ": " + own[k] + ", not " + other[k]);
+			}
+		}
+		for (int i = 0; i < 3; i++) {
+			if (other[Slot.REACH + i] > 0.0F && other[Slot.FILAMENT] > 0.0F) {
+				if (gate >= 0 && other[gate] <= 0.0F) {
+					hidden.add("filament " + i + " at " + when);
+				}
+				if (gate < 0 || own[gate] > 0.0F) {
+					shown.add("filament " + i + " at " + when);
+				}
+			}
+		}
+	}
+
+	/** Faults of one kind: how many and the first. */
+	private static final class Tally {
+		final String what;
+		int count;
+		String first;
+
+		Tally(String what) {
+			this.what = what;
+		}
+
+		void add(String example) {
+			if (count++ == 0) {
+				first = example;
+			}
+		}
+	}
+
+	private static int slot(String name) {
+		for (int i = 0; i < Slot.NAMES.length; i++) {
+			if (Slot.NAMES[i].equals(name)) {
+				return Slot.VALUES[i];
+			}
+		}
+		return -1;
+	}
+
+	private static double[][] filamentTable(String lines) {
+		Matcher m = Pattern.compile("const vec4 FILAMENTS\\[5\\] = vec4\\[5\\]\\(([^;]*)\\);").matcher(lines);
+		if (!m.find()) {
+			return null;
+		}
+		Matcher v = Pattern.compile("vec4\\(([-0-9.]+), ([-0-9.]+), ([-0-9.]+), ([-0-9.]+)\\)").matcher(m.group(1));
+		List<double[]> rows = new ArrayList<>();
+		while (v.find()) {
+			rows.add(new double[] {Double.parseDouble(v.group(1)), Double.parseDouble(v.group(2)),
+					Double.parseDouble(v.group(3)), Double.parseDouble(v.group(4))});
+		}
+		return rows.toArray(new double[0][]);
+	}
+
+	private static int occurrences(String text, String part) {
+		int count = 0;
+		for (int at = text.indexOf(part); at >= 0; at = text.indexOf(part, at + part.length())) {
+			count++;
+		}
+		return count;
+	}
+
+	// SoulAscensionFx.FILAMENTS' last column: 1 where a filament reaches the ground
+	private static double[] pixelGroundFlags(String fx) {
+		Matcher m = Pattern.compile("(?s)private static final float\\[\\]\\[\\] FILAMENTS = \\{(.*?)\\};").matcher(fx);
+		if (!m.find()) {
+			return null;
+		}
+		Matcher row = Pattern.compile("\\{[-0-9.]+F, [-0-9.]+F, [-0-9.]+F, [-0-9.]+F, ([-0-9.]+)F\\}")
+				.matcher(m.group(1));
+		List<Double> flags = new ArrayList<>();
+		while (row.find()) {
+			flags.add(Double.parseDouble(row.group(1)));
+		}
+		return flags.stream().mapToDouble(Double::doubleValue).toArray();
+	}
+
+	private static double[] filamentLight(String lines) {
+		Matcher m = Pattern.compile("const float FILAMENT_LIGHT\\[5\\] = float\\[5\\]\\(([^)]*)\\);").matcher(lines);
+		return m.find() ? Arrays.stream(m.group(1).split(",")).mapToDouble(v -> Double.parseDouble(v.trim())).toArray()
+				: null;
+	}
+
+	// soul_lines.glsl filaments(): the top of a filament and its foot fully down, from the soul's ground point
+	private static double[][] filamentEnds(double[][] table, int i, double crown) {
+		boolean toGround = i < 3;
+		double top = toGround ? crown - 0.15 : crown - 0.9;
+		double len = toGround ? top - 0.5 : 0.4 * crown;
+		double a = Math.toRadians(table[i][0]);
+		double leanOut = table[i][1] + Math.tan(Math.toRadians(table[i][2])) * len;
+		return new double[][] {{Math.cos(a) * table[i][1], top, Math.sin(a) * table[i][1]},
+				{Math.cos(a) * leanOut, top - len, Math.sin(a) * leanOut}};
+	}
+
+	private static double[] filamentMiddle(double[][] table, int i, double crown) {
+		double[][] ends = filamentEnds(table, i, crown);
+		return new double[] {0.5 * (ends[0][0] + ends[1][0]), 0.5 * (ends[0][1] + ends[1][1]),
+				0.5 * (ends[0][2] + ends[1][2])};
+	}
+
+	private static double[] toward(double[] from, double[] to) {
+		double[] d = {to[0] - from[0], to[1] - from[1], to[2] - from[2]};
+		double l = Math.sqrt(dot(d, d));
+		return new double[] {d[0] / l, d[1] / l, d[2] / l};
+	}
+
+	/**
+	 * soul_lines.glsl filaments() for filament {@code i} of a packed soul along a ray from its ground point, with nothing in
+	 * front of it or behind, before the noise breaks it; the long filaments left out where the packed LONG_FILAMENTS
+	 * ({@code gate}, none without the slot) is 0.
+	 */
+	private static double filamentGlow(float[] s, int gate, double[][] table, double[] light, int i, double[] eye,
+			double[] d) {
+		double crown = s[Slot.CROWN];
+		if (s[Slot.FILAMENT] <= 0.0F) {
+			return 0.0;
+		}
+		double horiz = Math.max(d[0] * d[0] + d[2] * d[2], 1.0E-8);
+		double tAxis = Math.max(-(eye[0] * d[0] + eye[2] * d[2]) / horiz, 0.0);
+		double reachOut = 2.2 + 0.09 * crown;
+		double far = Math.sqrt(dot(eye, eye)) + crown + reachOut;
+		if (Math.hypot(eye[0] + d[0] * tAxis, eye[2] + d[2] * tAxis)
+				> reachOut + 3.0 * Math.max(0.15, 1.2 * PIXEL_ANGLE * far)) {
+			return 0.0;
+		}
+		double reach = s[Slot.REACH + i];
+		double strength = light[i] * s[Slot.FILAMENT];
+		if (reach <= 0.0 || strength <= 0.0 || i < 3 && gate >= 0 && s[gate] <= 0.0F) {
+			return 0.0;
+		}
+		double[][] ends = filamentEnds(table, i, crown);
+		double[] from = ends[0];
+		double[] u = {ends[1][0] - from[0], ends[1][1] - from[1], ends[1][2] - from[2]};
+		double top = from[1];
+		double bottomY = top + u[1] * reach;
+		bottomY += (top - bottomY) * s[Slot.RETRACT];
+		double uu = dot(u, u);
+		double[] w0 = {eye[0] - from[0], eye[1] - from[1], eye[2] - from[2]};
+		double b = dot(d, u);
+		double dd = dot(d, d);
+		double dw = dot(d, w0);
+		double e = dot(w0, u);
+		double den = Math.max(dd * uu - b * b, 1.0E-9);
+		double tr = (b * e - uu * dw) / den;
+		double sl = Mth.clamp((dd * e - b * dw) / den, 0.0, 1.0);
+		double[] gap = new double[3];
+		for (int k = 0; k < 3; k++) {
+			gap[k] = eye[k] + d[k] * tr - (from[k] + u[k] * sl);
+		}
+		double dist = Math.sqrt(dot(gap, gap));
+		double half = 0.5 * table[i][3] * 0.35 * (1.0 + 1.2 * sl);
+		double wide = Math.max(half, PIXEL_ANGLE * Math.max(tr, 0.05) * 1.2);
+		double y = from[1] + u[1] * sl;
+		double taper = smoothstep(bottomY, bottomY + 1.5, y) * (1.0 - smoothstep(top - 0.9, top + 0.05, y));
+		return tr > 0.05 ? strength * (half / wide) * Math.exp(-(dist / wide) * (dist / wide)) * taper : 0.0;
+	}
+
+	private static double smoothstep(double e0, double e1, double x) {
+		double t = Mth.clamp((x - e0) / (e1 - e0), 0.0, 1.0);
+		return t * t * (3.0 - 2.0 * t);
 	}
 
 	private static void fallback() {

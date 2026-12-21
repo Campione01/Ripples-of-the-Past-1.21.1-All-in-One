@@ -39,6 +39,7 @@ uniform int Souls;
 #define SLOT_NOISE_TURN 35
 #define SLOT_PHASES 36
 #define SLOT_PEAK_TURN 39
+#define SLOT_LONG_FILAMENTS 40
 #define SLOT_GLOW_Y 58
 #define SLOT_SOUL_LIGHT_Y 59
 #define SLOT_FLASH_Y 60
@@ -86,6 +87,7 @@ struct Shot {
     float ground;
     float flash;
     float reach[5];
+    float longFilaments;
     vec3 keyDir;
     vec3 offset;
     float turn;
@@ -132,6 +134,7 @@ Shot shotOf(int i) {
     for (int k = 0; k < 5; k++) {
         s.reach[k] = soulValue(i, SLOT_REACH + k);
     }
+    s.longFilaments = soulValue(i, SLOT_LONG_FILAMENTS);
     s.keyDir = soulVec3(i, SLOT_KEY_DIR);
     s.offset = soulVec3(i, SLOT_NOISE_OFFSET);
     s.turn = soulValue(i, SLOT_NOISE_TURN);

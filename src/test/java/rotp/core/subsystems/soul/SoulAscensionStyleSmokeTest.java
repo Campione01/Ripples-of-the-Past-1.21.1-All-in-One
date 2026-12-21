@@ -16,6 +16,7 @@ import rotp.core.config.editor.client.ClientConfigEditor;
 import rotp.core.config.editor.client.ConfigWidgetRules;
 import rotp.core.subsystems.soul.client.SoulCloudGlowSmokeTest;
 import rotp.core.subsystems.soul.client.SoulOwnViewThreadsSmokeTest;
+import rotp.core.subsystems.soul.client.SoulPackLateSmokeTest;
 import rotp.core.subsystems.soul.client.real.SoulRealSmokeTest;
 
 /** The setting that picks the golden ascension's look: pixel art by default, kept in the settings file, on the Effects page. */
@@ -33,6 +34,8 @@ public final class SoulAscensionStyleSmokeTest {
 		SoulCloudGlowSmokeTest.run();
 		// the pixel look's threads left out of the dying player's own view
 		SoulOwnViewThreadsSmokeTest.run();
+		// the pixel look's light under a shader pack, drawn after the pack's final image
+		SoulPackLateSmokeTest.run();
 		// the realistic look's parts that run without a GPU, its fallback among them
 		SoulRealSmokeTest.run();
 	}
