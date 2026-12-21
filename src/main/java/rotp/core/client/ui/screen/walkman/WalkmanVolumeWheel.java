@@ -13,7 +13,7 @@ public class WalkmanVolumeWheel extends AbstractWidget {
 	private float value;
 
 	public WalkmanVolumeWheel(WalkmanScreen screen, int x, int y, int width, int height) {
-		super(x, y, width, height, Component.literal("walkman.volume"));
+		super(x, y, width, height, Component.translatable("walkman.volume"));
 		this.screen = screen;
 	}
 

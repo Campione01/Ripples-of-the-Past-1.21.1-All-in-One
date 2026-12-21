@@ -30,15 +30,16 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 public final class ZhCnLangParityGameTests {
 	private ZhCnLangParityGameTests() {}
 
-	// 1.16 assets/jojo/lang/zh_cn.json values, namespace jojo -> jojo_ripples
+	// 1.16 assets/jojo/lang/zh_cn.json values, namespace jojo -> jojo_ripples; R775 text pass: the removal items and the
+	// bubble launcher subtitle carry the later wording
 	private static final Map<String, String> VALUES_116 = new LinkedHashMap<>();
 	static {
-		VALUES_116.put("item.jojo_ripples.stand_remover", "『移除』替身");
-		VALUES_116.put("item.jojo_ripples.stand_eject", "弹出『替身』");
-		VALUES_116.put("item.jojo_ripples.stand_full_clear", "清除所有替身数据");
-		VALUES_116.put("item.jojo_ripples.stand_remover_one_time", "『移除』替身（一次性）");
-		VALUES_116.put("item.jojo_ripples.stand_eject_one_time", "弹出『替身』 (一次性)");
-		VALUES_116.put("item.jojo_ripples.stand_full_clear_one_time", "清除所有替身数据 (一次性)");
+		VALUES_116.put("item.jojo_ripples.stand_remover", "移除替身");
+		VALUES_116.put("item.jojo_ripples.stand_eject", "弹出替身");
+		VALUES_116.put("item.jojo_ripples.stand_full_clear", "彻底清除替身");
+		VALUES_116.put("item.jojo_ripples.stand_remover_one_time", "移除替身（一次性）");
+		VALUES_116.put("item.jojo_ripples.stand_eject_one_time", "弹出替身（一次性）");
+		VALUES_116.put("item.jojo_ripples.stand_full_clear_one_time", "彻底清除替身（一次性）");
 		// R775 text pass: the 1.16 hint did not match the English and zh_tw text
 		VALUES_116.put("item.jojo_ripples.stand_full_clear.hint", "同时清除已学的替身技能，并重置『箭』的经验消耗惩罚");
 		VALUES_116.put("item.jojo_ripples.creative_only_tooltip", "仅限创造");
@@ -53,7 +54,7 @@ public final class ZhCnLangParityGameTests {
 		VALUES_116.put("jojo_ripples.subtitle.hamon_of_flame", "\"火焰波纹疾走!\"");
 		VALUES_116.put("jojo_ripples.subtitle.popow_pow_pow", "啵啵,啵,啵");
 		VALUES_116.put("jojo_ripples.subtitle.run_away", "\"你给陆哒呦!!\"");
-		VALUES_116.put("jojo_ripples.subtitle.secret_hamon_bubble_launcher", "\"究极奥义：泡沫发射!\"");
+		VALUES_116.put("jojo_ripples.subtitle.secret_hamon_bubble_launcher", "\"究极奥义：泡泡发射!\"");
 		VALUES_116.put("jojo_ripples.subtitle.disc_shaped_hamon_cutter", "\"圆盘形泡沫回旋切割!\"");
 		VALUES_116.put("jojo_ripples.subtitle.tomare_toki_yo", "\"时间!停止吧！\"");
 	}

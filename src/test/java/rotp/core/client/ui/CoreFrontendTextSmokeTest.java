@@ -43,10 +43,10 @@ public final class CoreFrontendTextSmokeTest {
 		JsonObject en = lang("en_us");
 		JsonObject tw = lang("zh_tw");
 		JsonObject cn = lang("zh_cn");
-		require("『臨時取消時停』".equals(text(tw, "jojo_ripples.ability.time_stop_temporary_cancel"))
-				&& "『迅捷時停』".equals(text(tw, "jojo_ripples.ability.time_stop_swift")), "zh_tw Time Stop names, as King Crimson's 臨時取消時刪/迅捷時刪");
-		require("『临时取消时停』".equals(text(cn, "jojo_ripples.ability.time_stop_temporary_cancel"))
-				&& "『迅捷时停』".equals(text(cn, "jojo_ripples.ability.time_stop_swift")), "zh_cn Time Stop names");
+		require("臨時取消時停".equals(text(tw, "jojo_ripples.ability.time_stop_temporary_cancel"))
+				&& "迅捷時停".equals(text(tw, "jojo_ripples.ability.time_stop_swift")), "zh_tw Time Stop names, as King Crimson's 臨時取消時刪/迅捷時刪");
+		require("临时取消时停".equals(text(cn, "jojo_ripples.ability.time_stop_temporary_cancel"))
+				&& "迅捷时停".equals(text(cn, "jojo_ripples.ability.time_stop_swift")), "zh_cn Time Stop names");
 		require(!text(tw, "jojo_ripples.ability.time_resume").matches(".*[A-Za-z].*"), "zh_tw names its Cancel in Chinese");
 
 		for (JsonObject lang : List.of(en, tw, cn)) {

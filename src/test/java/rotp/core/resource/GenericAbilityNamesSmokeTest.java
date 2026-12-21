@@ -65,7 +65,7 @@ public final class GenericAbilityNamesSmokeTest {
 		}
 		check(texts > 500, "the names are read: " + texts);
 		check(problems.isEmpty(), "a shared ability or skill names a Stand: " + problems);
-		check("时间停止(%s秒)".equals(read("zh_cn").get("jojo_ripples.ability.time_stop")), "zh_cn names Time Stop plainly");
+		check("时间停止（%s 秒）".equals(read("zh_cn").get("jojo_ripples.ability.time_stop")), "zh_cn names Time Stop plainly");
 		check(read("zh_tw").get("jojo_ripples.ability.star_platinum_time_stop").contains("白金之星"), "Star Platinum's own Time Stop keeps its name");
 		System.out.println("GenericAbilityNamesSmokeTest passed");
 	}

@@ -314,7 +314,7 @@ public class PowerHudControlsElement extends HudElement {
 		int x = getX();
 		int y = getY();
 		Font font = Minecraft.getInstance().font;
-		Component key = Component.literal("LMB");
+		Component key = Component.translatable("jojo.screen.edit_hud_layout.preview.lmb");
 		guiGraphics.drawString(font, key, x + (17 - font.width(key)) / 2, y + (SLOT_HEIGHT - font.lineHeight) / 2 + 2, 0xFFFFFFFF);
 		if (!UiLook.classic()) {
 			for (int i = 0; i < 4; i++) {
