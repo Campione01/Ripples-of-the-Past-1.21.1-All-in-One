@@ -1187,6 +1187,15 @@ tasks.register('clothesRenderTypeSmokeTest', JavaExec) {
     workingDir projectDir
 }
 
+tasks.register('skinOverlayRenderTypeSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that the stone form and zombie overlays cover the skin and flat clothes, but not raised clothes, in both draws.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.client.rendertype.SkinOverlayRenderTypeSmokeTest'
+    args file('src/main/java/rotp/core').absolutePath
+}
+
 tasks.register('clothesCoatHemSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Checks that the coat hem swings like the cape, further back while sneaking and never in front of the legs.'
@@ -1596,6 +1605,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('jojoMenuEntryContractSmokeTest')
     dependsOn tasks.named('clothesModelLoaderSmokeTest')
     dependsOn tasks.named('clothesRenderTypeSmokeTest')
+    dependsOn tasks.named('skinOverlayRenderTypeSmokeTest')
     dependsOn tasks.named('clothesCoatHemSmokeTest')
     dependsOn tasks.named('clothesPoseResetSmokeTest')
     dependsOn tasks.named('mannequinRenderStateSmokeTest')

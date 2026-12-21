@@ -3,6 +3,7 @@ package rotp.core.impl.powers.pillarman.client;
 import javax.annotation.Nullable;
 
 import rotp.core.client.firstperson.FirstPersonModelLayer;
+import rotp.core.client.rendertype.CustomRenderType;
 import rotp.core.core.JojoMod;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.impl.powers.pillarman.PillarmanData;
@@ -13,7 +14,6 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.client.renderer.entity.RenderLayerParent;
 import net.minecraft.client.renderer.entity.layers.RenderLayer;
@@ -38,7 +38,7 @@ public class PillarmanStoneFormLayer<T extends LivingEntity, M extends HumanoidM
 		}
 
 		M model = getParentModel();
-		VertexConsumer vertexBuilder = bufferSource.getBuffer(RenderType.entityTranslucent(TEXTURE));
+		VertexConsumer vertexBuilder = bufferSource.getBuffer(CustomRenderType.skinOverlay(TEXTURE));
 		model.renderToBuffer(poseStack, vertexBuilder, packedLight,
 				LivingEntityRenderer.getOverlayCoords(livingEntity, 0.0F));
 	}
@@ -103,9 +103,9 @@ public class PillarmanStoneFormLayer<T extends LivingEntity, M extends HumanoidM
 	@Override
 	public void renderHandFirstPerson(HumanoidArm side, PoseStack poseStack, MultiBufferSource buffer, int light,
 			LivingEntity entity, LivingEntityRenderer<?, ?> entityRenderer, float partialTick) {
-		if (entityRenderer.getModel() instanceof HumanoidModel<?> model) {
-			FirstPersonModelLayer.defaultRender(side, poseStack, buffer, light, entity, entityRenderer,
-					model, getTexture(entity), partialTick);
+		if (entityRenderer.getModel() instanceof HumanoidModel<?> model && getTexture(entity) != null) {
+			FirstPersonModelLayer.defaultRender(side, poseStack, buffer, light, entity,
+					model, CustomRenderType.skinOverlay(TEXTURE), partialTick, 0xFFFFFFFF);
 		}
 	}
 }
