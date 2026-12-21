@@ -62,6 +62,14 @@ public class ServerSideLivingClick {
 				continue;
 			}
 
+			// A main hand that cannot reach this block must not veto placement by the off hand.
+			if (hand == InteractionHand.MAIN_HAND && entity instanceof StandEntity && actualPlayer != null
+					&& !(item.getItem() instanceof BlockItem) && entityWrapper.getOffhandItem().getItem() instanceof BlockItem
+					&& hitResult instanceof BlockHitResult block && block.getType() == HitResult.Type.BLOCK
+					&& !canInteractWithBlock(entity, block.getBlockPos(), 1.0)) {
+				continue;
+			}
+
 			InteractionResult result = null;
 			if (hitResult != null) {
 				result = _interactWithTarget(entity, entityWrapper, actualPlayer, item, hand, hitResult);
@@ -194,7 +202,13 @@ public class ServerSideLivingClick {
 					yield InteractionResult.FAIL;
 				}
 	
-				if (!canInteractWithBlock(entity, blockPos, 1.0)) {
+				if (entity instanceof StandEntity && actualPlayer != null && item.getItem() instanceof BlockItem) {
+					// Match the player's crosshair pick, including reach modifiers, at the clicked face.
+					if (!blockHitResult.getLocation().closerThan(actualPlayer.getEyePosition(), actualPlayer.blockInteractionRange())) {
+						yield InteractionResult.FAIL;
+					}
+				}
+				else if (!canInteractWithBlock(entity, blockPos, 1.0)) {
 					yield InteractionResult.FAIL;
 				}
 	
@@ -258,7 +272,10 @@ public class ServerSideLivingClick {
 				entityWrapper.getMainHandItem().doesSneakBypassUse(level, blockPos, entityWrapper)
 				&& entityWrapper.getOffhandItem().doesSneakBypassUse(level, blockPos, entityWrapper));
 		ItemStack originalItemCopy = item.copy();
-		if (event.getUseBlock().isTrue() || (event.getUseBlock().isDefault() && !shift)) {
+		// Only placement inherits the player reach. Opening a block still uses the Stand reach.
+		boolean inBlockReach = !(entity instanceof StandEntity && actualPlayer != null && item.getItem() instanceof BlockItem)
+				|| canInteractWithBlock(entity, blockPos, 1.0);
+		if (inBlockReach && (event.getUseBlock().isTrue() || event.getUseBlock().isDefault() && !shift)) {
 			ItemInteractionResult _itemInteractionResult = blockState.useItemOn(item, level, entityWrapper, hand, targetBlock);
 			InteractionResult interactionResult = _itemInteractionResult.result();
 			if (interactionResult.consumesAction()) {

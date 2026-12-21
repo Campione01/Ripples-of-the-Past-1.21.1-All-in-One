@@ -27,6 +27,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.HitResult;
 import net.neoforged.api.distmarker.Dist;
@@ -97,6 +98,12 @@ public class StandVanillaClickInput {
 		}
 
 		HitResult target = mc.hitResult;
+		// Vanilla already picks from the player's eyes unless another entity owns the camera.
+		if (mc.getCameraEntity() != mc.player && (target == null || target.getType() != HitResult.Type.ENTITY)
+				&& (stand.handItemForUse(InteractionHand.MAIN_HAND).getItem() instanceof BlockItem
+						|| stand.handItemForUse(InteractionHand.OFF_HAND).getItem() instanceof BlockItem)) {
+			target = mc.player.pick(mc.player.blockInteractionRange(), 1.0F, false);
+		}
 		PacketDistributor.sendToServer(new ClStandClickPacket(
 				target, inputGeneration,
 				InteractionHand.MAIN_HAND, InteractionHand.OFF_HAND));

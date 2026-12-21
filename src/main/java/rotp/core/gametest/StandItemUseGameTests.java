@@ -73,6 +73,7 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.inventory.InventoryMenu;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.projectile.Arrow;
 import net.minecraft.world.entity.projectile.Snowball;
@@ -105,6 +106,58 @@ public final class StandItemUseGameTests {
 			"uk_ua", "zh_cn", "zh_tw");
 
 	private StandItemUseGameTests() {}
+
+	@GameTest(template = "empty", batch = "stand_placement_reach")
+	public static void standPlacementUsesThePlayersBlockReach(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper, "StandReach")) {
+			Vec3 feet = scene.user.position().add(0, 0, 0.375);
+			scene.user.moveTo(feet.x, feet.y, feet.z, 0, 0);
+			scene.stand.setPos(feet.add(0, 0, -1));
+			Vec3 eye = scene.user.getEyePosition();
+			BlockPos near = BlockPos.containing(eye).south(5);
+			BlockPos far = near.south();
+			var level = scene.level();
+			var oldNear = level.getBlockState(near);
+			var oldFar = level.getBlockState(far);
+			var oldPlacement = level.getBlockState(near.north());
+			try {
+				scene.equipBlocks(3);
+				level.setBlockAndUpdate(near.north(), Blocks.AIR.defaultBlockState());
+				level.setBlockAndUpdate(near, Blocks.STONE.defaultBlockState());
+				BlockHitResult hit = new BlockHitResult(new Vec3(eye.x, eye.y, near.getZ()), Direction.NORTH, near, false);
+				helper.assertTrue(hit.getLocation().closerThan(eye, scene.user.blockInteractionRange())
+						&& !ServerSideLivingClick.canInteractWithBlock(scene.stand, near, 1),
+						"Fixture: the face must be in player reach only");
+				scene.click(1, hit);
+				helper.assertTrue(level.getBlockState(near.north()).is(Blocks.COBBLESTONE)
+						&& scene.stand.getMainHandItem().getCount() == 2 && scene.user.getMainHandItem().isEmpty(),
+						"The Stand one block behind did not place from its own stack at the face 4.125 blocks from the user");
+
+				level.setBlockAndUpdate(near.north(), Blocks.AIR.defaultBlockState());
+				level.setBlockAndUpdate(near, Blocks.AIR.defaultBlockState());
+				level.setBlockAndUpdate(far, Blocks.STONE.defaultBlockState());
+				BlockHitResult beyond = new BlockHitResult(new Vec3(eye.x, eye.y, far.getZ()), Direction.NORTH, far, false);
+				scene.click(2, beyond);
+				helper.assertTrue(level.getBlockState(near).isAir() && scene.stand.getMainHandItem().getCount() == 2,
+						"An out-of-reach click placed a block or spent one");
+
+				scene.user.getAttribute(Attributes.BLOCK_INTERACTION_RANGE).setBaseValue(5.5);
+				StandItemInput.handlePacket(StandItemInput.Action.SWAP_HANDS, scene.stand, scene.user);
+				scene.click(3, beyond);
+				helper.assertTrue(level.getBlockState(near).is(Blocks.COBBLESTONE)
+						&& scene.stand.getOffhandItem().getCount() == 1, "The off hand ignored the user's extended reach");
+				helper.assertTrue(source("client/input/StandVanillaClickInput.java").contains("mc.player.pick(mc.player.blockInteractionRange(),"),
+						"The placement pick must follow the player when the camera moves to the Stand");
+			}
+			finally {
+				scene.clearBlocks();
+				level.setBlockAndUpdate(near.north(), oldPlacement);
+				level.setBlockAndUpdate(near, oldNear);
+				level.setBlockAndUpdate(far, oldFar);
+			}
+		}
+		helper.succeed();
+	}
 
 	@GameTest(template = "empty", batch = "stand_hand_counts", timeoutTicks = 80)
 	public static void swapKeyPlacementsStayVisibleUntilRecall(GameTestHelper helper) {
