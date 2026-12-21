@@ -222,7 +222,7 @@ public final class ItemMaterialTintPolicies {
 		}
 
 		public boolean sodium$canUseIntrinsics(VertexFormat format) {
-			return TransformingVertexWriter.canUse(format);
+			return TransformingVertexWriter.canUse(delegate, format);
 		}
 
 		public void sodium$push(
@@ -239,7 +239,7 @@ public final class ItemMaterialTintPolicies {
 		}
 
 		public boolean canUseIntrinsics(VertexFormat format) {
-			return TransformingVertexWriter.canUse(format);
+			return TransformingVertexWriter.canUse(delegate, format);
 		}
 
 		public void push(

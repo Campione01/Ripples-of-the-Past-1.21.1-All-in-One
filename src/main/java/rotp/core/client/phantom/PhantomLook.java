@@ -225,7 +225,7 @@ public final class PhantomLook {
 		}
 
 		public boolean sodium$canUseIntrinsics(VertexFormat format) {
-			return TransformingVertexWriter.canUse(format);
+			return TransformingVertexWriter.canUse(delegate, format);
 		}
 
 		public void sodium$push(MemoryStack stack, long pointer, int count, VertexFormat format) {
@@ -237,7 +237,7 @@ public final class PhantomLook {
 		}
 
 		public boolean canUseIntrinsics(VertexFormat format) {
-			return TransformingVertexWriter.canUse(format);
+			return TransformingVertexWriter.canUse(delegate, format);
 		}
 
 		public void push(MemoryStack stack, long pointer, int count, VertexFormat format) {

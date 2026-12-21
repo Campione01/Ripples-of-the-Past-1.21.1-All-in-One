@@ -165,12 +165,14 @@ public final class StandEmissiveSmokeTest {
 		}
 		String draw = compact(between(types, "public void draw(MeshData meshData) {", "private void drawFistBatch("));
 		require(draw, "RenderTypequeued=requiresSurfaceBody?ordinaryMaterial:surfaceMaterial;"
-				+ "framebuffer.drawStandSurface(meshData,queued,standProgram(UNLIT_MATERIALS.contains(queued)),",
+				+ "framebuffer.drawStandSurface(meshData,queued,queueProgram(queued),",
 				"a queued surface is drawn with its material's program");
 		String fists = compact(between(types, "private void drawFistBatch(", "private static boolean fistBatchMismatchReported;"));
-		require(fists, "ShaderInstanceprogram=standProgram(UNLIT_MATERIALS.contains(surfaceMaterial));"
+		require(fists, "ShaderInstanceprogram=queueProgram(surfaceMaterial);"
 				+ "framebuffer.drawBodySurfaceRanges(meshData,surfaceMaterial,program,",
 				"a barrage fist batch is drawn with its material's program");
+		require(compact(types), "standProgram(UNLIT_MATERIALS.contains(material));}",
+				"an unlit material's program is the unlit one");
 		String queue = compact(between(framebuffer, "public void drawBodySurface(", "private void queueBodySurface("));
 		require(queue, "drawStandSurface(meshData,surfaceMaterial,ModShaders.getInstance().coreStandTranslucent,",
 				"drawBodySurface keeps the lit program for its callers");

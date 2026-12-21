@@ -77,6 +77,8 @@ public final class SodiumVertexWriterSmokeTest {
 	private static final VertexFormat GLYPH = DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP;
 	private static final List<VertexFormat> SODIUM_FORMATS = List.of(DefaultVertexFormat.NEW_ENTITY, GLYPH,
 			DefaultVertexFormat.PARTICLE, DefaultVertexFormat.POSITION_COLOR_NORMAL);
+	// drawn on through the vertex methods of a buffer that refuses them (a shader pack's entity and text buffers)
+	private static final List<VertexFormat> REPLAYED = List.of(DefaultVertexFormat.NEW_ENTITY, GLYPH);
 	private static final VertexFormat UNREAD = VertexFormat.builder().add("Color", VertexFormatElement.COLOR).build();
 	private static final Map<String, String> TO_SODIUM = Map.of(Type.getInternalName(WriterFixture.class), WRITER);
 
@@ -91,6 +93,7 @@ public final class SodiumVertexWriterSmokeTest {
 			alphaForwarding();
 			noOpWriters();
 			rangeForwarding();
+			particlesOverEntityBuffer();
 			transformingWriters();
 			normalBytes();
 			recorderWrites();
@@ -408,8 +411,8 @@ public final class SodiumVertexWriterSmokeTest {
 	 * are drawn in, and hand on, byte for byte, what the game's vertex methods write through them: raw to a consumer that
 	 * takes Sodium's writes, through the vertex methods of one that does not (a shader pack's entity buffer). The item tint
 	 * gets items, the Stand tint and the alpha consumer models, items and blocks, all in the entity format; the living tint
-	 * and the phantom look name tags as well, in the text format; the phantom look, which changes colour, overlay and light,
-	 * is also drawn in Sodium's two other formats.
+	 * and the phantom look name tags as well, in the text format; the alpha consumer also particles, in theirs; the phantom
+	 * look, which changes colour, overlay and light, is also drawn in Sodium's two other formats. Those two go on raw only.
 	 */
 	private static void transformingWriters() throws ReflectiveOperationException {
 		WriterLoader loader = new WriterLoader();
@@ -421,7 +424,7 @@ public final class SodiumVertexWriterSmokeTest {
 		Map<String, List<VertexFormat>> drawn = new LinkedHashMap<>();
 		drawn.put(ITEM_TINT, List.of(DefaultVertexFormat.NEW_ENTITY));
 		drawn.put(STAND_TINT, List.of(DefaultVertexFormat.NEW_ENTITY));
-		drawn.put(ALPHA, List.of(DefaultVertexFormat.NEW_ENTITY));
+		drawn.put(ALPHA, List.of(DefaultVertexFormat.NEW_ENTITY, DefaultVertexFormat.PARTICLE));
 		drawn.put(LIVING_TINT, List.of(DefaultVertexFormat.NEW_ENTITY, GLYPH));
 		drawn.put(PHANTOM_TINT, SODIUM_FORMATS);
 		for (Map.Entry<String, List<VertexFormat>> entry : drawn.entrySet()) {
@@ -457,6 +460,11 @@ public final class SodiumVertexWriterSmokeTest {
 				vertices.put(0, source);
 				try (Buffer target = new Buffer(format)) {
 					Object through = transforming(loader, name, target.builder);
+					if (!REPLAYED.contains(format)) {
+						check(tryOfFormat.invoke(null, through, format) == null,
+								where + " must refuse Sodium's writes over a consumer that refuses them, so that the game draws them");
+						continue;
+					}
 					check(tryOf.invoke(null, through) == through && tryOfFormat.invoke(null, through, format) == through,
 							where + " must take Sodium's writes over a consumer without Sodium's writer");
 					push.invoke(through, null, pointer, SAMPLES, format);
@@ -587,6 +595,75 @@ public final class SodiumVertexWriterSmokeTest {
 								+ pushed + " for " + drawn);
 			}
 		}
+	}
+
+	/**
+	 * D-P13A-05: Sodium writes a particle's quad in the particle format in place of the particle's own renderRotatedQuad,
+	 * wherever the consumer takes that format. A particle drawn in an entity buffer (Purple Haze's virus) adds the overlay
+	 * and the normal there; so every core consumer over such a buffer must refuse the particle format, as the buffer does,
+	 * and leave the particle to draw itself, while models and name tags still go through it.
+	 */
+	private static void particlesOverEntityBuffer() throws ReflectiveOperationException {
+		WriterLoader loader = new WriterLoader();
+		Class<?> writer = loader.loadClass(WRITER.replace('/', '.'));
+		Method tryOfFormat = writer.getMethod("tryOf", VertexConsumer.class, VertexFormat.class);
+		Method push = writer.getMethod("sodium$push", MemoryStack.class, long.class, int.class, VertexFormat.class);
+		byte[] quad = Arrays.copyOf(plainBytes(DefaultVertexFormat.PARTICLE), 4 * DefaultVertexFormat.PARTICLE.getVertexSize());
+		ByteBuffer vertices = ByteBuffer.allocateDirect(quad.length);
+		List<String> faults = new ArrayList<>();
+		for (String name : List.of(ALPHA, ITEM_TINT, LIVING_TINT, STAND_TINT, PHANTOM_TINT, BARRAGE, SURFACE, RANGE_WRITER)) {
+			byte[] expected;
+			try (Buffer reference = new Buffer(DefaultVertexFormat.NEW_ENTITY)) {
+				particleQuad(over(loader, name, reference.builder));
+				expected = reference.bytes();
+			}
+			vertices.put(0, quad);
+			try (Buffer target = new Buffer(DefaultVertexFormat.NEW_ENTITY)) {
+				VertexConsumer consumer = over(loader, name, target.builder);
+				// as Sodium's SingleQuadParticleMixin: its own quad where the consumer takes it, else the particle's
+				if (tryOfFormat.invoke(null, consumer, DefaultVertexFormat.PARTICLE) != null) {
+					push.invoke(consumer, null, MemoryUtil.memAddress(vertices), 4, DefaultVertexFormat.PARTICLE);
+				}
+				else {
+					particleQuad(consumer);
+				}
+				String difference = difference(expected, target.bytes(), DefaultVertexFormat.NEW_ENTITY);
+				if (difference != null) {
+					faults.add(name + ": " + difference);
+				}
+				for (VertexFormat format : REPLAYED) {
+					if (tryOfFormat.invoke(null, consumer, format) != consumer) {
+						faults.add(name + " must still take " + formatName(format));
+					}
+				}
+				VertexConsumer outer = over(loader, ALPHA, consumer);
+				if (tryOfFormat.invoke(null, outer, DefaultVertexFormat.PARTICLE) != null) {
+					faults.add("the alpha consumer over " + name + " takes the particle format");
+				}
+			}
+			catch (InvocationTargetException | IllegalStateException crash) {
+				faults.add(name + " crashes: " + (crash.getCause() != null ? crash.getCause() : crash));
+			}
+		}
+		check(faults.isEmpty(), "a particle that adds its overlay and normal itself must reach an entity buffer as it draws"
+				+ " itself:\n  " + String.join("\n  ", faults));
+	}
+
+	/** One quad as a particle in an entity buffer draws it: the particle's elements, then its own overlay and normal. */
+	private static void particleQuad(VertexConsumer consumer) {
+		for (int index = 0; index < 4; index++) {
+			consumer.addVertex(index * 0.5F - 1.25F, index * index * 0.1F, index / 3.0F - 0.75F)
+					.setOverlay(0x000A0000).setNormal(0.0F, 0.0F, 1.0F);
+			consumer.setUv(index / 8.0F + 0.03125F, 1.0F - index / 7.0F);
+			consumer.setColor(COLORS[index] >> 16 & 0xFF, COLORS[index] >> 8 & 0xFF, COLORS[index] & 0xFF, COLORS[index] >>> 24);
+			consumer.setLight(index * 32 | (240 - index * 16) << 16);
+		}
+	}
+
+	private static VertexConsumer over(WriterLoader loader, String name, VertexConsumer inner)
+			throws ReflectiveOperationException {
+		return name.equals(ALPHA) || TRANSFORMING.contains(name) ? transforming(loader, name, inner)
+				: forwardingOver(loader, name, ranges(loader), inner, new Object());
 	}
 
 	private static VertexConsumer forwardingOver(WriterLoader loader, String name, Object ranges, VertexConsumer inner,

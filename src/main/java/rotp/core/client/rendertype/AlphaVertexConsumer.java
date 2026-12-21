@@ -141,15 +141,15 @@ public final class AlphaVertexConsumer implements VertexConsumer, TransformingVe
 	}
 
 	// Sodium's VertexBufferWriter, which the core's mixin plugin adds to this class when Sodium is present; both of its
-	// method names are here (sodium$-prefixed in newer Sodium, plain in older). Taken in every format the transforming
-	// writer reads, also over a consumer that refuses them, which then gets them through its vertex methods: under a
-	// shader pack every entity buffer has the pack's own format and refuses Sodium's.
+	// method names are here (sodium$-prefixed in newer Sodium, plain in older). Models and text are taken also over a
+	// consumer that refuses them, which then gets them through its vertex methods: under a shader pack every entity buffer
+	// has the pack's own format and refuses Sodium's. Other formats are taken as the wrapped consumer takes them.
 	public boolean sodium$canUseIntrinsics() {
 		return true;
 	}
 
 	public boolean sodium$canUseIntrinsics(VertexFormat format) {
-		return TransformingVertexWriter.canUse(format);
+		return TransformingVertexWriter.canUse(delegate, format);
 	}
 
 	public void sodium$push(MemoryStack stack, long pointer, int count, VertexFormat format) {
@@ -161,7 +161,7 @@ public final class AlphaVertexConsumer implements VertexConsumer, TransformingVe
 	}
 
 	public boolean canUseIntrinsics(VertexFormat format) {
-		return TransformingVertexWriter.canUse(format);
+		return TransformingVertexWriter.canUse(delegate, format);
 	}
 
 	public void push(MemoryStack stack, long pointer, int count, VertexFormat format) {

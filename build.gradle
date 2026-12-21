@@ -1513,9 +1513,19 @@ tasks.register('interplayFxSmokeTest', JavaExec) {
     systemProperty 'rotp.projectDir', projectDir.absolutePath
 }
 
+tasks.register('standGlowSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks the Stand queue material a glow takes in place of vanilla\'s lightning type under a shader pack.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.client.rendertype.StandGlowSmokeTest'
+    systemProperty 'rotp.projectDir', projectDir.absolutePath
+}
+
 tasks.named('check').configure {
     dependsOn tasks.named('wheelSkillBarLayoutSmokeTest')
     dependsOn tasks.named('interplayFxSmokeTest')
+    dependsOn tasks.named('standGlowSmokeTest')
     dependsOn tasks.named('ironSpellReturnContractTest')
     dependsOn tasks.named('standAfterimageRuleSmokeTest')
     dependsOn tasks.named('suspiciousArrowParticleSmokeTest')

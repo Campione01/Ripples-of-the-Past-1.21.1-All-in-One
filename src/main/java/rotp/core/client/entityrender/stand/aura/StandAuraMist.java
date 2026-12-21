@@ -396,7 +396,7 @@ final class StandAuraMist {
         }
 
         public boolean sodium$canUseIntrinsics(VertexFormat format) {
-            return TransformingVertexWriter.canUse(format);
+            return TransformingVertexWriter.canReplay(format);
         }
 
         public void sodium$push(MemoryStack stack, long pointer, int count, VertexFormat format) {
@@ -408,7 +408,7 @@ final class StandAuraMist {
         }
 
         public boolean canUseIntrinsics(VertexFormat format) {
-            return TransformingVertexWriter.canUse(format);
+            return TransformingVertexWriter.canReplay(format);
         }
 
         public void push(MemoryStack stack, long pointer, int count, VertexFormat format) {

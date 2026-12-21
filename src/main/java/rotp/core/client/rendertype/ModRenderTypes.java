@@ -66,6 +66,20 @@ public final class ModRenderTypes extends RenderType {
 						RenderSystem.disableBlend();
 						RenderSystem.defaultBlendFunc();
 					});
+	private static final RenderStateShard.ShaderStateShard STAND_GLOW_SHADER =
+			new RenderStateShard.ShaderStateShard(() -> ModShaders.getInstance().coreStandGlow);
+	private static final RenderStateShard.TransparencyStateShard STAND_GLOW_TRANSPARENCY =
+			new RenderStateShard.TransparencyStateShard(JojoMod.MOD_ID + ":stand_glow",
+					() -> {
+						// The program has multiplied the source alpha in, as the queue's premultiplied targets need.
+						RenderSystem.enableBlend();
+						RenderSystem.blendFuncSeparate(
+								GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE,
+								GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE);
+					}, () -> {
+						RenderSystem.disableBlend();
+						RenderSystem.defaultBlendFunc();
+					});
 	private static final RenderTargetState STAND_OUTLINE_TARGET_STATE = new RenderTargetState();
 	private static boolean restoreIrisWorldTargetAfterOutline;
 	private static final RenderStateShard.OutputStateShard STAND_TRANSLUCENCY_TARGET =
@@ -105,6 +119,22 @@ public final class ModRenderTypes extends RenderType {
 				}
 				return type;
 			});
+	/** The queue's materials drawn with the glow program. */
+	private static final Set<RenderType> GLOW_MATERIALS = ConcurrentHashMap.newKeySet();
+	private static final Function<StandGlowState, RenderType> STAND_GLOW = Util.memoize(glow -> {
+		RenderType.CompositeState state = RenderType.CompositeState.builder()
+				.setShaderState(STAND_GLOW_SHADER)
+				.setTransparencyState(STAND_GLOW_TRANSPARENCY)
+				.setCullState(glow.cull ? CULL : NO_CULL)
+				.setOutputState(MAIN_TARGET)
+				.setWriteMaskState(glow.depthWrite ? COLOR_DEPTH_WRITE : COLOR_WRITE)
+				.createCompositeState(false);
+		RenderType type = create(JojoMod.MOD_ID + ":stand_glow" + (glow.cull ? "_cull" : "")
+				+ (glow.depthWrite ? "" : "_no_depth_write"), DefaultVertexFormat.POSITION_COLOR, glow.mode, glow.bufferSize,
+				false, glow.sorted, state);
+		GLOW_MATERIALS.add(type);
+		return type;
+	});
 	private static final Function<ResourceLocation, RenderType> STAND_OUTLINE = Util.memoize(texture -> {
 		RenderType.CompositeState state = RenderType.CompositeState.builder()
 				.setShaderState(RENDERTYPE_OUTLINE_SHADER)
@@ -212,6 +242,36 @@ public final class ModRenderTypes extends RenderType {
 	/** {@link #standTranslucentNoDepthWrite(ResourceLocation)} for an effect that gives off its own light (see standEmissive). */
 	public static RenderType standEmissiveNoDepthWrite(ResourceLocation texture) {
 		return queuedNoDepthWrite(texture, true);
+	}
+
+	/**
+	 * {@link RenderType#lightning()} for a glow that is no bolt of lightning, such as an energy column or a light trail. A
+	 * shader pack draws that type with its own lightning program, which may darken the glow: under a pack it goes through
+	 * the Stand queue instead, additive and in its vertex colours. Without one this is vanilla's type itself.
+	 */
+	public static RenderType standGlow() {
+		return standGlow(RenderType.lightning(), true, true);
+	}
+
+	/**
+	 * {@link #standGlow()} for a type of the caller's own: positions and colours, drawn with vanilla's lightning shader and
+	 * additive blending. Under a pack every call gives another type, so a caller that ends its batch keeps the one it drew in.
+	 *
+	 * @param cull whether {@code glow} culls back faces
+	 * @param depthWrite whether {@code glow} writes its depth
+	 */
+	public static RenderType standGlow(RenderType glow, boolean cull, boolean depthWrite) {
+		return ClientRenderCompatibility.snapshot().irisShaderPackInUse() && ModShaders.getInstance().coreStandGlow != null
+				? queuedGlow(glow, cull, depthWrite) : glow;
+	}
+
+	static RenderType queuedGlow(RenderType glow, boolean cull, boolean depthWrite) {
+		int ownerId = RenderStateCrutches.currentStandEntityRenderState instanceof StandEntityRenderState state
+				? state.entityId : 0;
+		RenderType material = STAND_GLOW.apply(
+				new StandGlowState(glow.mode(), glow.bufferSize(), glow.sortOnUpload(), cull, depthWrite));
+		return surfaceType(material, material, glow, glow, 0.0, ownerId, true, surfaceGroupKey(), nextSurfaceOrder(),
+				false, false, false, null, false);
 	}
 
 	private static RenderType queuedNoDepthWrite(ResourceLocation texture, boolean unlit) {
@@ -458,6 +518,11 @@ public final class ModRenderTypes extends RenderType {
 		return program != null ? program : shaders.coreStandTranslucent;
 	}
 
+	private static ShaderInstance queueProgram(RenderType material) {
+		return GLOW_MATERIALS.contains(material) ? ModShaders.getInstance().coreStandGlow
+				: standProgram(UNLIT_MATERIALS.contains(material));
+	}
+
 	private static void bindStandTranslucencyTarget() {
 		ModShaders shaders = ModShaders.getInstance();
 		StandTranslucencyFramebuffer framebuffer = shaders != null ? shaders.standTranslucencyFramebuffer : null;
@@ -621,7 +686,7 @@ public final class ModRenderTypes extends RenderType {
 					&& !EntityMaskPostEffect.isCapturePass() && !ClientRenderCompatibility.isIrisShadowPass()) {
 				if (replayShader == null) {
 					RenderType queued = requiresSurfaceBody ? ordinaryMaterial : surfaceMaterial;
-					framebuffer.drawStandSurface(meshData, queued, standProgram(UNLIT_MATERIALS.contains(queued)),
+					framebuffer.drawStandSurface(meshData, queued, queueProgram(queued),
 							viewDepth, ownerId, groupKey, emissionOrder, bodyPass);
 				}
 				else {
@@ -677,7 +742,7 @@ public final class ModRenderTypes extends RenderType {
 			StandTranslucencyFramebuffer framebuffer = shaders != null ? shaders.standTranslucencyFramebuffer : null;
 			if (framebuffer != null && framebuffer.canResolveBodySurface()
 					&& !EntityMaskPostEffect.isCapturePass() && !ClientRenderCompatibility.isIrisShadowPass()) {
-				ShaderInstance program = standProgram(UNLIT_MATERIALS.contains(surfaceMaterial));
+				ShaderInstance program = queueProgram(surfaceMaterial);
 				framebuffer.drawBodySurfaceRanges(meshData, surfaceMaterial, program, viewDepth, ownerId, emissionOrder, bodyPass, fists);
 			}
 			else {
@@ -712,6 +777,8 @@ public final class ModRenderTypes extends RenderType {
 			RenderType shadowMaterial, boolean consolidate, boolean bodyPass, boolean nearestSurface,
 			boolean requiresSurfaceBody, Supplier<ShaderInstance> replayShader, boolean requiresQueuedBody,
 			boolean barrageBatch) {}
+
+	private record StandGlowState(Mode mode, int bufferSize, boolean sorted, boolean cull, boolean depthWrite) {}
 
 	private record StandTranslucentState(boolean outline, boolean cull, boolean nearestSurface, boolean isolatedOutput,
 			boolean coverageGlow, boolean depthWrite, boolean unlit) {

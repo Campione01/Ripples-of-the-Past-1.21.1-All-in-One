@@ -56,6 +56,7 @@ public class ModShaders implements ResourceManagerReloadListener, AutoCloseable 
 	@ApiStatus.Internal public List<RotpShader> _allShaders = new ArrayList<>();
 	public ShaderInstance coreStandTranslucent;
 	public ShaderInstance coreStandTranslucentUnlit;
+	public ShaderInstance coreStandGlow;
 	private ShaderInstance privateTargetBlit;
 	private ShaderInstance privateTargetEntityMask;
 	private ShaderInstance privateTargetDepthResolve;
@@ -124,6 +125,8 @@ public class ModShaders implements ResourceManagerReloadListener, AutoCloseable 
 				shader -> instance.coreStandTranslucent = shader);
 		loadPrivateTargetCoreShader(event, JojoMod.resLoc("stand_translucent_unlit"), DefaultVertexFormat.NEW_ENTITY,
 				shader -> instance.coreStandTranslucentUnlit = shader);
+		loadPrivateTargetCoreShader(event, JojoMod.resLoc("stand_glow"), DefaultVertexFormat.POSITION_COLOR,
+				shader -> instance.coreStandGlow = shader);
 		loadPrivateTargetCoreShader(event, ResourceLocation.withDefaultNamespace("position_tex"),
 				DefaultVertexFormat.POSITION_TEX, shader -> instance.privateTargetBlit = shader);
 		loadPrivateTargetCoreShader(event, ResourceLocation.withDefaultNamespace("rendertype_entity_solid"),

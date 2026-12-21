@@ -6,6 +6,7 @@ import org.jetbrains.annotations.ApiStatus;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormatElement;
@@ -13,8 +14,9 @@ import com.mojang.blaze3d.vertex.VertexFormatElement;
 /**
  * Sodium's raw vertex writes ({@code VertexBufferWriter}) through a core consumer that changes or records each vertex on
  * its way. The vertices are read by their format's element offsets and changed as the consumer changes them one by one;
- * then they go on raw to a wrapped consumer that takes Sodium's writes in that format, or through its vertex methods, as
- * the game draws them, to one that does not. So Sodium meets no core consumer it has to warn about and draw around.
+ * they go on raw to a wrapped consumer that takes Sodium's writes in that format, or, for models and text, through its
+ * vertex methods, as the game draws them, to one that does not. So Sodium meets no core consumer it has to warn about and
+ * draw around where a shader pack has given the entity and text buffers formats of its own.
  */
 @ApiStatus.Internal
 public final class TransformingVertexWriter {
@@ -44,8 +46,25 @@ public final class TransformingVertexWriter {
 		public float normalZ;
 	}
 
+	/**
+	 * A consumer that changes each vertex takes {@code format} over {@code delegate}: raw where the delegate does, else
+	 * where a replay stands in for all the game would draw. Any other answer lets Sodium cancel the game's own drawing and
+	 * lose what it adds (a particle's renderRotatedQuad giving its entity buffer the overlay and normal).
+	 */
+	public static boolean canUse(VertexConsumer delegate, VertexFormat format) {
+		return readable(format) && (SodiumVertexWriter.canUse(delegate, format) || canReplay(format));
+	}
+
+	/**
+	 * Replayed through the vertex methods, {@code format} gives a buffer every vertex call the game's own drawing makes:
+	 * models, with every element, and text. Compared by format, as particles have the text's elements.
+	 */
+	public static boolean canReplay(VertexFormat format) {
+		return format.getElementsMask() == READ || format.equals(DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP);
+	}
+
 	/** Every element of {@code format} is one read here, as in each of the game's own formats. */
-	public static boolean canUse(VertexFormat format) {
+	private static boolean readable(VertexFormat format) {
 		int elements = format.getElementsMask();
 		return (elements & VertexFormatElement.POSITION.mask()) != 0 && (elements & ~READ) == 0;
 	}
@@ -76,7 +95,7 @@ public final class TransformingVertexWriter {
 	private record Offsets(VertexFormat format, int stride, int position, int color, int uv, int overlay, int light,
 			int normal) {
 		private static Offsets of(VertexFormat format) {
-			if (!canUse(format)) {
+			if (!readable(format)) {
 				throw new IllegalArgumentException("Sodium's writes in a format with elements not read here: " + format);
 			}
 			return new Offsets(format, format.getVertexSize(), format.getOffset(VertexFormatElement.POSITION),
