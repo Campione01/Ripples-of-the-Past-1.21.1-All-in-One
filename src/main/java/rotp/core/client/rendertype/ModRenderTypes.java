@@ -161,6 +161,8 @@ public final class ModRenderTypes extends RenderType {
 		return create(JojoMod.MOD_ID + ":entity_translucent_no_depth_write", DefaultVertexFormat.NEW_ENTITY,
 				VertexFormat.Mode.QUADS, 1536, true, true, state);
 	});
+	private static final RenderStateShard.WriteMaskStateShard NO_WRITE = new RenderStateShard.WriteMaskStateShard(false, false);
+	private static final RenderType NO_SHADOW = new NoShadowRenderType();
 	// The pack-lit nearest-surface body (StandShaderLitSurface): vanilla's entityTranslucent[Cull] with the alpha factors
 	// (ONE_MINUS_DST_ALPHA, ONE). The stored alpha a + d - a*d is vanilla's (ONE, ONE_MINUS_SRC_ALPHA) rearranged, so any pack
 	// sees the same picture; the factors let a pack tell the Stand body apart through Iris's blendFunc uniform (ITRP t85).
@@ -193,7 +195,7 @@ public final class ModRenderTypes extends RenderType {
 			new StandQuadsRenderType(
 					STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(true, true, false, true).withUnlit(true)),
 					STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(true, true).withUnlit(true)),
-					RenderType.entityTranslucent(texture)));
+					NO_SHADOW));
 
 	private static final FrameScopedPool<SurfaceShape, StandSurfaceRenderType> SURFACE_TYPES =
 			new FrameScopedPool<>(StandSurfaceRenderType::new);
@@ -222,7 +224,7 @@ public final class ModRenderTypes extends RenderType {
 	 * {@link #standTranslucent(ResourceLocation, boolean)} for an effect that gives off its own light, such as fire: drawn
 	 * unlit, in its vertex colours. Vanilla's entity lighting gives the same to a face whose normal is within 51.8 degrees
 	 * of up; a shader pack writes each quad's face normal over the one given, so through the lit program a flame facing the
-	 * camera darkened as the camera looked up.
+	 * camera darkened as the camera looked up. As light it casts no shadow: a pack's shadow pass draws nothing of it.
 	 */
 	public static RenderType standEmissive(ResourceLocation texture, boolean outline) {
 		return queuedStandTranslucent(texture, outline, false, true);
@@ -269,7 +271,8 @@ public final class ModRenderTypes extends RenderType {
 	/**
 	 * {@link RenderType#lightning()} for a glow that is no bolt of lightning, such as an energy column or a light trail. A
 	 * shader pack draws that type with its own lightning program, which may darken the glow: under a pack it goes through
-	 * the Stand queue instead, additive and in its vertex colours. Without one this is vanilla's type itself.
+	 * the Stand queue instead, additive and in its vertex colours, and casts no shadow. Without one this is vanilla's type
+	 * itself.
 	 */
 	public static RenderType standGlow() {
 		return standGlow(RenderType.lightning(), true, true);
@@ -292,7 +295,7 @@ public final class ModRenderTypes extends RenderType {
 				? state.entityId : 0;
 		RenderType material = STAND_GLOW.apply(
 				new StandGlowState(glow.mode(), glow.bufferSize(), glow.sortOnUpload(), cull, depthWrite));
-		return surfaceType(material, material, glow, glow, 0.0, ownerId, true, surfaceGroupKey(), nextSurfaceOrder(),
+		return surfaceType(material, material, glow, NO_SHADOW, 0.0, ownerId, true, surfaceGroupKey(), nextSurfaceOrder(),
 				false, false, false, null, false);
 	}
 
@@ -302,8 +305,8 @@ public final class ModRenderTypes extends RenderType {
 		StandTranslucentState queued = new StandTranslucentState(false, false, false, true, false, false).withUnlit(unlit);
 		StandTranslucentState fallback = new StandTranslucentState(false, false, false, false, false, false).withUnlit(unlit);
 		return surfaceType(STAND_TRANSLUCENT.apply(texture, queued), STAND_TRANSLUCENT.apply(texture, queued),
-				STAND_TRANSLUCENT.apply(texture, fallback), ENTITY_TRANSLUCENT_NO_DEPTH_WRITE.apply(texture), 0.0, ownerId, true,
-				surfaceGroupKey(), nextSurfaceOrder(), false, false, false, null, false);
+				STAND_TRANSLUCENT.apply(texture, fallback), unlit ? NO_SHADOW : ENTITY_TRANSLUCENT_NO_DEPTH_WRITE.apply(texture), 0.0,
+				ownerId, true, surfaceGroupKey(), nextSurfaceOrder(), false, false, false, null, false);
 	}
 
 	private static RenderType queuedStandTranslucent(ResourceLocation texture, boolean outline, boolean cull) {
@@ -318,7 +321,7 @@ public final class ModRenderTypes extends RenderType {
 				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(outline, cull, false, true).withUnlit(unlit)),
 				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(outline, cull, false, true).withUnlit(unlit)),
 				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(outline, cull).withUnlit(unlit)),
-				RenderType.entityTranslucent(texture), 0.0, ownerId, true,
+				unlit ? NO_SHADOW : RenderType.entityTranslucent(texture), 0.0, ownerId, true,
 				surfaceGroupKey(), nextSurfaceOrder(), false, false, false, null, false);
 	}
 
@@ -706,6 +709,10 @@ public final class ModRenderTypes extends RenderType {
 
 		@Override
 		public void draw(MeshData meshData) {
+			if (shadowMaterial == NO_SHADOW && ClientRenderCompatibility.isIrisShadowPass()) {
+				meshData.close();
+				return;
+			}
 			long profileStart = StandDrainProfile.ENABLED ? System.nanoTime() : 0L;
 			if (ranges != null) {
 				drawFistBatch(meshData, profileStart);
@@ -839,6 +846,10 @@ public final class ModRenderTypes extends RenderType {
 
 		@Override
 		public void draw(MeshData meshData) {
+			if (shadowMaterial == NO_SHADOW && ClientRenderCompatibility.isIrisShadowPass()) {
+				meshData.close();
+				return;
+			}
 			ModShaders shaders = ModShaders.getInstance();
 			StandTranslucencyFramebuffer framebuffer = shaders != null ? shaders.standTranslucencyFramebuffer : null;
 			if (framebuffer != null && framebuffer.canResolveBodySurface()
@@ -870,6 +881,23 @@ public final class ModRenderTypes extends RenderType {
 			fistIndices = new ByteBufferBuilder(1536);
 		}
 		return fistIndices;
+	}
+
+	/**
+	 * The shadow material of light, such as a glow or an effect that gives off its own light: a shader pack's shadow pass
+	 * draws nothing of it, so light casts no shadow on the ground. A renderer that sets the state up and draws without
+	 * draw(MeshData) has every write masked off.
+	 */
+	private static final class NoShadowRenderType extends RenderType {
+		private NoShadowRenderType() {
+			super(JojoMod.MOD_ID + ":no_shadow", DefaultVertexFormat.POSITION, VertexFormat.Mode.QUADS, 256, false, false,
+					NO_WRITE::setupRenderState, NO_WRITE::clearRenderState);
+		}
+
+		@Override
+		public void draw(MeshData meshData) {
+			meshData.close();
+		}
 	}
 
 	/** What a surface type is drawn with and how it routes, as opposed to the per-use fields set by StandSurfaceRenderType.use. */

@@ -58,7 +58,7 @@ public final class StandGlowSmokeTest {
 	private static final Class<?>[] OWN = {RenderType.class, boolean.class, boolean.class};
 
 	// The queued type stands in for the type it is made for: same vertices, same culling and depth write, that type for
-	// every draw the queue does not take (the shadow pass, a mask capture, a screen).
+	// every draw the queue does not take (a mask capture, a screen). The shadow pass draws no light: StandShadowSmokeTest.
 	private static void verifyQueuedType() {
 		RenderType lightning = RenderType.lightning();
 		RenderType queued = (RenderType) call("queuedGlow", OWN, lightning, true, true);
@@ -70,7 +70,7 @@ public final class StandGlowSmokeTest {
 		check(queued.format() == DefaultVertexFormat.POSITION_COLOR && queued.mode() == lightning.mode()
 						&& queued.bufferSize() == lightning.bufferSize() && queued.sortOnUpload() == lightning.sortOnUpload(),
 				"a queued glow takes the vertices its own type takes");
-		check(field(queued, "fallbackMaterial") == lightning && field(queued, "shadowMaterial") == lightning,
+		check(field(queued, "fallbackMaterial") == lightning,
 				"a glow the queue does not take is drawn with its own type");
 		for (String part : List.of("surfaceMaterial", "ordinaryMaterial")) {
 			String material = String.valueOf(field(queued, part));
