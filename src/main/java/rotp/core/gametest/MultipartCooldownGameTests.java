@@ -5,6 +5,7 @@ import java.util.function.Consumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.boss.EnderDragonPart;
@@ -21,6 +22,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
+import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.impl.stands._entitybase.StandEntityBarrageAbility;
 import rotp.core.impl.stands.starplatinum.SPStarFingerEntity;
 import rotp.core.init.ModDataAttachmentTypes;
@@ -31,6 +33,7 @@ import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.util.functions.DamageUtil;
 
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -62,11 +65,10 @@ public final class MultipartCooldownGameTests {
 					finger.tick();
 				}
 				float first = dragon.getHealth();
-				float rawDamage = dragon.lastHurt;
-				helper.assertTrue(first < initial && rawDamage > 0 && dragon.invulnerableTime == 20
+				helper.assertTrue(initial - first == 4.5F && dragon.lastHurt == 4.5F && dragon.invulnerableTime == 20
 						&& dragon.partsHit == 1 && dragon.lastPart == dragon.head, "Star Finger missed the dragon head");
 
-				// Keep the same finger extended through the tail. Only the dragon's cooldown advances, not its flight.
+				// Head then tail: every contact reaches the dragon, but the lower tail damage adds nothing until tick ten.
 				dragon.head.setPos(dragon.position());
 				tail.setPos(contact);
 				for (int elapsed = 1; elapsed <= 10; elapsed++) {
@@ -75,15 +77,46 @@ public final class MultipartCooldownGameTests {
 					finger.tick();
 					helper.assertTrue(tailContacts[0] == elapsed, "Star Finger lost tail contact at tick " + elapsed);
 					if (elapsed < 10) {
-						helper.assertTrue(dragon.partsHit == 1 && dragon.getHealth() == first
-								&& dragon.invulnerableTime == 20 - elapsed && dragon.lastHurt == rawDamage,
-								"Star Finger bypassed the dragon's shared hurt cooldown at tick " + elapsed
+						helper.assertTrue(dragon.getHealth() == first && dragon.invulnerableTime == 20 - elapsed
+								&& dragon.lastHurt == 4.5F, "Tail bypassed the head's cooldown at tick " + elapsed
 										+ ", health " + first + " -> " + dragon.getHealth());
 					}
 				}
-				helper.assertTrue(dragon.partsHit == 2 && dragon.lastPart == tail && dragon.getHealth() < first
-						&& dragon.invulnerableTime == 20 && dragon.lastHurt == rawDamage,
-						"Star Finger must hurt the tail on tick ten and remember the full hit before part reduction");
+				float afterTail = dragon.getHealth();
+				helper.assertTrue(dragon.lastPart == tail && first - afterTail == 2.125F
+						&& dragon.invulnerableTime == 20 && dragon.lastHurt == 2.125F,
+						"Star Finger tail must store 4.5 / 4 + 1 = 2.125 on tick ten, loss " + (first - afterTail)
+								+ ", lastHurt " + dragon.lastHurt);
+
+				// Tail then head: the stronger part adds only the excess without refreshing the cooldown.
+				tail.setPos(dragon.position());
+				dragon.head.setPos(contact);
+				dragon.baseTick();
+				finger.tickCount++;
+				finger.tick();
+				helper.assertTrue(dragon.lastPart == dragon.head && afterTail - dragon.getHealth() == 2.375F
+						&& dragon.lastHurt == 4.5F && dragon.invulnerableTime == 19 && dragon.partsHit == 12,
+						"Star Finger head must add 4.5 - 2.125 = 2.375, loss " + (afterTail - dragon.getHealth())
+								+ ", lastHurt " + dragon.lastHurt + ", cooldown " + dragon.invulnerableTime
+								+ ", part calls " + dragon.partsHit);
+
+				// A hit on the weaker part must still arrive with the original projectile, position and Stand metadata.
+				DamageSource original = new DamageSource(dragon.lastSource.typeHolder(), finger, stand, contact);
+				DamageSourceModified modified = (DamageSourceModified) original;
+				modified.jojo_ripples$setStandPower(power);
+				modified.jojo_ripples$modifyKnockback(0.25F, 0.75F);
+				modified.jojo_ripples$setCounteredTarget(stand);
+				float before = dragon.getHealth();
+				DamageUtil.hurtRespectingCooldown(tail, original, 4.5F);
+				DamageSource received = dragon.lastSource;
+				DamageSourceModified copied = (DamageSourceModified) received;
+				helper.assertTrue(dragon.partsHit == 13 && dragon.lastPart == tail && dragon.getHealth() == before
+						&& original.is(DamageTypeTags.BYPASSES_COOLDOWN) && !received.is(DamageTypeTags.BYPASSES_COOLDOWN)
+						&& received.typeHolder() == original.typeHolder() && received.getDirectEntity() == finger
+						&& received.getEntity() == stand && contact.equals(received.sourcePositionRaw())
+						&& copied.jojo_ripples$standPower() == power && copied.jojo_ripples$addKnockback() == 0.25F
+						&& copied.jojo_ripples$knockbackMultiplier() == 0.75F && copied.jojo_ripples$isCounteredOn(stand),
+						"The weaker part was skipped, dealt extra damage or lost the projectile's source data");
 			}
 			finally {
 				NeoForge.EVENT_BUS.unregister(observe);
@@ -173,6 +206,7 @@ public final class MultipartCooldownGameTests {
 	private static final class ObservedDragon extends EnderDragon {
 		private int partsHit;
 		private EnderDragonPart lastPart;
+		private DamageSource lastSource;
 
 		ObservedDragon(Level level) {
 			super(EntityType.ENDER_DRAGON, level);
@@ -182,6 +216,7 @@ public final class MultipartCooldownGameTests {
 		public boolean hurt(EnderDragonPart part, DamageSource source, float damage) {
 			partsHit++;
 			lastPart = part;
+			lastSource = source;
 			return super.hurt(part, source, damage);
 		}
 	}

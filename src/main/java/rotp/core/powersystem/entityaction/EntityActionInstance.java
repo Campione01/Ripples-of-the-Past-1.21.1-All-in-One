@@ -619,10 +619,11 @@ public class EntityActionInstance implements HeldInput {
 	// (StandEntityAbility#overridePressedTarget); on the user's own client the aim it sends, which its copy of the user
 	// never holds (LivingComponentAction#getAimTarget)
 	private ActionTarget pressedAimTarget(LivingEntity aimingEntity) {
-		var aim = usesStandAttackContacts() && aimingEntity instanceof StandEntity
+		LivingEntity user = getPowerUser();
+		var aim = usesStandAttackContacts() && (aimingEntity instanceof StandEntity || aimingEntity == user)
+				&& !(aimingEntity instanceof Player player && player.isLocalPlayer())
 				? LivingComponentAction.getAim(aimingEntity) : null;
 		ActionTarget target = aim != null ? aim.standAttackTarget(aimingEntity) : LivingComponentAction.getAimTarget(aimingEntity);
-		LivingEntity user = getPowerUser();
 		return ability instanceof StandEntityAbility standAbility && user != null
 				? standAbility.overridePressedTarget(user, target) : target;
 	}
@@ -705,14 +706,14 @@ public class EntityActionInstance implements HeldInput {
 		}
 		Level level = performer.level();
 		ActionTarget pressed = pressedTaskTarget();
-		ActionTarget kept = standAbility.keepsTaskTarget(stand, pressed) ? pressed.copy() : null;
+		ActionTarget kept = standAbility.keepsTaskTarget(stand, pressed) ? actionTarget(pressed).copy() : null;
 		if (kept == null) {
 			turnFromRefusedPressTarget(standAbility, stand, pressed);
 		}
 		if (kept == null && prevAction != null && prevAction.performer == performer) {
 			ActionTarget previous = prevAction.getTaskTarget(level);
 			if (standAbility.keepsTaskTarget(stand, previous)) {
-				kept = previous.copy().resolveEntityId(level);
+				kept = actionTarget(previous).copy().resolveEntityId(level);
 				onTaskTargetInherited(kept);
 			}
 		}

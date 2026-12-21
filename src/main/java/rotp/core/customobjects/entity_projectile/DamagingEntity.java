@@ -302,8 +302,15 @@ public abstract class DamagingEntity extends Projectile implements IEntityWithCo
 			return new HitResult[] { new EntityHitResult(hit.contact()) };
 		}
 		if (overlappingMultipart == null) overlappingMultipart = new HashSet<>();
-		overlappingMultipart.add(hit.owner());
 		return new HitResult[] { new EntityHitResult(hit.contact(), hit.hitPoint()) };
+	}
+
+	/** Call after a hit is accepted or refused. A deferred impact must remain eligible on resume. */
+	protected final void recordSettledContact(Entity contact) {
+		if (overlappingMultipart != null) {
+			Entity body = TargetContacts.owner(contact);
+			if (body != contact || body.isMultipartEntity()) overlappingMultipart.add(body);
+		}
 	}
 
 	private boolean stillInside(Entity body, Vec3 start, float padding) {
@@ -327,6 +334,7 @@ public abstract class DamagingEntity extends Projectile implements IEntityWithCo
 			Entity target = TargetContacts.owner(contact);
 			LivingEntity owner = getOwner();
 			boolean entityHurt = hurtTarget(contact, owner);
+			recordSettledContact(contact);
 			int prevTargetFireTimer = target.getRemainingFireTicks();
 			if (ignitesTargetAfterHit()) {
 				target.igniteForSeconds(5);
