@@ -1,5 +1,7 @@
 package rotp.core.client.ui;
 
+import javax.annotation.Nullable;
+
 import rotp.core.core.JojoMod;
 import com.mojang.blaze3d.platform.InputConstants;
 
@@ -23,6 +25,19 @@ public interface ScreenLetsUseWASD {
 
 	public static boolean canUseWhenOpen(Screen screen) {
 		return screen instanceof ScreenLetsUseWASD;
+	}
+
+	/**
+	 * Whether the skill bar is not drawn while this screen is open. A wheel in the middle of the screen is see-through and
+	 * does not know where the bar is: the bar, long enough to reach under it, would show through its left sectors. A screen
+	 * that keeps off the bar itself, or lies opaque over it, says no.
+	 */
+	default boolean hidesSkillBar() {
+		return true;
+	}
+
+	static boolean skillBarHiddenBy(@Nullable Screen screen) {
+		return screen instanceof ScreenLetsUseWASD overHud && overHud.hidesSkillBar();
 	}
 
 	@SubscribeEvent

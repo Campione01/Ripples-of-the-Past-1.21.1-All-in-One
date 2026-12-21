@@ -43,6 +43,7 @@ import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.client.standskin.sprites.AbilityIconSprites;
 import rotp.core.client.textsymbols.IconSymbols;
 import rotp.core.client.ui.AbilitySelectionWheel;
+import rotp.core.client.ui.ScreenLetsUseWASD;
 import rotp.core.client.ui.UiLook;
 import rotp.core.client.ui.hud_layout.CoreHudLayout;
 import rotp.core.client.ui.hud_layout.HudBox;
@@ -183,11 +184,14 @@ public class PowerHudControlsElement extends HudElement {
 		// warnings stay tied to an open HUD
 		if (shown.hudOpen()) this.updateWarnings(mc.player);
 		// XXX (controls HUD) update size
-		this.renderControls(this.getX(), this.getY(), mc, guiGraphics, deltaTracker, font, textColor, partialTick);
-		drawnAtNanos = System.nanoTime();
-		int alpha = InputHandler.inputsDisabled ? 0x40FFFFFF : BlitFloat.NO_TINT;
-		this.renderWarnings(this.getX(), this.getY() + controlsHeight + 6, guiGraphics, font, alpha);
-		drawnBox = drawnBox(font.lineHeight);
+		// under a selection wheel only the drawing stops: the keys' state above and the bar's room in the layout stay
+		if (!ScreenLetsUseWASD.skillBarHiddenBy(mc.screen)) {
+			this.renderControls(this.getX(), this.getY(), mc, guiGraphics, deltaTracker, font, textColor, partialTick);
+			drawnAtNanos = System.nanoTime();
+			int alpha = InputHandler.inputsDisabled ? 0x40FFFFFF : BlitFloat.NO_TINT;
+			this.renderWarnings(this.getX(), this.getY() + controlsHeight + 6, guiGraphics, font, alpha);
+			drawnBox = drawnBox(font.lineHeight);
+		}
 		if (!shown.hudOpen()) {
 			// 1.16 getSelectedEnabledActions: no HUD open, nothing selected (AbilityHud#isAbilitySelected reads these)
 			binds.clear();
