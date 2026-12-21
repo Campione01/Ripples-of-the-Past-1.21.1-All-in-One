@@ -13,7 +13,7 @@ import net.minecraft.resources.ResourceLocation;
 
 public class CustomRenderType extends RenderType {
 	private static final float SKIN_OVERLAY_UNITS = -4.0F;
-	private static final LayeringStateShard SKIN_OVERLAY_DEPTH_BIAS =
+	static final LayeringStateShard SKIN_OVERLAY_DEPTH_BIAS =
 			new LayeringStateShard("jojo_skin_overlay_depth_bias", () -> {
 				RenderSystem.polygonOffset(0.0F, SKIN_OVERLAY_UNITS);
 				RenderSystem.enablePolygonOffset();
@@ -32,6 +32,16 @@ public class CustomRenderType extends RenderType {
 					.setOverlayState(OVERLAY)
 					.setLayeringState(SKIN_OVERLAY_DEPTH_BIAS)
 					.createCompositeState(true)));
+	// Named as vanilla names them: rotp-d4c leaves glows alone by these names.
+	private static final Function<ResourceLocation, RenderType> SKIN_OVERLAY_GLOW = Util.memoize(texture -> create(
+			"eyes", DefaultVertexFormat.NEW_ENTITY, VertexFormat.Mode.QUADS, 1536, false, true,
+			CompositeState.builder()
+					.setShaderState(RENDERTYPE_EYES_SHADER)
+					.setTextureState(new RenderStateShard.TextureStateShard(texture, false, false))
+					.setTransparencyState(ADDITIVE_TRANSPARENCY)
+					.setWriteMaskState(COLOR_WRITE)
+					.setLayeringState(SKIN_OVERLAY_DEPTH_BIAS)
+					.createCompositeState(false)));
 
 	private CustomRenderType(String name, VertexFormat format, VertexFormat.Mode mode, int bufferSize,
 			boolean affectsCrumbling, boolean sortOnUpload, Runnable setupState, Runnable clearState) {
@@ -45,6 +55,26 @@ public class CustomRenderType extends RenderType {
 	 */
 	public static RenderType skinOverlay(ResourceLocation texture) {
 		return SKIN_OVERLAY.apply(texture);
+	}
+
+	/** {@link RenderType#eyes} with the depth bias of {@link #skinOverlay}. */
+	public static RenderType skinOverlayGlow(ResourceLocation texture) {
+		return SKIN_OVERLAY_GLOW.apply(texture);
+	}
+
+	/** {@link RenderType#energySwirl} with the depth bias of {@link #skinOverlay}. */
+	public static RenderType skinOverlaySwirl(ResourceLocation texture, float u, float v) {
+		return create("energy_swirl", DefaultVertexFormat.NEW_ENTITY, VertexFormat.Mode.QUADS, 1536, false, true,
+				CompositeState.builder()
+						.setShaderState(RENDERTYPE_ENERGY_SWIRL_SHADER)
+						.setTextureState(new RenderStateShard.TextureStateShard(texture, false, false))
+						.setTexturingState(new RenderStateShard.OffsetTexturingStateShard(u, v))
+						.setTransparencyState(ADDITIVE_TRANSPARENCY)
+						.setCullState(NO_CULL)
+						.setLightmapState(LIGHTMAP)
+						.setOverlayState(OVERLAY)
+						.setLayeringState(SKIN_OVERLAY_DEPTH_BIAS)
+						.createCompositeState(false));
 	}
 
 	public static RenderType goldExperienceLifeformOverlay(ResourceLocation overlayTexture, float xScale, float yScale) {

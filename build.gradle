@@ -1189,7 +1189,7 @@ tasks.register('clothesRenderTypeSmokeTest', JavaExec) {
 
 tasks.register('skinOverlayRenderTypeSmokeTest', JavaExec) {
     group = 'verification'
-    description = 'Checks that the stone form and zombie overlays cover the skin and flat clothes, but not raised clothes, in both draws.'
+    description = 'Checks that the overlays drawn on the skin, the add-ons\' types included, cover the skin and flat clothes, but not raised clothes, in both draws.'
     dependsOn tasks.named('testClasses')
     bootstrapSmoke(it)
     mainClass = 'rotp.core.client.rendertype.SkinOverlayRenderTypeSmokeTest'
