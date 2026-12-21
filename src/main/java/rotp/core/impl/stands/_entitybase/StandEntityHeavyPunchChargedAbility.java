@@ -296,7 +296,7 @@ public class StandEntityHeavyPunchChargedAbility extends StandEntityAbility {
 			BlockPos blockPos = target.getBlockPos();
 			Direction face = target.getFace();
 			Vec3 pos = Vec3.atCenterOf(blockPos).add(Vec3.atLowerCornerOf(face.getNormal()).scale(0.6));
-			DamageSource aoeDmgSource = dmgSource;
+			DamageSource aoeDmgSource = stand.blockBlastSource(dmgSource);
 			float aoeDmg = dmgAmount * 0.5F;
 			HeavyPunchExplosion explosion = new HeavyPunchExplosion(level, stand,
 					new ActionTarget(blockPos, face), stand.getLookAngle(),

@@ -14,6 +14,7 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.damage.LimitBreakingHits;
 import rotp.core.api.power.PowerAbilityScope;
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
@@ -850,7 +851,7 @@ public final class ControlledMobBehaviorLeases {
 			// Passive species lack the vanilla melee attribute.
 			float size = Math.max(mob.getBbWidth(), mob.getBbHeight());
 			int damage = Mth.clamp(Math.round(2.0F * size), 1, 4);
-			target.hurt(mob.damageSources().mobAttack(mob), damage);
+			LimitBreakingHits.hurt(target, mob.damageSources().mobAttack(mob), damage);
 		}
 
 		private boolean isValidTarget(

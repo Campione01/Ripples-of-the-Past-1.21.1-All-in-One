@@ -2763,6 +2763,11 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		return true;
 	}
 
+	/** The source for this Stand's normal and charged heavy punches when they blast a block. */
+	public DamageSource blockBlastSource(DamageSource original) {
+		return original;
+	}
+
 	public boolean hurtWithStandAttack(Entity contact, DamageSource dmgSource, float dmgAmount) {
 		Entity target = TargetContacts.owner(contact);
 		float damageMultiplier = dmgSource instanceof DamageSourceModified fixed && fixed.jojo_ripples$isFixedDamage()

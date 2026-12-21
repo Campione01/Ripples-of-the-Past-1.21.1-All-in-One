@@ -4,6 +4,7 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 
+import rotp.core.api.damage.LimitBreakingHits;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.Power;
@@ -153,7 +154,7 @@ public class PillarmanBladeDashAttackAbility extends PillarmanActionAbility {
 		private static boolean dealPhysicalDamage(Level level, LivingEntity user, LivingEntity target) {
 			DamageSource damageSource = meleeDamageSource(level, user);
 			float damage = meleeDamage(user, 5.0F);
-			return target.hurt(damageSource, DamageUtil.addArmorPiercing(damage, 15.0F, target, damageSource));
+			return LimitBreakingHits.hurt(target, damageSource, DamageUtil.addArmorPiercing(damage, 15.0F, target, damageSource));
 		}
 
 		private static void knockbackSideways(LivingEntity user, LivingEntity target) {

@@ -1,5 +1,6 @@
 package rotp.core.impl.powers.pillarman.abilities;
 
+import rotp.core.api.damage.LimitBreakingHits;
 import rotp.core.customobjects.entity_projectile.IProjectileEvasion;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.ability.AbilityId;
@@ -58,10 +59,10 @@ public class PillarmanUnnaturalAgilityAbility extends PillarmanActionAbility {
 				&& random.nextFloat() < 0.3F) {
 			float counterDamage = DamageUtil.getDamageWithoutHeldItem(target) * 0.75F;
 			if (target instanceof Player player) {
-				attackerLiving.hurt(target.damageSources().playerAttack(player), counterDamage);
+				LimitBreakingHits.hurt(attackerLiving, target.damageSources().playerAttack(player), counterDamage);
 			}
 			else {
-				attackerLiving.hurt(target.damageSources().mobAttack(target), counterDamage);
+				LimitBreakingHits.hurt(attackerLiving, target.damageSources().mobAttack(target), counterDamage);
 			}
 		}
 		target.level().playSound(null, attacker, ModSoundEvents.PILLAR_MAN_EVASION.get(),

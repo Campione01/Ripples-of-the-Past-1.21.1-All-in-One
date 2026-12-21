@@ -1,5 +1,6 @@
 package rotp.core.impl.powers.pillarman.abilities;
 
+import rotp.core.api.damage.LimitBreakingHits;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.mechanics.KnockbackCollisionImpact;
 import rotp.core.powersystem.Power;
@@ -114,7 +115,7 @@ public class PillarmanBladeSlashAbility extends PillarmanActionAbility {
 			}
 			DamageSource damageSource = meleeDamageSource(level, user);
 			float damage = meleeDamage(user, 5.0F);
-			if (targetLiving.hurt(damageSource, DamageUtil.addArmorPiercing(damage, 15.0F, targetLiving, damageSource))) {
+			if (LimitBreakingHits.hurt(targetLiving, damageSource, DamageUtil.addArmorPiercing(damage, 15.0F, targetLiving, damageSource))) {
 				sparkEffect(targetLiving, 9);
 				level.playSound(null, targetLiving, ModSoundEvents.THE_WORLD_PUNCH_HEAVY_ENTITY.get(),
 						targetLiving.getSoundSource(), 1.2F, 0.8F);
