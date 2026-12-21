@@ -9,6 +9,8 @@ import org.joml.Vector3f;
 import rotp.core.client.entityanim.IHumanoidAnimModel;
 import rotp.core.client.entityanim.playerbend.IPlayerBendModel;
 import rotp.core.client.entityanim.playerbend.IPlayerLimbBend;
+import rotp.core.client.entityanim.pose.AnimFramePose;
+import rotp.core.client.entityanim.pose.AnimatedEntity;
 import rotp.core.compat.v1_21_4.missingmethods.Model_1_21_2plus;
 import rotp.core.mechanics.clothes.client.layer.HumanoidClothesModel;
 import rotp.core.util.functions.MathUtil;
@@ -53,7 +55,10 @@ public class UglyCrutchesClient {
 
 				coat.xRot += MathUtil.DEG_TO_RAD * (/*6.0F + */ f2 / 2.0F + f1);
 
-				coat.xRot = MathUtil.max(coat.xRot, clothesModel.leftLeg.xRot, clothesModel.rightLeg.xRot);
+				// official's legs here are the vanilla animation's; ours hold the pose, whose legs turn inside its leaned body
+				if (Float.isNaN(jojoPoseLean(entity))) {
+					coat.xRot = MathUtil.max(coat.xRot, clothesModel.leftLeg.xRot, clothesModel.rightLeg.xRot);
+				}
 				coat.xRot = Mth.clamp(coat.xRot, 0, MathUtil.PI * 0.5f);
 			});
 		}
@@ -62,13 +67,27 @@ public class UglyCrutchesClient {
 	// Official draws the coat with the lower torso and takes the pose's forward lean off it (adjustClothesInROTPAnim).
 	// Here the body's children are drawn in the bent chest frame, so the coat gets the lower torso's frame as its pose.
 	public static void adjustClothesInROTPAnim(HumanoidClothesModel clothesModel) {
+		adjustClothesInROTPAnim(clothesModel, null);
+	}
+
+	/** @param wearer if given and in a JoJo pose, the lean is the pose's own */
+	public static void adjustClothesInROTPAnim(HumanoidClothesModel clothesModel, @Nullable LivingEntity wearer) {
 		if (!((IHumanoidAnimModel) clothesModel).jojo_rippes$isPlayingAnimation()) return;
 		ModelPart coat = coatOnTorso(clothesModel.body);
 		if (coat == null) return;
 		IPlayerBendModel bends = (IPlayerBendModel) clothesModel;
 		((IPlayerLimbBend) (Object) coat).jojo_ripples$setBendBone(null, false);
-		hangFromLowerTorso(coat, bends.jojo_ripples$animTorsoBend(),
-				bends.jojo_ripples$animMainBody().xRot + bends.jojo_ripples$animTorso().xRot);
+		float lean = jojoPoseLean(wearer);
+		if (Float.isNaN(lean)) {
+			lean = bends.jojo_ripples$animMainBody().xRot + bends.jojo_ripples$animTorso().xRot;
+		}
+		hangFromLowerTorso(coat, bends.jojo_ripples$animTorsoBend(), lean);
+	}
+
+	private static float jojoPoseLean(@Nullable LivingEntity entity) {
+		AnimFramePose pose = entity != null
+				? ((AnimatedEntity) entity).jojo_ripples$getModelPose(AnimatedEntity.PoseType.FINAL) : null;
+		return pose != null ? pose.jojoPoseLeanXRot : Float.NaN;
 	}
 
 	@Nullable

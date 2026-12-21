@@ -106,12 +106,14 @@ public final class ModRenderTypes extends RenderType {
 						.setOverlayState(OVERLAY)
 						.setOutputState(renderState.isolatedOutput ? MAIN_TARGET : STAND_TRANSLUCENCY_TARGET)
 						.setWriteMaskState(renderState.depthWrite ? COLOR_DEPTH_WRITE : COLOR_WRITE)
+						.setLayeringState(renderState.skinOverlay ? CustomRenderType.SKIN_OVERLAY_DEPTH_BIAS : NO_LAYERING)
 						.createCompositeState(renderState.outline);
 				String suffix = (renderState.nearestSurface ? "_surface_diagnostic" : "")
 						+ (renderState.coverageGlow ? "_surface_glow" : "")
 						+ (renderState.cull ? "_cull" : "")
 						+ (renderState.depthWrite ? "" : "_no_depth_write")
-						+ (renderState.unlit ? "_unlit" : "");
+						+ (renderState.unlit ? "_unlit" : "")
+						+ (renderState.skinOverlay ? "_skin_overlay" : "");
 				RenderType type = create(JojoMod.MOD_ID + ":stand_translucent" + suffix, DefaultVertexFormat.NEW_ENTITY,
 						VertexFormat.Mode.QUADS, 1536, true, true, state);
 				if (renderState.unlit) {
@@ -244,6 +246,19 @@ public final class ModRenderTypes extends RenderType {
 		return queuedNoDepthWrite(texture, true);
 	}
 
+	/** {@link #standTranslucent} or {@link #standTranslucentCull} with the depth bias of {@link CustomRenderType#skinOverlay}. */
+	public static RenderType standSkinOverlay(ResourceLocation texture, boolean outline, boolean cull) {
+		return queuedSkinOverlay(texture, new StandTranslucentState(outline, cull, false, true),
+				new StandTranslucentState(outline, cull), CustomRenderType.skinOverlay(texture));
+	}
+
+	/** {@link #standEmissiveNoDepthWrite} with the depth bias of {@link CustomRenderType#skinOverlay}. */
+	public static RenderType standSkinOverlayEmissiveNoDepthWrite(ResourceLocation texture) {
+		return queuedSkinOverlay(texture, new StandTranslucentState(false, false, false, true, false, false).withUnlit(true),
+				new StandTranslucentState(false, false, false, false, false, false).withUnlit(true),
+				ENTITY_TRANSLUCENT_NO_DEPTH_WRITE.apply(texture));
+	}
+
 	/**
 	 * {@link RenderType#lightning()} for a glow that is no bolt of lightning, such as an energy column or a light trail. A
 	 * shader pack draws that type with its own lightning program, which may darken the glow: under a pack it goes through
@@ -272,6 +287,15 @@ public final class ModRenderTypes extends RenderType {
 				new StandGlowState(glow.mode(), glow.bufferSize(), glow.sortOnUpload(), cull, depthWrite));
 		return surfaceType(material, material, glow, glow, 0.0, ownerId, true, surfaceGroupKey(), nextSurfaceOrder(),
 				false, false, false, null, false);
+	}
+
+	private static RenderType queuedSkinOverlay(ResourceLocation texture, StandTranslucentState queued,
+			StandTranslucentState fallback, RenderType shadowMaterial) {
+		int ownerId = RenderStateCrutches.currentStandEntityRenderState instanceof StandEntityRenderState state
+				? state.entityId : 0;
+		RenderType material = STAND_TRANSLUCENT.apply(texture, queued.withSkinOverlay());
+		return surfaceType(material, material, STAND_TRANSLUCENT.apply(texture, fallback.withSkinOverlay()), shadowMaterial,
+				0.0, ownerId, true, surfaceGroupKey(), nextSurfaceOrder(), false, false, false, null, false);
 	}
 
 	private static RenderType queuedNoDepthWrite(ResourceLocation texture, boolean unlit) {
@@ -781,10 +805,10 @@ public final class ModRenderTypes extends RenderType {
 	private record StandGlowState(Mode mode, int bufferSize, boolean sorted, boolean cull, boolean depthWrite) {}
 
 	private record StandTranslucentState(boolean outline, boolean cull, boolean nearestSurface, boolean isolatedOutput,
-			boolean coverageGlow, boolean depthWrite, boolean unlit) {
+			boolean coverageGlow, boolean depthWrite, boolean unlit, boolean skinOverlay) {
 		private StandTranslucentState(boolean outline, boolean cull, boolean nearestSurface, boolean isolatedOutput,
 				boolean coverageGlow, boolean depthWrite) {
-			this(outline, cull, nearestSurface, isolatedOutput, coverageGlow, depthWrite, false);
+			this(outline, cull, nearestSurface, isolatedOutput, coverageGlow, depthWrite, false, false);
 		}
 		private StandTranslucentState(boolean outline, boolean cull, boolean nearestSurface, boolean isolatedOutput,
 				boolean coverageGlow) {
@@ -802,7 +826,12 @@ public final class ModRenderTypes extends RenderType {
 		}
 
 		private StandTranslucentState withUnlit(boolean unlit) {
-			return new StandTranslucentState(outline, cull, nearestSurface, isolatedOutput, coverageGlow, depthWrite, unlit);
+			return new StandTranslucentState(outline, cull, nearestSurface, isolatedOutput, coverageGlow, depthWrite, unlit,
+					skinOverlay);
+		}
+
+		private StandTranslucentState withSkinOverlay() {
+			return new StandTranslucentState(outline, cull, nearestSurface, isolatedOutput, coverageGlow, depthWrite, unlit, true);
 		}
 	}
 }
