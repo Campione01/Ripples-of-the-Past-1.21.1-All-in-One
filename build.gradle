@@ -1047,6 +1047,22 @@ tasks.named('addonApiSmokeTest', JavaExec) { JavaExec task ->
     task.doFirst { dir.mkdirs() }
 }
 
+// Compiled code drops a reference at its last use and the interpreter keeps it, so the test's push is compiled from its
+// first call here: only then does a buffer let go too early show.
+tasks.register('sodiumWriterOwnershipSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that the Sodium writer test keeps the vertices it hands a writer in memory until the write returns.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath + configurations.bootstrapSmokeNatives
+    mainClass = 'rotp.core.client.rendertype.SodiumVertexWriterSmokeTest'
+    args 'owned'
+    jvmArgs '-Xcomp', '-XX:-TieredCompilation', '-XX:CompileCommand=quiet',
+            '-XX:CompileCommand=compileonly,rotp.core.client.rendertype.SodiumVertexWriterSmokeTest::pushFrom'
+    def dir = layout.buildDirectory.dir('bootstrap-smoke/sodiumWriterOwnershipSmokeTest').get().asFile
+    systemProperty 'org.lwjgl.system.SharedLibraryExtractPath', dir.path
+    doFirst { dir.mkdirs() }
+}
+
 tasks.register('standUserSizeMathTest', JavaExec) {
     group = 'verification'
     dependsOn tasks.named('testClasses')
@@ -1594,6 +1610,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('theWorldTsPunchSmokeTest')
     dependsOn tasks.named('clientSettingsSmokeTest')
     dependsOn tasks.named('addonApiSmokeTest')
+    dependsOn tasks.named('sodiumWriterOwnershipSmokeTest')
     dependsOn tasks.named('timeStopBehaviorPolicySmokeTest')
     dependsOn tasks.named('temporalSuspensionSmokeTest')
     dependsOn tasks.named('abilityCooldownServerTailSmokeTest')
