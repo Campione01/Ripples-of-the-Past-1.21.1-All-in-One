@@ -6,9 +6,12 @@ import javax.annotation.Nullable;
 
 import rotp.core.client.ClientPowerCache;
 import rotp.core.client.ClientProxy;
+import rotp.core.client.ui.UiLook;
 import rotp.core.client.ui.hud_layout.CoreHudLayout;
 import rotp.core.client.ui.hud_layout.HudLayout;
 import rotp.core.client.ui.hud_layout.Placement;
+import rotp.core.client.ui.hud_misc.LongGauge;
+import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.core.JojoMod;
 import rotp.core.network.c2s.ClRemovePlayerSoulEntityPacket;
@@ -190,6 +193,10 @@ public final class ControllerSoul {
 		int xPos = guiGraphics.guiWidth() / 2 - SOUL_BAR_WIDTH / 2;
 		int yPos = guiGraphics.guiHeight() - 32 + 3;
 		int fill = Mth.clamp((int) (left * (SOUL_BAR_WIDTH + 1)), 0, SOUL_BAR_WIDTH);
+		if (!UiLook.classic()) {
+			LongGauge.render(guiGraphics, Minecraft.getInstance(), LongGauge.SOUL, xPos, yPos, fill, BlitFloat.NO_TINT);
+			return;
+		}
 		guiGraphics.blit(SOUL_BAR_BACKGROUND, xPos, yPos, 0, 0, SOUL_BAR_WIDTH, SOUL_BAR_HEIGHT, SOUL_BAR_WIDTH, SOUL_BAR_HEIGHT);
 		if (fill > 0) {
 			guiGraphics.blit(SOUL_BAR_PROGRESS, xPos, yPos, 0, 0, fill, SOUL_BAR_HEIGHT, SOUL_BAR_WIDTH, SOUL_BAR_HEIGHT);

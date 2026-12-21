@@ -6,6 +6,7 @@ import rotp.core.client.ClientGlobals;
 import rotp.core.client.ClientPowerCache;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
+import rotp.core.client.ui.UiLook;
 import rotp.core.client.ui.hud_layout.CoreHudLayout;
 import rotp.core.client.ui.hud_layout.HudLayout;
 import rotp.core.client.ui.hud_layout.Placement;
@@ -140,6 +141,10 @@ public final class StandExpBar {
 	private static void renderBar(GuiGraphics guiGraphics, Minecraft mc, int filled, int color) {
 		int x = guiGraphics.guiWidth() / 2 - WIDTH / 2;
 		int y = guiGraphics.guiHeight() - 29;
+		if (!UiLook.classic()) {
+			LongGauge.render(guiGraphics, mc, LongGauge.STAND_EXP, x, y, filled, color);
+			return;
+		}
 		RenderSystem.enableBlend();
 		RenderSystem.defaultBlendFunc();
 		BlitFloat.blit(guiGraphics.pose(), mc, BACKGROUND, x, y, WIDTH, HEIGHT, 0, BlitFloat.NO_TINT);

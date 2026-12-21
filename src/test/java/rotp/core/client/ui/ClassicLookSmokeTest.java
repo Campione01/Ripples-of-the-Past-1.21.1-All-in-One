@@ -53,8 +53,9 @@ public final class ClassicLookSmokeTest {
 		verifyPoseColumn();
 		verifyArrowSpritesInAnyLocale();
 		verifyResolvePips();
+		verifyOfficialSpeedBar();
 		System.out.println("Classic look smoke test passed (switch, skin colours, official textures, skins tab, "
-				+ "Stand info page, clothes screens and item, Stand toggles, menu frame, creative sections, pose column, Resolve pips).");
+				+ "Stand info page, clothes screens and item, Stand toggles, menu frame, creative sections, pose column, Resolve pips, speed bar).");
 	}
 
 	// official PowerHud.Resolve draws its four pips under the kanji and nothing else there: the level strip is this port's own
@@ -72,6 +73,14 @@ public final class ClassicLookSmokeTest {
 				&& resolve.contains("booleanclassic=UiLook.classic();")
 				&& resolve.contains("if(pips==null&&classic){pips=ResolvePips.NONE;}if(pips!=null){renderPips("),
 				"the classic Resolve bar does not always take the official pips");
+	}
+
+	// the official port's remote speed bar (47ca1ce1), drawn there with its inverted blend; the R775 look has its own gauge
+	private static void verifyOfficialSpeedBar() {
+		checkPng("src/main/resources/assets/jojo_ripples/textures/hud/stand_movement_speed_0.png", 16, 16,
+				"24d8c640ab9b0017b8b501165dd57df274ba94bb190e0f0d9fc4fcc1325f5833");
+		checkPng("src/main/resources/assets/jojo_ripples/textures/hud/stand_movement_speed_1.png", 16, 16,
+				"49ec050dedb55dca1bb6c05a982e026c6a46c46154504db0667a92a05a6f59ec");
 	}
 
 	// R775 UI review: the sewing machine's list arrows are named in ASCII where the locale is Turkish, which lowercases the I of

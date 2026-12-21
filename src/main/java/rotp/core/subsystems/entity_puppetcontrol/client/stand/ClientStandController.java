@@ -1,5 +1,6 @@
 package rotp.core.subsystems.entity_puppetcontrol.client.stand;
 
+import rotp.core.client.ui.UiLook;
 import rotp.core.client.ui.hud_layout.CoreHudLayout;
 import rotp.core.client.ui.hud_layout.HudLayout;
 import rotp.core.client.ui.hud_layout.Placement;
@@ -272,6 +273,11 @@ public class ClientStandController extends ClientEntityController {
 	public static ElementTransparency movementSpeedBarTranslucency = new ElementTransparency();
 	public static final ResourceLocation SPEED_BAR_EMPTY = JojoMod.resLoc("textures/hud/stand_movement_speed_0.png");
 	public static final ResourceLocation SPEED_BAR_FULL = JojoMod.resLoc("textures/hud/stand_movement_speed_1.png");
+	// the R775 look: the empty gauge at u 0, the full one at u 16
+	private static final ResourceLocation SPEED_GAUGE = JojoMod.resLoc("textures/hud/v1/gauges/stand_movement_speed.png");
+	private static final int SPEED_GAUGE_SIZE = 16;
+	private static final int SPEED_GAUGE_FILL_TOP = 1;
+	private static final int SPEED_GAUGE_FILL_HEIGHT = 14;
 	
 	@Override
 	public void renderExtraHud(GuiGraphics guiGraphics, DeltaTracker deltaTracker) {
@@ -296,6 +302,10 @@ public class ClientStandController extends ClientEntityController {
 	public static void renderSpeedBar(GuiGraphics guiGraphics, Minecraft mc, float speed, int color) {
 		int x = guiGraphics.guiWidth() / 2 + 4;
 		int y = guiGraphics.guiHeight() / 2 - 8;
+		if (!UiLook.classic()) {
+			renderSpeedGauge(guiGraphics, mc, x, y, speed, color);
+			return;
+		}
 		float SPRITE_WIDTH = 16;
 		float SPRITE_HEIGHT = 16;
 
@@ -315,9 +325,26 @@ public class ClientStandController extends ClientEntityController {
 			float fillY = SPRITE_HEIGHT * (1 - height);
 			BlitFloat.blit(guiGraphics.pose(), mc, SPEED_BAR_FULL, 
 					x, y + fillY, SPRITE_WIDTH, SPRITE_HEIGHT - fillY, 0, 
-					0, fillY,     SPRITE_WIDTH, SPRITE_HEIGHT - fillY, SPRITE_WIDTH, SPRITE_HEIGHT, 
+					0, fillY,     SPRITE_WIDTH, SPRITE_HEIGHT - fillY, SPRITE_WIDTH, SPRITE_HEIGHT,
 					color);
 		}
+	}
+
+	/** The R775 look's gauge: plain alpha blending, the fill in the 14 rows inside the frame, all of it fading. */
+	private static void renderSpeedGauge(GuiGraphics guiGraphics, Minecraft mc, int x, int y, float speed, int color) {
+		RenderSystem.enableBlend();
+		RenderSystem.defaultBlendFunc();
+		BlitFloat.blit(guiGraphics.pose(), mc, SPEED_GAUGE, x, y, SPEED_GAUGE_SIZE, SPEED_GAUGE_SIZE, 0,
+				0, 0, SPEED_GAUGE_SIZE, SPEED_GAUGE_SIZE, 2 * SPEED_GAUGE_SIZE, SPEED_GAUGE_SIZE, color);
+		if (speed > 1E-4) {
+			float height = speed >= 1 ? 1
+					: Math.min(speed, 1f - 1f / (SPEED_GAUGE_FILL_HEIGHT * (float) mc.getWindow().getGuiScale()));
+			float fillY = SPEED_GAUGE_FILL_TOP + SPEED_GAUGE_FILL_HEIGHT * (1 - height);
+			float shown = SPEED_GAUGE_FILL_TOP + SPEED_GAUGE_FILL_HEIGHT - fillY;
+			BlitFloat.blit(guiGraphics.pose(), mc, SPEED_GAUGE, x, y + fillY, SPEED_GAUGE_SIZE, shown, 0,
+					SPEED_GAUGE_SIZE, fillY, SPEED_GAUGE_SIZE, shown, 2 * SPEED_GAUGE_SIZE, SPEED_GAUGE_SIZE, color);
+		}
+		RenderSystem.disableBlend();
 	}
 
 }

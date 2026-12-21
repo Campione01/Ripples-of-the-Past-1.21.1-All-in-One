@@ -247,7 +247,7 @@ use official assets directly:
 | `textures/hud/bars/bar_{horizontal,horizontal_mini,vertical,vertical_mini}_{empty,fill,stamina,scale}.png` (16 files) | official files of the same names, unchanged (202 x 8, 152 x 5, 8 x 102, 5 x 77); they replace the R773 files below |
 | `textures/gui/overlay_hotbar_green.png` | official file of that name, unchanged (512 x 512): the classic skill bar's green slots and selection |
 
-## HUD bars, Resolve, ability wheel and skill frames (R775 new look)
+## HUD bars, gauges, Resolve, ability wheel and skill frames (R775 new look)
 
 Drawn for this port in R775. The owner first chose design v1 ("均勻冷鋼邊框"); on 2026-12-20 the new look moved to
 direction C ("暗金古銅・荒木紋章", antique bronze): an ink outline, basalt rails with bronze end brackets, a dark
@@ -267,6 +267,9 @@ Ability wheel and skill frames (R775) — original ROTP pixel art inspired by Ir
 | `textures/hud/v1/bars/bar_socket.png` | drawn for this port: the 20 x 20 icon cells (18 x 18 octagonal sockets) in their four states, the stone slash and the lock cross |
 | `textures/hud/v1/resolve/kanji_{empty,full}.png` | drawn for this port: the Resolve kanji, 34 x 18: the official 32 x 16 file's own strokes (`textures/hud/stand_resolve_horizontal_full.png`), in two roses (empty) or three reds (full), framed in ink |
 | `textures/hud/v1/resolve/{mode_ring,level_strip,pips}.png` | drawn for this port: the Resolve mode ring (40 x 40, no soft pixels, four bronze studs), the level strip (32 x 5 and its notch column) and the four 6 x 6 pip cells (empty, reached once, filled, Resolve mode) |
+| `textures/hud/v1/gauges/{stand_exp,soul}.png` | drawn for this port: the 152 x 5 Stand exp and soul gauges in the experience bar's place, each over its fill (grey for the skin's tint; olive gold): the mini bar's housing in ten equal cells |
+| `textures/hud/v1/gauges/stand_movement_speed.png` | drawn for this port: the remote Stand's 6 x 16 speed gauge, empty and full, the fill in three steps of cyan blue |
+| `textures/hud/v1/gauges/hamon_exercise.png` | drawn for this port: the 92 x 7 Hamon exercise bar and its fill, a file of its own in place of the strip of 1.16's `textures/gui/hamon_window.png`; the exercise icons stay 1.16's |
 | `textures/gui/frames/slot_frames.png` | drawn for this port: the 20 x 20 and 22 x 22 slot frames of the wheel and the skill bar in their states (with the lit held-ready pick ring for its beat), the 18 x 18 paper slots of the control and skill screens, the padlocks, the current-slot pip, the overflow arrows and the wheel's reach dot |
 | (no file) the ability wheel's ring and arc | painted at run time by `WheelRingArt` (code), in the same rules and colours |
 <!-- end lane HUD-V1 -->

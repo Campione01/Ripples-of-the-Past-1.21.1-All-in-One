@@ -15,6 +15,8 @@ import javax.imageio.ImageIO;
 import rotp.core.client.ui.UiLook;
 import rotp.core.client.ui.hud_layout.CoreHudLayout;
 import rotp.core.client.ui.hud_layout.HudBox;
+import rotp.core.client.ui.hud_misc.LongGauge;
+import rotp.core.client.ui.hud_misc.StandExpBar;
 import rotp.core.client.ui.utils.ElementTransparency;
 import rotp.core.config.client.ClientModSettings;
 import rotp.core.config.client.HudBarNumbers;
@@ -98,6 +100,7 @@ public final class HudBarsSmokeTest {
 		verifyShrinkingBar();
 		verifyResolveStrip();
 		verifyResolveArt();
+		verifyGauges();
 		System.out.println("HUD bars smoke test passed (" + checks + " checks)");
 	}
 
@@ -968,6 +971,154 @@ public final class HudBarsSmokeTest {
 		require(pips.contains("if(!UiLook.classic()){") && pips.contains("PIP_CELLS,x+ResolvePips.x(i,count),y+ResolvePips.Y,")
 						&& pips.contains("ResolvePips.cell(pips,i)*ResolvePips.CELL") && pips.contains("PIPS_MODE[pips.modeLevel()-1].render(pose,x,y);"),
 				"the R775 pips are cells where the official sprites have them; the classic look keeps the official sprites");
+	}
+
+	/** The R775 look's gauges (12-20): the Stand exp and soul bars, the remote Stand's speed bar, the Hamon exercise bar. */
+	private static void verifyGauges() throws IOException {
+		String gauges = ASSETS + "v1/gauges/";
+		require(LongGauge.WIDTH == SHORT && StandExpBar.WIDTH == SHORT && LongGauge.HEIGHT == 5 && LongGauge.V_FILL == 5
+				&& LongGauge.TEXTURE_HEIGHT == 10, "the long gauges are 152 x 5, the fill under the empty gauge");
+		require(LongGauge.STAND_EXP.getPath().equals("textures/hud/v1/gauges/stand_exp.png")
+				&& LongGauge.SOUL.getPath().equals("textures/hud/v1/gauges/soul.png"), "the long gauges draw their own files");
+		BufferedImage housing = image(V1 + "bar_horizontal_mini_empty.png");
+		for (String name : new String[] {"stand_exp", "soul"}) {
+			BufferedImage im = image(gauges + name + ".png");
+			require(im.getWidth() == SHORT && im.getHeight() == 10, name + ".png is 152 x 10");
+			for (int x = 0; x < SHORT; x++) {
+				for (int y = 0; y < 5; y++) {
+					int expected = tick(x) && y >= 1 && y <= 3 ? 0xE1100D0A : housing.getRGB(x, y);
+					require(im.getRGB(x, y) == expected, name + ": the empty gauge is the mini bar's housing in ten cells, at " + x + "," + y);
+				}
+				require(alpha(im, x, 5) == 0 && alpha(im, x, 9) == 0, name + ": the fill keeps off the outline at " + x);
+				for (int y = 6; y <= 8; y++) {
+					int p = im.getRGB(x, y);
+					require(p == im.getRGB(SHORT - 1 - x, y), name + ": the fill is the same from both ends at " + x + "," + y);
+					if (x == 0 || x == SHORT - 1) {
+						require(p >>> 24 == 0, name + ": the fill keeps off the ends at row " + y);
+					}
+					else if (tick(x)) {
+						require(p == 0xB4101218, name + ": the fill's notch at " + x + "," + y);
+					}
+					else if (name.equals("stand_exp")) {
+						require(p >>> 24 == 255 && grey(p), "the exp fill is grey, for the skin's tint, at " + x + "," + y);
+					}
+					else {
+						require(p >>> 24 == 255 && hue(p) >= 50 && hue(p) <= 60 && saturation(p) > 0.5F,
+								"the soul fill is olive gold at " + x + "," + y);
+					}
+				}
+			}
+			int cells = 0;
+			for (int x = 1; x < SHORT - 1; x++) {
+				if (tick(x) || x > 1 && !tick(x - 1)) {
+					continue;
+				}
+				cells++;
+				int end = x;
+				while (!tick(end + 1) && end + 1 < SHORT - 1) {
+					end++;
+				}
+				require(end - x + 1 == 14, name + ": the cell at " + x + " is 14 wide, was " + (end - x + 1));
+				int middle = x + 6;
+				require(luminance(im.getRGB(middle, 6)) > luminance(im.getRGB(middle, 7))
+								&& luminance(im.getRGB(middle, 7)) > luminance(im.getRGB(middle, 8)),
+						name + ": the cell at " + x + " is lighter above than below");
+				require(luminance(im.getRGB(x, 7)) < luminance(im.getRGB(middle, 7)) && luminance(im.getRGB(end, 7)) < luminance(im.getRGB(middle, 7)),
+						name + ": the cell at " + x + " ends a tone down");
+				double top = 0;
+				for (int c = x; c <= end; c++) {
+					top = Math.max(top, luminance(im.getRGB(c, 6)));
+				}
+				int run = 0;
+				for (int c = x; c <= end; c++) {
+					run = luminance(im.getRGB(c, 6)) == top ? run + 1 : 0;
+					require(run <= 4, name + ": the light row of the cell at " + x + " is broken, not a line");
+				}
+			}
+			require(cells == 10, name + " has ten cells, had " + cells);
+		}
+
+		BufferedImage speed = image(gauges + "stand_movement_speed.png");
+		require(speed.getWidth() == 32 && speed.getHeight() == 16, "the speed gauge file holds the empty and the full gauge, 16 x 16 each");
+		int[] segments = {speed.getRGB(23, 2), speed.getRGB(23, 7), speed.getRGB(23, 12)};
+		require(luminance(segments[0]) > luminance(segments[1]) && luminance(segments[1]) > luminance(segments[2]),
+				"the speed fill is in three steps, lighter higher up");
+		for (int y = 0; y < 16; y++) {
+			for (int x = 0; x < 16; x++) {
+				int empty = speed.getRGB(x, y);
+				int full = speed.getRGB(16 + x, y);
+				require(empty == speed.getRGB(15 - x, y) && full == speed.getRGB(31 - x, y), "the speed gauge is even at " + x + "," + y);
+				require((empty >>> 24 == 0 || empty >>> 24 == 0xCE || empty >>> 24 == 255) && (full >>> 24 == 0 || full >>> 24 == 255),
+						"no soft pixel in the speed gauge at " + x + "," + y);
+				require(x >= 5 && x <= 10 || empty >>> 24 == 0 && full >>> 24 == 0, "the speed gauge is 6 wide, at 5..10");
+				boolean inside = x >= 6 && x <= 9 && y >= 1 && y <= 14;
+				if (!inside) {
+					require(empty == full, "the full speed gauge's frame is the empty one's at " + x + "," + y);
+					continue;
+				}
+				int segment = y <= 4 ? 0 : y <= 9 ? 1 : 2;
+				require(empty >>> 24 == 0xCE, "the empty speed gauge's trough is translucent at " + x + "," + y);
+				require(full >>> 24 == 255 && (full & 255) > (full >> 16 & 255), "the speed fill is cyan blue at " + x + "," + y);
+				require(x == 7 || x == 8 ? full == segments[segment] : luminance(full) < luminance(segments[segment]),
+						"the speed fill's steps are darker at their sides, at " + x + "," + y);
+			}
+		}
+		require((speed.getRGB(5, 0) >>> 24) == 0 && speed.getRGB(5, 1) == 0xFF120F0C && speed.getRGB(6, 0) == 0xFF120F0C
+				&& bronze(speed.getRGB(7, 0)) && bronze(speed.getRGB(8, 15)), "the speed gauge is outlined in ink, cut at the corners, a bronze point at each end");
+
+		BufferedImage exercise = image(gauges + "hamon_exercise.png");
+		require(exercise.getWidth() == 92 && exercise.getHeight() == 14, "the exercise bar file holds the empty bar and its fill, 92 x 7 each");
+		for (int y = 0; y < 7; y++) {
+			for (int x = 0; x < 92; x++) {
+				int empty = exercise.getRGB(x, y);
+				int fill = exercise.getRGB(x, 7 + y);
+				require(empty == exercise.getRGB(91 - x, y), "the exercise bar is even at " + x + "," + y);
+				if (x < 2 || x > 89 || y < 2 || y > 4) {
+					require(empty == fill, "the exercise fill's frame is the empty bar's at " + x + "," + y);
+					continue;
+				}
+				require(empty >>> 24 == 0xCE, "the exercise bar's trough is translucent at " + x + "," + y);
+				require(fill >>> 24 == 255 && (fill & 255) > (fill >> 16 & 255) + 60, "the exercise fill is a deep Hamon blue at " + x + "," + y);
+			}
+		}
+		require((exercise.getRGB(0, 0) >>> 24) == 0 && exercise.getRGB(1, 0) == 0xFF120F0C && exercise.getRGB(0, 3) == 0xFF120F0C
+				&& bronze(exercise.getRGB(1, 1)) && bronze(exercise.getRGB(3, 1)) && bronze(exercise.getRGB(1, 3))
+				&& !bronze(exercise.getRGB(4, 1)), "the exercise bar is outlined in ink with 3 px bronze ends");
+
+		String exp = compact(source("client/ui/hud_misc/StandExpBar.java"));
+		require(body(exp, "privatestaticvoidrenderBar(").contains(
+						"if(!UiLook.classic()){LongGauge.render(guiGraphics,mc,LongGauge.STAND_EXP,x,y,filled,color);return;}"),
+				"the R775 look draws its Stand exp gauge, the classic look the bar it had");
+		String soul = compact(source("subsystems/soul/client/ControllerSoul.java"));
+		require(body(soul, "publicstaticvoidrenderSoulBar(").contains(
+						"if(!UiLook.classic()){LongGauge.render(guiGraphics,Minecraft.getInstance(),LongGauge.SOUL,xPos,yPos,fill,BlitFloat.NO_TINT);return;}"),
+				"the R775 look draws its soul gauge");
+		String gauge = compact(source("client/ui/hud_misc/LongGauge.java"));
+		require(gauge.contains("RenderSystem.enableBlend();RenderSystem.defaultBlendFunc();")
+						&& gauge.contains("0,V_FILL,shown,HEIGHT,WIDTH,TEXTURE_HEIGHT,fillTint);")
+						&& gauge.contains("0,0,WIDTH,HEIGHT,WIDTH,TEXTURE_HEIGHT,BlitFloat.NO_TINT);"),
+				"a long gauge blends its translucent trough and tints only its fill");
+		String controller = compact(source("subsystems/entity_puppetcontrol/client/stand/ClientStandController.java"));
+		String speedBar = body(controller, "publicstaticvoidrenderSpeedBar(");
+		require(speedBar.contains("if(!UiLook.classic()){renderSpeedGauge(guiGraphics,mc,x,y,speed,color);return;}")
+						&& speedBar.contains("ONE_MINUS_DST_COLOR") && speedBar.contains("SPEED_BAR_EMPTY") && speedBar.contains("SPEED_BAR_FULL"),
+				"the R775 look draws its speed gauge, the classic look the official one with its inverted blend");
+		String speedGauge = body(controller, "privatestaticvoidrenderSpeedGauge(");
+		require(!speedGauge.contains("ONE_MINUS") && speedGauge.contains("RenderSystem.defaultBlendFunc();")
+						&& speedGauge.contains("floatfillY=SPEED_GAUGE_FILL_TOP+SPEED_GAUGE_FILL_HEIGHT*(1-height);")
+						&& speedGauge.contains("floatshown=SPEED_GAUGE_FILL_TOP+SPEED_GAUGE_FILL_HEIGHT-fillY;")
+						&& controller.contains("SPEED_GAUGE_FILL_TOP=1;") && controller.contains("SPEED_GAUGE_FILL_HEIGHT=14;")
+						&& controller.contains("SPEED_GAUGE=JojoMod.resLoc(\"textures/hud/v1/gauges/stand_movement_speed.png\");"),
+				"the R775 speed gauge blends plainly and fills the 14 rows inside its frame");
+		String hamon = compact(source("impl/powers/hamon/client/HamonTrainingHudFeedback.java"));
+		String exerciseBar = body(hamon, "privatestaticvoidrenderExerciseBar(");
+		require(exerciseBar.contains("if(UiLook.classic()){intfillWidth=Math.min(90,90*ticks/maxTicks);")
+						&& exerciseBar.contains("0,249,EXERCISE_BAR_WIDTH,EXERCISE_BAR_HEIGHT,tint);")
+						&& exerciseBar.contains("intfillWidth=Math.min(EXERCISE_FILL_WIDTH,EXERCISE_FILL_WIDTH*ticks/maxTicks);")
+						&& exerciseBar.contains("EXERCISE_GAUGE,x+2,y+2,fillWidth,3,1,2,EXERCISE_BAR_HEIGHT+2,fillWidth,3,")
+						&& hamon.contains("EXERCISE_FILL_WIDTH=88;")
+						&& hamon.contains("EXERCISE_GAUGE=JojoMod.resLoc(\"textures/hud/v1/gauges/hamon_exercise.png\");"),
+				"the R775 look draws its exercise bar, filling the 88 x 3 inside; the classic look the 1.16 window's bar");
 	}
 
 	private static boolean kanjiShape(BufferedImage official, int x, int y) {
