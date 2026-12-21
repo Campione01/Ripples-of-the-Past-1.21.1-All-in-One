@@ -338,6 +338,7 @@ public class TimeStopState {
     private void publishSuspension(SuspensibleStop stop) {
         var snapshot = suspensionSnapshot(stop);
         stop.publishedPhase = snapshot.phase();
+        if (snapshot.phase() != Phase.SUSPENDED) stop.holdPaused = false;
         TrTemporalSuspensionPacket.send(stop.owner, stop.ability.abilityId, snapshot);
     }
 
@@ -427,16 +428,23 @@ public class TimeStopState {
     private void tickSuspensions() {
         for (SuspensibleStop stop : List.copyOf(suspensions.values())) {
             long now = level.getGameTime();
-            if (!stop.owner.isAlive() || stop.owner.level() != level
+            if (!stop.owner.isAlive() || stop.owner.isRemoved() || stop.owner.level() != level
                     || stop.power.getAbility(stop.ability.name()) != stop.ability || !stop.ability.isAbilityUnlocked(stop.power)) {
                 endSuspension(stop.owner);
+                continue;
             }
-            else if (stop.flow.expired(now)) {
+            Phase phase = stop.flow.phase(now);
+            boolean paused = phase == Phase.SUSPENDED && TimeStopRestrictions.isHeldByAbsoluteStop(stop.owner);
+            if (!paused && stop.flow.expired(now)) {
                 finishSuspension(stop, null);
+                continue;
             }
-            else if (stop.publishedPhase != stop.flow.phase(now)) {
+            if (stop.publishedPhase != phase || stop.holdPaused != paused) {
+                stop.holdPaused = paused;
                 publishSuspension(stop);
             }
+            // LevelTickEvent.Pre runs before the clock advances. Publish the current balance before offsetting that tick.
+            if (paused) stop.flow.holdPausedTick();
         }
     }
 
@@ -3059,6 +3067,7 @@ public class TimeStopState {
         Instance lastSegment;
         long lastStartedAt;
         Phase publishedPhase;
+        boolean holdPaused;
         long segmentToken = SEGMENT_TOKENS.incrementAndGet();
         boolean resumeSoundPlayed;
 

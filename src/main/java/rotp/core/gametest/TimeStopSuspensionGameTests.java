@@ -358,6 +358,57 @@ public final class TimeStopSuspensionGameTests {
 		});
 	}
 
+	@GameTest(template = "empty", timeoutTicks = 200, batch = GameTestBatches.ABSOLUTE_TIME_STOP)
+	public static void aHeldOwnersHoldWindowPausesUnderAnAbsoluteStop(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 43);
+		Scene caster = new Scene(helper);
+		ChunkPos area = new ChunkPos(GameTestChunkTickets.offGridCell(helper, 43));
+		new GameTestChunkTickets(helper).holdChunk(area);
+		caster.footprint = area;
+		scene.user.setPos(area.getMiddleBlockX() + 0.5, scene.user.getY(), area.getMiddleBlockZ() + 0.5);
+		scene.stand.setPos(scene.user.position());
+		int opening = scene.fullCharge().openerTicksRemaining();
+		scene.after(opening + 12, () -> {
+			scene.suspend(scene.requireSnapshot());
+			Snapshot held = scene.requireSnapshot();
+			float stamina = scene.power.getStamina();
+			int packets = scene.ownerSnapshots().size();
+			int duration = held.holdTicksRemaining() + 30;
+			int id = caster.user.getId();
+			helper.assertTrue(held.phase() == Phase.SUSPENDED && scene.state.tryPutInstance(
+					new TimeStopState.Instance(id, duration, duration, caster.user.chunkPosition(), 1, id, TIME_STOP)
+							.withArea(area, 1).withAbsolute(true)) && scene.state.shouldFreeze(scene.user),
+					"Setup: an absolute stop must cover the suspended owner");
+			scene.after(held.holdTicksRemaining() + 10, () -> {
+				Snapshot paused = scene.snapshot();
+				helper.assertTrue(scene.state.shouldFreeze(scene.user) && paused != null && paused.phase() == Phase.SUSPENDED
+								&& paused.holdTicksRemaining() == held.holdTicksRemaining()
+								&& paused.storedDurationTicks() == held.storedDurationTicks(),
+						"The absolute stop ran down the suspended owner's hold window");
+				scene.assertUnsettled(stamina);
+				helper.assertTrue(scene.ownerSnapshots().size() == packets + 1
+								&& scene.ownerSnapshots().getLast().holdTicksRemaining() == held.holdTicksRemaining(),
+						"Entering the freeze must publish the paused hold once");
+				scene.state.endAbsoluteStopForDepartingOwner(caster.user);
+				scene.after(2, () -> {
+					Snapshot thawed = scene.requireSnapshot();
+					helper.assertTrue(scene.ownerSnapshots().size() == packets + 2
+									&& thawed.holdTicksRemaining() == held.holdTicksRemaining() - 2,
+							"Leaving the freeze must republish once and resume the countdown");
+					// Normal stamina ticks resume on thaw. Compare Swift with the balance at its own press.
+					float beforeSwift = scene.power.getStamina();
+					scene.swift(thawed);
+					helper.assertTrue(scene.requireSnapshot().sessionId() == held.sessionId()
+									&& scene.requireSnapshot().phase() == Phase.ACTIVE
+									&& scene.requireInstance().ticksLeft() == held.storedDurationTicks(),
+							"Swift did not resume the saved segment after the absolute stop");
+					scene.assertUnsettled(beforeSwift);
+					helper.succeed();
+				});
+			});
+		});
+	}
+
 	@GameTest(template = "empty", timeoutTicks = 100, batch = GameTestBatches.TIME_STOP)
 	public static void retryableSwiftVetoKeepsTheOriginalHold(GameTestHelper helper) {
 		Scene scene = new Scene(helper, 43);
@@ -1166,6 +1217,7 @@ public final class TimeStopSuspensionGameTests {
 			NeoForge.EVENT_BUS.unregister(preStart);
 			NeoForge.EVENT_BUS.unregister(sound);
 			StandManualInput.clear(user);
+			state.endAbsoluteStopForDepartingOwner(user);
 			type.unsummon(user, power);
 			state.removeInstance(user.getId());
 			user.removeAllEffects();

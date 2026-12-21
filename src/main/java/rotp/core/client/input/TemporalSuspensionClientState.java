@@ -11,10 +11,12 @@ import rotp.core.api.temporal.TemporalSuspension.Phase;
 import rotp.core.api.temporal.TemporalSuspension.Snapshot;
 import rotp.core.api.temporal.TemporalSuspensionInput;
 import rotp.core.api.temporal.TemporalSuspensionInput.SlotIcons;
+import rotp.core.api.timestop.TimeStopRestrictions;
 import rotp.core.client.ClientPowerCache;
 import rotp.core.client.input.controlscheme.ClientControlScheme.AbilityControlsEntry;
 import rotp.core.client.input.controlscheme.ClientControlScheme.InputsByKeyModifier;
 import rotp.core.client.input.controlscheme.VariationKey;
+import rotp.core.impl.stands.theworld.TimeStopAbility;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.AbilityId;
@@ -159,6 +161,10 @@ public final class TemporalSuspensionClientState {
 		}
 
 		private float remaining(int ticks, float partialTick) {
+			if (snapshot.phase() == Phase.SUSPENDED && baseAbility instanceof TimeStopAbility
+					&& TimeStopRestrictions.isHeldByAbsoluteStop(owner)) {
+				return ticks;
+			}
 			long clientTick = level != null ? level.getGameTime() : snapshot.serverGameTick();
 			return Mth.clamp(ticks - (float) Math.max(0L, clientTick - snapshot.serverGameTick()) - partialTick, 0, ticks);
 		}
