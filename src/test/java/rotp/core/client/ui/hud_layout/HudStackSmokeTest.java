@@ -471,8 +471,8 @@ public final class HudStackSmokeTest {
 				new HudBox(CoreHudLayout.CLASSIC_RIGHT_COLUMN_X, 16, 100, 60));
 		HudSpec late = member("addon:late", HudStack.TOP_LEFT, HudTier.TRANSIENT, new HudBox(81, 30, 20, 30));
 		check(at(pack(frame, List.of(skillBar)), skillBar.id()).y() == 44, "classic: alone the skill bar stays at 44");
-		check(at(pack(frame, List.of(skillBar, resolve, column)), skillBar.id()).y() == 48,
-				"classic: the Resolve pips' multiplier (to 47) moves it to 48, the range at 301 does not");
+		check(at(pack(frame, List.of(skillBar, resolve, column)), skillBar.id()).y() == 44,
+				"classic: under the Resolve bar (its multiplier is over the kanji) it stays at the official 44, the range at 301 too");
 		HudPacker.Result all = pack(frame, List.of(skillBar, staminaSpec, energy, late));
 		check(at(all, "jojo_ripples:power_energy").y() == 28, "classic: Pillar Man's bar goes 1 px under the stamina ink (from 23)");
 		check(at(all, "addon:late").y() == 46, "classic: a transient row goes under the bars");

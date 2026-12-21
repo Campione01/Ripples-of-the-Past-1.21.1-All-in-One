@@ -201,9 +201,12 @@ public final class CoreHudLayout {
 		return new HudBox(28, 1, 38, pips ? 46 : 44);
 	}
 
-	/** The Resolve bar's box in the look given: the classic look's official ring is smaller, and it always has the pips. */
+	/**
+	 * The Resolve bar's box in the look given. The classic look's is its official ring's ink (30..63, 3..36): the pips' ink
+	 * (to 35) and the multiplier over the kanji (from 4) lie inside it, so the skill bar keeps the official place under it.
+	 */
 	public static HudBox resolve(boolean pips, boolean classic) {
-		return classic ? new HudBox(30, 3, 34, 44) : resolve(pips);
+		return classic ? new HudBox(30, 3, 34, 34) : resolve(pips);
 	}
 
 	public static HudBox stamina(boolean mini) {

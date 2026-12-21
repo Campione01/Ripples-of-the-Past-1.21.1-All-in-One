@@ -817,7 +817,7 @@ public final class HudBarsSmokeTest {
 				"the Resolve strip is drawn from its texture, for the levels reached");
 		require(hud.contains("notchX<fillWidth?ResolveLevelStrip.V_FILL:ResolveLevelStrip.V_EMPTY"),
 				"a notch over the fill takes the fill's own notch");
-		require(hud.contains("inttextY=pips!=null?y+height+10:y+height+ResolveLevelStrip.GAP+ResolveLevelStrip.HEIGHT+1;"),
+		require(hud.contains(":pips!=null?y+height+10:y+height+ResolveLevelStrip.GAP+ResolveLevelStrip.HEIGHT+1;"),
 				"the multiplier stands a row under the strip");
 	}
 

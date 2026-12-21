@@ -948,8 +948,9 @@ public class PowerHud {
 				if (multiplier > 1) {
 					Component multiplierText = Component.literal("x" + String.format("%.2f", multiplier));
 					StandSkin skin = StandSkinsLoader.getCurSkin();
-					// under the pips or the strip
-					int textY = pips != null ? y + height + 10 : y + height + ResolveLevelStrip.GAP + ResolveLevelStrip.HEIGHT + 1;
+					// under the pips or the strip; the classic look has it over the kanji, as the official port
+					int textY = classic ? y - 8
+							: pips != null ? y + height + 10 : y + height + ResolveLevelStrip.GAP + ResolveLevelStrip.HEIGHT + 1;
 					guiGraphics.drawCenteredString(mc.font, multiplierText, x + width / 2, textY, skin != null ? skin.getColor() : 0xFFFFFFFF);
 				}
 			}

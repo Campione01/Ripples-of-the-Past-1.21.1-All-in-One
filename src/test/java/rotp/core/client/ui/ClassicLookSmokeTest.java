@@ -135,6 +135,9 @@ public final class ClassicLookSmokeTest {
 				&& resolve.contains("booleanclassic=UiLook.classic();")
 				&& resolve.contains("if(pips==null&&classic){pips=ResolvePips.NONE;}if(pips!=null){renderPips("),
 				"the classic Resolve bar does not always take the official pips");
+		require(resolve.contains("inttextY=classic?y-8:pips!=null?")
+				&& resolve.contains("drawCenteredString(mc.font,multiplierText,x+width/2,textY,"),
+				"the classic Resolve multiplier is not over the kanji at y - 8, the official place");
 	}
 
 	// the official port draws no soul timer (it ships 1.16's soul bar files and never draws them), so there is no classic

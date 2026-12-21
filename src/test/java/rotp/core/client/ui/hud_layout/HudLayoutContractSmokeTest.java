@@ -583,7 +583,7 @@ public final class HudLayoutContractSmokeTest {
 	}
 
 	// the Resolve box holds the bar (31,12,32,16) with the kanji's ink frame, the ring's ink, the strip or the pips, and the
-	// multiplier under them; the classic look's official ring and pips in their own box
+	// multiplier under them; the classic look's official ring and pips, and its multiplier over the kanji, in their own box
 
 	private static void resolveBoxHoldsWhatItDraws() throws IOException {
 		HudBox strip = CoreHudLayout.resolve(false);
@@ -605,8 +605,10 @@ public final class HudLayoutContractSmokeTest {
 		HudBox classic = CoreHudLayout.resolve(false, true);
 		check(classic.equals(CoreHudLayout.resolve(true, true)), "the classic look has the pips' box whatever the setting");
 		check(holds(classic, bar) && holds(classic, ringInk("textures/hud/stand_resolve_mode_bar.png", bar))
-				&& holds(classic, new HudBox(31, 28, 32, 16)) && holds(classic, new HudBox(32, 38, 30, 9)),
-				"the classic Resolve box holds the official kanji, ring, pips and x1.25 at y 38");
+				&& holds(classic, ringInk("textures/hud/stand_resolve/stand_resolve_stages_h.png", new HudBox(31, 28, 32, 16)))
+				&& holds(classic, new HudBox(32, bar.y() - 8, 30, 9)),
+				"the classic Resolve box holds the official kanji, ring and pips, and x1.25 at y 4");
+		check(classic.bottom() < CoreHudLayout.CLASSIC_SKILL_BAR_Y, "the classic Resolve box leaves the skill bar its official row");
 	}
 
 	// where a mode ring's opaque pixels fall when PowerHud.Resolve centres it on the bar
