@@ -108,12 +108,28 @@ public final class TargetContacts {
     /** Nearest contact along a segment. The caller clips the segment at blocking terrain before querying. */
     public static Optional<TargetContact> nearestRay(Level level, @Nullable Entity except, Vec3 from, Vec3 to,
             AABB search, double padding, BiPredicate<Entity, Entity> eligible) {
+        return trace(level, except, from, to, search, padding, eligible, false);
+    }
+
+    /**
+     * ProjectileUtil's entry-face trace. Ordinary boxes already surrounding the muzzle (notably
+     * the shooter's Stand) do not intercept the shot. A step inside a multipart limb still hits it.
+     * The caller supplies the projectile's collision filter.
+     */
+    public static Optional<TargetContact> projectileRay(Level level, @Nullable Entity except, Vec3 from, Vec3 to,
+            AABB search, double padding, BiPredicate<Entity, Entity> eligible) {
+        return trace(level, except, from, to, search, padding, eligible, true);
+    }
+
+    private static Optional<TargetContact> trace(Level level, @Nullable Entity except, Vec3 from, Vec3 to,
+            AABB search, double padding, BiPredicate<Entity, Entity> eligible, boolean projectile) {
         TargetContact best = null;
         for (Entity entity : candidates(level, except, search, null)) {
             Entity body = owner(entity);
-            if (!entity.isPickable() || !eligible.test(entity, body)) continue;
+            boolean entryOnly = projectile && entity == body && !body.isMultipartEntity();
+            if ((!entryOnly && !entity.isPickable()) || !eligible.test(entity, body)) continue;
             AABB bounds = entity.getBoundingBox().inflate(padding);
-            Vec3 point = bounds.contains(from) ? from : bounds.clip(from, to).orElse(null);
+            Vec3 point = !entryOnly && bounds.contains(from) ? from : bounds.clip(from, to).orElse(null);
             if (point == null) continue;
             double distance = from.distanceToSqr(point);
             if (best == null || distance < best.distanceSq()) best = new TargetContact(entity, body, point, distance);

@@ -286,7 +286,7 @@ public abstract class DamagingEntity extends Projectile implements IEntityWithCo
 		if (block.getType() != HitResult.Type.MISS) {
 			end = block.getLocation();
 		}
-		EntityHitResult hit = TargetContacts.nearestRay(level(), this, start, end,
+		EntityHitResult hit = TargetContacts.projectileRay(level(), this, start, end,
 				getBoundingBox().expandTowards(motion).inflate(1.0D), 0.3F * getSizeScale(),
 				(contact, body) -> canHitEntity(contact))
 				.map(result -> new EntityHitResult(result.contact(), result.hitPoint())).orElse(null);
