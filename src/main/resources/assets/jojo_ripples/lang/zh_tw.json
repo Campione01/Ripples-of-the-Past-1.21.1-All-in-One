@@ -2769,7 +2769,7 @@
   "walkman.button.rewind": "倒帶（到 %s）",
   "walkman.button.rewind.start": "倒帶",
   "walkman.button.stop": "停止",
-  "walkman.track.missing": "錯誤",
+  "walkman.track.missing": "找不到曲目",
   "walkman.volume": "音量",
   "jojo_ripples.subtitle.silver_chariot_name_short": "『戰車』！",
   "jojo_ripples.subtitle.hora_hora_hora": "「你看，你看！」",

@@ -2414,7 +2414,7 @@
   "walkman.button.rewind": "Rewind (play %s)",
   "walkman.button.rewind.start": "Rewind",
   "walkman.button.stop": "Stop",
-  "walkman.track.missing": "ERROR",
+  "walkman.track.missing": "Missing track",
   "walkman.volume": "Volume",
   "jojo_ripples.subtitle.silver_chariot_name_short": "\"Chariot!\"",
   "jojo_ripples.subtitle.hora_hora_hora": "\"HORA HORA HORA!\"",
