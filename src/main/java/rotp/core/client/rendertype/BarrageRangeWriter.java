@@ -189,8 +189,8 @@ final class BarrageRangeWriter implements VertexConsumer {
 
 	// Sodium's VertexBufferWriter, which the core's mixin plugin adds to this class when Sodium is present; both of its
 	// method names are here (sodium$-prefixed in newer Sodium, plain in older). A raw write counts as this fist's vertices;
-	// where the batch's buffer refuses it (a shader pack's entity buffer), it goes through this writer's own vertex
-	// methods, which count it vertex by vertex.
+	// where the batch's buffer refuses it (a shader pack's entity buffer), models and text go through this writer's own
+	// vertex methods, which count them vertex by vertex.
 	public boolean sodium$canUseIntrinsics() {
 		return true;
 	}
@@ -216,7 +216,7 @@ final class BarrageRangeWriter implements VertexConsumer {
 	}
 
 	private boolean takes(VertexFormat format) {
-		return SodiumVertexWriter.canUse(target(), format) || TransformingVertexWriter.canUse(format);
+		return SodiumVertexWriter.canUse(target(), format) || TransformingVertexWriter.canReplay(format);
 	}
 
 	private void write(MemoryStack stack, long pointer, int count, VertexFormat format) {

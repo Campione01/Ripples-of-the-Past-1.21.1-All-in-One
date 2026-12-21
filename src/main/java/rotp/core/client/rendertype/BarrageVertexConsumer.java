@@ -187,8 +187,8 @@ public final class BarrageVertexConsumer implements VertexConsumer {
 
 	// Sodium's VertexBufferWriter, which the core's mixin plugin adds to this class when Sodium is present; both of its
 	// method names are here (sodium$-prefixed in newer Sodium, plain in older). Its writes go on raw where the wrapped
-	// consumer takes them, else through this consumer's own vertex methods: under a shader pack every entity buffer has
-	// the pack's own format and refuses Sodium's.
+	// consumer takes them, else models and text through this consumer's own vertex methods: under a shader pack every
+	// entity buffer has the pack's own format and refuses Sodium's.
 	public boolean sodium$canUseIntrinsics() {
 		return true;
 	}
@@ -214,7 +214,7 @@ public final class BarrageVertexConsumer implements VertexConsumer {
 	}
 
 	private boolean takes(VertexFormat format) {
-		return SodiumVertexWriter.canUse(body, format) || TransformingVertexWriter.canUse(format);
+		return SodiumVertexWriter.canUse(body, format) || TransformingVertexWriter.canReplay(format);
 	}
 
 	private void write(MemoryStack stack, long pointer, int count, VertexFormat format) {
