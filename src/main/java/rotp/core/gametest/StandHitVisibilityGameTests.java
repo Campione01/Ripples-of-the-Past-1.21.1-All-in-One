@@ -1,5 +1,6 @@
 package rotp.core.gametest;
 
+import java.util.List;
 import java.util.UUID;
 
 import com.mojang.authlib.GameProfile;
@@ -12,9 +13,11 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.targeting.TargetingConditions;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Explosion;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -23,6 +26,7 @@ import rotp.core.api.damage.LimitBreakingHits;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.stands.hierophant.HGEmeraldEntity;
+import rotp.core.impl.stands.magiciansred.MRCrossfireHurricaneEntity;
 import rotp.core.impl.stands.magiciansred.MRRedBindEntity;
 import rotp.core.impl.stands.starplatinum.SPStarFingerEntity;
 import rotp.core.init.ModDamageTypes;
@@ -141,6 +145,96 @@ public final class StandHitVisibilityGameTests {
 
 	@GameTest(template = "empty", batch = BATCH)
 	public static void barragePassesEnemyGate(GameTestHelper helper) { strike(helper, "barrage"); }
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void crossfireExplosionPassesEnemyGate(GameTestHelper helper) {
+		try (var scene = new Scene(helper, ModStands.MAGICIANS_RED.get())) {
+			var shot = new MRCrossfireHurricaneEntity(scene.stand, scene.level);
+			try {
+				scene.mob.getAttribute(Attributes.MAX_HEALTH).setBaseValue(100);
+				scene.mob.setHealth(100);
+				scene.mob.setOldPosAndRot();
+				shot.setPos(scene.mob.position());
+				var source = DamageUtil.make(scene.level, ModDamageTypes.STAND_EXPLOSION_FIRE, shot, shot.getOwner());
+				// Run the normal blast's exposure, damage and knockback pass without a preceding contact hit.
+				var blast = new MRCrossfireHurricaneEntity.CrossfireHurricaneExplosion(scene.level, shot, source,
+						shot.getX(), shot.getY(), shot.getZ(), 3, true, Explosion.BlockInteraction.KEEP) {
+					void detonate() { hurtEntities(List.of(scene.mob)); }
+				};
+				scene.hidden(helper);
+				blast.detonate();
+				helper.assertTrue(scene.mob.attacker == scene.stand && scene.mob.direct == shot
+						&& scene.mob.visible && scene.mob.enemy && scene.mob.getHealth() == 57,
+						"Crossfire lost its source or its 43 damage at the centre: " + scene.mob.getHealth());
+				scene.hidden(helper);
+			}
+			finally { shot.discard(); }
+		}
+		helper.succeed();
+	}
+
+	// A creature that checks the attacker inside vanilla hurt, without a pre-super gate.
+	private static final class ImmunityWitness extends Cow {
+		Runnable duringCheck;
+
+		ImmunityWitness(ServerLevel level) {
+			super(EntityType.COW, level);
+		}
+
+		@Override public boolean isInvulnerableTo(DamageSource source) {
+			if (duringCheck != null) {
+				Runnable once = duringCheck;
+				duringCheck = null;
+				once.run();
+			}
+			if (source.getEntity() instanceof StandEntity stand && !canAttack(stand)) return true;
+			return super.isInvulnerableTo(source);
+		}
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void directHurtScopesStandVisibility(GameTestHelper helper) {
+		try (var outer = new Scene(helper); var inner = new Scene(helper, ModStands.HIEROPHANT_GREEN.get())) {
+			var shot = new Emerald(inner);
+			var first = new ImmunityWitness(outer.level);
+			var second = new ImmunityWitness(outer.level);
+			try {
+				var projectile = DamageUtil.make(inner.level, ModDamageTypes.STAND_PROJECTILE, shot, inner.stand);
+				float before = first.getHealth();
+				float nestedBefore = second.getHealth();
+				first.duringCheck = () -> {
+					inner.hidden(helper);
+					second.duringCheck = () -> outer.hidden(helper);
+					helper.assertTrue(second.hurt(projectile, 2), "Nested direct projectile was refused");
+					inner.hidden(helper);
+					helper.assertTrue(outer.stand.canBeSeenAsEnemy(), "Nested direct call lost the outer Stand");
+				};
+				helper.assertTrue(first.hurt(outer.source, 1) && first.getHealth() == before - 1
+						&& second.getHealth() == nestedBefore - 2, "Direct Stand damage did not reach both creatures");
+				outer.hidden(helper);
+				var stop = new IllegalStateException("Interrupted direct hurt");
+				second.duringCheck = () -> {
+					helper.assertTrue(inner.stand.canBeSeenAsEnemy(), "Missing window in immunity check");
+					throw stop;
+				};
+				try {
+					second.hurt(projectile, 2);
+					helper.fail("Expected interrupted direct hurt");
+				}
+				catch (IllegalStateException e) {
+					if (e != stop) throw e;
+				}
+				inner.hidden(helper);
+				helper.assertTrue(!outer.mob.hurt(outer.source, 1), "The base window leaked into the pre-super check");
+			}
+			finally {
+				first.discard();
+				second.discard();
+				shot.discard();
+			}
+		}
+		helper.succeed();
+	}
 
 	static final class Emerald extends HGEmeraldEntity {
 		Emerald(Scene scene) { super(scene.stand, scene.level); }

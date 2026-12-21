@@ -6,6 +6,9 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -17,6 +20,13 @@ import rotp.core.api.damage.LimitBreakingHits;
 abstract class LivingHitEntryMixin implements LimitBreakingHits.CombatHistory {
 	@Unique private boolean jojo_ripples$inScene;
 	@Unique private int jojo_ripples$lastLivingHit = -201;
+
+	// A caller may have gone straight to hurt. Reuse a caller's window for the same source.
+	// The separate HEAD marker still observes the source passed through other hurt wrappers.
+	@WrapMethod(method = "hurt")
+	private boolean jojo_ripples$standHitWindow(DamageSource source, float amount, Operation<Boolean> original) {
+		return LimitBreakingHits.withStandVisibility(source, () -> original.call(source, amount));
+	}
 
 	@Inject(method = "hurt", at = @At("HEAD"), order = 100)
 	private void jojo_ripples$enteredHurt(DamageSource source, float amount, CallbackInfoReturnable<Boolean> ci) {
