@@ -447,6 +447,10 @@ public class LivingComponentAction implements SynchronizablePlayerData, TickingE
 						entity.getId(), entity.getUUID(), actionGeneration, action, slot));
 				default -> {}
 			}
+			// after its removal callbacks and the release cooldown, so the clients end their copies on the state they keep
+			if (prevAction != null && prevAction != action && sync != SyncType.TRACKING_AND_SELF) {
+				prevAction.syncUntoldStop();
+			}
 		}
 		
 		if (action != null) {
