@@ -18,6 +18,7 @@ import rotp.core.client.shader.ModShaders;
 import rotp.core.client.shader.StandDrainProfile;
 import rotp.core.client.shader.StandSurfaceComparison;
 import rotp.core.client.shader.StandTranslucencyFramebuffer;
+import rotp.core.client.shader.SurfaceCrowd;
 import rotp.core.client.shader.SurfaceRange;
 import rotp.core.client.shader.core.RenderTargetState;
 import rotp.core.core.JojoMod;
@@ -188,6 +189,12 @@ public final class ModRenderTypes extends RenderType {
 						VertexFormat.Mode.QUADS, 1536, true, true, state);
 			});
 
+	private static final Function<ResourceLocation, RenderType> STAND_EMISSIVE_QUADS = Util.memoize(texture ->
+			new StandQuadsRenderType(
+					STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(true, true, false, true).withUnlit(true)),
+					STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(true, true).withUnlit(true)),
+					RenderType.entityTranslucent(texture)));
+
 	private static final FrameScopedPool<SurfaceShape, StandSurfaceRenderType> SURFACE_TYPES =
 			new FrameScopedPool<>(StandSurfaceRenderType::new);
 	/** False only while a measuring client compares the earlier drawing (StandSurfaceComparison); read once per frame. */
@@ -227,6 +234,21 @@ public final class ModRenderTypes extends RenderType {
 
 	public static RenderType standEmissiveCull(ResourceLocation texture) {
 		return queuedStandTranslucent(texture, true, true, true);
+	}
+
+	/**
+	 * {@link #standEmissiveCull(ResourceLocation)} for quads that are each a small thing of their own and come by the hundred,
+	 * such as particles or bullet trails. A texture has one type, so its quads share a mesh; the Stand queue sorts each of
+	 * them among the other surfaces by its own depth, as a type per quad would have it. Whoever writes a quad must not end
+	 * the batch: a particle writes into StandParticleBatch, which is ended once for all of them.
+	 */
+	public static RenderType standEmissiveQuads(ResourceLocation texture) {
+		return surfaceFastPaths ? STAND_EMISSIVE_QUADS.apply(texture) : standEmissiveCull(texture);
+	}
+
+	/** Whether this is a type of {@link #standEmissiveQuads}, the same one at every use. */
+	public static boolean isStandQuads(RenderType renderType) {
+		return renderType instanceof StandQuadsRenderType;
 	}
 
 	/**
@@ -360,6 +382,20 @@ public final class ModRenderTypes extends RenderType {
 					surface.emissionOrder, true, surface.nearestSurface, false, null, false);
 			body.shaderLitMaterial = surface.shaderLitMaterial;
 			return body;
+		}
+		return renderType;
+	}
+
+	/**
+	 * For one of many small things drawn at once, such as a string of a net or a toy soldier of a squad: its surface may
+	 * share a scratch pass of the Stand queue with its neighbours instead of having one of its own. Within the pass they hide
+	 * one another where they cross, while separate passes laid the one with the nearer centre over the other. A Stand's own
+	 * layer and a nearest-surface body keep their passes.
+	 */
+	public static RenderType asStandCrowd(RenderType renderType) {
+		if (surfaceFastPaths && renderType instanceof StandSurfaceRenderType surface && !surface.bodyPass
+				&& !surface.nearestSurface && surface.groupKey != surfaceGroupKey()) {
+			surface.groupKey = new SurfaceCrowd();
 		}
 		return renderType;
 	}
@@ -760,10 +796,74 @@ public final class ModRenderTypes extends RenderType {
 		}
 	}
 
+	/** The type of {@link #standEmissiveQuads}. */
+	private static final class StandQuadsRenderType extends RenderType {
+		private final RenderType surfaceMaterial;
+		private final RenderType fallbackMaterial;
+		private final RenderType shadowMaterial;
+		private RenderType stateSetUp;
+
+		private StandQuadsRenderType(RenderType surfaceMaterial, RenderType fallbackMaterial, RenderType shadowMaterial) {
+			// Sorted when drawn: the queue orders surfaces by their depth, not by their distance.
+			super(surfaceMaterial.name + "_quads", surfaceMaterial.format(), surfaceMaterial.mode(),
+					surfaceMaterial.bufferSize(), surfaceMaterial.affectsCrumbling(), false, () -> {}, () -> {});
+			this.surfaceMaterial = surfaceMaterial;
+			this.fallbackMaterial = fallbackMaterial;
+			this.shadowMaterial = shadowMaterial;
+		}
+
+		@Override
+		public Optional<RenderType> outline() {
+			return fallbackMaterial.outline();
+		}
+
+		// As StandSurfaceRenderType's: for a renderer that draws this type without draw(MeshData).
+		@Override
+		public void setupRenderState() {
+			stateSetUp = unqueuedMaterial();
+			stateSetUp.setupRenderState();
+		}
+
+		@Override
+		public void clearRenderState() {
+			RenderType material = stateSetUp;
+			stateSetUp = null;
+			if (material != null) {
+				material.clearRenderState();
+			}
+		}
+
+		private RenderType unqueuedMaterial() {
+			return ClientRenderCompatibility.isIrisShadowPass() ? shadowMaterial : fallbackMaterial;
+		}
+
+		@Override
+		public void draw(MeshData meshData) {
+			ModShaders shaders = ModShaders.getInstance();
+			StandTranslucencyFramebuffer framebuffer = shaders != null ? shaders.standTranslucencyFramebuffer : null;
+			if (framebuffer != null && framebuffer.canResolveBodySurface()
+					&& !EntityMaskPostEffect.isCapturePass() && !ClientRenderCompatibility.isIrisShadowPass()) {
+				framebuffer.drawQuadSurfaces(meshData, surfaceMaterial, queueProgram(surfaceMaterial), fistIndexStorage());
+				return;
+			}
+			RenderType material = unqueuedMaterial();
+			try (meshData) {
+				meshData.sortQuads(fistIndexStorage(), RenderSystem.getVertexSorting());
+				try {
+					material.setupRenderState();
+					BufferUploader.drawWithShader(meshData);
+				}
+				finally {
+					material.clearRenderState();
+				}
+			}
+		}
+	}
+
 	private static boolean fistBatchMismatchReported;
 	private static ByteBufferBuilder fistIndices;
 
-	/** Where a fist batch's per-fist sorted indices go; they are freed with the mesh. */
+	/** Where the sorted indices of a fist batch or a quad mesh go; they are freed with the mesh. */
 	private static ByteBufferBuilder fistIndexStorage() {
 		RenderSystem.assertOnRenderThread();
 		if (fistIndices == null) {

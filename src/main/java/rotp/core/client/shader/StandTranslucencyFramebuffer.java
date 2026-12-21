@@ -22,6 +22,7 @@ import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.VertexFormat;
@@ -247,6 +248,23 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 		}
 	}
 
+	/**
+	 * Consumes the mesh: quads that are each a surface of their own (particles), ordered among the other surfaces by their own
+	 * depth, as a surface per quad was, but uploaded once and sharing scratch passes.
+	 */
+	public void drawQuadSurfaces(MeshData meshData, RenderType surfaceMaterial, ShaderInstance program,
+			ByteBufferBuilder indexStorage) {
+		StandSurfaceDraw draw = StandSurfaceDraw.captureQuads(meshData, surfaceMaterial, program, indexStorage);
+		try {
+			pendingSurfaces.add(draw);
+			usedThisFrame = true;
+		}
+		catch (Throwable error) {
+			draw.close();
+			throw error;
+		}
+	}
+
 	private void queueBodySurface(MeshData meshData, RenderType surfaceMaterial, ShaderInstance replayShader,
 			boolean knownTransform, double viewDepth, int ownerId, Object groupKey, int emissionOrder, boolean bodyPass) {
 		try (meshData) {
@@ -282,6 +300,7 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 		groups.sort((left, right) -> StandSurfaceDraw.compareBackToFront(
 				left.getFirst().viewDepth(), left.getFirst().ownerId(),
 				right.getFirst().viewDepth(), right.getFirst().ownerId()));
+		groups = SurfacePasses.plan(groups);
 		try {
 			boolean restoreIrisTarget = ClientRenderCompatibility.snapshot().irisShaderPackInUse()
 					&& !EntityMaskPostEffect.isCapturePass();
@@ -368,6 +387,11 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 							RenderSystem.depthFunc(GL11.GL_LEQUAL);
 							RenderSystem.enableCull();
 							draw.draw();
+						}
+						for (StandSurfaceDraw draw : group) {
+							if (draw.quads() > 0) {
+								draw.drawQuadDepth();
+							}
 						}
 						StandDrainProfile.mark(StandDrainProfile.Step.DRAW);
 						resolveBodySurface();
@@ -553,6 +577,9 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 
 	@Override
 	public void frameRenderCallback(RenderLevelStageEvent.Stage stage) {
+		if (stage == RenderLevelStageEvent.Stage.AFTER_PARTICLES) {
+			StandParticleBatch.endLevelParticles();
+		}
 		if (usedThisFrame && stage == RenderLevelStageEvent.Stage.AFTER_LEVEL) {
 			compositeIfPending();
 		}

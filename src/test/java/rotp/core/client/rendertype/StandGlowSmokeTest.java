@@ -157,9 +157,10 @@ public final class StandGlowSmokeTest {
 		require(all, "returnGLOW_MATERIALS.contains(material)?ModShaders.getInstance().coreStandGlow"
 				+ ":standProgram(UNLIT_MATERIALS.contains(material));", "the queue draws a glow with the glow program");
 		require(all, "GLOW_MATERIALS.add(type);returntype;", "a glow material is known to the queue's draw");
-		check(count(all, "queueProgram(queued)") == 1 && count(all, "queueProgram(surfaceMaterial)") == 1
+		// A surface, a barrage fist batch and a quad mesh (D-P14A-01).
+		check(count(all, "queueProgram(queued)") == 1 && count(all, "queueProgram(surfaceMaterial)") == 2
 						&& count(all, "standProgram(") == 3,
-				"both of the queue's draws must take the program of their material");
+				"each of the queue's draws must take the program of its material");
 		require(code(shaders), "loadPrivateTargetCoreShader(event,JojoMod.resLoc(\"stand_glow\"),"
 				+ "DefaultVertexFormat.POSITION_COLOR,shader->instance.coreStandGlow=shader);",
 				"the glow program loads as a private-target core shader in the position and colour format");
