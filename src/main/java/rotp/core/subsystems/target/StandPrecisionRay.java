@@ -91,8 +91,11 @@ public final class StandPrecisionRay {
 	/**
 	 * For a skill that takes only what its user's client picked: that pick, and where it met nothing, the entity further
 	 * on the crosshair line, as far as the size of a big user lengthens vanilla's entity reach. A small user keeps
-	 * vanilla's reach. Walls hide an entity, the user's own Stand does not. On either side; {@link ActionTarget#EMPTY}
-	 * for none.
+	 * vanilla's reach. The line starts at the eyes of the Stand while its user controls it manually, where the client
+	 * picks from as well. Walls hide an entity, the user's own Stand does not. Right on the server and on the user's own
+	 * client only: other clients know no aim of the user.
+	 * @param user not null
+	 * @return never null, {@link ActionTarget#EMPTY} for no target
 	 */
 	public static ActionTarget pickBySize(LivingEntity user) {
 		ActionTarget pick = LivingComponentAction.getAimTarget(user);
@@ -104,11 +107,13 @@ public final class StandPrecisionRay {
 				|| aim != null && aim.isClientEntityMissing()) {
 			return pick;
 		}
+		LivingEntity aiming = ActionTargetRange.standPerformer(user) instanceof StandEntity out && out.isManuallyControlled()
+				? out : user;
 		double reach = entityReach.getValue() * scale;
-		ActionTarget further = HitResultUtil.clip(user.getEyePosition(), user.getLookAngle(), reach, reach, user.level(),
-				entity -> !entity.isSpectator() && entity.isPickable() && entity.getRootVehicle() != user.getRootVehicle()
+		ActionTarget further = HitResultUtil.clip(aiming.getEyePosition(), aiming.getLookAngle(), reach, reach, aiming.level(),
+				entity -> !entity.isSpectator() && entity.isPickable() && entity.getRootVehicle() != aiming.getRootVehicle()
 						&& !(TargetContacts.owner(entity) instanceof StandEntity stand && stand.getUser() == user),
-				user, 0, true, 0, ClipContext.Block.OUTLINE);
+				aiming, 0, true, 0, ClipContext.Block.OUTLINE);
 		return further.getType() == ActionTarget.TargetType.ENTITY ? further : pick;
 	}
 

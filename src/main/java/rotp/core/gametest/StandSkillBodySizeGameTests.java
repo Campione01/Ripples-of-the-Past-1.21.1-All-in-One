@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.DoubleConsumer;
+import java.util.function.Supplier;
 
 import com.mojang.authlib.GameProfile;
 
@@ -729,6 +730,24 @@ public final class StandSkillBodySizeGameTests {
 		report(helper, wrong);
 	}
 
+	// the client picks nothing at 4 blocks; only a big user's reach goes that far
+	@GameTest(template = "empty", batch = BATCH)
+	public static void aSteeredBoyIIManChallengesFromItsOwnEyes(GameTestHelper helper) {
+		atEverySize(helper, "boy_ii_man", scene -> {
+			String inReach = 3 * scene.size.reach() > 4 ? "accepted" : "none";
+			Supplier<String> challenge = () -> answer(scene.ability("rps_challenge").checkSpecificConditions(scene.power));
+			scene.aim(ActionTarget.EMPTY);
+			scene.stand.setPos(scene.user.position().add(8, 0, 0));
+			Cow cow = scene.ahead(scene.cow(scene.user.position()), 4);
+			scene.check(inReach.equals(challenge.get()), "The challenge of a cow before the user: " + challenge.get());
+			scene.stand.setManuallyControlled(true);
+			scene.check("none".equals(challenge.get()), "A steered Stand challenged the cow before its user: " + challenge.get());
+			scene.ahead(scene.stand, cow, 4);
+			scene.check(inReach.equals(challenge.get()), "The challenge of a cow before the steered Stand: " + challenge.get());
+			scene.stand.setManuallyControlled(false);
+		});
+	}
+
 	// the crosshair on the cow and what a client sends of it: vanilla's pick, which knows nothing of the user's size
 	private static void aimAt(Player user, Cow cow) {
 		user.lookAt(EntityAnchorArgument.Anchor.EYES, cow.getBoundingBox().getCenter());
@@ -880,7 +899,11 @@ public final class StandSkillBodySizeGameTests {
 
 		// the entity on the user's line of sight, its near side so far from the user's eyes
 		<T extends Entity> T ahead(T entity, double distance) {
-			Vec3 eyes = user.getEyePosition();
+			return ahead(user, entity, distance);
+		}
+
+		<T extends Entity> T ahead(LivingEntity aiming, T entity, double distance) {
+			Vec3 eyes = aiming.getEyePosition();
 			entity.setPos(eyes.x, eyes.y - entity.getBbHeight() / 2, eyes.z + distance + entity.getBbWidth() / 2);
 			return entity;
 		}
