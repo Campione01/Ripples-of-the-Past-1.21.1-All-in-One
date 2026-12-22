@@ -1,6 +1,8 @@
 package rotp.core.client.ui;
 
 import java.io.IOException;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -8,11 +10,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 import rotp.core.client.ui.text.StandSkillText;
+import rotp.core.config.client.screen.HudLayoutScreen;
 import rotp.core.impl.powers.vampirism.client.VampirismStatsScreen;
 
 import net.minecraft.network.chat.Component;
@@ -171,6 +176,7 @@ public final class CoreFrontendTextSmokeTest {
 		achievementText(missed);
 		meleeSettingName(missed);
 		spanishTexts(missed);
+		hudLayoutPage(missed);
 		require(missed.isEmpty(), String.join("\n", missed));
 	}
 
@@ -206,6 +212,36 @@ public final class CoreFrontendTextSmokeTest {
 					"stand_hand_slot.main", "stand_hand_slot.off")) {
 				check(missed, !text(es, key).matches(".*(experienced|selection|level is|hand slot).*"), locale + " " + key + " is in English");
 			}
+		}
+	}
+
+	// the HUD layout page has no instructing lines, and its header keeps no room for one
+	private static void hudLayoutPage(List<String> missed) {
+		for (String locale : LOCALES) {
+			JsonObject lang = lang(locale);
+			check(missed, !lang.has("jojo_ripples.hud_layout.desc") && !lang.has("jojo_ripples.hud_layout.edit_all.hint"),
+					locale + " keeps an instructing line of the HUD layout page");
+		}
+		JsonObject en = lang("en_us");
+		Path source = Path.of(System.getProperty("user.dir"))
+				.resolve("src/main/java/rotp/core/config/client/screen/HudLayoutScreen.java");
+		try {
+			Matcher asked = Pattern.compile("TEXT \\+ \"([a-z_.]+)\"").matcher(Files.readString(source));
+			while (asked.find()) {
+				check(missed, en.has("jojo_ripples.hud_layout." + asked.group(1)), "the page asks for a text no language has: " + asked.group(1));
+			}
+			HudLayoutScreen screen = new HudLayoutScreen(null);
+			Field height = HudLayoutScreen.class.getDeclaredField("windowHeight");
+			height.setAccessible(true);
+			Method header = HudLayoutScreen.class.getDeclaredMethod("headerHeight");
+			header.setAccessible(true);
+			for (int tall : new int[] {180, 232, 380}) {
+				height.setInt(screen, tall);
+				check(missed, (int) header.invoke(screen) == 21, "the search row starts right under the title at a " + tall + " high window");
+			}
+		}
+		catch (IOException | ReflectiveOperationException e) {
+			throw new IllegalStateException("CoreFrontendTextSmokeTest: cannot read the HUD layout page", e);
 		}
 	}
 
