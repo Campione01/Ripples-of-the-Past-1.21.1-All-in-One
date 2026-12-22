@@ -13,6 +13,7 @@ import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.subsystems.scale.EntityBodyScaleApplier;
 import rotp.core.subsystems.target.ActionTarget;
 
 import net.minecraft.core.particles.ParticleTypes;
@@ -186,7 +187,10 @@ public abstract class MrPresidentAbility extends Ability {
 	}
 
 
-	/** Shake Key: everyone in the room takes 6 damage (the owner keeps 1 health) and is stunned for 3 seconds. */
+	/**
+	 * Shake Key: everyone in the room takes 6 damage from an owner of natural size (the owner keeps 1 health) and is
+	 * stunned for 3 seconds.
+	 */
 	public static class ShakeKey extends MrPresidentAbility {
 		public static final float STAMINA = 40;
 		public static final float DAMAGE = 6.0F;
@@ -205,8 +209,11 @@ public abstract class MrPresidentAbility extends Ability {
 
 		public static void shake(ServerPlayer user) {
 			DamageSource source = user.damageSources().playerAttack(user);
+			float shake = DAMAGE * StandUserSize.stand(user).statScale();
 			for (LivingEntity living : MrPresidentPlayerRooms.occupants(user.server, user.getUUID())) {
-				float damage = living == user ? Math.min(DAMAGE, Math.max(0.0F, living.getHealth() - 1.0F)) : DAMAGE;
+				// a small owner takes more from the same hit
+				float damage = living == user ? Math.min(shake, Math.max(0.0F, living.getHealth() - 1.0F)
+						/ EntityBodyScaleApplier.bodyDamageTaken(living, source)) : shake;
 				if (damage > 0.0F) {
 					living.hurt(source, damage);
 				}

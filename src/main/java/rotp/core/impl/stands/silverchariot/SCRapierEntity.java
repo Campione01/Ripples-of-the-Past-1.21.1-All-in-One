@@ -61,7 +61,8 @@ public class SCRapierEntity extends ModdedProjectileEntity {
 		else {
 			damage = (float) ModStands.SILVER_CHARIOT.get().getStandStats().power();
 		}
-		return damage * 1.5F;
+		// the base attribute is the Stand's strength without its user's size
+		return damage * 1.5F * StandUserSize.stand(owner).statScale();
 	}
 
 	@Override

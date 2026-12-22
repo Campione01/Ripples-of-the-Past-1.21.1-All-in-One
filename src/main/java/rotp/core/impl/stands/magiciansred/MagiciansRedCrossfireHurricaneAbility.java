@@ -180,6 +180,8 @@ public class MagiciansRedCrossfireHurricaneAbility extends StandEntityAbility im
 				MRCrossfireHurricaneEntity cross = new MRCrossfireHurricaneEntity(special, performer, level);
 				cross.setShootingPosOf(performer);
 				cross.setScale((float) stand.getStandEfficiency());
+				// the flame's own strike; its burst has the user's size once already, in its radius
+				cross.setDamageFactor(StandUserSize.of(stand).statScale());
 				if (special && targetPos != null) {
 					cross.setSpecial(targetPos);
 				}

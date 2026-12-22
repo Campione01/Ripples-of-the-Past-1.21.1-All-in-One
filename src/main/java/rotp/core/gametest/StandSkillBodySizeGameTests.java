@@ -14,6 +14,7 @@ import com.mojang.authlib.GameProfile;
 
 import rotp.core.ServerSavedData;
 import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.customobjects.entity_projectile.DamagingEntity;
 import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
 import rotp.core.impl.stands._entitybase.StandEntityHeavyPunchAbility.StandEntityHeavyPunch;
 import rotp.core.impl.stands.boyiiman.BoyIIManMatches;
@@ -26,8 +27,10 @@ import rotp.core.impl.stands.goldexperience.GoldExperienceCreateLifeformAbility;
 import rotp.core.impl.stands.goldexperience.GoldExperienceExtractGeneAbility;
 import rotp.core.impl.stands.goldexperience.GoldExperienceMarkItemAbility;
 import rotp.core.impl.stands.goldexperience.GoldExperienceRevertLifeformAbility;
+import rotp.core.impl.stands.hierophant.HGBarrierEntity;
 import rotp.core.impl.stands.hierophant.HGGrappleEntity;
 import rotp.core.impl.stands.hierophant.HGStringEntity;
+import rotp.core.impl.stands.hierophant.HierophantGreenEntity;
 import rotp.core.impl.stands.magiciansred.MRCrossfireHurricaneEntity;
 import rotp.core.impl.stands.magiciansred.MRDetectorEntity;
 import rotp.core.impl.stands.magiciansred.MRRedBindEntity;
@@ -93,9 +96,9 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * How far the nine Stands' own skills go for a user of the natural size, of half and of double of it. The factors are
- * written out, so the natural size is held to the numbers the skills always had. Every quantity of a test is measured
- * before it fails.
+ * How far the nine Stands' own skills go and how hard they hit for a user of the natural size, of half and of double of
+ * it. The factors are written out, so the natural size is held to the numbers the skills always had. Every quantity of a
+ * test is measured before it fails.
  */
 @GameTestHolder("rotp_body_scale")
 @PrefixGameTestTemplate(false)
@@ -104,14 +107,16 @@ public final class StandSkillBodySizeGameTests {
 	private static final String TOO_FAR = "target_too_far";
 	private static final double EDGE = 0.05;
 	private static final double COW_HALF_WIDTH = 0.45;
+	private static final double COW_HALF_HEIGHT = 0.7;
 
-	// reach: touch, dashes, areas and parts of the Stand's body; range: aims, leashes and areas past the Stand's own reach
-	private record Size(double body, double reach, double range) {}
+	// reach: touch, dashes, areas and parts of the Stand's body; range: aims, leashes and areas past the Stand's own reach;
+	// stat: the strength of the Stand's blows
+	private record Size(double body, double reach, double range, double stat) {}
 
 	private static final List<Size> SIZES = List.of(
-			new Size(1, 1, 1),
-			new Size(0.5, 0.59460356, 0.70710677),
-			new Size(2, 1.6817928, 1.4142135));
+			new Size(1, 1, 1, 1),
+			new Size(0.5, 0.59460356, 0.70710677, 0.5),
+			new Size(2, 1.6817928, 1.4142135, 1.8528482));
 
 	private StandSkillBodySizeGameTests() {}
 
@@ -291,6 +296,54 @@ public final class StandSkillBodySizeGameTests {
 		}
 	}
 
+	// the flame itself strikes with the Stand's strength, its burst has the size once: through its radius
+	@GameTest(template = "empty", batch = BATCH)
+	public static void crossfireHurricaneStrikesByTheUsersSizeOnce(GameTestHelper helper) {
+		boolean[] bursts = new boolean[1];
+		Consumer<ExplosionEvent.Start> start = event -> {
+			if (event.getExplosion().getDirectSourceEntity() instanceof MRCrossfireHurricaneEntity && !bursts[0]) {
+				event.setCanceled(true);
+			}
+		};
+		// a burst that leaves no fire in the test's air
+		Consumer<ExplosionEvent.Detonate> detonate = event -> {
+			if (event.getExplosion().getDirectSourceEntity() instanceof MRCrossfireHurricaneEntity) {
+				event.getExplosion().clearToBlow();
+			}
+		};
+		NeoForge.EVENT_BUS.addListener(ExplosionEvent.Start.class, start);
+		NeoForge.EVENT_BUS.addListener(ExplosionEvent.Detonate.class, detonate);
+		try {
+			atEverySize(helper, "magicians_red", scene -> {
+				for (boolean special : new boolean[] { false, true }) {
+					String what = special ? "The special Crossfire Hurricane's " : "Crossfire Hurricane's ";
+					scene.begin(special ? "crossfire_hurricane_special" : "crossfire_hurricane").actionPerformStart();
+					List<MRCrossfireHurricaneEntity> shots = scene.owned(MRCrossfireHurricaneEntity.class);
+					MRCrossfireHurricaneEntity shot = shots.getFirst();
+					shots.stream().skip(1).forEach(Entity::discard);
+					double strength = shot.getScale();
+					bursts[0] = false;
+					scene.near(scene.lossTo(shot), (special ? 2 : 6) * strength * scene.size.stat(), what + "hit");
+
+					bursts[0] = true;
+					double radius = (special ? 1 : 3) * strength * scene.size.reach();
+					// well away from the user, whom the burst would hurt too
+					shot.setPos(shot.position().add(0, 30, 0));
+					Cow cow = scene.cow(shot.position().add(0, 0, radius));
+					scene.call(shot, MRCrossfireHurricaneEntity.class, "explode", new Class<?>[0]);
+					// half of the way to the end of its area: vanilla's (0.5 * 0.5 + 0.5) / 2 * 7 * 2 per block of radius, and 1
+					scene.near(cow.getMaxHealth() - cow.getHealth(), 5.25 * radius + 1, what + "burst");
+					cow.discard();
+					scene.endAction();
+				}
+			});
+		}
+		finally {
+			NeoForge.EVENT_BUS.unregister(start);
+			NeoForge.EVENT_BUS.unregister(detonate);
+		}
+	}
+
 	@GameTest(template = "empty", batch = BATCH)
 	public static void specialCrossfireHurricaneAimsByTheUsersSize(GameTestHelper helper) {
 		atEverySize(helper, "magicians_red", scene -> {
@@ -328,6 +381,22 @@ public final class StandSkillBodySizeGameTests {
 			scene.endAction();
 			scene.perform("grapple");
 			scene.reaches(scene.parts(HGGrappleEntity.class).getFirst(), scene.size.range(), 5, grapple, "Grapple");
+		});
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void hierophantsBarrierCutsByTheUsersSize(GameTestHelper helper) {
+		atEverySize(helper, "hierophant_green", scene -> {
+			HierophantGreenEntity stand = (HierophantGreenEntity) scene.stand;
+			BlockPos above = scene.user.blockPosition().above(6);
+			stand.attachBarrier(above.west(4));
+			stand.attachBarrier(above.east(4));
+			HGBarrierEntity barrier = scene.owned(HGBarrierEntity.class).stream().filter(HGBarrierEntity::isAttachedToBlock)
+					.findFirst().orElseThrow();
+			Cow cow = scene.cow(Vec3.atCenterOf(above).subtract(0, COW_HALF_HEIGHT, 0));
+			barrier.tick();
+			scene.check(barrier.wasRipped(), "The barrier did not meet the cow in it");
+			scene.near(cow.getMaxHealth() - cow.getHealth(), 2 * scene.size.stat(), "The barrier's cut");
 		});
 	}
 
@@ -377,6 +446,33 @@ public final class StandSkillBodySizeGameTests {
 				boolean back = (boolean) scene.call(rapier, SCRapierEntity.class, "ricochet", new Class<?>[] { Direction.class }, Direction.UP);
 				scene.check(back == off < 0, "The rapier ricocheted " + back + " at a cow " + off + " blocks from the end of its search");
 			}
+		});
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void silverChariotsThrownRapierStrikesByTheUsersSize(GameTestHelper helper) {
+		double[] power = new double[1];
+		atEverySize(helper, "silver_chariot", scene -> {
+			if (scene.size.body() == 1) {
+				power[0] = scene.stand.getAttributeBaseValue(Attributes.ATTACK_DAMAGE);
+			}
+			scene.begin("rapier_launch").actionPerformStart();
+			scene.near(scene.lossTo(scene.owned(SCRapierEntity.class).getFirst()), power[0] * 1.5 * scene.size.stat(),
+					"The thrown rapier's hit");
+		});
+	}
+
+	// as every shot that takes its Stand's strength with it: the size is in that strength already
+	@GameTest(template = "empty", batch = BATCH)
+	public static void crazyDiamondsBloodCutterStrikesByTheUsersSizeOnce(GameTestHelper helper) {
+		double[] strength = new double[1];
+		atEverySize(helper, "crazy_diamond", scene -> {
+			if (scene.size.body() == 1) {
+				strength[0] = scene.stand.getAttackDamage() / 8;
+			}
+			scene.begin("blood_cutter").actionPerformStart();
+			scene.near(scene.lossTo(scene.owned(CrazyDBloodCutterEntity.class).getFirst()), 4 * strength[0] * scene.size.stat(),
+					"The blood cutter's hit");
 		});
 	}
 
@@ -869,6 +965,18 @@ public final class StandSkillBodySizeGameTests {
 			catch (ReflectiveOperationException e) {
 				throw new IllegalStateException("setup: cannot read " + name, e);
 			}
+		}
+
+		// what the shot takes from a cow in its way
+		double lossTo(DamagingEntity shot) {
+			Vec3 way = shot.getDeltaMovement().normalize();
+			Cow cow = cow(shot.position().add(way.scale(3)).subtract(0, COW_HALF_HEIGHT, 0));
+			for (int tick = 0; tick < 20 && shot.isAlive() && cow.getHealth() == cow.getMaxHealth(); tick++) {
+				shot.tick();
+			}
+			double loss = cow.getMaxHealth() - cow.getHealth();
+			cow.discard();
+			return loss;
 		}
 
 		Cow cow(Vec3 feet) {
