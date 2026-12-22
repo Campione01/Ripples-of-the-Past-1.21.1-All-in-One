@@ -16,7 +16,9 @@ import rotp.core.client.entityanim.RotpAnimDefinition;
 import rotp.core.client.entityanim.action.AnimActionPhase;
 import rotp.core.client.entityanim.molang.animelement.AnimationChannelQuery;
 import rotp.core.client.entityanim.molang.animelement.KeyframeQuery;
+import rotp.core.core.JojoMod;
 import rotp.core.powersystem.entityaction.ActionPhase;
+import rotp.core.util.mod.LogOnce;
 import com.google.common.collect.Streams;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -252,7 +254,10 @@ public class ParseGeckoAnims {
 				assignmentMap.remove("phase.loopBack");
 				return AnimActionPhase.loopBack(phase, loopBackTo);
 			}
-			catch (NumberFormatException e) {}
+			catch (NumberFormatException e) {
+				String value = assignmentMap.get("phase.loopBack");
+				LogOnce.warn(JojoMod.getLogger(), value, "An animation's phase.loopBack \"{}\" is no number and is left out", value);
+			}
 		}
 		
 		AnimActionPhase.Mode mode = AnimActionPhase.Mode.FIT_PHASE_LENGTH;

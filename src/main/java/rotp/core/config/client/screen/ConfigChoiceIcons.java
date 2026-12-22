@@ -15,7 +15,9 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.config.editor.ConfigChoices.IconKind;
+import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
+import rotp.core.util.mod.LogOnce;
 
 /**
  * What the settings' lists draw beside an offered item, by the kind of icon its source names ({@link IconKind}). The core
@@ -84,6 +86,8 @@ public final class ConfigChoiceIcons {
 		}
 		// an add-on's renderer that fails costs its icon, never the list
 		catch (RuntimeException broken) {
+			LogOnce.warn(JojoMod.getLogger(), renderer.getClass(), "The icon renderer {} failed at {}; a question mark is shown",
+					renderer.getClass().getName(), id, broken);
 			return false;
 		}
 	}

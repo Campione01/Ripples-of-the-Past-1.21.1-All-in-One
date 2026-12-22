@@ -71,7 +71,8 @@ public final class GELifeformModelParts {
                 }
             }
         }
-        catch (IllegalAccessException | RuntimeException ignored) {
+        catch (IllegalAccessException ignored) {
+            // a closed field is passed over
         }
     }
 }

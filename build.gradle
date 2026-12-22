@@ -369,6 +369,15 @@ tasks.register('gameTestChunkMarginSmokeTest', JavaExec) {
 tasks.named('check') {
     dependsOn tasks.named('discAuthorsTest')
     dependsOn tasks.named('gameTestChunkMarginSmokeTest')
+    dependsOn tasks.named('logOnceSmokeTest')
+}
+
+tasks.register('logOnceSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that a fault met every tick is one log line per cause.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.util.mod.LogOnceSmokeTest'
 }
 
 tasks.register('clientSettingsSmokeTest', JavaExec) {
