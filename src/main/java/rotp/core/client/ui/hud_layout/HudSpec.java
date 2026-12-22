@@ -28,6 +28,7 @@ public final class HudSpec {
 	private final HudAnchor anchor;
 	private final HudBoxSource box;
 	private final HudBoxSource reserved;
+	@Nullable private final HudBoxSource compact;
 	private final BooleanSupplier visible;
 	private final BooleanSupplier relevant;
 	@Nullable private final HudStack stack;
@@ -48,6 +49,7 @@ public final class HudSpec {
 		this.anchor = builder.anchor;
 		this.box = builder.box;
 		this.reserved = builder.reserved != null ? builder.reserved : builder.box;
+		this.compact = builder.compact;
 		this.visible = builder.visible;
 		this.relevant = builder.relevant;
 		this.stack = builder.stack;
@@ -73,6 +75,7 @@ public final class HudSpec {
 		builder.anchor = anchor;
 		builder.box = box;
 		builder.reserved = reserved;
+		builder.compact = compact;
 		builder.visible = visible;
 		builder.relevant = relevant;
 		builder.stack = stack;
@@ -145,6 +148,12 @@ public final class HudSpec {
 		return reserved.box(frame);
 	}
 
+	/** Its other shape this frame ({@link Builder#compact}), or null for none. */
+	@Nullable
+	public HudBox compact(HudFrame frame) {
+		return compact != null ? compact.box(frame) : null;
+	}
+
 	public boolean visible() {
 		return visible.getAsBoolean();
 	}
@@ -208,6 +217,7 @@ public final class HudSpec {
 		private HudAnchor anchor = HudAnchor.TOP_LEFT;
 		private HudBoxSource box = frame -> HudBox.EMPTY;
 		@Nullable private HudBoxSource reserved;
+		@Nullable private HudBoxSource compact;
 		private BooleanSupplier visible = NEVER;
 		private BooleanSupplier relevant = ALWAYS;
 		@Nullable private HudStack stack;
@@ -251,6 +261,16 @@ public final class HudSpec {
 		/** A box larger than the drawn one that packing keeps free, so that a part that flickers moves nothing. */
 		public Builder reserved(@Nullable HudBoxSource reserved) {
 			this.reserved = reserved;
+			return this;
+		}
+
+		/**
+		 * Another shape of a member of a stack that goes down, for a wide part that something at the top would push down with
+		 * the whole member. Packing takes it, drawn and kept free, where the member then ends higher
+		 * ({@link HudLayout#compacted}); a member the player placed keeps its first shape. The source may give null for none.
+		 */
+		public Builder compact(@Nullable HudBoxSource compact) {
+			this.compact = compact;
 			return this;
 		}
 
@@ -302,9 +322,9 @@ public final class HudSpec {
 		}
 
 		/**
-		 * A {@link HudStack#TOP_CENTRE} member that draws boss bars under vanilla's: its rows join the boss-bar stack,
-		 * which moves right as one to clear the top-left column ({@link HudLayout#bossBarShift}), and the stack's other
-		 * members pack under them.
+		 * A {@link HudStack#TOP_CENTRE} member that draws boss bars under vanilla's: its rows are placed first, right under
+		 * them (vanilla's never move), and everything else keeps off them; only where the bars' column at the top left would
+		 * then have no room do they stand aside, so they are drawn at their placement.
 		 */
 		public Builder bossBarRows() {
 			this.bossBarRows = true;
@@ -323,6 +343,9 @@ public final class HudSpec {
 		public HudSpec build() {
 			if (bossBarRows && stack != HudStack.TOP_CENTRE) {
 				throw new IllegalArgumentException("Boss bar rows are a TOP_CENTRE member: " + id);
+			}
+			if (compact != null && (stack == null || stack.direction() != HudStack.Direction.DOWN)) {
+				throw new IllegalArgumentException("Only a member of a stack that goes down has a compact shape: " + id);
 			}
 			return new HudSpec(this);
 		}

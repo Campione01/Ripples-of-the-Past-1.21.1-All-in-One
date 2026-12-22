@@ -189,6 +189,11 @@ public final class CoreHudLayout {
 		return new HudBox(x + 8 + BAR_LENGTH + READOUT_GAP, y, textWidth, LINE_HEIGHT);
 	}
 
+	/** The same number under the bar's right end, where it has no room beside it: between it and the energy bar. */
+	public static HudBox staminaReadoutUnder(int x, int y, int textWidth) {
+		return new HudBox(x + 8 + BAR_LENGTH - textWidth, y + BAR_HEIGHT, textWidth, LINE_HEIGHT);
+	}
+
 	public static HudBox powerIcon() {
 		return new HudBox(11, 12, 16, 16);
 	}
@@ -225,6 +230,11 @@ public final class CoreHudLayout {
 	public static HudBox staminaReserved(int readoutWidth) {
 		HudBox bar = stamina(false);
 		return readoutWidth > 0 ? bar.union(staminaReadout(BAR_X, STAMINA_Y, readoutWidth)) : bar;
+	}
+
+	/** The stamina bar with its number under it ({@link #staminaReadoutUnder}): narrower than {@link #staminaReserved}, 5 px taller. */
+	public static HudBox staminaCompact(int readoutWidth) {
+		return stamina(false).union(staminaReadoutUnder(BAR_X, STAMINA_Y, readoutWidth));
 	}
 
 	public static HudBox energy(Energy energy) {
@@ -397,8 +407,8 @@ public final class CoreHudLayout {
 					builder.anchor(HudAnchor.TOP_LEFT).stack(HudStack.TOP_LEFT, HudTier.PERSISTENT).tags("stand");
 			case "power_energy" -> builder.anchor(HudAnchor.TOP_LEFT).stack(HudStack.TOP_LEFT, HudTier.PERSISTENT)
 					.tags("power:hamon", "power:vampire", "power:zombie", "power:pillarman");
-			// placed after the skill bar: the classic look hangs them under it, and a row that comes and goes must not push it
-			case "stand_toggles" -> builder.anchor(HudAnchor.TOP_LEFT).stack(HudStack.TOP_LEFT, HudTier.LAST).tags("stand");
+			// they show for two seconds after a toggle's key; the classic look hangs them under the skill bar
+			case "stand_toggles" -> builder.anchor(HudAnchor.TOP_LEFT).stack(HudStack.TOP_LEFT, HudTier.TRANSIENT).tags("stand");
 			case "stand_finisher" -> builder.anchor(HudAnchor.centreOf(HudRef.CROSSHAIR)).tags("stand");
 			case "windup" -> builder.anchor(HudAnchor.centreOf(HudRef.CROSSHAIR)).tags("any");
 			case "out_of_breath" -> builder.anchor(HudAnchor.CENTRE).tags("power:hamon");

@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -14,17 +15,16 @@ import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
-import net.minecraft.client.AttackIndicatorStatus;
-
 /**
  * The default layout of one pass: each stack's members placed in order, each kept at its default box unless it comes
- * too close to one placed before it or covers one of the stack's vanilla boxes or a box an earlier stack placed; the boss
- * bars, with the rows under them (under the effect icons where a row would reach those) and the top-right stack keeping
- * off them, moved right, never down, off the top-left column, and what of the column they still lie on where they had to
- * stop moved down under them (all of it where the column then still ends above what lies under it, else what starts
- * within their span); a top-centre or top-right member that going down would reach the crosshair moved sideways the
- * least it can to stay above it, else beside it as high as it can, else on under it; a line over the action bar that the
- * crosshair holds on the top band moved sideways off it; and the XP slot given to one claimant.
+ * too close to one placed before it or covers a vanilla box or a box an earlier stack placed. Vanilla's boss bars never
+ * move: what they would lie on goes under them. The members that come and go in seconds are placed after all that stay,
+ * so none of these moves when one shows. A top member that going down would reach the crosshair or the action bar moves
+ * sideways the least it can to stay above them, else beside the crosshair as high as it can. The boss-bar rows stand under
+ * vanilla's bars, unless they would take the bars' column onto what lies under it: then they go aside like that. A member
+ * under the crosshair that would go down onto the action bar moves sideways, as does a line over the action bar that the
+ * crosshair holds on something; a bottom-left member that would climb onto the top band goes beside it, and the XP slot is
+ * given to one claimant. A member with a compact shape takes it where it then ends higher.
  */
 public final class HudPacker {
 	/** Stand-ins for vanilla's own occupants of the XP slot. */
@@ -34,25 +34,33 @@ public final class HudPacker {
 	public static final int VANILLA_EXPERIENCE_PRIORITY = 9;
 	/** A member that still collides after this many moves stays where the last move put it. */
 	static final int MAX_MOVES = 8;
-	/** What the boss-bar stack keeps between itself and the column it clears, and what stops it on the right. */
-	static final int BOSS_BAR_CLEARANCE = 4;
+	/** Where the bars' column ends (the stamina and energy bars, the skill bar): what starts right of it may go aside. */
+	static final int COLUMN_END = CoreHudLayout.SKILL_BAR_X + CoreHudLayout.SKILL_BAR_BAND;
 
 	/**
 	 * The order stacks pack in. A later stack keeps off the boxes the earlier ones placed, where it really covers one: the
 	 * bottom-left corner moves up from the hotbar's side slots on a narrow screen, and the lines over the action bar from it.
+	 * What stands left of the crosshair comes after the bars' column, which it may reach at 427 wide: it never moves the
+	 * skill bar.
 	 */
 	static final List<HudStack> PACK_ORDER = List.of(HudStack.HOTBAR_RIGHT, HudStack.HOTBAR_LEFT, HudStack.CROSSHAIR_RIGHT,
-			HudStack.CROSSHAIR_LEFT, HudStack.CROSSHAIR_BELOW, HudStack.TOP_LEFT, HudStack.TOP_RIGHT, HudStack.TOP_CENTRE,
+			HudStack.CROSSHAIR_BELOW, HudStack.TOP_LEFT, HudStack.CROSSHAIR_LEFT, HudStack.TOP_RIGHT, HudStack.TOP_CENTRE,
 			HudStack.BOTTOM_LEFT, HudStack.MESSAGES);
+	private static final Set<HudStack> TOP = EnumSet.of(HudStack.TOP_LEFT, HudStack.TOP_CENTRE, HudStack.TOP_RIGHT);
+	private static final Set<HudStack> BESIDE_HOTBAR = EnumSet.of(HudStack.HOTBAR_RIGHT, HudStack.HOTBAR_LEFT);
+	private static final Set<HudStack> ROUND_CROSSHAIR = EnumSet.of(HudStack.CROSSHAIR_RIGHT, HudStack.CROSSHAIR_LEFT,
+			HudStack.CROSSHAIR_BELOW);
 
 	/**
 	 * Members in placing order: tier, the core before add-ons, the one whose default box the stack reaches first (the upper
-	 * one in a stack that goes down), then by id. {@code starts}: each member's reserved box at its default place.
+	 * one in a stack that goes down), the left one, then by id. {@code starts}: each member's reserved box at its default
+	 * place.
 	 */
 	static Comparator<HudSpec> order(HudStack stack, Map<String, HudBox> starts) {
 		return Comparator.comparing(HudSpec::tier)
 				.thenComparing(spec -> !spec.isCore())
 				.thenComparingInt(spec -> lead(starts.get(spec.id()), stack))
+				.thenComparingInt(spec -> starts.get(spec.id()).x())
 				.thenComparing(HudSpec::id);
 	}
 
@@ -68,12 +76,9 @@ public final class HudPacker {
 
 	private HudPacker() {}
 
-	/**
-	 * {@code bossBarShift}: how far right the boss-bar stack is drawn ({@link #bossBarShift(HudBox, List, List, int)});
-	 * {@code bossBars}: its box there, vanilla's bars and the members' boss-bar rows.
-	 */
-	public record Result(Map<String, HudBox> packed, Map<String, HudBox> defaults, Set<String> slotLosers,
-			String slotWinner, boolean hidesVanillaExperience, boolean hidesJumpMeter, int bossBarShift, HudBox bossBars) {
+	/** {@code compacted}: the members packed in their compact shape, their default box that shape's. */
+	public record Result(Map<String, HudBox> packed, Map<String, HudBox> defaults, Set<String> compacted, Set<String> slotLosers,
+			String slotWinner, boolean hidesVanillaExperience, boolean hidesJumpMeter) {
 		/** How far packing moved this member's box: 0, 0 for one it left alone or never saw. */
 		public int[] shift(String id) {
 			HudBox at = packed.get(id);
@@ -125,14 +130,13 @@ public final class HudPacker {
 				starts.put(spec.id(), spec.reserved(frame));
 			}
 		}
-		Stacks stacks = packStacks(frame, members, starts, FIND_SHIFT, Map.of(), true);
-		if (stacks.barsOnColumn()) {
-			// the bars went as far right as they may and still lie on the column: what they lie on goes down under them,
-			// the whole column where it then still ends above what lies under it, else what starts within the bars' span
-			Stacks whole = packStacks(frame, members, starts, stacks.bossShift(), stacks.packed(), true);
-			List<HudSpec> column = members.getOrDefault(HudStack.TOP_LEFT, List.of());
-			stacks = columnFits(column, starts, whole.packed(), under(frame, members, stacks.packed())) ? whole
-					: packStacks(frame, members, starts, stacks.bossShift(), stacks.packed(), false);
+		Stacks stacks = packStacks(frame, members, starts, false);
+		boolean rows = members.getOrDefault(HudStack.TOP_CENTRE, List.of()).stream().anyMatch(HudSpec::bossBarRows);
+		if (rows && !columnFits(frame, members, stacks)) {
+			Stacks aside = packStacks(frame, members, starts, true);
+			if (aside.rowsClear()) {
+				stacks = aside;
+			}
 		}
 
 		claimants.sort(Comparator.comparingInt(HudSpec::xpSlot).thenComparing(HudSpec::id));
@@ -149,246 +153,151 @@ public final class HudPacker {
 		boolean hidesExperience = modWins || !movedShownClaimants.isEmpty();
 		int hidingPriority = Math.min(modWins ? best.xpSlot() : Integer.MAX_VALUE, movedBest);
 		boolean hidesJump = frame.jumpableVehicle() && hidingPriority < JUMP_METER_PRIORITY;
-		return new Result(stacks.packed(), stacks.defaults(), losers, winner, hidesExperience, hidesJump, stacks.bossShift(),
-				stacks.bossBars());
+		return new Result(stacks.packed(), stacks.defaults(), stacks.compacted(), losers, winner, hidesExperience, hidesJump);
 	}
 
+	/** The stacks packed; {@code rowsClear}: whether the boss-bar rows found a free place. */
+	private record Stacks(Map<String, HudBox> packed, Map<String, HudBox> defaults, Set<String> compacted, boolean rowsClear) {}
+
 	/**
-	 * Whether the top-left column as packed still ends above what lies under it ({@link #under}): no box of what stays in
-	 * it goes down past the top of one of those boxes it crosses (at 480 wide the bars' band crosses the crosshair's).
-	 * Neither a member that comes and goes nor a last row that hangs under another one (the classic toggles under the
-	 * skill bar) decides it.
+	 * Every stack in {@link #PACK_ORDER}: the members that stay, then those that come and go ({@link HudTier#TRANSIENT}).
+	 * The boss-bar rows come before them all, right under vanilla's boss bars; with {@code rowsAside} in their stack's own
+	 * turn, after the top-left column. At the top right what stands over the action bar comes before what stands beside it:
+	 * pushed down that far, the pair then ends beside the action bar and not on it.
 	 */
-	static boolean columnFits(List<HudSpec> column, Map<String, HudBox> starts, Map<String, HudBox> packed,
-			List<HudBox> under) {
-		for (HudSpec spec : column) {
-			if (spec.tier() == HudTier.TRANSIENT || hangsUnderLastRow(spec, column, starts)) {
-				continue;
+	private static Stacks packStacks(HudFrame frame, Map<HudStack, List<HudSpec>> members, Map<String, HudBox> starts,
+			boolean rowsAside) {
+		Map<String, HudBox> packed = new HashMap<>();
+		Map<String, HudBox> defaults = new HashMap<>();
+		Set<String> compacted = new HashSet<>();
+		Map<HudStack, List<HudBox>> placedIn = new EnumMap<>(HudStack.class);
+		Map<HudStack, List<HudBox>> drawnIn = new EnumMap<>(HudStack.class);
+		List<HudSpec> order = new ArrayList<>();
+		for (HudStack stack : PACK_ORDER) {
+			List<HudSpec> inOrder = new ArrayList<>(members.getOrDefault(stack, List.of()));
+			inOrder.sort(order(stack, starts));
+			if (stack == HudStack.TOP_RIGHT) {
+				inOrder.sort(Comparator.comparing((HudSpec spec) -> !crossesX(starts.get(spec.id()), frame.ref(HudRef.ACTION_BAR))));
 			}
+			order.addAll(inOrder);
+		}
+		// stable sorts: all else stays in the stacks' order
+		order.sort(Comparator.comparing((HudSpec spec) -> spec.tier() == HudTier.TRANSIENT));
+		if (!rowsAside) {
+			order.sort(Comparator.comparing((HudSpec spec) -> !spec.bossBarRows()));
+		}
+		boolean rowsClear = true;
+		for (HudSpec spec : order) {
+			HudStack stack = spec.stack().resolve(frame.mainArmRight());
 			HudBox start = starts.get(spec.id());
-			HudBox box = packed.get(spec.id());
-			for (HudBox floor : under) {
-				if (!box.isEmpty() && !floor.isEmpty() && crossesX(box, floor) && box.bottom() > start.bottom()
-						&& box.bottom() > floor.y()) {
-					return false;
+			List<HudBox> against = obstacles(stack, frame);
+			// the skill bar reserves its whole band: against the other stacks' boxes, and for what stands round the crosshair,
+			// only what it draws of it counts
+			HudBox drawn = spec.tier() == HudTier.LAST ? spec.box(frame) : null;
+			Map<HudStack, List<HudBox>> before = ROUND_CROSSHAIR.contains(stack) ? drawnIn : placedIn;
+			before.forEach((other, boxes) -> {
+				// a top stack too long for the screen ends on what stands beside the hotbar, not under it
+				if (other != stack && !(TOP.contains(stack) && BESIDE_HOTBAR.contains(other))) {
+					boxes.stream().filter(box -> drawn == null || crossesX(drawn, box)).forEach(against::add);
+				}
+			});
+			List<HudBox> placed = placedIn.computeIfAbsent(stack, key -> new ArrayList<>());
+			HudBox box = settle(start, against, placed, boxesOf(TOP, before), stack, frame);
+			HudBox compact = spec.compact(frame);
+			if (compact != null) {
+				HudBox compactBox = settle(compact, against, placed, boxesOf(TOP, before), stack, frame);
+				if (compactBox.bottom() < box.bottom()) {
+					start = compact;
+					box = compactBox;
+					compacted.add(spec.id());
 				}
 			}
+			if (spec.bossBarRows()) {
+				rowsClear &= clearOf(box, against, placed, stack) && isAboveOrBesideCrosshair(box, frame, stack);
+			}
+			defaults.put(spec.id(), start);
+			packed.put(spec.id(), box);
+			placed.add(box);
+			drawnIn.computeIfAbsent(stack, key -> new ArrayList<>()).add(drawn == null ? box : drawn.moved(0, box.y() - start.y()));
 		}
-		return true;
+		return new Stacks(packed, defaults, compacted, rowsClear);
 	}
 
-	/**
-	 * What the top-left column going down under the boss bars must not reach: the crosshair's area, the action bar, the
-	 * status rows with the hotbar under them, and the bottom-left corner and the lines over the action bar where they were
-	 * packed with the column still in its place ({@code packed}).
-	 */
-	static List<HudBox> under(HudFrame frame, Map<HudStack, List<HudSpec>> members, Map<String, HudBox> packed) {
-		HudBox hotbar = frame.ref(HudRef.HOTBAR);
-		List<HudBox> boxes = new ArrayList<>(List.of(crosshairArea(frame), frame.ref(HudRef.ACTION_BAR), HudBox.ofEdges(
-				hotbar.x(), Math.min(hotbar.y(), frame.ref(HudRef.STATUS_TOP).y()), hotbar.right(), hotbar.bottom())));
-		for (HudStack stack : List.of(HudStack.BOTTOM_LEFT, HudStack.MESSAGES)) {
-			for (HudSpec spec : members.getOrDefault(stack, List.of())) {
-				boxes.add(packed.get(spec.id()));
-			}
+	/** Where a member of the stack goes from {@code start}: along the stack's direction, else aside by its band's rule. */
+	private static HudBox settle(HudBox start, List<HudBox> against, List<HudBox> placed, List<HudBox> top, HudStack stack,
+			HudFrame frame) {
+		HudBox moved = place(start, against, placed, stack, reach(stack, frame));
+		return switch (stack) {
+			case TOP_CENTRE, TOP_RIGHT, TOP_LEFT -> !moved.equals(start) && (reachesCrosshair(moved, crosshairArea(frame))
+					|| !above(moved, frame, 0)) ? aside(start, moved, against, placed, stack, frame) : moved;
+			case CROSSHAIR_LEFT -> coversAny(start, top) ? underTop(start, top, frame) : moved;
+			case CROSSHAIR_BELOW -> underAside(start, moved, against, placed, frame);
+			case BOTTOM_LEFT -> cornerAside(start, moved, against, placed, top, frame);
+			case MESSAGES -> lineAside(start, moved, against, placed, top, frame);
+			default -> moved;
+		};
+	}
+
+	/** The boxes the {@code stacks} placed so far. */
+	private static List<HudBox> boxesOf(Set<HudStack> stacks, Map<HudStack, List<HudBox>> placedIn) {
+		List<HudBox> boxes = new ArrayList<>();
+		for (HudStack stack : stacks) {
+			boxes.addAll(placedIn.getOrDefault(stack, List.of()));
 		}
 		return boxes;
 	}
 
-	private static boolean hangsUnderLastRow(HudSpec spec, List<HudSpec> column, Map<String, HudBox> starts) {
-		if (spec.tier() != HudTier.LAST) {
-			return false;
-		}
-		HudBox box = starts.get(spec.id());
-		for (HudSpec other : column) {
-			HudBox row = starts.get(other.id());
-			if (other != spec && other.tier() == HudTier.LAST && crossesX(box, row) && box.y() >= row.bottom()) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	/** {@link #packStacks}: no move given, it finds the boss bars' own. */
-	private static final int FIND_SHIFT = -1;
-
-	/** The stacks packed: {@code barsOnColumn}, whether the boss bars where they are drawn lie on a top-left box. */
-	private record Stacks(Map<String, HudBox> packed, Map<String, HudBox> defaults, int bossShift, HudBox bossBars,
-			boolean barsOnColumn) {}
-
 	/**
-	 * Every stack in {@link #PACK_ORDER}. {@code heldShift}: the boss bars' move an earlier packing found, which they keep,
-	 * the top-left column packing under them where they are drawn; {@link #FIND_SHIFT} to find the move. {@code before}:
-	 * that packing's boxes: what lay under a column member the bars take down stays under it, as the room it leaves
-	 * stays clear for the members placed after it. {@code wholeColumn}: every column member keeps off the held bars, else
-	 * only one whose default box starts within their span, where vanilla draws them.
+	 * Whether the bars' column as packed ends above what lies under it where it is drawn: the crosshair's area, the action
+	 * bar, and the hotbar with the status rows. Members that come and go do not decide it.
 	 */
-	private static Stacks packStacks(HudFrame frame, Map<HudStack, List<HudSpec>> members, Map<String, HudBox> starts,
-			int heldShift, Map<String, HudBox> before, boolean wholeColumn) {
-		Map<String, HudBox> packed = new HashMap<>();
-		Map<String, HudBox> defaults = new HashMap<>();
-		Map<HudStack, List<HudBox>> placedIn = new EnumMap<>(HudStack.class);
-		List<HudBox> earlier = new ArrayList<>();
-		// vanilla's bars and the boss-bar rows under them (and under the effect icons a row would reach) move right as one,
-		// then the other members pack under them
-		HudBox vanilla = frame.ref(HudRef.BOSS_BARS);
-		List<HudSpec> centre = new ArrayList<>(members.getOrDefault(HudStack.TOP_CENTRE, List.of()));
-		centre.sort(order(HudStack.TOP_CENTRE, starts));
-		List<HudSpec> rowSpecs = new ArrayList<>();
-		List<HudBox> rows = new ArrayList<>();
-		HudBox stackBox = vanilla;
-		for (HudSpec spec : centre) {
-			if (spec.bossBarRows()) {
-				HudBox row = place(starts.get(spec.id()), List.of(vanilla, frame.ref(HudRef.EFFECTS)), rows, HudStack.TOP_CENTRE);
-				rowSpecs.add(spec);
-				rows.add(row);
-				stackBox = stackBox.union(row);
-			}
-		}
-		int bossShift = 0;
-		HudBox bossBars = HudBox.EMPTY;
-		HudBox heldBars = heldShift != FIND_SHIFT ? stackBox.moved(heldShift, 0) : HudBox.EMPTY;
-		for (HudStack stack : PACK_ORDER) {
-			List<HudSpec> inOrder = new ArrayList<>(stack == HudStack.TOP_CENTRE ? centre : members.getOrDefault(stack, List.of()));
-			if (inOrder.isEmpty() && stack != HudStack.TOP_CENTRE) {
+	private static boolean columnFits(HudFrame frame, Map<HudStack, List<HudSpec>> members, Stacks stacks) {
+		for (HudSpec spec : members.getOrDefault(HudStack.TOP_LEFT, List.of())) {
+			HudBox start = stacks.defaults().get(spec.id());
+			if (spec.tier() == HudTier.TRANSIENT || start.x() >= COLUMN_END) {
 				continue;
 			}
-			inOrder.sort(order(stack, starts));
-			List<HudBox> obstacles;
-			List<HudBox> placed = new ArrayList<>();
-			if (stack == HudStack.TOP_CENTRE) {
-				List<HudBox> ahead = new ArrayList<>(placedIn.getOrDefault(HudStack.TOP_RIGHT, List.of()));
-				ahead.add(frame.ref(HudRef.EFFECTS));
-				bossShift = heldShift != FIND_SHIFT ? heldShift
-						: bossBarShift(stackBox, placedIn.getOrDefault(HudStack.TOP_LEFT, List.of()), ahead, frame.width());
-				bossBars = stackBox.moved(bossShift, 0);
-				// the other members go under the rows both where vanilla puts them and where they are drawn: a move never lifts one;
-				// they keep off the effect icons as the rows do
-				obstacles = new ArrayList<>();
-				obstacles.add(vanilla.union(vanilla.moved(bossShift, 0)));
-				obstacles.add(frame.ref(HudRef.EFFECTS));
-				for (int i = 0; i < rowSpecs.size(); i++) {
-					String id = rowSpecs.get(i).id();
-					HudBox row = rows.get(i).moved(bossShift, 0);
-					defaults.put(id, starts.get(id));
-					packed.put(id, row);
-					placed.add(row);
-					obstacles.add(rows.get(i).union(row));
-				}
-				inOrder.removeAll(rowSpecs);
-			}
-			else {
-				obstacles = obstacles(stack, frame);
-				if (stack == HudStack.TOP_RIGHT && !heldBars.isEmpty()) {
-					// the column moved under the bars may leave the top-right stack room in their rows,
-					// which it no longer sees
-					obstacles.add(heldBars);
-				}
-				else if (stack == HudStack.TOP_RIGHT) {
-					// the bars and their rows where vanilla puts them: they move only right, as far as what this stack
-					// places beside them lets them
-					obstacles.add(vanilla);
-					obstacles.addAll(rows);
-				}
-			}
-			obstacles.addAll(earlier);
-			for (HudSpec spec : inOrder) {
-				HudBox start = starts.get(spec.id());
-				List<HudBox> against = obstacles;
-				if (stack == HudStack.TOP_LEFT && !heldBars.isEmpty() && (wholeColumn || start.x() >= stackBox.x())) {
-					against = new ArrayList<>(obstacles);
-					against.add(heldBars);
-				}
-				HudBox box = place(start, against, placed, stack, reach(stack, frame));
-				if (ROUND_CROSSHAIR.contains(stack) && !box.equals(start) && reachesCrosshair(box, crosshairArea(frame))) {
-					box = aside(start, box, against, placed, stack, frame);
-				}
-				else if (stack == HudStack.MESSAGES) {
-					box = lineAside(start, box, against, placed, topBand(placedIn), frame);
-				}
-				HudBox was = stack == HudStack.TOP_LEFT ? before.get(spec.id()) : null;
-				if (was != null && box.y() > was.y()) {
-					obstacles.add(HudBox.ofEdges(was.x(), was.y(), was.right(), box.y()));
-				}
-				defaults.put(spec.id(), start);
-				packed.put(spec.id(), box);
-				placed.add(box);
-			}
-			placedIn.put(stack, placed);
-			earlier.addAll(placed);
-		}
-		boolean barsOnColumn = false;
-		for (HudBox box : placedIn.getOrDefault(HudStack.TOP_LEFT, List.of())) {
-			barsOnColumn |= box.overlaps(bossBars);
-		}
-		return new Stacks(packed, defaults, bossShift, bossBars, barsOnColumn);
-	}
-
-	/**
-	 * How far right the boss-bar stack moves this pass ({@code stack}: its box where vanilla draws it, its rows under it
-	 * included): just far enough to clear by {@link #BOSS_BAR_CLEARANCE} each top-left {@code column} box that reaches into
-	 * its rows, and no farther than the screen's edge and, on its rows, what lies ahead of it allow: the {@code ahead}
-	 * boxes (vanilla's effect icons, the top-right stack) and a column box that starts past its right end. Never left and
-	 * never down: 0 when no column box is in its way, or when something ahead already touches it.
-	 */
-	static int bossBarShift(HudBox stack, List<HudBox> column, List<HudBox> ahead, int screenWidth) {
-		if (stack.isEmpty()) {
-			return 0;
-		}
-		int wanted = 0;
-		int room = screenWidth - stack.right();
-		for (HudBox box : column) {
-			if (box.isEmpty() || !crossesY(box, stack)) {
-				continue;
-			}
-			if (box.x() < stack.right()) {
-				wanted = Math.max(wanted, box.right() + BOSS_BAR_CLEARANCE - stack.x());
-			}
-			else {
-				room = Math.min(room, box.x() - BOSS_BAR_CLEARANCE - stack.right());
+			HudBox drawn = (stacks.compacted().contains(spec.id()) ? start : spec.box(frame))
+					.moved(0, stacks.packed().get(spec.id()).y() - start.y());
+			if (reachesCrosshair(drawn, crosshairArea(frame)) || !above(drawn, frame, 0)) {
+				return false;
 			}
 		}
-		if (wanted == 0) {
-			return 0;
-		}
-		for (HudBox box : ahead) {
-			if (!box.isEmpty() && crossesY(box, stack)) {
-				room = Math.min(room, box.x() - BOSS_BAR_CLEARANCE - stack.right());
-			}
-		}
-		return Math.max(0, Math.min(wanted, room));
+		return true;
 	}
 
 	static HudBox place(HudBox start, List<HudBox> obstacles, List<HudBox> placed, HudStack stack) {
 		return place(start, obstacles, placed, stack, NO_REACH);
 	}
 
-	/** The top stacks whose members may pile down to the crosshair; the top-left column follows {@link #columnFits}. */
-	static final Set<HudStack> ROUND_CROSSHAIR = Set.of(HudStack.TOP_CENTRE, HudStack.TOP_RIGHT);
-
 	/** Whether a box over the crosshair's {@code area} goes down onto it or past its top. */
 	static boolean reachesCrosshair(HudBox box, HudBox area) {
 		return crossesX(box, area) && box.bottom() > area.y();
 	}
 
+	private static boolean isAboveOrBesideCrosshair(HudBox box, HudFrame frame, HudStack stack) {
+		return !reachesCrosshair(box, crosshairArea(frame)) && above(box, frame, stack.gap());
+	}
+
 	/**
-	 * Where a top-centre or top-right member goes whose move down from {@code start} ends on or past the crosshair
-	 * ({@code down}): the fewest pixels sideways, the right first, to where its move down from its default height ends
-	 * above the crosshair's area, clear of what it keeps off (the effect icons among them); where none does, to where it
-	 * ends beside the area highest, still above the action bar and the hotbar with the status rows where it is over them;
-	 * where neither is, on under the crosshair.
+	 * Where a top member goes whose move down from {@code start} ends on or past the crosshair, or on the action bar
+	 * ({@code down}): the fewest pixels sideways, the right first, to where its move down from its default height ends above
+	 * the crosshair's area, clear of what it keeps off; where none does, to where it ends beside the area highest, still
+	 * above the action bar where it is over it; where neither is, on under the crosshair (a top-left member stays where it
+	 * went down to).
 	 */
 	private static HudBox aside(HudBox start, HudBox down, List<HudBox> against, List<HudBox> placed, HudStack stack,
 			HudFrame frame) {
 		HudBox area = crosshairArea(frame);
-		HudBox hotbar = frame.ref(HudRef.HOTBAR);
-		List<HudBox> floors = List.of(frame.ref(HudRef.ACTION_BAR), HudBox.ofEdges(hotbar.x(),
-				Math.min(hotbar.y(), frame.ref(HudRef.STATUS_TOP).y()), hotbar.right(), hotbar.bottom()));
 		List<HudBox> edges = new ArrayList<>(against);
 		edges.addAll(placed);
 		edges.add(area);
+		// what stands in the bars' column stays in it, and what stands right of it out of it
+		int leftmost = stack == HudStack.TOP_LEFT && start.x() >= COLUMN_END ? COLUMN_END : 0;
+		int rightmost = stack == HudStack.TOP_LEFT && start.x() < COLUMN_END ? start.x() : frame.width() - start.w();
 		HudBox beside = null;
 		for (int x : sideways(start, edges, stack.gap())) {
-			if (x < 0 || x + start.w() > frame.width() || x == start.x()) {
+			if (x < leftmost || x > rightmost || x == start.x()) {
 				continue;
 			}
 			HudBox box = place(start.at(x, start.y()), against, placed, stack);
@@ -398,13 +307,12 @@ public final class HudPacker {
 			if (box.bottom() <= area.y()) {
 				return box;
 			}
-			if (!reachesCrosshair(box, area) && above(box, floors, stack.gap(), frame.height())
-					&& (beside == null || box.bottom() < beside.bottom())) {
+			if (isAboveOrBesideCrosshair(box, frame, stack) && (beside == null || box.bottom() < beside.bottom())) {
 				beside = box;
 			}
 		}
-		if (beside != null) {
-			return beside;
+		if (beside != null || stack == HudStack.TOP_LEFT) {
+			return beside != null ? beside : down;
 		}
 		List<HudBox> under = new ArrayList<>(against);
 		under.add(area);
@@ -412,38 +320,115 @@ public final class HudPacker {
 	}
 
 	/**
-	 * Where a line over the action bar goes that its reach holds on the top band reaching down to it ({@code held}: the
-	 * top-left column on a 480x270 screen): the fewest pixels sideways, the right first, to where its move up from its
-	 * default place covers none of the {@code top} band's boxes and nothing the held place does not; where none does, where
-	 * it is held.
+	 * Where a member left of the crosshair goes that lies on what the {@code top} band draws (the skill bar's end at 427
+	 * wide): under it, as long as that is beside the crosshair's area; else it stays, its end on the bar's.
+	 */
+	private static HudBox underTop(HudBox start, List<HudBox> top, HudFrame frame) {
+		int foot = top.stream().filter(start::overlaps).mapToInt(HudBox::bottom).max().orElse(start.y());
+		HudBox under = start.at(start.x(), foot + HudStack.CROSSHAIR_LEFT.gap());
+		return under.bottom() <= crosshairArea(frame).bottom() && !coversAny(under, top) ? under : start;
+	}
+
+	/**
+	 * Where a member under the crosshair goes that its move down ({@code down}) takes onto the action bar or the hotbar with
+	 * the status rows: the fewest pixels sideways, the right first, to where it ends above them, clear of what it keeps off;
+	 * where none does, to where it went down to.
+	 */
+	private static HudBox underAside(HudBox start, HudBox down, List<HudBox> against, List<HudBox> placed, HudFrame frame) {
+		if (down.equals(start) || above(down, frame, 0)) {
+			return down;
+		}
+		HudStack stack = HudStack.CROSSHAIR_BELOW;
+		List<HudBox> edges = new ArrayList<>(against);
+		edges.addAll(placed);
+		for (int x : sideways(start, edges, stack.gap())) {
+			if (x < 0 || x + start.w() > frame.width()) {
+				continue;
+			}
+			HudBox box = place(start.at(x, start.y()), against, placed, stack);
+			if (clearOf(box, against, placed, stack) && above(box, frame, 0)) {
+				return box;
+			}
+		}
+		return down;
+	}
+
+	/**
+	 * Where a line over the action bar goes that its reach holds ({@code held}) on something it keeps off: the action bar (a
+	 * tall one on a 480x270 screen), the top band reaching down to it, a line before it. The fewest pixels sideways, the
+	 * right first, to where its move up from its default place, beside the crosshair as high as that, ends clear; where none
+	 * does and it is held on the action bar or on one of the {@code top} band, to where it covers neither and nothing the
+	 * held place does not; else where it is held.
 	 */
 	private static HudBox lineAside(HudBox start, HudBox held, List<HudBox> against, List<HudBox> placed, List<HudBox> top,
 			HudFrame frame) {
-		if (!coversAny(held, top)) {
+		HudStack stack = HudStack.MESSAGES;
+		if (clearOf(held, against, placed, stack)) {
 			return held;
 		}
-		HudStack stack = HudStack.MESSAGES;
+		List<HudBox> off = new ArrayList<>(top);
+		off.addAll(obstacles(stack, frame));
+		HudBox area = crosshairArea(frame);
 		List<HudBox> edges = new ArrayList<>(against);
 		edges.addAll(placed);
+		edges.add(area);
+		HudBox lesser = null;
 		for (int x : sideways(start, edges, stack.gap())) {
 			if (x < 0 || x + start.w() > frame.width() || x == start.x()) {
 				continue;
 			}
-			HudBox box = place(start.at(x, start.y()), against, placed, stack, reach(stack, frame));
-			if (!coversAny(box, top) && coversNoMore(box, held, against, placed, stack)) {
+			HudBox beside = start.at(x, start.y());
+			HudBox box = place(beside, against, placed, stack, crossesX(beside, area) ? reach(stack, frame) : area.y());
+			if (clearOf(box, against, placed, stack)) {
 				return box;
 			}
+			if (lesser == null && coversAny(held, off) && !coversAny(box, off) && coversNoMore(box, held, against, placed, stack)) {
+				lesser = box;
+			}
 		}
-		return held;
+		return lesser != null ? lesser : held;
 	}
 
-	/** The boxes the top stacks placed. */
-	private static List<HudBox> topBand(Map<HudStack, List<HudBox>> placedIn) {
-		List<HudBox> boxes = new ArrayList<>();
-		for (HudStack stack : List.of(HudStack.TOP_LEFT, HudStack.TOP_CENTRE, HudStack.TOP_RIGHT)) {
-			boxes.addAll(placedIn.getOrDefault(stack, List.of()));
+	/**
+	 * Where a bottom-left member goes that the top band leaves no room over the corner ({@code up}: past a box of it, or off
+	 * the screen): beside, the fewest pixels up and then sideways, to where it is clear and under the band; where no such
+	 * place is, it stays in its corner, moved up by what else is there.
+	 */
+	private static HudBox cornerAside(HudBox start, HudBox up, List<HudBox> against, List<HudBox> placed, List<HudBox> top,
+			HudFrame frame) {
+		if (isUnder(up, top)) {
+			return up;
 		}
-		return boxes;
+		HudStack stack = HudStack.BOTTOM_LEFT;
+		List<HudBox> edges = new ArrayList<>(against);
+		edges.addAll(placed);
+		HudBox best = null;
+		for (int x : sideways(start, edges, stack.gap())) {
+			if (x < 0 || x + start.w() > frame.width()) {
+				continue;
+			}
+			HudBox box = place(start.at(x, start.y()), against, placed, stack);
+			if (isUnder(box, top) && clearOf(box, against, placed, stack) && !box.overlaps(crosshairArea(frame))
+					&& (best == null || box.y() > best.y())) {
+				best = box;
+			}
+		}
+		if (best != null) {
+			return best;
+		}
+		List<HudBox> corner = new ArrayList<>(against);
+		corner.removeAll(top);
+		return place(start, corner, placed, stack);
+	}
+
+	/** Whether the box lies on the screen under each of the {@code top} band's boxes it crosses. */
+	private static boolean isUnder(HudBox box, List<HudBox> top) {
+		for (HudBox other : top) {
+			if (!other.isEmpty() && crossesX(box, other) && box.y() < other.bottom()) {
+				return false;
+			}
+		}
+		return box.y() >= 0;
 	}
 
 	/**
@@ -486,14 +471,13 @@ public final class HudPacker {
 		return true;
 	}
 
-	/** Whether the box ends on the screen, by the gap above each of {@code floors} it is over. */
-	private static boolean above(HudBox box, List<HudBox> floors, int gap, int screenHeight) {
-		for (HudBox floor : floors) {
-			if (!floor.isEmpty() && crossesX(box, floor) && box.bottom() + gap > floor.y()) {
-				return false;
-			}
-		}
-		return box.bottom() <= screenHeight;
+	/**
+	 * Whether the box ends on the screen and, over the action bar, by the gap above it: that bar stands over the hotbar and
+	 * the status rows, as wide as they are.
+	 */
+	private static boolean above(HudBox box, HudFrame frame, int gap) {
+		HudBox actionBar = frame.ref(HudRef.ACTION_BAR);
+		return box.bottom() <= frame.height() && !(crossesX(box, actionBar) && box.bottom() + gap > actionBar.y());
 	}
 
 	private static boolean clearOf(HudBox box, List<HudBox> obstacles, List<HudBox> placed, HudStack stack) {
@@ -518,7 +502,7 @@ public final class HudPacker {
 	 */
 	static HudBox crosshairArea(HudFrame frame) {
 		HudBox area = new HudBox(frame.width() / 2 - 16, frame.height() / 2 - 16, 32, 32).union(frame.ref(HudRef.CROSSHAIR));
-		if (frame.attackIndicator() == AttackIndicatorStatus.CROSSHAIR) {
+		if (frame.attackIndicatorAt() == HudRef.CROSSHAIR) {
 			area = area.union(HudRefs.crosshairIndicator(frame));
 		}
 		return area;
@@ -537,7 +521,7 @@ public final class HudPacker {
 			return NO_REACH;
 		}
 		int foot = frame.ref(HudRef.CROSSHAIR).bottom();
-		if (frame.attackIndicator() == AttackIndicatorStatus.CROSSHAIR) {
+		if (frame.attackIndicatorAt() == HudRef.CROSSHAIR) {
 			foot = Math.max(foot, HudRefs.crosshairIndicator(frame).bottom());
 		}
 		return foot;
@@ -632,19 +616,19 @@ public final class HudPacker {
 		return moved ? 0 : rowHeight;
 	}
 
-	/**
-	 * The vanilla boxes a stack keeps clear of this frame. {@link HudStack#TOP_CENTRE}'s are the boss bars where the pass
-	 * draws them ({@link Result#bossBars}), so {@link #pack} gives them.
-	 */
+	/** The vanilla boxes a stack keeps clear of this frame. */
 	public static List<HudBox> obstacles(HudStack stack, HudFrame frame) {
 		List<HudBox> boxes = new ArrayList<>();
 		switch (stack) {
-			case TOP_LEFT, TOP_RIGHT -> boxes.add(frame.ref(HudRef.EFFECTS));
+			case TOP_LEFT, TOP_RIGHT, TOP_CENTRE -> {
+				boxes.add(frame.ref(HudRef.EFFECTS));
+				boxes.add(frame.ref(HudRef.BOSS_BARS));
+			}
 			case MESSAGES -> boxes.add(frame.ref(HudRef.ACTION_BAR));
 			case HOTBAR_RIGHT, HOTBAR_LEFT -> {
 				boxes.add(frame.ref(HudRef.HOTBAR));
 				boolean mainSide = (stack == HudStack.HOTBAR_RIGHT) == frame.mainArmRight();
-				if (mainSide && frame.attackIndicator() == AttackIndicatorStatus.HOTBAR) {
+				if (mainSide && frame.attackIndicatorAt() == HudRef.HOTBAR) {
 					boxes.add(frame.ref(HudRef.HOTBAR_MAIN));
 				}
 				if (!mainSide && frame.offhandHeld()) {
@@ -652,11 +636,12 @@ public final class HudPacker {
 				}
 			}
 			case BOTTOM_LEFT -> {
+				boxes.add(frame.ref(HudRef.ACTION_BAR));
 				// on a narrow screen the corner reaches the hotbar's side slots, or the hotbar and the status column over it
 				HudBox hotbar = frame.ref(HudRef.HOTBAR);
 				boxes.add(HudBox.ofEdges(hotbar.x(), Math.min(hotbar.y(), frame.ref(HudRef.STATUS_TOP).y()), hotbar.right(),
 						hotbar.bottom()));
-				if (frame.attackIndicator() == AttackIndicatorStatus.HOTBAR) {
+				if (frame.attackIndicatorAt() == HudRef.HOTBAR) {
 					boxes.add(frame.ref(HudRef.HOTBAR_MAIN));
 				}
 				if (frame.offhandHeld()) {
@@ -666,7 +651,7 @@ public final class HudPacker {
 			case CROSSHAIR_RIGHT, CROSSHAIR_LEFT -> boxes.add(frame.ref(HudRef.CROSSHAIR));
 			case CROSSHAIR_BELOW -> {
 				boxes.add(frame.ref(HudRef.CROSSHAIR));
-				if (frame.attackIndicator() == AttackIndicatorStatus.CROSSHAIR) {
+				if (frame.attackIndicatorAt() == HudRef.CROSSHAIR) {
 					boxes.add(HudRefs.crosshairIndicator(frame));
 				}
 			}
