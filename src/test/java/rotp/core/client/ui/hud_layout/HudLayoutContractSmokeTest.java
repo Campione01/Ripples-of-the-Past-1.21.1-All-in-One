@@ -216,6 +216,7 @@ public final class HudLayoutContractSmokeTest {
 		resolveBoxHoldsWhatItDraws();
 		vanillaBossBarsNeverMove();
 		columnGoesUnderTheBossBars();
+		columnStandsStillAtTheSmallest();
 		skillBarKeepsItsHeight();
 		staminaNumberGoesUnderItsBar();
 		List<String> report = new ArrayList<>();
@@ -982,6 +983,67 @@ public final class HudLayoutContractSmokeTest {
 		Map<String, HudBox> withoutTransient = placed(specs, frame, steady);
 		withoutTransient.forEach((id, box) -> expect(TRANSIENT.contains(id) || box.equals(shown.get(id)),
 				id + " moves when an element that comes and goes in seconds shows", scenario));
+		if (overtimeRows > 0) {
+			columnStandsStill(specs, frame, scenario);
+		}
+	}
+
+	/**
+	 * With an add-on's boss-bar rows up, the rows and the bars' column stay where they are when the skill bar's height changes,
+	 * by a key row or by warnings, and what stands over the energy bar stays when that comes or goes (Hamon's at 0 energy).
+	 */
+	private static void columnStandsStill(List<HudSpec> specs, HudFrameState frame, Scenario scenario) {
+		HudPacker.Result packed = HudPacker.pack(frame, specs, HudSpec::visible, id -> false);
+		int rows = skillBarRows;
+		for (int other = 1; other <= 3; other++) {
+			skillBarRows = other;
+			expectStill(packed, HudPacker.pack(frame, specs, HudSpec::visible, id -> false), specs, Integer.MAX_VALUE,
+					"the skill bar's height changes", scenario);
+		}
+		skillBarRows = rows;
+		HudBox energy = packed.packed().get(CoreHudLayout.POWER_ENERGY);
+		if (energy != null) {
+			expectStill(packed, HudPacker.pack(frame, specs, spec -> spec.visible() && !spec.id().equals(CoreHudLayout.POWER_ENERGY),
+					id -> false), specs, energy.y(), "the energy bar goes", scenario);
+		}
+	}
+
+	/** The boss-bar rows and the column's members packed over {@code above}, but the skill bar and what comes and goes, in one place. */
+	private static void expectStill(HudPacker.Result before, HudPacker.Result after, List<HudSpec> specs, int above, String when,
+			Scenario scenario) {
+		for (HudSpec spec : specs) {
+			HudBox at = before.packed().get(spec.id());
+			if (at != null && (spec.bossBarRows() || spec.stack() == HudStack.TOP_LEFT && spec.tier() != HudTier.TRANSIENT
+					&& spec.tier() != HudTier.LAST && at.y() < above)) {
+				expect(at.equals(after.packed().get(spec.id())), spec.id() + " jumps when " + when, scenario);
+			}
+		}
+	}
+
+	/** TWOH's rows at 427x240, vanilla's own GUI scale at 1440p, 4K and 854x480, where the skill bar once moved the column. */
+	private static void columnStandsStillAtTheSmallest() {
+		ownerStand = OwnerStand.TWOH;
+		for (boolean look : new boolean[] {false, true}) {
+			classic = look;
+			List<HudSpec> specs = new ArrayList<>(coreSpecs());
+			specs.addAll(addonSpecs(look));
+			for (Power power : Power.values()) {
+				for (AddonPower addon : power == Power.NONE ? AddonPower.values() : new AddonPower[] {AddonPower.NONE}) {
+					addonPower = addon;
+					for (int bars = 0; bars <= VANILLA_FIGHTS; bars++) {
+						for (overtimeRows = 1; overtimeRows <= 2; overtimeRows++) {
+							now = new Scenario(427, 240, power, true, true, AttackIndicatorStatus.CROSSHAIR, true, 3, 2, bars, true,
+									Status.HEARTS_AND_ARMOUR, false, Xp.NONE);
+							columnStandsStill(specs, frame(now), now);
+						}
+					}
+				}
+			}
+		}
+		classic = false;
+		overtimeRows = 0;
+		addonPower = AddonPower.NONE;
+		ownerStand = OwnerStand.NONE;
 	}
 
 	/** One scenario as packed: what shows, where it is drawn, and vanilla's boxes. */
@@ -1035,7 +1097,12 @@ public final class HudLayoutContractSmokeTest {
 	 * may grow. The skill bar's at 480x270 in the R775 look are TWOH's, whose bar has three key rows, 12 px deep and with its
 	 * two overtime rows 50, and those of a bar of two key rows with warnings under it, 19 px with the longest French or German
 	 * one and 54 with the longest two. In the classic look they are any Stand's, with the official port's text line and all
-	 * warnings under the bar, up to 56. Under boss bars that mods draw a bar without warnings may have no room either.
+	 * warnings under the bar, up to 56. Under boss bars that mods draw a bar without warnings may have no room either. The
+	 * skill bar does not move TWOH's rows aside, so that the column does not jump with its height: where they stay over a
+	 * column that only the skill bar overruns, its scenes are among these, none of them deeper. The toggles' are TWOH's in the
+	 * classic look under the bars of Cataclysm and the Wither and both overtime rows, 96 for each energy bar at the
+	 * core's classic row (Hamon's, the vampire's, the zombie's, the ultimate lifeform's, Speedwagon's, Spin's for each of its
+	 * four counts of rows): the skill bar ends 1 to 7 px over the screen's foot there, and beside it is only the crosshair's foot.
 	 */
 	private static final Map<String, Limit> KNOWN_NO_ROOM = Map.ofEntries(
 			Map.entry("At 427x240 no room for jojo_ripples:hamon_exercise_done", new Limit(5664, 45)),
@@ -1043,17 +1110,17 @@ public final class HudLayoutContractSmokeTest {
 			Map.entry("At 427x240 no room for jojo_ripples:skill_bar", new Limit(47520, 33)),
 			Map.entry("At 480x270 no room for jojo_ripples:hamon_exercise_done", new Limit(4986, 60)),
 			Map.entry("At 480x270 no room for jojo_ripples:hamon_training", new Limit(184, 22)),
-			Map.entry("At 480x270 no room for jojo_ripples:skill_bar", new Limit(58764, 56)),
-			Map.entry("At 480x270 no room for rotp_rokakaka:exchange_hint", new Limit(168, 15)),
-			Map.entry("At 480x270 no room for rotp_sex_pistols:revolver_ammo", new Limit(2704, 26)),
+			Map.entry("At 480x270 no room for jojo_ripples:skill_bar", new Limit(58368, 56)),
+			Map.entry("At 480x270 no room for rotp_rokakaka:exchange_hint", new Limit(160, 15)),
+			Map.entry("At 480x270 no room for rotp_sex_pistols:revolver_ammo", new Limit(2692, 26)),
 			Map.entry("At 480x270 no room for rotp_t:hole_hint", new Limit(336, 23)),
 			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:hamon_exercise_done", new Limit(5588, 71)),
 			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:hamon_training", new Limit(1244, 76)),
 			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:notifications", new Limit(8, 29)),
-			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:skill_bar", new Limit(80488, 71)),
-			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:stand_toggles", new Limit(768, 15)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:skill_bar", new Limit(80136, 71)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:stand_toggles", new Limit(864, 15)),
 			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:sunset_clock", new Limit(600, 26)),
-			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_rokakaka:exchange_hint", new Limit(2690, 36)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_rokakaka:exchange_hint", new Limit(2666, 35)),
 			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_rokakaka:pairing_bar", new Limit(96, 6)),
 			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_sex_pistols:revolver_ammo", new Limit(7868, 26)),
 			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_spin:progress", new Limit(48, 19)),
@@ -1278,14 +1345,14 @@ public final class HudLayoutContractSmokeTest {
 		}
 	}
 
-	/** Whether the bars' column under vanilla's boss bars with rows at {@code rows} runs onto what lies under it. */
+	/** Whether the bars' column under vanilla's boss bars with rows at {@code rows}, but the skill bar, runs onto what lies under it. */
 	private static boolean columnRunsPast(Scene scene, HudBox rows) {
 		HudFrameState frame = scene.frame();
 		HudSpec fixed = HudSpec.builder(OVERTIME_BARS, "rotp_twoh").anchor(HudAnchor.TOP_CENTRE)
 				.stack(HudStack.TOP_CENTRE, HudTier.INLINE).bossBarRows().box(screen -> rows).build();
 		List<HudSpec> column = new ArrayList<>(List.of(fixed));
 		for (HudSpec spec : scene.specs()) {
-			if (spec.visible() && spec.tier() != HudTier.TRANSIENT && inColumn(spec, scene)) {
+			if (spec.visible() && spec.tier() != HudTier.TRANSIENT && spec.tier() != HudTier.LAST && inColumn(spec, scene)) {
 				column.add(spec);
 			}
 		}
