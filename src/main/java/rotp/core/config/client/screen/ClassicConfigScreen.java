@@ -32,6 +32,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import rotp.core.api.client.AddonSettingsPages;
 import rotp.core.client.itemrender.ItemIconModels;
 import rotp.core.client.sound.resolvebgm.ResolveBgmChoice;
 import rotp.core.client.sound.resolvebgm.ResolveBgmPreview;
@@ -168,7 +169,30 @@ public final class ClassicConfigScreen extends Screen implements ConfigDialogPar
 	}
 
 	private boolean hasTab(String mod, Tab of) {
-		return ClassicConfigLayout.hasTab(mod, of, entriesOf(of));
+		return ClassicConfigLayout.hasTab(mod, of, entriesOf(of))
+				|| pages().stream().anyMatch(page -> page.id().getNamespace().equals(mod) && ClassicConfigLayout.pageTab(page.side()) == of);
+	}
+
+	/** The add-ons' own pages: a world's only while a world's settings are there. */
+	private List<AddonSettingsPages.Page> pages() {
+		List<AddonSettingsPages.Page> pages = new ArrayList<>(AddonSettingsPages.pages(ConfigEntry.Side.CLIENT));
+		if (!serverStore().entries().isEmpty()) {
+			pages.addAll(AddonSettingsPages.pages(ConfigEntry.Side.SERVER));
+		}
+		return pages;
+	}
+
+	// the page may save client settings of its own: they are read again on the way back
+	private void openPage(AddonSettingsPages.Page page) {
+		applyUnsavedChanges();
+		if (clientStore != null && readNotice(clientStore)) {
+			return;
+		}
+		Screen screen = AddonSettingsPages.open(page, this);
+		if (screen != null) {
+			clientStore = null;
+			minecraft.setScreen(screen);
+		}
 	}
 
 	private boolean switchMod(String mod) {
@@ -329,7 +353,8 @@ public final class ClassicConfigScreen extends Screen implements ConfigDialogPar
 				.bounds(width - 66, height - 26, 60, 20).build());
 
 		modsList = new ClassicWidgets.ButtonList(minecraft, 0, 33, 30, height - 66, 18);
-		for (String mod : ClassicConfigLayout.mods(clientStore().entries(), serverStore().entries())) {
+		for (String mod : ClassicConfigLayout.mods(clientStore().entries(), serverStore().entries(),
+				pages().stream().map(page -> page.id().getNamespace()).toList())) {
 			modsList.addEntry(new ClassicWidgets.Row().add(new ModButton(mod), 0, 0));
 		}
 		modsList.setScrollAmount(keptModsScroll);
@@ -385,6 +410,7 @@ public final class ClassicConfigScreen extends Screen implements ConfigDialogPar
 	private void addModSettingsList() {
 		settingsList = new ClassicWidgets.ButtonList(minecraft, 30, 33, width - 30, height - 66, 25);
 		Grid grid = new Grid(settingsList);
+		grid.pages(pages().stream().filter(page -> page.id().getNamespace().equals(modId) && ClassicConfigLayout.pageTab(page.side()) == tab).toList());
 		for (Category category : ClassicConfigLayout.categories(modId, tab, tabStore().entries())) {
 			Component title = categoryTitle(category);
 			if (title != null) {
@@ -531,6 +557,23 @@ public final class ClassicConfigScreen extends Screen implements ConfigDialogPar
 
 		private int slotX(int slot) {
 			return slot == 0 ? width / 2 - 35 - buttonWidth() : width / 2 - 25;
+		}
+
+		/** The mod's own pages, two buttons to a line, each with its small text in its tooltip as a setting's button has. */
+		void pages(List<AddonSettingsPages.Page> pages) {
+			ClassicWidgets.Row row = null;
+			for (AddonSettingsPages.Page page : pages) {
+				if (row == null || row.size() == 2) {
+					row = new ClassicWidgets.Row();
+					list.addEntry(row);
+				}
+				Button.Builder button = Button.builder(page.name(), pressed -> openPage(page)).bounds(0, 0, buttonWidth(), 20);
+				if (!page.smallText().getString().isBlank()) {
+					button.tooltip(Tooltip.create(page.name().copy().withStyle(ChatFormatting.BOLD).append("\n")
+							.append(page.smallText().copy().withStyle(style -> style.withBold(false)))));
+				}
+				row.add(button.build(), slotX(row.size()), 2);
+			}
 		}
 
 		void line(Line line) {

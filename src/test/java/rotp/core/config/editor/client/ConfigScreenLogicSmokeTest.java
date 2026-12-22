@@ -105,6 +105,11 @@ public final class ConfigScreenLogicSmokeTest {
 		aSearchFindsTheHudLayoutPage();
 		aSearchHereFindsTheRowsOnStandsCards();
 		theStandsPageSearchFindsACardsRows();
+		anAddonsOwnPageIsWhereItsSettingsAre();
+		anAddonWithOnlyAPageStillHasItsPlace();
+		aPageHasItsGroupOnTheCard();
+		theClassicLookListsAnAddonsOwnPage();
+		anAddonRegistersItsPageOnce();
 		theFormerStandsPageRuleStaysForAddons();
 		theClassicLookPutsEveryRowOnOneModsTab();
 		theClassicGridPairsButtonsAndGivesAFieldItsOwnLine();
@@ -346,8 +351,83 @@ public final class ConfigScreenLogicSmokeTest {
 				"one that finds some of its rows shows those, in their groups: " + rows);
 		check(ConfigWidgetRules.foundGroups(card, false, entry -> false).isEmpty(), "one that finds nothing of it leaves the card out");
 		check(compactSource("src/main/java/rotp/core/config/client/screen/ConfigRowList.java")
-						.contains("List<Group>groups=ConfigWidgetRules.foundGroups(block.groups(),standFound,rowFound);"),
+						.contains("ConfigWidgetRules.foundGroups(block.groups(),standFound,rowFound)"),
 				"the Stands page shows a card for the rows its search finds");
+	}
+
+	private static void anAddonsOwnPageIsWhereItsSettingsAre() {
+		StandConfigBindings.Stands stands = allStands();
+		check(id("rotp_ctr:catch_the_rainbow").equals(StandConfigBindings.cardOf("rotp_ctr", Side.CLIENT, stands)),
+				"an add-on of one Stand has its page on that Stand's card");
+		check(id("rotp_mih:made_in_heaven").equals(StandConfigBindings.cardOf("rotp_mih", Side.SERVER, stands))
+						&& id("rotp_nextalbum:the_grateful_dead").equals(StandConfigBindings.cardOf("rotp_grateful_dead", Side.SERVER, stands)),
+				"where a rule sends all its settings, its page goes too");
+		check(StandConfigBindings.cardOf("rotp_spin", Side.SERVER, stands) == null && StandConfigBindings.cardOf("rotp_echoes", Side.CLIENT, stands) == null
+						&& StandConfigBindings.cardOf("rotp_sbr_extras", Side.SERVER, stands) == null,
+				"an add-on with settings of its own page, with several Stands or with none has it on the side's page");
+		check(StandConfigBindings.cardOf("rotp_ctr", Side.SERVER, new StandConfigBindings.Stands(java.util.Set.of(), stands.client())) == null,
+				"with no Stand listed by a server a world's page is on no card");
+	}
+
+	private static void anAddonWithOnlyAPageStillHasItsPlace() {
+		List<ConfigWidgetRules.Block> blocks = ConfigWidgetRules.blocks(List.of(flag("rotp_b/x", Side.SERVER), flag("rotp_d/x", Side.SERVER)), mod -> mod);
+		List<ConfigWidgetRules.Block> all = AddonPageRules.blocks(blocks, List.of("rotp_c", "rotp_b", "rotp_c"), mod -> mod);
+		check(all.stream().map(ConfigWidgetRules.Block::modId).toList().equals(List.of("rotp_b", "rotp_c", "rotp_d"))
+				&& all.get(0).equals(blocks.get(0)) && all.get(1).groups().isEmpty(), "one empty block for the add-on that has only a page: " + all);
+
+		List<ConfigWidgetRules.StandBlock> cards = ConfigWidgetRules.standBlocks(serverWorld(), allStands());
+		check(AddonPageRules.cards(cards, List.of(id("rotp_zkq:killer_queen"))).equals(cards), "a Stand with a card gets no second one");
+		List<ConfigWidgetRules.StandBlock> title = AddonPageRules.cards(List.of(), List.of(id("rotp_wired:wired"), id("rotp_wired:wired")));
+		check(title.size() == 1 && title.getFirst().standId().equals(id("rotp_wired:wired")) && title.getFirst().keys().isEmpty(),
+				"on the title screen a Stand whose card has only a page still has it: " + title);
+	}
+
+	private static void aPageHasItsGroupOnTheCard() {
+		ConfigEntry row = flag("rotp_x/a", Side.SERVER);
+		List<ConfigWidgetRules.Group> card = List.of(new ConfigWidgetRules.Group("stats", List.of(row)), new ConfigWidgetRules.Group("interplay", List.of(row)),
+				new ConfigWidgetRules.Group("rotp_x/More", List.of(row)));
+		java.util.function.BiFunction<Boolean, Boolean, List<String>> groups = (client, server) ->
+				AddonPageRules.cardGroups(card, client, server).stream().map(ConfigWidgetRules.Group::path).toList();
+		check(groups.apply(false, false).equals(List.of("stats", "interplay", "rotp_x/More")), "no page changes no group");
+		check(groups.apply(true, true).equals(List.of("client_display", "stats", "special", "interplay", "rotp_x/More")),
+				"each side's group is made where the page has it: " + groups.apply(true, true));
+		List<ConfigWidgetRules.Group> full = List.of(new ConfigWidgetRules.Group("client_display", List.of(row)), new ConfigWidgetRules.Group("special", List.of(row)));
+		check(AddonPageRules.cardGroups(full, true, true).equals(full), "a group that is there is used");
+		check(AddonPageRules.cardGroups(List.of(), false, true).getFirst().path().equals("special"), "an empty card too");
+	}
+
+	private static void theClassicLookListsAnAddonsOwnPage() {
+		List<ConfigEntry> server = List.of(flag("rotp_b/x", Side.SERVER));
+		check(ClassicConfigLayout.mods(List.of(), server, List.of("rotp_a", "rotp_b")).equals(List.of("rotp_a", "rotp_b")),
+				"the mods column has the add-on that has only a page");
+		check(ClassicConfigLayout.pageTab(Side.CLIENT) == ClassicConfigLayout.Tab.CLIENT && ClassicConfigLayout.pageTab(Side.SERVER) == ClassicConfigLayout.Tab.COMMON,
+				"a page is on its side's tab");
+		String screen = compactSource("src/main/java/rotp/core/config/client/screen/ClassicConfigScreen.java");
+		check(screen.contains("privatevoidopenPage(AddonSettingsPages.Pagepage){applyUnsavedChanges();"), "an edit waiting for Apply is applied before a page opens");
+	}
+
+	private static void anAddonRegistersItsPageOnce() {
+		ResourceLocation id = id("rotp_test_page:editor");
+		net.minecraft.network.chat.Component name = net.minecraft.network.chat.Component.literal("Editor");
+		rotp.core.api.client.AddonSettingsPages.register(id, Side.CLIENT, name, net.minecraft.network.chat.Component.empty(), parent -> {
+			throw new IllegalStateException("a page that cannot be made");
+		});
+		check(rotp.core.api.client.AddonSettingsPages.pages(Side.CLIENT).stream().filter(page -> page.id().equals(id)).count() == 1
+				&& rotp.core.api.client.AddonSettingsPages.pages(Side.SERVER).stream().noneMatch(page -> page.id().equals(id)), "the page is its side's only");
+		boolean refused = false;
+		try {
+			rotp.core.api.client.AddonSettingsPages.register(id, Side.SERVER, name, name, parent -> parent);
+		}
+		catch (IllegalArgumentException duplicate) {
+			refused = true;
+		}
+		check(refused, "a second page under the same id is refused");
+		check(rotp.core.api.client.AddonSettingsPages.open(rotp.core.api.client.AddonSettingsPages.pages(Side.CLIENT).getFirst(), null) == null,
+				"a page that fails leaves the settings open");
+		String screen = compactSource("src/main/java/rotp/core/config/client/screen/ModConfigScreen.java");
+		check(screen.contains("publicvoidopenPage(AddonSettingsPages.Pagepage){if(list!=null){list.sendUnsentEdits();}"
+						+ "if(clientStore!=null&&readNotice(clientStore,Util.getMillis())){return;}"),
+				"what is typed is sent, and a refusal told, before a page opens");
 	}
 
 	private static ConfigEntry number(String key, Side side, Kind kind, @Nullable Kind element, JsonElement value, @Nullable Bounds bounds) {
@@ -1697,7 +1777,7 @@ public final class ConfigScreenLogicSmokeTest {
 	/** The server's rows of a game with the core, Spin, D4C, Next Album and its two split add-ons, and a few more. */
 	private static List<ConfigEntry> serverWorld() {
 		List<ConfigEntry> entries = new ArrayList<>(catalog());
-		for (String key : List.of("saveDestroyedBlocks", "spawnCocoJumboTurtle", "goldExperienceLifeformExceptions",
+		for (String key : List.of("saveDestroyedBlocks", "spawnCocoJumboTurtle", "cocoJumboTurtleChance", "goldExperienceLifeformExceptions",
 				"goldExperience.lifeformAllowUndead", "lifeformReturn.fluids", "lifeClassifierExceptions", "Whole-world rewind.wholeWorldEnabled",
 				"rotp_spin/steel_ball.rope.length", "rotp_spin/compat.curios.enabled", "rotp_spin/compat.tusk.enabled",
 				"rotp_spin/compat.tusk.herbDurationTicks", "rotp_spin/compat.d4c.enabled", "rotp_spin/ball_breaker.enabled",
@@ -1840,6 +1920,7 @@ public final class ConfigScreenLogicSmokeTest {
 		Map<String, List<String>> places = places(allStands());
 		Map<String, String> expected = Map.ofEntries(Map.entry("saveDestroyedBlocks", "jojo_ripples:crazy_diamond/blocks"),
 				Map.entry("spawnCocoJumboTurtle", "jojo_ripples:mr_president/obtaining"),
+				Map.entry("cocoJumboTurtleChance", "jojo_ripples:mr_president/obtaining"),
 				Map.entry("goldExperienceLifeformExceptions", "jojo_ripples:gold_experience/special"),
 				Map.entry("goldExperience.lifeformAllowUndead", "jojo_ripples:gold_experience/special"),
 				Map.entry("lifeformReturn.fluids", "jojo_ripples:gold_experience/lifeform_return"),
@@ -1856,7 +1937,7 @@ public final class ConfigScreenLogicSmokeTest {
 				Map.entry("lifeClassifierExceptions", "SERVER/world"), Map.entry("hitStop", "CLIENT/effects"));
 		expected.forEach((key, place) -> check(places.get(key).equals(List.of(place)), key + " shows at " + places.get(key) + ", not " + place));
 		Map<String, List<String>> alone = places(StandConfigBindings.Stands.NONE);
-		for (String key : List.of("saveDestroyedBlocks", "spawnCocoJumboTurtle", "goldExperienceLifeformExceptions",
+		for (String key : List.of("saveDestroyedBlocks", "spawnCocoJumboTurtle", "cocoJumboTurtleChance", "goldExperienceLifeformExceptions",
 				"goldExperience.lifeformAllowUndead", "lifeformReturn.fluids")) {
 			check(alone.get(key).equals(List.of("SERVER/world")), "without its Stand a Stand's core rule stays in World: " + key + " " + alone.get(key));
 		}

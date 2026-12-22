@@ -16,8 +16,11 @@ import com.mojang.authlib.GameProfile;
 import rotp.core.JojoModConfig;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModEntityTypes;
+import rotp.core.init.ModItems;
 import rotp.core.mrpresident.CocoJumboTurtleEntity;
 
+import net.minecraft.advancements.AdvancementHolder;
+import net.minecraft.advancements.AdvancementProgress;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -30,6 +33,7 @@ import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobSpawnType;
 import net.minecraft.world.entity.animal.Turtle;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ServerLevelAccessor;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.levelgen.RandomSupport;
@@ -146,6 +150,54 @@ public final class CocoJumboChunkSpawnGameTests {
 		helper.succeed();
 	}
 
+	// Owner: how often he comes can be set. New land rolls five times the setting; who has met him gets a sixth of it, a third
+	// with a Stand Arrow found before, half with one at hand.
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void cocoJumbosChanceIsASetting(GameTestHelper helper) {
+		ModConfigSpec.ConfigValue<Double> chance = JojoModConfig.COMMON_SPEC.getValues().get(List.of("cocoJumboTurtleChance"));
+		helper.assertTrue(chance != null, "Missing common config entry cocoJumboTurtleChance");
+		helper.assertTrue(chance.getDefault() == 1.5 && chance.get() == 1.5, "cocoJumboTurtleChance must start at today's 1.5");
+		Consumer<ServerPlayer> newcomer = player -> {};
+		Consumer<ServerPlayer> met = player -> complete(player, "jojo/coco_jumbo");
+		Consumer<ServerPlayer> metAndFound = met.andThen(player -> complete(player, "jojo/stand_arrow"));
+		Consumer<ServerPlayer> metAndArmed = met.andThen(player -> player.getInventory().setItem(0, new ItemStack(ModItems.STAND_ARROW.get())));
+		try {
+			for (double percent : new double[] {1.5, 6, 0, 100}) {
+				chance.set(percent);
+				float today = (float) (percent / 100);
+				for (MobSpawnType type : List.of(MobSpawnType.NATURAL, MobSpawnType.CHUNK_GENERATION)) {
+					float times = type == MobSpawnType.CHUNK_GENERATION ? 5 : 1;
+					expectChance(helper, type, today * times, newcomer);
+					expectChance(helper, type, today * times / 2, metAndArmed);
+					expectChance(helper, type, today * times / 3, metAndFound);
+					expectChance(helper, type, today * times / 6, met);
+				}
+			}
+		}
+		finally {
+			// setters are memory-only: the config file is never saved here
+			chance.set(1.5);
+		}
+		helper.succeed();
+	}
+
+	// just under the chance he comes, just over it he does not
+	private static void expectChance(GameTestHelper helper, MobSpawnType type, float chance, Consumer<ServerPlayer> player) {
+		BiConsumer<FinalizeSpawnEvent, ServerPlayer> dispatch = (event, near) -> CocoJumboTurtleEntity.onRegularTurtleSpawn(event);
+		if (chance > 0) {
+			runSpawnWithPlayer(helper, false, 1, type, Math.min(chance, 1) * 0.98F, Math.min(chance, 1), player, dispatch);
+		}
+		if (chance < 1) {
+			runSpawnWithPlayer(helper, false, 0, type, chance, chance * 1.02F + 0.001F, player, dispatch);
+		}
+	}
+
+	private static void complete(ServerPlayer player, String advancement) {
+		AdvancementHolder holder = player.server.getAdvancements().get(JojoMod.resLoc(advancement));
+		AdvancementProgress progress = player.getAdvancements().getOrStartProgress(holder);
+		progress.getRemainingCriteria().forEach(progress::grantProgress);
+	}
+
 	private static void runSpawn(GameTestHelper helper, boolean cancelled, int expectedInRegion) {
 		runSpawn(helper, cancelled, expectedInRegion, CocoJumboTurtleEntity::onRegularTurtleSpawn);
 	}
@@ -157,6 +209,12 @@ public final class CocoJumboChunkSpawnGameTests {
 
 	private static void runSpawnWithPlayer(GameTestHelper helper, boolean cancelled, int expectedInRegion,
 			BiConsumer<FinalizeSpawnEvent, ServerPlayer> dispatch) {
+		runSpawnWithPlayer(helper, cancelled, expectedInRegion, MobSpawnType.CHUNK_GENERATION, 0, 0.01F, player -> {}, dispatch);
+	}
+
+	/** The turtle's chance roll is at least {@code minRoll} and below {@code maxRoll}. */
+	private static void runSpawnWithPlayer(GameTestHelper helper, boolean cancelled, int expectedInRegion, MobSpawnType type,
+			float minRoll, float maxRoll, Consumer<ServerPlayer> prepare, BiConsumer<FinalizeSpawnEvent, ServerPlayer> dispatch) {
 		ServerLevel level = helper.getLevel();
 		helper.setBlock(new BlockPos(1, 0, 1), Blocks.STONE);
 		helper.setBlock(new BlockPos(1, 1, 1), Blocks.SAND);
@@ -199,22 +257,24 @@ public final class CocoJumboChunkSpawnGameTests {
 		helper.assertTrue(turtle != null, "could not create a turtle");
 		turtle.moveTo(x, y, z, 0.0F, 0.0F);
 		FinalizeSpawnEvent event = new FinalizeSpawnEvent(turtle, region, x, y, z,
-				level.getCurrentDifficultyAt(pos), MobSpawnType.CHUNK_GENERATION, null, null);
+				level.getCurrentDifficultyAt(pos), type, null, null);
 		if (cancelled) {
 			event.setSpawnCancelled(true);
 		}
 
-		// nearest player: a fresh server player (no turtle advancement: 7.5% chunk roll), the turtle seeded to roll under 1%
+		// nearest player: a fresh server player (no turtle advancement: 7.5% chunk roll)
 		ServerPlayer player = new ServerPlayer(level.getServer(), level,
 				new GameProfile(UUID.randomUUID(), "CocoJumboSpawn"), ClientInformation.createDefault());
 		// setPos, not moveTo: ServerPlayer.moveTo(x, y, z) calls connection.resetPosition(), and this player has no connection
 		player.setPos(x + 3.0D, y, z);
 		helper.assertTrue(player.distanceToSqr(x, y, z) < 16.0D, "the test player did not move next to the turtle");
+		prepare.accept(player);
 		RandomSource random = turtle.getRandom();
 		long seed = 0L;
 		while (true) {
 			random.setSeed(seed);
-			if (random.nextFloat() < 0.01F) {
+			float roll = random.nextFloat();
+			if (roll >= minRoll && roll < maxRoll) {
 				break;
 			}
 			seed++;

@@ -2,7 +2,9 @@ package rotp.core.impl.stands.goldexperience;
 
 import javax.annotation.Nullable;
 
+import rotp.core.core.JojoMod;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformVariants.Selection;
+import rotp.core.util.mod.LogOnce;
 
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
@@ -23,6 +25,7 @@ public final class GoldExperienceLifeformPreview {
                 return (Entity) kind.create(level);
             }
             catch (RuntimeException cannotBeMade) {
+                LogOnce.warn(JojoMod.getLogger(), kindId, "{} cannot be created for the preview", kindId, cannotBeMade);
                 return null;
             }
         }).orElse(null);

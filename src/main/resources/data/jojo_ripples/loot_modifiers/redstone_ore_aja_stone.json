@@ -33,9 +33,10 @@
       }
     },
     {
-      "condition": "minecraft:table_bonus",
+      "condition": "jojo_ripples:configured_chance",
+      "setting": "jojo_ripples:redstone_ore_aja_stone",
       "enchantment": "minecraft:fortune",
-      "chances": [
+      "chance": [
         0.02,
         0.03,
         0.04,

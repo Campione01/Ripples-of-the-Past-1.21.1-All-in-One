@@ -7,9 +7,11 @@ import java.util.Optional;
 
 import javax.annotation.Nullable;
 
+import rotp.core.core.JojoMod;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformPreview;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformState;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformVariants;
+import rotp.core.util.mod.LogOnce;
 
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
@@ -75,6 +77,7 @@ public interface LifeformVariantsView {
                     return state.variants(id);
                 }
                 catch (RuntimeException cannotBeMade) {
+                    LogOnce.warn(JojoMod.getLogger(), id, "The forms of {} cannot be listed", id, cannotBeMade);
                     return NO_FORMS;
                 }
             });

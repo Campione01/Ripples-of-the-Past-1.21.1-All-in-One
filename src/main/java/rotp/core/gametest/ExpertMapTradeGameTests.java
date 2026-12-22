@@ -38,6 +38,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.levelgen.GenerationStep;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructureSet;
+import net.minecraft.world.level.levelgen.structure.placement.RandomSpreadStructurePlacement;
 import net.minecraft.world.level.levelgen.structure.placement.StructurePlacement;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
@@ -109,11 +110,12 @@ public final class ExpertMapTradeGameTests {
 
 		StructureSet set = access.registryOrThrow(Registries.STRUCTURE_SET).get(id);
 		helper.assertTrue(set != null, "jojo_ripples:meteorite structure set is missing");
-		JsonObject placement = StructurePlacement.CODEC.encodeStart(JsonOps.INSTANCE, set.placement())
+		RandomSpreadStructurePlacement placement = (RandomSpreadStructurePlacement) set.placement();
+		JsonObject json = StructurePlacement.CODEC.encodeStart(JsonOps.INSTANCE, placement)
 				.getOrThrow().getAsJsonObject();
-		helper.assertTrue(placement.get("spacing").getAsInt() == 40 && placement.get("separation").getAsInt() == 12
-				&& placement.get("salt").getAsInt() == 286704381,
-				"1.16 meteorite spacing 40 / separation 12 / salt 286704381, got " + placement);
+		helper.assertTrue(placement.spacing() == 40 && placement.separation() == 12
+				&& json.get("salt").getAsInt() == 286704381,
+				"1.16 meteorite spacing 40 / separation 12 / salt 286704381, got " + json);
 		helper.succeed();
 	}
 

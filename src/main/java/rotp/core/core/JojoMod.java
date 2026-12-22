@@ -103,7 +103,7 @@ public class JojoMod {
 		ModEntityDataSerializers.SERIALIZERS.register(modEventBus);
 		ModStatusEffects.STATUS_EFFECTS.register(modEventBus);
 		ModPotions.POTIONS.register(modEventBus);
-		ModLootModifiers.LOOT_MODIFIER_SERIALIZERS.register(modEventBus);
+		ModLootModifiers.register(modEventBus);
 		ModBlockEntities.BLOCK_ENTITY_TYPES.register(modEventBus);
 		ModContainers.CONTAINERS.register(modEventBus);
 		ModCriteriaTriggers.TRIGGER_TYPES.register(modEventBus);

@@ -11,6 +11,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
@@ -19,6 +20,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.OwnableEntity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.npc.Npc;
 import net.minecraft.world.item.ItemStack;
@@ -53,7 +55,19 @@ public final class LimitBreakingHits {
 
 	/** Implemented by the transient history on living entities. Queried on mobs only. */
 	public interface CombatHistory {
+		/** How long a living attacker's blow keeps a creature in a fight, by the creature's own tick count. */
+		int FIGHT_TICKS = 200;
+
 		boolean jojo_ripples$fighting();
+
+		/** Whether this attacker (see {@link #attackerId}) landed a blow on the creature within {@link #FIGHT_TICKS}. */
+		boolean jojo_ripples$struckLatelyBy(UUID attacker);
+
+		/** The scene between two forms. The creature's own refusals hold in it, as they do at rest. */
+		default boolean jojo_ripples$changingPhase() { return false; }
+
+		/** Whether a finishing blow now would skip a form that only starts once this one is worn down. */
+		default boolean jojo_ripples$phaseToCome() { return false; }
 	}
 
 	/** A source with an independently credited attacker or fixed damage, including offline damage. */
@@ -138,8 +152,7 @@ public final class LimitBreakingHits {
 			boolean accepted = withStandVisibility(source, original);
 			// A creature that rejected an unseen attacker did not impose a damage cap.
 			if (!accepted && hit.before != null && !hit.hiddenAttacker && !hit.entered && hit.before.unchanged(hit.body)) {
-				// The boss refused. Only a blow it accepts itself may finish it.
-				hit.retry = true;
+				hit.retry = hit.letIn = true;
 				return withStandVisibility(source, () -> ((BaseDamage) hit.body).jojo_ripples$baseHurt(source, hit.cap(hit.amount)));
 			}
 			return accepted;
@@ -165,17 +178,37 @@ public final class LimitBreakingHits {
 		return direct != null && ourMod(EntityType.getKey(direct.getType()).getNamespace());
 	}
 
+	/** Who struck the blow: the credited attacker, the shooter, or the user behind a Stand. Null for a blow nobody struck. */
+	@Nullable
+	public static UUID attackerId(DamageSource source) {
+		if (source instanceof Attribution credit) return credit.attackerId();
+		LivingEntity origin = CreatureBonds.attackOrigin(source);
+		return origin != null ? origin.getUUID() : null;
+	}
+
+	/** A creature may fight more than one attacker, but it has a single target. */
+	private static boolean joinedTheFight(Mob body, LivingEntity attacker, UUID id) {
+		CombatHistory history = (CombatHistory) body;
+		if (!history.jojo_ripples$struckLatelyBy(id) || !history.jojo_ripples$fighting() || CreatureBonds.isBonded(body)) return false;
+		// Being struck does not make a peaceful creature a fighter. One that could strike back, but never may at this
+		// attacker (in Creative), has no target to show for it.
+		return body.getTarget() != null
+				|| !attacker.canBeSeenAsEnemy() && body.getAttributes().hasAttribute(Attributes.ATTACK_DAMAGE);
+	}
+
 	private static boolean qualifies(Mob body, DamageSource source, ServerLevel level) {
 		// StandEntity extends LivingEntity, outside the Mob hierarchy.
-		if (body instanceof Npc || body instanceof Merchant) return false;
+		boolean neutral = !(body instanceof Enemy) && !body.getType().is(BOSSES);
+		if (body instanceof Npc && neutral) return false;
+		// Some bosses also trade, or talk first. Outside a fight they keep every rule of their own.
+		if ((body instanceof Npc || body instanceof Merchant) && !((CombatHistory) body).jojo_ripples$fighting()) return false;
 		if (body.getType().is(OWN_RULES) || ourMod(EntityType.getKey(body.getType()).getNamespace())) return false;
 		Attribution credit = source instanceof Attribution custom ? custom : null;
 		LivingEntity attacker = credit != null ? credit.attacker() : CreatureBonds.attackOrigin(source);
-		if (!(body instanceof Enemy) && !body.getType().is(BOSSES)
-				&& (attacker == null || body.getTarget() != attacker)) return false;
+		UUID id = attackerId(source);
+		if (neutral && (attacker == null || body.getTarget() != attacker && !joinedTheFight(body, attacker, id))) return false;
 		if (attacker != null && (body == attacker || body.isAlliedTo(attacker) || attacker.isAlliedTo(body)
 				|| CreatureBonds.isFriendlyFire(attacker, body))) return false;
-		UUID id = credit != null ? credit.attackerId() : attacker != null ? attacker.getUUID() : null;
 		if (id != null && (id.equals(body.getUUID()) || CreatureBonds.isBondedTo(body, id)
 				|| body instanceof OwnableEntity pet && id.equals(pet.getOwnerUUID()))) return false;
 		if (credit != null && attacker == null && credit.attackerName() != null) {
@@ -194,6 +227,10 @@ public final class LimitBreakingHits {
 		final boolean eligible;
 		final boolean fighting;
 		boolean retry;
+		/** Our help let this blow in: the lent tag, an overruled refusal or a second landing. It may not kill. */
+		boolean letIn;
+		/** The creature itself held the blow back for its next form. */
+		boolean ownFloor;
 		final boolean preserveScene;
 		final Snapshot before;
 		final Hit parent;
@@ -215,8 +252,12 @@ public final class LimitBreakingHits {
 			before = fighting && body == contact ? new Snapshot(body) : null;
 		}
 
+		/** One health stays, so that a change of form goes on and a blow the creature accepts itself ends it. */
 		float cap(float value) {
-			return retry ? Math.min(value, Math.max(0, body.getHealth() - 1)) : value;
+			if (!letIn) return value;
+			float whole = body.getHealth() + body.getAbsorptionAmount();
+			// Some forms only start from the sliver the creature leaves itself.
+			return ownFloor && value < whole ? value : Math.min(value, Math.max(0, whole - 1));
 		}
 	}
 
@@ -251,9 +292,24 @@ public final class LimitBreakingHits {
 	public static boolean creatureBypass(DamageSource source) {
 		Hit hit = CURRENT.get();
 		if (hit == null || hit.source != source || !hit.fighting || hit.entered || hit.masked != 0) return false;
-		return CALLERS.walk(frames -> frames.map(StackWalker.StackFrame::getDeclaringClass)
+		boolean lent = CALLERS.walk(frames -> frames.map(StackWalker.StackFrame::getDeclaringClass)
 				.dropWhile(type -> type == LimitBreakingHits.class || DamageSource.class.isAssignableFrom(type))
 				.findFirst().filter(type -> Mob.class.isAssignableFrom(type) && type.isInstance(hit.body)).isPresent());
+		if (lent) markLetIn(hit);
+		return lent;
+	}
+
+	/** A source that carries the tag itself needs no help of ours, and still kills. */
+	private static void markLetIn(Hit hit) {
+		if (!hit.letIn) hit.letIn = !baseCheck(hit.source, () -> hit.source.is(DamageTypeTags.BYPASSES_INVULNERABILITY));
+	}
+
+	/** Vanilla's own refusals hold. Those of the creature ({@code own}) give way while it fights. */
+	public static boolean refuses(LivingEntity body, DamageSource source, BooleanSupplier own) {
+		if (!breaksRefusal(body, source)) return own.getAsBoolean();
+		if (((BaseDamage) body).jojo_ripples$baseInvulnerable(source)) return true;
+		if (own.getAsBoolean()) markLetIn(CURRENT.get());
+		return false;
 	}
 
 	public static boolean baseCheck(DamageSource source, BooleanSupplier original) {
@@ -292,18 +348,22 @@ public final class LimitBreakingHits {
 		if (hit.preserveScene || !hit.eligible && !(hit.contact == hit.body && legacyRecovery.test(hit.source))) return;
 		float incoming = event.getAmount();
 		float health = hit.body.getHealth() + hit.body.getAbsorptionAmount();
-		boolean phase = hit.eligible && hit.amount >= health && incoming < health && health - incoming <= 1;
+		// Either the creature keeps a sliver of health for its next form, or this very hit has just brought that form out.
+		boolean reborn = hit.before != null && hit.body.getHealth() > hit.before.health();
+		hit.ownFloor = hit.eligible && !hit.retry && hit.amount >= health && incoming < health && (health - incoming <= 1 || reborn);
 		boolean nonlethal = hit.source instanceof DamageSourceModified modified && modified.jojo_ripples$isNonLethal();
 		hit.decided = true;
-		hit.landing = hit.cap(phase || nonlethal ? incoming : Math.max(incoming, hit.amount));
+		float whole = hit.ownFloor || nonlethal ? incoming : Math.max(incoming, hit.amount);
+		// The armour is still to come, so any other blow that was let in is held back after it.
+		hit.landing = hit.retry ? hit.cap(whole) : whole;
 		if (hit.landing > incoming) event.setAmount(hit.landing);
 	}
 
-	// An amplifier after Incoming (including the victim's scale) must not turn a retry into a kill.
+	// An amplifier after Incoming (including the victim's scale) must not turn a blow that was let in into a kill.
 	@SubscribeEvent(priority = EventPriority.LOWEST)
-	public static void capRetry(LivingDamageEvent.Pre event) {
+	public static void capLetIn(LivingDamageEvent.Pre event) {
 		Hit hit = CURRENT.get();
-		if (hit != null && hit.retry && hit.body == event.getEntity() && hit.source == event.getSource()) {
+		if (hit != null && hit.letIn && hit.body == event.getEntity() && hit.source == event.getSource()) {
 			event.setNewDamage(hit.cap(event.getNewDamage()));
 		}
 	}
@@ -311,6 +371,19 @@ public final class LimitBreakingHits {
 	/** For damage types that restore their own amount in later handlers. */
 	public static float landing(LivingEntity body, DamageSource source, float fallback) {
 		Hit hit = CURRENT.get();
-		return active(body, source) && hit.decided ? hit.landing : fallback;
+		return active(body, source) && hit.decided ? hit.cap(hit.landing) : fallback;
+	}
+
+	/** For a creature that books its own health after the damage events, where it is not told the source. */
+	public static boolean breaksBooking(LivingEntity body) {
+		var hits = body.damageContainers;
+		return !hits.isEmpty() && breaksRefusal(body, hits.peek().getSource());
+	}
+
+	/** The health such a creature books: what the hit leaves, unless its own rules take more. */
+	public static float booked(LivingEntity body, float left, float own) {
+		if (!breaksBooking(body)) return own;
+		// Compared by hand: Math.min would book a NaN.
+		return Math.max(left < own ? left : own, ((CombatHistory) body).jojo_ripples$phaseToCome() ? 1 : 0);
 	}
 }

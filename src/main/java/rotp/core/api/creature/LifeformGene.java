@@ -5,6 +5,9 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.core.JojoMod;
+import rotp.core.util.mod.LogOnce;
+
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
@@ -50,6 +53,7 @@ public record LifeformGene(UUID id, String subtypeId, Component name, @Nullable 
 					Math.max(0, tag.getInt("Resolve")), tag.getCompound("Appearance"), tag.getLong("ExtractedAt"));
 		}
 		catch (RuntimeException invalid) {
+			LogOnce.warn(JojoMod.getLogger(), tag.getUUID("Id"), "A saved gene cannot be read and leaves the library: {}", tag, invalid);
 			return null;
 		}
 	}

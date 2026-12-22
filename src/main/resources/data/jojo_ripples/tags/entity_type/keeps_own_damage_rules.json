@@ -1,6 +1,7 @@
 {
   "replace": false,
   "values": [
-    { "id": "aether:valkyrie_queen", "required": false }
+    { "id": "aether:valkyrie_queen", "required": false },
+    { "id": "ghost_ship:soul_anchor", "required": false }
   ]
 }

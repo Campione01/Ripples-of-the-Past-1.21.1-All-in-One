@@ -249,12 +249,13 @@ public final class HudPacker {
 
 	/**
 	 * Whether the bars' column as packed ends above what lies under it where it is drawn: the crosshair's area, the action
-	 * bar, and the hotbar with the status rows. Members that come and go do not decide it.
+	 * bar, and the hotbar with the status rows. Members that come and go do not decide it, nor does the skill bar, whose
+	 * height changes with the Stand, a warning or an add-on's row: the bars over it would jump each time.
 	 */
 	private static boolean columnFits(HudFrame frame, Map<HudStack, List<HudSpec>> members, Stacks stacks) {
 		for (HudSpec spec : members.getOrDefault(HudStack.TOP_LEFT, List.of())) {
 			HudBox start = stacks.defaults().get(spec.id());
-			if (spec.tier() == HudTier.TRANSIENT || start.x() >= COLUMN_END) {
+			if (spec.tier() == HudTier.TRANSIENT || spec.tier() == HudTier.LAST || start.x() >= COLUMN_END) {
 				continue;
 			}
 			HudBox drawn = (stacks.compacted().contains(spec.id()) ? start : spec.box(frame))

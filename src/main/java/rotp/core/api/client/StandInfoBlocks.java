@@ -10,6 +10,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Supplier;
 
 import rotp.core.core.JojoMod;
+import rotp.core.util.mod.LogOnce;
 
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -146,6 +147,8 @@ public final class StandInfoBlocks {
 			}
 			catch (RuntimeException failed) {
 				// one add-on's fault leaves the page and the others' blocks
+				LogOnce.warn(JojoMod.getLogger(), block.getClass(),
+						"Stand info block {} failed to say whether it shows; it is left out", block.getClass().getName(), failed);
 			}
 		}
 		return shown;

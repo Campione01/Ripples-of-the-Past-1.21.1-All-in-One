@@ -369,6 +369,15 @@ tasks.register('gameTestChunkMarginSmokeTest', JavaExec) {
 tasks.named('check') {
     dependsOn tasks.named('discAuthorsTest')
     dependsOn tasks.named('gameTestChunkMarginSmokeTest')
+    dependsOn tasks.named('logOnceSmokeTest')
+}
+
+tasks.register('logOnceSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that a fault met every tick is one log line per cause.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.util.mod.LogOnceSmokeTest'
 }
 
 tasks.register('clientSettingsSmokeTest', JavaExec) {
@@ -935,6 +944,15 @@ tasks.register('configResetGuardSmokeTest', JavaExec) {
     workingDir projectDir
     // a mutant copy of the sources can be checked with -PconfigResetGuardRoot=<dir>
     systemProperty 'rotp.config.reset.root', project.findProperty('configResetGuardRoot') ?: projectDir.path
+}
+
+tasks.register('optionalMixinGuardSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that the guarded mixins on other mods are applied only when every place they need is there.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.core.OptionalMixinGuardSmokeTest'
+    workingDir projectDir
 }
 
 tasks.register('cjkWrapSmokeTest', JavaExec) {
@@ -1703,6 +1721,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('resetConfirmationSmokeTest')
     dependsOn tasks.named('standEntityNameSmokeTest')
     dependsOn tasks.named('configResetGuardSmokeTest')
+    dependsOn tasks.named('optionalMixinGuardSmokeTest')
     dependsOn tasks.named('cjkWrapSmokeTest')
     dependsOn tasks.named('thoughtTriggerSmokeTest')
     dependsOn tasks.named('zhTwLangParitySmokeTest')

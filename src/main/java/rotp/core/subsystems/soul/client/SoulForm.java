@@ -9,8 +9,10 @@ import javax.annotation.Nullable;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 
+import rotp.core.core.JojoMod;
 import rotp.core.subsystems.soul.SoulAscensionMotion;
 import rotp.core.subsystems.soul.SoulAscensionMotion.Pose;
+import rotp.core.util.mod.LogOnce;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.EntityModel;
@@ -200,7 +202,8 @@ final class SoulForm {
 			return ObfuscationReflectionHelper.findMethod(LivingEntityRenderer.class, "scale", LivingEntity.class,
 					PoseStack.class, float.class);
 		}
-		catch (RuntimeException notFound) {
+		catch (ObfuscationReflectionHelper.UnableToFindMethodException notFound) {
+			LogOnce.warn(JojoMod.getLogger(), null, "LivingEntityRenderer.scale was not found; soul forms keep the default scale", notFound);
 			return null;
 		}
 	}

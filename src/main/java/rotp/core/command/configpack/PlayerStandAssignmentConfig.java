@@ -13,6 +13,7 @@ import javax.annotation.Nullable;
 import rotp.core.core.JojoMod;
 import rotp.core.network.s2c.StandAssignmentDataPacket;
 import rotp.core.powersystem.standpower.type.StandType;
+import rotp.core.util.mod.LogOnce;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
@@ -183,6 +184,9 @@ public final class PlayerStandAssignmentConfig {
 					uuid = UUID.fromString(object.get("uuid").getAsString());
 				}
 				catch (RuntimeException invalidUuid) {
+					LogOnce.warn(JojoMod.getLogger(), object.get("uuid"),
+							"A Stand assignment has an unreadable UUID {} and is skipped; that player's Stand Arrows are not limited",
+							object.get("uuid"));
 					continue;
 				}
 			}

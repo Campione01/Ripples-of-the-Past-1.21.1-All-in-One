@@ -8,6 +8,8 @@ import javax.annotation.Nullable;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import rotp.core.api.client.ClientAbilityIconCanvas;
+import rotp.core.api.power.AbilityIconCanvas;
 import rotp.core.api.power.AbilityRefusals;
 import rotp.core.api.stand.StandAbilityFatigue;
 import rotp.core.api.timestop.TimeStopRestrictions;
@@ -18,7 +20,6 @@ import rotp.core.client.input.InputHandler;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.client.ui.hud_power.WindupIndicator;
-import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.config.client.PlayerClientBroadcastedSettings;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModStatusEffects;
@@ -62,6 +63,8 @@ import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.api.distmarker.OnlyIn;
 
 public class Ability {
 	public final AbilityType<?> abilityType;
@@ -900,8 +903,19 @@ public class Ability {
 		return ResourceLocation.fromNamespaceAndPath(getResourceNamespace(), spriteName);
 	}
 	
+	/** Draws the ability's icon, on the client only; {@code context} is null where nobody's power is shown. */
+	public void drawAbilityIcon(Power<?> context, AbilityIconCanvas canvas) {
+		canvas.icon();
+	}
+
+	/**
+	 * What the HUD, the wheel and the screens call. It stays for the add-ons that override it; an override of
+	 * {@link #drawAbilityIcon} names no client type and leaves the class readable on a dedicated server.
+	 */
+	@Deprecated
+	@OnlyIn(Dist.CLIENT)
 	public void renderAbilityIcon(Power<?> context, GuiGraphics guiGraphics, TextureAtlasSprite sprite, float x, float y, int color) {
-		BlitFloat.blit(guiGraphics.pose(), Minecraft.getInstance(), sprite, x, y, 16, 16, 0, color);
+		drawAbilityIcon(context, new ClientAbilityIconCanvas(guiGraphics, sprite, x, y, color));
 	}
 	
 	// 

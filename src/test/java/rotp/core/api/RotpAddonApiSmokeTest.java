@@ -508,7 +508,12 @@ public final class RotpAddonApiSmokeTest {
 		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_MELEE_REACH_PROFILES_V1)
 				&& "melee_reach_profiles_v1".equals(RotpAddonApi.FEATURE_MELEE_REACH_PROFILES_V1),
 				"melee reach profiles feature missing");
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STRUCTURE_SPREAD_SETTINGS_V1)
+				&& "structure_spread_settings_v1".equals(RotpAddonApi.FEATURE_STRUCTURE_SPREAD_SETTINGS_V1),
+				"structure spread settings feature missing");
+		check(RotpAddonApi.supportsFeature("loot_chance_settings_v1"), "loot chance settings feature missing");
 		checkMeleeReachProfiles();
+		rotp.core.api.world.DimensionNamesSmokeTest.run();
 		AbilityType<Ability> addonType = new AbilityType<>(
 				id("rotp_test", "freeze"), Ability::new);
 		Ability addonAbility = addonType.createInstance(new AbilityId(

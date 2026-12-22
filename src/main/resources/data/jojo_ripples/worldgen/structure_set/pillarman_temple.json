@@ -6,7 +6,8 @@
     }
   ],
   "placement": {
-    "type": "minecraft:random_spread",
+    "type": "jojo_ripples:configured_spread",
+    "settings": "jojo_ripples:pillarman_temple",
     "spacing": 64,
     "separation": 20,
     "salt": 64023956
