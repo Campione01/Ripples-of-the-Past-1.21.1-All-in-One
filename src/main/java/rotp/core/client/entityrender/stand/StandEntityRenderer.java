@@ -542,6 +542,7 @@ public class StandEntityRenderer<
 	private BarrageSwings setupStandBarrageRendering(S renderState) {
 		BarrageSwings previousBarrage = BarrageSwings.currentlyRendering;
 		BarrageSwings.setupToRender(renderState.action.barrageSwings);
+		renderState.afterimageWeapons.begin();
 		return previousBarrage;
 	}
 

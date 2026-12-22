@@ -41,6 +41,7 @@ public class StandEntityRenderState extends HumanoidRenderState {
 	/** That arm's hand holds a weapon the Stand knows how to fight with ({@link StandWeaponProfiles}). */
 	public boolean weaponInLeftHand;
 	public boolean weaponInRightHand;
+	final AfterimageWeapons afterimageWeapons = new AfterimageWeapons();
 	public boolean visibleForSpectator;
 
     public static void extractStandRenderState(StandEntity entity, StandEntityRenderState reusedState, float partialTick) {
@@ -73,6 +74,10 @@ public class StandEntityRenderState extends HumanoidRenderState {
 		silverChariotRapierInLeftHand = false;
 		weaponInRightHand = false;
 		weaponInLeftHand = false;
+	}
+
+	boolean holdsWeapon(HumanoidArm arm) {
+		return arm == HumanoidArm.RIGHT ? weaponInRightHand : weaponInLeftHand;
 	}
 
 	static HumanoidPart[] filterMissingParts(StandEntity entity, HumanoidPart[] parts) {

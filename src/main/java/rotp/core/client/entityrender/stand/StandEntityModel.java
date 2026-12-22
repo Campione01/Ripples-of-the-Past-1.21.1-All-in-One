@@ -262,6 +262,9 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 		int renderColor = resolveRenderColor(renderState, color, applyAlpha);
 		Reminder.thatThisShouldBeInAnEntityModelMixinInstead();
 		if (shouldRenderBarrageLayer(renderState)) {
+			if (renderState != null) {
+				renderState.afterimageWeapons.restart();
+			}
 			BarrageSwings.currentlyRendering.renderLayerBarrage((EntityModel<?>) (Object) this, 
 					poseStack, buffer, packedLight, packedOverlay, renderColor,
 					renderState != null ? renderState.xRot : 0);

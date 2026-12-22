@@ -1,5 +1,7 @@
 package rotp.core.client.entityrender.stand;
 
+import java.util.List;
+
 import rotp.core.client.rendertype.AlphaMultiBufferSource;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.compat.v1_21_4.renderstate.RenderStateCrutches;
@@ -10,6 +12,7 @@ import net.minecraft.client.renderer.ItemInHandRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.RenderLayerParent;
 import net.minecraft.client.renderer.entity.layers.RenderLayer;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
@@ -49,25 +52,59 @@ public class StandItemInHandLayer<
 		poseStack.pushPose();
 		// The parent already scales the whole Stand, including juvenile hands and their item anchors.
 		if (renderRight) {
-			renderArmWithItem(entity, rightItem, ItemDisplayContext.THIRD_PERSON_RIGHT_HAND,
-					HumanoidArm.RIGHT, poseStack, alphaBuffer, packedLight);
+			renderArmWithItem(entity, rightItem, HumanoidArm.RIGHT, poseStack, alphaBuffer, packedLight);
 		}
 		if (renderLeft) {
-			renderArmWithItem(entity, leftItem, ItemDisplayContext.THIRD_PERSON_LEFT_HAND,
-					HumanoidArm.LEFT, poseStack, alphaBuffer, packedLight);
+			renderArmWithItem(entity, leftItem, HumanoidArm.LEFT, poseStack, alphaBuffer, packedLight);
 		}
+		renderAfterimages(entity, renderState, rightItem, leftItem, poseStack, buffer, packedLight);
 		poseStack.popPose();
 	}
 
-	private void renderArmWithItem(T entity, ItemStack itemStack, ItemDisplayContext displayContext,
-			HumanoidArm arm, PoseStack poseStack, MultiBufferSource buffer, int packedLight) {
+	private void renderArmWithItem(T entity, ItemStack itemStack, HumanoidArm arm,
+			PoseStack poseStack, MultiBufferSource buffer, int packedLight) {
 		poseStack.pushPose();
 		getParentModel().translateToHand(arm, poseStack);
+		renderInHand(entity, itemStack, arm, poseStack, buffer, packedLight);
+		poseStack.popPose();
+	}
+
+	private void renderInHand(T entity, ItemStack itemStack, HumanoidArm arm,
+			PoseStack poseStack, MultiBufferSource buffer, int packedLight) {
+		boolean leftArm = arm == HumanoidArm.LEFT;
+		ItemDisplayContext displayContext = leftArm ? ItemDisplayContext.THIRD_PERSON_LEFT_HAND : ItemDisplayContext.THIRD_PERSON_RIGHT_HAND;
 		poseStack.mulPose(Axis.XP.rotationDegrees(-90.0F));
 		poseStack.mulPose(Axis.YP.rotationDegrees(180.0F));
-		boolean leftArm = arm == HumanoidArm.LEFT;
 		poseStack.translate((leftArm ? -1.0F : 1.0F) / 16.0F, 0.125F, -0.625F);
 		itemInHandRenderer.renderItem(entity, itemStack, displayContext, leftArm, poseStack, buffer, packedLight);
-		poseStack.popPose();
+	}
+
+	private void renderAfterimages(T entity, StandEntityRenderState renderState, ItemStack rightItem, ItemStack leftItem,
+			PoseStack poseStack, MultiBufferSource buffer, int packedLight) {
+		List<AfterimageWeapons.Copy> copies = renderState.afterimageWeapons.take();
+		if (copies.isEmpty()) {
+			return;
+		}
+		ItemStack rightCopy = withoutGlint(rightItem);
+		ItemStack leftCopy = withoutGlint(leftItem);
+		AlphaMultiBufferSource.FadingCopies fading = new AlphaMultiBufferSource.FadingCopies(buffer);
+		for (AfterimageWeapons.Copy copy : copies) {
+			fading.next(renderState.alpha * copy.alpha);
+			poseStack.pushPose();
+			poseStack.last().pose().set(copy.pose);
+			poseStack.last().normal().set(copy.normal);
+			renderInHand(entity, copy.arm == HumanoidArm.RIGHT ? rightCopy : leftCopy, copy.arm, poseStack, fading, packedLight);
+			poseStack.popPose();
+		}
+	}
+
+	// the glint does not fade with a copy, and would draw each one a second time
+	private static ItemStack withoutGlint(ItemStack stack) {
+		if (stack.isEmpty() || !stack.hasFoil()) {
+			return stack;
+		}
+		ItemStack plain = stack.copy();
+		plain.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, false);
+		return plain;
 	}
 }
