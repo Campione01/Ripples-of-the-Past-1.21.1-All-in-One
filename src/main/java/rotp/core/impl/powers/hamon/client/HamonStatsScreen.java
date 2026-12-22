@@ -516,10 +516,13 @@ public class HamonStatsScreen extends PlaceholderScreen {
         float clippedRight = Math.max(shineX + 17.0F - xMax, 0.0F);
         float width = 17.0F - clippedLeft - clippedRight;
         if (width > 0.0F) {
+            RenderSystem.enableBlend();
+            RenderSystem.defaultBlendFunc();
             BlitFloat.blit(gui.pose(), Minecraft.getInstance(), HAMON_WINDOW,
                     shineX + clippedLeft, y + 1.0F, width, 5.0F, 1.0F,
                     186.0F + clippedLeft, 249.0F, width, 5.0F,
                     256.0F, 256.0F, BlitFloat.NO_TINT);
+            RenderSystem.disableBlend();
         }
     }
 

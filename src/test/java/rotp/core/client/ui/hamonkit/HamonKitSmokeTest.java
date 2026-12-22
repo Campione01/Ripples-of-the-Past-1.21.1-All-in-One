@@ -13,6 +13,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import javax.imageio.ImageIO;
 
@@ -36,11 +38,14 @@ import net.minecraft.resources.ResourceLocation;
  * Stand's skin makes, an override file, the classic look that is 1.16's for every Stand, the text rule of light and dark
  * insides, the baked frame and tabs, the window's size on small and large screens, the long bar, the files the kit draws,
  * the slot grid and its strip, the groups by mod, the search box and the list's bar, the locked slot, a kit window's tab
- * tooltip and the 1.16 tile under Hamon's own pages. Pass check names to run only those.
+ * tooltip, the 1.16 tile under Hamon's own pages and the parts of a window one sees through. Pass check names to run only
+ * those.
  */
 public final class HamonKitSmokeTest {
 	private static final Path ASSETS = Path.of("src/main/resources/assets/jojo_ripples");
 	private static final Map<String, Runnable> CHECKS = new LinkedHashMap<>();
+	private static final Pattern DRAW = Pattern.compile("\\.blit\\(|\\.blitSprite\\(|renderSkillSquare\\(|blitHamonIcon\\(");
+	private static final Pattern LEAVES_BLENDING_OFF = Pattern.compile("draw(Centered)?String\\(|\\.fill\\(|renderItem\\(|Tooltip\\(");
 	private static int checks;
 
 	static {
@@ -64,6 +69,7 @@ public final class HamonKitSmokeTest {
 		CHECKS.put("tabTooltip", HamonKitSmokeTest::tabTooltip);
 		CHECKS.put("ringUnderContent", HamonKitSmokeTest::ringUnderContent);
 		CHECKS.put("hamonPages", HamonKitSmokeTest::hamonPages);
+		CHECKS.put("seeThroughParts", HamonKitSmokeTest::seeThroughParts);
 	}
 
 	private HamonKitSmokeTest() {}
@@ -431,6 +437,65 @@ public final class HamonKitSmokeTest {
 				+ "RenderSystem.enableBlend();BlitFloat.blit(guiGraphics.pose(),Minecraft.getInstance(),texture,"
 				+ "x,y,width,height,0,0,0,width,height,256,256,BlitFloat.NO_TINT);RenderSystem.disableBlend();"),
 				"the frame's soft inner shadow is a solid black ring: vanilla's background leaves blending off");
+	}
+
+	// Vanilla's background, every text and every fill leave blending off, and no blit turns it on: a half-transparent part
+	// drawn without turning it on comes out solid. 1.16 turns it on for Hamon's, the official port for the pose's slot.
+	private static void seeThroughParts() {
+		halfTransparent("textures/gui/hamon_window_2.png", 26, 0, 26, 52, "the green and red over a skill's square");
+		halfTransparent("textures/gui/hamon_window_2.png", 26, 78, 26, 52, "the green and red over a last skill's square");
+		halfTransparent("textures/gui/hamon_window_2.png", 192, 0, 32, 32, "the glass over the stats tab's three bars");
+		halfTransparent("textures/hamon/afterimages.png", 0, 0, 32, 32, "a skill's icon");
+		halfTransparent("textures/gui/hamon_window.png", 186, 249, 17, 5, "the shine over a full breathing bar");
+		halfTransparent("stand_skins/gold_experience/assets/jojo_ripples/textures/ability/revert_lifeform.png", 0, 0, 64, 64,
+				"the lifeforms tab's icon");
+		halfTransparent("textures/gui/sprites/widget/pose_slot.png", 0, 0, 64, 64, "a pose's slot");
+		String skills = "impl/powers/hamon/client/HamonSkillsScreen";
+		String tabs = "client/ui/screen_jojomenu/JojoMenuTabs";
+		List<String> solid = Stream.of(
+				new Part("the squares and icons of a skill page", skills,
+						"privatevoidrenderGeneralSkillTree(", "privatevoidrenderSkillSquare(", 4),
+				new Part("the icons on a technique's card", skills,
+						"privatevoidrenderTechniqueCardIcon(", "privatevoidrenderDetails(", 3),
+				new Part("the technique slots", skills,
+						"privatevoidrenderTechniqueSlots(", "privateHamonSkillDefinitiontechniqueSlotSkill(", 6),
+				new Part("the shine over a full breathing bar", "impl/powers/hamon/client/HamonStatsScreen",
+						"privatevoidrenderFullTrainingShine(", "privatevoiddrawExerciseBar(", 1),
+				new Part("the stats tab's icon", tabs,
+						"privatestaticvoidrenderHamonStatsIcon(", "privatestaticvoidrenderHamonTechniqueIcon(", 4),
+				new Part("the lifeforms tab's icon", tabs, "publicstaticfinalTabSTAND_LIFEFORMS=", ".withName(", 1),
+				new Part("a pose's slot", "mechanics/jojopose/client/JojoPoseWidget",
+						"protectedvoidrenderWidget(", "renderPosedPlayer(guiGraphics,", 1))
+				.filter(part -> !part.blended()).map(Part::what).toList();
+		check(solid.isEmpty(), "blending is off, so these come out solid: " + solid);
+	}
+
+	private static void halfTransparent(String file, int u, int v, int width, int height, String what) {
+		BufferedImage image = image(ASSETS.resolve(file));
+		check(Arrays.stream(image.getRGB(u, v, width, height, null, 0, width)).map(argb -> argb >>> 24)
+				.anyMatch(alpha -> alpha > 0 && alpha < 255), what + ": no half-transparent pixel in " + file);
+	}
+
+	/** What a source draws between two of its texts, in {@code draws} draws. */
+	private record Part(String what, String source, String from, String to, int draws) {
+		/** Whether all of it lies in one stretch with blending on, in either look. */
+		boolean blended() {
+			String all = compact(source);
+			int start = all.indexOf(from);
+			int end = all.indexOf(to, start + 1);
+			check(start >= 0 && end > start, what + ": not found in " + source);
+			String part = all.substring(start, end);
+			check(draws(part) == draws, what + ": " + draws(part) + " draws, not " + draws);
+			int on = part.indexOf("RenderSystem.enableBlend();RenderSystem.defaultBlendFunc();");
+			int off = part.indexOf("RenderSystem.disableBlend();", on + 1);
+			return on >= 0 && off > on && draws(part.substring(on, off)) == draws
+					&& !LEAVES_BLENDING_OFF.matcher(part.substring(on, off)).find()
+					&& !part.contains("UiLook") && !part.contains("ClassicLook");
+		}
+
+		private static long draws(String source) {
+			return DRAW.matcher(source).results().count();
+		}
 	}
 
 	// 330 x 290 on the owner's 768 x 480, smaller screens shrink it, never under 1.16's size
