@@ -4,15 +4,16 @@ import rotp.core.client.ui.hud_layout.CoreHudLayout;
 
 /**
  * Where the skill bar's warnings go. The R775 look writes them right of the key rows, wrapped to the room left of the
- * crosshair, so that they add nothing to the bar's height; the ones the key rows' height does not hold go under the bar, a
- * line each, as all of them do in the classic look. No client types, so that a smoke test can ask it.
+ * crosshair, so that they add nothing to the bar's height; the ones the key rows' height does not hold go under the bar, as
+ * all of them do in the classic look, wrapped to the same end there and to the screen's end in the classic look. No client
+ * types, so that a smoke test can ask it.
  */
 public final class SkillBarWarnings {
 	/** Where a warning's text starts, right of its icon. */
 	public static final int TEXT_X = 18;
 	/** The height of a warning of one line: its icon's. */
 	public static final int ROW = 16;
-	/** With less room than this for the text no warning goes beside the key rows. */
+	/** With less room than this for the text no warning goes beside the key rows; one under the bar has this at the least. */
 	public static final int MIN_ROOM = 90;
 	private static final int GAP = 4;
 	/** The crosshair with what is drawn round it reaches this far from the screen's middle (HudPacker#crosshairArea). */
@@ -27,9 +28,21 @@ public final class SkillBarWarnings {
 
 	/** The width the text of a warning beside key rows that end at {@code rowsRight} may take, 0 for too little. */
 	public static int textRoom(int rowsRight, int screenWidth) {
-		int right = Math.min(CoreHudLayout.SKILL_BAR_X + CoreHudLayout.SKILL_BAR_BAND, screenWidth / 2 - CROSSHAIR - GAP);
-		int room = right - x(rowsRight) - TEXT_X;
+		int room = end(screenWidth) - x(rowsRight) - TEXT_X;
 		return room >= MIN_ROOM ? room : 0;
+	}
+
+	/**
+	 * The width the text of a warning under a bar that starts at {@code barX} may take: to where those beside the key rows
+	 * end, in the classic look to the screen's end.
+	 */
+	public static int textRoomUnder(int barX, int screenWidth, boolean classic) {
+		return Math.max(MIN_ROOM, (classic ? screenWidth : end(screenWidth)) - barX - TEXT_X);
+	}
+
+	/** Where the warnings end in the R775 look: with the bars' column, short of the crosshair. */
+	private static int end(int screenWidth) {
+		return Math.min(CoreHudLayout.SKILL_BAR_X + CoreHudLayout.SKILL_BAR_BAND, screenWidth / 2 - CROSSHAIR - GAP);
 	}
 
 	/** The height of a warning: its icon's, or its lines' without the row under the last one, which holds only shadow. */
