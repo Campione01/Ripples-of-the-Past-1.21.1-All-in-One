@@ -25,6 +25,7 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Inventory;
@@ -98,32 +99,27 @@ public final class StandHeldItemLockGameTests {
 			ItemStack diamond = scene.lockMainHand(new ItemStack(Items.DIAMOND));
 			ItemStack emeralds = new ItemStack(Items.EMERALD, 3);
 			scene.stand.setItemInHand(OFF, emeralds);
-			try {
-				StandItemInput.handlePacket(Action.DROP, scene.stand, scene.user);
-				List<ItemEntity> drops = scene.nearbyItems();
-				helper.assertTrue(drops.size() == 1 && drops.getFirst().getItem().is(Items.EMERALD)
-						&& drops.getFirst().getItem().getCount() == 1 && emeralds.getCount() == 2,
-						"Drop did not toss one emerald from the unlocked off hand");
-				StandItemInput.handlePacket(Action.SWAP_HANDS, scene.stand, scene.user);
-				helper.assertTrue(scene.stand.getMainHandItem() == diamond && scene.stand.getOffhandItem() == emeralds,
-						"Swap hands moved an item while one hand was locked");
-				ItemStack apple = new ItemStack(Items.APPLE);
-				scene.user.setItemInHand(MAIN, apple);
-				StandItemInput.handlePacket(Action.SWAP_USER_AND_STAND, scene.stand, scene.user);
-				helper.assertTrue(scene.stand.getMainHandItem() == diamond && diamond.getCount() == 1
-						&& scene.stand.getOffhandItem() == emeralds && emeralds.getCount() == 2
-						&& scene.user.getMainHandItem() == apple && apple.getCount() == 1
-						&& scene.user.getOffhandItem().isEmpty(), "Swap with user changed a hand while one was locked");
-				StandItemInput.handlePacket(Action.DROP_FULL_STACK, scene.stand, scene.user);
-				drops = scene.nearbyItems();
-				helper.assertTrue(drops.size() == 2 && drops.stream().allMatch(drop -> drop.getItem().is(Items.EMERALD))
-						&& drops.stream().mapToInt(drop -> drop.getItem().getCount()).sum() == 3
-						&& scene.stand.getOffhandItem().isEmpty() && scene.stand.getMainHandItem() == diamond,
-						"Drop full stack did not toss the remaining emeralds from the unlocked off hand");
-			}
-			finally {
-				scene.nearbyItems().stream().filter(drop -> drop.getItem().is(Items.EMERALD)).forEach(ItemEntity::discard);
-			}
+			StandItemInput.handlePacket(Action.DROP, scene.stand, scene.user);
+			List<ItemEntity> drops = scene.drops();
+			helper.assertTrue(drops.size() == 1 && drops.getFirst().getItem().is(Items.EMERALD)
+					&& drops.getFirst().getItem().getCount() == 1 && emeralds.getCount() == 2,
+					"Drop did not toss one emerald from the unlocked off hand");
+			StandItemInput.handlePacket(Action.SWAP_HANDS, scene.stand, scene.user);
+			helper.assertTrue(scene.stand.getMainHandItem() == diamond && scene.stand.getOffhandItem() == emeralds,
+					"Swap hands moved an item while one hand was locked");
+			ItemStack apple = new ItemStack(Items.APPLE);
+			scene.user.setItemInHand(MAIN, apple);
+			StandItemInput.handlePacket(Action.SWAP_USER_AND_STAND, scene.stand, scene.user);
+			helper.assertTrue(scene.stand.getMainHandItem() == diamond && diamond.getCount() == 1
+					&& scene.stand.getOffhandItem() == emeralds && emeralds.getCount() == 2
+					&& scene.user.getMainHandItem() == apple && apple.getCount() == 1
+					&& scene.user.getOffhandItem().isEmpty(), "Swap with user changed a hand while one was locked");
+			StandItemInput.handlePacket(Action.DROP_FULL_STACK, scene.stand, scene.user);
+			drops = scene.drops();
+			helper.assertTrue(drops.size() == 2 && drops.stream().allMatch(drop -> drop.getItem().is(Items.EMERALD))
+					&& drops.stream().mapToInt(drop -> drop.getItem().getCount()).sum() == 3
+					&& scene.stand.getOffhandItem().isEmpty() && scene.stand.getMainHandItem() == diamond,
+					"Drop full stack did not toss the remaining emeralds from the unlocked off hand");
 		});
 	}
 
@@ -136,7 +132,7 @@ public final class StandHeldItemLockGameTests {
 			helper.assertTrue(scene.stand.getMainHandItem() == diamond, "Direct drop took the diamond");
 			scene.type.forceUnsummon(scene.user, scene.power);
 			helper.assertTrue(scene.stand.isRemoved() && scene.stand.getMainHandItem().isEmpty()
-					&& scene.nearbyItems().stream().noneMatch(drop -> drop.getItem().is(Items.DIAMOND)),
+					&& scene.drops().stream().noneMatch(drop -> drop.getItem().is(Items.DIAMOND)),
 					"Forced unsummon left a diamond in the Stand or dropped it into the world");
 		});
 	}
@@ -233,14 +229,17 @@ public final class StandHeldItemLockGameTests {
 	}
 
 	private static void withStand(GameTestHelper helper, Consumer<Scene> test) {
+		SceneEntities left = new SceneEntities(helper.getLevel());
 		try (Scene scene = new Scene(helper)) {
 			test.accept(scene);
 		}
+		helper.assertTrue(left.made(Entity.class).isEmpty(), "The scene left behind " + left.made(Entity.class));
 		helper.succeed();
 	}
 
 	private static final class Scene implements AutoCloseable {
 		final GameTestHelper helper;
+		final SceneEntities entities;
 		final FakePlayer user;
 		final StandType type;
 		final StandPower power;
@@ -248,6 +247,7 @@ public final class StandHeldItemLockGameTests {
 
 		Scene(GameTestHelper helper) {
 			this.helper = helper;
+			this.entities = new SceneEntities(helper.getLevel());
 			this.type = JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc("star_platinum"));
 			helper.assertTrue(type != null, "Missing Star Platinum");
 			this.user = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), "StandItemLock"));
@@ -275,19 +275,20 @@ public final class StandHeldItemLockGameTests {
 			return stack;
 		}
 
-		List<ItemEntity> nearbyItems() {
-			return helper.getLevel().getEntitiesOfClass(ItemEntity.class, stand.getBoundingBox().inflate(8));
+		List<ItemEntity> drops() {
+			return entities.made(ItemEntity.class);
 		}
 
 		void assertMenuKeptDiamond(StandHandsContainerMenu menu, ItemStack diamond, String input) {
 			helper.assertTrue(stand.getMainHandItem() == diamond && diamond.getCount() == 1
 					&& menu.getCarried().isEmpty() && user.inventoryMenu.getCarried().isEmpty()
-					&& !user.getInventory().contains(new ItemStack(Items.DIAMOND)) && nearbyItems().isEmpty(),
+					&& !user.getInventory().contains(new ItemStack(Items.DIAMOND)) && drops().isEmpty(),
 					input + " moved the locked diamond");
 		}
 
 		@Override
 		public void close() {
+			entities.resume();
 			for (InteractionHand hand : InteractionHand.values()) {
 				StandHeldItemLocks.set(stand, hand, OWNER, ItemStack.EMPTY);
 				StandHeldItemLocks.unlock(stand, hand, OWNER);
@@ -297,6 +298,7 @@ public final class StandHeldItemLockGameTests {
 				type.forceUnsummon(user, power);
 			}
 			user.discard();
+			entities.discard();
 		}
 	}
 }

@@ -139,7 +139,8 @@ public final class HamonTechniquePhases116GameTests {
 			EntityActionInstance action = f.start("bubble_launcher", true);
 			ActionPhase pressed = action.getPhase();
 			f.tick(1);
-			int bubbles = helper.getLevel().getEntitiesOfClass(HamonBubbleEntity.class, f.user.getBoundingBox().inflate(16)).size();
+			int bubbles = helper.getLevel().getEntitiesOfClass(HamonBubbleEntity.class, f.user.getBoundingBox().inflate(16),
+					bubble -> bubble.getOwner() == f.user).size();
 			helper.assertTrue(pressed == ActionPhase.PERFORM && bubbles > 0,
 					"1.16 Bubble Launcher shot on its first held tick: phase at the press " + pressed + ", bubbles after one tick "
 							+ bubbles);

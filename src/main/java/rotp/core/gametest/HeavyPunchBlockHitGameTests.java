@@ -190,7 +190,7 @@ public final class HeavyPunchBlockHitGameTests {
 			List<BlockPos> standing = glass.stream().filter(pos -> !scene.level().getBlockState(pos).isAir()).toList();
 			helper.assertTrue(standing.isEmpty(), "The blast of an add-on heavy attack left the glass at " + standing
 					+ " beside the obsidian; 1.16's HeavyPunchExplosion broke it");
-			int shards = scene.level().getEntitiesOfClass(BlockShardEntity.class, around).size();
+			int shards = scene.level().getEntitiesOfClass(BlockShardEntity.class, around, shard -> shard.getOwner() == scene.stand).size();
 			helper.assertTrue(shards > 0, "The blast of an add-on heavy attack broke the glass into no shards; 1.16 made them");
 			helper.assertTrue(scene.impactSounds == 1, "An add-on heavy attack on obsidian played " + scene.impactSounds
 					+ " impact sounds instead of the one it was given");
