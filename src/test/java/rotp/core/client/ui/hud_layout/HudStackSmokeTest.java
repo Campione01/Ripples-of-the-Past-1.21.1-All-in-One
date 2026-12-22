@@ -27,8 +27,9 @@ public final class HudStackSmokeTest {
 		bottomLeftKeepsOffTheHotbar();
 		messagesStayUnderTheCrosshair();
 		bossBarsMoveRightOffTheColumn();
+		bossBarRowsKeepOffTheTopRight();
 		columnGoesUnderBarsThatCannotClearIt();
-		topMembersGoUnderTheCrosshair();
+		topMembersGoAsideAboveTheCrosshair();
 		xpSlotGoesToTheHighestPriority();
 		statusRowsReserveOnlyWhileUnmoved();
 		classicLookPacksAsTheOfficial();
@@ -297,6 +298,18 @@ public final class HudStackSmokeTest {
 		check(at(packed, message.id()).equals(done), "with no room under the crosshair the lines stay: " + at(packed, message.id()));
 		HudBox unbounded = HudPacker.place(done, List.of(), List.of(speedBox), HudStack.MESSAGES);
 		check(unbounded.y() < crosshair.bottom(), "unbounded, the same move would take them over the crosshair: " + unbounded);
+		// the two-row skill bar that eight effect icons take down reaches the lines' place: they go right of the column
+		HudBox shorter = CoreHudLayout.hamonExerciseDone(crowded, 234);
+		HudSpec skillBar = member("jojo_ripples:skill_bar", HudStack.TOP_LEFT, HudTier.LAST,
+				CoreHudLayout.skillBarReserved(2 * 22 + 8 + 22 + 11, false).at(4, 60));
+		HudSpec held = member(message.id(), HudStack.MESSAGES, HudTier.TRANSIENT, shorter);
+		HudPacker.Result beside = pack(crowded, List.of(speed, skillBar, held));
+		check(at(beside, held.id()).equals(shorter.at(at(beside, skillBar.id()).right() + HudStack.MESSAGES.gap(), shorter.y())),
+				"the lines the crosshair holds on the skill bar's foot go right of it, the speed bar's foot still on them: "
+						+ at(beside, held.id()));
+		HudSpec right = member("rotp_x:right", HudStack.CROSSHAIR_RIGHT, HudTier.PERSISTENT, new HudBox(440, 140, 40, 20));
+		check(at(pack(crowded, List.of(speed, right, skillBar, held)), held.id()).equals(shorter),
+				"where going aside would cover what they did not, the lines stay");
 
 		HudFrameState roomy = frame(480, 270);
 		HudBox low = CoreHudLayout.hamonExerciseDone(roomy, 264);
@@ -306,9 +319,10 @@ public final class HudStackSmokeTest {
 		check(at(stacked, lines.id()).bottom() == low.y() - 2, "with room under the crosshair the lines still go up by the gap");
 	}
 
-	// a top-centre or top-right stack piled down to the crosshair (the owner's 640x400 with 16 effect icons, a text column,
-	// the eye and Spin's rows) goes on under the crosshair, its attack indicator and what core draws round it
-	private static void topMembersGoUnderTheCrosshair() {
+	// a top-centre or top-right stack piled down to the crosshair (the owner's 640x400 with three boss bars, TWOH's rows, the
+	// column under them, the eye and Spin's rows) goes aside, the fewest pixels and the right first, to where it ends above
+	// the crosshair, its attack indicator and what core draws round it; only where no such place is, on under them
+	private static void topMembersGoAsideAboveTheCrosshair() {
 		HudFrameState owner = frame(640, 400).withIndicator(AttackIndicatorStatus.CROSSHAIR);
 		HudBox area = HudPacker.crosshairArea(owner);
 		check(area.equals(HudBox.ofEdges(304, 184, 336, 225)), "the crosshair's area at 640x400: " + area);
@@ -318,12 +332,26 @@ public final class HudStackSmokeTest {
 		HudSpec rows = member("rotp_x:rows", HudStack.TOP_CENTRE, HudTier.TRANSIENT, new HudBox(251, 28, 92, 32));
 		HudPacker.Result piled = pack(owner, List.of(column, rows));
 		check(at(piled, column.id()).equals(new HudBox(251, 28, 92, 140)), "the column keeps its own place");
-		check(at(piled, rows.id()).y() == area.bottom() + HudStack.TOP_CENTRE.gap(),
-				"the rows pushed onto the crosshair go under it: " + at(piled, rows.id()));
+		check(at(piled, rows.id()).equals(new HudBox(251 + 92 + 4, 28, 92, 32)),
+				"the rows pushed onto the crosshair go beside the column, the right first: " + at(piled, rows.id()));
+		HudSpec wall = member("rotp_x:wall", HudStack.TOP_CENTRE, HudTier.PERSISTENT, new HudBox(347, 0, 293, 190));
+		check(at(pack(owner, List.of(column, wall, rows)), rows.id()).equals(new HudBox(251 - 4 - 92, 28, 92, 32)),
+				"the left where the right has no room above the crosshair: " + at(pack(owner, List.of(column, wall, rows)), rows.id()));
+		HudSpec tall = member("rotp_x:tall", HudStack.TOP_CENTRE, HudTier.PERSISTENT, new HudBox(251, 4, 92, 170));
+		HudSpec wide = member("rotp_x:wide", HudStack.TOP_CENTRE, HudTier.TRANSIENT, new HudBox(251, 4, 150, 32));
+		check(at(pack(owner.withEffects(8, 0), List.of(tall, wide)), wide.id()).equals(new HudBox(347, 25 + 4, 150, 32)),
+				"beside the column, under the effect icons it would reach: " + at(pack(owner.withEffects(8, 0), List.of(tall, wide)), wide.id()));
+		HudSpec band = member("rotp_x:band", HudStack.TOP_CENTRE, HudTier.PERSISTENT, new HudBox(0, 28, 640, 140));
+		check(at(pack(owner, List.of(band, rows)), rows.id()).equals(new HudBox(304 - 4 - 92, 168 + 4, 92, 32)),
+				"with no room above it anywhere, beside the crosshair: " + at(pack(owner, List.of(band, rows)), rows.id()));
+		HudSpec across = member("rotp_x:across", HudStack.TOP_CENTRE, HudTier.TRANSIENT, new HudBox(0, 28, 640, 32));
+		HudPacker.Result shut = pack(owner, List.of(column, across));
+		check(at(shut, across.id()).equals(new HudBox(0, area.bottom() + HudStack.TOP_CENTRE.gap(), 640, 32)),
+				"rows as wide as the screen, with no room above it or beside it, go on under the crosshair: " + at(shut, across.id()));
 		HudSpec right = member("rotp_x:right", HudStack.TOP_RIGHT, HudTier.PERSISTENT, new HudBox(300, 1, 40, 180));
 		HudSpec ledger = member("rotp_x:ledger", HudStack.TOP_RIGHT, HudTier.TRANSIENT, new HudBox(300, 1, 40, 9));
-		check(at(pack(owner, List.of(right, ledger)), ledger.id()).y() == area.bottom() + HudStack.TOP_RIGHT.gap(),
-				"so does a top-right member");
+		check(at(pack(owner, List.of(right, ledger)), ledger.id()).equals(new HudBox(340 + HudStack.TOP_RIGHT.gap(), 1, 40, 9)),
+				"so does a top-right member, by its own gap: " + at(pack(owner, List.of(right, ledger)), ledger.id()));
 		HudSpec left = member("rotp_x:left", HudStack.TOP_LEFT, HudTier.PERSISTENT, new HudBox(290, 12, 30, 170));
 		HudSpec toggles = member("rotp_x:toggles", HudStack.TOP_LEFT, HudTier.LAST, new HudBox(290, 12, 30, 16));
 		check(at(pack(owner, List.of(left, toggles)), toggles.id()).y() == 182 + HudStack.TOP_LEFT.gap(),
@@ -412,6 +440,36 @@ public final class HudStackSmokeTest {
 			refused = true;
 		}
 		check(refused, "boss bar rows outside TOP_CENTRE are refused");
+	}
+
+	// TWOH's widest overtime title (en_us, 276 px at 6 a glyph) over its rows: at 640x400 a row whose title would reach the
+	// effect icons goes under them, and the top-right stack keeps off the bars and their rows where vanilla puts them (the
+	// ledger at 480x270 under vanilla's own bar too)
+	private static void bossBarRowsKeepOffTheTopRight() {
+		HudBox wideRow = new HudBox(182, 3, 276, 14);
+		HudSpec rows = HudSpec.builder("addon:overtime_bars", "addon").stack(HudStack.TOP_CENTRE, HudTier.INLINE).bossBarRows()
+				.box(f -> wideRow).visible(() -> true).build();
+		HudFrameState eight = frame(640, 400).withEffects(8, 0);
+		HudPacker.Result under = pack(eight, List.of(rows));
+		check(at(under, rows.id()).equals(wideRow.at(182, 25 + 4)) && under.bossBars().equals(wideRow.at(182, 29)),
+				"the row its title takes into the eight icons goes under them: " + at(under, rows.id()));
+		check(HudResolver.resolve(rows, wideRow, null, under, eight).screenBox().equals(wideRow.at(182, 29)),
+				"and is drawn there through its placement");
+		check(at(pack(frame(640, 400).withEffects(6, 0), List.of(rows)), rows.id()).equals(wideRow), "six icons leave it its place");
+		HudSpec ledger = member("addon:ledger", HudStack.TOP_RIGHT, HudTier.PERSISTENT, new HudBox(435, 1, 204, 9));
+		HudPacker.Result first = pack(frame(640, 400), List.of(rows, ledger));
+		check(at(first, rows.id()).equals(wideRow) && at(first, ledger.id()).equals(new HudBox(435, 17 + 1, 204, 9)),
+				"the ledger the title reaches goes under the row: " + at(first, ledger.id()));
+		HudPacker.Result both = pack(eight, List.of(rows, ledger));
+		check(at(both, ledger.id()).y() == 29 + 14 + 1, "and under the row that went under the icons: " + at(both, ledger.id()));
+		HudBox narrowBar = HudBox.ofEdges(149, 3, 331, 17);
+		HudSpec wideLedger = member("addon:ledger", HudStack.TOP_RIGHT, HudTier.PERSISTENT, new HudBox(275, 1, 204, 9));
+		HudPacker.Result narrow = pack(frame(480, 270).withBossBars(narrowBar), List.of(wideLedger));
+		check(narrow.bossBarShift() == 0 && at(narrow, wideLedger.id()).equals(new HudBox(275, 17 + 1, 204, 9)),
+				"480 wide: the ledger goes under vanilla's bar it reaches: " + at(narrow, wideLedger.id()));
+		HudSpec badge = member("addon:badge", HudStack.TOP_RIGHT, HudTier.PERSISTENT, new HudBox(470, 6, 9, 9));
+		check(at(pack(frame(480, 270).withBossBars(narrowBar), List.of(badge)), badge.id()).equals(new HudBox(470, 6, 9, 9)),
+				"one beside the bars keeps its place");
 	}
 
 	// the owner's 640x400: where the effect icons or the screen's edge stop the bars short of the column, what of the column
