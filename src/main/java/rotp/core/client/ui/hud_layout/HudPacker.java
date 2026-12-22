@@ -18,10 +18,11 @@ import net.minecraft.client.AttackIndicatorStatus;
 /**
  * The default layout of one pass: each stack's members placed in order, each kept at its default box unless it comes
  * too close to one placed before it or covers one of the stack's vanilla boxes or a box an earlier stack placed; the boss
- * bars moved right, never down, off the top-left column, and what of the column they still lie on where they had to stop
- * moved down under them (all of it where the column then still ends above what lies under it, else what starts within
- * their span); a top-centre or top-right member pushed down onto the crosshair moved on under it; and the XP slot given
- * to one claimant.
+ * bars, with the rows under them (under the effect icons where a row would reach those) and the top-right stack keeping
+ * off them, moved right, never down, off the top-left column, and what of the column they still lie on where they had to
+ * stop moved down under them (all of it where the column then still ends above what lies under it, else what starts
+ * within their span); a top-centre or top-right member pushed down onto the crosshair moved on under it; and the XP slot
+ * given to one claimant.
  */
 public final class HudPacker {
 	/** Stand-ins for vanilla's own occupants of the XP slot. */
@@ -225,7 +226,8 @@ public final class HudPacker {
 		Map<String, HudBox> defaults = new HashMap<>();
 		Map<HudStack, List<HudBox>> placedIn = new EnumMap<>(HudStack.class);
 		List<HudBox> earlier = new ArrayList<>();
-		// vanilla's bars and the boss-bar rows under them move right as one, then the other members pack under them
+		// vanilla's bars and the boss-bar rows under them (and under the effect icons a row would reach) move right as one,
+		// then the other members pack under them
 		HudBox vanilla = frame.ref(HudRef.BOSS_BARS);
 		List<HudSpec> centre = new ArrayList<>(members.getOrDefault(HudStack.TOP_CENTRE, List.of()));
 		centre.sort(order(HudStack.TOP_CENTRE, starts));
@@ -234,7 +236,7 @@ public final class HudPacker {
 		HudBox stackBox = vanilla;
 		for (HudSpec spec : centre) {
 			if (spec.bossBarRows()) {
-				HudBox row = place(starts.get(spec.id()), List.of(vanilla), rows, HudStack.TOP_CENTRE);
+				HudBox row = place(starts.get(spec.id()), List.of(vanilla, frame.ref(HudRef.EFFECTS)), rows, HudStack.TOP_CENTRE);
 				rowSpecs.add(spec);
 				rows.add(row);
 				stackBox = stackBox.union(row);
@@ -276,6 +278,12 @@ public final class HudPacker {
 					// the column moved under the bars may leave the top-right stack room in their rows,
 					// which it no longer sees
 					obstacles.add(heldBars);
+				}
+				else if (stack == HudStack.TOP_RIGHT) {
+					// the bars and their rows where vanilla puts them: they move only right, as far as what this stack
+					// places beside them lets them
+					obstacles.add(vanilla);
+					obstacles.addAll(rows);
 				}
 			}
 			obstacles.addAll(earlier);

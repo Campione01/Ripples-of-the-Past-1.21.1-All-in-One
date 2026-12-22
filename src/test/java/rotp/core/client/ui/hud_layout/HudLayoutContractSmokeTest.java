@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 
 import javax.imageio.ImageIO;
@@ -34,8 +35,8 @@ import rotp.core.config.client.StandToggle;
  * vanilla boxes on a quiet screen, an element that comes and goes in seconds never moves one that stays, the boss bars move
  * only right and only as far as they may, and the Resolve box holds what the bar draws. The classic look's boxes keep the
  * same rules over fewer cases (classicLookKeepsTheContract). On the owner's screen both looks hold the core's elements with
- * the add-ons' in the top band, everything a player can have at once (ownerScreenHoldsEverything). Writes
- * build/reports/hud-layout/defaults.tsv and owner-640.tsv for review.
+ * the add-ons' in the top band, everything a player can have at once, and on a 1080p one the top band's right holds
+ * (ownerScreenHoldsEverything). Writes build/reports/hud-layout/defaults.tsv and owner-640.tsv for review.
  */
 public final class HudLayoutContractSmokeTest {
 	enum Power { NONE, HAMON, VAMPIRE, ZOMBIE, PILLAR_MAN }
@@ -153,6 +154,7 @@ public final class HudLayoutContractSmokeTest {
 	private static long checks;
 	private static long failures;
 	private static final Map<String, String> FIRST_FAILURES = new LinkedHashMap<>();
+	private static final Map<String, Integer> FAILURE_COUNTS = new HashMap<>();
 
 	private HudLayoutContractSmokeTest() {}
 
@@ -206,7 +208,8 @@ public final class HudLayoutContractSmokeTest {
 		Files.write(out, report, StandardCharsets.UTF_8);
 		Files.write(out.resolveSibling("owner-640.tsv"), owner, StandardCharsets.UTF_8);
 		if (failures > 0) {
-			FIRST_FAILURES.forEach((key, scenario) -> System.out.println("FAIL " + key + " (first at " + scenario + ")"));
+			FIRST_FAILURES.forEach((key, scenario) -> System.out.println("FAIL " + key + " (" + FAILURE_COUNTS.get(key)
+					+ " times, first at " + scenario + ")"));
 			throw new AssertionError(failures + " layout contract failures in " + FIRST_FAILURES.size() + " kinds; see above");
 		}
 		System.out.println("HUD layout contract smoke test passed (" + checks + " checks); wrote " + out);
@@ -242,7 +245,8 @@ public final class HudLayoutContractSmokeTest {
 	}
 
 	// the owner's screen: 640x400 (GUI 5, which the forced unicode font raises to 6), in both looks, the core's elements with
-	// the add-ons' elements of the top band at their default boxes, everything a player can have at once
+	// the add-ons' elements of the top band at their default boxes, everything a player can have at once; the same at 480x270
+	// (a 1080p screen's automatic GUI scale) for the top band's right
 
 	/** One Stand: a plain one, or one whose add-on hangs its own element in the top-left column. */
 	enum OwnerStand { NONE, PLAIN, TWOH, CHOCOLATE_DISCO, TOMB_OF_THE_BOOM, TUBULAR_BELLS }
@@ -251,101 +255,48 @@ public final class HudLayoutContractSmokeTest {
 	enum AddonPower { NONE, SPIN, ULTIMATE_LIFEFORM, SPEEDWAGON }
 
 	private static final int[][] OWNER_EFFECTS = {{0, 0}, {1, 0}, {3, 2}, {6, 0}, {8, 0}, {8, 8}};
+	private static final String LEDGER = "rotp_sugarmountain:sunset_ledger";
+	/** What the 480x270 pass checks against one another (topBandHolds). */
+	private static final Set<String> TOP_BAND_RIGHT = Set.of(OVERTIME_BARS, LEDGER, EFFECTS_ROWS, BOSS_BAR_ROWS);
+	/**
+	 * TWOH's widest overtime title in each language it ships, a Dark Dimension row with a five-digit cost: en_us's, which
+	 * every language TWOH does not ship shows, and zh_cn's (zh_tw's is as wide).
+	 */
+	private static final String[][] OVERTIME_TITLES = {
+			{"en_us", "Dark Dimension \u00b7 12,345/s now \u00d70.1 \u00b7 120s left"},
+			{"zh_cn", "\u9ed1\u6697\u7ef4\u5ea6\u8d85\u65f6 \u00b7 \u6bcf\u79d2 12,345 \u00d70.1 \u00b7 \u5269 120 \u79d2"}};
 	private static OwnerStand ownerStand = OwnerStand.NONE;
 	private static AddonPower addonPower = AddonPower.NONE;
 	private static int progressRows;
 	private static boolean hostEye;
 	private static boolean ledger;
+	private static String overtimeTitle = OVERTIME_TITLES[0][1];
 
 	/**
 	 * At 640x400 in both looks: each Stand with each player power (one at a time), Spin's progress rows, the Stand's range
-	 * and toggles, no boss bar or one and 0 to 2 of TWOH's overtime rows, the effect icons from none to two full rows, the
-	 * Killer Queen eye and the Sugar Mountain ledger, the bar numbers on and off, the skill bar at its real size (TWOH's
-	 * three key rows, two for the others, the bar's line with its text line) with no warning under it to two: the main
-	 * rules, with no overlap allowed between the column and the boss bars. Returns the placed boxes of the review frames'
-	 * scene.
+	 * and toggles, no boss bar or one and 0 to 2 of TWOH's overtime rows with their titles in each language TWOH ships, the
+	 * effect icons from none to two full rows, the Killer Queen eye and the Sugar Mountain ledger, the bar numbers on and
+	 * off, the skill bar at its real size (TWOH's three key rows, two for the others, the bar's line with its text line)
+	 * with no warning under it to two: the main rules, with no overlap allowed between the column and the boss bars. The
+	 * same scenes at 480x270 for the top band's right (topBandHolds). Returns the placed boxes of the review frames' scenes.
 	 */
 	private static List<String> ownerScreenHoldsEverything() {
 		long before = checks;
-		strictColumn = true;
-		int scenes = 0;
 		List<String> report = new ArrayList<>();
 		report.add("look\tid\tdefault\tplaced");
+		strictColumn = true;
+		int scenes = ownerScenes(640, 400, HudLayoutContractSmokeTest::run);
+		int small = ownerScenes(480, 270, HudLayoutContractSmokeTest::topBandHolds);
 		for (boolean look : new boolean[] {false, true}) {
 			classic = look;
 			List<HudSpec> specs = new ArrayList<>(coreSpecs());
 			specs.addAll(addonSpecs(look));
-			for (OwnerStand stand : OwnerStand.values()) {
-				for (Power power : Power.values()) {
-					for (AddonPower addon : AddonPower.values()) {
-						if (power != Power.NONE && addon != AddonPower.NONE) {
-							continue;
-						}
-						for (int rows = 0; rows <= (addon == AddonPower.SPIN ? 3 : 0); rows++) {
-							for (int column = 0; column < (stand == OwnerStand.NONE ? 1 : 4); column++) {
-								for (int bars = 0; bars <= 1; bars++) {
-									for (int overtime = 0; overtime <= (stand == OwnerStand.TWOH ? 2 : 0); overtime++) {
-										for (int[] effects : OWNER_EFFECTS) {
-											for (int extras = 0; extras < 4; extras++) {
-												for (boolean numbers : look ? new boolean[] {true} : new boolean[] {true, false}) {
-													for (int warnings = 0; warnings <= 2; warnings++) {
-														ownerStand = stand;
-														addonPower = addon;
-														progressRows = rows;
-														rangeShown = (column & 1) != 0;
-														togglesShown = (column & 2) != 0;
-														overtimeRows = overtime;
-														hostEye = (extras & 1) != 0;
-														ledger = (extras & 2) != 0;
-														numbersShown = numbers;
-														// TWOH's three key rows as LIVE-A shows them (the mouse buttons and its own key), two for the others
-														skillBarRows = stand == OwnerStand.TWOH ? 3 : 2;
-														warningLines = warnings;
-														context = " " + stand + " " + addon + " rows " + rows + (rangeShown ? " range" : "")
-																+ (togglesShown ? " toggles" : "") + " overtime " + overtime + (hostEye ? " eye" : "")
-																+ (ledger ? " ledger" : "") + (numbers ? "" : " numbers-off")
-																+ " skill bar " + skillBarHeight();
-														run(specs, new Scenario(640, 400, power, stand != OwnerStand.NONE, true,
-																AttackIndicatorStatus.CROSSHAIR, true, effects[0], effects[1], bars, true,
-																Status.HEARTS_AND_ARMOUR, false, Xp.NONE));
-														scenes++;
-													}
-												}
-											}
-										}
-									}
-								}
-							}
-						}
-					}
-				}
-			}
-			// the review frames' scene: a TWOH user with Spin, gallop and calibration, the range and the toggles, a boss bar,
-			// three good and two bad effects
-			ownerStand = OwnerStand.TWOH;
-			addonPower = AddonPower.SPIN;
-			progressRows = 2;
-			rangeShown = true;
-			togglesShown = true;
-			overtimeRows = 0;
-			hostEye = false;
-			ledger = false;
-			numbersShown = true;
-			skillBarRows = 3;
-			warningLines = 0;
-			now = new Scenario(640, 400, Power.NONE, true, true, AttackIndicatorStatus.CROSSHAIR, true, 3, 2, 1, true,
-					Status.HEARTS_AND_ARMOUR, false, Xp.NONE);
-			HudFrameState frame = frame(now);
-			HudPacker.Result packed = HudPacker.pack(frame, specs, HudSpec::visible, id -> false);
-			Map<String, HudBox> placed = placed(specs, frame, packed);
+			// the review frames' scenes: a TWOH user with Spin, gallop and calibration, the range and the toggles, a boss bar,
+			// three good and two bad effects; and the same with eight good effects, the ledger and TWOH's two overtime rows
+			// with the widest title
 			String name = look ? "classic" : "new";
-			for (HudSpec spec : specs) {
-				if (placed.containsKey(spec.id())) {
-					report.add(name + "\t" + spec.id() + "\t" + text(spec.box(frame)) + "\t" + text(placed.get(spec.id())));
-				}
-			}
-			report.add(name + "\t" + BOSS_BAR_ROWS + "\t" + text(frame.ref(HudRef.BOSS_BARS)) + "\t" + text(packed.bossBars()));
-			report.add(name + "\t" + EFFECTS_ROWS + "\t" + text(frame.ref(HudRef.EFFECTS)) + "\t" + text(frame.ref(HudRef.EFFECTS)));
+			review(report, name, specs, 0, 3, 2, false);
+			review(report, name + "-overtime", specs, 2, 8, 0, true);
 		}
 		classic = false;
 		ownerStand = OwnerStand.NONE;
@@ -361,8 +312,98 @@ public final class HudLayoutContractSmokeTest {
 		warningLines = 0;
 		context = "";
 		strictColumn = false;
-		System.out.println("Owner's screen 640x400: " + scenes + " scenes in both looks, " + (checks - before) + " checks");
+		System.out.println("Owner's screen 640x400: " + scenes + " scenes in both looks; at 480x270 the top band's right in "
+				+ small + "; " + (checks - before) + " checks");
 		return report;
+	}
+
+	/** One review scene of the owner's screen at 640x400 with one boss bar, its boxes into {@code report}. */
+	private static void review(List<String> report, String name, List<HudSpec> specs, int overtime, int good, int bad,
+			boolean withLedger) {
+		ownerStand = OwnerStand.TWOH;
+		addonPower = AddonPower.SPIN;
+		progressRows = 2;
+		rangeShown = true;
+		togglesShown = true;
+		overtimeRows = overtime;
+		hostEye = false;
+		ledger = withLedger;
+		numbersShown = true;
+		skillBarRows = 3;
+		warningLines = 0;
+		now = new Scenario(640, 400, Power.NONE, true, true, AttackIndicatorStatus.CROSSHAIR, true, good, bad, 1, true,
+				Status.HEARTS_AND_ARMOUR, false, Xp.NONE);
+		HudFrameState frame = frame(now);
+		HudPacker.Result packed = HudPacker.pack(frame, specs, HudSpec::visible, id -> false);
+		Map<String, HudBox> placed = placed(specs, frame, packed);
+		for (HudSpec spec : specs) {
+			if (placed.containsKey(spec.id())) {
+				report.add(name + "\t" + spec.id() + "\t" + text(spec.box(frame)) + "\t" + text(placed.get(spec.id())));
+			}
+		}
+		report.add(name + "\t" + BOSS_BAR_ROWS + "\t" + text(frame.ref(HudRef.BOSS_BARS)) + "\t" + text(packed.bossBars()));
+		report.add(name + "\t" + EFFECTS_ROWS + "\t" + text(frame.ref(HudRef.EFFECTS)) + "\t" + text(frame.ref(HudRef.EFFECTS)));
+	}
+
+	/** The owner pass's scenes at one size, in both looks, each checked by {@code check}. */
+	private static int ownerScenes(int width, int height, BiConsumer<List<HudSpec>, Scenario> check) {
+		int scenes = 0;
+		for (boolean look : new boolean[] {false, true}) {
+			classic = look;
+			List<HudSpec> specs = new ArrayList<>(coreSpecs());
+			specs.addAll(addonSpecs(look));
+			for (OwnerStand stand : OwnerStand.values()) {
+				for (Power power : Power.values()) {
+					for (AddonPower addon : AddonPower.values()) {
+						if (power != Power.NONE && addon != AddonPower.NONE) {
+							continue;
+						}
+						for (int rows = 0; rows <= (addon == AddonPower.SPIN ? 3 : 0); rows++) {
+							for (int column = 0; column < (stand == OwnerStand.NONE ? 1 : 4); column++) {
+								for (int bars = 0; bars <= 1; bars++) {
+									for (int overtime = 0; overtime <= (stand == OwnerStand.TWOH ? 2 : 0); overtime++) {
+										for (String[] title : overtime == 0 ? new String[][] {OVERTIME_TITLES[0]} : OVERTIME_TITLES) {
+											for (int[] effects : OWNER_EFFECTS) {
+												for (int extras = 0; extras < 4; extras++) {
+													for (boolean numbers : look ? new boolean[] {true} : new boolean[] {true, false}) {
+														for (int warnings = 0; warnings <= 2; warnings++) {
+															ownerStand = stand;
+															addonPower = addon;
+															progressRows = rows;
+															rangeShown = (column & 1) != 0;
+															togglesShown = (column & 2) != 0;
+															overtimeRows = overtime;
+															overtimeTitle = title[1];
+															hostEye = (extras & 1) != 0;
+															ledger = (extras & 2) != 0;
+															numbersShown = numbers;
+															// TWOH's three key rows as LIVE-A shows them (the mouse buttons and its own key), two for the others
+															skillBarRows = stand == OwnerStand.TWOH ? 3 : 2;
+															warningLines = warnings;
+															context = " " + stand + " " + addon + " rows " + rows + (rangeShown ? " range" : "")
+																	+ (togglesShown ? " toggles" : "") + " overtime " + overtime
+																	+ (overtime > 0 ? " " + title[0] : "") + (hostEye ? " eye" : "")
+																	+ (ledger ? " ledger" : "") + (numbers ? "" : " numbers-off")
+																	+ " skill bar " + skillBarHeight();
+															check.accept(specs, new Scenario(width, height, power, stand != OwnerStand.NONE, true,
+																	AttackIndicatorStatus.CROSSHAIR, true, effects[0], effects[1], bars, true,
+																	Status.HEARTS_AND_ARMOUR, false, Xp.NONE));
+															scenes++;
+														}
+													}
+												}
+											}
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+		overtimeTitle = OVERTIME_TITLES[0][1];
+		return scenes;
 	}
 
 	/**
@@ -395,13 +436,12 @@ public final class HudLayoutContractSmokeTest {
 		// SoulHud: the soul glyph, a four-digit count, the corpse pips, the marks sign and the parts
 		specs.add(addon("rotp_twoh:souls", HudStack.TOP_LEFT, HudTier.PERSISTENT, frame -> new HudBox(81, 28, 160, 9),
 				() -> ownerStand == OwnerStand.TWOH));
-		// OwBossBars.packedBox: the rows from 19 under vanilla's last bar, as wide as the widest title: the owner's zh_cn
-		// Dark Dimension row with a five-digit cost, 228 px (en_us's, 276 px, reaches the ledger and the icons at 640: TWOH's)
+		// OwBossBars.packedBox: the rows from 19 under vanilla's last bar, as wide as the widest title (OVERTIME_TITLES)
 		specs.add(HudSpec.builder(OVERTIME_BARS, "rotp_twoh").anchor(HudAnchor.TOP_CENTRE).stack(HudStack.TOP_CENTRE, HudTier.INLINE)
 				.bossBarRows().box(frame -> {
 					HudBox vanilla = frame.ref(HudRef.BOSS_BARS);
 					int firstY = vanilla.isEmpty() ? 12 : vanilla.bottom() + 14;
-					int half = Math.max(91, (width("\u9ed1\u6697\u7ef4\u5ea6\u8d85\u65f6 \u00b7 \u6bcf\u79d2 12,345 \u00d70.1 \u00b7 \u5269 120 \u79d2") + 1) / 2);
+					int half = Math.max(91, (width(overtimeTitle) + 1) / 2);
 					return HudBox.ofEdges(frame.width() / 2 - half, firstY - 9, frame.width() / 2 + half, firstY + 19 * (overtimeRows - 1) + 5);
 				}).visible(() -> overtimeRows > 0).build());
 		// DiscoHud's sample: "Ready to drop: Iron Nugget" the widest of four lines, 10 apart
@@ -421,7 +461,7 @@ public final class HudLayoutContractSmokeTest {
 				.stack(HudStack.TOP_CENTRE, HudTier.PERSISTENT).box(frame -> new HudBox(frame.width() / 2 - 16, 4, 32, 32))
 				.visible(() -> hostEye).build());
 		// SunsetHud.box: right-aligned on the first effect row, "Sunset in 05:20, unspent rewards 2"
-		specs.add(HudSpec.builder("rotp_sugarmountain:sunset_ledger", "rotp_sugarmountain").anchor(HudAnchor.TOP_RIGHT)
+		specs.add(HudSpec.builder(LEDGER, "rotp_sugarmountain").anchor(HudAnchor.TOP_RIGHT)
 				.stack(HudStack.TOP_RIGHT, HudTier.PERSISTENT).box(frame -> {
 					int text = width("Sunset in 05:20, unspent rewards 2");
 					return new HudBox(frame.width() - 1 - text, 1, text, 9);
@@ -670,23 +710,69 @@ public final class HudLayoutContractSmokeTest {
 				overlap(a, b, scenario);
 			}
 		}
-		HudBox rowsStart = packed.defaults().get(OVERTIME_BARS);
-		if (scenario.bossBars() > 0 || rowsStart != null) {
-			// the stack: vanilla's bars and the rows under them where vanilla puts them, all moved as one
-			HudBox where = rowsStart == null ? frame.ref(HudRef.BOSS_BARS) : frame.ref(HudRef.BOSS_BARS).union(rowsStart);
-			HudBox drawn = packed.bossBars();
-			expect(drawn.equals(where.moved(drawn.x() - where.x(), 0)) && drawn.x() >= where.x(), "the boss bars move other than right",
-					scenario);
-			expect(drawn.right() <= w, "the boss bars leave the screen", scenario);
-			HudBox effects = frame.ref(HudRef.EFFECTS);
-			expect(!drawn.overlaps(effects) || where.overlaps(effects), "the boss bars move onto the effect icons", scenario);
-		}
+		bossStackMovesOnlyRight(frame, packed, scenario);
 		// the boss-bar stack follows the toggles: only while they would collide does it stand aside (ruling R775-4)
 		HudPacker.Result steady = HudPacker.pack(frame, specs, spec -> spec.visible() && !TRANSIENT.contains(spec.id()), id -> false);
 		Map<String, HudBox> withoutTransient = placed(specs, frame, steady);
 		withoutTransient.forEach((id, box) -> expect(TRANSIENT.contains(id) || BOSS_ROWS.contains(id) || MOVED_ACROSS_STACKS.contains(id)
 						|| box.equals(shown.get(id)),
 				id + " moves when an element that comes and goes in seconds shows", scenario));
+	}
+
+	/**
+	 * At 480x270 (a 1080p screen's automatic GUI scale) with the owner's set: the top band's right holds. TWOH's rows and
+	 * the ledger cover neither the effect icons, the boss bars nor each other, and the boss-bar stack moves only right. What
+	 * else the whole set overflows at this size is outside this pass.
+	 */
+	private static void topBandHolds(List<HudSpec> specs, Scenario scenario) {
+		now = scenario;
+		HudFrameState frame = frame(scenario);
+		HudPacker.Result packed = HudPacker.pack(frame, specs, HudSpec::visible, id -> false);
+		lastPacked = packed;
+		List<Drawn> mods = new ArrayList<>();
+		placed(specs, frame, packed).forEach((id, box) -> {
+			if (TOP_BAND_RIGHT.contains(id)) {
+				mods.add(new Drawn(id, box));
+			}
+		});
+		List<Drawn> vanilla = new ArrayList<>();
+		for (Drawn box : vanillaBoxes(frame, packed, scenario)) {
+			if (TOP_BAND_RIGHT.contains(box.id())) {
+				vanilla.add(box);
+			}
+		}
+		for (int i = 0; i < mods.size(); i++) {
+			for (int j = i + 1; j < mods.size(); j++) {
+				overlap(mods.get(i), mods.get(j), scenario);
+			}
+			for (Drawn box : vanilla) {
+				overlap(mods.get(i), box, scenario);
+			}
+		}
+		bossStackMovesOnlyRight(frame, packed, scenario);
+	}
+
+	private static void bossStackMovesOnlyRight(HudFrameState frame, HudPacker.Result packed, Scenario scenario) {
+		HudBox rowsStart = packed.defaults().get(OVERTIME_BARS);
+		if (scenario.bossBars() > 0 || rowsStart != null) {
+			// the stack: vanilla's bars and the rows under them where vanilla puts them, the rows under the effect icons they
+			// would reach there, all moved right as one
+			HudBox effects = frame.ref(HudRef.EFFECTS);
+			HudBox vanillaBars = frame.ref(HudRef.BOSS_BARS);
+			HudBox rows = rowsStart == null ? HudBox.EMPTY : packed.packed().get(OVERTIME_BARS);
+			int shift = packed.bossBarShift();
+			if (rowsStart != null) {
+				int down = rows.y() - rowsStart.y();
+				expect(rows.x() == rowsStart.x() + shift && rows.w() == rowsStart.w() && rows.h() == rowsStart.h() && down >= 0
+						&& (down == 0 || rowsStart.overlaps(effects)), "the overtime rows move other than right and off the effect icons",
+						scenario);
+			}
+			HudBox where = rowsStart == null ? vanillaBars : vanillaBars.union(rows.moved(-shift, 0));
+			HudBox drawn = packed.bossBars();
+			expect(drawn.equals(where.moved(shift, 0)) && shift >= 0, "the boss bars move other than right", scenario);
+			expect(drawn.right() <= scenario.width(), "the boss bars leave the screen", scenario);
+			expect(!drawn.overlaps(effects) || where.overlaps(effects), "the boss bars move onto the effect icons", scenario);
+		}
 	}
 
 	private static Map<String, HudBox> placed(List<HudSpec> specs, HudFrame frame, HudPacker.Result packed) {
@@ -931,6 +1017,7 @@ public final class HudLayoutContractSmokeTest {
 	private static void fail(String key, String detail) {
 		failures++;
 		FIRST_FAILURES.putIfAbsent(key, detail);
+		FAILURE_COUNTS.merge(key, 1, Integer::sum);
 	}
 
 	private static void check(boolean condition, String message) {

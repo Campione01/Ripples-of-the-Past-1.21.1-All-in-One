@@ -27,6 +27,7 @@ public final class HudStackSmokeTest {
 		bottomLeftKeepsOffTheHotbar();
 		messagesStayUnderTheCrosshair();
 		bossBarsMoveRightOffTheColumn();
+		bossBarRowsKeepOffTheTopRight();
 		columnGoesUnderBarsThatCannotClearIt();
 		topMembersGoUnderTheCrosshair();
 		xpSlotGoesToTheHighestPriority();
@@ -412,6 +413,36 @@ public final class HudStackSmokeTest {
 			refused = true;
 		}
 		check(refused, "boss bar rows outside TOP_CENTRE are refused");
+	}
+
+	// TWOH's widest overtime title (en_us, 276 px at 6 a glyph) over its rows: at 640x400 a row whose title would reach the
+	// effect icons goes under them, and the top-right stack keeps off the bars and their rows where vanilla puts them (the
+	// ledger at 480x270 under vanilla's own bar too)
+	private static void bossBarRowsKeepOffTheTopRight() {
+		HudBox wideRow = new HudBox(182, 3, 276, 14);
+		HudSpec rows = HudSpec.builder("addon:overtime_bars", "addon").stack(HudStack.TOP_CENTRE, HudTier.INLINE).bossBarRows()
+				.box(f -> wideRow).visible(() -> true).build();
+		HudFrameState eight = frame(640, 400).withEffects(8, 0);
+		HudPacker.Result under = pack(eight, List.of(rows));
+		check(at(under, rows.id()).equals(wideRow.at(182, 25 + 4)) && under.bossBars().equals(wideRow.at(182, 29)),
+				"the row its title takes into the eight icons goes under them: " + at(under, rows.id()));
+		check(HudResolver.resolve(rows, wideRow, null, under, eight).screenBox().equals(wideRow.at(182, 29)),
+				"and is drawn there through its placement");
+		check(at(pack(frame(640, 400).withEffects(6, 0), List.of(rows)), rows.id()).equals(wideRow), "six icons leave it its place");
+		HudSpec ledger = member("addon:ledger", HudStack.TOP_RIGHT, HudTier.PERSISTENT, new HudBox(435, 1, 204, 9));
+		HudPacker.Result first = pack(frame(640, 400), List.of(rows, ledger));
+		check(at(first, rows.id()).equals(wideRow) && at(first, ledger.id()).equals(new HudBox(435, 17 + 1, 204, 9)),
+				"the ledger the title reaches goes under the row: " + at(first, ledger.id()));
+		HudPacker.Result both = pack(eight, List.of(rows, ledger));
+		check(at(both, ledger.id()).y() == 29 + 14 + 1, "and under the row that went under the icons: " + at(both, ledger.id()));
+		HudBox narrowBar = HudBox.ofEdges(149, 3, 331, 17);
+		HudSpec wideLedger = member("addon:ledger", HudStack.TOP_RIGHT, HudTier.PERSISTENT, new HudBox(275, 1, 204, 9));
+		HudPacker.Result narrow = pack(frame(480, 270).withBossBars(narrowBar), List.of(wideLedger));
+		check(narrow.bossBarShift() == 0 && at(narrow, wideLedger.id()).equals(new HudBox(275, 17 + 1, 204, 9)),
+				"480 wide: the ledger goes under vanilla's bar it reaches: " + at(narrow, wideLedger.id()));
+		HudSpec badge = member("addon:badge", HudStack.TOP_RIGHT, HudTier.PERSISTENT, new HudBox(470, 6, 9, 9));
+		check(at(pack(frame(480, 270).withBossBars(narrowBar), List.of(badge)), badge.id()).equals(new HudBox(470, 6, 9, 9)),
+				"one beside the bars keeps its place");
 	}
 
 	// the owner's 640x400: where the effect icons or the screen's edge stop the bars short of the column, what of the column
