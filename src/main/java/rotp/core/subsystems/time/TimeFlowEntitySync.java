@@ -25,6 +25,7 @@ import rotp.core.api.time.EntityTimeRates;
 import rotp.core.core.JojoMod;
 import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
 import rotp.core.network.s2c.TrTimeFlowEntityPacket;
+import rotp.core.subsystems.soul.SoulEntity;
 
 /**
  * Tells the clients tracking an entity the rate the server runs its whole ticks at, whenever that rate changes and to
@@ -68,6 +69,14 @@ public final class TimeFlowEntitySync {
 	public static boolean simulatedByClients(Entity entity) {
 		return entity instanceof ItemEntity || entity instanceof Projectile || entity instanceof ExperienceOrb
 				|| entity instanceof FallingBlockEntity || entity instanceof PrimedTnt || entity instanceof EyeOfEnder;
+	}
+
+	/**
+	 * Whether a client takes every one of this entity's ticks where the server runs several in one of its own: what it
+	 * simulates, and a soul, whose place follows from its age. A soul waits for no position of the tracker.
+	 */
+	public static boolean tickedInFullByClients(Entity entity) {
+		return simulatedByClients(entity) || entity instanceof SoulEntity;
 	}
 
 	/** Each server tick of a non-passenger entity, before the level decides whether it ticks. */

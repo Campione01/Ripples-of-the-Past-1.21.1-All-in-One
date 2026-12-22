@@ -318,6 +318,7 @@
 	"client.timeflow.ClientPacketListenerFlightTransitMixin",
 	"client.timeflow.ClientChunkCacheFlightTransitMixin",
 	"client.timeflow.CameraFlightTransitMixin",
+	"client.timeflow.CameraSoulTimeFlowMixin",
 	"client.timeflow.AbstractClientPlayerTimeFlowFovMixin",
 	"client.timeflow.ClientPacketListenerTimeFlowImpulseMixin",
 	

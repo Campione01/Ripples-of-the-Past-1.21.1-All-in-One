@@ -157,7 +157,7 @@ public final class ClientEntityTimeFlow {
 			return false;
 		}
 		clock.stepped(index, tick);
-		if (steps > 1 && simulatesItsMotion(entity)) {
+		if (steps > 1 && TimeFlowEntitySync.tickedInFullByClients(entity)) {
 			repeating = entity;
 			repeats = steps - 1;
 		}
@@ -197,6 +197,9 @@ public final class ClientEntityTimeFlow {
 		entity.xOld = x;
 		entity.yOld = y;
 		entity.zOld = z;
+		entity.xo = x;
+		entity.yo = y;
+		entity.zo = z;
 	}
 
 	/** The partial tick to draw this entity with in a frame of the given one. */
