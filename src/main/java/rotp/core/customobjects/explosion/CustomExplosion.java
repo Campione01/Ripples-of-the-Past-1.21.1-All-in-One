@@ -11,6 +11,7 @@ import javax.annotation.Nullable;
 
 import org.apache.commons.lang3.tuple.Pair;
 
+import rotp.core.api.damage.LimitBreakingHits;
 import rotp.core.api.entity.TargetContact;
 import rotp.core.api.entity.TargetContacts;
 import rotp.core.client.ClientProxy;
@@ -382,7 +383,7 @@ public abstract class CustomExplosion extends Explosion {
 
 	protected void hurtEntity(Entity contact, float damage, Vec3 knockbackVec) {
 		Entity entity = TargetContacts.owner(contact);
-		contact.hurt(this.damageSource, damage);
+		LimitBreakingHits.withStandVisibility(this.damageSource, () -> contact.hurt(this.damageSource, damage));
 		entity.setDeltaMovement(entity instanceof Player player
 				? player.getDeltaMovement().add(TimeFlowPlayerActions.impulseInMotionUnits(player, knockbackVec))
 				: entity.getDeltaMovement().add(knockbackVec));

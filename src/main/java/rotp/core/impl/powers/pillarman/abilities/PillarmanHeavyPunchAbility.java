@@ -1,5 +1,6 @@
 package rotp.core.impl.powers.pillarman.abilities;
 
+import rotp.core.api.damage.LimitBreakingHits;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.mechanics.KnockbackCollisionImpact;
 import rotp.core.powersystem.Power;
@@ -108,7 +109,7 @@ public class PillarmanHeavyPunchAbility extends PillarmanActionAbility {
 					? level.damageSources().playerAttack(player)
 					: level.damageSources().mobAttack(user);
 			float damage = meleeDamage(user, 4.0F);
-			if (target.hurt(damageSource, damage)) {
+			if (LimitBreakingHits.hurt(target, damageSource, damage)) {
 				level.playSound(null, target, ModSoundEvents.PILLAR_MAN_PUNCH.get(), target.getSoundSource(), 1.2F, 0.8F);
 				target.knockback(2.0F, user.getX() - target.getX(), user.getZ() - target.getZ());
 				KnockbackCollisionImpact impact = KnockbackCollisionImpact.getHandler(target);

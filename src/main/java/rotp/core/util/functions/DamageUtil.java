@@ -201,7 +201,7 @@ public class DamageUtil {
 		float lastHurt = targetLiving != null ? targetLiving.lastHurt : 0;
 		target.invulnerableTime = 0;
 		try {
-			return contact.hurt(dmgSource, dmgAmount);
+			return rotp.core.api.damage.LimitBreakingHits.throughCooldown(contact, dmgSource, dmgAmount);
 		}
 		finally {
 			target.invulnerableTime = invulTime;

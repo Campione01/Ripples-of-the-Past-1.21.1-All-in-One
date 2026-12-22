@@ -24,6 +24,7 @@ import rotp.core.JojoModLivingVariables;
 import rotp.core.JojoModConfig;
 import rotp.core.api.creature.MobStandAI;
 import rotp.core.api.damage.DefencePiercing;
+import rotp.core.api.damage.LimitBreakingHits;
 import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.interplay.Element;
 import rotp.core.api.interplay.Interplay;
@@ -2763,6 +2764,11 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		return true;
 	}
 
+	/** The source for this Stand's normal and charged heavy punches when they blast a block. */
+	public DamageSource blockBlastSource(DamageSource original) {
+		return original;
+	}
+
 	public boolean hurtWithStandAttack(Entity contact, DamageSource dmgSource, float dmgAmount) {
 		Entity target = TargetContacts.owner(contact);
 		float damageMultiplier = dmgSource instanceof DamageSourceModified fixed && fixed.jojo_ripples$isFixedDamage()
@@ -3022,7 +3028,15 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	
 	@Override
 	public boolean canBeSeenByAnyone() {
+		Boolean seen = LimitBreakingHits.attackVisibility(this, false);
+		if (seen != null) return seen;
 		return isVisibleForAll() && super.canBeSeenByAnyone();
+	}
+
+	@Override
+	public boolean canBeSeenAsEnemy() {
+		Boolean enemy = LimitBreakingHits.attackVisibility(this, true);
+		return enemy != null ? enemy : super.canBeSeenAsEnemy();
 	}
 	
 	

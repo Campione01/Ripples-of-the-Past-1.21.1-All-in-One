@@ -4,6 +4,7 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 
+import rotp.core.api.damage.LimitBreakingHits;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.sound.HamonSparksLoopSound;
 import rotp.core.init.power.ModPlayerPowers;
@@ -252,7 +253,7 @@ public class HamonSendoWaveKickAbility extends HamonActionRuntimeAbility {
 			DamageSource damageSource = user instanceof Player player
 					? level.damageSources().playerAttack(player)
 					: level.damageSources().mobAttack(user);
-			return target.hurt(damageSource, DamageUtil.getDamageWithoutHeldItem(user));
+			return LimitBreakingHits.hurt(target, damageSource, DamageUtil.getDamageWithoutHeldItem(user));
 		}
 
 		private static void knockbackSideways(LivingEntity user, LivingEntity target) {

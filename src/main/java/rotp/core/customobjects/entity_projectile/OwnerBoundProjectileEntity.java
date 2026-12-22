@@ -7,6 +7,7 @@ import java.util.Optional;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.damage.LimitBreakingHits;
 import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.client.ClientProxy;
@@ -304,7 +305,8 @@ public abstract class OwnerBoundProjectileEntity extends ModdedProjectileEntity 
 	@Override
 	protected boolean hurtTarget(Entity target, DamageSource dmgSource, float dmgAmount) {
 		return shouldHurtThroughInvulTicks() ? super.hurtTarget(target, dmgSource, dmgAmount)
-				: DamageUtil.hurtRespectingCooldown(target, dmgSource, dmgAmount);
+				: LimitBreakingHits.withStandVisibility(dmgSource,
+						() -> DamageUtil.hurtRespectingCooldown(target, dmgSource, dmgAmount));
 	}
 
 	@Override

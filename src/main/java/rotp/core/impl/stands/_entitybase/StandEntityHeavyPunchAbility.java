@@ -705,7 +705,7 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 			float aoeDmg = calcExplosionDamage(stand);
 			HeavyPunchExplosion explosion = new HeavyPunchExplosion(level, stand,
 					new ActionTarget(blockPos, face), stand.getLookAngle(),
-					aoeDmgSource,
+					stand.blockBlastSource(aoeDmgSource),
 					pos.x, pos.y, pos.z,
 					explRadius, false,
 					JojoModUtil.breakingBlocksEnabled(level, stand) ? Explosion.BlockInteraction.DESTROY : Explosion.BlockInteraction.KEEP)

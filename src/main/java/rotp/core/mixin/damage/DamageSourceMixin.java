@@ -8,6 +8,10 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import rotp.core.customobjects.DamageSourceModified;
+import rotp.core.api.damage.LimitBreakingHits;
+import net.minecraft.tags.TagKey;
+import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.world.damagesource.DamageType;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -20,6 +24,13 @@ import net.minecraft.world.entity.player.Player;
 
 @Mixin(DamageSource.class)
 public class DamageSourceMixin implements DamageSourceModified {
+	@Inject(method = "is(Lnet/minecraft/tags/TagKey;)Z", at = @At("HEAD"), cancellable = true)
+	private void jojo_ripples$creatureQuery(TagKey<DamageType> tag, CallbackInfoReturnable<Boolean> cir) {
+		if (tag == DamageTypeTags.BYPASSES_INVULNERABILITY && LimitBreakingHits.creatureBypass((DamageSource) (Object) this)) {
+			cir.setReturnValue(true);
+		}
+	}
+
 	private float jojo_ripples$addKnockback = 0;
 	private float jojo_ripples$knockbackMultiplier = 1;
 	private float jojo_ripples$verticalKnockbackStrength = 0;

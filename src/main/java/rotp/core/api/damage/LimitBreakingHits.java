@@ -1,0 +1,316 @@
+package rotp.core.api.damage;
+
+import java.util.Objects;
+import java.util.UUID;
+import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
+
+import javax.annotation.Nullable;
+
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageTypes;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.OwnableEntity;
+import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.npc.Npc;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.trading.Merchant;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.ModList;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
+import rotp.core.api.creature.CreatureBonds;
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.fate.FateLedger;
+import rotp.core.api.stand.StandSlots;
+import rotp.core.core.JojoMod;
+import rotp.core.customobjects.DamageSourceModified;
+import rotp.core.powersystem.playerpower.PlayerPower;
+import rotp.core.powersystem.standpower.entity.StandEntity;
+
+/** The lifetime of a single outgoing hit, including a part forwarding it to its body. */
+@EventBusSubscriber(modid = JojoMod.MOD_ID)
+public final class LimitBreakingHits {
+	private static final ThreadLocal<Hit> CURRENT = new ThreadLocal<>();
+	private static final ThreadLocal<DamageSource> STAND_ATTACK = new ThreadLocal<>();
+	private static final StackWalker CALLERS = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
+	private static final TagKey<EntityType<?>> BOSSES = TagKey.create(Registries.ENTITY_TYPE, ResourceLocation.parse("c:bosses"));
+	private static final TagKey<EntityType<?>> OWN_RULES = TagKey.create(Registries.ENTITY_TYPE, JojoMod.resLoc("keeps_own_damage_rules"));
+	private static volatile Predicate<DamageSource> legacyRecovery = source -> false;
+
+	private LimitBreakingHits() {}
+
+	/** Implemented by the transient history on living entities. Queried on mobs only. */
+	public interface CombatHistory {
+		boolean jojo_ripples$fighting();
+	}
+
+	/** A source with an independently credited attacker or fixed damage, including offline damage. */
+	public interface Attribution {
+		UUID attackerId();
+		String attackerName();
+		@Nullable LivingEntity attacker();
+		float intended(float supplied);
+	}
+
+	/** Implemented on LivingEntity to invoke its implementation past a creature override. */
+	public interface BaseDamage {
+		boolean jojo_ripples$baseHurt(DamageSource source, float amount);
+		boolean jojo_ripples$baseInvulnerable(DamageSource source);
+	}
+
+	/** Keep the existing amount guarantee for an add-on's own damage types on ordinary single bodies. */
+	public static void registerLegacyRecovery(Predicate<DamageSource> matches) {
+		legacyRecovery = legacyRecovery.or(matches);
+	}
+
+	public static boolean hurt(Entity contact, DamageSource source, float amount) {
+		return hurt(contact, source, amount, () -> contact.hurt(source, amount));
+	}
+
+	/** The cooldown helper also carries elemental and indirect damage unrelated to melee. */
+	public static boolean throughCooldown(Entity contact, DamageSource source, float amount) {
+		if (source.is(DefencePiercing.DAMAGE_CAPS) || source.is(DamageTypes.PLAYER_ATTACK)
+				|| source.is(DamageTypes.MOB_ATTACK) || source.is(DamageTypes.MOB_ATTACK_NO_AGGRO)) {
+			return hurt(contact, source, amount);
+		}
+		return withStandVisibility(source, () -> contact.hurt(source, amount));
+	}
+
+	/** Scope a hit or its immunity check without changing the attack's cooldown or damage rules.
+	 * A projectile stays the direct entity. Its Stand is the causing entity. */
+	public static boolean withStandVisibility(DamageSource source, BooleanSupplier original) {
+		DamageSource outer = STAND_ATTACK.get();
+		DamageSource current = source.getDirectEntity() instanceof StandEntity || source.getEntity() instanceof StandEntity
+				? source : null;
+		if (current == outer) return original.getAsBoolean();
+		STAND_ATTACK.set(current);
+		try {
+			return original.getAsBoolean();
+		}
+		finally {
+			if (outer == null) STAND_ATTACK.remove();
+			else STAND_ATTACK.set(outer);
+		}
+	}
+
+	/** The linked user only while this particular Stand deals or causes the current hit. */
+	@Nullable
+	public static LivingEntity attackingUser(StandEntity stand) {
+		DamageSource source = STAND_ATTACK.get();
+		if (source == null || (source.getDirectEntity() != stand && source.getEntity() != stand)) return null;
+		return stand.getUser();
+	}
+
+	/** Null means the Stand keeps its ordinary visibility. This does not change its render or tracking flags. */
+	@Nullable
+	public static Boolean attackVisibility(StandEntity stand, boolean asEnemy) {
+		LivingEntity user = attackingUser(stand);
+		if (user == null) return null;
+		// Vanilla canBeSeenByAnyone checks life and spectator state, but not invisibility.
+		boolean seen = !user.isInvisible() && (asEnemy ? user.canBeSeenAsEnemy() : user.canBeSeenByAnyone());
+		Hit hit = CURRENT.get();
+		if (!seen && hit != null && hit.source == STAND_ATTACK.get()) hit.hiddenAttacker = true;
+		return seen;
+	}
+
+	public static boolean hurt(Entity contact, DamageSource source, float amount, BooleanSupplier original) {
+		if (!(contact.level() instanceof ServerLevel level)) return original.getAsBoolean();
+		if (FateLedger.isApplying() || FateLedger.isFate(source) || !DefencePiercing.piercesDamageCaps(source)) {
+			return withStandVisibility(source, original);
+		}
+		Hit outer = CURRENT.get();
+		if (outer != null && outer.source == source && outer.contact == contact) return original.getAsBoolean();
+		Hit hit = new Hit(contact, source, amount, level, outer);
+		CURRENT.set(hit);
+		try {
+			boolean accepted = withStandVisibility(source, original);
+			// A creature that rejected an unseen attacker did not impose a damage cap.
+			if (!accepted && hit.before != null && !hit.hiddenAttacker && !hit.entered && hit.before.unchanged(hit.body)) {
+				// The boss refused. Only a blow it accepts itself may finish it.
+				hit.retry = true;
+				return withStandVisibility(source, () -> ((BaseDamage) hit.body).jojo_ripples$baseHurt(source, hit.cap(hit.amount)));
+			}
+			return accepted;
+		}
+		finally {
+			if (outer == null) CURRENT.remove();
+			else CURRENT.set(outer);
+		}
+	}
+
+	private static boolean ourMod(String namespace) {
+		return JojoMod.MOD_ID.equals(namespace) || ModList.get().getModContainerById(namespace)
+				.map(mod -> mod.getModInfo().getDependencies().stream().anyMatch(dep -> JojoMod.MOD_ID.equals(dep.getModId())))
+				.orElse(false);
+	}
+
+	/** Identify a server hit for integrations with client-relayed limbs. The shooter alone is insufficient. */
+	public static boolean isStandModHit(DamageSource source) {
+		Hit hit = CURRENT.get();
+		if (hit != null && hit.source == source) return true;
+		if (source.typeHolder().unwrapKey().map(key -> ourMod(key.location().getNamespace())).orElse(false)) return true;
+		Entity direct = source.getDirectEntity();
+		return direct != null && ourMod(EntityType.getKey(direct.getType()).getNamespace());
+	}
+
+	private static boolean qualifies(Mob body, DamageSource source, ServerLevel level) {
+		// StandEntity extends LivingEntity, outside the Mob hierarchy.
+		if (body instanceof Npc || body instanceof Merchant) return false;
+		if (body.getType().is(OWN_RULES) || ourMod(EntityType.getKey(body.getType()).getNamespace())) return false;
+		Attribution credit = source instanceof Attribution custom ? custom : null;
+		LivingEntity attacker = credit != null ? credit.attacker() : CreatureBonds.attackOrigin(source);
+		if (!(body instanceof Enemy) && !body.getType().is(BOSSES)
+				&& (attacker == null || body.getTarget() != attacker)) return false;
+		if (attacker != null && (body == attacker || body.isAlliedTo(attacker) || attacker.isAlliedTo(body)
+				|| CreatureBonds.isFriendlyFire(attacker, body))) return false;
+		UUID id = credit != null ? credit.attackerId() : attacker != null ? attacker.getUUID() : null;
+		if (id != null && (id.equals(body.getUUID()) || CreatureBonds.isBondedTo(body, id)
+				|| body instanceof OwnableEntity pet && id.equals(pet.getOwnerUUID()))) return false;
+		if (credit != null && attacker == null && credit.attackerName() != null) {
+			var team = level.getScoreboard().getPlayersTeam(credit.attackerName());
+			if (team != null && team.isAlliedTo(body.getTeam())) return false;
+		}
+		PlayerPower power = PlayerPower.get(body);
+		return !StandSlots.holdsAnyStand(body) && (power == null || !power.hasPower());
+	}
+
+	private static final class Hit {
+		final Entity contact;
+		final LivingEntity body;
+		final DamageSource source;
+		final float amount;
+		final boolean eligible;
+		final boolean fighting;
+		boolean retry;
+		final boolean preserveScene;
+		final Snapshot before;
+		final Hit parent;
+		boolean entered;
+		boolean hiddenAttacker;
+		boolean decided;
+		float landing;
+		int masked;
+
+		Hit(Entity contact, DamageSource source, float amount, ServerLevel level, Hit parent) {
+			this.contact = contact;
+			this.parent = parent;
+			this.body = TargetContacts.owner(contact) instanceof LivingEntity living ? living : null;
+			this.source = source;
+			this.amount = source instanceof Attribution credit ? credit.intended(amount) : amount;
+			preserveScene = body instanceof Mob && body.getHealth() <= 1;
+			eligible = !preserveScene && body instanceof Mob mob && qualifies(mob, source, level);
+			fighting = eligible && ((CombatHistory) body).jojo_ripples$fighting();
+			before = fighting && body == contact ? new Snapshot(body) : null;
+		}
+
+		float cap(float value) {
+			return retry ? Math.min(value, Math.max(0, body.getHealth() - 1)) : value;
+		}
+	}
+
+	private record Snapshot(float health, float absorption, Vec3 position, boolean invulnerable, Object[] data) {
+		Snapshot(LivingEntity body) {
+			this(body.getHealth(), body.getAbsorptionAmount(), body.position(), body.isInvulnerable(), copy(body.getEntityData()));
+		}
+
+		private static Object[] copy(SynchedEntityData data) {
+			Object[] values = new Object[data.itemsById.length];
+			for (int i = 0; i < values.length; i++) values[i] = data.itemsById[i].value().value();
+			return values;
+		}
+
+		boolean unchanged(LivingEntity body) {
+			if (!body.isAlive() || body.getHealth() != health || body.getAbsorptionAmount() != absorption
+					|| body.isInvulnerable() != invulnerable || !position.equals(body.position())) return false;
+			var items = body.getEntityData().itemsById;
+			for (int i = 0; i < data.length; i++) {
+				Object now = items[i].getValue();
+				if (data[i] instanceof ItemStack a && now instanceof ItemStack b) {
+					if (!ItemStack.matches(a, b)) return false;
+				}
+				else if (!Objects.deepEquals(data[i], now)) return false;
+			}
+			return true;
+		}
+	}
+
+	/** Only the creature's own query can see the extra answer, never another event subscriber.
+	 * Source subclasses may delegate to DamageSource.is before returning their answer. */
+	public static boolean creatureBypass(DamageSource source) {
+		Hit hit = CURRENT.get();
+		if (hit == null || hit.source != source || !hit.fighting || hit.entered || hit.masked != 0) return false;
+		return CALLERS.walk(frames -> frames.map(StackWalker.StackFrame::getDeclaringClass)
+				.dropWhile(type -> type == LimitBreakingHits.class || DamageSource.class.isAssignableFrom(type))
+				.findFirst().filter(type -> Mob.class.isAssignableFrom(type) && type.isInstance(hit.body)).isPresent());
+	}
+
+	public static boolean baseCheck(DamageSource source, BooleanSupplier original) {
+		Hit hit = CURRENT.get();
+		if (hit == null || hit.source != source || hit.entered) return original.getAsBoolean();
+		hit.masked++;
+		try {
+			return original.getAsBoolean();
+		}
+		finally {
+			hit.masked--;
+		}
+	}
+
+	public static void enteredLiving(DamageSource source) {
+		// A transfer using this same source can arrive on another body, even inside a nested dispatch.
+		for (Hit hit = CURRENT.get(); hit != null; hit = hit.parent) {
+			if (hit.source == source) hit.entered = true;
+		}
+	}
+
+	public static boolean active(LivingEntity body, DamageSource source) {
+		Hit hit = CURRENT.get();
+		return hit != null && hit.eligible && hit.body == body && hit.source == source;
+	}
+
+	public static boolean breaksRefusal(LivingEntity body, DamageSource source) {
+		return active(body, source) && CURRENT.get().fighting;
+	}
+
+	/** The native incoming amount is the value AFTER a part or creature override. Restore just once. */
+	@SubscribeEvent(priority = EventPriority.HIGHEST)
+	public static void incoming(LivingIncomingDamageEvent event) {
+		Hit hit = CURRENT.get();
+		if (hit == null || hit.decided || hit.body != event.getEntity() || hit.source != event.getSource()) return;
+		if (hit.preserveScene || !hit.eligible && !(hit.contact == hit.body && legacyRecovery.test(hit.source))) return;
+		float incoming = event.getAmount();
+		float health = hit.body.getHealth() + hit.body.getAbsorptionAmount();
+		boolean phase = hit.eligible && hit.amount >= health && incoming < health && health - incoming <= 1;
+		boolean nonlethal = hit.source instanceof DamageSourceModified modified && modified.jojo_ripples$isNonLethal();
+		hit.decided = true;
+		hit.landing = hit.cap(phase || nonlethal ? incoming : Math.max(incoming, hit.amount));
+		if (hit.landing > incoming) event.setAmount(hit.landing);
+	}
+
+	// An amplifier after Incoming (including the victim's scale) must not turn a retry into a kill.
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public static void capRetry(LivingDamageEvent.Pre event) {
+		Hit hit = CURRENT.get();
+		if (hit != null && hit.retry && hit.body == event.getEntity() && hit.source == event.getSource()) {
+			event.setNewDamage(hit.cap(event.getNewDamage()));
+		}
+	}
+
+	/** For damage types that restore their own amount in later handlers. */
+	public static float landing(LivingEntity body, DamageSource source, float fallback) {
+		Hit hit = CURRENT.get();
+		return active(body, source) && hit.decided ? hit.landing : fallback;
+	}
+}
