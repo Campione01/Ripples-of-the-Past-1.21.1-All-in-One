@@ -157,6 +157,22 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 	}
 
 	@Override
+	public void onAddedToLevel() {
+		super.onAddedToLevel();
+		if (!level().isClientSide()) {
+			SoulBodyHold.begin(this);
+		}
+	}
+
+	@Override
+	public void onRemovedFromLevel() {
+		super.onRemovedFromLevel();
+		if (!level().isClientSide()) {
+			SoulBodyHold.end(this);
+		}
+	}
+
+	@Override
 	public void tick() {
 		tickAs(level().isClientSide());
 	}
@@ -199,7 +215,7 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 				return;
 			}
 		}
-		originEntity.deathTime = Math.min(originEntity.deathTime, 18);
+		originEntity.deathTime = Math.min(originEntity.deathTime, SoulBodyHold.KEPT_DEATH_TIME);
 		moveAlongPath(clientView);
 	}
 
