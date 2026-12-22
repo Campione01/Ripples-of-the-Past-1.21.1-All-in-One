@@ -3,9 +3,11 @@ package rotp.core.gametest;
 import java.util.List;
 import java.util.function.BiPredicate;
 
+import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -34,32 +36,44 @@ import rotp.core.subsystems.target.ActionTarget;
 @PrefixGameTestTemplate(false)
 public final class MultipartStandGameTests {
 	private static final String BATCH = "multipart_stand";
+	private static final String STAR_PLATINUM = "star_platinum";
+	private static final String BOY_II_MAN = "boy_ii_man";
 
 	private MultipartStandGameTests() {}
 
 	@GameTest(template = "empty", batch = BATCH)
 	public static void multipartPunchDragonHead(GameTestHelper helper) {
-		strike(helper, false, true, false);
+		strike(helper, STAR_PLATINUM, "punch", true, false);
 	}
 
 	@GameTest(template = "empty", batch = BATCH)
 	public static void multipartPunchDragonTail(GameTestHelper helper) {
-		strike(helper, false, false, false);
+		strike(helper, STAR_PLATINUM, "punch", false, false);
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void multipartPlainPunchDragonHead(GameTestHelper helper) {
+		strike(helper, BOY_II_MAN, "punch", true, false);
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void multipartPlainPunchDragonTail(GameTestHelper helper) {
+		strike(helper, BOY_II_MAN, "punch", false, false);
 	}
 
 	@GameTest(template = "empty", batch = BATCH)
 	public static void multipartDirectionalBarrageHead(GameTestHelper helper) {
-		strike(helper, true, true, false);
+		strike(helper, STAR_PLATINUM, "barrage", true, false);
 	}
 
 	@GameTest(template = "empty", batch = BATCH)
 	public static void multipartDirectionalBarrageTail(GameTestHelper helper) {
-		strike(helper, true, false, false);
+		strike(helper, STAR_PLATINUM, "barrage", false, false);
 	}
 
 	@GameTest(template = "empty", batch = BATCH)
 	public static void multipartRejectedPunch(GameTestHelper helper) {
-		strike(helper, false, true, true);
+		strike(helper, STAR_PLATINUM, "punch", true, true);
 	}
 
 	private static Vec3 origin(GameTestHelper helper) {
@@ -68,12 +82,13 @@ public final class MultipartStandGameTests {
 		return feet;
 	}
 
-	private static void strike(GameTestHelper helper, boolean barrage, boolean head, boolean refuse) {
+	private static void strike(GameTestHelper helper, String standId, String abilityName, boolean head, boolean refuse) {
+		boolean barrage = "barrage".equals(abilityName);
 		var level = helper.getLevel();
 		Vec3 feet = origin(helper);
 		var user = GameTestPlayers.makeServerMockPlayer(helper, GameType.SURVIVAL);
 		var power = PowerClass.STAND.attachGet(user);
-		var type = JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc("star_platinum"));
+		var type = JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc(standId));
 		var zombie = EntityType.ZOMBIE.create(level);
 		var dragon = new ObservedDragon(level, refuse);
 		try {
@@ -82,9 +97,9 @@ public final class MultipartStandGameTests {
 			helper.assertTrue(level.addFreshEntity(user), "Could not add the Stand user");
 			user.getData(ModDataAttachmentTypes.PLAYER_BROADCASTED_SETTINGS.get()).standAttackTargetLock = false;
 			helper.assertTrue(StandPowerTransitions.insert(power, new StandInstance(type)).status()
-					== StandPowerTransitions.Status.APPLIED, "Could not grant Star Platinum");
+					== StandPowerTransitions.Status.APPLIED, "Could not grant " + standId);
 			power.setResolveLevel(4);
-			helper.assertTrue(type.summon(user, power), "Could not summon Star Platinum");
+			helper.assertTrue(type.summon(user, power), "Could not summon " + standId);
 			var stand = power.getSummonedStandEntity();
 			stand.summonLockTicks = 0;
 			stand.gradualSummonWeaknessTicks = 0;
@@ -92,7 +107,12 @@ public final class MultipartStandGameTests {
 			stand.setYHeadRot(0);
 			power.setStamina(power.getMaxStamina());
 			var slot = LivingComponentAction.getComponent(stand);
-			var ability = (EntityActionType) power.getAbility(barrage ? "barrage" : "punch");
+			var selected = power.getAbility(abilityName);
+			if (BOY_II_MAN.equals(standId)) {
+				helper.assertTrue(selected instanceof StandEntityPunchAbility punch && !punch.usesDetachedLightCounterKnockback(),
+						standId + " must exercise the plain punch branch");
+			}
+			var ability = (EntityActionType) selected;
 
 			zombie.setPos(feet.add(0, 0, 3));
 			helper.assertTrue(level.addFreshEntity(zombie), "Could not add zombie control");
@@ -107,7 +127,7 @@ public final class MultipartStandGameTests {
 				slot.tick();
 				power.tick();
 			}
-			helper.assertTrue(zombie.getHealth() < control, "Star Platinum missed the zombie control");
+			helper.assertTrue(zombie.getHealth() < control, standId + " missed the zombie control");
 			zombie.discard();
 			if (!barrage) {
 				slot.setAction(null, user, SyncType.NO_SYNC);
@@ -116,6 +136,18 @@ public final class MultipartStandGameTests {
 			dragon.spawn(helper, feet);
 			EnderDragonPart part = head ? dragon.head : dragon.getSubEntities()[3];
 			part.setPos(user.getEyePosition().add(0, -0.5, 3));
+			if (BOY_II_MAN.equals(standId)) {
+				// An empty client pick lets Boy II Man's longer reach lock a distant limb at press time.
+				var buf = new FriendlyByteBuf(Unpooled.buffer());
+				try {
+					var codec = ActionTarget.STREAM_CODEC_UNRESOLVED_ENTITY_ID;
+					codec.encode(buf, new ActionTarget(part));
+					LivingComponentAction.getComponent(user).setUserAimFromClient(codec.decode(buf));
+				}
+				finally {
+					buf.release();
+				}
+			}
 			if (!barrage) {
 				action = ability.initActionOnAbilityUse(level, user, stand, null);
 				slot.setAction(action, user, SyncType.NO_SYNC);
