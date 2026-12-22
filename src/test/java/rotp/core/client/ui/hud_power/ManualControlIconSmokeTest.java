@@ -57,8 +57,8 @@ public final class ManualControlIconSmokeTest {
 		check(hud.contains("ability.renderAbilityIcon(power, guiGraphics, abilityUi.sprite,"),
 				"the HUD must draw an ability's icon through the ability");
 		String toggle = read(java.resolve("impl/stands/_entitybase/StandEntityManualControlToggle.java"));
-		check(toggle.contains("ManualControlIcon.render(standPower, guiGraphics, underControl, x, y, color)")
-				&& toggle.contains("super.renderAbilityIcon(context, guiGraphics, sprite, x, y, color);"),
+		check(toggle.contains("ManualControlIcon.render(standPower, canvas, underControl)")
+				&& toggle.contains("super.drawAbilityIcon(context, canvas);"),
 				"the ability must draw the two heads and keep the skin's picture as its fallback");
 		String icon = read(java.resolve("client/ui/hud_power/ManualControlIcon.java"));
 		check(icon.contains("layer.width(), player, layerColor, false);"), "the icon must leave out the user's hat layer");

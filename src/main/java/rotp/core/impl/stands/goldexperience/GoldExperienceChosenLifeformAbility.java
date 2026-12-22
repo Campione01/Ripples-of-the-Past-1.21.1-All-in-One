@@ -4,21 +4,19 @@ import java.util.Optional;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.power.AbilityIconCanvas;
 import rotp.core.impl.stands.goldexperience.client.EntityTypeIcon;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.util.mc.entitysubtype.EntitySubtype;
 
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.LivingEntity;
 
 /*
  * 1.16 GoldExperienceCreateLifeform.getTranslatedName and renderActionIcon: the ability carries the name and the icon
- * of the chosen lifeform. They live apart from GoldExperienceCreateLifeformAbility because renderAbilityIcon names
- * client classes in its signature, and reading that class's methods reflectively on a dedicated server would load them.
+ * of the chosen lifeform.
  */
 public abstract class GoldExperienceChosenLifeformAbility extends GoldExperienceUtilityAbility {
 
@@ -34,13 +32,13 @@ public abstract class GoldExperienceChosenLifeformAbility extends GoldExperience
     }
 
     @Override
-    public void renderAbilityIcon(Power<?> context, GuiGraphics guiGraphics, TextureAtlasSprite sprite, float x, float y, int color) {
+    public void drawAbilityIcon(Power<?> context, AbilityIconCanvas canvas) {
         Optional<EntitySubtype<?>> lifeform = chosenLifeform(context);
         if (lifeform.isPresent()) {
-            EntityTypeIcon.renderIcon(lifeform.get(), guiGraphics.pose(), x, y, color);
+            EntityTypeIcon.renderIcon(lifeform.get(), canvas);
         }
         else {
-            super.renderAbilityIcon(context, guiGraphics, sprite, x, y, color);
+            super.drawAbilityIcon(context, canvas);
         }
     }
 

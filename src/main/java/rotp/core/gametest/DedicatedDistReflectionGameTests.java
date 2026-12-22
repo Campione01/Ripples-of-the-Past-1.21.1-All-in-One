@@ -41,6 +41,8 @@ import net.neoforged.neoforgespi.language.ModFileScanData;
 public final class DedicatedDistReflectionGameTests {
 	private static final String PAYLOAD = "net.minecraft.network.protocol.common.custom.CustomPacketPayload";
 	private static final String PACKET_HANDLER = "rotp.core.PacketsRegister$PacketHandler";
+	private static final String ABILITY = "rotp.core.powersystem.ability.Ability";
+	private static final String STAND_TYPE = "rotp.core.powersystem.standpower.type.StandType";
 	private static final String[] CLIENT_PACKAGES = { "net/minecraft/client/", "com/mojang/blaze3d/", "com/mojang/realmsclient/" };
 
 	private DedicatedDistReflectionGameTests() {}
@@ -82,6 +84,18 @@ public final class DedicatedDistReflectionGameTests {
 
 	@GameTest(template = "empty", timeoutTicks = 20)
 	public static void modEnumsAndPacketClassesReflectOnTheDedicatedServer(GameTestHelper helper) {
+		assertReflect(helper, "enums or packet classes", true, Set.of(PAYLOAD, PACKET_HANDLER));
+		helper.succeed();
+	}
+
+	/** Every mod's Stand and ability extends these two: with a client type in a signature none of them can be reflected on. */
+	@GameTest(template = "empty", timeoutTicks = 20)
+	public static void abilitiesAndStandTypesReflectOnTheDedicatedServer(GameTestHelper helper) {
+		assertReflect(helper, "abilities or Stand types", false, Set.of(ABILITY, STAND_TYPE));
+		helper.succeed();
+	}
+
+	private static void assertReflect(GameTestHelper helper, String what, boolean enums, Set<String> roots) {
 		helper.assertTrue(FMLEnvironment.dist == Dist.DEDICATED_SERVER, "Not a dedicated server: " + FMLEnvironment.dist);
 		Set<String> namespaces = ownNamespaces();
 		Map<String, ModFileScanData.ClassData> classes = new HashMap<>();
@@ -98,8 +112,8 @@ public final class DedicatedDistReflectionGameTests {
 		int checked = 0;
 		for (ModFileScanData.ClassData data : classes.values()) {
 			String name = data.clazz().getClassName();
-			boolean isEnum = data.parent() != null && data.parent().getClassName().equals("java.lang.Enum");
-			if (inClientPackage(name) || !isEnum && !isPacketClass(name, classes, new HashSet<>())) {
+			boolean isEnum = enums && data.parent() != null && data.parent().getClassName().equals("java.lang.Enum");
+			if (inClientPackage(name) || !isEnum && !descendsFrom(name, roots, classes, new HashSet<>())) {
 				continue;
 			}
 			Class<?> type;
@@ -127,10 +141,9 @@ public final class DedicatedDistReflectionGameTests {
 				}
 			}
 		}
-		helper.assertTrue(checked > 0, "No enum or packet class of " + namespaces + " was found in the scan data");
-		helper.assertTrue(failures.isEmpty(), failures.size() + " common enums or packet classes name a client class"
+		helper.assertTrue(checked > 0, "None of the " + what + " of " + namespaces + " was found in the scan data");
+		helper.assertTrue(failures.isEmpty(), failures.size() + " common " + what + " name a client class"
 				+ " in a signature the dedicated server reflects on: " + failures);
-		helper.succeed();
 	}
 
 	/** jojo_ripples and every loaded mod that depends on it. */
@@ -159,19 +172,20 @@ public final class DedicatedDistReflectionGameTests {
 		}
 	}
 
-	private static boolean isPacketClass(String name, Map<String, ModFileScanData.ClassData> classes, Set<String> seen) {
-		if (name.equals(PAYLOAD) || name.equals(PACKET_HANDLER)) {
+	private static boolean descendsFrom(String name, Set<String> roots, Map<String, ModFileScanData.ClassData> classes,
+			Set<String> seen) {
+		if (roots.contains(name)) {
 			return true;
 		}
 		ModFileScanData.ClassData data = classes.get(name);
 		if (data == null || !seen.add(name)) {
 			return false;
 		}
-		if (data.parent() != null && isPacketClass(data.parent().getClassName(), classes, seen)) {
+		if (data.parent() != null && descendsFrom(data.parent().getClassName(), roots, classes, seen)) {
 			return true;
 		}
 		for (Type parent : data.interfaces()) {
-			if (isPacketClass(parent.getClassName(), classes, seen)) {
+			if (descendsFrom(parent.getClassName(), roots, classes, seen)) {
 				return true;
 			}
 		}
