@@ -7,33 +7,52 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import org.joml.Matrix4f;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 
 import rotp.core.api.client.render.FirstPersonPostArmLayers;
+import rotp.core.api.client.render.ScopedHumanoidArmorVisibility;
 import rotp.core.client.entityanim.IHumanoidAnimModel;
 import rotp.core.client.entityrender.RipplesPlayerRenderState.RipplesRenderStateExtensionMixin;
+import rotp.core.client.layer.GlovesLayer;
 import rotp.core.compat.v1_21_4.renderstate.HumanoidRenderState;
+import rotp.core.impl.powers.hamon.HamonZoomPunchState;
+import rotp.core.impl.powers.hamon.client.HamonZoomPunchRenderer;
+import rotp.core.item.GlovesItem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 
 import net.minecraft.SharedConstants;
 import net.minecraft.client.model.HumanoidModel;
+import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.geom.builders.CubeDeformation;
 import net.minecraft.client.model.geom.builders.LayerDefinition;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.entity.RenderLayerParent;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.core.component.DataComponentMap;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.Bootstrap;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
+import net.neoforged.bus.api.BusBuilder;
+import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.loading.LoadingModList;
+import net.neoforged.neoforge.client.event.RenderLivingEvent;
+import net.neoforged.neoforge.client.event.RenderPlayerEvent;
 
 /**
  * R775 live re-check D-P13A-01: a first-person arm that our own code draws carries the worn sleeve and every other arm
@@ -63,6 +82,13 @@ public final class FirstPersonArmLayersSmokeTest {
 		contextTellsThePlace(faults);
 		noAnimationOnAPlacedArm(faults);
 		hurtTintOnAPlacedArm(faults);
+		try {
+			armourLeavesWithTheArm(faults);
+			gloveOnAPlacedArm(faults);
+		}
+		catch (ReflectiveOperationException error) {
+			throw new AssertionError("the test players could not be made", error);
+		}
 		sources(faults);
 		if (!faults.isEmpty()) {
 			throw new AssertionError(faults.size() + " faults:\n" + String.join("\n", faults));
@@ -265,6 +291,147 @@ public final class FirstPersonArmLayersSmokeTest {
 		}
 		catch (ReflectiveOperationException absent) {
 			faults.add("[hurt] an arm drawn elsewhere has no way to hand its hurt tint to the layers over its skin: " + absent);
+		}
+	}
+
+	/** In the order of a real render: the player renderer's event, the living renderer's, then the armour layer. */
+	private static void armourLeavesWithTheArm(List<String> faults) throws ReflectiveOperationException {
+		IEventBus game = BusBuilder.builder().build();
+		game.register(ScopedHumanoidArmorVisibility.class);
+		game.register(HamonZoomPunchRenderer.PunchingArmArmor.class);
+		TestPlayer puncher = player(1);
+		TestPlayer other = player(2);
+		HamonZoomPunchState.add(puncher);
+		check(faults, armourArms(game, puncher).equals("left"),
+				"[armour] a zoom punching player's armour must leave out the arm that is out punching, not show "
+						+ armourArms(game, puncher));
+		check(faults, armourArms(game, other).equals("left right"), "[armour] another player's armour must stay whole");
+
+		// A render that is called off never gets to its end.
+		game.post(new RenderPlayerEvent.Pre(puncher, null, 0.0F, null, null, 0));
+		game.post(new RenderLivingEvent.Pre<>(allocate(ArmorStand.class), null, 0.0F, null, null, 0));
+		check(faults, shownArms(puncher).equals("left right"), "[armour] what one render hides must not last into the next one");
+
+		HamonZoomPunchState.remove(puncher);
+		check(faults, armourArms(game, puncher).equals("left right"), "[armour] the armour must be back with the arm");
+	}
+
+	private static String armourArms(IEventBus game, TestPlayer player) {
+		game.post(new RenderPlayerEvent.Pre(player, null, 0.0F, null, null, 0));
+		game.post(new RenderLivingEvent.Pre<>(player, null, 0.0F, null, null, 0));
+		String shown = shownArms(player);
+		game.post(new RenderLivingEvent.Post<>(player, null, 0.0F, null, null, 0));
+		game.post(new RenderPlayerEvent.Post(player, null, 0.0F, null, null, 0));
+		return shown;
+	}
+
+	private static String shownArms(LivingEntity wearer) {
+		HumanoidModel<LivingEntity> armour = stillModel();
+		ScopedHumanoidArmorVisibility.applyForArmorPiece(wearer, armour);
+		String shown = ((armour.leftArm.visible ? "left " : "") + (armour.rightArm.visible ? "right" : "")).trim();
+		ScopedHumanoidArmorVisibility.restoreAfterArmorPiece(armour);
+		return shown;
+	}
+
+	/** The body's render hides the glove of an arm that is away; the arm itself, drawn later, must have it. */
+	private static void gloveOnAPlacedArm(List<String> faults) throws ReflectiveOperationException {
+		TestPlayer player = player(3);
+		player.held = new ItemStack(allocate(TestGloves.class));
+		PlayerModel<AbstractClientPlayer> body = new PlayerModel<>(LayerDefinition.create(
+				PlayerModel.createMesh(CubeDeformation.NONE, false), 64, 64).bakeRoot(), false);
+		GlovesLayer<AbstractClientPlayer, PlayerModel<AbstractClientPlayer>> gloves = new GlovesLayer<>(new RenderLayerParent<>() {
+			@Override
+			public PlayerModel<AbstractClientPlayer> getModel() {
+				return body;
+			}
+
+			@Override
+			public ResourceLocation getTextureLocation(AbstractClientPlayer entity) {
+				return null;
+			}
+		}, false);
+		List<Integer> vertices = new ArrayList<>();
+		MultiBufferSource buffers = type -> new OverlayRecorder(vertices);
+		gloves.render(new PoseStack(), buffers, 0, player, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F);
+		int whole = vertices.size();
+		body.rightArm.visible = false;
+		vertices.clear();
+		gloves.render(new PoseStack(), buffers, 0, player, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F);
+		int oneArmed = vertices.size();
+		vertices.clear();
+		gloves.renderHandFirstPerson(HumanoidArm.RIGHT, new PoseStack(), buffers, 0, player, null, 0.0F);
+		check(faults, whole - oneArmed == 48, "[glove] the body must leave out the glove of the arm that is away: " + whole + ", " + oneArmed);
+		check(faults, vertices.size() == 48, "[glove] an arm drawn away from the body lost its glove: " + vertices.size() + " vertices");
+	}
+
+	private static TestPlayer player(int id) throws ReflectiveOperationException {
+		TestPlayer player = allocate(TestPlayer.class);
+		player.setId(id);
+		player.setUUID(new UUID(0L, id));
+		player.held = ItemStack.EMPTY;
+		player.world = allocate(TestLevel.class);
+		return player;
+	}
+
+	/** A player as the renderers ask him, without a world to put him in. */
+	private static final class TestPlayer extends RemotePlayer {
+		private ItemStack held;
+		private Level world;
+
+		private TestPlayer() {
+			super(null, null);
+		}
+
+		@Override
+		public Level level() {
+			return world;
+		}
+
+		@Override
+		public HumanoidArm getMainArm() {
+			return HumanoidArm.RIGHT;
+		}
+
+		@Override
+		public ItemStack getItemBySlot(EquipmentSlot slot) {
+			return slot == EquipmentSlot.MAINHAND ? held : ItemStack.EMPTY;
+		}
+
+		@Override
+		public boolean isVisuallySwimming() {
+			return false;
+		}
+
+		@Override
+		public boolean isUsingItem() {
+			return false;
+		}
+
+		@Override
+		public boolean isCrouching() {
+			return false;
+		}
+	}
+
+	private static final class TestLevel extends ClientLevel {
+		private TestLevel() {
+			super(null, null, null, null, 0, 0, null, null, false, 0L);
+		}
+
+		@Override
+		public long getGameTime() {
+			return 0L;
+		}
+	}
+
+	private static final class TestGloves extends GlovesItem {
+		private TestGloves() {
+			super(new Properties());
+		}
+
+		@Override
+		public DataComponentMap components() {
+			return DataComponentMap.EMPTY;
 		}
 	}
 
