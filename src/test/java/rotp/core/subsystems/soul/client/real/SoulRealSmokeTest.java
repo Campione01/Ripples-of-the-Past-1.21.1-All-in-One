@@ -70,12 +70,13 @@ public final class SoulRealSmokeTest {
 	private static final float WAY = 25.0F;
 	private static final SoulAscensionMotion.Span SPAN = SoulAscensionMotion.span(200);
 	private static final double CROWN = SPAN.crownUp();
-	private static final int[] LIVES = {100, 137, 200, 280, 400, 450};
-	// a short life, one whose strands are gone before its end under a lower crown than the design's, the design's, and
-	// the longest (Resolve 5 in hardcore); ages along each
-	private static final int[] SPANNED = {60, 100, 200, 450};
+	// lives up to the game's longest (450 ticks, Resolve 5 in hardcore) and an add-on's longer one
+	private static final int[] LIVES = {100, 137, 200, 280, 400, 450, 600};
+	// a short life, one whose strands are gone before its end under a lower crown than the design's, the design's, the
+	// game's longest and an add-on's longer one; ages along each
+	private static final int[] SPANNED = {60, 100, 200, 450, 600};
 	private static final int[][] SPANNED_AGES = {{0, 6, 18, 36, 59}, {0, 10, 30, 61, 99}, {0, 20, 60, 122, 199},
-			{0, 45, 135, 274, 448}};
+			{0, 45, 135, 274, 448}, {0, 60, 180, 366, 598}};
 	private static final List<String> FAULTS = new ArrayList<>();
 
 	private SoulRealSmokeTest() {}
@@ -421,6 +422,7 @@ public final class SoulRealSmokeTest {
 		SoulRealLook.pack(s, 0, 3.0F, -1.6F, 5.0F, 10.5F, 2.0F, 2.9F, 0.9F, 0.5F, SoulRealLook.descent(62.0F, 50, 0.0F));
 		check(s[Slot.LOW] == 6.0F, "without its strands a descent's cloud reaches down to " + s[Slot.LOW]
 				+ "; to the skirt's hem, 4.5 under the crown");
+		double farthest = 0.0;
 		for (int i = 0; i < SoulRealLook.FILAMENTS; i++) {
 			double[] placed = APPROVED_FILAMENTS[i];
 			double top = 10.5 - (i < 3 ? 0.15 : 0.9);
@@ -429,7 +431,9 @@ public final class SoulRealSmokeTest {
 			double foot = placed[1] + Math.tan(Math.toRadians(placed[2])) * length;
 			values("a descent's filament " + i, s, Slot.FILAMENTS + 6 * i, Math.cos(a) * placed[1], top,
 					Math.sin(a) * placed[1], Math.cos(a) * foot, top - length, Math.sin(a) * foot);
+			farthest = Math.max(farthest, Math.max(placed[1], foot));
 		}
+		values("how far a descent's filaments stand off its column", s, Slot.FILAMENTS_OUT, farthest);
 	}
 
 	private static void ascentPacked() throws IOException {
@@ -480,6 +484,19 @@ public final class SoulRealSmokeTest {
 				check(Math.abs(out - expected) < 0.08 * span.away() / 6.4, "the shaders' path of a soul of " + life
 						+ " ticks is " + out + " out where it passes " + y + " up; " + expected);
 			}
+			// how far its filaments stand off the light's column, from its foot by the place of death to the crown's
+			// middle
+			Vec3 column = SoulAscensionMotion.crown(WAY, 1.0F, span.crownUp(), span).middle().subtract(foot)
+					.normalize();
+			double farthest = 0.0;
+			for (int i = 0; i < SoulRealLook.FILAMENTS; i++) {
+				SoulAscensionMotion.Line line = SoulAscensionMotion.filament(i, WAY, 1.0F, span.crownUp(), 1.0, span);
+				farthest = Math.max(farthest, Math.max(line.top().subtract(foot).cross(column).length(),
+						line.foot().subtract(foot).cross(column).length()));
+			}
+			check(Math.abs(spanned[Slot.FILAMENTS_OUT] - farthest) < 1.0E-4, "the filaments of a soul of " + life
+					+ " ticks are packed as " + spanned[Slot.FILAMENTS_OUT] + " off the light's column at most; "
+					+ farthest);
 		}
 		String shape = read(SHADERS.resolve("include/soul_shape.glsl")).replace("\r\n", "\n");
 		check(shape.contains("float at = clamp(8.0 * y / max(s.rise, 0.05), 0.0, 7.999);")
@@ -577,6 +594,10 @@ public final class SoulRealSmokeTest {
 						+ "            continue;"),
 				"the shaders are not told a soul's own view: no LONG_FILAMENTS slot that leaves its three long"
 						+ " filaments out");
+		check(common.contains("s.filamentsOut = soulValue(i, SLOT_FILAMENTS_OUT);")
+				&& lines.contains("float reachOut = max(2.2 + 0.09 * s.crown, s.filamentsOut);"),
+				"soul_lines.glsl gives up on rays that pass as far from the light's column as a long life's short"
+						+ " filaments hang: FILAMENTS_OUT is not read");
 		// the same threads as the pixel look's own view leaves out (SoulAscensionFx.drawLight: each that reaches the
 		// ground); only souls under an open sky take this look, the camera's own too (a low ceiling's single thread stays
 		// the pixel look's); its ascensions and descents alike take the own view
@@ -625,7 +646,8 @@ public final class SoulRealSmokeTest {
 		}
 
 		// as soul_lines.glsl draws them at age 60 of each life, all five down: from the ground round the place of death at
-		// every bearing, near, at the bystander's place and far, each filament shows toward its middle; from the soul's own
+		// every bearing, near, at the bystander's place and far, each filament shows toward its middle, the short ones
+		// near their feet too (a long life's hang farther out than its crown's height tells); from the soul's own
 		// eyes, looking every way, no long filament shows, and the short ones still do toward a quarter, the middle or
 		// three quarters down them (but where all of those hang within the fade near the eyes, as under a short
 		// life's low crown)
@@ -642,10 +664,14 @@ public final class SoulRealSmokeTest {
 					Vec3 eye = new Vec3(out * Math.cos(a), 1.62, out * Math.sin(a));
 					packAscent(other, eye, soul, shot, life);
 					for (int i = 0; i < SoulRealLook.FILAMENTS; i++) {
-						double g = filamentGlow(other, gate, widths, light, i, filamentMiddle(i, life).subtract(eye));
-						if (g <= 1.0E-4) {
-							missed.add("filament " + i + " from bearing " + bearing + ", " + out + " blocks out, life "
-									+ life + " (" + String.format(Locale.ROOT, "%.4f", g) + ")");
+						for (double down : i < 3 ? new double[] {0.5} : new double[] {0.5, 0.85}) {
+							double g = filamentGlow(other, gate, widths, light, i,
+									filamentAt(i, life, down).subtract(eye));
+							if (g <= 1.0E-4) {
+								missed.add("filament " + i + " " + down + " down it from bearing " + bearing + ", "
+										+ out + " blocks out, life " + life + " ("
+										+ String.format(Locale.ROOT, "%.4f", g) + ")");
+							}
 						}
 					}
 				}
@@ -782,7 +808,7 @@ public final class SoulRealSmokeTest {
 		Vec3 dAcross = along.subtract(beam.scale(along.dot(beam)));
 		Vec3 fromAcross = fromFoot.subtract(beam.scale(fromFoot.dot(beam)));
 		double tBeam = Math.max(-fromAcross.dot(dAcross) / Math.max(dAcross.lengthSqr(), 1.0E-8), 0.0);
-		double reachOut = 2.2 + 0.09 * crown;
+		double reachOut = Math.max(2.2 + 0.09 * crown, s[Slot.FILAMENTS_OUT]);
 		double far = fromFoot.length() + crown + reachOut;
 		if (fromAcross.add(dAcross.scale(tBeam)).length() > reachOut + 3.0 * Math.max(0.15, 1.2 * PIXEL_ANGLE * far)) {
 			return 0.0;
@@ -1100,8 +1126,8 @@ public final class SoulRealSmokeTest {
 
 	private static void ascentBounds() {
 		// an ascending soul's cloud, its strands and the walls beside its path (at their heights under its crown) lie
-		// in the box the shaders march, and that box, the light on the ground round the place of death and the soul's
-		// glow in its bounds, whichever way it takes, whatever its life
+		// in the box the shaders march, and that box, its filaments, the light on the ground round the place of death
+		// and the soul's glow in its bounds, whichever way it takes, whatever its life
 		float[] s = new float[SoulRealLook.STRIDE];
 		for (int l = 0; l < SPANNED.length; l++) {
 			for (int turn = 0; turn < 360; turn += 30) {
@@ -1135,6 +1161,11 @@ public final class SoulRealSmokeTest {
 		}
 		check(bounds.contains(soul.add(0.0, 0.9 + 3.0 * 0.55, 0.0)), "a soul's glow is out of its bounds " + bounds
 				+ " " + when);
+		for (int i = 0; i < SoulRealLook.FILAMENTS; i++) {
+			SoulAscensionMotion.Line line = SoulAscensionMotion.filament(i, turn, 1.0F, crown, 1.0, span);
+			check(bounds.contains(line.top()) && bounds.contains(line.foot()), "filament " + i + " of " + when
+					+ " runs from " + line.top() + " to " + line.foot() + ", out of its bounds " + bounds);
+		}
 		if (shot.wisps() > 0.0F) {
 			for (int i = 0; i <= 10; i++) {
 				inBox(s, SoulAscensionMotion.strand(i % 2, i / 10.0, age, turn, 1.0F, span), 0.6, "a strand " + when);

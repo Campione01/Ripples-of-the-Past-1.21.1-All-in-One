@@ -16,9 +16,10 @@ vec3 filaments(Shot s, vec3 eye, vec3 d, float front, float cover, float stop, f
         return out_;
     }
     // Every filament keeps within reachOut of the light's column (the farthest foot of a descent's leans out 0.09 of
-    // the crown's height, its glow at most three widths wider), so that a ray passing farther from it misses them all.
+    // the crown's height; a long life's short filaments farther, as far as their farthest end packed), its glow at most
+    // three widths wider, so that a ray passing farther from it misses them all.
     vec4 beam = pastBeam(s, eye, d);
-    float reachOut = 2.2 + 0.09 * s.crown;
+    float reachOut = max(2.2 + 0.09 * s.crown, s.filamentsOut);
     float far = length(eye - vec3(s.beamFoot, 0.0)) + s.crown + reachOut;
     float off = beam.x >= 0.0 ? beam.y : length(cross(eye - vec3(s.beamFoot, 0.0), vec3(s.beam, 0.0)));
     if (off > reachOut + 3.0 * max(0.15, 1.2 * pixelAngle * far)) {

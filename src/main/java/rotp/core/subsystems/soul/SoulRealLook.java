@@ -168,17 +168,19 @@ public final class SoulRealLook {
 		public static final int PATH = 67;
 		public static final int FILAMENTS = 76;
 		public static final int RISE = 106;
+		public static final int FILAMENTS_OUT = 107;
 		/** Every slot by its name in soul_common.glsl ("SLOT_" + name). */
 		public static final String[] NAMES = {"AXIS", "CROWN", "LOW", "SEED", "CLOCK", "NIGHT", "COVERAGE", "ERODE",
 				"OPENING", "SKIRT", "WISPS", "WISP_HEAD", "KEY", "PORTAL", "SOUL", "CORE", "GLOW", "CONE", "FILAMENT",
 				"RETRACT", "GROUND", "FLASH", "REACH", "KEY_DIR", "NOISE_OFFSET", "NOISE_TURN", "PHASES", "PEAK_TURN",
 				"LONG_FILAMENTS", "SLANT", "WALLS", "OUT", "UP", "ANCHOR", "SOUL_LIGHT_AT", "GLOW_AT", "FLASH_Y",
-				"GROUND_AT", "BEAM_FOOT", "BEAM", "BEAM_TOP", "BEAM_WIDTHS", "PATH", "FILAMENTS", "RISE"};
+				"GROUND_AT", "BEAM_FOOT", "BEAM", "BEAM_TOP", "BEAM_WIDTHS", "PATH", "FILAMENTS", "RISE",
+				"FILAMENTS_OUT"};
 		public static final int[] VALUES = {AXIS, CROWN, LOW, SEED, CLOCK, NIGHT, COVERAGE, ERODE, OPENING, SKIRT,
 				WISPS, WISP_HEAD, KEY, Slot.PORTAL, SOUL, CORE, GLOW, CONE, FILAMENT, RETRACT, GROUND, FLASH, REACH, KEY_DIR,
 				NOISE_OFFSET, Slot.NOISE_TURN, PHASES, Slot.PEAK_TURN, LONG_FILAMENTS, SLANT, WALLS, OUT, UP, ANCHOR,
 				SOUL_LIGHT_AT, GLOW_AT, FLASH_Y, GROUND_AT, BEAM_FOOT, BEAM, BEAM_TOP, BEAM_WIDTHS, PATH,
-				Slot.FILAMENTS, Slot.RISE};
+				Slot.FILAMENTS, Slot.RISE, Slot.FILAMENTS_OUT};
 
 		private Slot() {}
 	}
@@ -342,6 +344,7 @@ public final class SoulRealLook {
 			put(out, base + Slot.FILAMENTS + 6 * i, line.top().x, line.top().y, line.top().z);
 			put(out, base + Slot.FILAMENTS + 6 * i + 3, line.foot().x, line.foot().y, line.foot().z);
 		}
+		filamentsOut(out, base);
 	}
 
 	/**
@@ -405,6 +408,20 @@ public final class SoulRealLook {
 			put(out, base + Slot.FILAMENTS + 6 * i, top.x, top.y, top.z);
 			put(out, base + Slot.FILAMENTS + 6 * i + 3, end.x, end.y, end.z);
 		}
+		filamentsOut(out, base);
+	}
+
+	// how far the packed filaments stand off the light's column at most (soul_lines.glsl's reachOut): a long life's
+	// short ones hang farther out than its crown's height tells; each is straight, so one of its ends lies farthest
+	private static void filamentsOut(float[] out, int base) {
+		Vec3 foot = new Vec3(out[base + Slot.BEAM_FOOT], out[base + Slot.BEAM_FOOT + 1], 0.0);
+		Vec3 beam = new Vec3(out[base + Slot.BEAM], out[base + Slot.BEAM + 1], 0.0);
+		double most = 0.0;
+		for (int end = 0; end < 2 * FILAMENTS; end++) {
+			int at = base + Slot.FILAMENTS + 3 * end;
+			most = Math.max(most, new Vec3(out[at], out[at + 1], out[at + 2]).subtract(foot).cross(beam).length());
+		}
+		out[base + Slot.FILAMENTS_OUT] = (float) most;
 	}
 
 	private static void put(float[] out, int at, double x, double y) {
