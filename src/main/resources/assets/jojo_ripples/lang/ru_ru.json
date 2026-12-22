@@ -971,7 +971,7 @@
   "jojo.config.pillarManTempleSpacingChunks": "Интервал Храмов Людей из Колонн (чанки)",
   "jojo.config.pillarManTempleSpacingChunks.tooltip": "Не больше одного храма на область такой ширины.",
   "jojo.config.pillarManTempleSpacingChunks.hover": "1 чанк = 16 блоков. Чем больше, тем реже.\nТолько новые чанки.",
-  "jojo.config.pillarManTempleSeparationChunks": "Минимум между Храмами Людей из Колонн (чанки)",
+  "jojo.config.pillarManTempleSeparationChunks": "Минимум между Храмами Колонн (чанки)",
   "jojo.config.pillarManTempleSeparationChunks.tooltip": "Наименьшее расстояние между двумя храмами.",
   "jojo.config.pillarManTempleSeparationChunks.hover": "1 чанк = 16 блоков. Не больше интервала минус 1.\nТолько новые чанки.",
   "jojo.config.goldExperienceLifeformExceptions": "Исключения для форм жизни Gold Experience",
