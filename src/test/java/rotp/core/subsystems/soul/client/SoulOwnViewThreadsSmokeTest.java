@@ -17,17 +17,13 @@ import rotp.core.subsystems.soul.SoulAscensionLook.Site;
 import net.minecraft.client.Camera;
 
 /**
- * The pixel look's light threads in the dying player's own view (SoulAscensionFx.drawLight), as drawn: the threads that
- * reach the ground hang beside the axis the own eyes rise up, so the own view leaves them out, the one thread under a
- * low ceiling too, and keeps the rest of the light: the light behind the opening, the veil and the two short threads;
- * a descent's own view the same. Everyone else, on the axis or off it, sees every thread.
+ * The pixel look's light threads in a descent's own view (SoulAscensionFx.drawLight), as drawn: the threads that reach
+ * the ground hang beside the axis the own eyes are on, so the own view leaves them out, the one thread under a low
+ * ceiling too, and keeps the rest of the light: the light behind the opening, the veil and the two short threads.
+ * Everyone else, on the axis or off it, sees every thread. An ascension's own view is SoulSlantedQuadsSmokeTest's.
  */
 public final class SoulOwnViewThreadsSmokeTest {
-	// SoulEntity is 1.8 tall, its eyes at the default share of that; a player's body at 1.62
-	private static final float SOUL_EYES = 1.53F;
 	private static final float BODY_EYES = 1.62F;
-	private static final float RISEN = 4.0F;
-	private static final float RISEN_UNDER_LOW_CEILING = 0.5F;
 	private static final float AWAY = 12.0F;
 	// a long thread ends half a block over the ground, a short one more than five blocks up
 	private static final float NEAR_THE_GROUND = 1.5F;
@@ -45,8 +41,6 @@ public final class SoulOwnViewThreadsSmokeTest {
 			Site low = SoulAscensionLook.site(3.0D, false, daylight);
 			check(open.mode() == Mode.OPEN_SKY && low.mode() == Mode.LOW_CEILING,
 					"the sites are " + open.mode() + " and " + low.mode() + "; an open sky and a low ceiling");
-			ascension(open, -RISEN, "an ascension " + when + " under an open sky", 3, 2);
-			ascension(low, -RISEN_UNDER_LOW_CEILING, "an ascension " + when + " under a low ceiling", 1, 0);
 			descent(open, "a descent " + when + " under an open sky", 3, 2);
 			descent(low, "a descent " + when + " under a low ceiling", 1, 0);
 		}
@@ -57,17 +51,7 @@ public final class SoulOwnViewThreadsSmokeTest {
 
 	public static void main(String[] args) {
 		run();
-		System.out.println("Soul light threads in the own view: ascensions and descents, own view and bystanders checked");
-	}
-
-	private static void ascension(Site site, float ground, String what, int longThreads, int shortThreads) {
-		Vector3f eyes = new Vector3f(0.0F, SOUL_EYES, 0.0F);
-		Vector3f under = new Vector3f(0.0F, ground + BODY_EYES, 0.0F);
-		Vector3f away = new Vector3f(0.0F, ground + BODY_EYES, AWAY);
-		compare(what, site, ground, longThreads, shortThreads,
-				draw(SoulAscensionFx.ascension(100.0F, 100.0F, site, 0.0F), site, ground, eyes, true),
-				draw(SoulAscensionFx.ascension(100.0F, 100.0F, site, 0.0F), site, ground, under, false),
-				draw(SoulAscensionFx.ascension(100.0F, 100.0F, site, AWAY), site, ground, away, false));
+		System.out.println("Soul light threads in the own view: a descent's own view and bystanders checked");
 	}
 
 	private static void descent(Site site, String what, int longThreads, int shortThreads) {

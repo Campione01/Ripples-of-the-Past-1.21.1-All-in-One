@@ -205,8 +205,17 @@ public final class SoulAscensionMotion {
 				.add(0.0D, span.rise() * riseShare(u), 0.0D);
 	}
 
+	/** How old a soul of {@code initialLifeSpan} ticks is where its path passes {@code up} over the anchor. */
+	public static double ageAt(double up, int initialLifeSpan) {
+		return initialLifeSpan * progressAt(up, span(initialLifeSpan));
+	}
+
 	/** How far away from the body the path is where it passes {@code up} over the anchor. */
 	public static double outAt(double up, float slant, Span span) {
+		return span.away() * slant * slantShare(progressAt(up, span));
+	}
+
+	private static double progressAt(double up, Span span) {
 		if (span.rise() <= 0.0D) {
 			return 0.0D;
 		}
@@ -216,7 +225,7 @@ public final class SoulAscensionMotion {
 		for (int i = 0; i < 4; i++) {
 			u -= (riseShare(u) - share) / (0.72D + 1.68D * u * (1.0D - u));
 		}
-		return span.away() * slant * slantShare(u);
+		return u;
 	}
 
 	// ---- the way

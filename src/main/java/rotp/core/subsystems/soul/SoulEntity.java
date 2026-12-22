@@ -38,6 +38,8 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 	static final int RESOLVE_UP_DURATION = 60;
 	/** The server tells its clients of a soul's look every 10 ticks (ModEntityTypes): a client turns to it over as many. */
 	private static final int LOOK_TICKS = 10;
+	/** How much of what a client's soul is younger or older than the server's it makes up for in a tick. */
+	private static final double KEEP_UP_SHARE = 0.1D;
 
 	@Nullable
 	private LivingEntity originEntity;
@@ -63,6 +65,10 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 	private float lookYaw;
 	private float lookPitch;
 	private int lookTicks;
+	// on a client, in ticks of the soul's life: how much younger than the server's the soul still is, and how far it
+	// has gone on beyond its own count to keep up
+	private double behind;
+	private double keptUp;
 	// a client's origin named by the spawn data before the origin itself came to it, or -1
 	private int pendingOriginId = -1;
 
@@ -110,10 +116,24 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 
 	/**
 	 * What is left of the soul's life. Only the server counts lifeSpan down; a client has the life the soul had when it
-	 * began to track it and counts the ticks it has seen since, as the 1.16 soul counted tickCount against lifeSpan.
+	 * began to track it and counts the ticks it has seen since, as the 1.16 soul counted tickCount against lifeSpan,
+	 * and keeps up with the server's soul ({@link #lerpTo}).
 	 */
 	public int lifeSpanLeft(boolean clientView) {
-		return clientView ? Math.max(lifeSpan - tickCount, 0) : lifeSpan;
+		return Mth.ceil(lifeLeft(clientView));
+	}
+
+	private double lifeLeft(boolean clientView) {
+		return clientView ? Math.max(lifeSpan - tickCount - keptUp, 0.0D) : lifeSpan;
+	}
+
+	private double age(boolean clientView) {
+		return initialLifeSpan - lifeLeft(clientView);
+	}
+
+	/** How old the soul is where a frame draws it (client only): a tick in a quick time field takes it several on. */
+	public float drawnAge(float partialTick) {
+		return (float) SoulAscensionMotion.ageAt(Mth.lerp(partialTick, yo, getY()) - getAnchorY(), initialLifeSpan);
 	}
 
 	public int getInitialLifeSpan() {
@@ -122,8 +142,7 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 
 	/** Where the soul's path has it now, worked out alike on the server and on a client ({@link #lifeSpanLeft}). */
 	public Vec3 pathPosition(boolean clientView) {
-		return getAnchor().add(SoulAscensionMotion.offset(initialLifeSpan - lifeSpanLeft(clientView), initialLifeSpan,
-				ascendYaw, slant));
+		return getAnchor().add(SoulAscensionMotion.offset(age(clientView), initialLifeSpan, ascendYaw, slant));
 	}
 
 	private void moveAlongPath(boolean clientView) {
@@ -139,24 +158,34 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 
 	@Override
 	public void tick() {
+		tickAs(level().isClientSide());
+	}
+
+	/** The soul's tick, {@code clientView} as a client takes it, which tests also ask of a soul in a server's level. */
+	public void tickAs(boolean clientView) {
 		super.tick();
 		resolveOriginEntity();
+		if (clientView) {
+			keepUp();
+		}
 		if (originEntity == null && pendingOriginId >= 0) {
 			// the origin has yet to come to this client: the soul ascends meanwhile
 			moveAlongPath(true);
 			return;
 		}
-		if (endedByOrigin(originEntity, tickCount, level().isClientSide())) {
+		if (endedByOrigin(originEntity, tickCount, clientView)) {
 			restoreOriginCamera();
 			discard();
 			return;
 		}
-		if (looksWithOrigin(level().isClientSide(), originEntity)) {
-			setRot(originEntity.getYRot(), originEntity.getXRot());
-		}
-		if (level().isClientSide()) {
-			turnLook();
-			turnBody(tickCount);
+		if (clientView) {
+			if (looksWithOrigin(true, originEntity)) {
+				setRot(originEntity.getYRot(), originEntity.getXRot());
+			}
+			else {
+				turnLook();
+			}
+			turnBody();
 		}
 		else {
 			if (tickCount == 1) {
@@ -171,7 +200,14 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 			}
 		}
 		originEntity.deathTime = Math.min(originEntity.deathTime, 18);
-		moveAlongPath(level().isClientSide());
+		moveAlongPath(clientView);
+	}
+
+	private void keepUp() {
+		// one that is ahead waits, it never goes back down its path
+		double step = Math.max(behind * KEEP_UP_SHARE, -1.0D);
+		behind -= step;
+		keptUp = Math.min(keptUp + step, lifeSpan - tickCount);
 	}
 
 	/** Turns the soul a tick further toward the look the server last sent (client only). */
@@ -181,11 +217,10 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 		}
 	}
 
-	/** The body's facing a tick on, {@code ticks} after this client began to track the soul. */
-	void turnBody(int ticks) {
+	private void turnBody() {
 		bodyYawO = bodyYaw;
 		if (originEntity instanceof Player) {
-			double age = initialLifeSpan - lifeSpan + ticks;
+			double age = age(true);
 			bodyYaw = SoulAscensionMotion.bodyYaw(bodyYaw, getYRot(), ascendYaw,
 					SoulAscensionMotion.clock(age - 1.0D, initialLifeSpan), SoulAscensionMotion.clock(age, initialLifeSpan));
 		}
@@ -197,14 +232,18 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 	}
 
 	/**
-	 * A client has the soul on its path, as the server has: it takes only the look from the server, whose position comes
-	 * every half second and late, and would pull the soul back each time.
+	 * A client moves the soul along its path itself. The server's position comes every half second and tells how old
+	 * the soul is there: where the two are apart (a stalled server, a time field whose change reached one of them
+	 * later) this soul makes up for it little by little, for a leap would show, to its own player above all.
 	 */
 	@Override
 	public void lerpTo(double x, double y, double z, float yRot, float xRot, int steps) {
-		lookYaw = yRot;
-		lookPitch = xRot;
-		lookTicks = LOOK_TICKS;
+		behind = SoulAscensionMotion.ageAt(y - getAnchorY(), initialLifeSpan) - age(true);
+		if (!looksWithOrigin(level().isClientSide(), originEntity)) {
+			lookYaw = yRot;
+			lookPitch = xRot;
+			lookTicks = LOOK_TICKS;
+		}
 	}
 
 	@Override
@@ -229,15 +268,23 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 	/**
 	 * Whether this is the soul of the client's own player. 1.16 gave it that player's look every tick: the mouse turns
 	 * the player, not the camera's entity, and the client sends the soul's look to the server, which gives Resolve to the
-	 * entity it looks at. Such a soul also takes no position or look from the server, as in 1.16.
+	 * entity it looks at. Such a soul also takes no look from the server, as in 1.16.
 	 */
 	public static boolean looksWithOrigin(boolean clientSide, @Nullable LivingEntity origin) {
 		return clientSide && origin instanceof Player player && player.isLocalPlayer();
 	}
 
+	// the camera's: a slow time field lets the soul tick, and take its player's look, only now and then
 	@Override
-	public boolean isControlledByLocalInstance() {
-		return looksWithOrigin(level().isClientSide(), originEntity) || super.isControlledByLocalInstance();
+	public float getViewYRot(float partialTick) {
+		return looksWithOrigin(level().isClientSide(), originEntity) ? originEntity.getViewYRot(partialTick)
+				: super.getViewYRot(partialTick);
+	}
+
+	@Override
+	public float getViewXRot(float partialTick) {
+		return looksWithOrigin(level().isClientSide(), originEntity) ? originEntity.getViewXRot(partialTick)
+				: super.getViewXRot(partialTick);
 	}
 
 	/**
@@ -347,8 +394,8 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 	 * The renderer's alpha, from what is left of the life: a client that began to track the soul late has the full initial
 	 * life but the remaining life in lifeSpan, so the ticks it has seen would end the fade short of zero.
 	 */
-	public static float fadeAlpha(int lifeSpanLeft, int initialLifeSpan) {
-		float lifeRatio = initialLifeSpan > 0 ? Mth.clamp(1.0F - (float) lifeSpanLeft / (float) initialLifeSpan, 0.0F, 1.0F) : 1.0F;
+	public static float fadeAlpha(float lifeSpanLeft, int initialLifeSpan) {
+		float lifeRatio = initialLifeSpan > 0 ? Mth.clamp(1.0F - lifeSpanLeft / initialLifeSpan, 0.0F, 1.0F) : 1.0F;
 		return Math.min(0.75F, 3.0F * (1.0F - lifeRatio));
 	}
 
