@@ -32,6 +32,8 @@ public final class HamonLayout {
 	/** A slot of hamon_window_2.png, and the step of a grid of them. */
 	public static final int SLOT = 26;
 	public static final int SLOT_PITCH = 28;
+	/** The same slot for one item: its outline and bevel around the item's 16. */
+	public static final int ITEM_SLOT = 20;
 	/** A left tab of screen_tabs.png: 32 long, 28 high, its inner 4 under the window. */
 	public static final int TAB_LENGTH = 32;
 	public static final int TAB_HEIGHT = 28;
