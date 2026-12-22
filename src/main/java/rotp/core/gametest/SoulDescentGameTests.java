@@ -12,6 +12,7 @@ import com.mojang.authlib.GameProfile;
 
 import io.netty.channel.embedded.EmbeddedChannel;
 
+import rotp.core.api.item.LivingHandUseBlockers;
 import rotp.core.api.soul.SoulDescent;
 import rotp.core.core.JojoMod;
 import rotp.core.subsystems.soul.descent.SoulDescents;
@@ -179,6 +180,10 @@ public final class SoulDescentGameTests {
 			InteractionResult used = player.gameMode.useItem(player, level, player.getMainHandItem(), InteractionHand.MAIN_HAND);
 			check(helper, !used.consumesAction() && player.getMainHandItem().getCount() == 4,
 					"A descending player used an item: " + used + ", snowballs left " + player.getMainHandItem().getCount());
+			for (InteractionHand hand : InteractionHand.values()) {
+				check(helper, !LivingHandUseBlockers.canUseHand(player, hand) && LivingHandUseBlockers.canUseHand(other, hand),
+						"A trigger of its own packet finds the " + hand + " of a descending player usable, or not that of another");
+			}
 			player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BUCKET));
 			InteractionResult interacted = player.interactOn(cow, InteractionHand.MAIN_HAND);
 			check(helper, !interacted.consumesAction() && player.getMainHandItem().is(Items.BUCKET),
