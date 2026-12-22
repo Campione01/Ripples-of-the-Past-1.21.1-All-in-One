@@ -529,8 +529,9 @@ public final class HudStackSmokeTest {
 		check(refused, "boss bar rows outside TOP_CENTRE are refused");
 	}
 
-	// at 480x270 a tall skill bar under vanilla's bar and an add-on's row would run onto the action bar: the row goes aside,
-	// right of the column, and the column takes its room back; a row too wide for any place aside stays centred
+	// at 480x270 a tall bar of the column under vanilla's bar and an add-on's row would run onto the action bar: the row goes
+	// aside, right of the column, and the column takes its room back; a row too wide for any place aside stays centred. The
+	// skill bar, whose height changes in play, moves neither
 	private static void bossBarRowsGoAsideWhereTheColumnHasNoRoom() {
 		HudFrameState frame = vanillaBars(480, 270, 1);
 		HudSpec stamina = member("jojo_ripples:stamina", HudStack.TOP_LEFT, HudTier.PERSISTENT, CoreHudLayout.stamina(false));
@@ -542,13 +543,18 @@ public final class HudStackSmokeTest {
 				"with room under the row the column goes there: " + at(fits, rows.id()) + " " + at(fits, shortBar.id()));
 		HudSpec tallBar = skillBar(143);
 		check(54 + 143 > frame.ref(HudRef.ACTION_BAR).y(), "under the row the tall skill bar would reach the action bar");
-		HudPacker.Result aside = pack(frame, List.of(stamina, rows, tallBar));
-		check(at(aside, rows.id()).equals(new HudBox(241 + 4, 22, 228, 14)),
-				"the row goes right of the column by its gap, above the crosshair: " + at(aside, rows.id()));
-		check(at(aside, stamina.id()).y() == 18 && at(aside, tallBar.id()).equals(CoreHudLayout.skillBarReserved(143, false)),
-				"and the column goes under vanilla's bar alone: " + at(aside, tallBar.id()));
+		HudPacker.Result still = pack(frame, List.of(stamina, rows, tallBar));
+		check(at(still, rows.id()).equals(row) && at(still, stamina.id()).y() == 37 && at(still, tallBar.id()).y() == 54,
+				"the row and the stamina bar stay as with the short one: " + at(still, rows.id()) + " " + at(still, stamina.id()));
+		HudBox place = new HudBox(72, 40, 150, 143);
+		HudSpec tall = member("addon:tall", HudStack.TOP_LEFT, HudTier.PERSISTENT, place);
+		HudPacker.Result aside = pack(frame, List.of(stamina, rows, tall));
+		check(at(aside, rows.id()).equals(new HudBox(222 + 4, 18 + 16 + 4, 228, 14)),
+				"the row goes right of the tall bar and under the stamina bar by its gap, above the crosshair: " + at(aside, rows.id()));
+		check(at(aside, stamina.id()).y() == 18 && at(aside, tall.id()).equals(place),
+				"and the column goes under vanilla's bar alone: " + at(aside, tall.id()));
 		HudBox wide = new HudBox(102, 22, 276, 14);
-		HudPacker.Result shut = pack(frame, List.of(stamina, bossBarRows(wide), tallBar));
+		HudPacker.Result shut = pack(frame, List.of(stamina, bossBarRows(wide), tall));
 		check(at(shut, rows.id()).equals(wide) && at(shut, stamina.id()).y() == 37,
 				"a row too wide for a place aside stays under vanilla's bar: " + at(shut, rows.id()));
 	}
