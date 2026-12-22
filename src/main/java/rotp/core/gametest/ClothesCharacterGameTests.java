@@ -58,6 +58,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -243,6 +244,11 @@ public final class ClothesCharacterGameTests {
 				"armor first: a helmet in the chest slot draws nothing there, the coat stays");
 		mannequin.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.IRON_CHESTPLATE));
 		helper.assertTrue(!armorFirst.showsClothes(mannequin, ClothesSlotType.CHEST), "armor first: a chestplate hides the coat");
+		// the head is another matter: whatever is worn there is drawn, armor or not
+		for (Item head : List.of(Items.CARVED_PUMPKIN, Items.ZOMBIE_HEAD)) {
+			mannequin.setItemSlot(EquipmentSlot.HEAD, new ItemStack(head));
+			helper.assertTrue(!armorFirst.showsClothes(mannequin, ClothesSlotType.HEAD), "armor first: " + head + " on the head hides the cap");
+		}
 		helper.succeed();
 	}
 
