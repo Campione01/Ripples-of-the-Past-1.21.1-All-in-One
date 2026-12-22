@@ -17,7 +17,6 @@ import rotp.core.client.ClientProxy;
 import rotp.core.client.creature.ClientBirthPresets;
 import rotp.core.client.input.InputHandler;
 import rotp.core.client.input.controlscheme.ClientKey;
-import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.client.textsymbols.IconSymbols;
 import rotp.core.client.ui.ScreenLetsUseWASD;
@@ -34,6 +33,7 @@ import rotp.core.client.ui.utils.SearchQuery;
 import rotp.core.config.client.screen.PaperKit;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.stands.goldexperience.GoldExperienceBirthOrders;
+import rotp.core.impl.stands.goldexperience.GoldExperienceExtractGeneAbility;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformState;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformVariants;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeforms;
@@ -86,7 +86,6 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
     private static final String TEXT = "jojo_ripples.choose_lifeform.";
     private static final String POINTS = LifeformPointsMeter.TEXT;
     static final ResourceLocation LIFEFORM_CHOOSE = JojoMod.resLoc("textures/gui/lifeform_choose.png");
-    private static final ResourceLocation GENE_ICON = JojoMod.resLoc("textures/ability/gene_extract.png");
     private static final ResourceLocation TEXT_FIELD = ResourceLocation.withDefaultNamespace("widget/text_field");
     private static final ResourceLocation TEXT_FIELD_FOCUSED = ResourceLocation.withDefaultNamespace("widget/text_field_highlighted");
     private static final int TOOLTIP_WRAP = 200;
@@ -1107,9 +1106,13 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
                     }
                 }
                 case GENES -> {
-                    StandSkin skin = StandSkinsLoader.getInstance() != null ? StandSkinsLoader.getCurSkin() : null;
-                    ResourceLocation icon = skin != null ? skin.getTexture(GENE_ICON) : GENE_ICON;
-                    graphics.blit(icon, x, y, 0F, 0F, 16, 16, 16, 16);
+                    // the opening Stand's own gene icon: Requiem's skins ship theirs under its own namespace
+                    StandSkinsLoader skins = StandSkinsLoader.getInstance();
+                    if (skins != null) {
+                        StandPower power = minecraft.player != null ? StandPower.get(minecraft.player) : null;
+                        graphics.blit(x, y, 0, 16, 16, skins.abilityIcons.getStandAbilityIcon(GoldExperienceExtractGeneAbility.SLOT,
+                                power, StandSkinsLoader.getCurSkin(), JojoMod.resLoc("gold_experience")));
+                    }
                 }
             }
         }
