@@ -421,6 +421,36 @@ public final class LimitCompatGameTests {
 	}
 
 	@GameTest(template = "empty", batch = BATCH)
+	public static void rumiaAgainstEverybodyInTheFight(GameTestHelper helper) {
+		var level = helper.getLevel();
+		var first = new Holder(level);
+		var second = new Holder(level);
+		var creative = new Holder(level);
+		creative.getAbilities().invulnerable = true;
+		var duel = new RumiaEntity(level);
+		var brawl = new RumiaEntity(level);
+		try {
+			// Her own rules let 8 of 10 through.
+			duel.setTarget(first);
+			helper.assertValueEqual(loss(duel, first.damageSources().playerAttack(first), 10), 10F, "Blow of her target");
+			var joining = second.damageSources().playerAttack(second);
+			helper.assertValueEqual(loss(duel, joining, 10), 8F, "First blow of another player");
+			helper.assertValueEqual(loss(duel, joining, 10), 10F, "Second blow of that player");
+			var untouchable = creative.damageSources().playerAttack(creative);
+			helper.assertValueEqual(loss(brawl, untouchable, 10), 8F, "First blow in Creative");
+			helper.assertValueEqual(loss(brawl, untouchable, 10), 10F, "Second blow in Creative");
+			brawl.setPos(Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(1, 2, 1))));
+			helper.assertValueEqual(loss(brawl, untouchable, 30), 21F, "Finishing blow at 22 health");
+			helper.assertValueEqual(loss(brawl, level.damageSources().generic(), 10), 1F, "Ordinary blow at one health");
+			helper.assertTrue(!brawl.isAlive(), "The ordinary blow did not end her");
+		}
+		finally {
+			for (Entity made : new Entity[] { duel, brawl, first, second, creative }) made.discard();
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
 	public static void ascendedOneCap(GameTestHelper helper) {
 		var boss = new AscendedOneBoss(helper.getLevel());
 		lateCut(helper, boss, ServerEvents::livingDamageEventPre, 150, 100);
@@ -446,6 +476,29 @@ public final class LimitCompatGameTests {
 				anchorBlow(helper, scene, "the Stand's emerald", emerald::hit);
 			}
 			finally { emerald.discard(); }
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void ghostShipAnchorKeepsItsRefusal(GameTestHelper helper) {
+		var level = helper.getLevel();
+		var user = new Holder(level);
+		var ship = new ShipEntity(level);
+		var anchor = new AnchorEntity(ship);
+		try {
+			anchor.setTarget(user);
+			var piercing = user.damageSources().playerAttack(user);
+			helper.assertTrue(loss(anchor, piercing, HIT) == 0 && ship.getHealth() == 600,
+					"A limit-breaking blow from outside the ship took the anchor to " + anchor.getHealth());
+			ship.boardingAccess.aboard.add(user);
+			helper.assertValueEqual(loss(anchor, piercing, HIT), HIT, "The same blow from aboard");
+			helper.assertValueEqual(600 - ship.getHealth(), 2 * HIT, "What the ship took of it");
+		}
+		finally {
+			anchor.discard();
+			ship.discard();
+			user.discard();
 		}
 		helper.succeed();
 	}

@@ -11,11 +11,13 @@ import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.OwnableEntity;
+import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.animal.Wolf;
@@ -43,6 +45,7 @@ import rotp.core.api.creature.Bond;
 import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.creature.CreatureDisguise;
 import rotp.core.api.damage.DefencePiercing;
+import rotp.core.api.damage.LimitBreakingHits;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.core.JojoMod;
 import rotp.core.core.RipplesMixinConfigPlugin;
@@ -106,7 +109,8 @@ public final class LimitBreakingGameTests {
 		@Override
 		public boolean hurt(DamageSource source, float amount) {
 			calls++;
-			early = source.is(DamageTypeTags.BYPASSES_INVULNERABILITY);
+			// A creature of the INVULNERABLE rule never asks for the tag. Its isInvulnerableTo alone refuses.
+			early = rule != Rule.INVULNERABLE && source.is(DamageTypeTags.BYPASSES_INVULNERABILITY);
 			if (during != null) during.run();
 			switch (rule) {
 			case CAP -> { if (!early) amount = 2; }
@@ -154,6 +158,36 @@ public final class LimitBreakingGameTests {
 		}
 
 		@Override public boolean isAlliedTo(Entity other) { return false; }
+	}
+
+	/** Refuses everything while it changes. Its own script ends the change, unless its death is being held back by then. */
+	private static final class Changing extends Boss {
+		private final float nextHealth;
+		boolean lastForm;
+
+		Changing(Level level, Rule rule, float nextHealth) {
+			super(level, rule);
+			this.nextHealth = nextHealth;
+		}
+
+		void script() {
+			if (getHealth() <= 0.1F) return;
+			lastForm = true;
+			rule = Rule.PLAIN;
+			setHealth(Math.max(getHealth(), nextHealth));
+		}
+
+		@Override
+		public void die(DamageSource source) {
+			if (lastForm) super.die(source);
+			else setHealth(0.1F);
+		}
+	}
+
+	/** Takes a quarter of a hit, as the CUT rule does, but could strike back, which a cow cannot. */
+	private static final class Beast extends PathfinderMob {
+		Beast(Level level) { super(EntityType.POLAR_BEAR, level); }
+		@Override public boolean hurt(DamageSource source, float amount) { return super.hurt(source, amount / 4); }
 	}
 
 	private static final class Limb extends PartEntity<Subject> {
@@ -355,7 +389,7 @@ public final class LimitBreakingGameTests {
 	}
 
 	// Exercise just the common tag, without Enemy or targeting the attacker.
-	private static final class Tagged extends net.minecraft.world.entity.PathfinderMob {
+	private static final class Tagged extends PathfinderMob {
 		Tagged(Level level) {
 			super(EntityType.WITHER, level);
 			setTarget(new Cow(EntityType.COW, level));
@@ -564,10 +598,13 @@ public final class LimitBreakingGameTests {
 	@GameTest(template = "empty", batch = BATCH)
 	public static void limitBreakSpawningWither(GameTestHelper helper) {
 		var level = helper.getLevel();
+		var source = new Holder(level).hit();
 		var wither = new WitherBoss(EntityType.WITHER, level);
 		wither.makeInvulnerable();
 		helper.assertTrue(wither.getTarget() == null && wither.getInvulnerableTicks() > 0
-				&& loss(wither, new Holder(level).hit()) > 0, "Wither spawn barrier required an attack target");
+				&& loss(wither, source) > 0, "Wither spawn barrier required an attack target");
+		wither.setHealth(5);
+		helper.assertTrue(loss(wither, source) == 4, "A blow through the spawn barrier left " + wither.getHealth() + " health");
 		helper.succeed();
 	}
 
@@ -607,27 +644,154 @@ public final class LimitBreakingGameTests {
 	}
 
 	@GameTest(template = "empty", batch = BATCH)
+	public static void limitBreakChangingFormSurvives(GameTestHelper helper) {
+		var level = helper.getLevel();
+		var source = new Holder(level).hit();
+		for (Rule rule : new Rule[]{ Rule.PHASE, Rule.INVULNERABLE }) {
+			// The last form keeps the health of the one before, or brings its own.
+			for (float nextHealth : new float[]{ 0, HIT }) {
+				Changing boss = new Changing(level, rule, nextHealth);
+				boss.setPos(Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(1, 2, 1))));
+				boss.setHealth(5);
+				helper.assertTrue(loss(boss, source) == 4 && boss.getHealth() == 1,
+						"A blow through " + rule + " left " + boss.getHealth() + " health during the change");
+				helper.assertTrue(loss(boss, source) == 0, "The next blow through " + rule + " landed during the change");
+				boss.script();
+				helper.assertTrue(boss.lastForm, "The last form never came, " + rule);
+				loss(boss, source);
+				helper.assertTrue(!boss.isAlive(), "The last form survived the next blow with " + boss.getHealth() + ", " + rule);
+			}
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void limitBreakLentTagNeverKills(GameTestHelper helper) {
+		var level = helper.getLevel();
+		var holder = new Holder(level);
+		var origin = Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(1, 2, 1)));
+		Boss capped = new Boss(level, Rule.CAP);
+		capped.setPos(origin);
+		capped.setHealth(5);
+		helper.assertTrue(loss(capped, holder.hit()) == 4 && capped.isAlive(), "The lent tag killed a boss that only caps");
+		helper.assertTrue(loss(capped, level.damageSources().generic()) == 1 && !capped.isAlive(),
+				"The next ordinary blow did not end that boss");
+		var carrier = new DamageSource(DamageUtil.type(level, DamageTypes.GENERIC_KILL), holder);
+		for (Rule rule : new Rule[]{ Rule.PHASE, Rule.INVULNERABLE }) {
+			Boss boss = new Boss(level, rule);
+			boss.setPos(origin);
+			boss.setHealth(5);
+			helper.assertTrue(LimitBreakingHits.hurt(boss, carrier, HIT) && !boss.isAlive(),
+					"A source that carries the tag itself did not kill through " + rule);
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void limitBreakLetInAfterArmour(GameTestHelper helper) {
+		var level = helper.getLevel();
+		var source = new Holder(level).hit();
+		// Behind 20 armour a blow of 100 is one of 84.
+		for (float health : new float[]{ 90, 50 }) {
+			Boss boss = new Boss(level, Rule.PHASE);
+			boss.getAttribute(Attributes.ARMOR).setBaseValue(20);
+			boss.setHealth(health);
+			DamageUtil.hurtThroughInvulTicks(boss, source, 100);
+			helper.assertTrue(Math.abs(boss.getHealth() - Math.max(1, health - 84)) < 0.001F,
+					"An armoured boss of " + health + " health was left with " + boss.getHealth());
+		}
+		Boss absorbing = new Boss(level, Rule.PHASE);
+		absorbing.getAttribute(Attributes.MAX_ABSORPTION).setBaseValue(2);
+		absorbing.setAbsorptionAmount(2);
+		absorbing.setHealth(5);
+		helper.assertTrue(loss(absorbing, source) == 4 && absorbing.getAbsorptionAmount() == 0,
+				"Absorption changed what is left: " + absorbing.getHealth());
+		Boss owner = new Boss(level, Rule.PHASE);
+		owner.setHealth(5);
+		helper.assertTrue(loss(new Limb(owner, false), source) == 4, "A blow on a limb left " + owner.getHealth() + " health");
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
 	public static void limitBreakRetryAfterAmplifier(GameTestHelper helper) {
 		var level = helper.getLevel();
 		var source = new Holder(level).hit();
-		Boss boss = new Boss(level, Rule.REFUSE);
-		boss.setPos(Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(1, 2, 1))));
-		boss.setHealth(5);
-		int[] amplified = { 0 };
-		Consumer<LivingDamageEvent.Pre> amplify = event -> {
-			if (event.getEntity() == boss && event.getSource() == source) {
-				amplified[0]++;
-				event.setNewDamage(2 * event.getNewDamage());
+		for (Rule rule : new Rule[]{ Rule.REFUSE, Rule.PHASE, Rule.INVULNERABLE }) {
+			Boss boss = new Boss(level, rule);
+			boss.setPos(Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(1, 2, 1))));
+			boss.setHealth(5);
+			int[] amplified = { 0 };
+			Consumer<LivingDamageEvent.Pre> amplify = event -> {
+				if (event.getEntity() == boss && event.getSource() == source) {
+					amplified[0]++;
+					event.setNewDamage(2 * event.getNewDamage());
+				}
+			};
+			// Some of our add-ons restore their damage after every other handler.
+			Consumer<LivingDamageEvent.Pre> restore = event -> {
+				if (event.getEntity() == boss) event.setNewDamage(LimitBreakingHits.landing(boss, source, HIT));
+			};
+			NeoForge.EVENT_BUS.addListener(EventPriority.LOW, LivingDamageEvent.Pre.class, amplify);
+			NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, LivingDamageEvent.Pre.class, restore);
+			try {
+				float lost = loss(boss, source);
+				helper.assertTrue(amplified[0] == 1 && boss.calls == 1 && lost == 4 && boss.getHealth() == 1 && boss.isAlive(),
+						"An amplified blow through " + rule + " must stop at one HP, lost " + lost + " HP in " + amplified[0] + " events");
 			}
-		};
-		NeoForge.EVENT_BUS.addListener(EventPriority.LOW, LivingDamageEvent.Pre.class, amplify);
-		try {
-			float lost = loss(boss, source);
-			helper.assertTrue(amplified[0] == 1 && boss.calls == 1 && lost == 4 && boss.getHealth() == 1 && boss.isAlive(),
-					"The amplified retry must stop at one HP, lost " + lost + " HP in " + amplified[0] + " events");
+			finally {
+				NeoForge.EVENT_BUS.unregister(amplify);
+				NeoForge.EVENT_BUS.unregister(restore);
+			}
 		}
-		finally {
-			NeoForge.EVENT_BUS.unregister(amplify);
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void limitBreakCountsEveryAttacker(GameTestHelper helper) {
+		var level = helper.getLevel();
+		Holder first = new Holder(level);
+		Holder second = new Holder(level);
+		// Neither Enemy nor boss, and busy with somebody else.
+		Subject creature = new Subject(level, Rule.CUT);
+		creature.setTarget(new Cow(EntityType.COW, level));
+		creature.tickCount = 10;
+		for (float expected : new float[]{ HIT / 4, HIT }) {
+			for (Holder attacker : new Holder[]{ first, second }) {
+				float lost = loss(creature, attacker.hit());
+				helper.assertTrue(lost == expected, "Expected a loss of " + expected + " to the "
+						+ (attacker == first ? "first" : "second") + " attacker, got " + lost);
+			}
+		}
+		creature.tickCount += LimitBreakingHits.CombatHistory.FIGHT_TICKS;
+		helper.assertTrue(loss(creature, first.hit()) == HIT, "An attacker was forgotten too early");
+		creature.tickCount++;
+		helper.assertTrue(loss(creature, second.hit()) == HIT / 4, "An attacker who had stopped still counted");
+		// As a player in Creative, whom no creature may target.
+		Holder untouchable = new Holder(level);
+		untouchable.setInvulnerable(true);
+		Beast beast = new Beast(level);
+		helper.assertTrue(loss(beast, untouchable.hit()) == HIT / 4 && loss(beast, untouchable.hit()) == HIT,
+				"A creature kept its rules against somebody it can never target");
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void limitBreakBlowsDoNotEndPeace(GameTestHelper helper) {
+		var level = helper.getLevel();
+		Holder visible = new Holder(level);
+		Holder untouchable = new Holder(level);
+		untouchable.setInvulnerable(true);
+		for (Holder attacker : new Holder[]{ visible, untouchable }) {
+			Subject pet = new Subject(level, Rule.CUT);
+			pet.setTarget(new Cow(EntityType.COW, level));
+			bind(pet, new Cow(EntityType.COW, level));
+			for (Mob idle : new Mob[]{ new Subject(level, Rule.CUT), new Trader(level, Rule.CUT), pet, new Beast(level) }) {
+				if (idle instanceof Beast && attacker == untouchable) continue;
+				for (int blow = 1; blow <= 2; blow++) {
+					float lost = loss(idle, attacker.hit());
+					helper.assertTrue(lost == HIT / 4, idle.getClass().getSimpleName() + " lost " + lost + " to blow " + blow);
+				}
+			}
 		}
 		helper.succeed();
 	}
