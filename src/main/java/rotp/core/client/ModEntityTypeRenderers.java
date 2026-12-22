@@ -47,6 +47,7 @@ import rotp.core.impl.stands.crazydiamond.client.CrazyDBlockBulletRenderer;
 import rotp.core.impl.stands.hierophant.client.HGBarrierRenderer;
 import rotp.core.impl.stands.hierophant.client.HGGrappleRenderer;
 import rotp.core.impl.stands.hierophant.client.HGStringRenderer;
+import rotp.core.impl.stands.hierophant.client.HierophantGreenRenderer;
 import rotp.core.impl.stands.goldexperience.client.GETransformationRenderer;
 import rotp.core.impl.stands.magiciansred.client.MRCrossfireHurricaneRenderer;
 import rotp.core.impl.stands.magiciansred.client.MRDetectorRenderer;
@@ -117,7 +118,7 @@ public class ModEntityTypeRenderers {
 		event.registerEntityRenderer(ModEntityTypes.HUMANOID_STAND.get(), StandEntityRenderer::new);
 		event.registerEntityRenderer(ModEntityTypes.STAR_PLATINUM_STAND.get(), StandEntityRenderer::new);
 		event.registerEntityRenderer(ModEntityTypes.THE_WORLD_STAND.get(), StandEntityRenderer::new);
-		event.registerEntityRenderer(ModEntityTypes.HIEROPHANT_GREEN_STAND.get(), StandEntityRenderer::new);
+		event.registerEntityRenderer(ModEntityTypes.HIEROPHANT_GREEN_STAND.get(), HierophantGreenRenderer::new);
 		event.registerEntityRenderer(ModEntityTypes.SILVER_CHARIOT_STAND.get(), StandEntityRenderer::new);
 		event.registerEntityRenderer(ModEntityTypes.MAGICIANS_RED_STAND.get(), StandEntityRenderer::new);
 		event.registerEntityRenderer(ModEntityTypes.CRAZY_DIAMOND_STAND.get(), StandEntityRenderer::new);
