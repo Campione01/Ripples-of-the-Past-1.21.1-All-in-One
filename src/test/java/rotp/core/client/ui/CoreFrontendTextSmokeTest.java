@@ -183,6 +183,7 @@ public final class CoreFrontendTextSmokeTest {
 		meleeSettingName(missed);
 		spanishTexts(missed);
 		hudLayoutPage(missed);
+		ascensionSpelling(missed);
 		require(missed.isEmpty(), String.join("\n", missed));
 	}
 
@@ -244,6 +245,15 @@ public final class CoreFrontendTextSmokeTest {
 		}
 		catch (IOException | ReflectiveOperationException e) {
 			throw new IllegalStateException("CoreFrontendTextSmokeTest: cannot read the HUD layout page", e);
+		}
+	}
+
+	// the owner writes 昇天 for a soul's ascension
+	private static void ascensionSpelling(List<String> missed) {
+		JsonObject tw = lang("zh_tw");
+		for (String key : List.of("jojo.config.soulAscension", "jojo.config.soulAscension.tooltip",
+				"jojo_ripples.config.client.soulAscensionStyle", "jojo_ripples.config.client.soulAscensionStyle.tooltip")) {
+			check(missed, text(tw, key).contains("昇天"), "zh_tw " + key + " lacks the owner's 昇天: " + text(tw, key));
 		}
 	}
 
