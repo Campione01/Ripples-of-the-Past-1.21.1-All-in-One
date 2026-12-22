@@ -2645,7 +2645,6 @@
   "hamon.technique.jonathan": "Бьющееся сердце! Пылающий жар!",
   "hamon.technique.joseph": "Изощрённые ловушки",
   "hamon.technique.no_reset_warning": "Выбирайте тщательно! Выбранную технику нельзя будет сбросить, единственный способ - бросить тренировки Хамона и начать заново.",
-  "hamon.technique.no_reset_warning.2_tmp": "Обратите внимание на то, что некоторые из навыков будут переработаны.",
   "hamon.technique.skill_buff.branch": "Ветка навыков %s: +%s%%",
   "hamon.technique.skill_buff.skill": "%s: +%s%%",
   "hamon.technique.skill_buff1": "Эта техника также повысит эффективность следующих навыков Хамона:",

@@ -2645,7 +2645,6 @@
   "hamon.technique.jonathan": "¡Corazón Tembloroso! ¡Calor Ardiente!",
   "hamon.technique.joseph": "Trampas Elaboradas",
   "hamon.technique.no_reset_warning": "¡Elige con cuidado! No podrás cambiar tu técnica a menos que abandones por completo el entrenamiento de Hamon y comiences de nuevo.",
-  "hamon.technique.no_reset_warning.2_tmp": "Ten en cuenta que algunas de las habilidades están siendo revisadas.",
   "hamon.technique.skill_buff.branch": "Rama de habilidad %s: +%s%%",
   "hamon.technique.skill_buff.skill": "%s: +%s%%",
   "hamon.technique.skill_buff1": "Elegir esta técnica también aumentará la eficiencia de las siguientes habilidades:",

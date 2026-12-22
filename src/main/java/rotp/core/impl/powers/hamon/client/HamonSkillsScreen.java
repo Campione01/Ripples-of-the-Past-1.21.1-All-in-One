@@ -420,7 +420,6 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 			lines.add(Component.translatable("hamon.techniques.tab.desc.only_one").withStyle(ChatFormatting.ITALIC, ChatFormatting.GRAY));
 		}
 		lines.add(Component.translatable("hamon.technique.no_reset_warning").withStyle(ChatFormatting.ITALIC, ChatFormatting.RED));
-		lines.add(Component.translatable("hamon.technique.no_reset_warning.2_tmp").withStyle(ChatFormatting.ITALIC, ChatFormatting.RED));
 		MutableComponent tooltip = Component.empty();
 		for (int i = 0; i < lines.size(); i++) {
 			if (i > 0) {

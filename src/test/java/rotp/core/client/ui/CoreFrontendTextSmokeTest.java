@@ -185,6 +185,7 @@ public final class CoreFrontendTextSmokeTest {
 		hudLayoutPage(missed);
 		ascensionSpelling(missed);
 		unfinishedMarks(missed);
+		reworkLine(missed);
 		require(missed.isEmpty(), String.join("\n", missed));
 	}
 
@@ -262,7 +263,7 @@ public final class CoreFrontendTextSmokeTest {
 	private static void unfinishedMarks(List<String> missed) {
 		Pattern mark = Pattern.compile("WIP|開發中|开发中|開発中|개발 중|en desarrollo");
 		List<String> finished = new ArrayList<>(List.of("jojo_ripples.menu.player.clothes", "block.jojo_ripples.sewing_machine",
-				"jojo_ripples.config.client.standMotionTilt", "hamon.techniques.tab", "hamon.technique.no_reset_warning.2_tmp"));
+				"jojo_ripples.config.client.standMotionTilt", "hamon.techniques.tab"));
 		for (String skill : List.of("afterimages", "clacker_volley", "rope_trap", "satiporoja_scarf", "snake_muffler", "syo_barrage",
 				"scarlet_overdrive")) {
 			finished.add("hamonSkill." + skill + ".name");
@@ -275,6 +276,23 @@ public final class CoreFrontendTextSmokeTest {
 			for (String key : finished) {
 				check(missed, !lang.has(key) || !mark.matcher(lang.get(key).getAsString()).find(), locale + " " + key + " is marked unfinished");
 			}
+		}
+	}
+
+	// every Hamon skill is implemented: the pick button no longer says that some are being reworked
+	private static void reworkLine(List<String> missed) {
+		for (String locale : LOCALES) {
+			check(missed, !lang(locale).has("hamon.technique.no_reset_warning.2_tmp"), locale + " still has the rework line");
+		}
+		Path source = Path.of(System.getProperty("user.dir"))
+				.resolve("src/main/java/rotp/core/impl/powers/hamon/client/HamonSkillsScreen.java");
+		try {
+			String screen = Files.readString(source);
+			check(missed, !screen.contains("no_reset_warning.2_tmp") && screen.contains("\"hamon.technique.no_reset_warning\""),
+					"the pick button's tooltip keeps the red warning and drops the rework line");
+		}
+		catch (IOException e) {
+			throw new IllegalStateException("CoreFrontendTextSmokeTest: cannot read the Hamon skills screen", e);
 		}
 	}
 

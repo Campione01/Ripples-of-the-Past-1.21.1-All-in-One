@@ -2090,7 +2090,6 @@
   "hamon.technique.jonathan": "Cœur palpitant ! Chaleur ardente !",
   "hamon.technique.joseph": "Pièges ingénieux",
   "hamon.technique.no_reset_warning": "Choisissez avec soin. Changer de technique exige d'abandonner tout l'entraînement à l'Onde.",
-  "hamon.technique.no_reset_warning.2_tmp": "Certaines compétences sont encore en refonte.",
   "hamon.technique.skill_buff.branch": "Branche %s : +%s%%",
   "hamon.technique.skill_buff.skill": "%s : +%s%%",
   "hamon.technique.skill_buff1": "Choisir cette technique améliore aussi l'efficacité des compétences suivantes :",

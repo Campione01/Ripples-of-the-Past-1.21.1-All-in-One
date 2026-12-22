@@ -2099,7 +2099,6 @@
   "hamon.technique.jonathan": "仿佛要燃尽般炽热",
   "hamon.technique.joseph": "阴险狡诈的计谋者",
   "hamon.technique.no_reset_warning": "慎重选择：选定后无法更改，除非放弃全部波纹训练从头再来。",
-  "hamon.technique.no_reset_warning.2_tmp": "部分技能仍在重做中。",
   "hamon.technique.skill_buff.branch": "%s 分支: +%s%%",
   "hamon.technique.skill_buff.skill": "%s: +%s%%",
   "hamon.technique.skill_buff1": "选择此技巧同时提升以下技能的效率：",

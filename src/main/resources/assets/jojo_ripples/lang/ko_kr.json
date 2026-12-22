@@ -2090,7 +2090,6 @@
   "hamon.technique.jonathan": "떨린다 하트! 불타버릴 만큼 히트!",
   "hamon.technique.joseph": "치밀한 함정",
   "hamon.technique.no_reset_warning": "신중하게 선택하세요. 파문 수련을 포기하고 처음부터 다시 시작하지 않는 한 유파를 바꿀 수 없습니다.",
-  "hamon.technique.no_reset_warning.2_tmp": "일부 스킬은 현재 개편 중입니다.",
   "hamon.technique.skill_buff.branch": "%s 스킬 계열: +%s%%",
   "hamon.technique.skill_buff.skill": "%s: +%s%%",
   "hamon.technique.skill_buff1": "이 유파를 선택하면 다음 스킬들의 효율도 함께 상승합니다:",

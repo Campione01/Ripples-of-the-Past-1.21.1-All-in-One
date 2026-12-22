@@ -2090,7 +2090,6 @@
   "hamon.technique.jonathan": "Shivering Heart! Burning Heat!",
   "hamon.technique.joseph": "Elaborate Traps",
   "hamon.technique.no_reset_warning": "Choose carefully. You can only change techniques by abandoning Hamon training and starting over.",
-  "hamon.technique.no_reset_warning.2_tmp": "Some skills are still being reworked.",
   "hamon.technique.skill_buff.branch": "%s skill branch: +%s%%",
   "hamon.technique.skill_buff.skill": "%s: +%s%%",
   "hamon.technique.skill_buff1": "Choosing this technique will also increase the efficiency of the following skills:",

@@ -2645,7 +2645,6 @@
   "hamon.technique.jonathan": "震えるぞハート！燃え尽きるほどヒート！！",
   "hamon.technique.joseph": "どうしようもない天才イカサマ師",
   "hamon.technique.no_reset_warning": "慎重に選ぼう。一度決めた流派は、波紋の修練を捨ててやり直さない限り変えられない。",
-  "hamon.technique.no_reset_warning.2_tmp": "一部の技は現在調整中。",
   "hamon.technique.skill_buff.branch": "%s 系スキル：+%s%%",
   "hamon.technique.skill_buff.skill": "%s: +%s%%",
   "hamon.technique.skill_buff1": "この流派を選ぶと、以下の技の効率も上がる：",

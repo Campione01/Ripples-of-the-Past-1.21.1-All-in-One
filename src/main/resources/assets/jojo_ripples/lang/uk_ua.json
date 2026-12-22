@@ -2645,7 +2645,6 @@
   "hamon.technique.jonathan": "Тремтяче серце! Палаюча спека!",
   "hamon.technique.joseph": "Налаштувати Пастку",
   "hamon.technique.no_reset_warning": "Обирайте обачно. Змінити техніку можна лише повністю покинувши тренування Хамону й почавши заново.",
-  "hamon.technique.no_reset_warning.2_tmp": "Деякі навички ще переробляються.",
   "hamon.technique.skill_buff.branch": "Гілка навичок «%s»: +%s%%",
   "hamon.technique.skill_buff.skill": "%s: +%s%%",
   "hamon.technique.skill_buff1": "Вибір цієї техніки також посилить такі навички:",

@@ -1996,7 +1996,6 @@
   "hamon.technique.jonathan": "Coração tremendo! Calor Ardente!",
   "hamon.technique.joseph": "Elabore Armadilhas",
   "hamon.technique.no_reset_warning": "Choose carefully! You won't be able to change your technique unless you fully abandon the Hamon training and start over.",
-  "hamon.technique.no_reset_warning.2_tmp": "Please note that some of the skills are undergoing a rework.",
   "hamon.technique.skill_buff.branch": "%s skill branch: +%s%%",
   "hamon.technique.skill_buff.skill": "%s: +%s%%",
   "hamon.technique.skill_buff1": "Choosing this technique will also increase the efficiency of the following skills:",
