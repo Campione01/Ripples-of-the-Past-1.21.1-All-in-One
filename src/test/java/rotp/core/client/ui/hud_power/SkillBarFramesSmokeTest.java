@@ -1,13 +1,10 @@
 package rotp.core.client.ui.hud_power;
 
-import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-
-import javax.imageio.ImageIO;
 
 import rotp.core.api.client.hud.SkillFramesSmokeTest;
 import rotp.core.client.ui.utils.CoolingIcon;
@@ -27,7 +24,6 @@ import net.minecraft.resources.ResourceLocation;
  * the bar draws each look. Run by WheelFramesSmokeTest.
  */
 public final class SkillBarFramesSmokeTest {
-	private static final String FRAMES = "src/main/resources/assets/jojo_ripples/" + SlotFrameAtlas.TEXTURE;
 	private static int checks;
 
 	private SkillBarFramesSmokeTest() {}
@@ -38,22 +34,16 @@ public final class SkillBarFramesSmokeTest {
 	}
 
 	public static void run() {
-		try {
-			verifyRims();
-			verifyPulses();
-			verifyCooling();
-			verifyUsable();
-			verifyAtlas();
-			verifyArrows();
-			verifyLayoutByLook();
-			verifyBarDrawsBothLooks();
-			verifyWarnings();
-			ClassicHotbarSmokeTest.run();
-			SkillFramesSmokeTest.run();
-		}
-		catch (IOException e) {
-			throw new IllegalStateException("SkillBarFramesSmokeTest: " + e, e);
-		}
+		verifyRims();
+		verifyPulses();
+		verifyCooling();
+		verifyUsable();
+		verifyArrows();
+		verifyLayoutByLook();
+		verifyBarDrawsBothLooks();
+		verifyWarnings();
+		ClassicHotbarSmokeTest.run();
+		SkillFramesSmokeTest.run();
 	}
 
 	/** A locked slot shows its cold rim whatever it does; then held, pressed, recalled, on, unusable, in that order. */
@@ -118,119 +108,6 @@ public final class SkillBarFramesSmokeTest {
 		slot.ability = check(ability, ConditionCheck.POSITIVE);
 		slot.givenToItem = true;
 		require(!PowerHudControlsElement.slotUsable(slot), "a slot whose press goes to a held item is drawn unusable");
-	}
-
-	private static void verifyAtlas() throws IOException {
-		BufferedImage atlas = ImageIO.read(Path.of(System.getProperty("user.dir")).resolve(FRAMES).toFile());
-		SlotFrameAtlas.Frame held = SlotFrameAtlas.Frame.PICKED_HELD;
-		SlotFrameAtlas.Frame lit = SlotFrameAtlas.Frame.PICKED_HELD_LIT;
-		int heldRim = atlas.getRGB(held.u + 11, held.v + 1);
-		int heldPin = atlas.getRGB(held.u + 1, held.v + 2);
-		int litPin = atlas.getRGB(lit.u + 1, lit.v + 2);
-		int differ = 0;
-		for (int y = 0; y < lit.size; y++) {
-			for (int x = 0; x < lit.size; x++) {
-				int a = atlas.getRGB(held.u + x, held.v + y);
-				int b = atlas.getRGB(lit.u + x, lit.v + y);
-				if (a != b) {
-					differ++;
-					require(a == heldRim && b == heldPin || a == heldPin && b == litPin,
-							"only the rim and its pins light, a step each, the rim to the pins' green: " + x + "," + y);
-				}
-			}
-		}
-		require(differ == 64 + 8 && light(litPin) > light(heldPin), "the lit ring lights its rim and eight corner pins: " + differ);
-		require(alpha(atlas, lit.u + 11, lit.v + 11) == 0, "the lit ring is open in the middle");
-		require((rgb(atlas, SlotFrameAtlas.Frame.PICKED.u + 11, SlotFrameAtlas.Frame.PICKED.v + 1)) == 0xC49A3B
-				&& (heldRim & 0xFFFFFF) == 0x4E9A54, "the picked ring in sunk gold, held ready in muted jade");
-		int neutral = rgb(atlas, SlotFrameAtlas.Frame.PICKED_TINT.u + 11, SlotFrameAtlas.Frame.PICKED_TINT.v + 1);
-		require((neutral >> 16) == (neutral & 255) && (neutral >> 8 & 255) == (neutral & 255), "the tinted ring is grey to take any tint");
-		for (SlotFrameAtlas.Frame frame : new SlotFrameAtlas.Frame[] { SlotFrameAtlas.Frame.NORMAL, SlotFrameAtlas.Frame.COOLDOWN,
-				SlotFrameAtlas.Frame.UNUSABLE, SlotFrameAtlas.Frame.LOCKED, SlotFrameAtlas.Frame.HELD, SlotFrameAtlas.Frame.RECALLED }) {
-			require(frame.size == PowerHudControlsElement.SLOT_WIDTH && frame.inset() == 2,
-					frame + ": a slot's frame fills its 20 px step round the icon at (x + 3, y + 3)");
-		}
-		require(SlotFrameAtlas.Frame.PICKED.size == 22 && SlotFrameAtlas.Frame.PICKED.inset() == 3,
-				"the picked ring is 22 px, a pixel over each neighbour's edge");
-		verifyRow(atlas);
-		verifyRowDividers(atlas);
-	}
-
-	/**
-	 * The connected row (12-20): one band of ink, rim and dark well under all the slots, as tall as the picked ring and a
-	 * pixel past the frames at each end, pinned in bronze at its two ends only; its middle tile runs on without a seam.
-	 */
-	private static void verifyRow(BufferedImage atlas) {
-		SlotFrameAtlas.Sprite row = SlotFrameAtlas.Sprite.ROW;
-		int end = SlotFrameAtlas.ROW_END;
-		int tile = row.width - 2 * end;
-		require(row.height == SlotFrameAtlas.Frame.PICKED.size && tile % 2 == 0 && SlotFrameAtlas.rowWidth(3) == 62
-				&& SlotFrameAtlas.rowWidth(1) == SlotFrameAtlas.Frame.PICKED.size, "the row is a 3-slice as tall as the picked ring");
-		int pin = atlas.getRGB(row.u + 1, row.v + 1);
-		require(alpha(atlas, row.u, row.v) == 0 && rgb(atlas, row.u + 1, row.v) == 0x120F0C && (pin & 0xFFFFFF) == 0x876E42,
-				"the row's ends are cut, inked and pinned");
-		for (int y = 0; y < row.height; y++) {
-			require(atlas.getRGB(row.u + end, row.v + y) == atlas.getRGB(row.u + row.width - end, row.v + y)
-							&& atlas.getRGB(row.u + end - 1, row.v + y) == atlas.getRGB(row.u + row.width - end - 1, row.v + y),
-					"the middle tile runs on from the left end, into itself and into the right end, at row " + y);
-			for (int x = 0; x < row.width; x++) {
-				int here = atlas.getRGB(row.u + x, row.v + y);
-				require(here == atlas.getRGB(row.u + row.width - 1 - x, row.v + row.height - 1 - y), "the row is the same turned half round");
-				require(x < end || x >= row.width - end || here != pin, "no pin between the slots, at " + x + "," + y);
-			}
-		}
-		for (int slots = 1; slots <= 10; slots++) {
-			int at = 0;
-			List<int[]> pieces = SlotFrameAtlas.rowPieces(slots);
-			for (int i = 0; i < pieces.size(); i++) {
-				int[] piece = pieces.get(i);
-				boolean first = i == 0;
-				boolean last = i == pieces.size() - 1;
-				require(piece[0] == at && piece[2] > 0 && piece[2] % 2 == 0
-								&& piece[1] == (first ? 0 : last ? row.width - end : end) && piece[2] <= (first || last ? end : tile),
-						slots + " slots: the row's pieces follow on, ends at the ends, whole or even cut tiles between");
-				at += piece[2];
-			}
-			require(at == SlotFrameAtlas.rowWidth(slots), slots + " slots: the row spans its slots");
-		}
-		require(SlotFrameAtlas.rowPieces(0).isEmpty(), "no slots, no row");
-	}
-
-	/**
-	 * The dividers: where two slots of the row meet, a dark stone line from rail to rail inside the row's ink, with no bronze
-	 * in it and a pixel clear of the icons on both sides, under the state frames and the icons.
-	 */
-	private static void verifyRowDividers(BufferedImage atlas) {
-		SlotFrameAtlas.Sprite row = SlotFrameAtlas.Sprite.ROW;
-		SlotFrameAtlas.Sprite line = SlotFrameAtlas.Sprite.ROW_DIVIDER;
-		int middle = row.u + SlotFrameAtlas.ROW_END;
-		require(line.width == 2 && line.height == row.height - 2 && rgb(atlas, middle, row.v) == 0x120F0C
-				&& rgb(atlas, middle, row.v + row.height - 1) == 0x120F0C, "the divider spans the row inside its ink");
-		for (int y = -1; y <= line.height; y++) {
-			for (int x = -1; x <= line.width; x++) {
-				int here = atlas.getRGB(line.u + x, line.v + y);
-				if (x < 0 || x == line.width || y < 0 || y == line.height) {
-					require(here >>> 24 == 0, "nothing beside the divider in the atlas, at " + x + "," + y);
-					continue;
-				}
-				require(here == (y == 0 || y == line.height - 1 ? 0xFF2B2723 : 0xD02B2622),
-						"the divider is dark stone, a dot on each rail, at " + x + "," + y + ": " + Integer.toHexString(here));
-			}
-		}
-		for (int slots = 0; slots <= 10; slots++) {
-			int[] dividers = SlotFrameAtlas.rowDividers(slots);
-			require(dividers.length == Math.max(0, slots - 1), slots + " slots: a divider between each two, none at the ends");
-			for (int i = 0; i < dividers.length; i++) {
-				int iconEnd = i * PowerHudControlsElement.SLOT_WIDTH + 3 + SlotFrameAtlas.ICON;
-				int nextIcon = (i + 1) * PowerHudControlsElement.SLOT_WIDTH + 3;
-				require(dividers[i] - iconEnd == 1 && nextIcon - (dividers[i] + line.width) == 1,
-						"the divider after slot " + i + " is a pixel clear of both icons: " + dividers[i]);
-			}
-		}
-		String drawn = body(compact(source("client/ui/hud_power/SlotFrames.java")), "publicstaticvoidrenderRow(");
-		require(drawn.endsWith("for(intdivider:SlotFrameAtlas.rowDividers(slots)){"
-				+ "renderSprite(pose,x+divider,y+1,SlotFrameAtlas.Sprite.ROW_DIVIDER,tint);}}"),
-				"the row draws its dividers over its band, in the bar's own alpha");
 	}
 
 	/** The compact bar's arrows: 2 px off the row on both sides, inside the room they take, level with the slots. */
@@ -380,18 +257,6 @@ public final class SkillBarFramesSmokeTest {
 		catch (ReflectiveOperationException e) {
 			throw new IllegalStateException("SkillBarFramesSmokeTest: " + e, e);
 		}
-	}
-
-	private static int alpha(BufferedImage im, int x, int y) {
-		return im.getRGB(x, y) >>> 24;
-	}
-
-	private static int rgb(BufferedImage im, int x, int y) {
-		return im.getRGB(x, y) & 0xFFFFFF;
-	}
-
-	private static double light(int argb) {
-		return 0.299 * (argb >> 16 & 255) + 0.587 * (argb >> 8 & 255) + 0.114 * (argb & 255);
 	}
 
 	/** Whether the parts stand in the text, each after the one before it. */

@@ -1,5 +1,7 @@
 package rotp.core.client.ui;
 
+import java.util.Arrays;
+
 import javax.annotation.Nullable;
 
 import rotp.core.client.ui.utils.BlitFloat;
@@ -14,50 +16,37 @@ import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.ResourceLocation;
 
 /**
- * The R775 ring as WheelRingArt paints it, texel for GUI pixel at the wheel's scale, in two textures: the ring and the arc,
- * then the hovered body's glow, drawn in the glow's tint. Painted again only when what the ring shows or its scale changes.
+ * The R775 wheel's sectors as WheelRingArt paints them, a texel for a GUI pixel at the wheel's scale. Painted again only when
+ * what they show or the scale changes.
  */
 final class WheelRingTexture {
 	private static final ResourceLocation ART = JojoMod.resLoc("dynamic/ability_wheel_ring_art");
-	private static final ResourceLocation GLOW = JojoMod.resLoc("dynamic/ability_wheel_ring_glow");
 	@Nullable private static DynamicTexture art;
-	@Nullable private static DynamicTexture glow;
 	@Nullable private static WheelRingArt.Ring painted;
+	private static int[] paintedTime = {};
 	private static float paintedScale = Float.NaN;
 
 	private WheelRingTexture() {}
 
-	/** The ring centred on (centreX, centreY); {@code glowTint} 0 for no glow. */
-	static void render(PoseStack pose, Minecraft mc, int centreX, int centreY, WheelRingArt.Ring ring, float scale, int glowTint) {
-		int side = WheelRingArt.size(scale);
+	/** The sectors round (centreX, centreY); {@code timeSteps}: WheelRingArt#timeSteps of the ring's places. */
+	static void render(PoseStack pose, Minecraft mc, int centreX, int centreY, WheelRingArt.Ring ring, int[] timeSteps, float scale) {
+		int side = WheelRingArt.side(ring, scale);
 		NativeImage image = art != null ? art.getPixels() : null;
-		if (image == null || image.getWidth() != side || glow == null) {
-			art = register(mc, ART, side);
-			glow = register(mc, GLOW, side);
+		if (image == null || image.getWidth() != side) {
+			// registering under the same id closes the texture it replaces
+			art = new DynamicTexture(side, side, true);
+			mc.getTextureManager().register(ART, art);
 			painted = null;
 		}
-		if (!ring.equals(painted) || scale != paintedScale) {
-			int[][] layers = WheelRingArt.paint(ring, scale);
-			upload(art, layers[0], side);
-			upload(glow, layers[1], side);
+		if (!ring.equals(painted) || !Arrays.equals(timeSteps, paintedTime) || scale != paintedScale) {
+			upload(art, WheelRingArt.paint(ring, timeSteps, scale), side);
 			painted = ring;
+			paintedTime = timeSteps.clone();
 			paintedScale = scale;
 		}
-		int x = centreX - side / 2;
-		int y = centreY - side / 2;
 		RenderSystem.enableBlend();
 		RenderSystem.defaultBlendFunc();
-		BlitFloat.blit(pose, mc, ART, x, y, side, side, 0, BlitFloat.NO_TINT);
-		if ((ring.hovered() >= 0 || ring.arcHovered() >= 0) && glowTint >>> 24 != 0) {
-			BlitFloat.blit(pose, mc, GLOW, x, y, side, side, 0, glowTint);
-		}
-	}
-
-	// registering under the same id closes the texture it replaces
-	private static DynamicTexture register(Minecraft mc, ResourceLocation id, int side) {
-		DynamicTexture texture = new DynamicTexture(side, side, true);
-		mc.getTextureManager().register(id, texture);
-		return texture;
+		BlitFloat.blit(pose, mc, ART, centreX - side / 2, centreY - side / 2, side, side, 0, BlitFloat.NO_TINT);
 	}
 
 	private static void upload(DynamicTexture texture, int[] argb, int side) {

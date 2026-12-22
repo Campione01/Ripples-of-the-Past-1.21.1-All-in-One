@@ -84,13 +84,22 @@ public final class HotbarLine {
 		if (entry.name() == null) {
 			return null;
 		}
-		boolean timed = entry.timeLeft() != SelectionWheelRing.Entry.NO_TIME_LIMIT;
-		List<Component> details = entry.lockedReason() != null ? List.of(entry.lockedReason()) : entry.lines();
-		if (shown != null && shown.timed == timed && shown.name.equals(entry.name()) && shown.details.equals(details)
-				&& Objects.equals(shown.price, entry.price())) {
+		return of(entry.name(), entry.lockedReason() != null ? List.of(entry.lockedReason()) : entry.lines(), entry.price(),
+				entry.timeLeft() != SelectionWheelRing.Entry.NO_TIME_LIMIT, shown);
+	}
+
+	/**
+	 * The line for these facts, as the constructor takes them.
+	 *
+	 * @param shown the line shown until now, null for none; given back when it says the same
+	 */
+	public static HotbarLine of(Component name, List<Component> details, @Nullable SelectionWheelRing.Price price, boolean timed,
+			@Nullable HotbarLine shown) {
+		if (shown != null && shown.timed == timed && shown.name.equals(name) && shown.details.equals(details)
+				&& Objects.equals(shown.price, price)) {
 			return shown;
 		}
-		return new HotbarLine(entry.name(), details, entry.price(), timed);
+		return new HotbarLine(name, details, price, timed);
 	}
 
 	/**
