@@ -65,7 +65,7 @@ public final class SoulAscensionParticles {
 		boolean ownView = minecraft.getCameraEntity() == soul && !minecraft.gameRenderer.getMainCamera().isDetached();
 		Vec3 eye = minecraft.gameRenderer.getMainCamera().getPosition();
 		Lod lod = ownView ? Lod.NEAR : Lod.of(eye.distanceTo(soul.position()));
-		float age = SoulAscensionLook.age(soul.getInitialLifeSpan(), lifeLeft, 0.0F);
+		float age = soul.getInitialLifeSpan() - lifeLeft;
 		boolean resolveUp = SoulAscensionLook.isResolveUp(lifeLeft);
 		long now = soul.level().getGameTime();
 		Budgets budgets = BUDGETS.computeIfAbsent(soul, ignored -> new Budgets());

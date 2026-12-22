@@ -28,6 +28,12 @@ public final class ActionTargetRange {
 		return baseSq * scale * scale;
 	}
 
+	/** For a Stand's own move, whose performer is the Stand while it is out and its user otherwise. */
+	public static double scaledStandRangeSq(LivingEntity performer, double baseSq) {
+		double scale = StandUserSize.stand(performer).reachScale();
+		return baseSq * scale * scale;
+	}
+
 	public static double scaledLongRangeSq(LivingEntity user, double baseSq) {
 		double scale = StandUserSize.power(user).rangeScale();
 		return baseSq * scale * scale;
@@ -88,6 +94,12 @@ public final class ActionTargetRange {
 
 	public static boolean isTargetWithinRange(LivingEntity performer, ActionTarget target, Level level) {
 		return isTargetWithinRange(performer, target, level, DEFAULT_ENTITY_RANGE_SQ, DEFAULT_BLOCK_RANGE_SQ);
+	}
+
+	/** The default ranges of a Stand's own move, which grow and shrink with its user. */
+	public static boolean isStandTargetWithinRange(LivingEntity performer, ActionTarget target, Level level) {
+		return isTargetWithinRange(performer, target, level,
+				scaledStandRangeSq(performer, DEFAULT_ENTITY_RANGE_SQ), scaledStandRangeSq(performer, DEFAULT_BLOCK_RANGE_SQ));
 	}
 
 	/** 1.16 Action.checkRangeAndTarget for the target under the crosshair; nothing is in range of an empty one. */

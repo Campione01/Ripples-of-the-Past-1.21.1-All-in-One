@@ -66,7 +66,7 @@ public class ZombieDevourAbility extends ZombieActionAbility {
 		LivingEntity target = getDevourTarget(user);
 		if (target == null) {
 			// 1.16 Action.checkRangeAndTarget; a running hold only pauses (actionTick)
-			return ActionTargetRange.isEntityTargetOutOfRange(user, getAimTarget(user.level(), user), MAX_RANGE_SQ_ENTITY_TARGET)
+			return ActionTargetRange.isEntityTargetOutOfRange(user, getAimTarget(user.level(), user), devourRangeSq(user))
 					? ConditionCheck.createNegative("target_too_far") : ConditionCheck.NEGATIVE;
 		}
 		if (!canDevour(target)) {
@@ -192,11 +192,15 @@ public class ZombieDevourAbility extends ZombieActionAbility {
 		return getDevourTarget(user, getAimTarget(user.level(), user));
 	}
 
+	private static double devourRangeSq(LivingEntity user) {
+		return ActionTargetRange.scaledRangeSq(user, MAX_RANGE_SQ_ENTITY_TARGET);
+	}
+
 	private static LivingEntity getDevourTarget(LivingEntity user, ActionTarget target) {
 		if (target.getType() == TargetType.ENTITY) {
 			Entity entity = target.getMainEntity();
 			if (entity instanceof LivingEntity livingTarget && livingTarget.isAlive()
-					&& ActionTargetRange.isEntityWithinRange(user, livingTarget, MAX_RANGE_SQ_ENTITY_TARGET)) {
+					&& ActionTargetRange.isEntityWithinRange(user, livingTarget, devourRangeSq(user))) {
 				return livingTarget;
 			}
 		}

@@ -10,6 +10,8 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
+import javax.annotation.Nullable;
+
 import rotp.core.api.client.render.ClientRenderCompatibility;
 import rotp.core.api.client.render.EntityMaskPostEffect;
 import rotp.core.compat.v1_21_4.renderstate.RenderStateCrutches;
@@ -203,6 +205,9 @@ public final class ModRenderTypes extends RenderType {
 			new FrameScopedPool<>(StandSurfaceRenderType::new);
 	/** False only while a measuring client compares the earlier drawing (StandSurfaceComparison); read once per frame. */
 	private static boolean surfaceFastPaths = true;
+	/** What the layers being drawn lie on; null while a surface is a thing of its own. */
+	@Nullable private static StandSurfaceRenderType layeredPart;
+	private static int layeredPartOrder;
 
 	@Deprecated
 	private ModRenderTypes(String name, VertexFormat format, Mode mode, int bufferSize,
@@ -354,12 +359,36 @@ public final class ModRenderTypes extends RenderType {
 				&& state.surfaceDrawGroup != null) {
 			return state.surfaceDrawGroup;
 		}
-		return new Object();
+		return layeredPart != null ? layeredPart.groupKey : new Object();
 	}
 
 	private static int nextSurfaceOrder() {
-		return RenderStateCrutches.currentStandEntityRenderState instanceof StandEntityRenderState state
-				&& state.surfaceDrawGroup != null ? state.surfaceDrawSequence++ : 0;
+		if (RenderStateCrutches.currentStandEntityRenderState instanceof StandEntityRenderState state
+				&& state.surfaceDrawGroup != null) {
+			return state.surfaceDrawSequence++;
+		}
+		return layeredPart != null ? ++layeredPartOrder : 0;
+	}
+
+	/**
+	 * Draws layers that lie on something drawn just before them outside a Stand's render, such as the clothes on a limb that
+	 * is away from its body. Where that is in the Stand queue, all they queue joins its group, in the order they are drawn:
+	 * in groups of their own, whichever has the farther middle would be covered by the other.
+	 *
+	 * @param part the type of what they lie on; null or a type outside the queue changes nothing
+	 */
+	public static void drawLayersOver(@Nullable RenderType part, Runnable layers) {
+		StandSurfaceRenderType outerPart = layeredPart;
+		int outerOrder = layeredPartOrder;
+		layeredPart = part instanceof StandSurfaceRenderType surface ? surface : null;
+		layeredPartOrder = layeredPart != null ? layeredPart.emissionOrder : 0;
+		try {
+			layers.run();
+		}
+		finally {
+			layeredPart = outerPart;
+			layeredPartOrder = outerOrder;
+		}
 	}
 
 	/**

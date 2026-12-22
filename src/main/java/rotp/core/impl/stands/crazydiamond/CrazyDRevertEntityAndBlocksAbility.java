@@ -195,7 +195,7 @@ public class CrazyDRevertEntityAndBlocksAbility extends StandEntityAbility {
 		/**
 		 * 1.16 StandEntityTask.keepTarget with CrazyDiamondPreviousState.checkTarget: an entity Revert can no longer
 		 * work on (a creeper no longer charged, a Wither past its spawn, a Resolve level gone) or beyond the default
-		 * 8 blocks from the Stand is dropped, and the task goes on with the off-hand item.
+		 * 8 blocks (by the user's size) from the Stand is dropped, and the task goes on with the off-hand item.
 		 */
 		@Override
 		protected boolean keepsEntityTarget(ActionTarget target, Level level) {
@@ -205,7 +205,7 @@ public class CrazyDRevertEntityAndBlocksAbility extends StandEntityAbility {
 					&& !(targetEntity instanceof LivingEntity living && living.deathTime >= 20)
 					&& user != null && canRevertEntity(targetEntity, user)
 					&& ActionTargetRange.isEntityWithinRange(ActionTargetRange.standPerformer(user), targetEntity,
-							ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ);
+							ActionTargetRange.scaledStandRangeSq(user, ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ));
 		}
 
 		@Override

@@ -5,6 +5,7 @@ import java.util.List;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.init.ModEntityTypes;
@@ -23,8 +24,10 @@ import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
@@ -65,7 +68,11 @@ public class MRDetectorEntity extends Entity implements IEntityWithComplexSpawn 
 
 		LivingEntity owner = getOwnerEntity();
 		if (tickCount < StandSpecials.MR_DETECTOR_SECONDS.ticksFor(owner) && owner != null && owner.isAlive()) {
-			Vec3 newPos = owner.getEyePosition(1.0F).add(OWNER_OFFSET.yRot(-owner.getYRot() * MathUtil.DEG_TO_RAD));
+			if (getBbWidth() != getDimensions(getPose()).width()) {
+				refreshDimensions();
+			}
+			Vec3 newPos = owner.getEyePosition(1.0F).add(OWNER_OFFSET
+					.scale(StandUserSize.stand(owner).visualScale()).yRot(-owner.getYRot() * MathUtil.DEG_TO_RAD));
 			setPos(newPos.x, newPos.y, newPos.z);
 		}
 		else {
@@ -127,12 +134,26 @@ public class MRDetectorEntity extends Entity implements IEntityWithComplexSpawn 
 		entityData.set(OWNER_ID, owner != null ? owner.getId() : -1);
 	}
 
-	@Nullable
-	/** Its user's Stand's radius (DETECTION_RADIUS unless the server changed it), which its model and sound scale by too. */
+	/**
+	 * Its user's Stand's radius (DETECTION_RADIUS unless the server changed it) by their size, which its model and sound
+	 * scale by too.
+	 */
 	public double getDetectionRadius() {
-		return StandSpecials.MR_DETECTOR_RADIUS.getFor(getOwnerEntity());
+		LivingEntity owner = getOwnerEntity();
+		return StandSpecials.MR_DETECTOR_RADIUS.getFor(owner) * StandUserSize.stand(owner).rangeScale();
 	}
 
+	/** The size of the flame itself, its box and its model. */
+	public float getSizeScale() {
+		return StandUserSize.stand(getOwnerEntity()).projectileScale();
+	}
+
+	@Override
+	public EntityDimensions getDimensions(Pose pose) {
+		return super.getDimensions(pose).scale(getSizeScale());
+	}
+
+	@Nullable
 	public LivingEntity getOwnerEntity() {
 		if (owner == null) {
 			Entity entity = level().getEntity(entityData.get(OWNER_ID));

@@ -18,6 +18,7 @@ import rotp.core.api.client.render.ClothesLook;
 import rotp.core.api.client.render.ClothesLookPolicies;
 import rotp.core.client.firstperson.FirstPersonRender;
 import rotp.core.client.rendertype.AlphaMultiBufferSource;
+import rotp.core.client.rendertype.ModRenderTypes;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.mechanics.clothes.EntityClothesInventory;
 import rotp.core.mechanics.clothes.itemdata.ClothesSlotType;
@@ -35,6 +36,7 @@ import net.minecraft.client.model.geom.builders.LayerDefinition;
 import net.minecraft.client.model.geom.builders.MeshDefinition;
 import net.minecraft.client.model.geom.builders.PartDefinition;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
 import net.minecraft.resources.ResourceLocation;
@@ -82,6 +84,7 @@ public final class BodyPartClothesSmokeTest {
 		bodyLeavesThemOut(faults);
 		disguiseDecides(faults);
 		fadeWithThePart(faults);
+		lieOverThePart(faults);
 		sources(faults);
 		if (!faults.isEmpty()) {
 			throw new AssertionError(faults.size() + " faults:\n" + String.join("\n", faults));
@@ -220,6 +223,64 @@ public final class BodyPartClothesSmokeTest {
 		catch (ReflectiveOperationException absent) {
 			faults.add("[fade] clothes on a part away from the body cannot follow the part's fade: "
 					+ (absent.getCause() != null ? absent.getCause() : absent));
+		}
+	}
+
+	/** On a part in the Stand queue the clothes must share its group and come after it: only there does their depth bias count. */
+	private static void lieOverThePart(List<String> faults) {
+		ResourceLocation texture = ResourceLocation.fromNamespaceAndPath("smoke", "textures/clothes.png");
+		List<RenderType> drawn = new ArrayList<>();
+		MultiBufferSource buffers = AlphaMultiBufferSource.wrap(type -> {
+			drawn.add(type);
+			return new Recorder();
+		}, 0.75F);
+		try {
+			AskedWearer wearer = allocate(AskedWearer.class);
+			wearer.asked = () -> {
+				buffers.getBuffer(BodyPartClothes.renderType(texture, buffers));
+				buffers.getBuffer(BodyPartClothes.renderType(texture, buffers));
+			};
+			for (int limb = 0; limb < 2; limb++) {
+				buffers.getBuffer(ModRenderTypes.standTranslucent(texture));
+				BodyPartLayers.render(wearer, BodyPartLayers.Part.RIGHT_LEG, new PoseStack(), buffers, LIGHT, OVERLAY, COLOR, 0.0F);
+			}
+			buffers.getBuffer(ModRenderTypes.standTranslucent(texture));
+			check(faults, drawn.size() == 7, "[queue] two limbs with trousers and shoes and one bare limb drew " + drawn.size() + " times");
+			for (int limb = 0; limb < 6; limb += 3) {
+				check(faults, queued(drawn.get(limb), "groupKey") == queued(drawn.get(limb + 1), "groupKey")
+								&& queued(drawn.get(limb), "groupKey") == queued(drawn.get(limb + 2), "groupKey"),
+						"[queue] a limb's clothes must be in the limb's own group");
+				check(faults, (int) queued(drawn.get(limb), "emissionOrder") < (int) queued(drawn.get(limb + 1), "emissionOrder")
+								&& (int) queued(drawn.get(limb + 1), "emissionOrder") < (int) queued(drawn.get(limb + 2), "emissionOrder"),
+						"[queue] the limb must be drawn first, then the clothes in their order");
+			}
+			check(faults, queued(drawn.get(0), "groupKey") != queued(drawn.get(3), "groupKey")
+							&& queued(drawn.get(3), "groupKey") != queued(drawn.get(6), "groupKey"),
+					"[queue] each limb must be a group of its own");
+		}
+		catch (ReflectiveOperationException error) {
+			faults.add("[queue] cannot read the queue's order: " + error);
+		}
+	}
+
+	private static Object queued(RenderType type, String field) throws ReflectiveOperationException {
+		Field queued = type.getClass().getDeclaredField(field);
+		queued.setAccessible(true);
+		return queued.get(type);
+	}
+
+	/** Lets the test draw where the wearer's clothes are drawn, which starts by asking whether he is invisible. */
+	private static final class AskedWearer extends ArmorStand {
+		private Runnable asked;
+
+		private AskedWearer() {
+			super(null, 0.0, 0.0, 0.0);
+		}
+
+		@Override
+		public boolean isInvisible() {
+			asked.run();
+			return true;
 		}
 	}
 

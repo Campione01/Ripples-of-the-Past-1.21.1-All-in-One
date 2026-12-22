@@ -250,7 +250,7 @@ public final class StandSurfaceDraw implements AutoCloseable, SurfacePasses.Surf
         StandSurfaceDraw run = new StandSurfaceDraw(vertexBuffer, mode, surfaceMaterial, shader, snapshot,
                 quads.depths()[first], ownerId, groupKey, emissionOrder, bodyPass,
                 quads.ndcBounds(first, count, snapshot.projection(), snapshot.modelView()), null,
-                new SurfaceRange(groupKey, first * 4, count * 4), quads.indexType());
+                SurfaceRange.ofQuads(groupKey, first, count), quads.indexType());
         run.quads = quads;
         return run;
     }

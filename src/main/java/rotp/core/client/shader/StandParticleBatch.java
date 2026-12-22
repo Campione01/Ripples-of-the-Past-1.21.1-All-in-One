@@ -19,18 +19,17 @@ import rotp.core.client.rendertype.ModRenderTypes;
  * particles a frame late.
  */
 public final class StandParticleBatch {
-	private static final StandParticleBatch LEVEL = new StandParticleBatch(
-			builders -> MultiBufferSource.immediateWithBuffers(builders, new ByteBufferBuilder(RenderType.TRANSIENT_BUFFER_SIZE)));
+	static StandParticleBatch level = new StandParticleBatch(Source::new);
 
 	private final SequencedMap<RenderType, ByteBufferBuilder> builders = new LinkedHashMap<>();
-	private final MultiBufferSource.BufferSource source;
+	private final Source source;
 
-	StandParticleBatch(Function<SequencedMap<RenderType, ByteBufferBuilder>, MultiBufferSource.BufferSource> source) {
+	StandParticleBatch(Function<SequencedMap<RenderType, ByteBufferBuilder>, Source> source) {
 		this.source = source.apply(builders);
 	}
 
 	public static MultiBufferSource buffers() {
-		return LEVEL::buffer;
+		return level::buffer;
 	}
 
 	VertexConsumer buffer(RenderType renderType) {
@@ -47,6 +46,34 @@ public final class StandParticleBatch {
 
 	/** While the level's matrices and fog are still those the particles were drawn with. */
 	static void endLevelParticles() {
-		LEVEL.end();
+		level.end();
+	}
+
+	/**
+	 * Forgets undrawn particles: their vertices are relative to the camera of a frame that did not get to
+	 * {@link #endLevelParticles}, and native memory would hold them on top of every later frame's.
+	 */
+	static void dropLevelParticles() {
+		level.source.drop();
+	}
+
+	static class Source extends MultiBufferSource.BufferSource {
+		Source(SequencedMap<RenderType, ByteBufferBuilder> builders) {
+			super(new ByteBufferBuilder(RenderType.TRANSIENT_BUFFER_SIZE), builders);
+		}
+
+		private void drop() {
+			startedBuilders.clear();
+			lastSharedType = null;
+			forget(sharedBuffer);
+			fixedBuffers.values().forEach(Source::forget);
+		}
+
+		private static void forget(ByteBufferBuilder written) {
+			ByteBufferBuilder.Result vertices = written.build();
+			if (vertices != null) {
+				vertices.close();
+			}
+		}
 	}
 }

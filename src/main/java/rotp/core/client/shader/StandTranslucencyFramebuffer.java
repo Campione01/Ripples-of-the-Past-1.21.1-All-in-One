@@ -112,6 +112,7 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 
 	public void beginFrame() {
 		clearPendingSurfaces();
+		StandParticleBatch.dropLevelParticles();
 		acceptingSurfaceDraws = true;
 		preparedThisFrame = false;
 		usedThisFrame = false;
@@ -576,12 +577,9 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 	}
 
 	@Override
-	public void frameRenderCallback(RenderLevelStageEvent.Stage stage) {
-		if (stage == RenderLevelStageEvent.Stage.AFTER_PARTICLES) {
+	public void frameRenderCallback(RenderLevelStageEvent event) {
+		if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_PARTICLES) {
 			StandParticleBatch.endLevelParticles();
-		}
-		if (usedThisFrame && stage == RenderLevelStageEvent.Stage.AFTER_LEVEL) {
-			compositeIfPending();
 		}
 	}
 

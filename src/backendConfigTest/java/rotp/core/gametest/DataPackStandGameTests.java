@@ -27,6 +27,7 @@ import net.minecraft.world.level.storage.LevelResource;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.core.core.JojoMod;
+import rotp.core.init.power.ModStands;
 import rotp.core.powersystem.standpower.datapack.DataDrivenStandsLoader;
 import rotp.core.powersystem.standpower.type.StandType;
 
@@ -55,6 +56,32 @@ public final class DataPackStandGameTests {
 	@GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 1200, batch = "datapack_stand_base")
 	public static void aBaseThatCannotBeCopiedCostsOnlyItsOwnStand(GameTestHelper helper) throws IOException {
 		brokenStand(helper, "a_uncopyable_base", "{\"baseStand\": \"jojo_ripples:boy_ii_man\"}", "jojo_ripples:boy_ii_man");
+	}
+
+	@GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 1200, batch = "datapack_stand_base_missing")
+	public static void aStandOnABaseThatDoesNotExistIsNotMade(GameTestHelper helper) throws IOException {
+		brokenStand(helper, "a_missing_base", "{\"baseStand\": \"jojo_ripples:no_such_stand\"}", "jojo_ripples:no_such_stand");
+	}
+
+	/** Its power is read before the value that cannot be: the Stand must not keep half of its file. */
+	@GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 1200, batch = "datapack_stand_bad_value")
+	public static void aBadValueForAStandOfTheModLeavesItItsBuiltInSettings(GameTestHelper helper) throws IOException {
+		StandType stand = ModStands.SILVER_CHARIOT.get();
+		double builtIn = stand.getStandStats().getBasePower();
+		try (var pack = new Pack(helper)) {
+			pack.write(ModStands.SILVER_CHARIOT.getId(),
+					"{\"stats\": {\"power\": " + (builtIn + 1) + "}, \"standControlType\": \"SIDEWAYS\"}");
+			pack.write(SOUND, SOUND_JSON);
+			try (var log = new ErrorLog()) {
+				pack.reload();
+				helper.assertTrue(log.names(ModStands.SILVER_CHARIOT.getId().toString(), "SIDEWAYS"),
+						"the log names the Stand and the value: " + log.lines());
+			}
+			helper.assertTrue(stand.getStandStats().getBasePower() == builtIn,
+					"the Stand took half of its file: power " + stand.getStandStats().getBasePower() + ", built in " + builtIn);
+			helper.assertTrue(DataDrivenStandsLoader.isKnownStandId(SOUND), "the pack's other Stand is there");
+		}
+		helper.succeed();
 	}
 
 	private static void brokenStand(GameTestHelper helper, String name, String json, String culprit) throws IOException {

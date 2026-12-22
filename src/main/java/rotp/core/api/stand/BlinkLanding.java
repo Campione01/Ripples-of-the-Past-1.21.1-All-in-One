@@ -149,7 +149,7 @@ public final class BlinkLanding {
 		else if (target.getType() == ActionTarget.TargetType.BLOCK && !user.level().hasChunkAt(target.getBlockPos())) {
 			return ActionTarget.EMPTY;
 		}
-		return ActionTargetRange.isTargetWithinRange(ActionTargetRange.standPerformer(user), target, user.level())
+		return ActionTargetRange.isStandTargetWithinRange(ActionTargetRange.standPerformer(user), target, user.level())
 				? target : ActionTarget.EMPTY;
 	}
 

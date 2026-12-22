@@ -2785,7 +2785,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 			}
 			float scaledDamage = finalDamage * damageMultiplier;
 			if (dmgSource instanceof DamageSourceModified modified && modified.jojo_ripples$isNonLethal()) {
-				scaledDamage = Math.min(scaledDamage, Math.max(targetLiving.getHealth() - 0.0001F, 0.0F));
+				scaledDamage = DamageUtil.amountLeavingHealth(targetLiving, dmgSource, scaledDamage, 0.0001F);
 			}
 			// Keep raw Stand invulnerability bookkeeping separate from the actual hurt amount.
 			final float actualDamage = scaledDamage;

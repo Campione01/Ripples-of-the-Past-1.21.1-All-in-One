@@ -4,6 +4,7 @@ import java.util.Comparator;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 
 import rotp.core.init.ModSoundEvents;
@@ -54,6 +55,12 @@ public class GoldExperienceMarkItemAbility extends GoldExperienceUtilityAbility 
         return super.checkSpecificConditions(context);
     }
 
+    /** Squared, how far from its user a marked item is still pointed at, by their size; its marker is drawn as far. */
+    public static double markedItemRangeSqr(LivingEntity user) {
+        double range = MARKED_ITEM_TARGET_RANGE * StandUserSize.stand(user).rangeScale();
+        return range * range;
+    }
+
     @Nullable
     public static ItemTracker getTargetedMarkedItem(StandPower standPower, LivingEntity player) {
         GEItemMarkEffect effect = getTargetedEffect(standPower, player);
@@ -74,7 +81,7 @@ public class GoldExperienceMarkItemAbility extends GoldExperienceUtilityAbility 
         Level level = player.level();
         Vec3 lookAngle = player.getLookAngle();
         Vec3 eyePos = player.getEyePosition(1.0F);
-        double rangeSqr = MARKED_ITEM_TARGET_RANGE * MARKED_ITEM_TARGET_RANGE;
+        double rangeSqr = markedItemRangeSqr(player);
         return standPower.userStandEffects.getEffectsOfType(ModStandAbilities.EFFECT_GE_ITEM_MARK.get())
                 .map(effect -> {
                     ItemTracker tracker = effect.getItemTracker(true);

@@ -15,6 +15,7 @@ import rotp.core.api.power.PowerEffectImmunity.Intent;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
 import rotp.core.api.power.PowerEffectImmunity.Query;
 import rotp.core.api.power.PowerEffectImmunity.Verdict;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.command.commands.RockPaperScissorsCommand;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.npc.rps.RockPaperScissorsGame;
@@ -36,6 +37,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
@@ -128,6 +130,10 @@ public final class BoyIIManMatches {
 		}
 	}
 
+	private static double challengeRange(LivingEntity challenger) {
+		return CHALLENGE_RANGE * StandUserSize.stand(challenger).reachScale();
+	}
+
 	@Nullable
 	private static String challengeRefusal(ServerSavedData data, ServerPlayer challenger, LivingEntity target) {
 		if (MATCHES.containsKey(challenger.getUUID()) || MATCHES.containsKey(target.getUUID())
@@ -140,7 +146,7 @@ public final class BoyIIManMatches {
 		if (target instanceof WitherBoss || target instanceof EnderDragon) {
 			return "no_boss";
 		}
-		if (challenger.level() != target.level() || challenger.distanceToSqr(target) > CHALLENGE_RANGE * CHALLENGE_RANGE) {
+		if (challenger.level() != target.level() || challenger.distanceToSqr(target) > Mth.square(challengeRange(challenger))) {
 			return "too_far";
 		}
 		return hasStand(target) ? null : "no_stand";
@@ -327,7 +333,6 @@ public final class BoyIIManMatches {
 		}
 		ServerSavedData data = ServerSavedData.get(server);
 		boolean slowTick = server.getTickCount() % 20 == 0;
-		double maxDistance = CHALLENGE_RANGE * 2.0;
 		for (Match match : new ArrayList<>(new LinkedHashSet<>(MATCHES.values()))) {
 			if (MATCHES.get(match.challenger) != match) {
 				continue;
@@ -347,6 +352,7 @@ public final class BoyIIManMatches {
 				}
 			}
 			if (slowTick) {
+				double maxDistance = challengeRange(challenger) * 2.0;
 				if (challenger.level() != target.level() || challenger.distanceToSqr(target) > maxDistance * maxDistance) {
 					cancel(data, match, "too_far");
 				}

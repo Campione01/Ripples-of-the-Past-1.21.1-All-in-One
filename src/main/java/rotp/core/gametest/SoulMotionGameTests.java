@@ -4,12 +4,16 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
+import rotp.core.api.time.TimeFlowFields;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.subsystems.soul.SoulAscensionLook.Mode;
 import rotp.core.subsystems.soul.SoulAscensionMotion;
 import rotp.core.subsystems.soul.SoulEntity;
+import rotp.core.subsystems.time.TimeFlowEntityClock;
+import rotp.core.subsystems.time.TimeFlowEntitySync;
 
 import io.netty.buffer.Unpooled;
 
@@ -230,7 +234,7 @@ public final class SoulMotionGameTests {
 					}
 					speeds(faults, life, path, paths.get(1), LIVES[1]);
 				}
-				// the server's own word on where the soul is comes late: a client keeps to the path
+				// the server's own word on where the soul is comes late: a client does not leap there
 				Vec3 at = late[0].position();
 				late[0].setYRot(-10.0F);
 				late[0].setXRot(0.0F);
@@ -250,8 +254,8 @@ public final class SoulMotionGameTests {
 					}
 				}
 				if (!late[0].position().equals(at)) {
-					faults.add("a position from the server moves a client's soul from " + at + " to " + late[0].position()
-							+ "; it takes the look alone");
+					faults.add("a position from the server has a client's soul leap from " + at + " to "
+							+ late[0].position());
 				}
 				helper.assertTrue(faults.isEmpty(), "A soul on the server and on its clients: " + faults);
 			}
@@ -293,12 +297,90 @@ public final class SoulMotionGameTests {
 	}
 
 	private static void compare(List<String> faults, String since, SoulEntity server, SoulEntity client, int ticks) {
-		client.tickCount = ticks;
-		Vec3 there = client.pathPosition(true);
+		while (client.tickCount < ticks) {
+			clientTick(client);
+		}
+		Vec3 there = client.position();
 		if (there.distanceTo(server.position()) > 0.001D && faults.size() < 6) {
 			faults.add("at tick " + server.tickCount + " a client that tracks it " + since + " has the soul at " + there
 					+ ", the server at " + server.position());
 		}
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 200, batch = BATCH)
+	public static void clientsSoulKeepsUpInAChangingTimeField(GameTestHelper helper) {
+		// a field speeds the soul's ticks up fourfold, then twofold, then is gone; a client hears of each change two
+		// ticks late, and of the soul's place and look every ten ticks
+		ServerLevel level = helper.getLevel();
+		Cow origin = cow(helper, helper.absolutePos(new BlockPos(1, 60, 1)), 0.0F);
+		helper.assertTrue(level.addFreshEntity(origin), "Fixture: could not add the cow");
+		origin.setHealth(0.0F);
+		SoulEntity soul = new SoulEntity(level, origin, 200);
+		soul.setYRot(50.0F);
+		helper.assertTrue(level.addFreshEntity(soul), "Fixture: could not add the soul");
+		SoulEntity seen = tracked(helper, soul);
+		seen.setYRot(0.0F);
+		UUID field = TimeFlowFields.add(level.getServer(), quick(soul, 4.0F));
+		List<String> faults = new ArrayList<>();
+		List<Float> told = new ArrayList<>(List.of(1.0F, 1.0F));
+		helper.onEachTick(() -> {
+			if (soul.isRemoved()) {
+				return;
+			}
+			int tick = told.size() - 2;
+			float rate = TimeFlowEntitySync.toldRate(soul);
+			told.add(Float.isNaN(rate) ? 1.0F : rate);
+			double height = seen.getY();
+			int steps = TimeFlowEntitySync.tickedInFullByClients(seen)
+					? TimeFlowEntityClock.stepsAt(level.getGameTime(), told.get(tick)) : 1;
+			for (int step = 0; step < steps; step++) {
+				clientTick(seen);
+			}
+			if (seen.getY() < height || seen.position().distanceTo(soul.position()) > 0.9D) {
+				faults.add("in tick " + tick + " the client has the soul at " + seen.position() + ", " + height
+						+ " high the tick before; the server at " + soul.position());
+			}
+			if (tick % 10 == 9) {
+				seen.lerpTo(soul.getX(), soul.getY(), soul.getZ(), soul.getYRot(), soul.getXRot(), 3);
+			}
+			if (tick == 20) {
+				TimeFlowFields.update(level.getServer(), field, quick(soul, 2.0F));
+			}
+			else if (tick == 40) {
+				TimeFlowFields.remove(level.getServer(), field);
+			}
+		});
+		helper.runAfterDelay(150, () -> {
+			try {
+				int ticks = told.size() - 2;
+				if (!soul.isRemoved() || ticks < 105 || ticks > 130 || seen.lifeSpanLeft(true) > 3) {
+					faults.add("the server's soul ended after " + ticks + " ticks (removed: " + soul.isRemoved()
+							+ "), the client's had " + seen.lifeSpanLeft(true) + " left; after about 120, none");
+				}
+				if (Math.abs(seen.getYRot() - 50.0F) > 0.01F) {
+					faults.add("the client's soul looks toward " + seen.getYRot() + "; the server's look is 50");
+				}
+				helper.assertTrue(faults.isEmpty(), "A soul in a changing time field, " + faults.size() + " faults: "
+						+ faults.stream().limit(4).toList());
+			}
+			finally {
+				TimeFlowFields.remove(level.getServer(), field);
+				soul.discard();
+				origin.discard();
+			}
+			helper.succeed();
+		});
+	}
+
+	private static TimeFlowFields.Field quick(SoulEntity soul, float rate) {
+		return new TimeFlowFields.Field(JojoMod.resLoc("gametest_soul_motion"),
+				TimeFlowFields.Scope.dimension(soul.level().dimension()), rate, entity -> entity == soul);
+	}
+
+	// a client's tick of an entity: the level counts its age, then ticks it
+	private static void clientTick(SoulEntity soul) {
+		soul.tickCount++;
+		soul.tickAs(true);
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
