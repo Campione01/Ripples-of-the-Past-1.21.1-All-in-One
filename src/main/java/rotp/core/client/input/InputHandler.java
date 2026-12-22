@@ -1455,14 +1455,37 @@ public class InputHandler {
 	@SubscribeEvent
 	public void onScreenClosing(ScreenEvent.Closing event) {
 		dropReleasedModifiers();
+		addHeldModifiers();
 	}
 
 	private void dropReleasedModifiers() {
-		long window = mc.getWindow().getWindow();
-		if (dropReleasedModifiers(modifiersQueue, key -> isDown(key, code -> InputConstants.isKeyDown(window, code),
-				button -> GLFW.glfwGetMouseButton(window, button) == GLFW.GLFW_PRESS))) {
+		if (dropReleasedModifiers(modifiersQueue, this::isDown)) {
 			syncVariationKey(false);
 		}
+	}
+
+	// Another mod's field over a container had their press for itself (handleContainerKey): held for a text there, they are the
+	// game's once the screen is gone. The Variation key goes first, since as a Ctrl behind a Shift it would hide the Shift.
+	private void addHeldModifiers() {
+		addIfDown(vanillaKeybinds.variationKey.getKey());
+		for (KeyModifier modifier : KeyModifier.MODIFIER_VALUES) {
+			for (Key key : modifier.codes()) {
+				addIfDown(key);
+			}
+		}
+	}
+
+	private void addIfDown(Key key) {
+		// GLFW cannot be asked about no key, nor about one it knows by its scan code alone
+		if (!key.equals(InputConstants.UNKNOWN) && key.getType() != InputConstants.Type.SCANCODE && isDown(key)) {
+			addKeyModifier(key);
+		}
+	}
+
+	private boolean isDown(Key key) {
+		long window = mc.getWindow().getWindow();
+		return isDown(key, code -> InputConstants.isKeyDown(window, code),
+				button -> GLFW.glfwGetMouseButton(window, button) == GLFW.GLFW_PRESS);
 	}
 
 	@ApiStatus.Internal

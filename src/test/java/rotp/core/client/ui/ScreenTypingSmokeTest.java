@@ -54,6 +54,7 @@ import net.minecraft.client.gui.screens.recipebook.RecipeUpdateListener;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.player.Input;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.neoforged.api.distmarker.Dist;
@@ -63,12 +64,14 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.fml.loading.FMLLoader;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.client.settings.IKeyConflictContext;
 import net.neoforged.neoforge.client.settings.KeyConflictContext;
+import net.neoforged.neoforge.client.settings.KeyModifier;
 import net.neoforged.neoforge.common.NeoForge;
 import rotp.core.client.input.InputHandler;
 import rotp.core.client.input.VanillaKeybinds;
@@ -78,6 +81,7 @@ import rotp.core.core.JojoMod;
 import rotp.core.event.client.ModClientEventHooks;
 import rotp.core.event.client.PreKeyInputEvent;
 import rotp.core.mixin.client.screen.RecipeBookSearchAccessor;
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 
 /**
  * A letter typed into a text field is no game key: neither in a screen that lets the game take its keys (Choose Lifeform
@@ -91,6 +95,7 @@ import rotp.core.mixin.client.screen.RecipeBookSearchAccessor;
 public final class ScreenTypingSmokeTest {
 	private static final int LETTER = GLFW.GLFW_KEY_I;
 	private static final Set<Integer> KEYS_DOWN = new HashSet<>();
+	private static final Set<Integer> BUTTONS_DOWN = new HashSet<>();
 	private static final IEventBus SCREENS = BusBuilder.builder().build();
 	private static final String INJECT = "Lorg/spongepowered/asm/mixin/injection/Inject;";
 	private static final String WRAP_OPERATION = "Lcom/llamalad7/mixinextras/injector/wrapoperation/WrapOperation;";
@@ -99,6 +104,7 @@ public final class ScreenTypingSmokeTest {
 	private ScreenTypingSmokeTest() {}
 
 	public static void main(String[] args) throws Exception {
+		set(FMLLoader.class, null, "dist", Dist.CLIENT);
 		answerForGlfw();
 		SCREENS.register(ScreenLetsUseWASD.class);
 		Client client = client();
@@ -114,9 +120,10 @@ public final class ScreenTypingSmokeTest {
 		verifyAbilityKeys(client, keyboard);
 		verifyFieldsOfTheContainersOwn(client, keyboard);
 		verifyVariationKey(client, keyboard);
+		verifyKeysHeldAtTheClose(client, keyboard);
 		verifyWiring();
 		System.out.println("Screen typing smoke test passed (" + checks + " checks: the game's keys, keys held as a field "
-				+ "takes the focus, toggle keys, ability keys, other mods' fields, the Variation key, wiring).");
+				+ "takes the focus, toggle keys, ability keys, other mods' fields, the Variation key, keys held as a screen closes, wiring).");
 	}
 
 	private static void verifyGameKeys(Client client) throws Exception {
@@ -256,8 +263,10 @@ public final class ScreenTypingSmokeTest {
 		return input;
 	}
 
+	/** What the game does with the keys as its screen closes. */
 	private static void close(Client client) {
 		Screen closed = client.screen;
+		NeoForge.EVENT_BUS.post(new ScreenEvent.Closing(closed));
 		client.screen = null;
 		ScreenLetsUseWASD.grabMouseAfter(closed, KeyMapping::setAll);
 	}
@@ -380,8 +389,7 @@ public final class ScreenTypingSmokeTest {
 
 	private static void verifyVariationKey(Client client, Keyboard keyboard) throws Exception {
 		Handler handler = keyboard.abilities;
-		VariationKey.useMapping(new VanillaKeybinds.SingleKeyMapping("test.variation", KeyConflictContext.IN_GAME,
-				InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_LEFT_CONTROL, "test"));
+		useVariationKey(handler, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_LEFT_CONTROL);
 		try {
 			OverGame screen = new OverGame();
 			screen.setFocused(screen.field);
@@ -425,6 +433,93 @@ public final class ScreenTypingSmokeTest {
 			VariationKey.useMapping(null);
 			client.screen = null;
 		}
+	}
+
+	private static void useVariationKey(Handler handler, InputConstants.Type type, int key) {
+		handler.vanillaKeybinds.variationKey = new VanillaKeybinds.SingleKeyMapping("test.variation", KeyConflictContext.IN_GAME,
+				type, key, "test");
+		VariationKey.useMapping(handler.vanillaKeybinds.variationKey);
+	}
+
+	// held since another mod's field had their press for itself: that the screen closes is the first the game hears of them
+	private static void verifyKeysHeldAtTheClose(Client client, Keyboard keyboard) throws Exception {
+		Handler handler = keyboard.abilities;
+		client.connection.sent = new ArrayList<>();
+		try {
+			useVariationKey(handler, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_V);
+			for (KeyModifier modifier : KeyModifier.MODIFIER_VALUES) {
+				for (InputConstants.Key key : modifier.codes()) {
+					holdForAnotherField(client, keyboard, key.getValue());
+					require(handler.getHeldModifiers().physical() == KeyModifier.NONE, key + " held for another mod's field is a modifier");
+					close(client);
+					require(handler.getHeldModifiers().physical() == modifier, key + " still held after the screen closed is no modifier");
+					letGo(keyboard, key.getValue());
+					require(handler.getHeldModifiers().physical() == KeyModifier.NONE, key + " stays a modifier after its release");
+				}
+			}
+			holdForAnotherField(client, keyboard, GLFW.GLFW_KEY_V);
+			require(!handler.isVariationKeyHeld() && client.connection.sent.isEmpty(), "a V typed into another mod's field is the Variation key");
+			close(client);
+			require(handler.isVariationKeyHeld(), "the Variation key still held after the screen closed does nothing");
+			require(client.connection.sent.equals(List.of(new StandManualInput.VariationKeyPacket(true))),
+					"the server does not hear of the Variation key still held after the screen closed: " + client.connection.sent);
+			letGo(keyboard, GLFW.GLFW_KEY_V);
+			require(!handler.isVariationKeyHeld(), "the Variation key stays held after its release");
+			holdForAnotherField(client, keyboard, GLFW.GLFW_KEY_V, GLFW.GLFW_KEY_LEFT_SHIFT);
+			letGo(keyboard, GLFW.GLFW_KEY_V);
+			letGo(keyboard, GLFW.GLFW_KEY_LEFT_SHIFT);
+			close(client);
+			require(handler.getHeldModifiers().equals(new VariationKey.HeldModifiers(KeyModifier.NONE, false, false)),
+					"keys let go before the screen closed are held after it: " + handler.getHeldModifiers());
+
+			useVariationKey(handler, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_LEFT_CONTROL);
+			holdForAnotherField(client, keyboard, GLFW.GLFW_KEY_LEFT_SHIFT, GLFW.GLFW_KEY_LEFT_CONTROL);
+			close(client);
+			VariationKey.HeldModifiers both = handler.getHeldModifiers();
+			require(both.physical() == KeyModifier.SHIFT && both.variationHeld(), "Shift and the Variation key still held after the screen closed: " + both);
+			letGo(keyboard, GLFW.GLFW_KEY_LEFT_SHIFT);
+			letGo(keyboard, GLFW.GLFW_KEY_LEFT_CONTROL);
+
+			useVariationKey(handler, InputConstants.Type.MOUSE, 4);
+			BUTTONS_DOWN.add(4);
+			client.screen = container(Container.class);
+			close(client);
+			require(handler.isVariationKeyHeld(), "a mouse button that is the Variation key, still held after the screen closed, does nothing");
+			BUTTONS_DOWN.clear();
+			client.screen = container(Container.class);
+			close(client);
+			require(!handler.isVariationKeyHeld(), "a mouse button that is the Variation key stays held after its release");
+
+			// GLFW knows nothing of the first and logs an error for the second (stateOf)
+			useVariationKey(handler, InputConstants.Type.SCANCODE, 300);
+			client.screen = container(Container.class);
+			close(client);
+			require(!handler.isVariationKeyHeld(), "a Variation key nobody can ask about counts as held after a screen closed");
+			useVariationKey(handler, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_UNKNOWN);
+			client.screen = container(Container.class);
+			close(client);
+			require(!handler.isVariationKeyHeld(), "a Variation key set to no key counts as held after a screen closed");
+		}
+		finally {
+			client.connection.sent = null;
+			VariationKey.useMapping(null);
+			client.screen = null;
+		}
+	}
+
+	private static void holdForAnotherField(Client client, Keyboard keyboard, int... keys) throws Exception {
+		client.screen = container(Container.class);
+		keyboard.fieldPriority = EventPriority.NORMAL;
+		for (int key : keys) {
+			KEYS_DOWN.add(key);
+			keyboard.press(key, 0);
+		}
+		keyboard.fieldPriority = null;
+	}
+
+	private static void letGo(Keyboard keyboard, int key) {
+		KEYS_DOWN.remove(key);
+		keyboard.release(key);
 	}
 
 	private static void verifyWiring() throws Exception {
@@ -553,16 +648,17 @@ public final class ScreenTypingSmokeTest {
 		return false;
 	}
 
-	/** Defines GLFW with one call answered here: whether a key is down, which every question about a held key ends in. */
+	/** Defines GLFW with two calls answered here: whether a key and a mouse button is down, where every question about a held one ends. */
 	private static void answerForGlfw() throws Exception {
 		ClassNode glfw = read("org/lwjgl/glfw/GLFW");
 		for (MethodNode method : glfw.methods) {
-			if (method.name.equals("glfwGetKey")) {
+			boolean ofTheMouse = method.name.equals("glfwGetMouseButton");
+			if (ofTheMouse || method.name.equals("glfwGetKey")) {
 				method.localVariables.clear();
 				method.instructions.clear();
 				method.instructions.add(new VarInsnNode(Opcodes.ILOAD, 2));
 				method.instructions.add(new MethodInsnNode(Opcodes.INVOKESTATIC, Type.getInternalName(ScreenTypingSmokeTest.class),
-						"stateOf", "(I)I"));
+						ofTheMouse ? "stateOfButton" : "stateOf", "(I)I"));
 				method.instructions.add(new InsnNode(Opcodes.IRETURN));
 			}
 		}
@@ -572,7 +668,14 @@ public final class ScreenTypingSmokeTest {
 	}
 
 	public static int stateOf(int key) {
+		if (key == GLFW.GLFW_KEY_UNKNOWN) {
+			throw new AssertionError("GLFW is asked about no key at all, which it reports as an error");
+		}
 		return KEYS_DOWN.contains(key) ? GLFW.GLFW_PRESS : GLFW.GLFW_RELEASE;
+	}
+
+	public static int stateOfButton(int button) {
+		return BUTTONS_DOWN.contains(button) ? GLFW.GLFW_PRESS : GLFW.GLFW_RELEASE;
 	}
 
 	private static void key(KeyMapping key, int action) throws Exception {
@@ -640,7 +743,7 @@ public final class ScreenTypingSmokeTest {
 
 	/** Never constructed, only allocated. */
 	private static final class Client extends Minecraft {
-		private ClientPacketListener connection;
+		private Connection connection;
 
 		private Client() {
 			super(null);
@@ -652,15 +755,22 @@ public final class ScreenTypingSmokeTest {
 		}
 	}
 
-	/** Never constructed, only allocated. */
+	/** Never constructed, only allocated. To a server that hears nothing until a test wants to know what it is sent. */
 	private static final class Connection extends ClientPacketListener {
+		private List<CustomPacketPayload> sent;
+
 		private Connection() {
 			super(null, null, null);
 		}
 
 		@Override
 		public boolean hasChannel(ResourceLocation payloadId) {
-			return false;
+			return sent != null;
+		}
+
+		@Override
+		public void send(CustomPacketPayload payload) {
+			sent.add(payload);
 		}
 	}
 
@@ -719,7 +829,7 @@ public final class ScreenTypingSmokeTest {
 				SubscribeEvent subscribed = listener.getAnnotation(SubscribeEvent.class);
 				Class<?> event = subscribed != null ? listener.getParameterTypes()[0] : Object.class;
 				if (event == PreKeyInputEvent.class || ScreenEvent.KeyPressed.class.isAssignableFrom(event)
-						|| ScreenEvent.CharacterTyped.class.isAssignableFrom(event)) {
+						|| ScreenEvent.CharacterTyped.class.isAssignableFrom(event) || event == ScreenEvent.Closing.class) {
 					listen(subscribed, event.asSubclass(Event.class), listener);
 				}
 			}
