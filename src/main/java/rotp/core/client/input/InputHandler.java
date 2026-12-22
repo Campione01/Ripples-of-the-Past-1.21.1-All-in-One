@@ -1124,7 +1124,7 @@ public class InputHandler {
 	// 1.16 InputHandler (:343-349) posed only for both buttons clicked in the same client tick, not for a press while the
 	// other button was held (a bow drawn, a shield up)
 	private boolean handleDefaultJojoLmbRmb(ClientKey key, ClientControlScheme controlScheme) {
-		if (vanillaKeybinds == null || !vanillaKeybinds.jojoLmbRmb.isDefault()
+		if (vanillaKeybinds == null || vanillaKeybinds.jojoLmbRmb == null || !vanillaKeybinds.jojoLmbRmb.isDefault()
 				|| controlScheme.powerClassCosmetic != PowerClass.STAND) {
 			return false;
 		}

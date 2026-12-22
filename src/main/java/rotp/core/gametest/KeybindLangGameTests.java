@@ -35,8 +35,8 @@ public final class KeybindLangGameTests {
 
 	private static final String KEYBINDS_CLASS = "rotp/core/client/input/VanillaKeybinds.class";
 	private static final Pattern KEY_NAME = Pattern.compile(Pattern.quote(JojoMod.MOD_ID + ".key.") + "[a-z0-9_]+");
-	// registered without withDescTooltip()
-	private static final Set<String> NO_DESC = Set.of(JojoMod.MOD_ID + ".key.jojo_test");
+	// registered in a development environment only: no player reads its name
+	private static final Set<String> DEV_ONLY = Set.of(JojoMod.MOD_ID + ".key.jojo_test");
 	private static final String MEDITATION = JojoMod.MOD_ID + ".key.meditation";
 
 	@GameTest(template = "empty", timeoutTicks = 20)
@@ -48,8 +48,10 @@ public final class KeybindLangGameTests {
 		JsonObject zh = readLang("zh_cn");
 		List<String> missing = new ArrayList<>();
 		for (String name : names) {
-			List<String> keys = NO_DESC.contains(name) ? List.of(name) : List.of(name, name + ".desc");
-			for (String key : keys) {
+			if (DEV_ONLY.contains(name)) {
+				continue;
+			}
+			for (String key : List.of(name, name + ".desc")) {
 				if (blank(en.get(key))) missing.add("en_us " + key);
 				if (blank(zh.get(key))) missing.add("zh_cn " + key);
 			}
