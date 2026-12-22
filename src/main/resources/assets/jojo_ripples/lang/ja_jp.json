@@ -412,6 +412,7 @@
   "jojo_ripples.config.screen.no_answer": "サーバーから応答がありません。",
   "jojo_ripples.config.screen.retry": "再試行",
   "jojo_ripples.config.screen.reset": "初期値に戻す",
+  "jojo_ripples.config.screen.open_page": "開く",
   "jojo_ripples.config.screen.reset_section": "この項目をリセット",
   "jojo_ripples.config.screen.reset_section_title": "%sをリセットしますか？",
   "jojo_ripples.config.screen.reset_all": "すべてリセット",

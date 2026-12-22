@@ -244,6 +244,7 @@
   "jojo_ripples.config.screen.no_answer": "서버가 응답하지 않습니다.",
   "jojo_ripples.config.screen.retry": "다시 시도",
   "jojo_ripples.config.screen.reset": "기본값으로 재설정",
+  "jojo_ripples.config.screen.open_page": "열기",
   "jojo_ripples.config.screen.reset_section": "이 항목 재설정",
   "jojo_ripples.config.screen.reset_section_title": "%s을(를) 재설정할까요?",
   "jojo_ripples.config.screen.reset_all": "모두 재설정",

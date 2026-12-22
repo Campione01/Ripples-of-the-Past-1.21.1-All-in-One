@@ -412,6 +412,7 @@
   "jojo_ripples.config.screen.no_answer": "Сервер не відповів.",
   "jojo_ripples.config.screen.retry": "Повторити",
   "jojo_ripples.config.screen.reset": "Скинути",
+  "jojo_ripples.config.screen.open_page": "Відкрити",
   "jojo_ripples.config.screen.reset_section": "Скинути розділ",
   "jojo_ripples.config.screen.reset_section_title": "Скинути «%s»?",
   "jojo_ripples.config.screen.reset_all": "Скинути все",

@@ -412,6 +412,7 @@
   "jojo_ripples.config.screen.no_answer": "El servidor no ha respondido.",
   "jojo_ripples.config.screen.retry": "Reintentar",
   "jojo_ripples.config.screen.reset": "Restablecer",
+  "jojo_ripples.config.screen.open_page": "Abrir",
   "jojo_ripples.config.screen.reset_section": "Restablecer esta sección",
   "jojo_ripples.config.screen.reset_section_title": "¿Restablecer %s?",
   "jojo_ripples.config.screen.reset_all": "Restablecer todo",

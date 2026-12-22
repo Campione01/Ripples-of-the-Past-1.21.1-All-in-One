@@ -244,6 +244,7 @@
   "jojo_ripples.config.screen.no_answer": "The server did not answer.",
   "jojo_ripples.config.screen.retry": "Try again",
   "jojo_ripples.config.screen.reset": "Reset to default",
+  "jojo_ripples.config.screen.open_page": "Open",
   "jojo_ripples.config.screen.reset_section": "Reset this section",
   "jojo_ripples.config.screen.reset_section_title": "Reset %s?",
   "jojo_ripples.config.screen.reset_all": "Reset all",

@@ -195,6 +195,17 @@ public final class StandConfigBindings {
 		return page(null);
 	}
 
+	/** The Stand whose card an add-on's own page joins, as all its settings of that side would, or null for the side's own page. */
+	public static @Nullable ResourceLocation cardOf(String modId, Side side, Stands stands) {
+		Set<ResourceLocation> there = stands.of(side);
+		Rule rule = rule(modId + '/');
+		if (rule != null) {
+			return rule.stand() != null && there.contains(rule.stand()) ? rule.stand() : null;
+		}
+		List<ResourceLocation> own = there.stream().filter(stand -> stand.getNamespace().equals(modId)).toList();
+		return own.size() == 1 ? own.getFirst() : null;
+	}
+
 	private static Place card(ResourceLocation stand, String group) {
 		return new Place(stand, group, null, List.of());
 	}
