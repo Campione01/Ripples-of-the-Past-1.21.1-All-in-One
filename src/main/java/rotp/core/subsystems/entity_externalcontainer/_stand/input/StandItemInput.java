@@ -1,6 +1,7 @@
 package rotp.core.subsystems.entity_externalcontainer._stand.input;
 
 import rotp.core.api.stand.StandHeldItemLocks;
+import rotp.core.api.stand.StandItemSwapEvent;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.util.functions.MathUtil;
@@ -56,6 +57,9 @@ public class StandItemInput {
 				standEntity.setItemInHand(InteractionHand.MAIN_HAND, lItem);
 			}
 			case SWAP_USER_AND_STAND -> {
+				if (StandItemSwapEvent.post(user, standEntity)) {
+					return;
+				}
 				if (mainLocked || offLocked) {
 					ConditionCheck.sendActionFailedMessage(null, ConditionCheck.createNegative("stand_hand_locked"), user);
 					return;

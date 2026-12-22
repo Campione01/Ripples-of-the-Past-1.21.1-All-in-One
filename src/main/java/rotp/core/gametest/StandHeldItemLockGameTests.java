@@ -1,5 +1,6 @@
 package rotp.core.gametest;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -7,6 +8,7 @@ import java.util.function.Consumer;
 import com.mojang.authlib.GameProfile;
 
 import rotp.core.api.stand.StandHeldItemLocks;
+import rotp.core.api.stand.StandItemSwapEvent;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
@@ -17,12 +19,14 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.entity_externalcontainer.PlayerExternalContainers;
 import rotp.core.subsystems.entity_externalcontainer._stand.StandHandsContainerMenu;
+import rotp.core.subsystems.entity_externalcontainer._stand.input.ClStandItemInputPacket;
 import rotp.core.subsystems.entity_externalcontainer._stand.input.StandItemInput;
 import rotp.core.subsystems.entity_externalcontainer._stand.input.StandItemInput.Action;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -33,6 +37,7 @@ import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -124,6 +129,39 @@ public final class StandHeldItemLockGameTests {
 			finally {
 				scene.nearbyItems().stream().filter(drop -> drop.getItem().is(Items.EMERALD)).forEach(ItemEntity::discard);
 			}
+		});
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void aListenerAnswersTheSwapKeyBeforeTheLockRefuses(GameTestHelper helper) {
+		withStand(helper, scene -> {
+			ItemStack diamond = scene.lockMainHand(new ItemStack(Items.DIAMOND));
+			ItemStack apple = new ItemStack(Items.APPLE);
+			scene.user.setItemInHand(MAIN, apple);
+			List<StandItemSwapEvent> asked = scene.pressSwapKeyWithAListener();
+			helper.assertTrue(asked.size() == 1 && asked.getFirst().getStand() == scene.stand,
+					"One press asked the listener " + asked.size() + " times, or about another Stand");
+			helper.assertTrue(scene.stand.getMainHandItem() == diamond && scene.stand.getOffhandItem().isEmpty()
+					&& scene.user.getMainHandItem() == apple && scene.told.isEmpty(),
+					"The core moved an item or refused after a listener had answered: " + scene.told);
+			scene.pressSwapKey();
+			helper.assertTrue(scene.told.size() == 1 && scene.stand.getMainHandItem() == diamond
+					&& scene.user.getMainHandItem() == apple, "With no answer the locked hand did not refuse in one line: " + scene.told);
+		});
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void aListenerThatAnswersTheSwapKeyKeepsTheItemWithTheUser(GameTestHelper helper) {
+		withStand(helper, scene -> {
+			ItemStack apple = new ItemStack(Items.APPLE);
+			scene.user.setItemInHand(MAIN, apple);
+			scene.pressSwapKeyWithAListener();
+			helper.assertTrue(scene.user.getMainHandItem() == apple && apple.getCount() == 1
+					&& scene.stand.getMainHandItem().isEmpty() && scene.stand.getOffhandItem().isEmpty(),
+					"The user's item went to the Stand though a listener had answered");
+			scene.pressSwapKey();
+			helper.assertTrue(scene.user.getMainHandItem().isEmpty() && scene.stand.getMainHandItem().is(Items.APPLE)
+					&& scene.told.isEmpty(), "With no answer the key did not give the item to the Stand: " + scene.told);
 		});
 	}
 
@@ -240,17 +278,26 @@ public final class StandHeldItemLockGameTests {
 	}
 
 	private static final class Scene implements AutoCloseable {
+		/** What the user's action bar was told, oldest first. */
+		final List<Component> told = new ArrayList<>();
 		final GameTestHelper helper;
 		final FakePlayer user;
 		final StandType type;
 		final StandPower power;
 		final StandEntity stand;
+		/** What a test in a cell beside this one had left lying here. */
+		private final List<ItemEntity> foundHere;
 
 		Scene(GameTestHelper helper) {
 			this.helper = helper;
 			this.type = JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc("star_platinum"));
 			helper.assertTrue(type != null, "Missing Star Platinum");
-			this.user = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), "StandItemLock"));
+			this.user = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), "StandItemLock")) {
+				@Override
+				public void displayClientMessage(Component message, boolean actionBar) {
+					told.add(message);
+				}
+			};
 			Vec3 pos = Vec3.atCenterOf(helper.absolutePos(new BlockPos(2, 2, 2)));
 			user.moveTo(pos.x, pos.y, pos.z);
 			this.power = PowerClass.STAND.attachGet(user);
@@ -261,6 +308,7 @@ public final class StandHeldItemLockGameTests {
 				helper.assertTrue(type.summon(user, power), "Could not summon Star Platinum");
 				this.stand = power.getSummonedStandEntity();
 				helper.assertTrue(stand != null, "Star Platinum entity is missing");
+				this.foundHere = itemsAround();
 			}
 			catch (RuntimeException | Error failure) {
 				type.forceUnsummon(user, power);
@@ -275,7 +323,38 @@ public final class StandHeldItemLockGameTests {
 			return stack;
 		}
 
+		void pressSwapKey() {
+			GameTestClientPackets.send(user, ClStandItemInputPacket.packet(Action.SWAP_USER_AND_STAND),
+					ClStandItemInputPacket.Handler::new);
+		}
+
+		/** One press that a listener answers; what the listener was asked. */
+		List<StandItemSwapEvent> pressSwapKeyWithAListener() {
+			List<StandItemSwapEvent> asked = new ArrayList<>();
+			Consumer<StandItemSwapEvent> listener = event -> {
+				if (event.getUser() == user) {
+					asked.add(event);
+					event.setCanceled(true);
+				}
+			};
+			NeoForge.EVENT_BUS.addListener(StandItemSwapEvent.class, listener);
+			try {
+				pressSwapKey();
+			}
+			finally {
+				NeoForge.EVENT_BUS.unregister(listener);
+			}
+			return asked;
+		}
+
+		/** What was thrown near the Stand since the scene began. */
 		List<ItemEntity> nearbyItems() {
+			List<ItemEntity> items = itemsAround();
+			items.removeAll(foundHere);
+			return items;
+		}
+
+		private List<ItemEntity> itemsAround() {
 			return helper.getLevel().getEntitiesOfClass(ItemEntity.class, stand.getBoundingBox().inflate(8));
 		}
 
