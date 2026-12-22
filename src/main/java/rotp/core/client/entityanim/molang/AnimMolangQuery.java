@@ -43,6 +43,11 @@ public class AnimMolangQuery implements ObjectValue {
 		reset(0);
 	}
 
+	/** Turns this thread's look over sideways, for a clip drawn for the other hand; a second call turns it back. */
+	public void mirrorLook() {
+		CONTEXT.get().mirrorLook();
+	}
+
 	public void reset(float animationTime) {
 		CONTEXT.get().set(0, 0, 0, animationTime);
 	}
@@ -65,6 +70,7 @@ public class AnimMolangQuery implements ObjectValue {
 		ObjectProperty head_y_rotation;
 		ObjectProperty extendablePartLength;
 		ObjectProperty animationTime;
+		private float yRot;
 
 		QueryContext() {
 			set(0, 0, 0, 0);
@@ -75,6 +81,12 @@ public class AnimMolangQuery implements ObjectValue {
 			this.head_y_rotation = ObjectProperty.property(Value.of(yRot), false);
 			this.extendablePartLength = ObjectProperty.property(Value.of(extendablePartLength), false);
 			this.animationTime = ObjectProperty.property(Value.of(animationTime), false);
+			this.yRot = yRot;
+		}
+
+		void mirrorLook() {
+			this.yRot = -this.yRot;
+			this.head_y_rotation = ObjectProperty.property(Value.of(this.yRot), false);
 		}
 	}
 	

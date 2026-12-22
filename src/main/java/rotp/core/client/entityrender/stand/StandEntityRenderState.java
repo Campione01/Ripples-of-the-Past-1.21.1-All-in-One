@@ -3,6 +3,7 @@ package rotp.core.client.entityrender.stand;
 import java.util.ArrayList;
 import java.util.List;
 
+import rotp.core.api.stand.StandWeaponProfiles;
 import rotp.core.client.entityrender.EntityActionRenderState;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
@@ -35,6 +36,11 @@ public class StandEntityRenderState extends HumanoidRenderState {
 	public boolean silverChariotArmorVisible = true;
 	public boolean silverChariotRapierVisible = true;
 	public boolean silverChariotRapierOnFire;
+	/** Silver Chariot's rapier has made room for a second sword ({@link StandEntity#getSilverChariotRapierHand}). */
+	public boolean silverChariotRapierInLeftHand;
+	/** That arm's hand holds a weapon the Stand knows how to fight with ({@link StandWeaponProfiles}). */
+	public boolean weaponInLeftHand;
+	public boolean weaponInRightHand;
 	public boolean visibleForSpectator;
 
     public static void extractStandRenderState(StandEntity entity, StandEntityRenderState reusedState, float partialTick) {
@@ -50,8 +56,24 @@ public class StandEntityRenderState extends HumanoidRenderState {
 		reusedState.silverChariotArmorVisible = entity.isSilverChariotArmorVisible();
 		reusedState.silverChariotRapierVisible = entity.isSilverChariotRapierVisible();
 		reusedState.silverChariotRapierOnFire = entity.isSilverChariotRapierOnFire();
+		reusedState.extractWeapons(entity);
 		reusedState.visibleParts = filterMissingParts(entity, reusedState.visibleParts);
     }
+
+	private void extractWeapons(StandEntity entity) {
+		silverChariotRapierInLeftHand = entity.getSilverChariotRapierHand() == InteractionHand.OFF_HAND;
+		boolean rightHanded = entity.getMainArm() == HumanoidArm.RIGHT;
+		boolean mainHand = StandWeaponProfiles.held(entity, InteractionHand.MAIN_HAND) != null;
+		boolean offHand = StandWeaponProfiles.held(entity, InteractionHand.OFF_HAND) != null;
+		weaponInRightHand = rightHanded ? mainHand : offHand;
+		weaponInLeftHand = rightHanded ? offHand : mainHand;
+	}
+
+	void resetWeapons() {
+		silverChariotRapierInLeftHand = false;
+		weaponInRightHand = false;
+		weaponInLeftHand = false;
+	}
 
 	static HumanoidPart[] filterMissingParts(StandEntity entity, HumanoidPart[] parts) {
 		StandPower power = entity.getUserPower();

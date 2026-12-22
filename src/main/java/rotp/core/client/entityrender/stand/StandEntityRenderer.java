@@ -174,6 +174,7 @@ public class StandEntityRenderer<
 		renderState.silverChariotArmorVisible = true;
 		renderState.silverChariotRapierVisible = true;
 		renderState.silverChariotRapierOnFire = false;
+		renderState.resetWeapons();
 		renderState.visibleForSpectator = false;
 		renderState.action.barrageSwings = null;
 		renderState.action.animId = null;

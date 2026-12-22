@@ -3,6 +3,7 @@ package rotp.core.client.entityrender.stand;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import javax.annotation.Nullable;
 
@@ -61,6 +62,7 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 	@Nullable private AfterimageArm rightAfterimageArm;
 	// Star Platinum hair bones present in this model (empty for other Stands)
 	private final List<ModelPart> swayingHair;
+	private final Map<String, ModelPart> addedItemPoints = new HashMap<>();
 	private static final ArmorPartVisibility[] SILVER_CHARIOT_ARMOR_PARTS = {
 			new ArmorPartVisibility("head_armor", HumanoidPart.HEAD),
 			new ArmorPartVisibility("torso_armornt", HumanoidPart.BODY),
@@ -80,6 +82,7 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 //		super(root, RenderType::entityTranslucent);
 		super(RenderType::entityTranslucent);
 		Model_1_21_2plus _this = (Model_1_21_2plus) this;
+		LeftRapier.addTo(root);
 		_this.jojo_ripples$initRoot(root);
 		body_rot = _this.jojo_ripples$getAnyDescendantWithName("body_rot").orElse(null);
 		left_arm_xrot = _this.jojo_ripples$getAnyDescendantWithName("left_arm_xrot").orElse(null);
@@ -110,13 +113,26 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 		addMissingItemHoldPoint(right_arm_bend, "right_item");
 	}
 
-	private static void addMissingItemHoldPoint(@Nullable ModelPart armBend, String pointName) {
+	private void addMissingItemHoldPoint(@Nullable ModelPart armBend, String pointName) {
 		if (armBend != null && !armBend.hasChild(pointName)) {
 			ModelPart itemPoint = new ModelPart(new ArrayList<>(), new HashMap<>());
 			itemPoint.setInitialPose(PartPose.offset(0, 3.75f, -2.0f));
 			itemPoint.resetPose();
 			armBend.children.put(pointName, itemPoint);
+			addedItemPoints.put(pointName, itemPoint);
 		}
+	}
+
+	// they are not among the parts the clips move, and an ordinary item stays where it is; a weapon's clips may turn it
+	private void poseAddedItemPoints(S renderState) {
+		AnimFramePose pose = renderState.weaponInLeftHand || renderState.weaponInRightHand ? renderState.action.pose : null;
+		addedItemPoints.forEach((name, itemPoint) -> {
+			itemPoint.resetPose();
+			ModelPartFrame keyed = pose != null ? pose.getIfPresent(name) : null;
+			if (keyed != null) {
+				keyed.apply(itemPoint, pose.blendWeight, false);
+			}
+		});
 	}
 
 //	@Override // 1.21.2+
@@ -145,6 +161,7 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 			}
 		}
 		swayHair(renderState.ageInTicks);
+		poseAddedItemPoints(renderState);
 		applySilverChariotVisualState(renderState);
 	}
 
@@ -162,7 +179,14 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 		for (ArmorPartVisibility part : SILVER_CHARIOT_ARMOR_PARTS) {
 			setNamedPartVisible(part.name(), renderState.silverChariotArmorVisible && part.isVisibleIn(renderState.visibleParts));
 		}
-		setNamedPartVisible("rapier_blade", renderState.silverChariotRapierVisible && HumanoidPart.contains(renderState.visibleParts, HumanoidPart.RIGHT_ARM));
+		boolean rightArm = HumanoidPart.contains(renderState.visibleParts, HumanoidPart.RIGHT_ARM);
+		boolean leftArm = HumanoidPart.contains(renderState.visibleParts, HumanoidPart.LEFT_ARM);
+		setNamedPartVisible(LeftRapier.BLADE, renderState.silverChariotRapierVisible && rightArm);
+		setNamedPartVisible(LeftRapier.LEFT + LeftRapier.BLADE, renderState.silverChariotRapierVisible && leftArm);
+		setNamedPartVisible(LeftRapier.LEFT + LeftRapier.RAPIER, renderState.silverChariotRapierInLeftHand && leftArm);
+		if (renderState.silverChariotRapierInLeftHand) {
+			setNamedPartVisible(LeftRapier.RAPIER, false);
+		}
 	}
 
 	private void setNamedPartVisible(String partName, boolean visible) {
@@ -316,6 +340,7 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 		for (ModelPart modelPart : ((Model_1_21_2plus) this).jojo_ripples$allParts()) {
 			modelPart.visible = visible;
 		}
+		setNamedPartVisible(LeftRapier.LEFT + LeftRapier.RAPIER, false);
 	}
 	
 	public static void setVisible(@Nullable ModelPart modelPart, boolean visible) {
