@@ -162,7 +162,7 @@ public final class ShortenedKeyNameGameTests {
 		String launcher = "hamonSkill.bubble_launcher.desc";
 		String cutter = "hamonSkill.bubble_cutter.desc";
 		Map<String, List<String>> boundBubbleDescriptions = Map.of("ja_jp", List.of(cutter));
-		List<String> launcherLocales = List.of("it_it", "ja_jp", "pt_br", "uk_ua");
+		List<String> launcherLocales = List.of("ja_jp", "uk_ua");
 		for (String locale : List.of("en_pt", "en_us", "es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br", "ru_ru", "uk_ua", "zh_cn", "zh_tw", "de_de", "fr_fr", "ko_kr")) {
 			Map<String, String> translations = locale.equals("en_us") ? english : readTranslations(helper, locale);
 			for (Map.Entry<String, String> entry : translations.entrySet()) {

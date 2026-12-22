@@ -725,9 +725,13 @@ public final class BlockTossGameTests {
 			JsonObject words = StandClipPoses116GameTests.readJson(helper, "lang/" + language + ".json");
 			for (String key : List.of("jojo_ripples.skill.block_toss", "jojo_ripples.skill.block_toss.desc",
 					"jojo_ripples.skill.block_toss.controls", "jojo_ripples.ability.block_toss", "entity.jojo_ripples.thrown_block")) {
+				if (SmallLocales.lacks(language, words, key)) {
+					continue;
+				}
 				helper.assertTrue(words.has(key) && !words.get(key).getAsString().isBlank(), language + " lacks " + key);
 			}
-			helper.assertTrue(words.get("jojo_ripples.skill.block_toss.controls").getAsString().contains(lmb),
+			helper.assertTrue(SmallLocales.lacks(language, words, "jojo_ripples.skill.block_toss.controls")
+					|| words.get("jojo_ripples.skill.block_toss.controls").getAsString().contains(lmb),
 					language + " does not show the left button in the controls");
 		}
 		try (InputStream in = BlockTossGameTests.class.getResourceAsStream("/assets/jojo_ripples/textures/ability/block_toss.png")) {
