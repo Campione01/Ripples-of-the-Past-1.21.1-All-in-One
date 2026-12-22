@@ -111,6 +111,7 @@ public final class ConfigScreenLogicSmokeTest {
 		aStandsClassicTabListsItsStatsInTheOfficialOrder();
 		theClassicLooksEditsWaitForApply();
 		theClassicTabsAreTheNewLooksPages();
+		anAddonWithoutAStandShowsItsItemOrItsName();
 		ConfigRowIconsSmokeTest.run();
 		System.out.println("Config screen logic smoke test passed");
 	}
@@ -2168,6 +2169,23 @@ public final class ConfigScreenLogicSmokeTest {
 
 	private static Change change(String key, int before, int after) {
 		return new Change(key, new JsonPrimitive(before), new JsonPrimitive(after), Restart.NONE);
+	}
+
+	// D-P14A-02: in the classic column the add-ons without a Stand (Ripples Reworked, Blood Bottle) were blank buttons
+	private static void anAddonWithoutAStandShowsItsItemOrItsName() {
+		check(ClassicConfigLayout.modMark(ClassicConfigLayout.CORE, true, true) == ClassicConfigLayout.ModMark.LOGO,
+				"the core shows its logo");
+		check(ClassicConfigLayout.modMark("rotp_test", true, true) == ClassicConfigLayout.ModMark.STAND,
+				"a Stand add-on shows its first Stand");
+		check(ClassicConfigLayout.modMark("rotp_bb", false, true) == ClassicConfigLayout.ModMark.ITEM,
+				"Blood Bottle, with no Stand, shows its own item");
+		check(ClassicConfigLayout.modMark("rejojo", false, false) == ClassicConfigLayout.ModMark.NAME,
+				"Ripples Reworked, with neither, shows its name's letter");
+		check(ClassicConfigLayout.nameMark("Ripples of the Past Reworked", "rejojo").equals("R"), "the name's first letter");
+		check(ClassicConfigLayout.nameMark("[ripples] reworked", "rejojo").equals("R"),
+				"the first letter, in capitals, past what is not one");
+		check(ClassicConfigLayout.nameMark("\u8840\u74f6", "rotp_bb").equals("\u8840"), "a zh_cn name's first character");
+		check(ClassicConfigLayout.nameMark(" - ", "rejojo").equals("R"), "a name with no letter takes the id's");
 	}
 
 	private static void check(boolean condition, String message) {

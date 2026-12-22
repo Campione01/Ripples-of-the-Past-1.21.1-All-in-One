@@ -25,6 +25,37 @@ import rotp.core.powersystem.standpower.StandStats.StatWithValue;
 public final class ClassicConfigLayout {
 	public static final String CORE = "jojo_ripples";
 
+	/** What a mod's button in the column shows: the core's logo, a Stand's icon, the add-on's own item, or its name's letter. */
+	public enum ModMark { LOGO, STAND, ITEM, NAME }
+
+	/**
+	 * The official column shows the icon a mod registers for it, else a blank button; an add-on here registers none, so
+	 * its first Stand's icon stands in, else its first item (Blood Bottle's bottle), else the first letter of its name
+	 * (Ripples Reworked has neither).
+	 */
+	public static ModMark modMark(String mod, boolean hasStandIcon, boolean hasItem) {
+		if (CORE.equals(mod)) {
+			return ModMark.LOGO;
+		}
+		if (hasStandIcon) {
+			return ModMark.STAND;
+		}
+		return hasItem ? ModMark.ITEM : ModMark.NAME;
+	}
+
+	/** The first letter or digit of the mod's name in capitals, of its id where the name has none. */
+	public static String nameMark(String name, String mod) {
+		for (String text : List.of(name, mod)) {
+			for (int at = 0; at < text.length(); at += Character.charCount(text.codePointAt(at))) {
+				int point = text.codePointAt(at);
+				if (Character.isLetterOrDigit(point)) {
+					return Character.toString(Character.toUpperCase(point));
+				}
+			}
+		}
+		return "";
+	}
+
 	/** The official screen's three tabs, each with the page of the new look it stands for. */
 	public enum Tab {
 		CLIENT("CLIENT"), COMMON("GAMEPLAY"), STANDS("STANDS");

@@ -256,22 +256,29 @@ final class ClassicWidgets {
 		}
 	}
 
-	/** ButtonDecoration: an icon or an item in the middle of a button. */
+	/** ButtonDecoration: an icon, an item or a short text in the middle of a button. */
 	static final class Decoration {
 		private final @Nullable GuiIcon icon;
 		private final @Nullable ItemStack item;
+		private final @Nullable Component text;
 
-		private Decoration(@Nullable GuiIcon icon, @Nullable ItemStack item) {
+		private Decoration(@Nullable GuiIcon icon, @Nullable ItemStack item, @Nullable Component text) {
 			this.icon = icon;
 			this.item = item;
+			this.text = text;
 		}
 
 		static Decoration icon(GuiIcon icon) {
-			return new Decoration(icon, null);
+			return new Decoration(icon, null, null);
 		}
 
 		static Decoration item(ItemStack item) {
-			return new Decoration(null, item);
+			return new Decoration(null, item, null);
+		}
+
+		/** A short text in the button's own text colour, with its shadow. */
+		static Decoration text(Component text) {
+			return new Decoration(null, null, text);
 		}
 
 		void render(AbstractWidget button, GuiGraphics graphics) {
@@ -285,6 +292,10 @@ final class ClassicWidgets {
 				int itemY = button.getY() + (button.getHeight() - 16) / 2;
 				graphics.renderItem(item, itemX, itemY);
 				graphics.renderItemDecorations(Minecraft.getInstance().font, item, itemX, itemY);
+			}
+			else if (text != null) {
+				graphics.drawCenteredString(Minecraft.getInstance().font, text, button.getX() + button.getWidth() / 2,
+						button.getY() + (button.getHeight() - 8) / 2, button.getFGColor() | 0xFF000000);
 			}
 		}
 	}
