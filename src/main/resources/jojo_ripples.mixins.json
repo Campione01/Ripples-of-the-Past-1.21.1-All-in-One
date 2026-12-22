@@ -348,6 +348,7 @@
 	"entity_like_player.puppetcontrol.client.ScreenEffectRendererStandCameraMixin",
 	"entity_like_player.puppetcontrol.client.ScreenEffectRendererInvoker",
 	"entity_like_player.puppetcontrol.client.GameRendererStandCameraInWallMixin",
+	"playersteering.client.HeldPlayerItemUseMixin",
 	
 	"client.firstperson.ItemInHandRendererMixin",
 	"client.firstperson.LivingEntityRendererMixin",

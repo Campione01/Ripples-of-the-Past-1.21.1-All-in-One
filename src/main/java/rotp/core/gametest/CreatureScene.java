@@ -508,7 +508,7 @@ final class CreatureScene implements GameTestListener, AutoCloseable {
 
 		/** From now on keeps what the server sends him, as a fake player's connection would not. */
 		void recordPackets() {
-			new RecordingListener(this);
+			new RecordingListener(this, sent);
 		}
 
 		<T extends CustomPacketPayload> List<T> sent(Class<T> type) {
@@ -577,16 +577,21 @@ final class CreatureScene implements GameTestListener, AutoCloseable {
 		}
 	}
 
-	/** A test player's connection that keeps the payloads sent him and, as a fake player's, sends nothing. */
-	private static final class RecordingListener extends ServerGamePacketListenerImpl {
+	/** A fake player's connection that keeps the payloads sent to them; it sends nothing, but counts as a client's. */
+	static final class RecordingListener extends ServerGamePacketListenerImpl {
 		private final List<CustomPacketPayload> sent;
 
-		RecordingListener(TestPlayer player) {
+		RecordingListener(ServerPlayer player, List<CustomPacketPayload> sent) {
 			super(player.server, new Connection(PacketFlow.SERVERBOUND) {
 				@Override
 				public void setListenerForServerboundHandshake(PacketListener listener) {}
 			}, player, CommonListenerCookie.createInitial(player.getGameProfile(), false));
-			this.sent = player.sent;
+			this.sent = sent;
+		}
+
+		@Override
+		public boolean isAcceptingMessages() {
+			return true;
 		}
 
 		@Override

@@ -1,12 +1,13 @@
 package rotp.core.api.control;
 
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.Objects;
 import java.util.OptionalInt;
 import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
+
+import rotp.core.subsystems.playersteering.HeldPlayer;
+import rotp.core.subsystems.playersteering.HeldPlayerState;
 
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
@@ -38,8 +39,6 @@ public final class PlayerSteering {
 	/** How long a wish counts. Without a newer one the body is its player's again, so a lost connection frees it. */
 	public static final int WISH_TICKS = 5;
 
-	private static final Map<ResourceLocation, Predicate<ServerPlayer>> HOLDERS = new LinkedHashMap<>();
-
 	private PlayerSteering() {}
 
 	/**
@@ -51,7 +50,9 @@ public final class PlayerSteering {
 	 * lease when it is no longer so.</p>
 	 */
 	public static Grant take(ServerPlayer body, Claim claim) {
-		return Grant.refused(Objects.requireNonNull(ask(body, claim)));
+		Objects.requireNonNull(body, "body");
+		Objects.requireNonNull(claim, "claim");
+		return HeldPlayer.take(body, claim);
 	}
 
 	/** What {@link #take} would answer now, without taking anything: the reason why not, null if it would. */
@@ -59,7 +60,7 @@ public final class PlayerSteering {
 	public static Refusal ask(ServerPlayer body, Claim claim) {
 		Objects.requireNonNull(body, "body");
 		Objects.requireNonNull(claim, "claim");
-		return Refusal.NOT_YET;
+		return HeldPlayer.ask(body, claim);
 	}
 
 	/**
@@ -68,8 +69,11 @@ public final class PlayerSteering {
 	 */
 	@Nullable
 	public static View view(Player body) {
-		Objects.requireNonNull(body, "body");
-		return null;
+		if (body instanceof ServerPlayer player) {
+			return HeldPlayer.view(player);
+		}
+		HeldPlayerState told = body.isLocalPlayer() ? HeldPlayerState.of(body) : null;
+		return told != null ? told.view() : null;
 	}
 
 	/**
@@ -77,8 +81,7 @@ public final class PlayerSteering {
 	 * was none since they came. For powers that leave a player some peace after one another.
 	 */
 	public static int ticksSinceHeld(ServerPlayer body) {
-		Objects.requireNonNull(body, "body");
-		return Integer.MAX_VALUE;
+		return HeldPlayer.ticksSinceHeld(Objects.requireNonNull(body, "body"));
 	}
 
 	/**
@@ -87,12 +90,8 @@ public final class PlayerSteering {
 	 *
 	 * @param holds asked on the server, often: cheap, without side effects
 	 */
-	public static synchronized void registerHolder(ResourceLocation owner, Predicate<ServerPlayer> holds) {
-		Objects.requireNonNull(owner, "owner");
-		Objects.requireNonNull(holds, "holds");
-		if (HOLDERS.putIfAbsent(owner, holds) != null) {
-			throw new IllegalStateException("Duplicate holder of players: " + owner);
-		}
+	public static void registerHolder(ResourceLocation owner, Predicate<ServerPlayer> holds) {
+		HeldPlayer.registerHolder(Objects.requireNonNull(owner, "owner"), Objects.requireNonNull(holds, "holds"));
 	}
 
 	/**
@@ -106,8 +105,8 @@ public final class PlayerSteering {
 	 *                      wants, for a bending claim only
 	 * @param struggleTicks so many ticks of walking against the wish free the body, see {@link Lease#struggleShare}; 0 if it
 	 *                      cannot be fought off
-	 * @param takesHands    whether the player's own blows, item use, hotbar, drops and menus are refused meanwhile; for a
-	 *                      full claim only
+	 * @param takesHands    whether the player's own blows, item use, hotbar, drops and menus are refused while a wish is in
+	 *                      force; for a full claim only. Those the power makes with the body on the server are not
 	 * @param avoidsWater   whether steps into water too deep to stand in are left out as well (see {@link Lease#steer})
 	 */
 	public record Claim(ResourceLocation source, @Nullable LivingEntity mind, float maxShare, int maxTicks, int struggleTicks,
@@ -165,7 +164,13 @@ public final class PlayerSteering {
 
 		/** At this being, with the angles from the body's eyes as they are now. */
 		public static Aim at(LivingEntity body, Entity being, float heightShare) {
-			Vec3 way = being.position().add(0, being.getBbHeight() * heightShare, 0).subtract(body.getEyePosition());
+			return at(body, being, heightShare, 1);
+		}
+
+		/** The same as a client sees it between two ticks. */
+		public static Aim at(LivingEntity body, Entity being, float heightShare, float partialTick) {
+			Vec3 way = being.getPosition(partialTick).add(0, being.getBbHeight() * heightShare, 0)
+					.subtract(body.getEyePosition(partialTick));
 			float yaw = (float) (Mth.atan2(way.z, way.x) * Mth.RAD_TO_DEG) - 90;
 			float pitch = (float) -(Mth.atan2(way.y, way.horizontalDistance()) * Mth.RAD_TO_DEG);
 			return new Aim(yaw, Mth.clamp(pitch, -90, 90), OptionalInt.of(being.getId()), heightShare);
@@ -243,9 +248,7 @@ public final class PlayerSteering {
 		/** Another power holds it: a vessel, a possession, a holder of {@link #registerHolder}. */
 		HELD,
 		/** It sleeps or rides, or its player steers a Stand or another body by hand. A bending claim waits instead. */
-		AWAY,
-		/** The core cannot steer players yet; goes when it can. */
-		NOT_YET
+		AWAY
 	}
 
 	/** Why a hold is over. */
@@ -275,7 +278,8 @@ public final class PlayerSteering {
 
 		/**
 		 * What the mind wants from now on, in place of the wish before; it counts for {@link #WISH_TICKS}. A step over a
-		 * deadly drop, into lava or into fire is left out. While the hold is paused the wish waits.
+		 * deadly drop, into lava or into fire is left out, and a body that glides on wings is left to its player. While the
+		 * hold is paused the wish waits.
 		 *
 		 * @return false when the hold is over and nothing was passed on
 		 * @throws IllegalArgumentException if a share is above {@link Claim#maxShare}

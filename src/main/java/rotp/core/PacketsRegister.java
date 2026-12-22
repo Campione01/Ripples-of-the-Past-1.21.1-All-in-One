@@ -119,6 +119,7 @@ import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.subsystems.entity_puppetcontrol.client.stand.ClStandManualMovementPacket;
 import rotp.core.subsystems.movement_input_sync.ClPlayerMovementInputPacket;
 import rotp.core.subsystems.movement_input_sync.TrPlayerMovementInputPacket;
+import rotp.core.subsystems.playersteering.OwnKeysPacket;
 import rotp.core.subsystems.entity_useitem.ClStandClickPacket;
 import rotp.core.subsystems.itemtracking.TrackedItemPacket;
 import rotp.core.impl.stands.crazydiamond.brokenblocks.BrokenChunkBlocksPacket;
@@ -250,6 +251,7 @@ public class PacketsRegister {
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClPhotoSaveDataPacket.Handler(JojoMod.resLoc("clphotosave")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClPhotoRequestPacket.Handler(JojoMod.resLoc("clphotorequest")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClPlayerMovementInputPacket.Handler(JojoMod.resLoc("clmovinput")));
+		registerPacket(registrar, PayloadRegistrar::playToServer, new OwnKeysPacket.Handler(JojoMod.resLoc("held_player_keys")));
 		// OFFMENUS: the cartography table's explorer map mode
 		registerPacket(registrar, PayloadRegistrar::playToServer, new rotp.core.mechanics.explorer_map_creation.ClExplorerMapModePacket.Handler(JojoMod.resLoc("clmaptable")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new rotp.core.mechanics.explorer_map_creation.ClExplorerMapDataPacket.Handler(JojoMod.resLoc("clmapdata")));
