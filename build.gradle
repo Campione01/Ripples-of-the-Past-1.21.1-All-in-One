@@ -969,6 +969,17 @@ tasks.register('zhTwLangParitySmokeTest', JavaExec) {
     systemProperty 'rotp.lang.root', project.findProperty('langParityRoot') ?: projectDir.path
 }
 
+tasks.register('configHoverLayoutSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that every locale has a hover text for each config option that has one in en_us.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.resource.ConfigHoverLayoutSmokeTest'
+    workingDir projectDir
+    // a mutant copy of the sources can be checked with -PconfigHoverRoot=<dir>
+    systemProperty 'rotp.lang.root', project.findProperty('configHoverRoot') ?: projectDir.path
+}
+
 tasks.register('genericAbilityNamesSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Checks that no zh_cn or zh_tw name of a key every Stand shares names one Stand.'
@@ -1656,6 +1667,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('cjkWrapSmokeTest')
     dependsOn tasks.named('thoughtTriggerSmokeTest')
     dependsOn tasks.named('zhTwLangParitySmokeTest')
+    dependsOn tasks.named('configHoverLayoutSmokeTest')
     dependsOn tasks.named('paperTooltipInkSmokeTest')
     dependsOn tasks.named('runBackendConfigGameTestServer')
     dependsOn tasks.named('runBodyScaleGameTestServer')
