@@ -42,7 +42,10 @@ import net.minecraft.client.Options;
 import net.minecraft.client.StringSplitter;
 import net.minecraft.client.ToggleKeyMapping;
 import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.ChatComponent;
+import net.minecraft.client.gui.components.DebugScreenOverlay;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.MultiLineEditBox;
 import net.minecraft.client.gui.components.events.AbstractContainerEventHandler;
@@ -53,6 +56,7 @@ import net.minecraft.client.gui.screens.recipebook.RecipeBookComponent;
 import net.minecraft.client.gui.screens.recipebook.RecipeUpdateListener;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.player.Input;
+import net.minecraft.client.renderer.debug.DebugRenderer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
@@ -86,11 +90,11 @@ import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 /**
  * A letter typed into a text field is no game key: neither in a screen that lets the game take its keys (Choose Lifeform
  * and its search), nor for the abilities a container screen lets through (the anvil, the creative search, the recipe
- * book, and any field another mod draws over a container or puts into a container of its own). And in a screen that lets
- * the game take its keys, one press of a toggle key is one toggle. Key events go to the real handlers and key mappings,
- * over a container through the game's own keyboard handler and event bus; the client behind them is empty, and GLFW, never
- * started, says of a key what the test says. No mixin is applied here: that a client runs those hooks, verifyWiring reads from
- * the mixin config and their annotations.
+ * book, and any field another mod draws over a container or puts into a container of its own). In a screen that lets the
+ * game take its keys, one press of a toggle key is one toggle. And a key pressed with F3 goes to the game's debug screen and
+ * to no ability. Key events go to the real handlers and key mappings, over a container through the game's own keyboard
+ * handler and event bus; the client behind them is empty, and GLFW, never started, says of a key what the test says. No mixin
+ * is applied here: that a client runs those hooks, verifyWiring reads from the mixin config and their annotations.
  */
 public final class ScreenTypingSmokeTest {
 	private static final int LETTER = GLFW.GLFW_KEY_I;
@@ -112,7 +116,7 @@ public final class ScreenTypingSmokeTest {
 		verifyHeldKeys(client);
 		verifyToggleKeys(client);
 		Handler handler = new Handler();
-		handler.vanillaKeybinds = allocate(VanillaKeybinds.class);
+		handler.vanillaKeybinds = allocate(Keybinds.class);
 		handler.vanillaKeybinds.playerPowerHUD = new KeyMapping("test.power_hud", KeyConflictContext.IN_GAME,
 				InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_G, "test");
 		Keyboard keyboard = new Keyboard(client, handler);
@@ -121,9 +125,10 @@ public final class ScreenTypingSmokeTest {
 		verifyFieldsOfTheContainersOwn(client, keyboard);
 		verifyVariationKey(client, keyboard);
 		verifyKeysHeldAtTheClose(client, keyboard);
+		verifyDebugCombinations(client, keyboard);
 		verifyWiring();
 		System.out.println("Screen typing smoke test passed (" + checks + " checks: the game's keys, keys held as a field "
-				+ "takes the focus, toggle keys, ability keys, other mods' fields, the Variation key, keys held as a screen closes, wiring).");
+				+ "takes the focus, toggle keys, ability keys, other mods' fields, the Variation key, keys held as a screen closes, F3 with a key, wiring).");
 	}
 
 	private static void verifyGameKeys(Client client) throws Exception {
@@ -515,6 +520,50 @@ public final class ScreenTypingSmokeTest {
 		}
 	}
 
+	private static void verifyDebugCombinations(Client client, Keyboard keyboard) throws Exception {
+		Handler handler = keyboard.abilities;
+		DebugRenderer chunkBorders = allocate(DebugRenderer.class);
+		DebugScreenOverlay debugScreen = allocate(DebugScreenOverlay.class);
+		set(DebugScreenOverlay.class, debugScreen, "minecraft", client);
+		Gui gui = allocate(Gui.class);
+		set(Gui.class, gui, "debugOverlay", debugScreen);
+		set(Gui.class, gui, "chat", allocate(Chat.class));
+		set(Minecraft.class, client, "gui", gui);
+		set(Minecraft.class, client, "debugRenderer", chunkBorders);
+		Keybinds keybinds = (Keybinds) handler.vanillaKeybinds;
+		client.screen = null;
+
+		keyboard.press(LETTER, 0);
+		KEYS_DOWN.add(GLFW.GLFW_KEY_F3);
+		keyboard.press(GLFW.GLFW_KEY_F3, 0);
+		require(handler.presses == 1, "F3 itself is no ability key");
+		keyboard.release(LETTER);
+		require(handler.releases == 1, "an ability key held since before F3 is not let go");
+		handler.takes = false;
+		keyboard.press(GLFW.GLFW_KEY_G, 0);
+		keyboard.release(GLFW.GLFW_KEY_G);
+		handler.takes = true;
+		require(!chunkBorders.switchRenderChunkborder(), "F3+G shows no chunk borders");
+		require(keybinds.barTurns == 0, "F3+G turns to the bar of the other power");
+		for (int key : "ABCDGHILNPQST123".chars().toArray()) {
+			handler.presses = 0;
+			require(!ModClientEventHooks.onKeyboardInputPre(key, 0, InputConstants.PRESS, 0) && handler.presses == 0,
+					"F3+" + (char) key + " presses an ability key");
+		}
+		keyboard.press(GLFW.GLFW_KEY_LEFT_SHIFT, 0);
+		require(handler.getHeldModifiers().physical() == KeyModifier.SHIFT, "Shift pressed with F3 is no modifier");
+		keyboard.release(GLFW.GLFW_KEY_LEFT_SHIFT);
+		client.screen = container(Container.class);
+		require(keyboard.types(LETTER), "F3 holds an ability key back over a container, where the game has no combination");
+		client.screen = null;
+		letGo(keyboard, GLFW.GLFW_KEY_F3);
+		require(!debugScreen.showDebugScreen(), "the debug screen opens after F3+G");
+
+		require(keyboard.presses(LETTER, 0), "an ability key does nothing after F3 was let go");
+		keyboard.press(GLFW.GLFW_KEY_G, 0);
+		require(keybinds.barTurns == 1, "G alone does not turn to the bar of the other power");
+	}
+
 	private static void holdForAnotherField(Client client, Keyboard keyboard, int... keys) throws Exception {
 		client.screen = container(Container.class);
 		keyboard.fieldPriority = EventPriority.NORMAL;
@@ -780,6 +829,26 @@ public final class ScreenTypingSmokeTest {
 		public void send(CustomPacketPayload payload) {
 			sent.add(payload);
 		}
+	}
+
+	/** Never constructed, only allocated. Which bar comes next, the powers of a player say: here is none, and the turns are counted. */
+	private static final class Keybinds extends VanillaKeybinds {
+		private int barTurns;
+
+		@Override
+		public void cyclePlayerPowerHud() {
+			barTurns++;
+		}
+	}
+
+	/** Never constructed, only allocated. The game says there what a debug combination did. */
+	private static final class Chat extends ChatComponent {
+		private Chat() {
+			super(null);
+		}
+
+		@Override
+		public void addMessage(Component message) {}
 	}
 
 	/** The game's own toggle key; its context answers as KeyMappingMixin has every in-game key answer. */

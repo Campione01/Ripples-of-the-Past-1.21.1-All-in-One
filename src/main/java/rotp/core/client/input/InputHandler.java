@@ -138,6 +138,7 @@ public class InputHandler {
 	public static final ClientKey LMB = ClientKey.make(InputConstants.Type.MOUSE, InputConstants.MOUSE_BUTTON_LEFT);
 	public static final ClientKey RMB = ClientKey.make(InputConstants.Type.MOUSE, InputConstants.MOUSE_BUTTON_RIGHT);
 	public static final ClientKey MMB = ClientKey.make(InputConstants.Type.MOUSE, InputConstants.MOUSE_BUTTON_MIDDLE);
+	private static final ClientKey F3 = ClientKey.make(InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F3);
 	
 	public static void init(RegisterKeyMappingsEvent event) {
 		if (instance == null) {
@@ -371,7 +372,8 @@ public class InputHandler {
 		Key vanillaKey = key.getVanillaKey();
 		if (event.getAction() == InputConstants.PRESS
 				&& vanillaKey != null
-				&& vanillaKeybinds.playerPowerHUD.isActiveAndMatches(vanillaKey)) {
+				&& vanillaKeybinds.playerPowerHUD.isActiveAndMatches(vanillaKey)
+				&& !isDebugCombination(key)) {
 			vanillaKeybinds.cyclePlayerPowerHud();
 			event.setCanceled(true);
 			return;
@@ -457,10 +459,18 @@ public class InputHandler {
 		}
 	}
 
+	// F3 with a key is a combination of the game's debug screen (G: the chunk borders), heard while no screen is open. Taken from
+	// the game, or answered with a screen (C: the ability wheel), it is lost, and F3 opens the debug screen as it is let go.
+	private boolean isDebugCombination(ClientKey key) {
+		return mc.screen == null && key.type == InputConstants.Type.KEYSYM && !key.equals(F3)
+				&& InputConstants.isKeyDown(mc.getWindow().getWindow(), GLFW.GLFW_KEY_F3);
+	}
+
 	private boolean takeInput(ClientKey key, int action, int modifiers) {
-		// a letter typed into a container screen's text field is no ability key; a release still ends what the key held
-		boolean typed = action == InputConstants.PRESS && key.type != InputConstants.Type.MOUSE && ScreenLetsUseWASD.isTyping(mc.screen);
-		boolean taken = !typed && input(key, action, modifiers);
+		// typed into a container screen's text field, or pressed with F3, a key is no ability key; a release still ends what it held
+		boolean notOurs = action == InputConstants.PRESS && (isDebugCombination(key)
+				|| key.type != InputConstants.Type.MOUSE && ScreenLetsUseWASD.isTyping(mc.screen));
+		boolean taken = !notOurs && input(key, action, modifiers);
 		
 		Key vanillaKey = key.getVanillaKey();
 		if (vanillaKey != null) {
