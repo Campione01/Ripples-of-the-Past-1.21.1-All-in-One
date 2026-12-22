@@ -3,6 +3,8 @@ package rotp.core.gametest;
 import java.util.UUID;
 
 import org.confluence.mod.common.entity.boss.HillOfFlesh;
+import org.confluence.mod.common.entity.boss.LunaticCultist;
+import org.confluence.mod.common.entity.boss.LunaticCultistClone;
 import java.util.function.Function;
 
 import com.github.alexmodguy.alexscaves.server.entity.item.QuarrySmasherEntity;
@@ -122,6 +124,29 @@ public final class LimitCompatGameTests {
 				helper.assertTrue(!hill.canAttack(scene.stand) && hill.checked == scene.stand, "Leaked out of Hill hurt");
 			}
 			finally { hill.discard(); }
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void directStandHitNotifiesCultistMaster(GameTestHelper helper) {
+		try (var scene = new StandHitVisibilityGameTests.Scene(helper)) {
+			var master = new LunaticCultist(scene.level);
+			var clone = new LunaticCultistClone(scene.level, master);
+			try {
+				var source = scene.level.damageSources().mobAttack(scene.stand);
+				helper.assertTrue(!master.canAttack(scene.stand), "The master already targets the idle Stand");
+				helper.assertTrue(clone.hurt(source, HIT) && clone.isRemoved(), "The ritual clone did not disappear");
+				helper.assertTrue(master.checked == scene.stand.getUser() && master.encounterHit == source
+						&& master.cloneHits == 1 && master.struckClone == clone,
+						"The clone vanished without notifying its master exactly once with the original source");
+				helper.assertTrue(!master.canAttack(scene.stand) && master.checked == scene.stand,
+						"Stand visibility leaked after the clone hit");
+			}
+			finally {
+				clone.discard();
+				master.discard();
+			}
 		}
 		helper.succeed();
 	}
