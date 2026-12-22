@@ -1,4 +1,4 @@
-package rotp.core.gametest;
+package rotp.limitcompat;
 
 import java.util.ArrayList;
 import java.util.UUID;
@@ -28,6 +28,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageType;
@@ -37,6 +38,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.monster.Stray;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
@@ -51,6 +53,8 @@ import rotp.core.api.damage.DefencePiercing;
 import rotp.core.api.damage.LimitBreakingHits;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.core.JojoMod;
+import rotp.core.gametest.GameTestPlayers;
+import rotp.core.gametest.StandHitVisibilityGameTests;
 import rotp.core.impl.stands._entitybase.StandEntityBarrageAbility;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.init.ModDataAttachmentTypes;
@@ -67,7 +71,7 @@ import server.ghostship.AnchorEntity;
 import server.ghostship.GhostShipMod;
 import server.ghostship.ShipEntity;
 
-@GameTestHolder(JojoMod.MOD_ID)
+@GameTestHolder("rotp_limit_compat")
 @PrefixGameTestTemplate(false)
 public final class LimitCompatGameTests {
 	private static final String BATCH = "limit_compat";
@@ -181,6 +185,47 @@ public final class LimitCompatGameTests {
 		body.setTarget(user);
 		body.addTag("limit_compat_first");
 		helper.assertTrue(!LimitBreakingHits.hurt(body, source, HIT) && body.calls == 1, "Missed early refusal");
+		helper.succeed();
+	}
+
+	private enum Refusal { BY_TAG, BY_IMMUNITY, SILENT }
+
+	/** A boss of the core's takes_one_kind_of_blow list. No blow of this test is of its kind. */
+	private static final class Picky extends Stray {
+		final Refusal refusal;
+
+		Picky(Level level, Refusal refusal) {
+			super(EntityType.STRAY, level);
+			this.refusal = refusal;
+		}
+
+		@Override public boolean hurt(DamageSource source, float amount) {
+			// Aether's Slider also answers no to the blow it has just taken by the tag.
+			if (refusal == Refusal.BY_TAG && source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)) super.hurt(source, amount);
+			return refusal == Refusal.BY_IMMUNITY && super.hurt(source, amount);
+		}
+		@Override public boolean isInvulnerableTo(DamageSource source) {
+			return refusal == Refusal.BY_IMMUNITY && !source.is(DamageTypeTags.BYPASSES_INVULNERABILITY) || super.isInvulnerableTo(source);
+		}
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void oneKindOfBlowCanBeFinishedByAStand(GameTestHelper helper) {
+		var level = helper.getLevel();
+		var user = new Holder(level);
+		var piercing = user.damageSources().playerAttack(user);
+		for (Refusal refusal : Refusal.values()) {
+			var boss = new Picky(level, refusal);
+			boss.setTarget(user);
+			helper.assertTrue(loss(boss, level.damageSources().generic(), HIT) == 0, "Fixture: took a blow of another kind, " + refusal);
+			// Less than one health is left, where other bosses play a scene.
+			boss.setHealth(HIT + 0.5F);
+			float first = loss(boss, piercing, HIT);
+			loss(boss, piercing, HIT);
+			boolean plainRefusal = refusal == Refusal.SILENT;
+			helper.assertTrue(first == (plainRefusal ? HIT - 0.5F : HIT) && boss.isAlive() == plainRefusal,
+					refusal + " lost " + first + " to the first blow and has " + boss.getHealth() + " after the second");
+		}
 		helper.succeed();
 	}
 

@@ -13,10 +13,9 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
 import net.neoforged.neoforge.registries.RegisterEvent;
-import rotp.core.core.JojoMod;
 
 /** Takes the blows of a boarded player only, and passes twice its loss on to the ship. */
-@EventBusSubscriber(modid = JojoMod.MOD_ID, bus = EventBusSubscriber.Bus.MOD)
+@EventBusSubscriber(modid = "ghost_ship", bus = EventBusSubscriber.Bus.MOD)
 public class AnchorEntity extends Cow implements Enemy {
 	private static EntityType<AnchorEntity> type;
 	private final ShipEntity ship;

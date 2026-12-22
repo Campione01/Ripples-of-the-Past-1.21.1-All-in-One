@@ -1,4 +1,4 @@
-package rotp.core.mixin.damage;
+package rotp.limitcompat.mixin;
 
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.damagesource.DamageSource;
