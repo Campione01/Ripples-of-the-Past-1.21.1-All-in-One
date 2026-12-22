@@ -1,7 +1,5 @@
 package rotp.core.subsystems.soul.client;
 
-import java.lang.reflect.Field;
-
 import javax.annotation.Nullable;
 
 import rotp.core.client.ClientPowerCache;
@@ -13,19 +11,15 @@ import rotp.core.client.ui.hud_misc.LongGauge;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.core.JojoMod;
-import rotp.core.network.c2s.ClRemovePlayerSoulEntityPacket;
 import rotp.core.network.c2s.ClSoulRotationPacket;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.subsystems.soul.SoulAscensionClientState;
 import rotp.core.subsystems.soul.SoulEntity;
-import rotp.core.util.reflection.ReflectionUtil;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.DeathScreen;
-import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -33,7 +27,6 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.fml.util.ObfuscationReflectionHelper;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent.InteractionKeyMappingTriggered;
 import net.neoforged.neoforge.client.event.RenderHandEvent;
@@ -45,14 +38,8 @@ import net.neoforged.neoforge.network.PacketDistributor;
 @EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
 public final class ControllerSoul {
 	private static final int SOUL_BAR_WIDTH = 152;
-	private static final Component SKIP_PROMPT = Component.translatable(
-			"jojo_ripples.message.skip_soul_ascension", Component.keybind("key.jump"));
-	// 1.16 took the prompt off the action bar through reflection, and only while it was still the message there
-	private static final Field GUI_OVERLAY_MESSAGE = ObfuscationReflectionHelper.findField(Gui.class, "overlayMessageString");
-	private static final Field GUI_OVERLAY_MESSAGE_TIME = ObfuscationReflectionHelper.findField(Gui.class, "overlayMessageTime");
 	private static SoulEntity playerSoulEntity;
 	private static final SoulAscensionClientState STATE = new SoulAscensionClientState();
-	private static boolean skipPromptShown;
 
 	private ControllerSoul() {}
 
@@ -62,7 +49,6 @@ public final class ControllerSoul {
 		if (mc.player == null) {
 			playerSoulEntity = null;
 			STATE.reset();
-			skipPromptShown = false;
 			return;
 		}
 
@@ -74,22 +60,27 @@ public final class ControllerSoul {
 			PacketDistributor.sendToServer(new ClSoulRotationPacket(
 					soulOnCamera.getId(), soulOnCamera.getYRot(), soulOnCamera.getXRot()));
 		}
-		if (STATE.skipsAscension(soulOnCamera != null, mc.options.keyJump.isDown(),
-				mc.screen != null || mc.getOverlay() != null)) {
-			skipAscension(soulOnCamera);
-		}
 		mc.player.deathTime = STATE.keptDeathTime(playerDead, mc.player.deathTime);
-		updateSkipPrompt(mc, STATE.showsSkipPrompt(playerDead));
 	}
 
 	private static void updatePlayerSoul(Minecraft mc, boolean playerDead) {
-		SoulEntity soulOnCamera = ownSoulOnCamera(mc);
-		if (soulOnCamera != null) {
-			playerSoulEntity = soulOnCamera;
+		// the client ticks on in a paused game, the soul's life does not
+		if (mc.isPaused()) {
+			return;
+		}
+		SoulEntity ownSoul = ownSoulOnCamera(mc);
+		// the server's camera packet is lost on a client that does not know the soul yet
+		if (ownSoul == null && playerSoulEntity == null && STATE.awaitsSoul()) {
+			ownSoul = ownSoulInLevel(mc);
+		}
+		if (ownSoul != null) {
+			playerSoulEntity = ownSoul;
 		}
 
-		STATE.tick(playerSoulEntity != null && playerSoulEntity.isAlive() && playerSoulEntity.getOriginEntity() == mc.player,
-				playerDead, mc.player.isSpectator());
+		boolean ownSoulLives = playerSoulEntity != null && playerSoulEntity.isAlive()
+				&& playerSoulEntity.getOriginEntity() == mc.player;
+		STATE.tick(ownSoulLives, ownSoulLives ? playerSoulEntity.getLifeSpan() : 0, playerDead,
+				mc.player.isSpectator());
 		if (playerSoulEntity == null) {
 			return;
 		}
@@ -113,27 +104,21 @@ public final class ControllerSoul {
 				&& soulEntity.isAlive() && soulEntity.getOriginEntity() == mc.player ? soulEntity : null;
 	}
 
+	@Nullable
+	private static SoulEntity ownSoulInLevel(Minecraft mc) {
+		if (mc.level == null) {
+			return null;
+		}
+		for (Entity entity : mc.level.entitiesForRendering()) {
+			if (entity instanceof SoulEntity soul && soul.isAlive() && soul.getOriginEntity() == mc.player) {
+				return soul;
+			}
+		}
+		return null;
+	}
+
 	public static boolean isCameraEntityPlayerSoul() {
 		return ownSoulOnCamera(Minecraft.getInstance()) != null;
-	}
-
-	private static void skipAscension(@Nullable SoulEntity soulOnCamera) {
-		if (soulOnCamera != null && soulOnCamera.getLifeSpan() > 0) {
-			PacketDistributor.sendToServer(new ClRemovePlayerSoulEntityPacket(soulOnCamera.getId()));
-			soulOnCamera.skipAscension();
-		}
-		STATE.skip();
-	}
-
-	private static void updateSkipPrompt(Minecraft mc, boolean show) {
-		if (show) {
-			ClientProxy.setOverlayMessage(SKIP_PROMPT, false);
-		}
-		else if (skipPromptShown && SKIP_PROMPT.equals(ReflectionUtil.getFieldValue(GUI_OVERLAY_MESSAGE, mc.gui))) {
-			ReflectionUtil.setFieldValue(GUI_OVERLAY_MESSAGE, mc.gui, null);
-			ReflectionUtil.setIntFieldValue(GUI_OVERLAY_MESSAGE_TIME, mc.gui, 0);
-		}
-		skipPromptShown = show;
 	}
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
@@ -209,5 +194,17 @@ public final class ControllerSoul {
 
 	public static void onSoulFailedSpawn() {
 		STATE.stopWaiting();
+	}
+
+	/**
+	 * To a dead player the word that a soul will spawn is the server's answer to a respawn it refused: the soul still
+	 * rises. The death screen, whose button is used up by then, closes, and another opens once the soul is gone.
+	 */
+	public static void onSoulWillSpawn() {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.player != null && mc.player.isDeadOrDying() && !mc.player.isSpectator()) {
+			STATE.soulStillRises();
+			ClientProxy.closeDeathScreen();
+		}
 	}
 }

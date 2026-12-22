@@ -2,11 +2,16 @@ package rotp.core.subsystems.soul;
 
 /**
  * The decisions of 1.16 ControllerSoul, without the client classes they act on: whether the client follows its player's
- * soul with the camera, whether it holds the vanilla death screen back, whether it shows the prompt to skip the
- * ascension and how long it keeps its dead player's body. The client keeps one instance and calls it once a tick and
- * whenever a death screen would open.
+ * soul with the camera, whether it holds the vanilla death screen back and how long it keeps its dead player's body.
+ * The ascension cannot be skipped (owner, 12-22). The client keeps one instance and calls it once a tick and whenever a
+ * death screen would open.
  */
 public final class SoulAscensionClientState {
+	/**
+	 * The last way out, 40 seconds: so many ticks with a soul awaited, or followed while its life does not run on, end
+	 * the hold. Later than the server's (SoulRespawnHold), whose word normally ends it.
+	 */
+	private static final int STALLED_TICKS = SoulRespawnHold.STALLED_TICKS + 200;
 	// LocalPlayer.tickDeath removes the body at 20
 	private static final int KEPT_DEATH_TIME = 18;
 
@@ -17,44 +22,44 @@ public final class SoulAscensionClientState {
 	private boolean deathSeen;
 	// 1.16 kept its playerSoulEntity until the player lived again
 	private boolean soulCame;
-	private boolean ascensionSkipped;
+	private int life = Integer.MAX_VALUE;
+	private int stalled;
+	private boolean gaveUp;
 
 	public void reset() {
 		followingSoul = false;
+		newLife();
 		firstDeathFrame = false;
-		soulEntityWaiting = false;
-		killSeen = false;
-		deathSeen = false;
-		soulCame = false;
-		ascensionSkipped = false;
 	}
 
 	/**
-	 * Once a client tick, after the client has looked for its player's soul on the camera.
+	 * Once a client tick, after the client has looked for its player's soul.
 	 * <p>
 	 * In the tick its player dies the server spawns the soul, puts the camera on it and sends the kill; the player's
 	 * health of 0 only follows with the server's next tick. The client ticks in between belong to the death: like 1.16,
 	 * which followed the soul from its spawn whatever the health, the client follows a live soul of its player before it
-	 * has seen the player die, and a soul skipped in those ticks leaves no wait behind.
+	 * has seen the player die.
 	 *
-	 * @param ownSoulLives the soul the client found on its camera, or already follows, is in the level and its player's
+	 * @param ownSoulLives the soul the client found, or already follows, is in the level and its player's
+	 * @param soulLife the ticks left of that soul's life
 	 */
-	public void tick(boolean ownSoulLives, boolean playerDead, boolean playerSpectator) {
-		followingSoul = ownSoulLives && !playerSpectator;
+	public void tick(boolean ownSoulLives, int soulLife, boolean playerDead, boolean playerSpectator) {
+		followingSoul = ownSoulLives && !playerSpectator && !gaveUp;
 		if (playerDead) {
 			deathSeen = true;
 		}
 		// a new life: alive after the death was seen (respawned or revived), alive with neither a kill nor a soul, or alive
-		// after an unskipped soul ended, which the server does that early only for a player revived in the tick it died
-		else if (deathSeen || !followingSoul && (!killSeen || soulCame && !ascensionSkipped)) {
+		// after a soul ended, which the server does that early only for a player revived in the tick it died
+		else if (deathSeen || !followingSoul && (!killSeen || soulCame)) {
 			newLife();
 		}
 		if (followingSoul) {
 			soulCame = true;
 		}
-		if (playerDead && soulCame) {
+		if (playerSpectator || playerDead && soulCame) {
 			soulEntityWaiting = false;
 		}
+		countStalled(soulLife);
 	}
 
 	private void newLife() {
@@ -63,7 +68,27 @@ public final class SoulAscensionClientState {
 		killSeen = false;
 		deathSeen = false;
 		soulCame = false;
-		ascensionSkipped = false;
+		startCount();
+	}
+
+	private void startCount() {
+		life = Integer.MAX_VALUE;
+		stalled = 0;
+		gaveUp = false;
+	}
+
+	private void countStalled(int soulLife) {
+		if (followingSoul && soulLife < life) {
+			if (life == Integer.MAX_VALUE) {
+				stalled = 0;
+			}
+			life = soulLife;
+		}
+		else if ((followingSoul || soulEntityWaiting) && ++stalled > STALLED_TICKS) {
+			gaveUp = true;
+			followingSoul = false;
+			soulEntityWaiting = false;
+		}
 	}
 
 	public boolean followsSoul() {
@@ -88,35 +113,27 @@ public final class SoulAscensionClientState {
 			soulEntityWaiting = true;
 			firstDeathFrame = false;
 		}
-		return soulCamera || soulEntityWaiting;
+		return soulCamera && !gaveUp || soulEntityWaiting;
 	}
 
 	public boolean awaitsSoul() {
 		return soulEntityWaiting;
 	}
 
-	/** The server said no soul spawned. */
+	/** The server said that no soul comes, or none any more. */
 	public void stopWaiting() {
 		soulEntityWaiting = false;
 	}
 
-	/** 1.16 InputHandler read the jump key every tick without a screen, so a held jump skips as a press does. */
-	public boolean skipsAscension(boolean soulCamera, boolean jumpDown, boolean screenOpen) {
-		return jumpDown && !screenOpen && (soulCamera || soulEntityWaiting);
-	}
-
 	/**
-	 * The player skipped the ascension: the soul it follows, which the server ends, or the wait for one. As in 1.16 the
-	 * prompt goes at once, and no later death screen of this death waits again.
+	 * The server refused to let the dead player respawn, because their soul has not ended there: this client, which had
+	 * lost it or given it up, waits again, for the soul or for the server's word.
 	 */
-	public void skip() {
-		soulEntityWaiting = false;
+	public void soulStillRises() {
+		soulEntityWaiting = true;
 		firstDeathFrame = false;
-		ascensionSkipped = true;
-	}
-
-	public boolean showsSkipPrompt(boolean playerDead) {
-		return followingSoul && !ascensionSkipped || playerDead && soulEntityWaiting;
+		soulCame = false;
+		startCount();
 	}
 
 	/** 1.16 kept the dead player's body for the whole death, behind the death screen too. */

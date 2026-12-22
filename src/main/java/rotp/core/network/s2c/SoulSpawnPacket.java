@@ -66,6 +66,9 @@ public record SoulSpawnPacket(boolean failedSpawnPacket, boolean soulWillSpawnFl
 			if (payload.failedSpawnPacket) {
 				ControllerSoul.onSoulFailedSpawn();
 			}
+			else if (payload.soulWillSpawnFlag) {
+				ControllerSoul.onSoulWillSpawn();
+			}
 		}
 	}
 

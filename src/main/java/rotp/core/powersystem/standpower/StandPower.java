@@ -4,6 +4,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -71,6 +72,7 @@ import rotp.core.subsystems.fate.FateRecorder;
 import rotp.core.subsystems.mobcontrol.MobControlTicks;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformState;
 import rotp.core.subsystems.soul.SoulEntity;
+import rotp.core.subsystems.soul.SoulRespawnHold;
 import rotp.core.subsystems.time.RateStepper;
 import rotp.core.subsystems.uniqueness.StandUniqueness;
 import rotp.core.subsystems.timestop.TimeStopState;
@@ -1237,6 +1239,11 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 				PacketDistributor.sendToPlayer(player, SoulSpawnPacket.spawnFlag(soulCanSpawn));
 			}
 		}
+		// a death the core did not hear of, by health alone: no soul comes, and the client would wait for it
+		else if (willSoulSpawn && user instanceof ServerPlayer player && user.isDeadOrDying()
+				&& !SoulRespawnHold.holds(player)) {
+			tellNoSoulComes();
+		}
 	}
 
 	public boolean willSoulSpawn() {
@@ -1254,14 +1261,12 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 	/** As {@link #spawnSoulOnDeath()}, for a death by {@code source}; a death that takes the soul spawns none. */
 	public boolean spawnSoulOnDeath(@Nullable DamageSource source) {
 		if (!canSpawnSoulOnDeath() || !(user.level() instanceof ServerLevel level)) {
-			serverPlayerUser.ifPresent(player -> PacketDistributor.sendToPlayer(player, SoulSpawnPacket.noSoulSpawned()));
+			tellNoSoulComes();
 			return false;
 		}
 		if (SoulAscensionSuppressionProviders.isSuppressed(
 				new SoulAscensionQuery(user, this, source, user.getKillCredit()))) {
-			// the client's flag after the packet below; tickSoulCheck sends it again once the user lives
-			this.willSoulSpawn = false;
-			serverPlayerUser.ifPresent(player -> PacketDistributor.sendToPlayer(player, SoulSpawnPacket.noSoulSpawned()));
+			tellNoSoulComes();
 			return false;
 		}
 		if (soulAlreadyAscends(level)) {
@@ -1282,9 +1287,8 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 				soulEntity.setNoResolveToEntity(StandUtil.getStandUser(killer));
 			}
 			if (!level.addFreshEntity(soulEntity)) {
-				// as for a soul taken: the client stops waiting, and tickSoulCheck sends the flag again once the user lives
-				this.willSoulSpawn = false;
-				serverPlayerUser.ifPresent(player -> PacketDistributor.sendToPlayer(player, SoulSpawnPacket.noSoulSpawned()));
+				serverPlayerUser.ifPresent(SoulRespawnHold::drop);
+				tellNoSoulComes();
 				return;
 			}
 			serverPlayerUser.ifPresent(ModCriteriaTriggers::triggerSoulAscension);
@@ -1292,17 +1296,39 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 				serverPlayerUser.ifPresent(ModCriteriaTriggers::triggerResolveSoulAscension);
 			}
 			if (user instanceof ServerPlayer serverPlayer) {
+				SoulRespawnHold.begin(serverPlayer, this, soulEntity);
 				serverPlayer.connection.send(new ClientboundSetCameraPacket(soulEntity));
 			}
 		};
-		if (level.hasData(ModDataAttachmentTypes.TIME_STOP.get())) {
-			TimeStopState timeStopState = level.getData(ModDataAttachmentTypes.TIME_STOP.get());
-			timeStopState.queueOnTimeResume(user, spawnSoul);
+		TimeStopState timeStopState = level.hasData(ModDataAttachmentTypes.TIME_STOP.get())
+				? level.getData(ModDataAttachmentTypes.TIME_STOP.get()) : null;
+		if (timeStopState != null && timeStopState.shouldFreeze(user)) {
+			serverPlayerUser.ifPresent(player -> SoulRespawnHold.begin(player, this, null));
+			timeStopState.queueOnTimeResume(user, () -> {
+				if (stillAwaitsSoul()) {
+					spawnSoul.run();
+				}
+			});
 		}
 		else {
 			spawnSoul.run();
 		}
 		return true;
+	}
+
+	// the user may live again, or have been let go, before time resumes
+	private boolean stillAwaitsSoul() {
+		return user instanceof ServerPlayer player ? SoulRespawnHold.awaitsSoul(player)
+				: user.isDeadOrDying() && !user.isRemoved();
+	}
+
+	/**
+	 * No soul of this death rises, or none any more: the client no longer holds its death screen back. The flag is as
+	 * the client then has it, so that tickSoulCheck sends it again once the user lives.
+	 */
+	public void tellNoSoulComes() {
+		willSoulSpawn = false;
+		serverPlayerUser.ifPresent(player -> PacketDistributor.sendToPlayer(player, SoulSpawnPacket.noSoulSpawned()));
 	}
 
 	private int getSoulLifespanTicks(ServerLevel level) {
@@ -1314,22 +1340,25 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		return Math.max(ticks, 1);
 	}
 
-	private boolean hasActiveSoulEntity(ServerLevel level) {
-		return !level.getEntitiesOfClass(SoulEntity.class, user.getBoundingBox().inflate(SOUL_DUPLICATE_CHECK_RADIUS),
-				soul -> soul.isAlive() && user.equals(soul.getOriginEntity())).isEmpty();
+	@Nullable
+	private SoulEntity activeSoulEntity(ServerLevel level) {
+		List<SoulEntity> souls = level.getEntitiesOfClass(SoulEntity.class,
+				user.getBoundingBox().inflate(SOUL_DUPLICATE_CHECK_RADIUS),
+				soul -> soul.isAlive() && user.equals(soul.getOriginEntity()));
+		return souls.isEmpty() ? null : souls.getFirst();
 	}
 
 	/**
 	 * A soul of the user still ascends, so no second one spawns; the client, which holds its death screen back for this
-	 * death's soul, learns that none comes, as from a failed spawn.
+	 * death's soul, learns that none comes, as from a failed spawn. The user respawns once the one there is gone.
 	 */
 	private boolean soulAlreadyAscends(ServerLevel level) {
-		if (!hasActiveSoulEntity(level)) {
+		SoulEntity soul = activeSoulEntity(level);
+		if (soul == null) {
 			return false;
 		}
-		// as the client now has it, so that tickSoulCheck sends the flag again once the user lives
-		willSoulSpawn = false;
-		serverPlayerUser.ifPresent(player -> PacketDistributor.sendToPlayer(player, SoulSpawnPacket.noSoulSpawned()));
+		serverPlayerUser.ifPresent(player -> SoulRespawnHold.begin(player, this, soul));
+		tellNoSoulComes();
 		return true;
 	}
 	

@@ -47,8 +47,14 @@ public final class ClientProxy {
 
 	public static void closeDeathScreenAfterRevive(LivingEntity revived) {
 		Minecraft mc = Minecraft.getInstance();
-		if (revived == mc.player && (mc.screen instanceof DeathScreen
-				|| mc.screen instanceof DeathScreen.TitleConfirmScreen)) {
+		if (revived == mc.player) {
+			closeDeathScreen();
+		}
+	}
+
+	public static void closeDeathScreen() {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.screen instanceof DeathScreen || mc.screen instanceof DeathScreen.TitleConfirmScreen) {
 			mc.setScreen(null);
 		}
 	}

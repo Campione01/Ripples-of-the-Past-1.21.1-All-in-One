@@ -260,7 +260,8 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 		}
 		else if (originUUID != null && level() instanceof ServerLevel serverLevel) {
 			Entity entity = serverLevel.getEntity(originUUID);
-			if (entity instanceof LivingEntity living) {
+			// this soul was saved: its player has left since, and comes back to a death screen that waits for no soul
+			if (entity instanceof LivingEntity living && !(living instanceof Player)) {
 				linkOrigin(living);
 			}
 		}
@@ -426,8 +427,10 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 		discard();
 	}
 
-	public void skipAscension() {
-		this.lifeSpan = 0;
+	/** Ends the soul before its time (server). */
+	void endEarly() {
+		restoreOriginCamera();
+		discard();
 	}
 
 	public void handleRotationPacket(float yRot, float xRot) {
