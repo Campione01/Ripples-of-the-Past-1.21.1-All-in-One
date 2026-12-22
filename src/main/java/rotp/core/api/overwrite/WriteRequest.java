@@ -15,7 +15,7 @@ import rotp.core.api.overwrite.OperationSchema.InputKind;
 
 /**
  * Server-resolved input to planning. Level and writer are borrowed for this call only.
- * The host rechecks permission, contact and any operation-specific consent at commit.
+ * The host rechecks permission and contact at commit.
  */
 public record WriteRequest(ServerLevel level, ServerPlayer writer, long gameTime,
 		ResourceLocation operationId, ResourceLocation handlerId, SubjectRef target,
