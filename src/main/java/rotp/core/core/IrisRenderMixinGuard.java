@@ -20,15 +20,15 @@ final class IrisRenderMixinGuard {
 	private static final List<HookTarget> COMPOSITE = List.of(
 			HookTarget.call(IRIS + "pipeline/IrisRenderingPipeline", "finalizeLevelRendering", "()V", false,
 					Opcodes.INVOKEVIRTUAL, COMPOSITE_RENDERER, "renderAll", "()V"));
+	private static final List<HookTarget> LIT_ORDER = List.of(
+			HookTarget.method(IRIS + "pipeline/IrisRenderingPipeline", "beginLevelRendering", "()V", false),
+			HookTarget.method(IRIS + "pipeline/IrisRenderingPipeline", "beginHand", "()V", false));
 
 	private final BooleanSupplier irisPresent;
 	private final HookTarget.ClassBytes classes;
 	private Boolean skyAvailable;
 	private Boolean compositeAvailable;
-
-	IrisRenderMixinGuard() {
-		this(() -> HookTarget.installed("iris"), HookTarget.GAME);
-	}
+	private Boolean litOrderAvailable;
 
 	IrisRenderMixinGuard(BooleanSupplier irisPresent, HookTarget.ClassBytes classes) {
 		this.irisPresent = irisPresent;
@@ -39,6 +39,7 @@ final class IrisRenderMixinGuard {
 		return switch (mixinName) {
 			case "client.render.IrisCelestialSkyPresentationMixin", "client.render.IrisWorldTimeSkyPresentationMixin" -> checkSky();
 			case "client.render.CosmosIrisCompositeMixin" -> checkComposite();
+			case "client.render.IrisLitStandOrderMixin" -> checkLitOrder();
 			default -> true;
 		};
 	}
@@ -53,5 +54,11 @@ final class IrisRenderMixinGuard {
 		if (!irisPresent.getAsBoolean()) return false;
 		if (compositeAvailable == null) compositeAvailable = HookTarget.check("cosmos-iris-composite", COMPOSITE, classes);
 		return compositeAvailable;
+	}
+
+	private synchronized boolean checkLitOrder() {
+		if (!irisPresent.getAsBoolean()) return false;
+		if (litOrderAvailable == null) litOrderAvailable = HookTarget.check("stand-shader-lit-order", LIT_ORDER, classes);
+		return litOrderAvailable;
 	}
 }

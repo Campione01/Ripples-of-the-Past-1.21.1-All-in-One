@@ -15,7 +15,8 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 @Mixin(targets = { "server.ghostship.AnchorEntity", "server.ghostship.ShipEntity" }, remap = false)
 abstract class GhostShipAnchorMixin {
 	// The ship's own hurt asks only for its own kind, which neither a Stand nor a player is.
-	@ModifyExpressionValue(method = { "hurt", "hurtThroughAnchor" }, require = 0, at = @At(value = "INVOKE",
+	@ModifyExpressionValue(method = { "hurt(Lnet/minecraft/world/damagesource/DamageSource;F)Z",
+			"hurtThroughAnchor(Lserver/ghostship/AnchorEntity;Lnet/minecraft/world/damagesource/DamageSource;F)Z" }, require = 0, at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/world/damagesource/DamageSource;getEntity()Lnet/minecraft/world/entity/Entity;"))
 	private Entity jojo_ripples$userOfTheStand(Entity attacker) {
 		return attacker instanceof StandEntity stand && stand.getUser() instanceof Player user ? user : attacker;

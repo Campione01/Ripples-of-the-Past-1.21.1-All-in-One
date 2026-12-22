@@ -94,7 +94,8 @@
               "name": "beginLevelRendering",
               "desc": "()V",
               "access": [
-                "public"
+                "public",
+                "!static"
               ]
             }
           ]
@@ -112,7 +113,8 @@
               "name": "beginHand",
               "desc": "()V",
               "access": [
-                "public"
+                "public",
+                "!static"
               ]
             }
           ]
@@ -501,7 +503,7 @@
           ]
         },
         {
-          "branch": "limit-break-winefox",
+          "branch": "limit-break-winefox-attacker",
           "kind": "mixin",
           "class": "com/github/yimeng261/maidspell/compat/irons_spellbooks/entity/winefox/MagicalWinefoxBossEntity",
           "method": "mobAttacker",
@@ -512,7 +514,7 @@
           ]
         },
         {
-          "branch": "limit-break-winefox",
+          "branch": "limit-break-winefox-attacker",
           "kind": "mixin",
           "class": "com/github/yimeng261/maidspell/compat/irons_spellbooks/entity/winefox/MagicalWinefoxBossEntity",
           "method": "isChallengerPlayerDamage",
@@ -537,6 +539,43 @@
         }
       ],
       "hooks": [
+        {
+          "branch": "limit-break-youkai-attacker",
+          "kind": "mixin",
+          "class": "dev/xkmc/youkaishomecoming/content/entity/foundation/DamageClampEntity",
+          "method": "hurt",
+          "desc": "(Lnet/minecraft/world/damagesource/DamageSource;F)Z",
+          "anchors": [],
+          "members": [
+            {"kind": "method", "owner": "dev/xkmc/youkaishomecoming/content/entity/foundation/DamageClampEntity", "name": "hurt", "desc": "(Lnet/minecraft/world/damagesource/DamageSource;F)Z", "access": ["!static"]}
+          ]
+        },
+        {
+          "branch": "limit-break-youkai-cooldown",
+          "kind": "mixin",
+          "class": "dev/xkmc/youkaishomecoming/content/entity/foundation/DamageClampEntity",
+          "method": "hurt",
+          "desc": "(Lnet/minecraft/world/damagesource/DamageSource;F)Z",
+          "anchors": [
+            {"type": "INVOKE", "owner": "dev/xkmc/youkaishomecoming/content/entity/youkai/YoukaiFeatureSet", "name": "damageCoolDown", "desc": "()Z"}
+          ],
+          "members": [
+            {"kind": "method", "owner": "dev/xkmc/youkaishomecoming/content/entity/foundation/DamageClampEntity", "name": "hurt", "desc": "(Lnet/minecraft/world/damagesource/DamageSource;F)Z", "access": ["!static"]}
+          ]
+        },
+        {
+          "branch": "limit-break-youkai-clamp",
+          "kind": "mixin",
+          "class": "dev/xkmc/youkaishomecoming/content/entity/foundation/DamageClampEntity",
+          "method": "hurtFinal",
+          "desc": "(Lnet/minecraft/world/damagesource/DamageSource;F)V",
+          "anchors": [
+            {"type": "INVOKE", "owner": "dev/xkmc/youkaishomecoming/content/entity/foundation/DamageClampEntity", "name": "clampDamage", "desc": "(Lnet/minecraft/world/damagesource/DamageSource;F)F"}
+          ],
+          "members": [
+            {"kind": "method", "owner": "dev/xkmc/youkaishomecoming/content/entity/foundation/DamageClampEntity", "name": "hurtFinal", "desc": "(Lnet/minecraft/world/damagesource/DamageSource;F)V", "access": ["!static"]}
+          ]
+        },
         {
           "branch": "limit-break-rumia",
           "kind": "mixin",
@@ -603,7 +642,7 @@
           ]
         },
         {
-          "branch": "limit-break-ghost-ship",
+          "branch": "limit-break-ghost-ship-anchor",
           "kind": "mixin",
           "class": "server/ghostship/AnchorEntity",
           "method": "hurt",
@@ -616,7 +655,7 @@
           ]
         },
         {
-          "branch": "limit-break-ghost-ship",
+          "branch": "limit-break-ghost-ship-anchor",
           "kind": "mixin",
           "class": "server/ghostship/ShipEntity",
           "method": "hurtThroughAnchor",
@@ -626,6 +665,120 @@
           ],
           "members": [
             {"kind": "method", "owner": "server/ghostship/ShipEntity", "name": "hurtThroughAnchor", "desc": "(Lserver/ghostship/AnchorEntity;Lnet/minecraft/world/damagesource/DamageSource;F)Z", "access": ["!static"]}
+          ]
+        }
+      ]
+    },
+    {
+      "modId": "alexscaves",
+      "verified": [
+        {
+          "version": "2.0.10",
+          "jar": "alexscaves-2.0.10.jar",
+          "sha256": "6fad35bf07fcb977aaa32d3fe05bf122150c6a30ed16b057385040207a3b788f",
+          "date": "2026-12-22"
+        }
+      ],
+      "hooks": [
+        {
+          "branch": "limit-break-caves-limb",
+          "kind": "mixin",
+          "class": "com/github/alexmodguy/alexscaves/server/entity/util/ACMultipartEntity",
+          "method": "hurt",
+          "desc": "(Lnet/minecraft/world/damagesource/DamageSource;F)Z",
+          "anchors": [],
+          "members": [
+            {"kind": "method", "owner": "com/github/alexmodguy/alexscaves/server/entity/util/ACMultipartEntity", "name": "hurt", "desc": "(Lnet/minecraft/world/damagesource/DamageSource;F)Z", "access": ["!static"]}
+          ]
+        },
+        {
+          "branch": "limit-break-hullbreaker",
+          "kind": "mixin",
+          "class": "com/github/alexmodguy/alexscaves/server/entity/living/HullbreakerPartEntity",
+          "method": "hurt",
+          "desc": "(Lnet/minecraft/world/damagesource/DamageSource;F)Z",
+          "anchors": [],
+          "members": [
+            {"kind": "method", "owner": "com/github/alexmodguy/alexscaves/server/entity/living/HullbreakerPartEntity", "name": "hurt", "desc": "(Lnet/minecraft/world/damagesource/DamageSource;F)Z", "access": ["!static"]}
+          ]
+        },
+        {
+          "branch": "limit-break-magnetron",
+          "kind": "mixin",
+          "class": "com/github/alexmodguy/alexscaves/server/entity/living/MagnetronPartEntity",
+          "method": "hurt",
+          "desc": "(Lnet/minecraft/world/damagesource/DamageSource;F)Z",
+          "anchors": [],
+          "members": [
+            {"kind": "method", "owner": "com/github/alexmodguy/alexscaves/server/entity/living/MagnetronPartEntity", "name": "hurt", "desc": "(Lnet/minecraft/world/damagesource/DamageSource;F)Z", "access": ["!static"]}
+          ]
+        },
+        {
+          "branch": "limit-break-sauropod",
+          "kind": "mixin",
+          "class": "com/github/alexmodguy/alexscaves/server/entity/living/SauropodPartEntity",
+          "method": "hurt",
+          "desc": "(Lnet/minecraft/world/damagesource/DamageSource;F)Z",
+          "anchors": [],
+          "members": [
+            {"kind": "method", "owner": "com/github/alexmodguy/alexscaves/server/entity/living/SauropodPartEntity", "name": "hurt", "desc": "(Lnet/minecraft/world/damagesource/DamageSource;F)Z", "access": ["!static"]}
+          ]
+        },
+        {
+          "branch": "limit-break-tremorzilla",
+          "kind": "mixin",
+          "class": "com/github/alexmodguy/alexscaves/server/entity/living/TremorzillaPartEntity",
+          "method": "hurt",
+          "desc": "(Lnet/minecraft/world/damagesource/DamageSource;F)Z",
+          "anchors": [],
+          "members": [
+            {"kind": "method", "owner": "com/github/alexmodguy/alexscaves/server/entity/living/TremorzillaPartEntity", "name": "hurt", "desc": "(Lnet/minecraft/world/damagesource/DamageSource;F)Z", "access": ["!static"]}
+          ]
+        }
+      ]
+    },
+    {
+      "modId": "confluence",
+      "verified": [
+        {
+          "version": "1.2.15",
+          "jar": "ConfluenceOtherworld-neoforge-1.2.15-1.21.1-261212.jar",
+          "sha256": "0b8335a9d0ec8bbb18efd2458311d559d29584501080f808969b6833e37c386e",
+          "date": "2026-12-22"
+        }
+      ],
+      "hooks": [
+        {
+          "branch": "limit-break-confluence-target",
+          "kind": "mixin",
+          "class": "org/confluence/mod/common/entity/boss/BaseBoss",
+          "method": "canAttack",
+          "desc": "(Lnet/minecraft/world/entity/LivingEntity;)Z",
+          "anchors": [],
+          "members": [
+            {"kind": "method", "owner": "org/confluence/mod/common/entity/boss/BaseBoss", "name": "canAttack", "desc": "(Lnet/minecraft/world/entity/LivingEntity;)Z", "access": ["!static"]}
+          ]
+        },
+        {
+          "branch": "limit-break-cultist-clone",
+          "kind": "mixin",
+          "class": "org/confluence/mod/common/entity/boss/LunaticCultistClone",
+          "method": "hurt",
+          "desc": "(Lnet/minecraft/world/damagesource/DamageSource;F)Z",
+          "anchors": [],
+          "members": [
+            {"kind": "method", "owner": "org/confluence/mod/common/entity/boss/LunaticCultistClone", "name": "hurt", "desc": "(Lnet/minecraft/world/damagesource/DamageSource;F)Z", "access": ["!static"]}
+          ]
+        },
+        {
+          "branch": "limit-break-hill-of-flesh",
+          "kind": "mixin",
+          "class": "org/confluence/mod/common/entity/boss/HillOfFlesh",
+          "method": "hurt",
+          "desc": "(Lnet/minecraft/world/damagesource/DamageSource;F)Z",
+          "anchors": [],
+          "members": [
+            {"kind": "method", "owner": "org/confluence/mod/common/entity/boss/HillOfFlesh", "name": "hurt", "desc": "(Lnet/minecraft/world/damagesource/DamageSource;F)Z", "access": ["!static"]}
           ]
         }
       ]

@@ -20,12 +20,12 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 @Mixin(targets = "com.github.yimeng261.maidspell.compat.irons_spellbooks.entity.winefox.MagicalWinefoxBossEntity", remap = false)
 abstract class WinefoxStandMixin {
 	// At the result: from a projectile she finds her way back to the Stand by herself.
-	@ModifyReturnValue(method = "mobAttacker", require = 0, at = @At("RETURN"))
+	@ModifyReturnValue(method = "mobAttacker(Lnet/minecraft/world/damagesource/DamageSource;)Lnet/minecraft/world/entity/LivingEntity;", require = 0, at = @At("RETURN"))
 	private static LivingEntity jojo_ripples$noMob(LivingEntity attacker) {
 		return attacker instanceof StandEntity stand && stand.getUser() instanceof Player ? null : attacker;
 	}
 
-	@ModifyExpressionValue(method = "isChallengerPlayerDamage", require = 0, at = @At(value = "INVOKE",
+	@ModifyExpressionValue(method = "isChallengerPlayerDamage(Lnet/minecraft/world/damagesource/DamageSource;)Z", require = 0, at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/world/damagesource/DamageSource;getEntity()Lnet/minecraft/world/entity/Entity;"))
 	private Entity jojo_ripples$userOfTheStand(Entity attacker) {
 		return attacker instanceof StandEntity stand && stand.getUser() instanceof Player user ? user : attacker;

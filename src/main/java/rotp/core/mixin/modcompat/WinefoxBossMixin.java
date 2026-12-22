@@ -28,7 +28,7 @@ abstract class WinefoxBossMixin implements LimitBreakingHits.CombatHistory {
 		return !isPhaseTwo();
 	}
 
-	@ModifyExpressionValue(method = "hurtGuarded", require = 0, at = @At(value = "INVOKE",
+	@ModifyExpressionValue(method = "hurtGuarded(Lnet/minecraft/world/damagesource/DamageSource;F)Z", require = 0, at = @At(value = "INVOKE",
 			target = "Lcom/github/yimeng261/maidspell/compat/irons_spellbooks/entity/winefox/WinefoxBossHealthController;wouldBlockHitInterval(Lcom/github/yimeng261/maidspell/compat/irons_spellbooks/entity/winefox/MagicalWinefoxBossEntity;)Z"))
 	private boolean jojo_ripples$betweenHits(boolean blocked, DamageSource source, float amount) {
 		return blocked && !LimitBreakingHits.breaksRefusal((LivingEntity) (Object) this, source);

@@ -649,12 +649,33 @@ public final class LimitBreakingGameTests {
 	@GameTest(template = "empty", batch = BATCH)
 	public static void limitBreakMixinsNeedTheirMods(GameTestHelper helper) {
 		var plugin = new RipplesMixinConfigPlugin();
-		for (String[] pair : new String[][] { { "youkaishomecoming", "YoukaiRumiaMixin" }, { "discerning_the_eldritch", "AscendedOneCapMixin" },
-				{ "ghost_ship", "GhostShipCutMixin" }, { "ghost_ship", "GhostShipAnchorMixin" }, { "touhou_little_maid_spell", "WinefoxBossMixin" },
-				{ "touhou_little_maid_spell", "WinefoxHealthMixin" }, { "touhou_little_maid_spell", "WinefoxStandMixin" } }) {
-			boolean installed = ModList.get().isLoaded(pair[0]);
-			helper.assertTrue(plugin.shouldApplyMixin("", "rotp.core.mixin.modcompat." + pair[1]) == installed,
-					pair[1] + " does not follow " + pair[0] + ", installed: " + installed);
+		String caves = "com.github.alexmodguy.alexscaves.server.entity.";
+		String confluence = "org.confluence.mod.common.entity.boss.";
+		String youkai = "dev.xkmc.youkaishomecoming.content.entity.";
+		String winefox = "com.github.yimeng261.maidspell.compat.irons_spellbooks.entity.winefox.";
+		for (String[] hook : new String[][] {
+				{ "alexscaves", "AlexCavesPartMixin", caves + "util.ACMultipartEntity" },
+				{ "alexscaves", "AlexCavesPartMixin", caves + "living.HullbreakerPartEntity" },
+				{ "alexscaves", "AlexCavesPartMixin", caves + "living.MagnetronPartEntity" },
+				{ "alexscaves", "AlexCavesPartMixin", caves + "living.SauropodPartEntity" },
+				{ "alexscaves", "AlexCavesPartMixin", caves + "living.TremorzillaPartEntity" },
+				{ "confluence", "ConfluenceBossMixin", confluence + "BaseBoss" },
+				{ "confluence", "ConfluenceCultistCloneMixin", confluence + "LunaticCultistClone" },
+				{ "confluence", "ConfluenceHillOfFleshMixin", confluence + "HillOfFlesh" },
+				{ "youkaishomecoming", "YoukaiStandHitMixin", youkai + "foundation.DamageClampEntity" },
+				{ "youkaishomecoming", "YoukaiCooldownMixin", youkai + "foundation.DamageClampEntity" },
+				{ "youkaishomecoming", "YoukaiDamageClampMixin", youkai + "foundation.DamageClampEntity" },
+				{ "youkaishomecoming", "YoukaiRumiaMixin", youkai + "characters.rumia.RumiaEntity" },
+				{ "discerning_the_eldritch", "AscendedOneCapMixin", "net.acetheeldritchking.discerning_the_eldritch.events.ServerEvents" },
+				{ "ghost_ship", "GhostShipCutMixin", "server.ghostship.GhostShipMod" },
+				{ "ghost_ship", "GhostShipAnchorMixin", "server.ghostship.AnchorEntity" },
+				{ "ghost_ship", "GhostShipAnchorMixin", "server.ghostship.ShipEntity" },
+				{ "touhou_little_maid_spell", "WinefoxBossMixin", winefox + "MagicalWinefoxBossEntity" },
+				{ "touhou_little_maid_spell", "WinefoxHealthMixin", winefox + "WinefoxBossHealthController" },
+				{ "touhou_little_maid_spell", "WinefoxStandMixin", winefox + "MagicalWinefoxBossEntity" } }) {
+			boolean installed = ModList.get().isLoaded(hook[0]);
+			helper.assertTrue(plugin.shouldApplyMixin(hook[2], "rotp.core.mixin.modcompat." + hook[1]) == installed,
+					hook[1] + " on " + hook[2] + " does not follow " + hook[0] + ", installed: " + installed);
 		}
 		helper.succeed();
 	}

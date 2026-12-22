@@ -4,19 +4,29 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
-import java.util.function.Supplier;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.core.LogEvent;
 import org.apache.logging.log4j.core.Logger;
 import org.apache.logging.log4j.core.appender.AbstractAppender;
 import org.apache.logging.log4j.core.config.Property;
+import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
-import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.Type;
+import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.InsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
@@ -25,226 +35,271 @@ import org.objectweb.asm.tree.MethodNode;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 
 import rotp.core.modcompat.RenderHook;
 
-/** The guarded mixins on other mods are applied when every place they need is there, and otherwise left out as a group. */
+/**
+ * A mixin on another mod's class is applied only while that mod has every place the mixin names. A changed mod loses the hook
+ * that was changed, with one line in the log, and keeps all others.
+ */
 public final class OptionalMixinGuardSmokeTest {
-	private static final String SOURCE = "net/minecraft/world/damagesource/DamageSource";
-	private static final String ENTITY = "()Lnet/minecraft/world/entity/Entity;";
-	private static final String HURT = "(L" + SOURCE + ";F)Z";
-	private static final String DAMAGE_PRE = "(Lnet/neoforged/neoforge/event/entity/living/LivingDamageEvent$Pre;)V";
-	private static final String SHIP = "server/ghostship/";
-	private static final String WINEFOX = "com/github/yimeng261/maidspell/compat/irons_spellbooks/entity/winefox/";
-	private static final String BOSS = WINEFOX + "MagicalWinefoxBossEntity";
-	private static final String HEALTH = WINEFOX + "WinefoxBossHealthController";
-	private static final String IRIS = "net/irisshaders/iris/";
-	private static final String LEVEL = "net/minecraft/client/multiplayer/ClientLevel";
-	private static final String RENDERER = IRIS + "pipeline/CompositeRenderer";
-	private static final List<String> SKY = List.of("client.render.IrisCelestialSkyPresentationMixin", "client.render.IrisWorldTimeSkyPresentationMixin");
-	private static final List<String> COMPOSITE = List.of("client.render.CosmosIrisCompositeMixin");
-	private static final List<String> SHIP_MIXINS = List.of("modcompat.GhostShipCutMixin", "modcompat.GhostShipAnchorMixin");
-	private static final List<String> WINEFOX_MIXINS = List.of("modcompat.WinefoxBossMixin", "modcompat.WinefoxHealthMixin", "modcompat.WinefoxStandMixin");
-	private static final List<String> WARNINGS = new ArrayList<>();
+	private static final String MIXINS = "rotp.core.mixin.";
+	private static final List<String> NO_MOD = List.of("net.minecraft.", "com.mojang.", "net.neoforged.", "rotp.");
+	private static final Map<String, String> MODS = Map.of(
+			"com.github.alexmodguy.alexscaves.", "alexscaves",
+			"org.confluence.mod.", "confluence",
+			"dev.xkmc.youkaishomecoming.", "youkaishomecoming",
+			"net.acetheeldritchking.discerning_the_eldritch.", "discerning_the_eldritch",
+			"server.ghostship.", "ghost_ship",
+			"com.github.yimeng261.maidspell.", "touhou_little_maid_spell",
+			"net.irisshaders.iris.", "iris");
+	/** One of the two alone would leave the boss or the sky half changed. */
+	private static final List<Set<String>> TOGETHER = List.of(
+			Set.of("modcompat.WinefoxBossMixin", "modcompat.WinefoxHealthMixin"),
+			Set.of("client.render.IrisCelestialSkyPresentationMixin", "client.render.IrisWorldTimeSkyPresentationMixin"));
+	/** One handler serves both classes of the ship, and each class has only its own method for it. */
+	private static final Set<String> NOT_NEEDED = Set.of("server.ghostship.AnchorEntity#hurtThroughAnchor", "server.ghostship.ShipEntity#hurt");
+	/** The calls made without an object, which the annotations do not say. */
+	private static final Set<String> STATIC_CALLS = Set.of("basicDamageCap", "wouldBlockHitInterval", "isWithinHitInterval", "restore");
+
+	private static final List<Place> PLACES = new ArrayList<>();
+	private static final List<String> SAID = new ArrayList<>();
+	private static final Set<String> WRONG = new LinkedHashSet<>();
+
+	/** A method of another mod that a mixin names, and the call in it the mixin hangs on, or null. */
+	private record Place(String mixin, String target, String name, String desc, boolean isStatic, String call) {
+		String owner() {
+			return target.replace('.', '/');
+		}
+
+		boolean names(String method, String itsDesc) {
+			return (name.equals("*") || name.equals(method)) && desc.equals(itsDesc);
+		}
+
+		boolean sameMethod(Place other) {
+			return target.equals(other.target) && name.equals(other.name) && desc.equals(other.desc);
+		}
+
+		/** What can be lost alone. Each limb of Alex's Caves is a creature part of its own. */
+		String hook() {
+			return mixin.equals("modcompat.AlexCavesPartMixin") ? target
+					: TOGETHER.stream().filter(mixins -> mixins.contains(mixin)).map(Set::toString).findAny().orElse(mixin);
+		}
+	}
 
 	private OptionalMixinGuardSmokeTest() {}
 
 	public static void main(String[] args) throws IOException {
+		listen();
+		readMixins();
+		stopAtFaults();
+		var list = JsonParser.parseString(Files.readString(Path.of("src/main/resources/META-INF/hooks/jojo_ripples.json"))).getAsJsonObject();
+		checkHookList(list);
+		stopAtFaults();
+		expect("Every mod is there", mod -> true, new Classes(), place -> true, Set.of());
+		for (String mod : MODS.values()) {
+			var classes = new Classes();
+			expect("Only " + mod + " is there", mod::equals, classes, place -> mod(place.target).equals(mod), Set.of());
+			if (classes.read.stream().anyMatch(name -> !mod(name).equals(mod))) WRONG.add("Only " + mod + " is there, but it read " + classes.read);
+		}
+		for (Place place : PLACES) {
+			String method = place.target + "#" + place.name + place.desc;
+			changed(list, place.target + " has moved", other -> other.target.equals(place.target), classes -> classes.nodes.remove(place.target));
+			changed(list, method + " has another name", other -> !place.name.equals("*") && place.sameMethod(other), classes -> classes.method(place).name += "New");
+			changed(list, method + " has another parameter", place::sameMethod, classes -> classes.method(place).desc = place.desc.replace(")", "I)"));
+			changed(list, method + " is static now, or no longer", place::sameMethod, classes -> classes.method(place).access ^= Opcodes.ACC_STATIC);
+			changed(list, method + " has no code", place::sameMethod, classes -> classes.method(place).instructions.clear());
+			changed(list, method + " stands behind an overload", other -> false, classes -> classes.nodes.get(place.target).methods
+					.addFirst(new MethodNode(place.isStatic ? 0 : Opcodes.ACC_STATIC, place.name, "(I)V", null, null)));
+			if (place.call != null) {
+				changed(list, method + " no longer calls " + place.call, other -> place.sameMethod(other) && place.call.equals(other.call),
+						classes -> classes.call(place).name += "New");
+			}
+		}
+		stopAtFaults();
+		System.out.println("OptionalMixinGuardSmokeTest passed: " + PLACES.size() + " places of " + MODS.size() + " mods");
+	}
+
+	private static void stopAtFaults() {
+		if (!WRONG.isEmpty()) throw new AssertionError(WRONG.size() + " faults:\n" + String.join("\n", WRONG));
+	}
+
+	private static void changed(JsonObject list, String what, Predicate<Place> hit, Consumer<Classes> change) {
+		var classes = new Classes();
+		change.accept(classes);
+		Set<String> lost = PLACES.stream().filter(hit).map(Place::hook).collect(Collectors.toSet());
+		expect(what, mod -> true, classes, place -> !lost.contains(place.hook()),
+				PLACES.stream().filter(hit).map(place -> branch(list, place)).collect(Collectors.toSet()));
+	}
+
+	/** Asks what Mixin asks at the start of the game. */
+	private static void expect(String what, Predicate<String> installed, Classes classes, Predicate<Place> applied, Set<String> branches) {
+		SAID.clear();
+		var plugin = new RipplesMixinConfigPlugin(installed, classes::read);
+		for (Place place : PLACES) {
+			if (plugin.shouldApplyMixin(place.target, MIXINS + place.mixin) != applied.test(place)) {
+				WRONG.add(what + ": " + place.mixin + (applied.test(place) ? " was left out of " : " was applied to ") + place.target);
+			}
+		}
+		if (!SAID.stream().map(line -> line.replaceAll(".*hook unavailable: (\\S+) -> .*", "$1")).sorted().toList()
+				.equals(branches.stream().sorted().toList())) {
+			WRONG.add(what + ": one line for each of " + branches + " was due, said " + SAID);
+		}
+	}
+
+	private static void listen() {
 		var appender = new AbstractAppender("hooks", null, null, true, Property.EMPTY_ARRAY) {
 			@Override
 			public void append(LogEvent event) {
-				WARNINGS.add(event.getMessage().getFormattedMessage());
+				SAID.add(event.getMessage().getFormattedMessage());
 			}
 		};
 		appender.start();
 		var log = (Logger) LogManager.getLogger(RenderHook.class);
 		log.addAppender(appender);
 		log.setAdditive(false);
-		boss("youkaishomecoming", List.of("modcompat.YoukaiRumiaMixin"), OptionalMixinGuardSmokeTest::youkaiMod);
-		boss("discerning_the_eldritch", List.of("modcompat.AscendedOneCapMixin"), OptionalMixinGuardSmokeTest::eldritchMod);
-		boss("ghost_ship", SHIP_MIXINS, OptionalMixinGuardSmokeTest::shipMod);
-		boss("touhou_little_maid_spell", WINEFOX_MIXINS, OptionalMixinGuardSmokeTest::winefoxMod);
-		together();
-		hookList();
-		iris();
-		System.out.println("OptionalMixinGuardSmokeTest passed");
 	}
 
-	/** The classes hold nothing but what the mixins need, so whatever is taken away must take all of them out. */
-	private static void boss(String mod, List<String> mixins, Supplier<Classes> classes) {
-		boss(mod::equals, mixins, classes.get(), mixins.size(), 0, mod + ", complete");
-		boss(id -> false, mixins, new Classes(), 0, 0, mod + ", not installed");
-		for (String owner : classes.get().nodes.keySet()) {
-			var moved = classes.get();
-			moved.nodes.remove(owner);
-			boss(mod::equals, mixins, moved, 0, 1, mod + " without " + owner);
-			for (int i = 0; i < classes.get().nodes.get(owner).methods.size(); i++) {
-				var gone = classes.get();
-				var method = gone.nodes.get(owner).methods.remove(i);
-				boss(mod::equals, mixins, gone, 0, 1, mod + " without " + method.name);
-				var otherKind = classes.get();
-				otherKind.nodes.get(owner).methods.get(i).access ^= Opcodes.ACC_STATIC;
-				boss(mod::equals, mixins, otherKind, 0, 1, mod + " with " + method.name + " no longer static, or static now");
-				for (int j = 0; j < method.instructions.size(); j++) {
-					if (!(method.instructions.get(j) instanceof MethodInsnNode call)) continue;
-					var changed = classes.get();
-					var code = changed.nodes.get(owner).methods.get(i).instructions;
-					code.remove(code.get(j));
-					boss(mod::equals, mixins, changed, 0, 1, mod + " with " + method.name + " no longer calling " + call.name);
+	private static void readMixins() throws IOException {
+		var list = JsonParser.parseString(Files.readString(Path.of("src/main/resources/jojo_ripples.mixins.json"))).getAsJsonObject();
+		for (String side : List.of("mixins", "client", "server")) {
+			if (!list.has(side)) continue;
+			for (JsonElement mixin : list.getAsJsonArray(side)) readMixin(mixin.getAsString());
+		}
+		// The composite needs more than the mixin names: the pack's own draw, over which it is laid.
+		PLACES.add(new Place("client.render.CosmosIrisCompositeMixin", "net.irisshaders.iris.pipeline.IrisRenderingPipeline",
+				"finalizeLevelRendering", "()V", false, "Lnet/irisshaders/iris/pipeline/CompositeRenderer;renderAll()V"));
+	}
+
+	private static void readMixin(String mixin) throws IOException {
+		var node = new ClassNode();
+		try (var in = OptionalMixinGuardSmokeTest.class.getResourceAsStream("/" + (MIXINS + mixin).replace('.', '/') + ".class")) {
+			new ClassReader(in).accept(node, ClassReader.SKIP_CODE);
+		}
+		var targets = annotations(node.visibleAnnotations, node.invisibleAnnotations).filter(a -> a.desc.endsWith("/Mixin;"))
+				.flatMap(a -> Stream.concat(values(a, "targets").stream(), values(a, "value").stream().map(type -> ((Type) type).getClassName())))
+				.map(name -> name.toString().replace('/', '.')).filter(name -> NO_MOD.stream().noneMatch(name::startsWith)).toList();
+		for (String target : targets) {
+			int before = PLACES.size();
+			for (MethodNode handler : node.methods) {
+				boolean isStatic = (handler.access & Opcodes.ACC_STATIC) != 0;
+				for (AnnotationNode annotation : annotations(handler.visibleAnnotations, handler.invisibleAnnotations).toList()) {
+					if (annotation.desc.matches(".*/(Shadow|Overwrite);")) PLACES.add(new Place(mixin, target, handler.name, handler.desc, isStatic, null));
+					for (Object selector : values(annotation, "method")) {
+						String[] parts = selector.toString().split("(?=\\()", 2);
+						if (parts.length < 2 || !parts[0].matches("\\*|[\\w$]+")) {
+							WRONG.add(mixin + " takes the first method of the name " + selector + ", whatever its parameters are");
+							continue;
+						}
+						if (NOT_NEEDED.contains(target + "#" + parts[0])) continue;
+						var calls = values(annotation, "at").stream().map(at -> values((AnnotationNode) at, "target").stream().findAny().orElse(null)).toList();
+						for (Object call : calls.isEmpty() ? Collections.singletonList(null) : calls) {
+							PLACES.add(new Place(mixin, target, parts[0], parts[1], isStatic, (String) call));
+						}
+					}
 				}
 			}
+			if (node.fields.stream().anyMatch(field -> annotations(field.visibleAnnotations, field.invisibleAnnotations).anyMatch(a -> a.desc.endsWith("/Shadow;")))) {
+				WRONG.add(mixin + " needs a field of " + target + ", which the guards cannot ask for");
+			}
+			if (PLACES.size() == before) WRONG.add(mixin + " names no place in " + target + " that a guard can ask for");
 		}
 	}
 
-	private static void boss(Predicate<String> installed, List<String> mixins, Classes classes, int applied, int warnings, String message) {
-		WARNINGS.clear();
-		var guard = new BossMixinGuard(installed, classes::read);
-		long count = mixins.stream().filter(guard::shouldApply).count();
-		check(count == applied && WARNINGS.size() == warnings && WARNINGS.stream().allMatch(line -> line.contains("hook unavailable: limit-break-")),
-				message + ": " + count + " of " + mixins.size() + " mixins applied, said " + WARNINGS);
+	private static Stream<AnnotationNode> annotations(List<AnnotationNode> visible, List<AnnotationNode> invisible) {
+		return Stream.of(visible, invisible).filter(list -> list != null).flatMap(List::stream);
 	}
 
-	private static void together() {
-		var all = new Classes();
-		for (Classes mod : List.of(youkaiMod(), eldritchMod(), shipMod(), winefoxMod())) all.nodes.putAll(mod.nodes);
-		all.nodes.get(SHIP + "GhostShipMod").methods.getFirst().name = "lambda$new$31";
-		boss(id -> true, SHIP_MIXINS, all, 2, 0, "The number the compiler gave the ship's handler");
-		all.nodes.remove(SHIP + "AnchorEntity");
-		boss(id -> true, List.of("modcompat.YoukaiRumiaMixin", "modcompat.AscendedOneCapMixin", "modcompat.GhostShipCutMixin",
-				"modcompat.GhostShipAnchorMixin", "modcompat.WinefoxStandMixin", "damage.LivingLimitMixin"), all, 4, 1, "Only the ship has changed");
+	private static List<?> values(AnnotationNode annotation, String key) {
+		int at = annotation.values == null ? -1 : annotation.values.indexOf(key);
+		if (at < 0) return List.of();
+		return annotation.values.get(at + 1) instanceof List<?> list ? list : List.of(annotation.values.get(at + 1));
 	}
 
-	private static Classes youkaiMod() {
-		var mod = new Classes();
-		mod.add("dev/xkmc/youkaishomecoming/content/entity/characters/rumia/RumiaEntity", 0, "hurt", HURT,
-				call(Opcodes.INVOKEVIRTUAL, SOURCE, "is", "(Lnet/minecraft/tags/TagKey;)Z"));
-		return mod;
-	}
-
-	private static Classes eldritchMod() {
-		var mod = new Classes();
-		mod.add("net/acetheeldritchking/discerning_the_eldritch/events/ServerEvents", Opcodes.ACC_STATIC, "livingDamageEventPre", DAMAGE_PRE,
-				call(Opcodes.INVOKESTATIC, "net/acetheeldritchking/aces_spell_utils/utils/ASUtils", "basicDamageCap", "(FFF)F"));
-		return mod;
-	}
-
-	private static Classes shipMod() {
-		var mod = new Classes();
-		mod.add(SHIP + "GhostShipMod", Opcodes.ACC_STATIC, "lambda$new$14", DAMAGE_PRE,
-				call(Opcodes.INVOKEVIRTUAL, SHIP + "ShipEntity", "receivingAnchorDamage", "()Z"));
-		mod.add(SHIP + "AnchorEntity", 0, "hurt", HURT, call(Opcodes.INVOKEVIRTUAL, SOURCE, "getEntity", ENTITY));
-		mod.add(SHIP + "ShipEntity", 0, "hurtThroughAnchor", "(L" + SHIP + "AnchorEntity;L" + SOURCE + ";F)Z",
-				call(Opcodes.INVOKEVIRTUAL, SOURCE, "getEntity", ENTITY));
-		return mod;
-	}
-
-	private static Classes winefoxMod() {
-		String ask = "(L" + BOSS + ";)Z";
-		var mod = new Classes();
-		mod.add(BOSS, 0, "isPhaseTwo", "()Z");
-		mod.add(BOSS, 0, "isTransitioning", "()Z");
-		mod.add(BOSS, 0, "hurtGuarded", HURT, call(Opcodes.INVOKESTATIC, HEALTH, "wouldBlockHitInterval", ask));
-		mod.add(BOSS, Opcodes.ACC_STATIC, "mobAttacker", "(L" + SOURCE + ";)Lnet/minecraft/world/entity/LivingEntity;");
-		mod.add(BOSS, 0, "isChallengerPlayerDamage", "(L" + SOURCE + ";)Z", call(Opcodes.INVOKEVIRTUAL, SOURCE, "getEntity", ENTITY));
-		mod.add(HEALTH, Opcodes.ACC_STATIC, "write", "(L" + BOSS + ";F)V",
-				call(Opcodes.INVOKESTATIC, HEALTH, "isWithinHitInterval", ask),
-				call(Opcodes.INVOKESTATIC, HEALTH, "restore", "(L" + BOSS + ";FFL" + HEALTH + "$Cause;)V"));
-		return mod;
+	private static String mod(String target) {
+		return MODS.entrySet().stream().filter(mod -> target.startsWith(mod.getKey())).map(Map.Entry::getValue).findAny()
+				.orElseThrow(() -> new AssertionError(target + " belongs to a mod this test does not know"));
 	}
 
 	/** After an update of one of these mods, hook_check.py asks its jar for what this list says. */
-	private static void hookList() throws IOException {
-		var hosts = JsonParser.parseString(Files.readString(Path.of("src/main/resources/META-INF/hooks/jojo_ripples.json")))
-				.getAsJsonObject().getAsJsonArray("hosts").asList();
-		for (var branch : BossMixinGuard.BRANCHES) {
-			for (var hook : branch.hooks()) {
-				check(hosts.stream().map(JsonElement::getAsJsonObject).filter(host -> text(host, "modId").equals(branch.modId()))
-						.flatMap(host -> host.getAsJsonArray("hooks").asList().stream()).map(JsonElement::getAsJsonObject)
-						.anyMatch(entry -> text(entry, "branch").equals(branch.name()) && lists(entry, hook)),
-						"The hook list lacks " + branch.modId() + ": " + hook.owner() + "#" + hook.name() + hook.desc() + ", " + hook.anchorLabel());
+	private static void checkHookList(JsonObject list) {
+		for (Place place : PLACES) {
+			if (row(list, place) == null) WRONG.add("The hook list lacks " + mod(place.target) + ": " + place);
+		}
+		for (String mod : MODS.values()) {
+			for (JsonObject row : rows(list, mod).toList()) {
+				if (PLACES.stream().noneMatch(place -> row == row(list, place))) WRONG.add("The hook list names what no mixin needs: " + row);
 			}
 		}
 	}
 
-	private static boolean lists(JsonObject entry, HookTarget hook) {
-		return entry.getAsJsonArray("members").asList().stream().map(JsonElement::getAsJsonObject)
-				.anyMatch(member -> text(member, "owner").equals(hook.owner()) && text(member, "desc").equals(hook.desc())
-						&& (hook.name().equals(HookTarget.ANY_NAME) || text(member, "name").equals(hook.name()))
-						&& member.getAsJsonArray("access").toString().equals(hook.isStatic() ? "[\"static\"]" : "[\"!static\"]"))
-				&& (hook.anchorLabel().equals("code") || entry.getAsJsonArray("anchors").asList().stream().map(JsonElement::getAsJsonObject)
-				.anyMatch(anchor -> hook.anchorLabel().equals(text(anchor, "type") + " " + text(anchor, "owner") + "#" + text(anchor, "name") + text(anchor, "desc"))));
+	private static String branch(JsonObject list, Place place) {
+		var row = row(list, place);
+		return row == null ? "(not in the hook list)" : text(row, "branch");
+	}
+
+	/** Two hooks can lie in one method. The one without a call has the row without an anchor. */
+	private static JsonObject row(JsonObject list, Place place) {
+		return rows(list, mod(place.target)).filter(row -> lists(row, place)).min(Comparator.comparing(row -> objects(row, "anchors").count())).orElse(null);
+	}
+
+	private static Stream<JsonObject> rows(JsonObject list, String mod) {
+		return objects(list, "hosts").filter(host -> text(host, "modId").equals(mod)).flatMap(host -> objects(host, "hooks"))
+				.filter(row -> text(row, "kind").equals("mixin"));
+	}
+
+	private static boolean lists(JsonObject row, Place place) {
+		return objects(row, "members").anyMatch(member -> text(member, "owner").equals(place.owner()) && place.names(text(member, "name"), text(member, "desc"))
+						&& member.getAsJsonArray("access").contains(new JsonPrimitive(place.isStatic ? "static" : "!static")))
+				&& (place.call == null || text(row, "class").equals(place.owner()) && place.names(text(row, "method"), text(row, "desc"))
+						&& objects(row, "anchors").anyMatch(anchor -> place.call.equals("L" + text(anchor, "owner") + ";" + text(anchor, "name") + text(anchor, "desc"))));
+	}
+
+	private static Stream<JsonObject> objects(JsonObject object, String key) {
+		return object.has(key) ? object.getAsJsonArray(key).asList().stream().map(JsonElement::getAsJsonObject) : Stream.empty();
 	}
 
 	private static String text(JsonObject object, String key) {
 		return object.get(key).getAsString();
 	}
 
-	private static void iris() {
-		check(iris(true, SKY, irisMod()) == 2 && iris(true, COMPOSITE, irisMod()) == 1, "A complete Iris must take every mixin");
-		check(iris(false, SKY, irisMod()) == 0 && iris(false, COMPOSITE, irisMod()) == 0, "Without Iris no mixin may be applied");
-		check(iris(true, SKY, irisMod().withoutCall("getTimeOfDay")) == 0
-				&& iris(true, COMPOSITE, irisMod().withoutCall("getTimeOfDay")) == 1, "The sky and the composite are guarded apart");
-		check(iris(true, SKY, irisMod().withoutCall("renderAll")) == 2
-				&& iris(true, COMPOSITE, irisMod().withoutCall("renderAll")) == 0, "The composite mixin was applied without its call");
-		check(iris(true, SKY, irisMod().without("getWorldDayTime")) == 0, "A sky mixin was applied without the day time");
-	}
-
-	private static long iris(boolean present, List<String> mixins, Classes classes) {
-		var guard = new IrisRenderMixinGuard(() -> present, classes::read);
-		return mixins.stream().filter(guard::shouldApply).count();
-	}
-
-	private static Classes irisMod() {
-		var mod = new Classes();
-		for (String owner : List.of("uniforms/CelestialUniforms", "shadows/ShadowRenderer")) {
-			mod.add(IRIS + owner, Opcodes.ACC_STATIC, "getSkyAngle", "()F", call(Opcodes.INVOKEVIRTUAL, LEVEL, "getTimeOfDay", "(F)F"));
-		}
-		mod.add(IRIS + "uniforms/WorldTimeUniforms", Opcodes.ACC_STATIC, "getWorldDayTime", "()I", new InsnNode(Opcodes.IRETURN));
-		mod.add(IRIS + "pipeline/IrisRenderingPipeline", 0, "finalizeLevelRendering", "()V",
-				call(Opcodes.INVOKEVIRTUAL, RENDERER, "renderAll", "()V"));
-		return mod;
-	}
-
-	private static MethodInsnNode call(int opcode, String owner, String name, String desc) {
-		return new MethodInsnNode(opcode, owner, name, desc, false);
-	}
-
+	/** The mods, with nothing in them but the places the mixins need. */
 	private static final class Classes {
 		final Map<String, ClassNode> nodes = new HashMap<>();
+		final Set<String> read = new TreeSet<>();
 
-		ClassNode read(String name) throws ClassNotFoundException {
-			ClassNode node = nodes.get(name.replace('.', '/'));
-			if (node == null) throw new ClassNotFoundException(name);
-			return node;
-		}
-
-		void add(String owner, int access, String name, String desc, AbstractInsnNode... code) {
-			var method = new MethodNode(access, name, desc, null, null);
-			for (AbstractInsnNode insn : code) method.instructions.add(insn);
-			method.instructions.add(new InsnNode(Opcodes.NOP));
-			var node = nodes.computeIfAbsent(owner, key -> new ClassNode());
-			node.name = owner;
-			node.methods.add(method);
-		}
-
-		Classes without(String name) {
-			nodes.values().forEach(node -> node.methods.removeIf(method -> method.name.equals(name)));
-			return this;
-		}
-
-		Classes withoutCall(String name) {
-			for (ClassNode node : nodes.values()) {
-				for (MethodNode method : node.methods) {
-					for (AbstractInsnNode insn : method.instructions.toArray()) {
-						if (insn instanceof MethodInsnNode call && call.name.equals(name)) method.instructions.remove(insn);
-					}
+		Classes() {
+			for (Place place : PLACES) {
+				var node = nodes.computeIfAbsent(place.target, name -> new ClassNode());
+				node.name = place.owner();
+				var method = method(place);
+				if (method == null) {
+					method = new MethodNode(place.isStatic ? Opcodes.ACC_STATIC : 0, place.name.equals("*") ? "lambda$new$14" : place.name, place.desc, null, null);
+					method.instructions.add(new InsnNode(Type.getReturnType(place.desc).getOpcode(Opcodes.IRETURN)));
+					node.methods.add(method);
+				}
+				if (place.call != null) {
+					String[] parts = place.call.substring(1).split(";|(?=\\()", 3);
+					method.instructions.insert(new MethodInsnNode(STATIC_CALLS.contains(parts[1]) ? Opcodes.INVOKESTATIC : Opcodes.INVOKEVIRTUAL,
+							parts[0], parts[1], parts[2], false));
 				}
 			}
-			return this;
 		}
-	}
 
-	private static void check(boolean condition, String message) {
-		if (!condition) throw new AssertionError(message);
+		ClassNode read(String name) throws ClassNotFoundException {
+			read.add(name);
+			if (!nodes.containsKey(name)) throw new ClassNotFoundException(name);
+			return nodes.get(name);
+		}
+
+		MethodNode method(Place place) {
+			return nodes.get(place.target).methods.stream().filter(method -> place.names(method.name, method.desc)).findAny().orElse(null);
+		}
+
+		MethodInsnNode call(Place place) {
+			return Arrays.stream(method(place).instructions.toArray()).filter(MethodInsnNode.class::isInstance).map(MethodInsnNode.class::cast)
+					.filter(call -> place.call.equals("L" + call.owner + ";" + call.name + call.desc)).findAny().orElseThrow();
+		}
 	}
 }

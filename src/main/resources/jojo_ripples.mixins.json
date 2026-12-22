@@ -20,6 +20,8 @@
     "damage.MobLimitMixin",
     "damage.PlayerLimitMixin",
     "modcompat.YoukaiDamageClampMixin",
+    "modcompat.YoukaiStandHitMixin",
+    "modcompat.YoukaiCooldownMixin",
     "modcompat.YoukaiRumiaMixin",
     "modcompat.WinefoxBossMixin",
     "modcompat.WinefoxHealthMixin",

@@ -13,7 +13,7 @@ import rotp.core.api.damage.LimitBreakingHits;
 @Pseudo
 @Mixin(targets = "net.acetheeldritchking.discerning_the_eldritch.events.ServerEvents", remap = false)
 abstract class AscendedOneCapMixin {
-	@ModifyExpressionValue(method = "livingDamageEventPre", require = 0, at = @At(value = "INVOKE",
+	@ModifyExpressionValue(method = "livingDamageEventPre(Lnet/neoforged/neoforge/event/entity/living/LivingDamageEvent$Pre;)V", require = 0, at = @At(value = "INVOKE",
 			target = "Lnet/acetheeldritchking/aces_spell_utils/utils/ASUtils;basicDamageCap(FFF)F"))
 	private static float jojo_ripples$wholeHit(float capped, LivingDamageEvent.Pre event) {
 		return LimitBreakingHits.active(event.getEntity(), event.getSource()) ? Math.max(capped, event.getNewDamage()) : capped;

@@ -14,7 +14,7 @@ import rotp.core.api.damage.LimitBreakingHits;
 @Mixin(targets = "server.ghostship.GhostShipMod", remap = false)
 abstract class GhostShipCutMixin {
 	// Its handler is a lambda, whose name is the compiler's.
-	@ModifyExpressionValue(method = "desc=/^\\(L[^;]*LivingDamageEvent\\$Pre;\\)V$/", require = 0, at = @At(value = "INVOKE",
+	@ModifyExpressionValue(method = "*(Lnet/neoforged/neoforge/event/entity/living/LivingDamageEvent$Pre;)V", require = 0, at = @At(value = "INVOKE",
 			target = "Lserver/ghostship/ShipEntity;receivingAnchorDamage()Z"))
 	private static boolean jojo_ripples$wholeHit(boolean whole, LivingDamageEvent.Pre event) {
 		return whole || LimitBreakingHits.active(event.getEntity(), event.getSource());
