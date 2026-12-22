@@ -22,6 +22,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -30,6 +31,7 @@ import rotp.core.customobjects.entity_projectile.SpaceRipperStingyEyesEntity;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.hamon.ModHamonSkills;
 import rotp.core.impl.powers.hamon.abilities.HamonAbilityHelpers;
+import rotp.core.impl.powers.hamon.entity.HamonBlockChargeEntity;
 import rotp.core.impl.powers.hamon.entity.HamonProjectileShieldEntity;
 import rotp.core.impl.powers.hamon.entity.HamonSendoOverdriveEntity;
 import rotp.core.impl.powers.pillarman.PillarmanData;
@@ -39,6 +41,7 @@ import rotp.core.impl.powers.vampirism.VampirismData;
 import rotp.core.impl.powers.vampirism.VampirismState;
 import rotp.core.impl.powers.vampirism.entity.HungryZombieEntity;
 import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.init.ModEntityTypes;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.network.s2c.TrHamonParticlesPacket;
 import rotp.core.powersystem.PowerClass;
@@ -57,6 +60,13 @@ import rotp.core.subsystems.target.ActionTarget;
 public final class NonStandPowerBodyScaleGameTests {
 	private static final String BATCH = "non_stand_power_body_scale";
 	private static final double HALF_SIZE_REACH = Math.pow(0.5, 0.75);
+
+	// reach: areas and melee reach; strength: flat damage
+	private record Size(double body, double reach, double strength) {}
+
+	private static final Size HALF = new Size(0.5, 0.59460356, 0.5);
+	private static final Size NATURAL = new Size(1, 1, 1);
+	private static final Size DOUBLE = new Size(2, 1.6817928, 1.8528482);
 
 	private NonStandPowerBodyScaleGameTests() {}
 
@@ -120,13 +130,119 @@ public final class NonStandPowerBodyScaleGameTests {
 				wave.tick();
 				scene.near(wave.radius, radius * HALF_SIZE_REACH, "Sendo wave radius");
 				scene.near(wave.getBoundingBox().getXsize(), 2 * radius * HALF_SIZE_REACH, "Sendo wave diameter");
-				scene.near(wave.getBoundingBox().getZsize(), 2 * HALF_SIZE_REACH, "Sendo wave thickness");
+				scene.near(wave.getBoundingBox().getZsize(), 1 + HALF_SIZE_REACH, "Sendo wave thickness");
 			}
 			finally {
 				scene.level.setBlockAndUpdate(wall, original);
 			}
 		}
 		helper.succeed();
+	}
+
+	// Who stands on the aimed floor or beside the aimed wall is outside the block: the wave has to come out of it.
+	@GameTest(template = "empty", batch = BATCH)
+	public static void sendoWaveComesOutOfTheAimedBlockAtEverySize(GameTestHelper helper) {
+		List<String> wrong = new ArrayList<>();
+		for (Size size : List.of(new Size(0.2, 0.3, 0.2), HALF, NATURAL, DOUBLE)) {
+			for (Direction face : List.of(Direction.UP, Direction.NORTH)) {
+				try (Scene scene = new Scene(helper)) {
+					scene.hamon().learnSkill(ModHamonSkills.SENDO_OVERDRIVE.get());
+					scene.resize(size.body());
+					BlockPos block = scene.user.blockPosition().south(2);
+					scene.put(block, Blocks.STONE.defaultBlockState());
+					Vec3 beside = face == Direction.UP
+							? Vec3.atBottomCenterOf(block.above()).add(0, 0, 0.7)
+							: Vec3.atBottomCenterOf(block).add(0, 0, -0.95);
+					Cow target = scene.cow(beside);
+					scene.actions.entityAim.setTarget(new ActionTarget(block, face));
+					scene.perform("sendo_overdrive", 1);
+					var wave = scene.spawned(HamonSendoOverdriveEntity.class, e -> block.equals(e.getTargetedBlockPos()), 1)
+							.getFirst();
+					for (int i = 0; i < 15; i++) {
+						wave.tick();
+					}
+					String where = "size " + size.body() + ", face " + face;
+					double thickness = face == Direction.UP
+							? wave.getBoundingBox().getYsize() : wave.getBoundingBox().getZsize();
+					if (Math.abs(thickness - 1 - size.reach()) > 1.0E-4) {
+						wrong.add(where + ": thickness " + thickness + ", not " + (1 + size.reach()));
+					}
+					if (target.getHealth() >= target.getMaxHealth()) {
+						wrong.add(where + ": the wave missed who stands at the block");
+					}
+				}
+			}
+		}
+		helper.assertTrue(wrong.isEmpty(), String.join("; ", wrong));
+		helper.succeed();
+	}
+
+	// The user is back at the natural size when the cactus bursts, and the charge has been saved and loaded meanwhile.
+	@GameTest(template = "empty", batch = BATCH)
+	public static void chargedCactusBurstsByTheSizeOfWhoChargedIt(GameTestHelper helper) {
+		List<String> wrong = new ArrayList<>();
+		for (Size size : List.of(HALF, NATURAL, DOUBLE)) {
+			burst(helper, size, false, wrong);
+		}
+		burst(helper, DOUBLE, true, wrong);
+		helper.assertTrue(wrong.isEmpty(), String.join("; ", wrong));
+		helper.succeed();
+	}
+
+	private static void burst(GameTestHelper helper, Size size, boolean olderSave, List<String> wrong) {
+		Size counts = olderSave ? NATURAL : size;
+		try (Scene scene = new Scene(helper)) {
+			scene.hamon().learnSkill(ModHamonSkills.PLANT_BLOCK_INFUSION.get());
+			scene.resize(size.body());
+			BlockPos pot = scene.user.blockPosition().south(2);
+			scene.put(pot, Blocks.POTTED_CACTUS.defaultBlockState());
+			scene.actions.entityAim.setTarget(new ActionTarget(pot, Direction.NORTH));
+			scene.perform("plant_infusion", 1);
+			var charge = scene.spawned(HamonBlockChargeEntity.class, e -> pot.equals(e.blockPosition()), 1).getFirst();
+			scene.resize(1);
+			scene.user.setPos(scene.user.position().add(0, -20, 0));
+			CompoundTag saved = charge.saveWithoutId(new CompoundTag());
+			charge.discard();
+			if (olderSave) {
+				saved.remove("MoveScale");
+				saved.remove("StatScale");
+			}
+			HamonBlockChargeEntity loaded = ModEntityTypes.HAMON_BLOCK_CHARGE.get().create(scene.level);
+			loaded.load(saved);
+			Vec3 center = Vec3.atCenterOf(pot);
+			double[] distances = { 0.5 + 2 * counts.reach(), 0.5 + 4 * counts.reach() - 0.05, 0.5 + 4 * counts.reach() + 0.05 };
+			List<Cow> targets = new ArrayList<>();
+			for (double distance : distances) {
+				targets.add(scene.cow(center.add(0, distance, 0)));
+			}
+			for (int i = 0; i < 60; i++) {
+				loaded.tick();
+			}
+			helper.assertTrue(scene.level.getBlockState(pot).isAir(), "The charged cactus did not burst");
+			for (int i = 0; i < distances.length; i++) {
+				double shares = distances[i] / counts.reach();
+				double expected = i == 2 ? 0 : 0.2 * (48 - shares * shares) * counts.strength();
+				double taken = targets.get(i).getMaxHealth() - targets.get(i).getHealth();
+				if (Math.abs(taken - expected) > 1.0E-3) {
+					wrong.add("size " + size.body() + (olderSave ? " of an older save" : "") + " at " + distances[i]
+							+ " blocks: damage " + taken + ", not " + expected);
+				}
+			}
+			RegistryFriendlyByteBuf buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), scene.level.registryAccess());
+			try {
+				loaded.writeSpawnData(buffer);
+				HamonBlockChargeEntity seen = ModEntityTypes.HAMON_BLOCK_CHARGE.get().create(scene.level);
+				seen.readSpawnData(buffer);
+				helper.assertFalse(buffer.isReadable(), "The spawn data of the charge was not read to its end");
+				float drawn = seen.saveWithoutId(new CompoundTag()).getFloat("MoveScale");
+				if (Math.abs(drawn - counts.reach()) > 1.0E-4) {
+					wrong.add("size " + size.body() + ": a client draws the burst at size " + drawn + ", not " + counts.reach());
+				}
+			}
+			finally {
+				buffer.release();
+			}
+		}
 	}
 
 	@GameTest(template = "empty", batch = BATCH)
@@ -315,6 +431,7 @@ public final class NonStandPowerBodyScaleGameTests {
 		final PlayerPower power;
 		final LivingComponentAction actions;
 		final List<Entity> owned = new ArrayList<>();
+		private final List<BlockPos> blocks = new ArrayList<>();
 
 		Scene(GameTestHelper helper) {
 			this.helper = helper;
@@ -389,6 +506,12 @@ public final class NonStandPowerBodyScaleGameTests {
 			return target;
 		}
 
+		void put(BlockPos pos, BlockState state) {
+			helper.assertTrue(level.getBlockState(pos).isAir(), "The place of a test block is taken: " + pos);
+			level.setBlockAndUpdate(pos, state);
+			blocks.add(pos);
+		}
+
 		EntityActionAbility ability(String name) {
 			var ability = power.getAbility(name);
 			helper.assertTrue(ability instanceof EntityActionAbility, "Missing registered ability " + name);
@@ -434,6 +557,7 @@ public final class NonStandPowerBodyScaleGameTests {
 			user.getData(ModDataAttachmentTypes.ENTITY_ABILITY_INPUT.get()).heldKeys.clear();
 			actions.setAction(null, SyncType.NO_SYNC);
 			owned.forEach(Entity::discard);
+			blocks.forEach(pos -> level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState()));
 			user.discard();
 		}
 	}

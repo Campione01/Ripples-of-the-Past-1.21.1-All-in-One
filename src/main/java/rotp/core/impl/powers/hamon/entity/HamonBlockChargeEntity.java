@@ -2,6 +2,7 @@ package rotp.core.impl.powers.hamon.entity;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.particle.CustomParticlesHelper;
 import rotp.core.client.sound.HamonSparksLoopSound;
 import rotp.core.init.ModEntityTypes;
@@ -35,6 +36,9 @@ public class HamonBlockChargeEntity extends Entity implements IEntityWithComplex
 
 	private BlockPos blockPos = BlockPos.ZERO;
 	@Nullable private HamonCharge charge;
+	// a charge can outlast its user, so it keeps the size they had when they gave it
+	private float moveScale = 1.0F;
+	private float statScale = 1.0F;
 	private int age;
 
 	public HamonBlockChargeEntity(Level level, BlockPos blockPos) {
@@ -55,6 +59,9 @@ public class HamonBlockChargeEntity extends Entity implements IEntityWithComplex
 
 	public void setCharge(float tickDamage, int chargeTicks, @Nullable LivingEntity hamonUser, float energySpent) {
 		charge = new HamonCharge(tickDamage, chargeTicks, hamonUser, energySpent);
+		StandUserSize.Snapshot size = StandUserSize.power(hamonUser);
+		moveScale = size.moveSizeScale();
+		statScale = size.statScale();
 	}
 
 	@Override
@@ -95,9 +102,10 @@ public class HamonBlockChargeEntity extends Entity implements IEntityWithComplex
 	}
 
 	private void damageCactusExplosionTargets(Vec3 center) {
-		level().getEntities(this, new AABB(blockPos).inflate(CACTUS_EXPLOSION_RANGE)).forEach(entity -> {
+		level().getEntities(this, new AABB(blockPos).inflate(CACTUS_EXPLOSION_RANGE * moveScale)).forEach(entity -> {
+			// the falloff is measured in shares of the reach
 			float damage = 0.2F * (3.0F * CACTUS_EXPLOSION_RANGE * CACTUS_EXPLOSION_RANGE
-					- (float) entity.distanceToSqr(center));
+					- (float) entity.distanceToSqr(center) / (moveScale * moveScale)) * statScale;
 			if (damage > 0.0F) {
 				entity.hurt(level().damageSources().cactus(), damage);
 			}
@@ -109,10 +117,11 @@ public class HamonBlockChargeEntity extends Entity implements IEntityWithComplex
 		super.onSyncedDataUpdated(parameter);
 		if (level().isClientSide() && CACTUS_EXPLOSION.equals(parameter) && entityData.get(CACTUS_EXPLOSION)) {
 			for (int i = 0; i < 12; i++) {
-				level().addParticle(ParticleTypes.SPLASH, getRandomX(1.0D), getY(0.5D), getRandomZ(1.0D),
+				level().addParticle(ParticleTypes.SPLASH, getRandomX(moveScale), getY(0.5D), getRandomZ(moveScale),
 						0.0D, 0.0D, 0.0D);
 			}
-			level().addParticle(ParticleTypes.EXPLOSION, getX(), getY(0.5D), getZ(), 1.0D, 0.0D, 0.0D);
+			// the particle reads its size from its x speed, as 2 - size
+			level().addParticle(ParticleTypes.EXPLOSION, getX(), getY(0.5D), getZ(), 2.0D - moveScale, 0.0D, 0.0D);
 			level().playLocalSound(getX(), getY(0.5D), getZ(), SoundEvents.GENERIC_EXPLODE.value(), SoundSource.BLOCKS,
 					0.5F, 1.35F + random.nextFloat() * 0.15F, false);
 		}
@@ -146,6 +155,8 @@ public class HamonBlockChargeEntity extends Entity implements IEntityWithComplex
 			setChargedBlock(BlockPos.of(tag.getLong("BlockPos")));
 		}
 		age = tag.getInt("Age");
+		moveScale = tag.contains("MoveScale", Tag.TAG_FLOAT) ? tag.getFloat("MoveScale") : 1.0F;
+		statScale = tag.contains("StatScale", Tag.TAG_FLOAT) ? tag.getFloat("StatScale") : 1.0F;
 		if (tag.contains("HamonCharge", Tag.TAG_COMPOUND)) {
 			charge = HamonCharge.fromNBT(tag.getCompound("HamonCharge"));
 		}
@@ -158,6 +169,8 @@ public class HamonBlockChargeEntity extends Entity implements IEntityWithComplex
 	protected void addAdditionalSaveData(CompoundTag tag) {
 		tag.putLong("BlockPos", blockPos.asLong());
 		tag.putInt("Age", age);
+		tag.putFloat("MoveScale", moveScale);
+		tag.putFloat("StatScale", statScale);
 		if (charge != null && !charge.shouldBeRemoved()) {
 			tag.put("HamonCharge", charge.toNBT());
 		}
@@ -167,6 +180,7 @@ public class HamonBlockChargeEntity extends Entity implements IEntityWithComplex
 	public void writeSpawnData(RegistryFriendlyByteBuf buffer) {
 		buffer.writeBlockPos(blockPos);
 		buffer.writeVarInt(age);
+		buffer.writeFloat(moveScale);
 		buffer.writeBoolean(charge != null && !charge.shouldBeRemoved());
 		if (charge != null && !charge.shouldBeRemoved()) {
 			buffer.writeNbt(charge.toNBT());
@@ -177,6 +191,7 @@ public class HamonBlockChargeEntity extends Entity implements IEntityWithComplex
 	public void readSpawnData(RegistryFriendlyByteBuf additionalData) {
 		setChargedBlock(additionalData.readBlockPos());
 		age = additionalData.readVarInt();
+		moveScale = additionalData.readFloat();
 		if (additionalData.readBoolean()) {
 			CompoundTag tag = additionalData.readNbt();
 			charge = tag != null ? HamonCharge.fromNBT(tag) : null;
