@@ -3,6 +3,7 @@ package rotp.core.client.ui;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -115,6 +116,7 @@ public final class CoreFrontendTextSmokeTest {
 		}
 		skillStats();
 		vampireBackbone();
+		ownerRequests();
 	}
 
 	// WP-T1: a skill's numbers live in ".stats"; the description shows them only while Shift is held, else a hint
@@ -160,6 +162,30 @@ public final class CoreFrontendTextSmokeTest {
 				require("Throws a knife.".equals(StandSkillText.withStats(desc, empty, shift, hint).getString()),
 						"empty stats add no line and no hint, Shift " + (shift ? "down" : "up"));
 			}
+		}
+	}
+
+	// every miss is listed at once
+	private static void ownerRequests() {
+		List<String> missed = new ArrayList<>();
+		achievementText(missed);
+		require(missed.isEmpty(), String.join("\n", missed));
+	}
+
+	// the owner's own sentence: no text pass rewrites it
+	private static void achievementText(List<String> missed) {
+		JsonObject tw = lang("zh_tw");
+		JsonObject cn = lang("zh_cn");
+		check(missed, "命運是沉睡的奴隸".equals(text(tw, "advancements.jojo.sleeping_slave.title"))
+				&& "命运是沉睡的奴隶".equals(text(cn, "advancements.jojo.sleeping_slave.title")), "the owner's achievement title");
+		check(missed, "所謂命運，不過是沉睡的奴隸……而我們解放了它……這就是勝利……".equals(text(tw, "advancements.jojo.sleeping_slave.description"))
+				&& "所谓命运，不过是沉睡的奴隶……而我们解放了它……这就是胜利……".equals(text(cn, "advancements.jojo.sleeping_slave.description")),
+				"the achievement says the owner's sentence");
+	}
+
+	private static void check(List<String> missed, boolean condition, String message) {
+		if (!condition) {
+			missed.add(message);
 		}
 	}
 
