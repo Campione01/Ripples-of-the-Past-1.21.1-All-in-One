@@ -137,6 +137,11 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 		return this;
 	}
 
+	@ApiStatus.Internal
+	public final boolean usesDetachedLightCounterKnockback() {
+		return detachedLightCounterKnockback;
+	}
+
 	public StandEntityPunchAbility laterPhaseEntryTiming() {
 		laterPhaseEntryTiming = true;
 		return this;
