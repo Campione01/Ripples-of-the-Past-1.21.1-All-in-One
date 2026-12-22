@@ -2,12 +2,15 @@ package rotp.core.client.ui;
 
 import javax.annotation.Nullable;
 
+import org.jetbrains.annotations.ApiStatus;
+
 import rotp.core.core.JojoMod;
 import rotp.core.mixin.client.screen.RecipeBookSearchAccessor;
 import com.mojang.blaze3d.platform.InputConstants;
 
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.Options;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.MultiLineEditBox;
 import net.minecraft.client.gui.components.events.ContainerEventHandler;
@@ -21,6 +24,8 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.settings.IKeyConflictContext;
+import net.neoforged.neoforge.client.settings.KeyConflictContext;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.InputEvent;
 
@@ -124,6 +129,43 @@ public interface ScreenLetsUseWASD {
 		}
 	}
 
+	/** Whether one press turns this key on and the next one off (toggle sneak, toggle sprint). */
+	private static boolean toggles(KeyMapping key, Options options) {
+		return key == options.keyShift && options.toggleCrouch().get()
+				|| key == options.keySprint && options.toggleSprint().get();
+	}
+
+	/**
+	 * What stands in for a key's in-game context while such a screen is open. In the GUI context a key without a modifier
+	 * rests while Shift, Ctrl or Alt is down: a toggle key, mostly Shift or Ctrl itself, would never hear its own press.
+	 */
+	@ApiStatus.Internal
+	public static IKeyConflictContext keyContext(KeyMapping key) {
+		return toggles(key, Minecraft.getInstance().options) ? KeyConflictContext.UNIVERSAL : KeyConflictContext.GUI;
+	}
+
+	/**
+	 * As a screen closes and takes the mouse back, the game presses every key still down. A toggle key has had that press
+	 * if the screen let it through, and would turn back.
+	 */
+	@ApiStatus.Internal
+	public static void grabMouseAfter(@Nullable Screen closed, Runnable grabMouse) {
+		Options options = Minecraft.getInstance().options;
+		boolean sneaking = options.keyShift.isDown();
+		boolean sprinting = options.keySprint.isDown();
+		grabMouse.run();
+		if (canUseWhenOpen(closed)) {
+			keepToggle(options.keyShift, sneaking, options);
+			keepToggle(options.keySprint, sprinting, options);
+		}
+	}
+
+	private static void keepToggle(KeyMapping key, boolean on, Options options) {
+		if (toggles(key, options) && key.isDown() != on) {
+			key.setDown(true);
+		}
+	}
+
 	/** As in any other screen no key stays down while the player types, and no click waits for the field to let go. */
 	@SubscribeEvent
 	public static void releaseKeysWhileTyping(ClientTickEvent.Pre event) {
@@ -154,7 +196,7 @@ public interface ScreenLetsUseWASD {
 	}
 
 	private static void syncMovementKeys(Minecraft mc, Input input) {
-		if (mc.player == null || !ScreenLetsUseWASD.canUseWhenOpen(mc.screen)) {
+		if (!ScreenLetsUseWASD.canUseWhenOpen(mc.screen)) {
 			return;
 		}
 		long window = mc.getWindow().getWindow();
@@ -163,9 +205,14 @@ public interface ScreenLetsUseWASD {
 		boolean left = syncKey(mc.options.keyLeft, window);
 		boolean right = syncKey(mc.options.keyRight, window);
 		boolean jump = syncKey(mc.options.keyJump, window);
-		syncKey(mc.options.keySprint, window);
-		boolean shift = syncKey(mc.options.keyShift, window);
+		syncToggle(mc.options.keySprint, mc.options, window);
+		boolean shift = syncToggle(mc.options.keyShift, mc.options, window);
 		applyMovementInput(input, up, down, left, right, jump, shift);
+	}
+
+	// every call that says a toggle key is down turns it over: that is left to its key event, one for each press
+	private static boolean syncToggle(KeyMapping keyMapping, Options options, long window) {
+		return toggles(keyMapping, options) ? keyMapping.isDown() : syncKey(keyMapping, window);
 	}
 
 	private static boolean syncKey(KeyMapping keyMapping, long window) {

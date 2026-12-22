@@ -1,18 +1,27 @@
 package rotp.core.client.ui;
 
 import java.io.InputStream;
+import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import org.lwjgl.glfw.GLFW;
+import org.lwjgl.glfw.GLFWVidMode;
 import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.InsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.VarInsnNode;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.Window;
@@ -20,8 +29,10 @@ import com.mojang.blaze3d.platform.Window;
 import net.minecraft.client.KeyboardHandler;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.OptionInstance;
 import net.minecraft.client.Options;
 import net.minecraft.client.StringSplitter;
+import net.minecraft.client.ToggleKeyMapping;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
@@ -33,6 +44,7 @@ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.recipebook.RecipeBookComponent;
 import net.minecraft.client.gui.screens.recipebook.RecipeUpdateListener;
 import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.client.player.Input;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -42,7 +54,9 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
+import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
+import net.neoforged.neoforge.client.settings.IKeyConflictContext;
 import net.neoforged.neoforge.client.settings.KeyConflictContext;
 import net.neoforged.neoforge.common.NeoForge;
 import rotp.core.client.input.InputHandler;
@@ -56,20 +70,24 @@ import rotp.core.mixin.client.screen.RecipeBookSearchAccessor;
 /**
  * A letter typed into a text field is no game key: neither in a screen that lets the game take its keys (Choose Lifeform
  * and its search), nor for the abilities a container screen lets through (the anvil, the creative search, the recipe
- * book, and any field another mod draws over a container or puts into a container of its own). Key events go to the real
- * handlers and key mappings, over a container through the game's own keyboard handler and event bus; the client behind
- * them is empty, and GLFW, never started, says that no key is down.
+ * book, and any field another mod draws over a container or puts into a container of its own). And in a screen that lets
+ * the game take its keys, one press of a toggle key is one toggle. Key events go to the real handlers and key mappings,
+ * over a container through the game's own keyboard handler and event bus; the client behind them is empty, and GLFW, never
+ * started, says of a key what the test says.
  */
 public final class ScreenTypingSmokeTest {
 	private static final int LETTER = GLFW.GLFW_KEY_I;
+	private static final Set<Integer> KEYS_DOWN = new HashSet<>();
 	private static int checks;
 
 	private ScreenTypingSmokeTest() {}
 
 	public static void main(String[] args) throws Exception {
+		answerForGlfw();
 		Client client = client();
 		verifyGameKeys(client);
 		verifyHeldKeys(client);
+		verifyToggleKeys(client);
 		Handler handler = new Handler();
 		handler.vanillaKeybinds = allocate(VanillaKeybinds.class);
 		handler.vanillaKeybinds.playerPowerHUD = new KeyMapping("test.power_hud", KeyConflictContext.IN_GAME,
@@ -81,7 +99,7 @@ public final class ScreenTypingSmokeTest {
 		verifyVariationKey(client, keyboard);
 		verifyWiring();
 		System.out.println("Screen typing smoke test passed (" + checks + " checks: the game's keys, keys held as a field "
-				+ "takes the focus, ability keys, other mods' fields, the Variation key, wiring).");
+				+ "takes the focus, toggle keys, ability keys, other mods' fields, the Variation key, wiring).");
 	}
 
 	private static void verifyGameKeys(Client client) throws Exception {
@@ -144,6 +162,87 @@ public final class ScreenTypingSmokeTest {
 		tick();
 		require(back.isDown(), "a key pressed after the field let go of the focus goes up");
 		client.screen = null;
+	}
+
+	private static void verifyToggleKeys(Client client) throws Exception {
+		// with Shift or Ctrl down NeoForge lets every GUI key without a modifier rest, so those two are a case of their own
+		for (int code : new int[] {GLFW.GLFW_KEY_C, GLFW.GLFW_KEY_LEFT_SHIFT, GLFW.GLFW_KEY_LEFT_CONTROL}) {
+			verifyToggleKey(client, "keyShift", client.options.toggleCrouch(), code);
+			verifyToggleKey(client, "keySprint", client.options.toggleSprint(), code);
+		}
+	}
+
+	private static void verifyToggleKey(Client client, String option, OptionInstance<Boolean> toggle, int code) throws Exception {
+		KeyMapping other = (KeyMapping) Options.class.getField(option).get(client.options);
+		ToggleKey key = new ToggleKey(client, "test." + option + "_" + code, code, toggle);
+		set(Options.class, client.options, option, key);
+		toggle.set(true);
+		client.screen = new WheelLike();
+		press(key);
+		requireOverTicks(client, key, true, "does not stay on while it is held");
+		release(key);
+		requireOverTicks(client, key, true, "goes off as it is let go");
+		press(key);
+		requireOverTicks(client, key, false, "does not go off with the second press");
+		release(key);
+		requireOverTicks(client, key, false, "comes on again without a press");
+		press(key);
+		close(client);
+		require(key.isDown(), key.getName() + " goes off as the screen closes over the held key");
+		release(key);
+		client.screen = new WheelLike();
+		requireOverTicks(client, key, true, "goes off as a screen opens");
+
+		client.screen = new WithField();
+		KEYS_DOWN.add(code);
+		close(client);
+		require(!key.isDown(), key.getName() + " does not hear a key held as an ordinary screen closes, as the game has it");
+		KEYS_DOWN.remove(code);
+
+		toggle.set(false);
+		client.screen = new WheelLike();
+		KEYS_DOWN.add(code);
+		boolean sneaking = movement().shiftKeyDown;
+		// held for sprint, Shift and Ctrl rest there as before: only sneaking is read from the keyboard
+		require(option.equals("keyShift") ? sneaking : key.isDown() || code != GLFW.GLFW_KEY_C,
+				key.getName() + " held since before the screen does nothing");
+		release(key);
+		requireOverTicks(client, key, false, "stays on after its release although nothing toggles");
+		client.screen = null;
+		set(Options.class, client.options, option, other);
+	}
+
+	private static void press(KeyMapping key) throws Exception {
+		KEYS_DOWN.add(key.getKey().getValue());
+		key(key, InputConstants.PRESS);
+	}
+
+	private static void release(KeyMapping key) throws Exception {
+		KEYS_DOWN.remove(key.getKey().getValue());
+		key(key, InputConstants.RELEASE);
+	}
+
+	private static void requireOverTicks(Client client, KeyMapping key, boolean on, String otherwise) throws Exception {
+		for (int tick = 0; tick < 3; tick++) {
+			if (KEYS_DOWN.contains(key.getKey().getValue())) {
+				key(key, InputConstants.REPEAT);
+			}
+			Input input = movement();
+			require(key.isDown() == on && (key != client.options.keyShift || input.shiftKeyDown == on),
+					key.getName() + " " + otherwise);
+		}
+	}
+
+	private static Input movement() throws Exception {
+		Input input = new Input();
+		post(new MovementInputUpdateEvent(null, input));
+		return input;
+	}
+
+	private static void close(Client client) {
+		Screen closed = client.screen;
+		client.screen = null;
+		ScreenLetsUseWASD.grabMouseAfter(closed, KeyMapping::setAll);
 	}
 
 	private static void verifyAbilityKeys(Client client, Keyboard keyboard) throws Exception {
@@ -304,6 +403,11 @@ public final class ScreenTypingSmokeTest {
 				&& calls(mixins + "KeyMappingMixin", "jojo_ripples$cancelKeyReleaseOnOpen", screens, "canUseWhenOpen")
 				&& calls(mixins + "KeyMappingMixin", "jojo_ripples$spoofConflictContext", screens, "canUseWhenOpen"),
 				"the client's own key handling does not ask the rule");
+		require(calls(mixins + "KeyMappingMixin", "jojo_ripples$spoofConflictContext", screens, "keyContext")
+				&& calls(mixins + "MinecraftMixin", "jojo_ripples$keepTogglesAsScreenCloses", screens, "grabMouseAfter")
+				&& calls("net/minecraft/client/Minecraft", "setScreen", "net/minecraft/client/MouseHandler", "grabMouse")
+				&& calls("net/minecraft/client/MouseHandler", "grabMouse", "net/minecraft/client/KeyMapping", "setAll"),
+				"the client's own handling of a toggle key does not ask the rule");
 		String input = "rotp/core/client/input/InputHandler";
 		require(calls(input, "handleKeyBindingsPost", input, "syncVariationKey"),
 				"the server does not hear that a text field took or let go of the Variation key");
@@ -315,12 +419,16 @@ public final class ScreenTypingSmokeTest {
 		}
 	}
 
-	private static boolean calls(String owner, String method, String target, String called) throws Exception {
+	private static ClassNode read(String owner) throws Exception {
 		ClassNode node = new ClassNode();
 		try (InputStream bytes = ScreenTypingSmokeTest.class.getResourceAsStream("/" + owner + ".class")) {
 			new ClassReader(bytes).accept(node, 0);
 		}
-		for (MethodNode candidate : node.methods) {
+		return node;
+	}
+
+	private static boolean calls(String owner, String method, String target, String called) throws Exception {
+		for (MethodNode candidate : read(owner).methods) {
 			if (candidate.name.equals(method)) {
 				for (AbstractInsnNode instruction : candidate.instructions) {
 					if (instruction instanceof MethodInsnNode call && call.owner.equals(target) && call.name.equals(called)) {
@@ -330,6 +438,28 @@ public final class ScreenTypingSmokeTest {
 			}
 		}
 		return false;
+	}
+
+	/** Defines GLFW with one call answered here: whether a key is down, which every question about a held key ends in. */
+	private static void answerForGlfw() throws Exception {
+		ClassNode glfw = read("org/lwjgl/glfw/GLFW");
+		for (MethodNode method : glfw.methods) {
+			if (method.name.equals("glfwGetKey")) {
+				method.localVariables.clear();
+				method.instructions.clear();
+				method.instructions.add(new VarInsnNode(Opcodes.ILOAD, 2));
+				method.instructions.add(new MethodInsnNode(Opcodes.INVOKESTATIC, Type.getInternalName(ScreenTypingSmokeTest.class),
+						"stateOf", "(I)I"));
+				method.instructions.add(new InsnNode(Opcodes.IRETURN));
+			}
+		}
+		ClassWriter bytes = new ClassWriter(0);
+		glfw.accept(bytes);
+		MethodHandles.privateLookupIn(GLFWVidMode.class, MethodHandles.lookup()).defineClass(bytes.toByteArray());
+	}
+
+	public static int stateOf(int key) {
+		return KEYS_DOWN.contains(key) ? GLFW.GLFW_PRESS : GLFW.GLFW_RELEASE;
 	}
 
 	private static void key(KeyMapping key, int action) throws Exception {
@@ -359,6 +489,11 @@ public final class ScreenTypingSmokeTest {
 		Options options = allocate(Options.class);
 		set(Options.class, options, "keyFullscreen", new KeyMapping("test.fullscreen", GLFW.GLFW_KEY_F11, "test"));
 		set(Options.class, options, "keyScreenshot", new KeyMapping("test.screenshot", GLFW.GLFW_KEY_F2, "test"));
+		for (String unused : List.of("keyUp", "keyDown", "keyLeft", "keyRight", "keyJump", "keyShift", "keySprint")) {
+			set(Options.class, options, unused, new KeyMapping("test." + unused, InputConstants.Type.MOUSE, 7, "test"));
+		}
+		set(Options.class, options, "toggleCrouch", OptionInstance.createBoolean("test.toggle_sneak", false));
+		set(Options.class, options, "toggleSprint", OptionInstance.createBoolean("test.toggle_sprint", false));
 		Client client = allocate(Client.class);
 		client.connection = allocate(Connection.class);
 		set(Minecraft.class, client, "options", options);
@@ -417,6 +552,21 @@ public final class ScreenTypingSmokeTest {
 		@Override
 		public boolean hasChannel(ResourceLocation payloadId) {
 			return false;
+		}
+	}
+
+	/** The game's own toggle key; its context answers as KeyMappingMixin has every in-game key answer. */
+	private static final class ToggleKey extends ToggleKeyMapping {
+		private final Client client;
+
+		private ToggleKey(Client client, String name, int key, OptionInstance<Boolean> toggle) {
+			super(name, key, "test", toggle::get);
+			this.client = client;
+		}
+
+		@Override
+		public IKeyConflictContext getKeyConflictContext() {
+			return ScreenLetsUseWASD.canUseWhenOpen(client.screen) ? ScreenLetsUseWASD.keyContext(this) : KeyConflictContext.IN_GAME;
 		}
 	}
 
