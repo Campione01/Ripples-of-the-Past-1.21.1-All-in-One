@@ -925,6 +925,15 @@ tasks.register('configResetGuardSmokeTest', JavaExec) {
     systemProperty 'rotp.config.reset.root', project.findProperty('configResetGuardRoot') ?: projectDir.path
 }
 
+tasks.register('optionalMixinGuardSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that the guarded mixins on other mods are applied only when every place they need is there.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.core.OptionalMixinGuardSmokeTest'
+    workingDir projectDir
+}
+
 tasks.register('cjkWrapSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Checks the kinsoku line breaks of Chinese skill text and that no skill text is drawn below its own size.'
@@ -1664,6 +1673,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('resetConfirmationSmokeTest')
     dependsOn tasks.named('standEntityNameSmokeTest')
     dependsOn tasks.named('configResetGuardSmokeTest')
+    dependsOn tasks.named('optionalMixinGuardSmokeTest')
     dependsOn tasks.named('cjkWrapSmokeTest')
     dependsOn tasks.named('thoughtTriggerSmokeTest')
     dependsOn tasks.named('zhTwLangParitySmokeTest')

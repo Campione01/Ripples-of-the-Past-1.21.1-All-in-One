@@ -459,6 +459,44 @@
           ]
         }
       ]
+    },
+    {
+      "modId": "touhou_little_maid_spell",
+      "verified": [
+        {
+          "version": "1.9.3-alpha.1",
+          "jar": "[车万女仆：万法皆通] touhou_little_maid_spell-1.21.1-1.9.3-alpha.1-neoforge.jar",
+          "sha256": "42db458669e115a9ab8e011fa1e5772dc991fbcb5f85fd53716fab5fe5273978",
+          "date": "2026-12-22"
+        }
+      ],
+      "hooks": [
+        {
+          "branch": "limit-break-winefox",
+          "kind": "mixin",
+          "class": "com/github/yimeng261/maidspell/compat/irons_spellbooks/entity/winefox/MagicalWinefoxBossEntity",
+          "method": "hurtGuarded",
+          "desc": "(Lnet/minecraft/world/damagesource/DamageSource;F)Z",
+          "members": [
+            {"kind": "method", "owner": "com/github/yimeng261/maidspell/compat/irons_spellbooks/entity/winefox/MagicalWinefoxBossEntity", "name": "hurtGuarded", "desc": "(Lnet/minecraft/world/damagesource/DamageSource;F)Z", "access": ["private", "!static"]},
+            {"kind": "method", "owner": "com/github/yimeng261/maidspell/compat/irons_spellbooks/entity/winefox/MagicalWinefoxBossEntity", "name": "isPhaseTwo", "desc": "()Z", "access": ["public", "!static"]},
+            {"kind": "method", "owner": "com/github/yimeng261/maidspell/compat/irons_spellbooks/entity/winefox/MagicalWinefoxBossEntity", "name": "isTransitioning", "desc": "()Z", "access": ["public", "!static"]},
+            {"kind": "method", "owner": "com/github/yimeng261/maidspell/compat/irons_spellbooks/entity/winefox/WinefoxBossHealthController", "name": "wouldBlockHitInterval", "desc": "(Lcom/github/yimeng261/maidspell/compat/irons_spellbooks/entity/winefox/MagicalWinefoxBossEntity;)Z", "access": ["public", "static"]}
+          ]
+        },
+        {
+          "branch": "limit-break-winefox",
+          "kind": "mixin",
+          "class": "com/github/yimeng261/maidspell/compat/irons_spellbooks/entity/winefox/WinefoxBossHealthController",
+          "method": "write",
+          "desc": "(Lcom/github/yimeng261/maidspell/compat/irons_spellbooks/entity/winefox/MagicalWinefoxBossEntity;F)V",
+          "members": [
+            {"kind": "method", "owner": "com/github/yimeng261/maidspell/compat/irons_spellbooks/entity/winefox/WinefoxBossHealthController", "name": "write", "desc": "(Lcom/github/yimeng261/maidspell/compat/irons_spellbooks/entity/winefox/MagicalWinefoxBossEntity;F)V", "access": ["public", "static"]},
+            {"kind": "method", "owner": "com/github/yimeng261/maidspell/compat/irons_spellbooks/entity/winefox/WinefoxBossHealthController", "name": "isWithinHitInterval", "desc": "(Lcom/github/yimeng261/maidspell/compat/irons_spellbooks/entity/winefox/MagicalWinefoxBossEntity;)Z", "access": ["private", "static"]},
+            {"kind": "method", "owner": "com/github/yimeng261/maidspell/compat/irons_spellbooks/entity/winefox/WinefoxBossHealthController", "name": "restore", "desc": "(Lcom/github/yimeng261/maidspell/compat/irons_spellbooks/entity/winefox/MagicalWinefoxBossEntity;FFLcom/github/yimeng261/maidspell/compat/irons_spellbooks/entity/winefox/WinefoxBossHealthController$Cause;)V", "access": ["private", "static"]}
+          ]
+        }
+      ]
     }
   ]
 }

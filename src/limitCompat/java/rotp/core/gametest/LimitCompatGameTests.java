@@ -1,6 +1,8 @@
 package rotp.core.gametest;
 
+import java.util.ArrayList;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import org.confluence.mod.common.entity.boss.HillOfFlesh;
 import org.confluence.mod.common.entity.boss.LunaticCultist;
@@ -13,15 +15,21 @@ import com.github.alexmodguy.alexscaves.server.entity.living.MagnetronPartEntity
 import com.github.alexmodguy.alexscaves.server.entity.living.SauropodPartEntity;
 import com.github.alexmodguy.alexscaves.server.entity.living.TremorzillaPartEntity;
 import com.github.alexmodguy.alexscaves.server.entity.util.ACMultipartEntity;
+import com.github.yimeng261.maidspell.compat.irons_spellbooks.entity.winefox.MagicalWinefoxBossEntity;
 import com.mojang.authlib.GameProfile;
+import dev.xkmc.youkaishomecoming.content.entity.characters.rumia.RumiaEntity;
 import dev.xkmc.youkaishomecoming.content.entity.foundation.DamageClampEntity;
 import dev.xkmc.youkaishomecoming.content.entity.youkai.YoukaiEntity;
 import io.netty.buffer.Unpooled;
+import net.acetheeldritchking.discerning_the_eldritch.entity.mobs.bosses.ascended_one.AscendedOneBoss;
+import net.acetheeldritchking.discerning_the_eldritch.events.ServerEvents;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -32,7 +40,10 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.entity.PartEntity;
+import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.core.api.damage.DefencePiercing;
@@ -50,6 +61,8 @@ import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.util.functions.DamageUtil;
+import server.ghostship.GhostShipMod;
+import server.ghostship.ShipEntity;
 
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -227,6 +240,159 @@ public final class LimitCompatGameTests {
 		finally {
 			control.discard();
 			subject.discard();
+			user.discard();
+		}
+		helper.succeed();
+	}
+
+	private static float loss(LivingEntity body, DamageSource source, float amount) {
+		float before = body.getHealth();
+		DamageUtil.hurtThroughInvulTicks(body, source, amount);
+		return before - body.getHealth();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void winefoxTakesTheHitInFull(GameTestHelper helper) {
+		var level = helper.getLevel();
+		var user = new Holder(level);
+		var boss = new MagicalWinefoxBossEntity(level);
+		try {
+			boss.challenge(user);
+			var plain = level.damageSources().generic();
+			var piercing = user.damageSources().playerAttack(user);
+			helper.assertValueEqual(loss(boss, plain, 100), 48F, "First ordinary hit");
+			helper.assertValueEqual(loss(boss, plain, 100), 0F, "Ordinary hit within her interval");
+			helper.assertValueEqual(loss(boss, piercing, 100), 100F, "Limit-breaking hit within her interval");
+			helper.assertValueEqual(loss(boss, piercing, 100), 100F, "Limit-breaking hit right after another");
+			helper.assertValueEqual(loss(boss, plain, 100), 0F, "Ordinary hit right after a limit-breaking one");
+			boss.tickCount += 6;
+			helper.assertValueEqual(loss(boss, plain, 100), 24F, "Ordinary hit under her guard");
+		}
+		finally {
+			boss.discard();
+			user.discard();
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void winefoxStillChangesPhase(GameTestHelper helper) {
+		var level = helper.getLevel();
+		var user = new Holder(level);
+		var worn = new MagicalWinefoxBossEntity(level);
+		var struck = new MagicalWinefoxBossEntity(level);
+		try {
+			var piercing = user.damageSources().playerAttack(user);
+			worn.challenge(user);
+			worn.record = 400;
+			helper.assertValueEqual(loss(worn, piercing, 100), 100F, "Hit down to half her health");
+			worn.stepPhases();
+			helper.assertTrue(worn.isTransitioning(), "Half her health did not start the change");
+			helper.assertValueEqual(loss(worn, piercing, 100), 0F, "Hit during the change");
+			worn.finishTransition();
+			helper.assertValueEqual(loss(worn, piercing, 100), 100F, "Hit in her second phase");
+			helper.assertValueEqual(loss(worn, piercing, 1000), 200F, "Finishing blow in her second phase");
+			helper.assertTrue(worn.state == MagicalWinefoxBossEntity.State.DEFEATED, "The finishing blow did not defeat her");
+
+			struck.challenge(user);
+			struck.record = 20;
+			helper.assertValueEqual(loss(struck, piercing, 1000), 19F, "Finishing blow in her first phase");
+			struck.stepPhases();
+			helper.assertTrue(struck.isTransitioning() && loss(struck, piercing, 1000) == 0, "Her second phase was skipped");
+			struck.finishTransition();
+			// With one health left her own rules count again, so her guard has to run out first.
+			struck.tickCount += 40;
+			helper.assertTrue(loss(struck, piercing, 1000) == 1 && struck.state == MagicalWinefoxBossEntity.State.DEFEATED,
+					"Her second phase cannot be won");
+		}
+		finally {
+			worn.discard();
+			struck.discard();
+			user.discard();
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void winefoxAtRestKeepsHerRules(GameTestHelper helper) {
+		var level = helper.getLevel();
+		var user = new Holder(level);
+		var mob = new Cow(EntityType.COW, level);
+		var boss = new MagicalWinefoxBossEntity(level);
+		var blow = new DamageSource(mob.damageSources().mobAttack(mob).typeHolder(), mob) {
+			@Override public boolean is(TagKey<DamageType> tag) { return tag == DefencePiercing.DAMAGE_CAPS || super.is(tag); }
+		};
+		try {
+			helper.assertTrue(loss(boss, user.damageSources().playerAttack(user), 100) == 0
+					&& boss.state == MagicalWinefoxBossEntity.State.SEATED, "A blow woke her without a challenge");
+			helper.assertValueEqual(loss(boss, blow, 100), 48F, "The blow that starts the fight");
+			helper.assertValueEqual(loss(boss, blow, 100), 100F, "The next blow");
+		}
+		finally {
+			boss.discard();
+			mob.discard();
+			user.discard();
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void rumiaInAFight(GameTestHelper helper) {
+		var level = helper.getLevel();
+		var user = new Holder(level);
+		var plain = level.damageSources().generic();
+		var piercing = user.damageSources().playerAttack(user);
+		var made = new ArrayList<RumiaEntity>();
+		try {
+			// 40 health, 200 in her EX form. A blow of 40 brings it out, and never ends it as well.
+			for (int[] blow : new int[][] { { 30, 10, 0 }, { 100, 100, 1 }, { 250, 160, 1 } }) {
+				var fighter = new RumiaEntity(level);
+				made.add(fighter);
+				fighter.setTarget(user);
+				DamageUtil.hurtThroughInvulTicks(fighter, piercing, blow[0]);
+				helper.assertTrue(fighter.getHealth() == blow[1] && fighter.isEx() == (blow[2] == 1),
+						"A blow of " + blow[0] + " left " + fighter.getHealth() + " health, EX " + fighter.isEx());
+			}
+			for (boolean fights : new boolean[] { true, false }) {
+				var kept = new RumiaEntity(level);
+				made.add(kept);
+				if (fights) kept.setTarget(user);
+				helper.assertValueEqual(loss(kept, fights ? plain : piercing, 30), 8F, fights ? "Ordinary hit" : "Hit at peace");
+			}
+		}
+		finally {
+			made.forEach(Entity::discard);
+			user.discard();
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void ascendedOneCap(GameTestHelper helper) {
+		var boss = new AscendedOneBoss(helper.getLevel());
+		lateCut(helper, boss, ServerEvents::livingDamageEventPre, 150, 100);
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void ghostShipBelowHalfHealth(GameTestHelper helper) {
+		var ship = new ShipEntity(helper.getLevel());
+		ship.setHealth(300);
+		var handlers = new ArrayList<Consumer<LivingDamageEvent.Pre>>();
+		new GhostShipMod(handlers::add);
+		lateCut(helper, ship, handlers.getFirst(), 50, 10);
+	}
+
+	/** A boss whose own mod cuts the hit in the last damage event before it is booked. */
+	private static void lateCut(GameTestHelper helper, LivingEntity boss, Consumer<LivingDamageEvent.Pre> cut, float amount, float kept) {
+		var user = new Holder(helper.getLevel());
+		NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, LivingDamageEvent.Pre.class, cut);
+		try {
+			helper.assertValueEqual(loss(boss, boss.damageSources().generic(), amount), kept, "Ordinary hit");
+			helper.assertValueEqual(loss(boss, user.damageSources().playerAttack(user), amount), amount, "Limit-breaking hit");
+		}
+		finally {
+			NeoForge.EVENT_BUS.unregister(cut);
+			boss.discard();
 			user.discard();
 		}
 		helper.succeed();

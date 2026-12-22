@@ -57,6 +57,9 @@ public final class LimitBreakingHits {
 
 		/** The scene between two forms. The creature's own refusals hold in it, as they do at rest. */
 		default boolean jojo_ripples$changingPhase() { return false; }
+
+		/** Whether a finishing blow now would skip a form that only starts once this one is worn down. */
+		default boolean jojo_ripples$phaseToCome() { return false; }
 	}
 
 	/** A source with an independently credited attacker or fixed damage, including offline damage. */
@@ -319,5 +322,18 @@ public final class LimitBreakingHits {
 	public static float landing(LivingEntity body, DamageSource source, float fallback) {
 		Hit hit = CURRENT.get();
 		return active(body, source) && hit.decided ? hit.landing : fallback;
+	}
+
+	/** For a creature that books its own health after the damage events, where it is not told the source. */
+	public static boolean breaksBooking(LivingEntity body) {
+		var hits = body.damageContainers;
+		return !hits.isEmpty() && breaksRefusal(body, hits.peek().getSource());
+	}
+
+	/** The health such a creature books: what the hit leaves, unless its own rules take more. */
+	public static float booked(LivingEntity body, float left, float own) {
+		if (!breaksBooking(body)) return own;
+		// Compared by hand: Math.min would book a NaN.
+		return Math.max(left < own ? left : own, ((CombatHistory) body).jojo_ripples$phaseToCome() ? 1 : 0);
 	}
 }

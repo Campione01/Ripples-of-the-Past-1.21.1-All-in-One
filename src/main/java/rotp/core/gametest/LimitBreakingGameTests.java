@@ -44,6 +44,7 @@ import rotp.core.api.creature.CreatureDisguise;
 import rotp.core.api.damage.DefencePiercing;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.core.JojoMod;
+import rotp.core.core.RipplesMixinConfigPlugin;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.init.power.ModPlayerPowers;
@@ -641,6 +642,18 @@ public final class LimitBreakingGameTests {
 		boss.during = () -> boss.setInvulnerable(false);
 		helper.assertTrue(loss(boss, new Holder(level).hit()) == 0 && !boss.isInvulnerable(),
 				"S4 retried a hit already used to lower the invulnerable flag");
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void limitBreakWinefoxMixinsNeedHerMod(GameTestHelper helper) {
+		String boss = "com.github.yimeng261.maidspell.compat.irons_spellbooks.entity.winefox.MagicalWinefoxBossEntity";
+		boolean installed = LimitBreakingGameTests.class.getClassLoader().getResource(boss.replace('.', '/') + ".class") != null;
+		var plugin = new RipplesMixinConfigPlugin();
+		for (String mixin : new String[]{ "WinefoxBossMixin", "WinefoxHealthMixin" }) {
+			helper.assertTrue(plugin.shouldApplyMixin(boss, "rotp.core.mixin.modcompat." + mixin) == installed,
+					mixin + " does not follow the boss it hangs on, installed: " + installed);
+		}
 		helper.succeed();
 	}
 

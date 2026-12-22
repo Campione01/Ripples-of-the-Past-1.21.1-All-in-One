@@ -5,11 +5,10 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.Cow;
-import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.level.Level;
 
 /** Test-only call shapes used by the optional clamp and cooldown mixin. */
-public class DamageClampEntity extends Cow implements Enemy {
+public class DamageClampEntity extends Cow {
 	private final YoukaiFeatureSet features;
 	private boolean dispatched;
 
