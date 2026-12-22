@@ -72,6 +72,11 @@ sourceSets {
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
         runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
     }
+    // Stand-ins for the boss mods the core adapts to, and their tests.
+    limitCompat {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
 }
 
 neoForge {
@@ -131,6 +136,12 @@ neoForge {
             jvmArguments.addAll '-Xmx2G', '-XX:ActiveProcessorCount=2'
         }
 
+        limitCompatGameTestServer {
+            type = 'gameTestServer'
+            gameDirectory = project.layout.buildDirectory.dir('run-gametest-limit-compat')
+            systemProperty 'neoforge.enabledGameTestNamespaces', 'rotp_limit_compat'
+        }
+
         data_ROTP {
             data()
 
@@ -151,6 +162,14 @@ neoForge {
             sourceSet(sourceSets.main)
             sourceSet(sourceSets.backendConfigTest)
         }
+        limit_compat {
+            sourceSet(sourceSets.limitCompat)
+        }
+    }
+
+    // The stand-ins claim the ids of real mods: only their own server may load them.
+    runs.configureEach { run ->
+        loadedMods = run.name == 'limitCompatGameTestServer' ? mods : mods.matching { it.name != 'limit_compat' }
     }
 }
 
@@ -165,6 +184,18 @@ tasks.named('processBackendConfigTestResources', ProcessResources) {
         eachFile { it.path = 'data/rotp_backend_config/structure/empty.nbt' }
         includeEmptyDirs = false
     }
+}
+
+tasks.named('processLimitCompatResources', ProcessResources) {
+    from('src/main/resources') {
+        include 'data/jojo_ripples/structure/empty.nbt'
+        eachFile { it.path = 'data/rotp_limit_compat/structure/empty.nbt' }
+        includeEmptyDirs = false
+    }
+}
+
+tasks.named('runLimitCompatGameTestServer') {
+    dependsOn(tasks.named('limitCompatClasses'))
 }
 
 tasks.named('runBackendConfigGameTestServer') {
@@ -369,6 +400,15 @@ tasks.register('gameTestChunkMarginSmokeTest', JavaExec) {
 tasks.named('check') {
     dependsOn tasks.named('discAuthorsTest')
     dependsOn tasks.named('gameTestChunkMarginSmokeTest')
+    dependsOn tasks.named('logOnceSmokeTest')
+}
+
+tasks.register('logOnceSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that a fault met every tick is one log line per cause.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.util.mod.LogOnceSmokeTest'
 }
 
 tasks.register('clientSettingsSmokeTest', JavaExec) {
@@ -935,6 +975,15 @@ tasks.register('configResetGuardSmokeTest', JavaExec) {
     workingDir projectDir
     // a mutant copy of the sources can be checked with -PconfigResetGuardRoot=<dir>
     systemProperty 'rotp.config.reset.root', project.findProperty('configResetGuardRoot') ?: projectDir.path
+}
+
+tasks.register('optionalMixinGuardSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that the guarded mixins on other mods are applied only when every place they need is there.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.core.OptionalMixinGuardSmokeTest'
+    workingDir projectDir
 }
 
 tasks.register('cjkWrapSmokeTest', JavaExec) {
@@ -1703,6 +1752,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('resetConfirmationSmokeTest')
     dependsOn tasks.named('standEntityNameSmokeTest')
     dependsOn tasks.named('configResetGuardSmokeTest')
+    dependsOn tasks.named('optionalMixinGuardSmokeTest')
     dependsOn tasks.named('cjkWrapSmokeTest')
     dependsOn tasks.named('thoughtTriggerSmokeTest')
     dependsOn tasks.named('zhTwLangParitySmokeTest')
@@ -1710,6 +1760,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('paperTooltipInkSmokeTest')
     dependsOn tasks.named('runBackendConfigGameTestServer')
     dependsOn tasks.named('runBodyScaleGameTestServer')
+    dependsOn tasks.named('runLimitCompatGameTestServer')
     dependsOn tasks.named('screenSplashSmokeTest')
     dependsOn tasks.named('hitFeelSmokeTest')
     dependsOn tasks.named('standOxygenTankHudSmokeTest')

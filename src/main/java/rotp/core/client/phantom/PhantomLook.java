@@ -25,6 +25,8 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import rotp.core.api.phantom.PhantomMoments;
 import rotp.core.client.rendertype.TransformingVertexWriter;
+import rotp.core.core.JojoMod;
+import rotp.core.util.mod.LogOnce;
 
 /**
  * How a phantom looks (a copy of King Crimson's Epitaph look). An entity is drawn by its own renderer through this: at
@@ -122,6 +124,8 @@ public final class PhantomLook {
 			return renderer.getTextureLocation(entity);
 		}
 		catch (RuntimeException noTexture) {
+			LogOnce.debug(JojoMod.getLogger(), renderer.getClass(), "Renderer {} gave no texture for a phantom",
+					renderer.getClass().getName(), noTexture);
 			return null;
 		}
 	}

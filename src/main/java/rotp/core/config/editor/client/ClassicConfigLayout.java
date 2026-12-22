@@ -1,6 +1,7 @@
 package rotp.core.config.editor.client;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
@@ -127,6 +128,18 @@ public final class ClassicConfigLayout {
 		Set<String> mods = new TreeSet<>();
 		Stream.concat(client.stream(), server.stream()).filter(ConfigWidgetRules::isShown).forEach(entry -> mods.add(modOf(entry)));
 		return List.copyOf(mods);
+	}
+
+	/** The same with the add-ons that have a page of their own ({@code AddonSettingsPages}), also those with no row. */
+	public static List<String> mods(List<ConfigEntry> client, List<ConfigEntry> server, Collection<String> pageMods) {
+		Set<String> mods = new TreeSet<>(mods(client, server));
+		mods.addAll(pageMods);
+		return List.copyOf(mods);
+	}
+
+	/** The tab with an add-on's own pages of that side: a page is the mod's, never one Stand's. */
+	public static Tab pageTab(Side side) {
+		return side == Side.CLIENT ? Tab.CLIENT : Tab.COMMON;
 	}
 
 	/** Whether the row is on this mod's tab, on the Stands tab this Stand's. */

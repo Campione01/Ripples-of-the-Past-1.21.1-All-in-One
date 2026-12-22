@@ -1,9 +1,11 @@
 package rotp.core.client.layer;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.InaccessibleObjectException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -13,8 +15,10 @@ import javax.annotation.Nullable;
 import org.joml.Matrix4f;
 
 import rotp.core.client.layer.StuckProjectiles.Type;
+import rotp.core.core.JojoMod;
 import rotp.core.customobjects.entity_projectile.KnifeEntity;
 import rotp.core.init.ModItems;
+import rotp.core.util.mod.LogOnce;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 
@@ -123,6 +127,8 @@ public class MobStuckArrowLayer<T extends LivingEntity, M extends EntityModel<T>
 			return StuckProjectiles.scaleBack(pose.m00(), pose.m11(), pose.m22());
 		}
 		catch (ReflectiveOperationException | RuntimeException e) {
+			LogOnce.debug(JojoMod.getLogger(), renderer.getClass(),
+					"Renderer {} could not give its scale; stuck arrows use the default size", renderer.getClass().getName(), e);
 			return DEFAULT_SCALE;
 		}
 	}
@@ -184,11 +190,11 @@ public class MobStuckArrowLayer<T extends LivingEntity, M extends EntityModel<T>
 							field.setAccessible(true);
 							ModelPart[] array = (ModelPart[]) field.get(model);
 							if (array != null) {
-								parts.addAll(List.of(array));
+								Collections.addAll(parts, array);
 							}
 						}
 					}
-					catch (ReflectiveOperationException | RuntimeException ignored) {}
+					catch (IllegalAccessException | InaccessibleObjectException ignored) {}  // a closed field is passed over
 				}
 			}
 		}
@@ -208,7 +214,10 @@ public class MobStuckArrowLayer<T extends LivingEntity, M extends EntityModel<T>
 				}
 			}
 		}
-		catch (ReflectiveOperationException | RuntimeException ignored) {}
+		catch (ReflectiveOperationException | RuntimeException e) {
+			LogOnce.debug(JojoMod.getLogger(), model.getClass(),
+					"Model {} did not list its parts; arrows do not stick to them", model.getClass().getName(), e);
+		}
 	}
 
 	// Every cube with its parent chain; a part reached deeper in the tree keeps the longer chain (1.16).
@@ -263,7 +272,7 @@ public class MobStuckArrowLayer<T extends LivingEntity, M extends EntityModel<T>
 			method.setAccessible(true);
 			return method;
 		}
-		catch (ReflectiveOperationException | RuntimeException e) {
+		catch (NoSuchMethodException | InaccessibleObjectException e) {
 			return null;
 		}
 	}

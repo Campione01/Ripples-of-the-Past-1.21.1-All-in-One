@@ -2,6 +2,8 @@ package rotp.core.client.ui.hud_power;
 
 import java.util.List;
 
+import rotp.core.api.client.ClientAbilityIconCanvas;
+import rotp.core.api.power.AbilityIconCanvas;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.ui.utils.GuiIcon;
 import rotp.core.client.util.functions.ClientUtil;
@@ -9,7 +11,6 @@ import rotp.core.powersystem.standpower.StandPower;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 
-import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.util.FastColor.ARGB32;
 
@@ -61,18 +62,19 @@ public final class ManualControlIcon {
 	 * @return false if there is no player's face or no Stand icon to draw (a mob's power, no Stand yet), so the caller
 	 * draws the picture instead
 	 */
-	public static boolean render(StandPower standPower, GuiGraphics guiGraphics, boolean underControl, float x, float y, int color) {
+	public static boolean render(StandPower standPower, AbilityIconCanvas canvas, boolean underControl) {
 		GuiIcon standIcon = PowerHud.getStandIcon(standPower);
-		if (standIcon == null || !(standPower.getUser() instanceof AbstractClientPlayer player)) {
+		if (standIcon == null || !(standPower.getUser() instanceof AbstractClientPlayer player)
+				|| !(canvas instanceof ClientAbilityIconCanvas slot)) {
 			return false;
 		}
-		PoseStack pose = guiGraphics.pose();
+		PoseStack pose = slot.graphics().pose();
 		RenderSystem.enableBlend();
 		RenderSystem.defaultBlendFunc();
 		for (Layer layer : layers(underControl)) {
-			float layerX = x + layer.x();
-			float layerY = y + layer.y();
-			int layerColor = layerColor(color, layer);
+			float layerX = slot.x() + layer.x();
+			float layerY = slot.y() + layer.y();
+			int layerColor = layerColor(slot.color(), layer);
 			if (layer.head() == Head.USER) {
 				ClientUtil.renderPlayerFace(pose, layerX, layerY, layer.width(), player, layerColor, false);
 			}

@@ -9,14 +9,21 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.TagKey;
+import net.minecraft.util.Unit;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.ai.targeting.TargetingConditions;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Explosion;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -33,6 +40,7 @@ import rotp.core.init.ModDamageTypes;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.power.ModStands;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.netcode.SyncType;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
@@ -45,6 +53,7 @@ import rotp.core.util.functions.DamageUtil;
 @PrefixGameTestTemplate(false)
 public final class StandHitVisibilityGameTests {
 	private static final String BATCH = "stand_hit_visibility";
+	private static final String AFTERWARDS = "The creature could take the hidden Stand as its target after the hit";
 
 	private StandHitVisibilityGameTests() {}
 
@@ -62,6 +71,8 @@ public final class StandHitVisibilityGameTests {
 		Entity direct;
 		boolean visible;
 		boolean enemy;
+		/** What a creature of another mod asks once super.hurt is over, to choose its target. */
+		boolean enemyAfterwards;
 		Runnable duringHit;
 
 		Witness(ServerLevel level) {
@@ -76,7 +87,9 @@ public final class StandHitVisibilityGameTests {
 			visible = stand.canBeSeenByAnyone();
 			enemy = canAttack(stand);
 			if (duringHit != null) duringHit.run();
-			return visible && enemy && super.hurt(source, amount);
+			boolean hit = visible && enemy && super.hurt(source, amount);
+			enemyAfterwards = canAttack(stand);
+			return hit;
 		}
 
 		@Override public boolean isInvulnerableTo(DamageSource source) {
@@ -87,18 +100,19 @@ public final class StandHitVisibilityGameTests {
 		}
 	}
 
-	static final class Scene implements AutoCloseable {
+	/** A user with a summoned Stand and a creature in front of it. The compatibility tests use it as well. */
+	public static final class Scene implements AutoCloseable {
 		final User user;
-		final StandEntity stand;
-		final ServerLevel level;
+		public final StandEntity stand;
+		public final ServerLevel level;
 		final Witness mob;
-		final DamageSource source;
+		public final DamageSource source;
 
-		Scene(GameTestHelper helper) {
+		public Scene(GameTestHelper helper) {
 			this(helper, ModStands.STAR_PLATINUM.get());
 		}
 
-		Scene(GameTestHelper helper, EntityStandType type) {
+		public Scene(GameTestHelper helper, EntityStandType type) {
 			level = helper.getLevel();
 			user = new User(level);
 			mob = new Witness(level);
@@ -128,7 +142,7 @@ public final class StandHitVisibilityGameTests {
 			}
 		}
 
-		void hidden(GameTestHelper helper) {
+		public void hidden(GameTestHelper helper) {
 			helper.assertTrue(!stand.canBeSeenByAnyone() && !stand.canBeSeenAsEnemy()
 					&& !TargetingConditions.forCombat().ignoreLineOfSight().test(mob, stand),
 					"The mob can select the hidden Stand outside the hit");
@@ -166,6 +180,7 @@ public final class StandHitVisibilityGameTests {
 				helper.assertTrue(scene.mob.attacker == scene.stand && scene.mob.direct == shot
 						&& scene.mob.visible && scene.mob.enemy && scene.mob.getHealth() == 57,
 						"Crossfire lost its source or its 43 damage at the centre: " + scene.mob.getHealth());
+				helper.assertTrue(!scene.mob.enemyAfterwards, AFTERWARDS);
 				scene.hidden(helper);
 			}
 			finally { shot.discard(); }
@@ -198,12 +213,14 @@ public final class StandHitVisibilityGameTests {
 			var shot = new Emerald(inner);
 			var first = new ImmunityWitness(outer.level);
 			var second = new ImmunityWitness(outer.level);
+			var third = new ImmunityWitness(outer.level);
 			try {
 				var projectile = DamageUtil.make(inner.level, ModDamageTypes.STAND_PROJECTILE, shot, inner.stand);
 				float before = first.getHealth();
 				float nestedBefore = second.getHealth();
 				first.duringCheck = () -> {
 					inner.hidden(helper);
+					helper.assertTrue(third.hurt(outer.source, 1), "The blow passed on was refused");
 					second.duringCheck = () -> outer.hidden(helper);
 					helper.assertTrue(second.hurt(projectile, 2), "Nested direct projectile was refused");
 					inner.hidden(helper);
@@ -230,15 +247,16 @@ public final class StandHitVisibilityGameTests {
 			finally {
 				first.discard();
 				second.discard();
+				third.discard();
 				shot.discard();
 			}
 		}
 		helper.succeed();
 	}
 
-	static final class Emerald extends HGEmeraldEntity {
-		Emerald(Scene scene) { super(scene.stand, scene.level); }
-		boolean hit(Entity target) { return hurtTarget(target, getOwner()); }
+	public static final class Emerald extends HGEmeraldEntity {
+		public Emerald(Scene scene) { super(scene.stand, scene.level); }
+		public boolean hit(Entity target) { return hurtTarget(target, getOwner()); }
 	}
 
 	@GameTest(template = "empty", batch = BATCH)
@@ -255,6 +273,7 @@ public final class StandHitVisibilityGameTests {
 				};
 				helper.assertTrue(emerald.hit(scene.mob) && scene.mob.direct == emerald && scene.mob.attacker == scene.stand
 						&& scene.mob.getHealth() < before, "Emerald lost its identity or its owner was refused");
+				helper.assertTrue(!scene.mob.enemyAfterwards, AFTERWARDS);
 				scene.hidden(helper);
 				var stop = new IllegalStateException("Interrupted emerald");
 				scene.mob.duringHit = () -> { throw stop; };
@@ -324,6 +343,7 @@ public final class StandHitVisibilityGameTests {
 				helper.assertTrue(scene.mob.attacker == scene.stand, "No Stand contact for " + name);
 				helper.assertTrue(scene.mob.visible && scene.mob.enemy && scene.mob.getHealth() < before,
 						"The creature refused the " + name + " because it could not see the attacker as an enemy");
+				helper.assertTrue(!scene.mob.enemyAfterwards, AFTERWARDS);
 				scene.hidden(helper);
 			}
 			finally {
@@ -331,6 +351,70 @@ public final class StandHitVisibilityGameTests {
 			}
 		}
 		helper.succeed();
+	}
+
+	/** Vanilla's brain mobs answer a hit in their own hurt, past the hand-over in setLastHurtByMob. */
+	@GameTest(template = "empty", batch = BATCH)
+	public static void struckBrainMobsGoForTheUser(GameTestHelper helper) {
+		try (var scene = new Scene(helper)) {
+			scene.mob.discard();
+			// Piglins leave a player in gold alone unless they are angry at this very player.
+			scene.user.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.GOLDEN_HELMET));
+			var struck = placed(scene, EntityType.PIGLIN, 0, 3);
+			var neighbour = placed(scene, EntityType.PIGLIN, 1, 2);
+			try {
+				var group = List.of(struck, neighbour);
+				for (var piglin : group) piglin.getBrain().setMemory(MemoryModuleType.ANGRY_AT, scene.user.getUUID());
+				live(struck, neighbour);
+				helper.assertTrue(group.stream().allMatch(piglin -> piglin.getTarget() == scene.user),
+						"Fixture: the angry piglins are not after the user");
+				struck.getBrain().setMemory(MemoryModuleType.NEARBY_ADULT_PIGLINS, List.of(neighbour));
+				punch(helper, scene, struck);
+				live(struck, neighbour);
+				helper.assertTrue(group.stream().allMatch(piglin -> piglin.getTarget() == scene.user
+						&& piglin.getBrain().getMemory(MemoryModuleType.ANGRY_AT).orElseThrow().equals(scene.user.getUUID())),
+						"One Stand punch made the angry piglins forget the user");
+			}
+			finally {
+				struck.discard();
+				neighbour.discard();
+			}
+			for (EntityType<? extends Mob> type : List.of(EntityType.PIGLIN, EntityType.PIGLIN_BRUTE, EntityType.HOGLIN,
+					EntityType.ZOGLIN, EntityType.WARDEN)) {
+				var calm = placed(scene, type, 0, 3);
+				try {
+					if (type == EntityType.WARDEN) {
+						// It would dig itself in at once.
+						calm.getBrain().setMemory(MemoryModuleType.DIG_COOLDOWN, Unit.INSTANCE);
+					}
+					punch(helper, scene, calm);
+					live(calm);
+					helper.assertTrue(calm.getTarget() == scene.user, type + " went for " + calm.getTarget());
+				}
+				finally { calm.discard(); }
+			}
+		}
+		helper.succeed();
+	}
+
+	private static <M extends Mob> M placed(Scene scene, EntityType<M> type, double x, double z) {
+		M mob = type.create(scene.level);
+		mob.setNoGravity(true);
+		mob.setPos(scene.user.position().add(x, 0, z));
+		scene.level.addFreshEntity(mob);
+		return mob;
+	}
+
+	private static void punch(GameTestHelper helper, Scene scene, LivingEntity target) {
+		float before = target.getHealth();
+		helper.assertTrue(EntityActionInstance.standEntityAttack(scene.stand, target, scene.source, 1)
+				&& target.getHealth() < before, "The punch did not land on " + target);
+	}
+
+	private static void live(Mob... mobs) {
+		for (int tick = 0; tick < 5; tick++) {
+			for (var mob : mobs) mob.tick();
+		}
 	}
 
 	@GameTest(template = "empty", batch = BATCH)

@@ -1,6 +1,7 @@
 package rotp.core.init;
 
 import rotp.core.core.JojoMod;
+import rotp.core.worldgen.structure.ConfiguredSpreadPlacement;
 import rotp.core.worldgen.structure.HamonTempleStructure;
 import rotp.core.worldgen.structure.MeteoriteStructure;
 import rotp.core.worldgen.structure.PillarmanTempleStructure;
@@ -8,6 +9,7 @@ import rotp.core.worldgen.structure.PillarmanTempleStructure;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.level.levelgen.structure.StructureType;
 import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceType;
+import net.minecraft.world.level.levelgen.structure.placement.StructurePlacementType;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
@@ -15,6 +17,7 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 public final class ModStructures {
     public static final DeferredRegister<StructureType<?>> STRUCTURE_TYPES = DeferredRegister.create(BuiltInRegistries.STRUCTURE_TYPE, JojoMod.MOD_ID);
     public static final DeferredRegister<StructurePieceType> STRUCTURE_PIECES = DeferredRegister.create(BuiltInRegistries.STRUCTURE_PIECE, JojoMod.MOD_ID);
+    public static final DeferredRegister<StructurePlacementType<?>> STRUCTURE_PLACEMENTS = DeferredRegister.create(BuiltInRegistries.STRUCTURE_PLACEMENT, JojoMod.MOD_ID);
 
     public static final DeferredHolder<StructureType<?>, StructureType<HamonTempleStructure>> HAMON_TEMPLE = STRUCTURE_TYPES.register("hamon_temple", () -> () -> HamonTempleStructure.CODEC);
     public static final DeferredHolder<StructureType<?>, StructureType<PillarmanTempleStructure>> PILLARMAN_TEMPLE = STRUCTURE_TYPES.register("pillarman_temple", () -> () -> PillarmanTempleStructure.CODEC);
@@ -24,10 +27,14 @@ public final class ModStructures {
     public static final DeferredHolder<StructurePieceType, StructurePieceType.StructureTemplateType> PILLARMAN_TEMPLE_PIECE = STRUCTURE_PIECES.register("pillarman_temple_piece", () -> PillarmanTempleStructure.Piece::new);
     public static final DeferredHolder<StructurePieceType, StructurePieceType.StructureTemplateType> METEORITE_PIECE = STRUCTURE_PIECES.register("meteorite", () -> MeteoriteStructure.Piece::new);
 
+    // the structure sets of this mod and of add-ons whose rarity is a setting (StructureSpreadSettings)
+    public static final DeferredHolder<StructurePlacementType<?>, StructurePlacementType<ConfiguredSpreadPlacement>> CONFIGURED_SPREAD = STRUCTURE_PLACEMENTS.register("configured_spread", () -> () -> ConfiguredSpreadPlacement.CODEC);
+
     private ModStructures() {}
 
     public static void register(IEventBus modEventBus) {
         STRUCTURE_TYPES.register(modEventBus);
         STRUCTURE_PIECES.register(modEventBus);
+        STRUCTURE_PLACEMENTS.register(modEventBus);
     }
 }

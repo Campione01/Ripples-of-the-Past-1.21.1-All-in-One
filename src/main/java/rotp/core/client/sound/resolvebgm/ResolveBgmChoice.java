@@ -14,6 +14,8 @@ import java.util.stream.Stream;
 import javax.annotation.Nullable;
 
 import rotp.core.config.client.ClientModSettings;
+import rotp.core.core.JojoMod;
+import rotp.core.util.mod.LogOnce;
 
 /**
  * The Resolve music setting: the Stand's own OST, none, or an audio file of the player's own from the {@value #FOLDER}
@@ -89,6 +91,7 @@ public final class ResolveBgmChoice {
 					.sorted(String.CASE_INSENSITIVE_ORDER.thenComparing(Comparator.naturalOrder())).toList();
 		}
 		catch (IOException | UncheckedIOException e) {
+			LogOnce.warn(JojoMod.getLogger(), folder, "The Resolve music folder cannot be read: {}", folder, e);
 			return List.of();
 		}
 	}

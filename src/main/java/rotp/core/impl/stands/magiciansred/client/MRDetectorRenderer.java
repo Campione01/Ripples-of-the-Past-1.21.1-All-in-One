@@ -36,6 +36,8 @@ public class MRDetectorRenderer extends EntityRenderer<MRDetectorEntity> {
 					"MR detector renderer reached: entityId={}, texture={}, pos={}.",
 					entity.getId(), getTextureLocation(entity), entity.position());
 			poseStack.pushPose();
+			float size = entity.getSizeScale();
+			poseStack.scale(size, size, size);
 			poseStack.translate(0.0D, Mth.sin((entity.tickCount + partialTick) * 0.04F) * 0.04F, 0.0D);
 			model.setupAnim(entity, 0.0F, 0.0F, entity.tickCount + partialTick, yRotation, 0.0F);
 			VertexConsumer vertexBuilder = buffer.getBuffer(model.renderType(getTextureLocation(entity)));

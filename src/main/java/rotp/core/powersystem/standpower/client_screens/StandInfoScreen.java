@@ -4,6 +4,7 @@ import rotp.core.client.ui.utils.CjkText;
 import java.util.List;
 
 import rotp.core.api.client.StandInfoBlocks;
+import rotp.core.api.client.StandSkinViews;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.client.standskin.StandSkinsScreen;
@@ -100,7 +101,7 @@ public class StandInfoScreen extends Screen implements IJojoMenuScreen {
 		super.init();
 		if (standData != null && standData.hasPower()) {
 			standSkin = StandSkinsLoader.getInstance().getSkin(standData);
-			standRender = standData.getPowerType().makeSkinUIElement(standSkin, null, 0, 0, 0, 0, 0, true);
+			standRender = StandSkinViews.create(standData.getPowerType(), standSkin, null, 0, 0, 0, 0, 0, true);
 		}
 		Component ejectLabel = Component.translatable(StandEjectButton.TEXT + "button");
 		int[] at = StandEjectButton.bounds(getWindowX(this), getWindowY(this), font.width(ejectLabel));

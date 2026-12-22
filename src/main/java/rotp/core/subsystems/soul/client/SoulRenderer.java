@@ -44,10 +44,9 @@ public class SoulRenderer<T extends SoulEntity> extends EntityRenderer<T> {
 	private void renderSoul(LivingEntity originEntity, T soulEntity, float partialTick,
 			PoseStack poseStack, MultiBufferSource buffer, int packedLight) {
 		int life = soulEntity.getInitialLifeSpan();
-		int lifeLeft = soulEntity.lifeSpanLeft(true);
-		float alpha = SoulEntity.fadeAlpha(soulEntity.getLifeSpan(), life);
-		int tint = SoulAscensionLook.soulTint(SoulAscensionLook.left(lifeLeft, partialTick));
-		float age = SoulAscensionLook.age(life, lifeLeft, partialTick);
+		float age = soulEntity.drawnAge(partialTick);
+		float alpha = SoulEntity.fadeAlpha(life - age, life);
+		int tint = SoulAscensionLook.soulTint(life - age);
 		double clock = SoulAscensionMotion.clock(age, life);
 		float bodyYaw = soulEntity.getBodyYaw(partialTick);
 		// a player looks round with its soul's head; any other soul has no look of its own

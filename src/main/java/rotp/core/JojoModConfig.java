@@ -8,9 +8,11 @@ import java.util.function.Supplier;
 
 import org.apache.commons.lang3.tuple.Pair;
 
+import rotp.core.api.loot.LootChanceSettings;
 import rotp.core.api.stand.StandStatRank;
 import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.api.temporal.TemporalSuspension;
+import rotp.core.api.world.StructureSpreadSettings;
 import rotp.core.subsystems.timestop.TimeStopVehicles;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformState;
@@ -345,6 +347,33 @@ public class JojoModConfig {
 		}
 	}
 
+	/** How rare a structure is, in chunks. The structure set of the same name takes both when a world is opened. */
+	public static final class StructureSpread {
+		public final ConfigValue<Integer> spacing;
+		public final ConfigValue<Integer> separation;
+
+		private StructureSpread(ModConfigSpec.Builder builder, String structureSet, String name, int spacing, int separation) {
+			ModConfigSpec.IntValue spacingValue = builder
+					.comment("At most one per area of this many chunks a side; larger is rarer.",
+							"Counts for new chunks once the world is reopened.")
+					.translation("jojo.config." + name + "SpacingChunks").worldRestart()
+					.defineInRange(name + "SpacingChunks", spacing, 1, StructureSpreadSettings.MAX_SPACING);
+			ModConfigSpec.IntValue separationValue = builder
+					.comment("Minimum distance between two, in chunks. At most the spacing minus 1 is used.")
+					.translation("jojo.config." + name + "SeparationChunks").worldRestart()
+					.defineInRange(name + "SeparationChunks", separation, 0, StructureSpreadSettings.MAX_SPACING - 1);
+			this.spacing = ConfigValue.fromSpec(spacingValue, spacing);
+			this.separation = ConfigValue.fromSpec(separationValue, separation);
+			StructureSpreadSettings.register(ResourceLocation.fromNamespaceAndPath(JojoMod.MOD_ID, structureSet),
+					spacingValue, separationValue);
+		}
+
+		private StructureSpread(int spacing, int separation) {
+			this.spacing = ConfigValue.synced(spacing);
+			this.separation = ConfigValue.synced(separation);
+		}
+	}
+
 	public static boolean isBodyScaleExemptStand(ResourceLocation id) {
 		MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
 		var config = getCommonConfigInstance(server == null || !server.isSameThread()).standBodyScale;
@@ -362,8 +391,20 @@ public class JojoModConfig {
 		public final ConfigValue<Boolean> dropStandDisc;
 		public final ConfigValue<Boolean> playersCanEjectStandDisc;
 		public final ConfigValue<Boolean> hamonTempleSpawn;
+		public final StructureSpread hamonTempleSpread;
 		public final ConfigValue<Boolean> meteoriteSpawn;
+		public final StructureSpread meteoriteSpread;
 		public final ConfigValue<Boolean> pillarManTempleSpawn;
+		public final StructureSpread pillarManTempleSpread;
+		public final ConfigValue<Double> suspiciousBlockFirstArrowChance;
+		public final ConfigValue<Double> suspiciousBlockArrowChance;
+		public final ConfigValue<Double> suspiciousBlockBeetleArrowChance;
+		public final ConfigValue<Double> desertPyramidBeetleArrowChance;
+		public final ConfigValue<Double> jungleTempleStoneMaskChance;
+		public final ConfigValue<Double> redstoneOreAjaStoneChance;
+		public final ConfigValue<Double> redstoneOreSuperAjaChance;
+		public final ConfigValue<Double> weaponsmithTommyGunChance;
+		public final ConfigValue<Double> fishingRedCoffinChance;
 		public final ConfigValue<Boolean> skipStandProgression;
 		public final ConfigValue<List<? extends Double>> resolveLvlPoints;
 		public final ConfigValue<Double> standExpMultiplier;
@@ -395,6 +436,7 @@ public class JojoModConfig {
 		public final ConfigValue<Boolean> mixHamonTechniques;
 		public final ConfigValue<List<? extends Integer>> techniqueSkillRequirements;
 		public final ConfigValue<Boolean> spawnCocoJumboTurtle;
+		public final ConfigValue<Double> cocoJumboTurtleChance;
 		public final ConfigValue<List<? extends String>> goldExperienceLifeformExceptions;
 		public final ConfigValue<List<? extends String>> lifeClassifierExceptions;
 		@Nullable
@@ -453,17 +495,38 @@ public class JojoModConfig {
 					.define("dropStandDisc", false), false);
 			builder.pop();
 
-			// 1.16 structure toggles; server-side worldgen only, not synced.
+			// 1.16 structure toggles and how rare each structure is; server-side worldgen only, not synced.
 			builder.push("Structures Spawn");
 			hamonTempleSpawn = ConfigValue.fromSpec(
 					builder.translation("jojo.config.hamonTempleSpawn")
 					.define("hamonTempleSpawn", true), true);
+			hamonTempleSpread = new StructureSpread(builder, "hamon_temple", "hamonTemple", 20, 8);
 			meteoriteSpawn = ConfigValue.fromSpec(
 					builder.translation("jojo.config.meteoriteSpawn")
 					.define("meteoriteSpawn", true), true);
+			meteoriteSpread = new StructureSpread(builder, "meteorite", "meteorite", 40, 12);
 			pillarManTempleSpawn = ConfigValue.fromSpec(
 					builder.translation("jojo.config.pillarManTempleSpawn")
 					.define("pillarManTempleSpawn", true), true);
+			pillarManTempleSpread = new StructureSpread(builder, "pillarman_temple", "pillarManTemple", 64, 20);
+			builder.pop();
+
+			// how often this mod's finds turn up; rolled on the server, not synced
+			builder.comment("Chances in percent.").push("Loot");
+			suspiciousBlockFirstArrowChance = chance(builder, "suspiciousBlockFirstArrowChance", 25, null,
+					"Stand Arrow in a suspicious block, for the first finder of a world: up to five in five minutes.");
+			suspiciousBlockArrowChance = chance(builder, "suspiciousBlockArrowChance", 0.5, null,
+					"The same after that, for players without a Stand who have never found one.");
+			suspiciousBlockBeetleArrowChance = chance(builder, "suspiciousBlockBeetleArrowChance", 1, null,
+					"How often such a later arrow is the Beetle Arrow; once per world.");
+			desertPyramidBeetleArrowChance = chance(builder, "desertPyramidBeetleArrowChance", 2, "desert_pyramid_beetle_arrow");
+			jungleTempleStoneMaskChance = chance(builder, "jungleTempleStoneMaskChance", 8, "jungle_temple_stone_mask");
+			redstoneOreAjaStoneChance = chance(builder, "redstoneOreAjaStoneChance", 2, "redstone_ore_aja_stone",
+					"Without Fortune; Fortune I to III give 1.5, 2 and 2.5 times this.");
+			redstoneOreSuperAjaChance = chance(builder, "redstoneOreSuperAjaChance", 0.02, "redstone_ore_super_aja",
+					"Without Fortune; Fortune I to III give 1.5, 2 and 2.5 times this.");
+			weaponsmithTommyGunChance = chance(builder, "weaponsmithTommyGunChance", 5, "weaponsmith_tommy_gun");
+			fishingRedCoffinChance = chance(builder, "fishingRedCoffinChance", 5, "fishing_coffin");
 			builder.pop();
 
 			builder.push("Stand settings");
@@ -830,6 +893,9 @@ public class JojoModConfig {
 					builder.comment("Whether or not a turtle mob that can get Mr. President Stand spawns naturally.")
 					.translation("jojo.config.spawnCocoJumboTurtle")
 					.define("spawnCocoJumboTurtle", true), true);
+			cocoJumboTurtleChance = chance(builder, "cocoJumboTurtleChance", 1.5, null,
+					"Chance in percent that a turtle spawning near a player brings that one along: five times this in newly generated",
+					"chunks, half to a sixth of it for a player who has met one.");
 			lifeformReturn = new LifeformReturnConfig(builder);
 			var lifeformExceptionsSpec = builder.comment("Gold Experience roster exceptions by entity type ID.",
 							"+namespace:entity admits a construct that meets the other rules; -namespace:entity excludes it.")
@@ -853,6 +919,16 @@ public class JojoModConfig {
 					.define("endermenBeyondTimeSpace", true), true);
 		}
 
+		/** A chance in percent; the loot modifier {@code find}, if there is one, takes it (LootChanceSettings). */
+		private static ConfigValue<Double> chance(ModConfigSpec.Builder builder, String name, double percent, @Nullable String find,
+				String... comment) {
+			ModConfigSpec.DoubleValue chance = builder.comment(comment).translation("jojo.config." + name).defineInRange(name, percent, 0, 100);
+			if (find != null) {
+				LootChanceSettings.register(JojoMod.resLoc(find), chance, 100);
+			}
+			return ConfigValue.fromSpec(chance, percent);
+		}
+
 		private static boolean validLifeformException(Object value) {
 			return value instanceof String entry && entry.length() > 3
 					&& (entry.charAt(0) == '+' || entry.charAt(0) == '-')
@@ -868,8 +944,20 @@ public class JojoModConfig {
 			dropStandDisc = ConfigValue.synced(false);
 			playersCanEjectStandDisc = ConfigValue.synced(false);
 			hamonTempleSpawn = ConfigValue.synced(true);
+			hamonTempleSpread = new StructureSpread(20, 8);
 			meteoriteSpawn = ConfigValue.synced(true);
+			meteoriteSpread = new StructureSpread(40, 12);
 			pillarManTempleSpawn = ConfigValue.synced(true);
+			pillarManTempleSpread = new StructureSpread(64, 20);
+			suspiciousBlockFirstArrowChance = ConfigValue.synced(25.0D);
+			suspiciousBlockArrowChance = ConfigValue.synced(0.5D);
+			suspiciousBlockBeetleArrowChance = ConfigValue.synced(1.0D);
+			desertPyramidBeetleArrowChance = ConfigValue.synced(2.0D);
+			jungleTempleStoneMaskChance = ConfigValue.synced(8.0D);
+			redstoneOreAjaStoneChance = ConfigValue.synced(2.0D);
+			redstoneOreSuperAjaChance = ConfigValue.synced(0.02D);
+			weaponsmithTommyGunChance = ConfigValue.synced(5.0D);
+			fishingRedCoffinChance = ConfigValue.synced(5.0D);
 			skipStandProgression = ConfigValue.synced(false);
 			resolveLvlPoints = ConfigValue.synced(defaultResolveLvlPoints());
 			standExpMultiplier = ConfigValue.synced(1.0D);
@@ -900,6 +988,7 @@ public class JojoModConfig {
 			mixHamonTechniques = ConfigValue.synced(false);
 			techniqueSkillRequirements = ConfigValue.synced(defaultTechniqueSkillRequirements());
 			spawnCocoJumboTurtle = ConfigValue.synced(true);
+			cocoJumboTurtleChance = ConfigValue.synced(1.5D);
 			goldExperienceLifeformExceptions = ConfigValue.synced(List.<String>of());
 			lifeClassifierExceptions = ConfigValue.synced(List.<String>of());
 			lifeformReturn = null;

@@ -2,8 +2,10 @@ package rotp.core.config.client.screen;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 
@@ -22,6 +24,7 @@ import net.minecraft.client.gui.narration.NarratableEntry;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import rotp.core.api.client.AddonSettingsPages;
 import rotp.core.client.sound.resolvebgm.ResolveBgmChoice;
 import rotp.core.client.sound.resolvebgm.ResolveBgmPreview;
 import rotp.core.client.ui.utils.BlitFloat;
@@ -35,6 +38,7 @@ import rotp.core.config.client.screen.ConfigControls.PaperAction;
 import rotp.core.config.client.screen.PaperUi.Glyph;
 import rotp.core.config.editor.ConfigEntry;
 import rotp.core.config.editor.CoreConfigPresets;
+import rotp.core.config.editor.client.AddonPageRules;
 import rotp.core.config.editor.client.ConfigStore;
 import rotp.core.config.editor.client.ConfigWidgetRules;
 import rotp.core.config.editor.client.ConfigWidgetRules.Block;
@@ -130,17 +134,22 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 			}
 		}
 		// a Stand's rows are on its card on the Stands page, and rows a rule gives a section are in it
-		List<Block> blocks = ConfigWidgetRules.blocks(store.entries().stream()
-				.filter(entry -> ConfigWidgetRules.inAddonBlock(entry, stands)).toList(), PaperUi::blockName);
+		List<AddonSettingsPages.Page> pages = pages(host, side).stream()
+				.filter(page -> StandConfigBindings.cardOf(page.id().getNamespace(), side, stands) == null).toList();
+		List<Block> blocks = AddonPageRules.blocks(ConfigWidgetRules.blocks(store.entries().stream()
+				.filter(entry -> ConfigWidgetRules.inAddonBlock(entry, stands)).toList(), PaperUi::blockName),
+				pages.stream().map(page -> page.id().getNamespace()).toList(), PaperUi::blockName);
 		boolean divided = false;
 		for (Block block : blocks) {
 			String blockName = PaperUi.blockName(block.modId());
 			boolean wholeBlock = !searching || query.matches(List.of(blockName, block.modId()), List.of(block.modId(), blockName));
+			List<AddonSettingsPages.Page> blockPages = pages.stream().filter(page -> page.id().getNamespace().equals(block.modId())
+					&& (wholeBlock || matches(query, page))).toList();
 			List<Group> groups = block.groups().stream()
 					.map(group -> new Group(group.path(), group.entries().stream()
 							.filter(entry -> wholeBlock || matches(query, entry, blockName)).toList()))
 					.filter(group -> !group.entries().isEmpty()).toList();
-			if (groups.isEmpty()) {
+			if (groups.isEmpty() && blockPages.isEmpty()) {
 				continue;
 			}
 			if (!divided) {
@@ -156,6 +165,8 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 						}
 					}, id));
 			if (searching || openBlocks.contains(id)) {
+				// above the settings: under them it would read as one of the last group's
+				blockPages.forEach(page -> rows.add(new PageRow(host, page)));
 				int headed = 0;
 				int total = block.keys().size();
 				for (Group group : groups) {
@@ -190,12 +201,24 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 	// a line naming the Stands page they are on
 	private void addCardFinds(List<Row> rows, ConfigEntry.Side side, SearchQuery query, Set<String> openBlocks, StandViews views) {
 		java.util.Comparator<ResourceLocation> order = java.util.Comparator.comparing(views::view, StandViews.ORDER);
-		List<ConfigWidgetRules.CardFind> finds = ConfigWidgetRules.cardFinds(host.store().entries(), host.stands(), order,
-				entry -> matches(query, entry, null),
-				stand -> query.matchesId(views.view(stand).name().getString(), stand.toString(), null));
+		java.util.function.Predicate<ResourceLocation> standFound =
+				stand -> query.matchesId(views.view(stand).name().getString(), stand.toString(), null);
+		StandConfigBindings.Stands stands = host.stands();
+		Map<ResourceLocation, List<AddonSettingsPages.Page>> pages = new HashMap<>();
+		for (AddonSettingsPages.Page page : pages(host, side)) {
+			ResourceLocation stand = StandConfigBindings.cardOf(page.id().getNamespace(), side, stands);
+			if (stand != null && (standFound.test(stand) || matches(query, page))) {
+				pages.computeIfAbsent(stand, id -> new ArrayList<>()).add(page);
+			}
+		}
+		List<ConfigWidgetRules.CardFind> finds = new ArrayList<>(ConfigWidgetRules.cardFinds(host.store().entries(), stands, order,
+				entry -> matches(query, entry, null), standFound));
+		pages.keySet().stream().filter(stand -> finds.stream().noneMatch(find -> find.standId().equals(stand))).toList()
+				.forEach(stand -> finds.add(new ConfigWidgetRules.CardFind(stand, List.of())));
 		if (finds.isEmpty()) {
 			return;
 		}
+		finds.sort(java.util.Comparator.comparing(ConfigWidgetRules.CardFind::standId, order));
 		rows.add(new DividerRow(host, Component.translatable("jojo_ripples.config.screen.page.stands")));
 		for (ConfigWidgetRules.CardFind find : finds) {
 			StandViews.View view = views.view(find.standId());
@@ -205,6 +228,7 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 			rows.add(new SectionRow(host, view.name(), keys, () -> !openBlocks.contains(fold), () -> flip(openBlocks, fold), id).withStand(view));
 			if (!openBlocks.contains(fold)) {
 				find.entries().forEach(entry -> rows.add(new SettingRow(host, entry)));
+				pages.getOrDefault(find.standId(), List.of()).forEach(page -> rows.add(new PageRow(host, page)));
 			}
 		}
 	}
@@ -278,6 +302,39 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 		return query.matches(List.of(PaperUi.label(entry).getString(), entry.key()), modTexts);
 	}
 
+	/** The add-ons' own pages of a side; a world's only while a world's settings are there. */
+	private static List<AddonSettingsPages.Page> pages(ConfigScreenHost host, ConfigEntry.Side side) {
+		boolean there = side == ConfigEntry.Side.CLIENT
+				|| host.store().entries().stream().anyMatch(entry -> entry.side() == ConfigEntry.Side.SERVER);
+		return there ? AddonSettingsPages.pages(side) : List.of();
+	}
+
+	private static boolean matches(SearchQuery query, AddonSettingsPages.Page page) {
+		String mod = page.id().getNamespace();
+		return query.matches(List.of(page.name().getString(), page.id().toString()), List.of(mod, SearchQuery.modName(mod), PaperUi.blockName(mod)));
+	}
+
+	/** The pages on the Stands' cards, both sides'. */
+	private static Map<ResourceLocation, List<AddonSettingsPages.Page>> cardPages(ConfigScreenHost host) {
+		StandConfigBindings.Stands stands = host.stands();
+		Map<ResourceLocation, List<AddonSettingsPages.Page>> byStand = new HashMap<>();
+		for (ConfigEntry.Side side : ConfigEntry.Side.values()) {
+			for (AddonSettingsPages.Page page : pages(host, side)) {
+				ResourceLocation stand = StandConfigBindings.cardOf(page.id().getNamespace(), side, stands);
+				if (stand != null) {
+					byStand.computeIfAbsent(stand, id -> new ArrayList<>()).add(page);
+				}
+			}
+		}
+		return byStand;
+	}
+
+	/** The Stands with a card on the Stands page. */
+	static List<ResourceLocation> cardStands(ConfigScreenHost host) {
+		return AddonPageRules.cards(ConfigWidgetRules.standBlocks(host.store().entries(), host.stands()), cardPages(host).keySet()).stream()
+				.map(StandBlock::standId).toList();
+	}
+
 	/**
 	 * The Stands page: one folded block per Stand the search and the part filter leave, by part and name, each with its own
 	 * groups and then its add-on's settings. The blocks keep the add-on blocks' fold, pinned header and reset. A search
@@ -286,7 +343,9 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 	public void rebuildStands(Set<String> openBlocks, StandViews views, String search, @Nullable String partFilter) {
 		double scroll = getScrollAmount();
 		List<Row> rows = new ArrayList<>();
-		List<StandBlock> blocks = new ArrayList<>(ConfigWidgetRules.standBlocks(host.store().entries(), host.stands()));
+		Map<ResourceLocation, List<AddonSettingsPages.Page>> cardPages = cardPages(host);
+		List<StandBlock> blocks = new ArrayList<>(AddonPageRules.cards(
+				ConfigWidgetRules.standBlocks(host.store().entries(), host.stands()), cardPages.keySet()));
 		blocks.sort(java.util.Comparator.comparing(block -> views.view(block.standId()), StandViews.ORDER));
 		SearchQuery query = SearchQuery.parse(search);
 		java.util.function.Predicate<ConfigEntry> rowFound = entry -> !query.isEmpty() && matches(query, entry, null);
@@ -296,7 +355,11 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 				continue;
 			}
 			boolean standFound = ConfigWidgetRules.matchesSearch(search, view.name().getString(), block.standId(), addonName(block));
-			List<Group> groups = ConfigWidgetRules.foundGroups(block.groups(), standFound, rowFound);
+			List<AddonSettingsPages.Page> pages = cardPages.getOrDefault(block.standId(), List.of()).stream()
+					.filter(page -> standFound || matches(query, page)).toList();
+			List<Group> groups = AddonPageRules.cardGroups(ConfigWidgetRules.foundGroups(block.groups(), standFound, rowFound),
+					pages.stream().anyMatch(page -> page.side() == ConfigEntry.Side.CLIENT),
+					pages.stream().anyMatch(page -> page.side() == ConfigEntry.Side.SERVER));
 			List<Group> shared = block.shared() == null ? List.of() : ConfigWidgetRules.foundGroups(block.shared().groups(), standFound, rowFound);
 			if (groups.isEmpty() && shared.isEmpty()) {
 				continue;
@@ -326,6 +389,9 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 					continue;
 				}
 				group.entries().forEach(entry -> rows.add(new SettingRow(host, entry)));
+				ConfigEntry.Side pageSide = group.path().equals(StandConfigBindings.CLIENT_DISPLAY) ? ConfigEntry.Side.CLIENT
+						: group.path().equals(StandConfigBindings.SPECIAL) ? ConfigEntry.Side.SERVER : null;
+				pages.stream().filter(page -> page.side() == pageSide).forEach(page -> rows.add(new PageRow(host, page)));
 			}
 			if (!shared.isEmpty()) {
 				String heading = Component.translatable(StandConfigCatalog.TEXT + "group.addon_shared", block.sharedBy()).getString();
@@ -927,6 +993,109 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 			open.setPosition(left, top);
 			open.setWidth(width - 6);
 			open.render(graphics, mouseX, mouseY, partialTick);
+		}
+
+		@Override
+		@Nullable AbstractWidget focusedWidget() {
+			return open.isFocused() ? open : null;
+		}
+
+		@Override
+		public List<? extends GuiEventListener> children() {
+			return List.of(open);
+		}
+
+		@Override
+		public List<? extends NarratableEntry> narratables() {
+			return List.of(open);
+		}
+	}
+
+	/** An add-on's own page: its name and small text as a setting's row has them, and in the control's place the button that opens it. */
+	static final class PageRow extends Row {
+		private final ConfigScreenHost host;
+		private final AddonSettingsPages.Page page;
+		private final PaperAction open;
+		private boolean nameCut;
+		private boolean smallCut;
+		private int hoverX;
+		private int hoverY;
+		private int hoverWidth;
+		private int hoverHeight;
+
+		PageRow(ConfigScreenHost host, AddonSettingsPages.Page page) {
+			this.host = host;
+			this.page = page;
+			this.open = new PaperAction(0, 0, 80, PaperUi.CONTROL_HEIGHT, Component.translatable("jojo_ripples.config.screen.open_page"),
+					button -> host.openPage(page)) {
+				@Override
+				protected boolean showsChevron() {
+					return true;
+				}
+
+				// the button says the same on every row: what it opens is the row's name
+				@Override
+				protected net.minecraft.network.chat.MutableComponent createNarrationMessage() {
+					return wrapDefaultNarrationMessage(net.minecraft.network.chat.CommonComponents.joinForNarration(page.name(), getMessage()));
+				}
+			};
+		}
+
+		@Override
+		public void render(GuiGraphics graphics, int index, int top, int left, int width, int height,
+				int mouseX, int mouseY, boolean hovering, float partialTick) {
+			Font font = host.font();
+			int rowRight = left + width - 4;
+			if (hovering) {
+				graphics.fill(left - 2, top - 1, rowRight + 2, top + PaperUi.ROW_HEIGHT - 1, PaperUi.HOVER);
+			}
+			int controlWidth = Math.max(66, Math.min(128, width * 36 / 100));
+			int controlX = rowRight - 14 - 3 - controlWidth;
+			open.setPosition(controlX, top);
+			open.setWidth(controlWidth);
+			open.render(graphics, mouseX, mouseY, partialTick);
+
+			int textX = left + 3;
+			int room = controlX - 6 - textX;
+			String full = page.name().getString();
+			String name = PaperUi.oneLine(font, full, room);
+			nameCut = !name.equals(full);
+			String small = page.smallText().getString();
+			int nameY = small.isBlank() ? top + (PaperUi.CONTROL_HEIGHT - 8) / 2 : top;
+			PaperUi.text(graphics, font, Component.literal(name), textX, nameY, PaperUi.INK);
+			hoverX = textX;
+			hoverY = nameY - 1;
+			hoverWidth = room;
+			hoverHeight = 10;
+			smallCut = false;
+			if (!small.isBlank()) {
+				String shown = PaperUi.oneLine(font, small, room);
+				smallCut = !shown.equals(small);
+				PaperUi.text(graphics, font, Component.literal(shown), textX, top + SettingRow.SMALL_TEXT_Y, PaperUi.INK_SOFT);
+				hoverHeight = SettingRow.SMALL_TEXT_Y + 10;
+			}
+		}
+
+		@Override
+		List<Component> tooltip() {
+			return page.smallText().getString().isBlank() ? List.of(page.name()) : List.of(page.name(), page.smallText());
+		}
+
+		@Override
+		void offerHoverTip(HoverTip tip, int mouseX, int mouseY, int listTop, int listBottom) {
+			int top = Math.max(hoverY, listTop);
+			int bottom = Math.min(hoverY + hoverHeight, listBottom);
+			if (!nameCut && !smallCut || hoverWidth <= 0 || bottom <= top) {
+				return;
+			}
+			List<Component> lines = new ArrayList<>();
+			if (nameCut) {
+				lines.add(page.name());
+			}
+			if (smallCut) {
+				lines.add(page.smallText());
+			}
+			tip.offer(this, hoverX, top, hoverWidth, bottom - top, mouseX, mouseY, () -> lines);
 		}
 
 		@Override

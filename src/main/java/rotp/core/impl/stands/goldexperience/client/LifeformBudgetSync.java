@@ -28,6 +28,7 @@ import rotp.core.network.s2c.TrGELifeformStatePacket.KindCost;
 import rotp.core.util.mc.entitysubtype.EntitySubtype;
 import rotp.core.util.mc.entitysubtype.SubtypeResourceLocation;
 
+import net.minecraft.ResourceLocationException;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
@@ -195,7 +196,7 @@ public final class LifeformBudgetSync implements LifeformBudgetData {
         try {
             subtype = EntitySubtype.getSubtype(new SubtypeResourceLocation(lifeformId));
         }
-        catch (RuntimeException notAnId) {
+        catch (ResourceLocationException notAnId) {
             return null;
         }
         if (subtype == null) {

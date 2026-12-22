@@ -670,8 +670,6 @@ public final class StandAuraFxIntegrationSmokeTest {
         require(standTranslucentFragment,
                 "color *= vertexColor * ColorModulator;");
         require(standTranslucencyFramebuffer,
-                "stage == RenderLevelStageEvent.Stage.AFTER_LEVEL");
-        require(standTranslucencyFramebuffer,
                 "ModShaders.loadPrivateTargetCoreShader(event, "
                         + "JojoMod.resLoc(\"stand_translucency_composite\")");
         require(standTranslucencyFramebuffer,

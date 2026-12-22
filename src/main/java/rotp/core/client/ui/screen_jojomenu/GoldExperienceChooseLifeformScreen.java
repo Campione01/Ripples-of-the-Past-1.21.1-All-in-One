@@ -57,6 +57,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
 import net.minecraft.client.InputType;
+import net.minecraft.ResourceLocationException;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
@@ -487,7 +488,7 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         try {
             return EntitySubtype.getSubtype(new SubtypeResourceLocation(kindId));
         }
-        catch (RuntimeException notAnId) {
+        catch (ResourceLocationException notAnId) {
             return null;
         }
     }

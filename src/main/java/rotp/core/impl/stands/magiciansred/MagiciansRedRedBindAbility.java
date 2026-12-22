@@ -1,5 +1,6 @@
 package rotp.core.impl.stands.magiciansred;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
@@ -70,6 +71,7 @@ public class MagiciansRedRedBindAbility extends StandEntityAbility {
 				return;
 			}
 			MRRedBindEntity bind = new MRRedBindEntity(stand, level);
+			bind.setSpeedFactor(StandUserSize.of(stand).reachScale());
 			addProjectileWithStandStats(bind);
 			if (!stand.willHeavyPunchBeFinisher()) {
 				Ability.sayShoutOf(ability, user, ModSoundEvents.AVDOL_RED_BIND);

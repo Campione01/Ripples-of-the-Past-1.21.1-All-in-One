@@ -12,7 +12,7 @@ import rotp.core.api.damage.LimitBreakingHits;
 @Pseudo
 @Mixin(targets = "org.confluence.mod.common.entity.boss.HillOfFlesh", remap = false)
 abstract class ConfluenceHillOfFleshMixin {
-	@WrapMethod(method = "hurt", require = 0)
+	@WrapMethod(method = "hurt(Lnet/minecraft/world/damagesource/DamageSource;F)Z", require = 0)
 	private boolean jojo_ripples$hillHit(DamageSource source, float amount, Operation<Boolean> original) {
 		return LimitBreakingHits.withStandVisibility(source, () -> original.call(source, amount));
 	}

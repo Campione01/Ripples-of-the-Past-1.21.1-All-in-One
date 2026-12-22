@@ -86,8 +86,9 @@ public final class GoldExperienceExtractGeneAbility extends NoPoseStandEntityAbi
 
 	private static Entity aimed(LivingEntity user) {
 		ActionTarget target = GoldExperienceCreateLifeformAbility.getClientLookTarget(user.level(), user);
+		double rangeSq = ActionTargetRange.scaledStandRangeSq(user, REACH_SQUARED);
 		return target.getType() == ActionTarget.TargetType.ENTITY
-				&& ActionTargetRange.isTargetWithinRange(ActionTargetRange.standPerformer(user), target, user.level(), REACH_SQUARED, REACH_SQUARED)
+				&& ActionTargetRange.isTargetWithinRange(ActionTargetRange.standPerformer(user), target, user.level(), rangeSq, rangeSq)
 				? target.getMainEntity() : null;
 	}
 

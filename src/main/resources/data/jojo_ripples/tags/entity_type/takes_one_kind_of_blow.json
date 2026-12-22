@@ -1,0 +1,8 @@
+{
+  "replace": false,
+  "values": [
+    { "id": "aether:slider", "required": false },
+    { "id": "aether:sun_spirit", "required": false },
+    { "id": "twilightforest:lich", "required": false }
+  ]
+}

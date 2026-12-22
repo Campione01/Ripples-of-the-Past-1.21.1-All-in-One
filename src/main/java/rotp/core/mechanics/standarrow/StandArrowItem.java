@@ -237,7 +237,8 @@ public class StandArrowItem extends ArrowItem implements ProjectileItem {
         	boolean pierced = StandArrowItem.onPiercedByArrow(player, arrowItem, level, Optional.of(player));
         	if (pierced) {
         		if (!StandArrowItem.isInvulnerable(player)) {
-        			player.hurt(player.damageSources().playerAttack(player), Math.min(1.0F, Math.max(player.getHealth() - 1.0F, 0)));
+					DamageSource ownHand = player.damageSources().playerAttack(player);
+					player.hurt(ownHand, DamageUtil.amountLeavingHealth(player, ownHand, 1.0F, 1.0F));
         		}
         		ServerLevel serverLevel = (ServerLevel) level;
         		ItemStack arrowSaved = arrowItem.copy();
@@ -460,7 +461,7 @@ public class StandArrowItem extends ArrowItem implements ProjectileItem {
     			6000 /* it'll heal anyway */, bleedingEffect, false, false, true));
     	DamageSource dmgSource = DamageUtil.make(entity.level(), ModDamageTypes.STAND_ARROW, directEntity, responsibleEntity);
     	if (gaveStand) {
-    		dmgAmount = Math.min(dmgAmount, entity.getHealth() - 1.0F);
+			dmgAmount = DamageUtil.amountLeavingHealth(entity, dmgSource, dmgAmount, 1.0F);
     	}
     	entity.hurt(dmgSource, dmgAmount);
     }

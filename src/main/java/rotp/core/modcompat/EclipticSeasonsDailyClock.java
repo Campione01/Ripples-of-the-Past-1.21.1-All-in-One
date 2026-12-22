@@ -10,6 +10,7 @@ import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.api.time.DailyClock;
 import rotp.core.core.JojoMod;
+import rotp.core.util.mod.LogOnce;
 
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -181,7 +182,8 @@ public final class EclipticSeasonsDailyClock {
 					length = Math.max(1, (Integer) dayLength.invoke(null, level));
 				}
 				catch (ReflectiveOperationException | RuntimeException error) {
-					length = DailyClock.DAY_LENGTH;
+					LogOnce.warn(JojoMod.getLogger(), null,
+							"Ecliptic Seasons did not give the day length; {} ticks are used", DailyClock.DAY_LENGTH, error);
 				}
 			}
 			return (int) Math.floorMod(level.getDayTime(), length);

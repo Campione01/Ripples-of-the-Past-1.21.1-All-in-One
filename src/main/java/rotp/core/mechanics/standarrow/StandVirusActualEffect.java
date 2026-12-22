@@ -27,6 +27,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.StandUtil.AwakeningRoll;
 import rotp.core.powersystem.standpower.type.StandType;
+import rotp.core.subsystems.scale.EntityBodyScaleApplier;
 import rotp.core.subsystems.uniqueness.StandUniqueness;
 import rotp.core.util.functions.DamageUtil;
 
@@ -43,6 +44,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -292,12 +294,12 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 				player.giveExperienceLevels(-1);
 				if (hasXpLevel) {
 					damage /= 10;
-					if (damage > entity.getHealth()) {
+					if (healthLostTo(entity, damage) > entity.getHealth()) {
 						damage = 0.001F;
 					}
 				}
 			}
-			else if (entity.getHealth() <= damage) {
+			else if (entity.getHealth() <= healthLostTo(entity, damage)) {
 				cocoRefused = refuseCocoVirusIfHeld(entity);
 				stopEffectOnGaveStand = !cocoRefused && giveStandToMobFromVirus(entity, amplifier);
 				if (cocoRefused || stopEffectOnGaveStand || BossLikeEntities.is(entity)) {
@@ -324,12 +326,22 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 	}
 
 	private void hurtWithVirus(LivingEntity target, float damage) {
+		DamageSource virus = virusDamage();
 		if (BossLikeEntities.is(target)) {
-			damage = Math.min(damage, target.getHealth() - 1.0F);
+			damage = DamageUtil.amountLeavingHealth(target, virus, damage, 1.0F);
 		}
 		if (damage > 0.0F) {
-			DamageUtil.hurtThroughInvulTicks(target, DamageUtil.make(level, ModDamageTypes.STAND_ARROW_VIRUS), damage);
+			DamageUtil.hurtThroughInvulTicks(target, virus, damage);
 		}
+	}
+
+	// what the virus takes with this damage: a small body loses more to it
+	private float healthLostTo(LivingEntity target, float damage) {
+		return damage * EntityBodyScaleApplier.bodyDamageTaken(target, virusDamage());
+	}
+
+	private DamageSource virusDamage() {
+		return DamageUtil.make(level, ModDamageTypes.STAND_ARROW_VIRUS);
 	}
 
 	// 1.16 MobStandGiver.giveStandFromVirus: survive roll before the grant
@@ -353,7 +365,7 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 		float baseDamage = baseDamage(amplifier);
 		boolean stopEffect = false;
 
-		if (entity.getHealth() > baseDamage) {
+		if (entity.getHealth() > healthLostTo(entity, baseDamage)) {
 			hurtWithVirus(entity, baseDamage);
 		}
 		else {

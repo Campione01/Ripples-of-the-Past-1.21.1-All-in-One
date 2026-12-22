@@ -16,6 +16,7 @@ import org.jetbrains.annotations.ApiStatus;
 import org.joml.Quaternionf;
 import org.lwjgl.glfw.GLFW;
 
+import rotp.core.api.client.StandSkinViews;
 import rotp.core.client.ClientProxy;
 import rotp.core.client.entityanim.PreFrameEntityAnimCalc;
 import rotp.core.client.entityanim.RotpAnimDefinition;
@@ -256,7 +257,7 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 						else if (column == 1) yOffset = -4;
 						else if (column == 2) yOffset = -6;
 					}
-					return standType.makeSkinUIElement(skin, this, x, y + yOffset, y, row, column, row == rowsCount - 1);
+					return StandSkinViews.create(standType, skin, this, x, y + yOffset, y, row, column, row == rowsCount - 1);
 				})
 				.collect(Collectors.toList());
 		setScroll(0);

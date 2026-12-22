@@ -49,7 +49,7 @@ public final class ConfigScreenGameTests {
 					"resolve_bgm.cannot_play", "resolve_bgm.muted")
 					.map(key -> SCREEN + key),
 			Stream.of("presets", "effects", "hud", "controls", "your_stand", "stand_display", "time_stop_client", "hamon_vampire", "stand_aura",
-					"keep_on_death", "stand", "arrows", "time_stop", "interplay", "hamon", "vampirism", "world", "spin", "sbr_world", "other")
+					"keep_on_death", "stand", "arrows", "time_stop", "interplay", "hamon", "vampirism", "world", "loot", "spin", "sbr_world", "other")
 					.map(key -> ConfigWidgetRules.SECTION_TEXT + key),
 			Stream.of("standArrowMode.none", "standArrowMode.least_taken", "standArrowMode.not_taken",
 					"standBodyThroughWalls.standard", "standBodyThroughWalls.phasing").map(key -> ConfigWidgetRules.OPTION_TEXT + key),

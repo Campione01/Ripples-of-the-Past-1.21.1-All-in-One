@@ -2,6 +2,7 @@ package rotp.core.adventure;
 
 import javax.annotation.Nullable;
 
+import rotp.core.JojoModConfig;
 import rotp.core.JojoModLivingVariables;
 import rotp.core.ServerSavedData;
 import rotp.core.client.ClientProxy;
@@ -39,14 +40,14 @@ public class SpawnArrowsInSusBlocks {
 		Holder<Item> arrowToPut = null;
 		JojoModLivingVariables playerVars = JojoModLivingVariables.get(player);
 		ServerSavedData serverVars = ServerSavedData.get(level.getServer());
-		RandomSource random = OOPMoment.RANDOM;
+		JojoModConfig.Common config = JojoModConfig.getCommonConfigInstance(false);
 
 		if (!playerVars.foundAnArrow || playerVars.findMoreArrowsTimer > 0) {
 			if (!serverVars.foundFirstArrows || playerVars.findMoreArrowsTimer > 0) {
 				if (playerVars.findMoreArrowsTimer == -1) {
 					playerVars.arrowsInStreak = 0;
 				}
-				if (playerVars.arrowsInStreak < MAX_ARROWS_IN_STREAK && random.nextInt(4) == 0) {
+				if (playerVars.arrowsInStreak < MAX_ARROWS_IN_STREAK && roll(config.suspiciousBlockFirstArrowChance)) {
 					arrowToPut = ModItems.STAND_ARROW;
 					serverVars.foundFirstArrows = true;
 					playerVars.arrowsInStreak++;
@@ -57,9 +58,9 @@ public class SpawnArrowsInSusBlocks {
 
 			}
 			else {
-				if (!StandUtil.isEntityStandUser(player) && random.nextInt(200) == 0) {
+				if (!StandUtil.isEntityStandUser(player) && roll(config.suspiciousBlockArrowChance)) {
 					boolean kingCrimsonVillain = false;
-					if (!serverVars.foundBeetleArrow && (random.nextInt(100) == 0 || kingCrimsonVillain)) {
+					if (!serverVars.foundBeetleArrow && (roll(config.suspiciousBlockBeetleArrowChance) || kingCrimsonVillain)) {
 						arrowToPut = ModItems.STAND_ARROW_BEETLE;
 						serverVars.foundBeetleArrow = true;
 					}
@@ -79,6 +80,10 @@ public class SpawnArrowsInSusBlocks {
 		return ItemStack.EMPTY;
 	}
 	
+	private static boolean roll(JojoModConfig.ConfigValue<Double> percent) {
+		return OOPMoment.RANDOM.nextDouble() * 100 < percent.get();
+	}
+
 	public static void onItemSynchedToClient(BlockEntity brushableBlockEntity, ItemStack item) {
 		if (item.getItem() instanceof StandArrowItem) {
 			ClientTickables.add(() -> {

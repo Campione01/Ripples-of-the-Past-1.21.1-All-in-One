@@ -39,6 +39,7 @@ import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.AbstractGolem;
@@ -138,14 +139,13 @@ public final class HamonUtil {
 			if (teacherHamon.characterIs(ModHamonSkills.CHARACTER_ZEPPELI.get())) {
 				JojoModUtil.sayVoiceLine(teacher, ModSoundEvents.ZEPPELI_FORCE_BREATH.get());
 				teacher.swing(InteractionHand.MAIN_HAND, true);
+				DamageSource forcedBreath = DamageUtil.make(level, ModDamageTypes.SUFFOCATION);
 				if (player.getRandom().nextFloat() <= 0.01F) {
-					player.hurt(DamageUtil.make(level, ModDamageTypes.SUFFOCATION),
-							Math.min(10.0F, player.getHealth() - 0.0001F));
+					player.hurt(forcedBreath, DamageUtil.amountLeavingHealth(player, forcedBreath, 10.0F, 0.0001F));
 					player.setAirSupply(0);
 					return;
 				}
-				player.hurt(DamageUtil.make(level, ModDamageTypes.SUFFOCATION),
-						Math.min(0.1F, player.getHealth() - 0.0001F));
+				player.hurt(forcedBreath, DamageUtil.amountLeavingHealth(player, forcedBreath, 0.1F, 0.0001F));
 			}
 			playerPower.setPowerType(ModPlayerPowers.HAMON.get());
 			PlayerPower.getPowerData(player, ModPlayerPowers.HAMON).ifPresent(hamon -> {

@@ -104,11 +104,16 @@ public final class UnusableAbilityIconTintSmokeTest {
 				"src/main/java/rotp/core/impl/stands/goldexperience/GoldExperienceRevertLifeformAbility.java",
 				"src/main/java/rotp/core/impl/stands/_entitybase/StandBearingShotAbility.java" }) {
 			String source = read(root.resolve(itemIcon));
-			check(source.contains("GuiItemIcon.render(") && source.contains(", color)"),
-					itemIcon + " must draw its item icon with the colour the HUD passes in");
-			check(!source.contains("guiGraphics.renderItem(") && !source.contains("guiGraphics.renderFakeItem("),
+			check(source.contains("canvas.item("), itemIcon + " must draw its item icon on the canvas the HUD hands it");
+			check(!source.contains(".renderItem(") && !source.contains(".renderFakeItem(") && !source.contains("GuiItemIcon.render("),
 					itemIcon + " still draws its item icon without the HUD colour");
 		}
+		String canvas = read(root.resolve("src/main/java/rotp/core/api/client/ClientAbilityIconCanvas.java"));
+		int item = canvas.indexOf("public void item(");
+		int itemEnd = canvas.indexOf("\t}\n", item);
+		check(item >= 0 && itemEnd > item && canvas.substring(item, itemEnd).contains("GuiItemIcon.render(")
+				&& canvas.substring(item, itemEnd).contains(", color);"),
+				"the canvas must draw an item icon with the colour the HUD passes in");
 
 		System.out.println("Unusable ability icon tint smoke test passed");
 	}

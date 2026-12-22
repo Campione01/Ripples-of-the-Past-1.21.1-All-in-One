@@ -16,6 +16,7 @@ import rotp.core.core.JojoRegistries;
 import rotp.core.powersystem.PowerData;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.playerpower.PlayerPowerType;
+import rotp.core.util.mod.LogOnce;
 
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
@@ -273,15 +274,15 @@ public final class PlayerPowerTransitions {
 					|| !tag.contains(DATA_KEY, Tag.TAG_COMPOUND)) {
 				return Optional.empty();
 			}
-			try {
-				ResourceLocation typeId = ResourceLocation.parse(
-						tag.getString(TYPE_KEY));
-				return Optional.of(new Snapshot(
-						typeId, tag.getCompound(DATA_KEY)));
-			}
-			catch (RuntimeException error) {
+			String type = tag.getString(TYPE_KEY);
+			ResourceLocation typeId = ResourceLocation.tryParse(type);
+			if (typeId == null) {
+				LogOnce.warn(JojoMod.getLogger(), type,
+						"A stored player power cannot be read and is not given back: \"{}\"", type);
 				return Optional.empty();
 			}
+			return Optional.of(new Snapshot(
+					typeId, tag.getCompound(DATA_KEY)));
 		}
 	}
 }
