@@ -9,6 +9,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 import rotp.core.client.ui.hud_power.PaperSlotRules;
+import rotp.core.resource.SmallLocales;
 
 /**
  * The Stand skills screen's passive skills: under the skills, a header and a row each, hovered and clicked by the same
@@ -60,7 +61,7 @@ public final class SkillListLayoutSmokeTest {
 		for (String lang : LANGUAGES) {
 			JsonObject texts = read(lang);
 			// these are not kept complete: for a key they lack the game draws the English text, so that is measured
-			if (List.of("en_pt", "es_ve", "it_it", "lzh", "pt_br").contains(lang)) {
+			if (SmallLocales.NAMES.contains(lang)) {
 				english.entrySet().stream().filter(entry -> !texts.has(entry.getKey()))
 						.forEach(entry -> texts.add(entry.getKey(), entry.getValue()));
 			}

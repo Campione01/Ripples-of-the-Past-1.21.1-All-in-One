@@ -649,7 +649,7 @@
   "jojo_ripples.config.stand.special.timeStopSeconds.tooltip": "Detención máxima de un usuario humano entrenado.",
   "jojo_ripples.config.stand.special.timeStopSeconds.hover": "Empieza en 0.25 s y crece con el uso.",
   "jojo_ripples.config.stand.special.timeStopSecondsEnhanced": "Detención más larga de un vampiro u Hombre del Pilar (s)",
-  "jojo_ripples.config.stand.special.timeStopSecondsEnhanced.tooltip": "Para un usuario saciado de sangre o un Hombre del Pilar.",
+  "jojo_ripples.config.stand.special.timeStopSecondsEnhanced.tooltip": "Para un vampiro saciado de sangre o un Hombre del Pilar.",
   "jojo_ripples.config.stand.special.timeStopSecondsEnhanced.hover": "Un Hombre del Pilar suma 2 s en cada etapa.",
   "jojo_ripples.config.stand.special.timeStopGrowth": "Crecimiento de la detención",
   "jojo_ripples.config.stand.special.timeStopGrowth.tooltip": "Segundos que gana la detención por cada segundo de tiempo detenido, hasta llegar a la más larga.",

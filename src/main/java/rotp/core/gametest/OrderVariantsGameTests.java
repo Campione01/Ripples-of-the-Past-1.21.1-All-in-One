@@ -41,7 +41,6 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class OrderVariantsGameTests {
 	private static final String BATCH = "jojo_ripples_order_variants";
-	private static final List<String> OTHER_LOCALES = List.of("es_ve", "it_it", "lzh", "pt_br");
 	// translated in R775
 	private static final List<String> TRANSLATED_LOCALES = List.of("de_de", "es_es", "fr_fr", "ja_jp", "ko_kr", "ru_ru", "uk_ua");
 	private static final List<String> CATEGORIES = List.of("fluids", "explosives", "igniters", "potions", "fireworks", "spawn_eggs",
@@ -207,7 +206,7 @@ public final class OrderVariantsGameTests {
 			}
 		}
 		// these are not kept complete: a setting's name may be missing there and shows in English, but never empty
-		for (String locale : OTHER_LOCALES) {
+		for (String locale : SmallLocales.NAMES) {
 			JsonObject lang = readLang(locale);
 			for (String category : CATEGORIES) {
 				String key = "jojo.config.lifeformReturn." + category;

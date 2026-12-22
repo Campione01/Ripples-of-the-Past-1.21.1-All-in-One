@@ -4,13 +4,14 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+
+import rotp.core.resource.SmallLocales;
 
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
@@ -65,7 +66,7 @@ public final class StandSkillsUnlockMessageSmokeTest {
 					"commands.standskills.unlock.success.single",
 					"commands.standskills.unlock.success.multiple" }) {
 				// these are not kept complete: a key they lack shows in English
-				if (!lang.has(key) && List.of("en_pt", "es_ve", "it_it", "lzh", "pt_br").contains(locale)) {
+				if (!lang.has(key) && SmallLocales.NAMES.contains(locale)) {
 					continue;
 				}
 				check(lang.has(key), locale + " lacks " + key);

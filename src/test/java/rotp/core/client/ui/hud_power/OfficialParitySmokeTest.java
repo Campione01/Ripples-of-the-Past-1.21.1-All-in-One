@@ -12,6 +12,7 @@ import rotp.core.client.ui.hud_misc.StandExpBar;
 import rotp.core.config.client.ClientModSettings;
 import rotp.core.impl.powers.vampirism.SunsetClock;
 import rotp.core.powersystem.unlockableskill.UnlockableSkill.DevStatus;
+import rotp.core.resource.SmallLocales;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -130,7 +131,7 @@ public final class OfficialParitySmokeTest {
 		for (String lang : LANGS) {
 			JsonObject texts = language(lang);
 			// not kept complete: what these hold must not be empty and keeps its arguments, a missing key shows in English
-			boolean small = List.of("en_pt", "es_ve", "it_it", "lzh", "pt_br").contains(lang);
+			boolean small = SmallLocales.NAMES.contains(lang);
 			for (String key : NEW_KEYS) {
 				if (small && !texts.has(key)) {
 					continue;

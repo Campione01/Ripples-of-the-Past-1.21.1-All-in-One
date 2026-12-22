@@ -22,6 +22,7 @@ import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.ability.controls.InputKey;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.controls.InputUseVanillaMapping;
+import rotp.core.resource.SmallLocales;
 import com.mojang.blaze3d.platform.InputConstants;
 
 import net.minecraft.client.KeyMapping;
@@ -466,7 +467,7 @@ public final class VariationKeySmokeTest {
 		for (String lang : List.of("en_pt", "en_us", "es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br", "ru_ru", "uk_ua", "zh_cn", "zh_tw", "de_de", "fr_fr", "ko_kr")) {
 			String own = read(root.resolve("resources/assets/jojo_ripples/lang/" + lang + ".json"));
 			// these are not kept complete: the game shows English for a key they lack, so the English line stands in
-			boolean small = List.of("en_pt", "es_ve", "it_it", "lzh", "pt_br").contains(lang);
+			boolean small = SmallLocales.NAMES.contains(lang);
 			String file = small ? own + "\n" + read(root.resolve("resources/assets/jojo_ripples/lang/en_us.json")) : own;
 			for (String key : List.of("variation", "variation.desc", "grab_throw", "grab_throw.desc", "grab_release", "grab_release.desc", "swap_items.desc")) {
 				check(file.contains("\"jojo_ripples.key." + key + "\":"), lang + " lacks jojo_ripples.key." + key);

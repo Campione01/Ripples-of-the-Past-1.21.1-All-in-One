@@ -19,6 +19,7 @@ import com.google.gson.JsonParser;
 import rotp.core.client.ui.text.StandSkillText;
 import rotp.core.config.client.screen.HudLayoutScreen;
 import rotp.core.impl.powers.vampirism.client.VampirismStatsScreen;
+import rotp.core.resource.SmallLocales;
 
 import net.minecraft.network.chat.Component;
 
@@ -30,8 +31,6 @@ import net.minecraft.network.chat.Component;
 public final class CoreFrontendTextSmokeTest {
 	private static final List<String> LOCALES = List.of("en_pt", "en_us", "es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br",
 			"ru_ru", "uk_ua", "zh_cn", "zh_tw", "de_de", "fr_fr", "ko_kr");
-	// not kept complete: a key one of these lacks falls back to English, so no check demands it
-	private static final List<String> SMALL_LOCALES = List.of("en_pt", "es_ve", "it_it", "lzh", "pt_br");
 	private static final String B8 = "jojo_ripples.config.client.Stand settings.Time Stop.";
 
 	private CoreFrontendTextSmokeTest() {}
@@ -186,6 +185,7 @@ public final class CoreFrontendTextSmokeTest {
 		ascensionSpelling(missed);
 		unfinishedMarks(missed);
 		reworkLine(missed);
+		keptLanguages(missed);
 		require(missed.isEmpty(), String.join("\n", missed));
 	}
 
@@ -269,7 +269,7 @@ public final class CoreFrontendTextSmokeTest {
 			finished.add("hamonSkill." + skill + ".name");
 		}
 		for (String locale : LOCALES) {
-			if (SMALL_LOCALES.contains(locale)) {
+			if (SmallLocales.NAMES.contains(locale)) {
 				continue;
 			}
 			JsonObject lang = lang(locale);
@@ -296,6 +296,21 @@ public final class CoreFrontendTextSmokeTest {
 		}
 	}
 
+	// a language kept complete holds every key of en_us and no other
+	private static void keptLanguages(List<String> missed) {
+		Set<String> english = lang("en_us").keySet();
+		for (String locale : LOCALES) {
+			if (locale.equals("en_us") || SmallLocales.NAMES.contains(locale)) {
+				continue;
+			}
+			Set<String> own = lang(locale).keySet();
+			List<String> lacking = english.stream().filter(key -> !own.contains(key)).toList();
+			List<String> extra = own.stream().filter(key -> !english.contains(key)).toList();
+			check(missed, lacking.isEmpty() && extra.isEmpty(),
+					locale + " differs from en_us: it lacks " + lacking + " and has of its own " + extra);
+		}
+	}
+
 	private static void check(List<String> missed, boolean condition, String message) {
 		if (!condition) {
 			missed.add(message);
@@ -303,7 +318,7 @@ public final class CoreFrontendTextSmokeTest {
 	}
 
 	private static boolean absent(String locale, JsonObject lang, String key) {
-		return SMALL_LOCALES.contains(locale) && !lang.has(key);
+		return SmallLocales.NAMES.contains(locale) && !lang.has(key);
 	}
 
 	private static JsonObject lang(String locale) {

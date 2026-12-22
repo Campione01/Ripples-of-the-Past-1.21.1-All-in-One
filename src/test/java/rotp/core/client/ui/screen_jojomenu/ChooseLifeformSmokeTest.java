@@ -34,6 +34,7 @@ import rotp.core.network.c2s.ClGELifeformPointQueryPacket;
 import rotp.core.network.c2s.ClGELifeformUiPacket;
 import rotp.core.network.s2c.TrGELifeformGenesPacket;
 import rotp.core.network.s2c.TrGELifeformPointDetailPacket;
+import rotp.core.resource.SmallLocales;
 
 import com.mojang.blaze3d.platform.InputConstants;
 
@@ -655,7 +656,7 @@ public final class ChooseLifeformSmokeTest {
 		check(comment != null && comment.contains(String.join("\n", LifeformBudgetConfig.UNDEAD_COMMENT)),
 				"the file keeps its own comment: " + comment);
 		// these are not kept complete: the option may be missing there and shows in English, but never empty
-		for (String other : List.of("es_ve", "it_it", "lzh", "pt_br")) {
+		for (String other : SmallLocales.NAMES) {
 			com.google.gson.JsonObject lang = langFile(other);
 			for (String part : List.of(key, key + ".tooltip")) {
 				check(!lang.has(part) || !lang.get(part).getAsString().isBlank(), other + " leaves " + part + " empty");
