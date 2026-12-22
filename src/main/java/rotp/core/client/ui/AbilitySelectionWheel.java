@@ -585,7 +585,7 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 				tooltipLines.addAll(CjkText.split(font, name, Math.max(1, this.width - TOOLTIP_MARGIN * 2)));
 			}
 			for (Component line : entryLines) {
-				tooltipLines.addAll(CjkText.split(font, line.copy().withStyle(ChatFormatting.DARK_GRAY),
+				tooltipLines.addAll(CjkText.split(font, Component.empty().withStyle(ChatFormatting.DARK_GRAY).append(line),
 						Math.max(1, this.width / 2 - TOOLTIP_MARGIN * 2)));
 			}
 			ClientTooltipPositioner positioner = (viewportWidth, viewportHeight,

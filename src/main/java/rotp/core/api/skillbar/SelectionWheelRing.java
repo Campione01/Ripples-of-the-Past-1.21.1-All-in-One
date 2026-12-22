@@ -70,7 +70,8 @@ public record SelectionWheelRing(List<Entry> places, Consumer<Entry> onPick) {
 	 * @param id           tells the entry from the others from one frame to the next; null for an empty place
 	 * @param icon         a 16 x 16 texture, drawn whole ({@link #guiSprite} for a GUI sprite); null for an empty place
 	 * @param name         shown while the pointer is on the place; null (an empty place only) for nothing
-	 * @param lines        up to {@value SelectionWheelRing#MAX_LINES} lines under the name, for example the target and the price
+	 * @param lines        up to {@value SelectionWheelRing#MAX_LINES} lines under the name, for example the target and the price;
+	 *                     a colour of their own stays
 	 * @param number       the number key that points at the place while the pointer is on this ring, 1 for the first key, drawn
 	 *                     beside it; {@link #NO_NUMBER} for none. Past the bar's ten number keys none is drawn.
 	 * @param lockedReason null for an entry the player can pick; else the entry is dim, says this first and cannot be picked
