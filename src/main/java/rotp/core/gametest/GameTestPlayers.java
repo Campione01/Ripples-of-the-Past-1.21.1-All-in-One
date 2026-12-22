@@ -15,10 +15,10 @@ import rotp.core.powersystem.standpower.StandPower;
  * PlayerClientBroadcastedSettings.getPlayerSettings to the client's settings. A real server player is never the
  * local player, so tests that reach those settings use this mock: the same damageable player without that override.
  */
-final class GameTestPlayers {
+public final class GameTestPlayers {
 	private GameTestPlayers() {}
 
-	static Player makeServerMockPlayer(GameTestHelper helper, GameType gameType) {
+	public static Player makeServerMockPlayer(GameTestHelper helper, GameType gameType) {
 		return new Player(helper.getLevel(), BlockPos.ZERO, 0.0F, new GameProfile(UUID.randomUUID(), "test-mock-player")) {
 			@Override
 			public boolean isSpectator() {
@@ -37,7 +37,7 @@ final class GameTestPlayers {
 	 * fails: a server player left in the level makes Mob.checkDespawn discard every non-persistent monster more than
 	 * 128 blocks from it on its first tick, in every later test.
 	 */
-	static void discardAfterFailedSetup(Player user) {
+	public static void discardAfterFailedSetup(Player user) {
 		StandPower power = StandPower.get(user);
 		if (power != null && power.hasPower() && power.isSummoned()) {
 			power.getPowerType().forceUnsummon(user, power);

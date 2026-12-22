@@ -1,4 +1,4 @@
-package rotp.core.gametest;
+package rotp.limitcompat;
 
 import java.util.ArrayList;
 import java.util.UUID;
@@ -51,6 +51,8 @@ import rotp.core.api.damage.DefencePiercing;
 import rotp.core.api.damage.LimitBreakingHits;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.core.JojoMod;
+import rotp.core.gametest.GameTestPlayers;
+import rotp.core.gametest.StandHitVisibilityGameTests;
 import rotp.core.impl.stands._entitybase.StandEntityBarrageAbility;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.init.ModDataAttachmentTypes;
@@ -67,7 +69,7 @@ import server.ghostship.AnchorEntity;
 import server.ghostship.GhostShipMod;
 import server.ghostship.ShipEntity;
 
-@GameTestHolder(JojoMod.MOD_ID)
+@GameTestHolder("rotp_limit_compat")
 @PrefixGameTestTemplate(false)
 public final class LimitCompatGameTests {
 	private static final String BATCH = "limit_compat";

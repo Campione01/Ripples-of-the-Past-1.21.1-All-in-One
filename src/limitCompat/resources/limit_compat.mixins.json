@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "compatibilityLevel": "JAVA_21",
+  "package": "rotp.limitcompat.mixin",
+  "minVersion": "0.8.5",
+  "mixins": [
+    "EarlyRefusalFixture"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
