@@ -45,7 +45,7 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 @EventBusSubscriber(modid = JojoMod.MOD_ID)
 public final class LimitBreakingHits {
 	private static final ThreadLocal<Hit> CURRENT = new ThreadLocal<>();
-	private static final ThreadLocal<DamageSource> STAND_ATTACK = new ThreadLocal<>();
+	private static final ThreadLocal<Sight> STAND_ATTACK = new ThreadLocal<>();
 	private static final StackWalker CALLERS = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
 	private static final TagKey<EntityType<?>> BOSSES = TagKey.create(Registries.ENTITY_TYPE, ResourceLocation.parse("c:bosses"));
 	private static final TagKey<EntityType<?>> OWN_RULES = TagKey.create(Registries.ENTITY_TYPE, JojoMod.resLoc("keeps_own_damage_rules"));
@@ -105,11 +105,10 @@ public final class LimitBreakingHits {
 	/** Scope a hit or its immunity check without changing the attack's cooldown or damage rules.
 	 * A projectile stays the direct entity. Its Stand is the causing entity. */
 	public static boolean withStandVisibility(DamageSource source, BooleanSupplier original) {
-		DamageSource outer = STAND_ATTACK.get();
-		DamageSource current = source.getDirectEntity() instanceof StandEntity || source.getEntity() instanceof StandEntity
-				? source : null;
-		if (current == outer) return original.getAsBoolean();
-		STAND_ATTACK.set(current);
+		Sight outer = STAND_ATTACK.get();
+		boolean stand = source.getDirectEntity() instanceof StandEntity || source.getEntity() instanceof StandEntity;
+		if (stand ? outer != null && outer.source == source && !outer.taken : outer == null) return original.getAsBoolean();
+		STAND_ATTACK.set(stand ? new Sight(source) : null);
 		try {
 			return original.getAsBoolean();
 		}
@@ -119,11 +118,39 @@ public final class LimitBreakingHits {
 		}
 	}
 
+	/** {@code LivingEntity.hurt} itself, and the end of the window: a creature that asks about its attacker once the hit is
+	 * taken, to choose a target, finds the Stand as hidden as on its next tick. */
+	public static boolean takeHit(DamageSource source, BooleanSupplier original) {
+		return withStandVisibility(source, () -> {
+			Sight sight = STAND_ATTACK.get();
+			if (sight == null) return original.getAsBoolean();
+			sight.bodies++;
+			try {
+				return original.getAsBoolean();
+			}
+			finally {
+				// A blow passed on to another body with the same source does not end the first one.
+				sight.taken = --sight.bodies == 0;
+			}
+		});
+	}
+
+	private static final class Sight {
+		final DamageSource source;
+		int bodies;
+		boolean taken;
+
+		Sight(DamageSource source) {
+			this.source = source;
+		}
+	}
+
 	/** The linked user only while this particular Stand deals or causes the current hit. */
 	@Nullable
 	public static LivingEntity attackingUser(StandEntity stand) {
-		DamageSource source = STAND_ATTACK.get();
-		if (source == null || (source.getDirectEntity() != stand && source.getEntity() != stand)) return null;
+		Sight sight = STAND_ATTACK.get();
+		if (sight == null || sight.taken
+				|| sight.source.getDirectEntity() != stand && sight.source.getEntity() != stand) return null;
 		return stand.getUser();
 	}
 
@@ -135,7 +162,7 @@ public final class LimitBreakingHits {
 		// Vanilla canBeSeenByAnyone checks life and spectator state, but not invisibility.
 		boolean seen = !user.isInvisible() && (asEnemy ? user.canBeSeenAsEnemy() : user.canBeSeenByAnyone());
 		Hit hit = CURRENT.get();
-		if (!seen && hit != null && hit.source == STAND_ATTACK.get()) hit.hiddenAttacker = true;
+		if (!seen && hit != null && hit.source == STAND_ATTACK.get().source) hit.hiddenAttacker = true;
 		return seen;
 	}
 

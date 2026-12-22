@@ -30,6 +30,7 @@
     "modcompat.GhostShipCutMixin",
     "modcompat.GhostShipAnchorMixin",
 	"damage.LivingEntityMixin",
+	"damage.BrainMobRetaliationMixin",
 	"damage.LivingEntityHurtCooldownPiercingMixin",
 	"damage.MobEffectInstanceStandDamageScopeMixin",
 	"damage.PlayerSweepStandKnockbackMixin",

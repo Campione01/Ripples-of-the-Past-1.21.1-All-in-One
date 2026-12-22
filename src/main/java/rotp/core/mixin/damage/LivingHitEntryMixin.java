@@ -31,7 +31,7 @@ abstract class LivingHitEntryMixin implements LimitBreakingHits.CombatHistory {
 	// The separate HEAD marker still observes the source passed through other hurt wrappers.
 	@WrapMethod(method = "hurt")
 	private boolean jojo_ripples$standHitWindow(DamageSource source, float amount, Operation<Boolean> original) {
-		return LimitBreakingHits.withStandVisibility(source, () -> original.call(source, amount));
+		return LimitBreakingHits.takeHit(source, () -> original.call(source, amount));
 	}
 
 	@Inject(method = "hurt", at = @At("HEAD"), order = 100)
