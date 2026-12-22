@@ -32,6 +32,7 @@ import rotp.core.subsystems.target.AimingEntity;
 import rotp.core.subsystems.target.HitResultUtil;
 import rotp.core.util.functions.ItemUtil;
 import rotp.core.impl.stands.crazydiamond.CrazyDRestoreTerrainAbility;
+import rotp.core.impl.stands.hierophant.HierophantPuppetEffect;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -101,7 +102,7 @@ public class StandEntityGrabAbility extends StandEntityAbility {
 								LivingComponentGrab standGrab = performer.getData(ModDataAttachmentTypes.LIVING_GRAB.get());
 								if (standGrab != null) {
 									tossStandHeldItems(EquipmentSlot.OFFHAND);
-									standGrab.setGrabTarget(targetLiving);
+									standGrab.setGrabTarget(HierophantPuppetEffect.pulledOut(targetLiving, standEntity));
 								}
 							}
 						}
