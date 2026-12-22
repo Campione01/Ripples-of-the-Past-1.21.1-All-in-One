@@ -425,10 +425,12 @@ public final class HudLayoutContractSmokeTest {
 		specs.add(addon("rotp_ul:energy", HudStack.TOP_LEFT, HudTier.PERSISTENT,
 				frame -> look ? new HudBox(81, 28, 210, 8) : new HudBox(CoreHudLayout.BAR_X, CoreHudLayout.ENERGY_Y, 160, 8),
 				() -> addonPower == AddonPower.ULTIMATE_LIFEFORM));
-		// SpeedwagonEnergyHud.box: "Speedwagon" and its number over a 92 x 7 bar
+		// SpeedwagonEnergyHud.box: "Speedwagon" and its number over a 92 x 7 bar; in the classic look the core's own bar
 		specs.add(addon("rotp_sp:speedwagon_energy", HudStack.TOP_LEFT, HudTier.PERSISTENT,
-				frame -> new HudBox(81, 28, Math.max(92, width("Speedwagon") + (numbersShown ? BarReadout.GAP + readoutWidth : 0)),
-						9 + 2 + 7),
+				frame -> look ? new HudBox(CoreHudLayout.BAR_X + 8, CoreHudLayout.classicEnergyY(now.stand()),
+						CoreHudLayout.CLASSIC_BAR_LENGTH, CoreHudLayout.CLASSIC_BAR_HEIGHT)
+						: new HudBox(81, 28, Math.max(92, width("Speedwagon") + (numbersShown ? BarReadout.GAP + readoutWidth : 0)),
+								9 + 2 + 7),
 				() -> addonPower == AddonPower.SPEEDWAGON));
 		// SoulHud: the soul glyph, a four-digit count, the corpse pips, the marks sign and the parts
 		specs.add(addon("rotp_twoh:souls", HudStack.TOP_LEFT, HudTier.PERSISTENT, frame -> new HudBox(81, 28, 160, 9),
