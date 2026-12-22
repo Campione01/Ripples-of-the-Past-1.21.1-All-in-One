@@ -6,6 +6,9 @@ import java.lang.reflect.Modifier;
 
 import javax.annotation.Nullable;
 
+import rotp.core.core.JojoMod;
+import rotp.core.util.mod.LogOnce;
+
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 
@@ -54,6 +57,8 @@ public class ReflectiveVampirismModIntegration implements IVampirismModIntegrati
 		}
 		catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
 			apiFailed = true;
+			LogOnce.warn(JojoMod.getLogger(), null,
+					"Vampirism's faction registry failed; vampires are asked of its helper only", e);
 			return false;
 		}
 	}
@@ -69,6 +74,7 @@ public class ReflectiveVampirismModIntegration implements IVampirismModIntegrati
 		}
 		catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
 			helperFailed = true;
+			LogOnce.warn(JojoMod.getLogger(), null, "Vampirism's helper failed and is not asked again", e);
 			return false;
 		}
 	}

@@ -1,5 +1,6 @@
 package rotp.core.impl.stands.silverchariot;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
@@ -219,12 +220,13 @@ public class SilverChariotDashAttackAbility extends StandEntityAbility {
 			}
 			dashForward = dashLook(stand, user);
 			hitEntities.clear();
+			StandUserSize.Snapshot size = StandUserSize.of(stand);
 			if (!level().isClientSide() && retractAfterDash && stand.getAttackSpeed() < 24 && user != null) {
-				Vec3 userForward = horizontalLook(user, null, 0.0);
+				Vec3 userForward = horizontalLook(user, null, 0.0).scale(size.visualScale());
 				stand.setPos(user.getX() + userForward.x, stand.getY(), user.getZ() + userForward.z);
 			}
 			float performTicks = Math.max(phasesLength.getFloat(ActionPhase.PERFORM), 1.0F);
-			dashStep = dashForward.scale(10D / performTicks);
+			dashStep = dashForward.scale(10D * size.reachScale() / performTicks);
 		}
 
 		@Override
@@ -274,13 +276,17 @@ public class SilverChariotDashAttackAbility extends StandEntityAbility {
 			return getPhase() == ActionPhase.RECOVERY && cancellingAbility == ability;
 		}
 
+		private static double rayMargin(StandEntity stand) {
+			return 0.25D * StandUserSize.of(stand).moveSizeScale();
+		}
+
 		private void hitDashTargets(Level level, StandEntity stand) {
 			double reach = stand.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE);
 			// 1.16's ray took what StandEntity.canTarget took; the strike's own harm check spares what the Stand may not harm
 			Predicate<Entity> canTarget = StandPrecisionRay.canTarget(stand);
 			List<ActionTarget> targets = StandSkillWalls.wallsHideEntities(level, this)
 					? dashTargetsBeforeWalls(level, stand, reach, canTarget)
-					: HitResultUtil.clipMultipleTargets(stand, reach, canTarget, 0.25D, stand.getPrecision());
+					: HitResultUtil.clipMultipleTargets(stand, reach, canTarget, rayMargin(stand), stand.getPrecision());
 			if (targets.isEmpty()) {
 				// 1.16 punched the miss of a ray that met nothing in the air
 				hitReaimedDashTarget(level, stand);
@@ -333,7 +339,7 @@ public class SilverChariotDashAttackAbility extends StandEntityAbility {
 			double pathSqr = wall.getType() == HitResult.Type.MISS ? Double.MAX_VALUE : start.distanceToSqr(wall.getLocation());
 			// Test sight before the ray keeps one contact per body. A hidden limb can be closer than an exposed one.
 			Predicate<Entity> visible = canTarget.and(contact -> !StandEntityHeavyPunchAbility.wallHidesFromStand(stand, contact));
-			List<ActionTarget> entities = HitResultUtil.clipMultipleEntities(stand, reach, visible, 0.25D, stand.getPrecision())
+			List<ActionTarget> entities = HitResultUtil.clipMultipleEntities(stand, reach, visible, rayMargin(stand), stand.getPrecision())
 					.stream()
 					.filter(target -> target.getClipPos().map(clip -> start.distanceToSqr(clip) <= pathSqr).orElse(true))
 					.toList();

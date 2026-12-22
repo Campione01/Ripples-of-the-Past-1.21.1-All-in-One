@@ -15,9 +15,10 @@ import rotp.core.powersystem.ability.condition.ConditionCheck;
 import net.minecraft.resources.ResourceLocation;
 
 /**
- * 1.16 ActionsOverlayGui.renderActionIcon draws the icon of an action that cannot be used with
- * glColor(0.2, 0.2, 0.2, 0.5 * hotbarAlpha). The ARGB multiplier of the port is 0x80333333, applied to the
- * hotbar tint (0xFFFFFFFF, or 0x40FFFFFF while the controls are disabled); the selection wheel uses the same value.
+ * 1.16 ActionsOverlayGui.renderActionIcon draws the icon of an action that cannot be used at half the hotbar's alpha and a
+ * fifth of its brightness; the R775 look (12-22) keeps the alpha and a third of the brightness. The ARGB multiplier is
+ * 0x80555555, applied to the hotbar tint (0xFFFFFFFF, or 0x40FFFFFF while the controls are disabled); the selection wheel
+ * uses the same value.
  */
 public final class UnusableAbilityIconTintSmokeTest {
 	private UnusableAbilityIconTintSmokeTest() {}
@@ -33,11 +34,11 @@ public final class UnusableAbilityIconTintSmokeTest {
 		int opaque = 0xFFFFFFFF;
 		int dimmedControls = 0x40FFFFFF;
 		assertEquals(opaque, PowerHudControlsElement.abilityColor(opaque, usable), "a usable icon must keep the plain tint");
-		assertEquals(0x80333333, PowerHudControlsElement.abilityColor(opaque, refused),
-				"an unusable icon must be drawn at brightness 0.2 and alpha 0.5");
-		assertEquals(0x80333333, PowerHudControlsElement.abilityColor(opaque, keepsHolding),
-				"an unusable icon must be drawn at brightness 0.2 and alpha 0.5");
-		assertEquals(0x20333333, PowerHudControlsElement.abilityColor(dimmedControls, refused),
+		assertEquals(0x80555555, PowerHudControlsElement.abilityColor(opaque, refused),
+				"an unusable icon must be drawn at a third of its brightness and alpha 0.5");
+		assertEquals(0x80555555, PowerHudControlsElement.abilityColor(opaque, keepsHolding),
+				"an unusable icon must be drawn at a third of its brightness and alpha 0.5");
+		assertEquals(0x20555555, PowerHudControlsElement.abilityColor(dimmedControls, refused),
 				"the alpha of the unusable look must be scaled by the hotbar alpha");
 		assertEquals(dimmedControls, PowerHudControlsElement.abilityColor(dimmedControls, usable),
 				"a usable icon must keep the hotbar alpha");
@@ -55,12 +56,12 @@ public final class UnusableAbilityIconTintSmokeTest {
 		PowerHudControlsElement.AbilityBindUI givenAway = new PowerHudControlsElement.AbilityBindUI();
 		givenAway.ability = usable;
 		givenAway.givenToItem = true;
-		assertEquals(0x80333333, PowerHudControlsElement.slotColor(opaque, givenAway),
+		assertEquals(0x80555555, PowerHudControlsElement.slotColor(opaque, givenAway),
 				"a row the held item takes must be drawn as an unusable slot");
-		assertEquals(0x20333333, PowerHudControlsElement.slotColor(dimmedControls, givenAway),
+		assertEquals(0x20555555, PowerHudControlsElement.slotColor(dimmedControls, givenAway),
 				"a row the held item takes must fade with the disabled controls");
 		givenAway.ability = refused;
-		assertEquals(0x80333333, PowerHudControlsElement.slotColor(opaque, givenAway),
+		assertEquals(0x80555555, PowerHudControlsElement.slotColor(opaque, givenAway),
 				"a refused move the held item takes must not be dimmed twice");
 		givenAway.ability = usable;
 		givenAway.givenToItem = false;
@@ -88,10 +89,10 @@ public final class UnusableAbilityIconTintSmokeTest {
 				"the selection wheel must name the ability the slot resolves to, as its icon and 1.16 drawHotbarText do");
 
 		// owner decision 2026-10-15: icons drawn from an item dim and fade like the others
-		assertColor(new float[] { 0.2F, 0.2F, 0.2F, 128 / 255.0F },
+		assertColor(new float[] { 1 / 3.0F, 1 / 3.0F, 1 / 3.0F, 128 / 255.0F },
 				GuiItemIcon.shaderColor(PowerHudControlsElement.abilityColor(opaque, refused)),
 				"an unusable item icon must be drawn with the unusable brightness and alpha");
-		assertColor(new float[] { 0.2F, 0.2F, 0.2F, 0x20 / 255.0F },
+		assertColor(new float[] { 1 / 3.0F, 1 / 3.0F, 1 / 3.0F, 0x20 / 255.0F },
 				GuiItemIcon.shaderColor(PowerHudControlsElement.abilityColor(dimmedControls, refused)),
 				"an unusable item icon must fade with the disabled controls");
 		assertColor(new float[] { 1.0F, 1.0F, 1.0F, 0x40 / 255.0F }, GuiItemIcon.shaderColor(dimmedControls),
@@ -103,11 +104,16 @@ public final class UnusableAbilityIconTintSmokeTest {
 				"src/main/java/rotp/core/impl/stands/goldexperience/GoldExperienceRevertLifeformAbility.java",
 				"src/main/java/rotp/core/impl/stands/_entitybase/StandBearingShotAbility.java" }) {
 			String source = read(root.resolve(itemIcon));
-			check(source.contains("GuiItemIcon.render(") && source.contains(", color)"),
-					itemIcon + " must draw its item icon with the colour the HUD passes in");
-			check(!source.contains("guiGraphics.renderItem(") && !source.contains("guiGraphics.renderFakeItem("),
+			check(source.contains("canvas.item("), itemIcon + " must draw its item icon on the canvas the HUD hands it");
+			check(!source.contains(".renderItem(") && !source.contains(".renderFakeItem(") && !source.contains("GuiItemIcon.render("),
 					itemIcon + " still draws its item icon without the HUD colour");
 		}
+		String canvas = read(root.resolve("src/main/java/rotp/core/api/client/ClientAbilityIconCanvas.java"));
+		int item = canvas.indexOf("public void item(");
+		int itemEnd = canvas.indexOf("\t}\n", item);
+		check(item >= 0 && itemEnd > item && canvas.substring(item, itemEnd).contains("GuiItemIcon.render(")
+				&& canvas.substring(item, itemEnd).contains(", color);"),
+				"the canvas must draw an item icon with the colour the HUD passes in");
 
 		System.out.println("Unusable ability icon tint smoke test passed");
 	}

@@ -21,6 +21,7 @@ import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.mechanics.JojoDefinitions;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.scale.EntityBodyScaleApplier;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.vampirism.abilities.VampFreezeAbility;
@@ -209,6 +210,16 @@ public class DamageUtil {
 				targetLiving.lastHurt = lastHurt;
 			}
 		}
+	}
+
+	/**
+	 * The amount to hurt the target with so that it keeps at least healthLeft of its health, however hard its body size
+	 * makes it take the hit: the given amount if that leaves enough, 0 if the target has no more than healthLeft. Server
+	 * side.
+	 */
+	public static float amountLeavingHealth(LivingEntity target, DamageSource source, float amount, float healthLeft) {
+		return Math.min(amount, Math.max(target.getHealth() - healthLeft, 0.0F)
+				/ EntityBodyScaleApplier.bodyDamageTaken(target, source));
 	}
 
 	public static void applyKnockbackStack(LivingEntity target, float strength, double ratioX, double ratioZ) {

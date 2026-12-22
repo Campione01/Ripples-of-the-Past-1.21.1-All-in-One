@@ -38,6 +38,7 @@ import rotp.core.util.mc.entitysubtype.EntitySubtype;
 import rotp.core.util.mc.entitysubtype.EntityTypeToInstance;
 import rotp.core.util.mc.entitysubtype.SubtypeResourceLocation;
 
+import net.minecraft.ResourceLocationException;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.core.BlockPos;
@@ -135,7 +136,7 @@ public final class GoldExperienceLifeforms {
             return Optional.<EntitySubtype<?>>ofNullable(EntitySubtype.getSubtype(key))
                     .filter(subtype -> subtype.getId().equals(key));
         }
-        catch (RuntimeException e) {
+        catch (ResourceLocationException e) {
             return Optional.empty();
         }
     }

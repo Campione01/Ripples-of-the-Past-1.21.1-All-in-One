@@ -1,6 +1,7 @@
 package rotp.core.client.input.controlscheme;
 
 import rotp.core.api.skillbar.SelectionWheelRing;
+import rotp.core.client.ui.WheelRingStyle;
 
 /**
  * Where an add-on's ring of the ability selection wheel ({@link rotp.core.api.skillbar.SelectionWheelRings}) lies, which of
@@ -14,26 +15,22 @@ public final class WheelRingRules {
 	/**
 	 * Lengths are GUI units from the wheel's centre at scale 1.
 	 *
-	 * @param outside     the ring lies round the abilities' ring, else within it
-	 * @param reach       where the pointer passes from the one ring to the other
-	 * @param hub         nearer than this the pointer picks nothing (a ring that lies within the abilities' only)
-	 * @param icons       the middle of the icons
-	 * @param labels      the middle of the numbers
-	 * @param discRadius  how far the ring's drawing goes, its numbers included
-	 * @param pictureSize the side of the picture the places' sectors are cut from
+	 * @param reach      where the pointer passes from the abilities' ring to this one
+	 * @param hub        nearer than this the pointer picks nothing, in either ring
+	 * @param icons      the middle of the icons
+	 * @param labels     the middle of the numbers
+	 * @param discRadius how far the ring's drawing goes, its numbers included
+	 * @param arcAir     the gap drawn between the ring and the extra row's arc at either end, in radians; the pointer in it is
+	 *                   on the place beside it
 	 */
-	public record Band(boolean outside, double reach, double hub, double icons, double labels, int discRadius, int pictureSize) {}
+	public record Band(double reach, double hub, double icons, double labels, int discRadius, double arcAir) {}
 
-	/** Its picture is ability_wheel_ring.png, in the band and at the size of the extra row's arc. */
-	public static final Band OUTSIDE = new Band(true, WheelExtraRowRules.REACH_RADIUS, 0, WheelExtraRowRules.ICON_RADIUS,
-			WheelPlacementRules.EXTRA_LABEL_RADIUS, 147, 256);
-	/** Its picture is the wheel's own disc, 64 in radius at a side of 256. */
-	public static final Band INSIDE = new Band(false, 61, 14, 47, 31, 60, 240);
-	/** Which of the two rings lies inside: {@link #OUTSIDE} leaves the abilities' ring the inner one, {@link #INSIDE} the add-on's. */
-	public static final Band BAND = OUTSIDE;
-
-	/** The gap drawn between the ring and the extra row's arc at either end; the pointer in it is on the place beside it. */
-	private static final double ARC_AIR = Math.toRadians(3);
+	/** The classic look: its picture is ability_wheel_ring.png, in the band and at the size of the extra row's arc. */
+	public static final Band CLASSIC = new Band(WheelExtraRowRules.REACH_RADIUS, 0, WheelExtraRowRules.ICON_RADIUS,
+			WheelPlacementRules.EXTRA_LABEL_RADIUS, 147, Math.toRadians(3));
+	/** The R775 look: every sector has its own air. */
+	public static final Band R775 = new Band(WheelRingStyle.REACH, WheelRingStyle.DEAD_CENTRE, WheelRingStyle.OUTER_ICONS,
+			WheelRingStyle.OUTER_NUMBERS, (int) WheelRingStyle.OUTER_NUMBERS + WheelRingStyle.NUMBER_HALF, 0);
 
 	private WheelRingRules() {}
 
@@ -46,11 +43,11 @@ public final class WheelRingRules {
 
 	/** A place's sector as it is drawn, beside an arc of {@code rowSlots} slots (0 for none). */
 	public static Sector sector(int place, int places, int rowSlots, Band band) {
-		if (!sharesBand(rowSlots, band)) {
+		if (rowSlots <= 0) {
 			double width = 2 * Math.PI / places;
 			return new Sector(2 * Math.PI - (place + 1) * width, width);
 		}
-		double side = Math.PI - rowSlots * WheelExtraRowRules.SLOT_SPAN / 2 - ARC_AIR;
+		double side = Math.PI - rowSlots * WheelExtraRowRules.SLOT_SPAN / 2 - band.arcAir();
 		int left = leftPlaces(places);
 		if (place < left) {
 			double width = side / left;
@@ -62,11 +59,8 @@ public final class WheelRingRules {
 
 	/** The place under the pointer (offset from the wheel's centre at scale 1, y down), or -1 off the ring. */
 	public static int placeAt(double xOffset, double yOffset, int places, int rowSlots, Band band) {
-		double distance = Math.hypot(xOffset, yOffset);
-		if (band.outside() ? distance < band.reach() : distance < band.hub() || distance >= band.reach()) {
-			return -1;
-		}
-		if (sharesBand(rowSlots, band) && WheelExtraRowRules.slotAt(xOffset, yOffset, rowSlots) >= 0) {
+		if (Math.hypot(xOffset, yOffset) < band.reach()
+				|| WheelExtraRowRules.slotAt(xOffset, yOffset, rowSlots, band.reach()) >= 0) {
 			return -1;
 		}
 		double angle = Math.atan2(xOffset, -yOffset);
@@ -89,7 +83,7 @@ public final class WheelRingRules {
 		return nearest;
 	}
 
-	/** Whether the pointer is in the hub of a ring that lies within the abilities', where it picks nothing. */
+	/** Whether the pointer is so near the centre that it picks nothing. */
 	public static boolean overHub(double xOffset, double yOffset, Band band) {
 		return Math.hypot(xOffset, yOffset) < band.hub();
 	}
@@ -114,10 +108,6 @@ public final class WheelRingRules {
 			stops[abilities.length + rowSlots + i] = ring.places().get(i).canPick();
 		}
 		return stops;
-	}
-
-	private static boolean sharesBand(int rowSlots, Band band) {
-		return band.outside() && rowSlots > 0;
 	}
 
 	private static int leftPlaces(int places) {

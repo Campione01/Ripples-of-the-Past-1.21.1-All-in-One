@@ -1,5 +1,6 @@
 package rotp.core.impl.stands.goldexperience;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility;
 
@@ -56,7 +57,7 @@ public class GoldExperienceBoneMealAbility extends NoPoseStandEntityAbility {
         Level level = user.level();
         ActionTarget target = pressedTarget(level, user);
         if (!target.isEmpty(level)
-                && !ActionTargetRange.isTargetWithinRange(ActionTargetRange.standPerformer(user), target, level)) {
+                && !ActionTargetRange.isStandTargetWithinRange(ActionTargetRange.standPerformer(user), target, level)) {
             return ConditionCheck.createNegative("target_too_far");
         }
         if (!isValidBoneMealTarget(level, target)) {
@@ -130,15 +131,16 @@ public class GoldExperienceBoneMealAbility extends NoPoseStandEntityAbility {
         if (!pressed.isEmpty(level) && isInStandReach(level, stand, pressed)) {
             return pressed;
         }
+        double range = TARGET_RANGE * StandUserSize.of(stand).rangeScale();
         if (!StandEntityPunchAbility.aimAssist(user)) {
-            return StandPrecisionRay.crosshair(stand.isManuallyControlled() ? stand : user, stand, TARGET_RANGE, true);
+            return StandPrecisionRay.crosshair(stand.isManuallyControlled() ? stand : user, stand, range, true);
         }
         ActionTarget aim = ActionTarget.EMPTY;
         if (!stand.isManuallyControlled()) {
-            aim = StandPrecisionRay.trace(user, stand, TARGET_RANGE, 0.0D, true, false);
+            aim = StandPrecisionRay.trace(user, stand, range, 0.0D, true, false);
         }
         if (aim.isEmpty(level)) {
-            aim = StandPrecisionRay.trace(stand, stand, TARGET_RANGE, 0.0D, true, false);
+            aim = StandPrecisionRay.trace(stand, stand, range, 0.0D, true, false);
         }
         return aim;
     }

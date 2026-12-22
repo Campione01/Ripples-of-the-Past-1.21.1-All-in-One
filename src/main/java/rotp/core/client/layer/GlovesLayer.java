@@ -69,6 +69,8 @@ public class GlovesLayer<T extends LivingEntity, M extends HumanoidModel<T>>
 			return;
 		}
 
+		// The body's own render hides the glove of an arm that is drawn away from it.
+		glovesModel.setAllVisible(true);
 		FirstPersonModelLayer.setupForFirstPersonRender(glovesModel, entity, partialTick);
 		FirstPersonModelLayer.renderArmAndOuter(glovesModel, side, poseStack,
 				foilBuffer(buffer, glovesItemStack), light, OverlayTexture.NO_OVERLAY, 0xFFFFFFFF,

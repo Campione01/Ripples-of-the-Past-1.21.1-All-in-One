@@ -295,8 +295,7 @@ public final class SoulAscensionSuppressionGameTests {
 			helper.assertTrue(level.addFreshEntity(origin), "Fixture: could not add the cow");
 			origin.setHealth(0.0F);
 			clientTick(seen);
-			// ticked in a server's level, it counts its life down as the server does: a client's way is asked for by name
-			double linked = seen.pathPosition(true).y;
+			double linked = seen.getY();
 			check(helper, !seen.isRemoved() && seen.getOriginEntity() == origin && linked > waited,
 					"Once its origin came, the client's soul is " + (seen.isRemoved() ? "gone" : "there") + ", linked to "
 							+ seen.getOriginEntity() + ", at " + linked);
@@ -318,7 +317,7 @@ public final class SoulAscensionSuppressionGameTests {
 	// a client's tick of an entity: the level counts its age, then ticks it
 	private static void clientTick(SoulEntity soul) {
 		soul.tickCount++;
-		soul.tick();
+		soul.tickAs(true);
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)

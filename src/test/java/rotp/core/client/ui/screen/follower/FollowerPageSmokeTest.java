@@ -55,6 +55,7 @@ public final class FollowerPageSmokeTest {
 		CHECKS.put("verifyRosterOrderStable", FollowerPageSmokeTest::verifyRosterOrderStable);
 		CHECKS.put("verifyVariantsAndStances", FollowerPageSmokeTest::verifyVariantsAndStances);
 		CHECKS.put("verifyShortLayouts", FollowerPageSmokeTest::verifyShortLayouts);
+		CHECKS.put("verifyWornSlots", FollowerPageSmokeTest::verifyWornSlots);
 		CHECKS.put("verifyServerChoices", FollowerPageSmokeTest::verifyServerChoices);
 		CHECKS.put("verifyHamonWindow", FollowerPageSmokeTest::verifyHamonWindow);
 	}
@@ -504,6 +505,30 @@ public final class FollowerPageSmokeTest {
 
 	// P-FOL-04: a short roster keeps rows for its list and scrolls the orders; a narrow page drops the preview and narrows,
 	// a tall one stops at the screen's foot and scrolls; a timed order's cancel counts down in place
+	// what the creature wears is in its own window's inside (9 in from its sides, 18 from its top, 9 from its foot), clear of
+	// the container, for every number of slots a panel may show
+	private static void verifyWornSlots() {
+		int slot = 20;
+		for (boolean preview : new boolean[] {true, false}) {
+			int window = preview ? 56 : 38;
+			for (int rows : new int[] {0, 2}) {
+				int height = 18 + rows * 18 + 14 + 76 + 6;
+				for (int count = 1; count <= rotp.core.api.creature.CreatureWornSlots.MAX_SHOWN; count++) {
+					java.util.Set<List<Integer>> places = new java.util.HashSet<>();
+					for (int i = 0; i < count; i++) {
+						int[] box = FollowerPanelScreen.wornBox(i, count, preview, height);
+						places.add(List.of(box[0], box[1]));
+						check(box[0] >= -4 - window + 9 && box[0] + slot <= -4 - 9 && box[1] >= 18 && box[1] + slot <= height - 9,
+								"worn slot " + i + " of " + count + (preview ? "" : " in the strip") + " leaves its window: " + java.util.Arrays.toString(box));
+					}
+					check(places.size() == count, count + " worn slots lie on each other: " + places);
+				}
+			}
+		}
+		int[] one = FollowerPanelScreen.wornBox(0, 1, true, 114);
+		check(one[0] - (-60 + 9) == -13 - (one[0] + slot), "a single worn slot is not in the middle under the creature: " + one[0]);
+	}
+
 	private static void verifyShortLayouts() {
 		int control = FollowerControls.HEIGHT;
 		int keep = FollowerRosterScreen.MIN_LIST_ROWS * FollowerRosterList.ROW_HEIGHT;
@@ -516,12 +541,15 @@ public final class FollowerPageSmokeTest {
 				"the orders scroll by what does not fit");
 		check(FollowerScrollArea.inside(10, control, 10, 10 + control) && !FollowerScrollArea.inside(9, control, 10, 40)
 				&& !FollowerScrollArea.inside(30, control, 10, 40), "a button half out of the window is shown");
-		int[] wide = FollowerPanelScreen.across(500, 176);
+		int[] wide = FollowerPanelScreen.across(500, 176, false);
 		check(wide[0] == 1 && wide[1] == 156, "a wide screen shows the whole page");
-		int[] mid = FollowerPanelScreen.across(320, 176);
+		int[] mid = FollowerPanelScreen.across(320, 176, false);
 		check(mid[0] == 0 && 176 + 4 + mid[1] <= 312, "a narrow screen drops the preview and fits the right page: " + mid[1]);
-		int[] tight = FollowerPanelScreen.across(200, 176);
+		int[] tight = FollowerPanelScreen.across(200, 176, false);
 		check(tight[0] == 0 && tight[1] >= 100, "the right page narrows past its least");
+		int[] worn = FollowerPanelScreen.across(320, 176, true);
+		check(worn[0] == 0 && 38 + 4 + 176 + 4 + worn[1] <= 312, "the worn slots' strip does not fit a narrow screen: " + worn[1]);
+		check(FollowerPanelScreen.across(480, 176, true)[0] == 1, "at 480 the creature is hidden");
 		check(FollowerPanelScreen.sideRoom(240, 20, 150) == 216 && FollowerPanelScreen.sideRoom(100, 20, 150) == 150,
 				"the right page grows past the screen's foot");
 		String panel = followerSource("src/main/java/rotp/core/client/ui/screen/follower/FollowerPanelScreen.java").replaceAll("\\s+", "");

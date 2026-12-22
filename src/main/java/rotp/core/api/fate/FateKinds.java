@@ -89,6 +89,14 @@ public final class FateKinds {
 	 * open, those an add-on writes with {@link FateLedger#node} too: do not fill it by hand.
 	 */
 	public static final String HIT = "Hit";
+	/**
+	 * Payload key (a boolean) of a {@link #DEATH} that was settled and never dealt. {@link FateLedger#settled} sets it: do not
+	 * fill it by hand. A recorded death has happened and is forced on its subject. A settled one comes to a creature as the
+	 * blow of its cause would: a boss between two forms, which only a fate's damage gets past, keeps one health, and one with
+	 * a form still to come begins it. Players and all other creatures die of it. The node counts as brought about either way
+	 * and is recorded again as a settled death, so in the next loop the creature answers it anew.
+	 */
+	public static final String SETTLED = "Settled";
 
 	private static ResourceLocation kind(String path) {
 		return ResourceLocation.fromNamespaceAndPath("jojo_ripples", "fate/" + path);

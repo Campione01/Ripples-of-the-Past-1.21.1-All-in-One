@@ -1,6 +1,8 @@
 package rotp.core.api.client.render;
 
 import rotp.core.client.firstperson.FirstPersonRender;
+import rotp.core.client.rendertype.AlphaMultiBufferSource;
+import rotp.core.client.rendertype.ModRenderTypes;
 import rotp.core.mechanics.clothes.client.layer.BodyPartClothes;
 import rotp.core.mechanics.clothes.itemdata.ClothesSlotType;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -41,7 +43,7 @@ public final class BodyPartLayers {
 	}
 
 	/**
-	 * Draws what the wearer has on the part. The caller has drawn the part itself.
+	 * Draws what the wearer has on the part. The caller has drawn the part itself, as the last thing through {@code buffers}.
 	 *
 	 * @param poseStack the part's space: its pivot is the origin and its box is the player model's
 	 * @param overlay the overlay the part was drawn with, which its clothes take too
@@ -60,16 +62,18 @@ public final class BodyPartLayers {
 	 */
 	public static void render(LivingEntity wearer, Part part, PoseStack poseStack, MultiBufferSource buffers, int light,
 			int overlay, int color, float partialTick, boolean firstPerson) {
-		switch (part) {
-			case RIGHT_ARM, LEFT_ARM -> FirstPersonRender.renderLayersOnArm(wearer, poseStack, buffers, light,
-					part == Part.LEFT_ARM ? HumanoidArm.LEFT : HumanoidArm.RIGHT, partialTick, overlay, color, firstPerson);
-			default -> {
-				poseStack.pushPose();
-				part.growLayers(poseStack);
-				BodyPartClothes.render(wearer, part, poseStack, buffers, light, overlay, color, firstPerson);
-				poseStack.popPose();
+		ModRenderTypes.drawLayersOver(AlphaMultiBufferSource.lastTypeOf(buffers), () -> {
+			switch (part) {
+				case RIGHT_ARM, LEFT_ARM -> FirstPersonRender.renderLayersOnArm(wearer, poseStack, buffers, light,
+						part == Part.LEFT_ARM ? HumanoidArm.LEFT : HumanoidArm.RIGHT, partialTick, overlay, color, firstPerson);
+				default -> {
+					poseStack.pushPose();
+					part.growLayers(poseStack);
+					BodyPartClothes.render(wearer, part, poseStack, buffers, light, overlay, color, firstPerson);
+					poseStack.popPose();
+				}
 			}
-		}
+		});
 	}
 
 	public enum Part {

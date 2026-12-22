@@ -28,11 +28,16 @@ import com.mojang.blaze3d.vertex.VertexFormatElement;
 
 import it.unimi.dsi.fastutil.objects.Object2ObjectSortedMaps;
 import net.minecraft.SharedConstants;
-import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.Bootstrap;
+import net.neoforged.bus.api.BusBuilder;
+import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.loading.LoadingModList;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import rotp.core.client.rendertype.ModRenderTypes;
 
 /**
@@ -50,12 +55,13 @@ public final class StandCrowdSurfacesSmokeTest {
 
 	private StandCrowdSurfacesSmokeTest() {}
 
-	public static void main(String[] args) {
+	public static void main(String[] args) throws ReflectiveOperationException {
 		LoadingModList.of(List.of(), List.of(), List.of(), List.of(), Map.of());
 		SharedConstants.tryDetectVersion();
 		Bootstrap.bootStrap();
 		verifyParticleCloud();
 		verifyLevelBatch();
+		verifyLevelFrames();
 		verifyCrowd();
 		verifyTypes();
 		verifySources(Path.of(System.getProperty("rotp.projectDir", ".")));
@@ -142,6 +148,71 @@ public final class StandCrowdSurfacesSmokeTest {
 				"every particle of both frames must reach the queue");
 	}
 
+	/** Frames as the game sends them: the particles are ended by the stage event alone, and none outlive their frame. */
+	private static void verifyLevelFrames() throws ReflectiveOperationException {
+		sun.misc.Unsafe unsafe = unsafe();
+		Minecraft minecraft = (Minecraft) unsafe.allocateInstance(Minecraft.class);
+		set(Minecraft.class, minecraft, "timer", new DeltaTracker.Timer(20, 0, target -> target));
+		set(Minecraft.class, null, "instance", minecraft);
+		StandTranslucencyFramebuffer framebuffer =
+				(StandTranslucencyFramebuffer) unsafe.allocateInstance(StandTranslucencyFramebuffer.class);
+		set(StandTranslucencyFramebuffer.class, framebuffer, "pendingSurfaces", new ArrayList<>());
+		ModShaders shaders = (ModShaders) unsafe.allocateInstance(ModShaders.class);
+		shaders._allShaders = List.of(framebuffer);
+		set(ModShaders.class, null, "instance", shaders);
+		IEventBus game = BusBuilder.builder().build();
+		ModShaders.listen(game);
+		List<CountingSource> made = new ArrayList<>();
+		StandParticleBatch.level = new StandParticleBatch(builders -> {
+			made.add(new CountingSource(builders));
+			return made.getFirst();
+		});
+		CountingSource source = made.getFirst();
+		List<Vector3f> centres = cloud(new Random(5), 50);
+		int cloudBytes = centres.size() * 4 * DefaultVertexFormat.NEW_ENTITY.getVertexSize();
+
+		for (int frame = 1; frame <= 3; frame++) {
+			framebuffer.beginFrame();
+			set(StandTranslucencyFramebuffer.class, framebuffer, "usedThisFrame", true);
+			stage(game, RenderLevelStageEvent.Stage.AFTER_ENTITIES);
+			stage(game, RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS);
+			writeParticles(centres);
+			check(source.meshes.size() == frame - 1, "no other stage may end the particles: " + source.meshes.size());
+			stage(game, RenderLevelStageEvent.Stage.AFTER_PARTICLES);
+			check(source.meshes.size() == frame && source.meshes.getLast().vertices.length == cloudBytes,
+					"the stage after the particles must end what this frame wrote, once: " + source.meshes.size());
+			stage(game, RenderLevelStageEvent.Stage.AFTER_WEATHER);
+			stage(game, RenderLevelStageEvent.Stage.AFTER_LEVEL);
+			check(source.meshes.size() == frame, "the later stages have nothing left to end: " + source.meshes.size());
+			check((boolean) field(framebuffer, "usedThisFrame"),
+					"the queue is composited before the hand, not at a stage of the level");
+		}
+
+		framebuffer.beginFrame();
+		writeParticles(centres);
+		framebuffer.beginFrame();
+		stage(game, RenderLevelStageEvent.Stage.AFTER_PARTICLES);
+		check(source.meshes.size() == 3, "a frame that ended early must not leave its particles to the next one");
+		writeParticles(centres);
+		game.post(new ClientPlayerNetworkEvent.LoggingOut(null, null, null));
+		stage(game, RenderLevelStageEvent.Stage.AFTER_PARTICLES);
+		check(source.meshes.size() == 3, "the particles of a world that was left must be gone");
+		writeParticles(centres);
+		stage(game, RenderLevelStageEvent.Stage.AFTER_PARTICLES);
+		check(source.meshes.size() == 4 && source.meshes.getLast().vertices.length == cloudBytes,
+				"particles must be drawn again after some were dropped, and only the new ones");
+	}
+
+	private static void writeParticles(List<Vector3f> centres) {
+		for (Vector3f centre : centres) {
+			billboard(StandParticleBatch.buffers().getBuffer(ModRenderTypes.standEmissiveQuads(TEXTURE)), centre);
+		}
+	}
+
+	private static void stage(IEventBus game, RenderLevelStageEvent.Stage stage) {
+		game.post(new RenderLevelStageEvent(stage, null, null, new Matrix4f(), new Matrix4f(), 0, null, null, null));
+	}
+
 	// ---- many small things, each a model of its own ----
 
 	private static void verifyCrowd() {
@@ -173,8 +244,8 @@ public final class StandCrowdSurfacesSmokeTest {
 		SurfaceCrowd first = new SurfaceCrowd();
 		SurfaceCrowd second = new SurfaceCrowd();
 		List<List<Fake>> mixed = sorted(List.of(
-				List.of(new Fake("a", first, new String[] {"a0", "a1", "a2"}, new double[] {9, 5, 1}, 0, 3)),
-				List.of(new Fake("b", second, new String[] {"b0", "b1"}, new double[] {6, 4}, 0, 2)),
+				List.of(new Fake("a", first, new String[] {"a0", "a1", "a2"}, new double[] {9, 5, 1})),
+				List.of(new Fake("b", second, new String[] {"b0", "b1"}, new double[] {6, 4})),
 				List.of(new Fake("toy", new SurfaceCrowd(), 4.5))));
 		passes = SurfacePasses.plan(mixed);
 		check(passes.size() == 1 && drawn(passes).equals(List.of("a0", "b0", "a1", "toy", "b1", "a2")),
@@ -213,9 +284,6 @@ public final class StandCrowdSurfacesSmokeTest {
 		String framebuffer = read(root, "src/main/java/rotp/core/client/shader/StandTranslucencyFramebuffer.java");
 		ordered(framebuffer, "groups.sort(", "groups = SurfacePasses.plan(groups);", "for (List<StandSurfaceDraw> group : groups) {",
 				"draw.draw();", "if (draw.quads() > 0) {", "draw.drawQuadDepth();", "resolveBodySurface();");
-		ordered(framebuffer, "public void frameRenderCallback(RenderLevelStageEvent.Stage stage) {",
-				"if (stage == RenderLevelStageEvent.Stage.AFTER_PARTICLES) {", "StandParticleBatch.endLevelParticles();",
-				"public void compositeIfPending() {");
 		String draw = read(root, "src/main/java/rotp/core/client/shader/StandSurfaceDraw.java");
 		ordered(draw, "public void draw() {", "draw(quads == null);", "void drawQuadDepth() {",
 				"RenderSystem.colorMask(false, false, false, false);", "RenderSystem.depthMask(true);", "draw(true);",
@@ -265,18 +333,23 @@ public final class StandCrowdSurfacesSmokeTest {
 					names.add(surface.name);
 				}
 				else {
-					names.addAll(Arrays.asList(surface.names).subList(surface.first, surface.first + surface.count));
+					int first = surface.run.firstIndex() / 6;
+					names.addAll(Arrays.asList(surface.names).subList(first, first + surface.run.indexCount() / 6));
 				}
 			}
 		}
 		return names;
 	}
 
-	/** A queued surface without its upload; names and depths are those of a quad mesh's quads. */
-	private record Fake(String name, Object groupKey, String[] names, double[] depths, int first, int count)
+	/** A queued surface without its upload; names and depths are those of a quad mesh's quads, run the ones it draws. */
+	private record Fake(String name, Object groupKey, String[] names, double[] depths, SurfaceRange run)
 			implements SurfacePasses.Surface<Fake> {
 		private Fake(String name, Object groupKey, double depth) {
-			this(name, groupKey, null, new double[] {depth}, 0, 0);
+			this(name, groupKey, null, new double[] {depth}, null);
+		}
+
+		private Fake(String name, Object groupKey, String[] names, double[] depths) {
+			this(name, groupKey, names, depths, SurfaceRange.ofQuads(groupKey, 0, names.length));
 		}
 
 		@Override
@@ -301,16 +374,16 @@ public final class StandCrowdSurfacesSmokeTest {
 
 		@Override
 		public Fake quadRun(int first, int count) {
-			return new Fake(name, groupKey, names, depths, first, count);
+			return new Fake(name, groupKey, names, depths, SurfaceRange.ofQuads(groupKey, first, count));
 		}
 	}
 
 	/** A buffer source that keeps what it would have drawn. */
-	private static final class CountingSource extends MultiBufferSource.BufferSource {
+	private static final class CountingSource extends StandParticleBatch.Source {
 		private final List<Mesh> meshes = new ArrayList<>();
 
 		private CountingSource(SequencedMap<RenderType, ByteBufferBuilder> builders) {
-			super(new ByteBufferBuilder(1536), builders);
+			super(builders);
 		}
 
 		@Override
@@ -371,7 +444,7 @@ public final class StandCrowdSurfacesSmokeTest {
 			for (int i = 0; i < names.length; i++) {
 				names[i] = name + (firstQuad + order[i]);
 			}
-			return new Fake(name, new SurfaceCrowd(), names, sorted.depths(), 0, names.length);
+			return new Fake(name, new SurfaceCrowd(), names, sorted.depths());
 		}
 	}
 
@@ -384,6 +457,26 @@ public final class StandCrowdSurfacesSmokeTest {
 		catch (ReflectiveOperationException error) {
 			return null;
 		}
+	}
+
+	private static void set(Class<?> declaring, Object owner, String name, Object value) throws ReflectiveOperationException {
+		Field field = declaring.getDeclaredField(name);
+		sun.misc.Unsafe unsafe = unsafe();
+		if (field.getType() == boolean.class) {
+			unsafe.putBoolean(owner, unsafe.objectFieldOffset(field), (boolean) value);
+		}
+		else if (owner == null) {
+			unsafe.putObject(unsafe.staticFieldBase(field), unsafe.staticFieldOffset(field), value);
+		}
+		else {
+			unsafe.putObject(owner, unsafe.objectFieldOffset(field), value);
+		}
+	}
+
+	private static sun.misc.Unsafe unsafe() throws ReflectiveOperationException {
+		Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+		field.setAccessible(true);
+		return (sun.misc.Unsafe) field.get(null);
 	}
 
 	private static String read(Path root, String file) {

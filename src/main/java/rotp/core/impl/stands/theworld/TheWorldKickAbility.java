@@ -3,6 +3,7 @@ package rotp.core.impl.stands.theworld;
 import rotp.core.api.entity.TargetContact;
 import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.stand.StandSkillWalls;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.ability.AbilityId;
@@ -89,7 +90,8 @@ public class TheWorldKickAbility extends StandEntityHeavyPunchAbility {
 			Entity primaryOwner = TargetContacts.owner(primaryContact);
 			LivingEntity user = stand.getUser();
 			boolean wallsHide = StandSkillWalls.wallsHideEntities(level, this);
-			AABB area = primaryContact.getBoundingBox().inflate(0.5, 0, 0.5);
+			double sweep = 0.5 * StandUserSize.of(stand).moveSizeScale();
+			AABB area = primaryContact.getBoundingBox().inflate(sweep, 0, sweep);
 			for (TargetContact hit : TargetContacts.partContacts(level, area, stand.getEyePosition(1.0F),
 					(contact, owner) -> owner instanceof LivingEntity && owner != primaryOwner
 							&& owner != stand && owner != user && owner.isAlive() && !owner.isSpectator()

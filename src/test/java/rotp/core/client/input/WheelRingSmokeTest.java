@@ -11,7 +11,6 @@ import rotp.core.client.input.controlscheme.WheelExtraRowRules;
 import rotp.core.client.input.controlscheme.WheelRingRules;
 import rotp.core.client.input.controlscheme.WheelRingRules.Band;
 import rotp.core.client.input.controlscheme.WheelRingSelection;
-import rotp.core.client.ui.WheelHollowReadout;
 
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -23,6 +22,7 @@ import net.minecraft.resources.ResourceLocation;
  */
 public final class WheelRingSmokeTest {
 	private static final ResourceLocation ICON = ResourceLocation.withDefaultNamespace("textures/item/clock_00.png");
+	private static final Band[] BANDS = { WheelRingRules.CLASSIC, WheelRingRules.R775 };
 	private static int checks;
 
 	private WheelRingSmokeTest() {}
@@ -37,7 +37,6 @@ public final class WheelRingSmokeTest {
 		verifyPlacesBesideTheArc();
 		verifySelection();
 		verifyScroll();
-		verifyLinesUnderTheName();
 		verifyWiring();
 	}
 
@@ -50,7 +49,7 @@ public final class WheelRingSmokeTest {
 	}
 
 	private static void verifyPlaces() {
-		for (Band band : new Band[] { WheelRingRules.OUTSIDE, WheelRingRules.INSIDE }) {
+		for (Band band : BANDS) {
 			for (int places = 1; places <= SelectionWheelRing.MAX_PLACES; places++) {
 				for (int rowSlots = 0; rowSlots <= 2; rowSlots++) {
 					for (int place = 0; place < places; place++) {
@@ -60,27 +59,27 @@ public final class WheelRingSmokeTest {
 					}
 				}
 			}
-			double onAbilities = band.outside() ? band.reach() - 1 : band.reach() + 1;
-			require(WheelRingRules.placeAt(0, -onAbilities, 8, 0, band) == -1, "nearer the abilities' ring the pointer is theirs");
+			require(WheelRingRules.placeAt(0, 1 - band.reach(), 8, 0, band) == -1, "nearer the centre the pointer is the abilities'");
+			require(WheelRingRules.placeAt(0, -400, 8, 0, band) >= 0, "far out the pointer still has the ring");
 		}
-		require(WheelRingRules.placeAt(0, -400, 8, 0, WheelRingRules.OUTSIDE) >= 0, "far out the pointer still has the outer ring");
-		require(WheelRingRules.placeAt(3, 3, 8, 0, WheelRingRules.INSIDE) == -1 && WheelRingRules.overHub(3, 3, WheelRingRules.INSIDE)
-				&& !WheelRingRules.overHub(0, 0, WheelRingRules.OUTSIDE), "only a ring that lies inside has a hub that picks nothing");
-		double[] first = WheelRingRules.placePoint(0, 8, 0, WheelRingRules.OUTSIDE, 100);
-		double[] last = WheelRingRules.placePoint(7, 8, 0, WheelRingRules.OUTSIDE, 100);
+		require(WheelRingRules.overHub(3, 3, WheelRingRules.R775) && !WheelRingRules.overHub(0, 0, WheelRingRules.CLASSIC),
+				"only the R775 look has a middle that picks nothing");
+		double[] first = WheelRingRules.placePoint(0, 8, 0, WheelRingRules.CLASSIC, 100);
+		double[] last = WheelRingRules.placePoint(7, 8, 0, WheelRingRules.CLASSIC, 100);
 		require(first[0] < 0 && first[1] < 0 && last[0] > 0 && last[1] < 0, "the places are counted counter-clockwise from the top");
 	}
 
 	private static void verifyPlacesBesideTheArc() {
-		Band band = WheelRingRules.OUTSIDE;
-		for (int rowSlots = 1; rowSlots <= 2; rowSlots++) {
-			for (int step = 0; step < 720; step++) {
-				double angle = (step + 0.5) * Math.PI / 360;
-				double x = Math.sin(angle) * band.icons();
-				double y = -Math.cos(angle) * band.icons();
-				boolean onArc = WheelExtraRowRules.slotAt(x, y, rowSlots) >= 0;
-				require(WheelRingRules.placeAt(x, y, 8, rowSlots, band) >= 0 != onArc,
-						"round the wheel the pointer is on the ring or on the extra row's arc, never on both or neither: " + angle);
+		for (Band band : BANDS) {
+			for (int rowSlots = 1; rowSlots <= 2; rowSlots++) {
+				for (int step = 0; step < 720; step++) {
+					double angle = (step + 0.5) * Math.PI / 360;
+					double x = Math.sin(angle) * band.icons();
+					double y = -Math.cos(angle) * band.icons();
+					boolean onArc = WheelExtraRowRules.slotAt(x, y, rowSlots, band.reach()) >= 0;
+					require(WheelRingRules.placeAt(x, y, 8, rowSlots, band) >= 0 != onArc,
+							"round the wheel the pointer is on the ring or on the extra row's arc, never on both or neither: " + angle);
+				}
 			}
 		}
 	}
@@ -114,13 +113,6 @@ public final class WheelRingSmokeTest {
 		}
 		require(round.equals(Arrays.asList(2, 3, 4, 5, 8, 0)),
 				"the scroll goes through the abilities, the extra row and the entries that can be picked, and round: " + round);
-	}
-
-	private static void verifyLinesUnderTheName() {
-		int[] tops = WheelHollowReadout.below(new int[] { 40, 60 }, 9, 0, 0, 1);
-		require(tops != null && tops.length == 2 && tops[0] > 0 && tops[1] == tops[0] + 9, "an entry's lines lie under the crosshair");
-		require(WheelHollowReadout.below(new int[] { 400 }, 9, 0, 0, 1) == null, "a line wider than the hollow goes to the tooltip");
-		require(WheelHollowReadout.below(new int[0], 9, 0, 0, 1).length == 0, "an ability has no such lines");
 	}
 
 	private static void verifyWiring() {

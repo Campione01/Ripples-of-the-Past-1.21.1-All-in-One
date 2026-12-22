@@ -39,6 +39,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.stats.Stats;
 import net.minecraft.world.Difficulty;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
@@ -235,7 +236,7 @@ public class VampirismBloodDrainAbility extends VampirismActionAbility {
 				data.addBlood(user, modifier);
 			}
 			if (data != null && data.isBeingCured() && data.getCuringStage(user) >= 3) {
-				float selfDamage = Math.min(modifier * 0.5F, Math.max(user.getHealth() - 1.0F, 0.0F));
+				float selfDamage = DamageUtil.amountLeavingHealth(user, curedVampireBlood(user), modifier * 0.5F, 1.0F);
 				if (selfDamage > 0.0F) {
 					hurtWithCuredVampireBlood(user, selfDamage);
 				}
@@ -259,7 +260,11 @@ public class VampirismBloodDrainAbility extends VampirismActionAbility {
 
 	// 1.16 new DamageSource("curedVampireBlood"): with the user as its entity the hit would stop the held drain
 	public static boolean hurtWithCuredVampireBlood(LivingEntity user, float amount) {
-		return user.hurt(DamageUtil.make(user.level(), ModDamageTypes.CURED_VAMPIRE_BLOOD), amount);
+		return user.hurt(curedVampireBlood(user), amount);
+	}
+
+	private static DamageSource curedVampireBlood(LivingEntity user) {
+		return DamageUtil.make(user.level(), ModDamageTypes.CURED_VAMPIRE_BLOOD);
 	}
 
 	private static boolean isHuman(LivingEntity target) {

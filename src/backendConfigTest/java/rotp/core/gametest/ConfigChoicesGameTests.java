@@ -91,7 +91,7 @@ public final class ConfigChoicesGameTests {
 	private static List<Choice> worlds(int count) {
 		List<Choice> choices = new ArrayList<>(count);
 		for (int i = 0; i < count; i++) {
-			choices.add(i == 1 ? new Choice("test:w1", "World one", "jojo_ripples.config.dimension.the_nether") : Choice.of("test:w" + i, "World " + i));
+			choices.add(i == 1 ? new Choice("test:w1", "World one", "jojo_ripples.lifeforms.dimension.minecraft.the_nether") : Choice.of("test:w" + i, "World " + i));
 		}
 		return choices;
 	}
@@ -130,7 +130,7 @@ public final class ConfigChoicesGameTests {
 			helper.assertTrue(worlds != null && worlds.listChoices() != null && worlds.listChoices().size() == 70,
 					"seventy offered items cross with their entry: " + (worlds == null ? null : worlds.listChoices()));
 			helper.assertTrue(worlds.listChoices().get(5).equals(Choice.of("test:w5", "World 5"))
-					&& "jojo_ripples.config.dimension.the_nether".equals(worlds.listChoices().get(1).translationKey()),
+					&& "jojo_ripples.lifeforms.dimension.minecraft.the_nether".equals(worlds.listChoices().get(1).translationKey()),
 					"each with its id, its name and its key: " + worlds.listChoices().subList(0, 6));
 			helper.assertTrue(worlds.restart() == ConfigEntry.Restart.WORLD && ConfigWidgetRules.widgetKind(worlds) == WidgetKind.CHECKLIST,
 					"a checklist that names its world restart");
@@ -219,7 +219,7 @@ public final class ConfigChoicesGameTests {
 		helper.assertTrue(!dimensions.isEmpty() && dimensions.getFirst().id().equals("minecraft:overworld"), "the Overworld first: " + dimensions);
 		for (String path : List.of("overworld", "the_nether", "the_end")) {
 			Choice choice = dimensions.stream().filter(candidate -> candidate.id().equals("minecraft:" + path)).findFirst().orElse(null);
-			helper.assertTrue(choice != null && ("jojo_ripples.config.dimension." + path).equals(choice.translationKey()),
+			helper.assertTrue(choice != null && ("jojo_ripples.lifeforms.dimension.minecraft." + path).equals(choice.translationKey()),
 					"the base game's " + path + " with the core's name for it: " + choice);
 		}
 		helper.assertTrue(dimensions.stream().map(Choice::id).distinct().count() == dimensions.size()
@@ -228,7 +228,8 @@ public final class ConfigChoicesGameTests {
 		List<String> missing = new ArrayList<>();
 		List<String> keys = List.of("jojo_ripples.config.screen.checklist.summary", "jojo_ripples.config.screen.checklist.filter",
 				"jojo_ripples.config.screen.checklist.gone", "jojo_ripples.config.screen.checklist.no_match",
-				"jojo_ripples.config.dimension.overworld", "jojo_ripples.config.dimension.the_nether", "jojo_ripples.config.dimension.the_end",
+				"jojo_ripples.lifeforms.dimension.minecraft.overworld", "jojo_ripples.lifeforms.dimension.minecraft.the_nether",
+				"jojo_ripples.lifeforms.dimension.minecraft.the_end",
 				// and the colour card's two lines, the screen's other new text
 				"jojo_ripples.config.screen.color.hex", "jojo_ripples.config.screen.color.invalid", "jojo_ripples.config.screen.card.reset");
 		for (String locale : LOCALES) {

@@ -2,10 +2,19 @@ package rotp.core.gametest;
 
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.core.JojoMod;
+import rotp.core.impl.powers.hamon.HamonData;
+import rotp.core.impl.powers.hamon.HamonUtil;
+import rotp.core.impl.powers.hamon.ModHamonSkills;
+import rotp.core.impl.powers.hamon.entity.HamonMasterEntity;
 import rotp.core.init.ModDamageTypes;
+import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.init.ModEntityTypes;
+import rotp.core.init.ModItems;
+import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.init.power.ModStands;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -15,6 +24,8 @@ import rotp.core.util.functions.DamageUtil;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -153,6 +164,64 @@ public final class EntityBodyScaleGameTests {
 		}
 		finally {
 			user.discard();
+		}
+		helper.succeed();
+	}
+
+	// the arrow leaves 1 health to who pierces themself, its virus does not kill while it has levels to take
+	@GameTest(template = "empty")
+	public static void smallBodySurvivesTheStandArrow(GameTestHelper helper) {
+		for (double size : new double[] { 1, 0.5 }) {
+			Player user = player(helper);
+			try {
+				StandPower power = PowerClass.STAND.attachGet(user);
+				resize(user, size);
+				user.setHealth(2);
+				user.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.STAND_ARROW.get()));
+				helper.assertTrue(user.getMainHandItem().use(helper.getLevel(), user, InteractionHand.MAIN_HAND).getResult().consumesAction()
+						&& user.hasEffect(ModStatusEffects.STAND_VIRUS), "The arrow did not infect its user at size " + size);
+				check(helper, user.getHealth(), 1, "Health of size " + size + " after the arrow");
+
+				user.setHealth(user.getMaxHealth());
+				user.experienceLevel = 200;
+				for (int tick = 0; tick < 1000 && user.isAlive() && !power.hasPower(); tick++) {
+					user.getData(ModDataAttachmentTypes.DATA_EVENT_HELPER.get()).onTick();
+				}
+				helper.assertTrue(user.isAlive() && power.hasPower(), "The virus at size " + size + " left the user " + user.getHealth()
+						+ " health and " + user.experienceLevel + " of 200 levels, with a Stand: " + power.hasPower());
+			}
+			finally {
+				GameTestPlayers.discardAfterFailedSetup(user);
+			}
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty")
+	public static void smallLearnerSurvivesZeppelisForcedBreath(GameTestHelper helper) {
+		for (boolean heavy : new boolean[] { false, true }) {
+			// the learner's first draw decides between the light blow and the rare heavy one
+			long seed = 0;
+			while (RandomSource.create(seed).nextFloat() <= 0.01F != heavy) seed++;
+			Player learner = player(helper);
+			HamonMasterEntity teacher = ModEntityTypes.HAMON_MASTER.get().create(helper.getLevel());
+			try {
+				teacher.moveTo(learner.position());
+				teacher.addMasterHamon();
+				HamonData hamon = PlayerPower.getPowerData(teacher, ModPlayerPowers.HAMON).orElseThrow();
+				helper.assertTrue(hamon.pickHamonTechnique(teacher, ModHamonSkills.CHARACTER_ZEPPELI.get()), "The teacher is not Zeppeli");
+				resize(learner, 0.5);
+				learner.setHealth(heavy ? learner.getMaxHealth() : 0.15F);
+				learner.getRandom().setSeed(seed);
+				HamonUtil.interactWithHamonTeacher(helper.getLevel(), learner, teacher, hamon);
+				helper.assertTrue(learner.getAirSupply() == 0 == heavy, "Setup: not the blow the test is about, heavy " + heavy);
+				helper.assertTrue(learner.isAlive() && learner.getHealth() < 0.001F,
+						"The forced breath, heavy " + heavy + ", left a small learner " + learner.getHealth() + " health");
+			}
+			finally {
+				learner.discard();
+				teacher.discard();
+			}
 		}
 		helper.succeed();
 	}

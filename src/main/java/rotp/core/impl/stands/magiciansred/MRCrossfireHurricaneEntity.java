@@ -205,7 +205,7 @@ public class MRCrossfireHurricaneEntity extends ModdedProjectileEntity {
 			return;
 		}
 
-		AABB fireAABB = getBoundingBox().move(getDeltaMovement()).inflate(0.5);
+		AABB fireAABB = getBoundingBox().move(getDeltaMovement()).inflate(0.5 * getSizeScale());
 		BlockPos pos1 = BlockPos.containing(fireAABB.minX, fireAABB.minY, fireAABB.minZ);
 		BlockPos pos2 = BlockPos.containing(fireAABB.maxX, fireAABB.maxY, fireAABB.maxZ);
 
@@ -304,7 +304,7 @@ public class MRCrossfireHurricaneEntity extends ModdedProjectileEntity {
 			CrossfireHurricaneExplosion explosion = new CrossfireHurricaneExplosion(level(), this,
 					damageSource,
 					getX(), getY(), getZ(),
-					(special ? 1.0F : 3.0F) * getScale(), true, Explosion.BlockInteraction.KEEP);
+					(special ? 1.0F : 3.0F) * getScale() * getSizeScale(), true, Explosion.BlockInteraction.KEEP);
 			CustomExplosion.explode(explosion);
 		}
 	}

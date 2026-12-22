@@ -10,6 +10,8 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
+import javax.annotation.Nullable;
+
 import rotp.core.api.client.render.ClientRenderCompatibility;
 import rotp.core.api.client.render.EntityMaskPostEffect;
 import rotp.core.compat.v1_21_4.renderstate.RenderStateCrutches;
@@ -203,6 +205,11 @@ public final class ModRenderTypes extends RenderType {
 			new FrameScopedPool<>(StandSurfaceRenderType::new);
 	/** False only while a measuring client compares the earlier drawing (StandSurfaceComparison); read once per frame. */
 	private static boolean surfaceFastPaths = true;
+	/** The materials of a queued layer, per ordinary type it asks for; those types are themselves kept for good. */
+	private static final Function<RenderType, SurfaceShape> QUEUED_LAYERS = Util.memoize(ModRenderTypes::queuedLayer);
+	/** What the layers being drawn lie on; null while a surface is a thing of its own. */
+	@Nullable private static StandSurfaceRenderType layeredPart;
+	private static int layeredPartOrder;
 
 	@Deprecated
 	private ModRenderTypes(String name, VertexFormat format, Mode mode, int bufferSize,
@@ -354,12 +361,64 @@ public final class ModRenderTypes extends RenderType {
 				&& state.surfaceDrawGroup != null) {
 			return state.surfaceDrawGroup;
 		}
-		return new Object();
+		return layeredPart != null ? layeredPart.groupKey : new Object();
 	}
 
 	private static int nextSurfaceOrder() {
-		return RenderStateCrutches.currentStandEntityRenderState instanceof StandEntityRenderState state
-				&& state.surfaceDrawGroup != null ? state.surfaceDrawSequence++ : 0;
+		if (RenderStateCrutches.currentStandEntityRenderState instanceof StandEntityRenderState state
+				&& state.surfaceDrawGroup != null) {
+			return state.surfaceDrawSequence++;
+		}
+		return layeredPart != null ? ++layeredPartOrder : 0;
+	}
+
+	/**
+	 * Draws layers that lie on something drawn just before them outside a Stand's render, such as the clothes on a limb that
+	 * is away from its body. Where that is in the Stand queue, all they queue joins its group, in the order they are drawn:
+	 * in groups of their own, whichever has the farther middle would be covered by the other. What they ask an
+	 * AlphaMultiBufferSource for by an ordinary type is queued too (overLayeredPart).
+	 *
+	 * @param part the type of what they lie on; null or a type outside the queue changes nothing
+	 */
+	public static void drawLayersOver(@Nullable RenderType part, Runnable layers) {
+		StandSurfaceRenderType outerPart = layeredPart;
+		int outerOrder = layeredPartOrder;
+		layeredPart = part instanceof StandSurfaceRenderType surface ? surface : null;
+		layeredPartOrder = layeredPart != null ? layeredPart.emissionOrder : 0;
+		try {
+			layers.run();
+		}
+		finally {
+			layeredPart = outerPart;
+			layeredPartOrder = outerOrder;
+		}
+	}
+
+	/**
+	 * What a layer that asks for {@code layer} is drawn in: on a part in the Stand queue, a type of that part's group. An
+	 * ordinary type is drawn before the queue, whose depth test then leaves out the part's own skin beneath it, and a
+	 * cut-out one stays opaque on a part that fades. A type the queue has or cannot take is left as it is.
+	 */
+	static RenderType overLayeredPart(RenderType layer) {
+		if (layeredPart == null || layer instanceof StandSurfaceRenderType || QueuedLayerMaterial.Blend.of(layer) == null) {
+			return layer;
+		}
+		if (layer.name.equals("energy_swirl")) {
+			// A swirl moves by being a new type at every use: kept, each of them would stay for good.
+			return new StandSurfaceRenderType(queuedLayer(layer))
+					.use(0.0, layeredPart.ownerId, surfaceGroupKey(), nextSurfaceOrder());
+		}
+		SurfaceShape shape = QUEUED_LAYERS.apply(layer);
+		return surfaceType(shape.surfaceMaterial(), shape.ordinaryMaterial(), shape.fallbackMaterial(), shape.shadowMaterial(),
+				0.0, layeredPart.ownerId, shape.consolidate(), surfaceGroupKey(), nextSurfaceOrder(), false, false, false, null,
+				false);
+	}
+
+	private static SurfaceShape queuedLayer(RenderType layer) {
+		QueuedLayerMaterial.Blend blend = QueuedLayerMaterial.Blend.of(layer);
+		RenderType material = new QueuedLayerMaterial(layer, blend, true);
+		return new SurfaceShape(material, material, new QueuedLayerMaterial(layer, blend, false), layer, true, false, false,
+				false, null, false, false);
 	}
 
 	/**
@@ -581,12 +640,17 @@ public final class ModRenderTypes extends RenderType {
 		return program != null ? program : shaders.coreStandTranslucent;
 	}
 
-	private static ShaderInstance queueProgram(RenderType material) {
+	static ShaderInstance queueProgram(RenderType material) {
+		ShaderInstance swirl = material instanceof QueuedLayerMaterial layer && layer.isLight()
+				? ModShaders.privateTargetSwirl() : null;
+		if (swirl != null) {
+			return swirl;
+		}
 		return GLOW_MATERIALS.contains(material) ? ModShaders.getInstance().coreStandGlow
 				: standProgram(UNLIT_MATERIALS.contains(material));
 	}
 
-	private static void bindStandTranslucencyTarget() {
+	static void bindStandTranslucencyTarget() {
 		ModShaders shaders = ModShaders.getInstance();
 		StandTranslucencyFramebuffer framebuffer = shaders != null ? shaders.standTranslucencyFramebuffer : null;
 		if (framebuffer != null) {
@@ -594,7 +658,7 @@ public final class ModRenderTypes extends RenderType {
 		}
 	}
 
-	private static void restoreStandTranslucencyTarget() {
+	static void restoreStandTranslucencyTarget() {
 		ModShaders shaders = ModShaders.getInstance();
 		StandTranslucencyFramebuffer framebuffer = shaders != null ? shaders.standTranslucencyFramebuffer : null;
 		if (framebuffer != null) {

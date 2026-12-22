@@ -21,6 +21,8 @@ public enum SkillSprite {
 	CHOSEN("chosen", 24, 24),
 	PRESSED("pressed", 22, 22), HELD("held", 22, 22), HELD_LIT("held_lit", 22, 22), ACTIVE("active", 22, 22),
 	UNUSABLE("unusable", 22, 22), LOCKED("locked", 22, 22), RECALLED("recalled", 22, 22),
+	/** In the lower edge of the chosen slot, whose gold frame hides ACTIVE and RECALLED. */
+	LAMP_ACTIVE("lamp_active", 6, 2), LAMP_RECALLED("lamp_recalled", 6, 2),
 	PADLOCK("padlock", 6, 7),
 	ARROW_LEFT("arrow_left", 5, 7), ARROW_RIGHT("arrow_right", 5, 7),
 	/** The lower edge's line: a cooldown's share that is over, its last pixel, the share still to run. */
@@ -36,9 +38,12 @@ public enum SkillSprite {
 	/** The lower edge's line on a slot: under the icon's sixteen columns, in the frame. */
 	public static final int EDGE_X = 3;
 	public static final int EDGE_Y = 19;
+	public static final int LAMP_X = 8;
 	public static final int PADLOCK_X = 15;
 	public static final int PADLOCK_Y = 14;
 	public static final int CHOSEN_OFFSET = -1;
+	/** How far an icon goes down with its key. */
+	public static final int PRESSED_DROP = 1;
 	/** Between an arrow and the row. */
 	public static final int ARROW_GAP = 2;
 	public static final int ARROW_Y = 7;

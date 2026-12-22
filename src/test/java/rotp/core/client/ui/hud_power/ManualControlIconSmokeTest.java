@@ -42,8 +42,8 @@ public final class ManualControlIconSmokeTest {
 		}
 
 		int unusable = PowerHudControlsElement.UNUSABLE_ICON_TINT;
-		assertColors(unusable, outOfControl, 0x40333333, 0x80333333, "unusable, out of control (an arms-only Stand)");
-		assertColors(unusable, underControl, 0x20333333, 0x80333333, "unusable, under control");
+		assertColors(unusable, outOfControl, 0x40555555, 0x80555555, "unusable, out of control (an arms-only Stand)");
+		assertColors(unusable, underControl, 0x20555555, 0x80555555, "unusable, under control");
 		assertColors(0xFFFFFFFF, outOfControl, 0x80FFFFFF, 0xFFFFFFFF, "usable, out of control");
 		assertColors(0xFFFFFFFF, underControl, 0x40FFFFFF, 0xFFFFFFFF, "usable, under control");
 		assertColors(0x40FFFFFF, outOfControl, 0x20FFFFFF, 0x40FFFFFF, "controls disabled, out of control");
@@ -57,8 +57,8 @@ public final class ManualControlIconSmokeTest {
 		check(hud.contains("ability.renderAbilityIcon(power, guiGraphics, abilityUi.sprite,"),
 				"the HUD must draw an ability's icon through the ability");
 		String toggle = read(java.resolve("impl/stands/_entitybase/StandEntityManualControlToggle.java"));
-		check(toggle.contains("ManualControlIcon.render(standPower, guiGraphics, underControl, x, y, color)")
-				&& toggle.contains("super.renderAbilityIcon(context, guiGraphics, sprite, x, y, color);"),
+		check(toggle.contains("ManualControlIcon.render(standPower, canvas, underControl)")
+				&& toggle.contains("super.drawAbilityIcon(context, canvas);"),
 				"the ability must draw the two heads and keep the skin's picture as its fallback");
 		String icon = read(java.resolve("client/ui/hud_power/ManualControlIcon.java"));
 		check(icon.contains("layer.width(), player, layerColor, false);"), "the icon must leave out the user's hat layer");

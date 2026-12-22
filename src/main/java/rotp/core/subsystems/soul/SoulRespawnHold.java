@@ -26,8 +26,6 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 public final class SoulRespawnHold {
 	/** The last way out, 30 seconds: so many ticks in which the soul's life does not run on end it and the hold. */
 	static final int STALLED_TICKS = 600;
-	// LivingEntity.tickDeath takes the body away at 20
-	private static final int KEPT_DEATH_TIME = 18;
 
 	private static final Map<ServerPlayer, SoulRespawnHold> HOLDS = new IdentityHashMap<>();
 
@@ -86,8 +84,8 @@ public final class SoulRespawnHold {
 			SoulRespawnHold hold = entry.getValue();
 			hold.countStalled();
 			if (!hold.isOver(entry.getKey())) {
-				// a soul that stands still in stopped time does not keep the body, and would end without it
-				entry.getKey().deathTime = Math.min(entry.getKey().deathTime, KEPT_DEATH_TIME);
+				// a soul that waits for stopped time to resume keeps no body yet, and would not rise without it
+				entry.getKey().deathTime = Math.min(entry.getKey().deathTime, SoulBodyHold.KEPT_DEATH_TIME);
 				return false;
 			}
 			hold.end(entry.getKey());

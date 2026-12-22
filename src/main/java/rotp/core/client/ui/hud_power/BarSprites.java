@@ -1,0 +1,242 @@
+package rotp.core.client.ui.hud_power;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+import javax.annotation.Nullable;
+
+import rotp.core.core.JojoMod;
+
+import net.minecraft.resources.ResourceLocation;
+
+/**
+ * The ability bars' pieces in the R775 look, each a sprite of the GUI atlas in {@code bars/}, with their sizes and where they
+ * lie, all in GUI units. A bar is a shaft (a trough of ten cells in a rim of one pixel) with an emblem over its left end and
+ * its power's own piece at the right one; everything is placed from the shaft's upper left corner. Kept free of client
+ * classes for the layout and the tests.
+ */
+public final class BarSprites {
+	/** On a screen this wide or wider the bars have their full length. */
+	public static final int WIDE_SCREEN_WIDTH = 640;
+	public static final int CELLS = 10;
+	/** The rim round the trough. */
+	public static final int RIM = 1;
+	/** The end piece starts this far before the shaft's right end. */
+	public static final int END_OVERLAP = 2;
+	/** From the shaft's right end to the number beside it. */
+	public static final int NUMBER_GAP = 15;
+
+	/** What any bar with a big shaft may cover: left of the shaft, above it, past its right end, and the rows in all. */
+	public static final int BIG_LEFT = 8;
+	public static final int BIG_RISE = 3;
+	public static final int BIG_PAST_END = 10;
+	public static final int BIG_ROWS = 13;
+	/** The same of a slim one, whose rows start with the big shaft's. */
+	public static final int SLIM_LEFT = 2;
+	public static final int SLIM_PAST_END = 8;
+	public static final int SLIM_ROWS = 8;
+
+	/** One picture: {@code path} under the GUI sprites, its size, its id in the GUI atlas. */
+	public record Sprite(String path, int width, int height, ResourceLocation id) {
+		private static Sprite of(int width, int height, String... name) {
+			StringBuilder path = new StringBuilder("bars/");
+			for (int i = 0; i < name.length; i++) {
+				path.append(i > 0 && !name[i].isEmpty() ? "_" : "").append(name[i]);
+			}
+			return new Sprite(path.toString(), width, height, ResourceLocation.fromNamespaceAndPath(JojoMod.MOD_ID, path.toString()));
+		}
+	}
+
+	/** The state a bar's metal shows: as it is, red while something is low, gold in resolve mode, dull iron out of use. */
+	public enum Metal {
+		NORMAL(""), LOW("low"), RESOLVE("resolve"), LOCKED("locked");
+
+		final String suffix;
+		/** The big shaft's rim at its full length: a shorter one is its left part with its last column. */
+		final Sprite rim;
+		/** The stamina bar's mark at one half, in the rim. */
+		final Sprite tick;
+		/** The bright pixel in the right end wall of a full bar; null for a locked bar, which shows no fill. */
+		@Nullable final Sprite full;
+
+		Metal(String suffix) {
+			this.suffix = suffix;
+			this.rim = Sprite.of(182, 7, "rim", suffix);
+			this.tick = Sprite.of(1, 7, "tick", suffix);
+			this.full = "locked".equals(suffix) ? null : Sprite.of(1, 1, "full", suffix);
+		}
+	}
+
+	public enum Shaft {
+		WIDE(182, 5, false, ""), NARROW(118, 5, false, "short"), SLIM_WIDE(182, 4, true, ""), SLIM_NARROW(68, 4, true, "short");
+
+		/** From end wall to end wall. */
+		public final int length;
+		/** The trough's rows, those of the fill. */
+		public final int rows;
+		public final boolean slim;
+		final String suffix;
+		final Sprite trough;
+		/** Hatched, for a bar out of use; null for the slim shafts, which are never. */
+		@Nullable final Sprite troughLocked;
+		/** The room from the fill to what the breath still holds; big shafts only. */
+		@Nullable final Sprite reserve;
+		/** The light on the fill's upper row in resolve mode, one row for every step it has moved; big shafts only. */
+		@Nullable final Sprite glint;
+
+		Shaft(int length, int rows, boolean slim, String suffix) {
+			this.length = length;
+			this.rows = rows;
+			this.slim = slim;
+			this.suffix = suffix;
+			this.trough = Sprite.of(inner(), rows, "trough", slim ? "slim" : "", suffix);
+			this.troughLocked = slim ? null : Sprite.of(inner(), rows, "trough", suffix, "locked");
+			this.reserve = slim ? null : Sprite.of(inner(), rows, "reserve", suffix);
+			this.glint = slim ? null : Sprite.of(inner(), 17, "glint", suffix);
+		}
+
+		public static Shaft of(boolean slim, int screenWidth) {
+			boolean wide = screenWidth >= WIDE_SCREEN_WIDTH;
+			return slim ? wide ? SLIM_WIDE : SLIM_NARROW : wide ? WIDE : NARROW;
+		}
+
+		/** The trough's columns. */
+		public int inner() {
+			return length - 2 * RIM;
+		}
+
+		/** The shaft's rows with its rim. */
+		public int height() {
+			return rows + 2 * RIM;
+		}
+
+		/** How far under the big shaft's upper edge this one starts, so that the two share their middle. */
+		public int drop() {
+			return slim ? 1 : 0;
+		}
+
+		/** How many of the trough's columns a share (0 to 1) fills. */
+		public int columns(float share) {
+			return Math.round(inner() * Math.max(0, Math.min(1, share)));
+		}
+
+		/** The column of the notch between the fifth cell and the sixth. */
+		int halfColumn() {
+			return inner() / 2 - 1;
+		}
+
+		/** The cell, from 0 on, a column of the trough lies in. */
+		int cell(int column) {
+			int cell = 0;
+			while (cell < CELLS - 1 && column >= Math.round(inner() * (cell + 1) / (float) CELLS)) {
+				cell++;
+			}
+			return cell;
+		}
+	}
+
+	/** Whose bar it is: its fill, its emblem and its end piece. */
+	public enum Kind {
+		STAMINA(false, new int[] {-8, -3, 11, 13}, new int[] {-2, 11, 11}, Metal.LOW, Metal.RESOLVE, Metal.LOCKED),
+		HAMON(false, new int[] {-8, -2, 11, 11}, new int[] {-2, 11, 11}, Metal.LOW, Metal.LOCKED),
+		VAMPIRE(false, new int[] {-8, -2, 11, 11}, new int[] {-1, 11, 10}),
+		PILLARMAN(false, new int[] {-8, -2, 11, 11}, new int[] {-2, 11, 10}, Metal.LOCKED),
+		ZOMBIE(false, new int[] {-8, -2, 11, 11}, new int[] {-1, 12, 9}),
+		/** The Ultimate Lifeform (rotp-ultimate-lifeform). */
+		LIFEFORM(false, new int[] {-2, 0, 2, 7}, new int[] {-1, 11, 9}),
+		/** The slim bar of the Spin and of Speedwagon (rotp-spin, rotp-speedwagon). */
+		SPIN(true, new int[] {-2, 0, 2, 6}, new int[] {-1, 10, 8});
+
+		public final boolean slim;
+		/** The emblem's place from the shaft's upper left corner, and the row of the end piece. */
+		final int emblemX;
+		final int emblemY;
+		final int endY;
+		final Sprite fill;
+		final Sprite fillShort;
+		/** The fill's bright last column, one column for every cell it may lie in. */
+		final Sprite edge;
+		private final Map<Metal, Sprite> emblems = new EnumMap<>(Metal.class);
+		private final Map<Metal, Sprite> ends = new EnumMap<>(Metal.class);
+
+		/** {@code emblem}: x, y, width, height; {@code end}: y, width, height; {@code own}: the metals it has pieces of its own in. */
+		Kind(boolean slim, int[] emblem, int[] end, Metal... own) {
+			this.slim = slim;
+			this.emblemX = emblem[0];
+			this.emblemY = emblem[1];
+			this.endY = end[0];
+			String name = name().toLowerCase(Locale.ROOT);
+			Shaft wide = shaft(true);
+			Shaft narrow = shaft(false);
+			this.fill = Sprite.of(wide.inner(), wide.rows, "fill", name, wide.suffix);
+			this.fillShort = Sprite.of(narrow.inner(), narrow.rows, "fill", name, narrow.suffix);
+			this.edge = Sprite.of(CELLS, 3, "edge", name);
+			List<Metal> metals = new ArrayList<>(List.of(own));
+			metals.add(Metal.NORMAL);
+			for (Metal metal : metals) {
+				emblems.put(metal, Sprite.of(emblem[2], emblem[3], "emblem", name, metal.suffix));
+				ends.put(metal, Sprite.of(end[1], end[2], "end", name, metal.suffix));
+			}
+		}
+
+		public Shaft shaft(boolean wide) {
+			return Shaft.of(slim, wide ? WIDE_SCREEN_WIDTH : 0);
+		}
+
+		boolean has(Metal metal) {
+			return emblems.containsKey(metal);
+		}
+
+		/** Its emblem in that metal, the normal one where it has none of its own. */
+		Sprite emblem(Metal metal) {
+			return emblems.getOrDefault(metal, emblems.get(Metal.NORMAL));
+		}
+
+		Sprite end(Metal metal) {
+			return ends.getOrDefault(metal, ends.get(Metal.NORMAL));
+		}
+	}
+
+	/** The slim shaft's rim, in its one metal. */
+	static final Sprite RIM_SLIM = Sprite.of(182, 6, "rim", "slim");
+	/** One column over the notch at one half: in the empty trough, over the fill. */
+	static final Sprite HALF_EMPTY = Sprite.of(1, 5, "half", "empty");
+	static final Sprite HALF = Sprite.of(1, 5, "half");
+	/** The dark column right after the fill, and the bright one that ends the reserve. */
+	static final Sprite SHADOW = Sprite.of(1, 5, "shadow");
+	static final Sprite RESERVE_EDGE = Sprite.of(1, 5, "reserve", "edge");
+
+	private BarSprites() {}
+
+	/** Whether the bars have their full length on a screen so many GUI units wide. */
+	public static boolean wide(int screenWidth) {
+		return screenWidth >= WIDE_SCREEN_WIDTH;
+	}
+
+	/** Every picture of the bars. */
+	static Collection<Sprite> all() {
+		List<Sprite> all = new ArrayList<>(List.of(RIM_SLIM, HALF_EMPTY, HALF, SHADOW, RESERVE_EDGE));
+		for (Metal metal : Metal.values()) {
+			all.add(metal.rim);
+			all.add(metal.tick);
+			all.add(metal.full);
+		}
+		for (Shaft shaft : Shaft.values()) {
+			all.add(shaft.trough);
+			all.add(shaft.troughLocked);
+			all.add(shaft.reserve);
+			all.add(shaft.glint);
+		}
+		for (Kind kind : Kind.values()) {
+			all.addAll(List.of(kind.fill, kind.fillShort, kind.edge));
+			all.addAll(kind.emblems.values());
+			all.addAll(kind.ends.values());
+		}
+		all.removeIf(sprite -> sprite == null);
+		return all;
+	}
+}

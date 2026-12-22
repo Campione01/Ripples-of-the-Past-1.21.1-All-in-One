@@ -6,7 +6,8 @@
       "loot_table_id": "minecraft:chests/village/village_weaponsmith"
     },
     {
-      "condition": "minecraft:random_chance",
+      "condition": "jojo_ripples:configured_chance",
+      "setting": "jojo_ripples:weaponsmith_tommy_gun",
       "chance": 0.05
     }
   ],
