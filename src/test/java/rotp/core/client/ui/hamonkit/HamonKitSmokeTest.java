@@ -11,13 +11,16 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Function;
+import java.util.Optional;
+import java.util.OptionalInt;
 
 import javax.imageio.ImageIO;
 
-import rotp.core.client.ui.UiLook;
+import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.ui.screen_jojomenu.JojoMenuTabTooltips;
 import rotp.core.client.ui.utils.SearchQuery;
+import rotp.core.config.client.ClientModSettings;
+import rotp.core.config.client.UiStyle;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -29,9 +32,9 @@ import net.minecraft.resources.ResourceLocation;
 
 /**
  * The Hamon window kit without a game, against the concept sheet the owner approved (v2): the grain, the colours each
- * Stand's skin makes, an override file and the classic look that reads none, the text rule of light and dark insides,
- * the baked frame and tabs, the window's size on small and large screens, the long bar, the files the kit draws, the
- * slot grid and its strip, the groups by mod, the search box and the list's bar, the locked slot and a kit window's tab
+ * Stand's skin makes, an override file, the classic look that is 1.16's for every Stand, the text rule of light and dark
+ * insides, the baked frame and tabs, the window's size on small and large screens, the long bar, the files the kit draws,
+ * the slot grid and its strip, the groups by mod, the search box and the list's bar, the locked slot and a kit window's tab
  * tooltip. Pass check names to run only those.
  */
 public final class HamonKitSmokeTest {
@@ -149,6 +152,7 @@ public final class HamonKitSmokeTest {
 		hex(neutral.heading, 0xFFFFFF, "1.16 heading");
 		hex(neutral.wait, 0xFFC44C, "1.16 wait");
 		hex(neutral.bad, 0xFFBFBF, "1.16 bad");
+		hex(neutral.partFill(), 0x8C8C8C, "1.16 part fill, beside a white one");
 	}
 
 	// what a file can set and how it fails
@@ -183,25 +187,20 @@ public final class HamonKitSmokeTest {
 				.equals(ResourceLocation.parse("rotp_twoh:ui_themes/the_world_over_heaven.json")), "where a file goes");
 	}
 
-	// the classic look keeps the windows as they were before the theme files (leather, cloth, stone, slate, jade, platinum),
-	// and a switch of the look shows on the next window opened or gone back to
+	// the official port has none of these windows, so the classic look draws 1.16's for every Stand: no tint, no grain, its own
+	// tile; a switch of the look shows on the next window opened or gone back to
 	private static void classicLook() {
-		HamonTheme.Spec plain = HamonTheme.spec(0xD88F1F, null);
-		check(HamonThemes.spec(0xD88F1F, UiLook.NEW, HamonKitSmokeTest::gold).equals(HamonTheme.spec(0xD88F1F, gold())),
-				"the new look's Gold Experience window is its file's leather");
-		check(HamonThemes.spec(0xD88F1F, UiLook.CLASSIC, HamonKitSmokeTest::gold).equals(plain),
-				"the classic look's Gold Experience window takes the leather of the theme file");
-		ResourceLocation skin = ResourceLocation.parse("jojo_ripples:gold_experience");
-		Function<UiLook, HamonTheme> maker = look -> theme(HamonThemes.spec(0xD88F1F, look, HamonKitSmokeTest::gold));
-		HamonTheme leather = HamonThemes.of(skin, UiLook.NEW, maker);
-		HamonTheme quilt = HamonThemes.of(skin, UiLook.CLASSIC, maker);
-		check(leather.spec.tile().equals(HamonTheme.pattern("leather")) && quilt.spec.tile().equals(HamonTheme.pattern("quilt")),
-				"after the switch to the classic look the window made for the new one is drawn: " + quilt.spec.tile());
-		check(HamonThemes.of(skin, UiLook.NEW, maker) == leather && HamonThemes.of(skin, UiLook.CLASSIC, maker) == quilt,
-				"each look keeps its window: it is not made again for every frame");
-		String themes = read(Path.of("src/main/java/rotp/core/client/ui/hamonkit/HamonThemes.java")).replaceAll("\\s+", "");
-		check(themes.contains("of(skin.skinId,UiLook.current(),look->build(skin,look))")
-				&& themes.contains("spec=spec(color,look,()->override(path));"), "a skin's window is made for the player's look");
+		ResourceLocation id = ResourceLocation.parse("jojo_ripples:gold_experience");
+		StandSkin skin = new StandSkin(id, id, OptionalInt.of(0xD88F1F), Optional.empty()) {
+			@Override
+			public int getColor() {
+				throw new IllegalArgumentException("the window is made from the Stand's colour");
+			}
+		};
+		inStyle(UiStyle.NEW, () -> expectThrown(() -> HamonThemes.of(skin), "in the new look a window without the Stand's colour"));
+		inStyle(UiStyle.CLASSIC, () -> check(HamonThemes.of(skin) == HamonThemes.neutral()
+				&& HamonThemes.neutral().spec.equals(HamonTheme.NEUTRAL), "the classic look's window is not the plain 1.16 one"));
+		inStyle(UiStyle.NEW, () -> expectThrown(() -> HamonThemes.of(skin), "back in the new look a window without the Stand's colour"));
 		int windows = 0;
 		try (var files = Files.walk(Path.of("src/main/java"))) {
 			for (Path file : files.filter(path -> path.toString().endsWith(".java")).toList()) {
@@ -726,6 +725,24 @@ public final class HamonKitSmokeTest {
 		}
 		catch (IOException e) {
 			throw new AssertionError(path.toString(), e);
+		}
+	}
+
+	/** Runs {@code action} while the player's settings file says {@code style}. */
+	private static void inStyle(UiStyle style, Runnable action) {
+		try {
+			Path settings = Files.createTempFile("ui-style", ".json");
+			try {
+				Files.writeString(settings, "{\"uiStyle\": \"" + style + "\"}");
+				ClientModSettings.init(settings.toFile());
+				action.run();
+			}
+			finally {
+				Files.delete(settings);
+			}
+		}
+		catch (IOException e) {
+			throw new AssertionError("the settings file", e);
 		}
 	}
 

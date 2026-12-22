@@ -167,7 +167,7 @@ public final class HamonWindow {
 
 	/**
 	 * The 1.16 long bar of {@code units} units ({@link HamonLayout#barLength}): {@code full} of it filled in the accent and
-	 * {@code part} more in its lighter tone, the shares 0 to 1. Returns its length.
+	 * {@code part} more in {@link HamonTheme#partFill}, the shares 0 to 1. Returns its length.
 	 */
 	public static int longBar(GuiGraphics graphics, HamonTheme theme, int x, int y, int units, float full, float part) {
 		int length = HamonLayout.barLength(units);
