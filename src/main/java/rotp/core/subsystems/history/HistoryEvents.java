@@ -3,6 +3,8 @@ package rotp.core.subsystems.history;
 import rotp.core.core.JojoMod;
 import rotp.core.subsystems.fate.FateRuntime;
 import rotp.core.subsystems.history.apply.PlayerWork;
+import rotp.core.subsystems.history.area.AreaRuntime;
+import rotp.core.subsystems.history.area.NotedBeings;
 import rotp.core.subsystems.history.pending.PendingStore;
 import rotp.core.subsystems.history.pending.PendingWork;
 
@@ -17,6 +19,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
+import net.neoforged.neoforge.event.entity.living.LivingConversionEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerRespawnPositionEvent;
 import net.neoforged.neoforge.event.level.ChunkDataEvent;
@@ -24,6 +27,7 @@ import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.level.ChunkWatchEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
 import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
+import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -39,6 +43,14 @@ public final class HistoryEvents {
 	@SubscribeEvent
 	public static void onServerAboutToStart(ServerAboutToStartEvent event) {
 		HistoryRuntime.serverStarting(event.getServer());
+	}
+
+	@SubscribeEvent
+	public static void onServerStarted(ServerStartedEvent event) {
+		HistoryRuntime runtime = HistoryRuntime.current();
+		if (runtime != null && runtime.server == event.getServer()) {
+			runtime.areas.start();
+		}
 	}
 
 	@SubscribeEvent
@@ -132,8 +144,15 @@ public final class HistoryEvents {
 
 	@SubscribeEvent
 	public static void onChunkSave(ChunkDataEvent.Save event) {
-		if (PendingStore.anyPatch && event.getLevel() instanceof ServerLevel level) {
+		if (!(PendingStore.anyPatch || AreaRuntime.anyUnsaved()) || !(event.getLevel() instanceof ServerLevel level)) {
+			return;
+		}
+		if (PendingStore.anyPatch) {
 			PendingWork.chunkSaved(level, event.getChunk());
+		}
+		HistoryRuntime runtime = AreaRuntime.anyUnsaved() ? runtimeOf(level) : null;
+		if (runtime != null) {
+			runtime.areas.chunkSaved(level, event.getChunk().getPos());
 		}
 	}
 
@@ -165,20 +184,42 @@ public final class HistoryEvents {
 	// last, and not for a join another listener stopped
 	@SubscribeEvent(priority = EventPriority.LOWEST)
 	public static void onEntityJoined(EntityJoinLevelEvent event) {
-		if (HistoryRuntime.anySession && event.getLevel() instanceof ServerLevel level) {
+		if ((HistoryRuntime.anySession || NotedBeings.any()) && event.getLevel() instanceof ServerLevel level) {
 			HistoryRuntime runtime = runtimeOf(level);
-			if (runtime != null) {
+			if (runtime == null) {
+				return;
+			}
+			if (HistoryRuntime.anySession) {
 				runtime.entityJoined(event.getEntity(), event.loadedFromDisk());
+			}
+			if (NotedBeings.any()) {
+				NotedBeings.joined(runtime.server, event.getEntity());
 			}
 		}
 	}
 
 	@SubscribeEvent
 	public static void onEntityLeft(EntityLeaveLevelEvent event) {
-		if (HistoryRuntime.anySession && event.getLevel() instanceof ServerLevel level) {
+		if ((HistoryRuntime.anySession || NotedBeings.any()) && event.getLevel() instanceof ServerLevel level) {
+			HistoryRuntime runtime = runtimeOf(level);
+			if (runtime == null) {
+				return;
+			}
+			if (HistoryRuntime.anySession) {
+				runtime.entityLeft(event.getEntity());
+			}
+			if (NotedBeings.any()) {
+				NotedBeings.left(runtime.server, event.getEntity(), runtime.isOwnWork(event.getEntity()));
+			}
+		}
+	}
+
+	@SubscribeEvent
+	public static void onConverted(LivingConversionEvent.Post event) {
+		if (NotedBeings.any() && event.getEntity().level() instanceof ServerLevel level) {
 			HistoryRuntime runtime = runtimeOf(level);
 			if (runtime != null) {
-				runtime.entityLeft(event.getEntity());
+				NotedBeings.turned(runtime.server, event.getEntity().getUUID(), event.getOutcome().getUUID());
 			}
 		}
 	}
