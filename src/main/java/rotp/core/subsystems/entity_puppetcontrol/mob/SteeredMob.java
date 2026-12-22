@@ -11,12 +11,12 @@ import rotp.core.init.ModStatusEffects;
 import rotp.core.mixin.entity_like_player.puppetcontrol.mob.accessors.BoatInvoker;
 import rotp.core.mixin.entity_like_player.puppetcontrol.mob.accessors.FoxInvoker;
 import rotp.core.mixin.entity_like_player.puppetcontrol.mob.accessors.MobInvoker;
-import rotp.core.powersystem.standpower.StandUtil;
-import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_grab.LivingComponentGrab;
-import rotp.core.subsystems.entity_possessionv2.LivingComponentPossession;
+import rotp.core.subsystems.entity_puppetcontrol.BodyCrosshair;
 import rotp.core.subsystems.entity_puppetcontrol.EntityComponentController;
-import rotp.core.subsystems.entity_puppetcontrol.mob.MobSteering.Keys;
+import rotp.core.subsystems.entity_puppetcontrol.ShownEffects;
+import rotp.core.subsystems.entity_puppetcontrol.SteeringKeys;
+import rotp.core.subsystems.entity_puppetcontrol.SteeringRange;
 import rotp.core.subsystems.timestop.TimeStopState;
 
 import net.minecraft.network.chat.Component;
@@ -65,9 +65,6 @@ public final class SteeredMob {
 
 	enum Gait { WALKS, HOPS, SWIMS, FLIES }
 
-	/** From here on the one who steers it no longer sees the body, whatever the range. */
-	private static final double UNSEEN_EDGE_BLOCKS = 8.0D;
-	private static final double LEAST_RANGE_BLOCKS = 16.0D;
 	private static final double RANGE_BRAKE_BLOCKS = 1.0D;
 	/** The slowing of a witch who drinks by herself (Witch.aiStep). */
 	private static final ResourceLocation WITCH_DRINKS_ID = ResourceLocation.withDefaultNamespace("drinking");
@@ -78,7 +75,7 @@ public final class SteeredMob {
 	private float xRot;
 
 	// where the body is simulated
-	@Nullable private Keys drivingKeys;
+	@Nullable private SteeringKeys drivingKeys;
 	private double sightBlocks = Double.MAX_VALUE;
 	@Nullable private Mob lastBody;
 	private Gait lastGait = Gait.WALKS;
@@ -90,9 +87,9 @@ public final class SteeredMob {
 	private int hopRestTicks;
 
 	/** What the client of the one who steers it holds; the server's copy. */
-	private Keys reportedKeys = Keys.NONE;
+	private SteeringKeys reportedKeys = SteeringKeys.NONE;
 	private final MobMoveJudge judge;
-	private final MobCrosshair crosshair;
+	private final BodyCrosshair crosshair;
 	@Nullable private final MobButtons buttons;
 	@Nullable private final ShownEffects shownEffects;
 	private Runnable strikeSign = () -> {};
@@ -101,7 +98,7 @@ public final class SteeredMob {
 		this.mob = mob;
 		this.guide = guide;
 		this.judge = new MobMoveJudge(this);
-		this.crosshair = new MobCrosshair(this);
+		this.crosshair = new BodyCrosshair(mob, () -> Vec3.directionFromRotation(xRot, yRot));
 		this.buttons = mob.level().isClientSide() ? null : new MobButtons(this);
 		this.shownEffects = guide instanceof ServerPlayer player ? new ShownEffects(mob, player) : null;
 	}
@@ -150,7 +147,7 @@ public final class SteeredMob {
 		return xRot;
 	}
 
-	MobCrosshair crosshair() {
+	BodyCrosshair crosshair() {
 		return crosshair;
 	}
 
@@ -314,7 +311,7 @@ public final class SteeredMob {
 			return false;
 		}
 		if (steered.drivingKeys != null) {
-			MobSteering.step(steered, body, steered.canAct() ? steered.drivingKeys : Keys.NONE);
+			MobSteering.step(steered, body, steered.canAct() ? steered.drivingKeys : SteeringKeys.NONE);
 		}
 		else if (!body.level().isClientSide()) {
 			MobAiPause.holdStill(body);
@@ -350,7 +347,7 @@ public final class SteeredMob {
 
 	// a boat with a creature at the oars is moved by the server
 	private void row(Boat boat) {
-		Keys keys = canAct() ? reportedKeys : Keys.NONE;
+		SteeringKeys keys = canAct() ? reportedKeys : SteeringKeys.NONE;
 		boat.setInput(keys.left() > 0.0F, keys.left() < 0.0F, keys.forward() > 0.0F, keys.forward() < 0.0F);
 		((BoatInvoker) boat).callControlBoat();
 	}
@@ -368,7 +365,7 @@ public final class SteeredMob {
 	 *
 	 * @param sightBlocks how far from the guide the body is still seen on this side; it stops before that
 	 */
-	public void drive(Keys keys, double sightBlocks) {
+	public void drive(SteeringKeys keys, double sightBlocks) {
 		this.drivingKeys = keys;
 		this.sightBlocks = sightBlocks;
 	}
@@ -485,26 +482,9 @@ public final class SteeredMob {
 
 	// ---- how far it may go
 
-	/** How far from its guide the body may go, in blocks: the reach of the Stand inside it, and not out of the guide's sight. */
 	double rangeBlocks() {
-		StandEntity stand = StandUtil.getSummonedStand(guide);
-		double range = stand != null && LivingComponentPossession.getEntityPossessedBy(stand) == mob
-				? stand.getMaxRangeForMovement(guide) : Double.MAX_VALUE;
-		return Math.min(range, Math.max(sightBlocks(), LEAST_RANGE_BLOCKS));
-	}
-
-	private double sightBlocks() {
-		if (!(guide instanceof ServerPlayer player)) {
-			return sightBlocks;
-		}
-		int viewChunks = Math.min(player.requestedViewDistance(), player.server.getPlayerList().getViewDistance());
-		int trackedBlocks = player.server.getScaledTrackingDistance(mob.getType().clientTrackingRange() * 16);
-		return seenBlocks(Math.min(viewChunks * 16, trackedBlocks));
-	}
-
-	/** What is left of a view distance once the body must not get lost at its edge. */
-	public static double seenBlocks(int viewBlocks) {
-		return viewBlocks - UNSEEN_EDGE_BLOCKS;
+		return SteeringRange.blocks(guide, mob,
+				guide instanceof ServerPlayer player ? SteeringRange.sightBlocks(player, mob) : sightBlocks);
 	}
 
 	/** The wish without what leads out of the range. */
@@ -540,7 +520,7 @@ public final class SteeredMob {
 		return judge;
 	}
 
-	void report(Keys keys) {
+	void report(SteeringKeys keys) {
 		boolean getsOff = keys.sneak() && !reportedKeys.sneak() && mob.isPassenger() && canAct();
 		reportedKeys = keys;
 		if (getsOff) {

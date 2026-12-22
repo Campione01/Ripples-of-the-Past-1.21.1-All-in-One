@@ -1,5 +1,6 @@
 package rotp.core.subsystems.entity_puppetcontrol.mob;
 
+import rotp.core.subsystems.entity_puppetcontrol.SteeringKeys;
 import rotp.core.subsystems.entity_puppetcontrol.mob.SteeredMob.Gait;
 
 import net.minecraft.util.Mth;
@@ -18,13 +19,7 @@ import net.neoforged.neoforge.fluids.FluidType;
  * on the side that simulates the body ({@link SteeredMob#drive}). It only gives the inputs or the motion; the creature's
  * own travel makes the step, so blocks, ladders, ice and currents stay what they are to it.
  */
-public final class MobSteering {
-
-	/** What the one inside wants: forward and left from -1 to 1, the others held or not. */
-	public record Keys(float forward, float left, boolean jump, boolean sneak, boolean sprint) {
-		public static final Keys NONE = new Keys(0.0F, 0.0F, false, false, false);
-	}
-
+final class MobSteering {
 	private static final double SPRINT_SHARE = 1.3D;
 	// a walking player is pushed by 0.1 a tick on plain ground
 	private static final double WALK_PUSH_SHARE = 0.25D;
@@ -40,7 +35,7 @@ public final class MobSteering {
 
 	private MobSteering() {}
 
-	static void step(SteeredMob steered, Mob body, Keys keys) {
+	static void step(SteeredMob steered, Mob body, SteeringKeys keys) {
 		steered.holdLook(body);
 		body.setSpeed(0.0F);
 		body.setXxa(0.0F);
@@ -66,7 +61,7 @@ public final class MobSteering {
 		}
 	}
 
-	private static void walk(SteeredMob steered, Mob body, Keys keys) {
+	private static void walk(SteeredMob steered, Mob body, SteeringKeys keys) {
 		boolean horse = body instanceof AbstractHorse;
 		sprint(body, keys.sprint() && !horse);
 		// a horse at full speed runs as under a rider
@@ -93,7 +88,7 @@ public final class MobSteering {
 	}
 
 	// travel turns the inputs by the body's yaw, so a direction in the world is taken apart by it
-	private static void push(SteeredMob steered, Mob body, Keys keys, float push) {
+	private static void push(SteeredMob steered, Mob body, SteeringKeys keys, float push) {
 		Vec3 wish = steered.withinRange(body, flatWish(steered.yRot(), keys));
 		steered.stopAtRange(body);
 		Vec3 forward = forward(steered.yRot());
@@ -103,7 +98,7 @@ public final class MobSteering {
 		body.setXxa((float) wish.dot(left));
 	}
 
-	private static void fly(SteeredMob steered, Mob body, Keys keys) {
+	private static void fly(SteeredMob steered, Mob body, SteeringKeys keys) {
 		Vec3 wish = steered.withinRange(body, lookWish(steered, keys));
 		boolean stands = body.onGround() && wish.y <= 0.0D;
 		steered.setFloating(body, !stands);
@@ -119,7 +114,7 @@ public final class MobSteering {
 		body.setDeltaMovement(stands ? new Vec3(way.x, -GROUND_PRESS_PER_TICK, way.z) : way);
 	}
 
-	private static void swim(SteeredMob steered, Mob body, Keys keys) {
+	private static void swim(SteeredMob steered, Mob body, SteeringKeys keys) {
 		Vec3 wish = steered.withinRange(body, lookWish(steered, keys));
 		double cruise = scaled(body.getAttribute(Attributes.MOVEMENT_SPEED), 0.25D, 0.15D, 0.3D)
 				* (keys.sprint() ? SPRINT_SHARE : 1.0D);
@@ -131,7 +126,7 @@ public final class MobSteering {
 		body.setDeltaMovement(way);
 	}
 
-	private static void hop(SteeredMob steered, Mob body, Keys keys) {
+	private static void hop(SteeredMob steered, Mob body, SteeringKeys keys) {
 		Vec3 wish = steered.withinRange(body, flatWish(steered.yRot(), keys));
 		if (!body.onGround()) {
 			push(steered, body, keys, 0.0F);
@@ -179,12 +174,12 @@ public final class MobSteering {
 		return Vec3.directionFromRotation(0.0F, yRotDegrees - 90.0F);
 	}
 
-	private static Vec3 flatWish(float yRotDegrees, Keys keys) {
+	private static Vec3 flatWish(float yRotDegrees, SteeringKeys keys) {
 		return limited(forward(yRotDegrees).scale(keys.forward()).add(left(yRotDegrees).scale(keys.left())));
 	}
 
 	/** Forward is where it looks; jump and sneak are up and down. */
-	private static Vec3 lookWish(SteeredMob steered, Keys keys) {
+	private static Vec3 lookWish(SteeredMob steered, SteeringKeys keys) {
 		double rise = (keys.jump() ? 1.0D : 0.0D) - (keys.sneak() ? 1.0D : 0.0D);
 		return limited(Vec3.directionFromRotation(steered.xRot(), steered.yRot()).scale(keys.forward())
 				.add(left(steered.yRot()).scale(keys.left())).add(0.0D, rise, 0.0D));

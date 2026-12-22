@@ -5,6 +5,8 @@ import java.util.List;
 import javax.annotation.Nullable;
 
 import rotp.core.mixin.entity_like_player.puppetcontrol.mob.accessors.MobInvoker;
+import rotp.core.subsystems.entity_puppetcontrol.BodyCrosshair;
+import rotp.core.subsystems.entity_puppetcontrol.SteeredHarm;
 
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
@@ -99,7 +101,7 @@ final class MobOwnFight implements RightButtonWay {
 
 	@Nullable
 	private LivingEntity whomToFight() {
-		LivingEntity ahead = MobCrosshair.beingIn(steered.crosshair()
+		LivingEntity ahead = BodyCrosshair.beingIn(steered.crosshair()
 				.pick(SIGHT_BLOCKS, AIM_MARGIN_BLOCKS, ClipContext.Block.COLLIDER));
 		LivingEntity wanted = ahead != null ? ahead : enemy != null && isStillAhead(enemy) ? enemy : null;
 		return wanted != null && SteeredHarm.mayHarm(steered.guide(), wanted) ? wanted : null;

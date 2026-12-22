@@ -1,4 +1,4 @@
-package rotp.core.subsystems.entity_puppetcontrol.mob;
+package rotp.core.subsystems.entity_puppetcontrol;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -11,20 +11,20 @@ import net.minecraft.network.protocol.game.ClientboundUpdateMobEffectPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.LivingEntity;
 
 /**
- * What the guide's client knows of the effects on the creature they steer: vanilla tells nobody but its riders, and that
- * client has to show them and to jump, fall and float by them. Server thread.
+ * What the guide's client knows of the effects on the body they steer: vanilla tells nobody but its riders, and that client
+ * has to show them and, where it simulates the body, to jump, fall and float by them. Server thread.
  */
-final class ShownEffects {
+public final class ShownEffects {
 	private static final int CLOCK_SLACK_TICKS = 2;
 
-	private final Mob mob;
+	private final LivingEntity body;
 	private final ServerPlayer guide;
 	private final Map<Holder<MobEffect>, Shown> shown = new HashMap<>();
 
-	/** @param endTick by the creature's own clock, so that an effect that only runs down is no news */
+	/** @param endTick by the body's own clock, so that an effect that only runs down is no news */
 	private record Shown(int amplifier, boolean ambient, boolean visible, long endTick) {
 
 		static Shown of(MobEffectInstance effect, int clock) {
@@ -38,13 +38,13 @@ final class ShownEffects {
 		}
 	}
 
-	ShownEffects(Mob mob, ServerPlayer guide) {
-		this.mob = mob;
+	public ShownEffects(LivingEntity body, ServerPlayer guide) {
+		this.body = body;
 		this.guide = guide;
 	}
 
-	void tick() {
-		Map<Holder<MobEffect>, MobEffectInstance> active = mob.getActiveEffectsMap();
+	public void tick() {
+		Map<Holder<MobEffect>, MobEffectInstance> active = body.getActiveEffectsMap();
 		shown.keySet().removeIf(effect -> {
 			boolean gone = !active.containsKey(effect);
 			if (gone) {
@@ -53,29 +53,29 @@ final class ShownEffects {
 			return gone;
 		});
 		active.forEach((effect, instance) -> {
-			Shown now = Shown.of(instance, mob.tickCount);
+			Shown now = Shown.of(instance, body.tickCount);
 			Shown last = shown.get(effect);
 			if (last == null || now.isNewsAfter(last)) {
 				shown.put(effect, now);
-				guide.connection.send(new ClientboundUpdateMobEffectPacket(mob.getId(), instance, false));
+				guide.connection.send(new ClientboundUpdateMobEffectPacket(body.getId(), instance, false));
 			}
 		});
 	}
 
-	/** The guide's client has just met the creature again and knows nothing. */
-	void forget() {
+	/** The guide's client has just met the body again and knows nothing. */
+	public void forget() {
 		shown.clear();
 	}
 
-	void end() {
+	public void end() {
 		shown.keySet().forEach(this::hide);
 		shown.clear();
 	}
 
 	private void hide(Holder<MobEffect> effect) {
 		// some effects everybody around is told of, whoever steers it
-		if (!ModStatusEffects.TRACKED_EFFECTS.contains(effect) || !mob.hasEffect(effect)) {
-			guide.connection.send(new ClientboundRemoveMobEffectPacket(mob.getId(), effect));
+		if (!ModStatusEffects.TRACKED_EFFECTS.contains(effect) || !body.hasEffect(effect)) {
+			guide.connection.send(new ClientboundRemoveMobEffectPacket(body.getId(), effect));
 		}
 	}
 }

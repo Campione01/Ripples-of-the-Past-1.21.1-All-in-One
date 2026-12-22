@@ -2,7 +2,7 @@ package rotp.core.subsystems.entity_puppetcontrol.client.mob;
 
 import rotp.core.PacketsRegister;
 import rotp.core.subsystems.entity_puppetcontrol.EntityComponentController;
-import rotp.core.subsystems.entity_puppetcontrol.mob.MobSteering.Keys;
+import rotp.core.subsystems.entity_puppetcontrol.SteeringKeys;
 import rotp.core.subsystems.entity_puppetcontrol.mob.SteeredMob;
 
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -23,43 +23,21 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 public record ClMobControlMovementPacket(int bodyId, double x, double y, double z, float xRot, float yRot, byte flags)
 		implements CustomPacketPayload {
 	private static final int ON_GROUND = 1;
-	private static final int FORWARD = 1 << 1;
-	private static final int BACK = 1 << 2;
-	private static final int LEFT = 1 << 3;
-	private static final int RIGHT = 1 << 4;
-	private static final int JUMP = 1 << 5;
-	private static final int SNEAK = 1 << 6;
-	private static final int SPRINT = 1 << 7;
+	private static final int KEYS_SHIFT = 1;
 
 	private static CustomPacketPayload.Type<ClMobControlMovementPacket> type;
 
-	public ClMobControlMovementPacket(int bodyId, Vec3 position, float xRot, float yRot, boolean onGround, Keys keys) {
-		this(bodyId, position.x, position.y, position.z, xRot, yRot, pack(onGround, keys));
-	}
-
-	private static byte pack(boolean onGround, Keys keys) {
-		int flags = onGround ? ON_GROUND : 0;
-		if (keys.forward() > 0.0F) flags |= FORWARD;
-		if (keys.forward() < 0.0F) flags |= BACK;
-		if (keys.left() > 0.0F) flags |= LEFT;
-		if (keys.left() < 0.0F) flags |= RIGHT;
-		if (keys.jump()) flags |= JUMP;
-		if (keys.sneak()) flags |= SNEAK;
-		if (keys.sprint()) flags |= SPRINT;
-		return (byte) flags;
-	}
-
-	private boolean has(int flag) {
-		return (flags & flag) != 0;
+	public ClMobControlMovementPacket(int bodyId, Vec3 position, float xRot, float yRot, boolean onGround, SteeringKeys keys) {
+		this(bodyId, position.x, position.y, position.z, xRot, yRot,
+				(byte) ((onGround ? ON_GROUND : 0) | keys.toFlags() << KEYS_SHIFT));
 	}
 
 	public boolean onGround() {
-		return has(ON_GROUND);
+		return (flags & ON_GROUND) != 0;
 	}
 
-	public Keys keys() {
-		return new Keys((has(FORWARD) ? 1.0F : 0.0F) - (has(BACK) ? 1.0F : 0.0F),
-				(has(LEFT) ? 1.0F : 0.0F) - (has(RIGHT) ? 1.0F : 0.0F), has(JUMP), has(SNEAK), has(SPRINT));
+	public SteeringKeys keys() {
+		return SteeringKeys.ofFlags(flags >> KEYS_SHIFT);
 	}
 
 	public Vec3 position() {

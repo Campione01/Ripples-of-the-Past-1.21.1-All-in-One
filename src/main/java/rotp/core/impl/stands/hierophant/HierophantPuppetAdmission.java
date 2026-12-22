@@ -18,7 +18,7 @@ import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_possessionv2.LivingComponentPossession;
 import rotp.core.subsystems.entity_puppetcontrol.EntityComponentController;
-import rotp.core.subsystems.entity_puppetcontrol.mob.SteeredHarm;
+import rotp.core.subsystems.entity_puppetcontrol.SteeredHarm;
 import rotp.core.subsystems.target.ActionTargetRange;
 
 import net.minecraft.server.level.ServerPlayer;

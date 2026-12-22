@@ -21,10 +21,9 @@ public class ClientPacketListenerMixin {
 
 	@Inject(method = "handleMoveEntity", at = @At("HEAD"), cancellable = true)
 	public void jojo_ripples$cancelMoveEntityPacket(ClientboundMoveEntityPacket packet, CallbackInfo ci) {
-		ClientEntityController controller = ClientEntityController.getInstance();
-		if (controller != null) {
+		if (ClientEntityController.getInstance() != null) {
 			Entity entity = packet.getEntity(this.level);
-			if (controller.isBeingControlled(entity)) {
+			if (ClientEntityController.isBeingSimulatedByClient(entity)) {
 				ci.cancel();
 			}
 		}
@@ -32,10 +31,9 @@ public class ClientPacketListenerMixin {
 
 	@Inject(method = "handleRotateMob", at = @At("HEAD"), cancellable = true)
 	public void jojo_ripples$cancelRotateHeadPacket(ClientboundRotateHeadPacket packet, CallbackInfo ci) {
-		ClientEntityController controller = ClientEntityController.getInstance();
-		if (controller != null) {
+		if (ClientEntityController.getInstance() != null) {
 			Entity entity = packet.getEntity(this.level);
-			if (controller.isBeingControlled(entity)) {
+			if (ClientEntityController.isBeingSimulatedByClient(entity)) {
 				ci.cancel();
 			}
 		}
@@ -43,10 +41,9 @@ public class ClientPacketListenerMixin {
 
 	@Inject(method = "handleSetEntityMotion", at = @At("HEAD"), cancellable = true)
 	public void jojo_ripples$cancelSetEntityMotionPacket(ClientboundSetEntityMotionPacket packet, CallbackInfo ci) {
-		ClientEntityController controller = ClientEntityController.getInstance();
-		if (controller != null) {
+		if (ClientEntityController.getInstance() != null) {
 			Entity entity = this.level.getEntity(packet.getId());
-			if (controller.isBeingControlled(entity)) {
+			if (ClientEntityController.isBeingSimulatedByClient(entity)) {
 				ci.cancel();
 			}
 		}

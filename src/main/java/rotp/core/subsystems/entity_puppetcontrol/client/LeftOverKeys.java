@@ -1,10 +1,9 @@
-package rotp.core.subsystems.entity_puppetcontrol.client.mob;
+package rotp.core.subsystems.entity_puppetcontrol.client;
 
 import java.util.HashSet;
 import java.util.Set;
 
 import rotp.core.core.JojoMod;
-import rotp.core.subsystems.entity_puppetcontrol.client.ClientEntityController;
 
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -26,7 +25,8 @@ public final class LeftOverKeys {
 
 	private LeftOverKeys() {}
 
-	static void takeNote(Options options) {
+	/** The body somebody steered with these keys is given back now. */
+	public static void takeNote(Options options) {
 		for (KeyMapping key : new KeyMapping[] { options.keyUp, options.keyDown, options.keyLeft, options.keyRight,
 				options.keyJump, options.keyShift }) {
 			if (key.isDown()) {

@@ -112,9 +112,9 @@ import rotp.core.subsystems.entity_externalcontainer.packet.ExternalContainerSyn
 import rotp.core.subsystems.entity_grab.TrSetGrabbedEntityPacket;
 import rotp.core.subsystems.entity_possessionv2.TrPossessEntityPacket;
 import rotp.core.subsystems.entity_puppetcontrol.SetClientControllerPacket;
+import rotp.core.subsystems.entity_puppetcontrol.client.SteeredBodyRestPacket;
 import rotp.core.subsystems.entity_puppetcontrol.client.mob.ClControlledMobCommandPacket;
 import rotp.core.subsystems.entity_puppetcontrol.client.mob.ClMobControlMovementPacket;
-import rotp.core.subsystems.entity_puppetcontrol.client.mob.SteeredMobRestPacket;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.subsystems.entity_puppetcontrol.client.stand.ClStandManualMovementPacket;
 import rotp.core.subsystems.movement_input_sync.ClPlayerMovementInputPacket;
@@ -344,7 +344,7 @@ public class PacketsRegister {
 		registerPacket(registrar, PayloadRegistrar::playToClient, new TrDirectEntityDataPacket.Handler(JojoMod.resLoc("directdata")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new TrDirectEntityPosPacket.Handler(JojoMod.resLoc("directpos")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new SetClientControllerPacket.Handler(JojoMod.resLoc("ctrltarget")));
-		registerPacket(registrar, PayloadRegistrar::playToClient, new SteeredMobRestPacket.Handler(JojoMod.resLoc("steered_mob_rest")));
+		registerPacket(registrar, PayloadRegistrar::playToClient, new SteeredBodyRestPacket.Handler(JojoMod.resLoc("steered_body_rest")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new TrPossessEntityPacket.Handler(JojoMod.resLoc("possess")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new CustomExplosionPacket.Handler(JojoMod.resLoc("expl")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new BrokenBlocksParticlesAndSoundsPacket.Handler(JojoMod.resLoc("blbreak")));

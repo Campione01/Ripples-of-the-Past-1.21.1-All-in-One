@@ -7,6 +7,8 @@ import org.joml.Vector3f;
 
 import rotp.core.mixin.entity_like_player.puppetcontrol.mob.accessors.MobInvoker;
 import rotp.core.mixin.entity_like_player.puppetcontrol.mob.accessors.RangedAttackGoalAccessor;
+import rotp.core.subsystems.entity_puppetcontrol.BodyCrosshair;
+import rotp.core.subsystems.entity_puppetcontrol.SteeredHarm;
 
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
@@ -193,7 +195,7 @@ final class MobWeapon implements RightButtonWay {
 
 	private void letFly(float speedShare, Shot shot) {
 		HitResult ahead = steered.crosshair().pick(SIGHT_BLOCKS, AIM_MARGIN_BLOCKS, ClipContext.Block.COLLIDER);
-		LivingEntity being = MobCrosshair.beingIn(ahead);
+		LivingEntity being = BodyCrosshair.beingIn(ahead);
 		boolean shootsAtThem = being != null && SteeredHarm.mayHarm(steered.guide(), being);
 		aim = new Aim(ahead.getLocation(), steered.crosshair().look(), speedShare);
 		try {

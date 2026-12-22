@@ -13,11 +13,14 @@ import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.ui.utils.GuiIcon;
 import rotp.core.core.JojoMod;
 import rotp.core.mixin.entity_like_player.puppetcontrol.client.GuiAccessor;
+import rotp.core.subsystems.entity_puppetcontrol.SteeringRange;
 import rotp.core.subsystems.entity_puppetcontrol.client.ClientEntityController;
 import rotp.core.subsystems.entity_puppetcontrol.client.ItemNameAboveHotbarTimer;
+import rotp.core.subsystems.entity_puppetcontrol.client.LeftOverKeys;
+import rotp.core.subsystems.entity_puppetcontrol.client.RestSign;
+import rotp.core.subsystems.entity_puppetcontrol.client.SteeringKeyReader;
 import rotp.core.subsystems.entity_puppetcontrol.client.stand.StandHudElements.HealthHudTracker;
 import rotp.core.subsystems.entity_puppetcontrol.mob.MobCommand;
-import rotp.core.subsystems.entity_puppetcontrol.mob.MobSteering.Keys;
 import rotp.core.subsystems.entity_puppetcontrol.mob.SteeredMob;
 import rotp.core.subsystems.entity_puppetcontrol.mob.WitchPotions;
 import rotp.core.subsystems.entity_puppetcontrol.mob.WitchPotions.WitchPotionMode;
@@ -73,32 +76,16 @@ public class ClientMobController extends ClientEntityController {
 		LeftOverKeys.takeNote(mc.options);
 	}
 
-	private Keys keys = Keys.NONE;
-	private boolean forwardWasDown;
-	private int ticksSinceForwardTap = DOUBLE_TAP_TICKS;
-	/** Two taps of the forward key within this time make it run, as they do for one's own body. */
-	private static final int DOUBLE_TAP_TICKS = 7;
+	private final SteeringKeyReader keyReader = new SteeringKeyReader();
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public void onInputUpdate(MovementInputUpdateEvent event) {
-		keys = readKeys(event.getInput());
+		keyReader.read(event.getInput(), mc.options);
 		SteeredMob steered = SteeredMob.of(entity);
 		if (steered != null) {
-			steered.drive(keys, SteeredMob.seenBlocks(mc.options.getEffectiveRenderDistance() * 16));
+			steered.drive(keyReader.keys(), SteeringRange.seenBlocks(mc.options.getEffectiveRenderDistance() * 16));
 		}
 		UtilFunctions.wrapYRotationAngles(entityAsLiving);
-	}
-
-	// the impulses would be those of the user's own body, slow while it crawls or sneaks
-	private Keys readKeys(Input input) {
-		float forward = (input.up ? 1.0F : 0.0F) - (input.down ? 1.0F : 0.0F);
-		float left = (input.left ? 1.0F : 0.0F) - (input.right ? 1.0F : 0.0F);
-		boolean tapped = input.up && !forwardWasDown;
-		boolean doubleTap = tapped && ticksSinceForwardTap < DOUBLE_TAP_TICKS;
-		ticksSinceForwardTap = tapped ? 0 : Math.min(ticksSinceForwardTap + 1, DOUBLE_TAP_TICKS);
-		forwardWasDown = input.up;
-		boolean sprint = forward > 0.0F && (keys.sprint() || doubleTap || mc.options.keySprint.isDown());
-		return new Keys(forward, left, input.jumping, input.shiftKeyDown, sprint);
 	}
 	
 	protected boolean lmbHeld;
@@ -162,37 +149,16 @@ public class ClientMobController extends ClientEntityController {
 		event.setSwingHand(false);
 	}
 
-	/** About what a creature needs from one blow to the next. */
-	private static final float OWN_BLOW_REST_TICKS = 20.0F;
-	private int restTicks;
-	private int restTicksLeft;
+	private final RestSign restSign = new RestSign();
 
-	/** The creature struck or shot: the crosshair shows how long it takes until it can again. */
-	public void showRest(int ticks) {
-		if (ticks > restTicksLeft) {
-			restTicks = ticks;
-			restTicksLeft = ticks;
-		}
-	}
-
-	/** For the attack indicator at the crosshair, from 0 to 1: the steered creature's readiness, or else the player's own. */
-	public static float readyShare(float playersOwn) {
-		if (!(getInstance() instanceof ClientMobController controller)) {
-			return playersOwn;
-		}
-		return controller.restTicksLeft > 0 ? 1.0F - (float) controller.restTicksLeft / controller.restTicks : 1.0F;
-	}
-
-	/** Likewise how long a rest is: the sign that somebody is in reach shows only for what strikes slowly. */
-	public static float attackDelayTicks(float playersOwn) {
-		return getInstance() instanceof ClientMobController ? OWN_BLOW_REST_TICKS : playersOwn;
+	@Override
+	public RestSign restSign() {
+		return restSign;
 	}
 
 	@Override
 	public void tick() {
-		if (restTicksLeft > 0) {
-			restTicksLeft--;
-		}
+		restSign.tick();
 		if (witchHotbar != null) {
 			witchHotbar.itemName.tick(entityAsLiving.getMainHandItem(), mc);
 		}
@@ -206,7 +172,7 @@ public class ClientMobController extends ClientEntityController {
 		Mob body = steered.movingBody();
 		steered.holdLook(body);
 		PacketDistributor.sendToServer(new ClMobControlMovementPacket(body.getId(), body.position(),
-				steered.xRot(), steered.yRot(), body.onGround(), keys));
+				steered.xRot(), steered.yRot(), body.onGround(), keyReader.keys()));
 	}
 	
 	@Override

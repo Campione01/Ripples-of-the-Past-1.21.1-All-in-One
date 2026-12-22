@@ -19,7 +19,7 @@ public class EntityEffectiveAIMixin {
 
 	@Inject(method = "isEffectiveAi", at = @At("HEAD"), cancellable = true)
 	public void jojo_ripples$clientSideEffectiveAIFlag(CallbackInfoReturnable<Boolean> ci) {
-		if (level.isClientSide() && ClientEntityController.isBeingControlledByClient((Entity) (Object) this)) {
+		if (level.isClientSide() && ClientEntityController.isBeingSimulatedByClient((Entity) (Object) this)) {
 			ci.setReturnValue(true);
 		}
 	}
@@ -28,7 +28,7 @@ public class EntityEffectiveAIMixin {
 	public void jojo_ripples$sidedControlFlag(CallbackInfoReturnable<Boolean> ci) {
 		Entity thisEntity = (Entity) (Object) this;
 		if (level.isClientSide()) {
-			if (ClientEntityController.isBeingControlledByClient(thisEntity)) {
+			if (ClientEntityController.isBeingSimulatedByClient(thisEntity)) {
 				ci.setReturnValue(true);
 			}
 		}

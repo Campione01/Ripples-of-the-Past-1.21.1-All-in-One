@@ -7,7 +7,7 @@ import java.util.stream.Stream;
 import javax.annotation.Nullable;
 
 import rotp.core.api.control.CreatureSpecialMove;
-import rotp.core.subsystems.entity_puppetcontrol.client.mob.SteeredMobRestPacket;
+import rotp.core.subsystems.entity_puppetcontrol.client.SteeredBodyRestPacket;
 
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Mob;
@@ -175,7 +175,7 @@ public final class MobButtons {
 
 	private void showRest(int ticks) {
 		if (ticks > 0 && steered.guide() instanceof ServerPlayer guide) {
-			PacketDistributor.sendToPlayer(guide, new SteeredMobRestPacket(ticks));
+			PacketDistributor.sendToPlayer(guide, new SteeredBodyRestPacket(ticks));
 		}
 	}
 

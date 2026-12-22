@@ -146,6 +146,24 @@ public abstract class ClientEntityController {
 	}
 
 	/**
+	 * Whether this client makes the steps of the body it controls and what the server says of its place and way is left out.
+	 * A player's body is moved by the client of that player and only watched here.
+	 */
+	public boolean simulatesBody() {
+		return true;
+	}
+
+	public static boolean isBeingSimulatedByClient(Entity entity) {
+		return instance != null && instance.simulatesBody() && instance.isBeingControlled(entity);
+	}
+
+	/** What the attack indicator at the crosshair shows while this body is controlled; null for the player's own readiness. */
+	@Nullable
+	public RestSign restSign() {
+		return null;
+	}
+
+	/**
 	 * This lets us override the vanilla keybinds, for things like hotbar keys
 	 */
 	public void tickPre() {}

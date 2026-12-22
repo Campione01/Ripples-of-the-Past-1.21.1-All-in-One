@@ -4,6 +4,7 @@ import rotp.core.api.entity.MobAiPause;
 import rotp.core.mixin.entity_like_player.puppetcontrol.mob.accessors.EntityFallDamageInvoker;
 import rotp.core.mixin.entity_like_player.puppetcontrol.mob.accessors.SlimeInvoker;
 import rotp.core.network.s2c.TrDirectEntityPosPacket;
+import rotp.core.subsystems.entity_puppetcontrol.SteeringKeys;
 import rotp.core.subsystems.entity_puppetcontrol.client.mob.ClMobControlMovementPacket;
 import rotp.core.subsystems.entity_puppetcontrol.mob.SteeredMob.Gait;
 
@@ -70,7 +71,7 @@ public final class MobMoveJudge {
 			tellPlace(player, steered.movingBody());
 			return;
 		}
-		if (!step.keys().equals(MobSteering.Keys.NONE)) {
+		if (!step.keys().equals(SteeringKeys.NONE)) {
 			player.resetLastActionTime();
 		}
 		steered.lookTo(step.yRot(), step.xRot());

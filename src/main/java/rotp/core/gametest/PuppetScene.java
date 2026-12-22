@@ -21,10 +21,10 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_possessionv2.LivingComponentPossession;
 import rotp.core.subsystems.entity_puppetcontrol.EntityComponentController;
+import rotp.core.subsystems.entity_puppetcontrol.SteeringKeys;
 import rotp.core.subsystems.entity_puppetcontrol.client.mob.ClControlledMobCommandPacket;
 import rotp.core.subsystems.entity_puppetcontrol.client.mob.ClMobControlMovementPacket;
 import rotp.core.subsystems.entity_puppetcontrol.mob.MobCommand;
-import rotp.core.subsystems.entity_puppetcontrol.mob.MobSteering.Keys;
 import rotp.core.subsystems.entity_puppetcontrol.mob.SteeredMob;
 import rotp.core.subsystems.target.ActionTarget;
 
@@ -153,7 +153,7 @@ final class PuppetScene {
 		private final Mob body;
 		private final Mob copy;
 		private final SteeredMob reins;
-		private Keys keys = Keys.NONE;
+		private SteeringKeys keys = SteeringKeys.NONE;
 		private Vec3 from;
 		/** How often the server put the body somewhere else than this client had it. */
 		private int corrections;
@@ -176,7 +176,7 @@ final class PuppetScene {
 		}
 
 		/** Holds these keys from now on, and no others. */
-		void hold(Keys held) {
+		void hold(SteeringKeys held) {
 			keys = held;
 			from = copy.position();
 		}

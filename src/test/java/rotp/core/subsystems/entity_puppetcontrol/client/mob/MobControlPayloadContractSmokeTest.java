@@ -1,8 +1,8 @@
 package rotp.core.subsystems.entity_puppetcontrol.client.mob;
 
+import rotp.core.subsystems.entity_puppetcontrol.SteeringKeys;
 import rotp.core.subsystems.entity_puppetcontrol.mob.MobCommand;
 import rotp.core.subsystems.entity_puppetcontrol.mob.MobMoveJudge;
-import rotp.core.subsystems.entity_puppetcontrol.mob.MobSteering.Keys;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -13,7 +13,7 @@ public final class MobControlPayloadContractSmokeTest {
 	private MobControlPayloadContractSmokeTest() {}
 
 	public static void run() {
-		Keys keys = new Keys(1.0F, -1.0F, true, false, true);
+		SteeringKeys keys = new SteeringKeys(1.0F, -1.0F, true, false, true);
 		ClMobControlMovementPacket legal =
 				new ClMobControlMovementPacket(7, new Vec3(10.0D, 64.0D, -10.0D),
 						30.0F, -45.0F, true, keys);
@@ -28,12 +28,12 @@ public final class MobControlPayloadContractSmokeTest {
 
 		ClMobControlMovementPacket nonFinite =
 				new ClMobControlMovementPacket(7, new Vec3(Double.NaN, 64.0D, 0.0D),
-						0.0F, 0.0F, false, Keys.NONE);
+						0.0F, 0.0F, false, SteeringKeys.NONE);
 		check(ClMobControlMovementPacket.Handler.isInvalid(nonFinite),
 				"non-finite controlled-mob position must be rejected");
 		ClMobControlMovementPacket outsideWorld =
 				new ClMobControlMovementPacket(7, new Vec3(30_000_001.0D, 64.0D, 0.0D),
-						0.0F, 0.0F, false, Keys.NONE);
+						0.0F, 0.0F, false, SteeringKeys.NONE);
 		check(ClMobControlMovementPacket.Handler.isInvalid(outsideWorld),
 				"controlled-mob position outside the world boundary must be rejected");
 		check(MobMoveJudge.isTooFast(16.01D, 0.0D, false) && MobMoveJudge.isTooFast(100.01D, 0.0D, true),

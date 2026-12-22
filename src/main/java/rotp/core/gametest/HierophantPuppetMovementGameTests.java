@@ -2,7 +2,7 @@ package rotp.core.gametest;
 
 import rotp.core.core.JojoMod;
 import rotp.core.network.s2c.TrDirectEntityPosPacket;
-import rotp.core.subsystems.entity_puppetcontrol.mob.MobSteering.Keys;
+import rotp.core.subsystems.entity_puppetcontrol.SteeringKeys;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
@@ -20,7 +20,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class HierophantPuppetMovementGameTests {
-	private static final Keys FORWARD = new Keys(1.0F, 0.0F, false, false, false);
+	private static final SteeringKeys FORWARD = new SteeringKeys(1.0F, 0.0F, false, false, false);
 	private static final float SOUTH = 0.0F;
 
 	private HierophantPuppetMovementGameTests() {}
@@ -51,7 +51,7 @@ public final class HierophantPuppetMovementGameTests {
 		}).thenExecuteFor(20, () -> scene.client.tick()).thenExecute(() -> {
 			Vec3 way = scene.client.way();
 			helper.assertTrue(way.y > 1.0D && way.z > 1.0D, "The ghast must fly up and south; it went " + way);
-			scene.client.hold(Keys.NONE);
+			scene.client.hold(SteeringKeys.NONE);
 		}).thenExecuteFor(40, () -> scene.client.tick()).thenExecute(() -> {
 			helper.assertTrue(scene.client.way().y > -0.1D && ghast.getDeltaMovement().length() < 0.02D,
 					"Without a key the ghast must come to rest in the air; it went " + scene.client.way() + " and still moves "
