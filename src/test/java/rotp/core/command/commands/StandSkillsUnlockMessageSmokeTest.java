@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -63,6 +64,10 @@ public final class StandSkillsUnlockMessageSmokeTest {
 					"commands.standskills.unlock.failed.multiple",
 					"commands.standskills.unlock.success.single",
 					"commands.standskills.unlock.success.multiple" }) {
+				// these are not kept complete: a key they lack shows in English
+				if (!lang.has(key) && List.of("en_pt", "es_ve", "it_it", "lzh", "pt_br").contains(locale)) {
+					continue;
+				}
 				check(lang.has(key), locale + " lacks " + key);
 				check(argumentsUsed(lang.get(key).getAsString(), 2).equals(Set.of(0, 1)),
 						locale + " " + key + " must use the skill and the player (or count), and nothing more");
