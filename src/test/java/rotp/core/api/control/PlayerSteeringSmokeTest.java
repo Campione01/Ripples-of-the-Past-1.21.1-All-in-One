@@ -1,7 +1,9 @@
 package rotp.core.api.control;
 
 import java.util.List;
+import java.util.OptionalInt;
 
+import rotp.core.api.control.PlayerSteering.Aim;
 import rotp.core.api.control.PlayerSteering.Claim;
 import rotp.core.api.control.PlayerSteering.Grant;
 import rotp.core.api.control.PlayerSteering.Refusal;
@@ -15,21 +17,37 @@ public final class PlayerSteeringSmokeTest {
 	private PlayerSteeringSmokeTest() {}
 
 	public static void run() {
-		new Claim(SOURCE, null, 1, 0, false);
-		refused("a hold without an end", () -> new Claim(SOURCE, null, 0, 0, false));
-		refused("a negative struggle", () -> new Claim(SOURCE, null, 1, -1, false));
-
-		new Wish(-725, -90, 0, 1, -1, true, true, true, 0);
-		new Wish(725, 90, 180, -1, 1, false, false, false, 1);
+		check(Claim.full(SOURCE, null, 1, 0, true, false).isFull(), "a full claim is not full");
+		check(!Claim.bending(SOURCE, null, 0.35F, true).isFull(), "a bending claim is full");
 		for (Runnable wrong : List.<Runnable>of(
-				() -> new Wish(Float.NaN, 0, 0, 0, 0, false, false, false, 0),
-				() -> new Wish(Float.POSITIVE_INFINITY, 0, 0, 0, 0, false, false, false, 0),
-				() -> new Wish(0, 91, 0, 0, 0, false, false, false, 0),
-				() -> new Wish(0, 0, -1, 0, 0, false, false, false, 0),
-				() -> new Wish(0, 0, 0, 1.01F, 0, false, false, false, 0),
-				() -> new Wish(0, 0, 0, 0, -1.01F, false, false, false, 0),
-				() -> new Wish(0, 0, 0, 0, 0, false, false, false, 1.01F),
-				() -> new Wish(0, 0, 0, 0, 0, false, false, false, Float.NaN))) {
+				() -> Claim.full(SOURCE, null, 0, 0, false, false),
+				() -> Claim.full(SOURCE, null, 1, -1, false, false),
+				() -> Claim.bending(SOURCE, null, 0, false),
+				() -> Claim.bending(SOURCE, null, 1, false),
+				() -> Claim.bending(SOURCE, null, 1.01F, false),
+				() -> Claim.bending(SOURCE, null, Float.NaN, false),
+				() -> new Claim(SOURCE, null, 0.5F, 0, 1, false, false),
+				() -> new Claim(SOURCE, null, 0.5F, 0, 0, true, false),
+				() -> new Claim(SOURCE, null, 0.5F, -1, 0, false, false))) {
+			refused("a claim that cannot be kept", wrong);
+		}
+
+		Aim ahead = Aim.direction(-725, -90);
+		new Aim(725, 90, OptionalInt.of(3), 1);
+		new Wish(ahead, 0, 0, 1, -1, 0, 0, true, true, true);
+		new Wish(ahead, 180, 1, -1, 1, 1, 2, false, false, false);
+		for (Runnable wrong : List.<Runnable>of(
+				() -> Aim.direction(Float.NaN, 0),
+				() -> Aim.direction(Float.POSITIVE_INFINITY, 0),
+				() -> Aim.direction(0, 91),
+				() -> new Aim(0, 0, OptionalInt.of(3), 1.01F),
+				() -> new Wish(ahead, -1, 0, 0, 0, 0, 0, false, false, false),
+				() -> new Wish(ahead, 0, 1.01F, 0, 0, 0, 0, false, false, false),
+				() -> new Wish(ahead, 0, 0, 1.01F, 0, 0, 0, false, false, false),
+				() -> new Wish(ahead, 0, 0, 0, -1.01F, 0, 0, false, false, false),
+				() -> new Wish(ahead, 0, 0, 0, 0, 1.01F, 0, false, false, false),
+				() -> new Wish(ahead, 0, 0, 0, 0, Float.NaN, 0, false, false, false),
+				() -> new Wish(ahead, 0, 0, 0, 0, 0, -1, false, false, false))) {
 			refused("a wish out of its range", wrong);
 		}
 
