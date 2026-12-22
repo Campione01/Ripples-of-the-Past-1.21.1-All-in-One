@@ -54,10 +54,15 @@ public final class HamonWindow {
 
 	/** The theme's tile repeated over the inside, from its top left corner. */
 	public static void inside(GuiGraphics graphics, HamonTheme theme, Box inside) {
+		inside(graphics, theme, inside, 0F);
+	}
+
+	/** The same tile under a page that scrolls: it moves with the page's {@code Scrolling.scrollOffset}. */
+	public static void inside(GuiGraphics graphics, HamonTheme theme, Box inside, float scroll) {
 		if (theme.spec.tinted()) {
 			color(graphics, theme.spec.inside());
 		}
-		graphics.blit(theme.spec.tile(), inside.x(), inside.y(), 0F, 0F, inside.width(), inside.height(),
+		graphics.blit(theme.spec.tile(), inside.x(), inside.y(), 0F, -scroll, inside.width(), inside.height(),
 				theme.tileWidth, theme.tileHeight);
 		white(graphics);
 	}

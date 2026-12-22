@@ -17,6 +17,7 @@ import java.util.OptionalInt;
 import javax.imageio.ImageIO;
 
 import rotp.core.client.standskin.StandSkin;
+import rotp.core.client.ui.screen_jojomenu.IJojoMenuScreen;
 import rotp.core.client.ui.screen_jojomenu.JojoMenuTabTooltips;
 import rotp.core.client.ui.utils.SearchQuery;
 import rotp.core.config.client.ClientModSettings;
@@ -34,8 +35,8 @@ import net.minecraft.resources.ResourceLocation;
  * The Hamon window kit without a game, against the concept sheet the owner approved (v2): the grain, the colours each
  * Stand's skin makes, an override file, the classic look that is 1.16's for every Stand, the text rule of light and dark
  * insides, the baked frame and tabs, the window's size on small and large screens, the long bar, the files the kit draws,
- * the slot grid and its strip, the groups by mod, the search box and the list's bar, the locked slot and a kit window's tab
- * tooltip. Pass check names to run only those.
+ * the slot grid and its strip, the groups by mod, the search box and the list's bar, the locked slot, a kit window's tab
+ * tooltip and the 1.16 tile under Hamon's own pages. Pass check names to run only those.
  */
 public final class HamonKitSmokeTest {
 	private static final Path ASSETS = Path.of("src/main/resources/assets/jojo_ripples");
@@ -62,6 +63,7 @@ public final class HamonKitSmokeTest {
 		CHECKS.put("lockedSlot", HamonKitSmokeTest::lockedSlot);
 		CHECKS.put("tabTooltip", HamonKitSmokeTest::tabTooltip);
 		CHECKS.put("ringUnderContent", HamonKitSmokeTest::ringUnderContent);
+		CHECKS.put("hamonPages", HamonKitSmokeTest::hamonPages);
 	}
 
 	private HamonKitSmokeTest() {}
@@ -388,6 +390,47 @@ public final class HamonKitSmokeTest {
 			}
 		}
 		check(bevel > 100, what + ": only " + bevel + " opaque pixels off the body where the grain shows");
+	}
+
+	// 1.16's HamonTabGui and HamonScreen.renderWindow, in both looks as the official port has no Hamon pages: the tile lies under
+	// every page and moves with it, the buttons lie on it, and the frame comes last, its soft inner shadow on the tile
+	private static void hamonPages() {
+		check(IJojoMenuScreen.DEFAULT_WIDTH == HamonLayout.SOURCE_WIDTH && IJojoMenuScreen.DEFAULT_HEIGHT == HamonLayout.SOURCE_HEIGHT,
+				"a page is the window of hamon_window.png");
+		HamonLayout.Box inside = new HamonLayout.Box(0, 0, HamonLayout.SOURCE_WIDTH, HamonLayout.SOURCE_HEIGHT).inside();
+		BufferedImage window = image(ASSETS.resolve("textures/gui/hamon_window.png"));
+		int shadow = 0;
+		for (int y = 2; y < HamonLayout.SOURCE_HEIGHT - 2; y++) {
+			for (int x = 2; x < HamonLayout.SOURCE_WIDTH - 2; x++) {
+				int alpha = window.getRGB(x, y) >>> 24;
+				boolean tiled = x >= inside.x() && x < inside.right() && y >= inside.y() && y < inside.bottom();
+				check(tiled || alpha == 255, "the frame is open where no tile lies, at " + x + ", " + y);
+				if (alpha > 0 && alpha < 255) {
+					shadow++;
+				}
+			}
+		}
+		check(shadow > 4000, "the frame's inner shadow is half-transparent: " + shadow + " pixels");
+		int[] tile = pixels(ASSETS.resolve(HamonTheme.QUILT_116.getPath()));
+		check(tile.length == 16 * 16 && Arrays.stream(tile).allMatch(argb -> argb >>> 24 == 255), "the 1.16 tile is 16 x 16 and opaque");
+		String under = "publicvoidrenderBackground(GuiGraphicsgui,intmouseX,intmouseY,floatpartialTick){"
+				+ "super.renderBackground(gui,mouseX,mouseY,partialTick);";
+		String inWindow = "HamonWindow.inside(gui,HamonThemes.neutral(),newBox(getWindowX(this),getWindowY(this),"
+				+ "getWindowWidth(),getWindowHeight()).inside(),";
+		check(compact("impl/powers/hamon/client/HamonIntroScreen").contains(under + inWindow + "scrolling.scrollOffset);}"),
+				"the world shows through the words of Hamon's introduction");
+		check(compact("impl/powers/hamon/client/HamonSkillsScreen").contains(under + inWindow + "0F);}"),
+				"the world shows through Hamon's skill pages");
+		String stats = compact("impl/powers/hamon/client/HamonStatsScreen");
+		check(stats.contains(under + "renderTiledBackground(gui,getWindowX(this),getWindowY(this));}")
+				&& stats.split("renderTiledBackground\\(", -1).length == 3, "the tile of Hamon's stats covers the frame's shadow");
+		check(compact("client/ui/hamonkit/HamonWindow").contains("graphics.blit(theme.spec.tile(),inside.x(),inside.y(),0F,-scroll,"
+				+ "inside.width(),inside.height(),theme.tileWidth,theme.tileHeight);"), "the tile stays behind when a page scrolls");
+		check(compact("client/ui/screen_jojomenu/PlaceholderScreen").contains("super.render(guiGraphics,mouseX,mouseY,p_283123_);"
+				+ "intx=getWindowX(this);inty=getWindowY(this);intwidth=getWindowWidth();intheight=getWindowHeight();"
+				+ "RenderSystem.enableBlend();BlitFloat.blit(guiGraphics.pose(),Minecraft.getInstance(),texture,"
+				+ "x,y,width,height,0,0,0,width,height,256,256,BlitFloat.NO_TINT);RenderSystem.disableBlend();"),
+				"the frame's soft inner shadow is a solid black ring: vanilla's background leaves blending off");
 	}
 
 	// 330 x 290 on the owner's 768 x 480, smaller screens shrink it, never under 1.16's size
@@ -726,6 +769,11 @@ public final class HamonKitSmokeTest {
 		catch (IOException e) {
 			throw new AssertionError(path.toString(), e);
 		}
+	}
+
+	/** A source file without its white space and comments of one line. */
+	private static String compact(String source) {
+		return read(Path.of("src/main/java/rotp/core/" + source + ".java")).replaceAll("(?m)^\\s*//.*$", "").replaceAll("\\s+", "");
 	}
 
 	/** Runs {@code action} while the player's settings file says {@code style}. */

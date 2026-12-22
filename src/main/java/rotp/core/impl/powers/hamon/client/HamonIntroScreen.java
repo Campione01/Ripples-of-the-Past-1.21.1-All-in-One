@@ -5,6 +5,9 @@ import java.util.List;
 
 import rotp.core.client.ClientTickHandler;
 import rotp.core.client.ui.UiLook;
+import rotp.core.client.ui.hamonkit.HamonLayout.Box;
+import rotp.core.client.ui.hamonkit.HamonThemes;
+import rotp.core.client.ui.hamonkit.HamonWindow;
 import rotp.core.client.ui.hud_power.BarLook;
 import rotp.core.client.ui.hud_power.Bars;
 import rotp.core.client.ui.hud_power.PowerHud;
@@ -46,6 +49,14 @@ public class HamonIntroScreen extends PlaceholderScreen {
 
 	public HamonIntroScreen(Component title, TabCategory category, Tab tab) {
 		super(title, category, tab, HAMON_WINDOW);
+	}
+
+	/** 1.16's tile under the page, moving with it (its HamonTabGui): before the frame, whose shadow falls on it. */
+	@Override
+	public void renderBackground(GuiGraphics gui, int mouseX, int mouseY, float partialTick) {
+		super.renderBackground(gui, mouseX, mouseY, partialTick);
+		HamonWindow.inside(gui, HamonThemes.neutral(),
+				new Box(getWindowX(this), getWindowY(this), getWindowWidth(), getWindowHeight()).inside(), scrolling.scrollOffset);
 	}
 
 	@Override

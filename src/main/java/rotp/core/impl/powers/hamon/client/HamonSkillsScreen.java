@@ -14,6 +14,9 @@ import java.util.stream.Collectors;
 
 import javax.annotation.Nullable;
 
+import rotp.core.client.ui.hamonkit.HamonLayout.Box;
+import rotp.core.client.ui.hamonkit.HamonThemes;
+import rotp.core.client.ui.hamonkit.HamonWindow;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.ui.screen_jojomenu.PaperButton;
 import rotp.core.client.ui.screen_jojomenu.PlaceholderScreen;
@@ -186,6 +189,14 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 					}
 				}));
 		pickTooltipTechnique = null;
+	}
+
+	/** 1.16's tile under the page (its HamonTabGui): before the buttons, which are drawn before the frame. */
+	@Override
+	public void renderBackground(GuiGraphics gui, int mouseX, int mouseY, float partialTick) {
+		super.renderBackground(gui, mouseX, mouseY, partialTick);
+		HamonWindow.inside(gui, HamonThemes.neutral(),
+				new Box(getWindowX(this), getWindowY(this), getWindowWidth(), getWindowHeight()).inside(), 0F);
 	}
 
 	@Override
