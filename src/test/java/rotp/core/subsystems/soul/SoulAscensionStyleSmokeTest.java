@@ -15,8 +15,11 @@ import rotp.core.config.editor.ConfigEntry.Side;
 import rotp.core.config.editor.client.ClientConfigEditor;
 import rotp.core.config.editor.client.ConfigWidgetRules;
 import rotp.core.subsystems.soul.client.SoulCloudGlowSmokeTest;
+import rotp.core.subsystems.soul.client.SoulDescentQuadsSmokeTest;
+import rotp.core.subsystems.soul.client.SoulFormSmokeTest;
 import rotp.core.subsystems.soul.client.SoulOwnViewThreadsSmokeTest;
 import rotp.core.subsystems.soul.client.SoulPackLateSmokeTest;
+import rotp.core.subsystems.soul.client.SoulSlantedQuadsSmokeTest;
 import rotp.core.subsystems.soul.client.real.SoulRealSmokeTest;
 
 /** The setting that picks the golden ascension's look: pixel art by default, kept in the settings file, on the Effects page. */
@@ -28,10 +31,17 @@ public final class SoulAscensionStyleSmokeTest {
 	public static void run() throws IOException {
 		setting();
 		row();
+		// the slanted path, the way it takes, its clouds' and light's geometry and the body's pose
+		SoulAscensionMotionSmokeTest.run();
 		// the soul descent, whose look by default is the player's choice made here
 		SoulDescentSmokeTest.run();
 		// the pixel look's clouds melting into light as they fade
 		SoulCloudGlowSmokeTest.run();
+		// the pixel look along the slanted path, and the soul's body posed on it
+		SoulSlantedQuadsSmokeTest.run();
+		SoulFormSmokeTest.run();
+		// a descent's clouds and light, which hang right over the body as before
+		SoulDescentQuadsSmokeTest.run();
 		// the pixel look's threads left out of the dying player's own view
 		SoulOwnViewThreadsSmokeTest.run();
 		// the pixel look's light under a shader pack, drawn after the pack's final image

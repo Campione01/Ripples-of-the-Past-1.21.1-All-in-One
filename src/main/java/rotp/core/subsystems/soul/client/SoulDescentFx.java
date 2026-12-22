@@ -43,8 +43,6 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class SoulDescentFx {
 	private static final int SITE_REFRESH_TICKS = 20;
-	// an ascension of this length hangs its crown at the open sky's 10.5 blocks
-	private static final int CROWN_LIFE_SPAN = 200;
 	// the ascension's values at rest, for the parts whose strength the descent's timeline then scales
 	private static final float STEADY_AGE = 100.0F;
 	private static final float STEADY_LEFT = 100.0F;
@@ -186,10 +184,10 @@ public final class SoulDescentFx {
 		long now = SoulDescentViews.clock();
 		if (site == null || checked == null || now - checked >= SITE_REFRESH_TICKS || now < checked) {
 			double ceiling = SoulAscensionLook.ceilingHeight(body.level(), body.getX(), body.getY(), body.getZ(),
-					SoulAscensionLook.cloudHeight(CROWN_LIFE_SPAN) + 1.0D);
+					SoulAscensionLook.CLOUD_HEIGHT + 1.0D);
 			boolean skyless = !body.level().dimensionType().hasSkyLight();
 			float daylight = body.level() instanceof ClientLevel level ? (level.getSkyDarken(1.0F) - 0.2F) / 0.8F : 1.0F;
-			site = SoulAscensionLook.site(ceiling, CROWN_LIFE_SPAN, skyless, daylight);
+			site = SoulAscensionLook.site(ceiling, skyless, daylight);
 			SITES.put(body, site);
 			SITE_TICKS.put(body, now);
 		}

@@ -57,6 +57,18 @@ final class SoulLightRenderType extends RenderType {
 							.setWriteMaskState(COLOR_WRITE)
 							.createCompositeState(false))));
 
+	private static final RenderStateShard.ShaderStateShard FORM_PROGRAM =
+			new RenderStateShard.ShaderStateShard(SoulPackLate::formProgram);
+	/** A soul's form for its depth alone, cut out as RenderType.itemEntityTranslucentCull cuts it. */
+	private static final Function<ResourceLocation, RenderType> FORM_DEPTHS = Util.memoize(texture ->
+			create(JojoMod.MOD_ID + ":soul_form_depth", DefaultVertexFormat.NEW_ENTITY, VertexFormat.Mode.QUADS, 1536, false,
+					false, RenderType.CompositeState.builder()
+							.setShaderState(FORM_PROGRAM)
+							.setTextureState(new RenderStateShard.TextureStateShard(texture, false, false))
+							.setDepthTestState(NO_DEPTH_TEST)
+							.setLightmapState(LIGHTMAP)
+							.createCompositeState(false)));
+
 	private final RenderType direct;
 	private final RenderType late;
 
@@ -69,6 +81,10 @@ final class SoulLightRenderType extends RenderType {
 
 	static RenderType of(ResourceLocation texture) {
 		return TYPES.apply(texture);
+	}
+
+	static RenderType formDepth(ResourceLocation texture) {
+		return FORM_DEPTHS.apply(texture);
 	}
 
 	@Override

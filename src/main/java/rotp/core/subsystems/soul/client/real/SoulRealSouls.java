@@ -85,9 +85,8 @@ final class SoulRealSouls {
 
 		@Override
 		public AABB bounds() {
-			LivingEntity origin = soul.getOriginEntity();
-			return SoulRealLook.bounds(soul.getX(), soul.getAnchorY(), soul.getZ(), SoulAscensionFx.site(soul).cloudHeight(),
-					origin != null ? origin.getBbHeight() * 0.5F : 0.9F);
+			return SoulRealLook.bounds(soul.getAnchor(), soul.getAscendYaw(), soul.getSlant(), soul.getSpan(),
+					SoulAscensionFx.site(soul).cloudHeight(), soul.position());
 		}
 
 		@Override
@@ -97,16 +96,13 @@ final class SoulRealSouls {
 			float left = SoulAscensionLook.left(lifeLeft, partialTick);
 			float age = SoulAscensionLook.age(soul.getInitialLifeSpan(), lifeLeft, partialTick);
 			Site site = SoulAscensionFx.site(soul);
-			double x = Mth.lerp(partialTick, soul.xo, soul.getX());
-			double y = Mth.lerp(partialTick, soul.yo, soul.getY());
-			double z = Mth.lerp(partialTick, soul.zo, soul.getZ());
-			double anchor = soul.getAnchorY();
 			LivingEntity origin = soul.getOriginEntity();
-			float middle = origin != null ? origin.getBbHeight() * 0.5F : 0.9F;
-			float soulY = (float) (y - anchor);
+			SoulRealLook.Ascent ascent = new SoulRealLook.Ascent(soul.getAnchor().subtract(camera), soul.getAscendYaw(),
+					soul.getSlant(), soul.getSpan(), site.cloudHeight(),
+					soul.getPosition(partialTick).subtract(camera));
 			SoulRealLook.Shot shot = SoulRealLook.ascension(age, left, site.night());
-			SoulRealLook.pack(out, base, (float) (x - camera.x), (float) (anchor - camera.y), (float) (z - camera.z),
-					(float) site.cloudHeight(), soulY, soulY + middle, middle, seed, own ? shot.ownView() : shot);
+			SoulRealLook.pack(out, base, ascent, origin != null ? origin.getBbHeight() * 0.5F : 0.9F, seed,
+					own ? shot.ownView() : shot);
 		}
 	}
 

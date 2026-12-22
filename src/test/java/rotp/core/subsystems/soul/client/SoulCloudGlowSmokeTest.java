@@ -33,8 +33,8 @@ public final class SoulCloudGlowSmokeTest {
 
 	public static void run() {
 		FAULTS.clear();
-		Site day = SoulAscensionLook.site(Double.POSITIVE_INFINITY, 200, false, 1.0F);
-		Site night = SoulAscensionLook.site(Double.POSITIVE_INFINITY, 200, false, 0.0F);
+		Site day = SoulAscensionLook.site(Double.POSITIVE_INFINITY, false, 1.0F);
+		Site night = SoulAscensionLook.site(Double.POSITIVE_INFINITY, false, 0.0F);
 
 		Recorder rest = draw(SoulAscensionFx.ascension(100.0F, 100.0F, night, AT), night, false, true);
 		check(rest.quads() == 0, "clouds at rest give off light in " + rest.quads() + " quads; none");

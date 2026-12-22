@@ -4,7 +4,8 @@
   "samplers": [
     { "name": "Sampler0" },
     { "name": "SceneDepthSampler" },
-    { "name": "NearDepthSampler" }
+    { "name": "NearDepthSampler" },
+    { "name": "FormDepthSampler" }
   ],
   "uniforms": [
     { "name": "ModelViewMat", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },

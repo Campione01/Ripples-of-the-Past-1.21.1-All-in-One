@@ -30,7 +30,7 @@ void main() {
         vec3 lines = vec3(0.0);
         for (int i = 0; i < Souls; i++) {
             Shot s = shotOf(i);
-            lines += filaments(s, ray.o - s.axis, ray.d, e.a, clamp(l.a, 0.0, 1.0), stop,
+            lines += filaments(s, turned(s, ray.o - s.axis), turned(s, ray.d), e.a, clamp(l.a, 0.0, 1.0), stop,
                     PixelAngle * 2.0);
         }
         sum += prefilter(l.rgb + e.rgb + lines);
