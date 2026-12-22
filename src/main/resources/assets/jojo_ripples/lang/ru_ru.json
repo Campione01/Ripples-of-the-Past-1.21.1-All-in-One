@@ -1388,6 +1388,7 @@
   "commands.jojoconfig.folder": "Набор данных настроек JoJo: %s",
   "commands.jojo_ripples.stand_surface.optimized": "Полупрозрачные Стенды: оптимизированная отрисовка со следующего кадра",
   "commands.jojo_ripples.stand_surface.earlier": "Полупрозрачные Стенды: прежняя отрисовка со следующего кадра",
+  "commands.jojo_ripples.stand_hold.none": "Сначала призовите Стенд с предметом в руке",
   "commands.jojoconfig.reload_hint": "Отредактируйте и сохраните JSON-файлы, затем выполните /reload. Подкоманду force используйте только для восстановления шаблонов по умолчанию.",
   "commands.jojoconfig.open_folder": "Открыть созданный файл или папку",
   "commands.jojoconfig.failed": "Не удалось создать файлы характеристик Стендов: %s",

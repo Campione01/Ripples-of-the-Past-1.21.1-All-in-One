@@ -4,6 +4,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Stream;
 
+import javax.annotation.Nullable;
+
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 
@@ -54,11 +56,11 @@ public final class AfterimageWeapons {
 		StandEntityRenderState renderState = RenderStateCrutches.currentStandEntityRenderState;
 		if (renderState != null && alpha >= MIN_ALPHA && renderState.holdsWeapon(arm)
 				&& model instanceof StandEntityModel<?, ?> standModel) {
-			renderState.afterimageWeapons.note(standModel, arm, poseStack, alpha);
+			renderState.afterimageWeapons.note(standModel, arm, renderState.hold(arm), poseStack, alpha);
 		}
 	}
 
-	private void note(StandEntityModel<?, ?> model, HumanoidArm arm, PoseStack poseStack, float alpha) {
+	private void note(StandEntityModel<?, ?> model, HumanoidArm arm, @Nullable StandWeaponHold.InHand hold, PoseStack poseStack, float alpha) {
 		if (!noting) {
 			return;
 		}
@@ -73,7 +75,7 @@ public final class AfterimageWeapons {
 			}
 		}
 		poseStack.pushPose();
-		model.translateToHand(arm, poseStack);
+		model.translateToHand(arm, hold, poseStack);
 		copy.pose.set(poseStack.last().pose());
 		copy.normal.set(poseStack.last().normal());
 		poseStack.popPose();

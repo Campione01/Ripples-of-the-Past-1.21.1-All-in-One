@@ -126,6 +126,7 @@ public class StandEntityRenderer<
 		renderState.rightArmPose = HumanoidModel.ArmPose.EMPTY;
 		
 		renderState.skin = getStandSkin(entity);
+		renderState.extractHolds(entity);
 		renderState.doScalingFromStandSkin = true;
 
 		StandVisualContext context = renderState.visualContext;

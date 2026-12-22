@@ -1388,6 +1388,7 @@
   "commands.jojoconfig.folder": "JoJo 設定データパック：%s",
   "commands.jojo_ripples.stand_surface.optimized": "半透明スタンド：次フレームから最適化描画を使用",
   "commands.jojo_ripples.stand_surface.earlier": "半透明スタンド：次フレームから従来描画を使用",
+  "commands.jojo_ripples.stand_hold.none": "先にアイテムを持ったスタンドを召喚してください",
   "commands.jojoconfig.reload_hint": "JSONファイルを編集・保存してから /reload を実行する。force サブコマンドは初期テンプレートに戻す場合のみ使う。",
   "commands.jojoconfig.open_folder": "生成されたファイル／フォルダを開く",
   "commands.jojoconfig.failed": "スタンド数値ファイルを生成できませんでした：%s",

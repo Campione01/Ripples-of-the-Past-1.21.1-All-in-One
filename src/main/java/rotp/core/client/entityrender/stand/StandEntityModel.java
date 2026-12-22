@@ -2,8 +2,10 @@ package rotp.core.client.entityrender.stand;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import javax.annotation.Nullable;
 
@@ -19,6 +21,7 @@ import rotp.core.client.entityrender.HiddenModelPartsUtil;
 import rotp.core.client.entityrender.ModelPartWithName;
 import rotp.core.client.entityrender.ModelWithExtraFeatures;
 import rotp.core.client.entityrender.stand.StandEntityRenderState.ObstructionRenderMode;
+import rotp.core.core.JojoMod;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.util.functions.MathUtil;
 import rotp.core.compat.v1_21_4.Reminder;
@@ -63,6 +66,7 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 	// Star Platinum hair bones present in this model (empty for other Stands)
 	private final List<ModelPart> swayingHair;
 	private final Map<String, ModelPart> addedItemPoints = new HashMap<>();
+	private final Set<String> unknownHoldBones = new HashSet<>();
 	private static final ArmorPartVisibility[] SILVER_CHARIOT_ARMOR_PARTS = {
 			new ArmorPartVisibility("head_armor", HumanoidPart.HEAD),
 			new ArmorPartVisibility("torso_armornt", HumanoidPart.BODY),
@@ -363,6 +367,38 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 			// counteract the vanilla transforms hardcoded in ItemInHandLayer
 			poseStack.translate((float)(side == HumanoidArm.LEFT ? -1 : 1) / 16.0F, -0.5F, 0.125F);
 		}
+	}
+
+	/** As above for an item the Stand holds in a way of its own, null for no such way. */
+	void translateToHand(HumanoidArm side, @Nullable StandWeaponHold.InHand way, PoseStack poseStack) {
+		if (way == null) {
+			translateToHand(side, poseStack);
+			return;
+		}
+		ModelPartWithName[] bone = way.hold().bone().map(this::holdBone).orElse(null);
+		float counterX = (side == HumanoidArm.LEFT ? -1 : 1) / 16.0F;
+		if (bone != null) {
+			for (ModelPartWithName part : bone) {
+				part.part().translateAndRotate(poseStack);
+			}
+		}
+		else {
+			translateToHand(side, poseStack);
+			poseStack.translate(-counterX, 0.5F, -0.125F);
+		}
+		way.apply(poseStack);
+		poseStack.translate(counterX, -0.5F, 0.125F);
+	}
+
+	@Nullable
+	private ModelPartWithName[] holdBone(String name) {
+		ModelPartWithName[] bone = ((ModelWithExtraFeatures) this).jojo_ripples$getPathToModelPart(name);
+		if (bone == null && unknownHoldBones.add(name)) {
+			StandEntityRenderState renderState = RenderStateCrutches.currentStandEntityRenderState;
+			JojoMod.getLogger().warn("The Stand skin {} has no bone {}, which a Stand weapon hold names: the item stays at the hand's item bone",
+					renderState != null && renderState.skin != null ? renderState.skin.skinId : "?", name);
+		}
+		return bone;
 	}
 
 
