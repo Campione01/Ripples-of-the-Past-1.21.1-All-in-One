@@ -376,13 +376,27 @@ public final class ScreenTypingSmokeTest {
 			WithField chat = new WithField();
 			chat.setFocused(chat.field);
 			client.screen = chat;
-			require(handler.isVariationKeyHeld(), "the Variation key changed in an ordinary screen");
+			require(!handler.isVariationKeyHeld(), "Ctrl still down as the chat opens is the Variation key");
 			keyboard.release(GLFW.GLFW_KEY_LEFT_CONTROL);
-			require(!handler.isVariationKeyHeld(), "the Variation key stays held after its release");
+			for (Screen texts : List.of(chat, new Sign())) {
+				client.screen = texts;
+				keyboard.press(GLFW.GLFW_KEY_LEFT_CONTROL, 0);
+				require(!handler.isVariationKeyHeld(), "Ctrl pressed for the text of a " + texts.getClass().getSimpleName()
+						+ " (Ctrl+A) is the Variation key");
+				client.screen = null;
+				require(handler.isVariationKeyHeld(), "Ctrl still down after the screen closed is no Variation key");
+				keyboard.release(GLFW.GLFW_KEY_LEFT_CONTROL);
+				require(!handler.isVariationKeyHeld(), "the Variation key stays held after its release");
+			}
 
-			client.screen = container(Container.class);
+			Container anvil = container(Container.class);
+			EditBox name = anvil.add(field());
+			client.screen = anvil;
 			keyboard.press(GLFW.GLFW_KEY_LEFT_CONTROL, 0);
 			require(handler.isVariationKeyHeld(), "the Variation key does nothing over a container");
+			anvil.setFocused(name);
+			require(!handler.isVariationKeyHeld(), "Ctrl held for the text of a container's field is the Variation key");
+			anvil.setFocused(null);
 			keyboard.release(GLFW.GLFW_KEY_LEFT_CONTROL);
 			keyboard.fieldPriority = EventPriority.NORMAL;
 			keyboard.press(GLFW.GLFW_KEY_LEFT_CONTROL, 0);
@@ -691,6 +705,13 @@ public final class ScreenTypingSmokeTest {
 	}
 
 	private static final class OverGame extends WithField implements ScreenLetsUseWASD {}
+
+	/** Types with no field anybody could ask, as a sign and a book do. */
+	private static final class Sign extends Screen {
+		private Sign() {
+			super(Component.empty());
+		}
+	}
 
 	private static final class WheelLike extends Screen implements ScreenLetsUseWASD {
 		private WheelLike() {

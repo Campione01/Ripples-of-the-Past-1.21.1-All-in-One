@@ -1512,8 +1512,15 @@ public class InputHandler {
 		return new HeldModifiers(physical, variationHeld, variationLast);
 	}
 
+	/** Whether the Variation key is held for the game, and not for a text or a screen that has all keys for itself. */
 	public boolean isVariationKeyHeld() {
-		return isVariationKeyHeld(modifiersQueue) && !ScreenLetsUseWASD.isTypingOverGame(mc.screen);
+		return isVariationKeyHeld(modifiersQueue) && keysReachGame();
+	}
+
+	// the game lets go of its own keys under a screen; a sign, a book or a mod's page types with no field to ask
+	private boolean keysReachGame() {
+		return mc.screen == null || (mc.screen instanceof ScreenLetsUseWASD || PowerHud.isInContainerScreen())
+				&& !ScreenLetsUseWASD.isTyping(mc.screen);
 	}
 
 	static boolean isVariationKeyHeld(List<Key> modifiersQueue) {
