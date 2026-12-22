@@ -363,6 +363,10 @@ public final class ScreenTypingSmokeTest {
 		require(!keyboard.types(GLFW.GLFW_KEY_WORLD_2), "a letter of another keyboard typed into the container's own field presses an ability key");
 		require(!keyboard.types(GLFW.GLFW_KEY_Q, GLFW.GLFW_MOD_CONTROL | GLFW.GLFW_MOD_ALT),
 				"an AltGr letter typed into the container's own field presses an ability key");
+		for (int key = GLFW.GLFW_KEY_KP_0; key <= GLFW.GLFW_KEY_KP_EQUAL; key++) {
+			require(key == GLFW.GLFW_KEY_KP_ENTER || !keyboard.types(key),
+					InputConstants.getKey(key, 0) + " typed into the container's own field presses an ability key");
+		}
 		screen.takesPress = true;
 		requireTyped(keyboard, "typed into the container's own field, which takes the press");
 		screen.takesCharacter = false;
@@ -371,6 +375,9 @@ public final class ScreenTypingSmokeTest {
 		screen.takesPress = false;
 		require(keyboard.presses(LETTER, GLFW.GLFW_MOD_CONTROL), "a key without a character waits for one");
 		require(keyboard.presses(GLFW.GLFW_KEY_F6, 0), "a key that types nothing waits for a character");
+		require(keyboard.presses(GLFW.GLFW_KEY_KP_ENTER, 0), "the keypad's Enter, which types nothing, waits for a character");
+		require(keyboard.types(GLFW.GLFW_KEY_KP_5), "a digit of the keypad that nobody took as text presses no ability key");
+		require(keyboard.presses(GLFW.GLFW_KEY_KP_5, GLFW.GLFW_MOD_CONTROL), "Ctrl with a digit of the keypad, which types nothing, waits for a character");
 		keyboard.fieldPriority = EventPriority.NORMAL;
 		requireTyped(keyboard, "typed into another mod's field over a container with text of its own");
 		keyboard.fieldPriority = null;
@@ -380,6 +387,7 @@ public final class ScreenTypingSmokeTest {
 		client.screen = wrapped;
 		part.typing = true;
 		require(keyboard.types(LETTER), "a part of a container that is not in focus holds an ability key back");
+		require(keyboard.presses(GLFW.GLFW_KEY_KP_5, 0), "a digit of the keypad waits for a character where nobody can take it as text");
 		wrapped.setFocused(part);
 		requireTyped(keyboard, "typed into a mod's own part of the container");
 		part.typing = false;

@@ -424,10 +424,12 @@ public class InputHandler {
 		}
 	}
 
-	// Ctrl alone turns a letter into a command; Ctrl with Alt is AltGr, which types
+	// Ctrl alone turns a letter into a command; Ctrl with Alt is AltGr, which types. The keypad types while NumLock is on, and
+	// no event tells whether it is: with it off a key of the keypad waits for its character in vain.
 	private static boolean typesCharacter(int keyCode, int modifiers) {
-		return keyCode >= GLFW.GLFW_KEY_SPACE && keyCode <= GLFW.GLFW_KEY_WORLD_2
-				&& ((modifiers & GLFW.GLFW_MOD_CONTROL) == 0 || (modifiers & GLFW.GLFW_MOD_ALT) != 0);
+		boolean letter = keyCode >= GLFW.GLFW_KEY_SPACE && keyCode <= GLFW.GLFW_KEY_WORLD_2;
+		boolean keypad = keyCode >= GLFW.GLFW_KEY_KP_0 && keyCode <= GLFW.GLFW_KEY_KP_EQUAL && keyCode != GLFW.GLFW_KEY_KP_ENTER;
+		return (letter || keypad) && ((modifiers & GLFW.GLFW_MOD_CONTROL) == 0 || (modifiers & GLFW.GLFW_MOD_ALT) != 0);
 	}
 	
 	@SubscribeEvent(priority = EventPriority.LOW)
