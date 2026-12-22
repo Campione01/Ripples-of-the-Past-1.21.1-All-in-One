@@ -42,8 +42,8 @@ public final class ManualControlIconSmokeTest {
 		}
 
 		int unusable = PowerHudControlsElement.UNUSABLE_ICON_TINT;
-		assertColors(unusable, outOfControl, 0x40333333, 0x80333333, "unusable, out of control (an arms-only Stand)");
-		assertColors(unusable, underControl, 0x20333333, 0x80333333, "unusable, under control");
+		assertColors(unusable, outOfControl, 0x40555555, 0x80555555, "unusable, out of control (an arms-only Stand)");
+		assertColors(unusable, underControl, 0x20555555, 0x80555555, "unusable, under control");
 		assertColors(0xFFFFFFFF, outOfControl, 0x80FFFFFF, 0xFFFFFFFF, "usable, out of control");
 		assertColors(0xFFFFFFFF, underControl, 0x40FFFFFF, 0xFFFFFFFF, "usable, under control");
 		assertColors(0x40FFFFFF, outOfControl, 0x20FFFFFF, 0x40FFFFFF, "controls disabled, out of control");

@@ -3,6 +3,7 @@ package rotp.core.client.ui.utils;
 import javax.annotation.Nullable;
 
 import com.mojang.blaze3d.platform.Lighting;
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 
 import net.minecraft.client.Minecraft;
@@ -46,7 +47,9 @@ public final class GuiItemIcon {
 		float[] rgba = shaderColor(color);
 		PoseStack pose = guiGraphics.pose();
 		guiGraphics.flush();
-		guiGraphics.setColor(rgba[0], rgba[1], rgba[2], rgba[3]);
+		// on top of what the caller has set (CoolingIcon)
+		float[] set = RenderSystem.getShaderColor().clone();
+		guiGraphics.setColor(rgba[0] * set[0], rgba[1] * set[1], rgba[2] * set[2], rgba[3] * set[3]);
 		pose.pushPose();
 		try {
 			// the same placement as GuiGraphics.renderItem
@@ -71,7 +74,7 @@ public final class GuiItemIcon {
 		}
 		finally {
 			pose.popPose();
-			guiGraphics.setColor(1.0F, 1.0F, 1.0F, 1.0F);
+			guiGraphics.setColor(set[0], set[1], set[2], set[3]);
 		}
 	}
 

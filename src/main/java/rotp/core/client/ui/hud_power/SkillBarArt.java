@@ -37,6 +37,12 @@ public final class SkillBarArt {
 		draw(pose, SkillSprite.CHOSEN, x + SkillSprite.CHOSEN_OFFSET, y + SkillSprite.CHOSEN_OFFSET, tint);
 	}
 
+	/** What a chosen slot does, over its gold frame ({@link SkillBarFrames#overChosen}). */
+	public static void overChosen(PoseStack pose, float x, float y, SkillSprite sprite, int tint) {
+		boolean lamp = sprite.height == SkillSprite.LAMP_ACTIVE.height;
+		draw(pose, sprite, lamp ? x + SkillSprite.LAMP_X : x, lamp ? y + SkillSprite.EDGE_Y : y, tint);
+	}
+
 	public static void padlock(PoseStack pose, float x, float y, int tint) {
 		draw(pose, SkillSprite.PADLOCK, x + SkillSprite.PADLOCK_X, y + SkillSprite.PADLOCK_Y, tint);
 	}

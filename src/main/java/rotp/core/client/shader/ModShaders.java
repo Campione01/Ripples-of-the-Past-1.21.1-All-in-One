@@ -14,6 +14,7 @@ import rotp.core.client.ModClientResources;
 import rotp.core.client.entityrender.stand.aura.StandAuraShaders;
 import rotp.core.client.shader.core.PrivateTargetShaderInstance;
 import rotp.core.client.shader.core.RotpShader;
+import rotp.core.client.ui.utils.CoolingIcon;
 import rotp.core.core.JojoMod;
 import rotp.core.util.reflection.ClientReflection;
 import com.google.gson.JsonSyntaxException;
@@ -134,6 +135,7 @@ public class ModShaders implements ResourceManagerReloadListener, AutoCloseable 
 		loadPrivateTargetCoreShader(event, JojoMod.resLoc("private_target_depth_resolve"),
 				DefaultVertexFormat.POSITION_TEX, shader -> instance.privateTargetDepthResolve = shader);
 		StandAuraShaders.loadCoreShader(event);
+		CoolingIcon.loadCoreShader(event);
 	}
 
 	/** Writes a private target's depth where it holds one (below 1.0); colour writes are the caller's to mask. */
