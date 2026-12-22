@@ -2,7 +2,7 @@ package rotp.core.gametest;
 
 import java.util.UUID;
 
-import org.confluence.mod.common.entity.boss.BaseBoss;
+import org.confluence.mod.common.entity.boss.HillOfFlesh;
 import java.util.function.Function;
 
 import com.github.alexmodguy.alexscaves.server.entity.item.QuarrySmasherEntity;
@@ -13,6 +13,7 @@ import com.github.alexmodguy.alexscaves.server.entity.living.TremorzillaPartEnti
 import com.github.alexmodguy.alexscaves.server.entity.util.ACMultipartEntity;
 import com.mojang.authlib.GameProfile;
 import dev.xkmc.youkaishomecoming.content.entity.foundation.DamageClampEntity;
+import dev.xkmc.youkaishomecoming.content.entity.youkai.YoukaiEntity;
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
@@ -60,7 +61,7 @@ public final class LimitCompatGameTests {
 	public static void confluenceChecksTheAttackingUserOnlyDuringTheHit(GameTestHelper helper) {
 		try (var scene = new StandHitVisibilityGameTests.Scene(helper, ModStands.HIEROPHANT_GREEN.get());
 				var other = new StandHitVisibilityGameTests.Scene(helper)) {
-			var boss = new BaseBoss(scene.level);
+			var boss = new HillOfFlesh(scene.level);
 			var user = (Player) scene.stand.getUser();
 			var emerald = new StandHitVisibilityGameTests.Emerald(scene);
 			try {
@@ -85,6 +86,42 @@ public final class LimitCompatGameTests {
 				emerald.discard();
 				boss.discard();
 			}
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void directStandHitReachesYoukaiBeforeSuper(GameTestHelper helper) {
+		try (var scene = new StandHitVisibilityGameTests.Scene(helper)) {
+			var youkai = new YoukaiEntity(scene.level);
+			try {
+				var source = scene.level.damageSources().mobAttack(scene.stand);
+				float before = youkai.getHealth();
+				helper.assertTrue(youkai.shouldIgnore(scene.stand), "The idle Stand should be hidden");
+				youkai.checked = null;
+				helper.assertTrue(youkai.hurt(source, HIT) && youkai.checked == scene.stand
+						&& before - youkai.getHealth() == 1, "The early gate rejected the Stand or lost the native cap");
+				helper.assertTrue(youkai.shouldIgnore(scene.stand), "Visibility leaked out of Youkai hurt");
+			}
+			finally { youkai.discard(); }
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void directStandHitReachesHillBeforeSuper(GameTestHelper helper) {
+		try (var scene = new StandHitVisibilityGameTests.Scene(helper)) {
+			var hill = new HillOfFlesh(scene.level);
+			try {
+				var source = scene.level.damageSources().mobAttack(scene.stand);
+				float before = hill.getHealth();
+				helper.assertTrue(!hill.canAttack(scene.stand), "Idle Stand substituted for its user");
+				helper.assertTrue(hill.hurt(source, HIT) && hill.checked == scene.stand.getUser()
+						&& hill.received == source && before - hill.getHealth() == HIT * 0.5F,
+						"The Hill lost the attacker, the original source or its native half damage");
+				helper.assertTrue(!hill.canAttack(scene.stand) && hill.checked == scene.stand, "Leaked out of Hill hurt");
+			}
+			finally { hill.discard(); }
 		}
 		helper.succeed();
 	}
