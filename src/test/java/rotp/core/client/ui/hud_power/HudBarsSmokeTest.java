@@ -608,11 +608,17 @@ public final class HudBarsSmokeTest {
 		require(count(hud, "if(UiLook.classic()){") >= 10, "and each of them, drawn and in the preview, has its classic look");
 		require(hud.contains("BarReadout.render(") && hud.contains("BarReadout.alpha(BarReadout.visibility(),"),
 				"the stamina bar has its number, shown as the player chose");
-		require(hud.contains("if(UiLook.classic()||BarReadout.visibility()==BarReadout.Visibility.OFF){returnbar;}"),
+		require(hud.contains("privatestaticbooleanhasNumber(){return!UiLook.classic()&&BarReadout.visibility()!=BarReadout.Visibility.OFF;}"),
 				"the classic look has no number: its column starts 10 px after the bar, so no room is kept for one");
 		require(body(hud, "publicHudBoxoccupiedBox(){HudBoxbar=CoreHudLayout.barWithIcon(getX(),getY(),UiLook.classic(),CoreHudLayout.INK_STAMINA);")
-						.contains("returnbar.union(CoreHudLayout.staminaReadout(getX(),getY(),width));"),
+						.contains("returnhasNumber()?bar.union(numberBox(false)):bar;"),
 				"the stamina bar's box has its number: a bar moved to the screen's right edge keeps the number on the screen");
+		require(hud.contains(".compact(frame->isElementShown(staminaMiniBar)&&!isElementShown(staminaBar)?null:staminaBar.compactBox())")
+						&& hud.contains("returnhasNumber()?CoreHudLayout.barWithIcon(getX(),getY()).union(numberBox(true)):null;")
+						&& hud.contains("returnnumberBox(HudLayout.compacted(CoreHudLayout.STAMINA));")
+						&& count(hud, "HudBoxnumber=drawnNumberBox();BarReadout.render(guiGraphics,Minecraft.getInstance().font,number.x(),"
+								+ "number.y()+BarReadout.ROW,") == 2,
+				"the number is drawn, live and in the preview, where the layout keeps its room: beside the bar or under it");
 		String steelStamina = body(hud, "publicvoidrenderElement(GuiGraphicsguiGraphics,DeltaTrackerdeltaTracker){if(UiLook.classic()){renderClassic(guiGraphics,deltaTracker);");
 		require(!steelStamina.contains("?0.5f:1") && steelStamina.contains("look.resolve(hud.sheenFrame());"),
 				"in the R775 look resolve mode turns the stamina bar gold instead of dimming it");
@@ -688,6 +694,11 @@ public final class HudBarsSmokeTest {
 		require(reserved.right() == barX + 152 + BarReadout.GAP + CoreHudLayout.READOUT_ROOM
 						&& CoreHudLayout.RIGHT_COLUMN_X > reserved.right() && CoreHudLayout.staminaReserved(0).equals(stamina),
 				"the stamina number's room keeps the right column clear: " + reserved);
+		HudBox compact = CoreHudLayout.staminaCompact(CoreHudLayout.READOUT_ROOM);
+		HudBox under = CoreHudLayout.staminaReadoutUnder(CoreHudLayout.BAR_X, CoreHudLayout.STAMINA_Y, CoreHudLayout.READOUT_ROOM);
+		require(compact.equals(HudBox.ofEdges(stamina.x(), stamina.y(), stamina.right(), under.bottom()))
+						&& under.y() == CoreHudLayout.STAMINA_Y + SteelBars.WIDTH && under.right() == barX + 152 && under.bottom() == CoreHudLayout.ENERGY_Y,
+				"under the bar the number fills the rows between it and the energy bar, at its right end: " + under);
 		require(CoreHudLayout.stamina(false, false).equals(stamina) && CoreHudLayout.energy(CoreHudLayout.Energy.HAMON, false).equals(energy)
 						&& CoreHudLayout.standToggles(2, false).equals(CoreHudLayout.standToggles(2))
 						&& CoreHudLayout.skillBarReserved(22, false).equals(CoreHudLayout.skillBarReserved(22)),

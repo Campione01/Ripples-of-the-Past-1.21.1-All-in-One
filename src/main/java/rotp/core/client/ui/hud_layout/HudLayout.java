@@ -184,7 +184,8 @@ public final class HudLayout {
 		HudPacker.Result result = spec != null ? packed() : null;
 		Placement.Fixed fixed = HudResolver.resolve(spec, defaultBox, spec != null ? entry(spec) : null, result, current);
 		String key = spec != null ? spec.id() : id;
-		PLACED.put(key, new Placed(frameNumber, pass, defaultBox, fixed.screenBox(), fixed.scale(), fixed.shown(), fixed.moved()));
+		PLACED.put(key, new Placed(frameNumber, pass, fixed.defaultBox(), fixed.screenBox(), fixed.scale(), fixed.shown(),
+				fixed.moved()));
 		if (!fixed.shown()) {
 			return Placement.HIDDEN;
 		}
@@ -251,6 +252,12 @@ public final class HudLayout {
 	public static int[] packedShift(String id) {
 		HudSpec spec = spec(id);
 		return spec != null ? packed().shift(spec.id()) : new int[] {0, 0};
+	}
+
+	/** Whether packing gave the element its compact shape this pass ({@link HudSpec.Builder#compact}): it draws that one then. */
+	public static boolean compacted(String id) {
+		HudSpec spec = spec(id);
+		return spec != null && packed().compacted().contains(spec.id());
 	}
 
 	// the stored layout and the editor

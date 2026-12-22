@@ -166,6 +166,7 @@ public final class HudLayoutContractSmokeTest {
 		vanillaBossBarsNeverMove();
 		columnGoesUnderTheBossBars();
 		skillBarKeepsItsHeight();
+		staminaNumberGoesUnderItsBar();
 		List<String> report = new ArrayList<>();
 		report.add("width\theight\tarm\tpower\tstand\tcase\tid\tdefault\tplaced\tshown");
 		for (int[] size : HudLayoutMathSmokeTest.SIZES) {
@@ -592,9 +593,11 @@ public final class HudLayoutContractSmokeTest {
 		specs.add(spec(CoreHudLayout.POWER_ICON, frame -> CoreHudLayout.powerIcon(), anyPower));
 		// the classic look draws only the official pips (PowerHud.Resolve.pipsLayout)
 		specs.add(spec(CoreHudLayout.RESOLVE, frame -> CoreHudLayout.resolve(look || now.pips(), look), stand));
-		// the R775 look's stamina bar packs with its number's room (PowerHud.Stamina.occupiedBox); the classic one has none
-		specs.add(spec(CoreHudLayout.STAMINA, frame -> look ? CoreHudLayout.stamina(false, true)
-				: CoreHudLayout.staminaReserved(numbersShown ? readoutWidth : 0), stand));
+		// the R775 look's stamina bar packs with its number's room beside it (PowerHud.Stamina.occupiedBox) or under it
+		// (compactBox); the classic one has none
+		specs.add(CoreHudLayout.template(CoreHudLayout.STAMINA).box(frame -> look ? CoreHudLayout.stamina(false, true)
+				: CoreHudLayout.staminaReserved(numbersShown ? readoutWidth : 0))
+				.compact(frame -> look || !numbersShown ? null : CoreHudLayout.staminaCompact(readoutWidth)).visible(stand).build());
 		// the classic energy bar takes the stamina bar's row, or the row under it while that shows (PowerHud.placeClassicRows)
 		specs.add(spec(CoreHudLayout.POWER_ENERGY, frame -> look ? CoreHudLayout.classicEnergy(energy(now.power()), now.stand())
 				: CoreHudLayout.energy(energy(now.power())), () -> now.power() != Power.NONE));
@@ -1168,6 +1171,31 @@ public final class HudLayoutContractSmokeTest {
 		}
 		skillBarRows = SKILL_BAR_ROWS;
 		warningLines = 0;
+	}
+
+	/**
+	 * At 480x270 eight effect icons start 19 px left of where the stamina number would end: the bar keeps its place with the
+	 * number under it, off the icons, and what is under it goes down by 5. At 640x400, with seven icons, and under two boss
+	 * bars, which take the bar past the icons, the number stays beside the bar.
+	 */
+	private static void staminaNumberGoesUnderItsBar() {
+		List<HudSpec> specs = coreSpecs();
+		for (int bars = 0; bars <= 2; bars++) {
+			for (int[] size : new int[][] {{480, SMALL_SCREEN, 8}, {480, SMALL_SCREEN, 7}, {640, 400, 8}}) {
+				now = new Scenario(size[0], size[1], Power.HAMON, true, true, AttackIndicatorStatus.CROSSHAIR, true, size[2], 0, bars, false,
+						Status.DEFAULT, false, Xp.NONE);
+				HudFrameState frame = frame(now);
+				HudPacker.Result packed = HudPacker.pack(frame, specs, HudSpec::visible, id -> false);
+				HudBox at = packed.packed().get(CoreHudLayout.STAMINA);
+				String where = " with " + bars + " boss bars and " + size[2] + " icons at " + size[0] + "x" + size[1] + ": " + at;
+				boolean under = size[0] == 480 && size[2] == 8 && bars < 2;
+				check(packed.compacted().equals(under ? Set.of(CoreHudLayout.STAMINA) : Set.of()), "the number's place" + where);
+				check(!at.overlaps(frame.ref(HudRef.EFFECTS)), "the stamina bar and its number keep off the icons" + where);
+				int top = bars == 0 ? 12 : frame.ref(HudRef.BOSS_BARS).bottom() + 1;
+				check(at.y() == top && at.right() == (under ? 241 : 299) && at.h() == (under ? 21 : 16), "the stamina bar stays up" + where);
+				check(packed.packed().get(CoreHudLayout.POWER_ENERGY).y() == at.bottom() + 1, "the energy bar right under it" + where);
+			}
+		}
 	}
 
 	// a quiet screen: each default box alone is clear of the vanilla boxes, so packing moves nothing there

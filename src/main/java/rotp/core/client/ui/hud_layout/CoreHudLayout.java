@@ -189,6 +189,11 @@ public final class CoreHudLayout {
 		return new HudBox(x + 8 + BAR_LENGTH + READOUT_GAP, y, textWidth, LINE_HEIGHT);
 	}
 
+	/** The same number under the bar's right end, where it has no room beside it: between it and the energy bar. */
+	public static HudBox staminaReadoutUnder(int x, int y, int textWidth) {
+		return new HudBox(x + 8 + BAR_LENGTH - textWidth, y + BAR_HEIGHT, textWidth, LINE_HEIGHT);
+	}
+
 	public static HudBox powerIcon() {
 		return new HudBox(11, 12, 16, 16);
 	}
@@ -225,6 +230,11 @@ public final class CoreHudLayout {
 	public static HudBox staminaReserved(int readoutWidth) {
 		HudBox bar = stamina(false);
 		return readoutWidth > 0 ? bar.union(staminaReadout(BAR_X, STAMINA_Y, readoutWidth)) : bar;
+	}
+
+	/** The stamina bar with its number under it ({@link #staminaReadoutUnder}): narrower than {@link #staminaReserved}, 5 px taller. */
+	public static HudBox staminaCompact(int readoutWidth) {
+		return stamina(false).union(staminaReadoutUnder(BAR_X, STAMINA_Y, readoutWidth));
 	}
 
 	public static HudBox energy(Energy energy) {

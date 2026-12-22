@@ -37,6 +37,7 @@ public final class HudStackSmokeTest {
 		textColumnsStayOutOfTheBarsColumn();
 		cornerStaysUnderTheTopBand();
 		theLineOverTheActionBarGoesFirstAtTheTopRight();
+		aCompactShapeIsTakenWhereItEndsHigher();
 		xpSlotGoesToTheHighestPriority();
 		statusRowsReserveOnlyWhileUnmoved();
 		classicLookPacksAsTheOfficial();
@@ -574,6 +575,41 @@ public final class HudStackSmokeTest {
 		HudPacker.Result wide = pack(frame(640, 400), List.of(wideColumn, wideLedger, wideLines));
 		check(at(wide, column.id()).y() == 131 && at(wide, ledger.id()).y() == 182,
 				"640 wide: the core's effect column, then the ledger: " + at(wide, column.id()) + " " + at(wide, ledger.id()));
+	}
+
+	// a wide member under the effect icons goes down with all that is under it, its compact shape beside them stays up; with
+	// room for the wide one, or where that ends higher, it keeps it; one the player placed has its first shape
+	private static void aCompactShapeIsTakenWhereItEndsHigher() {
+		HudBox wide = new HudBox(72, 12, 227, 16);
+		HudBox compact = new HudBox(72, 12, 169, 21);
+		HudSpec bar = HudSpec.builder("addon:bar", "addon").stack(HudStack.TOP_LEFT, HudTier.PERSISTENT).box(f -> wide)
+				.compact(f -> compact).visible(() -> true).build();
+		HudSpec under = member("addon:under", HudStack.TOP_LEFT, HudTier.PERSISTENT, new HudBox(72, 29, 169, 16));
+		HudFrameState icons = new HudFrameState(480, 270, 2, true, null, 39, 39, false, false, 8, 0, false, null, text -> 0);
+		HudPacker.Result packed = pack(icons, List.of(bar, under));
+		check(packed.compacted().equals(Set.of(bar.id())) && at(packed, bar.id()).equals(compact) && !packed.pushed(bar.id())
+				&& at(packed, under.id()).y() == 34, "beside the icons the compact shape stays: " + at(packed, bar.id()));
+		Placement.Fixed drawn = HudResolver.resolve(bar, wide, null, packed, icons);
+		check(drawn.screenBox().equals(compact) && drawn.defaultBox().equals(compact), "it is drawn in the shape packed: " + drawn);
+		HudPacker.Result free = pack(frame(480, 270), List.of(bar, under));
+		check(free.compacted().isEmpty() && at(free, bar.id()).equals(wide) && at(free, under.id()).y() == 29, "with room its first shape");
+		check(HudResolver.resolve(bar, wide, null, free, frame(480, 270)).screenBox().equals(wide), "and it is drawn in that");
+		HudSpec over = member("jojo_ripples:over", HudStack.TOP_LEFT, HudTier.INLINE, new HudBox(72, 12, 169, 20));
+		HudPacker.Result both = pack(icons, List.of(over, bar));
+		check(both.compacted().isEmpty() && at(both, bar.id()).equals(wide.at(72, 33)),
+				"pushed past the icons by both, the shape that ends higher: " + at(both, bar.id()));
+		HudPacker.Result placed = HudPacker.pack(icons, List.of(bar), spec -> true, id -> true);
+		check(placed.compacted().isEmpty() && HudResolver.resolve(bar, wide, new HudPlacement(100, 100, 1), placed, icons).screenBox().w()
+				== wide.w(), "one the player placed keeps its first shape");
+		check(bar.toBuilder().build().compact(icons).equals(compact) && under.compact(icons) == null, "a copy of the spec keeps the shape");
+		boolean refused = false;
+		try {
+			HudSpec.builder("addon:line", "addon").stack(HudStack.MESSAGES, HudTier.PERSISTENT).compact(f -> compact).build();
+		}
+		catch (IllegalArgumentException e) {
+			refused = true;
+		}
+		check(refused, "only a member of a stack that goes down has one");
 	}
 
 	// (7)
