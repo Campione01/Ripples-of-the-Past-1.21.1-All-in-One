@@ -39,6 +39,10 @@ public final class HudStackSmokeTest {
 		cornerStaysUnderTheTopBand();
 		theLineOverTheActionBarGoesFirstAtTheTopRight();
 		aCompactShapeIsTakenWhereItEndsHigher();
+		theSkillBarKeepsItsPlaceBesideTheCrosshair();
+		whatStandsUnderTheCrosshairKeepsOffTheActionBar();
+		linesHeldOnSomethingGoWhereTheyAreClear();
+		onlyTheBarsThatStayTakeTheRowsAside();
 		xpSlotGoesToTheHighestPriority();
 		statusRowsReserveOnlyWhileUnmoved();
 		classicLookPacksAsTheOfficial();
@@ -627,6 +631,120 @@ public final class HudStackSmokeTest {
 			refused = true;
 		}
 		check(refused, "only a member of a stack that goes down has one");
+	}
+
+	// the skill bar keeps its whole band under the bars above it, but nothing beside the crosshair moves it: not what only the
+	// empty end of its band reaches, and Soft and Wet's heat meter, which its bar's end reaches at 427 wide, goes under it
+	private static void theSkillBarKeepsItsPlaceBesideTheCrosshair() {
+		for (int[] size : new int[][] {{480, 270}, {427, 240}}) {
+			HudFrameState frame = frame(size[0], size[1]).withIndicator(AttackIndicatorStatus.CROSSHAIR);
+			String where = " at " + size[0] + "x" + size[1] + ": ";
+			HudSpec speed = HudSpec.builder("jojo_ripples:stand_speed", "jojo_ripples").stack(HudStack.CROSSHAIR_RIGHT, HudTier.PERSISTENT)
+					.box(CoreHudLayout::standSpeed).visible(() -> true).build();
+			HudSpec bar = skillBar(74);
+			HudPacker.Result remote = pack(frame, List.of(bar, speed));
+			check(at(remote, bar.id()).y() == 50 && !remote.pushed(speed.id()), "the speed bar leaves the skill bar its place" + where
+					+ at(remote, bar.id()));
+			HudBox place = new HudBox((size[0] - 15) / 2 - 55, (size[1] - 15) / 2 + 4, 51, 8);
+			HudSpec heat = member("addon:heat", HudStack.CROSSHAIR_LEFT, HudTier.PERSISTENT, place);
+			HudSpec seven = CoreHudLayout.template(CoreHudLayout.SKILL_BAR).box(f -> CoreHudLayout.skillBar(159, 74, false))
+					.reserved(f -> CoreHudLayout.skillBarReserved(74, false)).visible(() -> true).build();
+			HudPacker.Result shooting = pack(frame, List.of(seven, heat));
+			check(at(shooting, seven.id()).y() == 50, "the heat meter leaves the skill bar its place" + where + at(shooting, seven.id()));
+			check(at(shooting, heat.id()).equals(size[0] == 480 ? place : place.at(place.x(), 50 + 74 + 2)),
+					"the heat meter stands beside the bar's end or under it" + where + at(shooting, heat.id()));
+			HudSpec long3 = CoreHudLayout.template(CoreHudLayout.SKILL_BAR).box(f -> CoreHudLayout.skillBar(159, 96, false))
+					.reserved(f -> CoreHudLayout.skillBarReserved(96, false)).visible(() -> true).build();
+			check(at(pack(frame, List.of(long3, heat)), heat.id()).equals(place), "never so low that it leaves the crosshair" + where);
+			HudSpec second = member("addon:heat2", HudStack.CROSSHAIR_LEFT, HudTier.PERSISTENT, place);
+			check(at(pack(frame, List.of(heat, second)), second.id()).equals(place.at(place.x() - 2 - 51, place.y())),
+					"two of them stand side by side" + where);
+		}
+	}
+
+	// King Crimson's countdown and Wall Eyes' bar under the crosshair at 480x270: the empty end of the skill bar's band does not
+	// push them down, and what would push them onto the action bar sends them beside it
+	private static void whatStandsUnderTheCrosshairKeepsOffTheActionBar() {
+		HudFrameState frame = frame(480, 270).withIndicator(AttackIndicatorStatus.CROSSHAIR);
+		HudBox seconds = new HudBox(215, 163, 51, 12);
+		HudSpec countdown = member("addon:countdown", HudStack.CROSSHAIR_BELOW, HudTier.TRANSIENT, seconds);
+		HudSpec bar = skillBar(130);
+		HudPacker.Result packed = pack(frame, List.of(bar, countdown));
+		check(at(packed, bar.id()).bottom() == 180 && at(packed, countdown.id()).equals(seconds),
+				"the countdown keeps its place beside the skill bar's end: " + at(packed, countdown.id()));
+		HudBox strip = new HudBox(165, 151, 150, 16);
+		HudSpec pairing = member("addon:pairing", HudStack.CROSSHAIR_BELOW, HudTier.TRANSIENT, strip);
+		HudSpec clock = member("jojo_ripples:sunset_clock", HudStack.MESSAGES, HudTier.PERSISTENT, new HudBox(195, 175, 90, 9));
+		int foot = HudRefs.crosshairIndicator(frame).bottom();
+		check(at(pack(frame, List.of(pairing)), pairing.id()).equals(strip.at(165, foot + 2)), "alone it goes under the attack indicator");
+		HudBox beside = at(pack(frame, List.of(pairing, clock)), pairing.id());
+		check(beside.equals(strip.at(frame.ref(HudRef.CROSSHAIR).right() + 2, 151)),
+				"with the sunset clock under it, beside the crosshair's foot and not on the action bar: " + beside);
+		HudSpec wall = member("addon:wall", HudStack.TOP_RIGHT, HudTier.PERSISTENT, new HudBox(0, 145, 480, 30));
+		check(at(pack(frame, List.of(pairing, wall)), pairing.id()).equals(strip.at(165, 175 + 2)),
+				"with no place beside, where it went down to: " + at(pack(frame, List.of(pairing, wall)), pairing.id()));
+	}
+
+	// lines that the crosshair holds on the action bar or on a line before them go sideways to where they are clear, beside the
+	// crosshair as high as its area at most: a revolver with five Pistols in one chamber, the training's lines over it
+	private static void linesHeldOnSomethingGoWhereTheyAreClear() {
+		HudFrameState frame = frame(480, 270).withStatus(49, 49).withIndicator(AttackIndicatorStatus.CROSSHAIR);
+		HudBox area = HudPacker.crosshairArea(frame);
+		int top = frame.ref(HudRef.ACTION_BAR).y();
+		HudBox six = new HudBox(187, 270 - 112, 188, 48);
+		HudSpec revolver = member("addon:revolver", HudStack.MESSAGES, HudTier.PERSISTENT, six);
+		HudPacker.Result packed = pack(frame, List.of(revolver));
+		check(at(packed, revolver.id()).equals(new HudBox(area.right() + 2, top - 2 - 48, 188, 48)),
+				"the revolver goes beside the crosshair, over the action bar: " + at(packed, revolver.id()));
+		HudBox high = new HudBox(187, 206 - 80, 188, 80);
+		HudSpec higher = member("addon:higher", HudStack.MESSAGES, HudTier.PERSISTENT, high);
+		check(top - 2 - 80 < area.y() && at(pack(frame, List.of(higher)), higher.id()).equals(high),
+				"one that would rise past the crosshair stays: " + at(pack(frame, List.of(higher)), higher.id()));
+
+		HudFrameState wide = frame(640, 360).withStatus(49, 49).withIndicator(AttackIndicatorStatus.CROSSHAIR);
+		HudSpec own = member(revolver.id(), HudStack.MESSAGES, HudTier.PERSISTENT, new HudBox(267, 226, 188, 48));
+		HudBox done = new HudBox(203, 252, 234, 22);
+		HudSpec lines = member("jojo_ripples:hamon_exercise_done", HudStack.MESSAGES, HudTier.TRANSIENT, done);
+		HudPacker.Result both = pack(wide, List.of(own, lines));
+		check(at(both, own.id()).x() == 267 && at(both, lines.id()).equals(done.at(320 + 16 + 2, 226 - 2 - 22)),
+				"the lines go beside the crosshair, over the revolver that leaves them no room under it: " + at(both, lines.id()));
+	}
+
+	// vanilla's bar and an add-on's row at 480x270: the row goes aside for a bar of the column that would reach the crosshair,
+	// not for what comes and goes, nor for what stands right of the column; a member that ends on the action bar goes aside
+	private static void onlyTheBarsThatStayTakeTheRowsAside() {
+		HudFrameState frame = vanillaBars(480, 270, 1);
+		HudBox area = HudPacker.crosshairArea(frame);
+		HudSpec stamina = member("jojo_ripples:stamina", HudStack.TOP_LEFT, HudTier.PERSISTENT, CoreHudLayout.stamina(false));
+		HudBox tall = new HudBox(126, 22, 228, 84);
+		HudPacker.Result reached = pack(frame, List.of(stamina, bossBarRows(tall)));
+		check(106 + 1 + 16 > area.y() && at(reached, "addon:overtime_bars").equals(tall.at(241 + 4, 22)) && at(reached, stamina.id()).y() == 18,
+				"rows that take the stamina bar onto the crosshair go aside: " + at(reached, "addon:overtime_bars"));
+		HudBox row = new HudBox(126, 22, 228, 14);
+		HudSpec passing = member("addon:passing", HudStack.TOP_LEFT, HudTier.TRANSIENT, new HudBox(4, 100, 160, 40));
+		HudPacker.Result comes = pack(frame, List.of(stamina, bossBarRows(row), skillBar(107), passing));
+		check(at(comes, passing.id()).bottom() > frame.ref(HudRef.ACTION_BAR).y() && at(comes, "addon:overtime_bars").equals(row),
+				"the row stays for one that comes and goes under the skill bar: " + at(comes, "addon:overtime_bars"));
+		HudBox shortRow = new HudBox(200, 22, 100, 14);
+		HudSpec wall = member("addon:wall", HudStack.TOP_LEFT, HudTier.PERSISTENT, new HudBox(251, 28, 229, 165));
+		HudPacker.Result beside = pack(frame, List.of(bossBarRows(shortRow), wall));
+		check(at(beside, wall.id()).bottom() > frame.ref(HudRef.ACTION_BAR).y() && at(beside, "addon:overtime_bars").equals(shortRow),
+				"the row stays for lines right of the bars' column: " + at(beside, "addon:overtime_bars"));
+
+		HudSpec lines = member("addon:lines", HudStack.TOP_LEFT, HudTier.PERSISTENT, new HudBox(303, 12, 60, 175));
+		HudSpec toggles = member("addon:toggles", HudStack.TOP_LEFT, HudTier.TRANSIENT, new HudBox(303, 12, 52, 16));
+		HudPacker.Result low = pack(frame(480, 270), List.of(lines, toggles));
+		check(at(low, toggles.id()).equals(new HudBox(303 - 1 - 52, 12, 52, 16)),
+				"a member that would end on the action bar goes aside: " + at(low, toggles.id()));
+
+		HudFrameState owner = frame(640, 400).withIndicator(AttackIndicatorStatus.CROSSHAIR);
+		HudSpec band = member("addon:a_band", HudStack.TOP_CENTRE, HudTier.PERSISTENT, new HudBox(0, 28, 640, 140));
+		HudSpec left = member("addon:b_left", HudStack.TOP_CENTRE, HudTier.PERSISTENT, new HudBox(0, 172, 260, 30));
+		HudSpec right = member("addon:c_right", HudStack.TOP_CENTRE, HudTier.PERSISTENT, new HudBox(340, 172, 300, 20));
+		HudSpec rows = member("addon:rows", HudStack.TOP_CENTRE, HudTier.TRANSIENT, new HudBox(251, 28, 92, 32));
+		HudPacker.Result highest = pack(owner, List.of(band, left, right, rows));
+		check(at(highest, rows.id()).equals(new HudBox(340, 192 + 4, 92, 32)),
+				"beside the crosshair where it ends highest, not where it is nearest: " + at(highest, rows.id()));
 	}
 
 	// (7)
