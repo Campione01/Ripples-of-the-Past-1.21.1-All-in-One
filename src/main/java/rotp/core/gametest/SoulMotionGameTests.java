@@ -19,6 +19,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.level.block.Block;
@@ -29,8 +30,9 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * The slanted way a soul ascends (SoulAscensionMotion), in a world: chosen once by the blocks round the place of death,
- * straight up in a closed room or under a low ceiling; as fast as 1.16's whatever its life; the same place on the
+ * The slanted way a soul ascends (SoulAscensionMotion), in a world: up and forward, the way its body faced as it died,
+ * steeper over a low wall, along a high one, straight up in a closed room or under a low ceiling; chosen once by the
+ * blocks round the place of death; as fast as 1.16's whatever its life; the same place on the
  * server and on a client, one that begins to track the soul late too; kept in the soul's tag. High over the test
  * structures, where nothing else stands.
  */
@@ -46,25 +48,78 @@ public final class SoulMotionGameTests {
 	private SoulMotionGameTests() {}
 
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
-	public static void soulAscendsBehindItsBodyOrTheMostOpenWay(GameTestHelper helper) {
+	public static void soulAscendsTheWayItsBodyFaced(GameTestHelper helper) {
+		List<String> faults = new ArrayList<>();
+		BlockPos ground = helper.absolutePos(new BlockPos(1, 60, 1));
+		for (int eighth = 0; eighth < 8; eighth++) {
+			float body = 45.0F * eighth;
+			Cow dead = cow(helper, ground, body);
+			// its head turned aside and its look down: the body gives the way
+			dead.setYRot(body + 40.0F);
+			dead.setYHeadRot(body + 40.0F);
+			dead.setXRot(50.0F);
+			SoulEntity soul = new SoulEntity(helper.getLevel(), dead, 200);
+			way(faults, "of a body facing " + body, soul, body, 1.0F);
+			Vec3 forward = SoulAscensionMotion.heading(body);
+			for (int age : new int[] {60, 120, 200}) {
+				Vec3 gone = SoulAscensionMotion.offset(age, 200, soul.getAscendYaw(), soul.getSlant());
+				double ahead = gone.dot(forward);
+				double aside = gone.subtract(forward.scale(ahead)).horizontalDistance();
+				if (ahead < 1.0D || aside > 1.0E-6D || gone.y < 0.03D * age) {
+					faults.add("the soul of a body facing " + body + " is " + ahead + " ahead of it, " + aside
+							+ " aside and " + gone.y + " up at tick " + age + "; up and straight ahead");
+				}
+			}
+			SoulEntity seen = tracked(helper, soul);
+			if (Math.abs(Mth.wrapDegrees(seen.getBodyYaw(1.0F) - body)) > 1.0E-3F) {
+				faults.add("the soul of a body facing " + body + " faces " + seen.getBodyYaw(1.0F)
+						+ "; as the body did");
+			}
+		}
+		helper.assertTrue(faults.isEmpty(), "A soul's way: " + faults);
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void soulKeepsOffAWallBeforeItsBody(GameTestHelper helper) {
 		List<String> faults = new ArrayList<>();
 		BlockPos ground = helper.absolutePos(new BlockPos(1, 60, 1));
 		try (Blocked blocks = new Blocked(helper.getLevel(), ground)) {
-			// it died looking south: behind it is north
-			way(faults, "in an open field", soul(helper, ground, 0.0F), 180.0F, 1.0F);
-			way(faults, "in an open field, turned", soul(helper, ground, 75.0F), -105.0F, 1.0F);
-			// a cliff two blocks behind the body
-			blocks.fill(-11, 0, -11, 11, 15, -2);
+			// it died looking south, straight at a cliff two blocks off
+			blocks.fill(-11, 0, 2, 11, 15, 11);
 			SoulEntity cliff = soul(helper, ground, 0.0F);
-			way(faults, "with a cliff behind it", cliff, -90.0F, 1.0F);
-			// the way is chosen once: the cliff gone, it still ascends to the side
+			way(faults, "with a cliff before it", cliff, 90.0F, 1.0F);
+			free(helper, faults, "with a cliff before it", cliff);
+			// the way is chosen once: the cliff gone, it still ascends along it
 			blocks.close();
-			way(faults, "once the cliff is gone", cliff, -90.0F, 1.0F);
+			way(faults, "once the cliff is gone", cliff, 90.0F, 1.0F);
+			// a corner: the cliff goes round to its right
+			blocks.fill(-11, 0, 2, 11, 15, 11);
+			blocks.fill(-11, 0, -11, -2, 15, 11);
+			SoulEntity corner = soul(helper, ground, 0.0F);
+			way(faults, "in a corner of cliffs", corner, -90.0F, 1.0F);
+			free(helper, faults, "in a corner of cliffs", corner);
+			blocks.close();
+			// walls it can pass over: one of three blocks as it goes, one of four steeper; five lead it along
+			double[][] walls = {{3.0D, 0.0D, 1.0D}, {4.0D, 0.0D, 0.6D}, {5.0D, 90.0D, 1.0D}};
+			for (double[] wall : walls) {
+				blocks.fill(-11, 0, 2, 11, (int) wall[0] - 1, 2);
+				SoulEntity over = soul(helper, ground, 0.0F);
+				String where = "with a wall of " + (int) wall[0] + " before it";
+				way(faults, where, over, (float) wall[1], (float) wall[2]);
+				free(helper, faults, where, over);
+				double crown = SoulAscensionMotion.crownHeight(SoulAscensionMotion.Obstacles.in(helper.getLevel()),
+						over.getAnchor(), over.getAscendYaw(), over.getSlant(), over.getSpan());
+				if (crown != 10.5D) {
+					faults.add(where + " its clouds hang " + crown + " up; at the open sky's 10.5");
+				}
+				blocks.close();
+			}
 			// a room of 5 by 5 by 7 in the rock: high enough to slant, but closed on every side
 			blocks.fill(-11, 0, -11, 11, 15, 11);
 			blocks.clear(-2, 0, -2, 2, 6, 2);
 			SoulEntity room = soul(helper, ground, 0.0F);
-			way(faults, "in a closed room", room, 180.0F, 0.0F);
+			way(faults, "in a closed room", room, 0.0F, 0.0F);
 			double crown = SoulAscensionMotion.crownHeight(SoulAscensionMotion.Obstacles.in(helper.getLevel()),
 					room.getAnchor(), room.getAscendYaw(), room.getSlant(), room.getSpan());
 			if (Math.abs(crown - 6.65D) > 1.0E-9D) {
@@ -286,6 +341,19 @@ public final class SoulMotionGameTests {
 		helper.succeed();
 	}
 
+	// no part of its way leads the soul's middle into a wall
+	private static void free(GameTestHelper helper, List<String> faults, String where, SoulEntity soul) {
+		for (int age = 0; age <= soul.getInitialLifeSpan(); age++) {
+			Vec3 middle = soul.getAnchor().add(0.0D, 0.9D, 0.0D).add(SoulAscensionMotion.offset(age,
+					soul.getInitialLifeSpan(), soul.getAscendYaw(), soul.getSlant()));
+			if (!helper.getLevel().getBlockState(BlockPos.containing(middle)).isAir()) {
+				faults.add(where + " the soul is in the wall at tick " + age + ", "
+						+ middle.subtract(soul.getAnchor()));
+				return;
+			}
+		}
+	}
+
 	private static void way(List<String> faults, String where, SoulEntity soul, float yaw, float slant) {
 		if (SoulAscensionMotion.heading(soul.getAscendYaw()).distanceTo(SoulAscensionMotion.heading(yaw)) > 1.0E-6D
 				|| soul.getSlant() != slant) {
@@ -301,6 +369,7 @@ public final class SoulMotionGameTests {
 		origin.setNoGravity(true);
 		Vec3 pos = Vec3.atBottomCenterOf(ground);
 		origin.moveTo(pos.x, pos.y, pos.z, yaw, 0.0F);
+		origin.setYBodyRot(yaw);
 		return origin;
 	}
 

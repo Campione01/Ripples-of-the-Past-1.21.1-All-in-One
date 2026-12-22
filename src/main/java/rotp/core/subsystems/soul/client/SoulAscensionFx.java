@@ -112,11 +112,14 @@ public final class SoulAscensionFx {
 	}
 
 	private static Site lookUpSite(SoulEntity soul) {
-		double crownHeight = SoulAscensionMotion.crownHeight(SoulAscensionMotion.Obstacles.in(soul.level()),
-				soul.getAnchor(), soul.getAscendYaw(), soul.getSlant(), soul.getSpan());
+		SoulAscensionMotion.Obstacles obstacles = SoulAscensionMotion.Obstacles.in(soul.level());
+		Mode mode = SoulAscensionMotion.mode(obstacles, soul.getAnchor(), soul.getAscendYaw(), soul.getSlant(),
+				soul.getSpan());
+		double crownHeight = SoulAscensionMotion.crownHeight(obstacles, soul.getAnchor(), soul.getAscendYaw(),
+				soul.getSlant(), soul.getSpan());
 		boolean skyless = !soul.level().dimensionType().hasSkyLight();
 		float daylight = soul.level() instanceof ClientLevel level ? (level.getSkyDarken(1.0F) - 0.2F) / 0.8F : 1.0F;
-		return SoulAscensionLook.ascensionSite(soul.getSlant(), crownHeight, skyless, daylight);
+		return SoulAscensionLook.ascensionSite(mode, crownHeight, skyless, daylight);
 	}
 
 	/** Which clouds show their brighter sheets: by ring and number. */

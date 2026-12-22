@@ -16,10 +16,10 @@ import net.minecraft.world.phys.Vec3;
 
 /**
  * The slanted ascension's arithmetic (SoulAscensionMotion): the path, at 1.16's speed whatever the life (0.04 blocks up
- * a tick, 0.032 away, 9 away at most), at rest sideways at both ends; the way it takes, behind the body unless that is
- * barred, then the most open of eight, and straight up where all are or under a low ceiling; the crown and its light
- * slanted over the path's end; the fades near the eye and the light's axis; the pose at each key frame, run at a
- * life's pace before its resolve phase and in that phase's own ticks, and how a player's look leads it.
+ * a tick, 0.032 away, 9 away at most), at rest sideways at both ends; the way it takes, ahead of the body, steeper over
+ * a low wall, else the most open to its sides, and straight up where all are barred or under a low ceiling; the crown
+ * and its light slanted over the path's end; the fades near the eye and the light's axis; the pose at each key frame,
+ * run at a life's pace before its resolve phase and in that phase's own ticks, and how a player's look leads it.
  */
 public final class SoulAscensionMotionSmokeTest {
 	private static final int LIFE = 200;
@@ -142,54 +142,77 @@ public final class SoulAscensionMotionSmokeTest {
 	}
 
 	private static void way() {
-		// it died looking south (yaw 0): behind it is north, -z
-		course("in an open field", OPEN, 0.0F, 180.0F, 1.0F);
-		course("in an open field, turned", OPEN, 30.0F, -150.0F, 1.0F);
-		// a cliff close behind bars the way behind and beside it; the first level way is taken, a quarter turn round
-		course("with a cliff right behind", (x, y, z) -> y < 64 || z <= -2, 0.0F, -90.0F, 1.0F);
-		// the cliff bars one side too: the free diagonal behind
-		course("with a cliff behind and to the west", (x, y, z) -> y < 64 || z <= -2 && x <= 1 || x <= -2, 0.0F, -135.0F,
-				1.0F);
-		// deep in a dead end that is open ahead only
-		course("in a dead end open to the south", (x, y, z) -> y < 64 || z <= 1 && (z < 0 || Math.abs(x) > 0) && y < 90, 0.0F,
-				0.0F, 1.0F);
-		// one point and the sky barred leave 0.75: still behind, although every other way is clear
+		// the way its body faced, whichever that was
+		for (int eighth = 0; eighth < 8; eighth++) {
+			course("in an open field", OPEN, 45.0F * eighth, 45.0F * eighth, 1.0F);
+		}
+		// it died looking north (yaw 180), -z: a cliff close before it bars the way ahead and its diagonals; the first
+		// of its sides is taken, along the cliff
+		course("with a cliff right ahead", (x, y, z) -> y < 64 || z <= -2, 180.0F, -90.0F, 1.0F);
+		// the cliff ends to the east and goes round to the west: the free diagonal ahead
+		course("with a cliff ahead and to the west", (x, y, z) -> y < 64 || z <= -2 && x <= 0 || x <= -2, 180.0F,
+				-135.0F, 1.0F);
+		// deep in a dead end that is open behind only: never back, so straight up, its body as it was
+		course("in a dead end open to the south", (x, y, z) -> y < 64 || z <= 1 && (z < 0 || Math.abs(x) > 0) && y < 90,
+				180.0F, 180.0F, 0.0F);
+		// a wall it meets above its top is no matter; one it would meet below makes its path steeper; a higher one
+		// leads it along
+		course("with a wall of 3 ahead", (x, y, z) -> y < 64 || z == -2 && y < 67, 180.0F, 180.0F, 1.0F);
+		course("with a wall of 4 ahead", (x, y, z) -> y < 64 || z == -2 && y < 68, 180.0F, 180.0F, 0.6F);
+		// the clouds over a path that only a wall makes steeper hang as under the open sky; under a roof they do not
+		Obstacles wall = (x, y, z) -> y < 64 || z == -2 && y < 68;
+		Obstacles porchWall = (x, y, z) -> wall.at(x, y, z) || y == 71;
+		check(SoulAscensionMotion.mode(wall, ANCHOR, 180.0F, 0.6F, SPAN) == Mode.OPEN_SKY
+				&& SoulAscensionMotion.mode(porchWall, ANCHOR, 180.0F, 0.3F, SPAN) == Mode.UNDER_CEILING
+				&& SoulAscensionMotion.mode(wall, ANCHOR, 180.0F, 0.0F, SPAN) == Mode.LOW_CEILING,
+				"over a wall the clouds are " + SoulAscensionMotion.mode(wall, ANCHOR, 180.0F, 0.6F, SPAN)
+						+ ", under a roof too " + SoulAscensionMotion.mode(porchWall, ANCHOR, 180.0F, 0.3F, SPAN)
+						+ ", straight up " + SoulAscensionMotion.mode(wall, ANCHOR, 180.0F, 0.0F, SPAN));
+		course("with a wall of 5 ahead", (x, y, z) -> y < 64 || z == -2 && y < 69, 180.0F, -90.0F, 1.0F);
+		// its face against a step of one block and against a wall of two
+		Vec3 against = new Vec3(0.5D, 64.0D, 0.3D);
+		course("against a step", (x, y, z) -> y < 64 || z == -1 && y < 65, against, 180.0F, 180.0F, 1.0F, SPAN);
+		course("against a cliff", (x, y, z) -> y < 64 || z <= -1, against, 180.0F, -90.0F, 1.0F, SPAN);
+		// a pit of one block by one, three deep and thirty deep
+		course("in a pit of 3", (x, y, z) -> y < 67 && (x != 0 || z != 0 || y < 64), 180.0F, 180.0F, 0.3F);
+		course("in a pit of 30", (x, y, z) -> y < 94 && (x != 0 || z != 0 || y < 64), 180.0F, 180.0F, 0.0F);
+		// one point and the sky barred leave 0.75: still ahead, although every other way is clear
 		Obstacles beam = (x, y, z) -> y < 64 || z == -8 && y == 77 || z == -10 && y == 74;
-		course("with a beam over the clouds behind", beam, 0.0F, 180.0F, 1.0F);
-		course("with two of the way's points barred behind",
-				(x, y, z) -> beam.at(x, y, z) || z == -8 && y == 73, 0.0F, -135.0F, 1.0F);
+		course("with a beam over the clouds ahead", beam, 180.0F, 180.0F, 1.0F);
+		course("with two of the way's points barred ahead",
+				(x, y, z) -> beam.at(x, y, z) || z == -8 && y == 73, 180.0F, -135.0F, 1.0F);
 		// rock all round a cell of 5 by 5 by 4
 		Obstacles cell = (x, y, z) -> !(Math.abs(x) <= 2 && Math.abs(z) <= 2 && y >= 64 && y < 68);
-		course("in a cell in the rock", cell, 0.0F, 180.0F, 0.0F);
-		// the bottom of a shaft: the sky over it, no way aside but a corner
+		course("in a cell in the rock", cell, 180.0F, 180.0F, 0.0F);
+		// the bottom of a shaft: the sky over it, no way aside
 		Obstacles shaft = (x, y, z) -> y < 64 || Math.abs(x) > 1 || Math.abs(z) > 1;
-		course("at the bottom of a shaft", shaft, 0.0F, -135.0F, 0.0F);
+		course("at the bottom of a shaft", shaft, 180.0F, 180.0F, 0.0F);
 		check(SoulAscensionMotion.crownHeight(shaft, ANCHOR, 180.0F, 0.0F, SPAN) == 10.5D,
 				"in a shaft open to the sky the crown hangs "
 						+ SoulAscensionMotion.crownHeight(shaft, ANCHOR, 180.0F, 0.0F, SPAN)
 						+ " up; at the open sky's 10.5");
 		// a wood: half the ways' points barred in every direction leaves less slant, not none
 		Obstacles wood = (x, y, z) -> y < 64 || (x != 0 || z != 0) && y >= 73 && y <= 76;
-		Course under = SoulAscensionMotion.course(wood, ANCHOR, 0.0F, SPAN);
+		Course under = SoulAscensionMotion.course(wood, ANCHOR, 180.0F, SPAN);
 		check(under.slant() > 0.0F && under.slant() < 1.0F && SoulAscensionMotion.mode(under.slant()) == Mode.UNDER_CEILING,
 				"with the clouds' place barred everywhere the course is " + under + "; a smaller slant");
-		// every life's way is open in the open, behind the body; a cliff right behind turns a short life's and a long
+		// every life's way is open in the open, ahead of the body; a cliff right ahead turns a short life's and a long
 		// one's
 		for (int life : LIVES) {
 			Span span = SoulAscensionMotion.span(life);
-			course("in an open field, a soul of " + life + " ticks", OPEN, 0.0F, 180.0F, 1.0F, span);
-			course("with a cliff right behind, a soul of " + life + " ticks", (x, y, z) -> y < 64 || z <= -2, 0.0F,
-					-90.0F, 1.0F, span);
+			course("in an open field, a soul of " + life + " ticks", OPEN, ANCHOR, 180.0F, 180.0F, 1.0F, span);
+			course("with a cliff right ahead, a soul of " + life + " ticks", (x, y, z) -> y < 64 || z <= -2, ANCHOR,
+					180.0F, -90.0F, 1.0F, span);
 		}
 	}
 
 	private static void course(String where, Obstacles obstacles, float yaw, float expectedYaw, float expectedSlant) {
-		course(where, obstacles, yaw, expectedYaw, expectedSlant, SPAN);
+		course(where, obstacles, ANCHOR, yaw, expectedYaw, expectedSlant, SPAN);
 	}
 
-	private static void course(String where, Obstacles obstacles, float yaw, float expectedYaw, float expectedSlant,
-			Span span) {
-		Course course = SoulAscensionMotion.course(obstacles, ANCHOR, yaw, span);
+	private static void course(String where, Obstacles obstacles, Vec3 anchor, float yaw, float expectedYaw,
+			float expectedSlant, Span span) {
+		Course course = SoulAscensionMotion.course(obstacles, anchor, yaw, span);
 		Vec3 way = SoulAscensionMotion.heading(course.ascendYaw());
 		Vec3 expected = SoulAscensionMotion.heading(expectedYaw);
 		check(way.distanceTo(expected) < 1.0E-6D && course.slant() == expectedSlant, where + " a soul that died looking "
@@ -210,7 +233,7 @@ public final class SoulAscensionMotionSmokeTest {
 			int life = (int) roof[1];
 			Span span = SoulAscensionMotion.span(life);
 			Obstacles room = (x, by, z) -> by < 64 || by == y;
-			Course course = SoulAscensionMotion.course(room, ANCHOR, 0.0F, span);
+			Course course = SoulAscensionMotion.course(room, ANCHOR, 180.0F, span);
 			double crown = SoulAscensionMotion.crownHeight(room, ANCHOR, course.ascendYaw(), course.slant(), span);
 			Mode mode = SoulAscensionMotion.mode(course.slant());
 			Mode expected = roof[2] == 0.0D ? Mode.LOW_CEILING : roof[2] < 1.0D ? Mode.UNDER_CEILING : Mode.OPEN_SKY;
@@ -221,15 +244,15 @@ public final class SoulAscensionMotionSmokeTest {
 							+ end + ", the crown " + crown + " up, " + mode + "; expected " + roof[2] + ", " + roof[3]
 							+ ", " + expected);
 		}
-		// open over the body, a roof from two blocks behind it on: the way under the roof counts
+		// open over the body, a roof from two blocks before it on: the way under the roof counts
 		Obstacles porch = (x, y, z) -> y < 64 || y == 70 && z <= -2;
-		Course under = SoulAscensionMotion.course(porch, ANCHOR, 0.0F, SPAN);
+		Course under = SoulAscensionMotion.course(porch, ANCHOR, 180.0F, SPAN);
 		double porchCrown = SoulAscensionMotion.crownHeight(porch, ANCHOR, under.ascendYaw(), under.slant(), SPAN);
 		check(SoulAscensionMotion.mode(under.slant()) == Mode.UNDER_CEILING && Math.abs(porchCrown - 5.4D) < 1.0E-9D,
 				"with a roof 6 up over the way alone the course is " + under + ", its crown " + porchCrown
 						+ "; under that ceiling");
 		// a hillside: the ground two blocks higher three blocks along the way is no ceiling
-		course("on a hillside", (x, y, z) -> y < 64 || z <= -2 && y < 66, 0.0F, 180.0F, 1.0F);
+		course("on a hillside", (x, y, z) -> y < 64 || z <= -2 && y < 66, 180.0F, 180.0F, 1.0F);
 	}
 
 	private static void crown() {
@@ -389,9 +412,7 @@ public final class SoulAscensionMotionSmokeTest {
 		check(SoulAscensionMotion.headYaw(170.0F, -120.0F) == -55.0F && SoulAscensionMotion.headYaw(-175.0F, 175.0F) == 10.0F,
 				"a head turns " + SoulAscensionMotion.headYaw(170.0F, -120.0F) + " and "
 						+ SoulAscensionMotion.headYaw(-175.0F, 175.0F) + " from the body; -55 at most, 10");
-		// the body faces back to the place of death and follows only a look past a head's turn
-		check(SoulAscensionMotion.restingBodyYaw(180.0F) == 0.0F && SoulAscensionMotion.restingBodyYaw(-150.0F) == 30.0F,
-				"a soul that ascends north faces " + SoulAscensionMotion.restingBodyYaw(180.0F) + "; back south");
+		// the body faces the way it ascends and follows only a look past a head's turn
 		check(SoulAscensionMotion.bodyYaw(0.0F, 54.0F, 180.0F, 50.0D, 51.0D) == 0.0F
 				&& Math.abs(SoulAscensionMotion.bodyYaw(0.0F, 100.0F, 180.0F, 50.0D, 51.0D) - 10.0F) < 1.0E-3F
 				&& Math.abs(SoulAscensionMotion.bodyYaw(0.0F, -100.0F, 180.0F, 50.0D, 51.0D) + 10.0F) < 1.0E-3F,
@@ -401,12 +422,12 @@ public final class SoulAscensionMotionSmokeTest {
 		float body = 120.0F;
 		float largest = 0.0F;
 		for (int tick = 140; tick < 155; tick++) {
-			float next = SoulAscensionMotion.bodyYaw(body, 170.0F, 180.0F, tick, tick + 1);
+			float next = SoulAscensionMotion.bodyYaw(body, 170.0F, 0.0F, tick, tick + 1);
 			largest = Math.max(largest, Math.abs(next - body));
 			body = next;
 		}
-		check(Math.abs(body) < 1.0E-3F && largest < 13.0F, "as its arms open the body turns back to " + body
-				+ " by at most " + largest + " a tick; to 0 without a jerk");
+		check(Math.abs(body) < 1.0E-3F && largest < 13.0F, "as its arms open the body turns to " + body
+				+ " by at most " + largest + " a tick; to its way, 0, without a jerk");
 	}
 
 	private static void near(String what, Vec3 actual, Vec3 expected) {
