@@ -1,5 +1,7 @@
 package rotp.core.impl.stands.silverchariot;
 
+import javax.annotation.Nullable;
+
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
@@ -19,6 +21,7 @@ import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.powersystem.standpower.entity.StandOffsetFromUser;
 import rotp.core.subsystems.target.ActionTarget;
 
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
@@ -71,6 +74,12 @@ public class SilverChariotRapierLaunchAbility extends StandEntityAbility {
 
 		public RapierLaunchShot(EntityActionType ability) {
 			super(ability);
+		}
+
+		@Override
+		@Nullable
+		public InteractionHand getStrikingHand() {
+			return getPerformer() instanceof StandEntity stand ? stand.getSilverChariotRapierHand() : null;
 		}
 
 		@Override
