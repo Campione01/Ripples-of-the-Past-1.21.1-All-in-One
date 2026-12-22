@@ -294,12 +294,12 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 				player.giveExperienceLevels(-1);
 				if (hasXpLevel) {
 					damage /= 10;
-					if (damage * EntityBodyScaleApplier.bodyDamageTaken(entity, virusDamage()) > entity.getHealth()) {
+					if (healthLostTo(entity, damage) > entity.getHealth()) {
 						damage = 0.001F;
 					}
 				}
 			}
-			else if (entity.getHealth() <= damage) {
+			else if (entity.getHealth() <= healthLostTo(entity, damage)) {
 				cocoRefused = refuseCocoVirusIfHeld(entity);
 				stopEffectOnGaveStand = !cocoRefused && giveStandToMobFromVirus(entity, amplifier);
 				if (cocoRefused || stopEffectOnGaveStand || BossLikeEntities.is(entity)) {
@@ -335,6 +335,11 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 		}
 	}
 
+	// what the virus takes with this damage: a small body loses more to it
+	private float healthLostTo(LivingEntity target, float damage) {
+		return damage * EntityBodyScaleApplier.bodyDamageTaken(target, virusDamage());
+	}
+
 	private DamageSource virusDamage() {
 		return DamageUtil.make(level, ModDamageTypes.STAND_ARROW_VIRUS);
 	}
@@ -360,7 +365,7 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 		float baseDamage = baseDamage(amplifier);
 		boolean stopEffect = false;
 
-		if (entity.getHealth() > baseDamage) {
+		if (entity.getHealth() > healthLostTo(entity, baseDamage)) {
 			hurtWithVirus(entity, baseDamage);
 		}
 		else {

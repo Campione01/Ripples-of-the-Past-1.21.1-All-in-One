@@ -43,6 +43,7 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameType;
@@ -64,6 +65,7 @@ public final class StandArrowVirusGameTests {
 	private static final float EPS = 1.0E-3F;
 	private static final int TURTLES = 24;
 	private static final String BOSS_GIVER_TAG = "rotp_boss_arrow_virus_gametest";
+	private static final String NO_EXTRA_DAMAGE_TAG = "rotp_arrow_virus_gametest_no_extra_damage";
 	private static final String ROLL_COUNT = "BossArrowVirusGameTestRolls";
 	private static final ResourceLocation BOSS_GIVER_OWNER = JojoMod.resLoc("boss_arrow_virus_gametest");
 
@@ -95,7 +97,7 @@ public final class StandArrowVirusGameTests {
 
 			@Override
 			public float extraDamage(StandVirusMobGiverContext context) {
-				return 10.0F;
+				return context.target().getTags().contains(NO_EXTRA_DAMAGE_TAG) ? 0.0F : 10.0F;
 			}
 		});
 	}
@@ -241,6 +243,37 @@ public final class StandArrowVirusGameTests {
 		}
 		finally {
 			turtles.forEach(Entity::discard);
+		}
+		helper.succeed();
+	}
+
+	// a body of half the size loses twice as much to the same virus: the roll comes before the hit that would kill it
+	@GameTest(template = "empty", timeoutTicks = 40, batch = "small_mob_virus")
+	public static void smallMobRollsForItsStandBeforeTheVirusKillsIt(GameTestHelper helper) {
+		LivingEntity cow = createGiverMob(helper, EntityType.COW, 10.0F);
+		LivingEntity turtle = (LivingEntity) ModEntityTypes.COCO_JUMBO_TURTLE.get().create(helper.getLevel());
+		try {
+			cow.getAttribute(Attributes.SCALE).setBaseValue(0.5);
+			cow.addTag("meteorite_guaranteed");
+			// a giver's extra damage comes after the roll as well, and would kill the cow at any size
+			cow.addTag(NO_EXTRA_DAMAGE_TAG);
+			pierceGiverMob(helper, cow);
+			// the arrow's strain deals 7.5, 15 to this cow
+			tick(cow, 10);
+			helper.assertTrue(cow.isAlive() && cow.getPersistentData().getInt(ROLL_COUNT) == 1 && StandPower.get(cow).hasPower(),
+					"A small mob with a giver: health " + cow.getHealth() + ", rolls " + cow.getPersistentData().getInt(ROLL_COUNT));
+
+			turtle.getAttribute(Attributes.SCALE).setBaseValue(0.5);
+			turtle.setHealth(2.0F);
+			StandVirusEffect.onNearbyVirusSource(turtle);
+			// the strain every mob survives deals 1.5, 3 to this turtle
+			tick(turtle, 10);
+			helper.assertTrue(turtle.isAlive() && StandPower.get(turtle).hasPower(),
+					"A small mob without a giver died of the virus before its roll, health " + turtle.getHealth());
+		}
+		finally {
+			cow.discard();
+			turtle.discard();
 		}
 		helper.succeed();
 	}
