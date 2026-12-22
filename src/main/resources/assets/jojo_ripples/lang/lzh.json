@@ -2363,7 +2363,7 @@
   "jojo.config.standExpMultiplier.tooltip": "行事所得替身歷練之倍。",
   "jojo.config.standResistanceMultiplier": "Stand resistance multiplier",
   "jojo.config.standResistanceMultiplier.tooltip": "Damage resistance multiplier applied to all Stands.",
-  "jojo.config.strictMeleeStandDistance": "近戰嚴距",
+  "jojo.config.strictMeleeStandDistance": "近戰原作嚴距",
   "jojo.config.strictMeleeStandDistance.tooltip": "近戰替身唯於射程之內盡力而擊，出射程至多二格。",
   "jojo.config.limitMeleeStandReach": "近戰距限（八格）",
   "jojo.config.limitMeleeStandReach.tooltip": "近戰替身之拳擊、連打與手控，距使用者至多八格。",

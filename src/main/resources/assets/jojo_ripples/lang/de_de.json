@@ -2483,7 +2483,7 @@
   "jojo.config.standExpMultiplier.tooltip": "Im Spiel verdiente Stand-EP werden hiermit multipliziert.",
   "jojo.config.standResistanceMultiplier": "Stand-Resistenzfaktor",
   "jojo.config.standResistanceMultiplier.tooltip": "Schadensresistenz aller Stands wird hiermit multipliziert.",
-  "jojo.config.strictMeleeStandDistance": "Strikte Nahkampf-Distanz",
+  "jojo.config.strictMeleeStandDistance": "Strikte Original-Nahkampfdistanz",
   "jojo.config.strictMeleeStandDistance.tooltip": "Nahkampf-Stands schlagen nur in Reichweite voll zu und reichen höchstens 2 Blöcke weiter.",
   "jojo.config.strictMeleeStandDistance.hover": "Jenseits der Reichweite halbiert sich Kraft pro Block bis auf ein Zehntel. Fernsteuerung hält denselben Abstand.\nAus: kürzere Stands behalten 85 % bis Nutzer-Reichweite und schwächen sich bis zum Maximum auf ein Viertel.\nVerfolgungen und Fähigkeiten mit eigener Reichweite bleiben unberührt.",
   "jojo.config.limitMeleeStandReach": "Nahkampf-Limit (8 Blöcke)",

@@ -3032,7 +3032,7 @@
   "jojo.config.standExpMultiplier.tooltip": "Multiplicador de la Stand EXP ganada al jugar.",
   "jojo.config.standResistanceMultiplier": "Multiplicador de resistencia de Stand",
   "jojo.config.standResistanceMultiplier.tooltip": "La resistencia al daño de todos los Stands se multiplica por este valor.",
-  "jojo.config.strictMeleeStandDistance": "Distancia de melé estricta",
+  "jojo.config.strictMeleeStandDistance": "Distancia de melé canónica estricta",
   "jojo.config.strictMeleeStandDistance.tooltip": "Los Stands cuerpo a cuerpo golpean con toda su fuerza solo dentro de su alcance y llegan como mucho 2 bloques más allá.",
   "jojo.config.strictMeleeStandDistance.hover": "Más allá del alcance, la fuerza cae a la mitad por bloque hasta un décimo. El control manual queda limitado a la misma distancia.\nDesactivado: un Stand más corto que el alcance de su usuario conserva el 85% hasta ese alcance y luego baja a un cuarto en su alcance máximo.\nNo afecta a persecuciones ni habilidades con alcance propio.",
   "jojo.config.limitMeleeStandReach": "Límite de alcance cuerpo a cuerpo (8 bloques)",

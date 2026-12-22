@@ -169,6 +169,7 @@ public final class CoreFrontendTextSmokeTest {
 	private static void ownerRequests() {
 		List<String> missed = new ArrayList<>();
 		achievementText(missed);
+		meleeSettingName(missed);
 		require(missed.isEmpty(), String.join("\n", missed));
 	}
 
@@ -181,6 +182,19 @@ public final class CoreFrontendTextSmokeTest {
 		check(missed, "所謂命運，不過是沉睡的奴隸……而我們解放了它……這就是勝利……".equals(text(tw, "advancements.jojo.sleeping_slave.description"))
 				&& "所谓命运，不过是沉睡的奴隶……而我们解放了它……这就是胜利……".equals(text(cn, "advancements.jojo.sleeping_slave.description")),
 				"the achievement says the owner's sentence");
+	}
+
+	// the owner's name for the setting; the other languages say the distance of the original work too
+	private static void meleeSettingName(List<String> missed) {
+		String key = "jojo.config.strictMeleeStandDistance";
+		check(missed, "近戰型替身嚴格原作距離".equals(text(lang("zh_tw"), key)) && "近战型替身严格原作距离".equals(text(lang("zh_cn"), key))
+				&& "Strict canon melee distance".equals(text(lang("en_us"), key)), "the owner's setting name");
+		Map<String, String> canon = Map.ofEntries(Map.entry("de_de", "original"), Map.entry("fr_fr", "canon"),
+				Map.entry("es_es", "canónica"), Map.entry("es_ve", "canónica"), Map.entry("it_it", "canonica"),
+				Map.entry("pt_br", "canônica"), Map.entry("ru_ru", "канонич"), Map.entry("uk_ua", "канонічн"),
+				Map.entry("ja_jp", "原作"), Map.entry("ko_kr", "원작"), Map.entry("lzh", "原作"));
+		canon.forEach((locale, word) -> check(missed, text(lang(locale), key).toLowerCase().contains(word),
+				locale + ": the setting name leaves out the original work: " + text(lang(locale), key)));
 	}
 
 	private static void check(List<String> missed, boolean condition, String message) {

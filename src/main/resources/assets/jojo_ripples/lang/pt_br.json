@@ -2362,7 +2362,7 @@
   "jojo.config.standExpMultiplier.tooltip": "Multiplicador da Stand EXP ganha jogando.",
   "jojo.config.standResistanceMultiplier": "Stand resistance multiplier",
   "jojo.config.standResistanceMultiplier.tooltip": "Damage resistance multiplier applied to all Stands.",
-  "jojo.config.strictMeleeStandDistance": "Distância corpo a corpo estrita",
+  "jojo.config.strictMeleeStandDistance": "Distância corpo a corpo canônica estrita",
   "jojo.config.strictMeleeStandDistance.tooltip": "Stands corpo a corpo só atacam com força total dentro do alcance e chegam no máximo 2 blocos além dele.",
   "jojo.config.limitMeleeStandReach": "Limite de alcance corpo a corpo (8 blocos)",
   "jojo.config.limitMeleeStandReach.tooltip": "Socos, rajadas e controle manual dos Stands corpo a corpo alcançam no máximo 8 blocos do usuário.",

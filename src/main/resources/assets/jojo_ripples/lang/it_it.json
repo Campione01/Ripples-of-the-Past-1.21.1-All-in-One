@@ -2354,7 +2354,7 @@
   "jojo.config.standExpMultiplier.tooltip": "Moltiplicatore della Stand EXP ottenuta giocando.",
   "jojo.config.standResistanceMultiplier": "Stand resistance multiplier",
   "jojo.config.standResistanceMultiplier.tooltip": "Damage resistance multiplier applied to all Stands.",
-  "jojo.config.strictMeleeStandDistance": "Distanza di mischia rigorosa",
+  "jojo.config.strictMeleeStandDistance": "Distanza di mischia canonica rigorosa",
   "jojo.config.strictMeleeStandDistance.tooltip": "Gli Stand da mischia colpiscono a piena forza solo entro la loro portata e arrivano al massimo 2 blocchi oltre.",
   "jojo.config.limitMeleeStandReach": "Limite di portata in mischia (8 blocchi)",
   "jojo.config.limitMeleeStandReach.tooltip": "Pugni, raffiche e controllo manuale degli Stand da mischia arrivano al massimo a 8 blocchi dal loro utente.",

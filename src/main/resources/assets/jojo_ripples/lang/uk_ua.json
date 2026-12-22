@@ -3032,7 +3032,7 @@
   "jojo.config.standExpMultiplier.tooltip": "Множник Stand EXP, отриманого у грі.",
   "jojo.config.standResistanceMultiplier": "Множник стійкості Станду",
   "jojo.config.standResistanceMultiplier.tooltip": "Опір шкоді всіх Стандів множиться на це число.",
-  "jojo.config.strictMeleeStandDistance": "Сувора дистанція ближнього бою",
+  "jojo.config.strictMeleeStandDistance": "Сувора канонічна дистанція ближнього бою",
   "jojo.config.strictMeleeStandDistance.tooltip": "Станди ближнього бою б'ють на повну силу лише в межах дальності й дістають щонайбільше на 2 блоки за її межі.",
   "jojo.config.strictMeleeStandDistance.hover": "За межами дальності сила падає вдвічі за кожен блок, до десятої частки. Ручне керування обмежене тією самою відстанню.\nВимк.: Станд, коротший за досяжність власника, зберігає 85% у межах досяжності й слабшає до чверті на крайній межі.\nПереслідування й навички зі своєю дальністю не зачіпаються.",
   "jojo.config.limitMeleeStandReach": "Межа дальності ближнього бою (8 блоків)",

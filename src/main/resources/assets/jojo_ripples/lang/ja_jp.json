@@ -3032,7 +3032,7 @@
   "jojo.config.standExpMultiplier.tooltip": "プレイで得るStand EXPの倍率。",
   "jojo.config.standResistanceMultiplier": "スタンド耐性倍率",
   "jojo.config.standResistanceMultiplier.tooltip": "すべてのスタンドのダメージ耐性に掛ける倍率。",
-  "jojo.config.strictMeleeStandDistance": "近接距離の厳格化",
+  "jojo.config.strictMeleeStandDistance": "近接型の原作距離厳守",
   "jojo.config.strictMeleeStandDistance.tooltip": "近接型スタンドは射程内でのみ全力で攻撃でき、射程の外は最大2ブロックまでしか届かない。",
   "jojo.config.strictMeleeStandDistance.hover": "射程を超えると1ブロックごとに威力が半減し、最低1割まで落ちる。手動操作も同じ距離まで。\nオフ：本体のリーチより短いスタンドはリーチ内なら85%を保ち、最大射程で4分の1まで落ちる。\n追撃や固有射程を持つ技には影響しない。",
   "jojo.config.limitMeleeStandReach": "近接射程の上限（8ブロック）",

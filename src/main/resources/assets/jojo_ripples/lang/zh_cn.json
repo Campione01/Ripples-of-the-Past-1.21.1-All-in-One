@@ -2492,7 +2492,7 @@
   "jojo.config.standExpMultiplier.tooltip": "游戏中获得的替身经验乘以此值。",
   "jojo.config.standResistanceMultiplier": "替身抗性倍率",
   "jojo.config.standResistanceMultiplier.tooltip": "所有替身的伤害抗性乘以此值。",
-  "jojo.config.strictMeleeStandDistance": "严格近战距离",
+  "jojo.config.strictMeleeStandDistance": "近战型替身严格原作距离",
   "jojo.config.strictMeleeStandDistance.tooltip": "近战替身只在射程内全力攻击，最多打到射程外 2 格。",
   "jojo.config.strictMeleeStandDistance.hover": "超出射程后，每格减少一半力量，最低一成。手动控制也只能走到同样的距离。\n关闭时：射程短于使用者触及距离的替身，在此距离内保持 85%，之后到最远距离减弱到四分之一。\n追击与自带射程的技能不受影响。",
   "jojo.config.limitMeleeStandReach": "近战距离上限（8 格）",

@@ -2483,7 +2483,7 @@
   "jojo.config.standExpMultiplier.tooltip": "플레이 중 얻는 스탠드 경험치에 이 값을 곱합니다.",
   "jojo.config.standResistanceMultiplier": "스탠드 저항 배율",
   "jojo.config.standResistanceMultiplier.tooltip": "모든 스탠드의 피해 저항에 이 값을 곱합니다.",
-  "jojo.config.strictMeleeStandDistance": "엄격한 근거리 사거리",
+  "jojo.config.strictMeleeStandDistance": "엄격한 원작 근거리 사거리",
   "jojo.config.strictMeleeStandDistance.tooltip": "근거리 스탠드는 사거리 안에서만 최대 위력을 내며, 사거리 밖은 최대 2블록까지만 닿습니다.",
   "jojo.config.strictMeleeStandDistance.hover": "사거리를 넘어가면 1블록마다 위력이 절반씩 떨어져 최소 1/10까지 감소합니다. 원격 조작도 같은 거리로 제한됩니다.\n꺼짐: 본체의 손이 닿는 거리보다 짧은 스탠드는 그 거리까지 85%를 유지하고, 최대 거리에서는 1/4로 약해집니다.\n추격이나 자체 사거리가 있는 스킬은 영향을 받지 않습니다.",
   "jojo.config.limitMeleeStandReach": "근거리 사거리 상한 (8블록)",
