@@ -184,6 +184,7 @@ public final class CoreFrontendTextSmokeTest {
 		spanishTexts(missed);
 		hudLayoutPage(missed);
 		ascensionSpelling(missed);
+		unfinishedMarks(missed);
 		require(missed.isEmpty(), String.join("\n", missed));
 	}
 
@@ -254,6 +255,26 @@ public final class CoreFrontendTextSmokeTest {
 		for (String key : List.of("jojo.config.soulAscension", "jojo.config.soulAscension.tooltip",
 				"jojo_ripples.config.client.soulAscensionStyle", "jojo_ripples.config.client.soulAscensionStyle.tooltip")) {
 			check(missed, text(tw, key).contains("昇天"), "zh_tw " + key + " lacks the owner's 昇天: " + text(tw, key));
+		}
+	}
+
+	// finished features carry no unfinished-work mark
+	private static void unfinishedMarks(List<String> missed) {
+		Pattern mark = Pattern.compile("WIP|開發中|开发中|開発中|개발 중|en desarrollo");
+		List<String> finished = new ArrayList<>(List.of("jojo_ripples.menu.player.clothes", "block.jojo_ripples.sewing_machine",
+				"jojo_ripples.config.client.standMotionTilt", "hamon.techniques.tab", "hamon.technique.no_reset_warning.2_tmp"));
+		for (String skill : List.of("afterimages", "clacker_volley", "rope_trap", "satiporoja_scarf", "snake_muffler", "syo_barrage",
+				"scarlet_overdrive")) {
+			finished.add("hamonSkill." + skill + ".name");
+		}
+		for (String locale : LOCALES) {
+			if (SMALL_LOCALES.contains(locale)) {
+				continue;
+			}
+			JsonObject lang = lang(locale);
+			for (String key : finished) {
+				check(missed, !lang.has(key) || !mark.matcher(lang.get(key).getAsString()).find(), locale + " " + key + " is marked unfinished");
+			}
 		}
 	}
 
