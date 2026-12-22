@@ -3,6 +3,7 @@ package rotp.core.client;
 import javax.annotation.Nullable;
 
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.entity_puppetcontrol.EntityComponentController;
 import rotp.core.subsystems.entity_puppetcontrol.client.ClientEntityController;
 import rotp.core.subsystems.entity_puppetcontrol.client.mob.ClientMobController;
 import rotp.core.subsystems.entity_puppetcontrol.client.stand.ClientStandController;
@@ -63,7 +64,7 @@ public final class ClientProxy {
 		else if ("stand".equals(controllerType) && target instanceof StandEntity stand) {
 			ClientEntityController.setInstance(new ClientStandController(stand));
 		}
-		else if ("mob".equals(controllerType) && target instanceof LivingEntity) {
+		else if (EntityComponentController.TYPE_MOB.equals(controllerType) && target instanceof LivingEntity) {
 			ClientEntityController.setInstance(new ClientMobController(target));
 		}
 		else if (ClientEntityController.isBeingControlledByClient(target)) {
@@ -71,6 +72,13 @@ public final class ClientProxy {
 		}
 	}
 	
+	/** The creature this client steers struck or shot and cannot do it again for so long. */
+	public static void showSteeredMobRest(int ticks) {
+		if (ClientEntityController.getInstance() instanceof ClientMobController controller) {
+			controller.showRest(ticks);
+		}
+	}
+
 	public static Iterable<Entity> getEntities(Level level) {
 		return ((ClientLevel) level).entitiesForRendering();
 	}

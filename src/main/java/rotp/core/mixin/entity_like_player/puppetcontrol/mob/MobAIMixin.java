@@ -8,7 +8,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import rotp.core.subsystems.entity_puppetcontrol.EntityComponentController;
-import rotp.core.subsystems.entity_puppetcontrol.mob.HardcodedMobControlCommands;
+import rotp.core.subsystems.entity_puppetcontrol.mob.SteeredMob;
 
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -16,10 +16,7 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.Level;
 
 @Mixin(Mob.class)
-public abstract class MobAIMixin extends LivingEntity implements HardcodedMobControlCommands.KeepRMBState {
-	public boolean jojo_ripples$controllerHoldingRMB = false;
-	@Override public boolean jojo_ripples$isHoldingRMB() { return jojo_ripples$controllerHoldingRMB; }
-	@Override public void jojo_ripples$setIsHoldingRMB(boolean isHoldingRMB) { this.jojo_ripples$controllerHoldingRMB = isHoldingRMB; }
+public abstract class MobAIMixin extends LivingEntity {
 
 	protected MobAIMixin(EntityType<? extends LivingEntity> entityType, Level level) {
 		super(entityType, level);
@@ -36,10 +33,12 @@ public abstract class MobAIMixin extends LivingEntity implements HardcodedMobCon
 
 	@Inject(method = "serverAiStep", at = @At("HEAD"), cancellable = true)
 	public void jojo_ripples$manualMobControl(CallbackInfo ci) {
-		if (!level().isClientSide()) {
+		if (SteeredMob.stepInsteadOfAi((Mob) (LivingEntity) this)) {
+			ci.cancel();
+		}
+		else if (!level().isClientSide()) {
 			EntityComponentController controller = EntityComponentController.getCurrentController(this);
 			if (controller != null && controller.suppressControlledEntity()) {
-				HardcodedMobControlCommands.serverTickControlledMob((Mob) (LivingEntity) this, jojo_ripples$controllerHoldingRMB);
 				ci.cancel();
 			}
 		}

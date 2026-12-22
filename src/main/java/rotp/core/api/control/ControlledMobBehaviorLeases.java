@@ -839,19 +839,13 @@ public final class ControlledMobBehaviorLeases {
 					&& mob.getSensing().hasLineOfSight(target)) {
 				ticksUntilNextAttack = adjustedTickDelay(20);
 				mob.swing(InteractionHand.MAIN_HAND);
-				hurtTarget(target);
+				if (mob.getAttributes().hasAttribute(Attributes.ATTACK_DAMAGE)) {
+					mob.doHurtTarget(target);
+				}
+				else {
+					strikeUnarmed(mob, target);
+				}
 			}
-		}
-
-		private void hurtTarget(LivingEntity target) {
-			if (mob.getAttributes().hasAttribute(Attributes.ATTACK_DAMAGE)) {
-				mob.doHurtTarget(target);
-				return;
-			}
-			// Passive species lack the vanilla melee attribute.
-			float size = Math.max(mob.getBbWidth(), mob.getBbHeight());
-			int damage = Mth.clamp(Math.round(2.0F * size), 1, 4);
-			LimitBreakingHits.hurt(target, mob.damageSources().mobAttack(mob), damage);
 		}
 
 		private boolean isValidTarget(
@@ -865,6 +859,13 @@ public final class ControlledMobBehaviorLeases {
 					&& EntitySelector.NO_CREATIVE_OR_SPECTATOR
 							.test(target);
 		}
+	}
+
+	/** The blow of a creature whose species has none (a cow, a villager): 1 to 4 by its size. Server thread. */
+	public static void strikeUnarmed(Mob mob, LivingEntity target) {
+		float size = Math.max(mob.getBbWidth(), mob.getBbHeight());
+		int damage = Mth.clamp(Math.round(2.0F * size), 1, 4);
+		LimitBreakingHits.hurt(target, mob.damageSources().mobAttack(mob), damage);
 	}
 
 	private record SubjectKey(Object scope, UUID subjectId) {}

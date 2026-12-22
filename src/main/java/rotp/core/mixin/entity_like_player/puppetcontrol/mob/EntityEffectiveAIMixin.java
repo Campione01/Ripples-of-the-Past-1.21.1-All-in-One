@@ -8,6 +8,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import rotp.core.subsystems.entity_puppetcontrol.EntityComponentController;
 import rotp.core.subsystems.entity_puppetcontrol.client.ClientEntityController;
+import rotp.core.subsystems.entity_puppetcontrol.mob.SteeredMob;
 
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
@@ -33,7 +34,8 @@ public class EntityEffectiveAIMixin {
 		}
 		else {
 			EntityComponentController controller = EntityComponentController.getCurrentController(thisEntity);
-			if (controller != null && controller.suppressControlledEntity()) {
+			if (controller != null && controller.suppressControlledEntity()
+					&& (controller.getSteeredMob() == null || SteeredMob.isMovedByItsGuide(thisEntity))) {
 				ci.setReturnValue(false);
 			}
 		}

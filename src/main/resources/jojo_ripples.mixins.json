@@ -80,6 +80,10 @@
 	"entity_like_player.npc.PlayerAccessor",
     
 	"entity_like_player.puppetcontrol.mob.MobAIMixin",
+	"entity_like_player.puppetcontrol.mob.BrainSilenceMixin",
+	"entity_like_player.puppetcontrol.mob.SteeredTravelMixin",
+	"entity_like_player.puppetcontrol.mob.SteeredLootingMixin",
+	"entity_like_player.puppetcontrol.mob.SteeredWitchMixin",
 	"entity_like_player.puppetcontrol.mob.EntityEffectiveAIMixin",
 	"entity_like_player.puppetcontrol.syncfix.ServerBypassSyncMotionMixin",
 	"entity_like_player.puppetcontrol.PlayerListBroadcastMixin",
@@ -87,8 +91,9 @@
 	"entity_like_player.puppetcontrol.mob.accessors.EntityFallDamageInvoker",
 	"entity_like_player.puppetcontrol.mob.accessors.MeleeAttackGoalInvoker",
 	"entity_like_player.puppetcontrol.mob.accessors.RangedAttackGoalAccessor",
-	"entity_like_player.puppetcontrol.mob.accessors.PolarBearWarningSoundYesReally",
-	"entity_like_player.puppetcontrol.mob.accessors.SkeletonAccessor",
+	"entity_like_player.puppetcontrol.mob.accessors.FoxInvoker",
+	"entity_like_player.puppetcontrol.mob.accessors.SlimeInvoker",
+	"entity_like_player.puppetcontrol.mob.accessors.BoatInvoker",
 
     "entity_like_player.standuseitems.ProjectileMixin",
 	
@@ -333,13 +338,13 @@
 	"client.controls.KeyMappingMisshapenArmsMixin",
 	"client.lifeshot.ConnectionSensoryOverloadMixin",
 	
-	"entity_like_player.puppetcontrol.mob.MobAILookMixin",
 	"entity_like_player.puppetcontrol.syncfix.ClientPacketListenerMixin",
 	"entity_like_player.puppetcontrol.client.EntityMixinMouseTurn",
 	"entity_like_player.puppetcontrol.client.GameRendererMixin",
 	"entity_like_player.puppetcontrol.client.GameRendererControllerPickMixin",
 	"entity_like_player.puppetcontrol.client.LocalPlayerControllerCameraMixin",
 	"entity_like_player.puppetcontrol.client.GuiAccessor",
+	"entity_like_player.puppetcontrol.client.GuiSteeredMobRestMixin",
 	"entity_like_player.puppetcontrol.client.ScreenEffectRendererStandCameraMixin",
 	"entity_like_player.puppetcontrol.client.ScreenEffectRendererInvoker",
 	"entity_like_player.puppetcontrol.client.GameRendererStandCameraInWallMixin",

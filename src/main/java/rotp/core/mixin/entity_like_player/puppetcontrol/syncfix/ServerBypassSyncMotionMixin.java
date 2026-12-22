@@ -8,6 +8,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import rotp.core.network.s2c.EntitySyncMotionBypassingPacket;
 import rotp.core.subsystems.entity_puppetcontrol.EntityComponentController;
+import rotp.core.subsystems.entity_puppetcontrol.mob.SteeredMob;
 
 import net.minecraft.server.level.ServerEntity;
 import net.minecraft.world.entity.Entity;
@@ -22,7 +23,11 @@ public class ServerBypassSyncMotionMixin {
 			target =  "Lnet/minecraft/world/entity/Entity;hurtMarked:Z", 
 			ordinal = 0))
 	public void jojo_ripples$syncHurtMarkedFlag(CallbackInfo ci) {
-		if (entity.hurtMarked && EntityComponentController.getCurrentController(entity) != null) {
+		SteeredMob steered = entity.hurtMarked ? SteeredMob.of(entity) : null;
+		if (entity.hurtMarked && (steered != null || EntityComponentController.getCurrentController(entity) != null)) {
+			if (steered != null) {
+				steered.judge().expectShovedSteps();
+			}
 			PacketDistributor.sendToPlayersTrackingEntity(this.entity, new EntitySyncMotionBypassingPacket(this.entity.getId(), this.entity.getDeltaMovement()));
 		}
 	}

@@ -17,18 +17,24 @@ import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_puppetcontrol.client.ClientEntityController;
+import rotp.core.subsystems.entity_puppetcontrol.mob.SteeredMob;
 
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 public class EntityComponentController implements TickingEntityData, SynchronizableEntityData {
+	/** The client controller of a creature's body, moved, turned and made to act by its user ({@link SteeredMob}). */
+	public static final String TYPE_MOB = "mob";
+
 	public final Entity thisEntity;
 	@Nullable private LivingEntity controllingEntity;
 	@Nullable private Entity controlTarget;
 	private boolean standControl;
 	public String controllerType;
+	@Nullable private SteeredMob steeredMob;
 	
 	public EntityComponentController(Entity entity) {
 		this.thisEntity = entity;
@@ -52,12 +58,23 @@ public class EntityComponentController implements TickingEntityData, Synchroniza
 	public boolean isStandControl() {
 		return standControl;
 	}
+
+	/** What the steering of this creature keeps while somebody holds its reins; null for any other body. */
+	@Nullable
+	public SteeredMob getSteeredMob() {
+		return steeredMob;
+	}
 		
 
 	@Override
 	public void tick() {
+		if (steeredMob != null) {
+			steeredMob.tick();
+		}
+
 		if (controlTarget != null) {
-			if (!controlTarget.isAlive()) {
+			// the reins do not reach into another world
+			if (!controlTarget.isAlive() || controlTarget.level() != thisEntity.level()) {
 				this.stopControlling();
 				if (thisEntity.level().isClientSide() && thisEntity == ClientProxy.getClientPlayer()) {
 					ClientEntityController.setInstance(null);
@@ -76,10 +93,29 @@ public class EntityComponentController implements TickingEntityData, Synchroniza
 	
 	// TODO sync when the target entity is being newly tracked by another player
 	public void setControlTarget(@Nullable Entity controlTarget, @Nullable String clientControllerType) {
+		assignControlTarget(controlTarget, clientControllerType);
+	}
+
+	/**
+	 * Takes the reins of a body, or says that they were refused: the body is immune, stands in another world, or another
+	 * living being steers it. Refused, nothing has changed. Server thread.
+	 *
+	 * @param clientControllerType which controller the controller's client gets, {@link #TYPE_MOB} for a creature
+	 */
+	public static boolean tryControl(LivingEntity controller, Entity target, String clientControllerType) {
+		EntityComponentController current = getCurrentController(target);
+		LivingEntity holder = current != null ? current.controllingEntity : null;
+		if (target.level() != controller.level() || holder != null && holder != controller && holder.isAlive()) {
+			return false;
+		}
+		return controller.getData(ModDataAttachmentTypes.CONTROLLER.get()).assignControlTarget(target, clientControllerType);
+	}
+
+	private boolean assignControlTarget(@Nullable Entity controlTarget, @Nullable String clientControllerType) {
 		if (thisEntity instanceof LivingEntity controllingEntity) {
 			if (!thisEntity.level().isClientSide() && controlTarget != null && PowerEffectImmunity.isProtected(controlTarget)
 					&& refusesControl(controlTarget, controllingEntity)) {
-				return;
+				return false;
 			}
 			EntityComponentController previous = this.controlTarget == controlTarget && controlTarget != null
 					? getCurrentController(controlTarget) : null;
@@ -100,6 +136,7 @@ public class EntityComponentController implements TickingEntityData, Synchroniza
 				var scope = PowerAbilityScope.current();
 				newTargetComponent.standControl = scope != null && scope.user() == StandUtil.getStandUser(controllingEntity)
 						? scope.powerClass() == PowerClass.STAND : previousStandControl || controllingEntity instanceof StandEntity;
+				newTargetComponent.beginSteering(controllingEntity);
 				if (!thisEntity.level().isClientSide()) {
 					PacketDistributor.sendToPlayersTrackingEntityAndSelf(controlTarget, new SetClientControllerPacket(
 							controlTarget.getId(), thisEntity.getId(), Optional.ofNullable(clientControllerType)));
@@ -113,6 +150,24 @@ public class EntityComponentController implements TickingEntityData, Synchroniza
 			
 			this.controlTarget = controlTarget;
 			this.controllerType = clientControllerType;
+			return true;
+		}
+		return false;
+	}
+
+	private void beginSteering(LivingEntity steering) {
+		endSteering();
+		if (TYPE_MOB.equals(controllerType) && thisEntity instanceof Mob mob) {
+			steeredMob = new SteeredMob(mob, steering);
+			steeredMob.begin();
+		}
+	}
+
+	private void endSteering() {
+		SteeredMob ended = steeredMob;
+		steeredMob = null;
+		if (ended != null) {
+			ended.end();
 		}
 	}
 	
@@ -131,6 +186,7 @@ public class EntityComponentController implements TickingEntityData, Synchroniza
 	}
 
 	public void clearControllingEntity() {
+		endSteering();
 		this.controllingEntity = null;
 		this.controllerType = null;
 		this.standControl = false;
@@ -154,6 +210,9 @@ public class EntityComponentController implements TickingEntityData, Synchroniza
 		if (!thisEntity.level().isClientSide() && controllingEntity != null) {
 			PacketDistributor.sendToPlayer(trackingPlayer, new SetClientControllerPacket(
 					thisEntity.getId(), controllingEntity.getId(), Optional.ofNullable(controllerType)));
+			if (steeredMob != null) {
+				steeredMob.onSeenBy(trackingPlayer);
+			}
 		}
 	}
 	

@@ -1,5 +1,7 @@
 package rotp.core.subsystems.entity_puppetcontrol.client.mob;
 
+import java.util.List;
+
 import javax.annotation.Nullable;
 
 import rotp.core.client.ui.hud_layout.CoreHudLayout;
@@ -14,28 +16,31 @@ import rotp.core.mixin.entity_like_player.puppetcontrol.client.GuiAccessor;
 import rotp.core.subsystems.entity_puppetcontrol.client.ClientEntityController;
 import rotp.core.subsystems.entity_puppetcontrol.client.ItemNameAboveHotbarTimer;
 import rotp.core.subsystems.entity_puppetcontrol.client.stand.StandHudElements.HealthHudTracker;
-import rotp.core.subsystems.entity_puppetcontrol.mob.HardcodedMobControlCommands;
-import rotp.core.subsystems.entity_puppetcontrol.mob.MobControlUtil;
-import rotp.core.subsystems.entity_puppetcontrol.mob.HardcodedMobControlCommands.WitchPotionMode;
+import rotp.core.subsystems.entity_puppetcontrol.mob.MobCommand;
+import rotp.core.subsystems.entity_puppetcontrol.mob.MobSteering.Keys;
+import rotp.core.subsystems.entity_puppetcontrol.mob.SteeredMob;
+import rotp.core.subsystems.entity_puppetcontrol.mob.WitchPotions;
+import rotp.core.subsystems.entity_puppetcontrol.mob.WitchPotions.WitchPotionMode;
 import rotp.core.util.functions.UtilFunctions;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.systems.RenderSystem;
 
 import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.player.Input;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.ai.control.JumpControl;
-import net.minecraft.world.entity.ai.control.MoveControl;
 import net.minecraft.world.entity.monster.Witch;
+import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
@@ -65,26 +70,35 @@ public class ClientMobController extends ClientEntityController {
 	@Override
 	public void onUnset() {
 		NeoForge.EVENT_BUS.unregister(this);
+		LeftOverKeys.takeNote(mc.options);
 	}
+
+	private Keys keys = Keys.NONE;
+	private boolean forwardWasDown;
+	private int ticksSinceForwardTap = DOUBLE_TAP_TICKS;
+	/** Two taps of the forward key within this time make it run, as they do for one's own body. */
+	private static final int DOUBLE_TAP_TICKS = 7;
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public void onInputUpdate(MovementInputUpdateEvent event) {
-		Input clientInput = event.getInput();
-		Mob controlledMob = MobControlUtil.getMobOrMobVehicle(entityAsLiving);
-		
-		// LookControl tick is being cancelled in rotp.core.mixin.entitycontrol.mob.MobAILookMixin
-		
-		Vec3 prev = entityAsLiving.position();
-		MoveControl moveControl = controlledMob.getMoveControl();
-		moveControl.strafe(clientInput.forwardImpulse, clientInput.leftImpulse);
-		prev = entityAsLiving.position().subtract(prev);
-		
-		if (clientInput.jumping) {
-			JumpControl jumpControl = controlledMob.getJumpControl();
-			jumpControl.jump();
+		keys = readKeys(event.getInput());
+		SteeredMob steered = SteeredMob.of(entity);
+		if (steered != null) {
+			steered.drive(keys, SteeredMob.seenBlocks(mc.options.getEffectiveRenderDistance() * 16));
 		}
-        
 		UtilFunctions.wrapYRotationAngles(entityAsLiving);
+	}
+
+	// the impulses would be those of the user's own body, slow while it crawls or sneaks
+	private Keys readKeys(Input input) {
+		float forward = (input.up ? 1.0F : 0.0F) - (input.down ? 1.0F : 0.0F);
+		float left = (input.left ? 1.0F : 0.0F) - (input.right ? 1.0F : 0.0F);
+		boolean tapped = input.up && !forwardWasDown;
+		boolean doubleTap = tapped && ticksSinceForwardTap < DOUBLE_TAP_TICKS;
+		ticksSinceForwardTap = tapped ? 0 : Math.min(ticksSinceForwardTap + 1, DOUBLE_TAP_TICKS);
+		forwardWasDown = input.up;
+		boolean sprint = forward > 0.0F && (keys.sprint() || doubleTap || mc.options.keySprint.isDown());
+		return new Keys(forward, left, input.jumping, input.shiftKeyDown, sprint);
 	}
 	
 	protected boolean lmbHeld;
@@ -95,38 +109,51 @@ public class ClientMobController extends ClientEntityController {
 			setInstance(null);
 			return;
 		}
-		if (mc.screen == null) {
+		boolean inPlay = mc.screen == null;
+		boolean leftClicked = false;
+		boolean rightClicked = false;
+		if (inPlay) {
 			if (witchHotbar != null) {
 				witchHotbar.handleVanillaKeybinds(mc);
 			}
-
-			boolean holdingLMB = mc.options.keyAttack.isDown();
-			boolean holdingRMB = mc.options.keyUse.isDown();
-			
-			if (lmbHeld != holdingLMB) {
-				if (holdingLMB) {
-					PacketDistributor.sendToServer(new ClControlledMobCommandPacket(HardcodedMobControlCommands.CommandType.PRESS_LMB, mc.hitResult));
-				}
-				else {
-					PacketDistributor.sendToServer(new ClControlledMobCommandPacket(HardcodedMobControlCommands.CommandType.RELEASE_LMB));
-				}
+			while (mc.options.keySwapOffhand.consumeClick()) {
+				send(MobCommand.SWAP_HANDS);
 			}
-			if (rmbHeld != holdingRMB) {
-				if (holdingRMB) {
-					PacketDistributor.sendToServer(new ClControlledMobCommandPacket(HardcodedMobControlCommands.CommandType.PRESS_RMB, mc.hitResult));
-				}
-				else {
-					PacketDistributor.sendToServer(new ClControlledMobCommandPacket(HardcodedMobControlCommands.CommandType.RELEASE_RMB));
-				}
+			while (mc.options.keyDrop.consumeClick()) {
+				send(Screen.hasControlDown() ? MobCommand.TOSS_STACK : MobCommand.TOSS_ONE);
 			}
-			
-			while (mc.options.keyAttack.consumeClick()) {}
-			while (mc.options.keyUse.consumeClick()) {}
-			while (mc.options.keyPickItem.consumeClick()) {}
-			
-			this.lmbHeld = holdingLMB;
-			this.rmbHeld = holdingRMB;
+			// a click shorter than a tick is over by now and still counts
+			leftClicked = wasClicked(mc.options.keyAttack);
+			rightClicked = wasClicked(mc.options.keyUse);
+			wasClicked(mc.options.keyPickItem);
 		}
+		lmbHeld = sendButton(lmbHeld, inPlay && (leftClicked || mc.options.keyAttack.isDown()),
+				MobCommand.PRESS_LEFT, MobCommand.RELEASE_LEFT);
+		rmbHeld = sendButton(rmbHeld, inPlay && (rightClicked || mc.options.keyUse.isDown()),
+				MobCommand.PRESS_RIGHT, MobCommand.RELEASE_RIGHT);
+	}
+
+	private static boolean wasClicked(KeyMapping key) {
+		boolean clicked = false;
+		while (key.consumeClick()) {
+			clicked = true;
+		}
+		return clicked;
+	}
+
+	// a button held as a screen opens is let go
+	private boolean sendButton(boolean wasHeld, boolean held, MobCommand press, MobCommand release) {
+		if (held && !wasHeld) {
+			PacketDistributor.sendToServer(new ClControlledMobCommandPacket(press, mc.hitResult));
+		}
+		else if (wasHeld && !held) {
+			send(release);
+		}
+		return held;
+	}
+
+	private static void send(MobCommand command) {
+		PacketDistributor.sendToServer(new ClControlledMobCommandPacket(command));
 	}
 	
 	@SubscribeEvent
@@ -135,22 +162,60 @@ public class ClientMobController extends ClientEntityController {
 		event.setSwingHand(false);
 	}
 
+	/** About what a creature needs from one blow to the next. */
+	private static final float OWN_BLOW_REST_TICKS = 20.0F;
+	private int restTicks;
+	private int restTicksLeft;
+
+	/** The creature struck or shot: the crosshair shows how long it takes until it can again. */
+	public void showRest(int ticks) {
+		if (ticks > restTicksLeft) {
+			restTicks = ticks;
+			restTicksLeft = ticks;
+		}
+	}
+
+	/** For the attack indicator at the crosshair, from 0 to 1: the steered creature's readiness, or else the player's own. */
+	public static float readyShare(float playersOwn) {
+		if (!(getInstance() instanceof ClientMobController controller)) {
+			return playersOwn;
+		}
+		return controller.restTicksLeft > 0 ? 1.0F - (float) controller.restTicksLeft / controller.restTicks : 1.0F;
+	}
+
+	/** Likewise how long a rest is: the sign that somebody is in reach shows only for what strikes slowly. */
+	public static float attackDelayTicks(float playersOwn) {
+		return getInstance() instanceof ClientMobController ? OWN_BLOW_REST_TICKS : playersOwn;
+	}
+
 	@Override
 	public void tick() {
+		if (restTicksLeft > 0) {
+			restTicksLeft--;
+		}
 		if (witchHotbar != null) {
 			witchHotbar.itemName.tick(entityAsLiving.getMainHandItem(), mc);
 		}
-		PacketDistributor.sendToServer(new ClMobControlMovementPacket(entity.getId(), 
-				entity.getX(), entity.getY(), entity.getZ(), 
-				entity.getXRot(), entity.getYRot(), entity.onGround()));
+		SteeredMob steered = SteeredMob.of(entity);
+		if (steered == null) {
+			return;
+		}
+		if (entity.getVehicle() instanceof Boat boat) {
+			steered.lookTo(steered.yRot() + Mth.wrapDegrees(boat.getYRot() - boat.yRotO), steered.xRot());
+		}
+		Mob body = steered.movingBody();
+		steered.holdLook(body);
+		PacketDistributor.sendToServer(new ClMobControlMovementPacket(body.getId(), body.position(),
+				steered.xRot(), steered.yRot(), body.onGround(), keys));
 	}
 	
 	@Override
 	public boolean turn(double yRot, double xRot) {
 		super.turn(yRot, xRot);
-		Mob vehicle = MobControlUtil.getMobOrMobVehicle(entityAsLiving);
-		if (vehicle != this.entity) {
-			vehicle.setYRot(this.entity.getYRot());
+		SteeredMob steered = SteeredMob.of(entity);
+		if (steered != null) {
+			steered.lookTo(entity.getYRot(), entity.getXRot());
+			steered.holdLook(steered.movingBody());
 		}
 		return true;
 	}
@@ -171,7 +236,7 @@ public class ClientMobController extends ClientEntityController {
 
 	@Override
 	public boolean isBeingControlled(Entity entity) {
-		return super.isBeingControlled(entity) || MobControlUtil.getMobOrMobVehicle(this.entity) == entity;
+		return super.isBeingControlled(entity) || entity instanceof Mob && this.entity.getControlledVehicle() == entity;
 	}
 
 	@SubscribeEvent(priority = EventPriority.LOWEST)
@@ -245,9 +310,6 @@ public class ClientMobController extends ClientEntityController {
 			}
 			event.setCanceled(true);
 		}
-//		else if (layerName.equals(VanillaGuiLayers.CROSSHAIR)) {
-//			
-//		}
 	}
 	
 	
@@ -271,27 +333,17 @@ public class ClientMobController extends ClientEntityController {
 		
 		
 		public void onMouseScroll(boolean forward) {
-			ItemStack[] potions = HardcodedMobControlCommands.getWitchPotions(witchPotionMode);
-			if (potions != null) {
-				if (hotbarSlot == null) {
-					setSelectedSlot(forward ? 0 : potions.length - 1);
-				}
-				else {
-					setSelectedSlot(((forward ? hotbarSlot + 1 : hotbarSlot - 1) + potions.length) % potions.length);
-				}
+			int potions = WitchPotions.of(witchPotionMode).size();
+			if (hotbarSlot == null) {
+				setSelectedSlot(forward ? 0 : potions - 1);
+			}
+			else {
+				setSelectedSlot(((forward ? hotbarSlot + 1 : hotbarSlot - 1) + potions) % potions);
 			}
 		}
 
 		public void onNumberKeyPressed(int slot) {
-			ItemStack[] potions = HardcodedMobControlCommands.getWitchPotions(witchPotionMode);
-			if (potions != null) {
-				if (slot >= 0 && slot < potions.length) {
-					setSelectedSlot(slot);
-				}
-				else {
-					setSelectedSlot(null);
-				}
-			}
+			setSelectedSlot(slot >= 0 && slot < WitchPotions.of(witchPotionMode).size() ? slot : null);
 		}
 		
 		public void onFKeyPressed() {
@@ -303,14 +355,10 @@ public class ClientMobController extends ClientEntityController {
 			}
 		}
 		
-		// XXX set them on the client side too, to account for server lag
-		// make sure that the right click will use the correct potion, similarly to net.minecraft.client.multiplayer.MultiPlayerGameMode#ensureHasSentCarriedItem()
-		public void setSelectedSlot(Integer slot) {
+		public void setSelectedSlot(@Nullable Integer slot) {
 			this.hotbarSlot = slot;
-			int networkSlot = slot != null ? HardcodedMobControlCommands
-					.getWitchPotionSlotNumber(witchPotionMode, hotbarSlot) : 127;
-			PacketDistributor.sendToServer(new ClControlledMobCommandPacket(
-					HardcodedMobControlCommands.CommandType.PICK_SLOT, networkSlot));
+			PacketDistributor.sendToServer(new ClControlledMobCommandPacket(MobCommand.PICK_POTION,
+					slot != null ? WitchPotions.slotNumber(witchPotionMode, slot) : WitchPotions.NO_POTION));
 		}
 		
 		public void setPotionMode(WitchPotionMode mode) {
@@ -338,12 +386,11 @@ public class ClientMobController extends ClientEntityController {
 			RenderSystem.disableBlend();
 			int seed = 1;
 
-			ItemStack[] potions = HardcodedMobControlCommands.getWitchPotions(witchPotionMode);
+			List<ItemStack> potions = WitchPotions.of(witchPotionMode);
 			int y = guiGraphics.guiHeight() - 16 - 3;
-			for (int i = 0; i < potions.length; i++) {
+			for (int i = 0; i < potions.size(); i++) {
 				int x = center - halfWidth + 1 + i * 20 + 2;
-				ItemStack item = potions[i];
-				VanillaGuiHelper.renderSlot(guiGraphics, x, y, deltaTracker, witch, item, mc, seed++);
+				VanillaGuiHelper.renderSlot(guiGraphics, x, y, deltaTracker, witch, potions.get(i), mc, seed++);
 			}
 
 			GuiIcon modeSwitcherSprite = switch (witchPotionMode) {
@@ -400,13 +447,11 @@ public class ClientMobController extends ClientEntityController {
 			// a witch holding no drinking potion starts on the splash ones, whether or not her bar is drawn
 			witchPotionMode = heldItem.is(Items.POTION) ? WitchPotionMode.DRINK : WitchPotionMode.SPLASH;
 			if (!heldItem.isEmpty()) {
-				ItemStack[] potions = HardcodedMobControlCommands.getWitchPotions(witchPotionMode);
-				if (potions != null) {
-					for (int i = 0; i < potions.length; i++) {
-						if (ItemStack.matches(potions[i], heldItem)) {
-							hotbarSlot = i;
-							break;
-						}
+				List<ItemStack> potions = WitchPotions.of(witchPotionMode);
+				for (int i = 0; i < potions.size(); i++) {
+					if (ItemStack.matches(potions.get(i), heldItem)) {
+						hotbarSlot = i;
+						break;
 					}
 				}
 			}
