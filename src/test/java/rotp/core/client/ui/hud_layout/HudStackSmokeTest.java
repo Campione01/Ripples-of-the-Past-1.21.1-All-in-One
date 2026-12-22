@@ -2,6 +2,7 @@ package rotp.core.client.ui.hud_layout;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -894,8 +895,8 @@ public final class HudStackSmokeTest {
 	public static final class ServerPack implements Runnable {
 		@Override
 		public void run() {
-			HudFrameState frame = new HudFrameState(480, 270, 2, true, null, 39, 39, true, false, 8, 0, false,
-					HudBox.ofEdges(149, 3, 331, 55), text -> 0);
+			HudFrameState frame = HudFrameState.plain(480, 270, 2, text -> 0).withOffhand(true).withEffects(8, 0)
+					.withBossBars(HudBox.ofEdges(149, 3, 331, 55));
 			List<HudSpec> specs = new ArrayList<>();
 			for (HudStack stack : HudStack.values()) {
 				for (HudTier tier : HudTier.values()) {
@@ -943,6 +944,20 @@ public final class HudStackSmokeTest {
 			missing = e.getMessage();
 		}
 		check(missing == null, "with no attack indicator set the packer needs no client option class: " + missing);
+		for (Class<?> pure : List.of(HudPacker.class, HudPacker.Result.class, HudRefs.class, HudBox.class, HudStack.class, HudTier.class)) {
+			String file = pure.getName().replace('.', '/') + ".class";
+			try (InputStream in = here.getResourceAsStream(file)) {
+				check(!new String(in.readAllBytes(), StandardCharsets.ISO_8859_1).contains("net/minecraft/client/"),
+						"the packer names no client class: " + pure.getSimpleName());
+			}
+			catch (IOException e) {
+				throw new AssertionError(file, e);
+			}
+		}
+		HudFrameState plain = frame(480, 270);
+		check(plain.attackIndicatorAt() == null && plain.withIndicator(AttackIndicatorStatus.OFF).attackIndicatorAt() == null
+				&& plain.withIndicator(AttackIndicatorStatus.CROSSHAIR).attackIndicatorAt() == HudRef.CROSSHAIR
+				&& plain.withIndicator(AttackIndicatorStatus.HOTBAR).attackIndicatorAt() == HudRef.HOTBAR, "the option's three places");
 	}
 
 	private static void check(boolean condition, String message) {

@@ -15,8 +15,6 @@ import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
-import net.minecraft.client.AttackIndicatorStatus;
-
 /**
  * The default layout of one pass: each stack's members placed in order, each kept at its default box unless it comes
  * too close to one placed before it or covers a vanilla box or a box an earlier stack placed. Vanilla's boss bars never
@@ -504,19 +502,10 @@ public final class HudPacker {
 	 */
 	static HudBox crosshairArea(HudFrame frame) {
 		HudBox area = new HudBox(frame.width() / 2 - 16, frame.height() / 2 - 16, 32, 32).union(frame.ref(HudRef.CROSSHAIR));
-		if (indicatorAt(frame, HudRef.CROSSHAIR)) {
+		if (frame.attackIndicatorAt() == HudRef.CROSSHAIR) {
 			area = area.union(HudRefs.crosshairIndicator(frame));
 		}
 		return area;
-	}
-
-	/**
-	 * Whether vanilla's attack indicator shows there (the crosshair, else the hotbar). A dedicated server cannot load the
-	 * option's class: with none set in the frame, nothing here names it.
-	 */
-	private static boolean indicatorAt(HudFrame frame, HudRef place) {
-		return frame.attackIndicator() != null && frame.attackIndicator()
-				== (place == HudRef.CROSSHAIR ? AttackIndicatorStatus.CROSSHAIR : AttackIndicatorStatus.HOTBAR);
 	}
 
 	/** No limit to how far a member may be moved. */
@@ -532,7 +521,7 @@ public final class HudPacker {
 			return NO_REACH;
 		}
 		int foot = frame.ref(HudRef.CROSSHAIR).bottom();
-		if (indicatorAt(frame, HudRef.CROSSHAIR)) {
+		if (frame.attackIndicatorAt() == HudRef.CROSSHAIR) {
 			foot = Math.max(foot, HudRefs.crosshairIndicator(frame).bottom());
 		}
 		return foot;
@@ -639,7 +628,7 @@ public final class HudPacker {
 			case HOTBAR_RIGHT, HOTBAR_LEFT -> {
 				boxes.add(frame.ref(HudRef.HOTBAR));
 				boolean mainSide = (stack == HudStack.HOTBAR_RIGHT) == frame.mainArmRight();
-				if (mainSide && indicatorAt(frame, HudRef.HOTBAR)) {
+				if (mainSide && frame.attackIndicatorAt() == HudRef.HOTBAR) {
 					boxes.add(frame.ref(HudRef.HOTBAR_MAIN));
 				}
 				if (!mainSide && frame.offhandHeld()) {
@@ -652,7 +641,7 @@ public final class HudPacker {
 				HudBox hotbar = frame.ref(HudRef.HOTBAR);
 				boxes.add(HudBox.ofEdges(hotbar.x(), Math.min(hotbar.y(), frame.ref(HudRef.STATUS_TOP).y()), hotbar.right(),
 						hotbar.bottom()));
-				if (indicatorAt(frame, HudRef.HOTBAR)) {
+				if (frame.attackIndicatorAt() == HudRef.HOTBAR) {
 					boxes.add(frame.ref(HudRef.HOTBAR_MAIN));
 				}
 				if (frame.offhandHeld()) {
@@ -662,7 +651,7 @@ public final class HudPacker {
 			case CROSSHAIR_RIGHT, CROSSHAIR_LEFT -> boxes.add(frame.ref(HudRef.CROSSHAIR));
 			case CROSSHAIR_BELOW -> {
 				boxes.add(frame.ref(HudRef.CROSSHAIR));
-				if (indicatorAt(frame, HudRef.CROSSHAIR)) {
+				if (frame.attackIndicatorAt() == HudRef.CROSSHAIR) {
 					boxes.add(HudRefs.crosshairIndicator(frame));
 				}
 			}

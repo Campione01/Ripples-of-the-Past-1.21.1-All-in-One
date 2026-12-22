@@ -11,15 +11,14 @@ import net.minecraft.network.chat.Component;
  * One frame's values, read from the client once per frame (or made up by a test), and the reference boxes that follow
  * from them ({@link HudRefs}).
  */
-public record HudFrameState(int width, int height, int guiScale, boolean mainArmRight, AttackIndicatorStatus attackIndicator,
+public record HudFrameState(int width, int height, int guiScale, boolean mainArmRight, @Nullable AttackIndicatorStatus attackIndicator,
 		int leftHeight, int rightHeight, boolean offhandHeld, boolean jumpableVehicle,
 		int beneficialEffects, int harmfulEffects, boolean demo, @Nullable HudBox bossBars,
 		ToIntFunction<Component> textWidths) implements HudFrame {
 
 	/** A plain screen: right arm, no indicator, one row of hearts, nothing held, no effects and no boss bars. */
 	public static HudFrameState plain(int width, int height, int guiScale, ToIntFunction<Component> textWidths) {
-		return new HudFrameState(width, height, guiScale, true, AttackIndicatorStatus.OFF, 39, 39, false, false, 0, 0, false, null,
-				textWidths);
+		return new HudFrameState(width, height, guiScale, true, null, 39, 39, false, false, 0, 0, false, null, textWidths);
 	}
 
 	@Override

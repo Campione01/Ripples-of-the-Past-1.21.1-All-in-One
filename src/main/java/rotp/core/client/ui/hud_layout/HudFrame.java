@@ -1,5 +1,7 @@
 package rotp.core.client.ui.hud_layout;
 
+import javax.annotation.Nullable;
+
 import net.minecraft.client.AttackIndicatorStatus;
 import net.minecraft.network.chat.Component;
 
@@ -22,7 +24,22 @@ public interface HudFrame {
 
 	boolean mainArmRight();
 
+	/** The player's option, or null for none: a class of the client's, which a dedicated server does not have. */
+	@Nullable
 	AttackIndicatorStatus attackIndicator();
+
+	/**
+	 * Where vanilla's attack indicator shows, {@link HudRef#CROSSHAIR} or {@link HudRef#HOTBAR}, or null for nowhere. The
+	 * layout asks this and never the option: add-ons' GameTests pack on a dedicated server.
+	 */
+	@Nullable
+	default HudRef attackIndicatorAt() {
+		AttackIndicatorStatus option = attackIndicator();
+		if (option == null) {
+			return null;
+		}
+		return option == AttackIndicatorStatus.CROSSHAIR ? HudRef.CROSSHAIR : option == AttackIndicatorStatus.HOTBAR ? HudRef.HOTBAR : null;
+	}
 
 	/** Vanilla's {@code gui.leftHeight} of the last frame: 39 with one row of hearts. */
 	int leftHeight();
