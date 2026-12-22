@@ -640,6 +640,26 @@ public final class RotpAddonApi {
 	public static final String FEATURE_MELEE_REACH_PROFILES_V1 =
 			"melee_reach_profiles_v1";
 
+	/** {@link rotp.core.api.power.AbilityIconCanvas}, {@code Ability#drawAbilityIcon} */
+	public static final String FEATURE_ABILITY_ICON_CANVAS_V1 =
+			"ability_icon_canvas_v1";
+
+	/** {@code rotp.core.api.client.StandSkinViews} */
+	public static final String FEATURE_STAND_SKIN_VIEWS_V1 =
+			"stand_skin_views_v1";
+
+	/** {@link rotp.core.api.world.DimensionNames} */
+	public static final String FEATURE_DIMENSION_NAMES_V1 =
+			"dimension_names_v1";
+
+	/** {@link rotp.core.api.creature.CreatureWornSlots} */
+	public static final String FEATURE_CREATURE_WORN_SLOTS_V1 =
+			"creature_worn_slots_v1";
+
+	/** {@code rotp.core.api.client.AddonSettingsPages} */
+	public static final String FEATURE_ADDON_SETTINGS_PAGES_V1 =
+			"addon_settings_pages_v1";
+
 	public static final Set<String> FEATURES = Set.of(
 			FEATURE_ABILITY_RESOURCE_NAMESPACE_V1,
 			FEATURE_STAND_VISUAL_CONTEXT_V1,
@@ -778,7 +798,12 @@ public final class RotpAddonApi {
 			FEATURE_GOLD_EXPERIENCE_LIVING_HEAL_V1,
 			FEATURE_OVERWRITE_PROVIDERS_V1,
 			FEATURE_LIVING_REVIVAL_BLOCKERS_V1,
-			FEATURE_MELEE_REACH_PROFILES_V1);
+			FEATURE_MELEE_REACH_PROFILES_V1,
+			FEATURE_ABILITY_ICON_CANVAS_V1,
+			FEATURE_STAND_SKIN_VIEWS_V1,
+			FEATURE_DIMENSION_NAMES_V1,
+			FEATURE_CREATURE_WORN_SLOTS_V1,
+			FEATURE_ADDON_SETTINGS_PAGES_V1);
 
 	private RotpAddonApi() {}
 

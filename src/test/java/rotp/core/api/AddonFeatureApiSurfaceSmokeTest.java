@@ -299,6 +299,67 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		}
 		requirePublic("rotp.core.api.fate.LedgerSession", "end", resourceLocation);
 		requirePublic("rotp.core.api.fate.LedgerSession", "exempt", java.util.UUID.class, resourceLocation);
+		verifyPanelsPagesIconsAndNames();
+	}
+
+	private static void verifyPanelsPagesIconsAndNames() {
+		String id = "net.minecraft.resources.ResourceLocation";
+		String component = "net.minecraft.network.chat.Component";
+		String itemStack = "net.minecraft.world.item.ItemStack";
+		String mob = "net.minecraft.world.entity.Mob";
+		String player = "net.minecraft.server.level.ServerPlayer";
+		String side = "rotp.core.config.editor.ConfigEntry$Side";
+
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_ABILITY_ICON_CANVAS_V1), "the ability icon canvas is not advertised");
+		String ability = "rotp.core.powersystem.ability.Ability";
+		String power = "rotp.core.powersystem.Power";
+		String canvas = "rotp.core.api.power.AbilityIconCanvas";
+		requireOverridable(ability, "drawAbilityIcon", power, canvas);
+		// add-ons built before it override and call these two
+		requireOverridable(ability, "renderAbilityIcon", power, "net.minecraft.client.gui.GuiGraphics",
+				"net.minecraft.client.renderer.texture.TextureAtlasSprite", float.class, float.class, int.class);
+		requireOverridable("rotp.core.powersystem.standpower.type.StandType", "makeSkinUIElement", "rotp.core.client.standskin.StandSkin",
+				"rotp.core.client.standskin.StandSkinsScreen", int.class, int.class, int.class, int.class, int.class, boolean.class);
+		requirePublic(canvas, "color");
+		requirePublic(canvas, "icon");
+		requirePublic(canvas, "icon", int.class);
+		requirePublic(canvas, "item", itemStack, "net.minecraft.world.entity.LivingEntity");
+		requirePublic(canvas, "stand", "rotp.core.powersystem.standpower.StandInstance");
+		requirePublic(canvas, "cooldown", float.class);
+		for (String method : new String[] { "graphics", "sprite", "x", "y", "color" }) {
+			requirePublic("rotp.core.api.client.ClientAbilityIconCanvas", method);
+		}
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_SKIN_VIEWS_V1), "a Stand's own skin card is not advertised");
+		requirePublicStatic("rotp.core.api.client.StandSkinViews", "register", id, "rotp.core.api.client.StandSkinViews$Factory");
+
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_DIMENSION_NAMES_V1), "the dimensions' names are not advertised");
+		String dimensions = "rotp.core.api.world.DimensionNames";
+		for (String method : new String[] { "of", "withMod", "key" }) {
+			requirePublicStatic(dimensions, method, id);
+		}
+		requirePublicStatic(dimensions, "words", String.class);
+
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_CREATURE_WORN_SLOTS_V1), "a creature's worn slots are not advertised");
+		String wornSlots = "rotp.core.api.creature.CreatureWornSlots";
+		String wornSlot = wornSlots + "$WornSlot";
+		requirePublicStatic(wornSlots, "register", id, wornSlot);
+		requirePublic(wornSlot, "has", mob);
+		requirePublic(wornSlot, "fits", itemStack);
+		requirePublic(wornSlot, "icon");
+		requirePublic(wornSlot, "name");
+		requirePublic(wornSlot, "get", mob);
+		requirePublic(wornSlot, "mayPut", player, mob);
+		requirePublic(wornSlot, "mayTake", player, mob);
+		requirePublic(wornSlot, "set", player, mob, itemStack);
+
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_ADDON_SETTINGS_PAGES_V1), "an add-on's own settings page is not advertised");
+		requirePublicStatic("rotp.core.api.client.AddonSettingsPages", "register", id, side, component, component,
+				java.util.function.Function.class);
+	}
+
+	private static void requirePublicStatic(String owner, String name, Object... parameters) {
+		requirePublic(owner, name, parameters);
+		check(Modifier.isStatic(find(owner, name, parameters).getModifiers()), owner + "#" + name + " must stay static");
 	}
 
 	// a public subclass an add-on subscribes to, with the public constructor its own tests post one phase by
