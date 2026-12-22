@@ -160,8 +160,7 @@ public class DataDrivenStandsLoader {
 			JsonObject json = dataEntry.getValue();
 			if (hardcodedStands.containsKey(standId)) {
 				// Configure one of the registered Stands.
-				StandType stand = hardcodedStands.get(standId);
-				stand.applyConfig(json);
+				configureOrDefaults(hardcodedStands.get(standId), standId, json);
 			}
 			else {
 				// Create a data-driven Stand.
@@ -172,6 +171,19 @@ public class DataDrivenStandsLoader {
 					JojoMod.getLogger().error("Failed to create Stand {} from data pack", standId, e);
 				}
 			}
+		}
+	}
+
+	/** Whether the Stand took the settings. If one of them cannot be read it takes none, and the log names the Stand. */
+	private static boolean configureOrDefaults(StandType stand, ResourceLocation standId, JsonObject json) {
+		try {
+			stand.applyConfig(json);
+			return true;
+		}
+		catch (RuntimeException e) {
+			stand.restoreDefaults();
+			JojoMod.getLogger().error("Failed to configure Stand {} from data pack; it keeps its built-in settings", standId, e);
+			return false;
 		}
 	}
 
@@ -196,6 +208,7 @@ public class DataDrivenStandsLoader {
 			}
 			else {
 				JojoMod.getLogger().error("Failed to create Stand {} from data pack (base Stand {} is not present)", standId, baseStandId);
+				return;
 			}
 		}
 
@@ -231,7 +244,8 @@ public class DataDrivenStandsLoader {
 	/**
 	 * A registered Stand's files in the world's jojoconfig pack changed (the settings screen's Stands page): its config takes
 	 * the edit as the next /reload reads the files, the Stand is configured again from it, and every player gets the packet
-	 * and the re-application a reload sends. False when the server has no Stand data loaded or knows no such Stand.
+	 * and the re-application a reload sends. False when the server has no Stand data loaded or knows no such Stand, or when
+	 * something in its files cannot be read, so that the Stand has its built-in settings.
 	 */
 	public static boolean applyEditedStand(MinecraftServer server, ResourceLocation standId, Consumer<JsonObject> edit) {
 		StandType stand = JojoRegistries.DEFAULT_STANDS_REG.get(standId);
@@ -248,9 +262,9 @@ public class DataDrivenStandsLoader {
 			loaded.put(standId, config);
 		}
 		stand.restoreDefaults();
-		stand.applyConfig(config);
+		boolean configured = configureOrDefaults(stand, standId, config);
 		syncDatapackTo(server.getPlayerList().getPlayers().stream(), server);
-		return true;
+		return configured;
 	}
 
 	private static void afterConfigApply(MinecraftServer server) {
