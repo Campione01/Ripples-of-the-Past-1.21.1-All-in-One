@@ -26,6 +26,13 @@ public class IconGlyphsCache {
 		return (char) (index + _UTF_16_PCA);
 	}
 
+	/** How far the icon glyph of a code point reaches from its line's text top, {top, bottom}; null for any other one. */
+	@Nullable
+	public static float[] reach(int codePoint) {
+		IconGlyphInfo glyph = codePoint >= _UTF_16_PCA && codePoint <= Character.MAX_VALUE ? get((char) codePoint) : null;
+		return glyph != null ? new float[] { glyph.up, glyph.up + glyph.height } : null;
+	}
+
 	@ApiStatus.Internal
 	@Nullable
 	public static IconGlyphInfo get(char character) {

@@ -45,6 +45,7 @@ public final class CjkWrapSmokeTest {
 		aWrappedLineStartsWithNoSpace();
 		noTextIsDrawnSmaller();
 		everyTextWrapGoesThroughTheCjkWrap();
+		aMouseIconCoversNoTextAt640x400();
 		System.out.println("CjkWrapSmokeTest passed");
 	}
 
@@ -251,6 +252,79 @@ public final class CjkWrapSmokeTest {
 			}
 		}
 		check(offenders.isEmpty(), "a text is still wrapped by vanilla's Font.split: " + offenders);
+	}
+
+	// D-P14A-06: a mouse icon at the end of a Chinese, Japanese or Korean controls text wrapped alone onto the next line, and
+	// its top covered the lower half of the line above. In the skill page's controls box at the owner's 640x400 (the JoJo
+	// menu centred, the box 117x31 with its text 101 wide, drawn by ScrollingText) no icon covers another line's text or
+	// leaves the box; and only those texts hold an icon taller than a line.
+	private static void aMouseIconCoversNoTextAt640x400() throws IOException {
+		check(read("src/main/java/rotp/core/powersystem/standpower/client_screens/StandSkillsScreen.java")
+				.contains("skillControls = new ScrollingText(x + 100, y + 49, 117, 31);"), "the controls box is 117x31");
+		check(read("src/main/java/rotp/core/powersystem/standpower/client_screens/StandSkillsScreen.java")
+				.contains("private static final int CONTROLS_TEXT_WIDTH = 101;"), "the controls text is 101 wide");
+		int boxX = (640 - rotp.core.client.ui.screen_jojomenu.IJojoMenuScreen.DEFAULT_WIDTH) / 2 + 100;
+		int boxY = (400 - rotp.core.client.ui.screen_jojomenu.IJojoMenuScreen.DEFAULT_HEIGHT) / 2 + 49;
+		check(boxX >= 0 && boxX + 117 <= 640 && boxY >= 0 && boxY + 31 <= 400, "the controls box is on the 640x400 screen");
+		// the icons are made as the font loads; here the class is loaded by hand
+		check(rotp.core.client.textsymbols.IconSymbols.RMB_CLICK_LARGE == '\ueafe', "the large right click is U+EAFE");
+		int icons = 0;
+		List<String> onALaterLine = new ArrayList<>();
+		try (Stream<Path> files = Files.list(ROOT.resolve("src/main/resources/assets/jojo_ripples/lang"))) {
+			for (Path file : files.filter(path -> path.toString().endsWith(".json")).sorted().toList()) {
+				String locale = file.getFileName().toString().replace(".json", "");
+				JsonObject lang = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+				for (var entry : lang.entrySet()) {
+					if (!entry.getValue().isJsonPrimitive() || entry.getValue().getAsString().codePoints().noneMatch(CjkWrapSmokeTest::tall)) {
+						continue;
+					}
+					String where = locale + " " + entry.getKey();
+					check(entry.getKey().startsWith("jojo_ripples.skill.") && entry.getKey().endsWith(".controls"),
+							"an icon taller than a line in a text the controls box does not draw: " + where);
+					int[] cps = entry.getValue().getAsString().codePoints().toArray();
+					List<int[]> lines = new ArrayList<>();
+					for (int[] range : CjkWrap.lines(cps, index -> advance(cps[index]), 101)) {
+						lines.add(java.util.Arrays.copyOfRange(cps, range[0], range[1]));
+					}
+					int[] tops = LineRoom.textTops(lines, rotp.core.client.textsymbols.sprite.IconGlyphsCache::reach, 9, 3);
+					// the box draws its text 3 px under its top and scrolls what it does not hold
+					boolean holds = 3 + tops[lines.size()] + 3 <= 31;
+					for (int i = 0; i < lines.size(); i++) {
+						for (int cp : lines.get(i)) {
+							if (!tall(cp)) {
+								continue;
+							}
+							float[] reach = rotp.core.client.textsymbols.sprite.IconGlyphsCache.reach(cp);
+							float top = 3 + tops[i] + reach[0];
+							float bottom = 3 + tops[i] + reach[1];
+							for (int j = 0; j < lines.size(); j++) {
+								check(j == i || bottom <= 3 + tops[j] || top >= 3 + tops[j] + 9,
+										"the icon of line " + (i + 1) + " covers line " + (j + 1) + ": " + where);
+							}
+							check(!holds || top >= 0 && bottom <= 31, "the icon leaves the box: " + where);
+							if (i > 0) {
+								onALaterLine.add(locale);
+							}
+							icons++;
+						}
+					}
+				}
+			}
+		}
+		check(icons > 60 && onALaterLine.containsAll(List.of("zh_cn", "ja_jp", "ko_kr")),
+				"the report's texts are among them: " + icons + " icons, on a later line in " + onALaterLine);
+	}
+
+	// a glyph taller than a line: the large mouse icons
+	private static boolean tall(int cp) {
+		float[] reach = rotp.core.client.textsymbols.sprite.IconGlyphsCache.reach(cp);
+		return reach != null && reach[1] - reach[0] > 9;
+	}
+
+	// the forced unicode font's advances as the HUD contract takes them, an icon's its own
+	private static int advance(int cp) {
+		var icon = cp <= Character.MAX_VALUE ? rotp.core.client.textsymbols.sprite.IconGlyphsCache.get((char) cp) : null;
+		return icon != null ? (int) Math.ceil(icon.getAdvance()) : width(cp);
 	}
 
 	// a call or a method reference
