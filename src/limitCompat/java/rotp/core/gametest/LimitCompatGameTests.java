@@ -61,6 +61,7 @@ import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.util.functions.DamageUtil;
+import server.ghostship.AnchorEntity;
 import server.ghostship.GhostShipMod;
 import server.ghostship.ShipEntity;
 
@@ -380,6 +381,37 @@ public final class LimitCompatGameTests {
 		var handlers = new ArrayList<Consumer<LivingDamageEvent.Pre>>();
 		new GhostShipMod(handlers::add);
 		lateCut(helper, ship, handlers.getFirst(), 50, 10);
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void ghostShipAnchorTakesAStandsBlow(GameTestHelper helper) {
+		try (var scene = new StandHitVisibilityGameTests.Scene(helper, ModStands.HIEROPHANT_GREEN.get())) {
+			var user = (Player) scene.stand.getUser();
+			var emerald = new StandHitVisibilityGameTests.Emerald(scene);
+			try {
+				anchorBlow(helper, scene, "the user's own blow", anchor -> anchor.hurt(user.damageSources().playerAttack(user), HIT));
+				anchorBlow(helper, scene, "the Stand's punch", anchor -> scene.stand.hurtWithStandAttack(anchor, scene.source, HIT));
+				anchorBlow(helper, scene, "the Stand's emerald", emerald::hit);
+			}
+			finally { emerald.discard(); }
+		}
+		helper.succeed();
+	}
+
+	private static void anchorBlow(GameTestHelper helper, StandHitVisibilityGameTests.Scene scene, String blow, Function<AnchorEntity, Boolean> strike) {
+		var ship = new ShipEntity(scene.level);
+		var anchor = new AnchorEntity(ship);
+		try {
+			helper.assertTrue(!strike.apply(anchor) && anchor.getHealth() == 100 && ship.getHealth() == 600,
+					"The anchor took " + blow + " from a user who is not aboard");
+			ship.boardingAccess.aboard.add((Player) scene.stand.getUser());
+			helper.assertTrue(strike.apply(anchor) && anchor.getHealth() < 100, "The anchor refused " + blow);
+			helper.assertValueEqual(600 - ship.getHealth(), 2 * (100 - anchor.getHealth()), "What the ship took of " + blow);
+		}
+		finally {
+			anchor.discard();
+			ship.discard();
+		}
 	}
 
 	/** A boss whose own mod cuts the hit in the last damage event before it is booked. */

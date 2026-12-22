@@ -25,6 +25,7 @@
     "modcompat.WinefoxHealthMixin",
     "modcompat.AscendedOneCapMixin",
     "modcompat.GhostShipCutMixin",
+    "modcompat.GhostShipAnchorMixin",
 	"damage.LivingEntityMixin",
 	"damage.LivingEntityHurtCooldownPiercingMixin",
 	"damage.MobEffectInstanceStandDamageScopeMixin",
