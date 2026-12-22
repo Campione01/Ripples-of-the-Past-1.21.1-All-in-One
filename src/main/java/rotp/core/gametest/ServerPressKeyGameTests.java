@@ -38,7 +38,8 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 /**
  * AbilityInput.keyPressMob presses without a key, for a mob or for a player whose Stand moves by another's will. The id it
  * takes for the key was counted up from 1, and a player's keys are small numbers too: the second press since the server
- * started sat on the left mouse button of the player it was made for.
+ * started sat on the left mouse button of the player it was made for. An id of its own for every press also means that
+ * nothing may be kept of one that is over: a mob that fights for hours would carry thousands.
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -79,6 +80,8 @@ public final class ServerPressKeyGameTests {
 					"The user's own click let go of the guard the server holds: " + scene.action());
 			AbilityInput.keyRelease(held.keyId, scene.user);
 			helper.assertTrue(!scene.guards() && scene.held() == null, "The server could not let go of its own hold: " + scene.action());
+			helper.assertTrue(scene.user.getData(ModDataAttachmentTypes.ENTITY_ABILITY_INPUT.get()).latestInputGeneration(held.keyId) == 0L,
+					"The server's press is over, and its user still remembers it");
 		}
 		helper.succeed();
 	}
