@@ -8,7 +8,10 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Locale;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import javax.imageio.ImageIO;
 
@@ -90,6 +93,7 @@ public final class HudBarsSmokeTest {
 		verifyLengths();
 		verifyHooksAndTints();
 		verifyBothLooksDrawn();
+		verifyPageBars();
 		verifyLayout();
 		verifyClassicLayout();
 		verifyClassicMiniFade();
@@ -668,6 +672,50 @@ public final class HudBarsSmokeTest {
 		require(controls.contains("CoreHudLayout.skillBarReserved(occupiedBox().h(),UiLook.classic())")
 						&& controls.contains("PowerHudControlsElement.SLOT_HEIGHT+2,UiLook.classic());"),
 				"the skill bar packs from the chosen look's place");
+	}
+
+	/**
+	 * A page that shows a power's bar (Hamon's introduction, the vampire's stats) shows the HUD's own: antique bronze with
+	 * the icon in its socket, or the official port's bar at its old place in the classic look. Nothing else draws the
+	 * official bars.
+	 */
+	private static void verifyPageBars() throws IOException {
+		Path root = Path.of(System.getProperty("user.dir")).resolve("src/main/java/rotp/core");
+		Pattern official = Pattern.compile("(?<![\\w.])Bars\\.render");
+		List<String> drawers;
+		try (Stream<Path> files = Files.walk(root)) {
+			drawers = files.filter(file -> file.toString().endsWith(".java")).map(root::relativize)
+					.map(file -> file.toString().replace('\\', '/'))
+					.filter(file -> !file.startsWith("client/ui/hud_power/") && !file.startsWith("gametest/")
+							&& official.matcher(source(file)).find())
+					.sorted().toList();
+		}
+		require(drawers.equals(List.of("impl/powers/hamon/client/HamonIntroScreen.java",
+						"impl/powers/vampirism/client/VampirismStatsScreen.java")),
+				"outside the HUD the official port's bars are drawn by " + drawers);
+		String intro = compact(source("impl/powers/hamon/client/HamonIntroScreen.java"));
+		require(intro.contains("prepareImmediateBlit();if(UiLook.classic()){"
+						+ "Bars.renderHorizontalBarWithTranslucent(gui.pose(),x,y,barFill,translucentFill,"
+						+ "Bars.BAR_HORIZONTAL_FILL,HAMON_COLOR,1.0F);return;}"),
+				"Hamon's introduction draws the official bar in both looks, or no longer in the classic one");
+		require(intro.contains("SteelBars.renderStyled(gui.pose(),barX,barY,newBarLook(SteelBars.HAMON,barFill).reserve(translucentFill));"
+						+ "SteelBars.renderSocket(gui.pose(),barX,barY,SteelBars.Socket.NORMAL,0,PowerHud.HamonEnergy.ICON,"
+						+ "SteelBars.iconTint(barFill,false),SteelBars.Crossbar.NONE);"),
+				"Hamon's introduction does not show the bar the new HUD has: bronze, its reserve, its icon in the socket");
+		require(intro.contains("intsocketRoom=UiLook.classic()?0:SOCKET_ROOM;") && count(intro, "y+=14+socketRoom;") == 2
+						&& count(intro, "y+=16+socketRoom;") == 1,
+				"the introduction's text keeps the official places in the classic look and clears the socket in the new one");
+		String stats = compact(source("impl/powers/vampirism/client/VampirismStatsScreen.java"));
+		require(stats.contains("PaperKit.text(gui,font,bloodText,windowX+(classic?BAR_X:STEEL_LABEL_X),barY-11,PaperKit.INK);"
+						+ "RenderSystem.enableBlend();RenderSystem.defaultBlendFunc();if(classic){"
+						+ "Bars.renderHorizontalBar(gui.pose(),windowX+BAR_X,barY,bloodRatio,Bars.BAR_HORIZONTAL_FILL,"
+						+ "VampirismPowerType.COLOR,1.0F);}else{"),
+				"the vampire's stats draw the official bar in both looks, or no longer in the classic one");
+		require(stats.contains("SteelBars.renderStyled(gui.pose(),barX,barY,newBarLook(SteelBars.VAMPIRE,bloodRatio)"
+						+ ".mark(BarLook.Mark.VAMPIRE_PIN).jewel(data.isHighOnBlood(localPlayer)));"
+						+ "SteelBars.renderSocket(gui.pose(),barX,barY,SteelBars.Socket.NORMAL,0,PowerHud.VampireEnergy.ICON,"
+						+ "SteelBars.iconTint(bloodRatio,false),SteelBars.Crossbar.NONE);"),
+				"the vampire's stats do not show the bar the new HUD has: bronze, the 80 % pin, its icon in the socket");
 	}
 
 	/** The layout's model of the bars (CoreHudLayout) is the R775 bars as drawn. */
