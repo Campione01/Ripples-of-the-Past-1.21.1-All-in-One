@@ -640,6 +640,10 @@ public final class RotpAddonApi {
 	public static final String FEATURE_MELEE_REACH_PROFILES_V1 =
 			"melee_reach_profiles_v1";
 
+	/** {@link rotp.core.api.world.StructureSpreadSettings} */
+	public static final String FEATURE_STRUCTURE_SPREAD_SETTINGS_V1 =
+			"structure_spread_settings_v1";
+
 	public static final Set<String> FEATURES = Set.of(
 			FEATURE_ABILITY_RESOURCE_NAMESPACE_V1,
 			FEATURE_STAND_VISUAL_CONTEXT_V1,
@@ -778,7 +782,8 @@ public final class RotpAddonApi {
 			FEATURE_GOLD_EXPERIENCE_LIVING_HEAL_V1,
 			FEATURE_OVERWRITE_PROVIDERS_V1,
 			FEATURE_LIVING_REVIVAL_BLOCKERS_V1,
-			FEATURE_MELEE_REACH_PROFILES_V1);
+			FEATURE_MELEE_REACH_PROFILES_V1,
+			FEATURE_STRUCTURE_SPREAD_SETTINGS_V1);
 
 	private RotpAddonApi() {}
 

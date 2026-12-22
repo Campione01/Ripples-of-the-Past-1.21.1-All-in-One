@@ -11,6 +11,7 @@ import org.apache.commons.lang3.tuple.Pair;
 import rotp.core.api.stand.StandStatRank;
 import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.api.temporal.TemporalSuspension;
+import rotp.core.api.world.StructureSpreadSettings;
 import rotp.core.subsystems.timestop.TimeStopVehicles;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformState;
@@ -345,6 +346,33 @@ public class JojoModConfig {
 		}
 	}
 
+	/** How rare a structure is, in chunks. The structure set of the same name takes both when a world is opened. */
+	public static final class StructureSpread {
+		public final ConfigValue<Integer> spacing;
+		public final ConfigValue<Integer> separation;
+
+		private StructureSpread(ModConfigSpec.Builder builder, String structureSet, String name, int spacing, int separation) {
+			ModConfigSpec.IntValue spacingValue = builder
+					.comment("At most one per area of this many chunks a side; larger is rarer.",
+							"Counts for new chunks once the world is reopened.")
+					.translation("jojo.config." + name + "SpacingChunks").worldRestart()
+					.defineInRange(name + "SpacingChunks", spacing, 1, StructureSpreadSettings.MAX_SPACING);
+			ModConfigSpec.IntValue separationValue = builder
+					.comment("Minimum distance between two, in chunks. At most the spacing minus 1 is used.")
+					.translation("jojo.config." + name + "SeparationChunks").worldRestart()
+					.defineInRange(name + "SeparationChunks", separation, 0, StructureSpreadSettings.MAX_SPACING - 1);
+			this.spacing = ConfigValue.fromSpec(spacingValue, spacing);
+			this.separation = ConfigValue.fromSpec(separationValue, separation);
+			StructureSpreadSettings.register(ResourceLocation.fromNamespaceAndPath(JojoMod.MOD_ID, structureSet),
+					spacingValue, separationValue);
+		}
+
+		private StructureSpread(int spacing, int separation) {
+			this.spacing = ConfigValue.synced(spacing);
+			this.separation = ConfigValue.synced(separation);
+		}
+	}
+
 	public static boolean isBodyScaleExemptStand(ResourceLocation id) {
 		MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
 		var config = getCommonConfigInstance(server == null || !server.isSameThread()).standBodyScale;
@@ -362,8 +390,11 @@ public class JojoModConfig {
 		public final ConfigValue<Boolean> dropStandDisc;
 		public final ConfigValue<Boolean> playersCanEjectStandDisc;
 		public final ConfigValue<Boolean> hamonTempleSpawn;
+		public final StructureSpread hamonTempleSpread;
 		public final ConfigValue<Boolean> meteoriteSpawn;
+		public final StructureSpread meteoriteSpread;
 		public final ConfigValue<Boolean> pillarManTempleSpawn;
+		public final StructureSpread pillarManTempleSpread;
 		public final ConfigValue<Boolean> skipStandProgression;
 		public final ConfigValue<List<? extends Double>> resolveLvlPoints;
 		public final ConfigValue<Double> standExpMultiplier;
@@ -453,17 +484,20 @@ public class JojoModConfig {
 					.define("dropStandDisc", false), false);
 			builder.pop();
 
-			// 1.16 structure toggles; server-side worldgen only, not synced.
+			// 1.16 structure toggles and how rare each structure is; server-side worldgen only, not synced.
 			builder.push("Structures Spawn");
 			hamonTempleSpawn = ConfigValue.fromSpec(
 					builder.translation("jojo.config.hamonTempleSpawn")
 					.define("hamonTempleSpawn", true), true);
+			hamonTempleSpread = new StructureSpread(builder, "hamon_temple", "hamonTemple", 20, 8);
 			meteoriteSpawn = ConfigValue.fromSpec(
 					builder.translation("jojo.config.meteoriteSpawn")
 					.define("meteoriteSpawn", true), true);
+			meteoriteSpread = new StructureSpread(builder, "meteorite", "meteorite", 40, 12);
 			pillarManTempleSpawn = ConfigValue.fromSpec(
 					builder.translation("jojo.config.pillarManTempleSpawn")
 					.define("pillarManTempleSpawn", true), true);
+			pillarManTempleSpread = new StructureSpread(builder, "pillarman_temple", "pillarManTemple", 64, 20);
 			builder.pop();
 
 			builder.push("Stand settings");
@@ -868,8 +902,11 @@ public class JojoModConfig {
 			dropStandDisc = ConfigValue.synced(false);
 			playersCanEjectStandDisc = ConfigValue.synced(false);
 			hamonTempleSpawn = ConfigValue.synced(true);
+			hamonTempleSpread = new StructureSpread(20, 8);
 			meteoriteSpawn = ConfigValue.synced(true);
+			meteoriteSpread = new StructureSpread(40, 12);
 			pillarManTempleSpawn = ConfigValue.synced(true);
+			pillarManTempleSpread = new StructureSpread(64, 20);
 			skipStandProgression = ConfigValue.synced(false);
 			resolveLvlPoints = ConfigValue.synced(defaultResolveLvlPoints());
 			standExpMultiplier = ConfigValue.synced(1.0D);
