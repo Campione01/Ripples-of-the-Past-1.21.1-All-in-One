@@ -109,12 +109,6 @@ public final class HudLayoutContractSmokeTest {
 	/** TWOH's overtime bars as the migration registers them: boss-bar rows under vanilla's. */
 	private static final String OVERTIME_BARS = "rotp_twoh:overtime_bars";
 	private static final Set<String> BOSS_ROWS = Set.of(BOSS_BAR_ROWS, OVERTIME_BARS);
-	/**
-	 * Members of a later stack that a top-left row coming and going still moves, as stacks pack one after another before
-	 * tiers count: the Killer Queen host's eye under the boss bars, which the toggles at 303..355 push down while they show
-	 * on a screen under 742 wide. Known, left as it is.
-	 */
-	private static final Set<String> MOVED_ACROSS_STACKS = Set.of("rotp_zkq:btd_host_eye");
 	private static final List<String> COLUMN = List.of(CoreHudLayout.STAMINA, CoreHudLayout.POWER_ENERGY, CoreHudLayout.STAND_RANGE,
 			CoreHudLayout.STAND_TOGGLES, CoreHudLayout.SKILL_BAR);
 
@@ -459,9 +453,14 @@ public final class HudLayoutContractSmokeTest {
 		specs.add(addon("rotp_tubularbells:bell_status", HudStack.TOP_LEFT, HudTier.PERSISTENT,
 				frame -> new HudBox(251, 28, width("Scent tag 260 s"), 29),
 				() -> ownerStand == OwnerStand.TUBULAR_BELLS));
-		// BtdHostHudLayer.eyeBox: 32 px at (W/2 - 16, 4)
+		// BtdHudPlacement.eyeBox: 32 px at (W/2 - 16, 4), or right of every toggle's row by 4 where centred it would lie on
+		// the row or within 4 of it, so the row coming and going moves it no more
+		HudBox toggleRow = CoreHudLayout.standToggles(StandToggle.values().length, look);
 		specs.add(HudSpec.builder("rotp_zkq:btd_host_eye", "rotp_zkq").anchor(HudAnchor.TOP_CENTRE)
-				.stack(HudStack.TOP_CENTRE, HudTier.PERSISTENT).box(frame -> new HudBox(frame.width() / 2 - 16, 4, 32, 32))
+				.stack(HudStack.TOP_CENTRE, HudTier.PERSISTENT).box(frame -> {
+					int x = frame.width() / 2 - 16;
+					return new HudBox(x < toggleRow.right() + 4 && x + 32 > toggleRow.x() - 4 ? toggleRow.right() + 4 : x, 4, 32, 32);
+				})
 				.visible(() -> hostEye).build());
 		// SunsetHud.box: right-aligned on the first effect row, "Sunset in 05:20, unspent rewards 2"
 		specs.add(HudSpec.builder(LEDGER, "rotp_sugarmountain").anchor(HudAnchor.TOP_RIGHT)
@@ -715,8 +714,7 @@ public final class HudLayoutContractSmokeTest {
 		// the boss-bar stack follows the toggles: only while they would collide does it stand aside (ruling R775-4)
 		HudPacker.Result steady = HudPacker.pack(frame, specs, spec -> spec.visible() && !TRANSIENT.contains(spec.id()), id -> false);
 		Map<String, HudBox> withoutTransient = placed(specs, frame, steady);
-		withoutTransient.forEach((id, box) -> expect(TRANSIENT.contains(id) || BOSS_ROWS.contains(id) || MOVED_ACROSS_STACKS.contains(id)
-						|| box.equals(shown.get(id)),
+		withoutTransient.forEach((id, box) -> expect(TRANSIENT.contains(id) || BOSS_ROWS.contains(id) || box.equals(shown.get(id)),
 				id + " moves when an element that comes and goes in seconds shows", scenario));
 	}
 
