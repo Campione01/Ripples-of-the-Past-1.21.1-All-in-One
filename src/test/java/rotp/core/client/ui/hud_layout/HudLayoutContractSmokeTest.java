@@ -29,8 +29,10 @@ import com.google.gson.JsonParser;
 import net.minecraft.client.AttackIndicatorStatus;
 import rotp.core.client.ui.hud_power.BarReadout;
 import rotp.core.client.ui.hud_power.PowerHud;
+import rotp.core.client.ui.hud_power.PowerHudControlsElement;
 import rotp.core.client.ui.hud_power.ResolveLevelStrip;
 import rotp.core.client.ui.hud_power.ResolvePips;
+import rotp.core.client.ui.hud_power.SkillBarWarnings;
 import rotp.core.client.ui.utils.CjkWrap;
 import rotp.core.config.client.StandToggle;
 
@@ -134,8 +136,8 @@ public final class HudLayoutContractSmokeTest {
 	private static boolean numbersShown = true;
 	private static int overtimeRows;
 	/**
-	 * The skill bar as PowerHudControlsElement builds it: this many key rows over the bar's line with its text line, and,
-	 * in the owner's screen pass, {@link #warningLines} under them.
+	 * The skill bar as PowerHudControlsElement builds it: this many key rows over the bar's line, and, in the owner's screen
+	 * pass, this many warnings ({@link #skillBarHeight}).
 	 */
 	private static int skillBarRows = SKILL_BAR_ROWS;
 	private static int warningLines;
@@ -147,6 +149,8 @@ public final class HudLayoutContractSmokeTest {
 	private static int noticeWidth;
 	private static int statWidth;
 	private static int doneWidth;
+	/** Two of the core's warnings, the longest and another, in each language the sample texts are measured in. */
+	private static final List<List<String>> WARNINGS = new ArrayList<>();
 	private static long checks;
 	private static long failures;
 	private static final Map<String, String> FIRST_FAILURES = new LinkedHashMap<>();
@@ -161,6 +165,7 @@ public final class HudLayoutContractSmokeTest {
 		resolveBoxHoldsWhatItDraws();
 		vanillaBossBarsNeverMove();
 		columnGoesUnderTheBossBars();
+		skillBarKeepsItsHeight();
 		List<String> report = new ArrayList<>();
 		report.add("width\theight\tarm\tpower\tstand\tcase\tid\tdefault\tplaced\tshown");
 		for (int[] size : HudLayoutMathSmokeTest.SIZES) {
@@ -282,8 +287,8 @@ public final class HudLayoutContractSmokeTest {
 	 * and toggles, no boss bar to three and 0 to 2 of TWOH's overtime rows with their titles in each language TWOH ships
 	 * (Tusk's hole hint in each of its own),
 	 * the effect icons from none to two full rows, the Killer Queen eye and the Sugar Mountain ledger, the bar numbers on
-	 * and off, the skill bar at its real size (TWOH's three key rows, two for the others, the bar's line with its text line)
-	 * with no warning under it to two. The same scenes at 480x270. Returns the placed boxes of the review frames' scenes.
+	 * and off, the skill bar at its real size (TWOH's three key rows, two for the others, the bar's line) with no warning to
+	 * two. The same scenes at 480x270. Returns the placed boxes of the review frames' scenes.
 	 */
 	private static List<String> ownerScreensHoldEverything() {
 		long before = checks;
@@ -394,7 +399,7 @@ public final class HudLayoutContractSmokeTest {
 																	+ (togglesShown ? " toggles" : "") + " overtime " + overtime
 																	+ (overtime > 0 || stand == OwnerStand.TUSK ? " " + title[0] : "") + (hostEye ? " eye" : "")
 																	+ (ledger ? " ledger" : "") + (numbers ? "" : " numbers-off")
-																	+ " skill bar " + skillBarHeight();
+																	+ " skill bar " + skillBarHeight(width);
 															run(specs, new Scenario(width, height, power, stand != OwnerStand.NONE, true,
 																	AttackIndicatorStatus.CROSSHAIR, true, effects[0], effects[1], bars, true,
 																	Status.HEARTS_AND_ARMOUR, false, Xp.NONE));
@@ -536,6 +541,8 @@ public final class HudLayoutContractSmokeTest {
 							width(format(lang, "hamon.exercise.all.count.message2.4", "1")))));
 			// the stamina number at its widest for the most stamina, 1000 (BarReadout.width), or its resolve mode word
 			readoutWidth = Math.max(readoutWidth, Math.max(width("1000/1000"), width(format(lang, "ripples_hud.bar_readout.infinite"))));
+			WARNINGS.add(List.of(format(lang, "jojo.message.action_condition.ge_points_boss_empty"),
+					format(lang, "jojo.crazy_diamond_fix.warning", format(lang, "jojo_ripples.skill.barrage"))));
 		}
 		check(rangeWidth > 0 && sunsetWidth > 0 && noticeWidth > 0 && statWidth > 0 && doneWidth > 0, "sample texts found");
 		check(readoutWidth == CoreHudLayout.READOUT_ROOM, "the stamina number's room is CoreHudLayout's: " + readoutWidth);
@@ -579,8 +586,9 @@ public final class HudLayoutContractSmokeTest {
 		BooleanSupplier hamon = () -> now.power() == Power.HAMON;
 		List<HudSpec> specs = new ArrayList<>();
 		boolean look = classic;
-		specs.add(CoreHudLayout.template(CoreHudLayout.SKILL_BAR).box(frame -> CoreHudLayout.skillBar(SKILL_BAR_WIDTH, skillBarHeight(), look))
-				.reserved(frame -> CoreHudLayout.skillBarReserved(skillBarHeight(), look)).visible(anyPower).build());
+		specs.add(CoreHudLayout.template(CoreHudLayout.SKILL_BAR)
+				.box(frame -> CoreHudLayout.skillBar(SKILL_BAR_WIDTH, skillBarHeight(frame.width()), look))
+				.reserved(frame -> CoreHudLayout.skillBarReserved(skillBarHeight(frame.width()), look)).visible(anyPower).build());
 		specs.add(spec(CoreHudLayout.POWER_ICON, frame -> CoreHudLayout.powerIcon(), anyPower));
 		// the classic look draws only the official pips (PowerHud.Resolve.pipsLayout)
 		specs.add(spec(CoreHudLayout.RESOLVE, frame -> CoreHudLayout.resolve(look || now.pips(), look), stand));
@@ -592,7 +600,7 @@ public final class HudLayoutContractSmokeTest {
 				: CoreHudLayout.energy(energy(now.power())), () -> now.power() != Power.NONE));
 		specs.add(spec(CoreHudLayout.STAND_RANGE, frame -> CoreHudLayout.standRange(rangeWidth, true, look), () -> now.stand() && rangeShown));
 		specs.add(spec(CoreHudLayout.STAND_TOGGLES, frame -> look ? CoreHudLayout.classicStandToggles(toggles,
-						now.anyPower() ? CoreHudLayout.skillBar(SKILL_BAR_WIDTH, skillBarHeight(), true).bottom() : -1)
+						now.anyPower() ? CoreHudLayout.skillBar(SKILL_BAR_WIDTH, skillBarHeight(frame.width()), true).bottom() : -1)
 				: CoreHudLayout.standToggles(toggles), () -> now.stand() && togglesShown));
 		specs.add(spec(CoreHudLayout.STAND_FINISHER, CoreHudLayout::finisher, stand));
 		specs.add(spec(CoreHudLayout.WINDUP, CoreHudLayout::windup, anyPower));
@@ -621,12 +629,33 @@ public final class HudLayoutContractSmokeTest {
 	}
 
 	/**
-	 * PowerHudControlsElement: each key row 22, the bar's line 8 under them and 22 tall, its text line (the classic switch
-	 * hint, or the number keys while selecting) 11, and the warnings 4 under all that, 16 each (occupiedBox).
+	 * PowerHudControlsElement: each key row 22, the bar's line 8 under them and 22 tall, in the classic look its text line 11
+	 * (the R775 look has it in the 8 px gap), and 4 under all that the warnings, 16 each, that do not stand beside the key
+	 * rows (occupiedBox, SkillBarWarnings): in the classic look all of them.
 	 */
-	static int skillBarHeight() {
-		int controls = skillBarRows * 22 + 8 + 22 + 11;
-		return warningLines > 0 ? controls + 4 + 16 * warningLines : controls;
+	static int skillBarHeight(int screenWidth) {
+		int controls = skillBarRows * 22 + 8 + 22 + (classic ? 11 : 0);
+		int under = warningLines - (classic ? 0 : warningsBeside(screenWidth));
+		return under > 0 ? controls + 4 + 16 * under : controls;
+	}
+
+	private static final Map<List<Integer>, Integer> BESIDE = new HashMap<>();
+
+	/** How many of the {@link #warningLines} the key rows hold beside them, two slots wide, in the language that holds fewest. */
+	private static int warningsBeside(int screenWidth) {
+		return BESIDE.computeIfAbsent(List.of(screenWidth, skillBarRows, warningLines), key -> {
+			int rowsRight = CoreHudLayout.SKILL_BAR_X + 17 + 2 * PowerHudControlsElement.SLOT_WIDTH + 2;
+			int room = SkillBarWarnings.textRoom(rowsRight, screenWidth);
+			int fewest = room > 0 ? warningLines : 0;
+			for (List<String> texts : room > 0 ? WARNINGS : List.<List<String>>of()) {
+				int[] heights = texts.stream().limit(warningLines).mapToInt(text -> {
+					int[] points = text.codePoints().toArray();
+					return SkillBarWarnings.height(CjkWrap.lines(points, i -> points[i] >= 0x2E80 ? 9 : 6, room).size(), 9);
+				}).toArray();
+				fewest = Math.min(fewest, SkillBarWarnings.beside(heights, skillBarRows * 22));
+			}
+			return fewest;
+		});
 	}
 
 	private static HudSpec spec(String id, HudBoxSource box, BooleanSupplier visible) {
@@ -1116,6 +1145,29 @@ public final class HudLayoutContractSmokeTest {
 			}
 		}
 		classic = false;
+	}
+
+	/**
+	 * The R775 look's skill bar keeps no line it does not draw, and at 640x400 and 480x270 the longest warning stands beside
+	 * the key rows and adds nothing to its height; the classic look keeps the official port's line and rows under the bar.
+	 */
+	private static void skillBarKeepsItsHeight() {
+		for (int rows = 2; rows <= 3; rows++) {
+			skillBarRows = rows;
+			for (int width : new int[] {640, 480}) {
+				warningLines = 0;
+				int bare = skillBarHeight(width);
+				check(bare == rows * 22 + 8 + 22, rows + " key rows and the bar's line at " + width + " wide: " + bare);
+				warningLines = 1;
+				check(skillBarHeight(width) == bare, "the longest warning stands beside " + rows + " key rows at " + width + " wide: "
+						+ skillBarHeight(width));
+				classic = true;
+				check(skillBarHeight(width) == bare + 11 + 4 + 16, "the classic look keeps its text line and the warning under it");
+				classic = false;
+			}
+		}
+		skillBarRows = SKILL_BAR_ROWS;
+		warningLines = 0;
 	}
 
 	// a quiet screen: each default box alone is clear of the vanilla boxes, so packing moves nothing there
