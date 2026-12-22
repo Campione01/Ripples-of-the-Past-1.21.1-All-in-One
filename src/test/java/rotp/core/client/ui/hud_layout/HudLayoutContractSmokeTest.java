@@ -551,9 +551,9 @@ public final class HudLayoutContractSmokeTest {
 		specs.add(HudSpec.builder(SPIN_PROGRESS, "rotp_spin").anchor(HudAnchor.TOP_LEFT).stack(HudStack.TOP_CENTRE, HudTier.TRANSIENT)
 				.box(frame -> new HudBox(251, 28, 92, progressRows * 17 - 2))
 				.visible(() -> addonPower == AddonPower.SPIN && progressRows > 0).build());
-		// UltimateLifeformHud.place: the 1.16 bar at (81, 28) in the classic look, else in the core's energy row
+		// UltimateLifeformHud.place: the 1.16 bar at (81, 28) in the classic look, else the core's big bar in its energy row
 		specs.add(addon("rotp_ul:energy", HudStack.TOP_LEFT, HudTier.PERSISTENT,
-				frame -> look ? new HudBox(81, 28, 210, 8) : new HudBox(CoreHudLayout.BAR_X, CoreHudLayout.ENERGY_Y, 160, 8),
+				frame -> look ? new HudBox(81, 28, 210, 8) : CoreHudLayout.bar(CoreHudLayout.BAR_X, CoreHudLayout.ENERGY_Y, frame.width()),
 				() -> addonPower == AddonPower.ULTIMATE_LIFEFORM));
 		// SpeedwagonEnergyHud.box: "Speedwagon" and its number over a 92 x 7 bar; in the classic look the core's own bar
 		specs.add(addon("rotp_sp:speedwagon_energy", HudStack.TOP_LEFT, HudTier.PERSISTENT,
@@ -742,21 +742,21 @@ public final class HudLayoutContractSmokeTest {
 		specs.add(spec(CoreHudLayout.RESOLVE, frame -> CoreHudLayout.resolve(look || now.pips(), look), stand));
 		// the R775 look's stamina bar packs with its number's room beside it (PowerHud.Stamina.occupiedBox) or under it
 		// (compactBox); the classic one has none
-		specs.add(CoreHudLayout.template(CoreHudLayout.STAMINA).box(frame -> look ? CoreHudLayout.stamina(false, true)
-				: CoreHudLayout.staminaReserved(numbersShown ? readoutWidth : 0))
-				.compact(frame -> look || !numbersShown ? null : CoreHudLayout.staminaCompact(readoutWidth)).visible(stand).build());
+		specs.add(CoreHudLayout.template(CoreHudLayout.STAMINA).box(frame -> look ? CoreHudLayout.stamina(false, true, frame.width())
+				: CoreHudLayout.staminaReserved(numbersShown ? readoutWidth : 0, frame.width()))
+				.compact(frame -> look || !numbersShown ? null : CoreHudLayout.staminaCompact(readoutWidth, frame.width())).visible(stand).build());
 		// the classic energy bar takes the stamina bar's row, or the row under it while that shows (PowerHud.placeClassicRows)
 		specs.add(spec(CoreHudLayout.POWER_ENERGY, frame -> look ? CoreHudLayout.classicEnergy(energy(now.power()), now.stand())
-				: CoreHudLayout.energy(energy(now.power())), () -> now.power() != Power.NONE));
+				: CoreHudLayout.energy(energy(now.power()), false, frame.width()), () -> now.power() != Power.NONE));
 		// PowerHud.StandRange: two lines in the right column, or one row over the header where the screen ends before them
 		specs.add(spec(CoreHudLayout.STAND_RANGE, frame -> {
-			StandRangeLayout at = StandRangeLayout.place(CoreHudLayout.rightColumnX(look), CoreHudLayout.STAMINA_Y, frame.width(), 9,
-					distanceWidth, strengthWidth, percentageWidth);
+			StandRangeLayout at = StandRangeLayout.place(CoreHudLayout.rightColumnX(look, frame.width()), CoreHudLayout.STAMINA_Y,
+					frame.width(), 9, distanceWidth, strengthWidth, percentageWidth);
 			return new HudBox(at.x(), at.y(), at.width(), at.height());
 		}, () -> now.stand() && rangeShown));
 		specs.add(spec(CoreHudLayout.STAND_TOGGLES, frame -> look ? CoreHudLayout.classicStandToggles(toggles,
 						now.anyPower() ? CoreHudLayout.skillBar(SKILL_BAR_WIDTH, skillBarHeight(frame.width()), true).bottom() : -1)
-				: CoreHudLayout.standToggles(toggles), () -> now.stand() && togglesShown));
+				: CoreHudLayout.standToggles(toggles, false, frame.width()), () -> now.stand() && togglesShown));
 		specs.add(spec(CoreHudLayout.STAND_FINISHER, CoreHudLayout::finisher, stand));
 		specs.add(spec(CoreHudLayout.WINDUP, CoreHudLayout::windup, anyPower));
 		specs.add(spec(CoreHudLayout.OUT_OF_BREATH, CoreHudLayout::outOfBreath, hamon));
@@ -1055,34 +1055,33 @@ public final class HudLayoutContractSmokeTest {
 	private static final Map<String, Limit> NO_ROOM = new TreeMap<>();
 	/**
 	 * In how many scenes an element may have no room and how deep: today's, each a known limit of the screen, none of which
-	 * may grow. The skill bar's at 480x270 in the R775 look are TWOH's, whose bar has three key rows, 12 px deep, and those of a
-	 * bar of two key rows with warnings under it, 19 px with the longest French or German one and 54 with the longest two. In
-	 * the classic look they are any Stand's, with the official port's text line and all warnings under the bar. Under boss bars
-	 * that mods draw a bar without warnings may have no room either. TWOH has no overtime rows any more (owner, 12-22): the
-	 * numbers marked "without the rows" are what is left of those that were higher with them.
+	 * may grow. The skill bar's at 480x270 in the R775 look are TWOH's, whose bar has three key rows, and those of a bar
+	 * of two key rows with warnings under it, 51 px deep with the longest two French or German ones. In the classic look they
+	 * are any Stand's, with the official port's text line and all warnings under the bar. Under boss bars that mods draw a bar
+	 * without warnings may have no room either. The numbers are what is left without TWOH's overtime rows (owner, 12-22) and
+	 * with the ability bars of that day, 13 px high and shorter on this screen. The few that rose with those bars say what they
+	 * were: the stamina number stands beside its bar here now, and what is placed after the column finds other places.
 	 */
 	private static final Map<String, Limit> KNOWN_NO_ROOM = Map.ofEntries(
-			Map.entry("At 427x240 no room for jojo_ripples:hamon_exercise_done", new Limit(5664, 45)),
-			Map.entry("At 427x240 no room for jojo_ripples:hamon_training", new Limit(288, 11)),
-			Map.entry("At 427x240 no room for jojo_ripples:skill_bar", new Limit(47520, 33)),
-			Map.entry("At 480x270 no room for jojo_ripples:hamon_exercise_done", new Limit(4590, 26)), // without the rows, was 4986, 60
-			Map.entry("At 480x270 no room for jojo_ripples:hamon_training", new Limit(184, 22)),
-			Map.entry("At 480x270 no room for jojo_ripples:skill_bar", new Limit(24384, 54)), // without the rows, was 58368, 56
-			Map.entry("At 480x270 no room for rotp_rokakaka:exchange_hint", new Limit(160, 15)),
-			Map.entry("At 480x270 no room for rotp_sex_pistols:revolver_ammo", new Limit(2692, 26)),
+			Map.entry("At 427x240 no room for jojo_ripples:hamon_exercise_done", new Limit(4872, 46)), // was 5664, 45
+			Map.entry("At 427x240 no room for jojo_ripples:hamon_training", new Limit(144, 4)),
+			Map.entry("At 427x240 no room for jojo_ripples:skill_bar", new Limit(47520, 28)),
+			Map.entry("At 480x270 no room for jojo_ripples:hamon_exercise_done", new Limit(4240, 26)),
+			Map.entry("At 480x270 no room for jojo_ripples:hamon_training", new Limit(126, 22)),
+			Map.entry("At 480x270 no room for jojo_ripples:skill_bar", new Limit(24224, 51)),
+			Map.entry("At 480x270 no room for rotp_rokakaka:exchange_hint", new Limit(176, 15)), // was 160, 15
+			Map.entry("At 480x270 no room for rotp_sex_pistols:revolver_ammo", new Limit(2108, 26)),
 			Map.entry("At 480x270 no room for rotp_t:hole_hint", new Limit(336, 23)),
-			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:hamon_exercise_done", new Limit(4820, 71)), // without the rows, was 5588
-			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:hamon_training", new Limit(1148, 76)), // without the rows, was 1244
-			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:notifications", new Limit(8, 29)),
-			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:skill_bar", new Limit(38280, 71)), // without the rows, was 80136
-			// none for jojo_ripples:stand_toggles: all 864 were the classic look's with the rows
-			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:sunset_clock", new Limit(600, 26)),
-			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_rokakaka:exchange_hint", new Limit(2666, 35)),
-			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_rokakaka:pairing_bar", new Limit(96, 6)),
-			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_sex_pistols:revolver_ammo", new Limit(7868, 26)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:hamon_exercise_done", new Limit(4664, 72)), // was 4820, 71
+			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:hamon_training", new Limit(962, 70)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:notifications", new Limit(16, 38)), // was 8, 29
+			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:skill_bar", new Limit(34648, 71)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:sunset_clock", new Limit(552, 26)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_rokakaka:exchange_hint", new Limit(2684, 35)), // was 2666, 35
+			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_rokakaka:pairing_bar", new Limit(96, 11)), // was 96, 6
+			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_sex_pistols:revolver_ammo", new Limit(7008, 26)),
 			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_spin:progress", new Limit(48, 19)),
-			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_t:hole_hint", new Limit(1976, 23)),
-			Map.entry("At 640x360 with a mod's own boss bars no room for rotp_t:hole_hint", new Limit(264, 72)));
+			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_t:hole_hint", new Limit(1956, 23)));
 	/** The elements with no room in the scene at hand and how deep each lies, in px. */
 	private static final Map<String, Integer> noRoomHere = new HashMap<>();
 
@@ -1441,26 +1440,27 @@ public final class HudLayoutContractSmokeTest {
 	}
 
 	/**
-	 * At 480x270 eight effect icons start 19 px left of where the stamina number would end: the bar keeps its place with the
-	 * number under it, off the icons, and what is under it goes down by 5. At 640x400, with seven icons, and under two boss
-	 * bars, which take the bar past the icons, the number stays beside the bar.
+	 * At 427x240 eight effect icons start left of where the stamina number would end: the bar keeps its place with the number
+	 * under it, off the icons, and what is under it goes down. With five icons, on wider screens, and under two boss bars, which
+	 * take the bar past the icons, the number stays beside the bar.
 	 */
 	private static void staminaNumberGoesUnderItsBar() {
 		List<HudSpec> specs = coreSpecs();
 		for (int bars = 0; bars <= 2; bars++) {
-			for (int[] size : new int[][] {{480, SMALL_SCREEN, 8}, {480, SMALL_SCREEN, 7}, {640, 400, 8}}) {
+			for (int[] size : new int[][] {{427, 240, 8}, {427, 240, 5}, {480, SMALL_SCREEN, 8}, {640, 400, 8}}) {
 				now = new Scenario(size[0], size[1], Power.HAMON, true, true, AttackIndicatorStatus.CROSSHAIR, true, size[2], 0, bars, false,
 						Status.DEFAULT, false, Xp.NONE);
 				HudFrameState frame = frame(now);
 				HudPacker.Result packed = HudPacker.pack(frame, specs, HudSpec::visible, id -> false);
 				HudBox at = packed.packed().get(CoreHudLayout.STAMINA);
 				String where = " with " + bars + " boss bars and " + size[2] + " icons at " + size[0] + "x" + size[1] + ": " + at;
-				boolean under = size[0] == 480 && size[2] == 8 && bars < 2;
+				boolean under = size[0] == 427 && size[2] == 8 && bars < 2;
 				check(packed.compacted().equals(under ? Set.of(CoreHudLayout.STAMINA) : Set.of()), "the number's place" + where);
 				check(!at.overlaps(frame.ref(HudRef.EFFECTS)), "the stamina bar and its number keep off the icons" + where);
-				int top = bars == 0 ? 12 : frame.ref(HudRef.BOSS_BARS).bottom() + 1;
-				check(at.y() == top && at.right() == (under ? 241 : 299) && at.h() == (under ? 21 : 16), "the stamina bar stays up" + where);
-				check(packed.packed().get(CoreHudLayout.POWER_ENERGY).y() == at.bottom() + 1, "the energy bar right under it" + where);
+				int top = bars == 0 ? 13 : frame.ref(HudRef.BOSS_BARS).bottom() + 1;
+				check(at.y() == top && at.right() == (under ? 217 : size[0] == 640 ? 340 : 276) && at.h() == (under ? 20 : 13), "the stamina bar stays up" + where);
+				check(packed.packed().get(CoreHudLayout.POWER_ENERGY).y() == at.bottom() + 1, "the energy bar right under it" + where
+						+ packed.packed().get(CoreHudLayout.POWER_ENERGY));
 			}
 		}
 	}
