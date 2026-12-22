@@ -33,6 +33,7 @@ import rotp.core.api.control.LivingSwingDurationModifiersSmokeTest;
 import rotp.core.api.control.ControlledEntityCombatLeasesSmokeTest;
 import rotp.core.api.control.ControlledMobBehaviorLeasesSmokeTest;
 import rotp.core.api.control.PlayerOperationPoliciesSmokeTest;
+import rotp.core.api.control.PlayerSteeringSmokeTest;
 import rotp.core.api.healing.CrazyDiamondRestoreExtensionsSmokeTest;
 import rotp.core.api.healing.GoldExperienceExternalHealingTargetsSmokeTest;
 import rotp.core.api.client.vampirism.HungryZombiePoseProvidersSmokeTest;
@@ -686,6 +687,7 @@ public final class RotpAddonApiSmokeTest {
 		CarriedPassengerActionHooksSmokeTest.run();
 		CreeperFuseSuppressionProvidersSmokeTest.run();
 		PlayerOperationPoliciesSmokeTest.run();
+		PlayerSteeringSmokeTest.run();
 		LeapAccessPoliciesSmokeTest.run();
 		RpsCheatRegistrationsSmokeTest.run();
 		RpsCheatStateSmokeTest.run();
