@@ -356,6 +356,7 @@
 	"client.screen.ScreenMixin",
 	"client.screen.CreativeScreenScrollAccessor",
 	"client.screen.ChatScreenSuggestionsAccessor",
+	"client.screen.RecipeBookSearchAccessor",
 	"client.screen.TooltipCjkWrapMixin",
 	"client.screen.KeyMappingMixin",
 	"client.screen.MinecraftMixin",

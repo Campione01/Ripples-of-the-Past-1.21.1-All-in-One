@@ -46,6 +46,7 @@ import rotp.core.client.input.controlscheme.VariationKey.InputModifier;
 import rotp.core.client.input.controlscheme.WheelPressRules;
 import rotp.core.client.input.controlscheme.ClientKey;
 import rotp.core.client.ui.AbilitySelectionWheel;
+import rotp.core.client.ui.ScreenLetsUseWASD;
 import rotp.core.client.ui.hud_power.PowerHud;
 import rotp.core.client.ui.screen_jojomenu.ControlSchemeEditorInput;
 import rotp.core.client.util.functions.ClientUtil;
@@ -189,6 +190,7 @@ public class InputHandler {
 	public void handleKeyBindingsPost(ClientTickEvent.Post event) {
 		forgetModifiersOnFocusLoss();
 		AllControlSchemes.followVariationKey();
+		syncVariationKey(false);
 		ExtraRowControls.row();
 		keepHotbarSelectionsOnUsableSlots();
 		vanillaKeybinds.handleTick();
@@ -391,7 +393,9 @@ public class InputHandler {
 	}
 	
 	public void handleInputEvent(ClientKey key, int action, int modifiers, ICancellableEvent event) {
-		if (input(key, action, modifiers)) {
+		// a letter typed into a container screen's text field is no ability key; a release still ends what the key held
+		boolean typed = action == InputConstants.PRESS && key.type != InputConstants.Type.MOUSE && ScreenLetsUseWASD.isTyping(mc.screen);
+		if (!typed && input(key, action, modifiers)) {
 			event.setCanceled(true);
 		}
 		
@@ -1447,7 +1451,7 @@ public class InputHandler {
 	}
 
 	public boolean isVariationKeyHeld() {
-		return isVariationKeyHeld(modifiersQueue);
+		return isVariationKeyHeld(modifiersQueue) && !ScreenLetsUseWASD.isTypingOverGame(mc.screen);
 	}
 
 	static boolean isVariationKeyHeld(List<Key> modifiersQueue) {

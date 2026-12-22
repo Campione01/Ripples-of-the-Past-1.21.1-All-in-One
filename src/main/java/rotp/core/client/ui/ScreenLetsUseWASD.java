@@ -3,11 +3,17 @@ package rotp.core.client.ui;
 import javax.annotation.Nullable;
 
 import rotp.core.core.JojoMod;
+import rotp.core.mixin.client.screen.RecipeBookSearchAccessor;
 import com.mojang.blaze3d.platform.InputConstants;
 
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.events.ContainerEventHandler;
+import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.recipebook.RecipeBookComponent;
+import net.minecraft.client.gui.screens.recipebook.RecipeUpdateListener;
 import net.minecraft.client.player.Input;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.EventPriority;
@@ -23,8 +29,42 @@ import net.neoforged.neoforge.client.event.InputEvent;
 @EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
 public interface ScreenLetsUseWASD {
 
+	/** Whether the game takes its keys while this screen is open: not while they are typed into a text field. */
 	public static boolean canUseWhenOpen(Screen screen) {
-		return screen instanceof ScreenLetsUseWASD;
+		return screen instanceof ScreenLetsUseWASD && !isTyping(screen);
+	}
+
+	/** Whether this screen would let the game take its keys and a text field has them now. */
+	public static boolean isTypingOverGame(@Nullable Screen screen) {
+		return screen instanceof ScreenLetsUseWASD && isTyping(screen);
+	}
+
+	/** Whether a text field takes the keys now, in any kind of screen. */
+	public static boolean isTyping(@Nullable Screen screen) {
+		if (takesText(screen)) {
+			return true;
+		}
+		RecipeBookComponent book = screen instanceof RecipeUpdateListener withBook ? withBook.getRecipeBookComponent() : null;
+		return book != null && book.isVisible() && takesText(((RecipeBookSearchAccessor) book).jojo_ripples$searchBox());
+	}
+
+	private static boolean takesText(@Nullable GuiEventListener part) {
+		if (part instanceof EditBox field) {
+			return field.canConsumeInput();
+		}
+		if (!(part instanceof ContainerEventHandler container)) {
+			return false;
+		}
+		if (takesText(container.getFocused())) {
+			return true;
+		}
+		// the creative search has the focus without its screen naming a focused element
+		for (GuiEventListener child : container.children()) {
+			if (child instanceof EditBox field && field.canConsumeInput()) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -54,6 +94,14 @@ public interface ScreenLetsUseWASD {
 					KeyMapping.set(key, false);
 				}
 			}
+		}
+	}
+
+	/** As in any other screen no key stays down while the player types, and no click waits for the field to let go. */
+	@SubscribeEvent
+	public static void releaseKeysWhileTyping(ClientTickEvent.Pre event) {
+		if (isTypingOverGame(Minecraft.getInstance().screen)) {
+			KeyMapping.releaseAll();
 		}
 	}
 
