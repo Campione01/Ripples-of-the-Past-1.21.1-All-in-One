@@ -141,7 +141,10 @@ public final class HamonWindow {
 		RenderSystem.disableBlend();
 	}
 
-	/** The grey slot at {@link HamonLayout#ITEM_SLOT} square, made of its own corners: for an item with no air around it. */
+	// vanilla's empty-slot icons are 0x555555, which the darker closed slot swallows
+	static final Slot ITEM_FACE = Slot.OPEN;
+
+	/** The light grey slot at {@link HamonLayout#ITEM_SLOT} square, made of its own corners: for an item with no air around it. */
 	public static void itemSlot(GuiGraphics graphics, HamonTheme theme, int x, int y) {
 		int half = HamonLayout.ITEM_SLOT / 2;
 		int far = HamonLayout.SLOT - half;
@@ -149,8 +152,8 @@ public final class HamonWindow {
 		color(graphics, theme.frame());
 		for (int row = 0; row < 2; row++) {
 			for (int column = 0; column < 2; column++) {
-				graphics.blit(HamonKitTextures.SLOTS, x + column * half, y + row * half, Slot.CLOSED.u + column * far,
-						Slot.CLOSED.v + row * far, half, half);
+				graphics.blit(HamonKitTextures.SLOTS, x + column * half, y + row * half, ITEM_FACE.u + column * far,
+						ITEM_FACE.v + row * far, half, half);
 			}
 		}
 		white(graphics);

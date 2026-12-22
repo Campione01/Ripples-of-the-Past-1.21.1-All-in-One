@@ -58,6 +58,9 @@ public final class HamonKitSmokeTest {
 		CHECKS.put("ringUnderContent", HamonKitSmokeTest::ringUnderContent);
 	}
 
+	// the grey of vanilla's empty_armor_slot_*.png, which an add-on's worn slot icon follows
+	private static final int EMPTY_SLOT_ICON = 0x555555;
+
 	private HamonKitSmokeTest() {}
 
 	public static void main(String[] args) {
@@ -247,6 +250,9 @@ public final class HamonKitSmokeTest {
 	private static void everyHueReads() {
 		int[] quilt = pixels(ASSETS.resolve("textures/gui/hamon_kit/pattern/quilt.png"));
 		int[] quilt116 = pixels(ASSETS.resolve("textures/gui/advancements/jojo.png"));
+		int itemSlot = image(ASSETS.resolve("textures/gui/hamon_window_2.png")).getRGB(
+				HamonWindow.ITEM_FACE.u + HamonLayout.SLOT / 2, HamonWindow.ITEM_FACE.v + HamonLayout.SLOT / 2);
+		check(HamonColors.contrast(EMPTY_SLOT_ICON, itemSlot) >= 3.0, "an empty slot's icon shows on the 1.16 item slot");
 		for (int hue = 0; hue < 360; hue += 5) {
 			for (double s : new double[] {0.12, 0.3, 0.6, 1.0}) {
 				for (double v : new double[] {0.4, 0.7, 1.0}) {
@@ -257,6 +263,8 @@ public final class HamonKitSmokeTest {
 					String name = String.format("skin #%06X", skin);
 					double worst = spec.grain() != null ? spec.grain().worst() : 1.0;
 					check(HamonColors.contrastOnBody(HamonTheme.TITLE, theme.frame(), worst) >= 4.5, name + " title");
+					check(HamonColors.contrast(EMPTY_SLOT_ICON, HamonColors.multiplied(itemSlot, theme.frame())) >= 3.0,
+							name + " empty slot icon");
 					int[] tones = tones(tile, spec.tinted(), spec.inside());
 					check(HamonColors.worstContrast(theme.text, tones) >= (theme.lightInside ? 7.0 : 4.5), name + " text");
 					for (int color : new int[] {theme.soft, theme.heading, theme.good, theme.wait, theme.bad}) {
