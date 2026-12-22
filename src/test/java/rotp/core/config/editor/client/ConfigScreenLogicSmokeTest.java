@@ -1777,7 +1777,7 @@ public final class ConfigScreenLogicSmokeTest {
 	/** The server's rows of a game with the core, Spin, D4C, Next Album and its two split add-ons, and a few more. */
 	private static List<ConfigEntry> serverWorld() {
 		List<ConfigEntry> entries = new ArrayList<>(catalog());
-		for (String key : List.of("saveDestroyedBlocks", "spawnCocoJumboTurtle", "goldExperienceLifeformExceptions",
+		for (String key : List.of("saveDestroyedBlocks", "spawnCocoJumboTurtle", "cocoJumboTurtleChance", "goldExperienceLifeformExceptions",
 				"goldExperience.lifeformAllowUndead", "lifeformReturn.fluids", "lifeClassifierExceptions", "Whole-world rewind.wholeWorldEnabled",
 				"rotp_spin/steel_ball.rope.length", "rotp_spin/compat.curios.enabled", "rotp_spin/compat.tusk.enabled",
 				"rotp_spin/compat.tusk.herbDurationTicks", "rotp_spin/compat.d4c.enabled", "rotp_spin/ball_breaker.enabled",
@@ -1920,6 +1920,7 @@ public final class ConfigScreenLogicSmokeTest {
 		Map<String, List<String>> places = places(allStands());
 		Map<String, String> expected = Map.ofEntries(Map.entry("saveDestroyedBlocks", "jojo_ripples:crazy_diamond/blocks"),
 				Map.entry("spawnCocoJumboTurtle", "jojo_ripples:mr_president/obtaining"),
+				Map.entry("cocoJumboTurtleChance", "jojo_ripples:mr_president/obtaining"),
 				Map.entry("goldExperienceLifeformExceptions", "jojo_ripples:gold_experience/special"),
 				Map.entry("goldExperience.lifeformAllowUndead", "jojo_ripples:gold_experience/special"),
 				Map.entry("lifeformReturn.fluids", "jojo_ripples:gold_experience/lifeform_return"),
@@ -1936,7 +1937,7 @@ public final class ConfigScreenLogicSmokeTest {
 				Map.entry("lifeClassifierExceptions", "SERVER/world"), Map.entry("hitStop", "CLIENT/effects"));
 		expected.forEach((key, place) -> check(places.get(key).equals(List.of(place)), key + " shows at " + places.get(key) + ", not " + place));
 		Map<String, List<String>> alone = places(StandConfigBindings.Stands.NONE);
-		for (String key : List.of("saveDestroyedBlocks", "spawnCocoJumboTurtle", "goldExperienceLifeformExceptions",
+		for (String key : List.of("saveDestroyedBlocks", "spawnCocoJumboTurtle", "cocoJumboTurtleChance", "goldExperienceLifeformExceptions",
 				"goldExperience.lifeformAllowUndead", "lifeformReturn.fluids")) {
 			check(alone.get(key).equals(List.of("SERVER/world")), "without its Stand a Stand's core rule stays in World: " + key + " " + alone.get(key));
 		}

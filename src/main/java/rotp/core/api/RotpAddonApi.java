@@ -660,6 +660,14 @@ public final class RotpAddonApi {
 	public static final String FEATURE_ADDON_SETTINGS_PAGES_V1 =
 			"addon_settings_pages_v1";
 
+	/** {@link rotp.core.api.world.StructureSpreadSettings} */
+	public static final String FEATURE_STRUCTURE_SPREAD_SETTINGS_V1 =
+			"structure_spread_settings_v1";
+
+	/** {@link rotp.core.api.loot.LootChanceSettings} */
+	public static final String FEATURE_LOOT_CHANCE_SETTINGS_V1 =
+			"loot_chance_settings_v1";
+
 	public static final Set<String> FEATURES = Set.of(
 			FEATURE_ABILITY_RESOURCE_NAMESPACE_V1,
 			FEATURE_STAND_VISUAL_CONTEXT_V1,
@@ -803,7 +811,9 @@ public final class RotpAddonApi {
 			FEATURE_STAND_SKIN_VIEWS_V1,
 			FEATURE_DIMENSION_NAMES_V1,
 			FEATURE_CREATURE_WORN_SLOTS_V1,
-			FEATURE_ADDON_SETTINGS_PAGES_V1);
+			FEATURE_ADDON_SETTINGS_PAGES_V1,
+			FEATURE_STRUCTURE_SPREAD_SETTINGS_V1,
+			FEATURE_LOOT_CHANCE_SETTINGS_V1);
 
 	private RotpAddonApi() {}
 

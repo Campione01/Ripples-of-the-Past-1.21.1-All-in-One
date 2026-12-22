@@ -89,6 +89,7 @@ public final class StandConfigBindings {
 			key("timeStopAnimation", null, null, "time_stop_client"),
 			key("saveDestroyedBlocks", CRAZY_DIAMOND, "blocks", "world"),
 			key("spawnCocoJumboTurtle", MR_PRESIDENT, "obtaining", "world"),
+			key("cocoJumboTurtleChance", MR_PRESIDENT, "obtaining", "world"),
 			key("goldExperienceLifeformExceptions", GOLD_EXPERIENCE, SPECIAL, "world"),
 			key("goldExperience.lifeformAllowUndead", GOLD_EXPERIENCE, SPECIAL, "world"),
 			prefix("lifeformReturn.", GOLD_EXPERIENCE, "lifeform_return", "world"),
