@@ -509,6 +509,7 @@ public final class RotpAddonApiSmokeTest {
 				&& "melee_reach_profiles_v1".equals(RotpAddonApi.FEATURE_MELEE_REACH_PROFILES_V1),
 				"melee reach profiles feature missing");
 		checkMeleeReachProfiles();
+		rotp.core.api.world.DimensionNamesSmokeTest.run();
 		AbilityType<Ability> addonType = new AbilityType<>(
 				id("rotp_test", "freeze"), Ability::new);
 		Ability addonAbility = addonType.createInstance(new AbilityId(

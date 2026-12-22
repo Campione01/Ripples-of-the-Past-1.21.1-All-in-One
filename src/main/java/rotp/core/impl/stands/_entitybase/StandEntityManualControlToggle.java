@@ -1,5 +1,6 @@
 package rotp.core.impl.stands._entitybase;
 
+import rotp.core.api.power.AbilityIconCanvas;
 import rotp.core.api.stand.ManualControlBlockers;
 import rotp.core.client.ClientProxy;
 import rotp.core.client.input.InputHandler;
@@ -23,8 +24,6 @@ import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.subsystems.entity_puppetcontrol.client.ClientEntityController;
 import rotp.core.subsystems.entity_puppetcontrol.client.stand.ClientStandController;
 
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
@@ -87,16 +86,16 @@ public class StandEntityManualControlToggle extends Ability {
 	}
 
 	@Override
-	public void renderAbilityIcon(Power<?> context, GuiGraphics guiGraphics, TextureAtlasSprite sprite, float x, float y, int color) {
+	public void drawAbilityIcon(Power<?> context, AbilityIconCanvas canvas) {
 		if (context instanceof StandPower standPower) {
 			StandEntity stand = standPower.getSummonedStandEntity();
 			LivingEntity user = standPower.getUser();
 			boolean underControl = stand != null && user != null && isUnderControl(user, stand);
-			if (ManualControlIcon.render(standPower, guiGraphics, underControl, x, y, color)) {
+			if (ManualControlIcon.render(standPower, canvas, underControl)) {
 				return;
 			}
 		}
-		super.renderAbilityIcon(context, guiGraphics, sprite, x, y, color);
+		super.drawAbilityIcon(context, canvas);
 	}
 
 	@Override

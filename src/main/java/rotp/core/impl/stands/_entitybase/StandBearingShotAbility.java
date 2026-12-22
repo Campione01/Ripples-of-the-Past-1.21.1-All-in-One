@@ -1,8 +1,8 @@
 package rotp.core.impl.stands._entitybase;
 
+import rotp.core.api.power.AbilityIconCanvas;
 import rotp.core.api.stand.StandProofItems;
 import rotp.core.client.input.AbilityInputState;
-import rotp.core.client.ui.utils.GuiItemIcon;
 import rotp.core.customobjects.entity_projectile.ThrownNuggetBearingEntity;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.Power;
@@ -20,8 +20,6 @@ import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.powersystem.standpower.entity.StandOffsetFromUser;
 import rotp.core.subsystems.entity_useitem.StandCallbackWhenShooting;
 
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.item.ItemStack;
@@ -63,7 +61,7 @@ public class StandBearingShotAbility extends StandEntityAbility {
 
 	protected static final ItemStack DEFAULT_ITEM_ICON = new ItemStack(Items.IRON_NUGGET);
 	@Override
-	public void renderAbilityIcon(Power<?> context, GuiGraphics guiGraphics, TextureAtlasSprite sprite, float x, float y, int color) {
+	public void drawAbilityIcon(Power<?> context, AbilityIconCanvas canvas) {
 		ItemStack item = DEFAULT_ITEM_ICON;
 
 		if (context != null) {
@@ -76,7 +74,7 @@ public class StandBearingShotAbility extends StandEntityAbility {
 			}
 		}
 
-		GuiItemIcon.render(guiGraphics, null, item, (int) x, (int) y, color);
+		canvas.item(item, null);
 	}
 
 	public static boolean canShoot(ItemStack item) {

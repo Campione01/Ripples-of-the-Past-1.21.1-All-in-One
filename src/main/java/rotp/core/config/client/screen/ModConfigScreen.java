@@ -1,5 +1,6 @@
 package rotp.core.config.client.screen;
 
+import rotp.core.api.client.AddonSettingsPages;
 import rotp.core.client.ui.utils.CjkText;
 import rotp.core.client.ui.utils.HoverTip;
 import java.util.ArrayList;
@@ -369,6 +370,24 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		JojoMenuTabs.SETTINGS_HUD_LAYOUT.onTabClick(minecraft, this);
 	}
 
+	// as leaving does: what is typed here is sent first, and an edit refused now is told before anything else
+	@Override
+	public void openPage(AddonSettingsPages.Page page) {
+		if (list != null) {
+			list.sendUnsentEdits();
+		}
+		if (clientStore != null && readNotice(clientStore, Util.getMillis())) {
+			return;
+		}
+		Screen screen = AddonSettingsPages.open(page, this);
+		if (screen != null) {
+			// the page may save client settings of its own: they are read again on the way back
+			clientStore = null;
+			standsStore = null;
+			minecraft.setScreen(screen);
+		}
+	}
+
 	/** Above the Stands: a search by name and a filter by part, both kept while the game runs. */
 	private void addStandsToolbar(int x, int y) {
 		// a part's name with its icon, "Stardust Crusaders" the longest, fits beside its chevron
@@ -447,9 +466,7 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 	private void cyclePart(int direction) {
 		List<String> options = new ArrayList<>();
 		options.add(null);
-		List<ResourceLocation> stands = ConfigWidgetRules.standBlocks(store().entries(), stands()).stream()
-				.map(ConfigWidgetRules.StandBlock::standId).toList();
-		standViews.parts(stands).keySet().forEach(part -> options.add(part != null ? part.toString() : ""));
+		standViews.parts(ConfigRowList.cardStands(this)).keySet().forEach(part -> options.add(part != null ? part.toString() : ""));
 		int index = options.indexOf(standPart);
 		standPart = options.get(Math.floorMod((index < 0 ? 0 : index) + direction, options.size()));
 		if (list != null) {
@@ -465,9 +482,7 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		if (part.isEmpty()) {
 			return Component.translatable(TEXT + "parts.none");
 		}
-		List<ResourceLocation> stands = ConfigWidgetRules.standBlocks(store().entries(), stands()).stream()
-				.map(ConfigWidgetRules.StandBlock::standId).toList();
-		Component name = standViews.parts(stands).get(net.minecraft.resources.ResourceLocation.tryParse(part));
+		Component name = standViews.parts(ConfigRowList.cardStands(this)).get(net.minecraft.resources.ResourceLocation.tryParse(part));
 		return name != null ? name : Component.literal(part);
 	}
 

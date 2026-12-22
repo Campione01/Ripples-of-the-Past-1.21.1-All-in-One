@@ -4,6 +4,8 @@ import java.util.Locale;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.world.DimensionNames;
+
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
@@ -30,15 +32,8 @@ public final class GoldExperienceLifeformText {
         return Mth.floor(pos.x) + ", " + Mth.floor(pos.y) + ", " + Mth.floor(pos.z);
     }
 
-    /** The three vanilla dimensions by their own words, any other by its id made readable. */
     public static Component dimensionName(@Nullable ResourceLocation dimension) {
-        if (dimension == null) {
-            return Component.translatable(TEXT + "unknown_place");
-        }
-        String path = dimension.getPath();
-        String readable = path.isEmpty() ? dimension.toString()
-                : Character.toUpperCase(path.charAt(0)) + path.substring(1).replace('_', ' ');
-        return Component.translatableWithFallback(TEXT + "dimension." + dimension.getNamespace() + "." + path, readable);
+        return dimension == null ? Component.translatable(TEXT + "unknown_place") : DimensionNames.of(dimension);
     }
 
     /**
