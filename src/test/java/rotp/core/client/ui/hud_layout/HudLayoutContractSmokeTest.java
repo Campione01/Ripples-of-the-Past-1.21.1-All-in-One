@@ -163,8 +163,6 @@ public final class HudLayoutContractSmokeTest {
 			CoreHudLayout.HAMON_TRAINING, CoreHudLayout.HAMON_EXERCISE_DONE, SPIN_PROGRESS, EPITAPH_NOTICE, EPITAPH_COUNTDOWN,
 			EXCHANGE_HINT, PAIRING_BAR);
 	private static final Set<String> MESSAGE_LINES = Set.of(CoreHudLayout.SUNSET_CLOCK, CoreHudLayout.HAMON_EXERCISE_DONE);
-	/** TWOH's overtime bars as the migration registers them: boss-bar rows under vanilla's. */
-	private static final String OVERTIME_BARS = "rotp_twoh:overtime_bars";
 	/** An overlap allowed where {@code when} accepts it, for {@code reason}. */
 	private record Allowance(String reason, When when) {}
 
@@ -181,7 +179,6 @@ public final class HudLayoutContractSmokeTest {
 	private static boolean togglesShown = true;
 	/** The bar numbers setting on (the default, "on change"): the stamina bar packs with its number's room. */
 	private static boolean numbersShown = true;
-	private static int overtimeRows;
 	/**
 	 * The skill bar as PowerHudControlsElement builds it: this many key rows over the bar's line, and, in the owner's screen
 	 * pass, this many warnings ({@link #skillBarHeight}).
@@ -324,13 +321,6 @@ public final class HudLayoutContractSmokeTest {
 	private static final String LEDGER = "rotp_sugarmountain:sunset_ledger";
 	/** The height of the one size where an element may find no room ({@link #noRoom}). */
 	private static final int SMALL_SCREEN = 270;
-	/**
-	 * TWOH's widest overtime title in each language it ships, a Dark Dimension row with a five-digit cost: en_us's, which
-	 * every language TWOH does not ship shows, and zh_cn's (zh_tw's is as wide).
-	 */
-	private static final String[][] OVERTIME_TITLES = {
-			{"en_us", "Dark Dimension \u00b7 12,345/s now \u00d70.1 \u00b7 120s left"},
-			{"zh_cn", "\u9ed1\u6697\u7ef4\u5ea6\u8d85\u65f6 \u00b7 \u6bcf\u79d2 12,345 \u00d70.1 \u00b7 \u5269 120 \u79d2"}};
 	private static final String HOLE_HINT = "rotp_t:hole_hint";
 	/** Tusk's longest hole hint in each language it ships, its keys at their defaults (zh_tw's is as wide as zh_cn's). */
 	private static final String[][] HOLE_HINTS = {
@@ -343,16 +333,13 @@ public final class HudLayoutContractSmokeTest {
 	private static int progressRows;
 	private static boolean hostEye;
 	private static boolean ledger;
-	private static String overtimeTitle = OVERTIME_TITLES[0][1];
 	private static String holeHint = HOLE_HINTS[0][1];
 
 	/**
 	 * At 640x400 in both looks: each Stand with each player power (one at a time), Spin's progress rows, the Stand's range
-	 * and toggles, no boss bar to three and 0 to 2 of TWOH's overtime rows with their titles in each language TWOH ships
-	 * (Tusk's hole hint in each of its own),
-	 * the effect icons from none to two full rows, the Killer Queen eye and the Sugar Mountain ledger, the bar numbers on
-	 * and off, the skill bar at its real size (TWOH's three key rows, two for the others, the bar's line) with no warning to
-	 * two. The same scenes at 480x270. Returns the placed boxes of the review frames' scenes.
+	 * and toggles, no boss bar to three, Tusk's hole hint in each language it ships, the effect icons from none to two full
+	 * rows, the Killer Queen eye and the Sugar Mountain ledger, the bar numbers on and off, the skill bar at its real size
+	 * (TWOH's three key rows, two for the others, the bar's line) with no warning to two. The same scenes at 480x270. Returns the placed boxes of the review frames' scenes.
 	 */
 	private static List<String> ownerScreensHoldEverything() {
 		long before = checks;
@@ -366,12 +353,12 @@ public final class HudLayoutContractSmokeTest {
 			List<HudSpec> specs = new ArrayList<>(coreSpecs());
 			specs.addAll(addonSpecs(look));
 			// the review frames' scenes: a TWOH user with Spin, gallop and calibration, the range and the toggles, a boss bar,
-			// three good and two bad effects; the same with eight good effects, the ledger and TWOH's two overtime rows with
-			// the widest title; and with three boss bars, the two rows and the Killer Queen eye
+			// three good and two bad effects; the same with eight good effects and the ledger; and with three boss bars and the
+			// Killer Queen eye
 			String name = look ? "classic" : "new";
-			review(report, name, specs, 1, 0, 3, 2, false, false);
-			review(report, name + "-overtime", specs, 1, 2, 8, 0, true, false);
-			review(report, name + "-bars3", specs, 3, 2, 3, 2, false, true);
+			review(report, name, specs, 1, 3, 2, false, false);
+			review(report, name + "-ledger", specs, 1, 8, 0, true, false);
+			review(report, name + "-bars3", specs, 3, 3, 2, false, true);
 			sidebarCovers(specs);
 		}
 		classic = false;
@@ -380,7 +367,6 @@ public final class HudLayoutContractSmokeTest {
 		progressRows = 0;
 		rangeShown = true;
 		togglesShown = true;
-		overtimeRows = 0;
 		hostEye = false;
 		ledger = false;
 		numbersShown = true;
@@ -429,14 +415,13 @@ public final class HudLayoutContractSmokeTest {
 	}
 
 	/** One review scene of the owner's screen at 640x400, its boxes into {@code report}. */
-	private static void review(List<String> report, String name, List<HudSpec> specs, int bars, int overtime, int good,
-			int bad, boolean withLedger, boolean eye) {
+	private static void review(List<String> report, String name, List<HudSpec> specs, int bars, int good, int bad,
+			boolean withLedger, boolean eye) {
 		ownerStand = OwnerStand.TWOH;
 		addonPower = AddonPower.SPIN;
 		progressRows = 2;
 		rangeShown = true;
 		togglesShown = true;
-		overtimeRows = overtime;
 		hostEye = eye;
 		ledger = withLedger;
 		numbersShown = true;
@@ -478,38 +463,32 @@ public final class HudLayoutContractSmokeTest {
 						for (int rows = 0; rows <= (addon == AddonPower.SPIN ? 3 : 0); rows++) {
 							for (int column = 0; column < (stand == OwnerStand.NONE ? 1 : 4); column++) {
 								for (int bars = ownBars ? VANILLA_FIGHTS + 1 : 0; bars < (ownBars ? FIGHTS.size() : VANILLA_FIGHTS + 1); bars++) {
-									for (int overtime = 0; overtime <= (stand == OwnerStand.TWOH ? 2 : 0); overtime++) {
-										for (String[] title : stand == OwnerStand.TUSK ? HOLE_HINTS
-												: overtime == 0 ? new String[][] {OVERTIME_TITLES[0]} : OVERTIME_TITLES) {
-											for (int[] effects : OWNER_EFFECTS) {
-												for (int extras = 0; extras < 4; extras++) {
-													for (boolean numbers : look || ownBars || stand.compareTo(OwnerStand.SOFT_AND_WET) >= 0
-															? new boolean[] {true} : new boolean[] {true, false}) {
-														for (int warnings = ownBars && stand.warns() ? 2 : 0; warnings <= (stand.warns() ? 2 : 0); warnings++) {
-															ownerStand = stand;
-															addonPower = addon;
-															progressRows = rows;
-															rangeShown = (column & 1) != 0;
-															togglesShown = (column & 2) != 0;
-															overtimeRows = overtime;
-															overtimeTitle = title[1];
-															holeHint = title[1];
-															hostEye = (extras & 1) != 0;
-															ledger = (extras & 2) != 0;
-															numbersShown = numbers;
-															// TWOH's three key rows as LIVE-A shows them (the mouse buttons and its own key), two for the others
-															skillBarRows = stand == OwnerStand.TWOH ? 3 : 2;
-															warningLines = warnings;
-															context = " " + stand + " " + addon + " rows " + rows + (rangeShown ? " range" : "")
-																	+ (togglesShown ? " toggles" : "") + " overtime " + overtime
-																	+ (overtime > 0 || stand == OwnerStand.TUSK ? " " + title[0] : "") + (hostEye ? " eye" : "")
-																	+ (ledger ? " ledger" : "") + (numbers ? "" : " numbers-off")
-																	+ " skill bar " + skillBarHeight(width);
-															run(specs, new Scenario(width, height, power, stand != OwnerStand.NONE, true,
-																	AttackIndicatorStatus.CROSSHAIR, true, effects[0], effects[1], bars, true,
-																	Status.HEARTS_AND_ARMOUR, false, Xp.NONE));
-															scenes++;
-														}
+									for (String[] hint : stand == OwnerStand.TUSK ? HOLE_HINTS : new String[][] {HOLE_HINTS[0]}) {
+										for (int[] effects : OWNER_EFFECTS) {
+											for (int extras = 0; extras < 4; extras++) {
+												for (boolean numbers : look || ownBars || stand.compareTo(OwnerStand.SOFT_AND_WET) >= 0
+														? new boolean[] {true} : new boolean[] {true, false}) {
+													for (int warnings = ownBars && stand.warns() ? 2 : 0; warnings <= (stand.warns() ? 2 : 0); warnings++) {
+														ownerStand = stand;
+														addonPower = addon;
+														progressRows = rows;
+														rangeShown = (column & 1) != 0;
+														togglesShown = (column & 2) != 0;
+														holeHint = hint[1];
+														hostEye = (extras & 1) != 0;
+														ledger = (extras & 2) != 0;
+														numbersShown = numbers;
+														// TWOH's three key rows as LIVE-A shows them (the mouse buttons and its own key), two for the others
+														skillBarRows = stand == OwnerStand.TWOH ? 3 : 2;
+														warningLines = warnings;
+														context = " " + stand + " " + addon + " rows " + rows + (rangeShown ? " range" : "")
+																+ (togglesShown ? " toggles" : "") + (stand == OwnerStand.TUSK ? " " + hint[0] : "") + (hostEye ? " eye" : "")
+																+ (ledger ? " ledger" : "") + (numbers ? "" : " numbers-off")
+																+ " skill bar " + skillBarHeight(width);
+														run(specs, new Scenario(width, height, power, stand != OwnerStand.NONE, true,
+																AttackIndicatorStatus.CROSSHAIR, true, effects[0], effects[1], bars, true,
+																Status.HEARTS_AND_ARMOUR, false, Xp.NONE));
+														scenes++;
 													}
 												}
 											}
@@ -522,7 +501,6 @@ public final class HudLayoutContractSmokeTest {
 				}
 			}
 		}
-		overtimeTitle = OVERTIME_TITLES[0][1];
 		holeHint = HOLE_HINTS[0][1];
 		return scenes;
 	}
@@ -558,9 +536,9 @@ public final class HudLayoutContractSmokeTest {
 	/**
 	 * The add-ons' elements of the top band as they register them (each add-on's own test pins its box), their texts the
 	 * wider of en_us and zh_cn at 6 px an ASCII glyph and 9 a CJK one: Spin's bar with its number's room (rotp_spin:energy)
-	 * and its progress rows (rotp_spin:progress), the Ultimate Lifeform's and Speedwagon's bars, TWOH's soul row and
-	 * overtime rows, the text lines Chocolate Disco, Tomb of the Boom and Tubular Bells hang at (251, 28), the Killer Queen
-	 * eye under the boss bars, Tusk's hole hint and the Sugar Mountain ledger on the effect icons' first row.
+	 * and its progress rows (rotp_spin:progress), the Ultimate Lifeform's and Speedwagon's bars, TWOH's soul row, the
+	 * text lines Chocolate Disco, Tomb of the Boom and Tubular Bells hang at (251, 28), the Killer Queen eye under the boss
+	 * bars, Tusk's hole hint and the Sugar Mountain ledger on the effect icons' first row.
 	 */
 	private static List<HudSpec> addonSpecs(boolean look) {
 		List<HudSpec> specs = new ArrayList<>();
@@ -587,14 +565,6 @@ public final class HudLayoutContractSmokeTest {
 		// SoulHud: the soul glyph, a four-digit count, the corpse pips, the marks sign and the parts
 		specs.add(addon("rotp_twoh:souls", HudStack.TOP_LEFT, HudTier.PERSISTENT, frame -> new HudBox(81, 28, 160, 9),
 				() -> ownerStand == OwnerStand.TWOH));
-		// OwBossBars.packedBox: the rows from 19 under vanilla's last bar, as wide as the widest title (OVERTIME_TITLES)
-		specs.add(HudSpec.builder(OVERTIME_BARS, "rotp_twoh").anchor(HudAnchor.TOP_CENTRE).stack(HudStack.TOP_CENTRE, HudTier.INLINE)
-				.bossBarRows().box(frame -> {
-					HudBox vanilla = frame.ref(HudRef.BOSS_BARS);
-					int firstY = vanilla.isEmpty() ? 12 : vanilla.bottom() + 14;
-					int half = Math.max(91, (width(overtimeTitle) + 1) / 2);
-					return HudBox.ofEdges(frame.width() / 2 - half, firstY - 9, frame.width() / 2 + half, firstY + 19 * (overtimeRows - 1) + 5);
-				}).visible(() -> overtimeRows > 0).build());
 		// DiscoHud's sample: "Ready to drop: Iron Nugget" the widest of four lines, 10 apart
 		specs.add(addon("rotp_chocolatedisco:grid_status", HudStack.TOP_LEFT, HudTier.PERSISTENT,
 				frame -> new HudBox(251, 28, width("Ready to drop: Iron Nugget"), 39),
@@ -976,21 +946,15 @@ public final class HudLayoutContractSmokeTest {
 		noRoomHere.forEach((id, deep) -> NO_ROOM.merge("At " + w + "x" + h
 				+ (scenario.ownBars() ? " with a mod's own boss bars" : "") + " no room for " + id, new Limit(1, deep), Limit::plus));
 		noRoomHere.clear();
-		if (overtimeRows > 0) {
-			overtimeRowsPlace(scene, scenario);
-		}
 		HudPacker.Result steady = HudPacker.pack(frame, specs, spec -> spec.visible() && !TRANSIENT.contains(spec.id()), id -> false);
 		Map<String, HudBox> withoutTransient = placed(specs, frame, steady);
 		withoutTransient.forEach((id, box) -> expect(TRANSIENT.contains(id) || box.equals(shown.get(id)),
 				id + " moves when an element that comes and goes in seconds shows", scenario));
-		if (overtimeRows > 0) {
-			columnStandsStill(specs, frame, scenario);
-		}
 	}
 
 	/**
-	 * With an add-on's boss-bar rows up, the rows and the bars' column stay where they are when the skill bar's height changes,
-	 * by a key row or by warnings, and what stands over the energy bar stays when that comes or goes (Hamon's at 0 energy).
+	 * The bars' column stays where it is when the skill bar's height changes, by a key row or by warnings, and what stands over
+	 * the energy bar stays when that comes or goes (Hamon's at 0 energy).
 	 */
 	private static void columnStandsStill(List<HudSpec> specs, HudFrameState frame, Scenario scenario) {
 		HudPacker.Result packed = HudPacker.pack(frame, specs, HudSpec::visible, id -> false);
@@ -1008,19 +972,19 @@ public final class HudLayoutContractSmokeTest {
 		}
 	}
 
-	/** The boss-bar rows and the column's members packed over {@code above}, but the skill bar and what comes and goes, in one place. */
+	/** The column's members packed over {@code above}, but the skill bar and what comes and goes, in one place. */
 	private static void expectStill(HudPacker.Result before, HudPacker.Result after, List<HudSpec> specs, int above, String when,
 			Scenario scenario) {
 		for (HudSpec spec : specs) {
 			HudBox at = before.packed().get(spec.id());
-			if (at != null && (spec.bossBarRows() || spec.stack() == HudStack.TOP_LEFT && spec.tier() != HudTier.TRANSIENT
-					&& spec.tier() != HudTier.LAST && at.y() < above)) {
+			if (at != null && spec.stack() == HudStack.TOP_LEFT && spec.tier() != HudTier.TRANSIENT && spec.tier() != HudTier.LAST
+					&& at.y() < above) {
 				expect(at.equals(after.packed().get(spec.id())), spec.id() + " jumps when " + when, scenario);
 			}
 		}
 	}
 
-	/** TWOH's rows at 427x240, vanilla's own GUI scale at 1440p, 4K and 854x480, where the skill bar once moved the column. */
+	/** A TWOH user's column at 427x240, vanilla's own GUI scale at 1440p, 4K and 854x480, where the skill bar once moved it. */
 	private static void columnStandsStillAtTheSmallest() {
 		ownerStand = OwnerStand.TWOH;
 		for (boolean look : new boolean[] {false, true}) {
@@ -1031,17 +995,14 @@ public final class HudLayoutContractSmokeTest {
 				for (AddonPower addon : power == Power.NONE ? AddonPower.values() : new AddonPower[] {AddonPower.NONE}) {
 					addonPower = addon;
 					for (int bars = 0; bars <= VANILLA_FIGHTS; bars++) {
-						for (overtimeRows = 1; overtimeRows <= 2; overtimeRows++) {
-							now = new Scenario(427, 240, power, true, true, AttackIndicatorStatus.CROSSHAIR, true, 3, 2, bars, true,
-									Status.HEARTS_AND_ARMOUR, false, Xp.NONE);
-							columnStandsStill(specs, frame(now), now);
-						}
+						now = new Scenario(427, 240, power, true, true, AttackIndicatorStatus.CROSSHAIR, true, 3, 2, bars, true,
+								Status.HEARTS_AND_ARMOUR, false, Xp.NONE);
+						columnStandsStill(specs, frame(now), now);
 					}
 				}
 			}
 		}
 		classic = false;
-		overtimeRows = 0;
 		addonPower = AddonPower.NONE;
 		ownerStand = OwnerStand.NONE;
 	}
@@ -1094,38 +1055,33 @@ public final class HudLayoutContractSmokeTest {
 	private static final Map<String, Limit> NO_ROOM = new TreeMap<>();
 	/**
 	 * In how many scenes an element may have no room and how deep: today's, each a known limit of the screen, none of which
-	 * may grow. The skill bar's at 480x270 in the R775 look are TWOH's, whose bar has three key rows, 12 px deep and with its
-	 * two overtime rows 50, and those of a bar of two key rows with warnings under it, 19 px with the longest French or German
-	 * one and 54 with the longest two. In the classic look they are any Stand's, with the official port's text line and all
-	 * warnings under the bar, up to 56. Under boss bars that mods draw a bar without warnings may have no room either. The
-	 * skill bar does not move TWOH's rows aside, so that the column does not jump with its height: where they stay over a
-	 * column that only the skill bar overruns, its scenes are among these, none of them deeper. The toggles' are TWOH's in the
-	 * classic look under the bars of Cataclysm and the Wither and both overtime rows, 96 for each energy bar at the
-	 * core's classic row (Hamon's, the vampire's, the zombie's, the ultimate lifeform's, Speedwagon's, Spin's for each of its
-	 * four counts of rows): the skill bar ends 1 to 7 px over the screen's foot there, and beside it is only the crosshair's foot.
+	 * may grow. The skill bar's at 480x270 in the R775 look are TWOH's, whose bar has three key rows, 12 px deep, and those of a
+	 * bar of two key rows with warnings under it, 19 px with the longest French or German one and 54 with the longest two. In
+	 * the classic look they are any Stand's, with the official port's text line and all warnings under the bar. Under boss bars
+	 * that mods draw a bar without warnings may have no room either. TWOH has no overtime rows any more (owner, 12-22): the
+	 * numbers marked "without the rows" are what is left of those that were higher with them.
 	 */
 	private static final Map<String, Limit> KNOWN_NO_ROOM = Map.ofEntries(
 			Map.entry("At 427x240 no room for jojo_ripples:hamon_exercise_done", new Limit(5664, 45)),
 			Map.entry("At 427x240 no room for jojo_ripples:hamon_training", new Limit(288, 11)),
 			Map.entry("At 427x240 no room for jojo_ripples:skill_bar", new Limit(47520, 33)),
-			Map.entry("At 480x270 no room for jojo_ripples:hamon_exercise_done", new Limit(4986, 60)),
+			Map.entry("At 480x270 no room for jojo_ripples:hamon_exercise_done", new Limit(4590, 26)), // without the rows, was 4986, 60
 			Map.entry("At 480x270 no room for jojo_ripples:hamon_training", new Limit(184, 22)),
-			Map.entry("At 480x270 no room for jojo_ripples:skill_bar", new Limit(58368, 56)),
+			Map.entry("At 480x270 no room for jojo_ripples:skill_bar", new Limit(24384, 54)), // without the rows, was 58368, 56
 			Map.entry("At 480x270 no room for rotp_rokakaka:exchange_hint", new Limit(160, 15)),
 			Map.entry("At 480x270 no room for rotp_sex_pistols:revolver_ammo", new Limit(2692, 26)),
 			Map.entry("At 480x270 no room for rotp_t:hole_hint", new Limit(336, 23)),
-			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:hamon_exercise_done", new Limit(5588, 71)),
-			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:hamon_training", new Limit(1244, 76)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:hamon_exercise_done", new Limit(4820, 71)), // without the rows, was 5588
+			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:hamon_training", new Limit(1148, 76)), // without the rows, was 1244
 			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:notifications", new Limit(8, 29)),
-			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:skill_bar", new Limit(80136, 71)),
-			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:stand_toggles", new Limit(864, 15)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:skill_bar", new Limit(38280, 71)), // without the rows, was 80136
+			// none for jojo_ripples:stand_toggles: all 864 were the classic look's with the rows
 			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:sunset_clock", new Limit(600, 26)),
 			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_rokakaka:exchange_hint", new Limit(2666, 35)),
 			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_rokakaka:pairing_bar", new Limit(96, 6)),
 			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_sex_pistols:revolver_ammo", new Limit(7868, 26)),
 			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_spin:progress", new Limit(48, 19)),
 			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_t:hole_hint", new Limit(1976, 23)),
-			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_twoh:overtime_bars", new Limit(4224, 2)),
 			Map.entry("At 640x360 with a mod's own boss bars no room for rotp_t:hole_hint", new Limit(264, 72)));
 	/** The elements with no room in the scene at hand and how deep each lies, in px. */
 	private static final Map<String, Integer> noRoomHere = new HashMap<>();
@@ -1155,11 +1111,7 @@ public final class HudLayoutContractSmokeTest {
 		HudSpec second = scene.spec(b.id());
 		boolean after = false;
 		for (HudSpec spec : new HudSpec[] {first, second}) {
-			if (spec != null && spec.bossBarRows() && scenario.ownBars() && !roomAside(scene, scene.packed().defaults().get(spec.id()))) {
-				noRoomHere.merge(spec.id(), depth(a.box(), b.box()), Math::max);
-				return true;
-			}
-			if (spec != null && spec.stack() != null && AFTER_COLUMN.contains(spec.stack()) && !spec.bossBarRows()) {
+			if (spec != null && spec.stack() != null && AFTER_COLUMN.contains(spec.stack())) {
 				after = true;
 				if (noPlace(spec, scene)) {
 					noRoomHere.merge(spec.id(), depth(a.box(), b.box()), Math::max);
@@ -1195,7 +1147,7 @@ public final class HudLayoutContractSmokeTest {
 	/**
 	 * Whether the column has no gap left to close above this member: it is in its own place, or right under vanilla's boss
 	 * bars or effect icons, or right under a member of its stack (at 427 px wide the range's one row reaches over the stamina
-	 * bar) or the boss-bar rows for which that holds too.
+	 * bar) for which that holds too.
 	 */
 	private static boolean closed(HudSpec spec, Scene scene) {
 		HudBox box = scene.packed().packed().get(spec.id());
@@ -1203,7 +1155,7 @@ public final class HudLayoutContractSmokeTest {
 				|| rightAbove(scene.frame().ref(HudRef.EFFECTS), box, spec)) {
 			return true;
 		}
-		return scene.specs().stream().anyMatch(member -> (member.bossBarRows() || member.stack() == HudStack.TOP_LEFT)
+		return scene.specs().stream().anyMatch(member -> member.stack() == HudStack.TOP_LEFT
 				&& scene.packed().packed().containsKey(member.id())
 				&& rightAbove(scene.packed().packed().get(member.id()), box, spec) && closed(member, scene));
 	}
@@ -1299,8 +1251,7 @@ public final class HudLayoutContractSmokeTest {
 			if (box != null && (spec.stack() == HudStack.TOP_CENTRE || spec.stack() == HudStack.TOP_RIGHT)
 					&& HudPacker.reachesCrosshair(box, crosshair)) {
 				boolean small = scenario.ownBars() || scenario.height() <= SMALL_SCREEN;
-				boolean noPlace = small && spec.stack() == HudStack.TOP_CENTRE && (spec.bossBarRows()
-						? !roomAside(scene, scene.packed().defaults().get(spec.id())) : noPlace(spec, scene));
+				boolean noPlace = small && spec.stack() == HudStack.TOP_CENTRE && noPlace(spec, scene);
 				expect(noPlace, spec.id() + " reaches the crosshair with boss bars " + scenario.fight(), scenario);
 				if (noPlace) {
 					// up over the crosshair's area or off it sideways; under it is no place for the top band
@@ -1324,73 +1275,6 @@ public final class HudLayoutContractSmokeTest {
 						spec.id() + " rises into the crosshair's area with a place free", scenario);
 			}
 		}
-	}
-
-	/**
-	 * TWOH's rows stand centred under vanilla's boss bars and the effect icons they would reach. They stand aside, clear of
-	 * everything, exactly where the bars' column would run past its end under them and a place aside is free.
-	 */
-	private static void overtimeRowsPlace(Scene scene, Scenario scenario) {
-		HudFrameState frame = scene.frame();
-		HudBox start = scene.packed().defaults().get(OVERTIME_BARS);
-		HudBox at = scene.packed().packed().get(OVERTIME_BARS);
-		HudBox centred = !start.overlaps(frame.ref(HudRef.EFFECTS)) ? start
-				: start.at(start.x(), frame.ref(HudRef.EFFECTS).bottom() + HudStack.TOP_CENTRE.gap());
-		if (at.equals(centred)) {
-			expect(!columnRunsPast(scene, centred) || !roomAside(scene, start), OVERTIME_BARS
-					+ " leave the bars' column no room with a place aside free", scenario);
-		}
-		else {
-			expect(at.x() != start.x() && columnRunsPast(scene, centred), OVERTIME_BARS + " leave their place for nothing", scenario);
-		}
-	}
-
-	/** Whether the bars' column under vanilla's boss bars with rows at {@code rows}, but the skill bar, runs onto what lies under it. */
-	private static boolean columnRunsPast(Scene scene, HudBox rows) {
-		HudFrameState frame = scene.frame();
-		HudSpec fixed = HudSpec.builder(OVERTIME_BARS, "rotp_twoh").anchor(HudAnchor.TOP_CENTRE)
-				.stack(HudStack.TOP_CENTRE, HudTier.INLINE).bossBarRows().box(screen -> rows).build();
-		List<HudSpec> column = new ArrayList<>(List.of(fixed));
-		for (HudSpec spec : scene.specs()) {
-			if (spec.visible() && spec.tier() != HudTier.TRANSIENT && spec.tier() != HudTier.LAST && inColumn(spec, scene)) {
-				column.add(spec);
-			}
-		}
-		// a screen with no floor: the packer has no reason to move the rows
-		HudFrameState tall = new HudFrameState(frame.width(), 4 * frame.height(), 2, frame.mainArmRight(), frame.attackIndicator(), 49, 49,
-				false, false, frame.beneficialEffects(), frame.harmfulEffects(), false, frame.ref(HudRef.BOSS_BARS), text -> 0);
-		HudPacker.Result packed = HudPacker.pack(tall, column, spec -> true, id -> false);
-		HudBox crosshair = HudPacker.crosshairArea(frame);
-		for (HudSpec spec : column) {
-			if (spec == fixed) {
-				continue;
-			}
-			HudBox drawn = spec.box(frame).moved(0, packed.shift(spec.id())[1]);
-			if (HudPacker.reachesCrosshair(drawn, crosshair) || drawn.bottom() > frame.height() || scene.floors().stream()
-					.anyMatch(floor -> drawn.x() < floor.right() && floor.x() < drawn.right() && drawn.bottom() > floor.y())) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	private static final Map<List<Object>, Boolean> ROOM_ASIDE = new HashMap<>();
-
-	/** Whether the rows have a place clear of everything that stays, packed without them, above or beside the crosshair. */
-	private static boolean roomAside(Scene scene, HudBox start) {
-		HudFrameState frame = scene.frame();
-		HudPacker.Result without = HudPacker.pack(frame, scene.specs(), spec -> spec.visible() && !spec.bossBarRows()
-				&& spec.tier() != HudTier.TRANSIENT, id -> false);
-		List<HudBox> others = new ArrayList<>();
-		for (HudSpec spec : scene.specs()) {
-			if ((spec.stack() == HudStack.TOP_LEFT || spec.stack() == HudStack.TOP_RIGHT) && without.packed().containsKey(spec.id())) {
-				others.add(without.packed().get(spec.id()));
-			}
-		}
-		others.add(frame.ref(HudRef.EFFECTS));
-		others.add(frame.ref(HudRef.BOSS_BARS));
-		return ROOM_ASIDE.computeIfAbsent(List.of(frame.width(), start, others, scene.floors()), key -> room(start, others,
-				HudStack.TOP_CENTRE.gap(), frame, at -> topCentreMayTake(at, start, scene)) != null);
 	}
 
 	private static Map<String, HudBox> placed(List<HudSpec> specs, HudFrame frame, HudPacker.Result packed) {

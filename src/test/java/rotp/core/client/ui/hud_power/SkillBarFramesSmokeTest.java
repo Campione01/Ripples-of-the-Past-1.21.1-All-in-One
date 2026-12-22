@@ -272,7 +272,9 @@ public final class SkillBarFramesSmokeTest {
 		row.selecting = true;
 		require(!row.showsTitle(), "in the classic look its number keys take the title's place");
 		row.textOverSlots = true;
-		require(row.showsTitle(), "in the R775 look they stand over the row, the title stays");
+		require(!row.showsTitle(), "in the R775 look they stand over the row");
+		row.selecting = false;
+		require(!row.showsTitle(), "which has no title: the player sees what he has become");
 	}
 
 	/** The warnings stand beside the key rows as far as the rows' height holds them, clear of the crosshair; the rest under. */
@@ -316,7 +318,9 @@ public final class SkillBarFramesSmokeTest {
 		require(hud.contains("hotbarUI.markerWidth=CompactStandHotbarWindow.markerWidth(UiLook.classic());")
 				&& hud.contains("+(hotbarUI.hiddenAfter?hotbarUI.markerWidth:4);")
 				&& hud.contains("if(hotbar.hasTextLine()){y+=font.lineHeight+2;}") && hud.contains("(line.hasTextLine()?lineHeight+2:0)")
-				&& count(hud, "textOverSlots=!UiLook.classic();") == 2 && count(hud, "?LINE_GAP:0;") == 2,
+				&& count(hud, "textOverSlots=!UiLook.classic();") == 2 && count(hud, "?LINE_GAP:0;") == 1
+				&& hud.contains("newScreenRectangle(getX(),getY()+row.y-LINE_GAP,rowWidth,LINE_GAP+SLOT_HEIGHT+2)")
+				&& hud.contains("controlsHeight=y+SLOT_HEIGHT+2+(row.textOverSlots?0:font.lineHeight+2);"),
 				"the bar is laid out by its look");
 		require(hud.contains("y+=hotbar.textOverSlots?-LINE_GAP:SLOT_HEIGHT+4;if(hotbar.isSelectingAbility){")
 				&& hud.contains("row.textOverSlots?y-LINE_GAP:underY,textColor);"),
@@ -332,10 +336,10 @@ public final class SkillBarFramesSmokeTest {
 		String bindRow = body(hud, "privatestaticvoidrenderSteelBindRow(");
 		String hotbarRow = body(hud, "privatestaticvoidrenderSteelHotbarRow(");
 		String extraRow = body(hud, "privatestaticvoidrenderSteelExtraRow(");
-		require(inOrder(bindRow, "SkillBarArt.row(", "renderSteelRim(", "renderSteelIcon(", "renderSteelEdge(", "renderTemporalHoldBorder(")
+		require(inOrder(bindRow, "SkillBarArt.row(", "renderSteelRim(", "renderSteelIcon(", "renderOpenerEdge(", "renderTemporalHoldBorder(")
 				&& inOrder(hotbarRow, "SkillBarArt.row(", "renderSteelRim(", "renderSteelIcon(", "SkillBarArt.padlock(", "renderChosen(",
-						"renderSteelEdge(", "renderTemporalHoldBorder(")
-				&& inOrder(extraRow, "SkillBarArt.row(", "SkillSprite.UNUSABLE", "CoolingIcon.draw(", "renderChosen(", "SkillBarArt.cooldownEdge("),
+						"renderOpenerEdge(", "renderTemporalHoldBorder(")
+				&& inOrder(extraRow, "SkillBarArt.row(", "SkillSprite.UNUSABLE", "CoolingIcon.draw(", "renderChosen("),
 				"the row, the rims, the icons, the chosen frame over every neighbour, and over it what the lower edge says");
 		require(bindRow.contains("(ability,false,selectionTint(ability,AbilitySelectionSurface.DIRECT_BIND_ACTIVE,alpha).isPresent(),mc)")
 				&& hotbarRow.contains("steelRim(ability,isLocked(slot),chosen&&hotbarSelectionTint(ability,alpha).isPresent(),mc)"),
@@ -344,6 +348,8 @@ public final class SkillBarFramesSmokeTest {
 				&& body(hud, "privatestaticvoidrenderSteelIcon(").contains("CoolingIcon.draw(guiGraphics,iconX,iconY,cooldownRatio(ability,power,partialTick),")
 				&& !body(hud, "privatestaticvoidrenderSteelIcon(").contains("fill("),
 				"nothing is laid over a slot's inside: the icon itself shows its cooldown");
+		require(!extraRow.contains("cooldownEdge") && !body(hud, "privatestaticvoidrenderOpenerEdge(").contains("cooldownRatio"),
+				"no line says once more what a cooling icon shows");
 		require(body(hud, "publicvoidrenderPreview(").contains(
 				"SkillBarArt.row(guiGraphics.pose(),x+17,y,4,SkillFrames.Material.STONE,BlitFloat.NO_TINT);"), "the layout screen's preview row");
 		require(body(hud, "privatevoidrenderExtraRow(").contains("if(!UiLook.classic()){renderSteelExtraRow("), "an add-on's row by the look");

@@ -438,7 +438,7 @@ public final class HudStackSmokeTest {
 	}
 
 	private static HudSpec bossBarRows(HudBox box) {
-		return HudSpec.builder("addon:overtime_bars", "addon").stack(HudStack.TOP_CENTRE, HudTier.INLINE).bossBarRows()
+		return HudSpec.builder("addon:boss_bar_rows", "addon").stack(HudStack.TOP_CENTRE, HudTier.INLINE).bossBarRows()
 				.box(f -> box).visible(() -> true).build();
 	}
 
@@ -480,8 +480,8 @@ public final class HudStackSmokeTest {
 				"960 wide the bars start right of the column (389): it stays");
 	}
 
-	// an add-on's boss bars (TWOH's overtime rows, whose widest title is 276 px in en_us) are placed first, centred under
-	// vanilla's bars and under the effect icons their titles reach; all else keeps off them
+	// an add-on's boss bars, here with a title of 276 px, are placed first, centred under vanilla's bars and under the effect
+	// icons their titles reach; all else keeps off them
 	private static void bossBarRowsStandUnderVanillas() {
 		HudBox own = new HudBox(182, 3, 276, 33);
 		HudSpec ownRows = bossBarRows(own);
@@ -751,18 +751,18 @@ public final class HudStackSmokeTest {
 		HudSpec stamina = member("jojo_ripples:stamina", HudStack.TOP_LEFT, HudTier.PERSISTENT, CoreHudLayout.stamina(false));
 		HudBox tall = new HudBox(126, 22, 228, 84);
 		HudPacker.Result reached = pack(frame, List.of(stamina, bossBarRows(tall)));
-		check(106 + 1 + 16 > area.y() && at(reached, "addon:overtime_bars").equals(tall.at(241 + 4, 22)) && at(reached, stamina.id()).y() == 18,
-				"rows that take the stamina bar onto the crosshair go aside: " + at(reached, "addon:overtime_bars"));
+		check(106 + 1 + 16 > area.y() && at(reached, "addon:boss_bar_rows").equals(tall.at(241 + 4, 22)) && at(reached, stamina.id()).y() == 18,
+				"rows that take the stamina bar onto the crosshair go aside: " + at(reached, "addon:boss_bar_rows"));
 		HudBox row = new HudBox(126, 22, 228, 14);
 		HudSpec passing = member("addon:passing", HudStack.TOP_LEFT, HudTier.TRANSIENT, new HudBox(4, 100, 160, 40));
 		HudPacker.Result comes = pack(frame, List.of(stamina, bossBarRows(row), skillBar(107), passing));
-		check(at(comes, passing.id()).bottom() > frame.ref(HudRef.ACTION_BAR).y() && at(comes, "addon:overtime_bars").equals(row),
-				"the row stays for one that comes and goes under the skill bar: " + at(comes, "addon:overtime_bars"));
+		check(at(comes, passing.id()).bottom() > frame.ref(HudRef.ACTION_BAR).y() && at(comes, "addon:boss_bar_rows").equals(row),
+				"the row stays for one that comes and goes under the skill bar: " + at(comes, "addon:boss_bar_rows"));
 		HudBox shortRow = new HudBox(200, 22, 100, 14);
 		HudSpec wall = member("addon:wall", HudStack.TOP_LEFT, HudTier.PERSISTENT, new HudBox(251, 28, 229, 165));
 		HudPacker.Result beside = pack(frame, List.of(bossBarRows(shortRow), wall));
-		check(at(beside, wall.id()).bottom() > frame.ref(HudRef.ACTION_BAR).y() && at(beside, "addon:overtime_bars").equals(shortRow),
-				"the row stays for lines right of the bars' column: " + at(beside, "addon:overtime_bars"));
+		check(at(beside, wall.id()).bottom() > frame.ref(HudRef.ACTION_BAR).y() && at(beside, "addon:boss_bar_rows").equals(shortRow),
+				"the row stays for lines right of the bars' column: " + at(beside, "addon:boss_bar_rows"));
 
 		HudSpec lines = member("addon:lines", HudStack.TOP_LEFT, HudTier.PERSISTENT, new HudBox(303, 12, 60, 175));
 		HudSpec toggles = member("addon:toggles", HudStack.TOP_LEFT, HudTier.TRANSIENT, new HudBox(303, 12, 52, 16));

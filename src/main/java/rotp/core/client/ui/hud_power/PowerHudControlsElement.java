@@ -392,8 +392,9 @@ public class PowerHudControlsElement extends HudElement {
 			if (font != null && row.showsTitle()) {
 				rowWidth = Math.max(rowWidth, font.width(fitted(font, row.active.row().title(), EXTRA_ROW_TITLE_WIDTH)));
 			}
-			int over = row.textOverSlots ? LINE_GAP : 0;
-			bounds.add(new ScreenRectangle(getX(), getY() + row.y - over, rowWidth, over + SLOT_HEIGHT + 2 + lineHeight + 2));
+			bounds.add(row.textOverSlots
+					? new ScreenRectangle(getX(), getY() + row.y - LINE_GAP, rowWidth, LINE_GAP + SLOT_HEIGHT + 2)
+					: new ScreenRectangle(getX(), getY() + row.y, rowWidth, SLOT_HEIGHT + 2 + lineHeight + 2));
 		}
 		return bounds;
 	}
@@ -512,11 +513,12 @@ public class PowerHudControlsElement extends HudElement {
 		public boolean highlight;
 		/** The number key of each slot while the bar selects (0 is the first key), -1 for none. */
 		public int[] numberKeys = new int[0];
-		/** The R775 look: the number keys over the slots ({@link HotbarUILine#textOverSlots}), the title under them all along. */
+		/** The R775 look: the number keys over the slots ({@link HotbarUILine#textOverSlots}), no title and no line under them. */
 		public boolean textOverSlots;
 
+		/** The classic look's: a title says what the player sees of himself anyway (owner 12-22). */
 		boolean showsTitle() {
-			return textOverSlots || !selecting;
+			return !textOverSlots && !selecting;
 		}
 	}
 
@@ -779,7 +781,7 @@ public class PowerHudControlsElement extends HudElement {
 	/**
 	 * An add-on's row under the HUD's own (SkillBarExtraRows), as a hotbar line: the use key beside whichever row it acts
 	 * on, the number keys going on from the HUD's bar into the row while the bar selects, else the row's title under it (in
-	 * the R775 look the keys over the row, the title always).
+	 * the R775 look the keys over the row, no title).
 	 */
 	void prepareExtraRow(@Nullable SkillBarExtraRows.Active active, InputHandler input, Font font) {
 		if (active == null) return;
@@ -816,7 +818,7 @@ public class PowerHudControlsElement extends HudElement {
 			hoverableExtraSlots.add(Pair.of(slot, new ScreenRectangle(getX() + x, getY() + y, SLOT_WIDTH + 2, SLOT_HEIGHT + 2)));
 			x += SLOT_WIDTH;
 		}
-		controlsHeight = y + SLOT_HEIGHT + 2 + font.lineHeight + 2;
+		controlsHeight = y + SLOT_HEIGHT + 2 + (row.textOverSlots ? 0 : font.lineHeight + 2);
 		this.extraRow = row;
 	}
 
@@ -1446,7 +1448,7 @@ public class PowerHudControlsElement extends HudElement {
 			}
 			else {
 				renderSteelIcon(guiGraphics, x, y, ability, false, partialTick, alpha);
-				renderSteelEdge(guiGraphics, x, y, ability, partialTick, alpha);
+				renderOpenerEdge(guiGraphics, x, y, ability, partialTick, alpha);
 			}
 			renderTemporalHoldBorder(guiGraphics, x, y, ability, partialTick, alpha);
 			x += SLOT_WIDTH;
@@ -1496,7 +1498,7 @@ public class PowerHudControlsElement extends HudElement {
 		}
 		for (HotbarSlotUI slot : hotbar.slots) {
 			if (slot.sprite != null) {
-				renderSteelEdge(guiGraphics, x, y, slot.sprite, partialTick, alpha);
+				renderOpenerEdge(guiGraphics, x, y, slot.sprite, partialTick, alpha);
 				renderTemporalHoldBorder(guiGraphics, x, y, slot.sprite, partialTick, alpha);
 			}
 			x += SLOT_WIDTH;
@@ -1523,12 +1525,6 @@ public class PowerHudControlsElement extends HudElement {
 		if (row.selected >= 0 && row.selected < slots.size()) {
 			renderChosen(guiGraphics, x + row.selected * SLOT_WIDTH, y, null, controlsEnabled && row.highlight,
 					row.focused ? alpha : ARGB32.multiply(alpha, OTHER_ROW_SELECTION_TINT), alpha);
-		}
-		for (SkillBarExtraRow.Slot slot : slots) {
-			if (slot.cooldown() > 0) {
-				SkillBarArt.cooldownEdge(guiGraphics.pose(), x, y, slot.cooldown(), alpha);
-			}
-			x += SLOT_WIDTH;
 		}
 	}
 
@@ -1570,14 +1566,11 @@ public class PowerHudControlsElement extends HudElement {
 		return y + SkillSprite.ICON_OFFSET + (ability.pressed ? SkillSprite.PRESSED_DROP : 0);
 	}
 
-	/** What the slot's lower edge says in the R775 look: how far a locked Temporary Cancel's opener is, else the cooldown. */
-	private static void renderSteelEdge(GuiGraphics guiGraphics, int x, int y, AbilityBindUI abilityUi, float partialTick, int alpha) {
-		Ability ability = abilityUi.ability.ability;
+	/** How far a locked Temporary Cancel's opener is, in its slot's lower edge. A cooldown is the icon's alone (owner 12-22). */
+	private static void renderOpenerEdge(GuiGraphics guiGraphics, int x, int y, AbilityBindUI abilityUi, float partialTick, int alpha) {
 		float opened = openerShare(abilityUi, partialTick);
-		float ratio = opened >= 0 ? 1 - opened
-				: cooldownRatio(ability, ClientPowerCache.getPower(ability.abilityId.powerClass()), partialTick);
-		if (opened >= 0 || ratio > 0) {
-			SkillBarArt.cooldownEdge(guiGraphics.pose(), x, y, ratio, alpha);
+		if (opened >= 0) {
+			SkillBarArt.cooldownEdge(guiGraphics.pose(), x, y, 1 - opened, alpha);
 		}
 	}
 
@@ -1705,7 +1698,7 @@ public class PowerHudControlsElement extends HudElement {
 	
 	/**
 	 * R773 TS-SUSPEND: while the opener plays, the locked Temporary Cancel fills from the bottom as it does (in the R775 look
-	 * its slot's lower edge does, renderSteelEdge). Timing is the server's snapshot; the client only eases it between snapshots.
+	 * its slot's lower edge does, renderOpenerEdge). Timing is the server's snapshot; the client only eases it between snapshots.
 	 */
 	private static void renderTemporalProgress(GuiGraphics guiGraphics, float x, float y, AbilityBindUI abilityUi,
 			float partialTick, int alpha) {
