@@ -9,6 +9,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.MultiLineEditBox;
 import net.minecraft.client.gui.components.events.ContainerEventHandler;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
@@ -48,9 +49,35 @@ public interface ScreenLetsUseWASD {
 		return book != null && book.isVisible() && takesText(((RecipeBookSearchAccessor) book).jojo_ripples$searchBox());
 	}
 
+	/**
+	 * Whether this screen may have a text field {@link #isTyping} cannot see: the screen, or its part in focus, reads typed
+	 * characters in a mod's own code. Only the key presses and characters it takes tell that somebody types there.
+	 */
+	public static boolean mayHideTextField(Screen screen) {
+		for (GuiEventListener part = screen; part != null;
+				part = part instanceof ContainerEventHandler container ? container.getFocused() : null) {
+			if (!(part instanceof EditBox) && !readsCharactersAsVanilla(part.getClass())) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean readsCharactersAsVanilla(Class<?> part) {
+		try {
+			return part.getMethod("charTyped", char.class, int.class).getDeclaringClass().getName().startsWith("net.minecraft.");
+		}
+		catch (NoSuchMethodException | LinkageError unreadable) {
+			return false;
+		}
+	}
+
 	private static boolean takesText(@Nullable GuiEventListener part) {
 		if (part instanceof EditBox field) {
 			return field.canConsumeInput();
+		}
+		if (part instanceof MultiLineEditBox field) {
+			return field.visible && field.isFocused();
 		}
 		if (!(part instanceof ContainerEventHandler container)) {
 			return false;

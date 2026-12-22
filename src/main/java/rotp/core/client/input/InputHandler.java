@@ -346,9 +346,15 @@ public class InputHandler {
 	}
 
 
+	// a key pressed over a container screen, until everybody who may be typing there has had it (handleContainerKey)
+	@Nullable private ClientKey containerPress;
+	// the same, once only its character can still be somebody's text
+	@Nullable private ClientKey typedPress;
 
 	@SubscribeEvent(priority = EventPriority.LOW)
 	public void handleKeyInput(PreKeyInputEvent event) {
+		containerPress = null;
+		typedPress = null;
 		if (mc.getConnection() == null) return;
 
 		InputConstants.Type keyType;
@@ -370,7 +376,58 @@ public class InputHandler {
 			event.setCanceled(true);
 			return;
 		}
+		if (event.getAction() == InputConstants.PRESS && PowerHud.isInContainerScreen()) {
+			containerPress = key;
+			return;
+		}
 		handleInputEvent(key, event.getAction(), event.getModifiers(), event);
+	}
+
+	/**
+	 * A key pressed over a container screen is an ability key only when nobody takes it as text. A field that another mod
+	 * draws over the screen has taken the press by now, and a taken press never comes here. A field in the screen's own
+	 * code answers to that screen alone ({@link ScreenLetsUseWASD#mayHideTextField}): there the press, and then its
+	 * character, must first come back from the screen.
+	 */
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public void handleContainerKey(ScreenEvent.KeyPressed.Pre event) {
+		if (!ScreenLetsUseWASD.mayHideTextField(event.getScreen())) {
+			pressOverContainer(event.getModifiers(), event);
+		}
+	}
+
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public void handleContainerKey(ScreenEvent.KeyPressed.Post event) {
+		if (typesCharacter(event.getKeyCode(), event.getModifiers())) {
+			typedPress = containerPress;
+			containerPress = null;
+		}
+		else {
+			pressOverContainer(event.getModifiers(), event);
+		}
+	}
+
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public void handleContainerKey(ScreenEvent.CharacterTyped.Post event) {
+		ClientKey press = typedPress;
+		typedPress = null;
+		if (press != null) {
+			takeInput(press, InputConstants.PRESS, event.getModifiers());
+		}
+	}
+
+	private void pressOverContainer(int modifiers, ICancellableEvent event) {
+		ClientKey press = containerPress;
+		containerPress = null;
+		if (press != null) {
+			handleInputEvent(press, InputConstants.PRESS, modifiers, event);
+		}
+	}
+
+	// Ctrl alone turns a letter into a command; Ctrl with Alt is AltGr, which types
+	private static boolean typesCharacter(int keyCode, int modifiers) {
+		return keyCode >= GLFW.GLFW_KEY_SPACE && keyCode <= GLFW.GLFW_KEY_WORLD_2
+				&& ((modifiers & GLFW.GLFW_MOD_CONTROL) == 0 || (modifiers & GLFW.GLFW_MOD_ALT) != 0);
 	}
 	
 	@SubscribeEvent(priority = EventPriority.LOW)
@@ -393,11 +450,15 @@ public class InputHandler {
 	}
 	
 	public void handleInputEvent(ClientKey key, int action, int modifiers, ICancellableEvent event) {
-		// a letter typed into a container screen's text field is no ability key; a release still ends what the key held
-		boolean typed = action == InputConstants.PRESS && key.type != InputConstants.Type.MOUSE && ScreenLetsUseWASD.isTyping(mc.screen);
-		if (!typed && input(key, action, modifiers)) {
+		if (takeInput(key, action, modifiers)) {
 			event.setCanceled(true);
 		}
+	}
+
+	private boolean takeInput(ClientKey key, int action, int modifiers) {
+		// a letter typed into a container screen's text field is no ability key; a release still ends what the key held
+		boolean typed = action == InputConstants.PRESS && key.type != InputConstants.Type.MOUSE && ScreenLetsUseWASD.isTyping(mc.screen);
+		boolean taken = !typed && input(key, action, modifiers);
 		
 		Key vanillaKey = key.getVanillaKey();
 		if (vanillaKey != null) {
@@ -406,6 +467,7 @@ public class InputHandler {
 				case InputConstants.RELEASE -> removeKeyModifier(vanillaKey);
 			}
 		}
+		return taken;
 	}
 	
 	
