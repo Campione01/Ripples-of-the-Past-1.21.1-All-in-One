@@ -15,6 +15,7 @@ import javax.imageio.ImageIO;
 import com.google.gson.JsonObject;
 import com.mojang.authlib.GameProfile;
 
+import rotp.core.api.stand.LeavesStandRightClickItems;
 import rotp.core.api.stand.StandHeldItemLocks;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.core.EventHandler;
@@ -631,7 +632,7 @@ public final class StandItemUseGameTests {
 	public static void aStandWithEmptyHandsLeavesTheClickToItsUser(GameTestHelper helper) {
 		try (Scene scene = new Scene(helper, "StandEmptyHands")) {
 			helper.assertTrue(scene.power.getCurTypeData().isSkillUnlocked(StandItemUse.SKILL), "Fixture: the skill is locked");
-			helper.assertTrue(!ServerSideLivingClick.isEntityHoldingAnItem(scene.stand), "Fixture: the Stand holds something");
+			helper.assertTrue(scene.stand.getMainHandItem().isEmpty() && scene.stand.getOffhandItem().isEmpty(), "Fixture: the Stand holds something");
 			helper.assertTrue(StandItemUse.takesRightClick(scene.power, scene.stand), "Fixture: the shared rule already refuses the click");
 			scene.click(1L);
 			helper.assertTrue(!scene.stand.isUsingItem() && scene.stand.getCurStandAction() == null && !scene.holdsTheRightButton(),
@@ -649,6 +650,55 @@ public final class StandItemUseGameTests {
 			scene.stand.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.STICK));
 			scene.click(3L, aimed);
 			helper.assertTrue(!helper.getBlockState(trapdoor).getValue(TrapDoorBlock.OPEN), "Fixture: the aim of the click did not reach a Stand that holds something");
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void aWeaponThatLeavesTheRightClickCountsAsEmptyHands(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper, "StandWeapon")) {
+			scene.lockInMainHand(new ItemStack(Items.IRON_SWORD));
+			BlockPos trapdoor = new BlockPos(2, 2, 3);
+			helper.setBlock(trapdoor, Blocks.OAK_TRAPDOOR);
+			BlockPos at = helper.absolutePos(trapdoor);
+			BlockHitResult aimed = new BlockHitResult(Vec3.atCenterOf(at), Direction.UP, at, false);
+			Runnable restoreTags = StandOutItemUseGameTests.bindTag(LeavesStandRightClickItems.TAG, Items.IRON_SWORD);
+			try {
+				helper.assertTrue(StandItemUse.itemForRightClick(scene.stand).isEmpty(), "The button still belongs to the tagged weapon");
+				scene.click(1L, aimed);
+				helper.assertTrue(!helper.getBlockState(trapdoor).getValue(TrapDoorBlock.OPEN),
+						"A Stand holding nothing but the tagged weapon took the click from its user");
+			}
+			finally {
+				restoreTags.run();
+			}
+			scene.click(2L, aimed);
+			helper.assertTrue(helper.getBlockState(trapdoor).getValue(TrapDoorBlock.OPEN),
+					"Without the tag the same locked sword no longer takes the click");
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void aWeaponThatLeavesTheRightClickLeavesItToTheOtherHand(GameTestHelper helper) {
+		Runnable restoreTags = StandOutItemUseGameTests.bindTag(LeavesStandRightClickItems.TAG, Items.IRON_SWORD);
+		try (Scene scene = new Scene(helper, "StandWeaponAndBlock")) {
+			ItemStack sword = scene.lockInMainHand(new ItemStack(Items.IRON_SWORD));
+			ItemStack blocks = new ItemStack(Items.COBBLESTONE, 4);
+			scene.stand.setItemInHand(InteractionHand.OFF_HAND, blocks);
+			try {
+				helper.assertTrue(StandItemUse.itemForRightClick(scene.stand) == blocks,
+						"The button does not belong to the blocks beside the tagged weapon: " + StandItemUse.itemForRightClick(scene.stand));
+				scene.place(1, 1);
+				helper.assertTrue(scene.stand.getMainHandItem() == sword && scene.stand.getOffhandItem().getCount() == 3,
+						"The blocks beside the tagged weapon were not used: " + scene.stand.getOffhandItem());
+			}
+			finally {
+				scene.clearBlocks();
+			}
+		}
+		finally {
+			restoreTags.run();
 		}
 		helper.succeed();
 	}
@@ -745,6 +795,9 @@ public final class StandItemUseGameTests {
 				"The moves' update does not reach the rule");
 		helper.assertTrue(source("client/ui/hud_power/PowerHudControlsElement.java").contains("StandVanillaClickInput.itemOnRightClick(controlScheme, key)"),
 				"The HUD does not show the item on the button");
+		int shown = click.indexOf("public static ItemStack itemOnRightClick(");
+		helper.assertTrue(shown >= 0 && click.indexOf("return StandItemUse.itemForRightClick(stand);", shown) > shown,
+				"The HUD shows another item on the button than the one the click goes to");
 		helper.succeed();
 	}
 
@@ -812,6 +865,13 @@ public final class StandItemUseGameTests {
 				stand.setItemInHand(hand, ItemStack.EMPTY);
 			}
 			nearbyBlocks().forEach(ItemEntity::discard);
+		}
+
+		ItemStack lockInMainHand(ItemStack shown) {
+			var key = JojoMod.resLoc("test_locked_weapon");
+			helper.assertTrue(StandHeldItemLocks.lock(stand, InteractionHand.MAIN_HAND, key)
+					&& StandHeldItemLocks.set(stand, InteractionHand.MAIN_HAND, key, shown), "Could not lock " + shown);
+			return shown;
 		}
 
 		void equipBlocks(int count) {
@@ -885,6 +945,10 @@ public final class StandItemUseGameTests {
 			if (closed) return;
 			closed = true;
 			if (stand != null && stand.isUsingItem()) stand.stopUsingItem();
+			// what it still held would drop here and lie in reach of the next cells' tests
+			for (InteractionHand hand : InteractionHand.values()) {
+				stand.setItemInHand(hand, ItemStack.EMPTY);
+			}
 			if (power.isSummoned()) power.getPowerType().forceUnsummon(user, power);
 			user.discard();
 		}

@@ -27,7 +27,7 @@ public class StandCallbackWhenShooting {
 		if (projectile.getOwner() instanceof StandEntity stand) {
 			EntityActionInstance curAction = stand.getCurStandAction();
 			if (curAction == null) {
-				if (ServerSideLivingClick.isEntityHoldingAnItem(stand)) {
+				if (!StandItemUse.itemForRightClick(stand).isEmpty()) {
 					LivingComponentAction.getComponent(stand).setAction(new VanillaItemClickAsAction.ItemClickInstance(), SyncType.TRACKING_AND_SELF);
 				}
 			}
