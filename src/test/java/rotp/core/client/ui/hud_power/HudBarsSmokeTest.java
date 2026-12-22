@@ -101,6 +101,7 @@ public final class HudBarsSmokeTest {
 		verifyResolveStrip();
 		verifyResolveArt();
 		verifyGauges();
+		LookBarsSmokeTest.run();
 		System.out.println("HUD bars smoke test passed (" + checks + " checks)");
 	}
 
