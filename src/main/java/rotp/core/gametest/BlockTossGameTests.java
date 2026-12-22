@@ -638,7 +638,8 @@ public final class BlockTossGameTests {
 		helper.succeed();
 	}
 
-	// an add-on's Stand finds the core's icon and words: its ability's sprite and text keys are the core's, not its own namespace's, and a skin's own icon still comes first
+	// an add-on's Stand finds the core's icon and words: its ability's sprite and text keys are the core's, not its own namespace's. A skin's own icon
+	// still comes first: AbilityIconSpritesCompatibilitySmokeTest asks the lookup, whose class a server cannot load
 	@GameTest(template = "empty", timeoutTicks = 20)
 	public static void anAddOnsStandFindsTheCoresIconAndWords(GameTestHelper helper) {
 		EntityStandType type = new EntityStandType(new StandStats.Builder().power(1).speed(1).range(1, 2).durability(1).precision(1).build(),
@@ -649,8 +650,6 @@ public final class BlockTossGameTests {
 		helper.assertTrue(toss.getSpriteId(null).equals(JojoMod.resLoc(TOSS)), "Its icon is looked for at " + toss.getSpriteId(null));
 		helper.assertTrue("jojo_ripples.ability.block_toss".equals(toss.getTranslationKey()), "Its name is looked for at " + toss.getTranslationKey());
 		String icons = source("client/standskin/sprites/AbilityIconSprites.java");
-		helper.assertTrue(icons.contains("spritePath = skinSpritePath(curStandSkin.skinId, abilitySpriteId.getPath());"),
-				"A skin's own icon of the ability no longer comes first");
 		helper.assertTrue(icons.contains("return icons.apply(JojoMod.resLoc(skill.skillName));"), "A skill with no ability of its name, Use Item, no longer finds the core's icon");
 		String words = source("client/ui/text/StandSkillText.java");
 		helper.assertTrue(words.contains("return \"jojo_ripples.skill.\" + skill.skillName + suffix;") && words.contains("return Component.translatable(baseKey, args);"),
