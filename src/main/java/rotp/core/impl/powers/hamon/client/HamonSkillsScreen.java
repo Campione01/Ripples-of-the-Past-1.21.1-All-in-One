@@ -14,6 +14,9 @@ import java.util.stream.Collectors;
 
 import javax.annotation.Nullable;
 
+import rotp.core.client.ui.hamonkit.HamonLayout.Box;
+import rotp.core.client.ui.hamonkit.HamonThemes;
+import rotp.core.client.ui.hamonkit.HamonWindow;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.ui.screen_jojomenu.PaperButton;
 import rotp.core.client.ui.screen_jojomenu.PlaceholderScreen;
@@ -186,6 +189,14 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 					}
 				}));
 		pickTooltipTechnique = null;
+	}
+
+	/** 1.16's tile under the page (its HamonTabGui): before the buttons, which are drawn before the frame. */
+	@Override
+	public void renderBackground(GuiGraphics gui, int mouseX, int mouseY, float partialTick) {
+		super.renderBackground(gui, mouseX, mouseY, partialTick);
+		HamonWindow.inside(gui, HamonThemes.neutral(),
+				new Box(getWindowX(this), getWindowY(this), getWindowWidth(), getWindowHeight()).inside(), 0F);
 	}
 
 	@Override
@@ -512,6 +523,9 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 		}
 
 		SkillNode selectedNode = findSkillNode(nodes, selectedSkill);
+		// the titles leave blending off, and the overlays and the icons are half-transparent
+		RenderSystem.enableBlend();
+		RenderSystem.defaultBlendFunc();
 		for (SkillNode node : nodes) {
 			renderSkillSquare(gui, node, data, playerPower, player, false, false);
 		}
@@ -533,6 +547,7 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 			BlitFloat.blit(gui.pose(), Minecraft.getInstance(), skillIconPath(node.skill.name()),
 					node.x + 5, node.y + 5, SKILL_ICON_SIZE, SKILL_ICON_SIZE, 0, BlitFloat.NO_TINT);
 		}
+		RenderSystem.disableBlend();
 	}
 
 	private void renderSkillSquare(GuiGraphics gui, SkillNode node, HamonData data, PlayerPower playerPower, Player player,
@@ -713,6 +728,8 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 			HamonData data, PlayerPower playerPower, Player player, boolean perk) {
 		boolean learned = data.isSkillUnlocked(skill.name());
 		int textureY = learned ? 52 : canLearn(skill, data, playerPower, player) ? 26 : 0;
+		RenderSystem.enableBlend();
+		RenderSystem.defaultBlendFunc();
 		BlitFloat.blit(gui.pose(), Minecraft.getInstance(), HAMON_SKILLS,
 				x, y, TECHNIQUE_CARD_ICON_SIZE, TECHNIQUE_CARD_ICON_SIZE, 0,
 				0, textureY, 26, 26, 256, 256, BlitFloat.NO_TINT);
@@ -723,6 +740,7 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 		}
 		BlitFloat.blit(gui.pose(), Minecraft.getInstance(), skillIconPath(skill.name()),
 				x + 3, y + 3, 12, 12, 0, BlitFloat.NO_TINT);
+		RenderSystem.disableBlend();
 		if (perk) {
 			gui.fill(x + 1, y + 1, x + 4, y + 3, 0xFFFFD86A);
 		}
@@ -859,6 +877,8 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 		int hoveredIndex = -1;
 		TechniqueSlotState hoveredState = null;
 		HamonSkillDefinition hoveredSkill = null;
+		RenderSystem.enableBlend();
+		RenderSystem.defaultBlendFunc();
 		for (int i = 0; i < HamonData.techniqueSlotsCount(); i++) {
 			int slotX = x + (i % TECHNIQUE_SLOTS_PER_ROW) * (TECHNIQUE_SLOT_SIZE + TECHNIQUE_SLOT_GAP);
 			int slotY = y + (i / TECHNIQUE_SLOTS_PER_ROW) * (TECHNIQUE_SLOT_SIZE + TECHNIQUE_SLOT_GAP);
@@ -907,6 +927,7 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 				hoveredSkill = skill;
 			}
 		}
+		RenderSystem.disableBlend();
 
 		if (hoveredState == TechniqueSlotState.LOCKED) {
 			gui.renderComponentTooltip(font, List.of(Component.translatable("hamon.technique_slot.locked",

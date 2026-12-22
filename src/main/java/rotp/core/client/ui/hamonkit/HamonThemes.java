@@ -18,11 +18,13 @@ import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
+import rotp.core.client.ui.UiLook;
 import rotp.core.core.JojoMod;
 
 /**
  * The Hamon window's theme for each Stand skin, made when first drawn and kept until the resources reload. A skin's
- * override file is {@code ui_themes/<stand>.json} in the Stand's namespace, which a skin can replace with its own.
+ * override file is {@code ui_themes/<stand>.json} in the Stand's namespace, which a skin can replace with its own. The
+ * classic look has the 1.16 window for every Stand: the official port has none of the windows drawn with this kit.
  */
 public final class HamonThemes {
 	public static final ResourceManagerReloadListener RELOAD = manager -> clear();
@@ -32,14 +34,14 @@ public final class HamonThemes {
 
 	private HamonThemes() {}
 
-	/** The theme of the player's Stand, or the 1.16 look without one. */
+	/** The theme of the player's Stand, or the 1.16 look without one and in the classic look. */
 	public static HamonTheme current() {
 		StandSkinsLoader loader = StandSkinsLoader.getInstance();
 		return of(loader != null ? StandSkinsLoader.getCurSkin() : null);
 	}
 
 	public static HamonTheme of(@Nullable StandSkin skin) {
-		if (skin == null) {
+		if (skin == null || UiLook.classic()) {
 			return neutral();
 		}
 		return BY_SKIN.computeIfAbsent(skin.skinId, id -> build(skin));

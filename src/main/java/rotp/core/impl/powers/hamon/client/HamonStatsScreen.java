@@ -106,7 +106,6 @@ public class HamonStatsScreen extends PlaceholderScreen {
         super.render(gui, mouseX, mouseY, partialTick);
         int windowX = getWindowX(this);
         int windowY = getWindowY(this);
-        renderTiledBackground(gui, windowX, windowY);
 
         Player localPlayer = Minecraft.getInstance().player;
         HamonData data = localPlayer != null
@@ -138,6 +137,13 @@ public class HamonStatsScreen extends PlaceholderScreen {
         renderHamonTooltips(gui, data, localPlayer, mouseX, mouseY, windowX, windowY);
         renderTabTooltip(gui, this, mouseX, mouseY);
         hoverTip.render(gui, font, mouseX, mouseY);
+    }
+
+    /** Before the frame, whose soft inner shadow falls on the tile. */
+    @Override
+    public void renderBackground(GuiGraphics gui, int mouseX, int mouseY, float partialTick) {
+        super.renderBackground(gui, mouseX, mouseY, partialTick);
+        renderTiledBackground(gui, getWindowX(this), getWindowY(this));
     }
 
     private void renderTiledBackground(GuiGraphics gui, int windowX, int windowY) {
@@ -510,10 +516,13 @@ public class HamonStatsScreen extends PlaceholderScreen {
         float clippedRight = Math.max(shineX + 17.0F - xMax, 0.0F);
         float width = 17.0F - clippedLeft - clippedRight;
         if (width > 0.0F) {
+            RenderSystem.enableBlend();
+            RenderSystem.defaultBlendFunc();
             BlitFloat.blit(gui.pose(), Minecraft.getInstance(), HAMON_WINDOW,
                     shineX + clippedLeft, y + 1.0F, width, 5.0F, 1.0F,
                     186.0F + clippedLeft, 249.0F, width, 5.0F,
                     256.0F, 256.0F, BlitFloat.NO_TINT);
+            RenderSystem.disableBlend();
         }
     }
 

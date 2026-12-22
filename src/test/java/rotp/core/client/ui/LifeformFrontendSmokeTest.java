@@ -15,7 +15,6 @@ import rotp.core.client.render.creature.CreatureHidingMarker;
 import rotp.core.client.render.creature.CreatureOutlineRenderer;
 import rotp.core.client.ui.hud_power.BarSlices;
 import rotp.core.client.ui.marker.ActionBarClearance;
-import rotp.core.config.client.screen.PaperKit;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformRoster;
 import rotp.core.impl.stands.goldexperience.LifeformWarnings;
 import rotp.core.network.s2c.TrGELifeformGenesPacket;
@@ -36,7 +35,7 @@ import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
 
 /**
- * The creature layer's screens without a game: the stretched HUD bar, the life points meter and the states the picker,
+ * The creature layer's screens without a game: the stretched HUD bar, the life points' words and the states the picker,
  * the lifeform menu and the follower panel draw. Pass check names to run only those (the mutant run does).
  */
 public final class LifeformFrontendSmokeTest {
@@ -52,8 +51,8 @@ public final class LifeformFrontendSmokeTest {
 		CHECKS.put("verifySkillBarWarnings", LifeformFrontendSmokeTest::verifySkillBarWarnings);
 		CHECKS.put("verifyHidingMarker", LifeformFrontendSmokeTest::verifyHidingMarker);
 		CHECKS.put("verifyBudgetFit", LifeformFrontendSmokeTest::verifyBudgetFit);
-		CHECKS.put("verifyMeter", LifeformFrontendSmokeTest::verifyMeter);
-		CHECKS.put("verifyMeterText", LifeformFrontendSmokeTest::verifyMeterText);
+		CHECKS.put("verifyRecordTimes", LifeformFrontendSmokeTest::verifyRecordTimes);
+		CHECKS.put("verifyPointsText", LifeformFrontendSmokeTest::verifyPointsText);
 		CHECKS.put("verifyChoiceIcon", LifeformFrontendSmokeTest::verifyChoiceIcon);
 		CHECKS.put("verifyLifeformMenu", LifeformFrontendSmokeTest::verifyLifeformMenu);
 		CHECKS.put("verifyMenuBudget", LifeformFrontendSmokeTest::verifyMenuBudget);
@@ -350,67 +349,25 @@ public final class LifeformFrontendSmokeTest {
 		check(!LifeformBudgetView.humanoidLocked(false, false), "a creature that is not a humanoid is never locked as one");
 		check(Fit.FITS.countColor() == 0xFFFFFFFF && Fit.WAITS.countColor() == 0xFFFFAA00 && Fit.OVER.countColor() == 0xFFFFAA00
 				&& Fit.TOO_BIG.countColor() == 0xFFAAAAAA && Fit.HUMANOID.countColor() == 0, "tile count colours");
-		check(Fit.FITS.statusColor() == PaperKit.ON && Fit.WAITS.statusColor() == PaperKit.PENDING
-				&& Fit.TOO_BIG.statusColor() == PaperKit.ERROR && Fit.OVER.statusColor() == PaperKit.ERROR
-				&& Fit.HUMANOID.statusColor() == PaperKit.ACCENT, "status colours: green, amber, red, red, purple");
 		for (Fit fit : Fit.values()) {
 			check(fit.outOfReach() == (fit == Fit.TOO_BIG || fit == Fit.HUMANOID),
 					"only a creature no freed point helps fades and gets a lock: " + fit);
 		}
 	}
 
-	// The meter: held points solid, the chosen creature's after them at 40% (red when they do not fit, cut at the cap),
-	// all red over the cap; a mark per point up to 16, per ten above.
-	private static void verifyMeter() {
-		LifeformBudgetView view = new LifeformBudgetView(3, 12, List.of(), 0);
-		LifeformBudgetView.Meter fits = view.meter(2, view.fit(2, false));
-		check(near(fits.solid(), 0.25F) && near(fits.pendingFrom(), 0.25F) && near(fits.pendingTo(), 5F / 12)
-				&& !fits.pendingRed() && !fits.allRed(), "a fitting choice adds its points at 40% in the Stand's colour");
-		LifeformBudgetView.Meter waits = view.meter(12, view.fit(12, false));
-		check(near(waits.pendingTo(), 1) && waits.pendingRed(), "a choice that does not fit is red, cut at the cap");
-		LifeformBudgetView.Meter tooBig = view.meter(20, view.fit(20, false));
-		check(near(tooBig.pendingTo(), 1) && tooBig.pendingRed(), "a choice larger than the cap is red to the cap");
-		check(!view.meter(3, Fit.HUMANOID).hasPending(), "a humanoid Gold Experience cannot make adds no points");
-		check(!view.meter(0, Fit.FITS).hasPending() && near(view.meter(0, Fit.FITS).solid(), 0.25F), "nothing chosen");
-		LifeformBudgetView over = new LifeformBudgetView(14, 12, List.of(), 0);
-		LifeformBudgetView.Meter red = over.meter(1, over.fit(1, false));
-		check(red.allRed() && near(red.solid(), 1) && !red.hasPending(), "over the cap the whole bar is red");
-		check(!LifeformBudgetView.NONE.meter(3, Fit.FITS).hasPending() && LifeformBudgetView.NONE.meter(3, Fit.FITS).solid() == 0,
-				"no budget, no fill");
-		check(java.util.Arrays.equals(LifeformBudgetView.ticks(12), new int[] {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}),
-				"Gold Experience's 12: a mark per point");
-		check(LifeformBudgetView.ticks(16).length == 15 && LifeformBudgetView.ticks(4).length == 3, "a mark per point up to 16");
-		check(java.util.Arrays.equals(LifeformBudgetView.ticks(90), new int[] {10, 20, 30, 40, 50, 60, 70, 80}),
-				"Requiem's 90: a mark per ten");
-		check(java.util.Arrays.equals(LifeformBudgetView.ticks(17), new int[] {10}) && LifeformBudgetView.ticks(10).length == 9
-				&& LifeformBudgetView.ticks(0).length == 0 && LifeformBudgetView.ticks(1).length == 0, "marks at the edges");
-		check(LifeformBudgetView.tickColumn(72, 6, 12) == 36, "half of 12 marks the bar's middle");
-		for (int cap = 1; cap <= 256; cap++) {
-			int previous = 0;
-			for (int point : LifeformBudgetView.ticks(cap)) {
-				int column = LifeformBudgetView.tickColumn(LifeformPointsMeter.LENGTH, point, cap);
-				check(column > previous && column >= 1 && column <= LifeformPointsMeter.LENGTH - 2,
-						"marks inside the bar, one column each, for a cap of " + cap);
-				previous = column;
-			}
-		}
-		LifeformPointsMeter.Layout layout = LifeformPointsMeter.layout(300, 40, 30, 72, true);
-		check(layout.amountX() == 270 && layout.barX() == 194 && layout.labelX() == 150 && layout.left() == 150,
-				"label, bar and amount end at the right edge: " + layout);
-		LifeformPointsMeter.Layout bare = LifeformPointsMeter.layout(300, 40, 30, 72, false);
-		check(bare.left() == bare.barX(), "without its label the meter starts at its bar");
-		// the time a record has left is counted on by the client from when it was heard of
+	// The time a record has left is counted on by the client from when it was heard of; the tooltip lists the soonest first.
+	private static void verifyRecordTimes() {
 		LifeformBudgetView.Held cat = new LifeformBudgetView.Held("Cat", 2, 8000, false);
 		check(cat.ticksLeftAt(100, 300) == 7800 && cat.ticksLeftAt(100, 9000) == 0 && cat.ticksLeftAt(100, 50) == 8000,
 				"ticks left: counted down from when heard of, never below 0, never up");
 		LifeformBudgetView.Held wolf = new LifeformBudgetView.Held("Wolf", 3, 840, true);
 		LifeformBudgetView.Held pig = new LifeformBudgetView.Held("Pig", 2, 840, false);
 		check(LifeformPointsMeter.soonestFirst(List.of(cat, wolf, pig), 0, 0).equals(List.of(pig, wolf, cat)),
-				"the meter's tooltip lists the soonest freed first, equal ones by name");
+				"the points' tooltip lists the soonest freed first, equal ones by name");
 	}
 
-	// The meter's and the status's words: every key in the three written languages, with as many numbers as given.
-	private static void verifyMeterText() {
+	// The points' words: every key in the three written languages, with as many numbers as given.
+	private static void verifyPointsText() {
 		LifeformBudgetView view = new LifeformBudgetView(9, 12, List.of(), 0);
 		List<Component> texts = new java.util.ArrayList<>();
 		texts.add(LifeformPointsMeter.label());
@@ -418,7 +375,6 @@ public final class LifeformFrontendSmokeTest {
 		texts.add(LifeformPointsMeter.points(1));
 		texts.add(LifeformPointsMeter.points(12));
 		for (Fit fit : Fit.values()) {
-			texts.add(LifeformPointsMeter.status(view, fit));
 			texts.add(LifeformPointsMeter.statusTooltip(view, fit, 2));
 		}
 		List<LifeformBudgetView.Held> many = new java.util.ArrayList<>();
@@ -439,7 +395,7 @@ public final class LifeformFrontendSmokeTest {
 				"fits: what is left after it (3 - 2)");
 		check(java.util.Arrays.equals(args(LifeformPointsMeter.statusTooltip(view, Fit.WAITS, 12)), new Object[] {12, 3}),
 				"waits: needs 12, 3 left");
-		check(args(LifeformPointsMeter.status(view, Fit.TOO_BIG))[0].equals(12), "too big: the cap");
+		check(args(LifeformPointsMeter.statusTooltip(view, Fit.TOO_BIG, 20))[0].equals(12), "too big: the cap");
 		for (String locale : List.of("en_us", "zh_tw", "zh_cn")) {
 			com.google.gson.JsonObject lang = langFile(locale);
 			for (Component text : texts) {
