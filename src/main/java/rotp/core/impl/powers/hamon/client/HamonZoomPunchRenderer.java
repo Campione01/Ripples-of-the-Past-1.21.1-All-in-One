@@ -3,6 +3,9 @@ package rotp.core.impl.powers.hamon.client;
 import java.util.List;
 
 import rotp.core.api.client.render.BodyPartLayers;
+import rotp.core.api.client.render.ScopedHumanoidArmorVisibility;
+import rotp.core.core.JojoMod;
+import rotp.core.impl.powers.hamon.HamonZoomPunchState;
 import rotp.core.util.functions.MathUtil;
 import rotp.core.impl.powers.hamon.entity.HamonZoomPunchEntity;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -31,7 +34,12 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.RenderPlayerEvent;
 
 public class HamonZoomPunchRenderer extends EntityRenderer<HamonZoomPunchEntity> {
 	private static final float MODEL_LENGTH = 12.0F / 16.0F;
@@ -120,6 +128,20 @@ public class HamonZoomPunchRenderer extends EntityRenderer<HamonZoomPunchEntity>
 					partialTick);
 		}
 		poseStack.popPose();
+	}
+
+	/** The player renderer hides the body's arm while it is out punching; its armour leaves with it. */
+	@EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
+	public static class PunchingArmArmor {
+
+		@SubscribeEvent
+		public static void hideArmorOnThePunchingArm(RenderPlayerEvent.Pre event) {
+			Player player = event.getEntity();
+			if (HamonZoomPunchState.isUsingZoomPunch(player)) {
+				ScopedHumanoidArmorVisibility.hidePartsForCurrentRender(player, player.getMainArm() == HumanoidArm.LEFT
+						? ScopedHumanoidArmorVisibility.Part.LEFT_ARM : ScopedHumanoidArmorVisibility.Part.RIGHT_ARM);
+			}
+		}
 	}
 
 	private static LayerDefinition createZoomPunchLayer() {

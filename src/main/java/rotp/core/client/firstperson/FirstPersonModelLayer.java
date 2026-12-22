@@ -51,7 +51,7 @@ public interface FirstPersonModelLayer {
 		boolean ripplesAnimPlaying = model instanceof IHumanoidAnimModel animModel
 				&& animModel.jojo_rippes$isPlayingAnimation();
 		VertexConsumer vertexBuilder = buffer.getBuffer(renderType);
-		renderArmAndOuter(model, side, poseStack, vertexBuilder, light, OverlayTexture.NO_OVERLAY,
+		renderArmAndOuter(model, side, poseStack, vertexBuilder, light, PlacedArm.overlay,
 				color, ripplesAnimPlaying);
 	}
 
@@ -120,6 +120,8 @@ public interface FirstPersonModelLayer {
 	/** An arm that its own renderer draws at a place of its own is straight, so an animation of the body must not bend its layers. */
 	final class PlacedArm {
 		static boolean drawing;
+		/** The hurt tint the arm was drawn with: the layers over its skin flash with it, as they do on the body. */
+		static int overlay = OverlayTexture.NO_OVERLAY;
 
 		private PlacedArm() {}
 	}

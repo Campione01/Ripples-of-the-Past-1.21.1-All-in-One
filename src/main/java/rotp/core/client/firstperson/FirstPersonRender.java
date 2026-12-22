@@ -624,7 +624,10 @@ public class FirstPersonRender {
 		renderLayersOnArm(entity, poseStack, buffer, light, handSide, partialTick, OverlayTexture.NO_OVERLAY, 0xFFFFFFFF);
 	}
 
-	/** @param overlay with {@code color}, what the arm was drawn with: its sleeve takes them too, the other layers keep their own */
+	/**
+	 * @param overlay with {@code color}, what the arm was drawn with: its sleeve takes them too, the layers over its skin the
+	 * overlay, as on the body
+	 */
 	public static void renderLayersOnArm(LivingEntity entity, PoseStack poseStack, MultiBufferSource buffer, int light,
 			HumanoidArm handSide, float partialTick, int overlay, int color) {
 		renderLayersOnArm(entity, poseStack, buffer, light, handSide, partialTick, overlay, color, false);
@@ -637,6 +640,7 @@ public class FirstPersonRender {
 		if (renderer.getModel() instanceof HumanoidModel model) {
 			poseStack.pushPose();
 			FirstPersonModelLayer.PlacedArm.drawing = true;
+			FirstPersonModelLayer.PlacedArm.overlay = overlay;
 			try {
 				FirstPersonModelLayer.setupForFirstPersonRender(model, entity, partialTick);
 				ModelPart arm = FirstPersonModelLayer.getArm(model, handSide);
@@ -659,6 +663,7 @@ public class FirstPersonRender {
 			}
 			finally {
 				FirstPersonModelLayer.PlacedArm.drawing = false;
+				FirstPersonModelLayer.PlacedArm.overlay = OverlayTexture.NO_OVERLAY;
 				poseStack.popPose();
 			}
 		}
