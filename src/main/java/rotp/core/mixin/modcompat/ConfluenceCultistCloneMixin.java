@@ -12,7 +12,7 @@ import rotp.core.api.damage.LimitBreakingHits;
 @Pseudo
 @Mixin(targets = "org.confluence.mod.common.entity.boss.LunaticCultistClone", remap = false)
 abstract class ConfluenceCultistCloneMixin {
-	@WrapMethod(method = "hurt", require = 0)
+	@WrapMethod(method = "hurt(Lnet/minecraft/world/damagesource/DamageSource;F)Z", require = 0)
 	private boolean jojo_ripples$cloneHit(DamageSource source, float amount, Operation<Boolean> original) {
 		return LimitBreakingHits.withStandVisibility(source, () -> original.call(source, amount));
 	}

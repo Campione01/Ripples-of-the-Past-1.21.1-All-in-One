@@ -60,7 +60,6 @@ abstract class LivingLimitMixin implements LimitBreakingHits.BaseDamage {
 	@WrapOperation(method = {"hurt", "actuallyHurt"}, at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/world/entity/LivingEntity;isInvulnerableTo(Lnet/minecraft/world/damagesource/DamageSource;)Z"), require = 2)
 	private boolean jojo_ripples$baseRules(LivingEntity entity, DamageSource source, Operation<Boolean> original) {
-		return LimitBreakingHits.breaksRefusal(entity, source) ? ((LimitBreakingHits.BaseDamage) entity).jojo_ripples$baseInvulnerable(source)
-				: original.call(entity, source);
+		return LimitBreakingHits.refuses(entity, source, () -> original.call(entity, source));
 	}
 }

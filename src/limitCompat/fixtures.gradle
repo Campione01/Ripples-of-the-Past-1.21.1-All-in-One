@@ -2,6 +2,11 @@
 gradle.afterProject { p ->
     if (p != p.rootProject) return
     p.sourceSets.main.java.srcDir(p.file("src/limitCompat/java"))
+    def hosts = p.sourceSets.create('limitCompatHosts') {
+        java.srcDirs = []
+        resources.srcDirs = [p.file("src/limitCompat/resources")]
+    }
+    p.neoForge.mods.create('limit_compat_hosts') { sourceSet(hosts) }
     p.tasks.named('processResources').configure {
         inputs.property('limitCompat', true)
         filesMatching('jojo_ripples.mixins.json') {
@@ -18,7 +23,7 @@ gradle.afterProject { p ->
     }
     p.tasks.withType(Jar).configureEach {
         exclude 'dev/xkmc/youkaishomecoming/**', 'com/github/alexmodguy/alexscaves/**',
-                'org/confluence/**', 'rotp/core/gametest/LimitCompatGameTests*.class',
+                'com/github/yimeng261/**', 'net/acetheeldritchking/**', 'server/ghostship/**', 'org/confluence/**', 'rotp/core/gametest/LimitCompatGameTests*.class',
                 'rotp/core/mixin/damage/EarlyRefusalFixture.class'
     }
 }
