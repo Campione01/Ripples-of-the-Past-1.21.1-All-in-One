@@ -37,7 +37,7 @@ public final class AlphaMultiBufferSource implements MultiBufferSource {
 
 	@Override
 	public VertexConsumer getBuffer(RenderType renderType) {
-		lastType = alphaCompatibleRenderType(renderType);
+		lastType = ModRenderTypes.overLayeredPart(alphaCompatibleRenderType(renderType));
 		return new AlphaVertexConsumer(source.getBuffer(lastType), alphaMultiplier);
 	}
 

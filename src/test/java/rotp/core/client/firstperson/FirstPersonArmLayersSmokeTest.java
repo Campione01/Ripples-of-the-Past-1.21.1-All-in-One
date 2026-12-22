@@ -18,6 +18,8 @@ import rotp.core.api.client.render.ScopedHumanoidArmorVisibility;
 import rotp.core.client.entityanim.IHumanoidAnimModel;
 import rotp.core.client.entityrender.RipplesPlayerRenderState.RipplesRenderStateExtensionMixin;
 import rotp.core.client.layer.GlovesLayer;
+import rotp.core.client.rendertype.AlphaMultiBufferSource;
+import rotp.core.client.rendertype.ModRenderTypes;
 import rotp.core.compat.v1_21_4.renderstate.HumanoidRenderState;
 import rotp.core.impl.powers.hamon.HamonZoomPunchState;
 import rotp.core.impl.powers.hamon.client.HamonZoomPunchRenderer;
@@ -362,6 +364,17 @@ public final class FirstPersonArmLayersSmokeTest {
 		gloves.renderHandFirstPerson(HumanoidArm.RIGHT, new PoseStack(), buffers, 0, player, null, 0.0F);
 		check(faults, whole - oneArmed == 48, "[glove] the body must leave out the glove of the arm that is away: " + whole + ", " + oneArmed);
 		check(faults, vertices.size() == 48, "[glove] an arm drawn away from the body lost its glove: " + vertices.size() + " vertices");
+
+		List<RenderType> drawn = new ArrayList<>();
+		MultiBufferSource standBuffers = AlphaMultiBufferSource.wrap(type -> {
+			drawn.add(type);
+			return new OverlayRecorder(vertices);
+		}, 0.75F);
+		standBuffers.getBuffer(ModRenderTypes.standTranslucent(ResourceLocation.fromNamespaceAndPath("smoke", "textures/arm.png")));
+		ModRenderTypes.drawLayersOver(AlphaMultiBufferSource.lastTypeOf(standBuffers), () ->
+				gloves.renderHandFirstPerson(HumanoidArm.RIGHT, new PoseStack(), standBuffers, 0, player, null, 0.0F));
+		check(faults, drawn.size() == 2 && drawn.get(1).getClass() == drawn.get(0).getClass(),
+				"[glove] on an arm in the Stand queue the glove must fade there with the arm, not be drawn as " + drawn);
 	}
 
 	private static TestPlayer player(int id) throws ReflectiveOperationException {
