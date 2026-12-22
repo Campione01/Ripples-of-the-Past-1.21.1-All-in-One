@@ -2,6 +2,7 @@ package rotp.core.gametest;
 
 import java.util.ArrayList;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 import org.confluence.mod.common.entity.boss.HillOfFlesh;
@@ -59,6 +60,7 @@ import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.netcode.SyncType;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandInstance;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.util.functions.DamageUtil;
 import server.ghostship.AnchorEntity;
@@ -333,6 +335,56 @@ public final class LimitCompatGameTests {
 			boss.discard();
 			mob.discard();
 			user.discard();
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void winefoxIsNotWokenByAPlayersStand(GameTestHelper helper) {
+		standBlows(helper, (stand, blow) -> {
+			var boss = new MagicalWinefoxBossEntity(stand.level());
+			blow.accept(boss);
+			helper.assertTrue(boss.state == (stand.getUser() instanceof Player ? MagicalWinefoxBossEntity.State.SEATED
+					: MagicalWinefoxBossEntity.State.COMBAT), "A blow by the Stand of " + stand.getUser().getType() + " left her " + boss.state);
+			boss.discard();
+		});
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void winefoxCreditsAPlayersStandToTheChallenger(GameTestHelper helper) {
+		var challenger = new Player[1];
+		standBlows(helper, (stand, blow) -> {
+			if (stand.getUser() instanceof Player player) challenger[0] = player;
+			var boss = new MagicalWinefoxBossEntity(stand.level());
+			boss.challenge(challenger[0]);
+			blow.accept(boss);
+			helper.assertTrue(boss.record < MagicalWinefoxBossEntity.MAX && boss.restricted() != stand.getUser() instanceof Player,
+					"After a blow by the Stand of " + stand.getUser().getType() + " she has " + boss.record + " health, reward withheld " + boss.restricted());
+			boss.discard();
+		});
+	}
+
+	/** A punch and an emerald of a player's Stand, then a punch of a zombie's. */
+	private static void standBlows(GameTestHelper helper, BiConsumer<StandEntity, Consumer<LivingEntity>> check) {
+		var zombie = EntityType.ZOMBIE.create(helper.getLevel());
+		var power = PowerClass.STAND.attachGet(zombie);
+		var type = ModStands.STAR_PLATINUM.get();
+		try (var scene = new StandHitVisibilityGameTests.Scene(helper, ModStands.HIEROPHANT_GREEN.get())) {
+			var emerald = new StandHitVisibilityGameTests.Emerald(scene);
+			check.accept(scene.stand, body -> scene.stand.hurtWithStandAttack(body, scene.source, HIT));
+			check.accept(scene.stand, emerald::hit);
+			emerald.discard();
+			zombie.setNoAi(true);
+			zombie.setPos(scene.stand.position());
+			helper.assertTrue(scene.level.addFreshEntity(zombie) && StandPowerTransitions.insert(power, new StandInstance(type)).applied()
+					&& type.summon(zombie, power), "Cannot give the zombie a Stand");
+			var stand = power.getSummonedStandEntity();
+			var source = new DamageSource(DamageUtil.type(scene.level, ModDamageTypes.STAND_ATTACK), stand);
+			check.accept(stand, body -> stand.hurtWithStandAttack(body, source, HIT));
+		}
+		finally {
+			if (power.isSummoned()) type.forceUnsummon(zombie, power);
+			zombie.discard();
 		}
 		helper.succeed();
 	}

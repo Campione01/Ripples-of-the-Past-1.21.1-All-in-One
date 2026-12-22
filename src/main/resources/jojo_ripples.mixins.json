@@ -23,6 +23,7 @@
     "modcompat.YoukaiRumiaMixin",
     "modcompat.WinefoxBossMixin",
     "modcompat.WinefoxHealthMixin",
+    "modcompat.WinefoxStandMixin",
     "modcompat.AscendedOneCapMixin",
     "modcompat.GhostShipCutMixin",
     "modcompat.GhostShipAnchorMixin",

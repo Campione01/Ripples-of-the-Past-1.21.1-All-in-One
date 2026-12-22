@@ -5,8 +5,6 @@ import java.util.function.BooleanSupplier;
 
 import org.objectweb.asm.Opcodes;
 
-import net.neoforged.fml.loading.LoadingModList;
-
 final class IrisRenderMixinGuard {
 	private static final String IRIS = "net/irisshaders/iris/";
 	private static final String CLIENT_LEVEL = "net/minecraft/client/multiplayer/ClientLevel";
@@ -29,7 +27,7 @@ final class IrisRenderMixinGuard {
 	private Boolean compositeAvailable;
 
 	IrisRenderMixinGuard() {
-		this(IrisRenderMixinGuard::hasIris, HookTarget.GAME);
+		this(() -> HookTarget.installed("iris"), HookTarget.GAME);
 	}
 
 	IrisRenderMixinGuard(BooleanSupplier irisPresent, HookTarget.ClassBytes classes) {
@@ -55,10 +53,5 @@ final class IrisRenderMixinGuard {
 		if (!irisPresent.getAsBoolean()) return false;
 		if (compositeAvailable == null) compositeAvailable = HookTarget.check("cosmos-iris-composite", COMPOSITE, classes);
 		return compositeAvailable;
-	}
-
-	private static boolean hasIris() {
-		LoadingModList mods = LoadingModList.get();
-		return mods != null && mods.getModFileById("iris") != null;
 	}
 }

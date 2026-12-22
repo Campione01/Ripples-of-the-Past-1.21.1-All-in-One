@@ -12,7 +12,7 @@ public class RipplesMixinConfigPlugin implements IMixinConfigPlugin {
 
 	private static final int PACKAGE_NAME_LENGTH = "rotp.core.mixin.".length();
 	private final IrisRenderMixinGuard irisRender = new IrisRenderMixinGuard();
-	private final WinefoxMixinGuard winefox = new WinefoxMixinGuard(HookTarget.GAME);
+	private final BossMixinGuard bosses = new BossMixinGuard(HookTarget::installed, HookTarget.GAME);
 	private final SodiumVertexWriterGuard sodiumWriter = new SodiumVertexWriterGuard();
 
 	@Override
@@ -24,7 +24,7 @@ public class RipplesMixinConfigPlugin implements IMixinConfigPlugin {
 		if (mixinName.startsWith("client.gui.Config") && (mixinName.endsWith("ResetConfirmMixin") || mixinName.equals("client.gui.ConfigSectionScreenAccessor"))) {
 			return ConfigResetHooks.present();
 		}
-		return irisRender.shouldApply(mixinName) && winefox.shouldApply(mixinName);
+		return irisRender.shouldApply(mixinName) && bosses.shouldApply(mixinName);
 	}
 
 

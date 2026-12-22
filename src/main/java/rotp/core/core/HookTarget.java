@@ -11,11 +11,14 @@ import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.spongepowered.asm.service.MixinService;
 
+import net.neoforged.fml.loading.LoadingModList;
 import rotp.core.modcompat.RenderHook;
 
 /** A method of another mod that an optional mixin needs, and the instruction in it the mixin hangs on. */
 record HookTarget(String owner, String name, String desc, boolean isStatic,
 		Predicate<AbstractInsnNode> anchor, String anchorLabel) {
+	/** For a lambda, which only the compiler names. */
+	static final String ANY_NAME = "*";
 
 	@FunctionalInterface
 	interface ClassBytes {
@@ -24,6 +27,11 @@ record HookTarget(String owner, String name, String desc, boolean isStatic,
 
 	// ModLauncher exposes these bytes with transformers enabled, without defining the target class.
 	static final ClassBytes GAME = name -> MixinService.getService().getBytecodeProvider().getClassNode(name, true);
+
+	static boolean installed(String modId) {
+		LoadingModList mods = LoadingModList.get();
+		return mods != null && mods.getModFileById(modId) != null;
+	}
 
 	static HookTarget method(String owner, String name, String desc, boolean isStatic) {
 		return new HookTarget(owner, name, desc, isStatic, insn -> true, "code");
@@ -57,16 +65,18 @@ record HookTarget(String owner, String name, String desc, boolean isStatic,
 			return "class " + owner + " (" + failure.getClass().getSimpleName() + ")";
 		}
 		if (node == null || !owner.equals(node.name)) return "class " + owner;
+		String problem = "missing method " + name + desc;
 		for (MethodNode method : node.methods) {
-			if (!name.equals(method.name) || !desc.equals(method.desc)) continue;
+			if (!name.equals(ANY_NAME) && !name.equals(method.name) || !desc.equals(method.desc)) continue;
 			if (((method.access & Opcodes.ACC_STATIC) != 0) != isStatic) {
-				return isStatic ? "method must be static" : "method must be an instance method";
+				problem = isStatic ? "method must be static" : "method must be an instance method";
+				continue;
 			}
 			for (AbstractInsnNode insn : method.instructions) {
 				if (anchor.test(insn)) return null;
 			}
-			return "missing anchor " + anchorLabel;
+			problem = "missing anchor " + anchorLabel;
 		}
-		return "missing method " + name + desc;
+		return problem;
 	}
 }

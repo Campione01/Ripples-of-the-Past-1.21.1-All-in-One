@@ -1,0 +1,16 @@
+# The mods whose bosses these doubles stand for: the core asks the loader for them by id.
+modLoader = "lowcodefml"
+loaderVersion = "[1,)"
+license = "All Rights Reserved"
+
+[[mods]]
+modId = "youkaishomecoming"
+
+[[mods]]
+modId = "discerning_the_eldritch"
+
+[[mods]]
+modId = "ghost_ship"
+
+[[mods]]
+modId = "touhou_little_maid_spell"

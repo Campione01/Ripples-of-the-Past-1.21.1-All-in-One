@@ -31,6 +31,7 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
+import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.entity.PartEntity;
 import net.neoforged.neoforge.event.entity.EntityInvulnerabilityCheckEvent;
@@ -646,13 +647,14 @@ public final class LimitBreakingGameTests {
 	}
 
 	@GameTest(template = "empty", batch = BATCH)
-	public static void limitBreakWinefoxMixinsNeedHerMod(GameTestHelper helper) {
-		String boss = "com.github.yimeng261.maidspell.compat.irons_spellbooks.entity.winefox.MagicalWinefoxBossEntity";
-		boolean installed = LimitBreakingGameTests.class.getClassLoader().getResource(boss.replace('.', '/') + ".class") != null;
+	public static void limitBreakMixinsNeedTheirMods(GameTestHelper helper) {
 		var plugin = new RipplesMixinConfigPlugin();
-		for (String mixin : new String[]{ "WinefoxBossMixin", "WinefoxHealthMixin" }) {
-			helper.assertTrue(plugin.shouldApplyMixin(boss, "rotp.core.mixin.modcompat." + mixin) == installed,
-					mixin + " does not follow the boss it hangs on, installed: " + installed);
+		for (String[] pair : new String[][] { { "youkaishomecoming", "YoukaiRumiaMixin" }, { "discerning_the_eldritch", "AscendedOneCapMixin" },
+				{ "ghost_ship", "GhostShipCutMixin" }, { "ghost_ship", "GhostShipAnchorMixin" }, { "touhou_little_maid_spell", "WinefoxBossMixin" },
+				{ "touhou_little_maid_spell", "WinefoxHealthMixin" }, { "touhou_little_maid_spell", "WinefoxStandMixin" } }) {
+			boolean installed = ModList.get().isLoaded(pair[0]);
+			helper.assertTrue(plugin.shouldApplyMixin("", "rotp.core.mixin.modcompat." + pair[1]) == installed,
+					pair[1] + " does not follow " + pair[0] + ", installed: " + installed);
 		}
 		helper.succeed();
 	}
