@@ -91,7 +91,7 @@ public final class LimitBreakingGameTests {
 	private static class Subject extends Cow {
 		Rule rule;
 		int calls;
-		boolean early, after, inside, baseInvulnerable, nextPhase;
+		boolean early, after, inside, baseInvulnerable, nextPhase, changing;
 		Runnable during;
 
 		Subject(Level level, Rule rule) {
@@ -139,6 +139,9 @@ public final class LimitBreakingGameTests {
 		public boolean isInvulnerableTo(DamageSource source) {
 			return rule == Rule.INVULNERABLE || super.isInvulnerableTo(source);
 		}
+
+		// The question an adapter for another mod's boss answers.
+		public boolean jojo_ripples$changingPhase() { return changing; }
 	}
 
 	private static class Boss extends Subject implements Enemy {
@@ -341,8 +344,12 @@ public final class LimitBreakingGameTests {
 		helper.succeed();
 	}
 
-	private static final class Citizen extends Boss implements Npc {
+	private static final class Citizen extends Subject implements Npc {
 		Citizen(Level level) { super(level, Rule.REFUSE); }
+	}
+
+	private static final class EnemyCitizen extends Boss implements Npc {
+		EnemyCitizen(Level level, Rule rule) { super(level, rule); }
 	}
 
 	// Exercise just the common tag, without Enemy or targeting the attacker.
@@ -373,19 +380,27 @@ public final class LimitBreakingGameTests {
 		@Override public boolean hurt(DamageSource source, float amount) { return false; }
 	}
 
-	private static final class Trader extends Boss implements Merchant {
-		Trader(Level level) { super(level, Rule.REFUSE); }
-		@Override public void setTradingPlayer(Player player) {}
-		@Override public Player getTradingPlayer() { return null; }
-		@Override public MerchantOffers getOffers() { return new MerchantOffers(); }
-		@Override public void overrideOffers(MerchantOffers offers) {}
-		@Override public void notifyTrade(MerchantOffer offer) {}
-		@Override public void notifyTradeUpdated(ItemStack item) {}
-		@Override public int getVillagerXp() { return 0; }
-		@Override public void overrideXp(int xp) {}
-		@Override public boolean showProgressBar() { return false; }
-		@Override public SoundEvent getNotifyTradeSound() { return SoundEvents.VILLAGER_YES; }
-		@Override public boolean isClientSide() { return level().isClientSide(); }
+	/** A shop that never opens. The stand-ins for the traders of other mods use it as well. */
+	public interface Shop extends Merchant {
+		@Override default void setTradingPlayer(Player player) {}
+		@Override default Player getTradingPlayer() { return null; }
+		@Override default MerchantOffers getOffers() { return new MerchantOffers(); }
+		@Override default void overrideOffers(MerchantOffers offers) {}
+		@Override default void notifyTrade(MerchantOffer offer) {}
+		@Override default void notifyTradeUpdated(ItemStack item) {}
+		@Override default int getVillagerXp() { return 0; }
+		@Override default void overrideXp(int xp) {}
+		@Override default boolean showProgressBar() { return false; }
+		@Override default SoundEvent getNotifyTradeSound() { return SoundEvents.VILLAGER_YES; }
+		@Override default boolean isClientSide() { return false; }
+	}
+
+	private static final class Trader extends Subject implements Shop {
+		Trader(Level level, Rule rule) { super(level, rule); }
+	}
+
+	private static final class EnemyTrader extends Boss implements Shop {
+		EnemyTrader(Level level, Rule rule) { super(level, rule); }
 	}
 
 	@GameTest(template = "empty", batch = BATCH)
@@ -405,7 +420,11 @@ public final class LimitBreakingGameTests {
 		var standUser = new Boss(level, Rule.REFUSE);
 		helper.assertTrue(StandPowerTransitions.insert(PowerClass.STAND.attachGet(standUser),
 				new StandInstance(ModStands.STAR_PLATINUM.get())).applied(), "Missing test Stand");
-		for (Subject protectedMob : new Subject[]{ peaceful, new Citizen(level), new Trader(level), ally, powered, standUser }) {
+		var citizen = new Citizen(level);
+		citizen.setTarget(attacker);
+		var trader = new Trader(level, Rule.REFUSE);
+		trader.setTarget(new Cow(EntityType.COW, level));
+		for (Subject protectedMob : new Subject[]{ peaceful, citizen, trader, new Trader(level, Rule.REFUSE), ally, powered, standUser }) {
 			helper.assertTrue(loss(protectedMob, source) == 0 && !protectedMob.early,
 					"Refusal lost for " + protectedMob.getClass().getName());
 		}
@@ -418,6 +437,67 @@ public final class LimitBreakingGameTests {
 				&& loss(bonded, source) == 0 && !bonded.early, "The attacker's pet, summon or bonded creature was exposed");
 		peaceful.setTarget(attacker);
 		helper.assertTrue(peaceful.getTarget() == attacker && loss(peaceful, source) == HIT, "An active opponent escaped");
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void limitBreakFightingTraders(GameTestHelper helper) {
+		var level = helper.getLevel();
+		var attacker = new Holder(level);
+		var source = attacker.hit();
+		for (Rule rule : new Rule[]{ Rule.CAP, Rule.PHASE, Rule.CUT, Rule.REFUSE, Rule.INVULNERABLE }) {
+			for (Boss boss : new Boss[]{ new EnemyTrader(level, rule), new EnemyCitizen(level, rule) }) {
+				float lost = loss(boss, source);
+				helper.assertTrue(lost == HIT, boss.getClass().getSimpleName() + " in a fight kept " + rule + ", lost " + lost);
+			}
+		}
+		var trader = new Trader(level, Rule.CUT);
+		trader.setTarget(attacker);
+		helper.assertTrue(trader.getTarget() == attacker && loss(trader, source) == HIT, "A trader fighting the attacker kept its cut");
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void limitBreakTradersAtPeace(GameTestHelper helper) {
+		var level = helper.getLevel();
+		var source = new Holder(level).hit();
+		for (Rule rule : new Rule[]{ Rule.PHASE, Rule.REFUSE, Rule.INVULNERABLE, Rule.CUT }) {
+			for (Subject idle : new Subject[]{ new EnemyTrader(level, rule), new EnemyCitizen(level, rule), new Trader(level, rule) }) {
+				idle.setTarget(null);
+				float lost = loss(idle, source);
+				helper.assertTrue(lost == (rule == Rule.CUT ? HIT / 4 : 0) && !idle.early,
+						idle.getClass().getSimpleName() + " at peace lost its " + rule + ", lost " + lost);
+			}
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void limitBreakChangingPhase(GameTestHelper helper) {
+		var level = helper.getLevel();
+		var source = new Holder(level).hit();
+		for (Rule rule : new Rule[]{ Rule.PHASE, Rule.REFUSE, Rule.INVULNERABLE }) {
+			Boss boss = new Boss(level, rule);
+			boss.changing = true;
+			helper.assertTrue(loss(boss, source) == 0 && !boss.early, "A hit landed while the form changed, " + rule);
+			boss.changing = false;
+			helper.assertTrue(loss(boss, source) == HIT, "The next form kept " + rule);
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void limitBreakNewFormOutlivesItsBlow(GameTestHelper helper) {
+		var level = helper.getLevel();
+		var source = new Holder(level).hit();
+		for (float form : new float[]{ HIT, 20 }) {
+			Boss boss = new Boss(level, Rule.CUT);
+			boss.setHealth(5);
+			boss.during = () -> boss.setHealth(form);
+			DamageUtil.hurtThroughInvulTicks(boss, source, HIT);
+			helper.assertTrue(boss.getHealth() == (form == HIT ? HIT - HIT / 4 : 20 - HIT),
+					"A form of " + form + " health was left with " + boss.getHealth());
+		}
 		helper.succeed();
 	}
 

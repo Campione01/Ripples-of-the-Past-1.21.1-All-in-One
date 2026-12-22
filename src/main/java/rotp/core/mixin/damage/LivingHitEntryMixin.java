@@ -45,7 +45,8 @@ abstract class LivingHitEntryMixin implements LimitBreakingHits.CombatHistory {
 	public boolean jojo_ripples$fighting() {
 		Mob mob = (Mob) (Object) this;
 		// A dormant boss can still have a live targeting goal before its encounter starts.
-		return !jojo_ripples$inScene && mob.canBeSeenAsEnemy() && (mob.getTarget() != null
+		return !jojo_ripples$inScene && !((LimitBreakingHits.CombatHistory) this).jojo_ripples$changingPhase()
+				&& mob.canBeSeenAsEnemy() && (mob.getTarget() != null
 				|| mob.tickCount - jojo_ripples$lastLivingHit <= 200
 				|| mob instanceof WitherBoss wither && wither.getInvulnerableTicks() > 0);
 	}

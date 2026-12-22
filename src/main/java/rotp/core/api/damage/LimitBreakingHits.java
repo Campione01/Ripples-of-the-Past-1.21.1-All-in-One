@@ -54,6 +54,9 @@ public final class LimitBreakingHits {
 	/** Implemented by the transient history on living entities. Queried on mobs only. */
 	public interface CombatHistory {
 		boolean jojo_ripples$fighting();
+
+		/** The scene between two forms. The creature's own refusals hold in it, as they do at rest. */
+		default boolean jojo_ripples$changingPhase() { return false; }
 	}
 
 	/** A source with an independently credited attacker or fixed damage, including offline damage. */
@@ -167,12 +170,14 @@ public final class LimitBreakingHits {
 
 	private static boolean qualifies(Mob body, DamageSource source, ServerLevel level) {
 		// StandEntity extends LivingEntity, outside the Mob hierarchy.
-		if (body instanceof Npc || body instanceof Merchant) return false;
+		boolean neutral = !(body instanceof Enemy) && !body.getType().is(BOSSES);
+		if (body instanceof Npc && neutral) return false;
+		// Some bosses also trade, or talk first. Outside a fight they keep every rule of their own.
+		if ((body instanceof Npc || body instanceof Merchant) && !((CombatHistory) body).jojo_ripples$fighting()) return false;
 		if (body.getType().is(OWN_RULES) || ourMod(EntityType.getKey(body.getType()).getNamespace())) return false;
 		Attribution credit = source instanceof Attribution custom ? custom : null;
 		LivingEntity attacker = credit != null ? credit.attacker() : CreatureBonds.attackOrigin(source);
-		if (!(body instanceof Enemy) && !body.getType().is(BOSSES)
-				&& (attacker == null || body.getTarget() != attacker)) return false;
+		if (neutral && (attacker == null || body.getTarget() != attacker)) return false;
 		if (attacker != null && (body == attacker || body.isAlliedTo(attacker) || attacker.isAlliedTo(body)
 				|| CreatureBonds.isFriendlyFire(attacker, body))) return false;
 		UUID id = credit != null ? credit.attackerId() : attacker != null ? attacker.getUUID() : null;
@@ -292,7 +297,9 @@ public final class LimitBreakingHits {
 		if (hit.preserveScene || !hit.eligible && !(hit.contact == hit.body && legacyRecovery.test(hit.source))) return;
 		float incoming = event.getAmount();
 		float health = hit.body.getHealth() + hit.body.getAbsorptionAmount();
-		boolean phase = hit.eligible && hit.amount >= health && incoming < health && health - incoming <= 1;
+		// Either the creature keeps a sliver of health for its next form, or this very hit has just brought that form out.
+		boolean reborn = hit.before != null && hit.body.getHealth() > hit.before.health();
+		boolean phase = hit.eligible && hit.amount >= health && incoming < health && (health - incoming <= 1 || reborn);
 		boolean nonlethal = hit.source instanceof DamageSourceModified modified && modified.jojo_ripples$isNonLethal();
 		hit.decided = true;
 		hit.landing = hit.cap(phase || nonlethal ? incoming : Math.max(incoming, hit.amount));
