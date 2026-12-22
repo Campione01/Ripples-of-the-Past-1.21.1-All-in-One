@@ -11,9 +11,11 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 import javax.imageio.ImageIO;
 
+import rotp.core.client.ui.UiLook;
 import rotp.core.client.ui.screen_jojomenu.JojoMenuTabTooltips;
 import rotp.core.client.ui.utils.SearchQuery;
 
@@ -27,10 +29,10 @@ import net.minecraft.resources.ResourceLocation;
 
 /**
  * The Hamon window kit without a game, against the concept sheet the owner approved (v2): the grain, the colours each
- * Stand's skin makes, an override file, the text rule of light and dark insides, the baked frame and tabs, the window's
- * size on small and large screens, the long bar, the files the kit draws, the slot grid and its strip, the groups by
- * mod, the search box and the list's bar, the locked slot and a kit window's tab tooltip. Pass check names to run only
- * those.
+ * Stand's skin makes, an override file and the classic look that reads none, the text rule of light and dark insides,
+ * the baked frame and tabs, the window's size on small and large screens, the long bar, the files the kit draws, the
+ * slot grid and its strip, the groups by mod, the search box and the list's bar, the locked slot and a kit window's tab
+ * tooltip. Pass check names to run only those.
  */
 public final class HamonKitSmokeTest {
 	private static final Path ASSETS = Path.of("src/main/resources/assets/jojo_ripples");
@@ -41,6 +43,7 @@ public final class HamonKitSmokeTest {
 		CHECKS.put("grain", HamonKitSmokeTest::grain);
 		CHECKS.put("derivedThemes", HamonKitSmokeTest::derivedThemes);
 		CHECKS.put("overrideFile", HamonKitSmokeTest::overrideFile);
+		CHECKS.put("classicLook", HamonKitSmokeTest::classicLook);
 		CHECKS.put("lightInside", HamonKitSmokeTest::lightInside);
 		CHECKS.put("middlingInside", HamonKitSmokeTest::middlingInside);
 		CHECKS.put("textOnDarkInside", HamonKitSmokeTest::textOnDarkInside);
@@ -178,6 +181,44 @@ public final class HamonKitSmokeTest {
 				&& grey.grain() == null, "a grey skin's file with an inside colour gets the quilt in it");
 		check(HamonThemes.overridePath(ResourceLocation.parse("rotp_twoh:the_world_over_heaven"))
 				.equals(ResourceLocation.parse("rotp_twoh:ui_themes/the_world_over_heaven.json")), "where a file goes");
+	}
+
+	// the classic look keeps the windows as they were before the theme files (leather, cloth, stone, slate, jade, platinum),
+	// and a switch of the look shows on the next window opened or gone back to
+	private static void classicLook() {
+		HamonTheme.Spec plain = HamonTheme.spec(0xD88F1F, null);
+		check(HamonThemes.spec(0xD88F1F, UiLook.NEW, HamonKitSmokeTest::gold).equals(HamonTheme.spec(0xD88F1F, gold())),
+				"the new look's Gold Experience window is its file's leather");
+		check(HamonThemes.spec(0xD88F1F, UiLook.CLASSIC, HamonKitSmokeTest::gold).equals(plain),
+				"the classic look's Gold Experience window takes the leather of the theme file");
+		ResourceLocation skin = ResourceLocation.parse("jojo_ripples:gold_experience");
+		Function<UiLook, HamonTheme> maker = look -> theme(HamonThemes.spec(0xD88F1F, look, HamonKitSmokeTest::gold));
+		HamonTheme leather = HamonThemes.of(skin, UiLook.NEW, maker);
+		HamonTheme quilt = HamonThemes.of(skin, UiLook.CLASSIC, maker);
+		check(leather.spec.tile().equals(HamonTheme.pattern("leather")) && quilt.spec.tile().equals(HamonTheme.pattern("quilt")),
+				"after the switch to the classic look the window made for the new one is drawn: " + quilt.spec.tile());
+		check(HamonThemes.of(skin, UiLook.NEW, maker) == leather && HamonThemes.of(skin, UiLook.CLASSIC, maker) == quilt,
+				"each look keeps its window: it is not made again for every frame");
+		String themes = read(Path.of("src/main/java/rotp/core/client/ui/hamonkit/HamonThemes.java")).replaceAll("\\s+", "");
+		check(themes.contains("of(skin.skinId,UiLook.current(),look->build(skin,look))")
+				&& themes.contains("spec=spec(color,look,()->override(path));"), "a skin's window is made for the player's look");
+		int windows = 0;
+		try (var files = Files.walk(Path.of("src/main/java"))) {
+			for (Path file : files.filter(path -> path.toString().endsWith(".java")).toList()) {
+				String source = read(file).replaceAll("\\s+", "");
+				if (!source.contains("theme=HamonThemes.current();")) {
+					continue;
+				}
+				windows++;
+				// Screen.init runs when a window opens and when the settings give it back
+				check(source.matches(".*protectedvoidinit\\(\\)\\{(super\\.init\\(\\);)?theme=HamonThemes\\.current\\(\\);.*")
+						&& !source.contains("repositionElements("), file.getFileName() + " keeps its first theme when it is shown again");
+			}
+		}
+		catch (IOException e) {
+			throw new AssertionError("src/main/java", e);
+		}
+		check(windows >= 4, "Gold Experience's two windows and the followers' two take the Stand's theme: " + windows);
 	}
 
 	// The World Over Heaven's file as the sheet drew it: platinum, gold inlay, dark text without a shadow
