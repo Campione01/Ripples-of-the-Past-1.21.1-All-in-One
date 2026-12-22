@@ -49,6 +49,7 @@ public final class LimitBreakingHits {
 	private static final StackWalker CALLERS = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
 	private static final TagKey<EntityType<?>> BOSSES = TagKey.create(Registries.ENTITY_TYPE, ResourceLocation.parse("c:bosses"));
 	private static final TagKey<EntityType<?>> OWN_RULES = TagKey.create(Registries.ENTITY_TYPE, JojoMod.resLoc("keeps_own_damage_rules"));
+	private static final TagKey<EntityType<?>> ONE_KIND_OF_BLOW = TagKey.create(Registries.ENTITY_TYPE, JojoMod.resLoc("takes_one_kind_of_blow"));
 	private static volatile Predicate<DamageSource> legacyRecovery = source -> false;
 
 	private LimitBreakingHits() {}
@@ -246,6 +247,12 @@ public final class LimitBreakingHits {
 		return !StandSlots.holdsAnyStand(body) && (power == null || !power.hasPower());
 	}
 
+	/** Down to its last health a creature may play a scene, and its own refusals hold. One that takes a single kind of blow
+	 * refuses the others as long as it lives, and has no such scene. Asked on the server. */
+	public static boolean inLastScene(Mob body) {
+		return body.getHealth() <= 1 && !body.getType().is(ONE_KIND_OF_BLOW);
+	}
+
 	private static final class Hit {
 		final Entity contact;
 		final LivingEntity body;
@@ -273,7 +280,7 @@ public final class LimitBreakingHits {
 			this.body = TargetContacts.owner(contact) instanceof LivingEntity living ? living : null;
 			this.source = source;
 			this.amount = source instanceof Attribution credit ? credit.intended(amount) : amount;
-			preserveScene = body instanceof Mob && body.getHealth() <= 1;
+			preserveScene = body instanceof Mob mob && inLastScene(mob);
 			eligible = !preserveScene && body instanceof Mob mob && qualifies(mob, source, level);
 			fighting = eligible && ((CombatHistory) body).jojo_ripples$fighting();
 			before = fighting && body == contact ? new Snapshot(body) : null;
@@ -281,7 +288,8 @@ public final class LimitBreakingHits {
 
 		/** One health stays, so that a change of form goes on and a blow the creature accepts itself ends it. */
 		float cap(float value) {
-			if (!letIn) return value;
+			// Whoever takes a single kind of blow would accept no other to end it.
+			if (!letIn || !retry && body.getType().is(ONE_KIND_OF_BLOW)) return value;
 			float whole = body.getHealth() + body.getAbsorptionAmount();
 			// Some forms only start from the sliver the creature leaves itself.
 			return ownFloor && value < whole ? value : Math.min(value, Math.max(0, whole - 1));

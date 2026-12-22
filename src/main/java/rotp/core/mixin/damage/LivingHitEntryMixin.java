@@ -42,7 +42,7 @@ abstract class LivingHitEntryMixin implements LimitBreakingHits.CombatHistory {
 	@Inject(method = "hurt", at = @At("RETURN"))
 	private void jojo_ripples$recordHit(DamageSource source, float amount, CallbackInfoReturnable<Boolean> ci) {
 		if ((Object) this instanceof Mob mob && ci.getReturnValueZ() && mob.isAlive()) {
-			jojo_ripples$inScene = mob.getHealth() <= 1;
+			jojo_ripples$inScene = LimitBreakingHits.inLastScene(mob);
 			if (source.getEntity() instanceof LivingEntity) {
 				if (jojo_ripples$struckBy.isEmpty()) jojo_ripples$struckBy = new HashMap<>();
 				jojo_ripples$struckBy.values().removeIf(tick -> !jojo_ripples$lately(tick));
