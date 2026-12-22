@@ -236,6 +236,13 @@ public final class ClothesCharacterGameTests {
 		helper.assertTrue(armorFirst.showsArmor(mannequin, EquipmentSlot.LEGS) && armorFirst.showsClothes(mannequin, ClothesSlotType.CHEST),
 				"armor first: leggings without clothes and a coat without armor are both shown");
 		helper.assertTrue(clothesFirst.showsArmor(mannequin, EquipmentSlot.MAINHAND), "a hand item is never clothes' to hide");
+		mannequin.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.ELYTRA));
+		helper.assertTrue(armorFirst.showsClothes(mannequin, ClothesSlotType.CHEST), "armor first: an elytra is no armor, the coat stays");
+		mannequin.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.IRON_HELMET));
+		helper.assertTrue(armorFirst.showsClothes(mannequin, ClothesSlotType.CHEST),
+				"armor first: a helmet in the chest slot draws nothing there, the coat stays");
+		mannequin.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.IRON_CHESTPLATE));
+		helper.assertTrue(!armorFirst.showsClothes(mannequin, ClothesSlotType.CHEST), "armor first: a chestplate hides the coat");
 		helper.succeed();
 	}
 

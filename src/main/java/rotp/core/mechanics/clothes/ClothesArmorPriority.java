@@ -7,6 +7,7 @@ import rotp.core.mechanics.clothes.itemdata.ClothesSlotType;
 
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ArmorItem;
 
 /** Which of the two a humanoid shows when it wears a piece of armor and a piece of clothes in the same slot. */
 public enum ClothesArmorPriority {
@@ -28,7 +29,10 @@ public enum ClothesArmorPriority {
 
 	/** Whether the entity's clothes piece in that slot is drawn. */
 	public boolean showsClothes(LivingEntity entity, ClothesSlotType slot) {
-		return this != ARMOR || entity.getItemBySlot(armorSlot(slot)).isEmpty();
+		if (this != ARMOR) return true;
+		EquipmentSlot worn = armorSlot(slot);
+		// an elytra or a pumpkin fills the slot, but the armor layer draws nothing for it
+		return !(entity.getItemBySlot(worn).getItem() instanceof ArmorItem armor && armor.getEquipmentSlot() == worn);
 	}
 
 	public static EquipmentSlot armorSlot(ClothesSlotType slot) {
