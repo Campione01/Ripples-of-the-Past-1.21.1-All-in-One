@@ -34,6 +34,9 @@ public final class HudStackSmokeTest {
 		bossBarRowsGoAsideWhereTheColumnHasNoRoom();
 		whatComesAndGoesMovesNothingThatStays();
 		topMembersGoAsideAboveTheCrosshair();
+		textColumnsStayOutOfTheBarsColumn();
+		cornerStaysUnderTheTopBand();
+		theLineOverTheActionBarGoesFirstAtTheTopRight();
 		xpSlotGoesToTheHighestPriority();
 		statusRowsReserveOnlyWhileUnmoved();
 		classicLookPacksAsTheOfficial();
@@ -118,7 +121,10 @@ public final class HudStackSmokeTest {
 		check(at(modules, "jojo_ripples:z").equals(box) && at(modules, "aa:first_by_id").y() == 71, "the core before add-ons");
 		HudPacker.Result ids = pack(frame, List.of(member("jojo_ripples:b", HudStack.TOP_LEFT, HudTier.PERSISTENT, box),
 				member("jojo_ripples:a", HudStack.TOP_LEFT, HudTier.PERSISTENT, box)));
-		check(at(ids, "jojo_ripples:a").equals(box) && at(ids, "jojo_ripples:b").y() == 71, "on one height by id");
+		check(at(ids, "jojo_ripples:a").equals(box) && at(ids, "jojo_ripples:b").y() == 71, "on one place by id");
+		HudPacker.Result sides = pack(frame, List.of(member("addon:a_wide", HudStack.TOP_LEFT, HudTier.PERSISTENT, new HudBox(40, 60, 90, 30)),
+				member("addon:z_left", HudStack.TOP_LEFT, HudTier.PERSISTENT, new HudBox(10, 60, 40, 10))));
+		check(at(sides, "addon:z_left").y() == 60 && at(sides, "addon:a_wide").y() == 71, "on one height the left one before the id");
 
 		HudBox stamina = CoreHudLayout.stamina(false);
 		HudBox energy = CoreHudLayout.energy(CoreHudLayout.Energy.VAMPIRE);
@@ -274,8 +280,8 @@ public final class HudStackSmokeTest {
 		check(at(pack(window.withIndicator(AttackIndicatorStatus.HOTBAR), List.of(corner)), corner.id()).equals(training),
 				"right-handed it is on the right: the corner stays");
 		HudFrameState narrow = frame(320, 240);
-		check(at(pack(narrow, List.of(corner)), corner.id()).bottom() == 240 - 39 - 2,
-				"at 320 wide it reaches the hotbar: it goes over the hotbar and the hearts above it");
+		check(at(pack(narrow, List.of(corner)), corner.id()).bottom() == narrow.ref(HudRef.ACTION_BAR).y() - 2,
+				"at 320 wide it reaches the hotbar: it goes over the hotbar, the hearts above it and the action bar");
 		for (HudFrameState frame : List.of(offhand, indicator, narrow, narrow.withOffhand(true).withIndicator(AttackIndicatorStatus.HOTBAR))) {
 			HudPacker.Result result = pack(frame, List.of(corner, notices));
 			for (HudBox vanilla : HudPacker.obstacles(HudStack.BOTTOM_LEFT, frame)) {
@@ -512,6 +518,56 @@ public final class HudStackSmokeTest {
 		HudPacker.Result corner = pack(frame, List.of(training, clock));
 		check(at(corner, clock.id()).equals(new HudBox(60, 340, 90, 9)) && at(corner, training.id()).bottom() == 340 - 2,
 				"the corner's lines leave the clock its place: " + at(corner, training.id()));
+	}
+
+	// at 480x270 the bars' column ends at 241 and Tomb of the Boom's lines start at 251: under a row that takes them onto the
+	// crosshair they go right, beside it, never left over the bars; a bar of the column goes left, never right
+	private static void textColumnsStayOutOfTheBarsColumn() {
+		HudFrameState frame = frame(480, 270).withIndicator(AttackIndicatorStatus.CROSSHAIR);
+		HudBox area = HudPacker.crosshairArea(frame);
+		HudSpec top = member("addon:a_row", HudStack.TOP_LEFT, HudTier.INLINE, new HudBox(251, 28, 222, 40));
+		HudSpec lines = member("addon:lines", HudStack.TOP_LEFT, HudTier.PERSISTENT, new HudBox(251, 28, 222, 59));
+		check(at(pack(frame, List.of(top, lines)), lines.id()).equals(new HudBox(area.right() + 1, 69, 222, 59)),
+				"the lines go beside the crosshair, out of the bars' column: " + at(pack(frame, List.of(top, lines)), lines.id()));
+		HudSpec wall = member("addon:a_wall", HudStack.TOP_LEFT, HudTier.INLINE, new HudBox(72, 12, 169, 100));
+		HudSpec bar = member("addon:bar", HudStack.TOP_LEFT, HudTier.PERSISTENT, new HudBox(72, 28, 160, 16));
+		check(at(pack(frame, List.of(wall, bar)), bar.id()).equals(new HudBox(area.x() - 1 - 160, 113, 160, 16)),
+				"a bar of the column that would lie on the crosshair goes left of it: " + at(pack(frame, List.of(wall, bar)), bar.id()));
+	}
+
+	// the training lines climb over what fills their corner, but not onto the top band: beside, or they stay in the corner
+	private static void cornerStaysUnderTheTopBand() {
+		HudFrameState frame = frame(480, 270);
+		HudSpec skillBar = skillBar(143);
+		HudBox place = new HudBox(7, 210, 109, 55);
+		HudSpec training = member("jojo_ripples:hamon_training", HudStack.BOTTOM_LEFT, HudTier.TRANSIENT, place);
+		HudSpec shell = member("addon:shell", HudStack.HOTBAR_OFF_SIDE, HudTier.PERSISTENT, new HudBox(89, 247, 29, 24));
+		check(at(pack(frame, List.of(skillBar, training)), training.id()).equals(place), "with room under the skill bar they stay");
+		HudPacker.Result beside = pack(frame, List.of(skillBar, training, shell));
+		HudBox hotbar = frame.ref(HudRef.HOTBAR);
+		check(at(beside, training.id()).equals(new HudBox(hotbar.right() + 2, 210, 109, 55)),
+				"over the shell they would climb onto the skill bar: they go right of the hotbar: " + at(beside, training.id()));
+		HudSpec right = member("addon:right", HudStack.HOTBAR_MAIN_SIDE, HudTier.PERSISTENT, new HudBox(333, 40, 147, 230));
+		HudPacker.Result shut = pack(frame, List.of(skillBar, training, shell, right));
+		check(at(shut, training.id()).equals(place.at(7, 247 - 2 - 55)),
+				"with no place beside they stay in the corner, over the shell: " + at(shut, training.id()));
+	}
+
+	// at 480x270 the ledger stands over the action bar's right end, the core's effect column beside it: the ledger first, so
+	// that the pair, pushed down, ends beside the action bar and not on it; at 640x400 neither is over it: the core first
+	private static void theLineOverTheActionBarGoesFirstAtTheTopRight() {
+		HudSpec column = member("jojo_ripples:stand_effects", HudStack.TOP_RIGHT, HudTier.PERSISTENT, new HudBox(405, 57, 74, 50));
+		HudSpec ledger = member("addon:ledger", HudStack.TOP_RIGHT, HudTier.PERSISTENT, new HudBox(275, 1, 204, 9));
+		HudSpec lines = member("addon:lines", HudStack.TOP_LEFT, HudTier.PERSISTENT, new HudBox(260, 0, 220, 130));
+		HudPacker.Result packed = pack(frame(480, 270), List.of(column, ledger, lines));
+		check(at(packed, ledger.id()).y() == 131 && at(packed, column.id()).y() == 141,
+				"480 wide: the ledger, then the effect column: " + at(packed, ledger.id()) + " " + at(packed, column.id()));
+		HudSpec wideColumn = member(column.id(), HudStack.TOP_RIGHT, HudTier.PERSISTENT, new HudBox(565, 57, 74, 50));
+		HudSpec wideLedger = member(ledger.id(), HudStack.TOP_RIGHT, HudTier.PERSISTENT, new HudBox(435, 1, 204, 9));
+		HudSpec wideLines = member(lines.id(), HudStack.TOP_LEFT, HudTier.PERSISTENT, new HudBox(420, 0, 220, 130));
+		HudPacker.Result wide = pack(frame(640, 400), List.of(wideColumn, wideLedger, wideLines));
+		check(at(wide, column.id()).y() == 131 && at(wide, ledger.id()).y() == 182,
+				"640 wide: the core's effect column, then the ledger: " + at(wide, column.id()) + " " + at(wide, ledger.id()));
 	}
 
 	// (7)
