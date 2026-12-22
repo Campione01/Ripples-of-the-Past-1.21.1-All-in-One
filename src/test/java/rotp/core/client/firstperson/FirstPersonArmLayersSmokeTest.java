@@ -1,6 +1,7 @@
 package rotp.core.client.firstperson;
 
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -16,6 +17,7 @@ import rotp.core.client.entityanim.IHumanoidAnimModel;
 import rotp.core.client.entityrender.RipplesPlayerRenderState.RipplesRenderStateExtensionMixin;
 import rotp.core.compat.v1_21_4.renderstate.HumanoidRenderState;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 
 import net.minecraft.SharedConstants;
@@ -23,10 +25,14 @@ import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.geom.builders.CubeDeformation;
 import net.minecraft.client.model.geom.builders.LayerDefinition;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.decoration.ArmorStand;
 import net.neoforged.fml.loading.LoadingModList;
 
 /**
@@ -56,6 +62,7 @@ public final class FirstPersonArmLayersSmokeTest {
 		layersLieOnTheArm(faults);
 		contextTellsThePlace(faults);
 		noAnimationOnAPlacedArm(faults);
+		hurtTintOnAPlacedArm(faults);
 		sources(faults);
 		if (!faults.isEmpty()) {
 			throw new AssertionError(faults.size() + " faults:\n" + String.join("\n", faults));
@@ -226,6 +233,103 @@ public final class FirstPersonArmLayersSmokeTest {
 		check(faults, model.poses.equals(List.of("none")), "[placed arm] the layers of an arm drawn elsewhere took the pose " + model.poses);
 	}
 
+	/** A hurt owner's arm drawn elsewhere flashes red, and so do the layers over its skin, as they do on the body. */
+	private static void hurtTintOnAPlacedArm(List<String> faults) {
+		int hurt = OverlayTexture.pack(0, 3);
+		List<Integer> overlays = new ArrayList<>();
+		MultiBufferSource buffers = type -> new OverlayRecorder(overlays);
+		RenderType skin = RenderType.entityTranslucent(ResourceLocation.withDefaultNamespace("textures/entity/zombie/zombie.png"));
+		try {
+			LivingEntity owner = allocate(ArmorStand.class);
+			FirstPersonModelLayer.defaultRender(HumanoidArm.RIGHT, new PoseStack(), buffers, 0xF000F0, owner, stillModel(), skin,
+					0.0F, 0xFFFFFFFF);
+			List<Integer> hand = overlays.stream().distinct().toList();
+			overlays.clear();
+			Field overlay = FirstPersonModelLayer.PlacedArm.class.getDeclaredField("overlay");
+			overlay.setAccessible(true);
+			FirstPersonModelLayer.PlacedArm.drawing = true;
+			try {
+				overlay.setInt(null, hurt);
+				FirstPersonModelLayer.defaultRender(HumanoidArm.RIGHT, new PoseStack(), buffers, 0xF000F0, owner, stillModel(), skin,
+						0.0F, 0xFFFFFFFF);
+			}
+			finally {
+				FirstPersonModelLayer.PlacedArm.drawing = false;
+				overlay.setInt(null, OverlayTexture.NO_OVERLAY);
+			}
+			List<Integer> placed = overlays.stream().distinct().toList();
+			check(faults, hand.equals(List.of(OverlayTexture.NO_OVERLAY)),
+					"[hurt] vanilla's own hand must keep its layers untinted, as vanilla draws it, not " + hand);
+			check(faults, placed.equals(List.of(hurt)), "[hurt] the layers over the skin of a hurt arm drawn elsewhere were drawn with "
+					+ placed + " and not its hurt tint " + hurt);
+		}
+		catch (ReflectiveOperationException absent) {
+			faults.add("[hurt] an arm drawn elsewhere has no way to hand its hurt tint to the layers over its skin: " + absent);
+		}
+	}
+
+	private static HumanoidModel<LivingEntity> stillModel() {
+		return new HumanoidModel<>(LayerDefinition.create(HumanoidModel.createMesh(CubeDeformation.NONE, 0.0F), 64, 64).bakeRoot(),
+				texture -> null) {
+			@Override
+			public void setupAnim(LivingEntity entity, float limbSwing, float limbSwingAmount, float ageInTicks,
+					float netHeadYaw, float headPitch) {
+			}
+		};
+	}
+
+	@SuppressWarnings("unchecked")
+	private static <T> T allocate(Class<T> type) throws ReflectiveOperationException {
+		Class<?> unsafe = Class.forName("sun.misc.Unsafe");
+		Field instance = unsafe.getDeclaredField("theUnsafe");
+		instance.setAccessible(true);
+		return (T) unsafe.getMethod("allocateInstance", Class.class).invoke(instance.get(null), type);
+	}
+
+	private static final class OverlayRecorder implements VertexConsumer {
+		private final List<Integer> overlays;
+
+		private OverlayRecorder(List<Integer> overlays) {
+			this.overlays = overlays;
+		}
+
+		@Override
+		public void addVertex(float x, float y, float z, int color, float u, float v, int packedOverlay, int packedLight,
+				float normalX, float normalY, float normalZ) {
+			overlays.add(packedOverlay);
+		}
+
+		@Override
+		public VertexConsumer addVertex(float x, float y, float z) {
+			throw new UnsupportedOperationException();
+		}
+
+		@Override
+		public VertexConsumer setColor(int red, int green, int blue, int alpha) {
+			throw new UnsupportedOperationException();
+		}
+
+		@Override
+		public VertexConsumer setUv(float u, float v) {
+			throw new UnsupportedOperationException();
+		}
+
+		@Override
+		public VertexConsumer setUv1(int u, int v) {
+			throw new UnsupportedOperationException();
+		}
+
+		@Override
+		public VertexConsumer setUv2(int u, int v) {
+			throw new UnsupportedOperationException();
+		}
+
+		@Override
+		public VertexConsumer setNormal(float normalX, float normalY, float normalZ) {
+			throw new UnsupportedOperationException();
+		}
+	}
+
 	private static final class AnimModel extends HumanoidModel<LivingEntity> implements IHumanoidAnimModel {
 		private final List<String> poses = new ArrayList<>();
 
@@ -257,7 +361,8 @@ public final class FirstPersonArmLayersSmokeTest {
 						"renderLayersOnArm(entity, poseStack, buffer, light, handSide, partialTick, overlay, color, false);"),
 				"[route] an arm drawn elsewhere is seen as the body is, unless its renderer says it is his own first-person arm");
 		String elsewhere = body(render, "HumanoidArm handSide, float partialTick, int overlay, int color, boolean firstPerson) {");
-		check(faults, inOrder(elsewhere, "poseStack.pushPose();", "FirstPersonModelLayer.PlacedArm.drawing = true;", "try {",
+		check(faults, inOrder(elsewhere, "poseStack.pushPose();", "FirstPersonModelLayer.PlacedArm.drawing = true;",
+						"FirstPersonModelLayer.PlacedArm.overlay = overlay;", "try {",
 						"FirstPersonModelLayer.setupForFirstPersonRender(model, entity, partialTick);",
 						"arm.visible = true;", "arm.xRot = 0.0F;",
 						"FirstPersonModelLayer.getArmOuter(playerModel, handSide).visible"
@@ -267,7 +372,8 @@ public final class FirstPersonArmLayersSmokeTest {
 						"poseStack.pushPose();", "arm.loadPose(armPose);", "arm.translateAndRotate(poseStack);",
 						"BodyPartClothes.render(entity, BodyPartLayers.Part.arm(handSide), poseStack, buffer, light, overlay, color,"
 								+ " firstPerson);",
-						"poseStack.popPose();", "finally { FirstPersonModelLayer.PlacedArm.drawing = false; poseStack.popPose(); }"),
+						"poseStack.popPose();", "finally { FirstPersonModelLayer.PlacedArm.drawing = false;"
+								+ " FirstPersonModelLayer.PlacedArm.overlay = OverlayTexture.NO_OVERLAY; poseStack.popPose(); }"),
 				"[route] an arm drawn elsewhere must take the layers through the same first-person arm pose, undone first");
 		check(faults, render.contains("if (placedSleeve != null && layer instanceof HumanoidClothesLayer) { placedSleeve.run(); }"
 						+ " else { layer.renderHandFirstPerson(handSide, poseStack, buffer, light, entity, renderer, partialTick); }")
@@ -293,6 +399,14 @@ public final class FirstPersonArmLayersSmokeTest {
 				"[zoom punch] a player's zoom punch must carry the worn sleeve and the other arm layers in every view");
 		check(faults, punch.contains("poseStack.translate(leftSide ? -1.0F / 16.0F : slim ? 0.0F : 1.0F / 16.0F, -8.0F / 16.0F, 0.0F);"),
 				"[zoom punch] the layers must lie on the punch's own box, x -2 and y -10 from its pivot");
+		check(faults, punch.contains("@EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)")
+						&& punch.contains("@SubscribeEvent public static void hideArmorOnThePunchingArm(RenderPlayerEvent.Pre event) {"
+								+ " Player player = event.getEntity(); if (HamonZoomPunchState.isUsingZoomPunch(player)) {"
+								+ " ScopedHumanoidArmorVisibility.hidePartsForCurrentRender(player, player.getMainArm() == HumanoidArm.LEFT"
+								+ " ? ScopedHumanoidArmorVisibility.Part.LEFT_ARM : ScopedHumanoidArmorVisibility.Part.RIGHT_ARM); } }")
+						&& code("mixin/client/v1_21_1_modelanim/player/PlayerRendererMixin.java").contains(
+								"if (player.getMainArm() == HumanoidArm.LEFT) { arm = model.leftArm; sleeve = model.leftSleeve; }"),
+				"[zoom punch] the armour on the body's punching arm must leave with the arm, which the player renderer hides");
 	}
 
 	private static String code(String file) throws IOException {

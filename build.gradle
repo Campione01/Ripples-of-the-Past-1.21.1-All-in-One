@@ -1457,6 +1457,14 @@ tasks.withType(JavaExec).configureEach {
     }
 }
 
+// A check's JVM that dies in native code leaves its fatal error report in the build folder, one folder a task. By
+// default it lands in the working folder, here the project's, among the sources.
+tasks.withType(JavaExec).configureEach { JavaExec task ->
+    def reports = layout.buildDirectory.dir("crash-reports/${task.name}").get().asFile
+    task.jvmArgs "-XX:ErrorFile=${reports}${File.separator}hs_err_pid%p.log"
+    task.doFirst { reports.mkdirs() }
+}
+
 tasks.register('ironSpellReturnContractTest', JavaExec) {
     dependsOn tasks.named('testClasses')
     classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath

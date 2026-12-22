@@ -3,6 +3,8 @@ package rotp.core.mechanics.clothes.client.layer;
 import javax.annotation.Nullable;
 
 import rotp.core.api.client.render.BodyPartLayers;
+import rotp.core.client.rendertype.AlphaMultiBufferSource;
+import rotp.core.client.rendertype.ModRenderTypes;
 import rotp.core.compat.v1_21_4.renderstate.EntityRenderState;
 import rotp.core.compat.v1_21_4.renderstate.ExtractRSExtensionManually;
 import rotp.core.init.ModItemDataComponents;
@@ -15,6 +17,8 @@ import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.geom.PartPose;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 
@@ -53,7 +57,7 @@ public final class BodyPartClothes {
 			HumanoidClothesModel clothesModel = modelEntry.getModel();
 			EntityRenderState.resetPose(clothesModel);
 			clothesModel.setClothesPartsVisibility(clothes.slimModel, piece);
-			VertexConsumer vertices = buffers.getBuffer(ClothesRenderType.get(clothesPiece.textureActualPath));
+			VertexConsumer vertices = buffers.getBuffer(renderType(clothesPiece.textureActualPath, buffers));
 			switch (part) {
 				case HEAD -> draw(clothesModel.head, poseStack, vertices, light, overlay, color);
 				case BODY -> draw(clothesModel.body, poseStack, vertices, light, overlay, color);
@@ -69,6 +73,15 @@ public final class BodyPartClothes {
 				case LEFT_LEG -> draw(clothesModel.leftLeg, poseStack, vertices, light, overlay, color);
 			}
 		}
+	}
+
+	/**
+	 * The body's clothes type draws without blending, so on a part that fades, as a Stand's does, the clothes take the
+	 * Stand's blended type, over the part as a skin overlay lies.
+	 */
+	static RenderType renderType(ResourceLocation texture, MultiBufferSource buffers) {
+		return AlphaMultiBufferSource.alphaOf(buffers) < 1.0F ? ModRenderTypes.standSkinOverlay(texture, true, false)
+				: ClothesRenderType.get(texture);
 	}
 
 	/** What the wearer is drawn in, as the body is (a disguise's clothes included), apart from the state being drawn around it. */

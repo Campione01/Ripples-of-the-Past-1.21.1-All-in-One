@@ -21,6 +21,11 @@ public final class AlphaMultiBufferSource implements MultiBufferSource {
 		return new AlphaMultiBufferSource(source, alphaMultiplier);
 	}
 
+	/** What {@code source} multiplies the alpha of all drawn through it by: 1 for a source that is not a wrap. */
+	public static float alphaOf(MultiBufferSource source) {
+		return source instanceof AlphaMultiBufferSource alpha ? alpha.alphaMultiplier : 1.0F;
+	}
+
 	@Override
 	public VertexConsumer getBuffer(RenderType renderType) {
 		return new AlphaVertexConsumer(source.getBuffer(alphaCompatibleRenderType(renderType)), alphaMultiplier);

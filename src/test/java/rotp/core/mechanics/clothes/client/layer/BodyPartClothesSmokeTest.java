@@ -17,6 +17,7 @@ import rotp.core.api.client.render.BodyPartLayers;
 import rotp.core.api.client.render.ClothesLook;
 import rotp.core.api.client.render.ClothesLookPolicies;
 import rotp.core.client.firstperson.FirstPersonRender;
+import rotp.core.client.rendertype.AlphaMultiBufferSource;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.mechanics.clothes.EntityClothesInventory;
 import rotp.core.mechanics.clothes.itemdata.ClothesSlotType;
@@ -33,6 +34,7 @@ import net.minecraft.client.model.geom.builders.CubeListBuilder;
 import net.minecraft.client.model.geom.builders.LayerDefinition;
 import net.minecraft.client.model.geom.builders.MeshDefinition;
 import net.minecraft.client.model.geom.builders.PartDefinition;
+import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
 import net.minecraft.resources.ResourceLocation;
@@ -79,6 +81,7 @@ public final class BodyPartClothesSmokeTest {
 		clothesLieOnThePart(faults);
 		bodyLeavesThemOut(faults);
 		disguiseDecides(faults);
+		fadeWithThePart(faults);
 		sources(faults);
 		if (!faults.isEmpty()) {
 			throw new AssertionError(faults.size() + " faults:\n" + String.join("\n", faults));
@@ -199,6 +202,27 @@ public final class BodyPartClothesSmokeTest {
 				"[disguise] once the disguise is gone the part wears his own shirt again");
 	}
 
+	/** Clothes on a part that fades, as a Stand's limb does, fade with it: the clothes' own type draws without blending. */
+	private static void fadeWithThePart(List<String> faults) {
+		ResourceLocation texture = ResourceLocation.fromNamespaceAndPath("smoke", "textures/clothes.png");
+		MultiBufferSource plain = type -> new Recorder();
+		try {
+			Method type = BodyPartClothes.class.getDeclaredMethod("renderType", ResourceLocation.class, MultiBufferSource.class);
+			type.setAccessible(true);
+			String bare = type.invoke(null, texture, plain).toString();
+			String whole = type.invoke(null, texture, AlphaMultiBufferSource.wrap(plain, 1.0F)).toString();
+			String faded = type.invoke(null, texture, AlphaMultiBufferSource.wrap(plain, 0.5F)).toString();
+			check(faults, bare.contains("jojo_clothes") && whole.contains("jojo_clothes"),
+					"[fade] clothes on a part drawn whole must keep the body's clothes type, not " + bare + " and " + whole);
+			check(faults, faded.contains("stand_translucent") && faded.contains("skin_overlay") && !faded.contains("jojo_clothes"),
+					"[fade] clothes on a fading part must blend as the part does and lie over it, not draw as " + faded);
+		}
+		catch (ReflectiveOperationException absent) {
+			faults.add("[fade] clothes on a part away from the body cannot follow the part's fade: "
+					+ (absent.getCause() != null ? absent.getCause() : absent));
+		}
+	}
+
 	private static boolean slimArms(LivingEntity wearer, List<String> faults) {
 		try {
 			Method worn = BodyPartClothes.class.getDeclaredMethod("worn", LivingEntity.class, boolean.class);
@@ -263,8 +287,9 @@ public final class BodyPartClothesSmokeTest {
 						"for (ClothesSlotType piece : HumanoidClothesLayer.RENDER_ORDER) {",
 						"if (!priority.showsClothes(wearer, piece)) continue;", "clothes.items.get(piece)",
 						"EntityRenderState.resetPose(clothesModel);", "clothesModel.setClothesPartsVisibility(clothes.slimModel, piece);",
-						"buffers.getBuffer(ClothesRenderType.get(clothesPiece.textureActualPath))"),
-				"[order] the part's clothes must be drawn as the body's are: same order, setting, model and render type");
+						"buffers.getBuffer(renderType(clothesPiece.textureActualPath, buffers))"),
+				"[order] the part's clothes must be drawn as the body's are: same order, setting and model, and the body's render"
+						+ " type unless the part fades");
 		for (String part : List.of("case HEAD -> draw(clothesModel.head,", "case BODY -> draw(clothesModel.body,",
 				"case RIGHT_ARM -> { draw(clothesModel.rightArm, poseStack, vertices, light, overlay, color); draw(clothesModel.rightArmSlim,",
 				"case LEFT_ARM -> { draw(clothesModel.leftArm, poseStack, vertices, light, overlay, color); draw(clothesModel.leftArmSlim,",
