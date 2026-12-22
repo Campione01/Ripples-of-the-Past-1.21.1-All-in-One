@@ -154,8 +154,11 @@ public final class ConfigWidgetRules {
 			new SectionRule("world", List.of("hamonTempleSpawn", "hamonTempleSpacingChunks", "hamonTempleSeparationChunks",
 					"meteoriteSpawn", "meteoriteSpacingChunks", "meteoriteSeparationChunks",
 					"pillarManTempleSpawn", "pillarManTempleSpacingChunks", "pillarManTempleSeparationChunks", "lifeClassifierExceptions",
-					"saveDestroyedBlocks", "spawnCocoJumboTurtle", "goldExperienceLifeformExceptions", "goldExperience.lifeformAllowUndead"),
-					LifeformReturnConfig.SECTION + "."),
+					"saveDestroyedBlocks", "spawnCocoJumboTurtle", "cocoJumboTurtleChance", "goldExperienceLifeformExceptions",
+					"goldExperience.lifeformAllowUndead"), LifeformReturnConfig.SECTION + "."),
+			section("loot", "suspiciousBlockFirstArrowChance", "suspiciousBlockArrowChance", "suspiciousBlockBeetleArrowChance",
+					"desertPyramidBeetleArrowChance", "jungleTempleStoneMaskChance", "redstoneOreAjaStoneChance", "redstoneOreSuperAjaChance",
+					"weaponsmithTommyGunChance", "fishingRedCoffinChance"),
 			new SectionRule("body_scale", List.of("enableBodyScale", "scaleBodyBaseAttributes", "scaleIncomingDamage",
 					"enlargementSymmetricDamageTaken", "scaleNonStandPowers", "scaleNonStandSkillDamage", "speciesScalesStandSize",
 					"speciesScalesStandStats", "largeSpeciesThreshold", "vanillaBabyStatScale", "vanillaBabyVisualScale",
@@ -182,7 +185,7 @@ public final class ConfigWidgetRules {
 
 	// the Outline setting only draws with the classic obstruction on: StandDisplaySettingsScreen.updateControls. These body
 	// size rows do nothing with the switch above them off: EntityBodyScaleApplier, StandUserSize.power. Nor do the hit feel
-	// strengths (HitFeel.Options), nor how rare a structure is with its generation off.
+	// strengths (HitFeel.Options), nor how rare a structure or Coco Jumbo is with its generation or his spawning off.
 	private static final Map<String, String> ENABLED_BY = Map.ofEntries(Map.entry("standOutline", "classicStandObstruction"),
 			Map.entry("hitStopStrength", "hitStop"), Map.entry("cameraShakeStrength", "cameraShake"),
 			Map.entry(BODY_SCALE + "enlargementSymmetricDamageTaken", BODY_SCALE + "scaleIncomingDamage"),
@@ -191,12 +194,21 @@ public final class ConfigWidgetRules {
 			Map.entry(BODY_SCALE + "attackSpeedFloor", BODY_SCALE + "scaleBodyBaseAttributes"),
 			Map.entry(BODY_SCALE + "meleeImpulse", BODY_SCALE + "scaleBodyBaseAttributes"),
 			Map.entry(BODY_SCALE + "scaleNonStandSkillDamage", BODY_SCALE + "scaleNonStandPowers"),
+			Map.entry("cocoJumboTurtleChance", "spawnCocoJumboTurtle"),
 			Map.entry("Structures Spawn.hamonTempleSpacingChunks", "Structures Spawn.hamonTempleSpawn"),
 			Map.entry("Structures Spawn.hamonTempleSeparationChunks", "Structures Spawn.hamonTempleSpawn"),
 			Map.entry("Structures Spawn.meteoriteSpacingChunks", "Structures Spawn.meteoriteSpawn"),
 			Map.entry("Structures Spawn.meteoriteSeparationChunks", "Structures Spawn.meteoriteSpawn"),
 			Map.entry("Structures Spawn.pillarManTempleSpacingChunks", "Structures Spawn.pillarManTempleSpawn"),
-			Map.entry("Structures Spawn.pillarManTempleSeparationChunks", "Structures Spawn.pillarManTempleSpawn"));
+			Map.entry("Structures Spawn.pillarManTempleSeparationChunks", "Structures Spawn.pillarManTempleSpawn"),
+			Map.entry("rotp_sp/Structures Spawn.instructorsHouseSpacingChunks", "rotp_sp/Structures Spawn.instructorsHouseSpawn"),
+			Map.entry("rotp_sp/Structures Spawn.instructorsHouseSeparationChunks", "rotp_sp/Structures Spawn.instructorsHouseSpawn"),
+			Map.entry("rotp_sbr_extras/camps.campSpacingChunks", "rotp_sbr_extras/camps.campSpawn"),
+			Map.entry("rotp_sbr_extras/camps.campSeparationChunks", "rotp_sbr_extras/camps.campSpawn"),
+			Map.entry("rotp_sbr_extras/camps.villagerCampWeight", "rotp_sbr_extras/camps.campSpawn"),
+			Map.entry("rotp_sbr_extras/camps.banditCampWeight", "rotp_sbr_extras/camps.campSpawn"),
+			Map.entry("rotp_sbr_extras/camps.abandonedVillagerCampWeight", "rotp_sbr_extras/camps.campSpawn"),
+			Map.entry("rotp_sbr_extras/camps.abandonedBanditCampWeight", "rotp_sbr_extras/camps.campSpawn"));
 
 	// the official screen's icons before a few rows' names, for both looks: a client row's by its key, a server row's by its
 	// leaf, as the sections place it

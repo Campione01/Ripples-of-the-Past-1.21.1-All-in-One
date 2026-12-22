@@ -270,6 +270,7 @@
   "jojo_ripples.config.section.hamon": "Hamon",
   "jojo_ripples.config.section.vampirism": "Vampirism",
   "jojo_ripples.config.section.world": "World",
+  "jojo_ripples.config.section.loot": "Loot",
   "jojo_ripples.config.section.spin": "Spin",
   "jojo_ripples.config.section.sbr_world": "Saint's Corpse and Devil's Palm",
   "jojo_ripples.config.section.other": "Other",

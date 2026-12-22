@@ -511,6 +511,7 @@ public final class RotpAddonApiSmokeTest {
 		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STRUCTURE_SPREAD_SETTINGS_V1)
 				&& "structure_spread_settings_v1".equals(RotpAddonApi.FEATURE_STRUCTURE_SPREAD_SETTINGS_V1),
 				"structure spread settings feature missing");
+		check(RotpAddonApi.supportsFeature("loot_chance_settings_v1"), "loot chance settings feature missing");
 		checkMeleeReachProfiles();
 		AbilityType<Ability> addonType = new AbilityType<>(
 				id("rotp_test", "freeze"), Ability::new);

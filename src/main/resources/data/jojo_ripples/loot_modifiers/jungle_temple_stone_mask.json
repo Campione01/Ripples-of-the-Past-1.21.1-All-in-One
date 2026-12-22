@@ -6,7 +6,8 @@
       "loot_table_id": "minecraft:chests/jungle_temple"
     },
     {
-      "condition": "minecraft:random_chance",
+      "condition": "jojo_ripples:configured_chance",
+      "setting": "jojo_ripples:jungle_temple_stone_mask",
       "chance": 0.08
     }
   ],
