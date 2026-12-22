@@ -5,6 +5,7 @@ import javax.annotation.Nullable;
 import rotp.core.core.JojoMod;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.util.functions.DamageUtil;
 
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
@@ -45,7 +46,7 @@ public final class StandTuningDamage {
 			return;
 		}
 		if (source instanceof DamageSourceModified modified && modified.jojo_ripples$isNonLethal()) {
-			tuned = Math.min(tuned, Math.max(target.getHealth() - 0.0001F, 0.0F));
+			tuned = DamageUtil.amountLeavingHealth(target, source, tuned, 0.0001F);
 		}
 		event.setAmount(tuned);
 	}

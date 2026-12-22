@@ -13,8 +13,8 @@ import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.StandPower;
-import rotp.core.subsystems.scale.EntityBodyScaleApplier;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.util.functions.DamageUtil;
 
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.FriendlyByteBuf;
@@ -211,9 +211,7 @@ public abstract class MrPresidentAbility extends Ability {
 			DamageSource source = user.damageSources().playerAttack(user);
 			float shake = DAMAGE * StandUserSize.stand(user).statScale();
 			for (LivingEntity living : MrPresidentPlayerRooms.occupants(user.server, user.getUUID())) {
-				// a small owner takes more from the same hit
-				float damage = living == user ? Math.min(shake, Math.max(0.0F, living.getHealth() - 1.0F)
-						/ EntityBodyScaleApplier.bodyDamageTaken(living, source)) : shake;
+				float damage = living == user ? DamageUtil.amountLeavingHealth(living, source, shake, 1.0F) : shake;
 				if (damage > 0.0F) {
 					living.hurt(source, damage);
 				}
