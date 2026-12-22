@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 
+import javax.annotation.Nullable;
 import javax.imageio.ImageIO;
 
 import com.google.gson.JsonObject;
@@ -35,8 +36,8 @@ import rotp.core.config.client.StandToggle;
  * vanilla boxes on a quiet screen, an element that comes and goes in seconds never moves one that stays, the boss bars move
  * only right and only as far as they may, and the Resolve box holds what the bar draws. The classic look's boxes keep the
  * same rules over fewer cases (classicLookKeepsTheContract). On the owner's screen both looks hold the core's elements with
- * the add-ons' in the top band, everything a player can have at once, and on a 1080p one the top band's right holds
- * (ownerScreenHoldsEverything). Writes build/reports/hud-layout/defaults.tsv and owner-640.tsv for review.
+ * the add-ons' in the top band, everything a player can have at once, and on a 1080p one the top band holds
+ * (ownerScreenHoldsEverything); in every scene the top band stays above the crosshair. Writes build/reports/hud-layout/defaults.tsv and owner-640.tsv for review.
  */
 public final class HudLayoutContractSmokeTest {
 	enum Power { NONE, HAMON, VAMPIRE, ZOMBIE, PILLAR_MAN }
@@ -246,7 +247,7 @@ public final class HudLayoutContractSmokeTest {
 
 	// the owner's screen: 640x400 (GUI 5, which the forced unicode font raises to 6), in both looks, the core's elements with
 	// the add-ons' elements of the top band at their default boxes, everything a player can have at once; the same at 480x270
-	// (a 1080p screen's automatic GUI scale) for the top band's right
+	// (a 1080p screen's automatic GUI scale) for the top band
 
 	/** One Stand: a plain one, or one whose add-on hangs its own element in the top-left column. */
 	enum OwnerStand { NONE, PLAIN, TWOH, CHOCOLATE_DISCO, TOMB_OF_THE_BOOM, TUBULAR_BELLS }
@@ -274,11 +275,11 @@ public final class HudLayoutContractSmokeTest {
 
 	/**
 	 * At 640x400 in both looks: each Stand with each player power (one at a time), Spin's progress rows, the Stand's range
-	 * and toggles, no boss bar or one and 0 to 2 of TWOH's overtime rows with their titles in each language TWOH ships, the
-	 * effect icons from none to two full rows, the Killer Queen eye and the Sugar Mountain ledger, the bar numbers on and
-	 * off, the skill bar at its real size (TWOH's three key rows, two for the others, the bar's line with its text line)
+	 * and toggles, no boss bar to three and 0 to 2 of TWOH's overtime rows with their titles in each language TWOH ships,
+	 * the effect icons from none to two full rows, the Killer Queen eye and the Sugar Mountain ledger, the bar numbers on
+	 * and off, the skill bar at its real size (TWOH's three key rows, two for the others, the bar's line with its text line)
 	 * with no warning under it to two: the main rules, with no overlap allowed between the column and the boss bars. The
-	 * same scenes at 480x270 for the top band's right (topBandHolds). Returns the placed boxes of the review frames' scenes.
+	 * same scenes at 480x270 for the top band (topBandHolds). Returns the placed boxes of the review frames' scenes.
 	 */
 	private static List<String> ownerScreenHoldsEverything() {
 		long before = checks;
@@ -292,11 +293,12 @@ public final class HudLayoutContractSmokeTest {
 			List<HudSpec> specs = new ArrayList<>(coreSpecs());
 			specs.addAll(addonSpecs(look));
 			// the review frames' scenes: a TWOH user with Spin, gallop and calibration, the range and the toggles, a boss bar,
-			// three good and two bad effects; and the same with eight good effects, the ledger and TWOH's two overtime rows
-			// with the widest title
+			// three good and two bad effects; the same with eight good effects, the ledger and TWOH's two overtime rows with
+			// the widest title; and with three boss bars, the two rows and the Killer Queen eye
 			String name = look ? "classic" : "new";
-			review(report, name, specs, 0, 3, 2, false);
-			review(report, name + "-overtime", specs, 2, 8, 0, true);
+			review(report, name, specs, 1, 0, 3, 2, false, false);
+			review(report, name + "-overtime", specs, 1, 2, 8, 0, true, false);
+			review(report, name + "-bars3", specs, 3, 2, 3, 2, false, true);
 		}
 		classic = false;
 		ownerStand = OwnerStand.NONE;
@@ -312,26 +314,26 @@ public final class HudLayoutContractSmokeTest {
 		warningLines = 0;
 		context = "";
 		strictColumn = false;
-		System.out.println("Owner's screen 640x400: " + scenes + " scenes in both looks; at 480x270 the top band's right in "
-				+ small + "; " + (checks - before) + " checks");
+		System.out.println("Owner's screen 640x400: " + scenes + " scenes in both looks; at 480x270 the top band in " + small
+				+ " (in " + fullScreens + " of them a top-centre member found the screen full); " + (checks - before) + " checks");
 		return report;
 	}
 
-	/** One review scene of the owner's screen at 640x400 with one boss bar, its boxes into {@code report}. */
-	private static void review(List<String> report, String name, List<HudSpec> specs, int overtime, int good, int bad,
-			boolean withLedger) {
+	/** One review scene of the owner's screen at 640x400, its boxes into {@code report}. */
+	private static void review(List<String> report, String name, List<HudSpec> specs, int bars, int overtime, int good,
+			int bad, boolean withLedger, boolean eye) {
 		ownerStand = OwnerStand.TWOH;
 		addonPower = AddonPower.SPIN;
 		progressRows = 2;
 		rangeShown = true;
 		togglesShown = true;
 		overtimeRows = overtime;
-		hostEye = false;
+		hostEye = eye;
 		ledger = withLedger;
 		numbersShown = true;
 		skillBarRows = 3;
 		warningLines = 0;
-		now = new Scenario(640, 400, Power.NONE, true, true, AttackIndicatorStatus.CROSSHAIR, true, good, bad, 1, true,
+		now = new Scenario(640, 400, Power.NONE, true, true, AttackIndicatorStatus.CROSSHAIR, true, good, bad, bars, true,
 				Status.HEARTS_AND_ARMOUR, false, Xp.NONE);
 		HudFrameState frame = frame(now);
 		HudPacker.Result packed = HudPacker.pack(frame, specs, HudSpec::visible, id -> false);
@@ -360,7 +362,7 @@ public final class HudLayoutContractSmokeTest {
 						}
 						for (int rows = 0; rows <= (addon == AddonPower.SPIN ? 3 : 0); rows++) {
 							for (int column = 0; column < (stand == OwnerStand.NONE ? 1 : 4); column++) {
-								for (int bars = 0; bars <= 1; bars++) {
+								for (int bars = 0; bars <= 3; bars++) {
 									for (int overtime = 0; overtime <= (stand == OwnerStand.TWOH ? 2 : 0); overtime++) {
 										for (String[] title : overtime == 0 ? new String[][] {OVERTIME_TITLES[0]} : OVERTIME_TITLES) {
 											for (int[] effects : OWNER_EFFECTS) {
@@ -710,6 +712,7 @@ public final class HudLayoutContractSmokeTest {
 				overlap(a, b, scenario);
 			}
 		}
+		topBandAboveCrosshair(specs, shown, frame, scenario, Set.of(HudStack.TOP_CENTRE, HudStack.TOP_RIGHT));
 		bossStackMovesOnlyRight(frame, packed, scenario);
 		// the boss-bar stack follows the toggles: only while they would collide does it stand aside (ruling R775-4)
 		HudPacker.Result steady = HudPacker.pack(frame, specs, spec -> spec.visible() && !TRANSIENT.contains(spec.id()), id -> false);
@@ -720,9 +723,10 @@ public final class HudLayoutContractSmokeTest {
 	}
 
 	/**
-	 * At 480x270 (a 1080p screen's automatic GUI scale) with the owner's set: the top band's right holds. TWOH's rows and
-	 * the ledger cover neither the effect icons, the boss bars nor each other, and the boss-bar stack moves only right. What
-	 * else the whole set overflows at this size is outside this pass.
+	 * At 480x270 (a 1080p screen's automatic GUI scale) with the owner's set: the top band holds. TWOH's rows and the ledger
+	 * cover neither the effect icons, the boss bars nor each other, the top right stays above the crosshair, the top
+	 * centre's other members fit (topCentreFits) and the boss-bar stack moves only right. What else the whole set overflows
+	 * at this size is outside this pass.
 	 */
 	private static void topBandHolds(List<HudSpec> specs, Scenario scenario) {
 		now = scenario;
@@ -730,7 +734,8 @@ public final class HudLayoutContractSmokeTest {
 		HudPacker.Result packed = HudPacker.pack(frame, specs, HudSpec::visible, id -> false);
 		lastPacked = packed;
 		List<Drawn> mods = new ArrayList<>();
-		placed(specs, frame, packed).forEach((id, box) -> {
+		Map<String, HudBox> shown = placed(specs, frame, packed);
+		shown.forEach((id, box) -> {
 			if (TOP_BAND_RIGHT.contains(id)) {
 				mods.add(new Drawn(id, box));
 			}
@@ -749,7 +754,104 @@ public final class HudLayoutContractSmokeTest {
 				overlap(mods.get(i), box, scenario);
 			}
 		}
+		topCentreFits(specs, shown, frame, packed, scenario);
+		topBandAboveCrosshair(specs, shown, frame, scenario, Set.of(HudStack.TOP_RIGHT));
 		bossStackMovesOnlyRight(frame, packed, scenario);
+	}
+
+	/**
+	 * At 480x270, the top centre's members other than the boss-bar rows, which the crosshair may send aside: each covers
+	 * nothing of vanilla's nor of the stacks packed before it or beside it (the bottom-left corner and the lines over the
+	 * action bar pack after it and keep off it themselves) and reaches no crosshair, unless no place of its size on the
+	 * screen, no higher than its own place, is free of everything drawn there, as the packer keeps its room (a skill bar's
+	 * reserved width), and off the crosshair: the screen is full ({@link #fullScreens}).
+	 */
+	private static void topCentreFits(List<HudSpec> specs, Map<String, HudBox> shown, HudFrameState frame,
+			HudPacker.Result packed, Scenario scenario) {
+		HudBox crosshair = HudPacker.crosshairArea(frame);
+		List<Drawn> vanilla = vanillaBoxes(frame, packed, scenario);
+		for (HudSpec spec : specs) {
+			HudBox box = shown.get(spec.id());
+			if (box == null || spec.stack() != HudStack.TOP_CENTRE || spec.bossBarRows()) {
+				continue;
+			}
+			Drawn member = new Drawn(spec.id(), box);
+			List<Drawn> before = new ArrayList<>(vanilla);
+			List<Drawn> reserved = new ArrayList<>(vanilla);
+			for (HudSpec other : specs) {
+				HudBox at = shown.get(other.id());
+				if (at == null || other == spec) {
+					continue;
+				}
+				reserved.add(new Drawn(other.id(), packed.packed().getOrDefault(other.id(), at)));
+				if (other.stack() != HudStack.BOTTOM_LEFT && other.stack() != HudStack.MESSAGES) {
+					before.add(new Drawn(other.id(), at));
+				}
+			}
+			checks++;
+			Drawn covered = null;
+			for (Drawn other : before) {
+				if (covered == null && covers(member, other, scenario)) {
+					covered = other;
+				}
+			}
+			boolean reaches = HudPacker.reachesCrosshair(box, crosshair);
+			if (covered == null && !reaches) {
+				continue;
+			}
+			HudBox room = room(box, packed.defaults().get(spec.id()).y(), reserved, crosshair, frame);
+			if (room == null) {
+				fullScreens++;
+			}
+			else {
+				fail(spec.id() + (reaches ? " reaches the crosshair" : " covers " + covered.id()) + " with room free at "
+						+ scenario.width() + "x" + scenario.height(), scenario + ": " + box + ", free at " + room);
+			}
+		}
+	}
+
+	/** Scenes where a top-centre member found no free place of its size on the 480x270 screen. */
+	private static int fullScreens;
+
+	/**
+	 * A place of the box's size on the screen, no higher than {@code top}, that covers none of {@code boxes} nor the top
+	 * centre's gap under them and reaches no crosshair, or null.
+	 */
+	@Nullable
+	private static HudBox room(HudBox box, int top, List<Drawn> boxes, HudBox crosshair, HudFrame frame) {
+		for (int y = top; y + box.h() <= frame.height(); y++) {
+			for (int x = 0; x + box.w() <= frame.width(); x++) {
+				HudBox at = box.at(x, y);
+				if (HudPacker.reachesCrosshair(at, crosshair)) {
+					continue;
+				}
+				boolean free = true;
+				for (Drawn other : boxes) {
+					HudBox o = other.box();
+					if (!o.isEmpty() && at.overlaps(new HudBox(o.x(), o.y(), o.w(), o.h() + HudStack.TOP_CENTRE.gap()))) {
+						free = false;
+						break;
+					}
+				}
+				if (free) {
+					return at;
+				}
+			}
+		}
+		return null;
+	}
+
+	/** The top band stays above the crosshair: a member of the {@code stacks} over its area ends above it. */
+	private static void topBandAboveCrosshair(List<HudSpec> specs, Map<String, HudBox> shown, HudFrame frame,
+			Scenario scenario, Set<HudStack> stacks) {
+		HudBox crosshair = HudPacker.crosshairArea(frame);
+		for (HudSpec spec : specs) {
+			HudBox box = shown.get(spec.id());
+			if (box != null && spec.stack() != null && stacks.contains(spec.stack())) {
+				expect(!HudPacker.reachesCrosshair(box, crosshair),
+						spec.id() + " reaches the crosshair with " + scenario.bossBars() + " boss bars", scenario);
+			}
+		}
 	}
 
 	private static void bossStackMovesOnlyRight(HudFrameState frame, HudPacker.Result packed, Scenario scenario) {
@@ -791,11 +893,16 @@ public final class HudLayoutContractSmokeTest {
 
 	private static void overlap(Drawn a, Drawn b, Scenario scenario) {
 		checks++;
-		Allowance allowance = ALLOWED.get(pair(a.id(), b.id()));
-		if (a.box().overlaps(b.box()) && (allowance == null || !allowance.when().test(scenario, a, b))) {
+		if (covers(a, b, scenario)) {
 			fail(pair(a.id(), b.id()) + " overlap at " + scenario.width() + "x" + scenario.height(),
 					scenario + ": " + a.box() + " and " + b.box());
 		}
+	}
+
+	/** Whether the two overlap where no allowance lets them. */
+	private static boolean covers(Drawn a, Drawn b, Scenario scenario) {
+		Allowance allowance = ALLOWED.get(pair(a.id(), b.id()));
+		return a.box().overlaps(b.box()) && (allowance == null || !allowance.when().test(scenario, a, b));
 	}
 
 	private static List<Drawn> vanillaBoxes(HudFrameState frame, HudPacker.Result packed, Scenario scenario) {
