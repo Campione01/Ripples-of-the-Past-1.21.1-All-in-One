@@ -161,7 +161,7 @@ public final class ChunkPatch {
 					}
 				}, () -> BlockWork.undo(blocks, writer)),
 				AtomicRollbackJournal.entry("patch.machines",
-						() -> BlockWork.restoreBlockEntities(level, chunk, image, machines, new int[2]),
+						() -> BlockWork.restoreBlockEntities(level, chunk, image, machines, new int[2], true),
 						() -> BlockWork.undoBlockEntities(machines)),
 				AtomicRollbackJournal.entry("patch.attachments", () -> {
 					if (attachmentsKnown) AttachmentRestore.restore(chunk, before, attachments,

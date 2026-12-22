@@ -530,7 +530,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 		for (ChunkWork work : loaded) {
 			if (work.image() != null) {
 				BlockWork.restoreBlockEntities(work.level(), work.chunk(), work.image(), blockEntityUndo,
-						blockEntityCounts);
+						blockEntityCounts, false);
 			}
 			HolderLookup.Provider registries = work.level().registryAccess();
 			CompoundTag now = Sampler.chunkAttachments(work.chunk(), registries);
