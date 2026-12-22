@@ -260,6 +260,12 @@ public final class HudStackSmokeTest {
 		HudPacker.Result roomy = pack(wide, List.of(shell, member(corner.id(), HudStack.BOTTOM_LEFT, HudTier.TRANSIENT,
 				new HudBox(7, 400 - 60, 125, 55))));
 		check(!roomy.pushed(corner.id()), "with room, nothing moves");
+
+		HudSpec items = member("jojo_ripples:stand_held_items", HudStack.HOTBAR_MAIN_SIDE, HudTier.PERSISTENT,
+				CoreHudLayout.standHeldItems(narrow));
+		HudSpec column = member("addon:column", HudStack.TOP_RIGHT, HudTier.PERSISTENT, new HudBox(360, 60, 40, 195));
+		check(at(pack(narrow, List.of(items, column)), column.id()).equals(new HudBox(360, 60, 40, 195)),
+				"a top column long enough to reach the held items stays: under them it would leave the screen");
 	}
 
 	// at the default window (854x480, GUI 427x240) the offhand frame starts at x 93, inside the training lines' corner
