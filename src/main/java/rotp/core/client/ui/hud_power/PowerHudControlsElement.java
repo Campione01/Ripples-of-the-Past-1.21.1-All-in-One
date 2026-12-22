@@ -1657,6 +1657,8 @@ public class PowerHudControlsElement extends HudElement {
 
 	/** 1.16 ActionsOverlayGui: brightness 0.2 and alpha 0.5 for an action that cannot be used; the R775 look's. */
 	public static final int UNUSABLE_ICON_TINT = 0x80333333;
+	/** The R775 look's icon of what the player has not unlocked. */
+	public static final int LOCKED_ICON_TINT = 0x90606060;
 	/** The official port's abilityColor: an action that cannot be used at brightness 0x60, opaque; the classic look's. */
 	public static final int CLASSIC_UNUSABLE_ICON_TINT = 0xFF606060;
 	/** 1.16 ActionsOverlayGui: brightness 0.75 and alpha 0.75 for a queued action (NEGATIVE_QUEUEABLE). */

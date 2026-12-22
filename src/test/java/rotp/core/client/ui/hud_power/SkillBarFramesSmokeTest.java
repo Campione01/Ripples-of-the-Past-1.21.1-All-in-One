@@ -9,6 +9,7 @@ import java.util.List;
 
 import javax.imageio.ImageIO;
 
+import rotp.core.api.client.hud.SkillFramesSmokeTest;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -47,6 +48,7 @@ public final class SkillBarFramesSmokeTest {
 			verifyBarDrawsBothLooks();
 			verifyWarnings();
 			ClassicHotbarSmokeTest.run();
+			SkillFramesSmokeTest.run();
 		}
 		catch (IOException e) {
 			throw new IllegalStateException("SkillBarFramesSmokeTest: " + e, e);
