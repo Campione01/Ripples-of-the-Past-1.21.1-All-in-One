@@ -1,6 +1,7 @@
 package rotp.core.client.ui;
 
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -8,7 +9,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.glfw.GLFWVidMode;
@@ -17,12 +20,17 @@ import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.InsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.VarInsnNode;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.Window;
 
@@ -48,10 +56,13 @@ import net.minecraft.client.player.Input;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.BusBuilder;
 import net.neoforged.bus.api.Event;
 import net.neoforged.bus.api.EventPriority;
+import net.neoforged.bus.api.IEventBus;
 import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
@@ -63,6 +74,7 @@ import rotp.core.client.input.InputHandler;
 import rotp.core.client.input.VanillaKeybinds;
 import rotp.core.client.input.controlscheme.ClientKey;
 import rotp.core.client.input.controlscheme.VariationKey;
+import rotp.core.core.JojoMod;
 import rotp.core.event.client.ModClientEventHooks;
 import rotp.core.event.client.PreKeyInputEvent;
 import rotp.core.mixin.client.screen.RecipeBookSearchAccessor;
@@ -73,17 +85,22 @@ import rotp.core.mixin.client.screen.RecipeBookSearchAccessor;
  * book, and any field another mod draws over a container or puts into a container of its own). And in a screen that lets
  * the game take its keys, one press of a toggle key is one toggle. Key events go to the real handlers and key mappings,
  * over a container through the game's own keyboard handler and event bus; the client behind them is empty, and GLFW, never
- * started, says of a key what the test says.
+ * started, says of a key what the test says. No mixin is applied here: that a client runs those hooks, verifyWiring reads from
+ * the mixin config and their annotations.
  */
 public final class ScreenTypingSmokeTest {
 	private static final int LETTER = GLFW.GLFW_KEY_I;
 	private static final Set<Integer> KEYS_DOWN = new HashSet<>();
+	private static final IEventBus SCREENS = BusBuilder.builder().build();
+	private static final String INJECT = "Lorg/spongepowered/asm/mixin/injection/Inject;";
+	private static final String WRAP_OPERATION = "Lcom/llamalad7/mixinextras/injector/wrapoperation/WrapOperation;";
 	private static int checks;
 
 	private ScreenTypingSmokeTest() {}
 
 	public static void main(String[] args) throws Exception {
 		answerForGlfw();
+		SCREENS.register(ScreenLetsUseWASD.class);
 		Client client = client();
 		verifyGameKeys(client);
 		verifyHeldKeys(client);
@@ -412,25 +429,103 @@ public final class ScreenTypingSmokeTest {
 
 	private static void verifyWiring() throws Exception {
 		String screens = "rotp/core/client/ui/ScreenLetsUseWASD";
-		String mixins = "rotp/core/mixin/client/screen/";
-		require(calls(mixins + "MinecraftMixin", "jojo_ripples$handleKeybinds", screens, "canUseWhenOpen")
-				&& calls(mixins + "KeyMappingMixin", "jojo_ripples$cancelKeyReleaseOnOpen", screens, "canUseWhenOpen")
-				&& calls(mixins + "KeyMappingMixin", "jojo_ripples$spoofConflictContext", screens, "canUseWhenOpen"),
-				"the client's own key handling does not ask the rule");
-		require(calls(mixins + "KeyMappingMixin", "jojo_ripples$spoofConflictContext", screens, "keyContext")
-				&& calls(mixins + "MinecraftMixin", "jojo_ripples$keepTogglesAsScreenCloses", screens, "grabMouseAfter")
-				&& calls("net/minecraft/client/Minecraft", "setScreen", "net/minecraft/client/MouseHandler", "grabMouse")
-				&& calls("net/minecraft/client/MouseHandler", "grabMouse", "net/minecraft/client/KeyMapping", "setAll"),
-				"the client's own handling of a toggle key does not ask the rule");
+		String client = "client.screen.MinecraftMixin";
+		String keys = "client.screen.KeyMappingMixin";
+		requireHook("client.controls.KeyboardHandlerMixin", "jojo_ripples$onKeyPressPre", INJECT, KeyboardHandler.class, "keyPress",
+				"rotp/core/event/client/ModClientEventHooks", "onKeyboardInputPre");
+		requireHook(client, "jojo_ripples$handleKeybinds", INJECT, Minecraft.class, "tick", screens, "canUseWhenOpen");
+		requireHook(client, "jojo_ripples$rememberClosedScreen", INJECT, Minecraft.class, "setScreen",
+				"com/llamalad7/mixinextras/sugar/ref/LocalRef", "set");
+		requireHook(client, "jojo_ripples$keepTogglesAsScreenCloses", WRAP_OPERATION, Minecraft.class, "setScreen", screens, "grabMouseAfter");
+		requireHook(keys, "jojo_ripples$cancelKeyReleaseOnOpen", INJECT, KeyMapping.class, "releaseAll", screens, "canUseWhenOpen");
+		requireHook(keys, "jojo_ripples$spoofConflictContext", INJECT, KeyMapping.class, "getKeyConflictContext", screens, "canUseWhenOpen");
+		requireHook(keys, "jojo_ripples$spoofConflictContext", INJECT, KeyMapping.class, "getKeyConflictContext", screens, "keyContext");
+		require(calls("net/minecraft/client/MouseHandler", "grabMouse", "net/minecraft/client/KeyMapping", "setAll"),
+				"the game no longer presses the keys still down as a screen closes");
+		EventBusSubscriber subscribed = ScreenLetsUseWASD.class.getAnnotation(EventBusSubscriber.class);
+		require(subscribed != null && subscribed.modid().equals(JojoMod.MOD_ID) && List.of(subscribed.value()).contains(Dist.CLIENT),
+				"no event of a client reaches the handlers of the screens that let the game take its keys");
 		String input = "rotp/core/client/input/InputHandler";
+		require(calls(input, "init", "net/neoforged/bus/api/IEventBus", "register"), "no event of a client reaches the ability keys");
 		require(calls(input, "handleKeyBindingsPost", input, "syncVariationKey"),
 				"the server does not hear that a text field took or let go of the Variation key");
 		BusBuilder.builder().build().register(new InputHandler()); // throws at a listener the bus cannot take
+		require(loadedOnAClient("client.screen.RecipeBookSearchAccessor")
+				&& RecipeBookComponent.class.getDeclaredField("searchBox").getType() == EditBox.class,
+				"the recipe book's search is out of reach");
+	}
+
+	/** Whether the game runs this method of a mixin where it should, and the method asks what it is there to ask. */
+	private static void requireHook(String mixin, String method, String injector, Class<?> game, String into, String asked, String question)
+			throws Exception {
+		String hook = mixin + "." + method;
+		String owner = "rotp/core/mixin/" + mixin.replace('.', '/');
+		require(loadedOnAClient(mixin), "a client does not load " + mixin);
+		ClassNode node = read(owner);
+		AnnotationNode mixed = annotation(node.visibleAnnotations, node.invisibleAnnotations, "Lorg/spongepowered/asm/mixin/Mixin;");
+		require(mixed != null && value(mixed, "value") instanceof List<?> classes && classes.contains(Type.getType(game)),
+				mixin + " does not go into " + game.getSimpleName());
+		MethodNode handler = method(node, method);
+		AnnotationNode injection = handler == null ? null : annotation(handler.visibleAnnotations, handler.invisibleAnnotations, injector);
+		MethodNode target = method(read(Type.getInternalName(game)), into);
+		require(injection != null && value(injection, "method") instanceof List<?> targets && targets.contains(into) && target != null,
+				hook + " does not go into " + game.getSimpleName() + "." + into);
+		List<AnnotationNode> places = new ArrayList<>();
+		collectPlaces(injection.values, places);
+		require(!places.isEmpty() && places.stream().allMatch(place -> isIn(target, place)), hook + " finds no place in " + into);
+		String callback = "org/spongepowered/asm/mixin/injection/callback/CallbackInfo";
+		require(Boolean.TRUE.equals(value(injection, "cancellable"))
+				|| !calls(owner, method, callback, "cancel") && !calls(owner, method, callback + "Returnable", "setReturnValue"),
+				hook + " may not end " + into);
+		require(calls(owner, method, asked, question), hook + " does not ask " + question);
+	}
+
+	private static boolean loadedOnAClient(String mixin) throws Exception {
 		try (InputStream config = ScreenTypingSmokeTest.class.getResourceAsStream("/jojo_ripples.mixins.json")) {
-			require(new String(config.readAllBytes(), StandardCharsets.UTF_8).contains("\"client.screen.RecipeBookSearchAccessor\"")
-					&& RecipeBookComponent.class.getDeclaredField("searchBox").getType() == EditBox.class,
-					"the recipe book's search is out of reach");
+			JsonArray client = JsonParser.parseReader(new InputStreamReader(config, StandardCharsets.UTF_8)).getAsJsonObject().getAsJsonArray("client");
+			return client.contains(new JsonPrimitive(mixin));
 		}
+	}
+
+	private static AnnotationNode annotation(List<AnnotationNode> visible, List<AnnotationNode> invisible, String type) {
+		return Stream.of(visible, invisible).filter(Objects::nonNull).flatMap(List::stream).filter(annotation -> annotation.desc.equals(type))
+				.findFirst().orElse(null);
+	}
+
+	private static Object value(AnnotationNode annotation, String name) {
+		for (int i = 0; annotation.values != null && i < annotation.values.size(); i += 2) {
+			if (annotation.values.get(i).equals(name)) {
+				return annotation.values.get(i + 1);
+			}
+		}
+		return null;
+	}
+
+	private static void collectPlaces(Object value, List<AnnotationNode> places) {
+		if (value instanceof List<?> list) {
+			list.forEach(part -> collectPlaces(part, places));
+		}
+		else if (value instanceof AnnotationNode annotation) {
+			if (annotation.desc.equals("Lorg/spongepowered/asm/mixin/injection/At;")) {
+				places.add(annotation);
+			}
+			collectPlaces(annotation.values, places);
+		}
+	}
+
+	private static boolean isIn(MethodNode method, AnnotationNode place) {
+		Object target = value(place, "target");
+		if (target == null) {
+			return "HEAD".equals(value(place, "value"));
+		}
+		for (AbstractInsnNode instruction : method.instructions) {
+			if (instruction instanceof MethodInsnNode call && target.equals("L" + call.owner + ";" + call.name + call.desc)
+					|| instruction instanceof FieldInsnNode field
+							&& (target.equals(field.name) || target.equals("L" + field.owner + ";" + field.name + ":" + field.desc))) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private static ClassNode read(String owner) throws Exception {
@@ -439,6 +534,10 @@ public final class ScreenTypingSmokeTest {
 			new ClassReader(bytes).accept(node, 0);
 		}
 		return node;
+	}
+
+	private static MethodNode method(ClassNode owner, String name) {
+		return owner.methods.stream().filter(method -> method.name.equals(name)).findFirst().orElse(null);
 	}
 
 	private static boolean calls(String owner, String method, String target, String called) throws Exception {
@@ -485,12 +584,8 @@ public final class ScreenTypingSmokeTest {
 		post(new ClientTickEvent.Post());
 	}
 
-	private static void post(Event event) throws Exception {
-		for (Method handler : ScreenLetsUseWASD.class.getDeclaredMethods()) {
-			if (handler.isAnnotationPresent(SubscribeEvent.class) && handler.getParameterTypes()[0] == event.getClass()) {
-				handler.invoke(null, event);
-			}
-		}
+	private static void post(Event event) {
+		SCREENS.post(event);
 	}
 
 	private static EditBox field() {
