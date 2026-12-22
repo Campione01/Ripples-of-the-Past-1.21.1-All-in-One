@@ -235,7 +235,9 @@ public class HamonSendoOverdriveEntity extends Entity implements IEntityWithComp
 		Vec3 center = getBoundingBox().getCenter();
 		AABB hitBox = new AABB(center, center);
 		if (axis != null) {
-			double halfWidth = WIDTH * 0.5D * moveScale;
+			// The aimed block keeps its size: a narrower wave would end inside it and meet nobody, so only what
+			// stands out of the block follows the user.
+			double halfWidth = 0.5D + (WIDTH - 1.0D) * 0.5D * moveScale;
 			hitBox = switch (axis) {
 			case X -> hitBox.inflate(halfWidth, radius, radius);
 			case Y -> hitBox.inflate(radius, halfWidth, radius);

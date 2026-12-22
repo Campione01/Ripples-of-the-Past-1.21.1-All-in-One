@@ -4,6 +4,7 @@ import java.util.Optional;
 import java.util.stream.Stream;
 
 import rotp.core.api.power.AbilityIconCanvas;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.stands.goldexperience.client.GoldExperienceLifeformsScreen;
 import rotp.core.init.power.ModStandAbilities;
@@ -145,15 +146,21 @@ public class GoldExperienceRevertLifeformAbility extends GoldExperienceUtilityAb
                 .anyMatch(effect -> !effect.isStopped());
     }
 
+    /** Squared, how far Revert reaches by its user's size. */
+    private static double lifeformRangeSqr(LivingEntity user) {
+        double range = MAX_LIFEFORM_DISTANCE * StandUserSize.stand(user).rangeScale();
+        return range * range;
+    }
+
     /**
-     * The user's lifeforms Revert can reach where he stands: loaded, in his dimension, within 128 blocks, and still
-     * counting (the owner: one past its counting time is reality and is not turned back).
+     * The user's lifeforms Revert can reach where they stand: loaded, in the same dimension, within 128 blocks (by the
+     * user's size), and still counting (the owner: one past its counting time is reality and is not turned back).
      */
     static Stream<GECreatedLifeformEffect> reachableLifeforms(StandPower standPower, LivingEntity user) {
         if (standPower == null || user == null) {
             return Stream.empty();
         }
-        double rangeSqr = MAX_LIFEFORM_DISTANCE * MAX_LIFEFORM_DISTANCE;
+        double rangeSqr = lifeformRangeSqr(user);
         long gameTime = user.level().getGameTime();
         return standPower.userStandEffects.getEffectsOfType(ModStandAbilities.EFFECT_GE_CREATED_LIFEFORM.get())
                 .filter(effect -> !effect.isStopped() && effect.countsTowardLimit(gameTime)
@@ -222,7 +229,7 @@ public class GoldExperienceRevertLifeformAbility extends GoldExperienceUtilityAb
                 || !effect.countsTowardLimit(user.level().getGameTime())) {
             return Optional.empty();
         }
-        return isWithinReach(effect.getTarget(), user, MAX_LIFEFORM_DISTANCE * MAX_LIFEFORM_DISTANCE)
+        return isWithinReach(effect.getTarget(), user, lifeformRangeSqr(user))
                 ? Optional.of(effect) : Optional.empty();
     }
 }

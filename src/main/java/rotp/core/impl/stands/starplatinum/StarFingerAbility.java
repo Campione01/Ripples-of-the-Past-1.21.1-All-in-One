@@ -2,6 +2,7 @@ package rotp.core.impl.stands.starplatinum;
 
 import org.jetbrains.annotations.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.Power;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.sound.ClientsideSoundsHelper;
@@ -64,8 +65,9 @@ public class StarFingerAbility extends StandEntityAbility {
             }
             setStandOffset(0, 0.5, StandOffsetFromUser.Rotations.HEAD, false);
             OrientedBoundingBox obb = new OrientedBoundingBox(new Vec3(0, 1.35, 0), 0.125d, 0.125d, 0.8d, getPerformer().getYRot(), getPerformer().getXRot());
-            // drawn as far as the finger entity reaches: its speeds are scaled by the Stand's speed too
-            float speedFactor = getPerformer() instanceof StandEntity stand ? (float) (stand.getAttackSpeed() / 8) : 1F;
+            // drawn as far as the finger entity reaches: its speeds are scaled by the Stand's speed and reach too
+            float speedFactor = getPerformer() instanceof StandEntity stand
+                    ? (float) (stand.getAttackSpeed() / 8) * StandUserSize.of(stand).reachScale() : 1F;
             this.starFingerBB = new ExtendableOBB(obb, 0.3F * speedFactor, 0.9F * speedFactor,
                     (int) phasesLength.getFloat(ActionPhase.PERFORM), 4, new Vec3(0, 1.35, 0));
         }
@@ -79,6 +81,7 @@ public class StarFingerAbility extends StandEntityAbility {
                 SPStarFingerEntity starFinger = new SPStarFingerEntity(stand, level());
                 starFinger.setLifeSpan(Mth.ceil(phasesLength.getFloat(ActionPhase.PERFORM)));
                 starFinger.setShootingPosOf(stand);
+                starFinger.setSpeedFactor(StandUserSize.of(stand).reachScale());
                 addProjectileWithStandStats(starFinger);
             }
             // 1.16 StandEntityTask: the cost is paid after the finger is out; a short bar just drops to 0

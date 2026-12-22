@@ -15,6 +15,7 @@ import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
+import rotp.core.subsystems.scale.EntityBodyScaleApplier;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.subsystems.target.ActionTargetRange;
@@ -193,7 +194,8 @@ public class VampirismFreezeAbility extends VampirismActionAbility {
 		Level level = user.level();
 		int difficulty = level.getDifficulty().getId();
 		float damage = (float) Math.pow(2, difficulty) * 0.5F * damageScale;
-		if (targetLiving.getType() == EntityType.SKELETON && targetLiving.isAlive() && targetLiving.getHealth() <= damage) {
+		if (targetLiving.getType() == EntityType.SKELETON && targetLiving.isAlive() && targetLiving.getHealth()
+				<= damage * EntityBodyScaleApplier.bodyDamageTaken(targetLiving, VampFreezeAbility.freezeDamageSource(user))) {
 			if (!refusesFreezeEffect(user, targetLiving, Kind.TRANSFORM)) {
 				turnSkeletonIntoStray(targetLiving);
 			}

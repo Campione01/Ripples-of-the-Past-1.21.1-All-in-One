@@ -54,10 +54,13 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.players.PlayerList;
 import net.minecraft.world.Container;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Pig;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
@@ -275,6 +278,73 @@ public final class BoyIIManMrPresidentGameTests {
 		finally {
 			players.close(data);
 		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60)
+	public static void mrPresidentShakeHurtsByTheOwnersSize(GameTestHelper helper) {
+		MinecraftServer server = helper.getLevel().getServer();
+		boolean pvp = server.isPvpAllowed();
+		List<String> wrong = new ArrayList<>();
+		// body size, the strength of a Stand's blows at it, the owner's health before and after: a body of half the size takes
+		// twice as much from a hit, and no owner dies of their own shake
+		for (double[] size : new double[][] { { 1, 1, 8, 2 }, { 0.5, 0.5, 8, 2 }, { 0.5, 0.5, 4, 1 }, { 2, 1.8528482, 8, 1 } }) {
+			UUID ownerId = UUID.randomUUID();
+			Pig pig = helper.spawn(EntityType.PIG, new BlockPos(2, 2, 2));
+			UUID guestId = pig.getUUID();
+			try (var fixture = MrPresidentRoomFixture.reserved(helper, ownerId, guestId, 4)) {
+				// a fake player takes no hit of its own accord
+				FakePlayer owner = new FakePlayer(fixture.level, new GameProfile(ownerId, "MrPresidentShaker")) {
+					@Override
+					public boolean isInvulnerableTo(DamageSource source) {
+						return false;
+					}
+
+					@Override
+					public boolean canHarmPlayer(Player other) {
+						return true;
+					}
+				};
+				try {
+					pig.setNoAi(true);
+					pig.setNoGravity(true);
+					pig.getAttribute(Attributes.MAX_HEALTH).setBaseValue(100);
+					pig.setHealth(100);
+					Field protection = ServerPlayer.class.getDeclaredField("spawnInvulnerableTime");
+					protection.setAccessible(true);
+					protection.setInt(owner, 0);
+					owner.setNoGravity(true);
+					owner.setPos(Vec3.atBottomCenterOf(fixture.corner.offset(8, 6, 8)));
+					helper.assertTrue(fixture.level.addFreshEntity(owner), "Could not add the owner");
+					helper.assertTrue(StandPowerTransitions.insert(PowerClass.STAND.attachGet(owner), new StandInstance(ModStands.MR_PRESIDENT.get()))
+							.status() == StandPowerTransitions.Status.APPLIED, "Could not give Mr. President");
+					owner.getAttribute(Attributes.SCALE).setBaseValue(size[0]);
+					owner.setHealth((float) size[2]);
+					helper.assertTrue(MrPresidentPlayerRooms.kidnap(owner, pig), "The kidnap was refused");
+					LivingEntity guest = (LivingEntity) findLive(server, guestId);
+					helper.assertTrue(guest != null && MrPresidentPlayerRooms.occupants(server, ownerId).containsAll(List.of(guest, owner)),
+							"setup: the two are not in the room");
+					server.setPvpAllowed(true);
+					MrPresidentAbility.ShakeKey.shake(owner);
+					float expected = (float) (6 * size[1]);
+					if (Math.abs(100 - guest.getHealth() - expected) > 1.0E-3F) {
+						wrong.add("size " + size[0] + ": the shake took " + (100 - guest.getHealth()) + " from the guest, not " + expected);
+					}
+					if (Math.abs(owner.getHealth() - size[3]) > 1.0E-3) {
+						wrong.add("size " + size[0] + ": the shake left its owner " + owner.getHealth() + " of " + size[2]
+								+ " health, not " + size[3]);
+					}
+				}
+				catch (ReflectiveOperationException error) {
+					throw new AssertionError("Could not reach ServerPlayer.spawnInvulnerableTime", error);
+				}
+				finally {
+					server.setPvpAllowed(pvp);
+					owner.discard();
+				}
+			}
+		}
+		helper.assertTrue(wrong.isEmpty(), wrong.size() + " wrong: " + String.join("; ", wrong));
 		helper.succeed();
 	}
 

@@ -3,6 +3,7 @@ package rotp.core.impl.stands.silverchariot;
 import rotp.core.api.entity.TargetContact;
 import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.stand.StandSkillWalls;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.customobjects.DamageSourceModified;
@@ -175,10 +176,11 @@ public class SilverChariotSweepingAttackAbility extends StandEntityAbility {
 			level.playLocalSound(stand.getX(), stand.getEyeY(), stand.getZ(),
 					ClientsideSoundsHelper.withStandSkin(ModSoundEvents.SILVER_CHARIOT_SWEEP_HEAVY.get(), stand),
 					stand.getSoundSource(), 1.0F, 1.0F, false);
+			float size = StandUserSize.of(stand).visualScale();
 			level.addParticle(ParticleTypes.SWEEP_ATTACK,
-					stand.getX() + lookXZ.x,
+					stand.getX() + lookXZ.x * size,
 					stand.getY(0.5),
-					stand.getZ() + lookXZ.z,
+					stand.getZ() + lookXZ.z * size,
 					lookXZ.x, 0.0, lookXZ.z);
 			playedSwingSound = true;
 		}

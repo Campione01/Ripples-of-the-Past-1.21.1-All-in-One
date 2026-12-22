@@ -5,6 +5,7 @@ import java.util.OptionalInt;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.VisualPipelineDiagnostics;
 import rotp.core.client.standskin.StandSkin;
@@ -77,7 +78,8 @@ public final class GoldExperienceLifeDetectorClient {
 			activeTicks = Math.max(0, (int) action.getPhaseTick());
 		}
 		activeTicks = Math.max(activeTicks + 1, (int) Math.ceil(action.getPhaseTick()));
-		scan(mc.level, mc.player, stand, Math.min(Math.max(activeTicks, action.getPhaseTick()), MAX_SCAN_RADIUS));
+		scan(mc.level, mc.player, stand, Math.min(Math.max(activeTicks, action.getPhaseTick()), MAX_SCAN_RADIUS)
+				* StandUserSize.of(stand).rangeScale());
 	}
 
 	private static void resetActionState() {

@@ -13,10 +13,10 @@ import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.HeldInput;
-import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.target.StandPrecisionRay;
 
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
@@ -72,7 +72,7 @@ public class BoyIIManChallengeAbility extends StandEntityAbility {
 
 	@Nullable
 	static LivingEntity aimedLiving(LivingEntity user) {
-		ActionTarget target = LivingComponentAction.getAimTarget(user);
+		ActionTarget target = StandPrecisionRay.pickBySize(user);
 		if (target == null || target.getType() != ActionTarget.TargetType.ENTITY) {
 			return null;
 		}
