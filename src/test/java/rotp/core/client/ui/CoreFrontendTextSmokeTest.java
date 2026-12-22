@@ -170,6 +170,7 @@ public final class CoreFrontendTextSmokeTest {
 		List<String> missed = new ArrayList<>();
 		achievementText(missed);
 		meleeSettingName(missed);
+		spanishTexts(missed);
 		require(missed.isEmpty(), String.join("\n", missed));
 	}
 
@@ -195,6 +196,17 @@ public final class CoreFrontendTextSmokeTest {
 				Map.entry("ja_jp", "原作"), Map.entry("ko_kr", "원작"), Map.entry("lzh", "原作"));
 		canon.forEach((locale, word) -> check(missed, text(lang(locale), key).toLowerCase().contains(word),
 				locale + ": the setting name leaves out the original work: " + text(lang(locale), key)));
+	}
+
+	private static void spanishTexts(List<String> missed) {
+		for (String locale : List.of("es_es", "es_ve")) {
+			JsonObject es = lang(locale);
+			for (String key : List.of("death.attack.rotp_entityFlewInto", "death.attack.rotp_entityFlewInto.item",
+					"jojo_ripples.config.client.abilitySelectionScroll", "commands.standlevel.query.success",
+					"stand_hand_slot.main", "stand_hand_slot.off")) {
+				check(missed, !text(es, key).matches(".*(experienced|selection|level is|hand slot).*"), locale + " " + key + " is in English");
+			}
+		}
 	}
 
 	private static void check(List<String> missed, boolean condition, String message) {

@@ -20,7 +20,7 @@ import com.google.gson.JsonParser;
 public final class ConfigHoverLayoutSmokeTest {
 	private static final Path ROOT = Path.of(System.getProperty("rotp.lang.root", "."));
 	private static final Path LANG = ROOT.resolve("src/main/resources/assets/jojo_ripples/lang");
-	private static final List<String> LOCALES = List.of("ja_jp", "ko_kr", "fr_fr", "de_de", "es_es", "ru_ru", "uk_ua", "zh_cn", "zh_tw");
+	private static final List<String> LOCALES = List.of("ja_jp", "ko_kr", "fr_fr", "de_de", "es_es", "es_ve", "ru_ru", "uk_ua", "zh_cn", "zh_tw");
 	private static final List<String> PREFIXES = List.of("jojo.config.", "jojo_ripples.config.");
 
 	private ConfigHoverLayoutSmokeTest() {}
