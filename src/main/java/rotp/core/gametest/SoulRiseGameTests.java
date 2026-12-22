@@ -24,7 +24,8 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 /**
  * A soul's way up. 1.16's soul rose straight up, 0.04 blocks a tick, 8 blocks over its 200 ticks. The owner decided on
  * 12-21 that it ascends as Bucciarati does in Vento Aureo: along a slanted path that leaves the body nearly straight
- * up, glides away behind it and comes to rest under the clouds; as fast as 1.16's, 0.04 blocks up a tick and 0.032
+ * up, glides away the way the body faced (owner, 12-22) and comes to rest under the clouds; as fast as 1.16's, 0.04 up
+ * a tick and 0.032
  * away (9 at most), so a soul of 50 ticks comes 2 blocks up and 1.6 away.
  */
 @GameTestHolder(JojoMod.MOD_ID)
@@ -47,11 +48,12 @@ public final class SoulRiseGameTests {
 	public static void soulAscendsAlongASlantedPath(GameTestHelper helper) {
 		Cow origin = EntityType.COW.create(helper.getLevel());
 		helper.assertTrue(origin != null, "Fixture: could not create the cow");
-		// high over the test structures, where every way is open; it looks south, so behind it is north
+		// high over the test structures, where every way is open; its body faces south
 		Vec3 pos = Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(1, 60, 1)));
 		origin.setNoAi(true);
 		origin.setNoGravity(true);
 		origin.moveTo(pos.x, pos.y, pos.z, 0, 0);
+		origin.setYBodyRot(0.0F);
 		helper.assertTrue(helper.getLevel().addFreshEntity(origin), "Fixture: could not add the cow");
 		// dying, so that its soul stays; the soul holds its death animation short of removal
 		origin.setHealth(0.0F);
@@ -71,10 +73,10 @@ public final class SoulRiseGameTests {
 				List<String> faults = new ArrayList<>();
 				for (int i = 0; i < PATH.length; i++) {
 					Vec3 at = path.get(i * LIFE / (PATH.length - 1)).subtract(pos);
-					if (Math.abs(-at.z - PATH[i][0] * SCALE) > ROUNDED || Math.abs(at.y - PATH[i][1] * SCALE) > ROUNDED
+					if (Math.abs(at.z - PATH[i][0] * SCALE) > ROUNDED || Math.abs(at.y - PATH[i][1] * SCALE) > ROUNDED
 							|| Math.abs(at.x) > 1.0E-6D) {
 						faults.add(i + " tenths into its life it is at " + at + ", expected " + PATH[i][1] * SCALE
-								+ " up and " + PATH[i][0] * SCALE + " north");
+								+ " up and " + PATH[i][0] * SCALE + " south");
 					}
 				}
 				double leaves = path.get(1).subtract(path.get(0)).horizontalDistance();
