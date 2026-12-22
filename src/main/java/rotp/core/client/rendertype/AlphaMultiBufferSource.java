@@ -1,5 +1,7 @@
 package rotp.core.client.rendertype;
 
+import javax.annotation.Nullable;
+
 import com.mojang.blaze3d.vertex.VertexConsumer;
 
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -11,6 +13,7 @@ import net.minecraft.util.Mth;
 public final class AlphaMultiBufferSource implements MultiBufferSource {
 	private final MultiBufferSource source;
 	private final float alphaMultiplier;
+	@Nullable private RenderType lastType;
 
 	private AlphaMultiBufferSource(MultiBufferSource source, float alphaMultiplier) {
 		this.source = source;
@@ -26,9 +29,16 @@ public final class AlphaMultiBufferSource implements MultiBufferSource {
 		return source instanceof AlphaMultiBufferSource alpha ? alpha.alphaMultiplier : 1.0F;
 	}
 
+	/** The type last drawn in through {@code source}; null for a source that is not a wrap, and before the first one. */
+	@Nullable
+	public static RenderType lastTypeOf(MultiBufferSource source) {
+		return source instanceof AlphaMultiBufferSource alpha ? alpha.lastType : null;
+	}
+
 	@Override
 	public VertexConsumer getBuffer(RenderType renderType) {
-		return new AlphaVertexConsumer(source.getBuffer(alphaCompatibleRenderType(renderType)), alphaMultiplier);
+		lastType = alphaCompatibleRenderType(renderType);
+		return new AlphaVertexConsumer(source.getBuffer(lastType), alphaMultiplier);
 	}
 
 	private RenderType alphaCompatibleRenderType(RenderType renderType) {

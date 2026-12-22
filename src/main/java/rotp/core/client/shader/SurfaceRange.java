@@ -15,6 +15,11 @@ public record SurfaceRange(Object groupKey, int firstVertex, int vertexCount) {
 		}
 	}
 
+	/** A run counted in quads. */
+	static SurfaceRange ofQuads(Object groupKey, int firstQuad, int quadCount) {
+		return new SurfaceRange(groupKey, firstQuad * 4, quadCount * 4);
+	}
+
 	public int firstIndex() {
 		return firstVertex / 4 * 6;
 	}

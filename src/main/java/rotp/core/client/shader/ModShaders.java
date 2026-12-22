@@ -31,8 +31,10 @@ import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.minecraft.server.packs.resources.ResourceProvider;
 import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.IEventBus;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
 import net.neoforged.neoforge.client.event.RegisterShadersEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
@@ -81,8 +83,13 @@ public class ModShaders implements ResourceManagerReloadListener, AutoCloseable 
 			ModClientResources.closeables.add(instance);
 			event.registerReloadListener(instance);
 			
-			NeoForge.EVENT_BUS.addListener((RenderLevelStageEvent renderEvent) -> instance.frameRenderCallback(renderEvent));
+			listen(NeoForge.EVENT_BUS);
 		}
+	}
+
+	static void listen(IEventBus bus) {
+		bus.addListener((RenderLevelStageEvent renderEvent) -> instance.frameRenderCallback(renderEvent));
+		bus.addListener((ClientPlayerNetworkEvent.LoggingOut loggingOut) -> StandParticleBatch.dropLevelParticles());
 	}
 	
 	// (this was written on 1.21.4 at first)
