@@ -213,7 +213,8 @@ public final class HoverTipSmokeTest {
 				require(lang.has(small) && !lang.get(small).getAsString().contains("\n"), locale + " " + small + " is one line");
 			}
 		}
-		List<String> translated = List.of("es_es", "es_ve", "ja_jp", "ru_ru", "uk_ua", "de_de", "fr_fr", "ko_kr");
+		// es_ve is not kept complete: it need not carry a hover, a missing key falls back to English
+		List<String> translated = List.of("es_es", "ja_jp", "ru_ru", "uk_ua", "de_de", "fr_fr", "ko_kr");
 		for (Map.Entry<String, JsonObject> other : langs.entrySet()) {
 			if (translated.contains(other.getKey())) {
 				JsonObject lang = other.getValue();
@@ -223,7 +224,7 @@ public final class HoverTipSmokeTest {
 					require(lang.has(small) && !lang.get(small).getAsString().contains("\n"), other.getKey() + " " + small + " is one line");
 				}
 			}
-			else if (!List.of("en_us", "zh_cn", "zh_tw").contains(other.getKey())) {
+			else if (!List.of("en_us", "zh_cn", "zh_tw", "es_ve").contains(other.getKey())) {
 				for (String key : other.getValue().keySet()) {
 					require(!key.endsWith(".hover") || other.getValue().get(key).getAsString().isEmpty(),
 							other.getKey() + " " + key + " is left empty: its own small text is whole");

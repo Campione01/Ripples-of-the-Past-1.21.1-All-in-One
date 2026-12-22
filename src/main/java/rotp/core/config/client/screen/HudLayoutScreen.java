@@ -43,7 +43,6 @@ public final class HudLayoutScreen extends Screen implements IJojoMenuScreen {
 	private static final int MAX_WIDTH = 480;
 	private static final int MAX_HEIGHT = 380;
 	private static final int SIDE_TABS = 60;
-	private static final int TALL_HEADER_FROM = 190;
 	private static final int TOOLBAR = 22;
 	private static final int FOOTER = 26;
 	private static final int CLEAR_WIDTH = 14;
@@ -118,7 +117,7 @@ public final class HudLayoutScreen extends Screen implements IJojoMenuScreen {
 	}
 
 	private int headerHeight() {
-		return windowHeight >= TALL_HEADER_FROM ? 33 : 21;
+		return 21;
 	}
 
 	private int bandHeight() {
@@ -348,9 +347,6 @@ public final class HudLayoutScreen extends Screen implements IJojoMenuScreen {
 		if (!editAll.active) {
 			hoverTip.offer(editAll, mouseX, mouseY, () -> List.of(Component.translatable(TEXT + "no_world")));
 		}
-		else {
-			hoverTip.offer(editAll, mouseX, mouseY, () -> List.of(Component.translatable(TEXT + "edit_all.hint")));
-		}
 		if (list != null) {
 			HudLayoutRows.Row row = list.rowAt(mouseX, mouseY);
 			if (row != null) {
@@ -364,10 +360,6 @@ public final class HudLayoutScreen extends Screen implements IJojoMenuScreen {
 		int y = getWindowY(this);
 		Component name = title.copy().withStyle(ChatFormatting.BOLD);
 		PaperUi.text(graphics, font, name, x + (windowWidth - font.width(name)) / 2, y + 7, PaperUi.INK);
-		if (windowHeight >= TALL_HEADER_FROM) {
-			String shown = PaperUi.oneLine(font, Component.translatable(TEXT + "desc").getString(), windowWidth - 24);
-			PaperUi.text(graphics, font, Component.literal(shown), x + (windowWidth - font.width(shown)) / 2, y + 18, PaperUi.INK_SOFT);
-		}
 		int lineY = y + headerHeight() - 2;
 		graphics.fill(x + 8, lineY, x + windowWidth - 8, lineY + 1, PaperUi.LINE_SOFT);
 		int footerY = y + windowHeight - FOOTER;

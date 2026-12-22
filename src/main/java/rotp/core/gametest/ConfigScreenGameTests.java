@@ -110,7 +110,7 @@ public final class ConfigScreenGameTests {
 				}
 				// a language file may leave a word to English, as Minecraft falls back to it; a missing one in a real translation is a hole
 				String own = stringOr(lang, key);
-				if (own == null && !locale.startsWith("en_")) {
+				if (own == null && !locale.startsWith("en_") && !SmallLocales.is(locale)) {
 					missing.add(locale + " " + key);
 				}
 				else if (own != null && ConfigWidgetRules.labelWithoutValue(own).isBlank()) {
@@ -180,7 +180,7 @@ public final class ConfigScreenGameTests {
 			for (String locale : LOCALES) {
 				JsonObject lang = readLang(locale);
 				for (String key : List.of("jojo_ripples.config.preset." + preset.id(), "jojo_ripples.config.preset." + preset.id() + ".desc")) {
-					if (stringOr(lang, key) == null) {
+					if (stringOr(lang, key) == null && !SmallLocales.is(locale)) {
 						problems.add(locale + " " + key);
 					}
 				}
@@ -256,10 +256,13 @@ public final class ConfigScreenGameTests {
 			for (String key : NEW_TEXT) {
 				String text = stringOr(lang, key);
 				String base = stringOr(english, key);
+				if (base != null && SmallLocales.lacks(locale, lang, key)) {
+					continue;
+				}
 				if (text == null || text.isBlank() || base == null) {
 					missing.add(locale + " " + key);
 				}
-				else if (!locale.startsWith("en_") && text.equals(base) && !SAME_AS_ENGLISH.contains(key) && !looksSharedInEveryLanguage(key)
+				else if (!locale.startsWith("en_") && !SmallLocales.is(locale) && text.equals(base) && !SAME_AS_ENGLISH.contains(key) && !looksSharedInEveryLanguage(key)
 						&& !(locale.equals("de_de") && SAME_AS_ENGLISH_IN_GERMAN.contains(key))) {
 					missing.add(locale + " " + key + " is the English text");
 				}

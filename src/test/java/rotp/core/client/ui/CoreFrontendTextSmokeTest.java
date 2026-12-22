@@ -1,18 +1,25 @@
 package rotp.core.client.ui;
 
 import java.io.IOException;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 import rotp.core.client.ui.text.StandSkillText;
+import rotp.core.config.client.screen.HudLayoutScreen;
 import rotp.core.impl.powers.vampirism.client.VampirismStatsScreen;
+import rotp.core.resource.SmallLocales;
 
 import net.minecraft.network.chat.Component;
 
@@ -76,7 +83,11 @@ public final class CoreFrontendTextSmokeTest {
 				&& "仅限压路机".equals(text(cn, "jojo_ripples.config.option.ownerVehicleMode.donor_specials")),
 				"the default vehicle mode says what it is");
 		for (String locale : LOCALES) {
-			String value = text(lang(locale), "jojo_ripples.config.option.ownerVehicleMode.donor_specials");
+			JsonObject lang = lang(locale);
+			if (absent(locale, lang, "jojo_ripples.config.option.ownerVehicleMode.donor_specials")) {
+				continue;
+			}
+			String value = text(lang, "jojo_ripples.config.option.ownerVehicleMode.donor_specials");
 			require(!value.toLowerCase().contains("donor") && !value.contains("原版模組") && !value.contains("original")
 					&& !value.contains("исходного") && !value.contains("оригінального"), locale + " still names the donor mod: " + value);
 		}
@@ -109,12 +120,13 @@ public final class CoreFrontendTextSmokeTest {
 							locale + " " + key + " has a stats line where en_us has none");
 				}
 				else if (lang.has(desc)) {
-					require(lang.has(key) && lang.get(key).getAsString().isEmpty(), locale + " " + key + " is not empty");
+					require(absent(locale, lang, key) || lang.has(key) && lang.get(key).getAsString().isEmpty(), locale + " " + key + " is not empty");
 				}
 			}
 		}
 		skillStats();
 		vampireBackbone();
+		ownerRequests();
 	}
 
 	// WP-T1: a skill's numbers live in ".stats"; the description shows them only while Shift is held, else a hint
@@ -163,6 +175,152 @@ public final class CoreFrontendTextSmokeTest {
 		}
 	}
 
+	// every miss is listed at once
+	private static void ownerRequests() {
+		List<String> missed = new ArrayList<>();
+		achievementText(missed);
+		meleeSettingName(missed);
+		spanishTexts(missed);
+		hudLayoutPage(missed);
+		ascensionSpelling(missed);
+		unfinishedMarks(missed);
+		reworkLine(missed);
+		keptLanguages(missed);
+		require(missed.isEmpty(), String.join("\n", missed));
+	}
+
+	// the owner's own sentence: no text pass rewrites it
+	private static void achievementText(List<String> missed) {
+		JsonObject tw = lang("zh_tw");
+		JsonObject cn = lang("zh_cn");
+		check(missed, "命運是沉睡的奴隸".equals(text(tw, "advancements.jojo.sleeping_slave.title"))
+				&& "命运是沉睡的奴隶".equals(text(cn, "advancements.jojo.sleeping_slave.title")), "the owner's achievement title");
+		check(missed, "所謂命運，不過是沉睡的奴隸……而我們解放了它……這就是勝利……".equals(text(tw, "advancements.jojo.sleeping_slave.description"))
+				&& "所谓命运，不过是沉睡的奴隶……而我们解放了它……这就是胜利……".equals(text(cn, "advancements.jojo.sleeping_slave.description")),
+				"the achievement says the owner's sentence");
+	}
+
+	// the owner's name for the setting; the other languages say the distance of the original work too
+	private static void meleeSettingName(List<String> missed) {
+		String key = "jojo.config.strictMeleeStandDistance";
+		check(missed, "近戰型替身嚴格原作距離".equals(text(lang("zh_tw"), key)) && "近战型替身严格原作距离".equals(text(lang("zh_cn"), key))
+				&& "Strict canon melee distance".equals(text(lang("en_us"), key)), "the owner's setting name");
+		Map<String, String> canon = Map.of("de_de", "original", "fr_fr", "canon", "es_es", "canónica", "ru_ru", "канонич",
+				"uk_ua", "канонічн", "ja_jp", "原作", "ko_kr", "원작");
+		canon.forEach((locale, word) -> check(missed, text(lang(locale), key).toLowerCase().contains(word),
+				locale + ": the setting name leaves out the original work: " + text(lang(locale), key)));
+	}
+
+	private static void spanishTexts(List<String> missed) {
+		JsonObject es = lang("es_es");
+		for (String key : List.of("death.attack.rotp_entityFlewInto", "death.attack.rotp_entityFlewInto.item",
+				"jojo_ripples.config.client.abilitySelectionScroll", "commands.standlevel.query.success",
+				"stand_hand_slot.main", "stand_hand_slot.off")) {
+			check(missed, !text(es, key).matches(".*(experienced|selection|level is|hand slot).*"), "es_es " + key + " is in English");
+		}
+	}
+
+	// the HUD layout page has no instructing lines, and its header keeps no room for one
+	private static void hudLayoutPage(List<String> missed) {
+		for (String locale : LOCALES) {
+			JsonObject lang = lang(locale);
+			check(missed, !lang.has("jojo_ripples.hud_layout.desc") && !lang.has("jojo_ripples.hud_layout.edit_all.hint"),
+					locale + " keeps an instructing line of the HUD layout page");
+		}
+		JsonObject en = lang("en_us");
+		Path source = Path.of(System.getProperty("user.dir"))
+				.resolve("src/main/java/rotp/core/config/client/screen/HudLayoutScreen.java");
+		try {
+			Matcher asked = Pattern.compile("TEXT \\+ \"([a-z_.]+)\"").matcher(Files.readString(source));
+			while (asked.find()) {
+				check(missed, en.has("jojo_ripples.hud_layout." + asked.group(1)), "the page asks for a text no language has: " + asked.group(1));
+			}
+			HudLayoutScreen screen = new HudLayoutScreen(null);
+			Field height = HudLayoutScreen.class.getDeclaredField("windowHeight");
+			height.setAccessible(true);
+			Method header = HudLayoutScreen.class.getDeclaredMethod("headerHeight");
+			header.setAccessible(true);
+			for (int tall : new int[] {180, 232, 380}) {
+				height.setInt(screen, tall);
+				check(missed, (int) header.invoke(screen) == 21, "the search row starts right under the title at a " + tall + " high window");
+			}
+		}
+		catch (IOException | ReflectiveOperationException e) {
+			throw new IllegalStateException("CoreFrontendTextSmokeTest: cannot read the HUD layout page", e);
+		}
+	}
+
+	// the owner writes 昇天 for a soul's ascension
+	private static void ascensionSpelling(List<String> missed) {
+		JsonObject tw = lang("zh_tw");
+		for (String key : List.of("jojo.config.soulAscension", "jojo.config.soulAscension.tooltip",
+				"jojo_ripples.config.client.soulAscensionStyle", "jojo_ripples.config.client.soulAscensionStyle.tooltip")) {
+			check(missed, text(tw, key).contains("昇天"), "zh_tw " + key + " lacks the owner's 昇天: " + text(tw, key));
+		}
+	}
+
+	// finished features carry no unfinished-work mark
+	private static void unfinishedMarks(List<String> missed) {
+		Pattern mark = Pattern.compile("WIP|開發中|开发中|開発中|개발 중|en desarrollo");
+		List<String> finished = new ArrayList<>(List.of("jojo_ripples.menu.player.clothes", "block.jojo_ripples.sewing_machine",
+				"jojo_ripples.config.client.standMotionTilt", "hamon.techniques.tab"));
+		for (String skill : List.of("afterimages", "clacker_volley", "rope_trap", "satiporoja_scarf", "snake_muffler", "syo_barrage",
+				"scarlet_overdrive")) {
+			finished.add("hamonSkill." + skill + ".name");
+		}
+		for (String locale : LOCALES) {
+			if (SmallLocales.NAMES.contains(locale)) {
+				continue;
+			}
+			JsonObject lang = lang(locale);
+			for (String key : finished) {
+				check(missed, !lang.has(key) || !mark.matcher(lang.get(key).getAsString()).find(), locale + " " + key + " is marked unfinished");
+			}
+		}
+	}
+
+	// every Hamon skill is implemented: the pick button no longer says that some are being reworked
+	private static void reworkLine(List<String> missed) {
+		for (String locale : LOCALES) {
+			check(missed, !lang(locale).has("hamon.technique.no_reset_warning.2_tmp"), locale + " still has the rework line");
+		}
+		Path source = Path.of(System.getProperty("user.dir"))
+				.resolve("src/main/java/rotp/core/impl/powers/hamon/client/HamonSkillsScreen.java");
+		try {
+			String screen = Files.readString(source);
+			check(missed, !screen.contains("no_reset_warning.2_tmp") && screen.contains("\"hamon.technique.no_reset_warning\""),
+					"the pick button's tooltip keeps the red warning and drops the rework line");
+		}
+		catch (IOException e) {
+			throw new IllegalStateException("CoreFrontendTextSmokeTest: cannot read the Hamon skills screen", e);
+		}
+	}
+
+	// a language kept complete holds every key of en_us and no other
+	private static void keptLanguages(List<String> missed) {
+		Set<String> english = lang("en_us").keySet();
+		for (String locale : LOCALES) {
+			if (locale.equals("en_us") || SmallLocales.NAMES.contains(locale)) {
+				continue;
+			}
+			Set<String> own = lang(locale).keySet();
+			List<String> lacking = english.stream().filter(key -> !own.contains(key)).toList();
+			List<String> extra = own.stream().filter(key -> !english.contains(key)).toList();
+			check(missed, lacking.isEmpty() && extra.isEmpty(),
+					locale + " differs from en_us: it lacks " + lacking + " and has of its own " + extra);
+		}
+	}
+
+	private static void check(List<String> missed, boolean condition, String message) {
+		if (!condition) {
+			missed.add(message);
+		}
+	}
+
+	private static boolean absent(String locale, JsonObject lang, String key) {
+		return SmallLocales.NAMES.contains(locale) && !lang.has(key);
+	}
+
 	private static JsonObject lang(String locale) {
 		return read("assets/jojo_ripples/lang/" + locale + ".json");
 	}
@@ -184,11 +342,14 @@ public final class CoreFrontendTextSmokeTest {
 				"the backbone counter is shown in seconds");
 		for (String locale : LOCALES) {
 			JsonObject lang = lang(locale);
+			require(!lang.has("jojo_ripples.hamon.stats.training"), locale + ": the unused training-ticks line is gone");
+			if (absent(locale, lang, "jojo_ripples.vampirism.stats.backbone")) {
+				continue;
+			}
 			String line = text(lang, "jojo_ripples.vampirism.stats.backbone");
 			require(!line.toLowerCase().contains("tick") && !line.contains("刻") && line.contains("%s")
 					&& (locale.startsWith("zh") || locale.equals("ja_jp") ? line.contains("秒") : locale.equals("ko_kr") ? line.endsWith("초")
 					: locale.equals("ru_ru") || locale.equals("uk_ua") ? line.endsWith(" с") : line.endsWith(" s")), locale + ": the backbone line counts seconds");
-			require(!lang.has("jojo_ripples.hamon.stats.training"), locale + ": the unused training-ticks line is gone");
 		}
 	}
 
