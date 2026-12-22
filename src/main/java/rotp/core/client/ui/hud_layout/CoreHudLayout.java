@@ -397,8 +397,8 @@ public final class CoreHudLayout {
 					builder.anchor(HudAnchor.TOP_LEFT).stack(HudStack.TOP_LEFT, HudTier.PERSISTENT).tags("stand");
 			case "power_energy" -> builder.anchor(HudAnchor.TOP_LEFT).stack(HudStack.TOP_LEFT, HudTier.PERSISTENT)
 					.tags("power:hamon", "power:vampire", "power:zombie", "power:pillarman");
-			// placed after the skill bar: the classic look hangs them under it, and a row that comes and goes must not push it
-			case "stand_toggles" -> builder.anchor(HudAnchor.TOP_LEFT).stack(HudStack.TOP_LEFT, HudTier.LAST).tags("stand");
+			// they show for two seconds after a toggle's key; the classic look hangs them under the skill bar
+			case "stand_toggles" -> builder.anchor(HudAnchor.TOP_LEFT).stack(HudStack.TOP_LEFT, HudTier.TRANSIENT).tags("stand");
 			case "stand_finisher" -> builder.anchor(HudAnchor.centreOf(HudRef.CROSSHAIR)).tags("stand");
 			case "windup" -> builder.anchor(HudAnchor.centreOf(HudRef.CROSSHAIR)).tags("any");
 			case "out_of_breath" -> builder.anchor(HudAnchor.CENTRE).tags("power:hamon");

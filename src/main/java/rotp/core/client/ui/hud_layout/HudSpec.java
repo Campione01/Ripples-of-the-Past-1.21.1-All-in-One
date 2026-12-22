@@ -302,9 +302,9 @@ public final class HudSpec {
 		}
 
 		/**
-		 * A {@link HudStack#TOP_CENTRE} member that draws boss bars under vanilla's: its rows join the boss-bar stack,
-		 * which moves right as one to clear the top-left column ({@link HudLayout#bossBarShift}), and the stack's other
-		 * members pack under them.
+		 * A {@link HudStack#TOP_CENTRE} member that draws boss bars under vanilla's: its rows are placed first, right under
+		 * them (vanilla's never move), and everything else keeps off them; only where the bars' column at the top left would
+		 * then have no room do they stand aside, so they are drawn at their placement.
 		 */
 		public Builder bossBarRows() {
 			this.bossBarRows = true;

@@ -4,7 +4,6 @@ import javax.annotation.Nullable;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Gui;
-import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.EventPriority;
@@ -20,12 +19,11 @@ import rotp.core.core.JojoMod;
 /**
  * The HUD layout's frame: started before any layer draws, so that every element's visibility is this frame's when the
  * stacks are packed; vanilla's column heights and boss bars kept for the next frame; vanilla's experience bar given way
- * to the element that holds its slot; vanilla's boss bars drawn where the layout moved them.
+ * to the element that holds its slot.
  */
 @EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
 public final class HudLayoutClient {
 	@Nullable private static HudBox bossBarsThisFrame;
-	private static boolean bossBarsMoved;
 
 	private HudLayoutClient() {}
 
@@ -40,46 +38,12 @@ public final class HudLayoutClient {
 
 	@SubscribeEvent(priority = EventPriority.LOWEST)
 	public static void endFrame(RenderGuiEvent.Post event) {
-		restoreBossBarPose(event.getGuiGraphics());
 		Gui gui = Minecraft.getInstance().gui;
 		LiveHudFrame.leftHeight = gui.leftHeight;
 		LiveHudFrame.rightHeight = gui.rightHeight;
 	}
 
-	/** Vanilla's boss bars and their titles move right by the layout's shift; the event still gives where vanilla put them. */
-	@SubscribeEvent(priority = EventPriority.LOWEST)
-	public static void moveBossBars(RenderGuiLayerEvent.Pre event) {
-		if (!event.getName().equals(VanillaGuiLayers.BOSS_OVERLAY)) {
-			return;
-		}
-		int shift = HudLayout.bossBarShift();
-		if (shift != 0) {
-			event.getGuiGraphics().pose().pushPose();
-			event.getGuiGraphics().pose().translate(shift, 0, 0);
-			bossBarsMoved = true;
-		}
-	}
-
-	@SubscribeEvent(priority = EventPriority.HIGHEST)
-	public static void bossBarsDrawn(RenderGuiLayerEvent.Post event) {
-		if (event.getName().equals(VanillaGuiLayers.BOSS_OVERLAY)) {
-			restoreBossBarPose(event.getGuiGraphics());
-		}
-	}
-
-	// a listener after ours cancelled the boss bars' layer, so no Post came: the next layer is not drawn moved
-	@SubscribeEvent(priority = EventPriority.HIGHEST, receiveCanceled = true)
-	public static void beforeLayer(RenderGuiLayerEvent.Pre event) {
-		restoreBossBarPose(event.getGuiGraphics());
-	}
-
-	private static void restoreBossBarPose(GuiGraphics graphics) {
-		if (bossBarsMoved) {
-			bossBarsMoved = false;
-			graphics.pose().popPose();
-		}
-	}
-
+	/** Vanilla's boss bars stay where vanilla draws them; the layout keeps off that place in the next frame. */
 	@SubscribeEvent(priority = EventPriority.LOWEST)
 	public static void bossBar(CustomizeGuiOverlayEvent.BossEventProgress event) {
 		Minecraft mc = Minecraft.getInstance();
