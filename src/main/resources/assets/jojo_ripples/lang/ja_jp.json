@@ -2590,7 +2590,7 @@
   "hamon.intro.breath.text2.underlined": "波紋エネルギー",
   "hamon.intro.breath.text3": "波紋エネルギーは初期設定でマウス中ボタンに割り当てられた%sで溜められる。",
   "hamon.intro.breath.text3.underlined": "波紋の呼吸",
-  "hamon.intro.breath.text4": "ゲージの半透明の部分は%sを表す。波紋エネルギーを補わないと代わりにこれが消費され、波紋の威力が落ち、エネルギー上限もしばらく下がってしまう。",
+  "hamon.intro.breath.text4": "ゲージの暗めの部分は%sを表す。波紋エネルギーを補わないと代わりにこれが消費され、波紋の威力が落ち、エネルギー上限もしばらく下がってしまう。",
   "hamon.intro.breath.text4.underlined": "呼吸の安定度",
   "hamon.intro.breath.text5": "波紋エネルギーをこまめに整えていれば、その心配はいらない。",
   "hamon.intro.stats_transition": "正しい鍛錬を積めば、より強靭な波紋戦士へと成長できる。次のタブで現在の能力値と修練の方法を確認しよう。",

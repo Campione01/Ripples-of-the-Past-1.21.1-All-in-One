@@ -2044,7 +2044,7 @@
   "hamon.intro.breath.text2.underlined": "波纹能量",
   "hamon.intro.breath.text3": "施展%s可补充波纹能量，默认按键为鼠标中键。",
   "hamon.intro.breath.text3.underlined": "波纹呼吸法",
-  "hamon.intro.breath.text4": "能量条的半透明部分称为%s。不补充波纹能量时，会转而消耗呼吸稳定；消耗后波纹会变弱，并在短时间内降低能量上限。",
+  "hamon.intro.breath.text4": "能量条较暗的那一段称为%s。不补充波纹能量时，会转而消耗呼吸稳定；消耗后波纹会变弱，并在短时间内降低能量上限。",
   "hamon.intro.breath.text4.underlined": "呼吸稳定",
   "hamon.intro.breath.text5": "只要稳住呼吸节奏，便无须担忧此事。",
   "hamon.intro.stats_transition": "经过适当训练，你可以成为更强大的波纹战士。下一页展示波纹数值与训练方式。",

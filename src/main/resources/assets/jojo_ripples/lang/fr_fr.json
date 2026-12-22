@@ -2035,7 +2035,7 @@
   "hamon.intro.breath.text2.underlined": "l'énergie d'Onde",
   "hamon.intro.breath.text3": "L'énergie d'Onde se recharge avec la capacité %s, par défaut sur le clic molette.",
   "hamon.intro.breath.text3.underlined": "Respiration de l'Onde",
-  "hamon.intro.breath.text4": "La partie translucide est la %s. Sans recharge d'Onde, elle se vide, affaiblit votre Onde et réduit un temps votre jauge max.",
+  "hamon.intro.breath.text4": "La partie plus sombre est la %s. Sans recharge d'Onde, elle se vide, affaiblit votre Onde et réduit un temps votre jauge max.",
   "hamon.intro.breath.text4.underlined": "stabilité respiratoire",
   "hamon.intro.breath.text5": "Si vous gérez bien votre énergie d'Onde, vous n'aurez pas à vous en soucier.",
   "hamon.intro.stats_transition": "Avec un entraînement assidu, vous deviendrez un grand guerrier de l'Onde. L'onglet suivant détaille vos stats et l'entraînement.",

@@ -2390,7 +2390,7 @@
   "hamon.intro.breath.text2.underlined": "波紋能量",
   "hamon.intro.breath.text3": "施展%s可補充波紋能量，預設按鍵為滑鼠中鍵。",
   "hamon.intro.breath.text3.underlined": "波紋呼吸",
-  "hamon.intro.breath.text4": "能量條的半透明部分稱為%s。不補充波紋能量時，會轉而消耗呼吸穩定度；消耗後波紋會變弱，並在短時間內降低能量上限。",
+  "hamon.intro.breath.text4": "能量條較暗的那一段稱為%s。不補充波紋能量時，會轉而消耗呼吸穩定度；消耗後波紋會變弱，並在短時間內降低能量上限。",
   "hamon.intro.breath.text4.underlined": "呼吸穩定性",
   "hamon.intro.breath.text5": "只要穩住呼吸節奏，便無須擔憂此事。",
   "hamon.intro.stats_transition": "經過適當訓練，你可以成為更強大的波紋戰士。下一分頁展示波紋數值與訓練方式。",
