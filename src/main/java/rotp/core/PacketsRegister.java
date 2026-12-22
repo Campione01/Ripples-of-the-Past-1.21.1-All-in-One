@@ -188,8 +188,9 @@ public class PacketsRegister {
 	// playersCanEjectStandDisc.
 	// 38: clientbound soul_descent: a soul coming down onto its body (rotp.core.api.soul.SoulDescent).
 	// 39: the synced common config carries strictMeleeStandDistance and limitMeleeStandReach.
+	// 40: a soul spawns with its ground anchor, ascent yaw and slant (SoulEntity spawn data).
 	// NetworkProtocolFingerprintSmokeTest pins this version to the fingerprint of the wire code.
-	public static final String NETWORK_PROTOCOL_VERSION = "39";
+	public static final String NETWORK_PROTOCOL_VERSION = "40";
 
 	public static void register(RegisterPayloadHandlersEvent event) {
 		PayloadRegistrar registrar = event.registrar(NETWORK_PROTOCOL_VERSION);
