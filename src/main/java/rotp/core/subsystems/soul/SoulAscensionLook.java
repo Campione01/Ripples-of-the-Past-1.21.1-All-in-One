@@ -451,11 +451,11 @@ public final class SoulAscensionLook {
 	}
 
 	/**
-	 * Where an ascending soul's crown hangs: in the form its slant chose, {@code crownHeight} over the place of death
-	 * ({@link SoulAscensionMotion#crownHeight}).
+	 * Where an ascending soul's crown hangs: in the form its course chose, {@code crownHeight} over the place of death
+	 * ({@link SoulAscensionMotion#mode}, {@link SoulAscensionMotion#crownHeight}).
 	 */
-	public static Site ascensionSite(float slant, double crownHeight, boolean skyless, float daylight) {
-		return new Site(SoulAscensionMotion.mode(slant), crownHeight, night(skyless, daylight));
+	public static Site ascensionSite(Mode mode, double crownHeight, boolean skyless, float daylight) {
+		return new Site(mode, crownHeight, night(skyless, daylight));
 	}
 
 	/**

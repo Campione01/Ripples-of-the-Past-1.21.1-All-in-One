@@ -790,7 +790,7 @@ public final class HudLayoutEditScreen extends Screen {
 
 	private static List<HudBox> references(HudFrame frame) {
 		return List.of(frame.ref(HudRef.HOTBAR), frame.ref(HudRef.XP_SLOT), frame.ref(HudRef.CROSSHAIR), frame.ref(HudRef.ACTION_BAR),
-				frame.ref(HudRef.EFFECTS), HudLayout.bossBars());
+				frame.ref(HudRef.EFFECTS), frame.ref(HudRef.BOSS_BARS));
 	}
 
 	private List<HudBox> others(String id) {

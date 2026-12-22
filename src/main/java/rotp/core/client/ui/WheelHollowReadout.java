@@ -66,6 +66,29 @@ public final class WheelHollowReadout {
 		return new Layout(tops, iconTop);
 	}
 
+	/**
+	 * The tops of the lines under the name, for an entry that has some: from the crosshair's foot down, as the name's go up
+	 * from its head. Null where they do not fit.
+	 */
+	public static int[] below(int[] widths, int lineHeight, double crossX, double crossY, float scale) {
+		if (widths.length > MAX_LINES) {
+			return null;
+		}
+		double half = (CROSSHAIR_HALF + AIR) / Math.min(1.0, scale > 0 ? scale : 1.0);
+		int[] tops = new int[widths.length];
+		for (int i = 0; i < widths.length; i++) {
+			int top = (int) Math.ceil(half) + i * lineHeight;
+			int left = -widths[i] / 2;
+			int right = left + widths[i] + 1;
+			if (!inside(left, top, right, top + lineHeight)
+					|| onCrosshair(left, top, right, top + lineHeight, crossX, crossY, half)) {
+				return null;
+			}
+			tops[i] = top;
+		}
+		return tops;
+	}
+
 	/** Whether the box's four corners lie within {@link #CLEAR_RADIUS}. */
 	static boolean inside(int left, int top, int right, int bottom) {
 		double x = Math.max(Math.abs(left), Math.abs(right));

@@ -260,7 +260,7 @@ public final class SoulSlantedQuadsSmokeTest {
 		SoulAscensionFx.Way way = new SoulAscensionFx.Way(soul.reverse(), WAY, slant, SoulAscensionMotion.span(life),
 				crownHeight);
 		Vector3f view = eye.subtract(soul).toVector3f();
-		Site site = SoulAscensionLook.ascensionSite(slant, crownHeight, false, 1.0F);
+		Site site = SoulAscensionLook.ascensionSite(SoulAscensionMotion.mode(slant), crownHeight, false, 1.0F);
 		SoulAscensionFx.Scene scene = SoulAscensionFx.Scene.ascending(
 				SoulAscensionFx.ascension(tick, life - tick, site, way.axisDistance(view)), site,
 				SoulAscensionLook.layout(lod, site.mode() == Mode.LOW_CEILING), way, view, ownView);

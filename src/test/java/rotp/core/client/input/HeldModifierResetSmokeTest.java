@@ -97,8 +97,8 @@ public final class HeldModifierResetSmokeTest {
 		require(handler.contains("@SubscribeEventpublicvoidonScreenOpening(ScreenEvent.Openingevent){"
 						+ "dropReleasedModifiers();}")
 				&& handler.contains("@SubscribeEventpublicvoidonScreenClosing(ScreenEvent.Closingevent){"
-						+ "dropReleasedModifiers();}"),
-				"a screen opening or closing does not drop the modifiers no longer down");
+						+ "dropReleasedModifiers();addHeldModifiers();}"),
+				"a screen opening or closing does not drop the modifiers no longer down, or its closing leaves out those still held");
 		String drop = section(handler, "privatevoiddropReleasedModifiers(){", "@ApiStatus.Internal");
 		require(drop.contains("longwindow=mc.getWindow().getWindow();")
 				&& drop.contains("code->InputConstants.isKeyDown(window,code)")

@@ -32,7 +32,7 @@ public class KeyMappingMixin {
     	if (this.keyConflictContext == KeyConflictContext.IN_GAME) {
     		Screen screen = Minecraft.getInstance().screen;
     		if (screen != null && ScreenLetsUseWASD.canUseWhenOpen(screen)) {
-    			ci.setReturnValue(KeyConflictContext.GUI);
+				ci.setReturnValue(ScreenLetsUseWASD.keyContext((KeyMapping) (Object) this));
     		}
     	}
     }

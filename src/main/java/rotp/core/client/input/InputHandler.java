@@ -46,6 +46,7 @@ import rotp.core.client.input.controlscheme.VariationKey.InputModifier;
 import rotp.core.client.input.controlscheme.WheelPressRules;
 import rotp.core.client.input.controlscheme.ClientKey;
 import rotp.core.client.ui.AbilitySelectionWheel;
+import rotp.core.client.ui.ScreenLetsUseWASD;
 import rotp.core.client.ui.hud_power.PowerHud;
 import rotp.core.client.ui.screen_jojomenu.ControlSchemeEditorInput;
 import rotp.core.client.util.functions.ClientUtil;
@@ -137,6 +138,7 @@ public class InputHandler {
 	public static final ClientKey LMB = ClientKey.make(InputConstants.Type.MOUSE, InputConstants.MOUSE_BUTTON_LEFT);
 	public static final ClientKey RMB = ClientKey.make(InputConstants.Type.MOUSE, InputConstants.MOUSE_BUTTON_RIGHT);
 	public static final ClientKey MMB = ClientKey.make(InputConstants.Type.MOUSE, InputConstants.MOUSE_BUTTON_MIDDLE);
+	private static final ClientKey F3 = ClientKey.make(InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F3);
 	
 	public static void init(RegisterKeyMappingsEvent event) {
 		if (instance == null) {
@@ -189,6 +191,7 @@ public class InputHandler {
 	public void handleKeyBindingsPost(ClientTickEvent.Post event) {
 		forgetModifiersOnFocusLoss();
 		AllControlSchemes.followVariationKey();
+		syncVariationKey(false);
 		ExtraRowControls.row();
 		keepHotbarSelectionsOnUsableSlots();
 		vanillaKeybinds.handleTick();
@@ -344,9 +347,15 @@ public class InputHandler {
 	}
 
 
+	// a key pressed over a container screen, until everybody who may be typing there has had it (handleContainerKey)
+	@Nullable private ClientKey containerPress;
+	// the same, once only its character can still be somebody's text
+	@Nullable private ClientKey typedPress;
 
 	@SubscribeEvent(priority = EventPriority.LOW)
 	public void handleKeyInput(PreKeyInputEvent event) {
+		containerPress = null;
+		typedPress = null;
 		if (mc.getConnection() == null) return;
 
 		InputConstants.Type keyType;
@@ -363,12 +372,66 @@ public class InputHandler {
 		Key vanillaKey = key.getVanillaKey();
 		if (event.getAction() == InputConstants.PRESS
 				&& vanillaKey != null
-				&& vanillaKeybinds.playerPowerHUD.isActiveAndMatches(vanillaKey)) {
+				&& vanillaKeybinds.playerPowerHUD.isActiveAndMatches(vanillaKey)
+				&& !isDebugCombination(key)) {
 			vanillaKeybinds.cyclePlayerPowerHud();
 			event.setCanceled(true);
 			return;
 		}
+		if (event.getAction() == InputConstants.PRESS && PowerHud.isInContainerScreen()) {
+			containerPress = key;
+			return;
+		}
 		handleInputEvent(key, event.getAction(), event.getModifiers(), event);
+	}
+
+	/**
+	 * A key pressed over a container screen is an ability key only when nobody takes it as text. A field that another mod
+	 * draws over the screen has taken the press by now, and a taken press never comes here. A field in the screen's own
+	 * code answers to that screen alone ({@link ScreenLetsUseWASD#mayHideTextField}): there the press, and then its
+	 * character, must first come back from the screen.
+	 */
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public void handleContainerKey(ScreenEvent.KeyPressed.Pre event) {
+		if (!ScreenLetsUseWASD.mayHideTextField(event.getScreen())) {
+			pressOverContainer(event.getModifiers(), event);
+		}
+	}
+
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public void handleContainerKey(ScreenEvent.KeyPressed.Post event) {
+		if (typesCharacter(event.getKeyCode(), event.getModifiers())) {
+			typedPress = containerPress;
+			containerPress = null;
+		}
+		else {
+			pressOverContainer(event.getModifiers(), event);
+		}
+	}
+
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public void handleContainerKey(ScreenEvent.CharacterTyped.Post event) {
+		ClientKey press = typedPress;
+		typedPress = null;
+		if (press != null) {
+			takeInput(press, InputConstants.PRESS, event.getModifiers());
+		}
+	}
+
+	private void pressOverContainer(int modifiers, ICancellableEvent event) {
+		ClientKey press = containerPress;
+		containerPress = null;
+		if (press != null) {
+			handleInputEvent(press, InputConstants.PRESS, modifiers, event);
+		}
+	}
+
+	// Ctrl alone turns a letter into a command; Ctrl with Alt is AltGr, which types. The keypad types while NumLock is on, and
+	// no event tells whether it is: with it off a key of the keypad waits for its character in vain.
+	private static boolean typesCharacter(int keyCode, int modifiers) {
+		boolean letter = keyCode >= GLFW.GLFW_KEY_SPACE && keyCode <= GLFW.GLFW_KEY_WORLD_2;
+		boolean keypad = keyCode >= GLFW.GLFW_KEY_KP_0 && keyCode <= GLFW.GLFW_KEY_KP_EQUAL && keyCode != GLFW.GLFW_KEY_KP_ENTER;
+		return (letter || keypad) && ((modifiers & GLFW.GLFW_MOD_CONTROL) == 0 || (modifiers & GLFW.GLFW_MOD_ALT) != 0);
 	}
 	
 	@SubscribeEvent(priority = EventPriority.LOW)
@@ -391,9 +454,23 @@ public class InputHandler {
 	}
 	
 	public void handleInputEvent(ClientKey key, int action, int modifiers, ICancellableEvent event) {
-		if (input(key, action, modifiers)) {
+		if (takeInput(key, action, modifiers)) {
 			event.setCanceled(true);
 		}
+	}
+
+	// F3 with a key is a combination of the game's debug screen (G: the chunk borders), heard while no screen is open. Taken from
+	// the game, or answered with a screen (C: the ability wheel), it is lost, and F3 opens the debug screen as it is let go.
+	private boolean isDebugCombination(ClientKey key) {
+		return mc.screen == null && key.type == InputConstants.Type.KEYSYM && !key.equals(F3)
+				&& InputConstants.isKeyDown(mc.getWindow().getWindow(), GLFW.GLFW_KEY_F3);
+	}
+
+	private boolean takeInput(ClientKey key, int action, int modifiers) {
+		// typed into a container screen's text field, or pressed with F3, a key is no ability key; a release still ends what it held
+		boolean notOurs = action == InputConstants.PRESS && (isDebugCombination(key)
+				|| key.type != InputConstants.Type.MOUSE && ScreenLetsUseWASD.isTyping(mc.screen));
+		boolean taken = !notOurs && input(key, action, modifiers);
 		
 		Key vanillaKey = key.getVanillaKey();
 		if (vanillaKey != null) {
@@ -402,6 +479,7 @@ public class InputHandler {
 				case InputConstants.RELEASE -> removeKeyModifier(vanillaKey);
 			}
 		}
+		return taken;
 	}
 	
 	
@@ -978,6 +1056,10 @@ public class InputHandler {
 			case InputConstants.PRESS -> {
 				HeldModifiers heldModifiers = getHeldModifiers();
 				KeyModifier keyModifier = heldModifiers.physical();
+				if (WheelRingControls.onPress(this, key, keyModifier)) {
+					keysPressedWithAbility.add(key);
+					return true;
+				}
 				// an add-on's row on the bar's keys takes its own presses first (SkillBarExtraRows)
 				ExtraRowControls.Press extraRowPress = ExtraRowControls.onPress(this, key, keyModifier);
 				if (extraRowPress != ExtraRowControls.Press.PASS) {
@@ -1124,7 +1206,7 @@ public class InputHandler {
 	// 1.16 InputHandler (:343-349) posed only for both buttons clicked in the same client tick, not for a press while the
 	// other button was held (a bow drawn, a shield up)
 	private boolean handleDefaultJojoLmbRmb(ClientKey key, ClientControlScheme controlScheme) {
-		if (vanillaKeybinds == null || !vanillaKeybinds.jojoLmbRmb.isDefault()
+		if (vanillaKeybinds == null || vanillaKeybinds.jojoLmbRmb == null || !vanillaKeybinds.jojoLmbRmb.isDefault()
 				|| controlScheme.powerClassCosmetic != PowerClass.STAND) {
 			return false;
 		}
@@ -1369,6 +1451,12 @@ public class InputHandler {
 		return getHeldModifiers(modifiersQueue);
 	}
 
+	/** The modifiers the skill bar shows its slots for: none while the keys go to a text or a screen (Ctrl+C in the chat). */
+	@ApiStatus.Internal
+	public HeldModifiers getShownModifiers() {
+		return keysReachGame() ? getHeldModifiers() : HeldModifiers.NONE;
+	}
+
 	// A modifier whose release never came stays held and every key bound without it misses (the wheel after an Alt-Tab
 	// with Ctrl held). All of them go with the window's focus; as a screen opens or closes, those no longer down go, as
 	// vanilla's KeyMapping.releaseAll and setAll follow a screen.
@@ -1389,14 +1477,37 @@ public class InputHandler {
 	@SubscribeEvent
 	public void onScreenClosing(ScreenEvent.Closing event) {
 		dropReleasedModifiers();
+		addHeldModifiers();
 	}
 
 	private void dropReleasedModifiers() {
-		long window = mc.getWindow().getWindow();
-		if (dropReleasedModifiers(modifiersQueue, key -> isDown(key, code -> InputConstants.isKeyDown(window, code),
-				button -> GLFW.glfwGetMouseButton(window, button) == GLFW.GLFW_PRESS))) {
+		if (dropReleasedModifiers(modifiersQueue, this::isDown)) {
 			syncVariationKey(false);
 		}
+	}
+
+	// Another mod's field over a container had their press for itself (handleContainerKey): held for a text there, they are the
+	// game's once the screen is gone. The Variation key goes first, since as a Ctrl behind a Shift it would hide the Shift.
+	private void addHeldModifiers() {
+		addIfDown(vanillaKeybinds.variationKey.getKey());
+		for (KeyModifier modifier : KeyModifier.MODIFIER_VALUES) {
+			for (Key key : modifier.codes()) {
+				addIfDown(key);
+			}
+		}
+	}
+
+	private void addIfDown(Key key) {
+		// GLFW cannot be asked about no key, nor about one it knows by its scan code alone
+		if (!key.equals(InputConstants.UNKNOWN) && key.getType() != InputConstants.Type.SCANCODE && isDown(key)) {
+			addKeyModifier(key);
+		}
+	}
+
+	private boolean isDown(Key key) {
+		long window = mc.getWindow().getWindow();
+		return isDown(key, code -> InputConstants.isKeyDown(window, code),
+				button -> GLFW.glfwGetMouseButton(window, button) == GLFW.GLFW_PRESS);
 	}
 
 	@ApiStatus.Internal
@@ -1446,8 +1557,15 @@ public class InputHandler {
 		return new HeldModifiers(physical, variationHeld, variationLast);
 	}
 
+	/** Whether the Variation key is held for the game, and not for a text or a screen that has all keys for itself. */
 	public boolean isVariationKeyHeld() {
-		return isVariationKeyHeld(modifiersQueue);
+		return isVariationKeyHeld(modifiersQueue) && keysReachGame();
+	}
+
+	// the game lets go of its own keys under a screen; a sign, a book or a mod's page types with no field to ask
+	private boolean keysReachGame() {
+		return mc.screen == null || (mc.screen instanceof ScreenLetsUseWASD || PowerHud.isInContainerScreen())
+				&& !ScreenLetsUseWASD.isTyping(mc.screen);
 	}
 
 	static boolean isVariationKeyHeld(List<Key> modifiersQueue) {
@@ -1596,6 +1714,11 @@ public class InputHandler {
 		if (!hotbarsSelection.isEmpty()) {
 			boolean releaseToUse = ClientModSettings.getSettingsReadOnly().releaseToUseAbility;
 			List<Hotbar> useOnRelease = null;
+			// an add-on's ring takes the release over it: no ability of the bars is used by it as well
+			if (mc.screen instanceof AbilitySelectionWheel wheel && releasedKey.equals(hotbarsSelection.get(wheel.abilities))
+					&& wheel.letGoOnRing()) {
+				releaseToUse = false;
+			}
 			var iter = hotbarsSelection.entrySet().iterator();
 			while (iter.hasNext()) {
 				var entry = iter.next();
@@ -1665,6 +1788,7 @@ public class InputHandler {
 		// turned off on its own. Inside the wheel the scroll still moves the highlight, since there the wheel itself
 		// is the mechanism the player asked for.
 		if (curWheel == null && !ClientModSettings.getSettingsReadOnly().abilitySelectionScroll) return false;
+		if (curWheel != null && curWheel.scrollThroughRing(scrollDelta > 0)) return true;
 		// an add-on's row beside the bar takes its turn in the scroll, with the wheel open too (H1-D19: the wheel shows it)
 		if (!inputsDisabled && ExtraRowControls.onScroll(this, scrollDelta, curWheel)) return true;
 		

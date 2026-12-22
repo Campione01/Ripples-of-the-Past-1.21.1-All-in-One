@@ -1,6 +1,7 @@
 package rotp.core.client.ui.hud_power;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
@@ -51,6 +52,7 @@ import rotp.core.client.ui.hud_layout.HudSpec;
 import rotp.core.client.ui.hud_layout.Placement;
 import rotp.core.client.ui.hud_power.PowerHud.AbilityHud;
 import rotp.core.client.ui.utils.BlitFloat;
+import rotp.core.client.ui.utils.CjkText;
 import rotp.core.client.ui.utils.GuiIcon;
 import rotp.core.client.ui.utils.GuiItemIcon;
 import rotp.core.client.ui.utils.TextUtil;
@@ -183,13 +185,14 @@ public class PowerHudControlsElement extends HudElement {
 		this.prepareExtraRow(shownExtraRow, input, font);
 		// warnings stay tied to an open HUD
 		if (shown.hudOpen()) this.updateWarnings(mc.player);
+		this.placeWarnings(font, guiGraphics.guiWidth());
 		// XXX (controls HUD) update size
 		// under a selection wheel only the drawing stops: the keys' state above and the bar's room in the layout stay
 		if (!ScreenLetsUseWASD.skillBarHiddenBy(mc.screen)) {
 			this.renderControls(this.getX(), this.getY(), mc, guiGraphics, deltaTracker, font, textColor, partialTick);
 			drawnAtNanos = System.nanoTime();
 			int alpha = InputHandler.inputsDisabled ? 0x40FFFFFF : BlitFloat.NO_TINT;
-			this.renderWarnings(this.getX(), this.getY() + controlsHeight + 6, guiGraphics, font, alpha);
+			this.renderWarnings(guiGraphics, font, alpha);
 			drawnBox = drawnBox(font.lineHeight);
 		}
 		if (!shown.hudOpen()) {
@@ -254,7 +257,7 @@ public class PowerHudControlsElement extends HudElement {
 		}
 	}
 
-	/** A slot's tooltip below it as vanilla puts it, else beside it where it does not lie on the warnings drawn under the bar. */
+	/** A slot's tooltip below it as vanilla puts it, else beside it where it does not lie on the warnings. */
 	private ClientTooltipPositioner offTheWarnings(ScreenRectangle slot) {
 		ScreenRectangle onScreen = placement().toScreen(slot);
 		HudTooltipRules.Rect at = new HudTooltipRules.Rect(onScreen.left(), onScreen.top(), onScreen.width(), onScreen.height());
@@ -265,7 +268,7 @@ public class PowerHudControlsElement extends HudElement {
 		};
 	}
 
-	/** Where the lines under the bar are on the screen. */
+	/** Where the warnings are on the screen. */
 	private List<HudTooltipRules.Rect> warningBounds() {
 		List<HudTooltipRules.Rect> onScreen = new ArrayList<>();
 		for (HudTooltipRules.Rect warnings : localWarningBounds()) {
@@ -275,17 +278,13 @@ public class PowerHudControlsElement extends HudElement {
 		return onScreen;
 	}
 
-	/** Where renderWarnings draws the lines under the bar at its default place: an icon and the longest line, 16 high each. */
+	/** Where renderWarnings draws the warnings at the bar's default place: an icon and the longest line each. */
 	private List<HudTooltipRules.Rect> localWarningBounds() {
-		if (warningLines.isEmpty()) {
-			return List.of();
+		List<HudTooltipRules.Rect> bounds = new ArrayList<>();
+		for (WarningUI warning : warnings) {
+			bounds.add(new HudTooltipRules.Rect(warning.x(), warning.y(), warning.width(), warning.height()));
 		}
-		Font font = Minecraft.getInstance().font;
-		int widest = 0;
-		for (Component warning : warningLines) {
-			widest = Math.max(widest, font.width(warning));
-		}
-		return List.of(new HudTooltipRules.Rect(getX(), getY() + controlsHeight + 4, 18 + widest, warningLines.size() * 16));
+		return bounds;
 	}
 
 	/** Before the bar ever drew: room for one row, so that it does not jump the frame it first shows. */
@@ -295,7 +294,7 @@ public class PowerHudControlsElement extends HudElement {
 	}
 	@Nullable private HudBox drawnBox;
 
-	/** What the bar covered when it last drew: its rows and the warnings under them, at its default place. */
+	/** What the bar covered when it last drew: its rows and the warnings, at its default place. */
 	@Override
 	public HudBox occupiedBox() {
 		return drawnBox != null && !drawnBox.isEmpty() ? drawnBox : firstBox();
@@ -366,8 +365,9 @@ public class PowerHudControlsElement extends HudElement {
 					SLOT_HEIGHT + 2));
 		}
 		for (HotbarUILine line : hotbars) {
-			bounds.add(new ScreenRectangle(getX(), getY() + line.y, line.width,
-					SLOT_HEIGHT + 2 + (line.hasTextLine() ? lineHeight + 2 : 0)));
+			int over = line.textOverSlots ? LINE_GAP : 0;
+			bounds.add(new ScreenRectangle(getX(), getY() + line.y - over, line.width,
+					over + SLOT_HEIGHT + 2 + (line.hasTextLine() ? lineHeight + 2 : 0)));
 		}
 		ExtraRowUI row = this.extraRow;
 		if (row != null) {
@@ -387,10 +387,11 @@ public class PowerHudControlsElement extends HudElement {
 					}
 				}
 			}
-			else if (font != null) {
+			if (font != null && row.showsTitle()) {
 				rowWidth = Math.max(rowWidth, font.width(fitted(font, row.active.row().title(), EXTRA_ROW_TITLE_WIDTH)));
 			}
-			bounds.add(new ScreenRectangle(getX(), getY() + row.y, rowWidth, SLOT_HEIGHT + 2 + lineHeight + 2));
+			int over = row.textOverSlots ? LINE_GAP : 0;
+			bounds.add(new ScreenRectangle(getX(), getY() + row.y - over, rowWidth, over + SLOT_HEIGHT + 2 + lineHeight + 2));
 		}
 		return bounds;
 	}
@@ -410,6 +411,8 @@ public class PowerHudControlsElement extends HudElement {
 
 	public static final int SLOT_WIDTH = 20;
 	public static final int SLOT_HEIGHT = 20;
+	/** Between the bar's slots and what is over them; the R775 look writes the bar's number keys and hint there. */
+	public static final int LINE_GAP = 8;
 	public static final int RUNNING_WITH_STAND_RECALLED_FILL = 0x7FFFC000;
 	/**
 	 * 1.16 HotbarRenderer.renderSlotSelection with greenSelection: the frame tinted (0, 1, 0, hotbar alpha); the classic look
@@ -475,10 +478,10 @@ public class PowerHudControlsElement extends HudElement {
 		/** The room an arrow takes in the look the bar is drawn in. */
 		public int markerWidth = CompactStandHotbarWindow.MARKER_WIDTH;
 		/**
-		 * A key opens the bar's choice: the line under it is kept for the number keys it shows then, so that nothing below
-		 * moves. The classic look writes the switch hint there meanwhile; the R775 look shows no instruction line.
+		 * The R775 look: the number keys and a temporal hint stand in the gap over the slots, which is always there, so none
+		 * of them moves anything or keeps a line under the bar, as they do in the classic look.
 		 */
-		public boolean switchKeyBound;
+		public boolean textOverSlots;
 
 		/** Where the first slot starts, after the key and the arrow for slots hidden before it. */
 		public int slotsX() {
@@ -487,7 +490,7 @@ public class PowerHudControlsElement extends HudElement {
 
 		/** Whether the bar keeps a line of text under it. */
 		public boolean hasTextLine() {
-			return isSelectingAbility || switchHint != null || switchKeyBound;
+			return !textOverSlots && (isSelectingAbility || switchHint != null);
 		}
 	}
 
@@ -504,6 +507,12 @@ public class PowerHudControlsElement extends HudElement {
 		public boolean highlight;
 		/** The number key of each slot while the bar selects (0 is the first key), -1 for none. */
 		public int[] numberKeys = new int[0];
+		/** The R775 look: the number keys over the slots ({@link HotbarUILine#textOverSlots}), the title under them all along. */
+		public boolean textOverSlots;
+
+		boolean showsTitle() {
+			return textOverSlots || !selecting;
+		}
 	}
 
 	/** The share of its alpha the selection keeps on the row the use key has left. */
@@ -526,6 +535,9 @@ public class PowerHudControlsElement extends HudElement {
 	public List<Pair<SkillBarExtraRow.Slot, ScreenRectangle>> hoverableExtraSlots = new ArrayList<>();
 	@Nullable public ExtraRowUI extraRow;
 	public List<Component> warningLines = new ArrayList<>();
+	/** A warning in its place at the bar's default one: its box, and its text's lines right of its icon. */
+	private record WarningUI(int x, int y, int width, int height, List<FormattedCharSequence> lines) {}
+	private final List<WarningUI> warnings = new ArrayList<>();
 	private int controlsHeight;
 
 	public void clear() {
@@ -535,6 +547,7 @@ public class PowerHudControlsElement extends HudElement {
 		hoverableExtraSlots.clear();
 		extraRow = null;
 		warningLines.clear();
+		warnings.clear();
 		controlsHeight = 0;
 	}
 
@@ -546,7 +559,7 @@ public class PowerHudControlsElement extends HudElement {
 		
 		InputHandler modInput = InputHandler.getInstance();
 		// each key and slot shows the route its press takes (InputsByKeyModifier#resolveModifier): Variation or a chord
-		HeldModifiers held = modInput.getHeldModifiers();
+		HeldModifiers held = modInput.getShownModifiers();
 
 		// separate keybinds
 		Map<ClientKey, InputsByKeyModifier> binds = curGroup.getBinds();
@@ -683,17 +696,14 @@ public class PowerHudControlsElement extends HudElement {
 				ClientKey hotbarKey = input.getKey();
 				hotbarUI.keybind = getKeyName(hotbarKey, KeyModifier.NONE);
 				hotbarUI.switchHint = null;
-				hotbarUI.switchKeyBound = false;
-				if (hotbar.switchAbilityKey != null) {
+				hotbarUI.textOverSlots = !UiLook.classic();
+				if (hotbar.switchAbilityKey != null && UiLook.classic()) {
 					ClientKey boundKey = hotbar.switchAbilityKey.getKey();
 					if (boundKey != null) {
-						hotbarUI.switchKeyBound = true;
-						if (UiLook.classic()) {
-							ClientModSettings.Settings settings = ClientModSettings.getSettingsReadOnly();
-							hotbarUI.switchHint = Component.translatable(HotbarSelectionRules.switchHintKey(
-									settings.abilitySelectionWheel, settings.abilitySelectionScroll),
-									getKeyName(boundKey, hotbar.switchAbilityKey.getInputModifier()));
-						}
+						ClientModSettings.Settings settings = ClientModSettings.getSettingsReadOnly();
+						hotbarUI.switchHint = Component.translatable(HotbarSelectionRules.switchHintKey(
+								settings.abilitySelectionWheel, settings.abilitySelectionScroll),
+								getKeyName(boundKey, hotbar.switchAbilityKey.getInputModifier()));
 					}
 				}
 				applyTemporalHint(hotbarUI, rowTemporal, hotbarKey);
@@ -741,7 +751,7 @@ public class PowerHudControlsElement extends HudElement {
 			y += SLOT_HEIGHT + 2;
 		}
 		for (HotbarUILine hotbar : this.hotbars) {
-			y += 8;
+			y += LINE_GAP;
 			hotbar.y = y;
 			int x = hotbar.slotsX();
 			for (HotbarSlotUI slot : hotbar.slots) {
@@ -763,13 +773,15 @@ public class PowerHudControlsElement extends HudElement {
 
 	/**
 	 * An add-on's row under the HUD's own (SkillBarExtraRows), as a hotbar line: the use key beside whichever row it acts
-	 * on, the number keys going on from the HUD's bar into the row while the bar selects, else the row's title under it.
+	 * on, the number keys going on from the HUD's bar into the row while the bar selects, else the row's title under it (in
+	 * the R775 look the keys over the row, the title always).
 	 */
 	void prepareExtraRow(@Nullable SkillBarExtraRows.Active active, InputHandler input, Font font) {
 		if (active == null) return;
 		Hotbar primary = ExtraRowControls.primaryHotbar(input);
 		ExtraRowUI row = new ExtraRowUI();
 		row.active = active;
+		row.textOverSlots = !UiLook.classic();
 		row.focused = ExtraRowControls.isFocused(primary);
 		row.selecting = ExtraRowControls.isSelecting(input, primary);
 		row.selected = ExtraRowControls.selectedSlot();
@@ -792,7 +804,7 @@ public class PowerHudControlsElement extends HudElement {
 			}
 		}
 		row.keybindWidth = this.hotbars.stream().mapToInt(line -> line.keybindWidth).max().orElse(font.width(useKey) + 4);
-		int y = controlsHeight + 8;
+		int y = controlsHeight + LINE_GAP;
 		row.y = y;
 		int x = row.keybindWidth;
 		for (SkillBarExtraRow.Slot slot : active.row().slots()) {
@@ -846,6 +858,45 @@ public class PowerHudControlsElement extends HudElement {
 				warningLines.add(warning);
 			}
 		}
+	}
+
+	/** Puts the warnings beside the key rows as far as they hold them, the rest under the bar ({@link SkillBarWarnings}). */
+	private void placeWarnings(Font font, int screenWidth) {
+		warnings.clear();
+		int rowsRight = 0;
+		for (BindUI bind : this.binds) {
+			rowsRight = Math.max(rowsRight, getX() + bind.keybindWidth + bind.slotCount() * SLOT_WIDTH + 2);
+		}
+		int rowsHeight = this.binds.size() * (SLOT_HEIGHT + 2);
+		int room = UiLook.classic() || this.binds.isEmpty() ? 0 : SkillBarWarnings.textRoom(rowsRight, screenWidth);
+		List<List<FormattedCharSequence>> wrapped = new ArrayList<>();
+		if (room > 0) {
+			for (Component warning : warningLines) {
+				wrapped.add(CjkText.split(font, warning, room));
+			}
+		}
+		int[] heights = wrapped.stream().mapToInt(lines -> SkillBarWarnings.height(lines.size(), font.lineHeight)).toArray();
+		int beside = SkillBarWarnings.beside(heights, rowsHeight);
+		if (beside > 0) {
+			int y = getY() + SkillBarWarnings.top(heights[0], Arrays.stream(heights, 0, beside).sum(), rowsHeight);
+			for (int i = 0; i < beside; i++) {
+				addWarning(font, SkillBarWarnings.x(rowsRight), y, heights[i], wrapped.get(i));
+				y += heights[i];
+			}
+		}
+		int roomUnder = SkillBarWarnings.textRoomUnder(getX(), screenWidth, UiLook.classic());
+		int y = getY() + controlsHeight + 4;
+		for (Component warning : warningLines.subList(beside, warningLines.size())) {
+			List<FormattedCharSequence> lines = CjkText.split(font, warning, roomUnder);
+			int height = SkillBarWarnings.height(lines.size(), font.lineHeight);
+			addWarning(font, getX(), y, height, lines);
+			y += height;
+		}
+	}
+
+	private void addWarning(Font font, int x, int y, int height, List<FormattedCharSequence> lines) {
+		int widest = lines.stream().mapToInt(font::width).max().orElse(0);
+		warnings.add(new WarningUI(x, y, SkillBarWarnings.TEXT_X + widest, height, lines));
 	}
 
 	private static boolean isPrimaryClick(ClientKey key) {
@@ -902,7 +953,7 @@ public class PowerHudControlsElement extends HudElement {
 	}
 
 	/**
-	 * R773 FE redo: while a fully charged session runs, the line under its hotbar tells the rest of the rule (TemporalSlotHint):
+	 * R773 FE redo: while a fully charged session runs, the line at its hotbar tells the rest of the rule (TemporalSlotHint):
 	 * the Temporary Cancels left under the variation key, or the time kept for Swift under the plain key.
 	 */
 	private static void applyTemporalHint(HotbarUILine hotbarUI, @Nullable TemporalSuspensionClientState.Slot temporal,
@@ -1211,7 +1262,7 @@ public class PowerHudControlsElement extends HudElement {
 				}
 
 				x = x0;
-				y += SLOT_HEIGHT + 4;
+				y += hotbar.textOverSlots ? -LINE_GAP : SLOT_HEIGHT + 4;
 				if (hotbar.isSelectingAbility) {
 					x += 18 + hotbar.slotsX() - hotbar.keybindWidth;
 					for (HotbarSlotUI slot : hotbar.slots) {
@@ -1226,7 +1277,6 @@ public class PowerHudControlsElement extends HudElement {
 				else if (hotbar.switchHint != null) {
 					guiGraphics.drawString(font, hotbar.switchHint, x, y, TemporalSlotHint.colour(textColor, hotbar.hintDimmed));
 				}
-				y += font.lineHeight + 4;
 			}
 
 			x = x0;
@@ -1331,19 +1381,19 @@ public class PowerHudControlsElement extends HudElement {
 			renderPickPulse(guiGraphics, slotsX + row.selected * SLOT_WIDTH, y, InputHandler.getInstance().getHotbarsSelectionTime(),
 					alpha);
 		}
-		y += SLOT_HEIGHT + 4;
+		int underY = y + SLOT_HEIGHT + 4;
 		if (row.selecting) {
 			x = x0 + 18;
 			for (int numberKey : row.numberKeys) {
 				String label = InputHandler.getInstance().hotbarNumberKeyLabel(numberKey);
 				if (label != null) {
-					guiGraphics.drawString(font, label, x, y, textColor);
+					guiGraphics.drawString(font, label, x, row.textOverSlots ? y - LINE_GAP : underY, textColor);
 				}
 				x += SLOT_WIDTH;
 			}
 		}
-		else {
-			guiGraphics.drawString(font, fitted(font, row.active.row().title(), EXTRA_ROW_TITLE_WIDTH), x0, y, textColor);
+		if (row.showsTitle()) {
+			guiGraphics.drawString(font, fitted(font, row.active.row().title(), EXTRA_ROW_TITLE_WIDTH), x0, underY, textColor);
 		}
 	}
 
@@ -1357,14 +1407,15 @@ public class PowerHudControlsElement extends HudElement {
 		return Language.getInstance().getVisualOrder(FormattedText.composite(cut, ellipsis));
 	}
 
-	private void renderWarnings(int x, int y, GuiGraphics guiGraphics, Font font, int alpha) {
-		if (warningLines.isEmpty()) return;
-
+	private void renderWarnings(GuiGraphics guiGraphics, Font font, int alpha) {
 		int textColor = ARGB32.multiply(0xFFFF5555, alpha);
-		for (Component warning : warningLines) {
-			WARNING_ICON.render(guiGraphics.pose(), x, y - 2, alpha);
-			guiGraphics.drawString(font, warning, x + 18, y + 2, textColor);
-			y += 16;
+		for (WarningUI warning : warnings) {
+			WARNING_ICON.render(guiGraphics.pose(), warning.x(), warning.y() + (warning.height() - SkillBarWarnings.ROW) / 2, alpha);
+			int y = warning.y() + (warning.height() - warning.lines().size() * font.lineHeight + 1) / 2;
+			for (FormattedCharSequence line : warning.lines()) {
+				guiGraphics.drawString(font, line, warning.x() + SkillBarWarnings.TEXT_X, y, textColor);
+				y += font.lineHeight;
+			}
 		}
 	}
 
@@ -1606,6 +1657,8 @@ public class PowerHudControlsElement extends HudElement {
 
 	/** 1.16 ActionsOverlayGui: brightness 0.2 and alpha 0.5 for an action that cannot be used; the R775 look's. */
 	public static final int UNUSABLE_ICON_TINT = 0x80333333;
+	/** The R775 look's icon of what the player has not unlocked. */
+	public static final int LOCKED_ICON_TINT = 0x90606060;
 	/** The official port's abilityColor: an action that cannot be used at brightness 0x60, opaque; the classic look's. */
 	public static final int CLASSIC_UNUSABLE_ICON_TINT = 0xFF606060;
 	/** 1.16 ActionsOverlayGui: brightness 0.75 and alpha 0.75 for a queued action (NEGATIVE_QUEUEABLE). */

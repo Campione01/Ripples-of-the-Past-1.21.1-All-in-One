@@ -9,12 +9,13 @@ import net.minecraft.world.phys.Vec3;
 
 /**
  * How a soul ascends, after Bucciarati's ascension in Vento Aureo (owner, 12-21): it leaves the body nearly straight up,
- * glides back and up along a slanted S-curve while it looks down at those it leaves, holds out a hand to them, and opens
- * its arms as it comes to rest under the clouds, which hang ahead of it and not over the body. This class holds every
- * number of that motion: the path, the way it takes from the place of death and how far it slants, the one geometry of
- * the clouds and the light that both looks draw (SoulAscensionFx, SoulRealLook), and the body's pose. Pure arithmetic,
- * the same on the server and on its clients. Positions are blocks from the place of death, the anchor; angles degrees.
- * A soul ascends as fast as 1.16's rose (coordinator, 12-21): how far it goes follows its life ({@link Span}).
+ * glides on and up the way the body faced (owner, 12-22) along a slanted S-curve while it looks down at those it
+ * leaves, holds out a hand to them, and opens its arms as it comes to rest under the clouds, which hang ahead of it and
+ * not over the body. This class holds every number of that motion: the path, the way it takes from the place of death
+ * and how far it slants, the one geometry of the clouds and the light that both looks draw (SoulAscensionFx,
+ * SoulRealLook), and the body's pose. Pure arithmetic, the same on the server and on its clients. Positions are blocks
+ * from the place of death, the anchor; angles degrees. A soul ascends as fast as 1.16's rose (coordinator, 12-21): how
+ * far it goes follows its life ({@link Span}).
  */
 public final class SoulAscensionMotion {
 	/** How far a soul comes a tick: up, as 1.16's rose, and away from the body at full slant; at most this far away. */
@@ -38,8 +39,17 @@ public final class SoulAscensionMotion {
 	private static final double FULL_SCORE = 20.0D;
 	private static final int OPEN_SCORE = 15;
 	private static final int ENCLOSED_SCORE = 8;
-	/** The ways tried, from behind the body round to before it. */
-	private static final float[] WAY_TURNS = {0.0F, 45.0F, -45.0F, 90.0F, -90.0F, 135.0F, -135.0F, 180.0F};
+	/** The ways tried where the one ahead is barred, the nearest to it first; none leads back over the body. */
+	private static final float[] WAY_TURNS = {45.0F, -45.0F, 90.0F, -90.0F};
+
+	// a wall in the way: the two sides of the soul's body that must pass it (over its feet, ahead of its middle, to
+	// either side), how finely the path is walked and its slant lessened, and down to which slant the way ahead is kept
+	private static final double BODY_UP = 0.9D;
+	private static final double BODY_AHEAD = 0.15D;
+	private static final double BODY_SIDE = 0.25D;
+	private static final int PATH_STEPS = 64;
+	private static final int SLANT_STEPS = 10;
+	private static final float KEPT_AHEAD = 0.5F;
 
 	// the ceiling, searched up to CEILING_SEARCH over the crown: over the body, and along the way where the path is
 	// near half way out (shares of how far it goes away and up), from the path's own height there (the ground may lie
@@ -118,7 +128,7 @@ public final class SoulAscensionMotion {
 
 	/**
 	 * The humanoid pose's key frames, degrees, eased from one to the next: tick; how far the body leans forward; the
-	 * head's pitch; right arm x, z, y; left arm x, z, y; right leg x, z; left leg x, z. It lifts off, looks back down
+	 * head's pitch; right arm x, z, y; left arm x, z, y; right leg x, z; left leg x, z. It lifts off, looks down
 	 * (56-96), holds out its right hand (122), gathers (140), opens its arms to the light (164) and dissolves.
 	 */
 	private static final double[][] HUMANOID_KEYS = {
@@ -226,26 +236,62 @@ public final class SoulAscensionMotion {
 	public record Course(float ascendYaw, float slant) {}
 
 	/**
-	 * Chosen once, as the soul leaves its body: behind the body, so that the soul looks back at whom it leaves; where that
-	 * way is barred the most open of eight, the nearest to it first; straight up where all are, or under a low ceiling.
+	 * Chosen once, as the soul leaves its body: ahead, the way the body faced. A wall there makes the path steeper, so
+	 * that the soul passes over it; where the wall is too high for that, or the way is barred farther on, the most open
+	 * of the ways to the sides, the nearest to ahead first. Straight up, the body as it was, where all are barred or
+	 * under a low ceiling.
 	 */
-	public static Course course(Obstacles obstacles, Vec3 anchor, float originYaw, Span span) {
-		float behind = Mth.wrapDegrees(originYaw + 180.0F);
-		float way = behind;
-		int best = openScore(obstacles, anchor, behind, span);
-		if (best < OPEN_SCORE) {
+	public static Course course(Obstacles obstacles, Vec3 anchor, float bodyYaw, Span span) {
+		float ahead = Mth.wrapDegrees(bodyYaw);
+		float way = ahead;
+		int score = openScore(obstacles, anchor, ahead, span);
+		float clear = clearSlant(obstacles, anchor, ahead, span);
+		if (score < OPEN_SCORE || clear < KEPT_AHEAD) {
 			for (float turn : WAY_TURNS) {
-				float yaw = Mth.wrapDegrees(behind + turn);
-				int score = openScore(obstacles, anchor, yaw, span);
-				if (score > best) {
-					best = score;
+				float yaw = Mth.wrapDegrees(ahead + turn);
+				int sideScore = openScore(obstacles, anchor, yaw, span);
+				float sideClear = clearSlant(obstacles, anchor, yaw, span);
+				if (sideScore * sideClear > score * clear) {
 					way = yaw;
+					score = sideScore;
+					clear = sideClear;
 				}
 			}
 		}
-		double ceiling = Math.min(ceilingOverBody(obstacles, anchor, span),
-				ceilingMidway(obstacles, anchor, way, span));
-		return new Course(way, slant(ceiling, best, span));
+		float slant = Math.min(slant(ceilingOverWay(obstacles, anchor, way, span), score, span), clear);
+		return new Course(slant > 0.0F ? way : ahead, slant);
+	}
+
+	/** How far the path toward {@code yaw} may slant and still keep the soul out of the walls: 1 where none is near. */
+	private static float clearSlant(Obstacles obstacles, Vec3 anchor, float yaw, Span span) {
+		for (int tenths = SLANT_STEPS; tenths > 0; tenths--) {
+			float slant = tenths / (float) SLANT_STEPS;
+			if (passes(obstacles, anchor, yaw, slant, span, BODY_SIDE)
+					&& passes(obstacles, anchor, yaw, slant, span, -BODY_SIDE)) {
+				return slant;
+			}
+		}
+		return 0.0F;
+	}
+
+	// whether one side of the soul's body meets no wall: a block it would enter from the side. One it enters from below
+	// is a ceiling, which has its own rule, and the way ends there
+	private static boolean passes(Obstacles obstacles, Vec3 anchor, float yaw, float slant, Span span, double side) {
+		Vec3 heading = heading(yaw);
+		Vec3 from = anchor.add(-heading.z * side, BODY_UP, heading.x * side);
+		if (at(obstacles, from)) {
+			return true;
+		}
+		Vec3 ahead = from.add(heading.scale(BODY_AHEAD));
+		double lastUp = from.y;
+		for (int step = 0; step <= PATH_STEPS; step++) {
+			Vec3 on = ahead.add(at(step / (double) PATH_STEPS, yaw, slant, span));
+			if (at(obstacles, on)) {
+				return !at(obstacles, new Vec3(on.x, lastUp, on.z));
+			}
+			lastUp = on.y;
+		}
+		return true;
 	}
 
 	private static int openScore(Obstacles obstacles, Vec3 anchor, float yaw, Span span) {
@@ -307,6 +353,19 @@ public final class SoulAscensionMotion {
 				span.crownUp() + CEILING_SEARCH);
 	}
 
+	private static double ceilingOverWay(Obstacles obstacles, Vec3 anchor, float yaw, Span span) {
+		return Math.min(ceilingOverBody(obstacles, anchor, span), ceilingMidway(obstacles, anchor, yaw, span));
+	}
+
+	/** The form of the clouds over a course: a wall that only makes the path steeper leaves them the open sky's. */
+	public static SoulAscensionLook.Mode mode(Obstacles obstacles, Vec3 anchor, float ascendYaw, float slant,
+			Span span) {
+		boolean open = slant > 0.0F && slant < 1.0F && slant(ceilingOverWay(obstacles, anchor, ascendYaw, span),
+				openScore(obstacles, anchor, ascendYaw, span), span) == 1.0F;
+		return open ? SoulAscensionLook.Mode.OPEN_SKY : mode(slant);
+	}
+
+	/** The form of the clouds where nothing but a ceiling lessens the slant. */
 	public static SoulAscensionLook.Mode mode(float slant) {
 		return slant >= 1.0F ? SoulAscensionLook.Mode.OPEN_SKY
 				: slant > 0.0F ? SoulAscensionLook.Mode.UNDER_CEILING : SoulAscensionLook.Mode.LOW_CEILING;
@@ -315,10 +374,10 @@ public final class SoulAscensionMotion {
 	/** How high over the anchor the crown hangs: at its height in the open, else just under the ceiling there. */
 	public static double crownHeight(Obstacles obstacles, Vec3 anchor, float ascendYaw, float slant, Span span) {
 		double open = span.crownUp();
-		return switch (mode(slant)) {
+		return switch (mode(obstacles, anchor, ascendYaw, slant, span)) {
 			case OPEN_SKY -> open;
-			case UNDER_CEILING -> Mth.clamp(Math.min(ceilingOverBody(obstacles, anchor, span),
-					ceilingMidway(obstacles, anchor, ascendYaw, span)) - UNDER_CEILING_GAP, LOWEST_CROWN, open);
+			case UNDER_CEILING -> Mth.clamp(ceilingOverWay(obstacles, anchor, ascendYaw, span) - UNDER_CEILING_GAP,
+					LOWEST_CROWN, open);
 			case LOW_CEILING -> Mth.clamp(ceilingOverBody(obstacles, anchor, span) - LOW_CEILING_GAP, LOWEST_CROWN,
 					open);
 		};
@@ -566,21 +625,16 @@ public final class SoulAscensionMotion {
 				0.0F);
 	}
 
-	/** Which way a soul's body faces: back to the place of death. */
-	public static float restingBodyYaw(float ascendYaw) {
-		return Mth.wrapDegrees(ascendYaw + 180.0F);
-	}
-
 	/**
-	 * Which way a player's soul faces a tick on: it stays, and follows the look gently once that turns past what a head
-	 * can; as the arms open it eases back to face the place of death.
+	 * Which way a player's soul faces a tick on: the way it ascends, as its body faced; it follows the look gently once
+	 * that turns past what a head can, and eases back to its way as the arms open.
 	 */
 	public static float bodyYaw(float bodyYaw, float viewYaw, float ascendYaw, double clockBefore, double clock) {
 		double script = scripted(clock);
 		if (script > 0.0D) {
 			double before = scripted(clockBefore);
 			double share = before < 1.0D ? (script - before) / (1.0D - before) : 1.0D;
-			return Mth.rotLerp((float) share, bodyYaw, restingBodyYaw(ascendYaw));
+			return Mth.rotLerp((float) share, bodyYaw, ascendYaw);
 		}
 		return Math.abs(Mth.wrapDegrees(viewYaw - bodyYaw)) > HEAD_TURN ? Mth.rotLerp(BODY_FOLLOW, bodyYaw, viewYaw) : bodyYaw;
 	}

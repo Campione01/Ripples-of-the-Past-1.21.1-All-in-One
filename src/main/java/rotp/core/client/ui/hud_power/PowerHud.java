@@ -335,6 +335,8 @@ public class PowerHud {
 							? staminaMiniBar.occupiedBox() : staminaBar.occupiedBox())
 					.reserved(frame -> isElementShown(staminaMiniBar) && !isElementShown(staminaBar)
 							? staminaMiniBar.occupiedBox() : staminaBar.reservedBox())
+					.compact(frame -> isElementShown(staminaMiniBar) && !isElementShown(staminaBar)
+							? null : staminaBar.compactBox())
 					.visible(() -> isElementShown(staminaBar) || isElementShown(staminaMiniBar))
 					.relevant(CoreHudSpecs::hasStand)
 					.preview((graphics, frame, box) -> staminaBar.renderPreview(graphics, Minecraft.getInstance().getTimer()))
@@ -1138,14 +1140,31 @@ public class PowerHud {
 		@Override
 		public HudBox occupiedBox() {
 			HudBox bar = CoreHudLayout.barWithIcon(getX(), getY(), UiLook.classic(), CoreHudLayout.INK_STAMINA);
-			// the classic column right of the bar starts 10 px after it: no room for a number
-			if (UiLook.classic() || BarReadout.visibility() == BarReadout.Visibility.OFF) {
-				return bar;
-			}
+			return hasNumber() ? bar.union(numberBox(false)) : bar;
+		}
+
+		/** The bar with its number under it, for where the number beside it would lie on the effect icons; null without a number. */
+		@Nullable
+		HudBox compactBox() {
+			return hasNumber() ? CoreHudLayout.barWithIcon(getX(), getY()).union(numberBox(true)) : null;
+		}
+
+		// the classic column right of the bar starts 10 px after it: no room for a number
+		private static boolean hasNumber() {
+			return !UiLook.classic() && BarReadout.visibility() != BarReadout.Visibility.OFF;
+		}
+
+		private HudBox numberBox(boolean under) {
 			StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
 			float max = standPower != null && standPower.getMaxStamina() > 0 ? standPower.getMaxStamina() : PREVIEW_MAX;
 			int width = BarReadout.width(Minecraft.getInstance().font, max);
-			return bar.union(CoreHudLayout.staminaReadout(getX(), getY(), width));
+			return under ? CoreHudLayout.staminaReadoutUnder(getX(), getY(), width)
+					: CoreHudLayout.staminaReadout(getX(), getY(), width);
+		}
+
+		/** Where the number is drawn: beside the bar, or under it where the layout took that shape. */
+		private HudBox drawnNumberBox() {
+			return numberBox(HudLayout.compacted(CoreHudLayout.STAMINA));
 		}
 
 		private static final float PREVIEW_MAX = 1000;
@@ -1164,13 +1183,10 @@ public class PowerHud {
 			SteelBars.renderSocket(guiGraphics.pose(), x, y, SteelBars.Socket.NORMAL, 0, ICON, BlitFloat.NO_TINT,
 					SteelBars.Crossbar.NONE);
 			if (BarReadout.visibility() != BarReadout.Visibility.OFF) {
-				BarReadout.render(guiGraphics, Minecraft.getInstance().font, readoutX(x), y + BarReadout.ROW,
+				HudBox number = drawnNumberBox();
+				BarReadout.render(guiGraphics, Minecraft.getInstance().font, number.x(), number.y() + BarReadout.ROW,
 						BarReadout.Tone.NORMAL, fill * PREVIEW_MAX, PREVIEW_MAX, BarReadout.REGEN_STAMINA, 255);
 			}
-		}
-
-		private static int readoutX(int barX) {
-			return barX + SteelBars.LENGTH + BarReadout.GAP;
 		}
 
 		public MultiLineScreenTooltip tooltipResolve;
@@ -1233,7 +1249,8 @@ public class PowerHud {
 			int numberAlpha = BarReadout.alpha(BarReadout.visibility(), staminaRatio >= 1 && !resolve, motion.stillTicks());
 			BarReadout.Tone tone = BarReadout.tone(resolve, false, standPower.getStamina(), staminaRatio < 0.5F,
 					motion.draining(), motion.rising());
-			BarReadout.render(guiGraphics, Minecraft.getInstance().font, readoutX(x), y + BarReadout.ROW, tone,
+			HudBox number = drawnNumberBox();
+			BarReadout.render(guiGraphics, Minecraft.getInstance().font, number.x(), number.y() + BarReadout.ROW, tone,
 					standPower.getStamina(), standPower.getMaxStamina(), BarReadout.REGEN_STAMINA, numberAlpha);
 		}
 

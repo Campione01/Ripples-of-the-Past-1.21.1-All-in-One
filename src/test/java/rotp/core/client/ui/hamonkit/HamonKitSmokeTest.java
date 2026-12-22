@@ -11,11 +11,19 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import javax.imageio.ImageIO;
 
+import rotp.core.client.standskin.StandSkin;
+import rotp.core.client.ui.screen_jojomenu.IJojoMenuScreen;
 import rotp.core.client.ui.screen_jojomenu.JojoMenuTabTooltips;
 import rotp.core.client.ui.utils.SearchQuery;
+import rotp.core.config.client.ClientModSettings;
+import rotp.core.config.client.UiStyle;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -27,20 +35,24 @@ import net.minecraft.resources.ResourceLocation;
 
 /**
  * The Hamon window kit without a game, against the concept sheet the owner approved (v2): the grain, the colours each
- * Stand's skin makes, an override file, the text rule of light and dark insides, the baked frame and tabs, the window's
- * size on small and large screens, the long bar, the files the kit draws, the slot grid and its strip, the groups by
- * mod, the search box and the list's bar, the locked slot and a kit window's tab tooltip. Pass check names to run only
+ * Stand's skin makes, an override file, the classic look that is 1.16's for every Stand, the text rule of light and dark
+ * insides, the baked frame and tabs, the window's size on small and large screens, the long bar, the files the kit draws,
+ * the slot grid and its strip, the groups by mod, the search box and the list's bar, the locked slot, a kit window's tab
+ * tooltip, the 1.16 tile under Hamon's own pages and the parts of a window one sees through. Pass check names to run only
  * those.
  */
 public final class HamonKitSmokeTest {
 	private static final Path ASSETS = Path.of("src/main/resources/assets/jojo_ripples");
 	private static final Map<String, Runnable> CHECKS = new LinkedHashMap<>();
+	private static final Pattern DRAW = Pattern.compile("\\.blit\\(|\\.blitSprite\\(|renderSkillSquare\\(|blitHamonIcon\\(");
+	private static final Pattern LEAVES_BLENDING_OFF = Pattern.compile("draw(Centered)?String\\(|\\.fill\\(|renderItem\\(|Tooltip\\(");
 	private static int checks;
 
 	static {
 		CHECKS.put("grain", HamonKitSmokeTest::grain);
 		CHECKS.put("derivedThemes", HamonKitSmokeTest::derivedThemes);
 		CHECKS.put("overrideFile", HamonKitSmokeTest::overrideFile);
+		CHECKS.put("classicLook", HamonKitSmokeTest::classicLook);
 		CHECKS.put("lightInside", HamonKitSmokeTest::lightInside);
 		CHECKS.put("middlingInside", HamonKitSmokeTest::middlingInside);
 		CHECKS.put("textOnDarkInside", HamonKitSmokeTest::textOnDarkInside);
@@ -56,6 +68,8 @@ public final class HamonKitSmokeTest {
 		CHECKS.put("lockedSlot", HamonKitSmokeTest::lockedSlot);
 		CHECKS.put("tabTooltip", HamonKitSmokeTest::tabTooltip);
 		CHECKS.put("ringUnderContent", HamonKitSmokeTest::ringUnderContent);
+		CHECKS.put("hamonPages", HamonKitSmokeTest::hamonPages);
+		CHECKS.put("seeThroughParts", HamonKitSmokeTest::seeThroughParts);
 	}
 
 	private HamonKitSmokeTest() {}
@@ -146,6 +160,7 @@ public final class HamonKitSmokeTest {
 		hex(neutral.heading, 0xFFFFFF, "1.16 heading");
 		hex(neutral.wait, 0xFFC44C, "1.16 wait");
 		hex(neutral.bad, 0xFFBFBF, "1.16 bad");
+		hex(neutral.partFill(), 0x8C8C8C, "1.16 part fill, beside a white one");
 	}
 
 	// what a file can set and how it fails
@@ -178,6 +193,39 @@ public final class HamonKitSmokeTest {
 				&& grey.grain() == null, "a grey skin's file with an inside colour gets the quilt in it");
 		check(HamonThemes.overridePath(ResourceLocation.parse("rotp_twoh:the_world_over_heaven"))
 				.equals(ResourceLocation.parse("rotp_twoh:ui_themes/the_world_over_heaven.json")), "where a file goes");
+	}
+
+	// the official port has none of these windows, so the classic look draws 1.16's for every Stand: no tint, no grain, its own
+	// tile; a switch of the look shows on the next window opened or gone back to
+	private static void classicLook() {
+		ResourceLocation id = ResourceLocation.parse("jojo_ripples:gold_experience");
+		StandSkin skin = new StandSkin(id, id, OptionalInt.of(0xD88F1F), Optional.empty()) {
+			@Override
+			public int getColor() {
+				throw new IllegalArgumentException("the window is made from the Stand's colour");
+			}
+		};
+		inStyle(UiStyle.NEW, () -> expectThrown(() -> HamonThemes.of(skin), "in the new look a window without the Stand's colour"));
+		inStyle(UiStyle.CLASSIC, () -> check(HamonThemes.of(skin) == HamonThemes.neutral()
+				&& HamonThemes.neutral().spec.equals(HamonTheme.NEUTRAL), "the classic look's window is not the plain 1.16 one"));
+		inStyle(UiStyle.NEW, () -> expectThrown(() -> HamonThemes.of(skin), "back in the new look a window without the Stand's colour"));
+		int windows = 0;
+		try (var files = Files.walk(Path.of("src/main/java"))) {
+			for (Path file : files.filter(path -> path.toString().endsWith(".java")).toList()) {
+				String source = read(file).replaceAll("\\s+", "");
+				if (!source.contains("theme=HamonThemes.current();")) {
+					continue;
+				}
+				windows++;
+				// Screen.init runs when a window opens and when the settings give it back
+				check(source.matches(".*protectedvoidinit\\(\\)\\{(super\\.init\\(\\);)?theme=HamonThemes\\.current\\(\\);.*")
+						&& !source.contains("repositionElements("), file.getFileName() + " keeps its first theme when it is shown again");
+			}
+		}
+		catch (IOException e) {
+			throw new AssertionError("src/main/java", e);
+		}
+		check(windows >= 4, "Gold Experience's two windows and the followers' two take the Stand's theme: " + windows);
 	}
 
 	// The World Over Heaven's file as the sheet drew it: platinum, gold inlay, dark text without a shadow
@@ -348,6 +396,106 @@ public final class HamonKitSmokeTest {
 			}
 		}
 		check(bevel > 100, what + ": only " + bevel + " opaque pixels off the body where the grain shows");
+	}
+
+	// 1.16's HamonTabGui and HamonScreen.renderWindow, in both looks as the official port has no Hamon pages: the tile lies under
+	// every page and moves with it, the buttons lie on it, and the frame comes last, its soft inner shadow on the tile
+	private static void hamonPages() {
+		check(IJojoMenuScreen.DEFAULT_WIDTH == HamonLayout.SOURCE_WIDTH && IJojoMenuScreen.DEFAULT_HEIGHT == HamonLayout.SOURCE_HEIGHT,
+				"a page is the window of hamon_window.png");
+		HamonLayout.Box inside = new HamonLayout.Box(0, 0, HamonLayout.SOURCE_WIDTH, HamonLayout.SOURCE_HEIGHT).inside();
+		BufferedImage window = image(ASSETS.resolve("textures/gui/hamon_window.png"));
+		int shadow = 0;
+		for (int y = 2; y < HamonLayout.SOURCE_HEIGHT - 2; y++) {
+			for (int x = 2; x < HamonLayout.SOURCE_WIDTH - 2; x++) {
+				int alpha = window.getRGB(x, y) >>> 24;
+				boolean tiled = x >= inside.x() && x < inside.right() && y >= inside.y() && y < inside.bottom();
+				check(tiled || alpha == 255, "the frame is open where no tile lies, at " + x + ", " + y);
+				if (alpha > 0 && alpha < 255) {
+					shadow++;
+				}
+			}
+		}
+		check(shadow > 4000, "the frame's inner shadow is half-transparent: " + shadow + " pixels");
+		int[] tile = pixels(ASSETS.resolve(HamonTheme.QUILT_116.getPath()));
+		check(tile.length == 16 * 16 && Arrays.stream(tile).allMatch(argb -> argb >>> 24 == 255), "the 1.16 tile is 16 x 16 and opaque");
+		String under = "publicvoidrenderBackground(GuiGraphicsgui,intmouseX,intmouseY,floatpartialTick){"
+				+ "super.renderBackground(gui,mouseX,mouseY,partialTick);";
+		String inWindow = "HamonWindow.inside(gui,HamonThemes.neutral(),newBox(getWindowX(this),getWindowY(this),"
+				+ "getWindowWidth(),getWindowHeight()).inside(),";
+		check(compact("impl/powers/hamon/client/HamonIntroScreen").contains(under + inWindow + "scrolling.scrollOffset);}"),
+				"the world shows through the words of Hamon's introduction");
+		check(compact("impl/powers/hamon/client/HamonSkillsScreen").contains(under + inWindow + "0F);}"),
+				"the world shows through Hamon's skill pages");
+		String stats = compact("impl/powers/hamon/client/HamonStatsScreen");
+		check(stats.contains(under + "renderTiledBackground(gui,getWindowX(this),getWindowY(this));}")
+				&& stats.split("renderTiledBackground\\(", -1).length == 3, "the tile of Hamon's stats covers the frame's shadow");
+		check(compact("client/ui/hamonkit/HamonWindow").contains("graphics.blit(theme.spec.tile(),inside.x(),inside.y(),0F,-scroll,"
+				+ "inside.width(),inside.height(),theme.tileWidth,theme.tileHeight);"), "the tile stays behind when a page scrolls");
+		check(compact("client/ui/screen_jojomenu/PlaceholderScreen").contains("super.render(guiGraphics,mouseX,mouseY,p_283123_);"
+				+ "intx=getWindowX(this);inty=getWindowY(this);intwidth=getWindowWidth();intheight=getWindowHeight();"
+				+ "RenderSystem.enableBlend();BlitFloat.blit(guiGraphics.pose(),Minecraft.getInstance(),texture,"
+				+ "x,y,width,height,0,0,0,width,height,256,256,BlitFloat.NO_TINT);RenderSystem.disableBlend();"),
+				"the frame's soft inner shadow is a solid black ring: vanilla's background leaves blending off");
+	}
+
+	// Vanilla's background, every text and every fill leave blending off, and no blit turns it on: a half-transparent part
+	// drawn without turning it on comes out solid. 1.16 turns it on for Hamon's, the official port for the pose's slot.
+	private static void seeThroughParts() {
+		halfTransparent("textures/gui/hamon_window_2.png", 26, 0, 26, 52, "the green and red over a skill's square");
+		halfTransparent("textures/gui/hamon_window_2.png", 26, 78, 26, 52, "the green and red over a last skill's square");
+		halfTransparent("textures/gui/hamon_window_2.png", 192, 0, 32, 32, "the glass over the stats tab's three bars");
+		halfTransparent("textures/hamon/afterimages.png", 0, 0, 32, 32, "a skill's icon");
+		halfTransparent("textures/gui/hamon_window.png", 186, 249, 17, 5, "the shine over a full breathing bar");
+		halfTransparent("stand_skins/gold_experience/assets/jojo_ripples/textures/ability/revert_lifeform.png", 0, 0, 64, 64,
+				"the lifeforms tab's icon");
+		halfTransparent("textures/gui/sprites/widget/pose_slot.png", 0, 0, 64, 64, "a pose's slot");
+		String skills = "impl/powers/hamon/client/HamonSkillsScreen";
+		String tabs = "client/ui/screen_jojomenu/JojoMenuTabs";
+		List<String> solid = Stream.of(
+				new Part("the squares and icons of a skill page", skills,
+						"privatevoidrenderGeneralSkillTree(", "privatevoidrenderSkillSquare(", 4),
+				new Part("the icons on a technique's card", skills,
+						"privatevoidrenderTechniqueCardIcon(", "privatevoidrenderDetails(", 3),
+				new Part("the technique slots", skills,
+						"privatevoidrenderTechniqueSlots(", "privateHamonSkillDefinitiontechniqueSlotSkill(", 6),
+				new Part("the shine over a full breathing bar", "impl/powers/hamon/client/HamonStatsScreen",
+						"privatevoidrenderFullTrainingShine(", "privatevoiddrawExerciseBar(", 1),
+				new Part("the stats tab's icon", tabs,
+						"privatestaticvoidrenderHamonStatsIcon(", "privatestaticvoidrenderHamonTechniqueIcon(", 4),
+				new Part("the lifeforms tab's icon", tabs, "publicstaticfinalTabSTAND_LIFEFORMS=", ".withName(", 1),
+				new Part("a pose's slot", "mechanics/jojopose/client/JojoPoseWidget",
+						"protectedvoidrenderWidget(", "renderPosedPlayer(guiGraphics,", 1))
+				.filter(part -> !part.blended()).map(Part::what).toList();
+		check(solid.isEmpty(), "blending is off, so these come out solid: " + solid);
+	}
+
+	private static void halfTransparent(String file, int u, int v, int width, int height, String what) {
+		BufferedImage image = image(ASSETS.resolve(file));
+		check(Arrays.stream(image.getRGB(u, v, width, height, null, 0, width)).map(argb -> argb >>> 24)
+				.anyMatch(alpha -> alpha > 0 && alpha < 255), what + ": no half-transparent pixel in " + file);
+	}
+
+	/** What a source draws between two of its texts, in {@code draws} draws. */
+	private record Part(String what, String source, String from, String to, int draws) {
+		/** Whether all of it lies in one stretch with blending on, in either look. */
+		boolean blended() {
+			String all = compact(source);
+			int start = all.indexOf(from);
+			int end = all.indexOf(to, start + 1);
+			check(start >= 0 && end > start, what + ": not found in " + source);
+			String part = all.substring(start, end);
+			check(draws(part) == draws, what + ": " + draws(part) + " draws, not " + draws);
+			int on = part.indexOf("RenderSystem.enableBlend();RenderSystem.defaultBlendFunc();");
+			int off = part.indexOf("RenderSystem.disableBlend();", on + 1);
+			return on >= 0 && off > on && draws(part.substring(on, off)) == draws
+					&& !LEAVES_BLENDING_OFF.matcher(part.substring(on, off)).find()
+					&& !part.contains("UiLook") && !part.contains("ClassicLook");
+		}
+
+		private static long draws(String source) {
+			return DRAW.matcher(source).results().count();
+		}
 	}
 
 	// 330 x 290 on the owner's 768 x 480, smaller screens shrink it, never under 1.16's size
@@ -685,6 +833,29 @@ public final class HamonKitSmokeTest {
 		}
 		catch (IOException e) {
 			throw new AssertionError(path.toString(), e);
+		}
+	}
+
+	/** A source file without its white space and comments of one line. */
+	private static String compact(String source) {
+		return read(Path.of("src/main/java/rotp/core/" + source + ".java")).replaceAll("(?m)^\\s*//.*$", "").replaceAll("\\s+", "");
+	}
+
+	/** Runs {@code action} while the player's settings file says {@code style}. */
+	private static void inStyle(UiStyle style, Runnable action) {
+		try {
+			Path settings = Files.createTempFile("ui-style", ".json");
+			try {
+				Files.writeString(settings, "{\"uiStyle\": \"" + style + "\"}");
+				ClientModSettings.init(settings.toFile());
+				action.run();
+			}
+			finally {
+				Files.delete(settings);
+			}
+		}
+		catch (IOException e) {
+			throw new AssertionError("the settings file", e);
 		}
 	}
 

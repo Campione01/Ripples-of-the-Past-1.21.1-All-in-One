@@ -804,6 +804,18 @@ tasks.register('chooseLifeformSmokeTest', JavaExec) {
     mainClass = 'rotp.core.client.ui.screen_jojomenu.ChooseLifeformSmokeTest'
 }
 
+tasks.register('screenTypingSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that a letter typed into a text field is no game key: neither in a screen that lets the game take its keys (Choose Lifeform) nor for the abilities a container screen lets through.'
+    dependsOn tasks.named('testClasses')
+    // the key mappings ask GLFW which keys are down, which loads the LWJGL natives
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath + configurations.bootstrapSmokeNatives
+    mainClass = 'rotp.core.client.ui.ScreenTypingSmokeTest'
+    def dir = layout.buildDirectory.dir('bootstrap-smoke/screenTypingSmokeTest').get().asFile
+    systemProperty 'org.lwjgl.system.SharedLibraryExtractPath', dir.path
+    doFirst { dir.mkdirs() }
+}
+
 tasks.register('firstPersonExtraArmContractSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies first-person Zoom Punch vanilla arm suppression and replacement-arm ownership.'
@@ -1100,6 +1112,14 @@ tasks.register('standHudMountSmokeTest', JavaExec) {
     bootstrapSmoke(it)
     mainClass = 'rotp.core.client.ui.hud_misc.StandHudRegressionSmokeTest'
     args 'mount'
+}
+
+tasks.register('soulClientFlowSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Verifies the dying player\'s own view, keys and death screen while their soul ascends.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.subsystems.soul.client.SoulClientFlowSmokeTest'
 }
 
 tasks.register('standHudOxygenSmokeTest', JavaExec) {
@@ -1619,6 +1639,24 @@ tasks.register('bodyPartClothesSmokeTest', JavaExec) {
     systemProperty 'rotp.projectDir', projectDir.absolutePath
 }
 
+tasks.register('clientPowerCacheTeardownSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that the client power cache is cleared when the client leaves a world and that no power update runs after that.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ClientPowerCacheTeardownSmokeTest'
+    workingDir projectDir
+}
+
+tasks.register('coreSoundSubtitleResourceSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that every core sound subtitle has its English text and that the subtitles taken from 1.16.5 keep their words.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.resource.CoreSoundSubtitleResourceSmokeTest'
+    workingDir projectDir
+}
+
 tasks.named('check').configure {
     dependsOn tasks.named('wheelSkillBarLayoutSmokeTest')
     dependsOn tasks.named('interplayFxSmokeTest')
@@ -1657,6 +1695,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('lifeformFrontendSmokeTest')
     dependsOn tasks.named('followerPageSmokeTest')
     dependsOn tasks.named('chooseLifeformSmokeTest')
+    dependsOn tasks.named('screenTypingSmokeTest')
     dependsOn tasks.named('sewingSearchSmokeTest')
     dependsOn tasks.named('standRangeLayoutSmokeTest')
     dependsOn tasks.named('unusableAbilityIconTintSmokeTest')
@@ -1684,6 +1723,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('standOxygenTankHudSmokeTest')
     dependsOn tasks.named('standHudMountSmokeTest')
     dependsOn tasks.named('standHudOxygenSmokeTest')
+    dependsOn tasks.named('soulClientFlowSmokeTest')
     dependsOn tasks.named('jojoConfigAssignmentFeedbackSmokeTest')
     dependsOn tasks.named('sewingScreenFitSmokeTest')
     dependsOn tasks.named('classicLookSmokeTest')
@@ -1740,6 +1780,8 @@ tasks.named('check').configure {
     dependsOn tasks.named('fixWaveSmokeTest')
     dependsOn tasks.named('cosmosGlSupportSmokeTest')
     dependsOn tasks.named('regionalParticleTicksSmokeTest')
+    dependsOn tasks.named('clientPowerCacheTeardownSmokeTest')
+    dependsOn tasks.named('coreSoundSubtitleResourceSmokeTest')
 }
 
 // IDEA no longer automatically downloads sources/javadoc jars for dependencies, so we need to explicitly enable the behavior.

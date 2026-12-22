@@ -9,6 +9,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 import rotp.core.client.ui.hud_power.PaperSlotRules;
+import rotp.core.resource.SmallLocales;
 
 /**
  * The Stand skills screen's passive skills: under the skills, a header and a row each, hovered and clicked by the same
@@ -56,8 +57,14 @@ public final class SkillListLayoutSmokeTest {
 		require(TextBoxFit.labelScale(50, 56) == 1.0F && TextBoxFit.labelScale(60, 56) == 1.0F
 				&& TextBoxFit.labelScale(100, 56) == 1.0F, "a label too wide for its room is not drawn smaller");
 
+		JsonObject english = read("en_us");
 		for (String lang : LANGUAGES) {
 			JsonObject texts = read(lang);
+			// these are not kept complete: for a key they lack the game draws the English text, so that is measured
+			if (SmallLocales.NAMES.contains(lang)) {
+				english.entrySet().stream().filter(entry -> !texts.has(entry.getKey()))
+						.forEach(entry -> texts.add(entry.getKey(), entry.getValue()));
+			}
 			String label = text(texts, lang, "jojo_ripples.stand_skills.passives");
 			String seconds = text(texts, lang, "jojo_ripples.stand_skills.passive.seconds")
 					.replace("%s", String.valueOf(SkillListLayout.MAX_SECONDS_SHOWN));

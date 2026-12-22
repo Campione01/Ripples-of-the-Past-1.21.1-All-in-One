@@ -251,9 +251,9 @@ public final class HamonTheme {
 		return HamonColors.reach(rgb, tones, need, lightInside);
 	}
 
-	/** The bar's lighter fill: the part a choice would add. */
+	/** The bar's other fill, the part a choice would add: the accent lightened, or grey beside the 1.16 look's white. */
 	public int partFill() {
-		return HamonColors.lightened(spec.accent(), 0.45);
+		return spec.accent() == 0xFFFFFF ? 0x8C8C8C : HamonColors.lightened(spec.accent(), 0.45);
 	}
 
 	/** What the baked frame and tabs depend on, as a resource path part. */

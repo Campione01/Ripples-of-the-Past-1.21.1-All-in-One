@@ -4,7 +4,11 @@ import rotp.core.client.ui.utils.CjkText;
 import java.util.List;
 import java.util.Locale;
 
+import rotp.core.client.ui.UiLook;
+import rotp.core.client.ui.hud_power.BarLook;
 import rotp.core.client.ui.hud_power.Bars;
+import rotp.core.client.ui.hud_power.PowerHud;
+import rotp.core.client.ui.hud_power.SteelBars;
 import rotp.core.client.ui.screen_jojomenu.PlaceholderScreen;
 import rotp.core.client.ui.screen_jojomenu.Tab;
 import rotp.core.client.ui.screen_jojomenu.TabCategory;
@@ -31,6 +35,9 @@ import net.minecraft.world.entity.player.Player;
 public class VampirismStatsScreen extends PlaceholderScreen {
     private static final ResourceLocation WINDOW = JojoMod.resLoc("textures/gui/paper_style/empty3.png");
     private static final int BAR_X = 14;
+    /** The new look's bar, its socket on the text's left edge; its label stands right of the icon, over the fill. */
+    private static final int STEEL_BAR_X = 34;
+    private static final int STEEL_LABEL_X = STEEL_BAR_X + SteelBars.FILL_START;
 
     public VampirismStatsScreen(Component title, TabCategory category, Tab tab) {
         super(title, category, tab, WINDOW);
@@ -62,10 +69,20 @@ public class VampirismStatsScreen extends PlaceholderScreen {
         Component bloodText = Component.translatable("jojo_ripples.vampirism.stats.blood",
                 String.format(Locale.ROOT, "%.1f / %.1f", currentBlood, maxBlood));
         int barY = y + 30;
-        PaperKit.text(gui, font, bloodText, windowX + BAR_X, barY - 11, PaperKit.INK);
+        boolean classic = UiLook.classic();
+        PaperKit.text(gui, font, bloodText, windowX + (classic ? BAR_X : STEEL_LABEL_X), barY - 11, PaperKit.INK);
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
-        Bars.renderHorizontalBar(gui.pose(), windowX + BAR_X, barY, bloodRatio, Bars.BAR_HORIZONTAL_FILL, VampirismPowerType.COLOR, 1.0F);
+        if (classic) {
+            Bars.renderHorizontalBar(gui.pose(), windowX + BAR_X, barY, bloodRatio, Bars.BAR_HORIZONTAL_FILL, VampirismPowerType.COLOR, 1.0F);
+        }
+        else {
+            int barX = windowX + STEEL_BAR_X;
+            SteelBars.renderStyled(gui.pose(), barX, barY, new BarLook(SteelBars.VAMPIRE, bloodRatio)
+                    .mark(BarLook.Mark.VAMPIRE_PIN).jewel(data.isHighOnBlood(localPlayer)));
+            SteelBars.renderSocket(gui.pose(), barX, barY, SteelBars.Socket.NORMAL, 0, PowerHud.VampireEnergy.ICON,
+                    SteelBars.iconTint(bloodRatio, false), SteelBars.Crossbar.NONE);
+        }
 
         int textY = barY + 20;
         textY = drawWrapped(gui, Component.translatable("jojo_ripples.vampirism.stats.full_power",

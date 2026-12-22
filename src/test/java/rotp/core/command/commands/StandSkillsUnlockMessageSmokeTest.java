@@ -11,6 +11,8 @@ import java.util.regex.Pattern;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
+import rotp.core.resource.SmallLocales;
+
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 
@@ -63,6 +65,10 @@ public final class StandSkillsUnlockMessageSmokeTest {
 					"commands.standskills.unlock.failed.multiple",
 					"commands.standskills.unlock.success.single",
 					"commands.standskills.unlock.success.multiple" }) {
+				// these are not kept complete: a key they lack shows in English
+				if (!lang.has(key) && SmallLocales.NAMES.contains(locale)) {
+					continue;
+				}
 				check(lang.has(key), locale + " lacks " + key);
 				check(argumentsUsed(lang.get(key).getAsString(), 2).equals(Set.of(0, 1)),
 						locale + " " + key + " must use the skill and the player (or count), and nothing more");

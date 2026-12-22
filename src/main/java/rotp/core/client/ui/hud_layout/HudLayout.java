@@ -184,7 +184,8 @@ public final class HudLayout {
 		HudPacker.Result result = spec != null ? packed() : null;
 		Placement.Fixed fixed = HudResolver.resolve(spec, defaultBox, spec != null ? entry(spec) : null, result, current);
 		String key = spec != null ? spec.id() : id;
-		PLACED.put(key, new Placed(frameNumber, pass, defaultBox, fixed.screenBox(), fixed.scale(), fixed.shown(), fixed.moved()));
+		PLACED.put(key, new Placed(frameNumber, pass, fixed.defaultBox(), fixed.screenBox(), fixed.scale(), fixed.shown(),
+				fixed.moved()));
 		if (!fixed.shown()) {
 			return Placement.HIDDEN;
 		}
@@ -247,24 +248,16 @@ public final class HudLayout {
 		return frame().ref(ref);
 	}
 
-	/**
-	 * How far right the boss bars are drawn this pass, to clear the top-left column where it reaches into their rows; 0
-	 * when they stay. Vanilla's move by it ({@link HudLayoutClient}), and so do the rows of a member with
-	 * {@link HudSpec.Builder#bossBarRows} through its placement; a boss-bar stack of an add-on's own adds it to its x.
-	 */
-	public static int bossBarShift() {
-		return packed().bossBarShift();
-	}
-
-	/** The boss-bar stack's box this pass where it is drawn: vanilla's bars and the members' boss-bar rows, moved. */
-	public static HudBox bossBars() {
-		return packed().bossBars();
-	}
-
 	/** Where packing put a stacked element's default box this pass (its shift), 0, 0 when it stayed. */
 	public static int[] packedShift(String id) {
 		HudSpec spec = spec(id);
 		return spec != null ? packed().shift(spec.id()) : new int[] {0, 0};
+	}
+
+	/** Whether packing gave the element its compact shape this pass ({@link HudSpec.Builder#compact}): it draws that one then. */
+	public static boolean compacted(String id) {
+		HudSpec spec = spec(id);
+		return spec != null && packed().compacted().contains(spec.id());
 	}
 
 	// the stored layout and the editor

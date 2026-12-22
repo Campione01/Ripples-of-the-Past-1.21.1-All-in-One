@@ -40,6 +40,8 @@ import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformRoster;
 import rotp.core.impl.stands.goldexperience.client.GoldExperienceLifeformsScreen;
 import rotp.core.powersystem.ability.Ability;
 
+import com.mojang.blaze3d.systems.RenderSystem;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.CommonComponents;
@@ -322,8 +324,11 @@ public class JojoMenuTabs {
 			StandPower standPower = getPowerForMenu(PowerClass.STAND);
 			Ability revert = standPower != null ? GoldExperienceLifeformRoster.revertAbility(standPower) : null;
 			if (revert != null) {
+				RenderSystem.enableBlend();
+				RenderSystem.defaultBlendFunc();
 				guiGraphics.blit(x, y, 0, 16, 16, StandSkinsLoader.getInstance().abilityIcons
 						.getAbilityIcon(revert, standPower, StandSkinsLoader.getCurSkin()));
+				RenderSystem.disableBlend();
 			}
 		}
 	}
@@ -416,10 +421,13 @@ public class JojoMenuTabs {
 		int strengthWidth = (int) (11.0F * data.getHamonStrengthLevel() / HamonData.MAX_STAT_LEVEL);
 		int controlWidth = (int) (11.0F * data.getHamonControlLevel() / HamonData.MAX_STAT_LEVEL);
 		int breathingWidth = (int) (11.0F * data.getBreathingLevel() / HamonData.MAX_BREATHING_LEVEL);
+		RenderSystem.enableBlend();
+		RenderSystem.defaultBlendFunc();
 		blitHamonIcon(gui, HAMON_SKILLS, x + 3, y, strengthWidth, 16, 229, 0, 22, 32);
 		blitHamonIcon(gui, HAMON_SKILLS, x + 3, y, controlWidth, 16, 229, 32, 22, 32);
 		blitHamonIcon(gui, HAMON_SKILLS, x + 3, y, breathingWidth, 16, 229, 64, 22, 32);
 		blitHamonIcon(gui, HAMON_SKILLS, x, y, 16, 16, 192, 0, 32, 32);
+		RenderSystem.disableBlend();
 	}
 
 	private static void renderHamonTechniqueIcon(GuiGraphics gui, int x, int y) {

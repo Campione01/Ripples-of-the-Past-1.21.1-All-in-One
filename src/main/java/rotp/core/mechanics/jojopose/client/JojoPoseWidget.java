@@ -8,6 +8,8 @@ import rotp.core.core.JojoMod;
 import rotp.core.mechanics.jojopose.ClJojoPosePacket;
 import rotp.core.mechanics.jojopose.JojoPoseSets.PoseRef;
 
+import com.mojang.blaze3d.systems.RenderSystem;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -36,7 +38,10 @@ public class JojoPoseWidget extends AbstractWidget {
 
 	@Override
 	protected void renderWidget(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
+		RenderSystem.enableBlend();
+		RenderSystem.defaultBlendFunc();
 		guiGraphics.blitSprite(SLOT, getX(), getY(), getWidth(), getHeight());
+		RenderSystem.disableBlend();
 		renderPosedPlayer(guiGraphics, getX(), getY(), getWidth(), getHeight(), ClientJojoPoseLoader.heldPose(pose));
 		if (isHoveredOrFocused()) {
 			guiGraphics.blitSprite(SELECTION, getX(), getY(), getWidth(), getHeight());

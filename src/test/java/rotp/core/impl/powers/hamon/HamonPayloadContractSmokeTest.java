@@ -394,14 +394,21 @@ public final class HamonPayloadContractSmokeTest {
 		String render = section(
 				screenSource,
 				"public void render(GuiGraphics gui",
-				"private void renderTiledBackground(");
+				"public void renderBackground(GuiGraphics gui");
 		int hideWidgets = render.indexOf("setAllButtonsVisible(false);");
-		int paper = render.indexOf("super.render(gui");
-		int background = render.indexOf("renderTiledBackground(gui");
+		int inheritedDraw = render.indexOf("super.render(gui");
 		int contentsDraw = screenSource.indexOf("renderScrollableContents(gui");
 		int abandonDraw = screenSource.indexOf("abandonButton.render(gui", contentsDraw);
-		check(hideWidgets >= 0 && paper > hideWidgets && background > paper,
+		check(hideWidgets >= 0 && inheritedDraw > hideWidgets,
 				"Hamon background pass must suppress the inherited widget draw");
+		String backgroundPass = section(
+				screenSource,
+				"public void renderBackground(GuiGraphics gui",
+				"private void renderTiledBackground(");
+		int world = backgroundPass.indexOf("super.renderBackground(gui");
+		int tile = backgroundPass.indexOf("renderTiledBackground(gui");
+		check(world >= 0 && tile > world && !render.contains("renderTiledBackground("),
+				"Hamon's tile must cover the world and lie under the window's frame, which render() draws");
 		check(contentsDraw >= 0 && abandonDraw > contentsDraw,
 				"scrolling Hamon abandon control must render after the contents");
 		String meditationClick = section(

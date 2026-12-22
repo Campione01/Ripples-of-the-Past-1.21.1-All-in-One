@@ -85,7 +85,7 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 			copyPosition(originEntity);
 			anchor = position();
 			SoulAscensionMotion.Course course = SoulAscensionMotion.course(SoulAscensionMotion.Obstacles.in(level), anchor,
-					originEntity.getYRot(), getSpan());
+					originEntity.yBodyRot, getSpan());
 			ascendYaw = course.ascendYaw();
 			slant = course.slant();
 			originEntity.setRemainingFireTicks(-20);
@@ -191,7 +191,7 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 		}
 	}
 
-	/** Which way the soul's body faces: back to the place of death, a player's also after its look (client only). */
+	/** Which way the soul's body faces: the way it ascends, a player's also after its look (client only). */
 	public float getBodyYaw(float partialTick) {
 		return Mth.rotLerp(partialTick, bodyYawO, bodyYaw);
 	}
@@ -260,7 +260,8 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 		}
 		else if (originUUID != null && level() instanceof ServerLevel serverLevel) {
 			Entity entity = serverLevel.getEntity(originUUID);
-			if (entity instanceof LivingEntity living) {
+			// this soul was saved: its player has left since, and comes back to a death screen that waits for no soul
+			if (entity instanceof LivingEntity living && !(living instanceof Player)) {
 				linkOrigin(living);
 			}
 		}
@@ -426,8 +427,10 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 		discard();
 	}
 
-	public void skipAscension() {
-		this.lifeSpan = 0;
+	/** Ends the soul before its time (server). */
+	void endEarly() {
+		restoreOriginCamera();
+		discard();
 	}
 
 	public void handleRotationPacket(float yRot, float xRot) {
@@ -516,7 +519,7 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 		this.anchor = new Vec3(buf.readDouble(), buf.readDouble(), buf.readDouble());
 		this.ascendYaw = buf.readFloat();
 		this.slant = buf.readFloat();
-		this.bodyYaw = SoulAscensionMotion.restingBodyYaw(ascendYaw);
+		this.bodyYaw = ascendYaw;
 		this.bodyYawO = bodyYaw;
 		setPos(pathPosition(true));
 		setOldPosAndRot();
