@@ -104,6 +104,61 @@ public final class AbilityIconSpritesCompatibilitySmokeTest {
 		checkSkillIconAgreesWithHud();
 		checkCancelArtFallsBackOnTheSkinsOwnStartArt();
 		checkMissingVariantIconShowsTheBase();
+		checkGeneTabShowsTheOpeningStandsIcon();
+	}
+
+	// D-P14A-05: Gold Experience Requiem's gene tab showed the missing texture: it asked for Gold Experience's icon by its
+	// file, which only GE's skins ship; Requiem's skins ship theirs under their own namespace
+	private static void checkGeneTabShowsTheOpeningStandsIcon() {
+		ResourceLocation gold = ResourceLocation.fromNamespaceAndPath("jojo_ripples", "gold_experience");
+		ResourceLocation requiem = ResourceLocation.fromNamespaceAndPath("geraddon", "ger_stand");
+		ResourceLocation anime = ResourceLocation.fromNamespaceAndPath("geraddon", "ger_anime");
+		ResourceLocation pack = ResourceLocation.fromNamespaceAndPath("geraddon", "ger_pack");
+		ResourceLocation bare = ResourceLocation.fromNamespaceAndPath("rotp_test", "test_stand");
+		// Requiem's gene ability takes the core ability type's namespace (useAbilityTypeResourceNamespace)
+		ResourceLocation gene = ResourceLocation.fromNamespaceAndPath("jojo_ripples", "gene_extract");
+		// the sprites the skins ship: GE's, and Requiem's in ger_stand, ger_pack, ger_manga_previous, ger_stand_previous
+		Set<String> sprites = Set.of("jojo_ripples:gold_experience/gene_extract", "geraddon:ger_stand/gene_extract",
+				"geraddon:ger_pack/gene_extract", "geraddon:ger_manga_previous/gene_extract",
+				"geraddon:ger_stand_previous/gene_extract");
+		checkEquals("geraddon:ger_stand/gene_extract", geneTab(gene, AbilityIconSprites.skinLevels(requiem, requiem, true), sprites),
+				"Requiem's gene tab shows Requiem's own icon");
+		checkEquals("geraddon:ger_stand/gene_extract", geneTab(gene, AbilityIconSprites.skinLevels(anime, requiem, false), sprites),
+				"a Requiem skin without the icon shows its Stand's");
+		checkEquals("geraddon:ger_pack/gene_extract", geneTab(gene, AbilityIconSprites.skinLevels(pack, requiem, false), sprites),
+				"a Requiem skin with the icon shows its own");
+		checkEquals("jojo_ripples:gold_experience/gene_extract", geneTab(gene, AbilityIconSprites.skinLevels(gold, gold, true), sprites),
+				"Gold Experience's gene tab shows its own icon");
+		checkEquals("jojo_ripples:gold_experience/gene_extract", geneTab(gene, AbilityIconSprites.skinLevels(bare, bare, true), sprites),
+				"a Stand whose skins ship no gene icon shows Gold Experience's");
+		checkEquals("jojo_ripples:gold_experience/gene_extract", AbilityIconSprites.ownOrStands(MISSING, "gene_extract", gold,
+				id -> sprites.contains(id.toString()) ? id.toString() : MISSING, MISSING), "a Stand without the ability shows Gold Experience's");
+		try (InputStream icon = AbilityIconSpritesCompatibilitySmokeTest.class.getResourceAsStream(
+				"/assets/jojo_ripples/stand_skins/gold_experience/assets/jojo_ripples/textures/ability/gene_extract.png")) {
+			check(icon != null, "Gold Experience's gene icon, the fallback, must be packaged");
+		}
+		catch (IOException exception) {
+			throw new AssertionError("Could not read Gold Experience's gene icon", exception);
+		}
+
+		// the screen asks the opening Stand's icon by the ability's name, no file of a fixed namespace (the atlas needs a client)
+		String screen;
+		try {
+			screen = Files.readString(Path.of(System.getProperty("user.dir"))
+					.resolve("src/main/java/rotp/core/client/ui/screen_jojomenu/GoldExperienceChooseLifeformScreen.java"));
+		}
+		catch (IOException exception) {
+			throw new AssertionError("Could not read GoldExperienceChooseLifeformScreen.java", exception);
+		}
+		int genes = screen.indexOf("case GENES ->");
+		check(genes >= 0 && screen.indexOf("getStandAbilityIcon(GoldExperienceExtractGeneAbility.SLOT", genes) > genes
+				&& !screen.contains("textures/ability/"), "the gene tab must show the opening Stand's own gene icon");
+	}
+
+	private static String geneTab(ResourceLocation spriteId, List<ResourceLocation> skinLevels, Set<String> sprites) {
+		java.util.function.Function<ResourceLocation, String> atlas = id -> sprites.contains(id.toString()) ? id.toString() : MISSING;
+		return AbilityIconSprites.ownOrStands(AbilityIconSprites.exactIcon(spriteId, skinLevels, atlas, MISSING), "gene_extract",
+				ResourceLocation.fromNamespaceAndPath("jojo_ripples", "gold_experience"), atlas, MISSING);
 	}
 
 	// R773: an add-on's back-shot or variant icon that does not exist (The World OH's ts_punch_back) showed the missing

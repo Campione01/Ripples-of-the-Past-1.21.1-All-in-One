@@ -24,11 +24,14 @@ import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.tooltip.DefaultTooltipPositioner;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import rotp.core.client.itemrender.ItemIconModels;
 import rotp.core.client.sound.resolvebgm.ResolveBgmChoice;
 import rotp.core.client.sound.resolvebgm.ResolveBgmPreview;
@@ -732,18 +735,38 @@ public final class ClassicConfigScreen extends Screen implements ConfigDialogPar
 		return Component.translatableWithFallback(mod + ".config.title", PaperUi.blockName(mod));
 	}
 
-	// the core's logo item; an add-on registers no icon here, so its first Stand's stands in
-	private static @Nullable ClassicWidgets.Decoration decoration(String mod) {
-		if (mod.equals(ClassicConfigLayout.CORE)) {
-			return ClassicWidgets.Decoration.item(ItemIconModels.makeIconItem(ItemIconModels.MOD_LOGO));
-		}
+	// the core's logo item; an add-on registers no icon here, so its first Stand's stands in, else its own first item, else
+	// the first letter of its name (ClassicConfigLayout.modMark)
+	private static ClassicWidgets.Decoration decoration(String mod) {
+		GuiIcon stand = mod.equals(ClassicConfigLayout.CORE) ? null : standIcon(mod);
+		ItemStack item = mod.equals(ClassicConfigLayout.CORE) || stand != null ? ItemStack.EMPTY : firstItem(mod);
+		return switch (ClassicConfigLayout.modMark(mod, stand != null, !item.isEmpty())) {
+			case LOGO -> ClassicWidgets.Decoration.item(ItemIconModels.makeIconItem(ItemIconModels.MOD_LOGO));
+			case STAND -> ClassicWidgets.Decoration.icon(stand);
+			case ITEM -> ClassicWidgets.Decoration.item(item);
+			case NAME -> ClassicWidgets.Decoration.text(Component.literal(
+					ClassicConfigLayout.nameMark(modTitle(mod).getString(), mod)));
+		};
+	}
+
+	private static @Nullable GuiIcon standIcon(String mod) {
 		StandSkinsLoader skins = StandSkinsLoader.getInstance();
 		if (skins == null) {
 			return null;
 		}
 		return JojoRegistries.DEFAULT_STANDS_REG.stream().filter(type -> type.getId().getNamespace().equals(mod))
 				.map(type -> skins.getDefaultSkin(type.getId())).filter(skin -> skin != null && skin.getStandIcon() != null)
-				.findFirst().map(skin -> ClassicWidgets.Decoration.icon(skin.getStandIcon())).orElse(null);
+				.findFirst().map(skin -> skin.getStandIcon()).orElse(null);
+	}
+
+	/** The add-on's first item in the order it registered them. */
+	private static ItemStack firstItem(String mod) {
+		for (Item item : BuiltInRegistries.ITEM) {
+			if (BuiltInRegistries.ITEM.getKey(item).getNamespace().equals(mod)) {
+				return new ItemStack(item);
+			}
+		}
+		return ItemStack.EMPTY;
 	}
 
 	/** StandSelectionButton: the Stand's icon, blue while its settings are shown. */

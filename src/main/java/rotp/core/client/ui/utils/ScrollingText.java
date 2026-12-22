@@ -1,10 +1,12 @@
 package rotp.core.client.ui.utils;
 
 import java.util.List;
+import java.util.stream.IntStream;
 
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.util.FormattedCharSequence;
+import rotp.core.client.textsymbols.sprite.IconGlyphsCache;
 
 public class ScrollingText {
 	public int x;
@@ -13,6 +15,8 @@ public class ScrollingText {
 	public int height;
 	public Scrolling scrolling;
 	protected List<FormattedCharSequence> textLines;
+	/** Each line's text top under the text's top, and last their height: a line holding a mouse icon has its room. */
+	protected int[] textTops = new int[1];
 	public int lineHeight = 9;
 	public int xOffset = 4;
 	public int yOffset = 3;
@@ -35,8 +39,21 @@ public class ScrollingText {
 	public void setText(List<FormattedCharSequence> textLines, float textScale) {
 		this.textLines = textLines;
 		this.textScale = textScale;
+		textTops = textLines != null
+				? LineRoom.textTops(textLines.stream().map(ScrollingText::codePoints).toList(), IconGlyphsCache::reach, lineHeight,
+						yOffset)
+				: new int[1];
 		scrolling.setContentsHeight(textLines != null
-				? yOffset + (int) Math.ceil(textLines.size() * lineHeight * textScale) + yOffset : 0);
+				? yOffset + (int) Math.ceil(textTops[textLines.size()] * textScale) + yOffset : 0);
+	}
+
+	private static int[] codePoints(FormattedCharSequence line) {
+		IntStream.Builder codePoints = IntStream.builder();
+		line.accept((index, style, codePoint) -> {
+			codePoints.add(codePoint);
+			return true;
+		});
+		return codePoints.build().toArray();
 	}
 
 	public void draw(int xOffset, int yOffset, GuiGraphics guiGraphics, Font font, int color, boolean dropShadow) {
@@ -47,13 +64,13 @@ public class ScrollingText {
 				guiGraphics.pose().translate(x + xOffset, y + yOffset, 0);
 				guiGraphics.pose().scale(textScale, textScale, 1);
 				for (int i = 0; i < textLines.size(); i++) {
-					guiGraphics.drawString(font, textLines.get(i), 0, lineHeight * i, color, dropShadow);
+					guiGraphics.drawString(font, textLines.get(i), 0, textTops[i], color, dropShadow);
 				}
 				guiGraphics.pose().popPose();
 			}
 			else {
 				for (int i = 0; i < textLines.size(); i++) {
-					guiGraphics.drawString(font, textLines.get(i), x + xOffset, y + yOffset + lineHeight * i, color, dropShadow);
+					guiGraphics.drawString(font, textLines.get(i), x + xOffset, y + yOffset + textTops[i], color, dropShadow);
 				}
 			}
 			scrolling.pop(guiGraphics);
