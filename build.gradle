@@ -1094,6 +1094,14 @@ tasks.register('standHudMountSmokeTest', JavaExec) {
     args 'mount'
 }
 
+tasks.register('soulClientFlowSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Verifies the dying player\'s own view, keys and death screen while their soul ascends.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.subsystems.soul.client.SoulClientFlowSmokeTest'
+}
+
 tasks.register('standHudOxygenSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies that the Stand oxygen overlays drop their cached art when a resource pack reload brings new bubbles.'
@@ -1676,6 +1684,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('standOxygenTankHudSmokeTest')
     dependsOn tasks.named('standHudMountSmokeTest')
     dependsOn tasks.named('standHudOxygenSmokeTest')
+    dependsOn tasks.named('soulClientFlowSmokeTest')
     dependsOn tasks.named('jojoConfigAssignmentFeedbackSmokeTest')
     dependsOn tasks.named('sewingScreenFitSmokeTest')
     dependsOn tasks.named('classicLookSmokeTest')

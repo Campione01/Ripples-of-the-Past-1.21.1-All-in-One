@@ -17,6 +17,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.subsystems.soul.SoulAscensionClientState;
 import rotp.core.subsystems.soul.SoulEntity;
 
+import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.DeathScreen;
@@ -29,6 +30,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent.InteractionKeyMappingTriggered;
+import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.event.RenderHandEvent;
 import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
@@ -40,6 +42,7 @@ public final class ControllerSoul {
 	private static final int SOUL_BAR_WIDTH = 152;
 	private static SoulEntity playerSoulEntity;
 	private static final SoulAscensionClientState STATE = new SoulAscensionClientState();
+	private static final SoulFirstPerson VIEW = new SoulFirstPerson();
 
 	private ControllerSoul() {}
 
@@ -49,6 +52,7 @@ public final class ControllerSoul {
 		if (mc.player == null) {
 			playerSoulEntity = null;
 			STATE.reset();
+			setView(mc);
 			return;
 		}
 
@@ -61,6 +65,36 @@ public final class ControllerSoul {
 					soulOnCamera.getId(), soulOnCamera.getYRot(), soulOnCamera.getXRot()));
 		}
 		mc.player.deathTime = STATE.keptDeathTime(playerDead, mc.player.deathTime);
+		setView(mc);
+	}
+
+	// a frame may come between the soul's camera and the next tick
+	@SubscribeEvent
+	public static void setViewForFrame(RenderFrameEvent.Pre event) {
+		setView(Minecraft.getInstance());
+	}
+
+	private static void setView(Minecraft mc) {
+		CameraType current = mc.options.getCameraType();
+		CameraType view = VIEW.view(seesFromSoul(mc), current);
+		if (view != current) {
+			mc.options.setCameraType(view);
+		}
+	}
+
+	/**
+	 * The perspective key does nothing while its player sees from the soul's eyes: vanilla reads it after this event.
+	 */
+	@SubscribeEvent
+	public static void dropPerspectiveKey(ClientTickEvent.Pre event) {
+		Minecraft mc = Minecraft.getInstance();
+		if (seesFromSoul(mc)) {
+			while (mc.options.keyTogglePerspective.consumeClick()) {}
+		}
+	}
+
+	private static boolean seesFromSoul(Minecraft mc) {
+		return mc.player != null && (STATE.followsSoul() || ownSoulOnCamera(mc) != null);
 	}
 
 	private static void updatePlayerSoul(Minecraft mc, boolean playerDead) {
