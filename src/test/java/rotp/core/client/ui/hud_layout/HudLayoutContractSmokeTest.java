@@ -86,7 +86,8 @@ public final class HudLayoutContractSmokeTest {
 	private static final int[][] EFFECTS = {{0, 0}, {3, 2}, {8, 0}};
 	private static final int[] BOSS_BARS = {0, 1, 2, 3};
 	private static final int SKILL_BAR_WIDTH = 201;
-	private static final int SKILL_BAR_HEIGHT = 3 * 22 + 11;
+	/** The general contract's skill bar: the attack and ability key rows ({@link #skillBarHeight}). */
+	private static final int SKILL_BAR_ROWS = 2;
 	private static final int NOTICE_LINES = 4;
 
 	private static final String HOTBAR = "minecraft:hotbar";
@@ -137,10 +138,10 @@ public final class HudLayoutContractSmokeTest {
 	/** The owner's screen pass: no overlap of the column and the boss bars is allowed. */
 	private static boolean strictColumn;
 	/**
-	 * The owner's screen pass: the skill bar as PowerHudControlsElement builds it, this many key rows (0: the fixed
-	 * {@link #SKILL_BAR_HEIGHT}) over the bar's line with its text line, and {@link #warningLines} under them.
+	 * The skill bar as PowerHudControlsElement builds it: this many key rows over the bar's line with its text line, and,
+	 * in the owner's screen pass, {@link #warningLines} under them.
 	 */
-	private static int skillBarRows;
+	private static int skillBarRows = SKILL_BAR_ROWS;
 	private static int warningLines;
 	/** The packing of the scenario {@link #run} checks. */
 	private static HudPacker.Result lastPacked;
@@ -310,7 +311,7 @@ public final class HudLayoutContractSmokeTest {
 		hostEye = false;
 		ledger = false;
 		numbersShown = true;
-		skillBarRows = 0;
+		skillBarRows = SKILL_BAR_ROWS;
 		warningLines = 0;
 		context = "";
 		strictColumn = false;
@@ -584,9 +585,6 @@ public final class HudLayoutContractSmokeTest {
 	 * hint, or the number keys while selecting) 11, and the warnings 4 under all that, 16 each (occupiedBox).
 	 */
 	static int skillBarHeight() {
-		if (skillBarRows == 0) {
-			return SKILL_BAR_HEIGHT;
-		}
 		int controls = skillBarRows * 22 + 8 + 22 + 11;
 		return warningLines > 0 ? controls + 4 + 16 * warningLines : controls;
 	}

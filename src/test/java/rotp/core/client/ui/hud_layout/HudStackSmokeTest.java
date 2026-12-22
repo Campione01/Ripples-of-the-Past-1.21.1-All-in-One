@@ -298,6 +298,18 @@ public final class HudStackSmokeTest {
 		check(at(packed, message.id()).equals(done), "with no room under the crosshair the lines stay: " + at(packed, message.id()));
 		HudBox unbounded = HudPacker.place(done, List.of(), List.of(speedBox), HudStack.MESSAGES);
 		check(unbounded.y() < crosshair.bottom(), "unbounded, the same move would take them over the crosshair: " + unbounded);
+		// the two-row skill bar that eight effect icons take down reaches the lines' place: they go right of the column
+		HudBox shorter = CoreHudLayout.hamonExerciseDone(crowded, 234);
+		HudSpec skillBar = member("jojo_ripples:skill_bar", HudStack.TOP_LEFT, HudTier.LAST,
+				CoreHudLayout.skillBarReserved(2 * 22 + 8 + 22 + 11, false).at(4, 60));
+		HudSpec held = member(message.id(), HudStack.MESSAGES, HudTier.TRANSIENT, shorter);
+		HudPacker.Result beside = pack(crowded, List.of(speed, skillBar, held));
+		check(at(beside, held.id()).equals(shorter.at(at(beside, skillBar.id()).right() + HudStack.MESSAGES.gap(), shorter.y())),
+				"the lines the crosshair holds on the skill bar's foot go right of it, the speed bar's foot still on them: "
+						+ at(beside, held.id()));
+		HudSpec right = member("rotp_x:right", HudStack.CROSSHAIR_RIGHT, HudTier.PERSISTENT, new HudBox(440, 140, 40, 20));
+		check(at(pack(crowded, List.of(speed, right, skillBar, held)), held.id()).equals(shorter),
+				"where going aside would cover what they did not, the lines stay");
 
 		HudFrameState roomy = frame(480, 270);
 		HudBox low = CoreHudLayout.hamonExerciseDone(roomy, 264);

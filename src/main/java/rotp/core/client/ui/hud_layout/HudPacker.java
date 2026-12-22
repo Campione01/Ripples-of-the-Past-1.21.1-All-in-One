@@ -23,8 +23,8 @@ import net.minecraft.client.AttackIndicatorStatus;
  * off them, moved right, never down, off the top-left column, and what of the column they still lie on where they had to
  * stop moved down under them (all of it where the column then still ends above what lies under it, else what starts
  * within their span); a top-centre or top-right member that going down would reach the crosshair moved sideways the
- * least it can to stay above it, else beside it as high as it can, else on under it; and the XP slot given to one
- * claimant.
+ * least it can to stay above it, else beside it as high as it can, else on under it; a line over the action bar that the
+ * crosshair holds on the top band moved sideways off it; and the XP slot given to one claimant.
  */
 public final class HudPacker {
 	/** Stand-ins for vanilla's own occupants of the XP slot. */
@@ -302,6 +302,9 @@ public final class HudPacker {
 				if (ROUND_CROSSHAIR.contains(stack) && !box.equals(start) && reachesCrosshair(box, crosshairArea(frame))) {
 					box = aside(start, box, against, placed, stack, frame);
 				}
+				else if (stack == HudStack.MESSAGES) {
+					box = lineAside(start, box, against, placed, topBand(placedIn), frame);
+				}
 				HudBox was = stack == HudStack.TOP_LEFT ? before.get(spec.id()) : null;
 				if (was != null && box.y() > was.y()) {
 					obstacles.add(HudBox.ofEdges(was.x(), was.y(), was.right(), box.y()));
@@ -383,16 +386,8 @@ public final class HudPacker {
 		List<HudBox> edges = new ArrayList<>(against);
 		edges.addAll(placed);
 		edges.add(area);
-		List<Integer> xs = new ArrayList<>();
-		for (HudBox edge : edges) {
-			if (!edge.isEmpty()) {
-				xs.add(edge.right() + stack.gap());
-				xs.add(edge.x() - stack.gap() - start.w());
-			}
-		}
-		xs.sort(Comparator.comparingInt((Integer x) -> Math.abs(x - start.x())).thenComparing(x -> -x));
 		HudBox beside = null;
-		for (int x : new LinkedHashSet<>(xs)) {
+		for (int x : sideways(start, edges, stack.gap())) {
 			if (x < 0 || x + start.w() > frame.width() || x == start.x()) {
 				continue;
 			}
@@ -414,6 +409,81 @@ public final class HudPacker {
 		List<HudBox> under = new ArrayList<>(against);
 		under.add(area);
 		return place(down, under, placed, stack, reach(stack, frame));
+	}
+
+	/**
+	 * Where a line over the action bar goes that its reach holds on the top band reaching down to it ({@code held}: the
+	 * top-left column on a 480x270 screen): the fewest pixels sideways, the right first, to where its move up from its
+	 * default place covers none of the {@code top} band's boxes and nothing the held place does not; where none does, where
+	 * it is held.
+	 */
+	private static HudBox lineAside(HudBox start, HudBox held, List<HudBox> against, List<HudBox> placed, List<HudBox> top,
+			HudFrame frame) {
+		if (!coversAny(held, top)) {
+			return held;
+		}
+		HudStack stack = HudStack.MESSAGES;
+		List<HudBox> edges = new ArrayList<>(against);
+		edges.addAll(placed);
+		for (int x : sideways(start, edges, stack.gap())) {
+			if (x < 0 || x + start.w() > frame.width() || x == start.x()) {
+				continue;
+			}
+			HudBox box = place(start.at(x, start.y()), against, placed, stack, reach(stack, frame));
+			if (!coversAny(box, top) && coversNoMore(box, held, against, placed, stack)) {
+				return box;
+			}
+		}
+		return held;
+	}
+
+	/** The boxes the top stacks placed. */
+	private static List<HudBox> topBand(Map<HudStack, List<HudBox>> placedIn) {
+		List<HudBox> boxes = new ArrayList<>();
+		for (HudStack stack : List.of(HudStack.TOP_LEFT, HudStack.TOP_CENTRE, HudStack.TOP_RIGHT)) {
+			boxes.addAll(placedIn.getOrDefault(stack, List.of()));
+		}
+		return boxes;
+	}
+
+	/**
+	 * The x of each place beside one of the {@code edges} by the gap, for a box at {@code start}: the fewest pixels from
+	 * it first, the right first.
+	 */
+	private static Set<Integer> sideways(HudBox start, List<HudBox> edges, int gap) {
+		List<Integer> xs = new ArrayList<>();
+		for (HudBox edge : edges) {
+			if (!edge.isEmpty()) {
+				xs.add(edge.right() + gap);
+				xs.add(edge.x() - gap - start.w());
+			}
+		}
+		xs.sort(Comparator.comparingInt((Integer x) -> Math.abs(x - start.x())).thenComparing(x -> -x));
+		return new LinkedHashSet<>(xs);
+	}
+
+	private static boolean coversAny(HudBox box, List<HudBox> boxes) {
+		for (HudBox other : boxes) {
+			if (box.overlaps(other)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Whether the box covers, or comes within the gap of, only what {@code held} does. */
+	private static boolean coversNoMore(HudBox box, HudBox held, List<HudBox> obstacles, List<HudBox> placed, HudStack stack) {
+		for (HudBox obstacle : obstacles) {
+			if (box.overlaps(obstacle) && !held.overlaps(obstacle)) {
+				return false;
+			}
+		}
+		for (HudBox other : placed) {
+			if (hits(box, other, stack) && !hits(held, other, stack)) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/** Whether the box ends on the screen, by the gap above each of {@code floors} it is over. */
