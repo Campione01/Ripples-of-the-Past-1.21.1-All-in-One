@@ -10,7 +10,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -48,7 +47,9 @@ import rotp.core.config.client.StandToggle;
  * classic look's boxes keep the same rules over fewer cases (classicLookKeepsTheContract). On the owner's screen and on a
  * 1080p one (480x270) both looks hold the core's elements with the add-ons' in the top band, everything a player can have at
  * once (ownerScreensHoldEverything); in every scene the top band stays above the crosshair. At 480x270 an element may lie on
- * another only where the screen has no room for it, which each such scene proves (noRoom). Writes
+ * another only where the screen has no room for it, which each such scene proves (noRoom). Known limits, which the packer
+ * does not keep off: the chat, the tab list and the scoreboard's sidebar (sidebarCovers measures a full one); and the
+ * classic look's warnings, which run on past the bar's column (skillBarWidth). Writes
  * build/reports/hud-layout/defaults.tsv and owner-640.tsv for review.
  */
 public final class HudLayoutContractSmokeTest {
@@ -197,7 +198,9 @@ public final class HudLayoutContractSmokeTest {
 	private static int noticeWidth;
 	private static int statWidth;
 	private static int doneWidth;
-	/** Two of the core's warnings, the longest and another, in each language the sample texts are measured in. */
+	private static final List<String> LANGUAGES = List.of("en_us", "zh_cn", "zh_tw", "ja_jp", "ko_kr", "fr_fr", "de_de", "es_es",
+			"ru_ru", "uk_ua");
+	/** What the core's abilities can warn of (LifeformBudgets, LifeformWarnings, Crazy Diamond's repair), by the language. */
 	private static final List<List<String>> WARNINGS = new ArrayList<>();
 	private static long checks;
 	private static long failures;
@@ -368,6 +371,7 @@ public final class HudLayoutContractSmokeTest {
 			review(report, name, specs, 1, 0, 3, 2, false, false);
 			review(report, name + "-overtime", specs, 1, 2, 8, 0, true, false);
 			review(report, name + "-bars3", specs, 3, 2, 3, 2, false, true);
+			sidebarCovers(specs);
 		}
 		classic = false;
 		ownerStand = OwnerStand.NONE;
@@ -384,14 +388,43 @@ public final class HudLayoutContractSmokeTest {
 		context = "";
 		System.out.println("Owner's screen 640x400: " + scenes + " scenes in both looks, and " + small + " at 480x270; "
 				+ own + " with bosses whose bars mods draw, at both and 640x360; " + (checks - before) + " checks");
-		NO_ROOM.forEach((what, count) -> {
-			System.out.println(what + " in " + count + " scenes");
-			int known = KNOWN_NO_ROOM.getOrDefault(what, 0);
-			if (count > known) {
-				fail(what + " in more than the known " + known + " scenes", count + " scenes");
+		NO_ROOM.forEach((what, limit) -> {
+			System.out.println(what + " in " + limit.scenes() + " scenes, " + limit.deepestPx() + " px deep at the most");
+			Limit known = KNOWN_NO_ROOM.getOrDefault(what, new Limit(0, 0));
+			if (limit.scenes() > known.scenes()) {
+				fail(what + " in more than the known " + known.scenes() + " scenes", limit.scenes() + " scenes");
+			}
+			if (limit.deepestPx() > known.deepestPx()) {
+				fail(what + " deeper than the known " + known.deepestPx() + " px", limit.deepestPx() + " px");
 			}
 		});
 		return report;
+	}
+
+	/**
+	 * What a server's sidebar at its fullest, 15 lines (Gui.displayScoreboardSidebar), covers at 640x400 of a Hamon user's HUD
+	 * with a Stand, two rows of effect icons and three boss bars: the last 7 px of the Stand's own effect icons, and the
+	 * Sugar Mountain ledger, which the icons push down into it. Nothing else.
+	 */
+	private static void sidebarCovers(List<HudSpec> specs) {
+		int bottom = 400 / 2 + 15 * 9 / 3;
+		HudBox sidebar = HudBox.ofEdges(640 - 3 - width("Diamonds mined: 1234") - 2, bottom - 15 * 9 - 10, 640 - 1, bottom);
+		ownerStand = OwnerStand.PLAIN;
+		warningLines = 2;
+		now = new Scenario(640, 400, Power.HAMON, true, true, AttackIndicatorStatus.CROSSHAIR, true, 8, 8, VANILLA_FIGHTS, true,
+				Status.HEARTS_AND_ARMOUR, false, Xp.NONE);
+		HudFrameState frame = frame(now);
+		for (boolean withLedger : new boolean[] {false, true}) {
+			ledger = withLedger;
+			Map<String, Integer> covered = new TreeMap<>();
+			placed(specs, frame, HudPacker.pack(frame, specs, HudSpec::visible, id -> false)).forEach((id, box) -> {
+				if (box.overlaps(sidebar)) {
+					covered.put(id, depth(box, sidebar));
+				}
+			});
+			check(covered.equals(withLedger ? Map.of(CoreHudLayout.STAND_EFFECTS, 7, LEDGER, 17) : Map.of(CoreHudLayout.STAND_EFFECTS, 7)),
+					"what a full sidebar " + sidebar + " covers, by px: " + covered + (classic ? " in the classic look" : ""));
+		}
 	}
 
 	/** One review scene of the owner's screen at 640x400, its boxes into {@code report}. */
@@ -662,8 +695,16 @@ public final class HudLayoutContractSmokeTest {
 							width(format(lang, "hamon.exercise.all.count.message2.4", "1")))));
 			// the stamina number at its widest for the most stamina, 1000 (BarReadout.width), or its resolve mode word
 			readoutWidth = Math.max(readoutWidth, Math.max(width("1000/1000"), width(format(lang, "ripples_hud.bar_readout.infinite"))));
-			WARNINGS.add(List.of(format(lang, "jojo.message.action_condition.ge_points_boss_empty"),
-					format(lang, "jojo.crazy_diamond_fix.warning", format(lang, "jojo_ripples.skill.barrage"))));
+		}
+		for (String language : LANGUAGES) {
+			JsonObject lang = lang(language);
+			String name = format(lang, "jojo_ripples.skill.barrage");
+			String refusal = "jojo.message.action_condition.";
+			WARNINGS.add(List.of(format(lang, refusal + "ge_points_above_cap", name, "90", "12"),
+					format(lang, refusal + "ge_points_over", "14", "12"), format(lang, refusal + "ge_points_boss_empty"),
+					format(lang, refusal + "ge_points_insufficient", name, "12", "11"),
+					format(lang, refusal + "ge_lifeform_humanoid", name), format(lang, refusal + "ge_gene_boss"),
+					format(lang, refusal + "ge_gene_needs_resolve"), format(lang, "jojo.crazy_diamond_fix.warning", name)));
 		}
 		check(strengthWidth > 0 && sunsetWidth > 0 && noticeWidth > 0 && statWidth > 0 && doneWidth > 0, "sample texts found");
 		check(readoutWidth == CoreHudLayout.READOUT_ROOM, "the stamina number's room is CoreHudLayout's: " + readoutWidth);
@@ -688,13 +729,17 @@ public final class HudLayoutContractSmokeTest {
 		return text.replace("%%", "%");
 	}
 
-	/** The advance of a glyph of vanilla's font: how many lines the game breaks a sentence into, which 6 px a glyph overrates. */
+	/**
+	 * The advance of a glyph of vanilla's font: how many lines the game breaks a sentence into, which 6 px a glyph overrates.
+	 * Of the Cyrillic letters only those wider than 6 are told apart.
+	 */
 	private static int glyph(int codePoint) {
 		if (codePoint >= 0x2E80) {
 			return 9;
 		}
 		return "!',.:;i|".indexOf(codePoint) >= 0 ? 2 : "`l".indexOf(codePoint) >= 0 ? 3 : " \"()*I[]t{}".indexOf(codePoint) >= 0 ? 4
-				: "<>fk".indexOf(codePoint) >= 0 ? 5 : "@~".indexOf(codePoint) >= 0 ? 7 : 6;
+				: "<>fk".indexOf(codePoint) >= 0 ? 5 : "@~\u0414\u0434\u0449\u044b".indexOf(codePoint) >= 0 ? 7
+				: "\u0428\u044e".indexOf(codePoint) >= 0 ? 8 : codePoint == 0x2014 ? 9 : 6;
 	}
 
 	private static int width(String text) {
@@ -767,40 +812,58 @@ public final class HudLayoutContractSmokeTest {
 
 	/**
 	 * PowerHudControlsElement: each key row 22, the bar's line 8 under them and 22 tall, in the classic look its text line 11
-	 * (the R775 look has it in the 8 px gap), and 4 under all that the warnings, 16 each, that do not stand beside the key
-	 * rows (occupiedBox, SkillBarWarnings): in the classic look all of them.
+	 * (the R775 look has it in the 8 px gap), and 4 under all that the warnings that do not stand beside the key rows
+	 * (occupiedBox, SkillBarWarnings): in the classic look all of them.
 	 */
 	static int skillBarHeight(int screenWidth) {
 		int controls = skillBarRows * 22 + 8 + 22 + (classic ? 11 : 0);
-		int under = warningLines - (classic ? 0 : warningsBeside(screenWidth));
-		return under > 0 ? controls + 4 + 16 * under : controls;
+		int under = warningsUnder(screenWidth);
+		return under > 0 ? controls + 4 + under : controls;
 	}
 
-	/** The slots of its widest row, or to where the warnings beside the key rows may reach (SkillBarWarnings.textRoom). */
+	/**
+	 * The slots of its widest row, or to where its warnings may reach (SkillBarWarnings). In the classic look the slots: its
+	 * warnings run on under the bar to the screen's end, over what is there, as the official port's do.
+	 */
 	private static int skillBarWidth(int screenWidth) {
 		int slots = ownerStand == OwnerStand.SOFT_AND_WET ? SOFT_AND_WET_BAR_WIDTH : SKILL_BAR_WIDTH;
-		int warnings = !classic && warningLines > 0 && warningsBeside(screenWidth) > 0
-				? Math.min(HudPacker.COLUMN_END, screenWidth / 2 - 20) - CoreHudLayout.SKILL_BAR_X : 0;
+		int warnings = !classic && warningLines > 0
+				? SkillBarWarnings.TEXT_X + SkillBarWarnings.textRoomUnder(CoreHudLayout.SKILL_BAR_X, screenWidth, false) : 0;
 		return Math.max(slots, warnings);
 	}
 
-	private static final Map<List<Integer>, Integer> BESIDE = new HashMap<>();
+	private static final Map<List<Object>, Integer> UNDER = new HashMap<>();
 
-	/** How many of the {@link #warningLines} the key rows hold beside them, two slots wide, in the language that holds fewest. */
-	private static int warningsBeside(int screenWidth) {
-		return BESIDE.computeIfAbsent(List.of(screenWidth, skillBarRows, warningLines), key -> {
+	/**
+	 * How high the {@link #warningLines} stand under the bar that the key rows, two slots wide, do not hold beside them: the
+	 * most over the languages and over which of the {@link #WARNINGS} they are.
+	 */
+	private static int warningsUnder(int screenWidth) {
+		return warningLines == 0 ? 0 : UNDER.computeIfAbsent(List.of(screenWidth, skillBarRows, warningLines, classic), key -> {
 			int rowsRight = CoreHudLayout.SKILL_BAR_X + 17 + 2 * PowerHudControlsElement.SLOT_WIDTH + 2;
-			int room = SkillBarWarnings.textRoom(rowsRight, screenWidth);
-			int fewest = room > 0 ? warningLines : 0;
-			for (List<String> texts : room > 0 ? WARNINGS : List.<List<String>>of()) {
-				int[] heights = texts.stream().limit(warningLines).mapToInt(text -> {
-					int[] points = text.codePoints().toArray();
-					return SkillBarWarnings.height(CjkWrap.lines(points, i -> points[i] >= 0x2E80 ? 9 : 6, room).size(), 9);
-				}).toArray();
-				fewest = Math.min(fewest, SkillBarWarnings.beside(heights, skillBarRows * 22));
+			int beside = classic ? 0 : SkillBarWarnings.textRoom(rowsRight, screenWidth);
+			int under = SkillBarWarnings.textRoomUnder(CoreHudLayout.SKILL_BAR_X, screenWidth, classic);
+			int most = 0;
+			for (List<String> texts : WARNINGS) {
+				for (String first : texts) {
+					for (String second : warningLines > 1 ? texts : List.of("")) {
+						if (second.equals(first)) {
+							continue;
+						}
+						List<String> shown = warningLines > 1 ? List.of(first, second) : List.of(first);
+						int held = beside > 0 ? SkillBarWarnings.beside(shown.stream().mapToInt(text -> warningHeight(text, beside)).toArray(),
+								skillBarRows * 22) : 0;
+						most = Math.max(most, shown.stream().skip(held).mapToInt(text -> warningHeight(text, under)).sum());
+					}
+				}
 			}
-			return fewest;
+			return most;
 		});
+	}
+
+	private static int warningHeight(String text, int room) {
+		int[] points = text.codePoints().toArray();
+		return SkillBarWarnings.height(CjkWrap.lines(points, i -> glyph(points[i]), room).size(), 9);
 	}
 
 	private static HudSpec spec(String id, HudBoxSource box, BooleanSupplier visible) {
@@ -856,11 +919,11 @@ public final class HudLayoutContractSmokeTest {
 		}
 	}
 
-	/** Clearing the other box would take the line over the action bar past the packer's reach, over the crosshair. */
+	/** Clearing the other box would take the line over the action bar past the packer's last limit, over the crosshair. */
 	private static boolean heldUnderCrosshair(Scenario scenario, Drawn a, Drawn b) {
 		Drawn line = MESSAGE_LINES.contains(a.id()) ? a : b;
 		Drawn other = line == a ? b : a;
-		int reach = HudPacker.reach(HudStack.MESSAGES, frame(scenario));
+		int reach = HudPacker.lastReach(frame(scenario));
 		return other.box().y() - HudStack.MESSAGES.gap() - line.box().h() < reach;
 	}
 
@@ -906,8 +969,9 @@ public final class HudLayoutContractSmokeTest {
 			}
 		}
 		topBandAboveCrosshair(scene, scenario);
-		noRoomHere.forEach(id -> NO_ROOM.merge("At " + w + "x" + h + (scenario.ownBars() ? " with a mod's own boss bars" : "")
-				+ " no room for " + id, 1, Integer::sum));
+		linesUnderTheCrosshairsArea(scene, scenario);
+		noRoomHere.forEach((id, deep) -> NO_ROOM.merge("At " + w + "x" + h
+				+ (scenario.ownBars() ? " with a mod's own boss bars" : "") + " no room for " + id, new Limit(1, deep), Limit::plus));
 		noRoomHere.clear();
 		if (overtimeRows > 0) {
 			overtimeRowsPlace(scene, scenario);
@@ -952,38 +1016,55 @@ public final class HudLayoutContractSmokeTest {
 		}
 	}
 
-	/** The scenes where an element has no room, by the screen and the element ({@link #noRoom}, {@link #topBandAboveCrosshair}). */
-	private static final Map<String, Integer> NO_ROOM = new TreeMap<>();
 	/**
-	 * In how many scenes an element may have no room: today's counts, each a known limit of the screen, none of which may grow.
-	 * The skill bar's at 480x270 in the R775 look are TWOH's alone, whose bar has three key rows: under three boss bars and a
-	 * power's bar it ends 12 px down the action bar's box, with its two overtime rows up to 50. In the classic look they are
-	 * any Stand's, with the official port's text line and warnings under the bar.
+	 * In how many scenes an element has no room, and at the most how deep it lies in what it covers there: the fewest px that
+	 * take the one off the other.
 	 */
-	private static final Map<String, Integer> KNOWN_NO_ROOM = Map.ofEntries(
-			Map.entry("At 427x240 no room for jojo_ripples:hamon_exercise_done", 5664),
-			Map.entry("At 427x240 no room for jojo_ripples:hamon_training", 288),
-			Map.entry("At 427x240 no room for jojo_ripples:skill_bar", 47520),
-			Map.entry("At 480x270 no room for jojo_ripples:hamon_exercise_done", 4986),
-			Map.entry("At 480x270 no room for jojo_ripples:hamon_training", 184),
-			Map.entry("At 480x270 no room for jojo_ripples:skill_bar", 43052),
-			Map.entry("At 480x270 no room for rotp_rokakaka:exchange_hint", 168),
-			Map.entry("At 480x270 no room for rotp_sex_pistols:revolver_ammo", 2704),
-			Map.entry("At 480x270 no room for rotp_t:hole_hint", 336),
-			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:hamon_exercise_done", 5588),
-			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:hamon_training", 1220),
-			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:notifications", 8),
-			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:skill_bar", 73160),
-			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:stand_toggles", 768),
-			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:sunset_clock", 600),
-			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_rokakaka:exchange_hint", 2690),
-			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_rokakaka:pairing_bar", 96),
-			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_sex_pistols:revolver_ammo", 7868),
-			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_spin:progress", 48),
-			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_t:hole_hint", 1976),
-			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_twoh:overtime_bars", 4224),
-			Map.entry("At 640x360 with a mod's own boss bars no room for rotp_t:hole_hint", 264));
-	private static final Set<String> noRoomHere = new HashSet<>();
+	private record Limit(int scenes, int deepestPx) {
+		Limit plus(Limit other) {
+			return new Limit(scenes + other.scenes, Math.max(deepestPx, other.deepestPx));
+		}
+	}
+
+	/** Where an element has no room, by the screen and the element ({@link #noRoom}, {@link #topBandAboveCrosshair}). */
+	private static final Map<String, Limit> NO_ROOM = new TreeMap<>();
+	/**
+	 * In how many scenes an element may have no room and how deep: today's, each a known limit of the screen, none of which
+	 * may grow. The skill bar's at 480x270 in the R775 look are TWOH's, whose bar has three key rows, 12 px deep and with its
+	 * two overtime rows 50, and those of a bar of two key rows with warnings under it, 19 px with the longest French or German
+	 * one and 54 with the longest two. In the classic look they are any Stand's, with the official port's text line and all
+	 * warnings under the bar, up to 56. Under boss bars that mods draw a bar without warnings may have no room either.
+	 */
+	private static final Map<String, Limit> KNOWN_NO_ROOM = Map.ofEntries(
+			Map.entry("At 427x240 no room for jojo_ripples:hamon_exercise_done", new Limit(5664, 45)),
+			Map.entry("At 427x240 no room for jojo_ripples:hamon_training", new Limit(288, 11)),
+			Map.entry("At 427x240 no room for jojo_ripples:skill_bar", new Limit(47520, 33)),
+			Map.entry("At 480x270 no room for jojo_ripples:hamon_exercise_done", new Limit(4986, 60)),
+			Map.entry("At 480x270 no room for jojo_ripples:hamon_training", new Limit(184, 22)),
+			Map.entry("At 480x270 no room for jojo_ripples:skill_bar", new Limit(58764, 56)),
+			Map.entry("At 480x270 no room for rotp_rokakaka:exchange_hint", new Limit(168, 15)),
+			Map.entry("At 480x270 no room for rotp_sex_pistols:revolver_ammo", new Limit(2704, 26)),
+			Map.entry("At 480x270 no room for rotp_t:hole_hint", new Limit(336, 23)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:hamon_exercise_done", new Limit(5588, 71)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:hamon_training", new Limit(1244, 76)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:notifications", new Limit(8, 29)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:skill_bar", new Limit(80488, 71)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:stand_toggles", new Limit(768, 15)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:sunset_clock", new Limit(600, 26)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_rokakaka:exchange_hint", new Limit(2690, 36)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_rokakaka:pairing_bar", new Limit(96, 6)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_sex_pistols:revolver_ammo", new Limit(7868, 26)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_spin:progress", new Limit(48, 19)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_t:hole_hint", new Limit(1976, 23)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_twoh:overtime_bars", new Limit(4224, 2)),
+			Map.entry("At 640x360 with a mod's own boss bars no room for rotp_t:hole_hint", new Limit(264, 72)));
+	/** The elements with no room in the scene at hand and how deep each lies, in px. */
+	private static final Map<String, Integer> noRoomHere = new HashMap<>();
+
+	/** The fewest px that take one of two overlapping boxes off the other. */
+	private static int depth(HudBox a, HudBox b) {
+		return Math.min(Math.min(a.right() - b.x(), b.right() - a.x()), Math.min(a.bottom() - b.y(), b.bottom() - a.y()));
+	}
 
 	/** What vanilla draws over the column's top. */
 	private static final Set<String> TOP_ROWS = Set.of(BOSS_BAR_ROWS, EFFECTS_ROWS);
@@ -1006,20 +1087,20 @@ public final class HudLayoutContractSmokeTest {
 		boolean after = false;
 		for (HudSpec spec : new HudSpec[] {first, second}) {
 			if (spec != null && spec.bossBarRows() && scenario.ownBars() && !roomAside(scene, scene.packed().defaults().get(spec.id()))) {
-				noRoomHere.add(spec.id());
+				noRoomHere.merge(spec.id(), depth(a.box(), b.box()), Math::max);
 				return true;
 			}
 			if (spec != null && spec.stack() != null && AFTER_COLUMN.contains(spec.stack()) && !spec.bossBarRows()) {
 				after = true;
 				if (noPlace(spec, scene)) {
-					noRoomHere.add(spec.id());
+					noRoomHere.merge(spec.id(), depth(a.box(), b.box()), Math::max);
 					return true;
 				}
 			}
 		}
 		HudSpec full = after ? null : columnFull(first, b, scene) ? first : columnFull(second, a, scene) ? second : null;
 		if (full != null) {
-			noRoomHere.add(full.id());
+			noRoomHere.merge(full.id(), depth(a.box(), b.box()), Math::max);
 		}
 		return full != null;
 	}
@@ -1080,6 +1161,11 @@ public final class HudLayoutContractSmokeTest {
 	 * hotbar; a line over the action bar between the crosshair's foot and its own height.
 	 */
 	private static boolean noPlace(HudSpec spec, Scene scene) {
+		return noPlace(spec, scene, HudPacker.lastReach(scene.frame()));
+	}
+
+	/** The same, a line over the action bar going up to {@code linesReach} at the most. */
+	private static boolean noPlace(HudSpec spec, Scene scene, int linesReach) {
 		HudFrameState frame = scene.frame();
 		HudBox crosshair = HudPacker.crosshairArea(frame);
 		HudBox start = scene.packed().defaults().get(spec.id());
@@ -1093,7 +1179,7 @@ public final class HudLayoutContractSmokeTest {
 					.map(member -> scene.packed().packed().get(member.id()))
 					.noneMatch(top -> top != null && at.x() < top.right() && top.x() < at.right() && at.y() < top.bottom());
 			case CROSSHAIR_BELOW -> at -> at.y() >= start.y() && scene.floors().stream().noneMatch(at::overlaps);
-			case MESSAGES -> at -> at.y() <= start.y() && at.y() >= HudPacker.reach(HudStack.MESSAGES, frame);
+			case MESSAGES -> at -> at.y() <= start.y() && at.y() >= linesReach;
 			default -> at -> true;
 		}) == null;
 	}
@@ -1148,8 +1234,25 @@ public final class HudLayoutContractSmokeTest {
 						? !roomAside(scene, scene.packed().defaults().get(spec.id())) : noPlace(spec, scene));
 				expect(noPlace, spec.id() + " reaches the crosshair with boss bars " + scenario.fight(), scenario);
 				if (noPlace) {
-					noRoomHere.add(spec.id());
+					// up over the crosshair's area or off it sideways; under it is no place for the top band
+					noRoomHere.merge(spec.id(), Math.min(box.bottom() - crosshair.y(),
+							Math.min(box.right() - crosshair.x(), crosshair.right() - box.x())), Math::max);
 				}
+			}
+		}
+	}
+
+	/**
+	 * A line over the action bar rises into what is drawn round the crosshair (the out-of-breath burst, the charge) only where
+	 * no place of its size is free under it or beside it.
+	 */
+	private static void linesUnderTheCrosshairsArea(Scene scene, Scenario scenario) {
+		HudBox crosshair = HudPacker.crosshairArea(scene.frame());
+		for (HudSpec spec : scene.specs()) {
+			HudBox box = spec.stack() == HudStack.MESSAGES ? scene.shown().get(spec.id()) : null;
+			if (box != null && box.overlaps(crosshair)) {
+				expect(noPlace(spec, scene, HudPacker.reach(HudStack.MESSAGES, scene.frame())),
+						spec.id() + " rises into the crosshair's area with a place free", scenario);
 			}
 		}
 	}
@@ -1358,8 +1461,10 @@ public final class HudLayoutContractSmokeTest {
 	}
 
 	/**
-	 * The R775 look's skill bar keeps no line it does not draw, and at 640x400 and 480x270 the longest warning stands beside
-	 * the key rows and adds nothing to its height; the classic look keeps the official port's line and rows under the bar.
+	 * The R775 look's skill bar keeps no line it does not draw, and at 640x400 any one warning stands beside the key rows in
+	 * every language and adds nothing to its height. At 480x270 three key rows hold any one too, two do not hold the longest
+	 * French and German ones of six lines: those stand under the bar in four. The classic look keeps the official port's line
+	 * and has the warnings under the bar, the longest in two lines.
 	 */
 	private static void skillBarKeepsItsHeight() {
 		for (int rows = 2; rows <= 3; rows++) {
@@ -1369,10 +1474,12 @@ public final class HudLayoutContractSmokeTest {
 				int bare = skillBarHeight(width);
 				check(bare == rows * 22 + 8 + 22, rows + " key rows and the bar's line at " + width + " wide: " + bare);
 				warningLines = 1;
-				check(skillBarHeight(width) == bare, "the longest warning stands beside " + rows + " key rows at " + width + " wide: "
+				int under = width == 480 && rows == 2 ? 4 + 4 * 9 - 1 : 0;
+				check(skillBarHeight(width) == bare + under, "the longest warning with " + rows + " key rows at " + width + " wide: "
 						+ skillBarHeight(width));
 				classic = true;
-				check(skillBarHeight(width) == bare + 11 + 4 + 16, "the classic look keeps its text line and the warning under it");
+				check(skillBarHeight(width) == bare + 11 + 4 + 2 * 9 - 1, "the classic look keeps its text line and the warning under it: "
+						+ skillBarHeight(width));
 				classic = false;
 			}
 		}

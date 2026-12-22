@@ -282,6 +282,12 @@ public final class SkillBarFramesSmokeTest {
 				&& SkillBarWarnings.textRoom(right, 960) == 156, "up to the end of the bars' column: " + SkillBarWarnings.textRoom(right, 640));
 		require(SkillBarWarnings.textRoom(right, 480) == 135, "short of the crosshair: " + SkillBarWarnings.textRoom(right, 480));
 		require(SkillBarWarnings.textRoom(right, 390) == 90 && SkillBarWarnings.textRoom(right, 388) == 0, "too little room is none");
+		require(SkillBarWarnings.textRoomUnder(4, 640, false) == 219 && 4 + 18 + 219 == right + 4 + 18 + SkillBarWarnings.textRoom(right, 640),
+				"under the bar they end where those beside the key rows do: " + SkillBarWarnings.textRoomUnder(4, 640, false));
+		require(SkillBarWarnings.textRoomUnder(4, 480, false) == 198 && SkillBarWarnings.textRoomUnder(4, 200, false) == 90,
+				"there too short of the crosshair, never under the least room: " + SkillBarWarnings.textRoomUnder(4, 480, false));
+		require(SkillBarWarnings.textRoomUnder(4, 640, true) == 618 && SkillBarWarnings.textRoomUnder(4, 480, true) == 458,
+				"in the classic look to the screen's end: " + SkillBarWarnings.textRoomUnder(4, 640, true));
 		require(SkillBarWarnings.height(1, 9) == 16 && SkillBarWarnings.height(2, 9) == 17 && SkillBarWarnings.height(5, 9) == 44,
 				"as high as the icon, or as the lines");
 		require(SkillBarWarnings.beside(new int[] {44}, 44) == 1 && SkillBarWarnings.beside(new int[] {45}, 44) == 0
@@ -291,9 +297,12 @@ public final class SkillBarFramesSmokeTest {
 				"level with the first row, higher where they need the room");
 		String hud = compact(source("client/ui/hud_power/PowerHudControlsElement.java"));
 		require(hud.contains("introom=UiLook.classic()||this.binds.isEmpty()?0:SkillBarWarnings.textRoom(rowsRight,screenWidth);")
-				&& hud.contains("inty=getY()+controlsHeight+4;for(Componentwarning:warningLines.subList(beside,warningLines.size())){"
-						+ "addWarning(font,getX(),y,SkillBarWarnings.ROW,"),
-				"the classic look's warnings stay under the bar, a row each");
+				&& hud.contains("introomUnder=SkillBarWarnings.textRoomUnder(getX(),screenWidth,UiLook.classic());"
+						+ "inty=getY()+controlsHeight+4;for(Componentwarning:warningLines.subList(beside,warningLines.size())){"
+						+ "List<FormattedCharSequence>lines=CjkText.split(font,warning,roomUnder);"
+						+ "intheight=SkillBarWarnings.height(lines.size(),font.lineHeight);"
+						+ "addWarning(font,getX(),y,height,lines);y+=height;}"),
+				"the classic look's warnings stay under the bar; all there are wrapped, the next one under the last line");
 	}
 
 	private static void verifyBarDrawsBothLooks() {

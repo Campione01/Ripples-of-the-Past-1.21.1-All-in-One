@@ -308,9 +308,13 @@ public final class HudStackSmokeTest {
 	private static void messagesStayUnderTheCrosshair() {
 		HudFrameState crowded = frame(480, 270).withStatus(49, 89);
 		HudBox crosshair = crowded.ref(HudRef.CROSSHAIR);
-		check(HudPacker.reach(HudStack.MESSAGES, crowded) == crosshair.bottom(), "the lines reach up to the crosshair's foot");
+		HudBox area = HudPacker.crosshairArea(crowded);
+		check(HudPacker.reach(HudStack.MESSAGES, crowded) == area.bottom() && area.bottom() > crosshair.bottom(),
+				"the lines reach up to what is drawn round the crosshair, not to its own foot: " + HudPacker.reach(HudStack.MESSAGES, crowded));
+		check(HudPacker.lastReach(crowded) == crosshair.bottom(), "at the last, to its own foot: " + HudPacker.lastReach(crowded));
 		HudFrameState indicator = crowded.withIndicator(AttackIndicatorStatus.CROSSHAIR);
-		check(HudPacker.reach(HudStack.MESSAGES, indicator) == HudRefs.crosshairIndicator(indicator).bottom(),
+		check(HudPacker.reach(HudStack.MESSAGES, indicator) == HudRefs.crosshairIndicator(indicator).bottom()
+				&& HudPacker.lastReach(indicator) == HudRefs.crosshairIndicator(indicator).bottom(),
 				"with the attack indicator under the crosshair, to the indicator's foot");
 		for (HudStack stack : HudStack.values()) {
 			check(stack == HudStack.MESSAGES || HudPacker.reach(stack, crowded) == HudPacker.NO_REACH, stack + " has no reach");
@@ -345,6 +349,22 @@ public final class HudStackSmokeTest {
 		HudSpec lines = member("jojo_ripples:hamon_exercise_done", HudStack.MESSAGES, HudTier.TRANSIENT, low);
 		HudPacker.Result stacked = pack(roomy, List.of(clock, lines));
 		check(at(stacked, lines.id()).bottom() == low.y() - 2, "with room under the crosshair the lines still go up by the gap");
+
+		// Rokakaka's hint over a line that ends 10 px under the out-of-breath burst, with no attack indicator: it does not
+		// rise into the burst while there is a place beside it; lines too wide for one go up into it, short of the crosshair
+		HudBox burst = CoreHudLayout.outOfBreath(roomy);
+		HudBox sign = new HudBox(195, burst.bottom() + 10, 90, 12);
+		HudSpec under = member("jojo_ripples:sunset_clock", HudStack.MESSAGES, HudTier.PERSISTENT, sign);
+		HudBox place = new HudBox(180, sign.y() - 3, 120, 17);
+		HudSpec hint = member("addon:exchange_hint", HudStack.MESSAGES, HudTier.TRANSIENT, place);
+		HudBox hinted = at(pack(roomy, List.of(under, hint)), hint.id());
+		check(sign.y() - 2 - 17 >= crosshair.bottom() && hinted.equals(place.at(burst.right() + 2, sign.y() - 2 - 17)),
+				"a hint pushed up goes beside the burst and not into it: " + burst + ": " + hinted);
+		HudBox broad = new HudBox(0, sign.y() - 3, 480, 17);
+		HudSpec across = member("addon:across", HudStack.MESSAGES, HudTier.TRANSIENT, broad);
+		HudBox raised = at(pack(roomy, List.of(under, across)), across.id());
+		check(raised.equals(broad.at(0, sign.y() - 2 - 17)) && raised.y() < burst.bottom(),
+				"lines with no place beside rise into the burst, under the crosshair's foot: " + raised);
 	}
 
 	// a top-centre or top-right stack piled down to the crosshair (the owner's 640x400 with three boss bars, TWOH's rows, the
@@ -684,6 +704,12 @@ public final class HudStackSmokeTest {
 		HudSpec wall = member("addon:wall", HudStack.TOP_RIGHT, HudTier.PERSISTENT, new HudBox(0, 145, 480, 30));
 		check(at(pack(frame, List.of(pairing, wall)), pairing.id()).equals(strip.at(165, 175 + 2)),
 				"with no place beside, where it went down to: " + at(pack(frame, List.of(pairing, wall)), pairing.id()));
+		// riding under water the action bar rises onto the countdown's own place, which nothing else pushes it off
+		HudFrameState riding = frame(480, 270).withStatus(49, 89);
+		HudBox text = riding.ref(HudRef.ACTION_BAR);
+		check(seconds.overlaps(text), "the raised action bar lies on the countdown's own place: " + text);
+		HudBox aside = at(pack(riding, List.of(countdown)), countdown.id());
+		check(aside.equals(seconds.at(text.right() + 2, seconds.y())), "the countdown goes beside it, the right first: " + aside);
 	}
 
 	// lines that the crosshair holds on the action bar or on a line before them go sideways to where they are clear, beside the

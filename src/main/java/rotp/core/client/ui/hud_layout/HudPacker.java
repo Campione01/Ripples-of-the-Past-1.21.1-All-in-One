@@ -233,7 +233,7 @@ public final class HudPacker {
 			case CROSSHAIR_LEFT -> coversAny(start, top) ? underTop(start, top, frame) : moved;
 			case CROSSHAIR_BELOW -> underAside(start, moved, against, placed, frame);
 			case BOTTOM_LEFT -> cornerAside(start, moved, against, placed, top, frame);
-			case MESSAGES -> lineAside(start, moved, against, placed, top, frame);
+			case MESSAGES -> lineAside(start, against, placed, top, frame);
 			default -> moved;
 		};
 	}
@@ -330,17 +330,18 @@ public final class HudPacker {
 	}
 
 	/**
-	 * Where a member under the crosshair goes that its move down ({@code down}) takes onto the action bar or the hotbar with
-	 * the status rows: the fewest pixels sideways, the right first, to where it ends above them, clear of what it keeps off;
-	 * where none does, to where it went down to.
+	 * Where a member under the crosshair goes that ends on the action bar or the hotbar with the status rows, moved down
+	 * ({@code down}) or in its own place under a raised action bar: the fewest pixels sideways, the right first, to where it
+	 * ends above or beside them, clear of what it keeps off; where none does, to where it went down to.
 	 */
 	private static HudBox underAside(HudBox start, HudBox down, List<HudBox> against, List<HudBox> placed, HudFrame frame) {
-		if (down.equals(start) || above(down, frame, 0)) {
+		if (above(down, frame, 0)) {
 			return down;
 		}
 		HudStack stack = HudStack.CROSSHAIR_BELOW;
 		List<HudBox> edges = new ArrayList<>(against);
 		edges.addAll(placed);
+		edges.add(frame.ref(HudRef.ACTION_BAR));
 		for (int x : sideways(start, edges, stack.gap())) {
 			if (x < 0 || x + start.w() > frame.width()) {
 				continue;
@@ -354,15 +355,27 @@ public final class HudPacker {
 	}
 
 	/**
-	 * Where a line over the action bar goes that its reach holds ({@code held}) on something it keeps off: the action bar (a
-	 * tall one on a 480x270 screen), the top band reaching down to it, a line before it. The fewest pixels sideways, the
-	 * right first, to where its move up from its default place, beside the crosshair as high as that, ends clear; where none
-	 * does and it is held on the action bar or on one of the {@code top} band, to where it covers neither and nothing the
-	 * held place does not; else where it is held.
+	 * Where a line over the action bar goes: up from its default place, under what is drawn round the crosshair
+	 * ({@link #reach}), else beside; only where neither is clear, up to the crosshair's own foot ({@link #lastReach}), else
+	 * beside by that limit.
 	 */
-	private static HudBox lineAside(HudBox start, HudBox held, List<HudBox> against, List<HudBox> placed, List<HudBox> top,
+	private static HudBox lineAside(HudBox start, List<HudBox> against, List<HudBox> placed, List<HudBox> top, HudFrame frame) {
+		HudStack stack = HudStack.MESSAGES;
+		HudBox line = lineAside(start, reach(stack, frame), against, placed, top, frame);
+		return clearOf(line, against, placed, stack) ? line : lineAside(start, lastReach(frame), against, placed, top, frame);
+	}
+
+	/**
+	 * The same with one {@code reach}. A line that it holds on something it keeps off (the action bar, a tall one on a 480x270
+	 * screen; the top band reaching down to it; a line before it) goes the fewest pixels sideways, the right first, to where
+	 * its move up from its default place, beside the crosshair as high as that, ends clear; where none does and it is held on
+	 * the action bar or on one of the {@code top} band, to where it covers neither and nothing the held place does not; else
+	 * where it is held.
+	 */
+	private static HudBox lineAside(HudBox start, int reach, List<HudBox> against, List<HudBox> placed, List<HudBox> top,
 			HudFrame frame) {
 		HudStack stack = HudStack.MESSAGES;
+		HudBox held = place(start, against, placed, stack, reach);
 		if (clearOf(held, against, placed, stack)) {
 			return held;
 		}
@@ -378,7 +391,7 @@ public final class HudPacker {
 				continue;
 			}
 			HudBox beside = start.at(x, start.y());
-			HudBox box = place(beside, against, placed, stack, crossesX(beside, area) ? reach(stack, frame) : area.y());
+			HudBox box = place(beside, against, placed, stack, crossesX(beside, area) ? reach : area.y());
 			if (clearOf(box, against, placed, stack)) {
 				return box;
 			}
@@ -513,13 +526,19 @@ public final class HudPacker {
 
 	/**
 	 * How far along its direction a member of the stack may be moved, as the farthest top (or left) of its box: the lines
-	 * over the action bar stay under the crosshair and its attack indicator, where a raised action bar or a tall bottom-left
-	 * corner leaves them no room below it.
+	 * over the action bar stay under the crosshair with what is drawn round it ({@link #crosshairArea}), where a raised action
+	 * bar or a tall bottom-left corner leaves them no room below it.
 	 */
 	static int reach(HudStack stack, HudFrame frame) {
-		if (stack != HudStack.MESSAGES) {
-			return NO_REACH;
-		}
+		return stack == HudStack.MESSAGES ? crosshairArea(frame).bottom() : NO_REACH;
+	}
+
+	/**
+	 * The last limit of the lines over the action bar, for those with no place under or beside the crosshair's area: the foot
+	 * of the crosshair itself and of its attack indicator. What is drawn round it (the out-of-breath burst, the charge) comes
+	 * and goes.
+	 */
+	static int lastReach(HudFrame frame) {
 		int foot = frame.ref(HudRef.CROSSHAIR).bottom();
 		if (frame.attackIndicatorAt() == HudRef.CROSSHAIR) {
 			foot = Math.max(foot, HudRefs.crosshairIndicator(frame).bottom());

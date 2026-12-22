@@ -884,10 +884,13 @@ public class PowerHudControlsElement extends HudElement {
 				y += heights[i];
 			}
 		}
+		int roomUnder = SkillBarWarnings.textRoomUnder(getX(), screenWidth, UiLook.classic());
 		int y = getY() + controlsHeight + 4;
 		for (Component warning : warningLines.subList(beside, warningLines.size())) {
-			addWarning(font, getX(), y, SkillBarWarnings.ROW, List.of(warning.getVisualOrderText()));
-			y += SkillBarWarnings.ROW;
+			List<FormattedCharSequence> lines = CjkText.split(font, warning, roomUnder);
+			int height = SkillBarWarnings.height(lines.size(), font.lineHeight);
+			addWarning(font, getX(), y, height, lines);
+			y += height;
 		}
 	}
 
