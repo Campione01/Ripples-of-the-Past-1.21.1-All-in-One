@@ -31,6 +31,7 @@ import rotp.core.client.ui.hud_power.BarReadout;
 import rotp.core.client.ui.hud_power.PowerHud;
 import rotp.core.client.ui.hud_power.ResolveLevelStrip;
 import rotp.core.client.ui.hud_power.ResolvePips;
+import rotp.core.client.ui.utils.CjkWrap;
 import rotp.core.config.client.StandToggle;
 
 /**
@@ -245,7 +246,7 @@ public final class HudLayoutContractSmokeTest {
 	// (a 1080p screen's automatic GUI scale)
 
 	/** One Stand: a plain one, or one whose add-on hangs its own element in the top-left column. */
-	enum OwnerStand { NONE, PLAIN, TWOH, CHOCOLATE_DISCO, TOMB_OF_THE_BOOM, TUBULAR_BELLS }
+	enum OwnerStand { NONE, PLAIN, TWOH, CHOCOLATE_DISCO, TOMB_OF_THE_BOOM, TUBULAR_BELLS, TUSK }
 
 	/** An add-on's player power instead of one of the core's four, with its own bar in the top-left column. */
 	enum AddonPower { NONE, SPIN, ULTIMATE_LIFEFORM, SPEEDWAGON }
@@ -261,16 +262,25 @@ public final class HudLayoutContractSmokeTest {
 	private static final String[][] OVERTIME_TITLES = {
 			{"en_us", "Dark Dimension \u00b7 12,345/s now \u00d70.1 \u00b7 120s left"},
 			{"zh_cn", "\u9ed1\u6697\u7ef4\u5ea6\u8d85\u65f6 \u00b7 \u6bcf\u79d2 12,345 \u00d70.1 \u00b7 \u5269 120 \u79d2"}};
+	private static final String HOLE_HINT = "rotp_t:hole_hint";
+	/** Tusk's longest hole hint in each language it ships, its keys at their defaults (zh_tw's is as wide as zh_cn's). */
+	private static final String[][] HOLE_HINTS = {
+			{"en_us", "Torso: WASD to move, Space to emerge fully, Left Control to return to the arm, use the skill to switch "
+					+ "holes, F5 to change view"},
+			{"zh_cn", "\u4e0a\u8eab\u63a2\u51fa\uff1aWASD \u79fb\u52a8\uff0cSpace \u5b8c\u5168\u7a7f\u51fa\uff0c"
+					+ "Left Control \u8fd4\u56de\u53f3\u624b\uff0c\u6280\u80fd\u5207\u6362\u5f39\u5b54\uff0cF5 \u5207\u6362\u89c6\u89d2"}};
 	private static OwnerStand ownerStand = OwnerStand.NONE;
 	private static AddonPower addonPower = AddonPower.NONE;
 	private static int progressRows;
 	private static boolean hostEye;
 	private static boolean ledger;
 	private static String overtimeTitle = OVERTIME_TITLES[0][1];
+	private static String holeHint = HOLE_HINTS[0][1];
 
 	/**
 	 * At 640x400 in both looks: each Stand with each player power (one at a time), Spin's progress rows, the Stand's range
-	 * and toggles, no boss bar to three and 0 to 2 of TWOH's overtime rows with their titles in each language TWOH ships,
+	 * and toggles, no boss bar to three and 0 to 2 of TWOH's overtime rows with their titles in each language TWOH ships
+	 * (Tusk's hole hint in each of its own),
 	 * the effect icons from none to two full rows, the Killer Queen eye and the Sugar Mountain ledger, the bar numbers on
 	 * and off, the skill bar at its real size (TWOH's three key rows, two for the others, the bar's line with its text line)
 	 * with no warning under it to two. The same scenes at 480x270. Returns the placed boxes of the review frames' scenes.
@@ -348,6 +358,9 @@ public final class HudLayoutContractSmokeTest {
 			List<HudSpec> specs = new ArrayList<>(coreSpecs());
 			specs.addAll(addonSpecs(look));
 			for (OwnerStand stand : OwnerStand.values()) {
+				if (look && stand == OwnerStand.TUSK) {
+					continue;
+				}
 				for (Power power : Power.values()) {
 					for (AddonPower addon : AddonPower.values()) {
 						if (power != Power.NONE && addon != AddonPower.NONE) {
@@ -357,7 +370,8 @@ public final class HudLayoutContractSmokeTest {
 							for (int column = 0; column < (stand == OwnerStand.NONE ? 1 : 4); column++) {
 								for (int bars = 0; bars <= 3; bars++) {
 									for (int overtime = 0; overtime <= (stand == OwnerStand.TWOH ? 2 : 0); overtime++) {
-										for (String[] title : overtime == 0 ? new String[][] {OVERTIME_TITLES[0]} : OVERTIME_TITLES) {
+										for (String[] title : stand == OwnerStand.TUSK ? HOLE_HINTS
+												: overtime == 0 ? new String[][] {OVERTIME_TITLES[0]} : OVERTIME_TITLES) {
 											for (int[] effects : OWNER_EFFECTS) {
 												for (int extras = 0; extras < 4; extras++) {
 													for (boolean numbers : look ? new boolean[] {true} : new boolean[] {true, false}) {
@@ -369,6 +383,7 @@ public final class HudLayoutContractSmokeTest {
 															togglesShown = (column & 2) != 0;
 															overtimeRows = overtime;
 															overtimeTitle = title[1];
+															holeHint = title[1];
 															hostEye = (extras & 1) != 0;
 															ledger = (extras & 2) != 0;
 															numbersShown = numbers;
@@ -377,7 +392,7 @@ public final class HudLayoutContractSmokeTest {
 															warningLines = warnings;
 															context = " " + stand + " " + addon + " rows " + rows + (rangeShown ? " range" : "")
 																	+ (togglesShown ? " toggles" : "") + " overtime " + overtime
-																	+ (overtime > 0 ? " " + title[0] : "") + (hostEye ? " eye" : "")
+																	+ (overtime > 0 || stand == OwnerStand.TUSK ? " " + title[0] : "") + (hostEye ? " eye" : "")
 																	+ (ledger ? " ledger" : "") + (numbers ? "" : " numbers-off")
 																	+ " skill bar " + skillBarHeight();
 															run(specs, new Scenario(width, height, power, stand != OwnerStand.NONE, true,
@@ -398,7 +413,32 @@ public final class HudLayoutContractSmokeTest {
 			}
 		}
 		overtimeTitle = OVERTIME_TITLES[0][1];
+		holeHint = HOLE_HINTS[0][1];
 		return scenes;
+	}
+
+	/**
+	 * TuskHudLayout.hintPlace in the R775 look on a screen under 1290 wide: lines centred right of the bars' column by 4 and 4
+	 * short of the screen's edge, a pixel apart, 4 under the row of every toggle, itself a pixel under the boss bars and the
+	 * effect icons it would lie on.
+	 */
+	private static HudBox holeHint(HudFrame frame) {
+		HudBox row = CoreHudLayout.standToggles(StandToggle.values().length);
+		for (HudRef above : new HudRef[] {HudRef.BOSS_BARS, HudRef.EFFECTS, HudRef.BOSS_BARS}) {
+			if (row.overlaps(frame.ref(above))) {
+				row = row.at(row.x(), frame.ref(above).bottom() + 1);
+			}
+		}
+		int left = CoreHudLayout.SKILL_BAR_X + CoreHudLayout.SKILL_BAR_BAND + 4;
+		int right = frame.width() - 4;
+		int[] points = holeHint.codePoints().toArray();
+		int lines = 0;
+		int widest = 0;
+		for (int[] line : CjkWrap.lines(points, i -> points[i] >= 0x2E80 ? 9 : 6, right - left)) {
+			lines++;
+			widest = Math.max(widest, width(new String(points, line[0], line[1] - line[0])));
+		}
+		return new HudBox((left + right) / 2 - widest / 2, row.bottom() + 4, widest, lines * 10 - 1);
 	}
 
 	/**
@@ -406,7 +446,7 @@ public final class HudLayoutContractSmokeTest {
 	 * wider of en_us and zh_cn at 6 px an ASCII glyph and 9 a CJK one: Spin's bar with its number's room (rotp_spin:energy)
 	 * and its progress rows (rotp_spin:progress), the Ultimate Lifeform's and Speedwagon's bars, TWOH's soul row and
 	 * overtime rows, the text lines Chocolate Disco, Tomb of the Boom and Tubular Bells hang at (251, 28), the Killer Queen
-	 * eye under the boss bars and the Sugar Mountain ledger on the effect icons' first row.
+	 * eye under the boss bars, Tusk's hole hint and the Sugar Mountain ledger on the effect icons' first row.
 	 */
 	private static List<HudSpec> addonSpecs(boolean look) {
 		List<HudSpec> specs = new ArrayList<>();
@@ -460,6 +500,9 @@ public final class HudLayoutContractSmokeTest {
 					return new HudBox(x < toggleRow.right() + 4 && x + 32 > toggleRow.x() - 4 ? toggleRow.right() + 4 : x, 4, 32, 32);
 				})
 				.visible(() -> hostEye).build());
+		// the R775 look only: the classic look keeps the add-on's old place, one line centred at y 8 whatever it covers
+		specs.add(HudSpec.builder(HOLE_HINT, "rotp_t").anchor(HudAnchor.TOP_CENTRE).stack(HudStack.TOP_CENTRE, HudTier.PERSISTENT)
+				.box(HudLayoutContractSmokeTest::holeHint).visible(() -> ownerStand == OwnerStand.TUSK && !look).build());
 		// SunsetHud.box: right-aligned on the first effect row, "Sunset in 05:20, unspent rewards 2"
 		specs.add(HudSpec.builder(LEDGER, "rotp_sugarmountain").anchor(HudAnchor.TOP_RIGHT)
 				.stack(HudStack.TOP_RIGHT, HudTier.PERSISTENT).box(frame -> {
