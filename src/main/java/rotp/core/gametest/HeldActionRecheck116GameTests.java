@@ -1165,7 +1165,7 @@ public final class HeldActionRecheck116GameTests {
 				// 1.16's Stand performed the shot in its tick after the fire
 				s.tick(1);
 				List<MRCrossfireHurricaneEntity> shots = helper.getLevel().getEntitiesOfClass(MRCrossfireHurricaneEntity.class,
-						s.user.getBoundingBox().inflate(16.0D));
+						s.user.getBoundingBox().inflate(16.0D), shot -> shot.getOwner() == s.stand);
 				helper.assertTrue(!shots.isEmpty(), "the fired Crossfire Hurricane charge (" + row + ") shot nothing: phase "
 						+ charge.getPhase());
 				shots.forEach(MRCrossfireHurricaneEntity::discard);

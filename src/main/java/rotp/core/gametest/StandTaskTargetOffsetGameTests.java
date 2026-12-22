@@ -2,8 +2,10 @@ package rotp.core.gametest;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import com.mojang.authlib.GameProfile;
@@ -38,6 +40,7 @@ import rotp.core.util.functions.MathUtil;
 import io.netty.buffer.Unpooled;
 
 import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.core.BlockPos;
@@ -47,6 +50,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -55,6 +59,7 @@ import net.minecraft.world.entity.animal.SnowGolem;
 import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.entity.item.PrimedTnt;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.Snowball;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
@@ -955,11 +960,50 @@ public final class StandTaskTargetOffsetGameTests {
 		client.standRotationTarget = received.standRotationTarget;
 	}
 
+	// left behind, a shot, what the recalled Stand held or a Stand its user has lost would lie in the searches of the tests next door
+	@GameTest(template = "empty", timeoutTicks = 20)
+	public static void aSceneTakesAwayWhatItMadeWhetherItsTestPassesOrFails(GameTestHelper helper) {
+		for (boolean passes : new boolean[] { true, false }) {
+			Set<Integer> before = entityIds(helper);
+			GameTestAssertException failure = null;
+			try {
+				withStand(helper, "star_platinum", scene -> {
+					scene.stand.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.COBBLESTONE, 3));
+					helper.assertTrue(helper.getLevel().addFreshEntity(new Snowball(helper.getLevel(), scene.stand)), "setup: could not add the snowball");
+					if (!passes) {
+						scene.power.setSummonedStand(null);
+						throw new GameTestAssertException("the test of this scene fails");
+					}
+				});
+			}
+			catch (GameTestAssertException e) {
+				failure = e;
+			}
+			helper.assertTrue(passes ? failure == null : failure != null && failure.getMessage().equals("the test of this scene fails"),
+					"setup: the scene that " + (passes ? "passes" : "fails") + " ended with " + failure);
+			Set<Integer> left = entityIds(helper);
+			left.removeAll(before);
+			helper.assertTrue(left.isEmpty(), "A scene whose test " + (passes ? "passed" : "failed") + " left behind "
+					+ left.stream().map(helper.getLevel()::getEntity).toList());
+		}
+		helper.succeed();
+	}
+
+	static Set<Integer> entityIds(GameTestHelper helper) {
+		Set<Integer> ids = new HashSet<>();
+		helper.getLevel().getAllEntities().forEach(entity -> ids.add(entity.getId()));
+		return ids;
+	}
+
 	interface StandCheck {
 		void check(Scene scene);
 	}
 
-	record Scene(GameTestHelper helper, Player user, StandPower power, StandEntity stand, List<Entity> spawned) {
+	record Scene(GameTestHelper helper, Player user, StandPower power, StandEntity stand, List<Entity> spawned, SceneEntities entities) {
+		<T extends Entity> List<T> made(Class<T> type) {
+			return entities.made(type);
+		}
+
 		Cow cow(Vec3 fromUser) {
 			return mob(EntityType.COW, fromUser);
 		}
@@ -1016,6 +1060,7 @@ public final class StandTaskTargetOffsetGameTests {
 		StandType type = JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc(id));
 		StandPower power = null;
 		List<Entity> spawned = new ArrayList<>();
+		SceneEntities entities = new SceneEntities(helper.getLevel());
 		try {
 			helper.assertTrue(type instanceof EntityStandType, "Missing the core entity Stand " + id);
 			PlayerClientBroadcastedSettings settings = user.getData(ModDataAttachmentTypes.PLAYER_BROADCASTED_SETTINGS.get());
@@ -1032,7 +1077,7 @@ public final class StandTaskTargetOffsetGameTests {
 			helper.assertTrue(type.summon(user, power), "Could not summon " + id);
 			StandEntity stand = power.getSummonedStandEntity();
 			helper.assertTrue(stand != null && stand.isFollowingUser(), "setup: the summoned " + id + " does not follow its user");
-			check.check(new Scene(helper, user, power, stand, spawned));
+			check.check(new Scene(helper, user, power, stand, spawned, entities));
 		}
 		finally {
 			if (power != null && power.isSummoned() && type != null) {
@@ -1040,6 +1085,7 @@ public final class StandTaskTargetOffsetGameTests {
 			}
 			spawned.forEach(Entity::discard);
 			user.discard();
+			entities.discard();
 		}
 	}
 

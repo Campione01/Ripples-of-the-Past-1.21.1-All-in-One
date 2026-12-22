@@ -79,7 +79,7 @@ public final class MagiciansRedCrossfireShoutGameTests {
 			StandEntity stand = power.getSummonedStandEntity();
 			charge.actionPerformStart();
 			List<MRCrossfireHurricaneEntity> shots = helper.getLevel().getEntitiesOfClass(MRCrossfireHurricaneEntity.class,
-					stand.getBoundingBox().inflate(16.0D));
+					stand.getBoundingBox().inflate(16.0D), shot -> shot.getOwner() == stand);
 			helper.assertTrue(!shots.isEmpty(), "The sneaking Crossfire Hurricane did not fire");
 			shots.forEach(MRCrossfireHurricaneEntity::discard);
 			helper.assertTrue(!said(sneaker, ModSoundEvents.AVDOL_CROSSFIRE_HURRICANE),

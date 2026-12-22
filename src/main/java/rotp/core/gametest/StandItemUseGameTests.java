@@ -8,6 +8,7 @@ import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import javax.imageio.ImageIO;
@@ -54,6 +55,7 @@ import rotp.core.subsystems.entity_useitem.StandItemUse;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestInfo;
 import net.minecraft.gametest.framework.GameTestListener;
@@ -150,7 +152,6 @@ public final class StandItemUseGameTests {
 						"The placement pick must follow the player when the camera moves to the Stand");
 			}
 			finally {
-				scene.clearBlocks();
 				level.setBlockAndUpdate(near.north(), oldPlacement);
 				level.setBlockAndUpdate(near, oldNear);
 				level.setBlockAndUpdate(far, oldFar);
@@ -170,7 +171,6 @@ public final class StandItemUseGameTests {
 			private void close() {
 				tracked.seenBy.remove(owner);
 				tracked.seenBy.remove(other);
-				scene.clearBlocks();
 				scene.close();
 				watcher.discard();
 			}
@@ -201,6 +201,7 @@ public final class StandItemUseGameTests {
 		}).thenIdle(30).thenExecute(() -> {
 			helper.assertTrue(shown(owner, scene.stand) == -1 && shown(other, scene.stand) == -1,
 					"Unchanged hands were sent again");
+			scene.entities.resume();
 			scene.power.getPowerType().forceUnsummon(scene.user, scene.power);
 			helper.assertTrue(scene.droppedBlocks() == 13, "The recalled Stand did not drop the shown thirteen blocks");
 		}).thenSucceed();
@@ -334,7 +335,6 @@ public final class StandItemUseGameTests {
 			}
 			finally {
 				tracked.seenBy.remove(owner);
-				scene.clearBlocks();
 			}
 		}
 		helper.succeed();
@@ -356,7 +356,6 @@ public final class StandItemUseGameTests {
 			}
 			finally {
 				returning.discard();
-				scene.clearBlocks();
 			}
 		}
 		helper.succeed();
@@ -370,16 +369,11 @@ public final class StandItemUseGameTests {
 					&& StandHeldItemLocks.set(scene.stand, InteractionHand.MAIN_HAND, lock, new ItemStack(Items.COBBLESTONE, 15)),
 					"Could not set up the locked copy");
 			scene.stand.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.COBBLESTONE, 4));
-			try {
-				scene.place(1, 15);
-				StandEntity loaded = (StandEntity) scene.stand.getType().create(scene.level());
-				loaded.load(scene.stand.saveWithoutId(new CompoundTag()));
-				helper.assertTrue(loaded.getMainHandItem().isEmpty() && loaded.getOffhandItem().is(Items.COBBLESTONE)
-						&& loaded.getOffhandItem().getCount() == 3, "The save promoted a locked copy or lost the free hand");
-			}
-			finally {
-				scene.clearBlocks();
-			}
+			scene.place(1, 15);
+			StandEntity loaded = (StandEntity) scene.stand.getType().create(scene.level());
+			loaded.load(scene.stand.saveWithoutId(new CompoundTag()));
+			helper.assertTrue(loaded.getMainHandItem().isEmpty() && loaded.getOffhandItem().is(Items.COBBLESTONE)
+					&& loaded.getOffhandItem().getCount() == 3, "The save promoted a locked copy or lost the free hand");
 		}
 		helper.succeed();
 	}
@@ -387,18 +381,13 @@ public final class StandItemUseGameTests {
 	@GameTest(template = "empty")
 	public static void removedHandsCannotTakeFromTheUser(GameTestHelper helper) {
 		try (Scene scene = new Scene(helper, "StandDeath")) {
-			try {
-				scene.equipBlocks(15);
-				scene.place(1, 14);
-				scene.user.setHealth(0);
-				scene.user.remove(Entity.RemovalReason.KILLED);
-				scene.stand.tick();
-				helper.assertTrue(scene.stand.isRemoved() && scene.droppedBlocks() == 14
-						&& scene.stand.getMainHandItem().isEmpty(), "The dead user's Stand lost or doubled the remainder");
-			}
-			finally {
-				scene.clearBlocks();
-			}
+			scene.equipBlocks(15);
+			scene.place(1, 14);
+			scene.user.setHealth(0);
+			scene.user.remove(Entity.RemovalReason.KILLED);
+			scene.stand.tick();
+			helper.assertTrue(scene.stand.isRemoved() && scene.droppedBlocks() == 14
+					&& scene.stand.getMainHandItem().isEmpty(), "The dead user's Stand lost or doubled the remainder");
 		}
 		try (Scene scene = new Scene(helper, "StandRemoval")) {
 			PlayerExternalContainers menus = PlayerExternalContainers.get(scene.user);
@@ -418,7 +407,6 @@ public final class StandItemUseGameTests {
 			}
 			finally {
 				menus.closeMenu(id);
-				scene.clearBlocks();
 			}
 		}
 		helper.succeed();
@@ -477,6 +465,7 @@ public final class StandItemUseGameTests {
 			throw e;
 		}
 		helper.runAfterDelay(25, () -> {
+			scene.entities.resume();
 			try {
 				helper.assertTrue(scene.stand.isUsingItem(), "The Stand let go of its bow before the release");
 				helper.assertTrue(AbilityInput.keyReleaseFromNetwork(InputKeyId.STAND_ITEM_RMB, scene.user, 1L)
@@ -629,6 +618,7 @@ public final class StandItemUseGameTests {
 	// nothing in its hands, nothing changes: the click stays the user's, whatever the skill list says and whatever the user aims at
 	@GameTest(template = "empty", timeoutTicks = 40)
 	public static void aStandWithEmptyHandsLeavesTheClickToItsUser(GameTestHelper helper) {
+		BlockPos trapdoor = new BlockPos(2, 2, 3);
 		try (Scene scene = new Scene(helper, "StandEmptyHands")) {
 			helper.assertTrue(scene.power.getCurTypeData().isSkillUnlocked(StandItemUse.SKILL), "Fixture: the skill is locked");
 			helper.assertTrue(!ServerSideLivingClick.isEntityHoldingAnItem(scene.stand), "Fixture: the Stand holds something");
@@ -637,7 +627,6 @@ public final class StandItemUseGameTests {
 			helper.assertTrue(!scene.stand.isUsingItem() && scene.stand.getCurStandAction() == null && !scene.holdsTheRightButton(),
 					"A Stand with nothing in its hands took the click: action " + scene.stand.getCurStandAction());
 			// aimed at nothing, empty hands do nothing with or without the packet's rule: only a click at something shows the rule at work
-			BlockPos trapdoor = new BlockPos(2, 2, 3);
 			helper.setBlock(trapdoor, Blocks.OAK_TRAPDOOR);
 			BlockPos at = helper.absolutePos(trapdoor);
 			BlockHitResult aimed = new BlockHitResult(Vec3.atCenterOf(at), Direction.UP, at, false);
@@ -649,6 +638,9 @@ public final class StandItemUseGameTests {
 			scene.stand.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.STICK));
 			scene.click(3L, aimed);
 			helper.assertTrue(!helper.getBlockState(trapdoor).getValue(TrapDoorBlock.OPEN), "Fixture: the aim of the click did not reach a Stand that holds something");
+		}
+		finally {
+			helper.setBlock(trapdoor, Blocks.AIR);
 		}
 		helper.succeed();
 	}
@@ -763,8 +755,57 @@ public final class StandItemUseGameTests {
 		throw new IllegalStateException("No source of " + file + " above " + Path.of("").toAbsolutePath());
 	}
 
+	// left behind, a shot or what the recalled Stand held would lie in the searches of the tests next door
+	@GameTest(template = "empty", timeoutTicks = 20)
+	public static void anItemUseSceneTakesAwayWhatItMadeWhetherItsTestPassesOrFails(GameTestHelper helper) {
+		for (boolean passes : new boolean[] { true, false }) {
+			Set<Integer> before = StandTaskTargetOffsetGameTests.entityIds(helper);
+			GameTestAssertException failure = null;
+			try (Scene scene = new Scene(helper, "StandLitter")) {
+				scene.stand.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.SHIELD));
+				helper.assertTrue(scene.level().addFreshEntity(new Snowball(scene.level(), scene.stand)), "Fixture: could not add the snowball");
+				helper.assertTrue(passes, "the test of this scene fails");
+			}
+			catch (GameTestAssertException e) {
+				failure = e;
+			}
+			helper.assertTrue(passes ? failure == null : failure != null && failure.getMessage().equals("the test of this scene fails"),
+					"Fixture: the scene that " + (passes ? "passes" : "fails") + " ended with " + failure);
+			Set<Integer> left = StandTaskTargetOffsetGameTests.entityIds(helper);
+			left.removeAll(before);
+			helper.assertTrue(left.isEmpty(), "A scene whose test " + (passes ? "passed" : "failed") + " left behind "
+					+ left.stream().map(helper.getLevel()::getEntity).toList());
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 20)
+	public static void aSceneThatEndsInALaterTickLeavesWhatOtherTestsMadeMeanwhile(GameTestHelper helper) {
+		Scene scene = new Scene(helper, "StandLater");
+		scene.stand.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.SHIELD));
+		helper.runAfterDelay(1, () -> {
+			Vec3 at = scene.stand.position();
+			ItemEntity theirs = new ItemEntity(scene.level(), at.x, at.y, at.z, new ItemStack(Items.COBBLESTONE));
+			try {
+				helper.assertTrue(scene.level().addFreshEntity(theirs), "Fixture: could not add the other test's item");
+				Set<Integer> before = StandTaskTargetOffsetGameTests.entityIds(helper);
+				before.remove(scene.stand.getId());
+				before.remove(scene.user.getId());
+				scene.close();
+				helper.assertTrue(!theirs.isRemoved(), "The scene took away what another test made after it began");
+				helper.assertTrue(StandTaskTargetOffsetGameTests.entityIds(helper).equals(before), "The scene left its shield behind");
+			}
+			finally {
+				scene.close();
+				theirs.discard();
+			}
+			helper.succeed();
+		});
+	}
+
 	private static final class Scene implements AutoCloseable {
 		final GameTestHelper helper;
+		final SceneEntities entities;
 		final FakePlayer user;
 		final StandPower power;
 		final StandEntity stand;
@@ -772,6 +813,7 @@ public final class StandItemUseGameTests {
 
 		Scene(GameTestHelper helper, String name) {
 			this.helper = helper;
+			entities = new SceneEntities(helper.getLevel());
 			user = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), name));
 			Vec3 at = Vec3.atCenterOf(helper.absolutePos(new BlockPos(2, 2, 2)));
 			user.moveTo(at.x, at.y, at.z);
@@ -798,20 +840,9 @@ public final class StandItemUseGameTests {
 			return helper.getLevel();
 		}
 
-		List<ItemEntity> nearbyBlocks() {
-			return level().getEntitiesOfClass(ItemEntity.class, stand.getBoundingBox().inflate(4),
-					drop -> drop.getItem().is(Items.COBBLESTONE));
-		}
-
 		int droppedBlocks() {
-			return nearbyBlocks().stream().mapToInt(drop -> drop.getItem().getCount()).sum();
-		}
-
-		void clearBlocks() {
-			for (InteractionHand hand : InteractionHand.values()) {
-				stand.setItemInHand(hand, ItemStack.EMPTY);
-			}
-			nearbyBlocks().forEach(ItemEntity::discard);
+			return entities.made(ItemEntity.class).stream().map(ItemEntity::getItem).filter(drop -> drop.is(Items.COBBLESTONE))
+					.mapToInt(ItemStack::getCount).sum();
 		}
 
 		void equipBlocks(int count) {
@@ -884,9 +915,11 @@ public final class StandItemUseGameTests {
 		public void close() {
 			if (closed) return;
 			closed = true;
+			entities.resume();
 			if (stand != null && stand.isUsingItem()) stand.stopUsingItem();
 			if (power.isSummoned()) power.getPowerType().forceUnsummon(user, power);
 			user.discard();
+			entities.discard();
 		}
 	}
 }

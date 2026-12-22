@@ -28,7 +28,6 @@ import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
 import rotp.core.customobjects.entity_projectile.ThrownBlockEntity;
 import rotp.core.gametest.StandTaskTargetOffsetGameTests.Scene;
-import rotp.core.gametest.StandTaskTargetOffsetGameTests.StandCheck;
 import rotp.core.impl.stands._entitybase.StandBlockTossAbility;
 import rotp.core.impl.stands._entitybase.StandEntityGrabAbility;
 import rotp.core.init.ModDataAttachmentTypes;
@@ -74,7 +73,6 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -114,7 +112,7 @@ public final class BlockTossGameTests {
 
 	@GameTest(template = "empty", timeoutTicks = 100)
 	public static void aHeldKeyThrowsTheBlockInTheStandsHand(GameTestHelper helper) {
-		withStand(helper, "star_platinum", scene -> {
+		StandTaskTargetOffsetGameTests.withStand(helper, "star_platinum", scene -> {
 			scene.stand().setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.DIRT, 3));
 			EntityActionInstance toss = press(scene);
 			for (int tick = 0; tick < CHARGE_TICKS; tick++) {
@@ -153,7 +151,7 @@ public final class BlockTossGameTests {
 	// the key let go during the charge: it charges on and throws, with no held pose between
 	@GameTest(template = "empty", timeoutTicks = 100)
 	public static void lettingGoDuringTheChargeThrowsWhenItEnds(GameTestHelper helper) {
-		withStand(helper, "star_platinum", scene -> {
+		StandTaskTargetOffsetGameTests.withStand(helper, "star_platinum", scene -> {
 			scene.stand().setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.COBBLESTONE, 3));
 			EntityActionInstance toss = press(scene);
 			tick(scene, 4);
@@ -172,7 +170,7 @@ public final class BlockTossGameTests {
 
 	@GameTest(template = "empty", timeoutTicks = 100)
 	public static void theThrowCostsOneBlockAndItsStamina(GameTestHelper helper) {
-		withStand(helper, "star_platinum", scene -> {
+		StandTaskTargetOffsetGameTests.withStand(helper, "star_platinum", scene -> {
 			scene.stand().setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.COBBLESTONE, 3));
 			StandPower power = scene.power();
 			power.setStamina(power.getMaxStamina());
@@ -196,7 +194,7 @@ public final class BlockTossGameTests {
 
 	@GameTest(template = "empty", timeoutTicks = 100)
 	public static void aCreativeUserKeepsTheBlock(GameTestHelper helper) {
-		withStand(helper, "star_platinum", scene -> {
+		StandTaskTargetOffsetGameTests.withStand(helper, "star_platinum", scene -> {
 			scene.user().getAbilities().instabuild = true;
 			scene.stand().setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.COBBLESTONE, 3));
 			press(scene);
@@ -212,7 +210,7 @@ public final class BlockTossGameTests {
 
 	@GameTest(template = "empty", timeoutTicks = 40)
 	public static void withoutABlockTheAbilityIsNotThereAndTheBarrageHasTheKey(GameTestHelper helper) {
-		withStand(helper, "star_platinum", scene -> {
+		StandTaskTargetOffsetGameTests.withStand(helper, "star_platinum", scene -> {
 			StandEntity stand = scene.stand();
 			helper.assertTrue(resolve(scene, TOSS) == null, "Empty hands have the toss");
 			helper.assertTrue(resolve(scene, "barrage") != null, "Empty hands lost the barrage");
@@ -250,7 +248,7 @@ public final class BlockTossGameTests {
 
 	@GameTest(template = "empty", timeoutTicks = 100)
 	public static void aBlockGoneDuringTheHoldThrowsNothing(GameTestHelper helper) {
-		withStand(helper, "star_platinum", scene -> {
+		StandTaskTargetOffsetGameTests.withStand(helper, "star_platinum", scene -> {
 			StandPower power = scene.power();
 			power.setStamina(power.getMaxStamina());
 			float stamina = power.getStamina();
@@ -302,7 +300,7 @@ public final class BlockTossGameTests {
 	// 1.16 stopHeldAction(true) checks once more before a released hold fires
 	@GameTest(template = "empty", timeoutTicks = 100)
 	public static void aStunnedStandThrowsNothingOnTheRelease(GameTestHelper helper) {
-		withStand(helper, "star_platinum", scene -> {
+		StandTaskTargetOffsetGameTests.withStand(helper, "star_platinum", scene -> {
 			StandEntity stand = scene.stand();
 			stand.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.COBBLESTONE, 2));
 			EntityActionInstance toss = press(scene);
@@ -319,7 +317,7 @@ public final class BlockTossGameTests {
 
 	@GameTest(template = "empty", timeoutTicks = 100)
 	public static void onlyThePressBeforeThePerformCutsItShort(GameTestHelper helper) {
-		withStand(helper, "star_platinum", scene -> {
+		StandTaskTargetOffsetGameTests.withStand(helper, "star_platinum", scene -> {
 			scene.stand().setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.COBBLESTONE, 2));
 			EntityActionAbility heavy = (EntityActionAbility) scene.power().getAbility("heavy_punch");
 			EntityActionInstance toss = press(scene);
@@ -336,7 +334,7 @@ public final class BlockTossGameTests {
 
 	@GameTest(template = "empty", timeoutTicks = 60)
 	public static void theBlockShattersOnAMobAndTheHitIsItsUsers(GameTestHelper helper) {
-		withStand(helper, "star_platinum", scene -> {
+		StandTaskTargetOffsetGameTests.withStand(helper, "star_platinum", scene -> {
 			ThrownBlockEntity block = throwOne(scene);
 			Cow cow = scene.cow(new Vec3(0.0D, 0.0D, 6.0D));
 			float health = cow.getHealth();
@@ -348,7 +346,7 @@ public final class BlockTossGameTests {
 			float damage = BASE_DAMAGE * JojoModConfig.getCommonConfigInstance(false).standDamageMultiplier.get().floatValue();
 			helper.assertTrue(Math.abs(health - cow.getHealth() - damage) < 0.01F, "The hit took " + (health - cow.getHealth()) + ", not " + damage);
 			helper.assertTrue(cow.getLastHurtByMob() == scene.user(), "The hit is not its user's: " + cow.getLastHurtByMob());
-			helper.assertTrue(made(scene, ItemEntity.class).isEmpty(), "The block came back as an item: " + made(scene, ItemEntity.class));
+			helper.assertTrue(scene.made(ItemEntity.class).isEmpty(), "The block came back as an item: " + scene.made(ItemEntity.class));
 		});
 		helper.succeed();
 	}
@@ -359,7 +357,7 @@ public final class BlockTossGameTests {
 	 */
 	@GameTest(template = "empty", timeoutTicks = 60)
 	public static void theBlockShattersOnABlockAndBreaksOnlyWhatTheRulesAllow(GameTestHelper helper) {
-		withStand(helper, "star_platinum", scene -> {
+		StandTaskTargetOffsetGameTests.withStand(helper, "star_platinum", scene -> {
 			ServerLevel level = helper.getLevel();
 			boolean rule = level.getGameRules().getBoolean(ModGamerules.BREAK_BLOCKS);
 			BlockPos wall = BlockPos.containing(scene.user().position().add(0.0D, 1.0D, 5.0D));
@@ -393,7 +391,7 @@ public final class BlockTossGameTests {
 	// the recall rule: what a Stand has sent out goes on, and its hit stays its user's
 	@GameTest(template = "empty", timeoutTicks = 60)
 	public static void aThrownBlockFliesOnAfterARecallAndStillHits(GameTestHelper helper) {
-		withStand(helper, "star_platinum", scene -> {
+		StandTaskTargetOffsetGameTests.withStand(helper, "star_platinum", scene -> {
 			ThrownBlockEntity block = throwOne(scene);
 			Cow cow = scene.cow(new Vec3(0.0D, 0.0D, 8.0D));
 			float health = cow.getHealth();
@@ -415,7 +413,7 @@ public final class BlockTossGameTests {
 	// the throw is a move of the Stand's own body: recalled before the block leaves, nothing flies and nothing is paid
 	@GameTest(template = "empty", timeoutTicks = 60)
 	public static void aRecallBeforeTheBlockLeavesStopsTheThrow(GameTestHelper helper) {
-		withStand(helper, "star_platinum", scene -> {
+		StandTaskTargetOffsetGameTests.withStand(helper, "star_platinum", scene -> {
 			StandPower power = scene.power();
 			power.setStamina(power.getMaxStamina());
 			float stamina = power.getStamina();
@@ -427,14 +425,14 @@ public final class BlockTossGameTests {
 			power.getPowerType().forceUnsummon(scene.user(), power);
 			helper.assertTrue(toss.isOver(), "The throw outlived the Stand: " + toss.getPhase());
 			helper.assertTrue(power.getStamina() == stamina, "A throw that never left cost stamina: " + stamina + " -> " + power.getStamina());
-			helper.assertTrue(made(scene, ThrownBlockEntity.class).isEmpty(), "A block flew from a recalled Stand");
+			helper.assertTrue(scene.made(ThrownBlockEntity.class).isEmpty(), "A block flew from a recalled Stand");
 		});
 		helper.succeed();
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 60)
 	public static void aFlyingBlockEndsByItsLifespanAndKeepsItsBlockThroughASave(GameTestHelper helper) {
-		withStand(helper, "star_platinum", scene -> {
+		StandTaskTargetOffsetGameTests.withStand(helper, "star_platinum", scene -> {
 			ThrownBlockEntity block = throwOne(scene, Items.DIRT);
 			ServerLevel level = helper.getLevel();
 			helper.assertTrue(block.getBlock().is(Blocks.DIRT), "Fixture: the block thrown is " + block.getBlock());
@@ -467,7 +465,7 @@ public final class BlockTossGameTests {
 	// the clip is mirrored: the arm that holds the block plays it, on the user's client too; a block the grab took comes in the off hand
 	@GameTest(template = "empty", timeoutTicks = 60)
 	public static void theArmThatHoldsTheBlockThrowsIt(GameTestHelper helper) {
-		withStand(helper, "star_platinum", scene -> {
+		StandTaskTargetOffsetGameTests.withStand(helper, "star_platinum", scene -> {
 			StandEntity stand = scene.stand();
 			stand.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.COBBLESTONE, 2));
 			EntityActionInstance right = press(scene);
@@ -506,7 +504,7 @@ public final class BlockTossGameTests {
 	 */
 	@GameTest(template = "empty", timeoutTicks = 40)
 	public static void theTossTakesTheHeldKeyFromTheBarrage(GameTestHelper helper) {
-		withStand(helper, "star_platinum", scene -> {
+		StandTaskTargetOffsetGameTests.withStand(helper, "star_platinum", scene -> {
 			scene.stand().setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.COBBLESTONE));
 			AbilityConditionCheck toss = resolve(scene, TOSS);
 			AbilityConditionCheck barrage = resolve(scene, "barrage");
@@ -658,7 +656,7 @@ public final class BlockTossGameTests {
 	// the same key on a Stand other than the first two: with empty hands the hold is the barrage, with a block the throw
 	@GameTest(template = "empty", timeoutTicks = 100)
 	public static void onAnotherStandTheBarrageKeepsTheKeyWithEmptyHands(GameTestHelper helper) {
-		withStand(helper, "the_world", scene -> {
+		StandTaskTargetOffsetGameTests.withStand(helper, "the_world", scene -> {
 			StandEntity stand = scene.stand();
 			helper.assertTrue(resolve(scene, TOSS) == null, "The World's empty hands have the toss");
 			AbilityConditionCheck barrage = resolve(scene, "barrage");
@@ -688,7 +686,7 @@ public final class BlockTossGameTests {
 	@GameTest(template = "empty", timeoutTicks = 40)
 	public static void anOldSaveOfAnyStandWithAGrabGetsIt(GameTestHelper helper) {
 		for (String id : WITH_THE_SKILL) {
-			withStand(helper, id, scene -> {
+			StandTaskTargetOffsetGameTests.withStand(helper, id, scene -> {
 				StandTypePersistentData data = scene.power().getCurTypeData();
 				scene.stand().setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.COBBLESTONE));
 				helper.assertTrue(data.isSkillUnlocked(TOSS) && resolve(scene, TOSS) != null, "A new " + id + " has no Block Toss");
@@ -780,23 +778,6 @@ public final class BlockTossGameTests {
 		throw new IllegalStateException("No source of " + file + " above " + Path.of("").toAbsolutePath());
 	}
 
-	/*
-	 * A scene that leaves nothing in the next cell, 6 blocks away, passed or failed: a recalled Stand drops what it holds, and a
-	 * thrown block flies on.
-	 */
-	private static void withStand(GameTestHelper helper, String id, StandCheck check) {
-		StandTaskTargetOffsetGameTests.withStand(helper, id, scene -> {
-			try {
-				check.check(scene);
-			}
-			finally {
-				scene.power().getPowerType().forceUnsummon(scene.user(), scene.power());
-				made(scene, ItemEntity.class).forEach(Entity::discard);
-				made(scene, ThrownBlockEntity.class).forEach(Entity::discard);
-			}
-		});
-	}
-
 	// the press as a client's goes on the server: the move resolved for the key, its check, then the key press
 	private static EntityActionInstance press(Scene scene) {
 		GameTestHelper helper = scene.helper();
@@ -862,12 +843,6 @@ public final class BlockTossGameTests {
 		AABB around = new AABB(scene.user().blockPosition()).inflate(16.0D);
 		return new ArrayList<>(scene.helper().getLevel().getEntitiesOfClass(ThrownBlockEntity.class, around,
 				block -> block.getOwner() == scene.stand()));
-	}
-
-	// a scene runs within one tick, so what was made after its Stand is its own, and other tests' items and blocks are older
-	private static <T extends Entity> List<T> made(Scene scene, Class<T> type) {
-		AABB around = new AABB(scene.user().blockPosition()).inflate(16.0D);
-		return scene.helper().getLevel().getEntitiesOfClass(type, around, entity -> entity.getId() > scene.stand().getId());
 	}
 
 	// the power resolves its keys once a tick (Power.updateAvailableMoves), and the test does not tick it

@@ -85,7 +85,8 @@ public final class CrazyDiamondStaminaTickGameTests {
 			user.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.DIRT, 4));
 			power.setStamina(41.0F);
 			EntityActionInstance shot = start(helper, user, power, stand, standAction, "block_bullet", false);
-			helper.assertTrue(!helper.getLevel().getEntitiesOfClass(CrazyDBlockBulletEntity.class, stand.getBoundingBox().inflate(16.0D)).isEmpty(),
+			helper.assertTrue(!helper.getLevel().getEntitiesOfClass(CrazyDBlockBulletEntity.class, stand.getBoundingBox().inflate(16.0D),
+					bullet -> bullet.getOwner() == stand).isEmpty(),
 					"setup: no block bullet was shot, phase " + shot.getPhase());
 			helper.assertTrue(power.getStamina() == 0.0F,
 					"1.16 paid 40 at perform start and 2 for the perform tick: a bar of 41 ends at 0, got " + power.getStamina());
