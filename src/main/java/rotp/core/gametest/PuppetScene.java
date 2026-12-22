@@ -134,16 +134,16 @@ final class PuppetScene {
 				&& SteeredMob.of(body).guide() == user;
 	}
 
-	/** Nothing of the puppet is left: on the body, on its user and on Hierophant Green. */
-	void assertReleased(LivingEntity body, @Nullable StandEntity hierophant, String way) {
+	/** Nothing of the puppet is left on the body and Hierophant Green; its user steers only {@code inHand}, null for nobody. */
+	void assertReleased(LivingEntity body, @Nullable StandEntity hierophant, @Nullable LivingEntity inHand, String way) {
 		boolean hidden = hierophant != null && LivingComponentPossession.getEntityPossessedBy(hierophant) != null;
 		var inside = LivingComponentPossession.getEntitiesPossessing(body);
 		helper.assertTrue(!HierophantPuppetAbility.hasPuppetUnderControl(power) && !hidden
-				&& (inside == null || inside.isEmpty()) && EntityComponentController.getControlTarget(user) == null
+				&& (inside == null || inside.isEmpty()) && EntityComponentController.getControlTarget(user) == inHand
 				&& EntityComponentController.getCurrentController(body) == null && SteeredMob.of(body) == null,
 				way + " must release all of it; still there: puppet " + HierophantPuppetAbility.hasPuppetUnderControl(power)
 						+ ", hidden " + hidden + ", in the body " + inside + ", user steers "
-						+ EntityComponentController.getControlTarget(user) + ", body steered by "
+						+ EntityComponentController.getControlTarget(user) + " and not " + inHand + ", body steered by "
 						+ EntityComponentController.getCurrentController(body));
 	}
 

@@ -22,6 +22,8 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.Pig;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.GameType;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -36,13 +38,13 @@ public final class HierophantPuppetStateGameTests {
 
 	@GameTest(template = "empty", timeoutTicks = 140)
 	public static void theKeyLetsAPuppetGoUnharmed(GameTestHelper helper) {
-		leaves(helper, 400, "The key", null, (scene, cow) -> scene.pressPuppetKey(null), (scene, cow) ->
+		leaves(helper, 400, "The key", null, true, (scene, cow) -> scene.pressPuppetKey(null), (scene, cow) ->
 				helper.assertTrue(cow.getHealth() == cow.getMaxHealth(), "Let go, the cow was hurt to " + cow.getHealth()));
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 140)
 	public static void withShiftItTearsItsWayOut(GameTestHelper helper) {
-		leaves(helper, 401, "The key with Shift", null, (scene, cow) -> {
+		leaves(helper, 401, "The key with Shift", null, true, (scene, cow) -> {
 			scene.user.setShiftKeyDown(true);
 			scene.pressPuppetKey(null);
 		}, (scene, cow) -> helper.assertTrue(cow.getHealth() == cow.getMaxHealth() - TEAR_DAMAGE,
@@ -51,30 +53,32 @@ public final class HierophantPuppetStateGameTests {
 
 	@GameTest(template = "empty", timeoutTicks = 140)
 	public static void aUserWhoWalksTooFarAwayLosesIt(GameTestHelper helper) {
-		leaves(helper, 402, "Too far away", "too_far",
-				(scene, cow) -> scene.user.moveTo(scene.user.getX(), scene.user.getY() + 60.0D, scene.user.getZ()), null);
+		leaves(helper, 402, "Too far away", "too_far", false, (scene, cow) -> {
+			double away = scene.hierophant().getMaxRangeForMovement(scene.user) + 5.0D;
+			scene.user.moveTo(scene.user.getX(), scene.user.getY() + away, scene.user.getZ());
+		}, null);
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 140)
 	public static void aDeadBodyIsLeft(GameTestHelper helper) {
-		leaves(helper, 403, "The body's death", null, (scene, cow) -> cow.kill(), null);
+		leaves(helper, 403, "The body's death", null, true, (scene, cow) -> cow.kill(), null);
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 140)
 	public static void aBodyThatIsNoLongerThereIsLeft(GameTestHelper helper) {
-		leaves(helper, 404, "An unloaded body", "body_gone",
+		leaves(helper, 404, "An unloaded body", "body_gone", false,
 				(scene, cow) -> cow.remove(Entity.RemovalReason.UNLOADED_TO_CHUNK), null);
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 140)
 	public static void aRecalledStandLeavesItsPuppet(GameTestHelper helper) {
-		leaves(helper, 405, "The recalled Stand", null,
+		leaves(helper, 405, "The recalled Stand", null, false,
 				(scene, cow) -> scene.power.getPowerType().forceUnsummon(scene.user, scene.power), null);
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 140)
 	public static void anotherStandsGripPullsItOutByTheMouth(GameTestHelper helper) {
-		leaves(helper, 406, "Another Stand's grip", "driven_out", (scene, cow) -> {
+		leaves(helper, 406, "Another Stand's grip", "driven_out", false, (scene, cow) -> {
 			CreatureScene.TestPlayer rescuer = scene.ground.player("Rescuer", cow.position().add(3.0D, 0.0D, 0.0D));
 			StandPower power = scene.ground.stand(rescuer, JojoMod.resLoc("star_platinum"), true);
 			StandEntity stand = power.getSummonedStandEntity();
@@ -114,9 +118,12 @@ public final class HierophantPuppetStateGameTests {
 		PuppetScene scene = new PuppetScene(helper, 408);
 		scene.user.pvp = false;
 		Pig ridden = scene.ground.mob(EntityType.PIG, scene.ground.at(3, 3), true);
-		CreatureScene.TestPlayer rider = scene.ground.player("Rider", scene.ground.at(3, 3));
+		// a fake player never rides
+		Player rider = GameTestPlayers.makeServerMockPlayer(helper, GameType.SURVIVAL);
+		rider.moveTo(ridden.position());
+		scene.ground.onClose(rider::discard);
 		CreatureScene.TestPlayer owner = scene.ground.player("Owner", scene.ground.at(-9, 0));
-		helper.assertTrue(rider.startRiding(ridden, true), "Fixture: nobody rides the pig");
+		helper.assertTrue(helper.getLevel().addFreshEntity(rider) && rider.startRiding(ridden, true), "Fixture: nobody rides the pig");
 		Mob boss = scene.ground.mob(EntityType.WARDEN, scene.ground.at(-3, 4), true);
 		Mob pet = scene.ground.tamed(EntityType.WOLF, owner, scene.ground.at(0, 5), true);
 		Mob far = scene.ground.mob(EntityType.COW, scene.ground.at(0, 13), true);
@@ -145,8 +152,8 @@ public final class HierophantPuppetStateGameTests {
 						+ LivingComponentAction.getComponent(scene.hierophant()).getAction());
 	}
 
-	private static void leaves(GameTestHelper helper, int lane, String way, String told, BiConsumer<PuppetScene, Mob> leave,
-			BiConsumer<PuppetScene, Mob> after) {
+	private static void leaves(GameTestHelper helper, int lane, String way, String told, boolean staysInHand,
+			BiConsumer<PuppetScene, Mob> leave, BiConsumer<PuppetScene, Mob> after) {
 		PuppetScene scene = new PuppetScene(helper, lane);
 		Mob cow = scene.ground.mob(EntityType.COW, scene.ground.at(0, 4), true);
 		StandEntity[] hierophant = new StandEntity[1];
@@ -155,7 +162,7 @@ public final class HierophantPuppetStateGameTests {
 			scene.user.actionBar.clear();
 			leave.accept(scene, cow);
 		}).thenExecuteAfter(3, () -> {
-			scene.assertReleased(cow, hierophant[0], way);
+			scene.assertReleased(cow, hierophant[0], staysInHand ? hierophant[0] : null, way);
 			helper.assertTrue(scene.user.getHealth() == scene.user.getMaxHealth(), way + " hurt the user");
 			helper.assertTrue(told != null ? scene.user.lastToldKey(TOLD + told) : scene.user.actionBar.isEmpty(),
 					way + " must tell the user " + told + "; they were told " + scene.user.actionBar);

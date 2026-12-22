@@ -63,9 +63,13 @@ public final class HierophantPuppetMovementGameTests {
 	@GameTest(template = "empty", timeoutTicks = 200)
 	public static void aSwimmerGoesUpAlongTheLookInWater(GameTestHelper helper) {
 		PuppetScene scene = new PuppetScene(helper, 412);
-		fillTank(scene);
 		Mob cod = scene.ground.mob(EntityType.COD, scene.ground.at(0, 4), true);
-		scene.steer(cod).thenExecute(() -> {
+		// the glass comes after Hierophant Green went in: behind it the cod would be out of its reach
+		scene.goInto(cod).thenExecute(() -> {
+			fillTank(scene);
+			cod.moveTo(scene.ground.at(0, 4));
+			scene.client = scene.new Client(cod);
+		}).thenExecute(() -> {
 			scene.client.look(SOUTH, -30.0F);
 			scene.client.hold(FORWARD);
 		}).thenExecuteFor(20, () -> scene.client.tick()).thenExecute(() -> {
