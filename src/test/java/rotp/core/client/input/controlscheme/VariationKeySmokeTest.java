@@ -448,7 +448,7 @@ public final class VariationKeySmokeTest {
 				"every scheme must follow a changed key");
 
 		String hud = squash(read(root.resolve(java + "client/ui/hud_power/PowerHudControlsElement.java")));
-		if (hud.contains("getHeldModifiers()")) {
+		if (hud.contains("getShownModifiers()")) {
 			check(hud.contains("InputModifier.VARIATION") && hud.contains("VariationKey.displayName()")
 							&& !hud.contains(squash("modifier == KeyModifier.ALT && VariationKey.modifier() != KeyModifier.ALT")),
 					"the HUD names the configured Variation route and retains physical Alt");

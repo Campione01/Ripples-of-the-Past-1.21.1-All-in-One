@@ -559,7 +559,7 @@ public class PowerHudControlsElement extends HudElement {
 		
 		InputHandler modInput = InputHandler.getInstance();
 		// each key and slot shows the route its press takes (InputsByKeyModifier#resolveModifier): Variation or a chord
-		HeldModifiers held = modInput.getHeldModifiers();
+		HeldModifiers held = modInput.getShownModifiers();
 
 		// separate keybinds
 		Map<ClientKey, InputsByKeyModifier> binds = curGroup.getBinds();

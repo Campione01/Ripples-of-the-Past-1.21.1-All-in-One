@@ -1451,6 +1451,12 @@ public class InputHandler {
 		return getHeldModifiers(modifiersQueue);
 	}
 
+	/** The modifiers the skill bar shows its slots for: none while the keys go to a text or a screen (Ctrl+C in the chat). */
+	@ApiStatus.Internal
+	public HeldModifiers getShownModifiers() {
+		return keysReachGame() ? getHeldModifiers() : HeldModifiers.NONE;
+	}
+
 	// A modifier whose release never came stays held and every key bound without it misses (the wheel after an Alt-Tab
 	// with Ctrl held). All of them go with the window's focus; as a screen opens or closes, those no longer down go, as
 	// vanilla's KeyMapping.releaseAll and setAll follow a screen.

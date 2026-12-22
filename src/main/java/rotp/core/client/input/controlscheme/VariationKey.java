@@ -83,6 +83,8 @@ public final class VariationKey {
 
 	@ApiStatus.Internal
 	public record HeldModifiers(KeyModifier physical, boolean variationHeld, boolean variationLast) {
+		public static final HeldModifiers NONE = new HeldModifiers(KeyModifier.NONE, false, false);
+
 		public InputModifier primary() {
 			return variationLast ? InputModifier.VARIATION : InputModifier.of(physical);
 		}
