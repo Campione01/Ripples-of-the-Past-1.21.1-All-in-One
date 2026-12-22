@@ -30,6 +30,7 @@ public final class HudStackSmokeTest {
 		bottomLeftKeepsOffTheHotbar();
 		messagesStayUnderTheCrosshair();
 		theColumnGoesUnderVanillasBossBars();
+		aBossBarsRoomIsItsBarOrTheRowsItsModAsksFor();
 		bossBarRowsStandUnderVanillas();
 		bossBarRowsGoAsideWhereTheColumnHasNoRoom();
 		whatComesAndGoesMovesNothingThatStays();
@@ -383,6 +384,22 @@ public final class HudStackSmokeTest {
 				"a member whose own place lies on the area stays there");
 		HudSpec shorter = member("rotp_x:short", HudStack.TOP_CENTRE, HudTier.PERSISTENT, new HudBox(251, 28, 92, 100));
 		check(at(pack(owner, List.of(shorter, rows)), rows.id()).y() == 132, "one pushed short of it stays by the gap");
+	}
+
+	// one that a mod cancels and draws itself keeps the room of its frame, up to 280 wide and down to the next bar; one
+	// cancelled with no rows asked for draws nothing there
+	private static void aBossBarsRoomIsItsBarOrTheRowsItsModAsksFor() {
+		check(HudBox.ofEdges(229, 3, 411, 17).equals(HudRefs.bossBar(229, 12, 60, false, 19)), "vanilla's bar and the name over it");
+		check(HudBox.ofEdges(170, 3, 470, 17).equals(HudRefs.bossBar(229, 12, 300, false, 19)), "a name wider than the bar");
+		check(HudBox.ofEdges(229, 3, 411, 17).equals(HudRefs.bossBar(229, 12, 60, false, 46)),
+				"not cancelled it is vanilla's, however far the next one is");
+		check(HudBox.ofEdges(180, 3, 460, 37).equals(HudRefs.bossBar(229, 12, 60, true, 25)), "a mod's own bar, down to the next one");
+		check(HudBox.ofEdges(180, 3, 460, 58).equals(HudRefs.bossBar(229, 12, 60, true, 46)), "a higher one");
+		check(HudRefs.bossBar(229, 12, 60, true, 0) == null, "a cancelled bar that asks for no room");
+		HudBox stamina = CoreHudLayout.staminaReserved(CoreHudLayout.READOUT_ROOM);
+		HudSpec bar = member("jojo_ripples:stamina", HudStack.TOP_LEFT, HudTier.PERSISTENT, stamina);
+		HudFrameState wither = frame(640, 360).withBossBars(HudRefs.bossBar(229, 12, 60, true, 46));
+		check(at(pack(wither, List.of(bar)), bar.id()).y() == 59, "the stamina bar goes under a Wither's frame of a mod's own");
 	}
 
 	private static HudFrameState vanillaBars(int width, int height, int bars) {

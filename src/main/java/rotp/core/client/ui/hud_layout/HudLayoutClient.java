@@ -1,8 +1,12 @@
 package rotp.core.client.ui.hud_layout;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import javax.annotation.Nullable;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.api.distmarker.Dist;
@@ -23,15 +27,14 @@ import rotp.core.core.JojoMod;
  */
 @EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
 public final class HudLayoutClient {
-	@Nullable private static HudBox bossBarsThisFrame;
+	private static final List<CustomizeGuiOverlayEvent.BossEventProgress> BOSS_BARS = new ArrayList<>();
 
 	private HudLayoutClient() {}
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public static void startFrame(RenderGuiEvent.Pre event) {
 		Minecraft mc = Minecraft.getInstance();
-		LiveHudFrame.bossBars = bossBarsThisFrame;
-		bossBarsThisFrame = null;
+		LiveHudFrame.bossBars = lastFramesBossBars(mc.font);
 		PowerHud.prepareFrame();
 		HudLayout.beginFrame(LiveHudFrame.capture(mc));
 	}
@@ -43,16 +46,28 @@ public final class HudLayoutClient {
 		LiveHudFrame.rightHeight = gui.rightHeight;
 	}
 
-	/** Vanilla's boss bars stay where vanilla draws them; the layout keeps off that place in the next frame. */
-	@SubscribeEvent(priority = EventPriority.LOWEST)
+	/**
+	 * The boss bars stay where they are drawn; the layout keeps off that place in the next frame. The event is only kept here:
+	 * whether a mod draws the bar itself, and how high, may be settled after this listener, by another one of its priority or
+	 * where vanilla reads the answer.
+	 */
+	@SubscribeEvent(priority = EventPriority.LOWEST, receiveCanceled = true)
 	public static void bossBar(CustomizeGuiOverlayEvent.BossEventProgress event) {
-		Minecraft mc = Minecraft.getInstance();
-		int nameWidth = mc.font.width(event.getBossEvent().getName());
-		int centre = event.getGuiGraphics().guiWidth() / 2;
-		HudBox bar = new HudBox(event.getX(), event.getY(), HudRefs.HOTBAR_WIDTH, 5);
-		HudBox name = new HudBox(centre - nameWidth / 2, event.getY() - 9, nameWidth, 9);
-		HudBox both = bar.union(name);
-		bossBarsThisFrame = bossBarsThisFrame == null ? both : bossBarsThisFrame.union(both);
+		BOSS_BARS.add(event);
+	}
+
+	@Nullable
+	private static HudBox lastFramesBossBars(Font font) {
+		HudBox all = null;
+		for (CustomizeGuiOverlayEvent.BossEventProgress event : BOSS_BARS) {
+			HudBox bar = HudRefs.bossBar(event.getX(), event.getY(), font.width(event.getBossEvent().getName()), event.isCanceled(),
+					event.getIncrement());
+			if (bar != null) {
+				all = all == null ? bar : all.union(bar);
+			}
+		}
+		BOSS_BARS.clear();
+		return all;
 	}
 
 	/** The experience bar, its level and the jump meter give way to a mod element that holds their slot (or was moved). */

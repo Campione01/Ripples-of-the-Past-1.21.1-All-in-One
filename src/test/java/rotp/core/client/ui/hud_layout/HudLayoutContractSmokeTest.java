@@ -1101,13 +1101,19 @@ public final class HudLayoutContractSmokeTest {
 				"vanilla's boss bars never move: only the power HUD and the layout's listener name them: " + named);
 		check(named.get("PowerHud.java").equals(List.of("event.registerBelow(VanillaGuiLayers.BOSS_OVERLAY,")),
 				"vanilla's boss bars never move: the power HUD draws under their layer: " + named.get("PowerHud.java"));
-		check(named.get("HudLayoutClient.java").equals(List.of("public static void bossBar(CustomizeGuiOverlayEvent.BossEventProgress event) {")),
+		check(named.get("HudLayoutClient.java").equals(List.of(
+				"private static final List<CustomizeGuiOverlayEvent.BossEventProgress> BOSS_BARS = new ArrayList<>();",
+				"public static void bossBar(CustomizeGuiOverlayEvent.BossEventProgress event) {",
+				"for (CustomizeGuiOverlayEvent.BossEventProgress event : BOSS_BARS) {")),
 				"vanilla's boss bars never move: the layout only listens to them: " + named.get("HudLayoutClient.java"));
 		String client = Files.readString(Path.of("src/main/java/rotp/core/client/ui/hud_layout/HudLayoutClient.java"), StandardCharsets.UTF_8);
-		String listener = client.substring(client.indexOf("BossEventProgress event"));
-		listener = listener.substring(0, listener.indexOf("\n\t}"));
-		check(!listener.contains("event.set") && !listener.contains("pose()"),
+		check(!client.substring(client.indexOf("BOSS_BARS")).contains("event.setIncrement(") && !client.contains("pose()"),
 				"vanilla's boss bars never move: the listener changes neither their place nor their spacing");
+		check(client.contains("(priority = EventPriority.LOWEST, receiveCanceled = true)\n\tpublic static void bossBar("
+				+ "CustomizeGuiOverlayEvent.BossEventProgress event) {\n\t\tBOSS_BARS.add(event);\n\t}"),
+				"a bar that a mod cancels and draws itself is heard too, and only kept: a mod may cancel it after the listeners");
+		check(client.contains("LiveHudFrame.bossBars = lastFramesBossBars(mc.font);") && client.contains("event.isCanceled(),\n"),
+				"what became of the last frame's bars is read when the next one starts");
 	}
 
 	/**
