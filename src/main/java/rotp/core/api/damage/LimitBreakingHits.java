@@ -32,6 +32,7 @@ import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.fate.FateLedger;
@@ -174,7 +175,26 @@ public final class LimitBreakingHits {
 		}
 		Hit outer = CURRENT.get();
 		if (outer != null && outer.source == source && outer.contact == contact) return original.getAsBoolean();
-		Hit hit = new Hit(contact, source, amount, level, outer);
+		return land(new Hit(contact, source, amount, level, outer, false), original);
+	}
+
+	/**
+	 * Deals a death that a fate has settled and nobody has dealt yet. A fate's damage passes every refusal by itself, so
+	 * the creature's own answers count here as for any other hit of this class: a blow that gets in only past them leaves
+	 * one health, and a form that is still to come does come. On the server.
+	 *
+	 * @param amount the blow in health points, more than the creature has
+	 * @return whether the creature lives on by an answer of its own; false also when the blow did not land
+	 */
+	public static boolean settledDeath(Mob body, DamageSource source, float amount) {
+		Hit hit = new Hit(body, source, amount, (ServerLevel) body.level(), CURRENT.get(), true);
+		land(hit, () -> body.hurt(source, amount));
+		return hit.landed && body.isAlive();
+	}
+
+	private static boolean land(Hit hit, BooleanSupplier original) {
+		Hit outer = hit.parent;
+		DamageSource source = hit.source;
 		CURRENT.set(hit);
 		try {
 			boolean accepted = withStandVisibility(source, original);
@@ -260,6 +280,10 @@ public final class LimitBreakingHits {
 		final float amount;
 		final boolean eligible;
 		final boolean fighting;
+		/** See {@link #settledDeath}: the source carries the tag, but for the fate and not for the blow it stands for. */
+		final boolean settled;
+		/** The whole of a settled death has reached the body: if that lives on, it does so by itself. */
+		boolean landed;
 		boolean retry;
 		/** Our help let this blow in: the lent tag, an overruled refusal or a second landing. It may not kill. */
 		boolean letIn;
@@ -274,15 +298,16 @@ public final class LimitBreakingHits {
 		float landing;
 		int masked;
 
-		Hit(Entity contact, DamageSource source, float amount, ServerLevel level, Hit parent) {
+		Hit(Entity contact, DamageSource source, float amount, ServerLevel level, Hit parent, boolean settled) {
 			this.contact = contact;
 			this.parent = parent;
+			this.settled = settled;
 			this.body = TargetContacts.owner(contact) instanceof LivingEntity living ? living : null;
 			this.source = source;
 			this.amount = source instanceof Attribution credit ? credit.intended(amount) : amount;
 			preserveScene = body instanceof Mob mob && inLastScene(mob);
-			eligible = !preserveScene && body instanceof Mob mob && qualifies(mob, source, level);
-			fighting = eligible && ((CombatHistory) body).jojo_ripples$fighting();
+			eligible = settled || !preserveScene && body instanceof Mob mob && qualifies(mob, source, level);
+			fighting = settled || eligible && ((CombatHistory) body).jojo_ripples$fighting();
 			before = fighting && body == contact ? new Snapshot(body) : null;
 		}
 
@@ -336,15 +361,28 @@ public final class LimitBreakingHits {
 
 	/** A source that carries the tag itself needs no help of ours, and still kills. */
 	private static void markLetIn(Hit hit) {
-		if (!hit.letIn) hit.letIn = !baseCheck(hit.source, () -> hit.source.is(DamageTypeTags.BYPASSES_INVULNERABILITY));
+		if (!hit.letIn) hit.letIn = hit.settled || !baseCheck(hit.source, () -> hit.source.is(DamageTypeTags.BYPASSES_INVULNERABILITY));
 	}
 
 	/** Vanilla's own refusals hold. Those of the creature ({@code own}) give way while it fights. */
 	public static boolean refuses(LivingEntity body, DamageSource source, BooleanSupplier own) {
 		if (!breaksRefusal(body, source)) return own.getAsBoolean();
 		if (((BaseDamage) body).jojo_ripples$baseInvulnerable(source)) return true;
-		if (own.getAsBoolean()) markLetIn(CURRENT.get());
+		Hit hit = CURRENT.get();
+		if (hit.settled ? refusesSettled(hit, own) : own.getAsBoolean()) markLetIn(hit);
 		return false;
+	}
+
+	/** The tag of a settled death silences those who ask for it here, vanilla's flag included. So the question itself counts
+	 * ({@link #creatureBypass}), and the flag is asked for by hand. */
+	private static boolean refusesSettled(Hit hit, BooleanSupplier own) {
+		hit.entered = false;
+		try {
+			return own.getAsBoolean() || hit.body.isInvulnerable() && !hit.source.isCreativePlayer();
+		}
+		finally {
+			hit.entered = true;
+		}
 	}
 
 	public static boolean baseCheck(DamageSource source, BooleanSupplier original) {
@@ -398,9 +436,17 @@ public final class LimitBreakingHits {
 	@SubscribeEvent(priority = EventPriority.LOWEST)
 	public static void capLetIn(LivingDamageEvent.Pre event) {
 		Hit hit = CURRENT.get();
-		if (hit != null && hit.letIn && hit.body == event.getEntity() && hit.source == event.getSource()) {
-			event.setNewDamage(hit.cap(event.getNewDamage()));
-		}
+		if (hit == null || hit.body != event.getEntity() || hit.source != event.getSource()) return;
+		float blow = event.getNewDamage();
+		hit.landed = hit.settled && (hit.retry || hit.ownFloor || blow >= hit.body.getHealth() + hit.body.getAbsorptionAmount());
+		if (hit.letIn) event.setNewDamage(hit.cap(blow));
+	}
+
+	// A death that another listener takes back is no answer of the creature's own.
+	@SubscribeEvent(priority = EventPriority.LOWEST, receiveCanceled = true)
+	public static void takenBack(LivingDeathEvent event) {
+		Hit hit = CURRENT.get();
+		if (event.isCanceled() && hit != null && hit.body == event.getEntity() && hit.source == event.getSource()) hit.landed = false;
 	}
 
 	/** For damage types that restore their own amount in later handlers. */

@@ -1,5 +1,9 @@
 package rotp.core.gametest;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 
 import net.minecraft.core.BlockPos;
@@ -18,11 +22,13 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.PathfinderMob;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.entity.boss.wither.WitherBoss;
 import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.monster.warden.Warden;
 import net.minecraft.world.entity.npc.Npc;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -38,6 +44,7 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.entity.PartEntity;
 import net.neoforged.neoforge.event.entity.EntityInvulnerabilityCheckEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -46,6 +53,11 @@ import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.creature.CreatureDisguise;
 import rotp.core.api.damage.DefencePiercing;
 import rotp.core.api.damage.LimitBreakingHits;
+import rotp.core.api.fate.ApplyRequest;
+import rotp.core.api.fate.FateCause;
+import rotp.core.api.fate.FateLedger;
+import rotp.core.api.fate.Ledger;
+import rotp.core.api.fate.SettledNode;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.core.JojoMod;
 import rotp.core.core.RipplesMixinConfigPlugin;
@@ -891,6 +903,68 @@ public final class LimitBreakingGameTests {
 			FateRuntime.applying = saved;
 		}
 		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void limitBreakSettledDeath(GameTestHelper helper) {
+		var level = helper.getLevel();
+		Map<Mob, Float> left = new LinkedHashMap<>();
+		for (Rule rule : new Rule[]{ Rule.PHASE, Rule.INVULNERABLE, Rule.REFUSE }) left.put(new Boss(level, rule), 1F);
+		Beast flagged = new Beast(level);
+		flagged.setInvulnerable(true);
+		left.put(flagged, 1F);
+		Warden digging = new Warden(EntityType.WARDEN, level);
+		digging.setPose(Pose.DIGGING);
+		left.put(digging, 1F);
+		left.put(new Boss(level, Rule.REBIRTH), 100F);
+		left.put(new Cow(EntityType.COW, level) {
+			@Override public void die(DamageSource source) { setHealth(HIT); }
+		}, HIT);
+		// These have no answer of their own.
+		left.put(new Beast(level), 0F);
+		Cow saved = new Cow(EntityType.COW, level);
+		left.put(saved, 0F);
+		// This cause carries the tag itself.
+		Boss erased = new Boss(level, Rule.PHASE);
+		List<SettledNode> settled = new ArrayList<>();
+		left.keySet().forEach(body -> settled.add(SettledNode.death(body.getUUID(), 2, null, false)));
+		left.put(erased, 0F);
+		settled.add(SettledNode.death(erased.getUUID(), 2, FateCause.ofDamageType(DamageTypes.GENERIC_KILL.location(), null), false));
+		// This death has happened before.
+		Boss dead = new Boss(level, Rule.PHASE);
+		left.put(dead, 0F);
+
+		int place = 0;
+		for (Mob body : left.keySet()) {
+			body.setPos(Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(1 + place % 3, 2, 1 + place++ / 3))));
+			body.setNoAi(true);
+			body.setNoGravity(true);
+			helper.assertTrue(level.addFreshEntity(body), "Fixture: could not add " + body);
+		}
+		int[] deaths = { 0 };
+		Consumer<LivingDeathEvent> save = event -> {
+			if (event.getEntity() == saved && deaths[0]++ == 0) {
+				event.setCanceled(true);
+				saved.setHealth(5);
+			}
+		};
+		NeoForge.EVENT_BUS.addListener(LivingDeathEvent.class, save);
+		var id = JojoMod.resLoc("gametest_settled_death");
+		var server = level.getServer();
+		FateLedger.apply(server, FateLedger.settled(server, id, settled), ApplyRequest.plain()).orElseThrow();
+		FateLedger.apply(server, Ledger.builder(id).death(dead.getUUID(), 2, null).build(), ApplyRequest.plain()).orElseThrow();
+		helper.runAfterDelay(4, () -> {
+			try {
+				left.forEach((body, health) -> helper.assertTrue(health == 0 ? !body.isAlive() : body.getHealth() == health,
+						body + " was left with " + body.getHealth() + " health, not " + health));
+				helper.assertTrue(deaths[0] == 2, "The death that was taken back was not forced, deaths " + deaths[0]);
+			}
+			finally {
+				NeoForge.EVENT_BUS.unregister(save);
+				left.keySet().forEach(Entity::discard);
+			}
+			helper.succeed();
+		});
 	}
 
 	@GameTest(template = "empty", batch = BATCH)

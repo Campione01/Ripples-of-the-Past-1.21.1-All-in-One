@@ -159,6 +159,8 @@ public final class FateLedger {
 	 * blast settled at the press of its second way: its moment comes round again {@code ChainSession.landingAge()}
 	 * ticks after the chain's rewind). Hand the ledger to {@link #apply} after that rewind's commit.
 	 *
+	 * <p>A death among them is no death that has happened: {@link FateKinds#SETTLED} says which creatures live on after it.</p>
+	 *
 	 * <p>A node that asks for a clip gets its subject's last 20 ticks up to now and none after. The tracker tells the
 	 * ledgers only while one records: a recording opened when the ability starts to charge gives those ticks; without
 	 * one the clip holds how the subject stands now.</p>
@@ -170,7 +172,12 @@ public final class FateLedger {
 		int length = 0;
 		for (SettledNode node : nodes) {
 			FateClip clip = node.takeClip() && node.subject() != null && runtime != null ? runtime.snapshot(node.subject()) : null;
-			settled.add(new FateNode(node.kind(), node.subject(), node.offset(), node.payload(), node.cause(), clip));
+			CompoundTag payload = node.payload();
+			if (node.kind().equals(FateKinds.DEATH)) {
+				payload = payload.copy();
+				payload.putBoolean(FateKinds.SETTLED, true);
+			}
+			settled.add(new FateNode(node.kind(), node.subject(), node.offset(), payload, node.cause(), clip));
 			length = Math.max(length, node.offset());
 		}
 		return Ledger.of(source, settled, length, false);
