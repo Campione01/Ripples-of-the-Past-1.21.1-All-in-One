@@ -4,9 +4,12 @@ import java.io.IOException;
 import java.util.List;
 import java.util.function.Predicate;
 
+import javax.annotation.Nullable;
+
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.spongepowered.asm.service.MixinService;
@@ -14,8 +17,11 @@ import org.spongepowered.asm.service.MixinService;
 import net.neoforged.fml.loading.LoadingModList;
 import rotp.core.modcompat.RenderHook;
 
-/** A method of another mod that an optional mixin needs, and the instruction in it the mixin hangs on. */
-record HookTarget(String owner, String name, String desc, boolean isStatic,
+/**
+ * A method of another mod that an optional mixin needs, and the instruction in it the mixin hangs on. An add-on asks with
+ * {@link #fits} in the plugin of its mixin list, on both sides. The other mod's classes are read there and not loaded.
+ */
+public record HookTarget(String owner, String name, String desc, boolean isStatic,
 		Predicate<AbstractInsnNode> anchor, String anchorLabel) {
 	/** For a lambda, which only the compiler names. */
 	static final String ANY_NAME = "*";
@@ -42,6 +48,36 @@ record HookTarget(String owner, String name, String desc, boolean isStatic,
 		return new HookTarget(owner, name, desc, isStatic, insn -> insn instanceof MethodInsnNode call
 				&& call.getOpcode() == opcode && callOwner.equals(call.owner) && callName.equals(call.name)
 				&& callDesc.equals(call.desc), "INVOKE " + callOwner + "#" + callName + callDesc);
+	}
+
+	/**
+	 * A place in the words of the mixin's own annotations, so that a mixin and its plugin can share the text.
+	 *
+	 * @param owner the target class, as the plugin is asked for it
+	 * @param method {@code name(arguments)result}, as in {@code @Inject(method = ...)}
+	 * @param at {@code Lowner;name(arguments)result} or {@code Lowner;field:type}, as in {@code @At(target = ...)}; null for a mixin at
+	 *           the start or the end of the method
+	 */
+	public static HookTarget of(String owner, boolean isStatic, String method, @Nullable String at) {
+		int arguments = method.indexOf('(');
+		return new HookTarget(owner.replace('.', '/'), method.substring(0, arguments), method.substring(arguments), isStatic,
+				insn -> at == null || at.equals(member(insn)), at == null ? "code" : at);
+	}
+
+	@Nullable
+	private static String member(AbstractInsnNode insn) {
+		if (insn instanceof MethodInsnNode call) return "L" + call.owner + ";" + call.name + call.desc;
+		return insn instanceof FieldInsnNode field ? "L" + field.owner + ";" + field.name + ":" + field.desc : null;
+	}
+
+	/**
+	 * Whether a mixin that needs all these places can go in. False without the mod, and false after one line in the log when the mod
+	 * no longer has one of them.
+	 *
+	 * @param branch the name of the hook in the log
+	 */
+	public static boolean fits(String modId, String branch, HookTarget... places) {
+		return installed(modId) && check(branch, List.of(places), GAME);
 	}
 
 	/** False when one of them is gone, which is then said once for the whole branch. */

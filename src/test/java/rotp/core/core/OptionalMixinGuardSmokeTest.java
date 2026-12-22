@@ -28,6 +28,7 @@ import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.InsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
@@ -117,8 +118,30 @@ public final class OptionalMixinGuardSmokeTest {
 						classes -> classes.call(place).name += "New");
 			}
 		}
+		checkAddOnPlaces();
 		stopAtFaults();
 		System.out.println("OptionalMixinGuardSmokeTest passed: " + PLACES.size() + " places of " + MODS.size() + " mods");
+	}
+
+	/** An add-on names a place with the text of its mixin. */
+	private static void checkAddOnPlaces() {
+		var ball = new ClassNode();
+		ball.name = "addon/Ball";
+		var made = new MethodNode(0, "<init>", "(I)V", null, null);
+		made.instructions.add(new FieldInsnNode(Opcodes.PUTFIELD, ball.name, "golden", "Z"));
+		made.instructions.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, ball.name, "mark", "(I)Z", false));
+		ball.methods.add(made);
+		SAID.clear();
+		for (String at : Arrays.asList(null, "Laddon/Ball;golden:Z", "Laddon/Ball;mark(I)Z")) {
+			if (!HookTarget.check("addon", List.of(HookTarget.of("addon.Ball", false, "<init>(I)V", at)), name -> ball)) WRONG.add("An add-on's place is not found: " + at);
+		}
+		if (HookTarget.fits("addon", "addon", HookTarget.of("addon.Ball", false, "<init>(I)V", null))) WRONG.add("A place in a mod that is not there");
+		if (!SAID.isEmpty()) WRONG.add("Said without a reason: " + SAID);
+		for (String gone : List.of("Laddon/Ball;golden:I", "Laddon/Ball;mark()Z", "Laddon/Other;golden:Z")) {
+			SAID.clear();
+			if (HookTarget.check("addon", List.of(HookTarget.of("addon.Ball", false, "<init>(I)V", gone)), name -> ball)) WRONG.add("An add-on's place is gone: " + gone);
+			if (SAID.size() != 1 || !SAID.get(0).contains(gone)) WRONG.add("One line for " + gone + " was due, said " + SAID);
+		}
 	}
 
 	private static void stopAtFaults() {
