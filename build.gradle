@@ -1623,6 +1623,24 @@ tasks.register('bodyPartClothesSmokeTest', JavaExec) {
     systemProperty 'rotp.projectDir', projectDir.absolutePath
 }
 
+tasks.register('clientPowerCacheTeardownSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that the client power cache is cleared when the client leaves a world and that no power update runs after that.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ClientPowerCacheTeardownSmokeTest'
+    workingDir projectDir
+}
+
+tasks.register('coreSoundSubtitleResourceSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that every core sound subtitle has its English text and that the subtitles taken from 1.16.5 keep their words.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.resource.CoreSoundSubtitleResourceSmokeTest'
+    workingDir projectDir
+}
+
 tasks.named('check').configure {
     dependsOn tasks.named('wheelSkillBarLayoutSmokeTest')
     dependsOn tasks.named('interplayFxSmokeTest')
@@ -1745,6 +1763,8 @@ tasks.named('check').configure {
     dependsOn tasks.named('fixWaveSmokeTest')
     dependsOn tasks.named('cosmosGlSupportSmokeTest')
     dependsOn tasks.named('regionalParticleTicksSmokeTest')
+    dependsOn tasks.named('clientPowerCacheTeardownSmokeTest')
+    dependsOn tasks.named('coreSoundSubtitleResourceSmokeTest')
 }
 
 // IDEA no longer automatically downloads sources/javadoc jars for dependencies, so we need to explicitly enable the behavior.
