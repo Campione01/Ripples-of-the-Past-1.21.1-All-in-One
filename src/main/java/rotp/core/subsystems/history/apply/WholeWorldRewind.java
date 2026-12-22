@@ -547,7 +547,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 	private static void restoreAttachments(LevelChunk chunk, @Nullable CompoundTag now, @Nullable CompoundTag target,
 			HolderLookup.Provider registries) {
 		AttachmentRestore.restore(chunk, now, target, saved -> chunk.readAttachmentsFromNBT(registries, saved),
-				Sampler.PATCH_STAMP_ID::equals);
+				Sampler::isOwnStamp);
 		chunk.setUnsaved(true);
 	}
 

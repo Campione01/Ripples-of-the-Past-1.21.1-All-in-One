@@ -51,7 +51,8 @@ public final class HistorySettings {
 	 */
 	public static final List<String> BUILT_IN_SAVED_DATA_DENY = List.of(
 			"raids", "raids_*", "scoreboard", "chunks", "random_sequences", "idcounts", "map_*",
-			"command_storage_*", "neoforge_data_attachments", "rotp_history_pending", "jojo_ripples-server_data");
+			"command_storage_*", "neoforge_data_attachments", "rotp_history_pending", "rotp_history_noted_beings",
+			"jojo_ripples-server_data");
 
 	static {
 		ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
