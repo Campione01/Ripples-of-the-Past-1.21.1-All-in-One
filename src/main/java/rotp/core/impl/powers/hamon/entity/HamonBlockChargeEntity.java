@@ -7,6 +7,7 @@ import rotp.core.client.particle.CustomParticlesHelper;
 import rotp.core.client.sound.HamonSparksLoopSound;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.impl.powers.hamon.HamonCharge;
+import rotp.core.subsystems.scale.BodyScaleMath;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
@@ -155,8 +156,8 @@ public class HamonBlockChargeEntity extends Entity implements IEntityWithComplex
 			setChargedBlock(BlockPos.of(tag.getLong("BlockPos")));
 		}
 		age = tag.getInt("Age");
-		moveScale = tag.contains("MoveScale", Tag.TAG_FLOAT) ? tag.getFloat("MoveScale") : 1.0F;
-		statScale = tag.contains("StatScale", Tag.TAG_FLOAT) ? tag.getFloat("StatScale") : 1.0F;
+		moveScale = BodyScaleMath.readScale(tag.getFloat("MoveScale"));
+		statScale = BodyScaleMath.readScale(tag.getFloat("StatScale"));
 		if (tag.contains("HamonCharge", Tag.TAG_COMPOUND)) {
 			charge = HamonCharge.fromNBT(tag.getCompound("HamonCharge"));
 		}
@@ -191,7 +192,7 @@ public class HamonBlockChargeEntity extends Entity implements IEntityWithComplex
 	public void readSpawnData(RegistryFriendlyByteBuf additionalData) {
 		setChargedBlock(additionalData.readBlockPos());
 		age = additionalData.readVarInt();
-		moveScale = additionalData.readFloat();
+		moveScale = BodyScaleMath.readScale(additionalData.readFloat());
 		if (additionalData.readBoolean()) {
 			CompoundTag tag = additionalData.readNbt();
 			charge = tag != null ? HamonCharge.fromNBT(tag) : null;

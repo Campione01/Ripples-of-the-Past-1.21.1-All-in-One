@@ -2,6 +2,7 @@ package rotp.core.gametest;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 import io.netty.buffer.Unpooled;
@@ -12,12 +13,15 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.monster.Skeleton;
+import net.minecraft.world.entity.monster.Stray;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
@@ -54,6 +58,7 @@ import rotp.core.powersystem.entityaction.netcode.SyncType;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.subsystems.scale.EntityBodyScaleApplier;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 @GameTestHolder("rotp_body_scale")
 @PrefixGameTestTemplate(false)
@@ -182,15 +187,23 @@ public final class NonStandPowerBodyScaleGameTests {
 	public static void chargedCactusBurstsByTheSizeOfWhoChargedIt(GameTestHelper helper) {
 		List<String> wrong = new ArrayList<>();
 		for (Size size : List.of(HALF, NATURAL, DOUBLE)) {
-			burst(helper, size, false, wrong);
+			burst(helper, size, null, wrong);
 		}
-		burst(helper, DOUBLE, true, wrong);
+		burst(helper, DOUBLE, older -> {
+			older.remove("MoveScale");
+			older.remove("StatScale");
+		}, wrong);
+		burst(helper, DOUBLE, unusable -> {
+			unusable.putFloat("MoveScale", 0);
+			unusable.putFloat("StatScale", Float.NaN);
+		}, wrong);
 		helper.assertTrue(wrong.isEmpty(), String.join("; ", wrong));
 		helper.succeed();
 	}
 
-	private static void burst(GameTestHelper helper, Size size, boolean olderSave, List<String> wrong) {
-		Size counts = olderSave ? NATURAL : size;
+	// spoiled: takes the size out of the save, which then counts as the natural one; null leaves the save as it is
+	private static void burst(GameTestHelper helper, Size size, Consumer<CompoundTag> spoiled, List<String> wrong) {
+		Size counts = spoiled != null ? NATURAL : size;
 		try (Scene scene = new Scene(helper)) {
 			scene.hamon().learnSkill(ModHamonSkills.PLANT_BLOCK_INFUSION.get());
 			scene.resize(size.body());
@@ -203,9 +216,8 @@ public final class NonStandPowerBodyScaleGameTests {
 			scene.user.setPos(scene.user.position().add(0, -20, 0));
 			CompoundTag saved = charge.saveWithoutId(new CompoundTag());
 			charge.discard();
-			if (olderSave) {
-				saved.remove("MoveScale");
-				saved.remove("StatScale");
+			if (spoiled != null) {
+				spoiled.accept(saved);
 			}
 			HamonBlockChargeEntity loaded = ModEntityTypes.HAMON_BLOCK_CHARGE.get().create(scene.level);
 			loaded.load(saved);
@@ -224,7 +236,7 @@ public final class NonStandPowerBodyScaleGameTests {
 				double expected = i == 2 ? 0 : 0.2 * (48 - shares * shares) * counts.strength();
 				double taken = targets.get(i).getMaxHealth() - targets.get(i).getHealth();
 				if (Math.abs(taken - expected) > 1.0E-3) {
-					wrong.add("size " + size.body() + (olderSave ? " of an older save" : "") + " at " + distances[i]
+					wrong.add("size " + size.body() + (spoiled != null ? " without its size in the save" : "") + " at " + distances[i]
 							+ " blocks: damage " + taken + ", not " + expected);
 				}
 			}
@@ -243,6 +255,74 @@ public final class NonStandPowerBodyScaleGameTests {
 				buffer.release();
 			}
 		}
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void bloodGiftCostsASmallVampireItsShareOfTheHealth(GameTestHelper helper) {
+		for (Size size : List.of(HALF, NATURAL, DOUBLE)) {
+			try (Scene scene = new Scene(helper)) {
+				Player receiver = scene.giftReceiver(size);
+				receiver.setPos(scene.user.position().add(0, 0, 1));
+				float price = (float) (10 * Math.min(1, size.strength()));
+				scene.user.setHealth(price);
+				helper.assertFalse(scene.ability("vampirism_blood_gift").checkSpecificConditions(scene.power).isPositive(),
+						"Size " + size.body() + " may give the last " + price + " health");
+				scene.user.setHealth(price + 0.5F);
+				helper.assertTrue(scene.ability("vampirism_blood_gift").checkSpecificConditions(scene.power).isPositive(),
+						"Size " + size.body() + " may not give with " + scene.user.getHealth() + " health");
+				scene.perform("vampirism_blood_gift", 1);
+				helper.assertTrue(PlayerPower.get(receiver).getPowerType() == ModPlayerPowers.VAMPIRISM.get(),
+						"The gift of size " + size.body() + " made no vampire");
+				scene.near(scene.user.getHealth(), 0.5, "Health of size " + size.body() + " after the gift");
+			}
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void bloodGiftAndDevourReachByTheUsersSize(GameTestHelper helper) {
+		List<String> wrong = new ArrayList<>();
+		for (Size size : List.of(HALF, NATURAL, DOUBLE)) {
+			try (Scene scene = new Scene(helper)) {
+				Player receiver = scene.giftReceiver(size);
+				scene.user.setHealth(scene.user.getMaxHealth());
+				scene.endsAt("vampirism_blood_gift", receiver, size, wrong);
+			}
+			try (Scene scene = new Scene(helper)) {
+				scene.power.setPowerType(ModPlayerPowers.ZOMBIE.get());
+				scene.resize(size.body());
+				Cow prey = scene.cow(scene.user.position().add(0, 0, 1));
+				scene.actions.entityAim.setTarget(new ActionTarget(prey));
+				scene.endsAt("zombie_devour", prey, size, wrong);
+			}
+		}
+		helper.assertTrue(wrong.isEmpty(), String.join("; ", wrong));
+		helper.succeed();
+	}
+
+	// the cold takes 4 from a skeleton of a quarter of the size, 1 from a natural one
+	@GameTest(template = "empty", batch = BATCH)
+	public static void freezeTurnsASmallSkeletonBeforeItKillsIt(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper)) {
+			scene.vampire();
+			Skeleton skeleton = EntityType.SKELETON.create(scene.level);
+			skeleton.setNoAi(true);
+			skeleton.setNoGravity(true);
+			skeleton.setPos(scene.user.position().add(0, 0, 1));
+			skeleton.getAttribute(Attributes.SCALE).setBaseValue(0.25);
+			helper.assertTrue(scene.level.addFreshEntity(skeleton), "Could not add the skeleton");
+			scene.owned.add(skeleton);
+			skeleton.setHealth(3);
+			// on Normal every second skeleton turns
+			long seed = 0;
+			while (!RandomSource.create(seed).nextBoolean()) seed++;
+			skeleton.getRandom().setSeed(seed);
+			scene.actions.entityAim.setTarget(new ActionTarget(skeleton));
+			scene.perform("vampirism_freeze", 1);
+			scene.near(skeleton.getHealth(), 3, "Health of the skeleton as it turned");
+			scene.spawned(Stray.class, Entity::isAlive, 1);
+		}
+		helper.succeed();
 	}
 
 	@GameTest(template = "empty", batch = BATCH)
@@ -470,6 +550,44 @@ public final class NonStandPowerBodyScaleGameTests {
 			data.setMode(mode, user);
 			data.setEnergy(user, 300);
 			return data;
+		}
+
+		// a vampire of the size with the blood for a gift, aiming at who can take it
+		Player giftReceiver(Size size) {
+			vampire();
+			VampirismState.get(user).blood().setCurrent(350);
+			PlayerPower.getPowerData(user, ModPlayerPowers.VAMPIRISM).orElseThrow().setBloodLevel(350);
+			resize(size.body());
+			Player receiver = GameTestPlayers.makeServerMockPlayer(helper, GameType.SURVIVAL);
+			receiver.setNoGravity(true);
+			receiver.setPos(user.position().add(0, 0, 1));
+			PowerClass.PLAYER_POWER.attachGet(receiver);
+			helper.assertTrue(level.addFreshEntity(receiver), "Could not add the receiver of the gift");
+			owned.add(receiver);
+			receiver.setHealth(6);
+			actions.entityAim.setTarget(new ActionTarget(receiver));
+			return receiver;
+		}
+
+		// 2 blocks at the natural size, as the power's range measures them
+		void endsAt(String name, Entity target, Size size, List<String> wrong) {
+			for (double off : new double[] { -0.05, 0.05 }) {
+				double near = 0;
+				double far = 10;
+				for (int step = 0; step < 40; step++) {
+					double middle = (near + far) / 2;
+					target.setPos(user.position().add(0, 0, middle));
+					if (ActionTargetRange.getDistance(user, target.getBoundingBox()) < 2 * size.reach() + off) {
+						near = middle;
+					}
+					else {
+						far = middle;
+					}
+				}
+				if (ability(name).checkSpecificConditions(power).isPositive() != off < 0) {
+					wrong.add("size " + size.body() + ": " + name + " " + off + " blocks from the end of its range");
+				}
+			}
 		}
 
 		void resize(double scale) {

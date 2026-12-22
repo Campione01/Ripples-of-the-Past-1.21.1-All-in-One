@@ -11,9 +11,9 @@ import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
-import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.target.StandPrecisionRay;
 import rotp.core.util.functions.DamageUtil;
 
 import net.minecraft.core.particles.ParticleTypes;
@@ -155,7 +155,7 @@ public abstract class MrPresidentAbility extends Ability {
 
 		@Nullable
 		static Entity aimed(Player user) {
-			ActionTarget target = LivingComponentAction.getAimTarget(user);
+			ActionTarget target = StandPrecisionRay.pickBySize(user);
 			if (target == null || target.getType() != ActionTarget.TargetType.ENTITY) {
 				return null;
 			}

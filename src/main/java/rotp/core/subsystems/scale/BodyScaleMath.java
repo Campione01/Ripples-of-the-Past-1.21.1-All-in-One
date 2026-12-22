@@ -29,6 +29,11 @@ public final class BodyScaleMath {
 		return body > 1 && !symmetric ? 1 : (float) Math.min(normalCap, 1 / body);
 	}
 
+	/** A size factor read from a save or a packet; 1 for one that is missing, zero, negative or not finite. */
+	public static float readScale(float scale) {
+		return scale > 0.0F && Float.isFinite(scale) ? scale : 1.0F;
+	}
+
 	public static double baseDelta(double base, double factor) {
 		return base * (factor - 1);
 	}

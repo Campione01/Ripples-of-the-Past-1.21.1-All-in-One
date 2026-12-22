@@ -13,6 +13,7 @@ import java.util.function.DoubleConsumer;
 import com.mojang.authlib.GameProfile;
 
 import rotp.core.ServerSavedData;
+import rotp.core.api.stand.BlinkLanding;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.customobjects.entity_projectile.DamagingEntity;
 import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
@@ -25,6 +26,7 @@ import rotp.core.impl.stands.goldexperience.GECreatedLifeformEffect;
 import rotp.core.impl.stands.goldexperience.GEItemMarkEffect;
 import rotp.core.impl.stands.goldexperience.GoldExperienceCreateLifeformAbility;
 import rotp.core.impl.stands.goldexperience.GoldExperienceExtractGeneAbility;
+import rotp.core.impl.stands.goldexperience.GoldExperienceHealOtherAbility;
 import rotp.core.impl.stands.goldexperience.GoldExperienceMarkItemAbility;
 import rotp.core.impl.stands.goldexperience.GoldExperienceRevertLifeformAbility;
 import rotp.core.impl.stands.hierophant.HGBarrierEntity;
@@ -62,6 +64,7 @@ import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.subsystems.target.ActionTargetRange;
 
+import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
@@ -533,37 +536,49 @@ public final class StandSkillBodySizeGameTests {
 	public static void goldExperiencesTouchFollowsTheUsersSize(GameTestHelper helper) {
 		atEverySize(helper, "gold_experience", scene -> {
 			double reach = scene.size.reach();
-			Vec3 ahead = scene.user.position().add(0, 0, 3);
-			Cow cow = scene.cow(ahead);
+			// the client picked nothing: the ray from the user's own eyes has to find every target
+			scene.aim(ActionTarget.EMPTY);
+			Cow cow = scene.ahead(scene.cow(scene.user.position()), 2 * reach);
 			cow.setHealth(4);
 			scene.user.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.IRON_INGOT, 8));
-			scene.refusesPast("lifeshot", new ActionTarget(cow), cow.getBoundingBox(), 8 * reach, TOO_FAR);
-			scene.refusesPast("heal_other", new ActionTarget(cow), cow.getBoundingBox(), 8 * reach, TOO_FAR);
-			scene.aim(new ActionTarget(cow));
+			scene.refusesPast("lifeshot", ActionTarget.EMPTY, cow.getBoundingBox(), 8 * reach, TOO_FAR);
+			scene.refusesPast("heal_other", ActionTarget.EMPTY, cow.getBoundingBox(), 8 * reach, TOO_FAR);
 			scene.keeps("Extract Gene's aim", cow.getBoundingBox(), 8 * reach, () -> scene.call(null, GoldExperienceExtractGeneAbility.class,
 					"aimed", new Class<?>[] { LivingEntity.class }, scene.user) == cow);
 			cow.setAge(-24000);
-			scene.refusesPast("bone_meal", new ActionTarget(cow), cow.getBoundingBox(), 8 * reach, TOO_FAR);
+			scene.ahead(cow, 2 * reach);
+			scene.refusesPast("bone_meal", ActionTarget.EMPTY, cow.getBoundingBox(), 8 * reach, TOO_FAR);
 			cow.discard();
 
 			Boat boat = EntityType.BOAT.create(scene.level);
 			boat.setNoGravity(true);
-			boat.setPos(ahead);
+			scene.ahead(boat, 2 * reach);
 			scene.add(boat);
-			scene.aim(new ActionTarget(boat));
 			scene.keeps("Create Lifeform's aim at a boat", boat.getBoundingBox(), 8 * reach, () -> scene.lifeformSource().getEntity() == boat);
 			boat.discard();
 
-			BlockPos moss = scene.put(scene.user.blockPosition().offset(0, 1, 5), Blocks.MOSS_BLOCK.defaultBlockState());
+			BlockPos moss = scene.put(BlockPos.containing(scene.user.getEyePosition().add(0, 0, 2)), Blocks.MOSS_BLOCK.defaultBlockState());
 			scene.put(moss.above(), Blocks.STONE.defaultBlockState());
-			scene.refusesPast("bone_meal", new ActionTarget(moss, Direction.NORTH), new AABB(moss), 10 * reach, TOO_FAR);
-			scene.aim(new ActionTarget(moss, Direction.NORTH));
+			scene.refusesPast("bone_meal", ActionTarget.EMPTY, new AABB(moss), 10 * reach, TOO_FAR);
 			scene.keeps("Create Lifeform's aim at a block", new AABB(moss), 10 * reach,
 					() -> scene.lifeformSource().getType() == TargetType.BLOCK);
 			scene.clearBlocks();
 
+			// the end of that ray
+			scene.standAttribute(ModEntityAttributes.STAND_PRECISION, 0);
+			scene.stand.setPos(scene.user.position());
+			for (boolean assist : new boolean[] { false, true }) {
+				scene.aimAssist(assist);
+				for (double off : new double[] { -EDGE, EDGE }) {
+					Cow patient = scene.ahead(scene.cow(scene.user.position()), 5 * reach + off);
+					scene.check((scene.call(null, GoldExperienceHealOtherAbility.class, "findLookTarget",
+							new Class<?>[] { LivingEntity.class, Level.class }, scene.user, scene.level) != null) == off < 0,
+							"Heal Other, aim assist " + assist + ", with a cow " + off + " blocks from the end of its aim");
+					patient.discard();
+				}
+			}
+
 			// the item entities on the look ray, with nothing under the crosshair
-			scene.aim(ActionTarget.EMPTY);
 			ItemEntity item = new ItemEntity(scene.level, 0, 0, 0, new ItemStack(Items.IRON_INGOT), 0, 0, 0);
 			item.setNoGravity(true);
 			scene.add(item);
@@ -655,6 +670,12 @@ public final class StandSkillBodySizeGameTests {
 			StandEntityAbility strings = (StandEntityAbility) scene.ability("string_attack");
 			scene.keeps("A task's hold on an entity", cow.getBoundingBox(), 8 * scene.size.reach(),
 					() -> strings.keepsTaskTarget(scene.stand, new ActionTarget(cow)));
+			// looking up, so that only the aim itself can give the blink its target
+			scene.look(-90);
+			scene.aim(new ActionTarget(cow));
+			scene.keeps("A blink's aim", cow.getBoundingBox(), 8 * scene.size.reach(),
+					() -> BlinkLanding.target(scene.user, scene.power, 1, true).getEntity() == cow);
+			scene.look(0);
 			cow.discard();
 			BlockPos stone = scene.put(scene.user.blockPosition().offset(0, 1, 5), Blocks.STONE.defaultBlockState());
 			ActionTarget block = new ActionTarget(stone, Direction.NORTH);
@@ -678,13 +699,26 @@ public final class StandSkillBodySizeGameTests {
 						wrong.add("size " + size.body() + ": a challenge " + off + " blocks from the end of its range: " + refusal);
 					}
 				}
+				// a small user keeps vanilla's 3 blocks
+				StandPower power = StandPower.get(user);
+				for (double off : new double[] { -EDGE, EDGE }) {
+					cow.setPos(user.position().add(0, user.getEyeHeight() - COW_HALF_HEIGHT,
+							3 * Math.max(1, size.reach()) + off + COW_HALF_WIDTH));
+					aimAt(user, cow);
+					String answer = answer(power.getAbility("rps_challenge").checkSpecificConditions(power));
+					if (!(off < 0 ? "accepted" : "none").equals(answer)) {
+						wrong.add("size " + size.body() + ": a challenge " + off + " blocks from the end of its aim: " + answer);
+					}
+				}
 			});
 			withStandless(helper, ModStands.MR_PRESIDENT.get(), size, (user, cow) -> {
 				StandPower power = StandPower.get(user);
 				power.setStamina(power.getMaxStamina());
-				LivingComponentAction.getComponent(user).entityAim.setTarget(new ActionTarget(cow));
+				// Creative's reach, as Survival's ends before the kidnap's own range
+				user.getAttribute(Attributes.ENTITY_INTERACTION_RANGE).setBaseValue(5);
 				for (double off : new double[] { -EDGE, EDGE }) {
 					cow.setPos(user.position().add(0, 0, 4 * size.reach() + off));
+					aimAt(user, cow);
 					String answer = answer(power.getAbility("mr_president_kidnap").checkSpecificConditions(power));
 					if (!(off < 0 ? "accepted" : TOO_FAR).equals(answer)) {
 						wrong.add("size " + size.body() + ": a kidnap " + off + " blocks from the end of its range: " + answer);
@@ -693,6 +727,13 @@ public final class StandSkillBodySizeGameTests {
 			});
 		}
 		report(helper, wrong);
+	}
+
+	// the crosshair on the cow and what a client sends of it: vanilla's pick, which knows nothing of the user's size
+	private static void aimAt(Player user, Cow cow) {
+		user.lookAt(EntityAnchorArgument.Anchor.EYES, cow.getBoundingBox().getCenter());
+		LivingComponentAction.getComponent(user).entityAim.setTarget(
+				user.canInteractWithEntity(cow, 0) ? new ActionTarget(cow) : ActionTarget.EMPTY);
 	}
 
 	private interface UserAndTarget {
@@ -835,6 +876,13 @@ public final class StandSkillBodySizeGameTests {
 		void aim(ActionTarget target) {
 			LivingComponentAction.getComponent(user).entityAim.setTarget(target);
 			LivingComponentAction.getComponent(stand).entityAim.setTarget(target);
+		}
+
+		// the entity on the user's line of sight, its near side so far from the user's eyes
+		<T extends Entity> T ahead(T entity, double distance) {
+			Vec3 eyes = user.getEyePosition();
+			entity.setPos(eyes.x, eyes.y - entity.getBbHeight() / 2, eyes.z + distance + entity.getBbWidth() / 2);
+			return entity;
 		}
 
 		void aimAssist(boolean on) {
