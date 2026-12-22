@@ -1,6 +1,7 @@
 package rotp.core.impl.stands.crazydiamond;
 
 import rotp.core.api.stand.StandProofItems;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 
 import java.util.ArrayList;
@@ -960,7 +961,8 @@ public class CrazyDRestoreTerrainAbility extends NoPoseStandEntityAbility {
 	}
 
 	public static int restorationDistManhattan(@Nullable LivingEntity user, boolean resolve) {
-		return StandSpecials.CD_RESTORE_REACH.getInt(user != null ? StandPower.get(user) : null);
+		int reach = StandSpecials.CD_RESTORE_REACH.getInt(user != null ? StandPower.get(user) : null);
+		return Mth.clamp(Math.round(reach * StandUserSize.stand(user).moveSizeScale()), 1, (int) StandSpecials.CD_RESTORE_REACH.max());
 	}
 
 

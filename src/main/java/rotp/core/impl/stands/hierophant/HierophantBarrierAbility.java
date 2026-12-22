@@ -62,7 +62,7 @@ public class HierophantBarrierAbility extends NoPoseStandEntityAbility {
 		}
 	}
 
-	// 1.16: the crosshair block, valid within 10 blocks of the performer (the summoned Stand)
+	// 1.16: the crosshair block, valid within 10 blocks of the performer (the summoned Stand), here by its user's size
 	public static ActionTarget getCurrentBlockTarget(LivingEntity powerUser, LivingEntity performer, Level level) {
 		LivingEntity camera = cameraEntity(powerUser, performer);
 		if (isPressedAtAnEntity(camera, level)) {
@@ -133,7 +133,7 @@ public class HierophantBarrierAbility extends NoPoseStandEntityAbility {
 			return false;
 		}
 		return ActionTargetRange.isBlockWithinRange(entity, level, target.getBlockPos(),
-				ActionTargetRange.DEFAULT_BLOCK_RANGE_SQ);
+				ActionTargetRange.scaledStandRangeSq(entity, ActionTargetRange.DEFAULT_BLOCK_RANGE_SQ));
 	}
 
 	private static boolean ignoreEntityTarget(Entity entity) {

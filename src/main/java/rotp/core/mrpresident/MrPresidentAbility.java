@@ -2,6 +2,7 @@ package rotp.core.mrpresident;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.ModStatusEffects;
@@ -123,7 +124,7 @@ public abstract class MrPresidentAbility extends Ability {
 	}
 
 
-	/** Kidnap: the living thing aimed at within 4 blocks, for 20 seconds in the room. */
+	/** Kidnap: the living thing aimed at within 4 blocks (by the user's size), for 20 seconds in the room. */
 	public static class Kidnap extends MrPresidentAbility {
 		public static final float STAMINA = 20;
 
@@ -147,6 +148,7 @@ public abstract class MrPresidentAbility extends Ability {
 			}
 			// 1.16 checkRangeAndTarget: 4 blocks, half that without a line of sight
 			double range = user.hasLineOfSight(target) ? MrPresidentPlayerRooms.KIDNAP_RANGE : MrPresidentPlayerRooms.KIDNAP_RANGE / 2.0;
+			range *= StandUserSize.stand(user).reachScale();
 			return user.distanceToSqr(target) > range * range ? ConditionCheck.createNegative("target_too_far") : ConditionCheck.POSITIVE;
 		}
 

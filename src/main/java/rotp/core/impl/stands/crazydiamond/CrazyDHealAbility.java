@@ -107,7 +107,7 @@ public class CrazyDHealAbility extends StandEntityAbility {
 		Level level = user.level();
 		ActionTarget aimedTarget = getAimedTarget(user, crosshairAimingEntity(user, summonedStand(user)), level);
 		if (aimedTarget.getType() == TargetType.ENTITY
-				&& !ActionTargetRange.isTargetWithinRange(ActionTargetRange.standPerformer(user), aimedTarget, level)) {
+				&& !ActionTargetRange.isStandTargetWithinRange(ActionTargetRange.standPerformer(user), aimedTarget, level)) {
 			return ConditionCheck.createNegative("target_too_far");
 		}
 		ActionTarget target = getCurrentEntityTarget(user, level);
@@ -243,7 +243,7 @@ public class CrazyDHealAbility extends StandEntityAbility {
 				&& worksOn.test(targetEntity)
 				// 1.16 Action.checkRangeAndTarget: from the Stand while it is out, less without a line of sight
 				&& ActionTargetRange.isEntityWithinRange(ActionTargetRange.standPerformer(user), targetEntity,
-						ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ);
+						ActionTargetRange.scaledStandRangeSq(user, ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ));
 	}
 
 	@Override

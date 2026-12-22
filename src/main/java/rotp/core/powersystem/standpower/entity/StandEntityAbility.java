@@ -400,7 +400,7 @@ public class StandEntityAbility extends EntityActionAbility {
 	 * removed or has lain dead for 20 ticks, never the Stand itself, only one the action keeps
 	 * ({@link #keepsTaskTargetEntity}); the action keeps that kind of target ({@link #keepsTaskTargetType}); and it is
 	 * within the action's range of the Stand (Action.checkRangeAndTarget: 8 blocks to an entity, 4 without a line of
-	 * sight, 10 to a block that is not air). Server side.
+	 * sight, 10 to a block that is not air, by the size of the Stand's user). Server side.
 	 */
 	public boolean keepsTaskTarget(StandEntity standEntity, @Nullable ActionTarget target) {
 		Level level = standEntity.level();
@@ -415,7 +415,7 @@ public class StandEntityAbility extends EntityActionAbility {
 				return false;
 			}
 		}
-		return ActionTargetRange.isTargetWithinRange(standEntity, kept, level);
+		return ActionTargetRange.isStandTargetWithinRange(standEntity, kept, level);
 	}
 
 	public enum AutoSummonMode {

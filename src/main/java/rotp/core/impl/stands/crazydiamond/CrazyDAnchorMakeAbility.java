@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Optional;
 
 import rotp.core.api.stand.StandBlockBreaking;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModItemDataComponents;
 import rotp.core.init.ModItems;
 import rotp.core.init.ModSoundEvents;
@@ -141,22 +142,27 @@ public class CrazyDAnchorMakeAbility extends StandEntityAbility {
 			return syncedTarget;
 		}
 		// the vanilla pick, which found a block by its outline (1.16's block checkpoint took its block target unchanged)
+		double range = blockTargetRange(user);
 		ActionTarget clipped = HitResultUtil.clip(aimingEntity.getEyePosition(), aimingEntity.getLookAngle(),
-				BLOCK_TARGET_RANGE, BLOCK_TARGET_RANGE, aimingEntity.level(),
+				range, range, aimingEntity.level(),
 				entity -> stand != null ? StandEntityPunchAbility.canStandHit(stand, entity) : StandEntityAbility.canPickEntityForAiming(entity),
 				aimingEntity, 0, ClipContext.Block.OUTLINE);
 		return clipped.getType() != TargetType.BLOCK || isWithinAnchorRange(user, aimingEntity, clipped)
 				? clipped : ActionTarget.EMPTY;
 	}
 
+	private static double blockTargetRange(LivingEntity user) {
+		return BLOCK_TARGET_RANGE * StandUserSize.stand(user).reachScale();
+	}
+
 	// 1.16 Action.checkRangeAndTarget: a block is measured from the performer, the Stand while it is out
 	private static boolean isWithinAnchorRange(LivingEntity user, LivingEntity aimingEntity, ActionTarget target) {
 		if (target.getType() == TargetType.BLOCK) {
 			return ActionTargetRange.isBlockWithinRange(ActionTargetRange.standPerformer(user), aimingEntity.level(),
-					target.getBlockPos(), ActionTargetRange.DEFAULT_BLOCK_RANGE_SQ);
+					target.getBlockPos(), ActionTargetRange.scaledStandRangeSq(user, ActionTargetRange.DEFAULT_BLOCK_RANGE_SQ));
 		}
-		return HitResultUtil.isTargetWithinRange(target, aimingEntity, aimingEntity.level(),
-				BLOCK_TARGET_RANGE, BLOCK_TARGET_RANGE);
+		double range = blockTargetRange(user);
+		return HitResultUtil.isTargetWithinRange(target, aimingEntity, aimingEntity.level(), range, range);
 	}
 
 	private static LivingEntity getAnchorAimingEntity(LivingEntity user) {

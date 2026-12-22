@@ -2,6 +2,7 @@ package rotp.core.impl.stands.silverchariot;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientProxy;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 import rotp.core.init.ModEntityTypes;
@@ -178,7 +179,7 @@ public class SCRapierEntity extends ModdedProjectileEntity {
 		if (motionNew.lengthSqr() == 0.0D) {
 			return false;
 		}
-		if (HitResultUtil.clipMultipleTargets(from, motionNew, RICOCHET_TRACE_RANGE,
+		if (HitResultUtil.clipMultipleTargets(from, motionNew, RICOCHET_TRACE_RANGE * StandUserSize.stand(getOwner()).rangeScale(),
 				level(), this, SCRapierEntity::canRicochetHit, RICOCHET_TRACE_INFLATE, 0.0D).isEmpty()) {
 			return false;
 		}

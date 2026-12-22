@@ -1,5 +1,6 @@
 package rotp.core.impl.stands.hierophant;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 
@@ -120,6 +121,7 @@ public class HierophantGrappleAbility extends StandEntityAbility {
 			HGGrappleEntity grapple = new HGGrappleEntity(performer, level);
 			grapple.setBindEntities(bindEntities);
 			grapple.setShootingPosOf(performer);
+			grapple.setSpeedFactor(StandUserSize.stand(performer).rangeScale());
 			grapple.shootFromRotation(performer, performer.getXRot(), performer.getYRot(), 0, SHOT_VELOCITY, 0);
 			addProjectileWithStandStats(grapple);
 		}

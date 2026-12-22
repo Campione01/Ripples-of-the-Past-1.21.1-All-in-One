@@ -13,6 +13,7 @@ import rotp.core.api.creature.BirthOrder;
 import rotp.core.api.creature.LifeformPoints;
 import rotp.core.api.creature.LifeformTier;
 import rotp.core.api.simulation.EntitySimulations;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.stands.goldexperience.returneffect.LifeformReturnEffect;
 import rotp.core.customobjects.ObjectEntity;
@@ -518,7 +519,7 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
                     remove();
                     return;
                 }
-                double leash = tier.leash();
+                double leash = tier.leash() * StandUserSize.stand(getStandUser()).rangeScale();
                 if (target != null && target.level() == getStandUser().level()
                         && target.distanceToSqr(getStandUser()) > leash * leash) {
                     remove();

@@ -107,7 +107,8 @@ public class CrazyDMisshapingPunchInput extends Ability {
 	private static boolean takesTaskTarget(StandEntityHeavyPunch punch, @Nullable LivingEntity user) {
 		Entity target = user != null ? punch.getTaskTarget(user.level()).getEntity() : null;
 		return target != null && canMisshape(target, user) && ActionTargetRange.isEntityWithinRange(
-				ActionTargetRange.standPerformer(user), target, ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ);
+				ActionTargetRange.standPerformer(user), target,
+				ActionTargetRange.scaledStandRangeSq(user, ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ));
 	}
 
 	@Override
