@@ -293,8 +293,11 @@ public final class ConfigChoicesGameTests {
 		ModConfigSpec spec = builder.build();
 		ConfigChoices.Detail refused = new ConfigChoices.Detail("test.refused", ConfigChoices.Tone.REFUSED,
 				List.of(ConfigChoices.MarkUse.blocked("+", "test.why_not"), ConfigChoices.MarkUse.usable("-")));
+		ConfigChoices.Detail outside = new ConfigChoices.Detail("test.outside", ConfigChoices.Tone.REFUSED,
+				List.of(ConfigChoices.MarkUse.blocked("+")));
 		List<Choice> offered = List.of(new Choice("test:a", "A", null, ConfigChoices.IconKind.ENTITY, null),
-				new Choice("test:b", "B", null, ConfigChoices.IconKind.ITEM, refused), Choice.of("test:c", "C"));
+				new Choice("test:b", "B", null, ConfigChoices.IconKind.ITEM, refused), Choice.of("test:c", "C"),
+				new Choice("test:d", "D", null, ConfigChoices.IconKind.NONE, outside));
 		ConfigChoices.registerMarked(exceptions, server -> offered, List.of(ALLOW, EXCLUDE));
 		boolean overlapRefused = false;
 		try {
@@ -342,6 +345,12 @@ public final class ConfigChoicesGameTests {
 			buf.clear();
 			Reply.CODEC.encode(buf, blocked.replies.getFirst());
 			helper.assertTrue("test.why_not".equals(Reply.CODEC.decode(buf).result().reasonKey()), "the reason arrives as sent");
+			var silent = new StandConfigTestKit.Exchange(player);
+			ConfigEditorPackets.handleRequest(new Request(5, Operation.SET, key, ids("+test:a", "+test:d")), silent.context);
+			refusal = silent.replies.getFirst().result();
+			helper.assertTrue(refusal.status() == Status.INVALID_VALUE && ConfigChoices.BLOCKED_REASON.equals(refusal.reasonKey())
+					&& exceptions.getRaw().equals(List.of("+test:a", "-test:b")),
+					"one its source blocks without a reason is refused in the screen's own words: " + refusal);
 			// one stored so before the verdict changed stays, as the screen keeps it pressed
 			exceptions.set(List.of("+test:b"));
 			helper.assertTrue(set(player, key, "+test:b", "-test:a") == Status.OK, "a blocked prefix already stored may stay: " + lastResult);

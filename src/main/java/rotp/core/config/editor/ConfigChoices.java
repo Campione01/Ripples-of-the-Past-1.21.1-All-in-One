@@ -70,7 +70,10 @@ public final class ConfigChoices {
 		}
 	}
 
-	/** Whether one mark may be set on an item, and the translation key that says why not (null when it may). */
+	/**
+	 * Whether one mark may be set on an item, and the translation key that says why not: null when it may, and when the
+	 * verdict's own line says it already.
+	 */
 	public record MarkUse(String prefix, boolean usable, @Nullable String reasonKey) {
 		public MarkUse {
 			Objects.requireNonNull(prefix, "prefix");
@@ -78,6 +81,11 @@ public final class ConfigChoices {
 
 		public static MarkUse usable(String prefix) {
 			return new MarkUse(prefix, true, null);
+		}
+
+		/** One the verdict's own line speaks for. */
+		public static MarkUse blocked(String prefix) {
+			return new MarkUse(prefix, false, null);
 		}
 
 		public static MarkUse blocked(String prefix, String reasonKey) {
@@ -100,10 +108,11 @@ public final class ConfigChoices {
 			return marks.stream().noneMatch(use -> use.prefix().equals(prefix) && !use.usable());
 		}
 
+		/** Why the mark is blocked, a translation key; null when it is not, or when this verdict's own line says it. */
 		@Nullable
 		public String reasonKey(String prefix) {
-			return marks.stream().filter(use -> use.prefix().equals(prefix) && !use.usable()).map(MarkUse::reasonKey).findFirst()
-					.orElse(null);
+			return marks.stream().filter(use -> use.prefix().equals(prefix) && !use.usable()).map(MarkUse::reasonKey)
+					.filter(Objects::nonNull).findFirst().orElse(null);
 		}
 	}
 

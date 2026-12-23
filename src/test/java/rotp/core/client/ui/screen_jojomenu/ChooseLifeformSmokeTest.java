@@ -681,10 +681,9 @@ public final class ChooseLifeformSmokeTest {
 	}
 
 	// Undead the official way in every lifeform text: zh_tw 不死生物 (no 亡靈 left in the file), zh_cn 亡灵生物; the older keys
-	// (a gene refused, the exception list's reason and its two refusals) as the option and the picker's note.
+	// (a gene refused, the exception list's kind) as the option and the picker's note.
 	private static void verifyUndeadWording() {
 		List<String> keys = List.of("jojo.message.action_condition.ge_gene_undead", "jojo.config.lifeformExceptions.undead",
-				"jojo.config.lifeformExceptions.undead.include", "jojo.config.lifeformExceptions.undead.exclude",
 				"jojo.config.goldExperience.lifeformAllowUndead", "jojo_ripples.lifeform_points.undead");
 		for (Map.Entry<String, String> locale : Map.of("zh_tw", "不死生物", "zh_cn", "亡灵生物").entrySet()) {
 			com.google.gson.JsonObject lang = langFile(locale.getKey());
