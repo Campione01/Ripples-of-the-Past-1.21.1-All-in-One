@@ -133,9 +133,11 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 		}
 	}
 
-	// they are not among the parts the clips move, and an ordinary item stays where it is; a weapon's clips may turn it
+	// they are not among the parts the clips move, and an ordinary item stays where it is; a weapon's clips may turn it,
+	// and the clips made for using an item aim it by these points
 	private void poseAddedItemPoints(S renderState) {
-		AnimFramePose pose = renderState.weaponInLeftHand || renderState.weaponInRightHand ? renderState.action.pose : null;
+		AnimFramePose drawn = renderState.action.pose;
+		AnimFramePose pose = drawn != null && (drawn.movesHeldItem || renderState.weaponInLeftHand || renderState.weaponInRightHand) ? drawn : null;
 		addedItemPoints.forEach((name, itemPoint) -> {
 			itemPoint.resetPose();
 			ModelPartFrame keyed = pose != null ? pose.getIfPresent(name) : null;

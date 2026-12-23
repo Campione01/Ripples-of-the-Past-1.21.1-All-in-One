@@ -24,6 +24,8 @@ public class AnimFramePose {
 	 * NaN in any other clip. The folded body part cannot give it back: past a quarter turn its X angle is another one.
 	 */
 	public float jojoPoseLeanXRot = Float.NaN;
+	/** The clip is made for a held item, so its keys on the item points move an ordinary item too, not only a Stand's weapon. */
+	public boolean movesHeldItem;
 	
 	/** The render thread's scratch pose. Any other thread calculates poses through its own instance. */
 	public static AnimFramePose reused = new AnimFramePose();
@@ -47,6 +49,7 @@ public class AnimFramePose {
 		pose.clear();
 		blendWeight = 1;
 		jojoPoseLeanXRot = Float.NaN;
+		movesHeldItem = false;
 		return this;
 	}
 	
@@ -54,6 +57,7 @@ public class AnimFramePose {
 		destPose.clear();
 		destPose.blendWeight = blendWeight;
 		destPose.jojoPoseLeanXRot = jojoPoseLeanXRot;
+		destPose.movesHeldItem = movesHeldItem;
 		for (var modelPartPose : this.pose.entrySet()) {
 			modelPartPose.getValue().copyTo(destPose.getForModelPart(modelPartPose.getKey()));
 		}
@@ -63,6 +67,7 @@ public class AnimFramePose {
 		AnimFramePose copy = new AnimFramePose();
 		copy.blendWeight = blendWeight;
 		copy.jojoPoseLeanXRot = jojoPoseLeanXRot;
+		copy.movesHeldItem = movesHeldItem;
 		for (var modelPartEntry : pose.entrySet()) {
 			copy.pose.put(modelPartEntry.getKey(), modelPartEntry.getValue().deepCopy());
 		}

@@ -1,6 +1,8 @@
 package rotp.core.subsystems.entity_useitem;
 
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import javax.annotation.Nullable;
@@ -47,7 +49,8 @@ public class VanillaItemUseAsAction extends SpecialEntityActionType {
 		return new ItemUsingInstance(this);
 	}
 
-	public ActionAnimIdHandsided bowAnim = new ActionAnimIdHandsided(new ActionAnimIdentifier("bow_shoot", false));
+	private static final ActionAnimIdHandsided BOW_CLIPS = clips("bow_shoot");
+	public ActionAnimIdHandsided bowAnim = BOW_CLIPS;
 
 	/*
 	 * One clip for all of a use, by the hand that holds the item. The clip's own timeline says which part is which: of a crossbow
@@ -63,6 +66,14 @@ public class VanillaItemUseAsAction extends SpecialEntityActionType {
 	private static final ActionAnimIdHandsided REACH_CLIPS = clips("item_use");
 	private static final List<ActionAnimIdHandsided> ITEM_CLIPS = List.of(
 			CROSSBOW_CLIPS, TRIDENT_CLIPS, SHIELD_CLIPS, CONSUME_CLIPS, TO_FACE_CLIPS, THROW_CLIPS, REACH_CLIPS);
+
+	private static final Set<String> HELD_ITEM_CLIP_NAMES = Stream.concat(Stream.of(BOW_CLIPS), ITEM_CLIPS.stream())
+			.flatMap(clips -> Stream.of(clips.left().name(), clips.right().name(), withoutSide(clips.left().name())))
+			.collect(Collectors.toUnmodifiableSet());
+
+	private static String withoutSide(String clip) {
+		return clip.substring(0, clip.lastIndexOf('_'));
+	}
 
 	private static ActionAnimIdHandsided clips(String name) {
 		return new ActionAnimIdHandsided(new ActionAnimIdentifier(name, false));
@@ -89,6 +100,11 @@ public class VanillaItemUseAsAction extends SpecialEntityActionType {
 	 */
 	public static boolean isItemClip(@Nullable ActionAnimIdentifier animId) {
 		return animId != null && ITEM_CLIPS.stream().anyMatch(clips -> clips.left().equals(animId) || clips.right().equals(animId));
+	}
+
+	/** Whether a Stand that plays this clip is using an item (a bow's included), so the clip's keys on the item points aim it. */
+	public static boolean movesHeldItem(@Nullable ActionAnimIdentifier playedClip) {
+		return playedClip != null && HELD_ITEM_CLIP_NAMES.contains(playedClip.name());
 	}
 
 	/** Every request {@link #isItemClip} knows, for both hands. */

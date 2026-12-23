@@ -374,6 +374,7 @@ public class PreFrameEntityAnimCalc {
 					cutWindupFirst = cutWindupFirst(anim, molangVariables, windupPose, animVariables.cutWindupStart, headLookLimit);
 				}
 				pose = anim.calcAnimPose(molangVariables, windupPose, timeSeconds, 1);
+				pose.movesHeldItem = stand != null && VanillaItemUseAsAction.movesHeldItem(animVariables.animId);
 				if (action instanceof JojoPoseAction.PosingInstance) {
 					// pose clips are made on the official player rig; other clips may name a real part head_rot
 					OfficialRigPose.remap(pose);
