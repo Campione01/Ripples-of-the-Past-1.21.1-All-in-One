@@ -3375,8 +3375,6 @@
   "jojo_ripples.hud_layout.element.soul_timer.hint": "S'affiche pendant que vous observez depuis votre âme.",
   "jojo_ripples.hud_layout.element.oxygen_reserve": "Réserve d'oxygène",
   "jojo_ripples.hud_layout.element.oxygen_reserve.hint": "S'affiche sous l'eau si le Stand a une réserve.",
-  "jojo_ripples.hud_layout.element.sunset_clock": "Avant le crépuscule",
-  "jojo_ripples.hud_layout.element.sunset_clock.hint": "S'affiche quand un vampire ou zombie tient une montre.",
   "jojo_ripples.hud_layout.element.notifications": "Notifications",
   "jojo_ripples.hud_layout.element.notifications.hint": "Nouvelles compétences de Stand et autres avis, quelques secondes.",
   "jojo_ripples.hud_layout.element.hamon_training": "Entraînement à l'Onde",

@@ -3375,8 +3375,6 @@
   "jojo_ripples.hud_layout.element.soul_timer.hint": "영혼 시점으로 바라보는 동안 표시됩니다.",
   "jojo_ripples.hud_layout.element.oxygen_reserve": "산소 비축량",
   "jojo_ripples.hud_layout.element.oxygen_reserve.hint": "스탠드에 비축량이 있을 때 물속에서 표시됩니다.",
-  "jojo_ripples.hud_layout.element.sunset_clock": "일몰까지 남은 시간",
-  "jojo_ripples.hud_layout.element.sunset_clock.hint": "흡혈귀나 시생인이 시계를 들고 있을 때 표시됩니다.",
   "jojo_ripples.hud_layout.element.notifications": "알림",
   "jojo_ripples.hud_layout.element.notifications.hint": "새 스탠드 기술 등의 알림을 몇 초간 표시합니다.",
   "jojo_ripples.hud_layout.element.hamon_training": "파문 수련",

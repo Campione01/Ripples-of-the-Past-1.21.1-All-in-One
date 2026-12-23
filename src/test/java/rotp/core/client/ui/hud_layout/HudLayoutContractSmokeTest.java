@@ -161,7 +161,7 @@ public final class HudLayoutContractSmokeTest {
 	private static final Set<String> TRANSIENT = Set.of(CoreHudLayout.STAND_TOGGLES, CoreHudLayout.NOTIFICATIONS,
 			CoreHudLayout.HAMON_TRAINING, CoreHudLayout.HAMON_EXERCISE_DONE, SPIN_PROGRESS, EPITAPH_NOTICE, EPITAPH_COUNTDOWN,
 			EXCHANGE_HINT, PAIRING_BAR);
-	private static final Set<String> MESSAGE_LINES = Set.of(CoreHudLayout.SUNSET_CLOCK, CoreHudLayout.HAMON_EXERCISE_DONE);
+	private static final Set<String> MESSAGE_LINES = Set.of(CoreHudLayout.HAMON_EXERCISE_DONE);
 	/** An overlap allowed where {@code when} accepts it, for {@code reason}. */
 	private record Allowance(String reason, When when) {}
 
@@ -190,7 +190,6 @@ public final class HudLayoutContractSmokeTest {
 	private static int strengthWidth;
 	private static int percentageWidth;
 	private static int readoutWidth;
-	private static int sunsetWidth;
 	private static int noticeWidth;
 	private static int statWidth;
 	private static int doneWidth;
@@ -664,7 +663,6 @@ public final class HudLayoutContractSmokeTest {
 			distanceWidth = width("12.34 m");
 			percentageWidth = width("99.99%");
 			strengthWidth = Math.max(strengthWidth, width(format(lang, "jojo_ripples.overlay.stand_strength", "99.99%")));
-			sunsetWidth = Math.max(sunsetWidth, width(format(lang, "jojo_ripples.clock.sunset_in", "12:34")));
 			noticeWidth = Math.max(noticeWidth, Math.max(width(format(lang, "jojo_ripples.notification.stand_skill")),
 					width(format(lang, "jojo_ripples.list.entry.no_newline", format(lang, "jojo_ripples.skill.barrage")))));
 			for (String stat : new String[] {"breathing", "control", "strength"}) {
@@ -687,7 +685,7 @@ public final class HudLayoutContractSmokeTest {
 					format(lang, refusal + "ge_lifeform_humanoid", name), format(lang, refusal + "ge_gene_boss"),
 					format(lang, refusal + "ge_gene_needs_resolve"), format(lang, "jojo.crazy_diamond_fix.warning", name)));
 		}
-		check(strengthWidth > 0 && sunsetWidth > 0 && noticeWidth > 0 && statWidth > 0 && doneWidth > 0, "sample texts found");
+		check(strengthWidth > 0 && noticeWidth > 0 && statWidth > 0 && doneWidth > 0, "sample texts found");
 		check(readoutWidth == CoreHudLayout.READOUT_ROOM, "the stamina number's room is CoreHudLayout's: " + readoutWidth);
 	}
 
@@ -777,8 +775,6 @@ public final class HudLayoutContractSmokeTest {
 		// both looks draw it: the official port has no soul timer, so there is no classic variant (ControllerSoul.showsSoulTimer)
 		specs.add(spec(CoreHudLayout.SOUL_TIMER, CoreHudLayout::soulTimer, () -> now.xp() == Xp.SOUL));
 		specs.add(spec(CoreHudLayout.STAND_VIRUS_XP, CoreHudLayout::standVirusXp, () -> now.xp() == Xp.VIRUS));
-		specs.add(spec(CoreHudLayout.SUNSET_CLOCK, frame -> CoreHudLayout.sunsetClock(frame, sunsetWidth),
-				() -> now.power() == Power.VAMPIRE || now.power() == Power.ZOMBIE));
 		specs.add(spec(CoreHudLayout.OXYGEN_RESERVE, frame -> CoreHudLayout.oxygenReserve(frame.width(), frame.height(), now.vanillaRight()),
 				() -> now.reserve()));
 		specs.add(spec(CoreHudLayout.NOTIFICATIONS, frame -> CoreHudLayout.notifications(frame, NOTICE_LINES, noticeWidth), stand));
@@ -1085,7 +1081,6 @@ public final class HudLayoutContractSmokeTest {
 			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:hamon_training", new Limit(962, 70)),
 			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:notifications", new Limit(16, 38)), // was 8, 29
 			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:skill_bar", new Limit(34648, 71)),
-			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:sunset_clock", new Limit(552, 26)),
 			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_rokakaka:exchange_hint", new Limit(2730, 35)), // was 2666, 35
 			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_rokakaka:pairing_bar", new Limit(96, 11)), // was 96, 6
 			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_sex_pistols:revolver_ammo", new Limit(7008, 26)),

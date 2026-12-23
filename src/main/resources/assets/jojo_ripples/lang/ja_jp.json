@@ -3375,8 +3375,6 @@
   "jojo_ripples.hud_layout.element.soul_timer.hint": "魂になって見届けている間表示される。",
   "jojo_ripples.hud_layout.element.oxygen_reserve": "酸素の蓄え",
   "jojo_ripples.hud_layout.element.oxygen_reserve.hint": "スタンドに酸素の蓄えがある間、水中で表示される。",
-  "jojo_ripples.hud_layout.element.sunset_clock": "日没までの時間",
-  "jojo_ripples.hud_layout.element.sunset_clock.hint": "吸血鬼や屍生人が時計を持っている間表示される。",
   "jojo_ripples.hud_layout.element.notifications": "通知",
   "jojo_ripples.hud_layout.element.notifications.hint": "新スキルなどの通知を数秒間表示する。",
   "jojo_ripples.hud_layout.element.hamon_training": "波紋の修練",

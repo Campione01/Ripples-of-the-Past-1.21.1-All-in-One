@@ -3375,8 +3375,6 @@
   "jojo_ripples.hud_layout.element.soul_timer.hint": "以灵魂视角观看时显示。",
   "jojo_ripples.hud_layout.element.oxygen_reserve": "氧气储备",
   "jojo_ripples.hud_layout.element.oxygen_reserve.hint": "替身有储备时在水下显示。",
-  "jojo_ripples.hud_layout.element.sunset_clock": "日落倒计时",
-  "jojo_ripples.hud_layout.element.sunset_clock.hint": "吸血鬼或尸生人手持时钟时显示。",
   "jojo_ripples.hud_layout.element.notifications": "通知",
   "jojo_ripples.hud_layout.element.notifications.hint": "新的替身技能等通知，显示数秒。",
   "jojo_ripples.hud_layout.element.hamon_training": "波纹训练",

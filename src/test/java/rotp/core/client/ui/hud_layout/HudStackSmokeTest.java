@@ -345,16 +345,16 @@ public final class HudStackSmokeTest {
 
 		HudFrameState roomy = frame(480, 270);
 		HudBox low = CoreHudLayout.hamonExerciseDone(roomy, 264);
-		HudSpec clock = member("jojo_ripples:sunset_clock", HudStack.MESSAGES, HudTier.PERSISTENT, low);
+		HudSpec staying = member("addon:line", HudStack.MESSAGES, HudTier.PERSISTENT, low);
 		HudSpec lines = member("jojo_ripples:hamon_exercise_done", HudStack.MESSAGES, HudTier.TRANSIENT, low);
-		HudPacker.Result stacked = pack(roomy, List.of(clock, lines));
+		HudPacker.Result stacked = pack(roomy, List.of(staying, lines));
 		check(at(stacked, lines.id()).bottom() == low.y() - 2, "with room under the crosshair the lines still go up by the gap");
 
 		// Rokakaka's hint over a line that ends 10 px under the out-of-breath burst, with no attack indicator: it does not
 		// rise into the burst while there is a place beside it; lines too wide for one go up into it, short of the crosshair
 		HudBox burst = CoreHudLayout.outOfBreath(roomy);
 		HudBox sign = new HudBox(195, burst.bottom() + 10, 90, 12);
-		HudSpec under = member("jojo_ripples:sunset_clock", HudStack.MESSAGES, HudTier.PERSISTENT, sign);
+		HudSpec under = member("addon:line", HudStack.MESSAGES, HudTier.PERSISTENT, sign);
 		HudBox place = new HudBox(180, sign.y() - 3, 120, 17);
 		HudSpec hint = member("addon:exchange_hint", HudStack.MESSAGES, HudTier.TRANSIENT, place);
 		HudBox hinted = at(pack(roomy, List.of(under, hint)), hint.id());
@@ -568,11 +568,11 @@ public final class HudStackSmokeTest {
 		HudPacker.Result packed = pack(frame, List.of(toggles, eye));
 		check(at(packed, eye.id()).equals(place), "the toggles of the first stack leave a later stack's eye its place: " + at(packed, eye.id()));
 		check(at(packed, toggles.id()).y() == 36 + 1, "and go under it: " + at(packed, toggles.id()));
-		HudSpec clock = member("jojo_ripples:sunset_clock", HudStack.MESSAGES, HudTier.PERSISTENT, new HudBox(60, 340, 90, 9));
+		HudSpec line = member("addon:line", HudStack.MESSAGES, HudTier.PERSISTENT, new HudBox(60, 340, 90, 9));
 		HudSpec training = member("jojo_ripples:hamon_training", HudStack.BOTTOM_LEFT, HudTier.TRANSIENT, new HudBox(7, 330, 109, 55));
-		HudPacker.Result corner = pack(frame, List.of(training, clock));
-		check(at(corner, clock.id()).equals(new HudBox(60, 340, 90, 9)) && at(corner, training.id()).bottom() == 340 - 2,
-				"the corner's lines leave the clock its place: " + at(corner, training.id()));
+		HudPacker.Result corner = pack(frame, List.of(training, line));
+		check(at(corner, line.id()).equals(new HudBox(60, 340, 90, 9)) && at(corner, training.id()).bottom() == 340 - 2,
+				"the corner's lines leave a line that stays its place: " + at(corner, training.id()));
 	}
 
 	// at 480x270 the bars' column ends at 241 and Tomb of the Boom's lines start at 251: under a row that takes them onto the
@@ -701,12 +701,12 @@ public final class HudStackSmokeTest {
 				"the countdown keeps its place beside the skill bar's end: " + at(packed, countdown.id()));
 		HudBox strip = new HudBox(165, 151, 150, 16);
 		HudSpec pairing = member("addon:pairing", HudStack.CROSSHAIR_BELOW, HudTier.TRANSIENT, strip);
-		HudSpec clock = member("jojo_ripples:sunset_clock", HudStack.MESSAGES, HudTier.PERSISTENT, new HudBox(195, 175, 90, 9));
+		HudSpec line = member("addon:line", HudStack.MESSAGES, HudTier.PERSISTENT, new HudBox(195, 175, 90, 9));
 		int foot = HudRefs.crosshairIndicator(frame).bottom();
 		check(at(pack(frame, List.of(pairing)), pairing.id()).equals(strip.at(165, foot + 2)), "alone it goes under the attack indicator");
-		HudBox beside = at(pack(frame, List.of(pairing, clock)), pairing.id());
+		HudBox beside = at(pack(frame, List.of(pairing, line)), pairing.id());
 		check(beside.equals(strip.at(frame.ref(HudRef.CROSSHAIR).right() + 2, 151)),
-				"with the sunset clock under it, beside the crosshair's foot and not on the action bar: " + beside);
+				"with a line under it, beside the crosshair's foot and not on the action bar: " + beside);
 		HudSpec wall = member("addon:wall", HudStack.TOP_RIGHT, HudTier.PERSISTENT, new HudBox(0, 145, 480, 30));
 		check(at(pack(frame, List.of(pairing, wall)), pairing.id()).equals(strip.at(165, 175 + 2)),
 				"with no place beside, where it went down to: " + at(pack(frame, List.of(pairing, wall)), pairing.id()));
