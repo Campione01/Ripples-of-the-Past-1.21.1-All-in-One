@@ -175,13 +175,12 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 						PacketDistributor.sendToServer(ClHamonResetSkillsButtonPacket.resetTab(view.resetTab));
 					}
 				}));
-		Component creativeSkillsHint = Component.translatable("jojo_ripples.note.creative_only");
-		resetSkillsButton.setTooltip(Tooltip.create(creativeSkillsHint));
+		resetSkillsButton.setTooltip(Tooltip.create(Component.translatable("hamon.reset_creative_only")));
 		learnAllSkillsButton = addRenderableWidget(new PaperButton(x + 80, skillsButtonY, 60, 20,
 				Component.translatable("jojo_ripples.stand_skills.learn_all"),
 				button -> PacketDistributor.sendToServer(ClLearnSkillPacket.learnAll(
 						PowerClass.PLAYER_POWER, ModPlayerPowers.HAMON.get().getId()))));
-		learnAllSkillsButton.setTooltip(Tooltip.create(creativeSkillsHint));
+		learnAllSkillsButton.setTooltip(Tooltip.create(Component.translatable("jojo_ripples.note.creative_only")));
 		pickTechniqueButton = addRenderableWidget(new PaperButton(x + SKILL_ACTION_BUTTON_X, y + TECHNIQUE_BUTTON_Y, 72, 20,
 				Component.translatable("hamon.pick_technique"),
 				button -> {

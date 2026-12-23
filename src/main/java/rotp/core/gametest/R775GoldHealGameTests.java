@@ -24,6 +24,7 @@ import rotp.core.subsystems.target.ActionTarget;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.locale.Language;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -45,6 +46,30 @@ public final class R775GoldHealGameTests {
 	private static final String HEALABLE = "r775_registered_condition";
 
 	private R775GoldHealGameTests() {}
+
+	@GameTest(template = "empty")
+	public static void geNamesItsHealApartFromCrazyDiamonds(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper)) {
+			for (String stuck : List.of("", ".arrow", ".knife")) {
+				assertHealName(helper, scene.power, stuck, "jojo_ripples.ability.gold_experience.heal" + stuck);
+			}
+		}
+		EmptyStaminaBarScene other = new EmptyStaminaBarScene(helper);
+		try {
+			other.start("crazy_diamond", 0, 3, "heal");
+			assertHealName(helper, other.power, "", "jojo_ripples.ability.heal");
+		}
+		finally {
+			other.close();
+		}
+		helper.succeed();
+	}
+
+	private static void assertHealName(GameTestHelper helper, StandPower power, String postfix, String key) {
+		String name = power.getAbility("heal").getTranslationKey(postfix);
+		helper.assertTrue(name.equals(key) && Language.getInstance().has(key),
+				"Expected the name " + key + " with words in the language file, got " + name);
+	}
 
 	@GameTest(template = "empty")
 	public static void geFullHealthRequiresConditionAndMaterial(GameTestHelper helper) {

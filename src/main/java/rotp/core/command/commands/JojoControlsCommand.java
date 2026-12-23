@@ -14,6 +14,7 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import rotp.core.entityattachment.PlayerOneTimeNotifications;
+import rotp.core.powersystem.MovesetBuilder;
 
 public class JojoControlsCommand {
     public static final String LITERAL = "jojocontrols";
@@ -29,8 +30,7 @@ public class JojoControlsCommand {
                     keybind("jojo_ripples.key.use_special_ability")).withStyle(ChatFormatting.GRAY),
             Component.translatable("jojo.chat.command.controls.stand",
                     keybind("jojo_ripples.key.toggle_stand"),
-                    Component.translatable("jojo_ripples.skill.manual_control.controls").withStyle(ChatFormatting.ITALIC))
-                    .withStyle(ChatFormatting.GRAY),
+                    keybind(MovesetBuilder.MANUAL_CONTROL_KEY_NAME)).withStyle(ChatFormatting.GRAY),
             Component.translatable("jojo.chat.command.controls.layout_edit",
                     keybind("jojo_ripples.key.jojo_menu")).withStyle(ChatFormatting.GRAY),
             Component.translatable("jojo.chat.command.controls.changeable").withStyle(ChatFormatting.GRAY)

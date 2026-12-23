@@ -19,6 +19,7 @@ import rotp.core.client.input.controlscheme.ClientControlScheme.InputsByKeyModif
 import rotp.core.client.input.controlscheme.ClientControlScheme.MoveGroup;
 import rotp.core.client.ui.text.StandSkillText;
 import rotp.core.powersystem.MovesetBuilder;
+import rotp.core.powersystem.ability.controls.ControlSchemeSettings.OnKeyPress;
 import rotp.core.powersystem.ability.controls.InputKey;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.controls.InputUseVanillaMapping;
@@ -43,6 +44,8 @@ public final class VariationKeySmokeTest {
 	private static final int L_ALT = 342;
 	private static final int KEY_V = 86;
 	private static final int KEY_R = 82;
+	private static final int KEY_O = 79;
+	private static final int KEY_P = 80;
 	private static final InputConstants.Key RMB = InputConstants.Type.MOUSE.getOrCreate(InputConstants.MOUSE_BUTTON_RIGHT);
 	private static final InputConstants.Key MOUSE_5 = InputConstants.Type.MOUSE.getOrCreate(4);
 	private static final AbilityControlsEntry BASE = new AbilityControlsEntry(null, "base");
@@ -69,6 +72,7 @@ public final class VariationKeySmokeTest {
 			verifyKeysThatDoNotMove(setting);
 			verifyThrowSharesItsButton();
 			verifyHintNamesTheModifierOnce();
+			verifyManualControlKey();
 		}
 		finally {
 			VariationKey.useMapping(null);
@@ -395,6 +399,28 @@ public final class VariationKeySmokeTest {
 			count += translationKeyCount(sibling, key);
 		}
 		return count;
+	}
+
+	/** The key the tutorial names for manual control: one the player has given it before the Stand's own, and O without either. */
+	private static void verifyManualControlKey() {
+		ClientControlScheme scheme = new ClientControlScheme();
+		MoveGroup group = new MoveGroup("test", Component.empty(), null);
+		scheme.moveGroups.put("test", group);
+		check(manualControlKeyIs(null, KEY_O) && manualControlKeyIs(scheme, KEY_O), "without a Stand, or without the move, it is O");
+		group.binds.add(new ClientControlScheme.Bind(ClientInputBind.toClientInput(InputKey.R), InputMethod.CLICK, BASE));
+		group.binds.add(new ClientControlScheme.Bind(ClientInputBind.toClientInput(InputKey.P), InputMethod.CLICK,
+				new AbilityControlsEntry(null, MovesetBuilder.MANUAL_CONTROL)));
+		check(manualControlKeyIs(scheme, KEY_P), "a Stand's own key for it");
+		ClientControlScheme.Bind own = AllControlSchemes.addCustomBind(scheme, group, MovesetBuilder.MANUAL_CONTROL);
+		check(manualControlKeyIs(scheme, KEY_P), "a key the player has not chosen yet is none");
+		own.input = AllControlSchemes.toInput(key(KEY_V), KeyModifier.NONE);
+		check(manualControlKeyIs(scheme, KEY_V), "the player's own key for it");
+		own.onKeyPress = OnKeyPress.SELECT;
+		check(manualControlKeyIs(scheme, KEY_P), "a key that only selects the move does not switch the control");
+	}
+
+	private static boolean manualControlKeyIs(ClientControlScheme scheme, int code) {
+		return ClientKey.make(InputConstants.Type.KEYSYM, code).equals(ManualControlKey.input(scheme).getKey());
 	}
 
 	private static void verifyDefaultWithoutTheMapping() {

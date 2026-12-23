@@ -618,7 +618,8 @@ public final class HudLayoutContractSmokeTest {
 				.visible(visible).build();
 	}
 
-	// sample texts: the widest of en_us and zh_cn, 6 px an ASCII glyph and 9 a CJK one
+	// sample texts: the widest of en_us and zh_cn, 6 px an ASCII glyph and 9 a CJK one; the Hamon notices are whole
+	// sentences, which that makes a fifth too wide: they have the game's own advances
 
 	private static void measureTexts() throws IOException {
 		List<JsonObject> langs = List.of(lang("en_us"), lang("zh_cn"));
@@ -629,12 +630,12 @@ public final class HudLayoutContractSmokeTest {
 			noticeWidth = Math.max(noticeWidth, Math.max(width(format(lang, "jojo_ripples.notification.stand_skill")),
 					width(format(lang, "jojo_ripples.list.entry.no_newline", format(lang, "jojo_ripples.skill.barrage")))));
 			for (String stat : new String[] {"breathing", "control", "strength"}) {
-				statWidth = Math.max(statWidth, width(format(lang, "hamon.stat_lvl_increase",
+				statWidth = Math.max(statWidth, gameWidth(format(lang, "hamon.stat_lvl_increase",
 						format(lang, "hamon.stat_lvl_increase." + stat), "12")));
 			}
-			doneWidth = Math.max(doneWidth, Math.max(width(format(lang, "hamon.exercise.all.count.message.4", "4", "4")),
-					Math.max(width(format(lang, "hamon.exercise.all.count.message2.3", "2")),
-							width(format(lang, "hamon.exercise.all.count.message2.4", "1")))));
+			doneWidth = Math.max(doneWidth, Math.max(gameWidth(format(lang, "hamon.exercise.all.count.message.4", "4", "4")),
+					Math.max(gameWidth(format(lang, "hamon.exercise.all.count.message2.3", "2")),
+							gameWidth(format(lang, "hamon.exercise.all.count.message2.4", "1")))));
 			// the stamina number at its widest for the most stamina, 1000 (BarReadout.width), or its resolve mode word
 			readoutWidth = Math.max(readoutWidth, Math.max(width("1000/1000"), width(format(lang, "ripples_hud.bar_readout.infinite"))));
 		}
@@ -682,6 +683,10 @@ public final class HudLayoutContractSmokeTest {
 		return "!',.:;i|".indexOf(codePoint) >= 0 ? 2 : "`l".indexOf(codePoint) >= 0 ? 3 : " \"()*I[]t{}".indexOf(codePoint) >= 0 ? 4
 				: "<>fk".indexOf(codePoint) >= 0 ? 5 : "@~\u0414\u0434\u0449\u044b".indexOf(codePoint) >= 0 ? 7
 				: "\u0428\u044e".indexOf(codePoint) >= 0 ? 8 : codePoint == 0x2014 ? 9 : 6;
+	}
+
+	private static int gameWidth(String text) {
+		return text.codePoints().map(HudLayoutContractSmokeTest::glyph).sum();
 	}
 
 	private static int width(String text) {
@@ -1046,10 +1051,10 @@ public final class HudLayoutContractSmokeTest {
 			Map.entry("At 427x240 no room for jojo_ripples:hamon_exercise_done", new Limit(4888, 48)),
 			Map.entry("At 427x240 no room for jojo_ripples:hamon_training", new Limit(144, 4)),
 			Map.entry("At 427x240 no room for jojo_ripples:skill_bar", new Limit(47520, 28)),
-			Map.entry("At 480x270 no room for jojo_ripples:hamon_exercise_done", new Limit(4062, 22)),
+			Map.entry("At 480x270 no room for jojo_ripples:hamon_exercise_done", new Limit(634, 22)),
 			Map.entry("At 480x270 no room for jojo_ripples:skill_bar", new Limit(17792, 48)),
 			Map.entry("At 480x270 no room for rotp_t:hole_hint", new Limit(240, 23)),
-			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:hamon_exercise_done", new Limit(3262, 28)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:hamon_exercise_done", new Limit(1552, 28)),
 			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:hamon_training", new Limit(48, 26)),
 			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:skill_bar", new Limit(24120, 71)),
 			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_t:hole_hint", new Limit(944, 23)),

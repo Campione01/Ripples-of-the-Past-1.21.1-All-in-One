@@ -421,7 +421,7 @@ public class HamonStatsScreen extends PlaceholderScreen {
     private void renderExercisesAverageTooltip(GuiGraphics gui, HamonData data, Player player,
             int mouseX, int mouseY) {
         List<Component> tooltip = new ArrayList<>();
-        tooltip.add(Component.translatable("hamon.exercise.all.count.message",
+        tooltip.add(Component.translatable("hamon.exercise.all.count",
                 data.getCompleteExercisesCount(), HamonData.MAX_EXERCISES_NEEDED));
         float breathingIncrease = data.getBreathingIncrease(player, false);
         float breathingBonus = data.getTrainingBonus(player, true);
