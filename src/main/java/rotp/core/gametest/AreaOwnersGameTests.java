@@ -5,8 +5,10 @@ import static rotp.core.gametest.AreaHistoryGameTests.WAIT_TICKS;
 import static rotp.core.gametest.AreaHistoryGameTests.atSafePoint;
 import static rotp.core.gametest.AreaHistoryGameTests.container;
 import static rotp.core.gametest.AreaHistoryGameTests.label;
+import static rotp.core.gametest.AreaHistoryGameTests.labelOf;
 import static rotp.core.gametest.AreaHistoryGameTests.pig;
 import static rotp.core.gametest.AreaHistoryGameTests.set;
+import static rotp.core.gametest.AreaHistoryGameTests.startAgain;
 import static rotp.core.gametest.AreaMomentGameTests.LONGEST_BEAT_TICKS;
 import static rotp.core.gametest.AreaMomentGameTests.move;
 import static rotp.core.gametest.AreaMomentGameTests.shapeOf;
@@ -18,11 +20,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 import io.netty.buffer.Unpooled;
 
 import rotp.core.api.history.AreaHistory;
+import rotp.core.api.history.AreaLabel;
+import rotp.core.api.history.AreaPlan;
 import rotp.core.api.history.AreaRules;
 import rotp.core.api.history.AreaWritten;
 import rotp.core.api.history.EntityCopy;
@@ -41,6 +46,7 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_externalcontainer._stand.input.StandItemInput;
 import rotp.core.subsystems.target.ActionTarget;
 
+import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
@@ -72,8 +78,8 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * Whose something is when a place goes back to a moment, where that is not plain to see: two who stay have parted with the
- * same, a box was half emptied, somebody's data still shows what they threw away, their Stand had it in its hand, or it was
- * given life.
+ * same, a box was half emptied, somebody's data still shows what they threw away, their Stand had it in its hand, it was
+ * given life, or the write that gave it back is undone.
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -89,10 +95,10 @@ public final class AreaOwnersGameTests {
 	private AreaOwnersGameTests() {}
 
 	/** The place goes back to the first moment that is known of it. */
-	private static void goBack(WorldHistoryScene scene, Runnable then) {
+	private static void goBack(WorldHistoryScene scene, AreaLabel write, Runnable then) {
 		atSafePoint(scene, () -> {
 			int ago = AreaHistory.rememberedTicks(scene.level, shapeOf(scene));
-			AreaWritten written = AreaHistory.planMoment(scene.level, shapeOf(scene), ago, AreaRules.NONE).write(label());
+			AreaWritten written = AreaHistory.planMoment(scene.level, shapeOf(scene), ago, AreaRules.NONE).write(write);
 			scene.helper.assertTrue(written.written(), "the place goes back: " + written);
 		}, then);
 	}
@@ -155,7 +161,7 @@ public final class AreaOwnersGameTests {
 				stand.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
 				giveToStand(fourth, 1, stand);
 
-				helper.runAfterDelay(1, () -> goBack(scene, () -> {
+				helper.runAfterDelay(1, () -> goBack(scene, label(), () -> {
 					requireBag(scene, "whoever ate bread and placed the boxes", first,
 							Map.of(Items.BREAD, 5, Items.DIAMOND, 64, Items.RED_SHULKER_BOX, 2));
 					requireBag(scene, "whoever put bread and iron into the chest", second,
@@ -201,7 +207,8 @@ public final class AreaOwnersGameTests {
 		player.getInventory().selected = slot;
 		BlockHitResult click = new BlockHitResult(pos.getBottomCenter(), Direction.UP, pos.below(), false);
 		scene.helper.assertTrue(player.gameMode.useItemOn(player, scene.level, player.getMainHandItem(),
-				InteractionHand.MAIN_HAND, click).consumesAction(), "Fixture: a box is placed");
+				InteractionHand.MAIN_HAND, click).consumesAction(), "Fixture: a block is placed at " + pos + ", where there is "
+						+ scene.level.getBlockState(pos));
 	}
 
 	private static void throwDown(WorldHistoryScene scene, ServerPlayer player, BlockPos to) {
@@ -231,6 +238,99 @@ public final class AreaOwnersGameTests {
 	private static void giveToStand(ServerPlayer user, int slot, StandEntity stand) {
 		user.getInventory().selected = slot;
 		StandItemInput.handlePacket(StandItemInput.Action.SWAP_USER_AND_STAND, stand, user);
+	}
+
+	// ---- the write that gave it back is undone
+
+	// Whoever writes stays beside the place. They have set a chest boat with emeralds down in it, built a column of three
+	// and mined dirt; a friend has built one of the same stone, and somebody in the place has mined a diamond. With the write
+	// everybody has their own again. They use one stone up and undo it: their boat and two of their stones stand where they
+	// stood and are out of their bag. The friend's stones and the dirt are in the bags only, and the diamond is in its ore.
+	@GameTest(template = "empty", timeoutTicks = 3 * WAIT_TICKS, batch = BATCH + "undone")
+	public static void theUndoGivesNothingASecondTime(GameTestHelper helper) {
+		WorldHistoryScene scene = AreaHistoryGameTests.scene(helper);
+		AreaHistoryGameTests.whenLoaded(scene, shapeOf(scene), () -> buildAndMine(scene));
+	}
+
+	private static void buildAndMine(WorldHistoryScene scene) {
+		GameTestHelper helper = scene.helper;
+		ServerLevel level = scene.level;
+		scene.floor(2);
+		BlockPos ore = scene.at(2, 2, 1);
+		BlockPos dirt = scene.at(3, 4, 2);
+		List<BlockPos> column = List.of(scene.at(1, 2, 1), scene.at(1, 3, 1), scene.at(1, 4, 1));
+		List<BlockPos> ofTheFriend = List.of(scene.at(3, 2, 1), scene.at(3, 3, 1));
+		set(scene, ore, Blocks.DIAMOND_ORE.defaultBlockState());
+		set(scene, dirt, Blocks.DIRT.defaultBlockState());
+		// a barrier of the test's own frame
+		set(scene, column.getFirst(), Blocks.AIR.defaultBlockState());
+		ServerPlayer writer = stayer(scene, 0.5, 0.5, new ItemStack(Items.COBBLESTONE, 3),
+				new ItemStack(Items.OAK_CHEST_BOAT), new ItemStack(Items.EMERALD, 5));
+		ServerPlayer friend = stayer(scene, 4.5, 0.5, new ItemStack(Items.COBBLESTONE, 2));
+		ServerPlayer miner = stayer(scene, 2.5, 2.5, new ItemStack(Items.IRON_PICKAXE));
+		AreaLabel write = labelOf(writer.getUUID());
+
+		whenRemembered(scene, writer, () -> {
+			ChestBoat boat = setDownBoat(scene, writer, 1, scene.at(2, 2, 3).getBottomCenter().add(0.0, 0.0, 0.2));
+			move(writer.getInventory(), 2, 5, boat);
+			column.forEach(pos -> place(scene, writer, 0, pos));
+			ofTheFriend.forEach(pos -> place(scene, friend, 0, pos));
+			mine(scene, writer, dirt);
+			mine(scene, miner, ore);
+
+			helper.runAfterDelay(1, () -> goBack(scene, write, () -> {
+				Map<Item, Integer> ofFriend = Map.of(Items.COBBLESTONE, 2);
+				Map<Item, Integer> ofMiner = Map.of(Items.IRON_PICKAXE, 1);
+				requireBag(scene, "whoever wrote", writer,
+						Map.of(Items.COBBLESTONE, 3, Items.OAK_CHEST_BOAT, 1, Items.EMERALD, 5, Items.DIRT, 1));
+				requireBag(scene, "the friend", friend, ofFriend);
+				requireBag(scene, "whoever mined the diamond", scene.online(miner.getUUID()), ofMiner);
+				helper.assertTrue(level.getBlockState(ore).is(Blocks.DIAMOND_ORE) && level.getBlockState(dirt).is(Blocks.DIRT)
+						&& countOf(level, column) == 0 && countOf(level, ofTheFriend) == 0
+						&& level.getEntity(boat.getUUID()) == null, "the place is as it was");
+				writer.getInventory().clearOrCountMatchingItems(stack -> stack.is(Items.COBBLESTONE), 1,
+						writer.inventoryMenu.getCraftSlots());
+
+				Supplier<AreaPlan> undo = () -> AreaHistory.planUndo(scene.server, write.id(), AreaRules.NONE);
+				startAgain(scene, undo, () -> atSafePoint(scene, () -> {
+					AreaWritten undone = undo.get().write(label());
+					helper.assertTrue(undone.written(), "the write is undone: " + undone);
+				}, () -> {
+					requireBag(scene, "whoever wrote and undid it", writer, Map.of(Items.EMERALD, 5, Items.DIRT, 1));
+					requireBag(scene, "the friend", friend, ofFriend);
+					requireBag(scene, "whoever mined the diamond", scene.online(miner.getUUID()), ofMiner);
+					helper.assertTrue(countOf(level, column) == 2 && countOf(level, ofTheFriend) == 0,
+							"there stand " + countOf(level, column) + " of three and " + countOf(level, ofTheFriend) + " of the friend's");
+					helper.assertTrue(level.getBlockState(ore).is(Blocks.DIAMOND_ORE) && level.getBlockState(dirt).isAir(),
+							"there are " + level.getBlockState(ore) + " and " + level.getBlockState(dirt));
+					helper.assertTrue(level.getEntity(boat.getUUID()) instanceof ChestBoat back && back.isEmpty()
+							&& looseIn(scene, ItemEntity.class).isEmpty(), "there are " + looseIn(scene, Entity.class));
+					helper.succeed();
+				}));
+			}));
+		});
+	}
+
+	private static ChestBoat setDownBoat(WorldHistoryScene scene, ServerPlayer player, int slot, Vec3 at) {
+		player.getInventory().selected = slot;
+		player.lookAt(EntityAnchorArgument.Anchor.EYES, at);
+		scene.helper.assertTrue(player.gameMode.useItem(player, scene.level, player.getMainHandItem(), InteractionHand.MAIN_HAND)
+				.consumesAction(), "Fixture: a boat is set down");
+		return looseIn(scene, ChestBoat.class).getFirst();
+	}
+
+	/** Breaks a block and picks up what falls out of it. */
+	private static void mine(WorldHistoryScene scene, ServerPlayer player, BlockPos pos) {
+		scene.helper.assertTrue(player.gameMode.destroyBlock(pos), "Fixture: the block at " + pos + " is broken");
+		List<ItemEntity> fallen = looseIn(scene, ItemEntity.class);
+		scene.helper.assertTrue(fallen.size() == 1, "Fixture: one thing falls out of it: " + fallen);
+		fallen.getFirst().setNoPickUpDelay();
+		fallen.getFirst().playerTouch(player);
+		scene.helper.assertTrue(!fallen.getFirst().isAlive(), "Fixture: it is picked up");
+	}
+
+	private static long countOf(ServerLevel level, List<BlockPos> stones) {
+		return stones.stream().filter(pos -> level.getBlockState(pos).is(Blocks.COBBLESTONE)).count();
 	}
 
 	// ---- things that were given life
@@ -282,7 +382,7 @@ public final class AreaOwnersGameTests {
 						List<ItemEntity> lying = looseIn(scene, ItemEntity.class);
 						helper.assertTrue(!boat.isAlive() && lying.size() == 1 && lying.getFirst().getItem().is(Items.GOLD_NUGGET),
 								"nothing falls out of a boat that is given life; there lies " + lying);
-						helper.runAfterDelay(2, () -> goBack(scene, () -> helper.runAfterDelay(3, () -> {
+						helper.runAfterDelay(2, () -> goBack(scene, label(), () -> helper.runAfterDelay(3, () -> {
 							requireLives(scene, Set.of(ofGold, ofTheHand));
 							helper.assertTrue(level.getEntity(boat.getUUID()) instanceof ChestBoat back
 									&& ItemStack.matches(back.getItem(0), new ItemStack(Items.DIAMOND, 5)),

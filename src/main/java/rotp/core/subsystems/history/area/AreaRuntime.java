@@ -300,6 +300,11 @@ public final class AreaRuntime {
 		trail.exchanged(player, got, given);
 	}
 
+	/** A player has set blocks with their own hands. */
+	public void placed(ServerPlayer player, List<BlockPos> blocks) {
+		trail.placed(player, blocks);
+	}
+
 	/** Everything else that belongs to this tick has happened. */
 	public void tickOver() {
 		trail.tickOver();
@@ -461,8 +466,8 @@ public final class AreaRuntime {
 		requireLoaded();
 		return plan(id, records::undoable, id, (header, chunks, without, forWrite) -> {
 			AreaDelta written = records.body(id);
-			return written != null ? RecordPlans.undo(chunks, written, header.entry().gameTime(),
-					records.olderThan(header), rules, without, forWrite) : null;
+			return written != null
+					? RecordPlans.undo(chunks, written, header, records.olderThan(header), rules, without, forWrite) : null;
 		});
 	}
 

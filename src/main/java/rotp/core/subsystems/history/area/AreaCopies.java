@@ -384,6 +384,12 @@ final class AreaCopies {
 				? new EntityImage(TagBytes.of(saved), copy.dimension(), copy.vehicle(), copy.chunk()) : copy;
 	}
 
+	/** The copy of a thing without what was put into it or on it: all that is somewhere else by now. A creature's as it is. */
+	static EntityImage emptied(ServerLevel level, EntityImage copy) {
+		return onTrial(level, copy, made -> made instanceof VehicleEntity || made instanceof HangingEntity
+				|| made instanceof ArmorStand) ? without(copy, SingleStacks::takeOutAll) : copy;
+	}
+
 	/** {@link #returning(ServerLevel, EntityImage, Predicate, Predicate)} without a Stand that a disc or a player has. */
 	@Nullable
 	static EntityImage returning(ServerLevel level, EntityImage copy, Predicate<Entity> goes) {

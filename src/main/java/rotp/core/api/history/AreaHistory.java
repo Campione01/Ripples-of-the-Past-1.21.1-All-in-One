@@ -96,6 +96,10 @@ public final class AreaHistory {
 	 * What undoing a write would change now. It gives back what the write took and takes back only what is still the
 	 * write's: where somebody has built since, and in a container with something in it, nothing changes. Creatures the
 	 * write brought back stay. A write can be undone once; the undo itself cannot be undone.
+	 *
+	 * <p>After a write of {@link #planMoment} nothing comes back that has been handed to a player, and what somebody who
+	 * went back had broken stays whole. Only the owner of the write's label pays such a block or thing out of their bag
+	 * again: it stands where it stood as far as they are online and still have it. Whatever was set down comes back empty.</p>
 	 */
 	public static AreaPlan planUndo(MinecraftServer server, UUID id, AreaRules rules) {
 		Objects.requireNonNull(id, "id");

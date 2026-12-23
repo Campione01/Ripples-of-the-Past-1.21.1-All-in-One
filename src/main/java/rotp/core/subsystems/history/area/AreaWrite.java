@@ -110,7 +110,7 @@ final class AreaWrite {
 		this.blocks = new AreaBlocks(change, claims);
 		this.ties = new AreaTies(level, exchanged);
 		this.room = new AreaRoom(level, delta);
-		this.gifts = new AreaGifts(runtime.server, change.gifts());
+		this.gifts = new AreaGifts(runtime.server, change.handout());
 		// no note and no record of a write knows of discs, and an undo brings none back
 		this.discs = change.rewind() != null ? new AreaDiscs(runtime.server, change) : null;
 
@@ -456,10 +456,11 @@ final class AreaWrite {
 			}
 		}
 		// after a crash the place is finished from the write's file, which says nothing of the record of discs and of players:
-		// what those who stay have put in or carried out since they were saved last would be gone or there twice
-		if (rewind != null) {
-			PlayerList players = runtime.server.getPlayerList();
-			for (ServerPlayer player : List.copyOf(players.getPlayers())) {
+		// what those who stay have put in or carried out since they were saved last would be gone or there twice, and so would
+		// what an undo has taken out of a bag
+		PlayerList players = runtime.server.getPlayerList();
+		for (ServerPlayer player : List.copyOf(players.getPlayers())) {
+			if (rewind != null || change.handout().taken().stream().anyMatch(price -> price.player().equals(player.getUUID()))) {
 				safely("saving a player", () -> ((PlayerListHistoryInvoker) players).jojo_ripples$save(player));
 			}
 		}

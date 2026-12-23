@@ -13,6 +13,9 @@ import java.util.function.ToLongFunction;
 
 import javax.annotation.Nullable;
 
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+
 import rotp.core.subsystems.history.image.AttachmentHistory;
 import rotp.core.subsystems.history.image.EntityImages;
 import rotp.core.subsystems.history.image.ReadFromData;
@@ -34,7 +37,7 @@ import net.minecraft.world.level.chunk.LevelChunk;
  * Which creatures and things came into being, arrived, left or ended in the remembered chunks, who of them went on as
  * somebody else, and what players made, in the order it happened. Two moments alone cannot tell somebody born in a place
  * from somebody who walked in, nor a death from a departure. Walking about inside loaded chunks is no event. Of players
- * only what they made is a part of it.
+ * only what they made and where they set blocks is a part of it.
  */
 final class ComingsAndGoings {
 	/** Of each kind of row, about. */
@@ -80,9 +83,13 @@ final class ComingsAndGoings {
 	record Exchange(long tick, ResourceKey<Level> dimension, UUID player, long at, List<ItemStack> got,
 			List<ItemStack> given) {}
 
+	/** A player set a block with their own hands. */
+	record Placed(long tick, ResourceKey<Level> dimension, UUID player, long at) {}
+
 	private final ArrayDeque<Event> events = new ArrayDeque<>();
 	private final ArrayDeque<Change> changes = new ArrayDeque<>();
 	private final ArrayDeque<Exchange> exchanges = new ArrayDeque<>();
+	private final ArrayDeque<Placed> placed = new ArrayDeque<>();
 	/** Who existed before and will join before the tick is over: out of another dimension, or let out by a write. */
 	private final Set<UUID> underway = new HashSet<>();
 	/** By the id of a loose item that joins in this tick, who it fell from. */
@@ -166,6 +173,10 @@ final class ComingsAndGoings {
 				given));
 	}
 
+	void placed(long tick, Entity player, BlockPos pos) {
+		placed.add(new Placed(tick, player.level().dimension(), player.getUUID(), pos.asLong()));
+	}
+
 	// ---- looking back
 
 	/** Everything that happened to somebody after the end of this tick, by their id. */
@@ -194,6 +205,17 @@ final class ComingsAndGoings {
 		return exchanges.stream().filter(exchange -> exchange.tick() > tick).toList();
 	}
 
+	/** By packed position, who was the last to set a block there after the end of this tick. */
+	Long2ObjectMap<UUID> buildersAfter(ResourceKey<Level> dimension, long tick) {
+		Long2ObjectMap<UUID> builders = new Long2ObjectOpenHashMap<>();
+		for (Placed block : placed) {
+			if (block.tick() > tick && block.dimension().equals(dimension)) {
+				builders.put(block.at(), block.player());
+			}
+		}
+		return builders;
+	}
+
 	// ---- forgetting
 
 	void tickOver() {
@@ -206,6 +228,7 @@ final class ComingsAndGoings {
 		forgetBefore(events, Event::tick, tick);
 		forgetBefore(changes, Change::tick, tick);
 		forgetBefore(exchanges, Exchange::tick, tick);
+		forgetBefore(placed, Placed::tick, tick);
 	}
 
 	private static <T> void forgetBefore(ArrayDeque<T> rows, ToLongFunction<T> tickOf, long tick) {
@@ -218,11 +241,12 @@ final class ComingsAndGoings {
 		events.clear();
 		changes.clear();
 		exchanges.clear();
+		placed.clear();
 		underway.clear();
 		droppedBy.clear();
 	}
 
 	long bytes() {
-		return (long) (events.size() + changes.size() + exchanges.size()) * BYTES_PER_ROW;
+		return (long) (events.size() + changes.size() + exchanges.size() + placed.size()) * BYTES_PER_ROW;
 	}
 }

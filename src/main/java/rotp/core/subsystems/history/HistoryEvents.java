@@ -13,6 +13,7 @@ import rotp.core.subsystems.history.copy.ReloadProof;
 import rotp.core.subsystems.history.pending.PendingStore;
 import rotp.core.subsystems.history.pending.PendingWork;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -25,6 +26,7 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.common.util.BlockSnapshot;
 import net.neoforged.neoforge.event.TagsUpdatedEvent;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
@@ -34,6 +36,7 @@ import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerRespawnPositionEvent;
 import net.neoforged.neoforge.event.entity.player.TradeWithVillagerEvent;
+import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.event.level.ChunkDataEvent;
 import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.level.ChunkWatchEvent;
@@ -309,6 +312,18 @@ public final class HistoryEvents {
 
 	private static List<ItemStack> copies(List<ItemStack> stacks) {
 		return stacks.stream().filter(stack -> !stack.isEmpty()).map(ItemStack::copy).toList();
+	}
+
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public static void onPlaced(BlockEvent.EntityPlaceEvent event) {
+		if (!AreaRuntime.remembering() || !(event.getEntity() instanceof ServerPlayer player)) {
+			return;
+		}
+		HistoryRuntime runtime = runtimeOf(player.serverLevel());
+		if (runtime != null) {
+			runtime.areas.placed(player, event instanceof BlockEvent.EntityMultiPlaceEvent several
+					? several.getReplacedBlockSnapshots().stream().map(BlockSnapshot::getPos).toList() : List.of(event.getPos()));
+		}
 	}
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)

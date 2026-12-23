@@ -127,7 +127,11 @@ public final class AreaHistoryGameTests {
 	}
 
 	static AreaLabel label() {
-		return new AreaLabel(UUID.randomUUID(), SOURCE, null, new CompoundTag());
+		return labelOf(null);
+	}
+
+	static AreaLabel labelOf(@Nullable UUID owner) {
+		return new AreaLabel(UUID.randomUUID(), SOURCE, owner, new CompoundTag());
 	}
 
 	static UUID note(WorldHistoryScene scene, AreaShape shape) {

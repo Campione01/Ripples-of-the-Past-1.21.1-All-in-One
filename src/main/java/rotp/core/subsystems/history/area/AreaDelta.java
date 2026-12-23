@@ -37,10 +37,11 @@ import net.minecraft.world.level.block.state.BlockState;
  * @param ticksAfter   what they are about to do after the write
  * @param beingsBefore creatures and things that go, as they are
  * @param beingsAfter  creatures and things that come, as they will be
+ * @param notUndone    what of all this its undo does not turn back
  */
 record AreaDelta(List<ChunkDelta> cells, Long2ObjectMap<CompoundTag> dataBefore, Long2ObjectMap<CompoundTag> dataAfter,
 		DueTicks ticksBefore, DueTicks ticksAfter, Map<UUID, EntityImage> beingsBefore,
-		Map<UUID, EntityImage> beingsAfter) {
+		Map<UUID, EntityImage> beingsAfter, NotUndone notUndone) {
 
 	int cellCount() {
 		int count = 0;
@@ -98,6 +99,7 @@ record AreaDelta(List<ChunkDelta> cells, Long2ObjectMap<CompoundTag> dataBefore,
 		saved.put("ticksAfter", ticksAfter.save());
 		saved.put("beingsBefore", SavedBeings.save(beingsBefore));
 		saved.put("beingsAfter", SavedBeings.save(beingsAfter));
+		saved.put("notUndone", notUndone.save());
 		return saved;
 	}
 
@@ -111,7 +113,8 @@ record AreaDelta(List<ChunkDelta> cells, Long2ObjectMap<CompoundTag> dataBefore,
 				loadData(saved.getList("dataAfter", Tag.TAG_COMPOUND)), DueTicks.load(saved.getCompound("ticksBefore")),
 				DueTicks.load(saved.getCompound("ticksAfter")),
 				SavedBeings.load(saved.getList("beingsBefore", Tag.TAG_COMPOUND), dimension),
-				SavedBeings.load(saved.getList("beingsAfter", Tag.TAG_COMPOUND), dimension));
+				SavedBeings.load(saved.getList("beingsAfter", Tag.TAG_COMPOUND), dimension),
+				NotUndone.load(saved.getCompound("notUndone")));
 	}
 
 	private static ListTag saveData(Long2ObjectMap<CompoundTag> data) {

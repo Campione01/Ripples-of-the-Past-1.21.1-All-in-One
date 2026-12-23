@@ -14,7 +14,7 @@ import net.minecraft.resources.ResourceLocation;
  *
  * @param id     chosen by the add-on, new for each note and each write; a second request with the same id is refused
  * @param source the ability it belongs to
- * @param owner  the player it belongs to; null for nobody
+ * @param owner  the player it belongs to, see {@link AreaHistory#planUndo}; null for nobody
  * @param memo   the add-on's own small data about it, a name or a day; may be empty, never null
  */
 public record AreaLabel(UUID id, ResourceLocation source, @Nullable UUID owner, CompoundTag memo) {

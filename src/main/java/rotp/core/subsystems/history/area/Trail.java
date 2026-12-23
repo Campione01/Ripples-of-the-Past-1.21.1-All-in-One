@@ -471,6 +471,14 @@ final class Trail implements BlockJournal.Source {
 		comings.exchanged(tickInProgress(), player, got, given);
 	}
 
+	void placed(ServerPlayer player, List<BlockPos> blocks) {
+		for (BlockPos pos : blocks) {
+			if (find(player.level().dimension(), ChunkPos.asLong(pos)) != null) {
+				comings.placed(tickInProgress(), player, pos);
+			}
+		}
+	}
+
 	@Override
 	public boolean recording() {
 		return true;

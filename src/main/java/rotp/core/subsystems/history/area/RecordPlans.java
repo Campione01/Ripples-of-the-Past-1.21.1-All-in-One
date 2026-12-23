@@ -49,17 +49,22 @@ final class RecordPlans {
 	/**
 	 * Gives back what the write took and takes back only what is still the write's: a cell where somebody has built since
 	 * stays as it is, and so does a container with something in it. A container that comes back is empty, for what it held
-	 * has gone elsewhere with the write. Creatures the write brought or changed stay as they are, and so do players.
+	 * has gone elsewhere with the write; so does anything that was set down. Creatures the write brought or changed stay as
+	 * they are, and so do players. What {@link NotUndone} names stays away, unless whoever made the write was handed it and
+	 * still has it: then it goes out of their bag and back to where it stood.
 	 *
-	 * @param gameTime when the write was made
-	 * @param older    earlier writes that share cells with it, the newest first: where one of them was undone since, the
-	 *                 state before this write is no longer the one to go back to, but the one before that older write
-	 * @param without  what an earlier try of the same undo was refused
+	 * @param header  of the write that is undone
+	 * @param older   earlier writes that share cells with it, the newest first: where one of them was undone since, the
+	 *                state before this write is no longer the one to go back to, but the one before that older write
+	 * @param without what an earlier try of the same undo was refused
 	 */
-	static AreaChange undo(AreaChunks chunks, AreaDelta written, long gameTime, List<Older> older, AreaRules rules,
+	static AreaChange undo(AreaChunks chunks, AreaDelta written, AreaHeader header, List<Older> older, AreaRules rules,
 			NotTaken without, boolean forWrite) {
 		ServerLevel level = chunks.level;
 		HolderLookup.Provider registries = level.registryAccess();
+		long gameTime = header.entry().gameTime();
+		NotUndone notUndone = written.notUndone();
+		OwnersBag bag = new OwnersBag(level, header.entry().label().owner());
 		Long2ObjectMap<CompoundTag> data = new Long2ObjectOpenHashMap<>();
 		AreaPlanner planner = new AreaPlanner(chunks, rules, gameTime, pos -> false, (pos, noRoom) -> data.get(pos.asLong()),
 				false, without, forWrite);
@@ -82,6 +87,12 @@ final class RecordPlans {
 					planner.leave(pos);
 					continue;
 				}
+				// what an older write had put there is not what somebody was handed for this one
+				NotUndone.Held held = before.data() == written.dataBefore() ? notUndone.cells().get(pos.asLong()) : null;
+				if (held != null && !bag.givesFor(pos, held)) {
+					planner.leave(pos);
+					continue;
+				}
 				CompoundTag saved = forWrite ? before.data().get(pos.asLong()) : null;
 				CompoundTag emptied = saved != null ? AreaCopies.emptied(pos, goesBack, saved, registries) : null;
 				if (emptied != null) {
@@ -96,17 +107,20 @@ final class RecordPlans {
 					|| TimeImmunities.exemptFromRewind(level, uuid, gameTime) || !AreaCopies.isLasting(level, image)) {
 				return;
 			}
+			EntityImage own = header.whole() ? AreaCopies.emptied(level, image) : image;
 			EntityImage comes = without.contains(uuid) ? null
-					: AreaCopies.returning(level, AreaCopies.without(image, copy -> SingleStacks.takeOut(copy, registries)),
+					: AreaCopies.returning(level, AreaCopies.without(own, copy -> SingleStacks.takeOut(copy, registries)),
 							entity -> false);
-			if (comes != null) {
+			NotUndone.Held held = notUndone.beings().get(uuid);
+			if (comes != null && (held == null || bag.givesFor(uuid, held))) {
 				planner.bring(uuid, comes);
 			}
 			else {
 				planner.beingsLeft++;
 			}
 		});
-		return planner.finish(written.ticksBefore());
+		AreaChange undo = planner.finish(written.ticksBefore());
+		return undo.with(bag.price(undo.delta()));
 	}
 
 	private static Before before(BlockPos pos, Before own, List<Older> older) {
@@ -260,10 +274,10 @@ final class RecordPlans {
 			bring.put(uuid, comes);
 		}
 		AreaDelta delta = new AreaDelta(List.copyOf(cells), dataBefore, dataAfter,
-				DueTicks.read(level, chunks.all(), open), written.ticksAfter().only(open), take, bring);
+				DueTicks.read(level, chunks.all(), open), written.ticksAfter().only(open), take, bring, NotUndone.NOTHING);
 		AreaCounts counts = new AreaCounts(changed, 0, contentsChanged, staying.cells.size() + contentsLeft,
 				staying.containers + contentsLeft, 0, Map.of(), Map.of(), beingsLeft, 0);
-		return new AreaChange(chunks, delta, List.copyOf(fills), open, settled, counts, null);
+		return new AreaChange(chunks, delta, List.copyOf(fills), open, settled, counts, AreaGifts.Handout.NOTHING, null);
 	}
 
 	/**

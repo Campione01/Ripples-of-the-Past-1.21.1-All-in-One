@@ -106,6 +106,7 @@ final class AreaBooks {
 	private final long tick;
 	private final Map<UUID, ComingsAndGoings.Since> since;
 	private final NotTaken without;
+	private final Predicate<UUID> isBackAsBefore;
 	private final ServerLevel level;
 	private final AABB reach;
 	private final Things things;
@@ -121,19 +122,24 @@ final class AreaBooks {
 	private final Set<ResourceLocation> standsOnDiscs = new HashSet<>();
 
 	private final List<AreaGifts.Gift> gifts;
+	/** Of those, what players have back that they had put into the place, with all that is in it. */
+	private final Map<UUID, Map<Thing, Long>> handedBack = new LinkedHashMap<>();
+	/** Who goes and is there again as who they were, or as what they were made of. */
+	private final Set<UUID> backOtherwise = new HashSet<>();
 	/** What blocks keep on top, by packed position. */
 	private final Long2ObjectMap<List<ItemStack>> onTop = new Long2ObjectLinkedOpenHashMap<>();
 	private final Map<UUID, EntityImage> laidDown = new LinkedHashMap<>();
 	private long lost;
 
 	/**
-	 * @param change  a finished plan
-	 * @param past    the chunks of the place, all at the moment of the same tick
-	 * @param since   what happened to creatures and things after it
-	 * @param without what an earlier try of the same write was refused
+	 * @param change         a finished plan
+	 * @param past           the chunks of the place, all at the moment of the same tick
+	 * @param since          what happened to creatures and things after it
+	 * @param without        what an earlier try of the same write was refused
+	 * @param isBackAsBefore whether somebody who goes is in the place again all the same, as who they were at the moment
 	 */
 	AreaBooks(AreaChange change, AreaShape shape, Trail trail, List<Trail.Past> past,
-			Map<UUID, ComingsAndGoings.Since> since, NotTaken without) {
+			Map<UUID, ComingsAndGoings.Since> since, NotTaken without, Predicate<UUID> isBackAsBefore) {
 		this.change = change;
 		this.delta = change.delta();
 		this.rewind = change.rewind();
@@ -143,14 +149,15 @@ final class AreaBooks {
 		this.tick = past.getFirst().moment().tick;
 		this.since = since;
 		this.without = without;
+		this.isBackAsBefore = isBackAsBefore;
 		this.level = change.chunks().level;
 		this.reach = shape.bounds().inflate(OpenMenus.REACH_BLOCKS);
 		this.things = new Things(level.registryAccess());
 		this.seen = trail.seenSince(level, tick, true);
-		this.gifts = new ArrayList<>(rewind.gifts().stacks());
+		this.gifts = new ArrayList<>(change.handout().stacks());
 	}
 
-	/** @return a plan of its own, or the same one if nobody goes short with it; the given one is not changed */
+	/** @return a plan of its own; the given one is not changed */
 	AreaChange balance() {
 		bookPlayers();
 		bookBlocks();
@@ -160,10 +167,10 @@ final class AreaBooks {
 			giveUpDiscs();
 			settle();
 		}
-		Map<UUID, Integer> experience = experienceFromElsewhere();
-		boolean isSame = gifts.size() == rewind.gifts().stacks().size() && onTop.isEmpty() && laidDown.isEmpty()
-				&& experience.isEmpty();
-		return isSame ? change : balanced(new AreaGifts.Handout(gifts, experience));
+		ComingsAndGoings comings = trail.comings();
+		NotUndone notUndone = new UndoBooks(things, delta, accounts.stream().map(Account::more).toList(), ofPlayers, handedBack)
+				.find(level, comings.buildersAfter(level.dimension(), tick), backOtherwise, comings.madeAfter(level.dimension(), tick));
+		return balanced(new AreaGifts.Handout(List.of(), gifts, experienceFromElsewhere()), notUndone);
 	}
 
 	// ---- who holds more now than after the write
@@ -235,7 +242,7 @@ final class AreaBooks {
 	}
 
 	private void bookBeings() {
-		Map<UUID, StandEffectInstance> records = recordsOfStayers();
+		Map<UUID, StandEffectInstance> records = records();
 		Set<UUID> beings = new LinkedHashSet<>(delta.beingsBefore().keySet());
 		beings.addAll(delta.beingsAfter().keySet());
 		for (UUID uuid : beings) {
@@ -258,18 +265,23 @@ final class AreaBooks {
 			if (goesForGood) {
 				ItemStack item = AreaCopies.asItem(entity);
 				things.book(things.of(item), item.getCount(), Things.Holder.PLACE);
-				if (records.containsKey(uuid)) {
-					bookRecord(records.get(uuid));
+				StandEffectInstance record = records.get(uuid);
+				if (record != null || isBackAsBefore.test(uuid)) {
+					backOtherwise.add(uuid);
+				}
+				// who goes back has no such record then, and the source in their hands
+				if (record != null && !ofPlayers.containsKey(record.getStandUser().getUUID())) {
+					bookRecord(record);
 				}
 			}
 		}
 	}
 
-	/** By whom they are about, what those who stay know of beings they have made out of something. */
-	private Map<UUID, StandEffectInstance> recordsOfStayers() {
+	/** By whom they are about, what players know of beings they have made out of something. */
+	private Map<UUID, StandEffectInstance> records() {
 		Map<UUID, StandEffectInstance> records = new HashMap<>();
 		for (ServerPlayer player : level.getServer().getPlayerList().getPlayers()) {
-			StandPower stand = ofPlayers.containsKey(player.getUUID()) ? null : StandPower.get(player);
+			StandPower stand = StandPower.get(player);
 			if (stand != null) {
 				stand.userStandEffects.getEffects().stream()
 						.filter(effect -> !effect.isStopped() && effect.getTargetUUID() != null && effect.targetMadeOf() != null)
@@ -484,6 +496,7 @@ final class AreaBooks {
 			comes.settle(Math.min(count, here.gained()), here);
 			losses.comesBack(was, comes, count, here);
 			give(losses.player(), comes, count);
+			Things.add(handedBack.computeIfAbsent(losses.player(), uuid -> new LinkedHashMap<>()), comes, count);
 		}
 	}
 
@@ -648,7 +661,7 @@ final class AreaBooks {
 
 	// ---- the plan
 
-	private AreaChange balanced(AreaGifts.Handout handout) {
+	private AreaChange balanced(AreaGifts.Handout handout, NotUndone notUndone) {
 		Long2ObjectMap<CompoundTag> dataAfter = new Long2ObjectLinkedOpenHashMap<>(delta.dataAfter());
 		Map<BlockPos, AreaCopies.Made> fills = new LinkedHashMap<>(fills());
 		onTop.forEach((packed, stacks) -> {
@@ -660,8 +673,7 @@ final class AreaBooks {
 		Map<UUID, EntityImage> beingsAfter = new LinkedHashMap<>(delta.beingsAfter());
 		beingsAfter.putAll(laidDown);
 		return new AreaChange(change.chunks(), new AreaDelta(delta.cells(), delta.dataBefore(), dataAfter, delta.ticksBefore(),
-				delta.ticksAfter(), delta.beingsBefore(), beingsAfter), List.copyOf(fills.values()), change.written(),
-				change.settled(), change.counts(), new AreaChange.Rewind(rewind.gameTime(), rewind.players(), rewind.standsOut(),
-						rewind.kept(), rewind.letOut(), handout, rewind.staying()));
+				delta.ticksAfter(), delta.beingsBefore(), beingsAfter, notUndone), List.copyOf(fills.values()), change.written(),
+				change.settled(), change.counts(), handout, rewind);
 	}
 }

@@ -21,10 +21,11 @@ import net.minecraft.core.BlockPos;
  * @param written whether a cell is written: whatever it was about to do goes with it
  * @param settled whether a cell will belong to the same state of the place as the cells written; between two such cells
  *                nothing has to be asked whether it can stand like this
+ * @param handout what changes in players' bags with it
  * @param rewind  what comes with it if the place goes back to a moment of its recent past; null for any other write
  */
 record AreaChange(AreaChunks chunks, AreaDelta delta, List<AreaCopies.Made> fills, Predicate<BlockPos> written,
-		Predicate<BlockPos> settled, AreaCounts counts, @Nullable Rewind rewind) {
+		Predicate<BlockPos> settled, AreaCounts counts, AreaGifts.Handout handout, @Nullable Rewind rewind) {
 
 	record PlayerChange(UUID uuid, EntityImage before, EntityImage after) {}
 
@@ -35,14 +36,17 @@ record AreaChange(AreaChunks chunks, AreaDelta delta, List<AreaCopies.Made> fill
 	 * @param kept      of those who come back, the data attachments a rewind leaves alone, as they were when they ended
 	 * @param letOut    those who come only because the hive or the shoulder they were on goes back without them: they stand
 	 *                  where nobody stood then
-	 * @param gifts     what players are handed at the end
 	 * @param staying   everybody around who does not go back
 	 */
 	record Rewind(long gameTime, List<PlayerChange> players, Set<UUID> standsOut, Map<UUID, TagBytes> kept,
-			Set<UUID> letOut, AreaGifts.Handout gifts, Set<UUID> staying) {}
+			Set<UUID> letOut, Set<UUID> staying) {}
 
 	boolean isEmpty() {
 		return delta.isEmpty() && players().isEmpty();
+	}
+
+	AreaChange with(AreaGifts.Handout other) {
+		return new AreaChange(chunks, delta, fills, written, settled, counts, other, rewind);
 	}
 
 	List<PlayerChange> players() {
@@ -57,9 +61,5 @@ record AreaChange(AreaChunks chunks, AreaDelta delta, List<AreaCopies.Made> fill
 	@Nullable
 	TagBytes keptOf(UUID being) {
 		return rewind != null ? rewind.kept().get(being) : null;
-	}
-
-	AreaGifts.Handout gifts() {
-		return rewind != null ? rewind.gifts() : AreaGifts.Handout.NOTHING;
 	}
 }

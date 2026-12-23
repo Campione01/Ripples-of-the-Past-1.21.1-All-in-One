@@ -10,6 +10,7 @@ import java.util.function.Predicate;
 import rotp.core.api.stand.StandProofItems;
 import rotp.core.mechanics.standdisc.StandDiscItem;
 import rotp.core.powersystem.standpower.StandInstance;
+import rotp.core.subsystems.history.image.SavedStack;
 
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.component.DataComponents;
@@ -43,6 +44,11 @@ final class SingleStacks {
 	 */
 	static boolean takeOut(CompoundTag saved, HolderLookup.Provider registries) {
 		return takeOut(saved, stack -> isSingle(stack, registries));
+	}
+
+	/** Takes every stack there is out of the data of a creature or a thing. */
+	static boolean takeOutAll(CompoundTag saved) {
+		return takeOut(saved, SavedStack::is);
 	}
 
 	/**

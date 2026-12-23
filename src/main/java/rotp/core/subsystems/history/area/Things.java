@@ -379,7 +379,8 @@ final class Things {
 		}
 	}
 
-	private static void add(Map<Thing, Long> counts, @Nullable Thing thing, long count) {
+	/** {@link #add(Map, ItemStack, int)} for so many of a thing; nothing for null. */
+	static void add(Map<Thing, Long> counts, @Nullable Thing thing, long count) {
 		if (thing != null) {
 			counts.merge(thing, count, Long::sum);
 			thing.inside.forEach((inner, each) -> counts.merge(inner, count * each, Long::sum));

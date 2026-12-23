@@ -138,9 +138,15 @@ final class TrailPlan {
 		past.forEach(this::contents);
 		beings();
 		DueTicks ticks = ChunkTicks.together(past.stream().map(part -> part.moment().ticks).toList(), shape::contains);
-		AreaChange change = planner.finish(ticks, new AreaChange.Rewind(gameTime, players, standsOut, kept, letOut,
-				new AreaGifts.Handout(gifts, Map.of()), staying()));
-		return forWrite ? new AreaBooks(change, shape, trail, past, since, without).balance() : change;
+		AreaChange change = planner.finish(ticks, new AreaGifts.Handout(List.of(), gifts, Map.of()),
+				new AreaChange.Rewind(gameTime, players, standsOut, kept, letOut, staying()));
+		return forWrite ? new AreaBooks(change, shape, trail, past, since, without, isBackAsBefore(change)).balance() : change;
+	}
+
+	/** Whether a creature that goes is in the place again all the same: as who it was, in a hive or on a shoulder. */
+	private Predicate<UUID> isBackAsBefore(AreaChange change) {
+		Set<UUID> coming = change.delta().beingsAfter().keySet();
+		return uuid -> lives.isBackAsBefore(uuid, coming::contains) || pets.comesOnShoulder(uuid);
 	}
 
 	// ---- blocks

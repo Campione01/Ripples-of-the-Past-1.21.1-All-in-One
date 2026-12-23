@@ -316,11 +316,14 @@ final class AreaPlanner {
 
 	/** @param ticks what the wanted state was about to do */
 	AreaChange finish(DueTicks ticks) {
-		return finish(ticks, null);
+		return finish(ticks, AreaGifts.Handout.NOTHING, null);
 	}
 
-	/** @param rewind see {@link AreaChange#rewind} */
-	AreaChange finish(DueTicks ticks, @Nullable AreaChange.Rewind rewind) {
+	/**
+	 * @param handout see {@link AreaChange#handout}
+	 * @param rewind  see {@link AreaChange#rewind}
+	 */
+	AreaChange finish(DueTicks ticks, AreaGifts.Handout handout, @Nullable AreaChange.Rewind rewind) {
 		keepPartsTogether();
 		List<ChunkDelta> cells = cells();
 		List<AreaCopies.Made> fills = new ArrayList<>();
@@ -381,11 +384,13 @@ final class AreaPlanner {
 		AreaCounts counts = new AreaCounts(changed, takenAway, contentsChanged, left.size(), containersLeft, blocksUnknown,
 				creaturesReturned(), creaturesGone, beingsLeft, rewind != null ? rewind.players().size() : 0);
 		beingsAfter.putAll(letOut);
-		AreaDelta delta = new AreaDelta(cells, dataBefore, dataAfter, ticksBefore, ticksAfter, beingsBefore, beingsAfter);
-		return new AreaChange(chunks, delta, List.copyOf(fills), written, this::isSettled, counts, rewind);
+		AreaDelta delta = new AreaDelta(cells, dataBefore, dataAfter, ticksBefore, ticksAfter, beingsBefore, beingsAfter,
+				NotUndone.NOTHING);
+		return new AreaChange(chunks, delta, List.copyOf(fills), written, this::isSettled, counts, handout, rewind);
 	}
 
-	private static boolean isEmpty(BlockState state) {
+	/** Whether there is nothing in a cell but air or a liquid. */
+	static boolean isEmpty(BlockState state) {
 		return state.isAir() || state.getBlock() instanceof LiquidBlock;
 	}
 
