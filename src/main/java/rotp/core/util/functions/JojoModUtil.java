@@ -507,6 +507,13 @@ public class JojoModUtil {
 		});
 	}
 
+	/** Whether the player's real game mode lets them build, also while possession makes them a spectator. */
+	public static boolean mayBuildConsiderPossessing(Player player) {
+		return getActualGameModeWhilePossessing(player)
+				.map(gameMode -> !gameMode.isBlockPlacingRestricted())
+				.orElseGet(player::mayBuild);
+	}
+
 	public static boolean seesInvisibleAsSpectator(Player player) {
 		return getActualGameModeWhilePossessing(player)
 				.map(gameMode -> gameMode == GameType.SPECTATOR)

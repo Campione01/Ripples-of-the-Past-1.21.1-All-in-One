@@ -905,7 +905,8 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 
 		@Override
 		public boolean shouldBlockExplode(BlockGetter pLevel, BlockPos pPos, BlockState pBlockState, float pExplosionPower) {
-			return pBlockState.getBlock() != Blocks.SPAWNER;
+			return pBlockState.getBlock() != Blocks.SPAWNER
+					&& (attackerAsStand == null || StandBlockBreaking.handsMayBreak(attackerAsStand, pPos));
 		}
 
 

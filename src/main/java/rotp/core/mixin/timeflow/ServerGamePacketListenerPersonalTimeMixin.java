@@ -32,23 +32,24 @@ public abstract class ServerGamePacketListenerPersonalTimeMixin {
 	@Unique @Nullable private Boolean jojo_ripples$heldShift;
 	@Unique @Nullable private Boolean jojo_ripples$heldSprint;
 
-	@Inject(method = {"handleInteract", "handleSwing", "handleTeleportToEntityPacket", "handlePlayerAbilities",
+	// "require" counts one injection for each name: without it a name vanilla does not have is left out in silence
+	@Inject(method = {"handleInteract", "handleAnimate", "handleTeleportToEntityPacket", "handlePlayerAbilities",
 			"handleSetBeaconPacket", "handleSelectTrade", "handleRenameItem", "handleSetCommandBlock",
 			"handleSetCommandMinecart", "handleSetStructureBlock", "handleSetJigsawBlock", "handleJigsawGenerate"},
-			at = @At(value = "INVOKE", target = MAIN_THREAD, shift = At.Shift.AFTER), cancellable = true)
+			at = @At(value = "INVOKE", target = MAIN_THREAD, shift = At.Shift.AFTER), cancellable = true, require = 12)
 	private void jojo_ripples$denyPersonalStopAction(CallbackInfo ci) {
 		if (jojo_ripples$actionFrozen()) ci.cancel();
 	}
 
 	// their client answers a swing the mind makes with one of its own, which would begin the arm's recovery once more
 	@Inject(method = {"handleInteract", "handleAnimate"},
-			at = @At(value = "INVOKE", target = MAIN_THREAD, shift = At.Shift.AFTER), cancellable = true)
+			at = @At(value = "INVOKE", target = MAIN_THREAD, shift = At.Shift.AFTER), cancellable = true, require = 2)
 	private void jojo_ripples$denyHeldHands(CallbackInfo ci) {
 		if (HeldPlayer.handsAreTaken(player)) ci.cancel();
 	}
 
 	@Inject(method = "handlePlayerCommand",
-			at = @At(value = "INVOKE", target = MAIN_THREAD, shift = At.Shift.AFTER), cancellable = true)
+			at = @At(value = "INVOKE", target = MAIN_THREAD, shift = At.Shift.AFTER), cancellable = true, require = 1)
 	private void jojo_ripples$denyPersonalStopCommand(ServerboundPlayerCommandPacket packet, CallbackInfo ci) {
 		ServerboundPlayerCommandPacket.Action action = packet.getAction();
 		if (jojo_ripples$actionFrozen()) {
@@ -73,7 +74,7 @@ public abstract class ServerGamePacketListenerPersonalTimeMixin {
 		}
 	}
 
-	@Inject(method = "tick", at = @At("HEAD"))
+	@Inject(method = "tick", at = @At("HEAD"), require = 1)
 	private void jojo_ripples$takeHeldPlayerCommands(CallbackInfo ci) {
 		if ((jojo_ripples$heldShift != null || jojo_ripples$heldSprint != null) && !jojo_ripples$actionFrozen()) {
 			if (jojo_ripples$heldShift != null) player.setShiftKeyDown(jojo_ripples$heldShift);
@@ -83,13 +84,13 @@ public abstract class ServerGamePacketListenerPersonalTimeMixin {
 		}
 	}
 
-	@Inject(method = {"updateBookContents", "signBook", "updateSignText"}, at = @At("HEAD"), cancellable = true)
+	@Inject(method = {"updateBookContents", "signBook", "updateSignText"}, at = @At("HEAD"), cancellable = true, require = 3)
 	private void jojo_ripples$denyPersonalStopTextEdit(CallbackInfo ci) {
 		if (jojo_ripples$actionFrozen()) ci.cancel();
 	}
 
 	@Inject(method = {"handlePlayerInput", "handlePaddleBoat"},
-			at = @At(value = "INVOKE", target = MAIN_THREAD, shift = At.Shift.AFTER), cancellable = true)
+			at = @At(value = "INVOKE", target = MAIN_THREAD, shift = At.Shift.AFTER), cancellable = true, require = 2)
 	private void jojo_ripples$denyPersonalStopRidingInput(CallbackInfo ci) {
 		if (jojo_ripples$actionFrozen() || EntityTimeRates.isPersonallyFrozen(player.getRootVehicle())) {
 			ci.cancel();
@@ -98,7 +99,7 @@ public abstract class ServerGamePacketListenerPersonalTimeMixin {
 
 	@Inject(method = {"handleContainerClick", "handleContainerButtonClick", "handleContainerSlotStateChanged",
 			"handlePlaceRecipe", "handleSetCreativeModeSlot", "handlePickItem", "handleSetCarriedItem"},
-			at = @At(value = "INVOKE", target = MAIN_THREAD, shift = At.Shift.AFTER), cancellable = true)
+			at = @At(value = "INVOKE", target = MAIN_THREAD, shift = At.Shift.AFTER), cancellable = true, require = 7)
 	private void jojo_ripples$denyPersonalStopInventory(CallbackInfo ci) {
 		if (jojo_ripples$handsAreBound()) {
 			player.connection.send(new ClientboundSetCarriedItemPacket(player.getInventory().selected));
@@ -108,7 +109,7 @@ public abstract class ServerGamePacketListenerPersonalTimeMixin {
 	}
 
 	@Inject(method = "handlePlayerAction",
-			at = @At(value = "INVOKE", target = MAIN_THREAD, shift = At.Shift.AFTER), cancellable = true)
+			at = @At(value = "INVOKE", target = MAIN_THREAD, shift = At.Shift.AFTER), cancellable = true, require = 1)
 	private void jojo_ripples$denyPersonalStopPlayerAction(ServerboundPlayerActionPacket packet, CallbackInfo ci) {
 		// what was dug at when the hands were taken is let go of
 		if (jojo_ripples$actionFrozen() || HeldPlayer.handsAreTaken(player)
@@ -127,7 +128,7 @@ public abstract class ServerGamePacketListenerPersonalTimeMixin {
 	}
 
 	@Inject(method = "handleUseItem",
-			at = @At(value = "INVOKE", target = MAIN_THREAD, shift = At.Shift.AFTER), cancellable = true)
+			at = @At(value = "INVOKE", target = MAIN_THREAD, shift = At.Shift.AFTER), cancellable = true, require = 1)
 	private void jojo_ripples$denyPersonalStopUse(ServerboundUseItemPacket packet, CallbackInfo ci) {
 		if (jojo_ripples$handsAreBound()) {
 			ackBlockChangesUpTo = Math.max(ackBlockChangesUpTo, packet.getSequence());
@@ -137,7 +138,7 @@ public abstract class ServerGamePacketListenerPersonalTimeMixin {
 	}
 
 	@Inject(method = "handleUseItemOn",
-			at = @At(value = "INVOKE", target = MAIN_THREAD, shift = At.Shift.AFTER), cancellable = true)
+			at = @At(value = "INVOKE", target = MAIN_THREAD, shift = At.Shift.AFTER), cancellable = true, require = 1)
 	private void jojo_ripples$denyPersonalStopUseOn(ServerboundUseItemOnPacket packet, CallbackInfo ci) {
 		if (jojo_ripples$handsAreBound()) {
 			BlockPos hit = packet.getHitResult().getBlockPos();

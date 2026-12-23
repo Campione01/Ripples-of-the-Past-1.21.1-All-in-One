@@ -679,9 +679,10 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 			return LEGACY_HARVEST_TIERS[harvestTier].canMine(blockState);
 		}
 
-		/** Gamerule, block, LivingDestroyBlockEvent and spawn protection gate for Stand punch block breaking. */
+		/** Adventure mode, gamerule, block, LivingDestroyBlockEvent and spawn protection gate for Stand punch block breaking. */
 		public static boolean canStandBreakBlock(Level level, BlockPos blockPos, BlockState blockState, StandEntity stand) {
 			return level instanceof ServerLevel serverLevel && !blockState.isAir()
+					&& StandBlockBreaking.handsMayBreak(stand, blockPos)
 					&& JojoModUtil.canEntityDestroy(serverLevel, blockPos, blockState, stand);
 		}
 		

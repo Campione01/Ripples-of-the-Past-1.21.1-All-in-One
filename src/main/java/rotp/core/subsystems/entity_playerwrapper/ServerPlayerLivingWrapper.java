@@ -12,6 +12,7 @@ import rotp.core.api.control.PlayerOperationPolicies;
 import rotp.core.mixin.entity_like_player.npc.LivingEntityAccessor;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_opencontainer.OpenContainerAsNonPlayer;
+import rotp.core.util.functions.JojoModUtil;
 import com.mojang.authlib.GameProfile;
 
 import net.minecraft.core.component.DataComponents;
@@ -55,9 +56,9 @@ public class ServerPlayerLivingWrapper extends FakePlayer implements EntityAsPla
 		linkMutableData(actualEntity, fakePl);
 		if (fakePl.isMob()) {
 			fakePl.refreshDimensions();
-			if (playerStandUser != null) {
-				fakePl.getAbilities().mayBuild = playerStandUser.getAbilities().mayBuild;
-			}
+		}
+		if (playerStandUser != null) {
+			fakePl.getAbilities().mayBuild = JojoModUtil.mayBuildConsiderPossessing(playerStandUser);
 		}
 		fakePl.lendItems();
 		
