@@ -12,6 +12,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Portal;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.pathfinder.PathType;
 import net.minecraft.world.level.pathfinder.WalkNodeEvaluator;
@@ -165,9 +166,21 @@ public final class HarmfulSteps {
 			}
 		}
 		if (ground == Double.NEGATIVE_INFINITY) {
-			return survivedFallBlocks == Double.POSITIVE_INFINITY ? Landing.SAFE : Landing.DEADLY;
+			return survivedFallBlocks == Double.POSITIVE_INFINITY && !isOverTheVoid(there) ? Landing.SAFE : Landing.DEADLY;
 		}
 		return touchesHarm(there.move(0.0D, ground + SKIN_BLOCKS - there.minY, 0.0D)) ? Landing.HURTS : Landing.SAFE;
+	}
+
+	/** No block in any column under the body: however lightly it falls, it ends below the world. */
+	private boolean isOverTheVoid(AABB there) {
+		for (int x = Mth.floor(there.minX); x <= Mth.floor(there.maxX); x++) {
+			for (int z = Mth.floor(there.minZ); z <= Mth.floor(there.maxZ); z++) {
+				if (level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z) > level.getMinBuildHeight()) {
+					return false;
+				}
+			}
+		}
+		return true;
 	}
 
 	private boolean touchesHarm(AABB box) {
