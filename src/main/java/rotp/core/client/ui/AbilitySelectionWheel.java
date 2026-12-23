@@ -34,7 +34,6 @@ import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.client.standskin.sprites.AbilityIconSprites;
 import rotp.core.client.ui.hud_power.ClassicHotbar;
-import rotp.core.client.ui.hud_power.PowerHud;
 import rotp.core.client.ui.hud_power.PowerHudControlsElement;
 import rotp.core.client.ui.hud_power.SkillBarFrames;
 import rotp.core.client.ui.hud_power.SkillSprite;
@@ -78,6 +77,8 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 	private static final float EXTRA_ROW_HIGHLIGHT_SCALE = 1.05F;
 	/** The classic look: what is left of an entry's time, as vanilla draws an item's durability, over the icon's foot. */
 	private static final int TIME_BAR_WIDTH = 13;
+	/** The classic look: the icon of an add-on's closed entry, at 55 % of its brightness under its padlock. */
+	private static final int CLASSIC_CLOSED_ICON_TINT = 0xFF8C8C8C;
 	/** A digit's own height, under the font's line height. */
 	private static final int DIGIT_ROWS = 7;
 	private static final int TOOLTIP_MARGIN = 4;
@@ -170,12 +171,6 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 		placeCentre(firstOpen);
 	}
 
-	/** It opens on the bar's own key and is placed off the bar (WheelPlacementRules), but on a small screen or with two classic rings. */
-	@Override
-	public boolean hidesSkillBar() {
-		return overSkillBar;
-	}
-
 	/** Where and at what scale the ring is drawn and read from (WheelPlacementRules). */
 	protected int centreX;
 	protected int centreY;
@@ -185,7 +180,6 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 	private boolean relayoutIgnorePending;
 	private int placedWidth = -1;
 	private int placedHeight = -1;
-	private List<ScreenRectangle> cachedHudBars = List.of();
 	private List<WheelPlacementRules.Box> cachedRing = List.of();
 	private List<WheelPlacementRules.Box> cachedExtraRow = List.of();
 	private int placedRingDisc;
@@ -195,31 +189,15 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 	private boolean outerNumbers = true;
 	/** How far from the centre the R775 look has the abilities' numbers, at scale 1. */
 	private double innerNumbers = WheelRingStyle.INNER_NUMBERS;
-	/** Whether the wheel lies over the skill bar; kept while the bar, hidden for it, says no place of its own. */
-	private boolean overSkillBar;
 	/** An add-on's ring as last asked for, null for none, and what the pointer is on there. */
 	@Nullable private SelectionWheelRings.Active secondRing;
 	private int secondRingRowSlots;
 	private final WheelRingSelection ringSelection = new WheelRingSelection();
 
 	private void placeCentre(boolean firstOpen) {
-		if (abilities == null || PowerHud.abilityHUDInstance == null) {
-			centreX = this.width / 2;
-			centreY = this.height / 2;
-			wheelScale = 1.0F;
-			currentPlacement = new WheelPlacementRules.Placement(
-					centreX, centreY, 1.0F, new WheelPlacementRules.Box(centreX, centreY, 0, 0), true);
-			placedWidth = this.width;
-			placedHeight = this.height;
-			cachedHudBars = List.of();
-			cachedRing = List.of();
-			cachedExtraRow = List.of();
-			return;
-		}
 		boolean changed = refreshPlacement();
-		if (currentPlacement != null
-				&& WheelPlacementRules.shouldMoveCursorToCentre(firstOpen, currentPlacement, this.width, this.height)) {
-			// the pointer is at the screen's middle when the screen opens (or where R773 placed it on resize): take it to the new centre, ignored until it moves
+		if (WheelPlacementRules.shouldMoveCursorToCentre(firstOpen, currentPlacement, this.width, this.height)) {
+			// the pointer is at the screen's middle when the screen opens: take it to the wheel's centre, ignored until it moves
 			Window window = minecraft.getWindow();
 			ClientCursorUtil.moveCursor(minecraft, centreX / (double) window.getGuiScaledWidth() * window.getScreenWidth(),
 					centreY / (double) window.getGuiScaledHeight() * window.getScreenHeight());
@@ -236,20 +214,18 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 		int prevX = centreX;
 		int prevY = centreY;
 		float prevScale = wheelScale;
-		if (abilities == null || PowerHud.abilityHUDInstance == null) {
+		if (abilities == null) {
 			centreX = this.width / 2;
 			centreY = this.height / 2;
 			wheelScale = 1.0F;
 			currentPlacement = new WheelPlacementRules.Placement(
-					centreX, centreY, 1.0F, new WheelPlacementRules.Box(centreX, centreY, 0, 0), true);
+					centreX, centreY, 1.0F, new WheelPlacementRules.Box(centreX, centreY, 0, 0));
 			placedWidth = this.width;
 			placedHeight = this.height;
-			cachedHudBars = List.of();
 			cachedRing = List.of();
 			cachedExtraRow = List.of();
 			return centreX != prevX || centreY != prevY || wheelScale != prevScale;
 		}
-		List<ScreenRectangle> hudBars = PowerHud.abilityHUDInstance.controls.barBounds(minecraft.font.lineHeight);
 		boolean steel = steelLook();
 		List<WheelPlacementRules.Box> ring = ringBoxes();
 		List<WheelPlacementRules.Box> extra = extraRowBoxes();
@@ -259,7 +235,6 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 		if (currentPlacement != null
 				&& this.width == placedWidth
 				&& this.height == placedHeight
-				&& hudBars.equals(cachedHudBars)
 				&& ring.equals(cachedRing)
 				&& extra.equals(cachedExtraRow)
 				&& ringDisc == placedRingDisc
@@ -267,40 +242,26 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 				&& ringFoot == placedRingFoot) {
 			return false;
 		}
-		if (this.width != placedWidth || this.height != placedHeight) {
-			overSkillBar = false;
-		}
 		placedRingDisc = ringDisc;
 		placedLineTop = lineTop;
 		placedRingFoot = ringFoot;
 		placedWidth = this.width;
 		placedHeight = this.height;
-		cachedHudBars = List.copyOf(hudBars);
 		cachedRing = List.copyOf(ring);
 		cachedExtraRow = List.copyOf(extra);
-		List<WheelPlacementRules.Box> bars = new ArrayList<>(hudBars.size());
-		for (ScreenRectangle bar : hudBars) {
-			bars.add(new WheelPlacementRules.Box(bar.left(), bar.top(), bar.width(), bar.height()));
-		}
 		WheelPlacementRules.Placement placement;
-		boolean overBar = false;
 		if (steel) {
 			WheelPlacementRules.R775Placement placed = WheelPlacementRules.placeR775(this.width, this.height,
-					lineTop, bars, numberWidths(), extraNumberWidths(), secondRing != null, minecraft.font.lineHeight);
+					lineTop, numberWidths(), extraNumberWidths(), secondRing != null, minecraft.font.lineHeight);
 			placement = placed.placement();
 			innerNumbers = placed.innerNumbers();
 			outerNumbers = placed.outerNumbers();
-			overBar = placed.overSkillBar();
 		}
 		else if (secondRing != null) {
 			placement = WheelPlacementRules.placeClassicWithRing(this.width, this.height, lineTop, ringFoot, ring, extra);
-			overBar = WheelPlacementRules.covers(placement.centreX(), placement.centreY(), ringDisc * placement.scale(), bars);
 		}
 		else {
-			placement = WheelPlacementRules.place(this.width, this.height, bars, ring, extra);
-		}
-		if (!bars.isEmpty()) {
-			overSkillBar = overBar;
+			placement = WheelPlacementRules.place(this.width, this.height, ring, extra);
 		}
 		currentPlacement = placement;
 		centreX = placement.centreX();
@@ -577,11 +538,7 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 		// one that can be picked would be the target
 		lockedSlotIndex = steel && !ignoreMouse && !isOnRing() && hoveredExtraSlot < 0 && hoveredSlotIndex < 0
 				? getSlotIndexAt(mouseX, mouseY) : -1;
-		int ringColor = textColor;
-		if (isOnRing()) {
-			textColor = dimmed(textColor);
-		}
-		List<ScreenRectangle> tooltipObstacles = steel ? List.of() : new ArrayList<>(cachedHudBars);
+		List<ScreenRectangle> tooltipObstacles = steel ? List.of() : new ArrayList<>();
 		float shown = steel ? Mth.clamp((Util.getMillis() - openedMillis) / (float) WheelRingStyle.FADE_IN_MILLIS, 0.0F, 1.0F) : 1.0F;
 		guiGraphics.setColor(1.0F, 1.0F, 1.0F, shown);
 		if (steel) {
@@ -593,7 +550,7 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 				renderExtraRow(guiGraphics, extraRow.row(), textColor, tooltipObstacles);
 			}
 			if (secondRing != null) {
-				renderSecondRing(guiGraphics, secondRing.ring(), ringColor, tooltipObstacles);
+				renderSecondRing(guiGraphics, secondRing.ring(), tooltipObstacles);
 			}
 		}
 		guiGraphics.setColor(1.0F, 1.0F, 1.0F, 1.0F);
@@ -907,17 +864,22 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 		int[] middle = WheelPlacementRules.pointAt(centreX, centreY, wheelScale, angle, distance);
 		int x = middle[0] - SkillSprite.ICON_SIZE / 2;
 		int y = middle[1] - SkillSprite.ICON_SIZE / 2;
-		float scale = WheelPlacementRules.partScale(wheelScale);
+		float scale = WheelPlacementRules.iconScale(wheelScale);
 		pushScaleAt(pose, middle[0], middle[1], scale);
 		RenderSystem.enableBlend();
 		RenderSystem.defaultBlendFunc();
 		CoolingIcon.draw(guiGraphics, x, y, cooldown, () -> icon.drawAt(x, y));
 		if (locked) {
-			SkillSprite padlock = SkillSprite.PADLOCK;
-			GuiSprites.draw(pose, padlock.id, x + SkillSprite.PADLOCK_X - SkillSprite.ICON_OFFSET, y + SkillSprite.PADLOCK_Y - SkillSprite.ICON_OFFSET,
-					padlock.width, padlock.height, BlitFloat.NO_TINT);
+			renderPadlock(pose, x, y);
 		}
 		popScale(pose, scale);
+	}
+
+	/** Over the corner of an icon at ({@code iconX}, {@code iconY}), as on the skill bar. */
+	private static void renderPadlock(PoseStack pose, int iconX, int iconY) {
+		SkillSprite padlock = SkillSprite.PADLOCK;
+		GuiSprites.draw(pose, padlock.id, iconX + SkillSprite.PADLOCK_X - SkillSprite.ICON_OFFSET,
+				iconY + SkillSprite.PADLOCK_Y - SkillSprite.ICON_OFFSET, padlock.width, padlock.height, BlitFloat.NO_TINT);
 	}
 
 	/**
@@ -932,7 +894,7 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 		}
 		PoseStack pose = guiGraphics.pose();
 		int[] middle = WheelPlacementRules.pointAt(centreX, centreY, wheelScale, angle, distance);
-		float scale = WheelPlacementRules.partScale(wheelScale);
+		float scale = WheelPlacementRules.numberScale(wheelScale);
 		pushScaleAt(pose, middle[0], middle[1], scale);
 		guiGraphics.drawCenteredString(minecraft.font, label, middle[0], middle[1] - minecraft.font.lineHeight / 2, color);
 		popScale(pose, scale);
@@ -973,10 +935,6 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 				.orElse(0);
 	}
 
-	private static int dimmed(int color) {
-		return color & 0xFF000000 | (color & 0xFEFEFE) >> 1;
-	}
-
 	protected int hoveredSlotIndex;
 	/** In the R775 look the slot pointed at that cannot be chosen, -1 for none. */
 	private int lockedSlotIndex = -1;
@@ -1004,15 +962,14 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 
 	/**
 	 * An add-on's ring (SelectionWheelRings) in its band in the classic look: a translucent sector per place in the official ring's
-	 * picture, the one pointed at brighter and grown a little: the icon in the band, dim while it is locked, a bar over its foot
-	 * for what is left of its time, its number beside it, lit while the number keys are the ring's.
+	 * picture, the one pointed at brighter and grown a little: the icon in the band, dim with a padlock while it is locked, a bar
+	 * over its foot for what is left of its time, its number beside it in vanilla's white.
 	 */
-	private void renderSecondRing(GuiGraphics guiGraphics, SelectionWheelRing shown, int textColor, List<ScreenRectangle> obstacles) {
+	private void renderSecondRing(GuiGraphics guiGraphics, SelectionWheelRing shown, List<ScreenRectangle> obstacles) {
 		PoseStack pose = guiGraphics.pose();
 		WheelRingRules.Band band = WheelRingRules.CLASSIC;
 		int places = shown.places().size();
 		int pointedAt = pickableRingPlace();
-		int digitColor = isOnRing() ? textColor : dimmed(textColor);
 		float size = WheelPlacementRules.scaledSize(256, wheelScale);
 		float x = (this.width - size) / 2f + centreX - this.width / 2;
 		float y = (this.height - size) / 2f + centreY - this.height / 2;
@@ -1042,7 +999,10 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 				int iconY = iconPos[1] - 8;
 				pushScaleAt(pose, iconPos[0], iconPos[1]);
 				BlitFloat.blit(pose, minecraft, entry.icon(), iconX, iconY, 16, 16, 0,
-						entry.isLocked() ? ARGB32.multiply(BlitFloat.NO_TINT, PowerHudControlsElement.unusableIconTint()) : BlitFloat.NO_TINT);
+						entry.isLocked() ? CLASSIC_CLOSED_ICON_TINT : BlitFloat.NO_TINT);
+				if (entry.isLocked()) {
+					renderPadlock(pose, iconX, iconY);
+				}
 				if (entry.timeLeft() != SelectionWheelRing.Entry.NO_TIME_LIMIT) {
 					renderTimeLeft(guiGraphics, iconX, iconY, entry.timeLeft());
 				}
@@ -1056,7 +1016,8 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 				obstacles.add(toRect(WheelPlacementRules.scaledAnchorBox(digitPos[0], digitPos[1], -digitWidth / 2,
 						-minecraft.font.lineHeight / 2, digitWidth + 1, minecraft.font.lineHeight + 1, wheelScale)));
 				pushScaleAt(pose, digitPos[0], digitPos[1]);
-				guiGraphics.drawCenteredString(minecraft.font, digit, digitPos[0], digitPos[1] - minecraft.font.lineHeight / 2, digitColor);
+				guiGraphics.drawCenteredString(minecraft.font, digit, digitPos[0], digitPos[1] - minecraft.font.lineHeight / 2,
+						WheelRingStyle.NUMBER);
 				popScale(pose);
 			}
 			pose.popPose();
