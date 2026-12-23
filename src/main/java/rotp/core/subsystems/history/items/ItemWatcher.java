@@ -220,16 +220,18 @@ public final class ItemWatcher {
 	 * Somebody has just turned the world back: whom that reached used nothing up and made nothing, and what they have
 	 * more or less of without another side to it went to the place where they are, or came from it.
 	 *
-	 * @param point the game time it went back to
+	 * @param leftOut players it leaves as they are; what they had put into its place it may have handed back to them
+	 * @param point   the game time it went back to
 	 */
-	private record Rewound(Predicate<Party> reached, long point) {
+	private record Rewound(Predicate<Party> reached, Predicate<Party> leftOut, long point) {
 		/** A whole-world rewind, of which the list of moves hears nothing. */
-		private static final Rewound EVERYWHERE = new Rewound(party -> true, Long.MIN_VALUE);
+		private static final Rewound EVERYWHERE = new Rewound(party -> true, party -> false, Long.MIN_VALUE);
 
 		private static Rewound of(RewindAppliedEvent event) {
+			Predicate<Party> leftOut = party -> party.player() != null && event.isExcluded(party.player());
 			return new Rewound(party -> party.holder().level() == event.getLevel()
-					&& party.at().stream().anyMatch(event.getRegion()::contains)
-					&& (party.player() == null || !event.isExcluded(party.player())), event.getRewindPoint());
+					&& party.at().stream().anyMatch(event.getRegion()::contains) && !leftOut.test(party), leftOut,
+					event.getRewindPoint());
 		}
 	}
 
@@ -547,7 +549,20 @@ public final class ItemWatcher {
 		Map<Boolean, List<Party>> turnedBack = parties.stream()
 				.collect(Collectors.partitioningBy(rewound.reached()));
 		bookTurnedBack(turnedBack.get(true), rewound.point());
-		book(turnedBack.get(false), false);
+		List<Party> others = turnedBack.get(false);
+		bookOtherSides(others, false);
+		others.stream().filter(rewound.leftOut()).forEach(party -> bookHandedBack(party, rewound.point()));
+		bookRest(others, false);
+	}
+
+	private void bookHandedBack(Party party, long point) {
+		if (!party.player().hasInfiniteMaterials()) {
+			bookFound(party, place(party.holder().level(), party.holder().pos()));
+		}
+		party.counts(true).forEach((form, count) -> {
+			moves.turnedBack(party.holder(), form, count, point);
+			party.change().remove(form);
+		});
 	}
 
 	/** The list of moves has to know what is in whose hands again, and since when, and not by whose loss. */
@@ -591,6 +606,12 @@ public final class ItemWatcher {
 	}
 
 	private void book(List<Party> parties, boolean turnedBack) {
+		bookOtherSides(parties, turnedBack);
+		bookRest(parties, turnedBack);
+	}
+
+	/** What went from one to another. */
+	private void bookOtherSides(List<Party> parties, boolean turnedBack) {
 		bookDropped(parties);
 		bookSetUp(parties);
 		// what a player wears is theirs, also if it is shown by a menu that nobody knows where it keeps things
@@ -604,6 +625,9 @@ public final class ItemWatcher {
 		bookPairs(known, false);
 		parties.stream().filter(party -> party.holder().kind() == Kind.ELSEWHERE).forEach(known::add);
 		bookPairs(known, false);
+	}
+
+	private void bookRest(List<Party> parties, boolean turnedBack) {
 		parties.forEach(party -> bookRest(party, turnedBack));
 		parties.stream().filter(party -> party.player() != null)
 				.forEach(party -> party.difference().boxes.forEach(box -> moves.parted(party.holder(), box.stack())));
