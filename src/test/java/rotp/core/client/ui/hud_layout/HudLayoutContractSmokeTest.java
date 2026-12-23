@@ -554,11 +554,12 @@ public final class HudLayoutContractSmokeTest {
 				.box(frame -> new HudBox(look ? 251 : CoreHudLayout.rightColumnX(false, frame.width()), look ? 28 : CoreHudLayout.energyY(false, now.stand()),
 						92, progressRows * 17 - 2))
 				.visible(() -> addonPower == AddonPower.SPIN && progressRows > 0).build());
-		// UltimateLifeformHud: the 1.16 bar at (81, 28) in the classic look, else as the core's own energy bars
-		specs.add(HudSpec.builder("rotp_ul:energy", "rotp_ul").anchor(HudAnchor.TOP_LEFT).stack(HudStack.TOP_LEFT, HudTier.PERSISTENT)
-				.box(frame -> look ? new HudBox(81, 28, 210, 8) : energyRow(frame, false))
-				.compact(frame -> look || !numbersShown ? null : energyRow(frame, true))
-				.visible(() -> addonPower == AddonPower.ULTIMATE_LIFEFORM).build());
+		// UltimateLifeformHud.place: the 1.16 bar at (81, 28) in the classic look, else the core's big bar in its energy row; it
+		// has no number
+		specs.add(addon("rotp_ul:energy", HudStack.TOP_LEFT, HudTier.PERSISTENT,
+				frame -> look ? new HudBox(81, 28, 210, 8)
+						: CoreHudLayout.bar(CoreHudLayout.BAR_X, CoreHudLayout.energyY(false, now.stand()), frame.width()),
+				() -> addonPower == AddonPower.ULTIMATE_LIFEFORM));
 		// SpeedwagonEnergyHud.box: the slim bar with its number; in the classic look the core's own bar
 		specs.add(addon("rotp_sp:speedwagon_energy", HudStack.TOP_LEFT, HudTier.PERSISTENT,
 				frame -> look ? new HudBox(CoreHudLayout.BAR_X + 8, CoreHudLayout.classicEnergyY(now.stand()),
@@ -1104,9 +1105,9 @@ public final class HudLayoutContractSmokeTest {
 			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_rokakaka:pairing_bar", new Limit(96, 9)), // was 96, 6
 			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_sex_pistols:revolver_ammo", new Limit(7008, 26)),
 			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_spin:progress", new Limit(48, 19)),
-			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_t:hole_hint", new Limit(2056, 23)), // again 1956, 23
+			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_t:hole_hint", new Limit(2036, 23)), // again 1956, 23
 			// under both of two mods' boss bars at once, 80 px, with the Killer Queen eye in the screen's middle: under the crosshair
-			Map.entry("At 640x360 with a mod's own boss bars no room for rotp_t:hole_hint", new Limit(960, 72))); // was 0, 0, again 480, 72
+			Map.entry("At 640x360 with a mod's own boss bars no room for rotp_t:hole_hint", new Limit(864, 72))); // was 0, 0, again 480, 72
 	/** The elements with no room in the scene at hand and how deep each lies, in px. */
 	private static final Map<String, Integer> noRoomHere = new HashMap<>();
 
