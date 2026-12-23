@@ -64,11 +64,13 @@ public final class SteeredHarm {
 		if (owner == null || owner.equals(player.getUUID())) {
 			return false;
 		}
-		ServerPlayer ownerPlayer = player.server.getPlayerList().getPlayer(owner);
+		LivingEntity ownerBeing = CreatureBonds.ownerEntity(player.serverLevel(), owner);
+		// one on their death screen is no living being, but still on the server's list
+		Player ownerPlayer = ownerBeing instanceof Player somebody ? somebody : player.server.getPlayerList().getPlayer(owner);
 		if (ownerPlayer != null) {
 			return !player.canHarmPlayer(ownerPlayer);
 		}
-		return CreatureBonds.ownerEntity(player.serverLevel(), owner) == null && !player.server.isPvpAllowed();
+		return ownerBeing == null && !player.server.isPvpAllowed();
 	}
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)

@@ -122,8 +122,9 @@ public final class PlayerSteeringGameTests {
 			ground.block(ground.blockAt(x + 6, 5).below(), Blocks.LAVA.defaultBlockState());
 		}
 		TestPlayer high = ground.player("AtTheEdge", ground.at(-6, 1).add(0.0D, 5.0D, 0.0D));
-		// at full health five blocks are no harm
+		// at full health five blocks are no harm; on less than 18 food theirs does not come back
 		high.setHealth(1.0F);
+		high.getFoodData().setFoodLevel(17);
 		TestPlayer hot = ground.player("AtTheLava", ground.at(6, 1));
 		List<SteeredPlayerClient> clients = List.of(SteeredPlayerClient.of(high), SteeredPlayerClient.of(hot));
 		List<Lease> leases = List.of(taken(helper, high, Claim.full(MIND, null, 100, 0, false, false)),

@@ -7,6 +7,7 @@ import rotp.core.JojoModConfig;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.stands.hierophant.HierophantPuppetAbility;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.subsystems.entity_puppetcontrol.mob.SteeredMob;
 
 import net.minecraft.gametest.framework.GameTest;
@@ -40,7 +41,9 @@ public final class HierophantPuppetStateGameTests {
 	@GameTest(template = "empty", timeoutTicks = 140)
 	public static void withShiftItTearsItsWayOut(GameTestHelper helper) {
 		leaves(helper, 401, "The key with Shift", null, true, (scene, cow) -> {
-			scene.user.setShiftKeyDown(true);
+			// the client reports this key before the press that comes with it
+			StandManualInput.setServerVariationKey(scene.user, true);
+			scene.ground.onClose(() -> StandManualInput.clear(scene.user));
 			scene.pressPuppetKey(null);
 		}, (scene, cow) -> helper.assertTrue(cow.getHealth() == cow.getMaxHealth() - TEAR_DAMAGE,
 				"Torn from inside, the cow must lose " + TEAR_DAMAGE + " and has " + cow.getHealth()));
