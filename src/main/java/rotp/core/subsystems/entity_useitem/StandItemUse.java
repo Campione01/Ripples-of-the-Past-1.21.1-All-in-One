@@ -34,9 +34,12 @@ public final class StandItemUse {
 		return !listedInMoveset || unlocked;
 	}
 
-	/** The item in its hands a Stand's right click is for, the main hand's before the off hand's, or an empty stack. */
+	/**
+	 * The item in its hands a Stand's right click is for, the main hand's before the off hand's, or an empty stack; always
+	 * empty for a Stand that has no hands to hold it ({@link StandEntity#canHoldItems}).
+	 */
 	public static ItemStack itemForRightClick(@Nullable LivingEntity stand) {
-		if (stand != null) {
+		if (stand != null && (!(stand instanceof StandEntity entity) || entity.canHoldItems())) {
 			for (InteractionHand hand : InteractionHand.values()) {
 				ItemStack stack = stand.getItemInHand(hand);
 				if (LeavesStandRightClickItems.takesRightClick(stack)) {

@@ -3666,6 +3666,16 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	}
 	
 	
+	/**
+	 * Whether this Stand has hands to hold things with. Without them it takes nothing over from its user, picks nothing up,
+	 * uses no item and shows no hand slots in their inventory, like a Stand that is no entity. An entity class overrides
+	 * this when nothing is drawn that could hold a thing: a mask, a tool in its user's own hand, a Stand too small to see.
+	 * Asked on both sides; the answer must not change while the Stand is out.
+	 */
+	public boolean canHoldItems() {
+		return true;
+	}
+
 	protected NonNullList<ItemStack> handItems = NonNullList.withSize(2, ItemStack.EMPTY);
 	private ItemStack sentMainHand = ItemStack.EMPTY;
 	private ItemStack sentOffHand = ItemStack.EMPTY;
@@ -3783,7 +3793,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	}
 	
 	protected void openStandHandsContainer() {
-		if (!level().isClientSide()) {
+		if (!level().isClientSide() && canHoldItems()) {
 			LivingEntity user = getUser();
 			if (user instanceof ServerPlayer pl) {
 				PlayerExternalContainers containers = PlayerExternalContainers.get(pl);
@@ -3990,7 +4000,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	
 	protected void pickUpItemEntities() {
 		Level level = this.level();
-		if (!level.isClientSide() && this.isManuallyControlled() && getCurStandAction() == null && this.getHealth() > 0
+		if (!level.isClientSide() && canHoldItems() && this.isManuallyControlled() && getCurStandAction() == null && this.getHealth() > 0
 				&& PlayerClientBroadcastedSettings.isStandToggleOn(StandToggle.PICK_UP_ITEMS, getUser())) {
 			AABB aabb;
 			if (this.isPassenger() && !this.getVehicle().isRemoved()) {
