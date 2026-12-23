@@ -1,5 +1,6 @@
 package rotp.core.subsystems.history.pending;
 
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -36,6 +37,7 @@ import net.minecraft.world.level.saveddata.SavedData;
  */
 public final class PendingStore extends SavedData {
 	public static final String NAME = "rotp_history_pending";
+	private static final String ITEMS_BACK = "itemsBack";
 	private static final SavedData.Factory<PendingStore> FACTORY = new SavedData.Factory<>(PendingStore::new, PendingStore::load);
 
 	/** Whether any level of the running server holds one. Read by the event handlers before they look a store up. */
@@ -43,8 +45,29 @@ public final class PendingStore extends SavedData {
 	public static volatile boolean anyTombstone;
 	public static volatile boolean anyPlayer;
 
-	/** A copy of an entity that must not load: every copy but the one stamped with this rewind. */
-	public record Tombstone(long epoch, int copies) {}
+	/**
+	 * A copy of an entity that must not load: every copy but the one stamped with this rewind.
+	 *
+	 * @param itemsBack stamps in pairs, each from the first up to and without the second: the entity has got back the items
+	 *                  proof against Stands that stored copies stamped so still show
+	 */
+	public record Tombstone(long epoch, int copies, long[] itemsBack) {
+		private static final long[] NONE = {};
+
+		private static Tombstone after(@Nullable Tombstone prior, long epoch) {
+			return prior != null ? new Tombstone(epoch, Math.incrementExact(prior.copies), prior.itemsBack)
+					: new Tombstone(epoch, 1, NONE);
+		}
+
+		private boolean hasItemsBack(long stamp) {
+			for (int pair = 0; pair + 1 < itemsBack.length; pair += 2) {
+				if (stamp >= itemsBack[pair] && stamp < itemsBack[pair + 1]) {
+					return true;
+				}
+			}
+			return false;
+		}
+	}
 
 	/**
 	 * The most entities whose stale copies the store waits for. A rewind leaves an entity it cannot see as it is once
@@ -150,8 +173,7 @@ public final class PendingStore extends SavedData {
 				preparedTombstones = new LinkedHashMap<>(tombstones);
 			}
 			Tombstone prior = preparedTombstones.remove(uuid);
-			int copies = prior != null ? Math.incrementExact(prior.copies()) : 1;
-			preparedTombstones.put(uuid, new Tombstone(preparedEpoch, copies));
+			preparedTombstones.put(uuid, Tombstone.after(prior, preparedEpoch));
 		}
 
 		/**
@@ -166,7 +188,7 @@ public final class PendingStore extends SavedData {
 			if (preparedTombstones == null) {
 				preparedTombstones = new LinkedHashMap<>(tombstones);
 			}
-			preparedTombstones.put(uuid, new Tombstone(preparedEpoch, prior.copies()));
+			preparedTombstones.put(uuid, new Tombstone(preparedEpoch, prior.copies(), prior.itemsBack()));
 		}
 
 		public void player(UUID uuid, EntityImage image) {
@@ -251,9 +273,30 @@ public final class PendingStore extends SavedData {
 
 	public void addTombstone(UUID uuid, long ofEpoch) {
 		Tombstone known = tombstones.remove(uuid);
-		tombstones.put(uuid, new Tombstone(ofEpoch, known != null ? known.copies() + 1 : 1));
+		tombstones.put(uuid, Tombstone.after(known, ofEpoch));
 		anyTombstone = true;
 		setDirty();
+	}
+
+	/**
+	 * An entity was made with all that a copy of it held, items proof against Stands too: no stored copy stamped from the
+	 * first number up to and without the second hands its own over any more. Does nothing for one without a tombstone.
+	 */
+	public void itemsAreBack(UUID uuid, long fromStamp, long untilStamp) {
+		Tombstone known = tombstones.get(uuid);
+		if (known != null && fromStamp < untilStamp) {
+			long[] pairs = Arrays.copyOf(known.itemsBack(), known.itemsBack().length + 2);
+			pairs[pairs.length - 2] = fromStamp;
+			pairs[pairs.length - 1] = untilStamp;
+			tombstones.put(uuid, new Tombstone(known.epoch(), known.copies(), pairs));
+			setDirty();
+		}
+	}
+
+	/** Whether the items proof against Stands in a stored copy with this stamp are with the entity already. */
+	public boolean hasItemsBack(UUID uuid, long stamp) {
+		Tombstone known = tombstones.get(uuid);
+		return known != null && known.hasItemsBack(stamp);
 	}
 
 	/**
@@ -263,7 +306,7 @@ public final class PendingStore extends SavedData {
 	public void renewTombstone(UUID uuid, long ofEpoch) {
 		Tombstone known = tombstones.get(uuid);
 		if (known != null && known.epoch() != ofEpoch) {
-			tombstones.put(uuid, new Tombstone(ofEpoch, known.copies()));
+			tombstones.put(uuid, new Tombstone(ofEpoch, known.copies(), known.itemsBack()));
 			setDirty();
 		}
 	}
@@ -313,7 +356,7 @@ public final class PendingStore extends SavedData {
 			tombstones.remove(uuid);
 		}
 		else {
-			tombstones.put(uuid, new Tombstone(tombstone.epoch(), tombstone.copies() - 1));
+			tombstones.put(uuid, new Tombstone(tombstone.epoch(), tombstone.copies() - 1, tombstone.itemsBack()));
 		}
 		setDirty();
 		return true;
@@ -357,6 +400,9 @@ public final class PendingStore extends SavedData {
 			tombstone.putUUID("uuid", entry.getKey());
 			tombstone.putLong("epoch", entry.getValue().epoch());
 			tombstone.putInt("copies", entry.getValue().copies());
+			if (entry.getValue().itemsBack().length > 0) {
+				tombstone.putLongArray(ITEMS_BACK, entry.getValue().itemsBack());
+			}
 			savedTombstones.add(tombstone);
 		}
 		tag.put("tombstones", savedTombstones);
@@ -393,7 +439,7 @@ public final class PendingStore extends SavedData {
 			CompoundTag saved = savedTombstones.getCompound(index);
 			if (saved.hasUUID("uuid")) {
 				store.tombstones.put(saved.getUUID("uuid"),
-						new Tombstone(saved.getLong("epoch"), Math.max(1, saved.getInt("copies"))));
+						new Tombstone(saved.getLong("epoch"), Math.max(1, saved.getInt("copies")), saved.getLongArray(ITEMS_BACK)));
 			}
 		}
 		ListTag savedPlayers = tag.getList("players", Tag.TAG_COMPOUND);

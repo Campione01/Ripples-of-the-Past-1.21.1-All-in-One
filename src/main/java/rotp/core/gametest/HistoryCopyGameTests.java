@@ -63,6 +63,7 @@ import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.animal.horse.Donkey;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Creeper;
+import net.minecraft.world.entity.monster.Husk;
 import net.minecraft.world.entity.vehicle.ChestBoat;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -818,7 +819,8 @@ public final class HistoryCopyGameTests {
 	}
 
 	// A creature that left with its chunk is still stored there. If one that was made for its copy stays, that is the only one
-	// from then on, whatever becomes of it. If the step is taken back in the same tick, the stored one is.
+	// from then on, whatever becomes of it. If the step is taken back in the same tick, the stored one is. A corpse part that
+	// went back with the one that was made does not lie there a second time when the stored one's chunk loads.
 	@NoGameTestChunkMargin
 	@GameTest(template = "empty", timeoutTicks = 600, batch = BATCH + "stored_creatures")
 	public static void aStoredCreatureDoesNotComeBackBesideTheOneMadeForIt(GameTestHelper helper) {
@@ -828,19 +830,27 @@ public final class HistoryCopyGameTests {
 		ChunkPos chunk = new ChunkPos(GameTestChunkTickets.offGridCell(helper, 36));
 		tickets.holdChunk(chunk);
 		scene.afterTest(() -> WorldHistoryDataGameTests.clearFarPlace(level, chunk));
+		scene.afterTest(StandProofGameTests.bindTestTag(StandProofGameTests.partItem()));
 		int y = scene.at(0, 2, 0).getY();
 		Pig replaced = helper.spawnWithNoFreeWill(EntityType.PIG, new BlockPos(1, 2, 1));
 		Pig stored = helper.spawnWithNoFreeWill(EntityType.PIG, new BlockPos(3, 2, 3));
+		Husk holder = helper.spawnWithNoFreeWill(EntityType.HUSK, new BlockPos(1, 2, 3));
+		ItemStack part = StandProofGameTests.part("the husk's");
+		holder.setItemSlot(EquipmentSlot.MAINHAND, part.copy());
 		EntityCopy ofReplaced = WorldCopies.takeEntity(replaced);
 		EntityCopy ofStored = WorldCopies.takeEntity(stored);
+		EntityCopy ofHolder = WorldCopies.takeEntity(holder);
 		replaced.setPos(chunk.getBlockAt(4, y, 8).getBottomCenter());
 		stored.setPos(chunk.getBlockAt(10, y, 8).getBottomCenter());
+		holder.setPos(chunk.getBlockAt(7, y, 8).getBottomCenter());
 		helper.runAfterDelay(1, () -> {
 			tickets.release();
 			scene.when(() -> replaced.isRemoved() && stored.isRemoved(), 300, "the far chunk and the pigs in it unload", () -> {
 				Entity takenBack = WorldCopies.makeEntity(level, ofStored, ProofItems.STAY).entity();
 				Entity made = WorldCopies.makeEntity(level, ofReplaced, ProofItems.STAY).entity();
-				helper.assertTrue(WorldCopies.addEntity(takenBack) && WorldCopies.addEntity(made), "the pigs are not back");
+				Husk whole = (Husk) WorldCopies.makeEntity(level, ofHolder, ProofItems.GO_BACK).entity();
+				helper.assertTrue(WorldCopies.addEntity(takenBack) && WorldCopies.addEntity(made) && WorldCopies.addEntity(whole),
+						"the pigs or the husk are not back");
 				WorldCopies.takeOut(takenBack);
 				helper.runAfterDelay(1, () -> {
 					made.discard();
@@ -849,6 +859,11 @@ public final class HistoryCopyGameTests {
 							"the pig whose copy was taken back loads with its chunk", () -> {
 								helper.assertTrue(level.getEntity(replaced.getUUID()) == null,
 										"the stored pig is back although the one made for it was there since");
+								helper.assertTrue(level.getEntity(holder.getUUID()) == whole
+										&& ItemStack.matches(whole.getMainHandItem(), part), "the husk made for the stored one is "
+												+ "not the only one, or without its part: " + whole.getMainHandItem());
+								// what is laid down joins at once
+								StandProofGameTests.assertLies(scene, chunk.getBlockAt(7, y, 8).getBottomCenter());
 								helper.succeed();
 							});
 				});

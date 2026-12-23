@@ -378,6 +378,7 @@ public final class StandProofGameTests {
 		scene.level.addFreshEntity(cart);
 		List<ItemStack> parts = WorldCopies.takeOut(cart);
 		helper.assertTrue(cart.isRemoved() && scene.itemsAround() == 0, "something fell out of the cart: " + scene.itemsAround());
+		helper.assertTrue(WorldCopies.takeOut(cart).isEmpty(), "a cart that is gone hands its parts over a second time");
 		WorldCopies.lay(scene.level, place, parts);
 		assertLies(scene, place, part("in the cart"), part("in a box"));
 		helper.succeed();

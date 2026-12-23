@@ -156,7 +156,7 @@ public final class CopiedBeings {
 			EntityImages.stamp(being, epoch);
 		}
 		if (beings != null) {
-			beings.made(being, copy.source(), mayBeStored);
+			beings.made(being, copy.source(), mayBeStored, proofItemsStay ? null : EntityImages.stampOf(copy.data()));
 		}
 		return new MadeEntity(being, over);
 	}
@@ -197,10 +197,16 @@ public final class CopiedBeings {
 		return reason != null && reason.shouldDestroy() && object.level() == level ? object : null;
 	}
 
-	/** Takes a being out for good: nothing that it holds or carries falls. @return its items proof against Stands */
+	/**
+	 * Takes a being out for good: nothing that it holds or carries falls.
+	 *
+	 * @return its items proof against Stands; none of one that is gone already, for whoever took it out has them
+	 */
 	public static List<ItemStack> takeOut(Entity being) {
-		CompoundTag before = EntityCopies.take(being, true);
-		remove(being);
+		CompoundTag before = being.isRemoved() ? null : EntityCopies.take(being, true);
+		if (!being.isRemoved()) {
+			remove(being);
+		}
 		MadeBeings beings = madeBeings(being.getServer());
 		if (beings != null) {
 			beings.takenOut(being);

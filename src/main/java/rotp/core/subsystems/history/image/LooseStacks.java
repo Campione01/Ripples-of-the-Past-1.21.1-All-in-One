@@ -53,8 +53,11 @@ public final class LooseStacks {
 		return menu.getClass().getName().startsWith(GAMES_MENUS);
 	}
 
-	/** Writes them into the player's saved data, beside what the game writes. */
-	static void write(ServerPlayer player, CompoundTag saved) {
+	/**
+	 * Writes them into the player's saved data, or a part of it, beside what the game writes. {@link #intoInventory} takes
+	 * them out again. Server thread.
+	 */
+	public static void write(ServerPlayer player, CompoundTag saved) {
 		AbstractContainerMenu own = player.inventoryMenu;
 		AbstractContainerMenu open = player.containerMenu;
 		List<ItemStack> stacks = new ArrayList<>(player.inventoryMenu.getCraftSlots().getItems());
