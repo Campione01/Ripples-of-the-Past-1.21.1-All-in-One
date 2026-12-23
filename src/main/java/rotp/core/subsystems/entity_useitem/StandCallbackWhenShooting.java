@@ -16,7 +16,9 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.projectile.FireworkRocketEntity;
 import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.entity.projectile.ThrowableProjectile;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.ProjectileItem;
 import net.minecraft.world.item.UseAnim;
 import net.minecraft.world.phys.Vec3;
 
@@ -30,17 +32,21 @@ public class StandCallbackWhenShooting {
 		if (projectile.getOwner() instanceof StandEntity stand) {
 			EntityActionInstance curAction = stand.getCurStandAction();
 			boolean crossbowShot = isShotFromCrossbow(projectile) && noteCrossbowHand(stand);
+			boolean posed = crossbowShot || isThrown(projectile, stand);
+			if (curAction instanceof VanillaItemUseAsAction.ItemUsingInstance using) {
+				using.onProjectileLeft();
+			}
 			// a shot right after the loading does not wait for the arms to come down
 			boolean loadingIsOver = curAction != null && curAction.ability == ModSpecialActions.RMB_USING_ITEM.get() && !stand.isUsingItem();
 			if (curAction == null || crossbowShot && loadingIsOver) {
 				if (!StandItemUse.itemForRightClick(stand).isEmpty()) {
-					LivingComponentAction.getComponent(stand).setAction(new VanillaItemClickAsAction.ItemClickInstance(crossbowShot), SyncType.TRACKING_AND_SELF);
+					LivingComponentAction.getComponent(stand).setAction(new VanillaItemClickAsAction.ItemClickInstance(posed), SyncType.TRACKING_AND_SELF);
 				}
 			}
 			// if the stand is throwing multiple, for example, snowballs because the player is holding RMB, 
 			// reset the 10 tick timer of VanillaItemClickAsAction.ItemClickInstance
 			else if (curAction instanceof VanillaItemClickAsAction.ItemClickInstance click) {
-				click.start(crossbowShot);
+				click.start(posed);
 				click.syncPhaseChanges();
 			}
 			
@@ -74,6 +80,10 @@ public class StandCallbackWhenShooting {
 		ItemStack weapon = projectile.getWeaponItem();
 		return weapon != null && weapon.getUseAnimation() == UseAnim.CROSSBOW
 				|| projectile instanceof FireworkRocketEntity firework && firework.isShotAtAngle();
+	}
+
+	private static boolean isThrown(Projectile projectile, StandEntity stand) {
+		return projectile instanceof ThrowableProjectile || stand.getItemInHand(stand.getUsedItemHand()).getItem() instanceof ProjectileItem;
 	}
 
 	// the clip follows the used hand, which vanilla sets only when an item starts to be used over time

@@ -7,7 +7,9 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -19,8 +21,9 @@ import com.mojang.authlib.GameProfile;
 import rotp.core.api.stand.LeavesStandRightClickItems;
 import rotp.core.api.stand.StandHeldItemLocks;
 import rotp.core.api.stand.StandPowerTransitions;
-import rotp.core.core.EventHandler;
+import rotp.core.client.entityanim.AnimationSet;
 import rotp.core.client.input.AbilityInputState;
+import rotp.core.core.EventHandler;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
 import rotp.core.gametest.StandHandsTrackingGameTests.RecordingConnection;
@@ -34,8 +37,11 @@ import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.input.AbilityInput;
 import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
 import rotp.core.powersystem.ability.input.InputKeyId;
+import rotp.core.powersystem.entityaction.ActionAnimIdentifier;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
+import rotp.core.powersystem.entityaction.LivingComponentAction;
+import rotp.core.powersystem.entityaction.netcode.SyncType;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandStats;
@@ -53,6 +59,7 @@ import rotp.core.subsystems.entity_useitem.ClStandClickPacket;
 import rotp.core.subsystems.entity_useitem.HitResultSync;
 import rotp.core.subsystems.entity_useitem.ServerSideLivingClick;
 import rotp.core.subsystems.entity_useitem.StandItemUse;
+import rotp.core.subsystems.entity_useitem.VanillaItemUseAsAction;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -67,6 +74,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Container;
@@ -83,9 +91,11 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.projectile.Arrow;
 import net.minecraft.world.entity.projectile.Snowball;
+import net.minecraft.world.entity.projectile.ThrownTrident;
 import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.TridentItem;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
@@ -586,6 +596,112 @@ public final class StandItemUseGameTests {
 			}
 			helper.succeed();
 		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 80)
+	public static void aStandShowsWhatItDoesWithEachKindOfItem(GameTestHelper helper) {
+		Scene scene = new Scene(helper, "StandPoses");
+		try {
+			long click = 1L;
+			for (var use : List.of(Map.entry(Items.SHIELD, "shield_block"), Map.entry(Items.POTION, "item_consume"),
+					Map.entry(Items.SPYGLASS, "item_to_face"))) {
+				for (EquipmentSlot slot : List.of(EquipmentSlot.MAINHAND, EquipmentSlot.OFFHAND)) {
+					scene.stand.setItemSlot(slot, new ItemStack(use.getKey()));
+					scene.click(click);
+					checkPose(scene, ModSpecialActions.RMB_USING_ITEM.get(), ActionPhase.PERFORM, sided(use.getValue(), slot));
+					AbilityInput.keyReleaseFromNetwork(InputKeyId.STAND_ITEM_RMB, scene.user, click++);
+					checkPose(scene, ModSpecialActions.RMB_USING_ITEM.get(), ActionPhase.RECOVERY, sided(use.getValue(), slot));
+					scene.stand.setItemSlot(slot, ItemStack.EMPTY);
+					LivingComponentAction.getComponent(scene.stand).setAction(null, SyncType.NO_SYNC);
+				}
+			}
+			scene.stand.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SNOWBALL));
+			scene.click(click);
+			checkPose(scene, ModSpecialActions.RMB_CLICK_ITEM.get(), ActionPhase.PERFORM, "item_throw_left");
+			LivingComponentAction.getComponent(scene.stand).setAction(null, SyncType.NO_SYNC);
+
+			scene.stand.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.TRIDENT));
+			long tridentClick = click + 1;
+			scene.click(tridentClick);
+			checkPose(scene, ModSpecialActions.RMB_USING_ITEM.get(), ActionPhase.BUTTON_CHARGE, "trident_throw_right");
+			helper.runAfterDelay(TridentItem.THROW_THRESHOLD_TIME + 5, () -> {
+				scene.entities.resume();
+				try {
+					checkPose(scene, ModSpecialActions.RMB_USING_ITEM.get(), ActionPhase.WINDUP, "trident_throw_right");
+					AbilityInput.keyReleaseFromNetwork(InputKeyId.STAND_ITEM_RMB, scene.user, tridentClick);
+					int thrown = scene.entities.made(ThrownTrident.class).size();
+					helper.assertTrue(thrown == 1, "The release threw " + thrown + " tridents");
+					checkPose(scene, ModSpecialActions.RMB_USING_ITEM.get(), ActionPhase.PERFORM, "trident_throw_right");
+				}
+				finally {
+					scene.close();
+				}
+				helper.succeed();
+			});
+		}
+		catch (RuntimeException | AssertionError e) {
+			scene.close();
+			throw e;
+		}
+	}
+
+	private static String sided(String clip, EquipmentSlot slot) {
+		return clip + (slot == EquipmentSlot.MAINHAND ? "_right" : "_left");
+	}
+
+	private static void checkPose(Scene scene, Object ability, ActionPhase phase, String clip) {
+		EntityActionInstance action = scene.stand.getCurStandAction();
+		scene.helper.assertTrue(action != null && action.ability == ability && action.getPhase() == phase
+				&& action.getEntityAnim() != null && clip.equals(action.getEntityAnim().name()), "Expected " + phase + " of " + clip + ", got "
+				+ (action != null ? action.getPhase() + " of " + action.getEntityAnim() + " in " + action.ability : null));
+	}
+
+	/** By the files: a Stand of the core with hands finds a clip for every kind of item use, for either hand, as the client looks it up. */
+	@GameTest(template = "empty", timeoutTicks = 20)
+	public static void everyStandWithHandsHasAClipForEachItemUse(GameTestHelper helper) {
+		JsonObject shared = StandClipPoses116GameTests.readJson(helper, "animations/stand_default.animation.json");
+		for (String clip : List.of("crossbow_shoot", "trident_throw", "shield_block", "item_consume", "item_to_face", "item_throw")) {
+			JsonObject written = shared.getAsJsonObject("animations").getAsJsonObject(clip);
+			helper.assertTrue(written != null && written.has("timeline") && written.get("timeline").toString().contains("phase ="),
+					"stand_default's " + clip + (written == null ? " is missing" : " does not mark its phases, so no Stand would play it"));
+		}
+		Set<String> generic = clipNames(shared);
+		int withHands = 0;
+		for (StandType type : JojoRegistries.DEFAULT_STANDS_REG) {
+			ResourceLocation id = JojoRegistries.DEFAULT_STANDS_REG.getKey(type);
+			String files = "stand_skins/" + id.getPath() + "/assets/jojo_ripples/";
+			String geo = files + "geo/" + id.getPath() + ".geo.json";
+			String clips = files + "animations/" + id.getPath() + ".animation.json";
+			if (!(type instanceof EntityStandType) || !isAsset(geo)) {
+				continue;
+			}
+			String model = StandClipPoses116GameTests.readJson(helper, geo).toString();
+			boolean hasHands = List.of("left", "right").stream().allMatch(
+					side -> model.contains("\"" + side + "_arm_bend\"") || model.contains("\"" + side + "_item\""));
+			withHands += hasHands ? 1 : 0;
+			Set<String> own = isAsset(clips) ? clipNames(StandClipPoses116GameTests.readJson(helper, clips)) : Set.of();
+			for (ActionAnimIdentifier request : VanillaItemUseAsAction.itemClips()) {
+				String clip = AnimationSet.itemClipName(request.name(), own::contains, generic::contains, hasHands);
+				helper.assertTrue(clip != null == hasHands, id + (hasHands ? " has hands and" : " has no hands but") + " finds " + clip + " for " + request);
+			}
+		}
+		helper.assertTrue(withHands >= CORE_HUMANOIDS.size(), "Only " + withHands + " Stands with hands were looked at");
+		helper.succeed();
+	}
+
+	private static boolean isAsset(String path) {
+		return StandItemUseGameTests.class.getResource("/assets/jojo_ripples/" + path) != null;
+	}
+
+	// a clip with a side of its own is asked for by its sides once it is loaded
+	private static Set<String> clipNames(JsonObject file) {
+		Set<String> names = new HashSet<>();
+		JsonObject clips = file.getAsJsonObject("animations");
+		for (String name : clips.keySet()) {
+			boolean mirrored = clips.getAsJsonObject(name).has("timeline") && clips.getAsJsonObject(name).get("timeline").toString().contains("mirror.default");
+			names.addAll(mirrored ? List.of(name, name + "_left", name + "_right") : List.of(name));
+		}
+		return names;
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 40)

@@ -3692,6 +3692,15 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		server.getChunkSource().broadcast(this, new ClientboundSetEquipmentPacket(getId(), changes));
 	}
 
+	@Override
+	public void swing(InteractionHand hand, boolean updateSelf) {
+		super.swing(hand, updateSelf);
+		if (level().isClientSide() && clientStuff != null) {
+			clientStuff.itemSwingTick = tickCount;
+			clientStuff.itemSwingHand = hand;
+		}
+	}
+
 	/** Sets what {@link #getUsedItemHand} answers, for an item used at once: vanilla sets it only for a use over time. Server side, synced. */
 	@ApiStatus.Internal
 	public void setUsedItemHand(InteractionHand hand) {

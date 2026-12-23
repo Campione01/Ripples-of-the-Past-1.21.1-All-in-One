@@ -184,6 +184,31 @@ public class AnimationSet {
 	}
 
 	/**
+	 * The clip for something a Stand does with an item in one hand: its own for that hand, else its own for the other one, else
+	 * the generic set's if its body has hands.
+	 *
+	 * @param request the clip's name with its side
+	 * @return null for a Stand that cannot show it
+	 */
+	@Nullable
+	public static String itemClipName(String request, Predicate<String> own, Predicate<String> generic, boolean hasHands) {
+		String anyHand = request.substring(0, request.lastIndexOf('_'));
+		for (String name : List.of(request, anyHand)) {
+			if (own.test(name)) {
+				return name;
+			}
+		}
+		if (hasHands) {
+			for (String name : List.of(request, anyHand)) {
+				if (generic.test(name)) {
+					return name;
+				}
+			}
+		}
+		return null;
+	}
+
+	/**
 	 * 1.16 posed one-sided Stand actions (Crazy Diamond's repair reach) by the user's main arm: a base-name
 	 * request of a mirrored clip takes that side. Null when the base clip exists or that side is missing.
 	 */
