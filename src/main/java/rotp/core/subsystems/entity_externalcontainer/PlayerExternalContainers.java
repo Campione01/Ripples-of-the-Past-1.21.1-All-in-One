@@ -47,9 +47,15 @@ public class PlayerExternalContainers implements TickingEntityData {
 		}
 	}
 
+	/** As many as vanilla has for its menus: a click names its menu in one byte, and every summon opens the Stand's hands anew. */
+	private static final int CONTAINER_IDS = 100;
 	protected int containerCounter;
 	protected int nextContainerCounter() {
-		this.containerCounter = this.containerCounter % 65536 + 1;
+		int previous = this.containerCounter;
+		do {
+			this.containerCounter = this.containerCounter % CONTAINER_IDS + 1;
+		}
+		while (containers.containsKey(this.containerCounter) && this.containerCounter != previous);
 		return this.containerCounter;
 	}
 

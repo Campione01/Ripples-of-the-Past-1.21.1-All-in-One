@@ -62,12 +62,14 @@ import rotp.core.subsystems.entity_externalcontainer.ModdedContainerClickType;
 import rotp.core.subsystems.entity_externalcontainer.PlayerExternalContainers;
 import rotp.core.subsystems.entity_externalcontainer._stand.StandHandsContainerMenu;
 import rotp.core.subsystems.entity_externalcontainer._stand.input.StandItemInput;
+import rotp.core.subsystems.entity_externalcontainer.packet.ClExtendedContainerClickPacket;
 import rotp.core.subsystems.entity_useitem.ClStandClickPacket;
 import rotp.core.subsystems.entity_useitem.HitResultSync;
 import rotp.core.subsystems.entity_useitem.ServerSideLivingClick;
 import rotp.core.subsystems.entity_useitem.StandItemUse;
 import rotp.core.subsystems.entity_useitem.VanillaItemUseAsAction;
 
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
@@ -104,6 +106,7 @@ import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.inventory.EnchantmentMenu;
 import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.inventory.MerchantMenu;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -615,6 +618,10 @@ public final class StandItemUseGameTests {
 	public static void theFirstSlotAnswersCtrlClickAndTheStandsOwnSlotsDoNot(GameTestHelper helper) {
 		try (Scene scene = new Scene(helper, "StandFirstSlot")) {
 			PlayerExternalContainers menus = PlayerExternalContainers.get(scene.user);
+			// as after many summons: each opens the menu of the Stand's hands anew
+			for (int summon = 0; summon < 130; summon++) {
+				menus.closeMenu(menus.openMenu(StandHandsContainerMenu.createServerSide(scene.stand), null).orElseThrow());
+			}
 			int handsId = menus.openMenu(StandHandsContainerMenu.createServerSide(scene.stand), null).orElseThrow();
 			try {
 				ChestMenu chest = ChestMenu.threeRows(1, scene.user.getInventory(), new SimpleContainer(27));
@@ -623,8 +630,17 @@ public final class StandItemUseGameTests {
 				helper.assertTrue(chest.getSlot(0).getItem().isEmpty() && scene.stand.getMainHandItem().getCount() == 5,
 						"The first slot of a chest did not go to the Stand; there " + chest.getSlot(0).getItem() + ", in the Stand's hand "
 								+ scene.stand.getMainHandItem());
-				ctrlClick(scene, menus.getContainer(handsId), 0, 2);
-				ctrlClick(scene, menus.getContainer(handsId), 1, 2);
+				AbstractContainerMenu hands = menus.getContainer(handsId);
+				clickMenu(scene, hands, 0, Inventory.SLOT_OFFHAND, ModdedContainerClickType.SWAP);
+				helper.assertTrue(scene.stand.getMainHandItem().isEmpty() && scene.stand.getOffhandItem().getCount() == 5,
+						"The key that swaps the hands does nothing in the Stand's; they hold " + scene.stand.getMainHandItem() + " and "
+								+ scene.stand.getOffhandItem());
+				clickMenu(scene, hands, 1, Inventory.SLOT_OFFHAND, ModdedContainerClickType.SWAP);
+				// a changed client may name a slot that does not exist
+				clickMenu(scene, hands, -1, Inventory.SLOT_OFFHAND, ModdedContainerClickType.SWAP);
+				clickMenu(scene, hands, AbstractContainerMenu.SLOT_CLICKED_OUTSIDE, Inventory.SLOT_OFFHAND, ModdedContainerClickType.SWAP);
+				ctrlClick(scene, hands, 0, 2);
+				ctrlClick(scene, hands, 1, 2);
 				helper.assertTrue(scene.stand.getMainHandItem().getCount() == 5 && scene.stand.getOffhandItem().isEmpty(),
 						"From the Stand's hands into the same hands nothing moves; they hold " + scene.stand.getMainHandItem() + " and "
 								+ scene.stand.getOffhandItem());
@@ -653,8 +669,19 @@ public final class StandItemUseGameTests {
 
 	private static void ctrlClick(Scene scene, AbstractContainerMenu menu, int slot, int times) {
 		for (int click = 0; click < times; click++) {
-			PlayerExternalContainers.click(menu, slot, 0, ModdedContainerClickType.STAND_QUICK_MOVE, scene.user);
+			clickMenu(scene, menu, slot, 0, ModdedContainerClickType.STAND_QUICK_MOVE);
 		}
+	}
+
+	/** Through the packet's server handler, as the user's client sends it from the screen they have open. */
+	private static void clickMenu(Scene scene, AbstractContainerMenu menu, int slot, int button, ModdedContainerClickType type) {
+		boolean ofTheHands = menu instanceof StandHandsContainerMenu;
+		if (!ofTheHands) {
+			scene.user.containerMenu = menu;
+		}
+		PuppetScene.send(scene.user, new ClExtendedContainerClickPacket(menu.containerId, ofTheHands, menu.getStateId(), slot, button,
+				type, ItemStack.EMPTY, new Int2ObjectOpenHashMap<>()), ClExtendedContainerClickPacket.Handler::new);
+		scene.user.containerMenu = scene.user.inventoryMenu;
 	}
 
 	/** Every batch starts at midnight: a player would lie down here. */
@@ -786,6 +813,13 @@ public final class StandItemUseGameTests {
 	public static void whatOtherModsWearStaysInTheStandsHandAndIsUsed(GameTestHelper helper) {
 		try (Scene scene = new Scene(helper, "StandCharm")) {
 			List<ItemStack> worn = new ArrayList<>();
+			boolean[] forbidden = new boolean[1];
+			// as a mod that protects a claim, or a stun, does it
+			Consumer<PlayerInteractEvent.RightClickItem> forbid = event -> {
+				if (forbidden[0] && event.getEntity().getId() == scene.stand.getId()) {
+					event.setCanceled(true);
+				}
+			};
 			// as those mods do it: into a slot of whoever right-clicks, and the click is over
 			Consumer<PlayerInteractEvent.RightClickItem> putOn = event -> {
 				if (event.getEntity().getId() == scene.stand.getId()) {
@@ -794,6 +828,7 @@ public final class StandItemUseGameTests {
 					event.setCanceled(true);
 				}
 			};
+			NeoForge.EVENT_BUS.addListener(EventPriority.HIGH, forbid);
 			NeoForge.EVENT_BUS.addListener(putOn);
 			try {
 				scene.stand.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.SNOWBALL, 3));
@@ -802,11 +837,17 @@ public final class StandItemUseGameTests {
 						"Fixture: the listener did not take what has no such tag; in the Stand's hand " + scene.stand.getMainHandItem());
 				scene.stand.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.EGG, 3));
 				scene.click(2L);
-				helper.assertTrue(worn.size() == 1 && scene.stand.getMainHandItem().is(Items.EGG) && scene.stand.getMainHandItem().getCount() == 2,
-						"One of three is thrown and none is worn; worn " + worn + ", in the Stand's hand " + scene.stand.getMainHandItem());
+				helper.assertTrue(worn.size() == 2 && scene.stand.getMainHandItem().is(Items.EGG) && scene.stand.getMainHandItem().getCount() == 2,
+						"Three were put on borrowed hands, so they stay in the Stand's, and one is thrown; put on " + worn
+								+ ", in the Stand's hand " + scene.stand.getMainHandItem());
+				forbidden[0] = true;
+				scene.click(3L);
+				helper.assertTrue(worn.size() == 2 && scene.stand.getMainHandItem().getCount() == 2,
+						"Where a click is forbidden nothing is thrown; put on " + worn + ", in the Stand's hand " + scene.stand.getMainHandItem());
 			}
 			finally {
 				NeoForge.EVENT_BUS.unregister(putOn);
+				NeoForge.EVENT_BUS.unregister(forbid);
 			}
 		}
 		helper.succeed();

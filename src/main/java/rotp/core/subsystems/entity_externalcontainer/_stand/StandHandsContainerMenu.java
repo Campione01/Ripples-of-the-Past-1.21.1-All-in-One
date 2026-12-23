@@ -99,6 +99,12 @@ public class StandHandsContainerMenu extends AbstractContainerMenu {
 
 	@Override
     public void clicked(int slotId, int button, ClickType clickType, Player player) {
+		// outside the window the cursor drops what it holds and a drag begins or ends; every other click needs a slot
+		boolean needsSlot = slotId != SLOT_CLICKED_OUTSIDE || clickType == ClickType.SWAP
+				|| clickType == ClickType.QUICK_CRAFT && getQuickcraftHeader(button) == QUICKCRAFT_HEADER_CONTINUE;
+		if (needsSlot && (slotId < 0 || slotId >= this.slots.size())) {
+			return;
+		}
 		// Dragging already asks mayPlace; let vanilla finish its drag state even over a locked slot.
 		if (clickType != ClickType.QUICK_CRAFT && slotId >= 0 && slotId < this.slots.size()
 				&& !this.slots.get(slotId).mayPickup(player)) {
