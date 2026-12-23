@@ -351,8 +351,20 @@ public class ServerSideLivingClick {
 		if (cooldowns != null && _ItemStack.isOnCooldown(item, cooldowns)) {
 			return InteractionResult.PASS;
 		} else {
-			// those mods put it on whoever right-clicks with it, and what the wrapper wears is gone with the wrapper
-			InteractionResult interactionResult = isWornThing(item) ? null : CommonHooks.onItemRightClick(entityWrapper, hand);
+			ItemStack before = item.copy();
+			InteractionResult interactionResult = CommonHooks.onItemRightClick(entityWrapper, hand);
+			if (isWornThing(before)) {
+				boolean done = interactionResult != null && interactionResult.consumesAction();
+				ItemStack left = entityWrapper.getItemInHand(hand);
+				if (done || !left.is(before.getItem()) || left.getCount() < before.getCount()) {
+					// those mods put it on whoever right-clicks with it, and what the wrapper wears is gone with the wrapper
+					entity.setItemInHand(hand, before);
+					item = before;
+				}
+				if (done) {
+					interactionResult = null;
+				}
+			}
 			if (interactionResult != null) {
 				return interactionResult;
 			}
