@@ -276,7 +276,8 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		Method openChain = find("rotp.core.api.history.WorldHistory", "openChain", server, "rotp.core.api.history.ChainRequest");
 		check(Modifier.isPublic(openChain.getModifiers()) && Modifier.isStatic(openChain.getModifiers()),
 				"WorldHistory#openChain must stay public static");
-		for (String method : new String[] { "running", "checkpoints", "canRewind", "landingAge", "takeLanding" }) {
+		for (String method : new String[] { "running", "checkpoints", "canRewind", "landingAge", "landingGameTime",
+				"takeLanding" }) {
 			requirePublic(chain, method);
 		}
 		requirePublic(chain, "prepareRewind", "rotp.core.api.history.RewindRequest");

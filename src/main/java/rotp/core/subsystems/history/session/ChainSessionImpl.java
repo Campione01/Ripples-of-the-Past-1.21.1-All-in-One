@@ -166,6 +166,12 @@ public final class ChainSessionImpl implements ChainSession {
 		return target != null ? (int) (runtime.worldClock() - target.worldClockAtMark()) : -1;
 	}
 
+	@Override
+	public long landingGameTime() {
+		WholeWorldSessionImpl target = target();
+		return target != null ? target.markGameTime() : -1L;
+	}
+
 	public HistoryRefusal checkpointRefusal() {
 		return canRewind() ? HistoryRefusal.NONE : shortage;
 	}
