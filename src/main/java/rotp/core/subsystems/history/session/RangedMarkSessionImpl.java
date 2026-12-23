@@ -10,6 +10,7 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.history.BlockCopy;
 import rotp.core.api.history.BlockEntityRecord;
 import rotp.core.api.history.BlockRecord;
 import rotp.core.api.history.BlockRestore;
@@ -32,6 +33,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 
@@ -192,6 +194,33 @@ public final class RangedMarkSessionImpl extends AbstractSession implements Rang
 			}
 		}
 		return changed;
+	}
+
+	@Override
+	public List<BlockCopy> changedCopies(ServerLevel level) {
+		List<BlockCopy> copies = new ArrayList<>(journalledBlocks);
+		if (state != State.OPEN || !level.dimension().equals(dimension)) {
+			return copies;
+		}
+		LongOpenHashSet changed = new LongOpenHashSet();
+		for (BlockRecord record : changedBlocks()) {
+			changed.add(record.pos().asLong());
+			copies.add(atMark(level, record.pos(), record.stateAtMark()));
+		}
+		for (BlockEntityRecord record : changedBlockEntities(level)) {
+			if (!changed.contains(record.pos().asLong())) {
+				copies.add(atMark(level, record.pos(), level.getBlockState(record.pos())));
+			}
+		}
+		return copies;
+	}
+
+	private BlockCopy atMark(ServerLevel level, BlockPos pos, BlockState stateAtMark) {
+		ChunkImage image = chunks.get(ChunkPos.asLong(pos));
+		BlockEntity object = image != null ? image.living(pos) : null;
+		LevelChunk chunk = object != null ? LoadedChunks.find(level, ChunkPos.asLong(pos)) : null;
+		return chunk != null ? BlockCopy.of(chunk, pos, stateAtMark, blockEntityAtMark(pos), object)
+				: BlockCopy.of(pos, stateAtMark, blockEntityAtMark(pos));
 	}
 
 	@Override

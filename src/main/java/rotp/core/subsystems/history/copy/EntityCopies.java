@@ -68,10 +68,19 @@ public final class EntityCopies {
 	 */
 	@Nullable
 	public static CompoundTag take(Entity being) {
+		return take(being, false);
+	}
+
+	/** @param makersToo also of a being that belongs to whoever made it, as if the game saved it */
+	@Nullable
+	public static CompoundTag take(Entity being, boolean makersToo) {
 		EntityType<?> type = being.getType();
 		boolean neverSaved = !type.canSerialize();
 		if (neverSaved && !(being instanceof LivingEntity && isOfOtherMod(type))) {
-			return null;
+			if (!makersToo) {
+				return null;
+			}
+			neverSaved = false;
 		}
 		CompoundTag copy = new CompoundTag();
 		copy.putString(ID, EntityType.getKey(type).toString());
@@ -276,7 +285,7 @@ public final class EntityCopies {
 
 	/** What a being held as far as its copy says it in a known place, for one that does not come back. */
 	public static List<ItemStack> items(CompoundTag copy, HolderLookup.Provider registries) {
-		List<ItemStack> outside = inParts(copy) ? OutsideContents.items(copy.getCompound(BlockCopies.PARTS), registries)
+		List<ItemStack> outside = inParts(copy) ? OutsideContents.items(copy.getCompound(BlockCopies.PARTS), registries, true)
 				: List.of();
 		return !outside.isEmpty() ? outside : StandProofHistory.unprotectedStacks(copy, registries);
 	}

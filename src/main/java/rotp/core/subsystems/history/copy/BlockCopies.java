@@ -3,6 +3,7 @@ package rotp.core.subsystems.history.copy;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.ObjIntConsumer;
 
 import javax.annotation.Nullable;
 
@@ -59,9 +60,10 @@ public final class BlockCopies {
 	/**
 	 * Where a block entity goes.
 	 *
-	 * @param alone nothing around it is asked: its chunk is being loaded
+	 * @param alone          nothing around it is asked: its chunk is being loaded
+	 * @param proofItemsStay whether items proof against Stands stay with whoever has them now; else they go back with the rest
 	 */
-	public record Place(BlockPos pos, BlockState state, ServerLevel level, boolean alone) {
+	public record Place(BlockPos pos, BlockState state, ServerLevel level, boolean alone, boolean proofItemsStay) {
 		HolderLookup.Provider registries() {
 			return level.registryAccess();
 		}
@@ -236,7 +238,7 @@ public final class BlockCopies {
 				return new Made(fresh, true);
 			}
 			if (fresh != null && setLevel(place, fresh)) {
-				OutsideContents.Rest rest = OutsideContents.make(fresh, parts, place.registries());
+				OutsideContents.Rest rest = OutsideContents.make(fresh, parts, place.registries(), place.proofItemsStay());
 				if (known == null || rest.items.isEmpty() && !rest.inexact && !losesItems(place, copy, fresh)) {
 					return new Made(fresh, !rest.isEmpty());
 				}
@@ -260,7 +262,7 @@ public final class BlockCopies {
 	private static boolean losesItems(Place place, CompoundTag copy, BlockEntity fresh) {
 		CompoundTag again = take(fresh, place.registries(), false);
 		if (Objects.equals(again.get(PARTS), copy.get(PARTS)) && !OutsideContents.items(copy.getCompound(PARTS),
-				place.registries()).isEmpty()) {
+				place.registries(), place.proofItemsStay()).isEmpty()) {
 			return false;
 		}
 		List<ItemStack> lost = new ArrayList<>();
@@ -351,13 +353,14 @@ public final class BlockCopies {
 					BlockEntityType.getKey(object.getType()), place.pos(), lost);
 		}
 		List<ItemStack> over = new ArrayList<>();
-		if (!inParts(copy) || OutsideContents.items(copy.getCompound(PARTS), place.registries()).isEmpty()) {
+		if (!inParts(copy) || OutsideContents.items(copy.getCompound(PARTS), place.registries(), place.proofItemsStay()).isEmpty()) {
 			lost.forEach(key -> collectItems(content.get(key), place.registries(), over));
 		}
 		if (!inParts(copy) || place.alone() || !setLevel(place, object)) {
 			return new Made(object, inParts(copy), over);
 		}
-		return new Made(object, !OutsideContents.make(object, copy.getCompound(PARTS), place.registries()).isEmpty(), over);
+		return new Made(object, !OutsideContents.make(object, copy.getCompound(PARTS), place.registries(),
+				place.proofItemsStay()).isEmpty(), over);
 	}
 
 	// ---- settling
@@ -366,16 +369,18 @@ public final class BlockCopies {
 	 * Makes an object that stands in the world equal to a copy in parts, as far as that goes without reading its own data:
 	 * attachments, components, what others keep on it, and the contents.
 	 *
+	 * @param proofItemsStay see {@link Place}
 	 * @return the items of the copy that did not fit into it
 	 */
-	public static List<ItemStack> settle(BlockEntity object, CompoundTag copy, HolderLookup.Provider registries) {
+	public static List<ItemStack> settle(BlockEntity object, CompoundTag copy, HolderLookup.Provider registries,
+			boolean proofItemsStay) {
 		CompoundTag now = take(object, registries, false);
 		if (now.equals(copy)) {
 			return List.of();
 		}
 		ForeignCode.run(() -> settleOwn(object, now, copy, registries), failure -> LogOnce.warn(LOGGER, object.getType(),
 				"World history: what other mods keep on {} could not be put back", BlockEntityType.getKey(object.getType()), failure));
-		OutsideContents.Rest rest = OutsideContents.make(object, copy.getCompound(PARTS), registries);
+		OutsideContents.Rest rest = OutsideContents.make(object, copy.getCompound(PARTS), registries, proofItemsStay);
 		if (rest.inexact || rest.unseen) {
 			LogOnce.warn(LOGGER, object.getType(), "World history: {} at {} does not hold exactly what it held: it gives out or "
 					+ "takes in less than it shows", BlockEntityType.getKey(object.getType()), object.getBlockPos());
@@ -405,9 +410,13 @@ public final class BlockCopies {
 
 	// ---- a copy nothing can be made of
 
-	/** Everything a copy holds as items, for a block that cannot come back. */
-	public static List<ItemStack> items(CompoundTag copy, HolderLookup.Provider registries) {
-		List<ItemStack> items = inParts(copy) ? OutsideContents.items(copy.getCompound(PARTS), registries) : List.of();
+	/**
+	 * Everything a copy holds as items, for a block that cannot come back.
+	 *
+	 * @param proofItemsStay see {@link Place}; those named only by its own data are among them all the same
+	 */
+	public static List<ItemStack> items(CompoundTag copy, HolderLookup.Provider registries, boolean proofItemsStay) {
+		List<ItemStack> items = inParts(copy) ? OutsideContents.items(copy.getCompound(PARTS), registries, proofItemsStay) : List.of();
 		if (items.isEmpty()) {
 			items = new ArrayList<>();
 			CompoundTag own = copy.copy();
@@ -416,6 +425,40 @@ public final class BlockCopies {
 			collectItems(own, registries, items);
 		}
 		return items;
+	}
+
+	/**
+	 * Names everything a copy holds without reading it.
+	 *
+	 * @param visit gets a stack's saved data, whose own count may be another, and how many there are of it
+	 */
+	public static void forEachStack(CompoundTag copy, ObjIntConsumer<CompoundTag> visit) {
+		if (inParts(copy) && OutsideContents.forEachStack(copy.getCompound(PARTS), visit)) {
+			return;
+		}
+		for (String key : copy.getAllKeys()) {
+			if (Loss.isContent(key) && !key.equals(COMPONENTS)) {
+				eachStack(copy.get(key), visit);
+			}
+		}
+	}
+
+	private static void eachStack(Tag tag, ObjIntConsumer<CompoundTag> visit) {
+		if (tag instanceof CompoundTag compound) {
+			if (ReloadProof.isStack(compound)) {
+				visit.accept(compound, count(compound));
+			}
+			else {
+				compound.getAllKeys().forEach(key -> eachStack(compound.get(key), visit));
+			}
+		}
+		else if (tag instanceof ListTag list) {
+			list.forEach(element -> eachStack(element, visit));
+		}
+	}
+
+	private static int count(CompoundTag stack) {
+		return stack.getInt(stack.contains("count") ? "count" : "Count");
 	}
 
 	private static void collectItems(Tag tag, HolderLookup.Provider registries, List<ItemStack> into) {
@@ -435,7 +478,7 @@ public final class BlockCopies {
 	}
 
 	private static ItemStack stack(CompoundTag saved, HolderLookup.Provider registries) {
-		int count = saved.getInt(saved.contains("count") ? "count" : "Count");
+		int count = count(saved);
 		CompoundTag one = saved.copy();
 		one.putInt("count", 1);
 		return ItemStack.CODEC.parse(registries.createSerializationContext(NbtOps.INSTANCE), one).result()

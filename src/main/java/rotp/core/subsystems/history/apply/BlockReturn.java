@@ -14,12 +14,14 @@ import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 
+import rotp.core.api.history.BlockCopy;
 import rotp.core.subsystems.history.copy.BlockCopies;
 import rotp.core.subsystems.history.copy.ForeignCode;
 import rotp.core.subsystems.history.copy.Halves;
 import rotp.core.subsystems.history.copy.Leftovers;
 import rotp.core.subsystems.history.copy.OutsideContents;
 import rotp.core.subsystems.history.image.ChunkImage;
+import rotp.core.subsystems.history.image.Sampler;
 import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.subsystems.history.image.TagBytes;
 import rotp.core.subsystems.history.journal.BlockJournal;
@@ -55,12 +57,14 @@ public final class BlockReturn {
 		private final LevelChunk chunk;
 		@Nullable private final ChunkPage page;
 		@Nullable private final ChunkImage image;
+		private final List<BlockCopy> copies;
 		private final IntOpenHashSet leftOut = new IntOpenHashSet(0);
 
-		private Share(LevelChunk chunk, @Nullable ChunkPage page, @Nullable ChunkImage image) {
+		private Share(LevelChunk chunk, @Nullable ChunkPage page, @Nullable ChunkImage image, List<BlockCopy> copies) {
 			this.chunk = chunk;
 			this.page = page;
 			this.image = image;
+			this.copies = copies;
 		}
 
 		public LevelChunk chunk() {
@@ -102,6 +106,7 @@ public final class BlockReturn {
 
 	private final ServerLevel level;
 	private final boolean alone;
+	private final boolean proofItemsStay;
 	private final int minY;
 	private final List<Share> shares = new ArrayList<>();
 	private final List<Filling> fillings = new ArrayList<>();
@@ -113,14 +118,28 @@ public final class BlockReturn {
 	 *              are asked for; {@link #finish} does the rest at the end of the tick
 	 */
 	public BlockReturn(ServerLevel level, boolean alone) {
+		this(level, alone, true);
+	}
+
+	/** @param proofItemsStay whether items proof against Stands stay with whoever has them now; else they go back too */
+	BlockReturn(ServerLevel level, boolean alone, boolean proofItemsStay) {
 		this.level = level;
 		this.alone = alone;
+		this.proofItemsStay = proofItemsStay;
 		this.minY = level.getMinBuildHeight();
 	}
 
 	/** @param page the blocks to write; @param image the block entities to have, also where the block itself stays */
 	public Share add(LevelChunk chunk, @Nullable ChunkPage page, @Nullable ChunkImage image) {
-		Share share = new Share(chunk, page, image);
+		return add(new Share(chunk, page, image, List.of()));
+	}
+
+	/** @param page the blocks to write; @param copies the same blocks, for what is in them */
+	Share add(LevelChunk chunk, ChunkPage page, List<BlockCopy> copies) {
+		return add(new Share(chunk, page, null, copies));
+	}
+
+	private Share add(Share share) {
 		shares.add(share);
 		return share;
 	}
@@ -132,7 +151,13 @@ public final class BlockReturn {
 		for (Share share : shares) {
 			if (share.image != null) {
 				for (Long2ObjectMap.Entry<TagBytes> entry : share.image.blockEntities.long2ObjectEntrySet()) {
-					prepare(share, BlockPos.of(entry.getLongKey()), entry.getValue().decode());
+					BlockPos pos = BlockPos.of(entry.getLongKey());
+					prepare(share, pos, entry.getValue().decode(), share.image.living(pos));
+				}
+			}
+			for (BlockCopy copy : share.copies) {
+				if (copy.data() != null) {
+					prepare(share, copy.pos(), copy.data().copy(), copy.object());
 				}
 			}
 		}
@@ -142,24 +167,29 @@ public final class BlockReturn {
 		}
 	}
 
-	private void prepare(Share share, BlockPos pos, CompoundTag copy) {
+	private void prepare(Share share, BlockPos pos, CompoundTag copy, @Nullable BlockEntity living) {
 		HolderLookup.Provider registries = level.registryAccess();
 		LevelChunk chunk = share.chunk;
 		int packed = ChunkPage.pack(pos, minY);
 		BlockState now = chunk.getBlockState(pos);
+		if (now.is(Sampler.EXEMPT_BLOCKS)) {
+			return;
+		}
 		BlockState marked = share.page != null && share.page.contains(packed) ? share.page.get(packed) : now;
 		CompoundTag before = BlockCopies.take(chunk, pos, alone);
-		boolean written = marked != now && BlockWork.mayWrite(now, marked, before, registries);
+		boolean written = marked != now && BlockWork.mayWrite(now, marked, proofItemsStay ? before : null, registries);
 		BlockState state = written ? marked : now;
 		BlockEntity present = before != null ? BlockCopies.at(chunk, pos) : null;
-		BlockEntity living = share.image.living(pos);
-		StandProofHistory.restoreSlots(copy, before != null ? before : new CompoundTag(), registries);
+		if (proofItemsStay) {
+			StandProofHistory.restoreSlots(copy, before != null ? before : new CompoundTag(), registries);
+		}
 		if (state.is(now.getBlock()) && copy.equals(before) && (living == null || living == present)) {
 			return;
 		}
-		BlockCopies.Made made = BlockCopies.make(new BlockCopies.Place(pos, state, level, alone), copy, living, present);
+		BlockCopies.Made made = BlockCopies.make(new BlockCopies.Place(pos, state, level, alone, proofItemsStay), copy, living,
+				present);
 		if (made != null) {
-			List<ItemStack> moved = before != null && made.object() != present
+			List<ItemStack> moved = proofItemsStay && before != null && made.object() != present
 					? StandProofHistory.withoutPlace(before, registries) : List.of();
 			fillings.add(new Filling(share, pos, copy, made, written, before,
 					BlockCopies.inParts(before) ? present : null, moved));
@@ -254,7 +284,7 @@ public final class BlockReturn {
 		if (now.is(lost.state().getBlock())) {
 			// it stands there and keeps what it holds; if it lost its block entity, what that held is nowhere else
 			if (lost.copy() != null && BlockCopies.at(chunk, pos) == null) {
-				laid.add(new Laid(pos, BlockCopies.items(lost.copy(), level.registryAccess())));
+				laid.add(new Laid(pos, BlockCopies.items(lost.copy(), level.registryAccess(), proofItemsStay)));
 			}
 			return;
 		}
@@ -275,7 +305,8 @@ public final class BlockReturn {
 			List<BlockWork.Undo> undo, Consumer<Throwable> failed) {
 		int before = undo.size();
 		boolean[] changed = new boolean[1];
-		if (!ForeignCode.run(() -> changed[0] = BlockWork.write(level, chunk, pos, state, writer, undo, !alone), failed)) {
+		if (!ForeignCode.run(() -> changed[0] = BlockWork.write(level, chunk, pos, state, writer, undo, !alone, proofItemsStay),
+				failed)) {
 			// half a block is worse than none: a failure of this inverse takes the whole step back
 			BlockWork.undo(undo.subList(before, undo.size()), writer);
 		}
@@ -288,7 +319,7 @@ public final class BlockReturn {
 			items.add(new ItemStack(lost.state().getBlock().asItem()));
 		}
 		if (lost.copy() != null) {
-			items.addAll(BlockCopies.items(lost.copy(), level.registryAccess()));
+			items.addAll(BlockCopies.items(lost.copy(), level.registryAccess(), proofItemsStay));
 		}
 		return items;
 	}
@@ -314,7 +345,7 @@ public final class BlockReturn {
 			else {
 				failed.add(filling);
 				counts[1]++;
-				laid.add(new Laid(filling.pos(), BlockCopies.items(filling.copy(), level.registryAccess())));
+				laid.add(new Laid(filling.pos(), BlockCopies.items(filling.copy(), level.registryAccess(), proofItemsStay)));
 			}
 			level.getChunkSource().blockChanged(filling.pos());
 		}
@@ -329,7 +360,7 @@ public final class BlockReturn {
 		for (Filling filling : fillings) {
 			List<ItemStack> over = new ArrayList<>();
 			if (filling.made().settle()) {
-				over.addAll(BlockCopies.settle(filling.made().object(), filling.copy(), registries));
+				over.addAll(BlockCopies.settle(filling.made().object(), filling.copy(), registries, proofItemsStay));
 			}
 			if (!filling.moved().isEmpty()) {
 				over.addAll(OutsideContents.add(filling.made().object(), filling.moved()));

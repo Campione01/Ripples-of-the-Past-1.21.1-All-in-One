@@ -184,7 +184,8 @@ public final class StandProofGameTests {
 		return new ItemStack(partItem());
 	}
 
-	private static Runnable bindTestTag(Item... items) {
+	/** Makes these the items that are proof against Stands. @return puts the tag back */
+	static Runnable bindTestTag(Item... items) {
 		Map<TagKey<Item>, List<Holder<Item>>> original = new IdentityHashMap<>();
 		BuiltInRegistries.ITEM.getTags().forEach(pair -> original.put(pair.getFirst(), pair.getSecond().stream().toList()));
 		Map<TagKey<Item>, List<Holder<Item>>> modified = new IdentityHashMap<>(original);

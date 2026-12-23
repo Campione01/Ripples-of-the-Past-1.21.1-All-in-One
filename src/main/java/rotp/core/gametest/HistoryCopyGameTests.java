@@ -1,6 +1,7 @@
 package rotp.core.gametest;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -8,9 +9,18 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import rotp.core.api.history.BlockCopy;
+import rotp.core.api.history.BlockRestore;
+import rotp.core.api.history.CopyWay;
+import rotp.core.api.history.EntityCopy;
+import rotp.core.api.history.ProofItems;
+import rotp.core.api.history.RangedMarkRequest;
+import rotp.core.api.history.RangedMarkSession;
 import rotp.core.api.history.RewindRequest;
 import rotp.core.api.history.RewindSummary;
 import rotp.core.api.history.WholeWorldSession;
+import rotp.core.api.history.WorldCopies;
+import rotp.core.api.history.WorldCopies.MadeEntity;
 import rotp.core.api.history.WorldHistory;
 import rotp.core.api.rollback.AtomicRollbackJournal;
 import rotp.core.core.JojoMod;
@@ -26,15 +36,20 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.Clearable;
 import net.minecraft.world.Container;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -57,8 +72,9 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.items.IItemHandler;
 
 /**
- * What another mod's block or creature keeps through a rewind when its saved data is not enough for it: the doubles of
- * {@link HistoryDoubles} fail in each way a real one can. Each whole-world rewind has a batch of its own.
+ * What another mod's block or creature keeps through a rewind, and through {@link WorldCopies}, when its saved data is not
+ * enough for it: the doubles of {@link HistoryDoubles} fail in each way a real one can. Each whole-world rewind has a batch
+ * of its own.
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -295,12 +311,188 @@ public final class HistoryCopyGameTests {
 		});
 	}
 
+	// For an add-on with a history of its own: what it took goes back in one step, and that step can be taken back. The
+	// session of a marked square names the same copies. Stored and read again a copy has no object any more.
+	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "single")
+	public static void singleCopiesGoBackInOneStepWithItsInverse(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerLevel level = scene.level;
+		BlockPos mined = scene.at(0, 1, 0);
+		BlockPos changed = scene.at(1, 1, 0);
+		BlockPos chest = scene.at(3, 1, 0);
+		BlockPos built = scene.at(0, 1, 3);
+		fill(level, mined, BoxFault.FORGETS_CONTENTS);
+		fill(level, changed, BoxFault.SAVING_THROWS);
+		fill(level, scene.at(2, 1, 3), BoxFault.FORGETS_CONTENTS);
+		BlockState half = Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, Direction.NORTH);
+		level.setBlock(chest, half.setValue(ChestBlock.TYPE, ChestType.LEFT), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+		level.setBlock(chest.east(), half.setValue(ChestBlock.TYPE, ChestType.RIGHT),
+				Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+		((Container) level.getBlockEntity(chest.east())).setItem(26, new ItemStack(Items.GOLD_INGOT, 3));
+		String marked = contents(level, mined);
+		RangedMarkSession session = WorldHistory.openRangedMark(level, new RangedMarkRequest(
+				JojoMod.resLoc("gametest_single_copies"), null, new ChunkPos(mined), 1, 64, true)).session();
+		scene.track(session);
+		Map<BlockPos, BlockCopy> copies = take(level, mined, changed, chest, chest.east(), built);
+		helper.assertTrue(copies.get(mined).way() == CopyWay.OBJECT && copies.get(chest).way() == CopyWay.WHOLE
+				&& copies.get(built).data() == null, "each copy says how it was taken");
+
+		for (BlockPos pos : List.of(mined, chest, chest.east())) {
+			((Clearable) level.getBlockEntity(pos)).clearContent();
+			level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+		}
+		changeContents(level, changed);
+		level.setBlockAndUpdate(built, Blocks.GOLD_BLOCK.defaultBlockState());
+		String live = contents(level, changed);
+		List<BlockCopy> named = session.changedCopies(level);
+		helper.assertTrue(named.size() == copies.size() && named.stream().allMatch(copy -> copies.containsKey(copy.pos())
+				&& copy.sameAs(copies.get(copy.pos()))), "the session names each changed block once, as it was: " + named.size());
+
+		boolean takenBack = AtomicRollbackJournal.apply(List.of(
+				WorldCopies.prepareBlocks(level, copies.values(), ProofItems.STAY).asJournalEntry("test.copies"),
+				FAILS_LATER)).fullyRestored();
+		helper.assertTrue(takenBack && level.getBlockState(mined).isAir() && level.getBlockState(chest).isAir()
+				&& level.getBlockState(chest.east()).isAir() && level.getBlockState(built).is(Blocks.GOLD_BLOCK)
+				&& contents(level, changed).equals(live), "a step that was taken back left its marks: "
+						+ contents(level, changed));
+
+		helper.assertTrue(WorldCopies.returnable(level, named, ProofItems.STAY).size() == named.size(), "all of them can go back");
+		BlockRestore restore = putBack(helper, level, named, ProofItems.STAY);
+		ItemStack gold = ((Container) level.getBlockEntity(chest.east())).getItem(26);
+		helper.assertTrue(contents(level, mined).equals(marked) && box(level, mined).heat == HEAT
+				&& contents(level, changed).equals(marked) && level.getBlockState(built).isAir()
+				&& level.getBlockState(chest) == copies.get(chest).state() && gold.is(Items.GOLD_INGOT) && gold.getCount() == 3,
+				"not as it was taken: " + contents(level, mined) + "; " + contents(level, changed) + "; " + gold);
+		helper.assertTrue(restore.blocks() == 4 && restore.leftOut() == 0 && lying(scene) == 0,
+				restore.blocks() + " blocks written, " + restore.leftOut() + " left out, " + lying(scene) + " items lie there");
+
+		BlockCopy stored = BlockCopy.of(mined, copies.get(mined).state(), copies.get(mined).data());
+		box(level, mined).clearContent();
+		level.setBlock(mined, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+		putBack(helper, level, List.of(stored), ProofItems.STAY);
+		helper.assertTrue(stored.way() == CopyWay.PARTS && contents(level, mined).equals(marked),
+				"a stored copy brings back what was seen from outside: " + contents(level, mined));
+		helper.succeed();
+	}
+
+	// An item proof against Stands is with whoever has it: a rewind neither takes it out of a box nor puts it into one, nor
+	// takes away the box around it. A caller who takes everything back, the players' moves too, has it go with the rest.
+	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "proof_items")
+	public static void proofItemsStayOrGoBackAsTheCallerSays(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.afterTest(StandProofGameTests.bindTestTag(Items.ECHO_SHARD));
+		ServerLevel level = scene.level;
+		BlockPos box = scene.at(0, 1, 0);
+		BlockPos chest = scene.at(3, 1, 0);
+		BlockPos built = scene.at(0, 1, 3);
+		fill(level, box, BoxFault.FORGETS_CONTENTS);
+		level.setBlockAndUpdate(chest, Blocks.CHEST.defaultBlockState());
+		((Container) level.getBlockEntity(chest)).setItem(0, new ItemStack(Items.DIAMOND, 5));
+		Collection<BlockCopy> before = take(level, box, chest, built).values();
+
+		level.setBlockAndUpdate(built, Blocks.CHEST.defaultBlockState());
+		((Container) level.getBlockEntity(built)).setItem(0, new ItemStack(Items.ECHO_SHARD));
+		((Container) level.getBlockEntity(chest)).setItem(0, ItemStack.EMPTY);
+		((Container) level.getBlockEntity(chest)).setItem(1, new ItemStack(Items.ECHO_SHARD));
+		box(level, box).items.setStackInSlot(0, ItemStack.EMPTY);
+		box(level, box).items.setStackInSlot(1, new ItemStack(Items.ECHO_SHARD));
+		Collection<BlockCopy> between = take(level, box, chest).values();
+		helper.assertTrue(WorldCopies.returnable(level, before, ProofItems.STAY).size() == 2
+				&& WorldCopies.returnable(level, before, ProofItems.GO_BACK).size() == 3,
+				"only the chest around a proof item is not to be taken away");
+
+		putBack(helper, level, before, ProofItems.STAY);
+		helper.assertTrue(count(level, box, Items.DIAMOND) == 5 && count(level, chest, Items.DIAMOND) == 5
+				&& count(level, box, Items.ECHO_SHARD) == 1 && count(level, chest, Items.ECHO_SHARD) == 1
+				&& count(level, built, Items.ECHO_SHARD) == 1, "a rewind moved a proof item: " + contents(level, box));
+		putBack(helper, level, before, ProofItems.GO_BACK);
+		helper.assertTrue(count(level, box, Items.DIAMOND) == 5 && count(level, chest, Items.DIAMOND) == 5
+				&& count(level, box, Items.ECHO_SHARD) == 0 && count(level, chest, Items.ECHO_SHARD) == 0
+				&& level.getBlockState(built).isAir() && lying(scene) == 0,
+				"a proof item that came since is still there: " + contents(level, box));
+		putBack(helper, level, between, ProofItems.STAY);
+		helper.assertTrue(count(level, box, Items.DIAMOND) == 0 && count(level, chest, Items.DIAMOND) == 0
+				&& count(level, box, Items.ECHO_SHARD) == 0 && count(level, chest, Items.ECHO_SHARD) == 0,
+				"a rewind brought a proof item back that somebody has: " + contents(level, box));
+		putBack(helper, level, between, ProofItems.GO_BACK);
+		helper.assertTrue(count(level, box, Items.ECHO_SHARD) == 1 && count(level, chest, Items.ECHO_SHARD) == 1
+				&& lying(scene) == 0, "a proof item did not go back with the rest: " + contents(level, box));
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "single_creatures")
+	public static void aSingleCreatureGoesBackToItsCopy(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerLevel level = scene.level;
+		List<String> wrong = new ArrayList<>();
+		for (CreatureFault fault : CreatureFault.values()) {
+			Creature creature = creature(level, fault, scene.at(fault.ordinal(), 2, 0));
+			String look = look(creature);
+			EntityCopy copy = WorldCopies.takeEntity(creature);
+			boolean readable = fault == CreatureFault.FORGETS_MOOD;
+			note(wrong, copy.way() == (readable ? CopyWay.PARTS : CopyWay.OBJECT), fault + " was taken as " + copy.way());
+
+			creature.setHealth(2.0F);
+			creature.setCustomName(Component.literal("live"));
+			creature.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+			creature.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, MobEffectInstance.INFINITE_DURATION));
+			note(wrong, WorldCopies.load(creature, copy).isEmpty() && look(creature).equals(look),
+					fault + " changed is " + look(creature));
+
+			creature.kill();
+			creature.remove(Entity.RemovalReason.KILLED);
+			note(wrong, WorldCopies.canMake(level, copy) && creature.isRemoved(), fault + " killed cannot come back");
+			MadeEntity made = WorldCopies.makeEntity(level, copy);
+			if (made == null) {
+				wrong.add(fault + " killed did not come back");
+				continue;
+			}
+			note(wrong, made.over().isEmpty() && level.addFreshEntity(made.entity()) && look(made.entity()).equals(look)
+					&& (made.entity() == creature) != readable, fault + " killed came back as " + look(made.entity()));
+			EntityCopy stored = EntityCopy.of(copy.data(), null);
+			note(wrong, WorldCopies.canMake(level, stored) == (fault != CreatureFault.NEVER_SAVED),
+					fault + " stored can come back: " + WorldCopies.canMake(level, stored));
+		}
+		Pig pig = helper.spawnWithNoFreeWill(EntityType.PIG, new BlockPos(2, 2, 3));
+		note(wrong, WorldCopies.takeEntity(pig).way() == CopyWay.WHOLE, "a pig is saved whole");
+		note(wrong, WorldCopies.takeEntity(helper.makeMockPlayer(GameType.SURVIVAL)) == null, "a player is taken as an entity");
+		helper.assertTrue(wrong.isEmpty(), wrong.toString());
+		helper.succeed();
+	}
+
+	private static final AtomicRollbackJournal.Entry FAILS_LATER = AtomicRollbackJournal.entry("test.later", () -> {
+		throw new IllegalStateException("Injected history copy failure");
+	}, () -> {});
+
 	private static void failLater(WorldHistoryScene scene, WholeWorldSession session, boolean[] takenBack) {
 		WorldHistory.runAtSafePoint(scene.server, () -> takenBack[0] = AtomicRollbackJournal.apply(List.of(
-				session.prepareRewind(RewindRequest.EVERYTHING).asJournalEntry("test.history"),
-				AtomicRollbackJournal.entry("test.later", () -> {
-					throw new IllegalStateException("Injected history copy failure");
-				}, () -> {}))).fullyRestored());
+				session.prepareRewind(RewindRequest.EVERYTHING).asJournalEntry("test.history"), FAILS_LATER)).fullyRestored());
+	}
+
+	private static Map<BlockPos, BlockCopy> take(ServerLevel level, BlockPos... positions) {
+		Map<BlockPos, BlockCopy> copies = new LinkedHashMap<>();
+		for (BlockPos pos : positions) {
+			copies.put(pos, WorldCopies.takeBlock(level, pos));
+		}
+		return copies;
+	}
+
+	private static BlockRestore putBack(GameTestHelper helper, ServerLevel level, Collection<BlockCopy> copies,
+			ProofItems proofItems) {
+		BlockRestore restore = WorldCopies.prepareBlocks(level, copies, proofItems);
+		helper.assertTrue(AtomicRollbackJournal.apply(List.of(restore.asJournalEntry("test.copies"))).applied(),
+				"the copies do not go back");
+		restore.commit();
+		return restore;
+	}
+
+	private static int count(ServerLevel level, BlockPos pos, Item item) {
+		IItemHandler items = level.getCapability(Capabilities.ItemHandler.BLOCK, pos, null);
+		int count = 0;
+		for (int slot = 0; items != null && slot < items.getSlots(); slot++) {
+			count += items.getStackInSlot(slot).is(item) ? items.getStackInSlot(slot).getCount() : 0;
+		}
+		return count;
 	}
 
 	/** The items that lie around: heaps beside each other may have become one. */

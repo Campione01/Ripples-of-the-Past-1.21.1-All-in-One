@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.ObjIntConsumer;
 import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
@@ -351,9 +352,31 @@ public final class OutsideContents {
 		return tanks;
 	}
 
-	/** Everything the parts of a copy hold as items, in stacks of any size, without what is protected from Stands. */
-	static List<ItemStack> items(CompoundTag parts, HolderLookup.Provider registries) {
-		return most(parts, registries, stack -> !StandProofHistory.keepsStack(stack)).stacks();
+	/**
+	 * Everything the parts of a copy hold as items, in stacks of any size.
+	 *
+	 * @param proofItemsStay whether to leave out what is protected from Stands
+	 */
+	static List<ItemStack> items(CompoundTag parts, HolderLookup.Provider registries, boolean proofItemsStay) {
+		return most(parts, registries, stack -> !proofItemsStay || !StandProofHistory.keepsStack(stack)).stacks();
+	}
+
+	/** @return whether the parts show any item. @param visit see {@link BlockCopies#forEachStack} */
+	static boolean forEachStack(CompoundTag parts, ObjIntConsumer<CompoundTag> visit) {
+		// two sides may show the same slot
+		Map<Tag, Integer> most = new HashMap<>();
+		for (Tag view : parts.getList(ITEMS, Tag.TAG_COMPOUND)) {
+			Map<Tag, Integer> here = new HashMap<>();
+			for (Tag element : ((CompoundTag) view).getList(STACKS, Tag.TAG_COMPOUND)) {
+				CompoundTag entry = (CompoundTag) element;
+				if (entry.contains(STACK, Tag.TAG_COMPOUND)) {
+					here.merge(entry.get(STACK), entry.getInt(COUNT), Integer::sum);
+				}
+			}
+			here.forEach((stack, count) -> most.merge(stack, count, Math::max));
+		}
+		most.forEach((stack, count) -> visit.accept((CompoundTag) stack, count));
+		return !most.isEmpty();
 	}
 
 	/** The protected items in the parts of a copy that are not among those already known from its own data. */
@@ -435,15 +458,16 @@ public final class OutsideContents {
 
 	// ---- putting back
 
-	static Rest make(BlockEntity block, CompoundTag parts, HolderLookup.Provider registries) {
-		return make(new OfBlock(block), parts, registries);
+	/** @param proofItemsStay whether what is protected from Stands stays with whoever has it now, and the parts bring none back */
+	static Rest make(BlockEntity block, CompoundTag parts, HolderLookup.Provider registries, boolean proofItemsStay) {
+		return make(new OfBlock(block), parts, registries, proofItemsStay);
 	}
 
 	static Rest make(Entity being, CompoundTag parts, HolderLookup.Provider registries) {
-		return make(new OfBeing(being), parts, registries);
+		return make(new OfBeing(being), parts, registries, true);
 	}
 
-	private static Rest make(Outside outside, CompoundTag parts, HolderLookup.Provider registries) {
+	private static Rest make(Outside outside, CompoundTag parts, HolderLookup.Provider registries, boolean proofItemsStay) {
 		Rest rest = new Rest();
 		Consumer<Throwable> failed = failure -> {
 			rest.inexact = true;
@@ -453,7 +477,7 @@ public final class OutsideContents {
 		Counts missing = new Counts();
 		for (Tag element : parts.getList(ITEMS, Tag.TAG_COMPOUND)) {
 			CompoundTag view = (CompoundTag) element;
-			Wanted wanted = wanted(view, registries);
+			Wanted wanted = wanted(view, registries, proofItemsStay);
 			IItemHandler handler = ForeignCode.get(() -> itemView(outside, view.getInt(SIDE)), failed);
 			if (handler == null) {
 				rest.unseen = true;
@@ -493,7 +517,7 @@ public final class OutsideContents {
 	}
 
 	/** What each slot shall hold; a slot in {@link #unknown} held something that could not be saved and is left alone. */
-	private record Wanted(Map<Integer, ItemStack> slots, Set<Integer> unknown) {
+	private record Wanted(Map<Integer, ItemStack> slots, Set<Integer> unknown, boolean proofItemsStay) {
 		ItemStack in(int slot) {
 			return slots.getOrDefault(slot, ItemStack.EMPTY);
 		}
@@ -505,8 +529,7 @@ public final class OutsideContents {
 		}
 	}
 
-	// A Stand-proof item is with whoever carries it now: the record never brings it back.
-	private static Wanted wanted(CompoundTag view, HolderLookup.Provider registries) {
+	private static Wanted wanted(CompoundTag view, HolderLookup.Provider registries, boolean proofItemsStay) {
 		Map<Integer, ItemStack> slots = new HashMap<>();
 		Set<Integer> unknown = new HashSet<>();
 		for (Tag element : view.getList(STACKS, Tag.TAG_COMPOUND)) {
@@ -515,15 +538,15 @@ public final class OutsideContents {
 			if (stack.isEmpty()) {
 				unknown.add(entry.getInt(SLOT));
 			}
-			else if (!StandProofHistory.keepsStack(stack)) {
+			else if (!proofItemsStay || !StandProofHistory.keepsStack(stack)) {
 				slots.put(entry.getInt(SLOT), stack);
 			}
 		}
-		return new Wanted(slots, unknown);
+		return new Wanted(slots, unknown, proofItemsStay);
 	}
 
 	private static boolean leftAlone(Wanted wanted, int slot, ItemStack now) {
-		return wanted.unknown().contains(slot) || StandProofHistory.keepsStack(now);
+		return wanted.unknown().contains(slot) || wanted.proofItemsStay() && StandProofHistory.keepsStack(now);
 	}
 
 	private static boolean sameItems(IItemHandler handler, Wanted wanted) {

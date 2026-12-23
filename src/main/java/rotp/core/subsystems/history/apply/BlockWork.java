@@ -61,12 +61,18 @@ public final class BlockWork {
 	 */
 	public static boolean write(ServerLevel level, LevelChunk chunk, BlockPos pos, BlockState target,
 			@Nullable BlockJournal.Source writer, @Nullable List<Undo> undo, boolean toClient) {
+		return write(level, chunk, pos, target, writer, undo, toClient, true);
+	}
+
+	/** @param proofItemsStay whether a block that holds an item proof against Stands is not to be taken away */
+	static boolean write(ServerLevel level, LevelChunk chunk, BlockPos pos, BlockState target,
+			@Nullable BlockJournal.Source writer, @Nullable List<Undo> undo, boolean toClient, boolean proofItemsStay) {
 		BlockState old = chunk.getBlockState(pos);
 		if (old == target) {
 			return false;
 		}
 		CompoundTag oldBlockEntity = old.hasBlockEntity() ? BlockCopies.take(chunk, pos, !toClient) : null;
-		if (!mayWrite(old, target, oldBlockEntity, level.registryAccess())) {
+		if (!mayWrite(old, target, proofItemsStay ? oldBlockEntity : null, level.registryAccess())) {
 			return false;
 		}
 		if (undo != null) {
@@ -91,6 +97,8 @@ public final class BlockWork {
 	/**
 	 * Whether the history may put one block in place of another: not where either is exempt or proof against Stands, and
 	 * not where the one that stands there holds something that is.
+	 *
+	 * @param held what stands there holds; null if that does not matter
 	 */
 	static boolean mayWrite(BlockState now, BlockState target, @Nullable CompoundTag held, HolderLookup.Provider registries) {
 		return !now.is(Sampler.EXEMPT_BLOCKS) && !target.is(Sampler.EXEMPT_BLOCKS)
@@ -105,7 +113,8 @@ public final class BlockWork {
 		for (int index = undo.size() - 1; index >= 0; index--) {
 			Undo step = undo.get(index);
 			recovery.attempt(() -> {
-				write(step.level(), step.chunk(), step.pos(), step.previous(), writer, null, true);
+				// what the step itself put in may be such an item, and goes back where it was with the other steps
+				write(step.level(), step.chunk(), step.pos(), step.previous(), writer, null, true, false);
 				if (step.chunk().getBlockState(step.pos()) != step.previous()) {
 					throw new IllegalStateException("History block inverse failed at " + step.pos());
 				}
@@ -130,7 +139,7 @@ public final class BlockWork {
 		if (!state.hasBlockEntity() || state.is(Sampler.EXEMPT_BLOCKS) || !(chunk.getLevel() instanceof ServerLevel level)) {
 			return false;
 		}
-		BlockCopies.Made made = BlockCopies.make(new BlockCopies.Place(pos, state, level, false), saved, null,
+		BlockCopies.Made made = BlockCopies.make(new BlockCopies.Place(pos, state, level, false, false), saved, null,
 				BlockCopies.at(chunk, pos));
 		if (made == null) {
 			return false;
@@ -155,7 +164,11 @@ public final class BlockWork {
 		}
 	}
 
-	/** @param object the block entity the copy belongs to; null to read a new one from it */
+	/**
+	 * Exactly as it was, with items proof against Stands.
+	 *
+	 * @param object the block entity the copy belongs to; null to read a new one from it
+	 */
 	private static void putBack(ServerLevel level, LevelChunk chunk, BlockPos pos, CompoundTag copy,
 			@Nullable BlockEntity object) {
 		if (object == null) {
@@ -165,7 +178,7 @@ public final class BlockWork {
 			if (BlockCopies.at(chunk, pos) != object) {
 				put(chunk, pos, object);
 			}
-			Leftovers.lay(level, pos, BlockCopies.settle(object, copy, level.registryAccess()));
+			Leftovers.lay(level, pos, BlockCopies.settle(object, copy, level.registryAccess(), false));
 		}
 		level.getChunkSource().blockChanged(pos);
 	}
