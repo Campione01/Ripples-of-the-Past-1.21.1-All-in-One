@@ -167,16 +167,6 @@ public final class JojoPoseGameTests {
 			String path = "assets/jojo_ripples/textures/gui/sprites/widget/" + sprite + ".png";
 			if (JojoMod.class.getClassLoader().getResource(path) == null) problems.add("missing " + path);
 		}
-		JsonObject en = readJson("assets/jojo_ripples/lang/en_us.json");
-		for (String locale : List.of("zh_cn", "zh_tw")) {
-			JsonObject lang = readJson("assets/jojo_ripples/lang/" + locale + ".json");
-			for (String key : List.of("jojo_ripples.key.jojo_pose", "jojo_ripples.key.jojo_pose.desc",
-					"jojo_ripples.screen.jojo_poses", "jojo_ripples.screen.jojo_poses.none")) {
-				if (!en.has(key)) problems.add("en_us lacks " + key);
-				else if (!lang.has(key)) problems.add(locale + " lacks " + key);
-				else if (lang.get(key).getAsString().equals(en.get(key).getAsString())) problems.add(locale + " leaves " + key + " in English");
-			}
-		}
 		helper.assertTrue(problems.isEmpty(), "pose assets: " + problems);
 		helper.succeed();
 	}

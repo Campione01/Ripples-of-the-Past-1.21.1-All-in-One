@@ -1573,13 +1573,13 @@ public final class ConfigScreenLogicSmokeTest {
 	}
 
 	private static void deadSwitchesAreNotShown() {
-		ConfigEntry dead = new ConfigEntry("poseOnLmbRmb", "controls", Side.CLIENT, Kind.BOOLEAN, null, new JsonPrimitive(false),
-				new JsonPrimitive(false), null, null, List.of(), Restart.NONE, false, null);
+		ConfigEntry dead = new ConfigEntry("hudLayout.version", "hudLayout", Side.CLIENT, Kind.INTEGER, null, new JsonPrimitive(1),
+				new JsonPrimitive(1), null, null, List.of(), Restart.NONE, false, null);
 		ConfigEntry live = new ConfigEntry("standFadeInView", "standDisplay", Side.CLIENT, Kind.BOOLEAN, null, new JsonPrimitive(false),
 				new JsonPrimitive(false), null, null, List.of(), Restart.NONE, false, null);
 		List<Section> sections = ConfigWidgetRules.sections(Side.CLIENT, List.of(dead, live));
 		check(sections.size() == 1 && sections.getFirst().entries().size() == 1 && sections.getFirst().entries().getFirst() == live,
-				"a switch nothing reads must not be offered");
+				"a file format's version must not be offered as a setting");
 	}
 
 	private static void theFadeWorksWithATranslucentStandOnly() {

@@ -214,7 +214,6 @@ public final class ClientConfigEditor {
 				bool("abilitySelectionWheel", CONTROLS, CLIENT_LABEL + "abilitySelectionWheel", s -> s.abilitySelectionWheel, (s, v) -> s.abilitySelectionWheel = v),
 				bool("abilitySelectionScroll", CONTROLS, CLIENT_LABEL + "abilitySelectionScroll", s -> s.abilitySelectionScroll, (s, v) -> s.abilitySelectionScroll = v),
 				bool("releaseToUseAbility", CONTROLS, CLIENT_LABEL + "releaseToUseAbility", s -> s.releaseToUseAbility, (s, v) -> s.releaseToUseAbility = v),
-				bool("poseOnLmbRmb", CONTROLS, null, s -> s.poseOnLmbRmb, (s, v) -> s.poseOnLmbRmb = v),
 				bool("toggleDisableHotbars", CONTROLS, null, s -> s.toggleDisableHotbars, (s, v) -> s.toggleDisableHotbars = v),
 				bool("tutorialEnabled", CONTROLS, CLIENT_LABEL + "tutorialEnabled", s -> s.tutorialEnabled, Settings::setTutorialEnabled),
 

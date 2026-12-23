@@ -102,10 +102,8 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.player.Input;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
-import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -1072,11 +1070,6 @@ public class InputHandler {
 					return false;
 				}
 				
-				if (handleDefaultJojoLmbRmb(key, controlScheme)) {
-					cancelVanilla = true;
-					return true;
-				}
-				
 				boolean secondKeyInDualPress = checkDualPress(key);
 				if (secondKeyInDualPress) {
 					cancelVanilla = true;
@@ -1201,32 +1194,6 @@ public class InputHandler {
 		return heldAbility != null && clickAbility != null
 				&& heldAbility.baseAbility != null
 				&& heldAbility.baseAbility.isGuard();
-	}
-	
-	// 1.16 InputHandler (:343-349) posed only for both buttons clicked in the same client tick, not for a press while the
-	// other button was held (a bow drawn, a shield up)
-	private boolean handleDefaultJojoLmbRmb(ClientKey key, ClientControlScheme controlScheme) {
-		if (vanillaKeybinds == null || vanillaKeybinds.jojoLmbRmb == null || !vanillaKeybinds.jojoLmbRmb.isDefault()
-				|| controlScheme.powerClassCosmetic != PowerClass.STAND) {
-			return false;
-		}
-		if (key.equals(LMB)) {
-			return rawMouseClicks.pressedThisTick(RMB) && doTheThing();
-		}
-		if (key.equals(RMB)) {
-			return rawMouseClicks.pressedThisTick(LMB) && doTheThing();
-		}
-		return false;
-	}
-	
-	public boolean doTheThing() {
-		if (ZeroingSpectatorAccess.isRestricted(mc.player)) return false;
-		ClientControlScheme controlScheme = getActiveControlScheme();
-		if (controlScheme != null && controlScheme.powerClassCosmetic == PowerClass.STAND) {
-			mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.ARROW_HIT_PLAYER, 1.0F));
-			return true;
-		}
-		return false;
 	}
 	
 	private final class DeferredPress implements AmbiguousKeyPress.InputResolved {
