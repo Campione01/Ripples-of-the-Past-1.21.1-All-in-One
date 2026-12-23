@@ -101,6 +101,8 @@ public final class EntityWork {
 		public int returned;
 		public int unchanged;
 		public int left;
+		/** Those who stay as they are, in memory or with their chunk. */
+		public final Set<UUID> leftAlone = new HashSet<>();
 		public int failed;
 		/**
 		 * Whether somebody the game does not take, or a mod that has a say, keeps the rest from being tried. If not, the
@@ -124,6 +126,11 @@ public final class EntityWork {
 		public final Map<UUID, StandHands> standsCalledBack = new LinkedHashMap<>();
 		/** Of those the ones that stay as they were, with their Stands out. */
 		public final List<UUID> standsStillOut = new ArrayList<>();
+
+		private void leaveAlone(UUID uuid) {
+			left++;
+			leftAlone.add(uuid);
+		}
 
 		/** The entities this apply gave the mark's state, new ones and those that took it back themselves. */
 		public List<Entity> restored() {
@@ -178,12 +185,12 @@ public final class EntityWork {
 			Entity now = live.get(uuid);
 			if (request.untouched().contains(uuid) || StandProofHistory.isItself(now)
 					|| StandProofHistory.wasItself(image.data().decode(), registries)) {
-				plan.left++;
+				plan.leaveAlone(uuid);
 				continue;
 			}
 			if (ranged && !session.reaches(image.dimension(), image.chunk()) && !reachesNow(session, uuid, now, false)) {
 				// neither where it stood at the mark nor where it is now has been near a player
-				plan.left++;
+				plan.leaveAlone(uuid);
 				continue;
 			}
 			if (now == null && ledger.storedAsMarked.contains(uuid)) {
@@ -207,7 +214,7 @@ public final class EntityWork {
 					continue;
 				}
 				if (stored && !admitTombstone.test(uuid)) {
-					plan.left++;
+					plan.leaveAlone(uuid);
 					continue;
 				}
 				plan.creations.add(new Creation(uuid, image, ledger.keptAttachments.get(uuid)));
@@ -220,7 +227,7 @@ public final class EntityWork {
 			}
 			CompoundTag saved = isHeld(held, now) ? null : EntityImages.save(now);
 			if (saved == null) {
-				plan.left++;
+				plan.leaveAlone(uuid);
 				continue;
 			}
 			EntityImage current = EntityImages.image(now, saved);
@@ -236,7 +243,7 @@ public final class EntityWork {
 			}
 			if (living != null && living.isNeverSaved() && !asItself) {
 				// in another level by now: there is no way back for the object, and no other can stand in for it
-				plan.left++;
+				plan.leaveAlone(uuid);
 				continue;
 			}
 			replace(plan, now, uuid, image, current, asItself);
@@ -245,12 +252,12 @@ public final class EntityWork {
 		}
 		for (UUID uuid : ledger.created) {
 			if (request.untouched().contains(uuid)) {
-				plan.left++;
+				plan.leaveAlone(uuid);
 				continue;
 			}
 			Entity now = live.get(uuid);
 			if (ranged && !reachesNow(session, uuid, now, true)) {
-				plan.left++;
+				plan.leaveAlone(uuid);
 			}
 			else if (now == null) {
 				if (admitTombstone.test(uuid)) {
@@ -258,11 +265,11 @@ public final class EntityWork {
 					plan.settled.add(uuid);
 				}
 				else {
-					plan.left++;
+					plan.leaveAlone(uuid);
 				}
 			}
 			else if (isHeld(held, now) || StandProofHistory.isItself(now)) {
-				plan.left++;
+				plan.leaveAlone(uuid);
 			}
 			else {
 				plan.removals.add(new Removal(now, EntityImages.image(now)));
@@ -467,6 +474,9 @@ public final class EntityWork {
 		boolean stored = plan.tombstones.remove(uuid);
 		if (there && plan.standsCalledBack.containsKey(uuid)) {
 			plan.standsStillOut.add(uuid);
+		}
+		if (there || stored) {
+			plan.leftAlone.add(uuid);
 		}
 		if (!there) {
 			plan.returned--;

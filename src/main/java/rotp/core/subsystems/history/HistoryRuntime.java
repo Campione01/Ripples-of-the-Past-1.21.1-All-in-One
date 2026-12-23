@@ -37,6 +37,7 @@ import rotp.core.subsystems.history.area.AreaRuntime;
 import rotp.core.subsystems.history.copy.ReloadProof;
 import rotp.core.subsystems.history.image.EntityImage;
 import rotp.core.subsystems.history.image.HistoryImagePool;
+import rotp.core.subsystems.history.items.ItemWatcher;
 import rotp.core.subsystems.history.journal.BlockJournal;
 import rotp.core.subsystems.history.journal.SavedDataJournal;
 import rotp.core.subsystems.history.pending.PendingStore;
@@ -83,6 +84,8 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	public final HistoryImagePool images = new HistoryImagePool();
 	/** The noted places and the area writes. */
 	public final AreaRuntime areas;
+	/** Who has which items, while somebody needs to know. */
+	public final ItemWatcher items;
 	public final MadeBeings madeBeings = new MadeBeings(this);
 	private final Set<WholeWorldSessionImpl> failedSamples = new LinkedHashSet<>();
 	private final Set<WholeWorldSessionImpl> pinned = new HashSet<>();
@@ -121,6 +124,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	private HistoryRuntime(MinecraftServer server) {
 		this.server = server;
 		this.areas = new AreaRuntime(this);
+		this.items = new ItemWatcher(server);
 	}
 
 	// ---- life
@@ -156,6 +160,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 		SavedDataJournal.active = false;
 		PendingStore.clearFlags();
 		AreaRuntime.resetFlags();
+		ItemWatcher.resetFlags();
 		anySession = false;
 		guardingJoins = false;
 		anyNearPlayers = false;
@@ -336,7 +341,8 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 
 	/** What the chains' checkpoints hold together. */
 	public long chainBytes() {
-		long bytes = images.chainBytes();
+		// one list for every whole-world session: those that add-ons hold bear it, or the chains if there are none
+		long bytes = images.chainBytes() + (ownSessionCount() == 0 ? items.moves.bytes() : 0L);
 		for (WholeWorldSessionImpl session : wholeWorld) {
 			if (session.chained()) {
 				bytes += session.bytes();
@@ -432,11 +438,12 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 			near |= session.ranged();
 		}
 		anyNearPlayers = near;
+		items.keepMovesFor(wholeWorld);
 	}
 
 	/** What the whole-world sessions add-ons hold take together; the chains have a cap of their own. */
 	public long wholeWorldBytes() {
-		long bytes = images.ownBytes();
+		long bytes = images.ownBytes() + (ownSessionCount() > 0 ? items.moves.bytes() : 0L);
 		for (WholeWorldSessionImpl session : wholeWorld) {
 			if (!session.chained()) {
 				bytes += session.bytes();
@@ -458,6 +465,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 		worldClock++;
 		// before anything is marked: a mark has to hold it
 		finishTickWork();
+		items.look();
 		closeFailedSamples();
 		for (AbstractSession session : sessions()) {
 			try {
@@ -527,6 +535,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 				}
 				finally {
 					areas.workDone();
+					items.workDone();
 					pinned.clear();
 					if (!afterRewind.isEmpty()) {
 						List<Runnable> deferred = List.copyOf(afterRewind);
@@ -750,6 +759,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 
 	public void levelUnloaded(ServerLevel level) {
 		pendingRelief.cancel(level);
+		items.forget(level);
 		if (!anySession) {
 			return;
 		}
@@ -780,6 +790,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 				// whatever comes of it: the player goes on from here, and no later save may write this over it
 				store.removePlayer(uuid);
 				player = PlayerWork.reloadAtLogin(this, player, image);
+				items.forget(uuid);
 			}
 			ServerPlayer restored = player;
 			sampleAll(session -> session.playerLoggedIn(restored));

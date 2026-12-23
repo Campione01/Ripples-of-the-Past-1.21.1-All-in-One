@@ -113,6 +113,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 	private final List<PlayerStep> players = new ArrayList<>();
 	private final List<Map.Entry<UUID, EntityImage>> offline = new ArrayList<>();
 	private int playersLeft;
+	@Nullable private GiveBack giveBack;
 	private WorldDataWork.Plan worldData = new WorldDataWork.Plan();
 	private int stagedBlocks;
 	private long stageNanos;
@@ -177,6 +178,8 @@ public final class WholeWorldRewind implements RewindTransaction {
 			return new WholeWorldRewind(runtime, session, request, refusal);
 		}
 		long start = System.nanoTime();
+		// what went from one to another in the work before this is no part of the rewind
+		runtime.items.look();
 		Map<UUID, Entity> live = EntityWork.liveEntities(runtime.server);
 		runtime.beginWorldRewind();
 		try {
@@ -272,12 +275,14 @@ public final class WholeWorldRewind implements RewindTransaction {
 		entities = EntityWork.stage(session, request, live, held, server.registryAccess(),
 				PendingStore.tombstoneAdmission(PendingStore.existingGlobal(server)));
 		entities.goesOn = true;
+		Set<UUID> staying = new HashSet<>();
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
 			UUID uuid = player.getUUID();
 			EntityImage marked = session.players.get(uuid);
 			HeldByTimeStop ofLevel = held.get(player.level().dimension());
 			if (marked == null || request.untouched().contains(uuid) || (ofLevel != null && ofLevel.holds(player))) {
 				playersLeft++;
+				staying.add(uuid);
 				continue;
 			}
 			// a Stand that is out is no saved data: a player is as at the mark only if his Stand is out or away as then.
@@ -296,6 +301,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 			}
 		}
 		worldData = WorldDataWork.stage(session, server);
+		giveBack = new GiveBack(runtime, session, request, rewinder, staying, entities);
 	}
 
 	// A chunk the session's range does not reach is not planned: it keeps what it holds, and its page and its sample
@@ -490,6 +496,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 		MinecraftServer server = runtime.server;
 		runtime.pinForRewind(session);
 		started = true;
+		runtime.items.moves.goDeaf();
 		NeoForge.EVENT_BUS.post(new WorldRewindEvent.Pre(server, session, request));
 		runtime.beginApply();
 		session.rewinding = true;
@@ -880,6 +887,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 				safely("holding a restored player in stopped time", () -> TimeStopState.repinOrReleaseOnServer(player));
 			}
 		}
+		safely("giving back what those who stay had parted with", giveBack::pay);
 		RewindSummary summary = summary();
 		safely("telling the listeners", () -> NeoForge.EVENT_BUS.post(new WorldRewindEvent.Post(server, session, request,
 				summary)));

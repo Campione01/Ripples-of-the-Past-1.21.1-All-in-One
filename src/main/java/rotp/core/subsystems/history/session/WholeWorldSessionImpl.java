@@ -91,6 +91,8 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 	/** The runtime's world clock at the mark: a rewind of this session sets the clock back to it. */
 	private long worldClockAtMark;
 	private int applySerialAtMark;
+	/** Beyond any number until the mark is taken: what goes from one to another before it does not concern the mark. */
+	private long movesAtMark = Long.MAX_VALUE;
 	/** The chain this is a checkpoint of: it counts against the chain's cap, not the whole-world sessions'. */
 	@Nullable private ChainSessionImpl chain;
 
@@ -119,6 +121,11 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 	/** {@link HistoryRuntime#applySerial} at the mark: whatever was applied under a higher number came after it. */
 	public int applySerialAtMark() {
 		return applySerialAtMark;
+	}
+
+	/** Where in the runtime's list of moves those begin that came after the mark. */
+	public long movesAtMark() {
+		return movesAtMark;
 	}
 
 	public boolean chained() {
@@ -248,6 +255,7 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		markGameTime = server.overworld().getGameTime();
 		worldClockAtMark = runtime.worldClock();
 		applySerialAtMark = runtime.applySerial();
+		movesAtMark = runtime.items.moves.mark();
 		for (HistoryParticipant participant : HistoryParticipants.all()) {
 			if (overBudget || state != State.OPENING) break;
 			CompoundTag captured;
