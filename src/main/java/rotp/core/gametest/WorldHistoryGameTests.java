@@ -490,6 +490,9 @@ public final class WorldHistoryGameTests {
 				helper.assertTrue(level.getEntity(removedId) == null, "the rewind recreated an exempt absent entity");
 				helper.assertTrue(level.getBlockState(ordinary).is(Blocks.STONE), "the ordinary block returned to the mark");
 				assertExemptContainers(helper, level, replaced, contents, replacement, keptContents);
+				helper.assertTrue(!TimeImmunities.exemptFromRewind(level, replaced, session.markGameTime(),
+								new TimeImmunities.Rewinder(session.source(), REWINDER)),
+						"a rule still hears of the whole-world rewind after it is over");
 				scene.rewind(session, RewindRequest.EVERYTHING);
 			});
 			helper.runAfterDelay(3, () -> {

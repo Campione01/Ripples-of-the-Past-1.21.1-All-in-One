@@ -178,12 +178,18 @@ public final class WholeWorldRewind implements RewindTransaction {
 		}
 		long start = System.nanoTime();
 		Map<UUID, Entity> live = EntityWork.liveEntities(runtime.server);
-		RewindRequest effective = request.respectsTimeImmunities()
-				? excludingImmuneEntities(runtime.server, session, request, live) : request;
-		WholeWorldRewind rewind = new WholeWorldRewind(runtime, session, effective, refusal);
-		rewind.plan(live);
-		rewind.stageNanos = System.nanoTime() - start;
-		return rewind;
+		runtime.beginWorldRewind();
+		try {
+			RewindRequest effective = request.respectsTimeImmunities()
+					? excludingImmuneEntities(runtime.server, session, request, live) : request;
+			WholeWorldRewind rewind = new WholeWorldRewind(runtime, session, effective, refusal);
+			rewind.plan(live);
+			rewind.stageNanos = System.nanoTime() - start;
+			return rewind;
+		}
+		finally {
+			runtime.endWorldRewind();
+		}
 	}
 
 	private static Rewinder rewinderOf(WholeWorldSessionImpl session, RewindRequest request) {
@@ -397,7 +403,17 @@ public final class WholeWorldRewind implements RewindTransaction {
 
 	@Override
 	public AtomicRollbackJournal.Entry asJournalEntry(String id) {
-		return AtomicRollbackJournal.entry(id, this::apply, this::rollback);
+		return AtomicRollbackJournal.entry(id, () -> rewinding(this::apply), () -> rewinding(this::rollback));
+	}
+
+	private void rewinding(Runnable part) {
+		runtime.beginWorldRewind();
+		try {
+			part.run();
+		}
+		finally {
+			runtime.endWorldRewind();
+		}
 	}
 
 	@Override
@@ -756,6 +772,11 @@ public final class WholeWorldRewind implements RewindTransaction {
 		if (!applied || committed || recoveryStatus != null) {
 			return;
 		}
+		rewinding(this::settle);
+		safely("writing what is held over the rewind", () -> runtime.worldRewound(session, request, rewinder));
+	}
+
+	private void settle() {
 		MinecraftServer server = runtime.server;
 		for (PendingStore.Publication work : pending.values()) {
 			work.publish();

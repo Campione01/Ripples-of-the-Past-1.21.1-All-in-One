@@ -26,9 +26,11 @@ import rotp.core.api.history.HistorySession;
 import rotp.core.api.history.OpenResult;
 import rotp.core.api.history.RangedMarkRequest;
 import rotp.core.api.history.RangedMarkSession;
+import rotp.core.api.history.RewindRequest;
 import rotp.core.api.history.WholeWorldRequest;
 import rotp.core.api.history.WholeWorldSession;
 import rotp.core.api.history.event.HistorySessionClosedEvent;
+import rotp.core.api.time.TimeImmunities.Rewinder;
 import rotp.core.subsystems.history.apply.MadeBeings;
 import rotp.core.subsystems.history.apply.PlayerWork;
 import rotp.core.subsystems.history.area.AreaRuntime;
@@ -102,6 +104,8 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	private int safePointSerial;
 	private boolean applying;
 	private int applySerial;
+	/** The parts of whole-world rewinds that run now, one inside the other. */
+	private int worldRewinds;
 	private final List<Runnable> afterApply = new ArrayList<>();
 	private final Set<Entity> ownWork = Collections.newSetFromMap(new IdentityHashMap<>());
 	@Nullable private List<ItemEntity> caught;
@@ -232,6 +236,16 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	public void rewoundTo(WholeWorldSessionImpl session) {
 		worldClock = session.worldClockAtMark();
 		areas.rewoundTo(session);
+	}
+
+	/**
+	 * The last thing a committed whole-world rewind does, after its listeners were told.
+	 *
+	 * @param request  what took effect: whom a rule exempts is among its untouched
+	 * @param rewinder who rewound, as the rules were told
+	 */
+	public void worldRewound(WholeWorldSessionImpl session, RewindRequest request, Rewinder rewinder) {
+		areas.worldRewound(session, request, rewinder);
 	}
 
 	/** The whole-world sessions add-ons hold, without the chains' checkpoints. */
@@ -572,6 +586,23 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 
 	public boolean applying() {
 		return applying;
+	}
+
+	/**
+	 * Whether a whole-world rewind is being staged, applied, taken back or committed. It takes everything back to its
+	 * mark, what an area write holds over the rewinds of others included: that is written once more at its end
+	 * ({@link #worldRewound}). So a rule that keeps such cells and beings out of a rewind answers no to this one.
+	 */
+	public boolean rewindingWorld() {
+		return worldRewinds > 0;
+	}
+
+	public void beginWorldRewind() {
+		worldRewinds++;
+	}
+
+	public void endWorldRewind() {
+		worldRewinds--;
 	}
 
 	// The outer journal can still roll back after endApply, until the safe-point callback returns.
