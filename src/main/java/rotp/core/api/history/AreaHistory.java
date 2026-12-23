@@ -157,8 +157,10 @@ public final class AreaHistory {
 	 * rewind has made it. Where a chunk it needs is not loaded, it follows as soon as that is there.</p>
 	 *
 	 * <p>Every other rewind that asks {@link rotp.core.api.time.TimeImmunities} leaves what a held write has changed as it
-	 * is now. A write that the rule does not hold against it is over as far as its region reaches: only what lies outside
-	 * can still be undone.</p>
+	 * is now. But what was mined there goes with such a rewind, so at the end of that tick the blocks that were broken out
+	 * since are put back: those with nothing in them, where it is still empty and nothing else was written since, unless
+	 * what came out of them still lies there. A write that the rule does not hold against it is over as far as its region
+	 * reaches: only what lies outside can still be undone.</p>
 	 *
 	 * @param source the ability, as its labels name it; one rule for each
 	 */

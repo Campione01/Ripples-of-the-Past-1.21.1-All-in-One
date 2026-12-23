@@ -84,6 +84,7 @@ public final class AreaRuntime {
 	private final Trail trail;
 	final HeldWrites held;
 	private final WritesAgain again;
+	private final BrokenOut brokenOut;
 	private boolean loaded;
 	/** Not null until every write of earlier runs is known to be in the world. */
 	@Nullable private AreaCompletion completion;
@@ -104,6 +105,7 @@ public final class AreaRuntime {
 		this.trail = new Trail(runtime.server);
 		this.held = new HeldWrites(runtime.server, records);
 		this.again = new WritesAgain(runtime, this, records);
+		this.brokenOut = new BrokenOut(runtime, records, held, trail);
 	}
 
 	// ---- life
@@ -250,7 +252,11 @@ public final class AreaRuntime {
 
 	/** Somebody has taken a place or single beings back, by an ability with a history of its own or with ours. */
 	public void rewoundElsewhere(RewindAppliedEvent event) {
-		held.rewoundElsewhere(event, ownWork);
+		List<AreaRecords.Stored> stood = held.rewoundElsewhere(event, ownWork);
+		// an area write leaves what was mined with whoever has it
+		if (!ownWork && !stood.isEmpty()) {
+			runtime.runAtSafePoint(() -> brokenOut.putBack(event.getLevel(), event.getRewindPoint(), event.getRegion(), stood));
+		}
 	}
 
 	public static void hold(ResourceLocation source, AreaHold rule) {

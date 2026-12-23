@@ -87,9 +87,14 @@ record AreaDelta(List<ChunkDelta> cells, Long2ObjectMap<CompoundTag> dataBefore,
 		return chunks;
 	}
 
+	/** Whether a block belongs to a region: its middle says so. */
+	static boolean isIn(AABB region, BlockPos pos) {
+		return region.contains(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
+	}
+
 	/** What of it lies outside a region. Whoever stood in there before the write or after it is in it no more. */
 	AreaDelta outside(AABB region) {
-		Predicate<BlockPos> stays = pos -> !region.contains(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
+		Predicate<BlockPos> stays = pos -> !isIn(region, pos);
 		Set<UUID> inside = new HashSet<>();
 		for (Map<UUID, EntityImage> beings : List.of(beingsBefore, beingsAfter)) {
 			beings.forEach((uuid, image) -> {

@@ -6,6 +6,7 @@ import static rotp.core.gametest.AreaHistoryGameTests.atSafePoint;
 import static rotp.core.gametest.AreaHistoryGameTests.container;
 import static rotp.core.gametest.AreaHistoryGameTests.countOf;
 import static rotp.core.gametest.AreaHistoryGameTests.fill;
+import static rotp.core.gametest.AreaHistoryGameTests.holds;
 import static rotp.core.gametest.AreaHistoryGameTests.note;
 import static rotp.core.gametest.AreaHistoryGameTests.pig;
 import static rotp.core.gametest.AreaHistoryGameTests.set;
@@ -43,6 +44,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.animal.Pig;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -244,6 +246,61 @@ public final class AreaHoldGameTests {
 			helper.assertFalse(TimeImmunities.exemptFromRewind(level, pillar.below(), point, somebody),
 					"what the write has not changed is not held");
 		}
+	}
+
+	// ---- what was mined there
+
+	// Two writes stand while somebody with an engine of their own rewinds the place around them. A block that was mined since
+	// stands again. A hole stays where the block still lies there, where the later write had made it, and where something had
+	// been in the block; and what was built since stays.
+	@GameTest(template = "empty", timeoutTicks = 3 * WAIT_TICKS, batch = BATCH + "mined")
+	public static void whatWasMinedInAHeldPlaceStandsAgain(GameTestHelper helper) {
+		WorldHistoryScene scene = scene(helper);
+		AreaHistoryGameTests.whenLoaded(scene, shapeOf(scene), () ->
+				whenRemembered(scene, scene.player(2.5, 2.0, 2.5), () -> mineAHeldPlace(scene)));
+	}
+
+	private static void mineAHeldPlace(WorldHistoryScene scene) {
+		GameTestHelper helper = scene.helper;
+		ServerLevel level = scene.level;
+		BlockPos mined = scene.at(1, 2, 2);
+		BlockPos lying = scene.at(3, 2, 2);
+		BlockPos rebuilt = scene.at(2, 2, 1);
+		BlockPos cut = scene.at(2, 2, 3);
+		BlockPos chest = scene.at(1, 2, 1);
+		scene.floor(2);
+		for (BlockPos pos : List.of(mined, lying, rebuilt)) {
+			set(scene, pos, Blocks.OAK_PLANKS.defaultBlockState());
+		}
+		set(scene, chest, Blocks.CHEST.defaultBlockState());
+		fill(scene, chest, Items.DIAMOND, 10);
+		UUID withoutTheCut = note(scene, shapeOf(scene));
+		set(scene, cut, Blocks.OAK_PLANKS.defaultBlockState());
+		UUID whole = note(scene, shapeOf(scene));
+		air(scene, mined, lying, rebuilt, cut, chest);
+		long point = level.getGameTime();
+		helper.runAfterDelay(1, () -> atSafePoint(scene,
+				() -> write(scene, AreaHistory.planNote(scene.server, whole, AreaRules.NONE), label()), () -> atSafePoint(scene,
+				() -> write(scene, AreaHistory.planNote(scene.server, withoutTheCut, AreaRules.NONE), label()), () -> {
+			helper.assertTrue(level.getBlockState(mined).is(Blocks.OAK_PLANKS) && level.getBlockState(cut).isAir()
+					&& holds(level, chest, Items.DIAMOND, 10), "Fixture: both writes stand");
+			for (BlockPos pos : List.of(mined, lying, rebuilt, chest)) {
+				level.destroyBlock(pos, true);
+			}
+			set(scene, rebuilt, Blocks.COBBLESTONE.defaultBlockState());
+			List<ItemEntity> loose = level.getEntitiesOfClass(ItemEntity.class, Picture.area(scene));
+			loose.stream().filter(item -> !item.blockPosition().equals(lying)).forEach(Entity::discard);
+			helper.assertTrue(scene.itemsAround() == 1, "Fixture: one block still lies there: " + scene.itemsAround());
+			RewindAppliedEvent.post(null, level, point, Picture.area(scene), SOMEBODY);
+			helper.runAfterDelay(1, () -> {
+				String found = "mined " + level.getBlockState(mined) + ", lying " + level.getBlockState(lying) + ", rebuilt "
+						+ level.getBlockState(rebuilt) + ", cut " + level.getBlockState(cut) + ", chest " + level.getBlockState(chest);
+				helper.assertTrue(found.equals("mined " + Blocks.OAK_PLANKS.defaultBlockState() + ", lying "
+						+ Blocks.AIR.defaultBlockState() + ", rebuilt " + Blocks.COBBLESTONE.defaultBlockState() + ", cut "
+						+ Blocks.AIR.defaultBlockState() + ", chest " + Blocks.AIR.defaultBlockState()), found);
+				helper.succeed();
+			});
+		})));
 	}
 
 	// ---- a place with people in it

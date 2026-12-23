@@ -1,5 +1,6 @@
 package rotp.core.subsystems.history.area;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -38,8 +39,8 @@ import net.minecraft.world.level.Level;
 /**
  * The writes that stand when others rewind, because their abilities say so with an {@link AreaHold}. A rewind of one place
  * or of single beings asks {@link TimeImmunities} what it has to leave alone, and hears of these writes here: every block
- * and everybody they have changed stays as they are now. A rewind of the whole world hears nothing of them and takes
- * everything back; {@link WritesAgain} then makes them once more.
+ * and everybody they have changed stays as they are now, and {@link BrokenOut} puts back what was mined there. A rewind
+ * of the whole world hears nothing of them and takes everything back; {@link WritesAgain} then makes them once more.
  */
 final class HeldWrites {
 	private static final Logger LOGGER = LogUtils.getLogger();
@@ -161,11 +162,7 @@ final class HeldWrites {
 	/** The writes made in this level since the rewind point that stand when they rewind. */
 	private List<Reach> of(ServerLevel level, long rewindPoint, Rewinder rewinder) {
 		int tick = server.getTickCount();
-		if (listedChanges != records.changes()) {
-			listedChanges = records.changes();
-			reaches.clear();
-			asked = null;
-		}
+		followList();
 		if (asked == null || askedAtTick != tick || !asked.is(level, rewindPoint, rewinder)) {
 			List<AreaRecords.Stored> since = records.since(level.dimension(), rewindPoint);
 			// one that was undone, and its undo: together they have changed nothing
@@ -179,8 +176,22 @@ final class HeldWrites {
 		return answer;
 	}
 
+	private void followList() {
+		if (listedChanges != records.changes()) {
+			listedChanges = records.changes();
+			reaches.clear();
+			asked = null;
+		}
+	}
+
 	private Reach reachOf(AreaRecords.Stored write) {
 		return reaches.computeIfAbsent(write.header.id(), id -> new Reach(write));
+	}
+
+	/** Whether a listed write has changed this block or what it holds. */
+	boolean hasChanged(AreaRecords.Stored write, ServerLevel level, BlockPos pos) {
+		followList();
+		return reachOf(write).holds(level, pos);
 	}
 
 	/**
@@ -189,11 +200,13 @@ final class HeldWrites {
 	 * {@link AreaRecords#takenBack}.
 	 *
 	 * @param isWrite whether they did it with an area write: that can be undone, and then the older one is there again
+	 * @return the writes in their region that have stood
 	 */
-	void rewoundElsewhere(RewindAppliedEvent event, boolean isWrite) {
+	List<AreaRecords.Stored> rewoundElsewhere(RewindAppliedEvent event, boolean isWrite) {
 		ServerLevel level = event.getLevel();
 		List<Reach> held = of(level, event.getRewindPoint(), event.asRewinder());
 		List<AreaRecords.Stored> since = records.since(level.dimension(), event.getRewindPoint());
+		List<AreaRecords.Stored> stood = new ArrayList<>();
 		for (AreaRecords.Stored write : since) {
 			AreaEntry entry = write.header.entry();
 			if (!entry.shape().bounds().intersects(event.getRegion())) {
@@ -203,10 +216,12 @@ final class HeldWrites {
 			boolean isOfThisRun = write.applySerial() > 0;
 			if (held.stream().anyMatch(reach -> reach.write == write)) {
 				records.keepBlocks(write);
+				stood.add(write);
 			}
 			else if (!isWrite && isOfThisRun && hasRule(entry) && !AreaRecords.isUndoneAmong(since, write)) {
 				records.takenBack(write, level, event.getRegion());
 			}
 		}
+		return stood;
 	}
 }
