@@ -151,16 +151,12 @@ public final class HudLayoutContractSmokeTest {
 	private static final String STATUS_LEFT = "minecraft:status_left";
 	private static final String STATUS_RIGHT = "minecraft:status_right";
 	private static final String XP_BAR = "minecraft:experience_bar";
-	/** Spin's progress rows (gallop, calibration, Detour), which come and go: the owner's screen pass hangs them in. */
-	private static final String SPIN_PROGRESS = "rotp_spin:progress";
 	private static final String STRAIN_METER = "rotp_sw:shooting_strain";
 	private static final String EPITAPH_NOTICE = "rotp_kingcrimson:epitaph_notice";
 	private static final String EPITAPH_COUNTDOWN = "rotp_kingcrimson:epitaph_countdown";
-	private static final String EXCHANGE_HINT = "rotp_rokakaka:exchange_hint";
 	private static final String PAIRING_BAR = "rotp_rokakaka:pairing_bar";
 	private static final Set<String> TRANSIENT = Set.of(CoreHudLayout.STAND_TOGGLES, CoreHudLayout.NOTIFICATIONS,
-			CoreHudLayout.HAMON_TRAINING, CoreHudLayout.HAMON_EXERCISE_DONE, SPIN_PROGRESS, EPITAPH_NOTICE, EPITAPH_COUNTDOWN,
-			EXCHANGE_HINT, PAIRING_BAR);
+			CoreHudLayout.HAMON_TRAINING, CoreHudLayout.HAMON_EXERCISE_DONE, EPITAPH_NOTICE, EPITAPH_COUNTDOWN, PAIRING_BAR);
 	private static final Set<String> MESSAGE_LINES = Set.of(CoreHudLayout.HAMON_EXERCISE_DONE);
 	/** An overlap allowed where {@code when} accepts it, for {@code reason}. */
 	private record Allowance(String reason, When when) {}
@@ -300,11 +296,10 @@ public final class HudLayoutContractSmokeTest {
 
 	/**
 	 * One Stand: a plain one, one whose add-on hangs its own element in the top-left column, or one with its own near the
-	 * crosshair or over the action bar; ROKAKAKA: a plain one whose user a Rokakaka turns to stone, WALL_EYES: in a pairing.
+	 * crosshair or over the action bar; WALL_EYES: a plain one in Wall Eyes' pairing.
 	 */
 	enum OwnerStand {
-		NONE, PLAIN, TWOH, CHOCOLATE_DISCO, TOMB_OF_THE_BOOM, TUBULAR_BELLS, TUSK, SOFT_AND_WET, KING_CRIMSON, SEX_PISTOLS, ROKAKAKA,
-		WALL_EYES;
+		NONE, PLAIN, TWOH, TUSK, SOFT_AND_WET, KING_CRIMSON, SEX_PISTOLS, WALL_EYES;
 
 		/** Whether an ability of it may give the skill bar warnings: Crazy Diamond's and King Crimson's do. */
 		boolean warns() {
@@ -328,16 +323,16 @@ public final class HudLayoutContractSmokeTest {
 					+ "Left Control \u8fd4\u56de\u53f3\u624b\uff0c\u6280\u80fd\u5207\u6362\u5f39\u5b54\uff0cF5 \u5207\u6362\u89c6\u89d2"}};
 	private static OwnerStand ownerStand = OwnerStand.NONE;
 	private static AddonPower addonPower = AddonPower.NONE;
-	private static int progressRows;
 	private static boolean hostEye;
 	private static boolean ledger;
 	private static String holeHint = HOLE_HINTS[0][1];
 
 	/**
-	 * At 640x400 in both looks: each Stand with each player power (one at a time), Spin's progress rows, the Stand's range
-	 * and toggles, no boss bar to three, Tusk's hole hint in each language it ships, the effect icons from none to two full
-	 * rows, the Killer Queen eye and the Sugar Mountain ledger, the bar numbers on and off, the skill bar at its real size
-	 * (TWOH's three key rows, two for the others, the bar's line) with no warning to two. The same scenes at 480x270. Returns the placed boxes of the review frames' scenes.
+	 * At 640x400 in both looks: each Stand with each player power (one at a time), the Stand's range and toggles, no boss
+	 * bar to three, Tusk's hole hint in each language it ships, the effect icons from none to two full rows, the Killer Queen
+	 * eye and the Sugar Mountain line, the bar numbers on and off, the skill bar at its real size (TWOH's three key rows, two
+	 * for the others, the bar's line) with no warning to two. The same scenes at 480x270. Returns the placed boxes of the
+	 * review frames' scenes.
 	 */
 	private static List<String> ownerScreensHoldEverything() {
 		long before = checks;
@@ -350,9 +345,8 @@ public final class HudLayoutContractSmokeTest {
 			classic = look;
 			List<HudSpec> specs = new ArrayList<>(coreSpecs());
 			specs.addAll(addonSpecs(look));
-			// the review frames' scenes: a TWOH user with Spin, gallop and calibration, the range and the toggles, a boss bar,
-			// three good and two bad effects; the same with eight good effects and the ledger; and with three boss bars and the
-			// Killer Queen eye
+			// the review frames' scenes: a TWOH user with Spin, the range and the toggles, a boss bar, three good and two bad
+			// effects; the same with eight good effects and the ledger; and with three boss bars and the Killer Queen eye
 			String name = look ? "classic" : "new";
 			review(report, name, specs, 1, 3, 2, false, false);
 			review(report, name + "-ledger", specs, 1, 8, 0, true, false);
@@ -362,7 +356,6 @@ public final class HudLayoutContractSmokeTest {
 		classic = false;
 		ownerStand = OwnerStand.NONE;
 		addonPower = AddonPower.NONE;
-		progressRows = 0;
 		rangeShown = true;
 		togglesShown = true;
 		hostEye = false;
@@ -417,7 +410,6 @@ public final class HudLayoutContractSmokeTest {
 			boolean withLedger, boolean eye) {
 		ownerStand = OwnerStand.TWOH;
 		addonPower = AddonPower.SPIN;
-		progressRows = 2;
 		rangeShown = true;
 		togglesShown = true;
 		hostEye = eye;
@@ -458,36 +450,33 @@ public final class HudLayoutContractSmokeTest {
 						if (power != Power.NONE && addon != AddonPower.NONE) {
 							continue;
 						}
-						for (int rows = 0; rows <= (addon == AddonPower.SPIN ? 3 : 0); rows++) {
-							for (int column = 0; column < (stand == OwnerStand.NONE ? 1 : 4); column++) {
-								for (int bars = ownBars ? VANILLA_FIGHTS + 1 : 0; bars < (ownBars ? FIGHTS.size() : VANILLA_FIGHTS + 1); bars++) {
-									for (String[] hint : stand == OwnerStand.TUSK ? HOLE_HINTS : new String[][] {HOLE_HINTS[0]}) {
-										for (int[] effects : OWNER_EFFECTS) {
-											for (int extras = 0; extras < 4; extras++) {
-												for (boolean numbers : look || ownBars || stand.compareTo(OwnerStand.SOFT_AND_WET) >= 0
-														? new boolean[] {true} : new boolean[] {true, false}) {
-													for (int warnings = ownBars && stand.warns() ? 2 : 0; warnings <= (stand.warns() ? 2 : 0); warnings++) {
-														ownerStand = stand;
-														addonPower = addon;
-														progressRows = rows;
-														rangeShown = (column & 1) != 0;
-														togglesShown = (column & 2) != 0;
-														holeHint = hint[1];
-														hostEye = (extras & 1) != 0;
-														ledger = (extras & 2) != 0;
-														numbersShown = numbers;
-														// TWOH's three key rows as LIVE-A shows them (the mouse buttons and its own key), two for the others
-														skillBarRows = stand == OwnerStand.TWOH ? 3 : 2;
-														warningLines = warnings;
-														context = " " + stand + " " + addon + " rows " + rows + (rangeShown ? " range" : "")
-																+ (togglesShown ? " toggles" : "") + (stand == OwnerStand.TUSK ? " " + hint[0] : "") + (hostEye ? " eye" : "")
-																+ (ledger ? " ledger" : "") + (numbers ? "" : " numbers-off")
-																+ " skill bar " + skillBarHeight(width);
-														run(specs, new Scenario(width, height, power, stand != OwnerStand.NONE, true,
-																AttackIndicatorStatus.CROSSHAIR, true, effects[0], effects[1], bars, true,
-																Status.HEARTS_AND_ARMOUR, false, Xp.NONE));
-														scenes++;
-													}
+						for (int column = 0; column < (stand == OwnerStand.NONE ? 1 : 4); column++) {
+							for (int bars = ownBars ? VANILLA_FIGHTS + 1 : 0; bars < (ownBars ? FIGHTS.size() : VANILLA_FIGHTS + 1); bars++) {
+								for (String[] hint : stand == OwnerStand.TUSK ? HOLE_HINTS : new String[][] {HOLE_HINTS[0]}) {
+									for (int[] effects : OWNER_EFFECTS) {
+										for (int extras = 0; extras < 4; extras++) {
+											for (boolean numbers : look || ownBars || stand.compareTo(OwnerStand.SOFT_AND_WET) >= 0
+													? new boolean[] {true} : new boolean[] {true, false}) {
+												for (int warnings = ownBars && stand.warns() ? 2 : 0; warnings <= (stand.warns() ? 2 : 0); warnings++) {
+													ownerStand = stand;
+													addonPower = addon;
+													rangeShown = (column & 1) != 0;
+													togglesShown = (column & 2) != 0;
+													holeHint = hint[1];
+													hostEye = (extras & 1) != 0;
+													ledger = (extras & 2) != 0;
+													numbersShown = numbers;
+													// TWOH's three key rows as LIVE-A shows them (the mouse buttons and its own key), two for the others
+													skillBarRows = stand == OwnerStand.TWOH ? 3 : 2;
+													warningLines = warnings;
+													context = " " + stand + " " + addon + (rangeShown ? " range" : "")
+															+ (togglesShown ? " toggles" : "") + (stand == OwnerStand.TUSK ? " " + hint[0] : "") + (hostEye ? " eye" : "")
+															+ (ledger ? " ledger" : "") + (numbers ? "" : " numbers-off")
+															+ " skill bar " + skillBarHeight(width);
+													run(specs, new Scenario(width, height, power, stand != OwnerStand.NONE, true,
+															AttackIndicatorStatus.CROSSHAIR, true, effects[0], effects[1], bars, true,
+															Status.HEARTS_AND_ARMOUR, false, Xp.NONE));
+													scenes++;
 												}
 											}
 										}
@@ -533,10 +522,9 @@ public final class HudLayoutContractSmokeTest {
 
 	/**
 	 * The add-ons' elements of the top band as they register them (each add-on's own test pins its box), their texts the
-	 * wider of en_us and zh_cn at 6 px an ASCII glyph and 9 a CJK one: Spin's bar with its number's room (rotp_spin:energy)
-	 * and its progress rows (rotp_spin:progress), the Ultimate Lifeform's and Speedwagon's bars, TWOH's soul row, the
-	 * text lines Chocolate Disco, Tomb of the Boom and Tubular Bells hang at (251, 28), the Killer Queen eye under the boss
-	 * bars, Tusk's hole hint and the Sugar Mountain ledger on the effect icons' first row.
+	 * wider of en_us and zh_cn at 6 px an ASCII glyph and 9 a CJK one: Spin's bar with its number's room (rotp_spin:energy),
+	 * the Ultimate Lifeform's and Speedwagon's bars, TWOH's soul row, the Killer Queen eye under the boss bars, Tusk's hole
+	 * hint and the Sugar Mountain line on the effect icons' first row.
 	 */
 	private static List<HudSpec> addonSpecs(boolean look) {
 		List<HudSpec> specs = new ArrayList<>();
@@ -548,11 +536,6 @@ public final class HudLayoutContractSmokeTest {
 			HudBox bar = new HudBox(81, 28, 92, 10);
 			return numbersShown ? bar.union(new HudBox(81 + 92 + 4, 29, readoutWidth, 9)) : bar;
 		}, () -> addonPower == AddonPower.SPIN));
-		// SpinEnergyBar.progressBox: rows of a name over a 5 px bar, 17 apart, level with the energy bar
-		specs.add(HudSpec.builder(SPIN_PROGRESS, "rotp_spin").anchor(HudAnchor.TOP_LEFT).stack(HudStack.TOP_CENTRE, HudTier.TRANSIENT)
-				.box(frame -> new HudBox(look ? 251 : CoreHudLayout.rightColumnX(false, frame.width()), look ? 28 : CoreHudLayout.ENERGY_Y,
-						92, progressRows * 17 - 2))
-				.visible(() -> addonPower == AddonPower.SPIN && progressRows > 0).build());
 		// UltimateLifeformHud.place: the 1.16 bar at (81, 28) in the classic look, else the core's big bar in its energy row
 		specs.add(addon("rotp_ul:energy", HudStack.TOP_LEFT, HudTier.PERSISTENT,
 				frame -> look ? new HudBox(81, 28, 210, 8) : CoreHudLayout.bar(CoreHudLayout.BAR_X, CoreHudLayout.ENERGY_Y, frame.width()),
@@ -566,18 +549,6 @@ public final class HudLayoutContractSmokeTest {
 		// SoulHud: the soul glyph, a four-digit count, the corpse pips, the marks sign and the parts
 		specs.add(addon("rotp_twoh:souls", HudStack.TOP_LEFT, HudTier.PERSISTENT, frame -> new HudBox(81, 28, 160, 9),
 				() -> ownerStand == OwnerStand.TWOH));
-		// DiscoHud's sample: "Ready to drop: Iron Nugget" the widest of four lines, 10 apart
-		specs.add(addon("rotp_chocolatedisco:grid_status", HudStack.TOP_LEFT, HudTier.PERSISTENT,
-				frame -> new HudBox(251, 28, width("Ready to drop: Iron Nugget"), 39),
-				() -> ownerStand == OwnerStand.CHOCOLATE_DISCO));
-		// MagnetismHud: all six lines, "Magnetized: 12 (blood up to 3 stacks)" the widest
-		specs.add(addon("rotp_tomboftheboom:magnetism", HudStack.TOP_LEFT, HudTier.PERSISTENT,
-				frame -> new HudBox(251, 28, width("Magnetized: 12 (blood up to 3 stacks)"), 59),
-				() -> ownerStand == OwnerStand.TOMB_OF_THE_BOOM));
-		// BellHud's sample: "Scent tag 260 s" the widest of three lines
-		specs.add(addon("rotp_tubularbells:bell_status", HudStack.TOP_LEFT, HudTier.PERSISTENT,
-				frame -> new HudBox(251, 28, width("Scent tag 260 s"), 29),
-				() -> ownerStand == OwnerStand.TUBULAR_BELLS));
 		// BtdHudPlacement.eyeBox: 32 px at (W/2 - 16, 4), or right of every toggle's row by 4 where centred it would lie on
 		// the row or within 4 of it, so the row coming and going moves it no more
 		specs.add(HudSpec.builder("rotp_zkq:btd_host_eye", "rotp_zkq").anchor(HudAnchor.TOP_CENTRE)
@@ -607,22 +578,12 @@ public final class HudLayoutContractSmokeTest {
 				.stack(HudStack.CROSSHAIR_BELOW, HudTier.TRANSIENT)
 				.box(frame -> centred(frame, frame.height() / 2 + 28, 12 + 3 + width("12.5 s"), 12))
 				.visible(() -> ownerStand == OwnerStand.KING_CRIMSON).build());
-		// SexPistolsHud: six chambers over the action bar with "Cylinder Open" beside them and five or six Pistols in one, in
-		// rows of two over it; the selected Pistol's line at the top right
+		// SexPistolsHud: six chambers over the action bar and five or six Pistols in one, in rows of two over it
 		specs.add(HudSpec.builder("rotp_sex_pistols:revolver_ammo", "rotp_sex_pistols").anchor(HudAnchor.above(HudRef.ACTION_BAR))
 				.stack(HudStack.MESSAGES, HudTier.PERSISTENT).box(frame -> new HudBox((frame.width() - 106) / 2,
-						frame.height() - 64 - 16 - 2 - 3 * 10, 106 + 4 + width("Cylinder Open"), 3 * 10 + 2 + 16))
+						frame.height() - 64 - 16 - 2 - 3 * 10, 106, 3 * 10 + 2 + 16))
 				.visible(() -> ownerStand == OwnerStand.SEX_PISTOLS).build());
-		specs.add(HudSpec.builder("rotp_sex_pistols:stand_status", "rotp_sex_pistols").anchor(HudAnchor.TOP_RIGHT)
-				.stack(HudStack.TOP_RIGHT, HudTier.PERSISTENT).box(frame -> {
-					int text = width("No. 6 | Friendly | Distance");
-					return new HudBox(frame.width() - 8 - text - 3 - 16, 4, 16 + 3 + text, 16);
-				}).visible(() -> ownerStand == OwnerStand.SEX_PISTOLS).build());
-		// RokakakaHudSpecs: the hint's icon and line over the action bar, Wall Eyes' line over a bar under the crosshair
-		specs.add(HudSpec.builder(EXCHANGE_HINT, "rotp_rokakaka").anchor(HudAnchor.above(HudRef.ACTION_BAR))
-				.stack(HudStack.MESSAGES, HudTier.TRANSIENT).box(frame -> centred(frame, frame.ref(HudRef.ACTION_BAR).y() - 2 - 17,
-						Math.min(220, 16 + 4 + width("Heart & vitals turned to stone")), 17))
-				.visible(() -> ownerStand == OwnerStand.ROKAKAKA || ownerStand == OwnerStand.WALL_EYES).build());
+		// RokakakaHudSpecs: Wall Eyes' line over a bar under the crosshair
 		specs.add(HudSpec.builder(PAIRING_BAR, "rotp_rokakaka").anchor(HudAnchor.below(HudRef.CROSSHAIR))
 				.stack(HudStack.CROSSHAIR_BELOW, HudTier.TRANSIENT)
 				.box(frame -> centred(frame, frame.height() / 2 + 16, width("Wall Eyes resonance 2.0 s"), 16))
@@ -639,11 +600,10 @@ public final class HudLayoutContractSmokeTest {
 		return numbersShown ? bar.union(CoreHudLayout.slimReadout(CoreHudLayout.BAR_X, CoreHudLayout.ENERGY_Y, readoutWidth, frame.width())) : bar;
 	}
 
-	/** SunsetReadout.wrapWidth: one line, or two of about the same width where one would reach vanilla's boss bars. */
+	/** SunsetHud.box: one line in the last minute before sunset. */
 	private static HudBox ledgerBox(HudFrame frame) {
-		boolean oneLine = width("Sunset in 05:20, unspent rewards 2") <= frame.width() / 2 - 96;
-		int text = oneLine ? width("Sunset in 05:20, unspent rewards 2") : Math.max(width("Sunset in 05:20,"), width("unspent rewards 2"));
-		return new HudBox(frame.width() - 1 - text, 1, text, oneLine ? 9 : 18);
+		int text = width("Rewards left: 12");
+		return new HudBox(frame.width() - 1 - text, 1, text, 9);
 	}
 
 	private static HudBox centred(HudFrame frame, int y, int width, int height) {
@@ -1060,34 +1020,24 @@ public final class HudLayoutContractSmokeTest {
 	/**
 	 * In how many scenes an element may have no room and how deep: today's, each a known limit of the screen, none of which
 	 * may grow. The skill bar's at 480x270 in the R775 look are TWOH's, whose bar has three key rows, and those of a bar
-	 * of two key rows with warnings under it, 51 px deep with the longest two French or German ones. In the classic look they
-	 * are any Stand's, with the official port's text line and all warnings under the bar. Under boss bars that mods draw a bar
-	 * without warnings may have no room either. The numbers are what is left without TWOH's overtime rows (owner, 12-22) and
-	 * with the ability bars of that day, 13 px high and shorter on this screen. The few that rose with those bars say what they
-	 * were: the stamina number stands beside its bar here now, the Spin's and Speedwagon's bars are longer (12-22), and what
-	 * is placed after the column finds other places.
+	 * of two key rows with the longest warnings under it. In the classic look they are any Stand's, with the official port's
+	 * text line and all warnings under the bar. Under boss bars that mods draw a bar without warnings may have no room either.
+	 * The numbers are what is left without TWOH's overtime rows and the add-ons' text panels (owner, 12-22) and with the
+	 * ability bars of that day, 13 px high and shorter on this screen.
 	 */
 	private static final Map<String, Limit> KNOWN_NO_ROOM = Map.ofEntries(
-			Map.entry("At 427x240 no room for jojo_ripples:hamon_exercise_done", new Limit(4872, 46)), // was 5664, 45
+			Map.entry("At 427x240 no room for jojo_ripples:hamon_exercise_done", new Limit(4872, 46)),
 			Map.entry("At 427x240 no room for jojo_ripples:hamon_training", new Limit(144, 4)),
 			Map.entry("At 427x240 no room for jojo_ripples:skill_bar", new Limit(47520, 28)),
-			Map.entry("At 480x270 no room for jojo_ripples:hamon_exercise_done", new Limit(4242, 26)), // was 4240, 26
-			Map.entry("At 480x270 no room for jojo_ripples:hamon_training", new Limit(126, 22)),
-			Map.entry("At 480x270 no room for jojo_ripples:skill_bar", new Limit(24224, 51)),
-			Map.entry("At 480x270 no room for rotp_rokakaka:exchange_hint", new Limit(176, 15)), // was 160, 15
-			Map.entry("At 480x270 no room for rotp_sex_pistols:revolver_ammo", new Limit(2108, 26)),
-			Map.entry("At 480x270 no room for rotp_t:hole_hint", new Limit(336, 23)),
-			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:hamon_exercise_done", new Limit(4664, 72)), // was 4820, 71
-			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:hamon_training", new Limit(962, 70)),
-			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:notifications", new Limit(16, 38)), // was 8, 29
-			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:skill_bar", new Limit(34648, 71)),
-			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_rokakaka:exchange_hint", new Limit(2730, 35)), // was 2666, 35
-			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_rokakaka:pairing_bar", new Limit(96, 11)), // was 96, 6
-			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_sex_pistols:revolver_ammo", new Limit(7008, 26)),
-			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_spin:progress", new Limit(48, 19)),
-			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_t:hole_hint", new Limit(1956, 23)),
+			Map.entry("At 480x270 no room for jojo_ripples:hamon_exercise_done", new Limit(4056, 22)),
+			Map.entry("At 480x270 no room for jojo_ripples:skill_bar", new Limit(17216, 46)),
+			Map.entry("At 480x270 no room for rotp_t:hole_hint", new Limit(240, 23)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:hamon_exercise_done", new Limit(3220, 28)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:hamon_training", new Limit(48, 24)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:skill_bar", new Limit(21592, 71)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_t:hole_hint", new Limit(944, 23)),
 			// under both of two mods' boss bars at once, 80 px, with the Killer Queen eye in the screen's middle: under the crosshair
-			Map.entry("At 640x360 with a mod's own boss bars no room for rotp_t:hole_hint", new Limit(480, 72))); // was 0, 0
+			Map.entry("At 640x360 with a mod's own boss bars no room for rotp_t:hole_hint", new Limit(192, 72)));
 	/** The elements with no room in the scene at hand and how deep each lies, in px. */
 	private static final Map<String, Integer> noRoomHere = new HashMap<>();
 

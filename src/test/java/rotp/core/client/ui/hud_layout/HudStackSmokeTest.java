@@ -350,13 +350,13 @@ public final class HudStackSmokeTest {
 		HudPacker.Result stacked = pack(roomy, List.of(staying, lines));
 		check(at(stacked, lines.id()).bottom() == low.y() - 2, "with room under the crosshair the lines still go up by the gap");
 
-		// Rokakaka's hint over a line that ends 10 px under the out-of-breath burst, with no attack indicator: it does not
+		// an add-on's hint over a line that ends 10 px under the out-of-breath burst, with no attack indicator: it does not
 		// rise into the burst while there is a place beside it; lines too wide for one go up into it, short of the crosshair
 		HudBox burst = CoreHudLayout.outOfBreath(roomy);
 		HudBox sign = new HudBox(195, burst.bottom() + 10, 90, 12);
 		HudSpec under = member("addon:line", HudStack.MESSAGES, HudTier.PERSISTENT, sign);
 		HudBox place = new HudBox(180, sign.y() - 3, 120, 17);
-		HudSpec hint = member("addon:exchange_hint", HudStack.MESSAGES, HudTier.TRANSIENT, place);
+		HudSpec hint = member("addon:hint", HudStack.MESSAGES, HudTier.TRANSIENT, place);
 		HudBox hinted = at(pack(roomy, List.of(under, hint)), hint.id());
 		check(sign.y() - 2 - 17 >= crosshair.bottom() && hinted.equals(place.at(burst.right() + 2, sign.y() - 2 - 17)),
 				"a hint pushed up goes beside the burst and not into it: " + burst + ": " + hinted);
@@ -368,7 +368,7 @@ public final class HudStackSmokeTest {
 	}
 
 	// a top-centre or top-right stack piled down to the crosshair (the owner's 640x400 with three boss bars, TWOH's rows, the
-	// column under them, the eye and Spin's rows) goes aside, the fewest pixels and the right first, to where it ends above
+	// column under them, the eye and an add-on's rows) goes aside, the fewest pixels and the right first, to where it ends above
 	// the crosshair, its attack indicator and what core draws round it; only where no such place is, on under them
 	private static void topMembersGoAsideAboveTheCrosshair() {
 		HudFrameState owner = frame(640, 400).withIndicator(AttackIndicatorStatus.CROSSHAIR);
@@ -575,7 +575,7 @@ public final class HudStackSmokeTest {
 				"the corner's lines leave a line that stays its place: " + at(corner, training.id()));
 	}
 
-	// at 480x270 the bars' column ends at 241 and Tomb of the Boom's lines start at 251: under a row that takes them onto the
+	// at 480x270 the bars' column ends at 241 and an add-on's lines start at 251: under a row that takes them onto the
 	// crosshair they go right, beside it, never left over the bars; a bar of the column goes left, never right
 	private static void textColumnsStayOutOfTheBarsColumn() {
 		HudFrameState frame = frame(480, 270).withIndicator(AttackIndicatorStatus.CROSSHAIR);
