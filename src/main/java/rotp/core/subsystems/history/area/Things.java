@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.ObjLongConsumer;
 import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
@@ -20,6 +21,8 @@ import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.subsystems.uniqueness.StandFamilies;
 
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.component.DataComponentType;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
@@ -41,6 +44,10 @@ final class Things {
 	private static final List<IntegerProperty> NUMBERS = List.of(BlockStateProperties.CANDLES, BlockStateProperties.PICKLES,
 			BlockStateProperties.EGGS, BlockStateProperties.FLOWER_AMOUNT, BlockStateProperties.LAYERS);
 
+	/** Where an item keeps other items. */
+	private static final List<DataComponentType<?>> CONTENTS = List.of(DataComponents.CONTAINER, DataComponents.BUNDLE_CONTENTS,
+			DataComponents.CHARGED_PROJECTILES);
+
 	/** Whose a number in the books is. */
 	enum Holder {
 		/** A player who goes back. */
@@ -53,6 +60,7 @@ final class Things {
 
 	/** Things that may stand for each other: those of one form, or any of an item that does not stack, for use changes them. */
 	static final class Kind {
+		final Item item;
 		/** Now minus after the write: of what must not vanish, and of what belongs to the place. */
 		private long goods;
 		private long fixtures;
@@ -60,6 +68,10 @@ final class Things {
 		private long goodsGained;
 		private long fixturesGained;
 		private long lost;
+
+		private Kind(Item item) {
+			this.item = item;
+		}
 
 		/** How many more those have now who have more, whatever others have less. */
 		long gained() {
@@ -252,7 +264,8 @@ final class Things {
 		holder.put("inside", form.getCompound(SavedStack.COMPONENTS));
 		boolean isTakenOut = StandDiscItem.isPutOut(one);
 		StandInstance stand = isTakenOut ? StandDiscItem.getStandInstance(one) : null;
-		Kind kind = one.getMaxStackSize() > 1 || isTakenOut ? new Kind() : ofItem.computeIfAbsent(one.getItem(), item -> new Kind());
+		Kind kind = one.getMaxStackSize() > 1 || isTakenOut ? new Kind(one.getItem())
+				: ofItem.computeIfAbsent(one.getItem(), Kind::new);
 		return new Thing(form, one, kind, in(holder), stand != null ? StandFamilies.identityOf(stand.getStandId()) : null);
 	}
 
@@ -260,6 +273,18 @@ final class Things {
 	@Nullable
 	Thing plain(Thing thing) {
 		return thing.form.contains(SavedStack.COMPONENTS) ? of(new ItemStack(thing.item())) : thing;
+	}
+
+	/** A box with nothing in it. As it was otherwise, if the game knows where its contents are; else as it is new. */
+	Thing emptied(Thing box) {
+		ItemStack empty = box.stack(1);
+		CONTENTS.forEach(contents -> asNew(empty, contents));
+		Thing emptied = of(empty);
+		return emptied != null && !emptied.isBox() ? emptied : Objects.requireNonNullElse(plain(box), box);
+	}
+
+	private static <T> void asNew(ItemStack stack, DataComponentType<T> component) {
+		stack.set(component, stack.getPrototype().get(component));
 	}
 
 	Placed of(BlockState state) {
@@ -309,6 +334,19 @@ final class Things {
 	/** Adds a stack, with what is in it. */
 	void add(Map<Thing, Long> counts, ItemStack stack, int sign) {
 		add(counts, of(stack), (long) sign * stack.getCount());
+	}
+
+	/** Tells how many more of which things a cell stands for with one state than with another; below zero for fewer. */
+	void compare(BlockState state, BlockState other, ObjLongConsumer<Thing> more) {
+		Placed here = of(state);
+		Placed there = of(other);
+		boolean isSame = here.thing() == there.thing();
+		if (here.thing() != null) {
+			more.accept(here.thing(), here.count() - (isSame ? there.count() : 0));
+		}
+		if (there.thing() != null && !isSame) {
+			more.accept(there.thing(), -there.count());
+		}
 	}
 
 	private static void add(Map<Thing, Long> counts, @Nullable Thing thing, long count) {

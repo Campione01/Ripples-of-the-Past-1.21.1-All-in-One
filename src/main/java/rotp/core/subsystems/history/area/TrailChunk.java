@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.LongPredicate;
 
+import javax.annotation.Nullable;
+
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
@@ -33,6 +35,11 @@ import net.minecraft.world.level.chunk.LevelChunk;
  * with each moment, equal images once. Server thread only.
  */
 final class TrailChunk {
+	/** @param pos packed; what it held of a kind before that time and after it, null for nothing */
+	interface Changed<T> {
+		void in(Trail.Span span, long pos, @Nullable T before, @Nullable T after);
+	}
+
 	final LevelChunk chunk;
 	/** How far back somebody has asked for, in ticks. */
 	long keepTicks;
@@ -262,6 +269,51 @@ final class TrailChunk {
 			}
 		}
 		return positions;
+	}
+
+	/**
+	 * Visits every change of a cell since a moment, the latest first.
+	 *
+	 * @param now the tick in progress
+	 */
+	void cellsSince(int number, long now, Changed<BlockState> visit) {
+		Int2ObjectMap<BlockState> later = new Int2ObjectOpenHashMap<>();
+		Trail.Span sinceNewest = new Trail.Span(newestTick(), now);
+		for (Int2ObjectMap.Entry<BlockState> entry : changed.entries()) {
+			visitCell(sinceNewest, entry.getIntKey(), entry.getValue(), later, visit);
+		}
+		for (int step = moments.size() - 1; step > number; step--) {
+			TrailMoment moment = moments.get(step);
+			Trail.Span span = new Trail.Span(moments.get(step - 1).tick, moment.tick);
+			for (int index = 0; index < moment.cellCount(); index++) {
+				visitCell(span, moment.cell(index), moment.before(index), later, visit);
+			}
+		}
+	}
+
+	private void visitCell(Trail.Span span, int cell, BlockState before, Int2ObjectMap<BlockState> later,
+			Changed<BlockState> visit) {
+		BlockPos pos = ChunkPage.unpack(cell, chunk.getPos(), chunk.getMinBuildHeight());
+		BlockState after = later.put(cell, before);
+		visit.in(span, pos.asLong(), before, after != null ? after : chunk.getBlockState(pos));
+	}
+
+	/**
+	 * Visits every change of what a block holds since a moment, the oldest first.
+	 *
+	 * @return what the blocks held at the newest moment, by packed position
+	 */
+	Long2ObjectMap<TagBytes> contentsSince(int number, Changed<TagBytes> visit) {
+		Long2ObjectMap<TagBytes> data = dataAt(number);
+		for (int step = number + 1; step < moments.size(); step++) {
+			Trail.Span span = new Trail.Span(moments.get(step - 1).tick, moments.get(step).tick);
+			for (Long2ObjectMap.Entry<TagBytes> entry : moments.get(step).data().long2ObjectEntrySet()) {
+				TagBytes after = entry.getValue();
+				visit.in(span, entry.getLongKey(), after != null ? data.put(entry.getLongKey(), after)
+						: data.remove(entry.getLongKey()), after);
+			}
+		}
+		return data;
 	}
 
 	/** What the blocks of the chunk held at a moment, by packed position. */

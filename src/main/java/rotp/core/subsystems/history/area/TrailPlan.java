@@ -140,7 +140,7 @@ final class TrailPlan {
 		DueTicks ticks = ChunkTicks.together(past.stream().map(part -> part.moment().ticks).toList(), shape::contains);
 		AreaChange change = planner.finish(ticks, new AreaChange.Rewind(gameTime, players, standsOut, kept, letOut,
 				new AreaGifts.Handout(gifts, Map.of()), staying()));
-		return forWrite ? new AreaBooks(change, shape, trail, tick, since, without).balance() : change;
+		return forWrite ? new AreaBooks(change, shape, trail, past, since, without).balance() : change;
 	}
 
 	// ---- blocks

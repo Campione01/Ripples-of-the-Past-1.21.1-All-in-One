@@ -11,6 +11,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.ObjLongConsumer;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.function.ToLongBiFunction;
 import java.util.function.ToLongFunction;
 import java.util.function.UnaryOperator;
@@ -21,6 +23,7 @@ import javax.annotation.Nullable;
 
 import org.slf4j.Logger;
 
+import com.google.common.base.Suppliers;
 import com.mojang.logging.LogUtils;
 
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
@@ -86,15 +89,17 @@ final class AreaBooks {
 	 *
 	 * @param due   how many of a thing they may have back
 	 * @param as    which thing it is where it is now; null for none
-	 * @param there how many of that there are
+	 * @param there how many of that there are for them
 	 */
-	private record Claim(ToLongBiFunction<PlayerLosses, Thing> due, UnaryOperator<Thing> as, ToLongFunction<Thing> there) {}
+	private record Claim(ToLongBiFunction<PlayerLosses, Thing> due, UnaryOperator<Thing> as,
+			ToLongBiFunction<PlayerLosses, Thing> there) {}
 
 	private final AreaChange change;
 	private final AreaDelta delta;
 	private final AreaChange.Rewind rewind;
 	private final AreaShape shape;
 	private final Trail trail;
+	private final List<Trail.Past> past;
 	private final long tick;
 	private final Map<UUID, ComingsAndGoings.Since> since;
 	private final NotTaken without;
@@ -116,24 +121,25 @@ final class AreaBooks {
 
 	/**
 	 * @param change  a finished plan
-	 * @param tick    the moment, in the trail's own count
+	 * @param past    the chunks of the place, all at the moment of the same tick
 	 * @param since   what happened to creatures and things after it
 	 * @param without what an earlier try of the same write was refused
 	 */
-	AreaBooks(AreaChange change, AreaShape shape, Trail trail, long tick, Map<UUID, ComingsAndGoings.Since> since,
-			NotTaken without) {
+	AreaBooks(AreaChange change, AreaShape shape, Trail trail, List<Trail.Past> past,
+			Map<UUID, ComingsAndGoings.Since> since, NotTaken without) {
 		this.change = change;
 		this.delta = change.delta();
 		this.rewind = change.rewind();
 		this.shape = shape;
 		this.trail = trail;
-		this.tick = tick;
+		this.past = past;
+		this.tick = past.getFirst().moment().tick;
 		this.since = since;
 		this.without = without;
 		this.level = change.chunks().level;
 		this.reach = shape.bounds().inflate(OpenMenus.REACH_BLOCKS);
 		this.things = new Things(level.registryAccess());
-		this.seen = trail.playersSince(level, tick);
+		this.seen = trail.seenSince(level, tick, true);
 		this.gifts = new ArrayList<>(rewind.gifts().stacks());
 	}
 
@@ -178,15 +184,8 @@ final class AreaBooks {
 	private void bookBlocks() {
 		for (ChunkDelta chunk : delta.cells()) {
 			for (int index = 0; index < chunk.size(); index++) {
-				Things.Placed now = things.of(chunk.before(index));
-				Things.Placed then = things.of(chunk.after(index));
-				if (now.thing() == then.thing()) {
-					things.book(now.thing(), now.count() - then.count(), Things.Holder.PLACE);
-				}
-				else {
-					things.book(now.thing(), now.count(), Things.Holder.PLACE);
-					things.book(then.thing(), -then.count(), Things.Holder.PLACE);
-				}
+				things.compare(chunk.before(index), chunk.after(index),
+						(thing, more) -> things.book(thing, more, Things.Holder.PLACE));
 			}
 		}
 	}
@@ -287,75 +286,156 @@ final class AreaBooks {
 
 	private void settle() {
 		List<PlayerLosses> stayers = losses(false);
-		// a named block they have placed stands here without its name, or lies here so after it was mined again
-		handBack(stayers, List.of(new Claim(PlayerLosses::owedAsItIs, thing -> thing, Thing::gained),
-				new Claim(PlayerLosses::owed, thing -> thing, thing -> thing.kind.gained()),
-				new Claim(PlayerLosses::owed, things::plain, thing -> thing.kind.gained())));
+		Supplier<List<PlayerLosses>> goers = Suppliers.memoize(() -> losses(true));
+		tellByTheTime(stayers, goers, kind -> kind.gained() > 0L);
+		handBackToEach(stayers, true);
+		// the rest may have come here by a detour, out of a chest beside the place or through somebody else's hands
+		handBackToEach(stayers, false);
 		explainByDrops(stayers);
 		explainByRecipes();
-		List<Claim> open = List.of(new Claim(PlayerLosses::lost, thing -> thing, thing -> thing.kind.open()),
-				new Claim(PlayerLosses::lost, things::plain, thing -> thing.kind.open()));
-		handBack(stayers, open);
 		if (things.all().stream().anyMatch(thing -> thing.kind.open() > 0L)) {
-			handBack(losses(true), open);
+			List<PlayerLosses> all = new ArrayList<>(stayers);
+			all.addAll(goers.get());
+			tellByTheTime(all, goers, kind -> kind.open() > 0L);
+			for (boolean isByTime : new boolean[] {true, false}) {
+				handBack(all, isByTime, claims(PlayerLosses::lost, (losses, there) -> there.kind.open()));
+			}
 		}
 		keepTheRest();
+	}
+
+	/** What two have parted with and the place came by once may be either's: each claims it as if there were nobody else. */
+	private void handBackToEach(List<PlayerLosses> players, boolean isByTime) {
+		Map<Thing, Long> gained = new HashMap<>();
+		Map<Kind, Long> kindsGained = new HashMap<>();
+		things.all().forEach(thing -> {
+			gained.put(thing, thing.gained());
+			kindsGained.put(thing.kind, thing.kind.gained());
+		});
+		players.forEach(PlayerLosses::claimAnew);
+		ToLongBiFunction<PlayerLosses, Thing> ofKind =
+				(losses, there) -> kindsGained.getOrDefault(there.kind, 0L) - losses.had(there.kind);
+		handBack(players, isByTime, claims(PlayerLosses::owed, ofKind, new Claim(PlayerLosses::owedAsItIs, thing -> thing,
+				(losses, there) -> Math.min(ofKind.applyAsLong(losses, there),
+						gained.getOrDefault(there, 0L) - losses.had(there)))));
+	}
+
+	/** @param first comes before the one for a kind and the one for a named block, which stands or lies here without its name */
+	private List<Claim> claims(ToLongBiFunction<PlayerLosses, Thing> due, ToLongBiFunction<PlayerLosses, Thing> there,
+			Claim... first) {
+		return Stream.concat(Stream.of(first),
+				Stream.of(new Claim(due, thing -> thing, there), new Claim(due, things::plain, there))).toList();
 	}
 
 	/** @param goBack whether of the players who go back; else of those who stay */
 	private List<PlayerLosses> losses(boolean goBack) {
 		List<PlayerLosses> all = new ArrayList<>();
 		for (ServerPlayer player : level.getServer().getPlayerList().getPlayers()) {
-			List<Trail.Sighting> looks = seen.get(player.getUUID());
-			if (looks == null || ofPlayers.containsKey(player.getUUID()) != goBack) {
+			UUID uuid = player.getUUID();
+			if (!seen.containsKey(uuid) || ofPlayers.containsKey(uuid) != goBack) {
 				continue;
 			}
-			PlayerLosses losses = new PlayerLosses(player, looks, level, this::isNear, things);
+			PlayerLosses losses = new PlayerLosses(uuid, looks(player), trail.comings().exchangesAfter(tick).stream()
+					.filter(exchange -> exchange.player().equals(uuid)).toList(), things);
 			if (goBack) {
-				losses.goesBack(ofPlayers.get(player.getUUID()));
-			}
-			else {
-				for (ComingsAndGoings.Exchange exchange : trail.comings().exchangesAfter(looks.getFirst().tick())) {
-					if (exchange.player().equals(player.getUUID()) && exchange.dimension().equals(level.dimension())
-							&& isNear(BlockPos.of(exchange.at()))) {
-						losses.exchanged(counts(exchange.got()), counts(exchange.given()));
-					}
-				}
+				losses.goesBack(ofPlayers.get(uuid));
 			}
 			all.add(losses);
 		}
 		return all;
 	}
 
+	private List<PlayerLosses.Look> looks(ServerPlayer player) {
+		List<PlayerLosses.Look> looks = new ArrayList<>();
+		for (Trail.Sighting look : seen.get(player.getUUID())) {
+			looks.add(new PlayerLosses.Look(look.tick(), isNear(BlockPos.of(look.being().at())),
+					Suppliers.memoize(() -> things.in(look.being().image().data().decode()))));
+		}
+		CompoundTag now = AreaCopies.takeData(player);
+		if (now != null) {
+			looks.add(new PlayerLosses.Look(trail.tickInProgress(), player.level() == level && isNear(player.blockPosition()),
+					() -> things.in(AttachmentHistory.playerSnapshot(now))));
+		}
+		return looks;
+	}
+
 	private boolean isNear(BlockPos pos) {
 		return reach.contains(Vec3.atCenterOf(pos));
 	}
 
-	private Map<Thing, Long> counts(List<ItemStack> stacks) {
-		Map<Thing, Long> counts = new LinkedHashMap<>();
-		stacks.forEach(stack -> things.add(counts, stack, 1));
-		return counts;
+	/**
+	 * Where two players have parted with things of the same kind, finds out how many of them each has put into the place.
+	 *
+	 * @param isWanted whether there is any of a kind here to be handed back
+	 */
+	private void tellByTheTime(List<PlayerLosses> players, Supplier<List<PlayerLosses>> goers, Predicate<Kind> isWanted) {
+		Map<Kind, Set<PlayerLosses>> claimants = new HashMap<>();
+		players.forEach(losses -> lostKinds(losses).forEach((kind, placed) -> Stream.of(kind, placed).filter(isWanted)
+				.forEach(here -> claimants.computeIfAbsent(here, key -> new HashSet<>()).add(losses))));
+		claimants.values().removeIf(all -> all.size() < 2);
+		if (claimants.isEmpty()) {
+			return;
+		}
+		Map<PlayerLosses, Map<Kind, Kind>> asked = new HashMap<>();
+		Set<Kind> kinds = new HashSet<>();
+		players.forEach(losses -> lostKinds(losses).forEach((kind, placed) -> {
+			if (claimants.containsKey(kind) || claimants.containsKey(placed)) {
+				asked.computeIfAbsent(losses, key -> new HashMap<>()).put(kind, placed);
+				kinds.addAll(List.of(kind, placed));
+			}
+		}));
+		Turnover turnover = new Turnover(kinds, things, shape, delta, trail.tickInProgress());
+		past.forEach(turnover::blocks);
+		turnover.beings(level, trail.seenSince(level, tick, false), since);
+		goers.get().forEach(turnover::bag);
+		asked.forEach((losses, theirs) -> theirs.forEach((kind, placed) ->
+				losses.putIn(kind, turnover.putIn(losses.changes(), kind, placed))));
 	}
 
-	private void handBack(List<PlayerLosses> players, List<Claim> claims) {
+	/** The kinds somebody has parted with, each with the one it is here once it was placed as a block. */
+	private Map<Kind, Kind> lostKinds(PlayerLosses losses) {
+		Map<Kind, Kind> kinds = new HashMap<>();
+		for (Thing thing : losses.things()) {
+			if (losses.lost(thing) > 0L) {
+				Thing placed = things.plain(thing);
+				kinds.put(thing.kind, placed != null ? placed.kind : thing.kind);
+			}
+		}
+		return kinds;
+	}
+
+	/** @param isByTime whether only that counts which they have put in going by the time, where others have lost such things too */
+	private void handBack(List<PlayerLosses> players, boolean isByTime, List<Claim> claims) {
 		// with a box comes what is in it
 		for (boolean isBox : new boolean[] {true, false}) {
 			for (Claim claim : claims) {
 				for (PlayerLosses losses : players) {
 					losses.things().stream().filter(thing -> thing.isBox() == isBox)
-							.forEach(thing -> handBack(losses, thing, claim));
+							.forEach(thing -> handBack(losses, isByTime, thing, claim));
 				}
 			}
 		}
 	}
 
-	private void handBack(PlayerLosses losses, Thing thing, Claim claim) {
+	private void handBack(PlayerLosses losses, boolean isByTime, Thing thing, Claim claim) {
 		Thing there = claim.as().apply(thing);
-		long count = there != null ? Math.min(claim.due().applyAsLong(losses, thing), claim.there().applyAsLong(there)) : 0L;
+		long due = Math.min(claim.due().applyAsLong(losses, thing), isByTime ? losses.putIn(thing.kind) : Long.MAX_VALUE);
+		long count = there != null ? Math.min(due, claim.there().applyAsLong(losses, there)) : 0L;
 		if (count > 0L) {
-			thing.settle(count, there.kind);
-			losses.comesBack(thing, count);
-			give(losses.player(), thing, count);
+			// a box something was taken out of since comes back empty: what was still in it is looked at for itself
+			long full = thing.isBox() ? Math.clamp(Math.max(thing.gained(), losses.shortOfAllIn(thing)), 0L, count) : count;
+			handBack(losses, thing, thing, full, there.kind);
+			if (full < count) {
+				handBack(losses, thing, things.emptied(thing), count - full, there.kind);
+			}
+		}
+	}
+
+	private void handBack(PlayerLosses losses, Thing was, Thing comes, long count, Kind here) {
+		if (count > 0L) {
+			comes.settle(Math.min(count, here.gained()), here);
+			losses.comesBack(was, comes, count, here);
+			give(losses.player(), comes, count);
 		}
 	}
 

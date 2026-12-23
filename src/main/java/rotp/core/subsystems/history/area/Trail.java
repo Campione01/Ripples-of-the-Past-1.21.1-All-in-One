@@ -90,6 +90,18 @@ final class Trail implements BlockJournal.Source {
 	/** Somebody as they were at the end of a tick, in the trail's own count. */
 	record Sighting(long tick, TrailMoment.Being being) {}
 
+	/** A time between two looks: after the end of one tick and no later than the end of another, in the trail's own count. */
+	record Span(long after, long until) implements Comparable<Span> {
+		boolean meets(Span other) {
+			return after < other.until && other.after < until;
+		}
+
+		@Override
+		public int compareTo(Span other) {
+			return until != other.until ? Long.compare(until, other.until) : Long.compare(after, other.after);
+		}
+	}
+
 	/** Somebody around whom the past is kept. */
 	private static final class Follower {
 		/** The tick of each second that is theirs, so that not all players cost their time at once. */
@@ -541,10 +553,10 @@ final class Trail implements BlockJournal.Source {
 	}
 
 	/**
-	 * The players of a level as they were seen at the end of a tick and since, each in the order of time. Who was in no
-	 * remembered chunk at a moment was not seen then.
+	 * The players of a level, or its creatures and things, as they were seen at the end of a tick and since, each in the
+	 * order of time. Who was in no remembered chunk at a moment was not seen then.
 	 */
-	Map<UUID, List<Sighting>> playersSince(ServerLevel level, long tick) {
+	Map<UUID, List<Sighting>> seenSince(ServerLevel level, long tick, boolean players) {
 		Map<UUID, List<Sighting>> seen = new HashMap<>();
 		Long2ObjectMap<TrailChunk> known = chunks.get(level.dimension());
 		if (known == null) {
@@ -554,7 +566,7 @@ final class Trail implements BlockJournal.Source {
 			for (int number = chunk.momentCount() - 1; number >= 0 && chunk.moment(number).tick >= tick; number--) {
 				TrailMoment moment = chunk.moment(number);
 				for (TrailMoment.Being being : moment.beings) {
-					if (being.isPlayer()) {
+					if (being.isPlayer() == players) {
 						seen.computeIfAbsent(being.uuid(), uuid -> new ArrayList<>()).add(new Sighting(moment.tick, being));
 					}
 				}
