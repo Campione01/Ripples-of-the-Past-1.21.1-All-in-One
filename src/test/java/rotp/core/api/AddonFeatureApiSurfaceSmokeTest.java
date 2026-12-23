@@ -302,8 +302,18 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		}
 		requirePublic("rotp.core.api.history.RangedMarkSession", "changedCopies", level);
 		requirePublic("rotp.core.api.history.BlockCopy", "knowsContents");
+		String registries = "net.minecraft.core.HolderLookup$Provider";
+		requirePublic("rotp.core.api.history.BlockCopy", "itemsBeyond", "rotp.core.api.history.BlockCopy", registries, proofItems);
 		requirePublic(copyOfBeing, "dimension");
 		requirePublicStatic(copyOfBeing, "of", "net.minecraft.nbt.CompoundTag", "net.minecraft.resources.ResourceKey", being);
+		String standHands = "rotp.core.api.history.StandHands";
+		String stand = "rotp.core.powersystem.standpower.entity.StandEntity";
+		requirePublicStatic(standHands, "of", stand);
+		requirePublic(standHands, "giveTo", stand, registries, proofItems);
+		requirePublicStatic("rotp.core.api.entity.EntityStateRestore", "restore", being,
+				"rotp.core.api.entity.EntityStateRestore$Snapshot", proofItems);
+		requirePublicStatic("rotp.core.api.history.HistoryPreservation", "isWorldDataKept", server,
+				"net.minecraft.world.level.saveddata.SavedData");
 
 		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_AREA_HISTORY_V1), "noted places are not advertised");
 		String area = "rotp.core.api.history.AreaHistory";

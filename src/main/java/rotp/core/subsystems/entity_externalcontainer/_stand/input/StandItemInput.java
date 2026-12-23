@@ -57,7 +57,7 @@ public class StandItemInput {
 				standEntity.setItemInHand(InteractionHand.MAIN_HAND, lItem);
 			}
 			case SWAP_USER_AND_STAND -> {
-				if (StandItemSwapEvent.post(user, standEntity)) {
+				if (!standEntity.canHoldItems() || StandItemSwapEvent.post(user, standEntity)) {
 					return;
 				}
 				if (mainLocked || offLocked) {

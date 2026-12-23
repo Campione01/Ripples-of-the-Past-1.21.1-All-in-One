@@ -41,6 +41,7 @@ import rotp.core.config.client.ClientModSettings;
 import rotp.core.config.client.ClientModSettings.HudLayoutSettings;
 import rotp.core.config.client.ClientModSettings.HudPlacement;
 import rotp.core.config.client.screen.ConfigControls.PaperAction;
+import rotp.core.util.mod.LogOnce;
 
 /**
  * The HUD layout editor, over the running game in first person with the HUD on. The HUD draws from a draft of the layout
@@ -287,6 +288,7 @@ public final class HudLayoutEditScreen extends Screen {
 			return spec.relevant();
 		}
 		catch (RuntimeException exception) {
+			LogOnce.warn(LOGGER, spec.id(), "HUD element {} failed to say whether it is relevant", spec.id(), exception);
 			return false;
 		}
 	}

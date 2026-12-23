@@ -9,6 +9,7 @@ import javax.annotation.Nullable;
 import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.subsystems.history.copy.BlockCopies;
+import rotp.core.subsystems.history.copy.OutsideContents;
 import rotp.core.subsystems.history.journal.HistoryChunk;
 
 import net.minecraft.core.BlockPos;
@@ -93,6 +94,15 @@ public final class BlockCopy {
 	/** Everything it holds, in stacks of any size; for {@link ProofItems#STAY} without what stays with others. */
 	public List<ItemStack> items(HolderLookup.Provider registries, ProofItems proofItems) {
 		return data != null ? BlockCopies.items(data, registries, proofItems == ProofItems.STAY) : List.of();
+	}
+
+	/**
+	 * What it holds beyond another copy, whatever the slots. Of two copies of one block the later one says so what came into it
+	 * in between, and the earlier one what went out of it.
+	 */
+	public List<ItemStack> itemsBeyond(BlockCopy other, HolderLookup.Provider registries, ProofItems proofItems) {
+		return Objects.equals(data, other.data) ? List.of()
+				: OutsideContents.beyond(items(registries, proofItems), other.items(registries, proofItems));
 	}
 
 	/**

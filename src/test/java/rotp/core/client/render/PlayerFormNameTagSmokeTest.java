@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import net.minecraft.world.entity.WalkAnimationState;
 import net.minecraft.world.phys.Vec3;
 
 /** Checks the form render handoff and attachment arithmetic without starting a client. */
@@ -51,7 +52,25 @@ public final class PlayerFormNameTagSmokeTest {
         require(Vec3.ZERO.equals(PlayerFormRenderer.nameTagOffset(null, playerAnchor, 1.0F))
                         && Vec3.ZERO.equals(PlayerFormRenderer.nameTagOffset(playerAnchor, null, 1.0F)),
                 "Missing name attachments must retain the player's original placement");
+        verifyTheWalkIsThePlayers();
         System.out.println("PlayerFormNameTagSmokeTest passed");
+    }
+
+    private static void verifyTheWalkIsThePlayers() {
+        WalkAnimationState player = new WalkAnimationState();
+        WalkAnimationState form = new WalkAnimationState();
+        for (float speed : new float[] { 0.3F, 1.0F, 1.0F, 0.6F, 0.0F, 0.0F }) {
+            player.update(speed, 0.4F);
+            for (int frame = 0; frame < 20; frame++) {
+                PlayerFormRenderer.copyWalk(player, form);
+                float partialTick = frame / 20.0F;
+                require(Math.abs(form.position(partialTick) - player.position(partialTick)) < 1.0E-5F
+                                && Math.abs(form.speed(partialTick) - player.speed(partialTick)) < 1.0E-6F,
+                        "Frame " + frame + " of a tick at walk speed " + speed + ": the form is at " + form.position(partialTick)
+                                + " with " + form.speed(partialTick) + ", the player at " + player.position(partialTick)
+                                + " with " + player.speed(partialTick));
+            }
+        }
     }
 
     private static String compact(Path path) throws IOException {
