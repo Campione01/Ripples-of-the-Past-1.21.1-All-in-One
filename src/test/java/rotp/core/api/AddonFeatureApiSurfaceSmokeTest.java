@@ -328,6 +328,7 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 			check(Modifier.isPublic(method.getModifiers()) && Modifier.isStatic(method.getModifiers()),
 					method.getDeclaringClass().getName() + "#" + method.getName() + " must stay public static");
 		}
+		requirePublic(area, "turnedInto", "net.minecraft.world.entity.Entity", "net.minecraft.world.entity.Entity");
 		requirePublic("rotp.core.api.history.AreaPlan", "write", "rotp.core.api.history.AreaLabel");
 		requirePublic("rotp.core.api.history.AreaPlan", "visitBlocks", "rotp.core.api.history.AreaPlan$BlockVisitor");
 

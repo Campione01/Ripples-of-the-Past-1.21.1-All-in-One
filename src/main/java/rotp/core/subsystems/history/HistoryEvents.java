@@ -247,14 +247,8 @@ public final class HistoryEvents {
 	public static void onConverted(LivingConversionEvent.Post event) {
 		if ((NotedBeings.any() || AreaRuntime.remembering()) && event.getEntity().level() instanceof ServerLevel level) {
 			HistoryRuntime runtime = runtimeOf(level);
-			if (runtime == null) {
-				return;
-			}
-			if (NotedBeings.any()) {
-				NotedBeings.turned(runtime.server, event.getEntity().getUUID(), event.getOutcome().getUUID());
-			}
-			if (AreaRuntime.remembering()) {
-				runtime.areas.turned(event.getEntity(), event.getOutcome());
+			if (runtime != null) {
+				runtime.areas.turnedInto(event.getEntity(), event.getOutcome());
 			}
 		}
 	}

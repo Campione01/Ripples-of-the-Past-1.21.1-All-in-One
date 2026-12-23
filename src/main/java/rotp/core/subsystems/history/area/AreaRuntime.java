@@ -267,9 +267,14 @@ public final class AreaRuntime {
 		trail.dropped(from, items);
 	}
 
-	/** A creature was turned into another one, which has an id of its own. */
-	public void turned(Entity from, Entity into) {
-		trail.turned(from, into);
+	/** A creature or thing was turned into another one, which has an id of its own. */
+	public void turnedInto(Entity from, Entity into) {
+		if (NotedBeings.any()) {
+			NotedBeings.turned(runtime.server, from.getUUID(), into.getUUID());
+		}
+		if (remembering()) {
+			trail.turned(from, into);
+		}
 	}
 
 	/**

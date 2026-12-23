@@ -10,6 +10,8 @@ import rotp.core.subsystems.history.area.AreaRuntime;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
+import net.neoforged.neoforge.event.entity.living.LivingConversionEvent;
 
 /**
  * Places that are remembered and written back, in one tick, wholly or not at all. Two ways lead there:
@@ -171,6 +173,24 @@ public final class AreaHistory {
 		HistoryRuntime runtime = runtime(level.getServer());
 		return runtime != null ? runtime.areas.planMoment(level, shape, ticksAgo, rules)
 				: AreaRuntime.refused(refusalWithoutRuntime(level.getServer()));
+	}
+
+	/**
+	 * Tells that a creature or thing went on as another one with an id of its own, so that a place that goes back does not
+	 * put the old one beside the new one, and has the old one back when the new one has died. What the game itself turns
+	 * into something else, and whatever posts {@link LivingConversionEvent.Post}, is known without this. It is for an
+	 * ability that keeps the whole old body for its way back: on that event others empty the old body, and fate repeats the
+	 * change without what the ability has kept.
+	 *
+	 * @param from in its level still, or just taken out of it
+	 * @param into whether it is in its level yet does not matter
+	 */
+	public static void turnedInto(Entity from, Entity into) {
+		Objects.requireNonNull(into, "into");
+		HistoryRuntime runtime = from.level() instanceof ServerLevel level ? runtime(level.getServer()) : null;
+		if (runtime != null) {
+			runtime.areas.turnedInto(from, into);
+		}
 	}
 
 	private static HistoryRuntime runtime(MinecraftServer server) {
