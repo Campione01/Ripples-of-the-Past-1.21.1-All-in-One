@@ -12,7 +12,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.LongPredicate;
 import java.util.stream.Stream;
 
 import javax.annotation.Nullable;
@@ -21,7 +20,6 @@ import org.slf4j.Logger;
 
 import com.mojang.logging.LogUtils;
 
-import it.unimi.dsi.fastutil.HashCommon;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 
@@ -61,7 +59,7 @@ final class Trail implements BlockJournal.Source {
 	/** How often players are asked for, and how far apart the moments lie. */
 	private static final int SECOND_TICKS = 20;
 	/** Around a player where one moment takes longer than this they lie twice as far apart, and beyond the next four times. */
-	private static final long SLOW_NANOS = 4_000_000L;
+	static final long SLOW_NANOS = 4_000_000L;
 	private static final long VERY_SLOW_NANOS = 8_000_000L;
 	/** Where it takes longer than this nothing is kept for a while. */
 	private static final long TOO_SLOW_NANOS = 16_000_000L;
@@ -72,12 +70,6 @@ final class Trail implements BlockJournal.Source {
 	private static final long MOST_BYTES = 128L << 20;
 	/** About how many blocks are read in one go for chunks that are new. */
 	private static final int NEW_BLOCKS_READ = 100;
-	/**
-	 * And of those that have reported nothing: a block that ticks may have changed all the same, as a furnace burns without
-	 * a word. Where there are more of them they take turns.
-	 */
-	private static final int QUIET_MACHINES_READ = 64;
-	private static final int QUIET_BLOCKS_READ = 16;
 
 	private static final Map<ResourceLocation, AreaMemory.Need> NEEDS = new ConcurrentHashMap<>();
 	private static final Set<ResourceLocation> FAILED_NEEDS = ConcurrentHashMap.newKeySet();
@@ -117,9 +109,7 @@ final class Trail implements BlockJournal.Source {
 		private int beatTicks = SECOND_TICKS;
 		private int beats;
 		private final long[] lastNanos = new long[3];
-		/** How many blocks around them hold something and tick, and how many hold something and do not. */
-		private int machines;
-		private int stores;
+		final QuietReads quiet = new QuietReads();
 		private long restsUntil;
 		private boolean tooMuch;
 
@@ -166,13 +156,6 @@ final class Trail implements BlockJournal.Source {
 			tooMuch = tooMuchThere;
 			beatTicks = SECOND_TICKS;
 			Arrays.fill(lastNanos, 0L);
-		}
-
-		/** Of so many blocks those whose turn it is, about as many as are read in one go. */
-		LongPredicate turnOf(int blocks, int readInOneGo) {
-			int turns = 1 + blocks / readInOneGo;
-			int turn = beats % turns;
-			return pos -> Long.remainderUnsigned(HashCommon.mix(pos), turns) == turn;
 		}
 
 		/** The quickest of the last few counts: a pause of the whole server is not theirs. */
@@ -326,11 +309,8 @@ final class Trail implements BlockJournal.Source {
 		ServerLevel level = player.serverLevel();
 		follower.follow(player, follower.memory);
 		Long2ObjectMap<TrailChunk> known = chunks.computeIfAbsent(level.dimension(), key -> new Long2ObjectOpenHashMap<>());
-		LongPredicate machines = follower.turnOf(follower.machines, QUIET_MACHINES_READ);
-		LongPredicate stores = follower.turnOf(follower.stores, QUIET_BLOCKS_READ);
 		Collection<BlockEventData> events = DueTicks.events(level);
-		follower.machines = 0;
-		follower.stores = 0;
+		follower.quiet.begin();
 		int newRead = 0;
 		boolean changed = false;
 		for (ChunkPos pos : follower.nearestFirst()) {
@@ -355,15 +335,16 @@ final class Trail implements BlockJournal.Source {
 			chunk.keepTicks = Math.max(chunk.keepTicks, follower.keepTicks());
 			// another player beside them may have had their beat in this very tick
 			if (chunk.newestTick() < ticks) {
-				chunk.remember(ticks, machines, stores, events);
+				chunk.remember(ticks, follower.quiet, events);
 			}
-			follower.machines += chunk.machines();
-			follower.stores += chunk.stores();
+			follower.quiet.count(chunk.machines(), chunk.stores());
 		}
 		if (changed) {
 			coverChanged();
 		}
-		follower.took(System.nanoTime() - start, ticks);
+		long nanos = System.nanoTime() - start;
+		follower.quiet.end(nanos);
+		follower.took(nanos, ticks);
 		if (!keepWithinMemory()) {
 			followers.values().forEach(other -> other.rest(ticks, true));
 		}
