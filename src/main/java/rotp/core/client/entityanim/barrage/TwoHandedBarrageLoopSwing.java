@@ -7,6 +7,7 @@ import rotp.core.client.entityanim.molang.AnimMolangQuery.AnimMolangVariables;
 import rotp.core.client.entityanim.playerbend.ArmsFollowPitch;
 import rotp.core.client.entityanim.playerbend.IPlayerBendModel;
 import rotp.core.client.entityrender.stand.AfterimageWeapons;
+import rotp.core.client.entityrender.stand.StandOutlineBuffers;
 import rotp.core.client.util.functions.RGBUtil;
 import rotp.core.config.client.BarrageAfterimageStyle;
 import rotp.core.config.client.ClientModSettings;
@@ -174,7 +175,13 @@ public class TwoHandedBarrageLoopSwing extends BarrageSwing {
 		color = RGBUtil.scaleAlpha(color, alpha);
 		AfterimageWeapons.note(model, side, poseStack, alpha);
 		ModelPart drawn = standArm != null ? standArm.enter(poseStack) : ((Model_1_21_2plus) model).jojo_ripples$root();
-		drawn.render(poseStack, buffer, packedLight, packedOverlay, color);
+		StandOutlineBuffers.beginSwing(alpha);
+		try {
+			drawn.render(poseStack, buffer, packedLight, packedOverlay, color);
+		}
+		finally {
+			StandOutlineBuffers.endSwing();
+		}
 		poseStack.popPose();
 	}
 }

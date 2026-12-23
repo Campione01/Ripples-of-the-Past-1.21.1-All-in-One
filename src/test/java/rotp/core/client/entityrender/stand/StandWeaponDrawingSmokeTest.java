@@ -113,6 +113,7 @@ public final class StandWeaponDrawingSmokeTest {
 		verifyHoldBones();
 		verifyASlashBladeSwordLiesAsAVanillaOne();
 		verifyWeaponsInAfterimages();
+		verifyFaintSwingsHaveNoLine();
 		verifyAnItemClipAimsWhatIsHeld();
 		verifyTheRotatedCubesOfTheTrunk();
 		System.out.println("Stand weapon drawing checks passed; the picture itself is for the in-game pass");
@@ -437,6 +438,28 @@ public final class StandWeaponDrawingSmokeTest {
 		}
 		finally {
 			RenderStateCrutches.restore(before);
+		}
+	}
+
+	/** The line round a Stand in the view has no opacity: a swing hardly to be seen is drawn as ever, but not in the line. */
+	private static void verifyFaintSwingsHaveNoLine() throws IOException {
+		TestModel model = new TestModel(rig("star_platinum"));
+		RotpAnimDefinition barrage = ParseGeckoAnims.parseAnim(json("star_platinum", "animations", "animation").getAsJsonObject()
+				.getAsJsonObject("animations").getAsJsonObject("barrage"));
+		// at an eighth of its time a swing has 0.1875, at a sixth 0.25, at a quarter 0.375
+		for (float completion : new float[] {0.125F, 0.17F, 0.25F}) {
+			Recorder line = new Recorder();
+			Recorder drawn = new Recorder();
+			VertexConsumer both = StandOutlineBuffers.lined(line, drawn);
+			new TwoHandedBarrageLoopSwing(barrage, null, completion * TwoHandedBarrageLoopSwing.loopLen, TwoHandedBarrageLoopSwing.loopLen, RIGHT, 0, 0)
+					.poseAndRender(model, new PoseStack(), both, 0, 0, -1, 0);
+			boolean faint = completion < 1 / 6F;
+			check(!drawn.drawn.isEmpty(), "Fixture: no swing drawn at " + completion);
+			check(faint ? line.drawn.isEmpty() : line.corners().equals(drawn.corners()),
+					"the line has " + line.drawn.size() + " of the " + drawn.drawn.size() + " corners of a swing at " + completion);
+			int before = line.drawn.size();
+			rig("star_platinum").render(new PoseStack(), both, 0, 0, -1);
+			check(line.drawn.size() > before, "the Stand's own arms leave the line after a swing at " + completion);
 		}
 	}
 

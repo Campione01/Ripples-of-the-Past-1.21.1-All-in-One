@@ -114,8 +114,14 @@ public class StandItemInHandLayer<
 			poseStack.pushPose();
 			poseStack.last().pose().set(copy.pose);
 			poseStack.last().normal().set(copy.normal);
-			renderInHand(entity, renderState, copy.arm == HumanoidArm.RIGHT ? rightCopy : leftCopy, copy.arm, true, poseStack, fading,
-					packedLight);
+			StandOutlineBuffers.beginSwing(copy.alpha);
+			try {
+				renderInHand(entity, renderState, copy.arm == HumanoidArm.RIGHT ? rightCopy : leftCopy, copy.arm, true, poseStack, fading,
+						packedLight);
+			}
+			finally {
+				StandOutlineBuffers.endSwing();
+			}
 			poseStack.popPose();
 		}
 	}
