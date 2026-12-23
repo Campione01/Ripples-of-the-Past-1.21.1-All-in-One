@@ -361,11 +361,6 @@ public class ServerSideLivingClick {
 		}
 	}
 	
-	public static boolean isEntityHoldingAnItem(LivingEntity entity) {
-		return entity != null && (!entity.getMainHandItem().isEmpty() || !entity.getOffhandItem().isEmpty());
-	}
-
-
 	public static boolean canInteractWithEntity(LivingEntity entity, Entity target, double distance) {
 		if (target.isRemoved()) return false;
 		double range = AttributeUtil.getValueOrDefault(entity, Attributes.ENTITY_INTERACTION_RANGE) + distance;

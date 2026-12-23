@@ -778,7 +778,8 @@ public class AbilityInput {
 		if (power != null && AvailableAbilities.refusesRunningActionPressedAgain(power, ability)) {
 			return null;
 		}
-		short keyId = (short) pseudoKey.incrementAndGet();
+		// The user may be a player with keys of their own.
+		short keyId = InputKeyId.withoutKey(pseudoKey.incrementAndGet());
 		return keyPress(keyId, ability, user, extraData, inputMethod, 0, BufferingState.clickOnly(), null);
 	}
 	private static final AtomicInteger pseudoKey = new AtomicInteger();
