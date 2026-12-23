@@ -27,7 +27,7 @@ public final class FixWaveSmokeTest {
 		Path sourceRoot = Path.of(args.length == 0 ? "." : args[0]).resolve("src/main/java/rotp/core");
 		List<String> failures = new ArrayList<>();
 		verify(failures, "7fe87e3ff5e25b2514ba5494 ability wheel", () -> {
-			verifyWheelClearOfBar();
+			verifyWheelOverTheCrosshair();
 			verifyWheelWiring(sourceRoot);
 		});
 		verify(failures, "e8b4cbfe350309ffae438210 HUD tooltip", () -> {
@@ -57,56 +57,23 @@ public final class FixWaveSmokeTest {
 		}
 	}
 
-	// KEY-7-V: GER's eleven sectors, ten with a key label, on 480x270 over its long bar [21,243) x [118,140)
-	private static void verifyWheelClearOfBar() {
+	// KEY-7-V: GER's eleven sectors, ten with a key label, on 480x270, where its long bar reached under the ring. The wheel stepped
+	// off the bar then; now the bar is away while the wheel is open (WheelSkillBarLayoutSmokeTest) and the wheel over the crosshair
+	private static void verifyWheelOverTheCrosshair() {
 		List<Box> ring = gerRing();
-		List<Box> bar = List.of(new Box(4, 118, 241, 22));
-		require(!WheelPlacementRules.clear(240, 135, bar, WheelPlacementRules.radius(ring), List.of()), "setup: the ring at the screen's middle is clear of the bar");
-		int[] centre = WheelPlacementRules.centre(480, 270, bar, ring, List.of());
-		require(centre[0] != 240 && centre[1] != 135, "the centre stayed where the ring lies on the bar: " + centre[0] + "," + centre[1]);
-		require(WheelPlacementRules.clear(centre[0], centre[1], bar, WheelPlacementRules.radius(ring), List.of()), "the new centre is not clear of the bar");
-		require(centre[0] > 240 && centre[0] <= 360 && Math.abs(centre[1] - 135) <= 20,
-				"the centre did not go to the nearest side: " + centre[0] + "," + centre[1]);
-		for (Box box : ring) {
-			require(box.x() + centre[0] >= 0 && box.x() + box.width() + centre[0] <= 480
-					&& box.y() + centre[1] >= 0 && box.y() + box.height() + centre[1] <= 270, "a part of the ring left the screen");
-		}
-		// a bar the ring clears stays at the middle, and no bar is the old place
-		require(WheelPlacementRules.centre(480, 270, List.of(new Box(4, 4, 120, 22)), ring, List.of())[0] == 240,
-				"a bar the ring clears moved the wheel");
-		int[] none = WheelPlacementRules.centre(480, 270, List.of(), ring, List.of());
-		require(none[0] == 240 && none[1] == 135, "with no bar the wheel is not at the middle");
-		int[] odd = WheelPlacementRules.centre(427, 241, List.of(), ring, List.of());
-		require(odd[0] == 213 && odd[1] == 120, "the middle of an odd screen is not width/2, height/2");
-		// normal 640x360 with GER's 11 slots keeps the exact legacy centre (337,186) at full scale, including resize cursor positioning
-		List<Box> gerBars = List.of(new Box(4, 44, 59, 22), new Box(4, 66, 59, 22), new Box(4, 88, 59, 22), new Box(4, 118, 241, 33));
-		WheelPlacementRules.Placement normal640 = WheelPlacementRules.place(640, 360, gerBars, ring, List.of());
-		require(normal640.centreX() == 337 && normal640.centreY() == 186 && normal640.scale() == 1.0F && normal640.keepsOriginal(),
-				"normal 640x360 GER centre moved from (337,186): " + normal640);
-		require(WheelPlacementRules.shouldMoveCursorToCentre(false, normal640, 640, 360),
-				"resize to 640x360 GER did not keep R773 cursor positioning");
-		// extra-row arc band clears a tall 6-row + 10-slot skill bar on 384x240 instead of stopping at (258,91) over pixel (214,203)
-		List<Box> sixRowBars = List.of(
-				new Box(4, 44, 59, 22), new Box(4, 66, 59, 22), new Box(4, 88, 59, 22),
-				new Box(4, 110, 59, 22), new Box(4, 132, 59, 22), new Box(4, 154, 59, 22),
-				new Box(4, 184, 221, 33), new Box(4, 225, 61, 33));
-		int[] tenLabels = { 5, 5, 5, 5, 5, 5, 5, 5, 5, 5 };
-		List<Box> tenRing = WheelPlacementRules.ring(10, tenLabels, 9, true);
-		List<Box> twoExtra = WheelPlacementRules.extraRow(2, new int[] { -1, -1 }, 68, 9, 1.05);
-		WheelPlacementRules.Placement clearArc = WheelPlacementRules.place(384, 240, sixRowBars, tenRing, twoExtra);
-		require(clearArc.centreX() > 270 && WheelPlacementRules.clear(clearArc.centreX(), clearArc.centreY(), sixRowBars,
-				WheelPlacementRules.radius(tenRing), twoExtra), "extra-row arc band still overlaps the 10-slot bar: " + clearArc);
+		WheelPlacementRules.Placement middle = WheelPlacementRules.place(480, 270, ring, List.of());
+		require(middle.centreX() == 240 && middle.centreY() == 135 && middle.scale() == 1.0F, "the wheel is not over the crosshair: " + middle);
+		WheelPlacementRules.Placement odd = WheelPlacementRules.place(427, 241, ring, List.of());
+		require(odd.centreX() == 213 && odd.centreY() == 120, "the middle of an odd screen is not width/2, height/2: " + odd);
+		// a screen too low for it: smaller, whole on the screen
+		WheelPlacementRules.Placement cramped = WheelPlacementRules.place(320, 180, ring, List.of());
+		Box bounds = cramped.bounds();
+		require(cramped.scale() < 1.0F && bounds.x() >= 0 && bounds.y() >= 0 && bounds.right() <= 320 && bounds.bottom() <= 180,
+				"the wheel on 320x180 did not shrink onto the screen: " + cramped);
 		// a click while mouseIgnorePos holds after re-layout commits the kept shown selection instead of sampling under the still pointer
 		boolean[] tenSelectable = { true, true, true, true, true, true, true, true, true, true };
 		WheelPlacementRules.Target stillClick = WheelPlacementRules.resolveTarget(true, 6, tenSelectable, 2, false, 0, 0, 5);
 		require(stillClick.slotIndex() == 6 && stillClick.extraSlot() == -1, "still-pointer click switched off the kept main slot: " + stillClick);
-		// cramped viewports shrink and shift the wheel clear of the bar; only a full-screen obstacle stays centered
-		WheelPlacementRules.Placement cramped = WheelPlacementRules.place(384, 240, List.of(new Box(4, 44, 241, 107)), ring, List.of());
-		require(cramped.scale() < 1.0F && !cramped.bounds().overlaps(new Box(4, 44, 241, 107), WheelPlacementRules.MARGIN)
-				&& !WheelPlacementRules.shouldMoveCursorToCentre(false, cramped, 384, 240),
-				"the wheel on 384x240 did not shrink clear of the skill bar: " + cramped);
-		int[] small = WheelPlacementRules.centre(320, 180, List.of(new Box(0, 0, 320, 180)), ring, List.of());
-		require(small[0] == 160 && small[1] == 90, "with no clear place the wheel left the middle: " + small[0] + "," + small[1]);
 		// the pointer's direction is read from the same centre: a sector point at the new centre is its own sector's
 		double[] third = WheelPlacementRules.sectorOffset(2, 11, 50, true);
 		double angle = Math.atan2(third[0], -third[1]);
@@ -124,9 +91,7 @@ public final class FixWaveSmokeTest {
 
 	private static void verifyWheelWiring(Path sourceRoot) {
 		String wheel = compact(source(sourceRoot, "client/ui/AbilitySelectionWheel.java"));
-		require(wheel.contains("WheelPlacementRules.place(this.width,this.height,bars,ring,extra)"), "the wheel does not place its centre");
-		require(wheel.contains("PowerHud.abilityHUDInstance.controls.barBounds(minecraft.font.lineHeight)"),
-				"the wheel does not read the bar the HUD shows");
+		require(wheel.contains("WheelPlacementRules.place(this.width,this.height,ring,extra)"), "the wheel does not place its centre");
 		require(wheel.contains("intxCenter=centreX;intyCenter=centreY;") && wheel.contains("mouseX-centreX,mouseY-centreY"),
 				"the pointer's sector and the row's arc are not read from the wheel's centre");
 		require(wheel.contains("pose.translate(centreX,centreY,0);") && wheel.contains("floatx=(this.width-width)/2f+centreX-this.width/2;"),

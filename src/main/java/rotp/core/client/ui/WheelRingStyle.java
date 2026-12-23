@@ -33,11 +33,14 @@ public final class WheelRingStyle {
 
 	/**
 	 * On a screen under so many GUI units high the wheel is drawn at this scale over the crosshair, its icons and numbers at
-	 * their full size, instead of moving up from the line over the hotbar; smaller where the outer band is taken.
+	 * their full size, instead of moving up from the line over the hotbar; smaller where the outer band is taken, with icons
+	 * that the narrow bands hold.
 	 */
 	public static final int SMALL_SCREEN_HEIGHT = 320;
 	public static final float SMALL_SCALE = 0.75F;
 	public static final float SMALL_SCALE_TWO_RINGS = 0.62F;
+	/** An icon's side there, in GUI units. */
+	public static final int SMALL_ICONS_TWO_RINGS = 12;
 	/** The abilities' numbers there, in GUI units of the screen: full-size digits want a little more air than the scale leaves. */
 	public static final double SMALL_INNER_NUMBERS = 74;
 	/** For them the wheel goes up from the crosshair by so much at most; where that is not enough they stand in the hollow. */
@@ -62,7 +65,7 @@ public final class WheelRingStyle {
 	public static final int CLOSED_HOVERED_ARC = 0x968E96A4;
 	/** An entry that goes away: the share of its time still to run, the last of it, the share gone. */
 	public static final int TIME_LEFT_BODY = 0x96362F22;
-	public static final int TIME_LEFT_LOW_BODY = 0xA4462020;
+	public static final int TIME_LEFT_LOW_BODY = 0xC47A2624;
 	public static final int TIME_GONE_BODY = 0x4E14161C;
 
 	public static final int NUMBER = 0xE0FFFFFF;
