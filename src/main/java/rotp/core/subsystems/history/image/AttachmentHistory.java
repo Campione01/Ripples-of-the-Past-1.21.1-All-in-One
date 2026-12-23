@@ -24,6 +24,7 @@ import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import rotp.core.api.history.HistoryPreservation;
 import rotp.core.mixin.history.AttachmentHolderHistoryAccessor;
 import rotp.core.mixin.history.AttachmentTypeHistoryAccessor;
+import rotp.core.util.mod.LogOnce;
 
 /** Selective attachment capture and preservation for history. */
 public final class AttachmentHistory {
@@ -48,7 +49,8 @@ public final class AttachmentHistory {
 				}
 			}
 			catch (Exception exception) {
-				LOGGER.warn("History could not sample attachment {}", key, exception);
+				LogOnce.warn(LOGGER, entry.getKey(), "World history: the attachment {} cannot be saved and is left out", key,
+						exception);
 			}
 		}
 		return captured.isEmpty() ? null : captured;

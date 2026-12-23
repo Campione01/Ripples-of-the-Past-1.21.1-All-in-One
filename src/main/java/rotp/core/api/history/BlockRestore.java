@@ -22,6 +22,14 @@ public interface BlockRestore {
 
 	int blockEntities();
 
+	/**
+	 * After it applied: how many blocks or block entities could not be brought back in any way. The rest went back all the
+	 * same. What such a block held lies in its place once {@link #commit} ran, and a session keeps its record of it.
+	 */
+	default int leftOut() {
+		return 0;
+	}
+
 	/** The write and its inverse. Each runs at most once. */
 	AtomicRollbackJournal.Entry asJournalEntry(String id);
 

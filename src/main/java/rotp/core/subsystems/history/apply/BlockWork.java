@@ -4,16 +4,12 @@ import java.util.List;
 
 import javax.annotation.Nullable;
 
-import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
-import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
-
-import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.api.stand.StandProofItems;
-import rotp.core.subsystems.history.image.ChunkImage;
+import rotp.core.subsystems.history.copy.BlockCopies;
+import rotp.core.subsystems.history.copy.Leftovers;
 import rotp.core.subsystems.history.image.Sampler;
-import rotp.core.subsystems.history.image.TagBytes;
+import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.subsystems.history.journal.BlockJournal;
-import rotp.core.subsystems.history.journal.ChunkPage;
 import rotp.core.subsystems.history.journal.HistoryChunk;
 
 import net.minecraft.core.BlockPos;
@@ -38,12 +34,22 @@ public final class BlockWork {
 
 	private BlockWork() {}
 
-	/** One block as it was before a write, for the inverse. */
+	/**
+	 * One block as it was before a write, for the inverse.
+	 *
+	 * @param object the block entity itself, if its data is not enough to bring it back
+	 */
 	public record Undo(ServerLevel level, LevelChunk chunk, BlockPos pos, BlockState previous,
-			@Nullable CompoundTag previousBlockEntity) {}
+			@Nullable CompoundTag previousBlockEntity, @Nullable BlockEntity object) {}
 
-	/** One block entity as it was before it was replaced (null: there was none), for the inverse. */
-	public record BlockEntityUndo(ServerLevel level, LevelChunk chunk, BlockPos pos, @Nullable CompoundTag previous) {}
+	/**
+	 * One block entity as it was before it was replaced, for the inverse.
+	 *
+	 * @param previous its data; null to take away what is there now: there was none, or the block's own inverse brings it
+	 * @param object   the block entity itself, if its data is not enough to bring it back
+	 */
+	public record BlockEntityUndo(ServerLevel level, LevelChunk chunk, BlockPos pos, @Nullable CompoundTag previous,
+			@Nullable BlockEntity object) {}
 
 	/**
 	 * Writes one block.
@@ -56,18 +62,15 @@ public final class BlockWork {
 	public static boolean write(ServerLevel level, LevelChunk chunk, BlockPos pos, BlockState target,
 			@Nullable BlockJournal.Source writer, @Nullable List<Undo> undo, boolean toClient) {
 		BlockState old = chunk.getBlockState(pos);
-		if (old == target || old.is(Sampler.EXEMPT_BLOCKS) || target.is(Sampler.EXEMPT_BLOCKS)
-				|| StandProofItems.isProtected(new ItemStack(old.getBlock().asItem()))
-				|| StandProofItems.isProtected(new ItemStack(target.getBlock().asItem()))) {
+		if (old == target) {
 			return false;
 		}
-		CompoundTag oldBlockEntity = old.hasBlockEntity()
-				? chunk.getBlockEntityNbtForSaving(pos, level.registryAccess()) : null;
-		if (oldBlockEntity != null && !StandProofHistory.protectedStacks(oldBlockEntity, level.registryAccess()).isEmpty()) {
+		CompoundTag oldBlockEntity = old.hasBlockEntity() ? BlockCopies.take(chunk, pos, !toClient) : null;
+		if (!mayWrite(old, target, oldBlockEntity, level.registryAccess())) {
 			return false;
 		}
 		if (undo != null) {
-			undo.add(new Undo(level, chunk, pos, old, oldBlockEntity));
+			undo.add(new Undo(level, chunk, pos, old, oldBlockEntity, BlockCopies.living(chunk, pos, oldBlockEntity)));
 		}
 		BlockJournal.recordSilentWrite(chunk, level, pos, old, writer);
 		if (((HistoryChunk) chunk).jojo_ripples$setBlockStateSilently(pos, target) == null
@@ -86,25 +89,14 @@ public final class BlockWork {
 	}
 
 	/**
-	 * Writes every record of a page into its chunk.
-	 *
-	 * @param restored gets each position written, if given
-	 * @return how many blocks changed
+	 * Whether the history may put one block in place of another: not where either is exempt or proof against Stands, and
+	 * not where the one that stands there holds something that is.
 	 */
-	public static int restore(ServerLevel level, LevelChunk chunk, ChunkPage page, @Nullable BlockJournal.Source writer,
-			@Nullable List<Undo> undo, @Nullable List<BlockPos> restored, boolean toClient) {
-		int minY = level.getMinBuildHeight();
-		int written = 0;
-		for (Int2ObjectMap.Entry<BlockState> record : page.entries()) {
-			BlockPos pos = ChunkPage.unpack(record.getIntKey(), chunk.getPos(), minY);
-			if (write(level, chunk, pos, record.getValue(), writer, undo, toClient)) {
-				written++;
-				if (restored != null) {
-					restored.add(pos);
-				}
-			}
-		}
-		return written;
+	static boolean mayWrite(BlockState now, BlockState target, @Nullable CompoundTag held, HolderLookup.Provider registries) {
+		return !now.is(Sampler.EXEMPT_BLOCKS) && !target.is(Sampler.EXEMPT_BLOCKS)
+				&& !StandProofItems.isProtected(new ItemStack(now.getBlock().asItem()))
+				&& !StandProofItems.isProtected(new ItemStack(target.getBlock().asItem()))
+				&& (held == null || StandProofHistory.protectedStacks(held, registries).isEmpty());
 	}
 
 	/** Takes block writes back, last first. */
@@ -118,8 +110,7 @@ public final class BlockWork {
 					throw new IllegalStateException("History block inverse failed at " + step.pos());
 				}
 				if (step.previousBlockEntity() != null) {
-					requireReplacement(step.chunk(), step.pos(), step.previousBlockEntity(), step.level().registryAccess());
-					step.level().getChunkSource().blockChanged(step.pos());
+					putBack(step.level(), step.chunk(), step.pos(), step.previousBlockEntity(), step.object());
 				}
 			});
 		}
@@ -128,32 +119,55 @@ public final class BlockWork {
 	}
 
 	/**
-	 * Replaces the block entity at a position by one read from saved data, as a chunk load creates it.
+	 * Replaces the block entity at a position by one read from saved data, as a chunk load creates it. Data that is not
+	 * enough for its type goes back in parts, and what does not fit lies beside the block.
 	 *
-	 * @return false if the block there takes no such block entity, or the data cannot be read
+	 * @return false if the block there takes no such block entity
 	 */
 	public static boolean replaceBlockEntity(LevelChunk chunk, BlockPos pos, CompoundTag saved,
 			HolderLookup.Provider registries) {
-		return replaceBlockEntity(chunk, pos, saved, registries, null);
+		BlockState state = chunk.getBlockState(pos);
+		if (!state.hasBlockEntity() || state.is(Sampler.EXEMPT_BLOCKS) || !(chunk.getLevel() instanceof ServerLevel level)) {
+			return false;
+		}
+		BlockCopies.Made made = BlockCopies.make(new BlockCopies.Place(pos, state, level, false), saved, null,
+				BlockCopies.at(chunk, pos));
+		if (made == null) {
+			return false;
+		}
+		if (BlockCopies.inParts(saved)) {
+			putBack(level, chunk, pos, saved, made.object());
+		}
+		else {
+			put(chunk, pos, made.object());
+		}
+		Leftovers.lay(level, pos, made.over());
+		return true;
 	}
 
-	private static boolean replaceBlockEntity(LevelChunk chunk, BlockPos pos, CompoundTag saved,
-			HolderLookup.Provider registries, @Nullable Runnable beforeWrite) {
-		BlockState state = chunk.getBlockState(pos);
-		if (!state.hasBlockEntity() || state.is(Sampler.EXEMPT_BLOCKS)) {
-			return false;
-		}
-		BlockEntity fresh = BlockEntity.loadStatic(pos, state, saved, registries);
-		if (fresh == null || !fresh.getType().isValid(state)) {
-			return false;
-		}
-		if (beforeWrite != null) {
-			beforeWrite.run();
-		}
+	/** Gives a block an object of its own type, one that was in the world before included. */
+	static void put(LevelChunk chunk, BlockPos pos, BlockEntity object) {
 		chunk.removeBlockEntity(pos);
-		chunk.addAndRegisterBlockEntity(fresh);
+		chunk.addAndRegisterBlockEntity(object);
 		chunk.setUnsaved(true);
-		return chunk.getBlockEntity(pos) == fresh && !fresh.isRemoved();
+		if (chunk.getBlockEntity(pos) != object || object.isRemoved()) {
+			throw new IllegalStateException("History block entity replacement failed at " + pos);
+		}
+	}
+
+	/** @param object the block entity the copy belongs to; null to read a new one from it */
+	private static void putBack(ServerLevel level, LevelChunk chunk, BlockPos pos, CompoundTag copy,
+			@Nullable BlockEntity object) {
+		if (object == null) {
+			requireReplacement(chunk, pos, copy, level.registryAccess());
+		}
+		else {
+			if (BlockCopies.at(chunk, pos) != object) {
+				put(chunk, pos, object);
+			}
+			Leftovers.lay(level, pos, BlockCopies.settle(object, copy, level.registryAccess()));
+		}
+		level.getChunkSource().blockChanged(pos);
 	}
 
 	public static void requireReplacement(LevelChunk chunk, BlockPos pos, CompoundTag saved,
@@ -163,44 +177,18 @@ public final class BlockWork {
 		}
 	}
 
-	/**
-	 * Puts back every block entity of a loaded chunk whose saved data differs from the image.
-	 *
-	 * @param counts adds to [0] the block entities replaced and to [1] those whose marked data could not be used
-	 */
-	public static void restoreBlockEntities(ServerLevel level, LevelChunk chunk, ChunkImage image,
-			List<BlockEntityUndo> undo, int[] counts) {
-		HolderLookup.Provider registries = level.registryAccess();
-		for (Long2ObjectMap.Entry<TagBytes> entry : image.blockEntities.long2ObjectEntrySet()) {
-			BlockPos pos = BlockPos.of(entry.getLongKey());
-			CompoundTag marked = entry.getValue().decode();
-			CompoundTag now = chunk.getBlockEntityNbtForSaving(pos, registries);
-			StandProofHistory.restoreSlots(marked, now != null ? now : new CompoundTag(), registries);
-			if (marked.equals(now)) {
-				continue;
-			}
-			if (!replaceBlockEntity(chunk, pos, marked, registries,
-					() -> undo.add(new BlockEntityUndo(level, chunk, pos, now)))) {
-				counts[1]++;
-				throw new IllegalStateException("History block entity replacement failed at " + pos);
-			}
-			level.getChunkSource().blockChanged(pos);
-			counts[0]++;
-		}
-	}
-
 	public static void undoBlockEntities(List<BlockEntityUndo> undo) {
 		Recovery recovery = new Recovery();
 		for (int index = undo.size() - 1; index >= 0; index--) {
 			BlockEntityUndo step = undo.get(index);
 			recovery.attempt(() -> {
 				if (step.previous() != null) {
-					requireReplacement(step.chunk(), step.pos(), step.previous(), step.level().registryAccess());
+					putBack(step.level(), step.chunk(), step.pos(), step.previous(), step.object());
 				}
 				else {
 					step.chunk().removeBlockEntity(step.pos());
+					step.level().getChunkSource().blockChanged(step.pos());
 				}
-				step.level().getChunkSource().blockChanged(step.pos());
 			});
 		}
 		undo.clear();
@@ -246,7 +234,7 @@ public final class BlockWork {
 		}
 	}
 
-	private static boolean isLoaded(ServerLevel level, BlockPos pos) {
+	static boolean isLoaded(ServerLevel level, BlockPos pos) {
 		return level.getChunkSource().getChunkNow(SectionPos.blockToSectionCoord(pos.getX()),
 				SectionPos.blockToSectionCoord(pos.getZ())) != null;
 	}

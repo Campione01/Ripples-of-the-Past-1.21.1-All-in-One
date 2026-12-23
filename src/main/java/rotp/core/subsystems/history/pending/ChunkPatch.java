@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import javax.annotation.Nullable;
 
@@ -15,6 +16,7 @@ import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 
 import rotp.core.api.rollback.AtomicRollbackJournal;
 import rotp.core.subsystems.history.apply.AttachmentRestore;
+import rotp.core.subsystems.history.apply.BlockReturn;
 import rotp.core.subsystems.history.apply.BlockWork;
 import rotp.core.subsystems.history.image.ChunkImage;
 import rotp.core.subsystems.history.image.Sampler;
@@ -139,29 +141,32 @@ public final class ChunkPatch {
 	 * Writes the patch into its chunk while the chunk loads: only the chunk itself is touched, no neighbour is read.
 	 *
 	 * @param writer the journal of the session that rewound, if it is still open
+	 * @param later  takes what has to wait for the end of the tick: contents only the block's own handlers can take
 	 */
-	public void apply(ServerLevel level, LevelChunk chunk, @Nullable BlockJournal.Source writer) {
+	public void apply(ServerLevel level, LevelChunk chunk, @Nullable BlockJournal.Source writer, Consumer<Runnable> later) {
 		HolderLookup.Provider registries = level.registryAccess();
 		List<BlockPos> restored = new ArrayList<>();
 		List<BlockWork.Undo> blocks = new ArrayList<>();
 		List<BlockWork.BlockEntityUndo> machines = new ArrayList<>();
 		CompoundTag before = attachmentsKnown ? Sampler.chunkAttachments(chunk, registries) : null;
+		ChunkPage page = new ChunkPage();
+		for (int index = 0; index < positions.length; index++) {
+			BlockPos pos = ChunkPage.unpack(positions[index], chunk.getPos(), minY);
+			if (!level.isOutsideBuildHeight(pos)) {
+				page.put(ChunkPage.pack(pos, level.getMinBuildHeight()), states[index]);
+			}
+		}
 		ChunkImage image = new ChunkImage();
 		for (CompoundTag saved : blockEntities) {
 			image.blockEntities.put(BlockEntity.getPosFromTag(saved).asLong(), TagBytes.of(saved));
 		}
+		BlockReturn returning = new BlockReturn(level, true);
+		returning.add(chunk, page, image);
+		returning.prepare();
 		var outcome = AtomicRollbackJournal.apply(List.of(
-				AtomicRollbackJournal.entry("patch.blocks", () -> {
-					for (int index = 0; index < positions.length; index++) {
-						BlockPos pos = ChunkPage.unpack(positions[index], chunk.getPos(), minY);
-						if (!level.isOutsideBuildHeight(pos)
-								&& BlockWork.write(level, chunk, pos, states[index], writer, blocks, false)) {
-							restored.add(pos);
-						}
-					}
-				}, () -> BlockWork.undo(blocks, writer)),
-				AtomicRollbackJournal.entry("patch.machines",
-						() -> BlockWork.restoreBlockEntities(level, chunk, image, machines, new int[2]),
+				AtomicRollbackJournal.entry("patch.blocks", () -> returning.writeBlocks(writer, blocks, restored),
+						() -> BlockWork.undo(blocks, writer)),
+				AtomicRollbackJournal.entry("patch.machines", () -> returning.writeContents(machines, new int[2]),
 						() -> BlockWork.undoBlockEntities(machines)),
 				AtomicRollbackJournal.entry("patch.attachments", () -> {
 					if (attachmentsKnown) AttachmentRestore.restore(chunk, before, attachments,
@@ -177,6 +182,9 @@ public final class ChunkPatch {
 		}
 		BlockWork.wakeInChunk(level, restored, chunk);
 		chunk.setUnsaved(true);
+		if (returning.needsFinish()) {
+			later.accept(returning::finish);
+		}
 	}
 
 	public CompoundTag save() {

@@ -3,8 +3,6 @@ package rotp.core.subsystems.history.apply;
 import java.util.ArrayList;
 import java.util.List;
 
-import javax.annotation.Nullable;
-
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
@@ -27,11 +25,10 @@ import net.minecraft.world.level.chunk.LevelChunk;
  * A ranged mark session's blocks and sampled block entities put back in one step, with its inverse.
  */
 public final class RangedBlockRestore implements BlockRestore {
-	private record Work(LevelChunk chunk, @Nullable ChunkPage page, @Nullable ChunkImage image) {}
-
 	private final RangedMarkSessionImpl session;
 	private final ServerLevel level;
-	private final List<Work> work = new ArrayList<>();
+	private final BlockReturn returning;
+	private final List<BlockReturn.Share> work = new ArrayList<>();
 	private final List<ChunkPos> unloaded = new ArrayList<>();
 	private final List<BlockWork.Undo> blockUndo = new ArrayList<>();
 	private final List<BlockWork.BlockEntityUndo> blockEntityUndo = new ArrayList<>();
@@ -39,12 +36,14 @@ public final class RangedBlockRestore implements BlockRestore {
 	private final int[] blockEntityCounts = new int[2];
 	private int stagedBlocks;
 	private int blocks;
+	private boolean started;
 	private boolean applied;
 	private boolean committed;
 
 	public RangedBlockRestore(RangedMarkSessionImpl session, ServerLevel level) {
 		this.session = session;
 		this.level = level;
+		this.returning = new BlockReturn(level, false);
 		if (session.state() != HistorySession.State.OPEN || !level.dimension().equals(session.dimension())) {
 			return;
 		}
@@ -61,7 +60,7 @@ public final class RangedBlockRestore implements BlockRestore {
 				}
 				else {
 					planned.add(entry.getLongKey());
-					work.add(new Work(chunk, entry.getValue(), session.chunkImages().get(entry.getLongKey())));
+					work.add(returning.add(chunk, entry.getValue(), session.chunkImages().get(entry.getLongKey())));
 					stagedBlocks += entry.getValue().size();
 				}
 			}
@@ -71,7 +70,7 @@ public final class RangedBlockRestore implements BlockRestore {
 			if (!planned.contains(entry.getLongKey())) {
 				LevelChunk chunk = LoadedChunks.find(level, entry.getLongKey());
 				if (chunk != null) {
-					work.add(new Work(chunk, null, entry.getValue()));
+					work.add(returning.add(chunk, null, entry.getValue()));
 				}
 			}
 		}
@@ -99,6 +98,11 @@ public final class RangedBlockRestore implements BlockRestore {
 	}
 
 	@Override
+	public int leftOut() {
+		return blockEntityCounts[1];
+	}
+
+	@Override
 	public AtomicRollbackJournal.Entry asJournalEntry(String id) {
 		return AtomicRollbackJournal.entry(id, this::apply, this::undo);
 	}
@@ -107,20 +111,13 @@ public final class RangedBlockRestore implements BlockRestore {
 		if (!ready()) {
 			throw new IllegalStateException("The block restore of session " + session.id() + " is not ready");
 		}
-		if (applied || committed) {
+		if (started) {
 			throw new IllegalStateException("A block restore applies once");
 		}
-		BlockJournal.Source writer = session;
-		for (Work step : work) {
-			if (step.page() != null) {
-				blocks += BlockWork.restore(level, step.chunk(), step.page(), writer, blockUndo, restored, true);
-			}
-		}
-		for (Work step : work) {
-			if (step.image() != null) {
-				BlockWork.restoreBlockEntities(level, step.chunk(), step.image(), blockEntityUndo, blockEntityCounts);
-			}
-		}
+		started = true;
+		returning.prepare();
+		blocks = returning.writeBlocks(session, blockUndo, restored);
+		returning.writeContents(blockEntityUndo, blockEntityCounts);
 		applied = true;
 	}
 
@@ -148,10 +145,16 @@ public final class RangedBlockRestore implements BlockRestore {
 		blockUndo.clear();
 		blockEntityUndo.clear();
 		if (session.state() == HistorySession.State.OPEN) {
-			session.restarted();
+			for (BlockReturn.Share share : work) {
+				ChunkPage returned = share.returned();
+				if (returned != null) {
+					session.settlePage(session.dimension(), share.chunk().getPos().toLong(), returned);
+				}
+			}
 			BlockJournal.changed();
 		}
 		BlockWork.wake(level, restored);
 		restored.clear();
+		returning.finish();
 	}
 }

@@ -7,6 +7,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import javax.annotation.Nullable;
 
@@ -59,9 +60,10 @@ public final class PendingWork {
 	 * In the chunk's load event, before any session looks at the chunk and before a client gets it.
 	 *
 	 * @param writerOf finds the open session that made a patch, if any
+	 * @param later    runs work at the end of the tick
 	 */
 	public static void chunkLoaded(ServerLevel level, LevelChunk chunk,
-			java.util.function.Function<UUID, BlockJournal.Source> writerOf) {
+			java.util.function.Function<UUID, BlockJournal.Source> writerOf, Consumer<Runnable> later) {
 		PendingStore store = PendingStore.existing(level);
 		long pos = chunk.getPos().toLong();
 		ChunkPatch patch = store != null ? store.patch(pos) : null;
@@ -74,7 +76,7 @@ public final class PendingWork {
 			return;
 		}
 		try {
-			patch.apply(level, chunk, patch.session != null ? writerOf.apply(patch.session) : null);
+			patch.apply(level, chunk, patch.session != null ? writerOf.apply(patch.session) : null, later);
 		}
 		catch (RuntimeException exception) {
 			// The chunk is in play from here on: a later load must not replay the mark over what happens in it.

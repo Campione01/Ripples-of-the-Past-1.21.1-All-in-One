@@ -6,15 +6,21 @@ import java.util.function.Consumer;
 
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.neoforged.neoforge.attachment.AttachmentHolder;
 import rotp.core.api.stand.StandProofItems;
+import rotp.core.subsystems.history.copy.BlockCopies;
+import rotp.core.subsystems.history.copy.OutsideContents;
+import rotp.core.subsystems.time.ForeignMotion;
 
 public final class StandProofHistory {
 	private static final List<String> SLOTTED = List.of("Inventory", "EnderItems", "Items");
@@ -55,6 +61,18 @@ public final class StandProofHistory {
 				&& keepsStack(ItemStack.parseOptional(registries, saved.getCompound("Item")));
 	}
 
+	/** The stacks in the places this class knows, without the protected ones. */
+	public static List<ItemStack> unprotectedStacks(CompoundTag saved, HolderLookup.Provider registries) {
+		List<ItemStack> items = new ArrayList<>();
+		visitStacks(saved, tag -> {
+			ItemStack stack = ItemStack.parseOptional(registries, tag);
+			if (!stack.isEmpty() && !keepsStack(stack)) {
+				items.add(stack);
+			}
+		});
+		return items;
+	}
+
 	public static List<ItemStack> protectedStacks(CompoundTag current, HolderLookup.Provider registries) {
 		List<ItemStack> items = new ArrayList<>();
 		visitStacks(current, tag -> {
@@ -66,7 +84,123 @@ public final class StandProofHistory {
 		if (current.getBoolean("ChestedHorse") && StandProofItems.isProtected(new ItemStack(Items.CHEST))) {
 			items.add(new ItemStack(Items.CHEST));
 		}
+		items.addAll(withoutPlace(current, registries));
 		return items;
+	}
+
+	/**
+	 * The protected stacks that another mod's block or creature holds in a form of its own. {@link #restoreSlots} takes
+	 * them out of an image, but cannot say where they belong in it: whoever replaces the carrier has to hand them on.
+	 */
+	public static List<ItemStack> withoutPlace(CompoundTag current, HolderLookup.Provider registries) {
+		List<ItemStack> stacks = new ArrayList<>();
+		if (!ownForm(current)) {
+			return stacks;
+		}
+		visitOwnForm(current, (parent, key, value) -> collect(value, registries, stacks));
+		if (current.contains(BlockCopies.PARTS, Tag.TAG_COMPOUND)) {
+			List<ItemStack> known = new ArrayList<>(stacks);
+			visitStacks(current, tag -> known.add(ItemStack.parseOptional(registries, tag)));
+			stacks.addAll(OutsideContents.protectedItems(current.getCompound(BlockCopies.PARTS), registries, known));
+		}
+		return stacks;
+	}
+
+	/** Whether the saved data is another mod's: a stack can be anywhere in it. */
+	private static boolean ownForm(CompoundTag saved) {
+		ResourceLocation id = saved.contains("id", Tag.TAG_STRING) ? ResourceLocation.tryParse(saved.getString("id")) : null;
+		return id != null && !id.getNamespace().equals(ResourceLocation.DEFAULT_NAMESPACE)
+				&& !ForeignMotion.awareMod(id.getNamespace());
+	}
+
+	private interface OwnForm {
+		void at(CompoundTag parent, String key, Tag value);
+	}
+
+	// every entry but those whose slots this class knows
+	private static void visitOwnForm(CompoundTag saved, OwnForm visit) {
+		for (String key : List.copyOf(saved.getAllKeys())) {
+			Tag value = saved.get(key);
+			if (key.equals(AttachmentHolder.ATTACHMENTS_NBT_KEY) && value instanceof CompoundTag attachments) {
+				for (String id : List.copyOf(attachments.getAllKeys())) {
+					if (!id.equals(BACKPACK)) {
+						visit.at(attachments, id, attachments.get(id));
+					}
+				}
+			}
+			else if (!key.equals(BlockCopies.PARTS) && !(SINGLE.contains(key) && value instanceof CompoundTag)
+					&& !((SLOTTED.contains(key) || EQUIPMENT.contains(key)) && value instanceof ListTag)) {
+				visit.at(saved, key, value);
+			}
+		}
+	}
+
+	private static void collect(Tag tag, HolderLookup.Provider registries, List<ItemStack> into) {
+		if (tag instanceof CompoundTag compound) {
+			ItemStack stack = protectedIn(compound, registries);
+			if (stack.isEmpty()) {
+				compound.getAllKeys().forEach(key -> collect(compound.get(key), registries, into));
+			}
+			else {
+				into.add(stack);
+			}
+		}
+		else if (tag instanceof ListTag list) {
+			list.forEach(element -> collect(element, registries, into));
+		}
+	}
+
+	private static void takeOut(CompoundTag parent, String key, Tag value, HolderLookup.Provider registries) {
+		if (value instanceof CompoundTag compound) {
+			if (protectedIn(compound, registries).isEmpty()) {
+				for (String inner : List.copyOf(compound.getAllKeys())) {
+					takeOut(compound, inner, compound.get(inner), registries);
+				}
+			}
+			else {
+				parent.remove(key);
+			}
+		}
+		else if (value instanceof ListTag list) {
+			takeOut(list, registries);
+		}
+	}
+
+	private static void takeOut(ListTag list, HolderLookup.Provider registries) {
+		for (int index = list.size() - 1; index >= 0; index--) {
+			if (list.get(index) instanceof ListTag inner) {
+				takeOut(inner, registries);
+			}
+			else if (list.get(index) instanceof CompoundTag compound) {
+				if (protectedIn(compound, registries).isEmpty()) {
+					for (String inner : List.copyOf(compound.getAllKeys())) {
+						takeOut(compound, inner, compound.get(inner), registries);
+					}
+				}
+				else if (compound.contains("Slot") || compound.contains("slot")) {
+					list.remove(index);
+				}
+				else {
+					// a list without slot numbers counts its places
+					list.set(index, new CompoundTag());
+				}
+			}
+		}
+	}
+
+	private static ItemStack protectedIn(CompoundTag tag, HolderLookup.Provider registries) {
+		ResourceLocation id = tag.contains("id", Tag.TAG_STRING) ? ResourceLocation.tryParse(tag.getString("id")) : null;
+		if (id == null || !BuiltInRegistries.ITEM.containsKey(id)
+				|| !tag.contains("components", Tag.TAG_COMPOUND)
+						&& !BuiltInRegistries.ITEM.wrapAsHolder(BuiltInRegistries.ITEM.get(id)).is(StandProofItems.TAG)) {
+			return ItemStack.EMPTY;
+		}
+		CompoundTag one = tag.copy();
+		one.putInt("count", 1);
+		ItemStack stack = ItemStack.CODEC.parse(registries.createSerializationContext(NbtOps.INSTANCE), one).result()
+				.orElse(ItemStack.EMPTY);
+		return !stack.isEmpty() && keepsStack(stack)
+				? stack.copyWithCount(Math.max(1, tag.getInt(tag.contains("count") ? "count" : "Count"))) : ItemStack.EMPTY;
 	}
 
 	private static void visitStacks(CompoundTag saved, Consumer<CompoundTag> visit) {
@@ -111,6 +245,9 @@ public final class StandProofHistory {
 			attachments.put(BACKPACK, oldBackpack);
 			image.put(AttachmentHolder.ATTACHMENTS_NBT_KEY, attachments);
 		}
+		if (ownForm(image)) {
+			visitOwnForm(image, (parent, key, value) -> takeOut(parent, key, value, registries));
+		}
 	}
 
 	private static void preserveCarrierSettings(CompoundTag image, CompoundTag current, HolderLookup.Provider registries) {
@@ -146,7 +283,8 @@ public final class StandProofHistory {
 		for (Tag element : live) {
 			CompoundTag slot = (CompoundTag) element;
 			if (protectedTag(slot, registries)) {
-				prior.removeIf(tag -> ((CompoundTag) tag).getByte("Slot") == slot.getByte("Slot"));
+				// a chest of another mod may have more places than a byte can number
+				prior.removeIf(tag -> ((CompoundTag) tag).getInt("Slot") == slot.getInt("Slot"));
 				prior.add(slot.copy());
 				changed = true;
 			}

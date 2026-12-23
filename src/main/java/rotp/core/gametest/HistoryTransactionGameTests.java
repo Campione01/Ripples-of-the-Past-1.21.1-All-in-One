@@ -1,6 +1,7 @@
 package rotp.core.gametest;
 
 import java.io.UncheckedIOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.BiConsumer;
@@ -12,6 +13,7 @@ import rotp.core.api.history.HistoryParticipant;
 import rotp.core.api.history.HistoryParticipants;
 import rotp.core.api.history.HistorySession;
 import rotp.core.api.history.RewindRequest;
+import rotp.core.api.history.RewindSummary;
 import rotp.core.api.history.RewindTransaction;
 import rotp.core.api.history.WholeWorldSession;
 import rotp.core.api.history.WorldHistory;
@@ -40,14 +42,21 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Pig;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.vehicle.Minecart;
+import net.minecraft.world.inventory.ContainerLevelAccess;
+import net.minecraft.world.inventory.CraftingMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -61,54 +70,101 @@ public final class HistoryTransactionGameTests {
 
 	private HistoryTransactionGameTests() {}
 
+	// A mark that asks for a block entity where no block can have one: that block is left out with the other half of the
+	// door, and the door lies there once, after each of two rewinds. The rest of the world goes back.
 	@GameTest(template = "empty", batch = BATCH + "block_entity")
-	public static void invalidBlockEntityRollsBackTheBlockWrite(GameTestHelper helper) {
+	public static void whatCannotComeBackIsLeftOutAndTheRestGoesOn(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
-		BlockPos pos = scene.at(1, 2, 1);
-		scene.level.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState());
+		scene.floor(1);
+		BlockPos door = scene.at(1, 1, 1);
+		BlockPos stone = scene.at(3, 1, 3);
+		int silently = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
+		scene.level.setBlock(door, Blocks.IRON_DOOR.defaultBlockState(), silently);
+		scene.level.setBlock(door.above(), Blocks.IRON_DOOR.defaultBlockState()
+				.setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER), silently);
+		scene.level.setBlockAndUpdate(stone, Blocks.STONE.defaultBlockState());
 		WholeWorldSessionImpl session = (WholeWorldSessionImpl) scene.open("transaction_block_entity");
-		exercise(scene, session, () -> {
-			scene.level.setBlockAndUpdate(pos, Blocks.GOLD_BLOCK.defaultBlockState());
-			// A broken mark requests a block entity on stone. The block write runs before the rejected replacement.
+		helper.runAfterDelay(1, () -> {
+			scene.level.destroyBlock(door, false);
+			scene.level.setBlockAndUpdate(stone, Blocks.GOLD_BLOCK.defaultBlockState());
+			helper.assertTrue(scene.level.getBlockState(door.above()).isAir(), "Fixture: half a door stands");
 			ChunkImage image = new ChunkImage();
-			image.blockEntities.put(pos.asLong(), TagBytes.of(new CompoundTag()));
-			session.levels.get(scene.level.dimension()).chunks.put(new ChunkPos(pos).toLong(), image);
-		}, null, (rewind, outcome) -> {
-			helper.assertTrue(outcome.fullyRestored() && rewind.summary().blockEntitiesSkipped() == 1,
-					"a failed block entity replacement must fail the whole entry");
-			helper.assertTrue(scene.level.getBlockState(pos).is(Blocks.GOLD_BLOCK)
-					&& session.usage().journalledBlocks() > 0, "the preceding block write and journal must be intact");
+			image.blockEntities.put(door.asLong(), TagBytes.of(new CompoundTag()));
+			session.levels.get(scene.level.dimension()).chunks.put(new ChunkPos(door).toLong(), image);
+		});
+		helper.runAfterDelay(2, () -> scene.rewind(session, RewindRequest.EVERYTHING));
+		helper.runAfterDelay(3, () -> {
+			helper.assertTrue(scene.rewound().blockEntitiesSkipped() == 2 && scene.level.getBlockState(stone).is(Blocks.STONE),
+					"one bad block entity kept the rest from going back: " + scene.summary);
+			assertDoorLiesThere(scene, door);
+			helper.assertTrue(session.usage().journalledBlocks() == 2,
+					"the journal forgot what is still owed: " + session.usage().journalledBlocks());
+			scene.rewind(session, RewindRequest.EVERYTHING);
+		});
+		helper.runAfterDelay(4, () -> {
+			scene.rewound();
+			assertDoorLiesThere(scene, door);
+			helper.succeed();
 		});
 	}
 
+	private static void assertDoorLiesThere(WorldHistoryScene scene, BlockPos door) {
+		List<ItemEntity> lying = scene.level.getEntitiesOfClass(ItemEntity.class, new AABB(door).inflate(3.0));
+		scene.helper.assertTrue(scene.level.getBlockState(door).isAir() && scene.level.getBlockState(door.above()).isAir()
+				&& lying.size() == 1 && lying.get(0).getItem().is(Items.IRON_DOOR) && lying.get(0).getItem().getCount() == 1,
+				"a door that cannot come back lies there once: " + lying + ", standing " + scene.level.getBlockState(door));
+	}
+
+	// Another mod turns away the pig made anew, and then the one that was there a moment ago too: about that one it has no
+	// say. The pig stays as it was, once, and the rest of the world goes back.
 	@GameTest(template = "empty", batch = BATCH + "entity")
-	public static void rejectedOrdinaryEntityRestoresTheLiveCopy(GameTestHelper helper) {
+	public static void anEntityThatIsTurnedAwayStaysAsItWas(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
 		Pig pig = pig(helper);
+		BlockPos placed = scene.at(3, 2, 2);
 		WholeWorldSession session = scene.open("transaction_entity");
-		int[] joins = rejectJoin(scene, pig.getUUID(), 1);
-		exercise(scene, session, () -> pig.setCustomName(Component.literal("live")), null, (rewind, outcome) -> {
-			Entity restored = scene.level.getEntity(pig.getUUID());
-			helper.assertTrue(outcome.fullyRestored() && rewind.summary().entitiesReloaded() == 0
-					&& joins[0] == 2 && restored instanceof Pig
-					&& restored.hasCustomName(), "after a rejected join the original pig must return exactly once");
+		int[] joins = onJoin(scene, pig.getUUID(), (event, attempt) -> event.setCanceled(attempt <= 2));
+		helper.runAfterDelay(1, () -> {
+			pig.setCustomName(Component.literal("live"));
+			scene.level.setBlockAndUpdate(placed, Blocks.GOLD_BLOCK.defaultBlockState());
+		});
+		helper.runAfterDelay(2, () -> scene.rewind(session, RewindRequest.EVERYTHING));
+		helper.runAfterDelay(3, () -> {
+			RewindSummary summary = scene.rewound();
+			Entity kept = scene.level.getEntity(pig.getUUID());
+			helper.assertTrue(joins[0] == 2 && summary.entitiesLeft() >= 1 && kept instanceof Pig && kept.hasCustomName()
+					&& scene.level.getEntities(EntityType.PIG, other -> other.getUUID().equals(pig.getUUID())).size() == 1,
+					"after a rejected join the pig must stay as it was, once: " + kept + ", joins " + joins[0] + ", " + summary);
+			helper.assertTrue(scene.level.getBlockState(placed).isAir(), "one entity kept the rest from going back");
+			helper.succeed();
 		});
 	}
 
+	// The one thing that keeps an entity of the world from coming back when a rewind is taken back: another one took its
+	// UUID meanwhile.
 	@GameTest(template = "empty", batch = BATCH + "entity_inverse")
 	public static void rejectedEntityInverseReportsPartialRecovery(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
 		Pig pig = pig(helper);
 		BlockPos placed = scene.at(3, 2, 2);
 		WholeWorldSession session = scene.open("transaction_entity_inverse");
-		int[] joins = rejectJoin(scene, pig.getUUID(), 2);
+		int[] joins = onJoin(scene, pig.getUUID(), (event, attempt) -> {
+			if (attempt == 2) {
+				event.setCanceled(true);
+				Pig twin = EntityType.PIG.create(scene.level);
+				twin.setUUID(pig.getUUID());
+				twin.setPos(pig.position());
+				scene.level.addFreshEntity(twin);
+			}
+		});
 		exercise(scene, session, () -> {
 			pig.setCustomName(Component.literal("live"));
 			scene.level.setBlockAndUpdate(placed, Blocks.GOLD_BLOCK.defaultBlockState());
 		}, HistoryTransactionGameTests::failLater, (rewind, outcome) -> {
-			helper.assertTrue(joins[0] == 2 && outcome.status() == AtomicRollbackJournal.Status.INVERSE_FAILED
+			helper.assertTrue(joins[0] == 3 && outcome.status() == AtomicRollbackJournal.Status.INVERSE_FAILED
 					&& rewind.status() == RewindTransaction.Status.INVERSE_FAILED,
-					"the rejection of the original pig must be visible to both callers");
+					"that the pig could not be put back must be visible to both callers: " + outcome.status() + ", " + rewind.status()
+							+ ", joins " + joins[0]);
 			helper.assertTrue(scene.level.getBlockState(placed).is(Blocks.GOLD_BLOCK),
 					"the independent block inverse must still run");
 		});
@@ -120,11 +176,12 @@ public final class HistoryTransactionGameTests {
 		return pig;
 	}
 
-	private static int[] rejectJoin(WorldHistoryScene scene, UUID uuid, int attempt) {
+	/** @param answer what to do at the entity's first, second, ... join from now on; @return how often it joined */
+	private static int[] onJoin(WorldHistoryScene scene, UUID uuid, BiConsumer<EntityJoinLevelEvent, Integer> answer) {
 		int[] joins = { 0 };
 		Consumer<EntityJoinLevelEvent> listener = event -> {
-			if (event.getEntity().getUUID().equals(uuid) && ++joins[0] == attempt) {
-				event.setCanceled(true);
+			if (event.getEntity().getUUID().equals(uuid)) {
+				answer.accept(event, ++joins[0]);
 			}
 		};
 		NeoForge.EVENT_BUS.addListener(EntityJoinLevelEvent.class, listener);
@@ -180,6 +237,8 @@ public final class HistoryTransactionGameTests {
 	public static void playerParticipantFailureRestoresLiveInventory(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
 		ServerPlayer player = scene.player(1.5, 2.0, 1.5);
+		BlockPos table = scene.at(2, 2, 2);
+		scene.level.setBlockAndUpdate(table, Blocks.CRAFTING_TABLE.defaultBlockState());
 		player.getInventory().setItem(0, new ItemStack(Items.DIAMOND));
 		int[] seen = { 0 };
 		register(scene, new Participant() {
@@ -191,13 +250,19 @@ public final class HistoryTransactionGameTests {
 				}
 			}
 		});
-		exercise(scene, scene.open("transaction_player"),
-				() -> player.getInventory().setItem(0, new ItemStack(Items.COAL)), null, (rewind, outcome) -> {
-					ServerPlayer current = scene.online(player.getUUID());
-					helper.assertTrue(outcome.fullyRestored() && seen[0] == 1 && current != null
-							&& current.getInventory().getItem(0).is(Items.COAL),
-							"a failed player callback must restore the live inventory");
-				});
+		exercise(scene, scene.open("transaction_player"), () -> {
+			player.getInventory().setItem(0, new ItemStack(Items.COAL));
+			player.containerMenu = new CraftingMenu(1, player.getInventory(), ContainerLevelAccess.create(scene.level, table));
+			player.containerMenu.getSlot(1).set(new ItemStack(Items.IRON_INGOT, 4));
+		}, null, (rewind, outcome) -> {
+			ServerPlayer current = scene.online(player.getUUID());
+			helper.assertTrue(outcome.fullyRestored() && seen[0] == 1 && current != null
+					&& current.getInventory().getItem(0).is(Items.COAL),
+					"a failed player callback must restore the live inventory");
+			helper.assertTrue(current.getInventory().countItem(Items.IRON_INGOT) == 4 && scene.itemsAround() == 0,
+					"what lay in the crafting table is in the inventory once: " + current.getInventory().countItem(Items.IRON_INGOT)
+							+ ", lying " + scene.itemsAround());
+		});
 	}
 
 	private abstract static class Participant implements HistoryParticipant {
@@ -241,28 +306,31 @@ public final class HistoryTransactionGameTests {
 	}
 
 	@GameTest(template = "empty", batch = BATCH + "deferred")
-	public static void rejectedDeferredMachineUndoesItsChunk(GameTestHelper helper) {
-		var level = helper.getLevel();
-		BlockPos pos = helper.absolutePos(new BlockPos(1, 2, 1));
-		var chunk = level.getChunkAt(pos);
+	public static void aPatchLeavesOutTheBlockThatCannotComeBack(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerLevel level = scene.level;
+		BlockPos pos = scene.at(1, 2, 1);
+		LevelChunk chunk = level.getChunkAt(pos);
+		BlockPos stone = pos.above();
 		level.setBlockAndUpdate(pos, Blocks.GOLD_BLOCK.defaultBlockState());
 		ChunkPage page = new ChunkPage();
-		page.put(ChunkPage.pack(pos, level.getMinBuildHeight()), Blocks.STONE.defaultBlockState());
+		page.put(ChunkPage.pack(pos, level.getMinBuildHeight()), Blocks.IRON_BLOCK.defaultBlockState());
+		page.put(ChunkPage.pack(stone, level.getMinBuildHeight()), Blocks.STONE.defaultBlockState());
 		CompoundTag invalid = new CompoundTag();
 		invalid.putInt("x", pos.getX());
 		invalid.putInt("y", pos.getY());
 		invalid.putInt("z", pos.getZ());
 		ChunkImage image = new ChunkImage();
 		image.blockEntities.put(pos.asLong(), TagBytes.of(invalid));
-		ChunkPatch patch = ChunkPatch.of(1, UUID.randomUUID(), level.getMinBuildHeight(), page, image);
-		try {
-			patch.apply(level, chunk, null);
-			helper.fail("A rejected deferred block entity was treated as published");
-		}
-		catch (IllegalStateException rejected) {
-			helper.assertTrue(rejected.getMessage().contains("ROLLED_BACK") && chunk.getBlockState(pos).is(Blocks.GOLD_BLOCK),
-					"The failed patch left part of its chunk written");
-		}
+		List<Runnable> later = new ArrayList<>();
+		ChunkPatch.of(1, UUID.randomUUID(), level.getMinBuildHeight(), page, image).apply(level, chunk, null, later::add);
+		helper.assertTrue(chunk.getBlockState(pos).isAir() && chunk.getBlockState(stone).is(Blocks.STONE)
+				&& scene.itemsAround() == 0, "the patch lays nothing while its chunk loads, and the rest of it is written: "
+						+ chunk.getBlockState(pos) + ", " + chunk.getBlockState(stone) + ", lying " + scene.itemsAround());
+		later.forEach(Runnable::run);
+		List<ItemEntity> lying = level.getEntitiesOfClass(ItemEntity.class, new AABB(pos).inflate(3.0));
+		helper.assertTrue(lying.size() == 1 && lying.get(0).getItem().is(Items.IRON_BLOCK),
+				"the block that cannot come back lies there at the end of the tick: " + lying);
 		helper.succeed();
 	}
 
@@ -290,15 +358,16 @@ public final class HistoryTransactionGameTests {
 		helper.assertTrue(store.patch(pos.toLong()) == null, "Fixture: the chunk already has a patch");
 		store.putPatch(pos.toLong(), ChunkPatch.of(sequence, UUID.randomUUID(), level.getMinBuildHeight(), page, image));
 		try {
-			// the chest the patch puts back has no block entity to replace: the patch fails as the chunk loads
-			PendingWork.chunkLoaded(level, chunk, id -> null);
-			helper.assertTrue(level.getBlockState(written) == before, "Fixture: the failed patch was not undone");
+			PendingWork.chunkLoaded(level, chunk, id -> {
+				throw new IllegalStateException("Injected history patch failure");
+			}, Runnable::run);
+			helper.assertTrue(level.getBlockState(written) == before, "Fixture: the patch did not fail");
 			Long stamp = chunk.getExistingDataOrNull(ModDataAttachmentTypes.HISTORY_PATCH_SEQ.get());
 			helper.assertTrue(stamp != null && stamp == sequence && store.patch(pos.toLong()) != null,
 					"the chunk does not carry the failed patch's stamp until its save takes the patch out: " + stamp);
 			level.setBlockAndUpdate(written, Blocks.GOLD_BLOCK.defaultBlockState());
 			level.setBlockAndUpdate(machine, Blocks.CHEST.defaultBlockState());
-			PendingWork.chunkLoaded(level, chunk, id -> null);
+			PendingWork.chunkLoaded(level, chunk, id -> null, Runnable::run);
 			helper.assertTrue(level.getBlockState(written).is(Blocks.GOLD_BLOCK)
 					&& ((ChestBlockEntity) level.getBlockEntity(machine)).isEmpty(),
 					"the failed patch was replayed over what was built after it");

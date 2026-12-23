@@ -5,6 +5,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -59,6 +60,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -87,7 +89,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 
 	private record ChunkContents(@Nullable ChunkPage page, @Nullable ChunkImage image) {}
 
-	private record PlayerStep(UUID uuid, EntityImage marked, EntityImage before) {}
+	private record PlayerStep(UUID uuid, EntityImage marked) {}
 
 	private record Rider(UUID player, UUID vehicle, Vec3 at, int seat, int seats) {}
 
@@ -113,8 +115,14 @@ public final class WholeWorldRewind implements RewindTransaction {
 	private final List<BlockWork.BlockEntityUndo> blockEntityUndo = new ArrayList<>();
 	private final List<AttachmentUndo> attachmentUndo = new ArrayList<>();
 	private final Map<ServerLevel, List<BlockPos>> restored = new IdentityHashMap<>();
+	private final Map<ServerLevel, BlockReturn> returns = new LinkedHashMap<>();
+	/** In the order of {@link #loaded}. */
+	private final List<BlockReturn.Share> shares = new ArrayList<>();
 	private final List<Runnable> participantInverses = new ArrayList<>();
 	private final List<PlayerStep> playersReloaded = new ArrayList<>();
+	private final Map<UUID, EntityImage> playersBefore = new HashMap<>();
+	/** What a player had in an open menu and no room for in the inventory: it lies there again if this is taken back. */
+	private final List<ItemEntity> fallen = new ArrayList<>();
 	private final List<Rider> riders = new ArrayList<>();
 	private final List<UUID> playerStandsCalledBack = new ArrayList<>();
 	private final int[] blockEntityCounts = new int[2];
@@ -239,6 +247,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 		}
 		entities = EntityWork.stage(session, request, live, held, server.registryAccess(),
 				PendingStore.tombstoneAdmission(PendingStore.existingGlobal(server)));
+		entities.goesOn = true;
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
 			UUID uuid = player.getUUID();
 			EntityImage marked = session.players.get(uuid);
@@ -247,16 +256,14 @@ public final class WholeWorldRewind implements RewindTransaction {
 				playersLeft++;
 				continue;
 			}
-			CompoundTag saved = EntityImages.savePlayer(player);
-			EntityImage before = EntityImages.image(player, saved);
 			// a Stand that is out is no saved data: a player is as at the mark only if his Stand is out or away as then
-			CompoundTag comparable = AttachmentHistory.playerSnapshot(saved);
-			EntityImage current = comparable == saved ? before : EntityImages.image(player, comparable);
-			if (EntityImages.same(marked, current, comparable) && StandLinks.isOut(player) == session.standsOut.contains(uuid)) {
+			CompoundTag comparable = AttachmentHistory.playerSnapshot(EntityImages.savePlayer(player));
+			if (EntityImages.same(marked, EntityImages.image(player, comparable), comparable)
+					&& StandLinks.isOut(player) == session.standsOut.contains(uuid)) {
 				playersLeft++;
 				continue;
 			}
-			players.add(new PlayerStep(uuid, marked, before));
+			players.add(new PlayerStep(uuid, marked));
 		}
 		for (Map.Entry<UUID, EntityImage> entry : session.players.entrySet()) {
 			if (server.getPlayerList().getPlayer(entry.getKey()) == null && !request.untouched().contains(entry.getKey())) {
@@ -348,11 +355,9 @@ public final class WholeWorldRewind implements RewindTransaction {
 						: TimeImmunities.exemptFromRewind(level, pos, rewindPoint);
 				if (exempt) {
 					if (data == marked) {
-						data = new ChunkImage();
-						data.attachments = marked.attachments;
-						data.blockEntities.putAll(marked.blockEntities);
+						data = marked.copy();
 					}
-					data.blockEntities.remove(packed);
+					data.remove(pos);
 				}
 			}
 		}
@@ -465,7 +470,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 			}
 			for (PlayerStep step : players) {
 				ServerPlayer player = requirePlayer(step.uuid());
-				player.closeContainer();
+				closeMenu(player);
 				if (StandLinks.isOut(player)) {
 					playerStandsCalledBack.add(step.uuid());
 					StandLinks.callBack(player);
@@ -494,6 +499,18 @@ public final class WholeWorldRewind implements RewindTransaction {
 		}
 	}
 
+	// Closing moves what lies in the menu to the inventory, so what the player has is looked at only after it.
+	private void closeMenu(ServerPlayer player) {
+		runtime.catchItems(fallen);
+		try {
+			player.closeContainer();
+		}
+		finally {
+			runtime.guardJoins(false);
+		}
+		playersBefore.put(player.getUUID(), EntityImages.image(player));
+	}
+
 	private ServerPlayer requirePlayer(UUID uuid) {
 		ServerPlayer player = runtime.server.getPlayerList().getPlayer(uuid);
 		if (player == null) {
@@ -515,6 +532,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 		for (UUID uuid : entities.tombstones) {
 			global.tombstone(uuid);
 		}
+		entities.stamped.forEach(global::renew);
 		for (Map.Entry<UUID, EntityImage> player : offline) {
 			global.player(player.getKey(), player.getValue());
 		}
@@ -522,16 +540,14 @@ public final class WholeWorldRewind implements RewindTransaction {
 
 	private void applyChunks() {
 		for (ChunkWork work : loaded) {
-			if (work.page() != null) {
-				blocksRestored += BlockWork.restore(work.level(), work.chunk(), work.page(), session, blockUndo,
-						restored.computeIfAbsent(work.level(), level -> new ArrayList<>()), true);
-			}
+			shares.add(returns.computeIfAbsent(work.level(), level -> new BlockReturn(level, false))
+					.add(work.chunk(), work.page(), work.image()));
 		}
+		returns.values().forEach(BlockReturn::prepare);
+		returns.forEach((level, blocks) -> blocksRestored += blocks.writeBlocks(session, blockUndo,
+				restored.computeIfAbsent(level, key -> new ArrayList<>())));
+		returns.values().forEach(blocks -> blocks.writeContents(blockEntityUndo, blockEntityCounts));
 		for (ChunkWork work : loaded) {
-			if (work.image() != null) {
-				BlockWork.restoreBlockEntities(work.level(), work.chunk(), work.image(), blockEntityUndo,
-						blockEntityCounts);
-			}
 			HolderLookup.Provider registries = work.level().registryAccess();
 			CompoundTag now = Sampler.chunkAttachments(work.chunk(), registries);
 			CompoundTag marked = work.image() != null && work.image().attachments != null
@@ -619,8 +635,17 @@ public final class WholeWorldRewind implements RewindTransaction {
 			recovery.attempt(() -> WorldDataWork.undo(worldData));
 			for (int index = playersReloaded.size() - 1; index >= 0; index--) {
 				PlayerStep step = playersReloaded.get(index);
-				recovery.attempt(() -> PlayerWork.reload(runtime, requirePlayer(step.uuid()), step.before(), null, null));
+				recovery.attempt(() -> PlayerWork.reload(runtime, requirePlayer(step.uuid()), playersBefore.get(step.uuid()),
+						null, null));
 			}
+			for (ItemEntity item : fallen) {
+				recovery.attempt(() -> {
+					if (!item.level().addFreshEntity(item)) {
+						throw new IllegalStateException("Could not lay " + item.getItem() + " down again");
+					}
+				});
+			}
+			fallen.clear();
 			recovery.attempt(() -> EntityWork.undo(runtime, entities));
 			// The player's former vehicle may itself just have been recreated.
 			for (Rider rider : riders) {
@@ -628,7 +653,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 			}
 			riders.clear();
 			for (PlayerStep step : playersReloaded) {
-				recovery.attempt(() -> mount(requirePlayer(step.uuid()), step.before()));
+				recovery.attempt(() -> mount(requirePlayer(step.uuid()), playersBefore.get(step.uuid())));
 			}
 			playersReloaded.clear();
 			for (int index = attachmentUndo.size() - 1; index >= 0; index--) {
@@ -654,6 +679,9 @@ public final class WholeWorldRewind implements RewindTransaction {
 		}
 		participantInverses.clear();
 		restored.clear();
+		returns.clear();
+		shares.clear();
+		playersBefore.clear();
 		recovery.throwIfFailed();
 		recoveryStatus = Status.ROLLED_BACK;
 	}
@@ -706,17 +734,21 @@ public final class WholeWorldRewind implements RewindTransaction {
 			}
 		}
 		// The positions and entities this rewind put back start again from the mark.
-		for (ChunkWork work : loaded) {
-			if (work.page() != null) {
-				session.settlePage(work.level().dimension(), work.pos(), work.page());
+		for (int index = 0; index < loaded.size(); index++) {
+			ChunkPage returned = shares.get(index).returned();
+			if (returned != null) {
+				session.settlePage(loaded.get(index).level().dimension(), loaded.get(index).pos(), returned);
 			}
 		}
+		shares.clear();
 		BlockJournal.changed();
-		session.settleLedger(entities.settled);
+		session.settleLedger(entities.settled, entities.created);
 		blockUndo.clear();
 		blockEntityUndo.clear();
 		attachmentUndo.clear();
 		participantInverses.clear();
+		playersBefore.clear();
+		fallen.clear();
 		runtime.rewoundTo(session);
 		runtime.closeMarksAfter(session);
 
@@ -725,13 +757,21 @@ public final class WholeWorldRewind implements RewindTransaction {
 			safely("waking the restored blocks", () -> BlockWork.wake(written.getKey(), written.getValue()));
 		}
 		restored.clear();
+		for (BlockReturn blocks : returns.values()) {
+			safely("laying down what no longer fitted", blocks::finish);
+		}
+		returns.clear();
+		safely("laying down what an entity no longer takes", entities::layLeftovers);
 		for (PlayerStep step : playersReloaded) {
 			if (session.standsOut.contains(step.uuid())) {
 				safely("calling a Stand out again", () -> callOut(step.uuid()));
 			}
 		}
-		for (Entity created : entities.created) {
-			if (created instanceof LivingEntity living && session.standsOut.contains(created.getUUID())) {
+		for (UUID uuid : entities.standsStillOut) {
+			safely("calling a Stand out again", () -> callOut(uuid));
+		}
+		for (Entity restored : entities.restored()) {
+			if (restored instanceof LivingEntity living && session.standsOut.contains(restored.getUUID())) {
 				safely("calling a Stand out again", () -> StandLinks.callOut(living));
 			}
 		}
@@ -761,8 +801,8 @@ public final class WholeWorldRewind implements RewindTransaction {
 								request.untouched()));
 			}
 		}
-		for (Entity created : entities.created) {
-			safely("holding a restored entity in stopped time", () -> TimeStopState.repinOrReleaseOnServer(created));
+		for (Entity restored : entities.restored()) {
+			safely("holding a restored entity in stopped time", () -> TimeStopState.repinOrReleaseOnServer(restored));
 		}
 		for (PlayerStep step : playersReloaded) {
 			ServerPlayer player = server.getPlayerList().getPlayer(step.uuid());
