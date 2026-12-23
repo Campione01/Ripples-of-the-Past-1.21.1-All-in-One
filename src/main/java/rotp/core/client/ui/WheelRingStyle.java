@@ -86,8 +86,12 @@ public final class WheelRingStyle {
 	public static final int OUTER_HOVERED_BODY = 0xB84C412A;
 	/** One pointed at that cannot be picked. */
 	public static final int CLOSED_HOVERED_BODY = 0x982A2D35;
-	/** An entry that goes away: the share of its time still to run, the last of it, the same pointed at, the share gone. */
-	public static final int TIME_LEFT_BODY = 0x9E3E3624;
+	/**
+	 * An entry that goes away: the share of its time still to run, a deeper gold than the lines round a sector pointed at and
+	 * strong enough to stay warm before a blue sky, and the last of it, each also pointed at; then the share gone.
+	 */
+	public static final int TIME_LEFT_BODY = 0x98BC8414;
+	public static final int TIME_LEFT_HOVERED_BODY = 0xA8C88E1C;
 	public static final int TIME_LEFT_LOW_BODY = 0xB45A2226;
 	public static final int TIME_LEFT_LOW_HOVERED_BODY = 0xBC68282C;
 	public static final int TIME_GONE_BODY = 0x5618191B;
