@@ -9,12 +9,15 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiPredicate;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import javax.annotation.Nullable;
@@ -30,31 +33,40 @@ import rotp.core.api.history.AreaLabel;
 import rotp.core.api.history.AreaShape;
 import rotp.core.api.rollback.AtomicRollbackJournal;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.common.IOUtilities;
 
 /**
  * The writes of this world, a file for each with everything it changed: for its undo, and for finishing it if the game
  * stops before the changed chunks are saved.
  *
- * <p>A file is there from the tick of its write on, as {@code <id>.done}. Whether the world has been saved since is
- * looked up at the next start ({@link AreaCompletion}); from then on it is {@code <id>.dat}. One the add-on forgets
- * before that is kept as {@code <id>.gone} until then. Nothing in a file ever changes; that a write was undone is known
- * by the file of its undo. Server thread only.</p>
+ * <p>A file is there from the tick of its write on, as {@code <id>.done}. It becomes {@code <id>.dat} once the world is
+ * known to have been saved with the write: when the server stops in order, or at the next start, which looks it up
+ * ({@link AreaCompletion}). One the add-on forgets before that is kept as {@code <id>.gone} until then. One a start could
+ * not finish is {@code <id>.late.done} or {@code <id>.late.gone} from there on. A file that should be gone and cannot be
+ * deleted has an empty {@code <id>.void} beside it: nothing comes of it any more. Nothing in a file ever changes; that a
+ * write was undone is known by the file of its undo. Server thread only.</p>
  */
 final class AreaRecords {
 	private static final Logger LOGGER = LogUtils.getLogger();
 	private static final String FRESH = ".done";
 	private static final String SAVED = ".dat";
 	private static final String FORGOTTEN = ".gone";
+	private static final String LATE = ".late";
+	private static final String VOID = ".void";
 	private static final int BODIES_KEPT = 4;
 
 	static final class Stored {
 		final AreaHeader header;
 		private Path file;
+		/** Whether the running world holds the whole write. Of one from an earlier run that is not known at first. */
+		private boolean inWorld;
 		/** The number of the apply that made it; zero for a write of an earlier run of the server. */
 		private int applySerial;
 
@@ -67,9 +79,14 @@ final class AreaRecords {
 			return file.getFileName().toString().endsWith(suffix);
 		}
 
-		/** Whether a start has found the write saved with the world. */
+		/** Whether the world is known to have been saved with the write. */
 		boolean saved() {
 			return is(SAVED);
+		}
+
+		/** Whether an earlier start could not finish it, so that people have been there since. */
+		boolean late() {
+			return is(LATE + FRESH) || is(LATE + FORGOTTEN);
 		}
 	}
 
@@ -83,7 +100,7 @@ final class AreaRecords {
 	private final Map<UUID, Stored> undos = new HashMap<>();
 	private final Cache<UUID, AreaDelta> bodies = CacheBuilder.newBuilder().maximumSize(BODIES_KEPT).softValues().build();
 	/** Files that should be gone and could not be deleted yet. */
-	private final List<Path> toDelete = new ArrayList<>();
+	private final Set<Path> toDelete = new LinkedHashSet<>();
 	private long highestNumber;
 
 	AreaRecords(MinecraftServer server, Path folder) {
@@ -102,9 +119,16 @@ final class AreaRecords {
 		IOUtilities.tryCleanupTempFiles(folder, null);
 		List<Stored> found = new ArrayList<>();
 		try (Stream<Path> files = Files.list(folder)) {
-			for (Path file : files.toList()) {
+			List<Path> all = files.toList();
+			Set<String> dead = all.stream().filter(file -> file.toString().endsWith(VOID)).map(AreaRecords::idOf)
+					.collect(Collectors.toSet());
+			for (Path file : all) {
 				String name = file.getFileName().toString();
 				if (Stream.of(FRESH, SAVED, FORGOTTEN).noneMatch(name::endsWith)) {
+					continue;
+				}
+				if (dead.contains(idOf(file))) {
+					delete(file);
 					continue;
 				}
 				try {
@@ -112,6 +136,11 @@ final class AreaRecords {
 				}
 				catch (IOException exception) {
 					LOGGER.error("The area write in {} is left out: its file cannot be read", file, exception);
+				}
+			}
+			for (String id : dead) {
+				if (toDelete.stream().noneMatch(file -> idOf(file).equals(id))) {
+					Files.deleteIfExists(folder.resolve(id + VOID));
 				}
 			}
 		}
@@ -140,6 +169,16 @@ final class AreaRecords {
 
 	// ---- a write
 
+	boolean any() {
+		return !byId.isEmpty();
+	}
+
+	/** Whether a listed write reached the place around this block. */
+	boolean covers(ResourceKey<Level> dimension, BlockPos pos) {
+		return byId.values().stream().map(stored -> stored.header.entry())
+				.anyMatch(entry -> entry.dimension().equals(dimension) && entry.shape().contains(pos));
+	}
+
 	boolean knows(UUID id) {
 		return byId.containsKey(id);
 	}
@@ -159,8 +198,14 @@ final class AreaRecords {
 		Path file = folder.resolve(label.id() + FRESH);
 		return new Prepared(new Stored(header, file), delta, AtomicRollbackJournal.entry("area.record", () -> {
 			try {
-				toDelete.remove(file);
 				AreaFile.write(file, header, delta.save());
+				toDelete.remove(file);
+				// an earlier try with this id may have left one that says it is void
+				for (Path dead : toDelete.stream().filter(path -> idOf(path).equals(idOf(file))).toList()) {
+					Files.deleteIfExists(dead);
+					toDelete.remove(dead);
+				}
+				Files.deleteIfExists(folder.resolve(idOf(file) + VOID));
 			}
 			catch (IOException exception) {
 				throw new UncheckedIOException("Could not write " + file, exception);
@@ -171,6 +216,7 @@ final class AreaRecords {
 	/** The write stands. */
 	void add(Prepared prepared, int applySerial) {
 		prepared.stored().applySerial = applySerial;
+		prepared.stored().inWorld = true;
 		list(prepared.stored());
 		bodies.put(prepared.stored().header.id(), prepared.delta());
 	}
@@ -188,7 +234,10 @@ final class AreaRecords {
 	}
 
 	private boolean isUndoable(Stored stored) {
-		return stored.header.undoes() == null && !stored.is(FORGOTTEN) && !undos.containsKey(stored.header.id());
+		// one that is still to be finished at the next start would be finished then although it was undone
+		boolean isWaiting = stored.late() && !stored.inWorld;
+		return stored.header.undoes() == null && !isWaiting && !stored.is(FORGOTTEN)
+				&& !undos.containsKey(stored.header.id());
 	}
 
 	/** Null if there is no such write, or if it was undone or forgotten. */
@@ -271,7 +320,7 @@ final class AreaRecords {
 			drop(stored);
 			return true;
 		}
-		return rename(stored, FORGOTTEN);
+		return rename(stored, stored.late() ? LATE + FORGOTTEN : FORGOTTEN);
 	}
 
 	private void drop(Stored stored) {
@@ -291,11 +340,37 @@ final class AreaRecords {
 		}
 	}
 
-	// ---- after a start
+	// ---- after a start, and at the end
 
-	/** The writes of which no start has yet found that they were saved with the world, the oldest first. */
+	/** The writes of which it is not known that they were saved with the world, the oldest first. */
 	List<Stored> unsaved() {
 		return byId.values().stream().filter(stored -> !stored.saved()).toList();
+	}
+
+	/** An interrupted write is whole in the world from here on. */
+	void finished(Stored stored) {
+		stored.inWorld = true;
+	}
+
+	/** It could not be finished in this run, and people will go on there. */
+	void leaveForNextStart(Stored stored) {
+		if (!stored.late()) {
+			rename(stored, LATE + (stored.is(FORGOTTEN) ? FORGOTTEN : FRESH));
+		}
+	}
+
+	/**
+	 * The world was saved for the last time: nobody has to look for the writes it holds at the next start.
+	 *
+	 * @param unsaved whether a chunk has not been saved since a write in it
+	 */
+	void worldSaved(BiPredicate<ResourceKey<Level>, ChunkPos> unsaved) {
+		for (Stored stored : unsaved()) {
+			ResourceKey<Level> dimension = stored.header.entry().dimension();
+			if (stored.inWorld && stored.header.chunks().stream().noneMatch(chunk -> unsaved.test(dimension, chunk))) {
+				foundSaved(stored);
+			}
+		}
 	}
 
 	void foundSaved(Stored stored) {
@@ -346,6 +421,12 @@ final class AreaRecords {
 		}
 	}
 
+	/** What stands before the first dot: every file of a write begins with its id. */
+	private static String idOf(Path file) {
+		String name = file.getFileName().toString();
+		return name.substring(0, name.indexOf('.'));
+	}
+
 	// a file that stayed would be taken for a write to finish at the next start
 	private void delete(Path file) {
 		try {
@@ -354,14 +435,24 @@ final class AreaRecords {
 		catch (IOException exception) {
 			LOGGER.warn("Could not delete {}; it is tried again every tick", file, exception);
 			toDelete.add(file);
+			Path mark = folder.resolve(idOf(file) + VOID);
+			try {
+				Files.write(mark, new byte[0]);
+			}
+			catch (IOException failure) {
+				LOGGER.error("Could not mark {} as void either: if the server stops before it is deleted, the write in it is"
+						+ " carried out at the next start", file, failure);
+			}
 		}
 	}
 
 	void retryDeletes() {
 		toDelete.removeIf(file -> {
 			try {
-				Files.deleteIfExists(file);
-				LOGGER.info("Deleted {}", file);
+				if (Files.deleteIfExists(file)) {
+					LOGGER.info("Deleted {}", file);
+				}
+				Files.deleteIfExists(folder.resolve(idOf(file) + VOID));
 				return true;
 			}
 			catch (IOException exception) {

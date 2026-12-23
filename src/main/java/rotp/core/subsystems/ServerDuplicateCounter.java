@@ -272,6 +272,11 @@ public class ServerDuplicateCounter {
 			return getValue(onDisc.get(standId));
 		}
 
+		/** Every Stand that at least one disc keeps for the one it was taken out of. */
+		public Set<ResourceLocation> standsOnDiscs() {
+			return Set.copyOf(onDisc.keySet());
+		}
+
 		public List<String> discRecords() {
 			return discs.entrySet().stream().map(entry -> entry.getValue() + "#" + entry.getKey()).sorted().toList();
 		}

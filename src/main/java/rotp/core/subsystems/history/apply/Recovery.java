@@ -2,27 +2,40 @@ package rotp.core.subsystems.history.apply;
 
 import javax.annotation.Nullable;
 
-/** One broken inverse must not prevent the remaining independent inverses from running. */
+/** One broken inverse must not prevent the remaining independent inverses from running, whatever it broke with. */
 public final class Recovery {
-	@Nullable private RuntimeException first;
+	/** The first failure with all others in it, or null. An {@link Error} goes before any exception. */
+	@Nullable private Throwable failure;
 
 	public void attempt(Runnable inverse) {
 		try {
 			inverse.run();
 		}
-		catch (RuntimeException failure) {
-			if (first == null) {
-				first = failure;
+		catch (RuntimeException | Error next) {
+			if (failure == null) {
+				failure = next;
 			}
-			else if (first != failure) {
-				first.addSuppressed(failure);
+			else if (next instanceof Error && !(failure instanceof Error)) {
+				next.addSuppressed(failure);
+				failure = next;
+			}
+			else if (failure != next) {
+				failure.addSuppressed(next);
 			}
 		}
 	}
 
+	@Nullable
+	public Throwable failure() {
+		return failure;
+	}
+
 	public void throwIfFailed() {
-		if (first != null) {
-			throw first;
+		if (failure instanceof Error error) {
+			throw error;
+		}
+		if (failure != null) {
+			throw (RuntimeException) failure;
 		}
 	}
 }

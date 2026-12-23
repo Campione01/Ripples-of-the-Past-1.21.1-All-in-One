@@ -19,9 +19,14 @@ import net.minecraft.server.level.ServerLevel;
  * {@link rotp.core.api.time.TimeImmunities} rule exempts from a rewind, or a container with something in it; players are
  * moved out of blocks that come back where they stand and otherwise not changed.</p>
  *
+ * <p>What there is only once is not brought a second time: a disc with somebody's Stand on it, in whatever it lay, and
+ * the Stand of a creature that comes back while a disc or a player has it. What the game or another mod does not take
+ * stays as it is, and the rest is written all the same.</p>
+ *
  * <p>Notes and writes are saved with the world, each in a file of its own, with the {@link AreaLabel} the add-on gave
- * them. A write that a crash interrupts before the world is saved is finished at the next start. A whole-world rewind to
- * a moment before a write forgets that write; notes stay.</p>
+ * them. A write that a crash interrupts before the world is saved is finished at the next start, but for containers the
+ * crash has brought back with something in them. A whole-world rewind to a moment before a write forgets that write;
+ * notes stay.</p>
  *
  * <p>Every method must be called on the server thread; on another thread, or for a server that is not running, a request
  * is refused, a list is empty and a question is answered with false. Advertised as

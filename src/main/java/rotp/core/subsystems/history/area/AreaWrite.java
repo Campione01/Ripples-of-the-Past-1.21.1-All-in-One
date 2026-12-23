@@ -13,6 +13,8 @@ import org.slf4j.Logger;
 
 import com.mojang.logging.LogUtils;
 
+import it.unimi.dsi.fastutil.longs.LongSet;
+
 import rotp.core.api.history.AreaRefusal;
 import rotp.core.api.rollback.AtomicRollbackJournal;
 import rotp.core.powersystem.standpower.StandPower;
@@ -79,7 +81,7 @@ final class AreaWrite {
 			beings.removals.add(new EntityWork.Removal(entity, image));
 			exchanged.add(entity);
 		});
-		delta.beingsAfter().forEach((uuid, image) -> beings.creations.add(new EntityWork.Creation(uuid, image, null)));
+		delta.beingsAfter().forEach((uuid, image) -> beings.creations.add(AreaCopies.creation(uuid, image)));
 		for (AreaChange.PlayerChange player : change.players()) {
 			exchanged.add(requirePlayer(player.uuid()));
 		}
@@ -106,21 +108,45 @@ final class AreaWrite {
 		this.steps = List.copyOf(all);
 	}
 
-	/** @return {@link AreaRefusal#NONE}, or that it failed and how far the world is as before */
+	/**
+	 * An {@link Error} on the way is thrown on once everything is taken back: the game comes down with it, and saves the
+	 * world as it is then.
+	 *
+	 * @return {@link AreaRefusal#NONE}, or that it failed and how far the world is as before; {@link NotTaken#add} says
+	 *         whether it is worth another try
+	 */
 	AreaRefusal apply() {
-		AtomicRollbackJournal.Outcome outcome;
+		AtomicRollbackJournal.Outcome outcome = null;
+		Error error = null;
+		Recovery recovery = new Recovery();
 		runtime.beginApply();
 		try {
 			outcome = AtomicRollbackJournal.apply(steps);
+		}
+		catch (Error broken) {
+			// the journal runs no inverse for an error
+			error = broken;
+			takeStepsBack(recovery);
 		}
 		finally {
 			runtime.endApply();
 		}
 		applySerial = runtime.applySerial();
+		if (error != null) {
+			LOGGER.error("Area write in {} met an error and is taken back", level.dimension().location(), error);
+			finishTakingBack(recovery);
+			throw error;
+		}
 		if (outcome.applied()) {
 			return AreaRefusal.NONE;
 		}
-		LOGGER.error("Area write in {} failed and was taken back", level.dimension().location(), outcome.failure());
+		if (beings.notTaken.isEmpty() && blocks.notTaken().isEmpty()) {
+			LOGGER.error("Area write in {} failed and was taken back", level.dimension().location(), outcome.failure());
+		}
+		else {
+			LOGGER.info("Area write in {}: {} creatures or things and {} blocks were not taken; they are left out",
+					level.dimension().location(), beings.notTaken.size(), blocks.notTaken().size());
+		}
 		for (AtomicRollbackJournal.InverseFailure failure : outcome.inverseFailures()) {
 			LOGGER.error("Area write: the inverse of {} failed", failure.entryId(), failure.failure());
 		}
@@ -152,23 +178,55 @@ final class AreaWrite {
 		Recovery recovery = new Recovery();
 		runtime.beginApply();
 		try {
-			for (int index = steps.size() - 1; index >= 0; index--) {
-				recovery.attempt(steps.get(index).inverse());
-			}
+			takeStepsBack(recovery);
 		}
 		finally {
 			runtime.endApply();
 		}
+		boolean restored = finishTakingBack(recovery);
+		if (recovery.failure() instanceof Error error) {
+			throw error;
+		}
+		return restored;
+	}
+
+	/** Every inverse, the last step's first. One whose step has not run finds nothing to take back. */
+	private void takeStepsBack(Recovery recovery) {
+		for (int index = steps.size() - 1; index >= 0; index--) {
+			recovery.attempt(steps.get(index).inverse());
+		}
+	}
+
+	/** @return whether the world is as it was before the write; the log says what is not */
+	private boolean finishTakingBack(Recovery recovery) {
 		boolean restored = callStandsOut();
-		try {
-			recovery.throwIfFailed();
+		if (recovery.failure() == null) {
 			return restored;
 		}
-		catch (RuntimeException exception) {
-			LOGGER.error("Area write in {} could be taken back only in part", level.dimension().location(), exception);
-			safely("showing the blocks", () -> AreaClients.show(change.chunks(), delta));
-			return false;
+		LOGGER.error("Area write in {} could be taken back only in part", level.dimension().location(), recovery.failure());
+		// whatever the place holds now, the players around have to see that
+		safely("showing the blocks", () -> AreaClients.show(change.chunks(), delta));
+		return false;
+	}
+
+	/** After {@link #apply} failed: the creatures and things that were not taken, and whoever rides them. */
+	Set<UUID> beingsNotTaken() {
+		Set<UUID> all = new LinkedHashSet<>(beings.notTaken.keySet());
+		boolean more = !all.isEmpty();
+		while (more) {
+			more = false;
+			for (Map.Entry<UUID, EntityImage> being : delta.beingsAfter().entrySet()) {
+				if (all.contains(being.getValue().vehicle())) {
+					more |= all.add(being.getKey());
+				}
+			}
 		}
+		return all;
+	}
+
+	/** After {@link #apply} failed: the cells whose block broke, by packed position. */
+	LongSet cellsNotTaken() {
+		return blocks.notTaken();
 	}
 
 	// ---- the steps

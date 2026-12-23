@@ -1,5 +1,6 @@
 package rotp.core.subsystems.history.area;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -11,6 +12,8 @@ import java.util.function.Predicate;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
 
 import rotp.core.api.history.AreaCounts;
 import rotp.core.api.history.AreaRules;
@@ -49,13 +52,15 @@ final class RecordPlans {
 	 * @param gameTime when the write was made
 	 * @param older    earlier writes that share cells with it, the newest first: where one of them was undone since, the
 	 *                 state before this write is no longer the one to go back to, but the one before that older write
+	 * @param without  what an earlier try of the same undo was refused
 	 */
 	static AreaChange undo(AreaChunks chunks, AreaDelta written, long gameTime, List<Older> older, AreaRules rules,
-			boolean forWrite) {
+			NotTaken without, boolean forWrite) {
 		ServerLevel level = chunks.level;
 		HolderLookup.Provider registries = level.registryAccess();
 		Long2ObjectMap<CompoundTag> data = new Long2ObjectOpenHashMap<>();
-		AreaPlanner planner = new AreaPlanner(chunks, rules, gameTime, pos -> false, pos -> data.get(pos.asLong()), forWrite);
+		AreaPlanner planner = new AreaPlanner(chunks, rules, gameTime, pos -> false, pos -> data.get(pos.asLong()), without,
+				forWrite);
 		StateTraits traits = new StateTraits();
 		for (ChunkDelta cells : written.cells()) {
 			LevelChunk chunk = chunks.at(cells.chunk);
@@ -84,10 +89,16 @@ final class RecordPlans {
 			}
 		}
 		written.beingsBefore().forEach((uuid, image) -> {
-			if (!written.beingsAfter().containsKey(uuid) && level.getEntity(uuid) == null
-					&& !TimeImmunities.exemptFromRewind(level, uuid, gameTime)
-					&& (!forWrite || AreaCopies.canMake(level.getServer(), image))) {
-				planner.bring(uuid, image);
+			if (written.beingsAfter().containsKey(uuid) || level.getEntity(uuid) != null
+					|| TimeImmunities.exemptFromRewind(level, uuid, gameTime)) {
+				return;
+			}
+			EntityImage comes = without.contains(uuid) ? null : AreaCopies.returning(level, image);
+			if (comes != null) {
+				planner.bring(uuid, comes);
+			}
+			else {
+				planner.beingsLeft++;
 			}
 		});
 		return planner.finish(written.ticksBefore());
@@ -113,16 +124,23 @@ final class RecordPlans {
 
 	/**
 	 * What a crash kept from being saved: the parts of the write that lie in chunks the game read back as they were
-	 * before it.
+	 * before it. A block with something in it stays with all it holds: the write changed none that held anything, so
+	 * these things are there because the crash has brought them back.
 	 *
-	 * @param behind whether a chunk was saved last before the write
+	 * @param behind  whether a chunk was saved last before the write
+	 * @param late    whether people have been there since the crash: what they changed stays, no creature that is there is
+	 *                exchanged, and none is brought that may be somewhere
+	 * @param without what an earlier try of the same completion was refused
 	 */
-	static AreaChange completion(AreaChunks chunks, AreaDelta written, Predicate<ChunkPos> behind) {
+	static AreaChange completion(AreaChunks chunks, AreaDelta written, Predicate<ChunkPos> behind, boolean late,
+			NotTaken without) {
 		ServerLevel level = chunks.level;
+		Staying staying = new Staying(chunks, written, behind, late, without);
 		List<ChunkDelta> cells = new ArrayList<>();
 		List<AreaCopies.Made> fills = new ArrayList<>();
 		Long2ObjectMap<CompoundTag> dataBefore = new Long2ObjectLinkedOpenHashMap<>();
 		Long2ObjectMap<CompoundTag> dataAfter = new Long2ObjectLinkedOpenHashMap<>();
+		int changed = 0;
 		for (ChunkDelta part : written.cells()) {
 			if (!behind.test(part.chunk)) {
 				continue;
@@ -131,7 +149,7 @@ final class RecordPlans {
 			ChunkDelta open = new ChunkDelta(part.chunk, part.minBuildHeight);
 			for (int index = 0; index < part.size(); index++) {
 				BlockPos pos = part.pos(index);
-				if (level.isOutsideBuildHeight(pos)) {
+				if (level.isOutsideBuildHeight(pos) || staying.contains(pos)) {
 					continue;
 				}
 				BlockState now = chunk.getBlockState(pos);
@@ -155,29 +173,119 @@ final class RecordPlans {
 				}
 			}
 			cells.add(open);
+			changed += open.size();
 		}
-		Long2ObjectMap<ChunkDelta> byChunk = written.byChunk();
-		Predicate<BlockPos> settled = pos -> {
-			ChunkDelta part = byChunk.get(ChunkPos.asLong(pos));
-			return part != null && part.indexOf(pos) >= 0;
-		};
+		Predicate<BlockPos> settled = pos -> staying.isOfWrite(pos) && !staying.contains(pos);
 		Predicate<BlockPos> open = pos -> behind.test(new ChunkPos(pos)) && settled.test(pos);
+
 		Map<UUID, EntityImage> take = new LinkedHashMap<>();
-		written.beingsBefore().forEach((uuid, image) -> {
-			Entity present = level.getEntity(uuid);
-			EntityImage now = present != null && behind.test(new ChunkPos(image.chunk())) ? AreaCopies.take(present) : null;
-			if (now != null) {
-				take.put(uuid, now);
-			}
-		});
 		Map<UUID, EntityImage> bring = new LinkedHashMap<>();
-		written.beingsAfter().forEach((uuid, image) -> {
-			if (behind.test(new ChunkPos(image.chunk())) && (take.containsKey(uuid) || level.getEntity(uuid) == null)) {
-				bring.put(uuid, image);
+		Predicate<EntityImage> isBehind = image -> image != null && behind.test(new ChunkPos(image.chunk()));
+		int beingsLeft = 0;
+		for (Map.Entry<UUID, EntityImage> being : written.beingsAfter().entrySet()) {
+			UUID uuid = being.getKey();
+			boolean isMissing = isBehind.test(being.getValue());
+			Entity present = level.getEntity(uuid);
+			EntityImage body = null;
+			if (present == null) {
+				if (!isMissing || late && !NotedBeings.isGone(level.getServer(), uuid)) {
+					continue;
+				}
 			}
-		});
+			else {
+				// if both were saved, the one before the write and the one after it, the game kept whichever it met first
+				boolean isOld = isBehind.test(written.beingsBefore().get(uuid)) && (isMissing || !present.isAlive());
+				body = isOld && !late ? AreaCopies.take(present) : null;
+				if (body == null) {
+					continue;
+				}
+			}
+			EntityImage comes = without.contains(uuid) ? null : AreaCopies.returning(level, being.getValue());
+			if (comes == null) {
+				beingsLeft++;
+				continue;
+			}
+			if (body != null) {
+				take.put(uuid, body);
+			}
+			bring.put(uuid, comes);
+		}
+		if (!late) {
+			written.beingsBefore().forEach((uuid, image) -> {
+				Entity present = written.beingsAfter().containsKey(uuid) || !isBehind.test(image) ? null : level.getEntity(uuid);
+				EntityImage body = present != null ? AreaCopies.take(present) : null;
+				if (body != null) {
+					take.put(uuid, body);
+				}
+			});
+		}
 		AreaDelta delta = new AreaDelta(List.copyOf(cells), dataBefore, dataAfter,
 				DueTicks.read(level, chunks.all(), open), written.ticksAfter().only(open), take, bring);
-		return new AreaChange(chunks, delta, List.copyOf(fills), List.of(), Set.of(), open, settled, AreaCounts.NONE);
+		return new AreaChange(chunks, delta, List.copyOf(fills), List.of(), Set.of(), open, settled,
+				new AreaCounts(changed, 0, staying.cells.size(), staying.containers, 0, Map.of(), beingsLeft));
+	}
+
+	/**
+	 * The cells of an interrupted write that stay as they are now, and with each of them the other part of a block that
+	 * would stand there by half then.
+	 */
+	private static final class Staying {
+		private final Long2ObjectMap<ChunkDelta> written;
+		private final StateTraits traits = new StateTraits();
+		private final LongSet cells = new LongOpenHashSet();
+		private int containers;
+
+		private Staying(AreaChunks chunks, AreaDelta delta, Predicate<ChunkPos> behind, boolean late, NotTaken without) {
+			written = delta.byChunk();
+			ServerLevel level = chunks.level;
+			ArrayDeque<BlockPos> found = new ArrayDeque<>();
+			for (ChunkDelta part : delta.cells()) {
+				if (!behind.test(part.chunk)) {
+					continue;
+				}
+				LevelChunk chunk = chunks.at(part.chunk);
+				for (int index = 0; index < part.size(); index++) {
+					BlockPos pos = part.pos(index);
+					if (level.isOutsideBuildHeight(pos)) {
+						continue;
+					}
+					BlockState now = chunk.getBlockState(pos);
+					boolean filled = now.hasBlockEntity() && AreaContents.isFilled(level, chunk, pos, now);
+					if (filled) {
+						containers++;
+					}
+					if (filled || without.contains(pos)
+							|| late && !isSame(now, part.before(index)) && !isSame(now, part.after(index))) {
+						found.add(pos);
+					}
+				}
+			}
+			BlockPos pos;
+			while ((pos = found.poll()) != null) {
+				if (!cells.add(pos.asLong())) {
+					continue;
+				}
+				ChunkDelta part = written.get(ChunkPos.asLong(pos));
+				BlockState becomes = part.after(part.indexOf(pos));
+				for (BlockPos other : new BlockPos[] {AreaHalves.other(pos, becomes), AreaHalves.other(pos, chunks.state(pos))}) {
+					if (other != null && isOfWrite(other) && behind.test(new ChunkPos(other))) {
+						found.add(other);
+					}
+				}
+			}
+		}
+
+		private boolean isSame(BlockState one, BlockState other) {
+			return traits.of(one).atRest() == traits.of(other).atRest() || one.isAir() && other.isAir();
+		}
+
+		private boolean isOfWrite(BlockPos pos) {
+			ChunkDelta part = written.get(ChunkPos.asLong(pos));
+			return part != null && part.indexOf(pos) >= 0;
+		}
+
+		private boolean contains(BlockPos pos) {
+			return cells.contains(pos.asLong());
+		}
 	}
 }

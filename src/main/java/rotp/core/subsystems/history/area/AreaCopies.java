@@ -1,7 +1,7 @@
 package rotp.core.subsystems.history.area;
 
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.List;
+import java.util.UUID;
 
 import javax.annotation.Nullable;
 
@@ -13,18 +13,22 @@ import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.history.apply.BlockWork;
 import rotp.core.subsystems.history.apply.EntityWork;
 import rotp.core.subsystems.history.apply.PlayerWork;
+import rotp.core.subsystems.history.image.AttachmentHistory;
 import rotp.core.subsystems.history.image.EntityImage;
 import rotp.core.subsystems.history.image.EntityImages;
-import rotp.core.subsystems.history.image.StandProofHistory;
+import rotp.core.subsystems.history.image.TagBytes;
+import rotp.core.subsystems.uniqueness.StandUniqueness;
+import rotp.core.util.mod.LogOnce;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Clearable;
 import net.minecraft.world.RandomizableContainer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.decoration.HangingEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -39,15 +43,13 @@ import net.minecraft.world.level.chunk.LevelChunk;
  */
 final class AreaCopies {
 	private static final Logger LOGGER = LogUtils.getLogger();
-	/** Blocks and creatures whose failure was logged: one line for each kind says enough. */
-	private static final Set<Object> REPORTED = ConcurrentHashMap.newKeySet();
 
 	private AreaCopies() {}
 
+	/** @param kind the kind of block or creature: one line for each says enough */
 	static void reportOnce(Object kind, String what, @Nullable RuntimeException exception) {
-		if (REPORTED.add(kind)) {
-			LOGGER.warn("Area history: {} {}; this is logged once for its kind", kind, what, exception);
-		}
+		LogOnce.warn(LOGGER, List.of(kind, what), "Area history: {} {}; this is logged once for its kind", kind, what,
+				exception);
 	}
 
 	// ---- what a block holds
@@ -64,13 +66,12 @@ final class AreaCopies {
 		}
 	}
 
-	/** {@link #take}, without the things no rewind may bring a second time. */
+	/** {@link #take}, without the stacks there is only one of: a note may be written back any number of times. */
 	@Nullable
 	static CompoundTag takeForNote(LevelChunk chunk, BlockPos pos) {
 		CompoundTag copy = take(chunk, pos);
-		HolderLookup.Provider registries = chunk.getLevel().registryAccess();
-		if (copy != null && StandProofHistory.hasProtectedContents(copy, registries)) {
-			StandProofHistory.restoreSlots(copy, new CompoundTag(), registries);
+		if (copy != null) {
+			SingleStacks.takeOut(copy);
 		}
 		return copy;
 	}
@@ -145,20 +146,73 @@ final class AreaCopies {
 		return EntityImages.image(entity);
 	}
 
-	/** Whether the copy can still be made into a creature or thing: its mod may be gone, or may refuse it. */
-	static boolean canMake(MinecraftServer server, EntityImage copy) {
+	/** {@link #take(Entity)}, without the stacks there is only one of. */
+	@Nullable
+	static EntityImage takeForNote(Entity entity) {
+		CompoundTag copy = EntityImages.save(entity);
+		if (copy == null) {
+			return null;
+		}
+		SingleStacks.takeOut(copy);
+		return EntityImages.image(entity, copy);
+	}
+
+	/**
+	 * The copy as somebody who is gone can come back now: without a Stand that a disc or a player has by now. Null if
+	 * nothing can be made of it any more, or if something else hangs where it hung; the game would let one of the two
+	 * fall.
+	 */
+	@Nullable
+	static EntityImage returning(ServerLevel level, EntityImage copy) {
 		try {
-			return EntityImages.create(copy, server, -1L, null, null) != null;
+			CompoundTag saved = copy.data().decode();
+			EntityImage comes = StandUniqueness.takeOutStandsHeldElsewhere(level.getServer(), saved)
+					? new EntityImage(TagBytes.of(saved), copy.dimension(), copy.vehicle(), copy.chunk()) : copy;
+			Entity made = EntityImages.create(comes, level.getServer(), -1L, null, null);
+			return made != null && !(made instanceof HangingEntity && isHungOver(level, made)) ? comes : null;
 		}
 		catch (RuntimeException exception) {
-			reportOnce(copy.data().decode().getString("id"), "cannot be made from its copy and is left out", exception);
-			return false;
+			reportOnce(kindOf(copy), "cannot be made from its copy and is left out", exception);
+			return null;
 		}
 	}
 
-	/** Takes out who goes and puts in who comes. Throws if one of them cannot; {@link #undoExchange} then takes it back. */
+	private static boolean isHungOver(ServerLevel level, Entity hanging) {
+		return !level.getEntities(hanging, hanging.getBoundingBox(), other -> other instanceof HangingEntity).isEmpty();
+	}
+
+	private static String kindOf(EntityImage copy) {
+		return copy.data().decode().getString("id");
+	}
+
+	/** Who comes keeps of the copy also what a rewind leaves as it is now: nobody else has it any more. */
+	static EntityWork.Creation creation(UUID uuid, EntityImage copy) {
+		return new EntityWork.Creation(uuid, copy, AttachmentHistory.keptEntityData(copy.data().decode()));
+	}
+
+	/**
+	 * Takes out who goes and puts in who comes. Throws if somebody cannot, and names in the plan all who were not taken;
+	 * {@link #undoExchange} then takes it back.
+	 */
 	static void exchange(HistoryRuntime runtime, EntityWork.Plan plan, long epoch) {
-		EntityWork.apply(runtime, plan, epoch);
+		plan.stopsAtFirst = false;
+		try {
+			EntityWork.apply(runtime, plan, epoch);
+		}
+		finally {
+			for (EntityWork.Creation creation : plan.creations) {
+				reportRefusal(creation, plan.notTaken.get(creation.uuid()),
+						"was not taken by the game or by another mod and is left out");
+				reportRefusal(creation, plan.notSeated.get(creation.uuid()),
+						"was not let back on what it rode and stays beside it");
+			}
+		}
+	}
+
+	private static void reportRefusal(EntityWork.Creation creation, @Nullable RuntimeException why, String what) {
+		if (why != null) {
+			reportOnce(kindOf(creation.image()), what, why);
+		}
 	}
 
 	static void undoExchange(HistoryRuntime runtime, EntityWork.Plan plan) {

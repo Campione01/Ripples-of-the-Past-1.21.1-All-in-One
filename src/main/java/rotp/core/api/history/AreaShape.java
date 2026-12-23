@@ -13,7 +13,8 @@ import net.minecraft.world.phys.AABB;
  * A place in a level: an upright cylinder of blocks. A block belongs to it if its column is at most
  * {@code radiusBlocks} away from the centre's column and it lies at most {@code upBlocks} above and
  * {@code downBlocks} below the centre. Whoever stands with their feet in such a block is in the place.
- * Knows no level and may be used on both sides.
+ * Knows no level and may be used on both sides. A place is written within one tick, so it holds at most
+ * {@link #MAX_CELLS} blocks; a larger one cannot be made.
  *
  * @param centre       the middle block
  * @param radiusBlocks from 0 to {@link #MAX_RADIUS_BLOCKS}
@@ -23,12 +24,24 @@ import net.minecraft.world.phys.AABB;
 public record AreaShape(BlockPos centre, int radiusBlocks, int upBlocks, int downBlocks) {
 	public static final int MAX_RADIUS_BLOCKS = 64;
 	public static final int MAX_HEIGHT_BLOCKS = 384;
+	/** Just enough for {@link #around} with a radius of 48 blocks, the largest place whose write was measured. */
+	public static final int MAX_CELLS = 700_000;
 
 	public AreaShape {
 		centre = Objects.requireNonNull(centre, "centre").immutable();
 		requireWithin("radiusBlocks", radiusBlocks, MAX_RADIUS_BLOCKS);
 		requireWithin("upBlocks", upBlocks, MAX_HEIGHT_BLOCKS);
 		requireWithin("downBlocks", downBlocks, MAX_HEIGHT_BLOCKS);
+		requireWithin("The number of blocks", cells(radiusBlocks, upBlocks, downBlocks), MAX_CELLS);
+	}
+
+	/** How many blocks a place of this size holds; more than {@link #MAX_CELLS} are too many. */
+	public static int cells(int radiusBlocks, int upBlocks, int downBlocks) {
+		int columns = 0;
+		for (int dx = -radiusBlocks; dx <= radiusBlocks; dx++) {
+			columns += 2 * (int) Math.sqrt(radiusBlocks * radiusBlocks - dx * dx) + 1;
+		}
+		return columns * (upBlocks + 1 + downBlocks);
 	}
 
 	private static void requireWithin(String name, int blocks, int most) {

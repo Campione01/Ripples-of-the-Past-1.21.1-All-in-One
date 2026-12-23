@@ -78,6 +78,8 @@ public final class AreaRuntime {
 	@Nullable private Open open;
 	/** Written chunks that have not been saved since. */
 	private final Map<ResourceKey<Level>, LongSet> unsaved = new HashMap<>();
+	/** Who logged in and may be in a block that was written while they were away; see {@link #playerLoggedIn}. */
+	private final Set<UUID> arrivals = new LinkedHashSet<>();
 
 	public AreaRuntime(HistoryRuntime runtime) {
 		this.runtime = runtime;
@@ -115,6 +117,47 @@ public final class AreaRuntime {
 		if (completion != null && completion.tick()) {
 			completion = null;
 		}
+		if (!arrivals.isEmpty()) {
+			arrivals.removeIf(this::hasRoom);
+		}
+	}
+
+	/** The server has stopped and saved the world for the last time. */
+	public void stopped() {
+		records.retryDeletes();
+		records.worldSaved((dimension, chunk) -> {
+			LongSet waiting = unsaved.get(dimension);
+			return waiting != null && waiting.contains(chunk.toLong());
+		});
+	}
+
+	/**
+	 * A write moves everybody out of the blocks it puts, but who was away then would log in inside them, and the game
+	 * leaves them there to suffocate.
+	 */
+	public void playerLoggedIn(ServerPlayer player) {
+		if (records.any()) {
+			arrivals.add(player.getUUID());
+		}
+	}
+
+	/** Whether nothing is left to do for somebody who logged in: they stand free now, or have left again. */
+	private boolean hasRoom(UUID id) {
+		ServerPlayer player = runtime.server.getPlayerList().getPlayer(id);
+		if (player == null || player.isSpectator() || !records.covers(player.level().dimension(), player.blockPosition())) {
+			return true;
+		}
+		if (!player.serverLevel().isPositionEntityTicking(player.blockPosition())) {
+			return false;
+		}
+		try {
+			AreaRoom.free(player.serverLevel(), player.getRootVehicle());
+		}
+		catch (RuntimeException exception) {
+			LOGGER.error("{} may be inside a block of an area write and could not be moved out of it",
+					player.getScoreboardName(), exception);
+		}
+		return true;
 	}
 
 	/** A piece of safe-point work is over: the write it made stands from here on. */
@@ -248,10 +291,10 @@ public final class AreaRuntime {
 
 	public AreaPlan planNote(UUID id, AreaRules rules) {
 		requireLoaded();
-		return plan(id, notes::header, null, (header, chunks, forWrite) -> {
+		return plan(id, notes::header, null, (header, chunks, without, forWrite) -> {
 			NoteBody body = notes.body(header);
 			return body != null ? body.plan(chunks, header.entry().shape(), header.entry().gameTime(),
-					uuid -> NotedBeings.isGone(runtime.server, uuid), rules, forWrite) : null;
+					uuid -> NotedBeings.isGone(runtime.server, uuid), rules, without, forWrite) : null;
 		});
 	}
 
@@ -269,10 +312,10 @@ public final class AreaRuntime {
 
 	public AreaPlan planUndo(UUID id, AreaRules rules) {
 		requireLoaded();
-		return plan(id, records::undoable, id, (header, chunks, forWrite) -> {
+		return plan(id, records::undoable, id, (header, chunks, without, forWrite) -> {
 			AreaDelta written = records.body(id);
 			return written != null ? RecordPlans.undo(chunks, written, header.entry().gameTime(),
-					records.olderThan(header), rules, forWrite) : null;
+					records.olderThan(header), rules, without, forWrite) : null;
 		});
 	}
 
@@ -280,7 +323,7 @@ public final class AreaRuntime {
 	private interface Planner {
 		/** Null if the file of the note or write cannot be used. */
 		@Nullable
-		AreaChange plan(AreaHeader header, AreaChunks chunks, boolean forWrite);
+		AreaChange plan(AreaHeader header, AreaChunks chunks, NotTaken without, boolean forWrite);
 	}
 
 	private AreaPlan plan(UUID id, Function<UUID, AreaHeader> find, @Nullable UUID undoes, Planner planner) {
@@ -288,7 +331,7 @@ public final class AreaRuntime {
 		if (header == null) {
 			return refused(AreaRefusal.UNKNOWN_ID);
 		}
-		return new PlannedWrite(this, header.entry(), undoes, forWrite -> {
+		return new PlannedWrite(this, header.entry(), undoes, (without, forWrite) -> {
 			// it may have been forgotten or undone since the first look
 			if (find.apply(id) == null) {
 				return Planned.refused(AreaRefusal.UNKNOWN_ID);
@@ -305,7 +348,7 @@ public final class AreaRuntime {
 				return Planned.refused(AreaRefusal.NOT_LOADED);
 			}
 			try {
-				AreaChange change = planner.plan(header, chunks, forWrite);
+				AreaChange change = planner.plan(header, chunks, without, forWrite);
 				return change != null ? Planned.of(change) : Planned.refused(AreaRefusal.UNREADABLE);
 			}
 			catch (RuntimeException exception) {
@@ -349,41 +392,53 @@ public final class AreaRuntime {
 			return AreaWritten.refused(refusal);
 		}
 		ServerLevel level = runtime.server.getLevel(plan.dimension);
-		if (level != null) {
+		if (level != null && !playersInMenus(level, plan.shape).isEmpty()) {
+			// nobody is thrown out of a menu for a write that does not happen
+			AreaRefusal now = plan.planner.look().refusal();
+			if (now != AreaRefusal.NONE) {
+				return AreaWritten.refused(now);
+			}
 			closeMenus(level, plan.shape);
 		}
-		Planned planned = plan.planner.plan(true);
-		AreaChange change = planned.change();
-		if (change == null) {
-			return AreaWritten.refused(planned.refusal());
+		NotTaken without = new NotTaken();
+		while (true) {
+			Planned planned = plan.planner.plan(without, true);
+			AreaChange change = planned.change();
+			if (change == null) {
+				// after a try, nothing is left to do but what was refused
+				return AreaWritten.refused(without.isEmpty() ? planned.refusal() : AreaRefusal.FAILED);
+			}
+			AreaRecords.Prepared prepared;
+			AreaWrite write;
+			try {
+				prepared = records.prepare(label, plan.shape, change, plan.undoes);
+				write = new AreaWrite(runtime, change, prepared.step());
+			}
+			catch (RuntimeException exception) {
+				LOGGER.error("Area write {} of {} could not be prepared; nothing was changed", label.id(), label.source(),
+						exception);
+				return AreaWritten.refused(AreaRefusal.FAILED);
+			}
+			AreaRefusal result = write.apply();
+			if (result == AreaRefusal.NONE) {
+				open = new Open(change.chunks(), write, prepared);
+				return new AreaWritten(AreaRefusal.NONE, change.counts());
+			}
+			if (result != AreaRefusal.FAILED || !without.add(write)) {
+				return AreaWritten.refused(result);
+			}
 		}
-		AreaRecords.Prepared prepared;
-		AreaWrite write;
-		try {
-			prepared = records.prepare(label, plan.shape, change, plan.undoes);
-			write = new AreaWrite(runtime, change, prepared.step());
-		}
-		catch (RuntimeException exception) {
-			LOGGER.error("Area write {} of {} could not be prepared; nothing was changed", label.id(), label.source(),
-					exception);
-			return AreaWritten.refused(AreaRefusal.FAILED);
-		}
-		AreaRefusal result = write.apply();
-		if (result != AreaRefusal.NONE) {
-			return AreaWritten.refused(result);
-		}
-		open = new Open(change.chunks(), write, prepared);
-		return new AreaWritten(AreaRefusal.NONE, change.counts());
+	}
+
+	private static List<ServerPlayer> playersInMenus(ServerLevel level, AreaShape shape) {
+		AABB reach = shape.bounds().inflate(MENU_REACH_BLOCKS);
+		return level.players().stream()
+				.filter(player -> player.containerMenu != player.inventoryMenu && reach.contains(player.position())).toList();
 	}
 
 	/** What somebody is moving between a container of the place and themselves comes to rest first. */
 	void closeMenus(ServerLevel level, AreaShape shape) {
-		AABB reach = shape.bounds().inflate(MENU_REACH_BLOCKS);
-		for (ServerPlayer player : List.copyOf(level.players())) {
-			if (player.containerMenu != player.inventoryMenu && reach.contains(player.position())) {
-				player.closeContainer();
-			}
-		}
+		playersInMenus(level, shape).forEach(ServerPlayer::closeContainer);
 	}
 
 	public boolean takeBack(UUID id) {

@@ -31,8 +31,16 @@ final class PlannedWrite implements AreaPlan {
 
 	@FunctionalInterface
 	interface Planner {
-		/** @param forWrite whether the plan is written right afterwards; otherwise only its counts are needed */
-		Planned plan(boolean forWrite);
+		/**
+		 * @param without  what an earlier try of the same write was refused
+		 * @param forWrite whether the plan is written right afterwards; otherwise only its counts are needed
+		 */
+		Planned plan(NotTaken without, boolean forWrite);
+
+		/** What would change now, for somebody who only wants to know. */
+		default Planned look() {
+			return plan(new NotTaken(), false);
+		}
 	}
 
 	/** A plan that never came to be. */
@@ -64,7 +72,7 @@ final class PlannedWrite implements AreaPlan {
 		this.shape = place.shape();
 		this.undoes = undoes;
 		this.planner = planner;
-		Planned first = planner.plan(false);
+		Planned first = planner.look();
 		this.refusal = first.refusal();
 		this.counts = first.change() != null ? first.change().counts() : AreaCounts.NONE;
 	}

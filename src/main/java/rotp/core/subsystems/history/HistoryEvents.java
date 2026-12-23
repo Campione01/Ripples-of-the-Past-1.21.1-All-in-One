@@ -226,10 +226,13 @@ public final class HistoryEvents {
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public static void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
-		if ((HistoryRuntime.anySession || PendingStore.anyPlayer) && event.getEntity() instanceof ServerPlayer player) {
+		if (event.getEntity() instanceof ServerPlayer player) {
 			HistoryRuntime runtime = HistoryRuntime.of(player.getServer());
 			if (runtime != null) {
-				runtime.playerLoggedIn(player);
+				if (HistoryRuntime.anySession || PendingStore.anyPlayer) {
+					runtime.playerLoggedIn(player);
+				}
+				runtime.areas.playerLoggedIn(player);
 			}
 		}
 	}

@@ -31,6 +31,8 @@ import net.minecraft.world.level.ChunkPos;
  */
 record AreaHeader(AreaEntry entry, long number, @Nullable UUID undoes, List<ChunkPos> chunks, Set<UUID> beings,
 		int dataVersion) {
+	/** Of this mod's own files, header and body alike; another number than this one cannot be read. */
+	private static final int FORMAT = 1;
 
 	UUID id() {
 		return entry.label().id();
@@ -44,6 +46,7 @@ record AreaHeader(AreaEntry entry, long number, @Nullable UUID undoes, List<Chun
 		AreaLabel label = entry.label();
 		AreaShape shape = entry.shape();
 		CompoundTag saved = new CompoundTag();
+		saved.putInt("format", FORMAT);
 		saved.putInt("dataVersion", dataVersion);
 		saved.putUUID("id", label.id());
 		saved.putString("source", label.source().toString());
@@ -67,8 +70,11 @@ record AreaHeader(AreaEntry entry, long number, @Nullable UUID undoes, List<Chun
 		return saved;
 	}
 
-	/** Throws an unchecked exception for anything that is not a whole header. */
+	/** Throws an unchecked exception for anything that is not a whole header of this format. */
 	static AreaHeader load(CompoundTag saved) {
+		if (saved.getInt("format") != FORMAT) {
+			throw new IllegalArgumentException("Format " + saved.getInt("format") + " instead of " + FORMAT);
+		}
 		AreaLabel label = new AreaLabel(saved.getUUID("id"), ResourceLocation.parse(saved.getString("source")),
 				saved.hasUUID("owner") ? saved.getUUID("owner") : null, saved.getCompound("memo"));
 		AreaShape shape = new AreaShape(BlockPos.of(saved.getLong("centre")), saved.getInt("radiusBlocks"),

@@ -121,7 +121,7 @@ final class AreaContents {
 	private static boolean holdsStack(Tag tag) {
 		if (tag instanceof CompoundTag compound) {
 			if (compound.contains(ID_TAG, Tag.TAG_STRING)
-					&& AMOUNT_TAGS.stream().anyMatch(amount -> compound.getInt(amount) > 0)) {
+					&& AMOUNT_TAGS.stream().anyMatch(amount -> compound.getLong(amount) > 0L)) {
 				return true;
 			}
 			for (String key : compound.getAllKeys()) {

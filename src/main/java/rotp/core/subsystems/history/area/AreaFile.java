@@ -42,7 +42,7 @@ final class AreaFile {
 			return AreaHeader.load(NbtIo.read(in, NbtAccounter.unlimitedHeap()));
 		}
 		catch (RuntimeException exception) {
-			throw new IOException("Damaged header in " + file, exception);
+			throw new IOException("Damaged or unknown header in " + file, exception);
 		}
 	}
 

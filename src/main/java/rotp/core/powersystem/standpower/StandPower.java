@@ -1552,6 +1552,18 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		temporaryStandLoan = NBTUtil.getCompoundOptional(nbt, "TemporaryStandLoan")
 				.flatMap(TemporaryStandLoan::load).orElse(null);
 	}
+
+	/**
+	 * Takes the Stand out of a creature's saved power, as {@link #applyDestructiveTransition} takes it out of a living one:
+	 * its state goes with it, what the user has learned with it stays.
+	 */
+	@ApiStatus.Internal
+	public static void takeStandOut(CompoundTag savedPower) {
+		for (String key : List.of("StandInstance", "Stamina", "LeapCd", "AbilityCooldowns", "Resolve", "Effects",
+				"HealFromArrow", "Skipped")) {
+			savedPower.remove(key);
+		}
+	}
 	
 	/* unlike deserializeNBT, this is called after the entity attributes are read, 
 	 * allowing me to edit their base values from the Stand stats

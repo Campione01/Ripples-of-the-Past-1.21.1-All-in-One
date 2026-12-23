@@ -2,6 +2,9 @@ package rotp.core.subsystems.history.area;
 
 import java.util.List;
 
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
+
 import rotp.core.subsystems.history.apply.Recovery;
 import rotp.core.subsystems.history.journal.BlockJournal;
 import rotp.core.subsystems.history.journal.HistoryChunk;
@@ -26,6 +29,8 @@ final class AreaBlocks {
 	private final AreaClaims claims;
 	private final StateTraits traits = new StateTraits();
 	private final List<AreaCopies.Made> fills;
+	/** Cells whose block broke with an exception of its own when it was put, filled or taken away. */
+	private final LongSet notTaken = new LongOpenHashSet();
 	/** How far the write has got; a cell or a block entity counts from the moment it is tried. */
 	private int partsTried;
 	private int cellsTried;
@@ -39,6 +44,7 @@ final class AreaBlocks {
 		this.claims = claims;
 	}
 
+	/** Throws if a block breaks, but only once all were tried: {@link #notTaken} names all of them then. */
 	void apply() {
 		for (ChunkDelta part : delta.cells()) {
 			partsTried++;
@@ -48,19 +54,49 @@ final class AreaBlocks {
 				cellsTried++;
 				BlockPos pos = part.pos(index);
 				BlockState was = part.before(index);
+				BlockState becomes = part.after(index);
 				BlockJournal.recordSilentWrite(chunk, level, pos, was, null);
 				SilentWriteListeners.beforeWrite(level, pos);
 				// a place of the same kind keeps its claims
-				if (traits.of(was).poi() && !PoiTypes.forState(was).equals(PoiTypes.forState(part.after(index)))) {
+				if (traits.of(was).poi() && !PoiTypes.forState(was).equals(PoiTypes.forState(becomes))) {
 					claims.remember(level, pos);
 				}
-				put(chunk, pos, was, part.after(index));
+				try {
+					put(chunk, pos, was, becomes);
+				}
+				catch (RuntimeException exception) {
+					// only a block that holds something runs code of its own here
+					if (!was.hasBlockEntity() && !becomes.hasBlockEntity()) {
+						throw exception;
+					}
+					refused(pos, becomes.hasBlockEntity() ? becomes : was, exception);
+				}
 			}
 		}
 		for (AreaCopies.Made fill : fills) {
 			fillsTried++;
-			fill.put();
+			if (!notTaken.contains(fill.pos().asLong())) {
+				try {
+					fill.put();
+				}
+				catch (RuntimeException exception) {
+					refused(fill.pos(), fill.block().getBlockState(), exception);
+				}
+			}
 		}
+		if (!notTaken.isEmpty()) {
+			throw new IllegalStateException(notTaken.size() + " blocks broke when they were put or taken away");
+		}
+	}
+
+	private void refused(BlockPos pos, BlockState state, RuntimeException why) {
+		notTaken.add(pos.asLong());
+		AreaCopies.reportOnce(state.getBlock(), "broke when it was put or taken away, and what stands there is left", why);
+	}
+
+	/** By packed position; empty unless {@link #apply} failed for them. */
+	LongSet notTaken() {
+		return notTaken;
 	}
 
 	private void put(LevelChunk chunk, BlockPos pos, BlockState now, BlockState becomes) {
@@ -89,6 +125,10 @@ final class AreaBlocks {
 						put(chunk, pos, now, was);
 						giveData(chunk, pos);
 					});
+				}
+				else if (was.hasBlockEntity() && chunk.getBlockEntity(pos) == null) {
+					// it broke halfway through being taken away
+					recovery.attempt(() -> giveData(chunk, pos));
 				}
 			}
 		}

@@ -127,6 +127,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 		if (runtime != null && runtime.server == server) {
 			try {
 				runtime.serverStopping();
+				runtime.areas.stopped();
 			}
 			finally {
 				current = null;

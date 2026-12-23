@@ -13,10 +13,13 @@ import net.minecraft.world.entity.EntityType;
  * @param containersLeft    of those, the ones that stay because there is something in them
  * @param blocksUnknown     cells whose block belongs to a mod that is no longer there; they stay as they are now
  * @param creaturesReturned creatures and things that come back, by type
+ * @param creaturesLeft     creatures and things that are gone and do not come back all the same: something else hangs
+ *                          where they hung, nothing can be made of them any more, or the game or a mod with a say in it
+ *                          does not take them. The last of these shows only when the place is written
  */
 public record AreaCounts(int blocksChanged, int blocksTakenAway, int blocksLeft, int containersLeft, int blocksUnknown,
-		Map<EntityType<?>, Integer> creaturesReturned) {
-	public static final AreaCounts NONE = new AreaCounts(0, 0, 0, 0, 0, Map.of());
+		Map<EntityType<?>, Integer> creaturesReturned, int creaturesLeft) {
+	public static final AreaCounts NONE = new AreaCounts(0, 0, 0, 0, 0, Map.of(), 0);
 
 	public AreaCounts {
 		creaturesReturned = Map.copyOf(creaturesReturned);

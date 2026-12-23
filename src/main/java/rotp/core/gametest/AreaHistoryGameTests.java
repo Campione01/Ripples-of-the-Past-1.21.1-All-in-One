@@ -87,22 +87,22 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 /**
  * Noted places and area writes through their public entry, one test for each way a write could do harm: half a place
  * written, half a place left by a crash, somebody's full container taken away, another power in the same tick or across
- * the write.
+ * the write. {@link AreaHistoryEdgeCaseGameTests} has what a write leaves alone or does without.
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class AreaHistoryGameTests {
 	private static final String BATCH = "jojo_ripples_area_history_";
 	private static final ResourceLocation SOURCE = JojoMod.resLoc("gametest_area_history");
-	private static final LevelResource WRITES = new LevelResource("data/jojo_ripples_areas/writes");
-	private static final int WAIT_TICKS = 1000;
+	static final LevelResource WRITES = new LevelResource("data/jojo_ripples_areas/writes");
+	static final int WAIT_TICKS = 1000;
 
 	private AreaHistoryGameTests() {}
 
 	// ---- what the tests share
 
 	/** A scene whose notes and writes are forgotten however its test ends. */
-	private static WorldHistoryScene scene(GameTestHelper helper) {
+	static WorldHistoryScene scene(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
 		scene.afterTest(() -> {
 			ours(AreaHistory.notes(scene.server)).forEach(id -> AreaHistory.forgetNote(scene.server, id));
@@ -111,22 +111,22 @@ public final class AreaHistoryGameTests {
 		return scene;
 	}
 
-	private static List<UUID> ours(List<AreaEntry> entries) {
+	static List<UUID> ours(List<AreaEntry> entries) {
 		return entries.stream().map(AreaEntry::label).filter(label -> label.source().equals(SOURCE)).map(AreaLabel::id).toList();
 	}
 
 	/** A place can be noted once its creatures have been read, which a chunk that ticks may still wait for. */
-	private static void whenLoaded(WorldHistoryScene scene, AreaShape shape, Runnable then) {
+	static void whenLoaded(WorldHistoryScene scene, AreaShape shape, Runnable then) {
 		scene.when(() -> settled(shape.chunksWithEdge().stream().allMatch(chunk ->
 				LoadedChunks.find(scene.level, chunk.toLong()) != null && scene.level.areEntitiesLoaded(chunk.toLong()))),
 				WAIT_TICKS, "the place is loaded with its creatures", then);
 	}
 
-	private static AreaLabel label() {
+	static AreaLabel label() {
 		return new AreaLabel(UUID.randomUUID(), SOURCE, null, new CompoundTag());
 	}
 
-	private static UUID note(WorldHistoryScene scene, AreaShape shape) {
+	static UUID note(WorldHistoryScene scene, AreaShape shape) {
 		AreaLabel label = label();
 		AreaRefusal refusal = AreaHistory.note(scene.level, shape, label);
 		scene.helper.assertTrue(refusal == AreaRefusal.NONE, "the place must be noted: " + refusal);
@@ -134,7 +134,7 @@ public final class AreaHistoryGameTests {
 	}
 
 	/** Runs a step at this tick's safe point and goes on a tick later; a check that fails in the step fails the test. */
-	private static void atSafePoint(WorldHistoryScene scene, Runnable step, Runnable then) {
+	static void atSafePoint(WorldHistoryScene scene, Runnable step, Runnable then) {
 		List<RuntimeException> failures = new ArrayList<>();
 		boolean[] done = new boolean[1];
 		scene.helper.assertTrue(WorldHistory.runAtSafePoint(scene.server, () -> {
@@ -155,31 +155,43 @@ public final class AreaHistoryGameTests {
 		});
 	}
 
-	private static void set(WorldHistoryScene scene, BlockPos pos, BlockState state) {
+	/** The error of a test's own listener that comes out of the step; null if none does. */
+	@Nullable
+	static Error errorFrom(Runnable step) {
+		try {
+			step.run();
+			return null;
+		}
+		catch (NoSuchMethodError error) {
+			return error;
+		}
+	}
+
+	static void set(WorldHistoryScene scene, BlockPos pos, BlockState state) {
 		SilentBlocks.set(scene.level, pos, state);
 		scene.helper.assertTrue(scene.level.getBlockState(pos) == state, "Fixture: " + state + " at " + pos);
 	}
 
-	private static void air(WorldHistoryScene scene, BlockPos... positions) {
+	static void air(WorldHistoryScene scene, BlockPos... positions) {
 		for (BlockPos pos : positions) {
 			set(scene, pos, Blocks.AIR.defaultBlockState());
 		}
 	}
 
-	private static BaseContainerBlockEntity container(ServerLevel level, BlockPos pos) {
+	static BaseContainerBlockEntity container(ServerLevel level, BlockPos pos) {
 		return level.getBlockEntity(pos) instanceof BaseContainerBlockEntity container ? container : null;
 	}
 
-	private static void fill(WorldHistoryScene scene, BlockPos pos, Item item, int count) {
+	static void fill(WorldHistoryScene scene, BlockPos pos, Item item, int count) {
 		container(scene.level, pos).setItem(0, new ItemStack(item, count));
 	}
 
-	private static boolean holds(ServerLevel level, BlockPos pos, Item item, int count) {
+	static boolean holds(ServerLevel level, BlockPos pos, Item item, int count) {
 		BaseContainerBlockEntity container = container(level, pos);
 		return container != null && container.getItem(0).is(item) && container.getItem(0).getCount() == count;
 	}
 
-	private static Pig pig(ServerLevel level, Vec3 at) {
+	static Pig pig(ServerLevel level, Vec3 at) {
 		Pig pig = EntityType.PIG.create(level);
 		pig.setPos(at);
 		pig.setNoAi(true);
@@ -188,12 +200,12 @@ public final class AreaHistoryGameTests {
 		return pig;
 	}
 
-	private static long countOf(ServerLevel level, AABB box, UUID uuid) {
+	static long countOf(ServerLevel level, AABB box, UUID uuid) {
 		return level.getEntities((Entity) null, box, entity -> entity.getUUID().equals(uuid) && entity.isAlive()).size();
 	}
 
 	/** Everything a write could touch in and around the scene's cell, at one moment. */
-	private record Picture(Map<BlockPos, BlockState> blocks, Map<BlockPos, CompoundTag> data, Set<BlockPos> ticking,
+	record Picture(Map<BlockPos, BlockState> blocks, Map<BlockPos, CompoundTag> data, Set<BlockPos> ticking,
 			Set<BlockPos> claimable, Map<UUID, CompoundTag> entities, Map<UUID, Vec3> players) {
 		static Picture of(WorldHistoryScene scene) {
 			ServerLevel level = scene.level;
@@ -224,7 +236,7 @@ public final class AreaHistoryGameTests {
 			return picture;
 		}
 
-		private static AABB area(WorldHistoryScene scene) {
+		static AABB area(WorldHistoryScene scene) {
 			return AABB.encapsulatingFullBlocks(scene.at(-1, 0, -1), scene.at(5, 5, 5)).inflate(2.0);
 		}
 
@@ -364,16 +376,16 @@ public final class AreaHistoryGameTests {
 			helper.assertTrue(atBlocks.refusal() == AreaRefusal.FAILED, "broken at the fifth block: " + atBlocks.refusal());
 			before.requireSame(helper, Picture.of(scene), "after a fault at the fifth block");
 
-			Consumer<EntityJoinLevelEvent> refuse = event -> {
+			Consumer<EntityJoinLevelEvent> breaks = event -> {
 				if (event.getEntity().getUUID().equals(stand.getUUID())) {
-					event.setCanceled(true);
+					throw new NoSuchMethodError("A test's listener breaks here");
 				}
 			};
-			NeoForge.EVENT_BUS.addListener(EntityJoinLevelEvent.class, refuse);
-			AreaWritten atBeings = plan.write(taken);
-			NeoForge.EVENT_BUS.unregister(refuse);
-			helper.assertTrue(atBeings.refusal() == AreaRefusal.FAILED, "a creature was refused: " + atBeings.refusal());
-			before.requireSame(helper, Picture.of(scene), "after a fault among the creatures");
+			NeoForge.EVENT_BUS.addListener(EntityJoinLevelEvent.class, breaks);
+			Error atBeings = errorFrom(() -> plan.write(taken));
+			NeoForge.EVENT_BUS.unregister(breaks);
+			helper.assertTrue(atBeings != null, "an error among the creatures goes on to the game");
+			before.requireSame(helper, Picture.of(scene), "after an error among the creatures");
 
 			// the file of the write cannot be made: a folder stands in its place
 			Path inTheWay = record.resolve("in_the_way");
@@ -564,7 +576,7 @@ public final class AreaHistoryGameTests {
 	}
 
 	/** The hook the game calls when a server is up; goes on when the writes of the last run have been looked through. */
-	private static void startAgain(WorldHistoryScene scene, Supplier<AreaPlan> plan, Runnable then) {
+	static void startAgain(WorldHistoryScene scene, Supplier<AreaPlan> plan, Runnable then) {
 		HistoryRuntime.of(scene.server).areas.start();
 		scene.helper.assertTrue(plan.get().refusal() == AreaRefusal.WRITE_IN_PROGRESS,
 				"nothing is planned before the writes of the last run have been looked through");

@@ -57,26 +57,31 @@ final class AreaPlanner {
 	private final Map<UUID, EntityImage> beingsAfter = new LinkedHashMap<>();
 	private final Predicate<BlockPos> asWanted;
 	private final Function<BlockPos, CompoundTag> dataOf;
+	private final NotTaken without;
 	private final boolean forWrite;
 	/** What the wanted blocks will hold, by packed position. */
 	private final Long2ObjectOpenHashMap<AreaCopies.Made> made = new Long2ObjectOpenHashMap<>();
 	private int containersLeft;
 	int blocksUnknown;
+	/** Creatures and things that are gone and do not come back. */
+	int beingsLeft;
 
 	/**
 	 * @param gameTime the moment of the wanted state, for the rules about what a rewind leaves alone
 	 * @param asWanted whether a cell the caller does not name holds the wanted state already
 	 * @param dataOf   what a block holds in the wanted state, by its position; null for nothing of its own
+	 * @param without  what an earlier try of the same write was refused
 	 * @param forWrite whether the plan will be written: it then also carries what the blocks hold and are about to do
 	 */
 	AreaPlanner(AreaChunks chunks, AreaRules rules, long gameTime, Predicate<BlockPos> asWanted,
-			Function<BlockPos, CompoundTag> dataOf, boolean forWrite) {
+			Function<BlockPos, CompoundTag> dataOf, NotTaken without, boolean forWrite) {
 		this.level = chunks.level;
 		this.chunks = chunks;
 		this.rules = rules;
 		this.gameTime = gameTime;
 		this.asWanted = asWanted;
 		this.dataOf = dataOf;
+		this.without = without;
 		this.forWrite = forWrite;
 		this.minBuildHeight = level.getMinBuildHeight();
 	}
@@ -132,7 +137,8 @@ final class AreaPlanner {
 	}
 
 	private boolean isLeftAlone(BlockPos pos) {
-		return TimeImmunities.exemptFromRewind(level, pos, gameTime) || rules.leavesBlock(level, pos);
+		return TimeImmunities.exemptFromRewind(level, pos, gameTime) || rules.leavesBlock(level, pos)
+				|| without.contains(pos);
 	}
 
 	/** The cell differs from the wanted state and stays as it is now. */
@@ -277,7 +283,7 @@ final class AreaPlanner {
 		}
 		AreaDelta delta = new AreaDelta(cells, dataBefore, dataAfter, ticksBefore, ticksAfter, beingsBefore, beingsAfter);
 		return new AreaChange(chunks, delta, List.copyOf(fills), List.of(), Set.of(), this::isWritten, this::isSettled,
-				new AreaCounts(changed, takenAway, left.size(), containersLeft, blocksUnknown, beingsByType()));
+				new AreaCounts(changed, takenAway, left.size(), containersLeft, blocksUnknown, beingsByType(), beingsLeft));
 	}
 
 	private static boolean isEmpty(BlockState state) {

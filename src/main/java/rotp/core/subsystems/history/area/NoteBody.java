@@ -129,7 +129,7 @@ record NoteBody(AreaLayout layout, BlockState[] states, char[] cells, Long2Objec
 		chunks.forEachEntity(entity -> {
 			if (shape.contains(entity.blockPosition()) && belongsHere(entity)
 					&& !TimeImmunities.exemptFromRewind(entity, now)) {
-				EntityImage image = AreaCopies.take(entity);
+				EntityImage image = AreaCopies.takeForNote(entity);
 				if (image != null) {
 					beings.put(entity.getUUID(), image);
 				}
@@ -162,15 +162,16 @@ record NoteBody(AreaLayout layout, BlockState[] states, char[] cells, Long2Objec
 	 *
 	 * @param gameTime when the place was noted
 	 * @param died     whether one of its creatures and things is known to have died since
+	 * @param without  what an earlier try of the same write was refused
 	 */
 	AreaChange plan(AreaChunks chunks, AreaShape shape, long gameTime, Predicate<UUID> died, AreaRules rules,
-			boolean forWrite) {
+			NotTaken without, boolean forWrite) {
 		ServerLevel level = chunks.level;
 		StateTraits traits = new StateTraits();
 		LongSet unknown = new LongOpenHashSet();
 		AreaPlanner planner = new AreaPlanner(chunks, rules, gameTime,
 				pos -> shape.contains(pos) && pos.getY() >= layout.minY && pos.getY() <= layout.maxY
-						&& !unknown.contains(pos.asLong()), this::dataAt, forWrite);
+						&& !unknown.contains(pos.asLong()), this::dataAt, without, forWrite);
 		for (int index = 0; index < layout.chunks.size(); index++) {
 			ChunkPos pos = layout.chunks.get(index);
 			LevelChunk chunk = chunks.at(pos);
@@ -202,7 +203,7 @@ record NoteBody(AreaLayout layout, BlockState[] states, char[] cells, Long2Objec
 				}
 			}
 		}
-		bringBack(chunks, gameTime, died, planner, forWrite);
+		bringBack(chunks, gameTime, died, without, planner);
 		return planner.finish(ticks);
 	}
 
@@ -213,26 +214,27 @@ record NoteBody(AreaLayout layout, BlockState[] states, char[] cells, Long2Objec
 		return data != null ? data.decode() : null;
 	}
 
-	private void bringBack(AreaChunks chunks, long gameTime, Predicate<UUID> died, AreaPlanner planner, boolean forWrite) {
+	private void bringBack(AreaChunks chunks, long gameTime, Predicate<UUID> died, NotTaken without, AreaPlanner planner) {
 		ServerLevel level = chunks.level;
 		Map<UUID, EntityImage> coming = new LinkedHashMap<>();
-		beings.forEach((uuid, image) -> {
+		beings.forEach((uuid, noted) -> {
 			Entity present = NotedBeings.find(level.getServer(), uuid);
 			// a body that lies dying is not gone yet; it makes room for the one who comes back
 			boolean dying = present != null && !present.isAlive() && present.level() == level;
-			if (!dying && (present != null || !died.test(uuid)) || TimeImmunities.exemptFromRewind(level, uuid, gameTime)
-					|| forWrite && !AreaCopies.canMake(level.getServer(), image)) {
+			if (!dying && (present != null || !died.test(uuid)) || TimeImmunities.exemptFromRewind(level, uuid, gameTime)) {
+				return;
+			}
+			// it may lie outside the place; its chunk is written too then
+			EntityImage body = dying && chunks.of(present.blockPosition()) != null ? AreaCopies.take(present) : null;
+			EntityImage comes = without.contains(uuid) || dying && body == null ? null : AreaCopies.returning(level, noted);
+			if (comes == null) {
+				planner.beingsLeft++;
 				return;
 			}
 			if (dying) {
-				// it may lie outside the place; its chunk is written too then
-				EntityImage body = chunks.of(present.blockPosition()) != null ? AreaCopies.take(present) : null;
-				if (body == null) {
-					return;
-				}
 				planner.take(uuid, body);
 			}
-			coming.put(uuid, image);
+			coming.put(uuid, comes);
 		});
 		coming.forEach((uuid, image) -> planner.bring(uuid, ridesStill(level, image, coming) ? image
 				: new EntityImage(image.data(), image.dimension(), null, image.chunk())));

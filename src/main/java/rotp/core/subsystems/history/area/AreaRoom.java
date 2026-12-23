@@ -56,7 +56,7 @@ final class AreaRoom {
 		this.changed = bounds(delta);
 		if (changed != null) {
 			for (Entity body : bodies()) {
-				if (isStuck(body)) {
+				if (isStuck(level, body)) {
 					stuckBefore.add(body);
 				}
 			}
@@ -87,11 +87,11 @@ final class AreaRoom {
 				&& !(entity instanceof ArmorStand stand && stand.isMarker()));
 	}
 
-	private boolean isStuck(Entity body) {
-		return !fits(body, Vec3.ZERO);
+	private static boolean isStuck(ServerLevel level, Entity body) {
+		return !fits(level, body, Vec3.ZERO);
 	}
 
-	private boolean fits(Entity body, Vec3 shift) {
+	private static boolean fits(ServerLevel level, Entity body, Vec3 shift) {
 		return body.getSelfAndPassengers().allMatch(entity -> {
 			AABB box = entity.getBoundingBox().deflate(TOUCH_BLOCKS).move(shift);
 			return entity.noPhysics || level.noBlockCollision(entity, box);
@@ -104,14 +104,22 @@ final class AreaRoom {
 			return;
 		}
 		for (Entity body : bodies()) {
-			if (stuckBefore.contains(body) || !isStuck(body)) {
+			if (stuckBefore.contains(body) || !isStuck(level, body)) {
 				continue;
 			}
-			Vec3 spot = freeSpot(body);
+			Vec3 spot = freeSpot(level, body);
 			if (spot != null) {
 				moved.add(new Moved(body, body.position()));
 				move(body, spot);
 			}
+		}
+	}
+
+	/** Takes a body out of the blocks it is in, if it is in any, with its riders and apart from any write. */
+	static void free(ServerLevel level, Entity body) {
+		Vec3 spot = isStuck(level, body) ? freeSpot(level, body) : null;
+		if (spot != null) {
+			move(body, spot);
 		}
 	}
 
@@ -130,22 +138,25 @@ final class AreaRoom {
 
 	/** Null if there is none: then they stay where they are, as somebody buried alive would. */
 	@Nullable
-	private Vec3 freeSpot(Entity body) {
+	private static Vec3 freeSpot(ServerLevel level, Entity body) {
 		BlockPos feet = body.blockPosition();
-		Vec3 spot = nearest(body, feet, NEAR_BLOCKS);
-		for (BlockPos above = feet.above(); spot == null && above.getY() < level.getMaxBuildHeight(); above = above.above()) {
-			spot = freeAt(body, above);
+		// nobody who was below the roof of the Nether comes to stand on it
+		int roof = level.getMinBuildHeight() + level.getLogicalHeight();
+		int top = feet.getY() < roof ? Math.min(roof, level.getMaxBuildHeight()) : level.getMaxBuildHeight();
+		Vec3 spot = nearest(level, body, feet, NEAR_BLOCKS, top);
+		for (BlockPos above = feet.above(); spot == null && above.getY() < top; above = above.above()) {
+			spot = freeAt(level, body, above, top);
 		}
-		return spot != null ? spot : nearest(body, feet, FAR_BLOCKS);
+		return spot != null ? spot : nearest(level, body, feet, FAR_BLOCKS, top);
 	}
 
 	@Nullable
-	private Vec3 nearest(Entity body, BlockPos feet, int blocks) {
+	private static Vec3 nearest(ServerLevel level, Entity body, BlockPos feet, int blocks, int top) {
 		for (BlockPos offset : OFFSETS) {
 			if (offset.distSqr(BlockPos.ZERO) > blocks * blocks) {
 				return null;
 			}
-			Vec3 spot = freeAt(body, feet.offset(offset));
+			Vec3 spot = freeAt(level, body, feet.offset(offset), top);
 			if (spot != null) {
 				return spot;
 			}
@@ -154,13 +165,14 @@ final class AreaRoom {
 	}
 
 	@Nullable
-	private Vec3 freeAt(Entity body, BlockPos pos) {
-		if (level.isOutsideBuildHeight(pos) || level.getChunkSource().getChunkNow(SectionPos.blockToSectionCoord(pos.getX()),
-				SectionPos.blockToSectionCoord(pos.getZ())) == null) {
+	private static Vec3 freeAt(ServerLevel level, Entity body, BlockPos pos, int top) {
+		if (pos.getY() < level.getMinBuildHeight() || pos.getY() >= top
+				|| level.getChunkSource().getChunkNow(SectionPos.blockToSectionCoord(pos.getX()),
+						SectionPos.blockToSectionCoord(pos.getZ())) == null) {
 			return null;
 		}
 		Vec3 spot = DismountHelper.findSafeDismountLocation(body.getType(), level, pos, true);
-		return spot != null && fits(body, spot.subtract(body.position())) ? spot : null;
+		return spot != null && fits(level, body, spot.subtract(body.position())) ? spot : null;
 	}
 
 	void undo() {
