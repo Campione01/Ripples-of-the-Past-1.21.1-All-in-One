@@ -1000,8 +1000,6 @@
   "ripples_hud.hotbar_switch": "(%s 길게 누른 후 숫자 키)",
   "ripples_hud.hotbar_switch.scroll": "(%s 길게 누른 후 숫자 키 또는 스크롤)",
   "ripples_hud.hotbar_switch.wheel": "(%s 길게 눌러 선택)",
-  "ripples_hud.temporal.cancels_left": "%1$s: %2$s (%3$s회 남음)",
-  "ripples_hud.temporal.stored": "%1$s: %2$s (%3$s초 보관)",
   "jojo_ripples.class.stand": "스탠드: %s",
   "jojo_ripples.class.player_power": "캐릭터 능력: %s",
   "power.jojo_ripples.hamon": "파문",

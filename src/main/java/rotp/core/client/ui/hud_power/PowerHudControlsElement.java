@@ -473,8 +473,6 @@ public class PowerHudControlsElement extends HudElement {
 
 		public boolean isSelectingAbility;
 		public boolean highlight;
-		/** The switch hint line stands for a Temporary Cancel the opening still locks (TemporalSlotHint). */
-		public boolean hintDimmed;
 		@Nullable public Hotbar source;
 		/** The use key acts on an add-on's row picked after this one: no key beside it, its selection dimmed. */
 		public boolean yieldsUseKey;
@@ -484,8 +482,8 @@ public class PowerHudControlsElement extends HudElement {
 		/** The room an arrow takes in the look the bar is drawn in. */
 		public int markerWidth = CompactStandHotbarWindow.MARKER_WIDTH;
 		/**
-		 * The R775 look: the number keys and a temporal hint stand in the gap over the slots, which is always there, so none
-		 * of them moves anything or keeps a line under the bar, as they do in the classic look.
+		 * The R775 look: the number keys stand in the gap over the slots, which is always there, so they move nothing and keep
+		 * no line under the bar, as they do in the classic look.
 		 */
 		public boolean textOverSlots;
 
@@ -636,7 +634,6 @@ public class PowerHudControlsElement extends HudElement {
 				hotbarUI.isSelectingAbility = modInput.isSelectingAbility(hotbar);
 				hotbarUI.highlight = hotbarUI.isSelectingAbility && !hotbar.alwaysSwitchAbility();
 				boolean[] selectable = hotbar.selectableSlots();
-				TemporalSuspensionClientState.Slot rowTemporal = null;
 
 				for (ClientControlScheme.HotbarSlot slot : hotbar.slots) {
 					HotbarSlotUI slotUI = new HotbarSlotUI();
@@ -677,9 +674,6 @@ public class PowerHudControlsElement extends HudElement {
 						slotUI.sprite = temporalBind;
 						slotUI.bind.abilities.clear();
 						slotUI.bind.abilities.putAll(slotUI.abilities);
-						if (rowTemporal == null) {
-							rowTemporal = temporalBind.temporal;
-						}
 					}
 					// the row shows what can be used: a slot with nothing to draw takes no room, while selecting neither
 					if (!slotUI.abilities.isEmpty()) {
@@ -713,7 +707,6 @@ public class PowerHudControlsElement extends HudElement {
 								getKeyName(boundKey, hotbar.switchAbilityKey.getInputModifier()));
 					}
 				}
-				applyTemporalHint(hotbarUI, rowTemporal, hotbarKey);
 
 				hotbarUI.keybindWidth = font.width(hotbarUI.keybind) + 4;
 
@@ -957,28 +950,6 @@ public class PowerHudControlsElement extends HudElement {
 		shown.sprite = abilitySprites.getAbilityIcon(temporal.spriteId(),
 				base.abilityId.powerClass() == PowerClass.STAND ? standSkin : null);
 		return shown;
-	}
-
-	/**
-	 * R773 FE redo: while a fully charged session runs, the line at its hotbar tells the rest of the rule (TemporalSlotHint):
-	 * the Temporary Cancels left under the variation key, or the time kept for Swift under the plain key.
-	 */
-	private static void applyTemporalHint(HotbarUILine hotbarUI, @Nullable TemporalSuspensionClientState.Slot temporal,
-			ClientKey hotbarKey) {
-		hotbarUI.hintDimmed = false;
-		if (temporal == null) {
-			return;
-		}
-		TemporalSlotHint.Hint hint = TemporalSlotHint.of(temporal.snapshot());
-		if (hint.kind() == TemporalSlotHint.Kind.NONE) {
-			return;
-		}
-		boolean stored = hint.kind() == TemporalSlotHint.Kind.STORED;
-		Component keyName = getKeyName(hotbarKey, stored ? InputModifier.NONE : InputModifier.VARIATION);
-		Component action = temporalActionName(temporal,
-				stored ? TemporalSuspension.Action.SWIFT : TemporalSuspension.Action.TEMP_CANCEL);
-		hotbarUI.switchHint = Component.translatable(hint.translationKey(), keyName, action, hint.value());
-		hotbarUI.hintDimmed = hint.dimmed();
 	}
 
 	/** A temporal action's name as its Stand's skin words it (as Ability#abilityName does), else the language's. */
@@ -1254,7 +1225,7 @@ public class PowerHudControlsElement extends HudElement {
 					x = x0;
 				}
 				else if (hotbar.switchHint != null) {
-					guiGraphics.drawString(font, hotbar.switchHint, x, y, TemporalSlotHint.colour(textColor, hotbar.hintDimmed));
+					guiGraphics.drawString(font, hotbar.switchHint, x, y, textColor);
 				}
 			}
 

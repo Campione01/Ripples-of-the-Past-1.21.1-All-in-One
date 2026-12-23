@@ -437,7 +437,7 @@ tasks.register('voiceLineSlotsSmokeTest', JavaExec) {
 
 tasks.register('temporalSlotHintSmokeTest', JavaExec) {
     group = 'verification'
-    description = 'Checks the Time Stop session line under the hotbar, the hold border over the frame and the crosshair colours.'
+    description = 'Checks the Time Stop session in its slot: the hold border over the frame, its names, and the crosshair colours.'
     dependsOn tasks.named('testClasses')
     classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
     mainClass = 'rotp.core.client.ui.hud_power.TemporalSlotHintSmokeTest'
