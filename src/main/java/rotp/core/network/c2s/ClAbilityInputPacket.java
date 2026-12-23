@@ -27,6 +27,7 @@ import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.ability.input.AbilityInput;
 import rotp.core.powersystem.ability.input.AbilityInput.InputEventType;
 import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
+import rotp.core.powersystem.ability.input.InputKeyId;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.EntityActionInputState;
 import rotp.core.powersystem.standpower.StandUtil;
@@ -233,7 +234,8 @@ public class ClAbilityInputPacket implements CustomPacketPayload {
 
 		@Override
 		public void handle(ClAbilityInputPacket payload, IPayloadContext context) {
-			if (!(context.player() instanceof ServerPlayer player)
+			// an id without a key belongs to a press the server made: no client may let go of it or press it again
+			if (!(context.player() instanceof ServerPlayer player) || InputKeyId.isWithoutKey(payload.key)
 					|| payload.inputEvent != InputEventType.RELEASE && rotp.core.api.time.EntityTimeRates.isPersonallyFrozen(player)) {
 				return;
 			}

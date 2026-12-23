@@ -269,7 +269,7 @@ final class AreaCopies {
 
 	@Nullable
 	private static CompoundTag save(Entity entity) {
-		return entity instanceof ServerPlayer player ? EntityImages.savePlayer(player) : EntityImages.saveOrThrow(entity);
+		return entity instanceof ServerPlayer player ? EntityImages.savePlayer(player) : EntityImages.save(entity);
 	}
 
 	private static CompoundTag withoutKept(Entity entity, CompoundTag saved) {

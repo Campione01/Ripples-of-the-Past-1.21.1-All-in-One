@@ -21,7 +21,7 @@ public final class AbilityBars {
 	/** What is low breathes between its red metal and half of it, once in this time. */
 	private static final int LOW_BREATH_MILLIS = 1200;
 	/** In resolve mode the light on the fill moves on by a pixel in this time. */
-	private static final int GLINT_STEP_MILLIS = 240;
+	private static final int GLINT_STEP_MILLIS = 180;
 
 	private static DoubleSupplier gilding = () -> 0;
 
@@ -40,9 +40,13 @@ public final class AbilityBars {
 	 * a pixel lower, on the same middle. {@code wide}: at its full length ({@link BarSprites#wide}).
 	 */
 	public static void render(PoseStack pose, float x, float y, boolean wide, BarLook look) {
+		render(pose, x, y, look.kind.shaft(wide), look);
+	}
+
+	/** The same in the shaft given: one of the bar's own (a power's page has its own length). */
+	public static void render(PoseStack pose, float x, float y, Shaft shaft, BarLook look) {
 		Kind kind = look.kind;
-		Shaft shaft = kind.shaft(wide);
-		boolean locked = look.locked && !shaft.slim;
+		boolean locked = look.locked && shaft.troughLocked != null;
 		boolean resolve = look.resolve && !shaft.slim;
 		float top = y + shaft.drop();
 		int end = locked ? 0 : shaft.columns(look.fill);
@@ -53,18 +57,19 @@ public final class AbilityBars {
 
 		Metal metal = locked ? Metal.LOCKED : resolve ? Metal.RESOLVE : Metal.NORMAL;
 		boolean full = end == shaft.inner();
-		int red = metal != Metal.NORMAL ? 0 : ARGB.white(look.low ? Math.max(breath(), look.alert) : look.alert);
-		boolean isRed = red >>> 24 != 0 && !shaft.slim;
+		// over the metal: red while something is low, or the flash of a try without energy
+		Metal red = metal != Metal.NORMAL || shaft.slim ? null : look.alert && kind.has(Metal.ALERT) ? Metal.ALERT : look.low ? Metal.LOW : null;
+		int redTint = red == Metal.LOW ? ARGB.white(breath()) : BlitFloat.NO_TINT;
 		rim(pose, x, top, shaft, kind, metal, shaft.length, BlitFloat.NO_TINT);
-		if (isRed) {
-			rim(pose, x, top, shaft, kind, Metal.LOW, shaft.length, red);
+		if (red != null) {
+			rim(pose, x, top, shaft, kind, red, shaft.length, redTint);
 		}
 		if (!shaft.slim) {
 			rim(pose, x, top, shaft, kind, Metal.RESOLVE, Mth.ceil(shaft.length * Mth.clamp(gilding.getAsDouble(), 0, 1)), BlitFloat.NO_TINT);
 		}
 		ends(pose, x, top, shaft, kind, metal, full, BlitFloat.NO_TINT);
-		if (isRed && kind.has(Metal.LOW)) {
-			ends(pose, x, top, shaft, kind, Metal.LOW, full, red);
+		if (red != null && kind.has(red)) {
+			ends(pose, x, top, shaft, kind, red, full, redTint);
 		}
 	}
 
@@ -87,16 +92,25 @@ public final class AbilityBars {
 		if (end <= 0) {
 			return;
 		}
-		part(pose, shaft == kind.shaft(true) ? kind.fill : kind.fillShort, 0, 0, x, y, end, shaft.rows, BlitFloat.NO_TINT);
+		part(pose, kind.fill(shaft), 0, 0, x, y, end, shaft.rows, BlitFloat.NO_TINT);
 		if (resolve) {
-			int step = (int) (Util.getMillis() / GLINT_STEP_MILLIS % shaft.glint.height());
-			part(pose, shaft.glint, 0, step, x, y, end, 1, BlitFloat.NO_TINT);
+			glint(pose, x, y, end);
 		}
 		if (end < shaft.inner()) {
 			part(pose, kind.edge, shaft.cell(end - 1), 0, x + end - 1, y, 1, kind.edge.height(), BlitFloat.NO_TINT);
 		}
 		if (end > half) {
 			part(pose, BarSprites.HALF, 0, 0, x + half, y, 1, shaft.rows, BlitFloat.NO_TINT);
+		}
+	}
+
+	/** The lights on the upper row of the fill, cut where it ends. */
+	private static void glint(PoseStack pose, float x, float y, int end) {
+		Sprite light = BarSprites.GLINT;
+		int first = (int) (Util.getMillis() / GLINT_STEP_MILLIS % BarSprites.GLINT_DISTANCE) - light.width();
+		for (int at = first; at < end; at += BarSprites.GLINT_DISTANCE) {
+			int from = Math.max(at, 0);
+			part(pose, light, from - at, 0, x + from, y, Math.min(at + light.width(), end) - from, 1, BlitFloat.NO_TINT);
 		}
 	}
 

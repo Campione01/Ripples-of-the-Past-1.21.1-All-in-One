@@ -1,16 +1,17 @@
 package rotp.core.subsystems.history.image;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 import javax.annotation.Nullable;
 
-import org.slf4j.Logger;
-
-import com.mojang.logging.LogUtils;
-
 import rotp.core.core.JojoMod;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.history.copy.EntityCopies;
+import rotp.core.subsystems.history.copy.OutsideContents;
 
+import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
@@ -21,13 +22,12 @@ import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 
 /**
  * Entities to and from their saved form, as the world-history service keeps them.
  */
 public final class EntityImages {
-	private static final Logger LOGGER = LogUtils.getLogger();
-
 	/** Entity types the service never samples, restores or removes. */
 	public static final TagKey<EntityType<?>> EXEMPT = TagKey.create(Registries.ENTITY_TYPE, JojoMod.resLoc("history_exempt"));
 
@@ -48,30 +48,13 @@ public final class EntityImages {
 		return !(entity instanceof Player) && !(entity instanceof StandEntity) && !entity.getType().is(EXEMPT);
 	}
 
-	/** The entity's saved data with its type id and without its passengers; null for a type the game does not save. */
+	/**
+	 * The entity's saved data with its type id and without its passengers, see {@link EntityCopies#take}; null for one
+	 * that is left to whoever made it.
+	 */
 	@Nullable
 	public static CompoundTag save(Entity entity) {
-		try {
-			return saveOrThrow(entity);
-		}
-		catch (RuntimeException exception) {
-			LOGGER.warn("World history: {} could not be saved and is left out", entity.getEncodeId(), exception);
-			return null;
-		}
-	}
-
-	/** {@link #save} for a caller who asks so often that a log line for each failure would be too many. */
-	@Nullable
-	public static CompoundTag saveOrThrow(Entity entity) {
-		String id = entity.getEncodeId();
-		if (id == null) {
-			return null;
-		}
-		CompoundTag tag = new CompoundTag();
-		tag.putString("id", id);
-		entity.saveWithoutId(tag);
-		tag.remove("Passengers");
-		return tag;
+		return EntityCopies.take(entity);
 	}
 
 	/** A player's saved data without what a rewind leaves alone: the mount (an entity of its own) and the recipes. */
@@ -141,21 +124,45 @@ public final class EntityImages {
 	@Nullable
 	public static Entity create(EntityImage image, MinecraftServer server, long epoch, @Nullable EntityImage current,
 			@Nullable TagBytes lastKeptAttachments) {
+		return create(image, server, epoch, current, lastKeptAttachments, new ArrayList<>());
+	}
+
+	/** @param over gets the items that belong to the entity and did not fit into it */
+	@Nullable
+	public static Entity create(EntityImage image, MinecraftServer server, long epoch, @Nullable EntityImage current,
+			@Nullable TagBytes lastKeptAttachments, List<ItemStack> over) {
 		ServerLevel level = server.getLevel(image.dimension());
 		if (level == null) {
 			return null;
 		}
-		CompoundTag saved = image.data().decode();
-		if (epoch >= 0L) {
-			CompoundTag present = current != null ? current.data().decode() : null;
-			StandProofHistory.restoreSlots(saved, present != null ? present : new CompoundTag(), level.registryAccess());
-			AttachmentHistory.keepEntityData(saved, present, lastKeptAttachments);
+		CompoundTag present = current != null && epoch >= 0L ? current.data().decode() : null;
+		CompoundTag saved = epoch >= 0L ? dataToReturn(image, present, lastKeptAttachments, level.registryAccess())
+				: image.data().decode();
+		EntityCopies.Made made = EntityCopies.make(saved, level);
+		if (made == null) {
+			return null;
 		}
-		Entity entity = EntityType.loadEntityRecursive(saved, level, loaded -> loaded);
-		if (entity != null && epoch >= 0L) {
+		Entity entity = made.being();
+		over.addAll(made.over());
+		if (present != null) {
+			List<ItemStack> moved = StandProofHistory.withoutPlace(present, level.registryAccess());
+			if (!moved.isEmpty()) {
+				over.addAll(OutsideContents.add(entity, moved));
+			}
+		}
+		if (epoch >= 0L) {
 			entity.getPersistentData().putLong(STAMP, epoch);
 		}
 		return entity;
+	}
+
+	/** An image's data with what no rewind takes from the entity as it is now: items proof against Stands, kept attachments. */
+	public static CompoundTag dataToReturn(EntityImage image, @Nullable CompoundTag present,
+			@Nullable TagBytes lastKeptAttachments, HolderLookup.Provider registries) {
+		CompoundTag saved = image.data().decode();
+		StandProofHistory.restoreSlots(saved, present != null ? present : new CompoundTag(), registries);
+		AttachmentHistory.keepEntityData(saved, present, lastKeptAttachments);
+		return saved;
 	}
 
 	@Nullable

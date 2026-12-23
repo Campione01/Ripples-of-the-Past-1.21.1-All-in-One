@@ -9,13 +9,15 @@ import java.util.Objects;
  * @param blocksRestored         blocks written back in loaded chunks
  * @param chunksPatchedLater     unloaded chunks that got a pending patch
  * @param blockEntitiesRestored  block entities replaced by the mark's
- * @param blockEntitiesSkipped   block entities whose marked data could not be turned into a block entity
+ * @param blockEntitiesSkipped   block entities that came back in no way: each was left out with its block, and what it
+ *                               held lies there or stayed in it
  * @param entitiesRemoved        entities that appeared after the mark
- * @param entitiesReloaded       entities re-created from the mark's data in place of a changed one
- * @param entitiesReturned       entities re-created that were gone
+ * @param entitiesReloaded       changed entities put back: re-created from the mark's data, or given it where the type
+ *                               cannot be made from data alone
+ * @param entitiesReturned       entities put back that were gone
  * @param entitiesUnchanged      entities whose saved data equals the mark's
  * @param entitiesLeft           entities left as they are (untouched by request, held by a time stop that goes on,
- *                               or outside the range of the session)
+ *                               outside the range of the session, or of a type that could not be put back)
  * @param playersRestored        online players restored
  * @param playersLater           offline players whose marked data waits for their login or the next world save
  * @param savedDataRestored      world saved data and level attachments restored

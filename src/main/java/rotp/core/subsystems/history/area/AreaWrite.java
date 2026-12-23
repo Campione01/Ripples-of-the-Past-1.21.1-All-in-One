@@ -384,6 +384,7 @@ final class AreaWrite {
 				pending.renewTombstone(being.getKey(), epoch);
 			}
 		}
+		safely("laying down what an entity no longer takes", beings::layLeftovers);
 		for (UUID user : change.standsOut()) {
 			safely("calling a Stand out again", () -> callOut(user));
 		}

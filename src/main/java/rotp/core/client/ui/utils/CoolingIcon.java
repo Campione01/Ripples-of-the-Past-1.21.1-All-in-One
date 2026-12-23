@@ -42,7 +42,10 @@ public final class CoolingIcon {
 		return Math.round(SIZE * Mth.clamp(ratio, 0.0F, 1.0F));
 	}
 
-	/** Runs {@code icon}, which draws an icon at ({@code x}, {@code y}), once for the rows that cool and once for the rest. */
+	/**
+	 * Runs {@code icon}, which draws an icon at ({@code x}, {@code y}), once for the rows that cool and once for the rest. An
+	 * icon with a second cooldown may do so inside its own drawing.
+	 */
 	public static void draw(GuiGraphics guiGraphics, float x, float y, float ratio, Runnable icon) {
 		int rows = rows(ratio);
 		if (rows == 0) {
@@ -56,12 +59,13 @@ public final class CoolingIcon {
 		float blue = set[2];
 		float alpha = set[3];
 		guiGraphics.setColor(red * DARK, green * DARK, blue * DARK, alpha);
+		boolean greyBefore = drawingGrey;
 		drawingGrey = true;
 		try {
 			icon.run();
 		}
 		finally {
-			drawingGrey = false;
+			drawingGrey = greyBefore;
 			guiGraphics.setColor(red, green, blue, alpha);
 			guiGraphics.disableScissor();
 		}

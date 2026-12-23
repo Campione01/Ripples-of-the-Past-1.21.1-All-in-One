@@ -1,5 +1,6 @@
 package rotp.core.impl.stands.crazydiamond;
 
+import rotp.core.api.healing.CrazyDiamondItemRestorations;
 import rotp.core.api.stand.StandProofItems;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 
@@ -123,7 +124,7 @@ public class CrazyDRepairItemAbility extends StandEntityAbility implements Train
 	@Override
 	public void appendWarnings(List<Component> warnings, @Nullable Power<?> context, Player clientPlayerUser) {
 		ItemStack itemToRepair = itemToRepair(clientPlayerUser);
-		if (!itemToRepair.isEmpty() && itemToRepair.isEnchanted()) {
+		if (!itemToRepair.isEmpty() && itemToRepair.isEnchanted() && !CrazyDiamondItemRestorations.canRestore(itemToRepair)) {
 			warnings.add(Component.translatable("jojo.crazy_diamond_fix.warning", itemToRepair.getHoverName())
 					.withStyle(ChatFormatting.RED));
 		}
@@ -160,12 +161,12 @@ public class CrazyDRepairItemAbility extends StandEntityAbility implements Train
 					LivingEntity user = powerUser.getEntityLiving(level);
 					ItemStack itemToRepair = itemToRepair(user);
 					if (!canBeRepaired(itemToRepair)) {
-						setPhase(ActionPhase.RECOVERY, 0);
-						syncPhaseChanges();
+						endRepair();
 						return;
 					}
 					// 1.16 StandEntityTask paid each perform tick and ignored the result: an empty bar stays at 0
 					consumeRepairStaminaTick(user);
+					boolean restoring = CrazyDiamondItemRestorations.canRestore(itemToRepair);
 					ItemRepairResult result = repairTick(user, stand, itemToRepair, curPhaseTick);
 					if (result.previousStateLearnPoints > 0) {
 						StandPower userPower = stand.getUserPower();
@@ -175,8 +176,17 @@ public class CrazyDRepairItemAbility extends StandEntityAbility implements Train
 									PREVIOUS_STATE_MAX_TRAINING, userPower);
 						}
 					}
+					// What the core itself could still repair costs the enchantments: that is a press of its own, after its warning.
+					if (restoring && !CrazyDiamondItemRestorations.canRestore(itemToRepair(user))) {
+						endRepair();
+					}
 				}
 			}
+		}
+
+		private void endRepair() {
+			setPhase(ActionPhase.RECOVERY, 0);
+			syncPhaseChanges();
 		}
 
 		@Override
@@ -277,7 +287,13 @@ public class CrazyDRepairItemAbility extends StandEntityAbility implements Train
 	}
 
 	public static boolean canBeRepaired(ItemStack itemStack) {
-		if (itemStack == null || itemStack.isEmpty() || StandProofItems.isProtected(itemStack)) {
+		if (itemStack == null || itemStack.isEmpty()) {
+			return false;
+		}
+		if (CrazyDiamondItemRestorations.canRestore(itemStack)) {
+			return true;
+		}
+		if (StandProofItems.isProtected(itemStack)) {
 			return false;
 		}
 
@@ -336,7 +352,14 @@ public class CrazyDRepairItemAbility extends StandEntityAbility implements Train
 	public static ItemRepairResult repairTick(LivingEntity user, StandEntity standEntity, ItemStack itemStack, int taskTicks, boolean transformInOffhand) {
 		ItemRepairResult result = ItemRepairResult.instance;
 		result.isRepairing = false;
-		
+
+		if (CrazyDiamondItemRestorations.canRestore(itemStack)) {
+			result.isRepairing = true;
+			int restored = isItemTransformationTick(taskTicks, standEntity)
+					? CrazyDiamondItemRestorations.restoreStep(user, standEntity, itemStack) : 0;
+			result.previousStateLearnPoints = restored * PREVIOUS_STATE_LEARNING_RATE;
+			return result;
+		}
 		if (itemStack.isEmpty() || StandProofItems.isProtected(itemStack)) {
 			result.previousStateLearnPoints = 0;
 			return result;

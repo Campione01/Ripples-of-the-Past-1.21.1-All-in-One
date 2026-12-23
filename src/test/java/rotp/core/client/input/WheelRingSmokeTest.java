@@ -64,9 +64,26 @@ public final class WheelRingSmokeTest {
 		}
 		require(WheelRingRules.overHub(3, 3, WheelRingRules.R775) && !WheelRingRules.overHub(0, 0, WheelRingRules.CLASSIC),
 				"only the R775 look has a middle that picks nothing");
-		double[] first = WheelRingRules.placePoint(0, 8, 0, WheelRingRules.CLASSIC, 100);
-		double[] last = WheelRingRules.placePoint(7, 8, 0, WheelRingRules.CLASSIC, 100);
-		require(first[0] < 0 && first[1] < 0 && last[0] > 0 && last[1] < 0, "the places are counted counter-clockwise from the top");
+		for (Band band : BANDS) {
+			for (int places = 3; places <= SelectionWheelRing.MAX_PLACES; places++) {
+				for (int rowSlots = 0; rowSlots <= 2; rowSlots++) {
+					double[] first = WheelRingRules.placePoint(0, places, rowSlots, band, 100);
+					double[] second = WheelRingRules.placePoint(1, places, rowSlots, band, 100);
+					double[] last = WheelRingRules.placePoint(places - 1, places, rowSlots, band, 100);
+					String where = " of " + places + ", row " + rowSlots + ", " + band;
+					require(Math.abs(first[0]) < 1.0E-6 && first[1] < 0, "the first place is straight up: " + Arrays.toString(first) + where);
+					require(second[0] < 0 && last[0] > 0, "the second place is left of the top, the last right of it" + where);
+					double covered = 0;
+					for (int place = 0; place < places; place++) {
+						covered += WheelRingRules.sector(place, places, rowSlots, band).width();
+					}
+					require(Math.abs(covered + rowSlots * WheelExtraRowRules.SLOT_SPAN + (rowSlots > 0 ? 2 * band.arcAir() : 0) - 2 * Math.PI) < 1.0E-6,
+							"the places take all that the extra row's arc leaves" + where);
+				}
+			}
+		}
+		require(WheelRingRules.abilitySector(0, 8).start() + WheelRingRules.abilitySector(0, 8).width() == 2 * Math.PI,
+				"the first ability still ends at the top");
 	}
 
 	private static void verifyPlacesBesideTheArc() {

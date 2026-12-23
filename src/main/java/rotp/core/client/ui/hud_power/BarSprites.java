@@ -16,8 +16,8 @@ import net.minecraft.resources.ResourceLocation;
 /**
  * The ability bars' pieces in the R775 look, each a sprite of the GUI atlas in {@code bars/}, with their sizes and where they
  * lie, all in GUI units. A bar is a shaft (a trough of ten cells in a rim of one pixel) with an emblem over its left end and
- * its power's own piece at the right one; everything is placed from the shaft's upper left corner. Kept free of client
- * classes for the layout and the tests.
+ * its power's own piece at the right one; everything is placed from the shaft's upper left corner. Free of the
+ * game's classes until a picture is drawn, for the layout and the tests.
  */
 public final class BarSprites {
 	/** On a screen this wide or wider the bars have their full length. */
@@ -40,39 +40,77 @@ public final class BarSprites {
 	public static final int SLIM_PAST_END = 8;
 	public static final int SLIM_ROWS = 8;
 
-	/** One picture: {@code path} under the GUI sprites, its size, its id in the GUI atlas. */
-	public record Sprite(String path, int width, int height, ResourceLocation id) {
+	/** One picture: {@code path} under the GUI sprites, and its size. */
+	public static final class Sprite {
+		private final String path;
+		private final int width;
+		private final int height;
+		@Nullable private ResourceLocation id;
+
+		private Sprite(String path, int width, int height) {
+			this.path = path;
+			this.width = width;
+			this.height = height;
+		}
+
+		public String path() {
+			return path;
+		}
+
+		public int width() {
+			return width;
+		}
+
+		public int height() {
+			return height;
+		}
+
+		/** Its id in the GUI atlas, made when it is first drawn: add-ons' tests ask the layout for sizes without the game's classes. */
+		public ResourceLocation id() {
+			if (id == null) {
+				id = ResourceLocation.fromNamespaceAndPath(JojoMod.MOD_ID, path);
+			}
+			return id;
+		}
+
 		private static Sprite of(int width, int height, String... name) {
 			StringBuilder path = new StringBuilder("bars/");
 			for (int i = 0; i < name.length; i++) {
 				path.append(i > 0 && !name[i].isEmpty() ? "_" : "").append(name[i]);
 			}
-			return new Sprite(path.toString(), width, height, ResourceLocation.fromNamespaceAndPath(JojoMod.MOD_ID, path.toString()));
+			return new Sprite(path.toString(), width, height);
 		}
 	}
 
-	/** The state a bar's metal shows: as it is, red while something is low, gold in resolve mode, dull iron out of use. */
+	/**
+	 * The state a bar's metal shows: as it is, red while something is low, gold in resolve mode, dull iron out of use, lit in
+	 * red after a try without energy.
+	 */
 	public enum Metal {
-		NORMAL(""), LOW("low"), RESOLVE("resolve"), LOCKED("locked");
+		NORMAL(""), LOW("low"), RESOLVE("resolve"), LOCKED("locked"), ALERT("alert");
 
 		final String suffix;
 		/** The big shaft's rim at its full length: a shorter one is its left part with its last column. */
 		final Sprite rim;
-		/** The stamina bar's mark at one half, in the rim. */
-		final Sprite tick;
-		/** The bright pixel in the right end wall of a full bar; null for a locked bar, which shows no fill. */
+		/** The stamina bar's mark at one half, in the rim; null for ALERT, which that bar does not show. */
+		@Nullable final Sprite tick;
+		/** The bright pixel in the right end wall of a full bar; null for a locked bar and an empty one's alert. */
 		@Nullable final Sprite full;
 
 		Metal(String suffix) {
 			this.suffix = suffix;
 			this.rim = Sprite.of(182, 7, "rim", suffix);
-			this.tick = Sprite.of(1, 7, "tick", suffix);
-			this.full = "locked".equals(suffix) ? null : Sprite.of(1, 1, "full", suffix);
+			boolean alert = "alert".equals(suffix);
+			this.tick = alert ? null : Sprite.of(1, 7, "tick", suffix);
+			this.full = alert || "locked".equals(suffix) ? null : Sprite.of(1, 1, "full", suffix);
 		}
 	}
 
 	public enum Shaft {
-		WIDE(182, 5, false, ""), NARROW(118, 5, false, "short"), SLIM_WIDE(182, 4, true, ""), SLIM_NARROW(68, 4, true, "short");
+		WIDE(182, 5, false, "", true, true), NARROW(118, 5, false, "short", true, true),
+		SLIM_WIDE(182, 4, true, "", false, false), SLIM_NARROW(68, 4, true, "short", false, false),
+		/** The bars on two powers' pages, as long at every screen width: Hamon's introduction, the vampire's numbers. */
+		HAMON_PAGE(156, 5, false, "156", false, true), VAMPIRE_PAGE(164, 5, false, "164", false, false);
 
 		/** From end wall to end wall. */
 		public final int length;
@@ -81,22 +119,19 @@ public final class BarSprites {
 		public final boolean slim;
 		final String suffix;
 		final Sprite trough;
-		/** Hatched, for a bar out of use; null for the slim shafts, which are never. */
+		/** Hatched, for a bar out of use; null for the shafts that never are: the slim ones, the pages'. */
 		@Nullable final Sprite troughLocked;
-		/** The room from the fill to what the breath still holds; big shafts only. */
+		/** The room from the fill to what the breath still holds; null for the shafts Hamon's bar has not. */
 		@Nullable final Sprite reserve;
-		/** The light on the fill's upper row in resolve mode, one row for every step it has moved; big shafts only. */
-		@Nullable final Sprite glint;
 
-		Shaft(int length, int rows, boolean slim, String suffix) {
+		Shaft(int length, int rows, boolean slim, String suffix, boolean locks, boolean breath) {
 			this.length = length;
 			this.rows = rows;
 			this.slim = slim;
 			this.suffix = suffix;
 			this.trough = Sprite.of(inner(), rows, "trough", slim ? "slim" : "", suffix);
-			this.troughLocked = slim ? null : Sprite.of(inner(), rows, "trough", suffix, "locked");
-			this.reserve = slim ? null : Sprite.of(inner(), rows, "reserve", suffix);
-			this.glint = slim ? null : Sprite.of(inner(), 17, "glint", suffix);
+			this.troughLocked = locks ? Sprite.of(inner(), rows, "trough", suffix, "locked") : null;
+			this.reserve = breath ? Sprite.of(inner(), rows, "reserve", suffix) : null;
 		}
 
 		public static Shaft of(boolean slim, int screenWidth) {
@@ -142,8 +177,8 @@ public final class BarSprites {
 	/** Whose bar it is: its fill, its emblem and its end piece. */
 	public enum Kind {
 		STAMINA(false, new int[] {-8, -3, 11, 13}, new int[] {-2, 11, 11}, Metal.LOW, Metal.RESOLVE, Metal.LOCKED),
-		HAMON(false, new int[] {-8, -2, 11, 11}, new int[] {-2, 11, 11}, Metal.LOW, Metal.LOCKED),
-		VAMPIRE(false, new int[] {-8, -2, 11, 11}, new int[] {-1, 11, 10}),
+		HAMON(false, new int[] {-8, -2, 11, 11}, new int[] {-2, 11, 11}, Shaft.HAMON_PAGE, Metal.ALERT, Metal.LOCKED),
+		VAMPIRE(false, new int[] {-8, -2, 11, 11}, new int[] {-1, 11, 10}, Shaft.VAMPIRE_PAGE),
 		PILLARMAN(false, new int[] {-8, -2, 11, 11}, new int[] {-2, 11, 10}, Metal.LOCKED),
 		ZOMBIE(false, new int[] {-8, -2, 11, 11}, new int[] {-1, 12, 9}),
 		/** The Ultimate Lifeform (rotp-ultimate-lifeform). */
@@ -156,24 +191,29 @@ public final class BarSprites {
 		final int emblemX;
 		final int emblemY;
 		final int endY;
-		final Sprite fill;
-		final Sprite fillShort;
 		/** The fill's bright last column, one column for every cell it may lie in. */
 		final Sprite edge;
+		private final Map<Shaft, Sprite> fills = new EnumMap<>(Shaft.class);
 		private final Map<Metal, Sprite> emblems = new EnumMap<>(Metal.class);
 		private final Map<Metal, Sprite> ends = new EnumMap<>(Metal.class);
 
 		/** {@code emblem}: x, y, width, height; {@code end}: y, width, height; {@code own}: the metals it has pieces of its own in. */
 		Kind(boolean slim, int[] emblem, int[] end, Metal... own) {
+			this(slim, emblem, end, null, own);
+		}
+
+		/** {@code page}: the shaft of its own that its page has. */
+		Kind(boolean slim, int[] emblem, int[] end, @Nullable Shaft page, Metal... own) {
 			this.slim = slim;
 			this.emblemX = emblem[0];
 			this.emblemY = emblem[1];
 			this.endY = end[0];
 			String name = name().toLowerCase(Locale.ROOT);
-			Shaft wide = shaft(true);
-			Shaft narrow = shaft(false);
-			this.fill = Sprite.of(wide.inner(), wide.rows, "fill", name, wide.suffix);
-			this.fillShort = Sprite.of(narrow.inner(), narrow.rows, "fill", name, narrow.suffix);
+			for (Shaft shaft : Shaft.values()) {
+				if (shaft == shaft(true) || shaft == shaft(false) || shaft == page) {
+					fills.put(shaft, Sprite.of(shaft.inner(), shaft.rows, "fill", name, shaft.suffix));
+				}
+			}
 			this.edge = Sprite.of(CELLS, 3, "edge", name);
 			List<Metal> metals = new ArrayList<>(List.of(own));
 			metals.add(Metal.NORMAL);
@@ -185,6 +225,12 @@ public final class BarSprites {
 
 		public Shaft shaft(boolean wide) {
 			return Shaft.of(slim, wide ? WIDE_SCREEN_WIDTH : 0);
+		}
+
+		/** Its fill in a shaft it is drawn in; null in another. */
+		@Nullable
+		Sprite fill(Shaft shaft) {
+			return fills.get(shaft);
 		}
 
 		boolean has(Metal metal) {
@@ -209,6 +255,9 @@ public final class BarSprites {
 	/** The dark column right after the fill, and the bright one that ends the reserve. */
 	static final Sprite SHADOW = Sprite.of(1, 5, "shadow");
 	static final Sprite RESERVE_EDGE = Sprite.of(1, 5, "reserve", "edge");
+	/** The light that runs along the fill's upper row in resolve mode, one for every {@link #GLINT_DISTANCE} columns. */
+	static final Sprite GLINT = Sprite.of(3, 1, "glint");
+	static final int GLINT_DISTANCE = 36;
 
 	private BarSprites() {}
 
@@ -219,7 +268,7 @@ public final class BarSprites {
 
 	/** Every picture of the bars. */
 	static Collection<Sprite> all() {
-		List<Sprite> all = new ArrayList<>(List.of(RIM_SLIM, HALF_EMPTY, HALF, SHADOW, RESERVE_EDGE));
+		List<Sprite> all = new ArrayList<>(List.of(RIM_SLIM, HALF_EMPTY, HALF, SHADOW, RESERVE_EDGE, GLINT));
 		for (Metal metal : Metal.values()) {
 			all.add(metal.rim);
 			all.add(metal.tick);
@@ -229,10 +278,10 @@ public final class BarSprites {
 			all.add(shaft.trough);
 			all.add(shaft.troughLocked);
 			all.add(shaft.reserve);
-			all.add(shaft.glint);
 		}
 		for (Kind kind : Kind.values()) {
-			all.addAll(List.of(kind.fill, kind.fillShort, kind.edge));
+			all.addAll(kind.fills.values());
+			all.add(kind.edge);
 			all.addAll(kind.emblems.values());
 			all.addAll(kind.ends.values());
 		}

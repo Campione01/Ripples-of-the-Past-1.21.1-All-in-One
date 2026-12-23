@@ -17,8 +17,7 @@ import net.minecraft.world.level.Level;
  * business.
  *
  * <p>An add-on either lets the session restore ({@link #prepareRestore}), or reads what changed
- * ({@link #changedBlocks}, {@link #changedBlockEntities}) and puts it back by its own rules with
- * {@link SilentBlocks}.</p>
+ * ({@link #changedCopies}) and puts back what its own rules allow with {@link WorldCopies#prepareBlocks}.</p>
  */
 public interface RangedMarkSession extends HistorySession {
 
@@ -45,6 +44,12 @@ public interface RangedMarkSession extends HistorySession {
 	 * emptied, whoever did it. Empty for a session that does not sample block entities.
 	 */
 	List<BlockEntityRecord> changedBlockEntities(ServerLevel level);
+
+	/**
+	 * Every block, in loaded chunks and in others, that is not what it was at the mark or does not hold what it held then,
+	 * as it was then with everything in it; each place once. Empty once the session is closed.
+	 */
+	List<BlockCopy> changedCopies(ServerLevel level);
 
 	/** Stages putting every changed block, and every sampled block entity that differs, back to the mark. */
 	BlockRestore prepareRestore(ServerLevel level);

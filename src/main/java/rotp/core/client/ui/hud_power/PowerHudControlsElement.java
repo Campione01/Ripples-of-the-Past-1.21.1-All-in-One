@@ -50,7 +50,6 @@ import rotp.core.client.ui.UiLook;
 import rotp.core.client.ui.hud_layout.CoreHudLayout;
 import rotp.core.client.ui.hud_layout.HudBox;
 import rotp.core.client.ui.hud_layout.HudSpec;
-import rotp.core.client.ui.hud_layout.Placement;
 import rotp.core.client.ui.hud_power.PowerHud.AbilityHud;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.ui.utils.CjkText;
@@ -192,7 +191,6 @@ public class PowerHudControlsElement extends HudElement {
 		// under a selection wheel only the drawing stops: the keys' state above and the bar's room in the layout stay
 		if (!ScreenLetsUseWASD.skillBarHiddenBy(mc.screen)) {
 			this.renderControls(this.getX(), this.getY(), mc, guiGraphics, deltaTracker, font, textColor, partialTick);
-			drawnAtNanos = System.nanoTime();
 			int alpha = InputHandler.inputsDisabled ? 0x40FFFFFF : BlitFloat.NO_TINT;
 			this.renderWarnings(guiGraphics, font, alpha);
 			drawnBox = drawnBox(font.lineHeight);
@@ -343,20 +341,8 @@ public class PowerHudControlsElement extends HudElement {
 		return box;
 	}
 
-	/**
-	 * What the shown skill bar covers on the screen, a rectangle per row with its keys, for the selection wheel to keep its
-	 * ring off (WheelPlacementRules); empty when the HUD has not drawn it lately.
-	 */
-	public List<ScreenRectangle> barBounds(int lineHeight) {
-		List<ScreenRectangle> bounds = new ArrayList<>();
-		if (System.nanoTime() - drawnAtNanos > DRAWN_RECENTLY_NANOS) {
-			return bounds;
-		}
-		Placement placement = placement();
-		for (ScreenRectangle row : rowBounds(lineHeight)) {
-			bounds.add(placement.toScreen(row));
-		}
-		return bounds;
+	public static int lineGap(boolean classic) {
+		return classic ? LINE_GAP : NUMBERS_RISE;
 	}
 
 	/** The rows' rectangles at the bar's default place. */
@@ -367,7 +353,7 @@ public class PowerHudControlsElement extends HudElement {
 					SLOT_HEIGHT + 2));
 		}
 		for (HotbarUILine line : hotbars) {
-			int over = line.textOverSlots ? LINE_GAP : 0;
+			int over = line.textOverSlots ? NUMBERS_RISE : 0;
 			bounds.add(new ScreenRectangle(getX(), getY() + line.y - over, line.width,
 					over + SLOT_HEIGHT + 2 + (line.hasTextLine() ? lineHeight + 2 : 0)));
 		}
@@ -393,14 +379,11 @@ public class PowerHudControlsElement extends HudElement {
 				rowWidth = Math.max(rowWidth, font.width(fitted(font, row.active.row().title(), EXTRA_ROW_TITLE_WIDTH)));
 			}
 			bounds.add(row.textOverSlots
-					? new ScreenRectangle(getX(), getY() + row.y - LINE_GAP, rowWidth, LINE_GAP + SLOT_HEIGHT + 2)
+					? new ScreenRectangle(getX(), getY() + row.y - NUMBERS_RISE, rowWidth, NUMBERS_RISE + SLOT_HEIGHT + 2)
 					: new ScreenRectangle(getX(), getY() + row.y, rowWidth, SLOT_HEIGHT + 2 + lineHeight + 2));
 		}
 		return bounds;
 	}
-
-	private static final long DRAWN_RECENTLY_NANOS = 250_000_000L;
-	private long drawnAtNanos;
 
 	/** The ability bar's use key, which an add-on's row is used with. */
 	static Component extraRowUseKeyName() {
@@ -414,8 +397,10 @@ public class PowerHudControlsElement extends HudElement {
 
 	public static final int SLOT_WIDTH = 20;
 	public static final int SLOT_HEIGHT = 20;
-	/** Between the bar's slots and what is over them; the R775 look writes the bar's number keys and hint there. */
+	/** Between the bar's slots and what is over them in the classic look. */
 	public static final int LINE_GAP = 8;
+	/** The same in the R775 look, whose number keys stand there, three pixels clear of the slots. */
+	public static final int NUMBERS_RISE = 10;
 	public static final int RUNNING_WITH_STAND_RECALLED_FILL = 0x7FFFC000;
 	/**
 	 * 1.16 HotbarRenderer.renderSlotSelection with greenSelection: the frame tinted (0, 1, 0, hotbar alpha); the classic look
@@ -751,7 +736,7 @@ public class PowerHudControlsElement extends HudElement {
 			y += SLOT_HEIGHT + 2;
 		}
 		for (HotbarUILine hotbar : this.hotbars) {
-			y += LINE_GAP;
+			y += lineGap(UiLook.classic());
 			hotbar.y = y;
 			int x = hotbar.slotsX();
 			for (HotbarSlotUI slot : hotbar.slots) {
@@ -804,7 +789,7 @@ public class PowerHudControlsElement extends HudElement {
 			}
 		}
 		row.keybindWidth = this.hotbars.stream().mapToInt(line -> line.keybindWidth).max().orElse(font.width(useKey) + 4);
-		int y = controlsHeight + LINE_GAP;
+		int y = controlsHeight + lineGap(UiLook.classic());
 		row.y = y;
 		int x = row.keybindWidth;
 		for (SkillBarExtraRow.Slot slot : active.row().slots()) {
@@ -1212,7 +1197,7 @@ public class PowerHudControlsElement extends HudElement {
 				}
 
 				x = x0;
-				y += hotbar.textOverSlots ? -LINE_GAP : SLOT_HEIGHT + 4;
+				y += hotbar.textOverSlots ? -NUMBERS_RISE : SLOT_HEIGHT + 4;
 				if (hotbar.isSelectingAbility) {
 					x += 18 + hotbar.slotsX() - hotbar.keybindWidth;
 					for (HotbarSlotUI slot : hotbar.slots) {
@@ -1321,7 +1306,7 @@ public class PowerHudControlsElement extends HudElement {
 			for (int numberKey : row.numberKeys) {
 				String label = InputHandler.getInstance().hotbarNumberKeyLabel(numberKey);
 				if (label != null) {
-					guiGraphics.drawString(font, label, x, row.textOverSlots ? y - LINE_GAP : underY, textColor);
+					guiGraphics.drawString(font, label, x, row.textOverSlots ? y - NUMBERS_RISE : underY, textColor);
 				}
 				x += SLOT_WIDTH;
 			}
@@ -1370,7 +1355,7 @@ public class PowerHudControlsElement extends HudElement {
 
 	/*
 	 * The owner's 收回仍持續: a skill that goes on with its Stand recalled (Ability#cl_runsWithStandRecalled) has its slot
-	 * lit while the Stand is away: behind the icon in gold in the classic look, by its amber rim in the R775 one.
+	 * lit while the Stand is away: behind the icon in gold in the classic look, by its jade rim in the R775 one.
 	 */
 	private static boolean runsWithStandRecalled(AbilityBindUI abilityUi, Minecraft mc) {
 		Ability ability = abilityUi.ability.ability;
@@ -1457,9 +1442,6 @@ public class PowerHudControlsElement extends HudElement {
 			if (slot.sprite != null) {
 				renderSteelIcon(guiGraphics, slotX, y, slot.sprite, isLocked(slot), partialTick, alpha);
 			}
-			if (isLocked(slot)) {
-				SkillBarArt.padlock(guiGraphics.pose(), slotX, y, alpha);
-			}
 			slotX += SLOT_WIDTH;
 		}
 		int chosen = hotbar.selected != null ? hotbar.slots.indexOf(hotbar.selected) : -1;
@@ -1472,6 +1454,9 @@ public class PowerHudControlsElement extends HudElement {
 				renderOpenerEdge(guiGraphics, x, y, slot.sprite, partialTick, alpha);
 				renderTemporalHoldBorder(guiGraphics, x, y, slot.sprite, partialTick, alpha);
 			}
+			if (isLocked(slot)) {
+				SkillBarArt.padlock(guiGraphics.pose(), x, y, alpha);
+			}
 			x += SLOT_WIDTH;
 		}
 	}
@@ -1483,12 +1468,13 @@ public class PowerHudControlsElement extends HudElement {
 		SkillBarArt.row(guiGraphics.pose(), x, y, slots.size(), SkillFrames.Material.STONE, alpha);
 		int slotX = x;
 		for (SkillBarExtraRow.Slot slot : slots) {
-			if (!slot.usable()) {
+			boolean usable = SkillBarFrames.extraSlotUsable(slot);
+			if (!usable) {
 				SkillBarArt.draw(guiGraphics.pose(), SkillSprite.UNUSABLE, slotX, y, alpha);
 			}
 			int iconX = slotX + SkillSprite.ICON_OFFSET;
 			int iconY = y + SkillSprite.ICON_OFFSET;
-			int tint = slot.usable() ? alpha : ARGB32.multiply(alpha, UNUSABLE_ICON_TINT);
+			int tint = usable ? alpha : ARGB32.multiply(alpha, UNUSABLE_ICON_TINT);
 			CoolingIcon.draw(guiGraphics, iconX, iconY, slot.cooldown(), () -> BlitFloat.blit(guiGraphics.pose(), mc, slot.icon(),
 					iconX, iconY, SkillSprite.ICON_SIZE, SkillSprite.ICON_SIZE, 0, tint));
 			slotX += SLOT_WIDTH;
@@ -1528,9 +1514,18 @@ public class PowerHudControlsElement extends HudElement {
 		int iconY = iconY(y, abilityUi);
 		CoolingIcon.draw(guiGraphics, iconX, iconY, cooldownRatio(ability, power, partialTick),
 				() -> ability.renderAbilityIcon(power, guiGraphics, abilityUi.sprite, iconX, iconY, tint));
+		if (showsReturnArrow(abilityUi.temporal)) {
+			SkillBarArt.returnOutline(guiGraphics.pose(), iconX, iconY, tint);
+		}
 		// item icons end with blending off
 		RenderSystem.enableBlend();
 		RenderSystem.defaultBlendFunc();
+	}
+
+	/** Whether the slot shows a ready Temporary Cancel, the icon with the white arrow. One icon for both its states has none. */
+	private static boolean showsReturnArrow(@Nullable TemporalSuspensionClientState.Slot temporal) {
+		return temporal != null && temporal.spriteId().equals(temporal.icons().temporaryCancel())
+				&& !temporal.icons().temporaryCancel().equals(temporal.icons().temporaryCancelLocked());
 	}
 
 	private static int iconY(int y, AbilityBindUI ability) {
@@ -1541,18 +1536,18 @@ public class PowerHudControlsElement extends HudElement {
 	private static void renderOpenerEdge(GuiGraphics guiGraphics, int x, int y, AbilityBindUI abilityUi, float partialTick, int alpha) {
 		float opened = openerShare(abilityUi, partialTick);
 		if (opened >= 0) {
-			SkillBarArt.cooldownEdge(guiGraphics.pose(), x, y, 1 - opened, alpha);
+			SkillBarArt.openerEdge(guiGraphics.pose(), x, y, 1 - opened, alpha);
 		}
 	}
 
 	/**
-	 * The gold frame of the chosen slot and over it what the slot does, which the frame hides ({@code rim}). While the bar
-	 * selects, the gold goes down and up in steps.
+	 * The gold frame of the chosen slot, sunk with its key, and over it what else the slot does, which the frame hides
+	 * ({@code rim}). While the bar selects, the gold goes down and up in steps.
 	 */
 	private static void renderChosen(GuiGraphics guiGraphics, int x, int y, @Nullable SkillSprite rim, boolean selecting, int tint,
 			int alpha) {
 		int light = selecting ? SkillBarFrames.chosenPulse(InputHandler.getInstance().getHotbarsSelectionTime()) : BlitFloat.NO_TINT;
-		SkillBarArt.chosen(guiGraphics.pose(), x, y, ARGB32.multiply(tint, light));
+		SkillBarArt.chosen(guiGraphics.pose(), x, y, rim == SkillSprite.PRESSED, ARGB32.multiply(tint, light));
 		SkillSprite over = SkillBarFrames.overChosen(rim);
 		if (over != null) {
 			SkillBarArt.overChosen(guiGraphics.pose(), x, y, over, alpha);
@@ -1604,13 +1599,18 @@ public class PowerHudControlsElement extends HudElement {
 				drawnCondition(abilityUi.ability), surface, alpha);
 	}
 
-	/** Whether a slot is drawn usable: not dimmed as unusable (a queued press is), nor given to a held item. */
+	/** Whether a slot of the R775 look is drawn usable ({@link #drawnUsable}) and its press is not given to a held item. */
 	static boolean slotUsable(AbilityBindUI abilityUi) {
-		if (abilityUi.givenToItem) {
-			return false;
-		}
-		ConditionCheck drawn = drawnCondition(abilityUi.ability);
-		return drawn.isPositive() || drawn == ConditionCheck.NEGATIVE_QUEUED;
+		return !abilityUi.givenToItem && drawnUsable(abilityUi.ability);
+	}
+
+	/**
+	 * Whether the R775 look draws the ability as one that can be used: a queued press is only a little dimmed, and a cooldown
+	 * that alone refuses it shows in the icon's grey rows.
+	 */
+	public static boolean drawnUsable(AbilityConditionCheck ability) {
+		ConditionCheck drawn = drawnCondition(ability);
+		return drawn.isPositive() || drawn == ConditionCheck.NEGATIVE_QUEUED || drawn.isCooldownOnly();
 	}
 
 	// only a Stand-power ability, only with no Stand out: with the Stand out its own slot drawing tells the state
@@ -1649,17 +1649,37 @@ public class PowerHudControlsElement extends HudElement {
 	}
 
 	/**
-	 * A cooldown still to run, for an icon that draws one of its own, at its slot's corner: in the R775 look the line in the
-	 * slot's lower edge, in the classic look the official port's white fill over the icon.
+	 * A cooldown still to run, over an icon that is drawn already, at its slot's corner: in the R775 look the rows that wait
+	 * dark, in the classic look the official port's white fill. An icon that draws a cooldown of its own shows it as the
+	 * skill bar does with {@link #renderCoolingIcon}.
 	 */
 	public static void renderCooldownFill(GuiGraphics guiGraphics, float x, float y, float ratio) {
 		if (!UiLook.classic()) {
-			if (ratio > 0) {
-				SkillBarArt.cooldownEdge(guiGraphics.pose(), x, y, ratio, BlitFloat.NO_TINT);
+			int rows = CoolingIcon.rows(ratio);
+			if (rows > 0) {
+				ClassicHotbar.fillRect(guiGraphics, x + SkillSprite.ICON_OFFSET, y + SkillSprite.ICON_OFFSET, SkillSprite.ICON_SIZE, rows,
+						WAITING_ROWS_VEIL);
 			}
 			return;
 		}
 		renderClassicCooldownFill(guiGraphics, x, y, ratio);
+	}
+
+	/**
+	 * An ability's icon with a cooldown that is not the ability's own, as the skill bar shows one: in the R775 look the rows
+	 * that still wait grey, in the classic look the white fill over the icon. Client only.
+	 *
+	 * @param iconX the icon's own corner, GUI units
+	 * @param ratio the share of the cooldown still to run, 0 for none
+	 * @param icon  draws the icon there; it may run twice
+	 */
+	public static void renderCoolingIcon(GuiGraphics guiGraphics, float iconX, float iconY, float ratio, Runnable icon) {
+		if (!UiLook.classic()) {
+			CoolingIcon.draw(guiGraphics, iconX, iconY, ratio, icon);
+			return;
+		}
+		icon.run();
+		renderClassicCooldownFill(guiGraphics, iconX - SkillSprite.ICON_OFFSET, iconY - SkillSprite.ICON_OFFSET, ratio);
 	}
 
 	/** The official port's cooldown fill (ClassicHotbar): the classic look's, and in either look a Stand skin's own wheel's. */
@@ -1738,6 +1758,8 @@ public class PowerHudControlsElement extends HudElement {
 
 	/** An action that cannot be used in the R775 look: at 1.16's half alpha, a third as bright (1.16: a fifth). */
 	public static final int UNUSABLE_ICON_TINT = 0x80555555;
+	/** Over the rows of a drawn icon that still wait, as dark as {@link CoolingIcon#DARK} leaves them. */
+	private static final int WAITING_ROWS_VEIL = 0x8C101218;
 	/** The R775 look's icon of what the player has not unlocked. */
 	public static final int LOCKED_ICON_TINT = 0x90606060;
 	/** The official port's abilityColor: an action that cannot be used at brightness 0x60, opaque; the classic look's. */
@@ -1772,7 +1794,8 @@ public class PowerHudControlsElement extends HudElement {
 		if (drawn == ConditionCheck.NEGATIVE_QUEUED) {
 			color = ARGB32.multiply(color, QUEUED_ICON_TINT);
 		}
-		else if (!drawn.isPositive()) {
+		// the R775 look tells a cooldown by the rows that still wait; what is ready again has its full colour
+		else if (!drawn.isPositive() && (classic || !drawn.isCooldownOnly())) {
 			color = ARGB32.multiply(color, unusableIconTint(classic));
 		}
 		return color;

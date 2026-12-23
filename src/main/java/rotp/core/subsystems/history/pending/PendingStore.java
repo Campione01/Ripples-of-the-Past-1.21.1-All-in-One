@@ -154,6 +154,21 @@ public final class PendingStore extends SavedData {
 			preparedTombstones.put(uuid, new Tombstone(preparedEpoch, copies));
 		}
 
+		/**
+		 * An entity this rewind made carries its number. A record an earlier rewind left for the same entity still waits
+		 * for copies older than both, and has to let the new number through.
+		 */
+		public void renew(UUID uuid) {
+			Tombstone prior = (preparedTombstones != null ? preparedTombstones : tombstones).get(uuid);
+			if (prior == null || prior.epoch() == preparedEpoch) {
+				return;
+			}
+			if (preparedTombstones == null) {
+				preparedTombstones = new LinkedHashMap<>(tombstones);
+			}
+			preparedTombstones.put(uuid, new Tombstone(preparedEpoch, prior.copies()));
+		}
+
 		public void player(UUID uuid, EntityImage image) {
 			if (preparedPlayers == null) {
 				preparedPlayers = new LinkedHashMap<>(players);
