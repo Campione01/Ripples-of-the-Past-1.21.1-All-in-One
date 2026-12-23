@@ -1,11 +1,17 @@
 package rotp.core.gametest;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
 
+import rotp.core.api.history.ItemForm;
+import rotp.core.api.history.ItemWatch;
 import rotp.core.api.history.RewindRequest;
 import rotp.core.api.history.WholeWorldSession;
+import rotp.core.api.history.WorldHistory;
+import rotp.core.api.stand.ZeroingStartEvent;
 import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.core.JojoMod;
 
@@ -30,6 +36,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -245,6 +252,69 @@ public final class WorldHistoryItemGameTests {
 					"the chest was empty at the mark, and nothing may lie around: " + scene.itemsAround());
 			helper.succeed();
 		});
+	}
+
+	// Somebody had put gold into another's bag and made a diamond there, and undoes both as a zeroing begins. The other
+	// is far away by now. The emerald comes out of a record alone.
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "undone")
+	public static void whatIsUndoneAsAZeroingBeginsIsToldAsTakenBack(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		ServerPlayer giver = survivor(scene, 1.5, 2.5);
+		ServerPlayer other = survivor(scene, 3.5, 2.5);
+		give(giver, new ItemStack(Items.GOLD_INGOT, 5));
+		List<String> heard = new ArrayList<>();
+		ItemWatch watch = WorldHistory.watchItems(scene.server, writingTo(heard));
+		scene.afterTest(watch::close);
+		Consumer<ZeroingStartEvent> undo = event -> {
+			other.getInventory().clearContent();
+			give(giver, new ItemStack(Items.GOLD_INGOT, 5), new ItemStack(Items.EMERALD));
+		};
+		NeoForge.EVENT_BUS.addListener(ZeroingStartEvent.class, undo);
+		scene.afterTest(() -> NeoForge.EVENT_BUS.unregister(undo));
+
+		helper.runAfterDelay(1, () -> {
+			give(giver, ItemStack.EMPTY);
+			give(other, new ItemStack(Items.GOLD_INGOT, 5), new ItemStack(Items.DIAMOND));
+		});
+		helper.runAfterDelay(2, () -> other.teleportTo(other.getX(), other.getY() + 40.0, other.getZ()));
+		helper.runAfterDelay(3, () -> {
+			heard.clear();
+			ZeroingStartEvent.post(giver, scene.level, AABB.ofSize(giver.position(), 32.0, 32.0, 32.0),
+					scene.level.getGameTime() - 3L);
+		});
+		helper.runAfterDelay(4, () -> {
+			List<String> right = List.of(
+					"taken back 5 " + Items.GOLD_INGOT + " from " + other.getUUID() + " to " + giver.getUUID(),
+					"taken back 1 " + Items.DIAMOND + " from " + other.getUUID() + " to nobody");
+			helper.assertTrue(heard.equals(right), "of the undo an account hears " + heard + ", not " + right);
+			helper.succeed();
+		});
+	}
+
+	private static ItemWatch.Account writingTo(List<String> heard) {
+		return new ItemWatch.Account() {
+			@Override
+			public void moved(ItemWatch.Holder from, ItemWatch.Holder to, ItemForm form, long count) {
+				heard.add("moved " + count + " " + form.item() + " from " + from.being() + " to " + to.being());
+			}
+
+			@Override
+			public void made(UUID player, Map<ItemForm, Long> used, Map<ItemForm, Long> made) {
+				heard.add(player + " made " + made + " of " + used);
+			}
+
+			@Override
+			public void takenBack(ItemWatch.Holder from, ItemWatch.Holder to, ItemForm form, long count) {
+				heard.add("taken back " + count + " " + form.item() + " from " + from.being() + " to "
+						+ (to != null ? to.being() : "nobody"));
+			}
+
+			@Override
+			public void ended(UUID being) {
+				heard.add(being + " is gone");
+			}
+		};
 	}
 
 	// ---- the scene

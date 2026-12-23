@@ -2,6 +2,7 @@ package rotp.core.subsystems.history.items;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.ZeroingStartEvent;
 import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.core.JojoMod;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -156,6 +157,23 @@ public final class ItemEvents {
 		ItemWatcher items = watcherIn(event.getLevel());
 		if (items != null) {
 			items.turnedBack(event);
+		}
+	}
+
+	// first of all: what went from one to another until now was given
+	@SubscribeEvent(priority = EventPriority.HIGHEST)
+	public static void beforeOthersUndo(ZeroingStartEvent event) {
+		ItemWatcher items = watcherIn(event.getLevel());
+		if (items != null) {
+			items.look();
+		}
+	}
+
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public static void afterOthersUndid(ZeroingStartEvent event) {
+		ItemWatcher items = watcherIn(event.getLevel());
+		if (items != null) {
+			items.undone();
 		}
 	}
 
