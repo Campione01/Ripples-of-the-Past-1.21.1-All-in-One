@@ -719,7 +719,9 @@ tasks.register('networkPayloadSafetySmokeTest', JavaExec) {
     group = 'verification'
     description = 'Runs core network payload bounds and ownership contract tests.'
     dependsOn tasks.named('testClasses')
-    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    // the bootstrap reads the vanilla resources
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath + files(
+            layout.buildDirectory.file("moddev/artifacts/neoforge-${neo_version}-client-extra-aka-minecraft-resources.jar"))
     mainClass = 'rotp.core.network.NetworkPayloadSafetySmokeTest'
 }
 
