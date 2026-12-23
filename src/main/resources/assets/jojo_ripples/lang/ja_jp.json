@@ -1514,7 +1514,7 @@
   "jojo_ripples.ability.guard": "ガード",
   "jojo_ripples.skill.manual_control": "手動操作",
   "jojo_ripples.skill.manual_control.desc": "最大射程の中でスタンドの動きを直接操る。",
-  "jojo_ripples.skill.manual_control.controls": "O",
+  "jojo_ripples.skill.manual_control.controls": "%s",
   "jojo_ripples.ability.manual_control": "手動操作",
   "jojo_ripples.skill.item_use": "アイテムを使う",
   "jojo_ripples.skill.item_use.desc": "右クリックで、スタンドが手にしたアイテムか目の前のブロックを使う：弓を引く（矢はもう一方の手に）、投げる、食べる、盾を構える。アイテムを持っている間、このボタンはガードと強攻撃の代わりにこれになる。%2$s では引き続きつかみとチャージ強攻撃が出る。アイテムはインベントリのスタンド用スロットか、アイテム交換キーで渡せる。自分の手を使うには %3$s を押し続ける。",

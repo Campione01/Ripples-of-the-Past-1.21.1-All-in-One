@@ -1114,7 +1114,7 @@
   "jojo_ripples.ability.guard": "Guard",
   "jojo_ripples.skill.manual_control": "Manual Control",
   "jojo_ripples.skill.manual_control.desc": "Directly control your Stand's movement within its maximum range.",
-  "jojo_ripples.skill.manual_control.controls": "O",
+  "jojo_ripples.skill.manual_control.controls": "%s",
   "jojo_ripples.ability.manual_control": "Manual control",
   "jojo_ripples.skill.item_use": "Use Item",
   "jojo_ripples.skill.item_use.desc": "Use the item held by your Stand, or interact with the block in front of it. Examples include drawing a bow, throwing projectiles, and raising a shield.",

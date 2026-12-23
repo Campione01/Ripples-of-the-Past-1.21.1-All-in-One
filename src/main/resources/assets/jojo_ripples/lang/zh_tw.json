@@ -1351,7 +1351,7 @@
   "jojo_ripples.ability.guard": "格擋",
   "jojo_ripples.skill.manual_control": "手動控制",
   "jojo_ripples.skill.manual_control.desc": "在替身的最大射程內直接操控替身移動。",
-  "jojo_ripples.skill.manual_control.controls": "O",
+  "jojo_ripples.skill.manual_control.controls": "%s",
   "jojo_ripples.ability.manual_control": "手動控制",
   "jojo_ripples.skill.item_use": "使用物品",
   "jojo_ripples.skill.item_use.desc": "讓替身使用手中持有的物品，或與面前的方塊互動，例如拉弓射箭、投擲物品或舉起盾牌。",

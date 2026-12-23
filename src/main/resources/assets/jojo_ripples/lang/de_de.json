@@ -1114,7 +1114,7 @@
   "jojo_ripples.ability.guard": "Blocken",
   "jojo_ripples.skill.manual_control": "Manuelle Steuerung",
   "jojo_ripples.skill.manual_control.desc": "Steuert die Bewegung deines Stands direkt innerhalb seiner maximalen Reichweite.",
-  "jojo_ripples.skill.manual_control.controls": "O",
+  "jojo_ripples.skill.manual_control.controls": "%s",
   "jojo_ripples.ability.manual_control": "Manuelle Steuerung",
   "jojo_ripples.skill.item_use": "Item benutzen",
   "jojo_ripples.skill.item_use.desc": "Rechtsklick lässt deinen Stand sein Item oder den Block vor sich benutzen: Bogen spannen, werfen, essen, Schild heben. Mit Item ersetzt es dort Blocken und schweren Schlag; %2$s greift weiter oder lädt. Für die eigene Hand %3$s halten.",

@@ -42,6 +42,9 @@ public final class StandSkillText {
 		if ("grab".equals(skill.skillName) || "heavy_charged".equals(skill.skillName)) {
 			return text(standPower, standSkin, skill, ".controls", grabChargedHeavyKeyName());
 		}
+		if (MovesetBuilder.MANUAL_CONTROL.equals(skill.skillName)) {
+			return text(standPower, standSkin, skill, ".controls", Component.keybind(MovesetBuilder.MANUAL_CONTROL_KEY_NAME));
+		}
 		return text(standPower, standSkin, skill, ".controls", VariationKeyName.get());
 	}
 	

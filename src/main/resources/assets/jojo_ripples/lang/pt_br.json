@@ -1091,7 +1091,7 @@
   "jojo_ripples.ability.guard": "Guard",
   "jojo_ripples.skill.manual_control": "Manual Control",
   "jojo_ripples.skill.manual_control.desc": "Directly control your Stand's movement within its maximum range.",
-  "jojo_ripples.skill.manual_control.controls": "O",
+  "jojo_ripples.skill.manual_control.controls": "%s",
   "jojo_ripples.ability.manual_control": "Manual control",
   "jojo_ripples.skill.item_use": "Use Item",
   "jojo_ripples.skill.item_use.desc": "Com o clique direito, seu Stand usa o item nas mãos dele ou o bloco à frente: puxar um arco (com flechas na outra mão), arremessar, comer, erguer um escudo. Enquanto ele segura um item, isso toma o lugar da guarda e do golpe pesado nesse botão; %2$s continua agarrando ou carregando o golpe pesado. Entregue itens a ele pelos espaços dele no seu inventário ou com a tecla de trocar itens. Para usar a sua própria mão, segure %3$s.",

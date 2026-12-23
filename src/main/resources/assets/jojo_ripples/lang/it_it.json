@@ -1083,7 +1083,7 @@
   "jojo_ripples.ability.guard": "Guard",
   "jojo_ripples.skill.manual_control": "Manual Control",
   "jojo_ripples.skill.manual_control.desc": "Directly control your Stand's movement within its maximum range.",
-  "jojo_ripples.skill.manual_control.controls": "O",
+  "jojo_ripples.skill.manual_control.controls": "%s",
   "jojo_ripples.ability.manual_control": "Manual control",
   "jojo_ripples.skill.item_use": "Use Item",
   "jojo_ripples.skill.item_use.desc": "Con il clic destro il tuo Stand usa l'oggetto che ha in mano o il blocco davanti a sé: tendere un arco (con le frecce nell'altra mano), lanciare, mangiare, alzare uno scudo. Mentre tiene un oggetto, questo prende il posto della guardia e del colpo pesante su quel pulsante; %2$s continua ad afferrare o a caricare il colpo pesante. Dagli gli oggetti tramite i suoi slot nel tuo inventario o con il tasto di scambio oggetti. Per usare la tua mano, tieni premuto %3$s.",

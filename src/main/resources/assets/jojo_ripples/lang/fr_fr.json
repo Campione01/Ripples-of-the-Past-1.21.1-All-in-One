@@ -1114,7 +1114,7 @@
   "jojo_ripples.ability.guard": "Garde",
   "jojo_ripples.skill.manual_control": "Contrôle manuel",
   "jojo_ripples.skill.manual_control.desc": "Contrôlez directement les déplacements du Stand dans sa portée max.",
-  "jojo_ripples.skill.manual_control.controls": "O",
+  "jojo_ripples.skill.manual_control.controls": "%s",
   "jojo_ripples.ability.manual_control": "Contrôle manuel",
   "jojo_ripples.skill.item_use": "Utiliser l'objet",
   "jojo_ripples.skill.item_use.desc": "Un clic droit fait utiliser son objet ou le bloc devant au Stand (arc, lancer, manger, bouclier). Objet en main, cela remplace garde et coup puissant ; %2$s saisit ou charge. Maintenir %3$s pour votre main.",

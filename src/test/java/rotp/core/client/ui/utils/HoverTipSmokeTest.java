@@ -193,13 +193,15 @@ public final class HoverTipSmokeTest {
 		List<String> prefixes = List.of("jojo.config.", "jojo_ripples.config.", "jojo_ripples.followers.",
 				"jojo_ripples.lifeforms.", "jojo_ripples.lifeform_points.", "jojo_ripples.birth_orders.", "jojo_ripples.order.",
 				"jojo_ripples.stand_display.", "jojo_ripples.stand_toggles.", "jojo.screen.edit_hud_layout");
+		// 1.16.5's own sentences are not held to the rules for ours
+		List<String> original = List.of("jojo.screen.edit_hud_layout.hint.lmb", "jojo.screen.edit_hud_layout.hint.rmb");
 		Map<String, List<String>> banned = Map.of(
 				"zh_cn", List.of("让你", "才算数", "只要", "请注意", "这意味着", "不仅", "确保", "—", "！", "!"),
 				"zh_tw", List.of("讓你", "才算數", "只要", "請注意", "這意味著", "不僅", "確保", "—", "！", "!"),
 				"en_us", List.of("lets you", "make sure", "ensure", "note that", "this means", "not only", "—", "!", " - "));
 		for (Map.Entry<String, List<String>> words : banned.entrySet()) {
 			for (Map.Entry<String, JsonElement> entry : langs.get(words.getKey()).entrySet()) {
-				if (prefixes.stream().anyMatch(entry.getKey()::startsWith)) {
+				if (prefixes.stream().anyMatch(entry.getKey()::startsWith) && !original.contains(entry.getKey())) {
 					String text = entry.getValue().getAsString().toLowerCase(Locale.ROOT);
 					for (String word : words.getValue()) {
 						require(!text.contains(word), words.getKey() + " " + entry.getKey() + " says \"" + word + "\"");

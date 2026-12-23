@@ -1514,7 +1514,7 @@
   "jojo_ripples.ability.guard": "Блок",
   "jojo_ripples.skill.manual_control": "Ручное управление",
   "jojo_ripples.skill.manual_control.desc": "Напрямую управлять движением Стенда в пределах его предельной дальности.",
-  "jojo_ripples.skill.manual_control.controls": "O",
+  "jojo_ripples.skill.manual_control.controls": "%s",
   "jojo_ripples.ability.manual_control": "Ручное управление",
   "jojo_ripples.skill.item_use": "Использовать предмет",
   "jojo_ripples.skill.item_use.desc": "Правый клик — ваш Стенд использует предмет в руках или блок перед собой: натягивает лук (стрелы в другой руке), бросает, ест, поднимает щит. Пока он держит предмет, это заменяет блок и сильный удар на этой кнопке; %2$s по-прежнему хватает или заряжает сильный удар. Передавайте ему предметы через его ячейки в инвентаре или клавишей обмена предметами. Чтобы действовать своей рукой, удерживайте %3$s.",
