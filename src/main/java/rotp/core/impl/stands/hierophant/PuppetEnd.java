@@ -15,8 +15,8 @@ enum PuppetEnd {
 	PULLED_OUT("driven_out"),
 	/** The player whose body it is got the better of it. */
 	THROWN_OUT("thrown_out"),
-	/** It holds on to a player's body only for a while. */
-	TIME_UP("time_up"),
+	/** It holds on to a player's body only for a while, and its user has seen that time run out. */
+	TIME_UP(null),
 	/** Its user is told so where the stamina is asked for. */
 	EXHAUSTED(null);
 

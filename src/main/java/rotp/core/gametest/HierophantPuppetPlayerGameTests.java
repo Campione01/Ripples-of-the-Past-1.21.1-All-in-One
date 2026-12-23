@@ -1,5 +1,7 @@
 package rotp.core.gametest;
 
+import javax.annotation.Nullable;
+
 import rotp.core.core.JojoMod;
 import rotp.core.gametest.CreatureScene.TestPlayer;
 import rotp.core.impl.stands.hierophant.HierophantPuppetAbility;
@@ -160,7 +162,7 @@ public final class HierophantPuppetPlayerGameTests {
 			stayedTicks[0]++;
 			helper.assertTrue(!HierophantPuppetAbility.hasPuppetUnderControl(scene.power), "Hierophant Green stays inside");
 		}).thenExecute(() -> {
-			assertLeft(scene, body, "The end of its time", "time_up", body.getMaxHealth());
+			assertLeft(scene, body, "The end of its time", null, body.getMaxHealth());
 			helper.assertTrue(Math.abs(stayedTicks[0] - STAY_TICKS) <= 3 && body.position().distanceTo(place) < 0.1D,
 					"It must stay ten seconds and move nobody whose client does not; it stayed " + stayedTicks[0]
 							+ " ticks, the body is at " + body.position());
@@ -194,10 +196,12 @@ public final class HierophantPuppetPlayerGameTests {
 		scene.goInto(before, body).thenExecute(happens).thenExecuteAfter(3, () -> assertLeft(scene, body, way, told, health));
 	}
 
-	private static void assertLeft(PuppetScene scene, TestPlayer body, String way, String told, float health) {
+	/** @param told what its user is told; null when they are told nothing */
+	private static void assertLeft(PuppetScene scene, TestPlayer body, String way, @Nullable String told, float health) {
 		StandEntity hierophant = scene.hierophant();
 		scene.assertReleased(body, hierophant, null, way);
-		scene.helper.assertTrue(scene.user.lastToldKey(TOLD + told) && body.getHealth() == health,
+		boolean isToldSo = told != null ? scene.user.lastToldKey(TOLD + told) : scene.user.actionBar.isEmpty();
+		scene.helper.assertTrue(isToldSo && body.getHealth() == health,
 				way + " must be told as " + told + " and leave them " + health + " health; told " + scene.user.actionBar
 						+ ", they have " + body.getHealth());
 	}
