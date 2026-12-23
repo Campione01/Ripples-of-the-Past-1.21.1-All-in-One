@@ -40,7 +40,8 @@ public abstract class ServerGamePacketListenerPersonalTimeMixin {
 		if (jojo_ripples$actionFrozen()) ci.cancel();
 	}
 
-	@Inject(method = "handleInteract",
+	// their client answers a swing the mind makes with one of its own, which would begin the arm's recovery once more
+	@Inject(method = {"handleInteract", "handleAnimate"},
 			at = @At(value = "INVOKE", target = MAIN_THREAD, shift = At.Shift.AFTER), cancellable = true)
 	private void jojo_ripples$denyHeldHands(CallbackInfo ci) {
 		if (HeldPlayer.handsAreTaken(player)) ci.cancel();

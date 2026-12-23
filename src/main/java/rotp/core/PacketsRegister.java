@@ -115,6 +115,7 @@ import rotp.core.subsystems.entity_puppetcontrol.SetClientControllerPacket;
 import rotp.core.subsystems.entity_puppetcontrol.client.SteeredBodyRestPacket;
 import rotp.core.subsystems.entity_puppetcontrol.client.mob.ClControlledMobCommandPacket;
 import rotp.core.subsystems.entity_puppetcontrol.client.mob.ClMobControlMovementPacket;
+import rotp.core.subsystems.entity_puppetcontrol.player.SteeredPlayerKeysPacket;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.subsystems.entity_puppetcontrol.client.stand.ClStandManualMovementPacket;
 import rotp.core.subsystems.movement_input_sync.ClPlayerMovementInputPacket;
@@ -238,6 +239,7 @@ public class PacketsRegister {
 		registerPacket(registrar, PayloadRegistrar::playToServer, new StandManualInput.VariationKeyPacket.Handler());
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClMobControlMovementPacket.Handler(JojoMod.resLoc("clmobctrlmove")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClControlledMobCommandPacket.Handler(JojoMod.resLoc("clmobitemslot")));
+		registerPacket(registrar, PayloadRegistrar::playToServer, new SteeredPlayerKeysPacket.Handler(JojoMod.resLoc("steered_player_keys")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClStandClickPacket.Handler(JojoMod.resLoc("clstandclick")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClDebugCommandPacket.Handler(JojoMod.resLoc("cldebug")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClStandItemInputPacket.Handler(JojoMod.resLoc("clstanditem")));

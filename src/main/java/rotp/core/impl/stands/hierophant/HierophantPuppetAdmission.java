@@ -4,13 +4,14 @@ import java.util.Set;
 
 import javax.annotation.Nullable;
 
+import rotp.core.JojoModConfig;
+import rotp.core.api.control.PlayerSteering;
 import rotp.core.api.entity.BossLikeEntities;
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.power.PowerEffectImmunity.Intent;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
 import rotp.core.api.power.PowerEffectImmunity.Query;
 import rotp.core.api.power.PowerEffectImmunity.Verdict;
-import rotp.core.api.stand.StandSlots;
 import rotp.core.init.power.ModStandAbilities;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
@@ -28,7 +29,8 @@ import net.minecraft.world.entity.player.Player;
 
 /**
  * Whether Hierophant Green can go into somebody, answered in one place for the slot's look, the press, every tick of the
- * unravelling and the moment it goes in. A client leaves out what only the server knows (immunity, whose creature it is).
+ * unravelling and the moment it goes in. A client leaves out what only the server knows (immunity, whose creature it is,
+ * whether players may fight).
  */
 final class HierophantPuppetAdmission {
 
@@ -41,7 +43,15 @@ final class HierophantPuppetAdmission {
 		STAND_OUT("puppet_stand_out"),
 		TAKEN("puppet_taken"),
 		IMMUNE("puppet_immune"),
-		NOT_YOURS("puppet_not_yours");
+		NOT_YOURS("puppet_not_yours"),
+		/** The server keeps players out of this. */
+		NO_PLAYERS("puppet_no_players"),
+		/** PvP is off, or they are a team mate or a friend. */
+		NO_FOE("puppet_no_foe"),
+		/** Somebody was in there not long ago. */
+		ON_GUARD("puppet_on_guard"),
+		/** Asleep, riding, or with their eyes in another body. */
+		AWAY("puppet_away");
 
 		private final ConditionCheck check;
 
@@ -62,20 +72,19 @@ final class HierophantPuppetAdmission {
 		if (body == null || !body.isAlive() || body == user) {
 			return Refusal.NOBODY;
 		}
-		// a Stand, an armour stand or a creature that is only for show has nothing inside that moves it
-		if (!(body instanceof Mob mob) || mob.isNoAi()) {
+		if (!hasSomethingToMove(body)) {
 			return Refusal.NO_BODY;
 		}
 		if (!isWithinReach(user, body)) {
 			return Refusal.TOO_FAR;
 		}
-		if (BossLikeEntities.is(body)) {
+		if (BossLikeEntities.is(body) || PlayerReins.isResolved(body)) {
 			return Refusal.STRONG_WILL;
 		}
 		if (body.hasPassenger(Player.class::isInstance)) {
 			return Refusal.RIDDEN;
 		}
-		if (StandSlots.powers(body).stream().anyMatch(power -> StandUtil.getSummonedStand(power) != null)) {
+		if (PlayerReins.isGuardedByTheirStand(body)) {
 			return Refusal.STAND_OUT;
 		}
 		if (isTaken(user, body)) {
@@ -84,7 +93,46 @@ final class HierophantPuppetAdmission {
 		if (isImmune(user, body)) {
 			return Refusal.IMMUNE;
 		}
-		return user instanceof ServerPlayer player && SteeredHarm.isOfSomebodyTheyMayNotFight(player, mob) ? Refusal.NOT_YOURS : null;
+		if (body instanceof Player player) {
+			return refusalOfPlayer(user, player);
+		}
+		return user instanceof ServerPlayer player && body instanceof Mob mob
+				&& SteeredHarm.isOfSomebodyTheyMayNotFight(player, mob) ? Refusal.NOT_YOURS : null;
+	}
+
+	// a Stand, an armour stand or a creature that is only for show has nothing inside that moves it, and nobody can take
+	// hold of a creative player or a spectator
+	private static boolean hasSomethingToMove(LivingEntity body) {
+		return switch (body) {
+			case Player player -> !player.isCreative() && !player.isSpectator();
+			case Mob mob -> !mob.isNoAi();
+			default -> false;
+		};
+	}
+
+	@Nullable
+	private static Refusal refusalOfPlayer(LivingEntity user, Player body) {
+		if (user instanceof Player player && !player.canHarmPlayer(body)) {
+			return Refusal.NO_FOE;
+		}
+		if (!(body instanceof ServerPlayer player)) {
+			return null;
+		}
+		if (!JojoModConfig.getCommonConfigInstance(false).puppetOnPlayers.get()) {
+			return Refusal.NO_PLAYERS;
+		}
+		PlayerSteering.Refusal refusal = PlayerSteering.ask(player, PlayerReins.claim(user));
+		if (refusal != null) {
+			return switch (refusal) {
+				case OUT_OF_REACH -> Refusal.NO_BODY;
+				case ITSELF -> Refusal.NOBODY;
+				case PROTECTED -> Refusal.NO_FOE;
+				case IMMUNE -> Refusal.IMMUNE;
+				case STEERED, HELD -> Refusal.TAKEN;
+				case AWAY -> Refusal.AWAY;
+			};
+		}
+		return PlayerSteering.ticksSinceHeld(player) < PlayerReins.ON_GUARD_TICKS ? Refusal.ON_GUARD : null;
 	}
 
 	private static boolean isWithinReach(LivingEntity user, LivingEntity body) {

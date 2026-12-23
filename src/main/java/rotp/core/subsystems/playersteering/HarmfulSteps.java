@@ -10,6 +10,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.Portal;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.pathfinder.PathType;
@@ -20,8 +21,8 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 
 /**
  * Whether a step leads a body that somebody else walks into harm: down a fall it does not survive, into lava, fire or
- * anything else that hurts to touch, or, for a mind that minds it, into water too deep to stand in. Where the body is in it
- * already, no step is worse. Reads the level and changes nothing; either side.
+ * anything else that hurts to touch, through a portal into another world, or, for a mind that minds it, into water too deep
+ * to stand in. Where the body is in it already, no step is worse. Reads the level and changes nothing; either side.
  */
 public final class HarmfulSteps {
 	private static final double SAMPLE_BLOCKS = 0.25D;
@@ -185,7 +186,8 @@ public final class HarmfulSteps {
 		}
 		// what a block of a mod says of itself, and those vanilla names one by one
 		PathType said = state.getBlockPathType(level, pos, null);
-		return said == PathType.LAVA || said == PathType.DAMAGE_FIRE || said == PathType.DAMAGE_OTHER
+		return state.getBlock() instanceof Portal
+				|| said == PathType.LAVA || said == PathType.DAMAGE_FIRE || said == PathType.DAMAGE_OTHER
 				|| said == PathType.DAMAGE_CAUTIOUS || state.getFluidState().is(FluidTags.LAVA)
 				|| WalkNodeEvaluator.isBurningBlock(state) || state.is(Blocks.CACTUS)
 				|| state.is(Blocks.SWEET_BERRY_BUSH) || state.is(Blocks.WITHER_ROSE);

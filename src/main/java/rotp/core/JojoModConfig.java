@@ -386,6 +386,8 @@ public class JojoModConfig {
 		public final ConfigValue<Integer> standOxygenTankTicks;
 		public final ConfigValue<Boolean> strictMeleeStandDistance;
 		public final ConfigValue<Boolean> limitMeleeStandReach;
+		// server-side only
+		public final ConfigValue<Boolean> puppetOnPlayers;
 		public final ConfigValue<Double> hamonPointsMultiplier;
 		public final ConfigValue<Double> breathingTrainingMultiplier;
 		public final ConfigValue<Boolean> breathingTrainingDeterioration;
@@ -728,6 +730,12 @@ public class JojoModConfig {
 							"On in the PvP preset.")
 					.translation("jojo.config.limitMeleeStandReach")
 					.define("limitMeleeStandReach", false), false);
+			puppetOnPlayers = ConfigValue.fromSpec(
+					builder.comment("When enabled, Hierophant Green can also slip into another player's body, where PvP is on: never into friends,",
+							"team mates or creative players, for 10 seconds at most, and 3 seconds of walking against it throw it out.",
+							"When disabled, it only enters creatures.")
+					.translation("jojo.config.puppetOnPlayers")
+					.define("puppetOnPlayers", true), true);
 
 			builder.push("Hamon settings");
 			hamonPointsMultiplier = ConfigValue.fromSpec(
@@ -891,6 +899,7 @@ public class JojoModConfig {
 			standOxygenTankTicks = ConfigValue.synced(STAND_OXYGEN_TANK_TICKS_DEFAULT);
 			strictMeleeStandDistance = ConfigValue.synced(false);
 			limitMeleeStandReach = ConfigValue.synced(false);
+			puppetOnPlayers = ConfigValue.synced(true);
 			hamonPointsMultiplier = ConfigValue.synced(1.0D);
 			breathingTrainingMultiplier = ConfigValue.synced(1.0D);
 			breathingTrainingDeterioration = ConfigValue.synced(true);

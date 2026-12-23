@@ -8,6 +8,7 @@ import rotp.core.api.creature.CreatureBonds;
 import rotp.core.core.JojoMod;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.subsystems.entity_puppetcontrol.mob.SteeredMob;
+import rotp.core.subsystems.entity_puppetcontrol.player.SteeredPlayer;
 
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
@@ -145,8 +146,12 @@ public final class SteeredHarm {
 	/** Who makes this body do what it does right now. */
 	@Nullable
 	private static LivingEntity guideOf(Entity body) {
-		SteeredMob steered = SteeredMob.of(body);
-		return steered != null ? steered.guide() : null;
+		SteeredMob creature = SteeredMob.of(body);
+		if (creature != null) {
+			return creature.guide();
+		}
+		SteeredPlayer player = SteeredPlayer.of(body);
+		return player != null && player.isActing() ? player.guide() : null;
 	}
 
 	// once somebody else sent it back, it is theirs

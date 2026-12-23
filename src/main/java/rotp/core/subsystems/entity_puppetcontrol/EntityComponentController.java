@@ -18,6 +18,7 @@ import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_puppetcontrol.client.ClientEntityController;
 import rotp.core.subsystems.entity_puppetcontrol.mob.SteeredMob;
+import rotp.core.subsystems.entity_puppetcontrol.player.SteeredPlayer;
 
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -28,6 +29,11 @@ import net.neoforged.neoforge.network.PacketDistributor;
 public class EntityComponentController implements TickingEntityData, SynchronizableEntityData {
 	/** The client controller of a creature's body, moved, turned and made to act by its user ({@link SteeredMob}). */
 	public static final String TYPE_MOB = "mob";
+	/**
+	 * The client controller of another player's body: its user only looks and presses the buttons ({@link SteeredPlayer}),
+	 * that player's own client makes the steps.
+	 */
+	public static final String TYPE_PLAYER = "player";
 
 	public final Entity thisEntity;
 	@Nullable private LivingEntity controllingEntity;
@@ -35,6 +41,7 @@ public class EntityComponentController implements TickingEntityData, Synchroniza
 	private boolean standControl;
 	public String controllerType;
 	@Nullable private SteeredMob steeredMob;
+	@Nullable private SteeredPlayer steeredPlayer;
 	
 	public EntityComponentController(Entity entity) {
 		this.thisEntity = entity;
@@ -64,12 +71,21 @@ public class EntityComponentController implements TickingEntityData, Synchroniza
 	public SteeredMob getSteeredMob() {
 		return steeredMob;
 	}
+
+	/** Likewise for a player's body; null for any other, and on a client. */
+	@Nullable
+	public SteeredPlayer getSteeredPlayer() {
+		return steeredPlayer;
+	}
 		
 
 	@Override
 	public void tick() {
 		if (steeredMob != null) {
 			steeredMob.tick();
+		}
+		if (steeredPlayer != null) {
+			steeredPlayer.tick();
 		}
 
 		if (controlTarget != null) {
@@ -100,7 +116,8 @@ public class EntityComponentController implements TickingEntityData, Synchroniza
 	 * Takes the reins of a body, or says that they were refused: the body is immune, stands in another world, or another
 	 * living being steers it. Refused, nothing has changed. Server thread.
 	 *
-	 * @param clientControllerType which controller the controller's client gets, {@link #TYPE_MOB} for a creature
+	 * @param clientControllerType which controller the controller's client gets, {@link #TYPE_MOB} for a creature, {@link
+	 *                             #TYPE_PLAYER} for a player
 	 */
 	public static boolean tryControl(LivingEntity controller, Entity target, String clientControllerType) {
 		EntityComponentController current = getCurrentController(target);
@@ -161,13 +178,21 @@ public class EntityComponentController implements TickingEntityData, Synchroniza
 			steeredMob = new SteeredMob(mob, steering);
 			steeredMob.begin();
 		}
+		else if (TYPE_PLAYER.equals(controllerType) && thisEntity instanceof ServerPlayer body && steering instanceof ServerPlayer guide) {
+			steeredPlayer = new SteeredPlayer(body, guide);
+		}
 	}
 
 	private void endSteering() {
-		SteeredMob ended = steeredMob;
+		SteeredMob endedMob = steeredMob;
+		SteeredPlayer endedPlayer = steeredPlayer;
 		steeredMob = null;
-		if (ended != null) {
-			ended.end();
+		steeredPlayer = null;
+		if (endedMob != null) {
+			endedMob.end();
+		}
+		if (endedPlayer != null) {
+			endedPlayer.end();
 		}
 	}
 	
@@ -213,6 +238,9 @@ public class EntityComponentController implements TickingEntityData, Synchroniza
 			if (steeredMob != null) {
 				steeredMob.onSeenBy(trackingPlayer);
 			}
+			if (steeredPlayer != null) {
+				steeredPlayer.onSeenBy(trackingPlayer);
+			}
 		}
 	}
 	
@@ -241,8 +269,9 @@ public class EntityComponentController implements TickingEntityData, Synchroniza
 		return controlTarget;
 	}
 	
+	/** Whether the body neither thinks nor moves by itself meanwhile; a player's goes on by its own player's client. */
 	public boolean suppressControlledEntity() {
-		return true;
+		return !TYPE_PLAYER.equals(controllerType);
 	}
 
 }

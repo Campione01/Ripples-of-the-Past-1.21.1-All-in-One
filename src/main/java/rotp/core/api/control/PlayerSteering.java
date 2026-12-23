@@ -235,7 +235,7 @@ public final class PlayerSteering {
 
 	/** Why a body cannot be taken now. The power says it to its user in words of its own. */
 	public enum Refusal {
-		/** Dead, gone, without a client, or in a game mode in which nothing touches them. */
+		/** Dead, gone, without a client, or in a game mode in which nothing touches them; or the mind itself is gone. */
 		OUT_OF_REACH,
 		/** The mind would take itself. */
 		ITSELF,
@@ -263,7 +263,10 @@ public final class PlayerSteering {
 		DISPLACED,
 		/** The body died, left the server or went to another dimension. */
 		GONE,
-		/** {@link #take} would refuse it by now: PvP was switched off, it withstands control, it rides, another power has it. */
+		/**
+		 * {@link #take} would refuse it by now: PvP was switched off, it withstands control, it rides, another power has it, the
+		 * mind has left.
+		 */
 		NOT_ALLOWED
 	}
 
@@ -278,8 +281,8 @@ public final class PlayerSteering {
 
 		/**
 		 * What the mind wants from now on, in place of the wish before; it counts for {@link #WISH_TICKS}. A step over a
-		 * deadly drop, into lava or into fire is left out, and a body that glides on wings is left to its player. While the
-		 * hold is paused the wish waits.
+		 * deadly drop, into lava, into fire or into a portal is left out, and a body that glides on wings is left to its
+		 * player. While the hold is paused the wish waits.
 		 *
 		 * @return false when the hold is over and nothing was passed on
 		 * @throws IllegalArgumentException if a share is above {@link Claim#maxShare}

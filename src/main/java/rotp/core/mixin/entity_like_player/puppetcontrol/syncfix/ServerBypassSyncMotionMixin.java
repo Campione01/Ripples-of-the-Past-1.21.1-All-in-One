@@ -23,8 +23,12 @@ public class ServerBypassSyncMotionMixin {
 			target =  "Lnet/minecraft/world/entity/Entity;hurtMarked:Z", 
 			ordinal = 0))
 	public void jojo_ripples$syncHurtMarkedFlag(CallbackInfo ci) {
-		SteeredMob steered = entity.hurtMarked ? SteeredMob.of(entity) : null;
-		if (entity.hurtMarked && (steered != null || EntityComponentController.getCurrentController(entity) != null)) {
+		if (!entity.hurtMarked) {
+			return;
+		}
+		SteeredMob steered = SteeredMob.of(entity);
+		EntityComponentController reins = EntityComponentController.getCurrentController(entity);
+		if (steered != null || reins != null && reins.suppressControlledEntity()) {
 			if (steered != null) {
 				steered.judge().expectShovedSteps();
 			}

@@ -46,7 +46,7 @@ final class HoldRules {
 	 */
 	@Nullable
 	static Refusal refusal(ServerPlayer body, Claim claim, @Nullable PlayerHold own) {
-		if (isGone(body) || body.isCreative() || body.isSpectator()) {
+		if (isGone(body) || body.isCreative() || body.isSpectator() || claim.mind() != null && claim.mind().isRemoved()) {
 			return Refusal.OUT_OF_REACH;
 		}
 		LivingEntity mind = claim.mind() != null ? StandUtil.getStandUser(claim.mind()) : null;

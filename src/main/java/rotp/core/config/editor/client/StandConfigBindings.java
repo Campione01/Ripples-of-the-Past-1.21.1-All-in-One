@@ -56,6 +56,7 @@ public final class StandConfigBindings {
 	private static final ResourceLocation MR_PRESIDENT = id("jojo_ripples", "mr_president");
 	private static final ResourceLocation GOLD_EXPERIENCE = id("jojo_ripples", "gold_experience");
 	private static final ResourceLocation SILVER_CHARIOT = id("jojo_ripples", "silver_chariot");
+	private static final ResourceLocation HIEROPHANT_GREEN = id("jojo_ripples", "hierophant_green");
 	private static final ResourceLocation THE_WORLD = id("jojo_ripples", "the_world");
 	private static final ResourceLocation BOY_II_MAN = id("jojo_ripples", "boy_ii_man");
 	// The Sun and The Grateful Dead keep the Next Album add-on's namespace, which their own add-ons no longer are
@@ -92,6 +93,7 @@ public final class StandConfigBindings {
 			key("goldExperienceLifeformExceptions", GOLD_EXPERIENCE, SPECIAL, "world"),
 			key("goldExperience.lifeformAllowUndead", GOLD_EXPERIENCE, SPECIAL, "world"),
 			prefix("lifeformReturn.", GOLD_EXPERIENCE, "lifeform_return", "world"),
+			key("puppetOnPlayers", HIEROPHANT_GREEN, SPECIAL, "stand"),
 
 			key(INTERPLAY + "rapierContactResolve", SILVER_CHARIOT, "interplay", "interplay"),
 			key(INTERPLAY + "rapier_deflect", SILVER_CHARIOT, "interplay", "interplay"),
