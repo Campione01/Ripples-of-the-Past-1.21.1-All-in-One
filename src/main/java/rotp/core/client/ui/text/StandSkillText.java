@@ -6,6 +6,7 @@ import rotp.core.client.input.InputHandler;
 import rotp.core.client.input.controlscheme.VariationKeyName;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
+import rotp.core.impl.stands.StandInitCrazyDiamond;
 import rotp.core.powersystem.Moveset;
 import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.ability.Ability;
@@ -44,6 +45,12 @@ public final class StandSkillText {
 		}
 		if (MovesetBuilder.MANUAL_CONTROL.equals(skill.skillName)) {
 			return text(standPower, standSkin, skill, ".controls", Component.keybind(MovesetBuilder.MANUAL_CONTROL_KEY_NAME));
+		}
+		if (StandInitCrazyDiamond.UNCRAFT.equals(skill.skillName)) {
+			return text(standPower, standSkin, skill, ".controls", Component.keybind(StandInitCrazyDiamond.UNCRAFT_KEY_NAME));
+		}
+		if ("choose_lifeform".equals(skill.skillName)) {
+			return text(standPower, standSkin, skill, ".controls", Component.keybind(JojoMod.MOD_ID + ".key.ability_hotbar"));
 		}
 		return text(standPower, standSkin, skill, ".controls", VariationKeyName.get());
 	}

@@ -18,6 +18,7 @@ import rotp.core.client.input.controlscheme.ClientControlScheme.HotbarSlot;
 import rotp.core.client.input.controlscheme.ClientControlScheme.InputsByKeyModifier;
 import rotp.core.client.input.controlscheme.ClientControlScheme.MoveGroup;
 import rotp.core.client.ui.text.StandSkillText;
+import rotp.core.impl.stands.StandInitCrazyDiamond;
 import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.ability.controls.ControlSchemeSettings.OnKeyPress;
 import rotp.core.powersystem.ability.controls.InputKey;
@@ -44,6 +45,7 @@ public final class VariationKeySmokeTest {
 	private static final int L_ALT = 342;
 	private static final int KEY_V = 86;
 	private static final int KEY_R = 82;
+	private static final int KEY_I = 73;
 	private static final int KEY_O = 79;
 	private static final int KEY_P = 80;
 	private static final InputConstants.Key RMB = InputConstants.Type.MOUSE.getOrCreate(InputConstants.MOUSE_BUTTON_RIGHT);
@@ -72,7 +74,8 @@ public final class VariationKeySmokeTest {
 			verifyKeysThatDoNotMove(setting);
 			verifyThrowSharesItsButton();
 			verifyHintNamesTheModifierOnce();
-			verifyManualControlKey();
+			verifyStandMoveKey(MovesetBuilder.MANUAL_CONTROL, MovesetBuilder.DEFAULT_MANUAL_CONTROL_INPUT, KEY_O);
+			verifyStandMoveKey(StandInitCrazyDiamond.UNCRAFT, StandInitCrazyDiamond.DEFAULT_UNCRAFT_INPUT, KEY_I);
 		}
 		finally {
 			VariationKey.useMapping(null);
@@ -401,26 +404,25 @@ public final class VariationKeySmokeTest {
 		return count;
 	}
 
-	/** The key the tutorial names for manual control: one the player has given it before the Stand's own, and O without either. */
-	private static void verifyManualControlKey() {
+	/** The key a text names for a move: one the player has given it before the Stand's own, and its default without either. */
+	private static void verifyStandMoveKey(String move, InputKey defaultInput, int defaultKey) {
 		ClientControlScheme scheme = new ClientControlScheme();
 		MoveGroup group = new MoveGroup("test", Component.empty(), null);
 		scheme.moveGroups.put("test", group);
-		check(manualControlKeyIs(null, KEY_O) && manualControlKeyIs(scheme, KEY_O), "without a Stand, or without the move, it is O");
+		Predicate<Integer> named = code -> ClientKey.make(InputConstants.Type.KEYSYM, code)
+				.equals(StandMoveKey.input(scheme, move, defaultInput).getKey());
+		check(ClientKey.make(InputConstants.Type.KEYSYM, defaultKey).equals(StandMoveKey.input(null, move, defaultInput).getKey())
+				&& named.test(defaultKey), move + ": without a Stand, or without the move, it is the default key");
 		group.binds.add(new ClientControlScheme.Bind(ClientInputBind.toClientInput(InputKey.R), InputMethod.CLICK, BASE));
 		group.binds.add(new ClientControlScheme.Bind(ClientInputBind.toClientInput(InputKey.P), InputMethod.CLICK,
-				new AbilityControlsEntry(null, MovesetBuilder.MANUAL_CONTROL)));
-		check(manualControlKeyIs(scheme, KEY_P), "a Stand's own key for it");
-		ClientControlScheme.Bind own = AllControlSchemes.addCustomBind(scheme, group, MovesetBuilder.MANUAL_CONTROL);
-		check(manualControlKeyIs(scheme, KEY_P), "a key the player has not chosen yet is none");
+				new AbilityControlsEntry(null, move)));
+		check(named.test(KEY_P), move + ": a Stand's own key for it");
+		ClientControlScheme.Bind own = AllControlSchemes.addCustomBind(scheme, group, move);
+		check(named.test(KEY_P), move + ": a key the player has not chosen yet is none");
 		own.input = AllControlSchemes.toInput(key(KEY_V), KeyModifier.NONE);
-		check(manualControlKeyIs(scheme, KEY_V), "the player's own key for it");
+		check(named.test(KEY_V), move + ": the player's own key for it");
 		own.onKeyPress = OnKeyPress.SELECT;
-		check(manualControlKeyIs(scheme, KEY_P), "a key that only selects the move does not switch the control");
-	}
-
-	private static boolean manualControlKeyIs(ClientControlScheme scheme, int code) {
-		return ClientKey.make(InputConstants.Type.KEYSYM, code).equals(ManualControlKey.input(scheme).getKey());
+		check(named.test(KEY_P), move + ": a key that only selects the move does not use it");
 	}
 
 	private static void verifyDefaultWithoutTheMapping() {

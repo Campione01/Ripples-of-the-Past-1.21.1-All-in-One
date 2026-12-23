@@ -10,6 +10,7 @@ import rotp.core.api.healing.GoldExperienceHealKind;
 import rotp.core.api.healing.GoldExperienceLivingHealContext;
 import rotp.core.api.healing.GoldExperienceLivingHealExtension;
 import rotp.core.api.healing.GoldExperienceLivingHealExtensions;
+import rotp.core.client.ui.text.StandSkillText;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.stands.goldexperience.GEBodyTissueItem;
 import rotp.core.impl.stands.goldexperience.GoldExperienceHealAbility;
@@ -19,12 +20,15 @@ import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.netcode.SyncType;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.StandUnlockableSkill;
 import rotp.core.subsystems.soul.SoulEntity;
 import rotp.core.subsystems.target.ActionTarget;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.locale.Language;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -53,11 +57,13 @@ public final class R775GoldHealGameTests {
 			for (String stuck : List.of("", ".arrow", ".knife")) {
 				assertHealName(helper, scene.power, stuck, "jojo_ripples.ability.gold_experience.heal" + stuck);
 			}
+			assertHealCard(helper, scene.power, "jojo_ripples.skill.gold_experience.heal");
 		}
 		EmptyStaminaBarScene other = new EmptyStaminaBarScene(helper);
 		try {
 			other.start("crazy_diamond", 0, 3, "heal");
 			assertHealName(helper, other.power, "", "jojo_ripples.ability.heal");
+			assertHealCard(helper, other.power, "jojo_ripples.skill.heal");
 		}
 		finally {
 			other.close();
@@ -69,6 +75,19 @@ public final class R775GoldHealGameTests {
 		String name = power.getAbility("heal").getTranslationKey(postfix);
 		helper.assertTrue(name.equals(key) && Language.getInstance().has(key),
 				"Expected the name " + key + " with words in the language file, got " + name);
+	}
+
+	private static void assertHealCard(GameTestHelper helper, StandPower power, String key) {
+		StandUnlockableSkill heal = StandUnlockableSkill.startingAbility("heal");
+		Component name = StandSkillText.text(power, null, heal, "");
+		Component desc = StandSkillText.desc(power, null, heal);
+		Component controls = StandSkillText.controls(power, null, heal);
+		helper.assertTrue(says(name, key) && says(desc, key + ".desc") && says(controls, key + ".controls"),
+				"Expected the card of " + key + ", got " + name + ", " + desc + ", " + controls);
+	}
+
+	private static boolean says(Component line, String key) {
+		return line.getContents() instanceof TranslatableContents text && text.getKey().equals(key) && Language.getInstance().has(key);
 	}
 
 	@GameTest(template = "empty")

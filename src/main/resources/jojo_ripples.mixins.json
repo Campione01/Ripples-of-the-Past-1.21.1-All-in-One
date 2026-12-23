@@ -359,7 +359,7 @@
 	"client.controls.InputConstantsMixin",
 	"client.controls.MouseHandlerInvoker",
 	"client.controls.KeyMappingMisshapenArmsMixin",
-	"client.controls.KeyMappingManualControlNameMixin",
+	"client.controls.KeyMappingStandMoveNameMixin",
 	"client.lifeshot.ConnectionSensoryOverloadMixin",
 	
 	"entity_like_player.puppetcontrol.syncfix.ClientPacketListenerMixin",
