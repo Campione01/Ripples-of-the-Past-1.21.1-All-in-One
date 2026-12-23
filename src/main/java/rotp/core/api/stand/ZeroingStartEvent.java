@@ -11,8 +11,9 @@ import net.neoforged.neoforge.common.NeoForge;
 /**
  * A server game bus notification posted once as a zeroing ability is about to rewind to its mark: nothing refuses it
  * any more, and what goes back is planned right after. Whoever keeps records of deeds of their own takes back here what
- * this user may take back, and the rewind starts from the world as that leaves it. The event is informational and
- * cannot be cancelled; {@link ZeroingEvent} follows once the rewind is done.
+ * this user may take back, and the rewind starts from the world as that leaves it. They do so at the normal priority:
+ * who has which items is looked at first and last of all. The event is informational and cannot be cancelled;
+ * {@link ZeroingEvent} follows once the rewind is done.
  */
 public final class ZeroingStartEvent extends Event {
 	private final LivingEntity user;

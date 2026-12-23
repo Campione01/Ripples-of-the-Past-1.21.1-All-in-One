@@ -5,6 +5,8 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.ZeroingStartEvent;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
@@ -54,6 +56,15 @@ public interface ItemWatch {
 		 * enchanted, renamed. No count is zero.
 		 */
 		void made(UUID player, Map<ItemForm, Long> used, Map<ItemForm, Long> made);
+
+		/**
+		 * As a zeroing begins ({@link ZeroingStartEvent}) somebody undid a deed out of a record of their own, and what
+		 * it had brought to the one is gone from them. What comes out of such a record alone is not told.
+		 *
+		 * @param to    who has it again, however far away they are by now; null if nobody has
+		 * @param count above zero
+		 */
+		default void takenBack(Holder from, @Nullable Holder to, ItemForm form, long count) {}
 
 		/** It is gone for good, with all that it still held. */
 		void ended(UUID being);

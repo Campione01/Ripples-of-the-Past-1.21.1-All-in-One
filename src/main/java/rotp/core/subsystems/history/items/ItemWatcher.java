@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.ObjLongConsumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -248,6 +249,15 @@ public final class ItemWatcher {
 		private boolean reachedInto(Party other) {
 			return player != null && other.reachedBy.contains(player.getUUID());
 		}
+
+		/** @param less gets how many there are fewer of each form */
+		private void eachLess(ObjLongConsumer<ItemForm> less) {
+			change().forEach((form, count) -> {
+				if (count < 0L) {
+					less.accept(form, -count);
+				}
+			});
+		}
 	}
 
 	private record Pair(Party from, Party to, ItemForm form, double distance) {}
@@ -356,7 +366,7 @@ public final class ItemWatcher {
 	 */
 	public void workDone() {
 		if (moves.isDeaf()) {
-			look(Rewound.EVERYWHERE);
+			look(parties -> book(parties, Rewound.EVERYWHERE));
 			moves.hearAgain();
 		}
 	}
@@ -504,23 +514,28 @@ public final class ItemWatcher {
 	// ---- once a tick, and before anything is settled
 
 	public void look() {
-		look((Rewound) null);
+		look(parties -> book(parties, false));
 	}
 
 	void turnedBack(RewindAppliedEvent event) {
 		// a whole-world rewind tells it level by level once all of them are back
-		look(moves.isDeaf() ? Rewound.EVERYWHERE : Rewound.of(event));
+		look(parties -> book(parties, moves.isDeaf() ? Rewound.EVERYWHERE : Rewound.of(event)));
 	}
 
-	private void look(@Nullable Rewound rewound) {
-		if (watching && !ForeignCode.run(() -> compare(rewound), failure -> LogOnce.error(LOGGER, failure.getClass(),
+	/** All that has changed since the last look somebody undid out of a record of their own. */
+	void undone() {
+		look(this::bookUndone);
+	}
+
+	private void look(Consumer<List<Party>> booking) {
+		if (watching && !ForeignCode.run(() -> compare(booking), failure -> LogOnce.error(LOGGER, failure.getClass(),
 				"World history: it cannot be told who has what now, so what went from one to another since the last look "
 						+ "is not counted", failure))) {
 			forgetAll();
 		}
 	}
 
-	private void compare(@Nullable Rewound rewound) {
+	private void compare(Consumer<List<Party>> booking) {
 		List<Party> parties = new ArrayList<>();
 		for (ServerPlayer player : players()) {
 			Bag bag = bags.get(player.getUUID());
@@ -547,14 +562,8 @@ public final class ItemWatcher {
 						null, thing));
 			}
 		}
-		if (rewound != null) {
-			Map<Boolean, List<Party>> turnedBack = parties.stream()
-					.collect(Collectors.partitioningBy(rewound.reached()));
-			bookTurnedBack(turnedBack.get(true), rewound.point());
-			book(turnedBack.get(false), false);
-		}
-		else if (!parties.isEmpty()) {
-			book(parties, false);
+		if (!parties.isEmpty()) {
+			booking.accept(parties);
 		}
 
 		things.values().removeIf(thing -> HeldItems.hasEnded(thing.entity) || !thing.listed && watches.isEmpty());
@@ -578,6 +587,13 @@ public final class ItemWatcher {
 		if (difference != null) {
 			parties.add(new Party(holder, List.of(Vec3.atCenterOf(holder.pos())), reachedBy, difference, null, null));
 		}
+	}
+
+	private void book(List<Party> parties, Rewound rewound) {
+		Map<Boolean, List<Party>> turnedBack = parties.stream()
+				.collect(Collectors.partitioningBy(rewound.reached()));
+		bookTurnedBack(turnedBack.get(true), rewound.point());
+		book(turnedBack.get(false), false);
 	}
 
 	/** The list of moves has to know what is in whose hands again, and since when, and not by whose loss. */
@@ -608,20 +624,31 @@ public final class ItemWatcher {
 		}
 	}
 
+	/** Who has more of something without another side to it has that out of the record, where nobody had it. */
+	private void bookUndone(List<Party> parties) {
+		bookPairs(parties, true);
+		parties.stream().filter(party -> party.player() != null).forEach(party -> {
+			bookChanged(party, false);
+			if (!bookMade(party) && !party.player().hasInfiniteMaterials()) {
+				party.eachLess((form, count) -> takenBack(party.holder(), null, form, count));
+			}
+		});
+	}
+
 	private void book(List<Party> parties, boolean turnedBack) {
 		bookDropped(parties);
 		bookSetUp(parties);
 		// what a player wears is theirs, also if it is shown by a menu that nobody knows where it keeps things
 		List<Party> known = new ArrayList<>(parties);
 		known.removeIf(party -> party.holder().kind() == Kind.ELSEWHERE);
-		bookPairs(known);
+		bookPairs(known, false);
 		// what is most of all that happens in a bag needs no look at what is worn
 		known.stream().filter(party -> party.player() != null).forEach(party -> party.difference().became.stream()
 				.filter(Became::isWear).forEach(one -> bookChanged(party, one.from(), one.to(), 1L, turnedBack)));
 		known.addAll(wardrobes(known));
-		bookPairs(known);
+		bookPairs(known, false);
 		parties.stream().filter(party -> party.holder().kind() == Kind.ELSEWHERE).forEach(known::add);
-		bookPairs(known);
+		bookPairs(known, false);
 		parties.forEach(party -> bookRest(party, turnedBack));
 		parties.stream().filter(party -> party.player() != null)
 				.forEach(party -> party.difference().boxes.forEach(box -> moves.parted(party.holder(), box.stack())));
@@ -685,14 +712,15 @@ public final class ItemWatcher {
 		return null;
 	}
 
-	private void bookPairs(List<Party> parties) {
+	/** @param undone out of a record, for which it does not matter how far apart the two are by now */
+	private void bookPairs(List<Party> parties, boolean undone) {
 		List<Pair> pairs = new ArrayList<>();
 		for (Party from : parties) {
 			from.change().forEach((form, count) -> {
 				if (count < 0L) {
 					parties.stream().filter(to -> to.change().getOrDefault(form, 0L) > 0L)
 							.map(to -> new Pair(from, to, form, from.distanceTo(to)))
-							.filter(pair -> pair.distance() <= REACH_BLOCKS).forEach(pairs::add);
+							.filter(pair -> undone || pair.distance() <= REACH_BLOCKS).forEach(pairs::add);
 				}
 			});
 		}
@@ -702,7 +730,9 @@ public final class ItemWatcher {
 			long count = Math.min(-pair.from().change().getOrDefault(form, 0L),
 					pair.to().change().getOrDefault(form, 0L));
 			if (count > 0L) {
-				boolean listed = moved(pair.from().holder(), pair.to().holder(), form, count);
+				Holder from = pair.from().holder();
+				Holder to = pair.to().holder();
+				boolean listed = undone ? takenBack(from, to, form, count) : moved(from, to, form, count);
 				if (listed && pair.to().thing() != null) {
 					pair.to().thing().listed = true;
 				}
@@ -772,19 +802,25 @@ public final class ItemWatcher {
 			book(party, open, open);
 			return;
 		}
+		if (!bookMade(party) && !party.player().hasInfiniteMaterials()) {
+			bookFound(party, place);
+			Holder on = usedOn(party.player());
+			if (on != null) {
+				party.eachLess((form, count) -> moves.moved(holder, on, form, count));
+			}
+		}
+	}
+
+	/** @return whether a player has less of something and more of something else, which they made out of it */
+	private boolean bookMade(Party party) {
 		Map<ItemForm, Long> used = new HashMap<>();
 		Map<ItemForm, Long> made = new HashMap<>();
 		party.change().forEach((form, count) -> (count < 0L ? used : made).put(form, Math.abs(count)));
-		if (!used.isEmpty() && !made.isEmpty()) {
-			made(party.player(), used, made);
+		if (used.isEmpty() || made.isEmpty()) {
+			return false;
 		}
-		else if (!party.player().hasInfiniteMaterials()) {
-			bookFound(party, place);
-			Holder on = used.isEmpty() ? null : usedOn(party.player());
-			if (on != null) {
-				used.forEach((form, count) -> moves.moved(holder, on, form, count));
-			}
-		}
+		made(party.player(), used, made);
+		return true;
 	}
 
 	/**
@@ -896,6 +932,12 @@ public final class ItemWatcher {
 	private boolean moved(Holder from, Holder to, ItemForm form, long count) {
 		tell(account -> account.moved(from, to, form, count));
 		return moves.moved(from, to, form, count);
+	}
+
+	/** @return whether the list of moves has it now */
+	private boolean takenBack(Holder from, @Nullable Holder to, ItemForm form, long count) {
+		tell(account -> account.takenBack(from, to, form, count));
+		return to != null && moves.moved(from, to, form, count);
 	}
 
 	private void made(ServerPlayer player, Map<ItemForm, Long> used, Map<ItemForm, Long> made) {
