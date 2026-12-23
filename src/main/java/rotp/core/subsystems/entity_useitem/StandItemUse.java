@@ -2,6 +2,7 @@ package rotp.core.subsystems.entity_useitem;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.LeavesStandRightClickItems;
 import rotp.core.client.input.AbilityInputState;
 import rotp.core.init.ModSpecialActions;
 import rotp.core.powersystem.PowerData;
@@ -9,6 +10,10 @@ import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_grab.LivingComponentGrab;
+
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemStack;
 
 /**
  * When a Stand takes its user's right click for the item in its hands or the block in front of it. A humanoid Stand lists this
@@ -27,6 +32,19 @@ public final class StandItemUse {
 
 	public static boolean skillAllows(boolean listedInMoveset, boolean unlocked) {
 		return !listedInMoveset || unlocked;
+	}
+
+	/** The item in its hands a Stand's right click is for, the main hand's before the off hand's, or an empty stack. */
+	public static ItemStack itemForRightClick(@Nullable LivingEntity stand) {
+		if (stand != null) {
+			for (InteractionHand hand : InteractionHand.values()) {
+				ItemStack stack = stand.getItemInHand(hand);
+				if (LeavesStandRightClickItems.takesRightClick(stack)) {
+					return stack;
+				}
+			}
+		}
+		return ItemStack.EMPTY;
 	}
 
 	/** Another move of the Stand keeps the button: only the item actions themselves let the next click through. */

@@ -14,14 +14,14 @@ import net.minecraft.network.chat.Component;
 
 /**
  * The number beside a HUD bar: "cur/max", the value in its state's tone and "/max" in muted grey, in the vanilla font
- * with its shadow and no box; "INF" in resolve mode. It stands {@link #GAP} right of the bar, level with its top.
+ * with its shadow and no box; "INF" in resolve mode.
  */
 public final class BarReadout {
 	public enum Visibility { ON_CHANGE, ALWAYS, OFF }
 	public enum Tone { NORMAL, REGEN, LOW, EMPTY, LOCKED, INFINITE }
 
+	/** Between a bar's name and its number, where the two stand on one line. */
 	public static final int GAP = 4;
-	public static final int ROW = 0;
 	/** Under ON_CHANGE a full, still bar keeps its number this long, then fades out in three steps. */
 	public static final int HOLD_TICKS = 60;
 	public static final int FADE_STEP_TICKS = 5;

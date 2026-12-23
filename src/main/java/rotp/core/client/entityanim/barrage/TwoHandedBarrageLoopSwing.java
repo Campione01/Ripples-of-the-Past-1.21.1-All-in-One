@@ -6,6 +6,7 @@ import rotp.core.client.entityanim.barrage.BarrageSwings.BarrageSwing;
 import rotp.core.client.entityanim.molang.AnimMolangQuery.AnimMolangVariables;
 import rotp.core.client.entityanim.playerbend.ArmsFollowPitch;
 import rotp.core.client.entityanim.playerbend.IPlayerBendModel;
+import rotp.core.client.entityrender.stand.AfterimageWeapons;
 import rotp.core.client.util.functions.RGBUtil;
 import rotp.core.config.client.BarrageAfterimageStyle;
 import rotp.core.config.client.ClientModSettings;
@@ -65,6 +66,7 @@ public class TwoHandedBarrageLoopSwing extends BarrageSwing {
 			if (RANDOM.nextBoolean()) side = side.getOpposite();
 
 				for (int i = 0; i < swingsToAdd; i++) {
+				if (swings.onlyArm != null) side = swings.onlyArm;
 				float x = ((float) i + (RANDOM.nextFloat() - 0.5F) * 0.4F) / swingsToAdd;
 					float f = x * loopLen * 0.5F;
 					float addTime = strokeAtMiddle(barrageAnim, entity, side, animTimeSecs);
@@ -168,7 +170,9 @@ public class TwoHandedBarrageLoopSwing extends BarrageSwing {
 		}
 		
 		// XXX (barrage anim) some layers are not translucent (armor, clothes, mannequin model, etc.)
-		color = RGBUtil.scaleAlpha(color, AfterimageStyleMath.alpha(style, swingAmount));
+		float alpha = AfterimageStyleMath.alpha(style, swingAmount);
+		color = RGBUtil.scaleAlpha(color, alpha);
+		AfterimageWeapons.note(model, side, poseStack, alpha);
 		ModelPart drawn = standArm != null ? standArm.enter(poseStack) : ((Model_1_21_2plus) model).jojo_ripples$root();
 		drawn.render(poseStack, buffer, packedLight, packedOverlay, color);
 		poseStack.popPose();

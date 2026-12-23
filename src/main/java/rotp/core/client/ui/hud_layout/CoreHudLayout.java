@@ -1,5 +1,7 @@
 package rotp.core.client.ui.hud_layout;
 
+import rotp.core.client.ui.hud_power.BarSprites;
+
 /**
  * The core's HUD elements as the layout knows them: their ids, their default boxes, and where each hangs and packs. Pure:
  * the live registration ({@code CoreHudSpecs}) and the layout tests build on the same templates and formulas.
@@ -38,41 +40,37 @@ public final class CoreHudLayout {
 
 	/**
 	 * The pixels with ink in the 20 px icons of the bars (minX, minY, maxX, maxY, inclusive), pinned to the textures by
-	 * HudBarIconInkSmokeTest. In the R775 look each icon is drawn at its socket's corner and keeps inside the socket's
-	 * octagon; in the classic look the packer keeps the bars apart by these, not by the sprites' empty margins.
+	 * HudBarIconInkSmokeTest. In the classic look the packer keeps the bars apart by these, not by the sprites' empty
+	 * margins; the R775 look's bars have emblems of their own (BarSprites).
 	 */
 	public static final int[] INK_STAMINA = {5, 3, 14, 16};
 	public static final int[] INK_HAMON = {5, 5, 14, 14};
 	public static final int[] INK_VAMPIRE = {5, 3, 14, 16};
 	public static final int[] INK_PILLARMAN = {4, 1, 14, 17};
 
-	/** The top-left bars' rectangle: x, the stamina bar's y, the energy bar's y. */
+	/** The top-left bars' rectangle: x, and the stamina bar's y. */
 	public static final int BAR_X = 81;
 	public static final int STAMINA_Y = 16;
-	/** The energy bar's socket starts on the stamina socket's bottom ink row: the two share it. */
-	public static final int ENERGY_Y = 33;
-	public static final int BAR_LENGTH = 152;
-	public static final int BAR_HEIGHT = 8;
+	/** The energy bar's y: a pixel under everything the stamina bar may draw. */
+	public static final int ENERGY_Y = STAMINA_Y + BarSprites.BIG_ROWS + HudStack.TOP_LEFT.gap();
+	/** From a bar element's x to the bar itself: its shaft's left end wall. */
+	public static final int SHAFT_X = 8;
+	/** The thin bar of the stamina while the Stand is away, in both looks. */
+	private static final int MINI_BAR_LENGTH = 152;
 	public static final int MINI_BAR_HEIGHT = 5;
-	/** A bar's icon socket: 20 px at (bar x - 18, bar y - 6), its octagon in pixels 1..18, outer ink rows 1 and 18. */
-	public static final int SOCKET_INSET = 18;
-	public static final int SOCKET_RISE = 6;
-	public static final int SOCKET_SIZE = 20;
-	/** The stamina number: this far right of the bar, level with its top, with room for "0000/0000" in the vanilla font. */
-	public static final int READOUT_GAP = 4;
+	/** The stamina number has room for "0000/0000" in the vanilla font. */
 	public static final int READOUT_ROOM = 54;
 	public static final int LINE_HEIGHT = 9;
-	/** Where the column right of the bars and the stamina number starts: the Stand's range and toggles. */
-	public static final int RIGHT_COLUMN_X = BAR_X + 8 + BAR_LENGTH + READOUT_GAP + READOUT_ROOM + 4;
+	/** Between that room and the column right of it: the Stand's range and toggles. */
+	private static final int RIGHT_COLUMN_GAP = 4;
 	public static final int SKILL_BAR_X = 4;
-	/** Four rows clear of the energy bar's socket. */
+	/** Clear of the Resolve bar with its pips and multiplier. */
 	public static final int SKILL_BAR_Y = 50;
 	/**
-	 * The skill bar packs as wide as the R775 bars above it, so that everything over it in that band moves it down; the
-	 * classic look's too: whatever sits over it starts inside this band, and its 202 px bars' width would reach the
-	 * crosshair's right side on a 480 px wide screen.
+	 * The skill bar packs so wide in both looks and on every screen: whatever sits over it starts inside this band, and the
+	 * long bars' width would reach the crosshair's right side on a 480 px wide screen.
 	 */
-	public static final int SKILL_BAR_BAND = BAR_X + 8 + BAR_LENGTH - SKILL_BAR_X;
+	public static final int SKILL_BAR_BAND = 237;
 	/**
 	 * The classic look (UiLook.CLASSIC) is the official 1.21.1 port's: its 202 x 8 bars, the energy bar on the stamina
 	 * bar's row, the Stand's range 10 px right of the bars, the skill bar at (4, 44), the toggles under it (at 4, 4
@@ -134,16 +132,14 @@ public final class CoreHudLayout {
 		return staminaShown ? CLASSIC_ENERGY_UNDER_STAMINA_Y : STAMINA_Y;
 	}
 
-	public static int barLength(boolean classic) {
-		return classic ? CLASSIC_BAR_LENGTH : BAR_LENGTH;
+	/** A bar's length from end wall to end wall; the R775 look's is shorter on a screen under 640 GUI units wide. */
+	public static int barLength(boolean classic, int screenWidth) {
+		return classic ? CLASSIC_BAR_LENGTH : BarSprites.Shaft.of(false, screenWidth).length;
 	}
 
-	public static int barHeight(boolean classic) {
-		return classic ? CLASSIC_BAR_HEIGHT : BAR_HEIGHT;
-	}
-
-	public static int rightColumnX(boolean classic) {
-		return classic ? CLASSIC_RIGHT_COLUMN_X : RIGHT_COLUMN_X;
+	public static int rightColumnX(boolean classic, int screenWidth) {
+		return classic ? CLASSIC_RIGHT_COLUMN_X
+				: BAR_X + SHAFT_X + barLength(false, screenWidth) + BarSprites.NUMBER_GAP + READOUT_ROOM + RIGHT_COLUMN_GAP;
 	}
 
 	public static int skillBarY(boolean classic) {
@@ -152,15 +148,16 @@ public final class CoreHudLayout {
 
 	// boxes at the default place, at scale 1; the ones without a look are the R775 look's
 
-	/**
-	 * A bar whose rectangle's corner is (x, y): the bar from x + 8 and its icon's socket over the bar's left end. The
-	 * socket's outer ink rows are left out, so two bars {@code ENERGY_Y - STAMINA_Y} apart pack with one shared ink row.
-	 */
-	public static HudBox barWithIcon(int x, int y) {
-		int barX = x + 8;
-		int socketX = barX - SOCKET_INSET;
-		int socketY = y - SOCKET_RISE;
-		return HudBox.ofEdges(socketX + 1, socketY + 2, barX + BAR_LENGTH, socketY + SOCKET_SIZE - 2);
+	/** All that a big R775 bar may draw whose rectangle's corner is (x, y), on a screen so many GUI units wide. */
+	public static HudBox bar(int x, int y, int screenWidth) {
+		return new HudBox(x + SHAFT_X - BarSprites.BIG_LEFT, y - BarSprites.BIG_RISE,
+				BarSprites.BIG_LEFT + barLength(false, screenWidth) + BarSprites.BIG_PAST_END, BarSprites.BIG_ROWS);
+	}
+
+	/** The same of a slim one (the Spin's, Speedwagon's). */
+	public static HudBox slimBar(int x, int y, int screenWidth) {
+		return new HudBox(x + SHAFT_X - BarSprites.SLIM_LEFT, y,
+				BarSprites.SLIM_LEFT + BarSprites.Shaft.of(true, screenWidth).length + BarSprites.SLIM_PAST_END, BarSprites.SLIM_ROWS);
 	}
 
 	/** The classic bar whose rectangle's corner is (x, y): the bar from x + 8, and its 20 px icon at (x - 4, y - 6) where it has ink. */
@@ -177,21 +174,27 @@ public final class CoreHudLayout {
 		int iconX = barX - 6;
 		int iconY = y - 3;
 		return HudBox.ofEdges(Math.min(iconX + ink[0] / 2, barX), Math.min(iconY + ink[1] / 2, y),
-				barX + BAR_LENGTH, Math.max(iconY + (ink[3] + 2) / 2, y + MINI_BAR_HEIGHT));
+				barX + MINI_BAR_LENGTH, Math.max(iconY + (ink[3] + 2) / 2, y + MINI_BAR_HEIGHT));
 	}
 
-	public static HudBox barWithIcon(int x, int y, boolean classic, int[] ink) {
-		return classic ? classicBarWithIcon(x, y, ink) : barWithIcon(x, y);
+	public static HudBox bar(int x, int y, boolean classic, int[] ink, int screenWidth) {
+		return classic ? classicBarWithIcon(x, y, ink) : bar(x, y, screenWidth);
 	}
 
-	/** The stamina number of a bar whose rectangle's corner is (x, y), {@code textWidth} wide. */
-	public static HudBox staminaReadout(int x, int y, int textWidth) {
-		return new HudBox(x + 8 + BAR_LENGTH + READOUT_GAP, y, textWidth, LINE_HEIGHT);
+	/** The number of a big R775 bar whose rectangle's corner is (x, y), {@code textWidth} wide. */
+	public static HudBox staminaReadout(int x, int y, int textWidth, int screenWidth) {
+		return new HudBox(x + SHAFT_X + barLength(false, screenWidth) + BarSprites.NUMBER_GAP, y, textWidth, LINE_HEIGHT);
 	}
 
-	/** The same number under the bar's right end, where it has no room beside it: between it and the energy bar. */
-	public static HudBox staminaReadoutUnder(int x, int y, int textWidth) {
-		return new HudBox(x + 8 + BAR_LENGTH - textWidth, y + BAR_HEIGHT, textWidth, LINE_HEIGHT);
+	/** The number of a slim one ({@link #slimBar}), {@code textWidth} wide, level with it. */
+	public static HudBox slimReadout(int x, int y, int textWidth, int screenWidth) {
+		return new HudBox(x + SHAFT_X + BarSprites.Shaft.of(true, screenWidth).length + BarSprites.NUMBER_GAP, y, textWidth, LINE_HEIGHT);
+	}
+
+	/** The stamina number where it has no room beside the bar: between it and the energy bar, left of the bar's end piece. */
+	public static HudBox staminaReadoutUnder(int x, int y, int textWidth, int screenWidth) {
+		BarSprites.Shaft shaft = BarSprites.Shaft.of(false, screenWidth);
+		return new HudBox(x + SHAFT_X + shaft.length - BarSprites.END_OVERLAP - 1 - textWidth, y + shaft.height() + 1, textWidth, LINE_HEIGHT);
 	}
 
 	public static HudBox powerIcon() {
@@ -214,57 +217,50 @@ public final class CoreHudLayout {
 		return classic ? new HudBox(30, 3, 34, 34) : resolve(pips);
 	}
 
-	public static HudBox stamina(boolean mini) {
-		return stamina(mini, false);
-	}
-
-	public static HudBox stamina(boolean mini, boolean classic) {
+	public static HudBox stamina(boolean mini, boolean classic, int screenWidth) {
 		if (mini) {
-			return classic ? classicMiniWithIcon(BAR_X + 8, STAMINA_Y, INK_STAMINA)
-					: new HudBox(BAR_X + 8, STAMINA_Y, BAR_LENGTH, MINI_BAR_HEIGHT);
+			return classic ? classicMiniWithIcon(BAR_X + SHAFT_X, STAMINA_Y, INK_STAMINA)
+					: new HudBox(BAR_X + SHAFT_X, STAMINA_Y, MINI_BAR_LENGTH, MINI_BAR_HEIGHT);
 		}
-		return barWithIcon(BAR_X, STAMINA_Y, classic, INK_STAMINA);
+		return bar(BAR_X, STAMINA_Y, classic, INK_STAMINA, screenWidth);
 	}
 
 	/** What packing keeps free for the stamina bar: with its number beside it when {@code readoutWidth} > 0 (the R775 look only). */
-	public static HudBox staminaReserved(int readoutWidth) {
-		HudBox bar = stamina(false);
-		return readoutWidth > 0 ? bar.union(staminaReadout(BAR_X, STAMINA_Y, readoutWidth)) : bar;
+	public static HudBox staminaReserved(int readoutWidth, int screenWidth) {
+		HudBox bar = stamina(false, false, screenWidth);
+		return readoutWidth > 0 ? bar.union(staminaReadout(BAR_X, STAMINA_Y, readoutWidth, screenWidth)) : bar;
 	}
 
-	/** The stamina bar with its number under it ({@link #staminaReadoutUnder}): narrower than {@link #staminaReserved}, 5 px taller. */
-	public static HudBox staminaCompact(int readoutWidth) {
-		return stamina(false).union(staminaReadoutUnder(BAR_X, STAMINA_Y, readoutWidth));
+	/** The stamina bar with its number under it ({@link #staminaReadoutUnder}): narrower than {@link #staminaReserved}, and taller. */
+	public static HudBox staminaCompact(int readoutWidth, int screenWidth) {
+		return stamina(false, false, screenWidth).union(staminaReadoutUnder(BAR_X, STAMINA_Y, readoutWidth, screenWidth));
 	}
 
-	public static HudBox energy(Energy energy) {
-		return energy(energy, false);
-	}
-
-	public static HudBox energy(Energy energy, boolean classic) {
-		return barWithIcon(BAR_X, energyY(classic), classic, energy.ink());
+	public static HudBox energy(Energy energy, boolean classic, int screenWidth) {
+		return bar(BAR_X, energyY(classic), classic, energy.ink(), screenWidth);
 	}
 
 	public static HudBox classicEnergy(Energy energy, boolean staminaShown) {
 		return classicBarWithIcon(BAR_X, classicEnergyY(staminaShown), energy.ink());
 	}
 
-	public static HudBox standRange(int textWidth, boolean strengthLine) {
-		return standRange(textWidth, strengthLine, false);
+	public static HudBox standRange(int textWidth, boolean strengthLine, boolean classic, int screenWidth) {
+		return new HudBox(rightColumnX(classic, screenWidth), STAMINA_Y, textWidth, strengthLine ? 21 : 9);
 	}
 
-	public static HudBox standRange(int textWidth, boolean strengthLine, boolean classic) {
-		return new HudBox(rightColumnX(classic), STAMINA_Y, textWidth, strengthLine ? 21 : 9);
-	}
-
+	/** The toggles' row on a screen 640 GUI units wide or wider, for add-ons that place something by it. */
 	public static HudBox standToggles(int shown) {
 		return standToggles(shown, false);
 	}
 
-	/** The toggles' row; in the classic look where it stands with no skill bar shown. */
 	public static HudBox standToggles(int shown, boolean classic) {
+		return standToggles(shown, classic, BarSprites.WIDE_SCREEN_WIDTH);
+	}
+
+	/** The toggles' row; in the classic look where it stands with no skill bar shown. */
+	public static HudBox standToggles(int shown, boolean classic, int screenWidth) {
 		return classic ? classicStandToggles(shown, -1)
-				: new HudBox(RIGHT_COLUMN_X, 12, Math.max(1, shown) * TOGGLE_STEP - 2, TOGGLE_SIZE);
+				: new HudBox(rightColumnX(false, screenWidth), 12, Math.max(1, shown) * TOGGLE_STEP - 2, TOGGLE_SIZE);
 	}
 
 	/** The classic toggles' row: under the skill bar ending at {@code skillBarBottom}, at (4, 4) when it is not shown (below 0). */

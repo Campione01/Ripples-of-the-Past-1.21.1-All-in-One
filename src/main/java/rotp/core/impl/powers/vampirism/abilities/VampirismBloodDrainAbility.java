@@ -23,12 +23,12 @@ import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.HeldInput;
-import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.subsystems.target.ActionTargetRange;
+import rotp.core.subsystems.target.StandPrecisionRay;
 import rotp.core.util.functions.DamageUtil;
 import rotp.core.impl.powers.vampirism.VampirismData;
 import rotp.core.impl.powers.vampirism.VampirismPowerType;
@@ -212,7 +212,7 @@ public class VampirismBloodDrainAbility extends VampirismActionAbility {
 	}
 
 	private static ActionTarget getAimTarget(Level level, LivingEntity user) {
-		return LivingComponentAction.getAimTarget(user);
+		return StandPrecisionRay.powerPickBySize(user);
 	}
 
 	private static boolean canDrainBloodFrom(LivingEntity target) {

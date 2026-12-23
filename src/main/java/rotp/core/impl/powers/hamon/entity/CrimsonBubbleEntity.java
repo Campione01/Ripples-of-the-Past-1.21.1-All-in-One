@@ -14,6 +14,7 @@ import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.hamon.HamonUtil;
 import rotp.core.impl.powers.hamon.ModHamonSkills;
 import rotp.core.impl.powers.hamon.abilities.HamonAbilityHelpers;
+import rotp.core.subsystems.scale.BodyScaleMath;
 
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -235,9 +236,9 @@ public class CrimsonBubbleEntity extends Entity {
 
 	@Override
 	protected void readAdditionalSaveData(CompoundTag compound) {
-		entityData.set(SIZE_SCALE, compound.contains("SizeScale") ? compound.getFloat("SizeScale") : 1.0F);
-		damageScale = compound.contains("DamageScale") ? compound.getFloat("DamageScale") : 1.0F;
-		fxScale = compound.contains("FxScale") ? compound.getFloat("FxScale") : 1.0F;
+		entityData.set(SIZE_SCALE, BodyScaleMath.readScale(compound.getFloat("SizeScale")));
+		damageScale = BodyScaleMath.readScale(compound.getFloat("DamageScale"));
+		fxScale = BodyScaleMath.readScale(compound.getFloat("FxScale"));
 		setHamonPoints(compound.getInt("StrengthPoints"), compound.getInt("ControlPoints"));
 		if (compound.get("InitialPoint") instanceof ListTag list && list.getElementType() == Tag.TAG_DOUBLE && list.size() >= 3) {
 			initialPoint = new Vec3(list.getDouble(0), list.getDouble(1), list.getDouble(2));

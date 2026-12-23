@@ -17,6 +17,7 @@ import net.neoforged.neoforge.client.event.CustomizeGuiOverlayEvent;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
 import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
+import rotp.core.api.client.hud.HotbarLine;
 import rotp.core.client.ui.hud_power.PowerHud;
 import rotp.core.core.JojoMod;
 
@@ -70,7 +71,10 @@ public final class HudLayoutClient {
 		return all;
 	}
 
-	/** The experience bar, its level and the jump meter give way to a mod element that holds their slot (or was moved). */
+	/**
+	 * The experience bar, its level and the jump meter give way to a mod element that holds their slot (or was moved), the name
+	 * of the item in hand to the line that stands there.
+	 */
 	@SubscribeEvent(priority = EventPriority.LOWEST)
 	public static void giveWayToSlotHolder(RenderGuiLayerEvent.Pre event) {
 		ResourceLocation layer = event.getName();
@@ -80,6 +84,9 @@ public final class HudLayoutClient {
 			}
 		}
 		else if (layer.equals(VanillaGuiLayers.JUMP_METER) && HudLayout.hidesJumpMeter()) {
+			event.setCanceled(true);
+		}
+		else if (layer.equals(VanillaGuiLayers.SELECTED_ITEM_NAME) && HotbarLine.hidesItemName()) {
 			event.setCanceled(true);
 		}
 	}

@@ -8,7 +8,8 @@ import net.minecraft.resources.ResourceLocation;
 
 /**
  * One row the skill bar shows under the player's own: a title and one or two slots. The bar selects and uses it the way it
- * does its own rows (the ability bar's keys, no key of its own), see {@link SkillBarExtraRows}.
+ * does its own rows (the ability bar's keys, no key of its own), see {@link SkillBarExtraRows}. Only the classic look draws
+ * the title.
  */
 public record SkillBarExtraRow(Component title, List<Slot> slots) {
 	public static final int MAX_SLOTS = 2;

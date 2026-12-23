@@ -6,23 +6,13 @@ final class CompactStandHotbarWindow {
 	static final int MARKER_WIDTH = 6;
 	static final int MARKER_HEIGHT = 5;
 	/**
-	 * The R775 look's room for an arrow: its 5 x 7 sprite (SlotFrameAtlas ARROW_LEFT, ARROW_RIGHT), 2 pixels off the slot
-	 * frames, which sit a pixel inside the slots (1 off the connected row round them), and 2 off the key.
+	 * The R775 look's room for an arrow (SkillSprite), 2 pixels off the row; the other 2 keep it off the key, or are the rail
+	 * that closes the row on the right.
 	 */
-	static final int STEEL_MARKER_WIDTH = 8;
+	static final int STEEL_MARKER_WIDTH = SkillSprite.ARROW_LEFT.width + SkillSprite.ARROW_GAP + 2;
 
 	static int markerWidth(boolean classic) {
 		return classic ? MARKER_WIDTH : STEEL_MARKER_WIDTH;
-	}
-
-	/** The left of an R775 arrow beside slotCount slots that start at slotsX. */
-	static int steelArrowX(int slotsX, int slotCount, boolean pointsLeft) {
-		return pointsLeft ? slotsX - 6 : slotsX + slotCount * PowerHudControlsElement.SLOT_WIDTH + 3;
-	}
-
-	/** The top of an R775 arrow beside slots on the row at y, level with the frames' middle. */
-	static int steelArrowY(int y) {
-		return y + 7;
 	}
 
 	static Range visibleRange(int slotCount, int selectedIndex, boolean compact) {

@@ -512,6 +512,9 @@ public final class RotpAddonApiSmokeTest {
 				&& "structure_spread_settings_v1".equals(RotpAddonApi.FEATURE_STRUCTURE_SPREAD_SETTINGS_V1),
 				"structure spread settings feature missing");
 		check(RotpAddonApi.supportsFeature("loot_chance_settings_v1"), "loot chance settings feature missing");
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_WEAPON_PROFILES_V1)
+				&& "stand_weapon_profiles_v1".equals(RotpAddonApi.FEATURE_STAND_WEAPON_PROFILES_V1),
+				"Stand weapon profiles feature missing");
 		checkMeleeReachProfiles();
 		rotp.core.api.world.DimensionNamesSmokeTest.run();
 		AbilityType<Ability> addonType = new AbilityType<>(

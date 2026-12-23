@@ -24,6 +24,7 @@ import rotp.core.mechanics.resolve.ResolveCounter;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.scale.BodyScaleMath;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.util.functions.DamageUtil;
 import rotp.core.util.functions.JojoModUtil;
@@ -457,10 +458,7 @@ public class MRCrossfireHurricaneEntity extends ModdedProjectileEntity {
 	protected void readAdditionalSaveData(CompoundTag nbt) {
 		super.readAdditionalSaveData(nbt);
 		special = nbt.getBoolean("Special");
-		scale = nbt.getFloat("Scale");
-		if (scale <= 0) {
-			scale = 1F;
-		}
+		scale = BodyScaleMath.readScale(nbt.getFloat("Scale"));
 		if (nbt.contains("TargetX") && nbt.contains("TargetY") && nbt.contains("TargetZ")) {
 			targetPos = new Vec3(nbt.getDouble("TargetX"), nbt.getDouble("TargetY"), nbt.getDouble("TargetZ"));
 		}

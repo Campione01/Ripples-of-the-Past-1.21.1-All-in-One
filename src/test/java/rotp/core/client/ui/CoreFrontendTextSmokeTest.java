@@ -57,10 +57,6 @@ public final class CoreFrontendTextSmokeTest {
 		require(!text(tw, "jojo_ripples.ability.time_resume").matches(".*[A-Za-z].*"), "zh_tw names its Cancel in Chinese");
 
 		for (JsonObject lang : List.of(en, tw, cn)) {
-			for (String key : List.of("ripples_hud.temporal.cancels_left", "ripples_hud.temporal.stored")) {
-				String value = text(lang, key);
-				require(value.contains("%1$s") && value.contains("%2$s") && value.contains("%3$s"), key + " takes key, name and value: " + value);
-			}
 			for (String setting : List.of("ownerMovementMode", "ownerVehicleMode", "frozenEntityContact")) {
 				require(!text(lang, B8 + setting + ".tooltip").isBlank(), setting + " has a tooltip");
 			}

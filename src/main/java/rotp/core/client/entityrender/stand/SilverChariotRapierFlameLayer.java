@@ -74,7 +74,7 @@ public class SilverChariotRapierFlameLayer<
 		if (strength <= 0.0F && !(itself && RapierFire.pending(entity))) {
 			return;
 		}
-		ModelPartWithName[] rapierPath = ((ModelWithExtraFeatures) getParentModel()).jojo_ripples$getPathToModelPart("rapier");
+		ModelPartWithName[] rapierPath = rapierPath(renderState);
 		if (rapierPath == null || !isModelPathVisible(rapierPath)) {
 			return;
 		}
@@ -117,7 +117,7 @@ public class SilverChariotRapierFlameLayer<
 				|| renderState.isInvisibleToPlayer && !renderState.visibleForSpectator) {
 			return;
 		}
-		ModelPartWithName[] rapierPath = ((ModelWithExtraFeatures) getParentModel()).jojo_ripples$getPathToModelPart("rapier");
+		ModelPartWithName[] rapierPath = rapierPath(renderState);
 		if (rapierPath == null || !isModelPathVisible(rapierPath)) {
 			return;
 		}
@@ -127,6 +127,11 @@ public class SilverChariotRapierFlameLayer<
 		}
 		renderRapierFlames(poseStack, buffer.getBuffer(RenderType.outline(InventoryMenu.BLOCK_ATLAS)), fireSprites(), -1);
 		poseStack.popPose();
+	}
+
+	private ModelPartWithName[] rapierPath(StandEntityRenderState renderState) {
+		return ((ModelWithExtraFeatures) getParentModel()).jojo_ripples$getPathToModelPart(
+				renderState.silverChariotRapierInLeftHand ? LeftRapier.LEFT + LeftRapier.RAPIER : LeftRapier.RAPIER);
 	}
 
 	private static boolean isModelPathVisible(ModelPartWithName[] modelPath) {

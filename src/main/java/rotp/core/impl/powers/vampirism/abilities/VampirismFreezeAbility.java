@@ -20,6 +20,7 @@ import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.subsystems.target.LiquidOnlyClipContext;
+import rotp.core.subsystems.target.StandPrecisionRay;
 import rotp.core.util.functions.DamageUtil;
 import rotp.core.impl.powers.vampirism.VampirismState;
 
@@ -153,12 +154,9 @@ public class VampirismFreezeAbility extends VampirismActionAbility {
 			}
 
 			StandUserSize.Snapshot size = StandUserSize.power(user);
-			ActionTarget target = ActionTarget.EMPTY;
-			if (LivingComponentAction.getAim(user) != null) {
-				target = LivingComponentAction.getAim(user).getTarget();
-			}
+			ActionTarget target = StandPrecisionRay.powerPickBySize(user);
 			if (target.getType() == TargetType.ENTITY) {
-				Entity entityTarget = target.resolveEntityId(level).getEntity();
+				Entity entityTarget = target.getEntity();
 				if (entityTarget instanceof LivingEntity targetLiving && !targetLiving.isOnFire()
 						&& ActionTargetRange.isEntityWithinRange(user, targetLiving,
 								ActionTargetRange.scaledRangeSq(user, MAX_RANGE_SQ_ENTITY_TARGET))) {

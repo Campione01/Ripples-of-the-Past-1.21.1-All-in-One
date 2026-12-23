@@ -62,6 +62,11 @@ public class RotpAnimDefinition {
 	@Nullable public AnimationMirror animationMirror;
 	@Nullable private float[][] armStrokePeaks;
 	private float armStrokeLoopSeconds;
+	// null until it is asked for
+	@Nullable private Optional<HumanoidArm> strikingArm;
+	@Nullable private RotpAnimDefinition mirrored;
+	private final RotpAnimDefinition[] withSecondSword = new RotpAnimDefinition[HumanoidArm.values().length];
+	@Nullable private Map<OtherArm, RotpAnimDefinition> withOtherArm;
 	
 //	public float animTime;
 	
@@ -86,6 +91,36 @@ public class RotpAnimDefinition {
 		RotpAnimDefinition copy = new RotpAnimDefinition(lengthInSeconds, loopBackTo, boneAnimations, 
 				instructionTimelines, this.coolPoses);
 		return copy;
+	}
+
+	/** This clip for the other hand ({@link AnimationMirror#otherHand}), made once; that one's is this clip again. */
+	public RotpAnimDefinition mirrored() {
+		if (mirrored == null) {
+			mirrored = copyWithAnim(AnimationMirror.otherHand(boneAnimations));
+			mirrored.mirrored = this;
+		}
+		return mirrored;
+	}
+
+	/** This clip of Silver Chariot's with a second sword in that arm's hand ({@link AnimationMirror#withSecondSword}), made once. */
+	RotpAnimDefinition withSecondSword(HumanoidArm swordArm) {
+		RotpAnimDefinition made = withSecondSword[swordArm.ordinal()];
+		if (made == null) {
+			made = copyWithAnim(AnimationMirror.withSecondSword(boneAnimations, swordArm));
+			withSecondSword[swordArm.ordinal()] = made;
+		}
+		return made;
+	}
+
+	private record OtherArm(HumanoidArm arm, RotpAnimDefinition clip) {}
+
+	/** This clip with one arm, and what its hand holds, from another clip; made once for each. */
+	RotpAnimDefinition withArmOf(HumanoidArm arm, RotpAnimDefinition clip) {
+		if (withOtherArm == null) {
+			withOtherArm = new HashMap<>();
+		}
+		return withOtherArm.computeIfAbsent(new OtherArm(arm, clip),
+				key -> copyWithAnim(AnimationMirror.withArmOf(boneAnimations, arm, clip.boneAnimations)));
 	}
 	
 	public void initStaticPoses(FloatList poseTimestamps) {
@@ -409,6 +444,87 @@ public class RotpAnimDefinition {
 			reach[i] = AfterimageRule.reach(armAngles, armOffset, bendAngles);
 		}
 		return AfterimageRule.strokePeaks(times, reach);
+	}
+
+	private static final float BLOW_STEP_SECONDS = 0.05F;
+	private static final int BLOW_SAMPLES = 40;
+	/** How much stronger the blow of the one striking arm is at least; a finisher with both fists stays below. */
+	private static final float ONE_ARMED_BLOW = 1.25F;
+
+	/**
+	 * The arm a blow's clip strikes with: the one whose fist makes the stronger blow ({@link AfterimageRule#blow}) around the
+	 * impact, from halfway through the section before PERFORM to halfway through what follows it; in a barrage the one that
+	 * strokes in its loop. Null where both strike alike or none does. Read once from the clip's arm keys, so a reworked clip
+	 * needs nothing else.
+	 */
+	@Nullable
+	public HumanoidArm strikingArm() {
+		if (strikingArm == null) {
+			strikingArm = Optional.ofNullable(readStrikingArm());
+		}
+		return strikingArm.orElse(null);
+	}
+
+	@Nullable
+	private HumanoidArm readStrikingArm() {
+		if (strokesArms()) {
+			boolean left = armStrokePeaks[0].length > 0;
+			return left && armStrokePeaks[1].length > 0 ? null : left ? HumanoidArm.LEFT : HumanoidArm.RIGHT;
+		}
+		float before = 0;
+		float perform = Float.NaN;
+		float after = lengthInSeconds;
+		if (instructionTimelines.phases != null) {
+			for (Float2ObjectMap.Entry<AnimActionPhase> entry : instructionTimelines.phases.getEntries()) {
+				if (!Float.isNaN(perform)) {
+					after = entry.getFloatKey();
+					break;
+				}
+				if (entry.getValue().phase == ActionPhase.PERFORM) {
+					perform = entry.getFloatKey();
+				}
+				else {
+					before = entry.getFloatKey();
+				}
+			}
+		}
+		boolean hasPerform = !Float.isNaN(perform);
+		float from = hasPerform ? (before + perform) / 2 : 0;
+		float to = hasPerform ? (after + lengthInSeconds) / 2 : lengthInSeconds;
+		float left = strongestBlow(LEFT_ARM_BONES, from, to);
+		float right = strongestBlow(RIGHT_ARM_BONES, from, to);
+		if (left == right || Math.max(left, right) < Math.min(left, right) * ONE_ARMED_BLOW) {
+			return null;
+		}
+		return left > right ? HumanoidArm.LEFT : HumanoidArm.RIGHT;
+	}
+
+	private float strongestBlow(String[][] boneNames, float from, float to) {
+		for (String[] names : boneNames) {
+			List<IAnimationChannel> arm = boneAnimations.get(names[0]);
+			List<IAnimationChannel> bend = boneAnimations.get(names[1]);
+			if (arm != null || bend != null) {
+				float step = Math.min(BLOW_STEP_SECONDS, to - from);
+				float strongest = 0;
+				for (int i = 0; i <= BLOW_SAMPLES; i++) {
+					float time = from + (to - from - step) * i / BLOW_SAMPLES;
+					strongest = Math.max(strongest, AfterimageRule.blow(fistAt(arm, bend, time), fistAt(arm, bend, time + step)));
+				}
+				return strongest;
+			}
+		}
+		return 0;
+	}
+
+	private Vector3f fistAt(@Nullable List<IAnimationChannel> arm, @Nullable List<IAnimationChannel> bend, float seconds) {
+		return AfterimageRule.fist(valueAt(arm, AnimationChannel.Targets.ROTATION, seconds),
+				valueAt(arm, AnimationChannel.Targets.POSITION, seconds), valueAt(bend, AnimationChannel.Targets.ROTATION, seconds));
+	}
+
+	private Vector3f valueAt(@Nullable List<IAnimationChannel> channels, AnimationChannel.Target target, float seconds) {
+		IAnimationChannel channel = channels != null ? channel(channels, target) : null;
+		Vector3f value = new Vector3f();
+		return channel != null ? calcVec(this, channel, seconds, 1, value) : value;
 	}
 
 	@Nullable

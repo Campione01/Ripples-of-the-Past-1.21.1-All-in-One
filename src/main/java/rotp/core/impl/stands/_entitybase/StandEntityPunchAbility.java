@@ -13,6 +13,7 @@ import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.interplay.StandRedstoneUtil;
 import rotp.core.api.perception.PerceptionBlockers;
 import rotp.core.api.stand.StandBlockBreaking;
+import rotp.core.api.stand.StandBlow;
 import rotp.core.api.stand.StandPunchTargetRedirects;
 import rotp.core.api.stand.StandSkillWalls;
 import rotp.core.api.stand.StandUserSize;
@@ -57,6 +58,7 @@ import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.util.functions.AttributeUtil;
 import rotp.core.util.functions.JojoModUtil;
 import rotp.core.compat.v1_21_4.missingmethods._EntitySelector;
+import rotp.core.powersystem.standpower.entity.StandWeaponHands;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
@@ -357,7 +359,7 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 					stand.applySyncedPunchingHand(punchingHand);
 				}
 				else {
-					punchingHand = stand.alternateHands();
+					punchingHand = isGrabVariation() ? stand.alternateHands() : stand.alternateHands(StandBlow.LIGHT);
 				}
 				if (stand.isArmsOnlyMode() && punchingHand == InteractionHand.OFF_HAND) {
 					stand.setArmsOnlyMode(true, true);
@@ -378,6 +380,12 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 
 		public InteractionHand getPunchingHand() {
 			return punchingHand;
+		}
+
+		@Override
+		@Nullable
+		public InteractionHand getStrikingHand() {
+			return isGrabVariation() ? null : punchingHand;
 		}
 
 		public boolean usesHandedAnimation() {
@@ -413,7 +421,8 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 					// how many ticks are left before the start of the 'perform' phase (when actionPerformStart() is called)
 					int ticksDiff = (int) (calcFullTicks(ActionPhase.PERFORM, 0) - getFullTicksPassed());
 					if (ticksDiff <= 2) {
-						SoundEvent swingSound = getPunchSwingSound(stand);
+						SoundEvent swingSound = StandWeaponHands.swingSound(stand, StandBlow.LIGHT, getStrikingHand(),
+								getPunchSwingSound(stand));
 						if (swingSound != null) {
 							level.playLocalSound(stand.getX(), stand.getEyeY(), stand.getZ(), ClientsideSoundsHelper.withStandSkin(
 									swingSound, stand), 
@@ -457,7 +466,8 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 					StandPower standPower = StandPower.get(getPowerUser());
 					stand.turnTowardsStrike(isGrabVariation() ? target : strikeAim(stand, target, punchRule(ability)));
 					
-					Holder<SoundEvent> impactSound = getPunchImpactSound(target);
+					Holder<SoundEvent> impactSound = StandWeaponHands.hitSound(stand, StandBlow.LIGHT, getStrikingHand(),
+							getPunchImpactSound(target));
 					boolean entityTarget = target.getType() == TargetType.ENTITY;
 					// judged before the hit, as 1.16's StandBlockPunch.playImpactSound read the hardness of the block struck
 					boolean playImpactSound = impactSound != null && playHitSound(target, level);

@@ -146,7 +146,7 @@ public final class StandImpactSoundGameTests {
 		}
 	}
 
-	private static final class Scene {
+	static final class Scene {
 		final GameTestHelper helper;
 		final FakePlayer user;
 		final RecordingConnection connection;
@@ -285,7 +285,7 @@ public final class StandImpactSoundGameTests {
 		}
 	}
 
-	private static final class RecordingConnection extends ServerGamePacketListenerImpl {
+	static final class RecordingConnection extends ServerGamePacketListenerImpl {
 		final List<Packet<?>> packets = new ArrayList<>();
 
 		RecordingConnection(FakePlayer player) {

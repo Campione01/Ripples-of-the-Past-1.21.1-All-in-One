@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -58,7 +59,10 @@ public final class StandAfterimageRuleSmokeTest {
 	private static final String CORE_NS = "jojo_ripples";
 	private static final float EPS = 1.0E-3F;
 
-	/** Skin, module and clip its barrage plays (null for stand_default's), and the swing that clip names. */
+	/**
+	 * Skin, module and clip its barrage plays (null for stand_default's), and the swing that clip names (null when it names
+	 * none: the barrage then draws AfterimageRule.DEFAULT_SWING, with stand_default's arms if the clip strikes with none).
+	 */
 	private record Row(String module, String skin, String stand, String clip, String swing) {}
 
 	private static Row row(String module, String skin, String stand, String swing) {
@@ -84,7 +88,7 @@ public final class StandAfterimageRuleSmokeTest {
 			row("rotp-gold-experience-requiem", "geraddon:ger_stand", "geraddon:ger_stand", "TWO_HANDED"),
 			row("rotp-grateful-dead", "rotp_nextalbum:the_grateful_dead", "rotp_nextalbum:the_grateful_dead", "GRATEFUL_DEAD_RIGHT_HAND"),
 			row("rotp-green-day", "rotp_zgd:green_day", "rotp_zgd:green_day", "TWO_HANDED"),
-			row("rotp-guanggun", "guanggun:guanggun", "guanggun:guanggun", "TWO_HANDED"),
+			row("rotp-guanggun", "guanggun:guanggun", "guanggun:guanggun", null),
 			row("rotp-heavens-door", "rotp_hd:heavens_door", "rotp_hd:heavens_door", "TWO_HANDED"),
 			row("rotp-highway-star", "highwaystar:highway_star", "highwaystar:highway_star", "TWO_HANDED"),
 			row("rotp-jumping-jack-flash", "jumping_jack_flash:jumping_jack_flash", "jumping_jack_flash:jumping_jack_flash", "TWO_HANDED"),
@@ -395,11 +399,15 @@ public final class StandAfterimageRuleSmokeTest {
 				continue;
 			}
 			RigAndClip found = load(row, addons, generic);
-			if ("TWO_HANDED".equals(row.swing)) {
-				verifyBarragePitch(found, row.skin, pitchErrors);
+			boolean namesSwing = found.clip().instructionTimelines.hasStringTimeline(RotpAnimDefinition.TimelineKeys.BARRAGE);
+			if ("TWO_HANDED".equals(AfterimageRule.swingName(found.swing(), namesSwing, true))) {
+				// the arms' strokes as BarrageSwings.frameStandBarrage takes them
+				boolean genericArms = !namesSwing && !found.clip().strokesArms();
+				verifyBarragePitch(genericArms ? new RigAndClip(found.root(), ParseGeckoAnims.parseAnim(generic.getAsJsonObject("barrage")),
+						null, found.bones()) : found, row.skin, pitchErrors);
 			}
-			check(SWINGS.contains(row.swing), row.skin + ": " + row.swing + " is no swing");
-			check(row.swing.equals(found.swing()), row.skin + ": its barrage clip names " + found.swing() + ", the table says " + row.swing);
+			check(row.swing == null || SWINGS.contains(row.swing), row.skin + ": " + row.swing + " is no swing");
+			check(Objects.equals(row.swing, found.swing()), row.skin + ": its barrage clip names " + found.swing() + ", the table says " + row.swing);
 			for (HumanoidArm side : HumanoidArm.values()) {
 				ModelPart arm = armOf(found.root(), side);
 				check(arm != null, row.skin + ": no " + side + " arm in its rig");
@@ -413,7 +421,7 @@ public final class StandAfterimageRuleSmokeTest {
 				check(!drawn.vertices.isEmpty(), row.skin + ": the " + side + " arm has no cubes to draw");
 				if (row.module == null || "rotp-king-crimson".equals(row.module)) {
 					// Compare the same stroke at two looks, retaining the clip's own twist and elbow motion.
-					float time = row.swing.equals("ONE_HANDED_MAIN") ? 0.35F : side == HumanoidArm.LEFT ? 0.3F : 0.4F;
+					float time = "ONE_HANDED_MAIN".equals(row.swing) ? 0.35F : side == HumanoidArm.LEFT ? 0.3F : 0.4F;
 					Vector3f expected = armDirection(afterimage, found.clip(), time, 0).rotateX((float) Math.toRadians(-40));
 					Vector3f actual = armDirection(afterimage, found.clip(), time, -40);
 					if (expected.distance(actual) > EPS) pitchErrors.add(row.skin + " " + side + " " + expected.distance(actual));
