@@ -29,6 +29,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.systems.RenderSystem;
 
 import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
@@ -101,6 +102,10 @@ public class ClientMobController extends ClientEntityController {
 		if (inPlay) {
 			if (witchHotbar != null) {
 				witchHotbar.handleVanillaKeybinds(mc);
+			}
+			// the user's own hotbar is out of sight
+			for (KeyMapping slot : mc.options.keyHotbarSlots) {
+				SteeringKeyReader.wasClicked(slot);
 			}
 			while (mc.options.keySwapOffhand.consumeClick()) {
 				send(MobCommand.SWAP_HANDS);
