@@ -28,6 +28,12 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.ShaderInstance;
 
 public final class StandSurfaceDraw implements AutoCloseable, SurfacePasses.Surface<StandSurfaceDraw> {
+    /**
+     * From this emission order on a surface belongs to the second half of its group: the first half is resolved before it,
+     * and only its depth stays (the arms of a Stand that fades in the view, then its body).
+     */
+    public static final int SECOND_HALF_ORDER = 1 << 20;
+
     private final VertexBuffer vertexBuffer;
     private final VertexFormat.Mode mode;
     private final RenderType surfaceMaterial;
@@ -407,6 +413,10 @@ public final class StandSurfaceDraw implements AutoCloseable, SurfacePasses.Surf
 
     public int emissionOrder() {
         return emissionOrder;
+    }
+
+    boolean inSecondHalf() {
+        return emissionOrder >= SECOND_HALF_ORDER;
     }
 
     public boolean bodyPass() {

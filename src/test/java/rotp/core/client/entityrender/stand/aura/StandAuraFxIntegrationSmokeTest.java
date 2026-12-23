@@ -446,7 +446,7 @@ public final class StandAuraFxIntegrationSmokeTest {
         require(shell, "StandAuraMaskCompositor.queue(entity, color, 1.0F, decision.style());");
         requireOrder(layer, "entity, color, alpha, decision.style())) {", "if (decision.mist()) {",
                 "StandAuraMist.render(");
-        requireOrder(layer, "StandAuraMist.render(", "return;", "ModRenderTypes.standTranslucent(texture)");
+        requireOrder(layer, "StandAuraMist.render(", "return;", "ModRenderTypes.standTranslucent(texture, false)");
         requireOrder(livingLayer, "entity, color, 1.0F, decision.style())) {", "if (decision.mist()) {",
                 "StandAuraMist.render(");
         requireOrder(livingLayer, "StandAuraMist.render(", "return;", "ModRenderTypes.standTranslucent(texture(entity))");
@@ -730,7 +730,8 @@ public final class StandAuraFxIntegrationSmokeTest {
         require(screen, "StandAuraSettings.PARAMETERS");
         require(screen, "settings.standAura.enabled");
         require(layer, "state.visualContext.effectiveAlpha()");
-        require(layer, "ModRenderTypes.standTranslucent(texture)");
+        // without an outline of its own: enlarged, it would widen the line around a Stand that stands in the view
+        require(layer, "ModRenderTypes.standTranslucent(texture, false)");
         require(layer, "state.skin == null || state.skin.drawsAura()");
         require(compositor, "EntityMaskPostEffect.register(");
         // R773 G7-D1: the aura is composited over an Iris pack's final image too (EntityMaskPostEffectSmokeTest).
@@ -745,7 +746,7 @@ public final class StandAuraFxIntegrationSmokeTest {
                 layer,
                 "if (StandAuraMaskCompositor.queue(",
                 "return;",
-                "ModRenderTypes.standTranslucent(texture)");
+                "ModRenderTypes.standTranslucent(texture, false)");
         requireOrder(
                 livingLayer,
                 "if (StandAuraMaskCompositor.queue(",

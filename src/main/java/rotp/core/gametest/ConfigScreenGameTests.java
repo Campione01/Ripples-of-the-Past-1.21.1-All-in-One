@@ -149,7 +149,7 @@ public final class ConfigScreenGameTests {
 		helper.succeed();
 	}
 
-	// a row greyed out under a switch (the Outline, six body size rows) names a switch shown on its own page
+	// a row greyed out under a switch (six body size rows) or a choice (the Stand's fade) names one shown on its own page
 	@GameTest(template = "empty", timeoutTicks = 20)
 	public static void everyRowThatNeedsASwitchNamesARealOne(GameTestHelper helper) {
 		List<ConfigEntry> entries = shownEntries();
@@ -162,11 +162,12 @@ public final class ConfigScreenGameTests {
 			}
 			needing++;
 			ConfigEntry needed = entries.stream().filter(candidate -> candidate.key().equals(needs)).findFirst().orElse(null);
-			if (needed == null || needed.kind() != ConfigEntry.Kind.BOOLEAN || needed.side() != entry.side()) {
+			boolean choice = entry.key().equals("standFadeInView");
+			if (needed == null || needed.kind() != (choice ? ConfigEntry.Kind.ENUM : ConfigEntry.Kind.BOOLEAN) || needed.side() != entry.side()) {
 				problems.add(entry.key() + " needs " + needs);
 			}
 		}
-		helper.assertTrue(needing >= 7, "the Outline and six body size rows have a switch: " + needing);
+		helper.assertTrue(needing >= 7, "the fade and six body size rows need another row: " + needing);
 		helper.assertTrue(problems.isEmpty(), "a row needs a switch that is not there: " + problems);
 		helper.succeed();
 	}

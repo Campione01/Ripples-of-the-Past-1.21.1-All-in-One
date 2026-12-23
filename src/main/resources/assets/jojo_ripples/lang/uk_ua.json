@@ -3148,8 +3148,6 @@
   "jojo_ripples.stand_toggles.key": "Клавіша: %s",
   "jojo_ripples.creative_tab.stand_discs": "Диски зі Стандами",
   "jojo_ripples.creative_tab.clothes": "Одяг",
-  "jojo_ripples.stand_display.classic_outline": "Класичний контур: %s",
-  "jojo_ripples.stand_display.classic_obstruction": "Класичне перекриття огляду: %s",
   "jojo_ripples.stand_display.own_transparency": "Прозорість свого Станду: %s%%",
   "jojo_ripples.stand_display.other_transparency": "Прозорість чужих Стандів: %s%%",
   "jojo_ripples.stand_display.aura_settings": "Налаштування аури Станду",

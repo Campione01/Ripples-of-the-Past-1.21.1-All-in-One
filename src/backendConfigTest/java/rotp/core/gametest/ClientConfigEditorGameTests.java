@@ -64,8 +64,8 @@ public final class ClientConfigEditorGameTests {
 	public static void schemaReadsLegacyConfigWithoutWriting(GameTestHelper helper) throws Exception {
 		helper.assertTrue(ClientModSettings.getInstance() == null && ClientConfigEditor.entries().isEmpty(),
 				"An uninitialized store must not provide live settings");
-		assertFailure(helper, ClientConfigEditor.set("standOutline", new JsonPrimitive(false)), Status.UNAVAILABLE);
-		assertFailure(helper, ClientConfigEditor.reset("standOutline"), Status.UNAVAILABLE);
+		assertFailure(helper, ClientConfigEditor.set("standFadeInView", new JsonPrimitive(true)), Status.UNAVAILABLE);
+		assertFailure(helper, ClientConfigEditor.reset("standFadeInView"), Status.UNAVAILABLE);
 		assertFailure(helper, ClientConfigEditor.resetGroup("standDisplay"), Status.UNAVAILABLE);
 		withSettings(helper, LEGACY_JSON, file -> {
 			Map<String, ConfigEntry> entries = entriesByKey();
@@ -79,7 +79,7 @@ public final class ClientConfigEditorGameTests {
 			}
 			assertValue(helper, entries, "standTransparency", new JsonPrimitive(35.0F));
 			assertValue(helper, entries, "standOthersTransparency", new JsonPrimitive(62.0F));
-			assertValue(helper, entries, "classicStandObstruction", new JsonPrimitive(false));
+			assertValue(helper, entries, "standInView", new JsonPrimitive("TRANSLUCENT"));
 			assertValue(helper, entries, "standAura.framebufferScale", new JsonPrimitive(1.0F));
 			assertValue(helper, entries, "standAura.mode", new JsonPrimitive("AUTO"));
 			assertValue(helper, entries, "broadcasted.standSide", new JsonPrimitive("LEFT"));
@@ -102,11 +102,11 @@ public final class ClientConfigEditorGameTests {
 					"hudLayout.elements.jojo_ripples:leap.dy", "hudLayout.elements.jojo_ripples:leap.scale")),
 					"Only the picked skins and the placements lie outside the schema: " + picks.keySet());
 
-			assertChanged(helper, ClientConfigEditor.set("standOutline", new JsonPrimitive(false)), Set.of("standOutline"));
+			assertChanged(helper, ClientConfigEditor.set("standFadeInView", new JsonPrimitive(true)), Set.of("standFadeInView"));
 			helper.assertTrue(outsideSchema(readSaved(file), entries).equals(picks), "An edit must keep the picked skins and placements");
 			helper.assertTrue(new ClientConfigStore().resetAll(null), "The settings screen's reset all must succeed");
 			Map<String, JsonElement> saved = readSaved(file);
-			helper.assertTrue(saved.get("standOutline").equals(entries.get("standOutline").defaultValue())
+			helper.assertTrue(saved.get("standFadeInView").equals(entries.get("standFadeInView").defaultValue())
 					&& saved.get("standTransparency").equals(entries.get("standTransparency").defaultValue()),
 					"Reset all must reset and save the settings it shows");
 			helper.assertTrue(outsideSchema(saved, entries).equals(picks) && outsideSchema(liveLeaves(), entries).equals(picks),
@@ -129,7 +129,7 @@ public final class ClientConfigEditorGameTests {
 		withSettings(helper, LEGACY_JSON, file -> {
 			Map<String, ConfigEntry> before = entriesByKey();
 			for (JsonElement invalid : List.of(new JsonPrimitive("false"), new JsonPrimitive(0), JsonNull.INSTANCE)) {
-				assertFailure(helper, ClientConfigEditor.set("standOutline", invalid), Status.INVALID_VALUE);
+				assertFailure(helper, ClientConfigEditor.set("standFadeInView", invalid), Status.INVALID_VALUE);
 			}
 			for (JsonElement invalid : List.of(new JsonPrimitive("33"), new JsonPrimitive(-0.01), new JsonPrimitive(Double.NaN),
 					JsonParser.parseString("100.00000001"), JsonParser.parseString("1e1000"))) {
@@ -139,6 +139,7 @@ public final class ClientConfigEditorGameTests {
 			assertFailure(helper, ClientConfigEditor.set("standAura.shapeScaleX", new JsonPrimitive(0.049)), Status.INVALID_VALUE);
 			assertFailure(helper, ClientConfigEditor.set("standAura.framebufferScale", new JsonPrimitive(1.01)), Status.INVALID_VALUE);
 			assertFailure(helper, ClientConfigEditor.set("standAura.mode", new JsonPrimitive("open")), Status.INVALID_VALUE);
+			assertFailure(helper, ClientConfigEditor.set("standInView", new JsonPrimitive(true)), Status.INVALID_VALUE);
 			assertFailure(helper, ClientConfigEditor.set("broadcasted.standSide", new JsonPrimitive("CENTER")), Status.INVALID_VALUE);
 			assertFailure(helper, ClientConfigEditor.set("broadcasted.owner", new JsonObject()), Status.UNKNOWN_KEY);
 			assertFailure(helper, ClientConfigEditor.reset("standOpacity"), Status.UNKNOWN_KEY);

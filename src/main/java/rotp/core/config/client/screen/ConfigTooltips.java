@@ -62,7 +62,7 @@ final class ConfigTooltips {
 		}
 		String needs = ConfigWidgetRules.enabledBy(entry.key());
 		ConfigEntry needed = needs != null ? store.entry(needs) : null;
-		if (needed != null && !needed.value().getAsBoolean()) {
+		if (needed != null && needed.kind() == ConfigEntry.Kind.BOOLEAN && !needed.value().getAsBoolean()) {
 			lines.add(Component.translatable(TEXT + "needs", PaperUi.label(needed)));
 		}
 		Component range = rangeLine(entry);
