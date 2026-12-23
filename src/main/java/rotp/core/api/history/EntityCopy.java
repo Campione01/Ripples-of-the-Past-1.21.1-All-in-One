@@ -70,7 +70,7 @@ public final class EntityCopy {
 
 	/**
 	 * Names everything it holds without reading it, as {@link BlockCopy#forEachStack} does. A trader's offer and the bow an
-	 * arrow came from are not held.
+	 * arrow came from are not held, nor is what it only shows ({@link WorldCopies#nameShownItems}).
 	 */
 	public void forEachStack(ObjIntConsumer<CompoundTag> visit) {
 		EntityCopies.forEachStack(data, visit);

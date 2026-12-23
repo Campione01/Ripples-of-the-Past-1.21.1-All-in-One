@@ -296,6 +296,8 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 				find(copies, "addEntity", being),
 				find(copies, "closeMenuOfAnotherMod", "net.minecraft.server.level.ServerPlayer"),
 				find(copies, "takeOut", being),
+				find(copies, "nameShownItems", String[].class),
+				find(copies, "nameShownItem", String.class, java.util.function.Predicate.class),
 				find(copies, "lay", level, "net.minecraft.world.phys.Vec3", java.util.List.class) }) {
 			check(Modifier.isPublic(method.getModifiers()) && Modifier.isStatic(method.getModifiers()),
 					copies + "#" + method.getName() + " must stay public static");

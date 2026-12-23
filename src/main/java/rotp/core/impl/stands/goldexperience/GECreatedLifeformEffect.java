@@ -724,17 +724,17 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
     protected void writeAdditionalSaveData(CompoundTag nbt) {
         super.writeAdditionalSaveData(nbt);
         if (!sourceItem.isEmpty()) {
-            nbt.put("GESourceItem", sourceItem.save(level.registryAccess()));
+            nbt.put(GETransformationEntity.SOURCE_ITEM, sourceItem.save(level.registryAccess()));
         }
         if (sourceEntityNbt != null) {
-            nbt.put("GESourceEntity", sourceEntityNbt.copy());
+            nbt.put(GETransformationEntity.SOURCE_ENTITY, sourceEntityNbt.copy());
         }
         if (!sourceEntityItemView.isEmpty()) {
-            nbt.put("GESourceEntityItemView", sourceEntityItemView.save(level.registryAccess()));
+            nbt.put(GETransformationEntity.SOURCE_LOOK, sourceEntityItemView.save(level.registryAccess()));
         }
         NBTUtil.put(nbt, "GESourceBlock", sourceBlock, BlockState.CODEC);
         if (sourceBlockEntityNbt != null) {
-            nbt.put("GESourceBlockEntity", sourceBlockEntityNbt.copy());
+            nbt.put(GETransformationEntity.SOURCE_BLOCK_ENTITY, sourceBlockEntityNbt.copy());
         }
         if (followTarget != null && followTargetMode != null) {
             nbt.putUUID("GEFollowTarget", followTarget);
@@ -783,17 +783,17 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
     @Override
     protected void readAdditionalSaveData(CompoundTag nbt) {
         super.readAdditionalSaveData(nbt);
-        if (nbt.contains("GESourceItem", Tag.TAG_COMPOUND)) {
-            sourceItem = ItemStack.parseOptional(level.registryAccess(), nbt.getCompound("GESourceItem"));
+        if (nbt.contains(GETransformationEntity.SOURCE_ITEM, Tag.TAG_COMPOUND)) {
+            sourceItem = ItemStack.parseOptional(level.registryAccess(), nbt.getCompound(GETransformationEntity.SOURCE_ITEM));
         }
-        sourceEntityNbt = nbt.contains("GESourceEntity", Tag.TAG_COMPOUND)
-                ? nbt.getCompound("GESourceEntity").copy() : null;
-        if (nbt.contains("GESourceEntityItemView", Tag.TAG_COMPOUND)) {
-            sourceEntityItemView = ItemStack.parseOptional(level.registryAccess(), nbt.getCompound("GESourceEntityItemView"));
+        sourceEntityNbt = nbt.contains(GETransformationEntity.SOURCE_ENTITY, Tag.TAG_COMPOUND)
+                ? nbt.getCompound(GETransformationEntity.SOURCE_ENTITY).copy() : null;
+        if (nbt.contains(GETransformationEntity.SOURCE_LOOK, Tag.TAG_COMPOUND)) {
+            sourceEntityItemView = ItemStack.parseOptional(level.registryAccess(), nbt.getCompound(GETransformationEntity.SOURCE_LOOK));
         }
         sourceBlock = NBTUtil.getOptional(nbt, "GESourceBlock", BlockState.CODEC).orElse(null);
-        sourceBlockEntityNbt = nbt.contains("GESourceBlockEntity", Tag.TAG_COMPOUND)
-                ? nbt.getCompound("GESourceBlockEntity").copy() : null;
+        sourceBlockEntityNbt = nbt.contains(GETransformationEntity.SOURCE_BLOCK_ENTITY, Tag.TAG_COMPOUND)
+                ? nbt.getCompound(GETransformationEntity.SOURCE_BLOCK_ENTITY).copy() : null;
         followTarget = nbt.hasUUID("GEFollowTarget") ? nbt.getUUID("GEFollowTarget") : null;
         followTargetMode = null;
         if (followTarget != null && nbt.contains("GEFollowMode", Tag.TAG_STRING)) {

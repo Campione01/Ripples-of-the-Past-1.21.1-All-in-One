@@ -106,7 +106,8 @@ public final class BlockCopy {
 	}
 
 	/**
-	 * Names everything it holds without reading it, for whoever counts what went from one holder to another.
+	 * Names everything it holds without reading it, for whoever counts what went from one holder to another. What it only
+	 * shows ({@link WorldCopies#nameShownItems}) is not held, nor what a vault shows or a spawner will make.
 	 *
 	 * @param visit gets the saved data of a stack, of which only id and components are to be used, and the number of items
 	 */

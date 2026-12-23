@@ -87,7 +87,7 @@ final class OwnFormStacks {
 	}
 
 	private void collect(CompoundTag saved, BiPredicate<String, Tag> known, List<ItemStack> into) {
-		for (String key : saved.getAllKeys()) {
+		for (String key : ShownItems.heldIn(saved)) {
 			if (!known.test(key, saved.get(key))) {
 				collect(saved.get(key), into);
 			}
@@ -129,7 +129,7 @@ final class OwnFormStacks {
 	// ---- each where it lies now
 
 	private void stay(CompoundTag image, CompoundTag now, BiPredicate<String, Tag> known) {
-		for (String key : now.getAllKeys()) {
+		for (String key : ShownItems.heldIn(now)) {
 			Tag live = now.get(key);
 			Tag then = image.get(key);
 			if (known.test(key, live)) {
@@ -262,7 +262,7 @@ final class OwnFormStacks {
 
 	/** @param inBox whether this is a part of what lies in a box or bundle */
 	private void takeOut(CompoundTag image, BiPredicate<String, Tag> known, boolean inBox) {
-		for (String key : List.copyOf(image.getAllKeys())) {
+		for (String key : ShownItems.heldIn(image)) {
 			Tag value = image.get(key);
 			// a list in a stack has no empty places
 			if (!known.test(key, value) && goesOut(value, inBox || key.equals(SavedStack.COMPONENTS))) {
