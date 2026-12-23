@@ -6,19 +6,17 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import rotp.core.subsystems.entity_opencontainer.ContainerUtil;
+import rotp.core.subsystems.entity_opencontainer.OpenContainerAsNonPlayer;
 import rotp.core.subsystems.entity_opencontainer.OpenContainerAsNonPlayer.ContainerOpenedAsNonPlayer;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BaseContainerBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.phys.AABB;
 
 // this shit so ass
 @Mixin(BaseContainerBlockEntity.class)
@@ -35,17 +33,7 @@ public abstract class ValidCheckChestInventory extends BlockEntity implements Co
 			if (thisIsTheOpenedContainer) {
 				Entity actualEntity = ((ContainerOpenedAsNonPlayer) player.containerMenu).jojo_ripples$getActualEntity();
 				if (actualEntity != null) {
-					boolean entityIsInRange;
-					Level level = this.getLevel();
-					BlockPos blockPos = this.getBlockPos();
-					if (level == null || level.getBlockEntity(blockPos) != this || actualEntity.isRemoved()) {
-						entityIsInRange = false;
-					}
-					else {
-						double range = Attributes.BLOCK_INTERACTION_RANGE.value().getDefaultValue() + 4;
-						entityIsInRange = new AABB(blockPos).distanceToSqr(actualEntity.getEyePosition()) < range * range;
-					}
-					ci.setReturnValue(entityIsInRange);
+					ci.setReturnValue(OpenContainerAsNonPlayer.stillReaches(actualEntity, this));
 				}
 			}
 		}

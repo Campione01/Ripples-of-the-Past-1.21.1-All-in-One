@@ -143,6 +143,7 @@
 	"container.open_as_non_player.MenuGivesToPlayerMixin",
 	"container.open_as_non_player.RecipeBookMenuMixin",
 	"container.open_as_non_player.ValidCheckChestInventory",
+	"container.open_as_non_player.ValidCheckEnderChest",
     "crafting.CraftingMenuMixin",
     "crafting.CraftingResultSlotTakeMixin",
     "crafting.InventoryMenuMixin",
