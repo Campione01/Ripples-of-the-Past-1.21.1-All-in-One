@@ -3,6 +3,7 @@ package rotp.core.subsystems.history.apply;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
 import javax.annotation.Nullable;
 
@@ -84,14 +85,14 @@ public final class CopiedBeings {
 		EntityImages.stamp(fresh, EntityImages.stampOf(being));
 		remove(being);
 		boolean[] there = new boolean[1];
-		ForeignCode.run(() -> there[0] = EntityWork.enter(runtime, fresh, true), failure -> LogOnce.warn(LOGGER, fresh.getType(),
+		ForeignCode.run(() -> there[0] = join(runtime, fresh), failure -> LogOnce.warn(LOGGER, fresh.getType(),
 				"World history: another mod fails as a new {} joins; the one that was there stays", EntityType.getKey(fresh.getType()),
 				failure));
 		Entity now = fresh;
 		if (!there[0]) {
 			now = being;
 			being.revive();
-			if (!EntityWork.enter(runtime, being, true)) {
+			if (!join(runtime, being)) {
 				throw new IllegalStateException("Could not put back " + being);
 			}
 		}
@@ -172,9 +173,14 @@ public final class CopiedBeings {
 				|| EntityCopies.canMake(copy.data(), level);
 	}
 
+	private static boolean join(@Nullable HistoryRuntime runtime, Entity being) {
+		BooleanSupplier joins = () -> EntityWork.enter(runtime, being, true);
+		return runtime != null ? runtime.areas.putBack(joins) : joins.getAsBoolean();
+	}
+
 	/** Brings a being into its level, also where another mod turns newcomers away. */
 	public static boolean enter(Entity being) {
-		boolean there = EntityWork.enter(HistoryRuntime.of(being.getServer()), being, true);
+		boolean there = join(HistoryRuntime.of(being.getServer()), being);
 		MadeBeings beings = madeBeings(being.getServer());
 		if (there && beings != null) {
 			beings.entered(being);

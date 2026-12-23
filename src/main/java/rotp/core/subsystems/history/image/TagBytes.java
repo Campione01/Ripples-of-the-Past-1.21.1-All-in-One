@@ -60,6 +60,16 @@ public final class TagBytes {
 		return bytes.length;
 	}
 
+	/** Whether these bytes stand in it somewhere: a name of plain letters that is not there is in none of its tags. */
+	public boolean contains(byte[] part) {
+		for (int start = 0; start <= bytes.length - part.length; start++) {
+			if (bytes[start] == part[0] && Arrays.equals(bytes, start, start + part.length, part, 0, part.length)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	public byte[] raw() {
 		return bytes.clone();
 	}

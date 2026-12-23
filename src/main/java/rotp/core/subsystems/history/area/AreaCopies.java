@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import javax.annotation.Nullable;
@@ -32,21 +33,31 @@ import rotp.core.util.mod.LogOnce;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.NonNullList;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Clearable;
+import net.minecraft.world.ContainerHelper;
 import net.minecraft.world.RandomizableContainer;
 import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Interaction;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.animal.Bucketable;
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.entity.decoration.GlowItemFrame;
 import net.minecraft.world.entity.decoration.HangingEntity;
+import net.minecraft.world.entity.decoration.ItemFrame;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.vehicle.VehicleEntity;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.entity.BaseContainerBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -161,6 +172,59 @@ final class AreaCopies {
 			return new Made(chunk, pos, made, copy, List.of(), Stream.concat(noRoom.stream(), stay.stream()).toList());
 		}
 		return new Made(chunk, pos, made, copy, stay, noRoom);
+	}
+
+	/**
+	 * What a block will hold, and with it some of what lies in it now: each stack stays in the slot it is in, if that will be
+	 * free. What finds none there is offered to the block once it stands.
+	 *
+	 * @param now  what the block holds now
+	 * @param more no stack larger than usual
+	 */
+	static Made withMore(Made ready, CompoundTag now, List<ItemStack> more) {
+		try {
+			Made made = ready.block() instanceof BaseContainerBlockEntity container && !BlockCopies.inParts(ready.copy())
+					? inSlots(ready, container, now, more) : null;
+			if (made != null) {
+				return made;
+			}
+		}
+		catch (RuntimeException exception) {
+			reportOnce(ready.block().getType(), "cannot be asked for its slots; what stays in it may move to others", exception);
+		}
+		return new Made(ready.chunk(), ready.pos(), ready.made(), ready.copy(), ready.stay(),
+				Stream.concat(ready.noRoom().stream(), more.stream()).toList());
+	}
+
+	/** Null if the block does not keep its stacks as the game's containers do. */
+	@Nullable
+	private static Made inSlots(Made ready, BaseContainerBlockEntity container, CompoundTag now, List<ItemStack> more) {
+		HolderLookup.Provider registries = ready.chunk().getLevel().registryAccess();
+		NonNullList<ItemStack> lying = NonNullList.withSize(container.getContainerSize(), ItemStack.EMPTY);
+		ContainerHelper.loadAllItems(now, lying, registries);
+		NonNullList<ItemStack> becomes = NonNullList.withSize(container.getContainerSize(), ItemStack.EMPTY);
+		ContainerHelper.loadAllItems(ready.copy(), becomes, registries);
+		List<ItemStack> noRoom = new ArrayList<>(ready.noRoom());
+		for (ItemStack stack : more) {
+			ItemStack rest = stack.copy();
+			for (int slot = 0; slot < lying.size() && !rest.isEmpty(); slot++) {
+				ItemStack there = becomes.get(slot);
+				if (ItemStack.isSameItemSameComponents(lying.get(slot), stack)
+						&& (there.isEmpty() || ItemStack.isSameItemSameComponents(there, stack))) {
+					int stays = Math.clamp(lying.get(slot).getCount() - there.getCount(), 0, rest.getCount());
+					becomes.set(slot, stack.copyWithCount(there.getCount() + stays));
+					rest.shrink(stays);
+				}
+			}
+			if (!rest.isEmpty()) {
+				noRoom.add(rest);
+			}
+		}
+		CompoundTag copy = ContainerHelper.saveAllItems(ready.copy().copy(), becomes, registries);
+		Made made = make(ready.chunk(), ready.pos(), container.getBlockState(), copy, noRoom);
+		boolean holdsThem = made != null && made.block() instanceof BaseContainerBlockEntity filled
+				&& IntStream.range(0, becomes.size()).allMatch(slot -> ItemStack.matches(filled.getItem(slot), becomes.get(slot)));
+		return holdsThem ? made : null;
 	}
 
 	/** The object a copy just taken there needs beside it to be put back exactly; null for one that is enough by itself. */
@@ -341,6 +405,71 @@ final class AreaCopies {
 		// a thing that has nothing left to be, as an item without its stack, is removed the moment it is made
 		return onTrial(level, comes, made -> !made.isRemoved()
 				&& !(made instanceof HangingEntity && isHungOver(level, made, goes))) ? comes : null;
+	}
+
+	/**
+	 * The copy of a creature that is kept in other data and in no level, as it stands at a spot once it is let out. Null if
+	 * nothing can be made of it.
+	 */
+	@Nullable
+	static EntityImage letOut(ServerLevel level, UUID uuid, CompoundTag saved, Vec3 spot) {
+		try {
+			EntityCopies.Made made = EntityCopies.make(saved.copy(), level, false);
+			if (made == null) {
+				return null;
+			}
+			Entity being = made.being();
+			being.setUUID(uuid);
+			being.moveTo(spot);
+			being.setDeltaMovement(Vec3.ZERO);
+			being.resetFallDistance();
+			EntityImage image = take(being);
+			EntityCopies.dispose(being);
+			return image;
+		}
+		catch (RuntimeException exception) {
+			reportOnce(saved.getString("id"), "cannot be let out of what it was in and is gone", exception);
+			return null;
+		}
+	}
+
+	/** The copy of a stack that will lie at a spot; null if none can be taken. */
+	@Nullable
+	static EntityImage lying(ServerLevel level, UUID uuid, ItemStack stack, Vec3 spot) {
+		ItemEntity item = new ItemEntity(level, spot.x, spot.y, spot.z, stack, 0.0, 0.0, 0.0);
+		item.setUUID(uuid);
+		item.setDefaultPickUpDelay();
+		return take(item);
+	}
+
+	/** Something that was set down or let out, as the item it was before; empty for anything that was none. */
+	static ItemStack asItem(Entity entity) {
+		try {
+			ItemStack item = switch (entity) {
+				case GlowItemFrame frame -> new ItemStack(Items.GLOW_ITEM_FRAME);
+				case ItemFrame frame -> new ItemStack(Items.ITEM_FRAME);
+				case ArmorStand stand -> stand.getPickResult();
+				case Bucketable swimmer -> swimmer.getBucketItemStack();
+				case LivingEntity living -> ItemStack.EMPTY;
+				default -> entity.getPickResult();
+			};
+			return item != null ? item : ItemStack.EMPTY;
+		}
+		catch (RuntimeException exception) {
+			reportOnce(entity.getType(), "cannot say which item it was", exception);
+			return ItemStack.EMPTY;
+		}
+	}
+
+	/** {@link #asItem(Entity)} for one that is only saved. */
+	static ItemStack asItem(ServerLevel level, CompoundTag saved) {
+		try {
+			return EntityType.create(saved, level).map(AreaCopies::asItem).orElse(ItemStack.EMPTY);
+		}
+		catch (RuntimeException exception) {
+			reportOnce(saved.getString("id"), "cannot be made again, so nobody knows which item it was", exception);
+			return ItemStack.EMPTY;
+		}
 	}
 
 	private static boolean isHungOver(ServerLevel level, Entity hanging, Predicate<Entity> goes) {

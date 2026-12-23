@@ -18,6 +18,8 @@ import rotp.core.api.creature.LifeformGene;
 import rotp.core.api.creature.LifeformPoints;
 import rotp.core.api.creature.LifeformSourceConversions;
 import rotp.core.api.creature.LifeformTier;
+import rotp.core.api.history.AreaHistory;
+import rotp.core.api.history.WorldCopies;
 import rotp.core.client.ClientProxy;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformVariants.Selection;
@@ -337,6 +339,9 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
             if (copy != null) level.addFreshEntity(new ItemEntity(level, transformation.getX(), transformation.getY(), transformation.getZ(), geneMaterial));
             createdEntity.discard();
             return;
+        }
+        if (source.takenEntity() != null) {
+            AreaHistory.turnedInto(source.takenEntity(), transformation);
         }
         sayShout(user, ModSoundEvents.GIORNO_NEW_LIFE);
 
@@ -1137,7 +1142,8 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
                     if (sourceEntity == null || !sourceEntity.isAlive() || !isConvertibleEntitySource(sourceEntity)) {
                         yield false;
                     }
-                    sourceEntity.discard();
+                    // what a chest boat holds went along in its data and must not fall out as well
+                    WorldCopies.takeOut(sourceEntity);
                     yield true;
                 }
                 case STUCK_ARROW, STUCK_KNIFE -> !StandProofItems.isProtected(sourceEntityItemView)
@@ -1159,7 +1165,7 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
                     if (!canStillConsume(level, user)) {
                         yield false;
                     }
-                    sourceEntity.discard();
+                    WorldCopies.takeOut(sourceEntity);
                     yield true;
                 }
                 case BLOCK -> sourceBlockPos != null

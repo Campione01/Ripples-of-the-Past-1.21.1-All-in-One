@@ -2746,8 +2746,6 @@
   "jojo_ripples.stand_toggles.key": "Клавиша: %s",
   "jojo_ripples.creative_tab.stand_discs": "Диски со Стендами",
   "jojo_ripples.creative_tab.clothes": "Одежда",
-  "jojo_ripples.stand_display.classic_outline": "Классический контур: %s",
-  "jojo_ripples.stand_display.classic_obstruction": "Классическая защита обзора: %s",
   "jojo_ripples.stand_display.own_transparency": "Прозрачность своего Стенда: %s%%",
   "jojo_ripples.stand_display.other_transparency": "Прозрачность чужих Стендов: %s%%",
   "jojo_ripples.stand_display.aura_settings": "Настройки ауры Стенда",

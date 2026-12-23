@@ -2746,8 +2746,6 @@
   "jojo_ripples.stand_toggles.key": "キー：%s",
   "jojo_ripples.creative_tab.stand_discs": "スタンドのディスク",
   "jojo_ripples.creative_tab.clothes": "服",
-  "jojo_ripples.stand_display.classic_outline": "クラシック輪郭：%s",
-  "jojo_ripples.stand_display.classic_obstruction": "クラシック視界遮蔽：%s",
   "jojo_ripples.stand_display.own_transparency": "自分のスタンド透明度：%s%%",
   "jojo_ripples.stand_display.other_transparency": "他人のスタンド透明度：%s%%",
   "jojo_ripples.stand_display.aura_settings": "スタンドオーラ効果設定",

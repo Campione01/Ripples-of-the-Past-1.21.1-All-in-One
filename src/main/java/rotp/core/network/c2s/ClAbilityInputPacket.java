@@ -103,7 +103,8 @@ public class ClAbilityInputPacket implements CustomPacketPayload {
 			Ability baseAbility, Ability activeAbility, InputEventType inputEvent, float timeTookToResolve, 
 			ActionTarget playerAimTarget, ActionTarget standAimTarget) {
 		return new ClAbilityInputPacket(key, inputGeneration, inputEvent, user, baseAbility, activeAbility, null, null, timeTookToResolve,
-				playerAimTarget, standAimTarget, null, null);
+				playerAimTarget, standAimTarget,
+				AbilityInputNetwork.extraInput(activeAbility != null ? activeAbility : baseAbility, user, true), null);
 	}
 
 	public static ClAbilityInputPacket temporalPress(short key, long inputGeneration,
@@ -179,24 +180,9 @@ public class ClAbilityInputPacket implements CustomPacketPayload {
 				buf.writeFloat(packet.timeTookToResolve);
 				ActionTarget.STREAM_CODEC_UNRESOLVED_ENTITY_ID.encode(buf, packet.playerAimTarget);
 				ActionTarget.STREAM_CODEC_UNRESOLVED_ENTITY_ID.encode(buf, packet.standAimTarget);
-				if (activeAbility != null) {
-					FriendlyByteBuf extra = new FriendlyByteBuf(
-							Unpooled.buffer(
-									256,
-									NetworkPayloadValidation.MAX_ABILITY_EXTRA_BYTES));
-					try {
-						activeAbility.writeExtraInput(extra, packet.clUser, true);
-						int length = NetworkPayloadValidation
-								.requireOutboundByteLength(
-										extra.readableBytes(),
-										NetworkPayloadValidation.MAX_ABILITY_EXTRA_BYTES,
-										"ability extra input");
-						buf.writeBytes(extra, extra.readerIndex(), length);
-					}
-					finally {
-						extra.release();
-					}
-				}	
+				if (packet.extraData != null) {
+					buf.writeBytes(packet.extraData);
+				}
 			}
 		}
 

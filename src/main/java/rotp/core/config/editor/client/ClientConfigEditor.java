@@ -34,6 +34,7 @@ import rotp.core.config.client.LeapIconMode;
 import rotp.core.config.client.ResolveHudLayout;
 import rotp.core.config.client.SoulAscensionStyle;
 import rotp.core.config.client.StandAuraSettings;
+import rotp.core.config.client.StandInView;
 import rotp.core.config.client.UiStyle;
 import rotp.core.config.editor.AddonConfigCatalog;
 import rotp.core.config.editor.AddonConfigKeys;
@@ -223,8 +224,9 @@ public final class ClientConfigEditor {
 						s -> s.standTransparency, (s, v) -> s.standTransparency = v),
 				decimal("standOthersTransparency", DISPLAY, DISPLAY_LABEL + "other_transparency", 0, 100,
 						s -> s.standOthersTransparency, (s, v) -> s.standOthersTransparency = v),
-				bool("classicStandObstruction", DISPLAY, DISPLAY_LABEL + "classic_obstruction", s -> s.classicStandObstruction, (s, v) -> s.classicStandObstruction = v),
-				bool("standOutline", DISPLAY, DISPLAY_LABEL + "classic_outline", s -> s.standOutline, (s, v) -> s.standOutline = v),
+				enumeration("standInView", DISPLAY, DISPLAY_LABEL + "stand_in_view", StandInView.class,
+						s -> s.standInView, (s, v) -> s.standInView = v),
+				bool("standFadeInView", DISPLAY, DISPLAY_LABEL + "fade_in_view", s -> s.standFadeInView, (s, v) -> s.standFadeInView = v),
 				enumeration("barrageAfterimageStyle", DISPLAY, CLIENT_LABEL + "barrageAfterimageStyle", BarrageAfterimageStyle.class,
 						s -> s.barrageAfterimageStyle, (s, v) -> s.barrageAfterimageStyle = v),
 

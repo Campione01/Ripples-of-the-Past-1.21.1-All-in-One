@@ -52,6 +52,7 @@ public final class ConfigScreenLogicSmokeTest {
 		labelsLoseTheirValuePlaceholder();
 		everyKnownKeyHasItsSectionAndAnUnknownOneStillShows();
 		deadSwitchesAreNotShown();
+		theFadeWorksWithATranslucentStandOnly();
 		aPresetIsNamedCurrentOnlyByItsValues();
 		anAddonGetsABlockAndNeverTheCoresRules();
 		addonBlocksSortByNameAndKeepTheirGroupsInFileOrder();
@@ -1289,6 +1290,8 @@ public final class ConfigScreenLogicSmokeTest {
 		check(rotp.core.client.ui.utils.SearchQuery.parse("star mo").name().equals("star")
 				&& rotp.core.client.ui.utils.SearchQuery.parse("star mo ").name().equals("star mo"),
 				"search: a last word that starts mod: while typed is not a name yet, after a space it is");
+		check(compactSource("src/main/java/rotp/core/config/client/screen/ModConfigScreen.java").split("selectKeptSearch\\(field\\);", -1).length == 3,
+				"search: both fields open with the old text selected, so that typing replaces it");
 		check(rotp.core.client.ui.utils.SearchQuery.parse("mod:").isEmpty() && rotp.core.client.ui.utils.SearchQuery.parse("   ").isEmpty(),
 				"search: an empty mod: word or blanks ask nothing");
 		rotp.core.client.ui.utils.SearchQuery crim = rotp.core.client.ui.utils.SearchQuery.parse("mod:crim");
@@ -1571,11 +1574,25 @@ public final class ConfigScreenLogicSmokeTest {
 	private static void deadSwitchesAreNotShown() {
 		ConfigEntry dead = new ConfigEntry("poseOnLmbRmb", "controls", Side.CLIENT, Kind.BOOLEAN, null, new JsonPrimitive(false),
 				new JsonPrimitive(false), null, null, List.of(), Restart.NONE, false, null);
-		ConfigEntry live = new ConfigEntry("standOutline", "standDisplay", Side.CLIENT, Kind.BOOLEAN, null, new JsonPrimitive(true),
-				new JsonPrimitive(true), null, null, List.of(), Restart.NONE, false, null);
+		ConfigEntry live = new ConfigEntry("standFadeInView", "standDisplay", Side.CLIENT, Kind.BOOLEAN, null, new JsonPrimitive(false),
+				new JsonPrimitive(false), null, null, List.of(), Restart.NONE, false, null);
 		List<Section> sections = ConfigWidgetRules.sections(Side.CLIENT, List.of(dead, live));
 		check(sections.size() == 1 && sections.getFirst().entries().size() == 1 && sections.getFirst().entries().getFirst() == live,
 				"a switch nothing reads must not be offered");
+	}
+
+	private static void theFadeWorksWithATranslucentStandOnly() {
+		check("standInView".equals(ConfigWidgetRules.enabledBy("standFadeInView")), "the fade belongs to the Stand in View choice");
+		List<String> choices = java.util.Arrays.stream(rotp.core.config.client.StandInView.values()).map(Enum::name).toList();
+		for (String choice : choices) {
+			ConfigEntry view = new ConfigEntry("standInView", "standDisplay", Side.CLIENT, Kind.ENUM, null, new JsonPrimitive("TRANSLUCENT"),
+					new JsonPrimitive(choice), null, null, choices, Restart.NONE, false, "jojo_ripples.stand_display.stand_in_view");
+			check(ConfigWidgetRules.isEnabledBy("standFadeInView", view) == choice.equals("TRANSLUCENT"), "the fade's row with " + choice);
+			check(ConfigWidgetRules.optionKey(view, choice).equals("jojo_ripples.stand_display.stand_in_view." + choice.toLowerCase(java.util.Locale.ROOT)),
+					"the editor names the choices as the JoJo menu does");
+		}
+		ConfigEntry off = entry("hitStop", Kind.BOOLEAN, new JsonPrimitive(false), null, List.of());
+		check(!ConfigWidgetRules.isEnabledBy("hitStopStrength", off), "a switch that is off still greys out its row");
 	}
 
 	private static void aPresetIsNamedCurrentOnlyByItsValues() {

@@ -25,7 +25,7 @@ public final class SavedStack {
 		return stack.getInt(countName(stack));
 	}
 
-	static void setCount(CompoundTag stack, int count) {
+	public static void setCount(CompoundTag stack, int count) {
 		stack.putInt(countName(stack), count);
 	}
 

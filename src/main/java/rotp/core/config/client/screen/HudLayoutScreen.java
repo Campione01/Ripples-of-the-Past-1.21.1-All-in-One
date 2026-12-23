@@ -145,6 +145,9 @@ public final class HudLayoutScreen extends Screen implements IJojoMenuScreen {
 		field.setHint(Component.translatable(TEXT + "search.hint"));
 		field.setValue(search);
 		field.place(x + 9, toolbarY + 2, fieldWidth, PaperUi.CONTROL_HEIGHT);
+		if (!focusedOnce) {
+			field.selectKeptText();
+		}
 		field.setResponder(text -> {
 			if (!text.equals(search)) {
 				search = text;

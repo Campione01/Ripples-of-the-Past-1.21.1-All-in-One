@@ -6,6 +6,8 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.history.AreaHistory;
+import rotp.core.api.history.WorldCopies;
 import rotp.core.client.ClientGlobals;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModDamageTypes;
@@ -61,6 +63,14 @@ import net.neoforged.neoforge.event.EventHooks;
 
 public class GETransformationEntity extends Entity implements IEntityWithComplexSpawn {
     private static final int TURN_BACK_TICKS = 10;
+    /** Saved names, those of the source also in the record of {@link GECreatedLifeformEffect}. */
+    static final String SOURCE_ITEM = "GESourceItem";
+    static final String SOURCE_ENTITY = "GESourceEntity";
+    static final String SOURCE_LOOK = "GESourceEntityItemView";
+    static final String SOURCE_BLOCK_ENTITY = "GESourceBlockEntity";
+    private static final String TARGET = "GETargetEntity";
+    private static final String TURNING_BACK = "GETurningBack";
+    private static final String SOURCE_RESTORED = "GESourceRestored";
     private static final EntityDataAccessor<Boolean> DATA_TURNING_BACK = SynchedEntityData.defineId(GETransformationEntity.class,
             EntityDataSerializers.BOOLEAN);
 
@@ -96,6 +106,16 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
 
     public GETransformationEntity(EntityType<? extends GETransformationEntity> type, Level level) {
         super(type, level);
+    }
+
+    /** Tells the history of the world what of the saved data here only looks like an item. Once, at the start. */
+    public static void nameShownItems() {
+        WorldCopies.nameShownItems(SOURCE_LOOK, TARGET);
+        // until the body turns back, its creator's record is what holds the source
+        for (String source : List.of(SOURCE_ITEM, SOURCE_ENTITY, SOURCE_BLOCK_ENTITY)) {
+            WorldCopies.nameShownItem(source, saved -> saved.contains(TURNING_BACK)
+                    && (!saved.getBoolean(TURNING_BACK) || saved.getBoolean(SOURCE_RESTORED)));
+        }
     }
 
     public GETransformationEntity withSourceItem(ItemStack sourceItem) {
@@ -462,6 +482,7 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
         copyStatus(this, target);
 
         if (level().addFreshEntity(target)) {
+            AreaHistory.turnedInto(this, target);
             // its record takes the creature now, and with it its bond and the orders it is born with
             GECreatedLifeformEffect.creatureBorn(this, target);
             targetSpawned = true;
@@ -530,6 +551,7 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
                 reverse.moveTo(entity.getX(), entity.getY(), entity.getZ(), entity.getYRot(), entity.getXRot());
                 reverse.beginTurningBack();
                 if (entity.level().addFreshEntity(reverse)) {
+                    AreaHistory.turnedInto(entity, reverse);
                     dropRevertedEntityContents(entity);
                     entity.discard();
                     return;
@@ -605,7 +627,7 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
             sourceRestored = true;
         }
         else if (!sourceItem.isEmpty()) {
-            dropSourceItem(level(), position(), sourceItem, keepReturnDropOutOfFire);
+            dropSourceItem(this, sourceItem, keepReturnDropOutOfFire);
             sourceRestored = true;
         }
         else if (sourceBlock != null) {
@@ -631,7 +653,7 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
             restoreSourceEntity(entity, sourceEntityNbt);
         }
         else if (!sourceItem.isEmpty()) {
-            dropSourceItem(entity.level(), entity.position(), sourceItem, keepDropOutOfFire);
+            dropSourceItem(entity, sourceItem, keepDropOutOfFire);
         }
         else if (sourceBlock != null) {
             restoreSourceBlock(owner != null ? owner : entity, entity.level(), entity.blockPosition(), sourceBlock, sourceBlockEntityNbt);
@@ -659,14 +681,18 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
                 || state.is(BlockTags.CAMPFIRES) && state.getOptionalValue(BlockStateProperties.LIT).orElse(false);
     }
 
-    private static void dropSourceItem(Level level, Vec3 origin, ItemStack sourceItem, boolean keepDropOutOfFire) {
+    private static void dropSourceItem(Entity currentEntity, ItemStack sourceItem, boolean keepDropOutOfFire) {
+        Level level = currentEntity.level();
+        Vec3 origin = currentEntity.position();
         Vec3 drop = keepDropOutOfFire ? safeReturnDrop(level, origin) : origin;
         ItemEntity itemEntity = new ItemEntity(level, drop.x, drop.y, drop.z, sourceItem.copy());
         if (drop != origin) {
             itemEntity.setDeltaMovement(Vec3.ZERO);
         }
         itemEntity.setNoPickUpDelay();
-        level.addFreshEntity(itemEntity);
+        if (level.addFreshEntity(itemEntity)) {
+            AreaHistory.turnedInto(currentEntity, itemEntity);
+        }
     }
 
     private static boolean restoreSourceEntity(Entity currentEntity, CompoundTag sourceEntityNbt) {
@@ -680,7 +706,11 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
         copyStatus(currentEntity, sourceEntity);
         sourceEntity.moveTo(currentEntity.getX(), currentEntity.getY(), currentEntity.getZ(),
                 currentEntity.getYRot(), currentEntity.getXRot());
-        return currentEntity.level().addFreshEntity(sourceEntity);
+        if (!currentEntity.level().addFreshEntity(sourceEntity)) {
+            return false;
+        }
+        AreaHistory.turnedInto(currentEntity, sourceEntity);
+        return true;
     }
 
     private static void copyStatus(Entity from, Entity to) {
@@ -938,23 +968,23 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
         nbt.putInt("GEDuration", duration);
         nbt.putFloat("GERenderAsItemTime", renderAsItemTime);
         nbt.putBoolean("GETargetSpawned", targetSpawned);
-        nbt.putBoolean("GETurningBack", turningBack);
+        nbt.putBoolean(TURNING_BACK, turningBack);
         nbt.putBoolean("GEStartSoundPlayed", startSoundPlayed);
         nbt.putBoolean("GERevertSoundPlayed", revertSoundPlayed);
         if (!sourceItem.isEmpty()) {
-            nbt.put("GESourceItem", sourceItem.save(registryAccess()));
+            nbt.put(SOURCE_ITEM, sourceItem.save(registryAccess()));
         }
         if (sourceEntityNbt != null) {
-            nbt.put("GESourceEntity", sourceEntityNbt.copy());
+            nbt.put(SOURCE_ENTITY, sourceEntityNbt.copy());
         }
         if (!sourceEntityItemView.isEmpty()) {
-            nbt.put("GESourceEntityItemView", sourceEntityItemView.save(registryAccess()));
+            nbt.put(SOURCE_LOOK, sourceEntityItemView.save(registryAccess()));
         }
         NBTUtil.put(nbt, "GESourceBlock", sourceBlock, BlockState.CODEC);
         if (sourceBlockEntityNbt != null) {
-            nbt.put("GESourceBlockEntity", sourceBlockEntityNbt.copy());
+            nbt.put(SOURCE_BLOCK_ENTITY, sourceBlockEntityNbt.copy());
         }
-        nbt.putBoolean("GESourceRestored", sourceRestored);
+        nbt.putBoolean(SOURCE_RESTORED, sourceRestored);
         if (keepReturnDropOutOfFire) {
             nbt.putBoolean("GEReturnDropOutOfFire", true);
         }
@@ -977,7 +1007,7 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
         }
         if (transformationTarget != null && !targetSpawned) {
             CompoundTag targetTag = writeTransformationTargetNbt();
-            if (targetTag != null) nbt.put("GETargetEntity", targetTag);
+            if (targetTag != null) nbt.put(TARGET, targetTag);
         }
     }
 
@@ -989,22 +1019,22 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
                 ? nbt.getFloat("GERenderAsItemTime")
                 : Math.min(duration / 3.0F, 20.0F);
         targetSpawned = nbt.getBoolean("GETargetSpawned");
-        turningBack = nbt.getBoolean("GETurningBack");
+        turningBack = nbt.getBoolean(TURNING_BACK);
         startSoundPlayed = nbt.getBoolean("GEStartSoundPlayed");
         revertSoundPlayed = nbt.getBoolean("GERevertSoundPlayed");
-        if (nbt.contains("GESourceItem", Tag.TAG_COMPOUND)) {
-            sourceItem = ItemStack.parseOptional(registryAccess(), nbt.getCompound("GESourceItem"));
+        if (nbt.contains(SOURCE_ITEM, Tag.TAG_COMPOUND)) {
+            sourceItem = ItemStack.parseOptional(registryAccess(), nbt.getCompound(SOURCE_ITEM));
         }
-        sourceEntityNbt = nbt.contains("GESourceEntity", Tag.TAG_COMPOUND)
-                ? nbt.getCompound("GESourceEntity").copy() : null;
-        if (nbt.contains("GESourceEntityItemView", Tag.TAG_COMPOUND)) {
-            sourceEntityItemView = ItemStack.parseOptional(registryAccess(), nbt.getCompound("GESourceEntityItemView"));
+        sourceEntityNbt = nbt.contains(SOURCE_ENTITY, Tag.TAG_COMPOUND)
+                ? nbt.getCompound(SOURCE_ENTITY).copy() : null;
+        if (nbt.contains(SOURCE_LOOK, Tag.TAG_COMPOUND)) {
+            sourceEntityItemView = ItemStack.parseOptional(registryAccess(), nbt.getCompound(SOURCE_LOOK));
         }
         clientSourceEntity = null;
         sourceBlock = NBTUtil.getOptional(nbt, "GESourceBlock", BlockState.CODEC).orElse(null);
-        sourceBlockEntityNbt = nbt.contains("GESourceBlockEntity", Tag.TAG_COMPOUND)
-                ? nbt.getCompound("GESourceBlockEntity").copy() : null;
-        sourceRestored = nbt.getBoolean("GESourceRestored");
+        sourceBlockEntityNbt = nbt.contains(SOURCE_BLOCK_ENTITY, Tag.TAG_COMPOUND)
+                ? nbt.getCompound(SOURCE_BLOCK_ENTITY).copy() : null;
+        sourceRestored = nbt.getBoolean(SOURCE_RESTORED);
         keepReturnDropOutOfFire = nbt.getBoolean("GEReturnDropOutOfFire");
         actionCooldown = nbt.getInt("GEActionCooldown");
         followTarget = nbt.hasUUID("GEFollowTarget") ? nbt.getUUID("GEFollowTarget") : null;
@@ -1022,8 +1052,8 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
         hostFollowOffset = hostId != null && nbt.contains("GEHostOffsetY", Tag.TAG_DOUBLE)
                 ? new Vec3(0.0D, nbt.getDouble("GEHostOffsetY"), 0.0D) : null;
         restoreOwnerId = nbt.hasUUID("GERestoreOwner") ? nbt.getUUID("GERestoreOwner") : null;
-        if (nbt.contains("GETargetEntity", Tag.TAG_COMPOUND)) {
-            transformationTarget = EntityType.create(nbt.getCompound("GETargetEntity"), level()).orElse(null);
+        if (nbt.contains(TARGET, Tag.TAG_COMPOUND)) {
+            transformationTarget = EntityType.create(nbt.getCompound(TARGET), level()).orElse(null);
         }
     }
 }

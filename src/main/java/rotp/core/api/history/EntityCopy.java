@@ -1,17 +1,24 @@
 package rotp.core.api.history;
 
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.ObjIntConsumer;
+import java.util.function.ObjLongConsumer;
 
 import javax.annotation.Nullable;
 
 import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.subsystems.history.copy.EntityCopies;
+import rotp.core.subsystems.history.image.StackForms;
+import rotp.core.subsystems.history.image.StandProofHistory;
 
+import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 
 /**
@@ -70,10 +77,26 @@ public final class EntityCopy {
 
 	/**
 	 * Names everything it holds without reading it, as {@link BlockCopy#forEachStack} does. A trader's offer and the bow an
-	 * arrow came from are not held.
+	 * arrow came from are not held, nor is what it only shows ({@link WorldCopies#nameShownItems}).
 	 */
 	public void forEachStack(ObjIntConsumer<CompoundTag> visit) {
 		EntityCopies.forEachStack(data, visit);
+	}
+
+	/** {@link #forEachStack} by the form of the items, with what is in boxes and without items proof against Stands. */
+	public void forEachForm(HolderLookup.Provider registries, ObjLongConsumer<ItemForm> visit) {
+		forEachStack((stack, count) -> StackForms.forEach(stack, count, registries, visit));
+	}
+
+	/**
+	 * The same entity without some of what it holds, see {@link BlockCopy#without}.
+	 *
+	 * @return null if nothing is left of it, as of a lying item
+	 */
+	@Nullable
+	public EntityCopy without(Map<ItemForm, Long> amounts, HolderLookup.Provider registries, List<ItemStack> over) {
+		CompoundTag left = StackForms.without(data, EntityCopies::forEachStack, amounts, registries, over);
+		return left == data ? this : StandProofHistory.hasLostItself(left) ? null : withData(left);
 	}
 
 	/** The entity itself where the data is not enough to make it anew. */

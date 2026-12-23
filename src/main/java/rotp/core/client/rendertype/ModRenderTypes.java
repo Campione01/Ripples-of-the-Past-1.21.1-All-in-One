@@ -19,6 +19,7 @@ import rotp.core.client.entityrender.stand.StandEntityRenderState;
 import rotp.core.client.shader.ModShaders;
 import rotp.core.client.shader.StandDrainProfile;
 import rotp.core.client.shader.StandSurfaceComparison;
+import rotp.core.client.shader.StandSurfaceDraw;
 import rotp.core.client.shader.StandTranslucencyFramebuffer;
 import rotp.core.client.shader.SurfaceCrowd;
 import rotp.core.client.shader.SurfaceRange;
@@ -72,6 +73,32 @@ public final class ModRenderTypes extends RenderType {
 						RenderSystem.disableBlend();
 						RenderSystem.defaultBlendFunc();
 					});
+	private static final RenderStateShard.TransparencyStateShard STAND_VIEW_VEIL_TRANSPARENCY =
+			new RenderStateShard.TransparencyStateShard(JojoMod.MOD_ID + ":stand_view_veil",
+					() -> {
+						// Nothing of its own: it only takes away from the premultiplied colour and coverage drawn before it.
+						RenderSystem.enableBlend();
+						RenderSystem.blendFuncSeparate(
+								GlStateManager.SourceFactor.ZERO, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
+								GlStateManager.SourceFactor.ZERO, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
+					}, () -> {
+						RenderSystem.disableBlend();
+						RenderSystem.defaultBlendFunc();
+					});
+	private static final Function<ResourceLocation, RenderType> STAND_VIEW_VEIL = Util.memoize(texture -> {
+		RenderType.CompositeState state = RenderType.CompositeState.builder()
+				.setShaderState(RENDERTYPE_STAND_TRANSLUCENT_SHADER)
+				.setTextureState(new RenderStateShard.TextureStateShard(texture, false, false))
+				.setTransparencyState(STAND_VIEW_VEIL_TRANSPARENCY)
+				.setCullState(NO_CULL)
+				.setLightmapState(LIGHTMAP)
+				.setOverlayState(OVERLAY)
+				.setOutputState(MAIN_TARGET)
+				.setWriteMaskState(COLOR_WRITE)
+				.createCompositeState(false);
+		return create(JojoMod.MOD_ID + ":stand_view_veil", DefaultVertexFormat.NEW_ENTITY,
+				VertexFormat.Mode.QUADS, 1536, false, false, state);
+	});
 	private static final RenderStateShard.ShaderStateShard STAND_GLOW_SHADER =
 			new RenderStateShard.ShaderStateShard(() -> ModShaders.getInstance().coreStandGlow);
 	private static final RenderStateShard.TransparencyStateShard STAND_GLOW_TRANSPARENCY =
@@ -660,6 +687,18 @@ public final class ModRenderTypes extends RenderType {
 		return surface;
 	}
 
+	/**
+	 * Takes away from the first half of the Stand's group in the queue (StandSurfaceDraw.SECOND_HALF_ORDER) where it lies
+	 * behind this geometry, by the geometry's own alpha. Drawn after all of that half; outside the queue it draws nothing.
+	 */
+	public static RenderType standViewVeil(ResourceLocation texture) {
+		int ownerId = RenderStateCrutches.currentStandEntityRenderState instanceof StandEntityRenderState state
+				? state.entityId : 0;
+		RenderType material = STAND_VIEW_VEIL.apply(texture);
+		return surfaceType(material, material, NO_SHADOW, NO_SHADOW, 0.0, ownerId, true, surfaceGroupKey(),
+				StandSurfaceDraw.SECOND_HALF_ORDER - 1, false, false, false, null, false);
+	}
+
 	public static RenderType standTranslucentDirectCull(ResourceLocation texture) {
 		return RenderType.entityTranslucentCull(texture);
 	}
@@ -862,6 +901,9 @@ public final class ModRenderTypes extends RenderType {
 								viewDepth, ownerId, groupKey, emissionOrder, false);
 					}
 				}
+			}
+			else if (fallbackMaterial == NO_SHADOW) {
+				meshData.close();
 			}
 			else {
 				RenderType material = ClientRenderCompatibility.isIrisShadowPass() ? shadowMaterial : fallbackMaterial;

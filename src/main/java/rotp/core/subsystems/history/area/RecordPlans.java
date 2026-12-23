@@ -17,6 +17,7 @@ import it.unimi.dsi.fastutil.longs.LongSet;
 import rotp.core.api.history.AreaCounts;
 import rotp.core.api.history.AreaRules;
 import rotp.core.api.time.TimeImmunities;
+import rotp.core.subsystems.history.copy.Halves;
 import rotp.core.subsystems.history.image.EntityImage;
 import rotp.core.subsystems.history.image.StandProofHistory;
 
@@ -309,7 +310,7 @@ final class RecordPlans {
 				}
 				ChunkDelta part = written.get(ChunkPos.asLong(pos));
 				BlockState becomes = part.after(part.indexOf(pos));
-				for (BlockPos other : new BlockPos[] {AreaHalves.other(pos, becomes), AreaHalves.other(pos, chunks.state(pos))}) {
+				for (BlockPos other : new BlockPos[] {Halves.otherPart(pos, becomes), Halves.otherPart(pos, chunks.state(pos))}) {
 					if (other != null && isOfWrite(other) && behind.test(new ChunkPos(other))) {
 						found.add(other);
 					}

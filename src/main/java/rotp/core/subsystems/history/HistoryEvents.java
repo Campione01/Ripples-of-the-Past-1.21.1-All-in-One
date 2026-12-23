@@ -1,5 +1,9 @@
 package rotp.core.subsystems.history;
 
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+
 import rotp.core.core.JojoMod;
 import rotp.core.subsystems.fate.FateRuntime;
 import rotp.core.subsystems.history.apply.PlayerWork;
@@ -12,7 +16,10 @@ import rotp.core.subsystems.history.pending.PendingWork;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.trading.MerchantOffer;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.neoforged.bus.api.EventPriority;
@@ -21,9 +28,12 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.TagsUpdatedEvent;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
+import net.neoforged.neoforge.event.entity.item.ItemTossEvent;
 import net.neoforged.neoforge.event.entity.living.LivingConversionEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerRespawnPositionEvent;
+import net.neoforged.neoforge.event.entity.player.TradeWithVillagerEvent;
 import net.neoforged.neoforge.event.level.ChunkDataEvent;
 import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.level.ChunkWatchEvent;
@@ -235,12 +245,70 @@ public final class HistoryEvents {
 
 	@SubscribeEvent
 	public static void onConverted(LivingConversionEvent.Post event) {
-		if (NotedBeings.any() && event.getEntity().level() instanceof ServerLevel level) {
+		if ((NotedBeings.any() || AreaRuntime.remembering()) && event.getEntity().level() instanceof ServerLevel level) {
 			HistoryRuntime runtime = runtimeOf(level);
 			if (runtime != null) {
-				NotedBeings.turned(runtime.server, event.getEntity().getUUID(), event.getOutcome().getUUID());
+				runtime.areas.turnedInto(event.getEntity(), event.getOutcome());
 			}
 		}
+	}
+
+	// last, like the ones after it: what no other listener has stopped or changed
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public static void onDeathDrops(LivingDropsEvent event) {
+		if (AreaRuntime.remembering() && event.getEntity().level() instanceof ServerLevel level) {
+			dropped(level, event.getEntity(), event.getDrops());
+		}
+	}
+
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public static void onTossed(ItemTossEvent event) {
+		if (AreaRuntime.remembering() && event.getPlayer() instanceof ServerPlayer player) {
+			dropped(player.serverLevel(), player, List.of(event.getEntity()));
+		}
+	}
+
+	private static void dropped(ServerLevel level, Entity from, Collection<ItemEntity> items) {
+		HistoryRuntime runtime = runtimeOf(level);
+		if (runtime != null) {
+			runtime.areas.dropped(from, items);
+		}
+	}
+
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public static void onCrafted(PlayerEvent.ItemCraftedEvent event) {
+		if (!AreaRuntime.remembering() || !(event.getEntity() instanceof ServerPlayer player)) {
+			return;
+		}
+		List<ItemStack> got = new ArrayList<>(List.of(event.getCrafting()));
+		List<ItemStack> given = new ArrayList<>();
+		for (int slot = 0; slot < event.getInventory().getContainerSize(); slot++) {
+			ItemStack used = event.getInventory().getItem(slot);
+			if (!used.isEmpty()) {
+				given.add(used.copyWithCount(1));
+				got.add(used.getCraftingRemainingItem());
+			}
+		}
+		exchanged(player, got, given);
+	}
+
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public static void onTraded(TradeWithVillagerEvent event) {
+		if (AreaRuntime.remembering() && event.getEntity() instanceof ServerPlayer player) {
+			MerchantOffer offer = event.getMerchantOffer();
+			exchanged(player, List.of(offer.getResult()), List.of(offer.getCostA(), offer.getCostB()));
+		}
+	}
+
+	private static void exchanged(ServerPlayer player, List<ItemStack> got, List<ItemStack> given) {
+		HistoryRuntime runtime = runtimeOf(player.serverLevel());
+		if (runtime != null && !got.getFirst().isEmpty() && !given.isEmpty()) {
+			runtime.areas.exchanged(player, copies(got), copies(given));
+		}
+	}
+
+	private static List<ItemStack> copies(List<ItemStack> stacks) {
+		return stacks.stream().filter(stack -> !stack.isEmpty()).map(ItemStack::copy).toList();
 	}
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)

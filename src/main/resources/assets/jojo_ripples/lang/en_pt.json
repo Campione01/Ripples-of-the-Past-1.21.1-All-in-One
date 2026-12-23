@@ -1927,8 +1927,6 @@
   "jojo_ripples.stand_toggles.beyond_effective_range": "Goes past its effective range: %s",
   "jojo_ripples.creative_tab.stand_discs": "Stand Discs",
   "jojo_ripples.creative_tab.clothes": "Clothes",
-  "jojo_ripples.stand_display.classic_outline": "Classic outline: %s",
-  "jojo_ripples.stand_display.classic_obstruction": "Classic obstruction: %s",
   "jojo_ripples.stand_display.own_transparency": "Own stand transparency: %s%%",
   "jojo_ripples.stand_display.other_transparency": "Other stands transparency: %s%%",
   "stat.jojo_ripples.vampire_animals_drained": "Animals Drained",

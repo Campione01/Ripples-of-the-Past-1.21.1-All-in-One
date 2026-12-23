@@ -25,7 +25,6 @@ import rotp.core.util.functions_network.NetworkUtil;
 
 import io.netty.buffer.Unpooled;
 import io.netty.handler.codec.DecoderException;
-import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
@@ -60,7 +59,8 @@ public class TrAbilityUsePacket implements CustomPacketPayload {
 		};
 		return new TrAbilityUsePacket(
 				entityId, key, inputGeneration, inputEvent, ability, null,
-				timeTookToResolve, serverUser, null, slotOfPress(ability, serverUser));
+				timeTookToResolve, serverUser, AbilityInputNetwork.extraInput(ability, serverUser, false),
+				slotOfPress(ability, serverUser));
 	}
 	
 	public static TrAbilityUsePacket releaseHold(
@@ -122,25 +122,9 @@ public class TrAbilityUsePacket implements CustomPacketPayload {
 				buf.writeByte(packet.slot);
 				AbilityInputNetwork.encodeInput(buf, packet.senderUser, packet.abilityEncode);
 				buf.writeFloat(packet.timeTookToResolve);
-				if (packet.abilityEncode != null) {
-					FriendlyByteBuf extra = new FriendlyByteBuf(
-							Unpooled.buffer(
-									256,
-									NetworkPayloadValidation.MAX_ABILITY_EXTRA_BYTES));
-					try {
-						packet.abilityEncode.writeExtraInput(
-								extra, packet.senderUser, false);
-						int length = NetworkPayloadValidation
-								.requireOutboundByteLength(
-										extra.readableBytes(),
-										NetworkPayloadValidation.MAX_ABILITY_EXTRA_BYTES,
-										"ability replay extra input");
-						buf.writeBytes(extra, extra.readerIndex(), length);
-					}
-					finally {
-						extra.release();
-					}
-				}	
+				if (packet.extraData != null) {
+					buf.writeBytes(packet.extraData);
+				}
 			}
 		}
 

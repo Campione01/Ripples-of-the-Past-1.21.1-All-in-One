@@ -296,8 +296,9 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 			drawsByGroup.computeIfAbsent(draw.groupKey(), key -> new ArrayList<>()).add(draw);
 		}
 		List<List<StandSurfaceDraw>> groups = new ArrayList<>(drawsByGroup.values());
-		groups.forEach(group -> group.sort(Comparator.comparing(StandSurfaceDraw::bodyPass).reversed()
-				.thenComparingInt(StandSurfaceDraw::emissionOrder)));
+		Comparator<StandSurfaceDraw> withinHalf = Comparator.comparing(StandSurfaceDraw::bodyPass).reversed()
+				.thenComparingInt(StandSurfaceDraw::emissionOrder);
+		groups.forEach(group -> group.sort(Comparator.comparing(StandSurfaceDraw::inSecondHalf).thenComparing(withinHalf)));
 		groups.sort((left, right) -> StandSurfaceDraw.compareBackToFront(
 				left.getFirst().viewDepth(), left.getFirst().ownerId(),
 				right.getFirst().viewDepth(), right.getFirst().ownerId()));
@@ -381,6 +382,8 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 						StandDrainProfile.mark(StandDrainProfile.Step.SEED);
 						surfaceBuffer.bindWrite(true);
 						// Keep the body's depth for its overlays; a different render invocation gets a fresh scratch.
+						long firstHalf = group.stream().filter(draw -> !draw.inSecondHalf()).count();
+						int drawn = 0;
 						for (StandSurfaceDraw draw : group) {
 							RenderSystem.colorMask(true, true, true, true);
 							RenderSystem.depthMask(true);
@@ -388,6 +391,10 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 							RenderSystem.depthFunc(GL11.GL_LEQUAL);
 							RenderSystem.enableCull();
 							draw.draw();
+							if (++drawn == firstHalf && drawn < group.size()) {
+								resolveBodySurface();
+								clearSurfaceColor();
+							}
 						}
 						for (StandSurfaceDraw draw : group) {
 							if (draw.quads() > 0) {
@@ -491,6 +498,14 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 		finally {
 			surfaceResolveShader.clear();
 		}
+	}
+
+	/** The scratch for the second half of a group: empty, but with the first half's depth. */
+	private void clearSurfaceColor() {
+		surfaceBuffer.bindWrite(true);
+		RenderSystem.colorMask(true, true, true, true);
+		RenderSystem.clearColor(0.0F, 0.0F, 0.0F, 0.0F);
+		RenderSystem.clear(GL11.GL_COLOR_BUFFER_BIT, Minecraft.ON_OSX);
 	}
 
 	private void drawSurfaceQuad() {

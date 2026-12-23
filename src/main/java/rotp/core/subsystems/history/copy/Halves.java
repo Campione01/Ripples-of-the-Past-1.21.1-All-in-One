@@ -16,17 +16,23 @@ import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 public final class Halves {
 	private Halves() {}
 
-	/** The place of the other half; null for a block that stands alone. */
+	/** The place of the other half, that of a double chest too; null for a block that stands alone. */
 	@Nullable
 	public static BlockPos other(BlockPos pos, BlockState state) {
+		if (state.hasProperty(ChestBlock.TYPE) && state.hasProperty(ChestBlock.FACING)) {
+			return state.getValue(ChestBlock.TYPE) != ChestType.SINGLE ? pos.relative(ChestBlock.getConnectedDirection(state)) : null;
+		}
+		return otherPart(pos, state);
+	}
+
+	/** The place of the part a bed, a door, a tall plant or a piston breaks without; null for any other block. */
+	@Nullable
+	public static BlockPos otherPart(BlockPos pos, BlockState state) {
 		if (state.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)) {
 			return state.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF) == DoubleBlockHalf.LOWER ? pos.above() : pos.below();
 		}
 		if (state.getBlock() instanceof BedBlock) {
 			return pos.relative(BedBlock.getConnectedDirection(state));
-		}
-		if (state.hasProperty(ChestBlock.TYPE) && state.hasProperty(ChestBlock.FACING)) {
-			return state.getValue(ChestBlock.TYPE) != ChestType.SINGLE ? pos.relative(ChestBlock.getConnectedDirection(state)) : null;
 		}
 		if (state.getBlock() instanceof PistonBaseBlock) {
 			return state.getValue(PistonBaseBlock.EXTENDED) ? pos.relative(state.getValue(PistonBaseBlock.FACING)) : null;

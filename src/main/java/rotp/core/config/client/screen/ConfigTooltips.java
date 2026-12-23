@@ -57,7 +57,7 @@ final class ConfigTooltips {
 	private static void addState(List<Component> lines, ConfigEntry entry, ConfigStore store) {
 		String needs = ConfigWidgetRules.enabledBy(entry.key());
 		ConfigEntry needed = needs != null ? store.entry(needs) : null;
-		if (needed != null && !needed.value().getAsBoolean()) {
+		if (needed != null && needed.kind() == ConfigEntry.Kind.BOOLEAN && !needed.value().getAsBoolean()) {
 			OptionalText.add(lines, Component.translatable(TEXT + "needs", PaperUi.label(needed)));
 		}
 		switch (entry.restart()) {

@@ -4,12 +4,30 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
 
+import rotp.core.PacketsRegister.PacketOGHandler;
+import rotp.core.network.c2s.ClAbilityInputPacket;
+import rotp.core.network.s2c.TrAbilityUsePacket;
+import rotp.core.powersystem.ability.Ability;
+import rotp.core.powersystem.ability.AbilityId;
+import rotp.core.powersystem.ability.controls.InputMethod;
+import rotp.core.powersystem.ability.input.AbilityInput.InputEventType;
 import rotp.core.util.functions_network.NetworkUtil;
 
 import io.netty.buffer.Unpooled;
 import io.netty.handler.codec.DecoderException;
+import net.minecraft.SharedConstants;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.world.entity.LivingEntity;
+import net.neoforged.fml.loading.LoadingModList;
+import net.neoforged.neoforge.network.connection.ConnectionType;
 
 public final class DeferredPacketDataSmokeTest {
 	private DeferredPacketDataSmokeTest() {}
@@ -17,7 +35,50 @@ public final class DeferredPacketDataSmokeTest {
 	public static void run() {
 		testIndependentByteCopyAndLocalRelease();
 		testSemanticByteBounds();
+		testPressKeepsWhatItsAbilityAdded();
 		testDeferredSourceContracts();
+	}
+
+	private static void testPressKeepsWhatItsAbilityAdded() {
+		LoadingModList.of(List.of(), List.of(), List.of(), List.of(), Map.of());
+		SharedConstants.tryDetectVersion();
+		Bootstrap.bootStrap();
+		ResourceLocation id = ResourceLocation.fromNamespaceAndPath("rotp_test", "press");
+		checkEncodesTheSameTwice(new ClAbilityInputPacket.Handler(id), ClAbilityInputPacket.keyPress(
+				(short) 4, 1L, null, new CountsItsQuestions(), InputEventType.PRESS_CLICK, 0));
+		checkEncodesTheSameTwice(new TrAbilityUsePacket.Handler(id), TrAbilityUsePacket.keyPress(
+				7, (short) 4, 1L, new CountsItsQuestions(), InputMethod.CLICK, 0, null));
+	}
+
+	private static final class CountsItsQuestions extends Ability {
+		private int asked;
+
+		CountsItsQuestions() {
+			super(null, new AbilityId(null, null, "rotp_test:counts_its_questions"));
+		}
+
+		@Override
+		public void writeExtraInput(FriendlyByteBuf serverboundBuf, LivingEntity user, boolean isClientPlayer) {
+			serverboundBuf.writeVarInt(++asked);
+		}
+	}
+
+	// the connection encodes a packet once to measure it, and then once more: that one goes out
+	private static <T extends CustomPacketPayload> void checkEncodesTheSameTwice(PacketOGHandler<T> handler, T packet) {
+		RegistryFriendlyByteBuf measured = new RegistryFriendlyByteBuf(
+				Unpooled.buffer(), RegistryAccess.EMPTY, ConnectionType.NEOFORGE);
+		RegistryFriendlyByteBuf sent = new RegistryFriendlyByteBuf(
+				Unpooled.buffer(), RegistryAccess.EMPTY, ConnectionType.NEOFORGE);
+		try {
+			handler.encode(packet, measured);
+			handler.encode(packet, sent);
+			check(sent.equals(measured) && sent.getByte(sent.writerIndex() - 1) == 1,
+					"a press must go out with what its ability added as it was made: " + packet.getClass().getSimpleName());
+		}
+		finally {
+			measured.release();
+			sent.release();
+		}
 	}
 
 	private static void testSemanticByteBounds() {

@@ -63,8 +63,13 @@ public class ClientModSettings {
 		public boolean standAimMarker = false;
 		public float standTransparency = DEFAULT_STAND_TRANSPARENCY;
 		public float standOthersTransparency = DEFAULT_STAND_TRANSPARENCY;
-		public boolean classicStandObstruction = true;
-		public boolean standOutline = true;
+		public StandInView standInView = StandInView.DEFAULT;
+		/** Only with {@link StandInView#TRANSLUCENT}: the Stand fades while it stands in the view (StandViewFade). */
+		public boolean standFadeInView = false;
+		/** {@link #standInView} as add-ons built before it read it (sanitize); never saved, and what is written here is lost. */
+		@Deprecated public transient boolean classicStandObstruction;
+		/** As {@link #classicStandObstruction}: whether the outline is drawn. */
+		@Deprecated public transient boolean standOutline;
 		public BarrageAfterimageStyle barrageAfterimageStyle = BarrageAfterimageStyle.DEFAULT;
 		public StandAuraSettings standAura = new StandAuraSettings();
 
@@ -132,6 +137,11 @@ public class ClientModSettings {
 				resolveBgm = ResolveBgmChoice.STAND_OST;
 			}
 			resolveBgmVolume = Math.max(0, Math.min(100, resolveBgmVolume));
+			if (standInView == null) {
+				standInView = StandInView.DEFAULT;
+			}
+			classicStandObstruction = standInView != StandInView.TRANSLUCENT;
+			standOutline = standInView == StandInView.OUTLINE;
 			if (barrageAfterimageStyle == null) {
 				barrageAfterimageStyle = BarrageAfterimageStyle.DEFAULT;
 			}
@@ -350,13 +360,10 @@ public class ClientModSettings {
 		JsonObject migrated = loaded.deepCopy();
 		migrateInversePercentage(migrated, "standOpacity", "standTransparency");
 		migrateInversePercentage(migrated, "standOthersOpacity", "standOthersTransparency");
-		if (!migrated.has("classicStandObstruction") && migrated.has("standObstructionMode")) {
-			Boolean classic = readLegacyClassicStandObstruction(migrated.get("standObstructionMode"));
-			if (classic != null) {
-				migrated.addProperty("classicStandObstruction", classic);
-			}
-		}
+		// standInView replaced these three; everybody starts with its default (the owner, 12-23)
 		migrated.remove("standObstructionMode");
+		migrated.remove("classicStandObstruction");
+		migrated.remove("standOutline");
 		migrated.remove("standOpacity");
 		migrated.remove("standOthersOpacity");
 		return migrated;
@@ -365,8 +372,12 @@ public class ClientModSettings {
 	private JsonObject normalizeStandDisplaySettings(JsonObject settings) {
 		normalizeTransparencyField(settings, "standTransparency");
 		normalizeTransparencyField(settings, "standOthersTransparency");
-		normalizeBooleanField(settings, "classicStandObstruction");
-		normalizeBooleanField(settings, "standOutline");
+		// a value of the wrong kind is dropped alone, as Gson would refuse the whole file over it; an unknown name reads as null
+		JsonElement inView = settings.get("standInView");
+		if (inView != null && !(inView.isJsonPrimitive() && inView.getAsJsonPrimitive().isString())) {
+			settings.remove("standInView");
+		}
+		normalizeBooleanField(settings, "standFadeInView");
 		normalizeBooleanField(settings, "compactStandHotbar");
 		if (settings.has("broadcasted") && settings.get("broadcasted").isJsonObject()) {
 			normalizeBooleanField(settings.getAsJsonObject("broadcasted"), "standAttackTargetLock");
@@ -477,20 +488,6 @@ public class ClientModSettings {
 			return null;
 		}
 		return value.getAsBoolean();
-	}
-
-	private Boolean readLegacyClassicStandObstruction(JsonElement value) {
-		if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) {
-			return null;
-		}
-		String mode = value.getAsString();
-		if ("CLASSIC_1_16_5".equals(mode)) {
-			return true;
-		}
-		if ("OFFICIAL_1_21_1".equals(mode)) {
-			return false;
-		}
-		return null;
 	}
 
 	private float clampPercentage(float value) {

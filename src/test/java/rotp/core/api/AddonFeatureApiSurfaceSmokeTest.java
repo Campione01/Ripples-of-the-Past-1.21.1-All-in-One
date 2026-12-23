@@ -296,6 +296,8 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 				find(copies, "addEntity", being),
 				find(copies, "closeMenuOfAnotherMod", "net.minecraft.server.level.ServerPlayer"),
 				find(copies, "takeOut", being),
+				find(copies, "nameShownItems", String[].class),
+				find(copies, "nameShownItem", String.class, java.util.function.Predicate.class),
 				find(copies, "lay", level, "net.minecraft.world.phys.Vec3", java.util.List.class) }) {
 			check(Modifier.isPublic(method.getModifiers()) && Modifier.isStatic(method.getModifiers()),
 					copies + "#" + method.getName() + " must stay public static");
@@ -305,6 +307,15 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		String registries = "net.minecraft.core.HolderLookup$Provider";
 		requirePublic("rotp.core.api.history.BlockCopy", "itemsBeyond", "rotp.core.api.history.BlockCopy", registries, proofItems);
 		requirePublic(copyOfBeing, "dimension");
+		String itemForm = "rotp.core.api.history.ItemForm";
+		requirePublicStatic(itemForm, "forEach", "net.minecraft.world.item.ItemStack", registries,
+				java.util.function.ObjLongConsumer.class);
+		requirePublic(itemForm, "stack", int.class);
+		requirePublic(itemForm, "standsFor", itemForm);
+		for (String copy : new String[] { "rotp.core.api.history.BlockCopy", copyOfBeing }) {
+			requirePublic(copy, "forEachForm", registries, java.util.function.ObjLongConsumer.class);
+			requirePublic(copy, "without", java.util.Map.class, registries, java.util.List.class);
+		}
 		requirePublicStatic(copyOfBeing, "of", "net.minecraft.nbt.CompoundTag", "net.minecraft.resources.ResourceKey", being);
 		String standHands = "rotp.core.api.history.StandHands";
 		String stand = "rotp.core.powersystem.standpower.entity.StandEntity";
@@ -338,7 +349,11 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 			check(Modifier.isPublic(method.getModifiers()) && Modifier.isStatic(method.getModifiers()),
 					method.getDeclaringClass().getName() + "#" + method.getName() + " must stay public static");
 		}
+		requirePublic(area, "turnedInto", "net.minecraft.world.entity.Entity", "net.minecraft.world.entity.Entity");
+		requireOverridable("rotp.core.powersystem.standpower.effect.StandEffectInstance", "targetMadeOf");
+		find("rotp.core.api.history.MadeOf", "contents");
 		requirePublic("rotp.core.api.history.AreaPlan", "write", "rotp.core.api.history.AreaLabel");
+		requirePublic("rotp.core.api.history.AreaPlan", "visitBlocks", "rotp.core.api.history.AreaPlan$BlockVisitor");
 
 		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_FATE_LEDGER_V1), "the fate ledger is not advertised");
 		String ledger = "rotp.core.api.fate.FateLedger";

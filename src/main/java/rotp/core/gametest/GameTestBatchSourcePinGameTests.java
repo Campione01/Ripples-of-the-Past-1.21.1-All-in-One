@@ -98,6 +98,8 @@ public final class GameTestBatchSourcePinGameTests {
 					GameTestBatches.HELD_TIME_STOP_WORLD_HISTORY),
 			Map.entry("WorldHistoryRuleGameTests.whoKeepsAStopUpIsLeftAndWhatReturnsIntoItIsFrozen",
 					GameTestBatches.KEPT_UP_TIME_STOP_WORLD_HISTORY),
+			Map.entry("AreaBooksGameTests.whatCameOutOfBlocksInStoppedTimeDoesNotStayBesideThem",
+					GameTestBatches.HELD_TIME_STOP_AREA_HISTORY),
 			Map.entry("FateLedgerGameTests.aFrozenSubjectsNodeWaitsForHisRelease",
 					GameTestBatches.HELD_TIME_STOP_FATE_LEDGER),
 			Map.entry("FateCapGameTests.aTimeStopHoldingHimKeepsTheCapPastItsEnd",

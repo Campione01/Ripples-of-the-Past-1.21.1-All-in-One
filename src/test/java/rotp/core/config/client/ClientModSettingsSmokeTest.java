@@ -17,16 +17,15 @@ public final class ClientModSettingsSmokeTest {
 			loadPreservesExistingTransparencyAcrossSaveAndReload();
 			loadKeepsDefaultSettingsWhenFileIsEmpty();
 			anUnreadableSettingsFileIsLeftAsItIs();
-			loadMigratesOfficialLegacyDisplaySettings();
-			loadMigratesClassicLegacyDisplaySettings();
+			loadMigratesLegacyOpacityAndDropsTheObstructionMode();
+			loadDropsTheTwoClassicSettingsWhateverTheySay();
 			loadClampsOutOfRangeLegacyOpacityMigration();
 			loadPrefersNewStandDisplayKeysOverLegacyValues();
 			loadInvalidNewStandDisplayKeysDoNotFallBackToLegacyValues();
 			loadClampsFiniteTransparencyValues();
 			loadDefaultsNonFiniteStandDisplayFieldsWithoutTouchingValidFields();
-			loadDefaultsInvalidClassicBooleanWithoutTouchingValidFields();
+			loadDefaultsAStandInViewOfTheWrongKindWithoutTouchingValidFields();
 			loadInvalidStandDisplayFieldsPreserveUnrelatedSettings();
-			loadUnknownLegacyModeDefaultsToClassicTrue();
 			editStandDisplayFieldsPersistExactValues();
 			compactHotbarDefaultsAndPersistsWithoutChangingDisplaySettings();
 			invalidCompactHotbarValueKeepsOtherSettings();
@@ -51,14 +50,14 @@ public final class ClientModSettingsSmokeTest {
 		withSettingsFile("", settingsFile -> {
 			Files.delete(settingsFile);
 			ClientModSettings.init(settingsFile.toFile());
-			assertStandDisplaySettings(ClientModSettings.getSettingsReadOnly(), 25.0F, 25.0F, true, true, false,
+			assertStandDisplaySettings(ClientModSettings.getSettingsReadOnly(), 25.0F, 25.0F, StandInView.TRANSLUCENT, false, false,
 					"missing settings file");
-			assertSavedSettingsJson(settingsFile, 25.0F, 25.0F, true, true, false, "missing settings file");
+			assertSavedSettingsJson(settingsFile, 25.0F, 25.0F, StandInView.TRANSLUCENT, false, false, "missing settings file");
 			assertFloatEquals(0.75F, ClientModSettings.getSettingsReadOnly().standStatsTranslucency,
 					"new body defaults preserve the stats panel default");
 			resetInstance();
 			ClientModSettings.init(settingsFile.toFile());
-			assertStandDisplaySettings(ClientModSettings.getSettingsReadOnly(), 25.0F, 25.0F, true, true, false,
+			assertStandDisplaySettings(ClientModSettings.getSettingsReadOnly(), 25.0F, 25.0F, StandInView.TRANSLUCENT, false, false,
 					"new defaults survive reload");
 		});
 	}
@@ -70,16 +69,16 @@ public final class ClientModSettingsSmokeTest {
 				String originalJson = Files.readString(settingsFile);
 				ClientModSettings.init(settingsFile.toFile());
 				assertStandDisplaySettings(ClientModSettings.getSettingsReadOnly(), values[0], values[1],
-						true, true, false, "existing settings");
+						StandInView.TRANSLUCENT, false, false, "existing settings");
 				if (!originalJson.equals(Files.readString(settingsFile))) {
 					throw new AssertionError("Loading valid existing settings must not rewrite their file");
 				}
 				ClientModSettings.getInstance().save();
-				assertSavedSettingsJson(settingsFile, values[0], values[1], true, true, false, "existing settings");
+				assertSavedSettingsJson(settingsFile, values[0], values[1], StandInView.TRANSLUCENT, false, false, "existing settings");
 				resetInstance();
 				ClientModSettings.init(settingsFile.toFile());
 				assertStandDisplaySettings(ClientModSettings.getSettingsReadOnly(), values[0], values[1],
-						true, true, false, "existing settings survive reload");
+						StandInView.TRANSLUCENT, false, false, "existing settings survive reload");
 				assertFloatEquals(0.35F, ClientModSettings.getSettingsReadOnly().standStatsTranslucency,
 						"existing stats panel value survives save and reload");
 			});
@@ -90,91 +89,93 @@ public final class ClientModSettingsSmokeTest {
 		withSettingsFile("", settingsFile -> {
 			ClientModSettings.init(settingsFile.toFile());
 
-			assertStandDisplaySettings(ClientModSettings.getSettingsReadOnly(), 25.0F, 25.0F, true, true, false,
+			assertStandDisplaySettings(ClientModSettings.getSettingsReadOnly(), 25.0F, 25.0F, StandInView.TRANSLUCENT, false, false,
 					"empty settings file");
-			assertSavedSettingsJson(settingsFile, 25.0F, 25.0F, true, true, false, "empty settings file");
+			assertSavedSettingsJson(settingsFile, 25.0F, 25.0F, StandInView.TRANSLUCENT, false, false, "empty settings file");
 		});
 	}
 
-	private static void loadMigratesOfficialLegacyDisplaySettings() throws Exception {
+	private static void loadMigratesLegacyOpacityAndDropsTheObstructionMode() throws Exception {
 		withSettingsFile("""
 				{"standObstructionMode":"OFFICIAL_1_21_1","standOpacity":49,"standOthersOpacity":50}
 				""", settingsFile -> {
 			ClientModSettings.init(settingsFile.toFile());
 
-			assertStandDisplaySettings(ClientModSettings.getSettingsReadOnly(), 51.0F, 50.0F, false, true, false,
-					"official legacy migration");
+			assertStandDisplaySettings(ClientModSettings.getSettingsReadOnly(), 51.0F, 50.0F, StandInView.TRANSLUCENT, false, false,
+					"legacy opacity migration");
 			ClientModSettings.getInstance().save();
-			assertSavedSettingsJson(settingsFile, 51.0F, 50.0F, false, true, false, "official legacy migration");
+			assertSavedSettingsJson(settingsFile, 51.0F, 50.0F, StandInView.TRANSLUCENT, false, false, "legacy opacity migration");
 		});
 	}
 
-	private static void loadMigratesClassicLegacyDisplaySettings() throws Exception {
-		withSettingsFile("""
-				{"standObstructionMode":"CLASSIC_1_16_5","standOpacity":100,"standOthersOpacity":0}
-				""", settingsFile -> {
-			ClientModSettings.init(settingsFile.toFile());
-
-			assertStandDisplaySettings(ClientModSettings.getSettingsReadOnly(), 0.0F, 100.0F, true, true, false,
-					"classic legacy migration");
-			ClientModSettings.getInstance().save();
-			assertSavedSettingsJson(settingsFile, 0.0F, 100.0F, true, true, false, "classic legacy migration");
-		});
+	// the owner's decision: everybody starts with the new default, also who chose otherwise before
+	private static void loadDropsTheTwoClassicSettingsWhateverTheySay() throws Exception {
+		for (String old : new String[] {
+				"\"classicStandObstruction\":true,\"standOutline\":true",
+				"\"classicStandObstruction\":true,\"standOutline\":false",
+				"\"classicStandObstruction\":false,\"standOutline\":\"bad\"",
+				"\"standObstructionMode\":\"CLASSIC_1_16_5\""}) {
+			withSettingsFile("{" + old + ",\"standTransparency\":12,\"toggleDisableHotbars\":true}", settingsFile -> {
+				ClientModSettings.init(settingsFile.toFile());
+				assertStandDisplaySettings(ClientModSettings.getSettingsReadOnly(), 12.0F, 25.0F, StandInView.TRANSLUCENT, false, true, old);
+				ClientModSettings.getInstance().save();
+				assertSavedSettingsJson(settingsFile, 12.0F, 25.0F, StandInView.TRANSLUCENT, false, true, old);
+			});
+		}
 	}
 
 	private static void loadClampsOutOfRangeLegacyOpacityMigration() throws Exception {
 		withSettingsFile("""
-				{"standObstructionMode":"OFFICIAL_1_21_1","standOpacity":-5,"standOthersOpacity":150}
+				{"standOpacity":-5,"standOthersOpacity":150}
 				""", settingsFile -> {
 			ClientModSettings.init(settingsFile.toFile());
 
-			assertStandDisplaySettings(ClientModSettings.getSettingsReadOnly(), 100.0F, 0.0F, false, true, false,
+			assertStandDisplaySettings(ClientModSettings.getSettingsReadOnly(), 100.0F, 0.0F, StandInView.TRANSLUCENT, false, false,
 					"out-of-range legacy opacity migration");
 			ClientModSettings.getInstance().save();
-			assertSavedSettingsJson(settingsFile, 100.0F, 0.0F, false, true, false,
-					"out-of-range legacy opacity migration");
+			assertSavedSettingsJson(settingsFile, 100.0F, 0.0F, StandInView.TRANSLUCENT, false, false, "out-of-range legacy opacity migration");
 		});
 	}
 
 	private static void loadPrefersNewStandDisplayKeysOverLegacyValues() throws Exception {
 		withSettingsFile("""
-				{"standObstructionMode":"CLASSIC_1_16_5","standOpacity":49,"standOthersOpacity":50,
-				"standTransparency":12,"standOthersTransparency":34,"classicStandObstruction":false,"standOutline":false}
+				{"standObstructionMode":"OFFICIAL_1_21_1","standOpacity":49,"standOthersOpacity":50,"classicStandObstruction":false,
+				"standTransparency":12,"standOthersTransparency":34,"standInView":"ARMS_ONLY","standFadeInView":true}
 				""", settingsFile -> {
 			ClientModSettings.init(settingsFile.toFile());
 
-			assertStandDisplaySettings(ClientModSettings.getSettingsReadOnly(), 12.0F, 34.0F, false, false, false,
+			assertStandDisplaySettings(ClientModSettings.getSettingsReadOnly(), 12.0F, 34.0F, StandInView.ARMS_ONLY, true, false,
 					"new keys override legacy");
 			ClientModSettings.getInstance().save();
-			assertSavedSettingsJson(settingsFile, 12.0F, 34.0F, false, false, false, "new keys override legacy");
+			assertSavedSettingsJson(settingsFile, 12.0F, 34.0F, StandInView.ARMS_ONLY, true, false, "new keys override legacy");
 		});
 	}
 
 	private static void loadInvalidNewStandDisplayKeysDoNotFallBackToLegacyValues() throws Exception {
 		withSettingsFile("""
-				{"standTransparency":"bad","standOthersTransparency":[],"classicStandObstruction":"bad",
-				"standOpacity":49,"standOthersOpacity":50,"standObstructionMode":"OFFICIAL_1_21_1",
-				"standOutline":false,"toggleDisableHotbars":true}
+				{"standTransparency":"bad","standOthersTransparency":[],"standInView":"SURPRISE",
+				"standOpacity":49,"standOthersOpacity":50,"standObstructionMode":"CLASSIC_1_16_5",
+				"standFadeInView":true,"toggleDisableHotbars":true}
 				""", settingsFile -> {
 			ClientModSettings.init(settingsFile.toFile());
 
-			assertStandDisplaySettings(ClientModSettings.getSettingsReadOnly(), 25.0F, 25.0F, true, false, true,
+			assertStandDisplaySettings(ClientModSettings.getSettingsReadOnly(), 25.0F, 25.0F, StandInView.TRANSLUCENT, true, true,
 					"invalid new keys block legacy fallback");
 			ClientModSettings.getInstance().save();
-			assertSavedSettingsJson(settingsFile, 25.0F, 25.0F, true, false, true, "invalid new keys block legacy fallback");
+			assertSavedSettingsJson(settingsFile, 25.0F, 25.0F, StandInView.TRANSLUCENT, true, true, "invalid new keys block legacy fallback");
 		});
 	}
 
 	private static void loadClampsFiniteTransparencyValues() throws Exception {
 		withSettingsFile("""
-				{"standTransparency":-5,"standOthersTransparency":150,"classicStandObstruction":true}
+				{"standTransparency":-5,"standOthersTransparency":150,"standInView":"OUTLINE"}
 				""", settingsFile -> {
 			ClientModSettings.init(settingsFile.toFile());
 
-			assertStandDisplaySettings(ClientModSettings.getSettingsReadOnly(), 0.0F, 100.0F, true, true, false,
+			assertStandDisplaySettings(ClientModSettings.getSettingsReadOnly(), 0.0F, 100.0F, StandInView.OUTLINE, false, false,
 					"finite clamp");
- 			ClientModSettings.getInstance().save();
-			assertSavedSettingsJson(settingsFile, 0.0F, 100.0F, true, true, false, "finite clamp");
+			ClientModSettings.getInstance().save();
+			assertSavedSettingsJson(settingsFile, 0.0F, 100.0F, StandInView.OUTLINE, false, false, "finite clamp");
 		});
 	}
 
@@ -184,71 +185,66 @@ public final class ClientModSettingsSmokeTest {
 				""", settingsFile -> {
 			ClientModSettings.init(settingsFile.toFile());
 
-			assertStandDisplaySettings(ClientModSettings.getSettingsReadOnly(), 25.0F, 25.0F, true, true, true,
+			assertStandDisplaySettings(ClientModSettings.getSettingsReadOnly(), 25.0F, 25.0F, StandInView.TRANSLUCENT, false, true,
 					"nonfinite transparency defaults");
 			ClientModSettings.getInstance().save();
-			assertSavedSettingsJson(settingsFile, 25.0F, 25.0F, true, true, true, "nonfinite transparency defaults");
+			assertSavedSettingsJson(settingsFile, 25.0F, 25.0F, StandInView.TRANSLUCENT, false, true, "nonfinite transparency defaults");
 		});
 	}
 
-	private static void loadDefaultsInvalidClassicBooleanWithoutTouchingValidFields() throws Exception {
-		withSettingsFile("""
-				{"classicStandObstruction":"bad","standTransparency":12,"standOthersTransparency":34,
-				"standOutline":false,"toggleDisableHotbars":true}
-				""", settingsFile -> {
-			ClientModSettings.init(settingsFile.toFile());
-
-			assertStandDisplaySettings(ClientModSettings.getSettingsReadOnly(), 12.0F, 34.0F, true, false, true,
-					"invalid classic boolean defaults");
-			ClientModSettings.getInstance().save();
-			assertSavedSettingsJson(settingsFile, 12.0F, 34.0F, true, false, true, "invalid classic boolean defaults");
-		});
+	private static void loadDefaultsAStandInViewOfTheWrongKindWithoutTouchingValidFields() throws Exception {
+		for (String bad : new String[] {"[]", "{}", "3", "true", "null", "\"\""}) {
+			withSettingsFile("{\"standInView\":" + bad + ",\"standTransparency\":12,\"standOthersTransparency\":34,"
+					+ "\"standFadeInView\":true,\"toggleDisableHotbars\":true}", settingsFile -> {
+				ClientModSettings.init(settingsFile.toFile());
+				assertStandDisplaySettings(ClientModSettings.getSettingsReadOnly(), 12.0F, 34.0F, StandInView.TRANSLUCENT, true, true,
+						"stand in view " + bad);
+				ClientModSettings.getInstance().save();
+				assertSavedSettingsJson(settingsFile, 12.0F, 34.0F, StandInView.TRANSLUCENT, true, true, "stand in view " + bad);
+			});
+		}
 	}
 
 	private static void loadInvalidStandDisplayFieldsPreserveUnrelatedSettings() throws Exception {
 		withSettingsFile("""
-				{"standTransparency":"bad","standOthersTransparency":[],"standOutline":false,"toggleDisableHotbars":true}
+				{"standTransparency":"bad","standOthersTransparency":[],"standInView":"ARMS_ONLY","standFadeInView":"bad",
+				"toggleDisableHotbars":true}
 				""", settingsFile -> {
 			ClientModSettings.init(settingsFile.toFile());
 
-			assertStandDisplaySettings(ClientModSettings.getSettingsReadOnly(), 25.0F, 25.0F, true, false, true,
+			assertStandDisplaySettings(ClientModSettings.getSettingsReadOnly(), 25.0F, 25.0F, StandInView.ARMS_ONLY, false, true,
 					"invalid stand display fields preserve unrelated settings");
 			ClientModSettings.getInstance().save();
-			assertSavedSettingsJson(settingsFile, 25.0F, 25.0F, true, false, true,
-					"invalid stand display fields preserve unrelated settings");
-		});
-	}
-
-	private static void loadUnknownLegacyModeDefaultsToClassicTrue() throws Exception {
-		withSettingsFile("""
-				{"standObstructionMode":"SURPRISE","standOpacity":49,"toggleDisableHotbars":true}
-				""", settingsFile -> {
-			ClientModSettings.init(settingsFile.toFile());
-
-			assertStandDisplaySettings(ClientModSettings.getSettingsReadOnly(), 51.0F, 25.0F, true, true, true,
-					"unknown legacy mode defaults to classic");
-			ClientModSettings.getInstance().save();
-			assertSavedSettingsJson(settingsFile, 51.0F, 25.0F, true, true, true,
-					"unknown legacy mode defaults to classic");
+			assertSavedSettingsJson(settingsFile, 25.0F, 25.0F, StandInView.ARMS_ONLY, false, true, "invalid stand display fields preserve unrelated settings");
 		});
 	}
 
 	private static void editStandDisplayFieldsPersistExactValues() throws Exception {
-		withSettingsFile("", settingsFile -> {
-			ClientModSettings.init(settingsFile.toFile());
+		for (StandInView view : StandInView.values()) {
+			withSettingsFile("", settingsFile -> {
+				ClientModSettings.init(settingsFile.toFile());
 
-			ClientModSettings.edit(settings -> {
-				settings.standTransparency = 33.0F;
-				settings.standOthersTransparency = 44.0F;
-				settings.classicStandObstruction = false;
-				settings.standOutline = false;
-			}, false);
+				ClientModSettings.edit(settings -> {
+					settings.standTransparency = 33.0F;
+					settings.standOthersTransparency = 44.0F;
+					settings.standInView = view;
+					settings.standFadeInView = true;
+				}, false);
 
-			assertStandDisplaySettings(ClientModSettings.getSettingsReadOnly(), 33.0F, 44.0F, false, false, false,
-					"new stand display edits persist exact values");
-			assertSavedSettingsJson(settingsFile, 33.0F, 44.0F, false, false, false,
-					"new stand display edits persist exact values");
-		});
+				assertStandDisplaySettings(ClientModSettings.getSettingsReadOnly(), 33.0F, 44.0F, view, true, false,
+						"new stand display edits persist exact values");
+				assertSavedSettingsJson(settingsFile, 33.0F, 44.0F, view, true, false,
+						"new stand display edits persist exact values");
+				resetInstance();
+				ClientModSettings.init(settingsFile.toFile());
+				assertStandDisplaySettings(ClientModSettings.getSettingsReadOnly(), 33.0F, 44.0F, view, true, false,
+						"stand display edits survive reload");
+				assertBooleanEquals(view != StandInView.TRANSLUCENT, ClientModSettings.getSettingsReadOnly().classicStandObstruction,
+						"an add-on built before the choice still reads whether a Stand in the view is hidden");
+				assertBooleanEquals(view == StandInView.OUTLINE, ClientModSettings.getSettingsReadOnly().standOutline,
+						"and whether its outline is drawn");
+			});
+		}
 	}
 
 	private static void compactHotbarDefaultsAndPersistsWithoutChangingDisplaySettings() throws Exception {
@@ -287,13 +283,13 @@ public final class ClientModSettingsSmokeTest {
 
 	// 1.16's two hotbar toggles are gone from the settings: a file that still has them loads, and the next save drops them
 	private static void aFileWithTheRemovedHotbarTogglesLoadsAndDropsThem() throws Exception {
-		withSettingsFile("{\"toggleLmbHotbar\":true,\"toggleRmbHotbar\":true,\"standOutline\":false,\"standTransparency\":30}", settingsFile -> {
+		withSettingsFile("{\"toggleLmbHotbar\":true,\"toggleRmbHotbar\":true,\"standFadeInView\":true,\"standTransparency\":30}", settingsFile -> {
 			ClientModSettings.init(settingsFile.toFile());
-			assertBooleanEquals(false, ClientModSettings.getSettingsReadOnly().standOutline, "the settings beside them load");
+			assertBooleanEquals(true, ClientModSettings.getSettingsReadOnly().standFadeInView, "the settings beside them load");
 			assertFloatEquals(30, ClientModSettings.getSettingsReadOnly().standTransparency, "and keep their values");
 			ClientModSettings.edit(settings -> settings.screenSplash = true, false);
 			String saved = Files.readString(settingsFile);
-			if (saved.contains("toggleLmbHotbar") || saved.contains("toggleRmbHotbar") || !saved.contains("\"standOutline\"")) {
+			if (saved.contains("toggleLmbHotbar") || saved.contains("toggleRmbHotbar") || !saved.contains("\"standFadeInView\"")) {
 				throw new AssertionError("A saved file must drop the removed hotbar toggles and keep the rest: " + saved);
 			}
 		});
@@ -426,13 +422,13 @@ public final class ClientModSettingsSmokeTest {
 				  "broadcasted": {
 				    "standTransparency": 33,
 				    "standOthersTransparency": 44,
-				    "classicStandObstruction": false,
-				    "standOutline": false,
+				    "standInView": "OUTLINE",
+				    "standFadeInView": false,
 				    "toggleDisableHotbars": false
 				  }
 				}
 				""";
-		assertThrowsAssertion(() -> assertSavedSettingsJsonText(nestedOnlyJson, 33.0F, 44.0F, false, false, false,
+		assertThrowsAssertion(() -> assertSavedSettingsJsonText(nestedOnlyJson, 33.0F, 44.0F, StandInView.OUTLINE, false, false,
 				"nested same-name keys"), "standTransparency");
 	}
 
@@ -443,12 +439,12 @@ public final class ClientModSettingsSmokeTest {
 				  "broadcasted": {},
 				  "standTransparency": 3.3e1,
 				  "standOthersTransparency": 4.4e1,
-				  "classicStandObstruction": false,
-				  "standOutline": false,
+				  "standInView": "OUTLINE",
+				  "standFadeInView": false,
 				  "toggleDisableHotbars": false
 				}
 				""";
-		assertSavedSettingsJsonText(scientificNotationJson, 33.0F, 44.0F, false, false, false,
+		assertSavedSettingsJsonText(scientificNotationJson, 33.0F, 44.0F, StandInView.OUTLINE, false, false,
 				"scientific notation parse");
 	}
 
@@ -461,17 +457,17 @@ public final class ClientModSettingsSmokeTest {
 				  },
 				  "standTransparency": 33,
 				  "standOthersTransparency": 44,
-				  "classicStandObstruction": false,
-				  "standOutline": false,
+				  "standInView": "OUTLINE",
+				  "standFadeInView": false,
 				  "toggleDisableHotbars": false
 				}
 				""";
-		assertThrowsAssertion(() -> assertSavedSettingsJsonText(broadcastedOwnerJson, 33.0F, 44.0F, false, false, false,
+		assertThrowsAssertion(() -> assertSavedSettingsJsonText(broadcastedOwnerJson, 33.0F, 44.0F, StandInView.OUTLINE, false, false,
 				"broadcasted owner"), "broadcasted.owner");
 	}
 
 	private static void assertStandDisplaySettings(ClientModSettings.Settings settings, float expectedTransparency,
-			float expectedOthersTransparency, boolean expectedClassic, boolean expectedOutline,
+			float expectedOthersTransparency, StandInView expectedView, boolean expectedFade,
 			boolean expectedToggleDisableHotbars, String caseName) {
 		if (settings == null) {
 			throw new AssertionError("Expected settings for " + caseName + ", got null");
@@ -479,22 +475,24 @@ public final class ClientModSettingsSmokeTest {
 		assertFloatEquals(expectedTransparency, settings.standTransparency, caseName + " own transparency");
 		assertFloatEquals(expectedOthersTransparency, settings.standOthersTransparency,
 				caseName + " other transparency");
-		assertBooleanEquals(expectedClassic, settings.classicStandObstruction, caseName + " classic toggle");
-		assertBooleanEquals(expectedOutline, settings.standOutline, caseName + " outline toggle");
+		if (settings.standInView != expectedView) {
+			throw new AssertionError("Expected " + caseName + " stand in view to be " + expectedView + ", got " + settings.standInView);
+		}
+		assertBooleanEquals(expectedFade, settings.standFadeInView, caseName + " fade in view");
 		assertBooleanEquals(expectedToggleDisableHotbars, settings.toggleDisableHotbars,
 				caseName + " toggleDisableHotbars");
 	}
 
 	private static void assertSavedSettingsJson(Path settingsFile, float expectedTransparency,
-			float expectedOthersTransparency, boolean expectedClassic, boolean expectedOutline,
+			float expectedOthersTransparency, StandInView expectedView, boolean expectedFade,
 			boolean expectedToggleDisableHotbars, String caseName) throws Exception {
 		String jsonText = Files.readString(settingsFile);
-		assertSavedSettingsJsonText(jsonText, expectedTransparency, expectedOthersTransparency, expectedClassic,
-				expectedOutline, expectedToggleDisableHotbars, caseName);
+		assertSavedSettingsJsonText(jsonText, expectedTransparency, expectedOthersTransparency, expectedView,
+				expectedFade, expectedToggleDisableHotbars, caseName);
 	}
 
 	private static void assertSavedSettingsJsonText(String jsonText, float expectedTransparency,
-			float expectedOthersTransparency, boolean expectedClassic, boolean expectedOutline,
+			float expectedOthersTransparency, StandInView expectedView, boolean expectedFade,
 			boolean expectedToggleDisableHotbars, String caseName) throws Exception {
 		if (jsonText.isBlank()) {
 			throw new AssertionError("Expected saved client settings JSON for " + caseName + ", got blank file");
@@ -508,12 +506,14 @@ public final class ClientModSettingsSmokeTest {
 		GsonReflectionJsonObject broadcasted = json.requireObject("broadcasted", caseName);
 		broadcasted.assertMissing("owner", caseName, "broadcasted.owner");
 		json.assertMissing("standObstructionMode", caseName);
+		json.assertMissing("classicStandObstruction", caseName);
+		json.assertMissing("standOutline", caseName);
 		json.assertMissing("standOpacity", caseName);
 		json.assertMissing("standOthersOpacity", caseName);
 		json.assertPrimitiveFloatEquals("standTransparency", expectedTransparency, caseName);
 		json.assertPrimitiveFloatEquals("standOthersTransparency", expectedOthersTransparency, caseName);
-		json.assertPrimitiveBooleanEquals("classicStandObstruction", expectedClassic, caseName);
-		json.assertPrimitiveBooleanEquals("standOutline", expectedOutline, caseName);
+		json.assertPrimitiveStringEquals("standInView", expectedView.name(), caseName);
+		json.assertPrimitiveBooleanEquals("standFadeInView", expectedFade, caseName);
 		json.assertPrimitiveBooleanEquals("toggleDisableHotbars", expectedToggleDisableHotbars, caseName);
 	}
 
@@ -622,6 +622,7 @@ public final class ClientModSettingsSmokeTest {
 		private final Method primitiveIsNumber;
 		private final Method getAsBoolean;
 		private final Method getAsDouble;
+		private final Method getAsString;
 
 		private GsonReflectionJson() {
 			try {
@@ -640,6 +641,7 @@ public final class ClientModSettingsSmokeTest {
 				primitiveIsNumber = primitiveClass.getMethod("isNumber");
 				getAsBoolean = elementClass.getMethod("getAsBoolean");
 				getAsDouble = elementClass.getMethod("getAsDouble");
+				getAsString = elementClass.getMethod("getAsString");
 			}
 			catch (ReflectiveOperationException exception) {
 				throw new RuntimeException("Failed to initialize Gson reflection adapter", exception);
@@ -702,6 +704,15 @@ public final class ClientModSettingsSmokeTest {
 			}
 			double actual = ((Double) gson.getAsDouble.invoke(member)).doubleValue();
 			assertFloatEquals(expected, (float) actual, caseName + " saved " + key);
+		}
+
+		private void assertPrimitiveStringEquals(String key, String expected, String caseName) throws Exception {
+			Object member = requireMember(key, caseName);
+			requirePrimitive(member, key, caseName);
+			Object actual = gson.getAsString.invoke(member);
+			if (!expected.equals(actual)) {
+				throw new AssertionError("Expected " + caseName + " saved " + key + " to be " + expected + ", got " + actual);
+			}
 		}
 
 		private void assertMissing(String key, String caseName) throws Exception {

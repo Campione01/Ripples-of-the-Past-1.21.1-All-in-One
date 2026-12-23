@@ -8,6 +8,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import rotp.core.api.client.render.EntityMaskPostEffect;
 import rotp.core.api.client.render.LivingEntityRenderLayerExtensions;
+import rotp.core.client.entityrender.stand.StandEntityRenderState;
 import com.mojang.blaze3d.vertex.PoseStack;
 
 import net.minecraft.client.model.EntityModel;
@@ -35,7 +36,8 @@ public abstract class LivingEntityRenderLayerExtensionMixin {
 			int packedLight,
 			CallbackInfo ci) {
 		if (!EntityMaskPostEffect.isCapturePass()
-				&& !entity.isSpectator()) {
+				&& !entity.isSpectator()
+				&& !StandEntityRenderState.drawsArmsAlone(entity)) {
 			LivingEntityRenderLayerExtensions.renderAfterVanillaLayers(
 					entity,
 					model,

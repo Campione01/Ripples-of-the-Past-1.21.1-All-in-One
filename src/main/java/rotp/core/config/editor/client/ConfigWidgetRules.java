@@ -24,6 +24,7 @@ import net.minecraft.resources.ResourceLocation;
 import rotp.core.JojoModConfig;
 import rotp.core.client.sound.resolvebgm.ResolveBgmChoice;
 import rotp.core.client.ui.utils.SearchQuery;
+import rotp.core.config.client.StandInView;
 import rotp.core.config.editor.AddonConfigKeys;
 import rotp.core.config.editor.ConfigEntry;
 import rotp.core.config.editor.StandConfigKeys;
@@ -113,7 +114,7 @@ public final class ConfigWidgetRules {
 					"broadcasted.standAttackTargetLock", "broadcasted.standAimAssist", "broadcasted.standBreaksBlocks",
 					"broadcasted.standPicksUpItems", "broadcasted.standMovesBeyondEffectiveRange"),
 			section("stand_display", "standMotionTilt", "standAimMarker", "standTransparency", "standOthersTransparency",
-					"classicStandObstruction", "standOutline", "barrageAfterimageStyle"),
+					"standInView", "standFadeInView", "barrageAfterimageStyle"),
 			section("time_stop_client", "timeStopAnimation", "rotp_time_stop_number/timestop_bar.colorPreset",
 					"rotp_time_stop_number/timestop_bar.textColor", "rejojo/Ripples of the Past Reworked.enableNewTSIcons"),
 			section("hamon_vampire", "thirdPersonHamonAura", "firstPersonHamonAura", "hamonAuraBlur",
@@ -183,10 +184,10 @@ public final class ConfigWidgetRules {
 	private static final List<String> DIFFICULTY_LABELS = List.of("options.difficulty.peaceful", "options.difficulty.easy",
 			"options.difficulty.normal", "options.difficulty.hard");
 
-	// the Outline setting only draws with the classic obstruction on: StandDisplaySettingsScreen.updateControls. These body
-	// size rows do nothing with the switch above them off: EntityBodyScaleApplier, StandUserSize.power. Nor do the hit feel
+	// the fade works with one choice of the row above it (ENABLED_BY_CHOICE): StandDisplaySettingsScreen.updateControls. These
+	// body size rows do nothing with the switch above them off: EntityBodyScaleApplier, StandUserSize.power. Nor do the hit feel
 	// strengths (HitFeel.Options), nor how rare a structure or Coco Jumbo is with its generation or his spawning off.
-	private static final Map<String, String> ENABLED_BY = Map.ofEntries(Map.entry("standOutline", "classicStandObstruction"),
+	private static final Map<String, String> ENABLED_BY = Map.ofEntries(Map.entry("standFadeInView", "standInView"),
 			Map.entry("hitStopStrength", "hitStop"), Map.entry("cameraShakeStrength", "cameraShake"),
 			Map.entry(BODY_SCALE + "enlargementSymmetricDamageTaken", BODY_SCALE + "scaleIncomingDamage"),
 			Map.entry(BODY_SCALE + "incomingDamageMaxMultiplier", BODY_SCALE + "scaleIncomingDamage"),
@@ -209,6 +210,8 @@ public final class ConfigWidgetRules {
 			Map.entry("rotp_sbr_extras/camps.banditCampWeight", "rotp_sbr_extras/camps.campSpawn"),
 			Map.entry("rotp_sbr_extras/camps.abandonedVillagerCampWeight", "rotp_sbr_extras/camps.campSpawn"),
 			Map.entry("rotp_sbr_extras/camps.abandonedBanditCampWeight", "rotp_sbr_extras/camps.campSpawn"));
+
+	private static final Map<String, String> ENABLED_BY_CHOICE = Map.of("standFadeInView", StandInView.TRANSLUCENT.name());
 
 	// the official screen's icons before a few rows' names, for both looks: a client row's by its key, a server row's by its
 	// leaf, as the sections place it
@@ -998,6 +1001,7 @@ public final class ConfigWidgetRules {
 		return switch (entry.key()) {
 			case "broadcasted.standSide" -> "jojo_ripples.config.client.option.stand_" + lower;
 			case "standAura.mode" -> "jojo_ripples.stand_display.aura_mode." + lower;
+			case "standInView" -> "jojo_ripples.stand_display.stand_in_view." + lower;
 			default -> OPTION_TEXT + leaf(entry.key()) + "." + lower;
 		};
 	}
@@ -1019,6 +1023,12 @@ public final class ConfigWidgetRules {
 			return BODY_SCALE + "smallBodyBlockBreaking";
 		}
 		return ENABLED_BY.get(key);
+	}
+
+	/** Whether {@code needed}, the entry {@link #enabledBy} names for this key, lets it work: a switch by being on, a choice by its value. */
+	public static boolean isEnabledBy(String key, ConfigEntry needed) {
+		String choice = ENABLED_BY_CHOICE.get(key);
+		return choice != null ? choice.equals(needed.value().getAsString()) : needed.value().getAsBoolean();
 	}
 
 	public static @Nullable String iconName(String key) {

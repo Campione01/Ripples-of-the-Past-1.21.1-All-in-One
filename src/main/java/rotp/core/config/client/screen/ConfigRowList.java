@@ -653,7 +653,7 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 			JsonElement pending = host.store().pending(key);
 			String needs = ConfigWidgetRules.enabledBy(key);
 			ConfigEntry needed = needs != null ? host.store().entry(needs) : null;
-			enabled = needed == null || needed.value().getAsBoolean();
+			enabled = needed == null || ConfigWidgetRules.isEnabledBy(key, needed);
 			boolean canEdit = host.editable(key);
 			boolean editable = canEdit && enabled;
 			boolean modified = ConfigWidgetRules.isModified(entry);

@@ -165,8 +165,17 @@ public final class EntityCopies {
 	}
 
 	private static boolean isOfOtherMod(@Nullable ResourceLocation type) {
-		return type != null && !type.getNamespace().equals(ResourceLocation.DEFAULT_NAMESPACE)
-				&& !ForeignMotion.awareMod(type.getNamespace());
+		return isModded(type) && !ForeignMotion.awareMod(type.getNamespace());
+	}
+
+	private static boolean isModded(@Nullable ResourceLocation type) {
+		return type != null && !type.getNamespace().equals(ResourceLocation.DEFAULT_NAMESPACE);
+	}
+
+	/** Whether the copy is of a type of this mod or of one that depends on it. */
+	public static boolean isOurs(CompoundTag copy) {
+		ResourceLocation type = ResourceLocation.tryParse(copy.getString(ID));
+		return isModded(type) && !isOfOtherMod(type);
 	}
 
 	/** Whether a new object read from the copy would lack something. While the being lives, it takes the copy back itself. */
@@ -471,6 +480,21 @@ public final class EntityCopies {
 		}
 		else {
 			StandProofHistory.visitStacks(copy, stack -> BlockCopies.eachStack(stack, visit));
+		}
+	}
+
+	/**
+	 * {@link #forEachStack} with what lies in no known place: in any entry of a type of ours, and in what was attached to
+	 * one of the game's own.
+	 */
+	public static void forEachStackAnywhere(CompoundTag copy, ObjIntConsumer<CompoundTag> visit) {
+		if (isOurs(copy)) {
+			BlockCopies.forEachStack(copy, visit);
+			return;
+		}
+		forEachStack(copy, visit);
+		if (!inParts(copy) && !isModded(ResourceLocation.tryParse(copy.getString(ID)))) {
+			StandProofHistory.visitAttached(copy, attached -> BlockCopies.eachStack(attached, visit));
 		}
 	}
 

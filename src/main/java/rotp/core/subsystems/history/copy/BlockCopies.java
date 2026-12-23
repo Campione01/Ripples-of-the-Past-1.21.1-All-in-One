@@ -19,6 +19,7 @@ import rotp.core.mixin.history.BlockEntityHistoryAccessor;
 import rotp.core.subsystems.history.apply.AttachmentRestore;
 import rotp.core.subsystems.history.image.AttachmentHistory;
 import rotp.core.subsystems.history.image.SavedStack;
+import rotp.core.subsystems.history.image.ShownItems;
 import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.util.mod.LogOnce;
 
@@ -34,10 +35,14 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.ChiseledBookShelfBlock;
 import net.minecraft.world.level.block.EntityBlock;
+import net.minecraft.world.level.block.JukeboxBlock;
+import net.minecraft.world.level.block.LecternBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.neoforged.neoforge.attachment.AttachmentHolder;
 
@@ -480,28 +485,51 @@ public final class BlockCopies {
 	}
 
 	/**
-	 * Names everything a copy holds without reading it.
+	 * Names everything a copy holds without reading it; what it only shows ({@link ShownItems}) is not among it.
 	 *
 	 * @param visit gets a stack's saved data, whose own count may be another, and how many there are of it
 	 */
 	public static void forEachStack(CompoundTag copy, ObjIntConsumer<CompoundTag> visit) {
-		if (inParts(copy) && OutsideContents.forEachStack(copy.getCompound(PARTS), visit)) {
+		List<String> held = ShownItems.heldIn(copy);
+		if (!held.isEmpty() && inParts(copy) && OutsideContents.forEachStack(copy.getCompound(PARTS), visit)) {
 			return;
 		}
-		for (String key : copy.getAllKeys()) {
+		for (String key : held) {
 			if (Loss.isContent(key) && !key.equals(COMPONENTS)) {
 				eachStack(copy.get(key), visit);
 			}
 		}
 	}
 
-	static void eachStack(Tag tag, ObjIntConsumer<CompoundTag> visit) {
+	/** The state of a block of the game that shows whether something is in it, for data in which that is another. */
+	public static BlockState stateFor(BlockState state, CompoundTag data) {
+		if (state.getBlock() instanceof JukeboxBlock) {
+			return state.setValue(JukeboxBlock.HAS_RECORD, data.contains("RecordItem"));
+		}
+		if (state.getBlock() instanceof LecternBlock) {
+			return state.setValue(LecternBlock.HAS_BOOK, data.contains("Book"));
+		}
+		if (state.getBlock() instanceof ChiseledBookShelfBlock) {
+			BlockState shown = state;
+			List<BooleanProperty> slots = ChiseledBookShelfBlock.SLOT_OCCUPIED_PROPERTIES;
+			for (int slot = 0; slot < slots.size(); slot++) {
+				int at = slot;
+				shown = shown.setValue(slots.get(slot), data.getList("Items", Tag.TAG_COMPOUND).stream()
+						.anyMatch(book -> ((CompoundTag) book).getByte("Slot") == at));
+			}
+			return shown;
+		}
+		return state;
+	}
+
+	/** {@link #forEachStack} for any saved data. */
+	public static void eachStack(Tag tag, ObjIntConsumer<CompoundTag> visit) {
 		if (tag instanceof CompoundTag compound) {
 			if (SavedStack.is(compound)) {
 				visit.accept(compound, SavedStack.count(compound));
 			}
 			else {
-				compound.getAllKeys().forEach(key -> eachStack(compound.get(key), visit));
+				ShownItems.heldIn(compound).forEach(key -> eachStack(compound.get(key), visit));
 			}
 		}
 		else if (tag instanceof ListTag list) {
@@ -517,7 +545,7 @@ public final class BlockCopies {
 				into.add(stack);
 				return;
 			}
-			for (String key : compound.getAllKeys()) {
+			for (String key : ShownItems.heldIn(compound)) {
 				collectItems(compound.get(key), registries, into);
 			}
 		}

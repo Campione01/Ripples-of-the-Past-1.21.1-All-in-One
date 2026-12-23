@@ -3,6 +3,7 @@ package rotp.core.api.history;
 import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
@@ -13,6 +14,7 @@ import rotp.core.subsystems.history.copy.BlockCopies;
 import rotp.core.subsystems.history.copy.EntityCopies;
 import rotp.core.subsystems.history.copy.Leftovers;
 import rotp.core.subsystems.history.image.EntityImages;
+import rotp.core.subsystems.history.image.ShownItems;
 import rotp.core.subsystems.history.world.InMemoryEntities;
 
 import net.minecraft.core.BlockPos;
@@ -253,6 +255,33 @@ public final class WorldCopies {
 	public static void lay(ServerLevel level, Vec3 at, List<ItemStack> stacks) {
 		requireServerThread(level);
 		Leftovers.lay(level, at, stacks);
+	}
+
+	// ---- what is only shown
+
+	/**
+	 * Names saved data that shows an item nobody can take there: a list of what somebody threw away, a being that looks like
+	 * an item lying there. All that reads as a stack in the data of a block, a being or a player counts as held by it, so a
+	 * history that settles who has what would hand out such an item, or find one missing. Once during mod initialization, on
+	 * any thread.
+	 *
+	 * @param names of entries, at whatever depth they stand (an attachment is saved under its id), and ids of entity or
+	 *              block entity types that hold nothing at all
+	 */
+	public static void nameShownItems(String... names) {
+		for (String name : names) {
+			ShownItems.add(name);
+		}
+	}
+
+	/**
+	 * {@link #nameShownItems} for an entry that others may use for what they really hold.
+	 *
+	 * @param name   of the entry
+	 * @param inside whether it only shows something in the data it stands in directly, which the caller may not change
+	 */
+	public static void nameShownItem(String name, Predicate<CompoundTag> inside) {
+		ShownItems.add(name, inside);
 	}
 
 	private static void requireFor(Entity entity, EntityCopy copy) {

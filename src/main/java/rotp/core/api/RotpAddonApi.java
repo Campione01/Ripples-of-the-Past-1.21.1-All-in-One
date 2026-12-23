@@ -472,7 +472,8 @@ public final class RotpAddonApi {
 	 * Single records of the world (rotp.core.api.history.WorldCopies): a block with everything in it (BlockCopy) or a being
 	 * (EntityCopy) taken and put back, those of other mods included, also where their own saved data is not enough
 	 * (CopyWay); blocks go back in one step with its inverse (WorldCopies#prepareBlocks, BlockRestore).
-	 * RangedMarkSession#changedCopies gives a mark's changed blocks as such records.
+	 * RangedMarkSession#changedCopies gives a mark's changed blocks as such records. WorldCopies#nameShownItems names saved
+	 * data that only shows items, so that nobody is given one.
 	 */
 	public static final String FEATURE_WORLD_COPIES_V1 =
 			"world_copies_v1";
@@ -504,7 +505,9 @@ public final class RotpAddonApi {
 	 * Places that are remembered and written back (rotp.core.api.history.AreaHistory): #note saves a cylinder of blocks
 	 * with who lives there (AreaShape, AreaLabel), #planNote says what writing it back would change and leave now
 	 * (AreaPlan, AreaCounts, AreaRules), AreaPlan#write does it in one tick at the safe point, wholly or not at all, and
-	 * #planUndo undoes such a write later. A write interrupted by a crash is finished at the next start.
+	 * #planUndo undoes such a write later. A write interrupted by a crash is finished at the next start. #remember keeps the
+	 * last seconds of the places near somebody, and #planMoment takes such a place back to one of them; #turnedInto tells it
+	 * who became whom, and StandEffectInstance#targetMadeOf what a being was made of.
 	 * SilentBlocks#listen tells an add-on with a block journal of its own about writes the game does not announce.
 	 */
 	public static final String FEATURE_AREA_HISTORY_V1 =

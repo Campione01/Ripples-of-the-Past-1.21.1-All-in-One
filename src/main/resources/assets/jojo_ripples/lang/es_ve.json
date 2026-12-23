@@ -2743,8 +2743,6 @@
   "jojo_ripples.stand_toggles.key": "Tecla: %s",
   "jojo_ripples.creative_tab.stand_discs": "Discos de Stand",
   "jojo_ripples.creative_tab.clothes": "Ropa",
-  "jojo_ripples.stand_display.classic_outline": "Contorno clásico: %s",
-  "jojo_ripples.stand_display.classic_obstruction": "Obstrucción visual clásica: %s",
   "jojo_ripples.stand_display.own_transparency": "Transparencia del Stand propio: %s%%",
   "jojo_ripples.stand_display.other_transparency": "Transparencia de otros Stands: %s%%",
   "jojo_ripples.stand_display.aura_settings": "Ajustes de aura del Stand",
