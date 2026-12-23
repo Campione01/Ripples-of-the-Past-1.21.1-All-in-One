@@ -1,0 +1,153 @@
+package rotp.core.subsystems.history.area;
+
+import java.util.List;
+
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
+
+import rotp.core.subsystems.history.apply.Recovery;
+import rotp.core.subsystems.history.journal.BlockJournal;
+import rotp.core.subsystems.history.journal.HistoryChunk;
+import rotp.core.subsystems.history.journal.SilentWriteListeners;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.ai.village.poi.PoiTypes;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
+
+/**
+ * Puts the blocks of a delta with their data, and takes them back. While it runs no block reacts and nothing drops.
+ * The same silent writer as in {@link rotp.core.subsystems.history.apply.BlockWork}, without what that one looks up
+ * again for every cell: the planner has answered it already, and a large place has hundreds of thousands of cells.
+ */
+final class AreaBlocks {
+	private final ServerLevel level;
+	private final AreaChunks chunks;
+	private final AreaDelta delta;
+	private final AreaClaims claims;
+	private final StateTraits traits = new StateTraits();
+	private final List<AreaCopies.Made> fills;
+	/** Cells whose block broke with an exception of its own when it was put, filled or taken away. */
+	private final LongSet notTaken = new LongOpenHashSet();
+	/** How far the write has got; a cell or a block entity counts from the moment it is tried. */
+	private int partsTried;
+	private int cellsTried;
+	private int fillsTried;
+
+	AreaBlocks(AreaChange change, AreaClaims claims) {
+		this.chunks = change.chunks();
+		this.level = chunks.level;
+		this.delta = change.delta();
+		this.fills = change.fills();
+		this.claims = claims;
+	}
+
+	/** Throws if a block breaks, but only once all were tried: {@link #notTaken} names all of them then. */
+	void apply() {
+		for (ChunkDelta part : delta.cells()) {
+			partsTried++;
+			cellsTried = 0;
+			LevelChunk chunk = chunks.at(part.chunk);
+			for (int index = 0; index < part.size(); index++) {
+				cellsTried++;
+				BlockPos pos = part.pos(index);
+				BlockState was = part.before(index);
+				BlockState becomes = part.after(index);
+				BlockJournal.recordSilentWrite(chunk, level, pos, was, null);
+				SilentWriteListeners.beforeWrite(level, pos);
+				// a place of the same kind keeps its claims
+				if (traits.of(was).poi() && !PoiTypes.forState(was).equals(PoiTypes.forState(becomes))) {
+					claims.remember(level, pos);
+				}
+				try {
+					put(chunk, pos, was, becomes);
+				}
+				catch (RuntimeException exception) {
+					// only a block that holds something runs code of its own here
+					if (!was.hasBlockEntity() && !becomes.hasBlockEntity()) {
+						throw exception;
+					}
+					refused(pos, becomes.hasBlockEntity() ? becomes : was, exception);
+				}
+			}
+		}
+		for (AreaCopies.Made fill : fills) {
+			fillsTried++;
+			if (!notTaken.contains(fill.pos().asLong())) {
+				try {
+					fill.put();
+				}
+				catch (RuntimeException exception) {
+					refused(fill.pos(), fill.block().getBlockState(), exception);
+				}
+			}
+		}
+		if (!notTaken.isEmpty()) {
+			throw new IllegalStateException(notTaken.size() + " blocks broke when they were put or taken away");
+		}
+	}
+
+	private void refused(BlockPos pos, BlockState state, RuntimeException why) {
+		notTaken.add(pos.asLong());
+		AreaCopies.reportOnce(state.getBlock(), "broke when it was put or taken away, and what stands there is left", why);
+	}
+
+	/** By packed position; empty unless {@link #apply} failed for them. */
+	LongSet notTaken() {
+		return notTaken;
+	}
+
+	private void put(LevelChunk chunk, BlockPos pos, BlockState now, BlockState becomes) {
+		if (((HistoryChunk) chunk).jojo_ripples$setBlockStateSilently(pos, becomes) != now
+				|| chunk.getBlockState(pos) != becomes) {
+			throw new IllegalStateException("Could not put " + becomes + " at " + pos + ", where " + now + " was expected");
+		}
+		if (traits.of(now).poi() || traits.of(becomes).poi()) {
+			level.onBlockStateChange(pos, now, becomes);
+		}
+		level.getPathTypeCache().invalidate(pos);
+	}
+
+	/** Back from wherever the write stopped, the last cell first. */
+	void undo() {
+		Recovery recovery = new Recovery();
+		for (int number = partsTried - 1; number >= 0; number--) {
+			ChunkDelta part = delta.cells().get(number);
+			LevelChunk chunk = chunks.at(part.chunk);
+			for (int index = (number == partsTried - 1 ? cellsTried : part.size()) - 1; index >= 0; index--) {
+				BlockPos pos = part.pos(index);
+				BlockState was = part.before(index);
+				BlockState now = chunk.getBlockState(pos);
+				if (now != was) {
+					recovery.attempt(() -> {
+						put(chunk, pos, now, was);
+						giveData(chunk, pos);
+					});
+				}
+				else if (was.hasBlockEntity() && chunk.getBlockEntity(pos) == null) {
+					// it broke halfway through being taken away
+					recovery.attempt(() -> giveData(chunk, pos));
+				}
+			}
+		}
+		for (int number = fillsTried - 1; number >= 0; number--) {
+			AreaCopies.Made fill = fills.get(number);
+			// where the block itself did not change, this is still in it, or nothing if it could not be put
+			if (fill.isThere() || fill.chunk().getBlockEntity(fill.pos()) == null) {
+				recovery.attempt(() -> giveData(fill.chunk(), fill.pos()));
+			}
+		}
+		partsTried = 0;
+		fillsTried = 0;
+		recovery.throwIfFailed();
+	}
+
+	private void giveData(LevelChunk chunk, BlockPos pos) {
+		CompoundTag before = delta.dataBefore().get(pos.asLong());
+		if (before != null) {
+			AreaCopies.putBack(chunk, pos, before);
+		}
+	}
+}

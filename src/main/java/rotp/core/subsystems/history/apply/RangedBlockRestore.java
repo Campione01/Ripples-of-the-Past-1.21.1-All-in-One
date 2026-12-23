@@ -118,7 +118,8 @@ public final class RangedBlockRestore implements BlockRestore {
 		}
 		for (Work step : work) {
 			if (step.image() != null) {
-				BlockWork.restoreBlockEntities(level, step.chunk(), step.image(), blockEntityUndo, blockEntityCounts);
+				BlockWork.restoreBlockEntities(level, step.chunk(), step.image(), blockEntityUndo, blockEntityCounts,
+						false);
 			}
 		}
 		applied = true;

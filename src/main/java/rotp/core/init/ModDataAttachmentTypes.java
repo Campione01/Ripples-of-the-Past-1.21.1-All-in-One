@@ -309,4 +309,11 @@ public final class ModDataAttachmentTypes {
 	public static final Supplier<AttachmentType<Long>> HISTORY_PATCH_SEQ = ATTACHMENT_TYPES.register("history_patch_seq",
 			() -> AttachmentType.builder(() -> 0L).serialize(Codec.LONG).build());
 
+	/**
+	 * The number of the last area write of the world-history service in a chunk. Saved with the chunk's blocks, so after
+	 * a crash it tells which writes the chunk was saved with.
+	 */
+	public static final Supplier<AttachmentType<Long>> HISTORY_AREA_SEQ = ATTACHMENT_TYPES.register("history_area_seq",
+			() -> AttachmentType.builder(() -> 0L).serialize(Codec.LONG).build());
+
 }
