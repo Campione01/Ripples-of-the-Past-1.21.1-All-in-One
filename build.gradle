@@ -1202,6 +1202,15 @@ tasks.register('standHudOxygenSmokeTest', JavaExec) {
     args 'oxygen'
 }
 
+tasks.register('borrowedAbilityNameSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Verifies that an ability held from another Stand is named by its own Stand\'s skin.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.client.standskin.StandSkinIndexSmokeTest'
+    args 'borrowed'
+}
+
 tasks.register('jojoConfigAssignmentFeedbackSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies that a dedicated console is told the world-relative assignment file after /jojoconfig changes it.'
@@ -1789,6 +1798,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('standOxygenTankHudSmokeTest')
     dependsOn tasks.named('standHudMountSmokeTest')
     dependsOn tasks.named('standHudOxygenSmokeTest')
+    dependsOn tasks.named('borrowedAbilityNameSmokeTest')
     dependsOn tasks.named('soulClientFlowSmokeTest')
     dependsOn tasks.named('jojoConfigAssignmentFeedbackSmokeTest')
     dependsOn tasks.named('sewingScreenFitSmokeTest')

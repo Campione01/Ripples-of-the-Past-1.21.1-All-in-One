@@ -343,6 +343,7 @@ public class PacketsRegister {
 		registerPacket(registrar, PayloadRegistrar::playToClient, new RPSGameStatePacket.Handler(JojoMod.resLoc("rps_game_state")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new RPSOpponentPickThoughtsPacket.Handler(JojoMod.resLoc("rps_opponent_pick_thoughts")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new rotp.core.impl.stands.boyiiman.BoyIIManTheftSyncPacket.Handler(JojoMod.resLoc("boy_ii_man_theft")));
+		registerPacket(registrar, PayloadRegistrar::playToClient, new rotp.core.impl.stands.boyiiman.BoyIIManAbilityMessagePacket.Handler(JojoMod.resLoc("boy_ii_man_ability_message")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new rotp.core.mrpresident.MrPresidentShakePacket.Handler(JojoMod.resLoc("mr_president_shake")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new TrSyncStandOffsetPacket.Handler(JojoMod.resLoc("standoffset")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new TrSetGrabbedEntityPacket.Handler(JojoMod.resLoc("grab")));
