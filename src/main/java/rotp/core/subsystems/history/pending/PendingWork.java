@@ -116,9 +116,7 @@ public final class PendingWork {
 		if (store == null || !store.hasTombstone(entity.getUUID()) || StandProofHistory.hasProtectedContents(entity)) {
 			return false;
 		}
-		CompoundTag persistent = entity.getPersistentData();
-		long stamp = persistent.contains(EntityImages.STAMP) ? persistent.getLong(EntityImages.STAMP) : -1L;
-		boolean stale = store.stops(entity.getUUID(), stamp);
+		boolean stale = store.stops(entity.getUUID(), EntityImages.stampOf(entity));
 		if (stale && store.tombstoneCount() == 0) {
 			PendingStore.refreshFlags(server);
 		}

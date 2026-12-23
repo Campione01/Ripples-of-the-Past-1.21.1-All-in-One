@@ -91,6 +91,22 @@ public final class EntityImages {
 		return -1L;
 	}
 
+	/** The stamp an entity carries, or -1. */
+	public static long stampOf(Entity entity) {
+		CompoundTag persistent = entity.getPersistentData();
+		return persistent.contains(STAMP, Tag.TAG_LONG) ? persistent.getLong(STAMP) : -1L;
+	}
+
+	/** Writes the number of the rewind that made an entity on it; below zero it carries none. */
+	public static void stamp(Entity entity, long epoch) {
+		if (epoch >= 0L) {
+			entity.getPersistentData().putLong(STAMP, epoch);
+		}
+		else {
+			entity.getPersistentData().remove(STAMP);
+		}
+	}
+
 	/** Whether saved data and an image are the same entity state. The stamp is not part of the state. */
 	public static boolean same(EntityImage image, EntityImage current, CompoundTag currentSaved) {
 		if (!image.dimension().equals(current.dimension())) {
@@ -141,7 +157,7 @@ public final class EntityImages {
 		CompoundTag present = current != null && epoch >= 0L ? current.data().decode() : null;
 		CompoundTag saved = epoch >= 0L ? dataToReturn(image, present, lastKeptAttachments, level.registryAccess())
 				: image.data().decode();
-		EntityCopies.Made made = EntityCopies.make(saved, level);
+		EntityCopies.Made made = EntityCopies.make(saved, level, epoch >= 0L);
 		if (made == null) {
 			return null;
 		}
@@ -151,7 +167,7 @@ public final class EntityImages {
 			over.addAll(EntityCopies.handOn(entity, StandProofHistory.withoutPlace(present, level.registryAccess())));
 		}
 		if (epoch >= 0L) {
-			entity.getPersistentData().putLong(STAMP, epoch);
+			stamp(entity, epoch);
 		}
 		return entity;
 	}

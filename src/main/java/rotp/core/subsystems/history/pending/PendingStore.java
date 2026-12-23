@@ -268,6 +268,13 @@ public final class PendingStore extends SavedData {
 		}
 	}
 
+	/** The number a copy of the entity has to carry so that it may load; null while any may. */
+	@Nullable
+	public Long epochOf(UUID uuid) {
+		Tombstone tombstone = tombstones.get(uuid);
+		return tombstone != null ? tombstone.epoch() : null;
+	}
+
 	public boolean hasTombstone(UUID uuid) {
 		return tombstones.containsKey(uuid);
 	}
