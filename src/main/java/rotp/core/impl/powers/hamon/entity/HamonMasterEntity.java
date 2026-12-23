@@ -10,6 +10,7 @@ import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.hamon.HamonSkillDefinition;
 import rotp.core.impl.powers.hamon.HamonUtil;
 import rotp.core.impl.powers.hamon.ModHamonSkills;
+import rotp.core.subsystems.entity_playerwrapper.EntityAsPlayerWrapper;
 
 import net.minecraft.world.DifficultyInstance;
 import net.minecraft.world.InteractionHand;
@@ -47,7 +48,8 @@ public class HamonMasterEntity extends Mob implements Npc {
 
 	@Override
 	public InteractionResult mobInteract(Player player, InteractionHand hand) {
-		if (hand == InteractionHand.MAIN_HAND) {
+		// what borrowed hands learn is gone with them
+		if (hand == InteractionHand.MAIN_HAND && !(player instanceof EntityAsPlayerWrapper)) {
 			PlayerPower.getPowerData(this, ModPlayerPowers.HAMON).ifPresent(hamon ->
 					HamonUtil.interactWithHamonTeacher(level(), player, this, hamon));
 		}

@@ -42,6 +42,7 @@ import rotp.core.subsystems.history.world.LoadedChunks;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -99,6 +100,7 @@ import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.items.IItemHandler;
+import net.neoforged.neoforge.items.ItemStackHandler;
 
 /**
  * What another mod's block or creature keeps through a rewind, and through {@link WorldCopies}, when its saved data is not
@@ -583,6 +585,58 @@ public final class HistoryCopyGameTests {
 					+ ", lying " + lying(scene));
 			helper.succeed();
 		});
+	}
+
+	// The add-ons hand in what a creature is now as the game saves it, and that does not name its kind. What lies in its pack
+	// is in it all the same. Only one that names another kind is another carrier.
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH + "own_form_unnamed")
+	public static void aProofItemStaysInAPackThatDoesNotNameItsCarrier(GameTestHelper helper) {
+		Runnable restoreTags = StandProofGameTests.bindTestTag(Items.ECHO_SHARD);
+		try {
+			HolderLookup.Provider registries = helper.getLevel().registryAccess();
+			ItemStack diamonds = new ItemStack(Items.DIAMOND, 5);
+			ItemStack shard = new ItemStack(Items.ECHO_SHARD);
+			String marked = HistoryDoubles.NAMESPACE + ":carrier";
+			String another = HistoryDoubles.NAMESPACE + ":another_carrier";
+			List<String> wrong = new ArrayList<>();
+			for (String now : new String[] {"", marked, another}) {
+				for (boolean turned : new boolean[] {false, true}) {
+					CompoundTag image = carrier(registries, marked, diamonds, ItemStack.EMPTY);
+					CompoundTag current = carrier(registries, now, ItemStack.EMPTY, shard);
+					List<ItemStack> over = new ArrayList<>();
+					if (turned) {
+						StandProofHistory.turnBack(image, current, registries, over);
+					}
+					else {
+						StandProofHistory.restoreSlots(image, current, registries, over);
+					}
+					ItemStackHandler pack = new ItemStackHandler();
+					pack.deserializeNBT(registries, image.getCompound("pack"));
+					note(wrong, over.isEmpty() && ItemStack.matches(pack.getStackInSlot(0), diamonds)
+							&& ItemStack.matches(pack.getStackInSlot(1), now.equals(another) ? ItemStack.EMPTY : shard),
+							(turned ? "turnBack" : "restoreSlots") + ", now \"" + now + "\": " + slots(pack) + over);
+				}
+			}
+			helper.assertTrue(wrong.isEmpty(), "a proof item is gone from whoever has it, or came to another: " + wrong);
+		}
+		finally {
+			restoreTags.run();
+		}
+		helper.succeed();
+	}
+
+	/** The saved data of another mod's creature with a pack of its own; without a name it does not say what it is. */
+	private static CompoundTag carrier(HolderLookup.Provider registries, String id, ItemStack... held) {
+		ItemStackHandler pack = new ItemStackHandler(held.length);
+		for (int slot = 0; slot < held.length; slot++) {
+			pack.setStackInSlot(slot, held[slot].copy());
+		}
+		CompoundTag saved = new CompoundTag();
+		if (!id.isEmpty()) {
+			saved.putString("id", id);
+		}
+		saved.put("pack", pack.serializeNBT(registries));
+		return saved;
 	}
 
 	// No saved data says what lies on a cursor or in the crafting grid. What somebody took out of a chest since the mark is

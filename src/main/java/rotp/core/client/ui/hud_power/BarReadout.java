@@ -11,10 +11,11 @@ import rotp.core.config.client.HudBarNumbers;
 
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.network.chat.Component;
 
 /**
- * The number beside a HUD bar: "cur/max", the value in its state's tone and "/max" in grey, in the vanilla font with its
+ * The number beside a HUD bar: "cur/max", the value in its state's tone and "/max" in grey, in the vanilla font with a
  * shadow and no box; "INF" in resolve mode. In the R775 look the value is white, and red while a quarter or less is left;
  * where an add-on shows a number in the classic look too, it keeps the tones that also follow what the value does.
  */
@@ -30,7 +31,11 @@ public final class BarReadout {
 	public static final int REGEN_STAMINA = 0x8FF596;
 	public static final int REGEN_SPIN = 0xFFE46B;
 	static final int NORMAL_VALUE = 0xFFFFFF;
-	static final int DENOMINATOR = 0xC2C8D4;
+	static final int DENOMINATOR = 0xD0D4DC;
+	/** ARGB, under the R775 look's numbers: the font's own shadow is too light for grey and gold on sand and a bright sky. */
+	static final int SHADOW = 0xF214161E;
+	/** The font's own distance from a shadow to its letters. */
+	private static final float OVER_SHADOW = 0.03F;
 	static final int CLASSIC_VALUE = 0xE8ECF0;
 	static final int CLASSIC_DENOMINATOR = 0x8E96A4;
 	static final int LOW_VALUE = 0xFF6666;
@@ -178,14 +183,32 @@ public final class BarReadout {
 			return;
 		}
 		float opacity = alpha / 255.0F;
+		boolean classic = UiLook.classic();
 		if (tone == Tone.INFINITE) {
-			guiGraphics.drawString(font, infinite(), x, y, ARGB.color(opacity, INFINITE_VALUE), true);
+			draw(guiGraphics, font, infinite(), x, y, INFINITE_VALUE, opacity, classic);
 			return;
 		}
-		boolean classic = UiLook.classic();
 		String number = value(value);
-		guiGraphics.drawString(font, number, x, y, ARGB.color(opacity, valueColor(tone, regenRgb, classic)), true);
-		guiGraphics.drawString(font, denominator(max), x + font.width(number), y,
-				ARGB.color(opacity, denominatorColor(tone, classic)), true);
+		draw(guiGraphics, font, Component.literal(number), x, y, valueColor(tone, regenRgb, classic), opacity, classic);
+		draw(guiGraphics, font, Component.literal(denominator(max)), x + font.width(number), y,
+				denominatorColor(tone, classic), opacity, classic);
+	}
+
+	private static void draw(GuiGraphics guiGraphics, Font font, Component text, int x, int y, int rgb, float opacity,
+			boolean classic) {
+		if (classic) {
+			guiGraphics.drawString(font, text, x, y, ARGB.color(opacity, rgb), true);
+			return;
+		}
+		// the font darkens a shadow to a quarter of the colour it is given
+		Font.StringRenderOutput shadow = font.new StringRenderOutput(guiGraphics.bufferSource(), x, y,
+				ARGB.color(opacity * (SHADOW >>> 24) / 255.0F, (SHADOW & 0xFFFFFF) * 4), true,
+				guiGraphics.pose().last().pose(), Font.DisplayMode.NORMAL, LightTexture.FULL_BRIGHT);
+		text.getVisualOrderText().accept(shadow);
+		shadow.finish(0, x);
+		guiGraphics.pose().pushPose();
+		guiGraphics.pose().translate(0, 0, OVER_SHADOW);
+		guiGraphics.drawString(font, text, x, y, ARGB.color(opacity, rgb), false);
+		guiGraphics.pose().popPose();
 	}
 }

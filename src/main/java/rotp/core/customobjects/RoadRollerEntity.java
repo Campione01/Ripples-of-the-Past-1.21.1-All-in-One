@@ -7,6 +7,8 @@ import javax.annotation.Nullable;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.init.ModSoundEvents;
+import rotp.core.powersystem.standpower.StandUtil;
+import rotp.core.subsystems.entity_playerwrapper.EntityAsPlayerWrapper;
 import rotp.core.subsystems.timestop.TimeStopVehicles;
 import rotp.core.util.functions.DamageUtil;
 
@@ -48,9 +50,11 @@ public class RoadRollerEntity extends Entity {
 		super(entityType, level);
 	}
 
+	/** Once broken it explodes early if its owner is far enough away. What a Stand's hands put down is its user's; null: nobody's. */
 	public void setOwner(@Nullable Entity entity) {
-		this.owner = entity;
-		this.ownerId = entity != null ? entity.getUUID() : null;
+		Entity body = entity instanceof EntityAsPlayerWrapper hands ? hands.getEntity() : entity;
+		this.owner = body instanceof LivingEntity being ? StandUtil.getStandUser(being) : body;
+		this.ownerId = owner != null ? owner.getUUID() : null;
 	}
 
 	@Override
