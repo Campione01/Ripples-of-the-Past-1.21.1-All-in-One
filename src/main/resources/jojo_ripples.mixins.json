@@ -279,6 +279,7 @@
 	"client.gui.ConfigSectionScreenAccessor",
 	"client.gui.ConfigSectionResetConfirmMixin",
 	"client.gui.ConfigListResetConfirmMixin",
+	"client.gui.ConfigSectionCommentMixin",
 	"client.particle.LevelRendererParticleInvoker",
 	"client.v1_21_4_stuff.Model_1_21_2plus_Mixin",
 	"client.entityglow.EntityGlowMixin",
