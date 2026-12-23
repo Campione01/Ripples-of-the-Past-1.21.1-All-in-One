@@ -21,6 +21,7 @@ import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.ServerDuplicateCounter;
 import rotp.core.subsystems.StoryPart;
+import rotp.core.subsystems.entity_playerwrapper.EntityAsPlayerWrapper;
 import rotp.core.util.functions.ItemUtil;
 
 import net.minecraft.ChatFormatting;
@@ -153,6 +154,10 @@ public class StandDiscItem extends Item {
 	public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
 		ItemStack discItem = player.getItemInHand(hand);
 		if (!level.isClientSide()) {
+			// hands that only pose as a player are gone after the click, and the Stand would be with them
+			if (player instanceof EntityAsPlayerWrapper) {
+				return refuse(player, discItem, Component.translatable("jojo.disc.cannot_use"));
+			}
 			StandWrittenOnDisc discStand = discItem.get(ModItemDataComponents.DISC_STAND.get());
 			if (discStand == null || !discStand.isValid()) {
 				return refuse(player, discItem, Component.translatable("jojo.disc.empty"));

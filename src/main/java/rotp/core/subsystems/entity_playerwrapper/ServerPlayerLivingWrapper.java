@@ -36,6 +36,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.inventory.PlayerEnderChestContainer;
 import net.minecraft.world.item.ItemCooldowns;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.common.util.FakePlayer;
@@ -46,12 +47,17 @@ import net.neoforged.neoforge.common.util.FakePlayer;
  * Friendship ended with object-oriented programming.
  */
 public class ServerPlayerLivingWrapper extends FakePlayer implements EntityAsPlayerWrapper {
-	/** One for all of them: the server keeps statistics and advancements of every profile it ever saw until it stops. */
+	/**
+	 * For hands with no player behind them, one for all: the server keeps statistics and advancements of every profile it
+	 * ever saw until it stops.
+	 */
 	private static final UUID PROFILE_ID = UUID.nameUUIDFromBytes((JojoMod.MOD_ID + ":living_wrapper").getBytes(StandardCharsets.UTF_8));
 
 	public static ServerPlayerLivingWrapper create(LivingEntity actualEntity, @Nullable ServerPlayer playerStandUser) {
 		ServerLevel level = (ServerLevel) (actualEntity.level());
-		GameProfile gameProfile = new GameProfile(PROFILE_ID, actualEntity.getName().getString());
+		// what another mod keeps by profile is then that player's own, not one store for the hands of everybody
+		UUID profileId = playerStandUser != null ? playerStandUser.getUUID() : PROFILE_ID;
+		GameProfile gameProfile = new GameProfile(profileId, actualEntity.getName().getString());
 		ServerPlayerLivingWrapper fakePl = new ServerPlayerLivingWrapper(actualEntity, playerStandUser, 
 				level, gameProfile);
 
@@ -148,9 +154,19 @@ public class ServerPlayerLivingWrapper extends FakePlayer implements EntityAsPla
 		return actualEntity != null ? actualEntity.getItemBySlot(slot) : ItemStack.EMPTY;
 	}
 
+	/** What the body does not take falls at its feet. */
 	@Override
 	public void setItemSlot(EquipmentSlot slot, ItemStack item) {
 		actualEntity.setItemSlot(slot, item);
+		if (getItemBySlot(slot) != item) {
+			leaveBehind(item);
+		}
+	}
+
+	/** A Stand wears nothing: a helmet it uses stays in its hand. */
+	@Override
+	public boolean canUseSlot(EquipmentSlot slot) {
+		return actualEntity.canUseSlot(slot);
 	}
 	
 	/** The stacks the inventory was given, by the slot of the entity they came from. */
@@ -298,6 +314,12 @@ public class ServerPlayerLivingWrapper extends FakePlayer implements EntityAsPla
 	@Override
 	public ItemCooldowns getCooldowns() {
 		return playerStandUser != null ? playerStandUser.getCooldowns() : super.getCooldowns();
+	}
+
+	/** Its player's own: what is put into the one the wrapper brings along would be gone with the wrapper. */
+	@Override
+	public PlayerEnderChestContainer getEnderChestInventory() {
+		return playerStandUser != null ? playerStandUser.getEnderChestInventory() : super.getEnderChestInventory();
 	}
 
 

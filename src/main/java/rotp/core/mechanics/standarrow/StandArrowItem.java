@@ -37,6 +37,7 @@ import rotp.core.powersystem.standpower.StandUtil.StandRandomPoolFilter;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.StoryPart;
+import rotp.core.subsystems.entity_playerwrapper.EntityAsPlayerWrapper;
 import rotp.core.subsystems.uniqueness.StandUniqueness;
 import rotp.core.util.functions.DamageUtil;
 import rotp.core.util.functions.MathUtil;
@@ -233,7 +234,7 @@ public class StandArrowItem extends ArrowItem implements ProjectileItem {
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand usedHand) {
         ItemStack arrowItem = player.getItemInHand(usedHand);
 
-        if (!level.isClientSide()) {
+        if (!level.isClientSide() && !refusesBorrowedHands(player)) {
         	boolean pierced = StandArrowItem.onPiercedByArrow(player, arrowItem, level, Optional.of(player));
         	if (pierced) {
         		if (!StandArrowItem.isInvulnerable(player)) {
@@ -251,6 +252,18 @@ public class StandArrowItem extends ArrowItem implements ProjectileItem {
         	}
         }
         return InteractionResultHolder.fail(arrowItem);
+    }
+
+    /**
+     * Whether these are the hands of a Stand or of a creature that somebody steers, which awaken nobody: that somebody has a
+     * Stand already, and is told so.
+     */
+    static boolean refusesBorrowedHands(Player player) {
+        if (!(player instanceof EntityAsPlayerWrapper)) {
+            return false;
+        }
+        player.displayClientMessage(Component.translatable("jojo.chat.message.already_have_stand"), true);
+        return true;
     }
 
     public static boolean onPiercedByArrow(Entity target, ItemStack arrowItem, Level level, Optional<Entity> arrowShooter) {

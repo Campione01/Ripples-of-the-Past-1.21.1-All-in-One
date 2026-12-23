@@ -28,8 +28,10 @@ import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
 import rotp.core.gametest.StandHandsTrackingGameTests.RecordingConnection;
 import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.init.ModItems;
 import rotp.core.init.ModSpecialActions;
 import rotp.core.init.power.ModStandAbilities;
+import rotp.core.mechanics.standdisc.StandDiscItem;
 import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
@@ -74,6 +76,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerLevel;
@@ -466,6 +469,67 @@ public final class StandItemUseGameTests {
 				level.setBlockAndUpdate(pos, before);
 				level.setBlockAndUpdate(pos.above(), above);
 				level.getEntitiesOfClass(ItemEntity.class, scene.stand.getBoundingBox().inflate(4)).forEach(ItemEntity::discard);
+			}
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty")
+	public static void anEnderChestAStandOpensIsItsUsersOwn(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper, "StandEnderChest")) {
+			var level = scene.level();
+			BlockPos pos = BlockPos.containing(scene.stand.getEyePosition()).south();
+			var before = level.getBlockState(pos);
+			var above = level.getBlockState(pos.above());
+			PlayerExternalContainers menus = PlayerExternalContainers.get(scene.user);
+			int handsId = menus.openMenu(StandHandsContainerMenu.createServerSide(scene.stand), null).orElseThrow();
+			try {
+				level.setBlockAndUpdate(pos.above(), Blocks.AIR.defaultBlockState());
+				level.setBlockAndUpdate(pos, Blocks.ENDER_CHEST.defaultBlockState());
+				scene.equipBlocks(3);
+				scene.click(1, new BlockHitResult(Vec3.atCenterOf(pos), Direction.NORTH, pos, false));
+				var chest = scene.user.containerMenu;
+				helper.assertTrue(chest != scene.user.inventoryMenu, "Fixture: the Stand did not open the ender chest");
+				PlayerExternalContainers.click(menus.getContainer(handsId), 0, 0, ModdedContainerClickType.PICKUP, scene.user);
+				PlayerExternalContainers.click(chest, 0, 0, ModdedContainerClickType.PICKUP, scene.user);
+				ItemStack kept = scene.user.getEnderChestInventory().getItem(0);
+				helper.assertTrue(kept.is(Items.COBBLESTONE) && kept.getCount() == 3 && scene.stand.getMainHandItem().isEmpty(),
+						"What the Stand put in must be in its user's ender chest; there " + kept + ", in the Stand's hand "
+								+ scene.stand.getMainHandItem());
+
+				Vec3 at = scene.user.position();
+				scene.user.setPos(at.add(20, 0, 0));
+				boolean openForTheStand = chest.stillValid(scene.user);
+				scene.user.setPos(at);
+				scene.power.getPowerType().forceUnsummon(scene.user, scene.power);
+				helper.assertTrue(openForTheStand && !chest.stillValid(scene.user),
+						"It must stay open while the Stand is there, wherever its user is, and close with the recall; open before "
+								+ openForTheStand);
+			}
+			finally {
+				menus.closeMenu(handsId);
+				scene.user.closeContainer();
+				level.setBlockAndUpdate(pos, before);
+				level.setBlockAndUpdate(pos.above(), above);
+			}
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty")
+	public static void whatOnlyAPlayerPutsOnOrTakesInStaysInTheStandsHand(GameTestHelper helper) {
+		ItemStack cap = ModItems.CLOTHES_BASE_ITEM.get().showcasePiece(helper.getLevel().registryAccess()
+				.registryOrThrow(JojoRegistries.CLOTHES_SETS_REG_KEY).getHolderOrThrow(
+						ResourceKey.create(JojoRegistries.CLOTHES_SETS_REG_KEY, JojoMod.resLoc("jotaro_p3_anime"))));
+		ItemStack disc = StandDiscItem.withStand(new StandInstance(
+				JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc("the_world"))));
+		try (Scene scene = new Scene(helper, "StandWears")) {
+			long generation = 0;
+			for (ItemStack given : List.of(new ItemStack(Items.IRON_HELMET), cap, disc, ModItems.STAND_ARROW_SHARD.toStack())) {
+				scene.stand.setItemSlot(EquipmentSlot.MAINHAND, given.copy());
+				scene.click(++generation);
+				helper.assertTrue(ItemStack.matches(scene.stand.getMainHandItem(), given),
+						"The Stand used up " + given + "; in its hand " + scene.stand.getMainHandItem());
 			}
 		}
 		helper.succeed();

@@ -46,7 +46,7 @@ public class StandArrowShardItem extends Item {
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand usedHand) {
         ItemStack shard = player.getItemInHand(usedHand);
 
-        if (!level.isClientSide() && !StandUtil.isEntityStandUser(player)) {
+        if (!level.isClientSide() && !StandArrowItem.refusesBorrowedHands(player) && !StandUtil.isEntityStandUser(player)) {
         	boolean pierced = StandArrowItem.onPiercedByArrow(player, shard, level, Optional.of(player));
         	if (pierced) {
         		if (!StandArrowItem.isInvulnerable(player)) {
