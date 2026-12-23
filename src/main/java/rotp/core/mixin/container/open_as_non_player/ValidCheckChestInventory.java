@@ -38,7 +38,7 @@ public abstract class ValidCheckChestInventory extends BlockEntity implements Co
 					boolean entityIsInRange;
 					Level level = this.getLevel();
 					BlockPos blockPos = this.getBlockPos();
-					if (level == null || level.getBlockEntity(blockPos) != this) {
+					if (level == null || level.getBlockEntity(blockPos) != this || actualEntity.isRemoved()) {
 						entityIsInRange = false;
 					}
 					else {

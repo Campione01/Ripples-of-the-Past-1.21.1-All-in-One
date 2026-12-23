@@ -112,12 +112,15 @@ import rotp.core.subsystems.entity_externalcontainer.packet.ExternalContainerSyn
 import rotp.core.subsystems.entity_grab.TrSetGrabbedEntityPacket;
 import rotp.core.subsystems.entity_possessionv2.TrPossessEntityPacket;
 import rotp.core.subsystems.entity_puppetcontrol.SetClientControllerPacket;
+import rotp.core.subsystems.entity_puppetcontrol.client.SteeredBodyRestPacket;
 import rotp.core.subsystems.entity_puppetcontrol.client.mob.ClControlledMobCommandPacket;
 import rotp.core.subsystems.entity_puppetcontrol.client.mob.ClMobControlMovementPacket;
+import rotp.core.subsystems.entity_puppetcontrol.player.SteeredPlayerKeysPacket;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.subsystems.entity_puppetcontrol.client.stand.ClStandManualMovementPacket;
 import rotp.core.subsystems.movement_input_sync.ClPlayerMovementInputPacket;
 import rotp.core.subsystems.movement_input_sync.TrPlayerMovementInputPacket;
+import rotp.core.subsystems.playersteering.OwnKeysPacket;
 import rotp.core.subsystems.entity_useitem.ClStandClickPacket;
 import rotp.core.subsystems.itemtracking.TrackedItemPacket;
 import rotp.core.impl.stands.crazydiamond.brokenblocks.BrokenChunkBlocksPacket;
@@ -190,6 +193,9 @@ public class PacketsRegister {
 	// 39: the synced common config carries strictMeleeStandDistance and limitMeleeStandReach.
 	// 40: a soul spawns with its ground anchor, ascent yaw and slant (SoulEntity spawn data).
 	// 41: a follower's panel opens with the ids of its worn slots (FollowerMenu).
+	// 41: a steered creature's keys come with every step and its buttons are commands of their own; serverbound
+	// steered_player_keys and held_player_keys, clientbound steered_body_rest and the held_player_state attachment (a mind
+	// in a player's body); Hierophant Green's puppet effect syncs how firmly it holds on.
 	// NetworkProtocolFingerprintSmokeTest pins this version to the fingerprint of the wire code.
 	public static final String NETWORK_PROTOCOL_VERSION = "41";
 
@@ -237,6 +243,7 @@ public class PacketsRegister {
 		registerPacket(registrar, PayloadRegistrar::playToServer, new StandManualInput.VariationKeyPacket.Handler());
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClMobControlMovementPacket.Handler(JojoMod.resLoc("clmobctrlmove")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClControlledMobCommandPacket.Handler(JojoMod.resLoc("clmobitemslot")));
+		registerPacket(registrar, PayloadRegistrar::playToServer, new SteeredPlayerKeysPacket.Handler(JojoMod.resLoc("steered_player_keys")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClStandClickPacket.Handler(JojoMod.resLoc("clstandclick")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClDebugCommandPacket.Handler(JojoMod.resLoc("cldebug")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClStandItemInputPacket.Handler(JojoMod.resLoc("clstanditem")));
@@ -250,6 +257,7 @@ public class PacketsRegister {
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClPhotoSaveDataPacket.Handler(JojoMod.resLoc("clphotosave")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClPhotoRequestPacket.Handler(JojoMod.resLoc("clphotorequest")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClPlayerMovementInputPacket.Handler(JojoMod.resLoc("clmovinput")));
+		registerPacket(registrar, PayloadRegistrar::playToServer, new OwnKeysPacket.Handler(JojoMod.resLoc("held_player_keys")));
 		// OFFMENUS: the cartography table's explorer map mode
 		registerPacket(registrar, PayloadRegistrar::playToServer, new rotp.core.mechanics.explorer_map_creation.ClExplorerMapModePacket.Handler(JojoMod.resLoc("clmaptable")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new rotp.core.mechanics.explorer_map_creation.ClExplorerMapDataPacket.Handler(JojoMod.resLoc("clmapdata")));
@@ -342,6 +350,7 @@ public class PacketsRegister {
 		registerPacket(registrar, PayloadRegistrar::playToClient, new TrDirectEntityDataPacket.Handler(JojoMod.resLoc("directdata")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new TrDirectEntityPosPacket.Handler(JojoMod.resLoc("directpos")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new SetClientControllerPacket.Handler(JojoMod.resLoc("ctrltarget")));
+		registerPacket(registrar, PayloadRegistrar::playToClient, new SteeredBodyRestPacket.Handler(JojoMod.resLoc("steered_body_rest")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new TrPossessEntityPacket.Handler(JojoMod.resLoc("possess")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new CustomExplosionPacket.Handler(JojoMod.resLoc("expl")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new BrokenBlocksParticlesAndSoundsPacket.Handler(JojoMod.resLoc("blbreak")));

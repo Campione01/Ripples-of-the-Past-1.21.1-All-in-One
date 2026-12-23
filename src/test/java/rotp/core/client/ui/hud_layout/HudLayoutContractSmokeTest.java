@@ -738,7 +738,9 @@ public final class HudLayoutContractSmokeTest {
 		// the classic look's official bar is 182 wide (StandExpBar.CLASSIC_WIDTH)
 		specs.add(spec(CoreHudLayout.STAND_EXP, frame -> CoreHudLayout.standExp(frame, look), stand));
 		// both looks draw it: the official port has no soul timer, so there is no classic variant (ControllerSoul.showsSoulTimer)
-		specs.add(spec(CoreHudLayout.SOUL_TIMER, CoreHudLayout::soulTimer, () -> now.xp() == Xp.SOUL));
+		// a puppet's timer is the same gauge in the same slot and never shows with it: the two take turns with the main arm
+		specs.add(spec(CoreHudLayout.SOUL_TIMER, CoreHudLayout::soulTimer, () -> now.xp() == Xp.SOUL && now.rightArm()));
+		specs.add(spec(CoreHudLayout.PUPPET_GRIP, CoreHudLayout::puppetGrip, () -> now.xp() == Xp.SOUL && !now.rightArm()));
 		specs.add(spec(CoreHudLayout.STAND_VIRUS_XP, CoreHudLayout::standVirusXp, () -> now.xp() == Xp.VIRUS));
 		specs.add(spec(CoreHudLayout.OXYGEN_RESERVE, frame -> CoreHudLayout.oxygenReserve(frame.width(), frame.height(), now.vanillaRight()),
 				() -> now.reserve()));

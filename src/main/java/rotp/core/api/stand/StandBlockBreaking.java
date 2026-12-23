@@ -17,16 +17,19 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Explosion;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.pattern.BlockInWorld;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.SlabType;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.EntityInvulnerabilityCheckEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.event.level.ExplosionEvent;
@@ -40,6 +43,7 @@ import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.ServerBlockDestroyTracker;
+import rotp.core.util.functions.JojoModUtil;
 
 /** Physical size turns on the rule. The user's current Stand stats decide strength and speed. */
 @EventBusSubscriber(modid = JojoMod.MOD_ID)
@@ -136,6 +140,26 @@ public final class StandBlockBreaking {
 		int current = StandStatRank.index(speed * scale);
 		float ratio = current == full ? 1 : (float) Math.min(1, config.breakSpeed(current) / config.breakSpeed(full));
 		return new Mining(user, config, StandStatRank.index(strength * scale), ratio);
+	}
+
+	/**
+	 * Server side, whatever the user's size: whether the hands of a Stand may break this block, or take it away. In Adventure
+	 * mode they are held to what the user's own hands may, so only a block that the item in the Stand's main hand can break
+	 * there. The Stand of a mob, or without a user, is not held back. The game rule and protected places are asked elsewhere
+	 * ({@link JojoModUtil#canEntityDestroy}).
+	 */
+	public static boolean handsMayBreak(StandEntity stand, BlockPos pos) {
+		return !(stand.getUser() instanceof Player user) || JojoModUtil.mayBuildConsiderPossessing(user)
+				|| stand.getMainHandItem().canBreakBlockInAdventureMode(new BlockInWorld(stand.level(), pos, false));
+	}
+
+	/** As vanilla has it for a player's own blow: in Adventure mode a Stand and the blast of its fist leave an armour stand whole. */
+	@SubscribeEvent
+	public static void spareArmourStands(EntityInvulnerabilityCheckEvent event) {
+		if (event.getEntity() instanceof ArmorStand && event.getSource().getDirectEntity() instanceof StandEntity stand
+				&& stand.getUser() instanceof Player user && !JojoModUtil.mayBuildConsiderPossessing(user)) {
+			event.setInvulnerable(true);
+		}
 	}
 
 	/** Moves with their own progress tracker must check the block first, then weight each hit once. */

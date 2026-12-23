@@ -2,6 +2,7 @@ package rotp.core.network.s2c;
 
 import rotp.core.PacketsRegister;
 import rotp.core.client.ClientProxy;
+import rotp.core.subsystems.entity_puppetcontrol.mob.SteeredMob;
 
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
@@ -45,6 +46,10 @@ public record EntitySyncMotionBypassingPacket(int entityId, Vec3 deltaMovement) 
 			if (entity != null) {
 				Vec3 vec = payload.deltaMovement;
 				entity.lerpMotion(vec.x, vec.y, vec.z);
+				SteeredMob steered = SteeredMob.of(entity);
+				if (steered != null) {
+					steered.shove(vec);
+				}
 			}
 		}
 		

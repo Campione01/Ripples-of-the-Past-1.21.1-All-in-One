@@ -6,6 +6,7 @@ import java.util.Optional;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandBlockBreaking;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModItemDataComponents;
 import rotp.core.powersystem.Power;
@@ -33,6 +34,7 @@ import rotp.core.subsystems.target.HitResultUtil;
 import rotp.core.util.functions.JojoModUtil;
 import rotp.core.util.functions.ItemUtil;
 import rotp.core.impl.stands.crazydiamond.CrazyDRestoreTerrainAbility;
+import rotp.core.impl.stands.hierophant.HierophantPuppetEffect;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -45,11 +47,13 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.neoforged.neoforge.event.EventHooks;
 
 public class StandEntityGrabAbility extends StandEntityAbility {
 	private static final float STAMINA_COST = 10.0F;
@@ -102,7 +106,7 @@ public class StandEntityGrabAbility extends StandEntityAbility {
 								LivingComponentGrab standGrab = performer.getData(ModDataAttachmentTypes.LIVING_GRAB.get());
 								if (standGrab != null) {
 									tossStandHeldItems(EquipmentSlot.OFFHAND);
-									standGrab.setGrabTarget(targetLiving);
+									standGrab.setGrabTarget(HierophantPuppetEffect.pulledOut(targetLiving, standEntity));
 								}
 							}
 						}
@@ -154,7 +158,8 @@ public class StandEntityGrabAbility extends StandEntityAbility {
 			}
 
 			ServerLevel serverLevel = (ServerLevel) level;
-			List<ItemStack> items = ItemUtil.turnBlockToItem(blockState, serverLevel, blockPos, standEntity);
+			List<ItemStack> items = mayTake(serverLevel, blockPos, blockState, standEntity, user)
+					? ItemUtil.turnBlockToItem(blockState, serverLevel, blockPos, standEntity) : List.of();
 			ItemStack blockItem = items.size() == 1 ? items.get(0) : ItemStack.EMPTY;
 			if (blockItem.isEmpty() || blockItem.getCount() != 1) {
 				if (user != null) {
@@ -176,6 +181,14 @@ public class StandEntityGrabAbility extends StandEntityAbility {
 
 			tossStandHeldItems(EquipmentSlot.OFFHAND);
 			standEntity.setItemInHand(InteractionHand.OFF_HAND, blockItem);
+		}
+
+		/** What keeps the user's own hands off a block keeps their Stand's off it: Adventure mode, the spawn's protection, a claim. */
+		private static boolean mayTake(ServerLevel level, BlockPos blockPos, BlockState blockState, StandEntity standEntity,
+				@Nullable LivingEntity user) {
+			return StandBlockBreaking.handsMayBreak(standEntity, blockPos)
+					&& !(user instanceof Player player && !level.mayInteract(player, blockPos))
+					&& EventHooks.onEntityDestroyBlock(standEntity, blockPos, blockState);
 		}
 	}
 

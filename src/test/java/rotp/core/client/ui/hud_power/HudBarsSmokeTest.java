@@ -876,15 +876,16 @@ public final class HudBarsSmokeTest {
 				"the R775 pips are cells where the official sprites have them; the classic look keeps the official sprites");
 	}
 
-	/** The R775 look's gauges (12-20): the Stand exp and soul bars, the remote Stand's speed bar, the Hamon exercise bar. */
+	/** The R775 look's gauges (12-20): the Stand exp, soul and puppet bars, the remote Stand's speed bar, the Hamon exercise bar. */
 	private static void verifyGauges() throws IOException {
 		String gauges = ASSETS + "v1/gauges/";
 		require(LongGauge.WIDTH == SHORT && StandExpBar.WIDTH == SHORT && LongGauge.HEIGHT == 5 && LongGauge.V_FILL == 5
 				&& LongGauge.TEXTURE_HEIGHT == 10, "the long gauges are 152 x 5, the fill under the empty gauge");
 		require(LongGauge.STAND_EXP.getPath().equals("textures/hud/v1/gauges/stand_exp.png")
-				&& LongGauge.SOUL.getPath().equals("textures/hud/v1/gauges/soul.png"), "the long gauges draw their own files");
+				&& LongGauge.SOUL.getPath().equals("textures/hud/v1/gauges/soul.png")
+				&& LongGauge.PUPPET_GRIP.getPath().equals("textures/hud/v1/gauges/puppet_grip.png"), "the long gauges draw their own files");
 		BufferedImage housing = image(V1 + "bar_horizontal_mini_empty.png");
-		for (String name : new String[] {"stand_exp", "soul"}) {
+		for (String name : new String[] {"stand_exp", "soul", "puppet_grip"}) {
 			BufferedImage im = image(gauges + name + ".png");
 			require(im.getWidth() == SHORT && im.getHeight() == 10, name + ".png is 152 x 10");
 			for (int x = 0; x < SHORT; x++) {
@@ -904,6 +905,10 @@ public final class HudBarsSmokeTest {
 					}
 					else if (name.equals("stand_exp")) {
 						require(p >>> 24 == 255 && grey(p), "the exp fill is grey, for the skin's tint, at " + x + "," + y);
+					}
+					else if (name.equals("puppet_grip")) {
+						require(p >>> 24 == 255 && hue(p) >= 125 && hue(p) <= 131 && saturation(p) > 0.5F,
+								"the puppet's fill is Hierophant's green at " + x + "," + y);
 					}
 					else {
 						require(p >>> 24 == 255 && hue(p) >= 50 && hue(p) <= 60 && saturation(p) > 0.5F,

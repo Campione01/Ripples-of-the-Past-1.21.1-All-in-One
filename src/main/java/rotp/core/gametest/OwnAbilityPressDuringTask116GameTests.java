@@ -476,6 +476,8 @@ public final class OwnAbilityPressDuringTask116GameTests {
 			s.unlock("puppet");
 			EntityActionAbility puppetAbility = (EntityActionAbility) s.power.getAbility("puppet");
 			Mob cow = s.mob(EntityType.COW, 3.0D);
+			// a creature with no will of its own cannot be gone into, so its press would be refused and not queued
+			cow.setNoAi(false);
 			for (boolean client : new boolean[] { false, true }) {
 				String copy = client ? " (the client's copy)" : "";
 				EntityActionInstance task = client ? s.startAsClient("string_attack") : s.start("string_attack");

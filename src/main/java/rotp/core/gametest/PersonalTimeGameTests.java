@@ -15,6 +15,7 @@ import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.network.protocol.game.ServerboundInteractPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
+import net.minecraft.network.protocol.game.ServerboundSwingPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -200,6 +201,8 @@ public final class PersonalTimeGameTests {
 				player.connection.handleInteract(ServerboundInteractPacket.createAttackPacket(target, false));
 				helper.assertTrue(!player.isUsingItem() && player.getMainHandItem().is(Items.SHIELD)
 						&& target.getHealth() == target.getMaxHealth(), "A stopped actor used an item, dropped it or attacked");
+				player.connection.handleAnimate(new ServerboundSwingPacket(InteractionHand.MAIN_HAND));
+				helper.assertTrue(!player.swinging, "A stopped player swung their arm");
 				float health = player.getHealth();
 				for (int tick = 0; tick < 80; tick++) ((PersonalTime.RespawnProtection) player).jojo_ripples$tickSpawnProtection();
 				player.hurt(level.damageSources().magic(), 4.0F);
@@ -213,6 +216,8 @@ public final class PersonalTimeGameTests {
 				TimeFlowEntitySync.beforeTick(player);
 				long motions = bodies.drain().stream().filter(ClientboundSetEntityMotionPacket.class::isInstance).count();
 				helper.assertTrue(motions == 1 && !received.getLast().isPaced(), "Release did not send exactly one pending velocity");
+				player.connection.handleAnimate(new ServerboundSwingPacket(InteractionHand.MAIN_HAND));
+				helper.assertTrue(player.swinging, "A player whose time moves again could not swing their arm");
 			}
 			finally {
 				RATES.remove(player);

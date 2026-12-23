@@ -45,6 +45,8 @@ import rotp.core.subsystems.rollback.RollbackTransactionManager;
 import rotp.core.subsystems.entity_externalcontainer.PlayerExternalContainers;
 import rotp.core.subsystems.entity_grab.LivingComponentGrab;
 import rotp.core.subsystems.movement_input_sync.PlayerMovementInputData;
+import rotp.core.subsystems.playersteering.HeldPlayer;
+import rotp.core.subsystems.playersteering.HeldPlayerState;
 import rotp.core.subsystems.time.TimeFlowBudget;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.subsystems.timestop.TimeStopRedstoneHold;
@@ -267,6 +269,16 @@ public final class ModDataAttachmentTypes {
 
 	public static final Supplier<AttachmentType<PlayerForms.State>> PLAYER_FORM = ATTACHMENT_TYPES.register("player_form",
 			() -> AttachmentType.serializable(PlayerForms.State::new).sync(PlayerForms.State.SYNC).build());
+
+	// the mind that has a player's body, and what the player's own client is told of it (PlayerSteering); never saved
+	@ApiStatus.Internal
+	public static final Supplier<AttachmentType<HeldPlayer>> HELD_PLAYER = ATTACHMENT_TYPES.register("held_player",
+			() -> AttachmentType.builder(() -> new HeldPlayer()).build());
+
+	@ApiStatus.Internal
+	public static final Supplier<AttachmentType<HeldPlayerState>> HELD_PLAYER_STATE = ATTACHMENT_TYPES.register("held_player_state",
+			() -> AttachmentType.<HeldPlayerState>builder(() -> null)
+					.sync((holder, recipient) -> holder == recipient, HeldPlayerState.STREAM_CODEC).build());
 
 	// Level
 	

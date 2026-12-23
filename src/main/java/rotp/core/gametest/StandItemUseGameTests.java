@@ -69,11 +69,13 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.Container;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.InventoryMenu;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -410,6 +412,51 @@ public final class StandItemUseGameTests {
 			}
 			finally {
 				menus.closeMenu(id);
+			}
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty")
+	public static void aChestAStandOpensPutsNothingIntoItsUsersBag(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper, "StandChest")) {
+			var level = scene.level();
+			BlockPos pos = BlockPos.containing(scene.stand.getEyePosition()).south();
+			var before = level.getBlockState(pos);
+			var above = level.getBlockState(pos.above());
+			PlayerExternalContainers menus = PlayerExternalContainers.get(scene.user);
+			int handsId = menus.openMenu(StandHandsContainerMenu.createServerSide(scene.stand), null).orElseThrow();
+			try {
+				level.setBlockAndUpdate(pos.above(), Blocks.AIR.defaultBlockState());
+				level.setBlockAndUpdate(pos, Blocks.CHEST.defaultBlockState());
+				((Container) level.getBlockEntity(pos)).setItem(0, new ItemStack(Items.DIAMOND, 5));
+				scene.equipBlocks(3);
+				scene.click(1, new BlockHitResult(Vec3.atCenterOf(pos), Direction.NORTH, pos, false));
+				var chest = scene.user.containerMenu;
+				helper.assertTrue(chest != scene.user.inventoryMenu && chest.getSlot(0).getItem().is(Items.DIAMOND),
+						"Fixture: the Stand did not open the chest");
+				for (var menu : List.of(chest, menus.getContainer(handsId))) {
+					PlayerExternalContainers.click(menu, 0, 0, ModdedContainerClickType.SWAP, scene.user);
+					PlayerExternalContainers.click(menu, 0, 0, ModdedContainerClickType.QUICK_MOVE, scene.user);
+				}
+				PlayerExternalContainers.click(chest, 0, Inventory.SLOT_OFFHAND, ModdedContainerClickType.SWAP, scene.user);
+				helper.assertTrue(scene.user.getInventory().isEmpty() && chest.getSlot(0).getItem().getCount() == 5
+						&& scene.stand.getMainHandItem().getCount() == 3,
+						"A key or a shift-click carried something past the Stand; in the bag " + scene.user.getInventory().items
+								+ ", in the chest " + chest.getSlot(0).getItem() + ", in the Stand's hand " + scene.stand.getMainHandItem());
+				PlayerExternalContainers.click(chest, 0, 0, ModdedContainerClickType.PICKUP, scene.user);
+				scene.user.closeContainer();
+				List<ItemEntity> fallen = level.getEntitiesOfClass(ItemEntity.class, scene.stand.getBoundingBox().inflate(1),
+						item -> item.getItem().is(Items.DIAMOND));
+				helper.assertTrue(scene.user.getInventory().isEmpty() && fallen.size() == 1 && fallen.get(0).getItem().getCount() == 5,
+						"What was on the cursor must fall at the Stand; in the bag " + scene.user.getInventory().items + ", there " + fallen);
+			}
+			finally {
+				menus.closeMenu(handsId);
+				level.setBlockAndUpdate(pos, before);
+				level.setBlockAndUpdate(pos.above(), above);
+				scene.clearBlocks();
+				level.getEntitiesOfClass(ItemEntity.class, scene.stand.getBoundingBox().inflate(4)).forEach(ItemEntity::discard);
 			}
 		}
 		helper.succeed();
