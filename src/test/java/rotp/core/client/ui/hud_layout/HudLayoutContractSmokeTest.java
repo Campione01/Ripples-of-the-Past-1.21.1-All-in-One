@@ -196,7 +196,7 @@ public final class HudLayoutContractSmokeTest {
 	private static int doneWidth;
 	private static final List<String> LANGUAGES = List.of("en_us", "zh_cn", "zh_tw", "ja_jp", "ko_kr", "fr_fr", "de_de", "es_es",
 			"ru_ru", "uk_ua");
-	/** What the core's abilities can warn of (LifeformBudgets, LifeformWarnings, Crazy Diamond's repair), by the language. */
+	/** What an ability may warn of, by the language: Crazy Diamond's repair, and for an add-on's the core's longest refusals. */
 	private static final List<List<String>> WARNINGS = new ArrayList<>();
 	private static long checks;
 	private static long failures;
@@ -307,7 +307,7 @@ public final class HudLayoutContractSmokeTest {
 		NONE, PLAIN, TWOH, CHOCOLATE_DISCO, TOMB_OF_THE_BOOM, TUBULAR_BELLS, TUSK, SOFT_AND_WET, KING_CRIMSON, SEX_PISTOLS, ROKAKAKA,
 		WALL_EYES;
 
-		/** Whether an ability of it may give the skill bar warnings: Crazy Diamond's, Gold Experience's, King Crimson's do. */
+		/** Whether an ability of it may give the skill bar warnings: Crazy Diamond's and King Crimson's do. */
 		boolean warns() {
 			return this == PLAIN || this == KING_CRIMSON;
 		}
