@@ -89,7 +89,7 @@ public final class EntityLedger {
 	public final Set<UUID> destroyed = new HashSet<>();
 	/**
 	 * In {@link #marked} and gone out of sight with an unloaded chunk. Keep its stored copy if it matched
-	 * the mark or contains a protected item.
+	 * the mark or is an item proof against Stands itself.
 	 */
 	public final Set<UUID> storedAsMarked = new HashSet<>();
 	/**

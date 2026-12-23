@@ -97,12 +97,17 @@ public final class LooseStacks {
 	}
 
 	/**
-	 * Puts the loose stacks of an image into free slots of its inventory: whoever gets the image has no menu open any more. A
-	 * stack proof against Stands lies where it lies now.
+	 * Puts the loose stacks of an image into free slots of its inventory: whoever gets the image has no menu open any more. An
+	 * item proof against Stands is left out, also one in a box: it stays where it is now.
 	 *
 	 * @return those that found no free slot
 	 */
 	public static List<ItemStack> intoInventory(CompoundTag image, HolderLookup.Provider registries) {
+		return intoInventory(image, registries, true);
+	}
+
+	/** @param proofItemsStay whether items proof against Stands stay where they are now; else they go in like all others */
+	public static List<ItemStack> intoInventory(CompoundTag image, HolderLookup.Provider registries, boolean proofItemsStay) {
 		ListTag loose = image.getList(KEY, Tag.TAG_COMPOUND);
 		image.remove(KEY);
 		List<ItemStack> over = new ArrayList<>();
@@ -113,13 +118,14 @@ public final class LooseStacks {
 		BitSet taken = new BitSet();
 		inventory.forEach(tag -> taken.set(((CompoundTag) tag).getByte(SLOT) & 0xFF));
 		for (Tag tag : loose) {
-			CompoundTag saved = (CompoundTag) tag;
-			ItemStack stack = ItemStack.parseOptional(registries, saved);
-			if (stack.isEmpty() || StandProofHistory.keepsStack(stack)) {
+			ItemStack held = ItemStack.parseOptional(registries, (CompoundTag) tag);
+			ItemStack stack = proofItemsStay ? StandProofHistory.withoutProof(held, registries) : held;
+			if (stack.isEmpty()) {
 				continue;
 			}
 			int slot = taken.nextClearBit(0);
 			if (slot < Inventory.INVENTORY_SIZE) {
+				CompoundTag saved = stack == held ? (CompoundTag) tag : (CompoundTag) stack.save(registries);
 				taken.set(slot);
 				saved.putByte(SLOT, (byte) slot);
 				inventory.add(saved);

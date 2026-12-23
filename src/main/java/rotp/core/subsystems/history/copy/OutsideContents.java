@@ -7,9 +7,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.SortedMap;
+import java.util.TreeMap;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.ObjIntConsumer;
-import java.util.function.Predicate;
+import java.util.stream.IntStream;
 
 import javax.annotation.Nullable;
 
@@ -20,6 +23,7 @@ import com.mojang.logging.LogUtils;
 import it.unimi.dsi.fastutil.objects.Object2LongMap;
 import it.unimi.dsi.fastutil.objects.Object2LongOpenCustomHashMap;
 
+import rotp.core.api.stand.StandProofItems;
 import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.util.mod.LogOnce;
 
@@ -364,10 +368,16 @@ public final class OutsideContents {
 	/**
 	 * Everything the parts of a copy hold as items, in stacks of any size.
 	 *
-	 * @param proofItemsStay whether to leave out what is protected from Stands
+	 * @param proofItemsStay whether to leave out the items proof against Stands, those in a box too
 	 */
 	static List<ItemStack> items(CompoundTag parts, HolderLookup.Provider registries, boolean proofItemsStay) {
-		return most(parts, registries, stack -> !proofItemsStay || !StandProofHistory.keepsStack(stack)).stacks();
+		return most(parts, registries, stack -> List.of(proofItemsStay ? StandProofHistory.withoutProof(stack, registries) : stack))
+				.stacks();
+	}
+
+	/** Whether there was anywhere to look for items, be it empty. */
+	static boolean showsItems(CompoundTag parts) {
+		return parts.contains(ITEMS, Tag.TAG_LIST);
 	}
 
 	/** @return whether the parts show any item. @param visit see {@link BlockCopies#forEachStack} */
@@ -448,9 +458,14 @@ public final class OutsideContents {
 		}
 	}
 
-	/** The protected items in the parts of a copy that are not among those already known from its own data. */
+	/** The items proof against Stands in the parts of a copy that are not among those already known from its own data. */
 	public static List<ItemStack> protectedItems(CompoundTag parts, HolderLookup.Provider registries, List<ItemStack> known) {
-		return beyond(most(parts, registries, StandProofHistory::keepsStack), known);
+		return beyond(most(parts, registries, StandProofHistory::looseStacks), known);
+	}
+
+	/** Those of the stacks that the parts do not show: {@link Rest#items} never names them. */
+	public static List<ItemStack> unseen(CompoundTag parts, List<ItemStack> stacks, HolderLookup.Provider registries) {
+		return beyond(stacks, items(parts, registries, false));
 	}
 
 	/** What the first stacks hold beyond the second. */
@@ -468,15 +483,12 @@ public final class OutsideContents {
 	}
 
 	// two sides may show the same slot
-	private static Counts most(CompoundTag parts, HolderLookup.Provider registries, Predicate<ItemStack> which) {
+	private static Counts most(CompoundTag parts, HolderLookup.Provider registries, Function<ItemStack, List<ItemStack>> of) {
 		Counts most = new Counts();
 		for (Tag view : parts.getList(ITEMS, Tag.TAG_COMPOUND)) {
 			Counts here = new Counts();
 			for (Tag entry : ((CompoundTag) view).getList(STACKS, Tag.TAG_COMPOUND)) {
-				ItemStack stack = stack((CompoundTag) entry, registries);
-				if (which.test(stack)) {
-					here.add(stack);
-				}
+				of.apply(stack((CompoundTag) entry, registries)).forEach(here::add);
 			}
 			most.raiseTo(here);
 		}
@@ -592,6 +604,7 @@ public final class OutsideContents {
 				rest.unseen = true;
 				continue;
 			}
+			List<ItemStack> homeless = proofItemsStay ? stayWhereTheyLie(handler, wanted, registries, failed) : List.of();
 			ForeignCode.run(() -> {
 				if (!sameItems(handler, wanted)) {
 					putItems(handler, wanted);
@@ -600,6 +613,7 @@ public final class OutsideContents {
 			ForeignCode.run(() -> {
 				Counts more = wanted.counts();
 				Counts surplus = more.without(counts(handler, wanted));
+				homeless.forEach(more::add);
 				// two sides may show the same slot: what is missing in both is missing once
 				missing.raiseTo(more);
 				rest.inexact |= !surplus.isEmpty();
@@ -626,7 +640,7 @@ public final class OutsideContents {
 	}
 
 	/** What each slot shall hold; a slot in {@link #unknown} held something that could not be saved and is left alone. */
-	private record Wanted(Map<Integer, ItemStack> slots, Set<Integer> unknown, boolean proofItemsStay) {
+	private record Wanted(SortedMap<Integer, ItemStack> slots, Set<Integer> unknown, boolean proofItemsStay) {
 		ItemStack in(int slot) {
 			return slots.getOrDefault(slot, ItemStack.EMPTY);
 		}
@@ -639,7 +653,7 @@ public final class OutsideContents {
 	}
 
 	private static Wanted wanted(CompoundTag view, HolderLookup.Provider registries, boolean proofItemsStay) {
-		Map<Integer, ItemStack> slots = new HashMap<>();
+		SortedMap<Integer, ItemStack> slots = new TreeMap<>();
 		Set<Integer> unknown = new HashSet<>();
 		for (Tag element : view.getList(STACKS, Tag.TAG_COMPOUND)) {
 			CompoundTag entry = (CompoundTag) element;
@@ -647,15 +661,44 @@ public final class OutsideContents {
 			if (stack.isEmpty()) {
 				unknown.add(entry.getInt(SLOT));
 			}
-			else if (!proofItemsStay || !StandProofHistory.keepsStack(stack)) {
+			else {
 				slots.put(entry.getInt(SLOT), stack);
 			}
 		}
 		return new Wanted(slots, unknown, proofItemsStay);
 	}
 
+	/**
+	 * Items proof against Stands shall be in the slots where they lie now, see {@link StandProofHistory#turnBack}.
+	 *
+	 * @return what finds no slot any more
+	 */
+	private static List<ItemStack> stayWhereTheyLie(IItemHandler handler, Wanted wanted, HolderLookup.Provider registries,
+			Consumer<Throwable> failed) {
+		List<ItemStack> homeless = new ArrayList<>();
+		if (!ForeignCode.run(() -> {
+			SortedMap<Integer, ItemStack> now = new TreeMap<>();
+			for (int slot = 0; slot < handler.getSlots(); slot++) {
+				ItemStack stack = handler.getStackInSlot(slot);
+				if (stack != null && !stack.isEmpty() && !wanted.unknown().contains(slot)) {
+					now.put(slot, stack);
+				}
+			}
+			StandProofHistory.turnBack(wanted.slots(), now, IntStream.range(0, handler.getSlots())
+					.filter(slot -> !wanted.unknown().contains(slot)), registries, homeless);
+		}, failed)) {
+			// nobody knows which of them are elsewhere by now
+			wanted.slots().values().removeIf(StandProofHistory::keepsStack);
+		}
+		return homeless;
+	}
+
 	private static boolean leftAlone(Wanted wanted, int slot, ItemStack now) {
-		return wanted.unknown().contains(slot) || wanted.proofItemsStay() && StandProofHistory.keepsStack(now);
+		return wanted.unknown().contains(slot) || staysItself(wanted, now);
+	}
+
+	private static boolean staysItself(Wanted wanted, ItemStack stack) {
+		return wanted.proofItemsStay() && StandProofItems.isProtected(stack);
 	}
 
 	private static boolean sameItems(IItemHandler handler, Wanted wanted) {
@@ -696,15 +739,15 @@ public final class OutsideContents {
 		for (int slot = 0; slot < handler.getSlots(); slot++) {
 			ItemStack then = wanted.in(slot);
 			ItemStack now = handler.getStackInSlot(slot);
-			if (!then.isEmpty() && !leftAlone(wanted, slot, now)) {
+			if (!then.isEmpty() && !leftAlone(wanted, slot, now)
+					// one that stays may have moved on into such a gap
+					&& (!staysItself(wanted, then) || missing(handler, wanted).holds(then))) {
 				putIn(handler, slot, then,
 						ItemStack.isSameItemSameComponents(now, then) ? then.getCount() - now.getCount() : then.getCount());
 			}
 		}
 		// what its own slot would not take may fit in another
-		Counts missing = wanted.counts();
-		missing.without(counts(handler, wanted));
-		for (ItemStack stack : missing.stacks()) {
+		for (ItemStack stack : missing(handler, wanted).stacks()) {
 			int left = stack.getCount();
 			for (int slot = 0; slot < handler.getSlots() && left > 0; slot++) {
 				if (!wanted.unknown().contains(slot)) {
@@ -727,12 +770,17 @@ public final class OutsideContents {
 		return in;
 	}
 
+	private static Counts missing(IItemHandler handler, Wanted wanted) {
+		Counts missing = wanted.counts();
+		missing.without(counts(handler, wanted));
+		return missing;
+	}
+
 	private static Counts counts(IItemHandler handler, Wanted wanted) {
 		Counts counts = new Counts();
 		for (int slot = 0; slot < handler.getSlots(); slot++) {
-			ItemStack now = handler.getStackInSlot(slot);
-			if (!leftAlone(wanted, slot, now)) {
-				counts.add(now);
+			if (!wanted.unknown().contains(slot)) {
+				counts.add(handler.getStackInSlot(slot));
 			}
 		}
 		return counts;
@@ -813,6 +861,10 @@ public final class OutsideContents {
 
 		boolean isEmpty() {
 			return counts.isEmpty();
+		}
+
+		boolean holds(ItemStack stack) {
+			return counts.containsKey(stack);
 		}
 
 		void raiseTo(Counts other) {

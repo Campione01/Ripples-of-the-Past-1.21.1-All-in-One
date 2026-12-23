@@ -18,12 +18,14 @@ import rotp.core.api.history.AreaCounts;
 import rotp.core.api.history.AreaRules;
 import rotp.core.api.time.TimeImmunities;
 import rotp.core.subsystems.history.image.EntityImage;
+import rotp.core.subsystems.history.image.StandProofHistory;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -58,8 +60,8 @@ final class RecordPlans {
 		ServerLevel level = chunks.level;
 		HolderLookup.Provider registries = level.registryAccess();
 		Long2ObjectMap<CompoundTag> data = new Long2ObjectOpenHashMap<>();
-		AreaPlanner planner = new AreaPlanner(chunks, rules, gameTime, pos -> false, pos -> data.get(pos.asLong()), false,
-				without, forWrite);
+		AreaPlanner planner = new AreaPlanner(chunks, rules, gameTime, pos -> false, (pos, noRoom) -> data.get(pos.asLong()),
+				false, without, forWrite);
 		StateTraits traits = new StateTraits();
 		for (ChunkDelta cells : written.cells()) {
 			LevelChunk chunk = chunks.at(cells.chunk);
@@ -94,7 +96,8 @@ final class RecordPlans {
 				return;
 			}
 			EntityImage comes = without.contains(uuid) ? null
-					: AreaCopies.returning(level, AreaCopies.without(image, SingleStacks::takeOut), entity -> false);
+					: AreaCopies.returning(level, AreaCopies.without(image, copy -> SingleStacks.takeOut(copy, registries)),
+							entity -> false);
 			if (comes != null) {
 				planner.bring(uuid, comes);
 			}
@@ -161,15 +164,20 @@ final class RecordPlans {
 					open.add(part.cell(index), now, becomes);
 				}
 				CompoundTag saved = written.dataAfter().get(pos.asLong());
+				CompoundTag present = now.hasBlockEntity() && (changes || saved != null) ? AreaCopies.take(chunk, pos) : null;
 				if (saved != null) {
 					dataAfter.put(pos.asLong(), saved);
-					AreaCopies.Made fill = AreaCopies.make(chunk, pos, becomes, saved);
+					List<ItemStack> noRoom = new ArrayList<>();
+					if (present != null && !now.is(becomes.getBlock())) {
+						// the write laid the items proof against Stands down, and the crash has put them back into what goes
+						StandProofHistory.turnBack(saved.copy(), present, level.registryAccess(), noRoom);
+					}
+					AreaCopies.Made fill = AreaCopies.make(chunk, pos, becomes, saved, noRoom);
 					// the block itself belongs to the write and comes all the same
 					if (fill != null) {
 						fills.add(fill);
 					}
 				}
-				CompoundTag present = now.hasBlockEntity() && (changes || saved != null) ? AreaCopies.take(chunk, pos) : null;
 				if (present != null) {
 					dataBefore.put(pos.asLong(), present);
 				}
@@ -193,7 +201,7 @@ final class RecordPlans {
 				continue;
 			}
 			AreaCopies.Made fill = without.contains(pos) || late && AreaContents.isFilled(level, chunk, pos, state) ? null
-					: AreaCopies.make(chunk, pos, state, entry.getValue());
+					: AreaCopies.make(chunk, pos, state, entry.getValue(), List.of());
 			if (fill == null) {
 				contentsLeft++;
 				continue;

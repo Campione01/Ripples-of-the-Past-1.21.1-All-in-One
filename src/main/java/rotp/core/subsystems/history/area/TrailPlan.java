@@ -149,18 +149,20 @@ final class TrailPlan {
 
 	/** Null if the block held nothing of its own. */
 	@Nullable
-	private CompoundTag contentsAsThen(BlockPos pos) {
+	private CompoundTag contentsAsThen(BlockPos pos, List<ItemStack> noRoom) {
 		TagBytes held = heldThen(pos);
 		if (held == null) {
 			return null;
 		}
 		LevelChunk chunk = chunks.of(pos);
-		return asThen(held, chunk != null ? AreaCopies.take(chunk, pos) : null);
+		return asThen(held, chunk != null ? AreaCopies.take(chunk, pos) : null, noRoom);
 	}
 
-	private CompoundTag asThen(TagBytes held, @Nullable CompoundTag present) {
-		CompoundTag copy = AreaCopies.asThen(held, present, registries);
+	/** @param noRoom gets what has no place in the block any more, for an item proof against Stands lies there now */
+	private CompoundTag asThen(TagBytes held, @Nullable CompoundTag present, List<ItemStack> noRoom) {
+		CompoundTag copy = held.decode();
 		stands.takeDiscsOut(copy);
+		StandProofHistory.turnBack(copy, present != null ? present : new CompoundTag(), registries, noRoom);
 		return copy;
 	}
 
@@ -184,9 +186,10 @@ final class TrailPlan {
 			if (present != null && TagBytes.of(present).sameBytes(held)) {
 				continue;
 			}
-			CompoundTag becomes = asThen(held, present);
-			if (!becomes.equals(present)) {
-				planner.refill(chunk, pos, present, becomes);
+			List<ItemStack> noRoom = new ArrayList<>();
+			CompoundTag becomes = asThen(held, present, noRoom);
+			if (!becomes.equals(present) || !noRoom.isEmpty()) {
+				planner.refill(chunk, pos, present, becomes, noRoom);
 			}
 		}
 	}
@@ -269,7 +272,7 @@ final class TrailPlan {
 
 	private boolean isLeftAlone(Entity entity) {
 		return entity.isSpectator() || !(entity instanceof ServerPlayer) && entity.getEncodeId() == null
-				|| StandProofHistory.keepDrop(entity) || TimeImmunities.exemptFromRewind(entity, gameTime)
+				|| StandProofHistory.isItself(entity) || TimeImmunities.exemptFromRewind(entity, gameTime)
 				|| rules.leavesEntity(entity);
 	}
 
@@ -280,7 +283,7 @@ final class TrailPlan {
 		ComingsAndGoings.Since known = since.get(entity.getUUID());
 		boolean beganHere = known != null && known.first().what() == ComingsAndGoings.What.BEGAN
 				&& shape.contains(BlockPos.of(known.first().at()));
-		return beganHere && !StandProofHistory.hasProtectedContents(entity) ? Fate.GOES : Fate.STAYS;
+		return beganHere ? Fate.GOES : Fate.STAYS;
 	}
 
 	/** The players who go back, and every disc that is in or with something that goes back or goes. */
@@ -321,7 +324,7 @@ final class TrailPlan {
 			}
 			CompoundTag saved = being.image().data().decode();
 			// for its fight a dead dragon stays dead, whatever flies there
-			if (StandProofHistory.wasProtectedDrop(saved, registries) || saved.getString("id").equals(DRAGON)) {
+			if (StandProofHistory.wasItself(saved, registries) || saved.getString("id").equals(DRAGON)) {
 				return;
 			}
 			EntityImage comes = without.contains(uuid) ? null : AreaCopies.returning(level, being.image(),

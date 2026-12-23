@@ -12,6 +12,9 @@ import static rotp.core.gametest.AreaHistoryGameTests.label;
 import static rotp.core.gametest.AreaHistoryGameTests.pig;
 import static rotp.core.gametest.AreaHistoryGameTests.set;
 import static rotp.core.gametest.AreaHistoryGameTests.startAgain;
+import static rotp.core.gametest.StandProofGameTests.assertHolds;
+import static rotp.core.gametest.StandProofGameTests.assertLies;
+import static rotp.core.gametest.StandProofGameTests.part;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -63,10 +66,12 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.monster.Husk;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -627,6 +632,82 @@ public final class AreaMomentGameTests {
 						&& !ledger.isOnRecord(id(inPlace)), "and the record says the same: " + ledger.discRecords());
 				helper.succeed();
 			});
+		});
+	}
+
+	// What is proof against Stands stays, and the place goes back around it: the chest in which it has another slot now, a
+	// barrel without a free one, the box in the bag that stands in the place now, and a creature that was not there yet. Each
+	// is there once afterwards, and so is every ordinary stack.
+	@GameTest(template = "empty", timeoutTicks = 2 * WAIT_TICKS, batch = BATCH + "stand_proof")
+	public static void aPlaceGoesBackAroundWhatIsProofAgainstStands(GameTestHelper helper) {
+		WorldHistoryScene scene = AreaHistoryGameTests.scene(helper);
+		scene.afterTest(StandProofGameTests.bindTestTag(StandProofGameTests.partItem()));
+		AreaHistoryGameTests.whenLoaded(scene, shapeOf(scene), () -> goBackAroundParts(scene, shapeOf(scene)));
+	}
+
+	private static void goBackAroundParts(WorldHistoryScene scene, AreaShape shape) {
+		GameTestHelper helper = scene.helper;
+		ServerLevel level = scene.level;
+		scene.floor(2);
+		BlockPos chest = scene.at(1, 2, 1);
+		BlockPos barrel = scene.at(3, 2, 1);
+		BlockPos placed = scene.at(3, 2, 3);
+		BlockPos born = scene.at(1, 2, 3);
+		ItemStack sword = new ItemStack(Items.IRON_SWORD);
+		set(scene, chest, Blocks.CHEST.defaultBlockState());
+		container(level, chest).setItem(0, sword.copy());
+		container(level, chest).setItem(5, part("in the chest"));
+		set(scene, barrel, Blocks.BARREL.defaultBlockState());
+		Map<Integer, ItemStack> full = new HashMap<>();
+		for (int slot = 0; slot < container(level, barrel).getContainerSize(); slot++) {
+			ItemStack worn = new ItemStack(Items.WOODEN_SWORD);
+			worn.setDamageValue(slot + 1);
+			full.put(slot, worn);
+			container(level, barrel).setItem(slot, worn.copy());
+		}
+		ServerPlayer player = scene.player(2.5, 2.0, 2.5);
+		UUID id = player.getUUID();
+		player.getInventory().setItem(2, StandProofGameTests.box(new ItemStack(Items.IRON_INGOT, 5), part("in the box")));
+		rememberAround(scene, player);
+		scene.when(() -> AreaHistory.rememberedTicks(level, shape) > 0, WAIT_TICKS, "the place is remembered", () -> {
+			Inventory bag = player.getInventory();
+			bag.setItem(3, container(level, chest).removeItemNoUpdate(0));
+			container(level, chest).setItem(0, container(level, chest).removeItemNoUpdate(5));
+			bag.setItem(4, container(level, barrel).removeItemNoUpdate(4));
+			container(level, barrel).setItem(4, part("in the barrel"));
+			bag.setItem(2, ItemStack.EMPTY);
+			level.setBlockAndUpdate(placed, Blocks.SHULKER_BOX.defaultBlockState());
+			container(level, placed).setItem(0, new ItemStack(Items.IRON_INGOT, 2));
+			container(level, placed).setItem(1, part("in the box"));
+			container(level, placed).setItem(2, new ItemStack(Items.GOLD_INGOT, 3));
+			StandProofGameTests.husk(level, born).setItemSlot(EquipmentSlot.MAINHAND, part("in its hand"));
+
+			// it has all its attributes only once it has ticked
+			helper.runAfterDelay(1, () -> atSafePoint(scene, () -> {
+				Picture before = Picture.of(scene);
+				int ago = AreaHistory.rememberedTicks(level, shape);
+				AreaLabel write = label();
+				AreaWritten written = AreaHistory.planMoment(level, shape, ago, AreaRules.NONE).write(write);
+				helper.assertTrue(written.written() && AreaHistory.takeBack(scene.server, write.id()),
+						"the place goes back, and that is taken back: " + written);
+				before.requireSame(helper, Picture.of(scene), "after the write was taken back");
+				written = AreaHistory.planMoment(level, shape, ago, AreaRules.NONE).write(label());
+				helper.assertTrue(written.written(), "and it can be written again: " + written);
+			}, () -> {
+				assertHolds(helper, "chest", container(level, chest), Map.of(0, part("in the chest"), 5, sword));
+				ItemStack noRoom = full.put(4, part("in the barrel"));
+				assertHolds(helper, "barrel", container(level, barrel), full);
+				assertLies(scene, barrel.getCenter(), noRoom);
+				assertHolds(helper, "player", scene.online(id).getInventory(),
+						Map.of(2, StandProofGameTests.box(new ItemStack(Items.IRON_INGOT, 5))));
+				helper.assertTrue(level.getBlockState(placed).isAir(), "the box that was placed since is gone");
+				assertLies(scene, placed.getBottomCenter(), part("in the box"));
+				helper.assertTrue(level.getEntitiesOfClass(Husk.class, Picture.area(scene)).isEmpty(),
+						"the creature that came since is gone");
+				assertLies(scene, born.getBottomCenter(), part("in its hand"));
+				helper.assertTrue(scene.itemsAround() == 3, "there is more on the ground: " + scene.itemsAround());
+				helper.succeed();
+			}));
 		});
 	}
 

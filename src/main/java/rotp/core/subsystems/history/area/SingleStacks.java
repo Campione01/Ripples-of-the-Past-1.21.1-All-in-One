@@ -41,8 +41,8 @@ final class SingleStacks {
 	 *
 	 * @return whether there was one
 	 */
-	static boolean takeOut(CompoundTag saved) {
-		return takeOut(saved, SingleStacks::isSingle);
+	static boolean takeOut(CompoundTag saved, HolderLookup.Provider registries) {
+		return takeOut(saved, stack -> isSingle(stack, registries));
 	}
 
 	/**
@@ -124,13 +124,15 @@ final class SingleStacks {
 		return tag instanceof CompoundTag stack && stack.contains(ID_TAG, Tag.TAG_STRING) && which.test(stack);
 	}
 
-	private static boolean isSingle(CompoundTag stack) {
+	private static boolean isSingle(CompoundTag stack, HolderLookup.Provider registries) {
 		if (StandDiscItem.isPutOut(customData(stack))) {
 			return true;
 		}
 		ResourceLocation id = ResourceLocation.tryParse(stack.getString(ID_TAG));
+		// one of many alike can be proof by its components
 		return id != null && BuiltInRegistries.ITEM.getOptional(id)
-				.filter(item -> StandProofItems.isProtected(new ItemStack(item))).isPresent();
+				.map(item -> stack.contains(COMPONENTS_TAG) ? ItemStack.parseOptional(registries, stack) : new ItemStack(item))
+				.filter(StandProofItems::isProtected).isPresent();
 	}
 
 	private static CompoundTag customData(CompoundTag stack) {

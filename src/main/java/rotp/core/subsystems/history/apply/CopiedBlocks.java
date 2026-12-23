@@ -72,7 +72,7 @@ public final class CopiedBlocks extends StagedBlocks {
 		BlockState now = chunk.getBlockState(copy.pos());
 		CompoundTag held = now.hasBlockEntity() ? BlockCopies.take(chunk, copy.pos()) : null;
 		if (now == copy.state() ? now.is(Sampler.EXEMPT_BLOCKS)
-				: !BlockWork.mayWrite(now, copy.state(), proofItemsStay ? held : null, registries)) {
+				: !BlockWork.mayWrite(now, copy.state(), null, registries)) {
 			return false;
 		}
 		if (copy.data() == null) {
@@ -80,7 +80,7 @@ public final class CopiedBlocks extends StagedBlocks {
 		}
 		CompoundTag data = copy.data().copy();
 		if (proofItemsStay) {
-			StandProofHistory.restoreSlots(data, held != null ? held : new CompoundTag(), registries);
+			StandProofHistory.turnBack(data, held != null ? held : new CompoundTag(), registries, new ArrayList<>());
 		}
 		return BlockCopies.make(new BlockCopies.Place(copy.pos(), copy.state(), level, false, proofItemsStay), data,
 				copy.object(), BlockCopies.at(chunk, copy.pos())) != null;

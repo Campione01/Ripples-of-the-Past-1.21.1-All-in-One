@@ -41,6 +41,7 @@ import rotp.core.subsystems.history.image.AttachmentHistory;
 import rotp.core.subsystems.history.image.EntityImage;
 import rotp.core.subsystems.history.image.EntityImages;
 import rotp.core.subsystems.history.image.LevelImage;
+import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.subsystems.history.image.TagBytes;
 import rotp.core.subsystems.history.image.Sampler;
 import rotp.core.subsystems.history.journal.BlockJournal;
@@ -125,7 +126,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 	private final Map<UUID, EntityImage> playersBefore = new HashMap<>();
 	/** What a player had in an open menu and no room for in the inventory: it lies there again if this is taken back. */
 	private final List<ItemEntity> fallen = new ArrayList<>();
-	/** What a player had on the cursor or in an open menu at the mark and has no room for. */
+	/** What a player who goes back has no room for: stacks of the mark, and items proof against Stands. */
 	private final Map<UUID, List<ItemStack>> playersOver = new LinkedHashMap<>();
 	private final List<Rider> riders = new ArrayList<>();
 	private final List<UUID> playerStandsCalledBack = new ArrayList<>();
@@ -490,9 +491,8 @@ public final class WholeWorldRewind implements RewindTransaction {
 				ServerPlayer player = requirePlayer(step.uuid());
 				playersReloaded.add(step);
 				reloading.add(step.uuid());
-				List<ItemStack> over = new ArrayList<>();
-				playersOver.put(step.uuid(), over);
-				mount(PlayerWork.reload(runtime, player, step.marked(), session, request, over), step.marked());
+				mount(PlayerWork.reload(runtime, player, step.marked(), session, request, playersOver.get(step.uuid())),
+						step.marked());
 			}
 			keepSeats(reloading);
 			WorldDataWork.apply(worldData);
@@ -508,6 +508,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 
 	// Closing moves what lies in the menu to the inventory, so what the player has is looked at only after it.
 	private void closeMenu(ServerPlayer player) {
+		int fallenBefore = fallen.size();
 		runtime.catchItems(fallen);
 		try {
 			OpenMenus.close(player);
@@ -515,6 +516,10 @@ public final class WholeWorldRewind implements RewindTransaction {
 		finally {
 			runtime.guardJoins(false);
 		}
+		// what fell because the bag is full is at the mark's place again, except for this
+		List<ItemStack> over = new ArrayList<>();
+		fallen.stream().skip(fallenBefore).forEach(item -> over.addAll(StandProofHistory.looseStacks(item.getItem())));
+		playersOver.put(player.getUUID(), over);
 		playersBefore.put(player.getUUID(), EntityImages.image(player));
 	}
 
@@ -643,7 +648,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 			recovery.attempt(() -> WorldDataWork.undo(worldData));
 			for (int index = playersReloaded.size() - 1; index >= 0; index--) {
 				PlayerStep step = playersReloaded.get(index);
-				recovery.attempt(() -> PlayerWork.reload(runtime, requirePlayer(step.uuid()), playersBefore.get(step.uuid())));
+				recovery.attempt(() -> PlayerWork.undo(runtime, requirePlayer(step.uuid()), playersBefore.get(step.uuid())));
 			}
 			for (ItemEntity item : fallen) {
 				recovery.attempt(() -> {

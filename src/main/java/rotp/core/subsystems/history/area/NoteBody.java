@@ -164,7 +164,7 @@ record NoteBody(AreaLayout layout, BlockState[] states, char[] cells, Long2Objec
 		LongSet unknown = new LongOpenHashSet();
 		AreaPlanner planner = new AreaPlanner(chunks, rules, gameTime,
 				pos -> shape.contains(pos) && pos.getY() >= layout.minY && pos.getY() <= layout.maxY
-						&& !unknown.contains(pos.asLong()), this::dataAt, false, without, forWrite);
+						&& !unknown.contains(pos.asLong()), (pos, noRoom) -> dataAt(pos), false, without, forWrite);
 		for (int index = 0; index < layout.chunks.size(); index++) {
 			ChunkPos pos = layout.chunks.get(index);
 			LevelChunk chunk = chunks.at(pos);

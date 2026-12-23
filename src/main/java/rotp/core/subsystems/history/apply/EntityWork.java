@@ -42,8 +42,6 @@ import rotp.core.util.mod.LogOnce;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.SectionPos;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -132,7 +130,10 @@ public final class EntityWork {
 			return restored;
 		}
 
-		/** Lays what no longer fitted, and what those held that could not come back. Not to be taken back any more. */
+		/**
+		 * Lays what no longer fitted, what those held that could not come back, and the items proof against Stands of those
+		 * who went. Not to be taken back any more.
+		 */
 		public void layLeftovers() {
 			for (Laid here : laid) {
 				Leftovers.lay(here.level(), here.at(), here.stacks());
@@ -173,8 +174,8 @@ public final class EntityWork {
 			UUID uuid = entry.getKey();
 			EntityImage image = entry.getValue();
 			Entity now = live.get(uuid);
-			if (request.untouched().contains(uuid) || StandProofHistory.keepDrop(now)
-					|| StandProofHistory.wasProtectedDrop(image.data().decode(), registries)) {
+			if (request.untouched().contains(uuid) || StandProofHistory.isItself(now)
+					|| StandProofHistory.wasItself(image.data().decode(), registries)) {
 				plan.left++;
 				continue;
 			}
@@ -258,7 +259,7 @@ public final class EntityWork {
 					plan.left++;
 				}
 			}
-			else if (isHeld(held, now) || StandProofHistory.hasProtectedContents(now)) {
+			else if (isHeld(held, now) || StandProofHistory.isItself(now)) {
 				plan.left++;
 			}
 			else {
@@ -401,6 +402,14 @@ public final class EntityWork {
 		if (!plan.notTaken.isEmpty()) {
 			throw new IllegalStateException("Not taken: " + plan.notTaken.keySet());
 		}
+		for (Removal removal : plan.removals) {
+			// a replaced one has them again, or they are over
+			if (removal.before() != null && !vehicles.containsKey(removal.entity().getUUID())) {
+				CompoundTag gone = removal.before().data().decode();
+				layItems(plan, (ServerLevel) removal.entity().level(), gone,
+						StandProofHistory.looseStacks(gone, runtime.server.registryAccess()));
+			}
+		}
 		made.forEach((uuid, entity) -> step(plan, uuid, plan.notSeated, () -> mount(made, entity, vehicles.get(uuid)),
 				failure -> LogOnce.warn(LOGGER, entity.getType(), "World history: {} does not get on what it rode at the mark",
 						EntityType.getKey(entity.getType()), failure)));
@@ -460,13 +469,8 @@ public final class EntityWork {
 
 	private static void layItems(Plan plan, ServerLevel level, CompoundTag at, List<ItemStack> stacks) {
 		if (!stacks.isEmpty()) {
-			plan.laid.add(new Laid(level, position(at), stacks));
+			plan.laid.add(new Laid(level, EntityCopies.positionOf(at), stacks));
 		}
-	}
-
-	private static Vec3 position(CompoundTag copy) {
-		ListTag place = copy.getList("Pos", Tag.TAG_DOUBLE);
-		return new Vec3(place.getDouble(0), place.getDouble(1), place.getDouble(2));
 	}
 
 	/** Takes the apply back as far as it got: the created entities go, the others are what and where they were. */
@@ -519,9 +523,12 @@ public final class EntityWork {
 		if (present == null && !OutsideContents.letGoOfProofItems(object)) {
 			throw new IllegalStateException("It holds what is proof against Stands and is somewhere else by now");
 		}
-		CompoundTag copy = EntityImages.dataToReturn(back.image(), present, back.lastKeptAttachments(), level.registryAccess());
+		List<ItemStack> over = new ArrayList<>();
+		CompoundTag copy = EntityImages.dataToReturn(back.image(), present, back.lastKeptAttachments(), level.registryAccess(),
+				over);
 		plan.broughtBack.add(back);
-		layItems(plan, level, copy, giveState(runtime, object, copy, back.image(), epoch, false));
+		over.addAll(giveState(runtime, object, copy, back.image(), epoch, false));
+		layItems(plan, level, copy, over);
 		plan.stamped.add(back.uuid());
 		return object;
 	}
@@ -531,7 +538,7 @@ public final class EntityWork {
 		if (back.before() != null) {
 			CompoundTag before = back.before().data().decode();
 			List<ItemStack> over = giveState(runtime, object, before, back.before(), -1L, true);
-			Leftovers.lay((ServerLevel) object.level(), position(before), over);
+			Leftovers.lay((ServerLevel) object.level(), EntityCopies.positionOf(before), over);
 		}
 		else if (!object.isRemoved()) {
 			runtime.guardJoins(true);
@@ -557,7 +564,7 @@ public final class EntityWork {
 		if (object.getVehicle() != null && !object.getVehicle().getUUID().equals(image.vehicle())) {
 			object.stopRiding();
 		}
-		Vec3 at = position(copy);
+		Vec3 at = EntityCopies.positionOf(copy);
 		boolean there = !object.isRemoved();
 		if (there && level.getChunkSource().getChunkNow(SectionPos.posToSectionCoord(at.x),
 				SectionPos.posToSectionCoord(at.z)) == null) {
@@ -642,7 +649,8 @@ public final class EntityWork {
 		}
 		object.revive();
 		if (before != null) {
-			Leftovers.lay((ServerLevel) object.level(), position(before), EntityCopies.restore(object, before, false).over());
+			Leftovers.lay((ServerLevel) object.level(), EntityCopies.positionOf(before),
+					EntityCopies.restore(object, before, false).over());
 		}
 		join(runtime, object, true);
 		return object;

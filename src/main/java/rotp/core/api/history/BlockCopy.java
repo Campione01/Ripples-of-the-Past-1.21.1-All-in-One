@@ -69,6 +69,14 @@ public final class BlockCopy {
 		return data;
 	}
 
+	/**
+	 * Whether it says what the block held. It does not if the block entity can neither be saved nor looked into: such a
+	 * block comes back as it is, and what went into it or out of it since then stays so.
+	 */
+	public boolean knowsContents() {
+		return data == null || BlockCopies.knowsContents(data);
+	}
+
 	public CopyWay way() {
 		return !BlockCopies.inParts(data) ? CopyWay.WHOLE : object() != null ? CopyWay.OBJECT : CopyWay.PARTS;
 	}

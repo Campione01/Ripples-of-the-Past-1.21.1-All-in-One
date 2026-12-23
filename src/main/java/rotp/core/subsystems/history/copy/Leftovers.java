@@ -6,6 +6,8 @@ import org.slf4j.Logger;
 
 import com.mojang.logging.LogUtils;
 
+import rotp.core.subsystems.history.image.StandProofHistory;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -37,6 +39,10 @@ public final class Leftovers {
 				ItemStack part = stack.copyWithCount(Math.min(left, stack.getMaxStackSize()));
 				ItemEntity item = new ItemEntity(level, at.x, at.y, at.z, part, 0.0, 0.0, 0.0);
 				item.setDefaultPickUpDelay();
+				if (StandProofHistory.keepsStack(part)) {
+					// there may be no other, and nobody near who sees it
+					item.setUnlimitedLifetime();
+				}
 				ForeignCode.run(() -> level.addFreshEntity(item), failure -> LOGGER.error(
 						"World history: another mod failed as {} was laid down at {} in {}", part,
 						BlockPos.containing(at).toShortString(), level.dimension().location(), failure));

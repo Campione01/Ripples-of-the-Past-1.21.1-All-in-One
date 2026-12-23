@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 import javax.annotation.Nullable;
 
@@ -81,23 +82,14 @@ final class AreaCopies {
 	@Nullable
 	static CompoundTag takeForNote(LevelChunk chunk, BlockPos pos) {
 		CompoundTag saved = take(chunk, pos);
-		return saved != null ? withoutSingleStacks(saved) : null;
+		return saved != null ? withoutSingleStacks(saved, chunk.getLevel().registryAccess()) : null;
 	}
 
 	/** What a mod gives to be saved may be the very data it goes on working with, so only a copy is changed. */
-	private static CompoundTag withoutSingleStacks(CompoundTag saved) {
+	private static CompoundTag withoutSingleStacks(CompoundTag saved, HolderLookup.Provider registries) {
 		CompoundTag copy = saved.copy();
-		SingleStacks.takeOut(copy);
+		SingleStacks.takeOut(copy, registries);
 		return copy;
-	}
-
-	/**
-	 * Whether something lies in a block that no rewind moves: then the block may not go.
-	 *
-	 * @param held what the block holds now; null for nothing of its own
-	 */
-	static boolean holdsProtected(@Nullable CompoundTag held, HolderLookup.Provider registries) {
-		return held != null && StandProofHistory.hasProtectedContents(held, registries);
 	}
 
 	/** Whether a copy says only a part of what the block holds, because its mod failed to save it. */
@@ -106,23 +98,15 @@ final class AreaCopies {
 	}
 
 	/**
-	 * What a block held at a moment, with what no rewind moves as it is in the block now.
-	 *
-	 * @param now null if there is another block now, or none
-	 */
-	static CompoundTag asThen(TagBytes then, @Nullable CompoundTag now, HolderLookup.Provider registries) {
-		CompoundTag copy = then.decode();
-		StandProofHistory.restoreSlots(copy, now != null ? now : new CompoundTag(), registries);
-		return copy;
-	}
-
-	/**
 	 * What a block will hold, made and ready; the block itself has to stand there before it is put.
 	 *
-	 * @param copy what it was made from
-	 * @param stay what lies in the block now and no rewind moves, where only another mod knows its place
+	 * @param copy   what it was made from
+	 * @param stay   what lies in the block now and no rewind moves, where only another mod knows its place
+	 * @param noRoom what it should hold as well and the copy has no place for, and what of the block that goes is proof
+	 *               against Stands
 	 */
-	record Made(LevelChunk chunk, BlockPos pos, BlockCopies.Made made, CompoundTag copy, List<ItemStack> stay) {
+	record Made(LevelChunk chunk, BlockPos pos, BlockCopies.Made made, CompoundTag copy, List<ItemStack> stay,
+			List<ItemStack> noRoom) {
 		BlockEntity block() {
 			return made.object();
 		}
@@ -146,6 +130,7 @@ final class AreaCopies {
 				over.addAll(BlockCopies.settle(block(), copy, registries, true));
 			}
 			over.addAll(BlockCopies.handOn(block(), stay, registries));
+			over.addAll(BlockCopies.fitIn(block(), noRoom));
 			return over;
 		}
 
@@ -154,9 +139,13 @@ final class AreaCopies {
 		}
 	}
 
-	/** Changes nothing yet. Null if nothing can be made of the copy, or if this block takes nothing of the kind. */
+	/**
+	 * Changes nothing yet. Null if nothing can be made of the copy, or if this block takes nothing of the kind.
+	 *
+	 * @param noRoom see {@link Made}
+	 */
 	@Nullable
-	static Made make(LevelChunk chunk, BlockPos pos, BlockState state, CompoundTag copy) {
+	static Made make(LevelChunk chunk, BlockPos pos, BlockState state, CompoundTag copy, List<ItemStack> noRoom) {
 		BlockEntity present = BlockCopies.at(chunk, pos);
 		BlockCopies.Place place = new BlockCopies.Place(pos, state, (ServerLevel) chunk.getLevel(), false, true);
 		BlockCopies.Made made = BlockCopies.make(place, copy, null, present);
@@ -165,8 +154,12 @@ final class AreaCopies {
 			return null;
 		}
 		CompoundTag held = made.object() != present ? take(chunk, pos) : null;
-		return new Made(chunk, pos, made, copy,
-				held != null ? StandProofHistory.withoutPlace(held, chunk.getLevel().registryAccess()) : List.of());
+		List<ItemStack> stay = held != null ? StandProofHistory.withoutPlace(held, chunk.getLevel().registryAccess())
+				: List.of();
+		if (!stay.isEmpty() && made.object().getType() != present.getType()) {
+			return new Made(chunk, pos, made, copy, List.of(), Stream.concat(noRoom.stream(), stay.stream()).toList());
+		}
+		return new Made(chunk, pos, made, copy, stay, noRoom);
 	}
 
 	/** The object a copy just taken there needs beside it to be put back exactly; null for one that is enough by itself. */
@@ -223,8 +216,8 @@ final class AreaCopies {
 	@Nullable
 	static EntityImage takeForNote(Entity entity) {
 		CompoundTag saved = EntityImages.save(entity);
-		return saved != null && !EntityCopies.isNeverSaved(saved) ? EntityImages.image(entity, withoutSingleStacks(saved))
-				: null;
+		return saved != null && !EntityCopies.isNeverSaved(saved)
+				? EntityImages.image(entity, withoutSingleStacks(saved, entity.registryAccess())) : null;
 	}
 
 	/**
@@ -448,9 +441,13 @@ final class AreaCopies {
 
 	// ---- players
 
-	/** The player gets a new body with everything the copy says; the old object is no longer theirs. */
-	static void putBack(HistoryRuntime runtime, ServerPlayer player, EntityImage copy) {
-		PlayerWork.reload(runtime, player, copy);
+	/**
+	 * The player gets a new body with everything the copy says; the old object is no longer theirs.
+	 *
+	 * @param over gets what they have no room for
+	 */
+	static void putBack(HistoryRuntime runtime, ServerPlayer player, EntityImage copy, List<ItemStack> over) {
+		PlayerWork.reload(runtime, player, copy, null, null, over);
 	}
 
 	/**

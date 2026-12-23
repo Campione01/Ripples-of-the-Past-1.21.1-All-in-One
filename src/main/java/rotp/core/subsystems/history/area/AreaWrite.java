@@ -1,6 +1,7 @@
 package rotp.core.subsystems.history.area;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -24,8 +25,10 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.history.apply.EntityWork;
+import rotp.core.subsystems.history.apply.PlayerWork;
 import rotp.core.subsystems.history.apply.Recovery;
 import rotp.core.subsystems.history.apply.StandLinks;
+import rotp.core.subsystems.history.copy.Leftovers;
 import rotp.core.subsystems.history.image.EntityImage;
 import rotp.core.subsystems.history.pending.PendingStore;
 import rotp.core.subsystems.timestop.TimeStopState;
@@ -36,6 +39,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
 
 /**
@@ -64,6 +68,8 @@ final class AreaWrite {
 	@Nullable private final AreaDiscs discs;
 	private final List<AtomicRollbackJournal.Entry> steps;
 	private final List<AreaChange.PlayerChange> playersReloaded = new ArrayList<>();
+	/** What the players who went back have no room for. */
+	private final Map<UUID, List<ItemStack>> playersOver = new LinkedHashMap<>();
 	/** Users whose Stand was out until this write called it back. */
 	private final Set<UUID> standsCalledBack = new LinkedHashSet<>();
 	private long epoch;
@@ -321,16 +327,18 @@ final class AreaWrite {
 	private void reloadPlayers() {
 		for (AreaChange.PlayerChange player : change.players()) {
 			playersReloaded.add(player);
-			AreaCopies.putBack(runtime, requirePlayer(player.uuid()), player.after());
+			AreaCopies.putBack(runtime, requirePlayer(player.uuid()), player.after(),
+					playersOver.computeIfAbsent(player.uuid(), uuid -> new ArrayList<>()));
 			seat(player.uuid(), player.after());
 		}
 	}
 
 	private void undoPlayers() {
+		playersOver.clear();
 		Recovery recovery = new Recovery();
 		for (int index = playersReloaded.size() - 1; index >= 0; index--) {
 			AreaChange.PlayerChange player = playersReloaded.get(index);
-			recovery.attempt(() -> AreaCopies.putBack(runtime, requirePlayer(player.uuid()), player.before()));
+			recovery.attempt(() -> PlayerWork.undo(runtime, requirePlayer(player.uuid()), player.before()));
 		}
 		recovery.throwIfFailed();
 	}
@@ -391,6 +399,11 @@ final class AreaWrite {
 		}
 		safely("laying down what a block does not take", blocks::layLeftovers);
 		safely("laying down what an entity no longer takes", beings::layLeftovers);
+		playersOver.forEach((uuid, stacks) -> safely("laying down what a player has no room for", () -> {
+			ServerPlayer player = requirePlayer(uuid);
+			Leftovers.lay(player.serverLevel(), player.position(), stacks);
+		}));
+		playersOver.clear();
 		for (UUID user : change.standsOut()) {
 			safely("calling a Stand out again", () -> callOut(user));
 		}

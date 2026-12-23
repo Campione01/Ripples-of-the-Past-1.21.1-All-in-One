@@ -11,6 +11,7 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.item.ItemStack;
 
 /**
  * The record of the discs that keep somebody's Stand follows a place that goes back to a moment: the Stand of a disc that
@@ -30,6 +31,7 @@ final class AreaDiscs {
 		AreaDelta delta = change.delta();
 		delta.dataBefore().values().forEach(saved -> before.putAll(SingleStacks.discs(saved, registries)));
 		delta.dataAfter().values().forEach(saved -> after.putAll(SingleStacks.discs(saved, registries)));
+		change.fills().forEach(fill -> fill.noRoom().forEach(stack -> after.putAll(discs(stack, registries))));
 		delta.beingsBefore().values().forEach(image -> before.putAll(discs(image, registries)));
 		delta.beingsAfter().values().forEach(image -> after.putAll(discs(image, registries)));
 		for (AreaChange.PlayerChange player : change.players()) {
@@ -37,10 +39,14 @@ final class AreaDiscs {
 			after.putAll(discs(player.after(), registries));
 		}
 		for (AreaGifts.Gift gift : change.gifts()) {
-			CompoundTag handed = new CompoundTag();
-			handed.put("stack", gift.stack().save(registries));
-			after.putAll(SingleStacks.discs(handed, registries));
+			after.putAll(discs(gift.stack(), registries));
 		}
+	}
+
+	private static Map<UUID, ResourceLocation> discs(ItemStack stack, HolderLookup.Provider registries) {
+		CompoundTag holder = new CompoundTag();
+		holder.put("stack", stack.save(registries));
+		return SingleStacks.discs(holder, registries);
 	}
 
 	private static Map<UUID, ResourceLocation> discs(EntityImage image, HolderLookup.Provider registries) {

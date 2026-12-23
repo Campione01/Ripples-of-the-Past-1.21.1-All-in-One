@@ -10,6 +10,7 @@ import it.unimi.dsi.fastutil.longs.LongSet;
 
 import rotp.core.subsystems.history.apply.Recovery;
 import rotp.core.subsystems.history.copy.Leftovers;
+import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.subsystems.history.journal.BlockJournal;
 import rotp.core.subsystems.history.journal.HistoryChunk;
 import rotp.core.subsystems.history.journal.SilentWriteListeners;
@@ -19,6 +20,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.ai.village.poi.PoiTypes;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -37,7 +39,7 @@ final class AreaBlocks {
 	private final List<AreaCopies.Made> fills;
 	/** What stands there before the write, by packed position, where its data alone would not bring it back exactly. */
 	private final Long2ObjectMap<BlockEntity> objectsBefore = new Long2ObjectOpenHashMap<>();
-	/** What the blocks do not take of what they should hold, by packed position. */
+	/** What the blocks do not take of what they should hold, and what stays of those that go, by packed position. */
 	private final Long2ObjectMap<List<ItemStack>> leftovers = new Long2ObjectLinkedOpenHashMap<>();
 	/** Cells whose block broke with an exception of its own when it was put, filled or taken away. */
 	private final LongSet notTaken = new LongOpenHashSet();
@@ -124,6 +126,25 @@ final class AreaBlocks {
 		}
 		if (!notTaken.isEmpty()) {
 			throw new IllegalStateException(notTaken.size() + " blocks broke when they were put or taken away");
+		}
+		letGo(changed);
+	}
+
+	/** Items proof against Stands come out of a block that goes, unless what comes was made with them in mind. */
+	private void letGo(Long2ObjectMap<ChunkDelta> changed) {
+		LongSet filled = new LongOpenHashSet();
+		fills.forEach(fill -> filled.add(fill.pos().asLong()));
+		for (Long2ObjectMap.Entry<CompoundTag> held : delta.dataBefore().long2ObjectEntrySet()) {
+			BlockPos pos = BlockPos.of(held.getLongKey());
+			ChunkDelta part = changed.get(ChunkPos.asLong(pos));
+			int index = part != null ? part.indexOf(pos) : -1;
+			if (index < 0 || filled.contains(held.getLongKey()) || part.before(index).is(part.after(index).getBlock())) {
+				continue;
+			}
+			List<ItemStack> proof = StandProofHistory.looseStacks(held.getValue(), level.registryAccess());
+			if (!proof.isEmpty()) {
+				leftovers.put(held.getLongKey(), proof);
+			}
 		}
 	}
 

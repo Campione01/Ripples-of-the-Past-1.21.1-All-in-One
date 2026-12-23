@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Function;
+import java.util.function.BiFunction;
 import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
@@ -32,6 +32,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -60,7 +61,7 @@ final class AreaPlanner {
 	private final Set<UUID> revived = new HashSet<>();
 	private final Map<EntityType<?>, Integer> creaturesGone = new HashMap<>();
 	private final Predicate<BlockPos> asWanted;
-	private final Function<BlockPos, CompoundTag> dataOf;
+	private final BiFunction<BlockPos, List<ItemStack>, CompoundTag> dataOf;
 	private final boolean whole;
 	private final NotTaken without;
 	private final boolean forWrite;
@@ -79,14 +80,15 @@ final class AreaPlanner {
 	/**
 	 * @param gameTime the moment of the wanted state, for the rules about what a rewind leaves alone
 	 * @param asWanted whether a cell the caller does not name holds the wanted state already
-	 * @param dataOf   what a block holds in the wanted state, by its position; null for nothing of its own
+	 * @param dataOf   what a block holds in the wanted state, by its position; null for nothing of its own. The list gets
+	 *                 what has no place in the block any more
 	 * @param whole    whether the place takes on the state with all that is in it and all it was about to do. Otherwise
 	 *                 only blocks come: a filled container stays, and one that is still there is not filled again
 	 * @param without  what an earlier try of the same write was refused
 	 * @param forWrite whether the plan will be written: it then also carries what the blocks hold and are about to do
 	 */
 	AreaPlanner(AreaChunks chunks, AreaRules rules, long gameTime, Predicate<BlockPos> asWanted,
-			Function<BlockPos, CompoundTag> dataOf, boolean whole, NotTaken without, boolean forWrite) {
+			BiFunction<BlockPos, List<ItemStack>, CompoundTag> dataOf, boolean whole, NotTaken without, boolean forWrite) {
 		this.level = chunks.level;
 		this.chunks = chunks;
 		this.rules = rules;
@@ -110,8 +112,7 @@ final class AreaPlanner {
 			return;
 		}
 		boolean stillThere = now.is(becomes.getBlock());
-		if (now.hasBlockEntity() && (whole ? !stillThere && AreaCopies.holdsProtected(AreaCopies.take(chunk, pos),
-				level.registryAccess()) : AreaContents.isFilled(level, chunk, pos, now))) {
+		if (!whole && now.hasBlockEntity() && AreaContents.isFilled(level, chunk, pos, now)) {
 			leave(pos);
 			containersLeft++;
 			return;
@@ -133,7 +134,8 @@ final class AreaPlanner {
 	 * never take one.
 	 */
 	private boolean canHoldAgain(LevelChunk chunk, BlockPos pos, boolean stillThere, BlockState becomes) {
-		CompoundTag copy = forWrite || stillThere && !whole ? dataOf.apply(pos) : null;
+		List<ItemStack> noRoom = new ArrayList<>();
+		CompoundTag copy = forWrite || stillThere && !whole ? dataOf.apply(pos, noRoom) : null;
 		if (copy == null) {
 			return true;
 		}
@@ -141,7 +143,7 @@ final class AreaPlanner {
 			return false;
 		}
 		if (forWrite) {
-			AreaCopies.Made ready = AreaCopies.make(chunk, pos, becomes, copy);
+			AreaCopies.Made ready = AreaCopies.make(chunk, pos, becomes, copy, noRoom);
 			if (ready == null) {
 				return false;
 			}
@@ -166,14 +168,18 @@ final class AreaPlanner {
 		return left.contains(pos.asLong()) || wantedState(pos) != null;
 	}
 
-	/** A block that is not named stays and will hold something else, see {@link #whole}. */
-	void refill(LevelChunk chunk, BlockPos pos, @Nullable CompoundTag now, CompoundTag becomes) {
+	/**
+	 * A block that is not named stays and will hold something else, see {@link #whole}.
+	 *
+	 * @param noRoom see {@link AreaCopies.Made}
+	 */
+	void refill(LevelChunk chunk, BlockPos pos, @Nullable CompoundTag now, CompoundTag becomes, List<ItemStack> noRoom) {
 		BlockState state = chunk.getBlockState(pos);
 		if (traits.of(state).untouchable() || isLeftAlone(pos)) {
 			leave(pos);
 			return;
 		}
-		AreaCopies.Made ready = forWrite ? AreaCopies.make(chunk, pos, state, becomes) : null;
+		AreaCopies.Made ready = forWrite ? AreaCopies.make(chunk, pos, state, becomes, noRoom) : null;
 		if (forWrite && ready == null) {
 			leave(pos);
 			return;
