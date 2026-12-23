@@ -90,7 +90,7 @@ final class AreaNotes {
 		ServerLevel level = chunks.level;
 		NoteBody body = NoteBody.read(chunks, shape);
 		AreaHeader header = new AreaHeader(new AreaEntry(label, level.dimension(), shape, level.getGameTime(),
-				System.currentTimeMillis()), 0L, null, List.of(), Set.copyOf(body.beings().keySet()),
+				System.currentTimeMillis()), 0L, null, false, List.of(), Set.copyOf(body.beings().keySet()),
 				AreaHeader.currentDataVersion());
 		AreaFile.write(file(label.id()), header, body.save());
 		byId.put(label.id(), header);

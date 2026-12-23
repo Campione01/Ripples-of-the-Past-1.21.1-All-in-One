@@ -51,21 +51,27 @@ public final class EntityImages {
 	/** The entity's saved data with its type id and without its passengers; null for a type the game does not save. */
 	@Nullable
 	public static CompoundTag save(Entity entity) {
+		try {
+			return saveOrThrow(entity);
+		}
+		catch (RuntimeException exception) {
+			LOGGER.warn("World history: {} could not be saved and is left out", entity.getEncodeId(), exception);
+			return null;
+		}
+	}
+
+	/** {@link #save} for a caller who asks so often that a log line for each failure would be too many. */
+	@Nullable
+	public static CompoundTag saveOrThrow(Entity entity) {
 		String id = entity.getEncodeId();
 		if (id == null) {
 			return null;
 		}
-		try {
-			CompoundTag tag = new CompoundTag();
-			tag.putString("id", id);
-			entity.saveWithoutId(tag);
-			tag.remove("Passengers");
-			return tag;
-		}
-		catch (RuntimeException exception) {
-			LOGGER.warn("World history: {} could not be saved and is left out", id, exception);
-			return null;
-		}
+		CompoundTag tag = new CompoundTag();
+		tag.putString("id", id);
+		entity.saveWithoutId(tag);
+		tag.remove("Passengers");
+		return tag;
 	}
 
 	/** A player's saved data without what a rewind leaves alone: the mount (an entity of its own) and the recipes. */

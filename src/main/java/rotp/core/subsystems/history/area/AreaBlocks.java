@@ -2,6 +2,7 @@ package rotp.core.subsystems.history.area;
 
 import java.util.List;
 
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 
@@ -73,15 +74,21 @@ final class AreaBlocks {
 				}
 			}
 		}
+		Long2ObjectMap<ChunkDelta> changed = delta.byChunk();
 		for (AreaCopies.Made fill : fills) {
 			fillsTried++;
-			if (!notTaken.contains(fill.pos().asLong())) {
-				try {
-					fill.put();
-				}
-				catch (RuntimeException exception) {
-					refused(fill.pos(), fill.block().getBlockState(), exception);
-				}
+			if (notTaken.contains(fill.pos().asLong())) {
+				continue;
+			}
+			ChunkDelta part = changed.get(fill.chunk().getPos().toLong());
+			if (part == null || part.indexOf(fill.pos()) < 0) {
+				SilentWriteListeners.beforeWrite(level, fill.pos());
+			}
+			try {
+				fill.put();
+			}
+			catch (RuntimeException exception) {
+				refused(fill.pos(), fill.block().getBlockState(), exception);
 			}
 		}
 		if (!notTaken.isEmpty()) {

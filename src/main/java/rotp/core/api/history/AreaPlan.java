@@ -23,6 +23,8 @@ public interface AreaPlan {
 	 * <p>Until the piece of safe-point work ends, {@link AreaHistory#takeBack} can still undo it exactly. Then the
 	 * write stands: its neighbours and the clients hear of it, and it is saved with the world.</p>
 	 *
+	 * <p>A plan is good for one write, also if that was taken back.</p>
+	 *
 	 * @param label for the undo of a write only the id counts: nothing of an undo is listed
 	 */
 	AreaWritten write(AreaLabel label);

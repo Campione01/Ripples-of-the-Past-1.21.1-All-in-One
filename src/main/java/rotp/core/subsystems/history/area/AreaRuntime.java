@@ -24,6 +24,7 @@ import it.unimi.dsi.fastutil.longs.LongSet;
 
 import rotp.core.api.history.AreaEntry;
 import rotp.core.api.history.AreaLabel;
+import rotp.core.api.history.AreaMemory;
 import rotp.core.api.history.AreaPlan;
 import rotp.core.api.history.AreaRefusal;
 import rotp.core.api.history.AreaRules;
@@ -35,7 +36,9 @@ import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.history.area.PlannedWrite.Planned;
 import rotp.core.subsystems.history.session.WholeWorldSessionImpl;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
@@ -46,8 +49,8 @@ import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.AABB;
 
 /**
- * The noted places and the area writes of one running server, for {@link rotp.core.api.history.AreaHistory}. Server
- * thread only.
+ * The noted places, the recent past of places and the area writes of one running server, for
+ * {@link rotp.core.api.history.AreaHistory}. Server thread only.
  */
 public final class AreaRuntime {
 	private static final Logger LOGGER = LogUtils.getLogger();
@@ -71,6 +74,7 @@ public final class AreaRuntime {
 	private final HistoryRuntime runtime;
 	private final AreaNotes notes;
 	private final AreaRecords records;
+	private final Trail trail;
 	private boolean loaded;
 	/** Not null until every write of earlier runs is known to be in the world. */
 	@Nullable private AreaCompletion completion;
@@ -86,6 +90,7 @@ public final class AreaRuntime {
 		Path folder = runtime.server.getWorldPath(FOLDER);
 		this.notes = new AreaNotes(runtime.server, folder.resolve("notes"));
 		this.records = new AreaRecords(runtime.server, folder.resolve("writes"));
+		this.trail = new Trail(runtime.server);
 	}
 
 	// ---- life
@@ -108,7 +113,13 @@ public final class AreaRuntime {
 	/** For a new server, and for one that has stopped. */
 	public static void resetFlags() {
 		anyUnsaved = false;
+		Trail.remembering = false;
 		NotedBeings.stopWatching();
+	}
+
+	/** @param strict whether a copy that nobody has let go of is an error and not only logged */
+	public void stop(boolean strict) {
+		trail.stop(strict);
 	}
 
 	/** At the end of each tick. */
@@ -169,11 +180,12 @@ public final class AreaRuntime {
 		open = null;
 		records.add(done.prepared(), done.write().applySerial());
 		stamp(done.chunks(), done.header().chunks(), done.header().number());
-		done.write().keep();
+		done.write().keep(done.header().entry());
 	}
 
 	/** A whole-world rewind was committed: a write it undid has not happened. */
 	public void rewoundTo(WholeWorldSessionImpl session) {
+		forgetRecentPast();
 		Predicate<AreaHeader> reached = header -> header.chunks().stream()
 				.allMatch(chunk -> session.reaches(header.entry().dimension(), chunk));
 		if (open != null && open.write().applySerial() > session.applySerialAtMark() && reached.test(open.header())) {
@@ -181,6 +193,66 @@ public final class AreaRuntime {
 			open = null;
 		}
 		records.dropAfter(session.applySerialAtMark(), reached);
+	}
+
+	// ---- the recent past
+
+	public static void remember(ResourceLocation source, AreaMemory.Need need) {
+		Trail.register(source, need);
+	}
+
+	/** Whether the recent past of any place is kept. Read by the hooks before anything else. */
+	public static boolean remembering() {
+		return Trail.remembering;
+	}
+
+	/** What the block at this position holds may have changed. */
+	public static void contentsChanged(Level level, BlockPos pos) {
+		if (!Trail.remembering || !(level instanceof ServerLevel own)) {
+			return;
+		}
+		HistoryRuntime current = HistoryRuntime.current();
+		if (current != null && current.server == own.getServer() && current.server.isSameThread()) {
+			current.areas.trail.contentsChanged(own.dimension(), pos);
+		}
+	}
+
+	public void entityJoined(Entity entity, boolean fromDisk) {
+		trail.entityJoined(entity, fromDisk);
+	}
+
+	public void entityLeft(Entity entity) {
+		trail.entityLeft(entity);
+	}
+
+	/** Everything else that belongs to this tick has happened. */
+	public void tickOver() {
+		trail.tickOver();
+	}
+
+	/** The world passed a point nobody may go back over. */
+	public void forgetRecentPast() {
+		trail.forget();
+	}
+
+	public int rememberedTicks(ServerLevel level, AreaShape shape) {
+		long first = trail.firstMoment(level, shape);
+		return first < 0L ? 0 : Math.toIntExact(trail.tickInProgress() - first);
+	}
+
+	public AreaPlan planMoment(ServerLevel level, AreaShape shape, int ticksAgo, AreaRules rules) {
+		requireLoaded();
+		long tick = trail.lastMoment(level, shape, trail.tickInProgress() - ticksAgo);
+		if (tick < 0L) {
+			return refused(trail.isTooMuch(level, shape) ? AreaRefusal.TOO_MUCH_THERE : AreaRefusal.NOT_REMEMBERED);
+		}
+		ResourceKey<Level> dimension = level.dimension();
+		return new PlannedWrite(this, dimension, shape, null, true, (without, forWrite) ->
+				plan(dimension, shape, shape.chunksWithEdge(), chunks -> {
+					List<Trail.Past> past = trail.at(chunks.level, shape, tick);
+					return past == null ? Planned.refused(AreaRefusal.NOT_REMEMBERED) : Planned.of(TrailPlan.make(chunks, shape,
+							past, trail.comingsAfter(chunks.level, tick), rules, without, forWrite));
+				}));
 	}
 
 	// ---- saving
@@ -331,32 +403,40 @@ public final class AreaRuntime {
 		if (header == null) {
 			return refused(AreaRefusal.UNKNOWN_ID);
 		}
-		return new PlannedWrite(this, header.entry(), undoes, (without, forWrite) -> {
+		AreaEntry place = header.entry();
+		return new PlannedWrite(this, place.dimension(), place.shape(), undoes, false, (without, forWrite) -> {
 			// it may have been forgotten or undone since the first look
 			if (find.apply(id) == null) {
 				return Planned.refused(AreaRefusal.UNKNOWN_ID);
 			}
-			if (isWriting()) {
-				return Planned.refused(AreaRefusal.WRITE_IN_PROGRESS);
-			}
-			ServerLevel level = runtime.server.getLevel(header.entry().dimension());
-			if (level == null) {
-				return Planned.refused(AreaRefusal.LEVEL_MISSING);
-			}
-			AreaChunks chunks = AreaChunks.of(level, needed(header));
-			if (chunks == null) {
-				return Planned.refused(AreaRefusal.NOT_LOADED);
-			}
-			try {
+			return plan(place.dimension(), place.shape(), needed(header), chunks -> {
 				AreaChange change = planner.plan(header, chunks, without, forWrite);
 				return change != null ? Planned.of(change) : Planned.refused(AreaRefusal.UNREADABLE);
-			}
-			catch (RuntimeException exception) {
-				LOGGER.error("The plan of {} for the place of {} failed; nothing was changed", header.entry().label().source(),
-						id, exception);
-				return Planned.refused(AreaRefusal.FAILED);
-			}
+			});
 		});
+	}
+
+	private Planned plan(ResourceKey<Level> dimension, AreaShape shape, Collection<ChunkPos> wanted,
+			Function<AreaChunks, Planned> planner) {
+		if (isWriting()) {
+			return Planned.refused(AreaRefusal.WRITE_IN_PROGRESS);
+		}
+		ServerLevel level = runtime.server.getLevel(dimension);
+		if (level == null) {
+			return Planned.refused(AreaRefusal.LEVEL_MISSING);
+		}
+		AreaChunks chunks = AreaChunks.of(level, wanted);
+		if (chunks == null) {
+			return Planned.refused(AreaRefusal.NOT_LOADED);
+		}
+		try {
+			return planner.apply(chunks);
+		}
+		catch (RuntimeException exception) {
+			LOGGER.error("A plan for the place around {} in {} failed; nothing was changed", shape.centre(),
+					dimension.location(), exception);
+			return Planned.refused(AreaRefusal.FAILED);
+		}
 	}
 
 	/** A plan that never came to be. */
@@ -392,13 +472,20 @@ public final class AreaRuntime {
 			return AreaWritten.refused(refusal);
 		}
 		ServerLevel level = runtime.server.getLevel(plan.dimension);
-		if (level != null && !playersInMenus(level, plan.shape).isEmpty()) {
+		Set<ServerPlayer> busy = new LinkedHashSet<>();
+		if (level != null) {
+			busy.addAll(playersInMenus(level, plan.shape));
+			if (plan.takesPlayers) {
+				busy.addAll(playersWithFullHands(level, plan.shape));
+			}
+		}
+		if (!busy.isEmpty()) {
 			// nobody is thrown out of a menu for a write that does not happen
 			AreaRefusal now = plan.planner.look().refusal();
 			if (now != AreaRefusal.NONE) {
 				return AreaWritten.refused(now);
 			}
-			closeMenus(level, plan.shape);
+			busy.forEach(ServerPlayer::closeContainer);
 		}
 		NotTaken without = new NotTaken();
 		while (true) {
@@ -439,6 +526,12 @@ public final class AreaRuntime {
 	/** What somebody is moving between a container of the place and themselves comes to rest first. */
 	void closeMenus(ServerLevel level, AreaShape shape) {
 		playersInMenus(level, shape).forEach(ServerPlayer::closeContainer);
+	}
+
+	/** What the players of a place hold on the cursor and in their own crafting grid is in none of their copies. */
+	private static List<ServerPlayer> playersWithFullHands(ServerLevel level, AreaShape shape) {
+		return level.players().stream().filter(player -> player.isAlive() && shape.contains(TrailMoment.standsAt(player))
+				&& !(player.inventoryMenu.getCarried().isEmpty() && player.inventoryMenu.getCraftSlots().isEmpty())).toList();
 	}
 
 	public boolean takeBack(UUID id) {

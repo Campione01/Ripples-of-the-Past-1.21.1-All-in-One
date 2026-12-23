@@ -288,6 +288,10 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 				find(area, "planUndo", server, java.util.UUID.class, areaRules),
 				find(area, "takeBack", server, java.util.UUID.class),
 				find(area, "fetch", server, java.util.UUID.class),
+				find(area, "remember", resourceLocation, "rotp.core.api.history.AreaMemory$Need"),
+				find(area, "rememberedTicks", "net.minecraft.server.level.ServerLevel", "rotp.core.api.history.AreaShape"),
+				find(area, "planMoment", "net.minecraft.server.level.ServerLevel", "rotp.core.api.history.AreaShape",
+						int.class, areaRules),
 				find("rotp.core.api.history.SilentBlocks", "listen", resourceLocation,
 						"rotp.core.api.history.SilentBlocks$WriteListener") }) {
 			check(Modifier.isPublic(method.getModifiers()) && Modifier.isStatic(method.getModifiers()),

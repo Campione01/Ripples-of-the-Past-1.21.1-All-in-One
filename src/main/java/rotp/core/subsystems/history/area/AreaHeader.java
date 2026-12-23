@@ -25,12 +25,14 @@ import net.minecraft.world.level.ChunkPos;
  * @param number      rises with every write of this world, whatever its dimension; zero for a note. A chunk is stamped
  *                    with the number of the last write in it, and the stamp is saved with its blocks
  * @param undoes      for the undo of a write that write's id; null for any other write and for a note
+ * @param whole       whether the write took the place back with all that was in it; false for one that brought back what
+ *                    was missing and left what the blocks held, and for a note
  * @param chunks      the chunks a write changed something in; empty for a note
  * @param beings      the creatures and things a note holds; empty for a write
  * @param dataVersion the game's own number for the way it saves blocks and creatures
  */
-record AreaHeader(AreaEntry entry, long number, @Nullable UUID undoes, List<ChunkPos> chunks, Set<UUID> beings,
-		int dataVersion) {
+record AreaHeader(AreaEntry entry, long number, @Nullable UUID undoes, boolean whole, List<ChunkPos> chunks,
+		Set<UUID> beings, int dataVersion) {
 	/** Of this mod's own files, header and body alike; another number than this one cannot be read. */
 	private static final int FORMAT = 1;
 
@@ -65,6 +67,7 @@ record AreaHeader(AreaEntry entry, long number, @Nullable UUID undoes, List<Chun
 		if (undoes != null) {
 			saved.putUUID("undoes", undoes);
 		}
+		saved.putBoolean("whole", whole);
 		saved.putLongArray("chunks", chunks.stream().mapToLong(ChunkPos::toLong).toArray());
 		saved.put("beings", SavedBeings.saveIds(beings));
 		return saved;
@@ -84,6 +87,7 @@ record AreaHeader(AreaEntry entry, long number, @Nullable UUID undoes, List<Chun
 				saved.getLong("gameTime"), saved.getLong("realTimeMillis"));
 		List<ChunkPos> chunks = java.util.Arrays.stream(saved.getLongArray("chunks")).mapToObj(ChunkPos::new).toList();
 		return new AreaHeader(entry, saved.getLong("number"), saved.hasUUID("undoes") ? saved.getUUID("undoes") : null,
-				chunks, SavedBeings.loadIds(saved.getList("beings", Tag.TAG_INT_ARRAY)), saved.getInt("dataVersion"));
+				saved.getBoolean("whole"), chunks, SavedBeings.loadIds(saved.getList("beings", Tag.TAG_INT_ARRAY)),
+				saved.getInt("dataVersion"));
 	}
 }

@@ -3,6 +3,7 @@ package rotp.core.subsystems.history.area;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,6 +30,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.LiquidBlock;
@@ -55,32 +57,43 @@ final class AreaPlanner {
 	private final ArrayDeque<BlockPos> parts = new ArrayDeque<>();
 	private final Map<UUID, EntityImage> beingsBefore = new LinkedHashMap<>();
 	private final Map<UUID, EntityImage> beingsAfter = new LinkedHashMap<>();
+	private final Set<UUID> revived = new HashSet<>();
+	private final Map<EntityType<?>, Integer> creaturesGone = new HashMap<>();
 	private final Predicate<BlockPos> asWanted;
 	private final Function<BlockPos, CompoundTag> dataOf;
+	private final boolean whole;
 	private final NotTaken without;
 	private final boolean forWrite;
 	/** What the wanted blocks will hold, by packed position. */
 	private final Long2ObjectOpenHashMap<AreaCopies.Made> made = new Long2ObjectOpenHashMap<>();
+	/** Blocks that stay and will hold something else, by packed position. */
+	private final Long2ObjectLinkedOpenHashMap<Refill> refills = new Long2ObjectLinkedOpenHashMap<>();
 	private int containersLeft;
 	int blocksUnknown;
 	/** Creatures and things that are gone and do not come back. */
 	int beingsLeft;
 
+	/** @param made null for a mere look */
+	private record Refill(@Nullable CompoundTag before, CompoundTag after, @Nullable AreaCopies.Made made) {}
+
 	/**
 	 * @param gameTime the moment of the wanted state, for the rules about what a rewind leaves alone
 	 * @param asWanted whether a cell the caller does not name holds the wanted state already
 	 * @param dataOf   what a block holds in the wanted state, by its position; null for nothing of its own
+	 * @param whole    whether the place takes on the state with all that is in it and all it was about to do. Otherwise
+	 *                 only blocks come: a filled container stays, and one that is still there is not filled again
 	 * @param without  what an earlier try of the same write was refused
 	 * @param forWrite whether the plan will be written: it then also carries what the blocks hold and are about to do
 	 */
 	AreaPlanner(AreaChunks chunks, AreaRules rules, long gameTime, Predicate<BlockPos> asWanted,
-			Function<BlockPos, CompoundTag> dataOf, NotTaken without, boolean forWrite) {
+			Function<BlockPos, CompoundTag> dataOf, boolean whole, NotTaken without, boolean forWrite) {
 		this.level = chunks.level;
 		this.chunks = chunks;
 		this.rules = rules;
 		this.gameTime = gameTime;
 		this.asWanted = asWanted;
 		this.dataOf = dataOf;
+		this.whole = whole;
 		this.without = without;
 		this.forWrite = forWrite;
 		this.minBuildHeight = level.getMinBuildHeight();
@@ -96,12 +109,14 @@ final class AreaPlanner {
 			leave(pos);
 			return;
 		}
-		if (now.hasBlockEntity() && AreaContents.isFilled(level, chunk, pos, now)) {
+		boolean stillThere = now.is(becomes.getBlock());
+		if (now.hasBlockEntity() && (whole ? !AreaCopies.canExchange(chunk, pos, stillThere)
+				: AreaContents.isFilled(level, chunk, pos, now))) {
 			leave(pos);
 			containersLeft++;
 			return;
 		}
-		if (becomes.hasBlockEntity() && !canHoldAgain(chunk, pos, now, becomes)) {
+		if (becomes.hasBlockEntity() && !canHoldAgain(chunk, pos, stillThere, becomes)) {
 			leave(pos);
 			return;
 		}
@@ -117,13 +132,12 @@ final class AreaPlanner {
 	 * emptied is not filled again, and keeps its state with it: a lectern that says it has a book, and has none, would
 	 * never take one.
 	 */
-	private boolean canHoldAgain(LevelChunk chunk, BlockPos pos, BlockState now, BlockState becomes) {
-		boolean stillThere = now.is(becomes.getBlock());
-		CompoundTag copy = forWrite || stillThere ? dataOf.apply(pos) : null;
+	private boolean canHoldAgain(LevelChunk chunk, BlockPos pos, boolean stillThere, BlockState becomes) {
+		CompoundTag copy = forWrite || stillThere && !whole ? dataOf.apply(pos) : null;
 		if (copy == null) {
 			return true;
 		}
-		if (stillThere && AreaContents.isFilled(copy)) {
+		if (stillThere && !whole && AreaContents.isFilled(copy)) {
 			return false;
 		}
 		if (forWrite) {
@@ -136,7 +150,8 @@ final class AreaPlanner {
 		return true;
 	}
 
-	private boolean isLeftAlone(BlockPos pos) {
+	/** Whether this cell stays as it is now, whatever the wanted state says of it. */
+	boolean isLeftAlone(BlockPos pos) {
 		return TimeImmunities.exemptFromRewind(level, pos, gameTime) || rules.leavesBlock(level, pos)
 				|| without.contains(pos);
 	}
@@ -146,13 +161,53 @@ final class AreaPlanner {
 		left.add(pos.asLong());
 	}
 
+	/** Whether the caller has named this cell already. */
+	boolean isNamed(BlockPos pos) {
+		return left.contains(pos.asLong()) || wantedState(pos) != null;
+	}
+
+	/** A block that is not named stays and will hold something else, see {@link #whole}. */
+	void refill(LevelChunk chunk, BlockPos pos, @Nullable CompoundTag now, CompoundTag becomes) {
+		BlockState state = chunk.getBlockState(pos);
+		if (traits.of(state).untouchable() || isLeftAlone(pos)) {
+			leave(pos);
+			return;
+		}
+		AreaCopies.Made ready = forWrite ? AreaCopies.make(chunk, pos, state, becomes) : null;
+		if (forWrite && ready == null) {
+			leave(pos);
+			return;
+		}
+		refills.put(pos.asLong(), new Refill(now, becomes, ready));
+	}
+
 	/** A creature or thing that comes back; its spot is in the image. */
 	void bring(UUID uuid, EntityImage image) {
 		beingsAfter.put(uuid, image);
 	}
 
-	void take(UUID uuid, EntityImage image) {
-		beingsBefore.put(uuid, image);
+	/** A creature or thing that goes. */
+	void take(Entity entity, EntityImage image) {
+		beingsBefore.put(entity.getUUID(), image);
+		creaturesGone.merge(entity.getType(), 1, Integer::sum);
+	}
+
+	/**
+	 * One who is there and becomes what they were.
+	 *
+	 * @param dying whether it is a body that lies dying: whoever looks on sees somebody come back
+	 */
+	void exchange(UUID uuid, EntityImage now, EntityImage becomes, boolean dying) {
+		beingsBefore.put(uuid, now);
+		beingsAfter.put(uuid, becomes);
+		if (dying) {
+			revived.add(uuid);
+		}
+	}
+
+	/** Whether anything named so far will change. */
+	boolean changesAnything() {
+		return !wanted.isEmpty() || !refills.isEmpty() || !beingsBefore.isEmpty() || !beingsAfter.isEmpty();
 	}
 
 	// ---- blocks of two parts
@@ -242,6 +297,11 @@ final class AreaPlanner {
 
 	/** @param ticks what the wanted state was about to do */
 	AreaChange finish(DueTicks ticks) {
+		return finish(ticks, null);
+	}
+
+	/** @param rewind see {@link AreaChange#rewind} */
+	AreaChange finish(DueTicks ticks, @Nullable AreaChange.Rewind rewind) {
 		keepPartsTogether();
 		List<ChunkDelta> cells = cells();
 		List<AreaCopies.Made> fills = new ArrayList<>();
@@ -275,15 +335,34 @@ final class AreaPlanner {
 				}
 			}
 		}
+		int contentsChanged = 0;
+		for (Long2ObjectMap.Entry<Refill> entry : refills.long2ObjectEntrySet()) {
+			// the other part of a block may have taken this cell along
+			if (isNamed(BlockPos.of(entry.getLongKey())) || along.containsKey(entry.getLongKey())) {
+				continue;
+			}
+			Refill refill = entry.getValue();
+			contentsChanged++;
+			dataAfter.put(entry.getLongKey(), refill.after());
+			if (refill.before() != null) {
+				dataBefore.put(entry.getLongKey(), refill.before());
+			}
+			if (refill.made() != null) {
+				fills.add(refill.made());
+			}
+		}
+		// a clock may stand as it did then and still be about to tick at another time
+		Predicate<BlockPos> written = whole ? this::isSettled : this::isWritten;
 		DueTicks ticksBefore = DueTicks.NONE;
 		DueTicks ticksAfter = DueTicks.NONE;
 		if (forWrite) {
-			ticksBefore = DueTicks.read(level, chunks.all(), this::isWritten);
-			ticksAfter = ticks.only(this::isWritten);
+			ticksBefore = DueTicks.read(level, chunks.all(), written);
+			ticksAfter = ticks.only(written);
 		}
 		AreaDelta delta = new AreaDelta(cells, dataBefore, dataAfter, ticksBefore, ticksAfter, beingsBefore, beingsAfter);
-		return new AreaChange(chunks, delta, List.copyOf(fills), List.of(), Set.of(), this::isWritten, this::isSettled,
-				new AreaCounts(changed, takenAway, left.size(), containersLeft, blocksUnknown, beingsByType(), beingsLeft));
+		return new AreaChange(chunks, delta, List.copyOf(fills), written, this::isSettled,
+				new AreaCounts(changed, takenAway, contentsChanged, left.size(), containersLeft, blocksUnknown,
+						creaturesReturned(), creaturesGone, beingsLeft, rewind != null ? rewind.players().size() : 0), rewind);
 	}
 
 	private static boolean isEmpty(BlockState state) {
@@ -327,10 +406,10 @@ final class AreaPlanner {
 		return List.copyOf(cells);
 	}
 
-	private Map<EntityType<?>, Integer> beingsByType() {
+	private Map<EntityType<?>, Integer> creaturesReturned() {
 		Map<EntityType<?>, Integer> byType = new HashMap<>();
 		for (Map.Entry<UUID, EntityImage> being : beingsAfter.entrySet()) {
-			if (!beingsBefore.containsKey(being.getKey())) {
+			if (!beingsBefore.containsKey(being.getKey()) || revived.contains(being.getKey())) {
 				ResourceLocation id = ResourceLocation.tryParse(being.getValue().data().decode().getString("id"));
 				BuiltInRegistries.ENTITY_TYPE.getOptional(id).ifPresent(type -> byType.merge(type, 1, Integer::sum));
 			}

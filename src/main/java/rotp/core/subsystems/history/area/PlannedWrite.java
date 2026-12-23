@@ -6,7 +6,6 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 
 import rotp.core.api.history.AreaCounts;
-import rotp.core.api.history.AreaEntry;
 import rotp.core.api.history.AreaLabel;
 import rotp.core.api.history.AreaPlan;
 import rotp.core.api.history.AreaRefusal;
@@ -60,17 +59,21 @@ final class PlannedWrite implements AreaPlan {
 	final AreaShape shape;
 	/** The write this undoes; null for any other plan. */
 	@Nullable final UUID undoes;
+	/** Whether players of the place go back with it. */
+	final boolean takesPlayers;
 	final Planner planner;
 	private final AreaRuntime areas;
 	private final AreaRefusal refusal;
 	private final AreaCounts counts;
 	private boolean written;
 
-	PlannedWrite(AreaRuntime areas, AreaEntry place, @Nullable UUID undoes, Planner planner) {
+	PlannedWrite(AreaRuntime areas, ResourceKey<Level> dimension, AreaShape shape, @Nullable UUID undoes,
+			boolean takesPlayers, Planner planner) {
 		this.areas = areas;
-		this.dimension = place.dimension();
-		this.shape = place.shape();
+		this.dimension = dimension;
+		this.shape = shape;
 		this.undoes = undoes;
+		this.takesPlayers = takesPlayers;
 		this.planner = planner;
 		Planned first = planner.look();
 		this.refusal = first.refusal();

@@ -9,6 +9,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 
 import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.api.stand.StandProofItems;
+import rotp.core.subsystems.history.area.AreaRuntime;
 import rotp.core.subsystems.history.image.ChunkImage;
 import rotp.core.subsystems.history.image.Sampler;
 import rotp.core.subsystems.history.image.TagBytes;
@@ -157,6 +158,7 @@ public final class BlockWork {
 		chunk.removeBlockEntity(pos);
 		chunk.addAndRegisterBlockEntity(fresh);
 		chunk.setUnsaved(true);
+		AreaRuntime.contentsChanged(chunk.getLevel(), pos);
 		return chunk.getBlockEntity(pos) == fresh && !fresh.isRemoved();
 	}
 
