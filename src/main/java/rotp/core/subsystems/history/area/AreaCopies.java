@@ -29,6 +29,7 @@ import net.minecraft.world.Clearable;
 import net.minecraft.world.RandomizableContainer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.decoration.HangingEntity;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -221,8 +222,12 @@ final class AreaCopies {
 
 	// ---- players
 
-	/** The player gets a new body with everything the copy says; the old object is no longer theirs. */
-	static void putBack(HistoryRuntime runtime, ServerPlayer player, EntityImage copy) {
-		PlayerWork.reload(runtime, player, copy);
+	/**
+	 * The player gets a new body with everything the copy says; the old object is no longer theirs.
+	 *
+	 * @param over gets what they have no room for
+	 */
+	static void putBack(HistoryRuntime runtime, ServerPlayer player, EntityImage copy, List<ItemStack> over) {
+		PlayerWork.reload(runtime, player, copy, null, null, over);
 	}
 }

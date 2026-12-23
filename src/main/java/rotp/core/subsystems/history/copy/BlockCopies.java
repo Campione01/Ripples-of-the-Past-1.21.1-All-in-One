@@ -433,7 +433,7 @@ public final class BlockCopies {
 	/**
 	 * Everything a copy holds as items, for a block that cannot come back.
 	 *
-	 * @param proofItemsStay see {@link Place}; those named only by its own data are among them all the same
+	 * @param proofItemsStay see {@link Place}: then none of them is among these, also not in a box
 	 */
 	public static List<ItemStack> items(CompoundTag copy, HolderLookup.Provider registries, boolean proofItemsStay) {
 		List<ItemStack> items = inParts(copy) ? OutsideContents.items(copy.getCompound(PARTS), registries, proofItemsStay) : List.of();
@@ -442,7 +442,14 @@ public final class BlockCopies {
 			CompoundTag own = copy.copy();
 			own.remove(PARTS);
 			own.remove(COMPONENTS);
-			collectItems(own, registries, items);
+			List<ItemStack> all = new ArrayList<>();
+			collectItems(own, registries, all);
+			for (ItemStack stack : all) {
+				ItemStack goesBack = proofItemsStay ? StandProofHistory.withoutProof(stack, registries) : stack;
+				if (!goesBack.isEmpty()) {
+					items.add(goesBack);
+				}
+			}
 		}
 		return items;
 	}

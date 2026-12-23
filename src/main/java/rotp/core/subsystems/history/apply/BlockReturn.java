@@ -3,6 +3,7 @@ package rotp.core.subsystems.history.apply;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import javax.annotation.Nullable;
 
@@ -46,7 +47,8 @@ import net.minecraft.world.level.chunk.LevelChunk;
  * <p>How each block entity comes back is settled before the first write ({@link #prepare}). One that cannot come back in
  * any way is left out with its block and the block's other half, and the rest goes on. Then all blocks are written, then
  * all block entities put in, and only then are contents made equal, so that a block which looks at its neighbour finds
- * it there. What a block no longer takes lies beside it once the whole step stands ({@link #finish}).</p>
+ * it there. What a block no longer takes lies beside it once the whole step stands ({@link #finish}), and so does an item
+ * proof against Stands whose block goes.</p>
  */
 public final class BlockReturn {
 	private static final Logger LOGGER = LogUtils.getLogger();
@@ -92,14 +94,19 @@ public final class BlockReturn {
 	}
 
 	/**
+	 * @param record  a new copy each time of what the block held at the mark
+	 * @param copy    the same with the items proof against Stands that are in the block now
 	 * @param written whether the block itself changes: undoing that brings back what was in it
 	 * @param before  what stood there, and its object if the data is not enough
 	 * @param moved   Stand-proof items of what stood there, which stay with this block
+	 * @param over    what has no place in the copy
 	 */
-	private record Filling(Share share, BlockPos pos, CompoundTag copy, BlockCopies.Made made, boolean written,
-			@Nullable CompoundTag before, @Nullable BlockEntity object, List<ItemStack> moved) {}
+	private record Filling(Share share, BlockPos pos, Supplier<CompoundTag> record, CompoundTag copy, BlockCopies.Made made,
+			boolean written, @Nullable CompoundTag before, @Nullable BlockEntity object, List<ItemStack> moved,
+			List<ItemStack> over) {}
 
-	private record Left(Share share, BlockPos pos, BlockState state, @Nullable CompoundTag copy) {}
+	/** @param record see {@link Filling}; null if the block held nothing, or keeps what it holds */
+	private record Left(Share share, BlockPos pos, BlockState state, @Nullable Supplier<CompoundTag> record) {}
 
 	private record Laid(BlockPos pos, List<ItemStack> stacks) {}
 
@@ -151,12 +158,12 @@ public final class BlockReturn {
 			if (share.image != null) {
 				for (Long2ObjectMap.Entry<TagBytes> entry : share.image.blockEntities.long2ObjectEntrySet()) {
 					BlockPos pos = BlockPos.of(entry.getLongKey());
-					prepare(share, pos, entry.getValue().decode(), share.image.living(pos));
+					prepare(share, pos, entry.getValue()::decode, share.image.living(pos));
 				}
 			}
 			for (BlockCopy copy : share.copies) {
 				if (copy.data() != null) {
-					prepare(share, copy.pos(), copy.data().copy(), copy.object());
+					prepare(share, copy.pos(), copy.data()::copy, copy.object());
 				}
 			}
 		}
@@ -166,7 +173,7 @@ public final class BlockReturn {
 		}
 	}
 
-	private void prepare(Share share, BlockPos pos, CompoundTag copy, @Nullable BlockEntity living) {
+	private void prepare(Share share, BlockPos pos, Supplier<CompoundTag> record, @Nullable BlockEntity living) {
 		HolderLookup.Provider registries = level.registryAccess();
 		LevelChunk chunk = share.chunk;
 		int packed = ChunkPage.pack(pos, minY);
@@ -176,13 +183,16 @@ public final class BlockReturn {
 		}
 		BlockState marked = share.page != null && share.page.contains(packed) ? share.page.get(packed) : now;
 		CompoundTag before = BlockCopies.take(chunk, pos, alone);
-		boolean written = marked != now && BlockWork.mayWrite(now, marked, proofItemsStay ? before : null, registries);
+		boolean written = marked != now && BlockWork.mayWrite(now, marked, null, registries);
 		BlockState state = written ? marked : now;
 		BlockEntity present = before != null ? BlockCopies.at(chunk, pos) : null;
+		CompoundTag copy = record.get();
+		List<ItemStack> over = new ArrayList<>();
 		if (proofItemsStay) {
-			StandProofHistory.restoreSlots(copy, before != null ? before : new CompoundTag(), registries);
+			StandProofHistory.turnBack(copy, before != null ? before : new CompoundTag(), registries, over);
 		}
 		if (state.is(now.getBlock()) && copy.equals(before) && (living == null || living == present)) {
+			lay(pos, over);
 			return;
 		}
 		BlockCopies.Made made = BlockCopies.make(new BlockCopies.Place(pos, state, level, alone, proofItemsStay), copy, living,
@@ -190,18 +200,19 @@ public final class BlockReturn {
 		if (made != null) {
 			List<ItemStack> moved = proofItemsStay && before != null && made.object() != present
 					? StandProofHistory.withoutPlace(before, registries) : List.of();
-			fillings.add(new Filling(share, pos, copy, made, written, before,
-					BlockCopies.inParts(before) ? present : null, moved));
+			fillings.add(new Filling(share, pos, record, copy, made, written, before,
+					BlockCopies.inParts(before) ? present : null, moved, over));
 		}
 		else if (marked == now || written) {
-			leave(share, pos, marked, copy, null);
+			leave(share, pos, marked, record, null);
 		}
 		// else what stands there is not for a rewind to take away, and stays with what it holds
 	}
 
-	private void leave(Share share, BlockPos pos, BlockState state, @Nullable CompoundTag copy, @Nullable Throwable failure) {
+	private void leave(Share share, BlockPos pos, BlockState state, @Nullable Supplier<CompoundTag> record,
+			@Nullable Throwable failure) {
 		share.leftOut.add(ChunkPage.pack(pos, minY));
-		left.add(new Left(share, pos, state, copy));
+		left.add(new Left(share, pos, state, record));
 		LogOnce.warn(LOGGER, state.getBlock(), "World history: {} at {} in {} cannot be put back and is left out: it stays as it "
 				+ "is, or what it held lies there. The rest goes on", BuiltInRegistries.BLOCK.getKey(state.getBlock()),
 				pos.toShortString(), level.dimension().location(), failure);
@@ -228,13 +239,13 @@ public final class BlockReturn {
 		return null;
 	}
 
-	/** Gives up the block entity planned for a position. @return its copy */
+	/** Gives up the block entity planned for a position. @return its record */
 	@Nullable
-	private CompoundTag takeBack(BlockPos pos) {
+	private Supplier<CompoundTag> takeBack(BlockPos pos) {
 		for (Filling filling : fillings) {
 			if (filling.pos().equals(pos)) {
 				fillings.remove(filling);
-				return filling.copy();
+				return filling.record();
 			}
 		}
 		return null;
@@ -282,8 +293,8 @@ public final class BlockReturn {
 		BlockState now = chunk.getBlockState(pos);
 		if (now.is(lost.state().getBlock())) {
 			// it stands there and keeps what it holds; if it lost its block entity, what that held is nowhere else
-			if (lost.copy() != null && BlockCopies.at(chunk, pos) == null) {
-				laid.add(new Laid(pos, BlockCopies.items(lost.copy(), level.registryAccess(), proofItemsStay)));
+			if (lost.record() != null && BlockCopies.at(chunk, pos) == null) {
+				lay(pos, itemsIn(lost.record()));
 			}
 			return;
 		}
@@ -296,7 +307,13 @@ public final class BlockReturn {
 			restored.add(pos);
 		}
 		if (written || now == empty) {
-			laid.add(new Laid(pos, itemsOf(lost)));
+			lay(pos, itemsOf(lost));
+		}
+	}
+
+	private void lay(BlockPos pos, List<ItemStack> stacks) {
+		if (!stacks.isEmpty()) {
+			laid.add(new Laid(pos, stacks));
 		}
 	}
 
@@ -304,12 +321,25 @@ public final class BlockReturn {
 			List<BlockWork.Undo> undo, Consumer<Throwable> failed) {
 		int before = undo.size();
 		boolean[] changed = new boolean[1];
-		if (!ForeignCode.run(() -> changed[0] = BlockWork.write(level, chunk, pos, state, writer, undo, !alone, proofItemsStay),
-				failed)) {
+		if (!ForeignCode.run(() -> changed[0] = BlockWork.write(level, chunk, pos, state, writer, undo, !alone, false), failed)) {
 			// half a block is worse than none: a failure of this inverse takes the whole step back
 			BlockWork.undo(undo.subList(before, undo.size()), writer);
 		}
+		else if (changed[0] && proofItemsStay) {
+			letGo(undo.getLast(), state);
+		}
 		return changed[0];
+	}
+
+	/** What is proof against Stands comes out of a block entity that goes, if none is to come that has it instead. */
+	private void letGo(BlockWork.Undo gone, BlockState state) {
+		if (gone.previousBlockEntity() == null || gone.previous().is(state.getBlock()) && state.hasBlockEntity()) {
+			return;
+		}
+		List<ItemStack> proof = StandProofHistory.looseStacks(gone.previousBlockEntity(), level.registryAccess());
+		if (!proof.isEmpty() && fillings.stream().noneMatch(filling -> filling.pos().equals(gone.pos()))) {
+			lay(gone.pos(), proof);
+		}
 	}
 
 	private List<ItemStack> itemsOf(Left lost) {
@@ -317,10 +347,15 @@ public final class BlockReturn {
 		if (Halves.carriesItem(lost.state())) {
 			items.add(new ItemStack(lost.state().getBlock().asItem()));
 		}
-		if (lost.copy() != null) {
-			items.addAll(BlockCopies.items(lost.copy(), level.registryAccess(), proofItemsStay));
+		if (lost.record() != null) {
+			items.addAll(itemsIn(lost.record()));
 		}
 		return items;
+	}
+
+	/** What a block entity held at the mark; without items proof against Stands if those stay where they are. */
+	private List<ItemStack> itemsIn(Supplier<CompoundTag> record) {
+		return BlockCopies.items(record.get(), level.registryAccess(), proofItemsStay);
 	}
 
 	/** @param counts adds to [0] the block entities put back and to [1] those that could not be */
@@ -340,14 +375,16 @@ public final class BlockReturn {
 							object.getType(), "World history: {} at {} does not take its block entity back; what it held lies there",
 							chunk.getBlockState(filling.pos()), filling.pos(), failure))) {
 				counts[0]++;
-				if (!filling.made().over().isEmpty()) {
-					laid.add(new Laid(filling.pos(), filling.made().over()));
-				}
+				lay(filling.pos(), filling.made().over());
+				lay(filling.pos(), filling.over());
 			}
 			else {
 				failed.add(filling);
 				counts[1]++;
-				laid.add(new Laid(filling.pos(), BlockCopies.items(filling.copy(), level.registryAccess(), proofItemsStay)));
+				lay(filling.pos(), itemsIn(filling.record()));
+				if (proofItemsStay && filling.before() != null) {
+					lay(filling.pos(), StandProofHistory.looseStacks(filling.before(), level.registryAccess()));
+				}
 			}
 			level.getChunkSource().blockChanged(filling.pos());
 		}
@@ -365,9 +402,7 @@ public final class BlockReturn {
 				over.addAll(BlockCopies.settle(filling.made().object(), filling.copy(), registries, proofItemsStay));
 			}
 			over.addAll(BlockCopies.handOn(filling.made().object(), filling.moved(), registries));
-			if (!over.isEmpty()) {
-				laid.add(new Laid(filling.pos(), over));
-			}
+			lay(filling.pos(), over);
 		}
 	}
 

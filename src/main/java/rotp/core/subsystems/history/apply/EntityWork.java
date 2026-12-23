@@ -131,7 +131,10 @@ public final class EntityWork {
 			return restored;
 		}
 
-		/** Lays what no longer fitted, and what those held that could not come back. Not to be taken back any more. */
+		/**
+		 * Lays what no longer fitted, what those held that could not come back, and the items proof against Stands of those
+		 * who went. Not to be taken back any more.
+		 */
 		public void layLeftovers() {
 			for (Laid here : laid) {
 				Leftovers.lay(here.level(), here.at(), here.stacks());
@@ -172,8 +175,8 @@ public final class EntityWork {
 			UUID uuid = entry.getKey();
 			EntityImage image = entry.getValue();
 			Entity now = live.get(uuid);
-			if (request.untouched().contains(uuid) || StandProofHistory.keepDrop(now)
-					|| StandProofHistory.wasProtectedDrop(image.data().decode(), registries)) {
+			if (request.untouched().contains(uuid) || StandProofHistory.isItself(now)
+					|| StandProofHistory.wasItself(image.data().decode(), registries)) {
 				plan.left++;
 				continue;
 			}
@@ -257,7 +260,7 @@ public final class EntityWork {
 					plan.left++;
 				}
 			}
-			else if (isHeld(held, now) || StandProofHistory.hasProtectedContents(now)) {
+			else if (isHeld(held, now) || StandProofHistory.isItself(now)) {
 				plan.left++;
 			}
 			else {
@@ -400,6 +403,14 @@ public final class EntityWork {
 		if (!plan.notTaken.isEmpty()) {
 			throw new IllegalStateException("Not taken: " + plan.notTaken.keySet());
 		}
+		for (Removal removal : plan.removals) {
+			// a replaced one has them again, or they are over
+			if (removal.before() != null && !vehicles.containsKey(removal.entity().getUUID())) {
+				CompoundTag gone = removal.before().data().decode();
+				layItems(plan, (ServerLevel) removal.entity().level(), gone,
+						StandProofHistory.looseStacks(gone, runtime.server.registryAccess()));
+			}
+		}
 		made.forEach((uuid, entity) -> step(plan, uuid, plan.notSeated, () -> mount(made, entity, vehicles.get(uuid)),
 				failure -> LogOnce.warn(LOGGER, entity.getType(), "World history: {} does not get on what it rode at the mark",
 						EntityType.getKey(entity.getType()), failure)));
@@ -518,9 +529,12 @@ public final class EntityWork {
 		if (present == null && !OutsideContents.letGoOfProofItems(object)) {
 			throw new IllegalStateException("It holds what is proof against Stands and is somewhere else by now");
 		}
-		CompoundTag copy = EntityImages.dataToReturn(back.image(), present, back.lastKeptAttachments(), level.registryAccess());
+		List<ItemStack> over = new ArrayList<>();
+		CompoundTag copy = EntityImages.dataToReturn(back.image(), present, back.lastKeptAttachments(), level.registryAccess(),
+				over);
 		plan.broughtBack.add(back);
-		layItems(plan, level, copy, giveState(runtime, object, copy, back.image(), epoch, false));
+		over.addAll(giveState(runtime, object, copy, back.image(), epoch, false));
+		layItems(plan, level, copy, over);
 		plan.stamped.add(back.uuid());
 		return object;
 	}

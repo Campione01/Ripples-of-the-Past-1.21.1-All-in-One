@@ -1,15 +1,14 @@
 package rotp.core.subsystems.history.image;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.PrimitiveIterator;
 import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+
+import javax.annotation.Nullable;
 
 import org.slf4j.Logger;
 
@@ -17,31 +16,40 @@ import com.mojang.logging.LogUtils;
 
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.component.DataComponents;
-import net.minecraft.nbt.ByteTag;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.IntTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.item.ItemEntity;
-import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.neoforged.neoforge.attachment.AttachmentHolder;
 import rotp.core.api.stand.StandProofItems;
+import rotp.core.core.JojoMod;
 import rotp.core.subsystems.history.copy.BlockCopies;
+import rotp.core.subsystems.history.copy.EntityCopies;
 import rotp.core.subsystems.history.copy.OutsideContents;
 
 public final class StandProofHistory {
 	private static final Logger LOGGER = LogUtils.getLogger();
-	private static final List<String> SLOTTED = List.of("Inventory", "EnderItems", "Items");
-	private static final List<String> EQUIPMENT = List.of("HandItems", "ArmorItems");
-	private static final List<String> SINGLE = List.of("Item", "RecordItem", "item", "body_armor_item", "SaddleItem");
+	/** In this order: what finds no room in the Ender chest any more goes to the bag. */
+	static final List<String> SLOTTED = List.of("EnderItems", "Inventory", "Items");
+	static final List<String> EQUIPMENT = List.of("HandItems", "ArmorItems");
+	static final List<String> SINGLE = List.of("Item", "RecordItem", "item", "body_armor_item", "SaddleItem", "Book",
+			"ArmorItem", "DecorItem");
 	/** The game names these stacks, but they are no items: a trader's offers, the bow an arrow came from. */
 	private static final List<String> NOT_HELD = List.of("Offers", "weapon");
-	private static final String BACKPACK = "jojo_ripples:creature_backpack";
-	/** The number of the off hand in a player's saved inventory. */
-	private static final int SAVED_OFF_HAND = 150;
+	static final String BACKPACK = "jojo_ripples:creature_backpack";
+	/**
+	 * Entity types of other mods that are nothing but an item out of everybody's hands, as an item entity is, with its stack
+	 * saved under "Item". Projectiles need no entry.
+	 */
+	private static final TagKey<EntityType<?>> LOOSE_ITEMS = TagKey.create(Registries.ENTITY_TYPE,
+			JojoMod.resLoc("history_loose_items"));
 
 	private StandProofHistory() {}
 
@@ -53,6 +61,67 @@ public final class StandProofHistory {
 		var bundle = stack.get(DataComponents.BUNDLE_CONTENTS);
 		return container != null && container.nonEmptyStream().anyMatch(StandProofHistory::keepsStack)
 				|| bundle != null && bundle.itemCopyStream().anyMatch(StandProofHistory::keepsStack);
+	}
+
+	/**
+	 * Whether the entity is an item proof against Stands itself, lying or flying: no rewind touches it. Whatever only
+	 * carries one goes back like anything else.
+	 */
+	public static boolean isItself(@Nullable Entity entity) {
+		if (entity instanceof ItemEntity item) {
+			return StandProofItems.isProtected(item.getItem());
+		}
+		CompoundTag saved = entity != null && (entity instanceof Projectile || entity.getType().is(LOOSE_ITEMS))
+				? EntityCopies.take(entity, true) : null;
+		return saved != null && wasItself(saved, entity.registryAccess());
+	}
+
+	/** {@link #isItself} for the saved data of an entity. */
+	public static boolean wasItself(CompoundTag saved, HolderLookup.Provider registries) {
+		// every projectile saves whether it has left its shooter
+		return (saved.contains("HasBeenShot") || EntityType.byString(saved.getString("id"))
+				.filter(type -> type == EntityType.ITEM || type.is(LOOSE_ITEMS)).isPresent())
+				&& Stream.of("Item", "item").anyMatch(field -> saved.contains(field, Tag.TAG_COMPOUND)
+						&& StandProofItems.isProtected(ItemStack.parseOptional(registries, saved.getCompound(field))));
+	}
+
+	/**
+	 * The items proof against Stands in the saved data of a carrier, each for itself and none in its box: what stays when
+	 * the carrier goes.
+	 */
+	public static List<ItemStack> looseStacks(CompoundTag saved, HolderLookup.Provider registries) {
+		List<ItemStack> items = new ArrayList<>();
+		protectedStacks(saved, registries).forEach(stack -> items.addAll(looseStacks(stack)));
+		return items;
+	}
+
+	/** The same of one stack: itself if it is such an item, else those in the box or bundle that it is. */
+	public static List<ItemStack> looseStacks(ItemStack stack) {
+		List<ItemStack> items = new ArrayList<>();
+		if (StandProofItems.isProtected(stack)) {
+			items.add(stack.copy());
+		}
+		else if (keepsStack(stack)) {
+			var container = stack.get(DataComponents.CONTAINER);
+			var bundle = stack.get(DataComponents.BUNDLE_CONTENTS);
+			List<ItemStack> inside = Stream.concat(container != null ? container.nonEmptyStream() : Stream.empty(),
+					bundle != null ? bundle.itemCopyStream() : Stream.empty()).toList();
+			// boxes in one stack all hold the same
+			for (int box = 0; box < stack.getCount(); box++) {
+				inside.forEach(inner -> items.addAll(looseStacks(inner)));
+			}
+		}
+		return items;
+	}
+
+	/** The stack without the items proof against Stands: empty if it is one, a box or bundle without those in it. */
+	public static ItemStack withoutProof(ItemStack stack, HolderLookup.Provider registries) {
+		if (!keepsStack(stack)) {
+			return stack;
+		}
+		ProofPlaces places = new ProofPlaces(registries, false);
+		return StandProofItems.isProtected(stack) ? ItemStack.EMPTY
+				: places.parse(places.emptied(places.save(stack))).copyWithCount(stack.getCount());
 	}
 
 	public static boolean keepDrop(Entity entity) {
@@ -76,12 +145,12 @@ public final class StandProofHistory {
 				&& keepsStack(ItemStack.parseOptional(registries, saved.getCompound("Item")));
 	}
 
-	/** The stacks in the places this class knows, without the protected ones. */
+	/** The stacks in the places this class knows, boxes too, without the items proof against Stands. */
 	public static List<ItemStack> unprotectedStacks(CompoundTag saved, HolderLookup.Provider registries) {
 		List<ItemStack> items = new ArrayList<>();
 		visitStacks(saved, tag -> {
-			ItemStack stack = ItemStack.parseOptional(registries, tag);
-			if (!stack.isEmpty() && !keepsStack(stack)) {
+			ItemStack stack = withoutProof(ItemStack.parseOptional(registries, tag), registries);
+			if (!stack.isEmpty()) {
 				items.add(stack);
 			}
 		});
@@ -89,6 +158,13 @@ public final class StandProofHistory {
 	}
 
 	public static List<ItemStack> protectedStacks(CompoundTag current, HolderLookup.Provider registries) {
+		List<ItemStack> items = placedStacks(current, registries);
+		items.addAll(withoutPlace(current, registries));
+		return items;
+	}
+
+	/** {@link #protectedStacks} in the places this class knows. */
+	private static List<ItemStack> placedStacks(CompoundTag current, HolderLookup.Provider registries) {
 		List<ItemStack> items = new ArrayList<>();
 		visitStacks(current, tag -> {
 			ItemStack stack = ItemStack.parseOptional(registries, tag);
@@ -99,13 +175,13 @@ public final class StandProofHistory {
 		if (current.getBoolean("ChestedHorse") && StandProofItems.isProtected(new ItemStack(Items.CHEST))) {
 			items.add(new ItemStack(Items.CHEST));
 		}
-		items.addAll(withoutPlace(current, registries));
 		return items;
 	}
 
 	/**
-	 * The protected stacks that another mod's block or creature holds in a form of its own. {@link #restoreSlots} cannot give
-	 * every one of them its place in an image: whoever replaces the carrier hands on what the new one does not hold.
+	 * The items proof against Stands that another mod's block or creature holds in a form of its own, none in its box.
+	 * {@link #turnBack} and {@link #restoreSlots} cannot give every one of them its place in an image: whoever replaces the
+	 * carrier hands on what the new one does not hold.
 	 */
 	public static List<ItemStack> withoutPlace(CompoundTag current, HolderLookup.Provider registries) {
 		if (!OwnFormStacks.isIn(current)) {
@@ -114,7 +190,7 @@ public final class StandProofHistory {
 		List<ItemStack> stacks = OwnFormStacks.in(current, registries);
 		if (current.contains(BlockCopies.PARTS, Tag.TAG_COMPOUND)) {
 			List<ItemStack> known = new ArrayList<>(stacks);
-			visitStacks(current, tag -> known.add(ItemStack.parseOptional(registries, tag)));
+			visitStacks(current, tag -> known.addAll(looseStacks(ItemStack.parseOptional(registries, tag))));
 			stacks.addAll(OutsideContents.protectedItems(current.getCompound(BlockCopies.PARTS), registries, known));
 		}
 		return stacks;
@@ -161,189 +237,84 @@ public final class StandProofHistory {
 	}
 
 	/**
-	 * A protected slot belongs to its current carrier. The image cannot supply that stack or replace its slot: what it has
-	 * there moves to where the stack lay at the mark, or to a free slot.
+	 * Turns the saved data of a carrier back to the mark, the rule of every rewind. Only an item proof against Stands is
+	 * exempt: it stays in the place where the carrier has it now, in its box or bundle if that lay in the same inventory at
+	 * the mark, else without it. What the image has in such a place moves to where the item lay then, or to a free one.
+	 *
+	 * <p>If another kind of block or creature is the carrier now, it goes, and the items come out of it. Those that another
+	 * mod holds in a form of its own are never among them, see {@link #withoutPlace}.</p>
+	 *
+	 * @param image   the data at the mark; becomes the data to write
+	 * @param current the data now; empty for a carrier that has to be made
+	 * @param over    gets every stack that has no place in the carrier any more. Once nothing takes the rewind back, the
+	 *                caller gives them to the player or lays them down where the carrier is
 	 */
-	public static void restoreSlots(CompoundTag image, CompoundTag current, HolderLookup.Provider registries) {
-		preserveCarrierSettings(image, current, registries);
-		for (String field : SINGLE) {
-			CompoundTag now = current.getCompound(field);
-			if (protectedTag(now, registries)) {
-				image.put(field, now.copy());
-			}
-			else if (protectedTag(image.getCompound(field), registries)) {
-				image.remove(field);
-			}
+	public static void turnBack(CompoundTag image, CompoundTag current, HolderLookup.Provider registries,
+			List<ItemStack> over) {
+		CompoundTag now = current;
+		if (image.contains("id") && current.contains("id") && !image.getString("id").equals(current.getString("id"))) {
+			placedStacks(current, registries).forEach(stack -> over.addAll(looseStacks(stack)));
+			now = new CompoundTag();
 		}
-		for (String field : SLOTTED) {
-			mergeSlotted(image, current, field, registries);
-		}
-		for (String field : EQUIPMENT) {
-			mergeEquipment(image, current, field, registries);
-		}
-		CompoundTag attachments = image.getCompound(AttachmentHolder.ATTACHMENTS_NBT_KEY);
-		CompoundTag oldBackpack = attachments.getCompound(BACKPACK);
-		CompoundTag newBackpack = current.getCompound(AttachmentHolder.ATTACHMENTS_NBT_KEY).getCompound(BACKPACK);
-		if (mergeSlotted(oldBackpack, newBackpack, "Items", registries)) {
-			oldBackpack.putInt("Slots", Math.max(oldBackpack.getInt("Slots"), newBackpack.getInt("Slots")));
-			attachments.put(BACKPACK, oldBackpack);
-			image.put(AttachmentHolder.ATTACHMENTS_NBT_KEY, attachments);
-		}
+		List<ItemStack> left = new ArrayList<>();
+		new ProofCarrier(image, now, registries, false, left).merge();
 		if (OwnFormStacks.isIn(image)) {
-			OwnFormStacks.merge(image, current, registries);
+			OwnFormStacks.merge(image, now, registries, false);
 		}
-	}
-
-	private static void preserveCarrierSettings(CompoundTag image, CompoundTag current, HolderLookup.Provider registries) {
-		boolean protectsChest = StandProofItems.isProtected(new ItemStack(Items.CHEST));
-		if (protectsChest && (image.contains("ChestedHorse") || current.contains("ChestedHorse"))) {
-			image.putBoolean("ChestedHorse", current.getBoolean("ChestedHorse"));
+		if (image.contains(BlockCopies.PARTS, Tag.TAG_COMPOUND)) {
+			// what was seen from outside is put in at the end, and says itself what of it finds no room
+			List<ItemStack> ordinary = left.stream().filter(stack -> !StandProofItems.isProtected(stack)).toList();
+			left.removeAll(ordinary);
+			left.addAll(OutsideContents.unseen(image.getCompound(BlockCopies.PARTS), ordinary, registries));
 		}
-		if (!hasProtectedContents(current, registries)) {
-			return;
-		}
-		if (!current.contains("LootTable")) {
-			image.remove("LootTable");
-			image.remove("LootTableSeed");
-		}
-		if (current.getBoolean("ChestedHorse")) {
-			image.putBoolean("ChestedHorse", true);
-			if (current.contains("Strength")) {
-				image.putInt("Strength", Math.max(current.getInt("Strength"), image.getInt("Strength")));
-			}
-		}
-	}
-
-	private static boolean mergeSlotted(CompoundTag image, CompoundTag current, String field,
-			HolderLookup.Provider registries) {
-		ListTag prior = image.getList(field, Tag.TAG_COMPOUND);
-		ListTag live = current.getList(field, Tag.TAG_COMPOUND);
-		if (Stream.concat(prior.stream(), live.stream())
-				.anyMatch(tag -> !((CompoundTag) tag).contains("Slot", Tag.TAG_ANY_NUMERIC))) {
-			// such a list does not say where its stacks lie: with a protected one in it, it stays as it is now
-			boolean had = prior.removeIf(tag -> protectedTag((CompoundTag) tag, registries));
-			boolean has = live.stream().anyMatch(tag -> protectedTag((CompoundTag) tag, registries));
-			if (had || has) {
-				image.put(field, has ? live.copy() : prior);
-			}
-			return had || has;
-		}
-		SortedMap<Integer, CompoundTag> stacks = new TreeMap<>();
-		SortedMap<Integer, CompoundTag> now = new TreeMap<>();
-		prior.forEach(tag -> stacks.put(slotOf((CompoundTag) tag), (CompoundTag) tag));
-		live.forEach(tag -> now.put(slotOf((CompoundTag) tag), (CompoundTag) tag));
-		int seen = Stream.concat(stacks.keySet().stream(), now.keySet().stream()).mapToInt(slot -> slot + 1).max().orElse(0);
-		if (!mergePlaces(stacks, now, slotsOf(image, field, seen), registries)) {
-			return false;
-		}
-		ListTag merged = new ListTag();
-		stacks.forEach((slot, stack) -> {
-			stack.put("Slot", stack.contains("Slot", Tag.TAG_BYTE) ? ByteTag.valueOf(slot.byteValue()) : IntTag.valueOf(slot));
-			merged.add(stack);
-		});
-		image.put(field, merged);
-		return true;
-	}
-
-	private static int slotOf(CompoundTag stack) {
-		return stack.contains("Slot", Tag.TAG_BYTE) ? stack.getByte("Slot") & 0xFF : stack.getInt("Slot");
-	}
-
-	/** The slots there are for certain: a stack in any other would be gone. */
-	private static IntStream slotsOf(CompoundTag carrier, String field, int seen) {
-		return switch (field) {
-			case "Inventory" -> IntStream.concat(IntStream.range(0, Inventory.INVENTORY_SIZE), IntStream.of(SAVED_OFF_HAND));
-			case "EnderItems" -> IntStream.range(0, 27);
-			default -> IntStream.range(0, Math.max(seen, switch (carrier.getString("id")) {
-				case "minecraft:chest", "minecraft:trapped_chest", "minecraft:barrel", "minecraft:shulker_box",
-						"minecraft:chest_minecart", "minecraft:chest_boat" -> 27;
-				case "minecraft:donkey", "minecraft:mule" -> 15;
-				case "minecraft:llama", "minecraft:trader_llama" -> 3 * carrier.getInt("Strength");
-				case "minecraft:dispenser", "minecraft:dropper", "minecraft:crafter" -> 9;
-				case "minecraft:hopper", "minecraft:hopper_minecart" -> 5;
-				default -> carrier.getInt("Slots");
-			}));
-		};
-	}
-
-	private static void mergeEquipment(CompoundTag image, CompoundTag current, String field,
-			HolderLookup.Provider registries) {
-		ListTag prior = image.getList(field, Tag.TAG_COMPOUND);
-		ListTag live = current.getList(field, Tag.TAG_COMPOUND);
-		int size = Math.max(prior.size(), live.size());
-		SortedMap<Integer, CompoundTag> stacks = new TreeMap<>();
-		SortedMap<Integer, CompoundTag> now = new TreeMap<>();
-		for (int index = 0; index < size; index++) {
-			stacks.put(index, prior.getCompound(index));
-			now.put(index, live.getCompound(index));
-		}
-		stacks.values().removeIf(CompoundTag::isEmpty);
-		if (mergePlaces(stacks, now, IntStream.range(0, size), registries)) {
-			ListTag merged = new ListTag();
-			for (int index = 0; index < size; index++) {
-				merged.add(stacks.getOrDefault(index, new CompoundTag()));
-			}
-			image.put(field, merged);
-		}
+		over.addAll(left);
 	}
 
 	/**
-	 * Makes one of two states of an inventory, by place: every protected stack where it lies now, all else as in the image.
-	 * What the image has in such a place goes to where that stack lay then, or to a free place.
+	 * {@link #turnBack(CompoundTag, CompoundTag, HolderLookup.Provider, List)} for places that are no saved data.
 	 *
-	 * @param stacks the image; becomes the result
-	 * @param now    what is there now; only the protected stacks are left in it
-	 * @param places the places that can be filled
-	 * @return whether there is a protected stack in either
+	 * @param image   what each slot held at the mark; becomes what it has to hold
+	 * @param current what each slot holds now; is only read
+	 * @param slots   those that can be filled
+	 * @param over    gets every stack that finds no slot
 	 */
-	private static boolean mergePlaces(SortedMap<Integer, CompoundTag> stacks, SortedMap<Integer, CompoundTag> now,
-			IntStream places, HolderLookup.Provider registries) {
-		SortedMap<Integer, CompoundTag> then = new TreeMap<>(stacks);
-		then.values().removeIf(stack -> !protectedTag(stack, registries));
-		now.values().removeIf(stack -> !protectedTag(stack, registries));
-		if (then.isEmpty() && now.isEmpty()) {
-			return false;
+	public static void turnBack(SortedMap<Integer, ItemStack> image, SortedMap<Integer, ItemStack> current, IntStream slots,
+			HolderLookup.Provider registries, List<ItemStack> over) {
+		if (Stream.concat(image.values().stream(), current.values().stream()).noneMatch(StandProofHistory::keepsStack)) {
+			return;
 		}
-		Map<Integer, Integer> cameFrom = new HashMap<>();
-		// first those that have not moved, or one of two alike would be taken for the other
-		for (boolean stayed : new boolean[] {true, false}) {
-			now.forEach((place, stack) -> then.forEach((before, old) -> {
-				if (place.equals(before) == stayed && sameItem(old, stack)
-						&& !cameFrom.containsKey(place) && !cameFrom.containsValue(before)) {
-					cameFrom.put(place, before);
-				}
-			}));
-		}
+		ProofPlaces places = new ProofPlaces(registries, false);
+		SortedMap<Integer, ItemStack> now = new TreeMap<>(current);
+		// all else goes, and another mod's stack may be one that cannot be saved
+		now.values().removeIf(stack -> !StandProofItems.isProtected(stack) && !stack.has(DataComponents.CONTAINER)
+				&& !stack.has(DataComponents.BUNDLE_CONTENTS));
+		SortedMap<Integer, CompoundTag> stacks = places.save(image);
+		List<CompoundTag> homeless = new ArrayList<>();
+		places.merge(stacks, places.save(now), slots, homeless);
+		image.clear();
+		stacks.forEach((slot, stack) -> image.put(slot, places.load(stack)));
+		homeless.forEach(stack -> over.add(places.load(stack)));
+	}
 
-		stacks.keySet().removeAll(then.keySet());
-		SortedMap<Integer, CompoundTag> displaced = new TreeMap<>(stacks);
-		displaced.keySet().retainAll(now.keySet());
-		now.forEach((place, stack) -> stacks.put(place, stack.copy()));
-		List<CompoundTag> left = new ArrayList<>();
-		displaced.forEach((place, stack) -> {
-			Integer to = cameFrom.get(place);
-			while (to != null && now.containsKey(to)) {
-				to = cameFrom.get(to);
-			}
-			if (to != null) {
-				stacks.put(to, stack);
-			}
-			else if (cameFrom.containsKey(place) || !isNowProtected(stack, now.get(place), registries)) {
-				left.add(stack);
-			}
-		});
-		PrimitiveIterator.OfInt free = IntStream.concat(then.keySet().stream().mapToInt(Integer::intValue), places)
-				.filter(place -> !stacks.containsKey(place)).iterator();
-		for (CompoundTag stack : left) {
-			if (free.hasNext()) {
-				stacks.put(free.nextInt(), stack);
-			}
-			else {
-				LOGGER.warn("A rewind found no free slot for {} {}, where an item proof against Stands lies now: it is gone",
-						stack.getInt("count"), stack.getString("id"));
-			}
+	/**
+	 * Gives an image the items proof against Stands that its carrier has now, for who does not turn time back. Unlike with
+	 * {@link #turnBack} a box or bundle with such an item in it counts as one itself, and stays as it is now.
+	 *
+	 * @param over gets every stack of the image that has no place in the carrier any more
+	 */
+	public static void restoreSlots(CompoundTag image, CompoundTag current, HolderLookup.Provider registries,
+			List<ItemStack> over) {
+		new ProofCarrier(image, current, registries, true, over).merge();
+		if (OwnFormStacks.isIn(image)) {
+			OwnFormStacks.merge(image, current, registries, true);
 		}
-		return true;
+	}
+
+	/** {@link #restoreSlots(CompoundTag, CompoundTag, HolderLookup.Provider, List)}; what has no place is gone. */
+	public static void restoreSlots(CompoundTag image, CompoundTag current, HolderLookup.Provider registries) {
+		List<ItemStack> over = new ArrayList<>();
+		restoreSlots(image, current, registries, over);
+		over.forEach(stack -> LOGGER.warn("No free slot for {}, where an item proof against Stands lies now: it is gone", stack));
 	}
 
 	/** Whether this is one and the same box, which got a protected stack into it after the mark. */
@@ -353,9 +324,5 @@ public final class StandProofHistory {
 
 	private static boolean sameItem(CompoundTag one, CompoundTag other) {
 		return one.getString("id").equals(other.getString("id"));
-	}
-
-	private static boolean protectedTag(CompoundTag saved, HolderLookup.Provider registries) {
-		return !saved.isEmpty() && keepsStack(ItemStack.parseOptional(registries, saved));
 	}
 }

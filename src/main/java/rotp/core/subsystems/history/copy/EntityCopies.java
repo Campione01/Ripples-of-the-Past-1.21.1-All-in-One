@@ -250,7 +250,7 @@ public final class EntityCopies {
 	 * time holds it. If it is in its level, the chunk it is moved to has to be loaded, or the move loads it.
 	 *
 	 * @param proofItemsStay whether items proof against Stands stay with whoever has them now. The own data of the copy has
-	 *                       to say so already ({@link StandProofHistory#restoreSlots}); here it is seen to that none is lost
+	 *                       to say so already ({@link StandProofHistory#turnBack}); here it is seen to that none is lost
 	 */
 	public static Restored restore(Entity being, CompoundTag copy, boolean proofItemsStay) {
 		return StandLinks.keepingOut(being, () -> takeBack(being, copy.copy(), proofItemsStay));

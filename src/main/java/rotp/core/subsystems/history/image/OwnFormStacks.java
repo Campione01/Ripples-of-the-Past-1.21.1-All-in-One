@@ -29,16 +29,22 @@ import rotp.core.subsystems.time.ForeignMotion;
  */
 final class OwnFormStacks {
 	private static final String ATTACHMENTS = AttachmentHolder.ATTACHMENTS_NBT_KEY;
+	/** Of a stack: in here a list without slot numbers has no empty places. */
+	private static final String COMPONENTS = "components";
 	private static final List<String> SLOT_NAMES = List.of("Slot", "slot");
 
 	private final HolderLookup.Provider registries;
+	private final boolean boxesStay;
 	/** What the carrier has now and the image does not hold yet. */
 	private final List<ItemStack> there;
 	private final Set<Tag> placed = Collections.newSetFromMap(new IdentityHashMap<>());
 
-	private OwnFormStacks(HolderLookup.Provider registries, List<ItemStack> there) {
+	private OwnFormStacks(CompoundTag current, HolderLookup.Provider registries, boolean boxesStay) {
 		this.registries = registries;
-		this.there = there;
+		this.boxesStay = boxesStay;
+		this.there = new ArrayList<>();
+		collect(current, StandProofHistory::knowsPlace, there);
+		collect(current.getCompound(ATTACHMENTS), StandProofHistory::knowsAttachment, there);
 	}
 
 	/** Whether the saved data is another mod's. */
@@ -48,28 +54,28 @@ final class OwnFormStacks {
 				&& !ForeignMotion.awareMod(id.getNamespace());
 	}
 
+	/** The items themselves, also those in a box or bundle. */
 	static List<ItemStack> in(CompoundTag saved, HolderLookup.Provider registries) {
-		List<ItemStack> stacks = new ArrayList<>();
-		collect(saved, StandProofHistory::knowsPlace, registries, stacks);
-		collect(saved.getCompound(ATTACHMENTS), StandProofHistory::knowsAttachment, registries, stacks);
-		return stacks;
+		return new OwnFormStacks(saved, registries, false).there;
 	}
 
 	/**
 	 * Makes an image say of these stacks what its carrier says now: each lies where it lies now, and one the carrier no
 	 * longer has is gone from the image. A stack whose place the image does not have, or gives to something else, stays
 	 * out of it unless the image has the same one elsewhere: whoever makes a new carrier hands it on.
+	 *
+	 * @param boxesStay whether a box or bundle with such an item in it counts as one itself
 	 */
-	static void merge(CompoundTag image, CompoundTag current, HolderLookup.Provider registries) {
+	static void merge(CompoundTag image, CompoundTag current, HolderLookup.Provider registries, boolean boxesStay) {
 		CompoundTag now = image.getString("id").equals(current.getString("id")) ? current : new CompoundTag();
-		OwnFormStacks stacks = new OwnFormStacks(registries, in(now, registries));
+		OwnFormStacks stacks = new OwnFormStacks(now, registries, boxesStay);
 		CompoundTag attachments = image.getCompound(ATTACHMENTS);
 		if (!stacks.there.isEmpty()) {
 			stacks.stay(image, now, StandProofHistory::knowsPlace);
 			stacks.stay(attachments, now.getCompound(ATTACHMENTS), StandProofHistory::knowsAttachment);
 		}
-		stacks.takeOut(image, StandProofHistory::knowsPlace);
-		stacks.takeOut(attachments, StandProofHistory::knowsAttachment);
+		stacks.takeOut(image, StandProofHistory::knowsPlace, false);
+		stacks.takeOut(attachments, StandProofHistory::knowsAttachment, false);
 		if (attachments.isEmpty()) {
 			image.remove(ATTACHMENTS);
 		}
@@ -82,34 +88,33 @@ final class OwnFormStacks {
 		return false;
 	}
 
-	private static void collect(CompoundTag saved, BiPredicate<String, Tag> known, HolderLookup.Provider registries,
-			List<ItemStack> into) {
+	private void collect(CompoundTag saved, BiPredicate<String, Tag> known, List<ItemStack> into) {
 		for (String key : saved.getAllKeys()) {
 			if (!known.test(key, saved.get(key))) {
-				collect(saved.get(key), registries, into);
+				collect(saved.get(key), into);
 			}
 		}
 	}
 
-	private static void collect(Tag tag, HolderLookup.Provider registries, List<ItemStack> into) {
+	private void collect(Tag tag, List<ItemStack> into) {
 		if (tag instanceof CompoundTag compound) {
-			ItemStack stack = protectedStack(compound, registries);
+			ItemStack stack = protectedStack(compound);
 			if (stack.isEmpty()) {
-				collect(compound, OwnFormStacks::knowsNone, registries, into);
+				collect(compound, OwnFormStacks::knowsNone, into);
 			}
 			else {
 				into.add(stack);
 			}
 		}
 		else if (tag instanceof ListTag list) {
-			list.forEach(element -> collect(element, registries, into));
+			list.forEach(element -> collect(element, into));
 		}
 	}
 
-	private static ItemStack protectedStack(CompoundTag tag, HolderLookup.Provider registries) {
+	private ItemStack protectedStack(CompoundTag tag) {
 		ResourceLocation id = tag.contains("id", Tag.TAG_STRING) ? ResourceLocation.tryParse(tag.getString("id")) : null;
 		if (id == null || !BuiltInRegistries.ITEM.containsKey(id)
-				|| !tag.contains("components", Tag.TAG_COMPOUND)
+				|| !tag.contains(COMPONENTS, Tag.TAG_COMPOUND)
 						&& !BuiltInRegistries.ITEM.wrapAsHolder(BuiltInRegistries.ITEM.get(id)).is(StandProofItems.TAG)) {
 			return ItemStack.EMPTY;
 		}
@@ -117,7 +122,7 @@ final class OwnFormStacks {
 		one.putInt("count", 1);
 		ItemStack stack = ItemStack.CODEC.parse(registries.createSerializationContext(NbtOps.INSTANCE), one).result()
 				.orElse(ItemStack.EMPTY);
-		return !stack.isEmpty() && StandProofHistory.keepsStack(stack)
+		return !stack.isEmpty() && (boxesStay ? StandProofHistory.keepsStack(stack) : StandProofItems.isProtected(stack))
 				? stack.copyWithCount(Math.max(1, tag.getInt(countName(tag)))) : ItemStack.EMPTY;
 	}
 
@@ -126,7 +131,7 @@ final class OwnFormStacks {
 	}
 
 	private boolean isProtected(@Nullable Tag tag) {
-		return tag instanceof CompoundTag compound && !protectedStack(compound, registries).isEmpty();
+		return tag instanceof CompoundTag compound && !protectedStack(compound).isEmpty();
 	}
 
 	// ---- each where it lies now
@@ -143,6 +148,13 @@ final class OwnFormStacks {
 				stay(slots, list);
 				if (!slots.isEmpty()) {
 					image.put(key, slots);
+				}
+			}
+			else if (then == null && key.equals(COMPONENTS) && live instanceof CompoundTag box) {
+				CompoundTag empty = new CompoundTag();
+				stay(empty, box, OwnFormStacks::knowsNone);
+				if (!empty.isEmpty()) {
+					image.put(key, empty);
 				}
 			}
 			else if (givesWay(then, live)) {
@@ -180,8 +192,8 @@ final class OwnFormStacks {
 
 	private void stayWithin(Tag then, Tag live) {
 		if (then instanceof CompoundTag image && live instanceof CompoundTag now) {
-			// a protected stack is no box to look into: the image has something else in its place
-			if (!isProtected(now)) {
+			// a protected stack is no box to look into, and another thing with the same names is not the box it lies in
+			if (!isProtected(now) && now.getString("id").equals(image.getString("id"))) {
 				stay(image, now, OwnFormStacks::knowsNone);
 			}
 		}
@@ -193,7 +205,7 @@ final class OwnFormStacks {
 	private Tag place(Tag live) {
 		Tag here = live.copy();
 		List<ItemStack> stacks = new ArrayList<>();
-		collect(here, registries, stacks);
+		collect(here, stacks);
 		stacks.forEach(this::takeOff);
 		placed.add(here);
 		return here;
@@ -256,21 +268,22 @@ final class OwnFormStacks {
 
 	// ---- what the carrier no longer has
 
-	private void takeOut(CompoundTag image, BiPredicate<String, Tag> known) {
+	/** @param inBox whether this is a part of what lies in a box or bundle */
+	private void takeOut(CompoundTag image, BiPredicate<String, Tag> known, boolean inBox) {
 		for (String key : List.copyOf(image.getAllKeys())) {
 			Tag value = image.get(key);
-			if (!known.test(key, value) && goesOut(value)) {
+			if (!known.test(key, value) && goesOut(value, inBox || key.equals(COMPONENTS))) {
 				image.remove(key);
 			}
 		}
 	}
 
-	private void takeOut(ListTag image) {
+	private void takeOut(ListTag image, boolean inBox) {
 		for (int index = image.size() - 1; index >= 0; index--) {
 			Tag element = image.get(index);
 			boolean held = isOnlyProtected(element);
-			boolean out = goesOut(element);
-			if (slot(element) != null && (out || held && !isOnlyProtected(element))) {
+			boolean out = goesOut(element, inBox);
+			if (out && inBox || slot(element) != null && (out || held && !isOnlyProtected(element))) {
 				image.remove(index);
 			}
 			else if (out) {
@@ -281,19 +294,19 @@ final class OwnFormStacks {
 	}
 
 	/** Takes out what is inside. @return whether the tag itself is a stack that the carrier does not have */
-	private boolean goesOut(Tag tag) {
+	private boolean goesOut(Tag tag, boolean inBox) {
 		if (placed.contains(tag)) {
 			return false;
 		}
 		if (tag instanceof ListTag list) {
-			takeOut(list);
+			takeOut(list, inBox);
 		}
 		if (!(tag instanceof CompoundTag compound)) {
 			return false;
 		}
-		ItemStack stack = protectedStack(compound, registries);
+		ItemStack stack = protectedStack(compound);
 		if (stack.isEmpty()) {
-			takeOut(compound, OwnFormStacks::knowsNone);
+			takeOut(compound, OwnFormStacks::knowsNone, inBox);
 			return false;
 		}
 		int left = takeOff(stack);

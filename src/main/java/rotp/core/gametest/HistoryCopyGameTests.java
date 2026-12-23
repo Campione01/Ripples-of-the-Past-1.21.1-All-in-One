@@ -450,8 +450,9 @@ public final class HistoryCopyGameTests {
 		helper.succeed();
 	}
 
-	// An item proof against Stands is with whoever has it: a rewind neither takes it out of a box nor puts it into one, nor
-	// takes away the box around it. A caller who takes everything back, the players' moves too, has it go with the rest.
+	// An item proof against Stands is with whoever has it: a rewind neither takes it out of a box nor puts it into one, and
+	// where the box itself goes, it lies there. A caller who takes everything back, the players' moves too, has it go with
+	// the rest.
 	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "proof_items")
 	public static void proofItemsStayOrGoBackAsTheCallerSays(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
@@ -472,19 +473,21 @@ public final class HistoryCopyGameTests {
 		box(level, box).items.setStackInSlot(0, ItemStack.EMPTY);
 		box(level, box).items.setStackInSlot(1, new ItemStack(Items.ECHO_SHARD));
 		Collection<BlockCopy> between = take(level, box, chest).values();
-		helper.assertTrue(WorldCopies.returnable(level, before, ProofItems.STAY).size() == 2
+		helper.assertTrue(WorldCopies.returnable(level, before, ProofItems.STAY).size() == 3
 				&& WorldCopies.returnable(level, before, ProofItems.GO_BACK).size() == 3,
-				"only the chest around a proof item is not to be taken away");
+				"a proof item keeps a block from going back");
 
 		putBack(helper, level, before, ProofItems.STAY);
 		helper.assertTrue(count(level, box, Items.DIAMOND) == 5 && count(level, chest, Items.DIAMOND) == 5
-				&& count(level, box, Items.ECHO_SHARD) == 1 && count(level, chest, Items.ECHO_SHARD) == 1
-				&& count(level, built, Items.ECHO_SHARD) == 1, "a rewind moved a proof item: " + contents(level, box));
+				&& count(level, box, Items.ECHO_SHARD) == 1 && count(level, chest, Items.ECHO_SHARD) == 1,
+				"a rewind moved a proof item: " + contents(level, box));
+		helper.assertTrue(level.getBlockState(built).isAir() && lying(scene) == 1,
+				"the new chest did not go, or what was in it does not lie there: " + lying(scene));
+		level.getEntitiesOfClass(ItemEntity.class, new AABB(built).inflate(1)).forEach(Entity::discard);
 		putBack(helper, level, before, ProofItems.GO_BACK);
 		helper.assertTrue(count(level, box, Items.DIAMOND) == 5 && count(level, chest, Items.DIAMOND) == 5
 				&& count(level, box, Items.ECHO_SHARD) == 0 && count(level, chest, Items.ECHO_SHARD) == 0
-				&& level.getBlockState(built).isAir() && lying(scene) == 0,
-				"a proof item that came since is still there: " + contents(level, box));
+				&& lying(scene) == 0, "a proof item that came since is still there: " + contents(level, box));
 		putBack(helper, level, between, ProofItems.STAY);
 		helper.assertTrue(count(level, box, Items.DIAMOND) == 0 && count(level, chest, Items.DIAMOND) == 0
 				&& count(level, box, Items.ECHO_SHARD) == 0 && count(level, chest, Items.ECHO_SHARD) == 0,

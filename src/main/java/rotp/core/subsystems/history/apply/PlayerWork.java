@@ -89,23 +89,51 @@ public final class PlayerWork {
 	}
 
 	/**
-	 * @param session with its request: the rewind this belongs to, for the participants; both null when the reload
-	 *                takes a rewind back or serves a player who was offline at his rewind
-	 * @param over    gets the stacks of the image that lay on the cursor or in an open menu and find no free slot
+	 * @param session with its request: the rewind this belongs to, for the participants; both null when the reload serves a
+	 *                player who was offline at his rewind
+	 * @param over    gets the stacks that find no free slot: of the image, and items proof against Stands
 	 * @return the player's new object
 	 */
 	public static ServerPlayer reload(HistoryRuntime runtime, ServerPlayer player, EntityImage image,
 			@Nullable HistorySession session, @Nullable RewindRequest request, List<ItemStack> over) {
+		CompoundTag saved = EntityImages.playerToReturn(image, EntityImages.savePlayer(player), player.registryAccess(), over);
+		List<ItemStack> crafting = player.inventoryMenu.getCraftSlots().getItems().stream()
+				.map(stack -> staysThere(stack, over)).toList();
+		return replace(runtime, player, image, saved, session, request, staysThere(player.containerMenu.getCarried(), over),
+				crafting);
+	}
+
+	/** What is proof against Stands stays on the cursor and in the crafting grid, but nothing else, not even a box around it. */
+	private static ItemStack staysThere(ItemStack stack, List<ItemStack> over) {
+		List<ItemStack> proof = StandProofHistory.looseStacks(stack);
+		ItemStack first = proof.isEmpty() ? ItemStack.EMPTY : proof.removeFirst();
+		over.addAll(proof);
+		return first;
+	}
+
+	/** Takes a {@link #reload} back: the player is what the image says, with every item proof against Stands in it. */
+	public static ServerPlayer undo(HistoryRuntime runtime, ServerPlayer player, EntityImage image) {
+		CompoundTag saved = image.data().decode();
+		AttachmentHistory.keepPlayerData(saved, EntityImages.savePlayer(player));
+		List<ItemStack> over = LooseStacks.intoInventory(saved, player.registryAccess(), false);
+		ServerPlayer fresh = replace(runtime, player, image, saved, null, null, ItemStack.EMPTY, List.of());
+		Leftovers.lay(fresh.serverLevel(), fresh.position(), over);
+		return fresh;
+	}
+
+	/**
+	 * @param image    where the player goes
+	 * @param saved    what the player is then
+	 * @param carried  what the player holds on the cursor then
+	 * @param crafting what lies in the crafting grid then
+	 */
+	private static ServerPlayer replace(HistoryRuntime runtime, ServerPlayer player, EntityImage image, CompoundTag saved,
+			@Nullable HistorySession session, @Nullable RewindRequest request, ItemStack carried, List<ItemStack> crafting) {
 		MinecraftServer server = runtime.server;
 		ServerLevel level = server.getLevel(image.dimension());
 		if (level == null) {
 			throw new IllegalStateException("Missing history player level " + image.dimension().location());
 		}
-		CompoundTag saved = image.data().decode();
-		CompoundTag before = EntityImages.savePlayer(player);
-		StandProofHistory.restoreSlots(saved, before, player.registryAccess());
-		AttachmentHistory.keepPlayerData(saved, before);
-		over.addAll(LooseStacks.intoInventory(saved, player.registryAccess()));
 		ListTag place = saved.getList("Pos", Tag.TAG_DOUBLE);
 		ListTag rotation = saved.getList("Rotation", Tag.TAG_FLOAT);
 		Vec3 pos = place.size() == 3 ? new Vec3(place.getDouble(0), place.getDouble(1), place.getDouble(2))
@@ -120,13 +148,6 @@ public final class PlayerWork {
 		}
 		// what he carries on the cursor and in the crafting grid would be dropped or kept by the removal; it is
 		// replaced with the rest of what he holds
-		ItemStack carried = player.containerMenu.getCarried();
-		List<ItemStack> crafting = new ArrayList<>();
-		var craftingSlots = player.inventoryMenu.getCraftSlots();
-		for (int slot = 0; slot < craftingSlots.getContainerSize(); slot++) {
-			ItemStack stack = craftingSlots.getItem(slot);
-			crafting.add(StandProofHistory.keepsStack(stack) ? stack : ItemStack.EMPTY);
-		}
 		player.containerMenu.setCarried(ItemStack.EMPTY);
 		player.inventoryMenu.setCarried(ItemStack.EMPTY);
 		player.inventoryMenu.getCraftSlots().clearContent();
@@ -149,7 +170,7 @@ public final class PlayerWork {
 		finally {
 			ServerPlayer online = server.getPlayerList().getPlayer(player.getUUID());
 			ServerPlayer holder = online != null ? online : fresh;
-			if (StandProofHistory.keepsStack(carried)) {
+			if (!carried.isEmpty()) {
 				holder.inventoryMenu.setCarried(carried);
 			}
 			for (int slot = 0; slot < crafting.size(); slot++) {

@@ -3,6 +3,7 @@ package rotp.core.subsystems.history.pending;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -18,14 +19,16 @@ import com.mojang.logging.LogUtils;
 import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.subsystems.history.HistorySettings;
-import rotp.core.subsystems.history.image.AttachmentHistory;
+import rotp.core.subsystems.history.copy.EntityCopies;
+import rotp.core.subsystems.history.copy.Leftovers;
 import rotp.core.subsystems.history.image.EntityImage;
 import rotp.core.subsystems.history.image.EntityImages;
-import rotp.core.subsystems.history.image.LooseStacks;
 import rotp.core.subsystems.history.journal.BlockJournal;
+import rotp.core.subsystems.history.world.InMemoryEntities;
 import rotp.core.subsystems.history.world.LoadedChunks;
 
 import net.minecraft.Util;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
@@ -109,18 +112,47 @@ public final class PendingWork {
 	}
 
 	/**
-	 * Whether an entity loading from a chunk is a copy a rewind has replaced; such a copy must not join.
+	 * Whether an entity loading from a chunk is a copy a rewind has replaced; such a copy must not join. What it holds that
+	 * is proof against Stands is no longer in it then, see {@link #handOver}.
 	 */
 	public static boolean isStaleCopy(MinecraftServer server, Entity entity) {
 		PendingStore store = PendingStore.existingGlobal(server);
-		if (store == null || !store.hasTombstone(entity.getUUID()) || StandProofHistory.hasProtectedContents(entity)) {
+		if (store == null || !store.hasTombstone(entity.getUUID()) || StandProofHistory.isItself(entity)) {
 			return false;
 		}
 		boolean stale = store.stops(entity.getUUID(), EntityImages.stampOf(entity));
-		if (stale && store.tombstoneCount() == 0) {
-			PendingStore.refreshFlags(server);
+		if (stale) {
+			handOver(server, entity);
+			if (store.tombstoneCount() == 0) {
+				PendingStore.refreshFlags(server);
+			}
 		}
 		return stale;
+	}
+
+	/**
+	 * No rewind takes an item proof against Stands from its carrier: the entity the rewind has made of the stale copy gets
+	 * them in the places where they lie in that one. If it is not in memory, or holds others by now, they lie down there.
+	 */
+	private static void handOver(MinecraftServer server, Entity stale) {
+		HolderLookup.Provider registries = server.registryAccess();
+		CompoundTag before = EntityImages.save(stale);
+		if (before == null || !StandProofHistory.hasProtectedContents(before, registries)) {
+			return;
+		}
+		Entity carrier = InMemoryEntities.find(server, stale.getUUID());
+		CompoundTag copy = carrier != null ? EntityImages.save(carrier) : null;
+		List<ItemStack> over = new ArrayList<>();
+		if (copy == null || StandProofHistory.hasProtectedContents(copy, registries)) {
+			carrier = stale;
+			over.addAll(StandProofHistory.looseStacks(before, registries));
+		}
+		else {
+			StandProofHistory.turnBack(copy, before, registries, over);
+			over.addAll(EntityCopies.restore(carrier, copy, true).over());
+			over.addAll(EntityCopies.handOn(carrier, StandProofHistory.withoutPlace(before, registries)));
+		}
+		Leftovers.lay((ServerLevel) carrier.level(), carrier.position(), over);
 	}
 
 	/** One server's request for the oldest cold patch while its level's pending store is over the cap. */
@@ -212,8 +244,9 @@ public final class PendingWork {
 				continue;
 			}
 			try {
-				writePlayerFile(directory, uuid, entry.getValue(), server.registryAccess());
-				store.removePlayer(uuid);
+				if (writePlayerFile(directory, uuid, entry.getValue(), server.registryAccess())) {
+					store.removePlayer(uuid);
+				}
 			}
 			catch (IOException | RuntimeException exception) {
 				LOGGER.error("World history: the rewound data of offline player {} could not be written", uuid, exception);
@@ -222,16 +255,15 @@ public final class PendingWork {
 		PendingStore.refreshFlags(server);
 	}
 
-	private static void writePlayerFile(Path directory, UUID uuid, EntityImage image,
-			net.minecraft.core.HolderLookup.Provider registries) throws IOException {
+	/** @return false if the player has no room for all that is theirs: then they get it at their login, some of it at their feet */
+	private static boolean writePlayerFile(Path directory, UUID uuid, EntityImage image, HolderLookup.Provider registries)
+			throws IOException {
 		Path file = directory.resolve(uuid + ".dat");
-		CompoundTag saved = image.data().decode();
 		CompoundTag current = read(file);
-		StandProofHistory.restoreSlots(saved, current != null ? current : new CompoundTag(), registries);
-		AttachmentHistory.keepPlayerData(saved, current);
-		for (ItemStack stack : LooseStacks.intoInventory(saved, registries)) {
-			LOGGER.warn("World history: offline player {} has no free slot for {}, which was in an open menu at the mark: it is gone",
-					uuid, stack);
+		List<ItemStack> over = new ArrayList<>();
+		CompoundTag saved = EntityImages.playerToReturn(image, current, registries, over);
+		if (!over.isEmpty()) {
+			return false;
 		}
 		if (current != null) {
 			for (String key : KEPT_PLAYER_KEYS) {
@@ -247,6 +279,7 @@ public final class PendingWork {
 			if (!Util.safeReplaceOrMoveFile(file, temp, directory.resolve(uuid + ".dat_old"), false)) {
 				throw new IOException("Could not publish offline history for " + uuid);
 			}
+			return true;
 		}
 		catch (IOException | RuntimeException failure) {
 			// the next save writes a new one

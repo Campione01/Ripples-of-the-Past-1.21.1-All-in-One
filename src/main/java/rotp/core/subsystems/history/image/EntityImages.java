@@ -146,7 +146,7 @@ public final class EntityImages {
 		return create(image, server, epoch, current, lastKeptAttachments, new ArrayList<>());
 	}
 
-	/** @param over gets the items that belong to the entity and did not fit into it */
+	/** @param over gets the items that belong to the entity and have no place in it */
 	@Nullable
 	public static Entity create(EntityImage image, MinecraftServer server, long epoch, @Nullable EntityImage current,
 			@Nullable TagBytes lastKeptAttachments, List<ItemStack> over) {
@@ -155,7 +155,7 @@ public final class EntityImages {
 			return null;
 		}
 		CompoundTag present = current != null && epoch >= 0L ? current.data().decode() : null;
-		CompoundTag saved = epoch >= 0L ? dataToReturn(image, present, lastKeptAttachments, level.registryAccess())
+		CompoundTag saved = epoch >= 0L ? dataToReturn(image, present, lastKeptAttachments, level.registryAccess(), over)
 				: image.data().decode();
 		EntityCopies.Made made = EntityCopies.make(saved, level, epoch >= 0L);
 		if (made == null) {
@@ -172,12 +172,26 @@ public final class EntityImages {
 		return entity;
 	}
 
-	/** An image's data with what no rewind takes from the entity as it is now: items proof against Stands, kept attachments. */
+	/**
+	 * An image's data with what no rewind takes from the entity as it is now: items proof against Stands, kept attachments.
+	 *
+	 * @param over gets the items that have no place in it then
+	 */
 	public static CompoundTag dataToReturn(EntityImage image, @Nullable CompoundTag present,
-			@Nullable TagBytes lastKeptAttachments, HolderLookup.Provider registries) {
+			@Nullable TagBytes lastKeptAttachments, HolderLookup.Provider registries, List<ItemStack> over) {
 		CompoundTag saved = image.data().decode();
-		StandProofHistory.restoreSlots(saved, present != null ? present : new CompoundTag(), registries);
+		StandProofHistory.turnBack(saved, present != null ? present : new CompoundTag(), registries, over);
 		AttachmentHistory.keepEntityData(saved, present, lastKeptAttachments);
+		return saved;
+	}
+
+	/** {@link #dataToReturn} for a player, who has no menu open then. */
+	public static CompoundTag playerToReturn(EntityImage image, @Nullable CompoundTag present,
+			HolderLookup.Provider registries, List<ItemStack> over) {
+		CompoundTag saved = image.data().decode();
+		over.addAll(LooseStacks.intoInventory(saved, registries));
+		StandProofHistory.turnBack(saved, present != null ? present : new CompoundTag(), registries, over);
+		AttachmentHistory.keepPlayerData(saved, present);
 		return saved;
 	}
 

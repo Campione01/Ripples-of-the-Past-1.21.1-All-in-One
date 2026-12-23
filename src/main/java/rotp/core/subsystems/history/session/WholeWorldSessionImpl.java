@@ -541,11 +541,11 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 			return;
 		}
 		rememberPlace(entity);
-		// out of sight with its chunk (no reason yet: the chunk stores it next): if it goes as it was at the mark, the
-		// stored copy needs nothing from a rewind
+		// out of sight with its chunk (no reason yet: the chunk stores it next): if it goes as it was at the mark, or is what
+		// no rewind touches, the stored copy needs nothing from one
 		CompoundTag saved = reason == null ? EntityImages.save(entity) : null;
 		CompoundTag comparable = saved != null ? AttachmentHistory.entitySnapshot(saved) : null;
-		if (saved != null && (StandProofHistory.hasProtectedContents(saved, entity.registryAccess())
+		if (saved != null && (StandProofHistory.wasItself(saved, entity.registryAccess())
 				|| EntityImages.same(marked, EntityImages.image(entity, comparable), comparable))) {
 			ledger.storedAsMarked.add(uuid);
 		}

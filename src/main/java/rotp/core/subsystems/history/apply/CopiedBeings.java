@@ -38,8 +38,9 @@ public final class CopiedBeings {
 
 	/** Gives a being the state of a copy; it stays the object it is. @return what did not fit into it */
 	public static List<ItemStack> load(Entity being, EntityCopy copy, boolean proofItemsStay) {
-		CompoundTag data = dataToReturn(copy, EntityCopies.take(being, true), proofItemsStay, being.registryAccess());
-		List<ItemStack> over = EntityCopies.restore(being, data, proofItemsStay).over();
+		List<ItemStack> over = new ArrayList<>();
+		CompoundTag data = dataToReturn(copy, EntityCopies.take(being, true), proofItemsStay, being.registryAccess(), over);
+		over.addAll(EntityCopies.restore(being, data, proofItemsStay).over());
 		TimeStopState.repinOrReleaseOnServer(being);
 		return over;
 	}
@@ -47,7 +48,8 @@ public final class CopiedBeings {
 	/** The same, but a new object takes its place where that says more of the copy. */
 	public static MadeEntity putBack(Entity being, EntityCopy copy, boolean proofItemsStay) {
 		CompoundTag before = EntityCopies.take(being, true);
-		CompoundTag data = dataToReturn(copy, before, proofItemsStay, being.registryAccess());
+		List<ItemStack> over = new ArrayList<>();
+		CompoundTag data = dataToReturn(copy, before, proofItemsStay, being.registryAccess(), over);
 		EntityCopies.Restored restored = EntityCopies.restore(being, data, proofItemsStay);
 		if (!restored.amiss().isEmpty() && !(being instanceof LivingEntity user && StandLinks.isOut(user))) {
 			EntityCopies.Made made = EntityCopies.make(data, (ServerLevel) being.level(), proofItemsStay);
@@ -55,7 +57,7 @@ public final class CopiedBeings {
 				Entity fresh = made.being();
 				if (fresh.getUUID().equals(being.getUUID())
 						&& EntityCopies.amiss(fresh, data).size() < restored.amiss().size() && replace(being, fresh)) {
-					List<ItemStack> over = new ArrayList<>(made.over());
+					over.addAll(made.over());
 					if (proofItemsStay && before != null) {
 						over.addAll(EntityCopies.handOn(fresh, StandProofHistory.withoutPlace(before, fresh.registryAccess())));
 					}
@@ -67,7 +69,8 @@ public final class CopiedBeings {
 			}
 		}
 		TimeStopState.repinOrReleaseOnServer(being);
-		return new MadeEntity(being, restored.over());
+		over.addAll(restored.over());
+		return new MadeEntity(being, over);
 	}
 
 	/** Puts an object into the place of another that has the same UUID. @return false if that one is there as before */
@@ -103,14 +106,14 @@ public final class CopiedBeings {
 	/** A being for a copy of one that is gone, not yet in the level; null if none can be made. */
 	@Nullable
 	public static MadeEntity make(ServerLevel level, EntityCopy copy, boolean proofItemsStay) {
-		CompoundTag data = dataToReturn(copy, null, proofItemsStay, level.registryAccess());
+		List<ItemStack> over = new ArrayList<>();
+		CompoundTag data = dataToReturn(copy, null, proofItemsStay, level.registryAccess(), over);
 		Entity object = goneFrom(level, copy);
 		Entity being;
-		List<ItemStack> over;
 		if (object != null && (!proofItemsStay || OutsideContents.letGoOfProofItems(object))) {
 			object.revive();
 			being = object;
-			over = EntityCopies.restore(object, data, proofItemsStay).over();
+			over.addAll(EntityCopies.restore(object, data, proofItemsStay).over());
 		}
 		else {
 			EntityCopies.Made made = EntityCopies.make(data, level, proofItemsStay);
@@ -118,7 +121,7 @@ public final class CopiedBeings {
 				return null;
 			}
 			being = made.being();
-			over = made.over();
+			over.addAll(made.over());
 		}
 		PendingStore store = PendingStore.existingGlobal(level.getServer());
 		Long epoch = store != null ? store.epochOf(being.getUUID()) : null;
@@ -142,8 +145,9 @@ public final class CopiedBeings {
 		return reason != null && reason.shouldDestroy() && object.level() == level ? object : null;
 	}
 
-	/** Takes a being out for good: nothing that it holds or carries falls. */
-	public static void takeOut(Entity being) {
+	/** Takes a being out for good: nothing that it holds or carries falls. @return its items proof against Stands */
+	public static List<ItemStack> takeOut(Entity being) {
+		CompoundTag before = EntityCopies.take(being, true);
 		HistoryRuntime runtime = HistoryRuntime.of(being.getServer());
 		boolean guard = runtime != null && !HistoryRuntime.guardingJoins;
 		if (guard) {
@@ -157,14 +161,19 @@ public final class CopiedBeings {
 				runtime.guardJoins(false);
 			}
 		}
+		return before != null ? StandProofHistory.looseStacks(before, being.registryAccess()) : List.of();
 	}
 
-	/** The copy's data with what no rewind takes from the being as it is now, if it is one that leaves something. */
+	/**
+	 * The copy's data with what no rewind takes from the being as it is now, if it is one that leaves something.
+	 *
+	 * @param over gets the items that have no place in it then
+	 */
 	private static CompoundTag dataToReturn(EntityCopy copy, @Nullable CompoundTag present, boolean proofItemsStay,
-			HolderLookup.Provider registries) {
+			HolderLookup.Provider registries, List<ItemStack> over) {
 		CompoundTag data = copy.data().copy();
 		if (proofItemsStay) {
-			StandProofHistory.restoreSlots(data, present != null ? present : new CompoundTag(), registries);
+			StandProofHistory.turnBack(data, present != null ? present : new CompoundTag(), registries, over);
 			if (present != null) {
 				AttachmentHistory.keepEntityData(data, present, null);
 			}
