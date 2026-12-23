@@ -32,6 +32,7 @@ import rotp.core.api.history.StandHands;
 import rotp.core.api.history.event.WorldRewindEvent;
 import rotp.core.api.rollback.AtomicRollbackJournal;
 import rotp.core.api.time.TimeImmunities;
+import rotp.core.api.time.TimeImmunities.Rewinder;
 import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
@@ -102,6 +103,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 	private final HistoryRuntime runtime;
 	private final WholeWorldSessionImpl session;
 	private final RewindRequest request;
+	private final Rewinder rewinder;
 	private final HistoryRefusal refusal;
 	private final int serial;
 
@@ -149,6 +151,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 		this.runtime = runtime;
 		this.session = session;
 		this.request = request;
+		this.rewinder = rewinderOf(session, request);
 		this.refusal = refusal;
 		this.serial = runtime.safePointSerial();
 	}
@@ -183,10 +186,15 @@ public final class WholeWorldRewind implements RewindTransaction {
 		return rewind;
 	}
 
+	private static Rewinder rewinderOf(WholeWorldSessionImpl session, RewindRequest request) {
+		return new Rewinder(session.source(), request.rewinder());
+	}
+
 	// ---- stage
 
 	private static RewindRequest excludingImmuneEntities(MinecraftServer server, WholeWorldSessionImpl session,
 			RewindRequest request, Map<UUID, Entity> live) {
+		Rewinder rewinder = rewinderOf(session, request);
 		Set<UUID> candidates = new HashSet<>(live.keySet());
 		candidates.addAll(session.ledger.marked.keySet());
 		candidates.addAll(session.ledger.created);
@@ -207,7 +215,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 			if (marked == null) {
 				marked = session.players.get(uuid);
 			}
-			if (isTimeImmune(session, server, uuid, entity, marked)) {
+			if (isTimeImmune(session, server, uuid, entity, marked, rewinder)) {
 				untouched.add(uuid);
 			}
 		}
@@ -215,12 +223,12 @@ public final class WholeWorldRewind implements RewindTransaction {
 	}
 
 	private static boolean isTimeImmune(WholeWorldSessionImpl session, MinecraftServer server, UUID uuid,
-			@Nullable Entity entity, @Nullable EntityImage marked) {
+			@Nullable Entity entity, @Nullable EntityImage marked, Rewinder rewinder) {
 		ResourceKey<Level> current = null;
 		if (entity != null && entity.level() instanceof ServerLevel level) {
 			current = level.dimension();
 			LevelImage image = session.levels.get(current);
-			if (image != null && TimeImmunities.exemptFromRewind(entity, image.gameTime)) {
+			if (image != null && TimeImmunities.exemptFromRewind(entity, image.gameTime, rewinder)) {
 				return true;
 			}
 		}
@@ -228,19 +236,19 @@ public final class WholeWorldRewind implements RewindTransaction {
 			var lastPlace = session.ledger.lastPlace.get(uuid);
 			if (lastPlace != null) {
 				current = lastPlace.dimension();
-				if (isTimeImmuneIn(session, server, uuid, current)) {
+				if (isTimeImmuneIn(session, server, uuid, current, rewinder)) {
 					return true;
 				}
 			}
 		}
 		return marked != null && !marked.dimension().equals(current)
-				&& isTimeImmuneIn(session, server, uuid, marked.dimension());
+				&& isTimeImmuneIn(session, server, uuid, marked.dimension(), rewinder);
 	}
 
 	private static boolean isTimeImmuneIn(WholeWorldSessionImpl session, MinecraftServer server, UUID uuid,
-			ResourceKey<Level> dimension) {
+			ResourceKey<Level> dimension, Rewinder rewinder) {
 		LevelImage image = session.levels.get(dimension);
-		return image != null && TimeImmunities.exemptFromRewind(server.getLevel(dimension), uuid, image.gameTime);
+		return image != null && TimeImmunities.exemptFromRewind(server.getLevel(dimension), uuid, image.gameTime, rewinder);
 	}
 
 	private void plan(Map<UUID, Entity> live) {
@@ -251,7 +259,8 @@ public final class WholeWorldRewind implements RewindTransaction {
 			if (image == null) {
 				continue;
 			}
-			held.put(level.dimension(), HeldByTimeStop.of(level, image.gameTime, WHOLE_LEVEL));
+			held.put(level.dimension(), HeldByTimeStop.of(level, image.gameTime, WHOLE_LEVEL,
+					stopper -> TimeImmunities.exemptFromRewind(stopper, image.gameTime, rewinder)));
 			planChunks(level, image);
 		}
 		entities = EntityWork.stage(session, request, live, held, server.registryAccess(),
@@ -337,7 +346,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 
 	// Use the same decision for a position's block and saved data. This also filters patches before they can be
 	// committed to disk and ensures the inverse sees only positions the rewind actually wrote.
-	private static ChunkContents excludingImmuneBlocks(ServerLevel level, long rewindPoint, ChunkPos chunk,
+	private ChunkContents excludingImmuneBlocks(ServerLevel level, long rewindPoint, ChunkPos chunk,
 			@Nullable ChunkPage page, @Nullable ChunkImage marked) {
 		int minY = level.getMinBuildHeight();
 		ChunkPage blocks = page;
@@ -345,7 +354,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 			for (var record : page.entries()) {
 				int packed = record.getIntKey();
 				BlockPos pos = ChunkPage.unpack(packed, chunk, minY);
-				if (TimeImmunities.exemptFromRewind(level, pos, rewindPoint)) {
+				if (TimeImmunities.exemptFromRewind(level, pos, rewindPoint, rewinder)) {
 					if (blocks == page) {
 						blocks = new ChunkPage();
 						for (var original : page.entries()) {
@@ -362,7 +371,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 				BlockPos pos = BlockPos.of(packed);
 				int local = ChunkPage.pack(pos, minY);
 				boolean exempt = page != null && page.contains(local) ? blocks == null || !blocks.contains(local)
-						: TimeImmunities.exemptFromRewind(level, pos, rewindPoint);
+						: TimeImmunities.exemptFromRewind(level, pos, rewindPoint, rewinder);
 				if (exempt) {
 					if (data == marked) {
 						data = marked.copy();
@@ -832,12 +841,12 @@ public final class WholeWorldRewind implements RewindTransaction {
 		if (worldData.changesTime()) {
 			safely("sending the time", server::forceTimeSynchronization);
 		}
-		LivingEntity rewinder = request.rewinder() != null ? living(request.rewinder()) : null;
+		LivingEntity user = request.rewinder() != null ? living(request.rewinder()) : null;
 		for (ServerLevel level : server.getAllLevels()) {
 			LevelImage image = session.levels.get(level.dimension());
 			if (image != null) {
 				safely("ending the time abilities begun after the mark",
-						() -> RewindAppliedEvent.post(rewinder, level, image.gameTime, WHOLE_LEVEL, session.source(),
+						() -> RewindAppliedEvent.post(user, level, image.gameTime, WHOLE_LEVEL, session.source(),
 								request.untouched()));
 			}
 		}

@@ -3,6 +3,7 @@ package rotp.core.gametest;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 
@@ -476,6 +477,15 @@ public final class FrozenGrabThrowGameTests {
 				f.resume(stop);
 				f.assertDeferred();
 			}
+		}
+		try (Fixture f = new Fixture(helper, "carry_rewind_spared")) {
+			f.stopForCarry();
+			f.grab();
+			RewindAppliedEvent.post(null, helper.getLevel(), helper.getLevel().getGameTime() - 1,
+					f.target.getBoundingBox().inflate(2), JojoMod.resLoc("test_frozen_carry_rewind"), Set.of(),
+					Set.of(f.user.getUUID()));
+			helper.assertTrue(f.standGrab.getGrabbedEntity() == f.target && f.targetGrab.isGrabbed(),
+					"A rewind that does not reach the user took the target out of the grip in which his stop holds it");
 		}
 		helper.succeed();
 	}
