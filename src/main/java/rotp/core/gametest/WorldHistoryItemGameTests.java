@@ -3,6 +3,7 @@ package rotp.core.gametest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 
@@ -20,6 +21,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
 import net.minecraft.world.InteractionHand;
@@ -254,8 +256,8 @@ public final class WorldHistoryItemGameTests {
 		});
 	}
 
-	// Somebody had put gold into another's bag and made a diamond there, and undoes both as a zeroing begins. The other
-	// is far away by now. The emerald comes out of a record alone.
+	// Somebody had put gold into another's bag, made a diamond there and renamed a sword, and undoes it as a zeroing
+	// begins. The other is far away by now. The emerald comes out of a record alone.
 	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "undone")
 	public static void whatIsUndoneAsAZeroingBeginsIsToldAsTakenBack(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
@@ -263,11 +265,15 @@ public final class WorldHistoryItemGameTests {
 		ServerPlayer giver = survivor(scene, 1.5, 2.5);
 		ServerPlayer other = survivor(scene, 3.5, 2.5);
 		give(giver, new ItemStack(Items.GOLD_INGOT, 5));
+		ItemStack sword = new ItemStack(Items.IRON_SWORD);
+		ItemStack renamed = sword.copy();
+		renamed.set(DataComponents.CUSTOM_NAME, Component.literal("written on"));
+		give(other, ItemStack.EMPTY, ItemStack.EMPTY, sword);
 		List<String> heard = new ArrayList<>();
 		ItemWatch watch = WorldHistory.watchItems(scene.server, writingTo(heard));
 		scene.afterTest(watch::close);
 		Consumer<ZeroingStartEvent> undo = event -> {
-			other.getInventory().clearContent();
+			give(other, ItemStack.EMPTY, ItemStack.EMPTY, sword.copy());
 			give(giver, new ItemStack(Items.GOLD_INGOT, 5), new ItemStack(Items.EMERALD));
 		};
 		NeoForge.EVENT_BUS.addListener(ZeroingStartEvent.class, undo);
@@ -275,7 +281,7 @@ public final class WorldHistoryItemGameTests {
 
 		helper.runAfterDelay(1, () -> {
 			give(giver, ItemStack.EMPTY);
-			give(other, new ItemStack(Items.GOLD_INGOT, 5), new ItemStack(Items.DIAMOND));
+			give(other, new ItemStack(Items.GOLD_INGOT, 5), new ItemStack(Items.DIAMOND), renamed.copy());
 		});
 		helper.runAfterDelay(2, () -> other.teleportTo(other.getX(), other.getY() + 40.0, other.getZ()));
 		helper.runAfterDelay(3, () -> {
@@ -284,12 +290,19 @@ public final class WorldHistoryItemGameTests {
 					scene.level.getGameTime() - 3L);
 		});
 		helper.runAfterDelay(4, () -> {
-			List<String> right = List.of(
+			Set<String> right = Set.of(
 					"taken back 5 " + Items.GOLD_INGOT + " from " + other.getUUID() + " to " + giver.getUUID(),
-					"taken back 1 " + Items.DIAMOND + " from " + other.getUUID() + " to nobody");
-			helper.assertTrue(heard.equals(right), "of the undo an account hears " + heard + ", not " + right);
+					other.getUUID() + " has " + counts(sword) + " again and no " + counts(renamed),
+					other.getUUID() + " has {} again and no " + counts(new ItemStack(Items.DIAMOND)),
+					giver.getUUID() + " has " + counts(new ItemStack(Items.EMERALD)) + " again and no {}");
+			helper.assertTrue(heard.size() == right.size() && Set.copyOf(heard).equals(right),
+					"of the undo an account hears " + heard + ", not " + right);
 			helper.succeed();
 		});
+	}
+
+	private static Map<ItemForm, Long> counts(ItemStack stack) {
+		return Map.of(new ItemForm(stack.getItem(), stack.getComponentsPatch()), (long) stack.getCount());
 	}
 
 	private static ItemWatch.Account writingTo(List<String> heard) {
@@ -306,8 +319,12 @@ public final class WorldHistoryItemGameTests {
 
 			@Override
 			public void takenBack(ItemWatch.Holder from, ItemWatch.Holder to, ItemForm form, long count) {
-				heard.add("taken back " + count + " " + form.item() + " from " + from.being() + " to "
-						+ (to != null ? to.being() : "nobody"));
+				heard.add("taken back " + count + " " + form.item() + " from " + from.being() + " to " + to.being());
+			}
+
+			@Override
+			public void unmade(UUID being, Map<ItemForm, Long> gone, Map<ItemForm, Long> back) {
+				heard.add(being + " has " + back + " again and no " + gone);
 			}
 
 			@Override

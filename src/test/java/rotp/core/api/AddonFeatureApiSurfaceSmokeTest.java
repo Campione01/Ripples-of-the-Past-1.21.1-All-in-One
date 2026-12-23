@@ -329,6 +329,7 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		requirePublic(itemWatch + "$Account", "moved", itemHolder, itemHolder, itemForm, long.class);
 		requirePublic(itemWatch + "$Account", "made", java.util.UUID.class, java.util.Map.class, java.util.Map.class);
 		requirePublic(itemWatch + "$Account", "takenBack", itemHolder, itemHolder, itemForm, long.class);
+		requirePublic(itemWatch + "$Account", "unmade", java.util.UUID.class, java.util.Map.class, java.util.Map.class);
 		requirePublic(itemWatch + "$Account", "ended", java.util.UUID.class);
 		for (String copy : new String[] { "rotp.core.api.history.BlockCopy", copyOfBeing }) {
 			requirePublic(copy, "forEachForm", registries, java.util.function.ObjLongConsumer.class);

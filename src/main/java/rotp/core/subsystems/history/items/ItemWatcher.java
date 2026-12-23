@@ -13,7 +13,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
-import java.util.function.ObjLongConsumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -33,13 +32,11 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.history.copy.ForeignCode;
 import rotp.core.subsystems.history.image.LooseStacks;
+import rotp.core.subsystems.history.items.Difference.Became;
 import rotp.core.subsystems.history.session.WholeWorldSessionImpl;
 import rotp.core.util.mod.LogOnce;
 
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.HolderLookup;
-import net.minecraft.core.component.DataComponentPatch;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -185,51 +182,6 @@ public final class ItemWatcher {
 	/** A block that a player made out of an item, whose form only the one knows who has one less of it now. */
 	private record Placed(UUID by, Holder place, Item item) {}
 
-	/** One thing that does not stack and is another form in the same place: worn, enchanted, renamed, loaded. */
-	private record Became(ItemForm from, ItemForm to) {
-		private boolean isWear() {
-			return withoutWear(from).equals(withoutWear(to));
-		}
-
-		private static DataComponentPatch withoutWear(ItemForm form) {
-			return form.components().forget(component -> component == DataComponents.DAMAGE);
-		}
-	}
-
-	/** @param form of the box itself */
-	private record Box(ItemForm form, ItemStack stack) {}
-
-	/** What is another than at the last look. */
-	private static final class Difference {
-		/** What there is more of, and below zero what there is less of. */
-		private final Map<ItemForm, Long> change = new HashMap<>();
-		private final List<Became> became = new ArrayList<>();
-		/** Those with something in them that are gone. */
-		private final List<Box> boxes = new ArrayList<>();
-
-		private void exchange(ItemStack then, ItemStack now, HolderLookup.Provider registries) {
-			List<ItemForm> was = count(then, -1L, registries);
-			List<ItemForm> is = count(now, 1L, registries);
-			if (was.size() > 1) {
-				boxes.add(new Box(was.getFirst(), then));
-			}
-			if (!was.isEmpty() && !is.isEmpty() && !was.getFirst().equals(is.getFirst())
-					&& was.getFirst().standsFor(is.getFirst())) {
-				became.add(new Became(was.getFirst(), is.getFirst()));
-			}
-		}
-
-		/** @return the forms in it, first that of the stack itself */
-		private List<ItemForm> count(ItemStack stack, long sign, HolderLookup.Provider registries) {
-			List<ItemForm> forms = new ArrayList<>();
-			ItemForm.forEach(stack, registries, (form, count) -> {
-				forms.add(form);
-				HeldItems.add(change, form, sign * count);
-			});
-			return forms;
-		}
-	}
-
 	/** Somebody who has more of something than at the last look, or less. */
 	private record Party(Holder holder, List<Vec3> at, Set<UUID> reachedBy, Difference difference,
 			@Nullable ServerPlayer player, @Nullable Thing thing) {
@@ -250,13 +202,15 @@ public final class ItemWatcher {
 			return player != null && other.reachedBy.contains(player.getUUID());
 		}
 
-		/** @param less gets how many there are fewer of each form */
-		private void eachLess(ObjLongConsumer<ItemForm> less) {
+		/** How many more there are of each form, or how many fewer. */
+		private Map<ItemForm, Long> counts(boolean more) {
+			Map<ItemForm, Long> counts = new HashMap<>();
 			change().forEach((form, count) -> {
-				if (count < 0L) {
-					less.accept(form, -count);
+				if (count > 0L == more) {
+					counts.put(form, Math.abs(count));
 				}
 			});
+			return counts;
 		}
 	}
 
@@ -624,14 +578,15 @@ public final class ItemWatcher {
 		}
 	}
 
-	/** Who has more of something without another side to it has that out of the record, where nobody had it. */
 	private void bookUndone(List<Party> parties) {
 		bookPairs(parties, true);
-		parties.stream().filter(party -> party.player() != null).forEach(party -> {
-			bookChanged(party, false);
-			if (!bookMade(party) && !party.player().hasInfiniteMaterials()) {
-				party.eachLess((form, count) -> takenBack(party.holder(), null, form, count));
+		parties.stream().filter(party -> party.player() != null || party.thing() != null).forEach(party -> {
+			for (Became one : party.difference().became) {
+				if (bookChanged(party, one.from(), one.to(), 1L, true)) {
+					unmade(party, Map.of(one.from(), 1L), Map.of(one.to(), 1L));
+				}
 			}
+			unmade(party, party.counts(false), party.counts(true));
 		});
 	}
 
@@ -806,16 +761,15 @@ public final class ItemWatcher {
 			bookFound(party, place);
 			Holder on = usedOn(party.player());
 			if (on != null) {
-				party.eachLess((form, count) -> moves.moved(holder, on, form, count));
+				party.counts(false).forEach((form, count) -> moves.moved(holder, on, form, count));
 			}
 		}
 	}
 
 	/** @return whether a player has less of something and more of something else, which they made out of it */
 	private boolean bookMade(Party party) {
-		Map<ItemForm, Long> used = new HashMap<>();
-		Map<ItemForm, Long> made = new HashMap<>();
-		party.change().forEach((form, count) -> (count < 0L ? used : made).put(form, Math.abs(count)));
+		Map<ItemForm, Long> used = party.counts(false);
+		Map<ItemForm, Long> made = party.counts(true);
 		if (used.isEmpty() || made.isEmpty()) {
 			return false;
 		}
@@ -912,7 +866,8 @@ public final class ItemWatcher {
 		}
 	}
 
-	private void bookChanged(Party party, ItemForm less, ItemForm more, long most, boolean turnedBack) {
+	/** @return whether they have less of the one and more of the other */
+	private boolean bookChanged(Party party, ItemForm less, ItemForm more, long most, boolean turnedBack) {
 		Map<ItemForm, Long> change = party.change();
 		long count = Math.min(most, Math.min(-change.getOrDefault(less, 0L), change.getOrDefault(more, 0L)));
 		if (count > 0L) {
@@ -922,6 +877,7 @@ public final class ItemWatcher {
 				made(party.player(), Map.of(less, count), Map.of(more, count));
 			}
 		}
+		return count > 0L;
 	}
 
 	private void tell(Consumer<ItemWatch.Account> what) {
@@ -935,9 +891,21 @@ public final class ItemWatcher {
 	}
 
 	/** @return whether the list of moves has it now */
-	private boolean takenBack(Holder from, @Nullable Holder to, ItemForm form, long count) {
+	private boolean takenBack(Holder from, Holder to, ItemForm form, long count) {
 		tell(account -> account.takenBack(from, to, form, count));
-		return to != null && moves.moved(from, to, form, count);
+		return moves.moved(from, to, form, count);
+	}
+
+	private void unmade(Party party, Map<ItemForm, Long> gone, Map<ItemForm, Long> back) {
+		boolean isChange = !gone.isEmpty() && !back.isEmpty();
+		// what came to a creative player out of nothing was not told of either, nor who let an item fall just now
+		if (isChange || party.player() != null && (!back.isEmpty() || !gone.isEmpty()
+				&& !party.player().hasInfiniteMaterials())) {
+			tell(account -> account.unmade(party.holder().being(), gone, back));
+		}
+		if (isChange && party.player() != null) {
+			moves.made(party.holder(), gone, back);
+		}
 	}
 
 	private void made(ServerPlayer player, Map<ItemForm, Long> used, Map<ItemForm, Long> made) {
@@ -947,27 +915,9 @@ public final class ItemWatcher {
 
 	// ---- who has what
 
-	/** @param last holds what is there now afterwards; null if nothing is another */
 	@Nullable
 	private Difference difference(List<ItemStack> last, List<ItemStack> now) {
-		Difference difference = null;
-		for (int place = 0; last != now && place < Math.max(last.size(), now.size()); place++) {
-			if (place == last.size()) {
-				last.add(ItemStack.EMPTY);
-			}
-			ItemStack then = last.get(place);
-			ItemStack here = place < now.size() ? now.get(place) : ItemStack.EMPTY;
-			if (!ItemStack.matches(then, here)) {
-				difference = difference != null ? difference : new Difference();
-				difference.exchange(then, here, server.registryAccess());
-				last.set(place, here.copy());
-			}
-		}
-		if (difference != null) {
-			Map<ItemForm, Long> change = difference.change;
-			difference.boxes.removeIf(box -> change.getOrDefault(box.form(), 0L) >= 0L);
-		}
-		return difference;
+		return Difference.since(last, now, server.registryAccess());
 	}
 
 	/** The bodies in the levels: the player list does not hold every one of them. */
