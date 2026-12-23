@@ -50,7 +50,6 @@ import rotp.core.client.ui.UiLook;
 import rotp.core.client.ui.hud_layout.CoreHudLayout;
 import rotp.core.client.ui.hud_layout.HudBox;
 import rotp.core.client.ui.hud_layout.HudSpec;
-import rotp.core.client.ui.hud_layout.Placement;
 import rotp.core.client.ui.hud_power.PowerHud.AbilityHud;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.ui.utils.CjkText;
@@ -192,7 +191,6 @@ public class PowerHudControlsElement extends HudElement {
 		// under a selection wheel only the drawing stops: the keys' state above and the bar's room in the layout stay
 		if (!ScreenLetsUseWASD.skillBarHiddenBy(mc.screen)) {
 			this.renderControls(this.getX(), this.getY(), mc, guiGraphics, deltaTracker, font, textColor, partialTick);
-			drawnAtNanos = System.nanoTime();
 			int alpha = InputHandler.inputsDisabled ? 0x40FFFFFF : BlitFloat.NO_TINT;
 			this.renderWarnings(guiGraphics, font, alpha);
 			drawnBox = drawnBox(font.lineHeight);
@@ -343,22 +341,6 @@ public class PowerHudControlsElement extends HudElement {
 		return box;
 	}
 
-	/**
-	 * What the shown skill bar covers on the screen, a rectangle per row with its keys, for the selection wheel to keep its
-	 * ring off (WheelPlacementRules); empty when the HUD has not drawn it lately.
-	 */
-	public List<ScreenRectangle> barBounds(int lineHeight) {
-		List<ScreenRectangle> bounds = new ArrayList<>();
-		if (System.nanoTime() - drawnAtNanos > DRAWN_RECENTLY_NANOS) {
-			return bounds;
-		}
-		Placement placement = placement();
-		for (ScreenRectangle row : rowBounds(lineHeight)) {
-			bounds.add(placement.toScreen(row));
-		}
-		return bounds;
-	}
-
 	public static int lineGap(boolean classic) {
 		return classic ? LINE_GAP : NUMBERS_RISE;
 	}
@@ -402,9 +384,6 @@ public class PowerHudControlsElement extends HudElement {
 		}
 		return bounds;
 	}
-
-	private static final long DRAWN_RECENTLY_NANOS = 250_000_000L;
-	private long drawnAtNanos;
 
 	/** The ability bar's use key, which an add-on's row is used with. */
 	static Component extraRowUseKeyName() {

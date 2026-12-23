@@ -554,11 +554,12 @@ public final class HudLayoutContractSmokeTest {
 				.box(frame -> new HudBox(look ? 251 : CoreHudLayout.rightColumnX(false, frame.width()), look ? 28 : CoreHudLayout.energyY(false, now.stand()),
 						92, progressRows * 17 - 2))
 				.visible(() -> addonPower == AddonPower.SPIN && progressRows > 0).build());
-		// UltimateLifeformHud: the 1.16 bar at (81, 28) in the classic look, else as the core's own energy bars
-		specs.add(HudSpec.builder("rotp_ul:energy", "rotp_ul").anchor(HudAnchor.TOP_LEFT).stack(HudStack.TOP_LEFT, HudTier.PERSISTENT)
-				.box(frame -> look ? new HudBox(81, 28, 210, 8) : energyRow(frame, false))
-				.compact(frame -> look || !numbersShown ? null : energyRow(frame, true))
-				.visible(() -> addonPower == AddonPower.ULTIMATE_LIFEFORM).build());
+		// UltimateLifeformHud.place: the 1.16 bar at (81, 28) in the classic look, else the core's big bar in its energy row; it
+		// has no number
+		specs.add(addon("rotp_ul:energy", HudStack.TOP_LEFT, HudTier.PERSISTENT,
+				frame -> look ? new HudBox(81, 28, 210, 8)
+						: CoreHudLayout.bar(CoreHudLayout.BAR_X, CoreHudLayout.energyY(false, now.stand()), frame.width()),
+				() -> addonPower == AddonPower.ULTIMATE_LIFEFORM));
 		// SpeedwagonEnergyHud.box: the slim bar with its number; in the classic look the core's own bar
 		specs.add(addon("rotp_sp:speedwagon_energy", HudStack.TOP_LEFT, HudTier.PERSISTENT,
 				frame -> look ? new HudBox(CoreHudLayout.BAR_X + 8, CoreHudLayout.classicEnergyY(now.stand()),
@@ -1083,30 +1084,32 @@ public final class HudLayoutContractSmokeTest {
 	 * were: the stamina number stands beside its bar here now, the Spin's and Speedwagon's bars are longer (12-22), and what
 	 * is placed after the column finds other places. Those marked with "again" rose once more that day, for two
 	 * reasons that were not measured apart: every power's energy bar keeps room for its number, as the stamina bar does, and the
-	 * skill bar's line has 2 px more over it for the key numbers.
+	 * skill bar's line has 2 px more over it for the key numbers. "In order" gives the number before what stands under another
+	 * stayed under it once that one moved (HudPacker#underUpper, 12-22): the skill bar gives way to a power bar that now follows
+	 * the stamina bar down, and on the right the sunset ledger follows the Sex Pistols' line down to where the ammunition goes.
 	 */
 	private static final Map<String, Limit> KNOWN_NO_ROOM = Map.ofEntries(
-			Map.entry("At 427x240 no room for jojo_ripples:hamon_exercise_done", new Limit(4872, 48)), // was 5664, 45, again 4872, 46
+			Map.entry("At 427x240 no room for jojo_ripples:hamon_exercise_done", new Limit(4888, 48)), // was 5664, 45, again 4872, 46, in order 4872, 48
 			Map.entry("At 427x240 no room for jojo_ripples:hamon_training", new Limit(144, 4)),
 			Map.entry("At 427x240 no room for jojo_ripples:skill_bar", new Limit(47520, 28)),
 			Map.entry("At 480x270 no room for jojo_ripples:hamon_exercise_done", new Limit(4282, 26)), // was 4240, 26, again 4242, 26
-			Map.entry("At 480x270 no room for jojo_ripples:hamon_training", new Limit(126, 22)),
-			Map.entry("At 480x270 no room for jojo_ripples:skill_bar", new Limit(24224, 48)),
+			Map.entry("At 480x270 no room for jojo_ripples:hamon_training", new Limit(142, 22)), // in order 126, 22
+			Map.entry("At 480x270 no room for jojo_ripples:skill_bar", new Limit(24560, 48)), // in order 24224, 48
 			Map.entry("At 480x270 no room for rotp_rokakaka:exchange_hint", new Limit(176, 15)), // was 160, 15
-			Map.entry("At 480x270 no room for rotp_sex_pistols:revolver_ammo", new Limit(2252, 26)), // again 2108, 26
+			Map.entry("At 480x270 no room for rotp_sex_pistols:revolver_ammo", new Limit(2688, 26)), // again 2108, 26, in order 2252, 26
 			Map.entry("At 480x270 no room for rotp_t:hole_hint", new Limit(336, 23)),
 			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:hamon_exercise_done", new Limit(4860, 75)), // was 4820, 71, again 4664, 72
 			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:hamon_training", new Limit(1118, 72)), // again 962, 70
 			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:notifications", new Limit(16, 39)), // was 8, 29, again 16, 38
-			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:skill_bar", new Limit(38104, 71)), // again 34648, 71
+			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:skill_bar", new Limit(38328, 71)), // again 34648, 71, in order 38104, 71
 			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:sunset_clock", new Limit(552, 26)),
 			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_rokakaka:exchange_hint", new Limit(2742, 35)), // was 2666, 35, again 2730, 35
 			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_rokakaka:pairing_bar", new Limit(96, 9)), // was 96, 6
 			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_sex_pistols:revolver_ammo", new Limit(7008, 26)),
 			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_spin:progress", new Limit(48, 19)),
-			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_t:hole_hint", new Limit(2056, 23)), // again 1956, 23
+			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_t:hole_hint", new Limit(2036, 23)), // again 1956, 23
 			// under both of two mods' boss bars at once, 80 px, with the Killer Queen eye in the screen's middle: under the crosshair
-			Map.entry("At 640x360 with a mod's own boss bars no room for rotp_t:hole_hint", new Limit(960, 72))); // was 0, 0, again 480, 72
+			Map.entry("At 640x360 with a mod's own boss bars no room for rotp_t:hole_hint", new Limit(864, 72))); // was 0, 0, again 480, 72
 	/** The elements with no room in the scene at hand and how deep each lies, in px. */
 	private static final Map<String, Integer> noRoomHere = new HashMap<>();
 

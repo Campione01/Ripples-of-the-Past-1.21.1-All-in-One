@@ -19,7 +19,8 @@ import javax.annotation.Nullable;
  * The default layout of one pass: each stack's members placed in order, each kept at its default box unless it comes
  * too close to one placed before it or covers a vanilla box or a box an earlier stack placed. Vanilla's boss bars never
  * move: what they would lie on goes under them. The members that come and go in seconds are placed after all that stay,
- * so none of these moves when one shows. A top member that going down would reach the crosshair or the action bar moves
+ * so none of these moves when one shows. In a stack that goes down a member that stands under another by default stays under
+ * it when that one is moved. A top member that going down would reach the crosshair or the action bar moves
  * sideways the least it can to stay above them, else beside the crosshair as high as it can. The boss-bar rows stand under
  * vanilla's bars, unless they would take the bars' column onto what lies under it: then they go aside like that. A member
  * under the crosshair that would go down onto the action bar moves sideways, as does a line over the action bar that the
@@ -172,6 +173,7 @@ public final class HudPacker {
 		Set<String> compacted = new HashSet<>();
 		Map<HudStack, List<HudBox>> placedIn = new EnumMap<>(HudStack.class);
 		Map<HudStack, List<HudBox>> drawnIn = new EnumMap<>(HudStack.class);
+		Map<HudStack, List<HudBox>> homesIn = new EnumMap<>(HudStack.class);
 		List<HudSpec> order = new ArrayList<>();
 		for (HudStack stack : PACK_ORDER) {
 			List<HudSpec> inOrder = new ArrayList<>(members.getOrDefault(stack, List.of()));
@@ -202,10 +204,11 @@ public final class HudPacker {
 				}
 			});
 			List<HudBox> placed = placedIn.computeIfAbsent(stack, key -> new ArrayList<>());
-			HudBox box = settle(start, against, placed, boxesOf(TOP, before), stack, frame);
+			List<HudBox> homes = homesIn.computeIfAbsent(stack, key -> new ArrayList<>());
+			HudBox box = settle(start, against, underUpper(start, placed, homes, stack), boxesOf(TOP, before), stack, frame);
 			HudBox compact = spec.compact(frame);
 			if (compact != null) {
-				HudBox compactBox = settle(compact, against, placed, boxesOf(TOP, before), stack, frame);
+				HudBox compactBox = settle(compact, against, underUpper(compact, placed, homes, stack), boxesOf(TOP, before), stack, frame);
 				if (compactBox.bottom() < box.bottom()) {
 					start = compact;
 					box = compactBox;
@@ -217,10 +220,32 @@ public final class HudPacker {
 			}
 			defaults.put(spec.id(), start);
 			packed.put(spec.id(), box);
+			homes.add(place(start, List.of(), homes, stack));
 			placed.add(box);
 			drawnIn.computeIfAbsent(stack, key -> new ArrayList<>()).add(drawn == null ? box : drawn.moved(0, box.y() - start.y()));
 		}
 		return new Stacks(packed, defaults, compacted, rowsClear);
+	}
+
+	/**
+	 * What a member at {@code start} keeps off of those {@code placed} before it in its stack. In a stack that goes down, one it
+	 * stands under with nothing else on the screen ({@code homes}: where each of them stands then) counts from the member's own
+	 * top on: a wide one goes under the boss bars, and a narrow one that touches nothing there would stay over it.
+	 */
+	private static List<HudBox> underUpper(HudBox start, List<HudBox> placed, List<HudBox> homes, HudStack stack) {
+		if (stack.direction() != HudStack.Direction.DOWN) {
+			return placed;
+		}
+		HudBox home = place(start, List.of(), homes, stack);
+		List<HudBox> boxes = new ArrayList<>(placed);
+		for (int i = 0; i < boxes.size(); i++) {
+			HudBox upper = boxes.get(i);
+			HudBox upperHome = homes.get(i);
+			if (!upper.isEmpty() && upper.y() > start.y() && crossesX(home, upperHome) && upperHome.bottom() <= home.y()) {
+				boxes.set(i, HudBox.ofEdges(upper.x(), start.y(), upper.right(), upper.bottom()));
+			}
+		}
+		return boxes;
 	}
 
 	/** Where a member of the stack goes from {@code start}: along the stack's direction, else aside by its band's rule. */

@@ -31,6 +31,7 @@ public final class HudStackSmokeTest {
 		bottomLeftKeepsOffTheHotbar();
 		messagesStayUnderTheCrosshair();
 		theColumnGoesUnderVanillasBossBars();
+		whatStandsUnderAnotherStaysUnderIt();
 		aBossBarsRoomIsItsBarOrTheRowsItsModAsksFor();
 		bossBarRowsStandUnderVanillas();
 		bossBarRowsGoAsideWhereTheColumnHasNoRoom();
@@ -478,6 +479,33 @@ public final class HudStackSmokeTest {
 				"a row that ends at the bars' left end (229) stays: they do not cover it");
 		check(!pack(vanillaBars(960, 540, 3), List.of(staminaSpec, energySpec, skillBar)).pushed(staminaSpec.id()),
 				"960 wide the bars start right of the column (389): it stays");
+	}
+
+	// The World Over Heaven's soul row at rest ends left of the boss bars: nothing of them touches it, but it stands under the
+	// power bars, which go under them, and follows these; what stands beside the bars, under nothing, stays
+	private static void whatStandsUnderAnotherStaysUnderIt() {
+		HudSpec stamina = member("jojo_ripples:stamina", HudStack.TOP_LEFT, HudTier.PERSISTENT,
+				CoreHudLayout.staminaReserved(CoreHudLayout.READOUT_ROOM, 640));
+		HudSpec energy = member("jojo_ripples:power_energy", HudStack.TOP_LEFT, HudTier.PERSISTENT,
+				CoreHudLayout.energy(CoreHudLayout.Energy.HAMON, false, 640));
+		HudSpec souls = member("addon:souls", HudStack.TOP_LEFT, HudTier.PERSISTENT, new HudBox(81, 28, 80, 9));
+		HudSpec beside = member("addon:beside", HudStack.TOP_LEFT, HudTier.PERSISTENT, new HudBox(420, 28, 60, 9));
+		HudSpec skillBar = skillBar(85);
+		for (int bars = 0; bars <= 3; bars++) {
+			HudFrameState frame = bars == 0 ? frame(640, 400) : vanillaBars(640, 400, bars);
+			String with = " with " + bars + " boss bars: ";
+			for (boolean power : new boolean[] {false, true}) {
+				HudPacker.Result packed = pack(frame, power ? List.of(stamina, energy, souls, beside, skillBar)
+						: List.of(stamina, souls, beside, skillBar));
+				HudBox over = at(packed, power ? energy.id() : stamina.id());
+				HudBox row = at(packed, souls.id());
+				check(row.equals(new HudBox(81, Math.max(28, over.bottom() + 1), 80, 9)), "the soul row stays right under the bar over it"
+						+ with + row + " and " + over);
+				check(at(packed, skillBar.id()).y() >= row.bottom() + 1, "the skill bar stays under the soul row" + with
+						+ at(packed, skillBar.id()));
+				check(!packed.pushed(beside.id()), "what stands right of the bars keeps its place" + with + at(packed, beside.id()));
+			}
+		}
 	}
 
 	// an add-on's boss bars, here with a title of 276 px, are placed first, centred under vanilla's bars and under the effect
