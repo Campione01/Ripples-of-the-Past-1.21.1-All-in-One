@@ -1,5 +1,7 @@
 package rotp.core.gametest;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -13,6 +15,10 @@ import net.minecraft.nbt.IntTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -22,6 +28,7 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import net.neoforged.neoforge.registries.RegisterEvent;
+import rotp.core.api.entity.EntityStateRestore;
 import rotp.core.api.fate.ApplyRequest;
 import rotp.core.api.fate.FateKinds;
 import rotp.core.api.fate.FateLedger;
@@ -29,10 +36,19 @@ import rotp.core.api.fate.Ledger;
 import rotp.core.api.fate.LedgerRequest;
 import rotp.core.api.history.ChainRequest;
 import rotp.core.api.history.HistoryPreservation;
+import rotp.core.api.history.ProofItems;
 import rotp.core.api.history.RewindRequest;
+import rotp.core.api.history.StandHands;
 import rotp.core.api.history.WholeWorldRequest;
 import rotp.core.api.history.WorldHistory;
+import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.core.JojoMod;
+import rotp.core.core.JojoRegistries;
+import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.standpower.StandInstance;
+import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.fate.FateRuntime;
 import rotp.core.subsystems.fate.ModDataDiff;
 import rotp.core.subsystems.history.pending.PendingWork;
@@ -102,6 +118,9 @@ public final class HistoryPreservationGameTests {
 					&& testCounter(level, SAVED_REQUEST).value == 2, "ordinary world data rewinds and the request keep remains");
 			helper.assertTrue(omitted[0] && testCounter(level, SAVED_KEEP) == kept && kept.value == 2
 					&& level.getData(LEVEL_KEEP) == 2, "registered world data was sampled or rewound");
+			helper.assertTrue(HistoryPreservation.isWorldDataKept(scene.server, kept)
+					&& !HistoryPreservation.isWorldDataKept(scene.server, testCounter(level, SAVED_NORMAL)),
+					"whether a rewind touches it is not known of the saved data itself");
 			helper.succeed();
 		});
 	}
@@ -144,6 +163,57 @@ public final class HistoryPreservationGameTests {
 					&& loaded.getData(PLAYER_KEEP) == 3 && current.getData(TRANSIENT_KEEP) == 4, "registered player attachment was overwritten or recreated");
 			helper.succeed();
 		});
+	}
+
+	// for an ability that undoes what somebody did, and may have to take that back
+	@GameTest(template = "empty", batch = BATCH + "single", timeoutTicks = 20)
+	public static void whoIsPutBackKeepsOnlyWhatNoRewindTouches(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.afterTest(StandProofGameTests.bindTestTag(StandProofGameTests.partItem()));
+		ServerPlayer player = scene.player(2.5, 2, 2.5);
+		StandType type = JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc("star_platinum"));
+		StandPower power = PowerClass.STAND.attachGet(player);
+		helper.assertTrue(type != null && StandPowerTransitions.insert(power, new StandInstance(type)).status()
+				== StandPowerTransitions.Status.APPLIED && type.summon(player, power), "Setup: could not summon Star Platinum");
+		StandEntity stand = power.getSummonedStandEntity();
+		Inventory bag = player.getInventory();
+		bag.setItem(0, StandProofGameTests.part("given away since"));
+		bag.setItem(1, new ItemStack(Items.BREAD, 5));
+		stand.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.ARROW, 3));
+		player.setData(PLAYER_KEEP, 1);
+		EntityStateRestore.Snapshot mark = EntityStateRestore.capture(player);
+		StandHands markedHands = StandHands.of(stand);
+
+		ItemStack got = StandProofGameTests.part("got since");
+		bag.setItem(0, ItemStack.EMPTY);
+		bag.setItem(1, got.copy());
+		stand.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BREAD, 5));
+		player.setData(PLAYER_KEEP, 2);
+		player.setData(NORMAL, 2);
+		EntityStateRestore.Snapshot now = EntityStateRestore.capture(player);
+		StandHands handsNow = StandHands.of(stand);
+
+		List<ItemStack> over = new ArrayList<>(EntityStateRestore.restore(player, mark, ProofItems.STAY));
+		over.addAll(markedHands.giveTo(stand, player.registryAccess(), ProofItems.STAY));
+		helper.assertTrue(over.isEmpty() && bag.countItem(Items.BREAD) == 5
+				&& bag.countItem(StandProofGameTests.partItem()) == 1 && ItemStack.matches(bag.getItem(1), got),
+				"the player has " + bag.items.stream().filter(stack -> !stack.isEmpty()).toList() + ", and over is " + over);
+		helper.assertTrue(stand.getMainHandItem().is(Items.ARROW) && stand.getMainHandItem().getCount() == 3
+				&& player.getData(PLAYER_KEEP) == 2 && !player.hasData(NORMAL), "the Stand holds " + stand.getMainHandItem()
+						+ ", kept " + player.getData(PLAYER_KEEP) + ", gained since: " + player.hasData(NORMAL));
+
+		over.addAll(EntityStateRestore.restore(player, now, ProofItems.GO_BACK));
+		over.addAll(handsNow.giveTo(stand, player.registryAccess(), ProofItems.GO_BACK));
+		helper.assertTrue(over.isEmpty() && bag.getItem(0).isEmpty() && ItemStack.matches(bag.getItem(1), got)
+				&& bag.countItem(Items.BREAD) == 0 && stand.getMainHandItem().getCount() == 5 && player.getData(NORMAL) == 2,
+				"a step taken back left its marks: " + bag.getItem(0) + ", " + bag.getItem(1) + ", " + stand.getMainHandItem());
+
+		StandHands.EMPTY.giveTo(stand, player.registryAccess(), ProofItems.GO_BACK);
+		type.forceUnsummon(player, power);
+		List<ItemStack> noHand = markedHands.giveTo(null, player.registryAccess(), ProofItems.STAY);
+		helper.assertTrue(stand.getMainHandItem().isEmpty() && noHand.size() == 1 && noHand.getFirst().getCount() == 3,
+				"what a Stand held that is no longer out: " + noHand);
+		helper.succeed();
 	}
 
 	@GameTest(template = "empty", batch = BATCH + "chain", timeoutTicks = 55)

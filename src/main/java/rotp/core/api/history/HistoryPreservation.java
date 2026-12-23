@@ -1,12 +1,17 @@
 package rotp.core.api.history;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArraySet;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.saveddata.SavedData;
 import rotp.core.subsystems.history.HistorySettings;
+import rotp.core.subsystems.history.journal.SavedDataJournal;
 
 /** Process-wide rewind exclusions. Register during mod initialization. */
 public final class HistoryPreservation {
@@ -48,6 +53,22 @@ public final class HistoryPreservation {
 			throw new IllegalArgumentException("History preservation patterns must not be blank");
 		}
 		into.addAll(entries);
+	}
+
+	/**
+	 * Whether {@link #keepWorldData} names this saved data of one of the server's levels, so that no rewind touches it. For an
+	 * ability that looks at what changes while somebody acts, and has to know what of it stays as it is. Server thread only.
+	 */
+	public static boolean isWorldDataKept(MinecraftServer server, SavedData data) {
+		for (ServerLevel level : server.getAllLevels()) {
+			Map<String, SavedData> stored = ((SavedDataJournal.Storage) level.getDataStorage()).jojo_ripples$historyCache();
+			for (Map.Entry<String, SavedData> entry : stored.entrySet()) {
+				if (entry.getValue() == data && isWorldDataKept(entry.getKey())) {
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	@ApiStatus.Internal

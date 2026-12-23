@@ -424,6 +424,14 @@ public final class HistoryCopyGameTests {
 		}
 		helper.assertTrue(known && raw.data().equals(rawData) && WorldCopies.takeBlock(level, fire, raw) != raw,
 				"the copy of a campfire goes on cooking: " + raw.data());
+
+		campfire.clearContent();
+		campfire.placeFood(null, new ItemStack(Items.CHICKEN), 600);
+		BlockCopy later = WorldCopies.takeBlock(level, fire);
+		List<ItemStack> came = later.itemsBeyond(raw, level.registryAccess(), ProofItems.STAY);
+		List<ItemStack> went = raw.itemsBeyond(later, level.registryAccess(), ProofItems.STAY);
+		helper.assertTrue(came.size() == 1 && came.getFirst().is(Items.CHICKEN) && went.size() == 1
+				&& went.getFirst().is(Items.BEEF), "what came into it: " + came + ", what went out of it: " + went);
 		helper.succeed();
 	}
 

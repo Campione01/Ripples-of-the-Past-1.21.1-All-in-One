@@ -469,7 +469,7 @@ public final class OutsideContents {
 	}
 
 	/** What the first stacks hold beyond the second. */
-	static List<ItemStack> beyond(List<ItemStack> stacks, List<ItemStack> known) {
+	public static List<ItemStack> beyond(List<ItemStack> stacks, List<ItemStack> known) {
 		Counts all = new Counts();
 		stacks.forEach(all::add);
 		return beyond(all, known);
