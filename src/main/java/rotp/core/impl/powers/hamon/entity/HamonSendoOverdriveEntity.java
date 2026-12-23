@@ -24,6 +24,7 @@ import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.util.functions.MathUtil;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.hamon.abilities.HamonAbilityHelpers;
+import rotp.core.subsystems.scale.BodyScaleMath;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -376,8 +377,8 @@ public class HamonSendoOverdriveEntity extends Entity implements IEntityWithComp
 		points = nbt.getFloat("Points");
 		axis = readEnumOrdinal(nbt, "Axis", Direction.Axis.class);
 		radius = nbt.getFloat("Radius");
-		moveScale = nbt.contains("MoveScale") ? nbt.getFloat("MoveScale") : 1.0F;
-		fxScale = nbt.contains("FxScale") ? nbt.getFloat("FxScale") : 1.0F;
+		moveScale = BodyScaleMath.readScale(nbt.getFloat("MoveScale"));
+		fxScale = BodyScaleMath.readScale(nbt.getFloat("FxScale"));
 		wavesToAdd = nbt.getInt("WavesToAdd");
 		addedWaves = nbt.getInt("WavesAdded");
 		waves.clear();

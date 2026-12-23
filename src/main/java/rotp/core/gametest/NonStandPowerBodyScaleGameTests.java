@@ -2,10 +2,12 @@ package rotp.core.gametest;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 import io.netty.buffer.Unpooled;
+import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
@@ -17,6 +19,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
@@ -280,7 +283,7 @@ public final class NonStandPowerBodyScaleGameTests {
 	}
 
 	@GameTest(template = "empty", batch = BATCH)
-	public static void bloodGiftAndDevourReachByTheUsersSize(GameTestHelper helper) {
+	public static void targetsOfTheUsersOwnPowersReachByTheUsersSize(GameTestHelper helper) {
 		List<String> wrong = new ArrayList<>();
 		for (Size size : List.of(HALF, NATURAL, DOUBLE)) {
 			try (Scene scene = new Scene(helper)) {
@@ -289,11 +292,40 @@ public final class NonStandPowerBodyScaleGameTests {
 				scene.endsAt("vampirism_blood_gift", receiver, size, wrong);
 			}
 			try (Scene scene = new Scene(helper)) {
-				scene.power.setPowerType(ModPlayerPowers.ZOMBIE.get());
+				scene.vampire();
 				scene.resize(size.body());
 				Cow prey = scene.cow(scene.user.position().add(0, 0, 1));
-				scene.actions.entityAim.setTarget(new ActionTarget(prey));
-				scene.endsAt("zombie_devour", prey, size, wrong);
+				scene.endsAt("vampirism_blood_drain", prey, size, wrong);
+				scene.endsAt("vampirism_freeze", prey, size, () -> {
+					prey.setHealth(prey.getMaxHealth());
+					prey.invulnerableTime = 0;
+					scene.perform("vampirism_freeze", 1);
+					return prey.getHealth() < prey.getMaxHealth();
+				}, wrong);
+			}
+			try (Scene scene = new Scene(helper)) {
+				scene.power.setPowerType(ModPlayerPowers.ZOMBIE.get());
+				scene.resize(size.body());
+				scene.endsAt("zombie_devour", scene.cow(scene.user.position().add(0, 0, 1)), size, wrong);
+			}
+			try (Scene scene = new Scene(helper)) {
+				scene.pillarMan(PillarmanMode.NONE);
+				scene.resize(size.body());
+				scene.endsAt("pillarman_absorption", scene.cow(scene.user.position().add(0, 0, 1)), size, wrong);
+			}
+			try (Scene scene = new Scene(helper)) {
+				HamonData hamon = scene.hamon();
+				hamon.learnSkill(ModHamonSkills.OVERDRIVE.get());
+				hamon.learnSkill(ModHamonSkills.HYPNOSIS.get());
+				scene.resize(size.body());
+				Wolf wolf = EntityType.WOLF.create(scene.level);
+				wolf.setNoAi(true);
+				wolf.setNoGravity(true);
+				wolf.setPos(scene.user.position().add(0, 0, 1));
+				helper.assertTrue(scene.level.addFreshEntity(wolf), "Could not add the wolf");
+				scene.owned.add(wolf);
+				scene.aimEndsAt("hamon_overdrive", wolf, size, wrong);
+				scene.aimEndsAt("hypnosis", wolf, size, wrong);
 			}
 		}
 		helper.assertTrue(wrong.isEmpty(), String.join("; ", wrong));
@@ -569,8 +601,12 @@ public final class NonStandPowerBodyScaleGameTests {
 			return receiver;
 		}
 
-		// 2 blocks at the natural size, as the power's range measures them
 		void endsAt(String name, Entity target, Size size, List<String> wrong) {
+			endsAt(name, target, size, () -> ability(name).checkSpecificConditions(power).isPositive(), wrong);
+		}
+
+		// 2 blocks at the natural size, as the power's range measures them
+		void endsAt(String name, Entity target, Size size, BooleanSupplier takesIt, List<String> wrong) {
 			for (double off : new double[] { -0.05, 0.05 }) {
 				double near = 0;
 				double far = 10;
@@ -584,10 +620,29 @@ public final class NonStandPowerBodyScaleGameTests {
 						far = middle;
 					}
 				}
-				if (ability(name).checkSpecificConditions(power).isPositive() != off < 0) {
+				aimAt(target);
+				if (takesIt.getAsBoolean() != off < 0) {
 					wrong.add("size " + size.body() + ": " + name + " " + off + " blocks from the end of its range");
 				}
 			}
+		}
+
+		// for a range of 8 blocks: it is the aim that ends first, at vanilla's 3 for all but a big user
+		void aimEndsAt(String name, Entity target, Size size, List<String> wrong) {
+			for (double off : new double[] { -0.05, 0.05 }) {
+				target.setPos(user.getX(), user.getEyeY() - target.getBbHeight() / 2,
+						user.getZ() + 3 * Math.max(1, size.reach()) + off + target.getBbWidth() / 2);
+				aimAt(target);
+				if (ability(name).checkSpecificConditions(power).isPositive() != off < 0) {
+					wrong.add("size " + size.body() + ": " + name + " " + off + " blocks from the end of its aim");
+				}
+			}
+		}
+
+		// what a client sends with its crosshair on the target: vanilla's pick
+		void aimAt(Entity target) {
+			user.lookAt(EntityAnchorArgument.Anchor.EYES, target.getBoundingBox().getCenter());
+			actions.entityAim.setTarget(user.canInteractWithEntity(target, 0) ? new ActionTarget(target) : ActionTarget.EMPTY);
 		}
 
 		void resize(double scale) {
