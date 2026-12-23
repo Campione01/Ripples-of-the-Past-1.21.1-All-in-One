@@ -57,14 +57,15 @@ public final class EntityImages {
 	}
 
 	/**
-	 * A player's saved data with their {@link LooseStacks} and without what a rewind leaves alone: the mount (an entity of
-	 * its own) and the recipes.
+	 * A player's saved data with their {@link LooseStacks}, those in the hands of their Stand too, and without what a rewind
+	 * leaves alone: the mount (an entity of its own) and the recipes.
 	 */
 	public static CompoundTag savePlayer(ServerPlayer player) {
 		CompoundTag tag = player.saveWithoutId(new CompoundTag());
 		tag.remove("RootVehicle");
 		tag.remove("recipeBook");
 		LooseStacks.write(player, tag);
+		LooseStacks.writeHeldByStand(player, tag);
 		return tag;
 	}
 
@@ -185,14 +186,21 @@ public final class EntityImages {
 		return saved;
 	}
 
-	/** {@link #dataToReturn} for a player, who has no menu open then. */
+	/** {@link #dataToReturn} for a player, who has no menu open and no Stand out then. */
 	public static CompoundTag playerToReturn(EntityImage image, @Nullable CompoundTag present,
 			HolderLookup.Provider registries, List<ItemStack> over) {
 		CompoundTag saved = image.data().decode();
+		LooseStacks.loosenHands(saved);
+		turnPlayerBack(saved, present, registries, over);
+		return saved;
+	}
+
+	/** @param saved an image's data without the hands of the player's Stand; becomes the data to write */
+	public static void turnPlayerBack(CompoundTag saved, @Nullable CompoundTag present, HolderLookup.Provider registries,
+			List<ItemStack> over) {
 		over.addAll(LooseStacks.intoInventory(saved, registries));
 		StandProofHistory.turnBack(saved, present != null ? present : new CompoundTag(), registries, over);
 		AttachmentHistory.keepPlayerData(saved, present);
-		return saved;
 	}
 
 	@Nullable

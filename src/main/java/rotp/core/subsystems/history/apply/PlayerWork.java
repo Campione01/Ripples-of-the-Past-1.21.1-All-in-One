@@ -14,6 +14,8 @@ import rotp.core.api.history.HistoryParticipant;
 import rotp.core.api.history.HistoryParticipants;
 import rotp.core.api.history.HistorySession;
 import rotp.core.api.history.RewindRequest;
+import rotp.core.api.history.StandHands;
+import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.history.copy.EntityCopies;
 import rotp.core.subsystems.history.copy.Leftovers;
@@ -89,6 +91,15 @@ public final class PlayerWork {
 	}
 
 	/**
+	 * A player who was put back.
+	 *
+	 * @param player their object now
+	 * @param hands  what their Stand held then; the caller hands it over with {@link StandLinks#returnHands} once the Stand
+	 *               is out again, or will not be
+	 */
+	public record Reloaded(ServerPlayer player, StandHands hands) {}
+
+	/**
 	 * Puts back a player who was offline at the rewind. One who cannot be put back goes on as they logged in.
 	 *
 	 * @return the player's object now
@@ -98,8 +109,10 @@ public final class PlayerWork {
 		try {
 			before = EntityImages.image(player);
 			List<ItemStack> over = new ArrayList<>();
-			ServerPlayer fresh = reload(runtime, player, image, null, null, over);
+			Reloaded back = reload(runtime, player, image, null, null, over);
+			ServerPlayer fresh = back.player();
 			TimeStopState.repinOrReleaseOnServer(fresh);
+			StandLinks.returnHands(fresh, back.hands(), StandHands.EMPTY);
 			Leftovers.lay(fresh.serverLevel(), fresh.position(), over);
 			return fresh;
 		}
@@ -129,15 +142,21 @@ public final class PlayerWork {
 	 * @param session with its request: the rewind this belongs to, for the participants; both null when the reload serves a
 	 *                player who was offline at his rewind
 	 * @param over    gets the stacks that find no free slot: of the image, and items proof against Stands
-	 * @return the player's new object
 	 */
-	public static ServerPlayer reload(HistoryRuntime runtime, ServerPlayer player, EntityImage image,
+	public static Reloaded reload(HistoryRuntime runtime, ServerPlayer player, EntityImage image,
 			@Nullable HistorySession session, @Nullable RewindRequest request, List<ItemStack> over) {
-		CompoundTag saved = EntityImages.playerToReturn(image, EntityImages.savePlayer(player), player.registryAccess(), over);
+		CompoundTag saved = image.data().decode();
+		StandHands hands = LooseStacks.takeHands(saved, player.registryAccess());
+		EntityImages.turnPlayerBack(saved, EntityImages.savePlayer(player), player.registryAccess(), over);
 		List<ItemStack> crafting = player.inventoryMenu.getCraftSlots().getItems().stream()
 				.map(stack -> staysThere(stack, over)).toList();
-		return replace(runtime, player, image, saved, session, request, staysThere(player.containerMenu.getCarried(), over),
-				crafting);
+		StandPower power = StandPower.get(player);
+		if (power != null) {
+			// all else that waits for them is where it was then
+			power.takeKeptItems().forEach(stack -> over.addAll(StandProofHistory.looseStacks(stack)));
+		}
+		return new Reloaded(replace(runtime, player, image, saved, session, request,
+				staysThere(player.containerMenu.getCarried(), over), crafting), hands);
 	}
 
 	/** What is proof against Stands stays on the cursor and in the crafting grid, but nothing else, not even a box around it. */
@@ -148,9 +167,13 @@ public final class PlayerWork {
 		return first;
 	}
 
-	/** Takes a {@link #reload} back: the player is what the image says, with every item proof against Stands in it. */
+	/**
+	 * Takes a {@link #reload} back: the player is what the image says, with every item proof against Stands in it. Only what
+	 * their Stand held is left out: whoever called it back has that, see {@link StandLinks#giveHands}.
+	 */
 	public static ServerPlayer undo(HistoryRuntime runtime, ServerPlayer player, EntityImage image) {
 		CompoundTag saved = image.data().decode();
+		LooseStacks.takeHands(saved, player.registryAccess());
 		AttachmentHistory.keepPlayerData(saved, EntityImages.savePlayer(player));
 		List<ItemStack> over = LooseStacks.intoInventory(saved, player.registryAccess(), false);
 		ServerPlayer fresh = replace(runtime, player, image, saved, null, null, ItemStack.EMPTY, List.of());

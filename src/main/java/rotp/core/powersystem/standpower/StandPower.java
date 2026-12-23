@@ -201,6 +201,24 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		}
 	}
 
+	/** Server: copies of what {@link #keepForUser} took and the user did not get yet. */
+	@ApiStatus.Internal
+	public List<ItemStack> keptItems() {
+		return keptForUser.stream().map(ItemStack::copy).toList();
+	}
+
+	/**
+	 * Server: keeps nothing for the user any more, because their inventory goes back to what it was at another time.
+	 *
+	 * @return what it had, for the caller to settle
+	 */
+	@ApiStatus.Internal
+	public List<ItemStack> takeKeptItems() {
+		List<ItemStack> kept = List.copyOf(keptForUser);
+		keptForUser.clear();
+		return kept;
+	}
+
 	/**
 	 * Server: gives a player what their Stand holds, now, because they are about to leave and the Stand is not saved with
 	 * them: before a logout, before the server stops, before a journey that recalls the Stand. What their inventory has no

@@ -20,6 +20,7 @@ import rotp.core.api.history.HistoryPreservation;
 import rotp.core.api.history.HistoryUsage;
 import rotp.core.api.history.RewindRequest;
 import rotp.core.api.history.RewindTransaction;
+import rotp.core.api.history.StandHands;
 import rotp.core.api.history.WholeWorldRequest;
 import rotp.core.api.history.WholeWorldSession;
 import rotp.core.subsystems.history.HistoryRuntime;
@@ -77,6 +78,8 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 	public final Map<UUID, EntityImage> players = new HashMap<>();
 	/** Users, players and others, whose Stand was out at the mark. */
 	public final Set<UUID> standsOut = new HashSet<>();
+	/** What the Stands of users who are no players held, if anything. The image of a player says that itself. */
+	public final Map<UUID, StandHands> heldByStands = new HashMap<>();
 	public final Map<ResourceLocation, TagBytes> participantData = new LinkedHashMap<>();
 	/**
 	 * Set while this session's own rewind runs: the entities that rewind takes out and puts in are no change since the
@@ -187,6 +190,7 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		ledger.clear();
 		players.clear();
 		standsOut.clear();
+		heldByStands.clear();
 		participantData.clear();
 		blockEntities = 0;
 		savedData = 0;
@@ -307,6 +311,10 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 			}
 			if (entity instanceof LivingEntity living && StandLinks.isOut(living)) {
 				standsOut.add(entity.getUUID());
+				StandHands hands = StandLinks.handsOf(living);
+				if (!hands.isEmpty()) {
+					heldByStands.put(entity.getUUID(), hands);
+				}
 			}
 			grow(56L);
 		}

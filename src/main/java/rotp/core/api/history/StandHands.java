@@ -2,8 +2,10 @@ package rotp.core.api.history;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.SortedMap;
 import java.util.TreeMap;
+import java.util.function.BiConsumer;
 
 import javax.annotation.Nullable;
 
@@ -17,7 +19,8 @@ import net.minecraft.world.item.ItemStack;
 /**
  * What a Stand holds for its user, recorded and given back: for an ability that puts a user's bag back. The user may have
  * handed something to the Stand since then or taken it from there, and it would be there twice or not at all. A hand that
- * an ability keeps shut shows something of that ability's own, so it counts as no hand. Server thread only.
+ * an ability keeps shut shows something of that ability's own, so it counts as no hand, and a Stand that cannot hold
+ * things ({@link StandEntity#canHoldItems}) has none. Server thread only.
  */
 public final class StandHands {
 	/** Both hands empty. */
@@ -42,9 +45,29 @@ public final class StandHands {
 		return new StandHands(held);
 	}
 
+	/** @param stacks by the hand they are in; an empty one is nothing. Copies are kept */
+	public static StandHands holding(Map<InteractionHand, ItemStack> stacks) {
+		SortedMap<Integer, ItemStack> held = new TreeMap<>();
+		stacks.forEach((hand, stack) -> {
+			if (!stack.isEmpty()) {
+				held.put(hand.ordinal(), stack.copy());
+			}
+		});
+		return new StandHands(held);
+	}
+
+	public boolean isEmpty() {
+		return held.isEmpty();
+	}
+
 	/** Copies of what is held. */
 	public List<ItemStack> stacks() {
 		return held.values().stream().map(ItemStack::copy).toList();
+	}
+
+	/** Visits a copy of what each hand holds; no empty one. */
+	public void forEach(BiConsumer<InteractionHand, ItemStack> visit) {
+		held.forEach((hand, stack) -> visit.accept(InteractionHand.values()[hand], stack.copy()));
 	}
 
 	/**
@@ -82,7 +105,7 @@ public final class StandHands {
 
 	private static List<InteractionHand> freeHands(@Nullable StandEntity stand) {
 		List<InteractionHand> free = new ArrayList<>();
-		if (stand != null) {
+		if (stand != null && stand.canHoldItems()) {
 			for (InteractionHand hand : InteractionHand.values()) {
 				if (!stand.isHeldItemLocked(hand)) {
 					free.add(hand);

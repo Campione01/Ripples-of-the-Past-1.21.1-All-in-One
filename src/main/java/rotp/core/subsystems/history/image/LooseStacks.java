@@ -2,12 +2,18 @@ package rotp.core.subsystems.history.image;
 
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
+
+import javax.annotation.Nullable;
 
 import org.slf4j.Logger;
 
 import com.mojang.logging.LogUtils;
 
+import rotp.core.api.history.StandHands;
+import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.subsystems.history.copy.ForeignCode;
 import rotp.core.util.mod.LogOnce;
 
@@ -17,6 +23,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -35,13 +42,16 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
 /**
- * What a player holds although their saved data does not say so: on the cursor, in the 2 x 2 grid, and in the inputs of a
- * menu of the game. Closing the menu gives it back, so it is theirs like all else in the inventory. Without it a stack that
- * somebody has just taken out of a chest would be there twice after a rewind.
+ * What a player holds although their saved data does not say so: on the cursor, in the 2 x 2 grid, in the inputs of a
+ * menu of the game, and in the hands of their Stand. Closing the menu gives the first back, so it is theirs like all else
+ * in the inventory. Without it a stack that somebody has just taken out of a chest, or handed to their Stand, would be
+ * there twice after a rewind.
  */
 public final class LooseStacks {
 	private static final Logger LOGGER = LogUtils.getLogger();
 	private static final String KEY = "jojo_ripples:loose_stacks";
+	/** With the hand's ordinal in place of an inventory slot. */
+	private static final String STANDS_HANDS = "jojo_ripples:stands_hands";
 	private static final String GAMES_MENUS = "net.minecraft.";
 	private static final String INVENTORY = "Inventory";
 	private static final String SLOT = "Slot";
@@ -68,19 +78,74 @@ public final class LooseStacks {
 				open.slots.stream().filter(slot -> isInput(open, slot)).map(Slot::getItem).forEach(stacks::add);
 			}
 		}
-		ListTag loose = new ListTag();
+		addLoose(player, stacks, saved);
+	}
+
+	private static void addLoose(ServerPlayer player, List<ItemStack> stacks, CompoundTag saved) {
+		ListTag loose = saved.getList(KEY, Tag.TAG_COMPOUND);
 		for (ItemStack stack : stacks) {
-			if (!stack.isEmpty()) {
-				Tag one = ForeignCode.get(() -> stack.save(player.registryAccess()), failure -> LogOnce.warn(LOGGER,
-						stack.getItem(), "World history: a stack of {} on a cursor or in a menu cannot be saved and is left out",
-						stack.getItem(), failure));
-				if (one != null) {
-					loose.add(one);
-				}
+			CompoundTag one = save(player, stack);
+			if (one != null) {
+				loose.add(one);
 			}
 		}
 		if (!loose.isEmpty()) {
 			saved.put(KEY, loose);
+		}
+	}
+
+	@Nullable
+	private static CompoundTag save(ServerPlayer player, ItemStack stack) {
+		return stack.isEmpty() ? null : ForeignCode.get(() -> (CompoundTag) stack.save(player.registryAccess()),
+				failure -> LogOnce.warn(LOGGER, stack.getItem(),
+						"World history: a stack of {} on a cursor, in a menu or in a Stand's hand cannot be saved and is left out",
+						stack.getItem(), failure));
+	}
+
+	/**
+	 * Writes what the player's Stand holds, beside what {@link #write} does. {@link #takeHands} takes it out again, or
+	 * {@link #loosenHands} if the Stand will not be out. What it held and the player did not get yet has left the hands
+	 * already: that is a loose stack. Server thread.
+	 */
+	public static void writeHeldByStand(ServerPlayer player, CompoundTag saved) {
+		StandPower power = StandPower.get(player);
+		if (power == null) {
+			return;
+		}
+		ListTag hands = new ListTag();
+		StandHands.of(power.getSummonedStandEntity()).forEach((hand, stack) -> {
+			CompoundTag one = save(player, stack);
+			if (one != null) {
+				one.putByte(SLOT, (byte) hand.ordinal());
+				hands.add(one);
+			}
+		});
+		if (!hands.isEmpty()) {
+			saved.put(STANDS_HANDS, hands);
+		}
+		addLoose(player, power.keptItems(), saved);
+	}
+
+	/** Takes what the Stand held out of an image, for whoever gives it to the Stand again. */
+	public static StandHands takeHands(CompoundTag image, HolderLookup.Provider registries) {
+		Map<InteractionHand, ItemStack> held = new EnumMap<>(InteractionHand.class);
+		for (Tag tag : image.getList(STANDS_HANDS, Tag.TAG_COMPOUND)) {
+			CompoundTag one = (CompoundTag) tag;
+			held.put(one.getByte(SLOT) == InteractionHand.MAIN_HAND.ordinal() ? InteractionHand.MAIN_HAND
+					: InteractionHand.OFF_HAND, ItemStack.parseOptional(registries, one));
+		}
+		image.remove(STANDS_HANDS);
+		return StandHands.holding(held);
+	}
+
+	/** Makes what the Stand held loose stacks, for whoever gets the image while their Stand is not out. */
+	public static void loosenHands(CompoundTag image) {
+		ListTag hands = image.getList(STANDS_HANDS, Tag.TAG_COMPOUND);
+		image.remove(STANDS_HANDS);
+		if (!hands.isEmpty()) {
+			ListTag loose = image.getList(KEY, Tag.TAG_COMPOUND);
+			loose.addAll(hands);
+			image.put(KEY, loose);
 		}
 	}
 

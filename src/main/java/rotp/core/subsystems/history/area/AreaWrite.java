@@ -18,6 +18,7 @@ import it.unimi.dsi.fastutil.longs.LongSet;
 
 import rotp.core.api.history.AreaEntry;
 import rotp.core.api.history.AreaRefusal;
+import rotp.core.api.history.StandHands;
 import rotp.core.api.rollback.AtomicRollbackJournal;
 import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.mixin.history.PlayerListHistoryInvoker;
@@ -72,8 +73,10 @@ final class AreaWrite {
 	private final List<AreaChange.PlayerChange> playersReloaded = new ArrayList<>();
 	/** What the players who went back have no room for. */
 	private final Map<UUID, List<ItemStack>> playersOver = new LinkedHashMap<>();
-	/** Users whose Stand was out until this write called it back. */
-	private final Set<UUID> standsCalledBack = new LinkedHashSet<>();
+	/** Players whose Stand was out until this write called it back, with what it held. For creatures {@link #beings} knows. */
+	private final Map<UUID, StandHands> standsCalledBack = new LinkedHashMap<>();
+	/** What the Stands of the players who went back held then. */
+	private final Map<UUID, StandHands> playerHands = new LinkedHashMap<>();
 	private long epoch;
 	private int applySerial;
 
@@ -259,30 +262,34 @@ final class AreaWrite {
 
 	private void callStandsBack() {
 		for (AreaChange.PlayerChange player : change.players()) {
-			callBack(requirePlayer(player.uuid()));
-		}
-		for (Entity entity : goers) {
-			if (entity instanceof LivingEntity living) {
-				callBack(living);
+			StandHands held = StandLinks.recall(requirePlayer(player.uuid()));
+			if (held != null) {
+				standsCalledBack.put(player.uuid(), held);
 			}
 		}
-	}
-
-	private void callBack(LivingEntity user) {
-		if (StandLinks.isOut(user)) {
-			standsCalledBack.add(user.getUUID());
-			StandLinks.callBack(user);
-		}
+		goers.forEach(goer -> EntityWork.callStandBack(beings, goer));
 	}
 
 	// not one of the inverses: a Stand that is called out joins the level as any other entity, after the exchange
 	private boolean callStandsOut() {
 		boolean all = true;
-		for (UUID uuid : standsCalledBack) {
-			all &= safely("calling a Stand out again", () -> callOut(uuid));
+		for (Map<UUID, StandHands> users : List.of(standsCalledBack, beings.standsCalledBack)) {
+			for (Map.Entry<UUID, StandHands> user : users.entrySet()) {
+				all &= safely("calling a Stand out again", () -> callOut(user.getKey()));
+				all &= safely("giving a Stand what it held", () -> giveHands(user.getKey(), user.getValue()));
+			}
+			users.clear();
 		}
-		standsCalledBack.clear();
 		return all;
+	}
+
+	private void giveHands(UUID uuid, StandHands held) {
+		if (level.getEntity(uuid) instanceof LivingEntity user) {
+			StandLinks.giveHands(user, held);
+		}
+		else if (!held.isEmpty()) {
+			throw new IllegalStateException("Nobody is here with the id " + uuid + ", whose Stand held " + held.stacks());
+		}
 	}
 
 	private void callOut(UUID uuid) {
@@ -329,8 +336,8 @@ final class AreaWrite {
 	private void reloadPlayers() {
 		for (AreaChange.PlayerChange player : change.players()) {
 			playersReloaded.add(player);
-			AreaCopies.putBack(runtime, requirePlayer(player.uuid()), player.after(),
-					playersOver.computeIfAbsent(player.uuid(), uuid -> new ArrayList<>()));
+			playerHands.put(player.uuid(), AreaCopies.putBack(runtime, requirePlayer(player.uuid()), player.after(),
+					playersOver.computeIfAbsent(player.uuid(), uuid -> new ArrayList<>())));
 			if (!seat(player.uuid(), player.after())) {
 				AreaCopies.reportOnce(EntityType.PLAYER, "was not let back on what it rode and stands beside it", null);
 			}
@@ -339,6 +346,7 @@ final class AreaWrite {
 
 	private void undoPlayers() {
 		playersOver.clear();
+		playerHands.clear();
 		Recovery recovery = new Recovery();
 		for (int index = playersReloaded.size() - 1; index >= 0; index--) {
 			AreaChange.PlayerChange player = playersReloaded.get(index);
@@ -414,6 +422,14 @@ final class AreaWrite {
 		for (UUID user : change.standsOut()) {
 			safely("calling a Stand out again", () -> callOut(user));
 		}
+		playerHands.forEach((uuid, held) -> safely("giving a Stand what it held", () -> StandLinks.returnHands(
+				requirePlayer(uuid), held, standsCalledBack.getOrDefault(uuid, StandHands.EMPTY))));
+		// nobody has noted what a creature's Stand held then, so it keeps what it has; what stays of one that is gone is laid
+		beings.standsCalledBack.forEach((uuid, held) -> safely("giving a Stand what it held", () -> {
+			if (level.getEntity(uuid) instanceof LivingEntity user) {
+				StandLinks.giveHands(user, held);
+			}
+		}));
 		if (!playersReloaded.isEmpty()) {
 			safely("recording the players' Stands", () -> {
 				for (AreaChange.PlayerChange change : playersReloaded) {
