@@ -9,7 +9,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
 
 /**
- * The R775 look's gauges in the experience bar's place (the Stand exp, the soul's time left), 152 x 5 in ten cells.
+ * The R775 look's gauges in the experience bar's place (the Stand exp, the soul's time left, a puppet's), 152 x 5 in ten cells.
  * One file holds the empty gauge (rows 0-4) and its fill (rows 5-9), which keeps off the outline so a tint leaves the
  * frame alone.
  */
@@ -20,6 +20,7 @@ public final class LongGauge {
 	public static final int V_FILL = HEIGHT;
 	public static final ResourceLocation STAND_EXP = JojoMod.resLoc("textures/hud/v1/gauges/stand_exp.png");
 	public static final ResourceLocation SOUL = JojoMod.resLoc("textures/hud/v1/gauges/soul.png");
+	public static final ResourceLocation PUPPET_GRIP = JojoMod.resLoc("textures/hud/v1/gauges/puppet_grip.png");
 
 	private LongGauge() {}
 

@@ -41,7 +41,7 @@ record DueTicks(List<Due<Block>> blocks, List<Due<Fluid>> fluids, List<BlockEven
 	/** @param leftTicks how many ticks of its own place's time are left until it is due, 0 or more */
 	record Due<T>(T type, BlockPos pos, long leftTicks, TickPriority priority) {}
 
-	private record Queued<T>(Due<T> due, long order) {}
+	record Queued<T>(Due<T> due, long order) {}
 
 	/** Reads the cells of these chunks that the test accepts. */
 	static DueTicks read(ServerLevel level, Collection<LevelChunk> chunks, Predicate<BlockPos> cells) {
@@ -76,7 +76,7 @@ record DueTicks(List<Due<Block>> blocks, List<Due<Fluid>> fluids, List<BlockEven
 		});
 	}
 
-	private static <T> List<Due<T>> ordered(List<Queued<T>> queued) {
+	static <T> List<Due<T>> ordered(List<Queued<T>> queued) {
 		queued.sort(Comparator.comparingLong(Queued::order));
 		return queued.stream().map(Queued::due).toList();
 	}
@@ -119,7 +119,7 @@ record DueTicks(List<Due<Block>> blocks, List<Due<Fluid>> fluids, List<BlockEven
 		}
 	}
 
-	private static Collection<BlockEventData> events(ServerLevel level) {
+	static Collection<BlockEventData> events(ServerLevel level) {
 		return ((ServerLevelBlockEventsInvoker) level).jojo_ripples$blockEvents();
 	}
 

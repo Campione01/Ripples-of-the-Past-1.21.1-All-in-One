@@ -13,6 +13,10 @@ public enum AreaRefusal {
 	LEVEL_MISSING,
 	/** A chunk of the place is not loaded, or its creatures have not been read yet. {@link AreaHistory#fetch} asks for them. */
 	NOT_LOADED,
+	/** Nothing is known of the place that far back; {@link AreaHistory#rememberedTicks} says how far it goes. */
+	NOT_REMEMBERED,
+	/** So much lives and changes around there that its past is not kept. It is tried again half a minute later. */
+	TOO_MUCH_THERE,
 	/** The place already is what it would become. */
 	NOTHING_TO_CHANGE,
 	/** A write replaces entities and players, so it runs only from {@link WorldHistory#runAtSafePoint}. */

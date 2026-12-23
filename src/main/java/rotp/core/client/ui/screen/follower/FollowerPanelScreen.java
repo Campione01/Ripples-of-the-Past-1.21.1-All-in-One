@@ -401,8 +401,7 @@ public class FollowerPanelScreen extends AbstractContainerScreen<FollowerMenu> {
 		Component notice = ClientFollowerRoster.notice();
 		if (notice != null && Util.getMillis() < noticeUntil) {
 			String shown = PaperKit.oneLine(font, notice.getString(), inside.width() - 2 * PAD);
-			HamonWindow.text(graphics, font, theme, Component.literal(shown), x, inside.bottom() - topPos - 11,
-					ClientFollowerRoster.noticeRefused() ? theme.bad : theme.good);
+			HamonWindow.text(graphics, font, theme, Component.literal(shown), x, inside.bottom() - topPos - 11, theme.bad);
 		}
 		else if (row == null) {
 			HamonWindow.text(graphics, font, theme, Component.translatable(TEXT + "loading"), x, y + 4, theme.soft);

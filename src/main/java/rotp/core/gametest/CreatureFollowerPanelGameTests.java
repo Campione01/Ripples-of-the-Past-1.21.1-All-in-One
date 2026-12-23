@@ -373,8 +373,7 @@ public final class CreatureFollowerPanelGameTests {
 		helper.assertTrue(rows.get(0).name() != null && rows.get(0).rules() != null && !rows.get(0).orders().isEmpty()
 				&& rows.get(0).page() && rows.get(1).age() >= 0L && rows.get(1).bondLeft() > 0L
 				&& !rows.get(1).orders().isEmpty(), "CREATURE premise: the rows lack what the wire must keep: " + rows);
-		TrFollowerRosterPacket answer = new TrFollowerRosterPacket(true, rows, Component.translatable("jojo_ripples.order.refused.not_owner"),
-				true);
+		TrFollowerRosterPacket answer = new TrFollowerRosterPacket(true, rows, Component.translatable("jojo_ripples.order.refused.not_owner"));
 		TrFollowerRosterPacket readAnswer = roundTrip(scene, answer::write, TrFollowerRosterPacket::new);
 		helper.assertTrue(readAnswer.full() && readAnswer.refused() && readAnswer.rows().equals(rows)
 				&& answer.notice().equals(readAnswer.notice()), "CREATURE: the panel's rows did not come back whole: " + readAnswer);
@@ -468,7 +467,7 @@ public final class CreatureFollowerPanelGameTests {
 
 	private static TrFollowerRosterPacket last(CreatureScene.TestPlayer player) {
 		List<TrFollowerRosterPacket> answers = player.sent(TrFollowerRosterPacket.class);
-		return answers.isEmpty() ? new TrFollowerRosterPacket(false, List.of(), null, false) : answers.get(answers.size() - 1);
+		return answers.isEmpty() ? new TrFollowerRosterPacket(false, List.of(), null) : answers.get(answers.size() - 1);
 	}
 
 	private static <T> T roundTrip(CreatureScene scene, Consumer<RegistryFriendlyByteBuf> write,

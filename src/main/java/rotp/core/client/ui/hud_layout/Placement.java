@@ -14,7 +14,7 @@ import net.minecraft.client.gui.navigation.ScreenRectangle;
  * </pre>
  */
 public interface Placement extends AutoCloseable {
-	/** False for an element that lost the XP slot this frame: it draws nothing. */
+	/** False for an element that lost the XP slot this frame, and for all while a screen hides the HUD: it draws nothing. */
 	boolean shown();
 
 	/** Whether the player placed it (a saved entry, or the editor's draft). */
@@ -46,7 +46,7 @@ public interface Placement extends AutoCloseable {
 	/** No transform: an element drawn where its code puts it. */
 	Placement IDENTITY = new Fixed(true, false, HudBox.EMPTY, HudBox.EMPTY, 1);
 
-	/** A loser of the XP slot. */
+	/** A loser of the XP slot, or any element under a screen that hides the HUD. */
 	Placement HIDDEN = new Fixed(false, false, HudBox.EMPTY, HudBox.EMPTY, 1);
 
 	/** A placement that pushes nothing: the mapping from {@code from} to {@code to} at {@code scale}, without a pose. */

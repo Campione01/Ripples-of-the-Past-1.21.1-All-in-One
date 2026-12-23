@@ -47,7 +47,6 @@ import net.neoforged.neoforge.network.PacketDistributor;
 public final class FollowerPanelRequests {
 	/** A panel's rows are built at most once in this many ticks for one player, unless he changed something. */
 	public static final int ASK_INTERVAL = 10;
-	public static final String FORGOTTEN = "jojo_ripples.followers.forgotten";
 
 	private FollowerPanelRequests() {}
 
@@ -80,7 +79,7 @@ public final class FollowerPanelRequests {
 			TrFollowerRosterPacket.Choices choices = type == null ? null : choices(player, creatures, found, type,
 					aimed, aimedBlock);
 			List<FollowerRow> rows = full ? CreaturePanels.rowsOf(player) : rowsOf(player, found);
-			answer(player, full, rows, null, false, aimed, choices);
+			answer(player, full, rows, null, aimed, choices);
 		}
 	}
 
@@ -131,18 +130,18 @@ public final class FollowerPanelRequests {
 		if (found.isEmpty() || !CreaturePanels.open(player, found.get(0))) {
 			OrderResult refused = OrderResult.refused(found.isEmpty() ? CreatureOrders.REFUSED_NO_CREATURE
 					: CreatureOrders.REFUSED_NOT_OWNER);
-			answer(player, false, List.of(), refused.message(), true);
+			answer(player, false, List.of(), refused.message());
 			return;
 		}
 		// after the menu: the page that just opened has its row without waiting for its first ask
-		answer(player, false, rowsOf(player, found.subList(0, 1)), null, false);
+		answer(player, false, rowsOf(player, found.subList(0, 1)), null);
 	}
 
 	public static void settings(ServerPlayer player, Collection<UUID> creatures, @Nullable Boolean follow,
 			@Nullable FollowerMode mode) {
 		List<Mob> found = loaded(player, creatures);
 		OrderResult result = CreaturePanels.setSettings(player, found, follow, mode);
-		answer(player, false, rowsOf(player, found), result.message(), !result.isOrdered());
+		answer(player, false, rowsOf(player, found), result.message());
 	}
 
 	public static void order(ServerPlayer player, Collection<UUID> creatures, CreatureOrderType type, OrderParam param) {
@@ -210,7 +209,7 @@ public final class FollowerPanelRequests {
 	private static void issue(ServerPlayer player, Collection<UUID> creatures, CreatureOrderType type, OrderParam param) {
 		List<Mob> found = loaded(player, creatures);
 		OrderResult result = CreatureOrders.issue(player, found, type, param);
-		answer(player, false, rowsOf(player, found), result.message(), !result.isOrdered());
+		answer(player, false, rowsOf(player, found), result.message());
 	}
 
 	public static void clearSquad(ServerPlayer player) {
@@ -218,7 +217,7 @@ public final class FollowerPanelRequests {
 	}
 
 	public static void refuse(ServerPlayer player, String reason) {
-		answer(player, false, List.of(), OrderResult.refused(reason).message(), true);
+		answer(player, false, List.of(), OrderResult.refused(reason).message());
 	}
 
 	/** Cancels the order (every order he gave it, with none named) on each of these followers. */
@@ -227,7 +226,7 @@ public final class FollowerPanelRequests {
 		for (Mob creature : found) {
 			CreatureOrders.cancel(player, creature, order);
 		}
-		answer(player, false, rowsOf(player, found), null, false);
+		answer(player, false, rowsOf(player, found), null);
 	}
 
 	/** Takes a row off his panel (a permanent lifeform: CreaturePanels#forget), the creature left as it is. */
@@ -237,7 +236,7 @@ public final class FollowerPanelRequests {
 			return;
 		}
 		// the whole list, which no longer has it
-		answer(player, true, CreaturePanels.rowsOf(player), Component.translatable(FORGOTTEN), false);
+		answer(player, true, CreaturePanels.rowsOf(player), null);
 	}
 
 	// the named creatures alive in his level; the others (unloaded, elsewhere, gone) take nothing
@@ -262,17 +261,16 @@ public final class FollowerPanelRequests {
 		return rows;
 	}
 
-	private static void answer(ServerPlayer player, boolean full, List<FollowerRow> rows, @Nullable Component notice,
-			boolean refused) {
+	private static void answer(ServerPlayer player, boolean full, List<FollowerRow> rows, @Nullable Component refusal) {
 		UUID id = CommanderState.get(player).panelAim(player.level().getGameTime());
 		Entity aimed = id == null ? null : player.serverLevel().getEntity(id);
-		answer(player, full, rows, notice, refused, CreatureAim.isPanelTarget(player, aimed) ? aimed : null, null);
+		answer(player, full, rows, refusal, CreatureAim.isPanelTarget(player, aimed) ? aimed : null, null);
 	}
 
-	private static void answer(ServerPlayer player, boolean full, List<FollowerRow> rows, @Nullable Component notice,
-			boolean refused, @Nullable Entity aimed, @Nullable TrFollowerRosterPacket.Choices choices) {
+	private static void answer(ServerPlayer player, boolean full, List<FollowerRow> rows, @Nullable Component refusal,
+			@Nullable Entity aimed, @Nullable TrFollowerRosterPacket.Choices choices) {
 		PacketDistributor.sendToPlayer(player,
-				new TrFollowerRosterPacket(full, rows, notice, refused, aimed == null ? null : targetOf(aimed), choices));
+				new TrFollowerRosterPacket(full, rows, refusal, aimed == null ? null : targetOf(aimed), choices));
 	}
 
 	private static TrFollowerRosterPacket.Aimed targetOf(Entity entity) {

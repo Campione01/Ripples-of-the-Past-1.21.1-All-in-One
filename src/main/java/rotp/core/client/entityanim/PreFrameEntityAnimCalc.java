@@ -43,6 +43,7 @@ import rotp.core.powersystem.standpower.entity.ClientStandEntityStuff;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandIdleSway;
 import rotp.core.subsystems.entity_grab.LivingComponentGrab;
+import rotp.core.subsystems.entity_useitem.VanillaItemUseAsAction;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.hamon.entity.HamonMasterEntity;
 import rotp.core.impl.powers.pillarman.PillarmanData;
@@ -270,6 +271,13 @@ public class PreFrameEntityAnimCalc {
 				headLookLimit = standSkin != null ? standSkin.getHeadLookLimit() : null;
 				headChestLimit = standSkin != null ? standSkin.getHeadChestLimit() : null;
 				boolean grabHold = false;
+				if (VanillaItemUseAsAction.isItemClip(animVariables.animId)) {
+					animVariables.animId = itemClip(stand, standSkin, animVariables.animId, true);
+				}
+				if (newFrame && animVariables.animId != null && stand.clientStuff != null) {
+					// the swing that comes with a throw, or that another move followed, is not played after it
+					stand.clientStuff.itemSwingTick = -1;
+				}
 				String idleRequest = action != null && animVariables.animId != null && animVariables.animId.isIdle()
 						? AnimationSet.requestedIdleKey(animVariables.animId.name(), idleAnim.name()) : null;
 				if (idleRequest != null) {
@@ -316,7 +324,8 @@ public class PreFrameEntityAnimCalc {
 							}
 							fillGrabHoldPose(animVariables, idleTime);
 						}
-						else if (!fillGrabMissPose(animVariables, stand, standSkin, partialTick, newFrame)) {
+						else if (!fillGrabMissPose(animVariables, stand, standSkin, partialTick, newFrame)
+								&& !fillItemSwingPose(animVariables, stand, standSkin, partialTick, newFrame)) {
 							animVariables.animId = idleAnim;
 							animVariables.time = idleTime;
 						}
@@ -365,6 +374,7 @@ public class PreFrameEntityAnimCalc {
 					cutWindupFirst = cutWindupFirst(anim, molangVariables, windupPose, animVariables.cutWindupStart, headLookLimit);
 				}
 				pose = anim.calcAnimPose(molangVariables, windupPose, timeSeconds, 1);
+				pose.movesHeldItem = stand != null && VanillaItemUseAsAction.movesHeldItem(animVariables.animId);
 				if (action instanceof JojoPoseAction.PosingInstance) {
 					// pose clips are made on the official player rig; other clips may name a real part head_rot
 					OfficialRigPose.remap(pose);
@@ -681,6 +691,57 @@ public class PreFrameEntityAnimCalc {
 		animVariables.animSet = ModPlayerPowers.HAMON.get().getId();
 		animVariables.animId = ActionAnimIdentifier.getOrCreate("meditation", false);
 		animVariables.time = 35.0F + (master.tickCount + partialTick) * 0.5F;
+	}
+
+	/**
+	 * What a Stand plays for an item clip (AnimationSet.itemClipName). Null, which lets its idle run on, for a body that cannot
+	 * show it, and for a clip that does not mark its parts: it would shoot while it loads.
+	 */
+	@Nullable
+	private static ActionAnimIdentifier itemClip(StandEntity stand, @Nullable StandSkin skin, ActionAnimIdentifier request, boolean needsMarks) {
+		AnimationSet generic = defaultStandAnims();
+		if (skin == null || generic == null) {
+			return null;
+		}
+		boolean armsOnly = stand.isArmsOnlyMode();
+		String name = AnimationSet.itemClipName(request.name(),
+				own -> skin.getStandAnimation(anims -> anims.getNamedAnim(ActionAnimIdentifier.getOrCreate(own, false), armsOnly)) != null,
+				shared -> generic.getNamedAnim(ActionAnimIdentifier.getOrCreate(shared, false), armsOnly) != null, hasHands(stand));
+		if (name == null) {
+			return null;
+		}
+		ActionAnimIdentifier animId = ActionAnimIdentifier.getOrCreate(name, false);
+		return !needsMarks || lookupStandAnim(skin, animId, armsOnly, false).instructionTimelines.phases != null ? animId : null;
+	}
+
+	/*
+	 * Vanilla's swing for an item used at once (a placed block, a bucket, a tool) or dropped is all the clients hear of it, and no
+	 * action runs: the clip plays once from the swing's tick in place of the idle, and starts over with the next one.
+	 */
+	private static boolean fillItemSwingPose(LivingAnimState animVariables, StandEntity stand, @Nullable StandSkin skin,
+			float partialTick, boolean newFrame) {
+		ClientStandEntityStuff stuff = stand.clientStuff;
+		if (stuff == null || stuff.itemSwingTick < 0) {
+			return false;
+		}
+		ActionAnimIdentifier animId = itemClip(stand, skin, VanillaItemUseAsAction.reachClip(stand, stuff.itemSwingHand), false);
+		RotpAnimDefinition clip = animId != null ? lookupStandAnim(skin, animId, stand.isArmsOnlyMode(), false) : null;
+		float ticks = stand.tickCount - stuff.itemSwingTick + partialTick;
+		if (clip == null || clip.clock.elapsed(ticks) >= clip.lengthInSeconds) {
+			if (newFrame) {
+				stuff.itemSwingTick = -1;
+			}
+			return false;
+		}
+		animVariables.reset();
+		animVariables.animId = animId;
+		animVariables.time = ticks;
+		return true;
+	}
+
+	private static boolean hasHands(StandEntity stand) {
+		return Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(stand) instanceof StandEntityRenderer renderer
+				&& renderer.getEntityModel(stand) instanceof StandEntityModel<?, ?> model && model.hasHands();
 	}
 
 	private static ActionAnimIdentifier selectStandIdleAnim(StandEntity stand, ActionAnimIdentifier baseIdleAnim) {

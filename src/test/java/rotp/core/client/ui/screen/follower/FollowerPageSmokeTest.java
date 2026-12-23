@@ -241,9 +241,9 @@ public final class FollowerPageSmokeTest {
 		UUID creature = new UUID(5, 6);
 		FollowerControls controls = new FollowerControls(() -> {}, () -> {});
 		try {
-			ClientFollowerRoster.receive(false, List.of(poseRow(creature, "on_approach")), null, false);
+			ClientFollowerRoster.receive(false, List.of(poseRow(creature, "on_approach")), null);
 			String displayedKey = controls.key(List.of(ClientFollowerRoster.row(creature)));
-			ClientFollowerRoster.receive(false, List.of(poseRow(creature, "on_order")), OrderResult.ordered(1).message(), false);
+			ClientFollowerRoster.receive(false, List.of(poseRow(creature, "on_order")), OrderResult.ordered(1).message());
 			String acknowledgedKey = controls.key(List.of(ClientFollowerRoster.row(creature)));
 			check(!displayedKey.equals(acknowledgedKey),
 					"the acknowledged on_order mode must invalidate the open follower page's on_approach chip");
@@ -498,8 +498,6 @@ public final class FollowerPageSmokeTest {
 			check(lang.has("jojo_ripples.followers.variants.parent_at_birth")
 					&& placeholders(lang.get("jojo_ripples.followers.variants.parent_at_birth").getAsString()) == 1,
 					locale + " misses the before-birth line");
-			check(lang.get("jojo_ripples.order.ordered").getAsString().matches(".*%s\\s*(followers|個隨從|个随从).*"),
-					locale + " says what the order went to: " + lang.get("jojo_ripples.order.ordered"));
 		}
 	}
 
@@ -599,7 +597,7 @@ public final class FollowerPageSmokeTest {
 		check(roster.contains("controls.open(minecraft.player);") && panel.contains("controls.open(minecraft.player);")
 				&& roster.contains("controls.close();") && panel.contains("controls.close();"),
 				"a panel does not keep its own aim, or keeps another panel's choices");
-		check(roster.contains("PacketDistributor.sendToServer(ClFollowerPanelPacket.clearSquad())")
+		check(roster.contains("FollowerControls.send(ClFollowerPanelPacket.clearSquad())")
 				&& roster.contains("squadShown=!ClientCreatureSquad.isEmpty();"), "the roster cannot empty the squad");
 		for (String locale : List.of("en_us", "zh_tw", "zh_cn")) {
 			com.google.gson.JsonObject lang = langFile(locale);

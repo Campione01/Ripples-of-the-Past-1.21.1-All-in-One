@@ -363,11 +363,11 @@ public final class HudBarsSmokeTest {
 		require(full.stillTicks() == 1, "at any fill");
 		full.reset();
 		require(full.stillTicks() == 0 && !full.draining(), "a reset forgets");
-		require(BarMotion.flashLit(0, false) && BarMotion.flashLit(89, false) && !BarMotion.flashLit(90, false) && !BarMotion.flashLit(159, false)
-						&& BarMotion.flashLit(160, false) && BarMotion.flashLit(249, false) && !BarMotion.flashLit(250, false)
-						&& !BarMotion.flashLit(320, false) && !BarMotion.flashLit(1000, false) && !BarMotion.flashOver(319) && BarMotion.flashOver(320),
-				"a try without energy: two flashes of 160 ms, 90 of them lit");
-		require(BarMotion.flashLit(1000, true) && !BarMotion.flashLit(1100, true) && BarMotion.flashLit(1160, true) && !BarMotion.flashLit(1500, true),
+		require(BarMotion.flashLit(0, false) && BarMotion.flashLit(139, false) && !BarMotion.flashLit(140, false) && !BarMotion.flashLit(229, false)
+						&& BarMotion.flashLit(230, false) && BarMotion.flashLit(369, false) && !BarMotion.flashLit(370, false)
+						&& !BarMotion.flashLit(460, false) && !BarMotion.flashLit(1000, false) && !BarMotion.flashOver(459) && BarMotion.flashOver(460),
+				"a try without energy: two flashes, each lit for 140 ms and dark for 90");
+		require(BarMotion.flashLit(1000, true) && !BarMotion.flashLit(1140, true) && BarMotion.flashLit(1230, true) && !BarMotion.flashLit(1500, true),
 				"while its cause lasts they come again every second");
 	}
 
@@ -413,14 +413,16 @@ public final class HudBarsSmokeTest {
 				&& BarReadout.tone(false, false, 80, false, false, false) == BarReadout.Tone.NORMAL,
 				"the classic look's number: resolve, locked, empty, low or draining, rising, normal");
 		require(BarReadout.tone(true, true, 0, 1000) == BarReadout.Tone.INFINITE && BarReadout.tone(false, true, 5, 1000) == BarReadout.Tone.LOCKED
-						&& BarReadout.tone(false, false, 0, 1000) == BarReadout.Tone.EMPTY && BarReadout.tone(false, false, 250, 1000) == BarReadout.Tone.LOW
+						&& BarReadout.tone(false, false, 0, 1000) == BarReadout.Tone.LOW && BarReadout.tone(false, false, 250, 1000) == BarReadout.Tone.LOW
 						&& BarReadout.tone(false, false, 251, 1000) == BarReadout.Tone.NORMAL,
-				"the R775 look's: red at a quarter or less, whether it rises or falls");
+				"the R775 look's: red at a quarter or less, at nothing too, whether it rises or falls");
 		require(BarReadout.valueColor(BarReadout.Tone.NORMAL, 0, false) == 0xFFFFFF && BarReadout.denominatorColor(BarReadout.Tone.NORMAL, false) == 0xC2C8D4
-						&& BarReadout.valueColor(BarReadout.Tone.LOW, 0, false) == 0xFF6666 && BarReadout.valueColor(BarReadout.Tone.INFINITE, 0, false) == 0xDFC068,
-				"white, the maximum in light grey; resolve's INF in sunk gold");
+						&& BarReadout.valueColor(BarReadout.Tone.LOW, 0, false) == 0xFF6666 && BarReadout.denominatorColor(BarReadout.Tone.LOW, false) == 0xC2C8D4
+						&& BarReadout.valueColor(BarReadout.Tone.INFINITE, 0, false) == 0xDFC068,
+				"white or red, the maximum in light grey beside both; resolve's INF in sunk gold");
 		require(BarReadout.valueColor(BarReadout.Tone.REGEN, BarReadout.REGEN_STAMINA, true) == 0x8FF596
-						&& BarReadout.valueColor(BarReadout.Tone.NORMAL, 0, true) == 0xE8ECF0 && BarReadout.denominatorColor(BarReadout.Tone.NORMAL, true) == 0x8E96A4,
+						&& BarReadout.valueColor(BarReadout.Tone.NORMAL, 0, true) == 0xE8ECF0 && BarReadout.denominatorColor(BarReadout.Tone.NORMAL, true) == 0x8E96A4
+						&& BarReadout.denominatorColor(BarReadout.Tone.LOW, true) == 0xC28E94,
 				"an add-on's number in the classic look keeps its colours");
 		require(CoreHudLayout.staminaReadout(CoreHudLayout.BAR_X, CoreHudLayout.STAMINA_Y, 10, 640).y() == CoreHudLayout.STAMINA_Y,
 				"the number stands level with the bar's top");
@@ -874,15 +876,16 @@ public final class HudBarsSmokeTest {
 				"the R775 pips are cells where the official sprites have them; the classic look keeps the official sprites");
 	}
 
-	/** The R775 look's gauges (12-20): the Stand exp and soul bars, the remote Stand's speed bar, the Hamon exercise bar. */
+	/** The R775 look's gauges (12-20): the Stand exp, soul and puppet bars, the remote Stand's speed bar, the Hamon exercise bar. */
 	private static void verifyGauges() throws IOException {
 		String gauges = ASSETS + "v1/gauges/";
 		require(LongGauge.WIDTH == SHORT && StandExpBar.WIDTH == SHORT && LongGauge.HEIGHT == 5 && LongGauge.V_FILL == 5
 				&& LongGauge.TEXTURE_HEIGHT == 10, "the long gauges are 152 x 5, the fill under the empty gauge");
 		require(LongGauge.STAND_EXP.getPath().equals("textures/hud/v1/gauges/stand_exp.png")
-				&& LongGauge.SOUL.getPath().equals("textures/hud/v1/gauges/soul.png"), "the long gauges draw their own files");
+				&& LongGauge.SOUL.getPath().equals("textures/hud/v1/gauges/soul.png")
+				&& LongGauge.PUPPET_GRIP.getPath().equals("textures/hud/v1/gauges/puppet_grip.png"), "the long gauges draw their own files");
 		BufferedImage housing = image(V1 + "bar_horizontal_mini_empty.png");
-		for (String name : new String[] {"stand_exp", "soul"}) {
+		for (String name : new String[] {"stand_exp", "soul", "puppet_grip"}) {
 			BufferedImage im = image(gauges + name + ".png");
 			require(im.getWidth() == SHORT && im.getHeight() == 10, name + ".png is 152 x 10");
 			for (int x = 0; x < SHORT; x++) {
@@ -902,6 +905,10 @@ public final class HudBarsSmokeTest {
 					}
 					else if (name.equals("stand_exp")) {
 						require(p >>> 24 == 255 && grey(p), "the exp fill is grey, for the skin's tint, at " + x + "," + y);
+					}
+					else if (name.equals("puppet_grip")) {
+						require(p >>> 24 == 255 && hue(p) >= 125 && hue(p) <= 131 && saturation(p) > 0.5F,
+								"the puppet's fill is Hierophant's green at " + x + "," + y);
 					}
 					else {
 						require(p >>> 24 == 255 && hue(p) >= 50 && hue(p) <= 60 && saturation(p) > 0.5F,

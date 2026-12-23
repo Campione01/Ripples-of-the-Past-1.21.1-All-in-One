@@ -2,6 +2,7 @@ package rotp.core.subsystems.history.area;
 
 import java.nio.ByteBuffer;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -28,15 +29,9 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.Interaction;
-import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
-import net.minecraft.world.entity.decoration.HangingEntity;
-import net.minecraft.world.entity.vehicle.VehicleEntity;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -44,7 +39,6 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
-import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.Tags;
 
 /**
@@ -151,8 +145,7 @@ record NoteBody(AreaLayout layout, BlockState[] states, char[] cells, Long2Objec
 			return mob.isPersistenceRequired() || mob.requiresCustomPersistence() || !mob.removeWhenFarAway(NOBODY_NEAR)
 					|| mob.getType().is(Tags.EntityTypes.BOSSES);
 		}
-		return entity instanceof LivingEntity || entity instanceof HangingEntity || entity instanceof VehicleEntity
-				|| entity instanceof EndCrystal || entity instanceof Display || entity instanceof Interaction;
+		return AreaCopies.isLasting(entity);
 	}
 
 	// ---- writing it back
@@ -171,7 +164,7 @@ record NoteBody(AreaLayout layout, BlockState[] states, char[] cells, Long2Objec
 		LongSet unknown = new LongOpenHashSet();
 		AreaPlanner planner = new AreaPlanner(chunks, rules, gameTime,
 				pos -> shape.contains(pos) && pos.getY() >= layout.minY && pos.getY() <= layout.maxY
-						&& !unknown.contains(pos.asLong()), this::dataAt, without, forWrite);
+						&& !unknown.contains(pos.asLong()), (pos, noRoom) -> dataAt(pos), false, without, forWrite);
 		for (int index = 0; index < layout.chunks.size(); index++) {
 			ChunkPos pos = layout.chunks.get(index);
 			LevelChunk chunk = chunks.at(pos);
@@ -217,6 +210,7 @@ record NoteBody(AreaLayout layout, BlockState[] states, char[] cells, Long2Objec
 	private void bringBack(AreaChunks chunks, long gameTime, Predicate<UUID> died, NotTaken without, AreaPlanner planner) {
 		ServerLevel level = chunks.level;
 		Map<UUID, EntityImage> coming = new LinkedHashMap<>();
+		Map<UUID, EntityImage> dyingBodies = new HashMap<>();
 		beings.forEach((uuid, noted) -> {
 			Entity present = NotedBeings.find(level.getServer(), uuid);
 			// a body that lies dying is not gone yet; it makes room for the one who comes back
@@ -226,29 +220,27 @@ record NoteBody(AreaLayout layout, BlockState[] states, char[] cells, Long2Objec
 			}
 			// it may lie outside the place; its chunk is written too then
 			EntityImage body = dying && chunks.of(present.blockPosition()) != null ? AreaCopies.take(present) : null;
-			EntityImage comes = without.contains(uuid) || dying && body == null ? null : AreaCopies.returning(level, noted);
+			EntityImage comes = without.contains(uuid) || dying && body == null ? null
+					: AreaCopies.returning(level, noted, entity -> false);
 			if (comes == null) {
 				planner.beingsLeft++;
 				return;
 			}
 			if (dying) {
-				planner.take(uuid, body);
+				dyingBodies.put(uuid, body);
 			}
 			coming.put(uuid, comes);
 		});
-		coming.forEach((uuid, image) -> planner.bring(uuid, ridesStill(level, image, coming) ? image
-				: new EntityImage(image.data(), image.dimension(), null, image.chunk())));
-	}
-
-	/** A rider who comes back mounts what comes back with them or still stands where they sat, and nothing far away. */
-	private static boolean ridesStill(ServerLevel level, EntityImage rider, Map<UUID, EntityImage> coming) {
-		if (rider.vehicle() == null || coming.containsKey(rider.vehicle())) {
-			return true;
-		}
-		Entity vehicle = level.getEntity(rider.vehicle());
-		ListTag pos = rider.data().decode().getList("Pos", Tag.TAG_DOUBLE);
-		return vehicle != null && vehicle.isAlive()
-				&& vehicle.position().distanceToSqr(new Vec3(pos.getDouble(0), pos.getDouble(1), pos.getDouble(2))) < 4.0;
+		coming.forEach((uuid, image) -> {
+			EntityImage seated = AreaCopies.seated(level, image, coming.keySet());
+			EntityImage body = dyingBodies.get(uuid);
+			if (body != null) {
+				planner.exchange(uuid, body, seated, true);
+			}
+			else {
+				planner.bring(uuid, seated);
+			}
+		});
 	}
 
 	// ---- its file

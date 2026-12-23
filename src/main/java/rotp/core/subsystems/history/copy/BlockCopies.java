@@ -157,7 +157,8 @@ public final class BlockCopies {
 		return copy != null && copy.contains(PARTS, Tag.TAG_COMPOUND);
 	}
 
-	static boolean isPartial(CompoundTag copy) {
+	/** Whether the block entity could not be saved: its own data ends where that failed. */
+	public static boolean isPartial(CompoundTag copy) {
 		return copy.getCompound(PARTS).getBoolean(PARTIAL);
 	}
 

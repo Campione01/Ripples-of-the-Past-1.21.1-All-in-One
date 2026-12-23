@@ -16,7 +16,8 @@ import net.minecraft.world.level.block.state.BlockState;
 /**
  * Where written cells meet others. Both sides are asked by the game's own rules whether they can stand like this (a
  * torch whose wall is gone falls, fences join, water flows) and hear of each other as after any change of a block.
- * Between two cells of the same state nothing is asked: that state could stand once and goes on by its own ticks.
+ * Between two cells of the same state nothing is asked: that state could stand once and goes on by its own ticks. A
+ * comparator outside also hears of a container inside that stayed and holds something else.
  */
 final class AreaEdge {
 	private static final Logger LOGGER = LogUtils.getLogger();
@@ -60,8 +61,31 @@ final class AreaEdge {
 				}
 			}
 		}
+		for (long packed : delta.dataAfter().keySet()) {
+			BlockPos pos = BlockPos.of(packed);
+			if (!written.contains(pos.getX(), pos.getY(), pos.getZ()) && isReadFromOutside(pos, settled)) {
+				tellComparators(pos);
+			}
+		}
 		if (failures > 1) {
-			LOGGER.error("Area write: {} more pairs of blocks at the edge failed", failures - 1);
+			LOGGER.error("Area write: {} more blocks at the edge failed", failures - 1);
+		}
+	}
+
+	/** A comparator reads a container beside it, or one behind the block beside it. */
+	private static boolean isReadFromOutside(BlockPos pos, Predicate<BlockPos> settled) {
+		return Direction.Plane.HORIZONTAL.stream().anyMatch(direction ->
+				!settled.test(pos.relative(direction)) || !settled.test(pos.relative(direction, 2)));
+	}
+
+	private void tellComparators(BlockPos pos) {
+		try {
+			level.updateNeighbourForOutputSignal(pos, level.getBlockState(pos).getBlock());
+		}
+		catch (RuntimeException exception) {
+			if (failures++ == 0) {
+				LOGGER.error("Area write: the blocks around the container at {} could not be told what it holds", pos, exception);
+			}
 		}
 	}
 

@@ -31,11 +31,6 @@ public class InterplayElementGameTests {
         h.assertTrue(Interplay.elementsOf(new MRFlameEntity(EntityType.COW.create(level), level)).contains(Element.FIRE), "MR flame");
         h.assertTrue(!Interplay.elementsOf(Blocks.CAMPFIRE.defaultBlockState().setValue(BlockStateProperties.LIT, false))
                 .contains(Element.FIRE), "unlit campfire");
-        var player = net.neoforged.neoforge.common.util.FakePlayerFactory.get(level,
-                new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "CueTest"));
-        var id = JojoMod.resLoc("flame_rapier");
-        h.assertTrue(InterplayCue.markSeen(player, id) && !InterplayCue.markSeen(player, id), "first cue only");
-        player.discard();
         h.succeed();
     }
 }

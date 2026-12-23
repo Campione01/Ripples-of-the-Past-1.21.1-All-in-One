@@ -30,7 +30,6 @@ import rotp.core.impl.stands.boyiiman.BoyIIManMatches;
 import rotp.core.impl.npc.rps.RockPaperScissorsGame.Result;
 
 import net.minecraft.network.RegistryFriendlyByteBuf;
-import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
@@ -337,13 +336,9 @@ public class ClRPSGameInputPacket implements CustomPacketPayload {
             @Nullable ServerPlayer opponentPlayer, @Nullable RockPaperScissorsGame opponentGame) {
         Pick playerPick = game.playerPick();
         Pick opponentPick = game.opponentPick();
-        Pick opponentPlayerPick = opponentGame != null ? opponentGame.playerPick() : null;
-        Pick opponentOpponentPick = opponentGame != null ? opponentGame.opponentPick() : null;
-        int resolvedRound = game.round();
         Result result = game.advanceRoundAfterResolve();
-        Result opponentResult = null;
         if (opponentGame != null) {
-            opponentResult = opponentGame.advanceRoundAfterResolve();
+            opponentGame.advanceRoundAfterResolve();
         }
 
         playRoundFeedback(player.serverLevel(), player, opponent, playerPick, opponentPick);
@@ -363,12 +358,10 @@ public class ClRPSGameInputPacket implements CustomPacketPayload {
 
         PacketDistributor.sendToPlayer(player, new RPSOpponentPickThoughtsPacket(false));
         PacketDistributor.sendToPlayer(player, RPSGameStatePacket.stateUpdated(game.playerPreviousPicks(), game.opponentPreviousPicks(), game.round()));
-        player.sendSystemMessage(roundMessage(resolvedRound, game, playerPick, opponentPick, result));
-        if (opponentPlayer != null && opponentGame != null && opponentResult != null) {
+        if (opponentPlayer != null && opponentGame != null) {
             PacketDistributor.sendToPlayer(opponentPlayer, new RPSOpponentPickThoughtsPacket(false));
             PacketDistributor.sendToPlayer(opponentPlayer, RPSGameStatePacket.stateUpdated(
                     opponentGame.playerPreviousPicks(), opponentGame.opponentPreviousPicks(), opponentGame.round()));
-            opponentPlayer.sendSystemMessage(roundMessage(resolvedRound, opponentGame, opponentPlayerPick, opponentOpponentPick, opponentResult));
         }
 
         if (game.isMatchOver()) {
@@ -390,36 +383,6 @@ public class ClRPSGameInputPacket implements CustomPacketPayload {
         double y = (player.getY() + opponent.getY()) * 0.5D;
         double z = (player.getZ() + opponent.getZ()) * 0.5D;
         level.playSound(null, x, y, z, SoundEvents.UI_STONECUTTER_SELECT_RECIPE, SoundSource.AMBIENT, 1.0F, 2.0F);
-    }
-
-    // the round just played: the last one does not advance the game's round
-    private static Component roundMessage(int round, RockPaperScissorsGame game, @Nullable Pick playerPick, @Nullable Pick opponentPick, Result result) {
-        return Component.translatable("jojo.rps.round_result",
-                round,
-                pickName(playerPick),
-                pickName(opponentPick),
-                resultName(result),
-                game.playerWins(),
-                game.opponentWins());
-    }
-
-    private static Component pickName(@Nullable Pick pick) {
-        if (pick == null) {
-            return Component.literal("?");
-        }
-        return switch (pick) {
-            case ROCK -> Component.translatable("jojo.rps.rock");
-            case PAPER -> Component.translatable("jojo.rps.paper");
-            case SCISSORS -> Component.translatable("jojo.rps.scissors");
-        };
-    }
-
-    private static Component resultName(Result result) {
-        return switch (result) {
-            case WIN -> Component.translatable("jojo.rps.result.win");
-            case LOSE -> Component.translatable("jojo.rps.result.lose");
-            case DRAW -> Component.translatable("jojo.rps.result.draw");
-        };
     }
 
     private static void finishGame(ServerSavedData data, ServerPlayer player, RockPaperScissorsGame game) {

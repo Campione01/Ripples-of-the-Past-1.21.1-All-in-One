@@ -8,6 +8,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import rotp.core.subsystems.entity_puppetcontrol.EntityComponentController;
 import rotp.core.subsystems.entity_puppetcontrol.client.ClientEntityController;
+import rotp.core.subsystems.entity_puppetcontrol.mob.SteeredMob;
 
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
@@ -18,7 +19,7 @@ public class EntityEffectiveAIMixin {
 
 	@Inject(method = "isEffectiveAi", at = @At("HEAD"), cancellable = true)
 	public void jojo_ripples$clientSideEffectiveAIFlag(CallbackInfoReturnable<Boolean> ci) {
-		if (level.isClientSide() && ClientEntityController.isBeingControlledByClient((Entity) (Object) this)) {
+		if (level.isClientSide() && ClientEntityController.isBeingSimulatedByClient((Entity) (Object) this)) {
 			ci.setReturnValue(true);
 		}
 	}
@@ -27,13 +28,14 @@ public class EntityEffectiveAIMixin {
 	public void jojo_ripples$sidedControlFlag(CallbackInfoReturnable<Boolean> ci) {
 		Entity thisEntity = (Entity) (Object) this;
 		if (level.isClientSide()) {
-			if (ClientEntityController.isBeingControlledByClient(thisEntity)) {
+			if (ClientEntityController.isBeingSimulatedByClient(thisEntity)) {
 				ci.setReturnValue(true);
 			}
 		}
 		else {
 			EntityComponentController controller = EntityComponentController.getCurrentController(thisEntity);
-			if (controller != null && controller.suppressControlledEntity()) {
+			if (controller != null && controller.suppressControlledEntity()
+					&& (controller.getSteeredMob() == null || SteeredMob.isMovedByItsGuide(thisEntity))) {
 				ci.setReturnValue(false);
 			}
 		}

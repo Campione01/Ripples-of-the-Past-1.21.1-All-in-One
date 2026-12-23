@@ -55,6 +55,9 @@ public final class SkillBarFramesSmokeTest {
 				&& SkillBarFrames.rim(false, true, true, true, true, false, true) == SkillSprite.HELD_LIT,
 				"a held-ready slot shows its green rim, the whole of it lit every other beat");
 		require(SkillBarFrames.rim(false, false, true, true, true, false, true) == SkillSprite.PRESSED, "a pressed slot is sunk");
+		require(SkillBarFrames.pressed(false, true, true) && SkillBarFrames.pressed(true, false, false) && !SkillBarFrames.pressed(false, false, true),
+				"a slot is pressed while its key is down, whatever the skill does, and after a click");
+		require(!SkillBarFrames.pressed(false, true, false), "of a key's click and hold only the one that took the press");
 		require(SkillBarFrames.rim(false, false, false, true, true, false, true) == SkillSprite.RECALLED,
 				"a skill going on with the Stand recalled shows its jade rim");
 		require(SkillBarFrames.rim(false, false, false, false, true, false, false) == SkillSprite.ACTIVE,

@@ -73,7 +73,7 @@ public final class StandProofGameTests {
 		}
 	}
 
-	private static Item partItem() {
+	static Item partItem() {
 		return BuiltInRegistries.ITEM.get(PART_ID);
 	}
 
@@ -423,13 +423,13 @@ public final class StandProofGameTests {
 		return new ItemStack(partItem());
 	}
 
-	private static ItemStack part(String name) {
+	static ItemStack part(String name) {
 		ItemStack part = part();
 		part.set(DataComponents.CUSTOM_NAME, Component.literal(name));
 		return part;
 	}
 
-	private static ItemStack box(ItemStack... contents) {
+	static ItemStack box(ItemStack... contents) {
 		return box(Items.SHULKER_BOX, contents);
 	}
 
@@ -454,7 +454,7 @@ public final class StandProofGameTests {
 	}
 
 	/** Unlike one of the test helper's it may vanish, as one that has never picked anything up. */
-	private static Husk husk(ServerLevel level, BlockPos pos) {
+	static Husk husk(ServerLevel level, BlockPos pos) {
 		Husk husk = EntityType.HUSK.create(level);
 		husk.setNoAi(true);
 		husk.setNoGravity(true);
@@ -464,7 +464,7 @@ public final class StandProofGameTests {
 	}
 
 	/** Looks at every slot: what is in none of these is not to be there at all. */
-	private static void assertHolds(GameTestHelper helper, String whose, Container container, Map<Integer, ItemStack> expected) {
+	static void assertHolds(GameTestHelper helper, String whose, Container container, Map<Integer, ItemStack> expected) {
 		for (int slot = 0; slot < container.getContainerSize(); slot++) {
 			ItemStack found = container.getItem(slot);
 			ItemStack wanted = expected.getOrDefault(slot, ItemStack.EMPTY);
@@ -474,7 +474,7 @@ public final class StandProofGameTests {
 	}
 
 	/** Looks at all that lies within a block of the place, and no more is to lie there. */
-	private static void assertLies(WorldHistoryScene scene, Vec3 at, ItemStack... expected) {
+	static void assertLies(WorldHistoryScene scene, Vec3 at, ItemStack... expected) {
 		List<String> found = scene.level.getEntitiesOfClass(ItemEntity.class, new AABB(at, at).inflate(1)).stream()
 				.map(item -> told(item.getItem())).sorted().toList();
 		List<String> wanted = Stream.of(expected).map(StandProofGameTests::told).sorted().toList();

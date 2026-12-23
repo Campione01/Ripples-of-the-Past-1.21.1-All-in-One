@@ -26,7 +26,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 /** The server's rows of the lifeform menu, and its answer to the revert the menu asked for, if it asked. */
-public record TrGELifeformRosterPacket(List<Row> rows, Answer answer, @Nullable Component subject, LifeformBudget budget) implements CustomPacketPayload {
+public record TrGELifeformRosterPacket(List<Row> rows, Answer answer, LifeformBudget budget) implements CustomPacketPayload {
     private static CustomPacketPayload.Type<TrGELifeformRosterPacket> type;
 
     public TrGELifeformRosterPacket {
@@ -34,13 +34,8 @@ public record TrGELifeformRosterPacket(List<Row> rows, Answer answer, @Nullable 
         rows = List.copyOf(rows);
     }
 
-    public TrGELifeformRosterPacket(List<Row> rows, Answer answer, @Nullable Component subject) {
-        this(rows, answer, subject, new LifeformBudget(0, 4));
-    }
-
-    /** What the menu calls a lifeform: its name if it was given one, else its kind. */
-    public static Component rowName(Row row) {
-        return row.name() != null ? row.name() : kindName(row.type());
+    public TrGELifeformRosterPacket(List<Row> rows, Answer answer) {
+        this(rows, answer, new LifeformBudget(0, 4));
     }
 
     public static Component kindName(@Nullable ResourceLocation type) {
@@ -77,14 +72,12 @@ public record TrGELifeformRosterPacket(List<Row> rows, Answer answer, @Nullable 
 
     public TrGELifeformRosterPacket(RegistryFriendlyByteBuf buf) {
         this(NetworkUtil.readCollection(buf, TrGELifeformRosterPacket::readRow, GoldExperienceLifeformRoster.MAX_ROWS),
-                buf.readEnum(Answer.class),
-                ComponentSerialization.TRUSTED_OPTIONAL_STREAM_CODEC.decode(buf).orElse(null), new LifeformBudget(buf.readVarInt(), buf.readVarInt()));
+                buf.readEnum(Answer.class), new LifeformBudget(buf.readVarInt(), buf.readVarInt()));
     }
 
     public void write(RegistryFriendlyByteBuf buf) {
         NetworkUtil.writeCollection(buf, rows, TrGELifeformRosterPacket::writeRow, GoldExperienceLifeformRoster.MAX_ROWS);
         buf.writeEnum(answer);
-        ComponentSerialization.TRUSTED_OPTIONAL_STREAM_CODEC.encode(buf, Optional.ofNullable(subject));
         buf.writeVarInt(budget.used());
         buf.writeVarInt(budget.cap());
     }

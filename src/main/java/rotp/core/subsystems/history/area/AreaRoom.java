@@ -6,6 +6,7 @@ import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
@@ -98,13 +99,17 @@ final class AreaRoom {
 		});
 	}
 
-	/** After the write. */
-	void make() {
+	/**
+	 * After the write.
+	 *
+	 * @param belongs who stands where they are by the same right as the blocks around them, stuck or not
+	 */
+	void make(Predicate<Entity> belongs) {
 		if (changed == null) {
 			return;
 		}
 		for (Entity body : bodies()) {
-			if (stuckBefore.contains(body) || !isStuck(level, body)) {
+			if (stuckBefore.contains(body) || belongs.test(body) || !isStuck(level, body)) {
 				continue;
 			}
 			Vec3 spot = freeSpot(level, body);

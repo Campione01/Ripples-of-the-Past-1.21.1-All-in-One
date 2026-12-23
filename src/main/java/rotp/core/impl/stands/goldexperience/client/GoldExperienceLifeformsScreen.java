@@ -100,7 +100,6 @@ public class GoldExperienceLifeformsScreen extends Screen implements IJojoMenuSc
     private int ticks;
     private int ticksSinceRows;
     @Nullable private Component notice;
-    private boolean noticeGood;
     private long noticeUntil;
     private final RowHoverClock rowHover = new RowHoverClock();
     private long lastRevertAsked = Long.MIN_VALUE / 2;
@@ -257,7 +256,7 @@ public class GoldExperienceLifeformsScreen extends Screen implements IJojoMenuSc
         budget = budgetView(packet.budget(), rows, minecraft != null && minecraft.level != null ? minecraft.level.getGameTime() : 0L);
         if (packet.answer() != Answer.NONE) {
             pending.clear();
-            showAnswer(packet.answer(), packet.subject());
+            showAnswer(packet.answer());
         }
         else {
             pending.removeIf(id -> rows.stream().noneMatch(row -> row.id().equals(id)));
@@ -387,18 +386,15 @@ public class GoldExperienceLifeformsScreen extends Screen implements IJojoMenuSc
         return list.isMouseOver(mouseX, mouseY) || list.getFocused() != null && minecraft.getLastInputType().isKeyboard();
     }
 
-    private void showAnswer(Answer answer, @Nullable Component subject) {
-        Component name = subject != null ? subject : Component.empty();
+    // what was done shows in the rows
+    private void showAnswer(Answer answer) {
         notice = switch (answer) {
-            case REVERTED -> Component.translatable(TEXT + "answer.reverted", name);
             case GONE -> Component.translatable(TEXT + "answer.gone");
             case NOT_HERE -> Component.translatable(TEXT + "answer.not_here");
             case REFUSED -> Component.translatable(TEXT + "answer.refused");
             case PERMANENT -> Component.translatable(TEXT + "answer.permanent");
-            case FORGOTTEN -> Component.translatable(TEXT + "answer.forgotten", name);
-            case NONE -> null;
+            case REVERTED, FORGOTTEN, NONE -> null;
         };
-        noticeGood = answer == Answer.REVERTED || answer == Answer.FORGOTTEN;
         noticeUntil = Util.getMillis() + NOTICE_MILLIS;
     }
 
@@ -537,7 +533,7 @@ public class GoldExperienceLifeformsScreen extends Screen implements IJojoMenuSc
         renderTabTooltip(graphics, this, mouseX, mouseY, false);
     }
 
-    // the life points at the left, an answer at the right for a while, the long bar under them
+    // the life points at the left, a refusal at the right for a while, the long bar under them
     private void renderTopLine(GuiGraphics graphics) {
         int y = textY();
         Component shownNotice = notice != null && Util.getMillis() < noticeUntil ? notice : null;
@@ -557,8 +553,7 @@ public class GoldExperienceLifeformsScreen extends Screen implements IJojoMenuSc
             int room = right - leftEnd - 8;
             if (room >= 16) {
                 String shown = PaperKit.oneLine(font, shownNotice.getString(), room);
-                HamonWindow.text(graphics, font, theme, Component.literal(shown), right - font.width(shown), y,
-                        noticeGood ? theme.good : theme.bad);
+                HamonWindow.text(graphics, font, theme, Component.literal(shown), right - font.width(shown), y, theme.bad);
             }
         }
         float full = budget.known() && budget.cap() > 0 ? Math.min(1F, (float) budget.used() / budget.cap()) : 0F;

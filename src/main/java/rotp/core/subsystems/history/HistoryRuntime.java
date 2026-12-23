@@ -177,7 +177,9 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 		safePointWork.clear();
 		pendingLogins.clear();
 		failedSamples.clear();
-		images.finish(!FMLEnvironment.production || server instanceof GameTestServer, LOGGER::error);
+		boolean strict = !FMLEnvironment.production || server instanceof GameTestServer;
+		areas.stop(strict);
+		images.finish(strict, LOGGER::error);
 	}
 
 	// ---- sessions
@@ -378,6 +380,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 
 	/** Closes every whole-world session: the world passed a point no rewind may cross. */
 	public int barrier(ResourceLocation cause) {
+		areas.forgetRecentPast();
 		List<WholeWorldSessionImpl> open = List.copyOf(wholeWorld);
 		int own = ownSessionCount();
 		// a chain's checkpoints go too; the chain itself goes on and takes new ones on this side of the barrier
@@ -466,6 +469,12 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 		}
 		pendingRelief.tick(server, ticks);
 		areas.tick();
+		runSafePointWork();
+		// last: a moment that is remembered has to hold what the work of this tick did
+		areas.tickOver();
+	}
+
+	private void runSafePointWork() {
 		if (safePointWork.isEmpty()) {
 			return;
 		}

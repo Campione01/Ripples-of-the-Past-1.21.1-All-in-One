@@ -124,13 +124,13 @@ public final class AreaHistoryEdgeCaseGameTests {
 	 * The world is saved with all that earlier tests wrote at this place. A test that takes the stamps off its chunks begins
 	 * with this, or the next start would make those writes again too.
 	 */
-	private static void settleEarlierWrites(WorldHistoryScene scene) {
+	static void settleEarlierWrites(WorldHistoryScene scene) {
 		scene.level.getChunkSource().save(true);
 		HistoryRuntime.of(scene.server).areas.stopped();
 	}
 
 	/** The chunks are as they were saved before the write, or by a game without this mod: they do not know of it. */
-	private static void forgetStamps(WorldHistoryScene scene, AreaShape shape) {
+	static void forgetStamps(WorldHistoryScene scene, AreaShape shape) {
 		shape.chunks().forEach(chunk ->
 				scene.level.getChunk(chunk.x, chunk.z).removeData(ModDataAttachmentTypes.HISTORY_AREA_SEQ));
 	}
@@ -219,7 +219,7 @@ public final class AreaHistoryEdgeCaseGameTests {
 	}
 
 	@Nullable
-	private static ResourceLocation standOf(ServerLevel level, UUID user) {
+	static ResourceLocation standOf(ServerLevel level, UUID user) {
 		StandPower power = PowerClass.STAND.get((LivingEntity) level.getEntity(user));
 		return power != null ? power.getStandInstance().map(StandInstance::getStandId).orElse(null) : null;
 	}

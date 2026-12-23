@@ -242,7 +242,7 @@ public class CrazyDAnchorMakeAbility extends StandEntityAbility {
 				return;
 			}
 			if (!StandStatFormulas.isBlockBreakable(stand.getAttackDamage(), blockState, level, blockPos)) {
-				user.sendSystemMessage(ConditionCheck.message("stand_cant_break_block"));
+				JojoModUtil.sendOverlayMsg(user, ConditionCheck.message("stand_cant_break_block"));
 				return;
 			}
 
@@ -250,9 +250,9 @@ public class CrazyDAnchorMakeAbility extends StandEntityAbility {
 			// 1.16 StandEntityTask paid once the Stand could break the block, ignoring the result
 			StandAbilityStamina.consume(ability, standPower, STAMINA_COST, false);
 
-			if (JojoModUtil.breakingBlocksEnabled(level, stand)) {
+			if (JojoModUtil.breakingBlocksEnabled(level, stand) && StandBlockBreaking.handsMayBreak(stand, blockPos)) {
 				if (!JojoModUtil.canEntityDestroy(serverLevel, blockPos, blockState, stand)) {
-					user.sendSystemMessage(ConditionCheck.message("stand_cant_break_block"));
+					JojoModUtil.sendOverlayMsg(user, ConditionCheck.message("stand_cant_break_block"));
 					return;
 				}
 				if (!StandBlockBreaking.hit(level, blockPos, stand)) {

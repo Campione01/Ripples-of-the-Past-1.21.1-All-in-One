@@ -1,28 +1,40 @@
 package rotp.core.subsystems.entity_playerwrapper;
 
+import java.nio.charset.StandardCharsets;
+import java.util.EnumMap;
+import java.util.Map;
 import java.util.OptionalInt;
+import java.util.UUID;
 import java.util.function.Consumer;
 
 import javax.annotation.Nullable;
 
 import rotp.core.api.control.PlayerOperation;
 import rotp.core.api.control.PlayerOperationPolicies;
+import rotp.core.core.JojoMod;
 import rotp.core.mixin.entity_like_player.npc.LivingEntityAccessor;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_opencontainer.OpenContainerAsNonPlayer;
+import rotp.core.subsystems.entity_puppetcontrol.mob.SteeredMob;
+import rotp.core.util.functions.JojoModUtil;
 import com.mojang.authlib.GameProfile;
 
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.PlayerAdvancements;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.stats.Stat;
+import net.minecraft.util.Unit;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.MenuProvider;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemCooldowns;
 import net.minecraft.world.item.ItemStack;
@@ -34,10 +46,12 @@ import net.neoforged.neoforge.common.util.FakePlayer;
  * Friendship ended with object-oriented programming.
  */
 public class ServerPlayerLivingWrapper extends FakePlayer implements EntityAsPlayerWrapper {
+	/** One for all of them: the server keeps statistics and advancements of every profile it ever saw until it stops. */
+	private static final UUID PROFILE_ID = UUID.nameUUIDFromBytes((JojoMod.MOD_ID + ":living_wrapper").getBytes(StandardCharsets.UTF_8));
 
 	public static ServerPlayerLivingWrapper create(LivingEntity actualEntity, @Nullable ServerPlayer playerStandUser) {
 		ServerLevel level = (ServerLevel) (actualEntity.level());
-		GameProfile gameProfile = new GameProfile(actualEntity.getUUID(), actualEntity.getName().getString());
+		GameProfile gameProfile = new GameProfile(PROFILE_ID, actualEntity.getName().getString());
 		ServerPlayerLivingWrapper fakePl = new ServerPlayerLivingWrapper(actualEntity, playerStandUser, 
 				level, gameProfile);
 
@@ -46,11 +60,13 @@ public class ServerPlayerLivingWrapper extends FakePlayer implements EntityAsPla
 
 		copyData(actualEntity, fakePl);
 		linkMutableData(actualEntity, fakePl);
-		
-		Inventory fakeInventory = fakePl.getInventory();
-		fakeInventory.offhand.set(0, fakePl.getOffhandItem());
-		fakeInventory.selected = 0;
-		fakeInventory.setItem(fakeInventory.selected, fakePl.getMainHandItem());
+		if (fakePl.isMob()) {
+			fakePl.refreshDimensions();
+		}
+		if (playerStandUser != null) {
+			fakePl.getAbilities().mayBuild = JojoModUtil.mayBuildConsiderPossessing(playerStandUser);
+		}
+		fakePl.lendItems();
 		
 		fakePl.updateUseItem();
 
@@ -137,15 +153,76 @@ public class ServerPlayerLivingWrapper extends FakePlayer implements EntityAsPla
 		actualEntity.setItemSlot(slot, item);
 	}
 	
-	public void checkInventoryChanges() {
-		Inventory inventory = this.getInventory();
-		actualEntity.setItemSlot(EquipmentSlot.OFFHAND, inventory.offhand.get(0));
-		actualEntity.setItemSlot(EquipmentSlot.MAINHAND, inventory.getSelected());
-		for (EquipmentSlot armorSlot : EquipmentSlot.values()) {
-			if (armorSlot.getType() == EquipmentSlot.Type.HUMANOID_ARMOR) {
-				actualEntity.setItemSlot(armorSlot, inventory.armor.get(armorSlot.getIndex()));
+	/** The stacks the inventory was given, by the slot of the entity they came from. */
+	private final Map<EquipmentSlot, ItemStack> lentItems = new EnumMap<>(EquipmentSlot.class);
+
+	private void lendItems() {
+		getInventory().selected = 0;
+		for (EquipmentSlot slot : EquipmentSlot.values()) {
+			int index = inventoryIndex(slot);
+			if (index >= 0) {
+				ItemStack item = getItemBySlot(slot);
+				getInventory().setItem(index, item);
+				lentItems.put(slot, item);
 			}
 		}
+	}
+
+	private static int inventoryIndex(EquipmentSlot slot) {
+		return switch (slot.getType()) {
+			case HAND -> slot == EquipmentSlot.MAINHAND ? 0 : Inventory.SLOT_OFFHAND;
+			case HUMANOID_ARMOR -> Inventory.INVENTORY_SIZE + slot.getIndex();
+			case ANIMAL_ARMOR -> -1;
+		};
+	}
+
+	/**
+	 * After an item or a block was used: what the use did to the inventory reaches the entity. What it put straight into a
+	 * slot of the entity stays there, and what finds no place on the entity falls before its feet.
+	 */
+	public void checkInventoryChanges() {
+		Inventory inventory = getInventory();
+		lentItems.forEach((slot, lent) -> {
+			ItemStack now = inventory.removeItemNoUpdate(inventoryIndex(slot));
+			if (now != lent) {
+				handOver(slot, lent, now);
+			}
+		});
+		for (int index = 0; index < inventory.getContainerSize(); index++) {
+			leaveBehind(inventory.removeItemNoUpdate(index));
+		}
+		lendItems();
+	}
+
+	private void handOver(EquipmentSlot slot, ItemStack lent, ItemStack now) {
+		ItemStack onEntity = getItemBySlot(slot);
+		if (onEntity.isEmpty() || onEntity == lent) {
+			actualEntity.setItemSlot(slot, now);
+		}
+		if (getItemBySlot(slot) != now) {
+			leaveBehind(now);
+		}
+	}
+
+	private void leaveBehind(ItemStack item) {
+		if (!item.isEmpty()) {
+			actualEntity.spawnAtLocation(item);
+		}
+	}
+
+	private boolean isMob() {
+		return actualEntity instanceof Mob;
+	}
+
+	@Override
+	public EntityDimensions getDefaultDimensions(Pose pose) {
+		return isMob() ? actualEntity.getDimensions(pose).scale(1.0F / getScale()) : super.getDefaultDimensions(pose);
+	}
+
+	/** A mob gets on by itself; the wrapper is in no world and nobody would ever see it get off. */
+	@Override
+	public boolean startRiding(Entity vehicle, boolean force) {
+		return isMob() ? actualEntity.startRiding(vehicle, force) : super.startRiding(vehicle, force);
 	}
 
 
@@ -153,6 +230,10 @@ public class ServerPlayerLivingWrapper extends FakePlayer implements EntityAsPla
     protected int nextContainerCounter() { this.containerCounter = this.containerCounter % 100 + 1; return this.containerCounter; }
 	@Override
 	public OptionalInt openMenu(@Nullable MenuProvider menuProvider, @Nullable Consumer<RegistryFriendlyByteBuf> extraDataWriter) {
+		// whoever steers a creature would have what it opens before them from afar, and also after they let it go
+		if (SteeredMob.of(actualEntity) != null) {
+			return OptionalInt.empty();
+		}
 		if (menuProvider != null
 				&& playerStandUser != null
 				&& PlayerOperationPolicies.intercept(
@@ -192,7 +273,15 @@ public class ServerPlayerLivingWrapper extends FakePlayer implements EntityAsPla
 	
 	@Override
 	public ItemStack getProjectile(ItemStack shootable) {
-		return actualEntity.getProjectile(shootable);
+		ItemStack projectile = actualEntity.getProjectile(shootable);
+		boolean outOfNothing = isMob() && !projectile.isEmpty()
+				&& projectile != actualEntity.getMainHandItem() && projectile != actualEntity.getOffhandItem();
+		if (outOfNothing) {
+			// a monster never runs out of arrows: nobody may gather them
+			projectile = projectile.copy();
+			projectile.set(DataComponents.INTANGIBLE_PROJECTILE, Unit.INSTANCE);
+		}
+		return projectile;
 	}
 
 	@Override

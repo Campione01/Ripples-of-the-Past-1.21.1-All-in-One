@@ -6,6 +6,7 @@ import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.core.JojoMod;
 import rotp.core.mixin.client.screen.RecipeBookSearchAccessor;
+import rotp.core.subsystems.playersteering.client.HeldPlayerClient;
 import com.mojang.blaze3d.platform.InputConstants;
 
 import net.minecraft.client.KeyMapping;
@@ -182,7 +183,7 @@ public interface ScreenLetsUseWASD {
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public static void keepMovementKeysSynced(MovementInputUpdateEvent event) {
 		Minecraft mc = Minecraft.getInstance();
-		if (event.getEntity() == mc.player) {
+		if (event.getEntity() == mc.player && !HeldPlayerClient.legsAreTaken()) {
 			syncMovementKeys(mc, event.getInput());
 		}
 	}

@@ -3,8 +3,11 @@ package rotp.core.client;
 import javax.annotation.Nullable;
 
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.entity_puppetcontrol.EntityComponentController;
 import rotp.core.subsystems.entity_puppetcontrol.client.ClientEntityController;
+import rotp.core.subsystems.entity_puppetcontrol.client.RestSign;
 import rotp.core.subsystems.entity_puppetcontrol.client.mob.ClientMobController;
+import rotp.core.subsystems.entity_puppetcontrol.client.player.ClientPlayerController;
 import rotp.core.subsystems.entity_puppetcontrol.client.stand.ClientStandController;
 import rotp.core.subsystems.itemtracking.ItemTracking;
 
@@ -69,14 +72,26 @@ public final class ClientProxy {
 		else if ("stand".equals(controllerType) && target instanceof StandEntity stand) {
 			ClientEntityController.setInstance(new ClientStandController(stand));
 		}
-		else if ("mob".equals(controllerType) && target instanceof LivingEntity) {
+		else if (EntityComponentController.TYPE_MOB.equals(controllerType) && target instanceof LivingEntity) {
 			ClientEntityController.setInstance(new ClientMobController(target));
+		}
+		else if (EntityComponentController.TYPE_PLAYER.equals(controllerType) && target instanceof Player body) {
+			ClientEntityController.setInstance(new ClientPlayerController(body));
 		}
 		else if (ClientEntityController.isBeingControlledByClient(target)) {
 			ClientEntityController.setInstance(null);
 		}
 	}
 	
+	/** The body this client steers struck or shot and cannot do it again for so long. */
+	public static void showSteeredBodyRests(int ticks) {
+		ClientEntityController controller = ClientEntityController.getInstance();
+		RestSign sign = controller != null ? controller.restSign() : null;
+		if (sign != null) {
+			sign.show(ticks);
+		}
+	}
+
 	public static Iterable<Entity> getEntities(Level level) {
 		return ((ClientLevel) level).entitiesForRendering();
 	}

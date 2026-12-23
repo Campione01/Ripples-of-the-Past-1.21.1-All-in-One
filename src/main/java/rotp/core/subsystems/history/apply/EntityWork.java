@@ -23,6 +23,7 @@ import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.api.history.RewindRequest;
 import rotp.core.mixin.history.ServerLevelHistoryAccessor;
 import rotp.core.subsystems.history.HistoryRuntime;
+import rotp.core.subsystems.history.area.AreaRuntime;
 import rotp.core.subsystems.history.area.NotedBeings;
 import rotp.core.subsystems.history.copy.EntityCopies;
 import rotp.core.subsystems.history.copy.ForeignCode;
@@ -583,14 +584,14 @@ public final class EntityWork {
 		if (object.isRemoved()) {
 			object.revive();
 		}
-		List<ItemStack> over = EntityCopies.restore(object, copy, epoch >= 0L).over();
-		EntityImages.stamp(object, epoch >= 0L ? epoch : EntityImages.stampOf(copy));
 		if (epoch >= 0L && object instanceof Mob mob) {
-			// one made anew would know no enemy and no way either
+			// one made anew would know no way, and no enemy but the one its data names; to forget one notes the time of it
 			mob.setTarget(null);
 			mob.setLastHurtByMob(null);
 			mob.getNavigation().stop();
 		}
+		List<ItemStack> over = EntityCopies.restore(object, copy, epoch >= 0L).over();
+		EntityImages.stamp(object, epoch >= 0L ? epoch : EntityImages.stampOf(copy));
 		if (!there) {
 			join(runtime, object, surely);
 		}
@@ -686,6 +687,9 @@ public final class EntityWork {
 			entity.onAddedToLevel();
 			if (runtime != null) {
 				runtime.entityJoined(entity, false);
+				if (AreaRuntime.remembering()) {
+					runtime.areas.entityJoined(entity, false);
+				}
 			}
 			if (NotedBeings.any()) {
 				NotedBeings.joined(level.getServer(), entity);

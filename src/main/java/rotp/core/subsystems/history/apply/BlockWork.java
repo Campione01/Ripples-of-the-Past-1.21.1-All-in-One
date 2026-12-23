@@ -9,6 +9,7 @@ import org.slf4j.Logger;
 import com.mojang.logging.LogUtils;
 
 import rotp.core.api.stand.StandProofItems;
+import rotp.core.subsystems.history.area.AreaRuntime;
 import rotp.core.subsystems.history.copy.BlockCopies;
 import rotp.core.subsystems.history.copy.ForeignCode;
 import rotp.core.subsystems.history.copy.Leftovers;
@@ -168,10 +169,11 @@ public final class BlockWork {
 	}
 
 	/** Gives a block an object of its own type, one that was in the world before included. */
-	static void put(LevelChunk chunk, BlockPos pos, BlockEntity object) {
+	public static void put(LevelChunk chunk, BlockPos pos, BlockEntity object) {
 		chunk.removeBlockEntity(pos);
 		chunk.addAndRegisterBlockEntity(object);
 		chunk.setUnsaved(true);
+		AreaRuntime.contentsChanged(chunk.getLevel(), pos);
 		if (chunk.getBlockEntity(pos) != object || object.isRemoved()) {
 			throw new IllegalStateException("History block entity replacement failed at " + pos);
 		}
@@ -182,7 +184,7 @@ public final class BlockWork {
 	 *
 	 * @param object the block entity the copy belongs to; null to read a new one from it
 	 */
-	private static void putBack(ServerLevel level, LevelChunk chunk, BlockPos pos, CompoundTag copy,
+	public static void putBack(ServerLevel level, LevelChunk chunk, BlockPos pos, CompoundTag copy,
 			@Nullable BlockEntity object) {
 		if (object == null) {
 			requireReplacement(chunk, pos, copy, level.registryAccess());

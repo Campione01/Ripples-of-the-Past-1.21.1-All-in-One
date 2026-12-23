@@ -17,6 +17,16 @@ public final class SkillBarFrames {
 
 	private SkillBarFrames() {}
 
+	/**
+	 * Whether a slot is drawn pressed: its ability took the press (a click just made, a hold begun), or its key is down,
+	 * whatever the skill does then.
+	 *
+	 * @param oneSlot false for a key with a slot for its click and one for its hold: only the press taken tells which
+	 */
+	public static boolean pressed(boolean taken, boolean keyDown, boolean oneSlot) {
+		return taken || keyDown && oneSlot;
+	}
+
 	/** A slot's rim: a locked slot's first, then what it is doing, then whether it can be used now; null at rest. */
 	@Nullable
 	public static SkillSprite rim(boolean locked, boolean heldReady, boolean pressed, boolean recalled, boolean active,

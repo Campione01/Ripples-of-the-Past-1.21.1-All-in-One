@@ -194,7 +194,8 @@ final class AreaRecords {
 			number = Math.max(number, AreaStamps.of(change.chunks().at(chunk)) + 1);
 		}
 		AreaHeader header = new AreaHeader(new AreaEntry(label, level.dimension(), shape, level.getGameTime(),
-				System.currentTimeMillis()), number, undoes, chunks, Set.of(), AreaHeader.currentDataVersion());
+				System.currentTimeMillis()), number, undoes, change.rewind() != null, chunks, Set.of(),
+				AreaHeader.currentDataVersion());
 		Path file = folder.resolve(label.id() + FRESH);
 		return new Prepared(new Stored(header, file), delta, AtomicRollbackJournal.entry("area.record", () -> {
 			try {

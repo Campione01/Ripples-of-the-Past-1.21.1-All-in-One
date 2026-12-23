@@ -90,8 +90,7 @@ public class VampirismStatsScreen extends PlaceholderScreen {
                 statusText(data.isHighOnBlood(localPlayer))), x, textY + 3, contentWidth, PaperKit.INK);
         textY = drawWrapped(gui, Component.translatable("jojo_ripples.vampirism.stats.curing_stage",
                 data.getCuringStage(localPlayer)), x, textY + 3, contentWidth, PaperKit.INK);
-        textY = drawWrapped(gui, Component.translatable("jojo_ripples.vampirism.stats.hamon_user",
-                statusText(data.isVampireHamonUser()), data.getPrevHamonCharacter()),
+        textY = drawWrapped(gui, hamonUserLine(statusText(data.isVampireHamonUser()), data.getPrevHamonCharacter()),
                 x, textY + 3, contentWidth, PaperKit.INK);
         drawWrapped(gui, Component.translatable("jojo_ripples.vampirism.stats.backbone",
                 backboneSeconds(data.getBackboneTicks())), x, textY + 5, contentWidth, PaperKit.INK_SOFT);
@@ -100,6 +99,12 @@ public class VampirismStatsScreen extends PlaceholderScreen {
     /** The backbone counter runs in game ticks; the screen shows seconds. */
     public static String backboneSeconds(int ticks) {
         return String.format(Locale.ROOT, "%.1f", Math.max(ticks, 0) / 20.0F);
+    }
+
+    /** Whether he uses Hamon, and in brackets the character whose technique he had; {@code character} is empty for none. */
+    public static Component hamonUserLine(Component status, String character) {
+        return character.isEmpty() ? Component.translatable("jojo_ripples.vampirism.stats.hamon_user.unnamed", status)
+                : Component.translatable("jojo_ripples.vampirism.stats.hamon_user", status, character);
     }
 
     private Component statusText(boolean value) {

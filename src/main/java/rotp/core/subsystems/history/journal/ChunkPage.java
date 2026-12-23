@@ -1,5 +1,6 @@
 package rotp.core.subsystems.history.journal;
 
+import it.unimi.dsi.fastutil.Hash;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 
@@ -45,6 +46,12 @@ public final class ChunkPage {
 
 	public boolean contains(int packed) {
 		return records.containsKey(packed);
+	}
+
+	/** Empty again, for a journal that starts anew; the room a large change took is given back. */
+	public void clear() {
+		records.clear();
+		records.trim(Hash.DEFAULT_INITIAL_SIZE);
 	}
 
 	public int size() {

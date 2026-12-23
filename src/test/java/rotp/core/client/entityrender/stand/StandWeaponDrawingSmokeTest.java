@@ -62,7 +62,9 @@ import rotp.core.compat.v1_21_4.missingmethods.Model_1_21_2plus;
 import rotp.core.compat.v1_21_4.renderstate.RenderStateCrutches;
 import rotp.core.config.client.BarrageAfterimageStyle;
 import rotp.core.core.JojoMod;
+import rotp.core.powersystem.entityaction.ActionAnimIdentifier;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.entity_useitem.VanillaItemUseAsAction;
 
 import net.minecraft.SharedConstants;
 import net.minecraft.client.model.geom.ModelPart;
@@ -111,6 +113,7 @@ public final class StandWeaponDrawingSmokeTest {
 		verifyHoldBones();
 		verifyASlashBladeSwordLiesAsAVanillaOne();
 		verifyWeaponsInAfterimages();
+		verifyAnItemClipAimsWhatIsHeld();
 		System.out.println("Stand weapon drawing checks passed; the picture itself is for the in-game pass");
 	}
 
@@ -446,6 +449,32 @@ public final class StandWeaponDrawingSmokeTest {
 			opacities[i] = AfterimageStyleMath.alpha(BarrageAfterimageStyle.DEFAULT, AfterimageStyleMath.swingAmount(completion));
 		}
 		return opacities;
+	}
+
+	// ---- the points the core adds for held items
+
+	private static void verifyAnItemClipAimsWhatIsHeld() throws IOException {
+		RotpAnimDefinition crossbow = ParseGeckoAnims.parseAnim(JsonParser.parseString(Files.readString(
+				Path.of("src/main/resources/assets/jojo_ripples/animations/stand_default.animation.json"))).getAsJsonObject()
+				.getAsJsonObject("animations").getAsJsonObject("crossbow_shoot"));
+		float aimSeconds = 1.3F;
+		for (String stand : List.of("crazy_diamond", "magicians_red", "silver_chariot")) {
+			TestModel model = new TestModel(rig(stand));
+			ModelPart held = model.left_arm_bend.getChild("left_item");
+			StandEntityRenderState state = new StandEntityRenderState();
+			state.action.pose = crossbow.calcAnimPose(null, null, aimSeconds, 1);
+			Vector3f turn = new Vector3f(state.action.pose.getIfPresent("left_item").rotationOffset);
+			check(turn.length() > 0.1F, "Fixture: the crossbow clip does not turn the crossbow at the aim: " + turn);
+
+			state.action.pose.movesHeldItem = VanillaItemUseAsAction.movesHeldItem(ActionAnimIdentifier.getOrCreate("crossbow_shoot_left", false));
+			model.setupAnim(state);
+			check(new Vector3f(held.xRot, held.yRot, held.zRot).distance(turn) < EPS, stand + "'s crossbow is turned by "
+					+ held.xRot + ", " + held.yRot + ", " + held.zRot + ", not as its clip aims it: " + turn);
+
+			state.action.pose.movesHeldItem = VanillaItemUseAsAction.movesHeldItem(ActionAnimIdentifier.getOrCreate("punch", false));
+			model.setupAnim(state);
+			check(held.xRot == 0 && held.yRot == 0 && held.zRot == 0, stand + "'s held item is turned by a clip that is not made for one");
+		}
 	}
 
 	// ---- fixture

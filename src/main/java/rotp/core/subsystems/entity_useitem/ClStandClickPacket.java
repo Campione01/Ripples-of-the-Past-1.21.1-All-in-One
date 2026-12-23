@@ -116,7 +116,7 @@ public record ClStandClickPacket(
 
 			if (!wasUsingItem && standEntity.isUsingItem()) {
 				HeldInput action = LivingComponentAction.getComponent(standEntity).setAction(
-						new VanillaItemUseAsAction.ItemUsingInstance(), SyncType.TRACKING_AND_SELF);
+						new VanillaItemUseAsAction.ItemUsingInstance(standEntity), SyncType.TRACKING_AND_SELF);
 				if (action != null) {
 					HeldInputEntry heldInput = new HeldInputEntry(
 							internalKeyId,

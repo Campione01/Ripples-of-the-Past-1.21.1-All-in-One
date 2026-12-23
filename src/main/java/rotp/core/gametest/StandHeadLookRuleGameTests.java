@@ -46,6 +46,7 @@ public final class StandHeadLookRuleGameTests {
 	private static final String TURNS_OVER = "the whole body turns over by more than 100 degrees: the head goes with it, or the neck would break";
 	private static final String KICK_POSE = "1.16 MagiciansRedModel's kickPose1-3 pose the head with the body's lean on purpose";
 	private static final String SPLASH_POSE = "1.16 HierophantGreenModel's esPose3 turns the head for a moment of the windup on purpose";
+	private static final String DRINKS = "the head tilts back to drink on purpose";
 	private static final Map<String, Map<String, String>> EXCEPTIONS = Map.of(
 			"crazy_diamond", Map.of("finisher", TURNS_OVER, "grab_finisher", TURNS_OVER, "heavy_charged", TURNS_OVER),
 			"magicians_red", Map.of("kick", KICK_POSE),
@@ -53,7 +54,7 @@ public final class StandHeadLookRuleGameTests {
 			"silver_chariot", Map.of("sweeping_attack", TURNS_OVER, "no_armor_sweeping_attack", TURNS_OVER),
 			"star_platinum", Map.of("block_toss", TURNS_OVER, "grab_throw", TURNS_OVER),
 			"the_world", Map.of("kick", TURNS_OVER),
-			"stand_default", Map.of("grab_throw", TURNS_OVER));
+			"stand_default", Map.of("grab_throw", TURNS_OVER, "item_consume", DRINKS, "item_consume_right", DRINKS));
 
 	private StandHeadLookRuleGameTests() {}
 

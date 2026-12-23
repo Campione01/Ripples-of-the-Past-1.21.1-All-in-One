@@ -17,6 +17,7 @@ import net.neoforged.neoforge.client.event.CustomizeGuiOverlayEvent;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
 import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
+import rotp.core.api.client.hud.HidesModHud;
 import rotp.core.api.client.hud.HotbarLine;
 import rotp.core.client.ui.hud_power.PowerHud;
 import rotp.core.core.JojoMod;
@@ -37,7 +38,7 @@ public final class HudLayoutClient {
 		Minecraft mc = Minecraft.getInstance();
 		LiveHudFrame.bossBars = lastFramesBossBars(mc.font);
 		PowerHud.prepareFrame();
-		HudLayout.beginFrame(LiveHudFrame.capture(mc));
+		HudLayout.beginFrame(LiveHudFrame.capture(mc), mc.screen instanceof HidesModHud);
 	}
 
 	@SubscribeEvent(priority = EventPriority.LOWEST)

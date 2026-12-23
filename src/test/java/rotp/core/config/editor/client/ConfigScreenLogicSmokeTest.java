@@ -1763,7 +1763,8 @@ public final class ConfigScreenLogicSmokeTest {
 	}
 
 	private static final List<String> STANDS = List.of("jojo_ripples:star_platinum", "jojo_ripples:the_world", "jojo_ripples:silver_chariot",
-			"jojo_ripples:crazy_diamond", "jojo_ripples:gold_experience", "jojo_ripples:mr_president", "jojo_ripples:boy_ii_man",
+			"jojo_ripples:crazy_diamond", "jojo_ripples:gold_experience", "jojo_ripples:hierophant_green", "jojo_ripples:mr_president",
+			"jojo_ripples:boy_ii_man",
 			"rotp_nextalbum:the_grateful_dead", "rotp_nextalbum:the_sun", "rotp_nextalbum:silver_chariot_requiem", "rotp_spin:ball_breaker",
 			"rotp_t:tusk", "rotp_d4c:d4c", "rotp_zkq:killer_queen", "rotp_rhcp:rhcp", "rotp_ph:purple_haze", "rotp_ctr:catch_the_rainbow",
 			"rotp_echoes:echoes_act1", "rotp_echoes:echoes_act2", "rotp_mih:made_in_heaven");
@@ -1785,7 +1786,7 @@ public final class ConfigScreenLogicSmokeTest {
 				"rotp_d4c/saintCorpse.spawnChance", "rotp_d4c/devilPalm.enabled", "rotp_nextalbum/Stand Settings.unyieldingForSoulUsers",
 				"rotp_grateful_dead/Stand Settings.agingSpeedMultiplier", "rotp_echoes/actSwitchCooldown", "rotp_mih/aging.rate",
 				"rotp_mwp/Settings.spawnBoy2Man", "rotp_mwp/Settings.mobChance", "rotp_bb/bottleSize",
-				"rejojo/Ripples of the Past Reworked.enableTSResolve")) {
+				"rejojo/Ripples of the Past Reworked.enableTSResolve", "Stand settings.puppetOnPlayers")) {
 			entries.add(flag(key, Side.SERVER));
 		}
 		// the interplay file's own order mixes the two kinds
@@ -1924,6 +1925,7 @@ public final class ConfigScreenLogicSmokeTest {
 				Map.entry("goldExperienceLifeformExceptions", "jojo_ripples:gold_experience/special"),
 				Map.entry("goldExperience.lifeformAllowUndead", "jojo_ripples:gold_experience/special"),
 				Map.entry("lifeformReturn.fluids", "jojo_ripples:gold_experience/lifeform_return"),
+				Map.entry("Stand settings.puppetOnPlayers", "jojo_ripples:hierophant_green/special"),
 				Map.entry("phantomMomentLeadTicks", "rotp_zkq:killer_queen/client_display"),
 				Map.entry("timeStopAnimation", "CLIENT/time_stop_client"),
 				Map.entry("rejojo/Ripples of the Past Reworked.enableNewTSIcons", "CLIENT/time_stop_client"),
@@ -1942,6 +1944,7 @@ public final class ConfigScreenLogicSmokeTest {
 			check(alone.get(key).equals(List.of("SERVER/world")), "without its Stand a Stand's core rule stays in World: " + key + " " + alone.get(key));
 		}
 		check(alone.get("phantomMomentLeadTicks").equals(List.of("CLIENT/effects")), "and Killer Queen's lead time in Effects");
+		check(alone.get("Stand settings.puppetOnPlayers").equals(List.of("SERVER/stand")), "and Hierophant Green's in the Stand section");
 	}
 
 	private static void resetAllLeavesAnotherPagesRowsOfASharedGroup() {

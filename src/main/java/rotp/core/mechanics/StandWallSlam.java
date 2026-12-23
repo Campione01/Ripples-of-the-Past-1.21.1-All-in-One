@@ -76,7 +76,8 @@ final class StandWallSlam {
 			};
 			double contact = shape.collide(axis, start.move(-pos.getX(), -pos.getY(), -pos.getZ()), requested);
 			if (contact == requested || Math.abs(contact) > Math.abs(clipped) + EPSILON) return;
-			if (reaction == Reaction.COLLAPSE && !JojoModUtil.canEntityDestroy(level, pos, state, stand)) return;
+			if (reaction == Reaction.COLLAPSE && !(StandBlockBreaking.handsMayBreak(stand, pos)
+					&& JojoModUtil.canEntityDestroy(level, pos, state, stand))) return;
 			if (reaction == Reaction.CHILL && (!target.canFreeze()
 					|| target.getTicksFrozen() >= target.getTicksRequiredToFreeze() - 1)) return;
 			if (reaction == Reaction.BURN && target.fireImmune()) return;

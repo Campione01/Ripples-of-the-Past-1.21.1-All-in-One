@@ -1,6 +1,7 @@
 package rotp.core.powersystem.standpower.slots;
 
 import java.util.Arrays;
+import java.util.List;
 import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
@@ -244,6 +245,11 @@ public class StandSlotHolder implements INBTSerializable<CompoundTag>, TickingEn
 				slots[k - 1].deserializeNBT(provider, slotNbt);
 			}
 		}
+	}
+
+	/** The saved {@link StandPower} of each slot with a Stand in it. */
+	public static List<CompoundTag> savedPowers(CompoundTag savedSlots) {
+		return savedSlots.getList(SLOTS_TAG, Tag.TAG_COMPOUND).stream().map(slot -> (CompoundTag) slot).toList();
 	}
 
 	/**

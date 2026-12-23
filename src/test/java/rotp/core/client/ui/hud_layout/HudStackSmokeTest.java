@@ -346,18 +346,18 @@ public final class HudStackSmokeTest {
 
 		HudFrameState roomy = frame(480, 270);
 		HudBox low = CoreHudLayout.hamonExerciseDone(roomy, 264);
-		HudSpec clock = member("jojo_ripples:sunset_clock", HudStack.MESSAGES, HudTier.PERSISTENT, low);
+		HudSpec staying = member("addon:line", HudStack.MESSAGES, HudTier.PERSISTENT, low);
 		HudSpec lines = member("jojo_ripples:hamon_exercise_done", HudStack.MESSAGES, HudTier.TRANSIENT, low);
-		HudPacker.Result stacked = pack(roomy, List.of(clock, lines));
+		HudPacker.Result stacked = pack(roomy, List.of(staying, lines));
 		check(at(stacked, lines.id()).bottom() == low.y() - 2, "with room under the crosshair the lines still go up by the gap");
 
-		// Rokakaka's hint over a line that ends 10 px under the out-of-breath burst, with no attack indicator: it does not
+		// an add-on's hint over a line that ends 10 px under the out-of-breath burst, with no attack indicator: it does not
 		// rise into the burst while there is a place beside it; lines too wide for one go up into it, short of the crosshair
 		HudBox burst = CoreHudLayout.outOfBreath(roomy);
 		HudBox sign = new HudBox(195, burst.bottom() + 10, 90, 12);
-		HudSpec under = member("jojo_ripples:sunset_clock", HudStack.MESSAGES, HudTier.PERSISTENT, sign);
+		HudSpec under = member("addon:line", HudStack.MESSAGES, HudTier.PERSISTENT, sign);
 		HudBox place = new HudBox(180, sign.y() - 3, 120, 17);
-		HudSpec hint = member("addon:exchange_hint", HudStack.MESSAGES, HudTier.TRANSIENT, place);
+		HudSpec hint = member("addon:hint", HudStack.MESSAGES, HudTier.TRANSIENT, place);
 		HudBox hinted = at(pack(roomy, List.of(under, hint)), hint.id());
 		check(sign.y() - 2 - 17 >= crosshair.bottom() && hinted.equals(place.at(burst.right() + 2, sign.y() - 2 - 17)),
 				"a hint pushed up goes beside the burst and not into it: " + burst + ": " + hinted);
@@ -369,7 +369,7 @@ public final class HudStackSmokeTest {
 	}
 
 	// a top-centre or top-right stack piled down to the crosshair (the owner's 640x400 with three boss bars, TWOH's rows, the
-	// column under them, the eye and Spin's rows) goes aside, the fewest pixels and the right first, to where it ends above
+	// column under them, the eye and an add-on's rows) goes aside, the fewest pixels and the right first, to where it ends above
 	// the crosshair, its attack indicator and what core draws round it; only where no such place is, on under them
 	private static void topMembersGoAsideAboveTheCrosshair() {
 		HudFrameState owner = frame(640, 400).withIndicator(AttackIndicatorStatus.CROSSHAIR);
@@ -596,14 +596,14 @@ public final class HudStackSmokeTest {
 		HudPacker.Result packed = pack(frame, List.of(toggles, eye));
 		check(at(packed, eye.id()).equals(place), "the toggles of the first stack leave a later stack's eye its place: " + at(packed, eye.id()));
 		check(at(packed, toggles.id()).y() == 36 + 1, "and go under it: " + at(packed, toggles.id()));
-		HudSpec clock = member("jojo_ripples:sunset_clock", HudStack.MESSAGES, HudTier.PERSISTENT, new HudBox(60, 340, 90, 9));
+		HudSpec line = member("addon:line", HudStack.MESSAGES, HudTier.PERSISTENT, new HudBox(60, 340, 90, 9));
 		HudSpec training = member("jojo_ripples:hamon_training", HudStack.BOTTOM_LEFT, HudTier.TRANSIENT, new HudBox(7, 330, 109, 55));
-		HudPacker.Result corner = pack(frame, List.of(training, clock));
-		check(at(corner, clock.id()).equals(new HudBox(60, 340, 90, 9)) && at(corner, training.id()).bottom() == 340 - 2,
-				"the corner's lines leave the clock its place: " + at(corner, training.id()));
+		HudPacker.Result corner = pack(frame, List.of(training, line));
+		check(at(corner, line.id()).equals(new HudBox(60, 340, 90, 9)) && at(corner, training.id()).bottom() == 340 - 2,
+				"the corner's lines leave a line that stays its place: " + at(corner, training.id()));
 	}
 
-	// at 480x270 the bars' column ends at 241 and Tomb of the Boom's lines start at 251: under a row that takes them onto the
+	// at 480x270 the bars' column ends at 241 and an add-on's lines start at 251: under a row that takes them onto the
 	// crosshair they go right, beside it, never left over the bars; a bar of the column goes left, never right
 	private static void textColumnsStayOutOfTheBarsColumn() {
 		HudFrameState frame = frame(480, 270).withIndicator(AttackIndicatorStatus.CROSSHAIR);
@@ -729,12 +729,12 @@ public final class HudStackSmokeTest {
 				"the countdown keeps its place beside the skill bar's end: " + at(packed, countdown.id()));
 		HudBox strip = new HudBox(165, 151, 150, 16);
 		HudSpec pairing = member("addon:pairing", HudStack.CROSSHAIR_BELOW, HudTier.TRANSIENT, strip);
-		HudSpec clock = member("jojo_ripples:sunset_clock", HudStack.MESSAGES, HudTier.PERSISTENT, new HudBox(195, 175, 90, 9));
+		HudSpec line = member("addon:line", HudStack.MESSAGES, HudTier.PERSISTENT, new HudBox(195, 175, 90, 9));
 		int foot = HudRefs.crosshairIndicator(frame).bottom();
 		check(at(pack(frame, List.of(pairing)), pairing.id()).equals(strip.at(165, foot + 2)), "alone it goes under the attack indicator");
-		HudBox beside = at(pack(frame, List.of(pairing, clock)), pairing.id());
+		HudBox beside = at(pack(frame, List.of(pairing, line)), pairing.id());
 		check(beside.equals(strip.at(frame.ref(HudRef.CROSSHAIR).right() + 2, 151)),
-				"with the sunset clock under it, beside the crosshair's foot and not on the action bar: " + beside);
+				"with a line under it, beside the crosshair's foot and not on the action bar: " + beside);
 		HudSpec wall = member("addon:wall", HudStack.TOP_RIGHT, HudTier.PERSISTENT, new HudBox(0, 145, 480, 30));
 		check(at(pack(frame, List.of(pairing, wall)), pairing.id()).equals(strip.at(165, 175 + 2)),
 				"with no place beside, where it went down to: " + at(pack(frame, List.of(pairing, wall)), pairing.id()));
@@ -949,6 +949,13 @@ public final class HudStackSmokeTest {
 				"a test asking about the XP slot while it is packed does not pack again: the claimant still takes the slot");
 		HudLayout.beginFrame(frame(640, 400));
 		check(HudLayout.shown(follower.id()) && HudLayout.shown(claimant.id()), "and the next frame packs as well");
+		HudBox box = new HudBox(10, 60, 30, 10);
+		HudLayout.beginFrame(frame(640, 400), true);
+		check(!HudLayout.shown(bar.id()) && !HudLayout.shown(claimant.id()) && !HudLayout.hidesVanillaExperience()
+						&& !HudLayout.place(null, bar.id(), box).shown() && !HudLayout.place(null, "addon:test_unregistered", box).shown(),
+				"under a screen that hides the HUD nothing of ours is drawn, and vanilla's experience bar is back");
+		HudLayout.beginFrame(frame(640, 400));
+		check(HudLayout.shown(bar.id()) && HudLayout.hidesVanillaExperience(), "and all is back with the frame after it");
 	}
 
 	/** A layout test of an add-on that runs on a dedicated server (GameTests), which has no client option classes. */
