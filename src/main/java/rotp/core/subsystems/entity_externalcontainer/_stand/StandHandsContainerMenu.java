@@ -9,6 +9,7 @@ import rotp.core.mixin.container.ContainerMenuInvoker;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_externalcontainer.PlayerExternalContainers;
 import rotp.core.subsystems.entity_externalcontainer.PlayerExternalContainers.MenuConstructor_;
+import rotp.core.subsystems.entity_opencontainer.OpenContainerAsNonPlayer;
 
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.world.Container;
@@ -218,7 +219,10 @@ public class StandHandsContainerMenu extends AbstractContainerMenu {
 				}
 				else {
 					// give the clicked item to the stand
-					if (clickedSlot.mayPickup(player)) {
+					if (!clickedSlot.allowModification(player)) {
+						giveResultToStand(player, clickedSlot);
+					}
+					else {
 						ItemStack movedItem = quickGiveToStand(player, mainContainer, slotId, mouseButton);
 						if (movedItem.isEmpty() && mouseButton == 0 && !isHandLocked(InteractionHand.MAIN_HAND)) {
 							/* couldn't find stand hand slots that are empty or stackable, 
@@ -249,10 +253,7 @@ public class StandHandsContainerMenu extends AbstractContainerMenu {
 			itemPrev = itemInSlot.copy();
 			boolean rightClick = mouseButton == 1;
 			ItemStack itemToMove = rightClick ? itemInSlot.copyWithCount(1) : itemInSlot;
-			// Vanilla may merge into an occupied slot without consulting mayPlace.
-			int first = isHandLocked(InteractionHand.MAIN_HAND) ? 1 : 0;
-			int end = isHandLocked(InteractionHand.OFF_HAND) ? 1 : 2;
-			if (!this.moveItemStackTo(itemToMove, first, end, false)) {
+			if (!moveIntoHands(itemToMove)) {
 				return ItemStack.EMPTY;
 			}
 			if (rightClick) {
@@ -271,6 +272,38 @@ public class StandHandsContainerMenu extends AbstractContainerMenu {
 		}
 
 		return itemPrev;
+	}
+
+	private boolean moveIntoHands(ItemStack stack) {
+		// Vanilla may merge into an occupied slot without consulting mayPlace.
+		int first = isHandLocked(InteractionHand.MAIN_HAND) ? 1 : 0;
+		int end = isHandLocked(InteractionHand.OFF_HAND) ? 1 : 2;
+		return this.moveItemStackTo(stack, first, end, false);
+	}
+
+	private int roomInHands(ItemStack stack) {
+		int room = 0;
+		for (Slot hand : this.slots) {
+			ItemStack held = hand.getItem();
+			if (hand.mayPlace(stack) && (held.isEmpty() || ItemStack.isSameItemSameComponents(held, stack))) {
+				room += Math.max(hand.getMaxStackSize(stack) - held.getCount(), 0);
+			}
+		}
+		return room;
+	}
+
+	/**
+	 * From a slot that only gives out, as the result of an anvil or a trade, the player takes all there is, as with a click
+	 * of their own, and pays for it; the Stand gets it. Without room for all of it in the Stand's hands nothing is taken.
+	 */
+	private void giveResultToStand(Player player, Slot resultSlot) {
+		ItemStack result = resultSlot.getItem();
+		if (roomInHands(result) < result.getCount()) {
+			return;
+		}
+		ItemStack taken = resultSlot.safeTake(result.getCount(), Integer.MAX_VALUE, player);
+		while (!taken.isEmpty() && moveIntoHands(taken)) {}
+		OpenContainerAsNonPlayer.dropAt(standEntity, taken);
 	}
 
 	public boolean quickTakeFromStand(Player player, AbstractContainerMenu mainContainer, int index, int mouseButton) {

@@ -86,8 +86,12 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.npc.WanderingTrader;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.AnvilMenu;
 import net.minecraft.world.inventory.InventoryMenu;
+import net.minecraft.world.inventory.MerchantMenu;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -99,6 +103,8 @@ import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.TridentItem;
+import net.minecraft.world.item.trading.ItemCost;
+import net.minecraft.world.item.trading.MerchantOffer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
@@ -533,6 +539,54 @@ public final class StandItemUseGameTests {
 			}
 		}
 		helper.succeed();
+	}
+
+	@GameTest(template = "empty")
+	public static void aResultGivenToAStandIsPaidForEachTime(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper, "StandResult")) {
+			PlayerExternalContainers menus = PlayerExternalContainers.get(scene.user);
+			int handsId = menus.openMenu(StandHandsContainerMenu.createServerSide(scene.stand), null).orElseThrow();
+			try {
+				scene.user.giveExperienceLevels(5);
+				AnvilMenu anvil = new AnvilMenu(1, scene.user.getInventory());
+				anvil.getSlot(AnvilMenu.INPUT_SLOT).set(new ItemStack(Items.IRON_SWORD));
+				anvil.setItemName("Emerald Splash");
+				ctrlClick(scene, anvil, AnvilMenu.RESULT_SLOT, 2);
+				helper.assertTrue(scene.stand.getMainHandItem().is(Items.IRON_SWORD) && scene.stand.getOffhandItem().isEmpty()
+						&& anvil.getSlot(AnvilMenu.INPUT_SLOT).getItem().isEmpty() && scene.user.experienceLevel == 4,
+						"One sword renamed once costs one level of five; the Stand holds " + scene.stand.getMainHandItem() + " and "
+								+ scene.stand.getOffhandItem() + ", the user has " + scene.user.experienceLevel);
+
+				WanderingTrader trader = EntityType.WANDERING_TRADER.create(scene.level());
+				trader.moveTo(scene.user.position());
+				trader.setTradingPlayer(scene.user);
+				trader.getOffers().clear();
+				trader.getOffers().add(new MerchantOffer(new ItemCost(Items.EMERALD, 2), new ItemStack(Items.ARROW, 4), 9, 0, 0.0F));
+				MerchantMenu trade = new MerchantMenu(2, scene.user.getInventory(), trader);
+				trade.getSlot(0).set(new ItemStack(Items.EMERALD, 5));
+				scene.stand.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.STICK));
+				ctrlClick(scene, trade, 2, 1);
+				helper.assertTrue(trade.getSlot(0).getItem().getCount() == 5 && scene.stand.isHolding(Items.IRON_SWORD)
+						&& scene.stand.isHolding(Items.STICK), "Full hands take nothing, so nothing is paid; left to pay with "
+								+ trade.getSlot(0).getItem());
+				scene.stand.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+				ctrlClick(scene, trade, 2, 3);
+				helper.assertTrue(scene.stand.getMainHandItem().is(Items.ARROW) && scene.stand.getMainHandItem().getCount() == 8
+						&& trade.getSlot(0).getItem().getCount() == 1,
+						"Five emeralds buy four arrows for two of them twice, not a third time; the Stand holds "
+								+ scene.stand.getMainHandItem() + ", left to pay with " + trade.getSlot(0).getItem());
+			}
+			finally {
+				menus.closeMenu(handsId);
+			}
+		}
+		helper.succeed();
+	}
+
+	private static void ctrlClick(Scene scene, AbstractContainerMenu menu, int slot, int times) {
+		for (int click = 0; click < times; click++) {
+			PlayerExternalContainers.click(menu, slot, 0, ModdedContainerClickType.STAND_QUICK_MOVE, scene.user);
+		}
 	}
 
 	@GameTest(template = "empty")
