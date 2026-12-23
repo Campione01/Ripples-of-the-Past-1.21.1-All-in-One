@@ -494,11 +494,11 @@ public final class OutsideContents {
 	 *
 	 * @return what did not fit
 	 */
-	public static List<ItemStack> add(BlockEntity block, List<ItemStack> stacks) {
+	static List<ItemStack> add(BlockEntity block, List<ItemStack> stacks) {
 		return add(new OfBlock(block), stacks);
 	}
 
-	public static List<ItemStack> add(Entity being, List<ItemStack> stacks) {
+	static List<ItemStack> add(Entity being, List<ItemStack> stacks) {
 		return add(new OfBeing(being), stacks);
 	}
 

@@ -21,6 +21,7 @@ import rotp.core.subsystems.history.HistorySettings;
 import rotp.core.subsystems.history.image.AttachmentHistory;
 import rotp.core.subsystems.history.image.EntityImage;
 import rotp.core.subsystems.history.image.EntityImages;
+import rotp.core.subsystems.history.image.LooseStacks;
 import rotp.core.subsystems.history.journal.BlockJournal;
 import rotp.core.subsystems.history.world.LoadedChunks;
 
@@ -32,6 +33,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -229,6 +231,10 @@ public final class PendingWork {
 		CompoundTag current = read(file);
 		StandProofHistory.restoreSlots(saved, current != null ? current : new CompoundTag(), registries);
 		AttachmentHistory.keepPlayerData(saved, current);
+		for (ItemStack stack : LooseStacks.intoInventory(saved, registries)) {
+			LOGGER.warn("World history: offline player {} has no free slot for {}, which was in an open menu at the mark: it is gone",
+					uuid, stack);
+		}
 		if (current != null) {
 			for (String key : KEPT_PLAYER_KEYS) {
 				if (current.contains(key)) {

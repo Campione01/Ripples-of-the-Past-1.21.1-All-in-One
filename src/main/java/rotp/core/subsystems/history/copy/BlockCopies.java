@@ -17,6 +17,7 @@ import rotp.core.mixin.history.AttachmentHolderHistoryAccessor;
 import rotp.core.mixin.history.BlockEntityHistoryAccessor;
 import rotp.core.subsystems.history.apply.AttachmentRestore;
 import rotp.core.subsystems.history.image.AttachmentHistory;
+import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.util.mod.LogOnce;
 
 import net.minecraft.core.BlockPos;
@@ -393,6 +394,17 @@ public final class BlockCopies {
 		return rest.items;
 	}
 
+	/**
+	 * Gives an object those of the stacks that it does not hold already.
+	 *
+	 * @param stacks items proof against Stands that the block held before the object took its place
+	 * @return what it does not take
+	 */
+	public static List<ItemStack> handOn(BlockEntity object, List<ItemStack> stacks, HolderLookup.Provider registries) {
+		return stacks.isEmpty() ? List.of() : OutsideContents.add(object, OutsideContents.beyond(stacks,
+				StandProofHistory.withoutPlace(take(object, registries, false), registries)));
+	}
+
 	private static void settleOwn(BlockEntity object, CompoundTag now, CompoundTag copy, HolderLookup.Provider registries) {
 		AttachmentRestore.restore(object, compound(now, ATTACHMENTS), compound(copy, ATTACHMENTS),
 				data -> ((AttachmentHolderHistoryAccessor) object).jojo_ripples$historyReadAttachments(registries, data), id -> false);
@@ -447,7 +459,7 @@ public final class BlockCopies {
 		}
 	}
 
-	private static void eachStack(Tag tag, ObjIntConsumer<CompoundTag> visit) {
+	static void eachStack(Tag tag, ObjIntConsumer<CompoundTag> visit) {
 		if (tag instanceof CompoundTag compound) {
 			if (ReloadProof.isStack(compound)) {
 				visit.accept(compound, count(compound));

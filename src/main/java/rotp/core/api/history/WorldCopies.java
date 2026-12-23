@@ -9,6 +9,7 @@ import rotp.core.subsystems.history.apply.CopiedBlocks;
 import rotp.core.subsystems.history.copy.BlockCopies;
 import rotp.core.subsystems.history.copy.EntityCopies;
 import rotp.core.subsystems.history.copy.Leftovers;
+import rotp.core.subsystems.history.image.EntityImages;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
@@ -17,6 +18,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.Vec3;
@@ -52,13 +54,29 @@ public final class WorldCopies {
 	/** The block there now; null where the level has no loaded chunk. Nothing in the world changes. */
 	@Nullable
 	public static BlockCopy takeBlock(ServerLevel level, BlockPos pos) {
+		return takeBlock(level, pos, null);
+	}
+
+	/**
+	 * For whoever looks at the same block again and again.
+	 *
+	 * @param last the copy taken there before; null if there is none
+	 * @return that very copy as long as the block and what is in it still say the same
+	 */
+	@Nullable
+	public static BlockCopy takeBlock(ServerLevel level, BlockPos pos, @Nullable BlockCopy last) {
 		LevelChunk chunk = chunk(level, pos);
 		if (chunk == null) {
 			return null;
 		}
 		BlockState state = chunk.getBlockState(pos);
 		CompoundTag data = state.hasBlockEntity() ? BlockCopies.take(chunk, pos) : null;
-		return BlockCopy.of(chunk, pos, state, data, BlockCopies.living(chunk, pos, data));
+		BlockEntity object = BlockCopies.living(chunk, pos, data);
+		if (last != null && last.isStill(pos, state, data, object)) {
+			return last;
+		}
+		// a block entity may hand out what it goes on working with, as a campfire does with its progress
+		return BlockCopy.of(chunk, pos, state, data != null ? data.copy() : null, object);
 	}
 
 	/**
@@ -77,6 +95,9 @@ public final class WorldCopies {
 	 * written, then each gets its block entity, then its contents, and the surroundings are told at the end. One that cannot
 	 * come back is left out ({@link BlockRestore#leftOut}): it stays as it is, or what it held lies there. For a place named
 	 * twice the last copy counts.
+	 *
+	 * <p>Block entities are replaced. A menu of another mod that a player has open near one may go on showing the old one, so
+	 * it is closed and what lies in it goes to the player. A caller who records players closes their menus before that.</p>
 	 */
 	public static BlockRestore prepareBlocks(ServerLevel level, Collection<BlockCopy> copies, ProofItems proofItems) {
 		requireServerThread(level);
@@ -86,13 +107,23 @@ public final class WorldCopies {
 	// ---- beings
 
 	/**
+	 * Whether a history of the world records the entity. Not a player and not a Stand, which have ways of their own; not a
+	 * type that a data pack exempts ({@code jojo_ripples:history_exempt}); and not what the game never saves (a projectile of
+	 * an ability, an effect) unless it is a creature of another mod: that belongs to whoever made it. Asks the type only, so
+	 * on any thread.
+	 */
+	public static boolean isRecorded(Entity entity) {
+		return EntityImages.concerns(entity) && !EntityCopies.isMakers(entity);
+	}
+
+	/**
 	 * The entity as it is now, in its level or as it leaves it. Null for a player, whose saved data is only a part of them,
 	 * and for an entity that fails before it has written even its place.
 	 */
 	@Nullable
 	public static EntityCopy takeEntity(Entity entity) {
 		requireServerThread(entity.level() instanceof ServerLevel level ? level : null);
-		CompoundTag data = entity instanceof Player ? null : EntityCopies.take(entity, true);
+		CompoundTag data = entity instanceof Player ? null : EntityCopies.takeToKeep(entity);
 		return data != null ? EntityCopy.of(data, entity) : null;
 	}
 

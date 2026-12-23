@@ -2,6 +2,7 @@ package rotp.core.subsystems.history.copy;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.ObjIntConsumer;
 
 import javax.annotation.Nullable;
 
@@ -73,13 +74,11 @@ public final class EntityCopies {
 	@Nullable
 	public static CompoundTag take(Entity being, boolean makersToo) {
 		EntityType<?> type = being.getType();
-		boolean neverSaved = !type.canSerialize();
-		if (neverSaved && !(being instanceof LivingEntity && isOfOtherMod(type))) {
-			if (!makersToo) {
-				return null;
-			}
-			neverSaved = false;
+		boolean makers = isMakers(being);
+		if (makers && !makersToo) {
+			return null;
 		}
+		boolean neverSaved = !makers && !type.canSerialize();
 		CompoundTag copy = new CompoundTag();
 		copy.putString(ID, EntityType.getKey(type).toString());
 		Throwable failure = OwnData.write(being, copy);
@@ -110,6 +109,22 @@ public final class EntityCopies {
 		return copy;
 	}
 
+	/**
+	 * Of any being, for whoever keeps the copy as it is. Another mod may hand out what it goes on working with; the game's
+	 * own creatures and ours do not.
+	 */
+	@Nullable
+	public static CompoundTag takeToKeep(Entity being) {
+		CompoundTag copy = take(being, true);
+		return copy != null && isOfOtherMod(EntityType.getKey(being.getType())) ? copy.copy() : copy;
+	}
+
+	/** Whether a being belongs to whoever made it: the game never saves it, and it is no creature of another mod. */
+	public static boolean isMakers(Entity being) {
+		EntityType<?> type = being.getType();
+		return !type.canSerialize() && !(being instanceof LivingEntity && isOfOtherMod(EntityType.getKey(type)));
+	}
+
 	private static void flag(CompoundTag parts, String name, boolean set) {
 		if (set) {
 			parts.putBoolean(name, true);
@@ -120,9 +135,9 @@ public final class EntityCopies {
 		return copy.getCompound(BlockCopies.PARTS).getBoolean(name);
 	}
 
-	private static boolean isOfOtherMod(EntityType<?> type) {
-		String namespace = EntityType.getKey(type).getNamespace();
-		return !namespace.equals(ResourceLocation.DEFAULT_NAMESPACE) && !ForeignMotion.awareMod(namespace);
+	private static boolean isOfOtherMod(@Nullable ResourceLocation type) {
+		return type != null && !type.getNamespace().equals(ResourceLocation.DEFAULT_NAMESPACE)
+				&& !ForeignMotion.awareMod(type.getNamespace());
 	}
 
 	/** Whether a new object read from the copy would lack something. While the being lives, it takes the copy back itself. */
@@ -225,12 +240,23 @@ public final class EntityCopies {
 		ForeignCode.run(() -> makeCommon(being, now, copy, registries), error -> LogOnce.warn(LOGGER, type,
 				"World history: what other mods keep on {} could not be put back", EntityType.getKey(type), error));
 		List<ItemStack> over = new ArrayList<>(makeParts(being, copy));
-		if (!kept.isEmpty()) {
-			CompoundTag after = take(being);
-			over.addAll(OutsideContents.add(being, OutsideContents.beyond(kept,
-					after != null ? StandProofHistory.withoutPlace(after, registries) : List.of())));
-		}
+		over.addAll(handOn(being, kept));
 		return over;
+	}
+
+	/**
+	 * Gives a being those of the stacks that it does not hold already.
+	 *
+	 * @param stacks items proof against Stands that it, or the object in whose place it comes, held before
+	 * @return what it does not take
+	 */
+	public static List<ItemStack> handOn(Entity being, List<ItemStack> stacks) {
+		if (stacks.isEmpty()) {
+			return List.of();
+		}
+		CompoundTag now = take(being, true);
+		return OutsideContents.add(being, OutsideContents.beyond(stacks,
+				now != null ? StandProofHistory.withoutPlace(now, being.registryAccess()) : List.of()));
 	}
 
 	// the game's own load leaves alone what the data does not name
@@ -277,6 +303,21 @@ public final class EntityCopies {
 					+ "shows", EntityType.getKey(type));
 		}
 		return rest.items;
+	}
+
+	/**
+	 * Names what a being holds without reading it. Of the game's own types and ours only what lies in a place for items: a
+	 * trader's offer and the bow an arrow came from are none.
+	 *
+	 * @param visit see {@link BlockCopies#forEachStack}
+	 */
+	public static void forEachStack(CompoundTag copy, ObjIntConsumer<CompoundTag> visit) {
+		if (inParts(copy) || isOfOtherMod(ResourceLocation.tryParse(copy.getString(ID)))) {
+			BlockCopies.forEachStack(copy, visit);
+		}
+		else {
+			StandProofHistory.visitStacks(copy, stack -> BlockCopies.eachStack(stack, visit));
+		}
 	}
 
 	// ---- a copy nothing can be made of
