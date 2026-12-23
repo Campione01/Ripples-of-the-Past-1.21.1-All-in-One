@@ -5,6 +5,7 @@ import java.util.List;
 
 import javax.annotation.Nullable;
 
+import rotp.core.subsystems.history.apply.CopiedBeings;
 import rotp.core.subsystems.history.apply.CopiedBlocks;
 import rotp.core.subsystems.history.copy.BlockCopies;
 import rotp.core.subsystems.history.copy.EntityCopies;
@@ -16,6 +17,7 @@ import net.minecraft.core.SectionPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -107,13 +109,17 @@ public final class WorldCopies {
 	// ---- beings
 
 	/**
-	 * Whether a history of the world records the entity. Not a player and not a Stand, which have ways of their own; not a
-	 * type that a data pack exempts ({@code jojo_ripples:history_exempt}); and not what the game never saves (a projectile of
-	 * an ability, an effect) unless it is a creature of another mod: that belongs to whoever made it. Asks the type only, so
-	 * on any thread.
+	 * Whether a history of the world records the entity. Not a player and not a Stand, which have ways of their own; not one
+	 * a data pack exempts ({@link #isExempt}); and not what the game never saves (a projectile of an ability, an effect)
+	 * unless it is a creature of another mod: that belongs to whoever made it. Asks the type only, so on any thread.
 	 */
 	public static boolean isRecorded(Entity entity) {
 		return EntityImages.concerns(entity) && !EntityCopies.isMakers(entity);
+	}
+
+	/** Whether a data pack keeps the entity's type out of all history ({@code jojo_ripples:history_exempt}): no rewind touches it. */
+	public static boolean isExempt(Entity entity) {
+		return entity.getType().is(EntityImages.EXEMPT);
 	}
 
 	/**
@@ -128,19 +134,35 @@ public final class WorldCopies {
 	}
 
 	/**
-	 * Gives an entity the state of a copy, as {@link Entity#load} does: effects and attachments it got since stay unless the
-	 * caller takes them off before. An entity whose data is not enough takes back what the copy has beside it too, and gives
-	 * up what it got since.
+	 * Gives an entity the state of a copy, and it stays the object it is. Unlike {@link Entity#load} it gives up what it got
+	 * since: effects, attributes, attachments, a name, a lead, what it holds. Its UUID stays, its Stand that is out stays
+	 * out, and one that stopped time holds is held where it stands now. Whom it hunts and rides is no part of a copy.
 	 *
-	 * @return the items of the copy that did not fit into it
+	 * <p>A few types leave something alone when they read data: a lit creeper goes on burning. {@link #putBack} sees to
+	 * that. In its level the entity moves at once, so the chunk of its place in the copy has to be loaded.</p>
+	 *
+	 * @param proofItems with {@link ProofItems#STAY} its attachments that no rewind touches stay too
+	 * @return the items that did not fit into it; the caller lays them ({@link #lay}) once nothing takes the step back
+	 * @throws IllegalArgumentException for a player, and for a copy of another type
 	 */
-	public static List<ItemStack> load(Entity entity, EntityCopy copy) {
-		requireServerThread(entity.level() instanceof ServerLevel level ? level : null);
-		if (EntityCopies.inParts(copy.data())) {
-			return EntityCopies.restore(entity, copy.data());
+	public static List<ItemStack> load(Entity entity, EntityCopy copy, ProofItems proofItems) {
+		requireFor(entity, copy);
+		return CopiedBeings.load(entity, copy, proofItems == ProofItems.STAY);
+	}
+
+	/**
+	 * Puts an entity that is in its level back to a copy: as {@link #load}, but where its type leaves something alone a new
+	 * entity with the same UUID takes its place, with its riders and its seat. Not while its Stand is out. Whoever keeps the
+	 * entity asks for it by its UUID afterwards, or takes it from the answer.
+	 *
+	 * @throws IllegalArgumentException for a player, for a copy of another type, and for an entity that is gone
+	 */
+	public static MadeEntity putBack(Entity entity, EntityCopy copy, ProofItems proofItems) {
+		requireFor(entity, copy);
+		if (entity.isRemoved()) {
+			throw new IllegalArgumentException("For one that is gone there is makeEntity: " + entity);
 		}
-		entity.load(copy.data().copy());
-		return List.of();
+		return CopiedBeings.putBack(entity, copy, proofItems == ProofItems.STAY);
 	}
 
 	/**
@@ -149,21 +171,27 @@ public final class WorldCopies {
 	 * the game never saves whose object is not at hand.
 	 */
 	@Nullable
-	public static MadeEntity makeEntity(ServerLevel level, EntityCopy copy) {
+	public static MadeEntity makeEntity(ServerLevel level, EntityCopy copy, ProofItems proofItems) {
 		requireServerThread(level);
-		Entity object = goneFrom(level, copy);
-		if (object != null) {
-			object.revive();
-			return new MadeEntity(object, EntityCopies.restore(object, copy.data()));
-		}
-		EntityCopies.Made made = EntityCopies.make(copy.data(), level);
-		return made != null ? new MadeEntity(made.being(), made.over()) : null;
+		return CopiedBeings.make(level, copy, proofItems == ProofItems.STAY);
 	}
 
 	/** Whether {@link #makeEntity} would give an entity now. Nothing is left of the trial. */
 	public static boolean canMake(ServerLevel level, EntityCopy copy) {
 		requireServerThread(level);
-		return goneFrom(level, copy) != null || EntityCopies.canMake(copy.data(), level);
+		return CopiedBeings.canMake(level, copy);
+	}
+
+	/**
+	 * Takes an entity that was not there at the mark out of its level. Nothing falls: the record has what it holds or carries
+	 * where it lay then. Not for a player.
+	 */
+	public static void takeOut(Entity entity) {
+		requireServerThread(entity.level() instanceof ServerLevel level ? level : null);
+		if (entity instanceof Player) {
+			throw new IllegalArgumentException("A player is not taken out of the world");
+		}
+		CopiedBeings.takeOut(entity);
 	}
 
 	/** Lays items down where their holder stands or stood; for what did not fit into it. */
@@ -172,12 +200,12 @@ public final class WorldCopies {
 		Leftovers.lay(level, at, stacks);
 	}
 
-	/** One that only left with its chunk or for another level is still somewhere. */
-	@Nullable
-	private static Entity goneFrom(ServerLevel level, EntityCopy copy) {
-		Entity object = copy.object();
-		Entity.RemovalReason reason = object != null ? object.getRemovalReason() : null;
-		return reason != null && reason.shouldDestroy() && object.level() == level ? object : null;
+	private static void requireFor(Entity entity, EntityCopy copy) {
+		requireServerThread(entity.level() instanceof ServerLevel level ? level : null);
+		String type = EntityType.getKey(entity.getType()).toString();
+		if (entity instanceof Player || !type.equals(copy.data().getString("id"))) {
+			throw new IllegalArgumentException("Not a copy of " + type + ": " + copy.data().getString("id"));
+		}
 	}
 
 	@Nullable

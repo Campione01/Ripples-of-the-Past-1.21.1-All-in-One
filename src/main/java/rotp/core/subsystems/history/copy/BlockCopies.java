@@ -234,6 +234,10 @@ public final class BlockCopies {
 		}
 		CompoundTag parts = copy.getCompound(PARTS);
 		BlockEntity known = belongs(living, place, type) ? living : belongs(present, place, type) ? present : null;
+		if (known != null && known != present && place.proofItemsStay() && !place.alone()
+				&& !OutsideContents.letGoOfProofItems(known, place.registries())) {
+			known = belongs(present, place, type) ? present : null;
+		}
 		if (known != null && known != present && copy.equals(take(known, place.registries(), place.alone()))) {
 			return new Made(known, false);
 		}

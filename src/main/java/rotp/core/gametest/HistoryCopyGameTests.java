@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -32,6 +33,7 @@ import rotp.core.gametest.HistoryDoubles.BoxFault;
 import rotp.core.gametest.HistoryDoubles.BoxMenu;
 import rotp.core.gametest.HistoryDoubles.Creature;
 import rotp.core.gametest.HistoryDoubles.CreatureFault;
+import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.subsystems.history.copy.HistorySurvey.Way;
 import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.subsystems.history.world.LoadedChunks;
@@ -44,6 +46,7 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Clearable;
@@ -53,8 +56,12 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Pig;
+import net.minecraft.world.entity.animal.horse.Donkey;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.monster.Creeper;
+import net.minecraft.world.entity.vehicle.ChestBoat;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -485,6 +492,18 @@ public final class HistoryCopyGameTests {
 		putBack(helper, level, between, ProofItems.GO_BACK);
 		helper.assertTrue(count(level, box, Items.ECHO_SHARD) == 1 && count(level, chest, Items.ECHO_SHARD) == 1
 				&& lying(scene) == 0, "a proof item did not go back with the rest: " + contents(level, box));
+
+		// one that can only come back as itself still has in hand what others picked up since
+		Creature creature = creature(level, CreatureFault.SAVING_THROWS, scene.at(4, 2, 3));
+		creature.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.ECHO_SHARD));
+		EntityCopy copy = WorldCopies.takeEntity(creature);
+		creature.discard();
+		boolean empty = WorldCopies.makeEntity(level, copy, ProofItems.STAY).entity() == creature
+				&& creature.getOffhandItem().isEmpty() && creature.getMainHandItem().is(Items.IRON_SWORD);
+		creature.discard();
+		helper.assertTrue(empty && WorldCopies.makeEntity(level, copy, ProofItems.GO_BACK).entity() == creature
+				&& creature.getOffhandItem().is(Items.ECHO_SHARD), "a creature came back with a proof item that somebody has, or "
+						+ "without the one that goes back with it: " + empty + ", " + creature.getOffhandItem());
 		helper.succeed();
 	}
 
@@ -592,13 +611,13 @@ public final class HistoryCopyGameTests {
 			creature.setCustomName(Component.literal("live"));
 			creature.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
 			creature.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, MobEffectInstance.INFINITE_DURATION));
-			note(wrong, WorldCopies.load(creature, copy).isEmpty() && look(creature).equals(look),
+			note(wrong, WorldCopies.load(creature, copy, ProofItems.STAY).isEmpty() && look(creature).equals(look),
 					fault + " changed is " + look(creature));
 
 			creature.kill();
 			creature.remove(Entity.RemovalReason.KILLED);
 			note(wrong, WorldCopies.canMake(level, copy) && creature.isRemoved(), fault + " killed cannot come back");
-			MadeEntity made = WorldCopies.makeEntity(level, copy);
+			MadeEntity made = WorldCopies.makeEntity(level, copy, ProofItems.STAY);
 			if (made == null) {
 				wrong.add(fault + " killed did not come back");
 				continue;
@@ -612,6 +631,73 @@ public final class HistoryCopyGameTests {
 		Pig pig = helper.spawnWithNoFreeWill(EntityType.PIG, new BlockPos(2, 2, 3));
 		note(wrong, WorldCopies.takeEntity(pig).way() == CopyWay.WHOLE, "a pig is saved whole");
 		note(wrong, WorldCopies.takeEntity(helper.makeMockPlayer(GameType.SURVIVAL)) == null, "a player is taken as an entity");
+		helper.assertTrue(wrong.isEmpty(), wrong.toString());
+		helper.succeed();
+	}
+
+	// The game's own reading only adds to what is there: what a being got since its copy has to come off it, and nothing of
+	// that may fall. Where its type leaves something alone for good, a new one takes its place and its rider's.
+	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "single_creatures")
+	public static void aBeingGivesUpWhatItGotSinceItsCopy(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerLevel level = scene.level;
+		List<String> wrong = new ArrayList<>();
+		Donkey donkey = helper.spawnWithNoFreeWill(EntityType.DONKEY, new BlockPos(1, 2, 1));
+		donkey.getSlot(499).set(new ItemStack(Items.CHEST));
+		donkey.getInventory().setItem(1, new ItemStack(Items.DIAMOND, 5));
+		donkey.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, MobEffectInstance.INFINITE_DURATION));
+		donkey.setHealth(6.0F);
+		EntityCopy copy = WorldCopies.takeEntity(donkey);
+		donkey.equipSaddle(new ItemStack(Items.SADDLE), null);
+		donkey.getInventory().setItem(1, ItemStack.EMPTY);
+		donkey.getInventory().setItem(3, new ItemStack(Items.GOLD_INGOT, 3));
+		donkey.removeAllEffects();
+		donkey.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, MobEffectInstance.INFINITE_DURATION));
+		donkey.setHealth(15.0F);
+		donkey.setCustomName(Component.literal("live"));
+		donkey.addTag("live");
+		donkey.getPersistentData().putBoolean("live", true);
+		donkey.setLeashedTo(scene.player(2.5, 2.0, 1.5), true);
+		boolean fits = WorldCopies.load(donkey, copy, ProofItems.STAY).isEmpty();
+		CompoundTag now = WorldCopies.takeEntity(donkey).data();
+		for (String name : List.of("Items", "SaddleItem", "active_effects", "Health", "CustomName", "Tags", "NeoForgeData",
+				"leash")) {
+			note(wrong, Objects.equals(now.get(name), copy.data().get(name)), "the donkey's " + name + " is " + now.get(name)
+					+ " and not " + copy.data().get(name));
+		}
+		note(wrong, fits && !donkey.getAttribute(Attributes.MOVEMENT_SPEED).hasModifier(
+				ResourceLocation.withDefaultNamespace("effect.speed")), "the donkey is still fast, or something did not fit into it");
+
+		Creeper creeper = helper.spawnWithNoFreeWill(EntityType.CREEPER, new BlockPos(3, 2, 1));
+		Pig rider = helper.spawnWithNoFreeWill(EntityType.PIG, new BlockPos(3, 3, 1));
+		rider.startRiding(creeper, true);
+		EntityCopy calm = WorldCopies.takeEntity(creeper);
+		creeper.ignite();
+		MadeEntity back = WorldCopies.putBack(creeper, calm, ProofItems.STAY);
+		note(wrong, creeper.isRemoved() && back.entity() instanceof Creeper other && !other.isIgnited()
+				&& level.getEntity(creeper.getUUID()) == other && rider.getVehicle() == other, "the creeper goes on burning: "
+						+ back.entity());
+		note(wrong, WorldCopies.putBack(donkey, copy, ProofItems.STAY).entity() == donkey, "a donkey was replaced without need");
+
+		// saved in stopped time, and free now
+		rider.setNoAi(true);
+		rider.setData(ModDataAttachmentTypes.TIME_STOP_PREV_NO_AI.get(), false);
+		EntityCopy stopped = WorldCopies.takeEntity(rider);
+		rider.setNoAi(false);
+		rider.removeData(ModDataAttachmentTypes.TIME_STOP_PREV_NO_AI.get());
+		WorldCopies.load(rider, stopped, ProofItems.STAY);
+		note(wrong, !rider.isNoAi() && !rider.hasData(ModDataAttachmentTypes.TIME_STOP_PREV_NO_AI.get()),
+				"a pig has to stand still in a stop that is over");
+
+		ChestBoat boat = new ChestBoat(level, scene.at(3, 2, 3).getX(), scene.at(3, 2, 3).getY(), scene.at(3, 2, 3).getZ());
+		boat.setItem(0, new ItemStack(Items.EMERALD, 4));
+		level.addFreshEntity(boat);
+		EntityCopy laden = WorldCopies.takeEntity(boat);
+		WorldCopies.takeOut(boat);
+		note(wrong, boat.isRemoved() && lying(scene) == 0, "what is taken out lets " + lying(scene) + " items fall");
+		MadeEntity again = WorldCopies.makeEntity(level, laden, ProofItems.STAY);
+		note(wrong, level.addFreshEntity(again.entity()) && again.entity() instanceof ChestBoat made
+				&& made.getItem(0).getCount() == 4, "the boat came back without what lay in it");
 		helper.assertTrue(wrong.isEmpty(), wrong.toString());
 		helper.succeed();
 	}

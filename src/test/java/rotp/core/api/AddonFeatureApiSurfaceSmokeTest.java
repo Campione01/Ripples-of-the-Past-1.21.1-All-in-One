@@ -278,14 +278,21 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		String copies = "rotp.core.api.history.WorldCopies";
 		String level = "net.minecraft.server.level.ServerLevel";
 		String proofItems = "rotp.core.api.history.ProofItems";
+		String being = "net.minecraft.world.entity.Entity";
+		String copyOfBeing = "rotp.core.api.history.EntityCopy";
 		for (Method method : new Method[] {
 				find(copies, "takeBlock", level, "net.minecraft.core.BlockPos"),
+				find(copies, "takeBlock", level, "net.minecraft.core.BlockPos", "rotp.core.api.history.BlockCopy"),
 				find(copies, "returnable", level, java.util.Collection.class, proofItems),
 				find(copies, "prepareBlocks", level, java.util.Collection.class, proofItems),
-				find(copies, "takeEntity", "net.minecraft.world.entity.Entity"),
-				find(copies, "load", "net.minecraft.world.entity.Entity", "rotp.core.api.history.EntityCopy"),
-				find(copies, "makeEntity", level, "rotp.core.api.history.EntityCopy"),
-				find(copies, "canMake", level, "rotp.core.api.history.EntityCopy"),
+				find(copies, "isRecorded", being),
+				find(copies, "isExempt", being),
+				find(copies, "takeEntity", being),
+				find(copies, "load", being, copyOfBeing, proofItems),
+				find(copies, "putBack", being, copyOfBeing, proofItems),
+				find(copies, "makeEntity", level, copyOfBeing, proofItems),
+				find(copies, "canMake", level, copyOfBeing),
+				find(copies, "takeOut", being),
 				find(copies, "lay", level, "net.minecraft.world.phys.Vec3", java.util.List.class) }) {
 			check(Modifier.isPublic(method.getModifiers()) && Modifier.isStatic(method.getModifiers()),
 					copies + "#" + method.getName() + " must stay public static");
