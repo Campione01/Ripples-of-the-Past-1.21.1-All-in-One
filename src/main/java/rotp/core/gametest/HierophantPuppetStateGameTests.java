@@ -1,5 +1,6 @@
 package rotp.core.gametest;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiConsumer;
 
@@ -12,6 +13,9 @@ import rotp.core.subsystems.entity_puppetcontrol.mob.SteeredMob;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket;
+import net.minecraft.server.level.ServerEntity;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -34,8 +38,20 @@ public final class HierophantPuppetStateGameTests {
 
 	@GameTest(template = "empty", timeoutTicks = 140)
 	public static void theKeyLetsAPuppetGoUnharmed(GameTestHelper helper) {
-		leaves(helper, 400, "The key", null, true, (scene, cow) -> scene.pressPuppetKey(null), (scene, cow) ->
-				helper.assertTrue(cow.getHealth() == cow.getMaxHealth(), "Let go, the cow was hurt to " + cow.getHealth()));
+		List<Packet<?>> told = new ArrayList<>();
+		ServerEntity[] tracker = new ServerEntity[1];
+		leaves(helper, 400, "The key", null, true, (scene, cow) -> {
+			tracker[0] = new ServerEntity(scene.ground.level, cow, 1, false, told::add);
+			tracker[0].sendChanges();
+			told.clear();
+			scene.pressPuppetKey(null);
+		}, (scene, cow) -> {
+			helper.assertTrue(cow.getHealth() == cow.getMaxHealth(), "Let go, the cow was hurt to " + cow.getHealth());
+			// its guide's client left out the steps told meanwhile and cannot count on from them
+			tracker[0].sendChanges();
+			helper.assertTrue(told.stream().anyMatch(ClientboundTeleportEntityPacket.class::isInstance),
+					"Let go, the cow's whole place must be told and not its next step; told " + told);
+		});
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 140)
