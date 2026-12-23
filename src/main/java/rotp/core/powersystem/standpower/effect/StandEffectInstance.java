@@ -14,6 +14,7 @@ import rotp.core.entityattachment.custom_effect.TrEntityCustomEffectsPacket;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
+import rotp.core.api.history.MadeOf;
 import rotp.core.api.power.PowerAbilityScope;
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
@@ -162,6 +163,17 @@ public abstract class StandEffectInstance extends EntityCustomEffect {
 
 	public UUID getTargetUUID() {
 		return targetUUID;
+	}
+
+	/**
+	 * What its target was made of, while only this effect has it: it would be gone for good if the target vanished without
+	 * dying, as when a place goes back to before it was made. Its user is given it then. Server side.
+	 *
+	 * @return null for none
+	 */
+	@Nullable
+	public MadeOf targetMadeOf() {
+		return null;
 	}
 
 	private boolean deniedBeforeStart;

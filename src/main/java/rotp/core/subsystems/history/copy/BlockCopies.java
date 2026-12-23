@@ -19,6 +19,7 @@ import rotp.core.mixin.history.BlockEntityHistoryAccessor;
 import rotp.core.subsystems.history.apply.AttachmentRestore;
 import rotp.core.subsystems.history.image.AttachmentHistory;
 import rotp.core.subsystems.history.image.SavedStack;
+import rotp.core.subsystems.history.image.ShownItems;
 import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.util.mod.LogOnce;
 
@@ -480,15 +481,16 @@ public final class BlockCopies {
 	}
 
 	/**
-	 * Names everything a copy holds without reading it.
+	 * Names everything a copy holds without reading it; what it only shows ({@link ShownItems}) is not among it.
 	 *
 	 * @param visit gets a stack's saved data, whose own count may be another, and how many there are of it
 	 */
 	public static void forEachStack(CompoundTag copy, ObjIntConsumer<CompoundTag> visit) {
-		if (inParts(copy) && OutsideContents.forEachStack(copy.getCompound(PARTS), visit)) {
+		List<String> held = ShownItems.heldIn(copy);
+		if (!held.isEmpty() && inParts(copy) && OutsideContents.forEachStack(copy.getCompound(PARTS), visit)) {
 			return;
 		}
-		for (String key : copy.getAllKeys()) {
+		for (String key : held) {
 			if (Loss.isContent(key) && !key.equals(COMPONENTS)) {
 				eachStack(copy.get(key), visit);
 			}
@@ -501,7 +503,7 @@ public final class BlockCopies {
 				visit.accept(compound, SavedStack.count(compound));
 			}
 			else {
-				compound.getAllKeys().forEach(key -> eachStack(compound.get(key), visit));
+				ShownItems.heldIn(compound).forEach(key -> eachStack(compound.get(key), visit));
 			}
 		}
 		else if (tag instanceof ListTag list) {
@@ -517,7 +519,7 @@ public final class BlockCopies {
 				into.add(stack);
 				return;
 			}
-			for (String key : compound.getAllKeys()) {
+			for (String key : ShownItems.heldIn(compound)) {
 				collectItems(compound.get(key), registries, into);
 			}
 		}

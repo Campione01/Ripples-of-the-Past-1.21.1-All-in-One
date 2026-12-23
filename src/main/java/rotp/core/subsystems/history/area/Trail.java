@@ -40,6 +40,9 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.level.BlockEventData;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
@@ -67,9 +70,14 @@ final class Trail implements BlockJournal.Source {
 	private static final int SPARE_TICKS = 100;
 	/** For everything that is kept, about. */
 	private static final long MOST_BYTES = 128L << 20;
-	/** About how many blocks are read for chunks that are new, and how many that have reported nothing, in one go. */
+	/** About how many blocks are read in one go for chunks that are new. */
 	private static final int NEW_BLOCKS_READ = 100;
-	private static final int QUIET_BLOCKS_READ = 32;
+	/**
+	 * And of those that have reported nothing: a block that ticks may have changed all the same, as a furnace burns without
+	 * a word. Where there are more of them they take turns.
+	 */
+	private static final int QUIET_MACHINES_READ = 64;
+	private static final int QUIET_BLOCKS_READ = 16;
 
 	private static final Map<ResourceLocation, AreaMemory.Need> NEEDS = new ConcurrentHashMap<>();
 	private static final Set<ResourceLocation> FAILED_NEEDS = ConcurrentHashMap.newKeySet();
@@ -84,6 +92,21 @@ final class Trail implements BlockJournal.Source {
 		}
 	}
 
+	/** Somebody as they were at the end of a tick, in the trail's own count. */
+	record Sighting(long tick, TrailMoment.Being being) {}
+
+	/** A time between two looks: after the end of one tick and no later than the end of another, in the trail's own count. */
+	record Span(long after, long until) implements Comparable<Span> {
+		boolean meets(Span other) {
+			return after < other.until && other.after < until;
+		}
+
+		@Override
+		public int compareTo(Span other) {
+			return until != other.until ? Long.compare(until, other.until) : Long.compare(after, other.after);
+		}
+	}
+
 	/** Somebody around whom the past is kept. */
 	private static final class Follower {
 		/** The tick of each second that is theirs, so that not all players cost their time at once. */
@@ -94,7 +117,9 @@ final class Trail implements BlockJournal.Source {
 		private int beatTicks = SECOND_TICKS;
 		private int beats;
 		private final long[] lastNanos = new long[3];
-		private int blockEntities;
+		/** How many blocks around them hold something and tick, and how many hold something and do not. */
+		private int machines;
+		private int stores;
 		private long restsUntil;
 		private boolean tooMuch;
 
@@ -141,6 +166,13 @@ final class Trail implements BlockJournal.Source {
 			tooMuch = tooMuchThere;
 			beatTicks = SECOND_TICKS;
 			Arrays.fill(lastNanos, 0L);
+		}
+
+		/** Of so many blocks those whose turn it is, about as many as are read in one go. */
+		LongPredicate turnOf(int blocks, int readInOneGo) {
+			int turns = 1 + blocks / readInOneGo;
+			int turn = beats % turns;
+			return pos -> Long.remainderUnsigned(HashCommon.mix(pos), turns) == turn;
 		}
 
 		/** The quickest of the last few counts: a pause of the whole server is not theirs. */
@@ -294,11 +326,11 @@ final class Trail implements BlockJournal.Source {
 		ServerLevel level = player.serverLevel();
 		follower.follow(player, follower.memory);
 		Long2ObjectMap<TrailChunk> known = chunks.computeIfAbsent(level.dimension(), key -> new Long2ObjectOpenHashMap<>());
-		int turns = 1 + follower.blockEntities / QUIET_BLOCKS_READ;
-		int turn = follower.beats % turns;
-		LongPredicate alsoRead = pos -> Long.remainderUnsigned(HashCommon.mix(pos), turns) == turn;
+		LongPredicate machines = follower.turnOf(follower.machines, QUIET_MACHINES_READ);
+		LongPredicate stores = follower.turnOf(follower.stores, QUIET_BLOCKS_READ);
 		Collection<BlockEventData> events = DueTicks.events(level);
-		follower.blockEntities = 0;
+		follower.machines = 0;
+		follower.stores = 0;
 		int newRead = 0;
 		boolean changed = false;
 		for (ChunkPos pos : follower.nearestFirst()) {
@@ -323,9 +355,10 @@ final class Trail implements BlockJournal.Source {
 			chunk.keepTicks = Math.max(chunk.keepTicks, follower.keepTicks());
 			// another player beside them may have had their beat in this very tick
 			if (chunk.newestTick() < ticks) {
-				chunk.remember(ticks, alsoRead, events);
+				chunk.remember(ticks, machines, stores, events);
 			}
-			follower.blockEntities += chunk.blockEntities();
+			follower.machines += chunk.machines();
+			follower.stores += chunk.stores();
 		}
 		if (changed) {
 			coverChanged();
@@ -403,12 +436,39 @@ final class Trail implements BlockJournal.Source {
 		}
 	}
 
-	void entityJoined(Entity entity, boolean fromDisk) {
-		comings.joined(tickInProgress(), entity, fromDisk, chunk -> find(entity.level().dimension(), chunk) != null);
+	/** @param ownWork whether the history put it there */
+	void entityJoined(Entity entity, boolean fromDisk, boolean ownWork) {
+		comings.joined(tickInProgress(), entity, fromDisk, ownWork, chunk -> find(entity.level().dimension(), chunk) != null);
 	}
 
 	void entityLeft(Entity entity) {
 		comings.left(tickInProgress(), entity, chunk -> find(entity.level().dimension(), chunk) != null);
+	}
+
+	void dropped(Entity from, Collection<ItemEntity> items) {
+		comings.dropped(from, items);
+	}
+
+	void turned(Entity from, Entity into) {
+		if (find(from.level().dimension(), ChunkPos.asLong(TrailMoment.standsAt(from))) != null) {
+			comings.turned(tickInProgress(), from, into);
+		}
+	}
+
+	void wentIntoHive(ResourceKey<Level> dimension, BlockPos hive, Entity bee, CustomData data) {
+		if (find(dimension, ChunkPos.asLong(hive)) != null) {
+			comings.wentIntoHive(tickInProgress(), dimension, hive, bee, data);
+		}
+	}
+
+	void cameOutOfHive(ResourceKey<Level> dimension, BlockPos hive, Entity bee, CustomData data) {
+		if (find(dimension, ChunkPos.asLong(hive)) != null) {
+			comings.cameOutOfHive(tickInProgress(), dimension, hive, bee, data);
+		}
+	}
+
+	void exchanged(ServerPlayer player, List<ItemStack> got, List<ItemStack> given) {
+		comings.exchanged(tickInProgress(), player, got, given);
 	}
 
 	@Override
@@ -502,9 +562,33 @@ final class Trail implements BlockJournal.Source {
 				? place.stream().map(chunk -> new Past(chunk, chunk.numberOf(tick))).toList() : null;
 	}
 
-	/** What happened to creatures and things after the moment of a tick. */
-	Map<UUID, ComingsAndGoings.Since> comingsAfter(ServerLevel level, long tick) {
-		return comings.after(level.dimension(), tick);
+	/** What happened to creatures and things. */
+	ComingsAndGoings comings() {
+		return comings;
+	}
+
+	/**
+	 * The players of a level, or its creatures and things, as they were seen at the end of a tick and since, each in the
+	 * order of time. Who was in no remembered chunk at a moment was not seen then.
+	 */
+	Map<UUID, List<Sighting>> seenSince(ServerLevel level, long tick, boolean players) {
+		Map<UUID, List<Sighting>> seen = new HashMap<>();
+		Long2ObjectMap<TrailChunk> known = chunks.get(level.dimension());
+		if (known == null) {
+			return seen;
+		}
+		for (TrailChunk chunk : known.values()) {
+			for (int number = chunk.momentCount() - 1; number >= 0 && chunk.moment(number).tick >= tick; number--) {
+				TrailMoment moment = chunk.moment(number);
+				for (TrailMoment.Being being : moment.beings) {
+					if (being.isPlayer() == players) {
+						seen.computeIfAbsent(being.uuid(), uuid -> new ArrayList<>()).add(new Sighting(moment.tick, being));
+					}
+				}
+			}
+		}
+		seen.values().forEach(sightings -> sightings.sort(Comparator.comparingLong(Sighting::tick)));
+		return seen;
 	}
 
 	/** Whether nothing is kept around there because it took too long. */

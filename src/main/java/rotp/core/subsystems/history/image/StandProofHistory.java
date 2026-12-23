@@ -41,8 +41,6 @@ public final class StandProofHistory {
 	static final List<String> EQUIPMENT = List.of("HandItems", "ArmorItems");
 	static final List<String> SINGLE = List.of("Item", "RecordItem", "item", "body_armor_item", "SaddleItem", "Book",
 			"ArmorItem", "DecorItem");
-	/** The game names these stacks, but they are no items: a trader's offers, the bow an arrow came from. */
-	private static final List<String> NOT_HELD = List.of("Offers", "weapon");
 	static final String BACKPACK = "jojo_ripples:creature_backpack";
 	/**
 	 * Entity types of other mods that are nothing but an item out of everybody's hands, as an item entity is, with its stack
@@ -196,7 +194,7 @@ public final class StandProofHistory {
 		return stacks;
 	}
 
-	/** Whether an entry of saved data is no matter of a form of its own: its slots are known here, or nobody holds it. */
+	/** Whether an entry of saved data is no matter of a form of its own: its slots are known here. */
 	static boolean knowsPlace(String key, Tag value) {
 		if (SINGLE.contains(key) && value instanceof CompoundTag stack) {
 			return isStackOrEmpty(stack);
@@ -204,7 +202,7 @@ public final class StandProofHistory {
 		if ((SLOTTED.contains(key) || EQUIPMENT.contains(key)) && value instanceof ListTag list) {
 			return list.stream().allMatch(StandProofHistory::isStackOrEmpty);
 		}
-		return key.equals(AttachmentHolder.ATTACHMENTS_NBT_KEY) || key.equals(BlockCopies.PARTS) || NOT_HELD.contains(key);
+		return key.equals(AttachmentHolder.ATTACHMENTS_NBT_KEY) || key.equals(BlockCopies.PARTS);
 	}
 
 	static boolean knowsAttachment(String id, Tag value) {
@@ -216,8 +214,11 @@ public final class StandProofHistory {
 		return tag instanceof CompoundTag stack && (stack.isEmpty() || stack.contains("id", Tag.TAG_STRING));
 	}
 
-	/** Visits the stacks in the places that this class knows. */
+	/** Visits the stacks in the places that this class knows; none of a being that only shows an item. */
 	public static void visitStacks(CompoundTag saved, Consumer<CompoundTag> visit) {
+		if (ShownItems.isPicture(saved)) {
+			return;
+		}
 		Consumer<Tag> place = tag -> {
 			if (tag instanceof CompoundTag stack && stack.contains("id", Tag.TAG_STRING)) {
 				visit.accept(stack);
@@ -234,6 +235,13 @@ public final class StandProofHistory {
 		}
 		saved.getCompound(AttachmentHolder.ATTACHMENTS_NBT_KEY).getCompound(BACKPACK)
 				.getList("Items", Tag.TAG_COMPOUND).forEach(place);
+	}
+
+	/** Visits whatever else is attached to a creature or thing and may hold stacks. */
+	public static void visitAttached(CompoundTag saved, Consumer<Tag> visit) {
+		CompoundTag attachments = saved.getCompound(AttachmentHolder.ATTACHMENTS_NBT_KEY);
+		ShownItems.heldIn(attachments).stream().filter(id -> !id.equals(BACKPACK))
+				.forEach(id -> visit.accept(attachments.get(id)));
 	}
 
 	/**

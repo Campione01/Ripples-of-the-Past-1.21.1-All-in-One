@@ -32,7 +32,7 @@ final class AreaContents {
 	/** The names under which the game, its older versions and other mods save how much there is of a stack or a fluid. */
 	private static final List<String> AMOUNT_TAGS = List.of("count", "Count", "amount");
 	/** In the saved data of a hive, those inside; the game keeps the name to itself. */
-	private static final String BEES_TAG = "bees";
+	static final String BEES_TAG = "bees";
 	/** In the saved data of a furnace, what it has smelted since somebody last took the experience for it. */
 	private static final String SMELTED_TAG = "RecipesUsed";
 

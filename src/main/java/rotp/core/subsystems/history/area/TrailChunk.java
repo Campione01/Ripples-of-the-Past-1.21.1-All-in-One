@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.LongPredicate;
 
+import javax.annotation.Nullable;
+
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
@@ -24,6 +26,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.BlockEventData;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 
@@ -33,6 +36,11 @@ import net.minecraft.world.level.chunk.LevelChunk;
  * with each moment, equal images once. Server thread only.
  */
 final class TrailChunk {
+	/** @param pos packed; what it held of a kind before that time and after it, null for nothing */
+	interface Changed<T> {
+		void in(Trail.Span span, long pos, @Nullable T before, @Nullable T after);
+	}
+
 	final LevelChunk chunk;
 	/** How far back somebody has asked for, in ticks. */
 	long keepTicks;
@@ -45,6 +53,8 @@ final class TrailChunk {
 	/** What the blocks held at the oldest moment and what they held at the newest, by packed position. */
 	private final Long2ObjectOpenHashMap<TagBytes> oldestData = new Long2ObjectOpenHashMap<>();
 	private final Long2ObjectOpenHashMap<TagBytes> newestData = new Long2ObjectOpenHashMap<>();
+	/** Which of these tick by themselves. */
+	private final LongOpenHashSet ticking = new LongOpenHashSet();
 	private long bytes;
 
 	/** Reads what every block of the chunk holds; its first moment follows in the same tick. */
@@ -70,8 +80,14 @@ final class TrailChunk {
 		reported.add(pos.asLong());
 	}
 
-	int blockEntities() {
-		return newestData.size();
+	/** How many blocks hold something and tick. */
+	int machines() {
+		return ticking.size();
+	}
+
+	/** How many blocks hold something and do not tick. */
+	int stores() {
+		return newestData.size() - ticking.size();
 	}
 
 	/** What it takes in memory, about, without the images. */
@@ -84,17 +100,18 @@ final class TrailChunk {
 	/**
 	 * Keeps the present as one more moment.
 	 *
-	 * @param alsoRead which blocks' contents, by packed position, are looked at although nothing reported a change
+	 * @param machines which of the blocks that tick, by packed position, are looked at although they reported no change
+	 * @param stores   the same for those that do not tick
 	 * @param events   the block events queued in the whole level
 	 */
-	void remember(long tick, LongPredicate alsoRead, Collection<BlockEventData> events) {
+	void remember(long tick, LongPredicate machines, LongPredicate stores, Collection<BlockEventData> events) {
 		ServerLevel level = level();
 		LongSet toRead = new LongOpenHashSet(reported);
 		reported.clear();
 		// what they all held at the first moment was read a moment ago
 		if (!moments.isEmpty()) {
 			for (long known : newestData.keySet()) {
-				if (alsoRead.test(known)) {
+				if ((ticking.contains(known) ? machines : stores).test(known)) {
 					toRead.add(known);
 				}
 			}
@@ -134,12 +151,24 @@ final class TrailChunk {
 		}
 		if (now == null) {
 			newestData.remove(packed);
+			ticking.remove(packed);
 			into.put(packed, null);
 			return;
 		}
 		TagBytes kept = images.retain(now);
 		newestData.put(packed, kept);
 		into.put(packed, kept);
+		if (ticks(pos)) {
+			ticking.add(packed);
+		}
+		else {
+			ticking.remove(packed);
+		}
+	}
+
+	private boolean ticks(BlockPos pos) {
+		BlockEntity block = chunk.getBlockEntity(pos, LevelChunk.EntityCreationType.CHECK);
+		return block != null && chunk.getBlockState(pos).getTicker(level(), block.getType()) != null;
 	}
 
 	private List<TrailMoment.Being> beings(ServerLevel level) {
@@ -199,6 +228,7 @@ final class TrailChunk {
 		moments.clear();
 		oldestData.clear();
 		newestData.clear();
+		ticking.clear();
 		reported.clear();
 		changed.clear();
 		bytes = 0L;
@@ -262,6 +292,51 @@ final class TrailChunk {
 			}
 		}
 		return positions;
+	}
+
+	/**
+	 * Visits every change of a cell since a moment, the latest first.
+	 *
+	 * @param now the tick in progress
+	 */
+	void cellsSince(int number, long now, Changed<BlockState> visit) {
+		Int2ObjectMap<BlockState> later = new Int2ObjectOpenHashMap<>();
+		Trail.Span sinceNewest = new Trail.Span(newestTick(), now);
+		for (Int2ObjectMap.Entry<BlockState> entry : changed.entries()) {
+			visitCell(sinceNewest, entry.getIntKey(), entry.getValue(), later, visit);
+		}
+		for (int step = moments.size() - 1; step > number; step--) {
+			TrailMoment moment = moments.get(step);
+			Trail.Span span = new Trail.Span(moments.get(step - 1).tick, moment.tick);
+			for (int index = 0; index < moment.cellCount(); index++) {
+				visitCell(span, moment.cell(index), moment.before(index), later, visit);
+			}
+		}
+	}
+
+	private void visitCell(Trail.Span span, int cell, BlockState before, Int2ObjectMap<BlockState> later,
+			Changed<BlockState> visit) {
+		BlockPos pos = ChunkPage.unpack(cell, chunk.getPos(), chunk.getMinBuildHeight());
+		BlockState after = later.put(cell, before);
+		visit.in(span, pos.asLong(), before, after != null ? after : chunk.getBlockState(pos));
+	}
+
+	/**
+	 * Visits every change of what a block holds since a moment, the oldest first.
+	 *
+	 * @return what the blocks held at the newest moment, by packed position
+	 */
+	Long2ObjectMap<TagBytes> contentsSince(int number, Changed<TagBytes> visit) {
+		Long2ObjectMap<TagBytes> data = dataAt(number);
+		for (int step = number + 1; step < moments.size(); step++) {
+			Trail.Span span = new Trail.Span(moments.get(step - 1).tick, moments.get(step).tick);
+			for (Long2ObjectMap.Entry<TagBytes> entry : moments.get(step).data().long2ObjectEntrySet()) {
+				TagBytes after = entry.getValue();
+				visit.in(span, entry.getLongKey(), after != null ? data.put(entry.getLongKey(), after)
+						: data.remove(entry.getLongKey()), after);
+			}
+		}
+		return data;
 	}
 
 	/** What the blocks of the chunk held at a moment, by packed position. */

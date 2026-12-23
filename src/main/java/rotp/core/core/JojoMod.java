@@ -41,6 +41,7 @@ import rotp.core.init.power.ModStands;
 import rotp.core.mechanics.CoreWeaknesses;
 import rotp.core.mechanics.TempleMapTradeHandler;
 import rotp.core.impl.powers.hamon.ModHamonSkills;
+import rotp.core.impl.stands.goldexperience.GETransformationEntity;
 import rotp.core.impl.stands.goldexperience.GoldExperienceOrders;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.history.HistorySettings;
@@ -128,6 +129,7 @@ public class JojoMod {
 	@SubscribeEvent
 	private void commonSetup(FMLCommonSetupEvent event) {
 		checkStandControlPolicies();
+		GETransformationEntity.nameShownItems();
 		event.enqueueWork(() -> {
 			ModGamerules.load();
 			TempleMapTradeHandler

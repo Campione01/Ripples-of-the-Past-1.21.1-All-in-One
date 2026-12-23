@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -44,6 +45,9 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.storage.LevelResource;
@@ -78,6 +82,8 @@ public final class AreaRuntime {
 	@Nullable private AreaCompletion completion;
 	/** The write of the present piece of safe-point work. */
 	@Nullable private Open open;
+	/** What joins a level now is put there by the history: for a later rewind it began then, whatever it had been before. */
+	private boolean ownWork;
 	/** Written chunks that have not been saved since. */
 	private final Map<ResourceKey<Level>, LongSet> unsaved = new HashMap<>();
 	/** Who logged in and may be in a block that was written while they were away; see {@link #playerLoggedIn}. */
@@ -178,7 +184,13 @@ public final class AreaRuntime {
 		open = null;
 		records.add(done.prepared(), done.write().applySerial());
 		stamp(done.chunks(), done.header().chunks(), done.header().number());
-		done.write().keep(done.header().entry());
+		ownWork = true;
+		try {
+			done.write().keep(done.header().entry());
+		}
+		finally {
+			ownWork = false;
+		}
 	}
 
 	/** A whole-world rewind was committed: a write it undid has not happened. */
@@ -204,23 +216,88 @@ public final class AreaRuntime {
 		return Trail.remembering;
 	}
 
-	/** What the block at this position holds may have changed. */
-	public static void contentsChanged(Level level, BlockPos pos) {
+	/** The trail of the server this level belongs to; null if it remembers nothing, or if this is not its thread. */
+	@Nullable
+	private static Trail trailOf(@Nullable Level level) {
 		if (!Trail.remembering || !(level instanceof ServerLevel own)) {
-			return;
+			return null;
 		}
 		HistoryRuntime current = HistoryRuntime.current();
-		if (current != null && current.server == own.getServer() && current.server.isSameThread()) {
-			current.areas.trail.contentsChanged(own.dimension(), pos);
+		return current != null && current.server == own.getServer() && current.server.isSameThread() ? current.areas.trail : null;
+	}
+
+	/** What the block at this position holds may have changed. */
+	public static void contentsChanged(Level level, BlockPos pos) {
+		Trail trail = trailOf(level);
+		if (trail != null) {
+			trail.contentsChanged(level.dimension(), pos);
+		}
+	}
+
+	/**
+	 * A bee is in a hive from now on.
+	 *
+	 * @param level null for a hive that stands in none yet
+	 * @param data  what the hive keeps of the bee
+	 */
+	public static void wentIntoHive(@Nullable Level level, BlockPos hive, Entity bee, CustomData data) {
+		Trail trail = trailOf(level);
+		if (trail != null) {
+			trail.wentIntoHive(level.dimension(), hive, bee, data);
+		}
+	}
+
+	/** A bee has come out of a hive, as an entity with a new id. */
+	public static void cameOutOfHive(Level level, BlockPos hive, Entity bee, CustomData data) {
+		Trail trail = trailOf(level);
+		if (trail != null) {
+			trail.cameOutOfHive(level.dimension(), hive, bee, data);
 		}
 	}
 
 	public void entityJoined(Entity entity, boolean fromDisk) {
-		trail.entityJoined(entity, fromDisk);
+		trail.entityJoined(entity, fromDisk, runtime.applying() || ownWork);
+	}
+
+	/** Has somebody put back into a level by an ability with a history of its own. */
+	public boolean putBack(BooleanSupplier joins) {
+		boolean before = ownWork;
+		ownWork = true;
+		try {
+			return joins.getAsBoolean();
+		}
+		finally {
+			ownWork = before;
+		}
 	}
 
 	public void entityLeft(Entity entity) {
 		trail.entityLeft(entity);
+	}
+
+	/** These items are about to fall from somebody who dies, or out of a player's hands. */
+	public void dropped(Entity from, Collection<ItemEntity> items) {
+		trail.dropped(from, items);
+	}
+
+	/** A creature or thing was turned into another one, which has an id of its own. */
+	public void turnedInto(Entity from, Entity into) {
+		if (NotedBeings.any()) {
+			NotedBeings.turned(runtime.server, from.getUUID(), into.getUUID());
+		}
+		if (remembering()) {
+			trail.turned(from, into);
+		}
+	}
+
+	/**
+	 * A player made something out of what they had, or traded.
+	 *
+	 * @param got   the new stacks, and what was left of the old ones; none of them empty
+	 * @param given the stacks that are used up; none of them empty
+	 */
+	public void exchanged(ServerPlayer player, List<ItemStack> got, List<ItemStack> given) {
+		trail.exchanged(player, got, given);
 	}
 
 	/** Everything else that belongs to this tick has happened. */
@@ -248,8 +325,8 @@ public final class AreaRuntime {
 		return new PlannedWrite(this, dimension, shape, null, (without, forWrite) ->
 				plan(dimension, shape, shape.chunksWithEdge(), chunks -> {
 					List<Trail.Past> past = trail.at(chunks.level, shape, tick);
-					return past == null ? Planned.refused(AreaRefusal.NOT_REMEMBERED) : Planned.of(TrailPlan.make(chunks, shape,
-							past, trail.comingsAfter(chunks.level, tick), rules, without, forWrite));
+					return past == null ? Planned.refused(AreaRefusal.NOT_REMEMBERED)
+							: Planned.of(TrailPlan.make(chunks, shape, past, trail, rules, without, forWrite));
 				}));
 	}
 
@@ -497,6 +574,9 @@ public final class AreaRuntime {
 				LOGGER.error("Area write {} of {} could not be prepared; nothing was changed", label.id(), label.source(),
 						exception);
 				return AreaWritten.refused(AreaRefusal.FAILED);
+			}
+			if (change.rewind() != null) {
+				trail.comings().letOut(change.rewind().letOut());
 			}
 			AreaRefusal result = write.apply();
 			if (result == AreaRefusal.NONE) {

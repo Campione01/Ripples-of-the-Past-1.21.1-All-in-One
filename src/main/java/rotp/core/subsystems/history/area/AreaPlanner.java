@@ -22,6 +22,7 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import rotp.core.api.history.AreaCounts;
 import rotp.core.api.history.AreaRules;
 import rotp.core.api.time.TimeImmunities;
+import rotp.core.subsystems.history.copy.Halves;
 import rotp.core.subsystems.history.image.EntityImage;
 import rotp.core.subsystems.history.journal.ChunkPage;
 
@@ -58,6 +59,8 @@ final class AreaPlanner {
 	private final ArrayDeque<BlockPos> parts = new ArrayDeque<>();
 	private final Map<UUID, EntityImage> beingsBefore = new LinkedHashMap<>();
 	private final Map<UUID, EntityImage> beingsAfter = new LinkedHashMap<>();
+	/** Those who only come out of something that goes back. */
+	private final Map<UUID, EntityImage> letOut = new LinkedHashMap<>();
 	private final Set<UUID> revived = new HashSet<>();
 	private final Map<EntityType<?>, Integer> creaturesGone = new HashMap<>();
 	private final Predicate<BlockPos> asWanted;
@@ -168,6 +171,11 @@ final class AreaPlanner {
 		return left.contains(pos.asLong()) || wantedState(pos) != null;
 	}
 
+	/** Whether what the block here holds now goes: it gets something else, or it goes itself. */
+	boolean empties(BlockPos pos) {
+		return refills.containsKey(pos.asLong()) || isWritten(pos);
+	}
+
 	/**
 	 * A block that is not named stays and will hold something else, see {@link #whole}.
 	 *
@@ -190,6 +198,11 @@ final class AreaPlanner {
 	/** A creature or thing that comes back; its spot is in the image. */
 	void bring(UUID uuid, EntityImage image) {
 		beingsAfter.put(uuid, image);
+	}
+
+	/** A creature that is in a block or with a player now and is there no more after the write; it was not here before. */
+	void letOut(UUID uuid, EntityImage image) {
+		letOut.put(uuid, image);
 	}
 
 	/** A creature or thing that goes. */
@@ -255,7 +268,7 @@ final class AreaPlanner {
 				continue;
 			}
 			BlockState becomes = stateAfter(pos);
-			BlockPos partner = AreaHalves.other(pos, becomes);
+			BlockPos partner = Halves.otherPart(pos, becomes);
 			if (partner != null && !isSettled(partner) && !AreaHalves.belong(pos, becomes, partner, stateAfter(partner))) {
 				BlockState there = chunks.state(partner);
 				if (!there.canBeReplaced() || !takeAlong(partner, there,
@@ -265,7 +278,7 @@ final class AreaPlanner {
 				}
 			}
 			BlockState now = chunks.state(pos);
-			BlockPos beside = AreaHalves.other(pos, now);
+			BlockPos beside = Halves.otherPart(pos, now);
 			if (beside != null && !isWritten(beside)) {
 				BlockState there = chunks.state(beside);
 				if (AreaHalves.belong(pos, now, beside, there) && !AreaHalves.belong(beside, there, pos, becomes)
@@ -292,7 +305,7 @@ final class AreaPlanner {
 		along.remove(pos.asLong());
 		leave(pos);
 		// whoever counted on this cell has to look again
-		for (BlockPos partner : new BlockPos[] {AreaHalves.other(pos, becomes), AreaHalves.other(pos, chunks.state(pos))}) {
+		for (BlockPos partner : new BlockPos[] {Halves.otherPart(pos, becomes), Halves.otherPart(pos, chunks.state(pos))}) {
 			if (partner != null) {
 				parts.add(partner);
 			}
@@ -365,10 +378,11 @@ final class AreaPlanner {
 			ticksBefore = DueTicks.read(level, chunks.all(), written);
 			ticksAfter = ticks.only(written);
 		}
+		AreaCounts counts = new AreaCounts(changed, takenAway, contentsChanged, left.size(), containersLeft, blocksUnknown,
+				creaturesReturned(), creaturesGone, beingsLeft, rewind != null ? rewind.players().size() : 0);
+		beingsAfter.putAll(letOut);
 		AreaDelta delta = new AreaDelta(cells, dataBefore, dataAfter, ticksBefore, ticksAfter, beingsBefore, beingsAfter);
-		return new AreaChange(chunks, delta, List.copyOf(fills), written, this::isSettled,
-				new AreaCounts(changed, takenAway, contentsChanged, left.size(), containersLeft, blocksUnknown,
-						creaturesReturned(), creaturesGone, beingsLeft, rewind != null ? rewind.players().size() : 0), rewind);
+		return new AreaChange(chunks, delta, List.copyOf(fills), written, this::isSettled, counts, rewind);
 	}
 
 	private static boolean isEmpty(BlockState state) {

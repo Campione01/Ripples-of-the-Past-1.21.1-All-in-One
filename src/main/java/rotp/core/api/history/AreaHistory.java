@@ -10,6 +10,8 @@ import rotp.core.subsystems.history.area.AreaRuntime;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
+import net.neoforged.neoforge.event.entity.living.LivingConversionEvent;
 
 /**
  * Places that are remembered and written back, in one tick, wholly or not at all. Two ways lead there:
@@ -151,6 +153,12 @@ public final class AreaHistory {
 	 * place now and was in it then goes back; what is gone since comes back, what was not there yet goes. Who has left
 	 * the place stays where they are, and who came in stays where they stand.
 	 *
+	 * <p>Nobody loses anything that is not of the place. What a player who stays has put into something that goes back is
+	 * handed to them, or lies at their feet if they have no room for it; what else came from elsewhere stays with the block
+	 * or the player that has it, or lies where that was. Nothing is taken from a player who stays: what they have carried
+	 * out is in the place again as well. A storage of another mod that nobody else can count stays as it is if what it
+	 * holds has changed.</p>
+	 *
 	 * <p>After the write a {@link rotp.core.api.time.event.RewindAppliedEvent} ends the time abilities that began in the
 	 * place after that moment. Its rewinder is the owner of the label the plan is written with.</p>
 	 *
@@ -165,6 +173,24 @@ public final class AreaHistory {
 		HistoryRuntime runtime = runtime(level.getServer());
 		return runtime != null ? runtime.areas.planMoment(level, shape, ticksAgo, rules)
 				: AreaRuntime.refused(refusalWithoutRuntime(level.getServer()));
+	}
+
+	/**
+	 * Tells that a creature or thing went on as another one with an id of its own, so that a place that goes back does not
+	 * put the old one beside the new one, and has the old one back when the new one has died. What the game itself turns
+	 * into something else, and whatever posts {@link LivingConversionEvent.Post}, is known without this. It is for an
+	 * ability that keeps the whole old body for its way back: on that event others empty the old body, and fate repeats the
+	 * change without what the ability has kept.
+	 *
+	 * @param from in its level still, or just taken out of it
+	 * @param into whether it is in its level yet does not matter
+	 */
+	public static void turnedInto(Entity from, Entity into) {
+		Objects.requireNonNull(into, "into");
+		HistoryRuntime runtime = from.level() instanceof ServerLevel level ? runtime(level.getServer()) : null;
+		if (runtime != null) {
+			runtime.areas.turnedInto(from, into);
+		}
 	}
 
 	private static HistoryRuntime runtime(MinecraftServer server) {

@@ -14,6 +14,7 @@ import com.google.gson.JsonParseException;
 import rotp.core.api.creature.BirthOrder;
 import rotp.core.api.creature.LifeformPoints;
 import rotp.core.api.creature.LifeformTier;
+import rotp.core.api.history.MadeOf;
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.core.JojoMod;
@@ -343,19 +344,10 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
         }
         if (!level.isClientSide()) {
             Entity target = getTarget();
-            if (target instanceof GETransformationEntity transformation && !target.isAlive()) {
-                Entity transformationTarget = transformation.getTransformationTarget();
-                if (transformationTarget != null && transformationTarget.isAlive()) {
-                    setTargetEntity(transformationTarget);
-                }
-                else if (isGeneCopy()) {
-                    remove();
-                    return;
-                }
-                else {
-                    clearTarget();
-                    return;
-                }
+            Entity born = target instanceof GETransformationEntity transformation && !target.isAlive()
+                    ? transformation.getTransformationTarget() : null;
+            if (born != null && born.isAlive() && born.isAddedToLevel()) {
+                setTargetEntity(born);
             }
             else if (target instanceof LivingEntity living && living.isDeadOrDying()) {
                 // 1.16: keep the killed body as target so stop() turns it back into its source
@@ -364,14 +356,16 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
             }
             else if (target != null && target.isRemoved()) {
                 Entity.RemovalReason reason = target.getRemovalReason();
-                if (reason == Entity.RemovalReason.KILLED || reason == Entity.RemovalReason.DISCARDED) {
+                boolean isTakenOut = reason == Entity.RemovalReason.KILLED || reason == Entity.RemovalReason.DISCARDED;
+                // a rewind that does not reach its creator puts a new object with its id in its place
+                if (isTakenOut && findTarget() == null) {
                     // gone without the death that turns it back: nothing is left to revert
                     if (!isGeneCopy()) clearTarget();
                     remove();
                     return;
                 }
                 setTargetEntity(null);
-                if (reason == Entity.RemovalReason.CHANGED_DIMENSION) {
+                if (isTakenOut || reason == Entity.RemovalReason.CHANGED_DIMENSION) {
                     relocate();
                 }
             }
@@ -390,18 +384,26 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
 
     // the lifeform in another dimension than its user's, or back in his
     private void relocate() {
+        Entity found = findTarget();
+        if (found != null) {
+            setTargetEntity(found);
+        }
+    }
+
+    @Nullable
+    private Entity findTarget() {
         UUID id = getTargetUUID();
         MinecraftServer server = level.getServer();
         if (id == null || server == null) {
-            return;
+            return null;
         }
         for (ServerLevel candidate : server.getAllLevels()) {
             Entity found = candidate.getEntity(id);
             if (found != null && found.isAlive()) {
-                setTargetEntity(found);
-                return;
+                return found;
             }
         }
+        return null;
     }
 
     private void remember(@Nullable Entity target) {
@@ -675,6 +677,14 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
         }
     }
 
+    // the source of a gene copy lies down by itself, see LifeformCopyReturns
+    @Override
+    @Nullable
+    public MadeOf targetMadeOf() {
+        return isGeneCopy() || forgotten || usingReturnSource || returnedByOrder || !countsTowardLimit(level.getGameTime())
+                ? null : new MadeOf(sourceEntityNbt, sourceItem, sourceBlock, sourceBlockEntityNbt);
+    }
+
     @Override
     protected void stop() {
         if (level instanceof ServerLevel serverLevel) {
@@ -724,17 +734,17 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
     protected void writeAdditionalSaveData(CompoundTag nbt) {
         super.writeAdditionalSaveData(nbt);
         if (!sourceItem.isEmpty()) {
-            nbt.put("GESourceItem", sourceItem.save(level.registryAccess()));
+            nbt.put(GETransformationEntity.SOURCE_ITEM, sourceItem.save(level.registryAccess()));
         }
         if (sourceEntityNbt != null) {
-            nbt.put("GESourceEntity", sourceEntityNbt.copy());
+            nbt.put(GETransformationEntity.SOURCE_ENTITY, sourceEntityNbt.copy());
         }
         if (!sourceEntityItemView.isEmpty()) {
-            nbt.put("GESourceEntityItemView", sourceEntityItemView.save(level.registryAccess()));
+            nbt.put(GETransformationEntity.SOURCE_LOOK, sourceEntityItemView.save(level.registryAccess()));
         }
         NBTUtil.put(nbt, "GESourceBlock", sourceBlock, BlockState.CODEC);
         if (sourceBlockEntityNbt != null) {
-            nbt.put("GESourceBlockEntity", sourceBlockEntityNbt.copy());
+            nbt.put(GETransformationEntity.SOURCE_BLOCK_ENTITY, sourceBlockEntityNbt.copy());
         }
         if (followTarget != null && followTargetMode != null) {
             nbt.putUUID("GEFollowTarget", followTarget);
@@ -783,17 +793,17 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
     @Override
     protected void readAdditionalSaveData(CompoundTag nbt) {
         super.readAdditionalSaveData(nbt);
-        if (nbt.contains("GESourceItem", Tag.TAG_COMPOUND)) {
-            sourceItem = ItemStack.parseOptional(level.registryAccess(), nbt.getCompound("GESourceItem"));
+        if (nbt.contains(GETransformationEntity.SOURCE_ITEM, Tag.TAG_COMPOUND)) {
+            sourceItem = ItemStack.parseOptional(level.registryAccess(), nbt.getCompound(GETransformationEntity.SOURCE_ITEM));
         }
-        sourceEntityNbt = nbt.contains("GESourceEntity", Tag.TAG_COMPOUND)
-                ? nbt.getCompound("GESourceEntity").copy() : null;
-        if (nbt.contains("GESourceEntityItemView", Tag.TAG_COMPOUND)) {
-            sourceEntityItemView = ItemStack.parseOptional(level.registryAccess(), nbt.getCompound("GESourceEntityItemView"));
+        sourceEntityNbt = nbt.contains(GETransformationEntity.SOURCE_ENTITY, Tag.TAG_COMPOUND)
+                ? nbt.getCompound(GETransformationEntity.SOURCE_ENTITY).copy() : null;
+        if (nbt.contains(GETransformationEntity.SOURCE_LOOK, Tag.TAG_COMPOUND)) {
+            sourceEntityItemView = ItemStack.parseOptional(level.registryAccess(), nbt.getCompound(GETransformationEntity.SOURCE_LOOK));
         }
         sourceBlock = NBTUtil.getOptional(nbt, "GESourceBlock", BlockState.CODEC).orElse(null);
-        sourceBlockEntityNbt = nbt.contains("GESourceBlockEntity", Tag.TAG_COMPOUND)
-                ? nbt.getCompound("GESourceBlockEntity").copy() : null;
+        sourceBlockEntityNbt = nbt.contains(GETransformationEntity.SOURCE_BLOCK_ENTITY, Tag.TAG_COMPOUND)
+                ? nbt.getCompound(GETransformationEntity.SOURCE_BLOCK_ENTITY).copy() : null;
         followTarget = nbt.hasUUID("GEFollowTarget") ? nbt.getUUID("GEFollowTarget") : null;
         followTargetMode = null;
         if (followTarget != null && nbt.contains("GEFollowMode", Tag.TAG_STRING)) {

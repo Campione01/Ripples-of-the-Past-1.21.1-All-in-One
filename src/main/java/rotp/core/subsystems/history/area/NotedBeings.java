@@ -102,12 +102,19 @@ public final class NotedBeings extends SavedData {
 			return;
 		}
 		UUID noted = notedId(server, entity.getUUID());
-		if (noted != null) {
+		if (noted != null && !goesOnAsAnother(server, noted, entity.getUUID())) {
 			NotedBeings beings = of(server);
 			beings.gone.add(noted);
 			beings.turned.remove(entity.getUUID());
 			beings.setDirty();
 		}
+	}
+
+	// a thing that was turned into something is discarded like one that was picked up
+	private static boolean goesOnAsAnother(MinecraftServer server, UUID noted, UUID body) {
+		NotedBeings known = existing(server);
+		return known != null && known.turned.entrySet().stream()
+				.anyMatch(entry -> entry.getValue().equals(noted) && !entry.getKey().equals(body));
 	}
 
 	/** An entity is in a level: it came back, whoever brought it. */
@@ -118,7 +125,7 @@ public final class NotedBeings extends SavedData {
 		}
 	}
 
-	/** A creature was turned into another one, which has an id of its own. */
+	/** A creature or thing was turned into another one, which has an id of its own. */
 	public static void turned(MinecraftServer server, UUID from, UUID into) {
 		UUID noted = from.equals(into) ? null : notedId(server, from);
 		if (noted != null) {

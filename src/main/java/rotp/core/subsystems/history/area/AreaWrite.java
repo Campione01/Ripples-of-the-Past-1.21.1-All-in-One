@@ -37,7 +37,9 @@ import rotp.core.subsystems.uniqueness.StandUniqueness;
 
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.players.PlayerList;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.item.ItemStack;
@@ -336,7 +338,9 @@ final class AreaWrite {
 			playersReloaded.add(player);
 			playerHands.put(player.uuid(), AreaCopies.putBack(runtime, requirePlayer(player.uuid()), player.after(),
 					playersOver.computeIfAbsent(player.uuid(), uuid -> new ArrayList<>())));
-			seat(player.uuid(), player.after());
+			if (!seat(player.uuid(), player.after())) {
+				AreaCopies.reportOnce(EntityType.PLAYER, "was not let back on what it rode and stands beside it", null);
+			}
 		}
 	}
 
@@ -355,7 +359,11 @@ final class AreaWrite {
 	private void undoTies() {
 		Recovery recovery = new Recovery();
 		for (AreaChange.PlayerChange player : playersReloaded) {
-			recovery.attempt(() -> seat(player.uuid(), player.before()));
+			recovery.attempt(() -> {
+				if (!seat(player.uuid(), player.before())) {
+					throw new IllegalStateException("Could not seat " + player.uuid());
+				}
+			});
 		}
 		playersReloaded.clear();
 		recovery.attempt(ties::renew);
@@ -365,17 +373,16 @@ final class AreaWrite {
 	/** Whether somebody was put where they stood at a moment, in a place that is again all it was then. */
 	private boolean standsAsThen(Entity body) {
 		return change.rewind() != null && change.counts().blocksLeft() == 0
-				&& (delta.beingsAfter().containsKey(body.getUUID())
+				&& (delta.beingsAfter().containsKey(body.getUUID()) && !change.rewind().letOut().contains(body.getUUID())
 						|| playersReloaded.stream().anyMatch(player -> player.uuid().equals(body.getUUID())));
 	}
 
-	private void seat(UUID uuid, EntityImage image) {
+	/** @return false if they are not let on what they ride in the copy; what is gone nobody has to sit on */
+	private boolean seat(UUID uuid, EntityImage image) {
 		ServerPlayer player = requirePlayer(uuid);
 		Entity vehicle = image.vehicle() != null ? player.serverLevel().getEntity(image.vehicle()) : null;
-		if (vehicle != null && vehicle != player && vehicle.isAlive() && player.getVehicle() != vehicle
-				&& !player.startRiding(vehicle, true)) {
-			throw new IllegalStateException("Could not seat " + uuid);
-		}
+		return vehicle == null || vehicle == player || !vehicle.isAlive() || player.getVehicle() == vehicle
+				|| player.startRiding(vehicle, true);
 	}
 
 	private ServerPlayer requirePlayer(UUID uuid) {
@@ -440,20 +447,21 @@ final class AreaWrite {
 		}
 		List<Entity> placed = beings.restored();
 		placed.addAll(room.moved());
-		Set<UUID> toSave = new LinkedHashSet<>(gifts.players());
 		for (AreaChange.PlayerChange player : playersReloaded) {
 			placed.add(online(player.uuid()));
-			toSave.add(player.uuid());
 		}
 		for (Entity entity : placed) {
 			if (entity != null && !entity.isRemoved()) {
 				safely("holding a body in stopped time", () -> TimeStopState.repinOrReleaseOnServer(entity));
 			}
 		}
-		// after a crash the place is finished from the write's file, which says nothing of players and of the record of discs
-		for (UUID uuid : toSave) {
-			safely("saving a player", () ->
-					((PlayerListHistoryInvoker) runtime.server.getPlayerList()).jojo_ripples$save(requirePlayer(uuid)));
+		// after a crash the place is finished from the write's file, which says nothing of the record of discs and of players:
+		// what those who stay have put in or carried out since they were saved last would be gone or there twice
+		if (rewind != null) {
+			PlayerList players = runtime.server.getPlayerList();
+			for (ServerPlayer player : List.copyOf(players.getPlayers())) {
+				safely("saving a player", () -> ((PlayerListHistoryInvoker) players).jojo_ripples$save(player));
+			}
 		}
 		if (discs != null && discs.hasMoved()) {
 			safely("saving the record of discs", () -> runtime.server.overworld().getDataStorage().save());
