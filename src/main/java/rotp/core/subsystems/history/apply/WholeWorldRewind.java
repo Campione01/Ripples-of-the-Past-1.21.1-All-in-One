@@ -28,6 +28,7 @@ import rotp.core.api.history.HistorySession;
 import rotp.core.api.history.RewindRequest;
 import rotp.core.api.history.RewindSummary;
 import rotp.core.api.history.RewindTransaction;
+import rotp.core.api.history.StandHands;
 import rotp.core.api.history.event.WorldRewindEvent;
 import rotp.core.api.rollback.AtomicRollbackJournal;
 import rotp.core.api.time.TimeImmunities;
@@ -129,7 +130,10 @@ public final class WholeWorldRewind implements RewindTransaction {
 	/** What a player who goes back has no room for: stacks of the mark, and items proof against Stands. */
 	private final Map<UUID, List<ItemStack>> playersOver = new LinkedHashMap<>();
 	private final List<Rider> riders = new ArrayList<>();
-	private final List<UUID> playerStandsCalledBack = new ArrayList<>();
+	/** Players whose Stand was out until this rewind called it back, with what it held. */
+	private final Map<UUID, StandHands> playerStandsCalledBack = new LinkedHashMap<>();
+	/** What the Stands of the players who went back held at the mark. */
+	private final Map<UUID, StandHands> playerHands = new HashMap<>();
 	private final int[] blockEntityCounts = new int[2];
 	private int blocksRestored;
 	private int chunkAttachmentsRestored;
@@ -477,9 +481,9 @@ public final class WholeWorldRewind implements RewindTransaction {
 			for (PlayerStep step : players) {
 				ServerPlayer player = requirePlayer(step.uuid());
 				closeMenu(player);
-				if (StandLinks.isOut(player)) {
-					playerStandsCalledBack.add(step.uuid());
-					StandLinks.callBack(player);
+				StandHands held = StandLinks.recall(player);
+				if (held != null) {
+					playerStandsCalledBack.put(step.uuid(), held);
 				}
 			}
 			applyChunks();
@@ -491,8 +495,10 @@ public final class WholeWorldRewind implements RewindTransaction {
 				ServerPlayer player = requirePlayer(step.uuid());
 				playersReloaded.add(step);
 				reloading.add(step.uuid());
-				mount(PlayerWork.reload(runtime, player, step.marked(), session, request, playersOver.get(step.uuid())),
-						step.marked());
+				PlayerWork.Reloaded back = PlayerWork.reload(runtime, player, step.marked(), session, request,
+						playersOver.get(step.uuid()));
+				playerHands.put(step.uuid(), back.hands());
+				mount(back.player(), step.marked());
 			}
 			keepSeats(reloading);
 			WorldDataWork.apply(worldData);
@@ -681,11 +687,12 @@ public final class WholeWorldRewind implements RewindTransaction {
 			session.rewinding = false;
 			recovery.attempt(runtime::endApply);
 		}
-		List<UUID> stands = new ArrayList<>(playerStandsCalledBack);
-		stands.addAll(entities.standsCalledBack);
-		for (UUID uuid : stands) {
+		Map<UUID, StandHands> stands = new LinkedHashMap<>(playerStandsCalledBack);
+		stands.putAll(entities.standsCalledBack);
+		stands.forEach((uuid, held) -> {
 			recovery.attempt(() -> callOut(uuid));
-		}
+			recovery.attempt(() -> giveHands(uuid, held));
+		});
 		for (int index = participantInverses.size() - 1; index >= 0; index--) {
 			recovery.attempt(participantInverses.get(index));
 		}
@@ -695,6 +702,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 		shares.clear();
 		playersBefore.clear();
 		playersOver.clear();
+		playerHands.clear();
 		recovery.throwIfFailed();
 		recoveryStatus = Status.ROLLED_BACK;
 	}
@@ -703,6 +711,17 @@ public final class WholeWorldRewind implements RewindTransaction {
 		LivingEntity user = living(uuid);
 		if (user != null) {
 			StandLinks.callOut(user);
+		}
+	}
+
+	/** What the Stand of somebody held whom the rewind leaves as they were. */
+	private void giveHands(UUID uuid, StandHands held) {
+		LivingEntity user = living(uuid);
+		if (user != null) {
+			StandLinks.giveHands(user, held);
+		}
+		else if (!held.isEmpty()) {
+			throw new IllegalStateException("Nobody is there with the id " + uuid + ", whose Stand held " + held.stacks());
 		}
 	}
 
@@ -781,16 +800,19 @@ public final class WholeWorldRewind implements RewindTransaction {
 		}));
 		playersOver.clear();
 		for (PlayerStep step : playersReloaded) {
-			if (session.standsOut.contains(step.uuid())) {
-				safely("calling a Stand out again", () -> callOut(step.uuid()));
+			ServerPlayer player = server.getPlayerList().getPlayer(step.uuid());
+			if (player != null) {
+				standAsAtTheMark(player, playerHands.get(step.uuid()), playerStandsCalledBack.get(step.uuid()));
 			}
 		}
 		for (UUID uuid : entities.standsStillOut) {
 			safely("calling a Stand out again", () -> callOut(uuid));
+			safely("giving a Stand what it held", () -> giveHands(uuid, entities.standsCalledBack.get(uuid)));
 		}
 		for (Entity restored : entities.restored()) {
-			if (restored instanceof LivingEntity living && session.standsOut.contains(restored.getUUID())) {
-				safely("calling a Stand out again", () -> StandLinks.callOut(living));
+			if (restored instanceof LivingEntity living) {
+				UUID uuid = living.getUUID();
+				standAsAtTheMark(living, session.heldByStands.get(uuid), entities.standsCalledBack.get(uuid));
 			}
 		}
 		// The records of who holds which Stand (the taken count and the uniqueness rules' registry) went back with the
@@ -833,6 +855,20 @@ public final class WholeWorldRewind implements RewindTransaction {
 				summary)));
 		LOGGER.debug("World history: session {} of {} rewound the world to game time {}: {}", session.id(),
 				session.source(), session.markGameTime(), summary);
+	}
+
+	/**
+	 * @param held     what the user's Stand held at the mark; null for nothing
+	 * @param recalled what it held when this rewind called it back; null if none was out
+	 */
+	private void standAsAtTheMark(LivingEntity user, @Nullable StandHands held, @Nullable StandHands recalled) {
+		if (session.standsOut.contains(user.getUUID())) {
+			safely("calling a Stand out again", () -> StandLinks.callOut(user));
+		}
+		if (held != null || recalled != null) {
+			safely("giving a Stand what it held", () -> StandLinks.returnHands(user, held != null ? held : StandHands.EMPTY,
+					recalled != null ? recalled : StandHands.EMPTY));
+		}
 	}
 
 	private static void safely(String what, Runnable step) {

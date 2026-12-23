@@ -13,6 +13,7 @@ import org.slf4j.Logger;
 
 import com.mojang.logging.LogUtils;
 
+import rotp.core.api.history.StandHands;
 import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.history.apply.BlockWork;
 import rotp.core.subsystems.history.apply.EntityWork;
@@ -445,9 +446,10 @@ final class AreaCopies {
 	 * The player gets a new body with everything the copy says; the old object is no longer theirs.
 	 *
 	 * @param over gets what they have no room for
+	 * @return what their Stand held then
 	 */
-	static void putBack(HistoryRuntime runtime, ServerPlayer player, EntityImage copy, List<ItemStack> over) {
-		PlayerWork.reload(runtime, player, copy, null, null, over);
+	static StandHands putBack(HistoryRuntime runtime, ServerPlayer player, EntityImage copy, List<ItemStack> over) {
+		return PlayerWork.reload(runtime, player, copy, null, null, over).hands();
 	}
 
 	/**

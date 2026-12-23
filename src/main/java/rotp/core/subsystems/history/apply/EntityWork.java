@@ -21,6 +21,7 @@ import com.mojang.logging.LogUtils;
 
 import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.api.history.RewindRequest;
+import rotp.core.api.history.StandHands;
 import rotp.core.mixin.history.ServerLevelHistoryAccessor;
 import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.history.area.AreaRuntime;
@@ -119,7 +120,8 @@ public final class EntityWork {
 		public final List<Entity> created = new ArrayList<>();
 		/** Everybody who carries this apply's number now. */
 		public final Set<UUID> stamped = new HashSet<>();
-		public final List<UUID> standsCalledBack = new ArrayList<>();
+		/** Users whose Stand was out until the rewind called it back, with what it held. */
+		public final Map<UUID, StandHands> standsCalledBack = new LinkedHashMap<>();
 		/** Of those the ones that stay as they were, with their Stands out. */
 		public final List<UUID> standsStillOut = new ArrayList<>();
 
@@ -403,11 +405,20 @@ public final class EntityWork {
 			throw new IllegalStateException("Not taken: " + plan.notTaken.keySet());
 		}
 		for (Removal removal : plan.removals) {
-			// a replaced one has them again, or they are over
-			if (removal.before() != null && !vehicles.containsKey(removal.entity().getUUID())) {
-				CompoundTag gone = removal.before().data().decode();
-				layItems(plan, (ServerLevel) removal.entity().level(), gone,
-						StandProofHistory.looseStacks(gone, runtime.server.registryAccess()));
+			Entity gone = removal.entity();
+			if (vehicles.containsKey(gone.getUUID())) {
+				// a replaced one has them again, or they are over
+				continue;
+			}
+			if (removal.before() != null) {
+				CompoundTag before = removal.before().data().decode();
+				layItems(plan, (ServerLevel) gone.level(), before,
+						StandProofHistory.looseStacks(before, runtime.server.registryAccess()));
+			}
+			List<ItemStack> heldByStand = plan.standsCalledBack.getOrDefault(gone.getUUID(), StandHands.EMPTY).stacks()
+					.stream().flatMap(stack -> StandProofHistory.looseStacks(stack).stream()).toList();
+			if (!heldByStand.isEmpty()) {
+				plan.laid.add(new Laid((ServerLevel) gone.level(), gone.position(), heldByStand));
 			}
 		}
 		made.forEach((uuid, entity) -> step(plan, uuid, plan.notSeated, () -> mount(made, entity, vehicles.get(uuid)),
@@ -415,10 +426,11 @@ public final class EntityWork {
 						EntityType.getKey(entity.getType()), failure)));
 	}
 
-	private static void callStandBack(Plan plan, Entity entity) {
-		if (entity instanceof LivingEntity living && StandLinks.isOut(living)) {
-			plan.standsCalledBack.add(entity.getUUID());
-			StandLinks.callBack(living);
+	/** Calls the Stand of somebody back who goes or is put back; see {@link Plan#standsCalledBack}. */
+	public static void callStandBack(Plan plan, Entity entity) {
+		StandHands held = entity instanceof LivingEntity living ? StandLinks.recall(living) : null;
+		if (held != null) {
+			plan.standsCalledBack.put(entity.getUUID(), held);
 		}
 	}
 
@@ -453,7 +465,7 @@ public final class EntityWork {
 		CompoundTag copy = image.data().decode();
 		// a copy in an unloaded chunk may come back with it
 		boolean stored = plan.tombstones.remove(uuid);
-		if (there && plan.standsCalledBack.contains(uuid)) {
+		if (there && plan.standsCalledBack.containsKey(uuid)) {
 			plan.standsStillOut.add(uuid);
 		}
 		if (!there) {
