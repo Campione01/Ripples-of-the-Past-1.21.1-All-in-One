@@ -31,6 +31,7 @@ import rotp.core.api.history.WholeWorldSession;
 import rotp.core.api.history.event.HistorySessionClosedEvent;
 import rotp.core.subsystems.history.apply.PlayerWork;
 import rotp.core.subsystems.history.area.AreaRuntime;
+import rotp.core.subsystems.history.copy.ReloadProof;
 import rotp.core.subsystems.history.image.EntityImage;
 import rotp.core.subsystems.history.image.HistoryImagePool;
 import rotp.core.subsystems.history.journal.BlockJournal;
@@ -51,6 +52,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.storage.DimensionDataStorage;
@@ -98,6 +100,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	private int applySerial;
 	private final List<Runnable> afterApply = new ArrayList<>();
 	private final Set<Entity> ownWork = Collections.newSetFromMap(new IdentityHashMap<>());
+	@Nullable private List<ItemEntity> caught;
 	/** The player reload in flight; the respawn listeners read it. */
 	@Nullable public PlayerWork.Reload reloading;
 	/** Saved data names whose mod was seen to hold the object: never replaced again in this run. */
@@ -138,6 +141,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	}
 
 	private static void reset() {
+		ReloadProof.clear();
 		BlockJournal.clear();
 		BlockJournal.generating = 0;
 		EntityLedger.generated = 0;
@@ -429,6 +433,16 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 		ticks++;
 		worldClock++;
 		closeFailedSamples();
+		for (AbstractSession session : sessions()) {
+			try {
+				session.completeSamples();
+			}
+			catch (RuntimeException exception) {
+				LOGGER.error("World history: completing the samples of session {} of {} failed", session.id(), session.source(),
+						exception);
+				close(session, HistoryCloseReason.FAILED);
+			}
+		}
 		for (ChainSessionImpl chain : List.copyOf(chains)) {
 			chain.tick();
 		}
@@ -550,7 +564,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 
 	public void endApply() {
 		applying = false;
-		guardingJoins = false;
+		guardJoins(false);
 		ownWork.clear();
 		if (!afterApply.isEmpty()) {
 			List<Runnable> deferred = List.copyOf(afterApply);
@@ -566,10 +580,23 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	 */
 	public void guardJoins(boolean on) {
 		guardingJoins = on;
+		caught = null;
+	}
+
+	/** Until {@link #guardJoins} is turned off, an item that would fall into the world is put into the list instead. */
+	public void catchItems(List<ItemEntity> into) {
+		guardingJoins = true;
+		caught = into;
 	}
 
 	public boolean stopsJoin(Entity entity, boolean fromDisk) {
-		return guardingJoins && !fromDisk && EntityLedger.generated == 0 && !(entity instanceof ServerPlayer);
+		if (!guardingJoins || fromDisk || EntityLedger.generated != 0 || entity instanceof ServerPlayer) {
+			return false;
+		}
+		if (caught == null) {
+			return true;
+		}
+		return entity instanceof ItemEntity item && caught.add(item);
 	}
 
 	/**
@@ -607,6 +634,9 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 
 	public void chunkUnloaded(ServerLevel level, LevelChunk chunk) {
 		sampleAll(session -> session.chunkUnloaded(level, chunk));
+		for (RangedMarkSessionImpl session : ranged) {
+			session.chunkUnloaded(level, chunk);
+		}
 	}
 
 	public void chunkWatched(ServerLevel level, long chunk) {

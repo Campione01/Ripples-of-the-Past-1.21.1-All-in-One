@@ -1,5 +1,6 @@
 package rotp.core.gametest;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
@@ -10,7 +11,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.locks.LockSupport;
+
+import rotp.core.mixin.history.ServerLevelHistoryAccessor;
 
 import net.minecraft.gametest.framework.GameTestInfo;
 import net.minecraft.gametest.framework.GameTestServer;
@@ -30,7 +32,6 @@ public final class GameTestChunkMargin {
 	private static final int TICKET_RADIUS = 2;
 	private static final TicketType<UUID> TICKET = TicketType.create("rotp_gametest_margin", Comparator.<UUID>naturalOrder());
 	private static final long WAIT_NANOS = TimeUnit.SECONDS.toNanos(30);
-	private static final long PAUSE_NANOS = TimeUnit.MILLISECONDS.toNanos(1);
 	private static final Set<TestFunction> OPTED_OUT = Collections.newSetFromMap(new IdentityHashMap<>());
 	private static final Map<GameTestInfo, Region> ACTIVE = new IdentityHashMap<>();
 
@@ -66,18 +67,33 @@ public final class GameTestChunkMargin {
 			footprint.addAll(region.chunks());
 		}
 
-		// Pump chunk tasks without advancing game time or spending any test's setup ticks.
-		long start = System.nanoTime();
-		List<ChunkPos> pending;
-		while (!(pending = footprint.stream().filter(chunk -> !level.isPositionEntityTicking(chunk.getWorldPosition()))
-				.toList()).isEmpty()) {
-			if (System.nanoTime() - start >= WAIT_NANOS) {
-				throw new IllegalStateException("GameTest margin did not reach entity ticking: " + pending);
-			}
-			if (!cache.pollTask()) {
-				LockSupport.parkNanos(PAUSE_NANOS);
-			}
+		List<ChunkPos> pending = await(level, footprint);
+		if (!pending.isEmpty()) {
+			throw new IllegalStateException("GameTest margin did not reach entity ticking: " + pending);
 		}
+	}
+
+	/**
+	 * Waits in real time, and no game tick passes, until the chunks tick their entities and their block entities. The
+	 * latter also wait for a chunk's entity file (LevelChunk.isTicking): it is read off the thread, unpacked by a task of
+	 * the server and taken over by the entity manager, both of which come between two ticks otherwise.
+	 *
+	 * @return the chunks that did not get there in half a minute
+	 */
+	static List<ChunkPos> await(ServerLevel level, Collection<ChunkPos> chunks) {
+		long end = System.nanoTime() + WAIT_NANOS;
+		List<ChunkPos> pending = new ArrayList<>(chunks);
+		level.getServer().managedBlock(() -> {
+			boolean worked = true;
+			while (worked) {
+				worked = level.getChunkSource().pollTask();
+			}
+			((ServerLevelHistoryAccessor) level).jojo_ripples$entityManager().tick();
+			pending.removeIf(chunk -> level.isPositionEntityTicking(chunk.getWorldPosition())
+					&& level.areEntitiesLoaded(chunk.toLong()));
+			return pending.isEmpty() || System.nanoTime() > end;
+		});
+		return pending;
 	}
 
 	public static void release(GameTestInfo test) {

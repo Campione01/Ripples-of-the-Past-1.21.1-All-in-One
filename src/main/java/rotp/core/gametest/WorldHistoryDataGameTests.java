@@ -593,6 +593,56 @@ public final class WorldHistoryDataGameTests {
 		});
 	}
 
+	// Two rewinds while a stale copy of a pig waits in a chunk nobody visits: the pig the second one makes carries a newer
+	// number than the record the first one left. It is not that copy, and the copy is still stopped.
+	@NoGameTestChunkMargin
+	@GameTest(template = "empty", timeoutTicks = 600, batch = BATCH + "tombstone_renewed")
+	public static void aPigMadeAgainIsNotTakenForItsOwnStaleCopy(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerLevel level = scene.level;
+		GameTestChunkTickets tickets = new GameTestChunkTickets(helper);
+		ChunkPos chunk = new ChunkPos(GameTestChunkTickets.offGridCell(helper, 34));
+		tickets.holdChunk(chunk);
+		int y = helper.absolutePos(BlockPos.ZERO).getY() + 2;
+		scene.afterTest(() -> clearFarPlace(level, chunk));
+		Marker kept = EntityType.MARKER.create(level);
+		kept.setPos(chunk.getBlockAt(4, y + 2, 8).getBottomCenter());
+		level.addFreshEntity(kept);
+		UUID keptId = kept.getUUID();
+		Pig pig = pig(level, scene.at(1, 2, 1));
+		UUID pigId = pig.getUUID();
+		WholeWorldSession session = scene.open("tombstone_renewed");
+
+		helper.runAfterDelay(1, () -> {
+			pig.setPos(chunk.getBlockAt(8, y + 2, 8).getBottomCenter());
+			tickets.release();
+			scene.when(() -> LoadedChunks.find(level, chunk.toLong()) == null && !inMemory(level, pigId), 300,
+					"the far chunk and the pig in it unload", () -> {
+						scene.rewind(session, RewindRequest.EVERYTHING);
+						helper.runAfterDelay(1, () -> {
+							scene.rewound();
+							helper.assertTrue(PendingStore.existingGlobal(scene.server).hasTombstone(pigId)
+									&& level.getEntity(pigId) != null, "Fixture: the pig is back and its stored copy is recorded");
+							level.getEntity(pigId).setCustomName(Component.literal("after"));
+							scene.rewind(session, RewindRequest.EVERYTHING);
+						});
+						helper.runAfterDelay(2, () -> {
+							scene.rewound();
+							Entity pigNow = level.getEntity(pigId);
+							helper.assertTrue(pigNow != null && !pigNow.hasCustomName()
+									&& !PendingWork.isStaleCopy(scene.server, pigNow), "the pig made last is taken for its own stale copy");
+							tickets.holdChunk(chunk);
+							scene.when(() -> level.getEntity(keptId) != null, 200, "the far chunk's stored entities load", () -> {
+								helper.assertTrue(level.getEntity(pigId) == pigNow
+										&& !PendingStore.existingGlobal(scene.server).hasTombstone(pigId),
+										"the stored copy was not stopped as its chunk loaded");
+								helper.succeed();
+							});
+						});
+					});
+		});
+	}
+
 	// A server restart between a committed rewind and the day a patched chunk loads: the store is saved with the world
 	// and read again when its level comes up. What was read still does all of it: the patch, the stale copy that must
 	// not come back, and the offline player's data.
@@ -958,7 +1008,7 @@ public final class WorldHistoryDataGameTests {
 	}
 
 	// the game test world is kept between runs: a scene away from its cell takes its blocks and entities out again
-	private static void clearFarPlace(ServerLevel level, ChunkPos chunk, BlockPos... blocks) {
+	static void clearFarPlace(ServerLevel level, ChunkPos chunk, BlockPos... blocks) {
 		for (BlockPos pos : blocks) {
 			Clearable.tryClear(level.getBlockEntity(pos));
 			level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);

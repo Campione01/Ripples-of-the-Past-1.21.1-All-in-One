@@ -750,7 +750,8 @@ public final class ForeignMotion {
 		return Math.max(from + 3, hexStart) <= Math.min(lettersEnd, to - 3);
 	}
 
-	private static boolean awareMod(String mod) {
+	/** The core itself or a mod that depends on it. */
+	public static boolean awareMod(String mod) {
 		return AWARE_MODS.computeIfAbsent(mod, id -> {
 			if (id.equals(JojoMod.MOD_ID)) {
 				return true;

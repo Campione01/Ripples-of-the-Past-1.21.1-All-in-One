@@ -10,6 +10,7 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.history.BlockCopy;
 import rotp.core.api.history.BlockEntityRecord;
 import rotp.core.api.history.BlockRecord;
 import rotp.core.api.history.BlockRestore;
@@ -18,6 +19,7 @@ import rotp.core.api.history.RangedMarkRequest;
 import rotp.core.api.history.RangedMarkSession;
 import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.history.apply.RangedBlockRestore;
+import rotp.core.subsystems.history.copy.BlockCopies;
 import rotp.core.subsystems.history.image.ChunkImage;
 import rotp.core.subsystems.history.image.Sampler;
 import rotp.core.subsystems.history.image.TagBytes;
@@ -31,6 +33,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 
@@ -59,17 +62,18 @@ public final class RangedMarkSessionImpl extends AbstractSession implements Rang
 		this.minBuildHeight = level.getMinBuildHeight();
 		this.markGameTime = level.getGameTime();
 		if (sampleBlockEntities) {
-			LoadedChunks.forEach(level, this::sample);
+			LoadedChunks.forEach(level, chunk -> sample(chunk, false));
 		}
 	}
 
-	private void sample(LevelChunk chunk) {
+	/** @param alone whether the chunk is in the middle of a load or a write */
+	private void sample(LevelChunk chunk, boolean alone) {
 		ChunkPos pos = chunk.getPos();
 		if (!sampleBlockEntities || !covers(dimension, pos.x, pos.z) || !seen.add(pos.toLong())
 				|| !(chunk.getLevel() instanceof ServerLevel level)) {
 			return;
 		}
-		ChunkImage image = Sampler.chunk(chunk, level.registryAccess());
+		ChunkImage image = alone ? sampleAlone(chunk) : Sampler.chunk(chunk, level.registryAccess(), false);
 		image.attachments = null;
 		if (!image.isEmpty()) {
 			chunks.put(pos.toLong(), image);
@@ -79,14 +83,27 @@ public final class RangedMarkSessionImpl extends AbstractSession implements Rang
 	}
 
 	@Override
+	protected TagBytes exchange(TagBytes old, TagBytes complete) {
+		bytes += complete.size() - old.size();
+		return complete;
+	}
+
+	@Override
 	protected void beforeFirstWrite(LevelChunk chunk) {
-		sample(chunk);
+		sample(chunk, true);
 	}
 
 	/** A chunk of the square that was not loaded at the mark: what it holds now is what it held then. */
 	public void chunkLoaded(ServerLevel level, LevelChunk chunk) {
 		if (state == State.OPEN && level.dimension().equals(dimension)) {
-			sample(chunk);
+			sample(chunk, true);
+		}
+	}
+
+	public void chunkUnloaded(ServerLevel level, LevelChunk chunk) {
+		ChunkImage image = level.dimension().equals(dimension) ? chunks.get(chunk.getPos().toLong()) : null;
+		if (image != null) {
+			image.chunkUnloaded();
 		}
 	}
 
@@ -171,12 +188,39 @@ public final class RangedMarkSessionImpl extends AbstractSession implements Rang
 			for (Long2ObjectMap.Entry<TagBytes> blockEntity : image.getValue().blockEntities.long2ObjectEntrySet()) {
 				BlockPos pos = BlockPos.of(blockEntity.getLongKey());
 				CompoundTag marked = blockEntity.getValue().decode();
-				if (!marked.equals(chunk.getBlockEntityNbtForSaving(pos, level.registryAccess()))) {
+				if (!marked.equals(BlockCopies.take(chunk, pos))) {
 					changed.add(new BlockEntityRecord(pos, marked));
 				}
 			}
 		}
 		return changed;
+	}
+
+	@Override
+	public List<BlockCopy> changedCopies(ServerLevel level) {
+		List<BlockCopy> copies = new ArrayList<>(journalledBlocks);
+		if (state != State.OPEN || !level.dimension().equals(dimension)) {
+			return copies;
+		}
+		LongOpenHashSet changed = new LongOpenHashSet();
+		for (BlockRecord record : changedBlocks()) {
+			changed.add(record.pos().asLong());
+			copies.add(atMark(level, record.pos(), record.stateAtMark()));
+		}
+		for (BlockEntityRecord record : changedBlockEntities(level)) {
+			if (!changed.contains(record.pos().asLong())) {
+				copies.add(atMark(level, record.pos(), level.getBlockState(record.pos())));
+			}
+		}
+		return copies;
+	}
+
+	private BlockCopy atMark(ServerLevel level, BlockPos pos, BlockState stateAtMark) {
+		ChunkImage image = chunks.get(ChunkPos.asLong(pos));
+		BlockEntity object = image != null ? image.living(pos) : null;
+		LevelChunk chunk = object != null ? LoadedChunks.find(level, ChunkPos.asLong(pos)) : null;
+		return chunk != null ? BlockCopy.of(chunk, pos, stateAtMark, blockEntityAtMark(pos), object)
+				: BlockCopy.of(pos, stateAtMark, blockEntityAtMark(pos));
 	}
 
 	@Override
@@ -186,17 +230,5 @@ public final class RangedMarkSessionImpl extends AbstractSession implements Rang
 
 	public Long2ObjectOpenHashMap<ChunkImage> chunkImages() {
 		return chunks;
-	}
-
-	/** After a restore: the journal starts again from the mark. */
-	public void restarted() {
-		Long2ObjectOpenHashMap<ChunkPage> ofLevel = pages.remove(dimension);
-		if (ofLevel != null) {
-			int records = 0;
-			for (ChunkPage page : ofLevel.values()) {
-				records += page.size();
-			}
-			forgetRecords(records);
-		}
 	}
 }
