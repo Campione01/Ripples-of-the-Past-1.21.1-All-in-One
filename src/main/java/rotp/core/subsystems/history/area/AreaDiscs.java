@@ -38,7 +38,7 @@ final class AreaDiscs {
 			before.putAll(discs(player.before(), registries));
 			after.putAll(discs(player.after(), registries));
 		}
-		for (AreaGifts.Gift gift : change.gifts()) {
+		for (AreaGifts.Gift gift : change.gifts().stacks()) {
 			after.putAll(discs(gift.stack(), registries));
 		}
 	}

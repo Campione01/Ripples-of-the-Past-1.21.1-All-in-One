@@ -1,0 +1,344 @@
+package rotp.core.subsystems.history.area;
+
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Predicate;
+
+import javax.annotation.Nullable;
+
+import rotp.core.mechanics.standdisc.StandDiscItem;
+import rotp.core.powersystem.standpower.StandInstance;
+import rotp.core.subsystems.history.copy.BlockCopies;
+import rotp.core.subsystems.history.copy.EntityCopies;
+import rotp.core.subsystems.history.copy.Halves;
+import rotp.core.subsystems.history.image.SavedStack;
+import rotp.core.subsystems.history.image.StandProofHistory;
+import rotp.core.subsystems.uniqueness.StandFamilies;
+
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.IntegerProperty;
+import net.minecraft.world.level.block.state.properties.SlabType;
+
+/**
+ * The things in the books of a place that goes back, see {@link AreaBooks}: how many more of each its blocks, its
+ * creatures and the players who go back hold now than after the write. An item proof against Stands is in no books, for
+ * it stays where it is; a box with one in it counts as the box without it.
+ */
+final class Things {
+	/** How many of its item one block stands for, where its state says so. */
+	private static final List<IntegerProperty> NUMBERS = List.of(BlockStateProperties.CANDLES, BlockStateProperties.PICKLES,
+			BlockStateProperties.EGGS, BlockStateProperties.FLOWER_AMOUNT, BlockStateProperties.LAYERS);
+
+	/** Whose a number in the books is. */
+	enum Holder {
+		/** A player who goes back. */
+		PLAYER,
+		/** A block, a creature or a thing with something in it that must not vanish with it. */
+		CONTAINER,
+		/** The place itself: its blocks, what its creatures came with, loot nobody had looked at then. That goes with it. */
+		PLACE
+	}
+
+	/** Things that may stand for each other: those of one form, or any of an item that does not stack, for use changes them. */
+	static final class Kind {
+		/** Now minus after the write: of what must not vanish, and of what belongs to the place. */
+		private long goods;
+		private long fixtures;
+		/** The same, but only of those holders that have more now. */
+		private long goodsGained;
+		private long fixturesGained;
+		private long lost;
+
+		/** How many more those have now who have more, whatever others have less. */
+		long gained() {
+			return goodsGained + fixturesGained;
+		}
+
+		/** What blocks and creatures have less of now. */
+		long lost() {
+			return lost;
+		}
+
+		/** How many there would be less of in the world. */
+		long open() {
+			return Math.max(0L, goods + fixtures);
+		}
+
+		/** How many of those must not vanish; the others belong to the place. */
+		long openGoods() {
+			return Math.min(Math.max(0L, goods), open());
+		}
+
+		/** How many come back that nobody has now. */
+		long missing() {
+			return Math.max(0L, Math.min(-goods, -(goods + fixtures)));
+		}
+
+		/** So many of the goods that nobody has now were used up here for something else. */
+		void usedUp(long count) {
+			goods += count;
+		}
+
+		/** So many are with somebody who stays: as far as others have less, it is they who have it, and nobody else here. */
+		void carriedOut(long count) {
+			goods += Math.min(count, gained() - (goods + fixtures));
+		}
+
+		/** For so many it is settled what becomes of them; those that belong to the place come first. */
+		void settle(long count) {
+			long fixed = Math.min(count, Math.max(0L, fixtures));
+			fixtures -= fixed;
+			goods -= count - fixed;
+			long fixedGained = Math.min(count, fixturesGained);
+			fixturesGained -= fixedGained;
+			goodsGained -= Math.min(count - fixedGained, goodsGained);
+		}
+
+		/** So many are no loss, as far as any would be missed. */
+		void explain(long count) {
+			settle(Math.clamp(count, 0L, open()));
+		}
+
+		/** Whatever there is of it goes with the write. */
+		void giveUp() {
+			goods = 0L;
+			fixtures = 0L;
+			goodsGained = 0L;
+			fixturesGained = 0L;
+		}
+	}
+
+	/** One item with all it says of itself, whatever the size of its stack. */
+	static final class Thing {
+		final CompoundTag form;
+		private final ItemStack one;
+		final Kind kind;
+		/** Everything that is in one of it, however deep, and how many of each. */
+		final Map<Thing, Long> inside;
+		/** On a disc that was taken from somebody, their Stand's identity; null for anything else. */
+		@Nullable final ResourceLocation stand;
+		private long gained;
+		private long goods;
+
+		private Thing(CompoundTag form, ItemStack one, Kind kind, Map<Thing, Long> inside, @Nullable ResourceLocation stand) {
+			this.form = form;
+			this.one = one;
+			this.kind = kind;
+			this.inside = inside;
+			this.stand = stand;
+		}
+
+		boolean isBox() {
+			return !inside.isEmpty();
+		}
+
+		Item item() {
+			return one.getItem();
+		}
+
+		int maxStackSize() {
+			return one.getMaxStackSize();
+		}
+
+		ItemStack stack(int count) {
+			return one.copyWithCount(count);
+		}
+
+		boolean is(Predicate<ItemStack> which) {
+			return which.test(one);
+		}
+
+		/** How many more of exactly this those have now who have more. */
+		long gained() {
+			return Math.min(gained, kind.gained());
+		}
+
+		/** How many of the goods there would be less of in exactly this form. */
+		long openGoods() {
+			return Math.min(Math.max(0L, goods), kind.openGoods());
+		}
+
+		/** So many of it are there after the write, with all that is in them. They are charged to the kind they are here as. */
+		void settle(long count, Kind here) {
+			here.settle(count);
+			gained -= Math.min(count, gained);
+			goods -= count;
+			inside.forEach((inner, each) -> {
+				inner.kind.settle(Math.min(count * each, inner.kind.gained()));
+				inner.goods -= count * each;
+			});
+		}
+
+		/** So many of the open goods stay on top of what is there after the write, with all that is in them. */
+		void stay(long count) {
+			kind.goods -= count;
+			goods -= count;
+			inside.forEach((inner, each) -> {
+				inner.kind.goods -= Math.min(count * each, inner.kind.openGoods());
+				inner.goods -= count * each;
+			});
+		}
+	}
+
+	/** @param thing what a block is as an item; null for one nobody can have in a bag */
+	record Placed(@Nullable Thing thing, int count) {}
+
+	private final HolderLookup.Provider registries;
+	private final Map<CompoundTag, Thing> byForm = new HashMap<>();
+	private final Map<Item, Kind> ofItem = new HashMap<>();
+	private final Map<BlockState, Placed> placed = new IdentityHashMap<>();
+
+	Things(HolderLookup.Provider registries) {
+		this.registries = registries;
+	}
+
+	/** Every one that was met so far. */
+	List<Thing> all() {
+		return byForm.values().stream().filter(Objects::nonNull).toList();
+	}
+
+	// ---- what something is
+
+	/** Null for what is in no books, and for what no stack can be made of. */
+	@Nullable
+	Thing of(CompoundTag stack) {
+		CompoundTag form = new CompoundTag();
+		form.putString(SavedStack.ID, stack.getString(SavedStack.ID));
+		if (stack.contains(SavedStack.COMPONENTS)) {
+			form.put(SavedStack.COMPONENTS, stack.get(SavedStack.COMPONENTS));
+		}
+		if (!byForm.containsKey(form)) {
+			CompoundTag own = form.copy();
+			byForm.put(own, read(own));
+		}
+		return byForm.get(form);
+	}
+
+	/** {@link #of(CompoundTag)}, whatever the size of the stack. */
+	@Nullable
+	Thing of(ItemStack stack) {
+		if (stack.isEmpty()) {
+			return null;
+		}
+		try {
+			return of((CompoundTag) stack.copyWithCount(1).save(registries));
+		}
+		catch (RuntimeException exception) {
+			AreaCopies.reportOnce(stack.getItem(), "cannot be saved, so nobody can be given it back", exception);
+			return null;
+		}
+	}
+
+	@Nullable
+	private Thing read(CompoundTag form) {
+		ItemStack one = SavedStack.one(form, registries);
+		ItemStack counted = StandProofHistory.withoutProof(one, registries);
+		if (one.isEmpty() || counted != one) {
+			return of(counted);
+		}
+		CompoundTag holder = new CompoundTag();
+		holder.put("inside", form.getCompound(SavedStack.COMPONENTS));
+		boolean isTakenOut = StandDiscItem.isPutOut(one);
+		StandInstance stand = isTakenOut ? StandDiscItem.getStandInstance(one) : null;
+		Kind kind = one.getMaxStackSize() > 1 || isTakenOut ? new Kind() : ofItem.computeIfAbsent(one.getItem(), item -> new Kind());
+		return new Thing(form, one, kind, in(holder), stand != null ? StandFamilies.identityOf(stand.getStandId()) : null);
+	}
+
+	/** The same item as it is new: a block that was placed keeps no name and no pattern its item had. */
+	@Nullable
+	Thing plain(Thing thing) {
+		return thing.form.contains(SavedStack.COMPONENTS) ? of(new ItemStack(thing.item())) : thing;
+	}
+
+	Placed of(BlockState state) {
+		Placed known = placed.get(state);
+		if (known == null) {
+			known = asItem(state);
+			placed.put(state, known);
+		}
+		return known;
+	}
+
+	private Placed asItem(BlockState state) {
+		Item item = Halves.carriesItem(state) ? state.getBlock().asItem() : Items.AIR;
+		if (state.getBlock() instanceof LiquidBlock) {
+			item = state.getFluidState().isSource() ? state.getFluidState().getType().getBucket() : Items.AIR;
+		}
+		int count = state.hasProperty(BlockStateProperties.SLAB_TYPE)
+				&& state.getValue(BlockStateProperties.SLAB_TYPE) == SlabType.DOUBLE ? 2 : 1;
+		for (IntegerProperty number : NUMBERS) {
+			if (state.hasProperty(number)) {
+				count = state.getValue(number);
+			}
+		}
+		return new Placed(of(new ItemStack(item)), count);
+	}
+
+	// ---- how many there are
+
+	/** All that is in the saved data of a block or a player, also in boxes there. Null holds nothing. */
+	Map<Thing, Long> in(@Nullable CompoundTag saved) {
+		Map<Thing, Long> counts = new LinkedHashMap<>();
+		if (saved != null) {
+			BlockCopies.forEachStack(saved, (stack, count) -> add(counts, of(stack), count));
+		}
+		return counts;
+	}
+
+	/** {@link #in} for a creature or a thing that is an entity. */
+	Map<Thing, Long> on(@Nullable CompoundTag saved) {
+		Map<Thing, Long> counts = new LinkedHashMap<>();
+		if (saved != null) {
+			EntityCopies.forEachStack(saved, (stack, count) -> add(counts, of(stack), count));
+		}
+		return counts;
+	}
+
+	/** Adds a stack, with what is in it. */
+	void add(Map<Thing, Long> counts, ItemStack stack, int sign) {
+		add(counts, of(stack), (long) sign * stack.getCount());
+	}
+
+	private static void add(Map<Thing, Long> counts, @Nullable Thing thing, long count) {
+		if (thing != null) {
+			counts.merge(thing, count, Long::sum);
+			thing.inside.forEach((inner, each) -> counts.merge(inner, count * each, Long::sum));
+		}
+	}
+
+	// ---- the books
+
+	/** @param more so many more of it a holder has now than after the write, below zero for fewer */
+	void book(@Nullable Thing thing, long more, Holder holder) {
+		if (thing == null || more == 0L) {
+			return;
+		}
+		Kind kind = thing.kind;
+		long gained = Math.max(0L, more);
+		if (holder == Holder.PLACE) {
+			kind.fixtures += more;
+			kind.fixturesGained += gained;
+		}
+		else {
+			kind.goods += more;
+			kind.goodsGained += gained;
+			thing.goods += more;
+		}
+		thing.gained += gained;
+		if (holder != Holder.PLAYER) {
+			kind.lost += gained - more;
+		}
+	}
+}

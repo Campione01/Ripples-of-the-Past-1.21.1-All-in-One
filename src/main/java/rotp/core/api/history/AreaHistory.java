@@ -151,6 +151,12 @@ public final class AreaHistory {
 	 * place now and was in it then goes back; what is gone since comes back, what was not there yet goes. Who has left
 	 * the place stays where they are, and who came in stays where they stand.
 	 *
+	 * <p>Nobody loses anything that is not of the place. What a player who stays has put into something that goes back is
+	 * handed to them, or lies at their feet if they have no room for it; what else came from elsewhere stays with the block
+	 * or the player that has it, or lies where that was. Nothing is taken from a player who stays: what they have carried
+	 * out is in the place again as well. A storage of another mod that nobody else can count stays as it is if what it
+	 * holds has changed.</p>
+	 *
 	 * <p>After the write a {@link rotp.core.api.time.event.RewindAppliedEvent} ends the time abilities that began in the
 	 * place after that moment. Its rewinder is the owner of the label the plan is written with.</p>
 	 *

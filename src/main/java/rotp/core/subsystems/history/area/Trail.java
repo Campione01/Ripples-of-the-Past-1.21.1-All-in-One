@@ -40,6 +40,9 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.level.BlockEventData;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
@@ -83,6 +86,9 @@ final class Trail implements BlockJournal.Source {
 			return chunk.moment(number);
 		}
 	}
+
+	/** Somebody as they were at the end of a tick, in the trail's own count. */
+	record Sighting(long tick, TrailMoment.Being being) {}
 
 	/** Somebody around whom the past is kept. */
 	private static final class Follower {
@@ -403,12 +409,39 @@ final class Trail implements BlockJournal.Source {
 		}
 	}
 
-	void entityJoined(Entity entity, boolean fromDisk) {
-		comings.joined(tickInProgress(), entity, fromDisk, chunk -> find(entity.level().dimension(), chunk) != null);
+	/** @param ownWork whether the history put it there */
+	void entityJoined(Entity entity, boolean fromDisk, boolean ownWork) {
+		comings.joined(tickInProgress(), entity, fromDisk, ownWork, chunk -> find(entity.level().dimension(), chunk) != null);
 	}
 
 	void entityLeft(Entity entity) {
 		comings.left(tickInProgress(), entity, chunk -> find(entity.level().dimension(), chunk) != null);
+	}
+
+	void dropped(Entity from, Collection<ItemEntity> items) {
+		comings.dropped(from, items);
+	}
+
+	void turned(Entity from, Entity into) {
+		if (find(from.level().dimension(), ChunkPos.asLong(TrailMoment.standsAt(from))) != null) {
+			comings.turned(tickInProgress(), from, into);
+		}
+	}
+
+	void wentIntoHive(ResourceKey<Level> dimension, BlockPos hive, Entity bee, CustomData data) {
+		if (find(dimension, ChunkPos.asLong(hive)) != null) {
+			comings.wentIntoHive(tickInProgress(), dimension, hive, bee, data);
+		}
+	}
+
+	void cameOutOfHive(ResourceKey<Level> dimension, BlockPos hive, Entity bee, CustomData data) {
+		if (find(dimension, ChunkPos.asLong(hive)) != null) {
+			comings.cameOutOfHive(tickInProgress(), dimension, hive, bee, data);
+		}
+	}
+
+	void exchanged(ServerPlayer player, List<ItemStack> got, List<ItemStack> given) {
+		comings.exchanged(tickInProgress(), player, got, given);
 	}
 
 	@Override
@@ -502,9 +535,33 @@ final class Trail implements BlockJournal.Source {
 				? place.stream().map(chunk -> new Past(chunk, chunk.numberOf(tick))).toList() : null;
 	}
 
-	/** What happened to creatures and things after the moment of a tick. */
-	Map<UUID, ComingsAndGoings.Since> comingsAfter(ServerLevel level, long tick) {
-		return comings.after(level.dimension(), tick);
+	/** What happened to creatures and things. */
+	ComingsAndGoings comings() {
+		return comings;
+	}
+
+	/**
+	 * The players of a level as they were seen at the end of a tick and since, each in the order of time. Who was in no
+	 * remembered chunk at a moment was not seen then.
+	 */
+	Map<UUID, List<Sighting>> playersSince(ServerLevel level, long tick) {
+		Map<UUID, List<Sighting>> seen = new HashMap<>();
+		Long2ObjectMap<TrailChunk> known = chunks.get(level.dimension());
+		if (known == null) {
+			return seen;
+		}
+		for (TrailChunk chunk : known.values()) {
+			for (int number = chunk.momentCount() - 1; number >= 0 && chunk.moment(number).tick >= tick; number--) {
+				TrailMoment moment = chunk.moment(number);
+				for (TrailMoment.Being being : moment.beings) {
+					if (being.isPlayer()) {
+						seen.computeIfAbsent(being.uuid(), uuid -> new ArrayList<>()).add(new Sighting(moment.tick, being));
+					}
+				}
+			}
+		}
+		seen.values().forEach(sightings -> sightings.sort(Comparator.comparingLong(Sighting::tick)));
+		return seen;
 	}
 
 	/** Whether nothing is kept around there because it took too long. */

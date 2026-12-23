@@ -29,6 +29,7 @@ import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.IntSupplier;
+import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
@@ -110,13 +111,47 @@ public final class AreaMomentGameTests {
 
 	private AreaMomentGameTests() {}
 
-	private static void rememberAround(WorldHistoryScene scene, ServerPlayer player) {
-		remembered = player.getUUID();
-		scene.afterTest(() -> remembered = null);
+	/** From when it runs the past is kept around somebody. The scenes share their chunks: an earlier one's is gone by then. */
+	private static void rememberAround(WorldHistoryScene scene, ServerPlayer player, Runnable then) {
+		scene.when(() -> AreaHistory.rememberedTicks(scene.level, shapeOf(scene)) == 0, WAIT_TICKS,
+				"the past of an earlier scene is forgotten", () -> {
+			remembered = player.getUUID();
+			scene.afterTest(() -> remembered = null);
+			then.run();
+		});
 	}
 
-	private static AreaShape shapeOf(WorldHistoryScene scene) {
+	/** Runs the step once the place can go back to what it is now. */
+	static void whenRemembered(WorldHistoryScene scene, ServerPlayer around, Runnable then) {
+		rememberAround(scene, around, () -> scene.when(() -> AreaHistory.rememberedTicks(scene.level, shapeOf(scene)) > 0,
+				WAIT_TICKS, "the place is remembered", then));
+	}
+
+	/** The scene's cell without its corners: a round place with the floor under it. */
+	static AreaShape shapeOf(WorldHistoryScene scene) {
 		return new AreaShape(scene.at(2, 2, 2), 2, 2, 1);
+	}
+
+	/** A slot with something in it, or below zero. */
+	static int anySlot(Container holder, Random random) {
+		return anySlot(holder, stack -> !stack.isEmpty(), random);
+	}
+
+	static int anySlot(Container holder, Predicate<ItemStack> which, Random random) {
+		List<Integer> filled = new ArrayList<>();
+		for (int slot = 0; slot < holder.getContainerSize(); slot++) {
+			if (which.test(holder.getItem(slot))) {
+				filled.add(slot);
+			}
+		}
+		return filled.isEmpty() ? -1 : filled.get(random.nextInt(filled.size()));
+	}
+
+	static void move(Container from, int slot, int count, Container to) {
+		ItemStack rest = HopperBlockEntity.addItem(null, to, from.removeItem(slot, count), null);
+		if (!rest.isEmpty()) {
+			HopperBlockEntity.addItem(null, from, rest, null);
+		}
 	}
 
 	// ---- back to a moment
@@ -237,12 +272,11 @@ public final class AreaMomentGameTests {
 			Consumer<RewindAppliedEvent> listener = rewinds::add;
 			NeoForge.EVENT_BUS.addListener(RewindAppliedEvent.class, listener);
 			scene.afterTest(() -> NeoForge.EVENT_BUS.unregister(listener));
-			rememberAround(scene, scene.online(player));
-			watch(() -> AreaHistory.rememberedTicks(level, shape) > 0, () -> {},
+			rememberAround(scene, scene.online(player), () -> watch(() -> AreaHistory.rememberedTicks(level, shape) > 0, () -> {},
 					() -> live(FIRST_LIFE_TICKS, FIRST_LIFE_TICKS - AGO_TICKS / 2, () -> {
 						turnOver();
 						killTheVictim();
-					}, this::goBackForTheFirstTime));
+					}, this::goBackForTheFirstTime)));
 		}
 
 		private void goBackForTheFirstTime() {
@@ -364,28 +398,10 @@ public final class AreaMomentGameTests {
 			return holders.get(random.nextInt(holders.size()));
 		}
 
-		/** A slot with something in it, or below zero. */
-		private int anySlot(Container holder) {
-			List<Integer> filled = new ArrayList<>();
-			for (int slot = 0; slot < holder.getContainerSize(); slot++) {
-				if (!holder.getItem(slot).isEmpty()) {
-					filled.add(slot);
-				}
-			}
-			return filled.isEmpty() ? -1 : filled.get(random.nextInt(filled.size()));
-		}
-
-		private static void move(Container from, int slot, int count, Container to) {
-			ItemStack rest = HopperBlockEntity.addItem(null, to, from.removeItem(slot, count), null);
-			if (!rest.isEmpty()) {
-				HopperBlockEntity.addItem(null, from, rest, null);
-			}
-		}
-
 		private void moveStack() {
 			Container from = anyHolder();
 			Container to = anyHolder();
-			int slot = anySlot(from);
+			int slot = anySlot(from, random);
 			if (slot >= 0 && from != to) {
 				move(from, slot, 1 + random.nextInt(from.getItem(slot).getCount()), to);
 			}
@@ -393,7 +409,7 @@ public final class AreaMomentGameTests {
 
 		private void useUp() {
 			Container from = anyHolder();
-			int slot = anySlot(from);
+			int slot = anySlot(from, random);
 			if (slot >= 0) {
 				from.removeItem(slot, 1 + random.nextInt(3));
 			}
@@ -420,7 +436,7 @@ public final class AreaMomentGameTests {
 				}
 				return;
 			}
-			int slot = anySlot(bag());
+			int slot = anySlot(bag(), random);
 			if (slot >= 0) {
 				Vec3 spot = spot();
 				ItemEntity item = new ItemEntity(level, spot.x, spot.y, spot.z,
@@ -587,8 +603,7 @@ public final class AreaMomentGameTests {
 		set(scene, barrel, Blocks.BARREL.defaultBlockState());
 		UUID stays = pigWithStand(scene, scene.at(1, 2, 3), "magicians_red");
 		UUID loses = pigWithStand(scene, scene.at(3, 2, 3), "hierophant_green");
-		rememberAround(scene, inside);
-		scene.when(() -> AreaHistory.rememberedTicks(level, shape) > 0, WAIT_TICKS, "the place is remembered", () -> {
+		whenRemembered(scene, inside, () -> {
 			outside.getInventory().setItem(3, container(level, chest).removeItemNoUpdate(0));
 			inside.getInventory().setItem(3, container(level, chest).removeItemNoUpdate(1));
 			ItemEntity falls = new ItemEntity(level, inside.getX(), inside.getY(), inside.getZ(),
@@ -626,7 +641,8 @@ public final class AreaMomentGameTests {
 						"the pig has its Stand again and the disc is gone");
 				helper.assertTrue(AreaHistoryEdgeCaseGameTests.standOf(level, loses) == null
 						&& !outside.getInventory().getItem(4).isEmpty() && countOf(level, Picture.area(scene), loses) == 1,
-						"the other one's is on the disc outside");
+						"the other one's is on the disc outside: it has " + AreaHistoryEdgeCaseGameTests.standOf(level, loses)
+						+ ", outside is " + outside.getInventory().getItem(4));
 				helper.assertTrue(ledger.isOnRecord(id(carriedOut)) && ledger.isOnRecord(id(taken))
 						&& ledger.isOnRecord(id(destroyed)) && ledger.isOnRecord(id(outside.getInventory().getItem(4)))
 						&& !ledger.isOnRecord(id(inPlace)), "and the record says the same: " + ledger.discRecords());
@@ -637,7 +653,7 @@ public final class AreaMomentGameTests {
 
 	// What is proof against Stands stays, and the place goes back around it: the chest in which it has another slot now, a
 	// barrel without a free one, the box in the bag that stands in the place now, and a creature that was not there yet. Each
-	// is there once afterwards, and so is every ordinary stack.
+	// is there once afterwards, and so is every ordinary stack; gold that nobody here has brought lies where the box was.
 	@GameTest(template = "empty", timeoutTicks = 2 * WAIT_TICKS, batch = BATCH + "stand_proof")
 	public static void aPlaceGoesBackAroundWhatIsProofAgainstStands(GameTestHelper helper) {
 		WorldHistoryScene scene = AreaHistoryGameTests.scene(helper);
@@ -668,8 +684,7 @@ public final class AreaMomentGameTests {
 		ServerPlayer player = scene.player(2.5, 2.0, 2.5);
 		UUID id = player.getUUID();
 		player.getInventory().setItem(2, StandProofGameTests.box(new ItemStack(Items.IRON_INGOT, 5), part("in the box")));
-		rememberAround(scene, player);
-		scene.when(() -> AreaHistory.rememberedTicks(level, shape) > 0, WAIT_TICKS, "the place is remembered", () -> {
+		whenRemembered(scene, player, () -> {
 			Inventory bag = player.getInventory();
 			bag.setItem(3, container(level, chest).removeItemNoUpdate(0));
 			container(level, chest).setItem(0, container(level, chest).removeItemNoUpdate(5));
@@ -701,11 +716,11 @@ public final class AreaMomentGameTests {
 				assertHolds(helper, "player", scene.online(id).getInventory(),
 						Map.of(2, StandProofGameTests.box(new ItemStack(Items.IRON_INGOT, 5))));
 				helper.assertTrue(level.getBlockState(placed).isAir(), "the box that was placed since is gone");
-				assertLies(scene, placed.getBottomCenter(), part("in the box"));
+				assertLies(scene, placed.getBottomCenter(), part("in the box"), new ItemStack(Items.GOLD_INGOT, 3));
 				helper.assertTrue(level.getEntitiesOfClass(Husk.class, Picture.area(scene)).isEmpty(),
 						"the creature that came since is gone");
 				assertLies(scene, born.getBottomCenter(), part("in its hand"));
-				helper.assertTrue(scene.itemsAround() == 3, "there is more on the ground: " + scene.itemsAround());
+				helper.assertTrue(scene.itemsAround() == 4, "there is more on the ground: " + scene.itemsAround());
 				helper.succeed();
 			}));
 		});

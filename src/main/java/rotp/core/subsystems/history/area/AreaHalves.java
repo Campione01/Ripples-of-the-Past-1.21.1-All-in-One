@@ -1,6 +1,6 @@
 package rotp.core.subsystems.history.area;
 
-import javax.annotation.Nullable;
+import rotp.core.subsystems.history.copy.Halves;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.BedBlock;
@@ -15,33 +15,17 @@ import net.minecraft.world.level.block.state.properties.PistonType;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
 
-/** Blocks that stand in two cells and break without the other part: beds, doors, tall plants, a piston and its head. */
+/** The two cells of a block that breaks without its other part, see {@link Halves#otherPart}. */
 final class AreaHalves {
 	private AreaHalves() {}
 
 	static boolean isPart(BlockState state) {
-		return other(BlockPos.ZERO, state) != null;
-	}
-
-	/** The cell of the other part; null for a block that stands alone. */
-	@Nullable
-	static BlockPos other(BlockPos pos, BlockState state) {
-		if (state.getBlock() instanceof BedBlock) {
-			return pos.relative(BedBlock.getConnectedDirection(state));
-		}
-		if (state.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)) {
-			return state.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF) == DoubleBlockHalf.LOWER ? pos.above() : pos.below();
-		}
-		if (state.getBlock() instanceof PistonBaseBlock) {
-			return state.getValue(PistonBaseBlock.EXTENDED) ? pos.relative(state.getValue(PistonBaseBlock.FACING)) : null;
-		}
-		return state.getBlock() instanceof PistonHeadBlock
-				? pos.relative(state.getValue(PistonHeadBlock.FACING).getOpposite()) : null;
+		return Halves.otherPart(BlockPos.ZERO, state) != null;
 	}
 
 	/** Whether these two are the two parts of one block. */
 	static boolean belong(BlockPos pos, BlockState state, BlockPos otherPos, BlockState other) {
-		return otherPos.equals(other(pos, state)) && pos.equals(other(otherPos, other))
+		return otherPos.equals(Halves.otherPart(pos, state)) && pos.equals(Halves.otherPart(otherPos, other))
 				&& (state.is(other.getBlock()) || state.getBlock() instanceof PistonBaseBlock
 						|| other.getBlock() instanceof PistonBaseBlock);
 	}

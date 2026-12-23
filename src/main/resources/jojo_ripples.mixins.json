@@ -246,6 +246,7 @@
 	"history.AttachmentHolderHistoryAccessor",
 	"history.AttachmentTypeHistoryAccessor",
 	"history.BlockEntityHistoryAccessor",
+	"history.BeehiveHistoryMixin",
 	"history.EntityHistoryMixin",
 	"history.LivingEntityHistoryAccessor",
 	"history.DimensionDataStorageHistoryMixin",

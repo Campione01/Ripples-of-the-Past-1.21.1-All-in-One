@@ -18,7 +18,7 @@ import net.minecraft.world.phys.Vec3;
 public final class Leftovers {
 	private static final Logger LOGGER = LogUtils.getLogger();
 	/** One storage can hold more than a world bears as items on the ground. */
-	private static final int MAX_LAID_STACKS = 1024;
+	public static final int MAX_LAID_STACKS = 1024;
 
 	private Leftovers() {}
 

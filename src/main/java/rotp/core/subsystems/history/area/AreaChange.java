@@ -33,11 +33,13 @@ record AreaChange(AreaChunks chunks, AreaDelta delta, List<AreaCopies.Made> fill
 	 * @param players   the players who are put back together with the place
 	 * @param standsOut those of the creatures and players who come or are put back, whose Stand was out then
 	 * @param kept      of those who come back, the data attachments a rewind leaves alone, as they were when they ended
+	 * @param letOut    those who come only because the hive or the shoulder they were on goes back without them: they stand
+	 *                  where nobody stood then
 	 * @param gifts     what players are handed at the end
 	 * @param staying   everybody around who does not go back
 	 */
 	record Rewind(long gameTime, List<PlayerChange> players, Set<UUID> standsOut, Map<UUID, TagBytes> kept,
-			List<AreaGifts.Gift> gifts, Set<UUID> staying) {}
+			Set<UUID> letOut, AreaGifts.Handout gifts, Set<UUID> staying) {}
 
 	boolean isEmpty() {
 		return delta.isEmpty() && players().isEmpty();
@@ -57,7 +59,7 @@ record AreaChange(AreaChunks chunks, AreaDelta delta, List<AreaCopies.Made> fill
 		return rewind != null ? rewind.kept().get(being) : null;
 	}
 
-	List<AreaGifts.Gift> gifts() {
-		return rewind != null ? rewind.gifts() : List.of();
+	AreaGifts.Handout gifts() {
+		return rewind != null ? rewind.gifts() : AreaGifts.Handout.NOTHING;
 	}
 }
