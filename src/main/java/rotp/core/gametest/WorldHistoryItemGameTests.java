@@ -7,6 +7,10 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 
+import rotp.core.api.history.AreaHistory;
+import rotp.core.api.history.AreaRules;
+import rotp.core.api.history.AreaShape;
+import rotp.core.api.history.AreaWritten;
 import rotp.core.api.history.ItemForm;
 import rotp.core.api.history.ItemWatch;
 import rotp.core.api.history.RewindRequest;
@@ -15,6 +19,11 @@ import rotp.core.api.history.WorldHistory;
 import rotp.core.api.stand.ZeroingStartEvent;
 import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.core.JojoMod;
+import rotp.core.init.ModItems;
+import rotp.core.init.power.ModStands;
+import rotp.core.mechanics.standdisc.StandDiscItem;
+import rotp.core.powersystem.standpower.StandInstance;
+import rotp.core.subsystems.ServerDuplicateCounter.StandHolders;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -253,6 +262,49 @@ public final class WorldHistoryItemGameTests {
 			helper.assertTrue(stored(scene, chest).isEmpty() && scene.itemsAround() == 0,
 					"the chest was empty at the mark, and nothing may lie around: " + scene.itemsAround());
 			helper.succeed();
+		});
+	}
+
+	// Somebody has put a disc with a Stand and gold into a chest since the mark, stays beside it and has them back by a
+	// rewind of that place alone: the rewind of the whole world owes them neither.
+	@GameTest(template = "empty", timeoutTicks = 2 * AreaHistoryGameTests.WAIT_TICKS, batch = BATCH + "handed_back")
+	public static void whatTheRewindOfAPlaceHandedBackIsNotPaid(GameTestHelper helper) {
+		WorldHistoryScene scene = AreaHistoryGameTests.scene(helper);
+		AreaShape shape = AreaMomentGameTests.shapeOf(scene);
+		List<String> discs = StandHolders.get(scene.server).discRecords();
+		scene.afterTest(() -> {
+			StandHolders ledger = StandHolders.get(scene.server);
+			ledger.discRecords().stream().filter(record -> !discs.contains(record)).forEach(ledger::removeDiscRecord);
+		});
+		AreaHistoryGameTests.whenLoaded(scene, shape, () -> {
+			scene.floor(2);
+			BlockPos chest = barrel(scene, 2, 1);
+			ServerPlayer player = survivor(scene, 0.5, 0.5);
+			ItemStack disc = StandDiscItem.withStand(new StandInstance(ModStands.STAR_PLATINUM.get()));
+			StandDiscItem.markPutOut(player, disc);
+			give(player, disc, new ItemStack(Items.GOLD_INGOT, 5));
+			Map<Item, Integer> theirs = Map.of(ModItems.STAND_DISC.get(), 1, Items.GOLD_INGOT, 5);
+
+			AreaMomentGameTests.whenRemembered(scene, player, () -> {
+				WholeWorldSession session = scene.open("items_handed_back");
+				helper.runAfterDelay(1, () -> carry(scene, player, chest, ModItems.STAND_DISC.get(), Items.GOLD_INGOT));
+				helper.runAfterDelay(2, () -> AreaHistoryGameTests.atSafePoint(scene, () -> {
+					int ago = AreaHistory.rememberedTicks(scene.level, shape);
+					AreaWritten written = AreaHistory.planMoment(scene.level, shape, ago, AreaRules.NONE)
+							.write(AreaHistoryGameTests.label());
+					helper.assertTrue(written.written(), "Fixture: the place goes back: " + written);
+				}, () -> {
+					assertHolds(helper, "Fixture: who has them back", player.getInventory(), theirs);
+					scene.rewind(session, RewindRequest.EVERYTHING.leaving(player.getUUID()));
+					helper.runAfterDelay(1, () -> {
+						scene.rewound();
+						assertHolds(helper, "who is left", player.getInventory(), theirs);
+						helper.assertTrue(stored(scene, chest).isEmpty() && scene.itemsAround() == 0,
+								"the chest was empty at the mark, and nothing may lie around: " + scene.itemsAround());
+						helper.succeed();
+					});
+				}));
+			});
 		});
 	}
 
