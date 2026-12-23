@@ -192,8 +192,11 @@ public class PacketsRegister {
 	// 38: clientbound soul_descent: a soul coming down onto its body (rotp.core.api.soul.SoulDescent).
 	// 39: the synced common config carries strictMeleeStandDistance and limitMeleeStandReach.
 	// 40: a soul spawns with its ground anchor, ascent yaw and slant (SoulEntity spawn data).
+	// 41: a steered creature's keys come with every step and its buttons are commands of their own; serverbound
+	// steered_player_keys and held_player_keys, clientbound steered_body_rest and the held_player_state attachment (a mind
+	// in a player's body); Hierophant Green's puppet effect syncs how firmly it holds on.
 	// NetworkProtocolFingerprintSmokeTest pins this version to the fingerprint of the wire code.
-	public static final String NETWORK_PROTOCOL_VERSION = "40";
+	public static final String NETWORK_PROTOCOL_VERSION = "41";
 
 	public static void register(RegisterPayloadHandlersEvent event) {
 		PayloadRegistrar registrar = event.registrar(NETWORK_PROTOCOL_VERSION);
