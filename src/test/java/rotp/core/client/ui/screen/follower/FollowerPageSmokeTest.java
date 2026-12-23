@@ -597,7 +597,7 @@ public final class FollowerPageSmokeTest {
 		check(roster.contains("controls.open(minecraft.player);") && panel.contains("controls.open(minecraft.player);")
 				&& roster.contains("controls.close();") && panel.contains("controls.close();"),
 				"a panel does not keep its own aim, or keeps another panel's choices");
-		check(roster.contains("PacketDistributor.sendToServer(ClFollowerPanelPacket.clearSquad())")
+		check(roster.contains("FollowerControls.send(ClFollowerPanelPacket.clearSquad())")
 				&& roster.contains("squadShown=!ClientCreatureSquad.isEmpty();"), "the roster cannot empty the squad");
 		for (String locale : List.of("en_us", "zh_tw", "zh_cn")) {
 			com.google.gson.JsonObject lang = langFile(locale);
