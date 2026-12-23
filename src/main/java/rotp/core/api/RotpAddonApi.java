@@ -468,6 +468,15 @@ public final class RotpAddonApi {
 	public static final String FEATURE_WORLD_HISTORY_V1 =
 			"world_history_v1";
 
+	/**
+	 * Single records of the world (rotp.core.api.history.WorldCopies): a block with everything in it (BlockCopy) or a being
+	 * (EntityCopy) taken and put back, those of other mods included, also where their own saved data is not enough
+	 * (CopyWay); blocks go back in one step with its inverse (WorldCopies#prepareBlocks, BlockRestore).
+	 * RangedMarkSession#changedCopies gives a mark's changed blocks as such records.
+	 */
+	public static final String FEATURE_WORLD_COPIES_V1 =
+			"world_copies_v1";
+
 	/** Read-only time field queries, active boundaries and executed step counts in rotp.core.api.time.TimeFields. */
 	public static final String FEATURE_TIME_FIELDS_V1 = "time_fields_v1";
 	public static final String FEATURE_STILL_TIME_FLOW_V1 = "still_time_flow_v1";
@@ -794,6 +803,7 @@ public final class RotpAddonApi {
 			FEATURE_DAILY_CLOCK_V1,
 			FEATURE_STAND_NULLIFICATION_V1,
 			FEATURE_WORLD_HISTORY_V1,
+			FEATURE_WORLD_COPIES_V1,
 			FEATURE_TIME_FIELDS_V1,
 			FEATURE_STILL_TIME_FLOW_V1,
 			FEATURE_PHANTOM_MOMENTS_V1,

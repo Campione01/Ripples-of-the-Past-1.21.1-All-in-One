@@ -274,6 +274,24 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		}
 		requirePublic(chain, "prepareRewind", "rotp.core.api.history.RewindRequest");
 
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_WORLD_COPIES_V1), "the world copies are not advertised");
+		String copies = "rotp.core.api.history.WorldCopies";
+		String level = "net.minecraft.server.level.ServerLevel";
+		String proofItems = "rotp.core.api.history.ProofItems";
+		for (Method method : new Method[] {
+				find(copies, "takeBlock", level, "net.minecraft.core.BlockPos"),
+				find(copies, "returnable", level, java.util.Collection.class, proofItems),
+				find(copies, "prepareBlocks", level, java.util.Collection.class, proofItems),
+				find(copies, "takeEntity", "net.minecraft.world.entity.Entity"),
+				find(copies, "load", "net.minecraft.world.entity.Entity", "rotp.core.api.history.EntityCopy"),
+				find(copies, "makeEntity", level, "rotp.core.api.history.EntityCopy"),
+				find(copies, "canMake", level, "rotp.core.api.history.EntityCopy"),
+				find(copies, "lay", level, "net.minecraft.world.phys.Vec3", java.util.List.class) }) {
+			check(Modifier.isPublic(method.getModifiers()) && Modifier.isStatic(method.getModifiers()),
+					copies + "#" + method.getName() + " must stay public static");
+		}
+		requirePublic("rotp.core.api.history.RangedMarkSession", "changedCopies", level);
+
 		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_AREA_HISTORY_V1), "noted places are not advertised");
 		String area = "rotp.core.api.history.AreaHistory";
 		String areaRules = "rotp.core.api.history.AreaRules";

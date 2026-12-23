@@ -5,6 +5,7 @@ import rotp.core.subsystems.fate.FateRuntime;
 import rotp.core.subsystems.history.apply.PlayerWork;
 import rotp.core.subsystems.history.area.AreaRuntime;
 import rotp.core.subsystems.history.area.NotedBeings;
+import rotp.core.subsystems.history.copy.ReloadProof;
 import rotp.core.subsystems.history.pending.PendingStore;
 import rotp.core.subsystems.history.pending.PendingWork;
 
@@ -17,6 +18,7 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.TagsUpdatedEvent;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.entity.living.LivingConversionEvent;
@@ -64,6 +66,14 @@ public final class HistoryEvents {
 	@SubscribeEvent
 	public static void onServerStopped(ServerStoppedEvent event) {
 		HistoryRuntime.serverStopped(event.getServer());
+	}
+
+	@SubscribeEvent
+	public static void onTagsUpdated(TagsUpdatedEvent event) {
+		if (event.getUpdateCause() == TagsUpdatedEvent.UpdateCause.SERVER_DATA_LOAD) {
+			// a data pack rule may trust a type now, or no longer
+			ReloadProof.clear();
+		}
 	}
 
 	// last: the tick is over for every other listener too
@@ -114,7 +124,12 @@ public final class HistoryEvents {
 		HistoryRuntime runtime = runtimeOf(level);
 		// the patch first: a session that samples the chunk has to see it as the rewind left it
 		if (PendingStore.anyPatch) {
-			PendingWork.chunkLoaded(level, chunk, id -> runtime != null ? runtime.journalOf(id) : null);
+			PendingWork.chunkLoaded(level, chunk, id -> runtime != null ? runtime.journalOf(id) : null,
+					work -> {
+						if (runtime != null) {
+							runtime.runAtSafePoint(work);
+						}
+					});
 		}
 		if (runtime != null && HistoryRuntime.anySession) {
 			runtime.chunkLoaded(level, chunk);
