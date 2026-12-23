@@ -332,6 +332,14 @@ final class AreaCopies {
 	/** Null if they cannot be copied. */
 	@Nullable
 	static Present compare(Entity entity, TrailMoment.Being then) {
+		Present present = compare(entity, then.image());
+		return present == null || then.standOut() == isStandOut(entity) ? present
+				: new Present(present.image(), present.saved(), false);
+	}
+
+	/** {@link #compare(Entity, TrailMoment.Being)}, whether their Stand is out or not. */
+	@Nullable
+	static Present compare(Entity entity, EntityImage then) {
 		try {
 			CompoundTag saved = save(entity);
 			if (saved == null) {
@@ -339,8 +347,8 @@ final class AreaCopies {
 			}
 			EntityImage image = EntityImages.image(entity, saved);
 			CompoundTag comparable = withoutKept(entity, saved);
-			boolean same = then.standOut() == isStandOut(entity) && EntityImages.same(then.image(),
-					comparable == saved ? image : EntityImages.image(entity, comparable), comparable);
+			boolean same = EntityImages.same(then, comparable == saved ? image : EntityImages.image(entity, comparable),
+					comparable);
 			return new Present(image, saved, same);
 		}
 		catch (RuntimeException exception) {
@@ -483,6 +491,11 @@ final class AreaCopies {
 	private static boolean isHungOver(ServerLevel level, Entity hanging, Predicate<Entity> goes) {
 		return !level.getEntities(hanging, hanging.getBoundingBox(),
 				other -> other instanceof HangingEntity && !goes.test(other)).isEmpty();
+	}
+
+	/** Whether a copy is that of a creature; a thing that was set up is none. */
+	static boolean isCreature(ServerLevel level, EntityImage copy) {
+		return onTrial(level, copy, made -> made instanceof LivingEntity && !(made instanceof ArmorStand));
 	}
 
 	/** Whether a copy is that of a creature or of a thing that was set up, and not of something loose or in flight. */

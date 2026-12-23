@@ -17,6 +17,7 @@ import it.unimi.dsi.fastutil.longs.LongSet;
 import rotp.core.api.history.AreaCounts;
 import rotp.core.api.history.AreaRules;
 import rotp.core.api.time.TimeImmunities;
+import rotp.core.api.time.TimeImmunities.Rewinder;
 import rotp.core.subsystems.history.copy.Halves;
 import rotp.core.subsystems.history.image.EntityImage;
 import rotp.core.subsystems.history.image.StandProofHistory;
@@ -53,27 +54,31 @@ final class RecordPlans {
 	 * they are, and so do players. What {@link NotUndone} names stays away, unless whoever made the write was handed it and
 	 * still has it: then it goes out of their bag and back to where it stood.
 	 *
-	 * @param header  of the write that is undone
-	 * @param older   earlier writes that share cells with it, the newest first: where one of them was undone since, the
-	 *                state before this write is no longer the one to go back to, but the one before that older write
-	 * @param without what an earlier try of the same undo was refused
+	 * @param header      of the write that is undone
+	 * @param older       earlier writes that share cells with it, the newest first: where one of them was undone since, the
+	 *                    state before this write is no longer the one to go back to, but the one before that older write
+	 * @param keepsBlocks see {@link AreaRecords#keepBlocks}
+	 * @param without     what an earlier try of the same undo was refused
 	 */
-	static AreaChange undo(AreaChunks chunks, AreaDelta written, AreaHeader header, List<Older> older, AreaRules rules,
-			NotTaken without, boolean forWrite) {
+	static AreaChange undo(AreaChunks chunks, AreaDelta written, AreaHeader header, List<Older> older, boolean keepsBlocks,
+			AreaRules rules, NotTaken without, boolean forWrite) {
 		ServerLevel level = chunks.level;
 		HolderLookup.Provider registries = level.registryAccess();
 		long gameTime = header.entry().gameTime();
 		NotUndone notUndone = written.notUndone();
 		OwnersBag bag = new OwnersBag(level, header.entry().label().owner());
 		Long2ObjectMap<CompoundTag> data = new Long2ObjectOpenHashMap<>();
-		AreaPlanner planner = new AreaPlanner(chunks, rules, gameTime, pos -> false, (pos, noRoom) -> data.get(pos.asLong()),
-				false, without, forWrite);
+		Rewinder writer = header.writer();
+		AreaPlanner planner = new AreaPlanner(chunks, rules, writer, gameTime, pos -> false,
+				(pos, noRoom) -> data.get(pos.asLong()), false, without, forWrite);
 		StateTraits traits = new StateTraits();
 		for (ChunkDelta cells : written.cells()) {
 			LevelChunk chunk = chunks.at(cells.chunk);
 			for (int index = 0; index < cells.size(); index++) {
 				BlockPos pos = cells.pos(index);
-				if (level.isOutsideBuildHeight(pos)) {
+				BlockState put = cells.after(index);
+				// a second writing found it there already, and whoever has taken it away since has it
+				if (level.isOutsideBuildHeight(pos) || cells.before(index) == put) {
 					continue;
 				}
 				Before before = before(pos, new Before(cells.before(index), written.dataBefore()), older);
@@ -82,8 +87,8 @@ final class RecordPlans {
 				if (traits.of(now).atRest() == goesBack || now.isAir() && goesBack.isAir()) {
 					continue;
 				}
-				BlockState put = cells.after(index);
-				if (!now.is(put.getBlock()) && !now.canBeReplaced() && !rules.changedByItself(level, pos, put, now)) {
+				if (keepsBlocks && !AreaPlanner.isEmpty(put) || !now.is(put.getBlock()) && !now.canBeReplaced()
+						&& !rules.changedByItself(level, pos, put, now)) {
 					planner.leave(pos);
 					continue;
 				}
@@ -104,7 +109,8 @@ final class RecordPlans {
 		written.beingsBefore().forEach((uuid, image) -> {
 			// loose things and shots are now where they came from
 			if (written.beingsAfter().containsKey(uuid) || level.getEntity(uuid) != null
-					|| TimeImmunities.exemptFromRewind(level, uuid, gameTime) || !AreaCopies.isLasting(level, image)) {
+					|| TimeImmunities.exemptFromRewind(level, uuid, gameTime, writer)
+					|| !AreaCopies.isLasting(level, image)) {
 				return;
 			}
 			EntityImage own = header.whole() ? AreaCopies.emptied(level, image) : image;

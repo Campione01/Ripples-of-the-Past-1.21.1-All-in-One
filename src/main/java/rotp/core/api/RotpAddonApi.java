@@ -509,7 +509,8 @@ public final class RotpAddonApi {
 	 * (AreaPlan, AreaCounts, AreaRules), AreaPlan#write does it in one tick at the safe point, wholly or not at all, and
 	 * #planUndo undoes such a write later. A write interrupted by a crash is finished at the next start. #remember keeps the
 	 * last seconds of the places near somebody, and #planMoment takes such a place back to one of them; #turnedInto tells it
-	 * who became whom, and StandEffectInstance#targetMadeOf what a being was made of.
+	 * who became whom, and StandEffectInstance#targetMadeOf what a being was made of. #hold lets an ability say whether its
+	 * writes stand when somebody else rewinds (AreaHold), and AreaRules#rewinder who a write is by.
 	 * SilentBlocks#listen tells an add-on with a block journal of its own about writes the game does not announce.
 	 */
 	public static final String FEATURE_AREA_HISTORY_V1 =

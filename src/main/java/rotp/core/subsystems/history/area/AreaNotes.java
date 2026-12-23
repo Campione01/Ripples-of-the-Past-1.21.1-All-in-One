@@ -25,6 +25,7 @@ import com.mojang.logging.LogUtils;
 import rotp.core.api.history.AreaEntry;
 import rotp.core.api.history.AreaLabel;
 import rotp.core.api.history.AreaShape;
+import rotp.core.api.time.TimeImmunities.Rewinder;
 
 import net.minecraft.core.registries.Registries;
 import net.minecraft.server.MinecraftServer;
@@ -88,7 +89,7 @@ final class AreaNotes {
 	/** Notes the place as it is now. Throws if it could not be saved; then there is no note. */
 	void add(AreaLabel label, AreaShape shape, AreaChunks chunks) throws IOException {
 		ServerLevel level = chunks.level;
-		NoteBody body = NoteBody.read(chunks, shape);
+		NoteBody body = NoteBody.read(chunks, shape, new Rewinder(label.source(), label.owner()));
 		AreaHeader header = new AreaHeader(new AreaEntry(label, level.dimension(), shape, level.getGameTime(),
 				System.currentTimeMillis()), 0L, null, false, List.of(), Set.copyOf(body.beings().keySet()),
 				AreaHeader.currentDataVersion());
