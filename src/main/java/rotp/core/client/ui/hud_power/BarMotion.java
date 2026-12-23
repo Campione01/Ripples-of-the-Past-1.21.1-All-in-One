@@ -14,8 +14,8 @@ public final class BarMotion {
 	private static final int STILL_CAP = 1000;
 	/** The flash after a try without energy: twice red, then dark, in this time each. */
 	private static final int FLASHES = 2;
-	private static final long FLASH_MILLIS = 160;
-	private static final long FLASH_LIT_MILLIS = 90;
+	private static final long FLASH_MILLIS = 230;
+	private static final long FLASH_LIT_MILLIS = 140;
 	private static final long FLASH_AGAIN_MILLIS = 1000;
 
 	private float ratio = -1;

@@ -34,7 +34,7 @@ public final class BarReadout {
 	static final int CLASSIC_VALUE = 0xE8ECF0;
 	static final int CLASSIC_DENOMINATOR = 0x8E96A4;
 	static final int LOW_VALUE = 0xFF6666;
-	static final int LOW_DENOMINATOR = 0xC28E94;
+	static final int CLASSIC_LOW_DENOMINATOR = 0xC28E94;
 	static final int EMPTY_VALUE = 0xB0BACB;
 	static final int EMPTY_DENOMINATOR = 0x7D889C;
 	static final int LOCKED_VALUE = 0x8D96AB;
@@ -81,9 +81,15 @@ public final class BarReadout {
 		};
 	}
 
-	/** The state the number shows in the R775 look, the first that holds: resolve, locked, empty, low, normal. */
+	/** The state the number shows in the R775 look, the first that holds: resolve, locked, low (nothing left too), normal. */
 	public static Tone tone(boolean infinite, boolean locked, float value, float max) {
-		return tone(infinite, locked, value, value <= max * BarLook.LOW_SHARE, false, false);
+		if (infinite) {
+			return Tone.INFINITE;
+		}
+		if (locked) {
+			return Tone.LOCKED;
+		}
+		return value <= max * BarLook.LOW_SHARE ? Tone.LOW : Tone.NORMAL;
 	}
 
 	/** The one it shows in the classic look: resolve, locked, empty, low or draining, rising, normal. */
@@ -126,7 +132,7 @@ public final class BarReadout {
 
 	static int denominatorColor(Tone tone, boolean classic) {
 		return switch (tone) {
-			case LOW -> LOW_DENOMINATOR;
+			case LOW -> classic ? CLASSIC_LOW_DENOMINATOR : DENOMINATOR;
 			case EMPTY -> EMPTY_DENOMINATOR;
 			case LOCKED -> LOCKED_DENOMINATOR;
 			default -> classic ? CLASSIC_DENOMINATOR : DENOMINATOR;

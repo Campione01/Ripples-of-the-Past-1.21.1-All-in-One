@@ -40,6 +40,7 @@ public final class HudLayout {
 	private static final Map<String, Placed> PLACED = new HashMap<>();
 	private static final Set<String> FAILED_VISIBLE = new HashSet<>();
 	@Nullable private static HudFrame frame;
+	private static boolean hiddenByScreen;
 	private static long frameNumber;
 	private static Pass pass = Pass.MAIN;
 	@Nullable private static HudPacker.Result packed;
@@ -91,7 +92,13 @@ public final class HudLayout {
 	// frame and pass
 
 	public static void beginFrame(HudFrame newFrame) {
+		beginFrame(newFrame, false);
+	}
+
+	/** {@code screenHidesHud}: whether the open screen is one that hides the mods' HUD: every element counts as hidden then. */
+	public static void beginFrame(HudFrame newFrame, boolean screenHidesHud) {
 		frame = newFrame;
+		hiddenByScreen = screenHidesHud;
 		frameNumber++;
 		pass = Pass.MAIN;
 		packed = null;
@@ -156,8 +163,11 @@ public final class HudLayout {
 		return visible(spec) || draft != null && previewed.contains(spec.id());
 	}
 
-	/** The spec's own test; one that throws counts as hidden, and is logged once. */
+	/** The spec's own test, and no screen that hides the HUD; a test that throws counts as hidden, and is logged once. */
 	public static boolean visible(HudSpec spec) {
+		if (hiddenByScreen) {
+			return false;
+		}
 		try {
 			return spec.visible();
 		}
@@ -179,6 +189,9 @@ public final class HudLayout {
 
 	/** Places an element whose drawer measured its default box this frame. */
 	public static Placement place(GuiGraphics graphics, String id, HudBox defaultBox) {
+		if (hiddenByScreen) {
+			return Placement.HIDDEN;
+		}
 		HudFrame current = frame();
 		HudSpec spec = spec(id);
 		HudPacker.Result result = spec != null ? packed() : null;

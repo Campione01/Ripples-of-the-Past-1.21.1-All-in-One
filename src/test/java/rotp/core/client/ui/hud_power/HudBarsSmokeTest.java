@@ -363,11 +363,11 @@ public final class HudBarsSmokeTest {
 		require(full.stillTicks() == 1, "at any fill");
 		full.reset();
 		require(full.stillTicks() == 0 && !full.draining(), "a reset forgets");
-		require(BarMotion.flashLit(0, false) && BarMotion.flashLit(89, false) && !BarMotion.flashLit(90, false) && !BarMotion.flashLit(159, false)
-						&& BarMotion.flashLit(160, false) && BarMotion.flashLit(249, false) && !BarMotion.flashLit(250, false)
-						&& !BarMotion.flashLit(320, false) && !BarMotion.flashLit(1000, false) && !BarMotion.flashOver(319) && BarMotion.flashOver(320),
-				"a try without energy: two flashes of 160 ms, 90 of them lit");
-		require(BarMotion.flashLit(1000, true) && !BarMotion.flashLit(1100, true) && BarMotion.flashLit(1160, true) && !BarMotion.flashLit(1500, true),
+		require(BarMotion.flashLit(0, false) && BarMotion.flashLit(139, false) && !BarMotion.flashLit(140, false) && !BarMotion.flashLit(229, false)
+						&& BarMotion.flashLit(230, false) && BarMotion.flashLit(369, false) && !BarMotion.flashLit(370, false)
+						&& !BarMotion.flashLit(460, false) && !BarMotion.flashLit(1000, false) && !BarMotion.flashOver(459) && BarMotion.flashOver(460),
+				"a try without energy: two flashes, each lit for 140 ms and dark for 90");
+		require(BarMotion.flashLit(1000, true) && !BarMotion.flashLit(1140, true) && BarMotion.flashLit(1230, true) && !BarMotion.flashLit(1500, true),
 				"while its cause lasts they come again every second");
 	}
 
@@ -413,14 +413,16 @@ public final class HudBarsSmokeTest {
 				&& BarReadout.tone(false, false, 80, false, false, false) == BarReadout.Tone.NORMAL,
 				"the classic look's number: resolve, locked, empty, low or draining, rising, normal");
 		require(BarReadout.tone(true, true, 0, 1000) == BarReadout.Tone.INFINITE && BarReadout.tone(false, true, 5, 1000) == BarReadout.Tone.LOCKED
-						&& BarReadout.tone(false, false, 0, 1000) == BarReadout.Tone.EMPTY && BarReadout.tone(false, false, 250, 1000) == BarReadout.Tone.LOW
+						&& BarReadout.tone(false, false, 0, 1000) == BarReadout.Tone.LOW && BarReadout.tone(false, false, 250, 1000) == BarReadout.Tone.LOW
 						&& BarReadout.tone(false, false, 251, 1000) == BarReadout.Tone.NORMAL,
-				"the R775 look's: red at a quarter or less, whether it rises or falls");
+				"the R775 look's: red at a quarter or less, at nothing too, whether it rises or falls");
 		require(BarReadout.valueColor(BarReadout.Tone.NORMAL, 0, false) == 0xFFFFFF && BarReadout.denominatorColor(BarReadout.Tone.NORMAL, false) == 0xC2C8D4
-						&& BarReadout.valueColor(BarReadout.Tone.LOW, 0, false) == 0xFF6666 && BarReadout.valueColor(BarReadout.Tone.INFINITE, 0, false) == 0xDFC068,
-				"white, the maximum in light grey; resolve's INF in sunk gold");
+						&& BarReadout.valueColor(BarReadout.Tone.LOW, 0, false) == 0xFF6666 && BarReadout.denominatorColor(BarReadout.Tone.LOW, false) == 0xC2C8D4
+						&& BarReadout.valueColor(BarReadout.Tone.INFINITE, 0, false) == 0xDFC068,
+				"white or red, the maximum in light grey beside both; resolve's INF in sunk gold");
 		require(BarReadout.valueColor(BarReadout.Tone.REGEN, BarReadout.REGEN_STAMINA, true) == 0x8FF596
-						&& BarReadout.valueColor(BarReadout.Tone.NORMAL, 0, true) == 0xE8ECF0 && BarReadout.denominatorColor(BarReadout.Tone.NORMAL, true) == 0x8E96A4,
+						&& BarReadout.valueColor(BarReadout.Tone.NORMAL, 0, true) == 0xE8ECF0 && BarReadout.denominatorColor(BarReadout.Tone.NORMAL, true) == 0x8E96A4
+						&& BarReadout.denominatorColor(BarReadout.Tone.LOW, true) == 0xC28E94,
 				"an add-on's number in the classic look keeps its colours");
 		require(CoreHudLayout.staminaReadout(CoreHudLayout.BAR_X, CoreHudLayout.STAMINA_Y, 10, 640).y() == CoreHudLayout.STAMINA_Y,
 				"the number stands level with the bar's top");

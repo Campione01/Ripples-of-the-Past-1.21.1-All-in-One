@@ -949,6 +949,13 @@ public final class HudStackSmokeTest {
 				"a test asking about the XP slot while it is packed does not pack again: the claimant still takes the slot");
 		HudLayout.beginFrame(frame(640, 400));
 		check(HudLayout.shown(follower.id()) && HudLayout.shown(claimant.id()), "and the next frame packs as well");
+		HudBox box = new HudBox(10, 60, 30, 10);
+		HudLayout.beginFrame(frame(640, 400), true);
+		check(!HudLayout.shown(bar.id()) && !HudLayout.shown(claimant.id()) && !HudLayout.hidesVanillaExperience()
+						&& !HudLayout.place(null, bar.id(), box).shown() && !HudLayout.place(null, "addon:test_unregistered", box).shown(),
+				"under a screen that hides the HUD nothing of ours is drawn, and vanilla's experience bar is back");
+		HudLayout.beginFrame(frame(640, 400));
+		check(HudLayout.shown(bar.id()) && HudLayout.hidesVanillaExperience(), "and all is back with the frame after it");
 	}
 
 	/** A layout test of an add-on that runs on a dedicated server (GameTests), which has no client option classes. */

@@ -2383,6 +2383,7 @@
   "jojo_ripples.vampirism.stats.curing_stage": "Stade de guérison : %s",
   "jojo_ripples.vampirism.stats.full_power": "Pleine puissance : %s",
   "jojo_ripples.vampirism.stats.hamon_user": "Manieur d'Onde : %s (%s)",
+  "jojo_ripples.vampirism.stats.hamon_user.unnamed": "Manieur d'Onde : %s",
   "jojo_ripples.vampirism.stats.high_blood": "Ivre de sang : %s",
   "moveset_group.hamon.technique": "Technique",
   "power.jojo_ripples.pillarman": "Homme du Pilier",

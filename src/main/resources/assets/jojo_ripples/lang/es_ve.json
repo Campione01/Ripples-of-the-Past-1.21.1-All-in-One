@@ -2975,6 +2975,7 @@
   "jojo_ripples.vampirism.stats.curing_stage": "Etapa de cura: %s",
   "jojo_ripples.vampirism.stats.full_power": "Poder completo: %s",
   "jojo_ripples.vampirism.stats.hamon_user": "Usuario de Hamon: %s (%s)",
+  "jojo_ripples.vampirism.stats.hamon_user.unnamed": "Usuario de Hamon: %s",
   "jojo_ripples.vampirism.stats.high_blood": "Saciado de sangre: %s",
   "moveset_group.hamon.technique": "Técnica",
   "power.jojo_ripples.pillarman": "Hombre del Pilar",

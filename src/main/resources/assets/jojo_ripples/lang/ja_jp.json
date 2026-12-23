@@ -2978,6 +2978,7 @@
   "jojo_ripples.vampirism.stats.curing_stage": "治療段階：%s",
   "jojo_ripples.vampirism.stats.full_power": "全盛の力：%s",
   "jojo_ripples.vampirism.stats.hamon_user": "波紋使い：%s（%s）",
+  "jojo_ripples.vampirism.stats.hamon_user.unnamed": "波紋使い：%s",
   "jojo_ripples.vampirism.stats.high_blood": "血の高揚：%s",
   "moveset_group.hamon.technique": "流派",
   "power.jojo_ripples.pillarman": "柱の男",

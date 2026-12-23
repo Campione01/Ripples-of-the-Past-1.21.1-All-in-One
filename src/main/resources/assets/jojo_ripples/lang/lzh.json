@@ -2315,6 +2315,7 @@
   "jojo_ripples.vampirism.stats.curing_stage": "Curing stage: %s",
   "jojo_ripples.vampirism.stats.full_power": "Full power: %s",
   "jojo_ripples.vampirism.stats.hamon_user": "Hamon user: %s (%s)",
+  "jojo_ripples.vampirism.stats.hamon_user.unnamed": "Hamon user: %s",
   "jojo_ripples.vampirism.stats.high_blood": "High on blood: %s",
   "moveset_group.hamon.technique": "Technique",
   "power.jojo_ripples.pillarman": "Pillarman",
