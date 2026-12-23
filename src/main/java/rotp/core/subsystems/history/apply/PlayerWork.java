@@ -1,5 +1,6 @@
 package rotp.core.subsystems.history.apply;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import javax.annotation.Nullable;
@@ -10,9 +11,11 @@ import rotp.core.api.history.HistoryParticipants;
 import rotp.core.api.history.HistorySession;
 import rotp.core.api.history.RewindRequest;
 import rotp.core.subsystems.history.HistoryRuntime;
+import rotp.core.subsystems.history.copy.Leftovers;
 import rotp.core.subsystems.history.image.AttachmentHistory;
 import rotp.core.subsystems.history.image.EntityImage;
 import rotp.core.subsystems.history.image.EntityImages;
+import rotp.core.subsystems.history.image.LooseStacks;
 
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -77,13 +80,22 @@ public final class PlayerWork {
 		}
 	}
 
+	/** {@link #reload(HistoryRuntime, ServerPlayer, EntityImage, HistorySession, RewindRequest, List)} outside a rewind. */
+	public static ServerPlayer reload(HistoryRuntime runtime, ServerPlayer player, EntityImage image) {
+		List<ItemStack> over = new ArrayList<>();
+		ServerPlayer fresh = reload(runtime, player, image, null, null, over);
+		Leftovers.lay(fresh.serverLevel(), fresh.position(), over);
+		return fresh;
+	}
+
 	/**
 	 * @param session with its request: the rewind this belongs to, for the participants; both null when the reload
 	 *                takes a rewind back or serves a player who was offline at his rewind
+	 * @param over    gets the stacks of the image that lay on the cursor or in an open menu and find no free slot
 	 * @return the player's new object
 	 */
 	public static ServerPlayer reload(HistoryRuntime runtime, ServerPlayer player, EntityImage image,
-			@Nullable HistorySession session, @Nullable RewindRequest request) {
+			@Nullable HistorySession session, @Nullable RewindRequest request, List<ItemStack> over) {
 		MinecraftServer server = runtime.server;
 		ServerLevel level = server.getLevel(image.dimension());
 		if (level == null) {
@@ -93,6 +105,7 @@ public final class PlayerWork {
 		CompoundTag before = EntityImages.savePlayer(player);
 		StandProofHistory.restoreSlots(saved, before, player.registryAccess());
 		AttachmentHistory.keepPlayerData(saved, before);
+		over.addAll(LooseStacks.intoInventory(saved, player.registryAccess()));
 		ListTag place = saved.getList("Pos", Tag.TAG_DOUBLE);
 		ListTag rotation = saved.getList("Rotation", Tag.TAG_FLOAT);
 		Vec3 pos = place.size() == 3 ? new Vec3(place.getDouble(0), place.getDouble(1), place.getDouble(2))
@@ -108,7 +121,7 @@ public final class PlayerWork {
 		// what he carries on the cursor and in the crafting grid would be dropped or kept by the removal; it is
 		// replaced with the rest of what he holds
 		ItemStack carried = player.containerMenu.getCarried();
-		List<ItemStack> crafting = new java.util.ArrayList<>();
+		List<ItemStack> crafting = new ArrayList<>();
 		var craftingSlots = player.inventoryMenu.getCraftSlots();
 		for (int slot = 0; slot < craftingSlots.getContainerSize(); slot++) {
 			ItemStack stack = craftingSlots.getItem(slot);

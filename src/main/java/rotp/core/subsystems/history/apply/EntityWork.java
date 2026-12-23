@@ -27,6 +27,7 @@ import rotp.core.subsystems.history.area.NotedBeings;
 import rotp.core.subsystems.history.copy.EntityCopies;
 import rotp.core.subsystems.history.copy.ForeignCode;
 import rotp.core.subsystems.history.copy.Leftovers;
+import rotp.core.subsystems.history.copy.OutsideContents;
 import rotp.core.subsystems.history.image.AttachmentHistory;
 import rotp.core.subsystems.history.image.EntityImage;
 import rotp.core.subsystems.history.image.EntityImages;
@@ -514,6 +515,9 @@ public final class EntityWork {
 		Entity object = back.object();
 		ServerLevel level = (ServerLevel) object.level();
 		CompoundTag present = back.before() != null ? back.before().data().decode() : null;
+		if (present == null && !OutsideContents.letGoOfProofItems(object)) {
+			throw new IllegalStateException("It holds what is proof against Stands and is somewhere else by now");
+		}
 		CompoundTag copy = EntityImages.dataToReturn(back.image(), present, back.lastKeptAttachments(), level.registryAccess());
 		plan.broughtBack.add(back);
 		layItems(plan, level, copy, giveState(runtime, object, copy, back.image(), epoch, false));
@@ -542,7 +546,7 @@ public final class EntityWork {
 	/**
 	 * Gives an object a state and puts it into its level if it is not there.
 	 *
-	 * @param epoch the rewind's number for it; below zero to leave the one the state says
+	 * @param epoch the rewind's number for it; below zero to take a rewind back: then all is as the state says
 	 * @param surely see {@link #join}
 	 * @return the items that did not fit into it
 	 */
@@ -565,15 +569,13 @@ public final class EntityWork {
 		if (object.isRemoved()) {
 			object.revive();
 		}
-		List<ItemStack> over = EntityCopies.restore(object, copy);
-		if (epoch >= 0L) {
-			object.getPersistentData().putLong(EntityImages.STAMP, epoch);
-			if (object instanceof Mob mob) {
-				// one made anew would know no enemy and no way either
-				mob.setTarget(null);
-				mob.setLastHurtByMob(null);
-				mob.getNavigation().stop();
-			}
+		List<ItemStack> over = EntityCopies.restore(object, copy, epoch >= 0L).over();
+		EntityImages.stamp(object, epoch >= 0L ? epoch : EntityImages.stampOf(copy));
+		if (epoch >= 0L && object instanceof Mob mob) {
+			// one made anew would know no enemy and no way either
+			mob.setTarget(null);
+			mob.setLastHurtByMob(null);
+			mob.getNavigation().stop();
 		}
 		if (!there) {
 			join(runtime, object, surely);
@@ -589,6 +591,11 @@ public final class EntityWork {
 
 	private static void discard(HistoryRuntime runtime, Entity entity) {
 		runtime.ownWork(entity);
+		takeOut(entity);
+	}
+
+	/** Takes an entity out of its level, whatever its type does against that. */
+	static void takeOut(Entity entity) {
 		ForeignCode.run(entity::discard, failure -> LogOnce.warn(LOGGER, entity.getType(),
 				"World history: {} failed while it was taken out", EntityType.getKey(entity.getType()), failure));
 		if (!entity.isRemoved()) {
@@ -634,31 +641,44 @@ public final class EntityWork {
 		}
 		object.revive();
 		if (before != null) {
-			Leftovers.lay((ServerLevel) object.level(), position(before), EntityCopies.restore(object, before));
+			Leftovers.lay((ServerLevel) object.level(), position(before), EntityCopies.restore(object, before, false).over());
 		}
 		join(runtime, object, true);
 		return object;
 	}
 
-	/**
-	 * @param surely for an entity that was there a moment ago: whoever turns newcomers away has no say in it
-	 */
+	/** @param surely see {@link #enter} */
 	private static void join(HistoryRuntime runtime, Entity entity, boolean surely) {
-		ServerLevel level = (ServerLevel) entity.level();
 		runtime.ownWork(entity);
+		if (!enter(runtime, entity, surely)) {
+			throw new IllegalStateException("Could not add history entity " + entity.getUUID());
+		}
+	}
+
+	/**
+	 * Puts an entity into its level.
+	 *
+	 * @param runtime null while the server stops
+	 * @param surely  for an entity that was there a moment ago: whoever turns newcomers away has no say in it
+	 * @return whether it is there now
+	 */
+	static boolean enter(@Nullable HistoryRuntime runtime, Entity entity, boolean surely) {
+		ServerLevel level = (ServerLevel) entity.level();
 		if (level.addFreshEntity(entity) && !entity.isRemoved()) {
-			return;
+			return true;
 		}
 		if (surely && !entity.isRemoved()
 				&& ((ServerLevelHistoryAccessor) level).jojo_ripples$entityManager().addNewEntityWithoutEvent(entity)) {
 			entity.onAddedToLevel();
-			runtime.entityJoined(entity, false);
-			if (NotedBeings.any()) {
-				NotedBeings.joined(runtime.server, entity);
+			if (runtime != null) {
+				runtime.entityJoined(entity, false);
 			}
-			return;
+			if (NotedBeings.any()) {
+				NotedBeings.joined(level.getServer(), entity);
+			}
+			return true;
 		}
-		throw new IllegalStateException("Could not add history entity " + entity.getUUID());
+		return false;
 	}
 
 	private static void mount(Map<UUID, Entity> made, Entity rider, @Nullable UUID vehicleId) {

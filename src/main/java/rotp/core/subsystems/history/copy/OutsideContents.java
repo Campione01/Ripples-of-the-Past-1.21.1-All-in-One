@@ -494,11 +494,11 @@ public final class OutsideContents {
 	 *
 	 * @return what did not fit
 	 */
-	public static List<ItemStack> add(BlockEntity block, List<ItemStack> stacks) {
+	static List<ItemStack> add(BlockEntity block, List<ItemStack> stacks) {
 		return add(new OfBlock(block), stacks);
 	}
 
-	public static List<ItemStack> add(Entity being, List<ItemStack> stacks) {
+	static List<ItemStack> add(Entity being, List<ItemStack> stacks) {
 		return add(new OfBeing(being), stacks);
 	}
 
@@ -525,6 +525,46 @@ public final class OutsideContents {
 		return left;
 	}
 
+	/**
+	 * Empties every place in which something proof against Stands lies. For a thing that left the world and may come back as
+	 * itself: whoever has that now has it.
+	 *
+	 * @return false if the thing still names some, which it would bring back a second time
+	 */
+	static boolean letGoOfProofItems(BlockEntity block, HolderLookup.Provider registries) {
+		letGoOfProofItems(new OfBlock(block));
+		return !StandProofHistory.hasProtectedContents(BlockCopies.take(block, registries, false), registries);
+	}
+
+	/** The same for a being. */
+	public static boolean letGoOfProofItems(Entity being) {
+		letGoOfProofItems(new OfBeing(being));
+		CompoundTag now = EntityCopies.take(being, true);
+		return now == null || !StandProofHistory.hasProtectedContents(now, being.registryAccess());
+	}
+
+	private static void letGoOfProofItems(Outside outside) {
+		for (int side = EQUIPMENT; side <= Direction.values().length; side++) {
+			int from = side;
+			ForeignCode.run(() -> {
+				IItemHandler items = outside.undecided() ? null : itemView(outside, from);
+				for (int slot = 0; items != null && slot < items.getSlots(); slot++) {
+					ItemStack stack = items.getStackInSlot(slot);
+					if (!StandProofHistory.keepsStack(stack)) {
+						continue;
+					}
+					if (items instanceof IItemHandlerModifiable modifiable) {
+						modifiable.setStackInSlot(slot, ItemStack.EMPTY);
+					}
+					else {
+						items.extractItem(slot, stack.getCount(), false);
+					}
+				}
+			}, failure -> LogOnce.warn(LOGGER, outside.type(), "World history: {} does not let go of what it held", outside.id(),
+					failure));
+		}
+	}
+
 	// ---- putting back
 
 	/** @param proofItemsStay whether what is protected from Stands stays with whoever has it now, and the parts bring none back */
@@ -532,8 +572,8 @@ public final class OutsideContents {
 		return make(new OfBlock(block), parts, registries, proofItemsStay);
 	}
 
-	static Rest make(Entity being, CompoundTag parts, HolderLookup.Provider registries) {
-		return make(new OfBeing(being), parts, registries, true);
+	static Rest make(Entity being, CompoundTag parts, HolderLookup.Provider registries, boolean proofItemsStay) {
+		return make(new OfBeing(being), parts, registries, proofItemsStay);
 	}
 
 	private static Rest make(Outside outside, CompoundTag parts, HolderLookup.Provider registries, boolean proofItemsStay) {

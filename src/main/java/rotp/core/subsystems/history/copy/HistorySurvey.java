@@ -237,7 +237,7 @@ public final class HistorySurvey {
 			else {
 				look.known = ReloadProof.tried(type, ownData(copy), level);
 			}
-			EntityCopies.Made made = EntityCopies.make(copy, level);
+			EntityCopies.Made made = EntityCopies.make(copy, level, false);
 			if (made != null) {
 				look.made = true;
 				OutsideContents.read(made.being(), look.again, registries);

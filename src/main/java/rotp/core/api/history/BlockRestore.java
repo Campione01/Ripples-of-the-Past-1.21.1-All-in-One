@@ -36,7 +36,8 @@ public interface BlockRestore {
 
 	/**
 	 * After the entry applied, and once nothing takes it back any more: the session forgets what was written back, the
-	 * surroundings hear of it, and what no longer fitted lies down.
+	 * surroundings hear of it, and what no longer fitted lies down. A block of another mod that fails as it hears of it is
+	 * named once in the log and stops nothing.
 	 */
 	void commit();
 }

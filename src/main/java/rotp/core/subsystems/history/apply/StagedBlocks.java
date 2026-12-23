@@ -85,6 +85,7 @@ abstract class StagedBlocks implements BlockRestore {
 		returning.prepare();
 		blocks = returning.writeBlocks(writer(), blockUndo, restored);
 		returning.writeContents(blockEntityUndo, blockEntityCounts);
+		OpenMenus.closeNear(level.getServer(), blockUndo, blockEntityUndo);
 		applied = true;
 	}
 
@@ -93,6 +94,7 @@ abstract class StagedBlocks implements BlockRestore {
 			return;
 		}
 		Recovery recovery = new Recovery();
+		recovery.attempt(() -> OpenMenus.closeNear(level.getServer(), blockUndo, blockEntityUndo));
 		recovery.attempt(() -> BlockWork.undoBlockEntities(blockEntityUndo));
 		recovery.attempt(() -> BlockWork.undo(blockUndo, writer()));
 		restored.clear();

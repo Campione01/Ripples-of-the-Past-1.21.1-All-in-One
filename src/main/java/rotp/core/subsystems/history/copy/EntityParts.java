@@ -27,6 +27,8 @@ import net.minecraft.world.entity.ai.attributes.DefaultAttributes;
  */
 final class EntityParts {
 	static final String HEALTH = "health";
+	/** The effects in what the game saves of a creature. */
+	static final String OWN_EFFECTS = "active_effects";
 	private static final String ABSORPTION = "absorption";
 	private static final String EFFECTS = "effects";
 	private static final String ATTRIBUTES = "attributes";
@@ -46,6 +48,18 @@ final class EntityParts {
 			effects.add(effect.save());
 		}
 		parts.put(EFFECTS, effects);
+	}
+
+	/** The same out of what the game saves of a creature; empty if its type does not save that. */
+	static CompoundTag ofWhole(CompoundTag copy) {
+		CompoundTag parts = new CompoundTag();
+		if (copy.contains("Health", Tag.TAG_ANY_NUMERIC)) {
+			parts.putFloat(HEALTH, copy.getFloat("Health"));
+			parts.putFloat(ABSORPTION, copy.getFloat("AbsorptionAmount"));
+			parts.put(ATTRIBUTES, copy.getList("attributes", Tag.TAG_COMPOUND));
+			parts.put(EFFECTS, copy.getList(OWN_EFFECTS, Tag.TAG_COMPOUND));
+		}
+		return parts;
 	}
 
 	static void make(LivingEntity creature, CompoundTag parts) {
@@ -72,6 +86,8 @@ final class EntityParts {
 		for (MobEffectInstance effect : effects.values()) {
 			if (!creature.hasEffect(effect.getEffect())) {
 				creature.forceAddEffect(effect, null);
+				// another mod forbids it now: at the mark it was there, and a load would not ask either
+				creature.getActiveEffectsMap().putIfAbsent(effect.getEffect(), effect);
 			}
 		}
 		// what the attributes and effects allow is known only now
