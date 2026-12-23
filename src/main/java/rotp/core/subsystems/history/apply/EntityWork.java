@@ -42,8 +42,6 @@ import rotp.core.util.mod.LogOnce;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.SectionPos;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -471,13 +469,8 @@ public final class EntityWork {
 
 	private static void layItems(Plan plan, ServerLevel level, CompoundTag at, List<ItemStack> stacks) {
 		if (!stacks.isEmpty()) {
-			plan.laid.add(new Laid(level, position(at), stacks));
+			plan.laid.add(new Laid(level, EntityCopies.positionOf(at), stacks));
 		}
-	}
-
-	private static Vec3 position(CompoundTag copy) {
-		ListTag place = copy.getList("Pos", Tag.TAG_DOUBLE);
-		return new Vec3(place.getDouble(0), place.getDouble(1), place.getDouble(2));
 	}
 
 	/** Takes the apply back as far as it got: the created entities go, the others are what and where they were. */
@@ -545,7 +538,7 @@ public final class EntityWork {
 		if (back.before() != null) {
 			CompoundTag before = back.before().data().decode();
 			List<ItemStack> over = giveState(runtime, object, before, back.before(), -1L, true);
-			Leftovers.lay((ServerLevel) object.level(), position(before), over);
+			Leftovers.lay((ServerLevel) object.level(), EntityCopies.positionOf(before), over);
 		}
 		else if (!object.isRemoved()) {
 			runtime.guardJoins(true);
@@ -571,7 +564,7 @@ public final class EntityWork {
 		if (object.getVehicle() != null && !object.getVehicle().getUUID().equals(image.vehicle())) {
 			object.stopRiding();
 		}
-		Vec3 at = position(copy);
+		Vec3 at = EntityCopies.positionOf(copy);
 		boolean there = !object.isRemoved();
 		if (there && level.getChunkSource().getChunkNow(SectionPos.posToSectionCoord(at.x),
 				SectionPos.posToSectionCoord(at.z)) == null) {
@@ -656,7 +649,8 @@ public final class EntityWork {
 		}
 		object.revive();
 		if (before != null) {
-			Leftovers.lay((ServerLevel) object.level(), position(before), EntityCopies.restore(object, before, false).over());
+			Leftovers.lay((ServerLevel) object.level(), EntityCopies.positionOf(before),
+					EntityCopies.restore(object, before, false).over());
 		}
 		join(runtime, object, true);
 		return object;

@@ -12,6 +12,7 @@ import org.slf4j.Logger;
 import com.mojang.logging.LogUtils;
 
 import rotp.core.core.JojoMod;
+import rotp.core.subsystems.history.image.SavedStack;
 import rotp.core.subsystems.time.ForeignMotion;
 import rotp.core.util.mod.LogOnce;
 
@@ -112,13 +113,13 @@ public final class ReloadProof {
 					}
 				}
 				else if (value instanceof CompoundTag compound) {
-					if (!isStack(compound) && !known.covers(compound, blank instanceof CompoundTag tag ? tag : null, false)) {
+					if (!SavedStack.is(compound) && !known.covers(compound, blank instanceof CompoundTag tag ? tag : null, false)) {
 						return false;
 					}
 				}
 				else if (value instanceof ListTag list) {
 					for (Tag element : list) {
-						if (element instanceof CompoundTag compound && !isStack(compound) && !known.covers(compound, null, false)) {
+						if (element instanceof CompoundTag compound && !SavedStack.is(compound) && !known.covers(compound, null, false)) {
 							return false;
 						}
 					}
@@ -138,12 +139,12 @@ public final class ReloadProof {
 					below = new HashMap<>();
 				}
 				Seen known = below.computeIfAbsent(key, name -> new Seen());
-				if (value instanceof CompoundTag compound && !isStack(compound)) {
+				if (value instanceof CompoundTag compound && !SavedStack.is(compound)) {
 					known.add(compound, blank instanceof CompoundTag tag ? tag : null, false);
 				}
 				else if (value instanceof ListTag list) {
 					for (Tag element : list) {
-						if (element instanceof CompoundTag compound && !isStack(compound)) {
+						if (element instanceof CompoundTag compound && !SavedStack.is(compound)) {
 							known.add(compound, null, false);
 						}
 					}
@@ -350,7 +351,7 @@ public final class ReloadProof {
 		CompoundTag being = saved.copy();
 		being.remove("Passengers");
 		being.remove(Entity.ATTACHMENTS_NBT_KEY);
-		being.remove("UUID");
+		being.remove(Entity.UUID_TAG);
 		being.remove("Motion");
 		being.remove(EntityCopies.POSITION);
 		return being;
@@ -365,11 +366,5 @@ public final class ReloadProof {
 			}
 		});
 		return again != null ? Loss.between(saved, again, known.empty) : null;
-	}
-
-	/** An item with its count: what is in it is the item's business, not the holder's. */
-	static boolean isStack(CompoundTag tag) {
-		return tag.contains("id", Tag.TAG_STRING)
-				&& (tag.contains("count", Tag.TAG_ANY_NUMERIC) || tag.contains("Count", Tag.TAG_ANY_NUMERIC));
 	}
 }

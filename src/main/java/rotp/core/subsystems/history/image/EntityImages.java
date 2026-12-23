@@ -197,6 +197,6 @@ public final class EntityImages {
 
 	@Nullable
 	public static UUID uuidOf(CompoundTag saved) {
-		return saved.hasUUID("UUID") ? saved.getUUID("UUID") : null;
+		return saved.hasUUID(Entity.UUID_TAG) ? saved.getUUID(Entity.UUID_TAG) : null;
 	}
 }

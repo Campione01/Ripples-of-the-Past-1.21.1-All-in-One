@@ -273,7 +273,7 @@ final class ProofCarrier {
 	}
 
 	/** The places there are for certain: a stack in any other would be gone. */
-	private static IntStream placesOf(CompoundTag carrier, String field, boolean numbered, int seen) {
+	private IntStream placesOf(CompoundTag carrier, String field, boolean numbered, int seen) {
 		String id = carrier.getString("id");
 		return switch (field) {
 			case "Inventory" -> numbered && (id.isEmpty() || id.equals("minecraft:player"))
@@ -287,15 +287,20 @@ final class ProofCarrier {
 			case "EnderItems" -> IntStream.range(0, 27);
 			// a helmet is no shoe
 			case "ArmorItems" -> IntStream.empty();
-			case ITEMS -> IntStream.range(0, Math.max(seen, switch (id) {
-				case "minecraft:chest", "minecraft:trapped_chest", "minecraft:barrel", "minecraft:shulker_box",
-						"minecraft:chest_minecart", "minecraft:chest_boat" -> 27;
-				case "minecraft:donkey", "minecraft:mule" -> 15;
-				case "minecraft:llama", "minecraft:trader_llama" -> 3 * carrier.getInt(STRENGTH);
-				case "minecraft:dispenser", "minecraft:dropper", "minecraft:crafter" -> 9;
-				case "minecraft:hopper", "minecraft:hopper_minecart" -> 5;
-				default -> carrier.getInt(SLOTS);
-			}));
+			case ITEMS -> {
+				int alike = switch (id) {
+					case "minecraft:chest", "minecraft:trapped_chest", "minecraft:barrel", "minecraft:shulker_box",
+							"minecraft:chest_minecart", "minecraft:chest_boat" -> 27;
+					case "minecraft:donkey", "minecraft:mule" -> 15;
+					case "minecraft:llama", "minecraft:trader_llama" -> 3 * carrier.getInt(STRENGTH);
+					case "minecraft:dispenser", "minecraft:dropper", "minecraft:crafter" -> 9;
+					case "minecraft:hopper", "minecraft:hopper_minecart" -> 5;
+					default -> carrier.getInt(SLOTS);
+				};
+				// ore is no fuel: what any other thing has its places for only itself can say. But who leaves boxes whole
+				// lays nothing down
+				yield IntStream.range(0, alike > 0 || boxesStay ? Math.max(seen, alike) : 0);
+			}
 			default -> IntStream.range(0, seen);
 		};
 	}

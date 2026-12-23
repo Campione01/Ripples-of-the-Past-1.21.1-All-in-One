@@ -99,7 +99,7 @@ public final class BlockReturn {
 	 * @param written whether the block itself changes: undoing that brings back what was in it
 	 * @param before  what stood there, and its object if the data is not enough
 	 * @param moved   Stand-proof items of what stood there, which stay with this block
-	 * @param over    what has no place in the copy
+	 * @param over    what has no place in the copy, and Stand-proof items of what goes
 	 */
 	private record Filling(Share share, BlockPos pos, Supplier<CompoundTag> record, CompoundTag copy, BlockCopies.Made made,
 			boolean written, @Nullable CompoundTag before, @Nullable BlockEntity object, List<ItemStack> moved,
@@ -191,8 +191,7 @@ public final class BlockReturn {
 		if (proofItemsStay) {
 			StandProofHistory.turnBack(copy, before != null ? before : new CompoundTag(), registries, over);
 		}
-		if (state.is(now.getBlock()) && copy.equals(before) && (living == null || living == present)) {
-			lay(pos, over);
+		if (state.is(now.getBlock()) && copy.equals(before) && (living == null || living == present) && over.isEmpty()) {
 			return;
 		}
 		BlockCopies.Made made = BlockCopies.make(new BlockCopies.Place(pos, state, level, alone, proofItemsStay), copy, living,
@@ -200,6 +199,10 @@ public final class BlockReturn {
 		if (made != null) {
 			List<ItemStack> moved = proofItemsStay && before != null && made.object() != present
 					? StandProofHistory.withoutPlace(before, registries) : List.of();
+			if (!moved.isEmpty() && made.object().getType() != present.getType()) {
+				over.addAll(moved);
+				moved = List.of();
+			}
 			fillings.add(new Filling(share, pos, record, copy, made, written, before,
 					BlockCopies.inParts(before) ? present : null, moved, over));
 		}
@@ -376,7 +379,6 @@ public final class BlockReturn {
 							chunk.getBlockState(filling.pos()), filling.pos(), failure))) {
 				counts[0]++;
 				lay(filling.pos(), filling.made().over());
-				lay(filling.pos(), filling.over());
 			}
 			else {
 				failed.add(filling);
@@ -402,6 +404,7 @@ public final class BlockReturn {
 				over.addAll(BlockCopies.settle(filling.made().object(), filling.copy(), registries, proofItemsStay));
 			}
 			over.addAll(BlockCopies.handOn(filling.made().object(), filling.moved(), registries));
+			over.addAll(BlockCopies.fitIn(filling.made().object(), filling.over()));
 			lay(filling.pos(), over);
 		}
 	}
@@ -410,14 +413,21 @@ public final class BlockReturn {
 
 	/** Whether a return that was made while its chunk loaded still has to be finished. */
 	public boolean needsFinish() {
-		return !laid.isEmpty() || fillings.stream().anyMatch(filling -> filling.made().settle() || !filling.moved().isEmpty());
+		return !laid.isEmpty() || fillings.stream().anyMatch(filling -> filling.made().settle() || !filling.moved().isEmpty()
+				|| !filling.over().isEmpty());
 	}
 
 	/** Lays what no longer fitted, and tells whatever reads a block's contents. Not to be taken back any more. */
 	public void finish() {
 		if (alone) {
-			fillings.removeIf(filling -> !((HistoryChunk) filling.share().chunk).jojo_ripples$historyLoaded()
-					|| BlockCopies.at(filling.share().chunk, filling.pos()) != filling.made().object());
+			List<Filling> gone = fillings.stream()
+					.filter(filling -> !((HistoryChunk) filling.share().chunk).jojo_ripples$historyLoaded()
+							|| BlockCopies.at(filling.share().chunk, filling.pos()) != filling.made().object()).toList();
+			for (Filling filling : gone) {
+				lay(filling.pos(), filling.moved());
+				lay(filling.pos(), filling.over());
+			}
+			fillings.removeAll(gone);
 			settle();
 		}
 		for (Laid here : laid) {

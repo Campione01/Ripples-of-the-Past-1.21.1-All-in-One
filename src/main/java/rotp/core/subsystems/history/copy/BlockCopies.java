@@ -12,11 +12,13 @@ import org.slf4j.Logger;
 import com.mojang.logging.LogUtils;
 import com.mojang.serialization.DynamicOps;
 
+import rotp.core.api.stand.StandProofItems;
 import rotp.core.core.JojoMod;
 import rotp.core.mixin.history.AttachmentHolderHistoryAccessor;
 import rotp.core.mixin.history.BlockEntityHistoryAccessor;
 import rotp.core.subsystems.history.apply.AttachmentRestore;
 import rotp.core.subsystems.history.image.AttachmentHistory;
+import rotp.core.subsystems.history.image.SavedStack;
 import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.util.mod.LogOnce;
 
@@ -160,6 +162,11 @@ public final class BlockCopies {
 	/** Whether the block entity could not be saved: its own data ends where that failed. */
 	public static boolean isPartial(CompoundTag copy) {
 		return copy.getCompound(PARTS).getBoolean(PARTIAL);
+	}
+
+	/** False where its own data ends at a failure and nobody could look in from outside. */
+	public static boolean knowsContents(CompoundTag copy) {
+		return !isPartial(copy) || OutsideContents.showsItems(copy.getCompound(PARTS));
 	}
 
 	/** The object that belongs beside a copy just taken there; null for a copy that is whole. */
@@ -410,6 +417,23 @@ public final class BlockCopies {
 				StandProofHistory.withoutPlace(take(object, registries, false), registries)));
 	}
 
+	/**
+	 * Gives an object the ordinary ones of the stacks that its data has no place for: which of its places are free for
+	 * them only the object itself can say.
+	 *
+	 * @return what it does not take, and the items proof against Stands
+	 */
+	public static List<ItemStack> fitIn(BlockEntity object, List<ItemStack> stacks) {
+		List<ItemStack> ordinary = stacks.stream().filter(stack -> !StandProofItems.isProtected(stack)).toList();
+		if (ordinary.isEmpty()) {
+			return stacks;
+		}
+		List<ItemStack> left = new ArrayList<>(stacks);
+		left.removeAll(ordinary);
+		left.addAll(OutsideContents.add(object, ordinary));
+		return left;
+	}
+
 	private static void settleOwn(BlockEntity object, CompoundTag now, CompoundTag copy, HolderLookup.Provider registries) {
 		AttachmentRestore.restore(object, compound(now, ATTACHMENTS), compound(copy, ATTACHMENTS),
 				data -> ((AttachmentHolderHistoryAccessor) object).jojo_ripples$historyReadAttachments(registries, data), id -> false);
@@ -473,8 +497,8 @@ public final class BlockCopies {
 
 	static void eachStack(Tag tag, ObjIntConsumer<CompoundTag> visit) {
 		if (tag instanceof CompoundTag compound) {
-			if (ReloadProof.isStack(compound)) {
-				visit.accept(compound, count(compound));
+			if (SavedStack.is(compound)) {
+				visit.accept(compound, SavedStack.count(compound));
 			}
 			else {
 				compound.getAllKeys().forEach(key -> eachStack(compound.get(key), visit));
@@ -485,13 +509,10 @@ public final class BlockCopies {
 		}
 	}
 
-	private static int count(CompoundTag stack) {
-		return stack.getInt(stack.contains("count") ? "count" : "Count");
-	}
-
 	private static void collectItems(Tag tag, HolderLookup.Provider registries, List<ItemStack> into) {
 		if (tag instanceof CompoundTag compound) {
-			ItemStack stack = ReloadProof.isStack(compound) ? stack(compound, registries) : ItemStack.EMPTY;
+			ItemStack stack = SavedStack.is(compound)
+					? SavedStack.one(compound, registries).copyWithCount(SavedStack.count(compound)) : ItemStack.EMPTY;
 			if (!stack.isEmpty()) {
 				into.add(stack);
 				return;
@@ -503,13 +524,5 @@ public final class BlockCopies {
 		else if (tag instanceof ListTag list) {
 			list.forEach(element -> collectItems(element, registries, into));
 		}
-	}
-
-	private static ItemStack stack(CompoundTag saved, HolderLookup.Provider registries) {
-		int count = count(saved);
-		CompoundTag one = saved.copy();
-		one.putInt("count", 1);
-		return ItemStack.CODEC.parse(registries.createSerializationContext(NbtOps.INSTANCE), one).result()
-				.map(stack -> stack.copyWithCount(count)).orElse(ItemStack.EMPTY);
 	}
 }

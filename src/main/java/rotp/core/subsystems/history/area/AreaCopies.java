@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 import javax.annotation.Nullable;
 
@@ -101,7 +102,8 @@ final class AreaCopies {
 	 *
 	 * @param copy   what it was made from
 	 * @param stay   what lies in the block now and no rewind moves, where only another mod knows its place
-	 * @param noRoom what it should hold as well and the copy has no place for
+	 * @param noRoom what it should hold as well and the copy has no place for, and what of the block that goes is proof
+	 *               against Stands
 	 */
 	record Made(LevelChunk chunk, BlockPos pos, BlockCopies.Made made, CompoundTag copy, List<ItemStack> stay,
 			List<ItemStack> noRoom) {
@@ -128,7 +130,7 @@ final class AreaCopies {
 				over.addAll(BlockCopies.settle(block(), copy, registries, true));
 			}
 			over.addAll(BlockCopies.handOn(block(), stay, registries));
-			over.addAll(noRoom);
+			over.addAll(BlockCopies.fitIn(block(), noRoom));
 			return over;
 		}
 
@@ -152,8 +154,12 @@ final class AreaCopies {
 			return null;
 		}
 		CompoundTag held = made.object() != present ? take(chunk, pos) : null;
-		return new Made(chunk, pos, made, copy,
-				held != null ? StandProofHistory.withoutPlace(held, chunk.getLevel().registryAccess()) : List.of(), noRoom);
+		List<ItemStack> stay = held != null ? StandProofHistory.withoutPlace(held, chunk.getLevel().registryAccess())
+				: List.of();
+		if (!stay.isEmpty() && made.object().getType() != present.getType()) {
+			return new Made(chunk, pos, made, copy, List.of(), Stream.concat(noRoom.stream(), stay.stream()).toList());
+		}
+		return new Made(chunk, pos, made, copy, stay, noRoom);
 	}
 
 	/** The object a copy just taken there needs beside it to be put back exactly; null for one that is enough by itself. */

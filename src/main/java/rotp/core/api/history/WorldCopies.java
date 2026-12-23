@@ -7,6 +7,7 @@ import javax.annotation.Nullable;
 
 import rotp.core.subsystems.history.apply.CopiedBeings;
 import rotp.core.subsystems.history.apply.CopiedBlocks;
+import rotp.core.subsystems.history.apply.OpenMenus;
 import rotp.core.subsystems.history.copy.BlockCopies;
 import rotp.core.subsystems.history.copy.EntityCopies;
 import rotp.core.subsystems.history.copy.Leftovers;
@@ -16,6 +17,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.player.Player;
@@ -167,13 +169,24 @@ public final class WorldCopies {
 
 	/**
 	 * An entity for a copy of one that is gone: a new one, or the entity itself where a new one would lack all that is its
-	 * type's own. It is not in the level yet, the caller adds it. Null if its type is gone or refuses the data, and for one
-	 * the game never saves whose object is not at hand.
+	 * type's own. It is not in the level yet, the caller adds it ({@link #addEntity}). Null if its type is gone or refuses
+	 * the data, and for one the game never saves whose object is not at hand.
 	 */
 	@Nullable
 	public static MadeEntity makeEntity(ServerLevel level, EntityCopy copy, ProofItems proofItems) {
 		requireServerThread(level);
 		return CopiedBeings.make(level, copy, proofItems == ProofItems.STAY);
+	}
+
+	/**
+	 * Brings an entity of {@link #makeEntity} into its level. It was there at the mark: a mod that turns newcomers away hears
+	 * of it and is not obeyed.
+	 *
+	 * @return false if it is not in the level all the same: one with its UUID is, or it was taken out at once
+	 */
+	public static boolean addEntity(Entity entity) {
+		requireServerThread(entity.level() instanceof ServerLevel level ? level : null);
+		return CopiedBeings.enter(entity);
 	}
 
 	/** Whether {@link #makeEntity} would give an entity now. Nothing is left of the trial. */
@@ -195,6 +208,16 @@ public final class WorldCopies {
 			throw new IllegalArgumentException("A player is not taken out of the world");
 		}
 		return CopiedBeings.takeOut(entity);
+	}
+
+	/**
+	 * For a caller who records players and puts them back: closes a menu of another mod that the player has open, and what
+	 * lies in it goes to the player. Nobody knows which slots of such a menu hold something and which only show it, so it is
+	 * closed before the record is taken that takes the step back. A menu of the game stays open.
+	 */
+	public static void closeMenuOfAnotherMod(ServerPlayer player) {
+		requireServerThread(player.serverLevel());
+		OpenMenus.closeOfAnotherMod(player);
 	}
 
 	/** Lays items down where their holder stands or stood; for what did not fit into it. */

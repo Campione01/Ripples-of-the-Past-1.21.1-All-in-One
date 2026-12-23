@@ -31,12 +31,14 @@ import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Husk;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.vehicle.MinecartChest;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.BundleContents;
 import net.minecraft.world.item.component.ItemContainerContents;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -50,6 +52,8 @@ import rotp.core.api.fate.FateLedger;
 import rotp.core.api.fate.Ledger;
 import rotp.core.api.history.RewindRequest;
 import rotp.core.core.JojoMod;
+import rotp.core.gametest.HistoryDoubles.Box;
+import rotp.core.gametest.HistoryDoubles.BoxFault;
 import rotp.core.impl.stands._entitybase.StandBlockTossAbility;
 import rotp.core.impl.stands.crazydiamond.CrazyDRestoreTerrainAbility;
 import rotp.core.impl.stands.goldexperience.GoldExperienceCreateLifeformAbility;
@@ -63,6 +67,8 @@ public final class StandProofGameTests {
 	private static final TagKey<Item> PROOF = TagKey.create(Registries.ITEM, JojoMod.resLoc("stand_proof"));
 	private static final ResourceLocation PART_ID = JojoMod.resLoc("stand_proof_test_part");
 	private static final Item ORDINARY = Items.COPPER_INGOT;
+	/** What the game writes for an item that never vanishes. */
+	private static final int UNLIMITED_AGE = -32768;
 
 	private StandProofGameTests() {}
 
@@ -325,6 +331,179 @@ public final class StandProofGameTests {
 		});
 	}
 
+	// Where somebody has built since, the block of the mark is back with all that it held, whatever is in the one that goes.
+	// Only the part lies there.
+	@GameTest(template = "empty", batch = "stand_proof_in_its_place", timeoutTicks = 40)
+	public static void whatStoodThereIsBackAndOnlyThePartLiesThere(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.afterTest(bindTestTag(partItem()));
+		scene.floor(2);
+		ItemStack diamonds = new ItemStack(Items.DIAMOND, 10);
+		var player = scene.player(1.5, 2, 1.5);
+		Inventory inventory = player.getInventory();
+		BlockPos chest = scene.at(3, 2, 0);
+		BlockPos mined = scene.at(0, 2, 3);
+		BlockPos dropper = scene.at(3, 2, 3);
+		container(scene, chest, Blocks.CHEST).setItem(0, diamonds.copy());
+		container(scene, dropper, Blocks.DROPPER).setItem(0, diamonds.copy());
+		scene.level.setBlockAndUpdate(mined, Blocks.DIAMOND_BLOCK.defaultBlockState());
+		var mark = scene.open("stand_proof_in_its_place");
+		helper.runAfterDelay(1, () -> {
+			inventory.setItem(0, ((Container) scene.level.getBlockEntity(chest)).removeItemNoUpdate(0));
+			inventory.setItem(1, ((Container) scene.level.getBlockEntity(dropper)).removeItemNoUpdate(0));
+			container(scene, chest, Blocks.BARREL).setItem(0, part("for the chest"));
+			Container forTheOre = container(scene, mined, Blocks.BARREL);
+			forTheOre.setItem(0, part("for the diamonds"));
+			forTheOre.setItem(1, new ItemStack(Items.DIAMOND_BLOCK));
+			// in data of its own this one does not say where the part lies
+			scene.level.setBlockAndUpdate(dropper, HistoryDoubles.box(BoxFault.NONE));
+			((Box) scene.level.getBlockEntity(dropper)).items.setStackInSlot(1, part("for the dropper"));
+		});
+		helper.runAfterDelay(2, () -> scene.rewind(mark, RewindRequest.EVERYTHING));
+		helper.runAfterDelay(3, () -> {
+			scene.rewound();
+			assertHolds(helper, "player", scene.online(player.getUUID()).getInventory(), Map.of());
+			assertHolds(helper, "chest", (Container) scene.level.getBlockEntity(chest), Map.of(0, diamonds));
+			assertHolds(helper, "dropper", (Container) scene.level.getBlockEntity(dropper), Map.of(0, diamonds));
+			assertLies(scene, chest.getCenter(), part("for the chest"));
+			assertLies(scene, mined.getCenter(), part("for the diamonds"));
+			assertLies(scene, dropper.getCenter(), part("for the dropper"));
+			helper.assertTrue(scene.level.getBlockState(mined).is(Blocks.DIAMOND_BLOCK) && scene.itemsAround() == 3,
+					"the mined block is not back, or there is more on the ground: " + scene.itemsAround());
+			helper.succeed();
+		});
+	}
+
+	// What came since the mark goes and doubles nothing that was put into it. Only the part lies there.
+	@GameTest(template = "empty", batch = "stand_proof_made_since", timeoutTicks = 40)
+	public static void whatCameSinceGoesAndOnlyThePartLiesThere(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.afterTest(bindTestTag(partItem()));
+		scene.floor(2);
+		var player = scene.player(1.5, 2, 1.5);
+		Inventory inventory = player.getInventory();
+		Map<Integer, ItemStack> bag = Map.of(0, new ItemStack(Items.DIAMOND, 64), 1, new ItemStack(Items.DIAMOND, 64),
+				2, new ItemStack(Items.DIAMOND, 64));
+		bag.forEach((slot, stack) -> inventory.setItem(slot, stack.copy()));
+		BlockPos chest = scene.at(3, 2, 0);
+		MinecartChest cart = new MinecartChest(scene.level, scene.at(0, 2, 3).getX() + 0.5, scene.at(0, 2, 3).getY(),
+				scene.at(0, 2, 3).getZ() + 0.5);
+		Husk[] mob = new Husk[1];
+		var mark = scene.open("stand_proof_made_since");
+		helper.runAfterDelay(1, () -> {
+			Container placed = container(scene, chest, Blocks.CHEST);
+			placed.setItem(0, inventory.removeItemNoUpdate(0));
+			placed.setItem(1, part("in a chest"));
+			cart.setItem(0, inventory.removeItemNoUpdate(1));
+			cart.setItem(1, part("in a cart"));
+			scene.level.addFreshEntity(cart);
+			mob[0] = husk(scene.level, scene.at(3, 2, 3));
+			mob[0].setItemSlot(EquipmentSlot.MAINHAND, part("in a hand"));
+			mob[0].setItemSlot(EquipmentSlot.OFFHAND, inventory.removeItemNoUpdate(2));
+		});
+		helper.runAfterDelay(2, () -> scene.rewind(mark, RewindRequest.EVERYTHING));
+		helper.runAfterDelay(3, () -> {
+			scene.rewound();
+			assertHolds(helper, "player", scene.online(player.getUUID()).getInventory(), bag);
+			helper.assertTrue(scene.level.getBlockState(chest).isAir() && scene.level.getEntity(cart.getUUID()) == null
+					&& scene.level.getEntity(mob[0].getUUID()) == null, "what came since the mark is still there");
+			assertLies(scene, chest.getCenter(), part("in a chest"));
+			assertLies(scene, scene.at(0, 2, 3).getCenter(), part("in a cart"));
+			assertLies(scene, scene.at(3, 2, 3).getCenter(), part("in a hand"));
+			helper.assertTrue(scene.itemsAround() == 3, "there is more on the ground: " + scene.itemsAround());
+			helper.succeed();
+		});
+	}
+
+	// What the mark has where a part lies now goes where the block itself takes it, and lies beside it if it takes none: a
+	// box of another mod has more places than its data names, ore is no fuel, and a jukebox or a pot has one place only.
+	@GameTest(template = "empty", batch = "stand_proof_displaced", timeoutTicks = 40)
+	public static void whatAPartHasDisplacedFindsAPlaceOrLiesThere(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.afterTest(bindTestTag(partItem()));
+		HistoryDoubles.writesLikeTheGame = true;
+		scene.afterTest(() -> HistoryDoubles.writesLikeTheGame = false);
+		scene.floor(2);
+		ItemStack diamonds = new ItemStack(Items.DIAMOND, 64);
+		ItemStack ore = new ItemStack(Items.RAW_IRON, 10);
+		ItemStack iron = new ItemStack(Items.IRON_INGOT, 3);
+		ItemStack disc = new ItemStack(Items.MUSIC_DISC_CAT);
+		ItemStack metal = new ItemStack(ORDINARY, 3);
+		Map<Integer, ItemStack> sticks = IntStream.range(0, 27).boxed()
+				.collect(Collectors.toMap(slot -> slot, slot -> new ItemStack(Items.STICK, 64)));
+		BlockPos foreign = scene.at(0, 2, 0);
+		BlockPos full = scene.at(4, 2, 0);
+		BlockPos furnace = scene.at(0, 2, 4);
+		BlockPos jukebox = scene.at(4, 2, 4);
+		BlockPos pot = scene.at(2, 2, 2);
+		scene.level.setBlockAndUpdate(foreign, HistoryDoubles.box(BoxFault.NONE));
+		((Box) scene.level.getBlockEntity(foreign)).items.setStackInSlot(0, diamonds.copy());
+		Container chest = container(scene, full, Blocks.CHEST);
+		sticks.forEach((slot, stack) -> chest.setItem(slot, stack.copy()));
+		Container smelts = container(scene, furnace, Blocks.FURNACE);
+		smelts.setItem(0, ore.copy());
+		smelts.setItem(2, iron.copy());
+		container(scene, jukebox, Blocks.JUKEBOX).setItem(0, disc.copy());
+		container(scene, pot, Blocks.DECORATED_POT).setItem(0, metal.copy());
+		var mark = scene.open("stand_proof_displaced");
+		helper.runAfterDelay(1, () -> {
+			((Box) scene.level.getBlockEntity(foreign)).items.setStackInSlot(0, part("in another mod's"));
+			chest.setItem(4, part("in the chest"));
+			smelts.setItem(0, part("in the furnace"));
+			((Container) scene.level.getBlockEntity(jukebox)).setItem(0, part("in the jukebox"));
+			((Container) scene.level.getBlockEntity(pot)).setItem(0, part("in the pot"));
+		});
+		helper.runAfterDelay(2, () -> scene.rewind(mark, RewindRequest.EVERYTHING));
+		helper.runAfterDelay(3, () -> {
+			scene.rewound();
+			var items = ((Box) scene.level.getBlockEntity(foreign)).items;
+			assertHolds(helper, "another mod's box", new SimpleContainer(IntStream.range(0, items.getSlots())
+					.mapToObj(items::getStackInSlot).toArray(ItemStack[]::new)), Map.of(0, part("in another mod's"), 1, diamonds));
+			assertLies(scene, foreign.getCenter());
+			ItemStack stick = sticks.put(4, part("in the chest"));
+			assertHolds(helper, "chest", (Container) scene.level.getBlockEntity(full), sticks);
+			assertLies(scene, full.getCenter(), stick);
+			assertHolds(helper, "furnace", (Container) scene.level.getBlockEntity(furnace),
+					Map.of(0, part("in the furnace"), 2, iron));
+			assertLies(scene, furnace.getCenter(), ore);
+			assertHolds(helper, "jukebox", (Container) scene.level.getBlockEntity(jukebox), Map.of(0, part("in the jukebox")));
+			assertLies(scene, jukebox.getCenter(), disc);
+			assertHolds(helper, "pot", (Container) scene.level.getBlockEntity(pot), Map.of(0, part("in the pot")));
+			assertLies(scene, pot.getCenter(), metal);
+			helper.succeed();
+		});
+	}
+
+	// A box that got a part is the one that holds the same besides it, also if another like it lies in its place now.
+	@GameTest(template = "empty", batch = "stand_proof_moved_boxes", timeoutTicks = 40)
+	public static void aBoxThatGotAPartAndWasMovedIsThereOnce(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.afterTest(bindTestTag(partItem()));
+		ItemStack metal = new ItemStack(ORDINARY, 3);
+		ItemStack sticks = new ItemStack(Items.STICK, 2);
+		ItemStack dirt = new ItemStack(Items.DIRT);
+		var player = scene.player(1.5, 2, 1.5);
+		Inventory inventory = player.getInventory();
+		inventory.setItem(0, box(metal));
+		inventory.setItem(1, box(dirt));
+		inventory.setItem(2, box(Items.RED_SHULKER_BOX, sticks));
+		var mark = scene.open("stand_proof_moved_boxes");
+		helper.runAfterDelay(1, () -> {
+			inventory.setItem(0, box(dirt));
+			inventory.setItem(1, box(metal, part("in one of two")));
+			inventory.setItem(2, ItemStack.EMPTY);
+			inventory.setItem(8, box(Items.RED_SHULKER_BOX, sticks, part("carried on")));
+		});
+		helper.runAfterDelay(2, () -> scene.rewind(mark, RewindRequest.EVERYTHING));
+		helper.runAfterDelay(3, () -> {
+			scene.rewound();
+			assertHolds(helper, "player", scene.online(player.getUUID()).getInventory(), Map.of(
+					0, box(metal, part("in one of two")), 1, box(dirt), 2, box(Items.RED_SHULKER_BOX, sticks, part("carried on"))));
+			helper.assertTrue(scene.itemsAround() == 0, "something lies on the ground: " + scene.itemsAround());
+			helper.succeed();
+		});
+	}
+
 	// Whoever is out of sight at the rewind keeps a part like anybody else: a creature has it as soon as its chunk is loaded
 	// again, and a player with a full bag gets all that is theirs at their login, for a file has no ground to lay it on.
 	@NoGameTestChunkMargin
@@ -445,6 +624,12 @@ public final class StandProofGameTests {
 		return bundle;
 	}
 
+	/** Puts a block there, and gives what it holds. */
+	private static Container container(WorldHistoryScene scene, BlockPos pos, Block block) {
+		scene.level.setBlockAndUpdate(pos, block.defaultBlockState());
+		return (Container) scene.level.getBlockEntity(pos);
+	}
+
 	/** Another stack in every slot, and the off hand is not free either. */
 	private static Map<Integer, ItemStack> fullBag() {
 		Map<Integer, ItemStack> bag = IntStream.range(0, Inventory.INVENTORY_SIZE).boxed()
@@ -473,10 +658,12 @@ public final class StandProofGameTests {
 		}
 	}
 
-	/** Looks at all that lies within a block of the place, and no more is to lie there. */
+	/** Looks at all that lies within a block of the place, and no more is to lie there. A part has to lie there for good. */
 	static void assertLies(WorldHistoryScene scene, Vec3 at, ItemStack... expected) {
-		List<String> found = scene.level.getEntitiesOfClass(ItemEntity.class, new AABB(at, at).inflate(1)).stream()
-				.map(item -> told(item.getItem())).sorted().toList();
+		List<ItemEntity> lying = scene.level.getEntitiesOfClass(ItemEntity.class, new AABB(at, at).inflate(1));
+		lying.forEach(item -> scene.helper.assertTrue(!item.getItem().is(PROOF) || item.getAge() == UNLIMITED_AGE,
+				"a part would vanish: " + told(item.getItem()) + ", age " + item.getAge()));
+		List<String> found = lying.stream().map(item -> told(item.getItem())).sorted().toList();
 		List<String> wanted = Stream.of(expected).map(StandProofGameTests::told).sorted().toList();
 		scene.helper.assertTrue(found.equals(wanted), "on the ground at " + at + " lies " + found + " instead of " + wanted);
 	}

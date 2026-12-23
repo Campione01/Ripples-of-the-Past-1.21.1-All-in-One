@@ -660,8 +660,10 @@ public final class AreaMomentGameTests {
 		set(scene, barrel, Blocks.BARREL.defaultBlockState());
 		Map<Integer, ItemStack> full = new HashMap<>();
 		for (int slot = 0; slot < container(level, barrel).getContainerSize(); slot++) {
-			full.put(slot, new ItemStack(Items.STICK, slot + 1));
-			container(level, barrel).setItem(slot, new ItemStack(Items.STICK, slot + 1));
+			ItemStack worn = new ItemStack(Items.WOODEN_SWORD);
+			worn.setDamageValue(slot + 1);
+			full.put(slot, worn);
+			container(level, barrel).setItem(slot, worn.copy());
 		}
 		ServerPlayer player = scene.player(2.5, 2.0, 2.5);
 		UUID id = player.getUUID();

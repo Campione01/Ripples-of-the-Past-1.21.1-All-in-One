@@ -375,6 +375,11 @@ public final class OutsideContents {
 				.stacks();
 	}
 
+	/** Whether there was anywhere to look for items, be it empty. */
+	static boolean showsItems(CompoundTag parts) {
+		return parts.contains(ITEMS, Tag.TAG_LIST);
+	}
+
 	/** @return whether the parts show any item. @param visit see {@link BlockCopies#forEachStack} */
 	static boolean forEachStack(CompoundTag parts, ObjIntConsumer<CompoundTag> visit) {
 		// two sides may show the same slot

@@ -13,7 +13,6 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.NumericTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
@@ -29,8 +28,6 @@ import rotp.core.subsystems.time.ForeignMotion;
  */
 final class OwnFormStacks {
 	private static final String ATTACHMENTS = AttachmentHolder.ATTACHMENTS_NBT_KEY;
-	/** Of a stack: in here a list without slot numbers has no empty places. */
-	private static final String COMPONENTS = "components";
 	private static final List<String> SLOT_NAMES = List.of("Slot", "slot");
 
 	private final HolderLookup.Provider registries;
@@ -112,22 +109,16 @@ final class OwnFormStacks {
 	}
 
 	private ItemStack protectedStack(CompoundTag tag) {
-		ResourceLocation id = tag.contains("id", Tag.TAG_STRING) ? ResourceLocation.tryParse(tag.getString("id")) : null;
+		ResourceLocation id = tag.contains(SavedStack.ID, Tag.TAG_STRING)
+				? ResourceLocation.tryParse(tag.getString(SavedStack.ID)) : null;
 		if (id == null || !BuiltInRegistries.ITEM.containsKey(id)
-				|| !tag.contains(COMPONENTS, Tag.TAG_COMPOUND)
+				|| !tag.contains(SavedStack.COMPONENTS, Tag.TAG_COMPOUND)
 						&& !BuiltInRegistries.ITEM.wrapAsHolder(BuiltInRegistries.ITEM.get(id)).is(StandProofItems.TAG)) {
 			return ItemStack.EMPTY;
 		}
-		CompoundTag one = tag.copy();
-		one.putInt("count", 1);
-		ItemStack stack = ItemStack.CODEC.parse(registries.createSerializationContext(NbtOps.INSTANCE), one).result()
-				.orElse(ItemStack.EMPTY);
+		ItemStack stack = SavedStack.one(tag, registries);
 		return !stack.isEmpty() && (boxesStay ? StandProofHistory.keepsStack(stack) : StandProofItems.isProtected(stack))
-				? stack.copyWithCount(Math.max(1, tag.getInt(countName(tag)))) : ItemStack.EMPTY;
-	}
-
-	private static String countName(CompoundTag stack) {
-		return stack.contains("count") ? "count" : "Count";
+				? stack.copyWithCount(Math.max(1, SavedStack.count(tag))) : ItemStack.EMPTY;
 	}
 
 	private boolean isProtected(@Nullable Tag tag) {
@@ -150,7 +141,7 @@ final class OwnFormStacks {
 					image.put(key, slots);
 				}
 			}
-			else if (then == null && key.equals(COMPONENTS) && live instanceof CompoundTag box) {
+			else if (then == null && key.equals(SavedStack.COMPONENTS) && live instanceof CompoundTag box) {
 				CompoundTag empty = new CompoundTag();
 				stay(empty, box, OwnFormStacks::knowsNone);
 				if (!empty.isEmpty()) {
@@ -272,7 +263,8 @@ final class OwnFormStacks {
 	private void takeOut(CompoundTag image, BiPredicate<String, Tag> known, boolean inBox) {
 		for (String key : List.copyOf(image.getAllKeys())) {
 			Tag value = image.get(key);
-			if (!known.test(key, value) && goesOut(value, inBox || key.equals(COMPONENTS))) {
+			// a list in a stack has no empty places
+			if (!known.test(key, value) && goesOut(value, inBox || key.equals(SavedStack.COMPONENTS))) {
 				image.remove(key);
 			}
 		}
@@ -311,7 +303,7 @@ final class OwnFormStacks {
 		}
 		int left = takeOff(stack);
 		if (left > 0 && left < stack.getCount()) {
-			compound.putInt(countName(compound), left);
+			SavedStack.setCount(compound, left);
 		}
 		return left == 0;
 	}

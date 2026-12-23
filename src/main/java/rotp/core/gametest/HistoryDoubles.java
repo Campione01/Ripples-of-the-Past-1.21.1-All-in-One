@@ -75,6 +75,10 @@ public final class HistoryDoubles {
 
 	/** Set only while a test wants every box to fail as it hears of a change beside it. */
 	static boolean failsWhenTold;
+	/** Whether the boxes let nobody look at their items from outside. */
+	static boolean showsNoItems;
+	/** Whether the boxes write their items under the names of the game's own containers, at the top of their data. */
+	static boolean writesLikeTheGame;
 
 	private HistoryDoubles() {}
 
@@ -138,7 +142,8 @@ public final class HistoryDoubles {
 	@SubscribeEvent
 	public static void registerCapabilities(RegisterCapabilitiesEvent event) {
 		for (BlockEntityType<Box> type : BOXES.values()) {
-			event.registerBlockEntity(Capabilities.ItemHandler.BLOCK, type, (box, side) -> box.items);
+			event.registerBlockEntity(Capabilities.ItemHandler.BLOCK, type,
+					(box, side) -> showsNoItems ? null : box.items);
 			event.registerBlockEntity(Capabilities.FluidHandler.BLOCK, type, (box, side) -> box.tank);
 			event.registerBlockEntity(Capabilities.EnergyStorage.BLOCK, type, (box, side) -> box.energy);
 		}
@@ -221,7 +226,12 @@ public final class HistoryDoubles {
 			if (fault == BoxFault.SAVING_THROWS) {
 				throw fault("this box can be saved only in part");
 			}
-			tag.put("items", items.serializeNBT(registries));
+			if (writesLikeTheGame) {
+				tag.merge(items.serializeNBT(registries));
+			}
+			else {
+				tag.put("items", items.serializeNBT(registries));
+			}
 			tag.put("fluid", tank.writeToNBT(registries, new CompoundTag()));
 			tag.put("energy", energy.serializeNBT(registries));
 		}
@@ -236,8 +246,8 @@ public final class HistoryDoubles {
 			}
 			super.loadAdditional(tag, registries);
 			heat = tag.getInt("heat");
-			if (fault != BoxFault.FORGETS_CONTENTS && tag.contains("items")) {
-				items.deserializeNBT(registries, tag.getCompound("items"));
+			if (fault != BoxFault.FORGETS_CONTENTS && (tag.contains("items") || tag.contains("Items"))) {
+				items.deserializeNBT(registries, tag.contains("Items") ? tag : tag.getCompound("items"));
 				tank.readFromNBT(registries, tag.getCompound("fluid"));
 				energy.deserializeNBT(registries, Objects.requireNonNull(tag.get("energy")));
 			}

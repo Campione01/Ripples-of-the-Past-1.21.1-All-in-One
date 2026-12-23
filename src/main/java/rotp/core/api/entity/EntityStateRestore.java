@@ -94,7 +94,7 @@ public final class EntityStateRestore {
 
 	private static void load(Player player, CompoundTag tag, Set<Holder<MobEffect>> oldEffects) {
 		oldEffects.forEach(player::removeEffect);
-		tag.putUUID("UUID", player.getUUID());
+		tag.putUUID(Entity.UUID_TAG, player.getUUID());
 		tag.remove("id");
 		StandLinks.keepingOut(player, () -> {
 			player.load(tag);

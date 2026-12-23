@@ -181,7 +181,7 @@ public final class StandProofHistory {
 	/**
 	 * The items proof against Stands that another mod's block or creature holds in a form of its own, none in its box.
 	 * {@link #turnBack} and {@link #restoreSlots} cannot give every one of them its place in an image: whoever replaces the
-	 * carrier hands on what the new one does not hold.
+	 * carrier hands on what the new one does not hold, or lays it down if that one is of another kind.
 	 */
 	public static List<ItemStack> withoutPlace(CompoundTag current, HolderLookup.Provider registries) {
 		if (!OwnFormStacks.isIn(current)) {
@@ -292,8 +292,8 @@ public final class StandProofHistory {
 		List<CompoundTag> homeless = new ArrayList<>();
 		places.merge(stacks, places.save(now), slots, homeless);
 		image.clear();
-		stacks.forEach((slot, stack) -> image.put(slot, places.load(stack)));
-		homeless.forEach(stack -> over.add(places.load(stack)));
+		stacks.forEach((slot, stack) -> image.put(slot, places.parse(stack)));
+		homeless.forEach(stack -> over.add(places.parse(stack)));
 	}
 
 	/**

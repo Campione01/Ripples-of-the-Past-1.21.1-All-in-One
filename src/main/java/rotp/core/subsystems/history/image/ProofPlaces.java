@@ -26,7 +26,6 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.BundleContents;
 import net.minecraft.world.level.block.Block;
@@ -39,8 +38,6 @@ import rotp.core.api.stand.StandProofItems;
  * where it lies now; all else is as at the mark, the box or bundle around such a stack included.
  */
 final class ProofPlaces {
-	private static final String COMPONENTS = "components";
-	private static final String COUNT = "count";
 	private static final String BOX = savedAs(DataComponents.CONTAINER);
 	private static final String BUNDLE = savedAs(DataComponents.BUNDLE_CONTENTS);
 	private static final List<String> CONTENTS = List.of(BOX, BUNDLE);
@@ -233,7 +230,7 @@ final class ProofPlaces {
 	}
 
 	private Look look(CompoundTag stack) {
-		CompoundTag components = emptied(stack).getCompound(COMPONENTS);
+		CompoundTag components = emptied(stack).getCompound(SavedStack.COMPONENTS);
 		CompoundTag contents = new CompoundTag();
 		for (String kind : CONTENTS) {
 			ListTag list = components.getList(kind, Tag.TAG_COMPOUND);
@@ -248,7 +245,7 @@ final class ProofPlaces {
 	/** What lies in a box, by slot, or in a bundle, by its order. */
 	private static SortedMap<Integer, CompoundTag> contents(CompoundTag box, String kind) {
 		SortedMap<Integer, CompoundTag> stacks = new TreeMap<>();
-		for (Tag tag : box.getCompound(COMPONENTS).getList(kind, Tag.TAG_COMPOUND)) {
+		for (Tag tag : box.getCompound(SavedStack.COMPONENTS).getList(kind, Tag.TAG_COMPOUND)) {
 			CompoundTag entry = (CompoundTag) tag;
 			if (kind.equals(BUNDLE)) {
 				stacks.put(stacks.size(), entry);
@@ -272,9 +269,9 @@ final class ProofPlaces {
 			entry.put("item", stack);
 			list.add(entry);
 		});
-		CompoundTag components = box.getCompound(COMPONENTS);
+		CompoundTag components = box.getCompound(SavedStack.COMPONENTS);
 		components.put(kind, list);
-		box.put(COMPONENTS, components);
+		box.put(SavedStack.COMPONENTS, components);
 	}
 
 	private static SortedMap<Integer, CompoundTag> only(SortedMap<Integer, CompoundTag> stacks,
@@ -285,12 +282,12 @@ final class ProofPlaces {
 	}
 
 	private static String idOf(CompoundTag stack) {
-		return stack.getString("id");
+		return stack.getString(SavedStack.ID);
 	}
 
 	/** Several boxes in one stack all have the same in them: none of them can be told apart. */
 	private static boolean isOne(CompoundTag stack) {
-		return !stack.contains(COUNT) || stack.getInt(COUNT) == 1;
+		return SavedStack.count(stack) <= 1;
 	}
 
 	private boolean stays(CompoundTag stack) {
@@ -305,11 +302,12 @@ final class ProofPlaces {
 		return StandProofHistory.keepsStack(parse(stack));
 	}
 
-	/** Other mods can save something else than a stack where the game saves one: that is none. */
+	/**
+	 * A stack of any size: the game itself reads none above 99. Other mods can save something else than a stack where the
+	 * game saves one: that is none.
+	 */
 	ItemStack parse(CompoundTag stack) {
-		ResourceLocation id = ResourceLocation.tryParse(idOf(stack));
-		return id != null && BuiltInRegistries.ITEM.containsKey(id) ? ItemStack.parseOptional(registries, stack)
-				: ItemStack.EMPTY;
+		return SavedStack.one(stack, registries).copyWithCount(Math.max(1, SavedStack.count(stack)));
 	}
 
 	SortedMap<Integer, CompoundTag> save(SortedMap<Integer, ItemStack> stacks) {
@@ -318,14 +316,10 @@ final class ProofPlaces {
 		return saved;
 	}
 
-	/** A stack of any size: the game itself saves none above 99. */
+	/** The way back from {@link #parse}. */
 	CompoundTag save(ItemStack stack) {
 		CompoundTag saved = (CompoundTag) stack.copyWithCount(1).save(registries);
-		saved.putInt(COUNT, stack.getCount());
+		SavedStack.setCount(saved, stack.getCount());
 		return saved;
-	}
-
-	ItemStack load(CompoundTag saved) {
-		return parse(saved).copyWithCount(saved.getInt(COUNT));
 	}
 }

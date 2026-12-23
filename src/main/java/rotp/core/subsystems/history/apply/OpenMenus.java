@@ -45,6 +45,13 @@ public final class OpenMenus {
 		return player.level() == level && pos.closerToCenterThan(player.position(), REACH_BLOCKS);
 	}
 
+	/** Closes the player's menu if it is another mod's. */
+	public static void closeOfAnotherMod(ServerPlayer player) {
+		if (isOfAnotherMod(player)) {
+			close(player);
+		}
+	}
+
 	/** Whether the player has a menu open that may show what is gone, or hold what the player's data does not say. */
 	static boolean isOfAnotherMod(ServerPlayer player) {
 		AbstractContainerMenu menu = player.containerMenu;

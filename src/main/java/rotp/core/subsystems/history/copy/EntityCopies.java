@@ -20,12 +20,14 @@ import rotp.core.mixin.history.LivingEntityHistoryAccessor;
 import rotp.core.subsystems.history.apply.AttachmentRestore;
 import rotp.core.subsystems.history.apply.StandLinks;
 import rotp.core.subsystems.history.image.EntityImages;
+import rotp.core.subsystems.history.image.SavedStack;
 import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.subsystems.time.ForeignMotion;
 import rotp.core.util.mod.LogOnce;
 
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NumericTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
@@ -36,6 +38,7 @@ import net.minecraft.world.entity.Leashable;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
 
 /**
@@ -60,9 +63,9 @@ public final class EntityCopies {
 	private static final String TAGS = "Tags";
 	private static final String NO_AI = "NoAI";
 	/** What {@link #restore} makes equal without the type, and what is never the same twice. */
-	private static final Set<String> NOT_COMPARED = Set.of(ID, "UUID", POSITION, "Motion", "Rotation", PASSENGERS, ATTACHMENTS,
-			PERSISTENT, TAGS, BlockCopies.PARTS, "Health", "AbsorptionAmount", "attributes", EntityParts.OWN_EFFECTS, "Brain",
-			"InWaterTime", "HurtByTimestamp");
+	private static final Set<String> NOT_COMPARED = Set.of(ID, Entity.UUID_TAG, POSITION, "Motion", "Rotation", PASSENGERS,
+			ATTACHMENTS, PERSISTENT, TAGS, BlockCopies.PARTS, "Health", "AbsorptionAmount", "attributes",
+			EntityParts.OWN_EFFECTS, "Brain", "InWaterTime", "HurtByTimestamp");
 
 	private EntityCopies() {}
 
@@ -266,7 +269,7 @@ public final class EntityCopies {
 				: being instanceof LivingEntity ? EntityParts.ofWhole(copy) : new CompoundTag();
 		CompoundTag own = ownData(copy);
 		own.remove(ATTACHMENTS);
-		own.putUUID("UUID", being.getUUID());
+		own.putUUID(Entity.UUID_TAG, being.getUUID());
 		if (parts.contains(EntityParts.HEALTH)) {
 			// a load only puts them in, and nobody hears of it
 			own.remove(EntityParts.OWN_EFFECTS);
@@ -321,14 +324,21 @@ public final class EntityCopies {
 		}
 	}
 
+	/** Where a being was as it was saved; null if its data does not say so. */
+	@Nullable
+	public static Vec3 positionOf(CompoundTag saved) {
+		ListTag place = saved.getList(POSITION, Tag.TAG_DOUBLE);
+		return place.size() == 3 ? new Vec3(place.getDouble(0), place.getDouble(1), place.getDouble(2)) : null;
+	}
+
 	/** How many there are of each item in a copy, wherever they lie. */
 	private static Map<CompoundTag, Integer> stacks(CompoundTag copy) {
 		Map<CompoundTag, Integer> stacks = new HashMap<>();
 		forEachStack(copy, (stack, count) -> {
 			CompoundTag kind = new CompoundTag();
-			kind.putString(ID, stack.getString(ID));
-			if (stack.contains("components")) {
-				kind.put("components", stack.get("components"));
+			kind.putString(SavedStack.ID, stack.getString(SavedStack.ID));
+			if (stack.contains(SavedStack.COMPONENTS)) {
+				kind.put(SavedStack.COMPONENTS, stack.get(SavedStack.COMPONENTS));
 			}
 			stacks.merge(kind, count, Integer::sum);
 		});
