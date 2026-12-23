@@ -50,7 +50,7 @@ public final class CoreHudLayout {
 	/** The top-left bars' rectangle: x, and the stamina bar's y. */
 	public static final int BAR_X = 81;
 	public static final int STAMINA_Y = 16;
-	/** The energy bar's y: a pixel under everything the stamina bar may draw. */
+	/** The energy bar's y under a stamina bar: a pixel below everything that may draw. */
 	public static final int ENERGY_Y = STAMINA_Y + BarSprites.BIG_ROWS + HudStack.TOP_LEFT.gap();
 	/** From a bar element's x to the bar itself: its shaft's left end wall. */
 	public static final int SHAFT_X = 8;
@@ -122,13 +122,18 @@ public final class CoreHudLayout {
 
 	// the places that differ between the looks ({@code classic}: UiLook.CLASSIC)
 
-	/** The energy bar's row; in the classic look the stamina bar's, the official port's place for it. */
+	/** The energy bar's row: the stamina bar's, the first one, or the one under it while a stamina bar shows. */
+	public static int energyY(boolean classic, boolean staminaShown) {
+		return !staminaShown ? STAMINA_Y : classic ? CLASSIC_ENERGY_UNDER_STAMINA_Y : ENERGY_Y;
+	}
+
+	/** The row the energy bar is packed from by default: the classic look's first one, the R775 look's second. */
 	public static int energyY(boolean classic) {
-		return classic ? STAMINA_Y : ENERGY_Y;
+		return energyY(classic, !classic);
 	}
 
 	public static int classicEnergyY(boolean staminaShown) {
-		return staminaShown ? CLASSIC_ENERGY_UNDER_STAMINA_Y : STAMINA_Y;
+		return energyY(true, staminaShown);
 	}
 
 	/** A bar's length from end wall to end wall; the R775 look's is shorter on a screen under 640 GUI units wide. */
@@ -190,7 +195,7 @@ public final class CoreHudLayout {
 		return new HudBox(x + SHAFT_X + BarSprites.Shaft.of(true, screenWidth).length + BarSprites.NUMBER_GAP, y, textWidth, LINE_HEIGHT);
 	}
 
-	/** The stamina number where it has no room beside the bar: between it and the energy bar, left of the bar's end piece. */
+	/** The same number where it has no room beside the bar: under it, left of the bar's end piece. */
 	public static HudBox staminaReadoutUnder(int x, int y, int textWidth, int screenWidth) {
 		BarSprites.Shaft shaft = BarSprites.Shaft.of(false, screenWidth);
 		return new HudBox(x + SHAFT_X + shaft.length - BarSprites.END_OVERLAP - 1 - textWidth, y + shaft.height() + 1, textWidth, LINE_HEIGHT);

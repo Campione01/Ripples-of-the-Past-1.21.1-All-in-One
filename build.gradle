@@ -639,6 +639,14 @@ tasks.register('entityMaskPostEffectSmokeTest', JavaExec) {
             'rotp.core.api.client.render.EntityMaskPostEffectSmokeTest'
 }
 
+tasks.register('worldOnScreenSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks where boxes and points of the world fall on the screen, also behind the camera and far out.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.api.client.WorldOnScreenSmokeTest'
+}
+
 tasks.register('clientRegionalTimeDilationSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Runs focused regional client time-dilation smoke tests.'

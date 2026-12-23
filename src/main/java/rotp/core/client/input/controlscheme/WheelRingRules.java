@@ -7,9 +7,9 @@ import rotp.core.client.ui.WheelRingStyle;
  * Where an add-on's ring of the ability selection wheel ({@link rotp.core.api.skillbar.SelectionWheelRings}) lies, which of
  * its places the pointer is on, and how the scroll runs on into it. The abilities' ring keeps its place: the hand knows it.
  * Outside it, the add-on's ring shares its band with the arc of the bar's extra row ({@link WheelExtraRowRules}), which stays
- * at the bottom; the places take what it leaves, half on either side. Angles are the wheel's: 0 straight up, growing
- * clockwise; the places are counted counter-clockwise from the top, as the wheel counts its sectors. Kept free of client
- * classes so a test can check it.
+ * at the bottom; the places take what it leaves. The middle of the first place is straight up and the others follow
+ * counter-clockwise, as the wheel counts its abilities, whose first one ends at the top. Angles are the wheel's: 0 straight
+ * up, growing clockwise. Kept free of client classes so a test can check it.
  */
 public final class WheelRingRules {
 	/**
@@ -41,20 +41,36 @@ public final class WheelRingRules {
 		}
 	}
 
-	/** A place's sector as it is drawn, beside an arc of {@code rowSlots} slots (0 for none). */
+	/** The sector of one of the abilities, whose ring stays where it is whatever lies round it. */
+	public static Sector abilitySector(int index, int abilities) {
+		double width = 2 * Math.PI / abilities;
+		return new Sector(2 * Math.PI - (index + 1) * width, width);
+	}
+
+	/** A place's sector as it is drawn, beside an arc of {@code rowSlots} slots (0 for none): the first place's middle is the top. */
 	public static Sector sector(int place, int places, int rowSlots, Band band) {
 		if (rowSlots <= 0) {
 			double width = 2 * Math.PI / places;
-			return new Sector(2 * Math.PI - (place + 1) * width, width);
+			return new Sector(2 * Math.PI - (place + 0.5) * width, width);
 		}
 		double side = Math.PI - rowSlots * WheelExtraRowRules.SLOT_SPAN / 2 - band.arcAir();
-		int left = leftPlaces(places);
-		if (place < left) {
-			double width = side / left;
-			return new Sector(2 * Math.PI - (place + 1) * width, width);
+		if (places == 2) {
+			// nothing would be left for the right of a first place at the top: each has a side
+			return new Sector(place == 0 ? 0 : 2 * Math.PI - side, side);
 		}
-		double width = side / (places - left);
-		return new Sector(side - (place - left + 1) * width, width);
+		double firstWidth = 2 * side / places;
+		if (place == 0) {
+			return new Sector(2 * Math.PI - firstWidth / 2, firstWidth);
+		}
+		int left = places / 2;
+		int right = places - 1 - left;
+		double besideFirst = side - firstWidth / 2;
+		if (place <= left) {
+			double width = besideFirst / left;
+			return new Sector(2 * Math.PI - firstWidth / 2 - place * width, width);
+		}
+		double width = besideFirst / right;
+		return new Sector(firstWidth / 2 + (places - 1 - place) * width, width);
 	}
 
 	/** The place under the pointer (offset from the wheel's centre at scale 1, y down), or -1 off the ring. */
@@ -71,10 +87,14 @@ public final class WheelRingRules {
 		double nearestMiss = Double.POSITIVE_INFINITY;
 		for (int place = 0; place < places; place++) {
 			Sector sector = sector(place, places, rowSlots, band);
-			double miss = Math.max(sector.start() - angle, angle - sector.start() - sector.width());
-			if (miss <= 0) {
+			double into = angle - sector.start();
+			if (into < 0) {
+				into += 2 * Math.PI;
+			}
+			if (into <= sector.width()) {
 				return place;
 			}
+			double miss = Math.min(into - sector.width(), 2 * Math.PI - into);
 			if (miss < nearestMiss) {
 				nearest = place;
 				nearestMiss = miss;
@@ -108,9 +128,5 @@ public final class WheelRingRules {
 			stops[abilities.length + rowSlots + i] = ring.places().get(i).canPick();
 		}
 		return stops;
-	}
-
-	private static int leftPlaces(int places) {
-		return (places + 1) / 2;
 	}
 }

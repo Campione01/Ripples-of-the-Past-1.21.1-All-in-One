@@ -536,10 +536,11 @@ public final class HudLayoutContractSmokeTest {
 			HudBox bar = new HudBox(81, 28, 92, 10);
 			return numbersShown ? bar.union(new HudBox(81 + 92 + 4, 29, readoutWidth, 9)) : bar;
 		}, () -> addonPower == AddonPower.SPIN));
-		// UltimateLifeformHud.place: the 1.16 bar at (81, 28) in the classic look, else the core's big bar in its energy row
-		specs.add(addon("rotp_ul:energy", HudStack.TOP_LEFT, HudTier.PERSISTENT,
-				frame -> look ? new HudBox(81, 28, 210, 8) : CoreHudLayout.bar(CoreHudLayout.BAR_X, CoreHudLayout.ENERGY_Y, frame.width()),
-				() -> addonPower == AddonPower.ULTIMATE_LIFEFORM));
+		// UltimateLifeformHud: the 1.16 bar at (81, 28) in the classic look, else as the core's own energy bars
+		specs.add(HudSpec.builder("rotp_ul:energy", "rotp_ul").anchor(HudAnchor.TOP_LEFT).stack(HudStack.TOP_LEFT, HudTier.PERSISTENT)
+				.box(frame -> look ? new HudBox(81, 28, 210, 8) : energyRow(frame, false))
+				.compact(frame -> look || !numbersShown ? null : energyRow(frame, true))
+				.visible(() -> addonPower == AddonPower.ULTIMATE_LIFEFORM).build());
 		// SpeedwagonEnergyHud.box: the slim bar with its number; in the classic look the core's own bar
 		specs.add(addon("rotp_sp:speedwagon_energy", HudStack.TOP_LEFT, HudTier.PERSISTENT,
 				frame -> look ? new HudBox(CoreHudLayout.BAR_X + 8, CoreHudLayout.classicEnergyY(now.stand()),
@@ -588,16 +589,17 @@ public final class HudLayoutContractSmokeTest {
 				.stack(HudStack.CROSSHAIR_BELOW, HudTier.TRANSIENT)
 				.box(frame -> centred(frame, frame.height() / 2 + 16, width("Wall Eyes resonance 2.0 s"), 16))
 				.visible(() -> ownerStand == OwnerStand.WALL_EYES).build());
-		// SunsetHud.bounds: right-aligned on the first effect row
+		// SunsetHud: right-aligned on the first effect row
 		specs.add(HudSpec.builder(LEDGER, "rotp_sugarmountain").anchor(HudAnchor.TOP_RIGHT)
 				.stack(HudStack.TOP_RIGHT, HudTier.PERSISTENT).box(HudLayoutContractSmokeTest::ledgerBox).visible(() -> ledger).build());
 		return specs;
 	}
 
-	/** The R775 look's slim bar in the core's energy row, with its number's room. */
+	/** The R775 look's slim bar in the core's energy row (PowerHud.AbilityHud#energyRowY), with its number's room. */
 	private static HudBox slimEnergy(HudFrame frame) {
-		HudBox bar = CoreHudLayout.slimBar(CoreHudLayout.BAR_X, CoreHudLayout.ENERGY_Y, frame.width());
-		return numbersShown ? bar.union(CoreHudLayout.slimReadout(CoreHudLayout.BAR_X, CoreHudLayout.ENERGY_Y, readoutWidth, frame.width())) : bar;
+		int y = CoreHudLayout.energyY(false, now.stand());
+		HudBox bar = CoreHudLayout.slimBar(CoreHudLayout.BAR_X, y, frame.width());
+		return numbersShown ? bar.union(CoreHudLayout.slimReadout(CoreHudLayout.BAR_X, y, readoutWidth, frame.width())) : bar;
 	}
 
 	/** SunsetHud.box: one line in the last minute before sunset. */
@@ -711,9 +713,11 @@ public final class HudLayoutContractSmokeTest {
 		specs.add(CoreHudLayout.template(CoreHudLayout.STAMINA).box(frame -> look ? CoreHudLayout.stamina(false, true, frame.width())
 				: CoreHudLayout.staminaReserved(numbersShown ? readoutWidth : 0, frame.width()))
 				.compact(frame -> look || !numbersShown ? null : CoreHudLayout.staminaCompact(readoutWidth, frame.width())).visible(stand).build());
-		// the classic energy bar takes the stamina bar's row, or the row under it while that shows (PowerHud.placeClassicRows)
-		specs.add(spec(CoreHudLayout.POWER_ENERGY, frame -> look ? CoreHudLayout.classicEnergy(energy(now.power()), now.stand())
-				: CoreHudLayout.energy(energy(now.power()), false, frame.width()), () -> now.power() != Power.NONE));
+		// the energy bar takes the stamina bar's row, or the row under it while that shows (PowerHud.placeRows); in the R775 look
+		// with its number, beside it or under it (PowerHud.EnergyBar)
+		specs.add(CoreHudLayout.template(CoreHudLayout.POWER_ENERGY).box(frame -> look ? CoreHudLayout.classicEnergy(energy(now.power()), now.stand())
+				: energyRow(frame, false)).compact(frame -> look || !numbersShown ? null : energyRow(frame, true))
+				.visible(() -> now.power() != Power.NONE).build());
 		// PowerHud.StandRange: two lines in the right column, or one row over the header where the screen ends before them
 		specs.add(spec(CoreHudLayout.STAND_RANGE, frame -> {
 			StandRangeLayout at = StandRangeLayout.place(CoreHudLayout.rightColumnX(look, frame.width()), CoreHudLayout.STAMINA_Y,
@@ -747,13 +751,21 @@ public final class HudLayoutContractSmokeTest {
 		return specs;
 	}
 
+	/** A power's big R775 bar in its row with its number, beside it or under it. */
+	private static HudBox energyRow(HudFrame frame, boolean numberUnder) {
+		int y = CoreHudLayout.energyY(false, now.stand());
+		HudBox bar = CoreHudLayout.bar(CoreHudLayout.BAR_X, y, frame.width());
+		return numberUnder ? bar.union(CoreHudLayout.staminaReadoutUnder(CoreHudLayout.BAR_X, y, readoutWidth, frame.width()))
+				: numbersShown ? bar.union(CoreHudLayout.staminaReadout(CoreHudLayout.BAR_X, y, readoutWidth, frame.width())) : bar;
+	}
+
 	/**
-	 * PowerHudControlsElement: each key row 22, the bar's line 8 under them and 22 tall, in the classic look its text line 11
-	 * (the R775 look has it in the 8 px gap), and 4 under all that the warnings that do not stand beside the key rows
+	 * PowerHudControlsElement: each key row 22, the bar's line under them after its gap and 22 tall, in the classic look its
+	 * text line 11 (the R775 look has it in the gap), and 4 under all that the warnings that do not stand beside the key rows
 	 * (occupiedBox, SkillBarWarnings): in the classic look all of them.
 	 */
 	static int skillBarHeight(int screenWidth) {
-		int controls = skillBarRows * 22 + 8 + 22 + (classic ? 11 : 0);
+		int controls = skillBarRows * 22 + PowerHudControlsElement.lineGap(classic) + 22 + (classic ? 11 : 0);
 		int under = warningsUnder(screenWidth);
 		return under > 0 ? controls + 4 + under : controls;
 	}
@@ -1022,22 +1034,28 @@ public final class HudLayoutContractSmokeTest {
 	 * may grow. The skill bar's at 480x270 in the R775 look are TWOH's, whose bar has three key rows, and those of a bar
 	 * of two key rows with the longest warnings under it. In the classic look they are any Stand's, with the official port's
 	 * text line and all warnings under the bar. Under boss bars that mods draw a bar without warnings may have no room either.
-	 * The numbers are what is left without TWOH's overtime rows and the add-ons' text panels (owner, 12-22) and with the
-	 * ability bars of that day, 13 px high and shorter on this screen.
+	 * The numbers are what is left without TWOH's overtime rows and the add-ons' text panels (owner, 12-22), with the ability
+	 * bars of that day, 13 px high and shorter on this screen, each with room for its number, and 2 px more over the skill
+	 * bar's line for the key numbers.
 	 */
 	private static final Map<String, Limit> KNOWN_NO_ROOM = Map.ofEntries(
-			Map.entry("At 427x240 no room for jojo_ripples:hamon_exercise_done", new Limit(4872, 46)),
+			Map.entry("At 427x240 no room for jojo_ripples:hamon_exercise_done", new Limit(4872, 48)),
 			Map.entry("At 427x240 no room for jojo_ripples:hamon_training", new Limit(144, 4)),
 			Map.entry("At 427x240 no room for jojo_ripples:skill_bar", new Limit(47520, 28)),
-			Map.entry("At 480x270 no room for jojo_ripples:hamon_exercise_done", new Limit(4056, 22)),
-			Map.entry("At 480x270 no room for jojo_ripples:skill_bar", new Limit(17216, 46)),
-			Map.entry("At 480x270 no room for rotp_t:hole_hint", new Limit(240, 23)),
-			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:hamon_exercise_done", new Limit(3220, 28)),
-			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:hamon_training", new Limit(48, 24)),
-			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:skill_bar", new Limit(21592, 71)),
-			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_t:hole_hint", new Limit(944, 23)),
+			Map.entry("At 480x270 no room for jojo_ripples:hamon_exercise_done", new Limit(4282, 26)),
+			Map.entry("At 480x270 no room for jojo_ripples:hamon_training", new Limit(126, 22)),
+			Map.entry("At 480x270 no room for jojo_ripples:skill_bar", new Limit(24224, 48)),
+			Map.entry("At 480x270 no room for rotp_sex_pistols:revolver_ammo", new Limit(2252, 26)),
+			Map.entry("At 480x270 no room for rotp_t:hole_hint", new Limit(336, 23)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:hamon_exercise_done", new Limit(4860, 75)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:hamon_training", new Limit(1118, 72)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:notifications", new Limit(16, 39)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:skill_bar", new Limit(38104, 71)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_rokakaka:pairing_bar", new Limit(96, 9)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_sex_pistols:revolver_ammo", new Limit(7008, 26)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_t:hole_hint", new Limit(2056, 23)),
 			// under both of two mods' boss bars at once, 80 px, with the Killer Queen eye in the screen's middle: under the crosshair
-			Map.entry("At 640x360 with a mod's own boss bars no room for rotp_t:hole_hint", new Limit(192, 72)));
+			Map.entry("At 640x360 with a mod's own boss bars no room for rotp_t:hole_hint", new Limit(960, 72)));
 	/** The elements with no room in the scene at hand and how deep each lies, in px. */
 	private static final Map<String, Integer> noRoomHere = new HashMap<>();
 
@@ -1380,13 +1398,13 @@ public final class HudLayoutContractSmokeTest {
 			for (int width : new int[] {640, 480}) {
 				warningLines = 0;
 				int bare = skillBarHeight(width);
-				check(bare == rows * 22 + 8 + 22, rows + " key rows and the bar's line at " + width + " wide: " + bare);
+				check(bare == rows * 22 + 10 + 22, rows + " key rows and the bar's line at " + width + " wide: " + bare);
 				warningLines = 1;
 				int under = width == 480 && rows == 2 ? 4 + 4 * 9 - 1 : 0;
 				check(skillBarHeight(width) == bare + under, "the longest warning with " + rows + " key rows at " + width + " wide: "
 						+ skillBarHeight(width));
 				classic = true;
-				check(skillBarHeight(width) == bare + 11 + 4 + 2 * 9 - 1, "the classic look keeps its text line and the warning under it: "
+				check(skillBarHeight(width) == rows * 22 + 8 + 22 + 11 + 4 + 2 * 9 - 1, "the classic look keeps its text line and the warning under it: "
 						+ skillBarHeight(width));
 				classic = false;
 			}

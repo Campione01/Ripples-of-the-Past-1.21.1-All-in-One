@@ -25,9 +25,10 @@ import rotp.core.client.ui.hud_power.SlotFrameAtlas;
 
 /**
  * The ability wheel in its two looks (owner 12-15) and the paper menus' slot frames. The R775 look, the default (12-22): plain
- * sectors painted at the wheel's scale (WheelRingArt), a rim round the one pointed at alone, one band round the abilities' ring,
- * the name over the hotbar. The classic look: ROTP's ring, its textures untouched, at R773's places. Checks the art, the
- * places and that the wheel draws each look.
+ * sectors painted at the wheel's scale (WheelRingArt), the one pointed at warmer with a line along its outer arc, or grey where
+ * it cannot be picked, one band round the abilities' ring, the name over the hotbar; on a small screen three quarters of the
+ * size over the crosshair, less with the outer band. The classic look: ROTP's ring, its textures untouched, at R773's places.
+ * Checks the art, the places and that the wheel draws each look.
  */
 public final class WheelFramesSmokeTest {
 	private static final String FRAMES = "src/main/resources/assets/jojo_ripples/" + SlotFrameAtlas.TEXTURE;
@@ -74,8 +75,12 @@ public final class WheelFramesSmokeTest {
 	private static final int[][] WHEELS = { {1, 0, 0}, {5, 0, 0}, {8, 0, 0}, {11, 0, 0}, {10, 2, 0}, {7, 0, 11}, {10, 2, 11}, {3, 1, 16} };
 
 	private static WheelRingArt.Ring ring(int[] wheel, int hovered, int current, int emptyPlaces) {
-		return new WheelRingArt.Ring(wheel[0], wheel[1], wheel[2], hovered, current, emptyPlaces,
+		return new WheelRingArt.Ring(wheel[0], wheel[1], wheel[2], hovered, false, current, emptyPlaces,
 				hovered >= 0 ? WheelRingStyle.HOVERED_GROWTH : 0, 0);
+	}
+
+	private static WheelRingArt.Ring closedRing(int[] wheel, int closed) {
+		return new WheelRingArt.Ring(wheel[0], wheel[1], wheel[2], closed, true, -1, 0, 0, 0);
 	}
 
 	/** The sector the pointer picks at an offset from the centre, as the wheel counts them through; -1 for none. */
@@ -127,10 +132,14 @@ public final class WheelFramesSmokeTest {
 			}
 		}
 		int half = WheelRingArt.side(ring(WHEELS[6], -1, -1, 0), 1) / 2;
-		require(half - 1 == 116, "the wheel ends 116 from its centre: " + half);
+		require(half - 1 == 118, "the wheel ends 118 from its centre, the line of a sector pointed at included: " + half);
 	}
 
-	/** Only the sector pointed at has a rim, one unbroken line round all of it; what is chosen is a shade warmer, an empty place fainter. */
+	/**
+	 * The sector pointed at is warmer and has an unbroken line along its outer arc with an inked one outside of it, a faint one
+	 * at its other edges; one that cannot be picked is grey and stays as large as it is; what is chosen is a shade warmer, an
+	 * empty place fainter.
+	 */
 	private static void verifySectorStates() {
 		for (int[] wheel : WHEELS) {
 			int count = wheel[0] + wheel[1] + wheel[2];
@@ -140,31 +149,74 @@ public final class WheelFramesSmokeTest {
 				int side = WheelRingArt.side(ring, 1);
 				int[] art = WheelRingArt.paint(ring, NO_TIMES, 1);
 				boolean outer = hovered >= wheel[0];
-				int rim = outer ? WheelRingStyle.OUTER_HOVERED_RIM : WheelRingStyle.INNER_HOVERED_RIM;
 				int body = outer ? WheelRingStyle.OUTER_HOVERED_BODY : WheelRingStyle.INNER_HOVERED_BODY;
+				int arc = outer ? WheelRingStyle.OUTER_HOVERED_ARC : WheelRingStyle.INNER_HOVERED_ARC;
+				int edge = outer ? WheelRingStyle.OUTER_HOVERED_EDGE : WheelRingStyle.INNER_HOVERED_EDGE;
+				double from = outer ? WheelRingStyle.OUTER_FROM : WheelRingStyle.INNER_FROM;
+				double end = (outer ? WheelRingStyle.OUTER_TO : WheelRingStyle.INNER_TO) + WheelRingStyle.HOVERED_GROWTH;
 				String what = Arrays.toString(wheel) + ", pointed at " + hovered;
-				// a ring of one sector has an outer and an inner line
-				require(pieces(art, side, rim) == (wheel[0] == 1 && hovered == 0 ? 2 : 1), what + ": the rim is unbroken");
+				require(colours(art).containsAll(Set.of(body, edge)), what + ": its ground and the faint line are drawn");
+				require(pieces(art, side, arc) == 1 && pieces(art, side, WheelRingStyle.HOVERED_ARC_INK) == 1,
+						what + ": the line along the outer arc and the ink outside of it are unbroken");
 				boolean warmer = current < 0;
 				for (int y = 0; y < side; y++) {
 					for (int x = 0; x < side; x++) {
 						int here = art[y * side + x];
-						if (here == rim || here == body) {
-							require(pointedAt(x + 0.5 - side / 2, y + 0.5 - side / 2, wheel, 1) == hovered, what + ": the rim keeps to its sector");
-							require(here == rim || !transparentNeighbour(art, side, x, y), what + ": the rim closes round the body");
+						double dx = x + 0.5 - side / 2;
+						double dy = y + 0.5 - side / 2;
+						double out = Math.hypot(dx, dy) - end;
+						if (here == body || here == arc || here == edge) {
+							require(pointedAt(dx, dy, wheel, 1) == hovered, what + ": it is lit where the pointer has it");
 						}
+						require(here != body || out < -1 && Math.hypot(dx, dy) > from + 1, what + ": the ground ends at the lines");
+						require(here != arc || out >= -1.1 && out < 0, what + ": the line is one pixel at the outer edge");
+						require(here != WheelRingStyle.HOVERED_ARC_INK || out >= 0 && out < 1.1, what + ": the ink is one pixel outside of it");
 						warmer |= here == WheelRingStyle.CURRENT_BODY;
 					}
 				}
 				require(warmer, what + ": what is chosen shows");
+
+				WheelRingArt.Ring closed = closedRing(wheel, hovered);
+				art = WheelRingArt.paint(closed, NO_TIMES, 1);
+				Set<Integer> greys = colours(art);
+				require(greys.containsAll(Set.of(WheelRingStyle.CLOSED_HOVERED_BODY, WheelRingStyle.CLOSED_HOVERED_ARC))
+								&& !greys.contains(body) && !greys.contains(arc) && !greys.contains(edge)
+								&& !greys.contains(WheelRingStyle.HOVERED_ARC_INK) && pieces(art, side, WheelRingStyle.CLOSED_HOVERED_ARC) == 1,
+						what + " that cannot be picked: a grey ground and arc, no gold");
+				require(farthest(art, side, WheelRingStyle.CLOSED_HOVERED_ARC) < end - WheelRingStyle.HOVERED_GROWTH,
+						what + " that cannot be picked: it does not grow");
 			}
 		}
 		int[] art = WheelRingArt.paint(ring(new int[] {7, 0, 11}, -1, -1, 0b100), NO_TIMES, 1);
 		require(colours(art).equals(Set.of(0, WheelRingStyle.INNER_BODY, WheelRingStyle.OUTER_BODY, WheelRingStyle.EMPTY_BODY)),
 				"an empty place is fainter and has no line");
 		int tinted = 0xF010C0FF;
-		art = WheelRingArt.paint(new WheelRingArt.Ring(6, 0, 0, 2, -1, 0, 2, tinted), NO_TIMES, 1);
-		require(colours(art).contains(tinted) && !colours(art).contains(WheelRingStyle.INNER_HOVERED_RIM), "an add-on's colour is the rim's");
+		art = WheelRingArt.paint(new WheelRingArt.Ring(6, 0, 0, 2, false, -1, 0, 2, tinted), NO_TIMES, 1);
+		require(colours(art).contains(tinted) && !colours(art).contains(WheelRingStyle.INNER_HOVERED_ARC), "an add-on's colour is the line's");
+		smallSectorEnds(new int[] {8, 0, 0}, 2, WheelRingStyle.SMALL_SCALE, 68);
+		smallSectorEnds(new int[] {8, 0, 11}, 2, WheelRingStyle.SMALL_SCALE_TWO_RINGS, 56.56);
+		smallSectorEnds(new int[] {8, 0, 11}, 8 + 4, WheelRingStyle.SMALL_SCALE_TWO_RINGS, 72.68);
+	}
+
+	/** On a small wheel too the sector pointed at grows by whole pixels, its ink unbroken where the other band begins. */
+	private static void smallSectorEnds(int[] wheel, int hovered, float scale, double end) {
+		WheelRingArt.Ring ring = ring(wheel, hovered, -1, 0);
+		int side = WheelRingArt.side(ring, scale);
+		int[] art = WheelRingArt.paint(ring, NO_TIMES, scale);
+		double farthest = farthest(art, side, hovered < wheel[0] ? WheelRingStyle.INNER_HOVERED_ARC : WheelRingStyle.OUTER_HOVERED_ARC);
+		require(farthest > end - 1 && farthest < end, "at " + scale + " sector " + hovered + " grows to " + end + ": " + farthest);
+		require(pieces(art, side, WheelRingStyle.HOVERED_ARC_INK) == 1, "at " + scale + " the ink outside sector " + hovered + " is unbroken");
+	}
+
+	/** How far from the centre a colour goes. */
+	private static double farthest(int[] art, int side, int colour) {
+		double farthest = 0;
+		for (int i = 0; i < art.length; i++) {
+			if (art[i] == colour) {
+				farthest = Math.max(farthest, Math.hypot(i % side + 0.5 - side / 2, i / side + 0.5 - side / 2));
+			}
+		}
+		return farthest;
 	}
 
 	/** An entry's sector is bright over the share of its time still to run, from its left; the last three tenths in red. */
@@ -184,6 +236,11 @@ public final class WheelFramesSmokeTest {
 			require(bright + gone > 1000 && Math.abs(bright / (double) (bright + gone) - left) < 0.03,
 					"of " + left + " of the time " + bright + " of " + (bright + gone) + " pixels are bright, side " + side);
 		}
+		int[] half = NO_TIMES.clone();
+		half[5] = WheelRingArt.timeSteps(0.5F);
+		require(colours(WheelRingArt.paint(ring(new int[] {7, 0, 11}, 7 + 5, -1, 0), half, 1))
+						.containsAll(Set.of(WheelRingStyle.OUTER_HOVERED_BODY, WheelRingStyle.TIME_GONE_BODY)),
+				"pointed at, a sector still shows how much of its time is gone");
 		require(WheelRingArt.timeSteps(SelectionWheelRing.Entry.NO_TIME_LIMIT) == WheelRingArt.NO_TIME_LIMIT
 				&& WheelRingArt.timeSteps(0.001F) == 1 && WheelRingArt.timeSteps(2) == WheelRingArt.TIME_STEPS, "whole steps, the last one kept");
 	}
@@ -286,6 +343,20 @@ public final class WheelFramesSmokeTest {
 						&& WheelRingStyle.INNER_NUMBERS - half >= WheelRingStyle.INNER_TO + WheelRingStyle.HOVERED_GROWTH
 						&& WheelRingStyle.OUTER_NUMBERS - half >= WheelRingStyle.OUTER_TO + WheelRingStyle.HOVERED_GROWTH,
 				"the numbers lie off the bands");
+		double scale = WheelRingStyle.SMALL_SCALE;
+		require(WheelRingStyle.INNER_FROM * scale == 45 && WheelRingStyle.INNER_TO * scale == 66
+						&& WheelRingStyle.SMALL_INNER_NUMBERS - half >= WheelRingStyle.INNER_TO * scale + WheelRingStyle.HOVERED_GROWTH
+						&& WheelRingStyle.INNER_NUMBERS_IN_HOLLOW * scale + half < WheelRingStyle.INNER_FROM * scale
+						&& (WheelRingStyle.INNER_TO - WheelRingStyle.INNER_FROM) * scale >= WheelPlacementRules.ICON_SIZE
+						&& WheelPlacementRules.partScale(WheelRingStyle.SMALL_SCALE) == 1.0F,
+				"the small wheel's band holds icons and numbers of full size");
+		double two = WheelRingStyle.SMALL_SCALE_TWO_RINGS;
+		require(Math.round(WheelRingStyle.INNER_FROM * two) == 37 && Math.round(WheelRingStyle.INNER_TO * two) == 55
+						&& Math.round(WheelRingStyle.OUTER_FROM * two) == 57 && Math.round(WheelRingStyle.OUTER_TO * two) == 71
+						&& WheelRingStyle.INNER_NUMBERS_IN_HOLLOW * two + half < WheelRingStyle.INNER_FROM * two
+						&& (WheelRingStyle.OUTER_ICONS - WheelRingStyle.INNER_ICONS) * two >= WheelPlacementRules.ICON_SIZE
+						&& WheelPlacementRules.partScale(WheelRingStyle.SMALL_SCALE_TWO_RINGS) == 1.0F,
+				"with two rings the icons of one keep off those of the other at full size");
 		require(WheelPlacementRules.DIGIT_RADIUS == 90 && WheelPlacementRules.DISC_RADIUS == 71 && WheelPlacementRules.ICON_RADIUS == 75,
 				"the classic ring keeps R773's radii");
 		int[] widths = {5, 5, 5, 5, 5, 5, 5, 5};
@@ -293,44 +364,105 @@ public final class WheelFramesSmokeTest {
 				WheelPlacementRules.ICON_RADIUS, WheelPlacementRules.DIGIT_RADIUS)), "the ring without a look is the classic one");
 	}
 
-	/** On every size the R775 wheel, with one ring or two, stays on the screen, off the skill bar and above the line over the hotbar. */
+	/**
+	 * On every size the R775 wheel, with one ring or two, stays on the screen, and nothing of it that is read lies on the line
+	 * over the hotbar. It keeps off the skill bar, but on a small screen, where it is smaller, over the crosshair and says when
+	 * it lies over the bar.
+	 */
 	private static void verifyPlacement() {
+		int[] none = {};
+		int[] arc = {5, 5};
+		for (WheelPlacementRules.Box bar : new WheelPlacementRules.Box[] {new WheelPlacementRules.Box(4, 50, 121, 33),
+				new WheelPlacementRules.Box(4, 112, 192, 32)}) {
+			verifyPlacement(bar, none, arc);
+		}
+		verifyNamedPlaces(new WheelPlacementRules.Box(4, 50, 121, 33), none);
+	}
+
+	private static void verifyPlacement(WheelPlacementRules.Box bar, int[] none, int[] arc) {
 		int lineHeight = 9;
-		int[] widths = {5, 5, 5, 5, 5, 5, 5, 5, 5, 5};
-		List<WheelPlacementRules.Box> alone = WheelPlacementRules.ring(10, widths, lineHeight, true, WheelRingStyle.INNER_ICONS,
-				WheelRingStyle.INNER_NUMBERS);
-		List<WheelPlacementRules.Box> inHollow = WheelPlacementRules.ring(10, widths, lineHeight, true, WheelRingStyle.INNER_ICONS,
-				WheelRingStyle.INNER_NUMBERS_IN_HOLLOW);
-		List<WheelPlacementRules.Box> arc = WheelPlacementRules.extraRowR775(2, new int[] {5, 5}, lineHeight);
-		int withNumbers = WheelRingRules.R775.discRadius();
-		int withoutNumbers = (int) WheelRingStyle.OUTER_TO + WheelRingStyle.HOVERED_GROWTH;
-		WheelPlacementRules.Box bar = new WheelPlacementRules.Box(4, 50, 121, 33);
-		for (int[] screen : new int[][] { {640, 400}, {768, 480}, {480, 270}, {427, 240}, {320, 240}, {640, 360} }) {
-			int foot = screen[1] - 64;
-			for (int disc : new int[] {(int) WheelRingStyle.REACH, withNumbers, withoutNumbers}) {
-				boolean single = disc == (int) WheelRingStyle.REACH;
-				WheelPlacementRules.Placement placement = WheelPlacementRules.place(screen[0], screen[1], foot, List.of(bar),
-						single ? alone : inHollow, single ? List.of() : arc, disc);
-				WheelPlacementRules.Box bounds = placement.bounds();
-				String what = "a wheel of " + disc + " on " + screen[0] + " x " + screen[1];
-				require(bounds.x() >= 0 && bounds.y() >= 0 && bounds.right() <= screen[0] && bounds.bottom() <= foot,
-						what + " stays on the screen, above the line: " + bounds);
-				double dx = Math.max(Math.max(bar.x() - placement.centreX(), 0), placement.centreX() - bar.right());
-				double dy = Math.max(Math.max(bar.y() - placement.centreY(), 0), placement.centreY() - bar.bottom());
-				require(Math.hypot(dx, dy) >= disc * (double) placement.scale(), what + " keeps off the skill bar");
+		for (int[] screen : new int[][] { {640, 400}, {768, 480}, {480, 270}, {427, 240}, {320, 240}, {640, 360}, {568, 320} }) {
+			int lineTop = screen[1] - 62;
+			for (int abilities : new int[] {1, 4, 7, 8, 9, 10}) {
+				for (int[] arcNumbers : new int[][] {none, arc}) {
+					for (boolean second : new boolean[] {false, true}) {
+						int[] widths = new int[abilities];
+						Arrays.fill(widths, 5);
+						WheelPlacementRules.R775Placement placed = WheelPlacementRules.placeR775(screen[0], screen[1], lineTop, List.of(bar),
+								widths, arcNumbers, second, lineHeight);
+						WheelPlacementRules.Placement at = placed.placement();
+						double scale = at.scale();
+						boolean outerBand = second || arcNumbers.length > 0;
+						boolean small = screen[1] < WheelRingStyle.SMALL_SCREEN_HEIGHT;
+						double reach = (second || small && outerBand ? WheelRingStyle.OUTER_TO : WheelRingStyle.INNER_TO) * scale
+								+ WheelRingStyle.HOVERED_GROWTH;
+						String what = abilities + " abilities, " + arcNumbers.length + " in the arc, second ring " + second + " on "
+								+ screen[0] + " x " + screen[1] + ": " + placed;
+						require(at.centreX() - reach >= 0 && at.centreX() + reach <= screen[0] && at.centreY() - reach >= 0
+								&& at.centreY() + reach <= screen[1], what + " stays on the screen");
+						double dx = Math.max(Math.max(bar.x() - at.centreX(), 0), at.centreX() - bar.right());
+						double dy = Math.max(Math.max(bar.y() - at.centreY(), 0), at.centreY() - bar.bottom());
+						require(Math.hypot(dx, dy) >= reach || placed.overSkillBar(), what + " keeps off the skill bar or says that it does not");
+						require(!placed.overSkillBar() || small && Math.hypot(dx, dy) < reach + 2 * WheelPlacementRules.MARGIN + 16,
+								what + " is over the bar only where it is, on a small screen");
+
+						int icon = Math.round(8 * WheelPlacementRules.partScale(at.scale()));
+						int letters = Math.round(4 * WheelPlacementRules.partScale(at.scale()));
+						int lowest = 0;
+						for (int i = 0; i < abilities; i++) {
+							double angle = WheelRingRules.abilitySector(i, abilities).middle();
+							lowest = Math.max(lowest, WheelPlacementRules.pointAt(at.centreX(), at.centreY(), at.scale(), angle, WheelRingStyle.INNER_ICONS)[1] + icon);
+							lowest = Math.max(lowest, WheelPlacementRules.pointAt(at.centreX(), at.centreY(), at.scale(), angle, placed.innerNumbers())[1] + letters);
+						}
+						for (int i = 0; i < arcNumbers.length; i++) {
+							double angle = WheelExtraRowRules.slotAngle(i, arcNumbers.length);
+							lowest = Math.max(lowest, WheelPlacementRules.pointAt(at.centreX(), at.centreY(), at.scale(), angle, WheelRingStyle.OUTER_ICONS)[1] + icon);
+						}
+						for (int i = 0; second && i < 11; i++) {
+							double angle = WheelRingRules.sector(i, 11, arcNumbers.length, WheelRingRules.R775).middle();
+							lowest = Math.max(lowest, WheelPlacementRules.pointAt(at.centreX(), at.centreY(), at.scale(), angle, WheelRingStyle.OUTER_ICONS)[1] + icon);
+						}
+						require(lowest <= lineTop, what + " has its icons and numbers above the line at " + lineTop + ": " + lowest);
+						if (small) {
+							int mostRise = outerBand ? screen[1] >= 270 ? 0 : 14 : WheelRingStyle.SMALL_MOST_RISE;
+							require(at.scale() == (outerBand ? WheelRingStyle.SMALL_SCALE_TWO_RINGS : WheelRingStyle.SMALL_SCALE)
+											&& at.centreX() == screen[0] / 2 && at.centreY() <= screen[1] / 2 && at.centreY() >= screen[1] / 2 - mostRise,
+									what + " stands over the crosshair, " + mostRise + " up at most");
+						}
+					}
+				}
 			}
 		}
-		WheelPlacementRules.Placement middle = WheelPlacementRules.place(640, 400, 336, List.of(bar), inHollow, List.of(), withNumbers);
-		require(middle.centreX() == 320 && middle.centreY() == 200 && middle.scale() == 1.0F, "at 640 x 400 both rings stand in the middle, with their numbers");
-		float numbers = WheelPlacementRules.place(480, 270, 206, List.of(bar), inHollow, List.of(), withNumbers).scale();
-		float none = WheelPlacementRules.place(480, 270, 206, List.of(bar), inHollow, List.of(), withoutNumbers).scale();
-		require(numbers < 0.8F && none > 0.85F && WheelPlacementRules.partScale(none) == 1.0F,
-				"at 480 x 270 the outer numbers give way, so that the icons keep their size: " + numbers + ", " + none);
+	}
+
+	/** The sizes and places the design gives by number. */
+	private static void verifyNamedPlaces(WheelPlacementRules.Box bar, int[] none) {
+		int lineHeight = 9;
+		int[] eight = {5, 5, 5, 5, 5, 5, 5, 5};
+		WheelPlacementRules.R775Placement small = WheelPlacementRules.placeR775(480, 270, 208, List.of(bar), eight, none, false, lineHeight);
+		require(small.placement().centreY() == 135 && Math.abs(small.innerNumbers() * WheelRingStyle.SMALL_SCALE - WheelRingStyle.SMALL_INNER_NUMBERS) < 1.0E-9,
+				"at 480 x 270 eight abilities stand right over the crosshair, their numbers at 74: " + small);
+		WheelPlacementRules.R775Placement smallTwo = WheelPlacementRules.placeR775(480, 270, 208, List.of(bar), eight, none, true, lineHeight);
+		require(smallTwo.placement().centreX() == 240 && smallTwo.placement().centreY() == 135 && smallTwo.placement().scale() == 0.62F
+						&& !smallTwo.outerNumbers() && smallTwo.innerNumbers() == WheelRingStyle.INNER_NUMBERS_IN_HOLLOW,
+				"with a second ring too, at 0.62, without the outer numbers: " + smallTwo);
+		WheelPlacementRules.R775Placement middle = WheelPlacementRules.placeR775(640, 400, 338, List.of(bar), eight, none, true, lineHeight);
+		require(middle.placement().centreX() == 320 && middle.placement().centreY() == 200 && middle.placement().scale() == 1.0F && middle.outerNumbers()
+						&& middle.innerNumbers() == WheelRingStyle.INNER_NUMBERS_IN_HOLLOW,
+				"at 640 x 400 both rings stand in the middle, with their numbers");
 		int[] bare = {-1, -1, -1, -1, -1, -1};
 		List<WheelPlacementRules.Box> bareClassic = WheelPlacementRules.ring(6, bare, lineHeight, true);
 		require(WheelPlacementRules.place(480, 270, List.of(bar), bareClassic, List.of()).equals(
 						WheelPlacementRules.place(480, 270, 270, List.of(bar), bareClassic, List.of(), WheelPlacementRules.DISC_RADIUS)),
 				"the wheel placed without a look is ROTP's");
+		List<WheelPlacementRules.Box> classic = WheelPlacementRules.ring(8, eight, lineHeight, true);
+		WheelPlacementRules.Placement two = WheelPlacementRules.placeClassicWithRing(640, 400, 338, 138, classic, List.of());
+		require(two.centreX() == 320 && two.centreY() == 200 && two.scale() == 1.0F, "two classic rings stand over the crosshair: " + two);
+		two = WheelPlacementRules.placeClassicWithRing(640, 400, 338, 145, classic, List.of());
+		require(two.centreX() == 320 && two.centreY() == 193 && two.scale() == 1.0F, "up as far as their lowest number needs: " + two);
+		two = WheelPlacementRules.placeClassicWithRing(480, 270, 208, 138, classic, List.of());
+		require(two.centreX() == 240 && two.centreY() + two.scale() * WheelRingRules.CLASSIC.discRadius() <= 208 && two.scale() > 0.6F,
+				"as large as they can be over the line where the screen is small: " + two);
 	}
 
 	/** The R775 look unless the classic one is chosen or a skin draws its own wheel; ROTP's ring kept for the classic look. */
@@ -366,8 +498,20 @@ public final class WheelFramesSmokeTest {
 						&& steel.contains("if(locked){SkillSpritepadlock=SkillSprite.PADLOCK;"),
 				"a locked ability has its padlock and tint");
 		require(steel.contains("if(outerNumbers){") && steel.contains("if(outerNumbers&&entry.number()!=")
-						&& wheel.contains("outerNumbers=!steel||placement.scale()==1.0F;"),
+						&& wheel.contains("innerNumbers=placed.innerNumbers();outerNumbers=placed.outerNumbers();"),
 				"the outer numbers are drawn where they have room");
+		require(wheel.contains("Componentlocked=lockedName();if(locked!=null){abilityNames.add(locked);}")
+						&& body(wheel, "privateComponentlockedName(").contains("withColor(WheelRingStyle.LOCKED_NAME)")
+						&& steel.contains("if(sectors.get(i).index==lockedSlotIndex){closed=i;}")
+						&& steel.contains("elseif(isOnRing()&&!places.get(ringSelection.place()).isEmpty()){closed=abilityCount+arcSlots+ringSelection.place();}")
+						&& steel.contains("closed>=0?closed:hovered,closed>=0,current,"),
+				"a locked ability pointed at is named in grey, its sector and a closed place of an add-on's ring are the grey ones");
+		require(body(wheel, "privatestaticintnumberColor(").contains(
+						"returnhighlight?WheelRingStyle.NUMBER_HOVERED:usable?WheelRingStyle.NUMBER:WheelRingStyle.NUMBER_CLOSED;")
+						&& body(wheel, "privatevoidrenderSteelNumber(").contains("guiGraphics.drawCenteredString("),
+				"the numbers of both rings have the same three tones, with the font's shadow");
+		require(body(wheel, "privatevoidrenderSecondRing(").contains("Stringdigit=entry.isEmpty()?null:InputHandler.getInstance().hotbarNumberKeyLabel(entry.number()-1);"),
+				"an empty place has no number in the classic look either");
 		require(wheel.contains("if(line!=null){line.drawOverHotbar(guiGraphics,shown);}elseif(!abilityNames.isEmpty()){TooltipParams.set(TooltipParams.paperStyle());"),
 				"the R775 wheel and an add-on's ring name what is pointed at over the hotbar, the classic wheel its abilities on paper");
 		require(body(wheel, "privatevoidrenderExtraRow(").contains("BlitFloat.blitRadial(pose,minecraft,EXTRA_ROW_TEXTURE,")
@@ -391,11 +535,6 @@ public final class WheelFramesSmokeTest {
 			angle -= 2 * Math.PI;
 		}
 		return (int) Math.floor(sectors * angle / (2 * Math.PI));
-	}
-
-	private static boolean transparentNeighbour(int[] art, int side, int x, int y) {
-		return x == 0 || y == 0 || x == side - 1 || y == side - 1 || art[y * side + x - 1] == 0 || art[y * side + x + 1] == 0
-				|| art[(y - 1) * side + x] == 0 || art[(y + 1) * side + x] == 0;
 	}
 
 	private static Set<Integer> colours(int[] art) {

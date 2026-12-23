@@ -80,7 +80,7 @@ abstract class PillarmanActionAbility extends EntityActionAbility {
 		if (!canBeUsedInStone && data.isStoneFormEnabled()) {
 			return ConditionCheck.createNegative("stone_form");
 		}
-		if (data.isAbilityOnCooldown(name())) {
+		if (isRefusedByCooldown(data.isAbilityOnCooldown(name()))) {
 			// 1.16 PowerBaseImpl.checkRequirements: a move on cooldown is refused without a message
 			return ConditionCheck.NEGATIVE;
 		}

@@ -147,7 +147,7 @@ public final class HudIndicatorsGameTests {
 				&& calls(codeRefs(helper, HUD, "renderBar"), BARS + "AbilityBars.render("),
 				"The stamina bar no longer shows that it is low");
 		Set<String> hamon = codeRefs(helper, HUD + "$HamonEnergy", "renderElement");
-		helper.assertTrue(calls(hamon, BARS + "BarMotion.alertStep(") && calls(hamon, BARS + "BarLook.alert("),
+		helper.assertTrue(calls(hamon, BARS + "BarMotion.flashLit(") && calls(hamon, BARS + "BarLook.alert("),
 				"The Hamon bar no longer pulses when an ability lacks energy");
 		// the classic look keeps ROTP's pulse: a red box over the fill, under the scale
 		helper.assertTrue(calls(render, "rotp/core/client/ui/UiLook.classic(") && calls(render, HUD + "$Stamina.renderClassic("),
