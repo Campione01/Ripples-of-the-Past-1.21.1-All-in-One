@@ -3,6 +3,7 @@ package rotp.core.item;
 import java.util.ArrayList;
 import java.util.List;
 
+import rotp.core.api.item.LivingHandUseBlockers;
 import rotp.core.client.input.controlscheme.VariationKeyName;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.client.sound.ClientsideSoundsHelper;
@@ -116,6 +117,13 @@ public class TommyGunItem extends Item {
 		boolean shotTick = tick % 2 == 0;
 		if (remainingTicks <= 1) {
 			entity.releaseUsingItem();
+			return;
+		}
+		// vanilla asks this only as the use begins
+		if (!LivingHandUseBlockers.canUseHand(entity, entity.getUsedItemHand())) {
+			if (!level.isClientSide()) {
+				entity.releaseUsingItem();
+			}
 			return;
 		}
 		if (!level.isClientSide()) {

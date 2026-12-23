@@ -9,6 +9,9 @@ import java.util.UUID;
 import rotp.core.api.time.TimeFlowFields;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModEntityTypes;
+import rotp.core.init.power.ModStands;
+import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.subsystems.soul.SoulAscensionLook.Mode;
 import rotp.core.subsystems.soul.SoulAscensionMotion;
 import rotp.core.subsystems.soul.SoulEntity;
@@ -26,6 +29,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -367,6 +371,50 @@ public final class SoulMotionGameTests {
 				TimeFlowFields.remove(level.getServer(), field);
 				soul.discard();
 				origin.discard();
+			}
+			helper.succeed();
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH)
+	public static void mobInAQuickTimeFieldKeepsBodyAndSoul(GameTestHelper helper) {
+		// the body takes four ticks between two turns of its soul, and is taken away 20 after its death
+		ServerLevel level = helper.getLevel();
+		Cow body = cow(helper, helper.absolutePos(new BlockPos(1, 60, 1)), 0.0F);
+		// a young one leaves nothing behind
+		body.setBaby(true);
+		helper.assertTrue(level.addFreshEntity(body), "Fixture: could not add the cow");
+		StandPower power = PowerClass.STAND.attachGet(body);
+		power.setStand(ModStands.STAR_PLATINUM.get());
+		power.setResolveLevel(1);
+		UUID field = TimeFlowFields.add(level.getServer(), new TimeFlowFields.Field(
+				JojoMod.resLoc("gametest_soul_motion"), TimeFlowFields.Scope.dimension(level.dimension()), 4.0F,
+				entity -> entity == body || entity instanceof SoulEntity soul && soul.getOriginEntity() == body));
+		body.hurt(level.damageSources().generic(), 100.0F);
+		List<SoulEntity> souls = level.getEntitiesOfClass(SoulEntity.class, body.getBoundingBox().inflate(4.0D),
+				soul -> soul.getOriginEntity() == body);
+		helper.runAfterDelay(30, () -> {
+			try {
+				helper.assertTrue(body.isDeadOrDying() && souls.size() == 1,
+						"Fixture: " + souls.size() + " souls rose from the cow, dead: " + body.isDeadOrDying());
+				SoulEntity soul = souls.getFirst();
+				Vec3 end = soul.getAnchor().add(SoulAscensionMotion.offset(soul.getInitialLifeSpan(),
+						soul.getInitialLifeSpan(), soul.getAscendYaw(), soul.getSlant()));
+				helper.assertTrue(soul.isRemoved() && soul.position().distanceTo(end) < 1.0E-6D,
+						"In a fourfold time field the soul of a mob came to " + soul.position() + " in "
+								+ soul.tickCount + " of its " + soul.getInitialLifeSpan() + " ticks (removed: "
+								+ soul.isRemoved() + "); its path ends at " + end);
+				helper.assertTrue(body.tickCount > 50, "Fixture: the body took " + body.tickCount
+						+ " ticks beside its soul's " + soul.tickCount + "; no fourfold field held it");
+				helper.assertTrue(body.isRemoved(), "The body still lies there after its soul's ascension");
+			}
+			finally {
+				TimeFlowFields.remove(level.getServer(), field);
+				souls.forEach(SoulEntity::discard);
+				body.discard();
+				// the Stand's disc, by the settings
+				level.getEntitiesOfClass(ItemEntity.class, body.getBoundingBox().inflate(2.0D).expandTowards(0.0D,
+						-64.0D, 0.0D)).forEach(ItemEntity::discard);
 			}
 			helper.succeed();
 		});

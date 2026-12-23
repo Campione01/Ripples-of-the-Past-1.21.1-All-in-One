@@ -61,6 +61,7 @@ public class ModShaders implements ResourceManagerReloadListener, AutoCloseable 
 	public ShaderInstance coreStandGlow;
 	private ShaderInstance privateTargetBlit;
 	private ShaderInstance privateTargetEntityMask;
+	private ShaderInstance privateTargetSwirl;
 	private ShaderInstance privateTargetDepthResolve;
 
 	private void init() {
@@ -138,6 +139,8 @@ public class ModShaders implements ResourceManagerReloadListener, AutoCloseable 
 				DefaultVertexFormat.POSITION_TEX, shader -> instance.privateTargetBlit = shader);
 		loadPrivateTargetCoreShader(event, ResourceLocation.withDefaultNamespace("rendertype_entity_solid"),
 				DefaultVertexFormat.NEW_ENTITY, shader -> instance.privateTargetEntityMask = shader);
+		loadPrivateTargetCoreShader(event, ResourceLocation.withDefaultNamespace("rendertype_energy_swirl"),
+				DefaultVertexFormat.NEW_ENTITY, shader -> instance.privateTargetSwirl = shader);
 		loadPrivateTargetCoreShader(event, JojoMod.resLoc("private_target_depth_resolve"),
 				DefaultVertexFormat.POSITION_TEX, shader -> instance.privateTargetDepthResolve = shader);
 		StandAuraShaders.loadCoreShader(event);
@@ -156,6 +159,11 @@ public class ModShaders implements ResourceManagerReloadListener, AutoCloseable 
 		return instance != null
 				? instance.privateTargetEntityMask
 				: null;
+	}
+
+	/** Light on an entity: its texture, moved by the texture matrix, in the vertex colours alone. */
+	public static ShaderInstance privateTargetSwirl() {
+		return instance != null ? instance.privateTargetSwirl : null;
 	}
 
 	public void resize(int width, int height) {

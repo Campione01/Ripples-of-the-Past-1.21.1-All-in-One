@@ -18,6 +18,7 @@ import rotp.core.api.client.render.ClothesLook;
 import rotp.core.api.client.render.ClothesLookPolicies;
 import rotp.core.client.firstperson.FirstPersonRender;
 import rotp.core.client.rendertype.AlphaMultiBufferSource;
+import rotp.core.client.rendertype.CustomRenderType;
 import rotp.core.client.rendertype.ModRenderTypes;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.mechanics.clothes.EntityClothesInventory;
@@ -85,6 +86,7 @@ public final class BodyPartClothesSmokeTest {
 		disguiseDecides(faults);
 		fadeWithThePart(faults);
 		lieOverThePart(faults);
+		layersLieOverThePart(faults);
 		sources(faults);
 		if (!faults.isEmpty()) {
 			throw new AssertionError(faults.size() + " faults:\n" + String.join("\n", faults));
@@ -260,6 +262,61 @@ public final class BodyPartClothesSmokeTest {
 		}
 		catch (ReflectiveOperationException error) {
 			faults.add("[queue] cannot read the queue's order: " + error);
+		}
+	}
+
+	/**
+	 * What else lies on a part in the Stand queue must be drawn there, after the part: drawn before the queue it keeps the
+	 * part's own skin from being drawn beneath it, and a cut-out layer stays opaque on a part that fades.
+	 */
+	private static void layersLieOverThePart(List<String> faults) {
+		ResourceLocation texture = ResourceLocation.fromNamespaceAndPath("smoke", "textures/layer.png");
+		record Layer(String what, RenderType type, String blend) {}
+		List<Layer> layers = List.of(
+				new Layer("a frozen or Hamon burnt skin", RenderType.entityTranslucent(texture), "TRANSLUCENT"),
+				new Layer("a zombie's skin", CustomRenderType.skinOverlay(texture), "TRANSLUCENT"),
+				new Layer("a glove", RenderType.armorCutoutNoCull(texture), "CUT_OUT"),
+				new Layer("a bracer", RenderType.entityCutoutNoCull(texture), "CUT_OUT"),
+				new Layer("a glow", CustomRenderType.skinOverlayGlow(texture), "LIGHT"),
+				new Layer("Hamon protection", CustomRenderType.skinOverlaySwirl(texture, 0.25F, 0.5F), "LIGHT"));
+		List<RenderType> asked = layers.stream().map(Layer::type).toList();
+		List<RenderType> drawn = new ArrayList<>();
+		MultiBufferSource buffers = AlphaMultiBufferSource.wrap(type -> {
+			drawn.add(type);
+			return new Recorder();
+		}, 0.75F);
+		try {
+			AskedWearer wearer = allocate(AskedWearer.class);
+			wearer.asked = () -> asked.forEach(buffers::getBuffer);
+			buffers.getBuffer(ModRenderTypes.standTranslucent(texture));
+			BodyPartLayers.render(wearer, BodyPartLayers.Part.RIGHT_LEG, new PoseStack(), buffers, LIGHT, OVERLAY, COLOR, 0.0F);
+			RenderType limb = drawn.getFirst();
+			for (int i = 0; i < layers.size(); i++) {
+				Layer layer = layers.get(i);
+				RenderType type = drawn.get(i + 1);
+				if (type.getClass() != limb.getClass()) {
+					faults.add("[layers] " + layer.what + " on a part in the queue is drawn before it, as " + type);
+					continue;
+				}
+				check(faults, queued(type, "groupKey") == queued(limb, "groupKey")
+								&& (int) queued(type, "emissionOrder") == (int) queued(limb, "emissionOrder") + i + 1,
+						"[layers] " + layer.what + " must be drawn in the part's group, after it and in the layers' order");
+				RenderType material = (RenderType) queued(type, "surfaceMaterial");
+				check(faults, queued(material, "layer") == layer.type && queued(type, "shadowMaterial") == layer.type
+								&& queued(material, "blend").toString().equals(layer.blend),
+						"[layers] " + layer.what + " must keep its own look and shadow, and blend as " + layer.blend);
+			}
+
+			drawn.clear();
+			buffers.getBuffer(RenderType.entityTranslucent(texture));
+			BodyPartLayers.render(wearer, BodyPartLayers.Part.RIGHT_LEG, new PoseStack(), buffers, LIGHT, OVERLAY, COLOR, 0.0F);
+			check(faults, drawn.subList(1, drawn.size()).equals(asked), "[layers] on a part outside the queue the layers must keep their types");
+			drawn.clear();
+			asked.forEach(buffers::getBuffer);
+			check(faults, drawn.equals(asked), "[layers] what lies on no part must keep its type");
+		}
+		catch (ReflectiveOperationException error) {
+			faults.add("[layers] cannot read the queue's order: " + error);
 		}
 	}
 

@@ -204,7 +204,7 @@ public final class CoreFrontendTextSmokeTest {
 	private static void meleeSettingName(List<String> missed) {
 		String key = "jojo.config.strictMeleeStandDistance";
 		check(missed, "近戰型替身嚴格原作距離".equals(text(lang("zh_tw"), key)) && "近战型替身严格原作距离".equals(text(lang("zh_cn"), key))
-				&& "Strict canon melee distance".equals(text(lang("en_us"), key)), "the owner's setting name");
+				&& "Strict canon melee Stand range".equals(text(lang("en_us"), key)), "the owner's setting name");
 		Map<String, String> canon = Map.of("de_de", "original", "fr_fr", "canon", "es_es", "canónica", "ru_ru", "канонич",
 				"uk_ua", "канонічн", "ja_jp", "原作", "ko_kr", "원작");
 		canon.forEach((locale, word) -> check(missed, text(lang(locale), key).toLowerCase().contains(word),

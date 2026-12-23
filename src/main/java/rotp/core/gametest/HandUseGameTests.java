@@ -13,6 +13,7 @@ import com.mojang.authlib.GameProfile;
 import rotp.core.api.item.LivingHandUseBlockers;
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.core.JojoMod;
+import rotp.core.customobjects.entity_projectile.TommyGunBulletEntity;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.item.TommyGunItem;
@@ -122,6 +123,36 @@ public final class HandUseGameTests {
 			helper.assertTrue(stunned == InteractionResult.FAIL && !user.isUsingItem(),
 					"A stunned player raised " + weapon + ": " + stunned);
 			user.removeEffect(ModStatusEffects.STUN);
+		}
+		helper.succeed();
+	}
+
+	/** The bow and its like go on, as vanilla has them: only the core's own gun asks again as it fires. */
+	@GameTest(template = "empty")
+	public static void aStunEndsTheTommyGunsFire(GameTestHelper helper) {
+		FakePlayer user = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), "HandUse"));
+		user.setGameMode(GameType.SURVIVAL);
+		user.moveTo(Vec3.atCenterOf(helper.absolutePos(new BlockPos(1, 2, 1))));
+		user.setXRot(-90.0F);
+		ItemStack gun = TommyGunItem.fullAmmoStack();
+		try {
+			helper.assertTrue(use(user, gun).consumesAction() && user.isUsingItem(), "Fixture: the gun was not raised");
+			gun.onUseTick(user.level(), user, 100);
+			helper.assertTrue(TommyGunItem.getAmmo(gun) == TommyGunItem.MAX_AMMO - 1 && user.isUsingItem(),
+					"Fixture: the gun did not fire: " + TommyGunItem.getAmmo(gun));
+			user.addEffect(new MobEffectInstance(ModStatusEffects.STUN, 40));
+			gun.onUseTick(user.level(), user, 98);
+			helper.assertTrue(TommyGunItem.getAmmo(gun) == TommyGunItem.MAX_AMMO - 1 && !user.isUsingItem(),
+					"A stunned player went on firing: rounds " + TommyGunItem.getAmmo(gun) + ", using " + user.isUsingItem());
+			user.removeEffect(ModStatusEffects.STUN);
+			use(user, gun);
+			gun.onUseTick(user.level(), user, 100);
+			helper.assertTrue(TommyGunItem.getAmmo(gun) == TommyGunItem.MAX_AMMO - 2, "The gun does not fire after the stun");
+		}
+		finally {
+			user.stopUsingItem();
+			user.level().getEntitiesOfClass(TommyGunBulletEntity.class, user.getBoundingBox().inflate(4.0D),
+					bullet -> bullet.getOwner() == user).forEach(Entity::discard);
 		}
 		helper.succeed();
 	}
