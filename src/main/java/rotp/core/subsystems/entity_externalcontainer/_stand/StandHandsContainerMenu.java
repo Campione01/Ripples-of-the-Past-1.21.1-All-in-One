@@ -207,7 +207,9 @@ public class StandHandsContainerMenu extends AbstractContainerMenu {
 
 	public void handleCtrlClickAKAStandQuickMove(AbstractContainerMenu mainContainer, int slotId, int mouseButton, Player player) {
 		if (!stillValid(player)) return;
-		Slot clickedSlot = slotId > 0 && slotId < mainContainer.slots.size() ? mainContainer.getSlot(slotId) : null;
+		// out of a hand into the same hands, a stack would be merged with itself and count twice
+		if (mainContainer instanceof StandHandsContainerMenu) return;
+		Slot clickedSlot = slotId >= 0 && slotId < mainContainer.slots.size() ? mainContainer.getSlot(slotId) : null;
 		if (clickedSlot != null) {
 			StandHandsContainerMenu standHandsContainer = PlayerExternalContainers.get(player)
 					.getContainerOfType(StandHandsContainerMenu.class);
@@ -230,7 +232,8 @@ public class StandHandsContainerMenu extends AbstractContainerMenu {
 							 */
 							Slot standMainHandSlot = getMainHandSlot();
 							ItemStack standMainHandItem = standMainHandSlot.getItem();
-							if (clickedSlot.mayPlace(standMainHandItem)) {
+							if (clickedSlot.mayPlace(standMainHandItem)
+									&& standMainHandItem.getCount() <= clickedSlot.getMaxStackSize(standMainHandItem)) {
 								standMainHandSlot.setByPlayer(clickedItem);
 								clickedSlot.setByPlayer(standMainHandItem);
 							}
@@ -327,8 +330,15 @@ public class StandHandsContainerMenu extends AbstractContainerMenu {
 					}
 					else {
 						if (destItem.isEmpty()) {
-							standSlot.setByPlayer(ItemStack.EMPTY);
-							clickedSlot.setByPlayer(itemToMove);
+							int fits = clickedSlot.getMaxStackSize(itemToMove);
+							if (itemToMove.getCount() > fits) {
+								clickedSlot.setByPlayer(itemToMove.split(fits));
+								standSlot.setChanged();
+							}
+							else {
+								standSlot.setByPlayer(ItemStack.EMPTY);
+								clickedSlot.setByPlayer(itemToMove);
+							}
 							moved = true;
 						}
 						else if (ItemStack.isSameItemSameComponents(itemToMove, destItem)) {

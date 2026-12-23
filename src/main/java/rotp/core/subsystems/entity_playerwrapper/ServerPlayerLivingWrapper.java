@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import javax.annotation.Nullable;
 
@@ -18,7 +19,9 @@ import rotp.core.subsystems.entity_opencontainer.OpenContainerAsNonPlayer;
 import rotp.core.subsystems.entity_puppetcontrol.mob.SteeredMob;
 import rotp.core.util.functions.JojoModUtil;
 import com.mojang.authlib.GameProfile;
+import com.mojang.datafixers.util.Either;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
@@ -35,6 +38,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.animal.horse.AbstractHorse;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.PlayerEnderChestContainer;
 import net.minecraft.world.item.ItemCooldowns;
@@ -94,6 +98,23 @@ public class ServerPlayerLivingWrapper extends FakePlayer implements EntityAsPla
 	@Override
 	public Entity getEntity() {
 		return actualEntity;
+	}
+
+	/**
+	 * Does what others remember for good by the id of whoever touched them: a wolf its owner, a vault whom it rewarded. That
+	 * is the player behind the hands, if there is one; the body may be a Stand, which is somebody new at every summon.
+	 */
+	public <T> T inThePlayersName(Supplier<T> touch) {
+		if (playerStandUser == null) {
+			return touch.get();
+		}
+		setUUID(playerStandUser.getUUID());
+		try {
+			return touch.get();
+		}
+		finally {
+			setUUID(actualEntity.getUUID());
+		}
 	}
 
 	public static void copyData(LivingEntity from, LivingEntity to) {
@@ -235,10 +256,28 @@ public class ServerPlayerLivingWrapper extends FakePlayer implements EntityAsPla
 		return isMob() ? actualEntity.getDimensions(pose).scale(1.0F / getScale()) : super.getDefaultDimensions(pose);
 	}
 
-	/** A mob gets on by itself; the wrapper is in no world and nobody would ever see it get off. */
+	/**
+	 * A mob gets on by itself; the wrapper is in no world and nobody would ever see it get off. A horse still to be tamed
+	 * throws only players off, so it takes nobody else.
+	 */
 	@Override
 	public boolean startRiding(Entity vehicle, boolean force) {
-		return isMob() ? actualEntity.startRiding(vehicle, force) : super.startRiding(vehicle, force);
+		if (isMob()) {
+			return !(vehicle instanceof AbstractHorse horse && !horse.isTamed()) && actualEntity.startRiding(vehicle, force);
+		}
+		return super.startRiding(vehicle, force);
+	}
+
+	/** Whoever sat down on the wrapper would be gone from the world with it. */
+	@Override
+	protected boolean couldAcceptPassenger() {
+		return false;
+	}
+
+	/** A bed stays taken until the same being gets up from it, which the wrapper never does. */
+	@Override
+	public Either<BedSleepingProblem, Unit> startSleepInBed(BlockPos bedPos) {
+		return Either.left(BedSleepingProblem.OTHER_PROBLEM);
 	}
 
 

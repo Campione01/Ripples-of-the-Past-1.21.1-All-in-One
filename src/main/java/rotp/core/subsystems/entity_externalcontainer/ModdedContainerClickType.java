@@ -44,7 +44,7 @@ public enum ModdedContainerClickType {
 
 	public static void clicked(AbstractContainerMenu clickedContainer, int slotId, int mouseButton, 
 			ModdedContainerClickType moddedClickType, Player player) {
-		Slot clickedSlot = slotId > 0 && slotId < clickedContainer.slots.size() ? clickedContainer.getSlot(slotId) : null;
+		Slot clickedSlot = slotId >= 0 && slotId < clickedContainer.slots.size() ? clickedContainer.getSlot(slotId) : null;
 		switch (moddedClickType) {
 			case STAND_QUICK_MOVE -> {
 				StandHandsContainerMenu standHandsContainer = PlayerExternalContainers.get(player)
