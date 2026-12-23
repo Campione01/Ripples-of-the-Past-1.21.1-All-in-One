@@ -756,7 +756,8 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	
 	@Override
 	public void remove(Entity.RemovalReason reason) {
-		if (reason.shouldDestroy() && level() instanceof ServerLevel) {
+		// whatever the reason: a Stand is saved nowhere, and neither is what it holds
+		if (level() instanceof ServerLevel) {
 			dropEquipment(/*level*/);
 		}
 		super.remove(reason);
@@ -3666,6 +3667,16 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	}
 	
 	
+	/**
+	 * Whether this Stand has hands to hold things with. Without them it takes nothing over from its user, picks nothing up,
+	 * uses no item and shows no hand slots in their inventory, like a Stand that is no entity. An entity class overrides
+	 * this when nothing is drawn that could hold a thing: a mask, a tool in its user's own hand, a Stand too small to see.
+	 * Asked on both sides; the answer must not change while the Stand is out.
+	 */
+	public boolean canHoldItems() {
+		return true;
+	}
+
 	protected NonNullList<ItemStack> handItems = NonNullList.withSize(2, ItemStack.EMPTY);
 	private ItemStack sentMainHand = ItemStack.EMPTY;
 	private ItemStack sentOffHand = ItemStack.EMPTY;
@@ -3783,7 +3794,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	}
 	
 	protected void openStandHandsContainer() {
-		if (!level().isClientSide()) {
+		if (!level().isClientSide() && canHoldItems()) {
 			LivingEntity user = getUser();
 			if (user instanceof ServerPlayer pl) {
 				PlayerExternalContainers containers = PlayerExternalContainers.get(pl);
@@ -3858,9 +3869,38 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	
 	@Override
 	protected void dropEquipment(/*ServerLevel level*/) {
+		emptyHands(heldItemsGoToUser() ? StandPower.get(getUser()) : null);
+	}
+
+	// A player who does not come by here to pick them up: in another level, out of every level while the End's credits
+	// roll, or dead with an inventory that stays theirs.
+	private boolean heldItemsGoToUser() {
+		if (!(getUser() instanceof ServerPlayer player)) {
+			return false;
+		}
+		if (player.isDeadOrDying()) {
+			return StandPower.keepsInventoryInDeath(player);
+		}
+		Entity.RemovalReason gone = player.getRemovalReason();
+		return gone != null ? !gone.shouldDestroy() : player.level() != level();
+	}
+
+	/**
+	 * Server: empties the hands. A locked one held a copy for show, which is gone.
+	 *
+	 * @param keeper the user's power, which gives them the things ({@link StandPower#keepForUser}); null lets the things
+	 *               fall where the Stand is
+	 */
+	@ApiStatus.Internal
+	public void emptyHands(@Nullable StandPower keeper) {
 		for (EquipmentSlot slot : EquipmentSlot.values()) {
 			if (isHeldItemLocked(slot)) {
 				setItemSlotBypassingLock(slot, ItemStack.EMPTY);
+			}
+			else if (keeper != null) {
+				ItemStack held = getItemBySlot(slot);
+				setItemSlot(slot, ItemStack.EMPTY);
+				keeper.keepForUser(held);
 			}
 			else {
 				dropItem(slot);
@@ -3990,7 +4030,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	
 	protected void pickUpItemEntities() {
 		Level level = this.level();
-		if (!level.isClientSide() && this.isManuallyControlled() && getCurStandAction() == null && this.getHealth() > 0
+		if (!level.isClientSide() && canHoldItems() && this.isManuallyControlled() && getCurStandAction() == null && this.getHealth() > 0
 				&& PlayerClientBroadcastedSettings.isStandToggleOn(StandToggle.PICK_UP_ITEMS, getUser())) {
 			AABB aabb;
 			if (this.isPassenger() && !this.getVehicle().isRemoved()) {

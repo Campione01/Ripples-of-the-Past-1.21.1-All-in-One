@@ -152,6 +152,7 @@ import net.neoforged.neoforge.event.entity.EntityMountEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerWakeUpEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent.Pre;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
@@ -1176,16 +1177,18 @@ public class EventHandler {
 			if (standPower != null) {
 				standPower.userStandEffects.onStandUserLogout(player);
 			}
-			// Logout saves the player but unloads the Stand without its normal removal drops.
-			for (StandPower power : StandSlots.powers(player)) {
-				StandEntity stand = power.getSummonedStandEntity();
-				if (stand == null) continue;
-				for (int slot = 0; slot < stand.handsPseudoInventory.getContainerSize(); slot++) {
-					ItemStack held = stand.handsPseudoInventory.removeItemNoUpdate(slot);
-					if (!held.isEmpty()) player.getInventory().placeItemBackInInventory(held, false);
-				}
-			}
+			returnHeldItems(player);
 		}
+	}
+
+	// a dedicated server that stops saves its players without logging them out
+	@SubscribeEvent
+	public static void returnStandHeldItems(ServerStoppingEvent event) {
+		event.getServer().getPlayerList().getPlayers().forEach(EventHandler::returnHeldItems);
+	}
+
+	private static void returnHeldItems(ServerPlayer player) {
+		StandSlots.powers(player).forEach(StandPower::returnHeldItems);
 	}
 
 	private static void handleTimeStopPlayerLogout(ServerPlayer player) {
