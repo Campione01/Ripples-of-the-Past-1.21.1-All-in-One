@@ -1,5 +1,6 @@
 {
   "jojo_ripples.skill.time_stop": "\"スタープラチナ・ザ・ワールド!\"",
+  "jojo_ripples.skill.time_stop.desc": "スタープラチナがわずかな間だけ時の流れを止め、時が止まっている間はあなただけが自由に動ける。",
   "jojo_ripples.ability.time_stop": "\"スタープラチナ・ザ・ワールド!\" (%ss)",
   "jojo_ripples.ability.time_resume": "再始動",
   "jojo_ripples.ability.time_stop_blink": "止まった時の中を動く"
