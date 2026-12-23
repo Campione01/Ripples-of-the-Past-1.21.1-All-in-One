@@ -132,7 +132,7 @@ public final class ClassicHotbarSmokeTest {
 		require(Arrays.equals(ClassicHotbar.cooldownRect(10, 20, 2), new float[] {13, 23, 16, 16}), "never past the icon's top");
 	}
 
-	/** The official abilityColor dims an unusable icon to 0x606060, opaque; the R775 look keeps 1.16's 0.2 at half alpha. */
+	/** The official abilityColor dims an unusable icon to 0x606060, opaque; the R775 look a third as bright at 1.16's half alpha. */
 	private static void verifyTints() throws ReflectiveOperationException {
 		ResourceLocation namespace = ResourceLocation.fromNamespaceAndPath("rotp_test", "power");
 		AbilityType<Ability> type = new AbilityType<>(ResourceLocation.fromNamespaceAndPath("rotp_test", "classic"), Ability::new);
@@ -147,7 +147,7 @@ public final class ClassicHotbarSmokeTest {
 				&& PowerHudControlsElement.unusableIconTint(false) == PowerHudControlsElement.UNUSABLE_ICON_TINT, "each look's dim");
 		require(PowerHudControlsElement.abilityColor(opaque, refused, true) == 0xFF606060
 				&& PowerHudControlsElement.abilityColor(disabled, refused, true) == 0x40606060, "classic: the official dim, at the bar's alpha");
-		require(PowerHudControlsElement.abilityColor(opaque, refused, false) == 0x80333333, "R775: 1.16's dim");
+		require(PowerHudControlsElement.abilityColor(opaque, refused, false) == 0x80555555, "R775: 1.16's half alpha, a third as bright");
 		require(PowerHudControlsElement.abilityColor(opaque, usable, true) == opaque
 				&& PowerHudControlsElement.abilityColor(opaque, queued, true) == PowerHudControlsElement.QUEUED_ICON_TINT,
 				"a usable icon stays plain and a queued one keeps its cue in the classic look");
@@ -155,7 +155,7 @@ public final class ClassicHotbarSmokeTest {
 		givenAway.ability = usable;
 		givenAway.givenToItem = true;
 		require(PowerHudControlsElement.slotColor(opaque, givenAway, true) == 0xFF606060
-				&& PowerHudControlsElement.slotColor(opaque, givenAway, false) == 0x80333333,
+				&& PowerHudControlsElement.slotColor(opaque, givenAway, false) == 0x80555555,
 				"a slot the held item takes is dimmed as each look dims an unusable one");
 	}
 
@@ -192,7 +192,7 @@ public final class ClassicHotbarSmokeTest {
 						"hotbar.slots.get(slot)==hotbar.selected?hotbarSelectionTint(sprite,alpha).orElse(alpha):alpha"),
 				"a slot is green as its selection would be: held ready to fire, or picked under a green tint");
 		String row = body(hud, "privatevoidrenderExtraRow(");
-		require(row.contains("if(!steel){ClassicHotbar.drawRow(guiGraphics.pose(),x,y,slots.size(),null,alpha);}")
+		require(row.contains("else{ClassicHotbar.drawRow(guiGraphics.pose(),x,y,slots.size(),null,alpha);for(")
 				&& row.contains("ClassicHotbar.drawSelection(guiGraphics.pose(),false,x,y,frameTint);")
 				&& row.contains("slot.usable()?alpha:ARGB32.multiply(alpha,unusableIconTint())"), "an add-on's row in the official pieces");
 		require(body(hud, "publicstaticvoidrenderClassicCooldownFill(").contains("ClassicHotbar.drawCooldown(guiGraphics,x,y,ratio);"),

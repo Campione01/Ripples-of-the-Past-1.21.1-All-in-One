@@ -125,6 +125,10 @@ public class BlitFloat {
 	}
 
 	protected static BufferBuilder setupBuffer(int tint) {
+		if (CoolingIcon.isDrawingGrey()) {
+			RenderSystem.setShader(CoolingIcon::greyShader);
+			return Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
+		}
 		if ((tint & NO_TINT) != NO_TINT) {
 			RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
 			return Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);

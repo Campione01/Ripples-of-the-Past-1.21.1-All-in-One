@@ -1597,8 +1597,6 @@
   "ripples_hud.hotbar_switch": "（%s を長押しして数字キー）",
   "ripples_hud.hotbar_switch.scroll": "（%s を長押しして数字キーかホイール）",
   "ripples_hud.hotbar_switch.wheel": "（%s を長押しして選択）",
-  "ripples_hud.temporal.cancels_left": "%1$s：%2$s（残り%3$s回）",
-  "ripples_hud.temporal.stored": "%1$s：%2$s（残り%3$s秒）",
   "jojo_ripples.class.stand": "スタンド名: %s",
   "jojo_ripples.class.player_power": "キャラクター能力：%s",
   "power.jojo_ripples.hamon": "波紋",

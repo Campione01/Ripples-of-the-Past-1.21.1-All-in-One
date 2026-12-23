@@ -1597,8 +1597,6 @@
   "ripples_hud.hotbar_switch": "(Утримуйте %s, далі цифру)",
   "ripples_hud.hotbar_switch.scroll": "(Утримуйте %s, далі цифру чи коліщатко)",
   "ripples_hud.hotbar_switch.wheel": "(Утримуйте %s для вибору)",
-  "ripples_hud.temporal.cancels_left": "%1$s: %2$s (лишилося %3$s)",
-  "ripples_hud.temporal.stored": "%1$s: %2$s (збережено %3$s с)",
   "jojo_ripples.class.stand": "Станд: %s",
   "jojo_ripples.class.player_power": "Сила персонажа: %s",
   "power.jojo_ripples.hamon": "Хамон",

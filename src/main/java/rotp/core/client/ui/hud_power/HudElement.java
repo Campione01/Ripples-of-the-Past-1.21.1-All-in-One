@@ -76,6 +76,11 @@ public abstract class HudElement implements GuiEventListener {
 		this.tooltip.set(this.tooltipText);
 	}
 	
+	/** The screen's width in GUI units, by which the layout chooses the bars' length. */
+	protected static int screenWidth() {
+		return Minecraft.getInstance().getWindow().getGuiScaledWidth();
+	}
+
 	public void updateRectangle() {
 		updateRectangle(rectangle.width(), rectangle.height());
 	}

@@ -254,25 +254,25 @@ Drawn for this port in R775. The owner first chose design v1 ("均勻冷鋼邊�
 direction C ("暗金古銅・荒木紋章", antique bronze): an ink outline, basalt rails with bronze end brackets, a dark
 translucent trough, fills in four stepped tones. The pixels were set by scripts of lane HUD-P13 from that direction's
 binding spec and its reference sprites, mended where a sprite broke the spec (the Resolve kanji keeps the official
-strokes); the powers' icons are the 1.16 files, unchanged, drawn in the new sockets. This look is the default; the
-classic look (client setting `uiStyle`) shows the official port's files (see "Classic HUD" above).
+strokes). On 2026-12-22 the ability bars, the skill frames and the wheel were drawn anew, each picture a sprite of its own
+in the GUI atlas; what a skill slot holds stays as it was, and the abilities' and powers' icons stay the 1.16 files. This
+look is the default; the classic look (client setting `uiStyle`) shows the official port's files (see "Classic HUD" above).
 
 Ability wheel and skill frames (R775) — original ROTP pixel art inspired by Iron's Spells 'n Spellbooks (no textures copied or traced)
 
 | Path under `src/main/resources/assets/jojo_ripples/` | Source |
 | --- | --- |
-| `textures/hud/v1/bars/bar_horizontal_{empty,locked}.png` | drawn for this port: the 152 x 8 bar's housing (basalt rails, bronze brackets and clasp, a seamed trough) and its locked housing |
-| `textures/hud/v1/bars/bar_horizontal_states.png` | drawn for this port: the shared state rows (alert and gold rims, drain ghost, Hamon reserve, sheen) and the clasp, pin and ceiling sprites |
-| `textures/hud/v1/bars/bar_horizontal_{stamina,hamon,vampire,pillarman,zombie}.png` | drawn for this port: each power's fill in its own four tones, with its leading edge, shimmer and bead rows; the stamina colours follow ROTP's file of the same name |
+| `textures/gui/sprites/bars/*.png` (73 files) | drawn for this port: the ability bars' slim rims in four metals (at rest, low, resolve mode, locked) with the notch of the middle, the troughs, each power's fill with its bright leading edge, the emblem at its left end and the forged piece at its right one, Hamon's reserve and the glint of a full bar; `*_short` for screens under 640 GUI units |
 | `textures/hud/v1/bars/bar_horizontal_mini_{empty,stamina,scale}.png` | drawn for this port: the 152 x 5 mini bar, its fill and its notches |
-| `textures/hud/v1/bars/bar_socket.png` | drawn for this port: the 20 x 20 icon cells (18 x 18 octagonal sockets) in their four states, the stone slash and the lock cross |
 | `textures/hud/v1/resolve/kanji_{empty,full}.png` | drawn for this port: the Resolve kanji, 34 x 18: the official 32 x 16 file's own strokes (`textures/hud/stand_resolve_horizontal_full.png`), in two roses (empty) or three reds (full), framed in ink |
 | `textures/hud/v1/resolve/{mode_ring,level_strip,pips}.png` | drawn for this port: the Resolve mode ring (40 x 40, no soft pixels, four bronze studs), the level strip (32 x 5 and its notch column) and the four 6 x 6 pip cells (empty, reached once, filled, Resolve mode) |
 | `textures/hud/v1/gauges/{stand_exp,soul}.png` | drawn for this port: the 152 x 5 Stand exp and soul gauges in the experience bar's place, each over its fill (grey for the skin's tint; olive gold): the mini bar's housing in ten equal cells |
 | `textures/hud/v1/gauges/stand_movement_speed.png` | drawn for this port: the remote Stand's 6 x 16 speed gauge, empty and full, the fill in three steps of cyan blue |
 | `textures/hud/v1/gauges/hamon_exercise.png` | drawn for this port: the 92 x 7 Hamon exercise bar and its fill, a file of its own in place of the strip of 1.16's `textures/gui/hamon_window.png`, drawn in both looks (the official port has no exercise HUD); the exercise icons stay 1.16's |
-| `textures/gui/frames/slot_frames.png` | drawn for this port: the 20 x 20 and 22 x 22 slot frames of the wheel and the skill bar in their states (with the lit held-ready pick ring for its beat), the 18 x 18 paper slots of the control and skill screens, the padlocks, the current-slot pip, the overflow arrows, the wheel's reach dot and the skill bar's connected row (a 24 x 22 3-slice) with the 2 x 20 dark stone divider between its slots; in antique bronze the direction's reference atlas, with the padlock's shackle closed, the reach dot kept a lit point ringed in ink, the ring an add-on tints made neutral grey and the paper rings drawn again over an icon given their slot's ink |
-| (no file) the ability wheel's ring and arc | painted at run time by `WheelRingArt` (code), in the same rules and colours: warm ink, a basalt rim, a checkered charcoal body and, on the ring alone, bronze clasps at the four compass points |
+| `textures/gui/frames/slot_frames.png` | drawn for this port: the 18 x 18 paper slots of the control and skill screens with their padlock, and the paper rings drawn again over an icon |
+| `textures/gui/sprites/skillbar/*.png` (24 files) | drawn for this port: the skill bar's connected row in stone and, for an add-on's, in platinum with their ends, the slots' frames by state (pressed, held, active, recalled, unusable, locked, chosen), the padlock, the lamps, the lower edge's cooldown and time left, the arrows; the 16 x 16 inside of every slot is the official skill bar's, unchanged |
+| `shaders/core/icon_cooling.{json,fsh}` | written for this port: the rows of an ability's icon that its cooldown still holds back, grey and dark |
+| (no file) the ability wheel's sectors | painted at run time by `WheelRingArt` from the radii and colours of `WheelRingStyle` |
 <!-- end lane HUD-V1 -->
 
 <!-- lane ICONS (R773) -->

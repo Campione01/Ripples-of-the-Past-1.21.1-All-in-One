@@ -1,73 +1,58 @@
 package rotp.core.client.ui.hud_power;
 
-import net.minecraft.resources.ResourceLocation;
-
-/** One frame of a styled 152 x 8 HUD bar, for {@link SteelBars#renderStyled}: its fill and the state it shows in. */
+/**
+ * What an ability bar of the R775 look shows, for {@link AbilityBars#render}. A bar keeps its one look and sets it anew every
+ * frame: a value that is not set stays as it was.
+ */
 public final class BarLook {
-	/** A mark of the bar's own: the stamina's 50 % clasp, the vampire's 80 % pin. */
-	public enum Mark { NONE, STAMINA_CLASP, VAMPIRE_PIN }
+	/** A stamina bar filled to this share or less warns in red. */
+	public static final float LOW_SHARE = 0.25F;
 
-	final ResourceLocation atlas;
-	final float fill;
-	float reserve = -1;
-	float ghost = -1;
-	int shimmer = -1;
-	int bead = -1;
+	final BarSprites.Kind kind;
+	float fill;
+	float reserve;
+	boolean low;
 	float alert;
 	boolean resolve;
-	int sheen = -1;
 	boolean locked;
-	boolean jewel;
-	Mark mark = Mark.NONE;
 
-	/** {@code atlas}: the power's fill atlas (see {@link SteelBars#renderStyled}); {@code fill}: 0..1. */
-	public BarLook(ResourceLocation atlas, float fill) {
-		this.atlas = atlas;
-		this.fill = fill;
-		this.jewel = fill >= 1;
+	public BarLook(BarSprites.Kind kind) {
+		this.kind = kind;
 	}
 
-	/** The drop ghost, the regen shimmer and bead of the bar's motion. */
-	public BarLook motion(BarMotion motion) {
-		ghost = motion.ghost();
-		shimmer = motion.shimmerFrame();
-		bead = motion.beadFrame();
+	/** How full it is, 0 to 1. */
+	public BarLook fill(float share) {
+		this.fill = share;
 		return this;
 	}
 
-	/** Hamon's breath reserve: the hatched room from the fill to {@code reserve} (0..1). */
-	public BarLook reserve(float reserve) {
-		this.reserve = reserve;
+	/** Hamon's breath: the bar shows in a paler tone that it could be filled up to this share (0 to 1). */
+	public BarLook reserve(float share) {
+		this.reserve = share;
 		return this;
 	}
 
-	/** The crimson alert rim's opacity: 0, 0.5 or 1 ({@link BarMotion#alertStep}). */
-	public BarLook alert(float alert) {
-		this.alert = alert;
+	/** Its metal turns red and breathes slowly. */
+	public BarLook low(boolean low) {
+		this.low = low;
 		return this;
 	}
 
-	/** Resolve mode: gold rims and clasp, and the sheen's frame ({@link BarMotion#sheenFrame}). */
-	public BarLook resolve(int sheenFrame) {
-		this.resolve = true;
-		this.sheen = sheenFrame;
+	/** Its metal is red to this share, 0 to 1: the flash after a try without energy ({@link BarMotion#alertStep}). */
+	public BarLook alert(float share) {
+		this.alert = share;
 		return this;
 	}
 
-	/** Out of use: the dull housing, no fill. */
+	/** Resolve mode: its metal is gold and light runs along the fill, whatever is low. */
+	public BarLook resolve(boolean resolve) {
+		this.resolve = resolve;
+		return this;
+	}
+
+	/** Out of use: dull iron, a hatched trough and no fill, whatever else is set. The slim bar has no such state. */
 	public BarLook locked(boolean locked) {
 		this.locked = locked;
-		return this;
-	}
-
-	/** Lights the bar's mark (the vampire's pin, from 80 %); a full bar has it lit. */
-	public BarLook jewel(boolean jewel) {
-		this.jewel = jewel;
-		return this;
-	}
-
-	public BarLook mark(Mark mark) {
-		this.mark = mark;
 		return this;
 	}
 }
