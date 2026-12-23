@@ -173,10 +173,15 @@ public final class HarmfulSteps {
 
 	/** No block in any column under the body: however lightly it falls, it ends below the world. */
 	private boolean isOverTheVoid(AABB there) {
+		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 		for (int x = Mth.floor(there.minX); x <= Mth.floor(there.maxX); x++) {
 			for (int z = Mth.floor(there.minZ); z <= Mth.floor(there.maxZ); z++) {
-				if (level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z) > level.getMinBuildHeight()) {
-					return false;
+				// the highest block of the column may hang above the body
+				int highest = Math.min(level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z) - 1, Mth.floor(there.minY));
+				for (int y = highest; y >= level.getMinBuildHeight(); y--) {
+					if (Heightmap.Types.MOTION_BLOCKING.isOpaque().test(level.getBlockState(pos.set(x, y, z)))) {
+						return false;
+					}
 				}
 			}
 		}
