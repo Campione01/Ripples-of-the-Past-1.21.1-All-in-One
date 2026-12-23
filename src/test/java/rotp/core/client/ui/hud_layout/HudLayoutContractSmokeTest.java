@@ -153,7 +153,7 @@ public final class HudLayoutContractSmokeTest {
 	private static final String XP_BAR = "minecraft:experience_bar";
 	/** Spin's progress rows (gallop, calibration, Detour), which come and go: the owner's screen pass hangs them in. */
 	private static final String SPIN_PROGRESS = "rotp_spin:progress";
-	private static final String HEAT_METER = "rotp_sw:shooting_heat";
+	private static final String STRAIN_METER = "rotp_sw:shooting_strain";
 	private static final String EPITAPH_NOTICE = "rotp_kingcrimson:epitaph_notice";
 	private static final String EPITAPH_COUNTDOWN = "rotp_kingcrimson:epitaph_countdown";
 	private static final String EXCHANGE_HINT = "rotp_rokakaka:exchange_hint";
@@ -591,10 +591,10 @@ public final class HudLayoutContractSmokeTest {
 		// the R775 look only: the classic look keeps the add-on's old place, one line centred at y 8 whatever it covers
 		specs.add(HudSpec.builder(HOLE_HINT, "rotp_t").anchor(HudAnchor.TOP_CENTRE).stack(HudStack.TOP_CENTRE, HudTier.PERSISTENT)
 				.box(HudLayoutContractSmokeTest::holeHint).visible(() -> ownerStand == OwnerStand.TUSK && !look).build());
-		// ShootingHud: the heat meter with its mark left of the crosshair, the spin meter with its star right of it
-		specs.add(HudSpec.builder(HEAT_METER, "rotp_sw").anchor(HudAnchor.leftOf(HudRef.CROSSHAIR))
+		// ShootingHud: the strain meter with its bolt left of the crosshair, the spin meter with its star right of it
+		specs.add(HudSpec.builder(STRAIN_METER, "rotp_sw").anchor(HudAnchor.leftOf(HudRef.CROSSHAIR))
 				.stack(HudStack.CROSSHAIR_LEFT, HudTier.PERSISTENT)
-				.box(frame -> new HudBox((frame.width() - 15) / 2 - 4 - 41 - 2 - 8, (frame.height() - 15) / 2 + 5 - 1, 8 + 2 + 41, 8))
+				.box(frame -> new HudBox((frame.width() - 15) / 2 - 4 - 41 - 2 - 5, (frame.height() - 15) / 2 + 5 - 1, 5 + 2 + 41, 7))
 				.visible(() -> ownerStand == OwnerStand.SOFT_AND_WET).build());
 		specs.add(HudSpec.builder("rotp_sw:shooting_spin", "rotp_sw").anchor(HudAnchor.rightOf(HudRef.CROSSHAIR))
 				.stack(HudStack.CROSSHAIR_RIGHT, HudTier.PERSISTENT)
@@ -881,7 +881,7 @@ public final class HudLayoutContractSmokeTest {
 		allow(CoreHudLayout.WINDUP, CROSSHAIR, "the charge is drawn on the crosshair");
 		allow(CoreHudLayout.STAND_FINISHER, CROSSHAIR, "the finisher ring is drawn round the crosshair");
 		for (String other : List.of(CROSSHAIR, CROSSHAIR_INDICATOR, CoreHudLayout.WINDUP, CoreHudLayout.STAND_FINISHER,
-				CoreHudLayout.STAND_SPEED, HEAT_METER)) {
+				CoreHudLayout.STAND_SPEED, STRAIN_METER)) {
 			allow(CoreHudLayout.OUT_OF_BREATH, other, "a 15-tick burst over the crosshair");
 		}
 		for (String xp : List.of(CoreHudLayout.STAND_EXP, CoreHudLayout.STAND_VIRUS_XP)) {
