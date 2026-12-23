@@ -13,7 +13,9 @@ import net.minecraft.resources.ResourceLocation;
 
 /**
  * A second ring of the ability selection wheel, an add-on's own beside the ring of abilities, see {@link SelectionWheelRings}.
- * The places share the ring evenly in their order, counted as the wheel counts its abilities: from the top, counter-clockwise.
+ * The places share the ring evenly in their order: the middle of the first one is straight up, the others follow
+ * counter-clockwise, so the second is left of the top and the last right of it. With just two beside the bar's extra row the
+ * first has the right side and the second the left.
  * Give an entry that is not there for now an {@link Entry#empty empty} place where the others should keep their angles.
  *
  * @param places 1 to {@value #MAX_PLACES} places, the empty ones included; the ids and the numbers differ

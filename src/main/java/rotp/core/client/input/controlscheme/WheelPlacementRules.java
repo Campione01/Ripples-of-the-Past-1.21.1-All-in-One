@@ -1,6 +1,7 @@
 package rotp.core.client.input.controlscheme;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import rotp.core.client.ui.WheelRingStyle;
@@ -27,7 +28,9 @@ public final class WheelPlacementRules {
 	 * Down to this scale the R775 look draws its icons and numbers at their full size, so that their pixels stay whole: the
 	 * bands still hold them.
 	 */
-	private static final float FULL_SIZE_PARTS_FROM = 0.8F;
+	private static final float FULL_SIZE_PARTS_FROM = WheelRingStyle.SMALL_SCALE_TWO_RINGS;
+	/** Between the wheel and the line over the hotbar that names what is pointed at. */
+	private static final int LINE_AIR = 2;
 
 	private WheelPlacementRules() {}
 
@@ -280,6 +283,114 @@ public final class WheelPlacementRules {
 				WheelRingStyle.OUTER_TO + WheelRingStyle.HOVERED_GROWTH));
 		addExtraSlots(boxes, slots, labelWidths, lineHeight, WheelRingStyle.OUTER_ICONS, WheelRingStyle.OUTER_NUMBERS);
 		return boxes;
+	}
+
+	/**
+	 * Where the R775 look's wheel stands and which of its numbers have room.
+	 *
+	 * @param innerNumbers how far from the centre the abilities' numbers are, at scale 1
+	 * @param outerNumbers whether the outer band's are drawn
+	 * @param overSkillBar whether it lies over the skill bar, which is not drawn meanwhile: on a small screen only
+	 */
+	public record R775Placement(Placement placement, double innerNumbers, boolean outerNumbers, boolean overSkillBar) {}
+
+	/**
+	 * Places the R775 look's wheel: at its full size in the screen's middle, off the skill bar and above the line over the
+	 * hotbar, further up or smaller where that has no room; on a screen under {@link WheelRingStyle#SMALL_SCREEN_HEIGHT} at
+	 * {@link WheelRingStyle#SMALL_SCALE} or {@link WheelRingStyle#SMALL_SCALE_TWO_RINGS} over the crosshair, wherever the bar is.
+	 *
+	 * @param lineTop    the top of the line over the hotbar (HotbarLine)
+	 * @param numbers    for each ability the width of its number, -1 for none
+	 * @param arcNumbers the same for each slot of the bar's extra row
+	 * @param secondRing whether an add-on's ring is shown
+	 * @param lineHeight the font's
+	 */
+	public static R775Placement placeR775(int screenWidth, int screenHeight, int lineTop, List<Box> bars, int[] numbers,
+			int[] arcNumbers, boolean secondRing, int lineHeight) {
+		boolean outerBand = secondRing || arcNumbers.length > 0;
+		if (screenHeight < WheelRingStyle.SMALL_SCREEN_HEIGHT) {
+			return placeSmallR775(screenWidth, screenHeight, lineTop, bars, numbers, outerBand, lineHeight);
+		}
+		double innerNumbers = outerBand ? WheelRingStyle.INNER_NUMBERS_IN_HOLLOW : WheelRingStyle.INNER_NUMBERS;
+		int foot = lineTop - LINE_AIR;
+		List<Box> ring = ring(numbers.length, numbers, lineHeight, true, WheelRingStyle.INNER_ICONS, innerNumbers);
+		Placement placement = place(screenWidth, screenHeight, foot, bars, ring, extraRowR775(arcNumbers.length, arcNumbers, lineHeight),
+				secondRing ? WheelRingRules.R775.discRadius() : (int) WheelRingStyle.REACH);
+		boolean outerNumbers = placement.scale() == 1.0F;
+		if (!outerNumbers && outerBand) {
+			// larger without the outer band's numbers
+			int[] none = new int[arcNumbers.length];
+			Arrays.fill(none, -1);
+			placement = place(screenWidth, screenHeight, foot, bars, ring, extraRowR775(none.length, none, lineHeight),
+					secondRing ? (int) WheelRingStyle.OUTER_TO + WheelRingStyle.HOVERED_GROWTH : (int) WheelRingStyle.REACH);
+		}
+		return new R775Placement(placement, innerNumbers, outerNumbers, false);
+	}
+
+	/** The small wheel: its icons and numbers keep above the line over the hotbar, the sectors' translucent edge may go under it. */
+	private static R775Placement placeSmallR775(int screenWidth, int screenHeight, int lineTop, List<Box> bars, int[] numbers,
+			boolean outerBand, int lineHeight) {
+		float scale = outerBand ? WheelRingStyle.SMALL_SCALE_TWO_RINGS : WheelRingStyle.SMALL_SCALE;
+		int middleY = screenHeight / 2;
+		int numbersBottom = bottom(numberBoxes(numbers, WheelRingStyle.SMALL_INNER_NUMBERS, lineHeight));
+		boolean hollow = outerBand || middleY + numbersBottom - lineTop > WheelRingStyle.SMALL_MOST_RISE;
+		int iconsBottom = (int) Math.ceil((outerBand ? WheelRingStyle.OUTER_ICONS : WheelRingStyle.INNER_ICONS) * scale) + ICON_SIZE / 2;
+		int legible = hollow ? iconsBottom : Math.max(iconsBottom, numbersBottom);
+		int disc = (int) Math.ceil((outerBand ? WheelRingStyle.OUTER_TO : WheelRingStyle.INNER_TO) * scale + WheelRingStyle.HOVERED_GROWTH
+				+ WheelRingStyle.LINE_PIXELS);
+		int centreX = screenWidth / 2;
+		int centreY = Math.max(disc, middleY - Math.max(0, middleY + legible - lineTop));
+		Placement placement = new Placement(centreX, centreY, scale, new Box(centreX - disc, centreY - disc, 2 * disc, 2 * disc));
+		double drawn = hollow ? disc : WheelRingStyle.SMALL_INNER_NUMBERS + WheelRingStyle.NUMBER_HALF;
+		return new R775Placement(placement,
+				hollow ? WheelRingStyle.INNER_NUMBERS_IN_HOLLOW : WheelRingStyle.SMALL_INNER_NUMBERS / scale, false,
+				covers(centreX, centreY, drawn, bars));
+	}
+
+	/**
+	 * Places the classic look's wheel with an add-on's ring round it: over the crosshair, wherever the skill bar is, and up
+	 * from there only as far as what is read needs to keep above the line over the hotbar. Without room for that at full size
+	 * it is as large as it can be above that line.
+	 *
+	 * @param lineTop  the top of the line over the hotbar (HotbarLine)
+	 * @param ringFoot the lower edge of the add-on's lowest icon or number, from the centre at scale 1
+	 * @param row      the bar's extra row ({@link #extraRow}), empty for none
+	 */
+	public static Placement placeClassicWithRing(int screenWidth, int screenHeight, int lineTop, int ringFoot, List<Box> ring,
+			List<Box> row) {
+		int disc = WheelRingRules.CLASSIC.discRadius();
+		int centreX = screenWidth / 2;
+		int middleY = screenHeight / 2;
+		int centreY = middleY - Math.max(0, middleY + Math.max(ringFoot, Math.max(bottom(ring), bottom(row))) - lineTop);
+		if (centreX >= disc && centreY >= disc) {
+			return new Placement(centreX, centreY, 1.0F, new Box(centreX - disc, centreY - disc, 2 * disc, 2 * disc));
+		}
+		return place(screenWidth, screenHeight, lineTop - LINE_AIR, List.of(), ring, row, disc);
+	}
+
+	/** Whether a wheel that goes {@code reach} GUI units of the screen from its centre lies over the skill bar. */
+	public static boolean covers(int centreX, int centreY, double reach, List<Box> bars) {
+		return !clear(centreX, centreY, bars, reach, List.of());
+	}
+
+	/** The abilities' numbers as the R775 look draws them, their letters' shadow included, from the centre. */
+	private static List<Box> numberBoxes(int[] widths, double distance, int lineHeight) {
+		List<Box> boxes = new ArrayList<>(widths.length);
+		for (int i = 0; i < widths.length; i++) {
+			if (widths[i] >= 0) {
+				int[] middle = pointAt(0, 0, 1.0F, WheelRingRules.abilitySector(i, widths.length).middle(), distance);
+				boxes.add(new Box(middle[0] - widths[i] / 2, middle[1] - lineHeight / 2, widths[i] + 1, lineHeight - 1));
+			}
+		}
+		return boxes;
+	}
+
+	private static int bottom(List<Box> boxes) {
+		int bottom = 0;
+		for (Box box : boxes) {
+			bottom = Math.max(bottom, box.bottom());
+		}
+		return bottom;
 	}
 
 	/** Adds the icons and the key labels of the row's slots; gives whether a slot has a label. */

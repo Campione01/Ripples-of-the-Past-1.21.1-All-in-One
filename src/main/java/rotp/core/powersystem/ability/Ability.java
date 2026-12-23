@@ -528,13 +528,46 @@ public class Ability {
 	 */
 	// FIXME target parameter (or a simple enough getter)
 	public void onConditionCheck(Power<?> context, AvailableAbilities abilities, AbilityConditionCheck thisAbility) {
+		refusedByCooldown = false;
 		ConditionCheck check = checkConditions(context);
 		thisAbility.conditionCheck = check;
 		
 		LivingEntity user = context.getUser();
 		if (user != null && user.level().isClientSide() && user == ClientProxy.getClientPlayer()) {
 			thisAbility.clientInputState = cl_abilityInputState(context)._value;
+			if (!check.isPositive() && refusedByCooldown && isUsableButForCooldown(context)) {
+				thisAbility.conditionCheck = check.asCooldownOnly();
+			}
 		}
+	}
+
+	// an ability belongs to the moveset of one power on one side, so only its own side's thread is here
+	private boolean refusedByCooldown;
+	private boolean leavesOutCooldown;
+
+	private boolean isUsableButForCooldown(Power<?> context) {
+		leavesOutCooldown = true;
+		try {
+			return checkConditions(context).isPositive();
+		}
+		finally {
+			leavesOutCooldown = false;
+		}
+	}
+
+	/**
+	 * For a check of the conditions that asks the ability's own cooldown: whether it refuses for it now. An ability that asks
+	 * by this is shown as cooling and not as unusable while nothing else refuses it: the client asks its own player's
+	 * abilities a second time with the cooldown left out ({@link ConditionCheck#isCooldownOnly}).
+	 *
+	 * @param onCooldown whether the ability's cooldown is running
+	 */
+	protected final boolean isRefusedByCooldown(boolean onCooldown) {
+		if (leavesOutCooldown) {
+			return false;
+		}
+		refusedByCooldown |= onCooldown;
+		return onCooldown;
 	}
 	
 	public ConditionCheck checkConditions(Power<?> context) {
@@ -571,7 +604,7 @@ public class Ability {
 		}
 		if (context instanceof StandPower standPower
 				&& !PlayerClientBroadcastedSettings.isNoStandAbilityCooldownEnabled(standPower)
-				&& standPower.isAbilityOnCooldown(name())) {
+				&& isRefusedByCooldown(standPower.isAbilityOnCooldown(name()))) {
 			// 1.16 PowerBaseImpl.checkRequirements refused an action on cooldown without a message
 			return ConditionCheck.NEGATIVE;
 		}
