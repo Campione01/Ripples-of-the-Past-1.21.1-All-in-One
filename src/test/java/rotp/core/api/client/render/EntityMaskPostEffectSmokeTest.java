@@ -575,23 +575,17 @@ public final class EntityMaskPostEffectSmokeTest {
 				"src/main/java/rotp/core/client/"
 						+ "entityrender/stand/"
 						+ "StandClassicObstructionLayer.java")));
-		int captureBranch = obstructionLayer.indexOf(
-				"if(EntityMaskPostEffect.isCapturePass()){");
-		int gameplayBranch = obstructionLayer.indexOf(
-				"}else{renderGameplayOutline(", captureBranch);
-		int suppliedBuffer = obstructionLayer.indexOf(
-				"renderClassicOutline(poseStack,bufferSource,",
-				captureBranch);
-		int globalOutline = obstructionLayer.indexOf(
-				"outlineBufferSource()");
-		check(captureBranch >= 0
-						&& suppliedBuffer > captureBranch
-						&& suppliedBuffer < gameplayBranch
-						&& gameplayBranch < globalOutline
+		check(obstructionLayer.contains(
+						"renderClassicOutline(poseStack,bufferSource,")
 						&& count(obstructionLayer,
-								"outlineBufferSource()") == 1
-						&& count(obstructionLayer,
-								"requestOutlineEffect()") == 1,
+								"outlineBufferSource()") == 0
+						&& count(standRenderer,
+								"StandOutlineBuffers.open(") == 1
+						&& standRenderer.contains(
+								"ObstructionRenderMode.CLASSIC_OUTLINE&&"
+										+ "!EntityMaskPostEffect.isCapturePass()){"
+										+ "if(StandOutlineBuffers.available()){"
+										+ "bufferSource=StandOutlineBuffers.open("),
 				"mask capture can write to the global outline buffer");
 	}
 

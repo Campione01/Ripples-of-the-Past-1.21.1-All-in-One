@@ -1,8 +1,10 @@
 package rotp.core.client.entityrender.stand;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -61,6 +63,8 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 	public ModelPart right_leg;
 	public ModelPart right_leg_bend;
 	private float alpha = 1.0F;
+	/** Made at first use: a subclass may map its arms after this constructor. */
+	@Nullable private List<ModelPart> partsBesideArms;
 	@Nullable private AfterimageArm leftAfterimageArm;
 	@Nullable private AfterimageArm rightAfterimageArm;
 	// Star Platinum hair bones present in this model (empty for other Stands)
@@ -291,7 +295,38 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 			int color, boolean applyAlpha) {
 		StandEntityRenderState renderState = RenderStateCrutches.currentStandEntityRenderState;
 		color = resolveRenderColor(renderState, color, applyAlpha);
-		((Model_1_21_2plus) this).jojo_ripples$root().render(poseStack, buffer, packedLight, packedOverlay, color);
+		ModelPart root = ((Model_1_21_2plus) this).jojo_ripples$root();
+		if (renderState == null || !renderState.drawsArmsAlone) {
+			root.render(poseStack, buffer, packedLight, packedOverlay, color);
+			return;
+		}
+		// The bones the arms hang from, and what an add-on's model shows with every part, belong to the body drawn after them.
+		List<ModelPart> left = new ArrayList<>();
+		for (ModelPart part : partsBesideArms()) {
+			if (!part.skipDraw) {
+				part.skipDraw = true;
+				left.add(part);
+			}
+		}
+		try {
+			root.render(poseStack, buffer, packedLight, packedOverlay, color);
+		}
+		finally {
+			left.forEach(part -> part.skipDraw = false);
+		}
+	}
+
+	private List<ModelPart> partsBesideArms() {
+		if (partsBesideArms == null) {
+			Set<ModelPart> arms = Collections.newSetFromMap(new IdentityHashMap<>());
+			for (ModelPart arm : new ModelPart[] {left_arm_xrot, left_arm, right_arm_xrot, right_arm}) {
+				if (arm != null) {
+					arm.getAllParts().forEach(arms::add);
+				}
+			}
+			partsBesideArms = ((Model_1_21_2plus) this).jojo_ripples$root().getAllParts().filter(part -> !arms.contains(part)).toList();
+		}
+		return partsBesideArms;
 	}
 
 	private int resolveRenderColor(@Nullable StandEntityRenderState renderState, int color) {

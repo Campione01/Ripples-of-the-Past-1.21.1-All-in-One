@@ -18,12 +18,7 @@ final class ClassicStandObstruction {
 	private ClassicStandObstruction() {}
 
 	static Result resolve(StandEntity entity, float partialTick, boolean bodyVisible, boolean outlineEnabled) {
-		Minecraft minecraft = Minecraft.getInstance();
-		if (!minecraft.options.getCameraType().isFirstPerson() || !bodyVisible) {
-			return Result.NONE;
-		}
-		Entity cameraEntity = minecraft.getCameraEntity();
-		if (cameraEntity == null || !(cameraEntity == entity.getUser())) {
+		if (!bodyVisible || !seenThroughItsUsersEyes(entity)) {
 			return Result.NONE;
 		}
 		if (StarPlatinumZoomClient.isZooming()) {
@@ -41,6 +36,12 @@ final class ClassicStandObstruction {
 			}
 		}
 		return Result.NONE;
+	}
+
+	static boolean seenThroughItsUsersEyes(StandEntity entity) {
+		Minecraft minecraft = Minecraft.getInstance();
+		Entity cameraEntity = minecraft.getCameraEntity();
+		return minecraft.options.getCameraType().isFirstPerson() && cameraEntity != null && cameraEntity == entity.getUser();
 	}
 
 	private static Result obstructed(boolean outlineEnabled) {
