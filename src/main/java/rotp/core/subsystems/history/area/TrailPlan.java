@@ -137,12 +137,7 @@ final class TrailPlan {
 			if (present == was || present == becomes || present.isAir() && was.isAir()) {
 				continue;
 			}
-			if (heldThen(pos) == TrailChunk.UNREADABLE) {
-				planner.leave(pos);
-			}
-			else {
-				planner.want(chunk, pos, present, becomes);
-			}
+			planner.want(chunk, pos, present, becomes);
 		}
 	}
 
@@ -182,22 +177,22 @@ final class TrailPlan {
 			BlockPos pos = BlockPos.of(packed);
 			TagBytes held = heldThen(pos);
 			// something on its way then has arrived since, and is a block without contents again
-			if (held == null || held == TrailChunk.UNREADABLE || !shape.contains(pos) || planner.isNamed(pos)
-					|| !chunk.getBlockState(pos).hasBlockEntity()) {
+			if (held == null || !shape.contains(pos) || planner.isNamed(pos) || !chunk.getBlockState(pos).hasBlockEntity()) {
 				continue;
 			}
 			CompoundTag present = AreaCopies.take(chunk, pos);
-			if (present == null && chunk.getBlockEntity(pos) != null) {
-				// what is in it now could not be given back if the write failed
-				planner.leave(pos);
-				continue;
-			}
 			if (present != null && TagBytes.of(present).sameBytes(held)) {
 				continue;
 			}
 			CompoundTag becomes = asThen(held, present);
-			if (!becomes.equals(present)) {
+			if (becomes.equals(present)) {
+				continue;
+			}
+			if (AreaCopies.canExchange(present, true, registries)) {
 				planner.refill(chunk, pos, present, becomes);
+			}
+			else {
+				planner.leave(pos);
 			}
 		}
 	}

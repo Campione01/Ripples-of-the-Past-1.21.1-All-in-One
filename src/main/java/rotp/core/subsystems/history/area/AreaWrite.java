@@ -54,6 +54,8 @@ final class AreaWrite {
 	private final AreaChange change;
 	private final AreaDelta delta;
 	private final EntityWork.Plan beings = new EntityWork.Plan();
+	/** The creatures and things that are there now and go, or go back. */
+	private final List<Entity> goers = new ArrayList<>();
 	private final AreaClaims claims = new AreaClaims();
 	private final AreaBlocks blocks;
 	private final AreaTies ties;
@@ -77,17 +79,20 @@ final class AreaWrite {
 		this.level = change.chunks().level;
 		this.change = change;
 		this.delta = change.delta();
-		List<Entity> exchanged = new ArrayList<>();
 		delta.beingsBefore().forEach((uuid, image) -> {
 			Entity entity = level.getEntity(uuid);
 			if (entity == null) {
 				throw new IllegalStateException("Nobody here with the id " + uuid);
 			}
-			beings.removals.add(new EntityWork.Removal(entity, image));
-			exchanged.add(entity);
+			AreaCopies.nameGoing(beings, entity, image, delta.beingsAfter().get(uuid));
+			goers.add(entity);
 		});
-		delta.beingsAfter().forEach((uuid, image) ->
-				beings.creations.add(AreaCopies.creation(uuid, image, change.keptOf(uuid))));
+		delta.beingsAfter().forEach((uuid, image) -> {
+			if (!delta.beingsBefore().containsKey(uuid)) {
+				AreaCopies.nameComing(beings, uuid, image, change.keptOf(uuid));
+			}
+		});
+		List<Entity> exchanged = new ArrayList<>(goers);
 		for (AreaChange.PlayerChange player : change.players()) {
 			exchanged.add(requirePlayer(player.uuid()));
 		}
@@ -248,8 +253,8 @@ final class AreaWrite {
 		for (AreaChange.PlayerChange player : change.players()) {
 			callBack(requirePlayer(player.uuid()));
 		}
-		for (EntityWork.Removal removal : beings.removals) {
-			if (removal.entity() instanceof LivingEntity living) {
+		for (Entity entity : goers) {
+			if (entity instanceof LivingEntity living) {
 				callBack(living);
 			}
 		}
@@ -279,8 +284,8 @@ final class AreaWrite {
 	}
 
 	private void giveUpClaims() {
-		for (EntityWork.Removal removal : beings.removals) {
-			if (removal.entity() instanceof Villager villager) {
+		for (Entity entity : goers) {
+			if (entity instanceof Villager villager) {
 				claims.giveUp(villager);
 			}
 		}
@@ -294,8 +299,8 @@ final class AreaWrite {
 	}
 
 	private void takeClaims() {
-		for (Entity created : beings.created) {
-			if (created instanceof Villager villager) {
+		for (Entity here : beings.restored()) {
+			if (here instanceof Villager villager) {
 				claims.take(villager);
 			}
 		}
@@ -307,7 +312,7 @@ final class AreaWrite {
 	}
 
 	private void exchangeBeings() {
-		if (!beings.removals.isEmpty() || !beings.creations.isEmpty()) {
+		if (!goers.isEmpty() || !beings.creations.isEmpty()) {
 			epoch = PendingStore.global(runtime.server).nextEpoch();
 			AreaCopies.exchange(runtime, beings, epoch);
 		}
@@ -384,6 +389,7 @@ final class AreaWrite {
 				pending.renewTombstone(being.getKey(), epoch);
 			}
 		}
+		safely("laying down what a block does not take", blocks::layLeftovers);
 		safely("laying down what an entity no longer takes", beings::layLeftovers);
 		for (UUID user : change.standsOut()) {
 			safely("calling a Stand out again", () -> callOut(user));
@@ -403,7 +409,7 @@ final class AreaWrite {
 			safely("telling the abilities of time", () -> RewindAppliedEvent.post(online(place.label().owner()), level,
 					rewind.gameTime(), place.shape().bounds(), place.label().source(), rewind.staying(), rewind.staying()));
 		}
-		List<Entity> placed = new ArrayList<>(beings.created);
+		List<Entity> placed = beings.restored();
 		placed.addAll(room.moved());
 		Set<UUID> toSave = new LinkedHashSet<>(gifts.players());
 		for (AreaChange.PlayerChange player : playersReloaded) {

@@ -33,9 +33,6 @@ import net.minecraft.world.level.chunk.LevelChunk;
  * with each moment, equal images once. Server thread only.
  */
 final class TrailChunk {
-	/** Stands for the contents of a block that could not be copied: nothing can be said about them. */
-	static final TagBytes UNREADABLE = TagBytes.ofRaw(new byte[0]);
-
 	final LevelChunk chunk;
 	/** How far back somebody has asked for, in ticks. */
 	long keepTicks;
@@ -94,14 +91,12 @@ final class TrailChunk {
 		ServerLevel level = level();
 		LongSet toRead = new LongOpenHashSet(reported);
 		reported.clear();
-		for (Long2ObjectMap.Entry<TagBytes> known : newestData.long2ObjectEntrySet()) {
-			if (known.getValue() == UNREADABLE) {
-				// the game itself logs each attempt that fails, so it gets one for each time the block changes
-				toRead.remove(known.getLongKey());
-			}
-			// what they all held at the first moment was read a moment ago
-			else if (!moments.isEmpty() && alsoRead.test(known.getLongKey())) {
-				toRead.add(known.getLongKey());
+		// what they all held at the first moment was read a moment ago
+		if (!moments.isEmpty()) {
+			for (long known : newestData.keySet()) {
+				if (alsoRead.test(known)) {
+					toRead.add(known);
+				}
 			}
 		}
 		int count = changed.size();
@@ -132,8 +127,7 @@ final class TrailChunk {
 	private void readData(long packed, Long2ObjectMap<TagBytes> into) {
 		BlockPos pos = BlockPos.of(packed);
 		CompoundTag copy = AreaCopies.take(chunk, pos);
-		TagBytes now = copy != null ? TagBytes.of(copy)
-				: chunk.getBlockEntity(pos, LevelChunk.EntityCreationType.CHECK) != null ? UNREADABLE : null;
+		TagBytes now = copy != null ? TagBytes.of(copy) : null;
 		TagBytes known = newestData.get(packed);
 		if (now == null ? known == null : known != null && now.sameBytes(known)) {
 			return;
@@ -270,7 +264,7 @@ final class TrailChunk {
 		return positions;
 	}
 
-	/** What the blocks of the chunk held at a moment, by packed position; {@link #UNREADABLE} where nobody can say. */
+	/** What the blocks of the chunk held at a moment, by packed position. */
 	Long2ObjectMap<TagBytes> dataAt(int number) {
 		Long2ObjectMap<TagBytes> data = new Long2ObjectOpenHashMap<>(oldestData);
 		for (int step = 1; step <= number; step++) {

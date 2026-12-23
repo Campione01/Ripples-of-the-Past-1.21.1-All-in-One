@@ -187,7 +187,7 @@ public final class EntityCopies {
 	}
 
 	/** Whoever heard of a trial object while it read its data (a raid counts its raiders then) sees that it is gone. */
-	static void dispose(Entity trial) {
+	public static void dispose(Entity trial) {
 		trial.setRemoved(Entity.RemovalReason.DISCARDED);
 	}
 

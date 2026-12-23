@@ -2,11 +2,14 @@ package rotp.core.subsystems.history.area;
 
 import java.util.List;
 
+import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 
 import rotp.core.subsystems.history.apply.Recovery;
+import rotp.core.subsystems.history.copy.Leftovers;
 import rotp.core.subsystems.history.journal.BlockJournal;
 import rotp.core.subsystems.history.journal.HistoryChunk;
 import rotp.core.subsystems.history.journal.SilentWriteListeners;
@@ -15,6 +18,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.ai.village.poi.PoiTypes;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 
@@ -30,6 +35,10 @@ final class AreaBlocks {
 	private final AreaClaims claims;
 	private final StateTraits traits = new StateTraits();
 	private final List<AreaCopies.Made> fills;
+	/** What stands there before the write, by packed position, where its data alone would not bring it back exactly. */
+	private final Long2ObjectMap<BlockEntity> objectsBefore = new Long2ObjectOpenHashMap<>();
+	/** What the blocks do not take of what they should hold, by packed position. */
+	private final Long2ObjectMap<List<ItemStack>> leftovers = new Long2ObjectLinkedOpenHashMap<>();
 	/** Cells whose block broke with an exception of its own when it was put, filled or taken away. */
 	private final LongSet notTaken = new LongOpenHashSet();
 	/** How far the write has got; a cell or a block entity counts from the moment it is tried. */
@@ -43,6 +52,13 @@ final class AreaBlocks {
 		this.delta = change.delta();
 		this.fills = change.fills();
 		this.claims = claims;
+		for (Long2ObjectMap.Entry<CompoundTag> held : delta.dataBefore().long2ObjectEntrySet()) {
+			BlockPos pos = BlockPos.of(held.getLongKey());
+			BlockEntity object = AreaCopies.objectOf(chunks.of(pos), pos, held.getValue());
+			if (object != null) {
+				objectsBefore.put(held.getLongKey(), object);
+			}
+		}
 	}
 
 	/** Throws if a block breaks, but only once all were tried: {@link #notTaken} names all of them then. */
@@ -86,6 +102,21 @@ final class AreaBlocks {
 			}
 			try {
 				fill.put();
+			}
+			catch (RuntimeException exception) {
+				refused(fill.pos(), fill.block().getBlockState(), exception);
+			}
+		}
+		// only now, for a block may look at its neighbour
+		for (AreaCopies.Made fill : fills) {
+			if (notTaken.contains(fill.pos().asLong())) {
+				continue;
+			}
+			try {
+				List<ItemStack> over = fill.settle();
+				if (!over.isEmpty()) {
+					leftovers.put(fill.pos().asLong(), over);
+				}
 			}
 			catch (RuntimeException exception) {
 				refused(fill.pos(), fill.block().getBlockState(), exception);
@@ -148,13 +179,22 @@ final class AreaBlocks {
 		}
 		partsTried = 0;
 		fillsTried = 0;
+		leftovers.clear();
 		recovery.throwIfFailed();
 	}
 
 	private void giveData(LevelChunk chunk, BlockPos pos) {
 		CompoundTag before = delta.dataBefore().get(pos.asLong());
 		if (before != null) {
-			AreaCopies.putBack(chunk, pos, before);
+			AreaCopies.putBack(chunk, pos, before, objectsBefore.get(pos.asLong()));
 		}
+	}
+
+	/** Once the write stands and is not taken back any more: what a block does not take lies beside it. */
+	void layLeftovers() {
+		for (Long2ObjectMap.Entry<List<ItemStack>> over : leftovers.long2ObjectEntrySet()) {
+			Leftovers.lay(level, BlockPos.of(over.getLongKey()), over.getValue());
+		}
+		leftovers.clear();
 	}
 }

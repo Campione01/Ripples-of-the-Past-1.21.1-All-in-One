@@ -42,6 +42,10 @@ import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
 import rotp.core.gametest.AreaHistoryGameTests.Picture;
+import rotp.core.gametest.HistoryDoubles.Box;
+import rotp.core.gametest.HistoryDoubles.BoxFault;
+import rotp.core.gametest.HistoryDoubles.Creature;
+import rotp.core.gametest.HistoryDoubles.CreatureFault;
 import rotp.core.mechanics.standdisc.StandDiscItem;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
@@ -114,8 +118,9 @@ public final class AreaMomentGameTests {
 
 	// Some seconds of a lively place by one fixed seed, written down tick by tick: blocks come and go, buttons are about to
 	// come out, a furnace burns and tells nobody, stacks wander between containers, bags and the floor, creatures are born,
-	// hurt and killed, a player dies, one pig leaves and one comes in. The place goes back, after a fault at the last step
-	// that must leave no trace; goes on living; goes back over that write to the oldest moment; and is finished after a crash.
+	// hurt and killed, a player dies, one pig leaves and one comes in, and what another mod made changes too although its
+	// saved data is not enough for it. The place goes back, after a fault at the last step that must leave no trace; goes on
+	// living; goes back over that write to the oldest moment; and is finished after a crash.
 	@GameTest(template = "empty", timeoutTicks = 4 * WAIT_TICKS, batch = BATCH + "past")
 	public static void aPlaceGoesBackToAMomentOfItsPast(GameTestHelper helper) {
 		WorldHistoryScene scene = AreaHistoryGameTests.scene(helper);
@@ -148,6 +153,10 @@ public final class AreaMomentGameTests {
 		private final UUID stand;
 		private final UUID leaver;
 		private final UUID enterer;
+		/** Another mod's: one box never reads its contents again, one cannot be read at all, the creature forgets something. */
+		private final BlockPos foreignBox;
+		private final BlockPos minedBox;
+		private final UUID foreigner;
 
 		private LivelyPlace(WorldHistoryScene scene) {
 			this.scene = scene;
@@ -177,6 +186,9 @@ public final class AreaMomentGameTests {
 			stand = armorStand(scene.at(2, 2, 2));
 			leaver = pig(level, scene.at(2, 2, 4).getBottomCenter()).getUUID();
 			enterer = pig(level, scene.at(4, 2, 0).getBottomCenter()).getUUID();
+			foreignBox = box(BoxFault.FORGETS_CONTENTS, scene.at(1, 4, 3));
+			minedBox = box(BoxFault.LOADING_THROWS, scene.at(3, 4, 3));
+			foreigner = foreigner(scene.at(1, 4, 1));
 			ServerPlayer living = scene.player(1.5, 2.0, 2.5);
 			living.getInventory().setItem(0, new ItemStack(Items.STICK, 40));
 			living.getInventory().setItem(12, new ItemStack(Items.BREAD, 7));
@@ -192,6 +204,25 @@ public final class AreaMomentGameTests {
 			armorStand.setNoGravity(true);
 			level.addFreshEntity(armorStand);
 			return armorStand.getUUID();
+		}
+
+		private BlockPos box(BoxFault fault, BlockPos pos) {
+			set(scene, pos, HistoryDoubles.box(fault));
+			Box box = (Box) level.getBlockEntity(pos);
+			box.items.setStackInSlot(0, new ItemStack(Items.LAPIS_LAZULI, 5));
+			box.energy.receiveEnergy(40, false);
+			box.heat = 7;
+			return pos;
+		}
+
+		private UUID foreigner(BlockPos at) {
+			Creature creature = HistoryDoubles.creature(CreatureFault.FORGETS_MOOD).create(level);
+			creature.setPos(at.getBottomCenter());
+			creature.setNoAi(true);
+			creature.setNoGravity(true);
+			creature.setPersistenceRequired();
+			level.addFreshEntity(creature);
+			return creature.getUUID();
 		}
 
 		private void begin() {
@@ -260,6 +291,24 @@ public final class AreaMomentGameTests {
 			move(container(level, goldBarrel), 0, 9, bag());
 			level.getEntity(stand).remove(Entity.RemovalReason.KILLED);
 			armorStand(scene.at(3, 2, 2));
+			Box box = (Box) level.getBlockEntity(foreignBox);
+			box.items.setStackInSlot(2, box.items.extractItem(0, 3, false));
+			box.energy.receiveEnergy(20, false);
+			box.heat++;
+			box.setChanged();
+			level.destroyBlock(minedBox, false);
+			keepStill();
+			LivingEntity creature = (LivingEntity) level.getEntity(foreigner);
+			creature.setHealth(creature.getHealth() / 2.0F);
+			creature.setPos(scene.at(2, 4, 1).getBottomCenter());
+		}
+
+		/** What has just dropped would roll out of so small a place. */
+		private void keepStill() {
+			for (ItemEntity item : lying()) {
+				item.setNoGravity(true);
+				item.setDeltaMovement(Vec3.ZERO);
+			}
 		}
 
 		private void killTheVictim() {
@@ -267,11 +316,7 @@ public final class AreaMomentGameTests {
 			dies.hurt(level.damageSources().genericKill(), Float.MAX_VALUE);
 			helper.assertTrue(dies.isDeadOrDying() && dies.getInventory().isEmpty() && scene.itemsAround() > 0,
 					"Fixture: a player dies and drops what they had");
-			// it would roll out of so small a place
-			for (ItemEntity item : lying()) {
-				item.setNoGravity(true);
-				item.setDeltaMovement(Vec3.ZERO);
-			}
+			keepStill();
 		}
 
 		private void changeBlock() {

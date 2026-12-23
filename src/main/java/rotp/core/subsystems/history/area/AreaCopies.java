@@ -18,6 +18,8 @@ import rotp.core.subsystems.history.apply.BlockWork;
 import rotp.core.subsystems.history.apply.EntityWork;
 import rotp.core.subsystems.history.apply.PlayerWork;
 import rotp.core.subsystems.history.apply.StandLinks;
+import rotp.core.subsystems.history.copy.BlockCopies;
+import rotp.core.subsystems.history.copy.EntityCopies;
 import rotp.core.subsystems.history.image.AttachmentHistory;
 import rotp.core.subsystems.history.image.EntityImage;
 import rotp.core.subsystems.history.image.EntityImages;
@@ -57,8 +59,8 @@ import net.minecraft.world.phys.Vec3;
 
 /**
  * Copies of what a block holds, and of creatures, things and players: taken, made into the real thing again, and put in
- * place. Nothing else in this package does any of it, so a better way to copy what another mod made is built in here
- * and nowhere else.
+ * place. Nothing else in this package does any of it. How a copy is taken of what another mod made is the business of
+ * {@link BlockCopies} and {@link EntityCopies}.
  *
  * <p>A copy is saved data and never a living object: it goes into files and outlives the server. Where none can be
  * taken the answer is null, and what it was asked of stays as it is while the rest goes on.</p>
@@ -76,16 +78,10 @@ final class AreaCopies {
 
 	// ---- what a block holds
 
-	/** Null if the block holds nothing of its own, or if it cannot be copied. */
+	/** Null if the block holds nothing of its own. */
 	@Nullable
 	static CompoundTag take(LevelChunk chunk, BlockPos pos) {
-		try {
-			return chunk.getBlockEntityNbtForSaving(pos, chunk.getLevel().registryAccess());
-		}
-		catch (RuntimeException exception) {
-			reportOnce(chunk.getBlockState(pos).getBlock(), "cannot be copied and stays as it is", exception);
-			return null;
-		}
+		return BlockCopies.take(chunk, pos);
 	}
 
 	/** {@link #take}, without the stacks there is only one of: a note may be written back any number of times. */
@@ -103,16 +99,20 @@ final class AreaCopies {
 	}
 
 	/**
-	 * Whether what a block holds can be exchanged: it can be given back, and it holds nothing that no rewind moves.
+	 * Whether what a block holds can be exchanged. Not if there is something in it that no rewind moves and that would go
+	 * with the block, or that has no slot to stay in because only another mod knows the form it lies there in.
 	 *
-	 * @param stays whether the block itself stays; such things then stay in it
+	 * @param held  what the block holds now; null for nothing of its own
+	 * @param stays whether the block itself stays
 	 */
-	static boolean canExchange(LevelChunk chunk, BlockPos pos, boolean stays) {
-		if (chunk.getBlockEntity(pos) == null) {
-			return true;
-		}
-		CompoundTag copy = take(chunk, pos);
-		return copy != null && (stays || !StandProofHistory.hasProtectedContents(copy, chunk.getLevel().registryAccess()));
+	static boolean canExchange(@Nullable CompoundTag held, boolean stays, HolderLookup.Provider registries) {
+		return held == null || (stays ? StandProofHistory.withoutPlace(held, registries)
+				: StandProofHistory.protectedStacks(held, registries)).isEmpty();
+	}
+
+	/** Whether a copy says only a part of what the block holds, because its mod failed to save it. */
+	static boolean isIncomplete(CompoundTag copy) {
+		return BlockCopies.isPartial(copy);
 	}
 
 	/**
@@ -131,35 +131,61 @@ final class AreaCopies {
 	 *
 	 * @param copy what it was made from
 	 */
-	record Made(LevelChunk chunk, BlockPos pos, BlockEntity block, CompoundTag copy) {
+	record Made(LevelChunk chunk, BlockPos pos, BlockCopies.Made made, CompoundTag copy) {
+		BlockEntity block() {
+			return made.object();
+		}
+
+		/** Where no other object would do, it is the one that stands there already. */
 		void put() {
-			chunk.removeBlockEntity(pos);
-			chunk.addAndRegisterBlockEntity(block);
-			AreaRuntime.contentsChanged(chunk.getLevel(), pos);
 			if (!isThere()) {
-				throw new IllegalStateException("Could not fill the block at " + pos);
+				BlockWork.put(chunk, pos, block());
 			}
 		}
 
+		/**
+		 * Makes it hold exactly what it should, once all blocks of the write are put.
+		 *
+		 * @return what it does not take
+		 */
+		List<ItemStack> settle() {
+			List<ItemStack> over = new ArrayList<>(made.over());
+			if (made.settle()) {
+				over.addAll(BlockCopies.settle(block(), copy, chunk.getLevel().registryAccess(), true));
+			}
+			return over;
+		}
+
 		boolean isThere() {
-			return chunk.getBlockEntity(pos) == block && !block.isRemoved();
+			return BlockCopies.at(chunk, pos) == block();
 		}
 	}
 
 	/** Changes nothing yet. Null if nothing can be made of the copy, or if this block takes nothing of the kind. */
 	@Nullable
 	static Made make(LevelChunk chunk, BlockPos pos, BlockState state, CompoundTag copy) {
-		BlockEntity block = BlockEntity.loadStatic(pos, state, copy, chunk.getLevel().registryAccess());
-		if (block == null || !block.getType().isValid(state)) {
+		BlockCopies.Place place = new BlockCopies.Place(pos, state, (ServerLevel) chunk.getLevel(), false, true);
+		BlockCopies.Made made = BlockCopies.make(place, copy, null, BlockCopies.at(chunk, pos));
+		if (made == null) {
 			reportOnce(state.getBlock(), "cannot be made again from its copy", null);
 			return null;
 		}
-		return new Made(chunk, pos, block, copy);
+		return new Made(chunk, pos, made, copy);
 	}
 
-	/** Gives a block back what it held. Throws if it does not take it. */
-	static void putBack(LevelChunk chunk, BlockPos pos, CompoundTag copy) {
-		BlockWork.requireReplacement(chunk, pos, copy, chunk.getLevel().registryAccess());
+	/** The object a copy just taken there needs beside it to be put back exactly; null for one that is enough by itself. */
+	@Nullable
+	static BlockEntity objectOf(LevelChunk chunk, BlockPos pos, CompoundTag copy) {
+		return BlockCopies.living(chunk, pos, copy);
+	}
+
+	/**
+	 * Gives a block back what it held. Throws if it does not take it.
+	 *
+	 * @param object see {@link #objectOf}
+	 */
+	static void putBack(LevelChunk chunk, BlockPos pos, CompoundTag copy, @Nullable BlockEntity object) {
+		BlockWork.putBack((ServerLevel) chunk.getLevel(), chunk, pos, copy, object);
 	}
 
 	/**
@@ -197,16 +223,17 @@ final class AreaCopies {
 		return EntityImages.image(entity);
 	}
 
-	/** {@link #take(Entity)}, without the stacks there is only one of. */
+	/** {@link #take(Entity)}, without the stacks there is only one of. Null also for one that no copy brings back. */
 	@Nullable
 	static EntityImage takeForNote(Entity entity) {
 		CompoundTag saved = EntityImages.save(entity);
-		return saved != null ? EntityImages.image(entity, withoutSingleStacks(saved)) : null;
+		return saved != null && !EntityCopies.isNeverSaved(saved) ? EntityImages.image(entity, withoutSingleStacks(saved))
+				: null;
 	}
 
 	/**
 	 * Somebody as they are at this moment, without what a rewind leaves alone. Null for those a moment does not know:
-	 * spectators, Stands, and whoever cannot be copied.
+	 * spectators, Stands, whoever the game never saves, and whoever cannot be copied.
 	 */
 	@Nullable
 	static TrailMoment.Being takeForMoment(Entity entity) {
@@ -216,7 +243,7 @@ final class AreaCopies {
 		}
 		try {
 			CompoundTag saved = save(entity);
-			return saved == null ? null : new TrailMoment.Being(entity.getUUID(),
+			return saved == null || EntityCopies.isNeverSaved(saved) ? null : new TrailMoment.Being(entity.getUUID(),
 					EntityImages.image(entity, withoutKept(entity, saved)), TrailMoment.standsAt(entity).asLong(),
 					player != null, isStandOut(entity), player != null ? inHand(player) : List.of());
 		}
@@ -320,17 +347,10 @@ final class AreaCopies {
 	@Nullable
 	static EntityImage returning(ServerLevel level, EntityImage copy, Predicate<Entity> goes,
 			Predicate<CompoundTag> takeOut) {
-		try {
-			EntityImage comes = without(copy, takeOut);
-			Entity made = EntityImages.create(comes, level.getServer(), -1L, null, null);
-			// a thing that has nothing left to be, as an item without its stack, is removed the moment it is made
-			return made != null && !made.isRemoved() && !(made instanceof HangingEntity && isHungOver(level, made, goes))
-					? comes : null;
-		}
-		catch (RuntimeException exception) {
-			reportOnce(kindOf(copy), "cannot be made from its copy and is left out", exception);
-			return null;
-		}
+		EntityImage comes = without(copy, takeOut);
+		// a thing that has nothing left to be, as an item without its stack, is removed the moment it is made
+		return onTrial(level, comes, made -> !made.isRemoved()
+				&& !(made instanceof HangingEntity && isHungOver(level, made, goes))) ? comes : null;
 	}
 
 	private static boolean isHungOver(ServerLevel level, Entity hanging, Predicate<Entity> goes) {
@@ -340,9 +360,19 @@ final class AreaCopies {
 
 	/** Whether a copy is that of a creature or of a thing that was set up, and not of something loose or in flight. */
 	static boolean isLasting(ServerLevel level, EntityImage copy) {
+		return onTrial(level, copy, AreaCopies::isLasting);
+	}
+
+	/** Asks what a copy makes, and lets go of it; false if nothing can be made of it. */
+	private static boolean onTrial(ServerLevel level, EntityImage copy, Predicate<Entity> question) {
 		try {
-			Entity made = EntityImages.create(copy, level.getServer(), -1L, null, null);
-			return made != null && isLasting(made);
+			EntityCopies.Made made = EntityCopies.make(copy.data().decode(), level);
+			if (made == null) {
+				return false;
+			}
+			boolean answer = question.test(made.being());
+			EntityCopies.dispose(made.being());
+			return answer;
 		}
 		catch (RuntimeException exception) {
 			reportOnce(kindOf(copy), "cannot be made from its copy and is left out", exception);
@@ -360,13 +390,36 @@ final class AreaCopies {
 	}
 
 	/**
-	 * Who comes gets back also what a rewind leaves as it is now: nobody else has it any more.
+	 * Names somebody who is there and goes, or goes back.
+	 *
+	 * @param now  a copy of them as they are
+	 * @param then what they become; null if they go for good
+	 */
+	static void nameGoing(EntityWork.Plan plan, Entity entity, EntityImage now, @Nullable EntityImage then) {
+		if (then == null) {
+			plan.removals.add(new EntityWork.Removal(entity, now));
+			return;
+		}
+		CompoundTag saved = then.data().decode();
+		// what a type keeps of its dying is in no data, so of a dying one another is made as long as that is possible
+		if (EntityCopies.inParts(saved) && (EntityCopies.needsObject(saved)
+				|| !(entity instanceof LivingEntity living && living.isDeadOrDying()))) {
+			plan.returns.add(new EntityWork.Return(entity.getUUID(), then, entity, now, null));
+			return;
+		}
+		plan.removals.add(new EntityWork.Removal(entity, now));
+		plan.creations.add(new EntityWork.Creation(entity.getUUID(), then, null));
+	}
+
+	/**
+	 * Names somebody who is not there and comes. They get back also what a rewind leaves as it is now: nobody else has it
+	 * any more.
 	 *
 	 * @param kept that data as it was when they ended; null to take it from the copy
 	 */
-	static EntityWork.Creation creation(UUID uuid, EntityImage copy, @Nullable TagBytes kept) {
-		return new EntityWork.Creation(uuid, copy,
-				kept != null ? kept : AttachmentHistory.keptEntityData(copy.data().decode()));
+	static void nameComing(EntityWork.Plan plan, UUID uuid, EntityImage copy, @Nullable TagBytes kept) {
+		plan.creations.add(new EntityWork.Creation(uuid, copy,
+				kept != null ? kept : AttachmentHistory.keptEntityData(copy.data().decode())));
 	}
 
 	/**
@@ -379,18 +432,17 @@ final class AreaCopies {
 			EntityWork.apply(runtime, plan, epoch);
 		}
 		finally {
-			for (EntityWork.Creation creation : plan.creations) {
-				reportRefusal(creation, plan.notTaken.get(creation.uuid()),
-						"was not taken by the game or by another mod and is left out");
-				reportRefusal(creation, plan.notSeated.get(creation.uuid()),
-						"was not let back on what it rode and stays beside it");
-			}
+			plan.creations.forEach(creation -> reportRefusal(plan, creation.uuid(), creation.image()));
+			plan.returns.forEach(back -> reportRefusal(plan, back.uuid(), back.image()));
 		}
 	}
 
-	private static void reportRefusal(EntityWork.Creation creation, @Nullable RuntimeException why, String what) {
-		if (why != null) {
-			reportOnce(kindOf(creation.image()), what, why);
+	private static void reportRefusal(EntityWork.Plan plan, UUID uuid, EntityImage copy) {
+		if (plan.notTaken.containsKey(uuid)) {
+			reportOnce(kindOf(copy), "was not taken by the game or by another mod and is left out", plan.notTaken.get(uuid));
+		}
+		if (plan.notSeated.containsKey(uuid)) {
+			reportOnce(kindOf(copy), "was not let back on what it rode and stays beside it", plan.notSeated.get(uuid));
 		}
 	}
 
