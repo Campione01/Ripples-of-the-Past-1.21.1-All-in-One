@@ -14,6 +14,13 @@ public interface RewindTransaction {
 
 	HistoryRefusal refusal();
 
+	/**
+	 * The request this rewind goes by: the caller's, and if that respects {@link rotp.core.api.time.TimeImmunities}
+	 * with everybody among the untouched whom a rule leaves out at this mark. For whoever goes on with the same beings
+	 * after the rewind. The caller's own if the rewind was refused.
+	 */
+	RewindRequest request();
+
 	/** The apply and the inverse. Each runs at most once. */
 	AtomicRollbackJournal.Entry asJournalEntry(String id);
 

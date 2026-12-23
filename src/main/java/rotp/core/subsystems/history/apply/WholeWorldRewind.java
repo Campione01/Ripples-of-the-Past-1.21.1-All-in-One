@@ -408,6 +408,11 @@ public final class WholeWorldRewind implements RewindTransaction {
 	}
 
 	@Override
+	public RewindRequest request() {
+		return request;
+	}
+
+	@Override
 	public AtomicRollbackJournal.Entry asJournalEntry(String id) {
 		return AtomicRollbackJournal.entry(id, () -> rewinding(this::apply), () -> rewinding(this::rollback));
 	}

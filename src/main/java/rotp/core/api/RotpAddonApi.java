@@ -458,7 +458,8 @@ public final class RotpAddonApi {
 	 * The world-history service (rotp.core.api.history.WorldHistory): sessions that remember the world from a mark on
 	 * and put it back. A whole-world session rewinds blocks, block entities, entities, players, chunk and level
 	 * attachments, day time, weather and world saved data, through WholeWorldSession#prepareRewind at
-	 * WorldHistory#runAtSafePoint; RewindRequest#untouched names who is left as he is; a HistoryParticipant carries an
+	 * WorldHistory#runAtSafePoint; RewindRequest#untouched names who is left as he is, and RewindTransaction#request
+	 * whom a rule of TimeImmunities leaves out besides; a HistoryParticipant carries an
 	 * add-on's own state over; WorldRewindEvent and HistorySessionClosedEvent tell the rest. A ranged mark session
 	 * journals the blocks of a square of chunks, whatever changes them (RangedMarkSession#changedBlocks,
 	 * #changedBlockEntities, #prepareRestore). SilentBlocks puts a block back without its reactions, so nothing drops,
