@@ -495,10 +495,15 @@ public final class BlockCopies {
 			return;
 		}
 		for (String key : held) {
-			if (Loss.isContent(key) && !key.equals(COMPONENTS)) {
+			if (isOwnContent(key)) {
 				eachStack(copy.get(key), visit);
 			}
 		}
+	}
+
+	/** Whether a value right in a copy may say what the block holds. The components are those its item had. */
+	static boolean isOwnContent(String topLevelKey) {
+		return Loss.isContent(topLevelKey) && !topLevelKey.equals(COMPONENTS);
 	}
 
 	/** The state of a block of the game that shows whether something is in it, for data in which that is another. */

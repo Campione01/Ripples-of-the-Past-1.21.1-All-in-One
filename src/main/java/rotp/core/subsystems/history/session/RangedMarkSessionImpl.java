@@ -1,7 +1,11 @@
 package rotp.core.subsystems.history.session;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
@@ -20,6 +24,7 @@ import rotp.core.api.history.RangedMarkSession;
 import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.history.apply.RangedBlockRestore;
 import rotp.core.subsystems.history.copy.BlockCopies;
+import rotp.core.subsystems.history.copy.OwnContents;
 import rotp.core.subsystems.history.image.ChunkImage;
 import rotp.core.subsystems.history.image.Sampler;
 import rotp.core.subsystems.history.image.TagBytes;
@@ -51,6 +56,8 @@ public final class RangedMarkSessionImpl extends AbstractSession implements Rang
 	private final LongOpenHashSet seen = new LongOpenHashSet();
 	private final Long2ObjectOpenHashMap<ChunkImage> chunks = new Long2ObjectOpenHashMap<>();
 	private int blockEntities;
+	/** By chunk that is out of memory: what stands where something else was held as it left than at the mark. */
+	private final Long2ObjectOpenHashMap<Map<BlockPos, BlockState>> leftWithOthers = new Long2ObjectOpenHashMap<>();
 
 	public RangedMarkSessionImpl(HistoryRuntime runtime, ServerLevel level, RangedMarkRequest request) {
 		super(runtime, request.source(), request.owner(), State.OPEN);
@@ -96,15 +103,45 @@ public final class RangedMarkSessionImpl extends AbstractSession implements Rang
 	/** A chunk of the square that was not loaded at the mark: what it holds now is what it held then. */
 	public void chunkLoaded(ServerLevel level, LevelChunk chunk) {
 		if (state == State.OPEN && level.dimension().equals(dimension)) {
+			leftWithOthers.remove(chunk.getPos().toLong());
 			sample(chunk, true);
 		}
 	}
 
+	/** Its containers can be asked for the last time, and nothing changes in them until it is back. */
 	public void chunkUnloaded(ServerLevel level, LevelChunk chunk) {
-		ChunkImage image = level.dimension().equals(dimension) ? chunks.get(chunk.getPos().toLong()) : null;
+		long pos = chunk.getPos().toLong();
+		if (state != State.OPEN || !level.dimension().equals(dimension) || !seen.contains(pos)) {
+			return;
+		}
+		ChunkImage image = chunks.get(pos);
+		Map<BlockPos, BlockState> others = holdOthers(chunk, image);
+		if (!others.isEmpty()) {
+			leftWithOthers.put(pos, others);
+		}
 		if (image != null) {
 			image.chunkUnloaded();
 		}
+	}
+
+	/** @param atMark null if no block entity stood in the chunk then */
+	private static Map<BlockPos, BlockState> holdOthers(LevelChunk chunk, @Nullable ChunkImage atMark) {
+		Set<BlockPos> places = new HashSet<>(chunk.getBlockEntitiesPos());
+		if (atMark != null) {
+			for (long pos : atMark.blockEntities.keySet()) {
+				places.add(BlockPos.of(pos));
+			}
+		}
+		Map<BlockPos, BlockState> others = new HashMap<>();
+		for (BlockPos pos : places) {
+			BlockState block = chunk.getBlockState(pos);
+			TagBytes marked = atMark != null ? atMark.blockEntities.get(pos.asLong()) : null;
+			if (!block.is(Sampler.EXEMPT_BLOCKS) && !OwnContents.areTheSame(marked != null ? marked.decode() : null,
+					BlockCopies.take(chunk, pos, true), chunk.getLevel().registryAccess())) {
+				others.put(pos.immutable(), block);
+			}
+		}
+		return others;
 	}
 
 	@Override
@@ -122,6 +159,7 @@ public final class RangedMarkSessionImpl extends AbstractSession implements Rang
 	protected void free() {
 		seen.clear();
 		chunks.clear();
+		leftWithOthers.clear();
 		blockEntities = 0;
 	}
 
@@ -212,7 +250,23 @@ public final class RangedMarkSessionImpl extends AbstractSession implements Rang
 				copies.add(atMark(level, record.pos(), level.getBlockState(record.pos())));
 			}
 		}
+		leftWithOthers.values().forEach(places -> places.forEach((pos, block) -> {
+			if (!changed.contains(pos.asLong())) {
+				copies.add(atMark(level, pos, block));
+			}
+		}));
 		return copies;
+	}
+
+	@Override
+	public boolean leftWithOtherContents(BlockPos pos) {
+		Map<BlockPos, BlockState> others = leftWithOthers.get(ChunkPos.asLong(pos));
+		return others != null && others.containsKey(pos);
+	}
+
+	/** Whether it is so with any block of the chunk. */
+	public boolean leftWithOtherContents(long chunk) {
+		return leftWithOthers.containsKey(chunk);
 	}
 
 	private BlockCopy atMark(ServerLevel level, BlockPos pos, BlockState stateAtMark) {

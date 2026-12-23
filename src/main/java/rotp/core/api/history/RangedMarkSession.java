@@ -47,9 +47,17 @@ public interface RangedMarkSession extends HistorySession {
 
 	/**
 	 * Every block, in loaded chunks and in others, that is not what it was at the mark or does not hold what it held then,
-	 * as it was then with everything in it; each place once. Empty once the session is closed.
+	 * as it was then with everything in it; each place once. In a chunk that is out of memory an item or a fluid has to
+	 * have gone in or out: a clock in the block's data alone does not count there. Empty once the session is closed.
 	 */
 	List<BlockCopy> changedCopies(ServerLevel level);
+
+	/**
+	 * Whether the chunk of a position is out of memory, and as it left the block there held another number of an item
+	 * or another amount of a fluid than at the mark. False in a chunk that is in memory, where
+	 * {@link WorldCopies#takeBlock} tells, and for a session that does not sample block entities.
+	 */
+	boolean leftWithOtherContents(BlockPos pos);
 
 	/** Stages putting every changed block, and every sampled block entity that differs, back to the mark. */
 	BlockRestore prepareRestore(ServerLevel level);

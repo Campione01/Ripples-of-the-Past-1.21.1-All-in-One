@@ -311,6 +311,8 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 					copies + "#" + method.getName() + " must stay public static");
 		}
 		requirePublic("rotp.core.api.history.RangedMarkSession", "changedCopies", level);
+		requirePublic("rotp.core.api.history.RangedMarkSession", "leftWithOtherContents",
+				"net.minecraft.core.BlockPos");
 		requirePublic("rotp.core.api.history.BlockCopy", "knowsContents");
 		String registries = "net.minecraft.core.HolderLookup$Provider";
 		requirePublic("rotp.core.api.history.BlockCopy", "itemsBeyond", "rotp.core.api.history.BlockCopy", registries, proofItems);
