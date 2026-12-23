@@ -269,6 +269,7 @@ final class ConfigControls {
 		protected boolean editable = true;
 		protected final Font font;
 		private @Nullable Component hint;
+		private @Nullable String keptText;
 
 		PaperField(Font font, Component name, Kind kind) {
 			super(font, 0, 0, 72, 9, name);
@@ -297,6 +298,23 @@ final class ConfigControls {
 
 		public int leftEdge() {
 			return getX() - PAD_X;
+		}
+
+		/** The text it opens with is from the last time: selected as a whole, also by the first click, so that what is typed replaces it. */
+		void selectKeptText() {
+			keptText = getValue();
+			moveCursorToEnd(false);
+			setHighlightPos(0);
+		}
+
+		@Override
+		public void onClick(double mouseX, double mouseY) {
+			boolean stillKept = !isFocused() && getValue().equals(keptText);
+			super.onClick(mouseX, mouseY);
+			if (stillKept) {
+				selectKeptText();
+			}
+			keptText = null;
 		}
 
 		void showValid(boolean shown) {
