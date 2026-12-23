@@ -113,7 +113,7 @@ public class HamonOverdriveAbility extends HamonActionRuntimeAbility {
 	}
 
 	static ActionTarget getAimTarget(LivingEntity user, Level level) {
-		return HamonAbilityHelpers.getAimTarget(user, level);
+		return HamonAbilityHelpers.getAimTargetBySize(user);
 	}
 
 	public static class OverdriveInstance extends HamonActionRuntimeAbility.HamonRuntimeActionInstance {
@@ -135,7 +135,7 @@ public class HamonOverdriveAbility extends HamonActionRuntimeAbility {
 			if (user == null || overdrive == null) {
 				return;
 			}
-			captureActionTargetFromAim(user);
+			setActionTargetSnapshot(getAimTarget(user, level()));
 		}
 
 		@Override
