@@ -341,6 +341,8 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 					method.getDeclaringClass().getName() + "#" + method.getName() + " must stay public static");
 		}
 		requirePublic(area, "turnedInto", "net.minecraft.world.entity.Entity", "net.minecraft.world.entity.Entity");
+		requireOverridable("rotp.core.powersystem.standpower.effect.StandEffectInstance", "targetMadeOf");
+		find("rotp.core.api.history.MadeOf", "contents");
 		requirePublic("rotp.core.api.history.AreaPlan", "write", "rotp.core.api.history.AreaLabel");
 		requirePublic("rotp.core.api.history.AreaPlan", "visitBlocks", "rotp.core.api.history.AreaPlan$BlockVisitor");
 

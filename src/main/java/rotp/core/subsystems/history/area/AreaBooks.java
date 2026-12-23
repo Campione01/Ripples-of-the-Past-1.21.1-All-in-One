@@ -32,12 +32,15 @@ import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 
 import rotp.core.api.history.AreaShape;
+import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.effect.StandEffectInstance;
 import rotp.core.subsystems.history.apply.OpenMenus;
 import rotp.core.subsystems.history.area.Things.Kind;
 import rotp.core.subsystems.history.area.Things.Thing;
 import rotp.core.subsystems.history.copy.Leftovers;
 import rotp.core.subsystems.history.image.AttachmentHistory;
 import rotp.core.subsystems.history.image.EntityImage;
+import rotp.core.subsystems.history.image.EntityImages;
 import rotp.core.subsystems.uniqueness.StandFamilies;
 import rotp.core.subsystems.uniqueness.StandUniqueness;
 
@@ -109,6 +112,10 @@ final class AreaBooks {
 	private final Map<UUID, List<Trail.Sighting>> seen;
 
 	private final Map<UUID, Map<Thing, Long>> ofPlayers = new LinkedHashMap<>();
+	/** What the data of players who stay loses with this write, for it is a record of somebody who goes with it. */
+	private final Map<UUID, Map<Thing, Long>> ofRecords = new HashMap<>();
+	/** What those were made of. */
+	private final Map<Thing, Long> sources = new HashMap<>();
 	private final List<Account> accounts = new ArrayList<>();
 	/** The Stands on the discs that are there after the write. */
 	private final Set<ResourceLocation> standsOnDiscs = new HashSet<>();
@@ -228,6 +235,7 @@ final class AreaBooks {
 	}
 
 	private void bookBeings() {
+		Map<UUID, StandEffectInstance> records = recordsOfStayers();
 		Set<UUID> beings = new LinkedHashSet<>(delta.beingsBefore().keySet());
 		beings.addAll(delta.beingsAfter().keySet());
 		for (UUID uuid : beings) {
@@ -239,15 +247,49 @@ final class AreaBooks {
 			boolean goesForGood = entity != null && then == null;
 			Map<Thing, Long> more = things.on(now != null && then != null ? AttachmentHistory.entitySnapshot(now) : now);
 			takeOff(more, things.on(then));
-			boolean isItsOwn = goesForGood && (entity instanceof Projectile
-					|| entity instanceof LivingEntity && !(entity instanceof ArmorStand));
-			book(more, isItsOwn || hadLoot(then) ? Things.Holder.PLACE : Things.Holder.CONTAINER,
+			if (goesForGood && (entity instanceof Projectile
+					|| entity instanceof LivingEntity && !(entity instanceof ArmorStand))) {
+				Map<Thing, Long> own = things.ownOf(now);
+				own.forEach((thing, count) -> more.merge(thing, -count, Long::sum));
+				book(own, Things.Holder.PLACE, (thing, count) -> {});
+			}
+			book(more, hadLoot(then) ? Things.Holder.PLACE : Things.Holder.CONTAINER,
 					(thing, count) -> layDown(uuid.toString(), level.getEntity(uuid).position(), thing, count));
 			if (goesForGood) {
 				ItemStack item = AreaCopies.asItem(entity);
 				things.book(things.of(item), item.getCount(), Things.Holder.PLACE);
+				if (records.containsKey(uuid)) {
+					bookRecord(records.get(uuid));
+				}
 			}
 		}
+	}
+
+	/** By whom they are about, what those who stay know of beings they have made out of something. */
+	private Map<UUID, StandEffectInstance> recordsOfStayers() {
+		Map<UUID, StandEffectInstance> records = new HashMap<>();
+		for (ServerPlayer player : level.getServer().getPlayerList().getPlayers()) {
+			StandPower stand = ofPlayers.containsKey(player.getUUID()) ? null : StandPower.get(player);
+			if (stand != null) {
+				stand.userStandEffects.getEffects().stream()
+						.filter(effect -> !effect.isStopped() && effect.getTargetUUID() != null && effect.targetMadeOf() != null)
+						.forEach(effect -> records.put(effect.getTargetUUID(), effect));
+			}
+		}
+		return records;
+	}
+
+	/** The record goes with the being it is about, and what that was made of is its maker's again. */
+	private void bookRecord(StandEffectInstance record) {
+		UUID maker = record.getStandUser().getUUID();
+		Map<Thing, Long> source = things.in(record.targetMadeOf(), saved -> {
+			UUID uuid = EntityImages.uuidOf(saved);
+			return uuid != null && delta.beingsAfter().containsKey(uuid) ? ItemStack.EMPTY : AreaCopies.asItem(level, saved);
+		});
+		source.forEach((thing, count) -> sources.merge(thing, count, Long::sum));
+		book(source, Things.Holder.CONTAINER, (thing, count) -> give(maker, thing, count));
+		Map<Thing, Long> lost = ofRecords.computeIfAbsent(maker, uuid -> new HashMap<>());
+		things.in(record.toNBT()).forEach((thing, count) -> lost.merge(thing, count, Long::sum));
 	}
 
 	private void takeOff(Map<Thing, Long> now, Map<Thing, Long> then) {
@@ -353,8 +395,13 @@ final class AreaBooks {
 		}
 		CompoundTag now = AreaCopies.takeData(player);
 		if (now != null) {
-			looks.add(new PlayerLosses.Look(trail.tickInProgress(), player.level() == level && isNear(player.blockPosition()),
-					() -> things.in(AttachmentHistory.playerSnapshot(now))));
+			Map<Thing, Long> ending = ofRecords.getOrDefault(player.getUUID(), Map.of());
+			boolean isHere = player.level() == level && isNear(player.blockPosition());
+			looks.add(new PlayerLosses.Look(trail.tickInProgress(), isHere || !ending.isEmpty(), () -> {
+				Map<Thing, Long> bag = things.in(AttachmentHistory.playerSnapshot(now));
+				ending.forEach((thing, count) -> bag.merge(thing, -count, Long::sum));
+				return bag;
+			}));
 		}
 		return looks;
 	}
@@ -387,6 +434,7 @@ final class AreaBooks {
 		Turnover turnover = new Turnover(kinds, things, shape, delta, trail.tickInProgress());
 		past.forEach(turnover::blocks);
 		turnover.beings(level, trail.seenSince(level, tick, false), since);
+		turnover.now(sources);
 		goers.get().forEach(turnover::bag);
 		asked.forEach((losses, theirs) -> theirs.forEach((kind, placed) ->
 				losses.putIn(kind, turnover.putIn(losses.changes(), kind, placed))));

@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -81,8 +82,8 @@ public final class AreaRuntime {
 	@Nullable private AreaCompletion completion;
 	/** The write of the present piece of safe-point work. */
 	@Nullable private Open open;
-	/** While what follows a write that stands is done: what is laid down then is the history's own work. */
-	private boolean keeping;
+	/** What joins a level now is put there by the history: for a later rewind it began then, whatever it had been before. */
+	private boolean ownWork;
 	/** Written chunks that have not been saved since. */
 	private final Map<ResourceKey<Level>, LongSet> unsaved = new HashMap<>();
 	/** Who logged in and may be in a block that was written while they were away; see {@link #playerLoggedIn}. */
@@ -183,12 +184,12 @@ public final class AreaRuntime {
 		open = null;
 		records.add(done.prepared(), done.write().applySerial());
 		stamp(done.chunks(), done.header().chunks(), done.header().number());
-		keeping = true;
+		ownWork = true;
 		try {
 			done.write().keep(done.header().entry());
 		}
 		finally {
-			keeping = false;
+			ownWork = false;
 		}
 	}
 
@@ -255,7 +256,19 @@ public final class AreaRuntime {
 	}
 
 	public void entityJoined(Entity entity, boolean fromDisk) {
-		trail.entityJoined(entity, fromDisk, runtime.applying() || keeping);
+		trail.entityJoined(entity, fromDisk, runtime.applying() || ownWork);
+	}
+
+	/** Has somebody put back into a level by an ability with a history of its own. */
+	public boolean putBack(BooleanSupplier joins) {
+		boolean before = ownWork;
+		ownWork = true;
+		try {
+			return joins.getAsBoolean();
+		}
+		finally {
+			ownWork = before;
+		}
 	}
 
 	public void entityLeft(Entity entity) {

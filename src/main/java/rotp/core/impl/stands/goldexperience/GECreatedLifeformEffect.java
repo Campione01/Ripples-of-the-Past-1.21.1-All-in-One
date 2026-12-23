@@ -14,6 +14,7 @@ import com.google.gson.JsonParseException;
 import rotp.core.api.creature.BirthOrder;
 import rotp.core.api.creature.LifeformPoints;
 import rotp.core.api.creature.LifeformTier;
+import rotp.core.api.history.MadeOf;
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.core.JojoMod;
@@ -343,19 +344,10 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
         }
         if (!level.isClientSide()) {
             Entity target = getTarget();
-            if (target instanceof GETransformationEntity transformation && !target.isAlive()) {
-                Entity transformationTarget = transformation.getTransformationTarget();
-                if (transformationTarget != null && transformationTarget.isAlive()) {
-                    setTargetEntity(transformationTarget);
-                }
-                else if (isGeneCopy()) {
-                    remove();
-                    return;
-                }
-                else {
-                    clearTarget();
-                    return;
-                }
+            Entity born = target instanceof GETransformationEntity transformation && !target.isAlive()
+                    ? transformation.getTransformationTarget() : null;
+            if (born != null && born.isAlive() && born.isAddedToLevel()) {
+                setTargetEntity(born);
             }
             else if (target instanceof LivingEntity living && living.isDeadOrDying()) {
                 // 1.16: keep the killed body as target so stop() turns it back into its source
@@ -364,14 +356,16 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
             }
             else if (target != null && target.isRemoved()) {
                 Entity.RemovalReason reason = target.getRemovalReason();
-                if (reason == Entity.RemovalReason.KILLED || reason == Entity.RemovalReason.DISCARDED) {
+                boolean isTakenOut = reason == Entity.RemovalReason.KILLED || reason == Entity.RemovalReason.DISCARDED;
+                // a rewind that does not reach its creator puts a new object with its id in its place
+                if (isTakenOut && findTarget() == null) {
                     // gone without the death that turns it back: nothing is left to revert
                     if (!isGeneCopy()) clearTarget();
                     remove();
                     return;
                 }
                 setTargetEntity(null);
-                if (reason == Entity.RemovalReason.CHANGED_DIMENSION) {
+                if (isTakenOut || reason == Entity.RemovalReason.CHANGED_DIMENSION) {
                     relocate();
                 }
             }
@@ -390,18 +384,26 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
 
     // the lifeform in another dimension than its user's, or back in his
     private void relocate() {
+        Entity found = findTarget();
+        if (found != null) {
+            setTargetEntity(found);
+        }
+    }
+
+    @Nullable
+    private Entity findTarget() {
         UUID id = getTargetUUID();
         MinecraftServer server = level.getServer();
         if (id == null || server == null) {
-            return;
+            return null;
         }
         for (ServerLevel candidate : server.getAllLevels()) {
             Entity found = candidate.getEntity(id);
             if (found != null && found.isAlive()) {
-                setTargetEntity(found);
-                return;
+                return found;
             }
         }
+        return null;
     }
 
     private void remember(@Nullable Entity target) {
@@ -673,6 +675,14 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
             GETransformationEntity.restoreEntitySource(creature, getStandUser(), sourceItem, sourceBlock,
                     sourceBlockEntityNbt, sourceEntityNbt, sourceEntityItemView, true);
         }
+    }
+
+    // the source of a gene copy lies down by itself, see LifeformCopyReturns
+    @Override
+    @Nullable
+    public MadeOf targetMadeOf() {
+        return isGeneCopy() || forgotten || usingReturnSource || returnedByOrder || !countsTowardLimit(level.getGameTime())
+                ? null : new MadeOf(sourceEntityNbt, sourceItem, sourceBlock, sourceBlockEntityNbt);
     }
 
     @Override

@@ -237,6 +237,13 @@ public final class StandProofHistory {
 				.getList("Items", Tag.TAG_COMPOUND).forEach(place);
 	}
 
+	/** Visits whatever else is attached to a creature or thing and may hold stacks. */
+	public static void visitAttached(CompoundTag saved, Consumer<Tag> visit) {
+		CompoundTag attachments = saved.getCompound(AttachmentHolder.ATTACHMENTS_NBT_KEY);
+		ShownItems.heldIn(attachments).stream().filter(id -> !id.equals(BACKPACK))
+				.forEach(id -> visit.accept(attachments.get(id)));
+	}
+
 	/**
 	 * Turns the saved data of a carrier back to the mark, the rule of every rewind. Only an item proof against Stands is
 	 * exempt: it stays in the place where the carrier has it now, in its box or bundle if that lay in the same inventory at

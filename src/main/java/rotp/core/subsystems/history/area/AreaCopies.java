@@ -44,6 +44,7 @@ import net.minecraft.world.ContainerHelper;
 import net.minecraft.world.RandomizableContainer;
 import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Interaction;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.Bucketable;
@@ -456,6 +457,17 @@ final class AreaCopies {
 		}
 		catch (RuntimeException exception) {
 			reportOnce(entity.getType(), "cannot say which item it was", exception);
+			return ItemStack.EMPTY;
+		}
+	}
+
+	/** {@link #asItem(Entity)} for one that is only saved. */
+	static ItemStack asItem(ServerLevel level, CompoundTag saved) {
+		try {
+			return EntityType.create(saved, level).map(AreaCopies::asItem).orElse(ItemStack.EMPTY);
+		}
+		catch (RuntimeException exception) {
+			reportOnce(saved.getString("id"), "cannot be made again, so nobody knows which item it was", exception);
 			return ItemStack.EMPTY;
 		}
 	}

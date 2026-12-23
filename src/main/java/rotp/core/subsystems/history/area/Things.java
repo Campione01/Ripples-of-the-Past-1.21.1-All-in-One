@@ -6,11 +6,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
 import java.util.function.ObjLongConsumer;
 import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.history.MadeOf;
 import rotp.core.mechanics.standdisc.StandDiscItem;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.subsystems.history.copy.BlockCopies;
@@ -326,7 +328,35 @@ final class Things {
 	Map<Thing, Long> on(@Nullable CompoundTag saved) {
 		Map<Thing, Long> counts = new LinkedHashMap<>();
 		if (saved != null) {
-			EntityCopies.forEachStack(saved, (stack, count) -> add(counts, of(stack), count));
+			EntityCopies.forEachStackAnywhere(saved, (stack, count) -> add(counts, of(stack), count));
+		}
+		return counts;
+	}
+
+	/** Of what is {@link #on} a creature or a shot, that which it came with; the rest was put into it, as only ours are made. */
+	Map<Thing, Long> ownOf(CompoundTag saved) {
+		if (!EntityCopies.isOurs(saved)) {
+			return on(saved);
+		}
+		Map<Thing, Long> counts = new LinkedHashMap<>();
+		EntityCopies.forEachStack(saved, (stack, count) -> add(counts, of(stack), count));
+		return counts;
+	}
+
+	/** {@link #in} for what a being was made of; the block or thing itself is one of them. */
+	Map<Thing, Long> in(MadeOf source, Function<CompoundTag, ItemStack> asItem) {
+		Map<Thing, Long> counts = new LinkedHashMap<>();
+		if (source.entity() != null) {
+			counts.putAll(on(source.entity()));
+			add(counts, asItem.apply(source.entity()), 1);
+		}
+		else if (!source.item().isEmpty()) {
+			add(counts, source.item(), 1);
+		}
+		else if (source.block() != null) {
+			Placed block = of(source.block());
+			counts.putAll(in(source.contents()));
+			add(counts, block.thing(), block.count());
 		}
 		return counts;
 	}

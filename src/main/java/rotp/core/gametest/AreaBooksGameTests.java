@@ -507,7 +507,7 @@ public final class AreaBooksGameTests {
 		return mob;
 	}
 
-	private static <T extends Entity> List<T> looseIn(WorldHistoryScene scene, Class<T> type) {
+	static <T extends Entity> List<T> looseIn(WorldHistoryScene scene, Class<T> type) {
 		return scene.level.getEntitiesOfClass(type, Picture.area(scene), Entity::isAlive);
 	}
 

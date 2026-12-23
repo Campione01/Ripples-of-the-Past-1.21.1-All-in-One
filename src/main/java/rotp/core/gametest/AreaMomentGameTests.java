@@ -99,7 +99,7 @@ public final class AreaMomentGameTests {
 	private static final String BATCH = "jojo_ripples_area_moment_";
 	private static final int REMEMBERED_TICKS = 200;
 	/** On a slow machine the moments lie this far apart at most. */
-	private static final int LONGEST_BEAT_TICKS = 80;
+	static final int LONGEST_BEAT_TICKS = 80;
 
 	/** Around whom the recent past is kept; null for nobody. */
 	@Nullable private static UUID remembered;

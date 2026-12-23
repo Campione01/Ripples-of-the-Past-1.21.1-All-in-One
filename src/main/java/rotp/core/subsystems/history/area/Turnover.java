@@ -169,6 +169,11 @@ final class Turnover {
 		return look.being().image().data();
 	}
 
+	/** Takes note of what the place has come by in this very tick. */
+	void now(Map<Thing, Long> more) {
+		compare(new Span(now - 1L, now), Map.of(), more);
+	}
+
 	/** Looks into the bag of a player who goes back. */
 	void bag(PlayerLosses goer) {
 		goer.changes().forEach(change -> add(change.span(), change.kind(), -change.fewer()));
