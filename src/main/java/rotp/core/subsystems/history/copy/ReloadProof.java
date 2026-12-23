@@ -174,31 +174,38 @@ public final class ReloadProof {
 	@Nullable
 	public static Known of(BlockEntityType<?> type, BlockPos pos, BlockState state, CompoundTag saved,
 			HolderLookup.Provider registries, @Nullable ServerLevel level) {
-		Known known = KNOWN.get(type);
-		if (known == null) {
-			var holder = BuiltInRegistries.BLOCK_ENTITY_TYPE.wrapAsHolder(type);
-			known = begin(BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(type), holder.is(TRUSTED_BLOCKS), holder.is(KEPT_BLOCKS));
-			KNOWN.put(type, known);
-		}
+		Known known = known(type);
 		if (!known.covers(saved)) {
 			if (level == null) {
 				return null;
 			}
-			prove(known, BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(type), type, saved, true, (data, levelFirst) -> {
-				BlockEntity trial = type.create(pos, state);
-				if (trial == null) {
-					throw new IllegalStateException("the type made no block entity");
-				}
-				if (levelFirst) {
-					trial.setLevel(level);
-				}
-				if (data != null) {
-					trial.loadWithComponents(data, registries);
-				}
-				return saveTrial(trial, registries, level);
-			});
+			prove(known, BlockEntityType.getKey(type), type, saved, blockTrial(type, pos, state, registries, level));
 		}
 		return known;
+	}
+
+	private static Known known(BlockEntityType<?> type) {
+		return KNOWN.computeIfAbsent(type, key -> {
+			var holder = BuiltInRegistries.BLOCK_ENTITY_TYPE.wrapAsHolder(type);
+			return begin(BlockEntityType.getKey(type), holder.is(TRUSTED_BLOCKS), holder.is(KEPT_BLOCKS));
+		});
+	}
+
+	private static Trial blockTrial(BlockEntityType<?> type, BlockPos pos, BlockState state, HolderLookup.Provider registries,
+			ServerLevel level) {
+		return (data, levelFirst) -> {
+			BlockEntity trial = type.create(pos, state);
+			if (trial == null) {
+				throw new IllegalStateException("the type made no block entity");
+			}
+			if (levelFirst) {
+				trial.setLevel(level);
+			}
+			if (data != null) {
+				trial.loadWithComponents(data, registries);
+			}
+			return saveTrial(trial, registries, level);
+		};
 	}
 
 	// The game gives a loaded block entity its level before it ever saves it.
@@ -214,32 +221,68 @@ public final class ReloadProof {
 		return trial.saveWithFullMetadata(registries);
 	}
 
-	/** @param saved an entity's saved data with its type id; its riders and attachments are no part of a proof */
+	/** @param saved an entity's saved data with its type id; its place, riders and attachments are no part of a proof */
 	public static Known of(EntityType<?> type, CompoundTag saved, ServerLevel level) {
-		Known known = KNOWN.get(type);
-		if (known == null) {
-			known = begin(EntityType.getKey(type), type.is(TRUSTED_BEINGS), type.is(KEPT_BEINGS));
-			KNOWN.put(type, known);
-		}
+		Known known = known(type);
 		if (!known.covers(saved)) {
-			prove(known, EntityType.getKey(type), type, saved, false, (data, levelFirst) -> {
-				Entity trial = type.create(level);
-				if (trial == null) {
-					throw new IllegalStateException("the type made no entity");
-				}
-				try {
-					if (data != null) {
-						require(OwnData.read(trial, data, false));
-					}
-					CompoundTag again = new CompoundTag();
-					require(OwnData.write(trial, again));
-					return again;
-				}
-				finally {
-					EntityCopies.dispose(trial);
-				}
-			});
+			prove(known, EntityType.getKey(type), type, saved, beingTrial(type, saved.get(EntityCopies.POSITION), level));
 		}
+		return known;
+	}
+
+	private static Known known(EntityType<?> type) {
+		return KNOWN.computeIfAbsent(type,
+				key -> begin(EntityType.getKey(type), type.is(TRUSTED_BEINGS), type.is(KEPT_BEINGS)));
+	}
+
+	/** @param place where it stands: one that hangs on a block reads nothing far from it, and takes its place from it */
+	private static Trial beingTrial(EntityType<?> type, @Nullable Tag place, ServerLevel level) {
+		return (data, levelFirst) -> {
+			Entity trial = type.create(level);
+			if (trial == null) {
+				throw new IllegalStateException("the type made no entity");
+			}
+			try {
+				if (data != null) {
+					if (place != null) {
+						data.put(EntityCopies.POSITION, place.copy());
+					}
+					require(OwnData.read(trial, data, false));
+				}
+				CompoundTag again = new CompoundTag();
+				require(OwnData.write(trial, again));
+				return again;
+			}
+			finally {
+				EntityCopies.dispose(trial);
+			}
+		};
+	}
+
+	/** Whether the type counts as proved without a look. */
+	static boolean trusts(BlockEntityType<?> type) {
+		return trusts(known(type));
+	}
+
+	static boolean trusts(EntityType<?> type) {
+		return trusts(known(type));
+	}
+
+	private static boolean trusts(Known known) {
+		return known.trusted && known.verdict == Verdict.WHOLE;
+	}
+
+	/** The look itself, for a table: at a trusted type too, and without a word to those who copy. */
+	static Known tried(BlockEntityType<?> type, BlockPos pos, BlockState state, CompoundTag saved,
+			HolderLookup.Provider registries, ServerLevel level) {
+		Known known = new Known(false);
+		prove(known, saved, true, blockTrial(type, pos, state, registries, level));
+		return known;
+	}
+
+	static Known tried(EntityType<?> type, CompoundTag saved, ServerLevel level) {
+		Known known = new Known(false);
+		prove(known, saved, false, beingTrial(type, saved.get(EntityCopies.POSITION), level));
 		return known;
 	}
 
@@ -253,16 +296,35 @@ public final class ReloadProof {
 		if (keptByRule) {
 			Known known = new Known(true);
 			known.verdict = Verdict.LOSSY;
-			known.lost = "by data pack rule";
+			known.lost = "something, says a data pack rule";
 			return known;
 		}
 		return new Known(trustedByRule || id != null
 				&& (id.getNamespace().equals(ResourceLocation.DEFAULT_NAMESPACE) || ForeignMotion.awareMod(id.getNamespace())));
 	}
 
-	/** @param byLevel for a block entity: whether to try once more with the level known before the data is read */
-	private static void prove(Known known, @Nullable ResourceLocation id, Object type, CompoundTag saved, boolean byLevel,
-			Trial trial) {
+	private static void prove(Known known, @Nullable ResourceLocation id, Object type, CompoundTag saved, Trial trial) {
+		Verdict before = known.verdict;
+		Throwable failure = prove(known, saved, type instanceof BlockEntityType, trial);
+		if (known.verdict == before) {
+			return;
+		}
+		if (known.verdict == Verdict.UNREADABLE) {
+			LogOnce.warn(LOGGER, type, "World history: {} cannot be read from its own saved data. Its copies keep what can be "
+					+ "seen from outside and the object itself", id, failure);
+		}
+		else {
+			LogOnce.warn(LOGGER, type, "World history: {} comes back from its own saved data without {}. Its copies keep what "
+					+ "can be seen from outside and the object itself", id, known.lost);
+		}
+	}
+
+	/**
+	 * @param byLevel for a block entity: whether to try once more with the level known before the data is read
+	 * @return the first failure, if there was one
+	 */
+	@Nullable
+	private static Throwable prove(Known known, CompoundTag saved, boolean byLevel, Trial trial) {
 		Throwable[] failure = new Throwable[1];
 		if (known.proofs++ == 0) {
 			known.empty = ForeignCode.get(() -> trial.again(null, false), error -> {});
@@ -276,20 +338,11 @@ public final class ReloadProof {
 		known.needsLevel |= better;
 		List<Loss.Lost> best = better ? level : plain;
 		Verdict verdict = best == null ? Verdict.UNREADABLE : best.isEmpty() ? Verdict.WHOLE : Verdict.LOSSY;
-		if (verdict.compareTo(known.verdict) <= 0) {
-			return;
+		if (verdict.compareTo(known.verdict) > 0) {
+			known.verdict = verdict;
+			known.lost = best == null ? String.valueOf(failure[0]) : Loss.describe(best);
 		}
-		known.verdict = verdict;
-		if (best == null) {
-			known.lost = String.valueOf(failure[0]);
-			LogOnce.warn(LOGGER, type, "World history: {} cannot be read from its own saved data. Its copies keep what can be "
-					+ "seen from outside and the object itself", id, failure[0]);
-		}
-		else {
-			known.lost = Loss.describe(best);
-			LogOnce.warn(LOGGER, type, "World history: {} comes back from its own saved data without {}. Its copies keep what "
-					+ "can be seen from outside and the object itself", id, known.lost);
-		}
+		return failure[0];
 	}
 
 	// a trial object is another being, and the game itself forgets a motion that is too fast
@@ -299,6 +352,7 @@ public final class ReloadProof {
 		being.remove(Entity.ATTACHMENTS_NBT_KEY);
 		being.remove("UUID");
 		being.remove("Motion");
+		being.remove(EntityCopies.POSITION);
 		return being;
 	}
 

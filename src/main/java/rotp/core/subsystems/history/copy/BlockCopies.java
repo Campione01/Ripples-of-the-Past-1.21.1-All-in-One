@@ -48,8 +48,8 @@ public final class BlockCopies {
 
 	/** In a copy taken in parts: the contents seen from outside. A copy without it is whole. */
 	public static final String PARTS = JojoMod.MOD_ID + ":parts";
-	/** In the parts: the block entity could not be saved, its own data ends where it failed. */
-	private static final String PARTIAL = "partial";
+	/** In the parts: it could not be saved, its own data ends where it failed. */
+	static final String PARTIAL = "partial";
 	private static final String ATTACHMENTS = AttachmentHolder.ATTACHMENTS_NBT_KEY;
 	private static final String PERSISTENT = "NeoForgeData";
 	private static final String COMPONENTS = "components";
@@ -156,6 +156,10 @@ public final class BlockCopies {
 		return copy != null && copy.contains(PARTS, Tag.TAG_COMPOUND);
 	}
 
+	static boolean isPartial(CompoundTag copy) {
+		return copy.getCompound(PARTS).getBoolean(PARTIAL);
+	}
+
 	/** The object that belongs beside a copy just taken there; null for a copy that is whole. */
 	@Nullable
 	public static BlockEntity living(LevelChunk chunk, BlockPos pos, @Nullable CompoundTag copy) {
@@ -232,7 +236,7 @@ public final class BlockCopies {
 		if (known != null && known != present && copy.equals(take(known, place.registries(), place.alone()))) {
 			return new Made(known, false);
 		}
-		if (!parts.getBoolean(PARTIAL)) {
+		if (!isPartial(copy)) {
 			BlockEntity fresh = read(place, copy, type, needsLevel(place, copy, type));
 			if (fresh != null && place.alone()) {
 				return new Made(fresh, true);

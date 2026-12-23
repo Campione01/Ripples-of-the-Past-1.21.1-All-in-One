@@ -36,8 +36,6 @@ import net.minecraft.world.item.ItemStack;
 public final class EntityCopies {
 	private static final Logger LOGGER = LogUtils.getLogger();
 
-	/** In the parts: the being could not be saved, its own data ends where it failed. */
-	private static final String PARTIAL = "partial";
 	/** In the parts: its type cannot read what it saves. */
 	private static final String UNREADABLE = "unreadable";
 	/** In the parts: the game never saves the type. Whoever made it holds the object, so no other can stand in for it. */
@@ -45,7 +43,7 @@ public final class EntityCopies {
 	private static final String NO_PHYSICS = "no_physics";
 	private static final String ID = "id";
 	private static final String PASSENGERS = "Passengers";
-	private static final String POSITION = "Pos";
+	static final String POSITION = "Pos";
 	private static final String ATTACHMENTS = Entity.ATTACHMENTS_NBT_KEY;
 	private static final String PERSISTENT = "NeoForgeData";
 
@@ -99,7 +97,7 @@ public final class EntityCopies {
 			return copy;
 		}
 		CompoundTag parts = new CompoundTag();
-		flag(parts, PARTIAL, failure != null);
+		flag(parts, BlockCopies.PARTIAL, failure != null);
 		flag(parts, UNREADABLE, verdict == ReloadProof.Verdict.UNREADABLE);
 		flag(parts, NEVER_SAVED, neverSaved);
 		flag(parts, NO_PHYSICS, being.noPhysics);
@@ -143,7 +141,7 @@ public final class EntityCopies {
 	}
 
 	private static boolean readsItsData(CompoundTag copy) {
-		return !flag(copy, PARTIAL) && !flag(copy, UNREADABLE);
+		return !BlockCopies.isPartial(copy) && !flag(copy, UNREADABLE);
 	}
 
 	// ---- a new object

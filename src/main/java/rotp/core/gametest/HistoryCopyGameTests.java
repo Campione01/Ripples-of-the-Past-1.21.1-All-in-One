@@ -1,8 +1,11 @@
 package rotp.core.gametest;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,10 +31,13 @@ import rotp.core.gametest.HistoryDoubles.Box;
 import rotp.core.gametest.HistoryDoubles.BoxFault;
 import rotp.core.gametest.HistoryDoubles.Creature;
 import rotp.core.gametest.HistoryDoubles.CreatureFault;
+import rotp.core.subsystems.history.copy.HistorySurvey.Way;
 import rotp.core.subsystems.history.world.LoadedChunks;
 
+import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
@@ -55,6 +61,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.level.block.piston.PistonHeadBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -457,6 +464,37 @@ public final class HistoryCopyGameTests {
 		note(wrong, WorldCopies.takeEntity(pig).way() == CopyWay.WHOLE, "a pig is saved whole");
 		note(wrong, WorldCopies.takeEntity(helper.makeMockPlayer(GameType.SURVIVAL)) == null, "a player is taken as an entity");
 		helper.assertTrue(wrong.isEmpty(), wrong.toString());
+		helper.succeed();
+	}
+
+	// The table for whoever puts a pack together, through the command that writes it.
+	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "survey")
+	public static void theSurveyTellsHowEachTypeComesBack(GameTestHelper helper) throws Exception {
+		CommandSourceStack source = helper.getLevel().getServer().createCommandSourceStack().withLevel(helper.getLevel())
+				.withPosition(helper.absolutePos(new BlockPos(1, 2, 1)).getCenter()).withSuppressedOutput();
+		int looked = source.getServer().getCommands().getDispatcher().execute(JojoMod.MOD_ID + " history_survey", source);
+		Map<String, String[]> table = new HashMap<>();
+		for (String line : Files.readAllLines(Path.of("logs/jojo-history-survey.tsv"))) {
+			String[] cells = line.split("\t", -1);
+			table.put(cells[0] + " " + cells[2], cells);
+		}
+		helper.assertTrue(looked == BuiltInRegistries.BLOCK_ENTITY_TYPE.size() + BuiltInRegistries.ENTITY_TYPE.size()
+				&& table.size() == looked + 1, "not every type has its line: " + looked + ", " + table.size());
+		Map<BoxFault, String> boxes = Map.of(BoxFault.NONE, "1", BoxFault.NEEDS_LEVEL, "1", BoxFault.FORGETS_CONTENTS, "2",
+				BoxFault.SAVING_THROWS, "3", BoxFault.SAVES_NOTHING, "3", BoxFault.LOADING_THROWS, "3");
+		Map<CreatureFault, String> creatures = Map.of(CreatureFault.SAVING_THROWS, "3", CreatureFault.LOADING_THROWS, "3",
+				CreatureFault.NEVER_SAVED, "3");
+		List<String> wrong = new ArrayList<>();
+		boxes.forEach((fault, way) -> note(wrong,
+				table.get("block " + BlockEntityType.getKey(HistoryDoubles.boxType(fault)))[3].startsWith(way), fault + " is not way " + way));
+		creatures.forEach((fault, way) -> note(wrong,
+				table.get("being " + EntityType.getKey(HistoryDoubles.creature(fault)))[3].startsWith(way), fault + " is not way " + way));
+		// a type without a saved form is its maker's, and of a player none is made; every other trusted one has to be whole
+		table.values().stream().filter(cells -> cells[4].equals("yes") && !cells[3].equals(Way.MAKER.text())
+				&& !(cells[3].equals(Way.NONE.text()) && cells[2].equals("minecraft:player"))).forEach(cells -> note(wrong,
+						cells[5].startsWith("whole") && cells[7].isEmpty(),
+						cells[2] + " is trusted without reason: " + cells[5] + ", a new one lacks " + cells[7]));
+		helper.assertTrue(wrong.isEmpty(), wrong.size() + " wrong, the first: " + wrong.stream().limit(4).toList());
 		helper.succeed();
 	}
 

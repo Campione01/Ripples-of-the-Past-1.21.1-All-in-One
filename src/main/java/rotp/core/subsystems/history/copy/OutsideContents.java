@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.ObjIntConsumer;
@@ -38,10 +39,13 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.vehicle.ContainerEntity;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ItemStackLinkedSet;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.material.Fluids;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.energy.EnergyStorage;
 import net.neoforged.neoforge.energy.IEnergyStorage;
@@ -86,6 +90,11 @@ public final class OutsideContents {
 	private static final int MAX_SLOTS = 65_536;
 	/** Energy handlers may take a little at a time. */
 	private static final int MAX_ENERGY_STEPS = 4096;
+
+	/** For a look at a type: one of these goes into most kinds of slots. */
+	private static final List<Item> PROBES = List.of(Items.COBBLESTONE, Items.IRON_INGOT, Items.COAL, Items.WHEAT,
+			Items.WATER_BUCKET, Items.PAPER, Items.IRON_PICKAXE, Items.REDSTONE);
+	private static final int MAX_PROBED_SLOTS = 64;
 
 	/** What could not be made equal. */
 	static final class Rest {
@@ -377,6 +386,66 @@ public final class OutsideContents {
 		}
 		most.forEach((stack, count) -> visit.accept((CompoundTag) stack, count));
 		return !most.isEmpty();
+	}
+
+	/** For a table: what the first parts show and the second do not. */
+	static String missing(CompoundTag parts, CompoundTag again, HolderLookup.Provider registries) {
+		List<String> missing = new ArrayList<>();
+		for (ItemStack stack : beyond(items(parts, registries, false), items(again, registries, false))) {
+			missing.add(stack.toString());
+		}
+		for (String kind : List.of(FLUIDS, ENERGY)) {
+			if (!Objects.equals(parts.get(kind), again.get(kind))) {
+				missing.add(kind);
+			}
+		}
+		return String.join(", ", missing);
+	}
+
+	/** For a look at a type: gives it something of everything it takes. */
+	static void fill(BlockEntity block) {
+		fill(new OfBlock(block), PROBES);
+	}
+
+	/** A horse takes anything for a saddle and forgets all but a saddle. */
+	static void fill(Entity being) {
+		List<Item> probes = new ArrayList<>(PROBES);
+		probes.addFirst(Items.SADDLE);
+		fill(new OfBeing(being), probes);
+	}
+
+	private static void fill(Outside outside, List<Item> probes) {
+		// a chest shows no places from a side while it does not stand in the world
+		Consumer<Throwable> failed = failure -> LOGGER.debug("World history: {} did not take all it was given for a look at it: {}",
+				outside.id(), failure.toString());
+		for (int side = EQUIPMENT; side <= Direction.values().length; side++) {
+			int from = side;
+			ForeignCode.run(() -> {
+				IItemHandler items = itemView(outside, from);
+				for (int slot = 0; items != null && slot < Math.min(items.getSlots(), MAX_PROBED_SLOTS); slot++) {
+					for (Item probe : probes) {
+						if (!items.getStackInSlot(slot).isEmpty() || putIn(items, slot, new ItemStack(probe), 2) > 0) {
+							break;
+						}
+					}
+				}
+			}, failed);
+			if (side < NO_SIDE) {
+				continue;
+			}
+			ForeignCode.run(() -> {
+				IFluidHandler fluids = outside.fluids(direction(from));
+				if (fluids != null && fluids.fill(new FluidStack(Fluids.WATER, 500), IFluidHandler.FluidAction.EXECUTE) == 0) {
+					fluids.fill(new FluidStack(Fluids.LAVA, 500), IFluidHandler.FluidAction.EXECUTE);
+				}
+			}, failed);
+			ForeignCode.run(() -> {
+				IEnergyStorage energy = outside.energy(direction(from));
+				if (energy != null) {
+					energy.receiveEnergy(500, false);
+				}
+			}, failed);
+		}
 	}
 
 	/** The protected items in the parts of a copy that are not among those already known from its own data. */
