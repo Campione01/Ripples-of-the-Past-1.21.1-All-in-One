@@ -1598,8 +1598,6 @@
   "ripples_hud.hotbar_switch": "(Mantén %s y presiona un número)",
   "ripples_hud.hotbar_switch.scroll": "(Mantén %s y presiona un número o usa la rueda)",
   "ripples_hud.hotbar_switch.wheel": "(Mantén %s para elegir)",
-  "ripples_hud.temporal.cancels_left": "%1$s: %2$s (quedan %3$s)",
-  "ripples_hud.temporal.stored": "%1$s: %2$s (%3$s s guardados)",
   "jojo_ripples.class.stand": "Stand: %s",
   "jojo_ripples.class.player_power": "Poder del personaje: %s",
   "power.jojo_ripples.hamon": "Hamon",

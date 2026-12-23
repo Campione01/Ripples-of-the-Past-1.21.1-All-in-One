@@ -23,6 +23,7 @@ public final class SkillBarExtraRowSmokeTest {
 		verifyInputWiring();
 		verifyHudWiring();
 		verifyApiStaysOffTheClient();
+		WheelRingSmokeTest.run();
 		System.out.println("Skill bar extra row smoke test passed");
 	}
 

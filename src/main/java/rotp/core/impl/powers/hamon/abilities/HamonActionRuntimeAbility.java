@@ -135,7 +135,7 @@ public class HamonActionRuntimeAbility extends EntityActionAbility {
 		if (hamon.isMeditating()) {
 			return ConditionCheck.NEGATIVE;
 		}
-		if (hamon.isAbilityOnCooldown(name())) {
+		if (isRefusedByCooldown(hamon.isAbilityOnCooldown(name()))) {
 			// 1.16 PowerBaseImpl.checkRequirements: a move on cooldown is refused without a message
 			return ConditionCheck.NEGATIVE;
 		}

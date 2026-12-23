@@ -90,7 +90,7 @@ public record ClStandClickPacket(
 					player.isSpectator(),
 					standEntity != null && standEntity.isAlive(),
 					standEntity != null && standEntity.isManuallyControlled(),
-					ServerSideLivingClick.isEntityHoldingAnItem(standEntity),
+					!StandItemUse.itemForRightClick(standEntity).isEmpty(),
 					isUnsummoning(standEntity))) {
 				return;
 			}

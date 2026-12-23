@@ -42,12 +42,45 @@ public final class AlphaMultiBufferSource implements MultiBufferSource {
 	}
 
 	private RenderType alphaCompatibleRenderType(RenderType renderType) {
-		if (alphaMultiplier < 1.0F && (renderType == Sheets.solidBlockSheet()
+		return alphaMultiplier < 1.0F && isItemSheet(renderType) ? ModRenderTypes.standTranslucent(TextureAtlas.LOCATION_BLOCKS) : renderType;
+	}
+
+	private static boolean isItemSheet(RenderType renderType) {
+		return renderType == Sheets.solidBlockSheet()
 				|| renderType == Sheets.cutoutBlockSheet()
 				|| renderType == Sheets.translucentItemSheet()
-				|| renderType == Sheets.translucentCullBlockSheet())) {
-			return ModRenderTypes.standTranslucent(TextureAtlas.LOCATION_BLOCKS);
+				|| renderType == Sheets.translucentCullBlockSheet();
+	}
+
+	/**
+	 * For copies of an item that are drawn one after another, each at an opacity of its own: what they draw from the item
+	 * sheets is one surface, where {@link #wrap} would make a surface for each.
+	 */
+	public static final class FadingCopies implements MultiBufferSource {
+		private final MultiBufferSource source;
+		private float alphaMultiplier = 1.0F;
+		@Nullable private VertexConsumer itemSheets;
+
+		public FadingCopies(MultiBufferSource source) {
+			this.source = source;
 		}
-		return renderType;
+
+		/** Begins the next copy. */
+		public void next(float alphaMultiplier) {
+			this.alphaMultiplier = alphaMultiplier;
+		}
+
+		@Override
+		public VertexConsumer getBuffer(RenderType renderType) {
+			if (!isItemSheet(renderType)) {
+				// asking the source for another type may end the shared one
+				itemSheets = null;
+				return new AlphaVertexConsumer(source.getBuffer(renderType), alphaMultiplier);
+			}
+			if (itemSheets == null) {
+				itemSheets = source.getBuffer(ModRenderTypes.standTranslucent(TextureAtlas.LOCATION_BLOCKS));
+			}
+			return new AlphaVertexConsumer(itemSheets, alphaMultiplier);
+		}
 	}
 }

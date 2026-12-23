@@ -9,6 +9,7 @@ import javax.annotation.Nullable;
 
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModEntityTypes;
+import rotp.core.subsystems.scale.BodyScaleMath;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.util.functions.DamageUtil;
@@ -344,8 +345,8 @@ public class SpaceRipperStingyEyesEntity extends ModdedProjectileEntity {
 		super.readAdditionalSaveData(nbt);
 		setLength(nbt.getFloat("Length"));
 		rightEye = nbt.getBoolean("IsRightEye");
-		beamRangeScale = nbt.contains("BeamRangeScale") ? nbt.getFloat("BeamRangeScale") : 1.0F;
-		beamDamageScale = nbt.contains("BeamDamageScale") ? nbt.getFloat("BeamDamageScale") : 1.0F;
+		beamRangeScale = BodyScaleMath.readScale(nbt.getFloat("BeamRangeScale"));
+		beamDamageScale = BodyScaleMath.readScale(nbt.getFloat("BeamDamageScale"));
 		setBoundToOwner(!nbt.contains("BoundToOwner") || nbt.getBoolean("BoundToOwner"));
 		entityData.set(RETRACTING, nbt.getBoolean("IsRetracting"));
 		if (nbt.contains("DetachedOriginX")) {

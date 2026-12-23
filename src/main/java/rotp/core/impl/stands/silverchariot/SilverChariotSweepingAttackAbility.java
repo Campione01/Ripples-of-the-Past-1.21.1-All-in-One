@@ -1,9 +1,13 @@
 package rotp.core.impl.stands.silverchariot;
 
+import javax.annotation.Nullable;
+
 import rotp.core.api.entity.TargetContact;
 import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.stand.StandBlow;
 import rotp.core.api.stand.StandSkillWalls;
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.api.stand.StandWeaponProfiles;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.customobjects.DamageSourceModified;
@@ -28,11 +32,13 @@ import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.impl.stands._entitybase.StandEntityBarrageAbility;
 import rotp.core.impl.stands._entitybase.StandEntityHeavyPunchAbility;
 import rotp.core.powersystem.standpower.StandSpecials;
+import rotp.core.powersystem.standpower.entity.StandWeaponHands;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -92,15 +98,15 @@ public class SilverChariotSweepingAttackAbility extends StandEntityAbility {
 		if (!check.isPositive()) {
 			return check;
 		}
-		if (lacksRapier(context)) {
+		if (lacksBlade(context)) {
 			return ConditionCheck.createNegative("chariot_rapier");
 		}
 		return check;
 	}
 
-	private static boolean lacksRapier(Power<?> context) {
+	private static boolean lacksBlade(Power<?> context) {
 		// Client-aware: the HUD greys the move from the Stand's synced flag
-		return !SilverChariotState.hasRapier(PowerClass.STAND.cast(context));
+		return !SilverChariotState.hasBlade(PowerClass.STAND.cast(context));
 	}
 
 	public static class SweepingStrike extends EntityActionInstance {
@@ -114,6 +120,12 @@ public class SilverChariotSweepingAttackAbility extends StandEntityAbility {
 
 		public SweepingStrike(EntityActionType ability) {
 			super(ability);
+		}
+
+		@Override
+		@Nullable
+		public InteractionHand getStrikingHand() {
+			return getPerformer() instanceof StandEntity stand ? StandWeaponHands.silverChariotCut(stand) : null;
 		}
 
 		@Override
@@ -174,7 +186,8 @@ public class SilverChariotSweepingAttackAbility extends StandEntityAbility {
 			}
 			lookXZ = lookXZ.normalize();
 			level.playLocalSound(stand.getX(), stand.getEyeY(), stand.getZ(),
-					ClientsideSoundsHelper.withStandSkin(ModSoundEvents.SILVER_CHARIOT_SWEEP_HEAVY.get(), stand),
+					ClientsideSoundsHelper.withStandSkin(StandWeaponHands.swingSound(stand, StandBlow.HEAVY, getStrikingHand(),
+							ModSoundEvents.SILVER_CHARIOT_SWEEP_HEAVY.get()), stand),
 					stand.getSoundSource(), 1.0F, 1.0F, false);
 			float size = StandUserSize.of(stand).visualScale();
 			level.addParticle(ParticleTypes.SWEEP_ATTACK,
@@ -195,11 +208,11 @@ public class SilverChariotSweepingAttackAbility extends StandEntityAbility {
 			if (user == null) {
 				return;
 			}
-			SilverChariotState state = SilverChariotState.get(user);
-			if (state != null && !state.hasRapier()) {
+			if (!(getPerformer() instanceof StandEntity stand)) {
 				return;
 			}
-			if (!(getPerformer() instanceof StandEntity stand)) {
+			SilverChariotState state = SilverChariotState.get(user);
+			if (state != null && !state.hasRapier() && StandWeaponProfiles.held(stand) == null) {
 				return;
 			}
 			Vec3 lookVec = stand.getLookAngle();
@@ -223,6 +236,7 @@ public class SilverChariotSweepingAttackAbility extends StandEntityAbility {
 			AABB area = stand.getBoundingBox().inflate(reach, 0.0, reach);
 			boolean wallsHide = StandSkillWalls.wallsHideEntities(level, this);
 			boolean burningAtStart = stand.isSilverChariotRapierOnFire();
+			boolean struck = false;
 			for (TargetContact hit : TargetContacts.partContacts(level, area, stand.position(),
 					(contact, owner) -> owner instanceof LivingEntity living && living != user && living != stand
 							&& !living.isSpectator() && living.isAlive() && contact.isPickable() && stand.canAttack(living)
@@ -238,6 +252,10 @@ public class SilverChariotSweepingAttackAbility extends StandEntityAbility {
 				((DamageSourceModified) dmgSource).jojo_ripples$modifyKnockback(1F, 1);
 				((DamageSourceModified) dmgSource).jojo_ripples$setStandInvulTicks(10);
 				if (standEntityAttack(stand, hit.contact(), dmgSource, dmgAmount)) {
+					if (!struck) {
+						StandWeaponHands.playHitSound(stand, StandBlow.HEAVY, getStrikingHand(), hit.contact().getBoundingBox().getCenter());
+						struck = true;
+					}
 					SilverChariotDashAttackAbility.afterHeavyHit(stand, hit.owner());
 				}
 			}

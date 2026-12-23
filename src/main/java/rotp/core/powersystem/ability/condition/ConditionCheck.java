@@ -14,6 +14,7 @@ public class ConditionCheck {
 	private final boolean positive;
 	private final Component warning;
 	private final boolean continueHold;
+	private final boolean cooldownOnly;
 	
 	public static final ConditionCheck POSITIVE = new ConditionCheck(true, null, false);
 	public static final ConditionCheck NEGATIVE = new ConditionCheck(false, null, false);
@@ -49,9 +50,14 @@ public class ConditionCheck {
 	}
 	
 	private ConditionCheck(boolean positive, Component warning, boolean continueHold) {
+		this(positive, warning, continueHold, false);
+	}
+
+	private ConditionCheck(boolean positive, Component warning, boolean continueHold, boolean cooldownOnly) {
 		this.positive = positive;
 		this.warning = warning;
 		this.continueHold = continueHold;
+		this.cooldownOnly = cooldownOnly;
 	}
 	
 	public boolean isPositive() {
@@ -68,11 +74,24 @@ public class ConditionCheck {
 	}
 
 	public ConditionCheck setContinueHold(boolean continueHold) {
-		return new ConditionCheck(positive, warning, continueHold);
+		return new ConditionCheck(positive, warning, continueHold, cooldownOnly);
 	}
 
 	public boolean shouldContinueHold() {
 		return !positive && continueHold;
+	}
+
+	/** The same refusal, known to have the ability's own cooldown for its one reason. */
+	public ConditionCheck asCooldownOnly() {
+		return positive || cooldownOnly ? this : new ConditionCheck(false, warning, continueHold, true);
+	}
+
+	/**
+	 * Whether only the ability's own cooldown refuses it. Told on the client for its own player alone, where the ability is
+	 * drawn ({@link Ability#onConditionCheck}); false anywhere else.
+	 */
+	public boolean isCooldownOnly() {
+		return cooldownOnly;
 	}
 	
 	/**

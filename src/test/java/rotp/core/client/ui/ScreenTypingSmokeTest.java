@@ -190,6 +190,20 @@ public final class ScreenTypingSmokeTest {
 		key(back, InputConstants.PRESS);
 		tick();
 		require(back.isDown(), "a key pressed after the field let go of the focus goes up");
+
+		KeyMapping other = client.options.keyUp;
+		KeyMapping forward = new KeyMapping("test.walk", GLFW.GLFW_KEY_W, "test");
+		set(Options.class, client.options, "keyUp", forward);
+		press(forward);
+		require(movement().up, "he does not walk with the screen open");
+		screen.setFocused(screen.field);
+		tick();
+		Input typing = movement();
+		require(!typing.up && typing.forwardImpulse == 0 && !forward.isDown(), "he walks on while he types, the key still held");
+		screen.setFocused(null);
+		require(movement().up, "the key still held after the field let go of the focus does nothing");
+		release(forward);
+		set(Options.class, client.options, "keyUp", other);
 		client.screen = null;
 	}
 
@@ -415,6 +429,7 @@ public final class ScreenTypingSmokeTest {
 			chat.setFocused(chat.field);
 			client.screen = chat;
 			require(!handler.isVariationKeyHeld(), "Ctrl still down as the chat opens is the Variation key");
+			require(handler.getShownModifiers().equals(VariationKey.HeldModifiers.NONE), "the skill bar shows its Variation row in the chat");
 			keyboard.release(GLFW.GLFW_KEY_LEFT_CONTROL);
 			for (Screen texts : List.of(chat, new Sign())) {
 				client.screen = texts;
@@ -423,6 +438,7 @@ public final class ScreenTypingSmokeTest {
 						+ " (Ctrl+A) is the Variation key");
 				client.screen = null;
 				require(handler.isVariationKeyHeld(), "Ctrl still down after the screen closed is no Variation key");
+				require(handler.getShownModifiers().variationHeld(), "the skill bar shows no Variation row once the screen is closed");
 				keyboard.release(GLFW.GLFW_KEY_LEFT_CONTROL);
 				require(!handler.isVariationKeyHeld(), "the Variation key stays held after its release");
 			}
@@ -431,7 +447,7 @@ public final class ScreenTypingSmokeTest {
 			EditBox name = anvil.add(field());
 			client.screen = anvil;
 			keyboard.press(GLFW.GLFW_KEY_LEFT_CONTROL, 0);
-			require(handler.isVariationKeyHeld(), "the Variation key does nothing over a container");
+			require(handler.isVariationKeyHeld() && handler.getShownModifiers().variationHeld(), "the Variation key does nothing over a container");
 			anvil.setFocused(name);
 			require(!handler.isVariationKeyHeld(), "Ctrl held for the text of a container's field is the Variation key");
 			anvil.setFocused(null);

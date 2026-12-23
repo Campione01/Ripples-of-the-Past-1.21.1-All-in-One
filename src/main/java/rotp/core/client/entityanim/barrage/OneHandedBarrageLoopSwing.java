@@ -29,7 +29,8 @@ public class OneHandedBarrageLoopSwing extends TwoHandedBarrageLoopSwing {
 			float hits = swings.barrageSwingsPerSecond / 20F * Math.min(loop - lastLoop, 1) * LOOP_LEN;
 			int swingsToAdd = MathUtil.fractionRandomInc(hits);
 			if (swingsToAdd > 0) {
-				HumanoidArm side = getMainBarrageArm(entity);
+				HumanoidArm side = swings.onlyArm != null ? swings.onlyArm : getMainBarrageArm(entity);
+				if (swings.bothArms && entity.getRandom().nextBoolean()) side = side.getOpposite();
 				double maxOffset = 1 - swings.barragePrecision / 40;
 
 				for (int i = 0; i < swingsToAdd; i++) {
@@ -38,6 +39,7 @@ public class OneHandedBarrageLoopSwing extends TwoHandedBarrageLoopSwing {
 					float addTime = animTimeSecs - animTimeSecs % LOOP_LEN;
 					swings.barrageSwings.add(new OneHandedBarrageLoopSwing(
 							barrageAnim, entity, f, side, maxOffset, addTime));
+					if (swings.bothArms) side = side.getOpposite();
 				}
 			}
 		}

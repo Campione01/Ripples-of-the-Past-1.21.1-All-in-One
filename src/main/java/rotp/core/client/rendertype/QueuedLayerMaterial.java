@@ -36,9 +36,11 @@ final class QueuedLayerMaterial extends RenderType {
 		/** Opaque whatever its alpha is; in the queue it fades with the part it lies on. */
 		CUT_OUT,
 		/** Light added to what it lies on. */
-		LIGHT;
+		LIGHT,
+		/** An enchantment's glint, only on the very surface of the piece drawn before it (ModRenderTypes.layerGlint). */
+		GLINT;
 
-		/** By vanilla's names, which the core's own types keep; null for a type the queue cannot draw. */
+		/** By vanilla's names, which the core's own types keep; null for a type that is not queued by itself. */
 		@Nullable
 		static Blend of(RenderType layer) {
 			if (layer.format() != DefaultVertexFormat.NEW_ENTITY) {
@@ -60,7 +62,8 @@ final class QueuedLayerMaterial extends RenderType {
 
 	/** @param inQueue false for the draw the queue does not take, which goes into the Stand target with everything else of a Stand */
 	QueuedLayerMaterial(RenderType layer, Blend blend, boolean inQueue) {
-		super(JojoMod.MOD_ID + ":queued_layer_" + layer.name, layer.format(), layer.mode(), layer.bufferSize(),
+		// A glint's own format has no colour, and the queue fades it by that.
+		super(JojoMod.MOD_ID + ":queued_layer_" + layer.name, DefaultVertexFormat.NEW_ENTITY, layer.mode(), layer.bufferSize(),
 				layer.affectsCrumbling(), true, () -> {}, () -> {});
 		this.layer = layer;
 		this.blend = blend;
@@ -68,7 +71,7 @@ final class QueuedLayerMaterial extends RenderType {
 	}
 
 	boolean isLight() {
-		return blend == Blend.LIGHT;
+		return blend == Blend.LIGHT || blend == Blend.GLINT;
 	}
 
 	@Override
@@ -82,6 +85,8 @@ final class QueuedLayerMaterial extends RenderType {
 				CustomRenderType.SKIN_OVERLAY_DEPTH_BIAS.setupRenderState();
 			}
 			case LIGHT -> LIGHT_TRANSPARENCY.setupRenderState();
+			// The bias of the piece it must lie on; the glint's own blending leaves the coverage alone.
+			case GLINT -> CustomRenderType.SKIN_OVERLAY_DEPTH_BIAS.setupRenderState();
 		}
 		if (!inQueue) {
 			ModRenderTypes.bindStandTranslucencyTarget();
@@ -101,6 +106,7 @@ final class QueuedLayerMaterial extends RenderType {
 				TRANSLUCENT_TRANSPARENCY.clearRenderState();
 			}
 			case LIGHT -> LIGHT_TRANSPARENCY.clearRenderState();
+			case GLINT -> CustomRenderType.SKIN_OVERLAY_DEPTH_BIAS.clearRenderState();
 		}
 		layer.clearRenderState();
 	}

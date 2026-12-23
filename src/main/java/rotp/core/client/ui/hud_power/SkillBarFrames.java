@@ -1,55 +1,70 @@
 package rotp.core.client.ui.hud_power;
 
+import javax.annotation.Nullable;
+
+import rotp.core.api.skillbar.SkillBarExtraRow;
+
 /**
- * Which R775 frame a slot of the HUD's skill bar shows (the default look; the classic one keeps ROTP's hotbar sprite and
- * flat fills), and the bar's two pulses. Kept free of client classes for the tests.
+ * Which rim a slot of the HUD's skill bar shows in the R775 look (the classic one keeps ROTP's hotbar sprites and flat
+ * fills), and the bar's two pulses. Kept free of client classes for the tests.
  */
 public final class SkillBarFrames {
-	/** The held-ready ring, its rim and corner pins lit every other beat: two frames of 4 ticks. */
-	public static final long HELD_PULSE_MILLIS = 200L;
-	/** The pick pulse on the picked slot's outline while the bar selects: 0xFF, 0xAA, 0x55, then off, in 10 ticks. */
-	public static final float PICK_PULSE_TICKS = 10.0F;
-	private static final int[] PICK_PULSE_ALPHA = { 0xFF, 0xAA, 0x55, 0 };
+	/** The held-ready rim is lit every other beat. */
+	public static final long HELD_PULSE_MILLIS = 300L;
+	/** While the bar selects, the chosen slot's gold goes down and up again in these steps of brightness. */
+	public static final float CHOSEN_PULSE_TICKS = 20.0F;
+	private static final int[] CHOSEN_PULSE_LIGHT = { 0xFF, 0xE0, 0xC4, 0xE0 };
 
 	private SkillBarFrames() {}
 
-	/** A slot's 20 px frame: a locked slot's first, then what it is doing, then whether it can be used now. */
-	public static SlotFrameAtlas.Frame slotFrame(boolean locked, boolean heldReady, boolean recalled, boolean usable, boolean cooling,
-			boolean lit) {
+	/** A slot's rim: a locked slot's first, then what it is doing, then whether it can be used now; null at rest. */
+	@Nullable
+	public static SkillSprite rim(boolean locked, boolean heldReady, boolean pressed, boolean recalled, boolean active,
+			boolean usable, boolean lit) {
 		if (locked) {
-			return SlotFrameAtlas.Frame.LOCKED;
+			return SkillSprite.LOCKED;
 		}
 		if (heldReady) {
-			return lit ? SlotFrameAtlas.Frame.HELD_LIT : SlotFrameAtlas.Frame.HELD;
+			return lit ? SkillSprite.HELD_LIT : SkillSprite.HELD;
+		}
+		if (pressed) {
+			return SkillSprite.PRESSED;
 		}
 		if (recalled) {
-			return SlotFrameAtlas.Frame.RECALLED;
+			return SkillSprite.RECALLED;
 		}
-		if (!usable) {
-			return SlotFrameAtlas.Frame.UNUSABLE;
+		if (active) {
+			return SkillSprite.ACTIVE;
 		}
-		return cooling ? SlotFrameAtlas.Frame.COOLDOWN : SlotFrameAtlas.Frame.NORMAL;
+		return usable ? null : SkillSprite.UNUSABLE;
 	}
 
-	/** The picked slot's 22 px ring: green while held ready, the neutral one for an add-on's tint, else gold. */
-	public static SlotFrameAtlas.Frame pickFrame(boolean heldReady, boolean tinted, boolean lit) {
-		if (heldReady) {
-			return lit ? SlotFrameAtlas.Frame.PICKED_HELD_LIT : SlotFrameAtlas.Frame.PICKED_HELD;
-		}
-		return tinted ? SlotFrameAtlas.Frame.PICKED_TINT : SlotFrameAtlas.Frame.PICKED;
+	/** Whether a slot of an add-on's row is drawn usable: one that cools says so by its icon's grey rows alone. */
+	public static boolean extraSlotUsable(SkillBarExtraRow.Slot slot) {
+		return slot.usable() || slot.cooldown() > 0;
 	}
 
-	/** The pick pulse's alpha this many ticks after the bar began to select. */
-	public static int pickPulseAlpha(float ticks) {
-		float phase = ticks % PICK_PULSE_TICKS;
-		if (phase < 0) {
-			phase += PICK_PULSE_TICKS;
-		}
-		int step = (int) (phase * PICK_PULSE_ALPHA.length / PICK_PULSE_TICKS);
-		return PICK_PULSE_ALPHA[Math.min(step, PICK_PULSE_ALPHA.length - 1)];
+	/** Two slots share the frame between them: the rim of one that does something lies over that of one that cannot. */
+	public static boolean liesOver(SkillSprite rim) {
+		return rim != SkillSprite.LOCKED && rim != SkillSprite.UNUSABLE;
 	}
 
-	/** Whether the held-ready rim and pins are lit at this time. */
+	/** What the chosen slot's gold frame hides of its rim, as it is drawn over that frame; null for nothing. */
+	@Nullable
+	public static SkillSprite overChosen(@Nullable SkillSprite rim) {
+		if (rim == SkillSprite.HELD || rim == SkillSprite.HELD_LIT) {
+			return rim;
+		}
+		return rim == SkillSprite.ACTIVE ? SkillSprite.LAMP_ACTIVE : rim == SkillSprite.RECALLED ? SkillSprite.LAMP_RECALLED : null;
+	}
+
+	/** The chosen frame's ARGB tint this many ticks after the bar began to select. */
+	public static int chosenPulse(float ticks) {
+		int step = (int) Math.floor(ticks * CHOSEN_PULSE_LIGHT.length / CHOSEN_PULSE_TICKS);
+		return 0xFF000000 | CHOSEN_PULSE_LIGHT[Math.floorMod(step, CHOSEN_PULSE_LIGHT.length)] * 0x010101;
+	}
+
+	/** Whether the held-ready rim is lit at this time. */
 	public static boolean heldLit(long millis) {
 		return millis / HELD_PULSE_MILLIS % 2 == 1;
 	}

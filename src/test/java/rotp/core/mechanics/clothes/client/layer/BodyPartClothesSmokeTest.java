@@ -23,6 +23,7 @@ import rotp.core.client.rendertype.ModRenderTypes;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.mechanics.clothes.EntityClothesInventory;
 import rotp.core.mechanics.clothes.itemdata.ClothesSlotType;
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
@@ -87,6 +88,7 @@ public final class BodyPartClothesSmokeTest {
 		fadeWithThePart(faults);
 		lieOverThePart(faults);
 		layersLieOverThePart(faults);
+		swirlsKeepTheirTypes(faults);
 		sources(faults);
 		if (!faults.isEmpty()) {
 			throw new AssertionError(faults.size() + " faults:\n" + String.join("\n", faults));
@@ -302,7 +304,7 @@ public final class BodyPartClothesSmokeTest {
 								&& (int) queued(type, "emissionOrder") == (int) queued(limb, "emissionOrder") + i + 1,
 						"[layers] " + layer.what + " must be drawn in the part's group, after it and in the layers' order");
 				RenderType material = (RenderType) queued(type, "surfaceMaterial");
-				check(faults, queued(material, "layer") == layer.type && queued(type, "shadowMaterial") == layer.type
+				check(faults, own(queued(material, "layer")) == layer.type && own(queued(type, "shadowMaterial")) == layer.type
 								&& queued(material, "blend").toString().equals(layer.blend),
 						"[layers] " + layer.what + " must keep its own look and shadow, and blend as " + layer.blend);
 			}
@@ -318,6 +320,48 @@ public final class BodyPartClothesSmokeTest {
 		catch (ReflectiveOperationException error) {
 			faults.add("[layers] cannot read the queue's order: " + error);
 		}
+	}
+
+	/** A swirl is a new type at every use; what the queue draws it in must not be, or each would leave a vertex buffer behind. */
+	private static void swirlsKeepTheirTypes(List<String> faults) {
+		ResourceLocation texture = ResourceLocation.fromNamespaceAndPath("smoke", "textures/layer.png");
+		List<RenderType> drawn = new ArrayList<>();
+		MultiBufferSource buffers = AlphaMultiBufferSource.wrap(type -> {
+			drawn.add(type);
+			return new Recorder();
+		}, 0.75F);
+		RenderSystem.initRenderThread();
+		try {
+			AskedWearer wearer = allocate(AskedWearer.class);
+			List<RenderType> before = List.of();
+			for (int frame = 0; frame < 3; frame++) {
+				List<RenderType> asked = List.of(CustomRenderType.skinOverlaySwirl(texture, frame * 0.1F, 0.0F),
+						CustomRenderType.skinOverlaySwirl(texture, 0.0F, frame * 0.1F));
+				wearer.asked = () -> asked.forEach(buffers::getBuffer);
+				ModRenderTypes.beginSurfaceFrame();
+				drawn.clear();
+				buffers.getBuffer(ModRenderTypes.standTranslucent(texture));
+				BodyPartLayers.render(wearer, BodyPartLayers.Part.RIGHT_LEG, new PoseStack(), buffers, LIGHT, OVERLAY, COLOR, 0.0F);
+				List<RenderType> swirls = List.copyOf(drawn.subList(1, drawn.size()));
+				check(faults, swirls.size() == 2 && swirls.get(0) != swirls.get(1), "[swirl] each swirl of a frame needs a type of its own");
+				for (int i = 0; i < swirls.size(); i++) {
+					check(faults, own(queued((RenderType) queued(swirls.get(i), "surfaceMaterial"), "layer")) == asked.get(i)
+									&& own(queued((RenderType) queued(swirls.get(i), "fallbackMaterial"), "layer")) == asked.get(i)
+									&& own(queued(swirls.get(i), "shadowMaterial")) == asked.get(i),
+							"[swirl] swirl " + i + " of frame " + frame + " must be drawn as the one asked for in that frame");
+				}
+				check(faults, frame == 0 || swirls.equals(before), "[swirl] frame " + frame + " must draw its swirls in the types of the last");
+				before = swirls;
+			}
+		}
+		catch (ReflectiveOperationException error) {
+			faults.add("[swirl] cannot read what a swirl is drawn in: " + error);
+		}
+	}
+
+	/** The type a layer is drawn with; what is kept over the frames for swirls stands for the one of this use. */
+	private static Object own(Object layer) throws ReflectiveOperationException {
+		return layer.getClass().getSimpleName().equals("SwirlSlot") ? queued((RenderType) layer, "swirl") : layer;
 	}
 
 	private static Object queued(RenderType type, String field) throws ReflectiveOperationException {

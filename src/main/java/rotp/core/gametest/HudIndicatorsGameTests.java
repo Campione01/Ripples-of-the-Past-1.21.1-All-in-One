@@ -142,12 +142,13 @@ public final class HudIndicatorsGameTests {
 		helper.assertTrue(calls(codeRefs(helper, HUD, "tickHamonNoEnergyFeedback"), HUD + "$AbilityHud.tickBarMotion("),
 				"The HUD tick no longer moves the bars' motion cues");
 		Set<String> render = codeRefs(helper, HUD + "$Stamina", "renderElement");
-		helper.assertTrue(render.contains(HUD + "$Stamina.debuffHighlightTicks:I"), "The stamina bar no longer reads the flash ticks");
-		// R775 look: the 1.16 pulse in three steps on the bar's rims and its icon's socket, not a red box over the fill
-		helper.assertTrue(calls(render, "rotp/core/client/util/functions/ClientUtil.getHighlightAlpha(")
-				&& calls(render, BARS + "BarMotion.alertStep(") && calls(render, BARS + "BarLook.alert(")
-				&& calls(render, BARS + "SteelBars.renderStyled(") && calls(render, BARS + "SteelBars.renderSocket("),
-				"The stamina bar no longer pulses its alert rims and socket");
+		// R775 look: low stamina turns the bar's rim, emblem and end piece red, with no flash over the fill
+		helper.assertTrue(calls(render, BARS + "BarLook.low(") && calls(render, HUD + ".renderBar(")
+				&& calls(codeRefs(helper, HUD, "renderBar"), BARS + "AbilityBars.render("),
+				"The stamina bar no longer shows that it is low");
+		Set<String> hamon = codeRefs(helper, HUD + "$HamonEnergy", "renderElement");
+		helper.assertTrue(calls(hamon, BARS + "BarMotion.flashLit(") && calls(hamon, BARS + "BarLook.alert("),
+				"The Hamon bar no longer pulses when an ability lacks energy");
 		// the classic look keeps ROTP's pulse: a red box over the fill, under the scale
 		helper.assertTrue(calls(render, "rotp/core/client/ui/UiLook.classic(") && calls(render, HUD + "$Stamina.renderClassic("),
 				"The stamina bar no longer draws the classic look when it is chosen");

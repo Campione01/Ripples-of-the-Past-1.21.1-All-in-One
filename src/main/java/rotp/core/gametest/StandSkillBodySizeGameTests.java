@@ -730,20 +730,28 @@ public final class StandSkillBodySizeGameTests {
 		report(helper, wrong);
 	}
 
-	// the client picks nothing at 4 blocks; only a big user's reach goes that far
+	// where the client picked nothing: the 5 blocks of a Stand that is out; steered, its own 2.5 or a big user's longer pick
 	@GameTest(template = "empty", batch = BATCH)
-	public static void aSteeredBoyIIManChallengesFromItsOwnEyes(GameTestHelper helper) {
+	public static void aSummonedBoyIIManChallengesWithItsOwnAim(GameTestHelper helper) {
 		atEverySize(helper, "boy_ii_man", scene -> {
-			String inReach = 3 * scene.size.reach() > 4 ? "accepted" : "none";
+			double reach = scene.size.reach();
 			Supplier<String> challenge = () -> answer(scene.ability("rps_challenge").checkSpecificConditions(scene.power));
 			scene.aim(ActionTarget.EMPTY);
+			scene.standAttribute(ModEntityAttributes.STAND_PRECISION, 0);
 			scene.stand.setPos(scene.user.position().add(8, 0, 0));
-			Cow cow = scene.ahead(scene.cow(scene.user.position()), 4);
-			scene.check(inReach.equals(challenge.get()), "The challenge of a cow before the user: " + challenge.get());
+			Cow cow = scene.cow(scene.user.position());
+			for (double off : new double[] { EDGE, -EDGE }) {
+				scene.ahead(cow, 5 * reach + off);
+				scene.check((off < 0 ? "accepted" : "none").equals(challenge.get()),
+						"The challenge " + off + " blocks from the end of the Stand's aim: " + challenge.get());
+			}
 			scene.stand.setManuallyControlled(true);
 			scene.check("none".equals(challenge.get()), "A steered Stand challenged the cow before its user: " + challenge.get());
-			scene.ahead(scene.stand, cow, 4);
-			scene.check(inReach.equals(challenge.get()), "The challenge of a cow before the steered Stand: " + challenge.get());
+			for (double off : new double[] { EDGE, -EDGE }) {
+				scene.ahead(scene.stand, cow, (reach > 1 ? 3 : 2.5) * reach + off);
+				scene.check((off < 0 ? "accepted" : "none").equals(challenge.get()),
+						"The challenge " + off + " blocks from the end of the steered Stand's aim: " + challenge.get());
+			}
 			scene.stand.setManuallyControlled(false);
 		});
 	}

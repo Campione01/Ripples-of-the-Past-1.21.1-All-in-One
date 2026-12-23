@@ -2,6 +2,7 @@ package rotp.core.client.ui;
 
 import rotp.core.client.ui.utils.CjkText;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.OptionalInt;
 
@@ -9,13 +10,17 @@ import javax.annotation.Nullable;
 import org.joml.Vector2i;
 import org.joml.Vector2ic;
 
+import rotp.core.api.client.hud.HotbarLine;
 import rotp.core.api.client.render.AbilitySelectionSurface;
 import rotp.core.api.client.render.AbilitySelectionVisualPolicies;
+import rotp.core.api.skillbar.SelectionWheelRing;
+import rotp.core.api.skillbar.SelectionWheelRings;
 import rotp.core.api.skillbar.SkillBarExtraRow;
 import rotp.core.api.skillbar.SkillBarExtraRows;
 import rotp.core.client.ClientPowerCache;
 import rotp.core.client.input.ExtraRowControls;
 import rotp.core.client.input.InputHandler;
+import rotp.core.client.input.WheelRingControls;
 import rotp.core.client.input.controlscheme.ClientControlScheme;
 import rotp.core.client.input.controlscheme.ClientControlScheme.AbilityControlsEntry;
 import rotp.core.client.input.controlscheme.ClientControlScheme.HotbarSlot;
@@ -23,16 +28,19 @@ import rotp.core.client.input.controlscheme.ExtraRowRules;
 import rotp.core.client.input.controlscheme.HotbarSelectionRules;
 import rotp.core.client.input.controlscheme.WheelExtraRowRules;
 import rotp.core.client.input.controlscheme.WheelPlacementRules;
+import rotp.core.client.input.controlscheme.WheelRingRules;
+import rotp.core.client.input.controlscheme.WheelRingSelection;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.client.standskin.sprites.AbilityIconSprites;
 import rotp.core.client.ui.hud_power.ClassicHotbar;
 import rotp.core.client.ui.hud_power.PowerHud;
 import rotp.core.client.ui.hud_power.PowerHudControlsElement;
-import rotp.core.client.ui.hud_power.SlotFrameAtlas;
-import rotp.core.client.ui.hud_power.SlotFrames;
+import rotp.core.client.ui.hud_power.SkillBarFrames;
+import rotp.core.client.ui.hud_power.SkillSprite;
 import rotp.core.client.ui.utils.BlitFloat;
-import rotp.core.client.ui.utils.GuiIcon;
+import rotp.core.client.ui.utils.CoolingIcon;
+import rotp.core.client.ui.utils.GuiSprites;
 import rotp.core.client.ui.utils.tooltip.TooltipParams;
 import rotp.core.client.util.ClientCursorUtil;
 import rotp.core.client.util.functions.ClientUtil;
@@ -42,7 +50,6 @@ import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.condition.AvailableAbilities.AbilityConditionCheck;
-import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.compat.v1_21_4.missingmethods.ARGB;
@@ -69,11 +76,10 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 	/** The arc an add-on's row of the bar takes under the ring (H1-D19), drawn at the ring's scale. */
 	protected static final ResourceLocation EXTRA_ROW_TEXTURE = JojoMod.resLoc("textures/ability_wheel_ring.png");
 	private static final float EXTRA_ROW_HIGHLIGHT_SCALE = 1.05F;
-	/** The R775 key labels: as drawn, over the hovered slot, over a slot that cannot be used. */
-	private static final int DIGIT_COLOR = 0xFFE8EEF8;
-	private static final int DIGIT_HOVERED_COLOR = 0xFFFFF0A0;
-	private static final int DIGIT_UNUSABLE_COLOR = 0xFF8A94A8;
-	private static final long SPARK_MILLIS = 300;
+	/** The classic look: what is left of an entry's time, as vanilla draws an item's durability, over the icon's foot. */
+	private static final int TIME_BAR_WIDTH = 13;
+	/** A digit's own height, under the font's line height. */
+	private static final int DIGIT_ROWS = 7;
 	private static final int TOOLTIP_MARGIN = 4;
 	private static final ClientTooltipPositioner TOOLTIP_POSITIONER = (screenWidth, screenHeight, mouseX, mouseY, tooltipWidth, tooltipHeight) -> {
 		Vector2ic pos = DefaultTooltipPositioner.INSTANCE.positionTooltip(screenWidth, screenHeight, mouseX, mouseY, tooltipWidth, tooltipHeight);
@@ -158,13 +164,16 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 		}
 		boolean firstOpen = !opened;
 		opened = true;
+		if (firstOpen) {
+			openedMillis = Util.getMillis();
+		}
 		placeCentre(firstOpen);
 	}
 
-	/** It opens on the bar's own key and is placed off the bar (WheelPlacementRules). */
+	/** It opens on the bar's own key and is placed off the bar (WheelPlacementRules), but on a small screen or with two classic rings. */
 	@Override
 	public boolean hidesSkillBar() {
-		return false;
+		return overSkillBar;
 	}
 
 	/** Where and at what scale the ring is drawn and read from (WheelPlacementRules). */
@@ -179,6 +188,19 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 	private List<ScreenRectangle> cachedHudBars = List.of();
 	private List<WheelPlacementRules.Box> cachedRing = List.of();
 	private List<WheelPlacementRules.Box> cachedExtraRow = List.of();
+	private int placedRingDisc;
+	private int placedLineTop;
+	private int placedRingFoot;
+	/** Whether the numbers round the outer band have room; else the wheel is drawn larger without them. */
+	private boolean outerNumbers = true;
+	/** How far from the centre the R775 look has the abilities' numbers, at scale 1. */
+	private double innerNumbers = WheelRingStyle.INNER_NUMBERS;
+	/** Whether the wheel lies over the skill bar; kept while the bar, hidden for it, says no place of its own. */
+	private boolean overSkillBar;
+	/** An add-on's ring as last asked for, null for none, and what the pointer is on there. */
+	@Nullable private SelectionWheelRings.Active secondRing;
+	private int secondRingRowSlots;
+	private final WheelRingSelection ringSelection = new WheelRingSelection();
 
 	private void placeCentre(boolean firstOpen) {
 		if (abilities == null || PowerHud.abilityHUDInstance == null) {
@@ -210,6 +232,7 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 	}
 
 	private boolean refreshPlacement() {
+		askSecondRing();
 		int prevX = centreX;
 		int prevY = centreY;
 		float prevScale = wheelScale;
@@ -227,16 +250,29 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 			return centreX != prevX || centreY != prevY || wheelScale != prevScale;
 		}
 		List<ScreenRectangle> hudBars = PowerHud.abilityHUDInstance.controls.barBounds(minecraft.font.lineHeight);
+		boolean steel = steelLook();
 		List<WheelPlacementRules.Box> ring = ringBoxes();
 		List<WheelPlacementRules.Box> extra = extraRowBoxes();
+		int ringDisc = secondRing != null ? band().discRadius() : steel ? (int) WheelRingStyle.REACH : WheelPlacementRules.DISC_RADIUS;
+		int lineTop = steel || secondRing != null ? HotbarLine.overHotbarY(this.height) : this.height;
+		int ringFoot = !steel && secondRing != null ? classicRingFoot() : 0;
 		if (currentPlacement != null
 				&& this.width == placedWidth
 				&& this.height == placedHeight
 				&& hudBars.equals(cachedHudBars)
 				&& ring.equals(cachedRing)
-				&& extra.equals(cachedExtraRow)) {
+				&& extra.equals(cachedExtraRow)
+				&& ringDisc == placedRingDisc
+				&& lineTop == placedLineTop
+				&& ringFoot == placedRingFoot) {
 			return false;
 		}
+		if (this.width != placedWidth || this.height != placedHeight) {
+			overSkillBar = false;
+		}
+		placedRingDisc = ringDisc;
+		placedLineTop = lineTop;
+		placedRingFoot = ringFoot;
 		placedWidth = this.width;
 		placedHeight = this.height;
 		cachedHudBars = List.copyOf(hudBars);
@@ -246,9 +282,26 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 		for (ScreenRectangle bar : hudBars) {
 			bars.add(new WheelPlacementRules.Box(bar.left(), bar.top(), bar.width(), bar.height()));
 		}
-		WheelPlacementRules.Placement placement = steelLook()
-				? WheelPlacementRules.place(this.width, this.height, bars, ring, extra, WheelPlacementRules.DISC_RADIUS_R775)
-				: WheelPlacementRules.place(this.width, this.height, bars, ring, extra);
+		WheelPlacementRules.Placement placement;
+		boolean overBar = false;
+		if (steel) {
+			WheelPlacementRules.R775Placement placed = WheelPlacementRules.placeR775(this.width, this.height,
+					lineTop, bars, numberWidths(), extraNumberWidths(), secondRing != null, minecraft.font.lineHeight);
+			placement = placed.placement();
+			innerNumbers = placed.innerNumbers();
+			outerNumbers = placed.outerNumbers();
+			overBar = placed.overSkillBar();
+		}
+		else if (secondRing != null) {
+			placement = WheelPlacementRules.placeClassicWithRing(this.width, this.height, lineTop, ringFoot, ring, extra);
+			overBar = WheelPlacementRules.covers(placement.centreX(), placement.centreY(), ringDisc * placement.scale(), bars);
+		}
+		else {
+			placement = WheelPlacementRules.place(this.width, this.height, bars, ring, extra);
+		}
+		if (!bars.isEmpty()) {
+			overSkillBar = overBar;
+		}
 		currentPlacement = placement;
 		centreX = placement.centreX();
 		centreY = placement.centreY();
@@ -256,7 +309,8 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 		return centreX != prevX || centreY != prevY || wheelScale != prevScale;
 	}
 
-	private List<WheelPlacementRules.Box> ringBoxes() {
+	/** For each of the wheel's sectors the width of its number, -1 for none. */
+	private int[] numberWidths() {
 		List<HotbarSlot> sectors = shownSlots();
 		boolean[] selectable = abilities.selectableSlots();
 		int[] widths = new int[sectors.size()];
@@ -265,27 +319,60 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 					HotbarSelectionRules.numberKeyOfSlot(sectors.get(i).index, selectable));
 			widths[i] = digit != null ? minecraft.font.width(digit) : -1;
 		}
-		return steelLook()
-				? WheelPlacementRules.ring(widths.length, widths, minecraft.font.lineHeight, COUNTER_CLOCKWISE,
-						WheelPlacementRules.FRAME_SIZE_R775, WheelPlacementRules.DIGIT_RADIUS_R775)
-				: WheelPlacementRules.ring(widths.length, widths, minecraft.font.lineHeight, COUNTER_CLOCKWISE);
+		return widths;
+	}
+
+	private List<WheelPlacementRules.Box> ringBoxes() {
+		int[] widths = numberWidths();
+		return WheelPlacementRules.ring(widths.length, widths, minecraft.font.lineHeight, COUNTER_CLOCKWISE);
+	}
+
+	/** The lower edge of the lowest icon or number of an add-on's ring in the classic look, from the centre at scale 1. */
+	private int classicRingFoot() {
+		List<SelectionWheelRing.Entry> places = secondRing.ring().places();
+		int lineHeight = minecraft.font.lineHeight;
+		int foot = 0;
+		for (int i = 0; i < places.size(); i++) {
+			SelectionWheelRing.Entry entry = places.get(i);
+			if (entry.isEmpty()) {
+				continue;
+			}
+			WheelRingRules.Band band = WheelRingRules.CLASSIC;
+			double icon = WheelRingRules.placePoint(i, places.size(), secondRingRowSlots, band, band.icons())[1];
+			foot = Math.max(foot, (int) Math.floor(icon) + WheelPlacementRules.ICON_SIZE / 2);
+			if (InputHandler.getInstance().hotbarNumberKeyLabel(entry.number() - 1) != null) {
+				double number = WheelRingRules.placePoint(i, places.size(), secondRingRowSlots, band, band.labels())[1];
+				foot = Math.max(foot, (int) Math.floor(number) - lineHeight / 2 + DIGIT_ROWS);
+			}
+		}
+		return foot;
+	}
+
+	/** The measures of an add-on's ring, and of the extra row's arc in the R775 look. */
+	private WheelRingRules.Band band() {
+		return steelLook() ? WheelRingRules.R775 : WheelRingRules.CLASSIC;
+	}
+
+	/** For each slot of the bar's extra row the width of its number, -1 for none; empty without a row. */
+	private int[] extraNumberWidths() {
+		SkillBarExtraRows.Active extraRow = ExtraRowControls.rowBeside(InputHandler.getInstance(), abilities);
+		int[] widths = new int[extraRow != null ? extraRow.row().slots().size() : 0];
+		int powerSelectable = extraRow != null ? ExtraRowControls.powerSelectable(abilities) : 0;
+		for (int i = 0; i < widths.length; i++) {
+			String digit = InputHandler.getInstance().hotbarNumberKeyLabel(ExtraRowRules.numberKeyOfSlot(i, powerSelectable));
+			widths[i] = digit != null ? minecraft.font.width(digit) : -1;
+		}
+		return widths;
 	}
 
 	private List<WheelPlacementRules.Box> extraRowBoxes() {
 		SkillBarExtraRows.Active extraRow = ExtraRowControls.rowBeside(InputHandler.getInstance(), abilities);
 		if (extraRow != null) {
-			int slots = extraRow.row().slots().size();
-			int powerSelectable = ExtraRowControls.powerSelectable(abilities);
-			int[] extraWidths = new int[slots];
-			for (int i = 0; i < slots; i++) {
-				String digit = InputHandler.getInstance().hotbarNumberKeyLabel(ExtraRowRules.numberKeyOfSlot(i, powerSelectable));
-				extraWidths[i] = digit != null ? minecraft.font.width(digit) : -1;
-			}
+			int[] extraWidths = extraNumberWidths();
+			int slots = extraWidths.length;
 			int titleWidth = minecraft.font.width(PowerHudControlsElement.fitted(minecraft.font, extraRow.row().title(),
 					PowerHudControlsElement.EXTRA_ROW_TITLE_WIDTH));
-			// the R775 arc does not grow its hovered slot
-			return WheelPlacementRules.extraRow(slots, extraWidths, titleWidth, minecraft.font.lineHeight,
-					steelLook() ? 1.0 : EXTRA_ROW_HIGHLIGHT_SCALE);
+			return WheelPlacementRules.extraRow(slots, extraWidths, titleWidth, minecraft.font.lineHeight, EXTRA_ROW_HIGHLIGHT_SCALE);
 		}
 		return List.of();
 	}
@@ -306,6 +393,7 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 			double ypos = pos[1] / (double)window.getGuiScaledHeight() * height;
 			ClientCursorUtil.moveCursor(minecraft, xpos, ypos);
 		}
+		ringSelection.leave();
 		mouseIgnorePos = new int[] { ClientUtil.getScreenMouseX(), ClientUtil.getScreenMouseY() };
 	}
 
@@ -316,12 +404,108 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 			return;
 		}
 		Window window = minecraft.getWindow();
-		int[] pos = WheelPlacementRules.extraSlotPos(centreX, centreY, wheelScale, extraSlot, row.row().slots().size(), WheelExtraRowRules.ICON_RADIUS);
+		int[] pos = WheelPlacementRules.extraSlotPos(centreX, centreY, wheelScale, extraSlot, row.row().slots().size(), band().icons());
 		double guiWidth = window.getGuiScaledWidth();
 		double guiHeight = window.getGuiScaledHeight();
 		ClientCursorUtil.moveCursor(minecraft, pos[0] / guiWidth * window.getScreenWidth(),
 				pos[1] / guiHeight * window.getScreenHeight());
+		ringSelection.leave();
 		mouseIgnorePos = new int[] { ClientUtil.getScreenMouseX(), ClientUtil.getScreenMouseY() };
+	}
+
+	/** Whether the pointer is on an add-on's ring, an empty or a locked place included: the number keys are that ring's then. */
+	public boolean isOnRing() {
+		return ringSelection.place() >= 0;
+	}
+
+	/** The pointer on the ring's place with this number, held there until the mouse moves, as for the wheel's own; none, no change. */
+	public void pointAtRingNumber(int number) {
+		int place = secondRing != null ? secondRing.ring().placeOfNumber(number) : -1;
+		if (place >= 0) {
+			pointAtRing(place);
+		}
+	}
+
+	private void pointAtRing(int place) {
+		Window window = minecraft.getWindow();
+		int[] pos = ringPos(place, band().icons());
+		ClientCursorUtil.moveCursor(minecraft, pos[0] / (double) window.getGuiScaledWidth() * window.getScreenWidth(),
+				pos[1] / (double) window.getGuiScaledHeight() * window.getScreenHeight());
+		ringSelection.pointAt(secondRing.ring(), place);
+		mouseIgnorePos = new int[] { ClientUtil.getScreenMouseX(), ClientUtil.getScreenMouseY() };
+	}
+
+	private int[] ringPos(int place, double distance) {
+		double[] at = WheelRingRules.placePoint(place, secondRing.ring().places().size(), secondRingRowSlots, band(),
+				distance * wheelScale);
+		return new int[] { centreX + (int) Math.floor(at[0]), centreY + (int) Math.floor(at[1]) };
+	}
+
+	private void askSecondRing() {
+		secondRing = abilities != null ? WheelRingControls.ring() : null;
+		SkillBarExtraRows.Active row = secondRing != null ? ExtraRowControls.rowBeside(InputHandler.getInstance(), abilities) : null;
+		secondRingRowSlots = row != null ? row.row().slots().size() : 0;
+	}
+
+	private int ringPlaceAt(int mouseX, int mouseY) {
+		return secondRing == null ? -1 : WheelRingRules.placeAt((mouseX - centreX) / (double) wheelScale,
+				(mouseY - centreY) / (double) wheelScale, secondRing.ring().places().size(), secondRingRowSlots, band());
+	}
+
+	/** A scroll step through the abilities, the bar's extra row and on into an add-on's ring, round; false without a ring. */
+	public boolean scrollThroughRing(boolean backwards) {
+		InputHandler input = InputHandler.getInstance();
+		askSecondRing();
+		if (secondRing == null || !input.isSelectingAbility(abilities)) {
+			return false;
+		}
+		int slots = abilities.slots.size();
+		int rowSlots = secondRingRowSlots;
+		int position = isOnRing() ? slots + rowSlots + ringSelection.place()
+				: ExtraRowRules.position(rowSlots > 0 && ExtraRowControls.isFocused(abilities), abilities.slotIndex,
+						ExtraRowControls.selectedSlot(), slots);
+		int next = ExtraRowRules.cycle(position, WheelRingRules.scrollStops(abilities.selectableSlots(), rowSlots, secondRing.ring()),
+				0, backwards);
+		if (next >= slots + rowSlots) {
+			pointAtRing(next - slots - rowSlots);
+		}
+		else if (next >= slots) {
+			ExtraRowControls.pickFromWheel(next - slots);
+			pointAtExtraSlot(next - slots);
+		}
+		else if (next >= 0) {
+			abilities.pickSlot(next);
+			setIgnoreMouseUntilMove(OptionalInt.of(next));
+		}
+		return true;
+	}
+
+	/**
+	 * The wheel's key let go: takes the ring's entry pointed at. False when the pointer is not on the ring, and the wheel's own
+	 * pick goes on; true on an empty or locked place too, where nothing is taken and no ability of the bar is used instead.
+	 */
+	public boolean letGoOnRing() {
+		if (!isOnRing()) {
+			return false;
+		}
+		takeRingEntry();
+		return true;
+	}
+
+	/**
+	 * Takes the ring's entry pointed at, asked for again: nothing for an empty or locked place, or an entry gone since it was
+	 * drawn. The wheel goes down before the add-on is called, so that a screen it opens stays.
+	 */
+	public void takeRingEntry() {
+		SelectionWheelRings.Active now = WheelRingControls.ring();
+		ResourceLocation id = ringSelection.id();
+		int place = now != null ? now.ring().placeOf(id) : -1;
+		if (place < 0 || !now.ring().places().get(place).canPick()) {
+			return;
+		}
+		ringSelection.leave();
+		closeKeepingSelection();
+		SelectionWheelRings.pick(now, id);
 	}
 
 	protected int[] posAtSector(int index, int count, double distFromCenter) {
@@ -385,29 +569,46 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 				ExtraRowControls.selectedSlot(),
 				ignoreMouse || extraRow == null ? -1 : extraSlotAt(mouseX, mouseY, extraRow),
 				ignoreMouse ? -1 : getSlotIndexAt(mouseX, mouseY));
-		hoveredSlotIndex = target.slotIndex();
-		hoveredExtraSlot = target.extraSlot();
+		ringSelection.update(secondRing != null ? secondRing.ring() : null, ignoreMouse, ringPlaceAt(mouseX, mouseY));
+		hoveredSlotIndex = isOnRing() ? -1 : target.slotIndex();
+		hoveredExtraSlot = isOnRing() ? -1 : target.extraSlot();
 
 		boolean steel = steelLook();
-		List<ScreenRectangle> tooltipObstacles = new ArrayList<>(cachedHudBars);
+		// one that can be picked would be the target
+		lockedSlotIndex = steel && !ignoreMouse && !isOnRing() && hoveredExtraSlot < 0 && hoveredSlotIndex < 0
+				? getSlotIndexAt(mouseX, mouseY) : -1;
+		int ringColor = textColor;
+		if (isOnRing()) {
+			textColor = dimmed(textColor);
+		}
+		List<ScreenRectangle> tooltipObstacles = steel ? List.of() : new ArrayList<>(cachedHudBars);
+		float shown = steel ? Mth.clamp((Util.getMillis() - openedMillis) / (float) WheelRingStyle.FADE_IN_MILLIS, 0.0F, 1.0F) : 1.0F;
+		guiGraphics.setColor(1.0F, 1.0F, 1.0F, shown);
 		if (steel) {
-			renderSteelRing(guiGraphics, sectors, selectable, extraRow, textColor, partialTick, tooltipObstacles);
+			renderSteelWheel(guiGraphics, sectors, selectable, extraRow != null ? extraRow.row() : null, partialTick);
 		}
 		else {
 			renderClassicRing(guiGraphics, sectors, selectable, x, y, width, height, textColor, partialTick, tooltipObstacles);
+			if (extraRow != null) {
+				renderExtraRow(guiGraphics, extraRow.row(), textColor, tooltipObstacles);
+			}
+			if (secondRing != null) {
+				renderSecondRing(guiGraphics, secondRing.ring(), ringColor, tooltipObstacles);
+			}
 		}
-		if (extraRow != null) {
-			renderExtraRow(guiGraphics, extraRow.row(), textColor, tooltipObstacles);
-		}
+		guiGraphics.setColor(1.0F, 1.0F, 1.0F, 1.0F);
 		RenderSystem.disableBlend();
 
 		abilityNames.clear();
-		if (hoveredExtraSlot >= 0 && extraRow != null) {
+		if (isOnRing()) {
+			hoveredSlot = null;
+		}
+		else if (hoveredExtraSlot >= 0 && extraRow != null) {
 			if (!ignoreMouse) {
 				ExtraRowControls.pickFromWheel(hoveredExtraSlot);
 			}
 			hoveredSlot = null;
-			abilityNames.add(extraRow.row().slots().get(hoveredExtraSlot).name().copy().withStyle(ChatFormatting.BLACK));
+			abilityNames.add(shownName(extraRow.row().slots().get(hoveredExtraSlot).name(), steel));
 		}
 		else if (hoveredSlotIndex != -1 && !abilities.slots.isEmpty()) {
 			if (!ignoreMouse) {
@@ -425,22 +626,23 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 				Ability ability = resolved != null ? resolved.ability : moveset.getAbility(abilityPath.abilityName());
 				if (ability == null) continue;
 
-				abilityNames.add(ability.getName(power).copy().withStyle(ChatFormatting.BLACK));
+				abilityNames.add(shownName(ability.getName(power), steel));
 			}
 		}
 		else {
 			hoveredSlot = null;
+			Component locked = lockedName();
+			if (locked != null) {
+				abilityNames.add(locked);
+			}
 		}
-		if (!abilityNames.isEmpty()) {
-			if (steel && renderHollowReadout(guiGraphics, hoveredExtraSlot < 0)) {
-				return;
-			}
-			if (steel) {
-				// named in the paper tooltip after all: it keeps off the crosshair too
-				tooltipObstacles.add(new ScreenRectangle(this.width / 2 - WheelHollowReadout.CROSSHAIR_HALF,
-						this.height / 2 - WheelHollowReadout.CROSSHAIR_HALF,
-						2 * WheelHollowReadout.CROSSHAIR_HALF, 2 * WheelHollowReadout.CROSSHAIR_HALF));
-			}
+		line = isOnRing() ? HotbarLine.of(secondRing.ring().places().get(ringSelection.place()), line)
+				: steel && !abilityNames.isEmpty()
+				? HotbarLine.of(abilityNames.get(0), abilityNames.subList(1, abilityNames.size()), null, false, line) : null;
+		if (line != null) {
+			line.drawOverHotbar(guiGraphics, shown);
+		}
+		else if (!abilityNames.isEmpty()) {
 			TooltipParams.set(TooltipParams.paperStyle());
 			List<FormattedCharSequence> tooltipLines = new ArrayList<>();
 			for (Component name : abilityNames) {
@@ -452,6 +654,26 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 							tooltipWidth, tooltipHeight, tooltipObstacles);
 			guiGraphics.renderTooltip(font, tooltipLines, positioner, mouseX, mouseY);
 		}
+	}
+
+	/** The name of the locked ability pointed at, in grey; null for none. */
+	@Nullable
+	private Component lockedName() {
+		AbilityConditionCheck ability = lockedSlotIndex >= 0 ? abilities.slots.get(lockedSlotIndex).showAbility() : null;
+		if (ability == null || minecraft.player == null) {
+			return null;
+		}
+		Component name = ability.ability.getName(ability.ability.getUserPower(minecraft.player));
+		if (!name.equals(lockedNameAsItIs)) {
+			lockedNameAsItIs = name;
+			lockedNameInGrey = name.copy().withColor(WheelRingStyle.LOCKED_NAME);
+		}
+		return lockedNameInGrey;
+	}
+
+	/** A name for the line over the hotbar, in its own colour, or for the classic look's paper tooltip. */
+	private static Component shownName(Component name, boolean steel) {
+		return steel ? name : name.copy().withStyle(ChatFormatting.BLACK);
 	}
 
 	/**
@@ -553,101 +775,186 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 	}
 
 	/**
-	 * The R775 ring (UiLook.NEW): the even-rim steel band painted at the wheel's scale, the hovered sector outlined in gold
-	 * over its glow, each icon in its frame (the hovered one in the larger gold frame, the current one in gold with a pip on
-	 * the rim), a cooldown veiled from below, the key labels out past the band.
+	 * The R775 wheel (UiLook.NEW, 12-22): plain sectors in one picture (WheelRingTexture), the one pointed at warmer with a
+	 * line along its outer arc; the abilities' ring and, round it, one band for the bar's extra row and an add-on's ring. Every
+	 * fact is shown once: a cooldown by the icon, what is left of an entry's time by its sector, a name by the line over the
+	 * hotbar.
 	 */
-	private void renderSteelRing(GuiGraphics guiGraphics, List<HotbarSlot> sectors, boolean[] selectable,
-			@Nullable SkillBarExtraRows.Active extraRow, int textColor, float partialTick, List<ScreenRectangle> tooltipObstacles) {
-		PoseStack pose = guiGraphics.pose();
-		int n = sectors.size();
+	private void renderSteelWheel(GuiGraphics guiGraphics, List<HotbarSlot> sectors, boolean[] selectable, @Nullable SkillBarExtraRow row,
+			float partialTick) {
+		int abilityCount = sectors.size();
+		int arcSlots = row != null ? row.slots().size() : 0;
+		boolean arcChosen = row != null && ExtraRowControls.isFocused(abilities);
+		List<SelectionWheelRing.Entry> places = secondRing != null ? secondRing.ring().places() : List.of();
 		int hovered = -1;
-		int current = -1;
-		for (int i = 0; i < n; i++) {
-			HotbarSlot slot = sectors.get(i);
-			if (slot.index == hoveredSlotIndex) {
-				if (selectable[slot.index]) {
-					hovered = i;
-				}
-				else {
-					hoveredSlotIndex = -1;
-				}
+		int closed = -1;
+		int current = arcChosen ? abilityCount + ExtraRowControls.selectedSlot() : -1;
+		for (int i = 0; i < abilityCount; i++) {
+			if (sectors.get(i).index == hoveredSlotIndex) {
+				hovered = i;
 			}
-			if (slot.index == abilities.slotIndex) {
+			if (sectors.get(i).index == lockedSlotIndex) {
+				closed = i;
+			}
+			if (!arcChosen && sectors.get(i).index == abilities.slotIndex) {
 				current = i;
 			}
 		}
-		int arcSlots = extraRow != null ? extraRow.row().slots().size() : 0;
-		int arcCurrent = extraRow != null && ExtraRowControls.isFocused(abilities) ? ExtraRowControls.selectedSlot() : -1;
-		int glow = glowTint(hovered >= 0 ? sectors.get(hovered).showAbility() : null, textColor);
-		WheelRingTexture.render(pose, minecraft, centreX, centreY,
-				new WheelRingArt.Ring(n, hovered, current, arcSlots, hoveredExtraSlot, arcCurrent), wheelScale, glow);
+		if (hoveredExtraSlot >= 0) {
+			hovered = abilityCount + hoveredExtraSlot;
+		}
+		int hoveredPlace = pickableRingPlace();
+		if (hoveredPlace >= 0) {
+			hovered = abilityCount + arcSlots + hoveredPlace;
+		}
+		else if (isOnRing() && !places.get(ringSelection.place()).isEmpty()) {
+			closed = abilityCount + arcSlots + ringSelection.place();
+		}
+		int emptyPlaces = 0;
+		Arrays.fill(timeSteps, WheelRingArt.NO_TIME_LIMIT);
+		for (int i = 0; i < places.size(); i++) {
+			emptyPlaces |= places.get(i).isEmpty() ? 1 << i : 0;
+			timeSteps[i] = WheelRingArt.timeSteps(places.get(i).timeLeft());
+		}
+		int growth = growth(hovered);
+		int arc = hovered >= 0 && hovered < abilityCount ? policyArc(sectors.get(hovered).showAbility()) : 0;
+		WheelRingTexture.render(guiGraphics.pose(), minecraft, centreX, centreY,
+				new WheelRingArt.Ring(abilityCount, arcSlots, places.size(), closed >= 0 ? closed : hovered, closed >= 0, current,
+						emptyPlaces, growth, arc), timeSteps, wheelScale);
 
+		renderSteelAbilities(guiGraphics, sectors, selectable, hovered, growth, partialTick);
+		if (row != null) {
+			renderSteelExtraRow(guiGraphics, row, growth);
+		}
+		if (secondRing != null) {
+			renderSteelRing(guiGraphics, secondRing.ring(), hoveredPlace, growth);
+		}
+	}
+
+	private void renderSteelAbilities(GuiGraphics guiGraphics, List<HotbarSlot> sectors, boolean[] selectable, int hovered, int growth,
+			float partialTick) {
 		AbilityIconSprites abilityIconSprites = StandSkinsLoader.getInstance().abilityIcons;
-		boolean lit = sparkLit();
-		for (int i = 0; i < n; i++) {
+		for (int i = 0; i < sectors.size(); i++) {
 			HotbarSlot slot = sectors.get(i);
 			AbilityConditionCheck ability = slot.showAbility();
 			if (ability == null) {
 				continue;
 			}
-			Power<?> abilityCtx = minecraft.player != null ? ability.ability.getUserPower(minecraft.player) : null;
-			TextureAtlasSprite abilitySprite = abilityIconSprites.getAbilityIcon(ability.ability, abilityCtx, standSkin);
+			Power<?> power = minecraft.player != null ? ability.ability.getUserPower(minecraft.player) : null;
+			TextureAtlasSprite sprite = abilityIconSprites.getAbilityIcon(ability.ability, power, standSkin);
 			boolean highlight = i == hovered;
 			// shown but not selectable: the look of a locked ability ("Show locked abilities")
 			boolean locked = !selectable[slot.index];
-			boolean usable = drawnUsable(ability);
-			float cooldown = PowerHudControlsElement.cooldownRatio(ability.ability, abilityCtx, partialTick);
-			SlotFrameAtlas.Frame frame = highlight ? (lit ? SlotFrameAtlas.Frame.HOVERED_LIT : SlotFrameAtlas.Frame.HOVERED)
-					: i == current ? SlotFrameAtlas.Frame.CURRENT
-					: locked ? SlotFrameAtlas.Frame.LOCKED
-					: !usable ? SlotFrameAtlas.Frame.UNUSABLE
-					: cooldown > 0 ? SlotFrameAtlas.Frame.COOLDOWN
-					: SlotFrameAtlas.Frame.NORMAL;
-			int[] iconPos = posAtSector(i, n, WheelPlacementRules.ICON_RADIUS);
-			float iconWidth = 16;
-			float iconHeight = 16;
-			float iconX = iconPos[0] - iconWidth / 2;
-			float iconY = iconPos[1] - iconHeight / 2;
-			pushScaleAt(pose, iconPos[0], iconPos[1]);
-			SlotFrames.renderFrameAround(pose, iconX, iconY, frame, BlitFloat.NO_TINT);
-			if (abilitySprite != null) {
-				int iconColor = PowerHudControlsElement.abilityColor(BlitFloat.NO_TINT, ability);
-				ability.ability.renderAbilityIcon(abilityCtx, guiGraphics, abilitySprite,
-						iconPos[0] - iconWidth / 2, iconPos[1] - iconHeight / 2, iconColor);
-				// an icon drawn from an item ends with blending off, as on the HUD
-				RenderSystem.enableBlend();
-				RenderSystem.defaultBlendFunc();
-				SlotFrames.renderCooldownVeil(guiGraphics, iconX, iconY, cooldown);
+			double angle = WheelRingRules.abilitySector(i, sectors.size()).middle();
+			if (sprite != null) {
+				int tint = locked ? PowerHudControlsElement.LOCKED_ICON_TINT : PowerHudControlsElement.abilityColor(BlitFloat.NO_TINT, ability);
+				renderSteelIcon(guiGraphics, angle, WheelRingStyle.INNER_ICONS + iconStep(highlight, growth), locked,
+						PowerHudControlsElement.cooldownRatio(ability.ability, power, partialTick),
+						(x, y) -> ability.ability.renderAbilityIcon(power, guiGraphics, sprite, x, y, tint));
 			}
-			if (locked) {
-				SlotFrames.renderPadlock(pose, iconX, iconY, frame, SlotFrameAtlas.Sprite.PADLOCK);
-			}
-			popScale(pose);
-			tooltipObstacles.add(toRect(WheelPlacementRules.scaledAnchorBox(iconPos[0], iconPos[1],
-					-frame.size / 2, -frame.size / 2, frame.size, frame.size, wheelScale)));
-			if (i == current && !highlight) {
-				int[] pip = posAtSector(i, n, WheelRingArt.OUTER_RADIUS);
-				SlotFrameAtlas.Sprite sprite = SlotFrameAtlas.Sprite.PIP;
-				pushScaleAt(pose, pip[0], pip[1]);
-				SlotFrames.renderSprite(pose, pip[0] - sprite.width / 2, pip[1] - sprite.height / 2, sprite);
-				popScale(pose);
-			}
+			boolean usable = !locked && PowerHudControlsElement.drawnUsable(ability);
+			renderSteelNumber(guiGraphics, HotbarSelectionRules.numberKeyOfSlot(slot.index, selectable), angle, innerNumbers,
+					numberColor(highlight, usable));
+		}
+	}
 
-			String digit = InputHandler.getInstance().hotbarNumberKeyLabel(HotbarSelectionRules.numberKeyOfSlot(slot.index, selectable));
-			if (digit != null) {
-				int[] digitPos = posAtSector(i, n, WheelPlacementRules.DIGIT_RADIUS_R775);
-				int digitWidth = minecraft.font.width(digit);
-				tooltipObstacles.add(toRect(WheelPlacementRules.scaledAnchorBox(digitPos[0], digitPos[1],
-						-digitWidth / 2, -minecraft.font.lineHeight / 2, digitWidth + 1, minecraft.font.lineHeight + 1, wheelScale)));
-				pushScaleAt(pose, digitPos[0], digitPos[1]);
-				guiGraphics.drawCenteredString(minecraft.font, digit, digitPos[0], digitPos[1] - minecraft.font.lineHeight / 2,
-						digitColor(highlight, usable));
-				popScale(pose);
-				RenderSystem.enableBlend();
-				RenderSystem.defaultBlendFunc();
+	/** The bar's extra row as an arc in the outer band, under the ring as the row is under the bar. */
+	private void renderSteelExtraRow(GuiGraphics guiGraphics, SkillBarExtraRow row, int growth) {
+		int slots = row.slots().size();
+		int powerSelectable = ExtraRowControls.powerSelectable(abilities);
+		for (int i = 0; i < slots; i++) {
+			SkillBarExtraRow.Slot slot = row.slots().get(i);
+			boolean highlight = i == hoveredExtraSlot;
+			double angle = WheelExtraRowRules.slotAngle(i, slots);
+			boolean usable = SkillBarFrames.extraSlotUsable(slot);
+			int tint = usable ? BlitFloat.NO_TINT : PowerHudControlsElement.UNUSABLE_ICON_TINT;
+			renderSteelIcon(guiGraphics, angle, WheelRingStyle.OUTER_ICONS + iconStep(highlight, growth), false, slot.cooldown(),
+					(x, y) -> BlitFloat.blit(guiGraphics.pose(), minecraft, slot.icon(), x, y, SkillSprite.ICON_SIZE, SkillSprite.ICON_SIZE, 0, tint));
+			if (outerNumbers) {
+				renderSteelNumber(guiGraphics, ExtraRowRules.numberKeyOfSlot(i, powerSelectable), angle, WheelRingStyle.OUTER_NUMBERS,
+						numberColor(highlight, usable));
 			}
 		}
+	}
+
+	/** An add-on's ring (SelectionWheelRings) in the outer band. */
+	private void renderSteelRing(GuiGraphics guiGraphics, SelectionWheelRing ring, int hoveredPlace, int growth) {
+		int places = ring.places().size();
+		for (int i = 0; i < places; i++) {
+			SelectionWheelRing.Entry entry = ring.places().get(i);
+			if (entry.isEmpty()) {
+				continue;
+			}
+			boolean highlight = i == hoveredPlace;
+			double angle = WheelRingRules.sector(i, places, secondRingRowSlots, WheelRingRules.R775).middle();
+			int tint = entry.isLocked() ? PowerHudControlsElement.LOCKED_ICON_TINT : BlitFloat.NO_TINT;
+			renderSteelIcon(guiGraphics, angle, WheelRingStyle.OUTER_ICONS + iconStep(highlight, growth), entry.isLocked(), 0,
+					(x, y) -> BlitFloat.blit(guiGraphics.pose(), minecraft, entry.icon(), x, y, SkillSprite.ICON_SIZE, SkillSprite.ICON_SIZE, 0, tint));
+			if (outerNumbers && entry.number() != SelectionWheelRing.Entry.NO_NUMBER) {
+				renderSteelNumber(guiGraphics, entry.number() - 1, angle, WheelRingStyle.OUTER_NUMBERS,
+						numberColor(highlight, !entry.isLocked()));
+			}
+		}
+	}
+
+	/** Draws an icon with its corner at a point. */
+	private interface IconDrawing {
+		void drawAt(float x, float y);
+	}
+
+	private void renderSteelIcon(GuiGraphics guiGraphics, double angle, double distance, boolean locked, float cooldown, IconDrawing icon) {
+		PoseStack pose = guiGraphics.pose();
+		int[] middle = WheelPlacementRules.pointAt(centreX, centreY, wheelScale, angle, distance);
+		int x = middle[0] - SkillSprite.ICON_SIZE / 2;
+		int y = middle[1] - SkillSprite.ICON_SIZE / 2;
+		float scale = WheelPlacementRules.partScale(wheelScale);
+		pushScaleAt(pose, middle[0], middle[1], scale);
+		RenderSystem.enableBlend();
+		RenderSystem.defaultBlendFunc();
+		CoolingIcon.draw(guiGraphics, x, y, cooldown, () -> icon.drawAt(x, y));
+		if (locked) {
+			SkillSprite padlock = SkillSprite.PADLOCK;
+			GuiSprites.draw(pose, padlock.id, x + SkillSprite.PADLOCK_X - SkillSprite.ICON_OFFSET, y + SkillSprite.PADLOCK_Y - SkillSprite.ICON_OFFSET,
+					padlock.width, padlock.height, BlitFloat.NO_TINT);
+		}
+		popScale(pose, scale);
+	}
+
+	/**
+	 * The label of a number key at a sector.
+	 *
+	 * @param numberKey the key, 0 for the first; one the player has no key for draws nothing
+	 */
+	private void renderSteelNumber(GuiGraphics guiGraphics, int numberKey, double angle, double distance, int color) {
+		String label = InputHandler.getInstance().hotbarNumberKeyLabel(numberKey);
+		if (label == null) {
+			return;
+		}
+		PoseStack pose = guiGraphics.pose();
+		int[] middle = WheelPlacementRules.pointAt(centreX, centreY, wheelScale, angle, distance);
+		float scale = WheelPlacementRules.partScale(wheelScale);
+		pushScaleAt(pose, middle[0], middle[1], scale);
+		guiGraphics.drawCenteredString(minecraft.font, label, middle[0], middle[1] - minecraft.font.lineHeight / 2, color);
+		popScale(pose, scale);
+	}
+
+	private static int numberColor(boolean highlight, boolean usable) {
+		return highlight ? WheelRingStyle.NUMBER_HOVERED : usable ? WheelRingStyle.NUMBER : WheelRingStyle.NUMBER_CLOSED;
+	}
+
+	/** How far the sector pointed at has grown since the pointer came to it, in whole pixels. */
+	private int growth(int hovered) {
+		long now = Util.getMillis();
+		if (hovered != grownSector) {
+			grownSector = hovered;
+			grownSinceMillis = now;
+		}
+		float left = 1.0F - Mth.clamp((now - grownSinceMillis) / (float) WheelRingStyle.GROWTH_MILLIS, 0.0F, 1.0F);
+		return hovered < 0 ? 0 : Math.round(WheelRingStyle.HOVERED_GROWTH * (1.0F - left * left));
+	}
+
+	private static int iconStep(boolean highlight, int growth) {
+		return highlight && growth > 0 ? WheelRingStyle.HOVERED_ICON_STEP : 0;
 	}
 
 	/** The R775 look, unless the player chose the classic one or the Stand's skin draws a wheel of its own. */
@@ -655,97 +962,123 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 		return !UiLook.classic() && DEFAULT_TEXTURE.equals(texture);
 	}
 
-	/**
-	 * The hovered body's glow: the tint an add-on gives the hovered ability (AbilitySelectionVisualPolicies), else the
-	 * Stand's colour.
-	 */
-	private static int glowTint(@Nullable AbilityConditionCheck hovered, int textColor) {
-		int own = 0xFF000000 | textColor & 0xFFFFFF;
+	/** The colour an add-on gives the line of the ability pointed at (AbilitySelectionVisualPolicies), 0 for the wheel's own. */
+	private static int policyArc(@Nullable AbilityConditionCheck hovered) {
 		if (hovered == null) {
-			return own;
+			return 0;
 		}
 		Power<?> power = Minecraft.getInstance().player != null ? hovered.ability.getUserPower(Minecraft.getInstance().player) : null;
 		return AbilitySelectionVisualPolicies.selectionTintOverride(hovered.ability, power,
-				PowerHudControlsElement.drawnCondition(hovered), AbilitySelectionSurface.SELECTION_WHEEL_HOVERED, BlitFloat.NO_TINT)
-				.orElse(own);
+				PowerHudControlsElement.drawnCondition(hovered), AbilitySelectionSurface.SELECTION_WHEEL_HOVERED, WheelRingStyle.INNER_HOVERED_ARC)
+				.orElse(0);
 	}
 
-	/** Whether the slot is drawn usable: queued presses are, as their icon's tint says. */
-	private static boolean drawnUsable(AbilityConditionCheck ability) {
-		ConditionCheck drawn = PowerHudControlsElement.drawnCondition(ability);
-		return drawn.isPositive() || drawn == ConditionCheck.NEGATIVE_QUEUED;
-	}
-
-	private static int digitColor(boolean hovered, boolean usable) {
-		return hovered ? DIGIT_HOVERED_COLOR : usable ? DIGIT_COLOR : DIGIT_UNUSABLE_COLOR;
-	}
-
-	/** The hovered frame's corner sparks: two frames of 6 ticks. */
-	private static boolean sparkLit() {
-		return Util.getMillis() / SPARK_MILLIS % 2 == 1;
-	}
-
-	/**
-	 * Names the hovered slot in the ring's hollow, white with its shadow and no box (WheelHollowReadout), the bar's power
-	 * icon over it for a slot of the ring; false where the name does not fit there or would lie on the crosshair.
-	 */
-	private boolean renderHollowReadout(GuiGraphics guiGraphics, boolean ringSlot) {
-		List<FormattedCharSequence> lines = new ArrayList<>();
-		for (Component name : abilityNames) {
-			lines.addAll(CjkText.split(font, Component.literal(name.getString()), WheelHollowReadout.WRAP_WIDTH));
-		}
-		int[] widths = new int[lines.size()];
-		for (int i = 0; i < widths.length; i++) {
-			widths[i] = font.width(lines.get(i));
-		}
-		GuiIcon icon = ringSlot ? barPowerIcon() : null;
-		WheelHollowReadout.Layout layout = WheelHollowReadout.layout(widths, font.lineHeight, icon != null,
-				(this.width / 2 - centreX) / (double) wheelScale, (this.height / 2 - centreY) / (double) wheelScale, wheelScale);
-		if (layout == null) {
-			return false;
-		}
-		PoseStack pose = guiGraphics.pose();
-		pushScaleAt(pose, centreX, centreY);
-		if (icon != null && layout.iconTop() != WheelHollowReadout.NO_ICON) {
-			RenderSystem.enableBlend();
-			RenderSystem.defaultBlendFunc();
-			icon.render(pose, centreX - WheelHollowReadout.ICON_SIZE / 2, centreY + layout.iconTop());
-		}
-		for (int i = 0; i < widths.length; i++) {
-			guiGraphics.drawString(font, lines.get(i), centreX - widths[i] / 2, centreY + layout.lineTops()[i], 0xFFFFFFFF, true);
-		}
-		popScale(pose);
-		return true;
-	}
-
-	/** The icon of the power whose bar the wheel picks from, as the HUD shows it. */
-	@Nullable
-	private GuiIcon barPowerIcon() {
-		ClientControlScheme scheme = InputHandler.getInstance().getActiveControlScheme();
-		PowerClass<?> powerClass = scheme != null ? scheme.powerClassCosmetic : null;
-		if (powerClass == PowerClass.STAND) {
-			return PowerHud.getStandIcon(ClientPowerCache.getPower(PowerClass.STAND));
-		}
-		Power<?> power = powerClass != null ? ClientPowerCache.getPower(powerClass) : null;
-		return power != null && power.hasPower() ? PowerHud.getPowerIcon(power.getPowerType()) : null;
+	private static int dimmed(int color) {
+		return color & 0xFF000000 | (color & 0xFEFEFE) >> 1;
 	}
 
 	protected int hoveredSlotIndex;
+	/** In the R775 look the slot pointed at that cannot be chosen, -1 for none. */
+	private int lockedSlotIndex = -1;
 	protected HotbarSlot hoveredSlot;
 	/** The slot of the add-on's row under the pointer (H1-D19), -1 for none: then the ring's own. */
 	protected int hoveredExtraSlot = -1;
 	protected List<Component> abilityNames = new ArrayList<>(2);
+	/** The line over the hotbar as last drawn, kept while it says the same; null for none. */
+	@Nullable private HotbarLine line;
+	/** The locked ability last pointed at: its name as it is, and in grey. */
+	@Nullable private Component lockedNameAsItIs;
+	@Nullable private Component lockedNameInGrey;
+	private long openedMillis;
+	/** The sector that grows (WheelRingArt.Ring's count), -1 for none, and since when the pointer is on it. */
+	private int grownSector = -1;
+	private long grownSinceMillis;
+	/** For each place of an add-on's ring what WheelRingArt#timeSteps gives. */
+	private final int[] timeSteps = new int[SelectionWheelRing.MAX_PLACES];
+
+	/** The place of an add-on's ring that shows the pointer: none for one that cannot be picked. */
+	private int pickableRingPlace() {
+		int place = ringSelection.place();
+		return place >= 0 && secondRing.ring().places().get(place).canPick() ? place : -1;
+	}
 
 	/**
-	 * The add-on's row (SkillBarExtraRows) as an arc under the ring, a sector per slot like the ring's: the icon in the band,
+	 * An add-on's ring (SelectionWheelRings) in its band in the classic look: a translucent sector per place in the official ring's
+	 * picture, the one pointed at brighter and grown a little: the icon in the band, dim while it is locked, a bar over its foot
+	 * for what is left of its time, its number beside it, lit while the number keys are the ring's.
+	 */
+	private void renderSecondRing(GuiGraphics guiGraphics, SelectionWheelRing shown, int textColor, List<ScreenRectangle> obstacles) {
+		PoseStack pose = guiGraphics.pose();
+		WheelRingRules.Band band = WheelRingRules.CLASSIC;
+		int places = shown.places().size();
+		int pointedAt = pickableRingPlace();
+		int digitColor = isOnRing() ? textColor : dimmed(textColor);
+		float size = WheelPlacementRules.scaledSize(256, wheelScale);
+		float x = (this.width - size) / 2f + centreX - this.width / 2;
+		float y = (this.height - size) / 2f + centreY - this.height / 2;
+		for (int i = 0; i < places; i++) {
+			SelectionWheelRing.Entry entry = shown.places().get(i);
+			boolean highlight = i == pointedAt;
+			WheelRingRules.Sector sector = WheelRingRules.sector(i, places, secondRingRowSlots, band);
+			RenderSystem.enableBlend();
+			RenderSystem.defaultBlendFunc();
+			if (highlight) {
+				pose.pushPose();
+				pose.translate(centreX, centreY, 0);
+				pose.scale(EXTRA_ROW_HIGHLIGHT_SCALE, EXTRA_ROW_HIGHLIGHT_SCALE, 1);
+				pose.translate(-centreX, -centreY, WheelExtraRowRules.highlightDepth());
+			}
+			BlitFloat.blitRadial(pose, minecraft, EXTRA_ROW_TEXTURE, x, y, size, size, 0,
+					(float) sector.start(), (float) (sector.width() / (2 * Math.PI)), ARGB.white(highlight ? 0.5f : 0.25f));
+			if (highlight) {
+				pose.popPose();
+			}
+
+			pose.pushPose();
+			pose.translate(0, 0, WheelExtraRowRules.iconDepth());
+			if (!entry.isEmpty()) {
+				int[] iconPos = ringPos(i, band.icons());
+				int iconX = iconPos[0] - 8;
+				int iconY = iconPos[1] - 8;
+				pushScaleAt(pose, iconPos[0], iconPos[1]);
+				BlitFloat.blit(pose, minecraft, entry.icon(), iconX, iconY, 16, 16, 0,
+						entry.isLocked() ? ARGB32.multiply(BlitFloat.NO_TINT, PowerHudControlsElement.unusableIconTint()) : BlitFloat.NO_TINT);
+				if (entry.timeLeft() != SelectionWheelRing.Entry.NO_TIME_LIMIT) {
+					renderTimeLeft(guiGraphics, iconX, iconY, entry.timeLeft());
+				}
+				popScale(pose);
+				obstacles.add(toRect(WheelPlacementRules.scaledAnchorBox(iconPos[0], iconPos[1], -8, -8, 16, 16, wheelScale)));
+			}
+			String digit = entry.isEmpty() ? null : InputHandler.getInstance().hotbarNumberKeyLabel(entry.number() - 1);
+			if (digit != null) {
+				int[] digitPos = ringPos(i, band.labels());
+				int digitWidth = minecraft.font.width(digit);
+				obstacles.add(toRect(WheelPlacementRules.scaledAnchorBox(digitPos[0], digitPos[1], -digitWidth / 2,
+						-minecraft.font.lineHeight / 2, digitWidth + 1, minecraft.font.lineHeight + 1, wheelScale)));
+				pushScaleAt(pose, digitPos[0], digitPos[1]);
+				guiGraphics.drawCenteredString(minecraft.font, digit, digitPos[0], digitPos[1] - minecraft.font.lineHeight / 2, digitColor);
+				popScale(pose);
+			}
+			pose.popPose();
+		}
+		RenderSystem.enableBlend();
+		RenderSystem.defaultBlendFunc();
+	}
+
+	/** Vanilla's durability bar (GuiGraphics#renderItemDecorations) over an icon's foot. */
+	private static void renderTimeLeft(GuiGraphics guiGraphics, int iconX, int iconY, float share) {
+		int x = iconX + 2;
+		int y = iconY + 13;
+		guiGraphics.fill(x, y, x + TIME_BAR_WIDTH, y + 2, 0xFF000000);
+		guiGraphics.fill(x, y, x + Mth.ceil(share * TIME_BAR_WIDTH), y + 1, 0xFF000000 | Mth.hsvToRgb(share / 3.0F, 1.0F, 1.0F));
+	}
+
+	/**
+	 * The add-on's row (SkillBarExtraRows) as an arc under the ring in the classic look, a sector per slot like the ring's: the icon in the band,
 	 * dim while it cannot be used and filled from below by its cooldown, the number key that picks it under it, and the row's
 	 * title below.
 	 */
 	private void renderExtraRow(GuiGraphics guiGraphics, SkillBarExtraRow row, int textColor, List<ScreenRectangle> obstacles) {
-		if (steelLook()) {
-			renderSteelExtraRow(guiGraphics, row, textColor, obstacles);
-			return;
-		}
 		PoseStack pose = guiGraphics.pose();
 		int slots = row.slots().size();
 		float size = WheelPlacementRules.scaledSize(256, wheelScale);
@@ -830,81 +1163,25 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 		RenderSystem.defaultBlendFunc();
 	}
 
-	/**
-	 * The add-on's row in the R775 look: its arc is painted with the ring (WheelRingTexture), its icons sit in the slot
-	 * frames as the ring's, the reach line is a row of lit dots ringed in ink, and nothing is lifted.
-	 */
-	private void renderSteelExtraRow(GuiGraphics guiGraphics, SkillBarExtraRow row, int textColor, List<ScreenRectangle> obstacles) {
-		PoseStack pose = guiGraphics.pose();
-		int slots = row.slots().size();
-		int powerSelectable = ExtraRowControls.powerSelectable(abilities);
-		boolean lit = sparkLit();
-		boolean digits = false;
-		for (int i = 0; i < slots; i++) {
-			SkillBarExtraRow.Slot slot = row.slots().get(i);
-			boolean highlight = i == hoveredExtraSlot;
-			SlotFrameAtlas.Frame frame = highlight ? (lit ? SlotFrameAtlas.Frame.HOVERED_LIT : SlotFrameAtlas.Frame.HOVERED)
-					: !slot.usable() ? SlotFrameAtlas.Frame.UNUSABLE
-					: slot.cooldown() > 0 ? SlotFrameAtlas.Frame.COOLDOWN
-					: SlotFrameAtlas.Frame.NORMAL;
-			int[] iconPos = WheelPlacementRules.extraSlotPos(centreX, centreY, wheelScale, i, slots, WheelExtraRowRules.ICON_RADIUS);
-			int iconX = iconPos[0] - 8;
-			int iconY = iconPos[1] - 8;
-			pushScaleAt(pose, iconPos[0], iconPos[1]);
-			SlotFrames.renderFrameAround(pose, iconX, iconY, frame, BlitFloat.NO_TINT);
-			RenderSystem.enableBlend();
-			RenderSystem.defaultBlendFunc();
-			BlitFloat.blit(pose, minecraft, slot.icon(), iconX, iconY, 16, 16, 0,
-					slot.usable() ? BlitFloat.NO_TINT : ARGB32.multiply(BlitFloat.NO_TINT, PowerHudControlsElement.UNUSABLE_ICON_TINT));
-			SlotFrames.renderCooldownVeil(guiGraphics, iconX, iconY, slot.cooldown());
-			popScale(pose);
-			obstacles.add(toRect(WheelPlacementRules.scaledAnchorBox(iconPos[0], iconPos[1],
-					-frame.size / 2, -frame.size / 2, frame.size, frame.size, wheelScale)));
-
-			String digit = InputHandler.getInstance().hotbarNumberKeyLabel(ExtraRowRules.numberKeyOfSlot(i, powerSelectable));
-			if (digit != null) {
-				digits = true;
-				int[] digitPos = WheelPlacementRules.extraSlotPos(centreX, centreY, wheelScale, i, slots, WheelExtraRowRules.OUTER_RADIUS + 12);
-				int digitWidth = minecraft.font.width(digit);
-				obstacles.add(toRect(WheelPlacementRules.scaledAnchorBox(
-						digitPos[0], digitPos[1], -digitWidth / 2, -minecraft.font.lineHeight / 2,
-						digitWidth + 1, minecraft.font.lineHeight + 1, wheelScale)));
-				pushScaleAt(pose, digitPos[0], digitPos[1]);
-				guiGraphics.drawCenteredString(minecraft.font, digit, digitPos[0], digitPos[1] - minecraft.font.lineHeight / 2,
-						digitColor(highlight, slot.usable()));
-				popScale(pose);
-				RenderSystem.enableBlend();
-				RenderSystem.defaultBlendFunc();
-			}
-		}
-		SlotFrameAtlas.Sprite dot = SlotFrameAtlas.Sprite.REACH_DOT;
-		for (int[] at : WheelReachCue.plusCentres(centreX, centreY, wheelScale, slots)) {
-			SlotFrames.renderSprite(pose, at[0] - dot.width / 2, at[1] - dot.height / 2, dot);
-		}
-		FormattedCharSequence title = PowerHudControlsElement.fitted(minecraft.font, row.title(),
-				PowerHudControlsElement.EXTRA_ROW_TITLE_WIDTH);
-		int titleY = WheelPlacementRules.extraTitleY(centreY, wheelScale, digits, minecraft.font.lineHeight, 1.0);
-		int titleWidth = minecraft.font.width(title);
-		obstacles.add(toRect(WheelPlacementRules.scaledAnchorBox(
-				centreX, titleY, -titleWidth / 2, 0, titleWidth + 1, minecraft.font.lineHeight + 1, wheelScale)));
-		pushScaleAt(pose, centreX, titleY);
-		guiGraphics.drawCenteredString(minecraft.font, title, centreX, titleY, textColor);
-		popScale(pose);
-		RenderSystem.enableBlend();
-		RenderSystem.defaultBlendFunc();
+	private void pushScaleAt(PoseStack pose, int anchorX, int anchorY) {
+		pushScaleAt(pose, anchorX, anchorY, wheelScale);
 	}
 
-	private void pushScaleAt(PoseStack pose, int anchorX, int anchorY) {
-		if (wheelScale != 1.0F) {
+	private static void pushScaleAt(PoseStack pose, int anchorX, int anchorY, float scale) {
+		if (scale != 1.0F) {
 			pose.pushPose();
 			pose.translate(anchorX, anchorY, 0);
-			pose.scale(wheelScale, wheelScale, 1.0F);
+			pose.scale(scale, scale, 1.0F);
 			pose.translate(-anchorX, -anchorY, 0);
 		}
 	}
 
 	private void popScale(PoseStack pose) {
-		if (wheelScale != 1.0F) {
+		popScale(pose, wheelScale);
+	}
+
+	private static void popScale(PoseStack pose, float scale) {
+		if (scale != 1.0F) {
 			pose.popPose();
 		}
 	}
@@ -917,8 +1194,8 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 	protected int extraSlotAt(int mouseX, int mouseY, SkillBarExtraRows.Active row) {
 		double scale = wheelScale;
 		return scale == 1.0
-				? WheelExtraRowRules.slotAt(mouseX - centreX, mouseY - centreY, row.row().slots().size())
-				: WheelExtraRowRules.slotAt((mouseX - centreX) / scale, (mouseY - centreY) / scale, row.row().slots().size());
+				? WheelExtraRowRules.slotAt(mouseX - centreX, mouseY - centreY, row.row().slots().size(), band().reach())
+				: WheelExtraRowRules.slotAt((mouseX - centreX) / scale, (mouseY - centreY) / scale, row.row().slots().size(), band().reach());
 	}
 
 	public int getSlotIndexAt(int mouseX, int mouseY) {
@@ -931,6 +1208,9 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 		}
 		int xOffs = mouseX - xCenter;
 		int yOffs = mouseY - yCenter;
+		if (WheelRingRules.overHub(xOffs / wheelScale, yOffs / wheelScale, band())) {
+			return -1;
+		}
 		double angle = Mth.atan2(xOffs, -yOffs); // [0; 2*PI)
 		if (COUNTER_CLOCKWISE) {
 			angle = 2 * Math.PI - angle;
@@ -990,6 +1270,9 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
 		if (super.mouseClicked(mouseX, mouseY, button)) return true;
 		
+		if (clickRing((int) mouseX, (int) mouseY)) {
+			return true;
+		}
 		if (pickAbilityAt((int) mouseX, (int) mouseY)) {
 			onClose();
 			return true;
@@ -998,6 +1281,19 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 		return false;
 	}
 	
+	/** A click on an add-on's ring takes the entry there; on an empty or locked place the wheel stays open. */
+	private boolean clickRing(int mouseX, int mouseY) {
+		if (secondRing == null) {
+			return false;
+		}
+		if (refreshPlacement() || relayoutIgnorePending) {
+			relayoutIgnorePending = false;
+			mouseIgnorePos = new int[] { mouseX, mouseY };
+		}
+		ringSelection.update(secondRing != null ? secondRing.ring() : null, checkIsIgnoringMouse(mouseX, mouseY), ringPlaceAt(mouseX, mouseY));
+		return letGoOnRing();
+	}
+
 	/** Closes the wheel for a pick made elsewhere (an add-on's row of the bar): the slot under the mouse is not taken. */
 	public void closeKeepingSelection() {
 		hoveredSlotIndex = -1;

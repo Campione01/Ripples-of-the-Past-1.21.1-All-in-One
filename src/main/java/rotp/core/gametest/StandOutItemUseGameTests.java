@@ -111,7 +111,7 @@ public final class StandOutItemUseGameTests {
 
 	@GameTest(template = "empty", batch = "stand_out_item_use_routing", timeoutTicks = 20)
 	public static void aTaggedItemKeepsTheBareRightClickWithTheStandOut(GameTestHelper helper) {
-		Runnable restoreTags = bindTag(TAGGED);
+		Runnable restoreTags = bindTag(UsableWithStandOutItems.TAG, TAGGED);
 		List<String> wrong = new ArrayList<>();
 		try {
 			helper.assertTrue(new ItemStack(TAGGED).is(UsableWithStandOutItems.TAG)
@@ -217,7 +217,7 @@ public final class StandOutItemUseGameTests {
 	 */
 	@GameTest(template = "empty", batch = "stand_out_item_use_off_hand", timeoutTicks = 80)
 	public static void anEmptyMainHandLeavesTheRightClickToATaggedOffHandItem(GameTestHelper helper) {
-		Runnable restoreTags = bindTag(TAGGED);
+		Runnable restoreTags = bindTag(UsableWithStandOutItems.TAG, TAGGED);
 		try {
 			ItemStack tagged = new ItemStack(TAGGED);
 			boolean offHandFirst = UsableWithStandOutItems.inUseHand(ItemStack.EMPTY, tagged);
@@ -359,12 +359,13 @@ public final class StandOutItemUseGameTests {
 				});
 	}
 
-	private static Runnable bindTag(Item... added) {
+	static Runnable bindTag(TagKey<Item> tag, Item... added) {
 		Map<TagKey<Item>, List<Holder<Item>>> original = new IdentityHashMap<>();
 		BuiltInRegistries.ITEM.getTags().forEach(pair -> original.put(pair.getFirst(), pair.getSecond().stream().toList()));
+		// the registry keeps a set that a later binding leaves out: a tag no data file defines has to be bound empty again, or the next test finds it filled
+		List<Holder<Item>> present = original.computeIfAbsent(tag, undefined -> List.of());
 		Map<TagKey<Item>, List<Holder<Item>>> modified = new IdentityHashMap<>(original);
-		List<Holder<Item>> present = original.getOrDefault(UsableWithStandOutItems.TAG, List.of());
-		modified.put(UsableWithStandOutItems.TAG, Stream.concat(present.stream(),
+		modified.put(tag, Stream.concat(present.stream(),
 				Arrays.stream(added).<Holder<Item>>map(Item::builtInRegistryHolder)).toList());
 		BuiltInRegistries.ITEM.bindTags(modified);
 		return () -> BuiltInRegistries.ITEM.bindTags(original);

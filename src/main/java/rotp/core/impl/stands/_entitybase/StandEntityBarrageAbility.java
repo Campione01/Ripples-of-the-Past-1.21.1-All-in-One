@@ -14,6 +14,7 @@ import rotp.core.api.control.CreeperFuseSuppressionProviders;
 import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.interplay.InterplayRules;
 import rotp.core.api.simulation.EntitySimulations;
+import rotp.core.api.stand.StandBlow;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.sound.ClientsideSoundsHelper;
@@ -63,6 +64,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
@@ -71,6 +73,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import rotp.core.core.JojoMod;
+import rotp.core.powersystem.standpower.entity.StandWeaponHands;
 
 public class StandEntityBarrageAbility extends StandEntityAbility {
 	@Nullable private Holder<SoundEvent> barrageHitSound;
@@ -295,6 +298,8 @@ public class StandEntityBarrageAbility extends StandEntityAbility {
 		@Nullable private ActionTarget pressedAt;
 		// server: the entity the barrage last aimed at, which it follows and stops for out of its reach (StandMeleeReach)
 		@Nullable private Entity reachTarget;
+		// each side for itself: the hits that sounded, for hands that take turns
+		private int soundedBlows;
 
 		public StandEntityBarrage(EntityActionType ability) {
 			super(ability);
@@ -461,7 +466,7 @@ public class StandEntityBarrageAbility extends StandEntityAbility {
 				if (hitsThisTick > 0 && level.isClientSide()) {
 					if (ClientGlobals.canHearStand(stand)) {
 						level.playLocalSound(stand.getX(), stand.getEyeY(), stand.getZ(), ClientsideSoundsHelper.withStandSkin(
-								getBarrageSwingSound(), stand),
+								StandWeaponHands.swingSound(stand, StandBlow.BARRAGE, takeSoundingHand(), getBarrageSwingSound()), stand),
 								stand.getSoundSource(), getBarrageSwingVolume(stand), getBarrageSwingPitch(stand), false);
 					}
 				}
@@ -489,7 +494,8 @@ public class StandEntityBarrageAbility extends StandEntityAbility {
 					if (entityTarget && impactSoundDue != null && !impactSoundDue) {
 						playSound = false;
 					}
-					TrBarrageHitSoundPacket.send(stand, playSound, getBarrageHitSound(), soundPos);
+					TrBarrageHitSoundPacket.send(stand, playSound, StandWeaponHands.hitSound(stand, StandBlow.BARRAGE,
+							takeSoundingHand(), getBarrageHitSound()), soundPos);
 					setPunchedTarget(target, clashOpponentAtHit);
 				}
 				// A hit turns toward the point struck for damage. The visible swings, including ticks
@@ -505,6 +511,28 @@ public class StandEntityBarrageAbility extends StandEntityAbility {
 					standPower.consumeStamina(4, true);
 				}
 			}
+		}
+
+		@Override
+		@Nullable
+		public InteractionHand getStrikingHand() {
+			return !isGrabVariation() && performer instanceof StandEntity stand
+					? StandWeaponHands.onlyHand(stand, StandBlow.BARRAGE) : null;
+		}
+
+		/** Whether the Stand's weapon has both hands strike in turn here, in a barrage made for a single arm too. */
+		public boolean strikesInTurn() {
+			return !isGrabVariation() && performer instanceof StandEntity stand && StandWeaponHands.inTurn(stand, StandBlow.BARRAGE);
+		}
+
+		// the hits of one tick sound as one
+		@Nullable
+		private InteractionHand takeSoundingHand() {
+			InteractionHand only = getStrikingHand();
+			if (only != null || isGrabVariation()) {
+				return only;
+			}
+			return (soundedBlows++ & 1) == 0 ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
 		}
 
 		// what the hit's aim met, the target it strikes or one out of the Stand's reach, by the rule its target was aimed with

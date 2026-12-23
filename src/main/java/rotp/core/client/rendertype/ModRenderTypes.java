@@ -24,6 +24,7 @@ import rotp.core.client.shader.SurfaceCrowd;
 import rotp.core.client.shader.SurfaceRange;
 import rotp.core.client.shader.core.RenderTargetState;
 import rotp.core.core.JojoMod;
+import com.google.common.base.Suppliers;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferUploader;
@@ -39,6 +40,8 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.FastColor;
+import net.minecraft.util.Mth;
 
 public final class ModRenderTypes extends RenderType {
 	private static final RenderStateShard.ShaderStateShard RENDERTYPE_STAND_TRANSLUCENT_SHADER =
@@ -207,6 +210,10 @@ public final class ModRenderTypes extends RenderType {
 	private static boolean surfaceFastPaths = true;
 	/** The materials of a queued layer, per ordinary type it asks for; those types are themselves kept for good. */
 	private static final Function<RenderType, SurfaceShape> QUEUED_LAYERS = Util.memoize(ModRenderTypes::queuedLayer);
+	private static final Supplier<SurfaceShape> QUEUED_GLINT = Suppliers.memoize(() ->
+			queuedLayer(RenderType.armorEntityGlint(), QueuedLayerMaterial.Blend.GLINT, NO_SHADOW));
+	/** A swirl moves by being a new type at every use: kept in QUEUED_LAYERS, each of them would stay for good. */
+	private static final FrameScopedPool<SwirlKind, SwirlSlot> QUEUED_SWIRLS = new FrameScopedPool<>(SwirlSlot::new);
 	/** What the layers being drawn lie on; null while a surface is a thing of its own. */
 	@Nullable private static StandSurfaceRenderType layeredPart;
 	private static int layeredPartOrder;
@@ -403,22 +410,49 @@ public final class ModRenderTypes extends RenderType {
 		if (layeredPart == null || layer instanceof StandSurfaceRenderType || QueuedLayerMaterial.Blend.of(layer) == null) {
 			return layer;
 		}
-		if (layer.name.equals("energy_swirl")) {
-			// A swirl moves by being a new type at every use: kept, each of them would stay for good.
-			return new StandSurfaceRenderType(queuedLayer(layer))
-					.use(0.0, layeredPart.ownerId, surfaceGroupKey(), nextSurfaceOrder());
-		}
-		SurfaceShape shape = QUEUED_LAYERS.apply(layer);
+		return queuedOverPart(layer.name.equals("energy_swirl") ? queuedSwirl(layer) : QUEUED_LAYERS.apply(layer));
+	}
+
+	/**
+	 * The enchantment glint of a layer, for a pass of its own over the piece just drawn. On a part in the Stand queue, where
+	 * the piece is queued too (overLayeredPart), it follows the piece there; everywhere else it is vanilla's armour glint.
+	 * Never both through one VertexMultiConsumer: a queued glint shares its buffer with the piece.
+	 */
+	public static RenderType layerGlint() {
+		return layeredPart != null ? queuedOverPart(QUEUED_GLINT.get()) : RenderType.armorEntityGlint();
+	}
+
+	/**
+	 * The colour to draw {@link #layerGlint} in: the strength the player has set for glints, faded with the part. A glint
+	 * outside the queue takes no colour.
+	 */
+	public static int layerGlintColor(MultiBufferSource buffers) {
+		// The glint's blending squares the colour.
+		int light = Math.round(255.0F * RenderSystem.getShaderGlintAlpha() * Mth.sqrt(AlphaMultiBufferSource.alphaOf(buffers)));
+		return FastColor.ARGB32.color(255, light, light, light);
+	}
+
+	private static RenderType queuedOverPart(SurfaceShape shape) {
 		return surfaceType(shape.surfaceMaterial(), shape.ordinaryMaterial(), shape.fallbackMaterial(), shape.shadowMaterial(),
 				0.0, layeredPart.ownerId, shape.consolidate(), surfaceGroupKey(), nextSurfaceOrder(), false, false, false, null,
 				false);
 	}
 
+	private static SurfaceShape queuedSwirl(RenderType swirl) {
+		SwirlKind kind = new SwirlKind(swirl.name, swirl.mode(), swirl.bufferSize(), swirl.affectsCrumbling());
+		SwirlSlot slot = surfaceFastPaths && RenderSystem.isOnRenderThread() ? QUEUED_SWIRLS.acquire(kind) : new SwirlSlot(kind);
+		slot.swirl = swirl;
+		return slot.queued;
+	}
+
 	private static SurfaceShape queuedLayer(RenderType layer) {
-		QueuedLayerMaterial.Blend blend = QueuedLayerMaterial.Blend.of(layer);
+		return queuedLayer(layer, QueuedLayerMaterial.Blend.of(layer), layer);
+	}
+
+	private static SurfaceShape queuedLayer(RenderType layer, QueuedLayerMaterial.Blend blend, RenderType shadowMaterial) {
 		RenderType material = new QueuedLayerMaterial(layer, blend, true);
-		return new SurfaceShape(material, material, new QueuedLayerMaterial(layer, blend, false), layer, true, false, false,
-				false, null, false, false);
+		return new SurfaceShape(material, material, new QueuedLayerMaterial(layer, blend, false), shadowMaterial, true, false,
+				false, false, null, false, false);
 	}
 
 	/**
@@ -455,6 +489,7 @@ public final class ModRenderTypes extends RenderType {
 	public static void beginSurfaceFrame() {
 		surfaceFastPaths = !StandSurfaceComparison.earlierDrawing();
 		SURFACE_TYPES.beginFrame();
+		QUEUED_SWIRLS.beginFrame();
 	}
 
 	public static RenderType asStandBody(RenderType renderType) {
@@ -987,6 +1022,41 @@ public final class ModRenderTypes extends RenderType {
 			meshData.close();
 		}
 	}
+
+	/** Stands in its materials for the swirl of this use, so that they and the surface type are the same ones in the next frame. */
+	private static final class SwirlSlot extends RenderType {
+		private final SurfaceShape queued;
+		/** The swirl drawn in this use (queuedSwirl). */
+		private RenderType swirl;
+
+		private SwirlSlot(SwirlKind kind) {
+			super(kind.name(), DefaultVertexFormat.NEW_ENTITY, kind.mode(), kind.bufferSize(), kind.affectsCrumbling(), true,
+					() -> {}, () -> {});
+			this.queued = queuedLayer(this);
+		}
+
+		@Override
+		public void setupRenderState() {
+			swirl.setupRenderState();
+		}
+
+		@Override
+		public void clearRenderState() {
+			swirl.clearRenderState();
+		}
+
+		@Override
+		public Optional<RenderType> outline() {
+			return swirl.outline();
+		}
+
+		@Override
+		public boolean isOutline() {
+			return swirl.isOutline();
+		}
+	}
+
+	private record SwirlKind(String name, Mode mode, int bufferSize, boolean affectsCrumbling) {}
 
 	/** What a surface type is drawn with and how it routes, as opposed to the per-use fields set by StandSurfaceRenderType.use. */
 	private record SurfaceShape(RenderType surfaceMaterial, RenderType ordinaryMaterial, RenderType fallbackMaterial,

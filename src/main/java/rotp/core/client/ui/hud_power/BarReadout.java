@@ -4,6 +4,7 @@ import java.util.function.ToIntFunction;
 
 import javax.annotation.Nullable;
 
+import rotp.core.client.ui.UiLook;
 import rotp.core.compat.v1_21_4.missingmethods.ARGB;
 import rotp.core.config.client.ClientModSettings;
 import rotp.core.config.client.HudBarNumbers;
@@ -13,22 +14,25 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 
 /**
- * The number beside a HUD bar: "cur/max", the value in its state's tone and "/max" in muted grey, in the vanilla font
- * with its shadow and no box; "INF" in resolve mode. It stands {@link #GAP} right of the bar, level with its top.
+ * The number beside a HUD bar: "cur/max", the value in its state's tone and "/max" in grey, in the vanilla font with its
+ * shadow and no box; "INF" in resolve mode. In the R775 look the value is white, and red while a quarter or less is left;
+ * where an add-on shows a number in the classic look too, it keeps the tones that also follow what the value does.
  */
 public final class BarReadout {
 	public enum Visibility { ON_CHANGE, ALWAYS, OFF }
 	public enum Tone { NORMAL, REGEN, LOW, EMPTY, LOCKED, INFINITE }
 
+	/** Between a bar's name and its number, where the two stand on one line. */
 	public static final int GAP = 4;
-	public static final int ROW = 0;
-	/** Under ON_CHANGE a full, still bar keeps its number this long, then fades out in three steps. */
+	/** Under ON_CHANGE a bar at rest keeps its number this long, then fades out in three steps. */
 	public static final int HOLD_TICKS = 60;
 	public static final int FADE_STEP_TICKS = 5;
 	public static final int REGEN_STAMINA = 0x8FF596;
 	public static final int REGEN_SPIN = 0xFFE46B;
-	static final int NORMAL_VALUE = 0xE8ECF0;
-	static final int DENOMINATOR = 0x8E96A4;
+	static final int NORMAL_VALUE = 0xFFFFFF;
+	static final int DENOMINATOR = 0xC2C8D4;
+	static final int CLASSIC_VALUE = 0xE8ECF0;
+	static final int CLASSIC_DENOMINATOR = 0x8E96A4;
 	static final int LOW_VALUE = 0xFF6666;
 	static final int LOW_DENOMINATOR = 0xC28E94;
 	static final int EMPTY_VALUE = 0xB0BACB;
@@ -57,13 +61,18 @@ public final class BarReadout {
 		};
 	}
 
-	/** The number's opacity, 0..255: 0 draws nothing. */
-	public static int alpha(Visibility visibility, boolean full, int stillTicks) {
+	/**
+	 * The number's opacity, 0..255: 0 draws nothing.
+	 *
+	 * @param atRest     whether the number may go once it is still: a bar that fills by itself rests when it is full
+	 * @param stillTicks how long the value has been the same ({@link BarMotion#stillTicks})
+	 */
+	public static int alpha(Visibility visibility, boolean atRest, int stillTicks) {
 		return switch (visibility) {
 			case OFF -> 0;
 			case ALWAYS -> 255;
 			case ON_CHANGE -> {
-				if (!full || stillTicks < HOLD_TICKS) {
+				if (!atRest || stillTicks < HOLD_TICKS) {
 					yield 255;
 				}
 				int step = (stillTicks - HOLD_TICKS) / FADE_STEP_TICKS;
@@ -72,7 +81,12 @@ public final class BarReadout {
 		};
 	}
 
-	/** The state the number shows, the first that holds: resolve, locked, empty, low or draining, rising, normal. */
+	/** The state the number shows in the R775 look, the first that holds: resolve, locked, empty, low, normal. */
+	public static Tone tone(boolean infinite, boolean locked, float value, float max) {
+		return tone(infinite, locked, value, value <= max * BarLook.LOW_SHARE, false, false);
+	}
+
+	/** The one it shows in the classic look: resolve, locked, empty, low or draining, rising, normal. */
 	public static Tone tone(boolean infinite, boolean locked, float value, boolean low, boolean draining, boolean rising) {
 		if (infinite) {
 			return Tone.INFINITE;
@@ -89,9 +103,19 @@ public final class BarReadout {
 		return rising ? Tone.REGEN : Tone.NORMAL;
 	}
 
-	public static int valueColor(Tone tone, int regenRgb) {
+	/**
+	 * The one of a number that shows in both looks and that nothing locks, in the look of now: in the classic one it reads
+	 * low under {@code classicLowShare} of {@code max} and follows what {@code motion} saw.
+	 */
+	public static Tone tone(float value, float max, float classicLowShare, BarMotion motion) {
+		return UiLook.classic()
+				? tone(false, false, value, value < classicLowShare * max, motion.draining(), motion.rising())
+				: tone(false, false, value, max);
+	}
+
+	static int valueColor(Tone tone, int regenRgb, boolean classic) {
 		return switch (tone) {
-			case NORMAL -> NORMAL_VALUE;
+			case NORMAL -> classic ? CLASSIC_VALUE : NORMAL_VALUE;
 			case REGEN -> regenRgb;
 			case LOW -> LOW_VALUE;
 			case EMPTY -> EMPTY_VALUE;
@@ -100,12 +124,12 @@ public final class BarReadout {
 		};
 	}
 
-	public static int denominatorColor(Tone tone) {
+	static int denominatorColor(Tone tone, boolean classic) {
 		return switch (tone) {
 			case LOW -> LOW_DENOMINATOR;
 			case EMPTY -> EMPTY_DENOMINATOR;
 			case LOCKED -> LOCKED_DENOMINATOR;
-			default -> DENOMINATOR;
+			default -> classic ? CLASSIC_DENOMINATOR : DENOMINATOR;
 		};
 	}
 
@@ -136,7 +160,12 @@ public final class BarReadout {
 		return Component.translatableWithFallback(INFINITE_KEY, "INF");
 	}
 
-	/** Draws the number with its left end at {@code x}, top at {@code y}. */
+	/** Draws the number with its left end at {@code x}, top at {@code y}; {@code alpha}: 0..255. */
+	public static void render(GuiGraphics guiGraphics, Font font, int x, int y, Tone tone, float value, float max, int alpha) {
+		render(guiGraphics, font, x, y, tone, value, max, REGEN_STAMINA, alpha);
+	}
+
+	/** The same with the colour of a rising value ({@link Tone#REGEN}), which only the classic look shows. */
 	public static void render(GuiGraphics guiGraphics, Font font, int x, int y, Tone tone, float value, float max,
 			int regenRgb, int alpha) {
 		if (alpha <= 0) {
@@ -147,9 +176,10 @@ public final class BarReadout {
 			guiGraphics.drawString(font, infinite(), x, y, ARGB.color(opacity, INFINITE_VALUE), true);
 			return;
 		}
+		boolean classic = UiLook.classic();
 		String number = value(value);
-		guiGraphics.drawString(font, number, x, y, ARGB.color(opacity, valueColor(tone, regenRgb)), true);
+		guiGraphics.drawString(font, number, x, y, ARGB.color(opacity, valueColor(tone, regenRgb, classic)), true);
 		guiGraphics.drawString(font, denominator(max), x + font.width(number), y,
-				ARGB.color(opacity, denominatorColor(tone)), true);
+				ARGB.color(opacity, denominatorColor(tone, classic)), true);
 	}
 }

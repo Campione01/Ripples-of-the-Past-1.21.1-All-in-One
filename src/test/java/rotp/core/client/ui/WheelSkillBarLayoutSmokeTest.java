@@ -13,6 +13,7 @@ import java.util.Locale;
 import rotp.core.client.input.controlscheme.WheelExtraRowRules;
 import rotp.core.client.input.controlscheme.WheelPlacementRules;
 import rotp.core.client.input.controlscheme.WheelPlacementRules.Box;
+import rotp.core.client.input.controlscheme.WheelRingRules;
 import rotp.core.client.ui.hud_layout.CoreHudLayout;
 
 /**
@@ -28,6 +29,8 @@ public final class WheelSkillBarLayoutSmokeTest {
 	private static final int SECTION_GAP = 8;
 	private static final int LINE_HEIGHT = 9;
 	private static final int DISC_RADIUS = 71;
+	/** From the screen's foot to the top of the line over the hotbar (HotbarLine). */
+	private static final int LINE_OVER_HOTBAR = 62;
 	private static final double EXTRA_ROW_HIGHLIGHT_SCALE = 1.05;
 	private static final double ARC_INNER_RADIUS = WheelExtraRowRules.INNER_RADIUS - 0.5;
 	private static final double ARC_OUTER_RADIUS = WheelExtraRowRules.OUTER_RADIUS * EXTRA_ROW_HIGHLIGHT_SCALE;
@@ -185,8 +188,9 @@ public final class WheelSkillBarLayoutSmokeTest {
 	}
 
 	/**
-	 * No wheel shows the skill bar through its sectors, in either look. The ability wheel keeps off the bar. The add-ons'
-	 * wheels stay in the middle of the screen, where a full bar reaches under them at some sizes: it is not drawn meanwhile.
+	 * No wheel shows the skill bar through its sectors, in either look. The ability wheel keeps off the bar, but on a small
+	 * screen. That one and the add-ons' wheels stay in the middle of the screen, where a full bar reaches under them at some
+	 * sizes: it is not drawn meanwhile.
 	 */
 	private static List<String> checkBarUnderOpenWheels() {
 		List<String> errors = new ArrayList<>();
@@ -249,12 +253,13 @@ public final class WheelSkillBarLayoutSmokeTest {
 		}
 		int[] extraLabels = new int[extraSlots];
 		Arrays.fill(extraLabels, -1);
-		int disc = classic ? WheelPlacementRules.DISC_RADIUS : WheelPlacementRules.DISC_RADIUS_R775;
-		List<Box> ring = classic ? WheelPlacementRules.ring(sectors, labels, LINE_HEIGHT, true)
-				: WheelPlacementRules.ring(sectors, labels, LINE_HEIGHT, true, WheelPlacementRules.FRAME_SIZE_R775,
-						WheelPlacementRules.DIGIT_RADIUS_R775);
+		if (!classic) {
+			return r775WheelCoversBar(guiW, guiH, bars, labels, extraLabels);
+		}
+		int disc = WheelPlacementRules.DISC_RADIUS;
+		List<Box> ring = WheelPlacementRules.ring(sectors, labels, LINE_HEIGHT, true);
 		List<Box> extra = extraSlots == 0 ? List.of()
-				: WheelPlacementRules.extraRow(extraSlots, extraLabels, 68, LINE_HEIGHT, classic ? EXTRA_ROW_HIGHLIGHT_SCALE : 1.0);
+				: WheelPlacementRules.extraRow(extraSlots, extraLabels, 68, LINE_HEIGHT, EXTRA_ROW_HIGHLIGHT_SCALE);
 		WheelPlacementRules.Placement at = WheelPlacementRules.place(guiW, guiH, bars, ring, extra, disc);
 		if (circleOverlapsAny(at.centreX(), at.centreY(), disc * (double) at.scale(), bars)) {
 			return true;
@@ -262,6 +267,36 @@ public final class WheelSkillBarLayoutSmokeTest {
 		List<Box> drawn = new ArrayList<>(ring);
 		drawn.addAll(extra);
 		for (Box box : drawn) {
+			if (overlapsAny(scaleRelativeBox(box, at.centreX(), at.centreY(), at.scale()), bars)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean r775WheelCoversBar(int guiW, int guiH, List<Box> bars, int[] labels, int[] extraLabels) {
+		WheelPlacementRules.R775Placement placed = WheelPlacementRules.placeR775(guiW, guiH, guiH - LINE_OVER_HOTBAR, bars, labels,
+				extraLabels, false, LINE_HEIGHT);
+		if (placed.overSkillBar()) {
+			// only a small screen's wheel may: the bar is not drawn under it (checkHiddenBarWiring)
+			return guiH >= WheelRingStyle.SMALL_SCREEN_HEIGHT;
+		}
+		WheelPlacementRules.Placement at = placed.placement();
+		if (circleOverlapsAny(at.centreX(), at.centreY(), WheelRingStyle.INNER_TO * at.scale() + WheelRingStyle.HOVERED_GROWTH, bars)) {
+			return true;
+		}
+		float part = WheelPlacementRules.partScale(at.scale());
+		for (int i = 0; i < labels.length; i++) {
+			if (labels[i] >= 0) {
+				int[] number = WheelPlacementRules.pointAt(at.centreX(), at.centreY(), at.scale(),
+						WheelRingRules.abilitySector(i, labels.length).middle(), placed.innerNumbers());
+				if (overlapsAny(WheelPlacementRules.scaledAnchorBox(number[0], number[1], -labels[i] / 2, -LINE_HEIGHT / 2,
+						labels[i] + 1, LINE_HEIGHT - 1, part), bars)) {
+					return true;
+				}
+			}
+		}
+		for (Box box : WheelPlacementRules.extraRowR775(extraLabels.length, extraLabels, LINE_HEIGHT)) {
 			if (overlapsAny(scaleRelativeBox(box, at.centreX(), at.centreY(), at.scale()), bars)) {
 				return true;
 			}
@@ -296,10 +331,16 @@ public final class WheelSkillBarLayoutSmokeTest {
 					"returnscreeninstanceofScreenLetsUseWASDoverHud&&overHud.hidesSkillBar();")) {
 				errors.add("ScreenLetsUseWASD.skillBarHiddenBy does not ask the open screen");
 			}
-			for (String keepsBar : List.of("AbilitySelectionWheel.java", "screen_jojomenu/GoldExperienceChooseLifeformScreen.java")) {
-				if (!compactSource(ui.resolve(keepsBar)).contains("@OverridepublicbooleanhidesSkillBar(){returnfalse;}")) {
-					errors.add(keepsBar + " no longer keeps the skill bar shown");
+			for (String[] screen : new String[][] { {"AbilitySelectionWheel.java", "overSkillBar"},
+					{"screen_jojomenu/GoldExperienceChooseLifeformScreen.java", "false"} }) {
+				if (!compactSource(ui.resolve(screen[0])).contains("@OverridepublicbooleanhidesSkillBar(){return" + screen[1] + ";}")) {
+					errors.add(screen[0] + " no longer hides the skill bar by " + screen[1]);
 				}
+			}
+			if (!compactSource(ui.resolve("AbilitySelectionWheel.java")).contains(
+					"overBar=placed.overSkillBar();") || !compactSource(ui.resolve("AbilitySelectionWheel.java")).contains(
+					"if(!bars.isEmpty()){overSkillBar=overBar;}")) {
+				errors.add("AbilitySelectionWheel does not hide the bar it lies over, or forgets it once the bar is hidden");
 			}
 		}
 		catch (IOException e) {
