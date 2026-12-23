@@ -7,61 +7,69 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 /**
- * Every config option that has a detail text ({@code .hover}) in English has one in each locale kept complete, so that none
- * of them keeps the old layout of one long tooltip cut short under the option. The sources are read from
- * {@code rotp.lang.root} (the project directory by default), so that a mutant copy can be checked.
+ * Six kinds of explaining texts of ours are gone by the owner's word (2026-12-23) and stay out of every language and skin:
+ * a setting's hover text, a skill's numbers, a HUD element's hint, a key binding's description (the official mod's own seven
+ * stay), an effect's description, and the rule window of a screen. The sources are read from {@code rotp.lang.root} (the
+ * project directory by default), so that a mutant copy can be checked.
  */
 public final class ConfigHoverLayoutSmokeTest {
 	private static final Path ROOT = Path.of(System.getProperty("rotp.lang.root", "."));
-	private static final Path LANG = ROOT.resolve("src/main/resources/assets/jojo_ripples/lang");
-	private static final List<String> LOCALES = List.of("ja_jp", "ko_kr", "fr_fr", "de_de", "es_es", "ru_ru", "uk_ua", "zh_cn", "zh_tw");
-	private static final List<String> PREFIXES = List.of("jojo.config.", "jojo_ripples.config.");
+	private static final Path ASSETS = ROOT.resolve("src/main/resources/assets");
+	private static final Pattern KINDS = Pattern.compile("\\.hover$|\\.tip$|\\.(skill|ability|action)\\..+\\.stats$"
+			+ "|\\.hud_layout\\.element\\..+\\.hint$|^effect\\..+\\.description$|(^|\\.)key\\..+\\.desc$");
+	private static final Set<String> OFFICIAL_KEY_DESCRIPTIONS = Set.of("ability_hotbar", "disable_hotbars", "jojo_menu",
+			"non_stand_mode", "stand_mode", "toggle_stand", "use_special_ability");
+	private static final Set<String> WINDOWS = Set.of("jojo_ripples.stand_skills.stats_hint",
+			"jojo_ripples.stand_skills.train.creative_only", "jojo_ripples.stand_toggles.pin_hint",
+			"jojo_ripples.config.screen.search.mod_hint", "jojo_ripples.hud_layout.search.mod_hint", "jojo_ripples.hud_layout.all.hint",
+			"jojo_ripples.choose_lifeform.search_tip", "jojo_ripples.birth_orders.variant_hint");
 
 	private ConfigHoverLayoutSmokeTest() {}
 
 	public static void main(String[] args) throws IOException {
-		Map<String, String> english = read("en_us");
-		List<String> hoverKeys = new ArrayList<>();
-		for (Map.Entry<String, String> entry : english.entrySet()) {
-			String key = entry.getKey();
-			if (key.endsWith(".hover") && PREFIXES.stream().anyMatch(key::startsWith) && !entry.getValue().isBlank()) {
-				hoverKeys.add(key);
-			}
+		List<Path> files;
+		try (Stream<Path> found = Files.walk(ASSETS)) {
+			files = found.filter(path -> path.getFileName().toString().endsWith(".json")
+					&& path.getParent().getFileName().toString().equals("lang")).sorted().toList();
 		}
-		check(hoverKeys.size() >= 58, "en_us has the config hover texts: " + hoverKeys.size());
+		check(files.contains(ASSETS.resolve("jojo_ripples/lang/en_us.json")) && files.stream().anyMatch(path -> path.toString().contains("stand_skins")),
+				"the language files of the core and of its skins are found: " + files.size());
 		List<String> problems = new ArrayList<>();
-		for (String locale : LOCALES) {
-			Map<String, String> lang = read(locale);
-			for (String key : hoverKeys) {
-				String text = lang.get(key);
-				if (text == null || text.isBlank()) {
-					problems.add(locale + " " + key);
+		for (Path file : files) {
+			for (String key : read(file).keySet()) {
+				if (WINDOWS.contains(key) || KINDS.matcher(key).find() && !isOfficial(key)) {
+					problems.add(ASSETS.relativize(file) + " " + key);
 				}
 			}
 		}
-		// es_ve is not kept complete: a hover it lacks shows in English, one it holds empty would show nothing
-		Map<String, String> partial = read("es_ve");
-		for (String key : hoverKeys) {
-			if (partial.containsKey(key) && partial.get(key).isBlank()) {
-				problems.add("es_ve " + key);
-			}
-		}
 		for (String problem : problems) {
-			System.err.println("empty config hover: " + problem);
+			System.err.println("a kind of text that was ordered away: " + problem);
 		}
-		check(problems.isEmpty(), problems.size() + " config hover texts are missing or empty, for example " + problems.subList(0, Math.min(problems.size(), 5)));
-		System.out.println("ConfigHoverLayoutSmokeTest passed: " + hoverKeys.size() + " hover texts in " + LOCALES.size() + " locales");
+		check(problems.isEmpty(), problems.size() + " texts of a kind that was ordered away, for example " + problems.subList(0, Math.min(problems.size(), 5)));
+		Map<String, String> english = read(ASSETS.resolve("jojo_ripples/lang/en_us.json"));
+		for (String key : OFFICIAL_KEY_DESCRIPTIONS) {
+			check(!english.getOrDefault("jojo_ripples.key." + key + ".desc", "").isBlank(), "the official description of " + key + " stays");
+		}
+		System.out.println("ConfigHoverLayoutSmokeTest passed: none of the six kinds in " + files.size() + " language files");
 	}
 
-	private static Map<String, String> read(String locale) throws IOException {
+	private static boolean isOfficial(String key) {
+		String prefix = "jojo_ripples.key.";
+		return key.startsWith(prefix) && OFFICIAL_KEY_DESCRIPTIONS.contains(key.substring(prefix.length(), key.length() - ".desc".length()));
+	}
+
+	private static Map<String, String> read(Path file) throws IOException {
 		Map<String, String> keys = new LinkedHashMap<>();
-		String text = Files.readString(LANG.resolve(locale + ".json"));
+		String text = Files.readString(file);
 		if (text.startsWith("\uFEFF")) {
 			text = text.substring(1);
 		}

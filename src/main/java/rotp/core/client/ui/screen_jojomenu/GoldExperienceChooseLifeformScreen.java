@@ -1152,9 +1152,6 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         else if (genesTab() && data.hiddenGenes() > 0 && overGeneHeading(mouseX, mouseY)) {
             lines = List.of(Component.translatable(POINTS + "genes.hidden.tooltip", data.hiddenGenes()));
         }
-        else if (!overClear(mouseX, mouseY) && searchBox != null && !searchBox.isFocused() && overSearchField(mouseX, mouseY)) {
-            lines = List.of(Component.translatable(TEXT + "search_tip"));
-        }
         else {
             for (ViewButton view : viewButtons) {
                 if (view.isMouseOver(mouseX, mouseY)) {

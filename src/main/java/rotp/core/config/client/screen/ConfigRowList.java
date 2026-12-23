@@ -690,24 +690,18 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 				textX += 18;
 			}
 			boolean restart = entry.restart() != ConfigEntry.Restart.NONE;
-			int flagsWidth = (entry.synced() ? 11 : 0) + (restart ? 11 : 0);
 			int labelRight = control.leftEdge() - 6;
 			int color = !enabled ? PaperUi.INK_FAINT : canEdit ? PaperUi.INK : PaperUi.INK_SOFT;
-			// the name on one line and under it the small text, what the setting does; the rest is in the hover box
+			// the name on one line and under it the small text; what is cut here the hover box says whole
 			String small = ConfigTooltips.smallText(entry);
 			String label = PaperUi.label(entry).getString();
-			String name = PaperUi.oneLine(font, label, labelRight - flagsWidth - textX);
+			String name = PaperUi.oneLine(font, label, labelRight - (restart ? 11 : 0) - textX);
 			nameCut = !name.equals(label);
 			int nameY = small.isBlank() ? top + (PaperUi.CONTROL_HEIGHT - 8) / 2 : top;
 			PaperUi.text(graphics, font, Component.literal(name), textX, nameY, color);
-			// the flags belong to the name, so they sit right after it
-			int flagX = textX + font.width(name) + 5;
-			if (entry.synced()) {
-				PaperUi.glyph(graphics, Glyph.SYNC, flagX, nameY - 1, PaperUi.LINE);
-				flagX += 11;
-			}
+			// the restart mark belongs to the name, so it sits right after it
 			if (restart) {
-				PaperUi.glyph(graphics, Glyph.RESTART, flagX, nameY - 1, PaperUi.PENDING);
+				PaperUi.glyph(graphics, Glyph.RESTART, textX + font.width(name) + 5, nameY - 1, PaperUi.PENDING);
 			}
 			hoverX = textX;
 			hoverWidth = labelRight - textX;

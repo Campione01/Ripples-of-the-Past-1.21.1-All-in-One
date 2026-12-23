@@ -1,7 +1,6 @@
 {
   "jojo_ripples.skill.time_stop": "\"スタープラチナ・ザ・ワールド!\"",
   "jojo_ripples.skill.time_stop.desc": "スタープラチナが時間を止める。その中で動けるのはあなただけ。\n長押しでチャージ：長いほど長く止まる。スタンや強いノックバックでチャージが途切れる。素早く2回押すと緊急停止。\nフルチャージで「一時キャンセル」が解放される：%sを押しながら使うと一時停止。\nチャージが半分に届く前に離しても何も起こらない。緊急停止の2回の入力の間に同じ妨害を受けると、それも取り消される。一時キャンセルは開始演出のあとに使え、時間停止の残りを保つ。",
-  "jojo_ripples.skill.time_stop.stats": "",
   "jojo_ripples.ability.time_stop": "\"スタープラチナ・ザ・ワールド!\" (%ss)",
   "jojo_ripples.ability.time_resume": "再始動",
   "jojo_ripples.ability.time_stop_blink": "止まった時の中を動く"

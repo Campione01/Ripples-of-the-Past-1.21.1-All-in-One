@@ -374,9 +374,6 @@ public final class HudLayoutEditScreen extends Screen {
 			hoverTip.offer(target.spec().id(), target.box().x(), target.box().y(), target.box().w(), target.box().h(), mouseX, mouseY,
 					() -> hoverLines(target, red));
 		}
-		if (allButton != null) {
-			hoverTip.offer(allButton, mouseX, mouseY, () -> List.of(Component.translatable(TEXT + "all.hint")));
-		}
 		hoverTip.render(graphics, font, mouseX, mouseY);
 	}
 
@@ -394,10 +391,6 @@ public final class HudLayoutEditScreen extends Screen {
 				}
 				lines.add(Component.translatable(TEXT + "hint.overlap", joined));
 			}
-		}
-		Component hint = HudLayoutText.hint(element.spec());
-		if (hint != null) {
-			lines.add(hint);
 		}
 		return lines;
 	}

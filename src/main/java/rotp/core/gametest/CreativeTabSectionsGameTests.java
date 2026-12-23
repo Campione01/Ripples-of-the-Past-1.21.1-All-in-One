@@ -43,12 +43,9 @@ public final class CreativeTabSectionsGameTests {
 			"jojo_ripples.stand_toggles.break_blocks", "jojo_ripples.stand_toggles.break_blocks.tooltip",
 			"jojo_ripples.stand_toggles.pick_up_items", "jojo_ripples.stand_toggles.pick_up_items.tooltip",
 			"jojo_ripples.stand_toggles.beyond_effective_range", "jojo_ripples.stand_toggles.beyond_effective_range.tooltip",
-			"jojo_ripples.key.stand_cancel_action", "jojo_ripples.key.stand_cancel_action.desc",
-			"jojo_ripples.key.stand_item_toss", "jojo_ripples.key.stand_item_toss.desc",
-			"jojo_ripples.key.stand_item_swap_hands", "jojo_ripples.key.stand_item_swap_hands.desc",
-			"jojo_ripples.key.stand_toggle_break_blocks", "jojo_ripples.key.stand_toggle_break_blocks.desc",
-			"jojo_ripples.key.stand_toggle_pick_up_items", "jojo_ripples.key.stand_toggle_pick_up_items.desc",
-			"jojo_ripples.key.stand_toggle_beyond_effective_range", "jojo_ripples.key.stand_toggle_beyond_effective_range.desc");
+			"jojo_ripples.key.stand_cancel_action", "jojo_ripples.key.stand_item_toss", "jojo_ripples.key.stand_item_swap_hands",
+			"jojo_ripples.key.stand_toggle_break_blocks", "jojo_ripples.key.stand_toggle_pick_up_items",
+			"jojo_ripples.key.stand_toggle_beyond_effective_range");
 
 	private CreativeTabSectionsGameTests() {}
 

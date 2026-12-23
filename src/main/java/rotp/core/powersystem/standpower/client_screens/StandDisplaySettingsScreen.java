@@ -102,7 +102,7 @@ public class StandDisplaySettingsScreen extends Screen implements IJojoMenuScree
 			updateControls();
 		}));
 		hovers.add(new Hover(attackTargetLockButton,
-				() -> lines(HoverTip.smallTextAndHover("jojo_ripples.stand_display.attack_target_lock"))));
+				() -> List.of(Component.translatable("jojo_ripples.stand_display.attack_target_lock.tooltip"))));
 		y += ROW_STEP;
 		aimAssistButton = addRenderableWidget(new PaperKit.Action(x, y, controlWidth, height, aimAssistMessage(), () -> {
 			ClientModSettings.edit(settings -> settings.broadcasted.standAimAssist =
@@ -110,16 +110,8 @@ public class StandDisplaySettingsScreen extends Screen implements IJojoMenuScree
 			updateControls();
 		}));
 		hovers.add(new Hover(aimAssistButton,
-				() -> lines(HoverTip.smallTextAndHover("jojo_ripples.stand_display.aim_assist"))));
+				() -> List.of(Component.translatable("jojo_ripples.stand_display.aim_assist.tooltip"))));
 		updateControls();
-	}
-
-	private static List<Component> lines(Component text) {
-		List<Component> lines = new ArrayList<>();
-		for (String line : text.getString().split("\n")) {
-			lines.add(Component.literal(line));
-		}
-		return lines;
 	}
 
 	private void initAuraPage() {

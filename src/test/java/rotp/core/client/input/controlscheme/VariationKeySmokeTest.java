@@ -469,7 +469,7 @@ public final class VariationKeySmokeTest {
 			// these are not kept complete: the game shows English for a key they lack, so the English line stands in
 			boolean small = SmallLocales.NAMES.contains(lang);
 			String file = small ? own + "\n" + read(root.resolve("resources/assets/jojo_ripples/lang/en_us.json")) : own;
-			for (String key : List.of("variation", "variation.desc", "grab_throw", "grab_throw.desc", "grab_release", "grab_release.desc", "swap_items.desc")) {
+			for (String key : List.of("variation", "grab_throw", "grab_release", "swap_items")) {
 				check(file.contains("\"jojo_ripples.key." + key + "\":"), lang + " lacks jojo_ripples.key." + key);
 			}
 			for (String line : file.split("\n")) {
@@ -493,11 +493,6 @@ public final class VariationKeySmokeTest {
 						lang + ": the skin overlay of " + stand + " must hold the base file's time stop text");
 			}
 		}
-		String english = read(root.resolve("resources/assets/jojo_ripples/lang/en_us.json"));
-		check(lineOf(english, "jojo_ripples.key.variation.desc").contains("holding sprint and pressing the skill key"),
-				"the description says what Ctrl does with sprint");
-		String chinese = read(root.resolve("resources/assets/jojo_ripples/lang/zh_cn.json"));
-		check(lineOf(chinese, "jojo_ripples.key.variation.desc").contains("按住疾跑再按技能键"), "the Chinese description says it too");
 
 		String[] followers = {
 				"impl/powers/hamon/abilities/HamonHealingAbility.java",

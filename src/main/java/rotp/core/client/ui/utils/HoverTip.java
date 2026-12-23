@@ -10,17 +10,15 @@ import net.minecraft.Util;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
-import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.util.FormattedCharSequence;
 import rotp.core.config.client.screen.PaperKit;
 
 /**
- * A screen's hover box: what a player needs to know of an item beyond its small text (limits, costs, times, what it does
- * to others), shown once the pointer has rested {@link HoverTipRules#DELAY_MILLIS} on that small text. A page's colour
- * at about 78% opacity with a one-pixel edge, at most {@link HoverTipRules#MAX_WIDTH} wide, beside the pointer, over
- * everything else on the screen. No sound.
+ * A screen's hover box: what an item could not show whole (a name cut short, the state behind a mark), once the pointer
+ * has rested {@link HoverTipRules#DELAY_MILLIS} on it. It is no place for rules, limits or instructions (owner, 2026-12-23).
+ * A page's colour at about 78% opacity with a one-pixel edge, at most {@link HoverTipRules#MAX_WIDTH} wide, beside the
+ * pointer, over everything else on the screen. No sound.
  * <p>
  * Use: while drawing, each item under the pointer calls {@link #offer}; the screen calls {@link #render} last, and
  * {@link #cancel} on a click, a scroll or a drag.
@@ -50,16 +48,6 @@ public final class HoverTip {
 	/** In vanilla's tooltip colours, for the Hamon windows (as Choose Lifeform's). */
 	public static HoverTip vanilla() {
 		return new HoverTip(0x100010, 0x5000FF, 0xFFFFFF);
-	}
-
-	/**
-	 * A setting's small text with its hover text under it, for a screen that shows the setting as a button with one plain
-	 * tooltip instead of a row: {@code labelKey + ".tooltip"} and, when it is not empty, {@code labelKey + ".hover"}.
-	 */
-	public static Component smallTextAndHover(String labelKey) {
-		MutableComponent text = Component.translatable(labelKey + ".tooltip");
-		String hover = Language.getInstance().getOrDefault(labelKey + ".hover", "");
-		return hover.isBlank() ? text : text.append("\n").append(hover);
 	}
 
 	/**

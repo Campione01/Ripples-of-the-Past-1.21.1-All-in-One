@@ -14,7 +14,7 @@ import rotp.core.config.editor.CoreConfigPresets;
 import rotp.core.config.editor.client.ConfigStore;
 import rotp.core.config.editor.client.ConfigWidgetRules;
 
-/** The lines of a setting's tooltip and hover box: what it does, its limits, its default, and what its flags mean. */
+/** The lines of a setting's tooltip and hover box, and the limits of its value. */
 final class ConfigTooltips {
 	private static final String TEXT = "jojo_ripples.config.screen.";
 	private static final double ABOVE_ZERO_BELOW = 1e-100;
@@ -26,7 +26,7 @@ final class ConfigTooltips {
 		return Language.getInstance().getOrDefault(ConfigWidgetRules.tooltipKey(entry), "");
 	}
 
-	/** Everything, the name first: the tooltip of a row reached with the keyboard. */
+	/** The tooltip of a row reached with the keyboard: its name, its small text and its state. */
 	static List<Component> forEntry(ConfigEntry entry, ConfigStore store) {
 		List<Component> lines = new ArrayList<>();
 		lines.add(PaperUi.label(entry).copy().withStyle(ChatFormatting.BOLD));
@@ -34,14 +34,11 @@ final class ConfigTooltips {
 		if (!description.isBlank()) {
 			lines.add(Component.literal(description));
 		}
-		addDetails(lines, entry, store);
+		addState(lines, entry, store);
 		return lines;
 	}
 
-	/**
-	 * The hover box of a row's small text: what the row shows only in part (its name or small text cut short), then the
-	 * hover text, what it needs, its range, its default and its flags.
-	 */
+	/** The hover box of a row: only what the row itself cannot show, a name or small text it had to cut and its state. */
 	static List<Component> forHover(ConfigEntry entry, ConfigStore store, boolean nameCut, boolean smallTextCut) {
 		List<Component> lines = new ArrayList<>();
 		if (nameCut) {
@@ -51,32 +48,16 @@ final class ConfigTooltips {
 		if (smallTextCut && !description.isBlank()) {
 			lines.add(Component.literal(description));
 		}
-		addDetails(lines, entry, store);
+		addState(lines, entry, store);
 		return lines;
 	}
 
-	private static void addDetails(List<Component> lines, ConfigEntry entry, ConfigStore store) {
-		String hover = Language.getInstance().getOrDefault(ConfigWidgetRules.hoverKey(entry), "");
-		if (!hover.isBlank()) {
-			lines.add(Component.literal(hover));
-		}
+	// the switch a dimmed row waits for, and the restart its mark stands for
+	private static void addState(List<Component> lines, ConfigEntry entry, ConfigStore store) {
 		String needs = ConfigWidgetRules.enabledBy(entry.key());
 		ConfigEntry needed = needs != null ? store.entry(needs) : null;
 		if (needed != null && !needed.value().getAsBoolean()) {
 			lines.add(Component.translatable(TEXT + "needs", PaperUi.label(needed)));
-		}
-		Component range = rangeLine(entry);
-		if (range != null) {
-			lines.add(range);
-		}
-		if (ConfigWidgetRules.widgetKind(entry) == ConfigWidgetRules.WidgetKind.CYCLE) {
-			lines.add(Component.translatable(TEXT + "cycle_back"));
-		}
-		if (entry.kind() != ConfigEntry.Kind.LIST || ConfigWidgetRules.isChecklist(entry)) {
-			lines.add(Component.translatable(TEXT + "default", PaperUi.valueText(entry, entry.defaultValue())));
-		}
-		if (entry.synced()) {
-			lines.add(Component.translatable(TEXT + (entry.side() == ConfigEntry.Side.CLIENT ? "flag.sent_to_server" : "flag.sent_to_players")));
 		}
 		switch (entry.restart()) {
 			case WORLD -> lines.add(Component.translatable(TEXT + "flag.restart_world"));
@@ -109,11 +90,6 @@ final class ConfigTooltips {
 			return Component.translatable(TEXT + "range_from", minimum);
 		}
 		return Component.translatable(TEXT + "range", minimum, number(entry, kind, bounds.maximum()));
-	}
-
-	private static @Nullable Component rangeLine(ConfigEntry entry) {
-		// a list's limits are its items', which its own card says
-		return entry.kind() == ConfigEntry.Kind.LIST ? null : rangeOf(entry);
 	}
 
 	// in the unit the row shows: a time kept in ticks reads in seconds, with the unit's word

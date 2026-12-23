@@ -1,7 +1,6 @@
 {
   "jojo_ripples.skill.time_stop": "\"Tiempo, ¡Detente!\"",
   "jojo_ripples.skill.time_stop.desc": "The World detiene el tiempo y solo tú puedes actuar en él.\nMantén para cargar: cuanto más cargas, más dura la parada. Un aturdimiento, un golpe fuerte o un empuje al que no puedes resistir la interrumpe. Pulsa dos veces rápido para una parada de emergencia.\nCon la carga completa se desbloquea la Cancelación Temporal: mantén %s y pulsa para pausar.\nUn golpe fuerte es un daño de al menos el 10 % de tu salud máxima. Soltar antes de la mitad de la carga no hace nada. Las mismas interrupciones entre las dos pulsaciones de la parada de emergencia también la cancelan. La Cancelación Temporal llega tras la apertura y conserva el resto de la parada.",
-  "jojo_ripples.skill.time_stop.stats": "",
   "jojo_ripples.ability.time_stop": "\"Tiempo, ¡Detente!\" (%ss)",
   "jojo_ripples.ability.time_resume": "Reanudar el tiempo",
   "jojo_ripples.ability.time_stop_blink": "Movimiento rápido"

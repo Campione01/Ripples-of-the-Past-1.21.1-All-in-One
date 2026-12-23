@@ -821,9 +821,6 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		renderTabs(graphics, this);
 		renderTooltips();
 		renderTabTooltip(graphics, this, mouseX, mouseY);
-		if (searchBox != null && searchBox.visible) {
-			hoverTip.offer(searchBox, mouseX, mouseY, () -> List.of(Component.translatable(TEXT + "search.mod_hint")));
-		}
 		hoverTip.render(graphics, font, mouseX, mouseY);
 	}
 

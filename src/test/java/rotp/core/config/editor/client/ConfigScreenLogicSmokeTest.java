@@ -1123,9 +1123,8 @@ public final class ConfigScreenLogicSmokeTest {
 						&& controls.contains("value.getAsString():ConfigWidgetRules.boxNumber(entry,entry.kind(),value);"),
 				"the slider and the number box read and type in the unit");
 		String tooltips = compactSource("src/main/java/rotp/core/config/client/screen/ConfigTooltips.java");
-		check(tooltips.contains("returnPaperUi.withUnit(entry,ConfigWidgetRules.fieldNumber(entry,kind,raw));")
-						&& tooltips.contains("lines.add(Component.translatable(TEXT+\"default\",PaperUi.valueText(entry,entry.defaultValue())));"),
-				"the range and default lines stay, in the unit");
+		check(tooltips.contains("returnPaperUi.withUnit(entry,ConfigWidgetRules.fieldNumber(entry,kind,raw));"),
+				"a refused number names its range in the unit");
 		check(compactSource("src/main/java/rotp/core/config/client/screen/PaperUi.java")
 						.contains("caseINTEGER,DECIMAL->Component.literal(withUnit(entry,ConfigWidgetRules.valueNumber(entry,value)));"),
 				"a value's text carries its unit");

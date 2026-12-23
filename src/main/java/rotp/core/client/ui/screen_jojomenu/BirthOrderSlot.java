@@ -257,8 +257,7 @@ final class BirthOrderSlot extends AbstractButton {
         variants.setX(getX() + fullWidth - getHeight());
         variants.setY(getY());
         variants.hoverLines = grouped ? List.of(Component.translatable(TEXT + "variant_now", variantName(typeOf(chosen))),
-                typeOf(chosen).description(), Component.translatable(TEXT + "variant_hint").withStyle(ChatFormatting.GRAY))
-                : List.of();
+                typeOf(chosen).description()) : List.of();
     }
 
     /** The slot and its chevron are their own items: what the order does and how to change it, in the hover box. */

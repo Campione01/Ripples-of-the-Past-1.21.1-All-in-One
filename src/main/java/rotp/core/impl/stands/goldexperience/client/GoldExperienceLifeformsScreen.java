@@ -580,7 +580,7 @@ public class GoldExperienceLifeformsScreen extends Screen implements IJojoMenuSc
         }
     }
 
-    // over the points at once: the points held and by whom, each with its time counted on; the search's tip
+    // over the points at once: the points held and by whom, each with its time counted on
     private void renderTips(GuiGraphics graphics, int mouseX, int mouseY) {
         List<Component> lines = null;
         ClientTooltipPositioner positioner = DefaultTooltipPositioner.INSTANCE;
@@ -595,10 +595,6 @@ public class GoldExperienceLifeformsScreen extends Screen implements IJojoMenuSc
                                 : ChatFormatting.GRAY));
             }
             positioner = new BelowOrAboveWidgetTooltipPositioner(meterBox);
-        }
-        else if (searchBox != null && !searchBox.overClear(mouseX, mouseY) && !searchBox.isFocused()
-                && searchBox.isMouseOver(mouseX, mouseY)) {
-            lines = List.of(Component.translatable("jojo_ripples.choose_lifeform.search_tip"));
         }
         if (lines != null) {
             LifeformTooltip.renderVanilla(graphics, font, lines, Math.min(230, Math.max(120, width - 40)), positioner,

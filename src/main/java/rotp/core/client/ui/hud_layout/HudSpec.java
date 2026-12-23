@@ -24,7 +24,6 @@ public final class HudSpec {
 	private final String id;
 	private final String module;
 	private final String nameKey;
-	@Nullable private final String hintKey;
 	private final HudAnchor anchor;
 	private final HudBoxSource box;
 	private final HudBoxSource reserved;
@@ -45,7 +44,6 @@ public final class HudSpec {
 		this.id = builder.id;
 		this.module = builder.module;
 		this.nameKey = builder.nameKey != null ? builder.nameKey : defaultNameKey(builder.id);
-		this.hintKey = builder.hintKey;
 		this.anchor = builder.anchor;
 		this.box = builder.box;
 		this.reserved = builder.reserved != null ? builder.reserved : builder.box;
@@ -71,7 +69,6 @@ public final class HudSpec {
 	public Builder toBuilder() {
 		Builder builder = new Builder(id, module);
 		builder.nameKey = nameKey;
-		builder.hintKey = hintKey;
 		builder.anchor = anchor;
 		builder.box = box;
 		builder.reserved = reserved;
@@ -129,11 +126,6 @@ public final class HudSpec {
 
 	public String nameKey() {
 		return nameKey;
-	}
-
-	@Nullable
-	public String hintKey() {
-		return hintKey;
 	}
 
 	public HudAnchor anchor() {
@@ -213,7 +205,6 @@ public final class HudSpec {
 		private final String id;
 		private final String module;
 		@Nullable private String nameKey;
-		@Nullable private String hintKey;
 		private HudAnchor anchor = HudAnchor.TOP_LEFT;
 		private HudBoxSource box = frame -> HudBox.EMPTY;
 		@Nullable private HudBoxSource reserved;
@@ -240,11 +231,6 @@ public final class HudSpec {
 
 		public Builder name(String langKey) {
 			this.nameKey = langKey;
-			return this;
-		}
-
-		public Builder hint(@Nullable String langKey) {
-			this.hintKey = langKey;
 			return this;
 		}
 

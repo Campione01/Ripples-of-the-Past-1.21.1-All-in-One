@@ -182,7 +182,7 @@ public final class OrderVariantsGameTests {
 		for (String key : List.of("variants", "time", "give")) {
 			keys.add("jojo_ripples.followers." + key);
 		}
-		for (String key : List.of("slot_title", "variant_now", "variant_hint")) {
+		for (String key : List.of("slot_title", "variant_now")) {
 			keys.add("jojo_ripples.birth_orders." + key);
 		}
 		List<String> problems = new ArrayList<>();

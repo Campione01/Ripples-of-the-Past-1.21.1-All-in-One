@@ -178,30 +178,30 @@ public class VanillaKeybinds {
 				.inInitOrder().withDescTooltip());
 		event.register(binds.hamonBreath = new Jokerge(
 				JojoMod.MOD_ID + ".key.hamon_breath", KeyConflictContext.IN_GAME, InputConstants.Type.MOUSE, InputConstants.MOUSE_BUTTON_MIDDLE, MAIN_CATEGORY)
-				.inInitOrder().withDescTooltip());
+				.inInitOrder());
 		event.register(binds.grabChargedHeavy = new Jokerge(
 				MovesetBuilder.GRAB_CHARGED_HEAVY_KEY_MAPPING_NAME,
 				standHudKey(GRAB_CHARGED_HEAVY_CONFLICT_CONTEXT), KeyModifier.SHIFT,
 				InputConstants.Type.MOUSE, InputConstants.MOUSE_BUTTON_RIGHT, MAIN_CATEGORY)
-				.inInitOrder().withDescTooltip());
+				.inInitOrder());
 		event.register(binds.grabThrow = new Jokerge(
 				MovesetBuilder.GRAB_THROW_KEY_MAPPING_NAME, standHudKey(whileBound(() -> binds.grabThrow)),
 				InputConstants.Type.MOUSE, InputConstants.MOUSE_BUTTON_RIGHT, MAIN_CATEGORY)
-				.inInitOrder().withDescTooltip());
+				.inInitOrder());
 		event.register(binds.grabRelease = new Jokerge(
 				MovesetBuilder.GRAB_RELEASE_KEY_MAPPING_NAME, standHudKey(whileBound(() -> binds.grabRelease)),
 				InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_Q, MAIN_CATEGORY)
-				.inInitOrder().withDescTooltip());
+				.inInitOrder());
 		event.register(binds.swapItems = new Jokerge(
 				MovesetBuilder.SWAP_ITEMS_KEY_MAPPING_NAME, KeyConflictContext.IN_GAME, KeyModifier.CONTROL,
 				InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F, MAIN_CATEGORY)
-				.inInitOrder().withDescTooltip());
+				.inInitOrder());
 		event.register(binds.useAbility = new Jokerge(
 				JojoMod.MOD_ID + ".key.use_special_ability", KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_X, MAIN_CATEGORY)
 				.inInitOrder().withDescTooltip());
 		event.register(binds.variationKey = new SingleKeyMapping(
 				VariationKey.mappingName(), KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_LEFT_CONTROL, MAIN_CATEGORY)
-				.inInitOrder().withDescTooltip());
+				.inInitOrder());
 		VariationKey.useMapping(binds.variationKey);
 		VariationKeyName.use(() -> binds.variationKey.getKey().getDisplayName());
 		event.register(binds.switchSpecial = new Jokerge(
@@ -209,7 +209,7 @@ public class VanillaKeybinds {
 				.inInitOrder().withDescTooltip());
 		event.register(binds.hotbarSlot10 = new Jokerge(
 				JojoMod.MOD_ID + ".key.hotbar_slot_10", WHILE_SELECTING_A_HOTBAR, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_0, MAIN_CATEGORY)
-				.inInitOrder().withDescTooltip());
+				.inInitOrder());
 		event.register(binds.disableHUDControls = new Jokerge(
 				JojoMod.MOD_ID + ".key.disable_hotbars", KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_LEFT_ALT, MAIN_CATEGORY)
 				.inInitOrder().withDescTooltip().canBeHoldOrToggle(new SettingsField<Boolean>() {
@@ -225,7 +225,7 @@ public class VanillaKeybinds {
 				.inInitOrder().withDescTooltip());
 		event.register(binds.hamonMeditation = new Jokerge(
 				JojoMod.MOD_ID + ".key.meditation", KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_UNKNOWN, MAIN_CATEGORY)
-				.inInitOrder().withDescTooltip());
+				.inInitOrder());
 		// owner, R772.1: none of these has a default key, the player gives each one in the key binds screen
 		event.register(binds.standCancelAction = unboundKey(JojoMod.MOD_ID + ".key.stand_cancel_action"));
 		event.register(binds.tossStandItem = unboundKey(JojoMod.MOD_ID + ".key.stand_item_toss"));
@@ -245,7 +245,7 @@ public class VanillaKeybinds {
 
 	private static KeyMapping unboundKey(String name) {
 		return new Jokerge(name, KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_UNKNOWN, MAIN_CATEGORY)
-				.inInitOrder().withDescTooltip();
+				.inInitOrder();
 	}
 
 	public void handleTick() {

@@ -1,7 +1,6 @@
 {
   "jojo_ripples.skill.time_stop": "Temps, arrête-toi !",
   "jojo_ripples.skill.time_stop.desc": "The World arrête le temps, et vous seul pouvez agir.\nMaintenir pour charger : plus c'est long, plus l'arrêt dure. Étourdissement, coup lourd ou recul l'interrompt. Double appui rapide pour un arrêt d'urgence.\nCharge pleine : maintenez %s et appuyez pour mettre en pause.",
-  "jojo_ripples.skill.time_stop.stats": "Un coup lourd ôte 10 % ou plus de votre santé max. Relâcher avant la moitié ne fait rien. La même coupure entre les deux appuis annule l'arrêt d'urgence. L'Annulation temporaire s'active après l'ouverture et garde le reste.",
   "jojo_ripples.ability.time_stop": "« Temps, arrête-toi ! » (%ss)",
   "jojo_ripples.ability.time_resume": "Reprendre le temps",
   "jojo_ripples.ability.time_stop_blink": "Déplacement rapide"

@@ -2,9 +2,6 @@ package rotp.core.client.ui.hud_layout;
 
 import java.util.Locale;
 
-import javax.annotation.Nullable;
-
-import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
 
 /** What the settings list and the layout editor call an element. */
@@ -14,13 +11,6 @@ public final class HudLayoutText {
 	/** Its name; an add-on's element that has none yet reads as its id's path. */
 	public static Component name(HudSpec spec) {
 		return Component.translatableWithFallback(spec.nameKey(), fallbackName(spec.id()));
-	}
-
-	/** Its one line of help (when it shows), or null. */
-	@Nullable
-	public static Component hint(HudSpec spec) {
-		String key = spec.hintKey();
-		return key != null && Language.getInstance().has(key) ? Component.translatable(key) : null;
 	}
 
 	/** {@code rotp_spin:rotp_spin_energy} reads Rotp spin energy. */

@@ -28,7 +28,6 @@ import rotp.core.client.ui.screen_widgets.ImageButton2;
 import rotp.core.client.ui.text.StandSkillText;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.ui.utils.GuiIcon;
-import rotp.core.client.ui.utils.HoverTip;
 import rotp.core.client.ui.utils.ScrollGrip;
 import rotp.core.client.ui.utils.Scrolling;
 import rotp.core.client.ui.utils.ScrollingText;
@@ -86,7 +85,6 @@ public class StandSkillsScreen extends Screen implements IJojoMenuScreen {
 	protected List<Ability> passives = List.of();
 	@Nullable protected Ability selectedPassive;
 	@Nullable private String passiveStateShown;
-	@Nullable private String passiveDescShown;
 	
 	protected Scrolling skillListScrolling;
 	protected ScrollingText skillDescription;
@@ -100,7 +98,6 @@ public class StandSkillsScreen extends Screen implements IJojoMenuScreen {
 	protected Button resetSkillsButton;
 	protected Button learnAllSkillsButton;
 	protected MutableTooltipWrapper learnSkillTooltip;
-	private final HoverTip hoverTip = HoverTip.onPaper();
 	protected Map<String, ConditionCheck> unlockSkillChecks = new HashMap<>();
 	
 	protected Button deselectSkillButton;
@@ -324,7 +321,6 @@ public class StandSkillsScreen extends Screen implements IJojoMenuScreen {
 			skillControls.drawSmallScrollBar(guiGraphics);
 		}
 		else if (selectedPassive != null) {
-			updatePassiveDesc();
 			updatePassiveState(p_283123_);
 			Component name = selectedPassive.getName(standPower);
 			int titleRight = x + getWindowWidth() - TITLE_RIGHT_MARGIN;
@@ -409,9 +405,6 @@ public class StandSkillsScreen extends Screen implements IJojoMenuScreen {
 		for (Renderable renderable : this.renderables) {
 			renderable.render(guiGraphics, mouseX, mouseY, p_283123_);
 		}
-		hoverTip.offer(trainSkillButton, mouseX, mouseY,
-				() -> List.of(Component.translatable("jojo_ripples.stand_skills.train.creative_only")));
-		hoverTip.render(guiGraphics, font, mouseX, mouseY);
 	}
 	
 	public static final int STAND_EXP_NUMBER_COLOR = 0x00A000;
@@ -566,21 +559,10 @@ public class StandSkillsScreen extends Screen implements IJojoMenuScreen {
 		setSelectedSkill(null);
 		selectedPassive = passive;
 		passiveStateShown = null;
-		passiveDescShown = null;
-		updatePassiveDesc();
+		setFittedText(skillDescription, StandSkillText.passiveDesc(standPower, standSkin, passive), DESC_TEXT_WIDTH);
 		updatePassiveState(0);
 	}
 
-	// the passive's description, with its stats while Shift is held; set again only when what it reads changes
-	private void updatePassiveDesc() {
-		Component desc = StandSkillText.withStats(StandSkillText.passiveDesc(standPower, standSkin, selectedPassive),
-				StandSkillText.passiveStats(standPower, standSkin, selectedPassive), hasShiftDown(), StandSkillText.statsHint());
-		String shown = desc.getString();
-		if (!shown.equals(passiveDescShown)) {
-			passiveDescShown = shown;
-			setFittedText(skillDescription, desc, DESC_TEXT_WIDTH);
-		}
-	}
 	protected Component skinSkillName(UnlockableSkill skill) {
 		return StandSkillText.name(standPower, standSkin, skill);
 	}
@@ -630,8 +612,7 @@ public class StandSkillsScreen extends Screen implements IJojoMenuScreen {
 		if (selectedSkill == null) {
 			return;
 		}
-		Component desc = StandSkillText.withStats(skinSkillDesc(selectedSkill),
-				StandSkillText.stats(standPower, standSkin, selectedSkill), hasShiftDown(), StandSkillText.statsHint());
+		Component desc = skinSkillDesc(selectedSkill);
 		if (trainable != null && levelingData.isSkillUnlocked(selectedSkill.skillName)) {
 			desc = desc.copy().append("\n\n").append(trainingProgressText(trainable));
 		}
@@ -692,7 +673,6 @@ public class StandSkillsScreen extends Screen implements IJojoMenuScreen {
 
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
-		hoverTip.cancel();
 		if (clickTab(mouseX, mouseY, button, this)) return true;
 		if (ScrollGrip.clicked(mouseX, mouseY, button, skillListGrip, descriptionGrip, controlsGrip)) {
 			return true;
@@ -731,7 +711,6 @@ public class StandSkillsScreen extends Screen implements IJojoMenuScreen {
 
 	@Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-		hoverTip.cancel();
 		if (
 				skillDescription.mouseScrolled(mouseX, mouseY, scrollX, scrollY) || 
 				skillControls.mouseScrolled(mouseX, mouseY, scrollX, scrollY)) {
@@ -743,7 +722,6 @@ public class StandSkillsScreen extends Screen implements IJojoMenuScreen {
 
 	@Override
 	public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-		hoverTip.cancel();
 		return ScrollGrip.dragged(mouseY, button, skillListGrip, descriptionGrip, controlsGrip)
 				|| super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
 	}

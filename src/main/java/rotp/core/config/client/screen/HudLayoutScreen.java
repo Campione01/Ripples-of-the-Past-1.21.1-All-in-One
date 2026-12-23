@@ -226,7 +226,7 @@ public final class HudLayoutScreen extends Screen implements IJojoMenuScreen {
 		tooltipNow = lines;
 	}
 
-	/** The hover box of an element's row: its whole name when cut, its help line, and how the player placed it. */
+	/** The hover box of an element's row: its whole name when cut, and how the player placed it. */
 	List<Component> hoverLines(String id, boolean nameCut) {
 		HudSpec spec = HudLayout.spec(id);
 		if (spec == null) {
@@ -235,10 +235,6 @@ public final class HudLayoutScreen extends Screen implements IJojoMenuScreen {
 		List<Component> lines = new ArrayList<>();
 		if (nameCut) {
 			lines.add(HudLayoutText.name(spec));
-		}
-		Component hint = HudLayoutText.hint(spec);
-		if (hint != null) {
-			lines.add(hint);
 		}
 		HudPlacement entry = HudLayout.entry(id);
 		if (entry != null) {
@@ -341,9 +337,6 @@ public final class HudLayoutScreen extends Screen implements IJojoMenuScreen {
 	}
 
 	private void offerHoverTips(int mouseX, int mouseY) {
-		if (searchBox != null) {
-			hoverTip.offer(searchBox, mouseX, mouseY, () -> List.of(Component.translatable(TEXT + "search.mod_hint")));
-		}
 		if (!editAll.active) {
 			hoverTip.offer(editAll, mouseX, mouseY, () -> List.of(Component.translatable(TEXT + "no_world")));
 		}

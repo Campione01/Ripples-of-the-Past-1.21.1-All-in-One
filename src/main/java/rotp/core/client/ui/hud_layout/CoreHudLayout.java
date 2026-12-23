@@ -108,10 +108,6 @@ public final class CoreHudLayout {
 		return HudSpec.CORE + ":" + path;
 	}
 
-	public static String hintKey(String id) {
-		return HudSpec.defaultNameKey(id) + ".hint";
-	}
-
 	public static boolean hasTemplate(String id) {
 		for (String known : ALL) {
 			if (known.equals(id)) {
@@ -397,11 +393,11 @@ public final class CoreHudLayout {
 	// where each element hangs and packs
 
 	/**
-	 * The element's template: anchor, stack and tier, XP slot, status column, tags and hint. The caller adds its box, its
+	 * The element's template: anchor, stack and tier, XP slot, status column and tags. The caller adds its box, its
 	 * visibility, its relevance and its preview.
 	 */
 	public static HudSpec.Builder template(String id) {
-		HudSpec.Builder builder = HudSpec.builder(id, HudSpec.CORE).hint(hintKey(id));
+		HudSpec.Builder builder = HudSpec.builder(id, HudSpec.CORE);
 		return switch (id.substring(id.indexOf(':') + 1)) {
 			case "skill_bar" -> builder.anchor(HudAnchor.TOP_LEFT).stack(HudStack.TOP_LEFT, HudTier.LAST).tags("any");
 			case "power_icon" -> builder.anchor(HudAnchor.TOP_LEFT).stack(HudStack.TOP_LEFT, HudTier.PERSISTENT).tags("any");

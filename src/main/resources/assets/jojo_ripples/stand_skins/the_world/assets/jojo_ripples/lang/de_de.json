@@ -1,7 +1,6 @@
 {
   "jojo_ripples.skill.time_stop": "\"Steh still, Zeit!\"",
   "jojo_ripples.skill.time_stop.desc": "The World hält die Zeit an; nur du kannst handeln.\nZum Laden halten: längeres Laden stoppt länger. Betäubung, schwerer Treffer oder ungebremster Rückstoß bricht ab. Zweimal schnell drücken für Notstopp.\nVolle Ladung schaltet Vorübergehend aufheben frei: %s halten und drücken zum Pausieren.",
-  "jojo_ripples.skill.time_stop.stats": "Schwere Treffer nehmen mindestens 10 % max. Leben. Loslassen vor halber Ladung wirkt nicht. Dasselbe zwischen zwei Notstopp-Drücken bricht ab. Vorübergehend aufheben folgt nach dem Auftakt und bewahrt den Rest.",
   "jojo_ripples.ability.time_stop": "\"Steh still, Zeit!\" (%ss)",
   "jojo_ripples.ability.time_resume": "Zeit fortsetzen",
   "jojo_ripples.ability.time_stop_blink": "Schnellbewegung"

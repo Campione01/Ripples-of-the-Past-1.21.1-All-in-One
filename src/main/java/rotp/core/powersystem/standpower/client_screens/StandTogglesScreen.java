@@ -76,12 +76,11 @@ public class StandTogglesScreen extends Screen implements IJojoMenuScreen {
 				buttons.get(toggle).setMessage(message(toggle));
 			}));
 			buttons.put(toggle, button);
-			hoverOffers.add(() -> hoverTip.offer(button, mouseX, mouseY, () -> lines(HoverTip.smallTextAndHover(toggle.langKey()))));
+			hoverOffers.add(() -> hoverTip.offer(button, mouseX, mouseY,
+					() -> List.of(Component.translatable(toggle.langKey() + ".tooltip"))));
 
 			int lineY = y + PaperKit.CONTROL_HEIGHT + 4;
-			PinBox pin = addRenderableWidget(new PinBox(x, lineY, width - KEY_BUTTON_WIDTH - 4, toggle));
-			hoverOffers.add(() -> hoverTip.offer(pin, mouseX, mouseY,
-					() -> List.of(Component.translatable("jojo_ripples.stand_toggles.pin_hint"))));
+			addRenderableWidget(new PinBox(x, lineY, width - KEY_BUTTON_WIDTH - 4, toggle));
 			addRenderableWidget(new PaperKit.Action(x + width - KEY_BUTTON_WIDTH, lineY, KEY_BUTTON_WIDTH,
 					PaperKit.CONTROL_HEIGHT, keyMessage(toggle), () -> minecraft.setScreen(new KeyBindsScreen(this, minecraft.options))));
 		}
@@ -114,14 +113,6 @@ public class StandTogglesScreen extends Screen implements IJojoMenuScreen {
 	@Override
 	public boolean keyReleased(int keyCode, int scanCode, int modifiers) {
 		return classic && keybinds.keyReleased(keyCode, scanCode, modifiers) || super.keyReleased(keyCode, scanCode, modifiers);
-	}
-
-	private static List<Component> lines(Component text) {
-		List<Component> lines = new ArrayList<>();
-		for (String line : text.getString().split("\n")) {
-			lines.add(Component.literal(line));
-		}
-		return lines;
 	}
 
 	private int iconX() {

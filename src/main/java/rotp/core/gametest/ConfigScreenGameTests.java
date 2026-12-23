@@ -40,7 +40,7 @@ public final class ConfigScreenGameTests {
 			Stream.of("title", "category", "page.client", "page.gameplay", "read_only.not_op",
 					"read_only.no_world", "loading", "unsupported", "no_answer", "retry", "reset", "reset_section", "reset_section_title",
 					"reset_all", "reset_all_title", "confirm_reset", "default", "range", "range_from", "range_above_zero", "needs",
-					"flag.sent_to_server", "flag.sent_to_players", "flag.restart_world", "flag.restart_game", "list.empty", "list.values",
+					"flag.restart_world", "flag.restart_game", "list.empty", "list.values",
 					"list.add", "list.remove", "list.keep", "list.discard", "list.discard_question", "preset_shows_first", "preset_read_only",
 					"preview.title", "preview.changes", "preview.none", "preview.apply", "preview.restart", "status.saved", "status.reset",
 					"status.preset_applied", "status.waiting", "status.no_answer", "status.forbidden", "status.invalid_value",

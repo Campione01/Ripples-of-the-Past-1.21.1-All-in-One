@@ -1062,7 +1062,7 @@ tasks.register('zhTwLangParitySmokeTest', JavaExec) {
 
 tasks.register('configHoverLayoutSmokeTest', JavaExec) {
     group = 'verification'
-    description = 'Checks that every locale has a hover text for each config option that has one in en_us.'
+    description = 'Checks that no language file of the core holds a text of the six kinds the owner ordered away.'
     dependsOn tasks.named('testClasses')
     classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
     mainClass = 'rotp.core.resource.ConfigHoverLayoutSmokeTest'
