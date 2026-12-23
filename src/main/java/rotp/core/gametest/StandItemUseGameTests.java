@@ -455,7 +455,6 @@ public final class StandItemUseGameTests {
 				menus.closeMenu(handsId);
 				level.setBlockAndUpdate(pos, before);
 				level.setBlockAndUpdate(pos.above(), above);
-				scene.clearBlocks();
 				level.getEntitiesOfClass(ItemEntity.class, scene.stand.getBoundingBox().inflate(4)).forEach(ItemEntity::discard);
 			}
 		}
