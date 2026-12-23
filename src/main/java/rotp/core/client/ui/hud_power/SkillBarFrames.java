@@ -2,12 +2,14 @@ package rotp.core.client.ui.hud_power;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.skillbar.SkillBarExtraRow;
+
 /**
  * Which rim a slot of the HUD's skill bar shows in the R775 look (the classic one keeps ROTP's hotbar sprites and flat
  * fills), and the bar's two pulses. Kept free of client classes for the tests.
  */
 public final class SkillBarFrames {
-	/** The held-ready rim's corners light every other beat. */
+	/** The held-ready rim is lit every other beat. */
 	public static final long HELD_PULSE_MILLIS = 300L;
 	/** While the bar selects, the chosen slot's gold goes down and up again in these steps of brightness. */
 	public static final float CHOSEN_PULSE_TICKS = 20.0F;
@@ -37,6 +39,11 @@ public final class SkillBarFrames {
 		return usable ? null : SkillSprite.UNUSABLE;
 	}
 
+	/** Whether a slot of an add-on's row is drawn usable: one that cools says so by its icon's grey rows alone. */
+	public static boolean extraSlotUsable(SkillBarExtraRow.Slot slot) {
+		return slot.usable() || slot.cooldown() > 0;
+	}
+
 	/** Two slots share the frame between them: the rim of one that does something lies over that of one that cannot. */
 	public static boolean liesOver(SkillSprite rim) {
 		return rim != SkillSprite.LOCKED && rim != SkillSprite.UNUSABLE;
@@ -57,7 +64,7 @@ public final class SkillBarFrames {
 		return 0xFF000000 | CHOSEN_PULSE_LIGHT[Math.floorMod(step, CHOSEN_PULSE_LIGHT.length)] * 0x010101;
 	}
 
-	/** Whether the held-ready rim's corners are lit at this time. */
+	/** Whether the held-ready rim is lit at this time. */
 	public static boolean heldLit(long millis) {
 		return millis / HELD_PULSE_MILLIS % 2 == 1;
 	}

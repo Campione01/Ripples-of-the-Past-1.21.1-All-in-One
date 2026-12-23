@@ -10,7 +10,7 @@ import net.minecraft.resources.ResourceLocation;
 /**
  * The skill bar's pieces in the R775 look, each a sprite of the GUI atlas in {@code skillbar/}, with their sizes, and where
  * they lie on a slot. A slot is 22 x 22 at its corner, its neighbour's corner 20 further, its icon at (+3, +3). No piece but
- * the padlock touches the 16 x 16 inside of a slot: that is the official hotbar's, pixel for pixel (owner 12-22). Kept free
+ * the padlock and the arrow's ink touches the 16 x 16 inside of a slot: that is the official hotbar's, pixel for pixel (owner 12-22). Kept free
  * of client classes for the tests.
  */
 public enum SkillSprite {
@@ -18,16 +18,18 @@ public enum SkillSprite {
 	ROW_STONE("row_stone", 379, 22), ROW_STONE_END("row_stone_end", 3, 22),
 	ROW_PLATINUM("row_platinum", 379, 22), ROW_PLATINUM_END("row_platinum_end", 3, 22),
 	/** Over the chosen slot and a pixel past it on every side. */
-	CHOSEN("chosen", 24, 24),
+	CHOSEN("chosen", 24, 24), CHOSEN_PRESSED("chosen_pressed", 24, 24),
 	PRESSED("pressed", 22, 22), HELD("held", 22, 22), HELD_LIT("held_lit", 22, 22), ACTIVE("active", 22, 22),
 	UNUSABLE("unusable", 22, 22), LOCKED("locked", 22, 22), RECALLED("recalled", 22, 22),
-	/** In the lower edge of the chosen slot, whose gold frame hides ACTIVE and RECALLED. */
+	/** In the lower edge of the chosen slot's gold frame, which hides ACTIVE and RECALLED. */
 	LAMP_ACTIVE("lamp_active", 6, 2), LAMP_RECALLED("lamp_recalled", 6, 2),
-	PADLOCK("padlock", 6, 7),
+	PADLOCK("padlock", 7, 7),
+	/** The ink round the white arrow of a ready Temporary Cancel, in its icon's pixels: two to a GUI unit, drawn over the icon. */
+	RETURN_OUTLINE("return_outline", 32, 32),
 	ARROW_LEFT("arrow_left", 5, 7), ARROW_RIGHT("arrow_right", 5, 7),
-	/** The lower edge's line: a cooldown's share that is over, its last pixel, the share still to run. */
+	/** The lower edge's line of an opener: its share that is over, its last pixel, the share still to run. */
 	COOLDOWN_READY("cooldown_ready", 16, 2), COOLDOWN_HEAD("cooldown_head", 1, 2), COOLDOWN_REST("cooldown_rest", 16, 2),
-	/** The same line for something that goes away: the time left, the last of it, the time gone. */
+	/** The line of something that goes away, over the lower edge of the chosen slot's gold frame too: the time left, the last of it, the time gone. */
 	TIME_LEFT("time_left", 16, 2), TIME_LEFT_LOW("time_left_low", 16, 2), TIME_REST("time_rest", 16, 2),
 	TIME_LOW_CORNERS("time_low_corners", 22, 22);
 
@@ -38,7 +40,10 @@ public enum SkillSprite {
 	/** The lower edge's line on a slot: under the icon's sixteen columns, in the frame. */
 	public static final int EDGE_X = 3;
 	public static final int EDGE_Y = 19;
+	/** The same for what goes away: in the two lowest rows, which the gold frame leaves its own edge in. */
+	public static final int TIME_Y = 20;
 	public static final int LAMP_X = 8;
+	public static final int LAMP_Y = 20;
 	public static final int PADLOCK_X = 15;
 	public static final int PADLOCK_Y = 14;
 	public static final int CHOSEN_OFFSET = -1;

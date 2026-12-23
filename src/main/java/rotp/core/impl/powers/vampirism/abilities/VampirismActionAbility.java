@@ -56,7 +56,7 @@ public class VampirismActionAbility extends EntityActionAbility {
 						> maxCuringStage) {
 			return ConditionCheck.NEGATIVE;
 		}
-		if (data.isAbilityOnCooldown(name())) {
+		if (isRefusedByCooldown(data.isAbilityOnCooldown(name()))) {
 			// 1.16 PowerBaseImpl.checkRequirements: a move on cooldown is refused without a message
 			return ConditionCheck.NEGATIVE;
 		}

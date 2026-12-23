@@ -30,7 +30,7 @@ public final class HotbarLine {
 	private static final int DETAIL_COLOR = 0xFFFFFF;
 	private static final int DETAIL_ALPHA = 205;
 	private static final int PRICE_COLOR = 0x9AE8F0;
-	private static final int PRICE_SHORT_COLOR = 0xFF7272;
+	private static final int PRICE_SHORT_COLOR = 0xFF7474;
 	private static final int OPAQUE = 255;
 	/** Between two parts of the line, and between the price's icon and its number. */
 	private static final int PART_GAP = 8;
