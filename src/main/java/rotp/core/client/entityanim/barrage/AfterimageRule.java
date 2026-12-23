@@ -35,13 +35,26 @@ public final class AfterimageRule {
 
 	/** Model pixels the fist of a 6 + 6 pixel arm reaches forward, for angles in radians and an arm offset in pixels. */
 	public static float reach(Vector3fc armRot, Vector3fc armPos, @Nullable Vector3fc bendRot) {
+		return -fist(armRot, armPos, bendRot).z;
+	}
+
+	/** Where that fist is, in model pixels from the resting shoulder: x to the model's left, y down, z to its back. */
+	public static Vector3f fist(Vector3fc armRot, Vector3fc armPos, @Nullable Vector3fc bendRot) {
 		Vector3f arm = new Vector3f(0, ARM_SEGMENT_PX, 0);
 		if (bendRot != null) {
 			new Quaternionf().rotationZYX(bendRot.z(), bendRot.y(), bendRot.x()).transform(arm);
 		}
 		arm.add(0, ARM_SEGMENT_PX, 0);
 		new Quaternionf().rotationZYX(armRot.z(), armRot.y(), armRot.x()).transform(arm);
-		return -arm.z - armPos.z();
+		return arm.add(armPos);
+	}
+
+	/**
+	 * How much of a blow a fist's step is, in model pixels: all of its length straight ahead, half of it across, none
+	 * straight back. The other arm of a blow is drawn back as fast as the striking one goes out.
+	 */
+	public static float blow(Vector3fc from, Vector3fc to) {
+		return (from.distance(to) + from.z() - to.z()) / 2;
 	}
 
 	/**

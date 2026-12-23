@@ -1056,6 +1056,10 @@ public class InputHandler {
 			case InputConstants.PRESS -> {
 				HeldModifiers heldModifiers = getHeldModifiers();
 				KeyModifier keyModifier = heldModifiers.physical();
+				if (WheelRingControls.onPress(this, key, keyModifier)) {
+					keysPressedWithAbility.add(key);
+					return true;
+				}
 				// an add-on's row on the bar's keys takes its own presses first (SkillBarExtraRows)
 				ExtraRowControls.Press extraRowPress = ExtraRowControls.onPress(this, key, keyModifier);
 				if (extraRowPress != ExtraRowControls.Press.PASS) {
@@ -1447,6 +1451,12 @@ public class InputHandler {
 		return getHeldModifiers(modifiersQueue);
 	}
 
+	/** The modifiers the skill bar shows its slots for: none while the keys go to a text or a screen (Ctrl+C in the chat). */
+	@ApiStatus.Internal
+	public HeldModifiers getShownModifiers() {
+		return keysReachGame() ? getHeldModifiers() : HeldModifiers.NONE;
+	}
+
 	// A modifier whose release never came stays held and every key bound without it misses (the wheel after an Alt-Tab
 	// with Ctrl held). All of them go with the window's focus; as a screen opens or closes, those no longer down go, as
 	// vanilla's KeyMapping.releaseAll and setAll follow a screen.
@@ -1704,6 +1714,11 @@ public class InputHandler {
 		if (!hotbarsSelection.isEmpty()) {
 			boolean releaseToUse = ClientModSettings.getSettingsReadOnly().releaseToUseAbility;
 			List<Hotbar> useOnRelease = null;
+			// an add-on's ring takes the release over it: no ability of the bars is used by it as well
+			if (mc.screen instanceof AbilitySelectionWheel wheel && releasedKey.equals(hotbarsSelection.get(wheel.abilities))
+					&& wheel.letGoOnRing()) {
+				releaseToUse = false;
+			}
 			var iter = hotbarsSelection.entrySet().iterator();
 			while (iter.hasNext()) {
 				var entry = iter.next();
@@ -1773,6 +1788,7 @@ public class InputHandler {
 		// turned off on its own. Inside the wheel the scroll still moves the highlight, since there the wheel itself
 		// is the mechanism the player asked for.
 		if (curWheel == null && !ClientModSettings.getSettingsReadOnly().abilitySelectionScroll) return false;
+		if (curWheel != null && curWheel.scrollThroughRing(scrollDelta > 0)) return true;
 		// an add-on's row beside the bar takes its turn in the scroll, with the wheel open too (H1-D19: the wheel shows it)
 		if (!inputsDisabled && ExtraRowControls.onScroll(this, scrollDelta, curWheel)) return true;
 		

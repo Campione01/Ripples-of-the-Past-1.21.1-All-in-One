@@ -678,6 +678,10 @@ public final class RotpAddonApi {
 	public static final String FEATURE_LOOT_CHANCE_SETTINGS_V1 =
 			"loot_chance_settings_v1";
 
+	/** {@link rotp.core.api.stand.StandWeaponProfiles} */
+	public static final String FEATURE_STAND_WEAPON_PROFILES_V1 =
+			"stand_weapon_profiles_v1";
+
 	public static final Set<String> FEATURES = Set.of(
 			FEATURE_ABILITY_RESOURCE_NAMESPACE_V1,
 			FEATURE_STAND_VISUAL_CONTEXT_V1,
@@ -824,7 +828,8 @@ public final class RotpAddonApi {
 			FEATURE_CREATURE_WORN_SLOTS_V1,
 			FEATURE_ADDON_SETTINGS_PAGES_V1,
 			FEATURE_STRUCTURE_SPREAD_SETTINGS_V1,
-			FEATURE_LOOT_CHANCE_SETTINGS_V1);
+			FEATURE_LOOT_CHANCE_SETTINGS_V1,
+			FEATURE_STAND_WEAPON_PROFILES_V1);
 
 	private RotpAddonApi() {}
 

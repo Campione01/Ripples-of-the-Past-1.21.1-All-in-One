@@ -21,12 +21,12 @@ import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
-import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.subsystems.target.ActionTargetRange;
+import rotp.core.subsystems.target.StandPrecisionRay;
 import rotp.core.impl.powers.vampirism.VampirismUtil;
 import rotp.core.impl.powers.vampirism.abilities.VampirismBloodDrainAbility;
 import rotp.core.impl.powers.vampirism.entity.HungryZombieEntity;
@@ -208,7 +208,7 @@ public class ZombieDevourAbility extends ZombieActionAbility {
 	}
 
 	private static ActionTarget getAimTarget(Level level, LivingEntity user) {
-		return LivingComponentAction.getAimTarget(user);
+		return StandPrecisionRay.powerPickBySize(user);
 	}
 
 	private static void drainPerform(Level level, LivingEntity user, LivingEntity target) {

@@ -40,6 +40,7 @@ import rotp.core.subsystems.target.HitResultUtil;
 import rotp.core.subsystems.time.RateStepper;
 import rotp.core.util.functions.DamageUtil;
 import rotp.core.util.functions.MathUtil;
+import rotp.core.util.functions.UtilFunctions;
 import rotp.core.util.functions_network.NetworkUtil;
 import rotp.core.util.objects_mc.EntityResolver;
 import rotp.core.compat.v1_21_4.missingmethods._Vec3;
@@ -53,6 +54,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.Brain;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
@@ -1221,6 +1223,25 @@ public class EntityActionInstance implements HeldInput {
 
 	public ActionAnimIdentifier getEntityAnim() {
 		return ability.getEntityAnim(this);
+	}
+
+	/**
+	 * The hand of the performing Stand this blow strikes with now, on both sides. A weapon in that hand gives the blow its
+	 * sound and its clip ({@link rotp.core.api.stand.StandWeaponProfile}); without such a weapon nothing asks. A subclass
+	 * of a punch that strikes with something else, a kick or a shot, answers null.
+	 *
+	 * @return null when no hand strikes, or both do in turn within the action
+	 */
+	@Nullable
+	public InteractionHand getStrikingHand() {
+		return null;
+	}
+
+	/** The arm of {@link #getStrikingHand}, null with it. */
+	@Nullable
+	public final HumanoidArm getStrikingArm() {
+		InteractionHand hand = getStrikingHand();
+		return hand != null ? UtilFunctions.getHandSide(performer, hand) : null;
 	}
 	
 	public boolean savePrevPoseForAnimTransition(EntityActionInstance prevAction) {

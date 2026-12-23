@@ -33,12 +33,14 @@ import rotp.core.api.interplay.InterplayCue;
 import rotp.core.api.interplay.InterplayRules;
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.stand.MeleeReachProfile;
+import rotp.core.api.stand.StandBlow;
 import rotp.core.api.stand.StandDefaultRotationRules;
 import rotp.core.api.stand.StandSlots;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.api.stand.StandManualMovementObservers;
 import rotp.core.api.stand.StandManualMovementObservers.LogicalSide;
 import rotp.core.api.stand.StandManualMovementObservers.MovePath;
+import rotp.core.api.stand.StandWeaponProfiles;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.ClientProxy;
 import rotp.core.config.client.PlayerClientBroadcastedSettings;
@@ -1732,6 +1734,22 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		return hand;
 	}
 
+	/**
+	 * Takes the hand for a new blow of this kind by the rule of the weapon this Stand holds ({@link StandWeaponProfiles}).
+	 * Without a weapon it is {@link #alternateHands()}, on either side. With one whose hands take turns the server
+	 * alternates as there, and a client keeps the hand the server took, which it knows from this Stand's synced data.
+	 */
+	public InteractionHand alternateHands(StandBlow blow) {
+		InteractionHand only = StandWeaponHands.onlyHand(this, blow);
+		if (only == null) {
+			return level().isClientSide() && StandWeaponProfiles.held(this) != null ? getCurrentPunchingHand() : alternateHands();
+		}
+		setCurrentPunchingHand(only);
+		lastStandSwingTick = tickCount;
+		alternateAdditionalSwing = false;
+		return only;
+	}
+
 	public void fullSummonFromArms() {
 		if (isArmsOnlyMode()) {
 			entityData.set(ARMS_ONLY_MODE, (byte) 2);
@@ -2633,6 +2651,16 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		return getStandFlag(StandFlag.SILVER_CHARIOT_RAPIER_VISIBLE);
 	}
 
+	/**
+	 * The hand Silver Chariot's rapier is in, the bare guard too once the blade is shot away: the main hand, and the off
+	 * hand while a weapon of its own is in {@link StandWeaponProfiles#SILVER_CHARIOT_SECOND_SWORD_HAND}. Both sides.
+	 */
+	public InteractionHand getSilverChariotRapierHand() {
+		InteractionHand swordHand = StandWeaponProfiles.SILVER_CHARIOT_SECOND_SWORD_HAND;
+		return isSilverChariotStand() && StandWeaponProfiles.held(this, swordHand) != null
+				? StandWeaponHands.otherHand(swordHand) : InteractionHand.MAIN_HAND;
+	}
+
 	public boolean isSilverChariotRapierOnFire() {
 		return getStandFlag(StandFlag.SILVER_CHARIOT_RAPIER_ON_FIRE);
 	}
@@ -2656,7 +2684,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	}
 
 	public boolean canCatchSilverChariotFire() {
-		return !level().isClientSide() && usesSilverChariotRapierHand() && !isSilverChariotRapierOnFire()
+		return !level().isClientSide() && isSilverChariotRapierOut() && !isSilverChariotRapierOnFire()
 				&& (userPower != null ? userPower.getResolveLevel() : 0) >= InterplayConfig.rapierResolve();
 	}
 
@@ -2707,7 +2735,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	}
 
 	public boolean deflectSilverChariotTargetProjectile(@Nullable Entity target) {
-		if (!usesSilverChariotRapierHand() || !(target instanceof Projectile projectile)) {
+		if (!isSilverChariotRapierOut() || !(target instanceof Projectile projectile)) {
 			return false;
 		}
 		LivingEntity user = getUser();
@@ -2875,12 +2903,17 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		}
 	}
 
-	private boolean isSilverChariotStand() {
+	boolean isSilverChariotStand() {
 		return standId != null && SILVER_CHARIOT_ID.equals(standId);
 	}
 
-	private boolean usesSilverChariotRapierHand() {
+	private boolean isSilverChariotRapierOut() {
 		return isSilverChariotStand() && isSilverChariotRapierVisible();
+	}
+
+	// the rapier's hand strikes every blow, unless a second blade takes its turn
+	private boolean usesSilverChariotRapierHand() {
+		return isSilverChariotRapierOut() && StandWeaponProfiles.held(this) == null;
 	}
 
 	private boolean isTheWorldStand() {
@@ -3519,7 +3552,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 			LivingEntity user = getUser();
 			if (user != null) {
 				SilverChariotState state = SilverChariotState.get(user);
-				if (state != null && state.hasRapier()) {
+				if (state != null && (state.hasRapier() || StandWeaponProfiles.held(this) != null)) {
 					return ModSoundEvents.SILVER_CHARIOT_BLOCK.get();
 				}
 			}

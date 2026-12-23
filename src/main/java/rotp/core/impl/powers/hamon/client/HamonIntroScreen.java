@@ -8,10 +8,10 @@ import rotp.core.client.ui.UiLook;
 import rotp.core.client.ui.hamonkit.HamonLayout.Box;
 import rotp.core.client.ui.hamonkit.HamonThemes;
 import rotp.core.client.ui.hamonkit.HamonWindow;
+import rotp.core.client.ui.hud_power.AbilityBars;
 import rotp.core.client.ui.hud_power.BarLook;
+import rotp.core.client.ui.hud_power.BarSprites;
 import rotp.core.client.ui.hud_power.Bars;
-import rotp.core.client.ui.hud_power.PowerHud;
-import rotp.core.client.ui.hud_power.SteelBars;
 import rotp.core.client.ui.screen_jojomenu.PlaceholderScreen;
 import rotp.core.client.ui.screen_jojomenu.Tab;
 import rotp.core.client.ui.screen_jojomenu.TabCategory;
@@ -37,15 +37,15 @@ public class HamonIntroScreen extends PlaceholderScreen {
 	private static final int CONTENT_WIDTH = 202;
 	private static final int CONTENT_HEIGHT = 168;
 	private static final int HAMON_COLOR = 0xFFFF00;
-	/** The new look's bar: centred together with its socket, whose icon stands over and under it. */
-	private static final int STEEL_BAR_X = (CONTENT_WIDTH - SteelBars.SOCKET_INSET - SteelBars.LENGTH) / 2 + SteelBars.SOCKET_INSET;
-	private static final int STEEL_BAR_Y = 3;
-	private static final int SOCKET_ROOM = 6;
+	/** The new look's bar, centred with its emblem and end piece, and by how much it is higher than the classic one. */
+	private static final int BAR_X = BarSprites.BIG_LEFT + (CONTENT_WIDTH - BarSprites.BIG_LEFT - BarSprites.Shaft.WIDE.length - BarSprites.BIG_PAST_END) / 2;
+	private static final int BAR_ROOM = BarSprites.BIG_ROWS - Bars.HORIZONTAL_WIDTH;
 
 	private final Scrolling scrolling = new Scrolling(CONTENT_HEIGHT, 0);
 	private final ScrollGrip grip = new ScrollGrip(scrolling, 12);
 	private boolean showStability;
 	private int stabilityToggleContentY = -1;
+	private final BarLook energyLook = new BarLook(BarSprites.Kind.HAMON);
 
 	public HamonIntroScreen(Component title, TabCategory category, Tab tab) {
 		super(title, category, tab, HAMON_WINDOW);
@@ -67,7 +67,7 @@ public class HamonIntroScreen extends PlaceholderScreen {
 		int x = windowX + CONTENT_X;
 		int top = windowY + CONTENT_Y;
 		int y = top;
-		int socketRoom = UiLook.classic() ? 0 : SOCKET_ROOM;
+		int barRoom = UiLook.classic() ? 0 : BAR_ROOM;
 
 		gui.drawString(font, Component.translatable("hamon.intro.tab"), windowX + 16, windowY + 18, 0xFFFFFFFF, false);
 		scrolling.pushOffsetScissor(gui, top, x, x + CONTENT_WIDTH);
@@ -80,7 +80,7 @@ public class HamonIntroScreen extends PlaceholderScreen {
 				Component.translatable("hamon.intro.breath.text1.underlined").withStyle(ChatFormatting.UNDERLINE)),
 				x + 3, y + 12, CONTENT_WIDTH - 6, 0xFFFFFFFF) + 4;
 		renderEnergyBar(gui, x, y, 0.0F, 1.0F);
-		y += 14 + socketRoom;
+		y += 14 + barRoom;
 
 		y = drawWrapped(gui, Component.translatable("hamon.intro.breath.text2",
 				Component.translatable("hamon.intro.breath.text2.underlined").withStyle(ChatFormatting.UNDERLINE)),
@@ -94,7 +94,7 @@ public class HamonIntroScreen extends PlaceholderScreen {
 		float ticks = (ClientTickHandler.tickCount + partialTick) % 100.0F;
 		float energyFill = Mth.clamp((ticks - 20.0F) / 60.0F, 0.0F, 1.0F);
 		renderEnergyBar(gui, x, y, energyFill, 1.0F);
-		y += 16 + socketRoom;
+		y += 16 + barRoom;
 
 		stabilityToggleContentY = y - top;
 		renderStabilityToggle(gui, x, y);
@@ -108,7 +108,7 @@ public class HamonIntroScreen extends PlaceholderScreen {
 			float stabilityFill = 0.4F + 0.6F * slowTicks / 720.0F;
 			float slowEnergyFill = Mth.clamp((slowTicks - 20.0F) / 60.0F, 0.0F, stabilityFill);
 			renderEnergyBar(gui, x, y, slowEnergyFill, stabilityFill);
-			y += 14 + socketRoom;
+			y += 14 + barRoom;
 			y = drawWrapped(gui, Component.translatable("hamon.intro.breath.text5"),
 					x + 3, y, CONTENT_WIDTH - 6, 0xFFFFFFFF) + 6;
 		}
@@ -155,11 +155,7 @@ public class HamonIntroScreen extends PlaceholderScreen {
 					Bars.BAR_HORIZONTAL_FILL, HAMON_COLOR, 1.0F);
 			return;
 		}
-		int barX = x + STEEL_BAR_X;
-		int barY = y + STEEL_BAR_Y;
-		SteelBars.renderStyled(gui.pose(), barX, barY, new BarLook(SteelBars.HAMON, barFill).reserve(translucentFill));
-		SteelBars.renderSocket(gui.pose(), barX, barY, SteelBars.Socket.NORMAL, 0, PowerHud.HamonEnergy.ICON,
-				SteelBars.iconTint(barFill, false), SteelBars.Crossbar.NONE);
+		AbilityBars.render(gui.pose(), x + BAR_X, y + BarSprites.BIG_RISE, true, energyLook.fill(barFill).reserve(translucentFill));
 	}
 
 	private void renderStabilityToggle(GuiGraphics gui, int x, int y) {

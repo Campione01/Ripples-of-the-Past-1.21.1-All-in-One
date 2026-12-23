@@ -1,5 +1,6 @@
 package rotp.core.impl.stands.silverchariot;
 
+import rotp.core.api.stand.StandBlow;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.init.ModDataAttachmentTypes;
@@ -10,7 +11,10 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
 
+import javax.annotation.Nullable;
+
 import rotp.core.api.stand.StandSkillWalls;
+import rotp.core.api.stand.StandWeaponProfiles;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.init.ModSoundEvents;
@@ -37,9 +41,11 @@ import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.impl.stands._entitybase.StandEntityHeavyPunchAbility;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility.CrosshairRule;
+import rotp.core.powersystem.standpower.entity.StandWeaponHands;
 
 import net.minecraft.util.Mth;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -130,15 +136,15 @@ public class SilverChariotDashAttackAbility extends StandEntityAbility {
 		if (!check.isPositive()) {
 			return check;
 		}
-		if (lacksRapier(context)) {
+		if (lacksBlade(context)) {
 			return ConditionCheck.createNegative("chariot_rapier");
 		}
 		return check;
 	}
 
-	private static boolean lacksRapier(Power<?> context) {
+	private static boolean lacksBlade(Power<?> context) {
 		// Client-aware: the HUD greys the move from the Stand's synced flag
-		return !SilverChariotState.hasRapier(PowerClass.STAND.cast(context));
+		return !SilverChariotState.hasBlade(PowerClass.STAND.cast(context));
 	}
 
 	@Override
@@ -183,6 +189,12 @@ public class SilverChariotDashAttackAbility extends StandEntityAbility {
 		}
 
 		@Override
+		@Nullable
+		public InteractionHand getStrikingHand() {
+			return getPerformer() instanceof StandEntity stand ? StandWeaponHands.silverChariotThrust(stand) : null;
+		}
+
+		@Override
 		public void setPhase(ActionPhase newPhase, int tick) {
 			recoveryReread = false;
 			super.setPhase(newPhase, tick);
@@ -206,7 +218,7 @@ public class SilverChariotDashAttackAbility extends StandEntityAbility {
 					return;
 				}
 				SilverChariotState state = SilverChariotState.get(user);
-				if (state != null && !state.hasRapier()) {
+				if (state != null && !state.hasRapier() && StandWeaponProfiles.held(stand) == null) {
 					startRecovery();
 					return;
 				}
@@ -214,8 +226,8 @@ public class SilverChariotDashAttackAbility extends StandEntityAbility {
 				StandAbilityStamina.consume(ability, StandPower.get(user), STAMINA_COST, false);
 			}
 			else if (ClientGlobals.canHearStand(stand)) {
-				level().playLocalSound(stand, ClientsideSoundsHelper.withStandSkin(
-						ModSoundEvents.SILVER_CHARIOT_DASH.get(), stand), 
+				level().playLocalSound(stand, ClientsideSoundsHelper.withStandSkin(StandWeaponHands.swingSound(stand,
+						StandBlow.HEAVY, getStrikingHand(), ModSoundEvents.SILVER_CHARIOT_DASH.get()), stand),
 						stand.getSoundSource(), 1.0F, 1.0F);
 			}
 			dashForward = dashLook(stand, user);
@@ -400,6 +412,9 @@ public class SilverChariotDashAttackAbility extends StandEntityAbility {
 						knockbackTarget(stand, candidate, sideYaw, hurt);
 					}
 					if (hurt) {
+						if (hitEntities.isEmpty()) {
+							StandWeaponHands.playHitSound(stand, StandBlow.HEAVY, getStrikingHand(), target.getCenterPos());
+						}
 						hitEntities.add(candidate.getId());
 						candidate.hurtMarked = true;
 						afterHeavyHit(stand, candidate);

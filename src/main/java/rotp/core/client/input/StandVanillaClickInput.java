@@ -20,7 +20,6 @@ import rotp.core.powersystem.ability.input.AbilityInput;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_useitem.ClStandClickPacket;
-import rotp.core.subsystems.entity_useitem.ServerSideLivingClick;
 import rotp.core.subsystems.entity_useitem.StandItemUse;
 import com.mojang.blaze3d.platform.InputConstants;
 
@@ -159,7 +158,7 @@ public class StandVanillaClickInput {
 		boolean sneaking = mc.player != null && (mc.player.isSecondaryUseActive() || mc.options.keyShift.isDown());
 		return clickGoesToStand(sneaking, input != null && input.isVariationKeyHeld(),
 				input != null && input.usesModifiedGrabBinding(InputHandler.RMB, input.getCurModifier()),
-				(stand.isManuallyControlled() || !InputHandler.inputsDisabled && ServerSideLivingClick.isEntityHoldingAnItem(stand))
+				(stand.isManuallyControlled() || !InputHandler.inputsDisabled && !StandItemUse.itemForRightClick(stand).isEmpty())
 						&& StandItemUse.takesRightClick(ClientPowerCache.getPower(PowerClass.STAND), stand));
 	}
 
@@ -174,7 +173,7 @@ public class StandVanillaClickInput {
 	public static void movesGiveWayToTheItem(Power<?> power, AvailableAbilities moves) {
 		StandEntity stand = ClientGlobals.playerStandEntity;
 		if (!(power instanceof StandPower) || !power.hasPower() || stand == null
-				|| !ServerSideLivingClick.isEntityHoldingAnItem(stand)
+				|| StandItemUse.itemForRightClick(stand).isEmpty()
 				|| ClStandClickPacket.isUnsummoning(stand) || !clickGoesToStand(stand)) {
 			return;
 		}
@@ -197,6 +196,6 @@ public class StandVanillaClickInput {
 				|| stand == null || ClStandClickPacket.isUnsummoning(stand) || !clickGoesToStand(stand)) {
 			return ItemStack.EMPTY;
 		}
-		return !stand.getMainHandItem().isEmpty() ? stand.getMainHandItem() : stand.getOffhandItem();
+		return StandItemUse.itemForRightClick(stand);
 	}
 }

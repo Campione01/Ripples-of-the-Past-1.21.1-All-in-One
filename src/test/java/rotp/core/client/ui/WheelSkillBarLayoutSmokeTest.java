@@ -28,6 +28,8 @@ public final class WheelSkillBarLayoutSmokeTest {
 	private static final int SECTION_GAP = 8;
 	private static final int LINE_HEIGHT = 9;
 	private static final int DISC_RADIUS = 71;
+	/** From the screen's foot to what the R775 wheel keeps above: the line over the hotbar (HotbarLine) and its air. */
+	private static final int LINE_OVER_HOTBAR = 64;
 	private static final double EXTRA_ROW_HIGHLIGHT_SCALE = 1.05;
 	private static final double ARC_INNER_RADIUS = WheelExtraRowRules.INNER_RADIUS - 0.5;
 	private static final double ARC_OUTER_RADIUS = WheelExtraRowRules.OUTER_RADIUS * EXTRA_ROW_HIGHLIGHT_SCALE;
@@ -249,13 +251,14 @@ public final class WheelSkillBarLayoutSmokeTest {
 		}
 		int[] extraLabels = new int[extraSlots];
 		Arrays.fill(extraLabels, -1);
-		int disc = classic ? WheelPlacementRules.DISC_RADIUS : WheelPlacementRules.DISC_RADIUS_R775;
+		int disc = classic ? WheelPlacementRules.DISC_RADIUS : (int) WheelRingStyle.REACH;
 		List<Box> ring = classic ? WheelPlacementRules.ring(sectors, labels, LINE_HEIGHT, true)
-				: WheelPlacementRules.ring(sectors, labels, LINE_HEIGHT, true, WheelPlacementRules.FRAME_SIZE_R775,
-						WheelPlacementRules.DIGIT_RADIUS_R775);
+				: WheelPlacementRules.ring(sectors, labels, LINE_HEIGHT, true, WheelRingStyle.INNER_ICONS,
+						extraSlots == 0 ? WheelRingStyle.INNER_NUMBERS : WheelRingStyle.INNER_NUMBERS_IN_HOLLOW);
 		List<Box> extra = extraSlots == 0 ? List.of()
-				: WheelPlacementRules.extraRow(extraSlots, extraLabels, 68, LINE_HEIGHT, classic ? EXTRA_ROW_HIGHLIGHT_SCALE : 1.0);
-		WheelPlacementRules.Placement at = WheelPlacementRules.place(guiW, guiH, bars, ring, extra, disc);
+				: classic ? WheelPlacementRules.extraRow(extraSlots, extraLabels, 68, LINE_HEIGHT, EXTRA_ROW_HIGHLIGHT_SCALE)
+				: WheelPlacementRules.extraRowR775(extraSlots, extraLabels, LINE_HEIGHT);
+		WheelPlacementRules.Placement at = WheelPlacementRules.place(guiW, guiH, classic ? guiH : guiH - LINE_OVER_HOTBAR, bars, ring, extra, disc);
 		if (circleOverlapsAny(at.centreX(), at.centreY(), disc * (double) at.scale(), bars)) {
 			return true;
 		}

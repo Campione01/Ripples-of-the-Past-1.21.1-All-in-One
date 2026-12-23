@@ -415,6 +415,7 @@ public final class ScreenTypingSmokeTest {
 			chat.setFocused(chat.field);
 			client.screen = chat;
 			require(!handler.isVariationKeyHeld(), "Ctrl still down as the chat opens is the Variation key");
+			require(handler.getShownModifiers().equals(VariationKey.HeldModifiers.NONE), "the skill bar shows its Variation row in the chat");
 			keyboard.release(GLFW.GLFW_KEY_LEFT_CONTROL);
 			for (Screen texts : List.of(chat, new Sign())) {
 				client.screen = texts;
@@ -423,6 +424,7 @@ public final class ScreenTypingSmokeTest {
 						+ " (Ctrl+A) is the Variation key");
 				client.screen = null;
 				require(handler.isVariationKeyHeld(), "Ctrl still down after the screen closed is no Variation key");
+				require(handler.getShownModifiers().variationHeld(), "the skill bar shows no Variation row once the screen is closed");
 				keyboard.release(GLFW.GLFW_KEY_LEFT_CONTROL);
 				require(!handler.isVariationKeyHeld(), "the Variation key stays held after its release");
 			}
@@ -431,7 +433,7 @@ public final class ScreenTypingSmokeTest {
 			EditBox name = anvil.add(field());
 			client.screen = anvil;
 			keyboard.press(GLFW.GLFW_KEY_LEFT_CONTROL, 0);
-			require(handler.isVariationKeyHeld(), "the Variation key does nothing over a container");
+			require(handler.isVariationKeyHeld() && handler.getShownModifiers().variationHeld(), "the Variation key does nothing over a container");
 			anvil.setFocused(name);
 			require(!handler.isVariationKeyHeld(), "Ctrl held for the text of a container's field is the Variation key");
 			anvil.setFocused(null);

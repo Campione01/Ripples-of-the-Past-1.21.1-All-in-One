@@ -21,6 +21,7 @@ import rotp.core.network.s2c.TrHamonParticlesPacket;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.target.StandPrecisionRay;
 import rotp.core.util.functions.DamageUtil;
 import rotp.core.impl.powers.hamon.EntityHamonChargeState;
 import rotp.core.impl.powers.hamon.HamonData;
@@ -353,6 +354,11 @@ public final class HamonAbilityHelpers {
 	/** The user's aim, on its own client the aim it sends ({@link LivingComponentAction#getAimTarget}). */
 	public static ActionTarget getAimTarget(LivingEntity user, Level level) {
 		return HamonTargetRedirects.aim(user, LivingComponentAction.getAimTarget(user));
+	}
+
+	/** {@link #getAimTarget} for a technique whose range follows the user's size ({@link StandPrecisionRay#powerPickBySize}). */
+	public static ActionTarget getAimTargetBySize(LivingEntity user) {
+		return HamonTargetRedirects.aim(user, StandPrecisionRay.powerPickBySize(user));
 	}
 
 	/**
