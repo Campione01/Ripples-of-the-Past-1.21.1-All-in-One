@@ -10,27 +10,39 @@ import org.jetbrains.annotations.ApiStatus;
 import rotp.core.subsystems.history.copy.EntityCopies;
 
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.Level;
 
 /**
- * An entity as it was when {@link WorldCopies#takeEntity} took it. {@link #data()} is all of it that can be stored. It does
- * not change. Kept in memory it may hold on to its level: let go of it when the level closes.
+ * An entity as it was when {@link WorldCopies#takeEntity} took it. {@link #data()} and {@link #dimension()} are all of it
+ * that can be stored. It does not change. Kept in memory it holds on to the entity and its level: let go of it when the
+ * level closes.
  */
 public final class EntityCopy {
 	private final CompoundTag data;
-	@Nullable private final Entity object;
+	@Nullable private final ResourceKey<Level> dimension;
+	@Nullable private final Entity source;
 
-	private EntityCopy(CompoundTag data, @Nullable Entity object) {
+	private EntityCopy(CompoundTag data, @Nullable ResourceKey<Level> dimension, @Nullable Entity source) {
 		this.data = Objects.requireNonNull(data, "data");
-		this.object = EntityCopies.needsObject(data) ? object : null;
+		this.dimension = dimension;
+		this.source = source;
+	}
+
+	/** {@link #of(CompoundTag, ResourceKey, Entity)} in the dimension that the entity is in, if there is one. */
+	public static EntityCopy of(CompoundTag data, @Nullable Entity entity) {
+		return of(data, entity != null ? entity.level().dimension() : null, entity);
 	}
 
 	/**
-	 * @param data   what {@link #data()} gave, stored or changed since
-	 * @param object the entity it was taken of if it is still at hand, else null: see {@link CopyWay#OBJECT}
+	 * @param data      what {@link #data()} gave, stored or changed since
+	 * @param dimension what {@link #dimension()} gave, stored with it; null if nobody knows it any more
+	 * @param entity    the entity it was taken of if it is still at hand, else null: only that comes back for a few types
+	 *                  ({@link CopyWay#OBJECT}), and it tells what became of it
 	 */
-	public static EntityCopy of(CompoundTag data, @Nullable Entity object) {
-		return new EntityCopy(data, object);
+	public static EntityCopy of(CompoundTag data, @Nullable ResourceKey<Level> dimension, @Nullable Entity entity) {
+		return new EntityCopy(data, dimension, entity);
 	}
 
 	/**
@@ -41,13 +53,19 @@ public final class EntityCopy {
 		return data;
 	}
 
+	/** Where it was. A copy is put back there and nowhere else; null if that is not known: then its user answers for it. */
+	@Nullable
+	public ResourceKey<Level> dimension() {
+		return dimension;
+	}
+
 	/** The same entity with other data. */
 	public EntityCopy withData(CompoundTag changed) {
-		return new EntityCopy(changed, object);
+		return new EntityCopy(changed, dimension, source);
 	}
 
 	public CopyWay way() {
-		return !EntityCopies.inParts(data) ? CopyWay.WHOLE : object != null ? CopyWay.OBJECT : CopyWay.PARTS;
+		return !EntityCopies.inParts(data) ? CopyWay.WHOLE : object() != null ? CopyWay.OBJECT : CopyWay.PARTS;
 	}
 
 	/**
@@ -58,9 +76,17 @@ public final class EntityCopy {
 		EntityCopies.forEachStack(data, visit);
 	}
 
+	/** The entity itself where the data is not enough to make it anew. */
 	@ApiStatus.Internal
 	@Nullable
 	public Entity object() {
-		return object;
+		return EntityCopies.needsObject(data) ? source : null;
+	}
+
+	/** The entity it was taken of, whatever became of it. */
+	@ApiStatus.Internal
+	@Nullable
+	public Entity source() {
+		return source;
 	}
 }

@@ -290,6 +290,7 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 				find(copies, "takeEntity", being),
 				find(copies, "load", being, copyOfBeing, proofItems),
 				find(copies, "putBack", being, copyOfBeing, proofItems),
+				find(copies, "findEntity", server, copyOfBeing),
 				find(copies, "makeEntity", level, copyOfBeing, proofItems),
 				find(copies, "canMake", level, copyOfBeing),
 				find(copies, "addEntity", being),
@@ -301,6 +302,8 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		}
 		requirePublic("rotp.core.api.history.RangedMarkSession", "changedCopies", level);
 		requirePublic("rotp.core.api.history.BlockCopy", "knowsContents");
+		requirePublic(copyOfBeing, "dimension");
+		requirePublicStatic(copyOfBeing, "of", "net.minecraft.nbt.CompoundTag", "net.minecraft.resources.ResourceKey", being);
 
 		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_AREA_HISTORY_V1), "noted places are not advertised");
 		String area = "rotp.core.api.history.AreaHistory";

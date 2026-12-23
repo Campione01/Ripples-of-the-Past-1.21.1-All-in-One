@@ -43,6 +43,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.vehicle.ChestBoat;
 import net.minecraft.world.entity.vehicle.Minecart;
 import net.minecraft.world.inventory.ContainerLevelAccess;
 import net.minecraft.world.inventory.CraftingMenu;
@@ -57,6 +58,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -136,6 +138,32 @@ public final class HistoryTransactionGameTests {
 					&& scene.level.getEntities(EntityType.PIG, other -> other.getUUID().equals(pig.getUUID())).size() == 1,
 					"after a rejected join the pig must stay as it was, once: " + kept + ", joins " + joins[0] + ", " + summary);
 			helper.assertTrue(scene.level.getBlockState(placed).isAir(), "one entity kept the rest from going back");
+			helper.succeed();
+		});
+	}
+
+	// A chest boat was broken since the mark, and another mod turns it away as it comes back: its cargo lies there, once.
+	@GameTest(template = "empty", batch = BATCH + "laden")
+	public static void theCargoOfABoatThatIsTurnedAwayLiesThereOnce(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		Vec3 place = scene.at(2, 2, 2).getBottomCenter();
+		ChestBoat boat = new ChestBoat(scene.level, place.x, place.y, place.z);
+		boat.setItem(0, new ItemStack(Items.EMERALD, 4));
+		scene.level.addFreshEntity(boat);
+		WholeWorldSession session = scene.open("transaction_laden");
+		int[] joins = onJoin(scene, boat.getUUID(), (event, attempt) -> event.setCanceled(true));
+		helper.runAfterDelay(1, () -> {
+			boat.kill();
+			helper.assertTrue(scene.itemsAround() > 0, "Fixture: a broken boat spills its cargo");
+		});
+		helper.runAfterDelay(2, () -> scene.rewind(session, RewindRequest.EVERYTHING));
+		helper.runAfterDelay(3, () -> {
+			scene.rewound();
+			int cargo = scene.level.getEntitiesOfClass(ItemEntity.class, new AABB(scene.at(2, 2, 2)).inflate(5.0)).stream()
+					.mapToInt(item -> item.getItem().is(Items.EMERALD) ? item.getItem().getCount() : 0).sum();
+			helper.assertTrue(joins[0] == 1 && scene.level.getEntity(boat.getUUID()) == null && cargo == 4,
+					"instead of 4 emeralds " + cargo + " lie where the boat was turned away, joins " + joins[0]);
 			helper.succeed();
 		});
 	}

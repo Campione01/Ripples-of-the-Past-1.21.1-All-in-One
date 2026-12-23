@@ -29,6 +29,7 @@ import rotp.core.api.history.RangedMarkSession;
 import rotp.core.api.history.WholeWorldRequest;
 import rotp.core.api.history.WholeWorldSession;
 import rotp.core.api.history.event.HistorySessionClosedEvent;
+import rotp.core.subsystems.history.apply.MadeBeings;
 import rotp.core.subsystems.history.apply.PlayerWork;
 import rotp.core.subsystems.history.area.AreaRuntime;
 import rotp.core.subsystems.history.copy.ReloadProof;
@@ -44,7 +45,6 @@ import rotp.core.subsystems.history.session.EntityLedger;
 import rotp.core.subsystems.history.session.RangedMarkSessionImpl;
 import rotp.core.subsystems.history.session.WholeWorldSessionImpl;
 import rotp.core.subsystems.history.world.InMemoryEntities;
-import rotp.core.subsystems.timestop.TimeStopState;
 
 import net.minecraft.gametest.framework.GameTestServer;
 import net.minecraft.resources.ResourceLocation;
@@ -81,6 +81,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	public final HistoryImagePool images = new HistoryImagePool();
 	/** The noted places and the area writes. */
 	public final AreaRuntime areas;
+	public final MadeBeings madeBeings = new MadeBeings(this);
 	private final Set<WholeWorldSessionImpl> failedSamples = new LinkedHashSet<>();
 	private final Set<WholeWorldSessionImpl> pinned = new HashSet<>();
 	private final List<Runnable> afterRewind = new ArrayList<>();
@@ -94,6 +95,9 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	 */
 	private long worldClock;
 	private final ArrayDeque<Runnable> safePointWork = new ArrayDeque<>();
+	/** What a chunk's patch or a being put back leaves to be done once the tick is over. */
+	private final ArrayDeque<Runnable> leftForTickEnd = new ArrayDeque<>();
+	private boolean stopping;
 	private boolean atSafePoint;
 	private int safePointSerial;
 	private boolean applying;
@@ -167,6 +171,9 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	}
 
 	public void serverStopping() {
+		// the world is saved after this, and a chunk already carries the number of its patch
+		stopping = true;
+		finishTickWork();
 		pendingRelief.cancel();
 		for (ChainSessionImpl chain : List.copyOf(chains)) {
 			closeChain(chain, HistoryCloseReason.SERVER_STOPPING);
@@ -435,6 +442,8 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 		EntityLedger.generated = 0;
 		ticks++;
 		worldClock++;
+		// before anything is marked: a mark has to hold it
+		finishTickWork();
 		closeFailedSamples();
 		for (AbstractSession session : sessions()) {
 			try {
@@ -470,8 +479,21 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 		pendingRelief.tick(server, ticks);
 		areas.tick();
 		runSafePointWork();
+		finishTickWork();
 		// last: a moment that is remembered has to hold what the work of this tick did
 		areas.tickOver();
+	}
+
+	private void finishTickWork() {
+		Runnable work;
+		while ((work = leftForTickEnd.poll()) != null) {
+			try {
+				work.run();
+			}
+			catch (RuntimeException exception) {
+				LOGGER.error("World history: work left for the end of the tick failed", exception);
+			}
+		}
 	}
 
 	private void runSafePointWork() {
@@ -528,6 +550,14 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 
 	public void runAtSafePoint(Runnable work) {
 		safePointWork.add(work);
+	}
+
+	/** Unlike what waits for the safe point this is owed to the world: it also runs if the server stops before the tick is over. */
+	public void finishThisTick(Runnable work) {
+		leftForTickEnd.add(work);
+		if (stopping) {
+			finishTickWork();
+		}
 	}
 
 	public boolean atSafePoint() {
@@ -716,15 +746,9 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 				continue;
 			}
 			if (image != null) {
-				try {
-					player = PlayerWork.reload(this, player, image);
-					store.removePlayer(uuid);
-					TimeStopState.repinOrReleaseOnServer(player);
-				}
-				catch (RuntimeException exception) {
-					LOGGER.error("World history: {} could not be put back to the rewound world at his login",
-							player.getGameProfile().getName(), exception);
-				}
+				// whatever comes of it: the player goes on from here, and no later save may write this over it
+				store.removePlayer(uuid);
+				player = PlayerWork.reloadAtLogin(this, player, image);
 			}
 			ServerPlayer restored = player;
 			sampleAll(session -> session.playerLoggedIn(restored));

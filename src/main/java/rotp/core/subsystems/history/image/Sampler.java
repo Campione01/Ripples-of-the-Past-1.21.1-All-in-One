@@ -90,16 +90,8 @@ public final class Sampler {
 	/** The chunk's saved attachments without the service's own stamps; null if there is none. */
 	@Nullable
 	public static CompoundTag chunkAttachments(LevelChunk chunk, HolderLookup.Provider registries) {
-		if (!chunk.hasAttachments()) {
-			return null;
-		}
-		CompoundTag saved = chunk.writeAttachmentsToNBT(registries);
-		if (saved == null) {
-			return null;
-		}
-		saved.remove(PATCH_STAMP_ID);
-		saved.remove(AREA_STAMP_ID);
-		return saved.isEmpty() ? null : saved;
+		return chunk.hasAttachments() ? AttachmentHistory.sample(chunk.getAttachmentHolder(), registries, Sampler::isOwnStamp)
+				: null;
 	}
 
 	/**

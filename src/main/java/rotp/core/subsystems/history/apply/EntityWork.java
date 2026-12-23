@@ -388,7 +388,7 @@ public final class EntityWork {
 			Removal previous = replaced.get(uuid);
 			vehicles.put(uuid, creation.image().vehicle());
 			step(plan, uuid, plan.notTaken,
-					() -> made.put(uuid, add(runtime, plan, creation, epoch, previous != null ? previous.before() : null)),
+					() -> made.put(uuid, add(runtime, plan, creation, epoch, previous)),
 					failure -> {
 						if (previous != null) {
 							made.put(uuid, putBack(runtime, previous));
@@ -576,6 +576,7 @@ public final class EntityWork {
 		}
 		if (object.isRemoved()) {
 			object.revive();
+			runtime.madeBeings.replaced(object, object);
 		}
 		if (epoch >= 0L && object instanceof Mob mob) {
 			// one made anew would know no way, and no enemy but the one its data names; to forget one notes the time of it
@@ -613,10 +614,11 @@ public final class EntityWork {
 	}
 
 	private static Entity add(HistoryRuntime runtime, Plan plan, Creation creation, long epoch,
-			@Nullable EntityImage current) {
+			@Nullable Removal previous) {
 		EntityImage image = creation.image();
 		List<ItemStack> over = new ArrayList<>();
-		Entity fresh = EntityImages.create(image, runtime.server, epoch, current, creation.lastKeptAttachments(), over);
+		Entity fresh = EntityImages.create(image, runtime.server, epoch, previous != null ? previous.before() : null,
+				creation.lastKeptAttachments(), over);
 		if (fresh == null || !creation.uuid().equals(fresh.getUUID())) {
 			throw new IllegalStateException("Could not create history entity " + creation.uuid());
 		}
@@ -627,9 +629,13 @@ public final class EntityWork {
 		catch (RuntimeException failure) {
 			plan.created.remove(plan.created.size() - 1);
 			if (!fresh.isRemoved()) {
-				fresh.discard();
+				// discarded, a chest boat would spill what lies down as its cargo besides
+				EntityCopies.dispose(fresh);
 			}
 			throw failure;
+		}
+		if (previous != null) {
+			runtime.madeBeings.replaced(previous.entity(), fresh);
 		}
 		layItems(plan, (ServerLevel) fresh.level(), image.data().decode(), over);
 		plan.stamped.add(creation.uuid());
@@ -644,10 +650,12 @@ public final class EntityWork {
 			Entity fresh = EntityImages.create(removal.before(), runtime.server, -1L, null, null);
 			if (fresh != null && fresh.getUUID().equals(object.getUUID())) {
 				join(runtime, fresh, true);
+				runtime.madeBeings.replaced(object, fresh);
 				return fresh;
 			}
 		}
 		object.revive();
+		runtime.madeBeings.replaced(object, object);
 		if (before != null) {
 			Leftovers.lay((ServerLevel) object.level(), EntityCopies.positionOf(before),
 					EntityCopies.restore(object, before, false).over());
@@ -676,21 +684,31 @@ public final class EntityWork {
 		if (level.addFreshEntity(entity) && !entity.isRemoved()) {
 			return true;
 		}
-		if (surely && !entity.isRemoved()
-				&& ((ServerLevelHistoryAccessor) level).jojo_ripples$entityManager().addNewEntityWithoutEvent(entity)) {
-			entity.onAddedToLevel();
-			if (runtime != null) {
-				runtime.entityJoined(entity, false);
-				if (AreaRuntime.remembering()) {
-					runtime.areas.entityJoined(entity, false);
-				}
-			}
-			if (NotedBeings.any()) {
-				NotedBeings.joined(level.getServer(), entity);
-			}
-			return true;
+		return surely && !entity.isRemoved() && enterUnasked(runtime, entity);
+	}
+
+	/**
+	 * Puts an entity into its level without the event with which a mod could turn it away.
+	 *
+	 * @param runtime null while the server stops
+	 * @return whether it is there now
+	 */
+	public static boolean enterUnasked(@Nullable HistoryRuntime runtime, Entity entity) {
+		ServerLevel level = (ServerLevel) entity.level();
+		if (!((ServerLevelHistoryAccessor) level).jojo_ripples$entityManager().addNewEntityWithoutEvent(entity)) {
+			return false;
 		}
-		return false;
+		entity.onAddedToLevel();
+		if (runtime != null) {
+			runtime.entityJoined(entity, false);
+			if (AreaRuntime.remembering()) {
+				runtime.areas.entityJoined(entity, false);
+			}
+		}
+		if (NotedBeings.any()) {
+			NotedBeings.joined(level.getServer(), entity);
+		}
+		return true;
 	}
 
 	private static void mount(Map<UUID, Entity> made, Entity rider, @Nullable UUID vehicleId) {
