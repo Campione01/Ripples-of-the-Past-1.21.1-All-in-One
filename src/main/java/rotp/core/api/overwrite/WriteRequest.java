@@ -15,7 +15,7 @@ import rotp.core.api.overwrite.OperationSchema.InputKind;
 
 /**
  * Server-resolved input to planning. Level and writer are borrowed for this call only.
- * The host rechecks permission, contact and any operation-specific consent at commit.
+ * The host rechecks permission and contact at commit.
  */
 public record WriteRequest(ServerLevel level, ServerPlayer writer, long gameTime,
 		ResourceLocation operationId, ResourceLocation handlerId, SubjectRef target,
@@ -36,26 +36,19 @@ public record WriteRequest(ServerLevel level, ServerPlayer writer, long gameTime
 
 	public enum Route { SELF, MARK, CONTACT, CROSSHAIR, HAND, STAND, DOMAIN, WORLD }
 
-	public record Evidence(Optional<UUID> mark, Optional<Vec3> contact, Optional<UUID> realmSession,
-			Optional<Consent> consent) {
-		public static final Evidence NONE = new Evidence(Optional.empty(), Optional.empty(),
-				Optional.empty(), Optional.empty());
+	public record Evidence(Optional<UUID> mark, Optional<Vec3> contact, Optional<UUID> realmSession) {
+		public static final Evidence NONE = new Evidence(Optional.empty(), Optional.empty(), Optional.empty());
 
 		public Evidence {
 			Objects.requireNonNull(mark);
 			Objects.requireNonNull(contact);
 			Objects.requireNonNull(realmSession);
-			Objects.requireNonNull(consent);
 		}
-	}
 
-	/** Identifies one acceptance by one beneficiary for one writer and one operation. */
-	public record Consent(UUID acceptanceId, UUID beneficiaryId, UUID writerId, ResourceLocation operationId) {
-		public Consent {
-			Objects.requireNonNull(acceptanceId);
-			Objects.requireNonNull(beneficiaryId);
-			Objects.requireNonNull(writerId);
-			Objects.requireNonNull(operationId);
+		/** For callers built when the evidence had a fourth part. It was never read, and it is ignored. */
+		@Deprecated
+		public Evidence(Optional<UUID> mark, Optional<Vec3> contact, Optional<UUID> realmSession, Optional<?> ignored) {
+			this(mark, contact, realmSession);
 		}
 	}
 

@@ -54,10 +54,15 @@ public final class HamonWindow {
 
 	/** The theme's tile repeated over the inside, from its top left corner. */
 	public static void inside(GuiGraphics graphics, HamonTheme theme, Box inside) {
+		inside(graphics, theme, inside, 0F);
+	}
+
+	/** The same tile under a page that scrolls: it moves with the page's {@code Scrolling.scrollOffset}. */
+	public static void inside(GuiGraphics graphics, HamonTheme theme, Box inside, float scroll) {
 		if (theme.spec.tinted()) {
 			color(graphics, theme.spec.inside());
 		}
-		graphics.blit(theme.spec.tile(), inside.x(), inside.y(), 0F, 0F, inside.width(), inside.height(),
+		graphics.blit(theme.spec.tile(), inside.x(), inside.y(), 0F, -scroll, inside.width(), inside.height(),
 				theme.tileWidth, theme.tileHeight);
 		white(graphics);
 	}
@@ -141,6 +146,25 @@ public final class HamonWindow {
 		RenderSystem.disableBlend();
 	}
 
+	// vanilla's empty-slot icons are 0x555555, which the darker closed slot swallows
+	static final Slot ITEM_FACE = Slot.OPEN;
+
+	/** The light grey slot at {@link HamonLayout#ITEM_SLOT} square, made of its own corners: for an item with no air around it. */
+	public static void itemSlot(GuiGraphics graphics, HamonTheme theme, int x, int y) {
+		int half = HamonLayout.ITEM_SLOT / 2;
+		int far = HamonLayout.SLOT - half;
+		RenderSystem.enableBlend();
+		color(graphics, theme.frame());
+		for (int row = 0; row < 2; row++) {
+			for (int column = 0; column < 2; column++) {
+				graphics.blit(HamonKitTextures.SLOTS, x + column * half, y + row * half, ITEM_FACE.u + column * far,
+						ITEM_FACE.v + row * far, half, half);
+			}
+		}
+		white(graphics);
+		RenderSystem.disableBlend();
+	}
+
 	public static void mark(GuiGraphics graphics, int x, int y, Mark mark) {
 		RenderSystem.enableBlend();
 		graphics.blit(HamonKitTextures.WINDOW, x, y, mark.u, HamonLayout.MARK_V, HamonLayout.MARK, HamonLayout.MARK);
@@ -167,7 +191,7 @@ public final class HamonWindow {
 
 	/**
 	 * The 1.16 long bar of {@code units} units ({@link HamonLayout#barLength}): {@code full} of it filled in the accent and
-	 * {@code part} more in its lighter tone, the shares 0 to 1. Returns its length.
+	 * {@code part} more in {@link HamonTheme#partFill}, the shares 0 to 1. Returns its length.
 	 */
 	public static int longBar(GuiGraphics graphics, HamonTheme theme, int x, int y, int units, float full, float part) {
 		int length = HamonLayout.barLength(units);

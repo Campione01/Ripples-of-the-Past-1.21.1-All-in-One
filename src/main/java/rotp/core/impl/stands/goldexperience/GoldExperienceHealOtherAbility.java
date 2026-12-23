@@ -255,8 +255,8 @@ public class GoldExperienceHealOtherAbility extends NoPoseStandEntityAbility {
 
     // 1.16 Action.checkRangeAndTarget: from the Stand while it is out, less without a line of sight
     private static boolean isWithinHealRange(ActionTarget target, LivingEntity user, Level level) {
-        return ActionTargetRange.isTargetWithinRange(ActionTargetRange.standPerformer(user), target, level,
-                TARGET_REACH * TARGET_REACH, TARGET_REACH * TARGET_REACH);
+        double rangeSq = ActionTargetRange.scaledStandRangeSq(user, TARGET_REACH * TARGET_REACH);
+        return ActionTargetRange.isTargetWithinRange(ActionTargetRange.standPerformer(user), target, level, rangeSq, rangeSq);
     }
 
     private static boolean isSyncedHealTargetTooFar(LivingEntity user, Level level) {

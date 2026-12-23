@@ -6,10 +6,10 @@ import rotp.core.api.temporal.TemporalSuspension.Phase;
 import rotp.core.api.temporal.TemporalSuspension.Snapshot;
 
 /**
- * The line under a Stand hotbar while a fully charged Time Stop or Time Erase session runs (R773 FE redo): the Temporary
- * Cancels left while it is active (dimmed while the opening still locks them), the time kept while it is suspended. It
- * takes the place of the switch hint; with no such session, or no Temporary Cancel left, the switch hint comes back. No
- * client types, so that a smoke test can ask it.
+ * The line at a Stand hotbar, over its slots or in the classic look under them, while a fully charged Time Stop or Time
+ * Erase session runs (R773 FE redo): the Temporary Cancels left while it is active (dimmed while the opening still locks
+ * them), the time kept while it is suspended. It takes the place of the switch hint; with no such session, or no Temporary
+ * Cancel left, the switch hint comes back. No client types, so that a smoke test can ask it.
  */
 public final class TemporalSlotHint {
 	public static final String CANCELS_LEFT = "ripples_hud.temporal.cancels_left";

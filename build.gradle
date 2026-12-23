@@ -72,6 +72,11 @@ sourceSets {
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
         runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
     }
+    // Stand-ins for the boss mods the core adapts to, and their tests.
+    limitCompat {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
 }
 
 neoForge {
@@ -131,6 +136,12 @@ neoForge {
             jvmArguments.addAll '-Xmx2G', '-XX:ActiveProcessorCount=2'
         }
 
+        limitCompatGameTestServer {
+            type = 'gameTestServer'
+            gameDirectory = project.layout.buildDirectory.dir('run-gametest-limit-compat')
+            systemProperty 'neoforge.enabledGameTestNamespaces', 'rotp_limit_compat'
+        }
+
         data_ROTP {
             data()
 
@@ -151,6 +162,14 @@ neoForge {
             sourceSet(sourceSets.main)
             sourceSet(sourceSets.backendConfigTest)
         }
+        limit_compat {
+            sourceSet(sourceSets.limitCompat)
+        }
+    }
+
+    // The stand-ins claim the ids of real mods: only their own server may load them.
+    runs.configureEach { run ->
+        loadedMods = run.name == 'limitCompatGameTestServer' ? mods : mods.matching { it.name != 'limit_compat' }
     }
 }
 
@@ -165,6 +184,18 @@ tasks.named('processBackendConfigTestResources', ProcessResources) {
         eachFile { it.path = 'data/rotp_backend_config/structure/empty.nbt' }
         includeEmptyDirs = false
     }
+}
+
+tasks.named('processLimitCompatResources', ProcessResources) {
+    from('src/main/resources') {
+        include 'data/jojo_ripples/structure/empty.nbt'
+        eachFile { it.path = 'data/rotp_limit_compat/structure/empty.nbt' }
+        includeEmptyDirs = false
+    }
+}
+
+tasks.named('runLimitCompatGameTestServer') {
+    dependsOn(tasks.named('limitCompatClasses'))
 }
 
 tasks.named('runBackendConfigGameTestServer') {
@@ -369,6 +400,15 @@ tasks.register('gameTestChunkMarginSmokeTest', JavaExec) {
 tasks.named('check') {
     dependsOn tasks.named('discAuthorsTest')
     dependsOn tasks.named('gameTestChunkMarginSmokeTest')
+    dependsOn tasks.named('logOnceSmokeTest')
+}
+
+tasks.register('logOnceSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that a fault met every tick is one log line per cause.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.util.mod.LogOnceSmokeTest'
 }
 
 tasks.register('clientSettingsSmokeTest', JavaExec) {
@@ -796,6 +836,18 @@ tasks.register('chooseLifeformSmokeTest', JavaExec) {
     mainClass = 'rotp.core.client.ui.screen_jojomenu.ChooseLifeformSmokeTest'
 }
 
+tasks.register('screenTypingSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that a letter typed into a text field is no game key: neither in a screen that lets the game take its keys (Choose Lifeform) nor for the abilities a container screen lets through.'
+    dependsOn tasks.named('testClasses')
+    // the key mappings ask GLFW which keys are down, which loads the LWJGL natives
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath + configurations.bootstrapSmokeNatives
+    mainClass = 'rotp.core.client.ui.ScreenTypingSmokeTest'
+    def dir = layout.buildDirectory.dir('bootstrap-smoke/screenTypingSmokeTest').get().asFile
+    systemProperty 'org.lwjgl.system.SharedLibraryExtractPath', dir.path
+    doFirst { dir.mkdirs() }
+}
+
 tasks.register('firstPersonExtraArmContractSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies first-person Zoom Punch vanilla arm suppression and replacement-arm ownership.'
@@ -923,6 +975,15 @@ tasks.register('configResetGuardSmokeTest', JavaExec) {
     workingDir projectDir
     // a mutant copy of the sources can be checked with -PconfigResetGuardRoot=<dir>
     systemProperty 'rotp.config.reset.root', project.findProperty('configResetGuardRoot') ?: projectDir.path
+}
+
+tasks.register('optionalMixinGuardSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that the guarded mixins on other mods are applied only when every place they need is there.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.core.OptionalMixinGuardSmokeTest'
+    workingDir projectDir
 }
 
 tasks.register('cjkWrapSmokeTest', JavaExec) {
@@ -1092,6 +1153,14 @@ tasks.register('standHudMountSmokeTest', JavaExec) {
     bootstrapSmoke(it)
     mainClass = 'rotp.core.client.ui.hud_misc.StandHudRegressionSmokeTest'
     args 'mount'
+}
+
+tasks.register('soulClientFlowSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Verifies the dying player\'s own view, keys and death screen while their soul ascends.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.subsystems.soul.client.SoulClientFlowSmokeTest'
 }
 
 tasks.register('standHudOxygenSmokeTest', JavaExec) {
@@ -1611,6 +1680,24 @@ tasks.register('bodyPartClothesSmokeTest', JavaExec) {
     systemProperty 'rotp.projectDir', projectDir.absolutePath
 }
 
+tasks.register('clientPowerCacheTeardownSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that the client power cache is cleared when the client leaves a world and that no power update runs after that.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ClientPowerCacheTeardownSmokeTest'
+    workingDir projectDir
+}
+
+tasks.register('coreSoundSubtitleResourceSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that every core sound subtitle has its English text and that the subtitles taken from 1.16.5 keep their words.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.resource.CoreSoundSubtitleResourceSmokeTest'
+    workingDir projectDir
+}
+
 tasks.named('check').configure {
     dependsOn tasks.named('wheelSkillBarLayoutSmokeTest')
     dependsOn tasks.named('interplayFxSmokeTest')
@@ -1649,6 +1736,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('lifeformFrontendSmokeTest')
     dependsOn tasks.named('followerPageSmokeTest')
     dependsOn tasks.named('chooseLifeformSmokeTest')
+    dependsOn tasks.named('screenTypingSmokeTest')
     dependsOn tasks.named('sewingSearchSmokeTest')
     dependsOn tasks.named('standRangeLayoutSmokeTest')
     dependsOn tasks.named('unusableAbilityIconTintSmokeTest')
@@ -1664,6 +1752,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('resetConfirmationSmokeTest')
     dependsOn tasks.named('standEntityNameSmokeTest')
     dependsOn tasks.named('configResetGuardSmokeTest')
+    dependsOn tasks.named('optionalMixinGuardSmokeTest')
     dependsOn tasks.named('cjkWrapSmokeTest')
     dependsOn tasks.named('thoughtTriggerSmokeTest')
     dependsOn tasks.named('zhTwLangParitySmokeTest')
@@ -1671,11 +1760,13 @@ tasks.named('check').configure {
     dependsOn tasks.named('paperTooltipInkSmokeTest')
     dependsOn tasks.named('runBackendConfigGameTestServer')
     dependsOn tasks.named('runBodyScaleGameTestServer')
+    dependsOn tasks.named('runLimitCompatGameTestServer')
     dependsOn tasks.named('screenSplashSmokeTest')
     dependsOn tasks.named('hitFeelSmokeTest')
     dependsOn tasks.named('standOxygenTankHudSmokeTest')
     dependsOn tasks.named('standHudMountSmokeTest')
     dependsOn tasks.named('standHudOxygenSmokeTest')
+    dependsOn tasks.named('soulClientFlowSmokeTest')
     dependsOn tasks.named('jojoConfigAssignmentFeedbackSmokeTest')
     dependsOn tasks.named('sewingScreenFitSmokeTest')
     dependsOn tasks.named('classicLookSmokeTest')
@@ -1732,6 +1823,8 @@ tasks.named('check').configure {
     dependsOn tasks.named('fixWaveSmokeTest')
     dependsOn tasks.named('cosmosGlSupportSmokeTest')
     dependsOn tasks.named('regionalParticleTicksSmokeTest')
+    dependsOn tasks.named('clientPowerCacheTeardownSmokeTest')
+    dependsOn tasks.named('coreSoundSubtitleResourceSmokeTest')
 }
 
 // IDEA no longer automatically downloads sources/javadoc jars for dependencies, so we need to explicitly enable the behavior.

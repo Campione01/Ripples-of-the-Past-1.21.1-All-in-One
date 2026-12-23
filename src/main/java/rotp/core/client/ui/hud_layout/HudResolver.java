@@ -6,8 +6,9 @@ import rotp.core.config.client.ClientModSettings.HudPlacement;
 
 /**
  * Where one element is drawn this pass. Placed by the player: its pivot at the stored offset from its anchor, at the
- * stored scale, then clamped onto the screen (the stored values are never rewritten). Not placed: its default box, moved
- * by packing when it had to make room, clamped only then. An XP slot loser is hidden.
+ * stored scale, then clamped onto the screen (the stored values are never rewritten). Not placed: its default box, or its
+ * compact one where packing took that, moved by packing when it had to make room, clamped only then. An XP slot loser is
+ * hidden.
  */
 public final class HudResolver {
 	private HudResolver() {}
@@ -29,6 +30,9 @@ public final class HudResolver {
 		}
 		if (packed != null && packed.slotLosers().contains(spec.id())) {
 			return new Placement.Fixed(false, false, box, box, 1);
+		}
+		if (packed != null && packed.compacted().contains(spec.id())) {
+			box = packed.defaults().get(spec.id());
 		}
 		int[] shift = packed != null ? packed.shift(spec.id()) : new int[] {0, 0};
 		if (shift[0] == 0 && shift[1] == 0) {

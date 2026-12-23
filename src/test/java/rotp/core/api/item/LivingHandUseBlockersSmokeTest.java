@@ -24,6 +24,14 @@ public final class LivingHandUseBlockersSmokeTest {
 		expectIllegalState(() ->
 				LivingHandUseBlockers.register(
 						first, (entity, hand) -> false));
+		LivingHandUseBlockers.registerItemUse(
+				first, (entity, hand) -> true);
+		expectIllegalState(() ->
+				LivingHandUseBlockers.registerItemUse(
+						first, (entity, hand) -> false));
+		check(LivingHandUseBlockers.registeredOwners()
+						.equals(List.of(first, second)),
+				"an item-use refusal counts as a hand blocker");
 
 		Path root = Path.of(System.getProperty("user.dir"));
 		String util = read(root.resolve(

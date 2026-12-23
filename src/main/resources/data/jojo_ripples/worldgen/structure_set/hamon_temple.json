@@ -6,7 +6,8 @@
     }
   ],
   "placement": {
-    "type": "minecraft:random_spread",
+    "type": "jojo_ripples:configured_spread",
+    "settings": "jojo_ripples:hamon_temple",
     "spacing": 20,
     "separation": 8,
     "salt": 139567129

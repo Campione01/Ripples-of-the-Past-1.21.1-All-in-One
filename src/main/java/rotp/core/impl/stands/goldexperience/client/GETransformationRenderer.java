@@ -268,7 +268,7 @@ public class GETransformationRenderer<T extends GETransformationEntity> extends 
         try (InputStream stream = resource.open(); NativeImage image = NativeImage.read(stream)) {
             return new TextureScale(image.getWidth() / 16.0F, image.getHeight() / 16.0F);
         }
-        catch (IOException | RuntimeException e) {
+        catch (IOException e) {
             return TextureScale.DEFAULT;
         }
     }

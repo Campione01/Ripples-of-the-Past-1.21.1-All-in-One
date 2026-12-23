@@ -4,12 +4,19 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
+import rotp.core.api.time.TimeFlowFields;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModEntityTypes;
+import rotp.core.init.power.ModStands;
+import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.subsystems.soul.SoulAscensionLook.Mode;
 import rotp.core.subsystems.soul.SoulAscensionMotion;
 import rotp.core.subsystems.soul.SoulEntity;
+import rotp.core.subsystems.time.TimeFlowEntityClock;
+import rotp.core.subsystems.time.TimeFlowEntitySync;
 
 import io.netty.buffer.Unpooled;
 
@@ -19,8 +26,10 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -29,8 +38,9 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * The slanted way a soul ascends (SoulAscensionMotion), in a world: chosen once by the blocks round the place of death,
- * straight up in a closed room or under a low ceiling; as fast as 1.16's whatever its life; the same place on the
+ * The slanted way a soul ascends (SoulAscensionMotion), in a world: up and forward, the way its body faced as it died,
+ * steeper over a low wall, along a high one, straight up in a closed room or under a low ceiling; chosen once by the
+ * blocks round the place of death; as fast as 1.16's whatever its life; the same place on the
  * server and on a client, one that begins to track the soul late too; kept in the soul's tag. High over the test
  * structures, where nothing else stands.
  */
@@ -46,25 +56,78 @@ public final class SoulMotionGameTests {
 	private SoulMotionGameTests() {}
 
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
-	public static void soulAscendsBehindItsBodyOrTheMostOpenWay(GameTestHelper helper) {
+	public static void soulAscendsTheWayItsBodyFaced(GameTestHelper helper) {
+		List<String> faults = new ArrayList<>();
+		BlockPos ground = helper.absolutePos(new BlockPos(1, 60, 1));
+		for (int eighth = 0; eighth < 8; eighth++) {
+			float body = 45.0F * eighth;
+			Cow dead = cow(helper, ground, body);
+			// its head turned aside and its look down: the body gives the way
+			dead.setYRot(body + 40.0F);
+			dead.setYHeadRot(body + 40.0F);
+			dead.setXRot(50.0F);
+			SoulEntity soul = new SoulEntity(helper.getLevel(), dead, 200);
+			way(faults, "of a body facing " + body, soul, body, 1.0F);
+			Vec3 forward = SoulAscensionMotion.heading(body);
+			for (int age : new int[] {60, 120, 200}) {
+				Vec3 gone = SoulAscensionMotion.offset(age, 200, soul.getAscendYaw(), soul.getSlant());
+				double ahead = gone.dot(forward);
+				double aside = gone.subtract(forward.scale(ahead)).horizontalDistance();
+				if (ahead < 1.0D || aside > 1.0E-6D || gone.y < 0.03D * age) {
+					faults.add("the soul of a body facing " + body + " is " + ahead + " ahead of it, " + aside
+							+ " aside and " + gone.y + " up at tick " + age + "; up and straight ahead");
+				}
+			}
+			SoulEntity seen = tracked(helper, soul);
+			if (Math.abs(Mth.wrapDegrees(seen.getBodyYaw(1.0F) - body)) > 1.0E-3F) {
+				faults.add("the soul of a body facing " + body + " faces " + seen.getBodyYaw(1.0F)
+						+ "; as the body did");
+			}
+		}
+		helper.assertTrue(faults.isEmpty(), "A soul's way: " + faults);
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void soulKeepsOffAWallBeforeItsBody(GameTestHelper helper) {
 		List<String> faults = new ArrayList<>();
 		BlockPos ground = helper.absolutePos(new BlockPos(1, 60, 1));
 		try (Blocked blocks = new Blocked(helper.getLevel(), ground)) {
-			// it died looking south: behind it is north
-			way(faults, "in an open field", soul(helper, ground, 0.0F), 180.0F, 1.0F);
-			way(faults, "in an open field, turned", soul(helper, ground, 75.0F), -105.0F, 1.0F);
-			// a cliff two blocks behind the body
-			blocks.fill(-11, 0, -11, 11, 15, -2);
+			// it died looking south, straight at a cliff two blocks off
+			blocks.fill(-11, 0, 2, 11, 15, 11);
 			SoulEntity cliff = soul(helper, ground, 0.0F);
-			way(faults, "with a cliff behind it", cliff, -90.0F, 1.0F);
-			// the way is chosen once: the cliff gone, it still ascends to the side
+			way(faults, "with a cliff before it", cliff, 90.0F, 1.0F);
+			free(helper, faults, "with a cliff before it", cliff);
+			// the way is chosen once: the cliff gone, it still ascends along it
 			blocks.close();
-			way(faults, "once the cliff is gone", cliff, -90.0F, 1.0F);
+			way(faults, "once the cliff is gone", cliff, 90.0F, 1.0F);
+			// a corner: the cliff goes round to its right
+			blocks.fill(-11, 0, 2, 11, 15, 11);
+			blocks.fill(-11, 0, -11, -2, 15, 11);
+			SoulEntity corner = soul(helper, ground, 0.0F);
+			way(faults, "in a corner of cliffs", corner, -90.0F, 1.0F);
+			free(helper, faults, "in a corner of cliffs", corner);
+			blocks.close();
+			// walls it can pass over: one of three blocks as it goes, one of four steeper; five lead it along
+			double[][] walls = {{3.0D, 0.0D, 1.0D}, {4.0D, 0.0D, 0.6D}, {5.0D, 90.0D, 1.0D}};
+			for (double[] wall : walls) {
+				blocks.fill(-11, 0, 2, 11, (int) wall[0] - 1, 2);
+				SoulEntity over = soul(helper, ground, 0.0F);
+				String where = "with a wall of " + (int) wall[0] + " before it";
+				way(faults, where, over, (float) wall[1], (float) wall[2]);
+				free(helper, faults, where, over);
+				double crown = SoulAscensionMotion.crownHeight(SoulAscensionMotion.Obstacles.in(helper.getLevel()),
+						over.getAnchor(), over.getAscendYaw(), over.getSlant(), over.getSpan());
+				if (crown != 10.5D) {
+					faults.add(where + " its clouds hang " + crown + " up; at the open sky's 10.5");
+				}
+				blocks.close();
+			}
 			// a room of 5 by 5 by 7 in the rock: high enough to slant, but closed on every side
 			blocks.fill(-11, 0, -11, 11, 15, 11);
 			blocks.clear(-2, 0, -2, 2, 6, 2);
 			SoulEntity room = soul(helper, ground, 0.0F);
-			way(faults, "in a closed room", room, 180.0F, 0.0F);
+			way(faults, "in a closed room", room, 0.0F, 0.0F);
 			double crown = SoulAscensionMotion.crownHeight(SoulAscensionMotion.Obstacles.in(helper.getLevel()),
 					room.getAnchor(), room.getAscendYaw(), room.getSlant(), room.getSpan());
 			if (Math.abs(crown - 6.65D) > 1.0E-9D) {
@@ -175,7 +238,7 @@ public final class SoulMotionGameTests {
 					}
 					speeds(faults, life, path, paths.get(1), LIVES[1]);
 				}
-				// the server's own word on where the soul is comes late: a client keeps to the path
+				// the server's own word on where the soul is comes late: a client does not leap there
 				Vec3 at = late[0].position();
 				late[0].setYRot(-10.0F);
 				late[0].setXRot(0.0F);
@@ -195,8 +258,8 @@ public final class SoulMotionGameTests {
 					}
 				}
 				if (!late[0].position().equals(at)) {
-					faults.add("a position from the server moves a client's soul from " + at + " to " + late[0].position()
-							+ "; it takes the look alone");
+					faults.add("a position from the server has a client's soul leap from " + at + " to "
+							+ late[0].position());
 				}
 				helper.assertTrue(faults.isEmpty(), "A soul on the server and on its clients: " + faults);
 			}
@@ -238,12 +301,134 @@ public final class SoulMotionGameTests {
 	}
 
 	private static void compare(List<String> faults, String since, SoulEntity server, SoulEntity client, int ticks) {
-		client.tickCount = ticks;
-		Vec3 there = client.pathPosition(true);
+		while (client.tickCount < ticks) {
+			clientTick(client);
+		}
+		Vec3 there = client.position();
 		if (there.distanceTo(server.position()) > 0.001D && faults.size() < 6) {
 			faults.add("at tick " + server.tickCount + " a client that tracks it " + since + " has the soul at " + there
 					+ ", the server at " + server.position());
 		}
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 200, batch = BATCH)
+	public static void clientsSoulKeepsUpInAChangingTimeField(GameTestHelper helper) {
+		// a field speeds the soul's ticks up fourfold, then twofold, then is gone; a client hears of each change two
+		// ticks late, and of the soul's place and look every ten ticks
+		ServerLevel level = helper.getLevel();
+		Cow origin = cow(helper, helper.absolutePos(new BlockPos(1, 60, 1)), 0.0F);
+		helper.assertTrue(level.addFreshEntity(origin), "Fixture: could not add the cow");
+		origin.setHealth(0.0F);
+		SoulEntity soul = new SoulEntity(level, origin, 200);
+		soul.setYRot(50.0F);
+		helper.assertTrue(level.addFreshEntity(soul), "Fixture: could not add the soul");
+		SoulEntity seen = tracked(helper, soul);
+		seen.setYRot(0.0F);
+		UUID field = TimeFlowFields.add(level.getServer(), quick(soul, 4.0F));
+		List<String> faults = new ArrayList<>();
+		List<Float> told = new ArrayList<>(List.of(1.0F, 1.0F));
+		helper.onEachTick(() -> {
+			if (soul.isRemoved()) {
+				return;
+			}
+			int tick = told.size() - 2;
+			float rate = TimeFlowEntitySync.toldRate(soul);
+			told.add(Float.isNaN(rate) ? 1.0F : rate);
+			double height = seen.getY();
+			int steps = TimeFlowEntitySync.tickedInFullByClients(seen)
+					? TimeFlowEntityClock.stepsAt(level.getGameTime(), told.get(tick)) : 1;
+			for (int step = 0; step < steps; step++) {
+				clientTick(seen);
+			}
+			if (seen.getY() < height || seen.position().distanceTo(soul.position()) > 0.9D) {
+				faults.add("in tick " + tick + " the client has the soul at " + seen.position() + ", " + height
+						+ " high the tick before; the server at " + soul.position());
+			}
+			if (tick % 10 == 9) {
+				seen.lerpTo(soul.getX(), soul.getY(), soul.getZ(), soul.getYRot(), soul.getXRot(), 3);
+			}
+			if (tick == 20) {
+				TimeFlowFields.update(level.getServer(), field, quick(soul, 2.0F));
+			}
+			else if (tick == 40) {
+				TimeFlowFields.remove(level.getServer(), field);
+			}
+		});
+		helper.runAfterDelay(150, () -> {
+			try {
+				int ticks = told.size() - 2;
+				if (!soul.isRemoved() || ticks < 105 || ticks > 130 || seen.lifeSpanLeft(true) > 3) {
+					faults.add("the server's soul ended after " + ticks + " ticks (removed: " + soul.isRemoved()
+							+ "), the client's had " + seen.lifeSpanLeft(true) + " left; after about 120, none");
+				}
+				if (Math.abs(seen.getYRot() - 50.0F) > 0.01F) {
+					faults.add("the client's soul looks toward " + seen.getYRot() + "; the server's look is 50");
+				}
+				helper.assertTrue(faults.isEmpty(), "A soul in a changing time field, " + faults.size() + " faults: "
+						+ faults.stream().limit(4).toList());
+			}
+			finally {
+				TimeFlowFields.remove(level.getServer(), field);
+				soul.discard();
+				origin.discard();
+			}
+			helper.succeed();
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH)
+	public static void mobInAQuickTimeFieldKeepsBodyAndSoul(GameTestHelper helper) {
+		// the body takes four ticks between two turns of its soul, and is taken away 20 after its death
+		ServerLevel level = helper.getLevel();
+		Cow body = cow(helper, helper.absolutePos(new BlockPos(1, 60, 1)), 0.0F);
+		// a young one leaves nothing behind
+		body.setBaby(true);
+		helper.assertTrue(level.addFreshEntity(body), "Fixture: could not add the cow");
+		StandPower power = PowerClass.STAND.attachGet(body);
+		power.setStand(ModStands.STAR_PLATINUM.get());
+		power.setResolveLevel(1);
+		UUID field = TimeFlowFields.add(level.getServer(), new TimeFlowFields.Field(
+				JojoMod.resLoc("gametest_soul_motion"), TimeFlowFields.Scope.dimension(level.dimension()), 4.0F,
+				entity -> entity == body || entity instanceof SoulEntity soul && soul.getOriginEntity() == body));
+		body.hurt(level.damageSources().generic(), 100.0F);
+		List<SoulEntity> souls = level.getEntitiesOfClass(SoulEntity.class, body.getBoundingBox().inflate(4.0D),
+				soul -> soul.getOriginEntity() == body);
+		helper.runAfterDelay(30, () -> {
+			try {
+				helper.assertTrue(body.isDeadOrDying() && souls.size() == 1,
+						"Fixture: " + souls.size() + " souls rose from the cow, dead: " + body.isDeadOrDying());
+				SoulEntity soul = souls.getFirst();
+				Vec3 end = soul.getAnchor().add(SoulAscensionMotion.offset(soul.getInitialLifeSpan(),
+						soul.getInitialLifeSpan(), soul.getAscendYaw(), soul.getSlant()));
+				helper.assertTrue(soul.isRemoved() && soul.position().distanceTo(end) < 1.0E-6D,
+						"In a fourfold time field the soul of a mob came to " + soul.position() + " in "
+								+ soul.tickCount + " of its " + soul.getInitialLifeSpan() + " ticks (removed: "
+								+ soul.isRemoved() + "); its path ends at " + end);
+				helper.assertTrue(body.tickCount > 50, "Fixture: the body took " + body.tickCount
+						+ " ticks beside its soul's " + soul.tickCount + "; no fourfold field held it");
+				helper.assertTrue(body.isRemoved(), "The body still lies there after its soul's ascension");
+			}
+			finally {
+				TimeFlowFields.remove(level.getServer(), field);
+				souls.forEach(SoulEntity::discard);
+				body.discard();
+				// the Stand's disc, by the settings
+				level.getEntitiesOfClass(ItemEntity.class, body.getBoundingBox().inflate(2.0D).expandTowards(0.0D,
+						-64.0D, 0.0D)).forEach(ItemEntity::discard);
+			}
+			helper.succeed();
+		});
+	}
+
+	private static TimeFlowFields.Field quick(SoulEntity soul, float rate) {
+		return new TimeFlowFields.Field(JojoMod.resLoc("gametest_soul_motion"),
+				TimeFlowFields.Scope.dimension(soul.level().dimension()), rate, entity -> entity == soul);
+	}
+
+	// a client's tick of an entity: the level counts its age, then ticks it
+	private static void clientTick(SoulEntity soul) {
+		soul.tickCount++;
+		soul.tickAs(true);
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
@@ -286,6 +471,19 @@ public final class SoulMotionGameTests {
 		helper.succeed();
 	}
 
+	// no part of its way leads the soul's middle into a wall
+	private static void free(GameTestHelper helper, List<String> faults, String where, SoulEntity soul) {
+		for (int age = 0; age <= soul.getInitialLifeSpan(); age++) {
+			Vec3 middle = soul.getAnchor().add(0.0D, 0.9D, 0.0D).add(SoulAscensionMotion.offset(age,
+					soul.getInitialLifeSpan(), soul.getAscendYaw(), soul.getSlant()));
+			if (!helper.getLevel().getBlockState(BlockPos.containing(middle)).isAir()) {
+				faults.add(where + " the soul is in the wall at tick " + age + ", "
+						+ middle.subtract(soul.getAnchor()));
+				return;
+			}
+		}
+	}
+
 	private static void way(List<String> faults, String where, SoulEntity soul, float yaw, float slant) {
 		if (SoulAscensionMotion.heading(soul.getAscendYaw()).distanceTo(SoulAscensionMotion.heading(yaw)) > 1.0E-6D
 				|| soul.getSlant() != slant) {
@@ -301,6 +499,7 @@ public final class SoulMotionGameTests {
 		origin.setNoGravity(true);
 		Vec3 pos = Vec3.atBottomCenterOf(ground);
 		origin.moveTo(pos.x, pos.y, pos.z, yaw, 0.0F);
+		origin.setYBodyRot(yaw);
 		return origin;
 	}
 

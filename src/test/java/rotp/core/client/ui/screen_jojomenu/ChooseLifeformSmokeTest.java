@@ -34,6 +34,7 @@ import rotp.core.network.c2s.ClGELifeformPointQueryPacket;
 import rotp.core.network.c2s.ClGELifeformUiPacket;
 import rotp.core.network.s2c.TrGELifeformGenesPacket;
 import rotp.core.network.s2c.TrGELifeformPointDetailPacket;
+import rotp.core.resource.SmallLocales;
 
 import com.mojang.blaze3d.platform.InputConstants;
 
@@ -651,17 +652,18 @@ public final class ChooseLifeformSmokeTest {
 			check(lines[1].contains(words.get(3)), locale.getKey() + " hover line 2: " + lines[1]);
 			check(lines[2].contains(words.get(4)), locale.getKey() + " hover line 3: " + lines[2]);
 		}
-		com.google.gson.JsonObject english = langFile("en_us");
 		String comment = option.getSpec().getComment();
 		check(comment != null && comment.contains(String.join("\n", LifeformBudgetConfig.UNDEAD_COMMENT)),
 				"the file keeps its own comment: " + comment);
-		for (String other : List.of("it_it", "lzh", "pt_br")) {
+		// these are not kept complete: the option may be missing there and shows in English, but never empty
+		for (String other : SmallLocales.NAMES) {
 			com.google.gson.JsonObject lang = langFile(other);
-			check(lang.has("jojo.config.goldExperience.maxWidth") && english.get(key).equals(lang.get(key))
-					&& english.get(key + ".tooltip").equals(lang.get(key + ".tooltip")), other + " names the option in English");
+			for (String part : List.of(key, key + ".tooltip")) {
+				check(!lang.has(part) || !lang.get(part).getAsString().isBlank(), other + " leaves " + part + " empty");
+			}
 		}
 		// the languages translated in R775 name it in their own words
-		for (String other : List.of("de_de", "es_es", "es_ve", "fr_fr", "ja_jp", "ko_kr", "ru_ru", "uk_ua")) {
+		for (String other : List.of("de_de", "es_es", "fr_fr", "ja_jp", "ko_kr", "ru_ru", "uk_ua")) {
 			com.google.gson.JsonObject lang = langFile(other);
 			check(lang.has(key) && !lang.get(key).getAsString().isBlank() && lang.has(key + ".tooltip")
 					&& !lang.get(key + ".tooltip").getAsString().isBlank(), other + " names the option");

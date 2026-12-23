@@ -7,7 +7,6 @@ import java.util.UUID;
 
 import org.joml.Matrix4f;
 
-import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.subsystems.soul.SoulAscensionLook;
 import rotp.core.subsystems.soul.SoulAscensionLook.Mode;
 import rotp.core.subsystems.soul.SoulAscensionLook.Site;
@@ -91,10 +90,9 @@ final class SoulRealSouls {
 
 		@Override
 		public void pack(float[] out, int base, Vec3 camera, DeltaTracker timer) {
-			float partialTick = ClientUtil.partialTick(timer, soul);
-			int lifeLeft = soul.lifeSpanLeft(true);
-			float left = SoulAscensionLook.left(lifeLeft, partialTick);
-			float age = SoulAscensionLook.age(soul.getInitialLifeSpan(), lifeLeft, partialTick);
+			float partialTick = SoulAscensionFx.partialTick(timer, soul);
+			float age = soul.drawnAge(partialTick);
+			float left = soul.getInitialLifeSpan() - age;
 			Site site = SoulAscensionFx.site(soul);
 			LivingEntity origin = soul.getOriginEntity();
 			SoulRealLook.Ascent ascent = new SoulRealLook.Ascent(soul.getAnchor().subtract(camera), soul.getAscendYaw(),
@@ -214,7 +212,7 @@ final class SoulRealSouls {
 						|| minecraft.player != null && soul.isInvisibleTo(minecraft.player)) {
 					continue;
 				}
-				if (SoulAscensionLook.left(soul.lifeSpanLeft(true), ClientUtil.partialTick(timer, soul)) <= 0.0F) {
+				if (soul.drawnAge(SoulAscensionFx.partialTick(timer, soul)) >= soul.getInitialLifeSpan()) {
 					continue;
 				}
 				boolean own = soul == cameraEntity && firstPerson;

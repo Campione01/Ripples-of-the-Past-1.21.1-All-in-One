@@ -228,16 +228,6 @@ public final class SoulAscensionLook {
 		return lowCeiling ? LOW_CEILING_LAYOUT : lod == Lod.NEAR ? NEAR_LAYOUT : lod == Lod.MID ? MID_LAYOUT : FAR_LAYOUT;
 	}
 
-	/** Ticks since the soul's spawn, partial ticks in. */
-	public static float age(int initialLifeSpan, int lifeSpanLeft, float partialTick) {
-		return Math.max(0.0F, initialLifeSpan - lifeSpanLeft + partialTick);
-	}
-
-	/** Ticks left of the soul's life, partial ticks in. */
-	public static float left(int lifeSpanLeft, float partialTick) {
-		return Math.max(0.0F, lifeSpanLeft - partialTick);
-	}
-
 	public static boolean isResolveUp(float left) {
 		return left > 0.0F && left <= SoulEntity.RESOLVE_UP_DURATION;
 	}
@@ -451,11 +441,11 @@ public final class SoulAscensionLook {
 	}
 
 	/**
-	 * Where an ascending soul's crown hangs: in the form its slant chose, {@code crownHeight} over the place of death
-	 * ({@link SoulAscensionMotion#crownHeight}).
+	 * Where an ascending soul's crown hangs: in the form its course chose, {@code crownHeight} over the place of death
+	 * ({@link SoulAscensionMotion#mode}, {@link SoulAscensionMotion#crownHeight}).
 	 */
-	public static Site ascensionSite(float slant, double crownHeight, boolean skyless, float daylight) {
-		return new Site(SoulAscensionMotion.mode(slant), crownHeight, night(skyless, daylight));
+	public static Site ascensionSite(Mode mode, double crownHeight, boolean skyless, float daylight) {
+		return new Site(mode, crownHeight, night(skyless, daylight));
 	}
 
 	/**

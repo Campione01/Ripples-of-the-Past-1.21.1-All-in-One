@@ -4,6 +4,7 @@ import java.util.OptionalInt;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.init.ModSoundEvents;
@@ -52,7 +53,8 @@ public class CrazyDBloodCutterEntity extends ModdedProjectileEntity {
 		if (isInWaterOrBubble()) return;
 		Level level = level();
 		if (!level.isClientSide()) {
-			BleedingEffect.splashBlood(level, getBoundingBox().getCenter(), 4, 6.4F, OptionalInt.empty(), getOwner());
+			double radius = 4 * StandUserSize.stand(getOwner()).moveSizeScale();
+			BleedingEffect.splashBlood(level, getBoundingBox().getCenter(), radius, 6.4F, OptionalInt.empty(), getOwner());
 			level.playSound(null, getX(), getY(), getZ(), ModSoundEvents.WATER_SPLASH.get(), getSoundSource(), 1.0F, 1.0F);
 		}
 	}

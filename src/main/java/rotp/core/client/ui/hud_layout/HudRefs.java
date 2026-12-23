@@ -1,11 +1,15 @@
 package rotp.core.client.ui.hud_layout;
 
+import javax.annotation.Nullable;
+
 /** Vanilla's boxes from a frame's values, as Gui draws them (1.21.1). */
 public final class HudRefs {
 	public static final int HOTBAR_WIDTH = 182;
 	public static final int CROSSHAIR = 15;
 	/** Vanilla's first status row and its default height: one row of hearts above the hotbar. */
 	public static final int STATUS_BASE = 39;
+	/** Kept for a boss bar that a mod draws itself: the frames of the mods that do so are up to this wide. */
+	private static final int OWN_BOSS_BAR_WIDTH = 280;
 	private static final int EFFECT_STEP = 25;
 	private static final int EFFECT_SIZE = 24;
 
@@ -48,6 +52,21 @@ public final class HudRefs {
 			rows = rows.union(new HudBox(width - EFFECT_STEP * harmful, top + 26, EFFECT_STEP * harmful - 1, EFFECT_SIZE));
 		}
 		return rows;
+	}
+
+	/**
+	 * The room of a boss bar that vanilla places at {@code x}, {@code y}: the bar and the name over it. Cancelled, a mod draws it
+	 * instead, in a frame of its own that is known only by the rows it asks for before the next bar
+	 * ({@code increment}); asking for none it draws nothing there, and the room is null.
+	 */
+	@Nullable
+	public static HudBox bossBar(int x, int y, int nameWidth, boolean cancelled, int increment) {
+		int centre = x + HOTBAR_WIDTH / 2;
+		HudBox name = new HudBox(centre - nameWidth / 2, y - 9, nameWidth, 9);
+		if (!cancelled) {
+			return new HudBox(x, y, HOTBAR_WIDTH, 5).union(name);
+		}
+		return increment > 0 ? new HudBox(centre - OWN_BOSS_BAR_WIDTH / 2, y - 9, OWN_BOSS_BAR_WIDTH, 9 + increment).union(name) : null;
 	}
 
 	/** Vanilla's attack indicator under the crosshair (attackIndicator CROSSHAIR), at its largest. */

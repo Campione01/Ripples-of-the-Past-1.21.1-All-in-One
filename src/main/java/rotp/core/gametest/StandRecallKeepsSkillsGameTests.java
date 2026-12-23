@@ -32,7 +32,6 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Cow;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -224,8 +223,7 @@ public final class StandRecallKeepsSkillsGameTests {
 			helper.assertTrue(placed.stream().anyMatch(HGBarrierEntity::wasRipped),
 					"a cow in a placed barrier must rip it with its Stand recalled");
 			helper.assertTrue(cow.getHealth() < health, "the ripped barrier must hurt the cow: " + cow.getHealth() + " of " + health);
-			AABB around = scene.user().getBoundingBox().inflate(16.0D);
-			List<HGEmeraldEntity> emeralds = helper.getLevel().getEntitiesOfClass(HGEmeraldEntity.class, around);
+			List<HGEmeraldEntity> emeralds = scene.made(HGEmeraldEntity.class);
 			scene.spawned().addAll(emeralds);
 			helper.assertTrue(!emeralds.isEmpty(), "the net of a recalled Stand shot no emeralds at what ripped it");
 			emeralds.forEach(emerald -> {

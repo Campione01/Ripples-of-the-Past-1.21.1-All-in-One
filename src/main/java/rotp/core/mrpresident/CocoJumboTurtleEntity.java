@@ -542,17 +542,14 @@ public class CocoJumboTurtleEntity extends Turtle {
 		}
 
 		private float spawnChancePerTurtle(MobSpawnType spawnType) {
-			boolean chunkGeneration = spawnType == MobSpawnType.CHUNK_GENERATION;
-			if (!hasTurtleAdvancement) {
-				return chunkGeneration ? 0.075F : 0.015F;
+			double chance = JojoModConfig.getCommonConfigInstance(false).cocoJumboTurtleChance.get() / 100;
+			if (spawnType == MobSpawnType.CHUNK_GENERATION) {
+				chance *= 5;
 			}
-			if (hasArrow) {
-				return chunkGeneration ? 0.0375F : 0.0075F;
+			if (hasTurtleAdvancement) {
+				chance /= hasArrow ? 2 : hasArrowAdvancement ? 3 : 6;
 			}
-			if (hasArrowAdvancement) {
-				return chunkGeneration ? 0.025F : 0.005F;
-			}
-			return chunkGeneration ? 0.0125F : 0.0025F;
+			return (float) chance;
 		}
 	}
 }

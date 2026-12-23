@@ -1,16 +1,26 @@
 package rotp.core.client.input;
 
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.List;
 
 import org.lwjgl.glfw.GLFW;
+
+import rotp.core.client.input.controlscheme.VariationKey;
+import rotp.core.client.input.controlscheme.VariationKeyName;
 
 import com.mojang.blaze3d.platform.InputConstants;
 
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Options;
+import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.settings.KeyConflictContext;
 import net.neoforged.neoforge.client.settings.KeyModifier;
+
+import sun.misc.Unsafe;
 
 /**
  * OQ-C05, the coordinator's ruling: R (summon) and Ctrl+R (Stand HUD mode), and Ctrl+F (swap with the Stand) and vanilla's F
@@ -54,6 +64,60 @@ public final class KeyPairsToldApartSmokeTest {
 		require(compact(source("client/input/controlscheme/ClientInputBind.java"))
 				.contains("returnkeyModifier==KeyModifier.NONE||keyModifier==curModifier;"),
 				"a scheme bind with a modifier may now match without it: the swap's bind could fire with plain F");
+
+		theTestKeyIsForDevelopmentOnly();
+	}
+
+	// a released game has neither the test key nor its handlers
+	private static void theTestKeyIsForDevelopmentOnly() {
+		String testKey = "jojo_ripples.key.jojo_test";
+		try {
+			Field mapping = VariationKey.class.getDeclaredField("mapping");
+			Field name = VariationKeyName.class.getDeclaredField("name");
+			mapping.setAccessible(true);
+			name.setAccessible(true);
+			Object mappingBefore = mapping.get(null);
+			Object nameBefore = name.get(null);
+			try {
+				Options released = options();
+				Options development = options();
+				VanillaKeybinds releasedBinds = VanillaKeybinds.register(new RegisterKeyMappingsEvent(released), true);
+				VanillaKeybinds developmentBinds = VanillaKeybinds.register(new RegisterKeyMappingsEvent(development), false);
+				require(releasedBinds.jojoLmbRmb == null && !names(released).contains(testKey), "a released game registers the test key");
+				require(developmentBinds.jojoLmbRmb != null && names(development).contains(testKey),
+						"a development environment lost the test key");
+				require(names(released).size() == names(development).size() - 1, "a released game lacks another key too: "
+						+ names(released));
+			}
+			finally {
+				mapping.set(null, mappingBefore);
+				name.set(null, nameBefore);
+			}
+		}
+		catch (ReflectiveOperationException e) {
+			throw new IllegalStateException("KeyPairsToldApartSmokeTest: cannot register the keys", e);
+		}
+		String keybinds = compact(source("client/input/VanillaKeybinds.java"));
+		require(keybinds.contains("returnregister(event,FMLEnvironment.production);"), "the game no longer says whether it is released");
+		require(keybinds.contains("while(jojoLmbRmb!=null&&jojoLmbRmb.consumeClick()){"), "the tick reads a key a released game lacks");
+		require(compact(source("client/input/InputHandler.java"))
+				.contains("vanillaKeybinds.jojoLmbRmb==null||!vanillaKeybinds.jojoLmbRmb.isDefault()"),
+				"both mouse buttons are read for a key a released game lacks");
+	}
+
+	// the event only adds to the options' key array
+	private static Options options() throws ReflectiveOperationException {
+		Field unsafe = Unsafe.class.getDeclaredField("theUnsafe");
+		unsafe.setAccessible(true);
+		Options options = (Options) ((Unsafe) unsafe.get(null)).allocateInstance(Options.class);
+		Field keys = Options.class.getField("keyMappings");
+		keys.setAccessible(true);
+		keys.set(options, new KeyMapping[0]);
+		return options;
+	}
+
+	private static List<String> names(Options options) {
+		return Arrays.stream(options.keyMappings).map(KeyMapping::getName).toList();
 	}
 
 	private static KeyMapping ours(String name, KeyModifier modifier, int key) {

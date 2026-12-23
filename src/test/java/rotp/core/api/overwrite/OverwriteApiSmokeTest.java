@@ -1,6 +1,8 @@
 package rotp.core.api.overwrite;
 
+import java.lang.reflect.RecordComponent;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -8,6 +10,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
+import java.util.UUID;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
@@ -53,6 +56,7 @@ public final class OverwriteApiSmokeTest {
 		check(!mode.accepts(new WriteRequest.Parameters(0, "move", "", false,
 				Map.of("side", new WriteRequest.Selection("west")))), "illegal choice");
 		check(!range.accepts(0.25) && !range.accepts(3), "invalid step or upper bound");
+		checkEvidence();
 		expectInvalid(() -> new WriteRequest.Parameters(Double.NaN, "", "", false, Map.of()));
 		expectImmutable(() -> parameters.inputs().clear());
 		expectImmutable(() -> schema.modes().clear());
@@ -61,6 +65,26 @@ public final class OverwriteApiSmokeTest {
 		var label = new OperationSchema.Label("example.number", args);
 		args.clear();
 		check(label.arguments().equals(List.of("007")), "label changed after construction");
+	}
+
+	/** Nobody has to agree to a write: the evidence is mark, contact and domain, and built callers still find their constructor. */
+	private static void checkEvidence() {
+		var parts = Arrays.stream(WriteRequest.Evidence.class.getRecordComponents())
+				.map(RecordComponent::getName).toList();
+		check(parts.equals(List.of("mark", "contact", "realmSession")), "the write evidence asks for " + parts);
+		check(List.of(OperationSchema.SelfAccess.values()).equals(List.of(OperationSchema.SelfAccess.DIRECT)),
+				"a self operation still names somebody else's consent");
+		var mark = Optional.of(UUID.randomUUID());
+		try {
+			var built = WriteRequest.Evidence.class
+					.getConstructor(Optional.class, Optional.class, Optional.class, Optional.class)
+					.newInstance(mark, Optional.empty(), Optional.empty(), Optional.empty());
+			check(built.equals(new WriteRequest.Evidence(mark, Optional.empty(), Optional.empty())),
+					"the constructor built callers use loses its mark");
+		}
+		catch (ReflectiveOperationException e) {
+			throw new AssertionError("a built caller of the four-part evidence no longer links", e);
+		}
 	}
 
 	private static void checkTierAndPrice() {

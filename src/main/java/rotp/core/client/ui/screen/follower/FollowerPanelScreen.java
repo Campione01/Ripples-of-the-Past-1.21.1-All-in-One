@@ -12,6 +12,7 @@ import rotp.core.api.creature.OrderView;
 import rotp.core.client.creature.ClientFollowerRoster;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
+import rotp.core.client.ui.hamonkit.HamonLayout;
 import rotp.core.client.ui.hamonkit.HamonLayout.Box;
 import rotp.core.client.ui.hamonkit.HamonTheme;
 import rotp.core.client.ui.hamonkit.HamonThemes;
@@ -23,6 +24,7 @@ import rotp.core.core.JojoRegistries;
 import rotp.core.network.c2s.ClFollowerPanelPacket;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.creature.FollowerMenu;
+import rotp.core.subsystems.creature.WornSlotEntry;
 import com.mojang.blaze3d.systems.RenderSystem;
 
 import net.minecraft.Util;
@@ -36,14 +38,15 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.inventory.Slot;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
  * A follower's own page (a profile with CommanderProfile.Builder#creaturePage: a dinosaur's): the creature itself on the
- * left, its backpack (when it has one and its owner is near) above his inventory, and on the right its settings, its
- * orders (a countdown only for orders with a time; × cancels one) and the orders it may take now. The creature and the
- * page are Hamon windows; the backpack and the inventory keep vanilla's chest panel and its item slots. It asks the
- * server for the creature's row while open; the server checks all it asks.
+ * left with the slots of what it wears under it, its backpack (when it has one and its owner is near) above his inventory,
+ * and on the right its settings, its orders (a countdown only for orders with a time; × cancels one) and the orders it may
+ * take now. The creature and the page are Hamon windows; the backpack and the inventory keep vanilla's chest panel and its
+ * item slots. It asks the server for the creature's row while open; the server checks all it asks.
  */
 public class FollowerPanelScreen extends AbstractContainerScreen<FollowerMenu> {
 	private static final String TEXT = FollowerControls.TEXT;
@@ -59,6 +62,11 @@ public class FollowerPanelScreen extends AbstractContainerScreen<FollowerMenu> {
 	private static final int MIN_SIDE = 110;
 	private static final int PREVIEW = 56;
 	private static final int GAP = 4;
+	// a screen too narrow for the creature keeps its window as a strip for the worn slots, and the page gives way for it
+	private static final int WORN_STRIP = HamonLayout.INSIDE_LEFT + HamonLayout.ITEM_SLOT + HamonLayout.INSIDE_RIGHT;
+	private static final int MIN_SIDE_WORN = 90;
+	// two slots side by side share their outline
+	private static final int WORN_PITCH = HamonLayout.ITEM_SLOT - 2;
 	// the Stand row: its head (16) beside two lines, and the gap to the buttons
 	private static final int STAND_ROW = 22;
 	// the buttons this far in from the page's inside, and the answer's line under them, over the frame's foot
@@ -97,11 +105,17 @@ public class FollowerPanelScreen extends AbstractContainerScreen<FollowerMenu> {
 	protected void init() {
 		super.init();
 		theme = HamonThemes.current();
-		int[] across = across(width, imageWidth);
+		List<Slot> worn = menu.wornSlots();
+		int[] across = across(width, imageWidth, !worn.isEmpty());
 		previewShown = across[0] == 1;
 		side = across[1];
-		int lead = previewShown ? PREVIEW + GAP : 0;
+		int lead = previewShown ? PREVIEW + GAP : worn.isEmpty() ? 0 : WORN_STRIP + GAP;
 		leftPos = Math.max(0, (width - lead - imageWidth - GAP - side) / 2) + lead;
+		for (int i = 0; i < worn.size(); i++) {
+			int[] box = wornBox(i, worn.size(), previewShown, imageHeight);
+			worn.get(i).x = box[0] + 2;
+			worn.get(i).y = box[1] + 2;
+		}
 		if (seenVersion < 0) {
 			ClientFollowerRoster.clear();
 			seenVersion = ClientFollowerRoster.version();
@@ -129,20 +143,44 @@ public class FollowerPanelScreen extends AbstractContainerScreen<FollowerMenu> {
 		return new Box(sideX(), topPos, side, sideHeight);
 	}
 
+	/** The creature's window: its picture over what it wears, or on a narrow screen only the strip of the worn slots. */
 	private Box previewWindow() {
-		return new Box(leftPos - GAP - PREVIEW, topPos, PREVIEW, imageHeight);
+		int width = previewShown ? PREVIEW : WORN_STRIP;
+		return new Box(leftPos - GAP - width, topPos, width, imageHeight);
+	}
+
+	private boolean previewWindowShown() {
+		return previewShown || !menu.wornSlots().isEmpty();
 	}
 
 	/**
 	 * The page across a screen this wide: {1 with the creature's preview / 0 without, the right page's width}. On a narrow
-	 * screen the preview goes first, then the right page narrows down to its least.
+	 * screen the preview goes first (all but the strip of the worn slots, when there are any), then the right page narrows
+	 * down to its least.
 	 */
-	static int[] across(int screenWidth, int imageWidth) {
+	static int[] across(int screenWidth, int imageWidth, boolean worn) {
 		int room = screenWidth - 8;
 		if (PREVIEW + GAP + imageWidth + GAP + SIDE <= room) {
 			return new int[] { 1, SIDE };
 		}
-		return new int[] { 0, Mth.clamp(room - imageWidth - GAP, MIN_SIDE, SIDE) };
+		int strip = worn ? WORN_STRIP + GAP : 0;
+		return new int[] { 0, Mth.clamp(room - strip - imageWidth - GAP, worn ? MIN_SIDE_WORN : MIN_SIDE, SIDE) };
+	}
+
+	/**
+	 * Where a worn slot's box is, {x, y} from the container's corner: at the foot of the creature's window, two to a line and
+	 * in its middle, or one over the other in the narrow strip.
+	 */
+	static int[] wornBox(int index, int count, boolean preview, int imageHeight) {
+		int columns = preview ? 2 : 1;
+		int row = index / columns;
+		int rows = (count + columns - 1) / columns;
+		int inRow = Math.min(columns, count - row * columns);
+		Box inside = new Box(-GAP - (preview ? PREVIEW : WORN_STRIP), 0, preview ? PREVIEW : WORN_STRIP, imageHeight).inside();
+		int width = (inRow - 1) * WORN_PITCH + HamonLayout.ITEM_SLOT;
+		int height = (rows - 1) * WORN_PITCH + HamonLayout.ITEM_SLOT;
+		return new int[] { inside.x() + (inside.width() - width) / 2 + index % columns * WORN_PITCH,
+				inside.bottom() - 1 - height + row * WORN_PITCH };
 	}
 
 	/**
@@ -259,8 +297,22 @@ public class FollowerPanelScreen extends AbstractContainerScreen<FollowerMenu> {
 		super.render(graphics, mouseX, mouseY, partialTick);
 		sideArea.render(graphics, theme);
 		renderTooltip(graphics, mouseX, mouseY);
+		if (menu.getCarried().isEmpty() && hoveredSlot instanceof WornSlotEntry worn && !worn.hasItem()
+				&& !worn.name().getString().isEmpty()) {
+			graphics.renderTooltip(font, worn.name(), mouseX, mouseY);
+		}
 		controls.offerHoverTips(hoverTip, children(), mouseX, mouseY);
 		hoverTip.render(graphics, font, mouseX, mouseY);
+	}
+
+	// a click that misses a worn slot is still on the panel: the item in hand is not thrown away
+	@Override
+	protected boolean hasClickedOutside(double mouseX, double mouseY, int left, int top, int button) {
+		return super.hasClickedOutside(mouseX, mouseY, left, top, button) && !(previewWindowShown() && over(previewWindow(), mouseX, mouseY));
+	}
+
+	private static boolean over(Box box, double mouseX, double mouseY) {
+		return mouseX >= box.x() && mouseX < box.right() && mouseY >= box.y() && mouseY < box.bottom();
 	}
 
 	@Override
@@ -296,10 +348,13 @@ public class FollowerPanelScreen extends AbstractContainerScreen<FollowerMenu> {
 	// slots, one plain row of it, then its inventory part
 	@Override
 	protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
-		if (previewShown) {
+		if (previewWindowShown()) {
 			Box preview = previewWindow();
 			HamonWindow.inside(graphics, theme, preview.inside());
 			HamonWindow.frame(graphics, theme, preview);
+			for (Slot worn : menu.wornSlots()) {
+				HamonWindow.itemSlot(graphics, theme, leftPos + worn.x - 2, topPos + worn.y - 2);
+			}
 		}
 		Box page = sideWindow();
 		HamonWindow.inside(graphics, theme, page.inside());
@@ -314,9 +369,10 @@ public class FollowerPanelScreen extends AbstractContainerScreen<FollowerMenu> {
 		RenderSystem.disableBlend();
 		if (previewShown && creature() instanceof LivingEntity living) {
 			Box well = previewWindow().inside();
+			int foot = menu.wornSlots().isEmpty() ? well.bottom() : topPos + menu.wornSlots().getFirst().y - 3;
 			int scale = (int) Math.max(8, Math.min(30, 36 / Math.max(0.5F, Math.max(living.getBbWidth(), living.getBbHeight()))));
 			InventoryScreen.renderEntityInInventoryFollowsMouse(graphics, well.x(), well.y() + 2, well.right(),
-					Math.min(well.bottom(), well.y() + 2 + PREVIEW + 24), scale, 0.0625F, mouseX, mouseY, living);
+					Math.min(foot, well.y() + 2 + PREVIEW + 24), scale, 0.0625F, mouseX, mouseY, living);
 		}
 	}
 

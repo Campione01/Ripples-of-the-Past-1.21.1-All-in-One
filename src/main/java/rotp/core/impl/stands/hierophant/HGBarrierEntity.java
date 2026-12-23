@@ -6,6 +6,7 @@ import java.util.Optional;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientProxy;
 import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
 import rotp.core.init.ModDataAttachmentTypes;
@@ -191,7 +192,7 @@ public class HGBarrierEntity extends OwnerBoundProjectileEntity {
 
 	@Override
 	protected float getBaseDamage() {
-		return 2.0F;
+		return 2.0F * StandUserSize.stand(getStandUser()).statScale();
 	}
 
 	@Override

@@ -25,7 +25,7 @@ import rotp.core.api.damage.LimitBreakingHits;
 		"com.github.alexmodguy.alexscaves.server.entity.living.TremorzillaPartEntity"
 }, remap = false)
 abstract class AlexCavesPartMixin {
-	@Inject(method = "hurt", at = @At("HEAD"), cancellable = true, require = 0)
+	@Inject(method = "hurt(Lnet/minecraft/world/damagesource/DamageSource;F)Z", at = @At("HEAD"), cancellable = true, require = 0)
 	private void jojo_ripples$serverHit(DamageSource source, float amount, CallbackInfoReturnable<Boolean> ci) {
 		PartEntity<?> part = (PartEntity<?>) (Object) this;
 		if (part.level().isClientSide() || !LimitBreakingHits.isStandModHit(source)) return;

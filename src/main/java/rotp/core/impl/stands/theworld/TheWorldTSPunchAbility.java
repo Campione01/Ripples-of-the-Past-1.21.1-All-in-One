@@ -4,6 +4,7 @@ import java.util.function.Predicate;
 
 import rotp.core.api.perception.PerceptionBlockers;
 import rotp.core.api.stand.StandSkillWalls;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.init.ModCriteriaTriggers;
 import rotp.core.init.ModDataAttachmentTypes;
@@ -627,7 +628,7 @@ public class TheWorldTSPunchAbility extends StandEntityAbility {
 		private static Vec3 getEntityTargetTeleportPos(StandEntity stand, LivingEntity aimingEntity,
 				Entity targetEntity, ActionTarget target) {
 			Vec3 targetPos = targetEntity.getEyePosition();
-			double offset = 0.5 + stand.getBbWidth() + targetEntity.getBoundingBox().getXsize() / 2;
+			double offset = 0.5 * StandUserSize.of(stand).reachScale() + stand.getBbWidth() + targetEntity.getBoundingBox().getXsize() / 2;
 			Vec3 blinkPos = offsetFromTargetPosition(stand, aimingEntity, targetPos, offset);
 			return new Vec3(blinkPos.x, getEntityBlinkFeetY(blinkPos.y, targetEntity.getY()), blinkPos.z);
 		}

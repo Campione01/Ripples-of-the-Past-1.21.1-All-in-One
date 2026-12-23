@@ -12,8 +12,8 @@ import rotp.core.config.client.ClientModSettings.HudPlacement;
  * or the wheel keeps the right point still.
  */
 public final class HudLayoutMathSmokeTest {
-	/** The owner's 640x400, then the sizes of the design's call 7. */
-	static final int[][] SIZES = {{640, 400}, {768, 480}, {960, 540}, {640, 360}, {480, 270}, {853, 480}, {683, 384}};
+	/** The owner's 640x400, the sizes of the design's call 7, and vanilla's own choice at 1440p, 4K, 720p and 854x480. */
+	static final int[][] SIZES = {{640, 400}, {768, 480}, {960, 540}, {640, 360}, {480, 270}, {853, 480}, {683, 384}, {427, 240}};
 	private static int checks;
 
 	private HudLayoutMathSmokeTest() {}

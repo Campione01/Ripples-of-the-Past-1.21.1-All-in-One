@@ -14,6 +14,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import rotp.core.api.client.render.ClientRenderCompatibility;
 import rotp.core.api.client.render.EntityMaskPostEffect;
 import rotp.core.client.rendertype.ModRenderTypes;
+import rotp.core.client.timeflow.ClientEntityTimeFlow;
 import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.core.JojoMod;
 import rotp.core.subsystems.soul.SoulAscensionLook;
@@ -30,6 +31,7 @@ import rotp.core.subsystems.soul.SoulEntity;
 import rotp.core.subsystems.soul.client.real.SoulRealFx;
 
 import net.minecraft.client.Camera;
+import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -112,11 +114,19 @@ public final class SoulAscensionFx {
 	}
 
 	private static Site lookUpSite(SoulEntity soul) {
-		double crownHeight = SoulAscensionMotion.crownHeight(SoulAscensionMotion.Obstacles.in(soul.level()),
-				soul.getAnchor(), soul.getAscendYaw(), soul.getSlant(), soul.getSpan());
+		SoulAscensionMotion.Obstacles obstacles = SoulAscensionMotion.Obstacles.in(soul.level());
+		Mode mode = SoulAscensionMotion.mode(obstacles, soul.getAnchor(), soul.getAscendYaw(), soul.getSlant(),
+				soul.getSpan());
+		double crownHeight = SoulAscensionMotion.crownHeight(obstacles, soul.getAnchor(), soul.getAscendYaw(),
+				soul.getSlant(), soul.getSpan());
 		boolean skyless = !soul.level().dimensionType().hasSkyLight();
 		float daylight = soul.level() instanceof ClientLevel level ? (level.getSkyDarken(1.0F) - 0.2F) / 0.8F : 1.0F;
-		return SoulAscensionLook.ascensionSite(soul.getSlant(), crownHeight, skyless, daylight);
+		return SoulAscensionLook.ascensionSite(mode, crownHeight, skyless, daylight);
+	}
+
+	/** The partial tick the soul is drawn with: in a slow time field one of its ticks lasts several of the client's. */
+	public static float partialTick(DeltaTracker timer, SoulEntity soul) {
+		return ClientEntityTimeFlow.partialTick(soul, ClientUtil.partialTick(timer, soul));
 	}
 
 	/** Which clouds show their brighter sheets: by ring and number. */
@@ -237,12 +247,11 @@ public final class SoulAscensionFx {
 		if (EntityMaskPostEffect.isCapturePass() || ClientRenderCompatibility.isIrisShadowPass()) {
 			return null;
 		}
-		int lifeLeft = soul.lifeSpanLeft(true);
-		float left = SoulAscensionLook.left(lifeLeft, partialTick);
+		float age = soul.drawnAge(partialTick);
+		float left = soul.getInitialLifeSpan() - age;
 		if (left <= 0.0F) {
 			return null;
 		}
-		float age = SoulAscensionLook.age(soul.getInitialLifeSpan(), lifeLeft, partialTick);
 		Site site = site(soul);
 		Camera camera = Minecraft.getInstance().gameRenderer.getMainCamera();
 		Vec3 eye = camera.getPosition();
@@ -263,7 +272,7 @@ public final class SoulAscensionFx {
 			LivingEntity origin = soul.getOriginEntity();
 			float middle = origin != null ? origin.getBbHeight() * 0.5F : 0.9F;
 			drawGlow(light, scene, middle, SoulAscensionLook.glowAlpha(
-					SoulEntity.fadeAlpha(lifeLeft, soul.getInitialLifeSpan()), site));
+					SoulEntity.fadeAlpha(left, soul.getInitialLifeSpan()), site));
 		}
 		drawCloudGlow(new Quads(buffers.getBuffer(SoulLightRenderType.of(GLOW_ATLAS)), poseStack.last(), camera, true),
 				scene);
@@ -510,7 +519,7 @@ public final class SoulAscensionFx {
 				|| soul.isInvisibleTo(minecraft.player) || SoulRealFx.claims(soul)) {
 			return;
 		}
-		float partialTick = ClientUtil.partialTick(event.getPartialTick(), soul);
+		float partialTick = partialTick(event.getPartialTick(), soul);
 		Vec3 eye = camera.getPosition();
 		PoseStack poseStack = new PoseStack();
 		poseStack.translate(Mth.lerp(partialTick, soul.xo, soul.getX()) - eye.x,

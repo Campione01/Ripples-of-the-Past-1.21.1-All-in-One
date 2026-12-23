@@ -1,5 +1,6 @@
 package rotp.core.impl.stands.goldexperience;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
@@ -215,7 +216,7 @@ public class GoldExperienceEntityLifeshotAbility extends NoPoseStandEntityAbilit
     }
 
     private static double reach(LivingEntity user) {
-        return StandSpecials.GE_LIFESHOT_REACH.getFor(user);
+        return StandSpecials.GE_LIFESHOT_REACH.getFor(user) * StandUserSize.stand(user).reachScale();
     }
 
     public static void giveEffectWithResist(LivingEntity target) {

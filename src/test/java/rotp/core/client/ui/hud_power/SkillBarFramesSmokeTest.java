@@ -45,6 +45,7 @@ public final class SkillBarFramesSmokeTest {
 			verifyArrows();
 			verifyLayoutByLook();
 			verifyBarDrawsBothLooks();
+			verifyWarnings();
 			ClassicHotbarSmokeTest.run();
 		}
 		catch (IOException e) {
@@ -249,7 +250,7 @@ public final class SkillBarFramesSmokeTest {
 		}
 	}
 
-	/** The classic bar keeps ROTP's room; the R775 one the room of its arrows; both keep the line under a bar with a switch key. */
+	/** The classic bar keeps ROTP's room and the line under it; the R775 one the room of its arrows and no line under it. */
 	private static void verifyLayoutByLook() {
 		require(CompactStandHotbarWindow.markerWidth(true) == CompactStandHotbarWindow.MARKER_WIDTH
 				&& CompactStandHotbarWindow.markerWidth(false) == CompactStandHotbarWindow.STEEL_MARKER_WIDTH, "each look's arrow room");
@@ -261,21 +262,65 @@ public final class SkillBarFramesSmokeTest {
 		line.markerWidth = CompactStandHotbarWindow.markerWidth(false);
 		require(line.slotsX() == 18, "the R775 bar's slots start after its arrow sprite");
 		require(!line.hasTextLine(), "a bar with no switch key keeps no line under it");
-		line.switchKeyBound = true;
-		require(line.hasTextLine() && line.switchHint == null,
-				"the R775 bar keeps the line of its number keys with no hint in it, so nothing below moves when they show");
+		line.switchHint = net.minecraft.network.chat.Component.literal("hint");
+		require(line.hasTextLine(), "the classic bar keeps the line of its switch hint");
+		line.isSelectingAbility = true;
+		line.textOverSlots = true;
+		require(!line.hasTextLine(), "the R775 bar has its number keys and hint over its slots: no line is kept under it");
+		PowerHudControlsElement.ExtraRowUI row = new PowerHudControlsElement.ExtraRowUI();
+		require(row.showsTitle(), "an add-on's row shows its title");
+		row.selecting = true;
+		require(!row.showsTitle(), "in the classic look its number keys take the title's place");
+		row.textOverSlots = true;
+		require(row.showsTitle(), "in the R775 look they stand over the row, the title stays");
+	}
+
+	/** The warnings stand beside the key rows as far as the rows' height holds them, clear of the crosshair; the rest under. */
+	private static void verifyWarnings() {
+		int right = 4 + 17 + 2 * PowerHudControlsElement.SLOT_WIDTH + 2;
+		require(SkillBarWarnings.x(right) == 67 && SkillBarWarnings.textRoom(right, 640) == 156
+				&& SkillBarWarnings.textRoom(right, 960) == 156, "up to the end of the bars' column: " + SkillBarWarnings.textRoom(right, 640));
+		require(SkillBarWarnings.textRoom(right, 480) == 135, "short of the crosshair: " + SkillBarWarnings.textRoom(right, 480));
+		require(SkillBarWarnings.textRoom(right, 390) == 90 && SkillBarWarnings.textRoom(right, 388) == 0, "too little room is none");
+		require(SkillBarWarnings.textRoomUnder(4, 640, false) == 219 && 4 + 18 + 219 == right + 4 + 18 + SkillBarWarnings.textRoom(right, 640),
+				"under the bar they end where those beside the key rows do: " + SkillBarWarnings.textRoomUnder(4, 640, false));
+		require(SkillBarWarnings.textRoomUnder(4, 480, false) == 198 && SkillBarWarnings.textRoomUnder(4, 200, false) == 90,
+				"there too short of the crosshair, never under the least room: " + SkillBarWarnings.textRoomUnder(4, 480, false));
+		require(SkillBarWarnings.textRoomUnder(4, 640, true) == 618 && SkillBarWarnings.textRoomUnder(4, 480, true) == 458,
+				"in the classic look to the screen's end: " + SkillBarWarnings.textRoomUnder(4, 640, true));
+		require(SkillBarWarnings.height(1, 9) == 16 && SkillBarWarnings.height(2, 9) == 17 && SkillBarWarnings.height(5, 9) == 44,
+				"as high as the icon, or as the lines");
+		require(SkillBarWarnings.beside(new int[] {44}, 44) == 1 && SkillBarWarnings.beside(new int[] {45}, 44) == 0
+				&& SkillBarWarnings.beside(new int[] {26, 16, 16}, 44) == 2 && SkillBarWarnings.beside(new int[] {45, 16}, 44) == 0
+				&& SkillBarWarnings.beside(new int[0], 44) == 0, "the first ones that fit the rows' height");
+		require(SkillBarWarnings.top(16, 16, 44) == 3 && SkillBarWarnings.top(16, 42, 44) == 2 && SkillBarWarnings.top(26, 26, 44) == 0,
+				"level with the first row, higher where they need the room");
+		String hud = compact(source("client/ui/hud_power/PowerHudControlsElement.java"));
+		require(hud.contains("introom=UiLook.classic()||this.binds.isEmpty()?0:SkillBarWarnings.textRoom(rowsRight,screenWidth);")
+				&& hud.contains("introomUnder=SkillBarWarnings.textRoomUnder(getX(),screenWidth,UiLook.classic());"
+						+ "inty=getY()+controlsHeight+4;for(Componentwarning:warningLines.subList(beside,warningLines.size())){"
+						+ "List<FormattedCharSequence>lines=CjkText.split(font,warning,roomUnder);"
+						+ "intheight=SkillBarWarnings.height(lines.size(),font.lineHeight);"
+						+ "addWarning(font,getX(),y,height,lines);y+=height;}"),
+				"the classic look's warnings stay under the bar; all there are wrapped, the next one under the last line");
 	}
 
 	private static void verifyBarDrawsBothLooks() {
 		String hud = compact(source("client/ui/hud_power/PowerHudControlsElement.java"));
-		require(hud.contains("hotbarUI.switchKeyBound=true;if(UiLook.classic()){ClientModSettings.Settingssettings=ClientModSettings.getSettingsReadOnly();"
+		require(hud.contains("if(hotbar.switchAbilityKey!=null&&UiLook.classic()){"
+				+ "ClientKeyboundKey=hotbar.switchAbilityKey.getKey();if(boundKey!=null){"
+				+ "ClientModSettings.Settingssettings=ClientModSettings.getSettingsReadOnly();"
 				+ "hotbarUI.switchHint=Component.translatable(HotbarSelectionRules.switchHintKey(")
 				&& count(hud, "Component.translatable(HotbarSelectionRules.switchHintKey(") == 1,
 				"the switch hint is written only in the classic look: the R775 bar shows no instruction line");
 		require(hud.contains("hotbarUI.markerWidth=CompactStandHotbarWindow.markerWidth(UiLook.classic());")
 				&& hud.contains("+(hotbarUI.hiddenAfter?hotbarUI.markerWidth:4);")
-				&& hud.contains("if(hotbar.hasTextLine()){y+=font.lineHeight+2;}") && hud.contains("(line.hasTextLine()?lineHeight+2:0)"),
+				&& hud.contains("if(hotbar.hasTextLine()){y+=font.lineHeight+2;}") && hud.contains("(line.hasTextLine()?lineHeight+2:0)")
+				&& count(hud, "textOverSlots=!UiLook.classic();") == 2 && count(hud, "?LINE_GAP:0;") == 2,
 				"the bar is laid out by its look");
+		require(hud.contains("y+=hotbar.textOverSlots?-LINE_GAP:SLOT_HEIGHT+4;if(hotbar.isSelectingAbility){")
+				&& hud.contains("row.textOverSlots?y-LINE_GAP:underY,textColor);"),
+				"the number keys and the hint stand in the gap over the slots, or on the line under them, by the look");
 		String controls = body(hud, "publicvoidrenderControls(");
 		require(controls.contains("booleansteel=!UiLook.classic();")
 				&& count(controls, "if(!steel){renderClassicBindRow(") + count(controls, "if(!steel){renderClassicHotbarRow(") == 2

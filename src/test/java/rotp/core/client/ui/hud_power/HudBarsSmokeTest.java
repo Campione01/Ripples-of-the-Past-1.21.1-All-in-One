@@ -8,7 +8,10 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Locale;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import javax.imageio.ImageIO;
 
@@ -90,6 +93,7 @@ public final class HudBarsSmokeTest {
 		verifyLengths();
 		verifyHooksAndTints();
 		verifyBothLooksDrawn();
+		verifyPageBars();
 		verifyLayout();
 		verifyClassicLayout();
 		verifyClassicMiniFade();
@@ -608,11 +612,17 @@ public final class HudBarsSmokeTest {
 		require(count(hud, "if(UiLook.classic()){") >= 10, "and each of them, drawn and in the preview, has its classic look");
 		require(hud.contains("BarReadout.render(") && hud.contains("BarReadout.alpha(BarReadout.visibility(),"),
 				"the stamina bar has its number, shown as the player chose");
-		require(hud.contains("if(UiLook.classic()||BarReadout.visibility()==BarReadout.Visibility.OFF){returnbar;}"),
+		require(hud.contains("privatestaticbooleanhasNumber(){return!UiLook.classic()&&BarReadout.visibility()!=BarReadout.Visibility.OFF;}"),
 				"the classic look has no number: its column starts 10 px after the bar, so no room is kept for one");
 		require(body(hud, "publicHudBoxoccupiedBox(){HudBoxbar=CoreHudLayout.barWithIcon(getX(),getY(),UiLook.classic(),CoreHudLayout.INK_STAMINA);")
-						.contains("returnbar.union(CoreHudLayout.staminaReadout(getX(),getY(),width));"),
+						.contains("returnhasNumber()?bar.union(numberBox(false)):bar;"),
 				"the stamina bar's box has its number: a bar moved to the screen's right edge keeps the number on the screen");
+		require(hud.contains(".compact(frame->isElementShown(staminaMiniBar)&&!isElementShown(staminaBar)?null:staminaBar.compactBox())")
+						&& hud.contains("returnhasNumber()?CoreHudLayout.barWithIcon(getX(),getY()).union(numberBox(true)):null;")
+						&& hud.contains("returnnumberBox(HudLayout.compacted(CoreHudLayout.STAMINA));")
+						&& count(hud, "HudBoxnumber=drawnNumberBox();BarReadout.render(guiGraphics,Minecraft.getInstance().font,number.x(),"
+								+ "number.y()+BarReadout.ROW,") == 2,
+				"the number is drawn, live and in the preview, where the layout keeps its room: beside the bar or under it");
 		String steelStamina = body(hud, "publicvoidrenderElement(GuiGraphicsguiGraphics,DeltaTrackerdeltaTracker){if(UiLook.classic()){renderClassic(guiGraphics,deltaTracker);");
 		require(!steelStamina.contains("?0.5f:1") && steelStamina.contains("look.resolve(hud.sheenFrame());"),
 				"in the R775 look resolve mode turns the stamina bar gold instead of dimming it");
@@ -670,6 +680,50 @@ public final class HudBarsSmokeTest {
 				"the skill bar packs from the chosen look's place");
 	}
 
+	/**
+	 * A page that shows a power's bar (Hamon's introduction, the vampire's stats) shows the HUD's own: antique bronze with
+	 * the icon in its socket, or the official port's bar at its old place in the classic look. Nothing else draws the
+	 * official bars.
+	 */
+	private static void verifyPageBars() throws IOException {
+		Path root = Path.of(System.getProperty("user.dir")).resolve("src/main/java/rotp/core");
+		Pattern official = Pattern.compile("(?<![\\w.])Bars\\.render");
+		List<String> drawers;
+		try (Stream<Path> files = Files.walk(root)) {
+			drawers = files.filter(file -> file.toString().endsWith(".java")).map(root::relativize)
+					.map(file -> file.toString().replace('\\', '/'))
+					.filter(file -> !file.startsWith("client/ui/hud_power/") && !file.startsWith("gametest/")
+							&& official.matcher(source(file)).find())
+					.sorted().toList();
+		}
+		require(drawers.equals(List.of("impl/powers/hamon/client/HamonIntroScreen.java",
+						"impl/powers/vampirism/client/VampirismStatsScreen.java")),
+				"outside the HUD the official port's bars are drawn by " + drawers);
+		String intro = compact(source("impl/powers/hamon/client/HamonIntroScreen.java"));
+		require(intro.contains("prepareImmediateBlit();if(UiLook.classic()){"
+						+ "Bars.renderHorizontalBarWithTranslucent(gui.pose(),x,y,barFill,translucentFill,"
+						+ "Bars.BAR_HORIZONTAL_FILL,HAMON_COLOR,1.0F);return;}"),
+				"Hamon's introduction draws the official bar in both looks, or no longer in the classic one");
+		require(intro.contains("SteelBars.renderStyled(gui.pose(),barX,barY,newBarLook(SteelBars.HAMON,barFill).reserve(translucentFill));"
+						+ "SteelBars.renderSocket(gui.pose(),barX,barY,SteelBars.Socket.NORMAL,0,PowerHud.HamonEnergy.ICON,"
+						+ "SteelBars.iconTint(barFill,false),SteelBars.Crossbar.NONE);"),
+				"Hamon's introduction does not show the bar the new HUD has: bronze, its reserve, its icon in the socket");
+		require(intro.contains("intsocketRoom=UiLook.classic()?0:SOCKET_ROOM;") && count(intro, "y+=14+socketRoom;") == 2
+						&& count(intro, "y+=16+socketRoom;") == 1,
+				"the introduction's text keeps the official places in the classic look and clears the socket in the new one");
+		String stats = compact(source("impl/powers/vampirism/client/VampirismStatsScreen.java"));
+		require(stats.contains("PaperKit.text(gui,font,bloodText,windowX+(classic?BAR_X:STEEL_LABEL_X),barY-11,PaperKit.INK);"
+						+ "RenderSystem.enableBlend();RenderSystem.defaultBlendFunc();if(classic){"
+						+ "Bars.renderHorizontalBar(gui.pose(),windowX+BAR_X,barY,bloodRatio,Bars.BAR_HORIZONTAL_FILL,"
+						+ "VampirismPowerType.COLOR,1.0F);}else{"),
+				"the vampire's stats draw the official bar in both looks, or no longer in the classic one");
+		require(stats.contains("SteelBars.renderStyled(gui.pose(),barX,barY,newBarLook(SteelBars.VAMPIRE,bloodRatio)"
+						+ ".mark(BarLook.Mark.VAMPIRE_PIN).jewel(data.isHighOnBlood(localPlayer)));"
+						+ "SteelBars.renderSocket(gui.pose(),barX,barY,SteelBars.Socket.NORMAL,0,PowerHud.VampireEnergy.ICON,"
+						+ "SteelBars.iconTint(bloodRatio,false),SteelBars.Crossbar.NONE);"),
+				"the vampire's stats do not show the bar the new HUD has: bronze, the 80 % pin, its icon in the socket");
+	}
+
 	/** The layout's model of the bars (CoreHudLayout) is the R775 bars as drawn. */
 	private static void verifyLayout() {
 		require(CoreHudLayout.BAR_HEIGHT == SteelBars.WIDTH && CoreHudLayout.BAR_LENGTH == SteelBars.LENGTH
@@ -688,6 +742,11 @@ public final class HudBarsSmokeTest {
 		require(reserved.right() == barX + 152 + BarReadout.GAP + CoreHudLayout.READOUT_ROOM
 						&& CoreHudLayout.RIGHT_COLUMN_X > reserved.right() && CoreHudLayout.staminaReserved(0).equals(stamina),
 				"the stamina number's room keeps the right column clear: " + reserved);
+		HudBox compact = CoreHudLayout.staminaCompact(CoreHudLayout.READOUT_ROOM);
+		HudBox under = CoreHudLayout.staminaReadoutUnder(CoreHudLayout.BAR_X, CoreHudLayout.STAMINA_Y, CoreHudLayout.READOUT_ROOM);
+		require(compact.equals(HudBox.ofEdges(stamina.x(), stamina.y(), stamina.right(), under.bottom()))
+						&& under.y() == CoreHudLayout.STAMINA_Y + SteelBars.WIDTH && under.right() == barX + 152 && under.bottom() == CoreHudLayout.ENERGY_Y,
+				"under the bar the number fills the rows between it and the energy bar, at its right end: " + under);
 		require(CoreHudLayout.stamina(false, false).equals(stamina) && CoreHudLayout.energy(CoreHudLayout.Energy.HAMON, false).equals(energy)
 						&& CoreHudLayout.standToggles(2, false).equals(CoreHudLayout.standToggles(2))
 						&& CoreHudLayout.skillBarReserved(22, false).equals(CoreHudLayout.skillBarReserved(22)),

@@ -4,6 +4,7 @@ import java.util.List;
 
 import net.minecraft.client.gui.Font;
 import net.minecraft.network.chat.Component;
+import rotp.core.api.client.AddonSettingsPages;
 import rotp.core.client.ui.utils.HoverTip;
 import rotp.core.config.editor.ConfigEntry;
 import rotp.core.config.editor.CoreConfigPresets;
@@ -47,6 +48,9 @@ public interface ConfigScreenHost {
 
 	/** Opens the HUD layout page, which a search on this one found. */
 	void openHudLayout();
+
+	/** Opens an add-on's own page from its row; the page comes back to this screen. */
+	void openPage(AddonSettingsPages.Page page);
 
 	void confirmResetKeys(Component title, List<String> keys);
 

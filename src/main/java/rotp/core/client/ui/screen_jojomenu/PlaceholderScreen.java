@@ -2,6 +2,7 @@ package rotp.core.client.ui.screen_jojomenu;
 
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.core.JojoMod;
+import com.mojang.blaze3d.systems.RenderSystem;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -45,10 +46,13 @@ public class PlaceholderScreen extends Screen implements IJojoMenuScreen {
 		int y = getWindowY(this);
 		int width = getWindowWidth();
 		int height = getWindowHeight();
+		// vanilla's background leaves blending off, which turns the soft shadow inside hamon_window.png's frame solid black
+		RenderSystem.enableBlend();
 		BlitFloat.blit(guiGraphics.pose(), Minecraft.getInstance(), texture, 
 				x, y, width, height, 0, 
 				0, 0, width, height, 256, 256, 
 				BlitFloat.NO_TINT);
+		RenderSystem.disableBlend();
 		
 		renderTabs(guiGraphics, this);
 		renderTabTooltip(guiGraphics, this, mouseX, mouseY);

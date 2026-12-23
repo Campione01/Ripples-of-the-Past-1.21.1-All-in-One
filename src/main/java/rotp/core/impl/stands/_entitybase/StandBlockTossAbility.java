@@ -2,12 +2,12 @@ package rotp.core.impl.stands._entitybase;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.power.AbilityIconCanvas;
 import rotp.core.api.stand.StandProofItems;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.input.AbilityInputState;
 import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.client.sound.sounds.EntityLingeringSoundInstance;
-import rotp.core.client.ui.utils.GuiItemIcon;
 import rotp.core.customobjects.entity_projectile.ThrownBlockEntity;
 import rotp.core.entityattachment.syncheddata.SyncedDataHolderExtended;
 import rotp.core.entityattachment.syncheddata.SynchedDataBuilder;
@@ -33,8 +33,6 @@ import rotp.core.subsystems.entity_useitem.StandCallbackWhenShooting;
 import rotp.core.subsystems.target.AimingEntity;
 import rotp.core.util.functions.UtilFunctions;
 
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -120,14 +118,14 @@ public class StandBlockTossAbility extends StandEntityAbility {
 
 	// the HUD shows what would fly; the skills screen and a locked slot show the ability's own icon
 	@Override
-	public void renderAbilityIcon(Power<?> context, GuiGraphics guiGraphics, TextureAtlasSprite sprite, float x, float y, int color) {
+	public void drawAbilityIcon(Power<?> context, AbilityIconCanvas canvas) {
 		StandEntity stand = context != null ? StandUtil.getSummonedStand(context) : null;
 		InteractionHand hand = stand != null ? handWithABlock(stand) : null;
 		if (hand != null) {
-			GuiItemIcon.render(guiGraphics, null, stand.getItemInHand(hand), (int) x, (int) y, color);
+			canvas.item(stand.getItemInHand(hand), null);
 		}
 		else {
-			super.renderAbilityIcon(context, guiGraphics, sprite, x, y, color);
+			super.drawAbilityIcon(context, canvas);
 		}
 	}
 

@@ -27,6 +27,7 @@ import rotp.core.subsystems.powerimmunity.PowerAbilitySources;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandType;
+import rotp.core.subsystems.scale.BodyScaleMath;
 import rotp.core.util.functions.DamageUtil;
 import rotp.core.util.functions.JojoModUtil;
 import rotp.core.util.functions.MathUtil;
@@ -720,8 +721,7 @@ public abstract class DamagingEntity extends Projectile implements IEntityWithCo
 	}
 
 	private static float savedScale(CompoundTag nbt, String key) {
-		float scale = nbt.getFloat(key);
-		return scale > 0.0F && Float.isFinite(scale) ? scale : 1.0F;
+		return BodyScaleMath.readScale(nbt.getFloat(key));
 	}
 
 	@Override

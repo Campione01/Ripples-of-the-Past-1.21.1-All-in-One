@@ -163,6 +163,11 @@ public final class SoulSlantedQuadsSmokeTest {
 			}
 			check(!own.clouds.quads.isEmpty() && !own.light.of(cell -> cell != Cell.VEIL && !filament(cell)).isEmpty(),
 					when + "has no clouds or no light in their opening");
+			Look seen = draw(tick, 1.0F, OPEN, beside(12.0D), Lod.NEAR, false);
+			check(Math.abs(strongestWall(own.clouds) - strongestWall(seen.clouds)) < 0.01F
+					&& Math.abs(strongestWall(own.glow) - strongestWall(seen.glow)) < 0.01F, when + "has the walls at "
+							+ strongestWall(own.clouds) + " and their light at " + strongestWall(own.glow)
+							+ "; at a bystander's " + strongestWall(seen.clouds) + " and " + strongestWall(seen.glow));
 			check(tick != 122 || !own.light.of(SoulSlantedQuadsSmokeTest::filament).isEmpty() && !own.clouds.of(
 					cell -> cell.name().startsWith("CURTAIN")).isEmpty(), when + "loses the short filaments or the walls");
 		}
@@ -179,6 +184,18 @@ public final class SoulSlantedQuadsSmokeTest {
 					"under a low ceiling a cloud hangs at " + quad.middle() + "; in a small ring over the body");
 		}
 		check(!low.clouds.quads.isEmpty(), "under a low ceiling there are no clouds");
+		Look own = draw(100, 0.0F, 2.65D, SoulAscensionMotion.offset(100, LIFE, WAY, 0.0F).add(new Vec3(OWN_EYES)),
+				Lod.NEAR, true);
+		check(own.light.of(SoulSlantedQuadsSmokeTest::filament).isEmpty(),
+				"under a low ceiling the soul's own view draws the filament it rises beside");
+	}
+
+	private static float strongestWall(Drawn drawn) {
+		float strongest = 0.0F;
+		for (Quad sheet : drawn.of(cell -> cell.name().startsWith("CURTAIN"))) {
+			strongest = Math.max(strongest, sheet.alpha());
+		}
+		return strongest;
 	}
 
 	private static void lives() {
@@ -260,7 +277,7 @@ public final class SoulSlantedQuadsSmokeTest {
 		SoulAscensionFx.Way way = new SoulAscensionFx.Way(soul.reverse(), WAY, slant, SoulAscensionMotion.span(life),
 				crownHeight);
 		Vector3f view = eye.subtract(soul).toVector3f();
-		Site site = SoulAscensionLook.ascensionSite(slant, crownHeight, false, 1.0F);
+		Site site = SoulAscensionLook.ascensionSite(SoulAscensionMotion.mode(slant), crownHeight, false, 1.0F);
 		SoulAscensionFx.Scene scene = SoulAscensionFx.Scene.ascending(
 				SoulAscensionFx.ascension(tick, life - tick, site, way.axisDistance(view)), site,
 				SoulAscensionLook.layout(lod, site.mode() == Mode.LOW_CEILING), way, view, ownView);

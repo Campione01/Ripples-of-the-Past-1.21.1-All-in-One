@@ -1,15 +1,13 @@
 package rotp.core.network.c2s;
 
 import rotp.core.PacketsRegister;
-import rotp.core.subsystems.soul.SoulEntity;
 
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
+/** 1.16's skip of the ascension, which the owner took out on 12-22: kept for the protocol, and does nothing. */
 public record ClRemovePlayerSoulEntityPacket(int soulEntityId) implements CustomPacketPayload {
 	private static CustomPacketPayload.Type<ClRemovePlayerSoulEntityPacket> type;
 
@@ -35,13 +33,7 @@ public record ClRemovePlayerSoulEntityPacket(int soulEntityId) implements Custom
 		}
 
 		@Override
-		public void handle(ClRemovePlayerSoulEntityPacket payload, IPayloadContext context) {
-			Player player = context.player();
-			Entity entity = player.level().getEntity(payload.soulEntityId);
-			if (entity instanceof SoulEntity soulEntity && soulEntity.getOriginEntity() == player) {
-				soulEntity.skipAscension();
-			}
-		}
+		public void handle(ClRemovePlayerSoulEntityPacket payload, IPayloadContext context) {}
 	}
 
 	@Override

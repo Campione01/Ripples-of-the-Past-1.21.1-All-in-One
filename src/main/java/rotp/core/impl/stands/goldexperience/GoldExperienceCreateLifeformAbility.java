@@ -9,6 +9,7 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 
 import rotp.core.api.stand.StandProofItems;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.api.creature.BirthOrder;
 import rotp.core.api.creature.LifeformBudget;
 import rotp.core.api.creature.LifeformBudgets;
@@ -720,10 +721,11 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
     // the range rule then leaves it a quarter of the squared entity range.
     private static ActionTarget clipItemEntity(Level level, LivingEntity aiming) {
         Vec3 from = aiming.getEyePosition();
-        Vec3 ray = aiming.getLookAngle().scale(SOURCE_BLOCK_TARGET_RANGE);
+        double range = SOURCE_BLOCK_TARGET_RANGE * StandUserSize.stand(aiming).reachScale();
+        Vec3 ray = aiming.getLookAngle().scale(range);
         Vec3 to = from.add(ray);
         ItemEntity nearest = null;
-        double nearestDistSqr = SOURCE_BLOCK_TARGET_RANGE * SOURCE_BLOCK_TARGET_RANGE;
+        double nearestDistSqr = range * range;
         for (ItemEntity item : level.getEntitiesOfClass(ItemEntity.class,
                 aiming.getBoundingBox().expandTowards(ray).inflate(1.0D))) {
             AABB box = item.getBoundingBox().inflate(item.getPickRadius());
@@ -798,8 +800,8 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
     // 1.16 Action.checkRangeAndTarget: from the Stand while it is out, an entity less without a line of sight
     private static boolean isWithinSourceRange(Level level, ActionTarget target, LivingEntity aiming) {
         return ActionTargetRange.isTargetWithinRange(ActionTargetRange.standPerformer(aiming), target, level,
-                SOURCE_ENTITY_TARGET_RANGE * SOURCE_ENTITY_TARGET_RANGE,
-                SOURCE_BLOCK_TARGET_RANGE * SOURCE_BLOCK_TARGET_RANGE);
+                ActionTargetRange.scaledStandRangeSq(aiming, SOURCE_ENTITY_TARGET_RANGE * SOURCE_ENTITY_TARGET_RANGE),
+                ActionTargetRange.scaledStandRangeSq(aiming, SOURCE_BLOCK_TARGET_RANGE * SOURCE_BLOCK_TARGET_RANGE));
     }
 
 	private static boolean isConvertibleEntitySource(Entity entity) {

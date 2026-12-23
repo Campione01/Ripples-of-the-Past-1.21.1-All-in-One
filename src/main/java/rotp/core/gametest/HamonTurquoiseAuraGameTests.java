@@ -86,7 +86,8 @@ public final class HamonTurquoiseAuraGameTests {
 			component.tick();
 			helper.assertTrue(action.isOver() && component.getAction() == null,
 					"Fixture: Turquoise Blue Overdrive is over within its first tick, phase=" + action.getPhase());
-			helper.assertTrue(!level.getEntitiesOfClass(HamonTurquoiseBlueOverdriveEntity.class, user.getBoundingBox().inflate(8.0D)).isEmpty()
+			helper.assertTrue(!level.getEntitiesOfClass(HamonTurquoiseBlueOverdriveEntity.class, user.getBoundingBox().inflate(8.0D),
+					wave -> wave.getOwner() == user).isEmpty()
 					&& hamon.getEnergy() > 0.0F, "Fixture: the technique was performed and left energy, energy=" + hamon.getEnergy());
 
 			check(helper, "BLUE", hamon.auraColorNameThisTick(user), "after Turquoise Blue Overdrive, eyes out of the water, energy "

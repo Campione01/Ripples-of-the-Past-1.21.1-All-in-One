@@ -115,6 +115,17 @@ public final class EntityBodyScaleApplier {
 		}
 	}
 
+	/** How many times its amount a hit takes from the target because of the target's body size. Server side. */
+	public static float bodyDamageTaken(LivingEntity target, DamageSource source) {
+		var config = JojoModConfig.getCommonConfigInstance(false).standBodyScale;
+		if (target instanceof StandEntity || !config.enableBodyScale.get() || !config.scaleIncomingDamage.get()
+				|| source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)) return 1;
+		boolean momentum = source.is(MOMENTUM) || HamonBlastExplosion.isMomentumDamage(source);
+		return BodyScaleMath.incoming(StandUserSize.body(target).bodyScale(), momentum, false,
+				config.enlargementSymmetricDamageTaken.get(), config.incomingDamageMaxMultiplier.get(),
+				config.momentumDamageMaxMultiplier.get());
+	}
+
 	public static void incomingDamage(LivingIncomingDamageEvent event) {
 		LivingEntity target = event.getEntity();
 		if (target.level().isClientSide() || target instanceof StandEntity) return;
@@ -122,13 +133,9 @@ public final class EntityBodyScaleApplier {
 		if (!config.enableBodyScale.get()) return;
 		DamageSource source = event.getSource() instanceof StandLinkDamageSource link ? link.actualSource : event.getSource();
 		if (source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)) return;
-		float multiplier = 1;
-		if (config.scaleIncomingDamage.get()) {
-			float body = StandUserSize.body(target).bodyScale();
-			boolean momentum = source.is(MOMENTUM) || HamonBlastExplosion.isMomentumDamage(source);
-			multiplier = BodyScaleMath.incoming(body, momentum, false, config.enlargementSymmetricDamageTaken.get(),
-					config.incomingDamageMaxMultiplier.get(), config.momentumDamageMaxMultiplier.get());
-			if (body != 1) multiplier *= PehkuiScaleBridge.defense(target);
+		float multiplier = bodyDamageTaken(target, source);
+		if (config.scaleIncomingDamage.get() && StandUserSize.body(target).bodyScale() != 1) {
+			multiplier *= PehkuiScaleBridge.defense(target);
 		}
 		// Pehkui applies attack / defense to the entire hit in getDamageAfterArmorAbsorb.
 		// Compensating here leaves the attacker's weapon and the already-scaled skill bonus intact.

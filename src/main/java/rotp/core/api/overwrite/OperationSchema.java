@@ -17,8 +17,8 @@ public record OperationSchema(ResourceLocation operationId, int receiptVersion, 
 	public enum Kind { EVENT, STATE }
 	public enum Intent { BENEFICIAL, HOSTILE, NEUTRAL }
 	public enum InputKind { NUMBER, TEXT, FLAG, CHOICE, REGISTRY_ID, SUBJECT }
-	/** Only a self operation requiring unavailable native state can use an explicitly consenting ally. */
-	public enum SelfAccess { DIRECT, NATIVE_OR_CONSENTING_ALLY }
+	/** How a self operation reaches the writer's own native state. */
+	public enum SelfAccess { DIRECT }
 
 	public OperationSchema {
 		Objects.requireNonNull(operationId);
