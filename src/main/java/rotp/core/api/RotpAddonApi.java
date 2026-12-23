@@ -473,7 +473,8 @@ public final class RotpAddonApi {
 	 * (EntityCopy) taken and put back, those of other mods included, also where their own saved data is not enough
 	 * (CopyWay); blocks go back in one step with its inverse (WorldCopies#prepareBlocks, BlockRestore).
 	 * RangedMarkSession#changedCopies gives a mark's changed blocks as such records. WorldCopies#nameShownItems names saved
-	 * data that only shows items, so that nobody is given one.
+	 * data that only shows items, so that nobody is given one. WorldHistory#watchItems tells an account which items go
+	 * from whom to whom, for whoever puts only some of them back (ItemWatch, ItemForm).
 	 */
 	public static final String FEATURE_WORLD_COPIES_V1 =
 			"world_copies_v1";

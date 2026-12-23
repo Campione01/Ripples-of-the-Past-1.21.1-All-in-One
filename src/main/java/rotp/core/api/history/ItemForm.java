@@ -27,7 +27,10 @@ public record ItemForm(Item item, DataComponentPatch components) {
 		return new ItemStack(item.builtInRegistryHolder(), count, components);
 	}
 
-	/** Whether one stands for the other: the same form, or the same item if that does not stack, for use changes it. */
+	/**
+	 * Whether one may be the other after a while of use: the same form, or the same item if that does not stack. No
+	 * proof of it: two tools of a kind in two places are two things.
+	 */
 	public boolean standsFor(ItemForm other) {
 		return equals(other) || item == other.item && stack(1).getMaxStackSize() == 1;
 	}

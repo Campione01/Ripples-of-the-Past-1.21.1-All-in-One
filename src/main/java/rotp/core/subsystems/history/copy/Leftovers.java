@@ -1,5 +1,6 @@
 package rotp.core.subsystems.history.copy;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import org.slf4j.Logger;
@@ -24,12 +25,16 @@ public final class Leftovers {
 
 	private Leftovers() {}
 
-	public static void lay(ServerLevel level, BlockPos pos, List<ItemStack> stacks) {
-		lay(level, new Vec3(pos.getX() + 0.5, pos.getY() + 0.25, pos.getZ() + 0.5), stacks);
+	public static List<ItemEntity> lay(ServerLevel level, BlockPos pos, List<ItemStack> stacks) {
+		return lay(level, new Vec3(pos.getX() + 0.5, pos.getY() + 0.25, pos.getZ() + 0.5), stacks);
 	}
 
-	/** @param stacks of any size; they are laid in stacks of their usual size */
-	public static void lay(ServerLevel level, Vec3 at, List<ItemStack> stacks) {
+	/**
+	 * @param stacks of any size; they are laid in stacks of their usual size
+	 * @return the items that lie there now
+	 */
+	public static List<ItemEntity> lay(ServerLevel level, Vec3 at, List<ItemStack> stacks) {
+		List<ItemEntity> items = new ArrayList<>();
 		int laid = 0;
 		long lost = 0L;
 		for (ItemStack stack : stacks) {
@@ -45,7 +50,10 @@ public final class Leftovers {
 					// there may be no other, and nobody near who sees it
 					item.setUnlimitedLifetime();
 				}
-				if (!enter(item)) {
+				if (enter(item)) {
+					items.add(item);
+				}
+				else {
 					LOGGER.error("World history: {} could not be laid down at {} in {} and is gone", part,
 							BlockPos.containing(at).toShortString(), level.dimension().location());
 				}
@@ -56,6 +64,7 @@ public final class Leftovers {
 			LOGGER.error("World history: {} items at {} in {} found no place and are gone: more than {} stacks were left over", lost,
 					BlockPos.containing(at).toShortString(), level.dimension().location(), MAX_LAID_STACKS);
 		}
+		return items;
 	}
 
 	/**
