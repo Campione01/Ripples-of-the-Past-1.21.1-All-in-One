@@ -15,6 +15,7 @@ import rotp.core.client.ClientGlobals;
 import rotp.core.client.ClientPowerCache;
 import rotp.core.client.ClientProxy;
 import rotp.core.client.ClientTickHandler;
+import rotp.core.client.ClientTimeStopHandler;
 import rotp.core.client.input.InputHandler;
 import rotp.core.client.input.LeapChoice;
 import rotp.core.client.input.controlscheme.ClientControlScheme;
@@ -80,11 +81,13 @@ import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
 import net.minecraft.util.StringUtil;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -1106,10 +1109,14 @@ public class PowerHud {
 		public static final ResourceLocation BAR_HORIZONTAL_MINI_FILL = JojoMod.resLoc("textures/hud/bars/bar_horizontal_mini_stamina.png");
 		public static final ResourceLocation BAR_VERTICAL_FILL = JojoMod.resLoc("textures/hud/bars/bar_vertical_stamina.png");
 		public static final ResourceLocation BAR_VERTICAL_MINI_FILL = JojoMod.resLoc("textures/hud/bars/bar_vertical_mini_stamina.png");
-		private static final BarLook PREVIEW = new BarLook(BarSprites.Kind.STAMINA).fill(0.7F);
+		private static final float PREVIEW_SHARE = 0.7F;
+		private static final StaminaFlow PREVIEW_FLOW = StaminaFlow.at(PREVIEW_SHARE);
+		private static final BarLook PREVIEW = new BarLook(BarSprites.Kind.STAMINA).fill(PREVIEW_SHARE).flow(PREVIEW_FLOW);
 		private int debuffHighlightTicks;
+		private boolean resolve;
 		private final BarMotion motion = new BarMotion();
-		private final BarLook look = new BarLook(BarSprites.Kind.STAMINA);
+		private final StaminaFlow flow = new StaminaFlow();
+		private final BarLook look = new BarLook(BarSprites.Kind.STAMINA).flow(flow);
 
 		public Stamina(String name, int x0, int y0, int width, int height) {
 			super(name, x0, y0, width, height);
@@ -1140,11 +1147,23 @@ public class PowerHud {
 
 		void tickMotion() {
 			StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
-			if (standPower == null || !standPower.usesStamina() || standPower.getMaxStamina() <= 0) {
+			LocalPlayer player = Minecraft.getInstance().player;
+			if (player == null || standPower == null || !standPower.usesStamina() || standPower.getMaxStamina() <= 0) {
 				motion.reset();
+				flow.reset();
+				resolve = false;
 				return;
 			}
-			motion.tick(standPower.getStaminaRatio(), false);
+			float share = standPower.getStaminaRatio();
+			MobEffectInstance effect = ResolveModeEffect.maxDurationResolveEffect(player);
+			resolve = effect != null;
+			int resolveTicks = effect == null ? StaminaFlow.NO_RESOLVE : effect.isInfiniteDuration() ? StaminaFlow.ENDLESS : effect.getDuration();
+			motion.tick(share, false);
+			flow.tick(share, resolveTicks, ClientTimeStopHandler.isEntityVisuallyFrozen(player));
+		}
+
+		private static BarSprites.Shaft shaft() {
+			return BarSprites.Kind.STAMINA.shaft(BarSprites.wide(screenWidth()));
 		}
 
 		// the bar from its emblem to its end piece (classic: from its icon), and the number that comes and goes, as wide as
@@ -1190,11 +1209,12 @@ public class PowerHud {
 				ICON.render(guiGraphics.pose(), x - 12, y - 6, BlitFloat.NO_TINT);
 				return;
 			}
+			PREVIEW_FLOW.advance(shaft(), 0, false);
 			renderBar(guiGraphics, this, PREVIEW);
 			if (BarReadout.visibility() != BarReadout.Visibility.OFF) {
 				HudBox number = drawnNumberBox();
 				BarReadout.render(guiGraphics, Minecraft.getInstance().font, number.x(), number.y(),
-						BarReadout.Tone.NORMAL, PREVIEW.fill * PREVIEW_MAX, PREVIEW_MAX, 255);
+						BarReadout.Tone.NORMAL, PREVIEW_SHARE * PREVIEW_MAX, PREVIEW_MAX, 255);
 			}
 		}
 
@@ -1234,12 +1254,14 @@ public class PowerHud {
 				return;
 			}
 			StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
-			float partialTick = ClientUtil.partialTick(deltaTracker, false);
-			float staminaRatio = standPower.getStaminaRatio(partialTick);
+			if (!flow.started()) {
+				// a Stand of this very frame
+				tickMotion();
+			}
+			flow.advance(shaft(), ClientUtil.partialTick(deltaTracker, false), Minecraft.getInstance().options.screenEffectScale().get() == 0);
+			float staminaRatio = flow.share();
+			renderBar(guiGraphics, this, look.fill(staminaRatio).low(flow.low()).resolve(flow.gold()));
 			// resolve mode: stamina is not spent, the bar turns gold and its number reads INF
-			boolean resolve = ResolveModeEffect.getResolveEffectLvl(Minecraft.getInstance().player) >= 0;
-			boolean low = staminaRatio <= BarLook.LOW_SHARE;
-			renderBar(guiGraphics, this, look.fill(staminaRatio).low(low).resolve(resolve));
 			int numberAlpha = BarReadout.alpha(BarReadout.visibility(), staminaRatio >= 1 && !resolve, motion.stillTicks());
 			BarReadout.Tone tone = BarReadout.tone(resolve, false, standPower.getStamina(), standPower.getMaxStamina());
 			HudBox number = drawnNumberBox();

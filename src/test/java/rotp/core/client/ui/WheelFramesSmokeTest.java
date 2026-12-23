@@ -456,9 +456,16 @@ public final class WheelFramesSmokeTest {
 				"at 640 x 400 both rings stand in the middle, with their numbers");
 		List<WheelPlacementRules.Box> classic = WheelPlacementRules.ring(8, eight, lineHeight, true);
 		WheelPlacementRules.Placement two = WheelPlacementRules.placeClassicWithRing(640, 400, 338, 138, classic, List.of());
-		require(two.centreX() == 320 && two.centreY() == 200 && two.scale() == 1.0F, "two classic rings stand over the crosshair: " + two);
+		require(two.centreX() == 320 && two.centreY() == 196 && two.scale() == 1.0F, "two classic rings keep 4 units above the line: " + two);
+		two = WheelPlacementRules.placeClassicWithRing(640, 400, 338, 130, classic, List.of());
+		require(two.centreX() == 320 && two.centreY() == 200 && two.scale() == 1.0F, "over the crosshair where that is so: " + two);
 		two = WheelPlacementRules.placeClassicWithRing(640, 400, 338, 145, classic, List.of());
-		require(two.centreX() == 320 && two.centreY() == 193 && two.scale() == 1.0F, "up as far as their lowest number needs: " + two);
+		require(two.centreX() == 320 && two.centreY() == 189 && two.scale() == 1.0F, "up as far as their lowest number needs: " + two);
+		two = WheelPlacementRules.placeClassicWithRing(640, 340, 286, 138, classic, List.of());
+		require(two.centreY() == WheelRingRules.CLASSIC.discRadius() && two.scale() == 1.0F, "with less air rather than smaller: " + two);
+		require(WheelPlacementRules.outerPadlockInset(1.0F) == 0 && WheelPlacementRules.outerPadlockInset(WheelRingStyle.SMALL_SCALE_TWO_RINGS) == 1
+						&& WheelPlacementRules.outerPadlockInset(0.5F) == 0,
+				"the padlock on an outer place goes in by a unit in the small window");
 		two = WheelPlacementRules.placeClassicWithRing(480, 270, 208, 138, classic, List.of());
 		require(two.centreX() == 240 && two.centreY() + two.scale() * WheelRingRules.CLASSIC.discRadius() <= 208 && two.scale() > 0.6F,
 				"as large as they can be over the line where the screen is small: " + two);
@@ -494,7 +501,8 @@ public final class WheelFramesSmokeTest {
 				"the R775 wheel is painted, its icons show their cooldown");
 		require(steel.contains("booleanlocked=!selectable[slot.index];")
 						&& steel.contains("inttint=locked?PowerHudControlsElement.LOCKED_ICON_TINT:PowerHudControlsElement.abilityColor(BlitFloat.NO_TINT,ability);")
-						&& steel.contains("if(locked){renderPadlock(pose,x,y);}"),
+						&& steel.contains("if(locked){floatinset=distance>=WheelRingStyle.OUTER_FROM?WheelPlacementRules.outerPadlockInset(wheelScale)/scale:0;"
+								+ "renderPadlock(pose,x-inset,y-inset);}"),
 				"a locked ability has its padlock and tint");
 		require(steel.contains("if(outerNumbers){") && steel.contains("if(outerNumbers&&entry.number()!=")
 						&& wheel.contains("innerNumbers=placed.innerNumbers();outerNumbers=placed.outerNumbers();"),
@@ -515,6 +523,10 @@ public final class WheelFramesSmokeTest {
 						+ "if(entry.isLocked()){renderPadlock(pose,iconX,iconY);}")
 						&& body(wheel, "privatevoidrenderSecondRing(").contains("digitPos[1]-minecraft.font.lineHeight/2,WheelRingStyle.NUMBER);"),
 				"in the classic look an add-on's closed entry is darker and has the padlock, its numbers are white");
+		require(body(wheel, "privatevoidrenderSecondRing(").contains("booleanhighlight=i==ringSelection.place()&&!entry.isEmpty();"
+						+ "floatalpha=!highlight?CLASSIC_SECTOR_ALPHA:entry.canPick()?CLASSIC_POINTED_ALPHA:CLASSIC_CLOSED_POINTED_ALPHA;")
+						&& body(wheel, "privatevoidrenderSecondRing(").contains("ARGB.white(alpha));"),
+				"a closed place pointed at has the mark too, dimmed");
 		require(wheel.contains("if(line!=null){line.drawOverHotbar(guiGraphics,shown);}elseif(!abilityNames.isEmpty()){TooltipParams.set(TooltipParams.paperStyle());"),
 				"the R775 wheel and an add-on's ring name what is pointed at over the hotbar, the classic wheel its abilities on paper");
 		require(body(wheel, "privatevoidrenderExtraRow(").contains("BlitFloat.blitRadial(pose,minecraft,EXTRA_ROW_TEXTURE,")

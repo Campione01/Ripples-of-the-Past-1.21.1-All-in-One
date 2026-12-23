@@ -85,6 +85,8 @@ public final class HudBarsSmokeTest {
 		verifyMini();
 		verifyFillGeometry();
 		verifyMotion();
+		verifyStaminaGlide();
+		verifyStaminaResolve();
 		verifyReadout();
 		verifyReadoutRoom();
 		verifyTogglesRow();
@@ -190,17 +192,19 @@ public final class HudBarsSmokeTest {
 					"a bar is 182 long from 640 GUI units on, a big one 118 and a slim one 68 under it");
 		}
 		for (BarSprites.Metal metal : BarSprites.Metal.values()) {
-			hollow(metal.rim);
+			if (metal != BarSprites.Metal.LOW) {
+				hollow(metal.rim);
+			}
 		}
+		require(BarSprites.Metal.LOW.rim == null, "what is low keeps its iron rim");
 		hollow(BarSprites.RIM_SLIM);
-		int red = image(SPRITES + BarSprites.Metal.LOW.rim.path() + ".png").getRGB(40, 0);
 		int gold = image(SPRITES + BarSprites.Metal.RESOLVE.rim.path() + ".png").getRGB(40, 0);
 		int iron = image(SPRITES + BarSprites.Metal.LOCKED.rim.path() + ".png").getRGB(40, 0);
 		BufferedImage alert = image(SPRITES + BarSprites.Metal.ALERT.rim.path() + ".png");
 		require((alert.getRGB(40, 0) & 0xFFFFFF) == 0xDC5854 && (alert.getRGB(40, 6) & 0xFFFFFF) == 0xDC5854,
 				"after a try without energy the rim is bright red above and below");
-		require((hue(red) < 15 || hue(red) > 340) && saturation(red) > 0.5F && hue(gold) > 30 && hue(gold) < 50 && saturation(gold) > 0.5F
-				&& saturation(iron) < 0.3F, "what is low is red, resolve mode gold, what is out of use dull iron");
+		require(hue(gold) > 30 && hue(gold) < 50 && saturation(gold) > 0.5F && saturation(iron) < 0.3F,
+				"resolve mode is gold, what is out of use dull iron");
 	}
 
 	private static void hollow(BarSprites.Sprite rim) throws IOException {
@@ -229,6 +233,10 @@ public final class HudBarsSmokeTest {
 			most[1] = Math.max(most[1], -Math.min(kind.emblemY, kind.endY) - shaft.drop());
 			most[2] = Math.max(most[2], end.width() - BarSprites.END_OVERLAP);
 			most[3] = Math.max(most[3], shaft.drop() + Math.max(kind.emblemY + emblem.height(), kind.endY + end.height()));
+			if (kind == BarSprites.Kind.STAMINA) {
+				require(kind.fill(shaft) == null && kind.edge == null, "the stamina bar's inside is painted");
+				continue;
+			}
 			for (BarSprites.Shaft narrow : new BarSprites.Shaft[] {kind.shaft(true), kind.shaft(false)}) {
 				require(kind.fill(narrow) != null && kind.fill(narrow).width() == narrow.inner(), kind + " has a fill for " + narrow);
 			}
@@ -268,10 +276,10 @@ public final class HudBarsSmokeTest {
 			}
 		}
 		require(collar > 4, "the flash reddens the sun's collar: " + collar);
-		BufferedImage stamina = image(SPRITES + BarSprites.Kind.STAMINA.fill(BarSprites.Shaft.WIDE).path() + ".png");
+		int[] stamina = picture(StaminaFlow.at(1), BarSprites.Shaft.WIDE);
 		float last = -90;
 		for (int cell : new int[] {0, 2, 4, 6, 8}) {
-			float hue = hue(stamina.getRGB(cell * 18 + 9, 2));
+			float hue = hue(stamina[2 * 180 + cell * 18 + 9]);
 			hue = hue > 300 ? hue - 360 : hue;
 			require(hue > last, "the stamina fill turns from red to green along the bar: " + hue + " in cell " + cell);
 			last = hue;
@@ -369,6 +377,199 @@ public final class HudBarsSmokeTest {
 				"a try without energy: two flashes, each lit for 140 ms and dark for 90");
 		require(BarMotion.flashLit(1000, true) && !BarMotion.flashLit(1140, true) && BarMotion.flashLit(1230, true) && !BarMotion.flashLit(1500, true),
 				"while its cause lasts they come again every second");
+	}
+
+	private static final int FRAMES = 4;
+
+	private static int[] picture(StaminaFlow flow, BarSprites.Shaft shaft) {
+		flow.advance(shaft, 0, false);
+		return new StaminaPaint().paint(flow).clone();
+	}
+
+	/** One client tick and its frames; {@code seen} after each of them. */
+	private static void tick(StaminaFlow flow, float share, int resolveTicks, Runnable seen) {
+		flow.tick(share, resolveTicks, false);
+		for (int frame = 0; frame < FRAMES; frame++) {
+			flow.advance(BarSprites.Shaft.WIDE, frame / (float) FRAMES, false);
+			seen.run();
+		}
+	}
+
+	private static void rest(StaminaFlow flow, float share) {
+		for (int i = 0; i < 30; i++) {
+			tick(flow, share, StaminaFlow.NO_RESOLVE, () -> {});
+		}
+		require(flow.share() == share && flow.direction() == 0, "the slide ends at the amount and the end comes to rest");
+	}
+
+	private static String ends(StaminaFlow flow) {
+		int[] ends = new int[5];
+		for (int row = 0; row < ends.length; row++) {
+			ends[row] = flow.end(row) - flow.end();
+		}
+		return Arrays.toString(ends);
+	}
+
+	private static int flying(StaminaFlow flow) {
+		return (int) Arrays.stream(flow.sparks()).filter(StaminaFlow.Spark::flies).count();
+	}
+
+	/** The stamina bar in use: its body lies still, its end goes by single columns, and its shape goes with the way. */
+	private static void verifyStaminaGlide() {
+		StaminaFlow flow = new StaminaFlow();
+		flow.tick(1, StaminaFlow.NO_RESOLVE, false);
+		int[] body = picture(flow, BarSprites.Shaft.WIDE);
+		require(flow.end() == 180 && flow.end(4) == 180 && flow.cracks() == 0 && !flow.gold(), "the first amount shows at once, whole and straight");
+
+		// a barrage takes 4 of 2250 a tick, which the client gets in uneven packets
+		float[] stamina = {2250};
+		int[] before = {180, 0, 0};
+		String[] shape = {null};
+		Set<String> shapes = new TreeSet<>();
+		StaminaPaint paint = new StaminaPaint();
+		for (int i = 0; i < 280; i++) {
+			stamina[0] -= i % 4 == 1 ? 0 : i % 4 == 2 ? 8 : 4;
+			tick(flow, stamina[0] / 2250, StaminaFlow.NO_RESOLVE, () -> {
+				int step = before[0] - flow.end();
+				require(step == 0 || step == 1, "by whole columns, one after the other: " + before[0] + " to " + flow.end());
+				before[1] += step;
+				before[0] = flow.end();
+				int[] now = paint.paint(flow);
+				for (int row = 0; row < 5; row++) {
+					for (int column = 0; column < flow.end(row) - 2; column++) {
+						require(now[row * 180 + column] == body[row * 180 + column], "the body lies still at " + column + "," + row);
+					}
+				}
+				if (flow.end() < 170 && flow.direction() < 0 && before[1] / 2 == before[2] / 2 && shape[0] != null) {
+					require(ends(flow).equals(shape[0]), "the end keeps its shape over two columns: " + shape[0] + " to " + ends(flow));
+				}
+				shape[0] = flow.direction() < 0 ? ends(flow) : null;
+				before[2] = before[1];
+				if (shape[0] != null) {
+					shapes.add(shape[0]);
+				}
+				require(flying(flow) <= 2, "two sparks at most");
+			});
+		}
+		require(flow.end() < 100 && shapes.size() >= 8, "the falling end goes through its eight shapes: " + shapes);
+		rest(flow, stamina[0] / 2250);
+		require(ends(flow).equals("[0, 0, 0, 0, -1]") && flying(flow) == 0, "at rest it has its one quiet shape: " + ends(flow));
+
+		// a big cost: fast at first, there in 300 ms, by no column up
+		int from = flow.end();
+		int to = BarSprites.Shaft.WIDE.columns(0.27F);
+		int[] ticks = {0};
+		before[0] = from;
+		while (flow.end() != to) {
+			tick(flow, 0.27F, StaminaFlow.NO_RESOLVE, () -> {
+				require(flow.end() <= before[0], "a big cost goes down only");
+				before[0] = flow.end();
+			});
+			if (++ticks[0] == 3) {
+				require(from - flow.end() > (from - to) * 0.7F, "the most of it first: " + from + " to " + flow.end() + " of " + to);
+			}
+		}
+		require(ticks[0] >= 5 && ticks[0] <= 7, "a big cost is there after " + ticks[0] * StaminaFlow.TICK_MILLIS + " ms");
+
+		float[] shares = {0.33F, 0.32F, 0.26F, 0.25F, 0.16F, 0.15F, 0.01F, 0.155F, 0.161F, 0.255F, 0.325F, 0.5F, 0};
+		int[] cracks = {0, 1, 1, 2, 2, 3, 3, 3, 2, 2, 1, 0, 3};
+		rest(flow, 0.5F);
+		for (int i = 0; i < shares.length; i++) {
+			rest(flow, shares[i]);
+			require(flow.cracks() == cracks[i] && flow.low() == cracks[i] >= 2, "cracked " + cracks[i] + " times at " + shares[i] + ": " + flow.cracks());
+		}
+		require(flow.end() == 0 && flow.end(2) == 0, "nothing left of it at 0");
+
+		// stopped time: nothing moves, whatever the amount does; then all of it goes on where it stood
+		rest(flow, 0.6F);
+		tick(flow, 0.4F, StaminaFlow.NO_RESOLVE, () -> {});
+		flow.tick(0.1F, StaminaFlow.NO_RESOLVE, true);
+		int[] held = picture(flow, BarSprites.Shaft.WIDE);
+		int heldEnd = flow.end();
+		for (int i = 0; i < 40; i++) {
+			flow.tick(0.1F, StaminaFlow.NO_RESOLVE, true);
+			flow.advance(BarSprites.Shaft.WIDE, i % 5 / 5F, false);
+			require(Arrays.equals(held, paint.paint(flow)), "the bar stands still with the player");
+		}
+		flow.tick(0.4F, StaminaFlow.NO_RESOLVE, false);
+		flow.advance(BarSprites.Shaft.WIDE, 0, false);
+		require(flow.end() == heldEnd, "it goes on from there");
+
+		// without distortion effects: straight and without a loose pixel, but it still cracks
+		StaminaFlow calm = new StaminaFlow();
+		int[] loose = new int[StaminaPaint.SPARK_NUMBERS];
+		for (int i = 0; i < 100; i++) {
+			calm.tick(1 - i * 0.009F, i < 50 ? StaminaFlow.NO_RESOLVE : 100, false);
+			calm.advance(BarSprites.Shaft.NARROW, 0.5F, true);
+			require(calm.end(0) == calm.end() && calm.end(4) == calm.end() && !calm.churns() && paint.paintSparks(calm, loose) == 0,
+					"without distortion effects the bar is still");
+		}
+		calm.tick(0.1F, StaminaFlow.NO_RESOLVE, false);
+		calm.advance(BarSprites.Shaft.WIDE, 0, true);
+		require(calm.cracks() == 3 && calm.end() == 18, "and cracks: " + calm.cracks());
+	}
+
+	/** The still bar, resolve mode from its start to its end, and the same still bar again. */
+	private static void verifyStaminaResolve() {
+		StaminaFlow flow = new StaminaFlow();
+		flow.tick(0.84F, StaminaFlow.NO_RESOLVE, false);
+		int[] still = picture(flow, BarSprites.Shaft.WIDE);
+		StaminaPaint paint = new StaminaPaint();
+		int length = 300;
+		int[] seen = new int[4];
+		int[][] last = {still};
+		float[] strength = {1};
+		for (int i = 0; i < length; i++) {
+			int left = length - i;
+			tick(flow, 0.84F, left, () -> {
+				int[] now = paint.paint(flow).clone();
+				require(flow.gold() && flow.churns() && flow.cracks() == 0, "it is gold and churns");
+				float charge = flow.charge();
+				if (charge < 140) {
+					seen[0]++;
+					require(now[2 * 180 + 145] == still[2 * 180 + 145], "before the charge has come the body lies still");
+				}
+				seen[1] += Arrays.equals(now, last[0]) ? 0 : 1;
+				last[0] = now;
+				seen[2] += flow.swells() ? 1 : 0;
+				seen[3] += flow.flashes() ? 1 : 0;
+				require(flow.strength() <= strength[0] && (left <= 61 || flow.strength() == 1), "whole until its last three seconds, then less: " + flow.strength());
+				strength[0] = flow.strength();
+				require(flying(flow) <= 3, "three sparks at most");
+			});
+		}
+		require(seen[0] >= 2 && seen[1] > length * FRAMES / 2 && seen[2] > 20 && seen[3] > 20,
+				"the charge runs in, the body churns, waves swell the end, discharges flash: " + Arrays.toString(seen));
+		require(strength[0] > 0.27F && strength[0] < 0.31F, "it ends weakened: " + strength[0]);
+
+		int[] iron = {0, 0};
+		for (int i = 0; i < 9; i++) {
+			tick(flow, 0.84F, StaminaFlow.NO_RESOLVE, () -> {
+				iron[0]++;
+				iron[1] += flow.gold() ? 1 : 0;
+				require(flow.strength() <= strength[0], "it settles");
+				strength[0] = flow.strength();
+			});
+		}
+		require(iron[1] >= 5 * FRAMES && iron[1] <= 6 * FRAMES + 1, "the metal is iron again after 300 ms: " + iron[1]);
+		rest(flow, 0.84F);
+		require(Arrays.equals(paint.paint(flow), still), "the same still bar again");
+
+		// an end nobody knows: whole until it comes; stopped time holds it; a low bar shows its cracks only afterwards
+		for (int i = 0; i < 40; i++) {
+			tick(flow, 0.1F, StaminaFlow.ENDLESS, () -> {});
+		}
+		require(flow.strength() == 1 && flow.cracks() == 0, "no crack in resolve mode");
+		flow.tick(0.1F, StaminaFlow.ENDLESS, true);
+		int[] held = picture(flow, BarSprites.Shaft.WIDE);
+		for (int i = 0; i < 20; i++) {
+			flow.tick(0.1F, StaminaFlow.NO_RESOLVE, true);
+			require(Arrays.equals(picture(flow, BarSprites.Shaft.WIDE), held) && flow.gold(), "stopped time holds the churning");
+		}
+		for (int i = 0; i < 9; i++) {
+			tick(flow, 0.1F, StaminaFlow.NO_RESOLVE, () -> {});
+		}
+		require(!flow.gold() && !flow.churns() && flow.cracks() == 3, "it fades in 400 ms and is a low bar");
 	}
 
 	/** The number's room: as many of the font's widest digit as the maximum has, either side of the slash. */
@@ -517,9 +718,9 @@ public final class HudBarsSmokeTest {
 								+ "number.y(),") == 4,
 				"the number is drawn, live and in the preview, where the layout keeps its room: beside the bar or under it");
 		String steelStamina = body(hud, "publicvoidrenderElement(GuiGraphicsguiGraphics,DeltaTrackerdeltaTracker){if(UiLook.classic()){renderClassic(guiGraphics,deltaTracker);");
-		require(!steelStamina.contains("?0.5f:1") && steelStamina.contains("booleanlow=staminaRatio<=BarLook.LOW_SHARE;")
-						&& steelStamina.contains("look.fill(staminaRatio).low(low).resolve(resolve)") && BarLook.LOW_SHARE == 0.25F,
-				"in the R775 look resolve mode turns the stamina bar gold instead of dimming it, a quarter or less turns it red");
+		require(!steelStamina.contains("?0.5f:1") && steelStamina.contains("floatstaminaRatio=flow.share();")
+						&& steelStamina.contains("look.fill(staminaRatio).low(flow.low()).resolve(flow.gold())") && BarLook.LOW_SHARE == 0.25F,
+				"in the R775 look resolve mode turns the stamina bar gold instead of dimming it, a quarter or less turns its emblem red");
 		String classicStamina = body(hud, "privatevoidrenderClassic(GuiGraphicsguiGraphics,DeltaTrackerdeltaTracker){");
 		require(classicStamina.contains("floatalpha=ResolveModeEffect.getResolveEffectLvl(Minecraft.getInstance().player)>=0?0.5f:1;")
 						&& classicStamina.contains("Bars.renderHorizontalBar(guiGraphics.pose(),x,y,staminaRatio,BAR_HORIZONTAL_FILL,BlitFloat.NO_TINT,alpha);")

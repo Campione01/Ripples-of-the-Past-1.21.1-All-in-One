@@ -5,6 +5,7 @@ import java.util.Arrays;
 import java.util.List;
 
 import rotp.core.client.ui.WheelRingStyle;
+import rotp.core.client.ui.hud_power.SkillSprite;
 
 /**
  * Where and at what scale the ability selection wheel is drawn, how hover/click targets respect mouse-ignore state,
@@ -25,6 +26,10 @@ public final class WheelPlacementRules {
 	private static final int ARC_SLICES_PER_SLOT = 4;
 	/** Between the wheel and the line over the hotbar that names what is pointed at. */
 	private static final int LINE_AIR = 2;
+	/** The same under what is read on an add-on's ring in the classic look, where the screen has the room. */
+	private static final int CLASSIC_RING_LINE_AIR = 4;
+	/** From an icon's middle to the far edge of the padlock over its corner. */
+	private static final int PADLOCK_REACH = SkillSprite.PADLOCK_X + SkillSprite.PADLOCK.width - SkillSprite.ICON_OFFSET - ICON_SIZE / 2;
 
 	private WheelPlacementRules() {}
 
@@ -112,6 +117,14 @@ public final class WheelPlacementRules {
 	public static float iconScale(float wheelScale) {
 		return wheelScale >= WheelRingStyle.SMALL_SCALE ? 1.0F
 				: wheelScale >= WheelRingStyle.SMALL_SCALE_TWO_RINGS ? WheelRingStyle.SMALL_ICONS_TWO_RINGS / (float) ICON_SIZE : wheelScale;
+	}
+
+	/**
+	 * How far the R775 look's padlock goes in over its icon on a place of the outer band, in GUI units: where the icons are
+	 * larger than the wheel's own scale it would stand over the band's edge.
+	 */
+	public static int outerPadlockInset(float wheelScale) {
+		return Math.round(PADLOCK_REACH * (iconScale(wheelScale) - wheelScale));
 	}
 
 	/** The point at an angle (0 straight up, clockwise) and an unscaled distance from the centre, on the nearest pixel corner. */
@@ -330,8 +343,8 @@ public final class WheelPlacementRules {
 
 	/**
 	 * Places the classic look's wheel with an add-on's ring round it: over the crosshair, and up from there only as far as
-	 * what is read needs to keep above the line over the hotbar. Without room for that at full size it is as large as it can
-	 * be above that line.
+	 * what is read needs to keep above the line over the hotbar, with some air as long as there is room for it. Without room
+	 * at full size it is as large as it can be above that line.
 	 *
 	 * @param lineTop  the top of the line over the hotbar (HotbarLine)
 	 * @param ringFoot the lower edge of the add-on's lowest icon or number, from the centre at scale 1
@@ -341,9 +354,10 @@ public final class WheelPlacementRules {
 			List<Box> row) {
 		int disc = WheelRingRules.CLASSIC.discRadius();
 		int centreX = screenWidth / 2;
+		int lowest = lineTop - Math.max(ringFoot, Math.max(bottom(ring), bottom(row)));
 		int middleY = screenHeight / 2;
-		int centreY = middleY - Math.max(0, middleY + Math.max(ringFoot, Math.max(bottom(ring), bottom(row))) - lineTop);
-		if (centreX >= disc && centreY >= disc) {
+		if (centreX >= disc && Math.min(middleY, lowest) >= disc) {
+			int centreY = Math.min(middleY, Math.max(disc, lowest - CLASSIC_RING_LINE_AIR));
 			return new Placement(centreX, centreY, 1.0F, new Box(centreX - disc, centreY - disc, 2 * disc, 2 * disc));
 		}
 		return place(screenWidth, screenHeight, lineTop - LINE_AIR, ring, row, disc);

@@ -83,26 +83,27 @@ public final class BarSprites {
 	}
 
 	/**
-	 * The state a bar's metal shows: as it is, red while something is low, gold in resolve mode, dull iron out of use, lit in
-	 * red after a try without energy.
+	 * The state a bar shows: its metal as it is, gold in resolve mode, dull iron out of use, lit in red after a try without
+	 * energy. LOW is the stamina bar's emblem alone.
 	 */
 	public enum Metal {
 		NORMAL(""), LOW("low"), RESOLVE("resolve"), LOCKED("locked"), ALERT("alert");
 
 		final String suffix;
-		/** The big shaft's rim at its full length: a shorter one is its left part with its last column. */
-		final Sprite rim;
-		/** The stamina bar's mark at one half, in the rim; null for ALERT, which that bar does not show. */
+		/** The big shaft's rim at its full length: a shorter one is its left part with its last column. Null for LOW. */
+		@Nullable final Sprite rim;
+		/** The stamina bar's mark at one half, in the rim; null for ALERT, which that bar does not show, and LOW. */
 		@Nullable final Sprite tick;
-		/** The bright pixel in the right end wall of a full bar; null for a locked bar and an empty one's alert. */
+		/** The bright pixel in the right end wall of a full bar; null for a locked bar, an empty one's alert and LOW. */
 		@Nullable final Sprite full;
 
 		Metal(String suffix) {
 			this.suffix = suffix;
-			this.rim = Sprite.of(182, 7, "rim", suffix);
+			boolean low = "low".equals(suffix);
 			boolean alert = "alert".equals(suffix);
-			this.tick = alert ? null : Sprite.of(1, 7, "tick", suffix);
-			this.full = alert || "locked".equals(suffix) ? null : Sprite.of(1, 1, "full", suffix);
+			this.rim = low ? null : Sprite.of(182, 7, "rim", suffix);
+			this.tick = low || alert ? null : Sprite.of(1, 7, "tick", suffix);
+			this.full = low || alert || "locked".equals(suffix) ? null : Sprite.of(1, 1, "full", suffix);
 		}
 	}
 
@@ -174,9 +175,9 @@ public final class BarSprites {
 		}
 	}
 
-	/** Whose bar it is: its fill, its emblem and its end piece. */
+	/** Whose bar it is: its fill, its emblem and its end piece. The stamina bar's inside is painted: {@link StaminaPaint}. */
 	public enum Kind {
-		STAMINA(false, new int[] {-8, -3, 11, 13}, new int[] {-2, 11, 11}, Metal.LOW, Metal.RESOLVE, Metal.LOCKED),
+		STAMINA(true, false, new int[] {-8, -3, 11, 13}, new int[] {-2, 11, 11}, null, Metal.LOW, Metal.RESOLVE, Metal.LOCKED),
 		HAMON(false, new int[] {-8, -2, 11, 11}, new int[] {-2, 11, 11}, Shaft.HAMON_PAGE, Metal.ALERT, Metal.LOCKED),
 		VAMPIRE(false, new int[] {-8, -2, 11, 11}, new int[] {-1, 11, 10}, Shaft.VAMPIRE_PAGE),
 		PILLARMAN(false, new int[] {-8, -2, 11, 11}, new int[] {-2, 11, 10}, Metal.LOCKED),
@@ -191,35 +192,42 @@ public final class BarSprites {
 		final int emblemX;
 		final int emblemY;
 		final int endY;
-		/** The fill's bright last column, one column for every cell it may lie in. */
-		final Sprite edge;
+		/** The fill's bright last column, one column for every cell it may lie in; null for the stamina bar. */
+		@Nullable final Sprite edge;
 		private final Map<Shaft, Sprite> fills = new EnumMap<>(Shaft.class);
 		private final Map<Metal, Sprite> emblems = new EnumMap<>(Metal.class);
 		private final Map<Metal, Sprite> ends = new EnumMap<>(Metal.class);
 
 		/** {@code emblem}: x, y, width, height; {@code end}: y, width, height; {@code own}: the metals it has pieces of its own in. */
 		Kind(boolean slim, int[] emblem, int[] end, Metal... own) {
-			this(slim, emblem, end, null, own);
+			this(false, slim, emblem, end, null, own);
 		}
 
 		/** {@code page}: the shaft of its own that its page has. */
 		Kind(boolean slim, int[] emblem, int[] end, @Nullable Shaft page, Metal... own) {
+			this(false, slim, emblem, end, page, own);
+		}
+
+		/** {@code painted}: without pictures of its fill. */
+		Kind(boolean painted, boolean slim, int[] emblem, int[] end, @Nullable Shaft page, Metal... own) {
 			this.slim = slim;
 			this.emblemX = emblem[0];
 			this.emblemY = emblem[1];
 			this.endY = end[0];
 			String name = name().toLowerCase(Locale.ROOT);
 			for (Shaft shaft : Shaft.values()) {
-				if (shaft == shaft(true) || shaft == shaft(false) || shaft == page) {
+				if (!painted && (shaft == shaft(true) || shaft == shaft(false) || shaft == page)) {
 					fills.put(shaft, Sprite.of(shaft.inner(), shaft.rows, "fill", name, shaft.suffix));
 				}
 			}
-			this.edge = Sprite.of(CELLS, 3, "edge", name);
+			this.edge = painted ? null : Sprite.of(CELLS, 3, "edge", name);
 			List<Metal> metals = new ArrayList<>(List.of(own));
 			metals.add(Metal.NORMAL);
 			for (Metal metal : metals) {
 				emblems.put(metal, Sprite.of(emblem[2], emblem[3], "emblem", name, metal.suffix));
-				ends.put(metal, Sprite.of(end[1], end[2], "end", name, metal.suffix));
+				if (metal != Metal.LOW) {
+					ends.put(metal, Sprite.of(end[1], end[2], "end", name, metal.suffix));
+				}
 			}
 		}
 
@@ -227,7 +235,7 @@ public final class BarSprites {
 			return Shaft.of(slim, wide ? WIDE_SCREEN_WIDTH : 0);
 		}
 
-		/** Its fill in a shaft it is drawn in; null in another. */
+		/** Its fill in a shaft it is drawn in; null in another, and for the stamina bar, whose inside is painted. */
 		@Nullable
 		Sprite fill(Shaft shaft) {
 			return fills.get(shaft);
@@ -255,9 +263,8 @@ public final class BarSprites {
 	/** The dark column right after the fill, and the bright one that ends the reserve. */
 	static final Sprite SHADOW = Sprite.of(1, 5, "shadow");
 	static final Sprite RESERVE_EDGE = Sprite.of(1, 5, "reserve", "edge");
-	/** The light that runs along the fill's upper row in resolve mode, one for every {@link #GLINT_DISTANCE} columns. */
+	/** The light that runs along the stamina bar's upper rim in resolve mode. */
 	static final Sprite GLINT = Sprite.of(3, 1, "glint");
-	static final int GLINT_DISTANCE = 36;
 
 	private BarSprites() {}
 

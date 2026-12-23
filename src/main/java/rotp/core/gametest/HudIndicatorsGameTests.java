@@ -142,7 +142,7 @@ public final class HudIndicatorsGameTests {
 		helper.assertTrue(calls(codeRefs(helper, HUD, "tickHamonNoEnergyFeedback"), HUD + "$AbilityHud.tickBarMotion("),
 				"The HUD tick no longer moves the bars' motion cues");
 		Set<String> render = codeRefs(helper, HUD + "$Stamina", "renderElement");
-		// R775 look: low stamina turns the bar's rim, emblem and end piece red, with no flash over the fill
+		// R775 look: low stamina turns the bar's emblem red and cracks the fill, with no flash over it
 		helper.assertTrue(calls(render, BARS + "BarLook.low(") && calls(render, HUD + ".renderBar(")
 				&& calls(codeRefs(helper, HUD, "renderBar"), BARS + "AbilityBars.render("),
 				"The stamina bar no longer shows that it is low");

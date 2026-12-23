@@ -79,6 +79,10 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 	private static final int TIME_BAR_WIDTH = 13;
 	/** The classic look: the icon of an add-on's closed entry, at 55 % of its brightness under its padlock. */
 	private static final int CLASSIC_CLOSED_ICON_TINT = 0xFF8C8C8C;
+	/** The classic look: how strongly a sector of an add-on's ring is drawn: at rest, pointed at, pointed at but closed. */
+	private static final float CLASSIC_SECTOR_ALPHA = 0.25F;
+	private static final float CLASSIC_POINTED_ALPHA = 0.5F;
+	private static final float CLASSIC_CLOSED_POINTED_ALPHA = 0.375F;
 	/** A digit's own height, under the font's line height. */
 	private static final int DIGIT_ROWS = 7;
 	private static final int TOOLTIP_MARGIN = 4;
@@ -870,13 +874,14 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 		RenderSystem.defaultBlendFunc();
 		CoolingIcon.draw(guiGraphics, x, y, cooldown, () -> icon.drawAt(x, y));
 		if (locked) {
-			renderPadlock(pose, x, y);
+			float inset = distance >= WheelRingStyle.OUTER_FROM ? WheelPlacementRules.outerPadlockInset(wheelScale) / scale : 0;
+			renderPadlock(pose, x - inset, y - inset);
 		}
 		popScale(pose, scale);
 	}
 
 	/** Over the corner of an icon at ({@code iconX}, {@code iconY}), as on the skill bar. */
-	private static void renderPadlock(PoseStack pose, int iconX, int iconY) {
+	private static void renderPadlock(PoseStack pose, float iconX, float iconY) {
 		SkillSprite padlock = SkillSprite.PADLOCK;
 		GuiSprites.draw(pose, padlock.id, iconX + SkillSprite.PADLOCK_X - SkillSprite.ICON_OFFSET,
 				iconY + SkillSprite.PADLOCK_Y - SkillSprite.ICON_OFFSET, padlock.width, padlock.height, BlitFloat.NO_TINT);
@@ -962,20 +967,20 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 
 	/**
 	 * An add-on's ring (SelectionWheelRings) in its band in the classic look: a translucent sector per place in the official ring's
-	 * picture, the one pointed at brighter and grown a little: the icon in the band, dim with a padlock while it is locked, a bar
-	 * over its foot for what is left of its time, its number beside it in vanilla's white.
+	 * picture, the one pointed at brighter (half as much when it is closed) and grown a little: the icon in the band, dim with
+	 * a padlock while it is locked, a bar over its foot for what is left of its time, its number beside it in vanilla's white.
 	 */
 	private void renderSecondRing(GuiGraphics guiGraphics, SelectionWheelRing shown, List<ScreenRectangle> obstacles) {
 		PoseStack pose = guiGraphics.pose();
 		WheelRingRules.Band band = WheelRingRules.CLASSIC;
 		int places = shown.places().size();
-		int pointedAt = pickableRingPlace();
 		float size = WheelPlacementRules.scaledSize(256, wheelScale);
 		float x = (this.width - size) / 2f + centreX - this.width / 2;
 		float y = (this.height - size) / 2f + centreY - this.height / 2;
 		for (int i = 0; i < places; i++) {
 			SelectionWheelRing.Entry entry = shown.places().get(i);
-			boolean highlight = i == pointedAt;
+			boolean highlight = i == ringSelection.place() && !entry.isEmpty();
+			float alpha = !highlight ? CLASSIC_SECTOR_ALPHA : entry.canPick() ? CLASSIC_POINTED_ALPHA : CLASSIC_CLOSED_POINTED_ALPHA;
 			WheelRingRules.Sector sector = WheelRingRules.sector(i, places, secondRingRowSlots, band);
 			RenderSystem.enableBlend();
 			RenderSystem.defaultBlendFunc();
@@ -986,7 +991,7 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 				pose.translate(-centreX, -centreY, WheelExtraRowRules.highlightDepth());
 			}
 			BlitFloat.blitRadial(pose, minecraft, EXTRA_ROW_TEXTURE, x, y, size, size, 0,
-					(float) sector.start(), (float) (sector.width() / (2 * Math.PI)), ARGB.white(highlight ? 0.5f : 0.25f));
+					(float) sector.start(), (float) (sector.width() / (2 * Math.PI)), ARGB.white(alpha));
 			if (highlight) {
 				pose.popPose();
 			}
