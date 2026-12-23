@@ -756,7 +756,8 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	
 	@Override
 	public void remove(Entity.RemovalReason reason) {
-		if (reason.shouldDestroy() && level() instanceof ServerLevel) {
+		// whatever the reason: a Stand is saved nowhere, and neither is what it holds
+		if (level() instanceof ServerLevel) {
 			dropEquipment(/*level*/);
 		}
 		super.remove(reason);
@@ -3868,9 +3869,38 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	
 	@Override
 	protected void dropEquipment(/*ServerLevel level*/) {
+		emptyHands(heldItemsGoToUser() ? StandPower.get(getUser()) : null);
+	}
+
+	// A player who does not come by here to pick them up: in another level, out of every level while the End's credits
+	// roll, or dead with an inventory that stays theirs.
+	private boolean heldItemsGoToUser() {
+		if (!(getUser() instanceof ServerPlayer player)) {
+			return false;
+		}
+		if (player.isDeadOrDying()) {
+			return StandPower.keepsInventoryInDeath(player);
+		}
+		Entity.RemovalReason gone = player.getRemovalReason();
+		return gone != null ? !gone.shouldDestroy() : player.level() != level();
+	}
+
+	/**
+	 * Server: empties the hands. A locked one held a copy for show, which is gone.
+	 *
+	 * @param keeper the user's power, which gives them the things ({@link StandPower#keepForUser}); null lets the things
+	 *               fall where the Stand is
+	 */
+	@ApiStatus.Internal
+	public void emptyHands(@Nullable StandPower keeper) {
 		for (EquipmentSlot slot : EquipmentSlot.values()) {
 			if (isHeldItemLocked(slot)) {
 				setItemSlotBypassingLock(slot, ItemStack.EMPTY);
+			}
+			else if (keeper != null) {
+				ItemStack held = getItemBySlot(slot);
+				setItemSlot(slot, ItemStack.EMPTY);
+				keeper.keepForUser(held);
 			}
 			else {
 				dropItem(slot);

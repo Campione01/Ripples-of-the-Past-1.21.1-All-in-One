@@ -1,5 +1,6 @@
 package rotp.core.powersystem.standpower;
 
+import java.util.ArrayDeque;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -8,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Queue;
 import java.util.Set;
 import java.util.UUID;
 
@@ -98,6 +100,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameRules;
 import net.neoforged.neoforge.network.PacketDistributor;
 
@@ -123,6 +126,8 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 	private boolean skippedProgression = false;
 	@Nullable private TemporaryStandLoan temporaryStandLoan;
 	private final StandOxygenTank standOxygenTank = new StandOxygenTank();
+	// not saved: whoever leaves gets it before their save (returnHeldItems)
+	private final Queue<ItemStack> keptForUser = new ArrayDeque<>();
 
 	public StandPower(LivingEntity user) {
 		super(user);
@@ -151,6 +156,9 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		}
 		if (!user.level().isClientSide()) {
 			tickWrongLevelStandEntity();
+			if (user.isAlive()) {
+				giveKeptItems();
+			}
 			if (!paused) {
 				tickMissingStandPartEffects();
 				if (healingDamageFromArrow && !StandArrowItem.healArrowDamage(user)) {
@@ -180,6 +188,50 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 				standEntity.bringAlongIfLeftBehind(user);
 			}
 		}
+	}
+
+	/**
+	 * Server: takes a stack a Stand held into its user's keeping. A living player gets it at their next tick, a dead one
+	 * or one in the End's credits when they are back; what their inventory has no room for falls at their feet.
+	 */
+	@ApiStatus.Internal
+	public void keepForUser(ItemStack stack) {
+		if (!stack.isEmpty()) {
+			keptForUser.add(stack);
+		}
+	}
+
+	/**
+	 * Server: gives a player what their Stand holds, now, because they are about to leave and the Stand is not saved with
+	 * them: before a logout, before the server stops, before a journey that recalls the Stand. What their inventory has no
+	 * room for falls at their feet; what a death takes from them falls where the Stand is. Does nothing without a Stand
+	 * that holds something.
+	 */
+	public void returnHeldItems() {
+		emptyStandsHands(user.isDeadOrDying());
+		giveKeptItems();
+	}
+
+	private void emptyStandsHands(boolean userDied) {
+		StandEntity stand = getSummonedStandEntity();
+		if (stand != null) {
+			boolean theirs = user instanceof Player player && (!userDied || keepsInventoryInDeath(player));
+			stand.emptyHands(theirs ? this : null);
+		}
+	}
+
+	private void giveKeptItems() {
+		if (user instanceof Player player) {
+			for (ItemStack stack = keptForUser.poll(); stack != null; stack = keptForUser.poll()) {
+				player.getInventory().placeItemBackInInventory(stack, false);
+			}
+		}
+	}
+
+	/** Whether a death leaves the player their inventory, as {@link ServerPlayer#restoreFrom} decides it. */
+	@ApiStatus.Internal
+	public static boolean keepsInventoryInDeath(Player player) {
+		return player.level().getGameRules().getBoolean(GameRules.RULE_KEEPINVENTORY) || player.isSpectator();
 	}
 
 	private void tickMissingStandPartEffects() {
@@ -1431,6 +1483,10 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 	@Override
 	protected void onPlayerCloneData(StandPower newEntityData, boolean wasDeath) {
 		super.onPlayerCloneData(newEntityData, wasDeath);
+		// the Stand stays behind with the old player, and may not get another tick to empty its hands
+		emptyStandsHands(wasDeath);
+		newEntityData.keptForUser.addAll(keptForUser);
+		keptForUser.clear();
 		StandType standType = getPowerType();
 		boolean losesStand = standType == null || wasDeath && !standType.keepOnDeath(this);
 		newEntityData.temporaryStandLoan = temporaryStandLoan != null ? temporaryStandLoan.copyForClone(losesStand) : null;
