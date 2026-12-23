@@ -469,11 +469,13 @@ public final class BlockCopies {
 		List<ItemStack> items = inParts(copy) ? OutsideContents.items(copy.getCompound(PARTS), registries, proofItemsStay) : List.of();
 		if (items.isEmpty()) {
 			items = new ArrayList<>();
-			CompoundTag own = copy.copy();
-			own.remove(PARTS);
-			own.remove(COMPONENTS);
 			List<ItemStack> all = new ArrayList<>();
-			collectItems(own, registries, all);
+			// by its entries: a type with a count of its own, named like an item, would pass for a stack
+			for (String key : ShownItems.heldIn(copy)) {
+				if (isOwnContent(key)) {
+					collectItems(copy.get(key), registries, all);
+				}
+			}
 			for (ItemStack stack : all) {
 				ItemStack goesBack = proofItemsStay ? StandProofHistory.withoutProof(stack, registries) : stack;
 				if (!goesBack.isEmpty()) {
