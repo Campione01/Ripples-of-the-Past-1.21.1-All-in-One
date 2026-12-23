@@ -2985,6 +2985,7 @@
   "jojo_ripples.vampirism.stats.curing_stage": "Етап зцілення: %s",
   "jojo_ripples.vampirism.stats.full_power": "Повна сила: %s",
   "jojo_ripples.vampirism.stats.hamon_user": "Користувач Хамону: %s (%s)",
+  "jojo_ripples.vampirism.stats.hamon_user.unnamed": "Користувач Хамону: %s",
   "jojo_ripples.vampirism.stats.high_blood": "Насичення кров'ю: %s",
   "moveset_group.hamon.technique": "Техніка",
   "power.jojo_ripples.pillarman": "Людина з Колони",

@@ -2389,6 +2389,7 @@
   "jojo_ripples.vampirism.stats.curing_stage": "Heilungsphase: %s",
   "jojo_ripples.vampirism.stats.full_power": "Volle Kraft: %s",
   "jojo_ripples.vampirism.stats.hamon_user": "Hamon-Nutzer: %s (%s)",
+  "jojo_ripples.vampirism.stats.hamon_user.unnamed": "Hamon-Nutzer: %s",
   "jojo_ripples.vampirism.stats.high_blood": "Im Blutrausch: %s",
   "moveset_group.hamon.technique": "Technik",
   "power.jojo_ripples.pillarman": "Säulenmensch",

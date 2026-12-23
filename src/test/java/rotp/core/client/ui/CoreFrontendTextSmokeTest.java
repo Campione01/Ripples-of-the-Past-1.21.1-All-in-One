@@ -122,6 +122,7 @@ public final class CoreFrontendTextSmokeTest {
 		}
 		skillStats();
 		vampireBackbone();
+		vampireHamonUser();
 		ownerRequests();
 	}
 
@@ -346,6 +347,20 @@ public final class CoreFrontendTextSmokeTest {
 			require(!line.toLowerCase().contains("tick") && !line.contains("刻") && line.contains("%s")
 					&& (locale.startsWith("zh") || locale.equals("ja_jp") ? line.contains("秒") : locale.equals("ko_kr") ? line.endsWith("초")
 					: locale.equals("ru_ru") || locale.equals("uk_ua") ? line.endsWith(" с") : line.endsWith(" s")), locale + ": the backbone line counts seconds");
+		}
+	}
+
+	// one who had no character's technique has no brackets behind the line, not an empty pair
+	private static void vampireHamonUser() {
+		String line = "jojo_ripples.vampirism.stats.hamon_user";
+		Component on = Component.literal("on");
+		require(VampirismStatsScreen.hamonUserLine(on, "joseph").equals(Component.translatable(line, on, "joseph"))
+				&& VampirismStatsScreen.hamonUserLine(on, "").equals(Component.translatable(line + ".unnamed", on)),
+				"the vampire's Hamon line takes the one without brackets when there is no character");
+		for (String locale : LOCALES) {
+			String unnamed = text(lang(locale), line + ".unnamed");
+			require(text(lang(locale), line).startsWith(unnamed) && unnamed.endsWith("%s") && !unnamed.matches(".*[(（].*"),
+					locale + ": the same words without the brackets: " + unnamed);
 		}
 	}
 

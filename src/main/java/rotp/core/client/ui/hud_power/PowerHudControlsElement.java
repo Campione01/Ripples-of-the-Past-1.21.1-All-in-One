@@ -1379,12 +1379,17 @@ public class PowerHudControlsElement extends HudElement {
 		};
 	}
 
+	/** The same for the R775 look, where a slot also shows its key held down ({@link SkillBarFrames#pressed}). */
+	private static boolean isPressedOrHeld(AbilityBindUI ability, boolean oneSlot, InputHandler input) {
+		return SkillBarFrames.pressed(isPressed(ability, input), input.isHeld(ability.key, null), oneSlot);
+	}
+
 	/** A key's row in the R775 look: the connected row, the rims of what its slots do, their icons, what their lower edges say. */
 	private static void renderSteelBindRow(GuiGraphics guiGraphics, BindUI bind, int x, int y, Minecraft mc, float partialTick,
 			int alpha, boolean controlsEnabled) {
 		SkillBarArt.row(guiGraphics.pose(), x, y, bind.slotCount(), SkillFrames.Material.STONE, alpha);
 		for (AbilityBindUI ability : bind.abilities.values()) {
-			ability.pressed = controlsEnabled && isPressed(ability, InputHandler.getInstance());
+			ability.pressed = controlsEnabled && isPressedOrHeld(ability, bind.abilities.size() == 1, InputHandler.getInstance());
 			ability.rim = steelRim(ability, false, selectionTint(ability, AbilitySelectionSurface.DIRECT_BIND_ACTIVE, alpha).isPresent(), mc);
 		}
 		for (int layer = 0; layer < 2; layer++) {
@@ -1424,7 +1429,8 @@ public class PowerHudControlsElement extends HudElement {
 			AbilityBindUI ability = slot.sprite;
 			if (ability != null) {
 				boolean chosen = slot == hotbar.selected;
-				ability.pressed = chosen && !hotbar.yieldsUseKey && controlsEnabled && isPressed(ability, InputHandler.getInstance());
+				ability.pressed = chosen && !hotbar.yieldsUseKey && controlsEnabled
+						&& isPressedOrHeld(ability, true, InputHandler.getInstance());
 				ability.rim = steelRim(ability, isLocked(slot), chosen && hotbarSelectionTint(ability, alpha).isPresent(), mc);
 			}
 		}

@@ -2389,6 +2389,7 @@
   "jojo_ripples.vampirism.stats.curing_stage": "치료 단계: %s",
   "jojo_ripples.vampirism.stats.full_power": "완전한 힘: %s",
   "jojo_ripples.vampirism.stats.hamon_user": "파문 사용자: %s (%s)",
+  "jojo_ripples.vampirism.stats.hamon_user.unnamed": "파문 사용자: %s",
   "jojo_ripples.vampirism.stats.high_blood": "피에 취함: %s",
   "moveset_group.hamon.technique": "유파",
   "power.jojo_ripples.pillarman": "기둥 속 사내",
