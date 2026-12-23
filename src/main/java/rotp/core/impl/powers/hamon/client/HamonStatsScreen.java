@@ -443,8 +443,6 @@ public class HamonStatsScreen extends PlaceholderScreen {
         else if (data.getCanSkipTrainingDays() > 0 && data.breathingCanGoDown(player)) {
             tooltip.add(Component.translatable("hamon.exercise.can_skip", data.getCanSkipTrainingDays()));
         }
-        // the bar's rule, once a line under it on the page
-        tooltip.add(Component.translatable("jojo_ripples.hamon.training.average.desc").withStyle(ChatFormatting.GRAY));
         renderWrappedTooltip(gui, tooltip, mouseX, mouseY);
     }
 

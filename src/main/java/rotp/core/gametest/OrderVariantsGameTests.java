@@ -170,14 +170,12 @@ public final class OrderVariantsGameTests {
 		for (ResourceLocation id : List.of(timed(), target(), entity(), trap())) {
 			String key = CreatureOrders.type(id).translationKey();
 			keys.add(key);
-			keys.add(key + ".desc");
 			keys.add(OrderVariants.variantKey(CreatureOrders.type(id)));
 		}
 		keys.add("jojo.config.lifeformReturn");
 		keys.add("jojo_ripples.config.stand.group.lifeform_return");
 		for (String category : CATEGORIES) {
 			keys.add("jojo.config.lifeformReturn." + category);
-			keys.add("jojo.config.lifeformReturn." + category + ".tooltip");
 		}
 		for (String key : List.of("variants", "time", "give")) {
 			keys.add("jojo_ripples.followers." + key);

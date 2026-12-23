@@ -13,6 +13,7 @@ import rotp.core.config.editor.ConfigEntry.Bounds;
 import rotp.core.config.editor.CoreConfigPresets;
 import rotp.core.config.editor.client.ConfigStore;
 import rotp.core.config.editor.client.ConfigWidgetRules;
+import rotp.core.util.functions.OptionalText;
 
 /** The lines of a setting's tooltip and hover box, and the limits of its value. */
 final class ConfigTooltips {
@@ -57,11 +58,11 @@ final class ConfigTooltips {
 		String needs = ConfigWidgetRules.enabledBy(entry.key());
 		ConfigEntry needed = needs != null ? store.entry(needs) : null;
 		if (needed != null && !needed.value().getAsBoolean()) {
-			lines.add(Component.translatable(TEXT + "needs", PaperUi.label(needed)));
+			OptionalText.add(lines, Component.translatable(TEXT + "needs", PaperUi.label(needed)));
 		}
 		switch (entry.restart()) {
-			case WORLD -> lines.add(Component.translatable(TEXT + "flag.restart_world"));
-			case GAME -> lines.add(Component.translatable(TEXT + "flag.restart_game"));
+			case WORLD -> OptionalText.add(lines, Component.translatable(TEXT + "flag.restart_world"));
+			case GAME -> OptionalText.add(lines, Component.translatable(TEXT + "flag.restart_game"));
 			case NONE -> {}
 		}
 	}
@@ -113,7 +114,7 @@ final class ConfigTooltips {
 		if (!description.isBlank()) {
 			lines.add(Component.literal(description));
 		}
-		lines.add(Component.translatable(editable ? TEXT + "preset_shows_first" : TEXT + "preset_read_only"));
+		addReadOnly(lines, editable);
 		return lines;
 	}
 
@@ -122,8 +123,14 @@ final class ConfigTooltips {
 		if (named) {
 			lines.add(Component.translatable("jojo_ripples.config.preset.defaults").withStyle(ChatFormatting.BOLD));
 		}
-		lines.add(Component.translatable("jojo_ripples.config.preset.defaults.desc"));
-		lines.add(Component.translatable(editable ? TEXT + "preset_shows_first" : TEXT + "preset_read_only"));
+		OptionalText.add(lines, Component.translatable("jojo_ripples.config.preset.defaults.desc"));
+		addReadOnly(lines, editable);
 		return lines;
+	}
+
+	private static void addReadOnly(List<Component> lines, boolean editable) {
+		if (!editable) {
+			OptionalText.add(lines, Component.translatable(TEXT + "preset_read_only"));
+		}
 	}
 }

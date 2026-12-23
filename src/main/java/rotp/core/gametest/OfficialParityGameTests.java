@@ -249,7 +249,6 @@ public final class OfficialParityGameTests {
 		assertHint(helper, ModItems.GLOVES.get().getDefaultInstance(), "item.jojo_ripples.gloves.hint", true);
 		assertHint(helper, ModItems.BUBBLE_GLOVES.get().getDefaultInstance(), "item.jojo_ripples.gloves.hint", true);
 		assertHint(helper, ModItems.WALKMAN.get().getDefaultInstance(), "item.jojo_ripples.walkman.hint", true);
-		assertHint(helper, recorded, "item.jojo_ripples.cassette_recorded.hint.play", true);
 		assertHint(helper, recorded, "item.jojo_ripples.cassette_recorded.hint.copy", true);
 		ItemStack lastCopy = recorded.copy();
 		CassetteRecordedItem.editCassetteData(lastCopy, data -> new CassetteData(data.tracks(), CassetteData.MAX_GENERATION,

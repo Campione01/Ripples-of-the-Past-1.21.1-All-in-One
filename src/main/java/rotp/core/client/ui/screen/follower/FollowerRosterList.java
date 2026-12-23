@@ -176,7 +176,7 @@ public final class FollowerRosterList extends HamonList<FollowerRosterList.Entry
 		private Entry(FollowerRow row) {
 			this.row = row;
 			page.setTooltip(FollowerControls.tip(Component.translatable(TEXT + "open_page")));
-			forget.setTooltip(FollowerControls.tip(Component.translatable(TEXT + "forget.tooltip")));
+			forget.setTooltip(FollowerControls.tip(Component.translatable(TEXT + "forget")));
 		}
 
 		private boolean hasPage() {

@@ -13,6 +13,7 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 import rotp.core.config.client.screen.PaperKit;
+import rotp.core.util.functions.OptionalText;
 
 /**
  * A screen's hover box: what an item could not show whole (a name cut short, the state behind a mark), once the pointer
@@ -52,7 +53,8 @@ public final class HoverTip {
 
 	/**
 	 * While drawing: the item whose small text covers this box offers what its hover box says, when the pointer is on it.
-	 * {@code item} names the item across frames (its key, or the widget itself); the lines are asked for only when shown.
+	 * {@code item} names the item across frames (its key, or the widget itself); the lines are asked for only when shown. A
+	 * line whose key no language file has is left out, and with none left there is no box.
 	 */
 	public void offer(Object item, int x, int y, int width, int height, int mouseX, int mouseY, Supplier<List<Component>> lines) {
 		if (mouseX >= x && mouseX < x + width && mouseY >= y && mouseY < y + height) {
@@ -90,7 +92,9 @@ public final class HoverTip {
 		}
 		List<FormattedCharSequence> wrapped = new ArrayList<>();
 		for (Component line : source.get()) {
-			wrapped.addAll(CjkText.split(font, line, HoverTipRules.TEXT_WIDTH));
+			if (OptionalText.known(line)) {
+				wrapped.addAll(CjkText.split(font, line, HoverTipRules.TEXT_WIDTH));
+			}
 		}
 		if (wrapped.isEmpty()) {
 			return;

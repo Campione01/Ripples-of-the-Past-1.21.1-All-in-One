@@ -23,13 +23,11 @@ import net.minecraft.network.chat.Component;
 
 /**
  * R773 FE redo of the core's earlier draft text: the Chinese key-and-skill separator, the Time Stop names agreed with the
- * King Crimson lane, the hotbar lines of a fully charged session, the time-stop settings in player words, and the time stop's
- * own description of its charge, its interruptions and Temporary Cancel.
+ * King Crimson lane, and the default vehicle mode in player words.
  */
 public final class CoreFrontendTextSmokeTest {
 	private static final List<String> LOCALES = List.of("en_pt", "en_us", "es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br",
 			"ru_ru", "uk_ua", "zh_cn", "zh_tw", "de_de", "fr_fr", "ko_kr");
-	private static final String B8 = "jojo_ripples.config.client.Stand settings.Time Stop.";
 
 	private CoreFrontendTextSmokeTest() {}
 
@@ -54,21 +52,6 @@ public final class CoreFrontendTextSmokeTest {
 				&& "迅捷时停".equals(text(cn, "jojo_ripples.ability.time_stop_swift")), "zh_cn Time Stop names");
 		require(!text(tw, "jojo_ripples.ability.time_resume").matches(".*[A-Za-z].*"), "zh_tw names its Cancel in Chinese");
 
-		for (JsonObject lang : List.of(en, tw, cn)) {
-			for (String setting : List.of("ownerMovementMode", "ownerVehicleMode", "frozenEntityContact")) {
-				require(!text(lang, B8 + setting + ".tooltip").isBlank(), setting + " has a tooltip");
-			}
-			for (String stand : List.of("star_platinum", "the_world")) {
-				String description = text(lang, "jojo_ripples.skill." + stand + ".time_stop.desc");
-				require(description.split("\n").length == 3 && description.contains("%s"),
-						stand + ": charge, interruptions and Temporary Cancel, naming the variation key: " + description);
-			}
-			// the owner, 2026-11-26: a stun breaks every time stop charge
-			String stun = lang == en ? "stun" : lang == tw ? "暈眩" : "晕眩";
-			for (String key : List.of("time_stop", "star_platinum.time_stop", "the_world.time_stop")) {
-				require(text(lang, "jojo_ripples.skill." + key + ".desc").contains(stun), key + "'s description names the stun");
-			}
-		}
 		require("Road Roller only".equals(text(en, "jojo_ripples.config.option.ownerVehicleMode.donor_specials"))
 				&& "僅限壓路機".equals(text(tw, "jojo_ripples.config.option.ownerVehicleMode.donor_specials"))
 				&& "仅限压路机".equals(text(cn, "jojo_ripples.config.option.ownerVehicleMode.donor_specials")),
@@ -82,7 +65,6 @@ public final class CoreFrontendTextSmokeTest {
 			require(!value.toLowerCase().contains("donor") && !value.contains("原版模組") && !value.contains("original")
 					&& !value.contains("исходного") && !value.contains("оригінального"), locale + " still names the donor mod: " + value);
 		}
-		require(text(tw, "jojo_ripples.skill.time_stop.desc").contains("「臨時取消時停」"), "the description uses the agreed name");
 		require("Your Stand won't let go of what it's holding".equals(text(en, "jojo.message.action_condition.stand_hand_locked")),
 				"the locked hand message says what is held");
 		require(text(tw, "hamonSkill.liquid_walking.desc").contains("%s 可停用"), "a key name keeps its spaces in Chinese");

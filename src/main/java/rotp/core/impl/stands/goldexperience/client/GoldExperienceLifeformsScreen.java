@@ -353,8 +353,9 @@ public class GoldExperienceLifeformsScreen extends Screen implements IJojoMenuSc
 
     /**
      * A row tooltip's line on life points: what it holds and until when (a gene copy until it turns back into its item,
-     * any other until it turns permanent), or that it holds none any more.
+     * any other until it turns permanent); null when it holds none.
      */
+    @Nullable
     public static Component holdsLine(long copyLeft, boolean counts, long countedLeft, int points) {
         if (points > 0 && copyLeft >= 0) {
             return Component.translatable(TEXT + "tooltip.holds_copy", LifeformPointsMeter.points(points),
@@ -364,7 +365,7 @@ public class GoldExperienceLifeformsScreen extends Screen implements IJojoMenuSc
             return Component.translatable(TEXT + "tooltip.holds", LifeformPointsMeter.points(points),
                     GoldExperienceLifeformText.age(countedLeft));
         }
-        return Component.translatable(TEXT + "tooltip.holds_none");
+        return null;
     }
 
     public static MutableComponent holdsText(String key, String time, int points, boolean roomy) {

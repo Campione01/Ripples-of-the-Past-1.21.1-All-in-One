@@ -1337,8 +1337,8 @@ public final class StandItemUseGameTests {
 	public static void theSkillHasItsWordsItsIconAndItsClip(GameTestHelper helper) {
 		for (String language : LANGUAGES) {
 			JsonObject words = StandClipPoses116GameTests.readJson(helper, "lang/" + language + ".json");
-			for (String key : List.of("jojo_ripples.skill.item_use", "jojo_ripples.skill.item_use.desc",
-					"jojo_ripples.skill.item_use.controls", "jojo_ripples.ability.item_use")) {
+			for (String key : List.of("jojo_ripples.skill.item_use", "jojo_ripples.skill.item_use.controls",
+					"jojo_ripples.ability.item_use")) {
 				if (SmallLocales.lacks(language, words, key)) {
 					continue;
 				}

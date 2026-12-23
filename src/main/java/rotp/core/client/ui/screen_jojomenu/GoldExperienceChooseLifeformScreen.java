@@ -1149,9 +1149,6 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
                 && mouseY >= layout.textY() - 1 && mouseY < layout.barY() + HamonLayout.BAR_HEIGHT) {
             lines = meterTooltip();
         }
-        else if (genesTab() && data.hiddenGenes() > 0 && overGeneHeading(mouseX, mouseY)) {
-            lines = List.of(Component.translatable(POINTS + "genes.hidden.tooltip", data.hiddenGenes()));
-        }
         else {
             for (ViewButton view : viewButtons) {
                 if (view.isMouseOver(mouseX, mouseY)) {
@@ -1163,15 +1160,6 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
             return;
         }
         LifeformTooltip.renderVanilla(graphics, font, lines, TOOLTIP_WRAP, DefaultTooltipPositioner.INSTANCE, anchorX, anchorY);
-    }
-
-    private boolean overGeneHeading(double mouseX, double mouseY) {
-        if (grid.groups() == 0) {
-            return false;
-        }
-        double y = layout.gridTop() + grid.headingY(0) - scroll;
-        return mouseX >= layout.gridLeft() && mouseX < layout.gridLeft() + layout.gridWidth() && mouseY >= y
-                && mouseY < y + GoldExperienceChooseLifeformLayout.HEADING && mouseY >= layout.gridTop();
     }
 
     @Nullable
@@ -1210,9 +1198,8 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         if (facts != null) {
             addFacts(lines, facts, LifeformBudgetData.Weakening.NONE);
         }
-        if (data.humanoid(choice.id())) {
-            lines.add(Component.translatable(POINTS + (data.makesHumanoids() ? "humanoid.requiem" : "status.humanoid.tooltip"))
-                    .withStyle(ChatFormatting.LIGHT_PURPLE));
+        if (data.humanoid(choice.id()) && data.makesHumanoids()) {
+            lines.add(Component.translatable(POINTS + "humanoid.requiem").withStyle(ChatFormatting.LIGHT_PURPLE));
         }
         addUndeadNote(lines, data.allowedUndead(choice.id()));
         addStatus(lines, fit(choice), points);
@@ -1247,9 +1234,6 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
             lines.add(Component.translatable(POINTS + "gene.weakened", percent(weakening.health()), percent(weakening.attack()),
                     percent(weakening.stand())).withStyle(ChatFormatting.GRAY));
         }
-        if (gene.humanoid() && !data.makesHumanoids()) {
-            lines.add(Component.translatable(POINTS + "status.humanoid.tooltip").withStyle(ChatFormatting.LIGHT_PURPLE));
-        }
         addUndeadNote(lines, data.allowedUndead(gene.kindId()));
         addStatus(lines, LifeformTileLook.fit(data.budget(), gene.points(), gene.humanoid(), data.makesHumanoids()), gene.points());
         if (deletePress.armed(gene.id(), Util.getMillis())) {
@@ -1266,8 +1250,7 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         for (int i = 0; i < meter.size(); i++) {
             Component line = meter.get(i);
             lines.add(line.getStyle().getColor() != null ? line
-                    : line.copy().withStyle(i == 0 ? ChatFormatting.WHITE : i == meter.size() - 1 ? ChatFormatting.DARK_GRAY
-                            : ChatFormatting.GRAY));
+                    : line.copy().withStyle(i == 0 ? ChatFormatting.WHITE : ChatFormatting.GRAY));
         }
         return lines;
     }
@@ -1295,15 +1278,12 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         }
     }
 
-    // how it stands against the points, in the status's colour, and how points are freed while it waits
+    // why the points do not allow it now, in the status's colour
     private void addStatus(List<Component> lines, Fit fit, int points) {
         LifeformBudgetView budget = data.budget();
-        if (fit == Fit.HUMANOID || !budget.known()) {
-            return;
-        }
-        lines.add(LifeformPointsMeter.statusTooltip(budget, fit, points).withColor(fit.tooltipColor()));
-        if (fit == Fit.WAITS) {
-            lines.add(Component.translatable(POINTS + "tooltip.release").withStyle(ChatFormatting.GRAY));
+        MutableComponent status = budget.known() ? LifeformPointsMeter.statusTooltip(budget, fit, points) : null;
+        if (status != null) {
+            lines.add(status.withColor(fit.tooltipColor()));
         }
     }
 

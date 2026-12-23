@@ -717,8 +717,8 @@ public final class BlockTossGameTests {
 		String lmb = Character.toString(0xEAFD);
 		for (String language : LANGUAGES) {
 			JsonObject words = StandClipPoses116GameTests.readJson(helper, "lang/" + language + ".json");
-			for (String key : List.of("jojo_ripples.skill.block_toss", "jojo_ripples.skill.block_toss.desc",
-					"jojo_ripples.skill.block_toss.controls", "jojo_ripples.ability.block_toss", "entity.jojo_ripples.thrown_block")) {
+			for (String key : List.of("jojo_ripples.skill.block_toss", "jojo_ripples.skill.block_toss.controls",
+					"jojo_ripples.ability.block_toss", "entity.jojo_ripples.thrown_block")) {
 				if (SmallLocales.lacks(language, words, key)) {
 					continue;
 				}

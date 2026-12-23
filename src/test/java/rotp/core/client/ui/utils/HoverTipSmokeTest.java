@@ -22,7 +22,7 @@ import net.minecraft.network.chat.Component;
  * An item's hover box shows after the pointer rests 1.5 s on its small text, at
  * (8, 8) beside the pointer and turned back at the screen's edges, see-through at 0xC0-0xCC on the page's colour with a
  * one-pixel edge, padding 4, at most 160 wide; a click, a scroll or a drag takes it away. Checks the rules and that the
- * settings rows, the follower panels and the birth order slots use them.
+ * settings rows, the follower panels and the birth order slots use them; a line with no words in the language files is left out.
  */
 public final class HoverTipSmokeTest {
 	private HoverTipSmokeTest() {}
@@ -36,7 +36,6 @@ public final class HoverTipSmokeTest {
 		verifySettingsRows();
 		verifyFollowerButtons();
 		verifyBirthSlots();
-		verifyButtonSettings();
 		verifyStandInfoBlocks();
 		verifyText();
 		verifyHelperText();
@@ -44,7 +43,8 @@ public final class HoverTipSmokeTest {
 	}
 
 	// R775 screen helper text (agy core.tsv): an empty list, a missing power, how to click, and a hover that repeats its
-	// button say nothing; a limit once always on the page waits in its item's hover
+	// button say nothing; Breathing's limits wait in its hover box; a rule of the training bar, a Stand toggle or a Stand
+	// display setting stands nowhere
 	private static void verifyHelperText() {
 		Map<String, List<String>> gone = new LinkedHashMap<>();
 		gone.put("client/ui/screen_jojomenu/GoldExperienceChooseLifeformScreen.java",
@@ -57,12 +57,14 @@ public final class HoverTipSmokeTest {
 		gone.put("impl/stands/goldexperience/client/LifeformPointsMeter.java", List.of("\"tooltip.none\""));
 		gone.put("client/ui/screen_jojomenu/BirthOrderSlot.java", List.of("\"none.desc\"", "variant_hint"));
 		gone.put("impl/powers/hamon/client/HamonStatsScreen.java",
-				List.of("stats.unavailable", "\"hamon.breathing_stat.desc.gap\"", "\"hamon.breathing_stat.desc2\"", "desc2.mask"));
+				List.of("stats.unavailable", "\"hamon.breathing_stat.desc.gap\"", "\"hamon.breathing_stat.desc2\"", "desc2.mask",
+						"training.average.desc"));
 		gone.put("impl/powers/hamon/client/HamonSkillsScreen.java", List.of("stats.unavailable", "creative_hint", "creative_unlock",
 				"technique_slot.free", "\"hamon.unspent_points\"", "view.titleKey+\".desc\",onlyOne"));
 		gone.put("powersystem/playerpower/client_screens/PlayerPowerSkillsScreen.java", List.of("stats.unavailable",
 				"ability_overview", "creative_hint", "creative_unlock", "\"jojo_ripples.player_power.skills.none\"", "not_selected"));
-		gone.put("powersystem/standpower/client_screens/StandTogglesScreen.java", List.of("key_hint", "pin_hint"));
+		gone.put("powersystem/standpower/client_screens/StandTogglesScreen.java", List.of("key_hint", "pin_hint", "\".tooltip\"", "HoverTip"));
+		gone.put("powersystem/standpower/client_screens/StandDisplaySettingsScreen.java", List.of(".tooltip\"", "HoverTip"));
 		gone.put("config/client/screen/ModConfigScreen.java", List.of("mod_hint"));
 		gone.put("config/client/screen/HudLayoutScreen.java", List.of("mod_hint"));
 		gone.put("config/client/screen/HudLayoutEditScreen.java", List.of("all.hint"));
@@ -84,26 +86,11 @@ public final class HoverTipSmokeTest {
 				"Breathing's name and line do not offer its hover box");
 		require(count(stats, "hoverTip.render(gui,font,mouseX,mouseY);") == 3 && count(stats, "hoverTip.cancel();") == 3,
 				"the stats page does not draw its hover box on each way out, or keeps it on a click, scroll or drag");
-		require(count(stats, "training.average.desc") == 1 && between(stats, "privatevoidrenderExercisesAverageTooltip(",
-				"privatevoidrenderCompletedExerciseTooltip(").contains("\"jojo_ripples.hamon.training.average.desc\""),
-				"the training bar's rule is not in the bar's own tooltip");
 		String skills = compact(source("impl/powers/hamon/client/HamonSkillsScreen.java"));
 		require(count(skills, "techniques.tab.desc.only_one") == 1 && between(skills, "privateComponentpickTechniqueTooltip(",
 				"returntooltip;}").contains("if(!HamonData.mixHamonTechniques()){lines.add(Component.translatable("
 				+ "\"hamon.techniques.tab.desc.only_one\")"), "the one-technique rule is not in the pick button's tooltip");
 		require(skills.contains("elseif(view!=View.TECHNIQUE){renderTabDescription(gui);}"), "the techniques' tab still says its description");
-	}
-
-	// the Stand toggles and two Stand display settings are rows of the settings too: their own screens' buttons say the
-	// row's small text
-	private static void verifyButtonSettings() {
-		require(compact(source("powersystem/standpower/client_screens/StandTogglesScreen.java"))
-				.contains("hoverTip.offer(button,mouseX,mouseY,()->List.of(Component.translatable(toggle.langKey()+\".tooltip\"))));"),
-				"each Stand toggle's button says its row's small text, in the paper hover box");
-		String display = compact(source("powersystem/standpower/client_screens/StandDisplaySettingsScreen.java"));
-		require(display.contains("Component.translatable(\"jojo_ripples.stand_display.attack_target_lock.tooltip\")")
-				&& display.contains("Component.translatable(\"jojo_ripples.stand_display.aim_assist.tooltip\")"),
-				"the barrage lock and aim assist buttons say their rows' small text");
 	}
 
 	// the add-ons' blocks about the player on the Stand info page: right of the model, above the description, one under
@@ -285,7 +272,8 @@ public final class HoverTipSmokeTest {
 				&& tip.contains("HoverTipRules.place(mouseY,height,graphics.guiHeight())"), "placed by the rules on both axes");
 		require(tip.contains("graphics.fill(x,y,x+width,y+height,HoverTipRules.background(page));")
 				&& tip.contains("graphics.renderOutline(x,y,width,height,0xFF000000|edge);"), "a see-through page with a solid edge");
-		require(tip.contains("CjkText.split(font,line,HoverTipRules.TEXT_WIDTH)"), "the lines are wrapped to the box");
+		require(tip.contains("if(OptionalText.known(line)){wrapped.addAll(CjkText.split(font,line,HoverTipRules.TEXT_WIDTH));}"),
+				"the lines are wrapped to the box, one with no words in the language files left out");
 		require(tip.contains("if(!timer.step(item,Util.getMillis())||source==null){return;}"), "nothing drawn before its time");
 		require(!tip.contains("playSound") && !tip.contains("SoundManager"), "no sound");
 	}
@@ -316,7 +304,7 @@ public final class HoverTipSmokeTest {
 				&& !hover.contains("BOLD"), "the box repeats only what the row had to cut");
 		String state = between(tooltips, "privatestaticvoidaddState(", "staticComponentrangeOf(");
 		require(state.contains("TEXT+\"needs\"") && state.contains("TEXT+\"flag.restart_world\"") && state.contains("TEXT+\"flag.restart_game\"")
-				&& count(state, "lines.add(") == 3, "the box says more of a setting than the switch it waits for and its restart");
+				&& count(state, "OptionalText.add(lines,") == 3 && !state.contains("lines.add("), "the box says more of a setting than the switch it waits for and its restart");
 		require(!compact(source("config/editor/client/ConfigWidgetRules.java")).contains("\".hover\""), "a setting has a hover text again");
 	}
 

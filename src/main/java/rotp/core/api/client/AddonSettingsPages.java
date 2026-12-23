@@ -14,6 +14,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import rotp.core.config.editor.ConfigEntry.Side;
 import rotp.core.core.JojoMod;
+import rotp.core.util.functions.OptionalText;
 
 /**
  * An add-on's own page on the JoJo menu's settings: a row with the page's name, its small text and a button that opens it,
@@ -43,6 +44,12 @@ public final class AddonSettingsPages {
 			Objects.requireNonNull(name, "name");
 			Objects.requireNonNull(smallText, "smallText");
 			Objects.requireNonNull(screen, "screen");
+		}
+
+		/** The sentence under the name; empty also when no language file has it. */
+		@Override
+		public Component smallText() {
+			return OptionalText.says(smallText) ? smallText : Component.empty();
 		}
 	}
 

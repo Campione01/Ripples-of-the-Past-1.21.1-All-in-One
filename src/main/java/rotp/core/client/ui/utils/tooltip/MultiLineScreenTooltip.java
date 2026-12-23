@@ -1,6 +1,7 @@
 package rotp.core.client.ui.utils.tooltip;
 
 import rotp.core.client.ui.utils.CjkText;
+import rotp.core.util.functions.OptionalText;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -39,7 +40,7 @@ public class MultiLineScreenTooltip extends Tooltip {
 			this.cachedTooltip = new ArrayList<>();
 			this.cachedTooltip.add(title.getVisualOrderText());
 			this.width = Math.max(Minecraft.getInstance().font.width(title), MAX_WIDTH);
-			this.body.stream().map(line -> CjkText.split(minecraft.font, line, width))
+			this.body.stream().filter(OptionalText::known).map(line -> CjkText.split(minecraft.font, line, width))
 					.flatMap(Collection::stream)
 					.forEach(this.cachedTooltip::add);
 			this.splitWithLanguage = language;
