@@ -64,7 +64,7 @@ public final class BodyCrosshair {
 				&& !entity.isPassengerOfSameVehicle(body) && !LivingComponentPossession.isPossessingSomeone(entity);
 	}
 
-	/** Who is hit, the whole being for a part of one; null for anything that does not live. */
+	/** Who is hit, the whole being for a part of one; null for anything that does not live. Either side. */
 	@Nullable
 	public static LivingEntity beingIn(@Nullable HitResult hit) {
 		return hit instanceof EntityHitResult found ? beingOf(found.getEntity()) : null;

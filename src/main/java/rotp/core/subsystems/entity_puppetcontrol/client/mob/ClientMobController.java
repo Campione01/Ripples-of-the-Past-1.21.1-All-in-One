@@ -29,7 +29,6 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.systems.RenderSystem;
 
 import net.minecraft.client.DeltaTracker;
-import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
@@ -110,22 +109,14 @@ public class ClientMobController extends ClientEntityController {
 				send(Screen.hasControlDown() ? MobCommand.TOSS_STACK : MobCommand.TOSS_ONE);
 			}
 			// a click shorter than a tick is over by now and still counts
-			leftClicked = wasClicked(mc.options.keyAttack);
-			rightClicked = wasClicked(mc.options.keyUse);
-			wasClicked(mc.options.keyPickItem);
+			leftClicked = SteeringKeyReader.wasClicked(mc.options.keyAttack);
+			rightClicked = SteeringKeyReader.wasClicked(mc.options.keyUse);
+			SteeringKeyReader.wasClicked(mc.options.keyPickItem);
 		}
 		lmbHeld = sendButton(lmbHeld, inPlay && (leftClicked || mc.options.keyAttack.isDown()),
 				MobCommand.PRESS_LEFT, MobCommand.RELEASE_LEFT);
 		rmbHeld = sendButton(rmbHeld, inPlay && (rightClicked || mc.options.keyUse.isDown()),
 				MobCommand.PRESS_RIGHT, MobCommand.RELEASE_RIGHT);
-	}
-
-	private static boolean wasClicked(KeyMapping key) {
-		boolean clicked = false;
-		while (key.consumeClick()) {
-			clicked = true;
-		}
-		return clicked;
 	}
 
 	// a button held as a screen opens is let go
@@ -251,9 +242,6 @@ public class ClientMobController extends ClientEntityController {
 		else if (layerName.equals(VanillaGuiLayers.AIR_LEVEL)) {
 			VanillaGuiHelper.renderAir(entityAsLiving, guiGraphics, gui, mc);
 		}
-		else if (layerName.equals(VanillaGuiLayers.EFFECTS)) {
-			VanillaGuiHelper.renderStatusEffects(entityAsLiving, guiGraphics, gui, mc, 0xFFFFFFFF);
-		}
 		else if (layerName.equals(VanillaGuiLayers.HOTBAR)) {
 			int center = guiGraphics.guiWidth() / 2;
 			if (witchHotbar != null) {
@@ -275,6 +263,19 @@ public class ClientMobController extends ClientEntityController {
 				witchHotbar.renderHotbarText(entityAsLiving, guiGraphics, deltaTracker, gui, mc);
 			}
 			event.setCanceled(true);
+		}
+	}
+
+	// in place of the user's own, once the Stand's have been drawn
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public void showItsEffects(RenderGuiLayerEvent.Pre event) {
+		if (event.getName().equals(VanillaGuiLayers.EFFECTS)) {
+			event.setCanceled(true);
+			if (!mc.options.hideGui) {
+				GuiAccessor gui = (GuiAccessor) mc.gui;
+				VanillaHudSprites.cacheSpritePaths(gui);
+				VanillaGuiHelper.renderStatusEffects(entityAsLiving, event.getGuiGraphics(), gui, mc, BlitFloat.NO_TINT);
+			}
 		}
 	}
 	

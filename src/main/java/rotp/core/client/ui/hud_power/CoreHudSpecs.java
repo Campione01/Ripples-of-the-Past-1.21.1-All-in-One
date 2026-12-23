@@ -13,6 +13,7 @@ import rotp.core.client.ui.hud_misc.StandOxygenTankHud;
 import rotp.core.config.client.ClientModSettings;
 import rotp.core.impl.powers.hamon.client.HamonTrainingHudFeedback;
 import rotp.core.impl.powers.vampirism.client.SunsetClockHud;
+import rotp.core.impl.stands.hierophant.client.PuppetGripHud;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.mechanics.standarrow.client.StandVirusClientHud;
 import rotp.core.mrpresident.client.CocoJumboClientDiscovery;
@@ -123,6 +124,12 @@ public final class CoreHudSpecs {
 				.visible(ControllerSoul::showsSoulTimer)
 				.relevant(ControllerSoul::showsSoulTimer)
 				.preview((graphics, frame, box) -> ControllerSoul.renderSoulBar(graphics, 0.7F))
+				.build());
+		HudLayout.register(CoreHudLayout.template(CoreHudLayout.PUPPET_GRIP)
+				.box(CoreHudLayout::puppetGrip)
+				.visible(PuppetGripHud::isShown)
+				.relevant(PuppetGripHud::isShown)
+				.preview((graphics, frame, box) -> PuppetGripHud.renderGauge(graphics, box, 0.7F))
 				.build());
 		HudLayout.register(standVirusXp());
 		HudLayout.register(CoreHudLayout.template(CoreHudLayout.SUNSET_CLOCK)

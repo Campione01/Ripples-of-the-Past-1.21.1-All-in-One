@@ -3377,6 +3377,8 @@
   "jojo_ripples.hud_layout.element.stand_virus_xp.hint": "Niveaux d'EXP prélevés par la Flèche, près de la barre d'EXP.",
   "jojo_ripples.hud_layout.element.soul_timer": "Compteur d'âme",
   "jojo_ripples.hud_layout.element.soul_timer.hint": "S'affiche pendant que vous observez depuis votre âme.",
+  "jojo_ripples.hud_layout.element.puppet_grip": "Compteur de la marionnette",
+  "jojo_ripples.hud_layout.element.puppet_grip.hint": "S'affiche tant que Hierophant Green est dans un joueur.",
   "jojo_ripples.hud_layout.element.oxygen_reserve": "Réserve d'oxygène",
   "jojo_ripples.hud_layout.element.oxygen_reserve.hint": "S'affiche sous l'eau si le Stand a une réserve.",
   "jojo_ripples.hud_layout.element.sunset_clock": "Avant le crépuscule",

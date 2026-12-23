@@ -3377,6 +3377,8 @@
   "jojo_ripples.hud_layout.element.stand_virus_xp.hint": "矢に消費された経験値レベルを経験値バー脇に表示する。",
   "jojo_ripples.hud_layout.element.soul_timer": "魂の残り時間",
   "jojo_ripples.hud_layout.element.soul_timer.hint": "魂になって見届けている間表示される。",
+  "jojo_ripples.hud_layout.element.puppet_grip": "傀儡の残り時間",
+  "jojo_ripples.hud_layout.element.puppet_grip.hint": "ハイエロファントグリーンがプレイヤーの体内にいる間表示される。",
   "jojo_ripples.hud_layout.element.oxygen_reserve": "酸素の蓄え",
   "jojo_ripples.hud_layout.element.oxygen_reserve.hint": "スタンドに酸素の蓄えがある間、水中で表示される。",
   "jojo_ripples.hud_layout.element.sunset_clock": "日没までの時間",

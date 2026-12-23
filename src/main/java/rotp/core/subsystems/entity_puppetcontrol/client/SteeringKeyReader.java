@@ -2,6 +2,7 @@ package rotp.core.subsystems.entity_puppetcontrol.client;
 
 import rotp.core.subsystems.entity_puppetcontrol.SteeringKeys;
 
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Options;
 import net.minecraft.client.player.Input;
 
@@ -30,5 +31,14 @@ public final class SteeringKeyReader {
 	/** As they were read last. */
 	public SteeringKeys keys() {
 		return keys;
+	}
+
+	/** Whether the key went down since it was asked last, even if it is up again; vanilla hears nothing of it any more. */
+	public static boolean wasClicked(KeyMapping key) {
+		boolean clicked = false;
+		while (key.consumeClick()) {
+			clicked = true;
+		}
+		return clicked;
 	}
 }

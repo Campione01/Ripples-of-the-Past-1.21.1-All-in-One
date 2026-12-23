@@ -3377,6 +3377,8 @@
   "jojo_ripples.hud_layout.element.stand_virus_xp.hint": "Рівні досвіду, які забрала Стріла, біля смуги досвіду.",
   "jojo_ripples.hud_layout.element.soul_timer": "Таймер душі",
   "jojo_ripples.hud_layout.element.soul_timer.hint": "Показується, доки ви дивитеся з душі.",
+  "jojo_ripples.hud_layout.element.puppet_grip": "Таймер маріонетки",
+  "jojo_ripples.hud_layout.element.puppet_grip.hint": "Показується, доки Зелений Жрець усередині гравця.",
   "jojo_ripples.hud_layout.element.oxygen_reserve": "Запас кисню",
   "jojo_ripples.hud_layout.element.oxygen_reserve.hint": "Показується під водою, доки Станд має запас.",
   "jojo_ripples.hud_layout.element.sunset_clock": "Час до заходу сонця",

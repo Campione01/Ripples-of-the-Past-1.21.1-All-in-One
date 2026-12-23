@@ -21,7 +21,7 @@ public final class PuppetGrip {
 	}
 
 	/** From 1 to 0. */
-	public float share(float partialTick) {
-		return Mth.clamp((ticksLeft - partialTick) / PlayerReins.STAY_TICKS, 0.0F, 1.0F) * (1.0F - struggleShare);
+	public float share() {
+		return Mth.clamp((float) ticksLeft / PlayerReins.STAY_TICKS, 0.0F, 1.0F) * (1.0F - struggleShare);
 	}
 }

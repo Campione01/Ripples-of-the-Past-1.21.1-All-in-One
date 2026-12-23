@@ -21,6 +21,7 @@ public final class CoreHudLayout {
 	public static final String STAND_EFFECTS = id("stand_effects");
 	public static final String STAND_EXP = id("stand_exp");
 	public static final String SOUL_TIMER = id("soul_timer");
+	public static final String PUPPET_GRIP = id("puppet_grip");
 	public static final String STAND_VIRUS_XP = id("stand_virus_xp");
 	public static final String SUNSET_CLOCK = id("sunset_clock");
 	public static final String OXYGEN_RESERVE = id("oxygen_reserve");
@@ -33,7 +34,7 @@ public final class CoreHudLayout {
 	/** Ids in the order the settings list shows them. */
 	public static final String[] ALL = {
 			SKILL_BAR, POWER_ICON, RESOLVE, STAMINA, POWER_ENERGY, STAND_RANGE, STAND_TOGGLES, LEAP, STAND_HELD_ITEMS,
-			STAND_EFFECTS, STAND_FINISHER, WINDUP, STAND_SPEED, OUT_OF_BREATH, STAND_EXP, STAND_VIRUS_XP, SOUL_TIMER,
+			STAND_EFFECTS, STAND_FINISHER, WINDUP, STAND_SPEED, OUT_OF_BREATH, STAND_EXP, STAND_VIRUS_XP, SOUL_TIMER, PUPPET_GRIP,
 			OXYGEN_RESERVE, SUNSET_CLOCK, NOTIFICATIONS, HAMON_TRAINING, HAMON_EXERCISE_DONE, COCO_JUMBO_SLOT, WITCH_HOTBAR };
 
 	/**
@@ -337,6 +338,11 @@ public final class CoreHudLayout {
 		return new HudBox(frame.width() / 2 - 76, frame.height() - 29, 152, 5);
 	}
 
+	/** The same gauge in the same place. */
+	public static HudBox puppetGrip(HudFrame frame) {
+		return soulTimer(frame);
+	}
+
 	public static HudBox standVirusXp(HudFrame frame) {
 		return new HudBox(frame.width() / 2 - 91, frame.height() - 36, 182, 12);
 	}
@@ -410,7 +416,7 @@ public final class CoreHudLayout {
 					.stack(HudStack.HOTBAR_MAIN_SIDE, HudTier.PERSISTENT).tags("stand");
 			case "stand_effects" -> builder.anchor(HudAnchor.TOP_RIGHT).stack(HudStack.TOP_RIGHT, HudTier.PERSISTENT).tags("stand");
 			case "stand_exp" -> builder.anchor(HudAnchor.above(HudRef.HOTBAR)).xpSlot(8).scalable(true).tags("stand");
-			case "soul_timer" -> builder.anchor(HudAnchor.above(HudRef.HOTBAR)).xpSlot(2).tags("any");
+			case "soul_timer", "puppet_grip" -> builder.anchor(HudAnchor.above(HudRef.HOTBAR)).xpSlot(2).tags("any");
 			case "stand_virus_xp" -> builder.anchor(HudAnchor.above(HudRef.HOTBAR)).xpSlot(7).tags("any");
 			case "sunset_clock" -> builder.anchor(HudAnchor.above(HudRef.ACTION_BAR))
 					.stack(HudStack.MESSAGES, HudTier.PERSISTENT).tags("power:vampire", "power:zombie");
