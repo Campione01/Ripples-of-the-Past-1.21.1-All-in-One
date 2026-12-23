@@ -9,7 +9,6 @@ import javax.annotation.Nullable;
 import rotp.core.core.JojoMod;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.history.copy.EntityCopies;
-import rotp.core.subsystems.history.copy.OutsideContents;
 
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.Registries;
@@ -57,11 +56,15 @@ public final class EntityImages {
 		return EntityCopies.take(entity);
 	}
 
-	/** A player's saved data without what a rewind leaves alone: the mount (an entity of its own) and the recipes. */
+	/**
+	 * A player's saved data with their {@link LooseStacks} and without what a rewind leaves alone: the mount (an entity of
+	 * its own) and the recipes.
+	 */
 	public static CompoundTag savePlayer(ServerPlayer player) {
 		CompoundTag tag = player.saveWithoutId(new CompoundTag());
 		tag.remove("RootVehicle");
 		tag.remove("recipeBook");
+		LooseStacks.write(player, tag);
 		return tag;
 	}
 
@@ -86,6 +89,22 @@ public final class EntityImages {
 			}
 		}
 		return -1L;
+	}
+
+	/** The stamp an entity carries, or -1. */
+	public static long stampOf(Entity entity) {
+		CompoundTag persistent = entity.getPersistentData();
+		return persistent.contains(STAMP, Tag.TAG_LONG) ? persistent.getLong(STAMP) : -1L;
+	}
+
+	/** Writes the number of the rewind that made an entity on it; below zero it carries none. */
+	public static void stamp(Entity entity, long epoch) {
+		if (epoch >= 0L) {
+			entity.getPersistentData().putLong(STAMP, epoch);
+		}
+		else {
+			entity.getPersistentData().remove(STAMP);
+		}
 	}
 
 	/** Whether saved data and an image are the same entity state. The stamp is not part of the state. */
@@ -138,20 +157,17 @@ public final class EntityImages {
 		CompoundTag present = current != null && epoch >= 0L ? current.data().decode() : null;
 		CompoundTag saved = epoch >= 0L ? dataToReturn(image, present, lastKeptAttachments, level.registryAccess())
 				: image.data().decode();
-		EntityCopies.Made made = EntityCopies.make(saved, level);
+		EntityCopies.Made made = EntityCopies.make(saved, level, epoch >= 0L);
 		if (made == null) {
 			return null;
 		}
 		Entity entity = made.being();
 		over.addAll(made.over());
 		if (present != null) {
-			List<ItemStack> moved = StandProofHistory.withoutPlace(present, level.registryAccess());
-			if (!moved.isEmpty()) {
-				over.addAll(OutsideContents.add(entity, moved));
-			}
+			over.addAll(EntityCopies.handOn(entity, StandProofHistory.withoutPlace(present, level.registryAccess())));
 		}
 		if (epoch >= 0L) {
-			entity.getPersistentData().putLong(STAMP, epoch);
+			stamp(entity, epoch);
 		}
 		return entity;
 	}

@@ -185,14 +185,8 @@ final class TrailPlan {
 				continue;
 			}
 			CompoundTag becomes = asThen(held, present);
-			if (becomes.equals(present)) {
-				continue;
-			}
-			if (AreaCopies.canExchange(present, true, registries)) {
+			if (!becomes.equals(present)) {
 				planner.refill(chunk, pos, present, becomes);
-			}
-			else {
-				planner.leave(pos);
 			}
 		}
 	}
@@ -358,7 +352,7 @@ final class TrailPlan {
 			return;
 		}
 		List<ItemStack> noRoom = new ArrayList<>();
-		EntityImage image = isPlayer ? AreaCopies.withInHand(being, registries, noRoom) : being.image();
+		EntityImage image = isPlayer ? AreaCopies.withLooseStacks(being.image(), registries, noRoom) : being.image();
 		if (forWrite) {
 			image = AreaCopies.without(image, copy -> stands.takeOut(copy, present.saved()));
 		}

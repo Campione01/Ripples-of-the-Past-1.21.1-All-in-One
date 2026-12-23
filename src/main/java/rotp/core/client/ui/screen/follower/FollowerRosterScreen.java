@@ -192,7 +192,7 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 		if (squadShown) {
 			// the world squad Order gathers: emptied here, as a click on each of its creatures would
 			last = FollowerControls.button(font, Component.translatable(TEXT + "clear_squad"),
-					() -> PacketDistributor.sendToServer(ClFollowerPanelPacket.clearSquad()));
+					() -> FollowerControls.send(ClFollowerPanelPacket.clearSquad()));
 			last.setPosition(none.getRight() + 3, topY);
 			addRenderableWidget(last);
 		}
@@ -332,7 +332,7 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 
 	void openPage(FollowerRow row) {
 		if (row.page() && row.orderable()) {
-			PacketDistributor.sendToServer(ClFollowerPanelPacket.open(row.id()));
+			FollowerControls.send(ClFollowerPanelPacket.open(row.id()));
 		}
 	}
 
@@ -340,7 +340,7 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 		long now = Util.getMillis();
 		if (row.permanent() && now - forgetAskedAt >= FORGET_SPACING_MILLIS) {
 			forgetAskedAt = now;
-			PacketDistributor.sendToServer(ClFollowerPanelPacket.forget(row.id()));
+			FollowerControls.send(ClFollowerPanelPacket.forget(row.id()));
 		}
 	}
 
@@ -535,7 +535,7 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 				new ScreenRectangle(anchorX, clampedTop, 1, FollowerRosterList.ROW_HEIGHT - 2)), true);
 	}
 
-	// at the foot of the inside: an answer for a while (good or refused), else how many followers and picked at the right
+	// at the foot of the inside: a refusal for a while, else how many followers and picked at the right
 	private void renderFooter(GuiGraphics graphics) {
 		int left = left();
 		int right = right();
@@ -543,8 +543,7 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 		Component notice = ClientFollowerRoster.notice();
 		if (notice != null && Util.getMillis() < noticeUntil) {
 			String shown = PaperKit.oneLine(font, notice.getString(), right - left);
-			HamonWindow.text(graphics, font, theme, Component.literal(shown), left, y,
-					ClientFollowerRoster.noticeRefused() ? theme.bad : theme.good);
+			HamonWindow.text(graphics, font, theme, Component.literal(shown), left, y, theme.bad);
 			return;
 		}
 		List<FollowerRow> rows = ClientFollowerRoster.rows();

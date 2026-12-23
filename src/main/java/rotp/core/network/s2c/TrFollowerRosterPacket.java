@@ -31,10 +31,10 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 /**
  * The server's answer to its player's follower panel (never pushed): his rows ({@code full}: all of them, nearest
- * first; else only those of the followers asked about or changed), and what became of what he asked, if he asked
- * something.
+ * first; else only those of the followers asked about or changed), and why what he asked was refused ({@code notice}),
+ * if it was: what was done shows in the rows.
  */
-public record TrFollowerRosterPacket(boolean full, List<FollowerRow> rows, @Nullable Component notice, boolean refused,
+public record TrFollowerRosterPacket(boolean full, List<FollowerRow> rows, @Nullable Component notice,
         @Nullable Aimed aimed, @Nullable Choices choices)
         implements CustomPacketPayload {
     private static CustomPacketPayload.Type<TrFollowerRosterPacket> type;
@@ -45,13 +45,12 @@ public record TrFollowerRosterPacket(boolean full, List<FollowerRow> rows, @Null
         NetworkPayloadValidation.requireOutboundCollectionSize(rows.size(), FollowerRosters.MAX_ROWS, "follower rows");
     }
 
-    public TrFollowerRosterPacket(boolean full, List<FollowerRow> rows, @Nullable Component notice, boolean refused) {
-        this(full, rows, notice, refused, null);
+    public TrFollowerRosterPacket(boolean full, List<FollowerRow> rows, @Nullable Component notice) {
+        this(full, rows, notice, null, null);
     }
 
-    public TrFollowerRosterPacket(boolean full, List<FollowerRow> rows, @Nullable Component notice, boolean refused,
-            @Nullable Aimed aimed) {
-        this(full, rows, notice, refused, aimed, null);
+    public boolean refused() {
+        return notice != null;
     }
 
     public record Aimed(UUID id, int entityId, ResourceLocation type, Component name) {}
@@ -93,7 +92,7 @@ public record TrFollowerRosterPacket(boolean full, List<FollowerRow> rows, @Null
             if (payload.full || payload.choices != null) {
                 panelChoices = payload.choices;
             }
-            ClientFollowerRoster.receive(payload.full, payload.rows, payload.notice, payload.refused, payload.aimed);
+            ClientFollowerRoster.receive(payload.full, payload.rows, payload.notice, payload.aimed);
         }
 
         @Nullable
@@ -108,7 +107,7 @@ public record TrFollowerRosterPacket(boolean full, List<FollowerRow> rows, @Null
 
     public TrFollowerRosterPacket(RegistryFriendlyByteBuf buf) {
         this(buf.readBoolean(), NetworkUtil.readCollection(buf, TrFollowerRosterPacket::readRow, FollowerRosters.MAX_ROWS),
-                ComponentSerialization.TRUSTED_OPTIONAL_STREAM_CODEC.decode(buf).orElse(null), buf.readBoolean(),
+                ComponentSerialization.TRUSTED_OPTIONAL_STREAM_CODEC.decode(buf).orElse(null),
                 NetworkUtil.readOptional(buf, TrFollowerRosterPacket::readAim).orElse(null),
                 buf.isReadable() ? readChoices(buf) : null);
     }
@@ -117,7 +116,6 @@ public record TrFollowerRosterPacket(boolean full, List<FollowerRow> rows, @Null
         buf.writeBoolean(full);
         NetworkUtil.writeCollection(buf, rows, TrFollowerRosterPacket::writeRow, FollowerRosters.MAX_ROWS);
         ComponentSerialization.TRUSTED_OPTIONAL_STREAM_CODEC.encode(buf, Optional.ofNullable(notice));
-        buf.writeBoolean(refused);
         NetworkUtil.writeOptionally(aimed, buf, TrFollowerRosterPacket::writeAim);
         if (choices != null) {
             writeChoices(buf, choices);

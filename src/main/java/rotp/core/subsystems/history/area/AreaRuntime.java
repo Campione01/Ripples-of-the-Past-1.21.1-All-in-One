@@ -33,6 +33,7 @@ import rotp.core.api.history.AreaWritten;
 import rotp.core.mixin.history.PersistentEntitySectionManagerHistoryAccessor;
 import rotp.core.mixin.history.ServerLevelHistoryAccessor;
 import rotp.core.subsystems.history.HistoryRuntime;
+import rotp.core.subsystems.history.apply.OpenMenus;
 import rotp.core.subsystems.history.area.PlannedWrite.Planned;
 import rotp.core.subsystems.history.session.WholeWorldSessionImpl;
 
@@ -58,9 +59,6 @@ public final class AreaRuntime {
 	private static final int TICKET_TIMEOUT_TICKS = 100;
 	private static final TicketType<ChunkPos> TICKET = TicketType.create("rotp_area_history",
 			Comparator.comparingLong(ChunkPos::toLong), TICKET_TIMEOUT_TICKS);
-	/** Whoever has a container of the place open stands at most this far from the place. */
-	private static final double MENU_REACH_BLOCKS = 8.0;
-
 	/** Whether a written chunk has not been saved since its write. Read by the save hook before anything else. */
 	private static volatile boolean anyUnsaved;
 
@@ -247,7 +245,7 @@ public final class AreaRuntime {
 			return refused(trail.isTooMuch(level, shape) ? AreaRefusal.TOO_MUCH_THERE : AreaRefusal.NOT_REMEMBERED);
 		}
 		ResourceKey<Level> dimension = level.dimension();
-		return new PlannedWrite(this, dimension, shape, null, true, (without, forWrite) ->
+		return new PlannedWrite(this, dimension, shape, null, (without, forWrite) ->
 				plan(dimension, shape, shape.chunksWithEdge(), chunks -> {
 					List<Trail.Past> past = trail.at(chunks.level, shape, tick);
 					return past == null ? Planned.refused(AreaRefusal.NOT_REMEMBERED) : Planned.of(TrailPlan.make(chunks, shape,
@@ -404,7 +402,7 @@ public final class AreaRuntime {
 			return refused(AreaRefusal.UNKNOWN_ID);
 		}
 		AreaEntry place = header.entry();
-		return new PlannedWrite(this, place.dimension(), place.shape(), undoes, false, (without, forWrite) -> {
+		return new PlannedWrite(this, place.dimension(), place.shape(), undoes, (without, forWrite) -> {
 			// it may have been forgotten or undone since the first look
 			if (find.apply(id) == null) {
 				return Planned.refused(AreaRefusal.UNKNOWN_ID);
@@ -472,20 +470,14 @@ public final class AreaRuntime {
 			return AreaWritten.refused(refusal);
 		}
 		ServerLevel level = runtime.server.getLevel(plan.dimension);
-		Set<ServerPlayer> busy = new LinkedHashSet<>();
-		if (level != null) {
-			busy.addAll(playersInMenus(level, plan.shape));
-			if (plan.takesPlayers) {
-				busy.addAll(playersWithFullHands(level, plan.shape));
-			}
-		}
+		List<ServerPlayer> busy = level != null ? playersInMenus(level, plan.shape) : List.of();
 		if (!busy.isEmpty()) {
 			// nobody is thrown out of a menu for a write that does not happen
 			AreaRefusal now = plan.planner.look().refusal();
 			if (now != AreaRefusal.NONE) {
 				return AreaWritten.refused(now);
 			}
-			busy.forEach(ServerPlayer::closeContainer);
+			busy.forEach(OpenMenus::close);
 		}
 		NotTaken without = new NotTaken();
 		while (true) {
@@ -518,20 +510,14 @@ public final class AreaRuntime {
 	}
 
 	private static List<ServerPlayer> playersInMenus(ServerLevel level, AreaShape shape) {
-		AABB reach = shape.bounds().inflate(MENU_REACH_BLOCKS);
+		AABB reach = shape.bounds().inflate(OpenMenus.REACH_BLOCKS);
 		return level.players().stream()
 				.filter(player -> player.containerMenu != player.inventoryMenu && reach.contains(player.position())).toList();
 	}
 
 	/** What somebody is moving between a container of the place and themselves comes to rest first. */
 	void closeMenus(ServerLevel level, AreaShape shape) {
-		playersInMenus(level, shape).forEach(ServerPlayer::closeContainer);
-	}
-
-	/** What the players of a place hold on the cursor and in their own crafting grid is in none of their copies. */
-	private static List<ServerPlayer> playersWithFullHands(ServerLevel level, AreaShape shape) {
-		return level.players().stream().filter(player -> player.isAlive() && shape.contains(TrailMoment.standsAt(player))
-				&& !(player.inventoryMenu.getCarried().isEmpty() && player.inventoryMenu.getCraftSlots().isEmpty())).toList();
+		playersInMenus(level, shape).forEach(OpenMenus::close);
 	}
 
 	public boolean takeBack(UUID id) {

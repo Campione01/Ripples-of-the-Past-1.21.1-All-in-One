@@ -8,17 +8,12 @@ import org.lwjgl.glfw.GLFW;
 
 import rotp.core.api.creature.LifeformBudget;
 import rotp.core.api.creature.LifeformBudgets;
-import rotp.core.api.creature.LifeformCopies;
-import rotp.core.api.creature.LifeformGene;
 import rotp.core.client.input.controlscheme.ClientKey;
 import rotp.core.client.render.creature.CreatureHidingMarker;
 import rotp.core.client.render.creature.CreatureOutlineRenderer;
 import rotp.core.client.ui.hud_power.BarSlices;
 import rotp.core.client.ui.marker.ActionBarClearance;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformRoster;
-import rotp.core.impl.stands.goldexperience.LifeformWarnings;
-import rotp.core.network.s2c.TrGELifeformGenesPacket;
-import rotp.core.network.s2c.TrGELifeformStatePacket;
 import rotp.core.impl.stands.goldexperience.client.GoldExperienceLifeformsScreen;
 import rotp.core.impl.stands.goldexperience.client.LifeformBudgetView;
 import rotp.core.impl.stands.goldexperience.client.LifeformBudgetView.Fit;
@@ -48,7 +43,7 @@ public final class LifeformFrontendSmokeTest {
 		CHECKS.put("verifyOverlaysUnderTooltip", LifeformFrontendSmokeTest::verifyOverlaysUnderTooltip);
 		CHECKS.put("verifyMarkersClearTheActionBar", LifeformFrontendSmokeTest::verifyMarkersClearTheActionBar);
 		CHECKS.put("verifySharedSpecialText", LifeformFrontendSmokeTest::verifySharedSpecialText);
-		CHECKS.put("verifySkillBarWarnings", LifeformFrontendSmokeTest::verifySkillBarWarnings);
+		CHECKS.put("verifyPointsRefusals", LifeformFrontendSmokeTest::verifyPointsRefusals);
 		CHECKS.put("verifyHidingMarker", LifeformFrontendSmokeTest::verifyHidingMarker);
 		CHECKS.put("verifyBudgetFit", LifeformFrontendSmokeTest::verifyBudgetFit);
 		CHECKS.put("verifyRecordTimes", LifeformFrontendSmokeTest::verifyRecordTimes);
@@ -168,69 +163,23 @@ public final class LifeformFrontendSmokeTest {
 		check(!picker.matches("(?s).*translate\\(0,0,[4-9]\\d\\d.*"), "nothing in Choose Lifeform reaches the tooltip's plane");
 	}
 
-	// G5-D7 (design 7.12): while a creating skill is the selected slot of a bar, the warning row beside the bar says what
-	// its press would be told (4.5), worked out from what the client was sent; the rest keep the mouse buttons' rule.
-	private static void verifySkillBarWarnings() {
-		Component bear = Component.literal("Polar Bear");
+	// what a creating press is told about the points (4.5)
+	private static void verifyPointsRefusals() {
 		LifeformBudget oneUsed = new LifeformBudget(1, 12);
-		check(LifeformBudgets.choiceRefusal(oneUsed, 11, false, false, false, bear) == null, "11 points with 11 left fit");
-		warns(LifeformBudgets.choiceRefusal(oneUsed, 12, false, false, false, bear), "ge_points_insufficient", bear, 12, 11);
-		warns(LifeformBudgets.choiceRefusal(oneUsed, 13, false, false, false, bear), "ge_points_above_cap", bear, 13, 12);
-		warns(LifeformBudgets.choiceRefusal(new LifeformBudget(14, 12), 1, false, false, false, bear), "ge_points_over", 14, 12);
-		warns(LifeformBudgets.choiceRefusal(oneUsed, 20, true, false, false, bear), "ge_lifeform_humanoid", bear);
-		check(LifeformBudgets.choiceRefusal(oneUsed, 3, true, true, false, bear) == null, "Requiem creates a humanoid that fits");
-		warns(LifeformBudgets.choiceRefusal(oneUsed, 1, false, true, true, bear), "ge_points_boss_empty");
-		check(LifeformBudgets.choiceRefusal(new LifeformBudget(0, 90), 90, false, true, true, bear) == null,
-				"a boss is made with every point free");
-		check(LifeformWarnings.kind(oneUsed, null, false, bear) == null, "a kind whose points were not sent yet warns of nothing");
-		warns(LifeformWarnings.kind(oneUsed, new TrGELifeformStatePacket.KindCost(12, false), false, bear),
-				"ge_points_insufficient", bear, 12, 11);
-		java.util.UUID chosen = new java.util.UUID(7, 7);
-		LifeformCopies.Weakening same = new LifeformCopies.Weakening(1, 1, 1, false);
-		Component wolf = Component.literal("Wolf");
-		LifeformGene gene = new LifeformGene(chosen, "minecraft:wolf", wolf, null, 0, new net.minecraft.nbt.CompoundTag(), 0L);
-		LifeformGene other = new LifeformGene(new java.util.UUID(8, 8), "minecraft:cow", Component.literal("Cow"), null, 0,
-				new net.minecraft.nbt.CompoundTag(), 0L);
-		List<TrGELifeformGenesPacket.GeneRow> rows = List.of(new TrGELifeformGenesPacket.GeneRow(other, 1, 420, false, false, same),
-				new TrGELifeformGenesPacket.GeneRow(gene, 12, 420, false, false, same));
-		warns(LifeformWarnings.gene(oneUsed, rows, chosen, false, false, null), "ge_points_insufficient", wolf, 12, 11);
-		warns(LifeformWarnings.gene(oneUsed, rows, chosen, false, false, "ge_gene_needs_resolve"), "ge_gene_needs_resolve");
-		check(LifeformWarnings.gene(oneUsed, rows, new java.util.UUID(9, 9), false, false, null) == null,
-				"a gene the client was not sent warns of nothing");
-		check(LifeformWarnings.gene(oneUsed, List.of(new TrGELifeformGenesPacket.GeneRow(gene, 0, 0, false, false, same)), chosen,
-				false, false, null) == null, "a gene without a plan is refused by the server alone");
-		List<TrGELifeformGenesPacket.GeneRow> boss = List.of(new TrGELifeformGenesPacket.GeneRow(gene, 90, 420, false, true, same));
-		warns(LifeformWarnings.gene(oneUsed, boss, chosen, true, false, null), "ge_gene_boss");
-		warns(LifeformWarnings.gene(oneUsed, boss, chosen, true, true, null), "ge_points_boss_empty");
-		warns(LifeformWarnings.gene(oneUsed, List.of(new TrGELifeformGenesPacket.GeneRow(gene, 3, 420, true, false, same)), chosen,
-				false, false, null), "ge_lifeform_humanoid", wolf);
-
-		check(source("powersystem/ability/Ability.java").contains("publicbooleanwarnsWhileSelected(){returnfalse;}"),
-				"an ability does not warn from a key's bar unless it asks to");
-		String hud = source("client/ui/hud_power/PowerHudControlsElement.java");
-		String update = between(hud, "privatevoidupdateWarnings(", "privatestaticbooleanisPrimaryClick(");
-		check(update.contains("hotbar.selected.abilities.values()){appendWarnings(ability,player,seenWarnings,true);")
-				&& update.contains("bind.abilities.values()){appendWarnings(ability,player,seenWarnings,false);")
-				&& update.contains("if(!isPrimaryClick(abilityUi.key)&&!(selectedOnBar&&ability.warnsWhileSelected()))return;"),
-				"a bar's selected slot warns when its ability asks to; a key's own binds only on the mouse buttons");
-		for (String[] ability : new String[][] {{"GoldExperienceCreateLifeformAbility", "LifeformWarnings.forCreation("},
-				{"GoldExperienceToothLifeformAbility", "LifeformWarnings.forKind("},
-				{"GoldExperienceExtractGeneAbility", "LifeformWarnings.forGenes("}}) {
-			String text = source("impl/stands/goldexperience/" + ability[0] + ".java");
-			check(text.contains("publicbooleanwarnsWhileSelected(){returntrue;}")
-					&& between(text, "publicvoidappendWarnings(", "publicbooleanwarnsWhileSelected(").contains(ability[1]),
-					ability[0] + " warns from the bar with " + ability[1]);
-		}
-		check(source("impl/stands/goldexperience/GoldExperienceLifeforms.java")
-				.contains("returnConditionCheck.createNegative(LifeformBudgets.humanoidMessage(name));"),
-				"the press and the warning row say a humanoid's refusal in the same words");
+		Component bear = Component.literal("Polar Bear");
+		check(LifeformBudgets.refusal(oneUsed, 11) == null, "11 points with 11 left fit");
+		refuses(LifeformBudgets.refusal(oneUsed, 12), bear, "ge_points_insufficient", bear, 12, 11);
+		refuses(LifeformBudgets.refusal(oneUsed, 13), bear, "ge_points_above_cap", bear, 13, 12);
+		refuses(LifeformBudgets.refusal(new LifeformBudget(14, 12), 1), bear, "ge_points_over", 14, 12);
+		refuses(LifeformBudgets.bossRefusal(oneUsed), bear, "ge_points_boss_empty");
+		check(LifeformBudgets.bossRefusal(new LifeformBudget(0, 90)) == null, "a boss is made with every point free");
 	}
 
-	private static void warns(Component warning, String key, Object... args) {
-		check(warning != null && warning.getContents() instanceof TranslatableContents text
+	private static void refuses(LifeformBudgets.Refusal refusal, Component kind, String key, Object... args) {
+		check(refusal != null && refusal.message(kind).getContents() instanceof TranslatableContents text
 				&& text.getKey().equals("jojo.message.action_condition." + key)
 				&& java.util.Arrays.equals(text.getArgs(), args), "expected " + key + " " + java.util.Arrays.toString(args)
-						+ ", got " + warning);
+						+ ", got " + refusal);
 	}
 
 	// G5-D8: a world marker under the action bar's message fades while the message shows. Markers are drawn with the

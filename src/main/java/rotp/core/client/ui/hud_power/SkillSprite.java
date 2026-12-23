@@ -30,8 +30,7 @@ public enum SkillSprite {
 	/** The lower edge's line of an opener: its share that is over, its last pixel, the share still to run. */
 	COOLDOWN_READY("cooldown_ready", 16, 2), COOLDOWN_HEAD("cooldown_head", 1, 2), COOLDOWN_REST("cooldown_rest", 16, 2),
 	/** The line of something that goes away, over the lower edge of the chosen slot's gold frame too: the time left, the last of it, the time gone. */
-	TIME_LEFT("time_left", 16, 2), TIME_LEFT_LOW("time_left_low", 16, 2), TIME_REST("time_rest", 16, 2),
-	TIME_LOW_CORNERS("time_low_corners", 22, 22);
+	TIME_LEFT("time_left", 16, 2), TIME_LEFT_LOW("time_left_low", 16, 2), TIME_REST("time_rest", 16, 2);
 
 	public static final int SLOT_STEP = 20;
 	public static final int SLOT_SIZE = 22;

@@ -23,16 +23,15 @@ public final class ClientFollowerRoster {
 	private static long receivedAt;
 	@Nullable private static Aimed aimed;
 	@Nullable private static Component notice;
-	private static boolean noticeRefused;
 	private static int noticeVersion;
 
 	private ClientFollowerRoster() {}
 
-	public static void receive(boolean full, List<FollowerRow> answered, @Nullable Component answer, boolean refused) {
-		receive(full, answered, answer, refused, null);
+	public static void receive(boolean full, List<FollowerRow> answered, @Nullable Component refusal) {
+		receive(full, answered, refusal, null);
 	}
 
-	public static void receive(boolean full, List<FollowerRow> answered, @Nullable Component answer, boolean refused,
+	public static void receive(boolean full, List<FollowerRow> answered, @Nullable Component refusal,
 			@Nullable Aimed panelAim) {
 		aimed = panelAim;
 		if (full) {
@@ -53,9 +52,8 @@ public final class ClientFollowerRoster {
 		}
 		version++;
 		receivedAt = Util.getMillis();
-		if (answer != null) {
-			notice = answer;
-			noticeRefused = refused;
+		if (refusal != null) {
+			notice = refusal;
 			noticeVersion++;
 		}
 	}
@@ -118,14 +116,15 @@ public final class ClientFollowerRoster {
 		return receivedAt;
 	}
 
-	/** What became of what the player last asked, if he asked something. */
+	/** Why what the player last asked was refused, if it was. */
 	@Nullable
 	public static Component notice() {
 		return notice;
 	}
 
-	public static boolean noticeRefused() {
-		return noticeRefused;
+	/** The player asks for something else: the last refusal is not about it. */
+	public static void dropNotice() {
+		notice = null;
 	}
 
 	/** Grows with every new notice. */

@@ -117,6 +117,12 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 		addMissingItemHoldPoint(right_arm_bend, "right_item");
 	}
 
+	/** Whether this body has two hands to do something with an item: the points where the core draws a held one. */
+	public boolean hasHands() {
+		ModelWithExtraFeatures parts = (ModelWithExtraFeatures) this;
+		return parts.jojo_ripples$getPathToModelPart("left_item") != null && parts.jojo_ripples$getPathToModelPart("right_item") != null;
+	}
+
 	private void addMissingItemHoldPoint(@Nullable ModelPart armBend, String pointName) {
 		if (armBend != null && !armBend.hasChild(pointName)) {
 			ModelPart itemPoint = new ModelPart(new ArrayList<>(), new HashMap<>());

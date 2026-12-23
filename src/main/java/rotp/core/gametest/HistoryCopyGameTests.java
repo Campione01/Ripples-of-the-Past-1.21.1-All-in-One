@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -29,9 +30,12 @@ import rotp.core.api.rollback.AtomicRollbackJournal;
 import rotp.core.core.JojoMod;
 import rotp.core.gametest.HistoryDoubles.Box;
 import rotp.core.gametest.HistoryDoubles.BoxFault;
+import rotp.core.gametest.HistoryDoubles.BoxMenu;
 import rotp.core.gametest.HistoryDoubles.Creature;
 import rotp.core.gametest.HistoryDoubles.CreatureFault;
+import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.subsystems.history.copy.HistorySurvey.Way;
+import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.subsystems.history.world.LoadedChunks;
 
 import net.minecraft.commands.CommandSourceStack;
@@ -40,8 +44,11 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Clearable;
 import net.minecraft.world.Container;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -49,8 +56,12 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Pig;
+import net.minecraft.world.entity.animal.horse.Donkey;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.monster.Creeper;
+import net.minecraft.world.entity.vehicle.ChestBoat;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -60,8 +71,12 @@ import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.ComparatorBlock;
+import net.minecraft.world.level.block.ComposterBlock;
 import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.entity.CampfireBlockEntity;
 import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.level.block.piston.PistonHeadBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -379,6 +394,59 @@ public final class HistoryCopyGameTests {
 		putBack(helper, level, List.of(stored), ProofItems.STAY);
 		helper.assertTrue(stored.way() == CopyWay.PARTS && contents(level, mined).equals(marked),
 				"a stored copy brings back what was seen from outside: " + contents(level, mined));
+
+		BlockPos fire = scene.at(2, 1, 0);
+		level.setBlockAndUpdate(fire, Blocks.CAMPFIRE.defaultBlockState());
+		CampfireBlockEntity campfire = (CampfireBlockEntity) level.getBlockEntity(fire);
+		campfire.placeFood(null, new ItemStack(Items.BEEF), 600);
+		BlockCopy raw = WorldCopies.takeBlock(level, fire);
+		CompoundTag rawData = raw.data().copy();
+		boolean known = WorldCopies.takeBlock(level, fire, raw) == raw;
+		CampfireBlockEntity.cookTick(level, fire, level.getBlockState(fire), campfire);
+		helper.assertTrue(known && raw.data().equals(rawData) && WorldCopies.takeBlock(level, fire, raw) != raw,
+				"the copy of a campfire goes on cooking: " + raw.data());
+		helper.succeed();
+	}
+
+	// A comparator behind the next block hears of a composter that came back, although another mod's block fails as it is
+	// told; and a menu that never looks whether its box still stands there does not outlive it.
+	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "single_around")
+	public static void whatIsAroundARestoreHearsOfIt(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerLevel level = scene.level;
+		BlockPos composter = scene.at(1, 1, 0);
+		BlockPos comparator = composter.east(2);
+		BlockPos box = scene.at(1, 1, 3);
+		level.setBlockAndUpdate(composter, Blocks.COMPOSTER.defaultBlockState().setValue(ComposterBlock.LEVEL, 5));
+		level.setBlockAndUpdate(composter.west(), HistoryDoubles.box(BoxFault.NONE));
+		level.setBlockAndUpdate(composter.east(), Blocks.STONE.defaultBlockState());
+		level.setBlockAndUpdate(comparator.below(), Blocks.STONE.defaultBlockState());
+		fill(level, box, BoxFault.NONE);
+		Collection<BlockCopy> before = take(level, composter, box).values();
+
+		level.setBlock(composter, Blocks.COMPOSTER.defaultBlockState(), Block.UPDATE_CLIENTS);
+		level.setBlock(comparator, Blocks.COMPARATOR.defaultBlockState().setValue(ComparatorBlock.FACING, Direction.WEST),
+				Block.UPDATE_CLIENTS);
+		changeContents(level, box);
+		ServerPlayer player = scene.player(1.5, 1.0, 4.5);
+		BoxMenu menu = new BoxMenu(box(level, box));
+		menu.setCarried(new ItemStack(Items.DIAMOND, 2));
+		player.containerMenu = menu;
+		helper.assertTrue(!level.getBlockTicks().hasScheduledTick(comparator, Blocks.COMPARATOR),
+				"Fixture: the comparator waits for a tick already");
+
+		HistoryDoubles.failsWhenTold = true;
+		try {
+			putBack(helper, level, before, ProofItems.STAY);
+		}
+		finally {
+			HistoryDoubles.failsWhenTold = false;
+		}
+		helper.assertTrue(level.getBlockTicks().hasScheduledTick(comparator, Blocks.COMPARATOR),
+				"the comparator behind the stone did not hear of the composter");
+		helper.assertTrue(box(level, box) != menu.box && player.containerMenu == player.inventoryMenu
+				&& player.getInventory().countItem(Items.DIAMOND) == 2, "the menu still shows a box that is gone, or what lay in it "
+						+ "is lost: " + player.getInventory().countItem(Items.DIAMOND));
 		helper.succeed();
 	}
 
@@ -424,7 +492,107 @@ public final class HistoryCopyGameTests {
 		putBack(helper, level, between, ProofItems.GO_BACK);
 		helper.assertTrue(count(level, box, Items.ECHO_SHARD) == 1 && count(level, chest, Items.ECHO_SHARD) == 1
 				&& lying(scene) == 0, "a proof item did not go back with the rest: " + contents(level, box));
+
+		// one that can only come back as itself still has in hand what others picked up since
+		Creature creature = creature(level, CreatureFault.SAVING_THROWS, scene.at(4, 2, 3));
+		creature.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.ECHO_SHARD));
+		EntityCopy copy = WorldCopies.takeEntity(creature);
+		creature.discard();
+		boolean empty = WorldCopies.makeEntity(level, copy, ProofItems.STAY).entity() == creature
+				&& creature.getOffhandItem().isEmpty() && creature.getMainHandItem().is(Items.IRON_SWORD);
+		creature.discard();
+		helper.assertTrue(empty && WorldCopies.makeEntity(level, copy, ProofItems.GO_BACK).entity() == creature
+				&& creature.getOffhandItem().is(Items.ECHO_SHARD), "a creature came back with a proof item that somebody has, or "
+						+ "without the one that goes back with it: " + empty + ", " + creature.getOffhandItem());
 		helper.succeed();
+	}
+
+	// Where a box of another mod keeps such an item only its own data says. It stays where it lies now, whether it lay there
+	// at the mark or not, and what the mark has in that slot comes back beside it. The data alone has to say so too: Return
+	// to Zero and Mandom put blocks back from it.
+	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "own_form")
+	public static void proofItemsStayInABoxOfAnotherMod(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.afterTest(StandProofGameTests.bindTestTag(Items.ECHO_SHARD));
+		ServerLevel level = scene.level;
+		BlockPos stayed = scene.at(0, 1, 0);
+		BlockPos came = scene.at(2, 1, 0);
+		BlockPos left = scene.at(4, 1, 0);
+		BlockPos instead = scene.at(0, 1, 3);
+		List<BlockPos> boxes = List.of(stayed, came, left, instead);
+		boxes.forEach(pos -> fill(level, pos, BoxFault.NONE));
+		String without = slots(box(level, came).items);
+		box(level, stayed).items.setStackInSlot(1, new ItemStack(Items.ECHO_SHARD));
+		box(level, left).items.setStackInSlot(1, new ItemStack(Items.ECHO_SHARD));
+		String with = slots(box(level, stayed).items);
+		Map<BlockPos, CompoundTag> marked = new LinkedHashMap<>();
+		boxes.forEach(pos -> marked.put(pos, box(level, pos).saveWithFullMetadata(level.registryAccess())));
+		WholeWorldSession session = scene.open("copy_own_form");
+
+		helper.runAfterDelay(1, () -> {
+			boxes.forEach(pos -> box(level, pos).items.setStackInSlot(0, ItemStack.EMPTY));
+			box(level, came).items.setStackInSlot(1, new ItemStack(Items.ECHO_SHARD));
+			box(level, left).items.setStackInSlot(1, ItemStack.EMPTY);
+			box(level, instead).items.setStackInSlot(2, new ItemStack(Items.ECHO_SHARD));
+			List<String> wrong = new ArrayList<>();
+			marked.forEach((pos, image) -> {
+				StandProofHistory.restoreSlots(image, box(level, pos).saveWithFullMetadata(level.registryAccess()),
+						level.registryAccess());
+				Box alone = (Box) BlockEntity.loadStatic(pos, level.getBlockState(pos), image, level.registryAccess());
+				note(wrong, slots(alone.items).equals(pos == stayed || pos == came ? with : without),
+						boxes.indexOf(pos) + ": " + slots(alone.items));
+			});
+			helper.assertTrue(wrong.isEmpty(), "the merged data says otherwise: " + wrong);
+			scene.rewind(session, RewindRequest.EVERYTHING);
+		});
+		helper.runAfterDelay(2, () -> {
+			scene.rewound();
+			List<String> wrong = new ArrayList<>();
+			boxes.forEach(pos -> note(wrong, slots(box(level, pos).items).equals(pos == left ? without : with),
+					boxes.indexOf(pos) + ": " + slots(box(level, pos).items)));
+			helper.assertTrue(wrong.isEmpty() && lying(scene) == 0, "not where it is now, or not as at the mark: " + wrong
+					+ ", lying " + lying(scene));
+			helper.succeed();
+		});
+	}
+
+	// No saved data says what lies on a cursor or in the crafting grid. What somebody took out of a chest since the mark is
+	// back in the chest only, and what somebody else held like that at the mark is not lost.
+	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "cursor")
+	public static void whatLiesOnACursorIsThereOnceAfterARewind(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerLevel level = scene.level;
+		BlockPos chest = scene.at(0, 1, 0);
+		level.setBlockAndUpdate(chest, Blocks.CHEST.defaultBlockState());
+		((Container) level.getBlockEntity(chest)).setItem(0, new ItemStack(Items.DIAMOND, 5));
+		ServerPlayer taker = scene.player(1.5, 1.0, 2.5);
+		ServerPlayer thrower = scene.player(3.5, 1.0, 2.5);
+		thrower.inventoryMenu.setCarried(new ItemStack(Items.EMERALD, 3));
+		thrower.inventoryMenu.getCraftSlots().setItem(0, new ItemStack(Items.STICK, 2));
+		boolean[] takenBack = new boolean[1];
+		WholeWorldSession session = scene.open("copy_cursor");
+
+		helper.runAfterDelay(1, () -> {
+			taker.inventoryMenu.setCarried(((Container) level.getBlockEntity(chest)).removeItemNoUpdate(0));
+			thrower.inventoryMenu.setCarried(ItemStack.EMPTY);
+			thrower.inventoryMenu.getCraftSlots().setItem(0, ItemStack.EMPTY);
+			failLater(scene, session, takenBack);
+		});
+		helper.runAfterDelay(2, () -> {
+			helper.assertTrue(takenBack[0] && count(level, chest, Items.DIAMOND) == 0 && held(scene, taker, Items.DIAMOND) == 5
+					&& held(scene, thrower, Items.EMERALD) == 0 && lying(scene) == 0, "a rewind that was taken back left its marks: "
+							+ held(scene, taker, Items.DIAMOND) + " diamonds, " + held(scene, thrower, Items.EMERALD) + " emeralds");
+			scene.rewind(session, RewindRequest.EVERYTHING);
+		});
+		helper.runAfterDelay(3, () -> {
+			scene.rewound();
+			helper.assertTrue(count(level, chest, Items.DIAMOND) == 5 && held(scene, taker, Items.DIAMOND) == 0,
+					"the diamonds of the chest are with whoever took them: " + held(scene, taker, Items.DIAMOND));
+			helper.assertTrue(held(scene, thrower, Items.EMERALD) == 3 && held(scene, thrower, Items.STICK) == 2
+					&& lying(scene) == 0, "what lay on the cursor and in the grid at the mark is gone or there twice: "
+							+ held(scene, thrower, Items.EMERALD) + ", " + held(scene, thrower, Items.STICK));
+			helper.succeed();
+		});
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "single_creatures")
@@ -443,13 +611,13 @@ public final class HistoryCopyGameTests {
 			creature.setCustomName(Component.literal("live"));
 			creature.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
 			creature.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, MobEffectInstance.INFINITE_DURATION));
-			note(wrong, WorldCopies.load(creature, copy).isEmpty() && look(creature).equals(look),
+			note(wrong, WorldCopies.load(creature, copy, ProofItems.STAY).isEmpty() && look(creature).equals(look),
 					fault + " changed is " + look(creature));
 
 			creature.kill();
 			creature.remove(Entity.RemovalReason.KILLED);
 			note(wrong, WorldCopies.canMake(level, copy) && creature.isRemoved(), fault + " killed cannot come back");
-			MadeEntity made = WorldCopies.makeEntity(level, copy);
+			MadeEntity made = WorldCopies.makeEntity(level, copy, ProofItems.STAY);
 			if (made == null) {
 				wrong.add(fault + " killed did not come back");
 				continue;
@@ -463,6 +631,73 @@ public final class HistoryCopyGameTests {
 		Pig pig = helper.spawnWithNoFreeWill(EntityType.PIG, new BlockPos(2, 2, 3));
 		note(wrong, WorldCopies.takeEntity(pig).way() == CopyWay.WHOLE, "a pig is saved whole");
 		note(wrong, WorldCopies.takeEntity(helper.makeMockPlayer(GameType.SURVIVAL)) == null, "a player is taken as an entity");
+		helper.assertTrue(wrong.isEmpty(), wrong.toString());
+		helper.succeed();
+	}
+
+	// The game's own reading only adds to what is there: what a being got since its copy has to come off it, and nothing of
+	// that may fall. Where its type leaves something alone for good, a new one takes its place and its rider's.
+	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "single_creatures")
+	public static void aBeingGivesUpWhatItGotSinceItsCopy(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerLevel level = scene.level;
+		List<String> wrong = new ArrayList<>();
+		Donkey donkey = helper.spawnWithNoFreeWill(EntityType.DONKEY, new BlockPos(1, 2, 1));
+		donkey.getSlot(499).set(new ItemStack(Items.CHEST));
+		donkey.getInventory().setItem(1, new ItemStack(Items.DIAMOND, 5));
+		donkey.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, MobEffectInstance.INFINITE_DURATION));
+		donkey.setHealth(6.0F);
+		EntityCopy copy = WorldCopies.takeEntity(donkey);
+		donkey.equipSaddle(new ItemStack(Items.SADDLE), null);
+		donkey.getInventory().setItem(1, ItemStack.EMPTY);
+		donkey.getInventory().setItem(3, new ItemStack(Items.GOLD_INGOT, 3));
+		donkey.removeAllEffects();
+		donkey.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, MobEffectInstance.INFINITE_DURATION));
+		donkey.setHealth(15.0F);
+		donkey.setCustomName(Component.literal("live"));
+		donkey.addTag("live");
+		donkey.getPersistentData().putBoolean("live", true);
+		donkey.setLeashedTo(scene.player(2.5, 2.0, 1.5), true);
+		boolean fits = WorldCopies.load(donkey, copy, ProofItems.STAY).isEmpty();
+		CompoundTag now = WorldCopies.takeEntity(donkey).data();
+		for (String name : List.of("Items", "SaddleItem", "active_effects", "Health", "CustomName", "Tags", "NeoForgeData",
+				"leash")) {
+			note(wrong, Objects.equals(now.get(name), copy.data().get(name)), "the donkey's " + name + " is " + now.get(name)
+					+ " and not " + copy.data().get(name));
+		}
+		note(wrong, fits && !donkey.getAttribute(Attributes.MOVEMENT_SPEED).hasModifier(
+				ResourceLocation.withDefaultNamespace("effect.speed")), "the donkey is still fast, or something did not fit into it");
+
+		Creeper creeper = helper.spawnWithNoFreeWill(EntityType.CREEPER, new BlockPos(3, 2, 1));
+		Pig rider = helper.spawnWithNoFreeWill(EntityType.PIG, new BlockPos(3, 3, 1));
+		rider.startRiding(creeper, true);
+		EntityCopy calm = WorldCopies.takeEntity(creeper);
+		creeper.ignite();
+		MadeEntity back = WorldCopies.putBack(creeper, calm, ProofItems.STAY);
+		note(wrong, creeper.isRemoved() && back.entity() instanceof Creeper other && !other.isIgnited()
+				&& level.getEntity(creeper.getUUID()) == other && rider.getVehicle() == other, "the creeper goes on burning: "
+						+ back.entity());
+		note(wrong, WorldCopies.putBack(donkey, copy, ProofItems.STAY).entity() == donkey, "a donkey was replaced without need");
+
+		// saved in stopped time, and free now
+		rider.setNoAi(true);
+		rider.setData(ModDataAttachmentTypes.TIME_STOP_PREV_NO_AI.get(), false);
+		EntityCopy stopped = WorldCopies.takeEntity(rider);
+		rider.setNoAi(false);
+		rider.removeData(ModDataAttachmentTypes.TIME_STOP_PREV_NO_AI.get());
+		WorldCopies.load(rider, stopped, ProofItems.STAY);
+		note(wrong, !rider.isNoAi() && !rider.hasData(ModDataAttachmentTypes.TIME_STOP_PREV_NO_AI.get()),
+				"a pig has to stand still in a stop that is over");
+
+		ChestBoat boat = new ChestBoat(level, scene.at(3, 2, 3).getX(), scene.at(3, 2, 3).getY(), scene.at(3, 2, 3).getZ());
+		boat.setItem(0, new ItemStack(Items.EMERALD, 4));
+		level.addFreshEntity(boat);
+		EntityCopy laden = WorldCopies.takeEntity(boat);
+		WorldCopies.takeOut(boat);
+		note(wrong, boat.isRemoved() && lying(scene) == 0, "what is taken out lets " + lying(scene) + " items fall");
+		MadeEntity again = WorldCopies.makeEntity(level, laden, ProofItems.STAY);
+		note(wrong, level.addFreshEntity(again.entity()) && again.entity() instanceof ChestBoat made
+				&& made.getItem(0).getCount() == 4, "the boat came back without what lay in it");
 		helper.assertTrue(wrong.isEmpty(), wrong.toString());
 		helper.succeed();
 	}
@@ -533,6 +768,15 @@ public final class HistoryCopyGameTests {
 		return count;
 	}
 
+	/** On the cursor and in the grid too. */
+	private static int held(WorldHistoryScene scene, ServerPlayer before, Item item) {
+		ServerPlayer player = scene.online(before.getUUID());
+		List<ItemStack> loose = new ArrayList<>(player.inventoryMenu.getCraftSlots().getItems());
+		loose.add(player.containerMenu.getCarried());
+		return player.getInventory().countItem(item) + loose.stream().filter(stack -> stack.is(item))
+				.mapToInt(ItemStack::getCount).sum();
+	}
+
 	/** The items that lie around: heaps beside each other may have become one. */
 	private static int lying(WorldHistoryScene scene) {
 		AABB box = new AABB(scene.at(-2, -2, -2).getCenter(), scene.at(7, 7, 7).getCenter());
@@ -577,11 +821,15 @@ public final class HistoryCopyGameTests {
 		if (items == null || fluids == null || energy == null) {
 			return level.getBlockState(pos) + " without its handlers";
 		}
+		return slots(items) + fluids.getFluidInTank(0) + ", " + energy.getEnergyStored();
+	}
+
+	private static String slots(IItemHandler items) {
 		StringBuilder text = new StringBuilder();
 		for (int slot = 0; slot < items.getSlots(); slot++) {
 			text.append(items.getStackInSlot(slot)).append(", ");
 		}
-		return text.append(fluids.getFluidInTank(0)).append(", ").append(energy.getEnergyStored()).toString();
+		return text.toString();
 	}
 
 	private static Creature creature(ServerLevel level, CreatureFault fault, BlockPos pos) {

@@ -681,10 +681,6 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
             Entity target = getTarget();
             if (isGeneCopy() && getTargetUUID() != null) {
                 LifeformCopyReturns.restore(serverLevel, getTargetUUID(), target, sourceItem);
-                if (getStandUser() instanceof net.minecraft.server.level.ServerPlayer player) {
-                    player.displayClientMessage(Component.translatable("jojo.message.ge_gene_returned",
-                            lifeformName != null ? lifeformName : sourceName), true);
-                }
             }
             else if (target != null && !forgotten && !usingReturnSource && !returnedByOrder
                     && countsTowardLimit(level.getGameTime())) {

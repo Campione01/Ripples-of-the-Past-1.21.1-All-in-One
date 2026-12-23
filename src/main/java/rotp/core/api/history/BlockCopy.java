@@ -73,6 +73,10 @@ public final class BlockCopy {
 		return !BlockCopies.inParts(data) ? CopyWay.WHOLE : object() != null ? CopyWay.OBJECT : CopyWay.PARTS;
 	}
 
+	boolean isStill(BlockPos pos, BlockState state, @Nullable CompoundTag data, @Nullable BlockEntity object) {
+		return this.state == state && this.pos.equals(pos) && object() == object && Objects.equals(this.data, data);
+	}
+
 	/** Whether the other copy says the same of the same place. */
 	public boolean sameAs(BlockCopy other) {
 		return state == other.state && pos.equals(other.pos) && Objects.equals(data, other.data);

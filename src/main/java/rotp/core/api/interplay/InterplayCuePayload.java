@@ -9,8 +9,7 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 import rotp.core.core.JojoMod;
 
-public record InterplayCuePayload(ResourceLocation ruleId, int entityId, BlockPos pos, boolean firstTime)
-        implements CustomPacketPayload {
+public record InterplayCuePayload(ResourceLocation ruleId, int entityId, BlockPos pos) implements CustomPacketPayload {
     public static final Type<InterplayCuePayload> TYPE = new Type<>(JojoMod.resLoc("interplay_cue"));
     public static final StreamCodec<RegistryFriendlyByteBuf, InterplayCuePayload> STREAM_CODEC =
             StreamCodec.ofMember(InterplayCuePayload::write, InterplayCuePayload::read);
@@ -19,11 +18,10 @@ public record InterplayCuePayload(ResourceLocation ruleId, int entityId, BlockPo
         buf.writeResourceLocation(ruleId);
         buf.writeVarInt(entityId);
         buf.writeBlockPos(pos);
-        buf.writeBoolean(firstTime);
     }
 
     private static InterplayCuePayload read(RegistryFriendlyByteBuf buf) {
-        return new InterplayCuePayload(buf.readResourceLocation(), buf.readVarInt(), buf.readBlockPos(), buf.readBoolean());
+        return new InterplayCuePayload(buf.readResourceLocation(), buf.readVarInt(), buf.readBlockPos());
     }
 
     @Override public Type<InterplayCuePayload> type() { return TYPE; }

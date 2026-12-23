@@ -120,10 +120,10 @@ public final class OfficialParitySmokeTest {
 	private static void verifySunsetClock() throws IOException {
 		check(SunsetClock.ticksToSunset(0) == 12542, "sunset from the start of the day: " + SunsetClock.ticksToSunset(0));
 		check(SunsetClock.ticksToSunset(-100L) == 12642, "a negative time of day counts too: " + SunsetClock.ticksToSunset(-100L));
-		String hud = read(ROOT.resolve("src/main/java/rotp/core/impl/powers/vampirism/client/SunsetClockHud.java"));
-		check(hud.contains("isHolding(Items.CLOCK)") && hud.contains("JojoDefinitions.isUndeadOrVampiric(player)"),
-				"only a clock in the hand of someone the sun burns tells it: the clock of everyone else stays as it is");
-		check(hud.contains("dimensionType().natural()"), "where there is no sun to set it says nothing");
+		String tooltip = read(ROOT.resolve("src/main/java/rotp/core/impl/powers/vampirism/client/SunsetClockTooltip.java"));
+		check(tooltip.contains("is(Items.CLOCK)") && tooltip.contains("JojoDefinitions.isUndeadOrVampiric(player)"),
+				"only to someone the sun burns a clock tells it: the clock of everyone else stays as it is");
+		check(tooltip.contains("dimensionType().natural()"), "where there is no sun to set it says nothing");
 	}
 
 	private static void verifyLanguages() throws IOException {

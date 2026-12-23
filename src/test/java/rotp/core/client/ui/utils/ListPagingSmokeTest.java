@@ -62,7 +62,7 @@ public final class ListPagingSmokeTest {
 				"the player power skills page is the paper's list, not painted panels");
 		String vampire = compact(source("impl/powers/vampirism/client/VampirismStatsScreen.java"));
 		require(vampire.contains("paper_style/empty3.png")
-				&& vampire.contains("Bars.renderHorizontalBar(gui.pose(),windowX+BAR_X,barY,bloodRatio,Bars.BAR_HORIZONTAL_FILL,VampirismPowerType.COLOR,1.0F);")
+				&& vampire.contains("Bars.renderHorizontalBar(gui.pose(),windowX+CLASSIC_BAR_X,barY,bloodRatio,Bars.BAR_HORIZONTAL_FILL,VampirismPowerType.COLOR,1.0F);")
 				&& !vampire.contains("BLOOD_BAR_FILL"), "the blood is the HUD's own bar on paper");
 		String poses = compact(source("mechanics/jojopose/client/JojoPoseScreen.java"));
 		require(poses.contains("grip.bar(barX,top,BAR_WIDTH,rowsShown*cell-GAP)")

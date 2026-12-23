@@ -91,6 +91,7 @@ public final class CreatureSquadGameTests {
 		press(scene, order, owner, new EntityHitResult(zombie));
 		helper.assertTrue(squad.stream().allMatch(wolf -> ordered(wolf, CoreOrders.ATTACK.get(), zombie)),
 				"CREATURE: the squad did not attack the being aimed at");
+		helper.assertTrue(owner.lastToldKey(CreatureSquads.ADDED), "CREATURE: an order the squad took was announced");
 		CreatureSquads.aim(owner, new EntityHitResult(cat));
 		helper.assertTrue(squad.stream().allMatch(wolf -> ordered(wolf, CoreOrders.GUARD.get(), cat)),
 				"CREATURE: the squad did not guard his creature aimed at");

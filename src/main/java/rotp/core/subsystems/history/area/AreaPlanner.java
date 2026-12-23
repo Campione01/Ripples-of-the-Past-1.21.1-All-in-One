@@ -110,7 +110,7 @@ final class AreaPlanner {
 			return;
 		}
 		boolean stillThere = now.is(becomes.getBlock());
-		if (now.hasBlockEntity() && (whole ? !AreaCopies.canExchange(AreaCopies.take(chunk, pos), stillThere,
+		if (now.hasBlockEntity() && (whole ? !stillThere && AreaCopies.holdsProtected(AreaCopies.take(chunk, pos),
 				level.registryAccess()) : AreaContents.isFilled(level, chunk, pos, now))) {
 			leave(pos);
 			containersLeft++;

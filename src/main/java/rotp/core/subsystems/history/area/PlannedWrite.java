@@ -59,8 +59,6 @@ final class PlannedWrite implements AreaPlan {
 	final AreaShape shape;
 	/** The write this undoes; null for any other plan. */
 	@Nullable final UUID undoes;
-	/** Whether players of the place go back with it. */
-	final boolean takesPlayers;
 	final Planner planner;
 	private final AreaRuntime areas;
 	private final AreaRefusal refusal;
@@ -68,12 +66,11 @@ final class PlannedWrite implements AreaPlan {
 	private boolean written;
 
 	PlannedWrite(AreaRuntime areas, ResourceKey<Level> dimension, AreaShape shape, @Nullable UUID undoes,
-			boolean takesPlayers, Planner planner) {
+			Planner planner) {
 		this.areas = areas;
 		this.dimension = dimension;
 		this.shape = shape;
 		this.undoes = undoes;
-		this.takesPlayers = takesPlayers;
 		this.planner = planner;
 		Planned first = planner.look();
 		this.refusal = first.refusal();

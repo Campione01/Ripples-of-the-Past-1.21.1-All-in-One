@@ -242,7 +242,7 @@ public class CrazyDAnchorMakeAbility extends StandEntityAbility {
 				return;
 			}
 			if (!StandStatFormulas.isBlockBreakable(stand.getAttackDamage(), blockState, level, blockPos)) {
-				user.sendSystemMessage(ConditionCheck.message("stand_cant_break_block"));
+				JojoModUtil.sendOverlayMsg(user, ConditionCheck.message("stand_cant_break_block"));
 				return;
 			}
 
@@ -252,7 +252,7 @@ public class CrazyDAnchorMakeAbility extends StandEntityAbility {
 
 			if (JojoModUtil.breakingBlocksEnabled(level, stand)) {
 				if (!JojoModUtil.canEntityDestroy(serverLevel, blockPos, blockState, stand)) {
-					user.sendSystemMessage(ConditionCheck.message("stand_cant_break_block"));
+					JojoModUtil.sendOverlayMsg(user, ConditionCheck.message("stand_cant_break_block"));
 					return;
 				}
 				if (!StandBlockBreaking.hit(level, blockPos, stand)) {

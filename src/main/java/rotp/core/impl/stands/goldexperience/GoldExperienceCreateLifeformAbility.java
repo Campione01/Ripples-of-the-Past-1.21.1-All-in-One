@@ -58,7 +58,6 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
@@ -170,16 +169,6 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
 
     private ConditionCheck sourceConditions(Power<?> context) {
         return super.checkSpecificConditions(context);
-    }
-
-    @Override
-    public void appendWarnings(List<Component> warnings, @Nullable Power<?> context, Player clientPlayerUser) {
-        LifeformWarnings.forCreation(warnings, clientPlayerUser);
-    }
-
-    @Override
-    public boolean warnsWhileSelected() {
-        return true;
     }
 
     @Override

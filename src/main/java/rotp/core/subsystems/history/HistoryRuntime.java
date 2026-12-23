@@ -717,7 +717,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 			}
 			if (image != null) {
 				try {
-					player = PlayerWork.reload(this, player, image, null, null);
+					player = PlayerWork.reload(this, player, image);
 					store.removePlayer(uuid);
 					TimeStopState.repinOrReleaseOnServer(player);
 				}

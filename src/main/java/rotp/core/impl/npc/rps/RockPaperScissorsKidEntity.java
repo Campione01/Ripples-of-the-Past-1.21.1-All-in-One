@@ -5,8 +5,6 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 
 import rotp.core.ServerSavedData;
-import rotp.core.api.power.PowerEffectImmunity;
-import rotp.core.api.power.PowerEffectImmunity.Verdict;
 import rotp.core.api.stand.StandUniquenessApi.MobStandSource;
 import rotp.core.init.power.ModStands;
 import rotp.core.network.s2c.RPSGameStatePacket;
@@ -14,7 +12,6 @@ import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.subsystems.uniqueness.StandUniqueness;
 
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.DifficultyInstance;
 import net.minecraft.world.InteractionHand;
@@ -49,14 +46,13 @@ public class RockPaperScissorsKidEntity extends PathfinderMob {
 				.add(Attributes.FOLLOW_RANGE, 24.0);
 	}
 
-	private StandPower ensureBoyIIManPower() {
+	private void ensureBoyIIManPower() {
 		StandPower standPower = PowerClass.STAND.attachGet(this);
 		// rule 1: a kid gets Boy II Man only while no player holds it
 		if (standPower.getPowerType() != ModStands.BOY_II_MAN.get()
 				&& StandUniqueness.fixedStandMobMayGet(this, ModStands.BOY_II_MAN.get(), MobStandSource.SPAWN)) {
 			standPower.setStand(ModStands.BOY_II_MAN.get());
 		}
-		return standPower;
 	}
 
 	@Override
@@ -80,7 +76,7 @@ public class RockPaperScissorsKidEntity extends PathfinderMob {
 			return InteractionResult.PASS;
 		}
 		if (!level().isClientSide() && player instanceof net.minecraft.server.level.ServerPlayer serverPlayer) {
-			StandPower standPower = ensureBoyIIManPower();
+			ensureBoyIIManPower();
 			ServerSavedData data = ServerSavedData.get(serverPlayer.getServer());
 			RockPaperScissorsGame game = data.rpsPvpGames.get(serverPlayer.getUUID());
 			if (game == null || !game.opponentIsNpc() || !getUUID().equals(game.opponent()) || game.isMatchOver()) {
@@ -91,10 +87,6 @@ public class RockPaperScissorsKidEntity extends PathfinderMob {
 				game = data.rpsPvpGames.get(serverPlayer.getUUID());
 				if (game != null) {
 					game.setOpponentThoughts(RockPaperScissorsGame.Pick.SCISSORS);
-					if (standPower.getPowerType() == ModStands.BOY_II_MAN.get()
-							&& PowerEffectImmunity.test(RockPaperScissorsGame.partTheft(serverPlayer, this)) == Verdict.VOID) {
-						serverPlayer.sendSystemMessage(Component.translatable("jojo_ripples.boy_ii_man.rps.nothing_at_stake"));
-					}
 				}
 			}
 			if (game != null) {

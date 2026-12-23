@@ -4,20 +4,27 @@ import java.util.List;
 
 import javax.annotation.Nullable;
 
+import org.slf4j.Logger;
+
+import com.mojang.logging.LogUtils;
+
 import rotp.core.api.stand.StandProofItems;
 import rotp.core.subsystems.history.area.AreaRuntime;
 import rotp.core.subsystems.history.copy.BlockCopies;
+import rotp.core.subsystems.history.copy.ForeignCode;
 import rotp.core.subsystems.history.copy.Leftovers;
 import rotp.core.subsystems.history.image.Sampler;
 import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.subsystems.history.journal.BlockJournal;
 import rotp.core.subsystems.history.journal.HistoryChunk;
 import rotp.core.subsystems.history.journal.SilentWriteListeners;
+import rotp.core.util.mod.LogOnce;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.SectionPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
@@ -33,6 +40,8 @@ import net.minecraft.world.level.material.FluidState;
 public final class BlockWork {
 	/** Above this many restored blocks only fluids are woken: a neighbour update each would cost more than it gives. */
 	public static final int WAKE_LIMIT = 32_768;
+
+	private static final Logger LOGGER = LogUtils.getLogger();
 
 	private BlockWork() {}
 
@@ -215,12 +224,12 @@ public final class BlockWork {
 	}
 
 	/**
-	 * What a restored block's surroundings need after silent writes: a restored fluid ticks again, and each loaded
-	 * neighbour hears that the block beside it changed. No chunk is loaded for it.
+	 * What a restored block's surroundings need after silent writes: a restored fluid ticks again, each loaded neighbour
+	 * hears that the block beside it changed, and so does a comparator that reads it. No chunk is loaded for it. A block that
+	 * fails as it hears of it is named once in the log, and the others hear of it all the same.
 	 */
 	public static void wake(ServerLevel level, List<BlockPos> restored) {
 		boolean neighbours = restored.size() <= WAKE_LIMIT;
-		BlockPos.MutableBlockPos neighbour = new BlockPos.MutableBlockPos();
 		for (BlockPos pos : restored) {
 			if (!isLoaded(level, pos)) {
 				continue;
@@ -234,13 +243,39 @@ public final class BlockWork {
 				continue;
 			}
 			for (Direction direction : Direction.values()) {
-				neighbour.setWithOffset(pos, direction);
+				BlockPos neighbour = pos.relative(direction);
 				if (!level.isOutsideBuildHeight(neighbour) && isLoaded(level, neighbour)) {
-					// the updater may queue the position it is given
-					level.neighborChanged(neighbour.immutable(), state.getBlock(), pos);
+					tell(level, neighbour, () -> level.neighborChanged(neighbour, state.getBlock(), pos));
 				}
 			}
+			tellComparators(level, pos, state);
 		}
+	}
+
+	/** Whatever reads the contents of a block hears that they changed. */
+	static void tellComparators(ServerLevel level, BlockPos pos, BlockState state) {
+		tell(level, pos, () -> {
+			if (state.hasAnalogOutputSignal() && isLoadedAround(level, pos)) {
+				level.updateNeighbourForOutputSignal(pos, state.getBlock());
+			}
+		});
+	}
+
+	private static void tell(ServerLevel level, BlockPos pos, Runnable step) {
+		ForeignCode.run(step, failure -> LogOnce.warn(LOGGER, level.getBlockState(pos).getBlock(),
+				"World history: {} at {} in {} failed as it heard of a restored block",
+				BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).getBlock()), pos.toShortString(),
+				level.dimension().location(), failure));
+	}
+
+	// a comparator can stand behind the next block
+	private static boolean isLoadedAround(ServerLevel level, BlockPos pos) {
+		for (Direction direction : Direction.Plane.HORIZONTAL) {
+			if (!isLoaded(level, pos.relative(direction, 2))) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/** In a chunk that is being loaded: only what stays inside the chunk. */

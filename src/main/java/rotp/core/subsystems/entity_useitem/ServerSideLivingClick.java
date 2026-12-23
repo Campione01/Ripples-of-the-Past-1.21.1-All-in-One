@@ -324,6 +324,7 @@ public class ServerSideLivingClick {
 			Level level = entity.level();
 			int itemCount = item.getCount();
 			int damage = item.getDamageValue();
+			if (entity instanceof StandEntity stand) stand.setUsedItemHand(hand);
 //			interactionResult = item.use(level, entityWrapper, hand);
 			InteractionResultHolder<ItemStack> _holder = item.use(level, entityWrapper, hand);
 			interactionResult = _holder.getResult();

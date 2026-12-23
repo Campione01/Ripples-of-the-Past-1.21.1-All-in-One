@@ -336,7 +336,6 @@ public class RockPaperScissorsScreen extends ChatScreen {
         }
         else if (STATE.opponentThoughtsVisible && STATE.opponentThoughtsPick != null && overBubble(mouseX, mouseY)) {
             lines.add(Component.translatable("jojo.rps.opponent_leaning", pickName(STATE.opponentThoughtsPick)));
-            lines.add(Component.translatable("jojo.rps.mind_read_available").withStyle(ChatFormatting.GRAY));
         }
         if (!lines.isEmpty()) {
             gui.renderComponentTooltip(font, lines, mouseX, mouseY);

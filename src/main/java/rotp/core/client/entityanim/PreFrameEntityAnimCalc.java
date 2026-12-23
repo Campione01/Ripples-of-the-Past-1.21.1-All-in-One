@@ -43,6 +43,7 @@ import rotp.core.powersystem.standpower.entity.ClientStandEntityStuff;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandIdleSway;
 import rotp.core.subsystems.entity_grab.LivingComponentGrab;
+import rotp.core.subsystems.entity_useitem.VanillaItemUseAsAction;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.hamon.entity.HamonMasterEntity;
 import rotp.core.impl.powers.pillarman.PillarmanData;
@@ -270,6 +271,9 @@ public class PreFrameEntityAnimCalc {
 				headLookLimit = standSkin != null ? standSkin.getHeadLookLimit() : null;
 				headChestLimit = standSkin != null ? standSkin.getHeadChestLimit() : null;
 				boolean grabHold = false;
+				if (VanillaItemUseAsAction.isCrossbowClip(animVariables.animId)) {
+					animVariables.animId = crossbowClip(stand, standSkin, animVariables.animId);
+				}
 				String idleRequest = action != null && animVariables.animId != null && animVariables.animId.isIdle()
 						? AnimationSet.requestedIdleKey(animVariables.animId.name(), idleAnim.name()) : null;
 				if (idleRequest != null) {
@@ -681,6 +685,42 @@ public class PreFrameEntityAnimCalc {
 		animVariables.animSet = ModPlayerPowers.HAMON.get().getId();
 		animVariables.animId = ActionAnimIdentifier.getOrCreate("meditation", false);
 		animVariables.time = 35.0F + (master.tickCount + partialTick) * 0.5F;
+	}
+
+	/**
+	 * The Stand's own clip for the request, of the other hand where it has only that one, else stand_default's if the Stand has
+	 * hands. Null, which lets its idle run on, for a body without hands, and for a clip that does not mark its loading and its
+	 * shot: it would shoot while it loads.
+	 */
+	@Nullable
+	private static ActionAnimIdentifier crossbowClip(StandEntity stand, @Nullable StandSkin skin, ActionAnimIdentifier request) {
+		if (skin == null) {
+			return null;
+		}
+		boolean armsOnly = stand.isArmsOnlyMode();
+		ActionAnimIdentifier[] names = { request, StandWeaponClips.withoutSide(request) };
+		for (ActionAnimIdentifier animId : names) {
+			RotpAnimDefinition own = skin.getStandAnimation(anims -> anims.getNamedAnim(animId, armsOnly));
+			if (own != null) {
+				return own.instructionTimelines.phases != null ? animId : null;
+			}
+		}
+		AnimationSet shared = defaultStandAnims();
+		if (shared == null || !hasHands(stand)) {
+			return null;
+		}
+		for (ActionAnimIdentifier animId : names) {
+			RotpAnimDefinition clip = shared.getNamedAnim(animId, armsOnly);
+			if (clip != null) {
+				return clip.instructionTimelines.phases != null ? animId : null;
+			}
+		}
+		return null;
+	}
+
+	private static boolean hasHands(StandEntity stand) {
+		return Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(stand) instanceof StandEntityRenderer renderer
+				&& renderer.getEntityModel(stand) instanceof StandEntityModel<?, ?> model && model.hasHands();
 	}
 
 	private static ActionAnimIdentifier selectStandIdleAnim(StandEntity stand, ActionAnimIdentifier baseIdleAnim) {

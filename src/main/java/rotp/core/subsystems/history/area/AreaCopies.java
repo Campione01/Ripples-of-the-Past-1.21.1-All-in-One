@@ -1,7 +1,6 @@
 package rotp.core.subsystems.history.area;
 
 import java.util.ArrayList;
-import java.util.BitSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -23,6 +22,7 @@ import rotp.core.subsystems.history.copy.EntityCopies;
 import rotp.core.subsystems.history.image.AttachmentHistory;
 import rotp.core.subsystems.history.image.EntityImage;
 import rotp.core.subsystems.history.image.EntityImages;
+import rotp.core.subsystems.history.image.LooseStacks;
 import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.subsystems.history.image.TagBytes;
 import rotp.core.subsystems.uniqueness.StandUniqueness;
@@ -36,21 +36,14 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Clearable;
-import net.minecraft.world.Container;
 import net.minecraft.world.RandomizableContainer;
-import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Interaction;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.entity.decoration.HangingEntity;
-import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.vehicle.VehicleEntity;
-import net.minecraft.world.inventory.AbstractContainerMenu;
-import net.minecraft.world.inventory.MerchantContainer;
-import net.minecraft.world.inventory.Slot;
-import net.minecraft.world.inventory.TransientCraftingContainer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -99,15 +92,12 @@ final class AreaCopies {
 	}
 
 	/**
-	 * Whether what a block holds can be exchanged. Not if there is something in it that no rewind moves and that would go
-	 * with the block, or that has no slot to stay in because only another mod knows the form it lies there in.
+	 * Whether something lies in a block that no rewind moves: then the block may not go.
 	 *
-	 * @param held  what the block holds now; null for nothing of its own
-	 * @param stays whether the block itself stays
+	 * @param held what the block holds now; null for nothing of its own
 	 */
-	static boolean canExchange(@Nullable CompoundTag held, boolean stays, HolderLookup.Provider registries) {
-		return held == null || (stays ? StandProofHistory.withoutPlace(held, registries)
-				: StandProofHistory.protectedStacks(held, registries)).isEmpty();
+	static boolean holdsProtected(@Nullable CompoundTag held, HolderLookup.Provider registries) {
+		return held != null && StandProofHistory.hasProtectedContents(held, registries);
 	}
 
 	/** Whether a copy says only a part of what the block holds, because its mod failed to save it. */
@@ -130,8 +120,9 @@ final class AreaCopies {
 	 * What a block will hold, made and ready; the block itself has to stand there before it is put.
 	 *
 	 * @param copy what it was made from
+	 * @param stay what lies in the block now and no rewind moves, where only another mod knows its place
 	 */
-	record Made(LevelChunk chunk, BlockPos pos, BlockCopies.Made made, CompoundTag copy) {
+	record Made(LevelChunk chunk, BlockPos pos, BlockCopies.Made made, CompoundTag copy, List<ItemStack> stay) {
 		BlockEntity block() {
 			return made.object();
 		}
@@ -149,10 +140,12 @@ final class AreaCopies {
 		 * @return what it does not take
 		 */
 		List<ItemStack> settle() {
+			HolderLookup.Provider registries = chunk.getLevel().registryAccess();
 			List<ItemStack> over = new ArrayList<>(made.over());
 			if (made.settle()) {
-				over.addAll(BlockCopies.settle(block(), copy, chunk.getLevel().registryAccess(), true));
+				over.addAll(BlockCopies.settle(block(), copy, registries, true));
 			}
+			over.addAll(BlockCopies.handOn(block(), stay, registries));
 			return over;
 		}
 
@@ -164,13 +157,16 @@ final class AreaCopies {
 	/** Changes nothing yet. Null if nothing can be made of the copy, or if this block takes nothing of the kind. */
 	@Nullable
 	static Made make(LevelChunk chunk, BlockPos pos, BlockState state, CompoundTag copy) {
+		BlockEntity present = BlockCopies.at(chunk, pos);
 		BlockCopies.Place place = new BlockCopies.Place(pos, state, (ServerLevel) chunk.getLevel(), false, true);
-		BlockCopies.Made made = BlockCopies.make(place, copy, null, BlockCopies.at(chunk, pos));
+		BlockCopies.Made made = BlockCopies.make(place, copy, null, present);
 		if (made == null) {
 			reportOnce(state.getBlock(), "cannot be made again from its copy", null);
 			return null;
 		}
-		return new Made(chunk, pos, made, copy);
+		CompoundTag held = made.object() != present ? take(chunk, pos) : null;
+		return new Made(chunk, pos, made, copy,
+				held != null ? StandProofHistory.withoutPlace(held, chunk.getLevel().registryAccess()) : List.of());
 	}
 
 	/** The object a copy just taken there needs beside it to be put back exactly; null for one that is enough by itself. */
@@ -245,7 +241,7 @@ final class AreaCopies {
 			CompoundTag saved = save(entity);
 			return saved == null || EntityCopies.isNeverSaved(saved) ? null : new TrailMoment.Being(entity.getUUID(),
 					EntityImages.image(entity, withoutKept(entity, saved)), TrailMoment.standsAt(entity).asLong(),
-					player != null, isStandOut(entity), player != null ? inHand(player) : List.of());
+					player != null, isStandOut(entity));
 		}
 		catch (RuntimeException exception) {
 			reportOnce(entity.getType(), "cannot be copied and is left out", exception);
@@ -284,7 +280,7 @@ final class AreaCopies {
 			}
 			EntityImage image = EntityImages.image(entity, saved);
 			CompoundTag comparable = withoutKept(entity, saved);
-			boolean same = then.inHand().isEmpty() && then.standOut() == isStandOut(entity) && EntityImages.same(then.image(),
+			boolean same = then.standOut() == isStandOut(entity) && EntityImages.same(then.image(),
 					comparable == saved ? image : EntityImages.image(entity, comparable), comparable);
 			return new Present(image, saved, same);
 		}
@@ -366,7 +362,7 @@ final class AreaCopies {
 	/** Asks what a copy makes, and lets go of it; false if nothing can be made of it. */
 	private static boolean onTrial(ServerLevel level, EntityImage copy, Predicate<Entity> question) {
 		try {
-			EntityCopies.Made made = EntityCopies.make(copy.data().decode(), level);
+			EntityCopies.Made made = EntityCopies.make(copy.data().decode(), level, true);
 			if (made == null) {
 				return false;
 			}
@@ -454,75 +450,18 @@ final class AreaCopies {
 
 	/** The player gets a new body with everything the copy says; the old object is no longer theirs. */
 	static void putBack(HistoryRuntime runtime, ServerPlayer player, EntityImage copy) {
-		PlayerWork.reload(runtime, player, copy, null, null);
+		PlayerWork.reload(runtime, player, copy);
 	}
 
 	/**
-	 * What a player holds outside everything the game saves: on the cursor, in the crafting grid, and in a menu that hands
-	 * it back when it closes, as an anvil does.
-	 */
-	private static List<ItemStack> inHand(ServerPlayer player) {
-		List<ItemStack> inHand = new ArrayList<>();
-		addInHand(player.inventoryMenu, inHand);
-		if (player.containerMenu != player.inventoryMenu) {
-			addInHand(player.containerMenu, inHand);
-		}
-		return inHand.isEmpty() ? List.of() : inHand;
-	}
-
-	private static void addInHand(AbstractContainerMenu menu, List<ItemStack> into) {
-		addInHand(menu.getCarried(), into);
-		for (Slot slot : menu.slots) {
-			// a slot nothing can be put into shows a result, which is not made before somebody takes it
-			if (isHandedBack(slot.container) && slot.mayPlace(slot.getItem())) {
-				addInHand(slot.getItem(), into);
-			}
-		}
-	}
-
-	private static void addInHand(ItemStack stack, List<ItemStack> into) {
-		if (!stack.isEmpty() && !StandProofHistory.keepsStack(stack)) {
-			into.add(stack.copy());
-		}
-	}
-
-	/** Whether these slots are the menu's own and no block's, creature's or bag's. */
-	private static boolean isHandedBack(@Nullable Container container) {
-		if (container instanceof TransientCraftingContainer || container instanceof MerchantContainer) {
-			return true;
-		}
-		Class<?> within = container instanceof SimpleContainer ? container.getClass().getEnclosingClass() : null;
-		return within != null && AbstractContainerMenu.class.isAssignableFrom(within);
-	}
-
-	/**
-	 * The copy of a player as they were at a moment, with what they held in hand put into free slots of their bag.
+	 * The copy of a player as they were at a moment, with what lay on the cursor or in an open menu put into free slots of
+	 * their bag.
 	 *
 	 * @param noRoom gets what finds no free slot
 	 */
-	static EntityImage withInHand(TrailMoment.Being player, HolderLookup.Provider registries, List<ItemStack> noRoom) {
-		EntityImage image = player.image();
-		if (player.inHand().isEmpty()) {
-			return image;
-		}
-		CompoundTag saved = image.data().decode();
-		ListTag bag = saved.getList("Inventory", Tag.TAG_COMPOUND);
-		BitSet used = new BitSet();
-		for (int index = 0; index < bag.size(); index++) {
-			used.set(bag.getCompound(index).getByte("Slot") & 255);
-		}
-		for (ItemStack stack : player.inHand()) {
-			int free = used.nextClearBit(0);
-			if (free >= Inventory.INVENTORY_SIZE) {
-				noRoom.add(stack);
-				continue;
-			}
-			used.set(free);
-			CompoundTag slot = new CompoundTag();
-			slot.putByte("Slot", (byte) free);
-			bag.add(stack.save(registries, slot));
-		}
-		saved.put("Inventory", bag);
-		return new EntityImage(TagBytes.of(saved), image.dimension(), image.vehicle(), image.chunk());
+	static EntityImage withLooseStacks(EntityImage player, HolderLookup.Provider registries, List<ItemStack> noRoom) {
+		CompoundTag saved = player.data().decode();
+		noRoom.addAll(LooseStacks.intoInventory(saved, registries));
+		return new EntityImage(TagBytes.of(saved), player.dimension(), player.vehicle(), player.chunk());
 	}
 }

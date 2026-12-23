@@ -1,6 +1,7 @@
 package rotp.core.api.history;
 
 import java.util.Objects;
+import java.util.function.ObjIntConsumer;
 
 import javax.annotation.Nullable;
 
@@ -47,6 +48,14 @@ public final class EntityCopy {
 
 	public CopyWay way() {
 		return !EntityCopies.inParts(data) ? CopyWay.WHOLE : object != null ? CopyWay.OBJECT : CopyWay.PARTS;
+	}
+
+	/**
+	 * Names everything it holds without reading it, as {@link BlockCopy#forEachStack} does. A trader's offer and the bow an
+	 * arrow came from are not held.
+	 */
+	public void forEachStack(ObjIntConsumer<CompoundTag> visit) {
+		EntityCopies.forEachStack(data, visit);
 	}
 
 	@ApiStatus.Internal

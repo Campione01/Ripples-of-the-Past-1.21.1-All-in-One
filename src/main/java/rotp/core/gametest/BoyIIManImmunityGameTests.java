@@ -77,7 +77,6 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 public final class BoyIIManImmunityGameTests {
 	private static final String BATCH = "rotp_boy_ii_man_immunity";
 	private static final String VOID = "message.jojo_ripples.power_effect.void";
-	private static final String NOT_AT_STAKE = "jojo_ripples.boy_ii_man.rps.nothing_at_stake";
 	private static final String THEFT_DATA = "jojo_ripples:boy_ii_man";
 
 	private BoyIIManImmunityGameTests() {}
@@ -133,9 +132,7 @@ public final class BoyIIManImmunityGameTests {
 		try (Protection protection = new Protection(holder)) {
 			StandPower holderStand = StandPower.get(holder);
 			StandInstance original = holderStand.getStandInstance().orElseThrow();
-			scene.sentToPlayers.clear();
 			RockPaperScissorsGame game = openKidGame(helper, kid, holder);
-			kid.mobInteract(holder, InteractionHand.MAIN_HAND);
 			for (int round = 1; round <= RockPaperScissorsGame.WINS_NEEDED; round++) {
 				loseKidRound(holder, game);
 				helper.assertTrue(holderStand.getStandInstance().orElse(null) == original
@@ -147,8 +144,6 @@ public final class BoyIIManImmunityGameTests {
 							.noneMatch(effect -> holder.getUUID().equals(effect.getTargetUUID())),
 					"The kid kept a Stand part effect targeting the protected player");
 			helper.assertTrue(!hasCustody(registry, holder), "The kid reserved the protected player's Stand");
-			helper.assertTrue(keys(scene).stream().filter(NOT_AT_STAKE::equals).count() == 1,
-					"The protected player must hear once that no Stand parts are at stake: " + keys(scene));
 			helper.assertTrue(holderPower.getPowerType() == ModPlayerPowers.HAMON.get(), "The holder lost his own Hamon power");
 
 			StandPower bystanderStand = StandPower.get(bystander);

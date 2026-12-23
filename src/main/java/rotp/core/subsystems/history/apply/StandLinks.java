@@ -1,7 +1,12 @@
 package rotp.core.subsystems.history.apply;
 
-import rotp.core.powersystem.standpower.StandPower;
+import java.util.function.Supplier;
 
+import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.type.StandType;
+import rotp.core.powersystem.standpower.type.SummonedStand;
+
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 
 /**
@@ -14,6 +19,31 @@ public final class StandLinks {
 	public static boolean isOut(LivingEntity user) {
 		StandPower power = StandPower.get(user);
 		return power != null && power.hasPower() && power.isSummoned();
+	}
+
+	/**
+	 * Lets an entity read saved data with its Stand out: the data brings a Stand power that knows nothing of it. The Stand
+	 * stays its user's, unless the data names another type; then it is called back.
+	 */
+	public static <T> T keepingOut(Entity entity, Supplier<T> load) {
+		LivingEntity user = entity instanceof LivingEntity living ? living : null;
+		StandPower previous = user != null ? StandPower.get(user) : null;
+		SummonedStand summoned = previous != null ? previous.getSummonedStand() : null;
+		StandType type = previous != null ? previous.getPowerType() : null;
+		try {
+			return load.get();
+		}
+		finally {
+			StandPower restored = user != null ? StandPower.get(user) : null;
+			if (summoned != null && restored != previous) {
+				if (restored != null && restored.getPowerType() == type) {
+					restored.setSummonedStand(summoned);
+				}
+				else if (type != null) {
+					type.forceUnsummon(user, previous);
+				}
+			}
+		}
 	}
 
 	/** @return whether a Stand was out and is called back now */

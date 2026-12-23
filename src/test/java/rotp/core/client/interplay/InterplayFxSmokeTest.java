@@ -22,17 +22,14 @@ import rotp.core.core.JojoMod;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.particles.SimpleParticleType;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.Bootstrap;
 import net.neoforged.fml.loading.LoadingModList;
 
 /**
  * The visible side of interplay (cohesion review A.5): every element's cue has its own particles and sound, a cue whose
- * rule names an element plays that element and an add-on can name its own, the first time brings a plain short notice in
- * the three languages, and Silver Chariot's burning rapier (RapierFireChecks) catches fire, burns and goes out as one
- * event per change, in Magician's Red's own fire.
+ * rule names an element plays that element and an add-on can name its own, and Silver Chariot's burning rapier
+ * (RapierFireChecks) catches fire, burns and goes out as one event per change, in Magician's Red's own fire.
  */
 public final class InterplayFxSmokeTest {
 	private static final List<String> LANGUAGES = List.of("en_us", "zh_cn", "zh_tw");
@@ -48,7 +45,6 @@ public final class InterplayFxSmokeTest {
 		Path root = Path.of(System.getProperty("rotp.projectDir", "."));
 		verifyLooks(root);
 		verifyLookChoice();
-		verifyNotice();
 		verifyPlacement();
 		verifyTexts(root);
 		verifySounds(root);
@@ -121,28 +117,6 @@ public final class InterplayFxSmokeTest {
 		check(InterplayCueLooks.elementOf(rule) == Element.EXPLOSION, "a named look wins over the rule's element");
 	}
 
-	private static void verifyNotice() {
-		ResourceLocation rule = JojoMod.resLoc("flame_rapier");
-		Component own = InterplayCueRenderer.notice(rule, key -> true);
-		check(key(own).equals(InterplayCueRenderer.NOTICE) && key(argument(own)).equals("interplay.jojo_ripples.flame_rapier.notice"),
-				"a rule with its own notice shows it after \"Interplay:\"");
-		Component named = InterplayCueRenderer.notice(rule, key -> key.endsWith(".name"));
-		check(key(named).equals(InterplayCueRenderer.NOTICE) && key(argument(named)).equals("interplay.jojo_ripples.flame_rapier.name"),
-				"a rule with only a name shows its name");
-		Component found = InterplayCueRenderer.notice(rule, key -> false);
-		check(key(found).equals(InterplayCueRenderer.FOUND), "a rule with neither still tells that an interplay was found");
-	}
-
-	private static String key(Object component) {
-		return component instanceof Component text && text.getContents() instanceof TranslatableContents contents
-				? contents.getKey() : "";
-	}
-
-	private static Object argument(Component component) {
-		Object[] args = ((TranslatableContents) component.getContents()).getArgs();
-		return args.length == 1 ? args[0] : null;
-	}
-
 	private static void verifyPlacement() {
 		double[] out = new double[6];
 		CueLook.Burst out1 = new CueLook.Burst(ResourceLocation.withDefaultNamespace("crit"), 1, 0.5F, 0.2F, CueLook.Motion.OUT);
@@ -175,23 +149,15 @@ public final class InterplayFxSmokeTest {
 	}
 
 	private static void verifyTexts(Path root) throws IOException {
-		List<String> keys = List.of(InterplayCueRenderer.NOTICE, InterplayCueRenderer.FOUND,
-				JojoMod.resLoc("flame_rapier").toLanguageKey("interplay", "notice"),
-				JojoMod.resLoc("rapier_extinguish").toLanguageKey("interplay", "notice"),
-				"jojo_ripples.subtitle.silver_chariot_rapier_hiss");
+		String key = "jojo_ripples.subtitle.silver_chariot_rapier_hiss";
 		for (String language : LANGUAGES) {
 			JsonObject lang = json(root.resolve("src/main/resources/assets/jojo_ripples/lang/" + language + ".json"));
-			for (String key : keys) {
-				check(lang.has(key), language + " has " + key);
-				String text = lang.get(key).getAsString();
-				check(!text.isBlank() && text.length() <= (language.equals("en_us") ? 48 : 20),
-						language + " keeps " + key + " short: " + text);
-				check(text.indexOf(';') < 0 && text.indexOf('；') < 0 && !DIGITS.matcher(text).find(),
-						language + " keeps " + key + " plain, no semicolon or digit: " + text);
-			}
-			String notice = lang.get(InterplayCueRenderer.NOTICE).getAsString();
-			check(notice.indexOf("%s") == notice.lastIndexOf("%s") && notice.contains("%s"),
-					language + " puts the rule's notice into the interplay line once");
+			check(lang.has(key), language + " has " + key);
+			String text = lang.get(key).getAsString();
+			check(!text.isBlank() && text.length() <= (language.equals("en_us") ? 48 : 20),
+					language + " keeps " + key + " short: " + text);
+			check(text.indexOf(';') < 0 && text.indexOf('；') < 0 && !DIGITS.matcher(text).find(),
+					language + " keeps " + key + " plain, no semicolon or digit: " + text);
 		}
 	}
 
@@ -222,8 +188,6 @@ public final class InterplayFxSmokeTest {
 		String renderer = Files.readString(root.resolve("src/main/java/rotp/core/client/interplay/InterplayCueRenderer.java"));
 		check(renderer.contains("@SubscribeEvent\n\tpublic static void onCue(InterplayCue event) {"),
 				"the client plays every cue it is sent");
-		check(renderer.contains("if (cue.firstTime()) {\n\t\t\tBottomLeftNotifications.add("),
-				"the notice shows only the first time, in the bottom-left notices");
 		check(renderer.indexOf("RapierFire.onCue(") < renderer.indexOf("show(level, CueLook.of("),
 				"the rapier's cues play as the blade, the rest as their element");
 

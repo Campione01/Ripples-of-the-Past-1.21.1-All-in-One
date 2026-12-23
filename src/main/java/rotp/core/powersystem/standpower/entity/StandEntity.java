@@ -3692,6 +3692,12 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		server.getChunkSource().broadcast(this, new ClientboundSetEquipmentPacket(getId(), changes));
 	}
 
+	/** Sets what {@link #getUsedItemHand} answers, for an item used at once: vanilla sets it only for a use over time. Server side, synced. */
+	@ApiStatus.Internal
+	public void setUsedItemHand(InteractionHand hand) {
+		setLivingEntityFlag(2, hand == InteractionHand.OFF_HAND);
+	}
+
 	@ApiStatus.Internal
 	public ItemStack handItemForUse(InteractionHand hand) {
 		return isHeldItemLocked(hand) ? ItemStack.EMPTY : getItemInHand(hand);

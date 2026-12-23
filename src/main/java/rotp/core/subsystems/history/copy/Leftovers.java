@@ -34,10 +34,12 @@ public final class Leftovers {
 					lost += left;
 					break;
 				}
-				ItemEntity item = new ItemEntity(level, at.x, at.y, at.z,
-						stack.copyWithCount(Math.min(left, stack.getMaxStackSize())), 0.0, 0.0, 0.0);
+				ItemStack part = stack.copyWithCount(Math.min(left, stack.getMaxStackSize()));
+				ItemEntity item = new ItemEntity(level, at.x, at.y, at.z, part, 0.0, 0.0, 0.0);
 				item.setDefaultPickUpDelay();
-				level.addFreshEntity(item);
+				ForeignCode.run(() -> level.addFreshEntity(item), failure -> LOGGER.error(
+						"World history: another mod failed as {} was laid down at {} in {}", part,
+						BlockPos.containing(at).toShortString(), level.dimension().location(), failure));
 				laid++;
 			}
 		}

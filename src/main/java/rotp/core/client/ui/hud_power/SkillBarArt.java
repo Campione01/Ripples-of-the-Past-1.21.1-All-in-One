@@ -67,15 +67,12 @@ public final class SkillBarArt {
 		}
 	}
 
-	/** What is left of a time in the lower edge, its line shrinking to the left; the last of it in red with lit corners. Over the chosen frame. */
+	/** What is left of a time in the lower edge, its line shrinking to the left; the last of it in red. Over the chosen frame. */
 	public static void timeEdge(PoseStack pose, float x, float y, float share, int tint) {
 		boolean low = share <= SkillSprite.LOW_TIME_SHARE;
 		int breath = low && Util.getMillis() / BREATH_STEP_MILLIS % 2 == 1 ? ARGB32.multiply(tint, BREATH_LOW) : tint;
 		edge(pose, x, y + SkillSprite.TIME_Y, low ? SkillSprite.TIME_LEFT_LOW : SkillSprite.TIME_LEFT, SkillSprite.TIME_REST,
 				SkillSprite.edgeColumns(share), breath);
-		if (low) {
-			draw(pose, SkillSprite.TIME_LOW_CORNERS, x, y, breath);
-		}
 	}
 
 	private static void edge(PoseStack pose, float x, float y, SkillSprite full, SkillSprite rest, int columns, int tint) {

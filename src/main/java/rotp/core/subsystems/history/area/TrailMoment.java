@@ -11,7 +11,6 @@ import rotp.core.subsystems.history.image.TagBytes;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
 
 /** One chunk at the end of one tick, as far as {@link TrailChunk} cannot tell it from the moments beside it. */
@@ -30,11 +29,10 @@ final class TrailMoment {
 	 *
 	 * @param at       where they stood, packed; see {@link #standsAt}
 	 * @param standOut whether their Stand was out
-	 * @param inHand   for a player, what they held outside everything the game saves; see {@link AreaCopies#inHand}
 	 */
-	record Being(UUID uuid, EntityImage image, long at, boolean isPlayer, boolean standOut, List<ItemStack> inHand) {
+	record Being(UUID uuid, EntityImage image, long at, boolean isPlayer, boolean standOut) {
 		Being with(EntityImage other) {
-			return new Being(uuid, other, at, isPlayer, standOut, inHand);
+			return new Being(uuid, other, at, isPlayer, standOut);
 		}
 	}
 

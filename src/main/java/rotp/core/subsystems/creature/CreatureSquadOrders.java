@@ -171,7 +171,10 @@ public final class CreatureSquadOrders {
 	}
 
 	private static boolean order(ServerPlayer player, List<Mob> squad, CreatureOrderType type, OrderParam param) {
-		tell(player, CreatureOrders.issue(player, squad, type, param).message());
+		Component refusal = CreatureOrders.issue(player, squad, type, param).message();
+		if (refusal != null) {
+			tell(player, refusal);
+		}
 		return true;
 	}
 

@@ -34,6 +34,7 @@ import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.input.AbilityInput;
 import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
 import rotp.core.powersystem.ability.input.InputKeyId;
+import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
@@ -80,6 +81,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.projectile.Arrow;
 import net.minecraft.world.entity.projectile.Snowball;
+import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
@@ -480,6 +482,58 @@ public final class StandItemUseGameTests {
 						+ scene.stand.getOffhandItem());
 				helper.assertTrue(!scene.stand.isUsingItem(), "The Stand still draws after the shot");
 				arrows.forEach(Arrow::discard);
+			}
+			finally {
+				scene.close();
+			}
+			helper.succeed();
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 80)
+	public static void aStandLoadsItsCrossbowWithOneUseAndFiresItWithTheNext(GameTestHelper helper) {
+		Scene scene = new Scene(helper, "StandCrossbow");
+		ItemStack crossbow = new ItemStack(Items.CROSSBOW);
+		int chargeTicks = CrossbowItem.getChargeDuration(crossbow, scene.stand);
+		try {
+			scene.stand.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.ARROW, 5));
+			scene.stand.setItemSlot(EquipmentSlot.OFFHAND, crossbow);
+			scene.click(1L);
+			EntityActionInstance loading = scene.stand.getCurStandAction();
+			helper.assertTrue(scene.stand.isUsingItem() && loading != null && loading.ability == ModSpecialActions.RMB_USING_ITEM.get(),
+					"A right click did not make the Stand load its crossbow: " + loading);
+			helper.assertTrue(loading.getPhase() == ActionPhase.BUTTON_CHARGE
+					&& loading.phasesLength.getFloat(ActionPhase.BUTTON_CHARGE) == chargeTicks,
+					"The loading part does not last the crossbow's " + chargeTicks + " ticks: " + loading.phasesLength);
+			helper.assertTrue("crossbow_shoot_left".equals(loading.getEntityAnim().name()),
+					"The off hand of a right-handed user loads with " + loading.getEntityAnim());
+		}
+		catch (RuntimeException | AssertionError e) {
+			scene.close();
+			throw e;
+		}
+		helper.runAfterDelay(chargeTicks + 10, () -> {
+			scene.entities.resume();
+			try {
+				EntityActionInstance holding = scene.stand.getCurStandAction();
+				helper.assertTrue(scene.stand.isUsingItem() && holding != null && holding.getPhase() == ActionPhase.WINDUP,
+						"The Stand does not hold the loaded crossbow until the release: " + (holding != null ? holding.getPhase() : null));
+				helper.assertTrue(AbilityInput.keyReleaseFromNetwork(InputKeyId.STAND_ITEM_RMB, scene.user, 1L)
+						== AbilityInput.ReleaseResult.RELEASED, "The release of the button did not reach the loading");
+				AABB around = new AABB(scene.user.blockPosition()).inflate(16);
+				helper.assertTrue(CrossbowItem.isCharged(scene.stand.getOffhandItem()) && holding.getPhase() == ActionPhase.RECOVERY
+						&& scene.level().getEntitiesOfClass(Arrow.class, around, arrow -> arrow.getOwner() == scene.stand).isEmpty(),
+						"The release did not leave the crossbow loaded and unfired: " + scene.stand.getOffhandItem() + ", " + holding.getPhase());
+
+				scene.click(2L);
+				List<Arrow> arrows = scene.level().getEntitiesOfClass(Arrow.class, around, arrow -> arrow.getOwner() == scene.stand);
+				arrows.forEach(Arrow::discard);
+				EntityActionInstance shot = scene.stand.getCurStandAction();
+				helper.assertTrue(arrows.size() == 1 && !CrossbowItem.isCharged(scene.stand.getOffhandItem()),
+						"The next click shot " + arrows.size() + " arrows");
+				helper.assertTrue(shot != null && shot.ability == ModSpecialActions.RMB_CLICK_ITEM.get() && shot.getPhase() == ActionPhase.PERFORM
+						&& "crossbow_shoot_left".equals(shot.getEntityAnim().name()), "The shot right after the loading does not play its part: "
+						+ (shot != null ? shot.getPhase() + " of " + shot.getEntityAnim() : null));
 			}
 			finally {
 				scene.close();

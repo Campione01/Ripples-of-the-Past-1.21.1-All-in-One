@@ -24,7 +24,6 @@ public final class CoreHudLayout {
 	public static final String STAND_EXP = id("stand_exp");
 	public static final String SOUL_TIMER = id("soul_timer");
 	public static final String STAND_VIRUS_XP = id("stand_virus_xp");
-	public static final String SUNSET_CLOCK = id("sunset_clock");
 	public static final String OXYGEN_RESERVE = id("oxygen_reserve");
 	public static final String NOTIFICATIONS = id("notifications");
 	public static final String HAMON_TRAINING = id("hamon_training");
@@ -36,7 +35,7 @@ public final class CoreHudLayout {
 	public static final String[] ALL = {
 			SKILL_BAR, POWER_ICON, RESOLVE, STAMINA, POWER_ENERGY, STAND_RANGE, STAND_TOGGLES, LEAP, STAND_HELD_ITEMS,
 			STAND_EFFECTS, STAND_FINISHER, WINDUP, STAND_SPEED, OUT_OF_BREATH, STAND_EXP, STAND_VIRUS_XP, SOUL_TIMER,
-			OXYGEN_RESERVE, SUNSET_CLOCK, NOTIFICATIONS, HAMON_TRAINING, HAMON_EXERCISE_DONE, COCO_JUMBO_SLOT, WITCH_HOTBAR };
+			OXYGEN_RESERVE, NOTIFICATIONS, HAMON_TRAINING, HAMON_EXERCISE_DONE, COCO_JUMBO_SLOT, WITCH_HOTBAR };
 
 	/**
 	 * The pixels with ink in the 20 px icons of the bars (minX, minY, maxX, maxY, inclusive), pinned to the textures by
@@ -358,10 +357,6 @@ public final class CoreHudLayout {
 		return new HudBox((frame.width() - textWidth) / 2, actionBar.y() - ACTION_BAR_GAP - height, textWidth, height);
 	}
 
-	public static HudBox sunsetClock(HudFrame frame, int textWidth) {
-		return aboveActionBar(frame, textWidth, frame.lineHeight());
-	}
-
 	public static HudBox hamonExerciseDone(HudFrame frame, int widestLine) {
 		return aboveActionBar(frame, widestLine, EXERCISE_DONE_HEIGHT);
 	}
@@ -423,8 +418,6 @@ public final class CoreHudLayout {
 			case "stand_exp" -> builder.anchor(HudAnchor.above(HudRef.HOTBAR)).xpSlot(8).scalable(true).tags("stand");
 			case "soul_timer" -> builder.anchor(HudAnchor.above(HudRef.HOTBAR)).xpSlot(2).tags("any");
 			case "stand_virus_xp" -> builder.anchor(HudAnchor.above(HudRef.HOTBAR)).xpSlot(7).tags("any");
-			case "sunset_clock" -> builder.anchor(HudAnchor.above(HudRef.ACTION_BAR))
-					.stack(HudStack.MESSAGES, HudTier.PERSISTENT).tags("power:vampire", "power:zombie");
 			case "oxygen_reserve" -> builder.anchor(new HudAnchor(HudRef.HOTBAR, 1, 0, 1, 1, false))
 					.statusRow(HudRef.STATUS_RIGHT).tags("stand");
 			case "notifications" -> builder.anchor(HudAnchor.BOTTOM_LEFT).stack(HudStack.BOTTOM_LEFT, HudTier.TRANSIENT).tags("stand");
