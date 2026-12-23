@@ -17,6 +17,7 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Explosion;
 import net.minecraft.world.level.Level;
@@ -28,6 +29,7 @@ import net.minecraft.world.level.block.state.properties.SlabType;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.EntityInvulnerabilityCheckEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.event.level.ExplosionEvent;
@@ -149,6 +151,15 @@ public final class StandBlockBreaking {
 	public static boolean handsMayBreak(StandEntity stand, BlockPos pos) {
 		return !(stand.getUser() instanceof Player user) || JojoModUtil.mayBuildConsiderPossessing(user)
 				|| stand.getMainHandItem().canBreakBlockInAdventureMode(new BlockInWorld(stand.level(), pos, false));
+	}
+
+	/** As vanilla has it for a player's own blow: in Adventure mode a Stand and the blast of its fist leave an armour stand whole. */
+	@SubscribeEvent
+	public static void spareArmourStands(EntityInvulnerabilityCheckEvent event) {
+		if (event.getEntity() instanceof ArmorStand && event.getSource().getDirectEntity() instanceof StandEntity stand
+				&& stand.getUser() instanceof Player user && !JojoModUtil.mayBuildConsiderPossessing(user)) {
+			event.setInvulnerable(true);
+		}
 	}
 
 	/** Moves with their own progress tracker must check the block first, then weight each hit once. */

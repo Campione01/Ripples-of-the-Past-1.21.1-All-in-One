@@ -290,6 +290,12 @@ final class PuppetScene {
 			send(user, new ClControlledMobCommandPacket(button, seen), ClControlledMobCommandPacket.Handler::new);
 		}
 
+		/** Presses the button with this block in the crosshair. */
+		void pressAt(MobCommand button, BlockPos block) {
+			send(user, new ClControlledMobCommandPacket(button, new BlockHitResult(Vec3.atCenterOf(block), Direction.NORTH, block, false)),
+					ClControlledMobCommandPacket.Handler::new);
+		}
+
 		void command(MobCommand command) {
 			send(user, new ClControlledMobCommandPacket(command), ClControlledMobCommandPacket.Handler::new);
 		}

@@ -112,7 +112,7 @@ final class HierophantPuppetAdmission {
 
 	@Nullable
 	private static Refusal refusalOfPlayer(LivingEntity user, Player body) {
-		if (user instanceof Player player && !player.canHarmPlayer(body)) {
+		if (user instanceof Player player && (player.isAlliedTo(body) || !player.canHarmPlayer(body))) {
 			return Refusal.NO_FOE;
 		}
 		if (!(body instanceof ServerPlayer player)) {

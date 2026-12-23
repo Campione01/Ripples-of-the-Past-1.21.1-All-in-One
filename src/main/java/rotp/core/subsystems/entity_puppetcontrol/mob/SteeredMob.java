@@ -7,6 +7,7 @@ import javax.annotation.Nullable;
 import rotp.core.api.creature.CreatureTraits;
 import rotp.core.api.entity.MobAiPause;
 import rotp.core.api.timestop.TimeStopRestrictions;
+import rotp.core.core.JojoMod;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.mixin.entity_like_player.puppetcontrol.mob.accessors.BoatInvoker;
 import rotp.core.mixin.entity_like_player.puppetcontrol.mob.accessors.FoxInvoker;
@@ -208,13 +209,28 @@ public final class SteeredMob {
 	/** Every tick of the body, also while it may not act. */
 	public void tick() {
 		if (buttons != null) {
+			// it has company: it must not vanish as one does that is far from every player
+			mob.setNoActionTime(0);
 			getUp();
 			judge.tick();
+			if (judge.hoversTooLong()) {
+				letFall();
+				return;
+			}
 			buttons.tick();
 		}
 		if (shownEffects != null) {
 			shownEffects.tick();
 		}
+	}
+
+	// vanilla turns a player out for it; a creature nobody steers falls by itself
+	private void letFall() {
+		JojoMod.getLogger().warn("{} kept {} in the air for too long and no longer steers it", guide.getName().getString(), mob);
+		if (guide instanceof ServerPlayer player) {
+			player.displayClientMessage(Component.translatable("multiplayer.disconnect.flying"), true);
+		}
+		EntityComponentController.setControlTarget(guide, null, null);
 	}
 
 	/** This player's client begins to see the body, perhaps again; server. */

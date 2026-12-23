@@ -1,8 +1,10 @@
 package rotp.core.subsystems.entity_puppetcontrol.mob;
 
 import rotp.core.core.JojoMod;
+import rotp.core.subsystems.entity_playerwrapper.EntityAsPlayerWrapper;
 
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.projectile.Projectile;
@@ -10,10 +12,14 @@ import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.PotionItem;
+import net.minecraft.world.level.block.LeverBlock;
+import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.common.util.TriState;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.living.LivingEntityUseItemEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 
 /** What a steered creature ({@link SteeredMob}) does otherwise than by itself. */
 @EventBusSubscriber(modid = JojoMod.MOD_ID)
@@ -32,6 +38,20 @@ public final class SteeredMobEvents {
 		if (steered != null && steered.buttons() != null && steered.mob() == owner) {
 			steered.buttons().aim(shot);
 		}
+	}
+
+	/** Its hands open doors and work buttons and levers; what somebody keeps in a block they leave alone. */
+	@SubscribeEvent
+	public static void openNothingButDoors(PlayerInteractEvent.RightClickBlock event) {
+		if (event.getEntity() instanceof EntityAsPlayerWrapper hands && SteeredMob.of(hands.getEntity()) != null
+				&& !isDoorOrSwitch(event.getLevel().getBlockState(event.getPos()))) {
+			event.setUseBlock(TriState.FALSE);
+		}
+	}
+
+	private static boolean isDoorOrSwitch(BlockState state) {
+		return state.is(BlockTags.DOORS) || state.is(BlockTags.TRAPDOORS) || state.is(BlockTags.FENCE_GATES)
+				|| state.is(BlockTags.BUTTONS) || state.getBlock() instanceof LeverBlock;
 	}
 
 	/** Drunk or eaten by a creature a potion would never run out, and a bowl, a bottle or a bucket would be gone. */

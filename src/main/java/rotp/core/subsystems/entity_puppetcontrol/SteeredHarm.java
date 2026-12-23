@@ -22,16 +22,18 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.TraceableEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.Projectile;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
+import net.neoforged.neoforge.event.entity.ProjectileImpactEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
 
 /**
- * Whom a body may hurt while somebody steers it: nobody its guide may not hurt with their own hands. The one who fought is
- * still the body, so whoever is hurt turns on it. Server thread.
+ * Whom a body may hurt while somebody steers it: nobody its guide may not hurt with their own hands, and a player's body never
+ * itself. The one who fought is still the body, so whoever is hurt turns on it. Server thread.
  */
 @EventBusSubscriber(modid = JojoMod.MOD_ID)
 public final class SteeredHarm {
@@ -40,6 +42,11 @@ public final class SteeredHarm {
 	private static final String GUIDE_KEY = "guide";
 	private static final String SHOOTER_KEY = "shooter";
 	private static final int LONGEST_OWNER_CHAIN = 4;
+
+	/** A shot of a steered body that hits in this moment: some of what it does names only who shot it, not the shot. */
+	private record Hit(UUID shooterId, UUID guideId, long gameTime) {}
+
+	@Nullable private static Hit lastHit;
 
 	private SteeredHarm() {}
 
@@ -86,23 +93,40 @@ public final class SteeredHarm {
 		if (guide == null) {
 			guide = guideBehind(level, by);
 		}
-		// an explosion set off beside one's own body, and what a steered body does to itself, stay real
-		if (guide != null && victim != by && victim != with && !mayHarm(guide, victim)
+		// an explosion the guide sets off beside their own body stays real
+		if (guide != null && isSpared(guide, victim, victim == by || victim == with)
 				&& !(victim == guide && event.getSource().is(DamageTypeTags.IS_EXPLOSION))) {
 			event.setCanceled(true);
 		}
 	}
 
+	/** A creature's own weapons still turn on it; a player is not hurt with what somebody else does with their hands. */
+	private static boolean isSpared(LivingEntity guide, LivingEntity victim, boolean byItself) {
+		return byItself ? victim instanceof Player : !mayHarm(guide, victim);
+	}
+
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public static void sparePoisonLikewise(MobEffectEvent.Applicable event) {
 		LivingEntity victim = event.getEntity();
-		if (victim.level() instanceof ServerLevel level && event.getEffectSource() != null
-				&& event.getEffectSource() != victim
+		Entity source = event.getEffectSource();
+		if (victim.level() instanceof ServerLevel level && source != null
 				&& event.getEffectInstance().getEffect().value().getCategory() == MobEffectCategory.HARMFUL) {
-			LivingEntity guide = guideBehind(level, event.getEffectSource());
-			if (guide != null && !mayHarm(guide, victim)) {
+			LivingEntity guide = guideBehind(level, source);
+			boolean byItself = source == victim || source instanceof TraceableEntity shot && shot.getOwner() == victim;
+			if (guide != null && isSpared(guide, victim, byItself)) {
 				event.setResult(MobEffectEvent.Applicable.Result.DO_NOT_APPLY);
 			}
+		}
+	}
+
+	/** The hit follows at once, before anything else can. */
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public static void rememberWhatHitsNow(ProjectileImpactEvent event) {
+		Projectile shot = event.getProjectile();
+		if (shot.level() instanceof ServerLevel level) {
+			Entity shooter = shot.getOwner();
+			LivingEntity guide = rememberedGuide(level, shot, shooter);
+			lastHit = guide != null && shooter != null ? new Hit(shooter.getUUID(), guide.getUUID(), level.getGameTime()) : null;
 		}
 	}
 
@@ -145,7 +169,7 @@ public final class SteeredHarm {
 		return null;
 	}
 
-	/** Who makes this body do what it does right now. */
+	/** Who makes this body do what it does right now, or made it let fly what hits in this moment. */
 	@Nullable
 	private static LivingEntity guideOf(Entity body) {
 		SteeredMob creature = SteeredMob.of(body);
@@ -153,7 +177,11 @@ public final class SteeredHarm {
 			return creature.guide();
 		}
 		SteeredPlayer player = SteeredPlayer.of(body);
-		return player != null && player.isActing() ? player.guide() : null;
+		if (player != null && player.isActing()) {
+			return player.guide();
+		}
+		return lastHit != null && lastHit.shooterId().equals(body.getUUID()) && body.level() instanceof ServerLevel level
+				&& lastHit.gameTime() == level.getGameTime() ? guideWith(lastHit.guideId(), level) : null;
 	}
 
 	// once somebody else sent it back, it is theirs
@@ -164,6 +192,13 @@ public final class SteeredHarm {
 		}
 		CompoundTag steered = shot.getPersistentData().getCompound(STEERED_KEY);
 		return owner == null || owner.getUUID().equals(steered.getUUID(SHOOTER_KEY))
-				? level.getServer().getPlayerList().getPlayer(steered.getUUID(GUIDE_KEY)) : null;
+				? guideWith(steered.getUUID(GUIDE_KEY), level) : null;
+	}
+
+	/** Also one in another world or on their death screen; null when they have left the server. */
+	@Nullable
+	private static LivingEntity guideWith(UUID id, ServerLevel level) {
+		LivingEntity guide = CreatureBonds.ownerEntity(level, id);
+		return guide != null ? guide : level.getServer().getPlayerList().getPlayer(id);
 	}
 }

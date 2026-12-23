@@ -9,15 +9,21 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_puppetcontrol.SteeringKeys;
 import rotp.core.subsystems.entity_puppetcontrol.player.SteeredPlayerKeysPacket.Button;
 
+import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestSequence;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.alchemy.PotionContents;
+import net.minecraft.world.item.alchemy.Potions;
+import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -33,6 +39,8 @@ public final class HierophantPuppetPlayerGameTests {
 	private static final Button HELD = new Button(false, true);
 	private static final int LONGER_THAN_A_MEAL_TICKS = 36;
 	private static final int BOW_DRAWN_TICKS = 22;
+	private static final int TRIDENT_DRAWN_TICKS = 14;
+	private static final int BOTH_POTIONS_LAND_TICKS = 20;
 	private static final int STRUGGLE_TICKS = 60;
 	private static final int STAY_TICKS = 200;
 	private static final float SWORD_DAMAGE = 7.0F;
@@ -76,6 +84,46 @@ public final class HierophantPuppetPlayerGameTests {
 			scene.assertReleased(body, scene.hierophant(), scene.hierophant(), "The key");
 			helper.assertTrue(body.getHealth() == body.getMaxHealth() && body.getMainHandItem() == sword,
 					"Let go, they must be unharmed and still have their sword; health " + body.getHealth() + ", " + body.getMainHandItem());
+		}).thenSucceed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 240)
+	public static void aPlayersOwnThingsAreNotTurnedAgainstThem(GameTestHelper helper) {
+		PuppetScene scene = new PuppetScene(helper, 430);
+		TestPlayer body = scene.ground.player("Thrower", scene.ground.at(0, 4));
+		SteeredPlayerClient client = SteeredPlayerClient.of(body);
+		Mob cow = scene.ground.mob(EntityType.COW, scene.ground.at(2, 4), false);
+		ItemStack trident = new ItemStack(Items.TRIDENT);
+		trident.enchant(scene.ground.level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.RIPTIDE), 3);
+		ItemStack windCharge = new ItemStack(Items.WIND_CHARGE);
+		scene.goInto(body).thenExecute(() -> {
+			// such a trident carries whoever stands in water
+			scene.ground.block(scene.ground.blockAt(0, 4).below(), Blocks.WATER.defaultBlockState());
+			body.setItemInHand(InteractionHand.MAIN_HAND, trident);
+			body.setItemInHand(InteractionHand.OFF_HAND, windCharge);
+		}).thenExecuteFor(TRIDENT_DRAWN_TICKS, () -> {
+			scene.want(EAST, 0.0F, SteeringKeys.NONE, Button.UP, HELD, null);
+			client.tick();
+		}).thenExecuteFor(2, () -> {
+			scene.want(EAST, 0.0F, SteeringKeys.NONE, Button.UP, Button.UP, null);
+			client.tick();
+		}).thenExecute(() -> {
+			helper.assertTrue(body.isInWater() && body.position().subtract(scene.ground.at(0, 4)).horizontalDistance() < 0.1D
+					&& windCharge.getCount() == 1, "Neither trident nor wind charge may carry the body off; it is at " + body.position()
+							+ ", wind charges left " + windCharge.getCount());
+			body.setItemInHand(InteractionHand.MAIN_HAND, PotionContents.createItemStack(Items.SPLASH_POTION, Potions.HARMING));
+			body.setItemInHand(InteractionHand.OFF_HAND, PotionContents.createItemStack(Items.SPLASH_POTION, Potions.POISON));
+		}).thenExecuteFor(BOTH_POTIONS_LAND_TICKS, () -> {
+			scene.want(EAST, 90.0F, SteeringKeys.NONE, Button.UP, HELD, null);
+			client.tick();
+		}).thenExecute(() -> {
+			helper.assertTrue(body.getMainHandItem().isEmpty() && body.getOffhandItem().isEmpty()
+					&& cow.getHealth() < cow.getMaxHealth() && cow.hasEffect(MobEffects.POISON),
+					"Both potions must be thrown at its feet and reach the cow beside it; in its hands " + body.getMainHandItem() + " and "
+							+ body.getOffhandItem() + ", the cow has " + cow.getHealth() + " health and " + cow.getActiveEffects());
+			helper.assertTrue(body.getHealth() == body.getMaxHealth() && !body.hasEffect(MobEffects.POISON),
+					"What its guide makes the body throw must not hurt it; it has " + body.getHealth() + " health and "
+							+ body.getActiveEffects());
 		}).thenSucceed();
 	}
 

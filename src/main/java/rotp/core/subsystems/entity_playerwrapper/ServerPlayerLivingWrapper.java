@@ -1,17 +1,21 @@
 package rotp.core.subsystems.entity_playerwrapper;
 
+import java.nio.charset.StandardCharsets;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.OptionalInt;
+import java.util.UUID;
 import java.util.function.Consumer;
 
 import javax.annotation.Nullable;
 
 import rotp.core.api.control.PlayerOperation;
 import rotp.core.api.control.PlayerOperationPolicies;
+import rotp.core.core.JojoMod;
 import rotp.core.mixin.entity_like_player.npc.LivingEntityAccessor;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_opencontainer.OpenContainerAsNonPlayer;
+import rotp.core.subsystems.entity_puppetcontrol.mob.SteeredMob;
 import rotp.core.util.functions.JojoModUtil;
 import com.mojang.authlib.GameProfile;
 
@@ -42,10 +46,12 @@ import net.neoforged.neoforge.common.util.FakePlayer;
  * Friendship ended with object-oriented programming.
  */
 public class ServerPlayerLivingWrapper extends FakePlayer implements EntityAsPlayerWrapper {
+	/** One for all of them: the server keeps statistics and advancements of every profile it ever saw until it stops. */
+	private static final UUID PROFILE_ID = UUID.nameUUIDFromBytes((JojoMod.MOD_ID + ":living_wrapper").getBytes(StandardCharsets.UTF_8));
 
 	public static ServerPlayerLivingWrapper create(LivingEntity actualEntity, @Nullable ServerPlayer playerStandUser) {
 		ServerLevel level = (ServerLevel) (actualEntity.level());
-		GameProfile gameProfile = new GameProfile(actualEntity.getUUID(), actualEntity.getName().getString());
+		GameProfile gameProfile = new GameProfile(PROFILE_ID, actualEntity.getName().getString());
 		ServerPlayerLivingWrapper fakePl = new ServerPlayerLivingWrapper(actualEntity, playerStandUser, 
 				level, gameProfile);
 
@@ -224,6 +230,10 @@ public class ServerPlayerLivingWrapper extends FakePlayer implements EntityAsPla
     protected int nextContainerCounter() { this.containerCounter = this.containerCounter % 100 + 1; return this.containerCounter; }
 	@Override
 	public OptionalInt openMenu(@Nullable MenuProvider menuProvider, @Nullable Consumer<RegistryFriendlyByteBuf> extraDataWriter) {
+		// whoever steers a creature would have what it opens before them from afar, and also after they let it go
+		if (SteeredMob.of(actualEntity) != null) {
+			return OptionalInt.empty();
+		}
 		if (menuProvider != null
 				&& playerStandUser != null
 				&& PlayerOperationPolicies.intercept(

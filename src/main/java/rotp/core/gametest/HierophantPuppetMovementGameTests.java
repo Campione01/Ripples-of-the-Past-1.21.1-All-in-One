@@ -2,6 +2,7 @@ package rotp.core.gametest;
 
 import rotp.core.core.JojoMod;
 import rotp.core.network.s2c.TrDirectEntityPosPacket;
+import rotp.core.subsystems.entity_possessionv2.LivingComponentPossession;
 import rotp.core.subsystems.entity_puppetcontrol.SteeringKeys;
 
 import net.minecraft.core.BlockPos;
@@ -22,6 +23,9 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 public final class HierophantPuppetMovementGameTests {
 	private static final SteeringKeys FORWARD = new SteeringKeys(1.0F, 0.0F, false, false, false);
 	private static final float SOUTH = 0.0F;
+	/** A little less than vanilla lets a player hover, and a little more once both have passed. */
+	private static final int STILL_ALLOWED_TICKS = 70;
+	private static final int TOO_LONG_TICKS = 20;
 
 	private HierophantPuppetMovementGameTests() {}
 
@@ -41,7 +45,7 @@ public final class HierophantPuppetMovementGameTests {
 				}).thenSucceed();
 	}
 
-	@GameTest(template = "empty", timeoutTicks = 200)
+	@GameTest(template = "empty", timeoutTicks = 240)
 	public static void aFlyerGoesUpAlongTheLookAndHangsThere(GameTestHelper helper) {
 		PuppetScene scene = new PuppetScene(helper, 411);
 		Mob ghast = scene.ground.mob(EntityType.GHAST, scene.ground.at(0, 6).add(0.0D, 1.0D, 0.0D), true);
@@ -52,7 +56,7 @@ public final class HierophantPuppetMovementGameTests {
 			Vec3 way = scene.client.way();
 			helper.assertTrue(way.y > 1.0D && way.z > 1.0D, "The ghast must fly up and south; it went " + way);
 			scene.client.hold(SteeringKeys.NONE);
-		}).thenExecuteFor(40, () -> scene.client.tick()).thenExecute(() -> {
+		}).thenExecuteFor(STILL_ALLOWED_TICKS + TOO_LONG_TICKS, () -> scene.client.tick()).thenExecute(() -> {
 			helper.assertTrue(scene.client.way().y > -0.1D && ghast.getDeltaMovement().length() < 0.02D,
 					"Without a key the ghast must come to rest in the air; it went " + scene.client.way() + " and still moves "
 							+ ghast.getDeltaMovement());
@@ -117,7 +121,30 @@ public final class HierophantPuppetMovementGameTests {
 			scene.client.assertObeyed();
 			notTaken(scene, cow, new Vec3(0.0D, 0.0D, 3.0D), "through the wall");
 			notTaken(scene, cow, new Vec3(-9.0D, 0.0D, 0.0D), "of nine blocks at once");
+			Vec3 before = cow.position();
+			for (int late = 1; late <= 3; late++) {
+				scene.client.report(before.add(3.0D * late, 0.0D, 0.0D), true);
+			}
+			helper.assertTrue(cow.position().distanceTo(before) > 8.99D, "Three late steps must be taken in one tick; the cow went "
+					+ cow.position().subtract(before));
+			notTaken(scene, cow, new Vec3(3.0D, 0.0D, 0.0D), "on top of nine blocks in the same tick");
 		}).thenSucceed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 240)
+	public static void aWalkerThatHangsInTheAirIsLetGo(GameTestHelper helper) {
+		PuppetScene scene = new PuppetScene(helper, 433);
+		Mob cow = scene.ground.mob(EntityType.COW, scene.ground.at(0, 4), true);
+		Vec3 inTheAir = scene.ground.at(0, 4).add(0.0D, 3.0D, 0.0D);
+		scene.steer(cow).thenExecuteFor(STILL_ALLOWED_TICKS, () -> scene.client.report(inTheAir, false)).thenExecute(() ->
+				helper.assertTrue(scene.isSteered(cow) && cow.position().distanceTo(inTheAir) < 0.01D,
+						"Fixture: for a while the cow may stay where its guide's client says; it is at " + cow.position()))
+				.thenExecuteFor(TOO_LONG_TICKS, () -> scene.client.report(inTheAir, false)).thenExecute(() ->
+						helper.assertTrue(!scene.isSteered(cow) && scene.user.lastToldKey("multiplayer.disconnect.flying")
+								&& LivingComponentPossession.getEntityPossessedBy(scene.hierophant()) == cow,
+								"Longer than a player may, the cow must not hang there: its guide has to lose it with Hierophant Green still "
+										+ "inside; steered " + scene.isSteered(cow) + ", told " + scene.user.actionBar))
+				.thenSucceed();
 	}
 
 	private static void notTaken(PuppetScene scene, Mob body, Vec3 step, String what) {

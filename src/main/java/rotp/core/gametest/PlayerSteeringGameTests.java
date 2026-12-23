@@ -142,6 +142,37 @@ public final class PlayerSteeringGameTests {
 		}).thenSucceed();
 	}
 
+	@GameTest(template = "empty", timeoutTicks = 160)
+	public static void aMindWalksNobodyDownOntoStalagmites(GameTestHelper helper) {
+		CreatureScene ground = CreatureScene.open(helper, 431);
+		for (int x = -1; x <= 1; x++) {
+			for (int z = 0; z <= 2; z++) {
+				for (int y = 0; y < 3; y++) {
+					ground.block(ground.blockAt(x - 4, z).above(y), Blocks.STONE.defaultBlockState());
+					ground.block(ground.blockAt(x + 4, z).above(y), Blocks.STONE.defaultBlockState());
+				}
+			}
+			for (int z = 3; z <= 5; z++) {
+				ground.block(ground.blockAt(x + 4, z), Blocks.POINTED_DRIPSTONE.defaultBlockState());
+			}
+		}
+		TestPlayer overGrass = ground.player("OverGrass", ground.at(-4, 0).add(0.0D, 3.0D, 0.0D));
+		TestPlayer overSpikes = ground.player("OverSpikes", ground.at(4, 0).add(0.0D, 3.0D, 0.0D));
+		List<SteeredPlayerClient> clients = List.of(SteeredPlayerClient.of(overGrass), SteeredPlayerClient.of(overSpikes));
+		List<Lease> leases = List.of(taken(helper, overGrass, Claim.full(MIND, null, 100, 0, false, false)),
+				taken(helper, overSpikes, Claim.full(MIND, null, 100, 0, false, false)));
+		helper.startSequence().thenExecuteFor(40, () -> {
+			leases.forEach(lease -> lease.steer(walk(SOUTH, 1.0F)));
+			clients.forEach(SteeredPlayerClient::tick);
+		}).thenExecute(() -> {
+			double edge = ground.blockAt(4, 3).getZ();
+			helper.assertTrue(overGrass.getY() < ground.at(0, 0).y + 0.01D,
+					"Three blocks down onto grass do no harm: the body must have gone; it is at " + overGrass.position());
+			helper.assertTrue(overSpikes.getY() > ground.at(0, 0).y + 2.99D && overSpikes.getZ() > edge - 1.0D,
+					"Above the stalagmites the body must stop at the edge at " + edge + "; it is at " + overSpikes.position());
+		}).thenSucceed();
+	}
+
 	@GameTest(template = "empty", timeoutTicks = 60)
 	public static void takenHandsDropAndSwapNothing(GameTestHelper helper) {
 		CreatureScene ground = CreatureScene.open(helper, 419);

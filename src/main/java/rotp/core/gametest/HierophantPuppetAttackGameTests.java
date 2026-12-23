@@ -6,6 +6,7 @@ import java.util.List;
 import rotp.core.core.JojoMod;
 import rotp.core.subsystems.entity_puppetcontrol.mob.MobCommand;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -21,6 +22,8 @@ import net.minecraft.world.entity.projectile.Snowball;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.FenceGateBlock;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -142,6 +145,27 @@ public final class HierophantPuppetAttackGameTests {
 			scene.pressPuppetKey(null);
 		}).thenExecuteAfter(3, () -> helper.assertTrue(ItemStack.matches(zombie.getOffhandItem(), sword),
 				"Left alone, the zombie must still have it; it holds " + zombie.getOffhandItem())).thenSucceed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 200)
+	public static void aZombieOpensAGateButNoChest(GameTestHelper helper) {
+		PuppetScene scene = new PuppetScene(helper, 432);
+		Mob zombie = shaded(scene.ground.mob(EntityType.ZOMBIE, scene.ground.at(0, 3), true));
+		BlockPos gate = scene.ground.blockAt(-1, 5);
+		BlockPos chest = scene.ground.blockAt(1, 5);
+		scene.steer(zombie).thenExecute(() -> {
+			scene.ground.block(gate, Blocks.OAK_FENCE_GATE.defaultBlockState());
+			scene.ground.block(chest, Blocks.CHEST.defaultBlockState());
+		}).thenExecuteFor(LOOKS_FIRST_TICKS, () -> scene.client.tick()).thenExecute(() -> {
+			for (BlockPos aimed : List.of(chest, gate)) {
+				scene.client.pressAt(MobCommand.PRESS_RIGHT, aimed);
+				scene.client.command(MobCommand.RELEASE_RIGHT);
+			}
+			helper.assertTrue(scene.ground.level.getBlockState(gate).getValue(FenceGateBlock.OPEN)
+					&& scene.user.containerMenu == scene.user.inventoryMenu,
+					"The zombie must open the gate and leave the chest shut; the gate is " + scene.ground.level.getBlockState(gate)
+							+ ", its guide has " + scene.user.containerMenu + " open");
+		}).thenSucceed();
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 200)

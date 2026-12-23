@@ -53,7 +53,9 @@ final class HoldRules {
 		if (mind == body) {
 			return Refusal.ITSELF;
 		}
-		if (mind instanceof Player player && !(player.canHarmPlayer(body) && DamageUtil.isNotFriendlyFire(player, body))) {
+		// team mates are left alone also where their team lets them hurt each other
+		if (mind instanceof Player player && (player.isAlliedTo(body) || !player.canHarmPlayer(body)
+				|| !DamageUtil.isNotFriendlyFire(player, body))) {
 			return Refusal.PROTECTED;
 		}
 		if (PowerEffectImmunity.isProtected(body) && PowerEffectImmunity.test(new Query(body, mind, null, claim.source(),

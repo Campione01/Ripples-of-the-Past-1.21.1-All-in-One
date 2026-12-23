@@ -3,6 +3,7 @@ package rotp.core.subsystems.entity_puppetcontrol.player;
 import javax.annotation.Nullable;
 
 import rotp.core.item.KnifeItem;
+import rotp.core.item.MolotovItem;
 import rotp.core.item.StoneMaskItem;
 import rotp.core.subsystems.entity_puppetcontrol.BodyCrosshair;
 import rotp.core.subsystems.entity_puppetcontrol.SteeredHarm;
@@ -22,6 +23,8 @@ import net.minecraft.world.item.FireworkRocketItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ProjectileItem;
+import net.minecraft.world.item.WindChargeItem;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -165,7 +168,7 @@ final class SteeredPlayerHands {
 		carryAlong(motion);
 	}
 
-	// a trident that carries its thrower: only their own client can move them, and it did not throw
+	// an item that moves whoever uses it: only their own client can make the steps, and it did not use the item
 	private void carryAlong(Vec3 motionBefore) {
 		if (!body.getDeltaMovement().equals(motionBefore)) {
 			body.hurtMarked = true;
@@ -176,18 +179,28 @@ final class SteeredPlayerHands {
 	private boolean isForAFight(ItemStack held) {
 		Item item = held.getItem();
 		if (held.isEmpty() || !held.isItemEnabled(body.level().enabledFeatures()) || item instanceof ArrowItem
-				|| item instanceof ExperienceBottleItem || item instanceof FireworkRocketItem) {
+				|| item instanceof ExperienceBottleItem || item instanceof FireworkRocketItem || turnsOnItsUser(held)) {
 			return false;
 		}
 		// with a stone mask on, one knife is for the wearer's own blood
 		if (item instanceof KnifeItem && body.getItemBySlot(EquipmentSlot.HEAD).getItem() instanceof StoneMaskItem) {
 			return false;
 		}
+		// a splash potion is thrown, though its animation says that it is drunk
+		if (item instanceof ProjectileItem) {
+			return true;
+		}
 		return switch (held.getUseAnimation()) {
 			case BLOCK, BOW, CROSSBOW, SPEAR -> true;
-			case NONE, CUSTOM -> item instanceof ProjectileItem || held.getUseDuration(body) > 0 || strikes(held);
+			case NONE, CUSTOM -> held.getUseDuration(body) > 0 || strikes(held);
 			case EAT, DRINK, SPYGLASS, TOOT_HORN, BRUSH -> false;
 		};
+	}
+
+	/** It would carry the body over whatever edge there is, or leave a fire that nobody's hand is behind. */
+	private boolean turnsOnItsUser(ItemStack held) {
+		return held.getItem() instanceof WindChargeItem || held.getItem() instanceof MolotovItem
+				|| EnchantmentHelper.getTridentSpinAttackStrength(held, body) > 0.0F;
 	}
 
 	private static boolean strikes(ItemStack held) {

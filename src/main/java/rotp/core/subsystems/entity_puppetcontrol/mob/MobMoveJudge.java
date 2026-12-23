@@ -11,12 +11,14 @@ import rotp.core.subsystems.entity_puppetcontrol.mob.SteeredMob.Gait;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.monster.Slime;
 import net.minecraft.world.entity.monster.Vex;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
 
@@ -25,9 +27,11 @@ import net.neoforged.neoforge.network.PacketDistributor;
  * body stays where it was and that client is told where that is. Server thread.
  */
 public final class MobMoveJudge {
-	/** The longest step of its own on top of the way it was already making; a gallop with haste is about one block. */
+	/** A gallop with haste is about one block a step, and nothing falls faster than four. */
 	private static final double LONGEST_STEP_BLOCKS = 4.0D;
 	private static final double LONGEST_SHOVED_STEP_BLOCKS = 10.0D;
+	/** All steps of one tick together, also when several come late: as far as vanilla lets a ridden vehicle go in one. */
+	private static final double LONGEST_WAY_PER_TICK_BLOCKS = 10.0D;
 	private static final int SHOVE_TICKS = 40;
 	// as vanilla judges the steps of a ridden vehicle, but not blind to walking up through a ceiling
 	private static final double TOUCH_SLACK_BLOCKS = 0.0625D;
@@ -35,6 +39,14 @@ public final class MobMoveJudge {
 	private static final double UPRIGHT_SLACK_BLOCKS = 0.5D;
 	private static final double RANGE_SLACK_BLOCKS = 0.5D;
 	private static final double CARRIED_SLACK_BLOCKS = 0.05D;
+	/** So many steps of a body that cannot act may come late at once, as many as vanilla allows a player. */
+	private static final int MOST_LATE_STEPS = 5;
+	// how vanilla sees that a player hovers, and for how long it lets them
+	private static final double HOVERS_ABOVE_BLOCKS_PER_TICK = -0.03125D;
+	private static final double GROUND_WITHIN_BLOCKS = 0.55D;
+	private static final double LONGEST_HOVER_TICKS = 80.0D;
+	private static final double PLAYER_GRAVITY = 0.08D;
+	private static final double WEIGHTLESS_GRAVITY = 1.0E-5D;
 	/** Found further than this from where the last step left it, the server has put the body somewhere else. */
 	private static final double PUT_ELSEWHERE_BLOCKS = 1.0D;
 
@@ -42,24 +54,70 @@ public final class MobMoveJudge {
 	private int shovedTicks;
 	private int lastBodyId;
 	private Vec3 lastPlace;
+	/** Where the last tick found the body, or where the server put it since then. */
+	private Vec3 tickPlace;
 	private boolean clientKnowsPlace = true;
+	// how fast a body that cannot act still slides and rises: by itself it only gets slower
+	private double carriedSlideBlocks;
+	private double carriedRiseBlocks;
+	private int carriedStepsLeft = MOST_LATE_STEPS;
+	private int hoverTicks;
 
 	MobMoveJudge(SteeredMob steered) {
 		this.steered = steered;
 		Mob body = steered.movingBody();
 		this.lastBodyId = body.getId();
 		this.lastPlace = body.position();
+		this.tickPlace = lastPlace;
 	}
 
 	void tick() {
+		Mob body = steered.movingBody();
 		if (shovedTicks > 0) {
 			shovedTicks--;
+		}
+		hoverTicks = hovers(body) ? hoverTicks + 1 : 0;
+		tickPlace = body.position();
+		carriedStepsLeft = Math.min(carriedStepsLeft + 1, MOST_LATE_STEPS);
+		if (mayAct()) {
+			carry(body.getDeltaMovement());
 		}
 	}
 
 	/** Somebody pushed the body: for a while its steps may be as long as a hard blow makes them. */
 	public void expectShovedSteps() {
 		shovedTicks = SHOVE_TICKS;
+		carry(steered.movingBody().getDeltaMovement());
+	}
+
+	private void carry(Vec3 motionPerTick) {
+		carriedSlideBlocks = motionPerTick.horizontalDistance();
+		carriedRiseBlocks = Math.max(motionPerTick.y, 0.0D);
+	}
+
+	/** Whether the body hangs in the air for longer than vanilla lets a player: its client keeps it from falling. */
+	boolean hoversTooLong() {
+		double gravity = steered.movingBody().getGravity();
+		return gravity >= WEIGHTLESS_GRAVITY && hoverTicks > LONGEST_HOVER_TICKS * Math.max(PLAYER_GRAVITY / gravity, 1.0D);
+	}
+
+	/**
+	 * As vanilla sees it in a player, but in every tick, also while its client says nothing: it did not sink since the last
+	 * one, and there is nothing to stand on, to climb or to swim in.
+	 */
+	private boolean hovers(Mob body) {
+		if (body.getY() - tickPlace.y < HOVERS_ABOVE_BLOCKS_PER_TICK || steered.gaitOf(body) == Gait.FLIES || isHeldUp(body)) {
+			return false;
+		}
+		AABB around = body.getBoundingBox().inflate(TOUCH_SLACK_BLOCKS).expandTowards(0.0D, -GROUND_WITHIN_BLOCKS, 0.0D);
+		return body.level().getBlockStates(around).allMatch(BlockState::isAir)
+				&& body.level().getEntityCollisions(body, around).isEmpty();
+	}
+
+	/** Something else than its guide holds it up, or this server lets everybody hang there. */
+	private boolean isHeldUp(Mob body) {
+		return shovedTicks > 0 || !steered.isFree() || body.isPassenger() || body.hasEffect(MobEffects.LEVITATION)
+				|| ((ServerLevel) body.level()).getServer().isFlightAllowed();
 	}
 
 	public void judge(ServerPlayer player, ClMobControlMovementPacket step) {
@@ -87,24 +145,33 @@ public final class MobMoveJudge {
 			return;
 		}
 		boolean putElsewhere = body.position().distanceToSqr(lastPlace) > PUT_ELSEWHERE_BLOCKS * PUT_ELSEWHERE_BLOCKS;
-		if (!clientKnowsPlace || lastBodyId != body.getId() || putElsewhere
-				|| !mayMake(mob, body, step.position().subtract(body.position())) || !take(body, step)) {
+		Vec3 way = step.position().subtract(body.position());
+		if (!clientKnowsPlace || lastBodyId != body.getId() || putElsewhere) {
 			clientKnowsPlace = true;
 			lastBodyId = body.getId();
+			// only here: after a refused step the way of this tick goes on from where it began
+			tickPlace = body.position();
 			tellPlace(player, body);
+		}
+		else if (steered.isGrabbed() || !mayAct() && !isCarried(way) || !take(body, step)) {
+			tellPlace(player, body);
+		}
+		else if (!mayAct()) {
+			carriedStepsLeft--;
+			carriedSlideBlocks = Math.min(carriedSlideBlocks, way.horizontalDistance());
+			carriedRiseBlocks = Math.min(carriedRiseBlocks, Math.max(way.y, 0.0D));
 		}
 		lastPlace = body.position();
 	}
 
-	private boolean mayMake(Mob mob, Mob body, Vec3 way) {
-		return !steered.isGrabbed() && (steered.canAct() && !MobAiPause.isPaused(mob) || onlyCarriesOn(body, way));
+	private boolean mayAct() {
+		return steered.canAct() && !MobAiPause.isPaused(steered.mob());
 	}
 
 	// what cannot act still falls, slides and is knocked about
-	private static boolean onlyCarriesOn(Mob body, Vec3 way) {
-		Vec3 motion = body.getDeltaMovement();
-		return way.horizontalDistance() <= motion.horizontalDistance() + CARRIED_SLACK_BLOCKS
-				&& way.y <= Math.max(motion.y, 0.0D) + CARRIED_SLACK_BLOCKS;
+	private boolean isCarried(Vec3 way) {
+		return carriedStepsLeft > 0 && way.horizontalDistance() <= carriedSlideBlocks + CARRIED_SLACK_BLOCKS
+				&& way.y <= carriedRiseBlocks + CARRIED_SLACK_BLOCKS;
 	}
 
 	private boolean take(Mob body, ClMobControlMovementPacket step) {
@@ -112,7 +179,7 @@ public final class MobMoveJudge {
 		Vec3 from = body.position();
 		Vec3 to = step.position();
 		Vec3 way = to.subtract(from);
-		if (isTooFast(way.lengthSqr(), body.getDeltaMovement().lengthSqr(), shovedTicks > 0)
+		if (isTooFast(way.lengthSqr(), to.distanceToSqr(tickPlace), shovedTicks > 0)
 				|| !level.isPositionEntityTicking(BlockPos.containing(to)) || leadsOutOfRange(from, to)) {
 			return false;
 		}
@@ -151,10 +218,15 @@ public final class MobMoveJudge {
 		return true;
 	}
 
-	/** Both in blocks squared a tick; what already carried the body does not count against its step. */
-	public static boolean isTooFast(double waySq, double motionSq, boolean shoved) {
+	/**
+	 * What carries the body already gives it no longer steps: each one taken would allow a longer one after it.
+	 *
+	 * @param stepSq    the step, in blocks squared
+	 * @param tickWaySq from where the tick found the body to the end of this step, in blocks squared
+	 */
+	public static boolean isTooFast(double stepSq, double tickWaySq, boolean shoved) {
 		double longest = shoved ? LONGEST_SHOVED_STEP_BLOCKS : LONGEST_STEP_BLOCKS;
-		return waySq - motionSq > longest * longest;
+		return stepSq > longest * longest || tickWaySq > LONGEST_WAY_PER_TICK_BLOCKS * LONGEST_WAY_PER_TICK_BLOCKS;
 	}
 
 	private static boolean missed(Vec3 gap) {

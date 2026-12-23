@@ -145,7 +145,7 @@ public final class HierophantPuppetStateGameTests {
 					somebody.setGameMode(GameType.CREATIVE);
 					scene.assertRefused(somebody, "puppet_no_body");
 					somebody.setGameMode(GameType.SURVIVAL);
-					scene.ground.team("friends", false, scene.user, somebody);
+					scene.ground.team("friends", true, scene.user, somebody);
 					scene.assertRefused(somebody, "puppet_no_foe");
 					helper.assertTrue(scene.power.getStamina() >= stamina, "A refusal cost stamina");
 				}).thenSucceed();

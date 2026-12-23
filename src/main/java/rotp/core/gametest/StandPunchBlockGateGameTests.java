@@ -44,6 +44,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.AdventureModePredicate;
 import net.minecraft.world.item.ItemStack;
@@ -256,6 +257,8 @@ public final class StandPunchBlockGateGameTests {
 			f.place(wall, Blocks.STONE.defaultBlockState());
 			f.place(pane, Blocks.GLASS.defaultBlockState());
 			f.place(shelf, Blocks.AIR.defaultBlockState());
+			ArmorStand armour = new ArmorStand(helper.getLevel(), wall.getX() + 1.5D, wall.getY() - 1.0D, wall.getZ() - 0.5D);
+			helper.getLevel().addFreshEntity(armour);
 
 			f.hold(new ItemStack(Items.COBBLESTONE, 2));
 			f.clickTopOf(wall);
@@ -285,6 +288,12 @@ public final class StandPunchBlockGateGameTests {
 			helper.assertTrue(f.is(pane, Blocks.AIR) && f.is(wall, Blocks.STONE) && f.is(shelf, Blocks.COBBLESTONE),
 					"The blast of a heavy punch must take the glass and leave the rest; pane " + f.level().getBlockState(pane)
 							+ ", wall " + f.level().getBlockState(wall) + ", above it " + f.level().getBlockState(shelf));
+
+			helper.assertTrue(armour.isAlive(), "The blast of an adventurer's Stand broke an armour stand");
+			f.setBreakBlocks(false);
+			f.user.setGameMode(GameType.SURVIVAL);
+			f.punchHard(wall);
+			helper.assertTrue(!armour.isAlive(), "In Survival mode the same blast must break it");
 		}
 		helper.getLevel().getEntitiesOfClass(Entity.class, new AABB(wall).inflate(16.0D),
 				entity -> entity instanceof ItemEntity || entity instanceof BlockShardEntity).forEach(Entity::discard);

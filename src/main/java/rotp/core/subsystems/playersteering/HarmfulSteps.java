@@ -1,5 +1,7 @@
 package rotp.core.subsystems.playersteering;
 
+import javax.annotation.Nullable;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.tags.EntityTypeTags;
@@ -10,8 +12,10 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.PointedDripstoneBlock;
 import net.minecraft.world.level.block.Portal;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.DripstoneThickness;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.pathfinder.PathType;
@@ -21,9 +25,10 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 /**
- * Whether a step leads a body that somebody else walks into harm: down a fall it does not survive, into lava, fire or
- * anything else that hurts to touch, through a portal into another world, or, for a mind that minds it, into water too deep
- * to stand in. Where the body is in it already, no step is worse. Reads the level and changes nothing; either side.
+ * Whether a step leads a body that somebody else walks into harm: down a fall it does not survive or onto a stalagmite that
+ * hurts it, into lava, fire or anything else that hurts to touch, through a portal into another world, or, for a mind that
+ * minds it, into water too deep to stand in. Where the body is in it already, no step is worse. Reads the level and changes
+ * nothing; either side.
  */
 public final class HarmfulSteps {
 	private static final double SAMPLE_BLOCKS = 0.25D;
@@ -39,11 +44,16 @@ public final class HarmfulSteps {
 	private static final double AT_REST_BLOCKS_PER_TICK = 0.03D;
 	private static final double SKIN_BLOCKS = 1.0E-3D;
 	private static final double SOLE_BLOCKS = 0.05D;
+	/** A stalagmite makes a fall count this much deeper, and hurt this many times as much (PointedDripstoneBlock.fallOn). */
+	private static final double STALAGMITE_EXTRA_BLOCKS = 2.0D;
+	private static final double STALAGMITE_HURT_FACTOR = 2.0D;
 
 	private final Player body;
 	private final Level level;
 	private final boolean avoidsWater;
 	private final double survivedFallBlocks;
+	/** From here on down, what it has fallen already taken off; below 0 once every landing hurts. */
+	private final double harmlessFallBlocks;
 	private final boolean hurtsHere;
 	private final boolean fallsHere;
 
@@ -52,6 +62,7 @@ public final class HarmfulSteps {
 		this.level = body.level();
 		this.avoidsWater = avoidsWater && !body.isInWater();
 		this.survivedFallBlocks = survivedFall(body);
+		this.harmlessFallBlocks = body.getAttributeValue(Attributes.SAFE_FALL_DISTANCE) - body.fallDistance;
 		this.hurtsHere = touchesHarm(standing);
 		this.fallsHere = comesDown(standing) == Landing.DEADLY;
 	}
@@ -148,9 +159,14 @@ public final class HarmfulSteps {
 	private Landing comesDown(AABB there) {
 		double look = Math.min(survivedFallBlocks, DEEPEST_LOOK_BLOCKS);
 		double ground = Double.NEGATIVE_INFINITY;
+		VoxelShape carrying = null;
 		for (VoxelShape shape : level.getBlockCollisions(body,
 				new AABB(there.minX, there.minY - look, there.minZ, there.maxX, there.minY, there.maxZ))) {
-			ground = Math.max(ground, Math.min(shape.max(Direction.Axis.Y), there.minY));
+			double top = Math.min(shape.max(Direction.Axis.Y), there.minY);
+			if (top > ground) {
+				ground = top;
+				carrying = shape;
+			}
 		}
 		int lowest = Mth.floor(Math.max(ground, there.minY - look));
 		for (int y = Mth.floor(there.minY); y >= lowest; y--) {
@@ -168,7 +184,26 @@ public final class HarmfulSteps {
 		if (ground == Double.NEGATIVE_INFINITY) {
 			return survivedFallBlocks == Double.POSITIVE_INFINITY && !isOverTheVoid(there) ? Landing.SAFE : Landing.DEADLY;
 		}
-		return touchesHarm(there.move(0.0D, ground + SKIN_BLOCKS - there.minY, 0.0D)) ? Landing.HURTS : Landing.SAFE;
+		if (touchesHarm(there.move(0.0D, ground + SKIN_BLOCKS - there.minY, 0.0D))) {
+			return Landing.HURTS;
+		}
+		return isStalagmite(carrying) ? onStalagmite(there.minY - ground) : Landing.SAFE;
+	}
+
+	private boolean isStalagmite(@Nullable VoxelShape carrying) {
+		BlockState state = carrying != null ? level.getBlockState(BlockPos.containing(carrying.bounds().getCenter())) : null;
+		return state != null && state.getBlock() instanceof PointedDripstoneBlock
+				&& state.getValue(PointedDripstoneBlock.TIP_DIRECTION) == Direction.UP
+				&& state.getValue(PointedDripstoneBlock.THICKNESS) == DripstoneThickness.TIP;
+	}
+
+	private Landing onStalagmite(double fallBlocks) {
+		double unhurtBlocks = harmlessFallBlocks - STALAGMITE_EXTRA_BLOCKS;
+		if (survivedFallBlocks == Double.POSITIVE_INFINITY || fallBlocks <= unhurtBlocks) {
+			return Landing.SAFE;
+		}
+		double hurtingBlocks = (survivedFallBlocks - harmlessFallBlocks) / STALAGMITE_HURT_FACTOR;
+		return fallBlocks > unhurtBlocks + hurtingBlocks ? Landing.DEADLY : Landing.HURTS;
 	}
 
 	/** No block in any column under the body: however lightly it falls, it ends below the world. */

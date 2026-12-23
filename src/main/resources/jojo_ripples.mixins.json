@@ -129,6 +129,8 @@
 	"container.ContainerMenuInvoker",
 	"container.LivingEntityHandSwapSyncFixCrutch",
 	"container.open_as_non_player.ContainerMenuMixin",
+	"container.open_as_non_player.MenuGivesToPlayerMixin",
+	"container.open_as_non_player.RecipeBookMenuMixin",
 	"container.open_as_non_player.ValidCheckChestInventory",
     "crafting.CraftingMenuMixin",
     "crafting.CraftingResultSlotTakeMixin",

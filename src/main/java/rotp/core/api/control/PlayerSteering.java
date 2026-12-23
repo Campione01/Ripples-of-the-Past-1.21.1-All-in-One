@@ -281,8 +281,8 @@ public final class PlayerSteering {
 
 		/**
 		 * What the mind wants from now on, in place of the wish before; it counts for {@link #WISH_TICKS}. A step over a
-		 * deadly drop, into lava, into fire or into a portal is left out, and a body that glides on wings is left to its
-		 * player. While the hold is paused the wish waits.
+		 * deadly drop, down onto stalagmites that hurt, into lava, into fire or into a portal is left out, and a body that
+		 * glides on wings is left to its player. While the hold is paused the wish waits.
 		 *
 		 * @return false when the hold is over and nothing was passed on
 		 * @throws IllegalArgumentException if a share is above {@link Claim#maxShare}

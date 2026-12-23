@@ -21,9 +21,9 @@ public final class MobControlPayloadContractSmokeTest {
 				"legal controlled-mob position and rotation must be accepted");
 		check(legal.onGround() && legal.keys().equals(keys),
 				"the held keys and the ground must arrive as they were sent");
-		check(!MobMoveJudge.isTooFast(4.0D, 0.0D, false),
+		check(!MobMoveJudge.isTooFast(4.0D, 4.0D, false),
 				"normal controlled-mob movement must be accepted");
-		check(!MobMoveJudge.isTooFast(16.0D, 0.0D, false) && !MobMoveJudge.isTooFast(100.0D, 0.0D, true),
+		check(!MobMoveJudge.isTooFast(16.0D, 100.0D, false) && !MobMoveJudge.isTooFast(100.0D, 100.0D, true),
 				"movement exactly at the accepted threshold must remain valid");
 
 		ClMobControlMovementPacket nonFinite =
@@ -36,8 +36,10 @@ public final class MobControlPayloadContractSmokeTest {
 						0.0F, 0.0F, false, SteeringKeys.NONE);
 		check(ClMobControlMovementPacket.Handler.isInvalid(outsideWorld),
 				"controlled-mob position outside the world boundary must be rejected");
-		check(MobMoveJudge.isTooFast(16.01D, 0.0D, false) && MobMoveJudge.isTooFast(100.01D, 0.0D, true),
+		check(MobMoveJudge.isTooFast(16.01D, 16.01D, false) && MobMoveJudge.isTooFast(100.01D, 100.01D, true),
 				"controlled-mob teleport above the movement threshold must be rejected");
+		check(MobMoveJudge.isTooFast(4.0D, 100.01D, false) && MobMoveJudge.isTooFast(4.0D, 100.01D, true),
+				"small controlled-mob steps must not add up to a teleport within one tick");
 
 		BlockHitResult target = BlockHitResult.miss(
 				Vec3.ZERO, Direction.UP, BlockPos.ZERO);

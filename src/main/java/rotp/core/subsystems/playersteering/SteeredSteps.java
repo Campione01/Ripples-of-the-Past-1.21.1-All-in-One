@@ -89,9 +89,11 @@ public final class SteeredSteps {
 		// jump and sneak together are the key of the body's own leap
 		boolean sneak = wish.sneak() && !wish.jump();
 		boolean sprint = wish.sprint() && !sneak && forward >= RUNNING_FORWARD && canRun(body);
+		// with its sprint key locked down the body runs on while its guide only walks
+		Gait leap = sprint || body.isSprinting() ? Gait.RUNNING_JUMP : Gait.JUMP;
 		// in mid-air the key would open the body's wings
 		boolean jump = wish.jump() && (body.isInWater() || body.isInLava() || body.onClimbable() || body.onGround()
-				&& !HarmfulSteps.isHarmful(body, way, sprint ? Gait.RUNNING_JUMP : Gait.JUMP, avoidsWater));
+				&& !HarmfulSteps.isHarmful(body, way, leap, avoidsWater));
 		float slowed = body.isCrouching() || body.isVisuallyCrawling() ? (float) body.getAttributeValue(Attributes.SNEAKING_SPEED) : 1.0F;
 		return new Walk(forward * slowed, left * slowed, jump, sneak, sprint);
 	}
