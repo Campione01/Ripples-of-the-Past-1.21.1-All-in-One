@@ -7,8 +7,10 @@ import java.util.function.Function;
 import javax.annotation.Nullable;
 
 import rotp.core.PacketsRegister.PacketOGHandler;
+import rotp.core.api.control.PlayerSteering;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.stands.hierophant.HierophantPuppetAbility;
+import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.network.c2s.ClAbilityInputPacket;
 import rotp.core.network.s2c.TrDirectEntityPosPacket;
 import rotp.core.powersystem.ability.Ability;
@@ -17,8 +19,13 @@ import rotp.core.powersystem.ability.input.AbilityInput;
 import rotp.core.powersystem.ability.input.AbilityInput.InputEventType;
 import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
 import rotp.core.powersystem.ability.input.InputKeyId;
+import rotp.core.powersystem.entityaction.EntityActionInstance;
+import rotp.core.powersystem.entityaction.LivingComponentAction;
+import rotp.core.powersystem.entityaction.netcode.SyncType;
+import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.entity_grab.LivingComponentGrab;
 import rotp.core.subsystems.entity_possessionv2.LivingComponentPossession;
 import rotp.core.subsystems.entity_puppetcontrol.EntityComponentController;
 import rotp.core.subsystems.entity_puppetcontrol.SteeringKeys;
@@ -26,9 +33,13 @@ import rotp.core.subsystems.entity_puppetcontrol.client.mob.ClControlledMobComma
 import rotp.core.subsystems.entity_puppetcontrol.client.mob.ClMobControlMovementPacket;
 import rotp.core.subsystems.entity_puppetcontrol.mob.MobCommand;
 import rotp.core.subsystems.entity_puppetcontrol.mob.SteeredMob;
+import rotp.core.subsystems.entity_puppetcontrol.player.SteeredPlayer;
+import rotp.core.subsystems.entity_puppetcontrol.player.SteeredPlayerKeysPacket;
+import rotp.core.subsystems.entity_puppetcontrol.player.SteeredPlayerKeysPacket.Button;
 import rotp.core.subsystems.target.ActionTarget;
 
 import io.netty.buffer.Unpooled;
+import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -49,8 +60,8 @@ import net.minecraft.world.scores.Team;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 /**
- * Hierophant Green and its user on a ground of their own, with what their client does: it presses the keys, simulates the
- * body with the ones held and reports every step with the real packet.
+ * Hierophant Green and its user on a ground of their own, with what their client does: it presses the keys, simulates a
+ * creature's body with the ones held and reports every step with the real packet, or says what it wants of a player's.
  */
 final class PuppetScene {
 	private static final short PUPPET_KEY = InputKeyId.keyboardMouse(0, 'P');
@@ -98,14 +109,29 @@ final class PuppetScene {
 		AbilityInput.keyRelease(MANUAL_KEY, user);
 	}
 
+	/** The press at this body is refused with this text, and nothing has begun. */
+	void assertRefused(@Nullable LivingEntity aimed, String textKey) {
+		user.actionBar.clear();
+		pressPuppetKey(aimed);
+		EntityActionInstance action = LivingComponentAction.getComponent(hierophant()).getAction();
+		helper.assertTrue(user.lastToldKey("jojo.message.action_condition." + textKey) && action == null
+				&& !HierophantPuppetAbility.hasPuppetUnderControl(power), "The press at " + aimed + " must be refused with "
+						+ textKey + "; told " + user.actionBar + ", action " + action);
+	}
+
 	/** Goes into this body by the key; what follows happens inside, where the body stands now. */
-	GameTestSequence goInto(Mob body) {
+	GameTestSequence goInto(LivingEntity body) {
+		return goInto(helper.startSequence(), body);
+	}
+
+	GameTestSequence goInto(GameTestSequence before, LivingEntity body) {
 		Vec3 place = body.position();
-		// a zombie would come for them first
-		user.getAbilities().invulnerable = true;
-		return helper.startSequence().thenWaitUntil(() -> {
+		return before.thenWaitUntil(() -> {
+			// a zombie would come for them first
+			user.getAbilities().invulnerable = true;
 			keepAt(body, place);
-			helper.assertTrue(hierophant().summonLockTicks <= 0, "Fixture: the summon goes on");
+			helper.assertTrue(hierophant().summonLockTicks <= 0 && !hierophant().isBeingRetracted(),
+					"Fixture: Hierophant Green is not ready");
 		}).thenExecute(() -> pressPuppetKey(body)).thenWaitUntil(() -> {
 			keepAt(body, place);
 			helper.assertTrue(isInside(body),
@@ -113,7 +139,7 @@ final class PuppetScene {
 		}).thenExecute(() -> user.getAbilities().invulnerable = false);
 	}
 
-	private void keepAt(Mob body, Vec3 place) {
+	private void keepAt(LivingEntity body, Vec3 place) {
 		if (!isInside(body)) {
 			body.setDeltaMovement(Vec3.ZERO);
 			body.moveTo(place.x, place.y, place.z);
@@ -130,21 +156,53 @@ final class PuppetScene {
 	}
 
 	boolean isSteered(LivingEntity body) {
-		return EntityComponentController.getControlTarget(user) == body && SteeredMob.of(body) != null
-				&& SteeredMob.of(body).guide() == user;
+		return EntityComponentController.getControlTarget(user) == body && guideOf(body) == user;
+	}
+
+	@Nullable
+	private static LivingEntity guideOf(LivingEntity body) {
+		SteeredMob creature = SteeredMob.of(body);
+		SteeredPlayer player = SteeredPlayer.of(body);
+		return creature != null ? creature.guide() : player != null ? player.guide() : null;
+	}
+
+	/** One tick of the user's client while they look out of another player: where they look, what they press, whom they see. */
+	void want(float yRotDegrees, float xRotDegrees, SteeringKeys keys, Button left, Button right, @Nullable LivingEntity aimed) {
+		send(user, new SteeredPlayerKeysPacket(yRotDegrees, xRotDegrees, keys, left, right,
+				aimed != null ? aimed.getId() : SteeredPlayerKeysPacket.NOBODY), SteeredPlayerKeysPacket.Handler::new);
+	}
+
+	/** Somebody's Star Platinum takes hold of this body and has Hierophant Green in its hand. */
+	void pullItOutOf(LivingEntity body) {
+		CreatureScene.TestPlayer rescuer = ground.player("Rescuer", body.position().add(3.0D, 0.0D, 0.0D));
+		StandPower rescue = ground.stand(rescuer, JojoMod.resLoc("star_platinum"), true);
+		StandEntity stand = rescue.getSummonedStandEntity();
+		StandEntity hierophant = hierophant();
+		stand.moveTo(body.getX(), body.getY(), body.getZ() - 1.5D);
+		stand.lookAt(EntityAnchorArgument.Anchor.EYES, body.getBoundingBox().getCenter());
+		stand.setYHeadRot(stand.getYRot());
+		EntityActionInstance grab = ((EntityActionType) rescue.getAbility("grab"))
+				.initActionOnAbilityUse(ground.level, rescuer, stand, null);
+		LivingComponentAction.getComponent(stand).setAction(grab, rescuer, SyncType.NO_SYNC);
+		grab.actionPerformStart();
+		LivingEntity held = LivingComponentGrab.getEntityGrabbedBy(stand);
+		ground.onClose(() -> stand.getData(ModDataAttachmentTypes.LIVING_GRAB.get()).setGrabTarget(null));
+		helper.assertTrue(held == hierophant && hierophant.isAlive(),
+				"Star Platinum must hold Hierophant Green, not the body; it holds " + held);
 	}
 
 	/** Nothing of the puppet is left on the body and Hierophant Green; its user steers only {@code inHand}, null for nobody. */
 	void assertReleased(LivingEntity body, @Nullable StandEntity hierophant, @Nullable LivingEntity inHand, String way) {
 		boolean hidden = hierophant != null && LivingComponentPossession.getEntityPossessedBy(hierophant) != null;
 		var inside = LivingComponentPossession.getEntitiesPossessing(body);
+		PlayerSteering.View hold = body instanceof ServerPlayer player ? PlayerSteering.view(player) : null;
 		helper.assertTrue(!HierophantPuppetAbility.hasPuppetUnderControl(power) && !hidden
 				&& (inside == null || inside.isEmpty()) && EntityComponentController.getControlTarget(user) == inHand
-				&& EntityComponentController.getCurrentController(body) == null && SteeredMob.of(body) == null,
+				&& EntityComponentController.getCurrentController(body) == null && guideOf(body) == null && hold == null,
 				way + " must release all of it; still there: puppet " + HierophantPuppetAbility.hasPuppetUnderControl(power)
 						+ ", hidden " + hidden + ", in the body " + inside + ", user steers "
 						+ EntityComponentController.getControlTarget(user) + " and not " + inHand + ", body steered by "
-						+ EntityComponentController.getCurrentController(body));
+						+ EntityComponentController.getCurrentController(body) + ", held " + hold);
 	}
 
 	/** The user's client from now on: it has the body it simulates and the keys its player holds. */

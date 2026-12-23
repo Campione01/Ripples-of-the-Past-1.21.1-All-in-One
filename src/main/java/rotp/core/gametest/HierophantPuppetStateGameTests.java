@@ -1,20 +1,14 @@
 package rotp.core.gametest;
 
+import java.util.List;
 import java.util.function.BiConsumer;
 
+import rotp.core.JojoModConfig;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.stands.hierophant.HierophantPuppetAbility;
-import rotp.core.init.ModDataAttachmentTypes;
-import rotp.core.powersystem.entityaction.EntityActionInstance;
-import rotp.core.powersystem.entityaction.LivingComponentAction;
-import rotp.core.powersystem.entityaction.netcode.SyncType;
-import rotp.core.powersystem.entityaction.type.EntityActionType;
-import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
-import rotp.core.subsystems.entity_grab.LivingComponentGrab;
 import rotp.core.subsystems.entity_puppetcontrol.mob.SteeredMob;
 
-import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.entity.Entity;
@@ -24,6 +18,7 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameType;
+import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -78,24 +73,9 @@ public final class HierophantPuppetStateGameTests {
 
 	@GameTest(template = "empty", timeoutTicks = 140)
 	public static void anotherStandsGripPullsItOutByTheMouth(GameTestHelper helper) {
-		leaves(helper, 406, "Another Stand's grip", "driven_out", false, (scene, cow) -> {
-			CreatureScene.TestPlayer rescuer = scene.ground.player("Rescuer", cow.position().add(3.0D, 0.0D, 0.0D));
-			StandPower power = scene.ground.stand(rescuer, JojoMod.resLoc("star_platinum"), true);
-			StandEntity stand = power.getSummonedStandEntity();
-			StandEntity hierophant = scene.hierophant();
-			stand.moveTo(cow.getX(), cow.getY(), cow.getZ() - 1.5D);
-			stand.lookAt(EntityAnchorArgument.Anchor.EYES, cow.getBoundingBox().getCenter());
-			stand.setYHeadRot(stand.getYRot());
-			EntityActionInstance grab = ((EntityActionType) power.getAbility("grab"))
-					.initActionOnAbilityUse(helper.getLevel(), rescuer, stand, null);
-			LivingComponentAction.getComponent(stand).setAction(grab, rescuer, SyncType.NO_SYNC);
-			grab.actionPerformStart();
-			LivingEntity held = LivingComponentGrab.getEntityGrabbedBy(stand);
-			scene.ground.onClose(() -> stand.getData(ModDataAttachmentTypes.LIVING_GRAB.get()).setGrabTarget(null));
-			helper.assertTrue(held == hierophant && hierophant.isAlive(),
-					"Star Platinum must hold Hierophant Green, not the cow; it holds " + held);
-		}, (scene, cow) -> helper.assertTrue(cow.getHealth() == cow.getMaxHealth() - TEAR_DAMAGE,
-				"Pulled out by force, Hierophant Green tears the cow for " + TEAR_DAMAGE + "; it has " + cow.getHealth()));
+		leaves(helper, 406, "Another Stand's grip", "driven_out", false, (scene, cow) -> scene.pullItOutOf(cow),
+				(scene, cow) -> helper.assertTrue(cow.getHealth() == cow.getMaxHealth() - TEAR_DAMAGE,
+						"Pulled out by force, Hierophant Green tears the cow for " + TEAR_DAMAGE + "; it has " + cow.getHealth()));
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 140)
@@ -128,28 +108,41 @@ public final class HierophantPuppetStateGameTests {
 		Mob pet = scene.ground.tamed(EntityType.WOLF, owner, scene.ground.at(0, 5), true);
 		Mob far = scene.ground.mob(EntityType.COW, scene.ground.at(0, 13), true);
 		LivingEntity armour = scene.ground.entity(EntityType.ARMOR_STAND, scene.ground.at(2, -3));
+		CreatureScene.TestPlayer somebody = scene.ground.player("Somebody", scene.ground.at(-3, -2));
+		SteeredPlayerClient.of(somebody);
 		float stamina = scene.power.getStamina();
 		helper.startSequence()
 				.thenWaitUntil(() -> helper.assertTrue(scene.hierophant().summonLockTicks <= 0, "Fixture: the summon goes on"))
 				.thenExecute(() -> {
-					refused(scene, null, "puppet_nobody");
-					refused(scene, armour, "puppet_no_body");
-					refused(scene, ridden, "puppet_ridden");
-					refused(scene, boss, "puppet_strong_will");
-					refused(scene, pet, "puppet_not_yours");
-					refused(scene, far, "target_too_far");
+					scene.assertRefused(null, "puppet_nobody");
+					scene.assertRefused(armour, "puppet_no_body");
+					scene.assertRefused(ridden, "puppet_ridden");
+					scene.assertRefused(boss, "puppet_strong_will");
+					scene.assertRefused(pet, "puppet_not_yours");
+					scene.assertRefused(far, "target_too_far");
+					scene.assertRefused(somebody, "puppet_no_foe");
+					scene.user.pvp = true;
+					withPlayersLeftAlone(() -> scene.assertRefused(somebody, "puppet_no_players"));
+					somebody.setGameMode(GameType.CREATIVE);
+					scene.assertRefused(somebody, "puppet_no_body");
+					somebody.setGameMode(GameType.SURVIVAL);
+					scene.ground.team("friends", false, scene.user, somebody);
+					scene.assertRefused(somebody, "puppet_no_foe");
 					helper.assertTrue(scene.power.getStamina() >= stamina, "A refusal cost stamina");
 				}).thenSucceed();
 	}
 
-	private static void refused(PuppetScene scene, LivingEntity aimed, String textKey) {
-		scene.user.actionBar.clear();
-		scene.pressPuppetKey(aimed);
-		scene.helper.assertTrue(scene.user.lastToldKey("jojo.message.action_condition." + textKey)
-				&& LivingComponentAction.getComponent(scene.hierophant()).getAction() == null
-				&& !HierophantPuppetAbility.hasPuppetUnderControl(scene.power),
-				"The press at " + aimed + " must be refused with " + textKey + "; told " + scene.user.actionBar + ", action "
-						+ LivingComponentAction.getComponent(scene.hierophant()).getAction());
+	private static void withPlayersLeftAlone(Runnable test) {
+		ModConfigSpec.ConfigValue<Boolean> onPlayers =
+				JojoModConfig.COMMON_SPEC.getValues().get(List.of("Stand settings", "puppetOnPlayers"));
+		boolean before = onPlayers.get();
+		onPlayers.set(false);
+		try {
+			test.run();
+		}
+		finally {
+			onPlayers.set(before);
+		}
 	}
 
 	private static void leaves(GameTestHelper helper, int lane, String way, String told, boolean staysInHand,
