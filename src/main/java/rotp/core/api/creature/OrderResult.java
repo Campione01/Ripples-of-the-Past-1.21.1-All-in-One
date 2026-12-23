@@ -20,7 +20,9 @@ public record OrderResult(int ordered, @Nullable String refusalKey) {
 		return refusalKey == null && ordered > 0;
 	}
 
+	/** Why the order was refused, for the player who gave it; null when it was given: the creatures show that. */
+	@Nullable
 	public Component message() {
-		return refusalKey != null ? Component.translatable(refusalKey) : Component.translatable("jojo_ripples.order.ordered", ordered);
+		return refusalKey != null ? Component.translatable(refusalKey) : null;
 	}
 }

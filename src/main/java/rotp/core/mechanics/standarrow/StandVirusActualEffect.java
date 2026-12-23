@@ -458,8 +458,8 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 	}
 
 	private void tellCocoVirusResult(LivingEntity target, boolean gaveStand) {
-		if (isCocoArrowVirus(target)) {
-			tellCocoVirusShooter(target, gaveStand ? "awakened" : (target.isAlive() ? "not_chosen" : "died"));
+		if (isCocoArrowVirus(target) && (gaveStand || target.isAlive())) {
+			tellCocoVirusShooter(target, gaveStand ? "awakened" : "not_chosen");
 		}
 	}
 

@@ -618,11 +618,10 @@ public final class GoldExperienceLifeformRosterGameTests {
 		rows.add(new Row(UUID.randomUUID(), null, null, Component.empty(), null, null, -1, 9000L, false, Place.UNLOADED));
 		RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess(), ConnectionType.NEOFORGE);
 		try {
-			TrGELifeformRosterPacket sent = new TrGELifeformRosterPacket(rows, Answer.REVERTED, Component.literal("Bessie"));
+			TrGELifeformRosterPacket sent = new TrGELifeformRosterPacket(rows, Answer.REVERTED);
 			TrGELifeformRosterPacket.Handler.STREAM_CODEC.encode(buf, sent);
 			TrGELifeformRosterPacket read = TrGELifeformRosterPacket.Handler.STREAM_CODEC.decode(buf);
-			helper.assertTrue(read.rows().equals(sent.rows()) && read.answer() == Answer.REVERTED
-					&& read.subject() != null && "Bessie".equals(read.subject().getString()) && buf.readableBytes() == 0,
+			helper.assertTrue(read.rows().equals(sent.rows()) && read.answer() == Answer.REVERTED && buf.readableBytes() == 0,
 					"GE-LIFE: the menu's rows do not cross the network whole: " + read.rows());
 		}
 		finally {

@@ -339,7 +339,7 @@ public final class LifeformBudgetRulesGameTests {
 		var row = FollowerRosters.row(owner, pig);
 		helper.assertTrue(stand.getPowerType().getId().equals(row.standId()) && row.standResolveLevel() == 2
 				&& row.geneCopyTicksLeft() == 420 && row.lifeformPoints() == 3, "The follower did not expose all four fields");
-		var packet = new TrFollowerRosterPacket(true, List.of(row), null, false);
+		var packet = new TrFollowerRosterPacket(true, List.of(row), null);
 		var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), scene.level.registryAccess());
 		try {
 			packet.write(buffer);

@@ -329,12 +329,8 @@ public class StandArrowItem extends ArrowItem implements ProjectileItem {
                 tellCocoArrowOutcome(arrowShooter.orElse(null), livingEntity, "held");
                 return false;
             }
-            int amplifier = arrowVirusLevel(level, arrowItem);
-            boolean pierced = applyStandVirusFromArrow(livingEntity, arrowItem, arrowShooter, standToGive, 600, amplifier, null, null);
-            if (pierced && amplifier < StandVirusActualEffect.MAX_VIRUS_INHIBITION) {
-                tellCocoArrowOutcome(arrowShooter.orElse(null), livingEntity, "inhibited");
-            }
-            return pierced;
+            return applyStandVirusFromArrow(livingEntity, arrowItem, arrowShooter, standToGive, 600,
+                    arrowVirusLevel(level, arrowItem), null, null);
         }
         return StandVirusMobGivers.find(livingEntity)
                 .map(match -> applyStandVirusFromArrow(

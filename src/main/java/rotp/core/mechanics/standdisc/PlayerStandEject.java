@@ -34,7 +34,7 @@ public final class PlayerStandEject {
 	private PlayerStandEject() {}
 
 	public enum Outcome {
-		EJECTED("done"),
+		EJECTED(null),
 		REPEATED(null),
 		DISABLED("disabled"),
 		DEAD(null),
@@ -51,14 +51,14 @@ public final class PlayerStandEject {
 			this.text = text;
 		}
 
-		/** What the player reads on the action bar; none for a repeat or a dead player. */
+		/** Why there is no disc, for the action bar; none when there is one, for a repeat and for a dead player. */
 		@Nullable
 		public Component message() {
 			return text != null ? Component.translatable(TEXT + text) : null;
 		}
 	}
 
-	/** The packet's answer: the request, then its message. */
+	/** The packet's answer: the request, then its refusal. */
 	public static void answer(ServerPlayer player, ResourceLocation standId) {
 		Component message = request(player, standId).message();
 		if (message != null) {

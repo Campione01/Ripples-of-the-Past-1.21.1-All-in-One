@@ -451,7 +451,9 @@ final class FollowerControls {
 		return rows.stream().map(FollowerRow::id).limit(CreatureOrders.MAX_CREATURES_PER_ORDER).toList();
 	}
 
+	/** Asks the server for something the player pressed. */
 	static void send(ClFollowerPanelPacket packet) {
+		ClientFollowerRoster.dropNotice();
 		PacketDistributor.sendToServer(packet);
 	}
 

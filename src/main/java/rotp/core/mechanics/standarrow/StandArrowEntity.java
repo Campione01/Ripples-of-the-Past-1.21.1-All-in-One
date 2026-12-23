@@ -267,11 +267,7 @@ public class StandArrowEntity extends AbstractArrow {
             return;
         }
         Entity shooter = getOwner();
-        boolean coco = target instanceof CocoJumboTurtleEntity;
         if (!target.isAlive()) {
-            if (coco) {
-                StandArrowItem.tellCocoArrowOutcome(shooter, target, "died");
-            }
             return;
         }
         StandArrowItem.onPiercedByArrow(target, getPickupItem(), level, Optional.ofNullable(shooter), awakening);
