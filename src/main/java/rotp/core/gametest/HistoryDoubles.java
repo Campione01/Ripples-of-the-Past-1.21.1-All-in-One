@@ -20,6 +20,9 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.PathfinderMob;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.EntityBlock;
@@ -69,6 +72,9 @@ public final class HistoryDoubles {
 	private static final Map<BoxFault, BlockEntityType<Box>> BOXES = new EnumMap<>(BoxFault.class);
 	private static final Map<BoxFault, Block> BOX_BLOCKS = new EnumMap<>(BoxFault.class);
 	private static final Map<CreatureFault, EntityType<Creature>> CREATURES = new EnumMap<>(CreatureFault.class);
+
+	/** Set only while a test wants every box to fail as it hears of a change beside it. */
+	static boolean failsWhenTold;
 
 	private HistoryDoubles() {}
 
@@ -155,6 +161,14 @@ public final class HistoryDoubles {
 			return new Box(fault, pos, state);
 		}
 
+		@Override
+		protected void neighborChanged(BlockState state, Level level, BlockPos pos, Block block, BlockPos from, boolean moved) {
+			if (failsWhenTold) {
+				throw fault("this box fails as it hears of a change beside it");
+			}
+			super.neighborChanged(state, level, pos, block, from, moved);
+		}
+
 		// as a chest does
 		@Override
 		protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean moved) {
@@ -227,6 +241,26 @@ public final class HistoryDoubles {
 				tank.readFromNBT(registries, tag.getCompound("fluid"));
 				energy.deserializeNBT(registries, Objects.requireNonNull(tag.get("energy")));
 			}
+		}
+	}
+
+	/** Never asks whether its box still stands there. */
+	static final class BoxMenu extends AbstractContainerMenu {
+		final Box box;
+
+		BoxMenu(Box box) {
+			super(null, 1);
+			this.box = box;
+		}
+
+		@Override
+		public ItemStack quickMoveStack(Player player, int slot) {
+			return ItemStack.EMPTY;
+		}
+
+		@Override
+		public boolean stillValid(Player player) {
+			return true;
 		}
 	}
 

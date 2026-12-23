@@ -35,6 +35,7 @@ import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.subsystems.history.HistoryRuntime;
+import rotp.core.subsystems.history.copy.Leftovers;
 import rotp.core.subsystems.history.image.ChunkImage;
 import rotp.core.subsystems.history.image.AttachmentHistory;
 import rotp.core.subsystems.history.image.EntityImage;
@@ -61,6 +62,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -123,6 +125,8 @@ public final class WholeWorldRewind implements RewindTransaction {
 	private final Map<UUID, EntityImage> playersBefore = new HashMap<>();
 	/** What a player had in an open menu and no room for in the inventory: it lies there again if this is taken back. */
 	private final List<ItemEntity> fallen = new ArrayList<>();
+	/** What a player had on the cursor or in an open menu at the mark and has no room for. */
+	private final Map<UUID, List<ItemStack>> playersOver = new LinkedHashMap<>();
 	private final List<Rider> riders = new ArrayList<>();
 	private final List<UUID> playerStandsCalledBack = new ArrayList<>();
 	private final int[] blockEntityCounts = new int[2];
@@ -256,10 +260,11 @@ public final class WholeWorldRewind implements RewindTransaction {
 				playersLeft++;
 				continue;
 			}
-			// a Stand that is out is no saved data: a player is as at the mark only if his Stand is out or away as then
+			// a Stand that is out is no saved data: a player is as at the mark only if his Stand is out or away as then.
+			// Another mod's menu may hold what no data says
 			CompoundTag comparable = AttachmentHistory.playerSnapshot(EntityImages.savePlayer(player));
 			if (EntityImages.same(marked, EntityImages.image(player, comparable), comparable)
-					&& StandLinks.isOut(player) == session.standsOut.contains(uuid)) {
+					&& StandLinks.isOut(player) == session.standsOut.contains(uuid) && !OpenMenus.isOfAnotherMod(player)) {
 				playersLeft++;
 				continue;
 			}
@@ -485,7 +490,9 @@ public final class WholeWorldRewind implements RewindTransaction {
 				ServerPlayer player = requirePlayer(step.uuid());
 				playersReloaded.add(step);
 				reloading.add(step.uuid());
-				mount(PlayerWork.reload(runtime, player, step.marked(), session, request), step.marked());
+				List<ItemStack> over = new ArrayList<>();
+				playersOver.put(step.uuid(), over);
+				mount(PlayerWork.reload(runtime, player, step.marked(), session, request, over), step.marked());
 			}
 			keepSeats(reloading);
 			WorldDataWork.apply(worldData);
@@ -503,7 +510,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 	private void closeMenu(ServerPlayer player) {
 		runtime.catchItems(fallen);
 		try {
-			player.closeContainer();
+			OpenMenus.close(player);
 		}
 		finally {
 			runtime.guardJoins(false);
@@ -547,6 +554,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 		returns.forEach((level, blocks) -> blocksRestored += blocks.writeBlocks(session, blockUndo,
 				restored.computeIfAbsent(level, key -> new ArrayList<>())));
 		returns.values().forEach(blocks -> blocks.writeContents(blockEntityUndo, blockEntityCounts));
+		OpenMenus.closeNear(runtime.server, blockUndo, blockEntityUndo);
 		for (ChunkWork work : loaded) {
 			HolderLookup.Provider registries = work.level().registryAccess();
 			CompoundTag now = Sampler.chunkAttachments(work.chunk(), registries);
@@ -635,8 +643,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 			recovery.attempt(() -> WorldDataWork.undo(worldData));
 			for (int index = playersReloaded.size() - 1; index >= 0; index--) {
 				PlayerStep step = playersReloaded.get(index);
-				recovery.attempt(() -> PlayerWork.reload(runtime, requirePlayer(step.uuid()), playersBefore.get(step.uuid()),
-						null, null));
+				recovery.attempt(() -> PlayerWork.reload(runtime, requirePlayer(step.uuid()), playersBefore.get(step.uuid())));
 			}
 			for (ItemEntity item : fallen) {
 				recovery.attempt(() -> {
@@ -682,6 +689,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 		returns.clear();
 		shares.clear();
 		playersBefore.clear();
+		playersOver.clear();
 		recovery.throwIfFailed();
 		recoveryStatus = Status.ROLLED_BACK;
 	}
@@ -762,6 +770,11 @@ public final class WholeWorldRewind implements RewindTransaction {
 		}
 		returns.clear();
 		safely("laying down what an entity no longer takes", entities::layLeftovers);
+		playersOver.forEach((uuid, stacks) -> safely("laying down what a player has no room for", () -> {
+			ServerPlayer player = requirePlayer(uuid);
+			Leftovers.lay(player.serverLevel(), player.position(), stacks);
+		}));
+		playersOver.clear();
 		for (PlayerStep step : playersReloaded) {
 			if (session.standsOut.contains(step.uuid())) {
 				safely("calling a Stand out again", () -> callOut(step.uuid()));

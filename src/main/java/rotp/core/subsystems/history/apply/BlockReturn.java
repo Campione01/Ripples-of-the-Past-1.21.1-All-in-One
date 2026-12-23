@@ -19,7 +19,6 @@ import rotp.core.subsystems.history.copy.BlockCopies;
 import rotp.core.subsystems.history.copy.ForeignCode;
 import rotp.core.subsystems.history.copy.Halves;
 import rotp.core.subsystems.history.copy.Leftovers;
-import rotp.core.subsystems.history.copy.OutsideContents;
 import rotp.core.subsystems.history.image.ChunkImage;
 import rotp.core.subsystems.history.image.Sampler;
 import rotp.core.subsystems.history.image.StandProofHistory;
@@ -31,7 +30,6 @@ import rotp.core.subsystems.history.journal.SilentWriteListeners;
 import rotp.core.util.mod.LogOnce;
 
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -366,9 +364,7 @@ public final class BlockReturn {
 			if (filling.made().settle()) {
 				over.addAll(BlockCopies.settle(filling.made().object(), filling.copy(), registries, proofItemsStay));
 			}
-			if (!filling.moved().isEmpty()) {
-				over.addAll(OutsideContents.add(filling.made().object(), filling.moved()));
-			}
+			over.addAll(BlockCopies.handOn(filling.made().object(), filling.moved(), registries));
 			if (!over.isEmpty()) {
 				laid.add(new Laid(filling.pos(), over));
 			}
@@ -394,21 +390,8 @@ public final class BlockReturn {
 		}
 		laid.clear();
 		for (Filling filling : fillings) {
-			BlockState state = filling.share().chunk.getBlockState(filling.pos());
-			if (state.hasAnalogOutputSignal() && isLoadedAround(filling.pos())) {
-				level.updateNeighbourForOutputSignal(filling.pos(), state.getBlock());
-			}
+			BlockWork.tellComparators(level, filling.pos(), filling.share().chunk.getBlockState(filling.pos()));
 		}
 		fillings.clear();
-	}
-
-	// a comparator can stand behind the next block
-	private boolean isLoadedAround(BlockPos pos) {
-		for (Direction direction : Direction.Plane.HORIZONTAL) {
-			if (!BlockWork.isLoaded(level, pos.relative(direction, 2))) {
-				return false;
-			}
-		}
-		return true;
 	}
 }

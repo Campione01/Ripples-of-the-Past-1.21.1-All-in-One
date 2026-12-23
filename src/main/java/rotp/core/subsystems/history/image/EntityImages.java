@@ -9,7 +9,6 @@ import javax.annotation.Nullable;
 import rotp.core.core.JojoMod;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.history.copy.EntityCopies;
-import rotp.core.subsystems.history.copy.OutsideContents;
 
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.Registries;
@@ -57,11 +56,15 @@ public final class EntityImages {
 		return EntityCopies.take(entity);
 	}
 
-	/** A player's saved data without what a rewind leaves alone: the mount (an entity of its own) and the recipes. */
+	/**
+	 * A player's saved data with their {@link LooseStacks} and without what a rewind leaves alone: the mount (an entity of
+	 * its own) and the recipes.
+	 */
 	public static CompoundTag savePlayer(ServerPlayer player) {
 		CompoundTag tag = player.saveWithoutId(new CompoundTag());
 		tag.remove("RootVehicle");
 		tag.remove("recipeBook");
+		LooseStacks.write(player, tag);
 		return tag;
 	}
 
@@ -145,10 +148,7 @@ public final class EntityImages {
 		Entity entity = made.being();
 		over.addAll(made.over());
 		if (present != null) {
-			List<ItemStack> moved = StandProofHistory.withoutPlace(present, level.registryAccess());
-			if (!moved.isEmpty()) {
-				over.addAll(OutsideContents.add(entity, moved));
-			}
+			over.addAll(EntityCopies.handOn(entity, StandProofHistory.withoutPlace(present, level.registryAccess())));
 		}
 		if (epoch >= 0L) {
 			entity.getPersistentData().putLong(STAMP, epoch);

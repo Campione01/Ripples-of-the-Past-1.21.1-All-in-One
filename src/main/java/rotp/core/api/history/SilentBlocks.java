@@ -86,8 +86,8 @@ public final class SilentBlocks {
 	}
 
 	/**
-	 * After the writes of one restore: a restored fluid ticks again and each loaded neighbour hears that the block
-	 * beside it changed. No chunk is loaded for it.
+	 * After the writes of one restore: a restored fluid ticks again, and each loaded neighbour and a comparator that reads
+	 * the block hear that it changed. No chunk is loaded for it.
 	 */
 	public static void wake(ServerLevel level, Collection<BlockPos> written) {
 		requireServerThread(level);

@@ -223,6 +223,6 @@ final class AreaCopies {
 
 	/** The player gets a new body with everything the copy says; the old object is no longer theirs. */
 	static void putBack(HistoryRuntime runtime, ServerPlayer player, EntityImage copy) {
-		PlayerWork.reload(runtime, player, copy, null, null);
+		PlayerWork.reload(runtime, player, copy);
 	}
 }
