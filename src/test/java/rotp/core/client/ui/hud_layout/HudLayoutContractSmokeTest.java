@@ -1042,20 +1042,15 @@ public final class HudLayoutContractSmokeTest {
 			Map.entry("At 427x240 no room for jojo_ripples:hamon_exercise_done", new Limit(4872, 48)),
 			Map.entry("At 427x240 no room for jojo_ripples:hamon_training", new Limit(144, 4)),
 			Map.entry("At 427x240 no room for jojo_ripples:skill_bar", new Limit(47520, 28)),
-			Map.entry("At 480x270 no room for jojo_ripples:hamon_exercise_done", new Limit(4282, 26)),
-			Map.entry("At 480x270 no room for jojo_ripples:hamon_training", new Limit(126, 22)),
-			Map.entry("At 480x270 no room for jojo_ripples:skill_bar", new Limit(24224, 48)),
-			Map.entry("At 480x270 no room for rotp_sex_pistols:revolver_ammo", new Limit(2252, 26)),
-			Map.entry("At 480x270 no room for rotp_t:hole_hint", new Limit(336, 23)),
-			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:hamon_exercise_done", new Limit(4860, 75)),
-			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:hamon_training", new Limit(1118, 72)),
-			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:notifications", new Limit(16, 39)),
-			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:skill_bar", new Limit(38104, 71)),
-			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_rokakaka:pairing_bar", new Limit(96, 9)),
-			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_sex_pistols:revolver_ammo", new Limit(7008, 26)),
-			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_t:hole_hint", new Limit(2056, 23)),
+			Map.entry("At 480x270 no room for jojo_ripples:hamon_exercise_done", new Limit(4062, 22)),
+			Map.entry("At 480x270 no room for jojo_ripples:skill_bar", new Limit(17600, 48)),
+			Map.entry("At 480x270 no room for rotp_t:hole_hint", new Limit(240, 23)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:hamon_exercise_done", new Limit(3262, 28)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:hamon_training", new Limit(48, 26)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:skill_bar", new Limit(23992, 71)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_t:hole_hint", new Limit(944, 23)),
 			// under both of two mods' boss bars at once, 80 px, with the Killer Queen eye in the screen's middle: under the crosshair
-			Map.entry("At 640x360 with a mod's own boss bars no room for rotp_t:hole_hint", new Limit(960, 72)));
+			Map.entry("At 640x360 with a mod's own boss bars no room for rotp_t:hole_hint", new Limit(672, 72)));
 	/** The elements with no room in the scene at hand and how deep each lies, in px. */
 	private static final Map<String, Integer> noRoomHere = new HashMap<>();
 
