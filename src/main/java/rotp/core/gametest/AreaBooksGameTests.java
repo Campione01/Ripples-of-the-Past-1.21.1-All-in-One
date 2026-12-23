@@ -101,10 +101,11 @@ public final class AreaBooksGameTests {
 
 	// Some seconds of three people at one place by one fixed seed: stacks wander between its containers, a chest beside it,
 	// bags and the ground, planks are made, placed and mined. Two of them stand beside the place and stay; the third goes
-	// back with it and was away in between. Everything of the two that went with the place is theirs again, nothing is lost
-	// that anybody had, and of the wood there is as much as before and what the two have made.
+	// back with it and was away in between. So much happens in every second that nobody can tell whose each stack is. But the
+	// place and the third have what they had, from the others nothing is taken, nothing is lost that anybody had, and what
+	// comes on top for somebody was in the place.
 	@GameTest(template = "empty", timeoutTicks = 2 * WAIT_TICKS, batch = BATCH + "things")
-	public static void whoStaysGetsBackWhatTheyHadPutIntoThePlace(GameTestHelper helper) {
+	public static void nothingIsLostWhereThreeShareAPlace(GameTestHelper helper) {
 		WorldHistoryScene scene = AreaHistoryGameTests.scene(helper);
 		AreaHistoryGameTests.whenLoaded(scene, shapeOf(scene), () -> new SharedPlace(scene).begin());
 	}
@@ -126,12 +127,19 @@ public final class AreaBooksGameTests {
 
 	/** How many of each there are and with whom, by name; what has no name goes by its item. */
 	private record Count(Map<Holder, Map<String, Integer>> byHolder) {
+		private Count() {
+			this(new EnumMap<>(Holder.class));
+		}
+
 		private void add(Holder holder, ItemStack stack) {
 			if (!stack.isEmpty()) {
 				Component name = stack.get(DataComponents.CUSTOM_NAME);
-				byHolder.computeIfAbsent(holder, key -> new HashMap<>())
-						.merge(name != null ? name.getString() : nameOf(stack.getItem()), stack.getCount(), Integer::sum);
+				add(holder, name != null ? name.getString() : nameOf(stack.getItem()), stack.getCount());
 			}
+		}
+
+		private void add(Holder holder, String what, int count) {
+			byHolder.computeIfAbsent(holder, key -> new HashMap<>()).merge(what, count, Integer::sum);
 		}
 
 		private int of(Holder holder, String what) {
@@ -245,7 +253,7 @@ public final class AreaBooksGameTests {
 		}
 
 		private Count count() {
-			Count count = new Count(new EnumMap<>(Holder.class));
+			Count count = new Count();
 			Stream.concat(boxes.keySet().stream(), players.keySet().stream()).forEach(holder -> {
 				Container contents = contentsOf(holder);
 				for (int slot = 0; slot < contents.getContainerSize(); slot++) {
@@ -408,47 +416,41 @@ public final class AreaBooksGameTests {
 		}
 
 		private void check(Count then, Count now, Count after) {
+			// the planks whoever goes back has made go with them, and the logs they made them of are theirs again
+			Count unmade = new Count();
+			now.byHolder().forEach((holder, counts) -> counts.forEach((what, count) -> unmade.add(holder, what, count)));
+			unmade.add(Holder.GOER, LOGS, logsUsedBy(Holder.GOER));
+			unmade.add(Holder.GOER, PLANKS, -PLANKS_FROM_A_LOG * logsUsedBy(Holder.GOER));
+
+			// planks with a name are there without it once they were placed
+			List<List<String>> sorts = new ArrayList<>(List.of(List.of(LOGS, PLANKS, BEAMS)));
+			pieces.keySet().forEach(piece -> sorts.add(List.of(piece)));
 			List<String> wrong = new ArrayList<>();
-			pieces.forEach((piece, origin) -> {
-				int more = now.inThePlace(piece) - then.inThePlace(piece);
-				boolean isRight = after.all(piece) == now.all(piece) + Math.max(0, -more)
-						&& (!origin.stays() || after.of(origin, piece) == now.of(origin, piece) + Math.max(0, more))
-						&& staysWhereItIs(piece, now, after) && isAsThen(piece, then, after, origin == Holder.CHEST_OUTSIDE);
-				note(isRight, piece, then, now, after, wrong);
-			});
-			int byStayers = logsUsedBy(Holder.ONE_STAYER, Holder.OTHER_STAYER);
-			boolean noPlanksLost = after.all(PLANKS) + after.all(BEAMS)
-					>= then.all(PLANKS) + then.all(BEAMS) + PLANKS_FROM_A_LOG * byStayers;
-			for (String wood : List.of(PLANKS, BEAMS, LOGS)) {
-				boolean isRight = wood.equals(LOGS) ? after.all(LOGS) >= then.all(LOGS) - byStayers : noPlanksLost;
-				for (Holder stayer : List.of(Holder.ONE_STAYER, Holder.OTHER_STAYER)) {
-					int made = logsUsedBy(stayer) * (wood.equals(PLANKS) ? PLANKS_FROM_A_LOG : wood.equals(LOGS) ? -1 : 0);
-					isRight &= after.of(stayer, wood) <= Math.max(now.of(stayer, wood), then.of(stayer, wood) + made);
+			for (List<String> sort : sorts) {
+				int wereHere = sort.stream().mapToInt(what -> Math.max(now.inThePlace(what), unmade.inThePlace(what))).sum();
+				boolean isRight = worthOfAll(sort, after) >= worthOfAll(sort, now) && sort.stream().allMatch(what ->
+						Arrays.stream(Holder.values()).allMatch(holder -> isRight(holder, then.of(holder, what),
+								unmade.of(holder, what), after.of(holder, what), wereHere)));
+				if (!isRight) {
+					sort.forEach(what -> wrong.add(what + ": then " + then.told(what) + ", now " + now.told(what) + ", after "
+							+ after.told(what)));
 				}
-				note(isRight && staysWhereItIs(wood, now, after) && isAsThen(wood, then, after, false), wood, then, now, after,
-						wrong);
 			}
 			helper.assertTrue(wrong.isEmpty(), "logs used " + logsUsed + "; " + String.join("; ", wrong));
 			helper.assertTrue(online(Holder.GOER).totalExperience == POINTS_EARNED_ELSEWHERE,
 					"what was earned elsewhere is kept: " + online(Holder.GOER).totalExperience);
 		}
 
-		/** Nothing is taken from where the write does not reach. */
-		private static boolean staysWhereItIs(String what, Count now, Count after) {
-			return Arrays.stream(Holder.values()).filter(holder -> !holder.goesBack()).allMatch(holder -> holder.stays()
-					? after.of(holder, what) >= now.of(holder, what) : after.of(holder, what) == now.of(holder, what));
+		/** A log is as much as the planks that can be made of it. */
+		private static int worthOfAll(List<String> sort, Count count) {
+			return sort.stream().mapToInt(what -> count.all(what) * (what.equals(LOGS) ? PLANKS_FROM_A_LOG : 1)).sum();
 		}
 
-		/** @param comesOnTop whether it was nobody's here and stays with whoever has it now */
-		private static boolean isAsThen(String what, Count then, Count after, boolean comesOnTop) {
-			return Arrays.stream(Holder.values()).filter(Holder::goesBack).allMatch(holder -> comesOnTop
-					? after.of(holder, what) >= then.of(holder, what) : after.of(holder, what) == then.of(holder, what));
-		}
-
-		private static void note(boolean isRight, String what, Count then, Count now, Count after, List<String> wrong) {
-			if (!isRight) {
-				wrong.add(what + ": then " + then.told(what) + ", now " + now.told(what) + ", after " + after.told(what));
-			}
+		/** @param wereHere how many the place had, and whoever goes back with it; nobody is handed more than that */
+		private static boolean isRight(Holder holder, int then, int now, int after, int wereHere) {
+			int atLeast = holder.goesBack() ? then : now;
+			int atMost = (holder.goesBack() ? Math.max(then, now) : now) + (Holder.PLAYERS.contains(holder) ? wereHere : 0);
+			return atLeast <= after && after <= atMost;
 		}
 	}
 

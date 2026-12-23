@@ -53,6 +53,7 @@ import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.decoration.GlowItemFrame;
 import net.minecraft.world.entity.decoration.HangingEntity;
 import net.minecraft.world.entity.decoration.ItemFrame;
+import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.vehicle.VehicleEntity;
 import net.minecraft.world.item.ItemStack;
@@ -448,13 +449,14 @@ final class AreaCopies {
 		return take(item);
 	}
 
-	/** Something that was set down or let out, as the item it was before; empty for anything that was none. */
+	/** Something that was set down or let out, or that falls, as the item it was before; empty for anything that was none. */
 	static ItemStack asItem(Entity entity) {
 		try {
 			ItemStack item = switch (entity) {
 				case GlowItemFrame frame -> new ItemStack(Items.GLOW_ITEM_FRAME);
 				case ItemFrame frame -> new ItemStack(Items.ITEM_FRAME);
 				case ArmorStand stand -> stand.getPickResult();
+				case FallingBlockEntity falling -> new ItemStack(falling.getBlockState().getBlock());
 				case Bucketable swimmer -> swimmer.getBucketItemStack();
 				case LivingEntity living -> ItemStack.EMPTY;
 				default -> entity.getPickResult();

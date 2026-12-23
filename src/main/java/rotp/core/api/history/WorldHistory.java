@@ -122,7 +122,7 @@ public final class WorldHistory {
 		return closed;
 	}
 
-	/** Whether a whole-world rewind is being applied or taken back right now. */
+	/** Whether a whole-world rewind or a write of {@link AreaHistory} is being applied or taken back right now. */
 	public static boolean isApplying(MinecraftServer server) {
 		HistoryRuntime runtime = runtime(server);
 		return runtime != null && runtime.applying();

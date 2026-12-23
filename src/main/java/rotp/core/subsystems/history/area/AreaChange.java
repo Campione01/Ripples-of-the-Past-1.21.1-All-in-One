@@ -30,7 +30,8 @@ record AreaChange(AreaChunks chunks, AreaDelta delta, List<AreaCopies.Made> fill
 	record PlayerChange(UUID uuid, EntityImage before, EntityImage after) {}
 
 	/**
-	 * @param gameTime  when the moment was
+	 * @param tick      the moment, in the trail's own count
+	 * @param gameTime  when that was
 	 * @param players   the players who are put back together with the place
 	 * @param standsOut those of the creatures and players who come or are put back, whose Stand was out then
 	 * @param kept      of those who come back, the data attachments a rewind leaves alone, as they were when they ended
@@ -38,7 +39,7 @@ record AreaChange(AreaChunks chunks, AreaDelta delta, List<AreaCopies.Made> fill
 	 *                  where nobody stood then
 	 * @param staying   everybody around who does not go back
 	 */
-	record Rewind(long gameTime, List<PlayerChange> players, Set<UUID> standsOut, Map<UUID, TagBytes> kept,
+	record Rewind(long tick, long gameTime, List<PlayerChange> players, Set<UUID> standsOut, Map<UUID, TagBytes> kept,
 			Set<UUID> letOut, Set<UUID> staying) {}
 
 	boolean isEmpty() {

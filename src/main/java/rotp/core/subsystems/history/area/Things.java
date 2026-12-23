@@ -60,9 +60,14 @@ final class Things {
 		PLACE
 	}
 
+	/** What is followed through the time: all things of a kind together, or those of one form. */
+	sealed interface Counted permits Kind, Thing {}
+
 	/** Things that may stand for each other: those of one form, or any of an item that does not stack, for use changes them. */
-	static final class Kind {
+	static final class Kind implements Counted {
 		final Item item;
+		/** Whether it is nothing but one {@link Thing}. */
+		final boolean isOfOneForm;
 		/** Now minus after the write: of what must not vanish, and of what belongs to the place. */
 		private long goods;
 		private long fixtures;
@@ -71,8 +76,9 @@ final class Things {
 		private long fixturesGained;
 		private long lost;
 
-		private Kind(Item item) {
+		private Kind(Item item, boolean isOfOneForm) {
 			this.item = item;
+			this.isOfOneForm = isOfOneForm;
 		}
 
 		/** How many more those have now who have more, whatever others have less. */
@@ -105,7 +111,7 @@ final class Things {
 			goods += count;
 		}
 
-		/** So many are with somebody who stays: as far as others have less, it is they who have it, and nobody else here. */
+		/** So many were carried out of the place: as far as others have less, that is where it is, and nobody here has it. */
 		void carriedOut(long count) {
 			goods += Math.min(count, gained() - (goods + fixtures));
 		}
@@ -118,6 +124,12 @@ final class Things {
 			long fixedGained = Math.min(count, fixturesGained);
 			fixturesGained -= fixedGained;
 			goodsGained -= Math.min(count - fixedGained, goodsGained);
+		}
+
+		/** So many of the goods are kept by who has them, and are no concern of anybody else. */
+		private void stay(long count) {
+			goods -= count;
+			goodsGained -= Math.min(count, goodsGained);
 		}
 
 		/** So many are no loss, as far as any would be missed. */
@@ -135,7 +147,7 @@ final class Things {
 	}
 
 	/** One item with all it says of itself, whatever the size of its stack. */
-	static final class Thing {
+	static final class Thing implements Counted {
 		final CompoundTag form;
 		private final ItemStack one;
 		final Kind kind;
@@ -174,6 +186,17 @@ final class Things {
 			return which.test(one);
 		}
 
+		/** Whether it may be the same tool after some use, or before it. */
+		boolean differsInWearOnly(Thing other) {
+			return this != other && one.isDamageableItem() && ItemStack.isSameItemSameComponents(unworn(), other.unworn());
+		}
+
+		private ItemStack unworn() {
+			ItemStack unworn = one.copy();
+			unworn.remove(DataComponents.DAMAGE);
+			return unworn;
+		}
+
 		/** How many more of exactly this those have now who have more. */
 		long gained() {
 			return Math.min(gained, kind.gained());
@@ -195,14 +218,18 @@ final class Things {
 			});
 		}
 
-		/** So many of the open goods stay on top of what is there after the write, with all that is in them. */
-		void stay(long count) {
-			kind.goods -= count;
+		/**
+		 * So many of the goods stay on top of what is there after the write.
+		 *
+		 * @param isFull whether with all that is in them
+		 */
+		void stay(long count, boolean isFull) {
+			kind.stay(count);
 			goods -= count;
-			inside.forEach((inner, each) -> {
-				inner.kind.goods -= Math.min(count * each, inner.kind.openGoods());
-				inner.goods -= count * each;
-			});
+			gained -= Math.min(count, gained);
+			if (isFull) {
+				inside.forEach((inner, each) -> inner.stay(count * each, false));
+			}
 		}
 	}
 
@@ -266,8 +293,8 @@ final class Things {
 		holder.put("inside", form.getCompound(SavedStack.COMPONENTS));
 		boolean isTakenOut = StandDiscItem.isPutOut(one);
 		StandInstance stand = isTakenOut ? StandDiscItem.getStandInstance(one) : null;
-		Kind kind = one.getMaxStackSize() > 1 || isTakenOut ? new Kind(one.getItem())
-				: ofItem.computeIfAbsent(one.getItem(), Kind::new);
+		Kind kind = one.getMaxStackSize() > 1 || isTakenOut ? new Kind(one.getItem(), true)
+				: ofItem.computeIfAbsent(one.getItem(), item -> new Kind(item, false));
 		return new Thing(form, one, kind, in(holder), stand != null ? StandFamilies.identityOf(stand.getStandId()) : null);
 	}
 

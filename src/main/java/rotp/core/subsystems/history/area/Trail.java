@@ -88,14 +88,9 @@ final class Trail implements BlockJournal.Source {
 	record Sighting(long tick, TrailMoment.Being being) {}
 
 	/** A time between two looks: after the end of one tick and no later than the end of another, in the trail's own count. */
-	record Span(long after, long until) implements Comparable<Span> {
-		boolean meets(Span other) {
-			return after < other.until && other.after < until;
-		}
-
-		@Override
-		public int compareTo(Span other) {
-			return until != other.until ? Long.compare(until, other.until) : Long.compare(after, other.after);
+	record Span(long after, long until) {
+		boolean contains(long tick) {
+			return after < tick && tick <= until;
 		}
 	}
 
@@ -110,6 +105,8 @@ final class Trail implements BlockJournal.Source {
 		private int beats;
 		private final long[] lastNanos = new long[3];
 		final QuietReads quiet = new QuietReads();
+		/** A write has changed what is around them since their last moment. */
+		private boolean looksAtOnce;
 		private long restsUntil;
 		private boolean tooMuch;
 
@@ -143,7 +140,7 @@ final class Trail implements BlockJournal.Source {
 		}
 
 		boolean isDue(long tick) {
-			return !isResting(tick) && (tick - phase) % beatTicks == 0;
+			return !isResting(tick) && (looksAtOnce || (tick - phase) % beatTicks == 0);
 		}
 
 		boolean isResting(long tick) {
@@ -308,6 +305,7 @@ final class Trail implements BlockJournal.Source {
 		long start = System.nanoTime();
 		ServerLevel level = player.serverLevel();
 		follower.follow(player, follower.memory);
+		follower.looksAtOnce = false;
 		Long2ObjectMap<TrailChunk> known = chunks.computeIfAbsent(level.dimension(), key -> new Long2ObjectOpenHashMap<>());
 		Collection<BlockEventData> events = DueTicks.events(level);
 		follower.quiet.begin();
@@ -410,6 +408,13 @@ final class Trail implements BlockJournal.Source {
 		return known != null ? known.get(chunk) : null;
 	}
 
+	/** A write has changed these chunks: what it made of them is a moment of its own, before anybody does more there. */
+	void written(ResourceKey<Level> dimension, Collection<ChunkPos> written) {
+		for (Follower follower : followers.values()) {
+			follower.looksAtOnce |= written.stream().anyMatch(chunk -> follower.covers(dimension, chunk.toLong()));
+		}
+	}
+
 	void contentsChanged(ResourceKey<Level> dimension, BlockPos pos) {
 		TrailChunk chunk = find(dimension, ChunkPos.asLong(pos));
 		if (chunk != null) {
@@ -452,10 +457,10 @@ final class Trail implements BlockJournal.Source {
 		comings.exchanged(tickInProgress(), player, got, given);
 	}
 
-	void placed(ServerPlayer player, List<BlockPos> blocks) {
-		for (BlockPos pos : blocks) {
+	void placed(ServerPlayer player, List<BlockPos> parts, ItemStack used) {
+		for (BlockPos pos : parts) {
 			if (find(player.level().dimension(), ChunkPos.asLong(pos)) != null) {
-				comings.placed(tickInProgress(), player, pos);
+				comings.placed(tickInProgress(), player, pos, pos == parts.getFirst() ? used : null);
 			}
 		}
 	}

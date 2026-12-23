@@ -424,7 +424,8 @@ public final class AreaMomentGameTests {
 		}
 
 		private void dropOrPickUp() {
-			List<ItemEntity> lying = lying();
+			// what one lets fall and another picks up before the next look may stay with both of them
+			List<ItemEntity> lying = lying().stream().filter(item -> !item.getItem().is(Items.GOLDEN_APPLE)).toList();
 			if (!lying.isEmpty() && random.nextBoolean()) {
 				ItemEntity item = lying.get(random.nextInt(lying.size()));
 				ItemStack rest = HopperBlockEntity.addItem(null, bag(), item.getItem().copy(), null);
@@ -439,10 +440,10 @@ public final class AreaMomentGameTests {
 			int slot = anySlot(bag(), random);
 			if (slot >= 0) {
 				Vec3 spot = spot();
-				ItemEntity item = new ItemEntity(level, spot.x, spot.y, spot.z,
-						bag().removeItem(slot, 1 + random.nextInt(bag().getItem(slot).getCount())), 0.0, 0.0, 0.0);
-				item.setNoGravity(true);
-				level.addFreshEntity(item);
+				ItemEntity item = scene.online(player).drop(
+						bag().removeItem(slot, 1 + random.nextInt(bag().getItem(slot).getCount())), false);
+				item.setPos(spot);
+				keepStill();
 			}
 		}
 

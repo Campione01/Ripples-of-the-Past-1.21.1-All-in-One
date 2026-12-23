@@ -13,6 +13,7 @@ import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 import javax.annotation.Nullable;
 
@@ -67,7 +68,7 @@ public final class AreaRuntime {
 	private static volatile boolean anyUnsaved;
 
 	/** A write that can still be taken back. */
-	private record Open(AreaChunks chunks, AreaWrite write, AreaRecords.Prepared prepared) {
+	private record Open(AreaChange change, AreaWrite write, AreaRecords.Prepared prepared) {
 		AreaHeader header() {
 			return prepared.stored().header;
 		}
@@ -183,10 +184,17 @@ public final class AreaRuntime {
 		}
 		open = null;
 		records.add(done.prepared(), done.write().applySerial());
-		stamp(done.chunks(), done.header().chunks(), done.header().number());
+		AreaEntry entry = done.header().entry();
+		stamp(done.change().chunks(), done.header().chunks(), done.header().number());
+		trail.written(entry.dimension(), done.header().chunks());
+		AreaChange.Rewind rewind = done.change().rewind();
+		if (rewind != null) {
+			trail.comings().wentBack(trail.tickInProgress(), entry.dimension(), rewind.tick(), entry.shape(),
+					rewind.players().stream().map(AreaChange.PlayerChange::uuid).collect(Collectors.toSet()));
+		}
 		ownWork = true;
 		try {
-			done.write().keep(done.header().entry());
+			done.write().keep(entry);
 		}
 		finally {
 			ownWork = false;
@@ -300,9 +308,14 @@ public final class AreaRuntime {
 		trail.exchanged(player, got, given);
 	}
 
-	/** A player has set blocks with their own hands. */
-	public void placed(ServerPlayer player, List<BlockPos> blocks) {
-		trail.placed(player, blocks);
+	/**
+	 * A player has set a block with their own hands.
+	 *
+	 * @param parts where it stands; first that part which carries its item
+	 * @param used  one of the item it was made of
+	 */
+	public void placed(ServerPlayer player, List<BlockPos> parts, ItemStack used) {
+		trail.placed(player, parts, used);
 	}
 
 	/** Everything else that belongs to this tick has happened. */
@@ -585,7 +598,7 @@ public final class AreaRuntime {
 			}
 			AreaRefusal result = write.apply();
 			if (result == AreaRefusal.NONE) {
-				open = new Open(change.chunks(), write, prepared);
+				open = new Open(change, write, prepared);
 				return new AreaWritten(AreaRefusal.NONE, change.counts());
 			}
 			if (result != AreaRefusal.FAILED || !without.add(write)) {

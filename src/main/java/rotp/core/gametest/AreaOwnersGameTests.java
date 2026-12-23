@@ -4,6 +4,8 @@ import static rotp.core.gametest.AreaBooksGameTests.looseIn;
 import static rotp.core.gametest.AreaHistoryGameTests.WAIT_TICKS;
 import static rotp.core.gametest.AreaHistoryGameTests.atSafePoint;
 import static rotp.core.gametest.AreaHistoryGameTests.container;
+import static rotp.core.gametest.AreaHistoryGameTests.fill;
+import static rotp.core.gametest.AreaHistoryGameTests.holds;
 import static rotp.core.gametest.AreaHistoryGameTests.label;
 import static rotp.core.gametest.AreaHistoryGameTests.labelOf;
 import static rotp.core.gametest.AreaHistoryGameTests.pig;
@@ -18,6 +20,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -34,11 +37,15 @@ import rotp.core.api.history.EntityCopy;
 import rotp.core.api.history.ProofItems;
 import rotp.core.api.history.WorldCopies;
 import rotp.core.core.JojoMod;
+import rotp.core.impl.stands.crazydiamond.AngeloRockEntity;
+import rotp.core.impl.stands.crazydiamond.brokenblocks.PrevBlockInfo;
 import rotp.core.impl.stands.goldexperience.GECreatedLifeformEffect;
 import rotp.core.impl.stands.goldexperience.GETransformationEntity;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformState;
+import rotp.core.init.ModItems;
 import rotp.core.init.power.ModStandAbilities;
 import rotp.core.init.power.ModStands;
+import rotp.core.mechanics.standarrow.StandArrowItem;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.StandPower;
@@ -78,8 +85,9 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * Whose something is when a place goes back to a moment, where that is not plain to see: two who stay have parted with the
- * same, a box was half emptied, somebody's data still shows what they threw away, their Stand had it in its hand, it was
- * given life, or the write that gave it back is undone.
+ * same, a box was half emptied, somebody's data still shows what they threw away, their Stand had it in its hand, whoever
+ * goes back has brought it from elsewhere, its block does not come back, it was given life, or the write that gave it back
+ * is undone.
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -87,6 +95,8 @@ public final class AreaOwnersGameTests {
 	private static final String BATCH = "jojo_ripples_area_owners_";
 	/** An entry of a player's data that only shows an item. */
 	private static final String PICTURE = "jojo_ripples:gametest_thrown_away";
+	/** Up from the place, so that nobody can reach into it and it is still remembered around them. */
+	private static final double FAR_BLOCKS = 40.0;
 
 	static {
 		WorldCopies.nameShownItems(PICTURE);
@@ -94,11 +104,15 @@ public final class AreaOwnersGameTests {
 
 	private AreaOwnersGameTests() {}
 
-	/** The place goes back to the first moment that is known of it. */
 	private static void goBack(WorldHistoryScene scene, AreaLabel write, Runnable then) {
+		goBack(scene, write, AreaRules.NONE, then);
+	}
+
+	/** The place goes back to the first moment that is known of it. */
+	private static void goBack(WorldHistoryScene scene, AreaLabel write, AreaRules rules, Runnable then) {
 		atSafePoint(scene, () -> {
 			int ago = AreaHistory.rememberedTicks(scene.level, shapeOf(scene));
-			AreaWritten written = AreaHistory.planMoment(scene.level, shapeOf(scene), ago, AreaRules.NONE).write(write);
+			AreaWritten written = AreaHistory.planMoment(scene.level, shapeOf(scene), ago, rules).write(write);
 			scene.helper.assertTrue(written.written(), "the place goes back: " + written);
 		}, then);
 	}
@@ -238,6 +252,116 @@ public final class AreaOwnersGameTests {
 	private static void giveToStand(ServerPlayer user, int slot, StandEntity stand) {
 		user.getInventory().selected = slot;
 		StandItemInput.handlePacket(StandItemInput.Action.SWAP_USER_AND_STAND, stand, user);
+	}
+
+	// ---- things from elsewhere
+
+	// One goes back with the place and was far away in between. From there they have cobblestone and bread, and some of both
+	// is in the chest of the place by now. The other one stays beside it. They have parted with the same: built with
+	// cobblestone beside the place and eaten bread, and used up arrows just as many others went from the chest into the
+	// barrel. All that is no concern of the place, and only the diamonds they have put into the chest are theirs again. The
+	// data of a virus shows the arrow it came from, and that of a rock what fell out of its stone: neither is there.
+	@GameTest(template = "empty", timeoutTicks = 3 * WAIT_TICKS, batch = BATCH + "brought")
+	public static void whatSomebodyBroughtIsTheirsWhoeverHasLostTheSame(GameTestHelper helper) {
+		WorldHistoryScene scene = AreaHistoryGameTests.scene(helper);
+		AreaHistoryGameTests.whenLoaded(scene, shapeOf(scene), () -> bringThings(scene));
+	}
+
+	private static void bringThings(WorldHistoryScene scene) {
+		GameTestHelper helper = scene.helper;
+		ServerLevel level = scene.level;
+		scene.floor(2);
+		BlockPos chest = scene.at(2, 2, 1);
+		BlockPos barrel = scene.at(2, 2, 3);
+		List<BlockPos> beside = List.of(scene.at(0, 2, 4), scene.at(0, 3, 4), scene.at(4, 2, 4), scene.at(4, 3, 4));
+		set(scene, chest, Blocks.CHEST.defaultBlockState());
+		set(scene, barrel, Blocks.BARREL.defaultBlockState());
+		fill(scene, chest, Items.ARROW, 6);
+		ServerPlayer goer = stayer(scene, 2.5, 2.5);
+		ServerPlayer stayer = stayer(scene, 0.5, 0.5, new ItemStack(Items.COBBLESTONE, 4), new ItemStack(Items.BREAD, 8),
+				new ItemStack(Items.ARROW, 6), new ItemStack(Items.DIAMOND, 2));
+
+		whenRemembered(scene, stayer, () -> {
+			Vec3 inside = goer.position();
+			goer.moveTo(inside.add(0.0, FAR_BLOCKS, 0.0));
+			// the trail has looked at everybody in between
+			helper.runAfterDelay(LONGEST_BEAT_TICKS + 1, () -> {
+				goer.getInventory().setItem(0, new ItemStack(Items.COBBLESTONE, 8));
+				goer.getInventory().setItem(1, new ItemStack(Items.BREAD, 6));
+				goer.moveTo(inside);
+				beside.forEach(pos -> place(scene, stayer, 0, pos));
+				stayer.getInventory().removeItem(1, 5);
+				stayer.getInventory().removeItem(2, 6);
+				move(container(level, chest), 0, 6, container(level, barrel));
+
+				helper.runAfterDelay(LONGEST_BEAT_TICKS + 1, () -> {
+					move(goer.getInventory(), 0, 5, container(level, chest));
+					move(goer.getInventory(), 1, 2, container(level, chest));
+					move(stayer.getInventory(), 3, 2, container(level, chest));
+					helper.assertTrue(StandArrowItem.onPiercedByArrow(goer, new ItemStack(ModItems.STAND_ARROW.get()), level,
+							Optional.empty()), "Fixture: an arrow gives somebody the virus");
+					makeRock(scene, scene.at(3, 2, 2));
+
+					helper.runAfterDelay(1, () -> goBack(scene, label(), () -> {
+						requireBag(scene, "whoever brought cobblestone and bread", scene.online(goer.getUUID()),
+								Map.of(Items.COBBLESTONE, 8, Items.BREAD, 6));
+						requireBag(scene, "whoever stays", stayer, Map.of(Items.BREAD, 3, Items.DIAMOND, 2));
+						List<Entity> there = looseIn(scene, Entity.class);
+						helper.assertTrue(holds(level, chest, Items.ARROW, 6) && container(level, barrel).isEmpty()
+								&& countOf(level, beside) == beside.size() && there.stream().allMatch(ServerPlayer.class::isInstance),
+								"the place is as it was, and what was built beside it stands; there are " + there);
+						helper.succeed();
+					}));
+				});
+			});
+		});
+	}
+
+	private static void makeRock(WorldHistoryScene scene, BlockPos at) {
+		PrevBlockInfo stone = new PrevBlockInfo(at, Blocks.STONE.defaultBlockState(), List.of(new ItemStack(Items.COBBLESTONE)));
+		AngeloRockEntity.turnIntoRock(scene.level, pig(scene.level, at.getBottomCenter()), at.getBottomCenter(), 0.0F, stone);
+	}
+
+	// ---- what is left alone
+
+	// Two chests with the same in them are broken. The ability leaves the cell of one as it is now: that chest and what was
+	// in it still lie there afterwards, and of the other one nothing does.
+	@GameTest(template = "empty", timeoutTicks = 2 * WAIT_TICKS, batch = BATCH + "left_alone")
+	public static void aBlockThatDoesNotComeBackStillLiesThere(GameTestHelper helper) {
+		WorldHistoryScene scene = AreaHistoryGameTests.scene(helper);
+		AreaHistoryGameTests.whenLoaded(scene, shapeOf(scene), () -> breakTwoChests(scene));
+	}
+
+	private static void breakTwoChests(WorldHistoryScene scene) {
+		GameTestHelper helper = scene.helper;
+		ServerLevel level = scene.level;
+		scene.floor(2);
+		BlockPos comesBack = scene.at(2, 2, 1);
+		BlockPos leftAlone = scene.at(2, 2, 3);
+		List<BlockPos> chests = List.of(comesBack, leftAlone);
+		for (BlockPos chest : chests) {
+			set(scene, chest, Blocks.CHEST.defaultBlockState());
+			fill(scene, chest, Items.DIAMOND, 4);
+		}
+		AreaRules rules = new AreaRules() {
+			@Override
+			public boolean leavesBlock(ServerLevel level, BlockPos pos) {
+				return pos.equals(leftAlone);
+			}
+		};
+		whenRemembered(scene, stayer(scene, 0.5, 0.5), () -> {
+			chests.forEach(chest -> level.destroyBlock(chest, true));
+			looseIn(scene, ItemEntity.class).forEach(item -> lie(item, item.blockPosition()));
+
+			helper.runAfterDelay(1, () -> goBack(scene, label(), rules, () -> {
+				Map<Item, Integer> lying = looseIn(scene, ItemEntity.class).stream().map(ItemEntity::getItem)
+						.collect(Collectors.toMap(ItemStack::getItem, ItemStack::getCount, Integer::sum));
+				helper.assertTrue(lying.equals(Map.of(Items.CHEST, 1, Items.DIAMOND, 4)), "there lies " + lying);
+				helper.assertTrue(holds(level, comesBack, Items.DIAMOND, 4) && level.getBlockState(leftAlone).isAir(),
+						"there are " + level.getBlockState(comesBack) + " and " + level.getBlockState(leftAlone));
+				helper.succeed();
+			}));
+		});
 	}
 
 	// ---- the write that gave it back is undone
