@@ -379,6 +379,7 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		requirePublic(canvas, "item", itemStack, "net.minecraft.world.entity.LivingEntity");
 		requirePublic(canvas, "stand", "rotp.core.powersystem.standpower.StandInstance");
 		requirePublic(canvas, "cooldown", float.class);
+		requirePublic(canvas, "cooling", float.class, Runnable.class);
 		for (String method : new String[] { "graphics", "sprite", "x", "y", "color" }) {
 			requirePublic("rotp.core.api.client.ClientAbilityIconCanvas", method);
 		}
