@@ -24,6 +24,7 @@ import rotp.core.compat.v1_21_4.renderstate.HumanoidRenderState;
 import rotp.core.impl.powers.hamon.HamonZoomPunchState;
 import rotp.core.impl.powers.hamon.client.HamonZoomPunchRenderer;
 import rotp.core.item.GlovesItem;
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
@@ -79,6 +80,8 @@ public final class FirstPersonArmLayersSmokeTest {
 		LoadingModList.of(List.of(), List.of(), List.of(), List.of(), Map.of());
 		SharedConstants.tryDetectVersion();
 		Bootstrap.bootStrap();
+		// The strength of a glint is read on the render thread only.
+		RenderSystem.initRenderThread();
 		List<String> faults = new ArrayList<>();
 		layersLieOnTheArm(faults);
 		contextTellsThePlace(faults);
@@ -375,6 +378,58 @@ public final class FirstPersonArmLayersSmokeTest {
 				gloves.renderHandFirstPerson(HumanoidArm.RIGHT, new PoseStack(), standBuffers, 0, player, null, 0.0F));
 		check(faults, drawn.size() == 2 && drawn.get(1).getClass() == drawn.get(0).getClass(),
 				"[glove] on an arm in the Stand queue the glove must fade there with the arm, not be drawn as " + drawn);
+		glintOnAGlove(faults, player, gloves);
+	}
+
+	/** A glint shows only at the exact depth of the glove: beside it with the same view offset, or in the Stand queue after it. */
+	private static void glintOnAGlove(List<String> faults, TestPlayer player,
+			GlovesLayer<AbstractClientPlayer, PlayerModel<AbstractClientPlayer>> gloves) throws ReflectiveOperationException {
+		((TestGloves) player.held.getItem()).enchanted = true;
+		List<RenderType> drawn = new ArrayList<>();
+		MultiBufferSource buffers = type -> {
+			drawn.add(type);
+			return new OverlayRecorder(new ArrayList<>());
+		};
+		gloves.render(new PoseStack(), buffers, 0, player, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F);
+		gloves.renderHandFirstPerson(HumanoidArm.RIGHT, new PoseStack(), buffers, 0, player, null, 0.0F);
+		check(faults, drawn.size() == 4 && drawn.stream().filter(RenderType.armorEntityGlint()::equals).count() == 2
+						&& drawn.stream().allMatch(type -> type.toString().contains("view_offset_z_layering")),
+				"[glint] on the body and on the hand an enchanted glove needs the armour glint, which has its view offset: " + drawn);
+
+		// As the game's buffer source has it: types without a buffer of their own share one, and the next type ends the last.
+		drawn.clear();
+		List<Integer> written = new ArrayList<>();
+		List<Integer> light = new ArrayList<>();
+		MultiBufferSource standBuffers = AlphaMultiBufferSource.wrap(type -> {
+			drawn.add(type);
+			int buffer = drawn.size();
+			return new OverlayRecorder(new ArrayList<>()) {
+				@Override
+				public void addVertex(float x, float y, float z, int color, float u, float v, int packedOverlay, int packedLight,
+						float normalX, float normalY, float normalZ) {
+					check(faults, buffer == drawn.size(), "[glint] the glove was written into a buffer that had ended");
+					written.add(buffer);
+					light.add(color & 0xFF);
+				}
+			};
+		}, 0.75F);
+		standBuffers.getBuffer(ModRenderTypes.standTranslucent(ResourceLocation.fromNamespaceAndPath("smoke", "textures/arm.png")));
+		ModRenderTypes.drawLayersOver(AlphaMultiBufferSource.lastTypeOf(standBuffers), () ->
+				gloves.renderHandFirstPerson(HumanoidArm.RIGHT, new PoseStack(), standBuffers, 0, player, null, 0.0F));
+		check(faults, drawn.size() == 3 && drawn.stream().map(Object::getClass).distinct().count() == 1
+						&& queued(drawn.get(1), "groupKey") == queued(drawn.get(2), "groupKey")
+						&& (int) queued(drawn.get(1), "emissionOrder") < (int) queued(drawn.get(2), "emissionOrder")
+						&& drawn.get(2).toString().contains("armor_entity_glint"),
+				"[glint] on an arm in the Stand queue the glint must follow the glove there: " + drawn);
+		check(faults, written.size() == 96 && written.get(47) == 2 && written.get(48) == 3
+						&& Math.abs(Math.pow(light.get(95) / 255.0, 2.0) - 0.75) < 0.01,
+				"[glint] the glint must cover the glove and fade as the arm does: " + written.size() + " vertices, light " + light.getLast());
+	}
+
+	private static Object queued(RenderType type, String field) throws ReflectiveOperationException {
+		Field queued = type.getClass().getDeclaredField(field);
+		queued.setAccessible(true);
+		return queued.get(type);
 	}
 
 	private static TestPlayer player(int id) throws ReflectiveOperationException {
@@ -438,8 +493,15 @@ public final class FirstPersonArmLayersSmokeTest {
 	}
 
 	private static final class TestGloves extends GlovesItem {
+		private boolean enchanted;
+
 		private TestGloves() {
 			super(new Properties());
+		}
+
+		@Override
+		public boolean isFoil(ItemStack stack) {
+			return enchanted;
 		}
 
 		@Override
@@ -466,7 +528,7 @@ public final class FirstPersonArmLayersSmokeTest {
 		return (T) unsafe.getMethod("allocateInstance", Class.class).invoke(instance.get(null), type);
 	}
 
-	private static final class OverlayRecorder implements VertexConsumer {
+	private static class OverlayRecorder implements VertexConsumer {
 		private final List<Integer> overlays;
 
 		private OverlayRecorder(List<Integer> overlays) {
