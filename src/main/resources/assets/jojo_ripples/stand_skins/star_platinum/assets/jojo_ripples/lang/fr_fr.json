@@ -1,6 +1,5 @@
 {
   "jojo_ripples.skill.time_stop": "Star Platinum, The World !",
-  "jojo_ripples.skill.time_stop.desc": "Star Platinum arrête le temps, et vous seul pouvez agir.\nMaintenir pour charger : plus c'est long, plus l'arrêt dure. Étourdissement ou fort recul l'interrompt. Double appui rapide pour un arrêt d'urgence.\nCharge pleine : maintenez %s et appuyez pour mettre en pause.",
   "jojo_ripples.ability.time_stop": "« Star Platinum, The World ! » (%ss)",
   "jojo_ripples.ability.time_resume": "Reprendre le temps",
   "jojo_ripples.ability.time_stop_blink": "Déplacement rapide"
