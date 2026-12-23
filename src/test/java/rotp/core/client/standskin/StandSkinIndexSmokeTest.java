@@ -1,16 +1,24 @@
 package rotp.core.client.standskin;
 
+import java.lang.reflect.Field;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 
 import rotp.core.api.client.render.StandSkinOverrides;
+import rotp.core.powersystem.ability.Ability;
+import rotp.core.powersystem.ability.AbilityId;
+import rotp.core.powersystem.ability.AbilityType;
+import rotp.core.powersystem.standpower.StandPower;
 
+import net.minecraft.SharedConstants;
 import net.minecraft.client.model.geom.builders.LayerDefinition;
 import net.minecraft.client.model.geom.builders.MeshDefinition;
 import net.minecraft.client.resources.sounds.Sound;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.Bootstrap;
+import net.neoforged.fml.loading.LoadingModList;
 
 /**
  * StandSkinsLoader's own lookup (StandSkinIndex, as getSkin(StandEntity) and every type lookup use it, and as each
@@ -35,7 +43,16 @@ public final class StandSkinIndexSmokeTest {
 
 	private StandSkinIndexSmokeTest() {}
 
+	/** With "borrowed" only the check that needs the game's registries, in a JVM of its own. */
 	public static void main(String[] args) {
+		if (args.length > 0 && args[0].equals("borrowed")) {
+			LoadingModList.of(List.of(), List.of(), List.of(), List.of(), Map.of());
+			SharedConstants.tryDetectVersion();
+			Bootstrap.bootStrap();
+			aBorrowedAbilityIsNamedByItsOwnStandsSkin();
+			System.out.println("Borrowed ability name smoke test passed");
+			return;
+		}
 		run();
 	}
 
@@ -213,6 +230,55 @@ public final class StandSkinIndexSmokeTest {
 				Sound.Type.FILE, false, false, 16);
 		check(orphan.overrideSound(cry) == null, "a hidden skin with no default failed its sound fallback");
 		check(orphan.getSoundEvent(id("rotp_test", "cry")) == null, "a hidden skin with no default found a sound event");
+	}
+
+	/** Ability.getName: Boy II Man's stolen ability, whose name its own Stand has only in its skin. */
+	private static void aBorrowedAbilityIsNamedByItsOwnStandsSkin() {
+		StandSkin own = new StandSkin(STAND, STAND, OptionalInt.empty(), Optional.empty()) {
+			@Override
+			protected String getTranslation(String key) {
+				return "rotp_test.ability.only_in_skin".equals(key) ? "Only in the skin" : null;
+			}
+		};
+		Ability borrowed = new AbilityType<>(id("rotp_test", "only_in_skin"), Ability::new)
+				.createInstance(new AbilityId(null, id("jojo_ripples", "holder_stand"), "only_in_skin")).borrowFrom(STAND);
+		StandPower holder = allocate(StandPower.class);
+		StandSkinsLoader loader = allocate(StandSkinsLoader.class);
+		StandSkinIndex index = new StandSkinIndex();
+		index.rebuild(List.of(own));
+		Object loaderBefore = StandSkinsLoader.getInstance();
+		setField(loader, "index", index);
+		setField(null, "instance", loader);
+		try {
+			String name = borrowed.getName(holder).getString();
+			check("Only in the skin".equals(name), "a borrowed ability was named " + name);
+		}
+		finally {
+			setField(null, "instance", loaderBefore);
+		}
+	}
+
+	private static void setField(StandSkinsLoader loader, String name, Object value) {
+		try {
+			Field field = StandSkinsLoader.class.getDeclaredField(name);
+			field.setAccessible(true);
+			field.set(loader, value);
+		}
+		catch (ReflectiveOperationException e) {
+			throw new AssertionError("could not set StandSkinsLoader." + name, e);
+		}
+	}
+
+	private static <T> T allocate(Class<T> type) {
+		try {
+			Class<?> unsafe = Class.forName("sun.misc.Unsafe");
+			Field instance = unsafe.getDeclaredField("theUnsafe");
+			instance.setAccessible(true);
+			return type.cast(unsafe.getMethod("allocateInstance", Class.class).invoke(instance.get(null), type));
+		}
+		catch (ReflectiveOperationException e) {
+			throw new AssertionError("could not allocate " + type.getSimpleName(), e);
+		}
 	}
 
 	private static StandSkin skin(ResourceLocation skinId, ResourceLocation standId) {
