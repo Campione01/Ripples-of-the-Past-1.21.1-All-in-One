@@ -43,6 +43,7 @@ import rotp.core.powersystem.standpower.entity.ClientStandEntityStuff;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandIdleSway;
 import rotp.core.subsystems.entity_grab.LivingComponentGrab;
+import rotp.core.subsystems.entity_useitem.VanillaItemUseAsAction;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.hamon.entity.HamonMasterEntity;
 import rotp.core.impl.powers.pillarman.PillarmanData;
@@ -270,6 +271,9 @@ public class PreFrameEntityAnimCalc {
 				headLookLimit = standSkin != null ? standSkin.getHeadLookLimit() : null;
 				headChestLimit = standSkin != null ? standSkin.getHeadChestLimit() : null;
 				boolean grabHold = false;
+				if (VanillaItemUseAsAction.isCrossbowClip(animVariables.animId)) {
+					animVariables.animId = crossbowClip(standSkin, animVariables.animId, stand.isArmsOnlyMode());
+				}
 				String idleRequest = action != null && animVariables.animId != null && animVariables.animId.isIdle()
 						? AnimationSet.requestedIdleKey(animVariables.animId.name(), idleAnim.name()) : null;
 				if (idleRequest != null) {
@@ -681,6 +685,24 @@ public class PreFrameEntityAnimCalc {
 		animVariables.animSet = ModPlayerPowers.HAMON.get().getId();
 		animVariables.animId = ActionAnimIdentifier.getOrCreate("meditation", false);
 		animVariables.time = 35.0F + (master.tickCount + partialTick) * 0.5F;
+	}
+
+	/**
+	 * The request, or the other hand's clip where the Stand has only that one. Null, which lets its idle run on, for a Stand
+	 * without the clip or with one that does not mark its loading and its shot: it would shoot while it loads.
+	 */
+	@Nullable
+	private static ActionAnimIdentifier crossbowClip(@Nullable StandSkin skin, ActionAnimIdentifier request, boolean armsOnly) {
+		if (skin == null) {
+			return null;
+		}
+		for (ActionAnimIdentifier animId : new ActionAnimIdentifier[] { request, StandWeaponClips.withoutSide(request) }) {
+			RotpAnimDefinition clip = lookupStandAnim(skin, animId, armsOnly, false);
+			if (clip != null && clip.instructionTimelines.phases != null) {
+				return animId;
+			}
+		}
+		return null;
 	}
 
 	private static ActionAnimIdentifier selectStandIdleAnim(StandEntity stand, ActionAnimIdentifier baseIdleAnim) {

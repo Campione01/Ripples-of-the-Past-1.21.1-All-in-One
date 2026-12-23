@@ -13,8 +13,10 @@ import java.util.Map;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
+import rotp.core.client.entityanim.PreFrameEntityAnimCalc.LivingAnimState;
 import rotp.core.client.entityanim.gecko.ParseGeckoAnims;
 import rotp.core.client.entityanim.molang.KeyframesMolangEngine;
+import rotp.core.powersystem.entityaction.ActionPhase;
 
 /**
  * Real clips through the core's mirroring: the hand a clip file writes itself is played as written, the other is the file's mirrored clip, and a clip with no written
@@ -44,7 +46,32 @@ public final class HandedClipSmokeTest {
 			expect(set.get("repair_item_right").get(0) == withoutAHand, "the side a clip is written for is not played as written");
 			expect(set.get("repair_item_left").get(0) != withoutAHand, "a clip with no hand written lost its mirrored copy");
 		}
+		Map<String, List<RotpAnimDefinition>> crossbow = new HashMap<>();
+		RotpAnimDefinition rightHand = parsed(crossbow, crazyDiamond, "crossbow_shoot");
+		RotpAnimDefinition leftHand = parsed(crossbow, crazyDiamond, "crossbow_shoot_left");
+		AnimationMirror.doMirroringOnAnimSet(crossbow);
+		expect(crossbow.get("crossbow_shoot_right").get(0) == rightHand && crossbow.get("crossbow_shoot_left").get(0) == leftHand,
+				"the crossbow clips are not played as the file writes them");
+		for (RotpAnimDefinition clip : List.of(rightHand, leftHand)) {
+			float loaded = crossbowSeconds(clip, ActionPhase.BUTTON_CHARGE, 25, 25);
+			float shot = crossbowSeconds(clip, ActionPhase.PERFORM, 0, 4);
+			expect(crossbowSeconds(clip, ActionPhase.BUTTON_CHARGE, 0, 25) == 0 && loaded > 0 && shot > loaded,
+					"a crossbow is not loaded over its charge and shot after it: " + loaded + ", " + shot);
+			for (int tick = 0; tick < 200; tick++) {
+				float held = crossbowSeconds(clip, ActionPhase.WINDUP, tick, 72000);
+				expect(held >= loaded && held < shot, "a loaded crossbow leaves its hold at tick " + tick + ": " + held);
+			}
+		}
 		System.out.println("Handed clip smoke test passed: a hand the file writes is played as written, a clip with none is still mirrored");
+	}
+
+	private static float crossbowSeconds(RotpAnimDefinition clip, ActionPhase phase, float tick, float lengthTicks) {
+		LivingAnimState state = new LivingAnimState();
+		state.actionPhase = phase;
+		state.phaseTime = tick;
+		state.phaseLength = lengthTicks;
+		state.phaseCompletion = tick / lengthTicks;
+		return clip.getAnimTime(state);
 	}
 
 	private static void expect(boolean what, String message) {

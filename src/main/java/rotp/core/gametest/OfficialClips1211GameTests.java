@@ -70,6 +70,8 @@ public final class OfficialClips1211GameTests {
 			+ " and the rest on body, so the chest's own turn stays; the head gives way by its share (the owner: 為了動作流暢性優先級可以下調)";
 	private static final String RULE_11 = "rule 11 (2026-11-12, the owner: 推廣，視線固定，頭部轉動範圍不能超出): the official head over this clip's own trunk"
 			+ " and timing, the gaze held on head_rot's look, the neck within the official clips' own range (official_head.py)";
+	private static final String CROSSBOW_USES = "R775: the official port plays no clip for a crossbow; the marks split it into the loading, the hold and the shot,"
+			+ " and name the hand it is made for";
 	private static final String R148_MIRROR ="af972e0c (R148): the clip mirrored for the hand it is played with";
 	private static final String R148_ARM_LOOK = "af972e0c (R148): the arms follow the look pitch up to 60 degrees";
 
@@ -122,6 +124,7 @@ public final class OfficialClips1211GameTests {
 			new Difference("crazy_diamond", "bearing_shot", "bones/head_rot", Change.CHANGES, HEAD_RULE),
 			new Difference("crazy_diamond", "bow_shoot", "bones/head", Change.CHANGES, HEAD_RULE),
 			new Difference("crazy_diamond", "bow_shoot", "bones/head_rot", Change.CHANGES, HEAD_RULE),
+			new Difference("crazy_diamond", "crossbow_shoot", "timeline", Change.ADDS, CROSSBOW_USES),
 			new Difference("crazy_diamond", "crossbow_shoot", "bones/head", Change.CHANGES, HEAD_RULE),
 			new Difference("crazy_diamond", "crossbow_shoot", "bones/head_rot", Change.CHANGES, HEAD_RULE),
 			new Difference("crazy_diamond", "grab", "bones/head", Change.CHANGES, HEAD_RULE),

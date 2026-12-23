@@ -13,6 +13,7 @@ import rotp.core.powersystem.entityaction.ActionAnimIdentifier.ActionAnimIdHands
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.entityaction.type.SpecialEntityActionType;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.util.functions.UtilFunctions;
 
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
@@ -20,6 +21,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.UseAnim;
 
@@ -41,6 +43,23 @@ public class VanillaItemUseAsAction extends SpecialEntityActionType {
 	}
 
 	public ActionAnimIdHandsided bowAnim = new ActionAnimIdHandsided(new ActionAnimIdentifier("bow_shoot", false));
+
+	/**
+	 * One clip for both uses of a crossbow, by the hand that holds it. Its own timeline says which part is which: BUTTON_CHARGE
+	 * the loading, WINDUP the hold with the string in, PERFORM the shot, RECOVERY the lowering.
+	 */
+	private static final ActionAnimIdHandsided CROSSBOW_CLIPS = new ActionAnimIdHandsided(new ActionAnimIdentifier("crossbow_shoot", false));
+
+	/** The clip a Stand shoots its crossbow with, from the hand it used last. Both sides. */
+	static ActionAnimIdentifier crossbowClip(LivingEntity stand) {
+		return CROSSBOW_CLIPS.get(UtilFunctions.getHandSide(stand, stand.getUsedItemHand()));
+	}
+
+	/** Whether this is a request for the crossbow clip, which a Stand without one answers by going on as it is. */
+	public static boolean isCrossbowClip(@Nullable ActionAnimIdentifier animId) {
+		return CROSSBOW_CLIPS.left().equals(animId) || CROSSBOW_CLIPS.right().equals(animId);
+	}
+
 	@Override
 	public ActionAnimIdentifier getEntityAnim(EntityActionInstance _action) {
 		ItemUsingInstance action = (ItemUsingInstance) _action;
@@ -57,6 +76,7 @@ public class VanillaItemUseAsAction extends SpecialEntityActionType {
 		if (action.vanillaAnim != null) {
 			return switch (action.vanillaAnim) {
 				case BOW -> bowAnim.get(action.useHand);
+				case CROSSBOW -> action.loadsCrossbow() ? crossbowClip(stand) : super.getEntityAnim(action);
 				default -> super.getEntityAnim(action);
 			};
 		}
@@ -69,6 +89,7 @@ public class VanillaItemUseAsAction extends SpecialEntityActionType {
 	}
 
 	public static class ItemUsingInstance extends EntityActionInstance {
+		private static final float LONGEST_USE_TICKS = 72000F;
 		protected boolean isPlayerEntity;
 		protected ServerPlayer standUserPlayer;
 		private final ItemUseReleaseGuard releaseGuard =
@@ -83,10 +104,26 @@ public class VanillaItemUseAsAction extends SpecialEntityActionType {
 			this.setStartingPhase();
 		}
 
+		/** @param user the entity that has just started to use an item, which sets the action's phases; server side */
+		public ItemUsingInstance(LivingEntity user) {
+			this(ModSpecialActions.RMB_USING_ITEM.get());
+			ItemStack item = user.getUseItem();
+			if (item.getItem() instanceof CrossbowItem) {
+				phasesLength.put(ActionPhase.BUTTON_CHARGE, (float) CrossbowItem.getChargeDuration(item, user));
+				phasesLength.put(ActionPhase.WINDUP, LONGEST_USE_TICKS);
+				phasesLength.put(ActionPhase.PERFORM, 0F);
+			}
+			this.setStartingPhase();
+		}
+
 		protected ItemUsingInstance(EntityActionType ability) {
 			super(ability);
-			phasesLength.put(ActionPhase.PERFORM, 72000f);
+			phasesLength.put(ActionPhase.PERFORM, LONGEST_USE_TICKS);
 			phasesLength.put(ActionPhase.RECOVERY, 10f);
+		}
+
+		private boolean loadsCrossbow() {
+			return phasesLength.getFloat(ActionPhase.WINDUP) > 0;
 		}
 		
 		@Override
@@ -97,7 +134,7 @@ public class VanillaItemUseAsAction extends SpecialEntityActionType {
 		
 		@Override
 		public void actionTick() { // force stop the action if the entity has stopped using the item
-			if (!level().isClientSide() && phase == ActionPhase.PERFORM && !performer.isUsingItem()) {
+			if (!level().isClientSide() && phase != ActionPhase.RECOVERY && !performer.isUsingItem()) {
 				setPhase(ActionPhase.RECOVERY, 0);
 				syncPhaseChanges();
 			}
