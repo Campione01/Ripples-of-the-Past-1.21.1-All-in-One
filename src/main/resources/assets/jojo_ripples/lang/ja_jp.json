@@ -3388,9 +3388,5 @@
   "jojo_ripples.hud_layout.element.coco_jumbo_slot.hint": "ココ・ジャンボを抱えている間表示される。",
   "jojo_ripples.hud_layout.element.witch_hotbar": "ウィッチのポーション",
   "jojo_ripples.hud_layout.element.witch_hotbar.hint": "ウィッチを操っている間表示される。",
-  "jojo_ripples.interplay.notice": "連携：%s",
-  "jojo_ripples.interplay.found": "新たな能力の連携を発見",
-  "interplay.jojo_ripples.flame_rapier.notice": "炎でシルバーチャリオッツの剣に火を点けられる",
-  "interplay.jojo_ripples.rapier_extinguish.notice": "水は燃える剣の火を消す",
   "jojo_ripples.subtitle.silver_chariot_rapier_hiss": "燃える剣がジュッと鳴る"
 }

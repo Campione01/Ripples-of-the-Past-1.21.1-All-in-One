@@ -3388,9 +3388,5 @@
   "jojo_ripples.hud_layout.element.coco_jumbo_slot.hint": "Se muestra mientras llevas a Coco Jumbo.",
   "jojo_ripples.hud_layout.element.witch_hotbar": "Pociones de bruja",
   "jojo_ripples.hud_layout.element.witch_hotbar.hint": "Se muestra mientras controlas a una bruja.",
-  "jojo_ripples.interplay.notice": "Sinergia: %s",
-  "jojo_ripples.interplay.found": "Nueva sinergia descubierta",
-  "interplay.jojo_ripples.flame_rapier.notice": "El fuego puede prender el estoque de Silver Chariot",
-  "interplay.jojo_ripples.rapier_extinguish.notice": "El agua apaga el estoque en llamas",
   "jojo_ripples.subtitle.silver_chariot_rapier_hiss": "El estoque ardiente sisea"
 }

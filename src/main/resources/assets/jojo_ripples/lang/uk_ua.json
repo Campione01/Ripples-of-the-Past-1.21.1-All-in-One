@@ -3388,9 +3388,5 @@
   "jojo_ripples.hud_layout.element.coco_jumbo_slot.hint": "Показується, коли ви несете Коко Джамбо.",
   "jojo_ripples.hud_layout.element.witch_hotbar": "Зілля відьми",
   "jojo_ripples.hud_layout.element.witch_hotbar.hint": "Показується, коли ви керуєте відьмою.",
-  "jojo_ripples.interplay.notice": "Взаємодія: %s",
-  "jojo_ripples.interplay.found": "Виявлено нову взаємодію",
-  "interplay.jojo_ripples.flame_rapier.notice": "Вогонь може запалити рапіру Срібної Колісниці",
-  "interplay.jojo_ripples.rapier_extinguish.notice": "Вода гасить вогняну рапіру",
   "jojo_ripples.subtitle.silver_chariot_rapier_hiss": "Вогняна рапіра сичить"
 }

@@ -93,9 +93,11 @@ public final class ModDataAttachmentTypes {
 			ATTACHMENT_TYPES.register("element_charges", () -> AttachmentType.builder(
 					() -> java.util.Map.<Element, ElementCharge>of()).sync(ElementCharge.SYNC).build());
 
+	// players saved by earlier builds carry it, and NeoForge logs an error for a type it no longer knows; never saved again
+	@ApiStatus.Internal
 	public static final Supplier<AttachmentType<CompoundTag>> INTERPLAY_SEEN =
 			ATTACHMENT_TYPES.register("interplay_seen",
-					() -> AttachmentType.builder(() -> new CompoundTag()).serialize(CompoundTag.CODEC).copyOnDeath().build());
+					() -> AttachmentType.builder(() -> new CompoundTag()).serialize(CompoundTag.CODEC, seen -> false).build());
 
 	@ApiStatus.Internal
 	public static final Supplier<AttachmentType<DataEventListeners>> DATA_EVENT_HELPER = ATTACHMENT_TYPES.register("event_listener", 

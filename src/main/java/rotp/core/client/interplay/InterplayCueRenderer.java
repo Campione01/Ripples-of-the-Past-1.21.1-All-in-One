@@ -1,25 +1,20 @@
 package rotp.core.client.interplay;
 
-import java.util.function.Predicate;
-
 import javax.annotation.Nullable;
 
 import rotp.core.api.client.interplay.InterplayCueLooks;
 import rotp.core.api.interplay.InterplayCue;
 import rotp.core.api.interplay.InterplayCuePayload;
 import rotp.core.client.entityrender.stand.RapierFire;
-import rotp.core.client.ui.hud_misc.BottomLeftNotifications;
 import rotp.core.core.JojoMod;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.resources.language.I18n;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.particles.ParticleType;
 import net.minecraft.core.particles.SimpleParticleType;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
@@ -32,15 +27,12 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 
 /**
- * An interplay cue as the players in it see it (cohesion review A.5): its element's particles and sound at the subject,
- * and the first time a player meets the rule, a line in the bottom-left notices. Silver Chariot's rapier catching fire and
- * going out play as the blade itself (RapierFire).
+ * An interplay cue as the players in it see it (cohesion review A.5): its element's particles and sound at the subject.
+ * Silver Chariot's rapier catching fire and going out play as the blade itself (RapierFire).
  */
 @OnlyIn(Dist.CLIENT)
 @EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
 public final class InterplayCueRenderer {
-	static final String NOTICE = "jojo_ripples.interplay.notice";
-	static final String FOUND = "jojo_ripples.interplay.found";
 	private static final double[] PLACE = new double[6];
 
 	private InterplayCueRenderer() {}
@@ -55,30 +47,11 @@ public final class InterplayCueRenderer {
 		if (level == null) {
 			return;
 		}
-		if (cue.firstTime()) {
-			BottomLeftNotifications.add(notice(cue.ruleId(), I18n::exists));
-		}
 		Entity subject = level.getEntity(cue.entityId());
 		if (RapierFire.onCue(cue.ruleId(), subject)) {
 			return;
 		}
 		show(level, CueLook.of(InterplayCueLooks.elementOf(cue.ruleId())), subject, cue.pos());
-	}
-
-	/**
-	 * The rule's own notice ({@code interplay.<namespace>.<path>.notice}), or its name, after "Interplay:"; with neither,
-	 * that an interplay was found.
-	 */
-	static Component notice(ResourceLocation rule, Predicate<String> translated) {
-		String notice = rule.toLanguageKey("interplay", "notice");
-		if (translated.test(notice)) {
-			return Component.translatable(NOTICE, Component.translatable(notice));
-		}
-		String name = rule.toLanguageKey("interplay", "name");
-		if (translated.test(name)) {
-			return Component.translatable(NOTICE, Component.translatable(name));
-		}
-		return Component.translatable(FOUND);
 	}
 
 	static void show(ClientLevel level, CueLook look, @Nullable Entity subject, BlockPos pos) {

@@ -3388,9 +3388,5 @@
   "jojo_ripples.hud_layout.element.coco_jumbo_slot.hint": "Sichtbar beim Tragen von Coco Jumbo.",
   "jojo_ripples.hud_layout.element.witch_hotbar": "Hexentränke",
   "jojo_ripples.hud_layout.element.witch_hotbar.hint": "Sichtbar, solange du eine Hexe steuerst.",
-  "jojo_ripples.interplay.notice": "Wechselwirkung: %s",
-  "jojo_ripples.interplay.found": "Neue Wechselwirkung entdeckt",
-  "interplay.jojo_ripples.flame_rapier.notice": "Feuer entzündet Silver Chariots Rapier",
-  "interplay.jojo_ripples.rapier_extinguish.notice": "Wasser löscht den brennenden Rapier",
   "jojo_ripples.subtitle.silver_chariot_rapier_hiss": "Brennender Rapier zischt"
 }

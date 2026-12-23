@@ -3388,9 +3388,5 @@
   "jojo_ripples.hud_layout.element.coco_jumbo_slot.hint": "코코 잠보를 데리고 있을 때 표시됩니다.",
   "jojo_ripples.hud_layout.element.witch_hotbar": "마녀의 물약",
   "jojo_ripples.hud_layout.element.witch_hotbar.hint": "마녀를 조종하는 동안 표시됩니다.",
-  "jojo_ripples.interplay.notice": "상호작용: %s",
-  "jojo_ripples.interplay.found": "새로운 상호작용 발견",
-  "interplay.jojo_ripples.flame_rapier.notice": "불로 실버 채리엇의 레이피어에 불을 붙일 수 있습니다",
-  "interplay.jojo_ripples.rapier_extinguish.notice": "물로 불타는 레이피어를 끌 수 있습니다",
   "jojo_ripples.subtitle.silver_chariot_rapier_hiss": "불타는 레이피어가 치익거림"
 }

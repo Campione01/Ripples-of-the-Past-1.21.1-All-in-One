@@ -3388,9 +3388,5 @@
   "jojo_ripples.hud_layout.element.coco_jumbo_slot.hint": "Виден, пока вы несёте Коко Джамбо.",
   "jojo_ripples.hud_layout.element.witch_hotbar": "Зелья ведьмы",
   "jojo_ripples.hud_layout.element.witch_hotbar.hint": "Видна, пока вы управляете ведьмой.",
-  "jojo_ripples.interplay.notice": "Взаимодействие: %s",
-  "jojo_ripples.interplay.found": "Найдено новое взаимодействие",
-  "interplay.jojo_ripples.flame_rapier.notice": "Огонь может зажечь рапиру Silver Chariot",
-  "interplay.jojo_ripples.rapier_extinguish.notice": "Вода тушит горящую рапиру",
   "jojo_ripples.subtitle.silver_chariot_rapier_hiss": "Горящая рапира шипит"
 }

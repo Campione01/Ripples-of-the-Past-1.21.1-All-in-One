@@ -3388,9 +3388,5 @@
   "jojo_ripples.hud_layout.element.coco_jumbo_slot.hint": "Affiché en portant Coco Jumbo.",
   "jojo_ripples.hud_layout.element.witch_hotbar": "Potions de sorcière",
   "jojo_ripples.hud_layout.element.witch_hotbar.hint": "S'affiche quand vous contrôlez une sorcière.",
-  "jojo_ripples.interplay.notice": "Interaction : %s",
-  "jojo_ripples.interplay.found": "Nouvelle interaction trouvée",
-  "interplay.jojo_ripples.flame_rapier.notice": "Le feu peut embraser la rapière de Silver Chariot",
-  "interplay.jojo_ripples.rapier_extinguish.notice": "L'eau éteint la rapière enflammée",
   "jojo_ripples.subtitle.silver_chariot_rapier_hiss": "La rapière brûlante siffle"
 }
