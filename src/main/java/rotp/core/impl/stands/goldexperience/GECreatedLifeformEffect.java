@@ -9,6 +9,8 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import javax.annotation.Nullable;
 
+import com.google.gson.JsonParseException;
+
 import rotp.core.api.creature.BirthOrder;
 import rotp.core.api.creature.LifeformPoints;
 import rotp.core.api.creature.LifeformTier;
@@ -839,7 +841,8 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
             try {
                 lifeformName = Component.Serializer.fromJson(nbt.getString("GELifeformName"), level.registryAccess());
             }
-            catch (RuntimeException ignored) {
+            catch (JsonParseException unreadable) {
+                // the lifeform then bears the name of its kind
                 lifeformName = null;
             }
         }
