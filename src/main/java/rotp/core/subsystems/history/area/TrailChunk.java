@@ -26,6 +26,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.BlockEventData;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 
@@ -52,6 +53,8 @@ final class TrailChunk {
 	/** What the blocks held at the oldest moment and what they held at the newest, by packed position. */
 	private final Long2ObjectOpenHashMap<TagBytes> oldestData = new Long2ObjectOpenHashMap<>();
 	private final Long2ObjectOpenHashMap<TagBytes> newestData = new Long2ObjectOpenHashMap<>();
+	/** Which of these tick by themselves. */
+	private final LongOpenHashSet ticking = new LongOpenHashSet();
 	private long bytes;
 
 	/** Reads what every block of the chunk holds; its first moment follows in the same tick. */
@@ -77,8 +80,14 @@ final class TrailChunk {
 		reported.add(pos.asLong());
 	}
 
-	int blockEntities() {
-		return newestData.size();
+	/** How many blocks hold something and tick. */
+	int machines() {
+		return ticking.size();
+	}
+
+	/** How many blocks hold something and do not tick. */
+	int stores() {
+		return newestData.size() - ticking.size();
 	}
 
 	/** What it takes in memory, about, without the images. */
@@ -91,17 +100,18 @@ final class TrailChunk {
 	/**
 	 * Keeps the present as one more moment.
 	 *
-	 * @param alsoRead which blocks' contents, by packed position, are looked at although nothing reported a change
+	 * @param machines which of the blocks that tick, by packed position, are looked at although they reported no change
+	 * @param stores   the same for those that do not tick
 	 * @param events   the block events queued in the whole level
 	 */
-	void remember(long tick, LongPredicate alsoRead, Collection<BlockEventData> events) {
+	void remember(long tick, LongPredicate machines, LongPredicate stores, Collection<BlockEventData> events) {
 		ServerLevel level = level();
 		LongSet toRead = new LongOpenHashSet(reported);
 		reported.clear();
 		// what they all held at the first moment was read a moment ago
 		if (!moments.isEmpty()) {
 			for (long known : newestData.keySet()) {
-				if (alsoRead.test(known)) {
+				if ((ticking.contains(known) ? machines : stores).test(known)) {
 					toRead.add(known);
 				}
 			}
@@ -141,12 +151,24 @@ final class TrailChunk {
 		}
 		if (now == null) {
 			newestData.remove(packed);
+			ticking.remove(packed);
 			into.put(packed, null);
 			return;
 		}
 		TagBytes kept = images.retain(now);
 		newestData.put(packed, kept);
 		into.put(packed, kept);
+		if (ticks(pos)) {
+			ticking.add(packed);
+		}
+		else {
+			ticking.remove(packed);
+		}
+	}
+
+	private boolean ticks(BlockPos pos) {
+		BlockEntity block = chunk.getBlockEntity(pos, LevelChunk.EntityCreationType.CHECK);
+		return block != null && chunk.getBlockState(pos).getTicker(level(), block.getType()) != null;
 	}
 
 	private List<TrailMoment.Being> beings(ServerLevel level) {
@@ -206,6 +228,7 @@ final class TrailChunk {
 		moments.clear();
 		oldestData.clear();
 		newestData.clear();
+		ticking.clear();
 		reported.clear();
 		changed.clear();
 		bytes = 0L;

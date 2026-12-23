@@ -70,9 +70,14 @@ final class Trail implements BlockJournal.Source {
 	private static final int SPARE_TICKS = 100;
 	/** For everything that is kept, about. */
 	private static final long MOST_BYTES = 128L << 20;
-	/** About how many blocks are read for chunks that are new, and how many that have reported nothing, in one go. */
+	/** About how many blocks are read in one go for chunks that are new. */
 	private static final int NEW_BLOCKS_READ = 100;
-	private static final int QUIET_BLOCKS_READ = 32;
+	/**
+	 * And of those that have reported nothing: a block that ticks may have changed all the same, as a furnace burns without
+	 * a word. Where there are more of them they take turns.
+	 */
+	private static final int QUIET_MACHINES_READ = 64;
+	private static final int QUIET_BLOCKS_READ = 16;
 
 	private static final Map<ResourceLocation, AreaMemory.Need> NEEDS = new ConcurrentHashMap<>();
 	private static final Set<ResourceLocation> FAILED_NEEDS = ConcurrentHashMap.newKeySet();
@@ -112,7 +117,9 @@ final class Trail implements BlockJournal.Source {
 		private int beatTicks = SECOND_TICKS;
 		private int beats;
 		private final long[] lastNanos = new long[3];
-		private int blockEntities;
+		/** How many blocks around them hold something and tick, and how many hold something and do not. */
+		private int machines;
+		private int stores;
 		private long restsUntil;
 		private boolean tooMuch;
 
@@ -159,6 +166,13 @@ final class Trail implements BlockJournal.Source {
 			tooMuch = tooMuchThere;
 			beatTicks = SECOND_TICKS;
 			Arrays.fill(lastNanos, 0L);
+		}
+
+		/** Of so many blocks those whose turn it is, about as many as are read in one go. */
+		LongPredicate turnOf(int blocks, int readInOneGo) {
+			int turns = 1 + blocks / readInOneGo;
+			int turn = beats % turns;
+			return pos -> Long.remainderUnsigned(HashCommon.mix(pos), turns) == turn;
 		}
 
 		/** The quickest of the last few counts: a pause of the whole server is not theirs. */
@@ -312,11 +326,11 @@ final class Trail implements BlockJournal.Source {
 		ServerLevel level = player.serverLevel();
 		follower.follow(player, follower.memory);
 		Long2ObjectMap<TrailChunk> known = chunks.computeIfAbsent(level.dimension(), key -> new Long2ObjectOpenHashMap<>());
-		int turns = 1 + follower.blockEntities / QUIET_BLOCKS_READ;
-		int turn = follower.beats % turns;
-		LongPredicate alsoRead = pos -> Long.remainderUnsigned(HashCommon.mix(pos), turns) == turn;
+		LongPredicate machines = follower.turnOf(follower.machines, QUIET_MACHINES_READ);
+		LongPredicate stores = follower.turnOf(follower.stores, QUIET_BLOCKS_READ);
 		Collection<BlockEventData> events = DueTicks.events(level);
-		follower.blockEntities = 0;
+		follower.machines = 0;
+		follower.stores = 0;
 		int newRead = 0;
 		boolean changed = false;
 		for (ChunkPos pos : follower.nearestFirst()) {
@@ -341,9 +355,10 @@ final class Trail implements BlockJournal.Source {
 			chunk.keepTicks = Math.max(chunk.keepTicks, follower.keepTicks());
 			// another player beside them may have had their beat in this very tick
 			if (chunk.newestTick() < ticks) {
-				chunk.remember(ticks, alsoRead, events);
+				chunk.remember(ticks, machines, stores, events);
 			}
-			follower.blockEntities += chunk.blockEntities();
+			follower.machines += chunk.machines();
+			follower.stores += chunk.stores();
 		}
 		if (changed) {
 			coverChanged();
