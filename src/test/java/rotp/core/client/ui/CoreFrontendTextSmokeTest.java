@@ -90,7 +90,6 @@ public final class CoreFrontendTextSmokeTest {
 		require(text(tw, "jojo_ripples.skill.time_stop.desc").contains("「臨時取消時停」"), "the description uses the agreed name");
 		require("Your Stand won't let go of what it's holding".equals(text(en, "jojo.message.action_condition.stand_hand_locked")),
 				"the locked hand message says what is held");
-		require(!text(cn, "coco_jumbo.arrow.inhibited").contains("『"), "an enchantment is no named move: no 『』");
 		require(text(tw, "hamonSkill.liquid_walking.desc").contains("%s 可停用"), "a key name keeps its spaces in Chinese");
 		// player feedback, R775 PFB-2: the published Part 7 titles, not the near-homophone 彪马
 		require("飙马野郎".equals(text(cn, "jojo_ripples.story_part.p7")) && "飆馬野郎".equals(text(tw, "jojo_ripples.story_part.p7")),

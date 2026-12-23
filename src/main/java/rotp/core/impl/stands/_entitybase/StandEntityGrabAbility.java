@@ -30,6 +30,7 @@ import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.subsystems.target.AimingEntity;
 import rotp.core.subsystems.target.HitResultUtil;
+import rotp.core.util.functions.JojoModUtil;
 import rotp.core.util.functions.ItemUtil;
 import rotp.core.impl.stands.crazydiamond.CrazyDRestoreTerrainAbility;
 
@@ -147,7 +148,7 @@ public class StandEntityGrabAbility extends StandEntityAbility {
 			if (!canGrab) {
 				float hardness = blockState.getDestroySpeed(level, blockPos);
 				if (hardness > 0 && user != null) {
-					user.sendSystemMessage(ConditionCheck.message("grab_block.too_hard"));
+					JojoModUtil.sendOverlayMsg(user, ConditionCheck.message("grab_block.too_hard"));
 				}
 				return;
 			}
@@ -157,7 +158,7 @@ public class StandEntityGrabAbility extends StandEntityAbility {
 			ItemStack blockItem = items.size() == 1 ? items.get(0) : ItemStack.EMPTY;
 			if (blockItem.isEmpty() || blockItem.getCount() != 1) {
 				if (user != null) {
-					user.sendSystemMessage(ConditionCheck.message("grab_block.weird_drops"));
+					JojoModUtil.sendOverlayMsg(user, ConditionCheck.message("grab_block.weird_drops"));
 				}
 				return;
 			}
