@@ -30,6 +30,7 @@ import rotp.core.api.history.WholeWorldRequest;
 import rotp.core.api.history.WholeWorldSession;
 import rotp.core.api.history.event.HistorySessionClosedEvent;
 import rotp.core.subsystems.history.apply.PlayerWork;
+import rotp.core.subsystems.history.area.AreaRuntime;
 import rotp.core.subsystems.history.copy.ReloadProof;
 import rotp.core.subsystems.history.image.EntityImage;
 import rotp.core.subsystems.history.image.HistoryImagePool;
@@ -78,6 +79,8 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 
 	public final MinecraftServer server;
 	public final HistoryImagePool images = new HistoryImagePool();
+	/** The noted places and the area writes. */
+	public final AreaRuntime areas;
 	private final Set<WholeWorldSessionImpl> failedSamples = new LinkedHashSet<>();
 	private final Set<WholeWorldSessionImpl> pinned = new HashSet<>();
 	private final List<Runnable> afterRewind = new ArrayList<>();
@@ -94,6 +97,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	private boolean atSafePoint;
 	private int safePointSerial;
 	private boolean applying;
+	private int applySerial;
 	private final List<Runnable> afterApply = new ArrayList<>();
 	private final Set<Entity> ownWork = Collections.newSetFromMap(new IdentityHashMap<>());
 	@Nullable private List<ItemEntity> caught;
@@ -108,6 +112,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 
 	private HistoryRuntime(MinecraftServer server) {
 		this.server = server;
+		this.areas = new AreaRuntime(this);
 	}
 
 	// ---- life
@@ -125,6 +130,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 		if (runtime != null && runtime.server == server) {
 			try {
 				runtime.serverStopping();
+				runtime.areas.stopped();
 			}
 			finally {
 				current = null;
@@ -141,6 +147,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 		EntityLedger.generated = 0;
 		SavedDataJournal.active = false;
 		PendingStore.clearFlags();
+		AreaRuntime.resetFlags();
 		anySession = false;
 		guardingJoins = false;
 		anyNearPlayers = false;
@@ -215,6 +222,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	/** A rewind of the session was committed: the world's own time is the mark's again. */
 	public void rewoundTo(WholeWorldSessionImpl session) {
 		worldClock = session.worldClockAtMark();
+		areas.rewoundTo(session);
 	}
 
 	/** The whole-world sessions add-ons hold, without the chains' checkpoints. */
@@ -457,6 +465,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 			servePendingLogins();
 		}
 		pendingRelief.tick(server, ticks);
+		areas.tick();
 		if (safePointWork.isEmpty()) {
 			return;
 		}
@@ -472,6 +481,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 					LOGGER.error("World history: work queued for the safe point failed", exception);
 				}
 				finally {
+					areas.workDone();
 					pinned.clear();
 					if (!afterRewind.isEmpty()) {
 						List<Runnable> deferred = List.copyOf(afterRewind);
@@ -544,6 +554,12 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 
 	public void beginApply() {
 		applying = true;
+		applySerial++;
+	}
+
+	/** The number of the last apply: of a rewind, of an area write, or of taking one back. */
+	public int applySerial() {
+		return applySerial;
 	}
 
 	public void endApply() {

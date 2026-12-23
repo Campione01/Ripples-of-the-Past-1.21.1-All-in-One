@@ -299,8 +299,12 @@ public class StandDiscItem extends Item {
 	}
 
 	public static boolean isPutOut(ItemStack disc) {
-		CompoundTag data = disc.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
-		return data.hasUUID(PUT_OUT_TAG) || isLegacyPutOut(data);
+		return isPutOut(disc.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag());
+	}
+
+	/** @param customData what an item carries as {@link DataComponents#CUSTOM_DATA}, as saved */
+	public static boolean isPutOut(CompoundTag customData) {
+		return customData.hasUUID(PUT_OUT_TAG) || isLegacyPutOut(customData);
 	}
 
 	// r774 marked a disc with a boolean and counted its Stand without a record of the disc

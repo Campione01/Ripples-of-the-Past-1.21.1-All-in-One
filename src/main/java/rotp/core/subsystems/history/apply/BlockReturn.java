@@ -27,6 +27,7 @@ import rotp.core.subsystems.history.image.TagBytes;
 import rotp.core.subsystems.history.journal.BlockJournal;
 import rotp.core.subsystems.history.journal.ChunkPage;
 import rotp.core.subsystems.history.journal.HistoryChunk;
+import rotp.core.subsystems.history.journal.SilentWriteListeners;
 import rotp.core.util.mod.LogOnce;
 
 import net.minecraft.core.BlockPos;
@@ -333,6 +334,9 @@ public final class BlockReturn {
 			BlockEntity object = filling.made().object();
 			undo.add(filling.written() ? new BlockWork.BlockEntityUndo(level, chunk, filling.pos(), null, null)
 					: new BlockWork.BlockEntityUndo(level, chunk, filling.pos(), filling.before(), filling.object()));
+			if (!alone && !filling.written()) {
+				SilentWriteListeners.beforeWrite(level, filling.pos());
+			}
 			if (BlockCopies.at(chunk, filling.pos()) == object
 					|| ForeignCode.run(() -> BlockWork.put(chunk, filling.pos(), object), failure -> LogOnce.warn(LOGGER,
 							object.getType(), "World history: {} at {} does not take its block entity back; what it held lies there",

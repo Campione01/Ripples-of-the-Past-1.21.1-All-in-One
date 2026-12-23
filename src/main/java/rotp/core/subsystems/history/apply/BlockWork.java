@@ -11,6 +11,7 @@ import rotp.core.subsystems.history.image.Sampler;
 import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.subsystems.history.journal.BlockJournal;
 import rotp.core.subsystems.history.journal.HistoryChunk;
+import rotp.core.subsystems.history.journal.SilentWriteListeners;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -79,6 +80,9 @@ public final class BlockWork {
 			undo.add(new Undo(level, chunk, pos, old, oldBlockEntity, BlockCopies.living(chunk, pos, oldBlockEntity)));
 		}
 		BlockJournal.recordSilentWrite(chunk, level, pos, old, writer);
+		if (toClient) {
+			SilentWriteListeners.beforeWrite(level, pos);
+		}
 		if (((HistoryChunk) chunk).jojo_ripples$setBlockStateSilently(pos, target) == null
 				|| chunk.getBlockState(pos) != target) {
 			if (undo != null || !toClient) {

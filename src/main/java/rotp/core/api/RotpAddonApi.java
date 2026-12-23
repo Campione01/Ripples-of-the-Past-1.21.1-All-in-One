@@ -501,6 +501,16 @@ public final class RotpAddonApi {
 			"history_chain_v1";
 
 	/**
+	 * Places that are remembered and written back (rotp.core.api.history.AreaHistory): #note saves a cylinder of blocks
+	 * with who lives there (AreaShape, AreaLabel), #planNote says what writing it back would change and leave now
+	 * (AreaPlan, AreaCounts, AreaRules), AreaPlan#write does it in one tick at the safe point, wholly or not at all, and
+	 * #planUndo undoes such a write later. A write interrupted by a crash is finished at the next start.
+	 * SilentBlocks#listen tells an add-on with a block journal of its own about writes the game does not announce.
+	 */
+	public static final String FEATURE_AREA_HISTORY_V1 =
+			"area_history_v1";
+
+	/**
 	 * The fate ledger (rotp.core.api.fate.FateLedger): from a landing on, what befell creatures and players is recorded
 	 * as change nodes with their causes (LedgerRecording), and after a rewind to that landing each node comes due at its
 	 * offset (FateLedger#apply, LedgerSession) while everybody acts freely. Qualitative nodes force their result,
@@ -798,6 +808,7 @@ public final class RotpAddonApi {
 			FEATURE_STILL_TIME_FLOW_V1,
 			FEATURE_PHANTOM_MOMENTS_V1,
 			FEATURE_HISTORY_CHAIN_V1,
+			FEATURE_AREA_HISTORY_V1,
 			FEATURE_FATE_LEDGER_V1,
 			FEATURE_PLAYER_FLIGHT_TRANSIT_V1,
 			FEATURE_CREATURE_BONDS_V1,

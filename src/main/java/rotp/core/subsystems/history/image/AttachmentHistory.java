@@ -119,6 +119,16 @@ public final class AttachmentHistory {
 		return sample(entity, entity.registryAccess(), id -> !HistoryPreservation.isEntityAttachmentKept(id));
 	}
 
+	/**
+	 * The kept values in an entity's saved data, in the form {@link #keepEntityData} takes as the last observed ones; null
+	 * if there are none.
+	 */
+	@Nullable
+	public static TagBytes keptEntityData(CompoundTag saved) {
+		CompoundTag kept = omitKept(saved.getCompound(KEY).copy(), id -> !HistoryPreservation.isEntityAttachmentKept(id));
+		return kept != null ? TagBytes.of(kept) : null;
+	}
+
 	public static void keepEntityData(CompoundTag historical, @Nullable CompoundTag current,
 			@Nullable TagBytes lastObserved) {
 		CompoundTag present = current != null ? current.getCompound(KEY)

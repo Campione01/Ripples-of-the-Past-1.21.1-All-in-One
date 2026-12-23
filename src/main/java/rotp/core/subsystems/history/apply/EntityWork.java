@@ -5,6 +5,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -22,6 +23,7 @@ import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.api.history.RewindRequest;
 import rotp.core.mixin.history.ServerLevelHistoryAccessor;
 import rotp.core.subsystems.history.HistoryRuntime;
+import rotp.core.subsystems.history.area.NotedBeings;
 import rotp.core.subsystems.history.copy.EntityCopies;
 import rotp.core.subsystems.history.copy.ForeignCode;
 import rotp.core.subsystems.history.copy.Leftovers;
@@ -99,6 +101,16 @@ public final class EntityWork {
 		public int unchanged;
 		public int left;
 		public int failed;
+		/**
+		 * Whether somebody the game does not take, or a mod that has a say, keeps the rest from being tried. If not, the
+		 * exchange fails all the same, but only once everybody was tried, and a rider who is not let on stays beside
+		 * what they rode.
+		 */
+		public boolean stopsAtFirst = true;
+		/** Who was not taken, and why. */
+		public final Map<UUID, RuntimeException> notTaken = new LinkedHashMap<>();
+		/** Riders who were not let on, and why. */
+		public final Map<UUID, RuntimeException> notSeated = new LinkedHashMap<>();
 
 		private final List<Removal> taken = new ArrayList<>();
 		private final List<Return> broughtBack = new ArrayList<>();
@@ -353,11 +365,12 @@ public final class EntityWork {
 		finally {
 			runtime.guardJoins(false);
 		}
-		Map<UUID, Entity> made = new HashMap<>();
+		// in the order of the plan: whoever gets on first steers
+		Map<UUID, Entity> made = new LinkedHashMap<>();
 		Map<UUID, UUID> vehicles = new HashMap<>();
 		for (Return back : plan.returns) {
 			vehicles.put(back.uuid(), back.image().vehicle());
-			step(plan, () -> made.put(back.uuid(), bringBack(runtime, plan, back, epoch)), failure -> {
+			step(plan, back.uuid(), plan.notTaken, () -> made.put(back.uuid(), bringBack(runtime, plan, back, epoch)), failure -> {
 				if (back.before() != null) {
 					vehicles.put(back.uuid(), back.before().vehicle());
 					plan.reloaded--;
@@ -371,7 +384,8 @@ public final class EntityWork {
 			UUID uuid = creation.uuid();
 			Removal previous = replaced.get(uuid);
 			vehicles.put(uuid, creation.image().vehicle());
-			step(plan, () -> made.put(uuid, add(runtime, plan, creation, epoch, previous != null ? previous.before() : null)),
+			step(plan, uuid, plan.notTaken,
+					() -> made.put(uuid, add(runtime, plan, creation, epoch, previous != null ? previous.before() : null)),
 					failure -> {
 						if (previous != null) {
 							made.put(uuid, putBack(runtime, previous));
@@ -382,7 +396,10 @@ public final class EntityWork {
 						leave(plan, uuid, creation.image(), previous != null, runtime, failure);
 					});
 		}
-		made.forEach((uuid, entity) -> step(plan, () -> mount(made, entity, vehicles.get(uuid)),
+		if (!plan.notTaken.isEmpty()) {
+			throw new IllegalStateException("Not taken: " + plan.notTaken.keySet());
+		}
+		made.forEach((uuid, entity) -> step(plan, uuid, plan.notSeated, () -> mount(made, entity, vehicles.get(uuid)),
 				failure -> LogOnce.warn(LOGGER, entity.getType(), "World history: {} does not get on what it rode at the mark",
 						EntityType.getKey(entity.getType()), failure)));
 	}
@@ -394,7 +411,12 @@ public final class EntityWork {
 		}
 	}
 
-	private static void step(Plan plan, Runnable step, Consumer<Throwable> leaveOut) {
+	/**
+	 * @param refused  gets the entity if the apply fails, but only once everybody was tried
+	 * @param leaveOut settles the entity if the apply goes on without it
+	 */
+	private static void step(Plan plan, UUID uuid, Map<UUID, RuntimeException> refused, Runnable step,
+			Consumer<Throwable> leaveOut) {
 		if (plan.goesOn) {
 			ForeignCode.run(step, leaveOut);
 			return;
@@ -404,7 +426,10 @@ public final class EntityWork {
 		}
 		catch (RuntimeException failure) {
 			plan.failed++;
-			throw failure;
+			if (plan.stopsAtFirst) {
+				throw failure;
+			}
+			refused.put(uuid, failure);
 		}
 	}
 
@@ -460,7 +485,7 @@ public final class EntityWork {
 			runtime.guardJoins(false);
 		}
 		plan.created.clear();
-		Map<UUID, Entity> made = new HashMap<>();
+		Map<UUID, Entity> made = new LinkedHashMap<>();
 		Map<UUID, UUID> vehicles = new HashMap<>();
 		for (int index = plan.broughtBack.size() - 1; index >= 0; index--) {
 			Return back = plan.broughtBack.get(index);
@@ -628,6 +653,9 @@ public final class EntityWork {
 				&& ((ServerLevelHistoryAccessor) level).jojo_ripples$entityManager().addNewEntityWithoutEvent(entity)) {
 			entity.onAddedToLevel();
 			runtime.entityJoined(entity, false);
+			if (NotedBeings.any()) {
+				NotedBeings.joined(runtime.server, entity);
+			}
 			return;
 		}
 		throw new IllegalStateException("Could not add history entity " + entity.getUUID());

@@ -292,6 +292,27 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		}
 		requirePublic("rotp.core.api.history.RangedMarkSession", "changedCopies", level);
 
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_AREA_HISTORY_V1), "noted places are not advertised");
+		String area = "rotp.core.api.history.AreaHistory";
+		String areaRules = "rotp.core.api.history.AreaRules";
+		for (Method method : new Method[] {
+				find(area, "note", "net.minecraft.server.level.ServerLevel", "rotp.core.api.history.AreaShape",
+						"rotp.core.api.history.AreaLabel"),
+				find(area, "notes", server),
+				find(area, "forgetNote", server, java.util.UUID.class),
+				find(area, "planNote", server, java.util.UUID.class, areaRules),
+				find(area, "writes", server),
+				find(area, "forgetWrite", server, java.util.UUID.class),
+				find(area, "planUndo", server, java.util.UUID.class, areaRules),
+				find(area, "takeBack", server, java.util.UUID.class),
+				find(area, "fetch", server, java.util.UUID.class),
+				find("rotp.core.api.history.SilentBlocks", "listen", resourceLocation,
+						"rotp.core.api.history.SilentBlocks$WriteListener") }) {
+			check(Modifier.isPublic(method.getModifiers()) && Modifier.isStatic(method.getModifiers()),
+					method.getDeclaringClass().getName() + "#" + method.getName() + " must stay public static");
+		}
+		requirePublic("rotp.core.api.history.AreaPlan", "write", "rotp.core.api.history.AreaLabel");
+
 		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_FATE_LEDGER_V1), "the fate ledger is not advertised");
 		String ledger = "rotp.core.api.fate.FateLedger";
 		String cause = "rotp.core.api.fate.FateCause";

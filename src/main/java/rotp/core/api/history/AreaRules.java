@@ -1,0 +1,34 @@
+package rotp.core.api.history;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.state.BlockState;
+
+/**
+ * What an area write leaves as it is, on top of what the core leaves alone by itself: whatever a
+ * {@link rotp.core.api.time.TimeImmunities} rule exempts from a rewind, Stand-proof things, and every container with
+ * something in it.
+ *
+ * <p>Asked on the server thread while a write is planned, for each block it would change; a rule must not change the
+ * world. A rule that throws makes the plan fail, and nothing is written.</p>
+ */
+public interface AreaRules {
+	/** Nothing beyond the core's own exemptions. */
+	AreaRules NONE = new AreaRules() {};
+
+	/** Whether the block at this position, with what it holds, stays as it is now. */
+	default boolean leavesBlock(ServerLevel level, BlockPos pos) {
+		return false;
+	}
+
+	/**
+	 * For the undo of a write, which gives back only what is still the write's: whether a block that is no longer what
+	 * the write put there has only changed by itself since, as grass that withered or a crop that grew.
+	 *
+	 * @param written what the write had put at this position
+	 * @param now     what is there now, neither the written state nor anything that can be built over
+	 */
+	default boolean changedByItself(ServerLevel level, BlockPos pos, BlockState written, BlockState now) {
+		return false;
+	}
+}

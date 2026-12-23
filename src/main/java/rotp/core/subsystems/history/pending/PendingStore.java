@@ -256,6 +256,18 @@ public final class PendingStore extends SavedData {
 		setDirty();
 	}
 
+	/**
+	 * A new copy of an entity was created while older ones may still wait in unloaded chunks: from now on the new one is
+	 * the only one that may load. Does nothing for an entity without a tombstone.
+	 */
+	public void renewTombstone(UUID uuid, long ofEpoch) {
+		Tombstone known = tombstones.get(uuid);
+		if (known != null && known.epoch() != ofEpoch) {
+			tombstones.put(uuid, new Tombstone(ofEpoch, known.copies()));
+			setDirty();
+		}
+	}
+
 	public boolean hasTombstone(UUID uuid) {
 		return tombstones.containsKey(uuid);
 	}

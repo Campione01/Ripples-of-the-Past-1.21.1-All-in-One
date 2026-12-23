@@ -37,6 +37,14 @@ public final class Sampler {
 	/** The id of the chunk attachment that numbers the last pending patch applied; never part of an image. */
 	public static final String PATCH_STAMP_ID = JojoMod.MOD_ID + ":history_patch_seq";
 
+	/** The id of the chunk attachment with the number of the last area write; never part of an image. */
+	public static final String AREA_STAMP_ID = JojoMod.MOD_ID + ":history_area_seq";
+
+	/** Whether a chunk attachment is one of the service's own stamps, which no rewind changes. */
+	public static boolean isOwnStamp(String attachmentId) {
+		return attachmentId.equals(PATCH_STAMP_ID) || attachmentId.equals(AREA_STAMP_ID);
+	}
+
 	private Sampler() {}
 
 	/** @param alone while the chunk is being loaded; {@link #complete} asks later for what may not be asked then */
@@ -79,7 +87,7 @@ public final class Sampler {
 		}
 	}
 
-	/** The chunk's saved attachments without the service's own stamp; null if there is none. */
+	/** The chunk's saved attachments without the service's own stamps; null if there is none. */
 	@Nullable
 	public static CompoundTag chunkAttachments(LevelChunk chunk, HolderLookup.Provider registries) {
 		if (!chunk.hasAttachments()) {
@@ -90,6 +98,7 @@ public final class Sampler {
 			return null;
 		}
 		saved.remove(PATCH_STAMP_ID);
+		saved.remove(AREA_STAMP_ID);
 		return saved.isEmpty() ? null : saved;
 	}
 
