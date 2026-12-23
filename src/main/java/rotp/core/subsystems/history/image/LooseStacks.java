@@ -35,6 +35,7 @@ import net.minecraft.world.inventory.GrindstoneMenu;
 import net.minecraft.world.inventory.ItemCombinerMenu;
 import net.minecraft.world.inventory.LoomMenu;
 import net.minecraft.world.inventory.MerchantContainer;
+import net.minecraft.world.inventory.PlayerEnderChestContainer;
 import net.minecraft.world.inventory.ResultContainer;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.inventory.StonecutterMenu;
@@ -68,6 +69,24 @@ public final class LooseStacks {
 	 * them out again. Server thread.
 	 */
 	public static void write(ServerPlayer player, CompoundTag saved) {
+		addLoose(player, inMenus(player), saved);
+	}
+
+	/**
+	 * What {@link #write} and {@link #writeHeldByStand} would write, as it is now, with empty stacks among it: for whoever
+	 * looks often whether it is another. Read only. Server thread.
+	 */
+	public static List<ItemStack> of(ServerPlayer player) {
+		List<ItemStack> stacks = inMenus(player);
+		StandPower power = StandPower.get(player);
+		if (power != null) {
+			stacks.addAll(StandHands.of(power.getSummonedStandEntity()).stacks());
+			stacks.addAll(power.keptItems());
+		}
+		return stacks;
+	}
+
+	private static List<ItemStack> inMenus(ServerPlayer player) {
 		AbstractContainerMenu own = player.inventoryMenu;
 		AbstractContainerMenu open = player.containerMenu;
 		List<ItemStack> stacks = new ArrayList<>(player.inventoryMenu.getCraftSlots().getItems());
@@ -78,7 +97,7 @@ public final class LooseStacks {
 				open.slots.stream().filter(slot -> isInput(open, slot)).map(Slot::getItem).forEach(stacks::add);
 			}
 		}
-		addLoose(player, stacks, saved);
+		return stacks;
 	}
 
 	private static void addLoose(ServerPlayer player, List<ItemStack> stacks, CompoundTag saved) {
@@ -158,10 +177,29 @@ public final class LooseStacks {
 		if (container instanceof MerchantContainer) {
 			return slot.getContainerSlot() < 2;
 		}
-		return container instanceof CraftingContainer || container instanceof SimpleContainer
-				&& (menu instanceof ItemCombinerMenu || menu instanceof GrindstoneMenu || menu instanceof EnchantmentMenu
-						|| menu instanceof StonecutterMenu || menu instanceof CartographyTableMenu || menu instanceof BeaconMenu
-						|| menu instanceof LoomMenu loom && slot != loom.getResultSlot());
+		return container instanceof CraftingContainer || container instanceof SimpleContainer && isWorkplace(menu)
+				&& !(menu instanceof LoomMenu loom && slot == loom.getResultSlot());
+	}
+
+	/** Whether the menu's own slots are in no block: what lies in them is the player's, or a result. */
+	private static boolean isWorkplace(AbstractContainerMenu menu) {
+		return menu instanceof ItemCombinerMenu || menu instanceof GrindstoneMenu || menu instanceof EnchantmentMenu
+				|| menu instanceof StonecutterMenu || menu instanceof CartographyTableMenu || menu instanceof BeaconMenu
+				|| menu instanceof LoomMenu;
+	}
+
+	/**
+	 * Whether what lies in a slot of an open menu is held by what was opened, a chest or a horse. In another mod's menu that
+	 * is every slot but the player's own, also one that only shows a result.
+	 */
+	public static boolean isOfWhatWasOpened(AbstractContainerMenu menu, Slot slot) {
+		Container container = slot.container;
+		if (container instanceof BlockEntity) {
+			return true;
+		}
+		boolean isPlayers = container instanceof Inventory || container instanceof PlayerEnderChestContainer
+				|| isOfTheGame(menu) && (container instanceof CraftingContainer || isWorkplace(menu));
+		return !isPlayers && !(container instanceof ResultContainer) && !(container instanceof MerchantContainer);
 	}
 
 	/**

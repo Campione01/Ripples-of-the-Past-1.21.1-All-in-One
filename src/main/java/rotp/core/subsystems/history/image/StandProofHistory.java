@@ -41,6 +41,8 @@ public final class StandProofHistory {
 	static final List<String> EQUIPMENT = List.of("HandItems", "ArmorItems");
 	static final List<String> SINGLE = List.of("Item", "RecordItem", "item", "body_armor_item", "SaddleItem", "Book",
 			"ArmorItem", "DecorItem");
+	/** Where an entity that is an item keeps it. */
+	private static final List<String> LOOSE_ITEM = List.of("Item", "item");
 	static final String BACKPACK = "jojo_ripples:creature_backpack";
 	/**
 	 * Entity types of other mods that are nothing but an item out of everybody's hands, as an item entity is, with its stack
@@ -76,11 +78,19 @@ public final class StandProofHistory {
 
 	/** {@link #isItself} for the saved data of an entity. */
 	public static boolean wasItself(CompoundTag saved, HolderLookup.Provider registries) {
+		return isLooseItem(saved) && LOOSE_ITEM.stream().anyMatch(field -> saved.contains(field, Tag.TAG_COMPOUND)
+				&& StandProofItems.isProtected(ItemStack.parseOptional(registries, saved.getCompound(field))));
+	}
+
+	private static boolean isLooseItem(CompoundTag saved) {
 		// every projectile saves whether it has left its shooter
-		return (saved.contains("HasBeenShot") || EntityType.byString(saved.getString("id"))
-				.filter(type -> type == EntityType.ITEM || type.is(LOOSE_ITEMS)).isPresent())
-				&& Stream.of("Item", "item").anyMatch(field -> saved.contains(field, Tag.TAG_COMPOUND)
-						&& StandProofItems.isProtected(ItemStack.parseOptional(registries, saved.getCompound(field))));
+		return saved.contains("HasBeenShot") || EntityType.byString(saved.getString("id"))
+				.filter(type -> type == EntityType.ITEM || type.is(LOOSE_ITEMS)).isPresent();
+	}
+
+	/** Whether an entity that was nothing but an item, lying or flying, has that no more in this data. */
+	public static boolean hasLostItself(CompoundTag saved) {
+		return isLooseItem(saved) && LOOSE_ITEM.stream().noneMatch(field -> saved.contains(field, Tag.TAG_COMPOUND));
 	}
 
 	/**

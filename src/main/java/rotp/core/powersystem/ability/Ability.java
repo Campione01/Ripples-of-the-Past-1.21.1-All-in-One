@@ -945,6 +945,11 @@ public class Ability {
 	// 
 	
 	
+	/**
+	 * What the user's client adds to a press for the server or, with {@code isClientPlayer} false, the server for the clients
+	 * that see the user. Asked twice for one press of the user's client, for its own run of the press and as the packet for
+	 * the server is made, so asking must not change anything.
+	 */
 	public void writeExtraInput(FriendlyByteBuf serverboundBuf, LivingEntity user, boolean isClientPlayer) {}
 
 	

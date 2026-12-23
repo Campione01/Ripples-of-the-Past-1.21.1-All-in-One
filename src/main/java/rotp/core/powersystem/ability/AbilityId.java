@@ -3,11 +3,13 @@ package rotp.core.powersystem.ability;
 import javax.annotation.Nullable;
 
 import rotp.core.core.JojoRegistries;
+import rotp.core.network.NetworkPayloadValidation;
 import rotp.core.powersystem.Moveset;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.PowerType;
 
+import io.netty.buffer.Unpooled;
 import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -104,6 +106,30 @@ public record AbilityId(PowerClass<?> powerClass, ResourceLocation powerTypeId, 
 					buffer.writeUtf(abilityId.nameInMoveset(), MAX_ABILITY_NAME_LENGTH);
 				}
 				default -> {}
+			}
+		}
+
+
+		/**
+		 * What the ability adds to a press, null for none. Asked as the packet is made, on that thread and once: the
+		 * connection encodes a packet twice, the first time to measure it, and does so on the network's thread.
+		 */
+		@Nullable
+		public static byte[] extraInput(@Nullable Ability ability, LivingEntity user, boolean isClientPlayer) {
+			if (ability == null) {
+				return null;
+			}
+			FriendlyByteBuf extra = new FriendlyByteBuf(
+					Unpooled.buffer(256, NetworkPayloadValidation.MAX_ABILITY_EXTRA_BYTES));
+			try {
+				ability.writeExtraInput(extra, user, isClientPlayer);
+				byte[] bytes = new byte[NetworkPayloadValidation.requireOutboundByteLength(
+						extra.readableBytes(), NetworkPayloadValidation.MAX_ABILITY_EXTRA_BYTES, "ability extra input")];
+				extra.readBytes(bytes);
+				return bytes;
+			}
+			finally {
+				extra.release();
 			}
 		}
 

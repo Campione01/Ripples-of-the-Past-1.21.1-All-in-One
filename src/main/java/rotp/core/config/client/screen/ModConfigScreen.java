@@ -96,6 +96,8 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 	private Access builtFor;
 	private int builtEntries;
 	private boolean focusedOnce;
+	/** The page whose kept search the player has been shown; a rebuild while he types does not select it again. */
+	private @Nullable Page searchShownOn;
 	private @Nullable Component statusText;
 	private int statusColor;
 	private long statusUntil;
@@ -325,6 +327,7 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		field.setHint(Component.translatable(TEXT + "search.hint"));
 		field.setValue(PAGE_SEARCH.getOrDefault(page, ""));
 		field.place(x + 9, y + 2, windowWidth - 18 - CLEAR_WIDTH - 3, PaperUi.CONTROL_HEIGHT);
+		selectKeptSearch(field);
 		field.setResponder(text -> {
 			if (!text.equals(PAGE_SEARCH.getOrDefault(page, ""))) {
 				PAGE_SEARCH.put(page, text);
@@ -336,6 +339,13 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		});
 		searchBox = addRenderableWidget(field);
 		addClearButton(field, x + windowWidth - 9 - CLEAR_WIDTH, y + 2);
+	}
+
+	private void selectKeptSearch(ConfigControls.PaperField field) {
+		if (searchShownOn != page) {
+			searchShownOn = page;
+			field.selectKeptText();
+		}
 	}
 
 	private static final int CLEAR_WIDTH = 14;
@@ -398,6 +408,7 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		field.setHint(Component.translatable(TEXT + "search.hint"));
 		field.setValue(standSearch);
 		field.place(fieldX, y + 2, fieldWidth, PaperUi.CONTROL_HEIGHT);
+		selectKeptSearch(field);
 		field.setResponder(text -> {
 			if (!text.equals(standSearch)) {
 				standSearch = text;
