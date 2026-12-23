@@ -6,6 +6,7 @@ import rotp.core.api.hamon.HamonTargetRedirects;
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.client.input.ClientsideAim;
 import rotp.core.client.particle.CustomParticlesHelper;
 import rotp.core.client.sound.HamonSparksLoopSound;
 import rotp.core.mechanics.HypnosisEffect;
@@ -19,6 +20,7 @@ import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.subsystems.target.ActionTargetRange;
+import rotp.core.subsystems.target.StandPrecisionRay;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.hamon.HamonHypnosisState;
 import rotp.core.impl.powers.hamon.HamonHypnosisState.HypnosisTargetCheck;
@@ -92,7 +94,10 @@ public class HamonHypnosisAbility extends HamonActionRuntimeAbility {
 			// The user's aim only goes from its client to the server, so its own client checks the aim it sends,
 			// as the 1.16 client checked its own mouse target.
 			if (isClientPlayer(user)) {
-				ActionTarget target = HamonAbilityHelpers.getAimTargetBySize(user);
+				ActionTarget target = clientPlayerAim(level);
+				if (target.getType() == TargetType.EMPTY) {
+					target = StandPrecisionRay.powerPickBySize(user);
+				}
 				if (target.getType() == TargetType.ENTITY && target.getMainEntity() instanceof LivingEntity livingTarget
 						&& checkConditions(context, target, user).isPositive()) {
 					hypnosisClientFeedback(user, livingTarget);
@@ -117,6 +122,10 @@ public class HamonHypnosisAbility extends HamonActionRuntimeAbility {
 
 	private static boolean isClientPlayer(LivingEntity user) {
 		return user == Minecraft.getInstance().player;
+	}
+
+	private static ActionTarget clientPlayerAim(Level level) {
+		return ClientsideAim.playerAim.getTarget().resolveEntityId(level);
 	}
 
 	private static ConditionCheck checkHypnosisTarget(ActionTarget target, LivingEntity user) {
