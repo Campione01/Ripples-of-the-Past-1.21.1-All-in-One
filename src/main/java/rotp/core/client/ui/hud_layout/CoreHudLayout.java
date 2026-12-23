@@ -186,7 +186,12 @@ public final class CoreHudLayout {
 		return new HudBox(x + SHAFT_X + barLength(false, screenWidth) + BarSprites.NUMBER_GAP, y, textWidth, LINE_HEIGHT);
 	}
 
-	/** The same number where it has no room beside the bar: between it and the energy bar, left of the bar's end piece. */
+	/** The number of a slim one ({@link #slimBar}), {@code textWidth} wide, level with it. */
+	public static HudBox slimReadout(int x, int y, int textWidth, int screenWidth) {
+		return new HudBox(x + SHAFT_X + BarSprites.Shaft.of(true, screenWidth).length + BarSprites.NUMBER_GAP, y, textWidth, LINE_HEIGHT);
+	}
+
+	/** The stamina number where it has no room beside the bar: between it and the energy bar, left of the bar's end piece. */
 	public static HudBox staminaReadoutUnder(int x, int y, int textWidth, int screenWidth) {
 		BarSprites.Shaft shaft = BarSprites.Shaft.of(false, screenWidth);
 		return new HudBox(x + SHAFT_X + shaft.length - BarSprites.END_OVERLAP - 1 - textWidth, y + shaft.height() + 1, textWidth, LINE_HEIGHT);

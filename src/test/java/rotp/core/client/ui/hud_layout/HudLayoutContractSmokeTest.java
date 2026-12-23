@@ -27,7 +27,6 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 import net.minecraft.client.AttackIndicatorStatus;
-import rotp.core.client.ui.hud_power.BarReadout;
 import rotp.core.client.ui.hud_power.PowerHud;
 import rotp.core.client.ui.hud_power.PowerHudControlsElement;
 import rotp.core.client.ui.hud_power.ResolveLevelStrip;
@@ -512,7 +511,7 @@ public final class HudLayoutContractSmokeTest {
 	 * would reach down to it.
 	 */
 	private static HudBox holeHint(HudFrame frame) {
-		HudBox row = CoreHudLayout.standToggles(StandToggle.values().length);
+		HudBox row = CoreHudLayout.standToggles(StandToggle.values().length, false, frame.width());
 		for (HudRef above : new HudRef[] {HudRef.BOSS_BARS, HudRef.EFFECTS, HudRef.BOSS_BARS}) {
 			if (row.overlaps(frame.ref(above))) {
 				row = row.at(row.x(), frame.ref(above).bottom() + 1);
@@ -542,25 +541,28 @@ public final class HudLayoutContractSmokeTest {
 	 */
 	private static List<HudSpec> addonSpecs(boolean look) {
 		List<HudSpec> specs = new ArrayList<>();
-		// SpinEnergyBar: 92 x 10 at (81, 28), the number 4 right of it and 1 down, as wide as "1000/1000"
+		// SpinEnergyBar: in the classic look 92 x 10 at (81, 28), the number 4 right of it and 1 down, as wide as "1000/1000"
 		specs.add(addon("rotp_spin:energy", HudStack.TOP_LEFT, HudTier.PERSISTENT, frame -> {
+			if (!look) {
+				return slimEnergy(frame);
+			}
 			HudBox bar = new HudBox(81, 28, 92, 10);
 			return numbersShown ? bar.union(new HudBox(81 + 92 + 4, 29, readoutWidth, 9)) : bar;
 		}, () -> addonPower == AddonPower.SPIN));
-		// SpinEnergyBar.progressBox: rows of a name over a 5 px bar, 17 apart
+		// SpinEnergyBar.progressBox: rows of a name over a 5 px bar, 17 apart, level with the energy bar
 		specs.add(HudSpec.builder(SPIN_PROGRESS, "rotp_spin").anchor(HudAnchor.TOP_LEFT).stack(HudStack.TOP_CENTRE, HudTier.TRANSIENT)
-				.box(frame -> new HudBox(251, 28, 92, progressRows * 17 - 2))
+				.box(frame -> new HudBox(look ? 251 : CoreHudLayout.rightColumnX(false, frame.width()), look ? 28 : CoreHudLayout.ENERGY_Y,
+						92, progressRows * 17 - 2))
 				.visible(() -> addonPower == AddonPower.SPIN && progressRows > 0).build());
 		// UltimateLifeformHud.place: the 1.16 bar at (81, 28) in the classic look, else the core's big bar in its energy row
 		specs.add(addon("rotp_ul:energy", HudStack.TOP_LEFT, HudTier.PERSISTENT,
 				frame -> look ? new HudBox(81, 28, 210, 8) : CoreHudLayout.bar(CoreHudLayout.BAR_X, CoreHudLayout.ENERGY_Y, frame.width()),
 				() -> addonPower == AddonPower.ULTIMATE_LIFEFORM));
-		// SpeedwagonEnergyHud.box: "Speedwagon" and its number over a 92 x 7 bar; in the classic look the core's own bar
+		// SpeedwagonEnergyHud.box: the slim bar with its number; in the classic look the core's own bar
 		specs.add(addon("rotp_sp:speedwagon_energy", HudStack.TOP_LEFT, HudTier.PERSISTENT,
 				frame -> look ? new HudBox(CoreHudLayout.BAR_X + 8, CoreHudLayout.classicEnergyY(now.stand()),
 						CoreHudLayout.CLASSIC_BAR_LENGTH, CoreHudLayout.CLASSIC_BAR_HEIGHT)
-						: new HudBox(81, 28, Math.max(92, width("Speedwagon") + (numbersShown ? BarReadout.GAP + readoutWidth : 0)),
-								9 + 2 + 7),
+						: slimEnergy(frame),
 				() -> addonPower == AddonPower.SPEEDWAGON));
 		// SoulHud: the soul glyph, a four-digit count, the corpse pips, the marks sign and the parts
 		specs.add(addon("rotp_twoh:souls", HudStack.TOP_LEFT, HudTier.PERSISTENT, frame -> new HudBox(81, 28, 160, 9),
@@ -579,9 +581,9 @@ public final class HudLayoutContractSmokeTest {
 				() -> ownerStand == OwnerStand.TUBULAR_BELLS));
 		// BtdHudPlacement.eyeBox: 32 px at (W/2 - 16, 4), or right of every toggle's row by 4 where centred it would lie on
 		// the row or within 4 of it, so the row coming and going moves it no more
-		HudBox toggleRow = CoreHudLayout.standToggles(StandToggle.values().length, look);
 		specs.add(HudSpec.builder("rotp_zkq:btd_host_eye", "rotp_zkq").anchor(HudAnchor.TOP_CENTRE)
 				.stack(HudStack.TOP_CENTRE, HudTier.PERSISTENT).box(frame -> {
+					HudBox toggleRow = CoreHudLayout.standToggles(StandToggle.values().length, look, frame.width());
 					int x = frame.width() / 2 - 16;
 					return new HudBox(x < toggleRow.right() + 4 && x + 32 > toggleRow.x() - 4 ? toggleRow.right() + 4 : x, 4, 32, 32);
 				})
@@ -630,6 +632,12 @@ public final class HudLayoutContractSmokeTest {
 		specs.add(HudSpec.builder(LEDGER, "rotp_sugarmountain").anchor(HudAnchor.TOP_RIGHT)
 				.stack(HudStack.TOP_RIGHT, HudTier.PERSISTENT).box(HudLayoutContractSmokeTest::ledgerBox).visible(() -> ledger).build());
 		return specs;
+	}
+
+	/** The R775 look's slim bar in the core's energy row, with its number's room. */
+	private static HudBox slimEnergy(HudFrame frame) {
+		HudBox bar = CoreHudLayout.slimBar(CoreHudLayout.BAR_X, CoreHudLayout.ENERGY_Y, frame.width());
+		return numbersShown ? bar.union(CoreHudLayout.slimReadout(CoreHudLayout.BAR_X, CoreHudLayout.ENERGY_Y, readoutWidth, frame.width())) : bar;
 	}
 
 	/** SunsetReadout.wrapWidth: one line, or two of about the same width where one would reach vanilla's boss bars. */
@@ -1060,13 +1068,14 @@ public final class HudLayoutContractSmokeTest {
 	 * are any Stand's, with the official port's text line and all warnings under the bar. Under boss bars that mods draw a bar
 	 * without warnings may have no room either. The numbers are what is left without TWOH's overtime rows (owner, 12-22) and
 	 * with the ability bars of that day, 13 px high and shorter on this screen. The few that rose with those bars say what they
-	 * were: the stamina number stands beside its bar here now, and what is placed after the column finds other places.
+	 * were: the stamina number stands beside its bar here now, the Spin's and Speedwagon's bars are longer (12-22), and what
+	 * is placed after the column finds other places.
 	 */
 	private static final Map<String, Limit> KNOWN_NO_ROOM = Map.ofEntries(
 			Map.entry("At 427x240 no room for jojo_ripples:hamon_exercise_done", new Limit(4872, 46)), // was 5664, 45
 			Map.entry("At 427x240 no room for jojo_ripples:hamon_training", new Limit(144, 4)),
 			Map.entry("At 427x240 no room for jojo_ripples:skill_bar", new Limit(47520, 28)),
-			Map.entry("At 480x270 no room for jojo_ripples:hamon_exercise_done", new Limit(4240, 26)),
+			Map.entry("At 480x270 no room for jojo_ripples:hamon_exercise_done", new Limit(4242, 26)), // was 4240, 26
 			Map.entry("At 480x270 no room for jojo_ripples:hamon_training", new Limit(126, 22)),
 			Map.entry("At 480x270 no room for jojo_ripples:skill_bar", new Limit(24224, 51)),
 			Map.entry("At 480x270 no room for rotp_rokakaka:exchange_hint", new Limit(176, 15)), // was 160, 15
@@ -1077,11 +1086,13 @@ public final class HudLayoutContractSmokeTest {
 			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:notifications", new Limit(16, 38)), // was 8, 29
 			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:skill_bar", new Limit(34648, 71)),
 			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:sunset_clock", new Limit(552, 26)),
-			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_rokakaka:exchange_hint", new Limit(2684, 35)), // was 2666, 35
+			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_rokakaka:exchange_hint", new Limit(2730, 35)), // was 2666, 35
 			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_rokakaka:pairing_bar", new Limit(96, 11)), // was 96, 6
 			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_sex_pistols:revolver_ammo", new Limit(7008, 26)),
 			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_spin:progress", new Limit(48, 19)),
-			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_t:hole_hint", new Limit(1956, 23)));
+			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_t:hole_hint", new Limit(1956, 23)),
+			// under both of two mods' boss bars at once, 80 px, with the Killer Queen eye in the screen's middle: under the crosshair
+			Map.entry("At 640x360 with a mod's own boss bars no room for rotp_t:hole_hint", new Limit(480, 72))); // was 0, 0
 	/** The elements with no room in the scene at hand and how deep each lies, in px. */
 	private static final Map<String, Integer> noRoomHere = new HashMap<>();
 
