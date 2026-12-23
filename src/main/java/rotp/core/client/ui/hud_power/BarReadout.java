@@ -5,13 +5,13 @@ import java.util.function.ToIntFunction;
 import javax.annotation.Nullable;
 
 import rotp.core.client.ui.UiLook;
+import rotp.core.client.ui.utils.DarkShadowText;
 import rotp.core.compat.v1_21_4.missingmethods.ARGB;
 import rotp.core.config.client.ClientModSettings;
 import rotp.core.config.client.HudBarNumbers;
 
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.network.chat.Component;
 
 /**
@@ -32,10 +32,6 @@ public final class BarReadout {
 	public static final int REGEN_SPIN = 0xFFE46B;
 	static final int NORMAL_VALUE = 0xFFFFFF;
 	static final int DENOMINATOR = 0xD0D4DC;
-	/** ARGB, under the R775 look's numbers: the font's own shadow is too light for grey and gold on sand and a bright sky. */
-	static final int SHADOW = 0xF214161E;
-	/** The font's own distance from a shadow to its letters. */
-	private static final float OVER_SHADOW = 0.03F;
 	static final int CLASSIC_VALUE = 0xE8ECF0;
 	static final int CLASSIC_DENOMINATOR = 0x8E96A4;
 	static final int LOW_VALUE = 0xFF6666;
@@ -198,17 +194,9 @@ public final class BarReadout {
 			boolean classic) {
 		if (classic) {
 			guiGraphics.drawString(font, text, x, y, ARGB.color(opacity, rgb), true);
-			return;
 		}
-		// the font darkens a shadow to a quarter of the colour it is given
-		Font.StringRenderOutput shadow = font.new StringRenderOutput(guiGraphics.bufferSource(), x, y,
-				ARGB.color(opacity * (SHADOW >>> 24) / 255.0F, (SHADOW & 0xFFFFFF) * 4), true,
-				guiGraphics.pose().last().pose(), Font.DisplayMode.NORMAL, LightTexture.FULL_BRIGHT);
-		text.getVisualOrderText().accept(shadow);
-		shadow.finish(0, x);
-		guiGraphics.pose().pushPose();
-		guiGraphics.pose().translate(0, 0, OVER_SHADOW);
-		guiGraphics.drawString(font, text, x, y, ARGB.color(opacity, rgb), false);
-		guiGraphics.pose().popPose();
+		else {
+			DarkShadowText.draw(guiGraphics, font, text, x, y, 0xFF000000 | rgb, opacity);
+		}
 	}
 }

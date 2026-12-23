@@ -22,6 +22,7 @@ import rotp.core.client.ui.hud_layout.CoreHudLayout;
 import rotp.core.client.ui.hud_layout.HudBox;
 import rotp.core.client.ui.hud_misc.LongGauge;
 import rotp.core.client.ui.hud_misc.StandExpBar;
+import rotp.core.client.ui.utils.DarkShadowText;
 import rotp.core.client.ui.utils.ElementTransparency;
 import rotp.core.config.client.ClientModSettings;
 import rotp.core.config.client.HudBarNumbers;
@@ -621,7 +622,7 @@ public final class HudBarsSmokeTest {
 						&& BarReadout.valueColor(BarReadout.Tone.LOW, 0, false) == 0xFF6666 && BarReadout.denominatorColor(BarReadout.Tone.LOW, false) == 0xD0D4DC
 						&& BarReadout.valueColor(BarReadout.Tone.INFINITE, 0, false) == 0xDFC068,
 				"white or red, the maximum in light grey beside both; resolve's INF in sunk gold");
-		require(BarReadout.SHADOW == 0xF214161E && (BarReadout.SHADOW & 0xC0C0C0) == 0,
+		require(DarkShadowText.SHADOW == 0xF214161E && (DarkShadowText.SHADOW & 0xC0C0C0) == 0,
 				"their shadow is near black, and four times its colour, which the font darkens to a quarter, still fits a channel");
 		require(BarReadout.valueColor(BarReadout.Tone.REGEN, BarReadout.REGEN_STAMINA, true) == 0x8FF596
 						&& BarReadout.valueColor(BarReadout.Tone.NORMAL, 0, true) == 0xE8ECF0 && BarReadout.denominatorColor(BarReadout.Tone.NORMAL, true) == 0x8E96A4
