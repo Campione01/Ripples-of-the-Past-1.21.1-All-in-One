@@ -59,12 +59,22 @@ public interface ItemWatch {
 
 		/**
 		 * As a zeroing begins ({@link ZeroingStartEvent}) somebody undid a deed out of a record of their own, and what
-		 * it had brought to the one is gone from them. What comes out of such a record alone is not told.
+		 * it had brought to the one is with the other again.
 		 *
-		 * @param to    who has it again, however far away they are by now; null if nobody has
+		 * @param to    however far away they are by now
 		 * @param count above zero
 		 */
-		default void takenBack(Holder from, @Nullable Holder to, ItemForm form, long count) {}
+		default void takenBack(Holder from, Holder to, ItemForm form, long count) {}
+
+		/**
+		 * Likewise, where nobody else has it: what a deed had made is gone, and what it had been made of is there again
+		 * out of the record. A thing that only is another form again is told by itself.
+		 *
+		 * @param being a player, or an item that lies or flies by itself
+		 * @param gone  empty if none of it was left there; no count is zero
+		 * @param back  empty if it had been made out of nothing; no count is zero
+		 */
+		default void unmade(UUID being, Map<ItemForm, Long> gone, Map<ItemForm, Long> back) {}
 
 		/** It is gone for good, with all that it still held. */
 		void ended(UUID being);
